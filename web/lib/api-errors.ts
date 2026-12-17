@@ -332,6 +332,10 @@ export const appErrorMessages = {
     '같은 작품 안에 이미 같은 식별자(slug)를 쓰는 비밀 항목이 있어요.',
   NARRATIVE_LEDGER_INVALID: '서사 상태 기록 형식이 올바르지 않아요. 항목 내용을 확인해 주세요.',
   NARRATIVE_LEDGER_EVENT_NOT_FOUND: '대상 서사 상태 기록을 찾을 수 없어요.',
+  NARRATIVE_LEDGER_PROPOSAL_STALE:
+    '제안 이후 장면 본문이 수정되어 바로 확정할 수 없어요. 본문을 확인한 뒤 다시 확정하거나 삭제해 주세요.',
+  NARRATIVE_GRAPH_CONFLICT:
+    '다른 탭이나 도우미에서 같은 항목의 일부 필드를 먼저 수정했어요. 양쪽 내용을 비교해 선택 저장해 주세요.',
   NARRATIVE_FRAME_INVALID:
     '장면 연출 설정 형식이 올바르지 않아요. 시점과 인물 구성을 확인해 주세요.',
   NARRATIVE_TIME_ANCHOR_STALE:

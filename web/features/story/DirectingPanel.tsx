@@ -196,6 +196,7 @@ export function DirectingPanel({
     ledgerQuery.data && ledgerQuery.data.headRevision === (headRevision ?? null)
       ? ledgerQuery.data.state
       : null;
+  const proposedNarrativeCount = ledgerState?.proposedEvents.length ?? 0;
   const activeNarrativeCount = useMemo(() => {
     if (!ledgerState) return 0;
     let changedEpistemics = 0;
@@ -204,7 +205,12 @@ export function DirectingPanel({
         if (holder.eventId !== null) changedEpistemics++;
       }
     }
-    return ledgerState.facts.length + ledgerState.openThreads.length + changedEpistemics;
+    return (
+      ledgerState.facts.length +
+      ledgerState.openThreads.length +
+      changedEpistemics +
+      ledgerState.proposedEvents.length
+    );
   }, [ledgerState]);
 
   const pin = board.pins.find((item) => item.slot === selectedPinSlot) ?? board.pins[0];
@@ -303,6 +309,11 @@ export function DirectingPanel({
             {
               value: 'narrative',
               label: `서사 상태${activeNarrativeCount ? ` (${activeNarrativeCount})` : ''}`,
+              count: proposedNarrativeCount > 0 ? `제안 ${proposedNarrativeCount}` : undefined,
+              tooltip:
+                proposedNarrativeCount > 0
+                  ? `확인 대기 중인 제안 ${proposedNarrativeCount}건`
+                  : undefined,
               icon: LedgerIcon,
             },
             { value: 'notes', label: '작가 노트', icon: MemoryIcon },

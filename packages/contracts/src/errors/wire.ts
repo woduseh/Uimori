@@ -10,7 +10,7 @@ export type ErrorWire = AppErrorWire | LegacyErrorWire;
 
 export type ReceivedErrorWire = {
   code?: string;
-  params?: Record<string, string | number | boolean>;
+  params?: Record<string, unknown>;
   error?: string;
 };
 

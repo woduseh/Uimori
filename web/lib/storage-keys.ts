@@ -119,6 +119,13 @@ export const storageKeys = {
 
   readingPosition: keyed('reading:', both, 'chat', one),
   pinnedBoardDock: keyed('uimori:pinned-board-dock:', local, 'chat', one),
+  dismissedRevealChips: keyed(
+    'uimori:dismissed-reveal-chips:',
+    local,
+    'chat',
+    (chatId: string, sourceId: string) => joined(chatId, sourceId),
+    { cap: 100 }
+  ),
   activityAcknowledgement: keyed(
     'uimori:activity-acknowledged:v1:',
     local,
@@ -301,6 +308,11 @@ function chatOf(key: string): string | undefined {
     return key.slice(storageKeys.readingPosition.prefix.length);
   if (key.startsWith(storageKeys.pinnedBoardDock.prefix))
     return key.slice(storageKeys.pinnedBoardDock.prefix.length);
+  if (key.startsWith(storageKeys.dismissedRevealChips.prefix)) {
+    const rest = key.slice(storageKeys.dismissedRevealChips.prefix.length);
+    const sep = rest.indexOf(':');
+    return sep > 0 ? rest.slice(0, sep) : rest || undefined;
+  }
   if (key.startsWith(storageKeys.draft.prefix)) return key.slice(storageKeys.draft.prefix.length);
   if (key.startsWith(storageKeys.queuedRequest.prefix))
     return key.slice(storageKeys.queuedRequest.prefix.length);

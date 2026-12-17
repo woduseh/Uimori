@@ -23,6 +23,15 @@ import {
   RELATION_VISIBILITY_LABELS,
 } from '../story/narrative-labels.js';
 import { EntityAvatar } from './EntityAvatar.js';
+import { GraphConflictBanner } from './GraphConflictBanner.js';
+import {
+  diffRelationPatch,
+  formatRelationFieldValue,
+  parseGraphConflictError,
+  RELATION_FIELD_LABELS,
+  type RelationPatchCandidate,
+  type RelationPatchFieldKey,
+} from './graph-edit-diff.js';
 
 type RelationDraft = {
   id: string | null;
@@ -35,6 +44,38 @@ type RelationDraft = {
   visibility: RelationVisibility;
   epistemicId: string;
 };
+
+type RelationConflictState = {
+  conflictingFields: RelationPatchFieldKey[];
+  latest: NarrativeRelation;
+  localCandidate: RelationPatchCandidate;
+  choices: Record<string, 'local' | 'server'>;
+};
+
+function applyRelationFieldToDraft(
+  draft: RelationDraft,
+  field: RelationPatchFieldKey,
+  source: RelationPatchCandidate | NarrativeRelation
+): RelationDraft {
+  switch (field) {
+    case 'fromEntityId':
+      return { ...draft, fromEntityId: source.fromEntityId };
+    case 'toEntityId':
+      return { ...draft, toEntityId: source.toEntityId };
+    case 'relationKind':
+      return { ...draft, relationKind: source.relationKind };
+    case 'direction':
+      return { ...draft, direction: source.direction };
+    case 'summaryMd':
+      return { ...draft, summaryMd: source.summaryMd };
+    case 'voiceHintMd':
+      return { ...draft, voiceHintMd: source.voiceHintMd };
+    case 'visibility':
+      return { ...draft, visibility: source.visibility };
+    case 'epistemicId':
+      return { ...draft, epistemicId: source.epistemicId ?? '' };
+  }
+}
 
 export function EntityRelationsPanel({
   contentId,
@@ -55,6 +96,8 @@ export function EntityRelationsPanel({
 }) {
   const [filterEntityId, setFilterEntityId] = useState('all');
   const [draft, setDraft] = useState<RelationDraft | null>(null);
+  const [baseRelation, setBaseRelation] = useState<NarrativeRelation | null>(null);
+  const [conflict, setConflict] = useState<RelationConflictState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -66,6 +109,7 @@ export function EntityRelationsPanel({
 
   const activeEntities = useMemo(() => entities.filter((e) => !e.archived), [entities]);
   const entityById = useMemo(() => new Map(entities.map((e) => [e.id, e])), [entities]);
+  const entityNameById = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities]);
   const imagesById = useMemo(() => new Map(images.map((img) => [img.id, img])), [images]);
   const epistemicTitleById = useMemo(
     () => new Map(epistemics.map((e) => [e.id, e.title])),
@@ -86,6 +130,8 @@ export function EntityRelationsPanel({
     if (activeEntities.length < 2) return;
     setError(null);
     setNotice(null);
+    setBaseRelation(null);
+    setConflict(null);
     setDraft({
       id: null,
       fromEntityId: activeEntities[0]!.id,
@@ -102,6 +148,8 @@ export function EntityRelationsPanel({
   function openEdit(rel: NarrativeRelation) {
     setError(null);
     setNotice(null);
+    setBaseRelation(rel);
+    setConflict(null);
     setDraft({
       id: rel.id,
       fromEntityId: rel.fromEntityId,
@@ -127,46 +175,126 @@ export function EntityRelationsPanel({
     }
     setBusy(true);
     setError(null);
+    const epistemicId =
+      draft.visibility !== 'public' && draft.epistemicId ? draft.epistemicId : null;
+    const candidate: RelationPatchCandidate = {
+      fromEntityId: draft.fromEntityId,
+      toEntityId: draft.toEntityId,
+      relationKind: draft.relationKind.trim(),
+      direction: draft.direction,
+      summaryMd: draft.summaryMd,
+      voiceHintMd: draft.voiceHintMd,
+      visibility: draft.visibility,
+      epistemicId,
+    };
     try {
-      const epistemicId =
-        draft.visibility !== 'public' && draft.epistemicId ? draft.epistemicId : null;
       if (draft.id === null) {
         const res = await callEndpoint(narrativeEndpoints.createRelation, {
           id: contentId,
-          fromEntityId: draft.fromEntityId,
-          toEntityId: draft.toEntityId,
-          relationKind: draft.relationKind.trim(),
-          direction: draft.direction,
-          summaryMd: draft.summaryMd,
-          voiceHintMd: draft.voiceHintMd,
-          visibility: draft.visibility,
-          epistemicId,
+          ...candidate,
         });
         setDraft(null);
+        setBaseRelation(null);
+        setConflict(null);
         await onMutated(res.contentRevision);
         setNotice('관계를 추가했어요.');
       } else {
+        const base =
+          baseRelation && baseRelation.id === draft.id
+            ? baseRelation
+            : (relations.find((r) => r.id === draft.id) ?? null);
+        const diff = base
+          ? diffRelationPatch(base, candidate)
+          : {
+              patch: candidate,
+              baseFields: {} as Partial<RelationPatchCandidate>,
+              dirtyKeys: Object.keys(candidate) as RelationPatchFieldKey[],
+            };
+        if (diff.dirtyKeys.length === 0) {
+          setDraft(null);
+          setBaseRelation(null);
+          setConflict(null);
+          setNotice('변경된 내용이 없어요.');
+          return;
+        }
         const res = await callEndpoint(narrativeEndpoints.updateRelation, {
           id: contentId,
           relationId: draft.id,
-          fromEntityId: draft.fromEntityId,
-          toEntityId: draft.toEntityId,
-          relationKind: draft.relationKind.trim(),
-          direction: draft.direction,
-          summaryMd: draft.summaryMd,
-          voiceHintMd: draft.voiceHintMd,
-          visibility: draft.visibility,
-          epistemicId,
+          ...diff.patch,
+          ...(base ? { expectedUpdatedAt: base.updatedAt, baseFields: diff.baseFields } : {}),
         });
         setDraft(null);
+        setBaseRelation(null);
+        setConflict(null);
         await onMutated(res.contentRevision);
         setNotice('관계를 저장했어요.');
       }
     } catch (caught) {
-      setError(toUiMessage(caught, '관계를 저장하지 못했어요.'));
+      const conflictInfo = parseGraphConflictError<NarrativeRelation>(caught, 'relation');
+      if (conflictInfo && draft.id !== null) {
+        const latest = conflictInfo.latest;
+        const base =
+          baseRelation && baseRelation.id === draft.id
+            ? baseRelation
+            : (relations.find((r) => r.id === draft.id) ?? null);
+        const dirtySet = new Set(
+          base ? diffRelationPatch(base, candidate).dirtyKeys : Object.keys(candidate)
+        );
+        setDraft((cur) => {
+          if (!cur || cur.id !== draft.id) return cur;
+          let merged: RelationDraft = { ...cur };
+          for (const key of Object.keys(candidate) as RelationPatchFieldKey[]) {
+            if (!dirtySet.has(key)) {
+              merged = applyRelationFieldToDraft(merged, key, latest);
+            }
+          }
+          return merged;
+        });
+        setBaseRelation(latest);
+        const fields = conflictInfo.conflictingFields as RelationPatchFieldKey[];
+        setConflict({
+          conflictingFields: fields,
+          latest,
+          localCandidate: candidate,
+          choices: Object.fromEntries(fields.map((field) => [field, 'local' as const])),
+        });
+        if (conflictInfo.contentRevision > 0) {
+          void onMutated(conflictInfo.contentRevision);
+        }
+      } else {
+        setError(toUiMessage(caught, '관계를 저장하지 못했어요.'));
+      }
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleChooseConflictField(field: string, choice: 'local' | 'server') {
+    if (!conflict) return;
+    const key = field as RelationPatchFieldKey;
+    const source = choice === 'local' ? conflict.localCandidate : conflict.latest;
+    setDraft((cur) => (cur ? applyRelationFieldToDraft(cur, key, source) : cur));
+    setConflict((cur) => (cur ? { ...cur, choices: { ...cur.choices, [field]: choice } } : cur));
+  }
+
+  function handleAdoptServerAll() {
+    if (!conflict) return;
+    const latest = conflict.latest;
+    setBaseRelation(latest);
+    setConflict(null);
+    setDraft({
+      id: latest.id,
+      fromEntityId: latest.fromEntityId,
+      toEntityId: latest.toEntityId,
+      relationKind: latest.relationKind,
+      direction: latest.direction,
+      summaryMd: latest.summaryMd,
+      voiceHintMd: latest.voiceHintMd,
+      visibility: latest.visibility,
+      epistemicId: latest.epistemicId ?? '',
+    });
+    setError(null);
+    setNotice('서버 최신본으로 불러왔어요.');
   }
 
   async function deleteRelationItem(relationId: string) {
@@ -228,6 +356,28 @@ export function EntityRelationsPanel({
         </button>
       </div>
 
+      {conflict && (
+        <GraphConflictBanner
+          entries={conflict.conflictingFields.map((field) => ({
+            field,
+            label: RELATION_FIELD_LABELS[field] ?? field,
+            localDisplay: formatRelationFieldValue(field, conflict.localCandidate[field], {
+              entityNameById,
+              epistemicTitleById,
+            }),
+            serverDisplay: formatRelationFieldValue(field, conflict.latest[field], {
+              entityNameById,
+              epistemicTitleById,
+            }),
+            selected: conflict.choices[field] ?? 'local',
+          }))}
+          busy={busy}
+          onChooseField={handleChooseConflictField}
+          onSaveMerged={() => void saveRelation()}
+          onAdoptServerAll={handleAdoptServerAll}
+          onDismissKeepEditing={() => setConflict(null)}
+        />
+      )}
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
       <TransientNotice content={notice} />
 
@@ -386,7 +536,11 @@ export function EntityRelationsPanel({
               type="button"
               className="secondary"
               disabled={busy}
-              onClick={() => setDraft(null)}
+              onClick={() => {
+                setDraft(null);
+                setBaseRelation(null);
+                setConflict(null);
+              }}
             >
               {'취소'}
             </button>

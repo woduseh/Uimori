@@ -1,0 +1,79 @@
+.scene-ledger-strip {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.scene-ledger-strip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 6px 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--settings-surface-subtle);
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+}
+
+.scene-ledger-strip-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text);
+}
+
+.scene-ledger-strip-prompt > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.scene-ledger-strip-secret {
+  font-weight: var(--weight-medium);
+}
+
+.scene-ledger-strip-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.scene-ledger-strip-chip {
+  min-height: var(--control-h-mini);
+  padding: 4px 10px;
+  border: var(--hairline) solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.scene-ledger-strip-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.scene-ledger-strip-chip-muted {
+  background: transparent;
+  color: var(--muted);
+}
+
+.scene-ledger-strip-chip:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.scene-ledger-strip-error {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--error);
+  font-size: var(--font-small);
+}

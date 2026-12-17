@@ -279,7 +279,20 @@ export type ReaderRun = Omit<Run, 'snapshot' | 'inputs' | 'toolEvents'> & {
   estimatedCost?: import('./task-trace.js').TraceCostTotal;
   sceneTokens?: import('./task-trace.js').SceneTokens;
   sceneCost?: import('./task-trace.js').TraceCostTotal;
-  snapshot: Pick<RunSnapshot, 'loreContextReset' | 'requestImages' | 'replacement' | 'readScope'>;
+  snapshot: Pick<
+    RunSnapshot,
+    'loreContextReset' | 'requestImages' | 'replacement' | 'readScope'
+  > & {
+    narrativeReceipt?: {
+      consumedDirection?: {
+        revealAuthorizations?: import('./narrative-ledger.js').RevealAuthorization[];
+      };
+      cast?: readonly Pick<
+        import('./narrative-ledger.js').NarrativeCastReceiptEntry,
+        'entityId' | 'role'
+      >[];
+    };
+  };
   imageAliases?: Record<string, string>;
   contextSummary?: {
     status: 'pending' | 'ready' | 'failed';

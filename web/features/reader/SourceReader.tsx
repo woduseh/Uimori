@@ -52,6 +52,7 @@ import type {
 } from './SceneDialogs.js';
 import { SceneHeader, type SceneHeaderSlots } from './SceneHeader.js';
 import type { SceneIllustrationDialogProps } from './SceneIllustrationDialog.js';
+import { SceneLedgerStrip } from './SceneLedgerStrip.js';
 import { SceneProseBody } from './SceneProseBody.js';
 import type { SceneTextEditor } from './SceneTextEditor.js';
 import { hasUnsavedSceneTextDraft, type ReaderMode } from './scene-text-draft.js';
@@ -182,6 +183,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   activity,
 }: ReaderProps) {
   const {
+    botId,
     portrait,
     requestPersona,
     assets,
@@ -946,6 +948,22 @@ const SourceReaderContent = memo(function SourceReaderContent({
           </p>
         )}
       </ThemeFrame>
+      {latest &&
+        botId &&
+        !opening &&
+        !editor &&
+        (run?.snapshot.narrativeReceipt?.consumedDirection?.revealAuthorizations?.length ?? 0) >
+          0 && (
+          <SceneLedgerStrip
+            chatId={source.chatId}
+            botId={botId}
+            sourceId={source.id}
+            revealAuthorizations={
+              run!.snapshot.narrativeReceipt!.consumedDirection!.revealAuthorizations!
+            }
+            cast={run!.snapshot.narrativeReceipt!.cast}
+          />
+        )}
     </article>
   );
 });

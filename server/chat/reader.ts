@@ -455,6 +455,8 @@ export function readerRuns(
     CASE WHEN json_type(snapshot,'$.packageStart') IS NOT NULL THEN json_object('mode',json_extract(snapshot,'$.packageStart.mode'),'title',json_extract(snapshot,'$.packageStart.title'),'startId',json_extract(snapshot,'$.packageStart.startId'),'packageId',json_extract(snapshot,'$.packageStart.packageId'),'packageRevision',json_extract(snapshot,'$.packageStart.packageRevision')) END AS packageStart,
     CASE WHEN json_type(snapshot,'$.contextPlan')='object' THEN json_object('status',json_extract(snapshot,'$.contextPlan.status'),'inputTokenLimit',json_extract(snapshot,'$.contextPlan.budget.inputTokenLimit'),'estimatedInputTokens',json_extract(snapshot,'$.contextPlan.estimatedInputTokens'),'compactedSources',json_array_length(snapshot,'$.contextPlan.compacted'),'summaryCalls',json_extract(snapshot,'$.contextPlan.summaryCalls'),'error',json_extract(snapshot,'$.contextPlan.error')) END AS contextSummary,
     CASE WHEN source_revision IS NULL AND json_extract(snapshot,'$.narrative.isNativeWork')=1 THEN json_extract(snapshot,'$.narrative.storyUiAssetUrls') END AS streamingImageAliases,
+    json_extract(snapshot,'$.narrativeReceipt.consumedDirection.revealAuthorizations') AS revealAuthorizations,
+    CASE WHEN json_array_length(snapshot,'$.narrativeReceipt.consumedDirection.revealAuthorizations')>0 THEN json_extract(snapshot,'$.narrativeReceipt.cast') END AS revealCast,
     json_object('loreContextReset',json_extract(snapshot,'$.loreContextReset'),'requestImages',json_extract(snapshot,'$.requestImages'),'replacement',json_extract(snapshot,'$.replacement'),'readScope',json_extract(snapshot,'$.readScope')) AS snapshot
     FROM runs
     WHERE runs.chat_id=? ${scope ? 'AND runs.id IN (SELECT value FROM json_each(?))' : ''} ORDER BY runs.created_at,runs.id`)
@@ -472,66 +474,123 @@ export function readerRuns(
       supersededBy: string | null;
       sourceRevision: string | null;
     })[]
-  ).map(({ invalidatedBySceneDeletion, streamingImageAliases, ...row }) => {
-    const { readScope: rawReadScope, ...parsedSnapshot } = JSON.parse(row.snapshot);
-    let runImageAliases: Record<string, string> | undefined;
-    if (typeof streamingImageAliases === 'string') {
-      if (!allowBotAssets) {
-        runImageAliases = {};
-      } else {
+  ).map(
+    ({
+      invalidatedBySceneDeletion,
+      streamingImageAliases,
+      revealAuthorizations,
+      revealCast,
+      ...row
+    }) => {
+      const { readScope: rawReadScope, ...parsedSnapshot } = JSON.parse(row.snapshot);
+      let parsedRevealAuthorizations:
+        | import('../../core/narrative-ledger.js').RevealAuthorization[]
+        | undefined;
+      if (typeof revealAuthorizations === 'string') {
         try {
-          const parsedAliases = JSON.parse(streamingImageAliases);
-          if (parsedAliases && typeof parsedAliases === 'object' && !Array.isArray(parsedAliases)) {
-            runImageAliases = filterReadingImageAliases(
-              parsedAliases as Record<string, string | null>
-            );
+          const parsed = JSON.parse(revealAuthorizations);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            parsedRevealAuthorizations = parsed;
           }
         } catch {}
       }
+      let parsedRevealCast:
+        | {
+            entityId: string;
+            role: import('../../core/narrative-ledger.js').NarrativeCastReceiptEntry['role'];
+          }[]
+        | undefined;
+      if (parsedRevealAuthorizations && typeof revealCast === 'string') {
+        try {
+          const parsed = JSON.parse(revealCast);
+          if (Array.isArray(parsed)) {
+            parsedRevealCast = parsed
+              .filter(
+                (
+                  entry
+                ): entry is {
+                  entityId: string;
+                  role: import('../../core/narrative-ledger.js').NarrativeCastReceiptEntry['role'];
+                } =>
+                  Boolean(
+                    entry && typeof entry.entityId === 'string' && typeof entry.role === 'string'
+                  )
+              )
+              .map(({ entityId, role }) => ({ entityId, role }));
+          }
+        } catch {}
+      }
+      let runImageAliases: Record<string, string> | undefined;
+      if (typeof streamingImageAliases === 'string') {
+        if (!allowBotAssets) {
+          runImageAliases = {};
+        } else {
+          try {
+            const parsedAliases = JSON.parse(streamingImageAliases);
+            if (
+              parsedAliases &&
+              typeof parsedAliases === 'object' &&
+              !Array.isArray(parsedAliases)
+            ) {
+              runImageAliases = filterReadingImageAliases(
+                parsedAliases as Record<string, string | null>
+              );
+            }
+          } catch {}
+        }
+      }
+      return {
+        ...row,
+        ...(row.status === 'running' && { phase: runPhase(readStoredRunSnapshot(store, row.id)) }),
+        ...(runImageAliases !== undefined ? { imageAliases: runImageAliases } : {}),
+        canRejudge: !!row.canRejudge,
+        canAcceptPartial: canAcceptPartialRun({
+          status: row.status,
+          sourceRevision: row.sourceRevision,
+          partialText: typeof row.partialText === 'string' ? row.partialText : undefined,
+          snapshot: invalidatedBySceneDeletion ? { invalidatedBySceneDeletion: true } : undefined,
+        }),
+        readerDismissed: !!row.readerDismissed,
+        opening: row.opening ? (true as const) : undefined,
+        executionMode: row.executionMode ?? undefined,
+        ...(row.executionMode === 'batch' &&
+        typeof row.executionProtocol === 'string' &&
+        PROVIDER_PROTOCOLS.includes(row.executionProtocol as ProviderProtocol)
+          ? { executionProtocol: row.executionProtocol as ProviderProtocol }
+          : {}),
+        ...costs.get(row.id),
+        sceneUsage: sceneUsage.get(row.id),
+        snapshot: {
+          ...parsedSnapshot,
+          loreContextReset: !!parsedSnapshot.loreContextReset,
+          ...(rawReadScope ? { readScope: rawReadScope } : {}),
+          ...(parsedRevealAuthorizations
+            ? {
+                narrativeReceipt: {
+                  consumedDirection: { revealAuthorizations: parsedRevealAuthorizations },
+                  ...(parsedRevealCast ? { cast: parsedRevealCast } : {}),
+                },
+              }
+            : {}),
+        },
+        contextSummary: row.contextSummary ? JSON.parse(row.contextSummary) : undefined,
+        packageStart: row.packageStart ? JSON.parse(row.packageStart) : undefined,
+        usage: row.usage
+          ? JSON.parse(row.usage)
+          : {
+              modelCalls: costs.get(row.id)?.estimatedCost.attemptCount ?? 0,
+              inputTokens: null,
+              outputTokens: null,
+              costUsd: null,
+            },
+        ...(/^(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED|VERTEX_DEFERRED_FAILED|VERTEX_DEFERRED_ERRORED)$/u.test(
+          String(row.error ?? '')
+        )
+          ? { rejection: attemptRejection(store, 'run_id', row.id) }
+          : {}),
+      };
     }
-    return {
-      ...row,
-      ...(row.status === 'running' && { phase: runPhase(readStoredRunSnapshot(store, row.id)) }),
-      ...(runImageAliases !== undefined ? { imageAliases: runImageAliases } : {}),
-      canRejudge: !!row.canRejudge,
-      canAcceptPartial: canAcceptPartialRun({
-        status: row.status,
-        sourceRevision: row.sourceRevision,
-        partialText: typeof row.partialText === 'string' ? row.partialText : undefined,
-        snapshot: invalidatedBySceneDeletion ? { invalidatedBySceneDeletion: true } : undefined,
-      }),
-      readerDismissed: !!row.readerDismissed,
-      opening: row.opening ? (true as const) : undefined,
-      executionMode: row.executionMode ?? undefined,
-      ...(row.executionMode === 'batch' &&
-      typeof row.executionProtocol === 'string' &&
-      PROVIDER_PROTOCOLS.includes(row.executionProtocol as ProviderProtocol)
-        ? { executionProtocol: row.executionProtocol as ProviderProtocol }
-        : {}),
-      ...costs.get(row.id),
-      sceneUsage: sceneUsage.get(row.id),
-      snapshot: {
-        ...parsedSnapshot,
-        loreContextReset: !!parsedSnapshot.loreContextReset,
-        ...(rawReadScope ? { readScope: rawReadScope } : {}),
-      },
-      contextSummary: row.contextSummary ? JSON.parse(row.contextSummary) : undefined,
-      packageStart: row.packageStart ? JSON.parse(row.packageStart) : undefined,
-      usage: row.usage
-        ? JSON.parse(row.usage)
-        : {
-            modelCalls: costs.get(row.id)?.estimatedCost.attemptCount ?? 0,
-            inputTokens: null,
-            outputTokens: null,
-            costUsd: null,
-          },
-      ...(/^(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED|VERTEX_DEFERRED_FAILED|VERTEX_DEFERRED_ERRORED)$/u.test(
-        String(row.error ?? '')
-      )
-        ? { rejection: attemptRejection(store, 'run_id', row.id) }
-        : {}),
-    };
-  });
+  );
   return runs;
 }
 

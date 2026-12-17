@@ -19,10 +19,17 @@ import { announceLocalChange } from './live-stream.js';
 export class ApiError extends UiError {
   readonly status: number;
   readonly code: string | null;
-  constructor(uiMessage: string, status: number, code: string | null = null) {
+  readonly params?: Record<string, unknown>;
+  constructor(
+    uiMessage: string,
+    status: number,
+    code: string | null = null,
+    params?: Record<string, unknown>
+  ) {
     super(uiMessage);
     this.status = status;
     this.code = code;
+    this.params = params;
     this.name = 'ApiError';
   }
 }
@@ -79,7 +86,7 @@ export async function throwApiError(
   )
     window.dispatchEvent(new Event(maintenanceChangedEvent));
   const { uiMessage, code } = apiErrorMessage(payload, response.status);
-  throw new ApiError(uiMessage, response.status, code);
+  throw new ApiError(uiMessage, response.status, code, payload.params);
 }
 
 const minimal = { Prefer: 'return=minimal' };

@@ -1394,6 +1394,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     });
     expect(mcpAppend.isError, JSON.stringify(mcpAppend.body)).toBe(false);
     expect(mcpAppend.body.event.origin).toBe('mcp');
+    expect(mcpAppend.body.event.status).toBe('proposed');
     const mcpEventId = String(mcpAppend.body.event.id);
 
     const mcpUpdate = await callMcp({
@@ -1402,6 +1403,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
       ledgerOp: 'update',
       eventId: mcpEventId,
       op: 'resolve',
+      status: 'confirmed',
       payload: {
         kind: 'thread',
         title: 'MCP 복선',
@@ -1411,6 +1413,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     });
     expect(mcpUpdate.isError, JSON.stringify(mcpUpdate.body)).toBe(false);
     expect(mcpUpdate.body.event.op).toBe('resolve');
+    expect(mcpUpdate.body.event.status).toBe('confirmed');
 
     const mcpFrame = await callMcp({
       action: 'frame_update',

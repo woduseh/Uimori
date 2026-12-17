@@ -631,6 +631,13 @@ export class ProductStore {
         "UPDATE versions SET revision=?,body=?,title=?,subkind=?,summary_json=? WHERE kind='content' AND id=?"
       )
       .run(nextRevision, json(storedValue), meta.title, meta.subkind, meta.summaryJson, contentId);
+    // Keep the top work-body undo snapshot aligned with graph-only revision bumps so restoring
+    // the previous work body is not rejected with REVISION_CONFLICT after editing an entity/relation/secret.
+    this.db
+      .prepare(
+        "UPDATE resource_undo_entries SET saved_revision=? WHERE kind='content' AND id=? AND saved_revision=?"
+      )
+      .run(nextRevision, contentId, current.revision);
     recordContentProfileEvents(this.db, 'content', contentId);
     this.store.invalidated('resources');
     return nextRevision;

@@ -129,7 +129,9 @@ const contextNotesSchema = z.strictObject({
   status: z
     .enum(['confirmed', 'proposed'])
     .optional()
-    .describe('Confirmation status for ledger_write.'),
+    .describe(
+      'Confirmation status for ledger_write (defaults to proposed for helper/MCP appends; set confirmed only when explicitly instructed by the author).'
+    ),
   payload: openObject
     .optional()
     .describe('Structured fact, epistemic, or thread payload for ledger_write.'),
@@ -420,7 +422,7 @@ export const contextNotesTool: MultiActionToolDef<
             ...(args.supersedesEventId !== undefined
               ? { supersedesEventId: args.supersedesEventId }
               : {}),
-            ...(args.status !== undefined ? { status: args.status } : {}),
+            status: args.status ?? 'proposed',
             origin: 'mcp',
             payload: args.payload!,
           }),
