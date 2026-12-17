@@ -12,6 +12,9 @@ import { createKnowledgeBrowser } from './knowledge-browse.js';
 import { hasNativeWorkVisualAssets, NATIVE_VISUAL_SEARCH_TOOL_CONTRACT } from './native-visuals.js';
 import {
   ASSET_SEARCH_TOOL_NAME,
+  KNOWLEDGE_ITEM_MAX_TOKENS,
+  KNOWLEDGE_ITEM_TOKENS,
+  KNOWLEDGE_READ_MAX_CHARS,
   KNOWLEDGE_SKILL_TOOLS,
   searchNativeVisualAssets,
   type NativeVisualSearchResultItem,
@@ -49,11 +52,11 @@ import { ValidationError } from './validation-error.js';
 
 const ALLOWED_TOOLS = [...KNOWLEDGE_SKILL_TOOLS.map((tool) => tool.name), ASSET_SEARCH_TOOL_NAME];
 const MAIN_READ_FAMILIES: readonly ReadFamily[] = ['knowledge', 'skills', 'story'];
-export const CATALOG_SUMMARY_TOKENS = 32;
-export const CATALOG_TOKENS = 1_500;
-export const KNOWLEDGE_READ_TOKENS = 2_000;
-export const KNOWLEDGE_READ_MAX_TOKENS = 16_000;
-export const KNOWLEDGE_ITEM_TOKENS = 2_000;
+export const CATALOG_SUMMARY_TOKENS = 64;
+export const CATALOG_TOKENS = 4_800;
+export const KNOWLEDGE_READ_TOKENS = 6_000;
+export const KNOWLEDGE_READ_MAX_TOKENS = 40_000;
+export { KNOWLEDGE_ITEM_MAX_TOKENS, KNOWLEDGE_ITEM_TOKENS, KNOWLEDGE_READ_MAX_CHARS };
 export type ReadBudget = {
   tokens: number;
   tokenizer: TokenizerProfileId;
@@ -142,7 +145,7 @@ export function resourceCatalog(
       : {}),
   };
 }
-const KNOWLEDGE_SEARCH_TOKENS = 6_000;
+export const KNOWLEDGE_SEARCH_TOKENS = 12_000;
 const knowledgeBrowsers = new WeakMap<
   RunSnapshot,
   Map<string, ReturnType<typeof createKnowledgeBrowser>>
@@ -759,11 +762,37 @@ export function executeTool(
       return denied('INVALID_ARGUMENTS');
 
     const offset = pageNumber(args.offset, 0, Number.MAX_SAFE_INTEGER);
-    const limit = args.limit === undefined ? undefined : pageNumber(args.limit, 4096, 4096);
-    const tokenLimit = pageNumber(args.tokenLimit, KNOWLEDGE_ITEM_TOKENS, 8000);
+    const limit =
+      args.limit === undefined
+        ? undefined
+        : pageNumber(args.limit, KNOWLEDGE_READ_MAX_CHARS, KNOWLEDGE_READ_MAX_CHARS);
+    const defaultItemTokens =
+      readBudget.tokens > KNOWLEDGE_ITEM_TOKENS
+        ? Math.min(KNOWLEDGE_ITEM_MAX_TOKENS, readBudget.tokens)
+        : KNOWLEDGE_ITEM_TOKENS;
+    const tokenLimit = pageNumber(args.tokenLimit, defaultItemTokens, KNOWLEDGE_ITEM_MAX_TOKENS);
     if (offset === null || limit === null || limit === 0 || tokenLimit === null || tokenLimit === 0)
       return denied('INVALID_ARGUMENTS');
     const fits = () => countTextTokens(JSON.stringify(result()), profile) <= readBudget.tokens;
+
+    const resolveEntityResourceId = (rawId: string): string => {
+      const narrative = snapshot.narrative;
+      if (!narrative) return rawId;
+      if (
+        narrative.entityResourceAliases &&
+        Object.hasOwn(narrative.entityResourceAliases, rawId)
+      ) {
+        return narrative.entityResourceAliases[rawId]!;
+      }
+      if (rawId.startsWith('entity:') && narrative.visualEntities?.length) {
+        const candidateSlug = rawId.slice('entity:'.length);
+        if (candidateSlug && !candidateSlug.includes(':')) {
+          const matched = narrative.visualEntities.find((entity) => entity.slug === candidateSlug);
+          if (matched) return `entity:${narrative.workId}:${matched.id}`;
+        }
+      }
+      return rawId;
+    };
 
     const ids = args.ids;
     const frozenRanges = readBudget.ranges;
@@ -782,7 +811,10 @@ export function executeTool(
       nextIndex: items.length < ids.length ? items.length : null,
     });
     for (const id of args.ids) {
-      const resource = scope.find((item) => item.id === id && item.kind === 'lore');
+      const resolvedId = resolveEntityResourceId(id);
+      const resource = scope.find(
+        (item) => (item.id === id || item.id === resolvedId) && item.kind === 'lore'
+      );
       const entry = (size: number) =>
         !resource
           ? { id, denied: true, error: { code: 'RESOURCE_UNAVAILABLE' } }
@@ -1011,8 +1043,11 @@ export function executeTool(
   if (!resource) return denied('RESOURCE_UNAVAILABLE');
 
   const offset = pageNumber(args.offset, 0, resource.text.length);
-  const limit = args.limit === undefined ? undefined : pageNumber(args.limit, 4096, 16384);
-  const tokenLimit = pageNumber(args.tokenLimit, KNOWLEDGE_ITEM_TOKENS, 8000);
+  const limit =
+    args.limit === undefined
+      ? undefined
+      : pageNumber(args.limit, KNOWLEDGE_READ_MAX_CHARS, KNOWLEDGE_READ_MAX_CHARS);
+  const tokenLimit = pageNumber(args.tokenLimit, KNOWLEDGE_ITEM_TOKENS, KNOWLEDGE_ITEM_MAX_TOKENS);
   if (offset === null || limit === null || limit === 0 || tokenLimit === null || tokenLimit === 0)
     return denied('INVALID_ARGUMENTS');
   const size = tokenReadSize(resource.text, offset, limit, tokenLimit);

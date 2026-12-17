@@ -861,15 +861,15 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
 
     const indexTokens = countTextTokens(snap.narrative!.canonEntityIndexMd);
     const frameTokens = countTextTokens(snap.narrative!.turnFrameMd);
-    // Bounded cleanly far below raw 5,888 / 4,521 bloat!
-    expect(indexTokens).toBeLessThanOrEqual(2_850);
+    // All 100 entities fit comfortably inside Zone 2 static <entity_index> (12,000-token cap), while Turn Frame stays compact!
+    expect(indexTokens).toBeLessThanOrEqual(12_000);
     expect(frameTokens).toBeLessThan(1_200);
     // Crucial active-cast/focal ring fact SURVIVES among 100 unrelated Minjae routine facts!
     expect(snap.narrative!.turnFrameMd).toContain('은반지를 주머니에 보관하고 있다');
     // Unrelated Minjae routine facts are sharply budgeted (at most 3 background items, NOT 100!)
     const routineShown = snap.narrative!.turnFrameMd.split('민재는 서고에서').length - 1;
     expect(routineShown).toBeLessThanOrEqual(3);
-    // Overflow facts AND overflow entities remain 100% discoverable via knowledge.search!
+    // Overflow facts AND entities remain 100% discoverable via knowledge.search!
     const searchOverflowFact = executeTool(snap, {
       callId: 'search-fact',
       name: 'knowledge.search',
@@ -883,7 +883,17 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     });
     expect(JSON.stringify(searchOverflowEntity)).toContain('기록관99');
 
-    // Also verify renderCanonEntityIndex directly has deterministic overflow footer
+    // Add extra entities beyond 12,000-token Zone 2 cap to verify deterministic overflow footer
+    for (let i = 100; i < 340; i++) {
+      createEntity(store, fx.work.id, {
+        slug: `archivist-${i}`,
+        kind: 'character',
+        name: `기록관${i}`,
+        aliases: [`서고지기${i}`],
+        summaryMd:
+          '왕립 도서관 서쪽 분관의 기록관. 지방 귀족이 올린 청원서를 분류하고 폐기 기한이 지난 장부를 관리한다.',
+      });
+    }
     const directIndex = renderCanonEntityIndex(
       evaluateNarrativeVisibility(
         readNarrativeGraph(store.db, fx.work.id),
@@ -899,17 +909,18 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
         []
       )
     );
+    expect(countTextTokens(directIndex)).toBeLessThanOrEqual(12_050);
     expect(directIndex).toContain('knowledge.search');
   });
 
-  test('Verifier #3 [P1]: <=16 long facts exceeding 800-token Turn Frame budget still emit discoverable ledger resource for knowledge.search', () => {
+  test('Verifier #3 [P1]: <=32 long facts exceeding 2,400-token Turn Frame budget still emit discoverable ledger resource for knowledge.search', () => {
     const store = makeStore();
     const fx = seedCastSandbox(store);
     const chat = store.createChat('토큰 예산 초과 원장 리소스', { botId: fx.work.id });
     const s1 = completedSource(store, chat.id, '장면 1');
 
-    // Only 6 facts (<= MAX_TURN_FRAME_FACTS=16), but each is ~250 tokens -> exceeds 800-token budget!
-    for (let i = 0; i < 6; i++) {
+    // 14 facts (<= MAX_TURN_FRAME_FACTS=32), each ~250 tokens -> exceeds 2,400-token budget!
+    for (let i = 0; i < 14; i++) {
       store.narrativeLedger.appendEvent(chat.id, {
         sourceId: s1.id,
         kind: 'fact',

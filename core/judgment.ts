@@ -5,7 +5,7 @@ export type JevJudgmentPolicy = {
 };
 export const DEFAULT_JEV_JUDGMENT: JevJudgmentPolicy = Object.freeze({
   threshold: 0.65,
-  maxSelectedTokens: 8_000,
+  maxSelectedTokens: 24_000,
   maxInputTokens: 262_000,
 });
 export function validateJevJudgmentPolicy(value: unknown): JevJudgmentPolicy {

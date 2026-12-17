@@ -2,7 +2,8 @@ import { visibleStoryHistory } from './narrative-visibility.js';
 import { sceneInContext } from './scene-context.js';
 import { textTokenExcerpt } from './text-tokens.js';
 
-export const TRANSLATION_READ_MAX_TOKENS = 2048;
+export const TRANSLATION_READ_MAX_TOKENS = 12_000;
+export const TRANSLATION_READ_MAX_CHARS = 32_768;
 
 import type { RunSnapshot, ToolEvent } from './types.js';
 import type { ToolAction } from './provider.js';
@@ -103,13 +104,13 @@ export function translationReader(
     )
       return denied('INVALID_ARGUMENTS');
     const offset = args.offset ?? 0;
-    const limit = args.limit ?? (search ? 20 : 4096);
+    const limit = args.limit ?? (search ? 20 : TRANSLATION_READ_MAX_CHARS);
     if (
       !Number.isSafeInteger(offset) ||
       Number(offset) < 0 ||
       !Number.isSafeInteger(limit) ||
       Number(limit) < 1 ||
-      Number(limit) > (search ? 50 : 4096)
+      Number(limit) > (search ? 50 : TRANSLATION_READ_MAX_CHARS)
     )
       return denied('INVALID_ARGUMENTS');
     const metadata = ({ text, ...item }: TranslationReference) => ({

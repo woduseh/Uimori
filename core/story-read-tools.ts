@@ -1,4 +1,8 @@
-import { STORY_READ_DEFAULT_TOKENS, STORY_READ_MAX_TOKENS } from './source-history.js';
+import {
+  STORY_READ_DEFAULT_TOKENS,
+  STORY_READ_MAX_CHARS,
+  STORY_READ_MAX_TOKENS,
+} from './source-history.js';
 import type { ProviderTool } from './transport.js';
 
 export const STORY_READ_TOOLS: ProviderTool[] = [
@@ -52,7 +56,7 @@ export const STORY_READ_TOOLS: ProviderTool[] = [
         limit: {
           type: 'integer',
           minimum: 1,
-          maximum: 16000,
+          maximum: STORY_READ_MAX_CHARS,
           description: 'Optional UTF-16 char cap (normally use maxTokens).',
         },
         maxTokens: {

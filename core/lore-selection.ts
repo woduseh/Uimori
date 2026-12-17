@@ -22,7 +22,7 @@ export const LORE_SELECTION_LIMITS = {
   entries: 200,
   ids: 2000,
   historyMessages: 12,
-  messageTokens: 500,
+  messageTokens: 6_000,
 };
 
 export function loreSelectionKey(attachment: ContentAttachment): string {

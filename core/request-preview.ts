@@ -1,5 +1,6 @@
 import type { CastRole } from './cast-selection.js';
 import type { ContextBudget } from './context-budget.js';
+import type { TurnFrameTelemetry } from './entity-projection.js';
 import type {
   CreativeMode,
   CreativePolicy,
@@ -92,6 +93,7 @@ export type RequestPreviewNarrative = {
   readScopeMode?: 'present' | 'flashback';
   timeAnchor?: NarrativeTimeAnchor;
   flashbackSceneNumber?: number;
+  turnFrameTelemetry?: TurnFrameTelemetry;
 };
 
 export type RequestPreview = {

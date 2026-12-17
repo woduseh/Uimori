@@ -10,6 +10,10 @@ import { STORY_READ_TOOLS } from './story-read-tools.js';
 import type { ProviderTool } from './transport.js';
 import type { RunSnapshot } from './types.js';
 
+export const KNOWLEDGE_ITEM_TOKENS = 6_000;
+export const KNOWLEDGE_ITEM_MAX_TOKENS = 16_000;
+export const KNOWLEDGE_READ_MAX_CHARS = 32_768;
+
 const resultPage = (maximum: number) => ({
   offset: {
     type: 'integer',
@@ -35,8 +39,8 @@ const textPage = (maximum: number) => ({
   tokenLimit: {
     type: 'integer',
     minimum: 1,
-    maximum: 8000,
-    description: 'Token budget per entry (default 2000).',
+    maximum: KNOWLEDGE_ITEM_MAX_TOKENS,
+    description: `Token budget per entry (default ${KNOWLEDGE_ITEM_TOKENS}).`,
   },
 });
 
@@ -89,7 +93,7 @@ export const KNOWLEDGE_SKILL_TOOLS: ProviderTool[] = [
           items: { type: 'string', minLength: 1, maxLength: 200 },
           description: 'Reference ids to read.',
         },
-        ...textPage(4096),
+        ...textPage(KNOWLEDGE_READ_MAX_CHARS),
       },
       required: ['ids'],
       additionalProperties: false,
@@ -120,7 +124,7 @@ export const KNOWLEDGE_SKILL_TOOLS: ProviderTool[] = [
       type: 'object',
       properties: {
         id: { type: 'string', maxLength: 200, description: 'Guide id.' },
-        ...textPage(16384),
+        ...textPage(KNOWLEDGE_READ_MAX_CHARS),
       },
       required: ['id'],
       additionalProperties: false,

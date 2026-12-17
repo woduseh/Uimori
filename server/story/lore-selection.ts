@@ -156,24 +156,88 @@ function candidateCatalog(
   return { catalog };
 }
 
-function recentConversation(
-  snapshot: RunSnapshot
-): { role: string; text: string; truncated: boolean }[] {
-  const messages = projectVisibleLogicalHistory(
+function fullVisibleConversation(snapshot: RunSnapshot): { role: string; text: string }[] {
+  return projectVisibleLogicalHistory(
     snapshot,
     projectedLogicalHistory(
       snapshot,
       selectLogicalHistory(snapshot, visibleStoryHistory(snapshot)),
       false
     )
-  ).filter((message) => !message.current);
-  return messages.slice(-LORE_SELECTION_LIMITS.historyMessages).map(({ role, text }) => {
-    const excerpt = textTokenExcerpt(text, LORE_SELECTION_LIMITS.messageTokens, {
-      side: 'end',
-      marker: '…',
+  )
+    .filter((message) => !message.current)
+    .map(({ role, text }) => ({ role, text }));
+}
+
+function recentConversation(
+  snapshot: RunSnapshot
+): { role: string; text: string; truncated: boolean }[] {
+  return fullVisibleConversation(snapshot)
+    .slice(-LORE_SELECTION_LIMITS.historyMessages)
+    .map(({ role, text }) => {
+      const excerpt = textTokenExcerpt(text, LORE_SELECTION_LIMITS.messageTokens, {
+        side: 'end',
+        marker: '…',
+      });
+      return { role, text: excerpt.text, truncated: excerpt.truncated };
     });
-    return { role, text: excerpt.text, truncated: excerpt.truncated };
+}
+
+function fitJevStateConversation(
+  conversation: readonly { role: string; text: string; truncated: boolean }[],
+  request: string,
+  summary: { kind: 'derived-conversation-summary'; text: string } | undefined,
+  targetStateBudget: number
+): { role: string; text: string; truncated: boolean }[] {
+  const buildState = (conv: readonly { role: string; text: string; truncated: boolean }[]) => ({
+    conversation: conv,
+    request,
+    ...(summary ? { summary } : {}),
   });
+  if (
+    conversation.length === 0 ||
+    estimateContextTokens(buildState(conversation)) <= targetStateBudget
+  ) {
+    return [...conversation];
+  }
+  const baseOverhead = estimateContextTokens(buildState([]));
+  const convBudget = Math.max(0, targetStateBudget - baseOverhead);
+  if (convBudget <= 0) return [];
+
+  const proportional = Math.min(
+    LORE_SELECTION_LIMITS.messageTokens,
+    Math.floor(convBudget / conversation.length)
+  );
+  if (proportional >= 256) {
+    const shrunk = conversation.map((msg) => {
+      const excerpt = textTokenExcerpt(msg.text, proportional, { side: 'end', marker: '…' });
+      return { role: msg.role, text: excerpt.text, truncated: msg.truncated || excerpt.truncated };
+    });
+    if (estimateContextTokens(buildState(shrunk)) <= targetStateBudget) return shrunk;
+  }
+
+  const kept: { role: string; text: string; truncated: boolean }[] = [];
+  for (let i = conversation.length - 1; i >= 0; i--) {
+    const msg = conversation[i]!;
+    const candidate = [msg, ...kept];
+    if (estimateContextTokens(buildState(candidate)) <= targetStateBudget) {
+      kept.unshift(msg);
+      continue;
+    }
+    const remaining = Math.max(0, targetStateBudget - estimateContextTokens(buildState(kept)) - 24);
+    if (remaining >= 64) {
+      const excerpt = textTokenExcerpt(msg.text, remaining, { side: 'end', marker: '…' });
+      const trimmed = [
+        { role: msg.role, text: excerpt.text, truncated: msg.truncated || excerpt.truncated },
+        ...kept,
+      ];
+      if (estimateContextTokens(buildState(trimmed)) <= targetStateBudget) {
+        kept.unshift(trimmed[0]!);
+      }
+    }
+    break;
+  }
+  return kept;
 }
 
 function selectionInputs(
@@ -259,7 +323,22 @@ function selectByRisuKeyword(
   target: LoreSelectionTarget,
   inputs?: ReturnType<typeof selectionInputs>
 ): LoreSelectionEntry {
-  const { key, payload, partial, policy, inputHash } = inputs ?? selectionInputs(target);
+  const { key, payload, partial, policy } = inputs ?? selectionInputs(target);
+  const fullConversation = fullVisibleConversation(target.snapshot);
+  const inputHash = sha256Hex(
+    JSON.stringify({
+      version: 'lore-selection-risu-keyword-v2-full-scan',
+      tokenEstimator: policy.tokenEstimator,
+      judgment: policy.judgment,
+      key,
+      package: { id: target.package.id, revision: target.package.revision },
+      budget: payload.budget,
+      maxEntries: payload.maxEntries,
+      catalog: payload.catalog,
+      conversation: fullConversation,
+      request: payload.request,
+    })
+  );
   const candidateIds = new Set(payload.catalog.map((entry) => entry.id));
   const nativeLore = target.package.nativeRisu
     ? (nativeRisuReadableLore(target.package.nativeRisu) as unknown as loreBook[])
@@ -299,7 +378,7 @@ function selectByRisuKeyword(
     indexToLoreId.set(entries.length - 1, item.id);
   }
   const messages: LoreActivationMessage[] = [
-    ...payload.conversation.map((msg) => ({
+    ...fullConversation.map((msg) => ({
       role: (msg.role === 'user' ? 'user' : msg.role === 'system' ? 'system' : 'char') as
         | 'user'
         | 'char'
@@ -419,11 +498,6 @@ async function selectOne(
       ...(entry.description ? { description: entry.description } : {}),
       text: entry.text,
     });
-    const state = {
-      conversation: payload.conversation,
-      request: payload.request,
-      ...(payload.summary ? { summary: payload.summary } : {}),
-    };
     const questions = new Map(
       eligible.map((entry) => [
         entry.id,
@@ -436,22 +510,66 @@ async function selectOne(
         },
       ])
     );
-    const makeRequest = (catalog: Candidate[]): JudgmentRequest => ({
-      state,
-      questions: Object.fromEntries(
-        catalog.map((entry, index) => [`entry_${index}`, questions.get(entry.id)!])
-      ),
-    });
     const longContext = jevHooks?.settings?.longContext === true;
     const limits = judgmentLimits(jevHooks?.target, longContext);
     const model = jevHooks?.target?.modelId ?? JEV_MODEL;
     const maxQuestions = Math.min(LORE_SELECTION_LIMITS.ids, limits.maxQuestions);
     const requestLimit = Math.min(policy.judgment.maxInputTokens, limits.requestTokens);
     const questionLimit = limits.questionTokens;
-    const stateTokens = estimateContextTokens(state);
     const questionTokens = new Map(
       eligible.map((entry) => [entry.id, estimateContextTokens(questions.get(entry.id)!)])
     );
+    const minQuestionCost = Math.min(...eligible.map((entry) => questionTokens.get(entry.id)!));
+    const maxQuestionCost = Math.max(...eligible.map((entry) => questionTokens.get(entry.id)!));
+    const allQuestionsCost = eligible.reduce(
+      (sum, entry) => sum + questionTokens.get(entry.id)!,
+      0
+    );
+    let conversationForState = payload.conversation;
+    let state = {
+      conversation: conversationForState,
+      request: payload.request,
+      ...(payload.summary ? { summary: payload.summary } : {}),
+    };
+    let stateTokens = estimateContextTokens(state);
+    if (
+      stateTokens + maxQuestionCost > questionLimit ||
+      stateTokens + allQuestionsCost > requestLimit
+    ) {
+      const singleQuestionCeiling =
+        questionLimit - Math.min(maxQuestionCost, Math.floor(questionLimit * 0.5));
+      const allQuestionsCeiling =
+        requestLimit - Math.min(allQuestionsCost, Math.floor(requestLimit * 0.5));
+      const targetStateBudget = Math.max(
+        0,
+        Math.min(
+          singleQuestionCeiling,
+          allQuestionsCeiling,
+          questionLimit - minQuestionCost,
+          requestLimit - minQuestionCost
+        )
+      );
+      if (stateTokens > targetStateBudget) {
+        conversationForState = fitJevStateConversation(
+          payload.conversation,
+          payload.request,
+          payload.summary,
+          targetStateBudget
+        );
+        state = {
+          conversation: conversationForState,
+          request: payload.request,
+          ...(payload.summary ? { summary: payload.summary } : {}),
+        };
+        stateTokens = estimateContextTokens(state);
+      }
+    }
+    const makeRequest = (catalog: Candidate[]): JudgmentRequest => ({
+      state,
+      questions: Object.fromEntries(
+        catalog.map((entry, index) => [`entry_${index}`, questions.get(entry.id)!])
+      ),
+    });
     const fitsQuestion = (entry: Candidate) =>
       stateTokens + questionTokens.get(entry.id)! <= questionLimit;
     const totalTokens = eligible.reduce(

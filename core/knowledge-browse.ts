@@ -2,9 +2,11 @@ import { sha256Hex } from './sha256.js';
 import { createHash } from 'node:crypto';
 import type { Resource, ToolEvent } from './types.js';
 
+import { KNOWLEDGE_ITEM_TOKENS } from './read-tools.js';
 import { countTextTokens, textTokenExcerpt } from './text-tokens.js';
 import type { TokenizerProfileId } from './tokenizer-profiles.js';
-const MAX_TOKENS = 6_000;
+export const KNOWLEDGE_BROWSE_MAX_TOKENS = 12_000;
+const MAX_TOKENS = KNOWLEDGE_BROWSE_MAX_TOKENS;
 type Group = {
   type: 'package' | 'folder';
   key: string;
@@ -203,7 +205,7 @@ export function createKnowledgeBrowser(
           arguments: {
             ...(item.kind === 'skill' ? { id: item.id } : { ids: [item.id] }),
             offset: 0,
-            tokenLimit: 2000,
+            tokenLimit: KNOWLEDGE_ITEM_TOKENS,
           },
         },
       };

@@ -647,7 +647,7 @@ describe('PR 9 — Lia Max Final Polish (P1-1, P1-2, Polish #1/#2/#3)', () => {
     const work = makeNativeWork(store, '대규모 조연 카탈로그 보존 작품');
 
     const createdIds: string[] = [];
-    for (let i = 1; i <= 95; i++) {
+    for (let i = 1; i <= 340; i++) {
       const entity = createEntity(store, work.id, {
         slug: `npc-${String(i).padStart(3, '0')}`,
         kind: 'character',

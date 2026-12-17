@@ -135,34 +135,53 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
     signal: AbortSignal = hooks.signal
   ) => {
     let event = executeTool(fixed, action, signal, 'main', undefined, offered);
-    if (
+    const hasTruncatedRead = (ev: ToolEvent) => {
+      const data = ev.result as {
+        nextIndex?: number | null;
+        items?: { denied?: boolean; read?: { nextOffset?: number | null } }[];
+      };
+      return (
+        (data?.nextIndex !== undefined && data.nextIndex !== null) ||
+        Boolean(data?.items?.some((item) => !item.denied && item.read?.nextOffset != null))
+      );
+    };
+    const canExpandKnowledgeRead =
       !event.denied &&
       action.name === 'knowledge.read' &&
       Array.isArray(action.args.ids) &&
-      (action.args.ids.length > 1 || Number(action.args.tokenLimit) > KNOWLEDGE_READ_TOKENS) &&
+      action.args.ids.length >= 1 &&
+      (action.args.ids.length > 1 ||
+        Number(action.args.tokenLimit) > KNOWLEDGE_READ_TOKENS ||
+        (action.args.tokenLimit === undefined && hasTruncatedRead(event))) &&
       fixed.contextPlan !== undefined &&
       fixed.contextPlan.budget.inputTokenLimit > MIN_INPUT_TOKEN_LIMIT &&
-      readTokens(event) < readHeadroomTokens
-    ) {
-      const largest = executeTool(fixed, action, signal, 'main', {
-        tokens: KNOWLEDGE_READ_MAX_TOKENS,
-        tokenizer:
-          fixed.contextPlan && 'tokenizer' in fixed.contextPlan.budget
-            ? fixed.contextPlan.budget.tokenizer
-            : 'openai-o200k',
-      });
+      readTokens(event) < readHeadroomTokens;
+    if (canExpandKnowledgeRead) {
+      const tokenizer =
+        fixed.contextPlan && 'tokenizer' in fixed.contextPlan.budget
+          ? fixed.contextPlan.budget.tokenizer
+          : 'openai-o200k';
+      const largest = executeTool(
+        fixed,
+        action,
+        signal,
+        'main',
+        { tokens: KNOWLEDGE_READ_MAX_TOKENS, tokenizer },
+        offered
+      );
       if (readTokens(largest) <= readHeadroomTokens) return largest;
       let low = KNOWLEDGE_READ_TOKENS;
       let high = KNOWLEDGE_READ_MAX_TOKENS;
       while (low < high) {
         const tokens = Math.ceil((low + high) / 2);
-        const candidate = executeTool(fixed, action, signal, 'main', {
-          tokens,
-          tokenizer:
-            fixed.contextPlan && 'tokenizer' in fixed.contextPlan.budget
-              ? fixed.contextPlan.budget.tokenizer
-              : 'openai-o200k',
-        });
+        const candidate = executeTool(
+          fixed,
+          action,
+          signal,
+          'main',
+          { tokens, tokenizer },
+          offered
+        );
         if (readTokens(candidate) <= readHeadroomTokens) {
           low = tokens;
           event = candidate;

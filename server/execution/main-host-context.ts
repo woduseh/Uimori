@@ -1,6 +1,7 @@
 import { sceneInContext } from '../../core/scene-context.js';
 import { visibleStoryHistory } from '../../core/narrative-visibility.js';
 import { createIndexedEntityCatalogFilter } from '../../core/entity-projection.js';
+import { resolveWorkVisualPresentation } from '../../core/native-visual-scene.js';
 import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
 import {
   botAssetsEnabled,
@@ -249,7 +250,17 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
       : undefined;
   const workVisualGuide =
     !isSemantic && botAssetsEnabled(snapshot.settings) && snapshot.profile?.nativeWork
-      ? renderNativeWorkVisualGuide(snapshot.profile.nativeWork.work)
+      ? (() => {
+          const nativeWork = snapshot.profile.nativeWork.work;
+          const effectiveVisualDensity = resolveWorkVisualPresentation({
+            presentation: nativeWork.presentation,
+            visuals: nativeWork.visuals,
+            workValues: snapshot.workDirection?.values,
+          }).defaultDensity;
+          return renderNativeWorkVisualGuide(nativeWork, {
+            ...(effectiveVisualDensity ? { effectiveDensity: effectiveVisualDensity } : {}),
+          });
+        })()
       : undefined;
   return {
     task: input.task,

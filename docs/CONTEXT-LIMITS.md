@@ -90,7 +90,7 @@
 
 요약의 중요한 약속·정정·미해결 사실에는 출처를 아는 경우 `[scene 12]`처럼 짧은 위치를 남기도록 지시해요. 자동 요약은 모든 분할 조각에 `sourceSceneNumber`를 보내고, 원문 조회 결과는 번호·revision/hash와 범위를 알려줘요. 번호를 모르는 오래된 사실에 출처를 지어내거나 원문마다 요약 항목을 만들도록 요구하지 않아요. 위치 표기는 기존 전체 요약 목표 안에 포함하며 의미상 정확성은 모델 출력에 달려 있어요.
 
-번호가 있으면 `story.read {sceneNumber: 12}`로 바로 읽어요. 모델-facing 계약은 `sceneNumber` 하나만 식별자로 사용하며 내부 revision ID는 provenance로 반환할 뿐 조회 인자로 받지 않아요. 범위 밖 번호는 수정 가능한 `RESOURCE_UNAVAILABLE`, 잘못된 문자 위치는 `INVALID_ARGUMENTS`로 반환하고 원문 hash 검증·UTF-16 offset·페이지 한도(기본 `maxTokens` 2,048·최대 8,192, 문자 지정 `limit` 최대 16,000)는 그대로 적용해요. 원문 무결성 오류는 수정 가능한 입력 실수로 취급하지 않아요. 위치 표기는 조회를 돕는 정보이고 저장 원문·정정 권한·checkpoint 유효성을 바꾸지 않아요.
+번호가 있으면 `story.read {sceneNumber: 12}`로 바로 읽어요. 모델-facing 계약은 `sceneNumber` 하나만 식별자로 사용하며 내부 revision ID는 provenance로 반환할 뿐 조회 인자로 받지 않아요. 범위 밖 번호는 수정 가능한 `RESOURCE_UNAVAILABLE`, 잘못된 문자 위치는 `INVALID_ARGUMENTS`로 반환하고 원문 hash 검증·UTF-16 offset·페이지 한도(기본 `maxTokens` 8,192·최대 24,576, 문자 지정 `limit` 최대 48,000, 응답 상한 24,576토큰·128 KiB)는 그대로 적용해요. 원문 무결성 오류는 수정 가능한 입력 실수로 취급하지 않아요. 위치 표기는 조회를 돕는 정보이고 저장 원문·정정 권한·checkpoint 유효성을 바꾸지 않아요.
 
 ## 수동 정리와 요약 편집
 

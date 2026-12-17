@@ -324,7 +324,7 @@ export function defaultPromptWorkspace(): PromptWorkspace {
     translationPolicy: {
       judgment: { ...DEFAULT_TRANSLATION_JUDGMENT, enabled: false },
       retryProviderRefusal: true,
-      previousSceneTokens: 2048,
+      previousSceneTokens: 6144,
       maxRetries: 1,
       maxCalls: 16,
     },
