@@ -36,6 +36,10 @@ import { independentTextMedia } from '../chat/chat-media.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
 import type { Store } from '../store.js';
+import {
+  summarizeSceneWriterWriteback,
+  type HeadWriterWritebackSummary,
+} from './writer-writeback.js';
 
 type Row = Record<string, unknown>;
 
@@ -610,6 +614,7 @@ export class NarrativeLedgerStore {
     headRevision: string | null;
     state: ReplayedNarrativeState;
     events: NarrativeLedgerEvent[];
+    headWriteback: HeadWriterWritebackSummary | null;
   } {
     const chat = this.store.chat(chatId);
     const head = headRevision === undefined ? chat.headRevision : headRevision;
@@ -640,7 +645,8 @@ export class NarrativeLedgerStore {
       ancestry,
       events
     );
-    return { chatId, headRevision: head, state, events };
+    const headWriteback = summarizeSceneWriterWriteback(this.store, chatId, head);
+    return { chatId, headRevision: head, state, events, headWriteback };
   }
 
   readAncestryDigest(chatId: string, headRevision: string | null): string {

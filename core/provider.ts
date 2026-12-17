@@ -406,12 +406,14 @@ export function buildMainInput(
     input.history = input.history.filter((entry) => kept.has(entry.revision));
     input.contextSummary = conversationSummary(snapshot);
   }
+  const isWriterDelivery = (reads.delivery ?? 'writer') === 'writer';
   const access = readAccess(
     mainReadScope(snapshot, input, packages, resources, reads),
-    reads.families ?? MAIN_READ_FAMILIES
+    reads.families ?? MAIN_READ_FAMILIES,
+    { sessionInvariantTools: isSemanticIr && isWriterDelivery }
   );
   input.tools = access.tools;
-  if ((reads.delivery ?? 'writer') === 'writer') {
+  if (isWriterDelivery) {
     if (isNativeWork && allowBotAssets && nativeHasVisualAssets) {
       // Static session-invariant tool registration for Native Work: independent of active cast/scene/secrets.
       if (!input.tools.includes(ASSET_SEARCH_TOOL_NAME)) {
@@ -430,7 +432,6 @@ export function buildMainInput(
     }
   }
   const stable = promptCacheOptimizePromptEnabled(snapshot.settings);
-  const isWriterDelivery = (reads.delivery ?? 'writer') === 'writer';
   const indexedEntityFilter =
     (reads.excludeIndexedEntityCatalog ?? (isSemanticIr && isWriterDelivery))
       ? createIndexedEntityCatalogFilter(snapshot.narrative)

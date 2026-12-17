@@ -33,6 +33,11 @@ import {
   SEMANTIC_PROMPT_IR_VERSION,
 } from '../../core/semantic-prompt-ir.js';
 import {
+  STORY_WRITEBACK_GUIDANCE,
+  STREAM_WRITEBACK_GUIDANCE,
+  WRITER_WRITEBACK_SCHEMA,
+} from '../../core/writer-writeback.js';
+import {
   ProviderContractError,
   validateRequest,
   type Json,
@@ -54,7 +59,7 @@ export const STORY_SUBMIT_MAX_CHARS = SOURCE_TEXT_MAX_CHARS;
 export const STORY_SUBMIT_TOOL: ProviderTool = {
   name: 'story.submit',
   description:
-    'Submit the finished reader-facing fiction in content (no preface, analysis, or commentary). Call alone to complete the run.',
+    'Submit the finished reader-facing fiction in content (no preface, analysis, or commentary), optionally accompanied by structured narrative/state writeback. Call alone to complete the run.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -64,6 +69,7 @@ export const STORY_SUBMIT_TOOL: ProviderTool = {
         maxLength: STORY_SUBMIT_MAX_CHARS,
         description: 'The finished fiction as the reader should see it.',
       },
+      writeback: WRITER_WRITEBACK_SCHEMA,
     },
     required: ['content'],
     additionalProperties: false,
@@ -97,6 +103,7 @@ export function buildMainProviderRequest(
   if (terminal) input.tools = [...input.tools, STORY_SUBMIT_TOOL.name];
   let contract = input.contract;
   if (
+    isSemantic ||
     readTools.length ||
     (fixed.promptCompilation &&
       fixed.loreContext?.entries.some((entry) => entry.retention !== 'selection'))
@@ -110,9 +117,15 @@ export function buildMainProviderRequest(
         allowRegex: !isNativeWorkOnlySnapshot(fixed),
       });
   }
-  if (terminal)
+  if (terminal) {
     contract +=
       '\nSubmit the finished story via story.submit (plain final text also works as fallback).';
+    if (isSemantic) {
+      contract += '\n' + STORY_WRITEBACK_GUIDANCE;
+    }
+  } else if (isSemantic) {
+    contract += '\n' + STREAM_WRITEBACK_GUIDANCE;
+  }
   const knowledge = readTools.includes('knowledge.read');
   if (knowledge) contract += '\n' + CATALOG_READ_GUIDANCE;
   const providerInput = requestInput(fixed, input);

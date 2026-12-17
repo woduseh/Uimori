@@ -6,7 +6,7 @@ import { isTokenizerProfileId, type TokenizerProfileId } from './tokenizer-profi
 import { plannedImageMetadata } from './provider-image-reference.js';
 import { plannedFileMetadata } from './provider-file-reference.js';
 
-export const DEFAULT_INPUT_TOKEN_LIMIT = 272_000;
+export const DEFAULT_INPUT_TOKEN_LIMIT = 450_000;
 export const MIN_INPUT_TOKEN_LIMIT = 8_192;
 export const MAX_INPUT_TOKEN_LIMIT = 1_000_000;
 export const CONTEXT_ESTIMATOR = 'o200k_base-v1' as const;

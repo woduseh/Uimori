@@ -141,6 +141,8 @@ export type SelectVisualSceneInput = {
   openingPresetId?: string | null;
   openingStaging?: NativeOpeningStaging | null;
   previousScene?: SceneVisualReceipt | null;
+  /** Branch-persisted active outfits by entityId from `workState.outfits` (writer writeback / 0-LLM UI state actions). */
+  stateOutfitByEntity?: Readonly<Record<string, string>>;
   recentHistoryTexts?: readonly string[];
   /** Optional text of the scene itself (e.g. an authored opening without a visualPresetId) to infer initial outfits before entity defaults. */
   selfTextOutfitHint?: string;
@@ -346,6 +348,7 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
     openingPresetId,
     openingStaging,
     previousScene,
+    stateOutfitByEntity,
     recentHistoryTexts = [],
     selfTextOutfitHint,
     direction,
@@ -394,6 +397,16 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
   const activeOutfitByEntity: Record<string, string> = {};
   const presetOutfitEntities = new Set<string>();
   const beatSupersededEntities = new Set<string>();
+
+  // 3a-0. Branch-persisted `workState.outfits` (explicit writer writeback / 0-LLM state action)
+  if (stateOutfitByEntity) {
+    for (const [entityId, outfitId] of Object.entries(stateOutfitByEntity)) {
+      if (excludedIds.has(entityId) || Object.hasOwn(activeOutfitByEntity, entityId)) continue;
+      if (hasVisibleStandingForOutfit(catalog, entityId, outfitId, { allowExplicit: true })) {
+        activeOutfitByEntity[entityId] = outfitId;
+      }
+    }
+  }
 
   // 3a. Immediate previous scene's actual beats (occurred AFTER opening's initial preset!)
   if (previousScene) {

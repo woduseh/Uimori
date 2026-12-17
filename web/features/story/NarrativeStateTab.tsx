@@ -39,6 +39,7 @@ export function NarrativeStateTab({
   botId,
   headRevision,
   state,
+  headWriteback,
   loading,
   error,
   onRetry,
@@ -47,6 +48,14 @@ export function NarrativeStateTab({
   botId?: string;
   headRevision: string | null;
   state: ReplayedNarrativeState | null;
+  headWriteback?: {
+    sourceId: string;
+    eventCount: number;
+    controlsUpdated: boolean;
+    stateUpdated: boolean;
+    appliedAt: string;
+    undoneAt: string | null;
+  } | null;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -184,6 +193,29 @@ export function NarrativeStateTab({
     });
     void queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
+  }
+
+  async function handleUndoWriteback() {
+    if (busy || !headWriteback || headWriteback.undoneAt) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const result = await callEndpoint(narrativeEndpoints.undoWriterWriteback, {
+        chatId,
+        sourceId: headWriteback.sourceId,
+      });
+      await refreshLedger();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workControls(chatId) });
+      setNotice(
+        result.undone
+          ? '이번 장면의 서사 상태 자동 반영을 되돌렸어요.'
+          : '되돌릴 자동 반영 내역이 없어요.'
+      );
+    } catch (caught) {
+      setActionError(toUiMessage(caught, '자동 반영을 되돌리지 못했어요.'));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function supersedeFact(fact: ReplayedFact) {
@@ -506,6 +538,29 @@ export function NarrativeStateTab({
 
       {actionError && <NoticeBanner tone="error">{actionError}</NoticeBanner>}
       <TransientNotice content={notice} />
+      {headWriteback && !headWriteback.undoneAt && (
+        <NoticeBanner
+          tone="info"
+          label="자동 반영됨"
+          actions={
+            <button
+              type="button"
+              className="secondary"
+              data-testid="writer-writeback-undo"
+              disabled={busy}
+              onClick={() => void handleUndoWriteback()}
+            >
+              {'자동 반영 되돌리기'}
+            </button>
+          }
+        >
+          <span data-testid="writer-writeback-banner">
+            {headWriteback.eventCount > 0
+              ? `이번 장면에서 서사 상태 ${headWriteback.eventCount}건이 자동 반영되었어요.`
+              : '이번 장면에서 작품 상태가 자동 반영되었어요.'}
+          </span>
+        </NoticeBanner>
+      )}
 
       {adding && (
         <NarrativeStateAddForm
@@ -634,6 +689,7 @@ export function NarrativeStateTab({
                       {fact.origin === 'reanchored' && <Badge tone="info">{'이관됨'}</Badge>}
                       {fact.origin === 'handover' && <Badge tone="outline">{'인계'}</Badge>}
                       {fact.origin === 'extracted' && <Badge tone="info">{'자동 감지'}</Badge>}
+                      {fact.origin === 'writer' && <Badge tone="accent">{'집필 반영'}</Badge>}
                     </div>
                     <p className="narrative-ledger-card-text">{fact.textMd}</p>
                     {editingFactId === fact.claimId ? (
@@ -842,6 +898,7 @@ export function NarrativeStateTab({
                       )}
                       {thread.origin === 'reanchored' && <Badge tone="info">{'이관됨'}</Badge>}
                       {thread.origin === 'extracted' && <Badge tone="info">{'자동 감지'}</Badge>}
+                      {thread.origin === 'writer' && <Badge tone="accent">{'집필 반영'}</Badge>}
                     </div>
                     <p className="narrative-ledger-card-text">{thread.summaryMd}</p>
                     {resolvingThreadId === thread.claimId ? (

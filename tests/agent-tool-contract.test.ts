@@ -771,6 +771,12 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         },
       }),
     },
+    writeback_undo: {
+      args: (fx) => ({
+        action: 'writeback_undo',
+        chatId: fx.chatId,
+      }),
+    },
     frame_update: {
       args: (fx) => ({
         action: 'frame_update',

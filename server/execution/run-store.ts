@@ -22,6 +22,7 @@ import type {
   Usage,
 } from '../../core/types.js';
 import { isWrittenIn } from '../../core/written-language.js';
+import type { WriterWritebackSubmission } from '../../core/writer-writeback.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { writeChatVariablesInTransaction } from '../chat/chat-variables.js';
 import { captureNativeMessageChanges } from '../chat/native-message-changes.js';
@@ -39,6 +40,7 @@ import type { Chat, Run, Source, Store } from '../store.js';
 import { verifiedRunLoreReads } from '../story/lore-context.js';
 import { retainCompletedLore } from '../story/lore-retention-state.js';
 import { captureRunVisualReceipt } from '../story/story-ui-assets.js';
+import { applyWriterWritebackInTransaction } from '../story/writer-writeback.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { autoTranslationDefaults } from './auto-translation-defaults.js';
 import { recordToolDiagnostic } from './execution-diagnostics.js';
@@ -565,10 +567,16 @@ export class RunStore {
       this.store.event(source.chatId, 'job.failed', jobId);
     }
   }
-  completeInTransaction(id: string, text: string, usage: Usage, controls?: Controls): Source {
+  completeInTransaction(
+    id: string,
+    text: string,
+    usage: Usage,
+    controls?: Controls,
+    options: { writerWriteback?: WriterWritebackSubmission } = {}
+  ): Source {
     this.store.assertInTransaction();
     const run = this.get(id);
-    return this.commitCompletionInTransaction(run, text, usage, controls);
+    return this.commitCompletionInTransaction(run, text, usage, controls, options);
   }
   completePartialInTransaction(
     id: string,
@@ -601,7 +609,10 @@ export class RunStore {
     text: string,
     usage: Usage,
     controls?: Controls,
-    options: { allowPartialAccept?: boolean } = {}
+    options: {
+      allowPartialAccept?: boolean;
+      writerWriteback?: WriterWritebackSubmission;
+    } = {}
   ): Source {
     const id = run.id;
     const chat = this.validateCompletionInTransaction(run, options);
@@ -694,6 +705,25 @@ export class RunStore {
     captureSceneCheckpointInTransaction(this.store, source.chatId, source.id, {
       inheritWorkControlsFrom: run.parentRevision ?? null,
     });
+    if (options.writerWriteback && !isFlashback) {
+      try {
+        this.store.transaction(() =>
+          applyWriterWritebackInTransaction(
+            this.store,
+            source.chatId,
+            source.id,
+            options.writerWriteback!,
+            {
+              parentRevision: run.parentRevision,
+              isFlashback,
+              runSnapshot: run.snapshot,
+            }
+          )
+        );
+      } catch (error) {
+        reportUnexpectedFailure('writer-writeback.apply', error);
+      }
+    }
     this.scheduleAutoTranslationInTransaction(run, source);
     this.store.event(source.chatId, 'source.ready', source.id);
     this.store.event(source.chatId, 'run.completed', id);

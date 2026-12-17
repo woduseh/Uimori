@@ -5,6 +5,7 @@ import { registerEndpoint } from '../endpoint.js';
 import type { Store } from '../store.js';
 import { enrichTurnFrameWithPerspectives, inspectNarrativeEyes } from './narrative-context.js';
 import type { NarrativeLedgerExtractorRunner } from './narrative-ledger-extractor-runner.js';
+import { undoWriterWriteback } from './writer-writeback.js';
 
 export function narrativeLedgerRoutes(
   app: FastifyInstance,
@@ -86,6 +87,18 @@ export function narrativeLedgerRoutes(
         entityId,
         ...(anchorSourceId !== undefined ? { anchorSourceId } : {}),
       })
+  );
+  registerEndpoint(
+    app,
+    endpoints.undoWriterWriteback,
+    operations.undoWriterWriteback,
+    ({ chatId, sourceId }) => {
+      const result = undoWriterWriteback(store, chatId, {
+        ...(sourceId !== undefined ? { sourceId } : {}),
+      });
+      if (result.undone) publish(chatId);
+      return result;
+    }
   );
   if (extractor) {
     registerEndpoint(

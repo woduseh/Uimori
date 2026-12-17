@@ -215,7 +215,15 @@ export function SceneLedgerStrip({
     dismissedSet,
   ]);
 
-  if (!items.length && !error) return null;
+  const activeWriteback =
+    ledgerQuery.data?.headWriteback &&
+    ledgerQuery.data.headWriteback.sourceId === sourceId &&
+    !ledgerQuery.data.headWriteback.undoneAt &&
+    !dismissedSet.has(`writer-wb:${sourceId}`)
+      ? ledgerQuery.data.headWriteback
+      : null;
+
+  if (!items.length && !activeWriteback && !error) return null;
 
   async function invalidateLedgerQueries() {
     await Promise.all([
@@ -223,7 +231,25 @@ export function SceneLedgerStrip({
       queryClient.invalidateQueries({ queryKey: queryKeys.narrativeSourceEventsPrefix(chatId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.workControls(chatId) }),
     ]);
+  }
+
+  async function handleUndoWriteback() {
+    if (busyKey !== null || !activeWriteback) return;
+    setBusyKey(`writer-wb:${sourceId}`);
+    setError(null);
+    try {
+      await callEndpoint(narrativeEndpoints.undoWriterWriteback, {
+        chatId,
+        sourceId,
+      });
+      await invalidateLedgerQueries();
+    } catch (caught) {
+      setError(toUiMessage(caught, '자동 반영을 되돌리지 못했어요.'));
+    } finally {
+      setBusyKey(null);
+    }
   }
 
   async function handleConfirmReveal(
@@ -330,6 +356,43 @@ export function SceneLedgerStrip({
       aria-label="장면 서사 확인"
       data-testid="scene-ledger-strip"
     >
+      {activeWriteback && (
+        <div
+          className="scene-ledger-strip-row"
+          data-testid="scene-writer-writeback-chip"
+          data-source-id={sourceId}
+        >
+          <span className="scene-ledger-strip-prompt">
+            <LedgerIcon size={14} aria-hidden="true" />
+            <span className="scene-ledger-strip-tag">{'집필 반영'}</span>
+            <span className="scene-ledger-strip-summary">
+              {activeWriteback.eventCount > 0
+                ? `서사 상태 ${activeWriteback.eventCount}건 자동 반영됨`
+                : '작품 상태 자동 반영됨'}
+            </span>
+          </span>
+          <div className="scene-ledger-strip-actions">
+            <button
+              type="button"
+              className="scene-ledger-strip-chip"
+              data-testid="writer-writeback-strip-undo"
+              disabled={busyKey !== null}
+              onClick={() => void handleUndoWriteback()}
+            >
+              {'되돌리기'}
+            </button>
+            <button
+              type="button"
+              className="scene-ledger-strip-chip scene-ledger-strip-chip-muted"
+              data-testid="writer-writeback-strip-dismiss"
+              disabled={busyKey !== null}
+              onClick={() => persistDismissedKey(`writer-wb:${sourceId}`)}
+            >
+              {'닫기'}
+            </button>
+          </div>
+        </div>
+      )}
       {items.map((item) =>
         item.kind === 'reveal-confirmation' ? (
           <RevealConfirmationRow

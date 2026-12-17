@@ -7,9 +7,11 @@ const neverCompiled = (_value: unknown): _value is StoryUiMessage[] => false;
 export const MIN_AUTO_PARTIAL_SALVAGE_CHARS = 40;
 
 const TRAILING_INCOMPLETE_STORY_UI_FENCE = /(?:^|\n)```(?:uimori-ui?)[^\n]*$/u;
+const TRAILING_NARRATIVE_WRITEBACK_RE = /\s*<narrative_writeback(?:\b[\s\S]*|$)/iu;
 
 export function sanitizePartialStoryText(raw: string): string {
   let text = raw.replace(/\r\n?/gu, '\n');
+  text = text.replace(TRAILING_NARRATIVE_WRITEBACK_RE, '');
   if (text.includes('<a2ui>') || text.includes('```uimori-ui')) {
     const segments = scanStoryUi(text, neverCompiled);
     const pending = segments.at(-1);

@@ -899,7 +899,7 @@ describe('v0.61 PR 1 — 1M Era Token & Context Budgets (P0~P2)', () => {
   });
 
   test('P1: Zone 2 static <entity_index> accommodates 233+ entities (Oracle largest work scale) with ZERO overflow into volatile host-dynamic.catalog', async () => {
-    expect(MAX_CANON_ENTITY_INDEX_TOKENS).toBe(12_000);
+    expect(MAX_CANON_ENTITY_INDEX_TOKENS).toBe(16_000);
     const { store } = await makeApp();
     const work = makeNativeWork(store, '233인 군상극 캐시 수용');
 
@@ -1126,7 +1126,7 @@ describe('v0.61 PR 1 — 1M Era Token & Context Budgets (P0~P2)', () => {
     expect(KNOWLEDGE_READ_MAX_TOKENS).toBe(40_000);
     expect(KNOWLEDGE_SEARCH_TOKENS).toBe(12_000);
     expect(KNOWLEDGE_BROWSE_MAX_TOKENS).toBe(12_000);
-    expect(MAX_VOICE_TOKENS).toBe(4_000);
+    expect(MAX_VOICE_TOKENS).toBe(10_000);
     expect(MAX_VOICE_SEEDS_PER_ENTITY).toBe(5);
     expect(DEFAULT_LORE_CONTEXT.maxRetainedTokens).toBe(48_000);
     expect(DEFAULT_LORE_CONTEXT.maxPinnedTokens).toBe(100_000);
@@ -1328,7 +1328,7 @@ describe('v0.61 PR 1 — 1M Era Token & Context Budgets (P0~P2)', () => {
     expect(readItem.read.text).toBe(longLoreText);
 
     // Verify intentional safety lines stay untouched
-    expect(DEFAULT_INPUT_TOKEN_LIMIT).toBe(272_000);
+    expect(DEFAULT_INPUT_TOKEN_LIMIT).toBe(450_000);
     expect(IMAGE_PLACEMENT_INLINE_MAX_CHARS).toBe(12_000);
   });
 });

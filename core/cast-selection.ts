@@ -94,12 +94,12 @@ const VOCATIVE_SUFFIX_RE = /(?:야|아|씨|님|선배|선배님|형|누나|언�
 const DATIVE_OR_COMITATIVE_RE = /(?:에게서|한테서|에게|한테|와|과|랑|이랑|께서|으로부터|로부터)$/u;
 const SUBJECT_OR_TOPIC_RE = /(?:이|가|은|는|께서)$/u;
 
-const ROLE_CAPS: Readonly<Record<CastRole, number>> = {
+export const ROLE_CAPS: Readonly<Record<CastRole, number>> = {
   focal: 1,
-  present: 6,
-  remote: 3,
-  mentioned: 6,
-  absent: 4,
+  present: 16,
+  remote: 6,
+  mentioned: 12,
+  absent: 8,
   background: Number.POSITIVE_INFINITY,
 };
 

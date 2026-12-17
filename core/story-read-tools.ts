@@ -16,7 +16,8 @@ export const STORY_READ_TOOLS: ProviderTool[] = [
         query: {
           type: 'string',
           maxLength: 512,
-          description: 'Search terms (all required; omit to list in order).',
+          description:
+            'Search keywords or phrase (ranked by relevance with Korean particle stemming; omit to list scenes in order).',
         },
         offset: {
           type: 'integer',

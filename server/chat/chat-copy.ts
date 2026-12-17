@@ -57,6 +57,7 @@ import {
   ROOT_SCENE_CHECKPOINT_ID,
   updateSceneCheckpointVariableStateInTransaction,
   writeSceneCheckpointWorkControlsInTransaction,
+  writeSceneCheckpointWorkStateInTransaction,
 } from './scene-tree.js';
 import {
   normalizeWorkValues,
@@ -185,11 +186,9 @@ export function captureChatCopy(
     ? resolveVisibleContextForChat(store, chatId, 'story-guide', { throughSourceId: head })
         ?.policyHash
     : undefined;
-  const rootWorkControls = readSceneCheckpoint(
-    store,
-    chatId,
-    ROOT_SCENE_CHECKPOINT_ID
-  )?.workControls;
+  const rootCp = readSceneCheckpoint(store, chatId, ROOT_SCENE_CHECKPOINT_ID);
+  const rootWorkControls = rootCp?.workControls;
+  const rootWorkState = rootCp?.workState;
   return {
     transcript,
     state: {
@@ -210,6 +209,7 @@ export function captureChatCopy(
       ...(rootWorkControls !== undefined
         ? { rootWorkControls: structuredClone(rootWorkControls) }
         : {}),
+      ...(rootWorkState !== undefined ? { rootWorkState: structuredClone(rootWorkState) } : {}),
       variables,
       checkpoints,
       messages,
@@ -244,6 +244,26 @@ export function checkedCopyProfile(value: unknown) {
   if (!parsed.success) throw new AppError(400, 'CHAT_BACKUP_INVALID');
   const { image: _retiredImage, imageTranslation: _retired, ...profile } = parsed.data;
   return profile;
+}
+
+export function validatePortableWorkState(value: unknown): Record<string, unknown> | undefined {
+  if (value === undefined) return undefined;
+  const checkJson = (node: unknown, depth: number): boolean => {
+    if (depth > 12) return false;
+    if (node === null || typeof node === 'string' || typeof node === 'boolean') return true;
+    if (typeof node === 'number') return Number.isFinite(node);
+    if (Array.isArray(node)) return node.every((item) => checkJson(item, depth + 1));
+    if (typeof node === 'object') {
+      return Object.values(node as Record<string, unknown>).every((item) =>
+        checkJson(item, depth + 1)
+      );
+    }
+    return false;
+  };
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !checkJson(value, 0)) {
+    throw new AppError(400, 'CHAT_BACKUP_INVALID');
+  }
+  return structuredClone(value as Record<string, unknown>);
 }
 
 export function validatePortableWorkControlsState(
@@ -532,6 +552,16 @@ function restoreCopiedState(
     );
     previousWorkControls = rootValues;
   }
+  if (copy.state.rootWorkState !== undefined) {
+    const validatedRootState = validatePortableWorkState(copy.state.rootWorkState)!;
+    writeSceneCheckpointWorkStateInTransaction(
+      store,
+      chatId,
+      ROOT_SCENE_CHECKPOINT_ID,
+      validatedRootState,
+      1
+    );
+  }
   store.settings(chatId, chat.settingsRevision, copy.state.settings);
   if (copy.state.storyGuide)
     store.storyGuide.update(chatId, { expectedRevision: 0, config: copy.state.storyGuide });
@@ -575,6 +605,17 @@ function restoreCopiedState(
       visibleAtScene,
       sceneWorkControls
     );
+    const rawSceneState = copy.state.messages?.[index]?.workState;
+    if (rawSceneState !== undefined) {
+      const validatedSceneState = validatePortableWorkState(rawSceneState)!;
+      writeSceneCheckpointWorkStateInTransaction(
+        store,
+        chatId,
+        source.revision,
+        validatedSceneState,
+        index + 1
+      );
+    }
   }
   store.db
     .prepare(`INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?)

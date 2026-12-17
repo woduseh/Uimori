@@ -38,6 +38,7 @@ import {
 import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
 import { isAuthoredOpening } from '../chat/authored-opening.js';
+import { readSceneCheckpoint } from '../chat/scene-tree.js';
 import { releaseAttemptById } from '../execution/execution-retention.js';
 import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
@@ -345,6 +346,11 @@ export class NarrativeLedgerExtractorRunner {
     );
   }
 
+  private hasActiveWriterWriteback(chatId: string, sourceId: string): boolean {
+    const wb = readSceneCheckpoint(this.store, chatId, sourceId)?.writerWriteback;
+    return Boolean(wb && !wb.undoneAt);
+  }
+
   /**
    * Called when a new run or retry/reroll is queued.
    * - Reroll (`replacementSourceId`): cancels pending/in-flight extraction for the replaced scene ($0 reroll cost).
@@ -395,6 +401,7 @@ export class NarrativeLedgerExtractorRunner {
         Boolean(source.isOpening)
       );
       if (meta.isOpening || meta.isFlashback) return;
+      if (this.hasActiveWriterWriteback(chatId, sourceId)) return;
 
       // If previous scene N had a pending idle debounce (e.g., N+1 arrived via Story UI without onRunQueued), extract N now.
       const pending = this.pendingTimers.get(chatId);
@@ -471,6 +478,7 @@ export class NarrativeLedgerExtractorRunner {
       return;
     }
     if (source.chatId !== chatId) return;
+    if (this.hasActiveWriterWriteback(chatId, source.id)) return;
 
     const key = this.attemptKey(chatId, source.id, source.hash);
     if (this.attemptedKeys.has(key)) return;
