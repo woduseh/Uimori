@@ -480,6 +480,7 @@ export function WorkspaceShell() {
             open={optionsVisible}
             tabs={renderSidePanelTabs('창작 옵션 닫기')}
             workspace={s.promptWorkspace}
+            isNativeWork={s.detail?.reader.isNativeWork}
             promptRevision={`${s.detail?.profile?.revision ?? 0}:${s.pinnedPromptRevision ?? 0}`}
             disabled={
               optionsBusy ||

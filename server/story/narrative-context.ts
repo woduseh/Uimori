@@ -115,7 +115,7 @@ function presetPolicyFromSnapshot(snapshot: RunSnapshot): {
   const resolved = resolveControlValues(controls, rawValues);
   return {
     policy: creativePolicyFromPhemeValues(adapter.dialect, resolved),
-    isVerifiedPhemeRisu: true,
+    isVerifiedPhemeRisu: adapter.verifiedBuiltin,
   };
 }
 

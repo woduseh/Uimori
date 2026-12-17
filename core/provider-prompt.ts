@@ -71,3 +71,20 @@ export function providerPromptFromCompilation(
     values: compilation.values,
   };
 }
+
+/**
+ * Safely flattens a compiled Semantic IR prompt into an in-memory legacy message prompt
+ * so Risu `editRequest` hooks can inspect and transform `messages` without dropping any
+ * authored native preset sections, declarative controls, or host context.
+ */
+export function flattenSemanticProviderPrompt(
+  prompt: SemanticProviderPrompt,
+  values: Readonly<Record<string, PromptValue>> = {}
+): LegacyRisuProviderPrompt {
+  return {
+    compilerVersion: PROMPT_COMPILER_VERSION,
+    messages: structuredClone(prompt.messages),
+    cachePlan: structuredClone(prompt.cachePlan),
+    values: structuredClone(values) as Record<string, PromptValue>,
+  };
+}

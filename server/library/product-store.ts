@@ -285,12 +285,16 @@ export class ProductStore {
       const programKind: 'risu' | 'native-semantic' =
         row.programKind === 'native-semantic' ? 'native-semantic' : 'risu';
       let phemeBuiltin = false;
+      let semanticCompatible = programKind === 'native-semantic';
       if (programKind === 'risu' && typeof row.phemeCandidateBody === 'string') {
         try {
           const parsed = JSON.parse(row.phemeCandidateBody) as PromptPreset;
-          phemeBuiltin = Boolean(resolvePhemeAdapter(parsed.program));
+          const adapter = resolvePhemeAdapter(parsed.program);
+          phemeBuiltin = Boolean(adapter?.verifiedBuiltin);
+          semanticCompatible = Boolean(adapter);
         } catch {
           phemeBuiltin = false;
+          semanticCompatible = false;
         }
       }
       return {
@@ -300,6 +304,7 @@ export class ProductStore {
         role: String(row.role) as PromptPreset['role'],
         programKind,
         ...(phemeBuiltin ? { phemeBuiltin: true } : {}),
+        ...(semanticCompatible ? { semanticCompatible: true } : {}),
       };
     });
   }

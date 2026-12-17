@@ -124,7 +124,7 @@ export function NativeWorkPolicySection({
           <div className="entity-disclosure-body">
             <p className="entity-helper-text">
               {
-                '프리셋 따르기를 고른 항목은 현재 적용 중인 창작 프리셋의 기본 정책을 그대로 이어받아요.'
+                '프리셋 따르기를 고른 항목은 현재 적용 중인 창작 프리셋의 기본 정책을 그대로 이어받아요. 일반 .risup 프리셋과 함께 쓸 때는 정책 상속과 자동 반영이 제한돼요.'
               }
             </p>
             {INHERITANCE_ITEMS.map(({ key, label }) => {

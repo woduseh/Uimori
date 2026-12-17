@@ -12,7 +12,8 @@ import {
 import { SettingsIcon } from '../../ui/ui-icons.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { ChatProfile, Library } from '../../../core/product.js';
+import { isSemanticCompatibleMainProgram } from '../../../core/pheme-skeleton.js';
+import { isNativeWorkContent, type ChatProfile, type Library } from '../../../core/product.js';
 import type { ExternalJudgmentProvider } from '../../../core/judgment-settings.js';
 import { chatEndpoints, promptEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
@@ -167,6 +168,20 @@ export function ProfileEditor({
   const promptId = value.pinned?.mainPromptPresetId;
   const promptChoices = library.promptPresets?.filter((item) => item.role === 'main') ?? [];
   const pinnedPrompt = promptChoices.find((item) => item.id === promptId);
+  const attachedBotRef = value.packageAttachments?.find((item) => item.role === 'bot');
+  const attachedBot = attachedBotRef
+    ? library.contents.find((item) => item.id === attachedBotRef.id)
+    : undefined;
+  const isNativeWorkBot = Boolean(attachedBot && isNativeWorkContent(attachedBot));
+  const isLegacyMainPreset = promptId
+    ? Boolean(
+        pinnedPrompt &&
+          pinnedPrompt.programKind !== 'native-semantic' &&
+          !pinnedPrompt.semanticCompatible &&
+          !pinnedPrompt.phemeBuiltin
+      )
+    : Boolean(workspace && !isSemanticCompatibleMainProgram(workspace.main.program));
+  const showLegacyPresetInheritanceNotice = isNativeWorkBot && isLegacyMainPreset;
   const modelId = value.pinned?.mainModel?.id;
   const selectedModelId = modelId ?? workspace?.modelRoutes.main?.id;
   const selectedModel = library.models.find((item) => item.id === selectedModelId);
@@ -311,6 +326,13 @@ export function ProfileEditor({
                 <p className="error" role="alert">
                   {
                     '이 채팅에 지정한 창작 프롬프트를 사용할 수 없어 새 원문을 생성할 수 없어요. 다른 프롬프트를 고르거나 ‘기본값 따르기’로 바꿔 저장해 주세요.'
+                  }
+                </p>
+              )}
+              {showLegacyPresetInheritanceNotice && (
+                <p className="muted" data-testid="native-work-legacy-preset-notice">
+                  {
+                    '일반 .risup 프리셋과 네이티브 작품을 함께 쓰면 집필 방식과 시점 같은 정책 상속과 자동 반영이 제한돼요. 정책 연동을 쓰려면 네이티브 프리셋이나 Phēmē 프리셋을 선택해 주세요.'
                   }
                 </p>
               )}

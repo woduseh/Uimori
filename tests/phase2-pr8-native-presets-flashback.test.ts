@@ -62,6 +62,7 @@ import {
   prepareBundle,
 } from '../server/library/resource-bundle.js';
 import { exportRisuPrompt } from '../server/risu/risu-export.js';
+import { prepareNativeRisuRequest } from '../server/risu/risu-native-request.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { buildTranslationNativeCbsContext } from '../server/risu/risu-native-translation.js';
 import { contextDependencyKey } from '../server/story/context-dependency.js';
@@ -1436,9 +1437,30 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     expect(cbsDump).not.toContain('SCENE2_FUTURE_TEXT_2222');
   });
 
-  test('Native Creative Preset projects Risu positioned lorebooks into Semantic IR and rejects incompatible editRequest/Lua Risu hooks explicitly', () => {
+  test('Native Creative Preset projects Risu positioned lorebooks into Semantic IR and safely runs editRequest Risu hooks via in-memory flattening', async () => {
     const store = createTestStore();
     stores.push(store);
+    const conn = store.product.connection({
+      title: 'Test OpenAI',
+      protocol: 'openai-responses-v1',
+      endpoint: 'https://api.openai.com/v1',
+      apiKey: 'sk-test-hook',
+      enabled: true,
+    });
+    const model = store.product.model({
+      title: 'Test Main Model',
+      connectionId: conn.id,
+      modelId: 'gpt-5.4',
+      maxOutputTokens: 1024,
+      temperature: null,
+      enabled: true,
+    });
+    const mw = modelWorkspace(store);
+    updateModelWorkspace(store, {
+      expectedRevision: mw.revision,
+      routes: { ...mw.routes, main: { id: model.id } },
+      translationPolicy: mw.translationPolicy,
+    });
     const nativeProgram = createEmptyNativeCreativeProgram('novel');
     const nativePreset = store.product.promptPreset({
       title: '네이티브 Risu 호환 테스트 프리셋',
@@ -1519,7 +1541,8 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     expect(posCompiled.promptCompilation?.compilerVersion).toBe('uimori-semantic-ir-1');
     expect(JSON.stringify(posCompiled.promptCompilation)).toContain('POSITIONED_LORE_PAYLOAD_7741');
 
-    // 2) Risu card with editRequest trigger -> fails explicitly BEFORE execution with NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE!
+    // 2) Risu card with editRequest trigger -> succeeds without HTTP 400 by flattening Semantic IR
+    //    in-memory for editRequest execution while preserving Native preset instructions!
     const hookBot = store.product.content({
       kind: 'bot',
       title: 'editRequest 훅 Risu 봇',
@@ -1548,7 +1571,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
                     comment: 'edit request hook',
                     type: 'editRequest',
                     conditions: [],
-                    effect: [{ type: 'setvar', var: 'x', value: '1' }],
+                    effect: [{ type: 'setvar', var: 'x', operator: '=', value: '1' }],
                   },
                 ],
               },
@@ -1559,26 +1582,30 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
         },
       },
     });
-    const hookChat = store.createChat('훅 호환 차단 채팅', { botId: hookBot.id });
+    const hookChat = store.createChat('훅 호환 실행 채팅', { botId: hookBot.id });
     const hookProfile = store.product.snapshot(hookChat.id, 'main', null);
-    expect(() =>
-      store.transaction(() =>
-        freezeReservationSnapshot(
-          store,
-          {
-            chatId: hookChat.id,
-            parentRevision: null,
-            settingsRevision: hookChat.settingsRevision,
-            settings: hookChat.settings,
-            request: '첫 장면 요청',
-            history: [],
-            resources: store.product.resources(hookChat.id, hookProfile),
-            profile: hookProfile,
-          },
-          { purpose: 'run', runId: 'run-hook-incompatible' }
-        )
+    const hookFrozen = store.transaction(() =>
+      freezeReservationSnapshot(
+        store,
+        {
+          chatId: hookChat.id,
+          parentRevision: null,
+          settingsRevision: hookChat.settingsRevision,
+          settings: hookChat.settings,
+          request: '첫 장면 요청',
+          history: [],
+          resources: store.product.resources(hookChat.id, hookProfile),
+          profile: hookProfile,
+        },
+        { purpose: 'run', runId: 'run-hook-compatible' }
       )
-    ).toThrow(/NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE/);
+    );
+    const hookPrepared = await prepareNativeRisuRun(hookFrozen);
+    const hookBuilt = buildMainProviderRequest(hookPrepared);
+    expect(isSemanticProviderPrompt(hookBuilt.request.prompt)).toBe(true);
+    const hookFlattened = await prepareNativeRisuRequest(hookBuilt.snapshot, hookBuilt.request);
+    expect(isSemanticProviderPrompt(hookFlattened.request.prompt)).toBe(false);
+    expect(JSON.stringify(hookFlattened.request.prompt)).toContain('첫 장면 요청');
   });
 
   test('chat backup restore remaps duplicate (from, to, kind, direction) public and secret relations 1:1 via exact relationIdMap', async () => {

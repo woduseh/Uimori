@@ -9,7 +9,7 @@ import {
   selectLogicalHistory,
   storyUiHistoryMode,
 } from '../../core/context-projection.js';
-import type { CreativePolicy } from '../../core/creative-policy.js';
+import { renderPolicyPerspectiveDirective } from '../../core/creative-policy.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import type { RetainedLore } from '../../core/lore-context.js';
 import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
@@ -154,49 +154,7 @@ export function renderContinuityMemory(coveredCount: number, summaryText: string
   );
 }
 
-export function renderPolicyPerspectiveDirective(policy: CreativePolicy): string {
-  const { person, distance, focalCharacterName, unreliableNarrator } = policy.perspective;
-  const focus = focalCharacterName?.trim();
-  const lines: string[] = [];
-
-  if (distance === 'omniscient') {
-    lines.push(
-      '**Selected POV —** Omniscient. Range across scenes and authorable minds with deliberate distance; revelation and withholding serve the scene.'
-    );
-  } else if (distance === 'objective') {
-    lines.push(
-      '**Selected POV —** Observant third-person. Narrate external observable evidence while letting behavior, rhythm, and dialogue carry emotion.'
-    );
-  } else if (person === 'first') {
-    lines.push(
-      focus
-        ? `**Selected POV —** First-person, focused on ${focus}.`
-        : '**Selected POV —** First-person, centered on the active focal character.'
-    );
-  } else if (person === 'second') {
-    lines.push('**Selected POV —** Second-person, addressing the focal protagonist as "you".');
-  } else if (distance === 'deep') {
-    lines.push(
-      focus
-        ? `**Selected POV —** Third-person deep POV, focused on ${focus}. Let narration reflect that character's immediate perceptions, diction, and judgments.`
-        : '**Selected POV —** Third-person deep POV, following the active focal character closely.'
-    );
-  } else if (person === 'third' || distance === 'limited' || focus) {
-    lines.push(
-      focus
-        ? `**Selected POV —** Third-person limited, focused on ${focus}. Keep a distinct narrator's voice and distance within that character's knowledge and experience.`
-        : '**Selected POV —** Third-person limited, staying naturally within the active focal character’s experience.'
-    );
-  }
-
-  if (unreliableNarrator) {
-    lines.push(
-      "**Narrator — Unreliable.** Keep underlying factual continuity intact while bias, rationalization, omission, or misreading opens a real gap between actual events and the narrator's account."
-    );
-  }
-
-  return lines.join('\n\n');
-}
+export { renderPolicyPerspectiveDirective };
 
 export type SemanticZoneTraceRecorder = (
   blockId: string,

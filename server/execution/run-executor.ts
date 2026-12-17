@@ -41,6 +41,7 @@ import { JudgmentError, readJudgmentRequest } from './judgment.js';
 import { judgmentRuntime, assertJudgmentRuntimeWire } from './judgment-runtime.js';
 import { judgeMainRefusal, mainJudgmentInput, validateMainJudgmentWire } from './main-judgment.js';
 import { JevCredentialStore } from './jev-credentials.js';
+import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
 import { supportsBatchExecution } from '../../core/product.js';
 import { SEMANTIC_PROMPT_IR_VERSION } from '../../core/semantic-prompt-ir.js';
 import {
@@ -169,7 +170,8 @@ export function createRunExecutor({
             const ordinal = requestOrdinal++;
             if (
               !request.prompt ||
-              request.prompt.compilerVersion === SEMANTIC_PROMPT_IR_VERSION ||
+              (request.prompt.compilerVersion === SEMANTIC_PROMPT_IR_VERSION &&
+                !hasNativeEditRequestHook(executionSnapshot)) ||
               !executionSnapshot.nativeRisuExecution
             )
               return request;

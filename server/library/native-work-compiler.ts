@@ -1,4 +1,7 @@
-import type { CreativePolicy } from '../../core/creative-policy.js';
+import {
+  renderCreativePolicyDirectives,
+  renderPolicyPerspectiveDirective,
+} from '../../core/creative-policy.js';
 import { canonicalJson } from '../../core/creative-preset.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
 import { DEFAULT_MAIN_PROMPT, DEFAULT_NOVEL_MAIN_PROMPT } from '../../core/prompts.js';
@@ -12,49 +15,9 @@ import {
   appendEntityIndexCanonBlock,
   appendNativeWorkCanonBlocks,
   assembleSemanticPromptZones,
-  renderPolicyPerspectiveDirective,
 } from './semantic-ir-assembler.js';
 
-export { renderPolicyPerspectiveDirective };
-
-function renderNativeWorkDirectives(policy: CreativePolicy): string {
-  const sections: string[] = [];
-  if (policy.mode === 'novel') {
-    sections.push(
-      policy.authorship.actionOutcome === 'attempt'
-        ? '**Input Authority — Attempt.** Treat newly proposed actions as attempts shaped by situation and character state.'
-        : '**Input Authority — Established Direction.** Carry forward user-supplied story direction naturally through character state and causality.'
-    );
-    sections.push(
-      policy.authorship.userCharacter === 'shared'
-        ? '**Authorship Scope — Shared.** Co-author all characters consistently with current input and established characterization.'
-        : "**Authorship Scope — Reserved.** Leave the User Character's new choices, dialogue, and voluntary actions open to the user."
-    );
-  } else {
-    sections.push(
-      policy.authorship.userCharacter === 'shared'
-        ? '**Authorship Scope — Shared.** Co-author the User Character consistently with current input and established characterization.'
-        : "**Authorship Scope — Reserved.** Leave the User Character's new choices, dialogue, and voluntary actions open to the user."
-    );
-  }
-
-  sections.push(
-    policy.authorship.responseUnit === 'exchange'
-      ? '**Response Unit — Exchange.** Complete one meaningful exchange with natural room for the next turn.'
-      : '**Response Unit — Manuscript.** Develop the requested scene or passage naturally to a clean break.'
-  );
-
-  const povLine = renderPolicyPerspectiveDirective(policy);
-  if (povLine) sections.push(povLine);
-
-  if (policy.form === 'epistolary') {
-    sections.push(
-      '**Literary Form — Epistolary.** Shape the passage naturally in letter, message, or journal form suited to the scene.'
-    );
-  }
-
-  return `<active_response_controls scope="current_response">\n${sections.join('\n\n')}\n</active_response_controls>`;
-}
+export { renderCreativePolicyDirectives, renderPolicyPerspectiveDirective };
 
 export function compileNativeWorkToSemanticIr(params: {
   snapshot: RunSnapshot;
@@ -152,7 +115,7 @@ export function compileNativeWorkToSemanticIr(params: {
       authority: 'creative-policy',
       stability: 'volatile',
       category: 'turn-directive',
-      content: [{ type: 'text', text: renderNativeWorkDirectives(effectivePolicy) }],
+      content: [{ type: 'text', text: renderCreativePolicyDirectives(effectivePolicy) }],
       provenance: {
         blockId: 'semantic.turn.policy-controls',
         origin: 'prompt',

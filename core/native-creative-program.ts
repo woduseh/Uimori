@@ -4,8 +4,86 @@ import {
   type CreativeMode,
   type CreativePolicy,
 } from './creative-policy.js';
-import { validateEditableRisuPrompt, validateRisuPrompt, type RisuPrompt } from './risu-prompt.js';
+import {
+  decodeMultiPromptValue,
+  decodeSelectCustomPromptValue,
+  encodeMultiPromptValue,
+  encodeSelectCustomPromptValue,
+  NATIVE_PRESET_CHOICES_MAX,
+  NATIVE_PRESET_CONTROLS_MAX,
+  NATIVE_PRESET_CUSTOM_TEXT_DEFAULT_MAX,
+  NATIVE_PRESET_CUSTOM_TEXT_MAX,
+  NATIVE_PRESET_DESCRIPTION_MAX,
+  NATIVE_PRESET_GROUP_MAX,
+  NATIVE_PRESET_HEADING_MAX,
+  NATIVE_PRESET_INTENT_MAX,
+  NATIVE_PRESET_LABEL_MAX,
+  NATIVE_PRESET_PLACEHOLDER_MAX,
+  NATIVE_PRESET_TEMPLATE_MAX,
+  NATIVE_PRESET_TEXT_DEFAULT_MAX,
+  NATIVE_PRESET_TEXT_MAX,
+  NATIVE_SELECT_CUSTOM_PREFIX,
+  nativePresetControlFactoryDefault,
+  nativePresetControlsToPromptControls,
+  nativePresetControlToPromptControl,
+  renderNativePresetControlDirectives,
+  validateNativePresetControls,
+  validateNativePresetDefaultControlValues,
+  workValuesFromPromptRecord,
+  workValuesToPromptRecord,
+  type NativePresetBooleanControl,
+  type NativePresetControl,
+  type NativePresetControlMeta,
+  type NativePresetControlSlot,
+  type NativePresetMultiControl,
+  type NativePresetSelectControl,
+  type NativePresetTextControl,
+  type RenderedNativePresetControls,
+} from './native-preset-controls.js';
+import {
+  validateEditableRisuPrompt,
+  validateRisuPrompt,
+  type PromptValue,
+  type RisuPrompt,
+} from './risu-prompt.js';
 import { ValidationError } from './validation-error.js';
+
+export {
+  decodeMultiPromptValue,
+  decodeSelectCustomPromptValue,
+  encodeMultiPromptValue,
+  encodeSelectCustomPromptValue,
+  NATIVE_PRESET_CHOICES_MAX,
+  NATIVE_PRESET_CONTROLS_MAX,
+  NATIVE_PRESET_CUSTOM_TEXT_DEFAULT_MAX,
+  NATIVE_PRESET_CUSTOM_TEXT_MAX,
+  NATIVE_PRESET_DESCRIPTION_MAX,
+  NATIVE_PRESET_GROUP_MAX,
+  NATIVE_PRESET_HEADING_MAX,
+  NATIVE_PRESET_INTENT_MAX,
+  NATIVE_PRESET_LABEL_MAX,
+  NATIVE_PRESET_PLACEHOLDER_MAX,
+  NATIVE_PRESET_TEMPLATE_MAX,
+  NATIVE_PRESET_TEXT_DEFAULT_MAX,
+  NATIVE_PRESET_TEXT_MAX,
+  NATIVE_SELECT_CUSTOM_PREFIX,
+  nativePresetControlFactoryDefault,
+  nativePresetControlsToPromptControls,
+  nativePresetControlToPromptControl,
+  renderNativePresetControlDirectives,
+  validateNativePresetControls,
+  validateNativePresetDefaultControlValues,
+  workValuesFromPromptRecord,
+  workValuesToPromptRecord,
+  type NativePresetBooleanControl,
+  type NativePresetControl,
+  type NativePresetControlMeta,
+  type NativePresetControlSlot,
+  type NativePresetMultiControl,
+  type NativePresetSelectControl,
+  type NativePresetTextControl,
+  type RenderedNativePresetControls,
+};
 
 export const NATIVE_CREATIVE_PROGRAM_KIND = 'native-semantic' as const;
 export const NATIVE_CREATIVE_SECTION_MAX_CHARS = 100_000;
@@ -32,6 +110,8 @@ export type NativeCreativeProgramV1 = {
     responseStyleMd?: string;
     handoffMd?: string;
   };
+  controls?: NativePresetControl[];
+  defaultControlValues?: Record<string, PromptValue>;
 };
 
 export type MainWritingProgram = RisuPrompt | NativeCreativeProgramV1;
@@ -52,6 +132,8 @@ const NATIVE_ROOT_KEYS = [
   'defaultPolicy',
   'constitution',
   'direction',
+  'controls',
+  'defaultControlValues',
 ] as const;
 const NATIVE_ORIGIN_KEYS = ['family', 'edition', 'sourceDigest'] as const;
 const NATIVE_CONSTITUTION_KEYS = [
@@ -178,6 +260,23 @@ export function validateNativeCreativeProgram(value: unknown): NativeCreativePro
   if (responseStyleMd !== undefined) direction.responseStyleMd = responseStyleMd;
   if (handoffMd !== undefined) direction.handoffMd = handoffMd;
 
+  let controls: NativePresetControl[] | undefined;
+  if (root.controls !== undefined) {
+    const validatedControls = validateNativePresetControls(root.controls);
+    if (validatedControls.length > 0) controls = validatedControls;
+  }
+
+  let defaultControlValues: Record<string, PromptValue> | undefined;
+  if (root.defaultControlValues !== undefined) {
+    const validatedDefaults = validateNativePresetDefaultControlValues(
+      controls ?? [],
+      root.defaultControlValues
+    );
+    if (Object.keys(validatedDefaults).length > 0) {
+      defaultControlValues = validatedDefaults;
+    }
+  }
+
   return {
     kind: NATIVE_CREATIVE_PROGRAM_KIND,
     version: 1,
@@ -185,6 +284,8 @@ export function validateNativeCreativeProgram(value: unknown): NativeCreativePro
     defaultPolicy,
     constitution,
     direction,
+    ...(controls ? { controls } : {}),
+    ...(defaultControlValues ? { defaultControlValues } : {}),
   };
 }
 

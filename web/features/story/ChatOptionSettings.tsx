@@ -8,6 +8,11 @@ import {
   isNativeCreativeProgram,
   type MainWritingProgram,
 } from '../../../core/native-creative-program.js';
+import { isSemanticCompatibleMainProgram } from '../../../core/pheme-skeleton.js';
+import {
+  decodeMultiPromptValue,
+  decodeSelectCustomPromptValue,
+} from '../../../core/native-preset-controls.js';
 import {
   promptControls,
   reconcilePromptValues,
@@ -48,6 +53,7 @@ type Props = {
   chatId: string;
   active: boolean;
   disabled: boolean;
+  isNativeWork?: boolean;
   workspaceRevision?: number;
   promptRevision?: string;
   onDirtyChange: (dirty: boolean) => void;
@@ -241,9 +247,19 @@ export function ChatOptionSettings(props: Props) {
     (base.controls ?? promptControls(base.program)).find((control) => control.id === id)?.label ??
     id;
 
+  const legacyPresetWithNativeWork =
+    Boolean(props.isNativeWork) && !isSemanticCompatibleMainProgram(base.program);
+
   return (
     <>
       <div className="chat-options-body chat-specific-options">
+        {legacyPresetWithNativeWork && (
+          <p className="muted" data-testid="chat-options-legacy-preset-notice">
+            {
+              '일반 .risup 프리셋을 사용 중이어서 네이티브 작품의 집필 정책 상속과 자동 투영이 제한돼요.'
+            }
+          </p>
+        )}
         <fieldset className="chat-options-fields" disabled={disabled}>
           <div className="chat-options-scope-switch">
             <SegmentedControl<OptionScope>
@@ -377,6 +393,19 @@ function getScopeWords() {
 function optionText(control: PromptControl, value: PromptValue | undefined) {
   const effective = value ?? control.default ?? (control.type === 'text' ? '' : '0');
   if (typeof effective === 'boolean') return effective ? '켬' : '끔';
+  if (control.type === 'multi') {
+    const selected = decodeMultiPromptValue(effective) ?? [];
+    if (selected.length === 0) return '선택 없음';
+    const selectedSet = new Set(selected);
+    const labels = (control.options ?? [])
+      .filter((option) => typeof option.value === 'string' && selectedSet.has(option.value))
+      .map((option) => option.label);
+    return labels.length > 0 ? labels.join(', ') : '선택 없음';
+  }
+  if (control.type === 'select' && control.allowCustomText) {
+    const custom = decodeSelectCustomPromptValue(effective);
+    if (custom !== null) return custom ? `직접 입력: ${custom}` : '비어 있음';
+  }
   const choice = control.options?.find((option) => option.value === effective);
   if (choice) return choice.label;
   return effective === '' ? '비어 있음' : String(effective);
@@ -399,12 +428,6 @@ function SelectiveValues({
   onChange: (values: Values) => void;
   mode: 'fixed' | 'oneoff';
 }) {
-  if (isNativeCreativeProgram(program))
-    return (
-      <p className="muted">
-        {'네이티브 창작 프리셋은 장면 연출 바에서 시점과 구도를 바로 조정해요.'}
-      </p>
-    );
   const effective = { ...inherited, ...values };
   let reconciledValues: Values;
   try {
@@ -413,7 +436,13 @@ function SelectiveValues({
     return <NoticeBanner tone="error">{'옵션 표시 조건을 확인하지 못했어요.'}</NoticeBanner>;
   }
   if (definitions.length === 0)
-    return <p className="muted">{'현재 프롬프트에 조정할 옵션이 없어요.'}</p>;
+    return (
+      <p className="muted">
+        {isNativeCreativeProgram(program)
+          ? '이 네이티브 프리셋에는 선언형 창작 옵션이 없어요. 시점과 구도는 장면 연출 바에서 바로 조정할 수 있어요.'
+          : '현재 프롬프트에 조정할 옵션이 없어요.'}
+      </p>
+    );
   const words = getScopeWords()[mode];
   const groups = new Map<string, PromptControl[]>();
   for (const control of definitions) {

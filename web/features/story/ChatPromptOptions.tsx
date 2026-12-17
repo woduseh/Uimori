@@ -11,6 +11,7 @@ type Props = {
   modal?: boolean;
   workspace: PromptWorkspace | null;
   promptRevision?: string;
+  isNativeWork?: boolean;
   disabled: boolean;
   chatId?: string;
   tabs?: (close: () => void) => ReactNode;
@@ -81,6 +82,7 @@ export function ChatPromptOptions(props: Props) {
           chatId={chatId}
           visible={chatId === props.chatId}
           active={props.open && chatId === props.chatId}
+          isNativeWork={chatId === props.chatId ? props.isNativeWork : undefined}
           disabled={props.disabled}
           workspaceRevision={props.workspace?.revision}
           promptRevision={chatId === props.chatId ? props.promptRevision : undefined}
@@ -96,6 +98,7 @@ function ChatScopeEditor({
   chatId,
   visible,
   active,
+  isNativeWork,
   disabled,
   workspaceRevision,
   promptRevision,
@@ -105,6 +108,7 @@ function ChatScopeEditor({
   chatId: string;
   visible: boolean;
   active: boolean;
+  isNativeWork?: boolean;
   disabled: boolean;
   workspaceRevision?: number;
   promptRevision?: string;
@@ -121,6 +125,7 @@ function ChatScopeEditor({
       <ChatOptionSettings
         chatId={chatId}
         active={active}
+        isNativeWork={isNativeWork}
         disabled={disabled}
         workspaceRevision={workspaceRevision}
         promptRevision={promptRevision}

@@ -73,7 +73,13 @@ export type NativeWorkSection =
   | 'presentation'
   | 'assets';
 export type PresetSection = 'blocks' | 'options' | 'variables' | 'regex';
-export type NativePresetSection = 'philosophy' | 'character' | 'prose' | 'preferences' | 'policy';
+export type NativePresetSection =
+  | 'philosophy'
+  | 'character'
+  | 'prose'
+  | 'preferences'
+  | 'controls'
+  | 'policy';
 export type AnyPresetSection = PresetSection | NativePresetSection;
 export type PresetDocument = { program: RisuPrompt };
 export type NativePresetDocument = { program: NativeCreativeProgramV1 };
@@ -471,6 +477,16 @@ export const nativePresetSectionRegistry: readonly StudioSectionDefinition<
     hasData: (doc) =>
       filled(doc.program.direction.readerPreferencesMd) || filled(doc.program.direction.handoffMd),
     owns: matches(/^\/program\/direction\/(readerPreferencesMd|handoffMd)(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'controls',
+    labelKey: '창작 옵션',
+    kinds: ['prompt'],
+    defaultFor: ['prompt'],
+    hasData: (doc) => (doc.program.controls?.length ?? 0) > 0,
+    count: (doc) => doc.program.controls?.length ?? 0,
+    owns: matches(/^\/program\/(controls|defaultControlValues)(\/|$)|^\/values(\/|$)/u),
     layout: 'canvas',
   },
   {

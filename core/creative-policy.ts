@@ -439,3 +439,111 @@ export function phemeValuesFromCreativePolicy(
 
   return out;
 }
+
+/**
+ * Single authoritative POV / narrator perspective directive renderer shared across
+ * NativeWork, Native Creative Presets, and Phēmē Semantic IR supplements.
+ */
+export function renderPolicyPerspectiveDirective(policy: CreativePolicy): string {
+  const { person, distance, focalCharacterName, unreliableNarrator } = policy.perspective;
+  const focus = focalCharacterName?.trim();
+  const lines: string[] = [];
+
+  if (distance === 'omniscient') {
+    lines.push(
+      '**Selected POV —** Omniscient. Range across scenes and authorable minds with deliberate distance; revelation and withholding serve the scene.'
+    );
+  } else if (distance === 'objective') {
+    lines.push(
+      '**Selected POV —** Observant third-person. Narrate external observable evidence while letting behavior, rhythm, and dialogue carry emotion.'
+    );
+  } else if (person === 'first') {
+    lines.push(
+      focus
+        ? `**Selected POV —** First-person, focused on ${focus}.`
+        : '**Selected POV —** First-person, centered on the active focal character.'
+    );
+  } else if (person === 'second') {
+    lines.push('**Selected POV —** Second-person, addressing the focal protagonist as "you".');
+  } else if (distance === 'deep') {
+    lines.push(
+      focus
+        ? `**Selected POV —** Third-person deep POV, focused on ${focus}. Let narration reflect that character's immediate perceptions, diction, and judgments.`
+        : '**Selected POV —** Third-person deep POV, following the active focal character closely.'
+    );
+  } else if (person === 'third' || distance === 'limited' || focus) {
+    lines.push(
+      focus
+        ? `**Selected POV —** Third-person limited, focused on ${focus}. Keep a distinct narrator's voice and distance within that character's knowledge and experience.`
+        : '**Selected POV —** Third-person limited, staying naturally within the active focal character’s experience.'
+    );
+  }
+
+  if (unreliableNarrator) {
+    lines.push(
+      "**Narrator — Unreliable.** Keep underlying factual continuity intact while bias, rationalization, omission, or misreading opens a real gap between actual events and the narrator's account."
+    );
+  }
+
+  return lines.join('\n\n');
+}
+
+export type RenderCreativePolicyDirectivesOptions = {
+  prefixBlocks?: readonly string[];
+  suffixBlocks?: readonly string[];
+  wrapTag?: boolean;
+};
+
+/**
+ * Single authoritative CreativePolicy directive renderer shared by both
+ * standalone NativeWork compilation and Native Creative Preset compilation.
+ * Always emits Input Authority, Authorship Scope, Response Unit, active POV,
+ * and Literary Form consistently in both novel and roleplay modes.
+ */
+export function renderCreativePolicyDirectives(
+  policy: CreativePolicy,
+  options: RenderCreativePolicyDirectivesOptions = {}
+): string {
+  const sections: string[] = [];
+
+  for (const block of options.prefixBlocks ?? []) {
+    const trimmed = block.trim();
+    if (trimmed) sections.push(trimmed);
+  }
+
+  sections.push(
+    policy.authorship.actionOutcome === 'attempt'
+      ? '**Input Authority — Attempt.** Author-level direction guides composition. Resolve new in-world actions as attempts even when narrated as successes. Trivial, uncontested actions succeed. Established outcomes stand. Carry later actions forward only while their prerequisites hold, leaving new choices to their author.'
+      : '**Input Authority — Established Direction.** User-supplied story events and premises stand as established facts for this response; render their consequences through character state, knowledge, and causality.'
+  );
+
+  sections.push(
+    policy.authorship.userCharacter === 'shared'
+      ? '**Authorship Scope — Shared.** Co-author the User Character consistently with Current Input, established characterization, knowledge, and the effective POV.'
+      : "**Authorship Scope — Reserved.** Leave the User Character's new thoughts, feelings, decisions, dialogue, and voluntary actions to the user. Close narration may draw on their sensory vantage, immediate involuntary sensations, and inner life already supplied by the user, while leaving private meaning and chosen response to them; other characters may read visible signs from their own perspective."
+  );
+
+  sections.push(
+    policy.authorship.responseUnit === 'exchange'
+      ? '**Response Unit — Exchange.** Complete one meaningful exchange with natural room for the next turn.'
+      : '**Response Unit — Manuscript.** Develop the requested scene or passage naturally to a clean break.'
+  );
+
+  const povLine = renderPolicyPerspectiveDirective(policy);
+  if (povLine) sections.push(povLine);
+
+  if (policy.form === 'epistolary') {
+    sections.push(
+      '**Literary Form — Epistolary.** Shape the passage naturally in letter, message, or journal form suited to the scene.'
+    );
+  }
+
+  for (const block of options.suffixBlocks ?? []) {
+    const trimmed = block.trim();
+    if (trimmed) sections.push(trimmed);
+  }
+
+  const body = sections.join('\n\n');
+  if (options.wrapTag === false) return body;
+  return `<active_response_controls scope="current_response">\n${body}\n</active_response_controls>`;
+}

@@ -88,7 +88,15 @@ export function optionDraftValues(base: ChatOptionState, draft: OptionDraft) {
         (item) => item.id === id
       );
       oneoff[id] =
-        base.globalValues[id] ?? control?.default ?? (control?.type === 'text' ? '' : '0');
+        base.globalValues[id] ??
+        control?.default ??
+        (control?.type === 'text'
+          ? ''
+          : control?.type === 'boolean'
+            ? false
+            : control?.type === 'multi'
+              ? '[]'
+              : '0');
     }
   }
   return { fixed, oneoff };

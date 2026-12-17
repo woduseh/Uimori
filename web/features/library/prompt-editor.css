@@ -266,3 +266,121 @@
 .prompt-editor .native-preset-textarea-tall {
   min-height: 220px;
 }
+.native-preset-controls-editor {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.native-preset-controls-section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.native-preset-controls-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.native-preset-controls-head h3 {
+  margin: 0;
+  font-size: var(--font-heading-sm, 1rem);
+}
+.native-preset-controls-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.native-preset-controls-add-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.native-preset-control-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.native-preset-control-card {
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface-subtle);
+  overflow: hidden;
+}
+.native-preset-control-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+.native-preset-control-summary::-webkit-details-marker {
+  display: none;
+}
+.native-preset-control-summary-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.native-preset-control-meta {
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+.native-preset-control-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.native-preset-control-body {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-top: var(--hairline) solid var(--line);
+  background: var(--surface, transparent);
+}
+.native-preset-control-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+.native-preset-control-stack {
+  display: grid;
+  gap: 10px;
+}
+.native-preset-controls-editor textarea {
+  min-height: 68px;
+  height: auto;
+  font-family: inherit;
+}
+.native-preset-choices-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+}
+.native-preset-choice-list {
+  display: grid;
+  gap: 8px;
+}
+.native-preset-choice-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.35fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+@media (max-width: 600px) {
+  .native-preset-control-grid,
+  .native-preset-choice-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
