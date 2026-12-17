@@ -268,19 +268,25 @@ export const contextNotesTool: MultiActionToolDef<
         );
         ctx.signal.throwIfAborted();
         const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-          ctx.store.context.edit(
-            targetChat,
-            {
-              expectedHeadRevision:
-                args.expectedHeadRevision !== undefined
-                  ? args.expectedHeadRevision
-                  : chat.headRevision,
-              idempotencyKey: `${ctx.mode}:${randomUUID()}`,
-              expectedRevision: number(args.expectedRevision, 'context revision', 0),
-              summary: text(args.summary, 'summary', SOURCE_TEXT_MAX_CHARS),
-            },
-            snapshot
-          )
+          ctx.store.transaction(() => {
+            const expectedRevision =
+              args.expectedRevision === undefined
+                ? ctx.store.context.current(targetChat).activeRevision
+                : number(args.expectedRevision, 'context revision', 0);
+            return ctx.store.context.edit(
+              targetChat,
+              {
+                expectedHeadRevision:
+                  args.expectedHeadRevision !== undefined
+                    ? args.expectedHeadRevision
+                    : chat.headRevision,
+                idempotencyKey: `${ctx.mode}:${randomUUID()}`,
+                expectedRevision,
+                summary: text(args.summary, 'summary', SOURCE_TEXT_MAX_CHARS),
+              },
+              snapshot
+            );
+          })
         );
         ctx.effects.chatChanged(targetChat);
         return saved;

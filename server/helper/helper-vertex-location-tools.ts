@@ -178,34 +178,39 @@ export function updateVertexLocation(store: Store, value: unknown) {
   fields(args, ['connectionId', 'location', 'expectedRevision']);
   const connectionId = text(args.connectionId, 'connection ID', 100);
   const location = text(args.location, 'location', 40);
-  const expectedRevision = number(args.expectedRevision, 'connection revision', 1);
-  const connection = store.product.editable('connection', connectionId, expectedRevision);
-  const endpoint = vertexEndpoint(connection);
-  if (!isVertexInteractionsLocation(location))
-    throw new HelperToolError(
-      400,
-      'INVALID_VERTEX_LOCATION',
-      `unknown Vertex location "${location}" (allowed: ${VERTEX_LOCATION_CHOICES.join(', ')}).`
-    );
-  const saved =
-    endpoint.location === location
-      ? connection
-      : store.product.connection(
-          {
-            title: connection.title,
-            protocol: connection.protocol,
-            endpoint: vertexModelsEndpoint(endpoint.projectId, location),
-            ...(connection.credentialRef ? { credentialRef: connection.credentialRef } : {}),
-            enabled: connection.enabled,
-            expectedRevision,
-          },
-          connectionId
-        );
-  return {
-    connectionId: saved.id,
-    title: saved.title,
-    revision: saved.revision,
-    previousLocation: endpoint.location,
-    location,
-  };
+  return store.transaction(() => {
+    const expectedRevision =
+      args.expectedRevision === undefined
+        ? store.product.writable('connection', connectionId).revision
+        : number(args.expectedRevision, 'connection revision', 1);
+    const connection = store.product.editable('connection', connectionId, expectedRevision);
+    const endpoint = vertexEndpoint(connection);
+    if (!isVertexInteractionsLocation(location))
+      throw new HelperToolError(
+        400,
+        'INVALID_VERTEX_LOCATION',
+        `unknown Vertex location "${location}" (allowed: ${VERTEX_LOCATION_CHOICES.join(', ')}).`
+      );
+    const saved =
+      endpoint.location === location
+        ? connection
+        : store.product.connection(
+            {
+              title: connection.title,
+              protocol: connection.protocol,
+              endpoint: vertexModelsEndpoint(endpoint.projectId, location),
+              ...(connection.credentialRef ? { credentialRef: connection.credentialRef } : {}),
+              enabled: connection.enabled,
+              expectedRevision,
+            },
+            connectionId
+          );
+    return {
+      connectionId: saved.id,
+      title: saved.title,
+      revision: saved.revision,
+      previousLocation: endpoint.location,
+      location,
+    };
+  });
 }

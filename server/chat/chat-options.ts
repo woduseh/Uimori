@@ -314,13 +314,27 @@ export function invokeChatOptions(
   const args = value === undefined ? {} : value;
   const requestId = `mcp:${operationId}`;
   if (name === 'options.read') return readHelperOptions(store, chatId, args);
+  const rawRecord =
+    args && typeof args === 'object' && !Array.isArray(args)
+      ? (args as Record<string, unknown>)
+      : undefined;
+  const withDefaults = (base: unknown) => {
+    if (!rawRecord) return base;
+    if (rawRecord.expectedRevision !== undefined && rawRecord.binding !== undefined) return base;
+    const snap = service.get(chatId);
+    return {
+      ...rawRecord,
+      ...(rawRecord.expectedRevision === undefined ? { expectedRevision: snap.revision } : {}),
+      ...(rawRecord.binding === undefined && snap.binding ? { binding: snap.binding } : {}),
+    };
+  };
   if (name === 'options.oneoff') {
-    const input = parseInput(helperOptionInputs.stage, args);
+    const input = parseInput(helperOptionInputs.stage, withDefaults(args));
     const command = parseInput(helperOptionInputs.command, { ...input, operationId });
     return helperOptionState(service.stage(chatId, command, requestId));
   }
   if (name !== 'options.fix') throw new HttpError(400, 'Unknown option tool');
-  const { set, unset, ...saved } = parseInput(helperOptionInputs.fix, args);
+  const { set, unset, ...saved } = parseInput(helperOptionInputs.fix, withDefaults(args));
   const given = args as { values?: object; set?: object };
   for (const [field, kept] of [
     ['values', saved.values],

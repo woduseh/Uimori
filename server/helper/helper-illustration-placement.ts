@@ -59,15 +59,19 @@ export function placeIllustrationCuts(store: Store, chatId: string, args: Record
         scenes.get(job.sourceRevision) ?? sceneLayout(store, chatId, job.sourceRevision, ancestry);
       scenes.set(job.sourceRevision, layout);
       const { source, previous, current, blocks } = layout;
-      if (text(entry.expectedSourceHash, 'source hash', 100) !== source.hash)
+      if (
+        entry.expectedSourceHash !== undefined &&
+        text(entry.expectedSourceHash, 'source hash', 100) !== source.hash
+      )
         throw new HelperToolError(
           409,
           'ILLUSTRATION_SOURCE_CHANGED',
           `expectedSourceHash mismatch for scene ${source.id} (currentSourceHash="${source.hash}").`
         );
       if (
+        entry.expectedPresentationRevision !== undefined &&
         number(entry.expectedPresentationRevision, 'illustration layout revision', 0) !==
-        current.revision
+          current.revision
       )
         throw new HelperToolError(
           409,

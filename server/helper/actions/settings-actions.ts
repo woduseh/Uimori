@@ -159,7 +159,7 @@ const settingsManageSchema = z.strictObject({
     .array(
       z.strictObject({
         setting: z.string().max(100),
-        expectedRevision: nonNegInt,
+        expectedRevision: nonNegInt.optional(),
         value: z.unknown(),
       })
     )

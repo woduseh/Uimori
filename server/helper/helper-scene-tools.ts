@@ -41,7 +41,9 @@ function snapshot(
   const id = text(args.sourceId, 'source ID', 100);
   const selected = original
     ? 'original'
-    : choice(args.target, ['original', 'translation'], 'scene target');
+    : args.target === undefined
+      ? 'original'
+      : choice(args.target, ['original', 'translation'], 'scene target');
   const source = knownOwned ? store.source(id) : helperSceneSource(store, chatId, id);
   const current = sourceSnapshot(store, chatId, source, selected);
   if (!current) throw new HttpError(409, 'Scene has no usable completed translation');
@@ -90,15 +92,18 @@ export function sceneTranslationState(
 }
 function checkGuards(
   args: Record<string, unknown>,
-  expected: { expectedRevision: number; expectedSourceHash: string },
-  required = false
+  expected: { expectedRevision: number; expectedSourceHash: string }
 ) {
-  if (!required && args.expectedRevision === undefined && args.expectedSourceHash === undefined)
-    return;
-  const rev = number(args.expectedRevision, 'scene revision', 0);
-  const sourceHash = text(args.expectedSourceHash, 'source hash', 64);
-  if (rev !== expected.expectedRevision || sourceHash !== expected.expectedSourceHash)
-    throw new HttpError(409, 'Scene changed; read the current scene again');
+  if (args.expectedRevision !== undefined) {
+    const rev = number(args.expectedRevision, 'scene revision', 0);
+    if (rev !== expected.expectedRevision)
+      throw new HttpError(409, 'Scene changed; read the current scene again');
+  }
+  if (args.expectedSourceHash !== undefined) {
+    const sourceHash = text(args.expectedSourceHash, 'source hash', 64);
+    if (sourceHash !== expected.expectedSourceHash)
+      throw new HttpError(409, 'Scene changed; read the current scene again');
+  }
 }
 function page(
   content: string,
@@ -616,9 +621,9 @@ export function invokeHelperSceneAction(
       if (paged.nextRead) delete (paged.nextRead.arguments as Record<string, unknown>).target;
       return { chatId, editTarget, versionRevision: version.revision, ...paged };
     }
-    checkGuards(args, editTarget, true);
+    checkGuards(args, editTarget);
     if (
-      (action === 'patch' || args.expectedTextHash !== undefined) &&
+      args.expectedTextHash !== undefined &&
       args.expectedTextHash !== editTarget.expectedTextHash
     )
       throw new HttpError(409, 'Scene text changed; read the current scene again');
@@ -647,8 +652,11 @@ export function invokeHelperSceneAction(
       )
         throw new HttpError(400, 'Translation co-edit must target the same scene');
       const translated = snapshot(store, chatId, patch, false, true);
-      checkGuards(patch, translated.editTarget, true);
-      if (patch.expectedTextHash !== translated.editTarget.expectedTextHash)
+      checkGuards(patch, translated.editTarget);
+      if (
+        patch.expectedTextHash !== undefined &&
+        patch.expectedTextHash !== translated.editTarget.expectedTextHash
+      )
         throw new HttpError(409, 'Scene translation changed; read it again');
       const replaced = replacement(translated.content, patch);
       translationEdit = {

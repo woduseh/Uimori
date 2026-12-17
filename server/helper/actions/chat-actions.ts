@@ -143,11 +143,13 @@ export const chatManageTool: MultiActionToolDef<
         const targetChat = ctx.requireChatId(args);
         const rest = omitChatAndAction(args);
         return ctx.runMutation('chat_manage', rawArgs, undefined, () =>
-          ctx.store.renameChat(
-            targetChat,
-            chatTitle(rest.title),
-            number(rest.expectedRevision, 'title revision', 0)
-          )
+          ctx.store.transaction(() => {
+            const expectedRevision =
+              rest.expectedRevision === undefined
+                ? (ctx.store.chat(targetChat).titleRevision ?? 0)
+                : number(rest.expectedRevision, 'title revision', 0);
+            return ctx.store.renameChat(targetChat, chatTitle(rest.title), expectedRevision);
+          })
         );
       },
     },

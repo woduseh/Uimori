@@ -71,56 +71,95 @@ export function readHelperPromptCombinations(store: Store, value: unknown) {
 }
 
 export function deletePromptCombination(store: Store, value: unknown) {
-  const input = parseInput(deletionOperations.deleteLibraryItem.input, value);
-  const item = store.transaction(() => {
+  const args = record(value);
+  return store.transaction(() => {
+    const withRev =
+      args.expectedRevision === undefined && typeof args.id === 'string'
+        ? {
+            ...args,
+            expectedRevision: store.product.writable(
+              'prompt-combination',
+              text(args.id, 'option preset', 100)
+            ).revision,
+          }
+        : args;
+    const input = parseInput(deletionOperations.deleteLibraryItem.input, withRev);
     const item = store.product.editable('prompt-combination', input.id, input.expectedRevision);
     deleteLibraryItem(store, 'prompt-combination', input.id, input);
-    return item;
+    return { item, result: { deleted: true, id: input.id, title: item.title } };
   });
-  return { item, result: { deleted: true, id: input.id, title: item.title } };
 }
 
 export function savePromptCombinationDirect(store: Store, value: unknown) {
   const args = record(value);
   fields(args, ['role', 'title', 'values', 'workspaceRevision']);
   const promptRole = roleOf(args.role);
-  const saved = store.product.promptCombination({
-    title: args.title,
-    role: promptRole,
-    values: args.values ?? promptWorkspace(store)[promptRole].values,
-    workspaceRevision: args.workspaceRevision,
-  }) as SavedPromptCombination;
-  return {
-    saved,
-    result: { id: saved.id, revision: saved.revision, title: saved.title, values: saved.values },
-  };
+  return store.transaction(() => {
+    const workspace = promptWorkspace(store);
+    const saved = store.product.promptCombination({
+      title: args.title,
+      role: promptRole,
+      values: args.values ?? workspace[promptRole].values,
+      workspaceRevision: args.workspaceRevision ?? workspace.revision,
+    }) as SavedPromptCombination;
+    return {
+      saved,
+      result: { id: saved.id, revision: saved.revision, title: saved.title, values: saved.values },
+    };
+  });
 }
 
 export function updatePromptCombinationDirect(store: Store, value: unknown) {
   const args = record(value);
-  const saved = updatePromptCombination(
-    store,
-    () => promptWorkspace(store),
-    parseInput(promptOperations.updateCombination.input, args)
-  ) as SavedPromptCombination;
-  return {
-    saved,
-    result: { id: saved.id, revision: saved.revision, title: saved.title, values: saved.values },
-  };
+  return store.transaction(() => {
+    let filled = args;
+    if (
+      typeof args.id === 'string' &&
+      (args.expectedRevision === undefined || args.sourceRevision === undefined)
+    ) {
+      const targetId = text(args.id, 'option preset', 100);
+      const existing = store.product.writable('prompt-combination', targetId);
+      const defaultSourceRevision =
+        existing.owner.kind === 'preset'
+          ? store.product.writable('prompt-preset', existing.owner.id).revision
+          : promptWorkspace(store).revision;
+      filled = {
+        ...args,
+        ...(args.expectedRevision === undefined ? { expectedRevision: existing.revision } : {}),
+        ...(args.sourceRevision === undefined ? { sourceRevision: defaultSourceRevision } : {}),
+      };
+    }
+    const saved = updatePromptCombination(
+      store,
+      () => promptWorkspace(store),
+      parseInput(promptOperations.updateCombination.input, filled)
+    ) as SavedPromptCombination;
+    return {
+      saved,
+      result: { id: saved.id, revision: saved.revision, title: saved.title, values: saved.values },
+    };
+  });
 }
 
 export function applyPromptCombinationDirect(store: Store, value: unknown) {
   const args = record(value);
-  fields(args, ['role', 'id', 'workspaceRevision']);
+  fields(args, ['role', 'id', 'workspaceRevision', 'expectedRevision']);
   const combinationId = text(args.id, 'option preset', 100);
-  const updated = applyPromptCombination(store, {
-    role: roleOf(args.role),
-    combinationId,
-    expectedRevision: number(args.workspaceRevision, 'prompt workspace revision'),
+  return store.transaction(() => {
+    const rawRev = args.workspaceRevision ?? args.expectedRevision;
+    const expectedRevision =
+      rawRev === undefined
+        ? promptWorkspace(store).revision
+        : number(rawRev, 'prompt workspace revision');
+    const updated = applyPromptCombination(store, {
+      role: roleOf(args.role),
+      combinationId,
+      expectedRevision,
+    });
+    const item = store.product.stored('prompt-combination', combinationId);
+    return {
+      item,
+      result: { applied: combinationId, title: item.title, workspaceRevision: updated.revision },
+    };
   });
-  const item = store.product.stored('prompt-combination', combinationId);
-  return {
-    item,
-    result: { applied: combinationId, title: item.title, workspaceRevision: updated.revision },
-  };
 }

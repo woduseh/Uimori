@@ -131,13 +131,17 @@ export function saveIllustrationContinuity(
   args: Record<string, unknown>
 ) {
   fields(args, ['expectedRevision', 'edits']);
-  const expected = number(args.expectedRevision, 'continuity revision', 0);
+  const explicitExpected =
+    args.expectedRevision === undefined
+      ? undefined
+      : number(args.expectedRevision, 'continuity revision', 0);
   const edits = args.edits;
   if (!Array.isArray(edits) || !edits.length)
     throw new HelperToolError(400, 'CONTINUITY_EDITS_REQUIRED', 'Supply continuity edits.');
   return store.transaction(() => {
     const head = store.chat(chatId).headRevision;
     const state = load(store, chatId);
+    const expected = explicitExpected ?? state.revision;
     if (state.revision !== expected)
       throw new HelperToolError(409, 'REVISION_CONFLICT', 'Illustration continuity changed.');
     const current = new Map(state.notes.map((note) => [note.id, note]));

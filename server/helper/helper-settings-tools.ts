@@ -156,6 +156,18 @@ function settingGroup(setting: string) {
   return 'chat.settings';
 }
 
+function currentSettingGroupRevision(store: Store, setting: string, chatId?: string): number {
+  if (setting === 'newChat.loreContext') return loreContextDefaults(store).revision;
+  if (autoTranslationSettings.includes(setting)) return autoTranslationDefaults(store.db).revision;
+  if (promptPresetSettings.includes(setting)) return promptWorkspace(store).revision;
+  if (setting.startsWith('newChat.')) return chatGenerationDefaults(store.db).revision;
+  if (setting.startsWith('global.')) return modelWorkspace(store).revision;
+  if (!chatId) throw new HelperToolError(403, 'CHAT_SCOPE_REQUIRED');
+  if (setting === 'chat.mainModel' || setting === 'chat.mainPromptPreset')
+    return store.product.profile(chatId).revision;
+  return store.chat(chatId).settingsRevision;
+}
+
 function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId?: string) {
   fields(args, ['setting', 'expectedRevision', 'value']);
   const setting = text(args.setting, 'setting', 100);
@@ -165,7 +177,10 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
       'INVALID_SETTING',
       `unknown setting "${setting}" (allowed: ${settings.join(', ')})`
     );
-  const expectedRevision = number(args.expectedRevision, 'settings revision', 0);
+  const expectedRevision =
+    args.expectedRevision === undefined
+      ? currentSettingGroupRevision(store, setting, chatId)
+      : number(args.expectedRevision, 'settings revision', 0);
   if (setting === 'newChat.loreContext') {
     const { revision, ...policy } = updateLoreContextDefaults(
       store,
@@ -405,12 +420,17 @@ export function deleteHelperModel(store: Store, value: unknown) {
   const args = record(value);
   fields(args, ['modelId', 'expectedRevision']);
   const modelId = text(args.modelId, 'saved model ID', 100);
-  const expectedRevision = number(args.expectedRevision, 'model revision');
-  const model = store.product.editable('model', modelId, expectedRevision);
-  const use = modelInUse(store, modelId);
-  if (use) throw new HelperToolError(409, 'MODEL_IN_USE', `${use}`);
-  deleteLibraryItem(store, 'model', modelId, { expectedRevision });
-  return { modelId, title: model.title, revision: model.revision, deleted: true };
+  return store.transaction(() => {
+    const expectedRevision =
+      args.expectedRevision === undefined
+        ? store.product.writable('model', modelId).revision
+        : number(args.expectedRevision, 'model revision');
+    const model = store.product.editable('model', modelId, expectedRevision);
+    const use = modelInUse(store, modelId);
+    if (use) throw new HelperToolError(409, 'MODEL_IN_USE', `${use}`);
+    deleteLibraryItem(store, 'model', modelId, { expectedRevision });
+    return { modelId, title: model.title, revision: model.revision, deleted: true };
+  });
 }
 
 export function readHelperUsage(store: Store, value: unknown) {
@@ -538,16 +558,24 @@ export function applyHelperSettingsUpdate(
         'INVALID_SETTINGS_UPDATES',
         `updates must be a non-empty array of at most ${SETTINGS_UPDATE_BATCH_MAX} { setting, expectedRevision, value } objects.`
       );
-    const groups = new Map<string, { expected: number; current: number }>();
+    const groups = new Map<string, { expected: number | undefined; current: number }>();
     const updates: unknown[] = [];
     for (const raw of args.updates) {
       const item = record(raw);
       fields(item, ['setting', 'expectedRevision', 'value']);
       const setting = text(item.setting, 'setting', 100);
-      const expected = number(item.expectedRevision, 'settings revision', 0);
+      const expected =
+        item.expectedRevision === undefined
+          ? undefined
+          : number(item.expectedRevision, 'settings revision', 0);
       const group = settingGroup(setting);
       const chained = groups.get(group);
-      if (chained && chained.expected !== expected)
+      if (
+        chained &&
+        expected !== undefined &&
+        chained.expected !== undefined &&
+        chained.expected !== expected
+      )
         throw new HelperToolError(
           409,
           'SETTINGS_REVISION_MISMATCH',
@@ -555,10 +583,21 @@ export function applyHelperSettingsUpdate(
         );
       const updated = updateSettingWithTarget(
         store,
-        { ...item, setting, expectedRevision: chained ? chained.current : expected },
+        {
+          ...item,
+          setting,
+          ...(chained
+            ? { expectedRevision: chained.current }
+            : expected !== undefined
+              ? { expectedRevision: expected }
+              : {}),
+        },
         chatId
       );
-      groups.set(group, { expected, current: updated.result.revision });
+      groups.set(group, {
+        expected: chained?.expected ?? expected,
+        current: updated.result.revision,
+      });
       updates.push(updated.result);
     }
     return { updates };
@@ -593,7 +632,13 @@ export function applyHelperModelLifecycle(
 }
 
 export function applyHelperIllustrationPresetSelect(store: Store, args: Record<string, unknown>) {
-  return selectIllustrationPreset(store, args);
+  return store.transaction(() => {
+    const withRev =
+      args.expectedRevision === undefined
+        ? { ...args, expectedRevision: illustrationPresetPreferences(store).revision }
+        : args;
+    return selectIllustrationPreset(store, withRev);
+  });
 }
 
 type PreparedIllustrationPresetPreview = {

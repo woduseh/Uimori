@@ -40,7 +40,7 @@ const storyTranslationPatchSchema = z.strictObject({
   target: z.literal('translation'),
   expectedRevision: nonNegInt.optional(),
   expectedSourceHash: hash64.optional(),
-  expectedTextHash: hash64,
+  expectedTextHash: hash64.optional(),
   text: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
   changes: z.array(storyChangeSchema).min(1).max(100).optional(),
 });
@@ -118,9 +118,9 @@ const storyEditSchema = z.strictObject({
     .array(
       z.strictObject({
         sourceId: itemId,
-        kind: z.enum(['original', 'translation']),
-        expectedRevision: nonNegInt,
-        expectedSourceHash: hash64,
+        kind: z.enum(['original', 'translation']).optional(),
+        expectedRevision: nonNegInt.optional(),
+        expectedSourceHash: hash64.optional(),
         expectedTextHash: hash64.optional(),
       })
     )
@@ -281,16 +281,38 @@ export const storyEditTool: MultiActionToolDef<
         const targetChat = ctx.requireChatId(args);
         const rest = omitChatAndAction(args);
         const applied = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
-          applyChatBulkReplace(ctx.store, targetChat, {
-            find: rest.find,
-            replace: rest.replace ?? '',
-            kind: rest.kind ?? rest.target ?? 'original',
-            ...(rest.caseSensitive === undefined ? {} : { caseSensitive: rest.caseSensitive }),
-            ...(rest.protectMarkup === undefined ? {} : { protectMarkup: rest.protectMarkup }),
-            ...(rest.targets !== undefined ? { targets: rest.targets } : {}),
-            ...(rest.expectedHeadRevision !== undefined
-              ? { expectedHeadRevision: rest.expectedHeadRevision }
-              : {}),
+          ctx.store.transaction(() => {
+            const effectiveKind = args.kind ?? args.target ?? 'original';
+            const resolvedTargets = args.targets?.map((t) => {
+              const src = ctx.store.source(t.sourceId);
+              const tKind = t.kind ?? effectiveKind;
+              const defaultRev =
+                tKind === 'original' ? (src.editRevision ?? 0) : (src.translationRevision ?? 0);
+              return {
+                sourceId: t.sourceId,
+                kind: tKind,
+                expectedRevision: t.expectedRevision ?? defaultRev,
+                expectedSourceHash: t.expectedSourceHash ?? src.hash,
+                ...(t.expectedTextHash !== undefined
+                  ? { expectedTextHash: t.expectedTextHash }
+                  : {}),
+              };
+            });
+            const effectiveHeadRevision =
+              resolvedTargets === undefined && args.expectedHeadRevision === undefined
+                ? ctx.store.chat(targetChat).headRevision
+                : args.expectedHeadRevision;
+            return applyChatBulkReplace(ctx.store, targetChat, {
+              find: rest.find,
+              replace: rest.replace ?? '',
+              kind: effectiveKind,
+              ...(rest.caseSensitive === undefined ? {} : { caseSensitive: rest.caseSensitive }),
+              ...(rest.protectMarkup === undefined ? {} : { protectMarkup: rest.protectMarkup }),
+              ...(resolvedTargets !== undefined ? { targets: resolvedTargets } : {}),
+              ...(effectiveHeadRevision !== undefined
+                ? { expectedHeadRevision: effectiveHeadRevision }
+                : {}),
+            });
           })
         );
         for (const sourceId of applied.sourceIds) ctx.effects.sceneChanged(sourceId);

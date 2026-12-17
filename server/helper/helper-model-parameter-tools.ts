@@ -66,50 +66,55 @@ export function updateModelParameters(
   const args = record(value);
   fields(args, ['modelId', 'expectedRevision', 'changes']);
   const modelId = text(args.modelId, 'saved model ID', 100);
-  const expectedRevision = number(args.expectedRevision, 'model revision', 1);
-  const model = store.product.editable('model', modelId, expectedRevision);
-  const changes = record(args.changes);
-  const supported = view(store, model).supported as string[];
-  const unsupported = Object.keys(changes).filter((key) => !supported.includes(key));
-  if (!Object.keys(changes).length || unsupported.length)
-    throw new HelperToolError(
-      400,
-      'MODEL_PARAMETER_UNSUPPORTED',
-      `${unsupported.join(', ') || 'no change'}; this model accepts ${supported.join(', ')}.`
-    );
-  if (changes.maxOutputTokens === null)
-    throw new HelperToolError(
-      400,
-      'MODEL_PARAMETER_REQUIRED',
-      'maxOutputTokens cannot be removed.'
-    );
-  const input: Record<string, unknown> = { expectedRevision };
-  for (const key of SAVED_MODEL_INPUT_KEYS) {
-    const current = (model as Record<string, unknown>)[key];
-    if (current !== undefined) input[key] = structuredClone(current);
-  }
-  for (const [key, next] of Object.entries(changes)) {
-    if (next === null && key !== 'temperature') delete input[key];
-    else input[key] = next;
-  }
-  if (
-    Object.hasOwn(changes, 'cacheMode') &&
-    !Object.hasOwn(changes, 'cacheTtl') &&
-    (changes.cacheMode === null || changes.cacheMode === 'disabled')
-  ) {
-    delete input.cacheTtl;
-  }
-  let prepared: ReturnType<Store['product']['prepareModel']>;
-  try {
-    prepared = store.product.prepareModel(input, modelId);
-  } catch (error) {
-    if (error instanceof HttpError && error.statusCode === 409) throw error;
-    throw new HelperToolError(
-      400,
-      'MODEL_PARAMETERS_INVALID',
-      `${error instanceof Error ? error.message : 'Check the parameter values.'}`
-    );
-  }
-  const saved = store.product.save('model', prepared.value, modelId, prepared.expectedRevision);
-  return { ...view(store, saved), changed: saved.revision !== model.revision };
+  return store.transaction(() => {
+    const expectedRevision =
+      args.expectedRevision === undefined
+        ? store.product.writable('model', modelId).revision
+        : number(args.expectedRevision, 'model revision', 1);
+    const model = store.product.editable('model', modelId, expectedRevision);
+    const changes = record(args.changes);
+    const supported = view(store, model).supported as string[];
+    const unsupported = Object.keys(changes).filter((key) => !supported.includes(key));
+    if (!Object.keys(changes).length || unsupported.length)
+      throw new HelperToolError(
+        400,
+        'MODEL_PARAMETER_UNSUPPORTED',
+        `${unsupported.join(', ') || 'no change'}; this model accepts ${supported.join(', ')}.`
+      );
+    if (changes.maxOutputTokens === null)
+      throw new HelperToolError(
+        400,
+        'MODEL_PARAMETER_REQUIRED',
+        'maxOutputTokens cannot be removed.'
+      );
+    const input: Record<string, unknown> = { expectedRevision };
+    for (const key of SAVED_MODEL_INPUT_KEYS) {
+      const current = (model as Record<string, unknown>)[key];
+      if (current !== undefined) input[key] = structuredClone(current);
+    }
+    for (const [key, next] of Object.entries(changes)) {
+      if (next === null && key !== 'temperature') delete input[key];
+      else input[key] = next;
+    }
+    if (
+      Object.hasOwn(changes, 'cacheMode') &&
+      !Object.hasOwn(changes, 'cacheTtl') &&
+      (changes.cacheMode === null || changes.cacheMode === 'disabled')
+    ) {
+      delete input.cacheTtl;
+    }
+    let prepared: ReturnType<Store['product']['prepareModel']>;
+    try {
+      prepared = store.product.prepareModel(input, modelId);
+    } catch (error) {
+      if (error instanceof HttpError && error.statusCode === 409) throw error;
+      throw new HelperToolError(
+        400,
+        'MODEL_PARAMETERS_INVALID',
+        `${error instanceof Error ? error.message : 'Check the parameter values.'}`
+      );
+    }
+    const saved = store.product.save('model', prepared.value, modelId, prepared.expectedRevision);
+    return { ...view(store, saved), changed: saved.revision !== model.revision };
+  });
 }

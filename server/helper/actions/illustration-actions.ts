@@ -103,8 +103,8 @@ const illustrationMomentSchema = z.strictObject({
 
 const illustrationPlacementSchema = z.strictObject({
   jobId: itemId,
-  expectedSourceHash: hash64,
-  expectedPresentationRevision: nonNegInt,
+  expectedSourceHash: hash64.optional(),
+  expectedPresentationRevision: nonNegInt.optional(),
   startAnchor: z.string().max(150),
   endAnchor: z.string().max(150),
   focus: z.string().max(8_000).optional(),
