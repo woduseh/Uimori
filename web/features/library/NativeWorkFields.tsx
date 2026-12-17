@@ -28,6 +28,7 @@ import {
 import { ContentAvatar } from './ContentAvatar.js';
 import { StudioPanel } from './EditorStudio.js';
 import { NativeOpeningCardFields } from './NativeOpeningCardFields.js';
+import { NativeWorkControlsEditor } from './NativeWorkControlsEditor.js';
 import { NativeWorkPolicySection } from './NativeWorkPolicySection.js';
 import { maxPackageImages, uploadPackageImage } from './package-image-upload.js';
 import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
@@ -249,6 +250,16 @@ export function NativeWorkFields({
         openings: current.openings.filter((item) => item.id !== id),
       };
       if (next.defaultOpeningId === id) delete next.defaultOpeningId;
+      if (next.startSetup?.presets?.some((preset) => preset.openingId === id)) {
+        next.startSetup = {
+          ...next.startSetup,
+          presets: next.startSetup.presets.map((preset) => {
+            if (preset.openingId !== id) return preset;
+            const { openingId: _removed, ...rest } = preset;
+            return rest;
+          }),
+        };
+      }
       return next;
     });
     setSelectedOpeningId(remaining[0]?.id ?? '');
@@ -763,6 +774,10 @@ export function NativeWorkFields({
             )}
           </div>
         )}
+      </StudioPanel>
+
+      <StudioPanel section="controls">
+        <NativeWorkControlsEditor work={work} disabled={disabled} onChangeWork={updateWork} />
       </StudioPanel>
 
       <StudioPanel section="assets">

@@ -80,6 +80,8 @@ const topFields: Record<string, string> = {
   '/work/worldMd': '세계관',
   '/work/defaultPolicy': '집필 정책 기본값',
   '/work/defaultOpeningId': '기본 첫 장면',
+  '/work/controls': '작품 옵션',
+  '/work/startSetup': '시작 설정',
   '/work/portraitImageId': '대표 이미지',
   '/package/nativeRisu/card/name': '이름',
   '/package/nativeRisu/module/name': '이름',

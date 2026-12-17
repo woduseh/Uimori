@@ -17,8 +17,11 @@ import {
 import type { Store } from '../store.js';
 import { loreContextDefaults } from '../story/lore-context-defaults.js';
 import { newChatPersona, type BotDefaults } from '../../core/bot-defaults.js';
+import type { WorkSession } from '../../core/work-fields.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
+import { resolvePackageModules } from '../library/package-features.js';
+import { attachableContent } from '../library/product-store.js';
 
 export type ChatOrganization = {
   botId: string;
@@ -107,7 +110,15 @@ export class ChatOrganizationStore {
   private optionalPersona(ref: PersonaChoice | null): ContentRef | null {
     return ref === null ? null : this.persona(ref);
   }
-  create(chatId: string, selection: { botId?: string; persona?: ContentRef | null } = {}) {
+  create(
+    chatId: string,
+    selection: {
+      botId?: string;
+      persona?: ContentRef | null;
+      workSession?: WorkSession;
+      modules?: ContentRef[];
+    } = {}
+  ) {
     if (selection.botId === undefined) throw new HttpError(400, 'A chat requires an owning bot');
     const botId = text(selection.botId, 'bot ID', 100);
     const bot = this.bot(botId);
@@ -115,7 +126,11 @@ export class ChatOrganizationStore {
       .prepare('INSERT INTO chat_organization VALUES(?,?,1,?)')
       .run(chatId, botId, this.firstPosition(botId));
     const { revision: _revision, ...loreContext } = loreContextDefaults(this.store);
-    const profile = { ...defaultProfile(chatId), loreContext };
+    const profile = {
+      ...defaultProfile(chatId),
+      loreContext,
+      ...(selection.workSession ? { workSession: structuredClone(selection.workSession) } : {}),
+    };
     const personaRef = newChatPersona(
       this.defaults(botId).persona,
       selection.persona === undefined ? undefined : this.optionalPersona(selection.persona)
@@ -123,6 +138,15 @@ export class ChatOrganizationStore {
     if (personaRef && this.store.product.isHidden('content', personaRef.id))
       throw new AppError(409, 'CHAT_DEFAULT_PERSONA_DELETED');
     const persona = personaRef ? this.store.product.stored('content', personaRef.id) : null;
+    const seenModules = new Set<string>();
+    const moduleAttachments: Array<ContentRef & { role: 'module' }> = [];
+    for (const ref of selection.modules ?? []) {
+      if (seenModules.has(ref.id)) throw new HttpError(400, 'Duplicate module attachment');
+      seenModules.add(ref.id);
+      const attached = attachableContent(this.store.product, { id: ref.id, role: 'module' }, []);
+      if (attached.kind !== 'module') throw new HttpError(400, 'Attachment must be a module');
+      moduleAttachments.push({ id: attached.id, revision: attached.revision, role: 'module' });
+    }
     const packageAttachments = [
       ...(bot && (isNativeWorkContent(bot) || bot.package)
         ? [{ id: bot.id, revision: bot.revision, role: 'bot' as const }]
@@ -130,7 +154,11 @@ export class ChatOrganizationStore {
       ...(persona && isLegacyRisuContent(persona) && persona.package
         ? [{ id: persona.id, revision: persona.revision, role: 'persona' as const }]
         : []),
+      ...moduleAttachments,
     ];
+    if (moduleAttachments.length > 0) {
+      resolvePackageModules(this.store.product, packageAttachments, { latest: true });
+    }
     if (packageAttachments.length) profile.packageAttachments = packageAttachments;
     this.store.db
       .prepare('INSERT INTO profiles VALUES(?,?)')

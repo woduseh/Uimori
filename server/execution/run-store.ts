@@ -687,7 +687,9 @@ export class RunStore {
         kind: 'omitted',
       });
     }
-    captureSceneCheckpointInTransaction(this.store, source.chatId, source.id);
+    captureSceneCheckpointInTransaction(this.store, source.chatId, source.id, {
+      inheritWorkControlsFrom: run.parentRevision ?? null,
+    });
     this.scheduleAutoTranslationInTransaction(run, source);
     this.store.event(source.chatId, 'source.ready', source.id);
     this.store.event(source.chatId, 'run.completed', id);

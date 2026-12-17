@@ -483,6 +483,8 @@ export function readHelperModel(
           '/work/defaultPolicy',
           '/work/openings',
           '/work/defaultOpeningId',
+          '/work/controls',
+          '/work/startSetup',
           '/work/defaultCastIds',
           '/work/protagonistIds',
           '/work/images',

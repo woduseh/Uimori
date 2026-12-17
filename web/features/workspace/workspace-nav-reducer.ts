@@ -11,6 +11,7 @@ export type WorkspaceResourceRef = {
 };
 import type { NotificationIntent } from '../../../core/push.js';
 import type { Section as ChatSettingsSection } from '../story/ChatSettingsPanel.js';
+import type { DirectingSection } from '../story/DirectingPanel.js';
 import type { ResourceAnchor } from '../library/resource-anchor.js';
 import type { captureActiveEditorContext } from '../library/active-editor-bridge.js';
 import type { SidePanelTab, WorkspacePanelState } from '../../ui/side-panel.js';
@@ -78,7 +79,7 @@ export type WorkspaceModal =
 export type SidePanelState =
   | { kind: 'closed' }
   | { kind: 'helper'; expanded: boolean; returnToSidecar: boolean }
-  | { kind: 'directing' }
+  | { kind: 'directing'; section?: DirectingSection; requestSeq?: number }
   | { kind: 'options' };
 
 export type SearchModalState =
@@ -115,6 +116,7 @@ export type HelperNavState = {
 export type WorkspaceNavState = {
   modal: WorkspaceModal;
   newKeySeq: number;
+  directingRequestSeq: number;
   sidePanel: SidePanelState;
   lastSidePanelTab: SidePanelTab;
   helper: HelperNavState;
@@ -162,7 +164,7 @@ export type WorkspaceNavAction =
       fromNewStory?: boolean;
     }
   | { type: 'CLOSE_SETTINGS' }
-  | { type: 'SHOW_SIDE_PANEL'; tab: SidePanelTab }
+  | { type: 'SHOW_SIDE_PANEL'; tab: SidePanelTab; directingSection?: DirectingSection }
   | { type: 'CLOSE_SIDE_PANEL'; only?: SidePanelTab }
   | { type: 'OPEN_HELPER_WORKSPACE' }
   | { type: 'TOGGLE_HELPER_EXPANDED' }
@@ -217,6 +219,7 @@ export function createInitialWorkspaceNavState(
   return {
     modal: { kind: 'none' },
     newKeySeq: 0,
+    directingRequestSeq: 0,
     sidePanel: helperOpen
       ? { kind: 'helper', expanded: helperExpanded, returnToSidecar: false }
       : { kind: 'closed' },
@@ -353,6 +356,21 @@ export function workspaceNavReducer(
           sidePanel: nextSidePanel,
           lastSidePanelTab: 'helper',
           helper: state.helper.mounted ? state.helper : { ...state.helper, mounted: true },
+        };
+      }
+      if (action.tab === 'directing') {
+        const nextSeq = action.directingSection
+          ? state.directingRequestSeq + 1
+          : state.directingRequestSeq;
+        return {
+          ...state,
+          directingRequestSeq: nextSeq,
+          sidePanel: action.directingSection
+            ? { kind: 'directing', section: action.directingSection, requestSeq: nextSeq }
+            : { kind: 'directing' },
+          lastSidePanelTab: 'directing',
+          helper:
+            state.sidePanel.kind === 'helper' ? { ...state.helper, scope: null } : state.helper,
         };
       }
       return {

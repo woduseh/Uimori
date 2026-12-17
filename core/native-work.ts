@@ -13,6 +13,12 @@ import {
   type TranslationGuideTerm,
 } from './translation-guide.js';
 import { ValidationError } from './validation-error.js';
+import {
+  validateWorkFields,
+  validateWorkStartSetup,
+  type NativeWorkStartSetup,
+  type WorkField,
+} from './work-fields.js';
 
 export type NativeOpeningStaging = {
   focalEntityId?: string;
@@ -55,6 +61,8 @@ export type NativeWork = {
   policyInheritance?: NativeWorkPolicyInheritance;
   openings: NativeOpening[];
   defaultOpeningId?: string | null;
+  controls?: WorkField[];
+  startSetup?: NativeWorkStartSetup;
   defaultCastIds: string[];
   defaultLocationId?: string;
   protagonistIds: string[];
@@ -253,6 +261,8 @@ export function validateNativeWork(value: unknown): NativeWork {
       'policyInheritance',
       'openings',
       'defaultOpeningId',
+      'controls',
+      'startSetup',
       'defaultCastIds',
       'defaultLocationId',
       'protagonistIds',
@@ -312,6 +322,20 @@ export function validateNativeWork(value: unknown): NativeWork {
   } else if (raw.defaultOpeningId !== undefined) {
     defaultOpeningId = validId(raw.defaultOpeningId, 'NATIVE_WORK_DEFAULT_OPENING_ID');
     if (!openingIds.has(defaultOpeningId)) fail('NATIVE_WORK_DEFAULT_OPENING_REFERENCE');
+  }
+
+  let controls: WorkField[] | undefined;
+  if (raw.controls !== undefined) {
+    const validatedControls = validateWorkFields(raw.controls, {
+      errorCode: 'NATIVE_WORK_INVALID',
+    });
+    if (validatedControls.length > 0) controls = validatedControls;
+  }
+
+  let startSetup: NativeWorkStartSetup | undefined;
+  if (raw.startSetup !== undefined) {
+    if (!controls?.length) fail('NATIVE_WORK_START_SETUP_CONTROLS_REQUIRED');
+    startSetup = validateWorkStartSetup(raw.startSetup, controls, openingIds);
   }
 
   const defaultCastIds = uniqueIdList(
@@ -381,6 +405,8 @@ export function validateNativeWork(value: unknown): NativeWork {
       : {}),
     openings,
     ...(defaultOpeningId !== undefined ? { defaultOpeningId } : {}),
+    ...(controls ? { controls } : {}),
+    ...(startSetup ? { startSetup } : {}),
     defaultCastIds,
     ...(defaultLocationId !== undefined ? { defaultLocationId } : {}),
     protagonistIds,
@@ -492,9 +518,11 @@ export function pruneNativeWorkEntityId(
 }
 
 export function usesNativeWorkV4Fields(
-  work: Pick<NativeWork, 'openings' | 'defaultOpeningId'>
+  work: Pick<NativeWork, 'openings' | 'defaultOpeningId' | 'controls' | 'startSetup'>
 ): boolean {
   if (work.defaultOpeningId !== undefined) return true;
+  if (work.controls && work.controls.length > 0) return true;
+  if (work.startSetup !== undefined) return true;
   return work.openings.some(
     (opening) => opening.card !== undefined && Object.keys(opening.card).length > 0
   );

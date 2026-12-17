@@ -11,6 +11,12 @@ import type {
 } from '../../../core/narrative-ledger.js';
 import { hasNonEmptyTurnDirection } from '../../../core/narrative-ledger-validation.js';
 import type { Source } from '../../../core/types.js';
+import {
+  isWorkSelectCustomValue,
+  summarizeWorkValues,
+  type FrozenWorkDirection,
+  type WorkSession,
+} from '../../../core/work-fields.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
@@ -37,6 +43,8 @@ export function SceneNarrativeSection({
   sourceEvents,
   receipt,
   readScope,
+  workDirection,
+  workSession,
   frame,
   frameLoaded = true,
   frameError = null,
@@ -47,6 +55,8 @@ export function SceneNarrativeSection({
   sourceEvents: readonly NarrativeLedgerEvent[];
   receipt?: NarrativeReceipt;
   readScope?: NarrativeReadScope;
+  workDirection?: FrozenWorkDirection;
+  workSession?: WorkSession;
   frame?: ChatTurnFrameState;
   frameLoaded?: boolean;
   frameError?: string | null;
@@ -251,6 +261,31 @@ export function SceneNarrativeSection({
     }
   }
 
+  const workDirectionItems = useMemo(() => {
+    if (!workDirection) return [];
+    if (workSession?.fields.length) {
+      const summarized = summarizeWorkValues(workSession.fields, workDirection.values);
+      const nonDefault = summarized.filter((item) => !item.isDefault);
+      return nonDefault.map((item) => ({
+        key: item.fieldId,
+        text: `${item.label}: ${item.displayValue}`,
+      }));
+    }
+    return Object.entries(workDirection.values).flatMap(([key, value]) => {
+      if (value === false || value === '' || (Array.isArray(value) && value.length === 0)) {
+        return [];
+      }
+      const rendered = isWorkSelectCustomValue(value)
+        ? value.customText
+        : Array.isArray(value)
+          ? value.join(', ')
+          : value === true
+            ? '켜짐'
+            : String(value);
+      return [{ key, text: `${key}: ${rendered}` }];
+    });
+  }, [workDirection, workSession]);
+
   return (
     <section
       className="scene-inspector-region scene-narrative-region"
@@ -320,15 +355,15 @@ export function SceneNarrativeSection({
         </ul>
       )}
 
-      {receipt && (
+      {(receipt || workDirection) && (
         <dl className="scene-narrative-receipt">
-          {receipt.effectivePerspective && (
+          {receipt?.effectivePerspective && (
             <div>
               <dt>{'시점'}</dt>
               <dd>{formatPerspectiveSummary(receipt.effectivePerspective, entityNameById)}</dd>
             </div>
           )}
-          {receipt.cast && receipt.cast.length > 0 && (
+          {receipt?.cast && receipt.cast.length > 0 && (
             <div>
               <dt>{'등장 인물'}</dt>
               <dd className="scene-narrative-cast-chips">
@@ -340,24 +375,41 @@ export function SceneNarrativeSection({
               </dd>
             </div>
           )}
-          {(receipt.epistemicMode ||
-            (receipt.withheldSecretCount ?? 0) > 0 ||
-            receipt.authorizedSecretIds.length > 0) && (
-            <div>
-              <dt>{'인식 경계'}</dt>
-              <dd className="scene-narrative-cast-chips">
-                {receipt.epistemicMode && (
-                  <Badge tone="outline">{DISCLOSURE_POLICY_LABELS[receipt.epistemicMode]}</Badge>
-                )}
-                {(receipt.withheldSecretCount ?? 0) > 0 && (
-                  <Badge tone="warning">
-                    {`비공개 비밀 ${formatNumber(receipt.withheldSecretCount!)}건 차단`}
-                  </Badge>
-                )}
-                {receipt.authorizedSecretIds.length > 0 && (
-                  <Badge tone="accent">
-                    {`이번 장면 공개 허용 ${formatNumber(receipt.authorizedSecretIds.length)}건`}
-                  </Badge>
+          {receipt &&
+            (receipt.epistemicMode ||
+              (receipt.withheldSecretCount ?? 0) > 0 ||
+              receipt.authorizedSecretIds.length > 0) && (
+              <div>
+                <dt>{'인식 경계'}</dt>
+                <dd className="scene-narrative-cast-chips">
+                  {receipt.epistemicMode && (
+                    <Badge tone="outline">{DISCLOSURE_POLICY_LABELS[receipt.epistemicMode]}</Badge>
+                  )}
+                  {(receipt.withheldSecretCount ?? 0) > 0 && (
+                    <Badge tone="warning">
+                      {`비공개 비밀 ${formatNumber(receipt.withheldSecretCount!)}건 차단`}
+                    </Badge>
+                  )}
+                  {receipt.authorizedSecretIds.length > 0 && (
+                    <Badge tone="accent">
+                      {`이번 장면 공개 허용 ${formatNumber(receipt.authorizedSecretIds.length)}건`}
+                    </Badge>
+                  )}
+                </dd>
+              </div>
+            )}
+          {workDirection && (
+            <div data-testid="scene-work-direction">
+              <dt>{'작품 설정'}</dt>
+              <dd className="scene-work-direction-chips">
+                {workDirectionItems.length > 0 ? (
+                  workDirectionItems.map((item) => (
+                    <Badge key={item.key} tone="outline">
+                      {item.text}
+                    </Badge>
+                  ))
+                ) : (
+                  <Badge tone="outline">{'기본 설정'}</Badge>
                 )}
               </dd>
             </div>

@@ -246,6 +246,8 @@ export type AppErrorParams = {
   NATIVE_PRESET_RISUP_UNSUPPORTED: undefined;
   NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE: undefined;
   NATIVE_PHEME_SOURCE_UNVERIFIED: undefined;
+  WORK_CONTROLS_RUN_ACTIVE: undefined;
+  WORK_CONTROLS_UNAVAILABLE: undefined;
 };
 
 export type AppErrorCode = keyof AppErrorParams;
@@ -502,6 +504,8 @@ const takesParams = {
   NATIVE_PRESET_RISUP_UNSUPPORTED: false,
   NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE: false,
   NATIVE_PHEME_SOURCE_UNVERIFIED: false,
+  WORK_CONTROLS_RUN_ACTIVE: false,
+  WORK_CONTROLS_UNAVAILABLE: false,
 } satisfies { [C in AppErrorCode]: AppErrorParams[C] extends undefined ? false : true };
 
 export const isAppErrorCode = (value: unknown): value is AppErrorCode =>

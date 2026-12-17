@@ -137,8 +137,8 @@ export function executionRoutes(
     }
   );
   registerEndpoint(app, chatEndpoints.createChat, chatOperations.createChat, (input) => {
-    const { chat, autoTitle } = createChat(store, input);
-    if (autoTitle) titles.enroll(chat.id);
+    const { chat, autoTitle, created } = createChat(store, input);
+    if (created && autoTitle) titles.enroll(chat.id);
     return chat;
   });
   registerEndpoint(

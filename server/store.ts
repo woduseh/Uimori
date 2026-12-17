@@ -6,6 +6,7 @@ import type { AuxiliaryFailureDiagnostic } from '../core/auxiliary-diagnostic.js
 import { normalizeChatSettings } from '../core/chat-settings.js';
 import { IDENTITY_PATTERN } from '../core/identity.js';
 import type { ContentRef } from '../core/product.js';
+import type { WorkSession } from '../core/work-fields.js';
 import type {
   Chat as BaseChat,
   Job as BaseJob,
@@ -437,14 +438,26 @@ export class Store {
   }
   createChat(
     title: string,
-    organization: { botId?: string; persona?: ContentRef | null } = {},
+    organization: {
+      botId?: string;
+      persona?: ContentRef | null;
+      workSession?: WorkSession;
+      storyUi?: boolean;
+      modules?: ContentRef[];
+    } = {},
     internalId?: string
   ): Chat {
     return this.transaction(() => this.createChatInTransaction(title, organization, internalId));
   }
   createChatInTransaction(
     title: string,
-    organization: { botId?: string; persona?: ContentRef | null } = {},
+    organization: {
+      botId?: string;
+      persona?: ContentRef | null;
+      workSession?: WorkSession;
+      storyUi?: boolean;
+      modules?: ContentRef[];
+    } = {},
     internalId?: string
   ): Chat {
     this.assertInTransaction();
@@ -453,7 +466,12 @@ export class Store {
     const { maxCalls, storyUi, storyUiStyle } = chatGenerationDefaults(this.db);
     this.stmt(
       'INSERT INTO chats(id,title,head_revision,settings_revision,settings,created_at) VALUES(?,?,NULL,1,?,?)'
-    ).run(id, title, json({ maxCalls, storyUi, storyUiStyle }), now());
+    ).run(
+      id,
+      title,
+      json({ maxCalls, storyUi: organization.storyUi ?? storyUi, storyUiStyle }),
+      now()
+    );
     this.organization.create(id, organization);
     return this.chat(id);
   }

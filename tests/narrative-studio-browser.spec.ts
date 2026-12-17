@@ -184,7 +184,13 @@ test('NARRUI01 streamlined native work creator builds a zero-entity native-work-
 
   const studio = page.locator('.editor-studio');
   await expect(studio).toBeVisible();
-  await expect(studio.getByRole('tab')).toHaveText(['기본 정보', '인물과 세계', '첫 장면', '에셋']);
+  await expect(studio.getByRole('tab')).toHaveText([
+    '기본 정보',
+    '인물과 세계',
+    '첫 장면',
+    '작품 옵션',
+    '에셋',
+  ]);
 
   const libData = await apiJson<Library>(request, 'GET', '/api/library');
   const listed = libData.contents.find((item) => item.title === title);

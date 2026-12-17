@@ -47,6 +47,7 @@ import type { NativeTransferReceipt } from '../../core/native-transfer.js';
 import { processImage } from '../illustration/image-processing.js';
 import { remapTranscriptRequestImages } from '../chat/chat-media.js';
 import { checkedPortableIllustrationReferences } from '../illustration/illustration-reference-copy.js';
+import { validatePortableWorkControlsState } from '../chat/chat-copy.js';
 import { acquireImportPreparation, checkImportPreparation } from './import-preparation.js';
 import { deleteUpload, uploadDirectory, UPLOAD_MAX_AGE_MS } from './uploads.js';
 import {
@@ -289,6 +290,11 @@ export async function prepareNativeArchive(
         const state = record(copy.state);
         if (state.illustrationReferences !== undefined)
           checkedPortableIllustrationReferences(state.illustrationReferences);
+        try {
+          validatePortableWorkControlsState(state);
+        } catch {
+          invalid();
+        }
         validateChatVariableState(state.variables);
         if (!Array.isArray(state.checkpoints) || !Array.isArray(copy.illustrations)) invalid();
         for (const checkpoint of state.checkpoints)

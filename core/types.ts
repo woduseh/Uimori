@@ -169,6 +169,7 @@ export type RunSnapshot = {
   narrativeReceipt?: import('./narrative-ledger.js').NarrativeReceipt;
   turnDirection?: import('./narrative-ledger.js').TurnDirection;
   readScope?: import('./narrative-ledger.js').NarrativeReadScope;
+  workDirection?: import('./work-fields.js').FrozenWorkDirection;
 };
 export type Run = {
   id: string;

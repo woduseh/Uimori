@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { StoryUiStyleSetting } from '#story-ui/scan';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RunReceipt } from '../../../core/types.js';
+import type { WorkSession } from '../../../core/work-fields.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { useDirtyGuard } from '../../lib/dirty-registry.js';
@@ -15,18 +16,19 @@ import { SaveButton } from '../../ui/SaveButton.js';
 import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
-import { CardsIcon, CloseIcon, LedgerIcon, MemoryIcon } from '../../ui/ui-icons.js';
+import { CardsIcon, CloseIcon, LedgerIcon, MemoryIcon, OptionsIcon } from '../../ui/ui-icons.js';
 import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
 import { StoryUi } from '../reader/LazyStoryUi.js';
 import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
 import { NarrativeStateTab } from './NarrativeStateTab.js';
+import { WorkControlsTab } from './WorkControlsTab.js';
 import type { StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
 import '../reader/story-board.css';
 import './DirectingPanel.css';
 
-type DirectingSection = 'pinned' | 'narrative' | 'notes';
+export type DirectingSection = 'pinned' | 'work' | 'narrative' | 'notes';
 
 function boardTitle(pin: StoryBoardPin) {
   const message = pin.original.messages[0] as {
@@ -49,6 +51,9 @@ export function DirectingPanel({
   translated,
   authorNote,
   profileRevision,
+  workSession,
+  runActive = false,
+  requestedSection,
   onClose,
   onRefreshChat,
   beginStoryUiAdmission,
@@ -65,15 +70,25 @@ export function DirectingPanel({
   translated: boolean;
   authorNote: string;
   profileRevision?: number;
+  workSession?: WorkSession;
+  runActive?: boolean;
+  requestedSection?: { section: DirectingSection; seq: number } | null;
   onClose: () => void;
   onRefreshChat?: () => Promise<void>;
   beginStoryUiAdmission?: () => (run: RunReceipt) => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
+  const hasWorkControls = Boolean(workSession?.fields.length);
   const [section, setSection] = useState<DirectingSection>(() =>
-    board.pins.length > 0 ? 'pinned' : 'notes'
+    requestedSection?.section && (requestedSection.section !== 'work' || hasWorkControls)
+      ? requestedSection.section
+      : board.pins.length > 0
+        ? 'pinned'
+        : 'notes'
   );
-  const userPickedSection = useRef(false);
+  const userPickedSection = useRef(Boolean(requestedSection?.section));
+  const lastHandledRequestSeqRef = useRef<number>(requestedSection?.seq ?? 0);
+  const [workDirty, setWorkDirty] = useState(false);
   const [selectedPinSlot, setSelectedPinSlot] = useState('');
 
   const [noteDraft, setNoteDraft] = useState(authorNote);
@@ -117,11 +132,26 @@ export function DirectingPanel({
   const noteDirty = noteDraft !== authorNote;
 
   useEffect(() => {
+    if (!open || !requestedSection) return;
+    if (requestedSection.seq === lastHandledRequestSeqRef.current) return;
+    if (requestedSection.section === 'work' && !hasWorkControls) return;
+    lastHandledRequestSeqRef.current = requestedSection.seq;
+    userPickedSection.current = true;
+    setSection(requestedSection.section);
+  }, [open, requestedSection, hasWorkControls]);
+
+  useEffect(() => {
+    if (section === 'work' && !hasWorkControls) {
+      setSection(board.pins.length > 0 ? 'pinned' : 'notes');
+    }
+  }, [section, hasWorkControls, board.pins.length]);
+
+  useEffect(() => {
     if (!open || !chatId) {
       userPickedSection.current = false;
       return;
     }
-    if (userPickedSection.current || noteDirty) return;
+    if (userPickedSection.current || noteDirty || workDirty) return;
     if (board.pins.length > 0) {
       setSection('pinned');
       return;
@@ -129,7 +159,7 @@ export function DirectingPanel({
     if (!board.loading) {
       setSection('notes');
     }
-  }, [open, chatId, board.pins.length, board.loading, noteDirty]);
+  }, [open, chatId, board.pins.length, board.loading, noteDirty, workDirty]);
 
   const ledgerQuery = useQuery({
     queryKey: queryKeys.narrativeLedger(chatId, headRevision),
@@ -204,7 +234,7 @@ export function DirectingPanel({
     },
   });
 
-  useDirtyGuard(`directing:${chatId}`, noteDirty);
+  useDirtyGuard(`directing:${chatId}`, noteDirty || workDirty);
 
   return (
     <SidePanelHost
@@ -242,6 +272,9 @@ export function DirectingPanel({
               label: `현황판${board.pins.length ? ` (${board.pins.length})` : ''}`,
               icon: CardsIcon,
             },
+            ...(hasWorkControls
+              ? [{ value: 'work' as const, label: '작품', icon: OptionsIcon }]
+              : []),
             {
               value: 'narrative',
               label: `서사 상태${activeNarrativeCount ? ` (${activeNarrativeCount})` : ''}`,
@@ -303,6 +336,18 @@ export function DirectingPanel({
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {section === 'work' && hasWorkControls && workSession && (
+          <div className="directing-section" role="tabpanel" aria-label={'작품'}>
+            <WorkControlsTab
+              open={open}
+              chatId={chatId}
+              workSession={workSession}
+              runActive={runActive}
+              onDirtyChange={setWorkDirty}
+            />
           </div>
         )}
 

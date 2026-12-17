@@ -1,0 +1,346 @@
+.work-controls-fields {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.work-controls-group {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.work-controls-group + .work-controls-group {
+  padding-top: 12px;
+  border-top: var(--hairline) solid var(--line);
+}
+
+.work-controls-group-title {
+  margin: 0 0 2px;
+  padding: 0;
+  font-size: var(--font-small);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+}
+
+.work-control-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.work-control-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.work-control-label {
+  font-size: var(--font-body);
+  font-weight: var(--weight-medium);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.work-control-meta {
+  font-size: var(--font-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.work-control-description {
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: var(--leading-snug);
+  color: var(--muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.work-control-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.work-control-chips .ui-chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-line) 70%, transparent);
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+
+.work-control-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.work-control-input,
+.work-control-textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.work-control-textarea {
+  resize: vertical;
+  min-height: 76px;
+  line-height: var(--leading-normal);
+}
+
+.work-control-custom-wrap {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* NewStory Start Setup Wizard */
+.work-setup-section {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface);
+}
+
+.work-setup-head {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.work-setup-head h3 {
+  margin: 0;
+  font-size: var(--font-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.work-setup-head p {
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: var(--leading-snug);
+  color: var(--muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.work-setup-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.work-setup-toolbar > button {
+  min-height: var(--control-h-dense);
+  padding: 6px 12px;
+  font-size: var(--font-small);
+}
+
+.work-setup-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.work-setup-preset-card {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  text-align: left;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--text);
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.work-setup-preset-card:hover:not(:disabled) {
+  border-color: var(--accent-line);
+}
+
+.work-setup-preset-card[data-selected="true"] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-line) 75%, transparent);
+}
+
+.work-setup-preset-card strong {
+  font-size: var(--font-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.work-setup-preset-card span {
+  font-size: var(--font-small);
+  line-height: var(--leading-snug);
+  color: var(--muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* Blank-Start Reader Host Summary Card */
+.work-start-summary-card {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 520px);
+  margin-top: 8px;
+  padding: 14px 16px;
+  text-align: left;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface);
+}
+
+.work-start-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.work-start-summary-head h3 {
+  margin: 0;
+  font-size: var(--font-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.work-start-summary-head > button {
+  min-height: var(--control-h-dense);
+  padding: 4px 10px;
+  font-size: var(--font-small);
+}
+
+.work-start-summary-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.work-start-summary-row {
+  display: grid;
+  grid-template-columns: minmax(88px, auto) minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: baseline;
+  font-size: var(--font-small);
+  line-height: var(--leading-snug);
+}
+
+.work-start-summary-row dt {
+  color: var(--muted);
+  word-break: keep-all;
+}
+
+.work-start-summary-row dd {
+  margin: 0;
+  color: var(--text);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.work-start-summary-empty {
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: var(--leading-snug);
+  color: var(--muted);
+  word-break: keep-all;
+}
+
+/* DirectingPanel Work Controls Tab */
+.work-controls-tab {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.work-controls-tab-head {
+  display: grid;
+  gap: 4px;
+}
+
+.work-controls-tab-head h3 {
+  margin: 0;
+  font-size: var(--font-body);
+  font-weight: var(--weight-semibold);
+}
+
+.work-controls-tab-hint {
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: var(--leading-snug);
+  color: var(--muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.work-controls-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: var(--hairline) solid var(--line);
+}
+
+.work-controls-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.work-controls-initial {
+  border-top: var(--hairline) solid var(--line);
+  padding-top: 10px;
+  font-size: var(--font-small);
+}
+
+.work-controls-initial > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: var(--weight-medium);
+}
+
+.work-controls-initial .work-start-summary-list {
+  margin-top: 10px;
+}
+
+/* Scene Inspector frozen work direction */
+.scene-work-direction-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+@media (max-width: 600px) {
+  .work-setup-section {
+    padding: 12px;
+  }
+
+  .work-setup-presets {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .work-start-summary-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}

@@ -23,6 +23,7 @@ export function settleSnapshot(snapshot: RunSnapshot): RunSnapshot {
         : {}),
     ...(snapshot.narrativeReceipt ? { narrativeReceipt: snapshot.narrativeReceipt } : {}),
     ...(snapshot.readScope ? { readScope: snapshot.readScope } : {}),
+    ...(snapshot.workDirection ? { workDirection: snapshot.workDirection } : {}),
     chatId: snapshot.chatId,
     parentRevision: snapshot.parentRevision,
     ...(snapshot.replacement ? { replacement: snapshot.replacement } : {}),

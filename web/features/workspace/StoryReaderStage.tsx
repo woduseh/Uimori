@@ -34,6 +34,7 @@ import { SourceReader } from '../reader/SourceReader.js';
 import { ResponseDisplay } from '../reader/StreamingResponse.js';
 import { ThemeBackground } from '../settings/ThemeBackground.js';
 import { TurnActivity } from '../story/TurnActivity.js';
+import { WorkStartSummaryCard } from '../story/WorkStartSummaryCard.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
 import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
@@ -543,6 +544,13 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                       <ContentAvatar content={s.bot} className="first-scene-avatar" fullSize />
                     )}
                     <h2>{'첫 장면을 들려주세요.'}</h2>
+                    {s.detail?.profile?.workSession?.fields.length ? (
+                      <WorkStartSummaryCard
+                        chatId={s.detail.chat.id}
+                        workSession={s.detail.profile.workSession}
+                        onEditWorkControls={() => actions.showSidePanel('directing', 'work')}
+                      />
+                    ) : null}
                     {emptyStartSelection && s.detail && (
                       <>
                         <button

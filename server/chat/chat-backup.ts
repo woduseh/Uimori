@@ -20,7 +20,9 @@ import {
   restoreChatCopy,
   validatePortableNarrativeLedger,
   validatePortableNarrativeSceneOverrides,
+  validatePortableWorkControlsState,
 } from './chat-copy.js';
+import { NATIVE_TRANSFER_VERSION_V4 } from '../../core/native-transfer.js';
 import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
 import {
   mapLedgerPayloadTexts,
@@ -270,6 +272,7 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
         }
       }
     }
+    validatePortableWorkControlsState(state);
     validateChatVariableState(state.variables);
     if (!Array.isArray(state.checkpoints) || !Array.isArray(copy.illustrations))
       throw new AppError(400, 'CHAT_BACKUP_INVALID');
@@ -291,6 +294,14 @@ export function exportChatBackupArchive(store: Store, chatId: string) {
   const prompt = copy.state.profile.pinned?.mainPromptPresetId;
   if (prompt) selected.set(`prompt:${prompt}`, { kind: 'prompt-preset', id: prompt });
   const resources = captureResourceBundle(store, [...selected.values()], 'preserve');
+  const hasWorkControlsState = Boolean(
+    copy.state.workSession ||
+      copy.state.rootWorkControls ||
+      copy.state.messages?.some((message) => message.workControls !== undefined)
+  );
+  if (hasWorkControlsState && resources.version < NATIVE_TRANSFER_VERSION_V4) {
+    resources.version = NATIVE_TRANSFER_VERSION_V4;
+  }
   return exportNativeArchive(store, resources, {
     format: CHAT_BACKUP_FORMAT,
     version: CHAT_BACKUP_VERSION,
