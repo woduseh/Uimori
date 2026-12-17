@@ -4,10 +4,12 @@ import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
 import { HttpError } from '../request-validation.js';
 import type { Source, Store } from '../store.js';
-import { checkpointChatVariablesInTransaction } from './chat-variables.js';
 import {
+  assertNoActiveRuns,
   captureSceneCheckpointInTransaction,
   ensureSceneCheckpointInTransaction,
+  inheritSceneCheckpointInTransaction,
+  restoreSceneCheckpointInTransaction,
   ROOT_SCENE_CHECKPOINT_ID,
 } from './scene-tree.js';
 import { editSource } from './source-editing.js';
@@ -350,23 +352,45 @@ export class SourceStore {
       createdAt,
     };
     validateSourceIdentity(candidate);
-    ensureSceneCheckpointInTransaction(
-      this.store,
-      chatId,
-      parentRevision ?? ROOT_SCENE_CHECKPOINT_ID
-    );
+    const shouldAdvanceHead = input.advanceHead !== false;
+    const branchingFromOffHead = parentRevision !== chat.headRevision;
+    if (shouldAdvanceHead) {
+      assertNoActiveRuns(this.store, chatId);
+    }
+    if (shouldAdvanceHead && branchingFromOffHead) {
+      captureSceneCheckpointInTransaction(
+        this.store,
+        chatId,
+        chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID
+      );
+      restoreSceneCheckpointInTransaction(this.store, chatId, parentRevision);
+    } else {
+      ensureSceneCheckpointInTransaction(
+        this.store,
+        chatId,
+        parentRevision ?? ROOT_SCENE_CHECKPOINT_ID
+      );
+    }
     this.store
       .stmt(
         'INSERT INTO sources(id,chat_id,run_id,parent_revision,text,hash,created_at,request_text,is_opening) VALUES(?,?,NULL,?,?,?,?,?,?)'
       )
       .run(id, chatId, parentRevision, input.text, hash, createdAt, requestText, isOpening);
-    if (input.advanceHead !== false) {
+    if (shouldAdvanceHead) {
       this.store.stmt('UPDATE chats SET head_revision=? WHERE id=?').run(id, chatId);
+      captureSceneCheckpointInTransaction(this.store, chatId, id, {
+        inheritWorkControlsFrom: parentRevision ?? null,
+      });
+      if (branchingFromOffHead) {
+        this.store.event(chatId, 'chat.branch-switched', id);
+      }
+    } else if (branchingFromOffHead) {
+      inheritSceneCheckpointInTransaction(this.store, chatId, id, parentRevision);
+    } else {
+      captureSceneCheckpointInTransaction(this.store, chatId, id, {
+        inheritWorkControlsFrom: parentRevision ?? null,
+      });
     }
-    checkpointChatVariablesInTransaction(this.store, id, chatId);
-    captureSceneCheckpointInTransaction(this.store, chatId, id, {
-      inheritWorkControlsFrom: parentRevision ?? null,
-    });
     this.store.event(chatId, 'source.ready', id);
     return this.get(id);
   }

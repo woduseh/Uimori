@@ -2,6 +2,20 @@ import { z } from 'zod/v4';
 import { sceneContextBody } from '#contracts/operations';
 import { SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { applyChatBulkReplace, previewChatBulkReplaceCompact } from '../../chat/bulk-replace.js';
+import {
+  adoptSceneTake,
+  compareSceneTakes,
+  deleteHelperScenes,
+  inspectSceneBranchTree,
+  rewindSceneBranch,
+  switchSceneBranch,
+} from '../../chat/scene-branch-ops.js';
+import {
+  appendManyHelperScenes,
+  insertScenesBetween,
+  mergeHelperScenes,
+  splitHelperScene,
+} from '../../chat/scene-manuscript-ops.js';
 import { record } from '../../request-validation.js';
 import { type AgentActionContext, type MultiActionToolDef } from '../agent-action-types.js';
 import { nameScene, readSceneLore, updateHelperSceneContext } from '../helper-chat-state-tools.js';
@@ -19,6 +33,7 @@ const STORY_EDIT_ACTIONS = [
   'versions',
   'lore',
   'append',
+  'append_many',
   'patch',
   'patch_many',
   'restore',
@@ -26,6 +41,15 @@ const STORY_EDIT_ACTIONS = [
   'context_toggle',
   'bulk_replace_preview',
   'bulk_replace_apply',
+  'branch_tree',
+  'branch_switch',
+  'rewind',
+  'insert_between',
+  'split',
+  'merge',
+  'takes',
+  'take_adopt',
+  'delete',
 ] as const;
 
 const storyChangeSchema = z.strictObject({
@@ -57,6 +81,14 @@ const storyPatchItemSchema = z.strictObject({
   translation: storyTranslationPatchSchema.optional(),
 });
 
+const newSceneSpecSchema = z.strictObject({
+  text: z.string().min(1).max(SOURCE_TEXT_MAX_CHARS),
+  requestText: z.string().max(SOURCE_TEXT_MAX_CHARS).nullable().optional(),
+  title: z.string().max(200).nullable().optional(),
+  translationText: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
+  isOpening: z.boolean().optional(),
+});
+
 const storyEditSchema = z.strictObject({
   action: z.enum(STORY_EDIT_ACTIONS),
   chatId: itemId.optional(),
@@ -78,6 +110,10 @@ const storyEditSchema = z.strictObject({
   patterns: z.array(z.string().min(1).max(256)).min(1).max(8).optional(),
   regex: z.boolean().optional(),
   includeDisabled: z.boolean().optional(),
+  includeBranches: z
+    .boolean()
+    .optional()
+    .describe('Search across all branches in the chat DAG (default false = active branch only).'),
   searchHash: hash64.optional(),
   context: z.int().min(0).max(500).optional(),
   offset: nonNegInt.optional(),
@@ -100,11 +136,13 @@ const storyEditSchema = z.strictObject({
   parentRevision: itemId
     .nullable()
     .optional()
-    .describe('Parent scene ID for append (defaults to current chat head; null starts from root).'),
+    .describe(
+      'Parent scene ID for append / append_many / insert_between / takes (null targets root).'
+    ),
   advanceHead: z
     .boolean()
     .optional()
-    .describe('Advance chat head to the appended scene (default true).'),
+    .describe('Advance chat head to the appended scene(s) (default true).'),
   isOpening: z
     .boolean()
     .optional()
@@ -113,7 +151,62 @@ const storyEditSchema = z.strictObject({
     .string()
     .max(SOURCE_TEXT_MAX_CHARS)
     .optional()
-    .describe('Optional manual translation text when appending a standalone scene.'),
+    .describe('Optional manual translation text when appending or merging scenes.'),
+  scenes: z
+    .array(newSceneSpecSchema)
+    .min(1)
+    .max(128)
+    .optional()
+    .describe('Sequential scene items for append_many (up to 128) or insert_between (up to 64).'),
+  parts: z
+    .array(newSceneSpecSchema)
+    .min(2)
+    .max(16)
+    .optional()
+    .describe('Sequential scene segments for action=split (2 to 16 parts).'),
+  moveLedgerToLastPart: z
+    .boolean()
+    .optional()
+    .describe('Move post-scene ledger events to the final part on action=split (default true).'),
+  separator: z
+    .string()
+    .max(200)
+    .optional()
+    .describe('Join separator for action=merge when custom text is omitted (default "\\n\\n").'),
+  beforeSourceId: itemId
+    .optional()
+    .describe('Existing child scene ID before which action=insert_between inserts new scene(s).'),
+  rootSourceId: itemId
+    .nullable()
+    .optional()
+    .describe('Optional subtree root scene ID for action=branch_tree.'),
+  includePreviews: z
+    .boolean()
+    .optional()
+    .describe('Include scene text/request previews in action=branch_tree (default true).'),
+  includeFullText: z
+    .boolean()
+    .optional()
+    .describe('Include full take prose within read budget in action=takes (default false).'),
+  targetSourceId: itemId
+    .optional()
+    .describe('Target branch scene ID for action=branch_switch or take_adopt.'),
+  toSourceId: itemId
+    .nullable()
+    .optional()
+    .describe('Target ancestor scene ID (or null for root) for action=rewind.'),
+  toLeaf: z
+    .boolean()
+    .optional()
+    .describe(
+      'Follow the target scene down to its latest branch leaf (default false for branch_switch, true for take_adopt).'
+    ),
+  scope: z
+    .enum(['only', 'following'])
+    .optional()
+    .describe(
+      'Deletion scope for action=delete (default "only" relinks children; "following" removes subtree).'
+    ),
   targets: z
     .array(
       z.strictObject({
@@ -165,7 +258,7 @@ export const storyEditTool: MultiActionToolDef<
   kind: 'multi',
   name: 'story_edit',
   description:
-    'Inspect, search, edit, restore, title, toggle visibility, or bulk-replace scenes and translations using editTarget CAS guards.',
+    'Inspect, search, edit, restore, title, toggle context, bulk-replace, or manage the scene DAG (branch_tree, branch_switch, rewind, append, append_many, insert_between, split, merge, takes, take_adopt, delete) across all branches.',
   schema: storyEditSchema,
   actionNames: STORY_EDIT_ACTIONS,
   mcpExposed: true,
@@ -220,6 +313,22 @@ export const storyEditTool: MultiActionToolDef<
         if (receipt.changed) {
           ctx.effects.chatChanged(targetChat);
           if (typeof receipt.sourceId === 'string') ctx.effects.sceneChanged(receipt.sourceId);
+        }
+        return result;
+      },
+    },
+    append_many: {
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+          appendManyHelperScenes(ctx.store, targetChat, omitChatAndAction(args), {
+            schedulePlacement: ctx.schedulePlacement,
+          })
+        );
+        if (result.changed) {
+          ctx.effects.chatChanged(targetChat);
+          for (const sourceId of result.sourceIds) ctx.effects.sceneChanged(sourceId);
         }
         return result;
       },
@@ -318,6 +427,133 @@ export const storyEditTool: MultiActionToolDef<
         for (const sourceId of applied.sourceIds) ctx.effects.sceneChanged(sourceId);
         if (applied.updatedCount > 0) ctx.effects.chatChanged(targetChat);
         return applied;
+      },
+    },
+    branch_tree: {
+      effects: storyReadEffects,
+      handler: (args, ctx) =>
+        ctx.store.readTransaction(() =>
+          inspectSceneBranchTree(ctx.store, ctx.requireChatId(args), omitChatAndAction(args))
+        ),
+    },
+    branch_switch: {
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+          switchSceneBranch(ctx.store, targetChat, omitChatAndAction(args))
+        );
+        if (result.changed) ctx.effects.chatChanged(targetChat);
+        return result;
+      },
+    },
+    rewind: {
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+          rewindSceneBranch(ctx.store, targetChat, omitChatAndAction(args))
+        );
+        if (result.changed) ctx.effects.chatChanged(targetChat);
+        return result;
+      },
+    },
+    insert_between: {
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+          insertScenesBetween(ctx.store, targetChat, omitChatAndAction(args), {
+            schedulePlacement: ctx.schedulePlacement,
+          })
+        );
+        if (result.changed) {
+          ctx.effects.chatChanged(targetChat);
+          for (const sourceId of result.sourceIds) ctx.effects.sceneChanged(sourceId);
+        }
+        return result;
+      },
+    },
+    split: {
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+          splitHelperScene(ctx.store, targetChat, omitChatAndAction(args), {
+            schedulePlacement: ctx.schedulePlacement,
+          })
+        );
+        if (result.changed) {
+          ctx.effects.chatChanged(targetChat);
+          for (const sourceId of result.sourceIds) ctx.effects.sceneChanged(sourceId);
+        }
+        return result;
+      },
+    },
+    merge: {
+      effects: {
+        readOnly: false,
+        receipt: true,
+        mcp: 'full',
+        chatScoped: true,
+        deletes: true,
+        confirm: 'delete',
+      },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+          mergeHelperScenes(ctx.store, targetChat, omitChatAndAction(args), {
+            schedulePlacement: ctx.schedulePlacement,
+          })
+        );
+        if (result.changed) {
+          ctx.effects.chatChanged(targetChat);
+          ctx.effects.sceneChanged(result.mergedIntoSourceId);
+        }
+        return result;
+      },
+    },
+    takes: {
+      effects: storyReadEffects,
+      handler: (args, ctx) =>
+        ctx.store.readTransaction(() =>
+          compareSceneTakes(
+            ctx.store,
+            ctx.requireChatId(args),
+            omitChatAndAction(args),
+            ctx.readFit
+          )
+        ),
+    },
+    take_adopt: {
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+          adoptSceneTake(ctx.store, targetChat, omitChatAndAction(args))
+        );
+        if (result.changed) ctx.effects.chatChanged(targetChat);
+        return result;
+      },
+    },
+    delete: {
+      effects: {
+        readOnly: false,
+        receipt: true,
+        mcp: 'full',
+        chatScoped: true,
+        deletes: true,
+        confirm: 'delete',
+      },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+          deleteHelperScenes(ctx.store, targetChat, omitChatAndAction(args))
+        );
+        if (result.changed) {
+          ctx.effects.chatChanged(targetChat);
+        }
+        return result;
       },
     },
   },

@@ -8,9 +8,9 @@ export { imageDataHashes };
 
 export function queueImageCleanup(db: DatabaseSync, candidates: Iterable<string>): void {
   const insert = db.prepare(
-    'INSERT OR IGNORE INTO image_cleanup_candidates(hash) SELECT hash FROM image_blobs WHERE hash=?'
+    'INSERT OR IGNORE INTO image_cleanup_candidates(hash) SELECT hash FROM image_blobs WHERE hash=? UNION SELECT hash FROM media_blobs WHERE hash=?'
   );
-  for (const hash of candidates) insert.run(hash);
+  for (const hash of candidates) insert.run(hash, hash);
 }
 
 const cleanupPending = (db: DatabaseSync) =>
@@ -50,6 +50,9 @@ function applyUnusedDataPlan(db: DatabaseSync, plan: UnusedDataPlan): string[] {
   db.prepare('DELETE FROM image_blobs WHERE hash IN (SELECT value FROM json_each(?))').run(
     JSON.stringify(plan.images)
   );
+  db.prepare('DELETE FROM media_blobs WHERE hash IN (SELECT value FROM json_each(?))').run(
+    JSON.stringify(plan.images)
+  );
   db.exec('DELETE FROM image_cleanup_candidates');
   db.prepare("DELETE FROM app_metadata WHERE key='image-cleanup-needed'").run();
   return plan.images;
@@ -72,7 +75,9 @@ export function deferImageCleanup(
   candidates: Iterable<string> | null = []
 ): void {
   if (candidates === null)
-    db.exec('INSERT OR IGNORE INTO image_cleanup_candidates SELECT hash FROM image_blobs');
+    db.exec(
+      'INSERT OR IGNORE INTO image_cleanup_candidates SELECT hash FROM image_blobs UNION SELECT hash FROM media_blobs'
+    );
   else queueImageCleanup(db, candidates);
   if (
     db.prepare('SELECT 1 FROM image_cleanup_candidates LIMIT 1').get() ||
@@ -103,7 +108,9 @@ export function pruneUnusedData(
   candidates: Iterable<string> | null = []
 ): string[] {
   if (candidates === null)
-    db.exec('INSERT OR IGNORE INTO image_cleanup_candidates SELECT hash FROM image_blobs');
+    db.exec(
+      'INSERT OR IGNORE INTO image_cleanup_candidates SELECT hash FROM image_blobs UNION SELECT hash FROM media_blobs'
+    );
   else queueImageCleanup(db, candidates);
   if (cleanupReady(db)) {
     const removed = applyUnusedDataPlan(db, planUnusedData(db));

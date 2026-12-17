@@ -17,7 +17,8 @@ function parseUndoModel(raw: unknown): unknown {
 
 type Node = { kind: string; id: string; revision?: number; body: unknown };
 export type UnusedDataPlan = { hidden: { kind: string; id: string }[]; images: string[] };
-const media = /\/api\/(assets|illustration-images|package-image-blobs)\/([A-Za-z0-9_.-]+)/gu;
+const media =
+  /\/api\/(assets|illustration-images|package-image-blobs|package-media-blobs)\/([A-Za-z0-9_.-]+)/gu;
 
 export function imageDataHashes(value: unknown): string[] {
   const text = typeof value === 'string' ? value : JSON.stringify(value);
@@ -141,7 +142,8 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
       visitId(value);
       if (/^[a-f0-9]{64}$/u.test(value)) hashes.add(value);
       for (const match of value.matchAll(media)) {
-        if (match[1] === 'package-image-blobs') hashes.add(match[2]);
+        if (match[1] === 'package-image-blobs' || match[1] === 'package-media-blobs')
+          hashes.add(match[2]);
         else if (match[1] === 'assets') visitId(match[2]);
         else {
           const hash = images.get(match[2]);
@@ -163,7 +165,6 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
     ['prompt_workspace', 'body'],
     ['chat_author_notes', 'notes'],
     ['chat_variable_states', 'values_json'],
-    ['chat_variable_outputs', 'body'],
     ['illustration_settings', 'body'],
     ['illustration_references', 'body'],
     ['job_results', 'result'],

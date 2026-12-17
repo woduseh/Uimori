@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, original-work references, scene illustrations, and portable/full backups.
 
-> **Current version `v0.62.0` · DB schema 28**
+> **Current version `v0.62.0` · DB schema 29**
 >
 > **Unified `Work` editing, intent/cache separation & run-free manuscripts**: unifies Native Work prose and Narrative Graph into one logical document with stable ID/slug batch patching (`resource_read`/`resource_patch`), free-form Markdown reference `documents`, and atomic body+graph Undo; decouples creative intent compilation from prefix-cache toggles with compiler-emitted `deliveryReceipt` tables and trust-first `dramatic_irony` secret projection; stores imported and appended scenes as standalone manuscripts (`sources.run_id = NULL`) with automatic hash-matched translation reactivation; and relaxes mandatory CAS guards across local agent tools (automatic SQLite schema `27 → 28` migration). See the [v0.62.0 release notes](docs/releases/v0.62.0.md) and [update guide](docs/UPDATES.md).
 
@@ -110,7 +110,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 **Database and backups**
 
 - The default database is `.local/uimori.sqlite`.
-- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 28) directly, and automatically upgrades schema 27 databases to schema 28 after creating a `VACUUM INTO` pre-migration backup; schema 26 and older databases are rejected without changes (upgrade older workspaces through `v0.61.0` first). Full SQLite workspace restores (`npm run backup:restore`) accept schema 27–28 backups, while portable `.uimori` and `.chat.uimori` imports remain compatible with files exported by v0.18.0 or later; keep older DB backups together with the app version that created them.
+- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 29) directly, and automatically upgrades schema 27–28 databases to schema 29 after creating a `VACUUM INTO` pre-migration backup; schema 26 and older databases are rejected without changes (upgrade older workspaces through `v0.61.0` first). Full SQLite workspace restores (`npm run backup:restore`) accept schema 27–29 backups, while portable `.uimori` and `.chat.uimori` imports remain compatible with files exported by v0.18.0 or later; keep older DB backups together with the app version that created them.
 - Save a SQLite backup from **Settings → Data management → Backup and restore**, and prepare verified full-workspace restores with `npm run backup:restore` ([restore guide](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)). Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 

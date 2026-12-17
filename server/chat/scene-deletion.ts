@@ -26,6 +26,7 @@ import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { readChatVariables } from './chat-variables.js';
 import {
   captureSceneCheckpointInTransaction,
+  isContextCheckpointValidForAncestry,
   reanchorSceneNotesInTransaction,
   restoreSceneCheckpointInTransaction,
   scrubDeletedScenesFromCheckpointsInTransaction,
@@ -37,11 +38,26 @@ function target(store: Store, chatId: string, sourceId: string, mode: 'read' | '
   const chat = mode === 'read' ? store.chat(chatId) : store.writableChat(chatId),
     history = store.history(chat.headRevision);
   const index = history.findIndex((source) => source.revision === sourceId);
-  if (index < 0 || store.sourceMetadata(sourceId).chatId !== chatId)
+  let sourceParentRevision: string | null = null;
+  if (index < 0) {
+    let meta: ReturnType<Store['sourceMetadata']> | undefined;
+    try {
+      meta = store.sourceMetadata(sourceId);
+    } catch {
+      meta = undefined;
+    }
+    if (!meta || meta.chatId !== chatId) {
+      throw mode === 'read'
+        ? new AppError(404, 'READING_SCENE_NOT_FOUND')
+        : new AppError(409, 'REVISION_CONFLICT');
+    }
+    sourceParentRevision = store.sourceOriginal(sourceId).parentRevision;
+  } else if (store.sourceMetadata(sourceId).chatId !== chatId) {
     throw mode === 'read'
       ? new AppError(404, 'READING_SCENE_NOT_FOUND')
       : new AppError(409, 'REVISION_CONFLICT');
-  return { chat, history, index };
+  }
+  return { chat, history, index, targetSourceId: sourceId, sourceParentRevision };
 }
 function historyHash(history: ReturnType<Store['history']>) {
   return createHash('sha256')
@@ -174,14 +190,193 @@ function cleanChanges(
     ...(changes.order ? { order: changes.order.filter((id) => !refersToDeleted(id, ids)) } : {}),
   };
 }
+
+export function reanchorRunsAndTurnFrameInTransaction(
+  store: Store,
+  chatId: string,
+  ids: Set<string>,
+  excludedRunIds: ReadonlySet<string>,
+  options: {
+    resolveParent: (id: string | null) => string | null;
+    resolvePredecessor: (id: string | null) => string | null;
+    remapTurnFrameHeadTo?: string | null;
+    rememberImages: (value: unknown) => void;
+    attemptIds: Set<string>;
+  }
+): void {
+  const { resolveParent, resolvePredecessor, rememberImages, attemptIds } = options;
+  for (const row of store.db
+    .prepare('SELECT id,snapshot,status,parent_revision FROM runs WHERE chat_id=?')
+    .all(chatId)) {
+    const id = String(row.id),
+      original = JSON.parse(String(row.snapshot)) as RunSnapshot;
+    if (excludedRunIds.has(id)) {
+      rememberImages(row.snapshot);
+      continue;
+    }
+    if (!refersToDeleted(original, ids) && !ids.has(String(row.parent_revision))) continue;
+    store.db.prepare('DELETE FROM execution_tool_diagnostics WHERE run_id=?').run(id);
+    let snapshot =
+      original.settled && row.status === 'completed' ? { ...original } : settleSnapshot(original);
+    snapshot.parentRevision = resolveParent(snapshot.parentRevision);
+    if (snapshot.readScope) {
+      const nextWriteParent =
+        snapshot.readScope.writeParentRevision && ids.has(snapshot.readScope.writeParentRevision)
+          ? resolvePredecessor(snapshot.readScope.writeParentRevision)
+          : snapshot.readScope.writeParentRevision;
+      const nextReadThrough =
+        snapshot.readScope.readThroughRevision && ids.has(snapshot.readScope.readThroughRevision)
+          ? resolvePredecessor(snapshot.readScope.readThroughRevision)
+          : snapshot.readScope.readThroughRevision;
+      snapshot.readScope = {
+        mode: snapshot.readScope.mode,
+        writeParentRevision: nextWriteParent,
+        readThroughRevision: nextReadThrough,
+      };
+    }
+    if (snapshot.narrativeReceipt) {
+      const receipt = structuredClone(snapshot.narrativeReceipt);
+      if (snapshot.readScope) {
+        receipt.readScope = structuredClone(snapshot.readScope);
+      } else if (receipt.readScope) {
+        const nextWriteParent =
+          receipt.readScope.writeParentRevision && ids.has(receipt.readScope.writeParentRevision)
+            ? resolvePredecessor(receipt.readScope.writeParentRevision)
+            : receipt.readScope.writeParentRevision;
+        const nextReadThrough =
+          receipt.readScope.readThroughRevision && ids.has(receipt.readScope.readThroughRevision)
+            ? resolvePredecessor(receipt.readScope.readThroughRevision)
+            : receipt.readScope.readThroughRevision;
+        receipt.readScope = {
+          mode: receipt.readScope.mode,
+          writeParentRevision: nextWriteParent,
+          readThroughRevision: nextReadThrough,
+        };
+      }
+      if (receipt.timeAnchor && ids.has(receipt.timeAnchor.sourceId)) {
+        const reanchoredId = resolvePredecessor(receipt.timeAnchor.sourceId);
+        if (reanchoredId !== null) {
+          receipt.timeAnchor = {
+            sourceId: reanchoredId,
+            sourceHash: store.sourceMetadata(reanchoredId).hash,
+          };
+        } else {
+          delete receipt.timeAnchor;
+        }
+      }
+      if (
+        receipt.consumedDirection?.timeAnchor &&
+        ids.has(receipt.consumedDirection.timeAnchor.sourceId)
+      ) {
+        const reanchoredId = resolvePredecessor(receipt.consumedDirection.timeAnchor.sourceId);
+        if (reanchoredId !== null) {
+          receipt.consumedDirection = {
+            ...receipt.consumedDirection,
+            timeAnchor: {
+              sourceId: reanchoredId,
+              sourceHash: store.sourceMetadata(reanchoredId).hash,
+            },
+          };
+        } else {
+          const { timeAnchor: _removed, ...restDirection } = receipt.consumedDirection;
+          if (Object.keys(restDirection).length > 0) {
+            receipt.consumedDirection = restDirection;
+          } else {
+            delete receipt.consumedDirection;
+          }
+        }
+      }
+      snapshot.narrativeReceipt = receipt;
+    }
+    if (snapshot.replacement && ids.has(snapshot.replacement.sourceRevision))
+      delete snapshot.replacement;
+    const changes = cleanChanges(original.messageChanges, ids);
+    if (changes) snapshot.messageChanges = changes;
+    if (row.status !== 'completed') snapshot = { ...snapshot, invalidatedBySceneDeletion: true };
+    store.db
+      .prepare(
+        "UPDATE runs SET parent_revision=?,snapshot=?,partial_text=CASE WHEN status='completed' THEN partial_text ELSE NULL END WHERE id=?"
+      )
+      .run(resolveParent(row.parent_revision as string | null), JSON.stringify(snapshot), id);
+    if (row.status !== 'completed') {
+      store.db.prepare('DELETE FROM model_inputs WHERE run_id=?').run(id);
+      store.db.prepare('DELETE FROM tool_events WHERE run_id=?').run(id);
+      store.db.prepare('UPDATE provider_batches SET result=NULL WHERE run_id=?').run(id);
+      for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
+        attemptIds.add(String(attempt.id));
+    }
+  }
+
+  const frameRow = store.db
+    .prepare(
+      'SELECT head_source_id, defaults_json, direction_json FROM chat_turn_frame WHERE chat_id=?'
+    )
+    .get(chatId) as
+    | { head_source_id: string | null; defaults_json: string; direction_json: string | null }
+    | undefined;
+  if (frameRow) {
+    let frameChanged = false;
+    let nextHeadSourceId = frameRow.head_source_id;
+    let nextDirectionJson = frameRow.direction_json;
+    if (nextHeadSourceId !== null && ids.has(nextHeadSourceId)) {
+      rememberImages(nextDirectionJson);
+      nextHeadSourceId = options.remapTurnFrameHeadTo ?? null;
+      nextDirectionJson = null;
+      frameChanged = true;
+    }
+    let nextDefaultsJson = frameRow.defaults_json;
+    try {
+      const parsedDefaults = JSON.parse(frameRow.defaults_json) as ChatNarrativeDefaults;
+      if (parsedDefaults.sceneOverrides && typeof parsedDefaults.sceneOverrides === 'object') {
+        const remainingOverrides: Record<string, SceneVisibilityOverride> = {};
+        let overridesChanged = false;
+        for (const [overrideSourceId, override] of Object.entries(parsedDefaults.sceneOverrides)) {
+          if (ids.has(overrideSourceId)) {
+            rememberImages(JSON.stringify(override));
+            overridesChanged = true;
+          } else {
+            remainingOverrides[overrideSourceId] = override;
+          }
+        }
+        if (overridesChanged) {
+          const updatedDefaults: ChatNarrativeDefaults = { ...parsedDefaults };
+          if (Object.keys(remainingOverrides).length > 0) {
+            updatedDefaults.sceneOverrides = remainingOverrides;
+          } else {
+            delete updatedDefaults.sceneOverrides;
+          }
+          nextDefaultsJson = JSON.stringify(updatedDefaults);
+          frameChanged = true;
+        }
+      }
+    } catch {
+      // Preserve defaults_json if malformed
+    }
+    if (frameChanged) {
+      store.db
+        .prepare(
+          'UPDATE chat_turn_frame SET head_source_id=?, defaults_json=?, direction_json=?, revision=revision+1, updated_at=? WHERE chat_id=?'
+        )
+        .run(
+          nextHeadSourceId,
+          nextDefaultsJson,
+          nextDirectionJson,
+          new Date().toISOString(),
+          chatId
+        );
+      store.event(chatId, 'narrative.frame.updated', chatId);
+    }
+  }
+}
 function removeScenes(
   store: Store,
-  { chat, history, index }: ReturnType<typeof target>,
+  { chat, history, index, targetSourceId, sourceParentRevision }: ReturnType<typeof target>,
   scope: DeleteScenesInput['scope']
 ): SceneDeletionResult {
   const { id: chatId, headRevision: previousHead, settingsRevision } = chat;
-  const sourceId = history[index]!.revision;
-  const predecessor = history[index - 1]?.revision ?? null;
+  const onActivePath = index >= 0;
+  const sourceId = onActivePath ? history[index]!.revision : targetSourceId;
+  const predecessor = onActivePath ? (history[index - 1]?.revision ?? null) : sourceParentRevision;
   const subtree = collectSubtreeSourceIds(store, chatId, sourceId);
   const removed = scope === 'only' ? [sourceId] : subtree;
   const retainedDescendants = new Set(scope === 'only' ? subtree.slice(1) : []);
@@ -242,117 +437,22 @@ function removeScenes(
       store.db.prepare('UPDATE sources SET parent_revision=? WHERE id=?').run(predecessor, row.id);
   }
   const attemptIds = new Set<string>();
-  for (const row of store.db
-    .prepare('SELECT id,snapshot,status,parent_revision FROM runs WHERE chat_id=?')
-    .all(chatId)) {
-    const id = String(row.id),
-      original = JSON.parse(String(row.snapshot)) as RunSnapshot;
-    if (runIds.has(id)) {
-      rememberImages(row.snapshot);
-      continue;
-    }
-    if (!refersToDeleted(original, ids) && !ids.has(String(row.parent_revision))) continue;
-    store.db.prepare('DELETE FROM execution_tool_diagnostics WHERE run_id=?').run(id);
-    let snapshot =
-      original.settled && row.status === 'completed' ? { ...original } : settleSnapshot(original);
-    snapshot.parentRevision = survivor(snapshot.parentRevision);
-    if (snapshot.readScope) {
-      const nextWriteParent =
-        snapshot.readScope.writeParentRevision && ids.has(snapshot.readScope.writeParentRevision)
-          ? nearestSurvivingPredecessor(snapshot.readScope.writeParentRevision)
-          : snapshot.readScope.writeParentRevision;
-      const nextReadThrough =
-        snapshot.readScope.readThroughRevision && ids.has(snapshot.readScope.readThroughRevision)
-          ? nearestSurvivingPredecessor(snapshot.readScope.readThroughRevision)
-          : snapshot.readScope.readThroughRevision;
-      snapshot.readScope = {
-        mode: snapshot.readScope.mode,
-        writeParentRevision: nextWriteParent,
-        readThroughRevision: nextReadThrough,
-      };
-    }
-    if (snapshot.narrativeReceipt) {
-      const receipt = structuredClone(snapshot.narrativeReceipt);
-      if (snapshot.readScope) {
-        receipt.readScope = structuredClone(snapshot.readScope);
-      } else if (receipt.readScope) {
-        const nextWriteParent =
-          receipt.readScope.writeParentRevision && ids.has(receipt.readScope.writeParentRevision)
-            ? nearestSurvivingPredecessor(receipt.readScope.writeParentRevision)
-            : receipt.readScope.writeParentRevision;
-        const nextReadThrough =
-          receipt.readScope.readThroughRevision && ids.has(receipt.readScope.readThroughRevision)
-            ? nearestSurvivingPredecessor(receipt.readScope.readThroughRevision)
-            : receipt.readScope.readThroughRevision;
-        receipt.readScope = {
-          mode: receipt.readScope.mode,
-          writeParentRevision: nextWriteParent,
-          readThroughRevision: nextReadThrough,
-        };
-      }
-      if (receipt.timeAnchor && ids.has(receipt.timeAnchor.sourceId)) {
-        const reanchoredId = nearestSurvivingPredecessor(receipt.timeAnchor.sourceId);
-        if (reanchoredId !== null) {
-          receipt.timeAnchor = {
-            sourceId: reanchoredId,
-            sourceHash: store.sourceMetadata(reanchoredId).hash,
-          };
-        } else {
-          delete receipt.timeAnchor;
-        }
-      }
-      if (
-        receipt.consumedDirection?.timeAnchor &&
-        ids.has(receipt.consumedDirection.timeAnchor.sourceId)
-      ) {
-        const reanchoredId = nearestSurvivingPredecessor(
-          receipt.consumedDirection.timeAnchor.sourceId
-        );
-        if (reanchoredId !== null) {
-          receipt.consumedDirection = {
-            ...receipt.consumedDirection,
-            timeAnchor: {
-              sourceId: reanchoredId,
-              sourceHash: store.sourceMetadata(reanchoredId).hash,
-            },
-          };
-        } else {
-          const { timeAnchor: _removed, ...restDirection } = receipt.consumedDirection;
-          if (Object.keys(restDirection).length > 0) {
-            receipt.consumedDirection = restDirection;
-          } else {
-            delete receipt.consumedDirection;
-          }
-        }
-      }
-      snapshot.narrativeReceipt = receipt;
-    }
-    if (snapshot.replacement && ids.has(snapshot.replacement.sourceRevision))
-      delete snapshot.replacement;
-    const changes = cleanChanges(original.messageChanges, ids);
-    if (changes) snapshot.messageChanges = changes;
-    if (row.status !== 'completed') snapshot = { ...snapshot, invalidatedBySceneDeletion: true };
-    store.db
-      .prepare(
-        "UPDATE runs SET parent_revision=?,snapshot=?,partial_text=CASE WHEN status='completed' THEN partial_text ELSE NULL END WHERE id=?"
-      )
-      .run(survivor(row.parent_revision as string | null), JSON.stringify(snapshot), id);
-    if (row.status !== 'completed') {
-      store.db.prepare('DELETE FROM model_inputs WHERE run_id=?').run(id);
-      store.db.prepare('DELETE FROM tool_events WHERE run_id=?').run(id);
-      store.db.prepare('UPDATE provider_batches SET result=NULL WHERE run_id=?').run(id);
-      for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
-        attemptIds.add(String(attempt.id));
-    }
-  }
+  reanchorRunsAndTurnFrameInTransaction(store, chatId, ids, runIds, {
+    resolveParent: survivor,
+    resolvePredecessor: nearestSurvivingPredecessor,
+    rememberImages,
+    attemptIds,
+  });
   const headRevision = survivor(previousHead);
   store.db
     .prepare('UPDATE chats SET head_revision=?,settings_revision=settings_revision+1 WHERE id=?')
     .run(headRevision, chatId);
-  const removedOnPath = new Set(
-    history.filter(({ revision }) => ids.has(revision)).map(({ revision }) => revision)
-  );
-  reanchorSceneNotesInTransaction(store, chatId, removedOnPath, predecessor, retainedDescendants);
+  const removedOnPath = onActivePath
+    ? new Set(history.filter(({ revision }) => ids.has(revision)).map(({ revision }) => revision))
+    : ids;
+  reanchorSceneNotesInTransaction(store, chatId, removedOnPath, predecessor, retainedDescendants, {
+    liveNotesMode: onActivePath ? 'reanchor' : 'remove',
+  });
   const deletedLedgerRows = store.db
     .prepare(
       'SELECT payload FROM narrative_ledger_events WHERE chat_id=? AND source_id IN (SELECT value FROM json_each(?))'
@@ -369,71 +469,37 @@ function removeScenes(
       directChildren
     );
   }
-  const frameRow = store.db
-    .prepare(
-      'SELECT head_source_id, defaults_json, direction_json FROM chat_turn_frame WHERE chat_id=?'
-    )
-    .get(chatId) as
-    | { head_source_id: string | null; defaults_json: string; direction_json: string | null }
-    | undefined;
-  if (frameRow) {
-    let frameChanged = false;
-    let nextHeadSourceId = frameRow.head_source_id;
-    let nextDirectionJson = frameRow.direction_json;
-    if (nextHeadSourceId !== null && ids.has(nextHeadSourceId)) {
-      rememberImages(nextDirectionJson);
-      nextHeadSourceId = null;
-      nextDirectionJson = null;
-      frameChanged = true;
-    }
-    let nextDefaultsJson = frameRow.defaults_json;
-    try {
-      const parsedDefaults = JSON.parse(frameRow.defaults_json) as ChatNarrativeDefaults;
-      if (parsedDefaults.sceneOverrides && typeof parsedDefaults.sceneOverrides === 'object') {
-        const remainingOverrides: Record<string, SceneVisibilityOverride> = {};
-        let overridesChanged = false;
-        for (const [overrideSourceId, override] of Object.entries(parsedDefaults.sceneOverrides)) {
-          if (ids.has(overrideSourceId)) {
-            rememberImages(JSON.stringify(override));
-            overridesChanged = true;
-          } else {
-            remainingOverrides[overrideSourceId] = override;
-          }
-        }
-        if (overridesChanged) {
-          const updatedDefaults: ChatNarrativeDefaults = { ...parsedDefaults };
-          if (Object.keys(remainingOverrides).length > 0) {
-            updatedDefaults.sceneOverrides = remainingOverrides;
-          } else {
-            delete updatedDefaults.sceneOverrides;
-          }
-          nextDefaultsJson = JSON.stringify(updatedDefaults);
-          frameChanged = true;
-        }
-      }
-    } catch {
-      // Preserve defaults_json if malformed
-    }
-    if (frameChanged) {
-      store.db
-        .prepare(
-          'UPDATE chat_turn_frame SET head_source_id=?, defaults_json=?, direction_json=?, revision=revision+1, updated_at=? WHERE chat_id=?'
-        )
-        .run(
-          nextHeadSourceId,
-          nextDefaultsJson,
-          nextDirectionJson,
-          new Date().toISOString(),
-          chatId
-        );
-      store.event(chatId, 'narrative.frame.updated', chatId);
-    }
-  }
   if (deletedLedgerRows.length > 0) {
     store.event(chatId, 'narrative.ledger.updated', sourceId);
   }
-  store.db.prepare('UPDATE context_heads SET revision=revision+1 WHERE chat_id=?').run(chatId);
-  store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
+  if (onActivePath) {
+    const survivingActiveSet = new Set(
+      history.filter(({ revision }) => !ids.has(revision)).map(({ revision }) => revision)
+    );
+    const currentCtxHead = store.db
+      .prepare('SELECT checkpoint_id AS checkpointId FROM context_heads WHERE scope_key=?')
+      .get(`chat:${chatId}`) as { checkpointId: string | null } | undefined;
+    const clearCheckpoint =
+      typeof currentCtxHead?.checkpointId === 'string' &&
+      !isContextCheckpointValidForAncestry(
+        store,
+        chatId,
+        currentCtxHead.checkpointId,
+        survivingActiveSet
+      );
+    if (clearCheckpoint) {
+      store.db
+        .prepare('UPDATE context_heads SET revision=revision+1, checkpoint_id=NULL WHERE chat_id=?')
+        .run(chatId);
+    } else {
+      store.db.prepare('UPDATE context_heads SET revision=revision+1 WHERE chat_id=?').run(chatId);
+    }
+    store.db
+      .prepare(
+        'DELETE FROM chat_lore_state WHERE chat_id=? AND source_id IN (SELECT value FROM json_each(?))'
+      )
+      .run(chatId, JSON.stringify([...ids]));
+  }
   store.db
     .prepare(
       "UPDATE context_jobs SET snapshot=NULL,error=CASE WHEN status='completed' THEN error ELSE ? END WHERE chat_id=?"
@@ -475,7 +541,6 @@ function removeScenes(
       store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(job.id);
     }
     store.db.prepare('DELETE FROM source_edits WHERE source_id=?').run(id);
-    store.db.prepare('DELETE FROM chat_variable_outputs WHERE source_id=?').run(id);
   }
   for (const id of runIds) {
     for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
@@ -517,13 +582,13 @@ function removeScenes(
     settingsRevision: settingsRevision + 1,
   };
 }
-export async function deleteScenes(
+export function deleteScenesSync(
   store: Store,
   chatId: string,
   sourceId: string,
   rawInput: Omit<DeleteScenesInput, 'chatId' | 'sourceId'>,
   afterDelete?: (chatId: string) => void
-): Promise<SceneDeletionResult> {
+): SceneDeletionResult {
   try {
     const input = parseInput(readerOperations.deleteScenes.input, {
       chatId,
@@ -574,6 +639,16 @@ export async function deleteScenes(
   } catch (error) {
     throw asAppError(error);
   }
+}
+
+export async function deleteScenes(
+  store: Store,
+  chatId: string,
+  sourceId: string,
+  rawInput: Omit<DeleteScenesInput, 'chatId' | 'sourceId'>,
+  afterDelete?: (chatId: string) => void
+): Promise<SceneDeletionResult> {
+  return deleteScenesSync(store, chatId, sourceId, rawInput, afterDelete);
 }
 export function sceneDeletionRoutes(
   app: FastifyInstance,

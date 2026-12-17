@@ -9,7 +9,7 @@ import { initDatabaseReadIndexes } from './database-performance.js';
 import { createCanonicalSchema } from './schema-ddl.js';
 import { markWorkspaceBackupFile } from './workspace-backup.js';
 
-export const DATABASE_SCHEMA_VERSION = 28;
+export const DATABASE_SCHEMA_VERSION = 29;
 export const MIN_SUPPORTED_SCHEMA_VERSION = 27;
 const FORMAT = 'uimori-personal-v1';
 
@@ -170,6 +170,225 @@ function migrateV27ToV28(db: DatabaseSync): Map<string, number> {
   return skipped;
 }
 
+function hasTable(db: DatabaseSync, table: string): boolean {
+  return Boolean(
+    db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table)
+  );
+}
+
+function mergeSkipped(target: Map<string, number>, additions: Map<string, number>): void {
+  for (const [key, count] of additions.entries()) {
+    target.set(key, (target.get(key) ?? 0) + count);
+  }
+}
+
+function migrateV28ToV29(db: DatabaseSync): Map<string, number> {
+  const skipped = new Map<string, number>();
+  const skip = (reason: string) => skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
+  const now = new Date().toISOString();
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS media_blobs(
+      hash TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK(kind IN ('audio','font')),
+      mime TEXT NOT NULL,
+      bytes BLOB,
+      byte_length INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  if (hasTable(db, 'chat_variable_outputs')) {
+    const varRows = db
+      .prepare(
+        `SELECT o.source_id AS sourceId, o.body AS body, s.chat_id AS chatId, s.created_at AS createdAt
+         FROM chat_variable_outputs o
+         LEFT JOIN sources s ON s.id = o.source_id`
+      )
+      .all() as {
+      sourceId: string;
+      body: string;
+      chatId: string | null;
+      createdAt: string | null;
+    }[];
+    if (varRows.length > 0) {
+      const readCheckpoint = db.prepare(
+        'SELECT body, updated_at AS updatedAt FROM scene_checkpoints WHERE chat_id=? AND checkpoint_id=?'
+      );
+      const writeCheckpoint = db.prepare(
+        'INSERT OR REPLACE INTO scene_checkpoints(chat_id,checkpoint_id,body,updated_at) VALUES(?,?,?,?)'
+      );
+      for (const row of varRows) {
+        if (!row.chatId) {
+          skip('chat_variable_outputs.orphan');
+          continue;
+        }
+        let parsedVar: { revision: number; values: Record<string, string> } | null = null;
+        try {
+          const raw = JSON.parse(row.body) as {
+            revision?: unknown;
+            values?: Record<string, unknown>;
+          };
+          if (
+            raw &&
+            typeof raw === 'object' &&
+            typeof raw.revision === 'number' &&
+            Number.isSafeInteger(raw.revision) &&
+            raw.revision >= 0 &&
+            raw.values &&
+            typeof raw.values === 'object' &&
+            !Array.isArray(raw.values)
+          ) {
+            const values: Record<string, string> = {};
+            for (const [k, v] of Object.entries(raw.values)) {
+              if (typeof v === 'string') values[k] = v;
+            }
+            parsedVar = { revision: raw.revision, values };
+          } else {
+            skip('chat_variable_outputs.invalid');
+            continue;
+          }
+        } catch {
+          skip('chat_variable_outputs.invalid');
+          continue;
+        }
+        const existing = readCheckpoint.get(row.chatId, row.sourceId) as
+          | { body: string; updatedAt: string }
+          | undefined;
+        if (!existing) {
+          const capturedAt = row.createdAt || now;
+          writeCheckpoint.run(
+            row.chatId,
+            row.sourceId,
+            JSON.stringify({
+              variableState: parsedVar,
+              capturedAt,
+            }),
+            capturedAt
+          );
+        } else {
+          try {
+            const parsedExisting = JSON.parse(existing.body) as Record<string, unknown>;
+            if (parsedExisting.variableState === undefined) {
+              parsedExisting.variableState = parsedVar;
+              writeCheckpoint.run(
+                row.chatId,
+                row.sourceId,
+                JSON.stringify(parsedExisting),
+                existing.updatedAt || now
+              );
+            }
+          } catch {
+            // Leave malformed checkpoint untouched rather than clobbering other fields.
+          }
+        }
+      }
+    }
+  }
+
+  db.exec(`
+    DROP TABLE IF EXISTS chat_variable_journal;
+    DROP TABLE IF EXISTS chat_variable_outputs;
+  `);
+
+  if (hasTable(db, 'context_heads') && hasTable(db, 'scene_checkpoints')) {
+    const contextHeads = db
+      .prepare(
+        `SELECT h.chat_id AS chatId, h.checkpoint_id AS checkpointId, c.head_revision AS headRevision
+         FROM context_heads h
+         JOIN chats c ON c.id = h.chat_id
+         WHERE h.checkpoint_id IS NOT NULL`
+      )
+      .all() as { chatId: string; checkpointId: string; headRevision: string | null }[];
+    if (contextHeads.length > 0) {
+      const readCheckpoint = db.prepare(
+        'SELECT body, updated_at AS updatedAt FROM scene_checkpoints WHERE chat_id=? AND checkpoint_id=?'
+      );
+      const writeCheckpoint = db.prepare(
+        'INSERT OR REPLACE INTO scene_checkpoints(chat_id,checkpoint_id,body,updated_at) VALUES(?,?,?,?)'
+      );
+      for (const head of contextHeads) {
+        const key = head.headRevision ?? '__root__';
+        const existing = readCheckpoint.get(head.chatId, key) as
+          | { body: string; updatedAt: string }
+          | undefined;
+        if (!existing) {
+          writeCheckpoint.run(
+            head.chatId,
+            key,
+            JSON.stringify({
+              contextCheckpointId: head.checkpointId,
+              capturedAt: now,
+            }),
+            now
+          );
+        } else {
+          try {
+            const parsed = JSON.parse(existing.body) as Record<string, unknown>;
+            if (parsed.contextCheckpointId === undefined) {
+              parsed.contextCheckpointId = head.checkpointId;
+              writeCheckpoint.run(
+                head.chatId,
+                key,
+                JSON.stringify(parsed),
+                existing.updatedAt || now
+              );
+            }
+          } catch {}
+        }
+      }
+    }
+  }
+
+  const ledgerSchema = db
+    .prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='narrative_ledger_events'")
+    .get() as { sql?: string } | undefined;
+  if (ledgerSchema?.sql && !ledgerSchema.sql.includes("'writer'")) {
+    db.exec('PRAGMA legacy_alter_table=ON');
+    try {
+      db.exec(`
+        DROP INDEX IF EXISTS narrative_event_source_seq;
+        DROP INDEX IF EXISTS narrative_event_root_seq;
+        DROP INDEX IF EXISTS narrative_ledger_chat_claim;
+        ALTER TABLE narrative_ledger_events RENAME TO narrative_ledger_events_v28;
+        CREATE TABLE narrative_ledger_events (
+          id TEXT PRIMARY KEY,
+          chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+          source_id TEXT,
+          source_hash TEXT,
+          seq INTEGER NOT NULL,
+          kind TEXT NOT NULL CHECK(kind IN ('fact','epistemic','thread')),
+          op TEXT NOT NULL CHECK(op IN ('assert','supersede','resolve','retract')),
+          claim_id TEXT NOT NULL,
+          supersedes_event_id TEXT,
+          status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed','proposed')),
+          origin TEXT NOT NULL CHECK(origin IN ('author','mcp','handover','reanchored','extracted','writer')),
+          payload TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          FOREIGN KEY(chat_id, source_id) REFERENCES sources(chat_id, id) ON DELETE CASCADE
+        );
+        INSERT INTO narrative_ledger_events(
+          id,chat_id,source_id,source_hash,seq,kind,op,claim_id,supersedes_event_id,status,origin,payload,created_at
+        )
+        SELECT
+          id,chat_id,source_id,source_hash,seq,kind,op,claim_id,supersedes_event_id,status,origin,payload,created_at
+        FROM narrative_ledger_events_v28;
+        DROP TABLE narrative_ledger_events_v28;
+        CREATE UNIQUE INDEX IF NOT EXISTS narrative_event_source_seq
+          ON narrative_ledger_events(chat_id, source_id, seq) WHERE source_id IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS narrative_event_root_seq
+          ON narrative_ledger_events(chat_id, seq) WHERE source_id IS NULL;
+        CREATE INDEX IF NOT EXISTS narrative_ledger_chat_claim
+          ON narrative_ledger_events(chat_id, claim_id, created_at, id);
+      `);
+    } finally {
+      db.exec('PRAGMA legacy_alter_table=OFF');
+    }
+  }
+
+  return skipped;
+}
+
 export class DatabaseSchemaError extends Error {
   readonly code: string;
   readonly version: number;
@@ -215,10 +434,11 @@ export function initializeDatabaseSchema(
   if (previous !== 0) {
     const backupPath = createPreMigrationBackup(db, dbPath, previous);
     db.exec('PRAGMA foreign_keys=OFF');
-    let skipped = new Map<string, number>();
+    const skipped = new Map<string, number>();
     try {
       db.exec('BEGIN IMMEDIATE');
-      if (previous <= 27) skipped = migrateV27ToV28(db);
+      if (previous <= 27) mergeSkipped(skipped, migrateV27ToV28(db));
+      if (previous <= 28) mergeSkipped(skipped, migrateV28ToV29(db));
       initDatabaseReadIndexes(db);
       pruneThemeAssets(db, 'abandoned');
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();

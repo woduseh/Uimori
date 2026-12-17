@@ -42,7 +42,7 @@ export function listHelperChats(store: Store, args: Record<string, unknown>) {
 }
 
 export function readHelperChatIndex(store: Store, chatId: string, args: Record<string, unknown>) {
-  fields(args, ['includePreview', 'includeRequest', 'order', 'offset', 'limit']);
+  fields(args, ['includePreview', 'includeRequest', 'order', 'offset', 'limit', 'headRevision']);
   for (const key of ['includePreview', 'includeRequest'])
     if (args[key] !== undefined && typeof args[key] !== 'boolean')
       throw new HttpError(400, `Invalid ${key}`);
@@ -51,7 +51,36 @@ export function readHelperChatIndex(store: Store, chatId: string, args: Record<s
   const offset = number(args.offset ?? 0, 'offset', 0);
   const limit = number(args.limit ?? 50, 'limit', 1, 100);
   const chat = store.chat(chatId);
-  const history = store.history(chat.headRevision);
+  let targetHead = chat.headRevision;
+  if (args.headRevision !== undefined) {
+    if (args.headRevision === null) {
+      targetHead = null;
+    } else {
+      const requestedHead = text(args.headRevision, 'headRevision', 100);
+      let owned = false;
+      try {
+        owned = store.sourceMetadata(requestedHead).chatId === chatId;
+      } catch {
+        owned = false;
+      }
+      if (!owned) {
+        throw new HelperToolError(
+          404,
+          'SCENE_NOT_IN_CHAT',
+          `Scene ${requestedHead} is not in chat ${chatId}.`
+        );
+      }
+      targetHead = requestedHead;
+    }
+  }
+  const history = store.history(targetHead);
+  const totalAllBranches = Number(
+    (
+      store.db.prepare('SELECT COUNT(*) AS cnt FROM sources WHERE chat_id=?').get(chatId) as {
+        cnt: number;
+      }
+    ).cnt
+  );
   let visible = 0;
   const numbered = history.map((item) => {
     const sceneEnabled = item.sceneContext?.sceneEnabled !== false;
@@ -94,8 +123,11 @@ export function readHelperChatIndex(store: Store, chatId: string, args: Record<s
     });
   return {
     chat,
+    inspectedHeadRevision: targetHead,
     messages,
     total: history.length,
+    totalAllBranches,
+    hasAlternateBranches: totalAllBranches > history.length,
     nextOffset: offset + limit < history.length ? offset + limit : null,
   };
 }

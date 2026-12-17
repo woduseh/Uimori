@@ -17,6 +17,7 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 const HASH_PATTERN = /^[a-f0-9]{64}$/u;
 const BLOB_TABLES = [
   { table: 'image_blobs', column: 'hash' },
+  { table: 'media_blobs', column: 'hash' },
   { table: 'theme_assets', column: 'hash' },
   { table: 'font_assets', column: 'id' },
 ] as const;

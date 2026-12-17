@@ -1158,6 +1158,7 @@ export const narrativeLedgerOriginSchema = z.enum([
   'handover',
   'reanchored',
   'extracted',
+  'writer',
 ]);
 export const factTypeSchema = z.enum([
   'possession',

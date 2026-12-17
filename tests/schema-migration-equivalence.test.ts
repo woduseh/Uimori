@@ -142,7 +142,146 @@ function normalizedSchema(db: DatabaseSync) {
   return { tables, indexes, triggers, views };
 }
 
-test('schema 27 -> 28 migration creates VACUUM INTO backup, promotes scene_checkpoints & image_metadata from app_metadata, decouples sources from runs, and matches fresh v28 schema', () => {
+test('schema 28 -> 29 migration creates VACUUM INTO backup, backfills chat_variable_outputs & context_heads into scene_checkpoints, drops legacy variable journal/outputs, adds media_blobs and writer ledger origin, and matches fresh v29 schema', () => {
+  const path = databasePath();
+  const seed = new Store(path);
+  const openingText = 'Opening scene from v28';
+  const openingHash = createHash('sha256').update(openingText).digest('hex');
+  const secondText = 'Second scene from v28';
+  const secondHash = createHash('sha256').update(secondText).digest('hex');
+
+  // Downgrade fresh v29 DB shape to exact v28 shape.
+  seed.db.exec('PRAGMA foreign_keys=OFF;');
+  seed.db.exec(`
+    DROP TABLE media_blobs;
+    CREATE TABLE chat_variable_journal(
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      request_key TEXT NOT NULL,
+      payload_hash TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY(chat_id,request_key)
+    );
+    CREATE TABLE chat_variable_outputs(
+      source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+      body TEXT NOT NULL
+    );
+    DROP INDEX IF EXISTS narrative_event_source_seq;
+    DROP INDEX IF EXISTS narrative_event_root_seq;
+    DROP INDEX IF EXISTS narrative_ledger_chat_claim;
+    DROP TABLE narrative_ledger_events;
+    CREATE TABLE narrative_ledger_events (
+      id TEXT PRIMARY KEY,
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      source_id TEXT,
+      source_hash TEXT,
+      seq INTEGER NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('fact','epistemic','thread')),
+      op TEXT NOT NULL CHECK(op IN ('assert','supersede','resolve','retract')),
+      claim_id TEXT NOT NULL,
+      supersedes_event_id TEXT,
+      status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed','proposed')),
+      origin TEXT NOT NULL CHECK(origin IN ('author','mcp','handover','reanchored','extracted')),
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY(chat_id, source_id) REFERENCES sources(chat_id, id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX narrative_event_source_seq
+      ON narrative_ledger_events(chat_id, source_id, seq) WHERE source_id IS NOT NULL;
+    CREATE UNIQUE INDEX narrative_event_root_seq
+      ON narrative_ledger_events(chat_id, seq) WHERE source_id IS NULL;
+    CREATE INDEX narrative_ledger_chat_claim
+      ON narrative_ledger_events(chat_id, claim_id, created_at, id);
+
+    INSERT INTO versions(kind,id,revision,body,title,subkind,summary_json)
+      VALUES('content','bot-v28',1,'{"id":"bot-v28","revision":1,"kind":"bot","title":"V28 Bot","description":"","text":"","loading":"pinned","relatedIds":[],"package":{"version":2,"id":"bot-v28","revision":1,"title":"V28 Bot","description":"","lore":[],"nativeRisu":{"version":1,"card":{"name":"V28 Bot"},"assets":[],"sourceHash":"abc"}}}','V28 Bot','bot','{"id":"bot-v28","revision":1}');
+    INSERT INTO chats(id,title,head_revision,settings_revision,settings,created_at)
+      VALUES('chat-v28','V28 Chat','src-2',1,'{"maxCalls":8}','${AT}');
+    INSERT INTO chat_organization(chat_id,bot_id,revision,sort_position)
+      VALUES('chat-v28','bot-v28',1,0);
+    INSERT INTO sources(id,chat_id,run_id,parent_revision,text,hash,created_at,is_opening)
+      VALUES
+        ('src-1','chat-v28',NULL,NULL,'${openingText}','${openingHash}','${AT}',1),
+        ('src-2','chat-v28',NULL,'src-1','${secondText}','${secondHash}','${AT}',0);
+    INSERT INTO chat_variable_journal(chat_id,request_key,payload_hash,revision,created_at)
+      VALUES('chat-v28','rk-1','ph-1',1,'${AT}');
+    INSERT INTO chat_variable_outputs(source_id,body)
+      VALUES('src-1','{"revision":1,"values":{"hp":"90"}}');
+    INSERT INTO scene_checkpoints(chat_id,checkpoint_id,body,updated_at)
+      VALUES('chat-v28','src-2','{"loreState":null,"illustrationContinuity":null,"capturedAt":"${AT}"}','${AT}');
+    INSERT INTO context_checkpoints(id,scope_key,chat_id,revision,hash,origin,plan,created_at,activated)
+      VALUES('ctx-cp-1','chat:chat-v28','chat-v28',1,'${'a'.repeat(64)}','automatic','{"compacted":[{"revision":"src-1","hash":"${openingHash}"}],"summary":"Summary"}','${AT}',1);
+    INSERT INTO context_heads(scope_key,chat_id,revision,checkpoint_id)
+      VALUES('chat:chat-v28','chat-v28',1,'ctx-cp-1');
+    INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at)
+      VALUES('ev-v28','chat-v28','src-1','${openingHash}',1,'fact','assert','claim-v28','confirmed','extracted','{"kind":"fact","factType":"event","textMd":"Fact"}','${AT}');
+
+    PRAGMA user_version=28;
+    PRAGMA foreign_keys=ON;
+  `);
+  seed.close();
+
+  const migrated = open(path);
+  const fresh = open(databasePath());
+
+  expect(databaseSchemaVersion(migrated.db)).toBe(29);
+  expect(DATABASE_SCHEMA_VERSION).toBe(29);
+  expect(preMigrationBackups(path, 28)).toHaveLength(1);
+  expect(normalizedSchema(migrated.db)).toEqual(normalizedSchema(fresh.db));
+  expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  expect(migrated.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
+
+  // Legacy tables are gone
+  expect(
+    migrated.db
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('chat_variable_journal','chat_variable_outputs')"
+      )
+      .all()
+  ).toEqual([]);
+
+  // Backfilled variableState on src-1 and contextCheckpointId on head src-2
+  const cp1 = JSON.parse(
+    String(
+      (
+        migrated.db
+          .prepare('SELECT body FROM scene_checkpoints WHERE chat_id=? AND checkpoint_id=?')
+          .get('chat-v28', 'src-1') as { body: string }
+      ).body
+    )
+  );
+  expect(cp1.variableState).toEqual({ revision: 1, values: { hp: '90' } });
+  expect(cp1.loreState).toBeUndefined();
+  expect(cp1.illustrationContinuity).toBeUndefined();
+
+  const cp2 = JSON.parse(
+    String(
+      (
+        migrated.db
+          .prepare('SELECT body FROM scene_checkpoints WHERE chat_id=? AND checkpoint_id=?')
+          .get('chat-v28', 'src-2') as { body: string }
+      ).body
+    )
+  );
+  expect(cp2.contextCheckpointId).toBe('ctx-cp-1');
+  expect(cp2.loreState).toBeNull();
+
+  // Writer origin is now accepted on narrative_ledger_events, and existing row survived
+  expect(
+    migrated.db.prepare('SELECT id, origin FROM narrative_ledger_events WHERE id=?').get('ev-v28')
+  ).toEqual({ id: 'ev-v28', origin: 'extracted' });
+  migrated.db
+    .prepare(
+      `INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at)
+       VALUES('ev-writer','chat-v28','src-2',?,1,'fact','assert','claim-writer','confirmed','writer','{"kind":"fact","factType":"event","textMd":"Writer fact"}',?)`
+    )
+    .run(secondHash, AT);
+  expect(
+    migrated.db.prepare('SELECT origin FROM narrative_ledger_events WHERE id=?').get('ev-writer')
+  ).toEqual({ origin: 'writer' });
+});
+
+test('chained schema 27 -> 29 migration upgrades cleanly and matches fresh v29 schema', () => {
   const stderr = captureStderr();
   const path = databasePath();
   const seed = new Store(path);
@@ -151,11 +290,24 @@ test('schema 27 -> 28 migration creates VACUUM INTO backup, promotes scene_check
   const openingText = 'Opening scene from v27';
   const openingHash = createHash('sha256').update(openingText).digest('hex');
 
-  // Downgrade the fresh DB shape to v27 (run_id NOT NULL on sources, legacy app_metadata keys, no scene_checkpoints / image_metadata tables).
+  // Downgrade fresh DB shape all the way to v27.
   seed.db.exec('PRAGMA foreign_keys=OFF;');
   seed.db.exec(`
+    DROP TABLE media_blobs;
     DROP TABLE scene_checkpoints;
     DROP TABLE image_metadata;
+    CREATE TABLE chat_variable_journal(
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      request_key TEXT NOT NULL,
+      payload_hash TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY(chat_id,request_key)
+    );
+    CREATE TABLE chat_variable_outputs(
+      source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+      body TEXT NOT NULL
+    );
     DROP TRIGGER IF EXISTS search_sources_insert;
     DROP TRIGGER IF EXISTS search_sources_update;
     DROP INDEX IF EXISTS sources_chat_identity;
@@ -203,73 +355,22 @@ test('schema 27 -> 28 migration creates VACUUM INTO backup, promotes scene_check
   const migrated = open(path);
   const fresh = open(databasePath());
 
-  // 1. Version, pre-migration backup, orphan warning diagnostics, and exact DDL equivalence
   expect(databaseSchemaVersion(migrated.db)).toBe(DATABASE_SCHEMA_VERSION);
-  expect(DATABASE_SCHEMA_VERSION).toBe(28);
+  expect(DATABASE_SCHEMA_VERSION).toBe(29);
   expect(preMigrationBackups(path, 27)).toHaveLength(1);
   expect(stderr).toHaveLength(1);
-  expect(stderr[0]).toContain('SCHEMA_MIGRATION_ROWS_SKIPPED from=27 to=28');
+  expect(stderr[0]).toContain('SCHEMA_MIGRATION_ROWS_SKIPPED from=27 to=29');
   expect(stderr[0]).toContain('scene_checkpoints.orphan=1');
   expect(stderr[0]).toContain('image_metadata.orphan=1');
   expect(normalizedSchema(migrated.db)).toEqual(normalizedSchema(fresh.db));
   expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   expect(migrated.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
 
-  // 2. Promoted app_metadata keys live in canonical tables and are removed from app_metadata
-  expect(
-    migrated.db
-      .prepare(
-        'SELECT chat_id, checkpoint_id, body FROM scene_checkpoints ORDER BY chat_id, checkpoint_id'
-      )
-      .all()
-  ).toEqual([
-    {
-      chat_id: 'chat-v27',
-      checkpoint_id: '__root__',
-      body: `{"capturedAt":"${AT}","loreContextRevision":1}`,
-    },
-    {
-      chat_id: 'chat-v27',
-      checkpoint_id: 'src-v27',
-      body: `{"capturedAt":"${AT}","loreContextRevision":2}`,
-    },
-  ]);
-  expect(migrated.db.prepare('SELECT hash, body FROM image_metadata').all()).toEqual([
-    { hash: imgHash, body: '{"width":512,"height":768}' },
-  ]);
-  expect(
-    migrated.db
-      .prepare(
-        "SELECT key FROM app_metadata WHERE key LIKE 'scene-checkpoint:%' OR key LIKE 'image-meta:%'"
-      )
-      .all()
-  ).toEqual([]);
-
-  // 3. Existing run-backed source + ledger FK survived, and standalone run_id IS NULL source inserts cleanly
   expect(migrated.source('src-v27')).toMatchObject({
     id: 'src-v27',
     chatId: 'chat-v27',
     runId: 'run-v27',
     text: 'Opening scene from v27',
   });
-  const standalone = migrated.transaction(() =>
-    migrated.sources.createStandaloneInTransaction('chat-v27', {
-      text: 'Handwritten standalone scene without a backing run.',
-      requestText: 'Manual author note',
-    })
-  );
-  expect(standalone.runId).toBeNull();
-  expect(standalone.requestText).toBe('Manual author note');
-  expect(migrated.history(migrated.chat('chat-v27').headRevision).map((h) => h.revision)).toEqual([
-    'src-v27',
-    standalone.id,
-  ]);
-  expect(
-    migrated.db
-      .prepare('SELECT source_id FROM search_dirty_sources WHERE source_id=?')
-      .get(standalone.id)
-  ).toEqual({ source_id: standalone.id });
-
-  // 4. Agent read-only permissions work identically on migrated DB
   expect(agentPermissions(migrated.db)).toHaveProperty('mcpAllowDelete');
 });

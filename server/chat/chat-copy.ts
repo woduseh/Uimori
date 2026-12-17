@@ -53,6 +53,7 @@ import { resolveVisibleContextForChat } from '../story/narrative-context.js';
 import {
   captureSceneCheckpointInTransaction,
   readSceneCheckpoint,
+  resolveEffectiveSceneCheckpoint,
   ROOT_SCENE_CHECKPOINT_ID,
   updateSceneCheckpointVariableStateInTransaction,
   writeSceneCheckpointWorkControlsInTransaction,
@@ -82,18 +83,18 @@ export function captureChatCopy(
   const profile = store.product.profile(chatId);
   const checkpoints = history.map((source) => {
     const sceneCheckpoint = readSceneCheckpoint(store, chatId, source.revision);
-    if (sceneCheckpoint?.variableState) {
-      return validateChatVariableState(sceneCheckpoint.variableState);
-    }
-    const row = store.db
-      .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
-      .get(source.revision);
-    return row ? validateChatVariableState(JSON.parse(String(row.body))) : null;
+    return sceneCheckpoint?.variableState
+      ? validateChatVariableState(sceneCheckpoint.variableState)
+      : null;
   });
   const variables =
     head === chat.headRevision
       ? readChatVariables(store, chatId)
-      : (checkpoints.at(-1) ?? { revision: 0, values: {} });
+      : (() => {
+          const effective = resolveEffectiveSceneCheckpoint(store, chatId, head).checkpoint
+            .variableState;
+          return effective ? validateChatVariableState(effective) : { revision: 0, values: {} };
+        })();
   const messages = captureCopiedMessages(store, history);
   mapCopiedMessageTexts(messages, (text) => independentTextMedia(store, text));
   const illustrations = captureIllustrations(store, history, binary);
@@ -546,13 +547,6 @@ function restoreCopiedState(
   for (const [index, source] of history.entries()) {
     const checkpoint = copy.state.checkpoints[index];
     const validated = checkpoint ? validateChatVariableState(checkpoint) : null;
-    if (validated) {
-      store.db
-        .prepare(
-          'INSERT INTO chat_variable_outputs(source_id,body) VALUES(?,?) ON CONFLICT(source_id) DO UPDATE SET body=excluded.body'
-        )
-        .run(source.revision, JSON.stringify(validated));
-    }
     const visibleAtScene = restoredNotesRow
       ? {
           revision: Number(restoredNotesRow.revision),

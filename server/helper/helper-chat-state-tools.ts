@@ -229,11 +229,17 @@ export function readSceneLore(
   const sourceId =
     args.sourceId === undefined ? chat.headRevision : text(args.sourceId, 'source ID', 100);
   if (!sourceId) return { sourceId: null, attemptId: null, lore: null };
-  if (!store.history(chat.headRevision).some((item) => item.revision === sourceId))
+  let ownedLoreSource = false;
+  try {
+    ownedLoreSource = store.sourceMetadata(sourceId).chatId === chatId;
+  } catch {
+    ownedLoreSource = false;
+  }
+  if (!ownedLoreSource)
     throw new HelperToolError(
       404,
       'SCENE_NOT_IN_CHAT',
-      'Find the scene id with chat_manage action=read.'
+      'Find the scene id with chat_manage action=read or story_edit action=branch_tree.'
     );
   const { attemptId, lore } = sceneRequestLore(store, sourceId);
   if (!lore) return { sourceId, attemptId, lore: null };
@@ -388,12 +394,18 @@ export function updateHelperStoryGuide(
 export function nameScene(store: Store, chatId: string, args: Record<string, unknown>) {
   fields(args, ['sourceId', 'title', 'expectedTitle']);
   const sourceId = text(args.sourceId, 'source ID', 100);
-  const chat = store.chat(chatId);
-  if (!store.history(chat.headRevision).some((item) => item.revision === sourceId))
+  store.chat(chatId);
+  let ownedTitleSource = false;
+  try {
+    ownedTitleSource = store.sourceMetadata(sourceId).chatId === chatId;
+  } catch {
+    ownedTitleSource = false;
+  }
+  if (!ownedTitleSource)
     throw new HelperToolError(
       404,
       'SCENE_NOT_IN_CHAT',
-      'Find the scene id with chat_manage action=read.'
+      'Find the scene id with chat_manage action=read or story_edit action=branch_tree.'
     );
   const before = sceneTitle(store, sourceId);
   const saved = setSceneTitle(store, sourceId, {
@@ -524,12 +536,18 @@ export function updateHelperSceneContext(
   fields(args, ['sourceId', 'expectedRevision', 'sceneEnabled', 'requestEnabled', 'requestText']);
   const sourceId = text(args.sourceId, 'source ID', 100);
   return store.transaction(() => {
-    const chat = store.chat(chatId);
-    if (!store.history(chat.headRevision).some((item) => item.revision === sourceId))
+    store.chat(chatId);
+    let ownedCtxSource = false;
+    try {
+      ownedCtxSource = store.sourceMetadata(sourceId).chatId === chatId;
+    } catch {
+      ownedCtxSource = false;
+    }
+    if (!ownedCtxSource)
       throw new HelperToolError(
         404,
         'SCENE_NOT_IN_CHAT',
-        'Find the scene id with chat_manage action=read.'
+        'Find the scene id with chat_manage action=read or story_edit action=branch_tree.'
       );
     const before = readSceneContext(store.db, sourceId);
     const { sourceId: _sourceId, ...change } = args;
