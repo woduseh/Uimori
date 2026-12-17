@@ -167,6 +167,20 @@ export function captureResourceBundle(
       addBlobUrls(entry.source.work.premiseMd);
       addBlobUrls(entry.source.work.worldMd);
       for (const opening of entry.source.work.openings) addBlobUrls(opening.textMd);
+      const storyUi = entry.source.work.presentation?.storyUi;
+      if (storyUi) {
+        if (storyUi.guideMd !== undefined) {
+          storyUi.guideMd = independentTextMedia(store, storyUi.guideMd);
+          addBlobUrls(storyUi.guideMd);
+        }
+        if (storyUi.starterPins?.length) {
+          storyUi.starterPins = storyUi.starterPins.map((pin) => {
+            const promoted = independentTextMedia(store, pin);
+            addBlobUrls(promoted);
+            return promoted;
+          });
+        }
+      }
     }
     if (entry.narrativeGraph) {
       for (const entity of entry.narrativeGraph.entities) {

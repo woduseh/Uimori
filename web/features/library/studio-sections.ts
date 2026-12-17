@@ -65,7 +65,13 @@ export type ContentSection =
   | 'regex'
   | 'modules'
   | 'source';
-export type NativeWorkSection = 'basic' | 'narrative' | 'openings' | 'controls' | 'assets';
+export type NativeWorkSection =
+  | 'basic'
+  | 'narrative'
+  | 'openings'
+  | 'controls'
+  | 'presentation'
+  | 'assets';
 export type PresetSection = 'blocks' | 'options' | 'variables' | 'regex';
 export type NativePresetSection = 'philosophy' | 'character' | 'prose' | 'preferences' | 'policy';
 export type AnyPresetSection = PresetSection | NativePresetSection;
@@ -334,6 +340,16 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     hasData: (work) => Boolean(work.controls?.length || work.startSetup),
     count: (work) => work.controls?.length ?? 0,
     owns: matches(/^\/work\/(controls|startSetup)(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'presentation',
+    group: 'presentation',
+    labelKey: '표현과 UI',
+    kinds: ['bot'],
+    defaultFor: ['bot'],
+    hasData: (work) => Boolean(work.presentation?.reader || work.presentation?.storyUi),
+    owns: matches(/^\/work\/presentation(\/|$)/u),
     layout: 'canvas',
   },
   {

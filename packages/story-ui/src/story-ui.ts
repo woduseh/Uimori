@@ -1,11 +1,14 @@
 import {
   STORY_UI_CATALOG_ID,
+  STORY_UI_LEGACY_ONLY_FUNCTIONS,
   storyUiCatalog,
   storyUiDisplayValues,
   storyUiNestedTextKeys,
   storyUiTextKeys,
   storyUiTextLists,
 } from './story-ui-catalog.js';
+import { compileStoryUiExpress } from './story-ui-express.js';
+import { parseStoryUiExpression, type ExpressionPart } from './story-ui-expression.js';
 import { record, scanStoryUi, type StoryUiMessage, type StoryUiSegment } from './story-ui-scan.js';
 import { storyUiPinSlot } from './story-ui-style.js';
 
@@ -18,11 +21,62 @@ export {
   type StoryUiSegment,
 } from './story-ui-scan.js';
 
-export function validateStoryUiMessages(value: unknown): value is StoryUiMessage[] {
-  return storyUiMessagesProblem(value) === null;
+export type StoryUiValidationOptions = {
+  allowRegex?: boolean;
+};
+
+function expressionPartHasLegacyOnlyCall(part: ExpressionPart, depth = 0): boolean {
+  if (depth > 30 || typeof part !== 'object' || part === null) return false;
+  if ('call' in part) {
+    if (STORY_UI_LEGACY_ONLY_FUNCTIONS.has(part.call)) return true;
+    return Object.values(part.args).some((arg) => expressionPartHasLegacyOnlyCall(arg, depth + 1));
+  }
+  return false;
 }
 
-export function storyUiMessagesProblem(value: unknown): string | null {
+function findForbiddenLegacyOnlyCall(value: unknown, depth = 0): string | null {
+  if (depth > 35 || value === null || value === undefined || typeof value !== 'object') return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = findForbiddenLegacyOnlyCall(item, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (!record(value)) return null;
+  const callName =
+    typeof value['@call'] === 'string'
+      ? value['@call']
+      : typeof value.call === 'string'
+        ? value.call
+        : undefined;
+  if (callName && STORY_UI_LEGACY_ONLY_FUNCTIONS.has(callName)) return callName;
+  if (callName === 'formatString' && record(value.args) && typeof value.args.value === 'string') {
+    try {
+      const parts = parseStoryUiExpression(value.args.value);
+      if (parts.some((part) => expressionPartHasLegacyOnlyCall(part))) return 'regex';
+    } catch {
+      // Malformed formatString expression falls back to empty string at runtime.
+    }
+  }
+  for (const child of Object.values(value)) {
+    const hit = findForbiddenLegacyOnlyCall(child, depth + 1);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+export function validateStoryUiMessages(
+  value: unknown,
+  options?: StoryUiValidationOptions
+): value is StoryUiMessage[] {
+  return storyUiMessagesProblem(value, options) === null;
+}
+
+export function storyUiMessagesProblem(
+  value: unknown,
+  options?: StoryUiValidationOptions
+): string | null {
   if (!Array.isArray(value) || value.length !== 1 || !record(value[0]))
     return 'A block must define exactly one surface.';
   const message = value[0];
@@ -122,7 +176,12 @@ export function storyUiMessagesProblem(value: unknown): string | null {
   }
   if (!walk('root')) return broken;
   const unused = [...components.keys()].find((id) => !visited.has(id));
-  return unused ? `Component '${unused}' is defined but not placed under root.` : null;
+  if (unused) return `Component '${unused}' is defined but not placed under root.`;
+  if (options?.allowRegex === false) {
+    const forbidden = findForbiddenLegacyOnlyCall(surface.components);
+    if (forbidden) return `Function '${forbidden}' is not allowed in Native Work Story UI.`;
+  }
+  return null;
 }
 
 export function parseStoryUi(text: string): StoryUiSegment[] {
@@ -257,6 +316,93 @@ export type StoryUiPin = {
 };
 
 const STORY_UI_PIN_HINT_RE = /"pin"\s*:\s*"|\/_uimori\/pin\b/u;
+
+export type StarterStoryUiPin = {
+  slot: string;
+  segment: Extract<StoryUiSegment, { kind: 'ui' }>;
+};
+
+export type ValidatedStarterStoryUiPin = {
+  slot: string;
+  expression: string;
+  messages: StoryUiMessage[];
+};
+
+export type MergedStoryUiPin =
+  | (StoryUiPin & { starter?: undefined })
+  | {
+      slot: string;
+      sourceId: null;
+      starter: true;
+      segment: Extract<StoryUiSegment, { kind: 'ui' }>;
+      index: number;
+    };
+
+export function mergeStoryUiPinsWithStarters(
+  scenePins: readonly StoryUiPin[],
+  starterPins: readonly StarterStoryUiPin[],
+  limit = 16
+): MergedStoryUiPin[] {
+  const merged = new Map<string, MergedStoryUiPin>();
+  for (const pin of scenePins.slice(0, limit)) merged.set(pin.slot, pin);
+  for (let i = 0; i < starterPins.length && merged.size < limit; i++) {
+    const starter = starterPins[i]!;
+    if (!merged.has(starter.slot)) {
+      merged.set(starter.slot, {
+        slot: starter.slot,
+        sourceId: null,
+        starter: true,
+        segment: starter.segment,
+        index: i,
+      });
+    }
+  }
+  return [...merged.values()].sort((left, right) => left.slot.localeCompare(right.slot));
+}
+
+export function validateNativeWorkStarterPins(
+  starterPins: readonly string[],
+  maxPins = 8
+): ValidatedStarterStoryUiPin[] {
+  if (starterPins.length > maxPins) {
+    throw new Error(`Starter pins exceed limit of ${maxPins}.`);
+  }
+  const seenSlots = new Set<string>();
+  const compiled: ValidatedStarterStoryUiPin[] = [];
+  for (let index = 0; index < starterPins.length; index++) {
+    const raw = starterPins[index];
+    if (typeof raw !== 'string') {
+      throw new Error(`starterPins[${index}]: expected an <a2ui> string.`);
+    }
+    const trimmed = raw.trim();
+    if (
+      !trimmed ||
+      trimmed.length > 100_000 ||
+      !trimmed.startsWith('<a2ui>') ||
+      !trimmed.endsWith('</a2ui>') ||
+      trimmed.indexOf('</a2ui>') !== trimmed.length - '</a2ui>'.length
+    ) {
+      throw new Error(`starterPins[${index}]: must be a single <a2ui>...</a2ui> block.`);
+    }
+    const messages = compileStoryUiExpress(trimmed, { allowRegex: false });
+    const problem = storyUiMessagesProblem(messages, { allowRegex: false });
+    if (problem) {
+      throw new Error(`starterPins[${index}]: ${problem}`);
+    }
+    const slot = storyUiPinSlot(messages);
+    if (!slot) {
+      throw new Error(
+        `starterPins[${index}]: starter pin must declare a valid $/_uimori/pin = "slot" name.`
+      );
+    }
+    if (seenSlots.has(slot)) {
+      throw new Error(`starterPins[${index}]: duplicate starter pin slot '${slot}'.`);
+    }
+    seenSlots.add(slot);
+    compiled.push({ slot, expression: trimmed, messages });
+  }
+  return compiled;
+}
 
 export function latestStoryUiPins(
   scenes: readonly { id: string; text: string }[],

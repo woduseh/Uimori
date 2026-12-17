@@ -39,7 +39,11 @@ import {
 } from '../chat/source-editing.js';
 import type { Store } from '../store.js';
 import { compileStoryUiBlocks } from '../story/story-ui.js';
-import { compileEditedSourceText, storyUiAssetResolver } from '../story/story-ui-assets.js';
+import {
+  compileEditedSourceText,
+  isNativeWorkOnlySnapshot,
+  storyUiAssetResolver,
+} from '../story/story-ui-assets.js';
 import type { TaskQueuePort } from './task-runtime.js';
 
 export type ExecutionRoutesOptions = {
@@ -188,10 +192,13 @@ export function executionRoutes(
     app,
     readerEndpoints.previewStoryUi,
     readerOperations.previewStoryUi,
-    ({ text: block, runId }) =>
-      compileStoryUiBlocks(block, {
-        resolveImage: runId ? storyUiAssetResolver(() => readRunSnapshot(store, runId)) : undefined,
-      })
+    ({ text: block, runId }) => {
+      const runSnapshot = runId ? readRunSnapshot(store, runId) : undefined;
+      return compileStoryUiBlocks(block, {
+        resolveImage: runSnapshot ? storyUiAssetResolver(() => runSnapshot) : undefined,
+        ...(runSnapshot ? { allowRegex: !isNativeWorkOnlySnapshot(runSnapshot) } : {}),
+      });
+    }
   );
   registerEndpoint(
     app,

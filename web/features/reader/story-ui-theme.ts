@@ -1,15 +1,143 @@
+import { isSafeThemeColor } from '#contracts';
+import {
+  resolveStoryUiPresentation,
+  type StoryUiStyleSetting,
+  type WorkStoryUiStyleInput,
+} from '#story-ui/scan';
 import { useContext } from 'react';
-import { resolveStoryUiPresentation, type StoryUiStyleSetting } from '#story-ui/scan';
+import {
+  WORK_LOOK_NAME_PATTERN,
+  WORK_SURFACE_RADIUS_MAX,
+  WORK_SURFACE_RADIUS_MIN,
+  type WorkSurfacePalette,
+  type WorkSurfaceTokens,
+} from '../../../core/native-work.js';
 import { ThemeContext } from '../settings/ThemeContext.js';
 
-export function useStoryUiPresentation(style: StoryUiStyleSetting | undefined, messages: unknown) {
+export function useStoryUiPresentation(
+  style: StoryUiStyleSetting | undefined,
+  messages: unknown,
+  workStoryUiOverride?: WorkStoryUiStyleInput
+) {
   const themeState = useContext(ThemeContext);
+  const workStoryUi = themeState?.disabled
+    ? undefined
+    : (workStoryUiOverride ?? themeState?.scope.workPresentation?.storyUi);
   return resolveStoryUiPresentation(
     style,
     messages,
     themeState?.disabled ? undefined : themeState?.catalog,
-    themeState?.scope.botId
+    themeState?.scope.botId,
+    workStoryUi
   );
+}
+
+function workPaletteDeclarations(
+  palette: WorkSurfacePalette | undefined,
+  mode: 'surface' | 'board',
+  isLook: boolean
+): { decls: string[]; frameHair?: string } {
+  if (!palette) return { decls: [] };
+  const safe = (value: unknown): string | undefined =>
+    isSafeThemeColor(value) ? value.trim() : undefined;
+  const decls: string[] = [];
+  const paper = safe(palette.paper);
+  const surface = safe(palette.surface);
+  const ink = safe(palette.ink);
+  const muted = safe(palette.muted);
+  const border = safe(palette.border);
+  const accent = safe(palette.accent);
+  const accentInk = safe(palette.accentInk);
+  if (paper) {
+    decls.push(`--story-paper: ${paper};`);
+    if (mode === 'board') decls.push(`--board-paper: ${paper};`);
+  }
+  if (surface) decls.push(`--story-surface: ${surface};`);
+  if (ink) {
+    decls.push(`--story-ink: ${ink};`);
+    if (mode === 'board') decls.push(`--board-ink: ${ink};`);
+  }
+  if (muted) {
+    decls.push(`--story-muted: ${muted};`);
+    if (mode === 'board') decls.push(`--board-muted: ${muted};`);
+  }
+  let frameHair: string | undefined;
+  if (border) {
+    const hair = `color-mix(in srgb, ${border} 82%, transparent)`;
+    decls.push(`--story-border: ${border};`, `--story-hair: ${hair};`);
+    frameHair = hair;
+    if (mode === 'board') decls.push(`--board-line: ${hair};`);
+  } else if (ink) {
+    const hair = `color-mix(in srgb, ${ink} 13%, transparent)`;
+    if (isLook || mode === 'board') decls.push(`--story-hair: ${hair};`);
+    if (mode === 'board') decls.push(`--board-line: ${hair};`);
+  }
+  if (accent) {
+    const soft = `color-mix(in srgb, ${accent} 12%, transparent)`;
+    decls.push(
+      `--story-accent: ${accent};`,
+      `--story-accent-text: ${accent};`,
+      `--story-soft: ${soft};`,
+      `--story-tone: ${accent};`,
+      `--story-series-0: ${accent};`
+    );
+    if (mode === 'board') decls.push(`--board-selected: ${soft};`);
+  }
+  if (accentInk) decls.push(`--story-accent-ink: ${accentInk};`);
+  return { decls, frameHair };
+}
+
+function workTokenRules(
+  tokens: WorkSurfaceTokens | undefined,
+  mode: 'surface' | 'board',
+  lookName?: string
+): string[] {
+  if (!tokens) return [];
+  const rules: string[] = [];
+  const selectorFor = (prefix: string) =>
+    lookName ? `${prefix} .look-${lookName}, ${prefix}.look-${lookName}` : prefix;
+  if (
+    typeof tokens.radius === 'number' &&
+    Number.isSafeInteger(tokens.radius) &&
+    tokens.radius >= WORK_SURFACE_RADIUS_MIN &&
+    tokens.radius <= WORK_SURFACE_RADIUS_MAX
+  ) {
+    rules.push(`${selectorFor(':scope')} { --story-radius: ${tokens.radius}px; }`);
+  }
+  const emitMode = (palette: WorkSurfacePalette | undefined, modePrefix: string) => {
+    const { decls, frameHair } = workPaletteDeclarations(palette, mode, Boolean(lookName));
+    if (decls.length > 0) {
+      rules.push(`${selectorFor(modePrefix)} { ${decls.join(' ')} }`);
+    }
+    if (frameHair && mode === 'surface' && !lookName) {
+      rules.push(`${modePrefix} .story-ui-frame { --story-hair: ${frameHair}; }`);
+    }
+  };
+  emitMode(tokens.light, ':root:not([data-theme="dark"]) :scope');
+  emitMode(tokens.dark, ':root[data-theme="dark"] :scope');
+  return rules;
+}
+
+export function compileWorkStoryUiCss(
+  workStoryUi: WorkStoryUiStyleInput | undefined,
+  id: string,
+  mode: 'surface' | 'board'
+): string {
+  if (!workStoryUi) return '';
+  const rules: string[] = [...workTokenRules(workStoryUi.tokens, mode)];
+  if (mode === 'surface' && workStoryUi.looks) {
+    for (const [lookName, lookTokens] of Object.entries(workStoryUi.looks)) {
+      if (!WORK_LOOK_NAME_PATTERN.test(lookName)) continue;
+      rules.push(...workTokenRules(lookTokens, mode, lookName));
+    }
+  }
+  if (rules.length === 0) return '';
+  const attribute = mode === 'board' ? 'data-story-board-work' : 'data-story-ui-work';
+  const scopeHeader =
+    mode === 'board'
+      ? `@scope ([${attribute}=${JSON.stringify(id)}]) to (.story-ui-block)`
+      : `@scope ([${attribute}=${JSON.stringify(id)}])`;
+  return `${scopeHeader} {\n  ${rules.join('\n  ')}\n}`;
 }
 
 const SAFE_KEYFRAME_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;

@@ -4,11 +4,13 @@ import type { FastifyInstance } from 'fastify';
 import {
   extractStoryUiVariableBindings,
   latestStoryUiPins,
+  mergeStoryUiPinsWithStarters,
   parseStoryUi,
   type StoryUiAction,
   type StoryUiSegment,
   validateStoryUiAction,
 } from '#story-ui';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { CHAT_VARIABLE_LIMITS } from '../../core/chat-variables.js';
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { mergeStoryUiVariablesInTransaction } from '../chat/chat-variables.js';
@@ -22,6 +24,11 @@ import { registerEndpoint } from '../endpoint.js';
 import { HttpError, number, record } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { runResponse } from '../execution/run-projections.js';
+import { compileNativeWorkStarterPins } from './story-ui.js';
+import {
+  projectNativeWorkStoryUiAssetUrls,
+  resolveChatNativeWorkState,
+} from './story-ui-assets.js';
 
 type ActionCommand = Omit<StoryUiAction, 'roll'>;
 type UiBlock = Extract<StoryUiSegment, { kind: 'ui' }>;
@@ -124,11 +131,38 @@ export function storyUiRoutes(
     async ({ chatId, at: requestedAt }) => {
       const chat = store.chat(chatId);
       const at = requestedAt ?? chat.headRevision;
-      if (!at) return { pins: [] };
-      if (store.source(at).chatId !== chat.id) throw new HttpError(404, 'Scene not found');
-      const scenes = store.history(at).map((entry) => ({ id: entry.revision, text: entry.text }));
+      let scenePins: ReturnType<typeof latestStoryUiPins> = [];
+      if (at) {
+        if (store.source(at).chatId !== chat.id) throw new HttpError(404, 'Scene not found');
+        const scenes = store.history(at).map((entry) => ({ id: entry.revision, text: entry.text }));
+        scenePins = latestStoryUiPins(scenes, 16);
+      }
+      let starterPins: ReturnType<typeof compileNativeWorkStarterPins> = [];
+      if (chat.settings.storyUi === true) {
+        const { nativeWork } = resolveChatNativeWorkState(store, chatId, chat);
+        const rawStarterPins = nativeWork?.work.presentation?.storyUi?.starterPins;
+        if (nativeWork && rawStarterPins?.length) {
+          const allowAssets = botAssetsEnabled(chat.settings);
+          const urlMap = projectNativeWorkStoryUiAssetUrls(store, nativeWork, allowAssets);
+          starterPins = compileNativeWorkStarterPins(rawStarterPins, {
+            lenient: true,
+            resolveImage: allowAssets
+              ? (name) => urlMap.get(name.trim().toLowerCase()) ?? undefined
+              : undefined,
+          });
+        }
+      }
+      const merged = mergeStoryUiPinsWithStarters(scenePins, starterPins, 16);
       return {
-        pins: latestStoryUiPins(scenes).map((pin) => {
+        pins: merged.map((pin) => {
+          if (pin.starter) {
+            return {
+              slot: pin.slot,
+              sourceId: null,
+              starter: true as const,
+              original: pin.segment,
+            };
+          }
           const source = store.source(pin.sourceId);
           const job = latestTranslation(store, source.id);
           const translated =
@@ -154,6 +188,9 @@ export function storyUiRoutes(
     async ({ chatId, sourceRevision, sourceHash, blockId, values }) => {
       const outcome = store.transaction(() => {
         const chat = store.chat(chatId);
+        if (resolveChatNativeWorkState(store, chatId, chat).isNativeWorkOnly) {
+          throw new AppError(400, 'STORY_UI_INVALID_ACTION');
+        }
         if (chat.headRevision !== sourceRevision) throw new AppError(409, 'STORY_UI_STALE_SOURCE');
         const source = store.source(sourceRevision);
         if (source.chatId !== chatId || source.hash !== sourceHash)
@@ -241,16 +278,24 @@ export function storyUiRoutes(
         if (!event) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
 
         if (inputValues !== undefined) {
+          if (
+            Object.keys(record(inputValues)).length > 0 &&
+            resolveChatNativeWorkState(store, chatId, chat).isNativeWorkOnly
+          ) {
+            throw new AppError(400, 'STORY_UI_INVALID_ACTION');
+          }
           const block = findStoryUiBlock(store, source, action.blockId);
           if (!block) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
           const updates = validateStoryUiInputValues(block, inputValues);
-          mergeStoryUiVariablesInTransaction(
-            store,
-            chatId,
-            action.sourceRevision,
-            action.sourceHash,
-            updates
-          );
+          if (Object.keys(updates).length > 0) {
+            mergeStoryUiVariablesInTransaction(
+              store,
+              chatId,
+              action.sourceRevision,
+              action.sourceHash,
+              updates
+            );
+          }
         }
 
         const receipt: StoryUiAction = { ...action, ...event };

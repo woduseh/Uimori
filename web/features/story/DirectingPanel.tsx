@@ -21,7 +21,11 @@ import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
 import { StoryUi } from '../reader/LazyStoryUi.js';
 import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
-import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
+import {
+  compileWorkStoryUiCss,
+  scopedStoryBoardCss,
+  useStoryUiPresentation,
+} from '../reader/story-ui-theme.js';
 import { NarrativeStateTab } from './NarrativeStateTab.js';
 import { WorkControlsTab } from './WorkControlsTab.js';
 import type { StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
@@ -48,6 +52,7 @@ export function DirectingPanel({
   headSourceHash,
   board,
   storyUiStyle,
+  isNativeWork = false,
   translated,
   authorNote,
   profileRevision,
@@ -67,6 +72,7 @@ export function DirectingPanel({
   headSourceHash?: string | null;
   board: ReturnType<typeof useStoryBoard>;
   storyUiStyle?: StoryUiStyleSetting;
+  isNativeWork?: boolean;
   translated: boolean;
   authorNote: string;
   profileRevision?: number;
@@ -195,6 +201,10 @@ export function DirectingPanel({
     () => scopedStoryBoardCss(theme?.boardCss ?? '', boardId),
     [theme?.boardCss, boardId]
   );
+  const workBoardCss = useMemo(
+    () => (theme ? '' : compileWorkStoryUiCss(presentation.workStoryUi, boardId, 'board')),
+    [theme, presentation.workStoryUi, boardId]
+  );
   const matchedStyle =
     segment && !theme && presentation.style !== 'default' ? presentation.style : undefined;
   useStoryUiStyleSheet(matchedStyle);
@@ -294,8 +304,10 @@ export function DirectingPanel({
               className={matchedStyle ? 'story-board-body story-ui-tokens' : 'story-board-body'}
               data-story-ui-style={matchedStyle}
               data-story-board-custom={boardCss ? boardId : undefined}
+              data-story-board-work={workBoardCss ? boardId : undefined}
             >
               {boardCss && <style>{boardCss}</style>}
+              {workBoardCss && <style>{workBoardCss}</style>}
               {board.pins.length > 1 && (
                 <StoryBoardSlots
                   items={board.pins.map((item) => ({ id: item.slot, label: boardTitle(item) }))}
@@ -305,24 +317,28 @@ export function DirectingPanel({
               )}
               {segment && pin ? (
                 <StoryUi
-                  key={`${pin.sourceId}:${segment.id}:${JSON.stringify(segment.messages)}`}
+                  key={`${pin.sourceId ?? 'starter'}:${pin.slot}:${segment.id}:${JSON.stringify(segment.messages)}`}
                   segment={segment}
                   chatId={chatId}
-                  sourceId={pin.sourceId}
+                  sourceId={pin.sourceId ?? undefined}
                   sourceHash={
-                    headRevision && pin.sourceId === headRevision
+                    pin.sourceId && headRevision && pin.sourceId === headRevision
                       ? (headSourceHash ?? undefined)
                       : undefined
                   }
-                  latest={Boolean(headRevision && pin.sourceId === headRevision)}
+                  latest={Boolean(pin.sourceId && headRevision && pin.sourceId === headRevision)}
                   actionBlockId={pin.original.id}
+                  disableVariableSync={isNativeWork}
+                  allowRegex={!isNativeWork}
                   refresh={onRefreshChat}
                   beginAdmission={beginStoryUiAdmission}
                   style={storyUiStyle}
                   actionNote={
-                    headRevision && pin.sourceId === headRevision
-                      ? undefined
-                      : '선택은 최신 장면에서 바로 실행할 수 있어요.'
+                    pin.starter
+                      ? '시작 현황판은 읽기 전용이에요.'
+                      : pin.sourceId && headRevision && pin.sourceId === headRevision
+                        ? undefined
+                        : '선택은 최신 장면에서 바로 실행할 수 있어요.'
                   }
                 />
               ) : board.loading || board.error ? (

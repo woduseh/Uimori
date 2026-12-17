@@ -104,7 +104,8 @@ const storyUiPinsOutput = z.strictObject({
   pins: z.array(
     z.strictObject({
       slot: z.string(),
-      sourceId: z.string(),
+      sourceId: z.string().nullable(),
+      starter: z.literal(true).optional(),
       original: z.looseObject({ kind: z.literal('ui') }),
       translated: z.looseObject({ kind: z.literal('ui') }).optional(),
     })

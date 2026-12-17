@@ -1,7 +1,13 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
+import {
+  BUILTIN_THEME_IDS,
+  isSafeThemeColor,
+  THEME_COLOR_KEYS,
+} from '../appearance/theme-vocabulary.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../limits.js';
 import { revision } from '../revision.js';
+import { storyUiStyles } from '../story-ui-styles.js';
 import { nonBlank } from '../text.js';
 
 const contentId = nonBlank(100);
@@ -205,6 +211,76 @@ export const workSessionSchema = z.strictObject({
   initialValues: workValuesSchema,
 });
 
+const safeThemeColorSchema = z
+  .string()
+  .transform((v) => v.trim())
+  .refine((v) => isSafeThemeColor(v), 'Invalid CSS color');
+
+export const workSurfacePaletteSchema = z.strictObject({
+  paper: safeThemeColorSchema.optional(),
+  surface: safeThemeColorSchema.optional(),
+  ink: safeThemeColorSchema.optional(),
+  muted: safeThemeColorSchema.optional(),
+  border: safeThemeColorSchema.optional(),
+  accent: safeThemeColorSchema.optional(),
+  accentInk: safeThemeColorSchema.optional(),
+});
+
+export const workSurfaceTokensSchema = z.strictObject({
+  light: workSurfacePaletteSchema.optional(),
+  dark: workSurfacePaletteSchema.optional(),
+  radius: z.int().min(0).max(32).optional(),
+});
+
+const nativeReaderColorModeSchema = z.partialRecord(z.enum(THEME_COLOR_KEYS), safeThemeColorSchema);
+
+export const nativeReaderPresentationSchema = z.strictObject({
+  baseThemeId: z.enum(BUILTIN_THEME_IDS).optional(),
+  colors: z
+    .strictObject({
+      light: nativeReaderColorModeSchema.optional(),
+      dark: nativeReaderColorModeSchema.optional(),
+    })
+    .optional(),
+});
+
+const workLookNameSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{0,31}$/u, 'Invalid look name')
+  .refine(
+    (v) => v !== '__proto__' && v !== 'constructor' && v !== 'prototype',
+    'Forbidden identifier'
+  );
+
+const starterPinSchema = z
+  .string()
+  .transform((v) => v.trim())
+  .refine(
+    (v) =>
+      v.length >= 1 &&
+      v.length <= 100_000 &&
+      v.startsWith('<a2ui>') &&
+      v.endsWith('</a2ui>') &&
+      v.indexOf('</a2ui>') === v.length - '</a2ui>'.length,
+    'Starter pin must be a single <a2ui>...</a2ui> block'
+  );
+
+export const nativeStoryUiPresentationSchema = z.strictObject({
+  guideMd: z.string().max(40_000).optional(),
+  baseStyle: z.enum(storyUiStyles).optional(),
+  tokens: workSurfaceTokensSchema.optional(),
+  looks: z
+    .record(workLookNameSchema, workSurfaceTokensSchema)
+    .refine((looks) => Object.keys(looks).length <= 16, 'Too many looks')
+    .optional(),
+  starterPins: z.array(starterPinSchema).max(8).optional(),
+});
+
+export const nativeWorkPresentationSchema = z.strictObject({
+  reader: nativeReaderPresentationSchema.optional(),
+  storyUi: nativeStoryUiPresentationSchema.optional(),
+});
+
 export const NATIVE_WORK_MAX_IMAGES = 12_288;
 export const NARRATIVE_MAX_ASSET_ALIASES = 250;
 
@@ -235,6 +311,7 @@ export const nativeWorkSchema = z
     defaultOpeningId: safeId.nullable().optional(),
     controls: z.array(workFieldSchema).max(40).optional(),
     startSetup: nativeWorkStartSetupSchema.optional(),
+    presentation: nativeWorkPresentationSchema.optional(),
     defaultCastIds: z.array(safeId).max(100),
     defaultLocationId: safeId.optional(),
     protagonistIds: z.array(safeId).max(100),

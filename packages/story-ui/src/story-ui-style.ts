@@ -1,4 +1,5 @@
 import { IDENTITY_PATTERN } from '../../../core/identity.js';
+import type { NativeStoryUiPresentation } from '../../../core/native-work.js';
 import type { Theme, ThemeCatalog } from '../../../core/themes.js';
 import { storyUiStyles } from '#contracts';
 
@@ -7,7 +8,15 @@ export { storyUiStyles };
 export type StoryUiStyle = (typeof storyUiStyles)[number];
 type StoryUiThemeSetting = `theme:${string}`;
 export type StoryUiStyleSetting = StoryUiStyle | 'auto' | StoryUiThemeSetting;
-export type StoryUiPresentation = { style: StoryUiStyle; theme?: Theme };
+export type WorkStoryUiStyleInput = Pick<
+  NativeStoryUiPresentation,
+  'baseStyle' | 'tokens' | 'looks'
+>;
+export type StoryUiPresentation = {
+  style: StoryUiStyle;
+  theme?: Theme;
+  workStoryUi?: WorkStoryUiStyleInput;
+};
 
 export function isStoryUiStyle(value: unknown): value is StoryUiStyle {
   return typeof value === 'string' && (storyUiStyles as readonly string[]).includes(value);
@@ -61,32 +70,45 @@ function customStoryUiPresentation(
 export function resolveFixedStoryUiPresentation(
   setting: StoryUiStyleSetting | undefined,
   catalog?: ThemeCatalog,
-  botId?: string
+  botId?: string,
+  workStoryUi?: WorkStoryUiStyleInput
 ): StoryUiPresentation | undefined {
   if (isStoryUiStyle(setting)) return { style: setting };
-  return isStoryUiThemeSetting(setting)
-    ? customStoryUiPresentation(catalog, setting.slice('theme:'.length))
-    : customStoryUiPresentation(
-        catalog,
-        botId ? catalog?.preferences.botStoryUiThemes?.[botId] : undefined
-      );
+  if (isStoryUiThemeSetting(setting)) {
+    return customStoryUiPresentation(catalog, setting.slice('theme:'.length));
+  }
+  const botTheme = customStoryUiPresentation(
+    catalog,
+    botId ? catalog?.preferences.botStoryUiThemes?.[botId] : undefined
+  );
+  if (botTheme) return botTheme;
+  if (workStoryUi && isStoryUiStyle(workStoryUi.baseStyle)) {
+    return { style: workStoryUi.baseStyle, workStoryUi };
+  }
+  return undefined;
 }
 
 export function resolveStoryUiPresentation(
   setting: StoryUiStyleSetting | undefined,
   messages: unknown,
   catalog?: ThemeCatalog,
-  botId?: string
+  botId?: string,
+  workStoryUi?: WorkStoryUiStyleInput
 ): StoryUiPresentation {
-  const selected = resolveFixedStoryUiPresentation(setting, catalog, botId);
+  const selected = resolveFixedStoryUiPresentation(setting, catalog, botId, workStoryUi);
   if (selected) return selected;
+  const hasWorkOverrides = Boolean(
+    workStoryUi &&
+      (workStoryUi.tokens || (workStoryUi.looks && Object.keys(workStoryUi.looks).length > 0))
+  );
+  const workOverride = hasWorkOverrides ? { workStoryUi } : {};
   const model = modelStoryUiStyle(messages);
-  if (isStoryUiStyle(model)) return { style: model };
+  if (isStoryUiStyle(model)) return { style: model, ...workOverride };
   if (isStoryUiThemeSetting(model)) {
     const modelTheme = customStoryUiPresentation(catalog, model.slice('theme:'.length));
     if (modelTheme) return modelTheme;
   }
-  return { style: 'default' };
+  return { style: 'default', ...workOverride };
 }
 
 export function resolveStoryUiStyle(

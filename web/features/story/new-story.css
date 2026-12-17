@@ -198,3 +198,9 @@
 .new-story-options-content small {
   color: var(--muted);
 }
+.new-story-story-ui {
+  padding: 10px 14px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+}

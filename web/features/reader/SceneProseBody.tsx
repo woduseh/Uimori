@@ -95,6 +95,7 @@ export const SceneProseBody = memo(function SceneProseBody({
     beginStoryUiAdmission,
     storyUiStyle,
     botAssetsEnabled = true,
+    isNativeWork = false,
   } = useSourceReaderEnv();
   const readingContent = useRef<HTMLDivElement>(null);
   const [streamingTranslationJob, setStreamingTranslationJob] = useState('');
@@ -187,6 +188,8 @@ export const SceneProseBody = memo(function SceneProseBody({
           key={`${source.id}:${source.hash}:${mode}:${part.id}:${JSON.stringify(displayed.messages)}`}
           segment={displayed}
           style={storyUiStyle}
+          disableVariableSync={isNativeWork}
+          allowRegex={!isNativeWork}
           chatId={source.chatId}
           sourceId={source.id}
           sourceHash={source.hash}

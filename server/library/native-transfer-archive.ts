@@ -359,6 +359,15 @@ export async function prepareNativeArchive(
         for (const opening of entry.source.work.openings) {
           opening.textMd = rewriteResourceBlobUrl(opening.textMd);
         }
+        const storyUi = entry.source.work.presentation?.storyUi;
+        if (storyUi) {
+          if (storyUi.guideMd !== undefined) {
+            storyUi.guideMd = rewriteResourceBlobUrl(storyUi.guideMd);
+          }
+          if (storyUi.starterPins?.length) {
+            storyUi.starterPins = storyUi.starterPins.map(rewriteResourceBlobUrl);
+          }
+        }
       }
       if (entry.narrativeGraph) {
         entry.narrativeGraph = JSON.parse(

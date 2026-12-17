@@ -39,9 +39,15 @@ function pointerSegments(pointer: string): string[] | null {
   return parts;
 }
 
+export type StoryUiVariableBindingOptions = {
+  disableVariableSync?: boolean;
+};
+
 export function extractStoryUiVariableBindings(
-  messages: readonly StoryUiMessage[]
+  messages: readonly StoryUiMessage[],
+  options?: StoryUiVariableBindingOptions
 ): StoryUiVariableBinding[] {
+  if (options?.disableVariableSync) return [];
   const surface = messages[0]?.createSurface;
   if (!surface || !Array.isArray(surface.components)) return [];
   const seen = new Set<string>();
@@ -143,9 +149,10 @@ export function readStoryUiPointerValue(
 
 export function collectStoryUiBoundVariables(
   messages: readonly StoryUiMessage[],
-  rootDataModel: unknown
+  rootDataModel: unknown,
+  options?: StoryUiVariableBindingOptions
 ): Record<string, string> {
-  const bindings = extractStoryUiVariableBindings(messages);
+  const bindings = extractStoryUiVariableBindings(messages, options);
   const values: Record<string, string> = {};
   for (const binding of bindings) {
     const rawValue = readStoryUiPointerValue(rootDataModel, binding.segments);

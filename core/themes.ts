@@ -1,7 +1,8 @@
 import type { ThemeBackground } from './theme-background.js';
 import { isStoryUiStyle, storyUiStyles, type StoryUiStyle } from '#story-ui/scan';
 import { ValidationError } from './validation-error.js';
-import { THEME_COLOR_KEYS } from '#contracts';
+import { BUILTIN_THEME_IDS, isSafeThemeColor, THEME_COLOR_KEYS } from '#contracts';
+import type { ReaderWorkPresentation } from './native-work.js';
 import {
   DEFAULT_PALETTE_COLORS,
   THEME_PALETTE_ID,
@@ -10,7 +11,7 @@ import {
   type ThemePalette,
 } from './theme-palettes.js';
 
-export { THEME_COLOR_KEYS };
+export { BUILTIN_THEME_IDS, isSafeThemeColor, THEME_COLOR_KEYS };
 export type ThemeColorKey = (typeof THEME_COLOR_KEYS)[number];
 export type ThemeColors = Partial<Record<ThemeColorKey, string>>;
 export type ThemeDefinition = {
@@ -50,14 +51,16 @@ export type ThemeCatalog = {
   palettes: (Palette | ThemePalette)[];
   preferences: ThemePreferences;
 };
-export type ThemeScope = { botId?: string; chatId?: string };
+export type ThemeScope = {
+  botId?: string;
+  chatId?: string;
+  workPresentation?: ReaderWorkPresentation;
+};
 export const DEFAULT_THEME_ID = 'builtin:forest';
-export type BuiltinThemeId =
-  | typeof DEFAULT_THEME_ID
-  | 'builtin:cinematic'
-  | 'builtin:letter'
-  | 'builtin:scrapbook'
-  | 'builtin:classic-frame';
+export type BuiltinThemeId = (typeof BUILTIN_THEME_IDS)[number];
+export function isBuiltinThemeId(value: unknown): value is BuiltinThemeId {
+  return typeof value === 'string' && (BUILTIN_THEME_IDS as readonly string[]).includes(value);
+}
 export const THEME_FILE_FORMAT = 'uimori-theme';
 export const DEFAULT_THEME_TEMPLATE =
   '<slot name="request"></slot><slot name="heading"></slot><slot name="body"></slot><slot name="actions"></slot><slot></slot>';
@@ -164,22 +167,30 @@ export function resolvePaletteId(catalog: ThemeCatalog, scope: ThemeScope): stri
 
 export function resolveTheme(catalog: ThemeCatalog, scope: ThemeScope): Theme {
   const p = normalizeThemePreferences(catalog.preferences);
-  let selected: Theme = DEFAULT_BUILTIN_THEME;
-  for (const id of [
-    scope.chatId && p.chatThemes[scope.chatId],
-    scope.botId && p.botThemes[scope.botId],
-    p.defaultThemeId,
-    DEFAULT_THEME_ID,
-  ]) {
-    const theme =
-      id &&
-      (catalog.themes.find((item) => item.id === id) ??
-        (id === DEFAULT_THEME_ID ? DEFAULT_BUILTIN_THEME : undefined));
-    if (theme) {
-      selected = theme;
-      break;
-    }
+  const findTheme = (id: string | false | undefined): Theme | undefined => {
+    if (!id) return undefined;
+    return (
+      catalog.themes.find((item) => item.id === id) ??
+      (id === DEFAULT_THEME_ID ? DEFAULT_BUILTIN_THEME : undefined)
+    );
+  };
+  let selected: Theme | undefined =
+    findTheme(scope.chatId && p.chatThemes[scope.chatId]) ??
+    findTheme(scope.botId && p.botThemes[scope.botId]);
+  if (!selected && scope.workPresentation?.reader) {
+    const reader = scope.workPresentation.reader;
+    const base = findTheme(reader.baseThemeId ?? DEFAULT_THEME_ID) ?? DEFAULT_BUILTIN_THEME;
+    selected = reader.colors
+      ? {
+          ...base,
+          colors: {
+            light: { ...base.colors.light, ...reader.colors.light },
+            dark: { ...base.colors.dark, ...reader.colors.dark },
+          },
+        }
+      : base;
   }
+  selected ??= findTheme(p.defaultThemeId) ?? findTheme(DEFAULT_THEME_ID) ?? DEFAULT_BUILTIN_THEME;
   const palette = catalog.palettes.find((item) => item.id === resolvePaletteId(catalog, scope));
   return palette
     ? {
@@ -206,45 +217,43 @@ function string(value: unknown, field: string, limit: number, fallback = ''): st
     );
   return value;
 }
-const HEX_COLOR_RE = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
-const CSS_COLOR_FN_RE =
-  /^(?:transparent|(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color|color-mix)\([a-z0-9\s.,/%+\-#()]+?\))$/i;
-
-function isSafeThemeColor(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > 120 || /[;{}<>\\]|url\(|expression\(/i.test(trimmed))
-    return false;
-  return HEX_COLOR_RE.test(trimmed) || CSS_COLOR_FN_RE.test(trimmed);
-}
-
-export function validateTheme(value: unknown): ThemeDefinition {
-  const v = object(value, 'theme');
-  const title = string(v.title, 'title', THEME_TITLE_MAX_CHARS).trim();
-  if (!title) throw new ValidationError(400, 'THEME_TITLE_REQUIRED', 'title: enter a name.');
-  const colorInput = v.colors === undefined ? {} : object(v.colors, 'colors');
+export function validateThemeColors(
+  value: unknown,
+  pathPrefix = 'colors'
+): ThemeDefinition['colors'] {
+  const colorInput = value === undefined ? {} : object(value, 'colors', pathPrefix);
   const colors: ThemeDefinition['colors'] = { light: {}, dark: {} };
   for (const mode of ['light', 'dark'] as const) {
     const entries =
-      colorInput[mode] === undefined ? {} : object(colorInput[mode], 'colors', `colors.${mode}`);
+      colorInput[mode] === undefined
+        ? {}
+        : object(colorInput[mode], 'colors', `${pathPrefix}.${mode}`);
     for (const [key, color] of Object.entries(entries)) {
       if (!THEME_COLOR_KEYS.includes(key as ThemeColorKey))
         throw new ValidationError(
           400,
           'THEME_COLOR_UNSUPPORTED',
-          `colors.${mode}.${key}: unsupported color variable; use one of ${THEME_COLOR_KEYS.join(', ')}.`,
+          `${pathPrefix}.${mode}.${key}: unsupported color variable; use one of ${THEME_COLOR_KEYS.join(', ')}.`,
           { key }
         );
       if (!isSafeThemeColor(color))
         throw new ValidationError(
           400,
           'THEME_COLOR_INVALID',
-          `colors.${mode}.${key}: expected a valid CSS color such as #RRGGBB, rgb(), hsl(), or oklch().`,
+          `${pathPrefix}.${mode}.${key}: expected a valid CSS color such as #RRGGBB, rgb(), hsl(), or oklch().`,
           { key }
         );
       colors[mode][key as ThemeColorKey] = color.trim();
     }
   }
+  return colors;
+}
+
+export function validateTheme(value: unknown): ThemeDefinition {
+  const v = object(value, 'theme');
+  const title = string(v.title, 'title', THEME_TITLE_MAX_CHARS).trim();
+  if (!title) throw new ValidationError(400, 'THEME_TITLE_REQUIRED', 'title: enter a name.');
+  const colors = validateThemeColors(v.colors, 'colors');
   let storyUi: ThemeDefinition['storyUi'];
   if (v.storyUi !== undefined) {
     const definition = object(v.storyUi, 'storyUi');
