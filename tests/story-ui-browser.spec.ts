@@ -945,6 +945,100 @@ root = Frame(Text("READY"), "SYS.LOG", "OK", kind="terminal")
     .evaluate((el) => getComputedStyle(el, '::before').content);
   expect(popTerminalPrompt).toBe('">_"');
 
+  // Pop Frame header: dark ink in light mode, dark slate + bright ink + accent border in dark mode & preview dark mode.
+  const popPanelSource = normalizeStoryUiOutput(`<a2ui>
+root = Frame(Text("공지 본문"), "만화경 309호 게시판", "청남대학교 중앙동아리", kind="panel")
+</a2ui>`);
+  await page.evaluate(async (panelSrc) => {
+    const path = '/tests/fixtures/story-ui.tsx';
+    const mod = await import(path);
+    const mount = document.getElementById('mount')!;
+    const makePreviewHost = (id: string, previewTheme?: 'light' | 'dark') => {
+      const div = document.createElement('div');
+      div.id = id;
+      if (previewTheme) div.setAttribute('data-preview-theme', previewTheme);
+      mount.append(div);
+      return div;
+    };
+    await mod.mountGallery(makePreviewHost('pop-panel-default'), [panelSrc], 'pop');
+    await mod.mountGallery(makePreviewHost('pop-panel-preview-dark', 'dark'), [panelSrc], 'pop');
+    await mod.mountGallery(makePreviewHost('pop-panel-preview-light', 'light'), [panelSrc], 'pop');
+  }, popPanelSource);
+
+  const sampleRgb = async (selector: string, prop: 'backgroundColor' | 'color') =>
+    page.locator(selector).evaluate((el, cssProp) => {
+      const raw = getComputedStyle(el)[cssProp];
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = raw;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return { raw, r, g, b };
+    }, prop);
+
+  // Light mode root: default pop header has dark ink bg + light text, preview-dark has dark slate bg + bright text.
+  const lightHeadBg = await sampleRgb('#pop-panel-default .story-ui-frame-head', 'backgroundColor');
+  const lightHeadFg = await sampleRgb('#pop-panel-default .story-ui-frame-head', 'color');
+  expect(lightHeadBg.r).toBeLessThan(50);
+  expect(lightHeadFg.r).toBeGreaterThan(200);
+
+  const previewDarkBg = await sampleRgb(
+    '#pop-panel-preview-dark .story-ui-frame-head',
+    'backgroundColor'
+  );
+  const previewDarkFg = await sampleRgb('#pop-panel-preview-dark .story-ui-frame-head', 'color');
+  expect(
+    previewDarkBg.r,
+    `pop preview-dark bg should stay dark: ${previewDarkBg.raw}`
+  ).toBeLessThan(95);
+  expect(
+    previewDarkBg.g,
+    `pop preview-dark bg should stay dark: ${previewDarkBg.raw}`
+  ).toBeLessThan(95);
+  expect(
+    previewDarkBg.b,
+    `pop preview-dark bg should stay dark: ${previewDarkBg.raw}`
+  ).toBeLessThan(110);
+  expect(
+    previewDarkFg.r,
+    `pop preview-dark ink should stay bright: ${previewDarkFg.raw}`
+  ).toBeGreaterThan(200);
+
+  // Root dark mode: default pop header uses dark slate surface + bright text, while preview-light restores light header.
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'dark';
+  });
+  const rootDarkBg = await sampleRgb('#pop-panel-default .story-ui-frame-head', 'backgroundColor');
+  const rootDarkFg = await sampleRgb('#pop-panel-default .story-ui-frame-head', 'color');
+  expect(rootDarkBg.r, `pop dark header bg should stay dark: ${rootDarkBg.raw}`).toBeLessThan(95);
+  expect(rootDarkBg.g, `pop dark header bg should stay dark: ${rootDarkBg.raw}`).toBeLessThan(95);
+  expect(rootDarkBg.b, `pop dark header bg should stay dark: ${rootDarkBg.raw}`).toBeLessThan(110);
+  expect(
+    rootDarkFg.r,
+    `pop dark header text should stay bright: ${rootDarkFg.raw}`
+  ).toBeGreaterThan(200);
+  await expect(page.locator('#pop-panel-default .story-ui-frame-head')).not.toHaveCSS(
+    'border-bottom-width',
+    '0px'
+  );
+
+  const previewLightUnderDarkBg = await sampleRgb(
+    '#pop-panel-preview-light .story-ui-frame-head',
+    'backgroundColor'
+  );
+  const previewLightUnderDarkFg = await sampleRgb(
+    '#pop-panel-preview-light .story-ui-frame-head',
+    'color'
+  );
+  expect(previewLightUnderDarkBg.r).toBeLessThan(50);
+  expect(previewLightUnderDarkFg.r).toBeGreaterThan(200);
+
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.theme;
+  });
+
   if (visualReview) {
     await page.screenshot({
       path: info.outputPath('story-ui-base-style-fixes.png'),

@@ -137,6 +137,44 @@
   display: block;
 }
 
+.opening-cover-media {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.opening-cover-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: center 18%;
+  filter: blur(16px) saturate(1.1);
+  transform: scale(1.16);
+  opacity: 0.34;
+  pointer-events: none;
+}
+
+.opening-cover-img {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-raised);
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  display: block;
+}
+
+.opening-cover-media[data-orientation="portrait"] .opening-cover-img {
+  object-fit: contain;
+  object-position: center top;
+}
+
 .opening-gallery-typo-cover {
   width: 100%;
   height: 100%;
@@ -184,7 +222,7 @@
   color: var(--text);
   border: var(--hairline) solid var(--line);
   box-shadow: var(--shadow-card);
-  z-index: var(--z-raised);
+  z-index: calc(var(--z-raised) + 1);
 }
 
 .opening-gallery-selected-mark {
@@ -198,7 +236,7 @@
   place-items: center;
   background: var(--accent);
   color: var(--accent-ink);
-  z-index: var(--z-raised);
+  z-index: calc(var(--z-raised) + 1);
 }
 
 .opening-gallery-card-body {

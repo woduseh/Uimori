@@ -40,6 +40,9 @@ export const InlineBeatCut = memo(function InlineBeatCut({
       : density === 'subtle' && scale === 'md'
         ? 'sm'
         : scale;
+  const hasExplicitFocal =
+    (typeof framing?.focalX === 'number' && Number.isFinite(framing.focalX)) ||
+    (typeof framing?.focalY === 'number' && Number.isFinite(framing.focalY));
   const imgClass = ['inline-beat-cut-img', embeddedImgClassName].filter(Boolean).join(' ');
   const imgStyle: CSSProperties = {
     objectPosition: framingObjectPosition(framing, 0.18),
@@ -84,6 +87,7 @@ export const InlineBeatCut = memo(function InlineBeatCut({
           data-frame={frame}
           data-scale={effectiveScale}
           data-density={density}
+          data-has-focal={hasExplicitFocal ? 'true' : undefined}
           data-testid="inline-beat-cut"
         >
           {inner}
@@ -94,6 +98,7 @@ export const InlineBeatCut = memo(function InlineBeatCut({
           data-frame={frame}
           data-scale={effectiveScale}
           data-density={density}
+          data-has-focal={hasExplicitFocal ? 'true' : undefined}
           data-testid="inline-beat-cut"
         >
           {inner}

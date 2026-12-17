@@ -22,6 +22,7 @@ import { Badge } from '../../ui/Badge.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { FavoriteIcon, SearchIcon } from '../../ui/ui-icons.js';
+import { OpeningCoverMedia } from './OpeningCoverMedia.js';
 
 export function NativeOpeningCardFields({
   opening,
@@ -194,10 +195,10 @@ export function NativeOpeningCardFields({
                       onChangeCard((current) => ({ ...current, coverImageId: image.id }))
                     }
                   >
-                    <img
+                    <OpeningCoverMedia
+                      className="studio-cover-pick-media"
                       src={packageImageThumbnailUrl(packageImageBlobUrl(image.blobHash))}
                       alt={image.title}
-                      loading="lazy"
                     />
                     <small>{image.title || image.id}</small>
                   </button>
@@ -249,7 +250,7 @@ export function NativeOpeningCardFields({
           <div className="opening-gallery-card studio-opening-card-preview">
             <div className="opening-gallery-cover">
               {previewCover ? (
-                <img src={previewCover.thumbnailUrl} alt={previewCover.alt} loading="lazy" />
+                <OpeningCoverMedia src={previewCover.thumbnailUrl} alt={previewCover.alt} />
               ) : (
                 <div className="opening-gallery-typo-cover" aria-hidden="true">
                   {card?.group && <span className="opening-gallery-typo-group">{card.group}</span>}

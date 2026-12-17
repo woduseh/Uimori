@@ -28,14 +28,16 @@ async function uploadSamplePng(
   request: APIRequestContext,
   r: number,
   g: number,
-  b: number
+  b: number,
+  width = 160,
+  height = 100
 ): Promise<{
   hash: string;
   mime: 'image/png' | 'image/webp' | 'image/jpeg' | 'image/avif' | 'image/gif';
   url: string;
 }> {
   const png = await sharp({
-    create: { width: 160, height: 100, channels: 4, background: { r, g, b, alpha: 1 } },
+    create: { width, height, channels: 4, background: { r, g, b, alpha: 1 } },
   })
     .png()
     .toBuffer();
@@ -525,4 +527,128 @@ test('OpeningGallery syncs activeGroup when a Start Setup preset switches openin
   await expect(
     gallery.locator('.opening-gallery-card[data-opening-id="op_special"]')
   ).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('OpeningGallery and Studio openings switch portrait covers to top-aligned contain with blurred backdrop while keeping landscape covers full-bleed', async ({
+  page,
+  request,
+}) => {
+  const portraitCover = await uploadSamplePng(request, 232, 184, 198, 240, 360);
+  const landscapeCover = await uploadSamplePng(request, 128, 168, 210, 320, 180);
+  const title = `세로 표지 감지 작품 ${Date.now()}`;
+
+  const work = createEmptyNativeWork('roleplay');
+  work.premiseMd = '세로 전신 표지와 가로 배경 표지를 함께 검증해요.';
+  work.images = [
+    {
+      id: 'cover_portrait',
+      title: '히나노 세로 일러스트',
+      description: '2:3 세로 전신',
+      blobHash: portraitCover.hash,
+      mime: portraitCover.mime,
+      allowedUse: 'inline',
+    },
+    {
+      id: 'cover_landscape',
+      title: '동아리방 가로 배경',
+      description: '16:9 가로 배경',
+      blobHash: landscapeCover.hash,
+      mime: landscapeCover.mime,
+      allowedUse: 'inline',
+    },
+  ];
+  work.openings = [
+    {
+      id: 'op_portrait',
+      title: '세로 표지 장면',
+      textMd: '세로 원화 커버가 머리를 자르지 않아야 해요.',
+      card: {
+        group: '일상',
+        coverImageId: 'cover_portrait',
+        summary: '전신 세로 표지 카드.',
+        recommended: true,
+      },
+    },
+    {
+      id: 'op_landscape',
+      title: '가로 표지 장면',
+      textMd: '가로 원화 커버는 풀블리드 cover를 유지해요.',
+      card: {
+        group: '일상',
+        coverImageId: 'cover_landscape',
+        summary: '배경 가로 표지 카드.',
+      },
+    },
+  ];
+  work.defaultOpeningId = 'op_portrait';
+
+  await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title,
+    description: '세로 표지 프레이밍 회귀 테스트',
+    work,
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await expect(library).toBeVisible();
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  const botCard = library.locator('.library-card', { hasText: title }).first();
+  await expect(botCard).toBeVisible();
+  await botCard.getByRole('button', { name: /새 채팅/ }).click();
+
+  const gallery = page.locator('form.new-story').getByTestId('opening-gallery');
+  await expect(gallery).toBeVisible();
+
+  const portraitCard = gallery.locator('.opening-gallery-card[data-opening-id="op_portrait"]');
+  const landscapeCard = gallery.locator('.opening-gallery-card[data-opening-id="op_landscape"]');
+
+  await expect(portraitCard.locator('.opening-cover-media')).toHaveAttribute(
+    'data-orientation',
+    'portrait'
+  );
+  await expect(portraitCard.locator('.opening-cover-backdrop')).toHaveAttribute(
+    'aria-hidden',
+    'true'
+  );
+  await expect(portraitCard.locator('img')).toHaveCSS('object-fit', 'contain');
+  await expect(portraitCard.locator('img')).toHaveCSS('object-position', '50% 0%');
+
+  await expect(landscapeCard.locator('.opening-cover-media')).toHaveAttribute(
+    'data-orientation',
+    'landscape'
+  );
+  await expect(landscapeCard.locator('.opening-cover-backdrop')).toHaveCount(0);
+  await expect(landscapeCard.locator('img')).toHaveCSS('object-fit', 'cover');
+
+  await page.keyboard.press('Escape');
+
+  // Studio 첫 장면 탭: 사이드바 썸네일, 커버 피커, 카드 미리보기 모두 세로 표지 contain + center top 유지
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+  const studio = page.locator('.editor-studio');
+  await expect(studio).toBeVisible();
+  await studio.getByRole('tab', { name: /첫 장면/ }).click();
+
+  const firstThumb = studio.locator('.studio-opening-row').first().locator('.opening-cover-media');
+  await expect(firstThumb).toHaveAttribute('data-orientation', 'portrait');
+  await expect(firstThumb.locator('img')).toHaveCSS('object-fit', 'contain');
+  await expect(firstThumb.locator('img')).toHaveCSS('object-position', '50% 0%');
+
+  const cardDisclosure = studio.getByTestId('opening-card-disclosure');
+  await cardDisclosure.locator('summary').click();
+
+  const previewMedia = cardDisclosure.locator('.studio-opening-card-preview .opening-cover-media');
+  await expect(previewMedia).toHaveAttribute('data-orientation', 'portrait');
+  await expect(previewMedia.locator('img')).toHaveCSS('object-fit', 'contain');
+  await expect(previewMedia.locator('img')).toHaveCSS('object-position', '50% 0%');
+
+  const portraitPickerTile = cardDisclosure.locator(
+    '.studio-cover-pick-tile[aria-pressed="true"] .opening-cover-media'
+  );
+  await portraitPickerTile.scrollIntoViewIfNeeded();
+  await expect(portraitPickerTile).toHaveAttribute('data-orientation', 'portrait');
+  await expect(portraitPickerTile.locator('img')).toHaveCSS('object-fit', 'contain');
+  await expect(portraitPickerTile.locator('img')).toHaveCSS('object-position', '50% 0%');
 });

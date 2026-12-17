@@ -54,6 +54,42 @@
     clip-path: polygon(0 0, 100% 0, calc(100% - 1.3em) 100%, 0 100%);
     text-align: start;
   }
+  :root[data-theme="dark"]
+    .story-ui[data-story-ui-style="pop"]
+    .story-ui-frame:not([data-kind="terminal"], [data-kind="note"])
+    > .story-ui-frame-head,
+  :root
+    [data-preview-theme="dark"]
+    .story-ui[data-story-ui-style="pop"]
+    .story-ui-frame:not([data-kind="terminal"], [data-kind="note"])
+    > .story-ui-frame-head {
+    color: var(--story-ink);
+    background-color: color-mix(in srgb, var(--story-surface) 84%, var(--story-accent) 16%);
+    background-image: linear-gradient(
+      115deg,
+      color-mix(in srgb, var(--story-accent) 18%, var(--story-surface)) 0%,
+      color-mix(in srgb, var(--story-surface) 88%, var(--story-paper)) 100%
+    );
+    border-block-end: 2.5px solid var(--story-accent);
+    box-shadow: inset 4px 0 0 var(--story-accent);
+  }
+  :root
+    [data-preview-theme="light"]
+    .story-ui[data-story-ui-style="pop"]
+    .story-ui-frame:not([data-kind="terminal"], [data-kind="note"])
+    > .story-ui-frame-head {
+    color: var(--story-paper);
+    background: var(--story-ink);
+    border-block-end: 0;
+    box-shadow: none;
+  }
+  :root[data-theme="dark"] .story-ui[data-story-ui-style="pop"],
+  :root [data-preview-theme="dark"] .story-ui[data-story-ui-style="pop"] {
+    border-color: color-mix(in srgb, var(--story-border) 72%, var(--story-ink) 28%);
+  }
+  :root [data-preview-theme="light"] .story-ui[data-story-ui-style="pop"] {
+    border-color: var(--story-ink);
+  }
   .story-ui[data-story-ui-style="pop"]
     .story-ui-frame[data-kind]:not([data-kind="terminal"])
     > .story-ui-frame-head
@@ -197,6 +233,13 @@
     border: 2.5px solid var(--story-ink);
     border-radius: 0;
     box-shadow: 4px 4px 0 var(--story-tone);
+  }
+  :root[data-theme="dark"] .story-ui[data-story-ui-style="pop"] .story-ui-notice,
+  :root [data-preview-theme="dark"] .story-ui[data-story-ui-style="pop"] .story-ui-notice {
+    border-color: color-mix(in srgb, var(--story-border) 72%, var(--story-ink) 28%);
+  }
+  :root [data-preview-theme="light"] .story-ui[data-story-ui-style="pop"] .story-ui-notice {
+    border-color: var(--story-ink);
   }
   .story-ui[data-story-ui-style="pop"] .story-ui-notice-title {
     font-style: italic;

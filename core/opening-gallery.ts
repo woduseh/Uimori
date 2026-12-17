@@ -169,6 +169,15 @@ export function pickRandomOpeningId(
   return source[index]!.id;
 }
 
+export function isPortraitCoverDimensions(naturalWidth: number, naturalHeight: number): boolean {
+  return (
+    Number.isFinite(naturalWidth) &&
+    Number.isFinite(naturalHeight) &&
+    naturalWidth > 0 &&
+    naturalHeight > naturalWidth * 1.1
+  );
+}
+
 export function resolveOpeningCoverImage(
   work: Pick<NativeWork, 'images' | 'portraitImageId'> & { visuals?: NativeWork['visuals'] },
   opening: Pick<NativeOpening, 'title' | 'card'>

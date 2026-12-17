@@ -459,11 +459,22 @@ test('VN Stage renders sticky backdrop + 3 fixed-slot cutouts, tracks scroll bea
     `/api/package-image-blobs/${bobCalm.hash}`
   );
 
-  // 3. Stage corner controls: size sm/lg + collapse/expand.
+  // 3. Stage corner controls: clear of center actor on desktop md, size sm/lg + collapse/expand.
+  const desktopControlsBox = await stage.locator('.scene-stage-controls').boundingBox();
+  const desktopCenterActorBox = await stage
+    .locator('.scene-stage-actor[data-slot="1"] img')
+    .boundingBox();
+  expect(desktopControlsBox).not.toBeNull();
+  expect(desktopCenterActorBox).not.toBeNull();
+  expect(desktopControlsBox!.x).toBeGreaterThanOrEqual(
+    desktopCenterActorBox!.x + desktopCenterActorBox!.width * 0.5
+  );
   await stage.getByRole('radio', { name: '소', exact: true }).click();
   await expect(stage).toHaveAttribute('data-size', 'sm');
   await stage.getByRole('radio', { name: '대', exact: true }).click();
   await expect(stage).toHaveAttribute('data-size', 'lg');
+  await stage.getByRole('radio', { name: '중', exact: true }).click();
+  await expect(stage).toHaveAttribute('data-size', 'md');
   await stage.getByRole('button', { name: '무대 접기' }).click();
   await expect(stageDock.locator('.scene-stage-collapsed-bar')).toBeVisible();
   await stageDock.locator('.scene-stage-expand-trigger').click();
@@ -487,12 +498,39 @@ test('VN Stage renders sticky backdrop + 3 fixed-slot cutouts, tracks scroll bea
   await expect(stage).toBeVisible();
   expect(runPostCount).toBe(0);
 
-  // 5. Mobile viewport: stage height stays bounded & zero horizontal overflow.
+  // 5. Mobile viewport: controls move cleanly above stage viewport (0% overlap), captions stay 1-line, bounded height & zero horizontal overflow.
   await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
   await expect(stage).toBeVisible();
   const mobileBox = await stage.boundingBox();
   expect(mobileBox).not.toBeNull();
   expect(mobileBox!.height).toBeLessThan(360);
+  const mobileControlsBox = await stage.locator('.scene-stage-controls').boundingBox();
+  const mobileViewportBox = await stage.locator('.scene-stage-viewport').boundingBox();
+  expect(mobileControlsBox).not.toBeNull();
+  expect(mobileViewportBox).not.toBeNull();
+  expect(mobileControlsBox!.y + mobileControlsBox!.height).toBeLessThanOrEqual(
+    mobileViewportBox!.y + 1
+  );
+  const captionStyle = await stage.locator('.scene-stage-footer').evaluate((footer) => {
+    const loc = footer.querySelector('.scene-stage-location');
+    const spk = footer.querySelector('.scene-stage-speaker');
+    const read = (el: Element | null) =>
+      el
+        ? {
+            whiteSpace: getComputedStyle(el).whiteSpace,
+            textOverflow: getComputedStyle(el).textOverflow,
+            height: Math.round(el.getBoundingClientRect().height),
+          }
+        : null;
+    return { loc: read(loc), spk: read(spk) };
+  });
+  expect(captionStyle.loc ?? captionStyle.spk).not.toBeNull();
+  for (const part of [captionStyle.loc, captionStyle.spk]) {
+    if (!part) continue;
+    expect(part.whiteSpace).toBe('nowrap');
+    expect(part.textOverflow).toBe('ellipsis');
+    expect(part.height).toBeLessThanOrEqual(24);
+  }
   const mobileOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth + 1
   );
@@ -659,6 +697,8 @@ test('Work prose design (stationery/polaroid), native lightbox, reader explicit 
 
   const inlineCut = reader.locator('.inline-beat-cut');
   await expect(inlineCut).toBeVisible();
+  await expect(inlineCut).toHaveAttribute('data-has-focal', 'true');
+  await expect(inlineCut.locator('.inline-beat-cut-img')).toHaveCSS('object-fit', 'cover');
 
   // 2. Click polaroid figure -> opens native <dialog> lightbox and closes cleanly.
   await polaroidFigure.getByTestId('native-figure-trigger').click();
@@ -921,5 +961,132 @@ root = Frame(Column([
     () => document.documentElement.scrollWidth > window.innerWidth + 1
   );
   expect(darkOverflow).toBe(false);
+  expect(pageErrors).toEqual([]);
+});
+
+test('InlineBeatCut preserves full portrait and landscape aspect ratios with object-fit contain and lightbox zoom', async ({
+  page,
+  request,
+}) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  const tallPortrait = await uploadSvgPng(
+    request,
+    cutoutSvg('#5b3a3a', '#f7b7c4', '#ffffff', 'smile')
+  );
+  const widePortrait = await uploadSvgPng(request, cgSvg('#3a5068', '#f2d0a7', 'WIDE CUT'));
+
+  const work = createEmptyNativeWork('roleplay');
+  work.premiseMd = '세로 전신 원화 표정 컷과 가로 컷의 자연 비율 보존 테스트.';
+  work.presentation = {
+    reader: {
+      figure: { style: 'polaroid', defaultScale: 'md' },
+    },
+  };
+  work.images = [
+    {
+      id: 'hinano_sleep',
+      title: '히나노 잠옷 미소',
+      description: '전신 세로 원화',
+      blobHash: tallPortrait.hash,
+      mime: tallPortrait.mime,
+      allowedUse: 'inline',
+    },
+    {
+      id: 'wide_cut',
+      title: '가로 컷',
+      description: '가로 비율 컷',
+      blobHash: widePortrait.hash,
+      mime: widePortrait.mime,
+      allowedUse: 'inline',
+    },
+  ];
+  work.openings = [
+    {
+      id: 'op-cuts',
+      title: '표정 컷 검증',
+      textMd: [
+        '아침 햇살이 커튼 사이로 번졌다.',
+        '',
+        '{{img::hinano_sleep}}',
+        '',
+        '{{img::wide_cut}}',
+      ].join('\n'),
+    },
+  ];
+  work.visuals = {
+    defaultDensity: 'expressive',
+    assets: {
+      hinano_sleep: { role: 'cutout', aliases: ['hinano_sleep'], alt: '히나노 잠옷 미소' },
+      wide_cut: { role: 'portrait', aliases: ['wide_cut'], alt: '가로 컷' },
+    },
+  };
+
+  const { created } = await startNativeChat(
+    request,
+    work,
+    `표정 컷 자연 비율 테스트 ${Date.now()}`
+  );
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await createAndOpenChat(request, page, created.id, 'op-cuts', '표정 컷 세션');
+
+  const cuts = page.locator('section.reader .inline-beat-cut.is-block');
+  await expect(cuts).toHaveCount(2);
+
+  const portraitCut = cuts.nth(0);
+  const portraitImg = portraitCut.locator('.inline-beat-cut-img');
+  await expect(portraitImg).toHaveCSS('object-fit', 'contain');
+  await expect
+    .poll(() =>
+      portraitImg.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)
+    )
+    .toBe(true);
+  const portraitMetrics = await portraitImg.evaluate((img: HTMLImageElement) => {
+    const rect = img.getBoundingClientRect();
+    return {
+      naturalRatio: img.naturalWidth / img.naturalHeight,
+      renderedRatio: rect.width / rect.height,
+      renderedHeight: Math.round(rect.height),
+    };
+  });
+  expect(Math.abs(portraitMetrics.renderedRatio - portraitMetrics.naturalRatio)).toBeLessThan(0.03);
+  expect(portraitMetrics.renderedHeight).toBeGreaterThan(260);
+  expect(portraitMetrics.renderedHeight).toBeLessThanOrEqual(362);
+
+  // Scale control switches sm / lg heights smoothly while preserving contain ratio.
+  await page.locator('.visual-quick-menu > summary').click();
+  const visualMenu = page.getByTestId('visual-quick-controls');
+  await visualMenu.getByRole('radio', { name: '작게' }).click();
+  await expect
+    .poll(async () => Math.round((await portraitImg.boundingBox())!.height))
+    .toBeLessThanOrEqual(242);
+  await visualMenu.getByRole('radio', { name: '크게' }).click();
+  await expect
+    .poll(async () => Math.round((await portraitImg.boundingBox())!.height))
+    .toBeGreaterThan(360);
+  await page.keyboard.press('Escape');
+
+  // Landscape cut also preserves its natural ratio cleanly.
+  const wideImg = cuts.nth(1).locator('.inline-beat-cut-img');
+  await wideImg.scrollIntoViewIfNeeded();
+  await expect(wideImg).toHaveCSS('object-fit', 'contain');
+  const wideMetrics = await wideImg.evaluate((img: HTMLImageElement) => {
+    const rect = img.getBoundingClientRect();
+    return {
+      naturalRatio: img.naturalWidth / img.naturalHeight,
+      renderedRatio: rect.width / rect.height,
+    };
+  });
+  expect(Math.abs(wideMetrics.renderedRatio - wideMetrics.naturalRatio)).toBeLessThan(0.03);
+
+  // Clicking inline cut still opens native <dialog> lightbox.
+  await portraitCut.getByTestId('inline-beat-cut-trigger').click();
+  const lightbox = page.locator('dialog[data-testid="visual-lightbox"][open]');
+  await expect(lightbox).toBeVisible();
+  await lightbox.getByTestId('visual-lightbox-close').click();
+  await expect(lightbox).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });

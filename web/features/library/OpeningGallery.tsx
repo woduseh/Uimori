@@ -22,6 +22,7 @@ import { Badge } from '../../ui/Badge.js';
 import { Chip } from '../../ui/Chip.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { CastIcon, CheckIcon, FavoriteIcon, MapPinIcon } from '../../ui/ui-icons.js';
+import { OpeningCoverMedia } from './OpeningCoverMedia.js';
 import { RisuStartPreview } from './RisuStartPreview.js';
 import './package-start-picker.css';
 import './opening-gallery.css';
@@ -332,7 +333,7 @@ export function OpeningGallery({
             >
               <div className="opening-gallery-cover">
                 {cover ? (
-                  <img src={cover.thumbnailUrl} alt={cover.alt} loading="lazy" />
+                  <OpeningCoverMedia src={cover.thumbnailUrl} alt={cover.alt} />
                 ) : (
                   <div className="opening-gallery-typo-cover" aria-hidden="true">
                     {opening.card?.group && (

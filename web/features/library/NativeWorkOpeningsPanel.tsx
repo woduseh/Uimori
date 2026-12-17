@@ -23,6 +23,7 @@ import { Prose } from '../reader/Prose.js';
 import { SceneStage, type SceneStageActorInput } from '../reader/visuals/SceneStage.js';
 import '../reader/visuals/reader-visuals.css';
 import { NativeOpeningCardFields } from './NativeOpeningCardFields.js';
+import { OpeningCoverMedia } from './OpeningCoverMedia.js';
 import { OpeningGallery } from './OpeningGallery.js';
 import { VISUAL_ATMOSPHERE_LABELS, VISUAL_PRESET_MODE_LABELS } from './visual-labels.js';
 
@@ -429,7 +430,7 @@ export function NativeWorkOpeningsPanel({
                 >
                   <span className="studio-opening-thumb" aria-hidden="true">
                     {cover ? (
-                      <img src={cover.thumbnailUrl} alt="" loading="lazy" />
+                      <OpeningCoverMedia src={cover.thumbnailUrl} alt="" />
                     ) : (
                       <PromptIcon size={14} />
                     )}

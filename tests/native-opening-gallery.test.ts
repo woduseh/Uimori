@@ -27,6 +27,7 @@ import {
   filterGalleryOpenings,
   hasOpeningGalleryCards,
   initialGalleryLanguage,
+  isPortraitCoverDimensions,
   pickOpeningForLanguage,
   pickRandomOpeningId,
   resolveOpeningCoverImage,
@@ -412,6 +413,18 @@ describe('Opening Gallery pure selection, filtering, and cover fallback logic', 
         card: { summary: '{{img::cg_morning}}' },
       })
     ).toBeNull();
+  });
+
+  test('detects portrait cover dimensions strictly above 1.1 aspect threshold', () => {
+    expect(isPortraitCoverDimensions(512, 748)).toBe(true);
+    expect(isPortraitCoverDimensions(1248, 1824)).toBe(true);
+    expect(isPortraitCoverDimensions(100, 111)).toBe(true);
+    expect(isPortraitCoverDimensions(100, 110)).toBe(false);
+    expect(isPortraitCoverDimensions(512, 512)).toBe(false);
+    expect(isPortraitCoverDimensions(1280, 731)).toBe(false);
+    expect(isPortraitCoverDimensions(512, 292)).toBe(false);
+    expect(isPortraitCoverDimensions(0, 748)).toBe(false);
+    expect(isPortraitCoverDimensions(Number.NaN, 748)).toBe(false);
   });
 });
 
