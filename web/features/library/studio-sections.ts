@@ -348,8 +348,16 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     labelKey: '표현과 UI',
     kinds: ['bot'],
     defaultFor: ['bot'],
-    hasData: (work) => Boolean(work.presentation?.reader || work.presentation?.storyUi),
-    owns: matches(/^\/work\/presentation(\/|$)/u),
+    hasData: (work) =>
+      Boolean(
+        work.presentation?.reader ||
+          work.presentation?.storyUi ||
+          work.visuals?.defaultDensity ||
+          filled(work.visuals?.guideMd)
+      ),
+    owns: matches(
+      /^\/work\/(presentation|visuals\/(defaultDensity|guideMd|variants|expressionAliases|presets))(\/|$)/u
+    ),
     layout: 'canvas',
   },
   {
@@ -360,7 +368,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     defaultFor: ['bot'],
     hasData: (work) => work.images.length > 0,
     count: (work) => work.images.length,
-    owns: matches(/^\/work\/images(\/|$)/u),
+    owns: matches(/^\/work\/(images|visuals\/assets)(\/|$)/u),
     layout: 'list',
   },
 ];

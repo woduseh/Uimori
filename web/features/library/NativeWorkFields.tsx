@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { NarrativeEntity } from '../../../core/narrative-entities.js';
+import type { NarrativeEntity, NarrativeEpistemic } from '../../../core/narrative-entities.js';
 import type { NativeWork } from '../../../core/native-work.js';
 import { PACKAGE_IMAGE_MIMES } from '../../../core/package-images.js';
 import { NATIVE_WORK_FORMAT } from '../../../core/product.js';
@@ -162,6 +162,7 @@ export function NativeWorkFields({
   saved,
   value,
   entities,
+  epistemics = [],
   narrativeCount,
   folder,
   disabled,
@@ -171,6 +172,7 @@ export function NativeWorkFields({
   saved: { id: string; revision: number } | null;
   value: NativeWorkContentEditModel;
   entities: readonly NarrativeEntity[];
+  epistemics?: readonly NarrativeEpistemic[];
   narrativeCount?: number;
   folder?: string;
   disabled: boolean;
@@ -489,13 +491,19 @@ export function NativeWorkFields({
       </StudioPanel>
 
       <StudioPanel section="presentation">
-        <NativeWorkPresentationEditor work={work} disabled={disabled} onChangeWork={updateWork} />
+        <NativeWorkPresentationEditor
+          work={work}
+          entities={activeEntities}
+          disabled={disabled}
+          onChangeWork={updateWork}
+        />
       </StudioPanel>
 
       <StudioPanel section="assets">
         <NativeWorkAssetsPanel
           work={work}
           entities={entities}
+          epistemics={epistemics}
           disabled={disabled}
           onChangeWork={updateWork}
         />

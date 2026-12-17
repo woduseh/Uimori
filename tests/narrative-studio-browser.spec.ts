@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import sharp from 'sharp';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { NATIVE_WORK_FORMAT, type Content, type Library } from '../core/product.js';
 import type { Chat, ChatDetail } from '../core/types.js';
@@ -1082,4 +1083,321 @@ test('NARRUI08 native work studio editorial redesign: mobile switchers, live pre
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
   );
   expect(mobileOverflow).toBe(false);
+});
+
+async function uploadStudioTestPng(
+  request: APIRequestContext,
+  svg: string
+): Promise<{ hash: string; mime: 'image/png' }> {
+  const png = await sharp(Buffer.from(svg)).png().toBuffer();
+  return apiJson<{ hash: string; mime: 'image/png' }>(request, 'POST', '/api/package-image-blobs', {
+    base64: png.toString('base64'),
+  });
+}
+
+test('NARRUI09 studio native visuals editor: prose/stage/figure live preview, asset role & meta, opening visual preset save and reload round-trip', async ({
+  page,
+  request,
+}) => {
+  const title = `비주얼 스튜디오 검증 ${Date.now()}`;
+  const bgBlob = await uploadStudioTestPng(
+    request,
+    '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#2d3b55"/><rect x="48" y="48" width="160" height="140" fill="#e9d8b4" opacity="0.35"/></svg>'
+  );
+  const actorBlob = await uploadStudioTestPng(
+    request,
+    '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="460"><circle cx="150" cy="110" r="46" fill="#f7e2d0"/><path d="M84 210 Q150 170 216 210 L236 460 L64 460 Z" fill="#3a4c6e"/></svg>'
+  );
+  const cgBlob = await uploadStudioTestPng(
+    request,
+    '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#4f3b47"/><circle cx="300" cy="190" r="88" fill="#f4d7a4"/></svg>'
+  );
+
+  const work = createEmptyNativeWork('novel');
+  work.premiseMd = '비 오는 밤, 오래된 서점에서 펼쳐지는 비주얼 연출 검증.';
+  work.worldMd = '항구 도시의 작은 헌책방.';
+  work.images = [
+    {
+      id: 'bg_bookshop',
+      title: '비 오는 서점 배경',
+      description: '창밖으로 빗줄기가 흐르는 서점 실내',
+      blobHash: bgBlob.hash,
+      mime: bgBlob.mime,
+      allowedUse: 'both',
+    },
+    {
+      id: 'seoha_smile',
+      title: '서하 기본 표정',
+      description: '온화하게 웃는 점주',
+      blobHash: actorBlob.hash,
+      mime: actorBlob.mime,
+      allowedUse: 'both',
+    },
+    {
+      id: 'cg_rain_letter',
+      title: '비 오는 날의 편지',
+      description: '빗방울이 번진 편지 이벤트 CG',
+      blobHash: cgBlob.hash,
+      mime: cgBlob.mime,
+      allowedUse: 'both',
+    },
+  ];
+  work.openings = [
+    {
+      id: 'op-1',
+      title: '비 오는 저녁의 손님',
+      textMd: '유리문에 매달린 황동 종이 잔잔히 울렸다.',
+    },
+    {
+      id: 'op-2',
+      title: '서가 뒤의 메모',
+      textMd: '오래된 시집 사이에서 접힌 쪽지가 떨어졌다.',
+    },
+  ];
+  const created = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title,
+    description: work.premiseMd,
+    work,
+  });
+
+  const seoha = await apiJson<{ entity: { id: string; name: string } }>(
+    request,
+    'POST',
+    `/api/content/${created.id}/narrative-entities`,
+    {
+      slug: 'seoha',
+      kind: 'character',
+      name: '서하',
+      aliases: [],
+      summaryMd: '서점 점주',
+      sceneBriefMd: '',
+      canonDetailMd: '',
+      voiceProfile: {},
+      projection: {},
+    }
+  );
+  const epistemic = await apiJson<{ epistemic: { id: string; title: string } }>(
+    request,
+    'POST',
+    `/api/content/${created.id}/narrative-epistemics`,
+    {
+      slug: 'secret-letter',
+      subjectEntityId: seoha.entity.id,
+      title: '봉인된 편지의 주인',
+      truthMd: '편지는 십 년 전 서하가 직접 쓴 것이다.',
+      revealConditionMd: '봉인을 뜯을 때',
+      disclosurePolicy: 'strict',
+      defaultRevealed: false,
+    }
+  );
+
+  // Add a visual preset referencing the seeded images and entity
+  const freshContent = await apiJson<Content>(request, 'GET', `/api/content/${created.id}`);
+  expect(freshContent.format).toBe(NATIVE_WORK_FORMAT);
+  if (freshContent.format !== NATIVE_WORK_FORMAT) return;
+  const workWithPreset = {
+    ...freshContent.work,
+    visuals: {
+      presets: {
+        'opening-rain-stage': {
+          mode: 'stage' as const,
+          backdropImageId: 'bg_bookshop',
+          actors: [{ entityId: seoha.entity.id, imageId: 'seoha_smile' }],
+          focusEntityId: seoha.entity.id,
+          atmosphere: 'rain' as const,
+        },
+      },
+    },
+  };
+  await apiJson(request, 'PUT', `/api/content/${freshContent.id}`, {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: freshContent.title,
+    description: freshContent.description,
+    expectedRevision: freshContent.revision,
+    work: workWithPreset,
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+
+  const studio = page.locator('.editor-studio');
+  await expect(studio).toBeVisible();
+
+  // 1. Tab 5 (표현과 UI): visual density, prose design, figure & stage defaults, visual guide + live preview sync
+  await selectEditorSection(studio, '표현과 UI');
+  const presPreview = studio.getByTestId('presentation-live-preview');
+  const themeStage = presPreview.locator('.studio-theme-stage');
+  await expect(presPreview).toBeVisible();
+
+  await studio
+    .getByTestId('studio-default-visual-density')
+    .getByRole('radio', { name: 'VN 무대', exact: true })
+    .click();
+  await expect(themeStage).toHaveAttribute('data-preview-density', 'vn');
+  const previewStage = presPreview.getByTestId('presentation-preview-stage');
+  await expect(previewStage).toBeVisible();
+
+  await studio.getByLabel('표면 질감', { exact: true }).selectOption('stationery');
+  await studio.getByLabel('서체', { exact: true }).selectOption('editorial');
+  await studio.getByLabel('프레임', { exact: true }).selectOption('letter');
+  await studio.getByLabel('대사 강조', { exact: true }).selectOption('accent');
+  await studio.getByLabel('장면 구분선', { exact: true }).selectOption('camellia');
+  await studio.getByRole('switch', { name: '첫 글자 장식', exact: true }).click();
+
+  await expect(themeStage).toHaveAttribute('data-work-surface', 'stationery');
+  await expect(themeStage).toHaveAttribute('data-work-typeface', 'editorial');
+  await expect(themeStage).toHaveAttribute('data-work-frame', 'letter');
+  await expect(themeStage).toHaveAttribute('data-work-dialogue', 'accent');
+  await expect(themeStage).toHaveAttribute('data-work-divider', 'camellia');
+  await expect(themeStage).toHaveAttribute('data-work-dropcap', 'true');
+
+  await studio.getByLabel('삽화 액자', { exact: true }).selectOption('polaroid');
+  await studio.getByLabel('삽화 기본 크기', { exact: true }).selectOption('lg');
+  await studio.getByLabel('무대 비율', { exact: true }).selectOption('wide');
+  await studio.getByLabel('스탠딩 구도', { exact: true }).selectOption('bust');
+  await studio.getByLabel('무대 분위기', { exact: true }).selectOption('dusk');
+
+  const previewFigure = presPreview.getByTestId('presentation-preview-figure');
+  await expect(previewFigure).toHaveAttribute('data-frame', 'polaroid');
+  await expect(previewFigure).toHaveAttribute('data-scale', 'lg');
+  await expect(previewStage).toHaveAttribute('data-aspect', 'wide');
+  await expect(previewStage).toHaveAttribute('data-framing', 'bust');
+  await expect(previewStage).toHaveAttribute('data-atmosphere', 'dusk');
+
+  // Verify dark/light preview theme switch
+  await presPreview.getByRole('radio', { name: '다크', exact: true }).click();
+  await expect(themeStage).toHaveAttribute('data-preview-theme', 'dark');
+  await presPreview.getByRole('radio', { name: '라이트', exact: true }).click();
+  await expect(themeStage).toHaveAttribute('data-preview-theme', 'light');
+
+  const visualGuideDetails = studio.getByTestId('visual-guide-disclosure');
+  await visualGuideDetails.locator('> summary').click();
+  await visualGuideDetails
+    .getByLabel('비주얼 연출 지침', { exact: true })
+    .fill('표정이 크게 바뀔 때만 {{img::...}} 한 줄을 사용하세요.');
+
+  // 2. Tab 6 (에셋): role filter chips, role badge, inspector visual meta & visibility
+  await selectEditorSection(studio, '에셋');
+  const roleFilterBar = studio.getByTestId('asset-role-filter');
+  await expect(roleFilterBar).toBeVisible();
+  await expect(roleFilterBar).toContainText('배경');
+  await expect(roleFilterBar).toContainText('CG');
+
+  const seohaTile = studio.locator('.studio-asset-tile[data-asset-id="seoha_smile"]');
+  await seohaTile.click();
+  const inspector = studio.getByTestId('native-asset-inspector');
+  await expect(inspector.getByLabel('에셋 역할', { exact: true })).toHaveValue('');
+  await inspector.getByLabel('에셋 역할', { exact: true }).selectOption('cutout');
+  await inspector.getByLabel('에셋 사용 방식', { exact: true }).selectOption('cue');
+  await expect(seohaTile.locator('.studio-asset-role-tag')).toHaveText('스탠딩');
+  await expect(seohaTile.locator('.studio-asset-role-tag')).toHaveAttribute(
+    'data-explicit-role',
+    'true'
+  );
+
+  const assetAdvanced = inspector.getByTestId('asset-visual-advanced');
+  await assetAdvanced.locator('> summary').click();
+  await assetAdvanced.getByLabel('인물 연결', { exact: true }).selectOption(seoha.entity.id);
+  await assetAdvanced.getByLabel('의상 ID', { exact: true }).fill('apron');
+  await assetAdvanced.getByLabel('표정', { exact: true }).fill('smile');
+  await assetAdvanced.getByLabel('대체 텍스트', { exact: true }).fill('앞치마를 두른 서하');
+  await assetAdvanced.getByLabel('에셋 공개 조건', { exact: true }).selectOption('requires-secret');
+  await expect(assetAdvanced.getByLabel('에셋 연동 비밀', { exact: true })).toHaveValue(
+    epistemic.epistemic.id
+  );
+
+  // Filter by 스탠딩 chip -> only seoha_smile shown, then restore 전체
+  await roleFilterBar.getByRole('button', { name: /^스탠딩/ }).click();
+  await expect(studio.locator('.studio-asset-tile')).toHaveCount(1);
+  await roleFilterBar.getByRole('button', { name: /^전체/ }).click();
+  await expect(studio.locator('.studio-asset-tile')).toHaveCount(3);
+
+  // 3. Tab 3 (첫 장면): select visualPresetId and verify preset summary + mini stage preview
+  await selectEditorSection(studio, '첫 장면');
+  const presetSection = studio.getByTestId('opening-visual-preset-section');
+  await expect(presetSection).toBeVisible();
+  await presetSection.getByLabel('시각 프리셋', { exact: true }).selectOption('opening-rain-stage');
+  const presetPreview = presetSection.getByTestId('opening-visual-preset-preview');
+  await expect(presetPreview).toBeVisible();
+  await expect(presetPreview.getByTestId('story-ui-stage')).toBeVisible();
+  await expect(presetPreview).toContainText('VN 무대, 비');
+  await expect(presetPreview).toContainText('비 오는 서점 배경');
+  await expect(presetPreview).toContainText('서하 (초점)');
+
+  // 4. Save and verify persisted payload + reload round-trip
+  const saveResPromise = page.waitForResponse(
+    (r) => r.url().endsWith('/api/resources/save') && r.request().method() === 'POST'
+  );
+  await studio.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+  const saveRes = await saveResPromise;
+  expect(saveRes.status()).toBe(200);
+
+  const savedAfter = await apiJson<Content>(request, 'GET', `/api/content/${created.id}`);
+  expect(savedAfter.format).toBe(NATIVE_WORK_FORMAT);
+  if (savedAfter.format === NATIVE_WORK_FORMAT) {
+    expect(savedAfter.work.visuals?.defaultDensity).toBe('vn');
+    expect(savedAfter.work.visuals?.guideMd).toBe(
+      '표정이 크게 바뀔 때만 {{img::...}} 한 줄을 사용하세요.'
+    );
+    expect(savedAfter.work.presentation?.reader?.prose).toEqual({
+      surface: 'stationery',
+      typeface: 'editorial',
+      frame: 'letter',
+      dialogue: 'accent',
+      divider: 'camellia',
+      dropCap: true,
+    });
+    expect(savedAfter.work.presentation?.reader?.figure).toEqual({
+      style: 'polaroid',
+      defaultScale: 'lg',
+    });
+    expect(savedAfter.work.presentation?.reader?.stage).toEqual({
+      aspect: 'wide',
+      framing: 'bust',
+      atmosphere: 'dusk',
+    });
+    expect(savedAfter.work.visuals?.assets?.seoha_smile).toEqual({
+      role: 'cutout',
+      use: 'cue',
+      entityId: seoha.entity.id,
+      outfitId: 'apron',
+      expression: 'smile',
+      alt: '앞치마를 두른 서하',
+      visibility: { kind: 'requires-secret', secretId: epistemic.epistemic.id },
+    });
+    expect(savedAfter.work.openings[0]?.visualPresetId).toBe('opening-rain-stage');
+  }
+
+  // Reload page, reopen work, and verify all controls rehydrate cleanly
+  await page.reload();
+  const libraryAfter = page.getByTestId('library-panel');
+  await libraryAfter.getByLabel('서재 검색', { exact: true }).fill(title);
+  await libraryAfter.locator('.library-open-content', { hasText: title }).first().click();
+  await expect(studio).toBeVisible();
+
+  await selectEditorSection(studio, '표현과 UI');
+  await expect(studio.getByLabel('표면 질감', { exact: true })).toHaveValue('stationery');
+  await expect(studio.getByLabel('삽화 액자', { exact: true })).toHaveValue('polaroid');
+  await expect(studio.getByLabel('무대 분위기', { exact: true })).toHaveValue('dusk');
+  await expect(
+    studio.getByTestId('presentation-live-preview').locator('.studio-theme-stage')
+  ).toHaveAttribute('data-work-surface', 'stationery');
+
+  await selectEditorSection(studio, '에셋');
+  await studio.locator('.studio-asset-tile[data-asset-id="seoha_smile"]').click();
+  await expect(
+    studio.getByTestId('native-asset-inspector').getByLabel('에셋 역할', { exact: true })
+  ).toHaveValue('cutout');
+
+  await selectEditorSection(studio, '첫 장면');
+  await expect(
+    studio.getByTestId('opening-visual-preset-section').getByLabel('시각 프리셋', { exact: true })
+  ).toHaveValue('opening-rain-stage');
+  await expect(studio.getByTestId('opening-visual-preset-preview')).toBeVisible();
 });
