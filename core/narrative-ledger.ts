@@ -367,11 +367,6 @@ export function replayNarrativeLedger(
   let appliedEventCount = 0;
 
   for (const event of activeEvents) {
-    if (event.status === 'proposed') {
-      proposedEvents.push(event);
-      continue;
-    }
-
     const sourceEditedAfterEvent =
       event.sourceId !== null &&
       event.sourceHash !== null &&
@@ -380,6 +375,11 @@ export function replayNarrativeLedger(
 
     if (sourceEditedAfterEvent) {
       staleAuthorEventIds.push(event.id);
+    }
+
+    if (event.status === 'proposed') {
+      proposedEvents.push(event);
+      continue;
     }
 
     if (event.supersedesEventId && !seenConfirmedIds.has(event.supersedesEventId)) {

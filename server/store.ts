@@ -24,7 +24,7 @@ import { AppError } from './app-errors.js';
 import { chatGenerationDefaults } from './chat/chat-generation-defaults.js';
 import { deferredChatTitles } from './chat/chat-title.js';
 import { ChatOrganizationStore } from './chat/chat-organization.js';
-import { SourceStore } from './chat/source-store.js';
+import { type SourceHistoryMeta, SourceStore } from './chat/source-store.js';
 import type { Controls } from './controls.js';
 import { deleteExternalBlobs } from './db/blob-store.js';
 import { databaseSchemaVersion, initializeDatabaseSchema } from './db/database-schema.js';
@@ -500,6 +500,9 @@ export class Store {
 
   history(head: string | null): RunSnapshot['history'] {
     return this.sources.history(head);
+  }
+  historyMeta(head: string | null): SourceHistoryMeta[] {
+    return this.sources.historyMeta(head);
   }
   sourceMetadata(id: string): Pick<Source, 'id' | 'chatId' | 'runId' | 'hash'> {
     return this.sources.metadata(id);

@@ -6,6 +6,12 @@ import type { Source, Store } from '../store.js';
 import { editSource } from './source-editing.js';
 
 const SOURCE_HASH_PATTERN = /^[a-f0-9]{64}$/u;
+
+export type SourceHistoryMeta = {
+  revision: string;
+  parentRevision: string | null;
+  contentHash: string;
+};
 type Row = Record<string, any>;
 type SourceRow = {
   id: string;
@@ -129,6 +135,54 @@ export class SourceStore {
         ...(source.editedHash !== null && source.editedHash !== source.hash
           ? { contentHash: source.editedHash }
           : {}),
+      });
+    }
+    return history;
+  }
+  historyMeta(head: string | null): SourceHistoryMeta[] {
+    if (!head) return [];
+    const rows = this.store
+      .stmt(`WITH RECURSIVE chain(id, depth, path, cycle) AS (
+        SELECT CAST(? AS TEXT), 0, char(31) || ? || char(31), 0
+        UNION ALL
+        SELECT s.parent_revision, c.depth + 1, c.path || s.parent_revision || char(31),
+          CASE WHEN instr(c.path, char(31) || s.parent_revision || char(31)) > 0 THEN 1 ELSE 0 END
+        FROM chain c
+        JOIN sources s ON s.id = c.id
+        JOIN runs r ON r.id = s.run_id
+        WHERE c.cycle = 0 AND s.parent_revision IS NOT NULL
+      )
+      SELECT c.cycle,
+        s.id,
+        s.chat_id AS chatId,
+        s.parent_revision AS parentRevision,
+        s.hash,
+        (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1) AS editedHash
+      FROM chain c
+      LEFT JOIN sources s ON s.id = c.id AND EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id)
+      ORDER BY c.depth DESC`)
+      .all(head, head) as {
+      cycle: number;
+      id: string | null;
+      chatId: string | null;
+      parentRevision: string | null;
+      hash: string | null;
+      editedHash: string | null;
+    }[];
+    const history: SourceHistoryMeta[] = [];
+    for (const source of rows) {
+      if (source.cycle) throw new HttpError(400, 'Source ancestry cycle');
+      if (!source.id) throw new HttpError(404, 'Source not found');
+      if (!source.chatId || !source.hash || !SOURCE_HASH_PATTERN.test(source.hash)) {
+        throw new Error('SOURCE_IDENTITY_INVALID');
+      }
+      if (source.editedHash !== null && !SOURCE_HASH_PATTERN.test(source.editedHash)) {
+        throw new Error('SOURCE_IDENTITY_INVALID');
+      }
+      history.push({
+        revision: source.id,
+        parentRevision: source.parentRevision,
+        contentHash: source.editedHash ?? source.hash,
       });
     }
     return history;

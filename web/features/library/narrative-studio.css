@@ -602,7 +602,113 @@
   color: var(--muted);
 }
 
+.graph-conflict-banner {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface-subtle);
+  min-width: 0;
+}
+
+.graph-conflict-head {
+  display: grid;
+  gap: 6px;
+}
+
+.graph-conflict-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.graph-conflict-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+}
+
+.graph-conflict-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.graph-conflict-field {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  min-width: 0;
+}
+
+.graph-conflict-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.graph-conflict-field-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.graph-conflict-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.graph-conflict-pane {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.graph-conflict-pane[data-selected="true"] {
+  border-color: var(--accent);
+}
+
+.graph-conflict-pane-label {
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+}
+
+.graph-conflict-pane-text {
+  margin: 0;
+  font-family: inherit;
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.graph-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (max-width: 760px) {
+  .graph-conflict-compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .native-control-choice-row {
     grid-template-columns: minmax(0, 1fr);
   }

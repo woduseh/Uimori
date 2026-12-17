@@ -30,7 +30,6 @@ import {
   type SceneVisibilityOverride,
   type TurnDirection,
 } from '../../core/narrative-ledger.js';
-import { sha256Hex } from '../../core/sha256.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { independentTextMedia } from '../chat/chat-media.js';
@@ -86,6 +85,7 @@ export type UpdateLedgerEventInput = {
   op?: NarrativeLedgerOp;
   status?: NarrativeLedgerStatus;
   payload?: unknown;
+  forceConfirmStale?: boolean;
 };
 
 export type UpdateTurnFrameInput = {
@@ -466,14 +466,11 @@ export class NarrativeLedgerStore {
             cleaned = rest;
           }
           if (cleaned.timeAnchor) {
-            const history = this.store.history(chat.headRevision);
+            const history = this.store.historyMeta(chat.headRevision);
             const anchorScene = history.find(
               (entry) => entry.revision === cleaned.timeAnchor!.sourceId
             );
-            const actualHash = anchorScene
-              ? (anchorScene.contentHash ?? sha256Hex(anchorScene.text))
-              : null;
-            if (!anchorScene || actualHash !== cleaned.timeAnchor.sourceHash) {
+            if (!anchorScene || anchorScene.contentHash !== cleaned.timeAnchor.sourceHash) {
               throw new AppError(409, 'NARRATIVE_TIME_ANCHOR_STALE');
             }
           }
@@ -556,8 +553,14 @@ export class NarrativeLedgerStore {
     this.store.event(chatId, 'narrative.frame.updated', chatId);
   }
 
-  listAncestryEvents(chatId: string, headRevision: string | null): NarrativeLedgerEvent[] {
-    const ancestryIds = this.store.history(headRevision).map((source) => source.revision);
+  listAncestryEvents(
+    chatId: string,
+    headRevision: string | null,
+    precomputedAncestryIds?: readonly string[]
+  ): NarrativeLedgerEvent[] {
+    const ancestryIds =
+      precomputedAncestryIds ??
+      this.store.historyMeta(headRevision).map((source) => source.revision);
     const indexBySource = new Map(ancestryIds.map((id, idx) => [id, idx]));
     const rows = this.db
       .prepare(
@@ -619,15 +622,16 @@ export class NarrativeLedgerStore {
       }
       if (meta.chatId !== chatId) throw new AppError(404, 'READING_SCENE_NOT_FOUND');
     }
-    const history = this.store.history(head);
-    const ancestry = history.map((source) => ({
+    const historyMeta = this.store.historyMeta(head);
+    const ancestry = historyMeta.map((source) => ({
       revision: source.revision,
-      contentHash: source.contentHash ?? sha256Hex(source.text),
+      contentHash: source.contentHash,
     }));
+    const ancestryIds = historyMeta.map((source) => source.revision);
     const graph = readNarrativeGraph(this.db, chat.botId);
     const bot = this.store.product.stored('content', chat.botId);
     const defaultLocationId = isNativeWorkContent(bot) ? bot.work.defaultLocationId : undefined;
-    const events = this.listAncestryEvents(chatId, head);
+    const events = this.listAncestryEvents(chatId, head, ancestryIds);
     const state = replayNarrativeLedger(
       {
         epistemics: graph.epistemics,
@@ -640,10 +644,12 @@ export class NarrativeLedgerStore {
   }
 
   readAncestryDigest(chatId: string, headRevision: string | null): string {
-    const hasAny = this.db
-      .prepare('SELECT 1 FROM narrative_ledger_events WHERE chat_id=? LIMIT 1')
+    const hasConfirmed = this.db
+      .prepare(
+        "SELECT 1 FROM narrative_ledger_events WHERE chat_id=? AND status='confirmed' LIMIT 1"
+      )
       .get(chatId);
-    if (!hasAny) return '';
+    if (!hasConfirmed) return '';
     return this.readReplayedState(chatId, headRevision).state.digest;
   }
 
@@ -652,8 +658,9 @@ export class NarrativeLedgerStore {
       const chat = this.store.writableChat(chatId);
       const kind = runValidated(() => validateLedgerKind(input.kind));
       const op = runValidated(() => validateLedgerOp(input.op));
-      const status = runValidated(() => validateLedgerStatus(input.status ?? 'confirmed'));
       const origin = runValidated(() => validateLedgerOrigin(input.origin ?? 'author'));
+      const defaultStatus: NarrativeLedgerStatus = origin === 'mcp' ? 'proposed' : 'confirmed';
+      const status = runValidated(() => validateLedgerStatus(input.status ?? defaultStatus));
       const validatedPayload = runValidated(() => validateLedgerPayload(kind, op, input.payload));
       const payload = runValidated(() =>
         validateLedgerPayload(
@@ -713,7 +720,7 @@ export class NarrativeLedgerStore {
           if (sourceId === null) {
             throw new AppError(400, 'NARRATIVE_LEDGER_INVALID');
           }
-          const ancestryIds = new Set(this.store.history(sourceId).map((s) => s.revision));
+          const ancestryIds = new Set(this.store.historyMeta(sourceId).map((s) => s.revision));
           if (!ancestryIds.has(refSourceId)) {
             throw new AppError(400, 'NARRATIVE_LEDGER_INVALID');
           }
@@ -835,10 +842,27 @@ export class NarrativeLedgerStore {
       ) {
         throw new AppError(400, 'NARRATIVE_LEDGER_INVALID');
       }
-      const nextSourceHash =
+      const currentSourceHash =
         existing.sourceId !== null && existing.origin !== 'reanchored'
           ? this.store.sourceMetadata(existing.sourceId).hash
           : existing.sourceHash;
+      const isStale =
+        existing.sourceId !== null &&
+        existing.sourceHash !== null &&
+        existing.origin !== 'reanchored' &&
+        currentSourceHash !== existing.sourceHash;
+      if (
+        existing.status === 'proposed' &&
+        nextStatus === 'confirmed' &&
+        isStale &&
+        !patch.forceConfirmStale
+      ) {
+        throw new AppError(409, 'NARRATIVE_LEDGER_PROPOSAL_STALE');
+      }
+      const nextSourceHash =
+        existing.status === 'proposed' && nextStatus === 'proposed' && isStale
+          ? existing.sourceHash
+          : currentSourceHash;
 
       this.db
         .prepare(
@@ -912,7 +936,11 @@ export class NarrativeLedgerStore {
 
     const mergedDirection = mergeTurnDirections(frameResult.consumedDirection, inlineDirection);
     const hasEvents = Boolean(
-      this.db.prepare('SELECT 1 FROM narrative_ledger_events WHERE chat_id=? LIMIT 1').get(chatId)
+      this.db
+        .prepare(
+          "SELECT 1 FROM narrative_ledger_events WHERE chat_id=? AND status='confirmed' LIMIT 1"
+        )
+        .get(chatId)
     );
 
     if (
@@ -950,12 +978,18 @@ export class NarrativeLedgerStore {
     directChildIds: readonly string[]
   ): number {
     this.store.assertInTransaction();
+    // Proposed events belong strictly to the deleted scene text and must be dropped rather than re-attached to child scenes.
+    this.db
+      .prepare(
+        "DELETE FROM narrative_ledger_events WHERE chat_id = ? AND source_id = ? AND status = 'proposed'"
+      )
+      .run(chatId, deletedSourceId);
     if (!directChildIds.length) return 0;
     const sourceEvents = this.db
       .prepare(
         `SELECT id, kind, op, claim_id, supersedes_event_id, status, payload, created_at
          FROM narrative_ledger_events
-         WHERE chat_id = ? AND source_id = ?
+         WHERE chat_id = ? AND source_id = ? AND status = 'confirmed'
          ORDER BY seq ASC, created_at ASC, id ASC`
       )
       .all(chatId, deletedSourceId) as Row[];

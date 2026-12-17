@@ -12,7 +12,7 @@ import type {
   ReplayedNarrativeState,
   ReplayedThread,
 } from '../../../core/narrative-ledger.js';
-import { callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Badge } from '../../ui/Badge.js';
@@ -290,7 +290,12 @@ export function NarrativeStateTab({
     }
   }
 
-  async function confirmProposed(event: NarrativeLedgerEvent) {
+  const staleEventIdSet = useMemo(
+    () => new Set(state?.staleAuthorEventIds ?? []),
+    [state?.staleAuthorEventIds]
+  );
+
+  async function confirmProposed(event: NarrativeLedgerEvent, forceConfirmStale = false) {
     if (busy) return;
     setBusy(true);
     setActionError(null);
@@ -299,10 +304,14 @@ export function NarrativeStateTab({
         chatId,
         eventId: event.id,
         status: 'confirmed',
+        ...(forceConfirmStale ? { forceConfirmStale: true } : {}),
       });
       await refreshLedger();
       setNotice('제안된 기록을 확정했어요.');
     } catch (caught) {
+      if (caught instanceof ApiError && caught.code === 'NARRATIVE_LEDGER_PROPOSAL_STALE') {
+        await refreshLedger();
+      }
       setActionError(toUiMessage(caught, '제안된 기록을 확정하지 못했어요.'));
     } finally {
       setBusy(false);
@@ -420,39 +429,55 @@ export function NarrativeStateTab({
                 <div className="narrative-section-head">
                   <h3>{`제안된 기록 (${state.proposedEvents.length})`}</h3>
                 </div>
-                {state.proposedEvents.map((ev) => (
-                  <article key={ev.id} className="narrative-ledger-card">
-                    <div className="narrative-ledger-card-head">
-                      <Badge tone="outline">{formatLedgerEventOpLabel(ev)}</Badge>
-                      <Badge tone="info">{'제안'}</Badge>
-                    </div>
-                    <p className="narrative-ledger-card-text">
-                      {ev.payload.kind === 'fact'
-                        ? ev.payload.textMd
-                        : ev.payload.kind === 'thread'
-                          ? `${ev.payload.title}: ${ev.payload.summaryMd}`
-                          : `${epistemicTitleById.get(ev.payload.epistemicId) ?? ev.payload.epistemicId} (${entityNameById.get(ev.payload.holderEntityId) ?? ev.payload.holderEntityId}: ${HOLDER_STATE_LABELS[ev.payload.state]})`}
-                    </p>
-                    <div className="narrative-ledger-card-actions">
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={busy}
-                        onClick={() => void confirmProposed(ev)}
-                      >
-                        {'확정'}
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost"
-                        disabled={busy}
-                        onClick={() => void deleteProposed(ev)}
-                      >
-                        {'삭제'}
-                      </button>
-                    </div>
-                  </article>
-                ))}
+                {state.proposedEvents.map((ev) => {
+                  const isStale = staleEventIdSet.has(ev.id);
+                  return (
+                    <article
+                      key={ev.id}
+                      className="narrative-ledger-card"
+                      data-testid="ledger-proposed-item"
+                      data-stale={isStale ? 'true' : undefined}
+                    >
+                      <div className="narrative-ledger-card-head">
+                        <Badge tone="outline">{formatLedgerEventOpLabel(ev)}</Badge>
+                        <Badge tone="info">{'제안'}</Badge>
+                        {isStale && <Badge tone="warning">{'원문 수정됨'}</Badge>}
+                      </div>
+                      <p className="narrative-ledger-card-text">
+                        {ev.payload.kind === 'fact'
+                          ? ev.payload.textMd
+                          : ev.payload.kind === 'thread'
+                            ? `${ev.payload.title}: ${ev.payload.summaryMd}`
+                            : `${epistemicTitleById.get(ev.payload.epistemicId) ?? ev.payload.epistemicId} (${entityNameById.get(ev.payload.holderEntityId) ?? ev.payload.holderEntityId}: ${HOLDER_STATE_LABELS[ev.payload.state]})`}
+                      </p>
+                      {isStale && (
+                        <p className="narrative-ledger-card-meta">
+                          {
+                            '제안 이후 장면 본문이 수정되었어요. 원문을 확인한 뒤 확정하거나 삭제해 주세요.'
+                          }
+                        </p>
+                      )}
+                      <div className="narrative-ledger-card-actions">
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={busy}
+                          onClick={() => void confirmProposed(ev, isStale)}
+                        >
+                          {isStale ? '원문 확인 후 확정' : '확정'}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost"
+                          disabled={busy}
+                          onClick={() => void deleteProposed(ev)}
+                        >
+                          {'삭제'}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
               </section>
             )}
 

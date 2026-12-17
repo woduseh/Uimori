@@ -240,6 +240,13 @@ export type AppErrorParams = {
   NARRATIVE_EPISTEMIC_SLUG_CONFLICT: undefined;
   NARRATIVE_LEDGER_INVALID: undefined;
   NARRATIVE_LEDGER_EVENT_NOT_FOUND: undefined;
+  NARRATIVE_LEDGER_PROPOSAL_STALE: undefined;
+  NARRATIVE_GRAPH_CONFLICT: {
+    kind: 'entity' | 'relation' | 'epistemic';
+    conflictingFields: string[];
+    latest: Record<string, unknown>;
+    contentRevision: number;
+  };
   NARRATIVE_FRAME_INVALID: undefined;
   NARRATIVE_TIME_ANCHOR_STALE: undefined;
   NATIVE_CREATIVE_PROGRAM_INVALID: undefined;
@@ -498,6 +505,8 @@ const takesParams = {
   NARRATIVE_EPISTEMIC_SLUG_CONFLICT: false,
   NARRATIVE_LEDGER_INVALID: false,
   NARRATIVE_LEDGER_EVENT_NOT_FOUND: false,
+  NARRATIVE_LEDGER_PROPOSAL_STALE: false,
+  NARRATIVE_GRAPH_CONFLICT: true,
   NARRATIVE_FRAME_INVALID: false,
   NARRATIVE_TIME_ANCHOR_STALE: false,
   NATIVE_CREATIVE_PROGRAM_INVALID: false,

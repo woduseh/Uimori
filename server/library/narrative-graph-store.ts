@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual } from 'node:util';
 import {
   contentImages,
   isNativeWorkContent,
@@ -45,10 +46,114 @@ import {
 import { ValidationError } from '../../core/validation-error.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { independentTextMedia } from '../chat/chat-media.js';
+import { encodeUndoModel, parseUndoModel } from '../db/undo-codec.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import type { Store } from '../store.js';
 
 type Row = Record<string, unknown>;
+
+const VOICE_PROFILE_KEYS = [
+  'baselineMd',
+  'interiorityMd',
+  'addressFormsMd',
+  'avoidanceMd',
+] as const;
+
+function nextMonotonicIsoTimestamp(previousUpdatedAt: string | null | undefined): string {
+  const nowMs = Date.now();
+  const prevMs = previousUpdatedAt ? Date.parse(previousUpdatedAt) : Number.NaN;
+  const nextMs = Number.isFinite(prevMs) && nowMs <= prevMs ? prevMs + 1 : nowMs;
+  return new Date(nextMs).toISOString();
+}
+
+function detectFieldConflicts<T extends Record<string, unknown>>(
+  existing: T,
+  next: T,
+  patchedKeys: readonly (keyof T & string)[],
+  concurrent: boolean,
+  baseFields: Partial<T> | undefined
+): string[] {
+  if (!concurrent) return [];
+  const conflicts: string[] = [];
+  for (const key of patchedKeys) {
+    if (isDeepStrictEqual(next[key], existing[key])) continue;
+    if (baseFields && Object.hasOwn(baseFields, key) && baseFields[key] !== undefined) {
+      if (!isDeepStrictEqual(existing[key], baseFields[key])) {
+        conflicts.push(key);
+      }
+    } else {
+      conflicts.push(key);
+    }
+  }
+  return conflicts;
+}
+
+function mergeVoiceProfilePatch(
+  existing: VoiceProfile,
+  incoming: VoiceProfile,
+  base: VoiceProfile | undefined,
+  concurrent: boolean
+): { merged: VoiceProfile; conflicted: boolean } {
+  if (!concurrent) return { merged: incoming, conflicted: false };
+  if (!base) {
+    return {
+      merged: incoming,
+      conflicted: !isDeepStrictEqual(existing, incoming),
+    };
+  }
+  const merged: VoiceProfile = {};
+  let conflicted = false;
+  for (const key of VOICE_PROFILE_KEYS) {
+    const baseVal = base[key] ?? '';
+    const serverVal = existing[key] ?? '';
+    const clientVal = incoming[key] ?? '';
+    if (clientVal === baseVal) {
+      if (serverVal) merged[key] = serverVal;
+    } else if (serverVal === baseVal || serverVal === clientVal) {
+      if (clientVal) merged[key] = clientVal;
+    } else {
+      conflicted = true;
+      if (clientVal) merged[key] = clientVal;
+    }
+  }
+  return { merged, conflicted };
+}
+
+function syncContentUndoAfterWorkPruneInTransaction(
+  db: DatabaseSync,
+  contentId: string,
+  fromRevision: number,
+  toRevision: number,
+  pruneWork: (work: Parameters<typeof pruneNativeWorkEntityId>[0]) => {
+    changed: boolean;
+    work: Parameters<typeof pruneNativeWorkEntityId>[0];
+  }
+): void {
+  const row = db
+    .prepare(
+      "SELECT seq, model FROM resource_undo_entries WHERE kind='content' AND id=? AND saved_revision=? ORDER BY seq DESC LIMIT 1"
+    )
+    .get(contentId, fromRevision) as { seq: number; model: string } | undefined;
+  if (!row) return;
+  let nextModelEncoded = row.model;
+  const parsed = parseUndoModel(row.model);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const candidate = parsed as Record<string, unknown>;
+    if (
+      candidate.format === NATIVE_WORK_FORMAT &&
+      candidate.work &&
+      typeof candidate.work === 'object'
+    ) {
+      const pruned = pruneWork(candidate.work as Parameters<typeof pruneNativeWorkEntityId>[0]);
+      if (pruned.changed) {
+        nextModelEncoded = encodeUndoModel(JSON.stringify({ ...candidate, work: pruned.work }));
+      }
+    }
+  }
+  db.prepare(
+    "UPDATE resource_undo_entries SET saved_revision=?, model=? WHERE kind='content' AND id=? AND seq=?"
+  ).run(toRevision, nextModelEncoded, contentId, row.seq);
+}
 
 function runValidated<T>(fn: () => T): T {
   try {
@@ -618,7 +723,23 @@ export function createEntity(store: Store, contentId: string, input: CreateEntit
   });
 }
 
-export type UpdateEntityInput = Partial<CreateEntityInput>;
+export type UpdateEntityInput = Partial<CreateEntityInput> & {
+  expectedUpdatedAt?: string;
+  baseFields?: Partial<CreateEntityInput>;
+};
+
+const ENTITY_PATCH_FIELDS = [
+  'slug',
+  'kind',
+  'name',
+  'aliases',
+  'summaryMd',
+  'sceneBriefMd',
+  'canonDetailMd',
+  'projection',
+  'sortOrder',
+  'archived',
+] as const;
 
 export function updateEntity(
   store: Store,
@@ -634,7 +755,10 @@ export function updateEntity(
     if (!existingRow) throw new AppError(404, 'NARRATIVE_ENTITY_NOT_FOUND');
     const existing = mapEntityRow(existingRow);
 
-    const next = runValidated(() =>
+    const concurrent =
+      patch.expectedUpdatedAt !== undefined && existing.updatedAt !== patch.expectedUpdatedAt;
+
+    const rawNext = runValidated(() =>
       validateEntityWriteFields({
         slug: patch.slug !== undefined ? patch.slug : existing.slug,
         kind: patch.kind !== undefined ? patch.kind : existing.kind,
@@ -664,6 +788,38 @@ export function updateEntity(
         archived: patch.archived !== undefined ? patch.archived : existing.archived,
       })
     );
+
+    const voiceMerge =
+      patch.voiceProfile !== undefined
+        ? mergeVoiceProfilePatch(
+            existing.voiceProfile,
+            rawNext.voiceProfile,
+            patch.baseFields?.voiceProfile,
+            concurrent
+          )
+        : { merged: existing.voiceProfile, conflicted: false };
+
+    const next = { ...rawNext, voiceProfile: voiceMerge.merged };
+    const patchedKeys = ENTITY_PATCH_FIELDS.filter((key) => patch[key] !== undefined);
+    const conflictingFields = detectFieldConflicts(
+      existing,
+      next,
+      patchedKeys,
+      concurrent,
+      patch.baseFields
+    );
+    if (voiceMerge.conflicted) {
+      conflictingFields.push('voiceProfile');
+    }
+    if (conflictingFields.length > 0) {
+      throw new AppError(409, 'NARRATIVE_GRAPH_CONFLICT', {
+        kind: 'entity',
+        conflictingFields,
+        latest: existing as unknown as Record<string, unknown>,
+        contentRevision: owner.revision,
+      });
+    }
+
     assertProjectionImagesExist(owner, next.projection);
     if (
       next.slug !== existing.slug &&
@@ -673,7 +829,7 @@ export function updateEntity(
     ) {
       throw new AppError(409, 'NARRATIVE_ENTITY_SLUG_CONFLICT');
     }
-    const now = new Date().toISOString();
+    const now = nextMonotonicIsoTimestamp(existing.updatedAt);
     try {
       store.db
         .prepare(
@@ -941,6 +1097,13 @@ export function deleteEntity(store: Store, contentId: string, entityId: string) 
           contentId,
           true
         );
+        syncContentUndoAfterWorkPruneInTransaction(
+          store.db,
+          contentId,
+          owner.revision,
+          saved.revision,
+          (work) => pruneNativeWorkEntityId(work, entityId)
+        );
         contentRevision = saved.revision;
       } else {
         contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
@@ -1021,7 +1184,21 @@ export function createRelation(store: Store, contentId: string, input: CreateRel
   });
 }
 
-export type UpdateRelationInput = Partial<CreateRelationInput>;
+export type UpdateRelationInput = Partial<CreateRelationInput> & {
+  expectedUpdatedAt?: string;
+  baseFields?: Partial<CreateRelationInput>;
+};
+
+const RELATION_PATCH_FIELDS = [
+  'fromEntityId',
+  'toEntityId',
+  'relationKind',
+  'direction',
+  'summaryMd',
+  'voiceHintMd',
+  'visibility',
+  'epistemicId',
+] as const;
 
 export function updateRelation(
   store: Store,
@@ -1030,12 +1207,15 @@ export function updateRelation(
   patch: UpdateRelationInput
 ) {
   return store.transaction(() => {
-    store.product.assertAvailable('content', contentId);
+    const owner = store.product.available('content', contentId);
     const existingRow = store.db
       .prepare('SELECT * FROM narrative_relations WHERE content_id=? AND id=?')
       .get(contentId, relationId) as Row | undefined;
     if (!existingRow) throw new AppError(404, 'NARRATIVE_RELATION_NOT_FOUND');
     const existing = mapRelationRow(existingRow);
+
+    const concurrent =
+      patch.expectedUpdatedAt !== undefined && existing.updatedAt !== patch.expectedUpdatedAt;
 
     const next = runValidated(() =>
       validateRelationWriteFields({
@@ -1055,13 +1235,29 @@ export function updateRelation(
         epistemicId: patch.epistemicId !== undefined ? patch.epistemicId : existing.epistemicId,
       })
     );
+    const patchedKeys = RELATION_PATCH_FIELDS.filter((key) => patch[key] !== undefined);
+    const conflictingFields = detectFieldConflicts(
+      existing,
+      next,
+      patchedKeys,
+      concurrent,
+      patch.baseFields
+    );
+    if (conflictingFields.length > 0) {
+      throw new AppError(409, 'NARRATIVE_GRAPH_CONFLICT', {
+        kind: 'relation',
+        conflictingFields,
+        latest: existing as unknown as Record<string, unknown>,
+        contentRevision: owner.revision,
+      });
+    }
     assertEntityExists(store.db, contentId, next.fromEntityId);
     assertEntityExists(store.db, contentId, next.toEntityId);
     if (next.epistemicId !== null) {
       assertEpistemicExists(store.db, contentId, next.epistemicId);
     }
 
-    const now = new Date().toISOString();
+    const now = nextMonotonicIsoTimestamp(existing.updatedAt);
     store.db
       .prepare(
         `UPDATE narrative_relations SET
@@ -1383,7 +1579,20 @@ export function createEpistemic(store: Store, contentId: string, input: CreateEp
   });
 }
 
-export type UpdateEpistemicInput = Partial<CreateEpistemicInput>;
+export type UpdateEpistemicInput = Partial<CreateEpistemicInput> & {
+  expectedUpdatedAt?: string;
+  baseFields?: Partial<CreateEpistemicInput>;
+};
+
+const EPISTEMIC_PATCH_FIELDS = [
+  'slug',
+  'subjectEntityId',
+  'title',
+  'truthMd',
+  'revealConditionMd',
+  'disclosurePolicy',
+  'defaultRevealed',
+] as const;
 
 export function updateEpistemic(
   store: Store,
@@ -1392,12 +1601,15 @@ export function updateEpistemic(
   patch: UpdateEpistemicInput
 ) {
   return store.transaction(() => {
-    store.product.assertAvailable('content', contentId);
+    const owner = store.product.available('content', contentId);
     const existingRow = store.db
       .prepare('SELECT * FROM narrative_epistemics WHERE content_id=? AND id=?')
       .get(contentId, epistemicId) as Row | undefined;
     if (!existingRow) throw new AppError(404, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
     const existing = mapEpistemicRow(existingRow, []);
+
+    const concurrent =
+      patch.expectedUpdatedAt !== undefined && existing.updatedAt !== patch.expectedUpdatedAt;
 
     const next = runValidated(() =>
       validateEpistemicWriteFields({
@@ -1421,6 +1633,23 @@ export function updateEpistemic(
           patch.defaultRevealed !== undefined ? patch.defaultRevealed : existing.defaultRevealed,
       })
     );
+    const patchedKeys = EPISTEMIC_PATCH_FIELDS.filter((key) => patch[key] !== undefined);
+    const conflictingFields = detectFieldConflicts(
+      existing,
+      next,
+      patchedKeys,
+      concurrent,
+      patch.baseFields
+    );
+    if (conflictingFields.length > 0) {
+      const latestEpistemic = readEpistemicWithHolders(store.db, contentId, epistemicId)!;
+      throw new AppError(409, 'NARRATIVE_GRAPH_CONFLICT', {
+        kind: 'epistemic',
+        conflictingFields,
+        latest: latestEpistemic as unknown as Record<string, unknown>,
+        contentRevision: owner.revision,
+      });
+    }
     if (next.subjectEntityId !== null) {
       assertEntityExists(store.db, contentId, next.subjectEntityId);
     }
@@ -1432,7 +1661,7 @@ export function updateEpistemic(
     ) {
       throw new AppError(409, 'NARRATIVE_EPISTEMIC_SLUG_CONFLICT');
     }
-    const now = new Date().toISOString();
+    const now = nextMonotonicIsoTimestamp(existing.updatedAt);
     try {
       store.db
         .prepare(
@@ -1532,6 +1761,13 @@ export function deleteEpistemic(store: Store, contentId: string, epistemicId: st
           },
           contentId,
           true
+        );
+        syncContentUndoAfterWorkPruneInTransaction(
+          store.db,
+          contentId,
+          owner.revision,
+          saved.revision,
+          (work) => pruneNativeWorkEpistemicId(work, epistemicId)
         );
         contentRevision = saved.revision;
       } else {
