@@ -20,6 +20,12 @@ import { ReaderEditingContext } from '../reader/Bookmarks.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { isModelSelectable } from '../providers/model-selection.js';
 import { watchPresentationWriteFailure } from '../../lib/presentation-settings.js';
+import {
+  readOptionalStorage,
+  removeOptionalStorage,
+  writeOptionalStorage,
+} from '../../lib/optional-storage.js';
+import { storageKeys } from '../../lib/storage-keys.js';
 import { modelLabel } from '../story/storyLabels.js';
 import { useThemes } from '../settings/ThemeContext.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
@@ -95,6 +101,8 @@ type StoryScrollContextValue = {
   seenRuns: string[];
   storyBoard: ReturnType<typeof useStoryBoard>;
   directingStatusLabel: string;
+  dockedPinSlot: string | null;
+  setDockedPinSlot: (slot: string | null) => void;
 };
 
 const StoryLibraryContext = createContext<StoryLibraryContextValue | null>(null);
@@ -125,12 +133,35 @@ function StoryScrollProvider({
   }, [s.viewKey]);
 
   const storyPanels = s.destination === 'story' && !!s.selected;
+  const activeChatId = storyPanels ? s.selected : '';
   const storyBoard = useStoryBoard(
-    storyPanels ? s.selected : '',
+    activeChatId,
     s.detail?.sources.some((source) => source.id === readingSourceId) ? readingSourceId : undefined,
     !!s.detail?.chat.settings.storyUi,
     s.detail?.sources ?? noSources,
     s.detail?.jobs
+  );
+  const [dockedPinSlot, setDockedPinSlotState] = useState<string | null>(() =>
+    activeChatId
+      ? readOptionalStorage('local', storageKeys.pinnedBoardDock(activeChatId)) || null
+      : null
+  );
+  useEffect(() => {
+    setDockedPinSlotState(
+      activeChatId
+        ? readOptionalStorage('local', storageKeys.pinnedBoardDock(activeChatId)) || null
+        : null
+    );
+  }, [activeChatId]);
+  const setDockedPinSlot = useCallback(
+    (slot: string | null) => {
+      setDockedPinSlotState(slot);
+      if (!activeChatId) return;
+      const key = storageKeys.pinnedBoardDock(activeChatId);
+      if (slot) writeOptionalStorage('local', key, slot);
+      else removeOptionalStorage('local', key);
+    },
+    [activeChatId]
   );
   const directingStatusLabel = storyBoard.pins.length ? `현황판 ${storyBoard.pins.length}` : '';
 
@@ -139,8 +170,10 @@ function StoryScrollProvider({
       seenRuns,
       storyBoard,
       directingStatusLabel,
+      dockedPinSlot,
+      setDockedPinSlot,
     }),
-    [seenRuns, storyBoard, directingStatusLabel]
+    [seenRuns, storyBoard, directingStatusLabel, dockedPinSlot, setDockedPinSlot]
   );
 
   return <StoryScrollContext value={value}>{children}</StoryScrollContext>;

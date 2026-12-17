@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { BookOpen, ListRestart } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { chatEndpoints } from '#contracts';
+import type { StoryUiHostPanel } from '#story-ui/scan';
 import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
 import type { Asset } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -23,6 +24,7 @@ import { contentPortraitUrl } from '../library/content-portrait.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
 import { PackageStartPicker, type PackageStartSelection } from '../library/PackageStartPicker.js';
 import { ReaderGallery, ReaderPortraitButton } from '../reader/ReaderGallery.js';
+import { PinnedBoardDock } from '../reader/PinnedBoardDock.js';
 import { ReaderLoadingState } from '../reader/ReaderLoadingState.js';
 import { ReaderPages } from '../reader/ReaderPages.js';
 import { RequestMessage } from '../story/RequestMessage.js';
@@ -38,6 +40,7 @@ import { WorkStartSummaryCard } from '../story/WorkStartSummaryCard.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
 import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
+import { applyComposerPrefillText } from '../story/composer-draft.js';
 import type { StoryState } from '../story/useStory.js';
 import {
   type SourceReaderEnv,
@@ -48,7 +51,7 @@ import {
 import { OnboardingWelcome } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
-import { useStoryContext } from './StoryContext.js';
+import { useStoryContext, useStoryScroll } from './StoryContext.js';
 import { useWorkspaceActions } from './WorkspaceNavContext.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
@@ -206,6 +209,28 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
   );
 });
 
+function PinnedBoardDockHost() {
+  const { s, sourceEditing } = useStoryContext();
+  const { storyBoard, dockedPinSlot, setDockedPinSlot } = useStoryScroll();
+  const { readingLanguage } = usePresentation();
+  const { focus } = useFocusReading();
+  const actions = useWorkspaceActions();
+
+  if (!s.detail || focus || sourceEditing || !s.detail.chat.settings.storyUi || !dockedPinSlot)
+    return null;
+  const dockedPin = storyBoard.pins.find((item) => item.slot === dockedPinSlot);
+  if (!dockedPin) return null;
+
+  return (
+    <PinnedBoardDock
+      pin={dockedPin}
+      translated={readingLanguage === 'translation'}
+      onOpen={() => actions.showSidePanel('directing', 'pinned', dockedPin.slot)}
+      onUndock={() => setDockedPinSlot(null)}
+    />
+  );
+}
+
 function SceneNavigatorHost() {
   const { s, sourceEditing } = useStoryContext();
   const { compact, sceneNavigatorEnabled } = usePresentation();
@@ -253,7 +278,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   } = useStoryContext();
   const { compact, sceneNavigatorEnabled, illustrationsCollapsed, responseDisplay } =
     usePresentation();
-  const { focus } = useFocusReading();
+  const { focus, setFocus } = useFocusReading();
   const actions = useWorkspaceActions();
   const showSceneNavigator = sceneNavigatorEnabled && !focus;
   const sceneDeletionChatId = sceneDeletion?.chatId;
@@ -270,6 +295,21 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   const refreshCurrentChat = useStableHandler(() => s.refresh(s.selected));
   const onStartChanged = useStableHandler(() => s.setNotice('첫 메시지를 바꿨어요.'));
   const onCheckPendingRequest = useStableHandler(() => actions.submitRequest(true));
+  const readComposerDraft = useStableHandler(() => s.composerDraft.read());
+  const onApplyComposerPrefill = useStableHandler((mode: 'insert' | 'replace', text: string) => {
+    const next = applyComposerPrefillText(s.composerDraft.read(), mode, text);
+    s.editDraft(next);
+    setFocus(false);
+    requestAnimationFrame(() => {
+      const node = s.input.current;
+      if (!node) return;
+      node.focus({ preventScroll: true });
+      node.setSelectionRange(next.length, next.length);
+    });
+  });
+  const onOpenDirectingPanel = useStableHandler((panel: StoryUiHostPanel, pinSlot?: string) =>
+    actions.showSidePanel('directing', panel, pinSlot)
+  );
 
   const jobsBySource = useMemo(() => {
     const map = new Map<string, Job[]>();
@@ -385,8 +425,13 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       onStartChanged,
       beginStoryUiAdmission: s.beginStoryUiAdmission,
       storyUiStyle: s.detail?.chat.settings.storyUiStyle,
+      storyUiEnabled: Boolean(s.detail?.chat.settings.storyUi),
       botAssetsEnabled: effectiveBotAssetsEnabled,
       isNativeWork: s.detail?.reader.isNativeWork,
+      hasWorkControls: Boolean(s.detail?.profile?.workSession?.fields.length),
+      readComposerDraft,
+      onApplyComposerPrefill,
+      onOpenDirectingPanel,
     };
   }, [
     s.attachmentsReady,
@@ -395,8 +440,10 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     illustrationsCollapsed,
     s.detail?.assets,
     s.detail?.chat.botId,
+    s.detail?.chat.settings.storyUi,
     s.detail?.chat.settings.storyUiStyle,
     s.detail?.reader.isNativeWork,
+    s.detail?.profile?.workSession?.fields.length,
     effectiveBotAssetsEnabled,
     refreshCurrentChat,
     s.onSceneContextSaved,
@@ -410,17 +457,23 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     actions,
     onSourceEditing,
     s.beginStoryUiAdmission,
+    readComposerDraft,
+    onApplyComposerPrefill,
+    onOpenDirectingPanel,
   ]);
 
   const deletionDisabled = !!s.active || sourceEditing || sceneDeletionChatId === s.selected;
   const retryDisabled = s.reuseBlocked || optionsBusy;
+  const storyUiRunActive =
+    Boolean(s.active) || s.hasPendingRequest || s.submitting.includes(s.viewKey) || sourceEditing;
   const sourceReaderVolatile = useMemo<SourceReaderVolatileEnv>(
     () => ({
       deletionDisabled,
       retryDisabled,
       nativeInteractionRevision: s.nativeInteractionRevision,
+      storyUiRunActive,
     }),
-    [deletionDisabled, retryDisabled, s.nativeInteractionRevision]
+    [deletionDisabled, retryDisabled, s.nativeInteractionRevision, storyUiRunActive]
   );
 
   return (
@@ -431,6 +484,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       {s.detail?.chat.id === s.selected && s.attachmentsReady && s.bot && (
         <ReaderGallery key={`gallery:${s.viewKey}`} bot={s.bot} persona={s.persona} />
       )}
+      <PinnedBoardDockHost />
       <div
         ref={s.reader}
         className="reader-scrollport"
@@ -600,7 +654,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                             illustrationsBySource.get(source.id) ?? EMPTY_ILLUSTRATIONS
                           }
                           activities={activitiesBySource.get(source.id) ?? EMPTY_ACTIVITIES}
-                          latest={source.id === s.sources.at(-1)?.id}
+                          latest={source.id === s.detail!.chat.headRevision}
                           readerTarget={
                             s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined
                           }

@@ -113,6 +113,7 @@ export const storageKeys = {
   libraryChanged: exact('uimori:library-change', local, 'signal'),
 
   readingPosition: keyed('reading:', both, 'chat', one),
+  pinnedBoardDock: keyed('uimori:pinned-board-dock:', local, 'chat', one),
   activityAcknowledgement: keyed(
     'uimori:activity-acknowledged:v1:',
     local,
@@ -293,6 +294,8 @@ function textDraftChat(key: string): string | undefined {
 function chatOf(key: string): string | undefined {
   if (key.startsWith(storageKeys.readingPosition.prefix))
     return key.slice(storageKeys.readingPosition.prefix.length);
+  if (key.startsWith(storageKeys.pinnedBoardDock.prefix))
+    return key.slice(storageKeys.pinnedBoardDock.prefix.length);
   if (key.startsWith(storageKeys.draft.prefix)) return key.slice(storageKeys.draft.prefix.length);
   if (key.startsWith(storageKeys.queuedRequest.prefix))
     return key.slice(storageKeys.queuedRequest.prefix.length);

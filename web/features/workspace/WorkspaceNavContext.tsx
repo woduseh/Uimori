@@ -116,7 +116,7 @@ export type WorkspaceActions = {
   inspectRun: (id: string) => void;
   openChatTool: (kind: ChatToolKind) => void;
   closeChatTool: () => void;
-  showSidePanel: (tab: SidePanelTab, directingSection?: DirectingSection) => void;
+  showSidePanel: (tab: SidePanelTab, directingSection?: DirectingSection, pinSlot?: string) => void;
   closeSidePanel: (only?: SidePanelTab) => void;
   closeHelper: () => void;
   openHelperWorkspace: () => void;
@@ -399,11 +399,16 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     [state.helper.scope, helperChatScope, s.selected, state.library.tab]
   );
 
-  const showSidePanelImpl = (tab: SidePanelTab, directingSection?: DirectingSection) => {
+  const showSidePanelImpl = (
+    tab: SidePanelTab,
+    directingSection?: DirectingSection,
+    pinSlot?: string
+  ) => {
     dispatch({
       type: 'SHOW_SIDE_PANEL',
       tab,
       ...(directingSection ? { directingSection } : {}),
+      ...(pinSlot ? { pinSlot } : {}),
     });
     requestAnimationFrame(() => focusSidePanelTab(tab));
   };

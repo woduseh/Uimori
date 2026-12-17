@@ -1,11 +1,16 @@
 import { narrativeEndpoints } from '#contracts';
+import type { StoryUiHostPanel } from '#story-ui/scan';
 import { useQuery } from '@tanstack/react-query';
 import { type ComponentProps, type CSSProperties, useMemo, useRef, useState } from 'react';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { CodexContentWarningDialog } from '../providers/CodexContentWarningDialog.js';
-import { type ComposerDraft, useComposerDraftText } from '../story/composer-draft.js';
+import {
+  applyComposerPrefillText,
+  type ComposerDraft,
+  useComposerDraftText,
+} from '../story/composer-draft.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -15,6 +20,7 @@ import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story
 import { SidePanelResizer } from '../../ui/SidePanelResizer.js';
 import { MIN_CENTER_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '../../ui/side-panel.js';
 import { CloseIcon, HelperIcon } from '../../ui/ui-icons.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import {
   BotChatImportDialog,
   ChatContextDialog,
@@ -64,15 +70,27 @@ function DraftRequestPreviewDialog({
   );
 }
 
-function DirectingPanelHost(props: Omit<ComponentProps<typeof DirectingPanel>, 'board'>) {
-  const { storyBoard } = useStoryScroll();
-  return <DirectingPanel {...props} board={storyBoard} />;
+function DirectingPanelHost(
+  props: Omit<
+    ComponentProps<typeof DirectingPanel>,
+    'board' | 'dockedPinSlot' | 'onDockedPinSlotChange'
+  >
+) {
+  const { storyBoard, dockedPinSlot, setDockedPinSlot } = useStoryScroll();
+  return (
+    <DirectingPanel
+      {...props}
+      board={storyBoard}
+      dockedPinSlot={dockedPinSlot}
+      onDockedPinSlotChange={setDockedPinSlot}
+    />
+  );
 }
 
 export function WorkspaceShell() {
   const { compact, readingLanguage } = usePresentation();
   const { setPanelWidth, desktopSidebarWidth, setSidebarWidth, viewportWidth } = useShellLayout();
-  const { focus } = useFocusReading();
+  const { focus, setFocus } = useFocusReading();
   const {
     s,
     optionsDirty,
@@ -133,6 +151,21 @@ export function WorkspaceShell() {
 
   const promptToEdit = library.openIntent?.kind === 'prompt' ? library.openIntent.id : null;
   const contentToOpen = library.openIntent?.kind === 'content' ? library.openIntent.id : null;
+  const readComposerDraft = useStableHandler(() => s.composerDraft.read());
+  const onApplyComposerPrefill = useStableHandler((mode: 'insert' | 'replace', text: string) => {
+    const next = applyComposerPrefillText(s.composerDraft.read(), mode, text);
+    s.editDraft(next);
+    setFocus(false);
+    requestAnimationFrame(() => {
+      const node = s.input.current;
+      if (!node) return;
+      node.focus({ preventScroll: true });
+      node.setSelectionRange(next.length, next.length);
+    });
+  });
+  const onOpenDirectingPanel = useStableHandler((panel: StoryUiHostPanel, pinSlot?: string) =>
+    actions.showSidePanel('directing', panel, pinSlot)
+  );
 
   return (
     <>
@@ -479,6 +512,7 @@ export function WorkspaceShell() {
             headRevision={s.detail.chat.headRevision}
             headSourceHash={s.detail.reader.headSourceHash}
             storyUiStyle={s.detail.chat.settings.storyUiStyle}
+            storyUiEnabled={Boolean(s.detail.chat.settings.storyUi)}
             isNativeWork={s.detail.reader.isNativeWork}
             translated={readingLanguage === 'translation'}
             authorNote={s.detail.profile?.authorNote ?? ''}
@@ -486,13 +520,21 @@ export function WorkspaceShell() {
             workSession={s.detail.profile?.workSession}
             runActive={Boolean(s.active) || s.hasPendingRequest}
             requestedSection={
-              state.sidePanel.kind === 'directing' && state.sidePanel.section
-                ? { section: state.sidePanel.section, seq: state.sidePanel.requestSeq ?? 0 }
+              state.sidePanel.kind === 'directing' &&
+              (state.sidePanel.section || state.sidePanel.pinSlot)
+                ? {
+                    section: state.sidePanel.section ?? 'pinned',
+                    ...(state.sidePanel.pinSlot ? { pinSlot: state.sidePanel.pinSlot } : {}),
+                    seq: state.sidePanel.requestSeq ?? 0,
+                  }
                 : null
             }
             onClose={() => actions.closeSidePanel('directing')}
             onRefreshChat={() => s.refresh(s.selected)}
             beginStoryUiAdmission={s.beginStoryUiAdmission}
+            readComposerDraft={readComposerDraft}
+            onApplyComposerPrefill={onApplyComposerPrefill}
+            onOpenDirectingPanel={onOpenDirectingPanel}
           />
         )}
         {helperWorkspaceOpen && <AppUpdateBanner floating />}

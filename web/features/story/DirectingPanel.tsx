@@ -1,6 +1,6 @@
 import { CHAT_AUTHOR_NOTE_MAX_CHARS, chatEndpoints, narrativeEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
-import type { StoryUiStyleSetting } from '#story-ui/scan';
+import type { StoryUiHostPanel, StoryUiStyleSetting } from '#story-ui/scan';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RunReceipt } from '../../../core/types.js';
 import type { WorkSession } from '../../../core/work-fields.js';
@@ -16,10 +16,18 @@ import { SaveButton } from '../../ui/SaveButton.js';
 import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
-import { CardsIcon, CloseIcon, LedgerIcon, MemoryIcon, OptionsIcon } from '../../ui/ui-icons.js';
+import {
+  CardsIcon,
+  CloseIcon,
+  LedgerIcon,
+  MemoryIcon,
+  OptionsIcon,
+  PinIcon,
+} from '../../ui/ui-icons.js';
 import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
 import { StoryUi } from '../reader/LazyStoryUi.js';
 import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
+import { extractStoryPinHeader } from '../reader/story-pin-header.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
 import {
   compileWorkStoryUiCss,
@@ -28,19 +36,11 @@ import {
 } from '../reader/story-ui-theme.js';
 import { NarrativeStateTab } from './NarrativeStateTab.js';
 import { WorkControlsTab } from './WorkControlsTab.js';
-import type { StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
+import type { useStoryBoard } from './useStoryBoard.js';
 import '../reader/story-board.css';
 import './DirectingPanel.css';
 
 export type DirectingSection = 'pinned' | 'work' | 'narrative' | 'notes';
-
-function boardTitle(pin: StoryBoardPin) {
-  const message = pin.original.messages[0] as {
-    createSurface?: { components?: { id: string; title?: unknown }[] };
-  };
-  const title = message.createSurface?.components?.find((item) => item.id === 'root')?.title;
-  return typeof title === 'string' && title.trim() ? title : pin.slot;
-}
 
 export function DirectingPanel({
   open,
@@ -52,16 +52,22 @@ export function DirectingPanel({
   headSourceHash,
   board,
   storyUiStyle,
+  storyUiEnabled = true,
   isNativeWork = false,
   translated,
   authorNote,
   profileRevision,
   workSession,
   runActive = false,
+  dockedPinSlot = null,
+  onDockedPinSlotChange,
   requestedSection,
   onClose,
   onRefreshChat,
   beginStoryUiAdmission,
+  readComposerDraft,
+  onApplyComposerPrefill,
+  onOpenDirectingPanel,
 }: {
   open: boolean;
   modal?: boolean;
@@ -72,16 +78,22 @@ export function DirectingPanel({
   headSourceHash?: string | null;
   board: ReturnType<typeof useStoryBoard>;
   storyUiStyle?: StoryUiStyleSetting;
+  storyUiEnabled?: boolean;
   isNativeWork?: boolean;
   translated: boolean;
   authorNote: string;
   profileRevision?: number;
   workSession?: WorkSession;
   runActive?: boolean;
-  requestedSection?: { section: DirectingSection; seq: number } | null;
+  dockedPinSlot?: string | null;
+  onDockedPinSlotChange?: (slot: string | null) => void;
+  requestedSection?: { section: DirectingSection; pinSlot?: string; seq: number } | null;
   onClose: () => void;
   onRefreshChat?: () => Promise<void>;
   beginStoryUiAdmission?: () => (run: RunReceipt) => void;
+  readComposerDraft?: () => string;
+  onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
+  onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const hasWorkControls = Boolean(workSession?.fields.length);
@@ -95,7 +107,7 @@ export function DirectingPanel({
   const userPickedSection = useRef(Boolean(requestedSection?.section));
   const lastHandledRequestSeqRef = useRef<number>(requestedSection?.seq ?? 0);
   const [workDirty, setWorkDirty] = useState(false);
-  const [selectedPinSlot, setSelectedPinSlot] = useState('');
+  const [selectedPinSlot, setSelectedPinSlot] = useState(() => requestedSection?.pinSlot ?? '');
 
   const [noteDraft, setNoteDraft] = useState(authorNote);
   const noteTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -144,6 +156,7 @@ export function DirectingPanel({
     lastHandledRequestSeqRef.current = requestedSection.seq;
     userPickedSection.current = true;
     setSection(requestedSection.section);
+    if (requestedSection.pinSlot) setSelectedPinSlot(requestedSection.pinSlot);
   }, [open, requestedSection, hasWorkControls]);
 
   useEffect(() => {
@@ -310,15 +323,35 @@ export function DirectingPanel({
               {workBoardCss && <style>{workBoardCss}</style>}
               {board.pins.length > 1 && (
                 <StoryBoardSlots
-                  items={board.pins.map((item) => ({ id: item.slot, label: boardTitle(item) }))}
+                  items={board.pins.map((item) => ({
+                    id: item.slot,
+                    label: extractStoryPinHeader(item, translated).title,
+                  }))}
                   selectedId={pin?.slot ?? board.pins[0]!.slot}
                   onSelect={setSelectedPinSlot}
                 />
+              )}
+              {pin && onDockedPinSlotChange && (storyUiEnabled || dockedPinSlot === pin.slot) && (
+                <div className="directing-pin-toolbar">
+                  <button
+                    type="button"
+                    className={dockedPinSlot === pin.slot ? 'secondary' : 'ghost'}
+                    data-testid="pin-dock-toggle"
+                    aria-pressed={dockedPinSlot === pin.slot}
+                    onClick={() =>
+                      onDockedPinSlotChange(dockedPinSlot === pin.slot ? null : pin.slot)
+                    }
+                  >
+                    <PinIcon size={14} aria-hidden="true" />
+                    {dockedPinSlot === pin.slot ? '상단 고정 해제' : '상단에 축약 고정'}
+                  </button>
+                </div>
               )}
               {segment && pin ? (
                 <StoryUi
                   key={`${pin.sourceId ?? 'starter'}:${pin.slot}:${segment.id}:${JSON.stringify(segment.messages)}`}
                   segment={segment}
+                  originalMessages={pin.original.messages}
                   chatId={chatId}
                   sourceId={pin.sourceId ?? undefined}
                   sourceHash={
@@ -327,18 +360,26 @@ export function DirectingPanel({
                       : undefined
                   }
                   latest={Boolean(pin.sourceId && headRevision && pin.sourceId === headRevision)}
+                  storyUiEnabled={storyUiEnabled}
+                  runActive={runActive}
+                  hasWorkControls={hasWorkControls}
                   actionBlockId={pin.original.id}
                   disableVariableSync={isNativeWork}
                   allowRegex={!isNativeWork}
                   refresh={onRefreshChat}
                   beginAdmission={beginStoryUiAdmission}
                   style={storyUiStyle}
+                  readComposerDraft={readComposerDraft}
+                  onApplyComposerPrefill={onApplyComposerPrefill}
+                  onOpenDirectingPanel={onOpenDirectingPanel}
                   actionNote={
                     pin.starter
                       ? '시작 현황판은 읽기 전용이에요.'
-                      : pin.sourceId && headRevision && pin.sourceId === headRevision
-                        ? undefined
-                        : '선택은 최신 장면에서 바로 실행할 수 있어요.'
+                      : !storyUiEnabled
+                        ? '이 채팅에서 이야기 UI가 꺼져 있어요.'
+                        : pin.sourceId && headRevision && pin.sourceId === headRevision
+                          ? undefined
+                          : '선택은 최신 장면에서 바로 실행할 수 있어요.'
                   }
                 />
               ) : board.loading || board.error ? (

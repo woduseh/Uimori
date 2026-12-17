@@ -72,13 +72,14 @@ ${SYNTAX_TAIL}`;
 
 const SYNTAX_NATIVE = `${SYNTAX_HEAD}
 
-State & actions: initialize $/path = value; bind $/path or list-item relative $field ($ = item); repeat children with _template($/items, row); use Event("choose", {route: $/form/route}) and ?required, ?length(min, max), or ?numeric(min, max). formatString interpolates \${/path}.
+State & actions: initialize $/path = value; bind $/path or list-item relative $field ($ = item); repeat children with _template($/items, row); use Event("choose", {route: $/form/route}) and ?required, ?length(min, max), or ?numeric(min, max). Optional host-only static actions (no model call): Event("uimori.prefillComposer", {text: "..."}) drafts into the composer, Event("uimori.openPanel", {panel: "work"|"pinned"|"notes"}) opens a host panel. formatString interpolates \${/path}.
 
 ${SYNTAX_TAIL}`;
 
 const REFERENCE_DETAILS = `## Reference notes
 
 - Roll limits: sides 2–1000, count 1–20 (integers). Up to 16 pinned slots per chat.
+- Reserved host actions (static literal args only, no model call): Event("uimori.prefillComposer", {text: "..."}) fills the composer draft (up to 2,000 chars, never auto-sends); Event("uimori.openPanel", {panel: "work" | "pinned" | "notes"}) opens the directing panel tab.
 - CSS interiors: .story-ui-frame-head, .story-ui-frame-body, .story-ui-bubble; up to 4 lowercase look names. Set paper and ink together and keep controls usable in light/dark palettes and reduced motion. @import, @font-face and !important are ignored; CSS url() accepts stored paths only.`;
 
 const SHORT_TAGS: Record<string, string> = {

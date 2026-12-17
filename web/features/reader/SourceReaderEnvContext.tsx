@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, useContext } from 'react';
 import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { Asset } from '../../../core/product.js';
-import type { StoryUiStyleSetting } from '#story-ui/scan';
+import type { StoryUiHostPanel, StoryUiStyleSetting } from '#story-ui/scan';
 import type { RunReceipt, Source } from '../../../core/types.js';
 import type { SceneContext } from '../../../core/scene-context.js';
 
@@ -27,14 +27,20 @@ export type SourceReaderEnv = {
   onStartChanged?: () => void;
   beginStoryUiAdmission?: () => (run: RunReceipt) => void;
   storyUiStyle?: StoryUiStyleSetting;
+  storyUiEnabled?: boolean;
   botAssetsEnabled?: boolean;
   isNativeWork?: boolean;
+  hasWorkControls?: boolean;
+  readComposerDraft?: () => string;
+  onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
+  onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
 };
 
 export type SourceReaderVolatileEnv = {
   deletionDisabled?: boolean;
   retryDisabled?: boolean;
   nativeInteractionRevision?: number;
+  storyUiRunActive?: boolean;
 };
 
 const defaultSourceReaderEnv: SourceReaderEnv = {

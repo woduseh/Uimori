@@ -1,5 +1,6 @@
 /* Leave the manuscript laid out behind the editor so each theme keeps its own scroll position. */
-.reader-stage:has([data-scene-editing]) > :is(.scene-navigator, .reader-gallery),
+.reader-stage:has([data-scene-editing])
+> :is(.scene-navigator, .reader-gallery, .pinned-board-dock),
 .reader:has(> [data-scene-editing]) > :not([data-scene-editing]),
 .source[data-scene-editing] > .theme-frame {
   visibility: hidden;
