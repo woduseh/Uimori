@@ -285,7 +285,7 @@ export function EntityEpistemicsPanel({
   entities: readonly NarrativeEntity[];
   epistemics: readonly NarrativeEpistemic[];
   images?: readonly PackageImage[];
-  onMutated: (contentRevision: number) => Promise<void>;
+  onMutated: (contentRevision: number, options?: { deletedEpistemicId?: string }) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const truthId = useId();
@@ -491,7 +491,7 @@ export function EntityEpistemicsPanel({
       });
       setConfirmDelete(false);
       setDirty(false);
-      await onMutated(res.contentRevision);
+      await onMutated(res.contentRevision, { deletedEpistemicId: currentEpistemic.id });
       setNotice(`${currentEpistemic.title} 비밀을 삭제했어요.`);
     } catch (caught) {
       setError(toUiMessage(caught, '비밀을 삭제하지 못했어요.'));

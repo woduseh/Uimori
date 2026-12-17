@@ -483,12 +483,34 @@ export const nativeWorkSchema = z
         });
       }
       openingIds.add(opening.id);
-      if (opening.card?.coverImageId && !imageMap.has(opening.card.coverImageId)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['openings', index, 'card', 'coverImageId'],
-          message: 'Unknown cover image id',
-        });
+      if (opening.card?.coverImageId) {
+        const coverImage = imageMap.get(opening.card.coverImageId);
+        if (!coverImage) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['openings', index, 'card', 'coverImageId'],
+            message: 'Unknown cover image id',
+          });
+        } else {
+          const coverMeta =
+            work.visuals?.assets && Object.hasOwn(work.visuals.assets, coverImage.id)
+              ? work.visuals.assets[coverImage.id]
+              : undefined;
+          const restrictedVisibility = Boolean(
+            coverMeta?.visibility && coverMeta.visibility.kind !== 'public'
+          );
+          const restrictedHidden =
+            coverMeta?.use === 'hidden' &&
+            coverImage.allowedUse !== 'profile' &&
+            coverImage.id !== work.portraitImageId;
+          if (restrictedVisibility || restrictedHidden) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['openings', index, 'card', 'coverImageId'],
+              message: 'Opening cover image must not reference a hidden or secret-gated asset',
+            });
+          }
+        }
       }
       if (
         opening.visualPresetId &&
@@ -527,6 +549,50 @@ export const nativeWorkSchema = z
           path: ['portraitImageId'],
           message: 'Portrait image must exist and allow profile use',
         });
+      } else {
+        const portraitMeta =
+          work.visuals?.assets && Object.hasOwn(work.visuals.assets, work.portraitImageId)
+            ? work.visuals.assets[work.portraitImageId]
+            : undefined;
+        if (portraitMeta?.visibility && portraitMeta.visibility.kind !== 'public') {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['portraitImageId'],
+            message: 'Portrait image must not have non-public visibility',
+          });
+        }
+      }
+    }
+    if (work.visuals?.guideMd) {
+      const unrestrictedHashes = new Set<string>();
+      const restrictedHashes = new Set<string>();
+      for (const img of work.images) {
+        const hash = img.blobHash.toLowerCase();
+        const meta =
+          work.visuals.assets && Object.hasOwn(work.visuals.assets, img.id)
+            ? work.visuals.assets[img.id]
+            : undefined;
+        const isRestricted =
+          img.allowedUse === 'profile' ||
+          meta?.use === 'hidden' ||
+          Boolean(meta?.visibility && meta.visibility.kind !== 'public');
+        if (isRestricted) restrictedHashes.add(hash);
+        else unrestrictedHashes.add(hash);
+      }
+      for (const hash of unrestrictedHashes) restrictedHashes.delete(hash);
+      if (restrictedHashes.size > 0) {
+        for (const match of work.visuals.guideMd.matchAll(
+          /\/api\/package-image-blobs\/([a-f0-9]{64})/giu
+        )) {
+          if (restrictedHashes.has(match[1]!.toLowerCase())) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['visuals', 'guideMd'],
+              message: 'Visual guide must not directly reference hidden or secret-gated assets',
+            });
+            break;
+          }
+        }
       }
     }
     if (work.visuals?.assets) {

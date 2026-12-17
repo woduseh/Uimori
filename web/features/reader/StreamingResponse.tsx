@@ -163,6 +163,13 @@ export const StreamingStoryText = memo(function StreamingStoryText({
   const disableBotAssets = !botAssetsEnabled;
   const effectiveAliases = disableBotAssets ? undefined : imageAliases;
   const effectivePolicy = unresolvedImagePolicy ?? (isNativeWork ? 'omit' : 'literal');
+  const allowedStreamingUrls = useMemo(() => {
+    if (!isNativeWork) return undefined;
+    if (disableBotAssets || !effectiveAliases) return [];
+    return Object.values(effectiveAliases).filter(
+      (url): url is string => typeof url === 'string' && url.length > 0
+    );
+  }, [isNativeWork, disableBotAssets, effectiveAliases]);
   if (!parts) return <LoadingState presentation="placeholder" label={'결과 불러오는 중…'} />;
   return (
     <>
@@ -199,6 +206,8 @@ export const StreamingStoryText = memo(function StreamingStoryText({
             style={style}
             disableVariableSync={isNativeWork}
             allowRegex={!isNativeWork}
+            allowedImageUrls={allowedStreamingUrls}
+            disableBotAssets={disableBotAssets}
           />
         ) : part.kind === 'pending' && finished ? (
           <Prose
@@ -216,6 +225,8 @@ export const StreamingStoryText = memo(function StreamingStoryText({
             runId={runId}
             disableVariableSync={isNativeWork}
             allowRegex={!isNativeWork}
+            allowedImageUrls={allowedStreamingUrls}
+            disableBotAssets={disableBotAssets}
           />
         ) : null
       )}
@@ -297,9 +308,11 @@ export function StreamingResponse({
     resolveEffectiveVisualDensity(visualDensity, workVisualDefaults) === 'off';
   const effectiveBotAssetsEnabled =
     (botAssetsEnabled ?? envBotAssetsEnabled ?? true) && !visualHidden;
-  const effectiveImageAliases = effectiveBotAssetsEnabled
-    ? (imageAliases ?? envImageAliases)
-    : undefined;
+  const effectiveImageAliases = !effectiveBotAssetsEnabled
+    ? undefined
+    : effectiveNativeWork
+      ? imageAliases
+      : (imageAliases ?? envImageAliases);
   const effectiveUnresolvedPolicy: UnresolvedImagePolicy = effectiveNativeWork ? 'omit' : 'literal';
   const taskStatusRef = useRef(taskStatus);
   taskStatusRef.current = taskStatus;

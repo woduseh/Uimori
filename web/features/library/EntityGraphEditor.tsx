@@ -28,7 +28,7 @@ export function EntityGraphEditor({
   images: readonly PackageImage[];
   onGraphMutated: (
     contentRevision: number,
-    options?: { deletedEntityId?: string }
+    options?: { deletedEntityId?: string; deletedEpistemicId?: string }
   ) => Promise<void> | void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
@@ -53,7 +53,7 @@ export function EntityGraphEditor({
 
   async function handleMutated(
     contentRevision: number,
-    options?: { deletedEntityId?: string }
+    options?: { deletedEntityId?: string; deletedEpistemicId?: string }
   ): Promise<void> {
     await onGraphMutated(contentRevision, options);
     await queryClient.invalidateQueries({ queryKey: queryKeys.narrativeGraph(contentId) });

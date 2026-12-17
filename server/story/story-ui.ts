@@ -22,7 +22,7 @@ import {
   type StarterStoryUiPin,
   type StoryUiMessage,
 } from '#story-ui';
-import { scanStoryUi, storyUiStyles } from '#story-ui/scan';
+import { scanStoryUi, type StoryUiComponentRecord, storyUiStyles } from '#story-ui/scan';
 import { NATIVE_WORK_STARTER_PINS_MAX } from '../../core/native-work.js';
 
 const GUIDANCE = `# Story interface
@@ -223,8 +223,151 @@ export function storyUiReference(): string {
 }
 
 type ResolveImage = (name: string) => string | undefined;
+type IsImageUrlAllowed = (url: string) => boolean;
 
-function pinnedImageUrls(messages: StoryUiMessage[], resolveImage: ResolveImage) {
+function sanitizeDataModelImageUrls(
+  value: unknown,
+  isImageUrlAllowed: IsImageUrlAllowed
+): { value: unknown; changed: boolean } {
+  if (typeof value === 'string') {
+    if (isStoryUiImageUrl(value) && !isImageUrlAllowed(value)) {
+      return { value: '', changed: true };
+    }
+    return { value, changed: false };
+  }
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((item) => {
+      const sanitized = sanitizeDataModelImageUrls(item, isImageUrlAllowed);
+      if (sanitized.changed) changed = true;
+      return sanitized.value;
+    });
+    return changed ? { value: next, changed: true } : { value, changed: false };
+  }
+  if (value && typeof value === 'object') {
+    let changed = false;
+    const next: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      const sanitized = sanitizeDataModelImageUrls(v, isImageUrlAllowed);
+      if (sanitized.changed) changed = true;
+      next[k] = sanitized.value;
+    }
+    return changed ? { value: next, changed: true } : { value, changed: false };
+  }
+  return { value, changed: false };
+}
+
+export function sanitizeStoryUiMessagesImageUrls(
+  messages: StoryUiMessage[],
+  isImageUrlAllowed?: IsImageUrlAllowed
+): { messages: StoryUiMessage[]; changed: boolean } {
+  if (!isImageUrlAllowed || !messages.length) return { messages, changed: false };
+  const surface = messages[0]?.createSurface;
+  if (!surface) return { messages, changed: false };
+  let changed = false;
+  let bound = false;
+  const nextComponents = surface.components.map((component) => {
+    let compChanged = false;
+    let nextComp: StoryUiComponentRecord | undefined;
+    const ensureCopy = () => {
+      if (!nextComp) nextComp = { ...component };
+      compChanged = true;
+      changed = true;
+      return nextComp;
+    };
+    const topKey = storyUiImageKeys[component.component];
+    if (topKey) {
+      const val = component[topKey];
+      if (val && typeof val === 'object') {
+        bound = true;
+      } else if (typeof val === 'string' && isStoryUiImageUrl(val) && !isImageUrlAllowed(val)) {
+        ensureCopy()[topKey] = '';
+      }
+    }
+    for (const [listKey, itemKey] of Object.entries(storyUiNestedImageKeys)) {
+      const items = component[listKey];
+      if (!Array.isArray(items)) continue;
+      let listChanged = false;
+      const nextItems = items.map((item) => {
+        if (!item || typeof item !== 'object') return item;
+        const nested = (item as Record<string, unknown>)[itemKey];
+        if (nested && typeof nested === 'object') {
+          bound = true;
+          return item;
+        }
+        if (typeof nested === 'string' && isStoryUiImageUrl(nested) && !isImageUrlAllowed(nested)) {
+          listChanged = true;
+          return { ...(item as Record<string, unknown>), [itemKey]: '' };
+        }
+        return item;
+      });
+      if (listChanged) {
+        ensureCopy()[listKey] = nextItems;
+      }
+    }
+    return compChanged && nextComp ? nextComp : component;
+  });
+  let nextDataModel = surface.dataModel;
+  if (bound && surface.dataModel !== undefined) {
+    const sanitizedData = sanitizeDataModelImageUrls(surface.dataModel, isImageUrlAllowed);
+    if (sanitizedData.changed) {
+      nextDataModel = sanitizedData.value as typeof surface.dataModel;
+      changed = true;
+    }
+  }
+  if (!changed) return { messages, changed: false };
+  const nextMessages: StoryUiMessage[] = [
+    {
+      ...messages[0]!,
+      createSurface: {
+        ...surface,
+        components: nextComponents,
+        ...(nextDataModel !== undefined ? { dataModel: nextDataModel } : {}),
+      },
+    },
+    ...messages.slice(1),
+  ];
+  return { messages: nextMessages, changed: true };
+}
+
+function filterAllowedImageUrls(
+  imageUrls: Record<string, string> | undefined,
+  isImageUrlAllowed?: IsImageUrlAllowed
+): { imageUrls: Record<string, string> | undefined; changed: boolean } {
+  if (!imageUrls || !isImageUrlAllowed) return { imageUrls, changed: false };
+  let changed = false;
+  const entries: [string, string][] = [];
+  for (const [name, url] of Object.entries(imageUrls)) {
+    if (isStoryUiImageUrl(url) && isImageUrlAllowed(url)) {
+      entries.push([name, url]);
+    } else {
+      changed = true;
+    }
+  }
+  if (!changed) return { imageUrls, changed: false };
+  return { imageUrls: entries.length ? Object.fromEntries(entries) : undefined, changed: true };
+}
+
+export function sanitizeStoryUiSegmentImages<
+  T extends { messages: StoryUiMessage[]; imageUrls?: Record<string, string> },
+>(segment: T, isImageUrlAllowed?: IsImageUrlAllowed): T {
+  if (!isImageUrlAllowed) return segment;
+  const sanitizedMessages = sanitizeStoryUiMessagesImageUrls(segment.messages, isImageUrlAllowed);
+  const sanitizedUrls = filterAllowedImageUrls(segment.imageUrls, isImageUrlAllowed);
+  if (!sanitizedMessages.changed && !sanitizedUrls.changed) return segment;
+  const { imageUrls: _oldUrls, ...rest } = segment;
+  return {
+    ...rest,
+    messages: sanitizedMessages.messages,
+    ...(sanitizedUrls.imageUrls ? { imageUrls: sanitizedUrls.imageUrls } : {}),
+  } as T;
+}
+
+function pinnedImageUrls(
+  messages: StoryUiMessage[],
+  resolveImage: ResolveImage,
+  isImageUrlAllowed?: IsImageUrlAllowed
+) {
   const { components, dataModel } = messages[0].createSurface;
   const names = new Set<string>();
   function collect(value: unknown) {
@@ -256,7 +399,9 @@ function pinnedImageUrls(messages: StoryUiMessage[], resolveImage: ResolveImage)
   const entries: [string, string][] = [];
   for (const name of names) {
     const url = resolveImage(name);
-    if (isStoryUiImageUrl(url)) entries.push([name, url]);
+    if (isStoryUiImageUrl(url) && (!isImageUrlAllowed || isImageUrlAllowed(url))) {
+      entries.push([name, url]);
+    }
   }
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
@@ -410,14 +555,24 @@ export function maskStoryUiForRisuDisplay(text: string): {
 
 export function compileNativeWorkStarterPins(
   starterPins: readonly string[],
-  options?: { resolveImage?: ResolveImage; lenient?: boolean }
+  options?: {
+    resolveImage?: ResolveImage;
+    isImageUrlAllowed?: IsImageUrlAllowed;
+    lenient?: boolean;
+  }
 ): StarterStoryUiPin[] {
   const buildPin = (
     slot: string,
     expression: string,
     messages: StoryUiMessage[]
   ): StarterStoryUiPin => {
-    const imageUrls = options?.resolveImage && pinnedImageUrls(messages, options.resolveImage);
+    const sanitizedMessages = sanitizeStoryUiMessagesImageUrls(
+      messages,
+      options?.isImageUrlAllowed
+    ).messages;
+    const imageUrls =
+      options?.resolveImage &&
+      pinnedImageUrls(sanitizedMessages, options.resolveImage, options.isImageUrlAllowed);
     return {
       slot,
       segment: {
@@ -426,9 +581,9 @@ export function compileNativeWorkStarterPins(
         start: 0,
         end: expression.length,
         expression,
-        messages,
+        messages: sanitizedMessages,
         ...(imageUrls ? { imageUrls } : {}),
-        surfaceId: messages[0]!.createSurface.surfaceId,
+        surfaceId: sanitizedMessages[0]!.createSurface.surfaceId,
       },
     };
   };
@@ -455,11 +610,12 @@ export function compileNativeWorkStarterPins(
 export function normalizeStoryUiOutput(
   text: string,
   resolveImage?: ResolveImage,
-  options?: { allowRegex?: boolean }
+  options?: { allowRegex?: boolean; isImageUrlAllowed?: IsImageUrlAllowed }
 ): string {
   return compileStoryUiBlocks(text, {
     resolveImage,
     ...(options?.allowRegex === undefined ? {} : { allowRegex: options.allowRegex }),
+    ...(options?.isImageUrlAllowed ? { isImageUrlAllowed: options.isImageUrlAllowed } : {}),
   }).text;
 }
 
@@ -469,12 +625,14 @@ export function compileStoryUiBlocks(
   text: string,
   options: {
     resolveImage?: ResolveImage;
+    isImageUrlAllowed?: IsImageUrlAllowed;
     previousText?: string;
     resolveCbs?: (value: string) => string;
     allowRegex?: boolean;
   } = {}
 ): { text: string; failures: string[] } {
   const allowRegex = options.allowRegex;
+  const isImageUrlAllowed = options.isImageUrlAllowed;
   const stored = new Map<string, string>();
   const storedFences = new Set<string>();
   if (options.previousText)
@@ -484,6 +642,16 @@ export function compileStoryUiBlocks(
         stored.set(segment.expression, rawFence);
         storedFences.add(rawFence);
       }
+  const sanitizeStoredFence = (rawFence: string): string => {
+    if (!isImageUrlAllowed) return rawFence;
+    const scanned = scanStoryUi(rawFence, storedFence);
+    const seg = scanned.length === 1 ? scanned[0] : undefined;
+    if (!seg || seg.kind !== 'ui') return rawFence;
+    const sanitizedMessages = sanitizeStoryUiMessagesImageUrls(seg.messages, isImageUrlAllowed);
+    const sanitizedUrls = filterAllowedImageUrls(seg.imageUrls, isImageUrlAllowed);
+    if (!sanitizedMessages.changed && !sanitizedUrls.changed) return rawFence;
+    return encodeStoryUi(seg.expression, sanitizedMessages.messages, sanitizedUrls.imageUrls);
+  };
   const failures: string[] = [];
   const compiled = parseStoryUi(text)
     .map((segment) => {
@@ -496,7 +664,7 @@ export function compileStoryUiBlocks(
             return segment.expression;
           }
         }
-        return raw;
+        return sanitizeStoredFence(raw);
       }
       if (segment.kind !== 'invalid' || !segment.text.startsWith('<a2ui>')) return raw;
       const before = segment.start > 0 && !/[\r\n]/.test(text[segment.start - 1]) ? '\n' : '';
@@ -505,25 +673,31 @@ export function compileStoryUiBlocks(
         ? resolveStoryUiCbsInBlock(segment.text, options.resolveCbs)
         : segment.text;
       const fence = stored.get(blockText);
-      if (fence) return `${before}${fence}${after}`;
+      if (fence) return `${before}${sanitizeStoredFence(fence)}${after}`;
       if (blockText.length > 100_000) {
         failures.push('The block is longer than 100,000 characters.');
         return blockText;
       }
       try {
-        const messages = compileStoryUiExpress(
+        const compiledMessages = compileStoryUiExpress(
           blockText,
           allowRegex === undefined ? undefined : { allowRegex }
         );
         const problem = storyUiMessagesProblem(
-          messages,
+          compiledMessages,
           allowRegex === undefined ? undefined : { allowRegex }
         );
         if (problem) {
           failures.push(problem);
           return blockText;
         }
-        const imageUrls = options.resolveImage && pinnedImageUrls(messages, options.resolveImage);
+        const messages = sanitizeStoryUiMessagesImageUrls(
+          compiledMessages,
+          isImageUrlAllowed
+        ).messages;
+        const imageUrls =
+          options.resolveImage &&
+          pinnedImageUrls(messages, options.resolveImage, isImageUrlAllowed);
         return `${before}${encodeStoryUi(blockText, messages, imageUrls)}${after}`;
       } catch (error) {
         failures.push(error instanceof Error ? error.message : String(error));

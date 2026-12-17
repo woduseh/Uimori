@@ -34,7 +34,7 @@ export type PackagePresentationSource = {
   translation?: { text: string; sourceRevision: string; sourceHash: string };
 };
 const PRESENTATION_RENDER_TIMEOUT_MS = 10_000;
-export const PACKAGE_PRESENTATION_RENDERER_VERSION = 10;
+export const PACKAGE_PRESENTATION_RENDERER_VERSION = 11;
 type DisplayPart = NativeRisuRenderResult & { text: string; changed: true; applied: string[] };
 const displayParts = new ByteBoundedCache<DisplayPart>({
   maxBytes: 128 * 1024 * 1024,
@@ -350,8 +350,12 @@ export async function buildPackagePresentation(
       : {}),
     request: { text: snapshot.request, changed: false, applied: [] as string[] },
     issues: [] as string[],
-    ...(Object.keys(imageAliases).length > 0 ? { imageAliases } : {}),
-    ...(allowedImageUrls.length > 0 ? { allowedImageUrls } : {}),
+    ...(isNativeWork && !botAssetsDisabled
+      ? { imageAliases, allowedImageUrls }
+      : {
+          ...(Object.keys(imageAliases).length > 0 ? { imageAliases } : {}),
+          ...(allowedImageUrls.length > 0 ? { allowedImageUrls } : {}),
+        }),
     ...(botAssetsDisabled ? { botAssetsDisabled: true } : {}),
     ...(visualScene ? { visualScene } : {}),
   };

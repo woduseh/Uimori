@@ -5,13 +5,14 @@ import {
 } from './narrative-entities.js';
 import type { VisibleDisclosure, VisibleEntity, VisibilityScope } from './narrative-visibility.js';
 import { isVisibilityRuleAllowed } from './visibility-rule.js';
-import type {
-  NativeVisualAsset,
-  NativeVisualAssetFraming,
-  NativeVisualDefinition,
-  NativeVisualRole,
-  NativeVisualUse,
-  NativeWork,
+import {
+  collectRestrictedVisualBlobHashes,
+  type NativeVisualAsset,
+  type NativeVisualAssetFraming,
+  type NativeVisualDefinition,
+  type NativeVisualRole,
+  type NativeVisualUse,
+  type NativeWork,
 } from './native-work.js';
 import type { PackageImage } from './package-images.js';
 
@@ -45,11 +46,23 @@ export function hasNativeWorkVisualAssets(
   });
 }
 
+const GUIDE_PACKAGE_BLOB_URL_RE = /\/api\/package-image-blobs\/([a-f0-9]{64})/giu;
+
 export function renderNativeWorkVisualGuide(
   work: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'>
 ): string | undefined {
   const hasAssets = hasNativeWorkVisualAssets(work);
-  const guideMd = work.visuals?.guideMd?.trim();
+  let guideMd = work.visuals?.guideMd?.trim();
+  if (guideMd) {
+    const restricted = collectRestrictedVisualBlobHashes(work.images, work.visuals);
+    if (restricted.size > 0) {
+      guideMd = guideMd
+        .replace(GUIDE_PACKAGE_BLOB_URL_RE, (full, hash: string) =>
+          restricted.has(hash.toLowerCase()) ? '' : full
+        )
+        .trim();
+    }
+  }
   if (!hasAssets && !guideMd) return undefined;
   const contract = hasAssets
     ? `${NATIVE_VISUAL_WRITER_CONTRACT} ${NATIVE_VISUAL_SEARCH_TOOL_CONTRACT}`
@@ -79,6 +92,8 @@ export type NativeVisualCatalogInput = {
   portraitImageId?: string;
   existingRisuUrls?: ReadonlyMap<string, string | null>;
   botAssetsEnabled?: boolean;
+  /** When false (legacy RisuAI cards), skip unaliased images and work default ID/title aliases. */
+  includeDefaultAliases?: boolean;
 };
 
 export type NativeVisualCatalogItem = {
@@ -745,6 +760,7 @@ export function buildNativeVisualCatalog(input: NativeVisualCatalogInput): Nativ
   if (input.botAssetsEnabled === false) return empty;
 
   const audience: NativeVisualCatalogAudience = input.audience ?? 'reader';
+  const includeDefaultAliases = input.includeDefaultAliases !== false;
   const entities = input.entities ?? [];
   const entitiesByIdRaw = new Map(entities.map((entity) => [entity.id, entity]));
   const archivedEntityIds = input.archivedEntityIds ?? new Set<string>();
@@ -856,6 +872,9 @@ export function buildNativeVisualCatalog(input: NativeVisualCatalogInput): Nativ
     }
 
     const entityAliasEntries = entityAliasesByImage.get(image.id) ?? [];
+    if (!includeDefaultAliases && entityAliasEntries.length === 0 && !assetMeta?.aliases?.length) {
+      continue;
+    }
     let ownerEntity: NativeVisualEntityLike | undefined;
     if (assetMeta?.entityId) {
       ownerEntity = entitiesByIdRaw.get(assetMeta.entityId);
@@ -1046,30 +1065,33 @@ export function buildNativeVisualCatalog(input: NativeVisualCatalogInput): Nativ
 
   // Pass 3: Register Work Default Aliases (image.id & work/<id> & unambiguous title)
   // NEVER overwrite existing Risu aliases or explicit entity aliases!
-  for (const item of items) {
-    const idLower = item.imageId.trim().toLowerCase();
-    const workQualified = `work/${idLower}`;
-    putUnique(defaultIdMap, workQualified, item, sameItem);
-    const normWorkQualified = normalizeNativeVisualKey(workQualified);
-    if (normWorkQualified) putUnique(defaultIdMap, normWorkQualified, item, sameItem);
-    if (!urlMap.has(workQualified)) urlMap.set(workQualified, item.url);
+  // Only enabled for Native Works (legacy RisuAI cards project explicit entity assetAliases only).
+  if (includeDefaultAliases) {
+    for (const item of items) {
+      const idLower = item.imageId.trim().toLowerCase();
+      const workQualified = `work/${idLower}`;
+      putUnique(defaultIdMap, workQualified, item, sameItem);
+      const normWorkQualified = normalizeNativeVisualKey(workQualified);
+      if (normWorkQualified) putUnique(defaultIdMap, normWorkQualified, item, sameItem);
+      if (!urlMap.has(workQualified)) urlMap.set(workQualified, item.url);
 
-    if (!existingRisuUrls.has(idLower)) {
-      putUnique(defaultIdMap, idLower, item, sameItem);
-      const normId = normalizeNativeVisualKey(idLower);
-      if (normId) putUnique(defaultIdMap, normId, item, sameItem);
-      if (!urlMap.has(idLower)) {
-        urlMap.set(idLower, item.url);
+      if (!existingRisuUrls.has(idLower)) {
+        putUnique(defaultIdMap, idLower, item, sameItem);
+        const normId = normalizeNativeVisualKey(idLower);
+        if (normId) putUnique(defaultIdMap, normId, item, sameItem);
+        if (!urlMap.has(idLower)) {
+          urlMap.set(idLower, item.url);
+        }
       }
-    }
 
-    const titleNorm = normalizeNativeVisualKey(item.title);
-    if (
-      titleNorm &&
-      titleNorm !== normalizeNativeVisualKey(idLower) &&
-      !existingRisuUrls.has(titleNorm)
-    ) {
-      putUnique(defaultTitleMap, titleNorm, item, sameItem);
+      const titleNorm = normalizeNativeVisualKey(item.title);
+      if (
+        titleNorm &&
+        titleNorm !== normalizeNativeVisualKey(idLower) &&
+        !existingRisuUrls.has(titleNorm)
+      ) {
+        putUnique(defaultTitleMap, titleNorm, item, sameItem);
+      }
     }
   }
 
@@ -1107,7 +1129,7 @@ export function buildNativeVisualCatalog(input: NativeVisualCatalogInput): Nativ
         }
       }
     }
-    if (!chosen) {
+    if (!chosen && includeDefaultAliases) {
       const idLower = item.imageId.trim().toLowerCase();
       if (!existingRisuUrls.has(idLower) && urlMap.get(idLower) === item.url) {
         chosen = item.imageId;
@@ -1115,7 +1137,7 @@ export function buildNativeVisualCatalog(input: NativeVisualCatalogInput): Nativ
         chosen = `work/${item.imageId}`;
       }
     }
-    item.canonicalAlias = chosen;
+    item.canonicalAlias = chosen ?? '';
   }
 
   // Build custom expression aliases map (author-defined expressionAliases take priority!)

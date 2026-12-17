@@ -513,6 +513,7 @@ export function WorkspaceShell() {
             headSourceHash={s.detail.reader.headSourceHash}
             storyUiStyle={s.detail.chat.settings.storyUiStyle}
             storyUiEnabled={Boolean(s.detail.chat.settings.storyUi)}
+            botAssetsEnabled={s.detail.chat.settings.botAssets !== false}
             isNativeWork={s.detail.reader.isNativeWork}
             translated={readingLanguage === 'translation'}
             authorNote={s.detail.profile?.authorNote ?? ''}

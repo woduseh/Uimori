@@ -1171,6 +1171,8 @@ export function projectVisibleStoryUiAssets(
     archivedEntityIds?: ReadonlySet<string>;
     archivedOnlyImageIds?: ReadonlySet<string>;
     audience?: Exclude<NativeVisualCatalogAudience, 'studio'>;
+    /** When false (legacy RisuAI cards), only explicitly aliased entity images are projected. */
+    includeDefaultAliases?: boolean;
   } = {}
 ): {
   urlMap: Map<string, string | null>;
@@ -1178,6 +1180,7 @@ export function projectVisibleStoryUiAssets(
   allowedImageUrls: string[];
   catalog: NativeVisualCatalog;
 } {
+  const includeDefaultAliases = options.includeDefaultAliases !== false;
   const catalog = buildNativeVisualCatalog({
     images,
     visuals: options.visuals,
@@ -1193,6 +1196,7 @@ export function projectVisibleStoryUiAssets(
     portraitImageId: options.portraitImageId,
     existingRisuUrls,
     botAssetsEnabled,
+    includeDefaultAliases,
   });
 
   if (!botAssetsEnabled) {
@@ -1207,6 +1211,9 @@ export function projectVisibleStoryUiAssets(
   const inlineAssets: InlineBotAssetEntry[] = [];
   const seenAliases = new Set<string>();
   for (const item of catalog.items) {
+    if (!includeDefaultAliases && !item.explicitlyAliased) {
+      continue;
+    }
     // Do not dump unaliased icon/portrait assets into writer inline prompt catalog
     if (
       !item.explicitlyAliased &&

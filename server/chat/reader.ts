@@ -404,7 +404,8 @@ export function readerRuns(
   scope?: string[],
   chat?: ReturnType<Store['chat']>
 ) {
-  if (!chat) store.chat(id);
+  const resolvedChat = chat ?? store.chat(id);
+  const allowBotAssets = botAssetsEnabled(resolveRunSettings(store.db, resolvedChat.settings));
   const sceneUsage = new Map(
     (
       store.db
@@ -453,7 +454,8 @@ export function readerRuns(
     json_extract(snapshot,'$.settingsRevision') AS settingsRevision,${authoredOpeningSql('snapshot')} AS opening,CASE WHEN ${authoredOpeningSql('snapshot')} THEN NULL ELSE COALESCE(json_extract(snapshot,'$.displayModelTitle'),json_extract(snapshot,'$.profile.models.main.title')) END AS modelTitle,json_extract(snapshot,'$.profile.models.main.executionMode') AS executionMode,CASE WHEN json_extract(snapshot,'$.profile.models.main.executionMode')='batch' THEN json_extract(snapshot,'$.profile.models.main.connection.protocol') END AS executionProtocol,(COALESCE(json_array_length(snapshot,'$.profile.packageAttachments'),0)>0 OR instr(snapshot,'"nativeRisuPreset"')>0) AS hasPackages,
     CASE WHEN json_type(snapshot,'$.packageStart') IS NOT NULL THEN json_object('mode',json_extract(snapshot,'$.packageStart.mode'),'title',json_extract(snapshot,'$.packageStart.title'),'startId',json_extract(snapshot,'$.packageStart.startId'),'packageId',json_extract(snapshot,'$.packageStart.packageId'),'packageRevision',json_extract(snapshot,'$.packageStart.packageRevision')) END AS packageStart,
     CASE WHEN json_type(snapshot,'$.contextPlan')='object' THEN json_object('status',json_extract(snapshot,'$.contextPlan.status'),'inputTokenLimit',json_extract(snapshot,'$.contextPlan.budget.inputTokenLimit'),'estimatedInputTokens',json_extract(snapshot,'$.contextPlan.estimatedInputTokens'),'compactedSources',json_array_length(snapshot,'$.contextPlan.compacted'),'summaryCalls',json_extract(snapshot,'$.contextPlan.summaryCalls'),'error',json_extract(snapshot,'$.contextPlan.error')) END AS contextSummary,
-    json_object('loreContextReset',json_extract(snapshot,'$.loreContextReset'),'requestImages',json_extract(snapshot,'$.requestImages'),'replacement',json_extract(snapshot,'$.replacement')) AS snapshot
+    CASE WHEN source_revision IS NULL AND json_extract(snapshot,'$.narrative.isNativeWork')=1 THEN json_extract(snapshot,'$.narrative.storyUiAssetUrls') END AS streamingImageAliases,
+    json_object('loreContextReset',json_extract(snapshot,'$.loreContextReset'),'requestImages',json_extract(snapshot,'$.requestImages'),'replacement',json_extract(snapshot,'$.replacement'),'readScope',json_extract(snapshot,'$.readScope')) AS snapshot
     FROM runs
     WHERE runs.chat_id=? ${scope ? 'AND runs.id IN (SELECT value FROM json_each(?))' : ''} ORDER BY runs.created_at,runs.id`)
       .all(id, ...(scope ? [JSON.stringify(scope)] : [])) as (Record<string, any> & {
@@ -470,11 +472,27 @@ export function readerRuns(
       supersededBy: string | null;
       sourceRevision: string | null;
     })[]
-  ).map(({ invalidatedBySceneDeletion, ...row }) => {
-    const parsedSnapshot = JSON.parse(row.snapshot);
+  ).map(({ invalidatedBySceneDeletion, streamingImageAliases, ...row }) => {
+    const { readScope: rawReadScope, ...parsedSnapshot } = JSON.parse(row.snapshot);
+    let runImageAliases: Record<string, string> | undefined;
+    if (typeof streamingImageAliases === 'string') {
+      if (!allowBotAssets) {
+        runImageAliases = {};
+      } else {
+        try {
+          const parsedAliases = JSON.parse(streamingImageAliases);
+          if (parsedAliases && typeof parsedAliases === 'object' && !Array.isArray(parsedAliases)) {
+            runImageAliases = filterReadingImageAliases(
+              parsedAliases as Record<string, string | null>
+            );
+          }
+        } catch {}
+      }
+    }
     return {
       ...row,
       ...(row.status === 'running' && { phase: runPhase(readStoredRunSnapshot(store, row.id)) }),
+      ...(runImageAliases !== undefined ? { imageAliases: runImageAliases } : {}),
       canRejudge: !!row.canRejudge,
       canAcceptPartial: canAcceptPartialRun({
         status: row.status,
@@ -495,6 +513,7 @@ export function readerRuns(
       snapshot: {
         ...parsedSnapshot,
         loreContextReset: !!parsedSnapshot.loreContextReset,
+        ...(rawReadScope ? { readScope: rawReadScope } : {}),
       },
       contextSummary: row.contextSummary ? JSON.parse(row.contextSummary) : undefined,
       packageStart: row.packageStart ? JSON.parse(row.packageStart) : undefined,

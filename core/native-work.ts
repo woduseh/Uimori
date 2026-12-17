@@ -1111,6 +1111,75 @@ export function toReaderWorkPresentation(
   };
 }
 
+const PACKAGE_BLOB_HASH_URL_RE = /\/api\/package-image-blobs\/([a-f0-9]{64})/giu;
+
+export function isOpeningCoverImageAllowed(
+  work: Pick<NativeWork, 'portraitImageId' | 'visuals'>,
+  image: Pick<PackageImage, 'id' | 'allowedUse'>
+): boolean {
+  const assetMeta =
+    work.visuals?.assets && Object.hasOwn(work.visuals.assets, image.id)
+      ? work.visuals.assets[image.id]
+      : undefined;
+  if (assetMeta?.visibility && assetMeta.visibility.kind !== 'public') {
+    return false;
+  }
+  if (
+    assetMeta?.use === 'hidden' &&
+    image.allowedUse !== 'profile' &&
+    image.id !== work.portraitImageId
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function collectRestrictedVisualBlobHashes(
+  images: readonly Pick<PackageImage, 'id' | 'blobHash' | 'allowedUse'>[],
+  visuals?: Pick<NativeVisualDefinition, 'assets'>
+): Set<string> {
+  const unrestrictedHashes = new Set<string>();
+  const restrictedHashes = new Set<string>();
+  for (const image of images) {
+    const hash = image.blobHash.toLowerCase();
+    const assetMeta =
+      visuals?.assets && Object.hasOwn(visuals.assets, image.id)
+        ? visuals.assets[image.id]
+        : undefined;
+    const isRestricted =
+      image.allowedUse === 'profile' ||
+      assetMeta?.use === 'hidden' ||
+      Boolean(assetMeta?.visibility && assetMeta.visibility.kind !== 'public');
+    if (isRestricted) {
+      restrictedHashes.add(hash);
+    } else {
+      unrestrictedHashes.add(hash);
+    }
+  }
+  for (const hash of unrestrictedHashes) {
+    restrictedHashes.delete(hash);
+  }
+  return restrictedHashes;
+}
+
+export function findRestrictedVisualGuideBlobHashes(
+  guideMd: string | undefined,
+  images: readonly Pick<PackageImage, 'id' | 'blobHash' | 'allowedUse'>[],
+  visuals?: Pick<NativeVisualDefinition, 'assets'>
+): string[] {
+  if (!guideMd) return [];
+  const restricted = collectRestrictedVisualBlobHashes(images, visuals);
+  if (restricted.size === 0) return [];
+  const found: string[] = [];
+  for (const match of guideMd.matchAll(PACKAGE_BLOB_HASH_URL_RE)) {
+    const hash = match[1]!.toLowerCase();
+    if (restricted.has(hash) && !found.includes(hash)) {
+      found.push(hash);
+    }
+  }
+  return found;
+}
+
 export function validateNativeWork(value: unknown): NativeWork {
   const raw = plainObject(
     value,
@@ -1230,11 +1299,38 @@ export function validateNativeWork(value: unknown): NativeWork {
     return fail(error instanceof Error ? error.message : 'NATIVE_WORK_IMAGES_INVALID');
   }
   const imageIds = new Set(images.map((img) => img.id));
+  const imagesById = new Map(images.map((img) => [img.id, img]));
   const visuals =
     raw.visuals !== undefined ? validateNativeVisualDefinition(raw.visuals, imageIds) : undefined;
+  let portraitImageId: string | undefined;
+  if (raw.portraitImageId !== undefined) {
+    portraitImageId = validId(raw.portraitImageId, 'NATIVE_WORK_PORTRAIT_ID');
+    const portrait = imagesById.get(portraitImageId);
+    if (!portrait || portrait.allowedUse === 'inline') fail('NATIVE_WORK_PORTRAIT_REFERENCE');
+    if (
+      visuals?.assets &&
+      Object.hasOwn(visuals.assets, portraitImageId) &&
+      visuals.assets[portraitImageId]?.visibility &&
+      visuals.assets[portraitImageId]!.visibility!.kind !== 'public'
+    ) {
+      fail('NATIVE_WORK_PORTRAIT_RESTRICTED');
+    }
+  }
+  if (
+    visuals?.guideMd &&
+    findRestrictedVisualGuideBlobHashes(visuals.guideMd, images, visuals).length > 0
+  ) {
+    fail('NATIVE_WORK_VISUAL_GUIDE_RESTRICTED_ASSET');
+  }
   for (const opening of openings) {
-    if (opening.card?.coverImageId !== undefined && !imageIds.has(opening.card.coverImageId)) {
-      fail('NATIVE_WORK_OPENING_COVER_REFERENCE');
+    if (opening.card?.coverImageId !== undefined) {
+      const coverImage = imagesById.get(opening.card.coverImageId);
+      if (!coverImage) {
+        fail('NATIVE_WORK_OPENING_COVER_REFERENCE');
+      }
+      if (!isOpeningCoverImageAllowed({ portraitImageId, visuals }, coverImage)) {
+        fail('NATIVE_WORK_OPENING_COVER_RESTRICTED');
+      }
     }
     if (
       opening.visualPresetId !== undefined &&
@@ -1242,12 +1338,6 @@ export function validateNativeWork(value: unknown): NativeWork {
     ) {
       fail('NATIVE_WORK_OPENING_VISUAL_PRESET_REFERENCE');
     }
-  }
-  let portraitImageId: string | undefined;
-  if (raw.portraitImageId !== undefined) {
-    portraitImageId = validId(raw.portraitImageId, 'NATIVE_WORK_PORTRAIT_ID');
-    if (!images.some((img) => img.id === portraitImageId && img.allowedUse !== 'inline'))
-      fail('NATIVE_WORK_PORTRAIT_REFERENCE');
   }
 
   let translationInstructionsMd: string | undefined;

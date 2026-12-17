@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createEmptyNativeWork, pruneNativeWorkEntityId } from '../core/native-work.js';
+import {
+  createEmptyNativeWork,
+  pruneNativeWorkEntityId,
+  pruneNativeWorkEpistemicId,
+} from '../core/native-work.js';
 import type { ContentEditModel, ResourceSaveResult } from '../core/resource-editing.js';
 import { endpointRequest } from '#contracts';
 import { ApiError } from '../web/lib/api.js';
@@ -701,6 +705,83 @@ test('syncExternalRevision advances baseRevision and prunes deleted native-work 
 
   vi.mocked(api).mockResolvedValueOnce({
     saved: { ...(snap.local.model as ContentEditModel), id: 'work-1', revision: 4 },
+    created: false,
+  });
+  await session.save();
+  expect(api).toHaveBeenLastCalledWith(
+    '/resources/save',
+    expect.objectContaining({ expectedRevision: 3 })
+  );
+});
+
+test('syncExternalRevision advances baseRevision and prunes deleted native-work epistemic refs while preserving unsaved prose', async () => {
+  const blobHash = 'a'.repeat(64);
+  const baseWork = createEmptyNativeWork('novel');
+  baseWork.premiseMd = '성당 지하 서고의 비밀.';
+  baseWork.images = [
+    {
+      id: 'cg_secret',
+      title: '비밀 문서 CG',
+      description: '',
+      blobHash,
+      mime: 'image/png',
+      allowedUse: 'inline',
+    },
+  ];
+  baseWork.visuals = {
+    assets: {
+      cg_secret: {
+        role: 'cg',
+        use: 'explicit',
+        visibility: { kind: 'requires-secret', secretId: 'epi-secret-1' },
+      },
+    },
+  };
+  const nativeModel: Extract<ContentEditModel, { format: 'native-work-v1' }> = {
+    kind: 'bot',
+    format: 'native-work-v1',
+    title: '레만 연대기',
+    description: '출발점',
+    work: baseWork,
+  };
+  vi.mocked(api).mockResolvedValueOnce({ ...nativeModel, id: 'work-epi', revision: 2 });
+  const session = new ResourceEditorSession({
+    editorKey: 'content:work-epi',
+    kind: 'content',
+    targetId: 'work-epi',
+    initialModel: nativeModel,
+  });
+  sessions.push(session);
+  await session.open();
+
+  session.setModel({
+    ...nativeModel,
+    work: { ...nativeModel.work, premiseMd: '아직 저장하지 않은 원고 초안' },
+  });
+  expect(session.snapshot().dirty).toBe(true);
+
+  const serverPrunedWork = pruneNativeWorkEpistemicId(baseWork, 'epi-secret-1').work;
+  vi.mocked(api).mockResolvedValueOnce({
+    ...nativeModel,
+    work: serverPrunedWork,
+    id: 'work-epi',
+    revision: 3,
+  });
+  await session.syncExternalRevision(3, { deletedEpistemicId: 'epi-secret-1' });
+  const snap = session.snapshot();
+  expect(snap).toMatchObject({
+    dirty: true,
+    conflict: false,
+    document: { baseRevision: 3 },
+  });
+  const localContent = snap.local.model as Extract<ContentEditModel, { format: 'native-work-v1' }>;
+  expect(localContent.work.premiseMd).toBe('아직 저장하지 않은 원고 초안');
+  expect(localContent.work.visuals?.assets?.cg_secret?.visibility).toEqual({
+    kind: 'author-only',
+  });
+
+  vi.mocked(api).mockResolvedValueOnce({
+    saved: { ...(snap.local.model as ContentEditModel), id: 'work-epi', revision: 4 },
     created: false,
   });
   await session.save();

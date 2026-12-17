@@ -555,6 +555,7 @@ export function NativeWorkOpeningsPanel({
                 opening={selectedOpening}
                 images={work.images}
                 portraitImageId={work.portraitImageId}
+                visuals={work.visuals}
                 onChangeCard={(updater) => updateOpeningCard(selectedOpening.id, updater)}
               />
 

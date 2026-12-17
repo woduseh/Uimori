@@ -108,6 +108,8 @@ export type SceneVisualReceipt = {
   sourceHash?: string;
   initial: SceneVisualInitialState;
   beats: SceneVisualBeat[];
+  /** Start-of-scene active outfits before any beat in this scene ran (for accurate edit recompilation). */
+  initialOutfitByEntity?: Record<string, string>;
   activeOutfitByEntity: Record<string, string>;
 };
 
@@ -1079,6 +1081,7 @@ export function compileSceneVisualState(input: CompileSceneVisualStateInput): Sc
       runningOutfits[actor.entityId] = actor.outfitId;
     }
   }
+  const initialOutfitByEntity: Record<string, string> = { ...runningOutfits };
 
   const tokens = extractNativeMediaTokens(text);
   const beats: SceneVisualBeat[] = [];
@@ -1114,14 +1117,36 @@ export function compileSceneVisualState(input: CompileSceneVisualStateInput): Sc
     ...(sourceHash ? { sourceHash } : {}),
     initial: validatedInitial,
     beats,
+    ...(Object.keys(initialOutfitByEntity).length > 0 ? { initialOutfitByEntity } : {}),
     activeOutfitByEntity: runningOutfits,
   };
+}
+
+function resolveReceiptInitialOutfits(receipt: SceneVisualReceipt): Record<string, string> {
+  if (receipt.initialOutfitByEntity) {
+    return { ...receipt.initialOutfitByEntity };
+  }
+  const starting: Record<string, string> = {};
+  for (const actor of receipt.initial.actors) {
+    if (actor.entityId && actor.outfitId && !Object.hasOwn(starting, actor.entityId)) {
+      starting[actor.entityId] = actor.outfitId;
+    }
+  }
+  const beatEntities = new Set(
+    receipt.beats.filter((beat) => beat.entityId && beat.outfitId).map((beat) => beat.entityId!)
+  );
+  for (const [entityId, outfitId] of Object.entries(receipt.activeOutfitByEntity ?? {})) {
+    if (!Object.hasOwn(starting, entityId) && !beatEntities.has(entityId)) {
+      starting[entityId] = outfitId;
+    }
+  }
+  return starting;
 }
 
 /**
  * Re-validates a settled `SceneVisualReceipt` against the current visibility-gated catalog.
  * If the source text was edited (or `sourceHash` was omitted), recompiles beats cleanly against
- * the anchored `initial` stage and outfits so past scenes never drift and hidden/revoked assets
+ * the anchored `initial` stage and start-of-scene outfits so past scenes never drift and hidden/revoked assets
  * can never leak.
  */
 export function revalidateSceneVisualReceipt(
@@ -1134,7 +1159,7 @@ export function revalidateSceneVisualReceipt(
     return compileSceneVisualState({
       catalog,
       initial: receipt.initial,
-      activeOutfitByEntity: receipt.activeOutfitByEntity,
+      activeOutfitByEntity: resolveReceiptInitialOutfits(receipt),
       text,
       sourceHash,
     });
@@ -1143,6 +1168,13 @@ export function revalidateSceneVisualReceipt(
   const validatedInitial = revalidateInitialState(receipt.initial, catalog);
   const beats: SceneVisualBeat[] = [];
   const activeOutfitByEntity: Record<string, string> = {};
+  const initialOutfitByEntity: Record<string, string> = {};
+
+  for (const [entityId, outfitId] of Object.entries(receipt.initialOutfitByEntity ?? {})) {
+    if (hasVisibleStandingForOutfit(catalog, entityId, outfitId, { allowExplicit: true })) {
+      initialOutfitByEntity[entityId] = outfitId;
+    }
+  }
 
   for (const [entityId, outfitId] of Object.entries(receipt.activeOutfitByEntity ?? {})) {
     if (hasVisibleStandingForOutfit(catalog, entityId, outfitId, { allowExplicit: true })) {
@@ -1182,6 +1214,7 @@ export function revalidateSceneVisualReceipt(
     sourceHash,
     initial: validatedInitial,
     beats,
+    ...(Object.keys(initialOutfitByEntity).length > 0 ? { initialOutfitByEntity } : {}),
     activeOutfitByEntity,
   };
 }

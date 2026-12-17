@@ -24,11 +24,10 @@ import { registerEndpoint } from '../endpoint.js';
 import { HttpError, number, record } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { runResponse } from '../execution/run-projections.js';
-import { compileNativeWorkStarterPins } from './story-ui.js';
-import {
-  projectNativeWorkStoryUiAssetUrls,
-  resolveChatNativeWorkState,
-} from './story-ui-assets.js';
+import { compileNativeWorkStarterPins, sanitizeStoryUiSegmentImages } from './story-ui.js';
+import { projectNativeWorkVisualCatalog, resolveChatNativeWorkState } from './story-ui-assets.js';
+
+const PACKAGE_BLOB_URL_RE = /^\/api\/package-image-blobs\/[a-f0-9]{64}$/u;
 
 type ActionCommand = Omit<StoryUiAction, 'roll'>;
 type UiBlock = Extract<StoryUiSegment, { kind: 'ui' }>;
@@ -158,18 +157,39 @@ export function storyUiRoutes(
         const scenes = store.history(at).map((entry) => ({ id: entry.revision, text: entry.text }));
         scenePins = latestStoryUiPins(scenes, 16);
       }
+      const allowAssets = botAssetsEnabled(resolveRunSettings(store.db, chat.settings));
+      const { nativeWork } = resolveChatNativeWorkState(store, chatId, chat);
+      const nativePinCatalog = nativeWork
+        ? projectNativeWorkVisualCatalog(store, nativeWork, allowAssets, {
+            chatId,
+            throughSourceId: at,
+            audience: 'story-guide',
+          })
+        : undefined;
+      const allowedNativePinUrls = nativePinCatalog
+        ? new Set(nativePinCatalog.allowedImageUrls)
+        : undefined;
+      const isPinImageUrlAllowed = (url: string) => {
+        if (!PACKAGE_BLOB_URL_RE.test(url)) return true;
+        if (!allowAssets) return false;
+        if (allowedNativePinUrls) return allowedNativePinUrls.has(url);
+        return true;
+      };
       let starterPins: ReturnType<typeof compileNativeWorkStarterPins> = [];
       if (chat.settings.storyUi === true) {
-        const { nativeWork } = resolveChatNativeWorkState(store, chatId, chat);
         const rawStarterPins = nativeWork?.work.presentation?.storyUi?.starterPins;
         if (nativeWork && rawStarterPins?.length) {
-          const allowAssets = botAssetsEnabled(resolveRunSettings(store.db, chat.settings));
-          const urlMap = projectNativeWorkStoryUiAssetUrls(store, nativeWork, allowAssets);
+          const starterCatalog = projectNativeWorkVisualCatalog(store, nativeWork, allowAssets, {
+            audience: 'translator',
+          });
+          const starterAllowedUrls = new Set(starterCatalog.allowedImageUrls);
           starterPins = compileNativeWorkStarterPins(rawStarterPins, {
             lenient: true,
             resolveImage: allowAssets
-              ? (name) => urlMap.get(name.trim().toLowerCase()) ?? undefined
+              ? (name) => starterCatalog.urlMap.get(name.trim().toLowerCase()) ?? undefined
               : undefined,
+            isImageUrlAllowed: (url) =>
+              !PACKAGE_BLOB_URL_RE.test(url) || (allowAssets && starterAllowedUrls.has(url)),
           });
         }
       }
@@ -190,13 +210,16 @@ export function storyUiRoutes(
             job?.status === 'completed' && job.sourceHash === source.hash && job.result?.text
               ? parseStoryUi(job.result.text).filter((part) => part.kind === 'ui')[pin.index]
               : undefined;
+          const sanitizedOriginal = sanitizeStoryUiSegmentImages(pin.segment, isPinImageUrlAllowed);
+          const sanitizedTranslated =
+            translated?.kind === 'ui' && storyUiPinSlot(translated.messages) === pin.slot
+              ? sanitizeStoryUiSegmentImages(translated, isPinImageUrlAllowed)
+              : undefined;
           return {
             slot: pin.slot,
             sourceId: pin.sourceId,
-            original: pin.segment,
-            ...(translated?.kind === 'ui' && storyUiPinSlot(translated.messages) === pin.slot
-              ? { translated }
-              : {}),
+            original: sanitizedOriginal,
+            ...(sanitizedTranslated ? { translated: sanitizedTranslated } : {}),
           };
         }),
       };

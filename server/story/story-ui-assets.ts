@@ -506,6 +506,30 @@ export function resolveNativeWorkPresentationImages(
   };
 }
 
+const STORY_UI_PACKAGE_BLOB_URL_RE = /^\/api\/package-image-blobs\/[a-f0-9]{64}$/u;
+
+export function storyUiImageUrlGuard(getSnapshot: () => RunSnapshot): (url: string) => boolean {
+  let initialized = false;
+  let disableBotAssets = false;
+  let allowedPackageUrls: Set<string> | undefined;
+  return (url: string) => {
+    if (!initialized) {
+      initialized = true;
+      const snapshot = getSnapshot();
+      disableBotAssets = !botAssetsEnabled(snapshot.settings);
+      if (!disableBotAssets && (snapshot.profile?.nativeWork || snapshot.narrative?.isNativeWork)) {
+        allowedPackageUrls = new Set(
+          resolveNativeWorkPresentationImages(snapshot).allowedImageUrls
+        );
+      }
+    }
+    if (!STORY_UI_PACKAGE_BLOB_URL_RE.test(url)) return true;
+    if (disableBotAssets) return false;
+    if (allowedPackageUrls) return allowedPackageUrls.has(url);
+    return true;
+  };
+}
+
 export function storyUiAssetResolver(getSnapshot: () => RunSnapshot) {
   let urls: Map<string, string | null> | undefined;
   let catalog: NativeVisualCatalog | null | undefined;
@@ -573,6 +597,7 @@ export function compileAuthoredOpeningStoryUi(text: string, snapshot: RunSnapsho
   if (!text.includes('<a2ui>')) return text;
   return compileStoryUiBlocks(text, {
     resolveImage: storyUiAssetResolver(() => snapshot),
+    isImageUrlAllowed: storyUiImageUrlGuard(() => snapshot),
     resolveCbs: storyUiOpeningCbsResolver(snapshot),
     allowRegex: !isNativeWorkOnlySnapshot(snapshot),
   }).text;
@@ -589,9 +614,11 @@ export function compileEditedSourceText(store: Store, sourceId: string, text: st
         pinned.set(name.trim().toLowerCase(), url);
   const runSnapshot = readRunSnapshot(store, source.runId);
   const resolve = storyUiAssetResolver(() => runSnapshot);
+  const isImageUrlAllowed = storyUiImageUrlGuard(() => runSnapshot);
   return compileStoryUiBlocks(text, {
     previousText: source.text,
     resolveImage: (name) => pinned.get(name.trim().toLowerCase()) ?? resolve(name),
+    isImageUrlAllowed,
     allowRegex: !isNativeWorkOnlySnapshot(runSnapshot),
   });
 }

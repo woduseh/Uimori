@@ -53,6 +53,7 @@ export function DirectingPanel({
   board,
   storyUiStyle,
   storyUiEnabled = true,
+  botAssetsEnabled = true,
   isNativeWork = false,
   translated,
   authorNote,
@@ -79,6 +80,7 @@ export function DirectingPanel({
   board: ReturnType<typeof useStoryBoard>;
   storyUiStyle?: StoryUiStyleSetting;
   storyUiEnabled?: boolean;
+  botAssetsEnabled?: boolean;
   isNativeWork?: boolean;
   translated: boolean;
   authorNote: string;
@@ -366,6 +368,7 @@ export function DirectingPanel({
                   actionBlockId={pin.original.id}
                   disableVariableSync={isNativeWork}
                   allowRegex={!isNativeWork}
+                  disableBotAssets={!botAssetsEnabled}
                   refresh={onRefreshChat}
                   beginAdmission={beginStoryUiAdmission}
                   style={storyUiStyle}
