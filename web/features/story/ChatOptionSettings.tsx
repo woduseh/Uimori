@@ -6,9 +6,9 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
   isNativeCreativeProgram,
-  resolvePhemeAdapter,
   type MainWritingProgram,
-} from '../../../core/creative-preset.js';
+} from '../../../core/native-creative-program.js';
+import { isSemanticCompatibleMainProgram } from '../../../core/pheme-skeleton.js';
 import {
   decodeMultiPromptValue,
   decodeSelectCustomPromptValue,
@@ -248,9 +248,7 @@ export function ChatOptionSettings(props: Props) {
     id;
 
   const legacyPresetWithNativeWork =
-    Boolean(props.isNativeWork) &&
-    !isNativeCreativeProgram(base.program) &&
-    !resolvePhemeAdapter(base.program);
+    Boolean(props.isNativeWork) && !isSemanticCompatibleMainProgram(base.program);
 
   return (
     <>

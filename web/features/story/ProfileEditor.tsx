@@ -12,7 +12,7 @@ import {
 import { SettingsIcon } from '../../ui/ui-icons.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isNativeCreativeProgram, resolvePhemeAdapter } from '../../../core/creative-preset.js';
+import { isSemanticCompatibleMainProgram } from '../../../core/pheme-skeleton.js';
 import { isNativeWorkContent, type ChatProfile, type Library } from '../../../core/product.js';
 import type { ExternalJudgmentProvider } from '../../../core/judgment-settings.js';
 import { chatEndpoints, promptEndpoints } from '#contracts';
@@ -180,11 +180,7 @@ export function ProfileEditor({
           !pinnedPrompt.semanticCompatible &&
           !pinnedPrompt.phemeBuiltin
       )
-    : Boolean(
-        workspace &&
-          !isNativeCreativeProgram(workspace.main.program) &&
-          !resolvePhemeAdapter(workspace.main.program)
-      );
+    : Boolean(workspace && !isSemanticCompatibleMainProgram(workspace.main.program));
   const showLegacyPresetInheritanceNotice = isNativeWorkBot && isLegacyMainPreset;
   const modelId = value.pinned?.mainModel?.id;
   const selectedModelId = modelId ?? workspace?.modelRoutes.main?.id;
@@ -336,7 +332,7 @@ export function ProfileEditor({
               {showLegacyPresetInheritanceNotice && (
                 <p className="muted" data-testid="native-work-legacy-preset-notice">
                   {
-                    '일반 .risup 프리셋과 네이티브 작품을 함께 쓰면 집필 방식·시점 같은 정책 상속과 자동 반영이 제한돼요. 정책 연동을 쓰려면 네이티브 프리셋이나 Phēmē 프리셋을 선택해 주세요.'
+                    '일반 .risup 프리셋과 네이티브 작품을 함께 쓰면 집필 방식과 시점 같은 정책 상속과 자동 반영이 제한돼요. 정책 연동을 쓰려면 네이티브 프리셋이나 Phēmē 프리셋을 선택해 주세요.'
                   }
                 </p>
               )}

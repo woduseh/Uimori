@@ -264,7 +264,7 @@ export function NativePresetControlsEditor({
     <div className="native-preset-controls-editor" data-testid="native-preset-controls-editor">
       <p className="entity-helper-text">
         {
-          '선언형 창작 옵션은 매 턴 동적 지시 영역(Zone 5)에만 반영되어 프리픽스 캐시를 깨뜨리지 않고, 기본 프롬프트·옵션 프리셋·채팅별 옵션과 그대로 연동돼요.'
+          '선언형 창작 옵션은 매 턴 동적 지시 영역(Zone 5)에만 반영되어 프리픽스 캐시를 깨뜨리지 않고, 기본 프롬프트, 옵션 프리셋, 채팅별 옵션과 그대로 연동돼요.'
         }
       </p>
 
@@ -278,7 +278,7 @@ export function NativePresetControlsEditor({
             <div>
               <h3>{'프리셋 기본 선택값'}</h3>
               <p className="entity-helper-text">
-                {'이 프리셋을 적용했을 때 기본으로 켜질 언어·문체·장르·분량 등을 미리 지정해요.'}
+                {'이 프리셋을 적용했을 때 기본으로 켜질 언어, 문체, 장르, 분량 등을 미리 지정해요.'}
               </p>
             </div>
             <button
@@ -322,7 +322,7 @@ export function NativePresetControlsEditor({
                 disabled={controls.length >= NATIVE_PRESET_CONTROLS_MAX}
                 onClick={() => addControl(type)}
               >
-                <AddIcon size={15} aria-hidden="true" />
+                <AddIcon size={14} aria-hidden="true" />
                 {CONTROL_TYPE_LABELS[type]}
               </button>
             ))}
@@ -715,7 +715,7 @@ export function NativePresetControlsEditor({
                               />
                               <IconButton
                                 icon={DeleteIcon}
-                                size={15}
+                                size={16}
                                 className="ghost"
                                 label={`${choice.label} 선택지 삭제`}
                                 disabled={control.options.length <= 1}
