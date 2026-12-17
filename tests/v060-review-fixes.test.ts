@@ -834,7 +834,7 @@ root = Column([
         method: 'GET',
         url: `/api/chats/${chat.id}/sources/${s2.id}/presentation`,
       })
-    ).json() as { imageAliases?: Record<string, string> };
+    ).json() as import('#contracts').PackagePresentation;
     expect(presBefore.imageAliases?.cg_rev).toBe(secretUrl);
 
     // Delete the secret reveal event -> presentationRevision MUST advance and presentation MUST revoke cg_rev
@@ -851,7 +851,8 @@ root = Column([
     ).json() as { imageAliases?: Record<string, string> };
     expect(presAfter.imageAliases).toEqual({});
 
-    // React Query placeholderData selector drops stale data when refreshKey changes, keeps on same refreshKey
+    // React Query placeholderData selector drops stale plain-text Native Work data when refreshKey changes,
+    // preserves same refreshKey, and preserves risu-html Shadow DOM morphing across variable refreshes (except botAssets OFF)
     const prevCached = {
       sourceIdentity: `${chat.id}:${s2.id}`,
       refreshKey: `${revBefore}:1`,
@@ -863,6 +864,17 @@ root = Column([
     expect(
       selectPackagePresentationPlaceholder(prevCached, `${chat.id}:${s2.id}`, `${revBefore}:1`)
     ).toBe(prevCached);
+    const prevRisu = {
+      sourceIdentity: `${chat.id}:${s2.id}`,
+      refreshKey: `${revBefore}:1`,
+      data: { ...presBefore, format: 'risu-html' as const },
+    };
+    expect(
+      selectPackagePresentationPlaceholder(prevRisu, `${chat.id}:${s2.id}`, `${revAfter}:1`)
+    ).toBe(prevRisu);
+    expect(
+      selectPackagePresentationPlaceholder(prevRisu, `${chat.id}:${s2.id}`, `${revAfter}:0`)
+    ).toBeUndefined();
   });
 
   test('[P1-5] legacy RisuAI card with narrative graph keeps 0 duplicate images, preserves manual ![](url), and only projects explicit entity assetAliases', async () => {

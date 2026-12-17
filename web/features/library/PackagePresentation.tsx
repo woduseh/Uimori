@@ -20,16 +20,24 @@ type PresentationResult = {
 };
 
 /**
- * Retains previous presentation data only when both the scene identity AND
- * presentation refreshKey match (e.g. viewport resize or translation update).
- * Never retains pre-revocation images across visibility/narrative/botAssets refreshKey changes.
+ * Retains previous presentation data across in-flight queries when safe:
+ * - Always retains when both scene identity AND presentation refreshKey match (e.g. viewport resize).
+ * - Preserves `risu-html` Shadow DOM morphing across variable/button refreshes unless botAssets was turned off.
+ * - Never retains `plain-text` (Native Work) visibility-gated images across refreshKey changes
+ *   (e.g. secret reveal revocation or botAssets toggle).
  */
 export function selectPackagePresentationPlaceholder<
-  T extends Pick<PresentationResult, 'sourceIdentity' | 'refreshKey'>,
+  T extends Pick<PresentationResult, 'sourceIdentity' | 'refreshKey' | 'data'>,
 >(prev: T | undefined, sourceIdentity: string, refreshKey: string): T | undefined {
-  return prev && prev.sourceIdentity === sourceIdentity && prev.refreshKey === refreshKey
-    ? prev
-    : undefined;
+  if (!prev || prev.sourceIdentity !== sourceIdentity) return undefined;
+  if (prev.refreshKey === refreshKey) return prev;
+  if (
+    prev.data?.format === 'risu-html' &&
+    (!refreshKey.endsWith(':0') || prev.refreshKey.endsWith(':0'))
+  ) {
+    return prev;
+  }
+  return undefined;
 }
 
 export function usePackagePresentation(
@@ -102,7 +110,7 @@ export function usePackagePresentation(
     !enabled ||
     !result ||
     result.sourceIdentity !== sourceIdentity ||
-    result.refreshKey !== refreshKey
+    !selectPackagePresentationPlaceholder(result, sourceIdentity, refreshKey)
   )
     return;
   return { ...result, pending: result.key !== key || result.identity !== identity };
