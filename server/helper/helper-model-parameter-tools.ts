@@ -17,6 +17,8 @@ const PARAMETER_KEYS = [
   'verbosity',
   'reasoningMode',
   'reasoningContext',
+  'cacheMode',
+  'cacheTtl',
 ] as const;
 type ParameterKey = (typeof PARAMETER_KEYS)[number];
 
@@ -89,6 +91,13 @@ export function updateModelParameters(
   for (const [key, next] of Object.entries(changes)) {
     if (next === null && key !== 'temperature') delete input[key];
     else input[key] = next;
+  }
+  if (
+    Object.hasOwn(changes, 'cacheMode') &&
+    !Object.hasOwn(changes, 'cacheTtl') &&
+    (changes.cacheMode === null || changes.cacheMode === 'disabled')
+  ) {
+    delete input.cacheTtl;
   }
   let prepared: ReturnType<Store['product']['prepareModel']>;
   try {

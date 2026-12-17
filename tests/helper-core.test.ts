@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { helperGenerationFromModel } from '../core/model-capabilities.js';
+import { helperGenerationFromModel, mainGenerationFromModel } from '../core/model-capabilities.js';
 import { validateModelPricing } from '../core/model-pricing.js';
 import { sha256Hex } from '../core/sha256.js';
 import { emptyTheme } from '../core/themes.js';
@@ -16,6 +16,10 @@ import {
   findAgentToolSpec,
 } from '../server/helper/agent-tools.js';
 import { invokeHelperGuideTool } from '../server/helper/helper-guide-tools.js';
+import {
+  readModelParameters,
+  updateModelParameters,
+} from '../server/helper/helper-model-parameter-tools.js';
 import {
   backfillModelPricing,
   readModelPricing,
@@ -291,36 +295,96 @@ test('sha256Hex matches Web Crypto across ASCII, multi-block, Korean UTF-8, and 
   }
 });
 
-test('helperGenerationFromModel enables automatic prompt cache on OpenAI Responses and Anthropic when unset', () => {
-  expect(
-    helperGenerationFromModel(
-      { modelId: 'gpt-5.6-sol', maxOutputTokens: 4096, temperature: null },
-      'openai-responses-v1'
-    ).cacheMode
-  ).toBe('automatic');
-  expect(
-    helperGenerationFromModel(
-      { modelId: 'gpt-5.6-sol', maxOutputTokens: 4096, temperature: null, cacheMode: 'disabled' },
-      'openai-responses-v1'
-    ).cacheMode
-  ).toBe('disabled');
-  expect(
-    helperGenerationFromModel(
-      { modelId: 'claude-fable-5-2', maxOutputTokens: 4096, temperature: null },
-      'anthropic-messages-v1'
-    ).cacheMode
-  ).toBe('automatic');
-  expect(
-    helperGenerationFromModel(
-      {
-        modelId: 'claude-fable-5-2',
-        maxOutputTokens: 4096,
-        temperature: null,
-        cacheMode: 'explicit',
-      },
-      'anthropic-messages-v1'
-    ).cacheMode
-  ).toBe('explicit');
+test('helperGenerationFromModel and mainGenerationFromModel enable automatic prompt cache on OpenAI Responses and Anthropic when unset', () => {
+  for (const resolve of [helperGenerationFromModel, mainGenerationFromModel]) {
+    expect(
+      resolve(
+        { modelId: 'gpt-5.6-sol', maxOutputTokens: 4096, temperature: null },
+        'openai-responses-v1'
+      ).cacheMode
+    ).toBe('automatic');
+    expect(
+      resolve(
+        { modelId: 'gpt-5.6-sol', maxOutputTokens: 4096, temperature: null, cacheMode: 'disabled' },
+        'openai-responses-v1'
+      ).cacheMode
+    ).toBe('disabled');
+    expect(
+      resolve(
+        { modelId: 'claude-fable-5-2', maxOutputTokens: 4096, temperature: null },
+        'anthropic-messages-v1'
+      ).cacheMode
+    ).toBe('automatic');
+    expect(
+      resolve(
+        {
+          modelId: 'claude-fable-5-2',
+          maxOutputTokens: 4096,
+          temperature: null,
+          cacheMode: 'explicit',
+        },
+        'anthropic-messages-v1'
+      ).cacheMode
+    ).toBe('explicit');
+    expect(
+      resolve(
+        { modelId: 'custom-unverified-claude', maxOutputTokens: 4096, temperature: null },
+        'anthropic-messages-v1'
+      ).cacheMode
+    ).toBeUndefined();
+  }
+});
+
+test('model_parameters_read and model_parameters_update support cacheMode and cacheTtl on Anthropic models', () => {
+  const store = createStore();
+  const connection = store.product.connection({
+    title: 'Anthropic Messages',
+    protocol: 'anthropic-messages-v1',
+    endpoint: 'https://api.anthropic.com/v1',
+    enabled: true,
+  });
+  const model = store.product.model({
+    title: 'Claude Fable 5.2',
+    connectionId: connection.id,
+    modelId: 'claude-fable-5-2',
+    maxOutputTokens: 128000,
+    temperature: null,
+    outputEffort: 'xhigh',
+    enabled: true,
+  });
+
+  const initial = readModelParameters(store, { modelId: model.id });
+  expect(initial.supported).toContain('cacheMode');
+  expect(initial.supported).toContain('cacheTtl');
+  expect(initial.parameters.cacheMode).toBeNull();
+  expect(initial.parameters.cacheTtl).toBeNull();
+
+  const enabled = updateModelParameters(store, {
+    modelId: model.id,
+    expectedRevision: model.revision,
+    changes: { cacheMode: 'automatic', cacheTtl: '1h' },
+  });
+  expect(enabled.changed).toBe(true);
+  expect(enabled.parameters.cacheMode).toBe('automatic');
+  expect(enabled.parameters.cacheTtl).toBe('1h');
+
+  // Disabling cacheMode automatically clears lingering cacheTtl when caller omits cacheTtl
+  const disabled = updateModelParameters(store, {
+    modelId: model.id,
+    expectedRevision: enabled.revision,
+    changes: { cacheMode: 'disabled' },
+  });
+  expect(disabled.parameters.cacheMode).toBe('disabled');
+  expect(disabled.parameters.cacheTtl).toBeNull();
+
+  // Passing an explicit contradictory pair still fails validation
+  expect(() =>
+    updateModelParameters(store, {
+      modelId: model.id,
+      expectedRevision: disabled.revision,
+      changes: { cacheMode: 'disabled', cacheTtl: '1h' },
+    })
+  ).toThrow();
 });
 
 test('pricing schema exposes longContext/batchLongContext fields and reports actionable validation errors', () => {

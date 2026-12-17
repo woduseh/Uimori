@@ -160,8 +160,10 @@ export function formatPerspectiveLabel(
   return focalName ? `${base} (${focalName})` : base;
 }
 
-const MAX_CANON_ENTITY_INDEX_TOKENS = 1_600;
-const MAX_CANON_INDEX_SUMMARY_CHARS = 120;
+const MAX_CANON_ENTITY_INDEX_TOKENS = 2_800;
+const MAX_CANON_INDEX_SUMMARY_CHARS_MEDIUM = 60;
+const MAX_CANON_INDEX_SUMMARY_CHARS_DENSE = 48;
+const MAX_CANON_INDEX_ALIASES_DENSE = 2;
 const MAX_TURN_FRAME_DISCLOSURES = 16;
 const MAX_TURN_FRAME_DISCLOSURE_TOKENS = 900;
 const MAX_TURN_FRAME_FACTS = 16;
@@ -188,15 +190,26 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
   if (!visible.entities.length) return { markdown: '', indexedEntityIds: [] };
   const lines: string[] = ['<entity_index>'];
   const indexedEntityIds: string[] = [];
-  const denseMode = visible.entities.length > 30;
+  const entityCount = visible.entities.length;
+  const compactMode = entityCount > 25;
+  const summaryMaxChars =
+    entityCount > 45
+      ? MAX_CANON_INDEX_SUMMARY_CHARS_DENSE
+      : compactMode
+        ? MAX_CANON_INDEX_SUMMARY_CHARS_MEDIUM
+        : null;
   let usedTokens = countTextTokens('<entity_index>\n</entity_index>');
 
   for (const entity of visible.entities) {
-    const aliasText = entity.aliases.length ? ` (별칭: ${entity.aliases.join(', ')})` : '';
+    const shownAliases = compactMode
+      ? entity.aliases.slice(0, MAX_CANON_INDEX_ALIASES_DENSE)
+      : entity.aliases;
+    const aliasText = shownAliases.length ? ` (별칭: ${shownAliases.join(', ')})` : '';
     const kindLabel = ENTITY_KIND_LABELS[entity.kind] ?? entity.kind;
-    const summary = denseMode
-      ? compactSingleLine(entity.summaryMd, MAX_CANON_INDEX_SUMMARY_CHARS)
-      : entity.summaryMd.trim().replace(/\s*\r?\n\s*/gu, ' ');
+    const summary =
+      summaryMaxChars !== null
+        ? compactSingleLine(entity.summaryMd, summaryMaxChars)
+        : entity.summaryMd.trim().replace(/\s*\r?\n\s*/gu, ' ');
     const fullLine = summary
       ? `- **${entity.name}**${aliasText} [${kindLabel}]: ${summary}`
       : `- **${entity.name}**${aliasText} [${kindLabel}]`;

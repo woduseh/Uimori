@@ -733,6 +733,55 @@ describe('PR 9 — Lia Max Final Polish (P1-1, P1-2, Polish #1/#2/#3)', () => {
     expect(guideInput.catalog.some((item) => item.id === firstIndexedResId)).toBe(true);
   });
 
+  test('[Cache Hygiene] 38-entity medium-large work fits entirely inside cached <entity_index> without leaking entity catalog into volatile host-dynamic', async () => {
+    const { store } = await makeApp();
+    const work = makeNativeWork(store, '동아리 38인 작품');
+
+    for (let i = 1; i <= 38; i++) {
+      createEntity(store, work.id, {
+        slug: `member-${String(i).padStart(2, '0')}`,
+        kind: i <= 33 ? 'character' : 'location',
+        name: `부원${String(i).padStart(2, '0')} (Member ${i}) · "별명${i}"`,
+        aliases: [`부원${i}`, `별명${i}`, `선배${i}`, `Member${i}`, `닉네임${i}`],
+        summaryMd: `청남대학교 만화경 동아리 ${i}번 부원. 평소에는 차분하게 원고를 그리지만 마감 전날이면 누구보다 빠르게 톤을 붙이고 배경을 정리하며 동아리방 분위기를 살리는 핵심 멤버로 알려져 있다. 주변 부원들과의 호흡이 좋고 세심한 관찰력을 지녔다.`,
+        canonDetailMd: `부원${i}의 상세 설정 문서.`,
+        sortOrder: i,
+      });
+    }
+
+    const chat = store.createChat('38인 동아리 테스트', { botId: work.id });
+    const s1 = completedSource(store, chat.id, '동아리방 문이 열렸다.');
+    const profile = store.product.snapshot(chat.id, 'main', s1.id);
+    let snap = freezeReservationSnapshot(
+      store,
+      {
+        chatId: chat.id,
+        parentRevision: s1.id,
+        settingsRevision: chat.settingsRevision,
+        settings: chat.settings,
+        request: '동아리방을 둘러본다.',
+        history: store.history(s1.id),
+        resources: store.product.resources(chat.id, profile),
+        profile,
+      },
+      {
+        purpose: 'preview-main',
+        executionClock: () => ({ iso: '2026-12-17T06:00:00.000Z', unix: 1_797_487_200 }),
+      }
+    );
+    snap = await prepareNativeRisuRun(snap, { preview: true });
+    snap = compileSnapshotPrompt(snap);
+
+    const indexedResourceIds = snap.narrative?.indexedEntityResourceIds ?? [];
+    expect(indexedResourceIds).toHaveLength(38);
+    expect(snap.narrative!.canonEntityIndexMd).not.toContain('knowledge.search로 조회 가능');
+
+    const writerInput = buildMainInput(snap, [], undefined, { delivery: 'writer' });
+    const host = buildSemanticHostContext(snap, writerInput, { hasCanonEntityIndex: true });
+    const hostCatalog = (host.dynamicHost?.catalog as { id: string }[] | undefined) ?? [];
+    expect(hostCatalog.filter((item) => item.id.startsWith(`entity:${work.id}:`))).toEqual([]);
+  });
+
   test('[Polish #3] timeAnchor stays in visibilityKey & compaction guard while durable policyKey keeps manual speech cards active in flashbacks without leaking Scene 2 secrets or Scene 2 generated cards', async () => {
     const { store } = await makeApp();
 
