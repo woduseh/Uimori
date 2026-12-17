@@ -153,7 +153,9 @@ test('all README, AGENTS, docs/*.md, docs/dev/*.md and SKILL.md file paths, npm 
 test('repository docs stay aligned with current schema version and db_query views', () => {
   const schemaSource = readFileSync(join(root, 'server', 'db', 'database-schema.ts'), 'utf8');
   const schemaVersion = /DATABASE_SCHEMA_VERSION\s*=\s*(\d+)/u.exec(schemaSource)?.[1];
+  const minSchemaVersion = /MIN_SUPPORTED_SCHEMA_VERSION\s*=\s*(\d+)/u.exec(schemaSource)?.[1];
   expect(schemaVersion).toBeTruthy();
+  expect(minSchemaVersion).toBeTruthy();
 
   const invariantsPath = join(root, 'docs', 'dev', 'APP-INVARIANTS.md');
   if (existsSync(invariantsPath)) {
@@ -164,12 +166,24 @@ test('repository docs stay aligned with current schema version and db_query view
   expect(selfHostDocs).toContain(`스키마 ${schemaVersion}`);
   const readmeKo = readFileSync(join(root, 'README.ko.md'), 'utf8');
   expect(readmeKo).toContain(`· DB 스키마 ${schemaVersion}`);
+  expect(readmeKo).toContain(`(스키마 ${schemaVersion})`);
+  expect(readmeKo).toContain(`스키마 ${minSchemaVersion}~${schemaVersion}`);
   const readmeEn = readFileSync(join(root, 'README.md'), 'utf8');
   expect(readmeEn).toContain(`· DB schema ${schemaVersion}`);
+  expect(readmeEn).toContain(`(schema ${schemaVersion})`);
+  expect(readmeEn).toContain(`schema ${minSchemaVersion}–${schemaVersion}`);
   const migrationsDoc = readFileSync(join(root, 'docs', 'DATA-MIGRATIONS.md'), 'utf8');
   expect(migrationsDoc).toContain(`스키마 **${schemaVersion}**`);
+  expect(migrationsDoc).toContain(`스키마 ${minSchemaVersion}~${schemaVersion}`);
   const updatesDoc = readFileSync(join(root, 'docs', 'UPDATES.md'), 'utf8');
   expect(updatesDoc).toContain(`스키마 **${schemaVersion}**`);
+  const tailscaleDoc = readFileSync(join(root, 'docs', 'TAILSCALE-DEPLOY.md'), 'utf8');
+  expect(tailscaleDoc).toContain(`스키마 ${schemaVersion}`);
+  expect(tailscaleDoc).toContain(`스키마 ${minSchemaVersion}`);
+  const deletionDoc = readFileSync(join(root, 'docs', 'DELETION.md'), 'utf8');
+  expect(deletionDoc).toContain(`스키마 ${minSchemaVersion} → ${schemaVersion}`);
+  const backupsDoc = readFileSync(join(root, 'docs', 'AUTOMATIC-BACKUPS.md'), 'utf8');
+  expect(backupsDoc).toContain(`스키마 ${minSchemaVersion}~${schemaVersion}`);
 
   const dbQuerySource = readFileSync(join(root, 'server', 'db', 'db-query.ts'), 'utf8');
   const viewBlock = /VIEW_NAMES\s*=\s*\[([\s\S]*?)\]\s*as const/u.exec(dbQuerySource)?.[1] ?? '';

@@ -6,12 +6,14 @@
 
 **서재 → 봇 → 새 작품**에서 CCv3 카드 래퍼 없는 네이티브 작품을 만들 수 있어요. 0-엔티티(인물 그래프 없이 전제·세계관·첫 장면만으로 시작)도 일급 지원해요.
 
-- **편집 영역**:
+- **편집 영역 (7개 탭)**: 스튜디오는 **이야기** 4개 탭(**기본 정보**, **인물과 세계**, **참고 문서**, **첫 장면**)과 **표현·에셋** 3개 탭(**작품 옵션**, **표현과 UI**, **에셋**)으로 구성돼요.
   - **기본 정보**: 작품 전제(`premiseMd`), 세계관·규칙(`worldMd`), 기본 집필 방식(`defaultPolicy`: 역할극/소설 구도, 시점 인칭·거리·초점 인물, 인식 경계 기본값 등)과 프리셋 상속(`policyInheritance`), 대표 이미지, 기본 출연진·주인공·기본 장소, 그리고 접이식 **번역 지침**(`translationInstructionsMd` 최대 20,000자, `extraTranslationTerms` 최대 500개)을 편집해요.
-  - **인물과 세계**: 작품에 귀속된 다중 해상도 서사 그래프를 편집해요. 기존 Risu 봇에서도 편집 영역 끝의 **더 보기 → 인물과 세계**를 열어 하이브리드 그래프로 함께 쓸 수 있어요.
+  - **인물과 세계**: 작품에 귀속된 다중 해상도 서사 그래프를 편집해요. 기존 Risu 봇에서도 편집 영역 끝의 **더 보기 → 인물과 세계**를 열어 하이브리드 그래프로 함께 쓸 수 있어요. 인물·관계·비밀 편집기는 수정한 필드만 전송해 3-way 자동 병합을 수행하며, 같은 필드가 동시에 수정됐을 때만 양쪽 본문을 비교·선택하는 충돌 배너(`GraphConflictBanner`)를 표시해요.
   - **참고 문서 (`work.documents`)**: 이 작품에만 있는 고유 규칙, 연표, 조사 기록, 세계관 부록을 최대 100개의 자유로운 마크다운 문서로 남겨요. 전달 방식(`canon`: 공개 조건이 충족되면 본문에 항상 포함 / `on-demand`: 색인만 알려 주고 모델이 필요할 때 도구로 조회)과 공개 범위(`public` / `known-by` / `requires-secret` / `author-only`)를 문서마다 지정할 수 있어요.
-  - **첫 장면**: 최대 200개의 시작 장면을 작성하고, 장면별 초기 무대 배치(`staging`: 출연진, 장소, 분위기 태그 등)와 오프닝 갤러리 카드를 지정할 수 있어요.
-  - **작품 옵션 / 표현과 UI / 에셋**: 작품 전용 선택지(`controls`), 리더·이야기 UI·시각 무대 연출(`presentation`, `visuals`), 작품 이미지(`work.images`, 최대 12,288장)를 관리해요.
+  - **첫 장면**: 최대 200개의 시작 장면을 작성하고, 기본 시작 장면(`defaultOpeningId`: 특정 장면 지정·`null` 자유 시작·미지정 시 첫 항목), 장면별 초기 무대 배치(`staging`: 출연진, 장소, 분위기 태그 등), 초기 비주얼 프리셋(`visualPresetId`), 오프닝 갤러리 카드(`card`: `routeId`, `language`, `group`, `coverImageId`, `summary`, `tags`, `recommended`)를 지정할 수 있어요.
+  - **작품 옵션**: 최대 40개의 선언형 작품 선택지(`controls`: `boolean`·`select`[`allowCustomText`]·`multi`·`text`)와 시작 설정 마법사(`startSetup`: 추천 프리셋 최대 24개, `allowBlankStart`)를 정의하고, 우측 실시간 미리보기로 시작 위저드와 사이드패널 동작을 바로 점검해요.
+  - **표현과 UI**: 작품 기본 독서 레이아웃·안전 색상·본문 디자인(`presentation.reader`: `prose`/`stage`/`figure`), 이야기 UI 기본 스타일·토큰·가이드·읽기 전용 시작 현황판(`presentation.storyUi`, `starterPins` 최대 8개), 네이티브 비주얼 기본 밀도(`visuals.defaultDensity`)와 연출 가이드(`visuals.guideMd`)를 설정해요.
+  - **에셋**: 작품 이미지(`work.images`, 최대 12,288장)를 7종 시각 역할 필터(`배경`/`스탠딩`/`인물`/`CG`/`소품`/`아이콘`/`삽화`)와 함께 관리하고, 각 에셋의 비주얼 메타(`role`, `use`, `entityId`, `locationId`, `outfitId`, `expression`, `aliases`, `tags`, `framing`, `visibility`)를 편집해요.
 - **통합 문서 편집과 원자적 되돌리기**: 에이전트(`resource_read` / `resource_patch`)와 스튜디오는 작품 본문과 서사 그래프를 하나의 논리적 문서로 다뤄요. `/entities/<slug>/voiceProfile/baselineMd`, `/relations/<id>/summaryMd`, `/epistemics/<slug>/...`, `/openings/<id>/textMd`, `/documents/<id>/textMd`처럼 안정적인 ID·슬러그 경로로 본문과 그래프를 한 트랜잭션에 함께 수정하고 `dryRun: true`로 저장 전 검증할 수 있어요. 직전 저장본 되돌리기(`undo`, 최대 25단계)는 작품 본문(`/work`)과 서사 그래프 변경을 한꺼번에 원자적으로 되돌려요.
 - **교환과 Risu 경계**: 네이티브 작품은 `.charx`·`.risum` 내보내기와 `Uifumi에서 열기`를 지원하지 않아요. 작품 본문과 서사 그래프, 참고 문서, 이미지를 온전히 옮길 때는 [독립 자료 교환](NATIVE-TRANSFER.md)(`.uimori` v2~v5)을 사용해요. 복제 시 서사 그래프도 함께 깊은 복사돼요.
 
@@ -23,7 +25,7 @@
 - **3단계 해상도(Tier 0/1/2)**:
   - **Tier 0 (`summaryMd`)**: 프롬프트의 안정 캐시 영역(`<entity_index>`, 최대 12,000토큰)에 항상 포함되는 짧은 공개 정체성이에요. 미공개 비밀을 넣지 않으며, 이미 캐시된 장소·언급 인물의 요약은 휘발성 `<turn_frame>`에서 중복 출력하지 않아요.
   - **Tier 1 (`sceneBriefMd`)**: 현재 장면에 등장하거나 관련된 엔티티에 한해 휘발성 `<turn_frame>`으로 주입되는 장면 브리핑이에요. 등장인물 간 관계를 우선 선별하고 상호(`mutual`) 관계 중복·제한 시점 비초점 내면(`interiorityMd`)·비등장 비밀 표면을 정리해 섹션별 바이트·토큰 텔레메트리와 함께 기록해요.
-  - **Tier 2 (`canonDetailMd`)**: 모델이 필요할 때 도구(`knowledge.search`/`knowledge.read`)로 짧은 안정 키(`entity:<slug>`)나 정규 ID(`entity:<contentId>:<entityId>`)를 조회해 읽는 상세 정본이에요. 이미 `<entity_index>`에 실린 엔티티는 휘발성 카탈로그에서 중복 제거해 캐시 효율을 높여요.
+  - **Tier 2 (`canonDetailMd` · `on-demand` 참고 문서 · 비주얼 검색)**: 모델이 필요할 때 도구(`knowledge.search`/`knowledge.read`)로 엔티티의 짧은 안정 키(`entity:<slug>`)나 정규 ID(`entity:<contentId>:<entityId>`), 그리고 `on-demand` 참고 문서(`doc:<id>` 또는 `doc:<contentId>:<docId>`)를 조회해 읽어요. 비주얼 자산이 있는 작품은 가시성 최우선 시맨틱 검색 도구(`assets.search`)도 정적으로 등록돼요. 이미 `<entity_index>`에 실린 엔티티는 휘발성 카탈로그에서 중복 제거해 캐시 효율을 높여요.
 - **자동 캐스팅(Auto-Cast)과 상황별 말투 씨앗**: 현재 입력, 최근 장면, 시작 장면 배치, `Turn Frame` 지시를 종합해 출연진을 6역할로 자동 선별해요. 각 인물은 기본 말투 프로필(`voiceProfile`: 기본 어조, 내면, 호칭, `피하는 표현`)과 순수 마크다운 대사 씨앗(`VoiceSeed`: `dialogue`/`interior`/`narration`/`letter`, 상대·상황·의도 태그, 공개 범위)을 가지며, 스크립트 없이 현재 장면과 시점에 맞는 씨앗만 토큰 예산 안에서 선별해 전달해요.
 
 ### 단일 원본 투영 (번역 · 삽화 · 이야기 UI)
@@ -31,13 +33,24 @@
 
 - **번역 투영**: 인물의 원문/번역 표기, 참고 설명, 말투 레지스터가 작품 전역 번역 지침(`translationInstructionsMd`, `extraTranslationTerms`)과 자동 병합돼요([번역 지침](TRANSLATION-GUIDES.md)).
 - **삽화 투영**: 고정 외형, 성별, 기본 참고 이미지와 최대 50벌의 의상(`outfits[]`, 의상별 `referenceImageId`·`referenceCrop` 포함)이 삽화 기본 인물 프로필과 참조 이미지로 자동 투영돼요([장면 삽화 생성](ILLUSTRATIONS.md)).
-- **이야기 UI 에셋 별칭 투영**: 엔티티당 최대 250개의 `assetAliases`를 등록하면, 채팅의 **봇 에셋 사용**(`botAssets`)이 켜져 있을 때 허용 목록에 등록된 `{{img::<alias>}}`와 `{{img::<slug>/<alias>}}`가 Risu CBS 실행 없이 시작문·본문·번역·미리보기에서 실제 이미지로 렌더링돼요([이야기 UI](STORY-UI.md)). `profile` 전용 이미지나 여러 엔티티에 중복된 모호한 단축 별칭은 안전하게 제외해요.
+- **이야기 UI·비주얼 에셋 별칭 투영**: 엔티티당 최대 250개의 `assetAliases`, `visuals.assets[imageId].aliases`(최대 32개), 작품 기본 별칭(`image.id`·`work/<imageId>`·모호하지 않은 `image.title`)이 통합 카탈로그에 등록돼요. 채팅의 **봇 에셋 사용**(`botAssets`)이 켜져 있으면 Risu CBS 실행 없이 7단계 Zero-Miss 해석기가 `{{img::<alias>}}`와 `{{img::<slug>/<alias>}}`를 시작문·본문·번역·미리보기에서 실제 이미지로 렌더링해요([이야기 UI](STORY-UI.md)). `profile` 전용·`hidden`·미허용 `visibility` 에셋은 별칭·검색·폴백 이전에 선제 차단되며, 네이티브 작품 본문에서 해석에 실패한 `{{img::...}}` 태그는 원문을 노출하지 않고 자동 생략돼요.
 
 ## 비밀 격리와 단일 가시성 관문
 
-- **진실과 인식의 분리(극적 아이러니 기본값)**: 숨겨진 진실은 **비밀과 인식** 탭의 `epistemics`(`truthMd`, 공개 조건, 공개 정책 `dramatic_irony`[기본값] / `hint_only` / `strict` / `defaultRevealed`)에 보관하고, 각 인물의 시선은 보유자(`holders`: `knows` / `believes` / `suspects` / `unaware`, 믿는 내용, 겉으로 보이는 행동, 둘러대기, 허용 단서)로 나눠 적어요. 기본적으로 집필 모델에게는 진실과 인물의 무지 상태를 함께 알려 자연스러운 복선과 극적 아이러니를 살리게 맡기며, 집필 모델에게도 진실을 완전히 가려야 할 때만 `strict`를 선택해요.
+- **진실과 인식의 분리(극적 아이러니 기본값)**: 숨겨진 진실은 **비밀과 인식** 탭의 `epistemics`(`truthMd`, 공개 조건, 공개 정책 `disclosurePolicy`: `dramatic_irony`[기본값] / `hint_only` / `strict`, 초기 공개 여부 `defaultRevealed` 불리언)에 보관하고, 각 인물의 시선은 보유자(`holders`: `knows` / `believes` / `suspects` / `unaware`, 믿는 내용, 겉으로 보이는 행동, 둘러대기, 허용 단서)로 나눠 적어요. 기본적으로 집필 모델에게는 진실과 인물의 무지 상태를 함께 알려 자연스러운 복선과 극적 아이러니를 살리게 맡기며, 집필 모델에게도 진실을 완전히 가려야 할 때만 `strict`를 선택해요.
 - **fail-closed 단일 관문**: 본문 집필, 원작 참고, 컨텍스트 압축, 도구 조회(`knowledge.*`·`story.*`), 번역, `db_query`(13개 공개 뷰, `truth_md` 및 비밀 테이블 제외)가 모두 같은 가시성 관문을 거쳐 미공개 비밀이 옆길로 새지 않게 차단해요. 공개 설정(`summaryMd`·`sceneBriefMd`·`canonDetailMd`)은 인물의 인식과 관계없이 모델이 참고할 수 있으므로 숨겨야 할 진실은 **비밀과 인식** 탭에 분리해 작성해요.
 - **오프스크린 위치 분리**: 자동·전지·객관 시점에서 화면 밖 인물의 개별 이동 기록(`entityLocations`)과 현재 장면 전체 위치(`currentLocationId`)를 분리해, 비활성 인물의 동선이 활성 장면의 무대를 덮어쓰지 않아요.
+
+## 오프닝 갤러리 · 작품 옵션 · 네이티브 비주얼 (Native Visuals)
+
+- **오프닝 갤러리와 선언형 시작 설정**:
+  - 시작 장면에 갤러리 카드(`openings[].card`)를 채우면 새 채팅 화면에 반응형 오프닝 갤러리(언어 전환 시 `routeId` 보존, 그룹 필터, 추천 배지, 로컬 무작위 선택, 본문 미리보기, 자유 시작)가 열려요. 세로 비율 표지(`naturalHeight > naturalWidth * 1.1`)는 블러 배경과 상단 정렬 전경으로 자동 프레이밍해 인물 얼굴 잘림을 막아요.
+  - 선언형 `controls[]`와 `startSetup`을 지정한 작품은 새 채팅 시작 마법사에서 초기 조건을 선택해 단일 트랜잭션으로 `workSession`에 고정하고, 0장면 화면에 **이번 세계의 시작 조건** 요약 카드를 표시해요. 채팅 진행 중에는 **디렉팅 보드 → 작품** 탭이나 입력창 상단 `Turn Frame` 바의 **작품** 단축 버튼으로 옵션을 실시간 조절하며, 변경값은 장면 체크포인트(`scene_checkpoints`)에 기록돼 분기·되감기·회상 시 함께 복원되고 Zone 5a(`volatile`)에만 주입돼 프리픽스 캐시를 깨뜨리지 않아요.
+- **네이티브 비주얼 (`work.visuals` & `presentation.reader`)**:
+  - `visuals`는 연출 가이드(`guideMd`, 최대 12,000자), 기본 연출 밀도(`defaultDensity`: `off` / `subtle` / `expressive` / `vn`), 에셋별 역할·용도·가시성 메타(`assets`), 한·영 표정 동의어(`expressionAliases`, 최대 100그룹×32), 장면 프리셋(`presets`, 최대 200개·배우 최대 8명), 작품 옵션 조건부 오버라이드(`variants`, 최대 32개)를 선언해요. `presentation.reader`는 작품 고유 본문 디자인(`prose`: `surface` 7종·`typeface` 5종·`frame` 4종·`dialogue` 4종·`divider` 6종·`dropCap`), VN 무대 기본값(`stage`: `aspect` 3종·`framing` 3종·`atmosphere` 8종), 액자 스타일(`figure`: `plain`·`polaroid`·`editorial`·`manga`·`cinema`·`print`·`paper` 7종 및 `defaultScale`)을 지정해요.
+  - **가시성 최우선 게이트와 7단계 Zero-Miss 해석기**: `profile` 전용·아카이브 전용·`hidden`·미허용 `visibility` 에셋은 별칭/검색/폴백 이전에 선제 차단돼 본문·회상·스트리밍·오프닝 표지·Story UI 직접 경로로 누출되지 않아요. 허용된 에셋은 정확 일치 → 정규화 → 기본 ID/제목 → 인물 이름/별칭→슬러그 → 한·영 표정 동의어/브리지 → 동일 의상 `default` 스탠딩 폴백 → `null` 순으로 해석하며, 다른 인물·다른 의상·반대 감정·스탠딩↔CG/배경 교차 치환을 금지해요.
+  - **프리픽스 캐시 불변과 독자 즉시 제어**: 프롬프트에는 정적 Zone 2 `<work_visual_guide>`와 `assets.search`를, 휘발성 Zone 5에만 활성 무대 팔레트(최대 3,600자·배우 3명·배경 6·CG 6)를 투영해 Zone 1~4 캐시를 유지해요. 리더에서는 접이식 스티키 16:9 VN 무대(`SceneStage`, 1~3인 고정 슬롯 스탠딩·화자 스포트라이트·8종 분위기 오버레이·양방향 스크롤 비트 추적), 7종 액자(`NativeFigure`+라이트박스+접기), 표정 컷(`InlineBeatCut`), 연속 스트립(`NativeStrip`)을 렌더링하며, 독자는 재생성 0회로 헤더 빠른 메뉴와 **읽기 설정 → 화면 연출**에서 밀도(`작품 기본`/`끄기`/`은은하게`/`풍부하게`/`VN 무대`)·이미지 크기·**작품 고유 디자인** 토글을 즉시 전환할 수 있어요.
+- **안전한 `<a2ui>` 호스트 액션과 상단 축약 고정 독**: 네이티브 작품의 `<a2ui>` 버튼은 모델 호출 없이 `uimori.prefillComposer`·`uimori.openPanel` 정적 리터럴 액션을 실행할 수 있으며, 현황판 고정 슬롯을 리더 상단 1줄 독(`PinnedBoardDock`)으로 접어 띄울 수 있어요([이야기 UI](STORY-UI.md)).
 
 ## 실시간 연출과 서사 상태 원장
 
@@ -65,6 +78,7 @@
 
 - [프롬프트 실행과 Semantic Prompt IR](PROMPT-RUNTIME.md)
 - [기본 제공 프롬프트와 네이티브 창작 프리셋](BUILTIN-PROMPTS.md)
+- [이야기 UI](STORY-UI.md)
 - [서재와 자료 편집](LIBRARY.md)
 - [독립 자료 교환](NATIVE-TRANSFER.md)
 - [도우미 도구](HELPER-TOOLS.md)

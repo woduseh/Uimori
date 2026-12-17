@@ -43,7 +43,7 @@
 
 도우미에게 봇 설정에 어울리는 이야기 UI 테마 생성·적용을 요청할 수도 있어요. 저장된 테마의 미리보기는 **설정 → 테마와 색상 → 테마 관리**(테마 편집기)에서 바로 확인할 수 있어요. 모델에는 현재 채팅에서 실제로 고를 수 있는 테마의 ID·이름·설명·기반 스타일만 전달해요(채팅 스타일이나 봇 기본 이야기 UI 테마가 이미 고정된 경우에는 목록을 생략하고, 다른 봇에 전용으로 연결된 이야기 UI 테마는 제외해요).
 
-스타일 우선순위는 채팅 직접 선택 → 봇 기본 테마 → 네이티브 작품 내장 표현(`work.presentation.storyUi`) → 모델 선택 → 기본 순이에요. 네이티브 작품은 `presentation.storyUi`에 기본 스타일(`baseStyle`), 라이트·다크 안전 표면 토큰(`tokens`), 작품 전용 `look` 팔레트(`looks`), 이야기 UI가 켜진 채팅에만 Zone 2 정적 문맥으로 주입되는 가이드(`guideMd`, 이야기 UI가 꺼져 있으면 0토큰), 0턴부터 디렉팅 보드 현황판에 표시되는 읽기 전용 시작 현황판(`starterPins`, 최대 8개·실제 장면의 같은 슬롯 고정 블록이 나오면 자동 덮어쓰기·이야기 UI가 꺼져 있으면 제외)을 선언할 수 있어요. 작품 내장 표현은 `botThemes`나 `botStoryUiThemes`를 오염시키지 않고 해석 시점 폴백으로만 적용되며, 임의 `appCss`/`templateHtml` 자동 실행을 허용하지 않아요. 또한 순수 네이티브 작품의 이야기 UI에서는 레거시 `?regex(...)` 검증 함수와 루트 포인터→채팅 변수 자동 동기화가 비활성화돼요(기존 Risu 호환 봇·모듈과 기존 저장 블록은 그대로 유지). 테마를 삭제하면 하위 우선순위의 작품 기본값이나 모델 선택·기본 스타일로 돌아가요.
+스타일 우선순위는 채팅 직접 선택 → 봇 기본 테마 → 네이티브 작품 내장 표현(`work.presentation.storyUi`) → 모델 선택 → 기본 순이에요. 네이티브 작품은 `presentation.storyUi`에 기본 스타일(`baseStyle`), 라이트·다크 안전 표면 토큰(`tokens`), 작품 전용 `look` 팔레트(`looks`), 이야기 UI가 켜진 채팅에만 Zone 2 정적 문맥으로 주입되는 가이드(`guideMd`, 이야기 UI가 꺼져 있으면 0토큰), 0턴부터 디렉팅 보드 현황판에 표시되는 읽기 전용 시작 현황판(`starterPins`, 최대 8개·실제 장면의 같은 슬롯 고정 블록이 나오면 자동 덮어쓰기·이야기 UI가 꺼져 있으면 제외·공개 전용 가시성 게이트로 비공개 이미지 차단)을 선언할 수 있어요. 작품 내장 표현은 `botThemes`나 `botStoryUiThemes`를 오염시키지 않고 해석 시점 폴백으로만 적용되며, 임의 `appCss`/`templateHtml` 자동 실행을 허용하지 않아요. 또한 순수 네이티브 작품의 이야기 UI에서는 레거시 `?regex(...)` 검증 함수와 루트 포인터→채팅 변수 자동 동기화가 비활성화돼요(기존 Risu 호환 봇·모듈과 기존 저장 블록은 그대로 유지). 테마를 삭제하면 하위 우선순위의 작품 기본값이나 모델 선택·기본 스타일로 돌아가요.
 
 사용자 테마는 **테마 JSON 내보내기·가져오기**로 공유해요(봇 파일 내보내기에는 포함되지 않음). [제작 문법과 CSS 범위](THEME-AUTHORING.md#이야기-ui-테마)
 
@@ -57,8 +57,8 @@
 | --- | --- |
 | 매체의 틀 | `Frame` (`kind`: `panel`, `app`, `page`, `paper`, `terminal`, `system`, `note`, `accent`: 대표색 10가지) |
 | 배치와 탐색 | `Row`, `Column`, `List`, `Grid`, `Card`, `Stack`, `Carousel`, `Tabs`, `Details`, `Modal`, `Divider` |
-| 글과 그림 | `Text` (`display`, `headline`, `title`, `label`, `body`, `caption`, `quote`, `mono`), `Image`, `Avatar`, `Icon`, `Badge` |
-| 연출 | `Hero` (그림이나 대표색 위의 큰 제목), `Dialogue` (이름표와 초상화가 붙은 대사창) |
+| 글과 그림 | `Text` (`display`, `headline`, `title`, `label`, `body`, `caption`, `quote`, `mono`), `Image` (`frame` 7종 액자·`caption` 지원), `Figure` (액자 삽화: `image`, `caption`, `subtitle`, `frame` 7종, `scale` `sm`/`md`/`lg`), `Avatar`, `Icon`, `Badge` |
+| 연출 | `Hero` (그림이나 대표색 위의 큰 제목), `Dialogue` (이름표와 초상화가 붙은 대사창), `Stage` (제작자 전용 VN 무대: `backdrop`, `actors` 최대 3, `focus`, `atmosphere` 8종, `aspect`, `framing`, `caption`), `Strip` (제작자 전용 다중 이미지 스트립: `items` 1–8, `layout` `contact-sheet`/`manga`/`polaroid`/`film`/`grid`) |
 | 인물과 물건 | `Profile` (초상화·이름·소개·항목을 묶은 인물 카드), `Slot` (아이템 칸: 수량, 등급 `rarity`, 상태 `empty`·`locked`·`equipped`), `Rank` (큰 등급 도장과 별점) |
 | 대화와 게시물 | `Message`, `Post` (`post`, `article`, `comment`, 답글 중첩), `Notice` |
 | 수치와 기록 | `Stat`, `Gauge`, `Ring`, `KeyValue`, `Timeline`, `DataTable`, `BarChart`, `LineChart`, `PieChart`, `RadarChart`, `Compare` (크기 비율대로 나란히 선 실루엣이나 막대), `Combatant` (전투 상태창 한 줄: 이름, 초상화, HP·MP 같은 자원 막대, 상태 이상, 아군·적, 행동 중·방어·전투 불능) |
@@ -66,7 +66,7 @@
 | 관계 | `Graph` (노드와 이름 붙은 연결선: 관계도, 수사 보드, 스킬 트리, 가계도. 배치는 모델이 아니라 Uimori가 정해요. `ring`은 원형으로 두르고 `center`의 인물을 가운데 두며, `tree`는 연결 방향을 따라 아래로 내려가요. 서로를 향한 두 선은 갈라져 그려져요.) |
 | 행동과 입력 | `Button`, `TextField`, `CheckBox`, `ChoicePicker`, `Slider` |
 
-`Text`, `Notice`, `Badge`, `Stat`, `Gauge`, `Ring`의 `tone`(`neutral`, `accent`, `positive`, `caution`, `danger`, `info`)은 의미에 맞는 색을 지정해요.
+`Text`, `Notice`, `Badge`, `Stat`, `Gauge`, `Ring`의 `tone`(`neutral`, `accent`, `positive`, `caution`, `danger`, `info`)은 의미에 맞는 색을 지정해요. `Stage`와 `Strip`은 제작자 전용(`authoredOnly`) 구성 요소라 모델 자동 집필 문법표에는 포함되지 않고 작품 오프닝·`starterPins`·수동 블록에서 사용해요.
 
 ### 꾸밈
 
@@ -99,9 +99,9 @@ chat = Column([
 
 사용자 요청이나 카드에 지정된 형식을 우선하도록 안내해요. 따로 정한 형식이 없다면 모델이 장면에 맞춰 연출을 고를 수 있어요. 예를 들어 두 사람이 주고받은 쪽지의 시각이 단서라면 화면을 보여 주고, 답장을 기다리는 인물의 감정이 중요하다면 산문으로 풀 수 있어요.
 
-CHARX 카드와 네이티브 작품(`native-work-v1`)에서 본문용으로 사용할 수 있는 그림은 `{{img::이름}}`으로 넣을 수 있어요. 위 예시의 `서윤_교복_웃음`처럼 등록된 에셋 이름(또는 네이티브 작품 엔티티의 `projection.storyUi.assetAliases`에 등록된 `{{img::<alias>}}`·`{{img::<slug>/<alias>}}`)을 쓰면 Uimori가 장면을 생성하거나 렌더링할 때 그림을 찾아요. 메신저의 `avatar`, 대사창의 `portrait`, 화면 배경의 `backdrop` 등 `<a2ui>` 이미지 속성에서 쓸 수 있고, 네이티브 작품에서는 `<a2ui>` 밖의 일반 시작문·장면 본문·번역·시작문 미리보기에서도 허용 목록에 등록된 `{{img::...}}` 별칭을 저장 원고 변경이나 Risu CBS 실행 없이 바로 이미지로 표시해요. 저장된 에셋, 패키지 이미지, 삽화의 로컬 경로도 사용할 수 있어요.
+CHARX 카드와 네이티브 작품(`native-work-v1`)에서 본문용으로 사용할 수 있는 그림은 `{{img::이름}}`으로 넣을 수 있어요. 위 예시의 `서윤_교복_웃음`처럼 등록된 에셋 이름이나, 네이티브 작품의 작품 기본 별칭(`image.id`·`work/<imageId>`·모호하지 않은 `image.title`)·`visuals.assets[id].aliases`·엔티티 `projection.storyUi.assetAliases`(`{{img::<alias>}}`·`{{img::<slug>/<alias>}}`)을 쓰면 Uimori가 장면을 생성하거나 렌더링할 때 그림을 찾아요(네이티브 작품은 가시성 최우선 게이트와 7단계 Zero-Miss 해석기를 함께 적용해요). 메신저의 `avatar`, 대사창의 `portrait`, 화면 배경의 `backdrop` 등 `<a2ui>` 이미지 속성에서 쓸 수 있고, 네이티브 작품에서는 `<a2ui>` 밖의 일반 시작문·장면 본문·번역·시작문 미리보기에서도 허용된 `{{img::...}}` 별칭을 저장 원고 변경이나 Risu CBS 실행 없이 바로 이미지로 표시해요. 저장된 에셋, 패키지 이미지, 삽화의 로컬 경로도 사용할 수 있어요.
 
-이야기 UI와 네이티브 작품 별칭 렌더링은 본문 사용이 허용된 그림(`allowedUse !== "profile"`)만 찾아요. Risu 카드가 본문에서 쓰는 `{{image::이름}}`, `{{asset::이름}}`, `{{emotion::이름}}`, `{{raw::이름}}`, `{{path::이름}}`도 `<a2ui>`에서 같은 이름으로 읽어요. 반면 순수 네이티브 작품은 Risu 메인 프리셋(예: 내장 Phēmē)을 쓰는 중에도 Risu CBS를 실행하지 않는 평문 파이프라인을 유지하며, 미등록·모호(여러 엔티티가 같은 단축 별칭으로 서로 다른 이미지를 가리킬 때)·프로필 전용·비안전 URL·코드 스팬 안의 `{{img::...}}`나 다른 CBS 토큰은 변환하지 않아요. 채팅 설정의 **봇 에셋 사용**(`botAssets`)을 끄면 에셋 별칭 렌더링이 즉시 비활성화돼요. 이름을 찾을 수 없거나 유효하지 않은 `<a2ui>` 이미지 속성은 해당 그림만 생략하고 화면의 나머지는 그대로 보여 줘요. 찾은 그림은 장면에 고정되어 원문과 번역에서 함께 사용해요. 이미지 모델이 본문 그림을 맡는 채팅에서도 화면 안의 그림은 쓰는 모델이 정해요.
+이야기 UI와 네이티브 작품 별칭 렌더링은 본문 사용이 허용된 그림(`allowedUse !== "profile"`)과 가시성 게이트를 통과한 에셋만 찾아요. Risu 카드가 본문에서 쓰는 `{{image::이름}}`, `{{asset::이름}}`, `{{emotion::이름}}`, `{{raw::이름}}`, `{{path::이름}}`도 `<a2ui>`에서 같은 이름으로 읽어요. 반면 순수 네이티브 작품은 Risu 메인 프리셋(예: 내장 Phēmē)을 쓰는 중에도 Risu CBS를 실행하지 않는 평문 파이프라인을 유지해요. 네이티브 작품 본문의 코드 스팬 밖에서 미등록·모호·프로필 전용·숨김(`hidden`)·비공개(`visibility`)·비안전 URL로 해석에 실패한 `{{img::...}}` 태그는 원문을 그대로 노출하지 않고 자동으로 생략(`omit`)해요(코드 스팬 내부와 `{{img::...}}` 이외의 CBS 토큰, 레거시 Risu 본문은 원문을 그대로 남겨요). 채팅 설정의 **봇 에셋 사용**(`botAssets`)을 끄면 에셋 별칭 렌더링이 즉시 비활성화돼요. 이름을 찾을 수 없거나 유효하지 않은 `<a2ui>` 이미지 속성은 해당 그림만 생략하고 화면의 나머지는 그대로 보여 줘요. 찾은 그림은 장면에 고정되어 원문과 번역에서 함께 사용해요. 이미지 모델이 본문 그림을 맡는 채팅에서도 화면 안의 그림은 쓰는 모델이 정해요.
 
 서버는 저장된 화면에 선언된 버튼·이벤트와 입력값을 검증해 다음 요청으로 전달해요. `roll` 이벤트의 주사위 면 수와 개수는 화면 정의에서 확인해 서버가 굴리며, 같은 제출을 재확인할 때는 기록된 결과를 재사용해요.
 

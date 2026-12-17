@@ -7,8 +7,8 @@ Uimori가 Risu 카드와 모듈의 Lua 트리거(`triggerlua` 효과)에 제공�
 - 대부분의 함수는 첫 인자로 접근 키 `id`를 받아요. 콜백이 받은 `id`를 그대로 넘기면 돼요. 채팅 ID가 아니에요.
 - Lua 5.4 문법을 써요. 기본 함수 중 `assert`, `error`, `ipairs`, `next`, `pairs`, `pcall`, `xpcall`, `select`, `tonumber`, `tostring`, `type`, `rawequal`, `rawget`, `rawset`, `rawlen`, `getmetatable`, `setmetatable`, `_VERSION`과 `table`, `string`(호스트 호출이 가능한 `string.gsub` 포함), `math`, `utf8`, 제한된 `os`(`clock`, `difftime`, `time`, `date` UTC), 샌드박스 `coroutine`(`create`, `resume`, `yield`, `wrap`, `status`, `running`, `isyieldable` — 게스트 코루틴 안에서 호스트 호출 불가) 라이브러리를 쓸 수 있어요. `print`, `io`, `debug`, `string.dump`와 위험한 `os.*`(`execute`, `getenv` 등)는 없어요.
 - `load`는 텍스트 청크만 읽고, 읽은 함수는 원래 스크립트의 권한을 그대로 가져요.
-- 같은 채팅과 같은 자료 판본에서는 하나의 Lua 실행 환경이 이어져서 전역 값이 다음 콜백까지 남아요. 서버 재시작, 시간 초과, 실행 실패, 자료 수정 때는 사라지므로 오래 남길 값은 채팅 변수나 `setState`에 저장해요. 첫 메시지 미리보기는 일회성 환경에서, 읽기 화면의 표시 변환(`editDisplay`)은 채팅·액션 세션과 분리된 읽기 전용 `:display` 세션에서 실행되며 아무것도 저장하지 않아요.
-- 한 번의 호출에는 시간·메모리·호스트 호출 횟수 한도가 있어요. 넘으면 그 실행이 실패해요.
+- 같은 채팅과 같은 자료 판본에서는 하나의 Lua 실행 환경이 이어져서 전역 값이 다음 콜백까지 남아요. 일반 채팅·액션 세션은 서버 재시작, 시간 초과, 실행 실패, 자료 수정, 5분 유휴 만료, 세션 풀 포화(최대 12개 시 유휴 세션 축출) 때 사라지므로 오래 남길 값은 채팅 변수나 `setState`에 저장해요. 첫 메시지 미리보기는 일회성 환경에서, 읽기 화면의 표시 변환(`editDisplay`)은 채팅·액션 세션과 분리된 읽기 전용 `:display` 세션(초기화 이후 일반 Lua 오류로 즉시 폐기되지 않고 5분 유휴 타이머로 유지)에서 실행되며 아무것도 저장하지 않아요.
+- 한 번의 호출에는 실행 한도(기본 CPU 3초+입력 크기 가산, 호스트 호출 2,048회, Lua 메모리 192 MiB, 게스트 JSON 8 MiB / 대화 스냅샷 64 MiB)가 있어요. 넘으면 그 실행이 실패해요.
 - 모든 Lua 스크립트의 최상위 코드는 실행 환경을 처음 만들 때 한 번 실행돼요. 콜백은 그 뒤 사건마다 불려요.
 
 ## 콜백
@@ -23,7 +23,7 @@ Uimori가 Risu 카드와 모듈의 Lua 트리거(`triggerlua` 효과)에 제공�
 | `onButtonClick(id, data)` | `risu-btn="data"` 요소를 눌렀을 때. |
 | `onFormSubmit(id, name, json)` | `<form risu-form="name">`을 제출했을 때. `json`은 `{data: {...}}` 형태의 문자열이에요. |
 | 이름이 있는 전역 함수 | `risu-trigger="이름"` 요소를 누르거나 `{{button::글자::이름}}` 버튼을 눌렀을 때 `이름(id)`가 불려요. |
-| `listenEdit(type, callback)` | 편집 콜백을 등록해요. `type`은 `editInput`, `editOutput`, `editRequest`, `editDisplay`이고 `callback(id, value, meta)`의 반환값이 다음 콜백과 결과로 넘어가요. `editDisplay`에서는 문자열 반환값만 넘어가고, 다른 값은 직전 문자열을 유지해요. `editRequest`의 `value`는 `{role, content}` 메시지 배열이에요. |
+| `listenEdit(type, callback)` | 편집 콜백을 등록해요. `type`은 `editInput`, `editOutput`, `editRequest`, `editDisplay`이고 `callback(id, value, meta)`의 반환값이 다음 콜백과 결과로 넘어가요. `editDisplay`에서는 문자열 반환값만 넘어가고, 다른 값은 직전 문자열을 유지해요. `editRequest`의 `value`는 `{id, role, content}` 메시지 배열이며(이미지·파일 첨부 메시지는 `id`를 유지해야 미디어 파트가 보존되고, 반환 `role`은 `system`/`user`/`assistant`만 허용), 네이티브 창작 프리셋과 함께 쓸 때는 컴파일된 Semantic IR을 인메모리 메시지 배열로 안전 평탄화해 전달해요. |
 
 `async(callback)`은 콜백을 감싼 함수를 그대로 돌려줘요. Uimori의 호스트 호출은 모두 결과를 바로 돌려주므로 따로 코루틴을 만들 필요가 없어요.
 
@@ -60,7 +60,7 @@ Uimori가 Risu 카드와 모듈의 Lua 트리거(`triggerlua` 효과)에 제공�
 | `getChatVar(id, key)` | 채팅 변수. 없으면 문자열 `"null"`. |
 | `setChatVar(id, key, value)` | 채팅 변수에 문자열·숫자·불리언을 문자열로 저장해요(`nil`을 넘기면 변수를 삭제해요). |
 | `setChatVarChanged(id, key, value)` | 값이 달라질 때만 저장하고 `true`, 같으면 `nil`. |
-| `getGlobalVar(id, key)` | 토글(`toggle_<키>`) 등 전역 값. 없으면 `"null"`. 읽기만 돼요. |
+| `getGlobalVar(id, key)` | 토글(`toggle_<키>`) 등 전역 값. 없으면 `"null"`. 읽기만 돼요. 네이티브 창작 프리셋 `controls`와 이름이 겹쳐 내부 ID가 격리된 Risu 토글도 `toggle_<원래 키>`로 정상 읽히며, 네이티브 프리셋 자체 `controls` 값은 노출하지 않아요. |
 | `getState(id, name)` | `__<name>` 채팅 변수를 JSON으로 읽어 표로 돌려줘요. |
 | `setState(id, name, value)` | 값을 JSON으로 바꿔 `__<name>`에 저장해요. |
 | `setStateChanged(id, name, value)` | 바뀔 때만 저장하고 `true`, 같으면 `nil`. |
@@ -104,7 +104,7 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | `axLLM(id, prompt, useMultimodal?, options?)` | 보조 모델을 불러요. `options.mode`는 `otherAx`(기본), `memory`, `translate`, `submodel`, `emotion`을 지원해요. |
 | `simpleLLM(id, prompt)` | 문자열 하나로 작문 모델을 불러요. |
 
-결과에 `:await()`를 붙여도 같은 값을 돌려줘요. 역할 `sys`는 `system`, `bot`·`char`는 `assistant`로 보내요. `options.streaming` 값과 무관하게 비증분 호출로 완료된 `{success, result}`를 돌려주며 호출 한도(`maxCalls`) 안에서 동작해요. `useMultimodal=true`일 때 사용자 메시지의 `{{inlay::이름}}`은 이 실행에 붙은 카드 이미지로만 찾아요.
+결과에 `:await()`를 붙여도 같은 값을 돌려줘요. 역할 `sys`는 `system`, `bot`·`char`는 `assistant`로 보내요. `options.streaming` 값과 무관하게 비증분 호출로 완료된 `{success, result}`를 돌려주며 호출 한도(`maxCalls`) 안에서 동작해요. `useMultimodal=true`일 때 사용자 메시지의 `{{inlay::이름}}`·`{{inlayed::이름}}`·`{{inlayeddata::이름}}`은 이 실행에 붙은 카드·모듈 에셋과 현재 대화의 요청 이미지 참조(`request-image:<sha256>`)에서 찾아요(`botAssets`가 꺼져 있으면 카드·모듈 에셋을 싣지 않고 미매칭 인레이를 빈 문자열로 제거해요).
 
 ## 그 밖의 함수
 
@@ -114,7 +114,7 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | `hash(id, value)` | `:await()`가 SHA-256 16진 문자열을 돌려줘요. |
 | `getTokens(id, value)` | `:await()`가 작문 모델 토크나이저 기준 토큰 수를 돌려줘요. 표시 콜백에서는 `nil`이에요. |
 | `math.random(first?, last?)`, `math.randomseed(seed)` | 이벤트마다 Lua 5.4 난수 생성기를 새 시드로 초기화해요. `math.randomseed(숫자)`로 같은 수열을 재현할 수 있고, `math.randomseed()`는 현재 이벤트의 최초 시드로 돌아가요. 표시 중 난수를 뽑으면 결과를 캐시하지 않아요. |
-| `os.time(tbl?)`, `os.date(fmt?, epoch?)`, `os.clock()`, `os.difftime(t2, t1)` | UTC 기준 시각 계산(`os.clock()`은 `0`). 프롬프트 컴파일에서는 고정 `executionClock`, 표시·액션·미리보기에서는 현재 시각을 쓰며, 인자 없는 `os.time()`·`os.date()`는 표시를 변동(`no-store`)으로 표시해요. |
+| `os.time(tbl?)`, `os.date(fmt?, epoch?)`, `os.clock()`, `os.difftime(t2, t1)` | UTC 기준 시각 계산(`os.clock()`은 `0`). `os.date`는 `*t`/`!*t` 및 `%Y %y %m %d %H %M %S %w %j %F %T %x %X %c %%` 포맷을 지원해요. 프롬프트 컴파일에서는 고정 `executionClock`, 표시·액션·미리보기에서는 현재 시각을 쓰며, 인자 없는 `os.time()`이나 2번째 인자(`epoch`)를 생략한 `os.date(fmt?)`는 표시를 변동(`no-store`)으로 표시해요. |
 | `sleep(id, ms)` | 실행을 멈추지 않고 `:await()`가 `nil`을 돌려주는 안전 no-op 함수예요. |
 | `json.encode(value)`, `json.decode(text)` | JSON 변환. `require('json')`도 같은 표를 돌려줘요. 다른 모듈의 `require`는 실패해요. |
 | `stopChat(id)` | 이번 전송을 멈추라고 표시해요. `onInput`과 `onStart`에서 효과가 있어요. |

@@ -35,7 +35,10 @@ Uimori 테마는 **화면 표현만 바꾸는 독립 자료**예요. 이야기 �
 
 1. **현재 채팅** (가장 우선)
 2. **봇별** (현재 봇)
-3. **전체 기본값** (작업실 기본)
+3. **네이티브 작품 기본값** (`work.presentation.reader`, 조건부 `work.visuals.variants` 반영 — 봇별·채팅별 명시 선택이 없을 때 해석 시점 폴백으로 적용)
+4. **전체 기본값** (작업실 기본)
+
+- **네이티브 작품 고유 본문 디자인**: 네이티브 작품이 `presentation.reader.prose`를 선언하면 리더에 `data-work-surface`, `data-work-typeface`, `data-work-frame`, `data-work-dialogue`, `data-work-divider`, `data-work-dropcap` 속성이 적용되며, **읽기 설정 → 화면 연출 → 작품 고유 디자인** 토글로 언제든 끄고 켤 수 있어요(사용자 글꼴·인용 강조·안전 모드가 항상 우선해요).
 
 - **상속 표시**: 직접 선택한 항목은 카드의 체크 표시로 구분돼요. 상위 범위를 따를 때는 영역 제목 아래에 실제 적용값과 상속 원본을 함께 표시해요.
 - **기본값**: 최종 기본값은 기본 레이아웃과 테마에 저장된 원래 색상이에요.
@@ -89,7 +92,7 @@ Uimori 테마는 **화면 표현만 바꾸는 독립 자료**예요. 이야기 �
 CSS는 패널 안에 중첩 적용되며 **`&`는 패널 자체**, 일반 선택자는 패널 안 요소를 가리켜요. `@media`, `@supports`, 등록된 글꼴 이름과 CSS를 사용할 수 있어요.
 
 - 공통 변수: `--story-paper`(바탕), `--story-surface`(카드와 말풍선), `--story-ink`, `--story-muted`, `--story-border`, `--story-accent`(채움색), `--story-accent-ink`(채움색 위 글자), `--story-accent-text`(바탕 위 강조 글자), `--story-font`, `--story-display`(제목 글꼴), `--story-radius`, 의미색 `--story-positive`, `--story-caution`, `--story-danger`, `--story-info`. 일부만 지정하면 흐린 글자는 `--story-ink`를, 강조 글자는 `--story-accent`를 따라가요.
-- 구성 요소 선택자: 모든 구성 요소는 `story-ui-*` 클래스를 가진 일반 요소예요. `.story-ui-frame`(`data-kind`, `data-accent`, 머리글 `.story-ui-frame-head`, 본문 `.story-ui-frame-body`), `.story-ui-message`(`data-side`)와 `.story-ui-bubble`, `.story-ui-post`(`data-variant`), `.story-ui-notice`, `.story-ui-badge`, `.story-ui-stat`, `.story-ui-gauge`, `.story-ui-keyvalue`, `.story-ui-timeline`, `.story-ui-card`, `.story-ui-details`, `.story-ui-button`(`data-variant`), `.story-ui-tabs`, `.story-ui-field`, `.story-ui-table`, `.story-ui-chart`, `.story-ui-hero`, `.story-ui-dialogue`(`data-side`), `.story-ui-ring`, `.story-ui-stack`, `.story-ui-carousel`, `.story-ui-profile`, `.story-ui-schedule`, `.story-ui-compare`(`data-shape`), `.story-ui-slot`(`data-rarity`, `data-state`), `.story-ui-rank`, `.story-ui-route`, `.story-ui-graph`(`data-layout`, 노드 `.story-ui-graph-node`와 `data-state`, 연결선 `.story-ui-graph-edge`, 관계 이름 `.story-ui-graph-relation`), `.story-ui-map`(구역 `.story-ui-map-area`와 `data-terrain`, 표식 `.story-ui-map-token`, 범례 `.story-ui-map-legend`), `.story-ui-calendar`(날짜 칸 `.story-ui-calendar-date`와 `data-current`·`data-weekend`, 일정 목록 `.story-ui-calendar-agenda`), `.story-ui-combatant`(`data-side`, `data-state`), 글 종류별 `.story-ui-text-headline` 같은 클래스를 쓸 수 있어요. `.story-ui-frame`과 `.story-ui-card`에는 `data-surface`가, 틀에는 `data-ornament`와 `data-backdrop`도 붙어요. 모델이 구성 요소에 `look="이름"`을 지정하면 `look-이름` 클래스가 붙어요. `button`, `input`, `textarea`, `figure`, `figcaption` 요소 선택자도 그대로 동작해요.
+- 구성 요소 선택자: 모든 구성 요소는 `story-ui-*` 클래스를 가진 일반 요소예요. `.story-ui-frame`(`data-kind`, `data-accent`, 머리글 `.story-ui-frame-head`, 본문 `.story-ui-frame-body`), `.story-ui-message`(`data-side`)와 `.story-ui-bubble`, `.story-ui-post`(`data-variant`), `.story-ui-notice`, `.story-ui-badge`, `.story-ui-stat`, `.story-ui-gauge`, `.story-ui-keyvalue`, `.story-ui-timeline`, `.story-ui-card`, `.story-ui-details`, `.story-ui-button`(`data-variant`), `.story-ui-tabs`, `.story-ui-field`, `.story-ui-table`, `.story-ui-chart`, `.story-ui-hero`, `.story-ui-dialogue`(`data-side`), `.story-ui-ring`, `.story-ui-stack`, `.story-ui-carousel`, `.story-ui-profile`, `.story-ui-schedule`, `.story-ui-compare`(`data-shape`), `.story-ui-slot`(`data-rarity`, `data-state`), `.story-ui-rank`, `.story-ui-route`, `.story-ui-graph`(`data-layout`, 노드 `.story-ui-graph-node`와 `data-state`, 연결선 `.story-ui-graph-edge`, 관계 이름 `.story-ui-graph-relation`), `.story-ui-map`(구역 `.story-ui-map-area`와 `data-terrain`, 표식 `.story-ui-map-token`, 범례 `.story-ui-map-legend`), `.story-ui-calendar`(날짜 칸 `.story-ui-calendar-date`와 `data-current`·`data-weekend`, 일정 목록 `.story-ui-calendar-agenda`), `.story-ui-combatant`(`data-side`, `data-state`), `.story-ui-figure`, `.story-ui-stage`, `.story-ui-strip`, 글 종류별 `.story-ui-text-headline` 같은 클래스를 쓸 수 있어요. `.story-ui-frame`과 `.story-ui-card`에는 `data-surface`가, 틀에는 `data-ornament`와 `data-backdrop`도 붙어요. 모델이 구성 요소에 `look="이름"`을 지정하면 `look-이름` 클래스가 붙어요. `button`, `input`, `textarea`, `figure`, `figcaption` 요소 선택자도 그대로 동작해요.
 - 밝은 화면과 어두운 화면: 기본 제공 스타일은 앱의 밝은·어두운 모드를 따라가요. 이름 있는 기반 스타일 위에 만든 사용자 테마는 그 스타일의 밝은 색으로 표시하므로, 어두운 테마를 만들려면 변수 값을 직접 어둡게 지정해 주세요. `neon`과 `horror`는 원래 어두운 스타일이라 그 위의 사용자 테마도 어두운 색으로 표시해요. `default` 기반 테마는 앱의 모드를 따라가요.
 - 이전 버전의 `--a2ui-*` 변수는 더 이상 적용되지 않아요. 같은 역할의 `--story-*` 변수로 바꿔 주세요.
 
@@ -312,9 +315,9 @@ footer { margin-top: 16px; }
 4. **결과 제공**: 미리 적용한 화면을 실제로 보고 수정한 뒤 저장 가능한 JSON을 제공해요. 실행하지 않은 브라우저 검증이나 실제 모델 품질을 확인했다고 쓰지 않아요.
 
 ### 도우미 도구 호출 계약
-- **조회 및 편집**: 내장 도우미와 MCP 에이전트는 `resource_read`(`kind: "theme"`, `action: "guide" | "list" | "read"`)로 테마 가이드·목록·상세를 조회하고, 편집·저장·복제·되돌리기·삭제에 `resource_patch` 및 `resource_save`(`kind: "theme"`, `action: "save" | "clone" | "undo" | "delete"`)를 사용해요. 기존 테마 수정은 최신 `expectedRevision`을 사용하며 기본 테마는 새 ID로 복제해요.
+- **조회 및 편집**: 내장 도우미와 MCP 에이전트는 `resource_read`(`kind: "theme"`, `action: "guide" | "list" | "read"`)로 테마 가이드·목록·상세를 조회하고, 편집·저장·복제·되돌리기·삭제에 `resource_patch` 및 `resource_save`(`kind: "theme"`, `action: "save" | "clone" | "undo" | "delete"`)를 사용해요. 기존 테마 수정 시 `expectedRevision`은 선택 인수예요(명시 전달 시 `409 REVISION_CONFLICT` 동시 수정 보호 적용). 기본 테마는 새 ID로 복제해요.
 - **팔레트와 글꼴**:
   - 팔레트·글꼴 관리: `settings_manage`(`action: "presentation_list" | "presentation_save" | "presentation_delete"`, `kind: "palette" | "font"`)로 관리해요.
   - 원격 글꼴 다운로드: 공개 HTTPS 폰트 파일 `url`을 받아 다운로드 등록하는 기능은 앱 내 도우미 전용이며 MCP에서는 차단돼요. URL은 다운로드 입력으로만 쓰며 등록된 글꼴의 출처·라이선스 메타데이터는 저장하지 않아요 (웹 임베딩을 허용하는 글꼴을 사용해요).
   - **저장 범위**: 글꼴 설정에서는 파일과 이름만 등록해요(글꼴 파일 원본 바이트와 내부 권리 고지, ID·이름·등록일·현재 선택 보관).
-- **적용 명령**: 등록·저장과 적용은 별개예요. 후보나 미리보기만 요청받았다면 저장하거나 선택하지 않아요. 적용 요청을 받으면 `settings_manage`(`action: "theme_select"`)로 앱·봇·채팅 범위의 레이아웃 또는 팔레트를 지정하고, `settings_manage`(`action: "presentation_save"`, `kind: "font"`)로 작업실 전체의 앱·본문 글꼴을 각각 지정해요. 선택 전에 목록에서 최신 선택과 수정 번호를 읽고 관련 없는 선택은 유지해요. 앱 밖의 에이전트가 파일을 만들 때도 인증 키를 내보내기에 넣지 않아요.
+- **적용 명령**: 등록·저장과 적용은 별개예요. 후보나 미리보기만 요청받았다면 저장하거나 선택하지 않아요. 적용 요청을 받으면 `settings_manage`(`action: "theme_select"`, `dimension: "theme" | "palette" | "storyUi"`)로 앱·봇·채팅 범위의 레이아웃, 팔레트, 이야기 UI 테마를 지정하고, `settings_manage`(`action: "presentation_save"`, `kind: "font"`)로 작업실 전체의 앱·본문 글꼴을 각각 지정해요. 선택 전에 목록에서 최신 선택과 수정 번호를 읽고 관련 없는 선택은 유지해요. 앱 밖의 에이전트가 파일을 만들 때도 인증 키를 내보내기에 넣지 않아요.
