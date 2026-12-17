@@ -53,7 +53,13 @@ export type NarrativeLedgerOp = (typeof NARRATIVE_LEDGER_OPS)[number];
 export const NARRATIVE_LEDGER_STATUSES = ['confirmed', 'proposed'] as const;
 export type NarrativeLedgerStatus = (typeof NARRATIVE_LEDGER_STATUSES)[number];
 
-export const NARRATIVE_LEDGER_ORIGINS = ['author', 'mcp', 'handover', 'reanchored'] as const;
+export const NARRATIVE_LEDGER_ORIGINS = [
+  'author',
+  'mcp',
+  'handover',
+  'reanchored',
+  'extracted',
+] as const;
 export type NarrativeLedgerOrigin = (typeof NARRATIVE_LEDGER_ORIGINS)[number];
 
 export const FACT_TYPES = [

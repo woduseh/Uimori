@@ -4,11 +4,13 @@ import { narrativeOperations as operations } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
 import type { Store } from '../store.js';
 import { enrichTurnFrameWithPerspectives, inspectNarrativeEyes } from './narrative-context.js';
+import type { NarrativeLedgerExtractorRunner } from './narrative-ledger-extractor-runner.js';
 
 export function narrativeLedgerRoutes(
   app: FastifyInstance,
   store: Store,
-  publish: (chatId: string) => void
+  publish: (chatId: string) => void,
+  extractor?: Pick<NarrativeLedgerExtractorRunner, 'extractNow'>
 ): void {
   registerEndpoint(app, endpoints.readLedger, operations.readLedger, ({ chatId, headRevision }) =>
     store.narrativeLedger.readReplayedState(chatId, headRevision)
@@ -77,4 +79,26 @@ export function narrativeLedgerRoutes(
         ...(anchorSourceId !== undefined ? { anchorSourceId } : {}),
       })
   );
+  if (extractor) {
+    registerEndpoint(
+      app,
+      endpoints.extractLedgerEvents,
+      operations.extractLedgerEvents,
+      async ({ chatId, sourceId }, _request, reply) => {
+        const disconnected = new AbortController();
+        const onClose = () => {
+          if (!reply.raw.writableEnded) disconnected.abort();
+        };
+        reply.raw.on('close', onClose);
+        try {
+          return await extractor.extractNow(chatId, {
+            ...(sourceId !== undefined ? { sourceId } : {}),
+            signal: disconnected.signal,
+          });
+        } finally {
+          reply.raw.off('close', onClose);
+        }
+      }
+    );
+  }
 }

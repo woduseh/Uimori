@@ -2,14 +2,17 @@ import type { NarrativeEntity, NarrativeEpistemic } from '../../../core/narrativ
 import type {
   NarrativeCastReceiptEntry,
   NarrativeLedgerEvent,
+  NarrativeLedgerKind,
+  NarrativeLedgerOp,
   ReplayedNarrativeState,
   RevealAuthorization,
 } from '../../../core/narrative-ledger.js';
+import { FACT_TYPE_LABELS, HOLDER_STATE_LABELS } from '../story/narrative-labels.js';
 
 /**
  * Discriminated union for post-turn inline ledger strip items at the bottom of the latest scene.
- * PR 2 renders zero-cost `reveal-confirmation` items; PR 4 async extraction chips extend this
- * union inside the same single-line strip without changing the host slot.
+ * Supports both $0 `reveal-confirmation` items and opt-in async `extracted-proposal` chips
+ * inside the same quiet single-line strip.
  */
 export type RevealConfirmationStripItem = {
   kind: 'reveal-confirmation';
@@ -22,7 +25,159 @@ export type RevealConfirmationStripItem = {
   existingEventId: string | null;
 };
 
-export type SceneLedgerStripItem = RevealConfirmationStripItem;
+export type ExtractedProposalStripItem = {
+  kind: 'extracted-proposal';
+  key: string;
+  eventId: string;
+  eventKind: NarrativeLedgerKind;
+  op: NarrativeLedgerOp;
+  badgeLabel: string;
+  summaryText: string;
+  evidenceQuote?: string;
+  stale: boolean;
+};
+
+export type SceneLedgerStripItem = RevealConfirmationStripItem | ExtractedProposalStripItem;
+
+function truncateInlineSummary(value: string, maxChars = 110): string {
+  const singleLine = value.replace(/\s+/gu, ' ').trim();
+  if (singleLine.length <= maxChars) return singleLine;
+  return `${singleLine.slice(0, maxChars - 1).trimEnd()}…`;
+}
+
+export function deriveExtractedProposalItems({
+  sourceId,
+  entities,
+  epistemics,
+  proposedEvents,
+  staleEventIds,
+}: {
+  sourceId: string;
+  entities: readonly NarrativeEntity[];
+  epistemics: readonly NarrativeEpistemic[];
+  proposedEvents: readonly NarrativeLedgerEvent[];
+  staleEventIds?: ReadonlySet<string>;
+}): ExtractedProposalStripItem[] {
+  if (!proposedEvents.length) return [];
+
+  const entityNameById = new Map(entities.map((entity) => [entity.id, entity.name]));
+  const epistemicTitleById = new Map(epistemics.map((ep) => [ep.id, ep.title]));
+
+  const items: ExtractedProposalStripItem[] = [];
+  for (const ev of proposedEvents) {
+    if (ev.status !== 'proposed' || ev.origin !== 'extracted' || ev.sourceId !== sourceId) {
+      continue;
+    }
+    const stale = staleEventIds?.has(ev.id) ?? false;
+    if (ev.payload.kind === 'fact') {
+      const badgeLabel =
+        ev.payload.factType === 'location'
+          ? '위치 이동'
+          : (FACT_TYPE_LABELS[ev.payload.factType] ?? '사건');
+      const locName = ev.payload.locationId ? entityNameById.get(ev.payload.locationId) : undefined;
+      const summaryBase = ev.payload.textMd.trim()
+        ? ev.payload.textMd
+        : locName
+          ? `위치: ${locName}`
+          : '';
+      items.push({
+        kind: 'extracted-proposal',
+        key: `extracted:${ev.id}`,
+        eventId: ev.id,
+        eventKind: ev.kind,
+        op: ev.op,
+        badgeLabel,
+        summaryText: truncateInlineSummary(summaryBase),
+        ...(ev.payload.evidenceQuote ? { evidenceQuote: ev.payload.evidenceQuote } : {}),
+        stale,
+      });
+      continue;
+    }
+
+    if (ev.payload.kind === 'epistemic') {
+      const holderName = entityNameById.get(ev.payload.holderEntityId) ?? ev.payload.holderEntityId;
+      const secretTitle = epistemicTitleById.get(ev.payload.epistemicId) ?? ev.payload.epistemicId;
+      const stateLabel = HOLDER_STATE_LABELS[ev.payload.state];
+      const particle = koreanSubjectParticle(holderName);
+      // Never render truthMd here; only holder name + secret title + proposed epistemic state.
+      const summaryText = `${holderName}${particle} ‘${secretTitle}’ — ${stateLabel}`;
+      items.push({
+        kind: 'extracted-proposal',
+        key: `extracted:${ev.id}`,
+        eventId: ev.id,
+        eventKind: ev.kind,
+        op: ev.op,
+        badgeLabel: '인식 변화',
+        summaryText: truncateInlineSummary(summaryText),
+        ...(ev.payload.evidenceQuote ? { evidenceQuote: ev.payload.evidenceQuote } : {}),
+        stale,
+      });
+      continue;
+    }
+
+    const badgeLabel = ev.op === 'resolve' ? '떡밥 해결' : '새 떡밥';
+    const summaryBase =
+      ev.op === 'resolve' && ev.payload.resolutionMd?.trim()
+        ? `${ev.payload.title} — ${ev.payload.resolutionMd}`
+        : ev.payload.summaryMd.trim()
+          ? `${ev.payload.title}: ${ev.payload.summaryMd}`
+          : ev.payload.title;
+    items.push({
+      kind: 'extracted-proposal',
+      key: `extracted:${ev.id}`,
+      eventId: ev.id,
+      eventKind: ev.kind,
+      op: ev.op,
+      badgeLabel,
+      summaryText: truncateInlineSummary(summaryBase),
+      ...(ev.payload.evidenceQuote ? { evidenceQuote: ev.payload.evidenceQuote } : {}),
+      stale,
+    });
+  }
+
+  return items;
+}
+
+export function deriveSceneLedgerStripItems({
+  sourceId,
+  revealAuthorizations,
+  cast,
+  entities,
+  epistemics,
+  ledgerEvents,
+  replayedState,
+  dismissedKeys,
+}: {
+  sourceId: string;
+  revealAuthorizations: readonly RevealAuthorization[];
+  cast?: readonly Pick<NarrativeCastReceiptEntry, 'entityId' | 'role'>[];
+  entities: readonly NarrativeEntity[];
+  epistemics: readonly NarrativeEpistemic[];
+  ledgerEvents: readonly NarrativeLedgerEvent[];
+  replayedState: ReplayedNarrativeState | null;
+  dismissedKeys: ReadonlySet<string>;
+}): SceneLedgerStripItem[] {
+  const revealItems = deriveRevealConfirmationItems({
+    sourceId,
+    revealAuthorizations,
+    cast,
+    entities,
+    epistemics,
+    ledgerEvents,
+    replayedState,
+    dismissedKeys,
+  });
+  const staleIds = new Set(replayedState?.staleAuthorEventIds ?? []);
+  const extractedItems = deriveExtractedProposalItems({
+    sourceId,
+    entities,
+    epistemics,
+    proposedEvents: replayedState?.proposedEvents ?? [],
+    staleEventIds: staleIds,
+  }).filter((item) => !dismissedKeys.has(item.key));
+
+  return [...revealItems, ...extractedItems];
+}
 
 function hasHangulFinalConsonant(word: string): boolean | null {
   const trimmed = word.trim();

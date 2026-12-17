@@ -26,7 +26,7 @@ import {
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
 import { buildVersionMetadata } from './version-summary.js';
 
-export const DATABASE_SCHEMA_VERSION = 26;
+export const DATABASE_SCHEMA_VERSION = 27;
 const MIN_SUPPORTED_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
 
@@ -833,6 +833,54 @@ function migrateV25ToV26(db: DatabaseSync): void {
   initNarrativeGraphSchema(db);
 }
 
+function migrateV26ToV27(db: DatabaseSync): void {
+  const row = db
+    .prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='narrative_ledger_events'")
+    .get() as { sql?: string } | undefined;
+  if (row?.sql && !row.sql.includes("'extracted'")) {
+    db.exec(`
+      DROP INDEX IF EXISTS narrative_event_source_seq;
+      DROP INDEX IF EXISTS narrative_event_root_seq;
+      DROP INDEX IF EXISTS narrative_ledger_chat_claim;
+      ALTER TABLE narrative_ledger_events RENAME TO narrative_ledger_events_legacy;
+    `);
+    initNarrativeGraphSchema(db);
+    db.exec(`
+      INSERT INTO narrative_ledger_events(
+        id, chat_id, source_id, source_hash, seq, kind, op, claim_id,
+        supersedes_event_id, status, origin, payload, created_at
+      )
+      SELECT
+        id, chat_id, source_id, source_hash, seq, kind, op, claim_id,
+        supersedes_event_id, status, origin, payload, created_at
+      FROM narrative_ledger_events_legacy;
+      DROP TABLE narrative_ledger_events_legacy;
+    `);
+  } else {
+    initNarrativeGraphSchema(db);
+  }
+  // Upgrade legacy JEV default maxInputTokens (28,000 -> 262,000) ONLY when stuck at exact 28000;
+  // custom user-configured values are never altered.
+  if (hasTable(db, 'lore_context_defaults')) {
+    db.exec(`
+      UPDATE lore_context_defaults
+      SET body = json_set(body, '$.judgment.maxInputTokens', 262000)
+      WHERE json_valid(body)
+        AND json_type(body, '$.judgment.maxInputTokens') IN ('integer', 'real')
+        AND json_extract(body, '$.judgment.maxInputTokens') = 28000;
+    `);
+  }
+  if (hasTable(db, 'profiles')) {
+    db.exec(`
+      UPDATE profiles
+      SET body = json_set(body, '$.loreContext.judgment.maxInputTokens', 262000)
+      WHERE json_valid(body)
+        AND json_type(body, '$.loreContext.judgment.maxInputTokens') IN ('integer', 'real')
+        AND json_extract(body, '$.loreContext.judgment.maxInputTokens') = 28000;
+    `);
+  }
+}
+
 function createPreMigrationBackup(
   db: DatabaseSync,
   dbPath: string | undefined,
@@ -1065,6 +1113,7 @@ export function initializeDatabaseSchema(
       if (previous <= 23) migrateV23ToV24(db);
       if (previous <= 24) migrateV24ToV25(db);
       if (previous <= 25) migrateV25ToV26(db);
+      if (previous <= 26) migrateV26ToV27(db);
       initDatabaseReadIndexes(db);
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
       if (fkViolations.length) {

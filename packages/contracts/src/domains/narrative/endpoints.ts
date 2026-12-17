@@ -141,4 +141,9 @@ export const narrativeEndpoints = {
     method: 'GET',
     path: '/chats/:chatId/narrative-eyes',
   }),
+  extractLedgerEvents: defineEndpoint<typeof operations.extractLedgerEvents>()({
+    operation: 'narrative.extractLedgerEvents',
+    method: 'POST',
+    path: '/chats/:chatId/narrative-ledger/extract',
+  }),
 };

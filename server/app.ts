@@ -82,6 +82,7 @@ import { requestMetricsRoutes } from './request-metrics.js';
 import { HttpError } from './request-validation.js';
 import { resourceRoutes } from './library/resource-routes.js';
 import { narrativeGraphRoutes } from './library/narrative-graph-routes.js';
+import { NarrativeLedgerExtractorRunner } from './story/narrative-ledger-extractor-runner.js';
 import { narrativeLedgerRoutes } from './story/narrative-ledger-routes.js';
 import { registerResponseCompression } from './response-compression.js';
 import {
@@ -122,6 +123,7 @@ export type AppOptions = {
   buildId: string;
   instanceId?: string;
   testMode?: boolean;
+  narrativeExtractIdleDebounceMs?: number;
   webRoot?: string;
   accessToken?: string;
   mcpToken?: string;
@@ -248,6 +250,7 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   let acp!: AcpRuntime;
   let titles!: ChatTitleService;
+  let narrativeExtractor!: NarrativeLedgerExtractorRunner;
   let connectionTests!: ReturnType<typeof createConnectionTestRunner>;
   let pushService: PushService | undefined;
   let backups!: BackupService;
@@ -281,6 +284,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     runtime.pumpJobs();
     runtime.pumpIllustrations();
     titles.afterSource(id, !runtime.admitted());
+    narrativeExtractor.afterSource(id, sourceId, replacedSourceId);
     presentationRuntime.precompute(sourceId);
   };
 
@@ -337,6 +341,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       runRetentionSweep();
     },
     beforeExternalClose: async () => {
+      narrativeExtractor.close();
       cliUpdater.close();
       stopImportStagingCleanup?.();
       stopRetentionCleanup?.();
@@ -365,8 +370,20 @@ export async function createApp(options: AppOptions): Promise<App> {
     track: (work) => runtime.track(work),
     publish,
   });
+  narrativeExtractor = new NarrativeLedgerExtractorRunner(store, {
+    resolveCredential,
+    executeCodex,
+    signal: runtime.signal,
+    track: (work) => runtime.track(work),
+    publish,
+    admitted: () => runtime.admitted(),
+    ...(options.narrativeExtractIdleDebounceMs !== undefined
+      ? { idleDebounceMs: options.narrativeExtractIdleDebounceMs }
+      : {}),
+  });
   const chatDeleted = (chatId: string) => {
     titles.cancel(chatId);
+    narrativeExtractor.cancelChat(chatId);
     chatEvents.closeChat(chatId, { kind: 'chat.deleted', chatId });
     acp?.handleChatDeleted(chatId);
   };
@@ -516,7 +533,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     mcpRoutes(app, store, {
       chatChanged: publish,
       chatDeleted,
-      sceneChanged: (sourceId) => runtime.abortStaleSceneJobs(sourceId),
+      sceneChanged: (sourceId) => {
+        narrativeExtractor.onSceneUpdated(sourceId);
+        runtime.abortStaleSceneJobs(sourceId);
+      },
       cancelTask: (args) => {
         const afterCommit: (() => void)[] = [];
         const result = store.transaction(() =>
@@ -575,7 +595,10 @@ export async function createApp(options: AppOptions): Promise<App> {
   });
   bulkReplaceRoutes(app, store, {
     publish,
-    onSceneUpdated: (sourceId) => runtime.onSceneUpdated(sourceId),
+    onSceneUpdated: (sourceId) => {
+      narrativeExtractor.onSceneUpdated(sourceId);
+      runtime.onSceneUpdated(sourceId);
+    },
   });
   episodeHandoverRoutes(app, store, {
     signal: runtime.signal,
@@ -607,9 +630,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     authenticated: session.authenticated,
   });
   storyRoutes(app, store);
-  narrativeLedgerRoutes(app, store, publish);
+  narrativeLedgerRoutes(app, store, publish, narrativeExtractor);
   sceneDeletionRoutes(app, store, (chatId) => {
     titles.cancel(chatId);
+    narrativeExtractor.cancelChat(chatId);
     publish(chatId);
   });
   packageImageRoutes(app, store);
@@ -652,6 +676,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   executionRoutes(app, store, {
     queue: runtime,
     titles,
+    narrativeExtractor,
     publish,
     afterSource,
     requireRequestModel,

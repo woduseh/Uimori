@@ -334,6 +334,14 @@ export const appErrorMessages = {
   NARRATIVE_LEDGER_EVENT_NOT_FOUND: '대상 서사 상태 기록을 찾을 수 없어요.',
   NARRATIVE_LEDGER_PROPOSAL_STALE:
     '제안 이후 장면 본문이 수정되어 바로 확정할 수 없어요. 본문을 확인한 뒤 다시 확정하거나 삭제해 주세요.',
+  NARRATIVE_EXTRACT_CONTEXT_MODEL_REQUIRED:
+    '서사 상태 자동 감지와 제안 추출을 사용하려면 설정 → 역할별 모델에서 컨텍스트 요약 모델을 먼저 지정해 주세요.',
+  NARRATIVE_EXTRACT_NO_SCENE:
+    '제안을 추출할 장면이 아직 없어요. 장면을 작성한 뒤 다시 시도해 주세요.',
+  NARRATIVE_EXTRACT_FAILED:
+    '장면에서 서사 상태 제안을 추출하지 못했어요. 컨텍스트 요약 모델 설정과 연결을 확인해 주세요.',
+  NARRATIVE_EXTRACT_TIMEOUT: '서사 상태 제안 추출이 제한 시간 안에 끝나지 않았어요.',
+  NARRATIVE_EXTRACT_CANCELLED: '서사 상태 제안 추출이 중단됐어요.',
   NARRATIVE_GRAPH_CONFLICT:
     '다른 탭이나 도우미에서 같은 항목의 일부 필드를 먼저 수정했어요. 양쪽 내용을 비교해 선택 저장해 주세요.',
   NARRATIVE_FRAME_INVALID:
