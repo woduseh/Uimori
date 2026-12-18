@@ -1341,13 +1341,15 @@
   letter-spacing: 0.005em;
 }
 
-/* 7b. Surface (applied cleanly onto .source .source-reading-content) */
-[data-work-surface] .source .source-reading-content {
+/* 7b. Surface (applied cleanly onto .source .source-reading-content; skip standalone launchers) */
+[data-work-surface] .source:not([data-standalone-launcher="true"]) .source-reading-content {
   padding: 20px 24px;
   border-radius: var(--radius-panel);
 }
 
-[data-work-surface="stationery"] .source .source-reading-content {
+[data-work-surface="stationery"]
+  .source:not([data-standalone-launcher="true"])
+  .source-reading-content {
   background-color: color-mix(
     in srgb,
     var(--visual-stationery-tint, #f8efe0) var(--visual-stationery-mix, 58%),
@@ -1377,7 +1379,7 @@
   box-shadow: var(--shadow-card);
 }
 
-[data-work-surface="paper"] .source .source-reading-content {
+[data-work-surface="paper"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
   background-color: color-mix(
     in srgb,
     var(--visual-paper-tint, #f4ece0) var(--visual-paper-mix, 46%),
@@ -1392,7 +1394,7 @@
   box-shadow: var(--shadow-card);
 }
 
-[data-work-surface="linen"] .source .source-reading-content {
+[data-work-surface="linen"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
   background-color: color-mix(in srgb, var(--surface) 40%, var(--panel));
   background-image:
     repeating-linear-gradient(
@@ -1408,7 +1410,7 @@
   border: var(--hairline) solid var(--line);
 }
 
-[data-work-surface="manga"] .source .source-reading-content {
+[data-work-surface="manga"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
   background-color: var(--surface-raised);
   background-image: radial-gradient(
     color-mix(in srgb, var(--text) 7%, transparent) 1px,
@@ -1420,13 +1422,13 @@
   border-radius: 2px;
 }
 
-[data-work-surface="film"] .source .source-reading-content {
+[data-work-surface="film"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
   background-color: color-mix(in srgb, var(--surface) 56%, var(--panel));
   border-inline: 2px solid color-mix(in srgb, var(--text) 20%, var(--line));
   border-radius: var(--radius-small);
 }
 
-[data-work-surface="night"] .source .source-reading-content {
+[data-work-surface="night"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
   background-color: color-mix(
     in srgb,
     var(--visual-night-tint, #2b3556) var(--visual-night-mix, 12%),
@@ -1448,7 +1450,7 @@
 /* 7c. Frame (book / letter / panel framing around prose) */
 :root:not([data-uimori-theme="builtin:letter"])
   [data-work-frame="letter"]
-  .source
+  .source:not([data-standalone-launcher="true"])
   .source-reading-content {
   padding: 24px 28px;
   border-radius: var(--radius-panel);
@@ -1461,7 +1463,7 @@
 
 :root[data-uimori-theme="builtin:letter"]
   [data-work-surface="stationery"]
-  .source
+  .source:not([data-standalone-launcher="true"])
   .source-reading-content {
   border-color: transparent;
   box-shadow: none;
@@ -1477,14 +1479,14 @@
   max-height: clamp(420px, 64dvh, 660px);
 }
 
-[data-work-frame="panel"] .source .source-reading-content {
+[data-work-frame="panel"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
   padding: 20px 24px;
   border-radius: 0;
   border: 2px solid color-mix(in srgb, var(--text) 78%, transparent);
   box-shadow: 4px 4px 0 color-mix(in srgb, var(--text) 16%, transparent);
 }
 
-[data-work-frame="book"] .source .source-reading-content {
+[data-work-frame="book"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
   padding: 24px 28px;
   border-radius: 2px;
   border-block: var(--hairline) solid var(--line);
@@ -1675,14 +1677,16 @@
     padding-inline: 12px;
   }
 
-  [data-work-surface] .source .source-reading-content,
-  [data-work-frame="letter"] .source .source-reading-content,
-  [data-work-frame="panel"] .source .source-reading-content,
-  [data-work-frame="book"] .source .source-reading-content {
+  [data-work-surface] .source:not([data-standalone-launcher="true"]) .source-reading-content,
+  [data-work-frame="letter"] .source:not([data-standalone-launcher="true"]) .source-reading-content,
+  [data-work-frame="panel"] .source:not([data-standalone-launcher="true"]) .source-reading-content,
+  [data-work-frame="book"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
     padding: 16px;
   }
 
-  [data-work-surface="stationery"] .source .source-reading-content {
+  [data-work-surface="stationery"]
+    .source:not([data-standalone-launcher="true"])
+    .source-reading-content {
     padding-inline-start: 20px;
   }
 }
