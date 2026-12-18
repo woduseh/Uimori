@@ -610,6 +610,29 @@ export function scanCustomViewTags(
   return out;
 }
 
+/**
+ * Returns the custom view tag when `text` consists solely of one block-level,
+ * non-prompt custom view tag (e.g. a Turn-0 interactive `<ui:*-launcher />`).
+ */
+export function extractStandaloneCustomViewTag(
+  text: string,
+  views?: readonly NativeCustomViewDefinition[]
+): string | null {
+  const trimmed = text.trim();
+  if (!trimmed || !trimmed.includes('<ui:')) return null;
+  const occurrences = scanCustomViewTags(trimmed);
+  if (occurrences.length !== 1) return null;
+  const occ = occurrences[0]!;
+  if (occ.start !== 0 || occ.end !== trimmed.length || !occ.standalone) return null;
+  if (views) {
+    const view = views.find((item) => item.tag === occ.tag);
+    if (!view) return null;
+    if ((view.placement ?? 'block') !== 'block') return null;
+    if (view.includeInPrompt !== false) return null;
+  }
+  return occ.tag;
+}
+
 function sanitizeSerializedSlotValue(raw: string): string {
   // Neutralize accidental closing/nested custom view or slot markup inside slot text.
   return raw

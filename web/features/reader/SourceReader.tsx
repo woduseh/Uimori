@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { extractStandaloneCustomViewTag } from '../../../core/custom-views.js';
 import type { Illustration, IllustrationDirectingMode } from '../../../core/illustration.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
 import {
@@ -67,6 +68,7 @@ import {
   restoreScrollAnchor,
   selectionInside,
 } from './source-reader-dom.js';
+import { useOptionalPresentation } from '../workspace/PresentationContext.js';
 import { useSourceReaderEnv, useSourceReaderVolatile } from './SourceReaderEnvContext.js';
 import { createNativeRisuAction } from './useNativeRisuAction.js';
 import './source-edit.css';
@@ -185,6 +187,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const {
     botId,
     isNativeWork,
+    workPresentation,
     hasNarrativeGraph,
     portrait,
     requestPersona,
@@ -728,6 +731,199 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const hasActivityNode = !!activity;
   const rewritable = !!(onRetry || onCheckRequest);
 
+  const workDesignEnabled = useOptionalPresentation()?.workDesignEnabled ?? true;
+  const standaloneLauncher = useMemo(
+    () =>
+      opening &&
+      Boolean(
+        isNativeWork &&
+          workDesignEnabled &&
+          !editor &&
+          extractStandaloneCustomViewTag(source.text, workPresentation?.views)
+      ),
+    [opening, isNativeWork, workDesignEnabled, editor, source.text, workPresentation?.views]
+  );
+  const frameContent = (
+    <>
+      <div slot="request" data-uimori-part="request">
+        {!opening && (request || requestImages?.length) && (
+          <RequestMessage
+            runId={source.runId ?? source.id}
+            request={effectiveRequest}
+            originalRequest={request}
+            images={requestImages}
+            displayText={
+              context?.requestText == null ? presentation?.data?.request?.text : undefined
+            }
+            scene={{ source, save: saveSceneContext }}
+            compactActions={latest ? 'always' : 'tap'}
+            onRewrite={onRetry || onCheckRequest ? openRewrite : undefined}
+            rewriteDisabled={retryDisabled && !onCheckRequest}
+            disabled={retryDisabled}
+            onEditingChange={onRequestEditing}
+          />
+        )}
+      </div>
+      <div slot="heading" data-uimori-part="heading">
+        <SceneHeader
+          leading={leading}
+          badges={badges}
+          activity={activity}
+          representationControl={representation.control}
+          branchInfo={branchInfo}
+          latest={latest}
+          editorOpen={!!editor}
+          pending={pending}
+          retryDisabled={retryDisabled}
+          contextSummary={contextSummary}
+          onSelectBranch={onSelectBranch}
+          onAction={action}
+          onViewTranslation={viewTranslation}
+          onSwitchMode={switchMode}
+        />
+      </div>
+      <div slot="body" data-uimori-part="body">
+        <SceneProseBody
+          source={source}
+          mode={mode}
+          latest={latest}
+          hasPackages={hasPackages}
+          presentation={presentation}
+          nativeAction={nativeAction}
+          editor={editor}
+          pending={pending}
+          translation={translation}
+          displayTranslation={displayTranslation}
+          validTranslation={validTranslation ?? undefined}
+          translationOutdated={translationOutdated}
+          translationLoading={translationLoading}
+          blocks={blocks}
+          translationBlocks={translationBlocks}
+          illustrations={illustrations}
+          assets={assets}
+          jobs={jobs}
+          displayJobs={displayJobs}
+          hasActivityNode={hasActivityNode}
+          revisionTarget={revisionTarget}
+          bookmarkRef={bookmark}
+          onAskHelper={onAskHelper}
+          onRetranslate={retranslate}
+          onSwitchMode={switchMode}
+          onApplyRevision={applyRevision}
+          onRefresh={refresh}
+          onReportActionError={reportActionError}
+        />
+      </div>
+      <div slot="actions" data-uimori-part="actions" className="source-actions">
+        <SceneActionBar
+          container={container}
+          bookmark={bookmark}
+          source={source}
+          sceneNumber={sceneNumber}
+          mode={mode}
+          editor={editor}
+          pending={pending}
+          latest={latest}
+          copied={copied}
+          opening={opening}
+          request={request}
+          requestImages={requestImages}
+          translationText={translationText}
+          canRetranslate={canRetranslate}
+          rewritable={rewritable}
+          retryDisabled={retryDisabled}
+          onCheckRequest={onCheckRequest}
+          illustrations={illustrations}
+          sceneEnabled={sceneEnabled}
+          startSelection={startSelection}
+          hasActivityNode={hasActivityNode}
+          deletionDisabled={deletionDisabled}
+          onCopyCurrent={copyCurrent}
+          onOpenEditor={openEditor}
+          onRetranslate={retranslate}
+          onOpenRewrite={openRewrite}
+          onAskHelper={onAskHelper}
+          onOpenIllustrationDialog={() => {
+            if (!illustrationRequestKey.current)
+              illustrationRequestKey.current = crypto.randomUUID();
+            setIllustrationDialog(true);
+          }}
+          onFork={onFork}
+          onRewindBranch={onRewindBranch}
+          onSaveSceneContext={saveSceneContext}
+          onAction={action}
+          onRefresh={refresh}
+          onOpenDetails={openDetails}
+          onDeleteScene={onDeleteScene}
+          onError={onError}
+          onStartChanged={onStartChanged}
+        />
+        {retryDialog && (
+          <SceneRewriteDialog
+            open={retryDialog}
+            pending={pending}
+            requestImages={requestImages}
+            rewriteText={rewriteText}
+            rewriteKey={rewriteKey}
+            rewriteNotKept={rewriteNotKept}
+            actionError={actionError}
+            onCheckRequest={onCheckRequest}
+            retryCanReplace={retryCanReplace}
+            retryDisabled={retryDisabled}
+            onChangeText={(value, notKept) => {
+              setRewriteText(value);
+              setRewriteNotKept(notKept);
+            }}
+            onRewrite={rewrite}
+            onClose={() => setRetryDialog(false)}
+          />
+        )}
+        {illustrationDialog && (
+          <SceneIllustrationDialog
+            open={illustrationDialog}
+            pending={pending}
+            source={source}
+            count={illustrationCount}
+            direction={illustrationDirection}
+            directingMode={illustrationDirectingMode}
+            presetId={illustrationPresetId}
+            actionError={actionError}
+            requestKey={illustrationRequestKey}
+            onChangeCount={setIllustrationCount}
+            onChangeDirection={setIllustrationDirection}
+            onChangeDirectingMode={setIllustrationDirectingMode}
+            onChangePresetId={setIllustrationPresetId}
+            onAction={action}
+            onRefresh={refresh}
+            onClose={() => setIllustrationDialog(false)}
+          />
+        )}
+        {detailsOpen && (
+          <SceneInfoDialog
+            open={detailsOpen}
+            hasActivityNode={hasActivityNode}
+            source={source}
+            displayJobs={displayJobs}
+            refresh={refresh}
+            onReportActionError={reportActionError}
+            onClose={() => setDetailsOpen(false)}
+          />
+        )}
+      </div>
+      {actionError && (
+        <p className="error source-action-error" role="alert">
+          {actionError}
+          {onModelSettings &&
+            (actionErrorSource === 'retry' || actionErrorSource === 'translation') && (
+              <button type="button" className="secondary" onClick={onModelSettings}>
+                {'역할별 모델'}
+              </button>
+            )}
+        </p>
+      )}
+    </>
+  );
+
   return (
     <article
       ref={container}
@@ -737,6 +933,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
       data-scene-editing={editor ?? undefined}
       data-source-id={source.id}
       data-representation={mode}
+      data-standalone-launcher={standaloneLauncher ? 'true' : undefined}
       data-content-hash={
         mode === 'translation' ? displayTranslation?.translationLayout?.textHash : source.hash
       }
@@ -769,187 +966,16 @@ const SourceReaderContent = memo(function SourceReaderContent({
           onError={onError}
         />
       )}
-      <ThemeFrame
-        portrait={portrait}
-        requestPersona={request && !opening ? requestPersona : undefined}
-      >
-        <div slot="request" data-uimori-part="request">
-          {!opening && (request || requestImages?.length) && (
-            <RequestMessage
-              runId={source.runId ?? source.id}
-              request={effectiveRequest}
-              originalRequest={request}
-              images={requestImages}
-              displayText={
-                context?.requestText == null ? presentation?.data?.request?.text : undefined
-              }
-              scene={{ source, save: saveSceneContext }}
-              compactActions={latest ? 'always' : 'tap'}
-              onRewrite={onRetry || onCheckRequest ? openRewrite : undefined}
-              rewriteDisabled={retryDisabled && !onCheckRequest}
-              disabled={retryDisabled}
-              onEditingChange={onRequestEditing}
-            />
-          )}
-        </div>
-        <div slot="heading" data-uimori-part="heading">
-          <SceneHeader
-            leading={leading}
-            badges={badges}
-            activity={activity}
-            representationControl={representation.control}
-            branchInfo={branchInfo}
-            latest={latest}
-            editorOpen={!!editor}
-            pending={pending}
-            retryDisabled={retryDisabled}
-            contextSummary={contextSummary}
-            onSelectBranch={onSelectBranch}
-            onAction={action}
-            onViewTranslation={viewTranslation}
-            onSwitchMode={switchMode}
-          />
-        </div>
-        <div slot="body" data-uimori-part="body">
-          <SceneProseBody
-            source={source}
-            mode={mode}
-            latest={latest}
-            hasPackages={hasPackages}
-            presentation={presentation}
-            nativeAction={nativeAction}
-            editor={editor}
-            pending={pending}
-            translation={translation}
-            displayTranslation={displayTranslation}
-            validTranslation={validTranslation ?? undefined}
-            translationOutdated={translationOutdated}
-            translationLoading={translationLoading}
-            blocks={blocks}
-            translationBlocks={translationBlocks}
-            illustrations={illustrations}
-            assets={assets}
-            jobs={jobs}
-            displayJobs={displayJobs}
-            hasActivityNode={hasActivityNode}
-            revisionTarget={revisionTarget}
-            bookmarkRef={bookmark}
-            onAskHelper={onAskHelper}
-            onRetranslate={retranslate}
-            onSwitchMode={switchMode}
-            onApplyRevision={applyRevision}
-            onRefresh={refresh}
-            onReportActionError={reportActionError}
-          />
-        </div>
-        <div slot="actions" data-uimori-part="actions" className="source-actions">
-          <SceneActionBar
-            container={container}
-            bookmark={bookmark}
-            source={source}
-            sceneNumber={sceneNumber}
-            mode={mode}
-            editor={editor}
-            pending={pending}
-            latest={latest}
-            copied={copied}
-            opening={opening}
-            request={request}
-            requestImages={requestImages}
-            translationText={translationText}
-            canRetranslate={canRetranslate}
-            rewritable={rewritable}
-            retryDisabled={retryDisabled}
-            onCheckRequest={onCheckRequest}
-            illustrations={illustrations}
-            sceneEnabled={sceneEnabled}
-            startSelection={startSelection}
-            hasActivityNode={hasActivityNode}
-            deletionDisabled={deletionDisabled}
-            onCopyCurrent={copyCurrent}
-            onOpenEditor={openEditor}
-            onRetranslate={retranslate}
-            onOpenRewrite={openRewrite}
-            onAskHelper={onAskHelper}
-            onOpenIllustrationDialog={() => {
-              if (!illustrationRequestKey.current)
-                illustrationRequestKey.current = crypto.randomUUID();
-              setIllustrationDialog(true);
-            }}
-            onFork={onFork}
-            onRewindBranch={onRewindBranch}
-            onSaveSceneContext={saveSceneContext}
-            onAction={action}
-            onRefresh={refresh}
-            onOpenDetails={openDetails}
-            onDeleteScene={onDeleteScene}
-            onError={onError}
-            onStartChanged={onStartChanged}
-          />
-          {retryDialog && (
-            <SceneRewriteDialog
-              open={retryDialog}
-              pending={pending}
-              requestImages={requestImages}
-              rewriteText={rewriteText}
-              rewriteKey={rewriteKey}
-              rewriteNotKept={rewriteNotKept}
-              actionError={actionError}
-              onCheckRequest={onCheckRequest}
-              retryCanReplace={retryCanReplace}
-              retryDisabled={retryDisabled}
-              onChangeText={(value, notKept) => {
-                setRewriteText(value);
-                setRewriteNotKept(notKept);
-              }}
-              onRewrite={rewrite}
-              onClose={() => setRetryDialog(false)}
-            />
-          )}
-          {illustrationDialog && (
-            <SceneIllustrationDialog
-              open={illustrationDialog}
-              pending={pending}
-              source={source}
-              count={illustrationCount}
-              direction={illustrationDirection}
-              directingMode={illustrationDirectingMode}
-              presetId={illustrationPresetId}
-              actionError={actionError}
-              requestKey={illustrationRequestKey}
-              onChangeCount={setIllustrationCount}
-              onChangeDirection={setIllustrationDirection}
-              onChangeDirectingMode={setIllustrationDirectingMode}
-              onChangePresetId={setIllustrationPresetId}
-              onAction={action}
-              onRefresh={refresh}
-              onClose={() => setIllustrationDialog(false)}
-            />
-          )}
-          {detailsOpen && (
-            <SceneInfoDialog
-              open={detailsOpen}
-              hasActivityNode={hasActivityNode}
-              source={source}
-              displayJobs={displayJobs}
-              refresh={refresh}
-              onReportActionError={reportActionError}
-              onClose={() => setDetailsOpen(false)}
-            />
-          )}
-        </div>
-        {actionError && (
-          <p className="error source-action-error" role="alert">
-            {actionError}
-            {onModelSettings &&
-              (actionErrorSource === 'retry' || actionErrorSource === 'translation') && (
-                <button type="button" className="secondary" onClick={onModelSettings}>
-                  {'역할별 모델'}
-                </button>
-              )}
-          </p>
-        )}
-      </ThemeFrame>
+      {standaloneLauncher ? (
+        <div className="standalone-launcher-frame">{frameContent}</div>
+      ) : (
+        <ThemeFrame
+          portrait={portrait}
+          requestPersona={request && !opening ? requestPersona : undefined}
+        >
+          {frameContent}
+        </ThemeFrame>
+      )}
       {latest &&
         botId &&
         !opening &&

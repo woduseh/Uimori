@@ -520,4 +520,23 @@
       margin-bottom: 16px;
     }
   }
+  .standalone-launcher-frame {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+  .standalone-launcher-frame > [data-uimori-part="request"]:empty {
+    display: none;
+  }
+  .standalone-launcher-frame > [data-uimori-part="body"] {
+    min-width: 0;
+  }
+  .standalone-launcher-frame > [data-uimori-part="actions"] {
+    border-top: var(--hairline) solid color-mix(in srgb, var(--line) 70%, transparent);
+    padding-top: 6px;
+  }
+}
+
+.reader-scrollport > .reader:has(> .source[data-standalone-launcher="true"]) {
+  width: min(100%, max(calc(var(--reading-width) + 40px), 920px));
 }

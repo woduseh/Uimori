@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
 import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
 import {
+  extractStandaloneCustomViewTag,
   renderNativeWorkCustomViewsGuide,
   resolveCustomViewProps,
   sanitizeCustomViewHtml,
@@ -922,5 +923,34 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
     });
     expect(s2BRead.statusCode).toBe(200);
     expect(s2BRead.json().workState).toEqual({});
+  });
+
+  test('7. extractStandaloneCustomViewTag detects only solitary block non-prompt custom views', () => {
+    const views: NativeCustomViewDefinition[] = [
+      { tag: 'polyptych-launcher', title: '런처', placement: 'block', includeInPrompt: false },
+      { tag: 'story-card', title: '본문 카드', placement: 'block', includeInPrompt: true },
+      { tag: 'ledger-dock', title: '독', placement: 'dock', includeInPrompt: false },
+      { tag: 'badge', title: '배지', placement: 'inline', includeInPrompt: false },
+    ];
+    expect(extractStandaloneCustomViewTag('<ui:polyptych-launcher />', views)).toBe(
+      'polyptych-launcher'
+    );
+    expect(
+      extractStandaloneCustomViewTag(
+        '\n  <ui:polyptych-launcher></ui:polyptych-launcher>  \n',
+        views
+      )
+    ).toBe('polyptych-launcher');
+    expect(extractStandaloneCustomViewTag('<ui:story-card />', views)).toBeNull();
+    expect(extractStandaloneCustomViewTag('<ui:ledger-dock />', views)).toBeNull();
+    expect(extractStandaloneCustomViewTag('<ui:badge />', views)).toBeNull();
+    expect(extractStandaloneCustomViewTag('<ui:unknown-launcher />', views)).toBeNull();
+    expect(
+      extractStandaloneCustomViewTag('서두 문장\n\n<ui:polyptych-launcher />', views)
+    ).toBeNull();
+    expect(
+      extractStandaloneCustomViewTag('<ui:polyptych-launcher />\n<ui:polyptych-launcher />', views)
+    ).toBeNull();
+    expect(extractStandaloneCustomViewTag('```\n<ui:polyptych-launcher />\n```', views)).toBeNull();
   });
 });
