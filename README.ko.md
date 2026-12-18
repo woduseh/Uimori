@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 원작 참고, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.64.1` · DB 스키마 29**
+> **현재 버전 `v0.64.2` · DB 스키마 29**
 >
-> **전용 0턴 런처용 숨김 오프닝(`openings[].hidden`) · `ctx.randomOpening({ hidden })` 필터 · Studio 숨김 편집 UI** 패치 릴리스예요(`v0.64.0`의 QuickJS-NG Wasm 스크립트 엔진·상시 크롬 독 뷰·0턴 오프닝 전환·상태 유지·배열 상태 누적·호버/포커스 SFX·프로시저럴 SVG·`.uimori` v7 기반). `openings[].hidden: true`로 지정한 에피소드를 새 채팅 모달과 오프닝 갤러리에서 제외해 전용 0턴 런처 작품이 모달 없이 곧바로 진입하도록 지원하며, `ctx.selectOpening`·`ctx.randomOpening({ hidden: 'only' })`에서는 `staging`·`visualPresetId`와 함께 그대로 전개할 수 있어요(DB 스키마 `29` 유지, 마이그레이션 불필요). [v0.64.1 릴리스 노트](docs/releases/v0.64.1.md) · [업데이트 안내](docs/UPDATES.md)
+> **네이티브 작품 `<entity_index>` 대표 별칭 1개 스마트 선별 · Semantic IR `turn-context` 컨텍스트 분류 정합** 패치 릴리스예요(`v0.64.0`/`v0.64.1`의 QuickJS-NG 스크립트·상시 크롬 독·숨김 오프닝 기반). 대형 네이티브 작품의 Zone 2 `<entity_index>`가 오토캐스트·검색용 전체 별칭 대신 비중복 대표 별칭 최대 1개만 렌더링해 16,000토큰 예산 안에서 220~233인 초대형 작품도 요약 잘림 없이 수납되며 Claude 토큰 팽창을 줄여요(전체 `aliases`는 오토캐스트·`knowledge.search`에서 그대로 유지). 또한 `narrative-frame`·`work-script-context`·`work-controls`가 `기타` 대신 `로어`·`앱 지시문`·`프롬프트`로 정확히 집계돼요(DB 스키마 `29` 유지, 마이그레이션 불필요). [v0.64.2 릴리스 노트](docs/releases/v0.64.2.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.64.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.64.2` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.64.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.64.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
