@@ -9,6 +9,8 @@ import {
   NATIVE_TRANSFER_VERSION_V2,
   NATIVE_TRANSFER_VERSION_V3,
   NATIVE_TRANSFER_VERSION_V4,
+  NATIVE_TRANSFER_VERSION_V6,
+  NATIVE_TRANSFER_VERSION_V7,
 } from '../core/native-transfer.js';
 import { validateNativeTransfer } from '../core/native-transfer-validation.js';
 import {
@@ -17,6 +19,7 @@ import {
   remapNativeWorkImageIds,
   resolveDefaultNativeOpeningId,
   usesNativeWorkV4Fields,
+  usesNativeWorkV7Fields,
   validateNativeWork,
   type NativeOpening,
   type NativeWork,
@@ -31,6 +34,7 @@ import {
   pickOpeningForLanguage,
   pickRandomOpeningId,
   resolveOpeningCoverImage,
+  visiblePickerOpenings,
 } from '../core/opening-gallery.js';
 import type { Content } from '../core/product.js';
 import { createHelperChat } from '../server/helper/helper-chat-lifecycle-tools.js';
@@ -706,5 +710,211 @@ describe('MCP, preview allowedUse enforcement, and package-start integration', (
     });
     expect(replaced.run.status).toBe('completed');
     expect(store.source(replaced.run.sourceRevision!).text).toBe('The door lock chimed softly.');
+  });
+});
+
+describe('NativeOpening.hidden launcher filtering, fallback, and v7 archive support', () => {
+  test('validates hidden flag, normalizes hidden:false away, bumps archive to v7, and rejects non-boolean', () => {
+    const work = sampleWorkWithGallery();
+    work.openings = [
+      {
+        id: 'door_launcher',
+        title: '309호 철문 런처',
+        textMd: '<ui:door-launcher />',
+        hidden: false,
+      },
+      {
+        ...work.openings[0]!,
+        hidden: true,
+      },
+      {
+        ...work.openings[1]!,
+        hidden: true,
+      },
+    ];
+    work.defaultOpeningId = 'door_launcher';
+
+    const validated = validateNativeWork(work);
+    expect(validated.openings[0]!.hidden).toBeUndefined();
+    expect(validated.openings[1]!.hidden).toBe(true);
+    expect(validated.openings[2]!.hidden).toBe(true);
+    expect(usesNativeWorkV7Fields(validated)).toBe(true);
+    expect(nativeWorkSchema.safeParse(validated).success).toBe(true);
+
+    // Non-boolean hidden is rejected by both validateNativeWork and Zod schema
+    const badHidden = {
+      ...work,
+      openings: [{ ...work.openings[0]!, hidden: 'yes' }],
+    };
+    expect(() => validateNativeWork(badHidden)).toThrow('NATIVE_WORK_OPENING_HIDDEN');
+    expect(nativeWorkSchema.safeParse(badHidden).success).toBe(false);
+
+    // Without hidden: true (only hidden: false normalized away), work stays below v7
+    const nonHidden = createEmptyNativeWork('roleplay');
+    nonHidden.openings = [{ id: 'op-1', title: '도입', textMd: '시작', hidden: false }];
+    const normalized = validateNativeWork(nonHidden);
+    expect(normalized.openings[0]!.hidden).toBeUndefined();
+    expect(usesNativeWorkV7Fields(normalized)).toBe(false);
+  });
+
+  test('excludes hidden openings from picker lists and gallery card checks while preserving safe defaults', () => {
+    const launcherWithCard: NativeOpening = {
+      id: '00_door_launcher',
+      title: '309호 철문 런처',
+      textMd: '<ui:door-launcher />',
+      card: { summary: '전용 런처' },
+    };
+    const ep1: NativeOpening = {
+      id: 'ep01_kr',
+      title: '신입 모집 (KR)',
+      textMd: '입부 신청서.',
+      hidden: true,
+      card: { routeId: 'ep01', language: 'ko', group: '동아리방', summary: '입부 면접' },
+    };
+    const ep2: NativeOpening = {
+      id: 'ep02_kr',
+      title: '정전 사건 (KR)',
+      textMd: '불이 꺼졌다.',
+      hidden: true,
+      card: { routeId: 'ep02', language: 'ko', group: '동아리방', summary: '정전' },
+    };
+
+    // 1 visible launcher + 2 hidden episodes -> picker sees only launcher, no gallery card grid
+    expect(visiblePickerOpenings([launcherWithCard, ep1, ep2]).map((o) => o.id)).toEqual([
+      '00_door_launcher',
+    ]);
+    expect(hasOpeningGalleryCards([launcherWithCard, ep1, ep2])).toBe(false);
+    expect(hasOpeningGalleryCards([launcherWithCard, ep1, ep2], { allowSingle: true })).toBe(true);
+
+    // 2 visible episodes with cards + 1 hidden -> gallery enabled for visible ones
+    const visibleEp1 = { ...ep1, hidden: undefined };
+    expect(hasOpeningGalleryCards([launcherWithCard, visibleEp1, ep2])).toBe(true);
+
+    // Default resolution: prefers first visible when defaultOpeningId omitted
+    expect(resolveDefaultNativeOpeningId({ openings: [ep1, launcherWithCard, ep2] })).toBe(
+      '00_door_launcher'
+    );
+    // Respects explicit defaultOpeningId even when hidden
+    expect(
+      resolveDefaultNativeOpeningId({
+        openings: [launcherWithCard, ep1, ep2],
+        defaultOpeningId: 'ep02_kr',
+      })
+    ).toBe('ep02_kr');
+    // All-hidden fallback: falls back to defaultOpeningId or openings[0]
+    expect(resolveDefaultNativeOpeningId({ openings: [ep1, ep2] })).toBe('ep01_kr');
+    expect(
+      resolveDefaultNativeOpeningId({ openings: [ep1, ep2], defaultOpeningId: 'ep02_kr' })
+    ).toBe('ep02_kr');
+    expect(
+      resolveDefaultNativeOpeningId({ openings: [ep1, ep2], defaultOpeningId: null })
+    ).toBeNull();
+    expect(visiblePickerOpenings([ep1, ep2])).toEqual([]);
+    expect(hasOpeningGalleryCards([ep1, ep2])).toBe(false);
+  });
+
+  test('round-trips hidden openings in .uimori v7, rejects hidden in v6, and applies hidden opening staging/visualPresetId', async () => {
+    const store = createTestStore();
+    const processed = await processImage(PNG_1X1);
+    const blob = putImageBlob(store.product, {
+      mime: processed.mime,
+      base64: processed.bytes.toString('base64'),
+    });
+
+    const work = createEmptyNativeWork('roleplay');
+    work.premiseMd = '만화경 런처 테스트.';
+    work.images = [
+      {
+        id: 'bg_room',
+        title: '309호 배경',
+        description: '',
+        blobHash: blob.hash,
+        mime: blob.mime,
+        allowedUse: 'inline',
+      },
+    ];
+    work.visuals = {
+      presets: {
+        preset_ep01: { mode: 'stage', backdropImageId: 'bg_room' },
+      },
+    };
+    work.openings = [
+      { id: '00_launcher', title: '철문 런처', textMd: '문 앞.' },
+      {
+        id: '01_ep_kr',
+        title: '에피소드 1',
+        textMd: '동방에 들어섰다.',
+        hidden: true,
+        staging: { situationTags: ['recruitment'] },
+        visualPresetId: 'preset_ep01',
+      },
+    ];
+    const saved = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '숨김 오프닝 작품',
+      description: '런처 + 숨김 에피소드',
+      work,
+    }) as Content;
+
+    // 1. Archive bundle auto-selects v7 and rejects v6 downgrade
+    const bundle = captureResourceBundle(store, [{ kind: 'content', id: saved.id }], 'library');
+    expect(bundle.version).toBe(NATIVE_TRANSFER_VERSION_V7);
+    expect(() =>
+      validateNativeTransfer({ ...bundle, version: NATIVE_TRANSFER_VERSION_V6 })
+    ).toThrow();
+
+    // Round-trip .uimori v7 preserves hidden: true
+    const app = Fastify();
+    transferRoutes(app, store, () => {});
+    const exportRes = await app.inject({
+      method: 'POST',
+      url: '/api/native-transfers/export-archive',
+      payload: { items: [{ kind: 'content', id: saved.id }] },
+    });
+    expect(exportRes.statusCode).toBe(200);
+    const archiveBuf = exportRes.rawPayload;
+    const members = readNativeArchive(archiveBuf.length, (offset, length) =>
+      archiveBuf.subarray(offset, offset + length)
+    );
+    const manifest = JSON.parse(members.get('manifest.json')!().toString('utf8')) as {
+      resources: { version: number; contents: { source: Content }[] };
+    };
+    expect(manifest.resources.version).toBe(NATIVE_TRANSFER_VERSION_V7);
+    const exportedContent = manifest.resources.contents[0]!.source;
+    expect(isNativeWorkContent(exportedContent) && exportedContent.work.openings[1]!.hidden).toBe(
+      true
+    );
+    const dest = createTestStore();
+    const uploadId = stageUpload(dest, archiveBuf);
+    const prepared = await prepareNativeArchive(dest, uploadId, 'resources');
+    expect(prepared.summary.contents).toBe(1);
+    await app.close();
+
+    // 2. Helper chat creation auto-selects single visible launcher when defaultOpeningId is omitted
+    const autoChat = createHelperChat(store, 'receipt-auto', { botId: saved.id }, { mcp: true });
+    expect(autoChat.result.startId).toBe('00_launcher');
+
+    // Explicit startId still selects hidden opening and keeps staging + visualPresetId in snapshot
+    const hiddenChat = createHelperChat(
+      store,
+      'receipt-hidden',
+      { botId: saved.id, startId: '01_ep_kr' },
+      { mcp: true }
+    );
+    expect(hiddenChat.result.startId).toBe('01_ep_kr');
+    const runRow = store.db
+      .prepare(`SELECT snapshot FROM runs WHERE chat_id=? ORDER BY rowid DESC LIMIT 1`)
+      .get(String(hiddenChat.result.chatId)) as { snapshot: string } | undefined;
+    const snap = JSON.parse(runRow!.snapshot) as {
+      packageStart?: {
+        startId?: string;
+        visualPresetId?: string;
+        staging?: { situationTags?: string[] };
+      };
+    };
+    expect(snap.packageStart?.startId).toBe('01_ep_kr');
+    expect(snap.packageStart?.visualPresetId).toBe('preset_ep01');
+    expect(snap.packageStart?.staging?.situationTags).toEqual(['recruitment']);
   });
 });

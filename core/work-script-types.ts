@@ -89,6 +89,7 @@ export type WorkScriptOpeningSummary = {
   tags?: string[];
   recommended?: boolean;
   coverUrl?: string;
+  hidden?: boolean;
 };
 
 export type WorkScriptMeta = {
@@ -454,6 +455,8 @@ export interface OpeningSummary {
   tags?: string[];
   recommended?: boolean;
   coverUrl?: string;
+  /** True when hidden from New Story / OpeningGallery pickers (still selectable via scripts). */
+  hidden?: boolean;
 }
 
 export interface WorkMeta {
@@ -603,8 +606,13 @@ export interface ActionContext extends CommonWorkScriptContext, MutableWorkState
   };
   /** Turn-0 guarded opening switch (preserves freshly updated controls and state). */
   selectOpening(openingId: string | null): void;
-  /** Turn-0 guarded random opening selection. */
-  randomOpening(filter?: { language?: string; group?: string; excludeCurrent?: boolean }): void;
+  /** Turn-0 guarded random opening selection. \`hidden\` defaults to \`'all'\` (includes hidden openings); use \`'only'\` for launcher-only episode pools or \`'exclude'\` for visible picker openings only. */
+  randomOpening(filter?: {
+    language?: string;
+    group?: string;
+    excludeCurrent?: boolean;
+    hidden?: 'all' | 'only' | 'exclude';
+  }): void;
   openDock(tag: string): void;
   closeDock(tag?: string): void;
   toggleDock(tag: string): void;
@@ -694,6 +702,7 @@ export interface RenderOpeningContext extends CommonWorkScriptContext {
     readonly card?: Record<string, unknown>;
     readonly staging?: Record<string, unknown>;
     readonly visualPresetId?: string;
+    readonly hidden?: boolean;
   };
 }
 

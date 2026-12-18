@@ -410,7 +410,17 @@ export function NativeWorkViewsMediaPanel({
           ])
         ),
       },
-      openings: work.openings.map((o) => ({ id: o.id, title: o.title })),
+      openings: work.openings.map((o) => ({
+        id: o.id,
+        title: o.title,
+        ...(o.card?.routeId ? { routeId: o.card.routeId } : {}),
+        ...(o.card?.language ? { language: o.card.language } : {}),
+        ...(o.card?.group ? { group: o.card.group } : {}),
+        ...(o.card?.summary ? { summary: o.card.summary } : {}),
+        ...(o.card?.tags?.length ? { tags: [...o.card.tags] } : {}),
+        ...(o.card?.recommended !== undefined ? { recommended: o.card.recommended } : {}),
+        ...(o.hidden ? { hidden: true } : {}),
+      })),
     };
   }, [work.scripts, hasTsScripts, audioTracks, audioThemes, work.openings]);
 

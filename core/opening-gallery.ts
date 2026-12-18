@@ -49,8 +49,17 @@ export function openingLanguageLabel(code: string): string {
   return LANGUAGE_LABELS[normalized] ?? code.trim().toUpperCase();
 }
 
-export function hasOpeningGalleryCards(openings: readonly NativeOpening[]): boolean {
-  return openings.some(
+export function visiblePickerOpenings(openings: readonly NativeOpening[]): NativeOpening[] {
+  return openings.filter((opening) => !opening.hidden);
+}
+
+export function hasOpeningGalleryCards(
+  openings: readonly NativeOpening[],
+  options?: { allowSingle?: boolean }
+): boolean {
+  const visible = visiblePickerOpenings(openings);
+  if (!options?.allowSingle && visible.length <= 1) return false;
+  return visible.some(
     (opening) => opening.card !== undefined && Object.keys(opening.card).length > 0
   );
 }

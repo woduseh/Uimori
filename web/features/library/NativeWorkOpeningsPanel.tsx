@@ -8,6 +8,7 @@ import {
   hasOpeningGalleryCards,
   normalizeOpeningLanguage,
   resolveOpeningCoverImage,
+  visiblePickerOpenings,
 } from '../../../core/opening-gallery.js';
 import { packageImageBlobUrl, type PackageImage } from '../../../core/package-images.js';
 import { NATIVE_WORK_FORMAT, type Content } from '../../../core/product.js';
@@ -18,6 +19,7 @@ import { Chip } from '../../ui/Chip.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { ToggleRow } from '../../ui/ToggleRow.js';
 import { AddIcon, CardsIcon, DeleteIcon, PromptIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { Prose } from '../reader/Prose.js';
 import { SceneStage, type SceneStageActorInput } from '../reader/visuals/SceneStage.js';
@@ -288,7 +290,9 @@ export function NativeWorkOpeningsPanel({
               <option value="__none__">{'첫 메시지 없이 시작'}</option>
               {work.openings.map((opening) => (
                 <option key={opening.id} value={opening.id}>
-                  {opening.title || opening.id}
+                  {opening.hidden
+                    ? `${opening.title || opening.id} (숨김)`
+                    : opening.title || opening.id}
                 </option>
               ))}
             </select>
@@ -308,30 +312,52 @@ export function NativeWorkOpeningsPanel({
         )}
       </div>
 
-      {galleryPreviewOpen && work.openings.length > 0 && (
-        <section
-          className="studio-openings-gallery-stage"
-          aria-label="첫 장면 갤러리 실시간 미리보기"
-          data-testid="studio-opening-gallery-preview"
-        >
-          {!hasOpeningGalleryCards(work.openings) && (
-            <p className="entity-helper-text">
-              {
-                '아직 갤러리 카드 설정이 비어 있어 목록형으로 표시돼요. 아래의 ‘갤러리 카드 설정’에서 커버나 요약을 채우면 화보형 카드 그리드로 전환돼요.'
-              }
-            </p>
-          )}
-          <OpeningGallery
-            content={liveContentForGallery}
-            value={selectedOpening?.id ?? ''}
-            onChange={(nextId) => {
-              if (nextId) setSelectedOpeningId(nextId);
-            }}
-            allowBlank={false}
-            testId="studio-live-opening-gallery"
-          />
-        </section>
-      )}
+      {galleryPreviewOpen &&
+        work.openings.length > 0 &&
+        (() => {
+          const visibleOpenings = visiblePickerOpenings(work.openings);
+          const hiddenCount = work.openings.length - visibleOpenings.length;
+          return (
+            <section
+              className="studio-openings-gallery-stage"
+              aria-label="첫 장면 갤러리 실시간 미리보기"
+              data-testid="studio-opening-gallery-preview"
+            >
+              {visibleOpenings.length === 0 ? (
+                <p className="entity-helper-text">
+                  {
+                    '모든 첫 장면이 숨김 상태라 새 채팅 목록과 갤러리에 표시되지 않아요. 기본 첫 장면 설정이나 스크립트(selectOpening)로 바로 진입할 수 있어요.'
+                  }
+                </p>
+              ) : (
+                <>
+                  {hiddenCount > 0 && (
+                    <p className="entity-helper-text">
+                      {`숨김 처리된 첫 장면 ${formatNumber(hiddenCount)}개는 새 채팅 목록과 갤러리에서 제외돼요.${visibleOpenings.length === 1 ? ' 보이는 첫 장면이 1개뿐이라 일반 새 채팅은 모달 없이 바로 시작해요.' : ''}`}
+                    </p>
+                  )}
+                  {!hasOpeningGalleryCards(work.openings, { allowSingle: true }) && (
+                    <p className="entity-helper-text">
+                      {
+                        '아직 갤러리 카드 설정이 비어 있어 목록형으로 표시돼요. 아래의 ‘갤러리 카드 설정’에서 커버나 요약을 채우면 화보형 카드 그리드로 전환돼요.'
+                      }
+                    </p>
+                  )}
+                  <OpeningGallery
+                    content={liveContentForGallery}
+                    value={selectedOpening?.id ?? ''}
+                    onChange={(nextId) => {
+                      if (nextId) setSelectedOpeningId(nextId);
+                    }}
+                    allowBlank={false}
+                    allowSingleCardGallery
+                    testId="studio-live-opening-gallery"
+                  />
+                </>
+              )}
+            </section>
+          );
+        })()}
 
       {work.openings.length === 0 ? (
         <div className="native-section-body">
@@ -360,7 +386,9 @@ export function NativeWorkOpeningsPanel({
             >
               {work.openings.map((opening) => (
                 <option key={opening.id} value={opening.id}>
-                  {opening.title || '제목 없음'}
+                  {opening.hidden
+                    ? `${opening.title || '제목 없음'} (숨김)`
+                    : opening.title || '제목 없음'}
                 </option>
               ))}
             </select>
@@ -441,6 +469,7 @@ export function NativeWorkOpeningsPanel({
                         {opening.title || '제목 없음'}
                       </strong>
                       {(work.defaultOpeningId === opening.id ||
+                        opening.hidden ||
                         opening.card?.language ||
                         opening.card?.recommended ||
                         opening.visualPresetId) && (
@@ -448,6 +477,7 @@ export function NativeWorkOpeningsPanel({
                           {work.defaultOpeningId === opening.id && (
                             <Badge tone="accent">{'기본'}</Badge>
                           )}
+                          {opening.hidden && <span className="studio-inline-tag">{'숨김'}</span>}
                           {opening.card?.language && (
                             <span className="studio-inline-tag">{opening.card.language}</span>
                           )}
@@ -498,6 +528,19 @@ export function NativeWorkOpeningsPanel({
                   }
                 />
               </label>
+
+              <ToggleRow
+                label="새 채팅 목록에서 숨김"
+                description="켜면 새 채팅 모달과 첫 장면 갤러리에 표시하지 않아요. 전용 런처나 스크립트(selectOpening)에서는 그대로 호출할 수 있어요."
+                checked={Boolean(selectedOpening.hidden)}
+                onChange={(checked) =>
+                  updateOpening(selectedOpening.id, (current) => {
+                    if (checked) return { ...current, hidden: true };
+                    const { hidden: _removed, ...rest } = current;
+                    return rest;
+                  })
+                }
+              />
 
               <div className="studio-prose-block">
                 <div className="studio-field-head">

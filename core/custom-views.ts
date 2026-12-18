@@ -1215,6 +1215,7 @@ export type CustomViewMetaOpeningSummary = {
   tags?: string[];
   recommended?: boolean;
   coverUrl?: string;
+  hidden?: boolean;
 };
 
 export type CustomViewMetaContext = {

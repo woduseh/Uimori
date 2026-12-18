@@ -360,9 +360,15 @@ export async function __run(payloadJson) {
       };
     };
     ctx.randomOpening = (filter) => {
+      const f = filter && typeof filter === 'object' ? filter : {};
+      const hidden =
+        f.hidden === 'all' || f.hidden === 'only' || f.hidden === 'exclude' ? f.hidden : undefined;
       openingOp = {
         type: 'randomOpening',
-        ...(filter && typeof filter === 'object' ? filter : {}),
+        ...(typeof f.language === 'string' && f.language.trim() ? { language: f.language.trim() } : {}),
+        ...(typeof f.group === 'string' && f.group.trim() ? { group: f.group.trim() } : {}),
+        ...(f.excludeCurrent !== undefined ? { excludeCurrent: Boolean(f.excludeCurrent) } : {}),
+        ...(hidden ? { hidden } : {}),
       };
     };
     ctx.openDock = (tag) => {
@@ -462,7 +468,13 @@ export type WorkScriptBootstrapEnvelope = {
   bgmValue?: string | null;
   openingOp?:
     | { type: 'selectOpening'; openingId: string | null }
-    | { type: 'randomOpening'; language?: string; group?: string; excludeCurrent?: boolean }
+    | {
+        type: 'randomOpening';
+        language?: string;
+        group?: string;
+        excludeCurrent?: boolean;
+        hidden?: 'all' | 'only' | 'exclude';
+      }
     | null;
   uiEffects?: unknown[];
   diceResults?: Record<string, unknown>;

@@ -106,6 +106,7 @@ export const nativeOpeningSchema = z.strictObject({
   staging: nativeOpeningStagingSchema.optional(),
   card: nativeOpeningCardSchema.optional(),
   visualPresetId: safeId.optional(),
+  hidden: z.boolean().optional(),
 });
 
 export const nativeWorkPolicyInheritanceSchema = z.strictObject({

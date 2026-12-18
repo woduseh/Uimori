@@ -44,7 +44,7 @@ Uimori Native Work(`format: "native-work-v1"`)는 짧은 의미 태그(`<ui:tag>
   - 로컬 모달: `data-ui-open-modal`, `data-ui-close-modal`, `data-ui-modal`
   - 상시 크롬 독 제어: `data-ui-open-dock`, `data-ui-close-dock`, `data-ui-toggle-dock`
 - **상시 크롬 독 (`placement: "dock"`)**: `dock: { label, icon, badgeStateKey, presentation: "drawer" | "popover" | "modal", position: "bottom-right" | "bottom-left" | "top-right", order, defaultOpen }`로 리더 크롬에 상시 FAB + 드로어/팝오버/모달을 띄워요.
-- **0턴 오프닝 전환 & 상태 유지**: `ctx.selectOpening` / `ctx.randomOpening`으로 0턴에서 오프닝을 교체해도 방금 고른 `workControls`와 `workState`가 유실되지 않고 이어져요(1턴 시작 후에는 `409 PACKAGE_START_CONVERSATION_STARTED`로 보호).
+- **0턴 오프닝 전환 & 상태 유지**: `ctx.selectOpening` / `ctx.randomOpening`으로 0턴에서 오프닝을 교체해도 방금 고른 `workControls`와 `workState`가 유실되지 않고 이어져요(1턴 시작 후에는 `409 PACKAGE_START_CONVERSATION_STARTED`로 보호). 전용 0턴 런처 작품은 에피소드 오프닝에 `openings[].hidden: true`를 지정해 새 채팅 모달·갤러리에서는 숨기면서도 `ctx.selectOpening(id)` / `ctx.randomOpening({ hidden: 'only' })`로 그대로 전개할 수 있어요(`ctx.meta.openings` / `ctx.work.openings`에도 `hidden?: boolean`과 함께 포함).
 - **배열 상태 누적**: 스크립트 헬퍼(`ctx.appendState`, `ctx.removeStateItem`)와 `<narrative_writeback>`의 `sceneState.appendState` / `removeStateItem`을 지원하며 Writeback 되돌리기도 함께 동작해요.
 - **안전한 프로시저럴 SVG**: `<marker>`, `<textPath>`, SVG 필터, 프래그먼트 전용 `url(#id)` 참조를 안전하게 지원해요.
-- **`.uimori` v7 아카이브**: `work.scripts` 또는 `placement: "dock"`을 포함하는 작품은 자동으로 `uimori-native-transfer` **v7**로 내보내며, v1–v6 아카이브와 하위 호환돼요. 자세한 내용은 [독립 자료 교환](NATIVE-TRANSFER.md)을 참고하세요.
+- **`.uimori` v7 아카이브**: `work.scripts`, `placement: "dock"`, 또는 `openings[].hidden: true`를 포함하는 작품은 자동으로 `uimori-native-transfer` **v7**로 내보내며, v1–v6 아카이브와 하위 호환돼요. 자세한 내용은 [독립 자료 교환](NATIVE-TRANSFER.md)을 참고하세요.

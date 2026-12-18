@@ -289,6 +289,7 @@ export type NativeOpening = {
   staging?: NativeOpeningStaging;
   card?: NativeOpeningCard;
   visualPresetId?: string;
+  hidden?: boolean;
 };
 
 export type NativeWorkPolicyInheritance = {
@@ -1468,7 +1469,7 @@ export function validateNativeWork(value: unknown): NativeWork {
   const openings: NativeOpening[] = raw.openings.map((item) => {
     const o = plainObject(
       item,
-      ['id', 'title', 'textMd', 'staging', 'card', 'visualPresetId'],
+      ['id', 'title', 'textMd', 'staging', 'card', 'visualPresetId', 'hidden'],
       'NATIVE_WORK_OPENING_FIELDS'
     );
     const id = validId(o.id, 'NATIVE_WORK_OPENING_ID');
@@ -1478,6 +1479,9 @@ export function validateNativeWork(value: unknown): NativeWork {
       fail('NATIVE_WORK_OPENING_TITLE');
     if (typeof o.textMd !== 'string' || o.textMd.length > SOURCE_TEXT_MAX_CHARS)
       fail('NATIVE_WORK_OPENING_TEXT');
+    if (o.hidden !== undefined && typeof o.hidden !== 'boolean') {
+      fail('NATIVE_WORK_OPENING_HIDDEN');
+    }
     const card = o.card !== undefined ? validateNativeOpeningCard(o.card) : undefined;
     if (card?.routeId !== undefined && card.language !== undefined) {
       const pairKey = `${card.routeId}\0${card.language.toLowerCase()}`;
@@ -1495,6 +1499,7 @@ export function validateNativeWork(value: unknown): NativeWork {
       ...(o.staging !== undefined ? { staging: validateNativeOpeningStaging(o.staging) } : {}),
       ...(card && Object.keys(card).length > 0 ? { card } : {}),
       ...(visualPresetId !== undefined ? { visualPresetId } : {}),
+      ...(o.hidden === true ? { hidden: true } : {}),
     };
   });
 
@@ -1947,9 +1952,14 @@ export function pruneNativeWorkEpistemicId(
   return { work: next, changed };
 }
 
-export function usesNativeWorkV7Fields(work: Pick<NativeWork, 'scripts' | 'views'>): boolean {
+export function usesNativeWorkV7Fields(
+  work: Pick<NativeWork, 'scripts' | 'views' | 'openings'>
+): boolean {
   if (work.scripts !== undefined && work.scripts.modules.length > 0) return true;
   if (work.views?.some((view) => view.placement === 'dock' || view.dock !== undefined)) {
+    return true;
+  }
+  if (work.openings.some((opening) => opening.hidden === true)) {
     return true;
   }
   return false;
@@ -2010,7 +2020,7 @@ export function resolveDefaultNativeOpeningId(
       return work.defaultOpeningId;
     }
   }
-  return work.openings[0]?.id ?? null;
+  return work.openings.find((opening) => !opening.hidden)?.id ?? work.openings[0]?.id ?? null;
 }
 
 export function pruneNativeWorkImageId(

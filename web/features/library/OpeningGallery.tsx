@@ -14,6 +14,7 @@ import {
   pickOpeningForLanguage,
   pickRandomOpeningId,
   resolveOpeningCoverImage,
+  visiblePickerOpenings,
 } from '../../../core/opening-gallery.js';
 import { isNativeWorkContent, type Content } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -34,6 +35,7 @@ export type OpeningGalleryProps = {
   userName?: string;
   disabled?: boolean;
   allowBlank?: boolean;
+  allowSingleCardGallery?: boolean;
   previewOpen?: boolean;
   onPreviewOpenChange?: (open: boolean) => void;
   testId?: string;
@@ -72,6 +74,7 @@ export function OpeningGallery({
   userName,
   disabled = false,
   allowBlank = true,
+  allowSingleCardGallery = false,
   previewOpen,
   onPreviewOpenChange,
   testId,
@@ -84,11 +87,16 @@ export function OpeningGallery({
   };
 
   const isNative = isNativeWorkContent(content);
-  const nativeOpenings = useMemo(
+  const allNativeOpenings = useMemo(
     () => (isNative ? (content.work?.openings ?? []) : []),
     [isNative, content]
   );
-  const isGallery = isNative && hasOpeningGalleryCards(nativeOpenings);
+  const nativeOpenings = useMemo(
+    () => visiblePickerOpenings(allNativeOpenings),
+    [allNativeOpenings]
+  );
+  const isGallery =
+    isNative && hasOpeningGalleryCards(allNativeOpenings, { allowSingle: allowSingleCardGallery });
 
   const languages = useMemo(
     () => (isGallery ? collectOpeningLanguages(nativeOpenings) : []),
@@ -184,7 +192,13 @@ export function OpeningGallery({
     const starts = isNative
       ? nativeOpenings.map((opening) => ({ id: opening.id, title: opening.title }))
       : (content.package?.starts ?? []);
-    const selectedExists = Boolean(value && starts.some((item) => item.id === value));
+    const selectedHiddenOpening =
+      isNative && value && !starts.some((item) => item.id === value)
+        ? allNativeOpenings.find((opening) => opening.id === value)
+        : undefined;
+    const selectedExists = Boolean(
+      value && (starts.some((item) => item.id === value) || selectedHiddenOpening)
+    );
     return (
       <div className="opening-picker-fallback" data-testid={testId}>
         <label>
@@ -199,6 +213,11 @@ export function OpeningGallery({
             }}
           >
             {allowBlank && <option value="">{'첫 메시지 없이 시작'}</option>}
+            {selectedHiddenOpening && (
+              <option value={selectedHiddenOpening.id}>
+                {`${selectedHiddenOpening.title} (숨김)`}
+              </option>
+            )}
             {starts.map((start) => (
               <option key={start.id} value={start.id}>
                 {start.title}
@@ -231,7 +250,9 @@ export function OpeningGallery({
   }
 
   const work = content.work;
-  const selectedOpening = value ? (nativeOpenings.find((item) => item.id === value) ?? null) : null;
+  const selectedOpening = value
+    ? (allNativeOpenings.find((item) => item.id === value) ?? null)
+    : null;
 
   return (
     <div className="opening-gallery" data-testid={testId ?? 'opening-gallery'}>

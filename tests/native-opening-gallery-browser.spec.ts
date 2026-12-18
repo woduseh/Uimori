@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { NATIVE_WORK_FORMAT, type Content } from '../core/product.js';
 import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
+import { navigationAction } from './ui-navigation.js';
 
 async function apiJson<T>(
   request: APIRequestContext,
@@ -651,4 +652,163 @@ test('OpeningGallery and Studio openings switch portrait covers to top-aligned c
   await expect(portraitPickerTile).toHaveAttribute('data-orientation', 'portrait');
   await expect(portraitPickerTile.locator('img')).toHaveCSS('object-fit', 'contain');
   await expect(portraitPickerTile.locator('img')).toHaveCSS('object-position', '50% 0%');
+});
+
+test('Native openings[].hidden hides launcher episodes from NewStory and OpeningGallery while scripts select them on Turn 0 and Studio persists the toggle', async ({
+  page,
+  request,
+}) => {
+  const suffix = Date.now();
+  const launcherTitle = `런처 숨김 테스트 ${suffix}`;
+  const allHiddenTitle = `전체 숨김 폴백 테스트 ${suffix}`;
+
+  const launcherWork = createEmptyNativeWork('roleplay');
+  launcherWork.premiseMd = '전용 0턴 철문 런처가 있는 작품.';
+  launcherWork.openings = [
+    {
+      id: '00_door_launcher',
+      title: '309호 철문 런처',
+      textMd: '<ui:door-launcher />',
+      card: { language: 'ko', group: '런처', summary: '철문 인터랙티브 런처' },
+    },
+    {
+      id: 'ep01_kr',
+      title: '숨김 에피소드 1',
+      textMd: '숨김 에피소드 1의 본문이 열렸다.',
+      hidden: true,
+      card: { routeId: 'ep01', language: 'ko', group: '에피소드', summary: '입부 면접' },
+    },
+    {
+      id: 'ep02_kr',
+      title: '숨김 에피소드 2',
+      textMd: '숨김 에피소드 2의 본문이 열렸다.',
+      hidden: true,
+      card: { routeId: 'ep02', language: 'ko', group: '에피소드', summary: '정전 소동' },
+    },
+  ];
+  launcherWork.defaultOpeningId = '00_door_launcher';
+  launcherWork.views = [
+    {
+      tag: 'door-launcher',
+      title: '철문 런처',
+      placement: 'block',
+      includeInPrompt: false,
+    },
+  ];
+  launcherWork.scripts = {
+    entry: 'main.js',
+    modules: [
+      {
+        id: 'main.js',
+        language: 'js',
+        source: `
+          export function renderView(ctx) {
+            const hiddenCount = ctx.meta.openings.filter((o) => o.hidden).length;
+            return '<div class="door-box"><p>숨김 에피소드 ' + hiddenCount + '개 준비됨</p><button type="button" data-ui-script="enterEp1">에피소드 1 입장</button></div>';
+          }
+          export function onAction(ctx) {
+            if (ctx.action.name === 'enterEp1') {
+              ctx.selectOpening('ep01_kr');
+            }
+          }
+        `,
+      },
+    ],
+  };
+
+  const createdLauncher = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: launcherTitle,
+    description: '전용 런처 + 숨김 에피소드 E2E',
+    work: launcherWork,
+  });
+
+  const allHiddenWork = createEmptyNativeWork('roleplay');
+  allHiddenWork.premiseMd = '모든 오프닝이 숨김인 예외 폴백 작품.';
+  allHiddenWork.openings = [
+    { id: 'h1', title: '숨김 A', textMd: '숨김 A 본문.', hidden: true },
+    { id: 'h2', title: '숨김 B', textMd: '숨김 B 폴백 본문.', hidden: true },
+  ];
+  allHiddenWork.defaultOpeningId = 'h2';
+  await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: allHiddenTitle,
+    description: '전체 숨김 폴백 E2E',
+    work: allHiddenWork,
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+
+  // 1. "설정 후 새 채팅" for launcher work: NO OpeningGallery card grid, hidden episodes excluded from picker
+  await navigationAction(page, '설정 후 새 채팅', launcherTitle);
+  const newStoryForm = page.locator('form.new-story');
+  await expect(newStoryForm).toBeVisible();
+  await expect(newStoryForm.getByTestId('opening-gallery')).toHaveCount(0);
+  const startSelect = newStoryForm.getByLabel('첫 메시지 선택');
+  await expect(startSelect).toBeVisible();
+  const optionTexts = await startSelect.locator('option').allTextContents();
+  expect(optionTexts).toContain('309호 철문 런처');
+  expect(optionTexts).not.toContain('숨김 에피소드 1');
+  expect(optionTexts).not.toContain('숨김 에피소드 2');
+
+  // Create chat -> lands on 00_door_launcher, launcher view renders hidden count, clicking launches hidden ep01_kr
+  await newStoryForm.getByRole('button', { name: '채팅 만들기', exact: true }).click();
+  await expect(newStoryForm).toHaveCount(0);
+  const viewHost = page.locator('[data-custom-view="door-launcher"]').first();
+  await expect(viewHost).toBeVisible();
+  await expect(viewHost).toContainText('숨김 에피소드 2개 준비됨', { timeout: 10_000 });
+  await viewHost.getByRole('button', { name: '에피소드 1 입장' }).click();
+  await expect(page.getByTestId('source-text').first()).toContainText(
+    '숨김 에피소드 1의 본문이 열렸다.'
+  );
+
+  // 2. "설정 후 새 채팅" for all-hidden work: opening section omitted, still falls back to defaultOpeningId (h2)
+  await navigationAction(page, '설정 후 새 채팅', allHiddenTitle);
+  await expect(newStoryForm).toBeVisible();
+  await expect(newStoryForm.getByTestId('opening-gallery')).toHaveCount(0);
+  await expect(newStoryForm.getByLabel('첫 메시지 선택')).toHaveCount(0);
+  await newStoryForm.getByRole('button', { name: '채팅 만들기', exact: true }).click();
+  await expect(newStoryForm).toHaveCount(0);
+  await expect(page.getByTestId('source-text').first()).toContainText('숨김 B 폴백 본문.');
+
+  // 3. Studio Openings panel shows 숨김 badge and persists ToggleRow change
+  await navigationAction(page, '서재');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(launcherTitle);
+  await library.locator('.library-open-content', { hasText: launcherTitle }).first().click();
+  const studio = page.locator('.editor-studio');
+  await expect(studio).toBeVisible();
+  await studio.getByRole('tab', { name: /첫 장면/ }).click();
+
+  const ep1Row = studio.locator('.studio-opening-row', { hasText: '숨김 에피소드 1' });
+  await expect(ep1Row).toContainText('숨김');
+  await ep1Row.click();
+  const hiddenSwitch = studio.getByRole('switch', { name: '새 채팅 목록에서 숨김' });
+  await expect(hiddenSwitch).toBeChecked();
+  await hiddenSwitch.click();
+  await expect(hiddenSwitch).not.toBeChecked();
+
+  const saveResPromise = page.waitForResponse(
+    (r) => r.url().endsWith('/api/resources/save') && r.request().method() === 'POST'
+  );
+  await studio.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+  const saveRes = await saveResPromise;
+  expect(saveRes.ok()).toBe(true);
+  await expect(ep1Row.locator('.studio-inline-tag', { hasText: '숨김' })).toHaveCount(0);
+
+  await expect
+    .poll(async () => {
+      const latest = await apiJson<Content>(request, 'GET', `/api/content/${createdLauncher.id}`);
+      return latest.format === NATIVE_WORK_FORMAT
+        ? latest.work.openings.map((o) => ({ id: o.id, hidden: o.hidden ?? false }))
+        : null;
+    })
+    .toEqual([
+      { id: '00_door_launcher', hidden: false },
+      { id: 'ep01_kr', hidden: false },
+      { id: 'ep02_kr', hidden: true },
+    ]);
 });

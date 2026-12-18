@@ -1158,4 +1158,149 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
     expect(detail.reader.workPresentation?.scripts?.modules[0]?.js).toContain('PATCHED:');
     expect(detail.reader.workPresentation?.openings?.map((o) => o.id)).toEqual(['op-1', 'op-2']);
   });
+
+  test('hidden openings remain visible in ctx.meta.openings/work.openings and work with selectOpening and randomOpening hidden filter', async () => {
+    const store = createTestStore();
+    const bgHash = sha256Hex(TINY_PNG);
+    storeImage(store.db, { hash: bgHash, mime: 'image/png', bytes: TINY_PNG });
+    const content = createNativeWorkInStore(store, '런처 숨김 오프닝 스크립트', (work) => {
+      work.images = [
+        {
+          id: 'bg_club',
+          title: '동아리방',
+          description: '',
+          blobHash: bgHash,
+          mime: 'image/png',
+          allowedUse: 'inline',
+        },
+      ];
+      work.visuals = {
+        presets: {
+          ep1_preset: { mode: 'stage', backdropImageId: 'bg_club' },
+        },
+      };
+      work.openings = [
+        {
+          id: '00_launcher',
+          title: '309호 런처',
+          textMd: '런처 문 앞.',
+          card: { language: 'ko', group: '런처' },
+        },
+        {
+          id: 'ep01_kr',
+          title: '입부 신청서 (KR)',
+          textMd: '입부 면접이 시작됐다.',
+          hidden: true,
+          card: { routeId: 'ep01', language: 'ko', group: '에피소드' },
+          staging: { situationTags: ['clubroom'] },
+          visualPresetId: 'ep1_preset',
+        },
+        {
+          id: 'ep02_kr',
+          title: '정전 사건 (KR)',
+          textMd: '동아리방 불이 나갔다.',
+          hidden: true,
+          card: { routeId: 'ep02', language: 'ko', group: '에피소드' },
+        },
+        {
+          id: 'ep01_en',
+          title: 'Application Desk (EN)',
+          textMd: 'Welcome to Room 309.',
+          hidden: true,
+          card: { routeId: 'ep01', language: 'en', group: 'Episodes' },
+        },
+      ];
+      work.defaultOpeningId = '00_launcher';
+      work.scripts = {
+        entry: 'main.js',
+        modules: [
+          {
+            id: 'main.js',
+            language: 'js',
+            source: `
+              export function onAction(ctx) {
+                if (ctx.action.name === 'inspect') {
+                  ctx.setState('hiddenIds', ctx.meta.openings.filter((o) => o.hidden).map((o) => o.id));
+                  ctx.setState('workHiddenIds', ctx.work.openings.filter((o) => o.hidden).map((o) => o.id));
+                  return;
+                }
+                if (ctx.action.name === 'pickEp1') {
+                  ctx.setState('pickedFromLauncher', true);
+                  ctx.selectOpening('ep01_kr');
+                  return;
+                }
+                if (ctx.action.name === 'randomHiddenKo') {
+                  ctx.randomOpening({ language: 'ko', hidden: 'only' });
+                  return;
+                }
+                if (ctx.action.name === 'randomVisibleOnly') {
+                  ctx.randomOpening({ hidden: 'exclude' });
+                  return;
+                }
+              }
+            `,
+          },
+        ],
+      };
+    });
+
+    const created = await startNativeChat(store, content, '런처 테스트', '00_launcher');
+    // 1. Reader projection & script context expose hidden: true on hidden openings
+    const detail = readerDetail(store, created.chat.id, {});
+    expect(detail.reader.workPresentation?.openings).toEqual([
+      expect.objectContaining({ id: '00_launcher' }),
+      expect.objectContaining({ id: 'ep01_kr', hidden: true }),
+      expect.objectContaining({ id: 'ep02_kr', hidden: true }),
+      expect.objectContaining({ id: 'ep01_en', hidden: true }),
+    ]);
+    expect(detail.reader.workPresentation?.openings?.[0]?.hidden).toBeUndefined();
+
+    const inspected = await executeChatWorkScriptAction(store, {
+      chatId: created.chat.id,
+      action: 'inspect',
+    });
+    expect(inspected.workState.hiddenIds).toEqual(['ep01_kr', 'ep02_kr', 'ep01_en']);
+    expect(inspected.workState.workHiddenIds).toEqual(['ep01_kr', 'ep02_kr', 'ep01_en']);
+
+    // 2. ctx.selectOpening switches to a hidden opening, preserving state + staging + visualPresetId
+    const picked = await executeChatWorkScriptAction(store, {
+      chatId: created.chat.id,
+      action: 'pickEp1',
+    });
+    expect('openingChanged' in picked ? picked.openingChanged?.startId : undefined).toBe('ep01_kr');
+    expect(picked.workState.pickedFromLauncher).toBe(true);
+    const headSrc = store.source(store.chat(created.chat.id).headRevision!);
+    expect(headSrc.text).toBe('입부 면접이 시작됐다.');
+    const runRow = store.db.prepare(`SELECT snapshot FROM runs WHERE id=?`).get(headSrc.runId) as {
+      snapshot: string;
+    };
+    const snap = JSON.parse(runRow.snapshot) as {
+      packageStart?: {
+        startId?: string;
+        visualPresetId?: string;
+        staging?: { situationTags?: string[] };
+      };
+    };
+    expect(snap.packageStart?.startId).toBe('ep01_kr');
+    expect(snap.packageStart?.visualPresetId).toBe('ep1_preset');
+    expect(snap.packageStart?.staging?.situationTags).toEqual(['clubroom']);
+
+    // 3. ctx.randomOpening({ language: 'ko', hidden: 'only' }) from ep01_kr MUST pick ep02_kr (never 00_launcher)
+    const randHidden = await executeChatWorkScriptAction(store, {
+      chatId: created.chat.id,
+      action: 'randomHiddenKo',
+    });
+    expect('openingChanged' in randHidden ? randHidden.openingChanged?.startId : undefined).toBe(
+      'ep02_kr'
+    );
+
+    // 4. ctx.randomOpening({ hidden: 'exclude' }) picks only the non-hidden launcher
+    const randVisible = await executeChatWorkScriptAction(store, {
+      chatId: created.chat.id,
+      action: 'randomVisibleOnly',
+    });
+    expect('openingChanged' in randVisible ? randVisible.openingChanged?.startId : undefined).toBe(
+      '00_launcher'
+    );
+  });
 });
