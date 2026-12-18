@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 원작 참고, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.63.1` · DB 스키마 29**
+> **현재 버전 `v0.64.0` · DB 스키마 29**
 >
-> **안정화 패치 · 장면 체크포인트 손상 방어 · 복장 상태 영속 ID 통일 · 장면 트리 CTE 2쿼리 최적화 · 명명 리소스 체크포인트 · 무과금(`$0`) 프리뷰 캐시 Diff** 릴리스예요(`v0.63.0`의 네이티브 커스텀 뷰(`<ui:tag>`)·내장 CSS/웹폰트/오디오·0-LLM 액션·집필 모델 자동 Writeback·프리픽스 캐시 불변성·450K 예산·DAG 단일 분기 상태·MCP/ACP 에셋 파이프라인 기반). 손상된 `scene_checkpoints` 덮어쓰기 차단 및 명시 보고, `workState.outfits` 불변 `entity.id` 저장, 2쿼리+조기 종료 조상 탐색, 대규모 편집용 `resource_save(action: "checkpoint")`와 `$0` 요청 미리보기 `prefixDiff`까지 갖췄어요(DB 스키마 `29` 유지, 마이그레이션 불필요). [v0.63.1 릴리스 노트](docs/releases/v0.63.1.md) · [업데이트 안내](docs/UPDATES.md)
+> **네이티브 작품 QuickJS-NG Wasm 스크립트 엔진(ES2023 JS + Erasable TS) · 지속 크롬 독 뷰(`placement: 'dock'`) · 0턴 오프닝 전환·상태 유지 · 배열 상태 누적 · 호버/포커스 SFX · 프로시저럴 SVG · `.uimori` v7 · 레거시 선언형 뷰/태그 정리** 릴리스예요. Native Work의 모든 `<ui:tag>`·독 뷰를 QuickJS-NG `renderView(ctx)`와 `data-ui-script` 단일 구조로 통합하고, 0-LLM 인터랙션(`onAction`), 분기 안전 턴 후처리(`onTurnCommitted`), Zone 5 동적 컨텍스트 투영(`projectContext`), 1회성 오프닝 전개(`renderOpening`), 선택형 보조 모델 호출(`askAux`)과 브라우저 Web Worker 0-RTT 렌더링을 지원해요. 기존 Mustache 커스텀 뷰, 선언형 상태 단축 태그, 네이티브 작품용 `<a2ui>` Story UI(`presentation.storyUi`)를 정리해 경량화했어요(DB 스키마 `29` 유지, 마이그레이션 불필요; RisuAI `<a2ui>` Story UI는 그대로 유지). [v0.64.0 릴리스 노트](docs/releases/v0.64.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.63.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.64.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.63.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.64.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev

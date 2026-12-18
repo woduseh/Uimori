@@ -61,6 +61,8 @@ Oracle 배포 실행기의 `--source-ref`는 현재 릴리스 태그가 아니�
 
 > **구형 DB 경유 안내**: 현재 릴리스(스키마 29)는 스키마 27~28→29 자동 업그레이드를 포함해요. 스키마 26 이하 작업실은 먼저 `v0.61.0`(스키마 27)으로 한 번 열어 스키마 27로 올린 뒤 현재 릴리스로 업데이트하세요. 아래 스키마 26 이하 항목은 당시 릴리스 기준 이력 참고용이에요.
 
+- **v0.64.0 네이티브 작품 v1 스키마 정리** ([v0.64.0 릴리스 노트](releases/v0.64.0.md)): SQLite 스키마는 **29** 그대로 유지되어 별도 DB 마이그레이션이 필요 없어요. 네이티브 작품(`format: 'native-work-v1'`)에서는 구 Mustache 커스텀 뷰(`views[].htmlTemplate`·`renderMode`), 선언형 상태 단축 `data-ui-*` 태그, 네이티브 작품용 `presentation.storyUi`가 제거되고 QuickJS-NG `renderView(ctx)` + `data-ui-script` 체계로 통합됐어요. 기존 RisuAI 봇과 `<a2ui>` Story UI는 영향을 받지 않아요.
+
 - **스키마 28에서 업데이트 (스키마 29)**: SQLite 스키마가 28에서 29로 올라가요. 기존 스키마 28(또는 27) DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v29-from-v28-*.sqlite`)을 먼저 남긴 뒤 작품 내장 오디오·웹폰트용 `media_blobs` 테이블과 `'writer'` 원장 출처를 추가하고, 구 `chat_variable_outputs`를 `scene_checkpoints`로 이관한 뒤 `chat_variable_journal`·`chat_variable_outputs`를 정리해요.
 
 - **스키마 27에서 업데이트 (스키마 28)**: SQLite 스키마가 27에서 28으로 올라가요. 기존 스키마 27 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v28-from-v27-*.sqlite`)을 먼저 남긴 뒤 `sources.run_id`를 `NULL` 허용으로 확장하고 `scene_checkpoints`·`image_metadata` 정식 테이블로 `app_metadata` 도메인 키를 승격해요.
