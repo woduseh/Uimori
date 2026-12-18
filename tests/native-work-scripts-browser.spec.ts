@@ -363,7 +363,21 @@ test('stage layer traps custom floating UI inside reader-stage, opens Top Layer 
       {
         id: 'main.ts',
         language: 'ts',
-        source: `export function renderView(ctx: RenderViewContext) {
+        source: `export function onAction(ctx: ActionContext) {
+  if (ctx.action.name === 'saveNote') {
+    const note = String(ctx.action.form?.note ?? '');
+    ctx.setState('savedNote', note);
+    ctx.notify('저장됨:' + note);
+    return;
+  }
+  if (ctx.action.name === 'overflowHit') {
+    ctx.setState('overflowHits', Number(ctx.state.overflowHits ?? 0) + 1);
+    ctx.notify('OVF_HIT');
+    return;
+  }
+}
+
+export function renderView(ctx: RenderViewContext) {
   if (ctx.tag === 'opener-bridge') {
     return '<button type="button" data-ui-open-modal="barrier-stage:seal">본문에서 인장 열기</button>';
   }
@@ -377,13 +391,27 @@ test('stage layer traps custom floating UI inside reader-stage, opens Top Layer 
         <svg viewBox="0 0 36 36" width="32" height="32"><circle cx="18" cy="18" r="16" fill="#b52429" stroke="#e6c67e" stroke-width="2" /></svg>
       </button>
       <button type="button" class="pull-tab" data-ui-draggable="tab" data-ui-drag-flush data-ui-open-modal="seal" aria-label="기록 탭 열기">기록</button>
+      <button type="button" class="overflow-probe" data-ui-script="overflowHit" aria-label="영역 침범 테스트">침범</button>
       <dialog class="seal-dialog" data-ui-modal="seal" aria-label="환상향 결계 인장">
         <header class="seal-head">
           <strong>환상향 결계 인장</strong>
           <button type="button" class="seal-reset" data-ui-reset-drag aria-label="위치 초기화">초기화</button>
           <button type="button" class="seal-x" data-ui-close-modal="seal" aria-label="인장 닫기">×</button>
         </header>
-        <div class="seal-body">결계가 안정되어 있습니다.</div>
+        <div class="seal-body">
+          <p>결계가 안정되어 있습니다.</p>
+          <form class="seal-form" data-ui-script="saveNote">
+            <input type="text" name="note" value="초기값" aria-label="메모 입력" />
+            <button type="submit">메모 저장</button>
+          </form>
+          <button type="button" data-ui-close-modal="seal" data-ui-open-modal="locked">필수 설정 열기</button>
+        </div>
+      </dialog>
+      <dialog class="locked-dialog" data-ui-modal="locked" closedby="none" aria-label="필수 결계 설정">
+        <div class="seal-body">
+          <p>필수 설정 창입니다.</p>
+          <button type="button" data-ui-close-modal="locked">필수 창 닫기</button>
+        </div>
       </dialog>
     \`,
     css: \`
@@ -443,7 +471,28 @@ test('stage layer traps custom floating UI inside reader-stage, opens Top Layer 
         background: #2b1618;
         color: #fffaf0;
       }
-      .seal-body { padding: 14px; }
+      .seal-body { padding: 14px; display: grid; gap: 10px; }
+      .seal-form { display: flex; gap: 6px; }
+      .seal-form input { flex: 1; min-width: 0; }
+      .overflow-probe {
+        position: fixed;
+        left: 24px;
+        bottom: -40px;
+        width: 240px;
+        height: 50px;
+        background: #d62828;
+        color: #fff;
+        pointer-events: auto;
+      }
+      .locked-dialog {
+        width: 260px;
+        margin: auto;
+        padding: 0;
+        border-radius: 12px;
+        border: 1.5px solid #c69a52;
+        background: #fffaf0;
+        color: #2b1618;
+      }
       @media (max-width: 760px) {
         .seal-dialog {
           width: 100%;
@@ -489,6 +538,17 @@ test('stage layer traps custom floating UI inside reader-stage, opens Top Layer 
   await expect(sealOrb).toBeVisible({ timeout: 10_000 });
   await expect(pullTab).toBeVisible({ timeout: 10_000 });
 
+  const actionCalls: { action: string; form?: Record<string, unknown> }[] = [];
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().endsWith('/work-script-actions')) {
+      try {
+        actionCalls.push(req.postDataJSON() as { action: string; form?: Record<string, unknown> });
+      } catch {
+        // ignore unparseable body
+      }
+    }
+  });
+
   // Open via orb -> dialog enters Top Layer (open), root gets data-modal-open, closes via internal close button
   await sealOrb.click();
   await expect(sealDialog).toHaveAttribute('open', '');
@@ -500,8 +560,31 @@ test('stage layer traps custom floating UI inside reader-stage, opens Top Layer 
     );
   });
   expect(rootHasModalOpen).toBe(true);
-  await sealDialog.getByRole('button', { name: '인장 닫기' }).click();
-  await expect(sealDialog).not.toHaveAttribute('open', '');
+
+  // Form clicks inside <form data-ui-script="saveNote"> must NOT misfire on input clicks or intercept submit
+  const noteInput = sealDialog.getByRole('textbox', { name: '메모 입력' });
+  await noteInput.click();
+  await noteInput.fill('새 결계 메모');
+  expect(actionCalls).toEqual([]);
+  await sealDialog.getByRole('button', { name: '메모 저장' }).click();
+  await expect(stageLayer.locator('.custom-view-notice')).toContainText('저장됨:새 결계 메모');
+  expect(actionCalls).toEqual([
+    expect.objectContaining({
+      action: 'saveNote',
+      form: { note: '새 결계 메모' },
+    }),
+  ]);
+
+  // closedby="none" dialogs stay open on Escape and outside click, closing via explicit button
+  const lockedDialog = stageLayer.locator('dialog[data-ui-modal="locked"]');
+  await sealDialog.getByRole('button', { name: '필수 설정 열기' }).click();
+  await expect(lockedDialog).toHaveAttribute('open', '');
+  await page.keyboard.press('Escape');
+  await expect(lockedDialog).toHaveAttribute('open', '');
+  await page.mouse.click(8, 8);
+  await expect(lockedDialog).toHaveAttribute('open', '');
+  await lockedDialog.getByRole('button', { name: '필수 창 닫기' }).click();
+  await expect(lockedDialog).not.toHaveAttribute('open', '');
 
   // Cross-view bridge: inline prose view button opens stage dialog via tag:modalId
   await page.getByRole('button', { name: '본문에서 인장 열기' }).click();
@@ -546,6 +629,40 @@ test('stage layer traps custom floating UI inside reader-stage, opens Top Layer 
   };
 
   await checkClearsComposer();
+
+  // Overhanging non-dialog stage button (bottom: -40px) is clipped by .work-stage-layer (overflow: clip)
+  // and must NOT intercept clicks aimed at .composer-dock
+  const stageOverflow = await stageLayer.evaluate((el) => getComputedStyle(el).overflow);
+  expect(stageOverflow).toBe('clip');
+  const hitTestOverComposer = await page.evaluate(() => {
+    const host = document.querySelector<HTMLElement>('[data-custom-view="barrier-stage"]');
+    const probeEl = host?.shadowRoot?.querySelector<HTMLElement>('.overflow-probe');
+    const composerEl = document.querySelector<HTMLElement>('.composer-dock');
+    const stageEl = document.querySelector<HTMLElement>('.reader-stage');
+    if (!probeEl || !composerEl || !stageEl) return null;
+    const p = probeEl.getBoundingClientRect();
+    const c = composerEl.getBoundingClientRect();
+    const s = stageEl.getBoundingClientRect();
+    const probeX = Math.min(s.left + 120, c.right - 20);
+    const probeY = c.top + 16;
+    const topEl = document.elementFromPoint(probeX, probeY);
+    return {
+      probeX,
+      probeY,
+      probeOverhangsComposer: p.bottom > c.top + 20 && probeX >= p.left && probeX <= p.right,
+      insideStageLayer: Boolean(topEl?.closest('.work-stage-layer')),
+      tag: topEl?.tagName ?? null,
+    };
+  });
+  expect(hitTestOverComposer).not.toBeNull();
+  expect(hitTestOverComposer!.probeOverhangsComposer).toBe(true);
+  expect(hitTestOverComposer!.insideStageLayer).toBe(false);
+  const callsBeforeComposerClick = actionCalls.length;
+  await page.mouse.click(hitTestOverComposer!.probeX, hitTestOverComposer!.probeY);
+  await page.waitForTimeout(150);
+  expect(actionCalls.length).toBe(callsBeforeComposerClick);
+  // Dismiss TurnFrameBar sheet if the click through the clipped area opened it
+  await page.keyboard.press('Escape');
 
   const composerInput = page.locator('.composer textarea');
   await composerInput.fill(

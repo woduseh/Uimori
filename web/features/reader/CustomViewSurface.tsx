@@ -767,6 +767,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
           event.target === target &&
           lastPointerDownTargetRef.current === target
         ) {
+          const closedBy = target.getAttribute('closedby')?.trim().toLowerCase();
           const rect = target.getBoundingClientRect();
           const inside =
             event.clientX >= rect.left &&
@@ -774,12 +775,16 @@ const ShadowHostBody = memo(function ShadowHostBody({
             event.clientY >= rect.top &&
             event.clientY <= rect.bottom;
           if (!inside) {
-            const modalId = target.getAttribute('data-ui-modal');
-            void executeRef.current([{ type: 'closeModal', ...(modalId ? { modalId } : {}) }]);
+            if (closedBy !== 'none' && closedBy !== 'closerequest') {
+              const modalId = target.getAttribute('data-ui-modal');
+              void executeRef.current([{ type: 'closeModal', ...(modalId ? { modalId } : {}) }]);
+            }
             return;
           }
         }
         if (!target.matches(ACTION_ATTR_SELECTOR)) continue;
+        // Form declarative actions run exclusively on submit with FormData, never on inner clicks.
+        if (target instanceof HTMLFormElement) continue;
         if (target.hasAttribute('data-ui-reset-drag')) {
           event.preventDefault();
           stageDraggableRef.current?.resetAll();

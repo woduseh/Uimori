@@ -4,7 +4,7 @@
   z-index: var(--z-popover);
   pointer-events: none;
   contain: layout;
-  overflow: visible;
+  overflow: clip;
 }
 
 .work-stage-layer > .custom-view-surface-wrap {

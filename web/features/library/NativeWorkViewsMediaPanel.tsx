@@ -812,7 +812,7 @@ export function NativeWorkViewsMediaPanel({
                         <span className="studio-field-label">{'상시 스테이지 레이어 안내'}</span>
                         <p className="entity-helper-text">
                           {
-                            '읽기 스테이지(.reader-stage) 내부에 상시 Shadow DOM 캔버스로 마운트되어 입력창이나 툴바를 가리지 않아요. 자유로운 플로팅 버튼(data-ui-draggable, data-ui-drag-flush)과 최상위 레이어 패널(<dialog data-ui-modal>)을 작품 전용 스타일로 직접 구성할 수 있어요.'
+                            '읽기 스테이지(.reader-stage) 내부에 상시 Shadow DOM 캔버스로 마운트되어 일반 플로팅 요소의 그리기와 클릭이 입력창이나 툴바로 새어 나가지 않아요. 자유로운 플로팅 버튼(data-ui-draggable, data-ui-drag-flush)과 최상위 레이어 패널(<dialog data-ui-modal>)을 작품 전용 스타일로 직접 구성할 수 있어요.'
                           }
                         </p>
                       </div>

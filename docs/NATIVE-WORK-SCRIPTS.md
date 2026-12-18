@@ -31,7 +31,7 @@ Uimori Native Work(`format: "native-work-v1"`)는 짧은 의미 태그(`<ui:tag>
   3. `renderView(ctx)`: 작품에 등록된 모든 `<ui:tag>`와 `placement: "stage"` / `"dock"` 뷰를 브라우저 Web Worker(QuickJS-NG Wasm, 0-RTT)에서 실행해 동적 HTML/SVG와 선택적 `css`를 반환해요.
   4. `projectContext(ctx)`: 다음 턴 요청 직전 Zone 5 동적 브리핑(`briefingMd`)과 턴 힌트(`hintsMd`)를 생성해요. `suppressDefaultWorkState: true`로 기본 키-값 요약을 대체할 수 있어요.
   5. `renderOpening(ctx)`: 오프닝 적용(`mode: "apply"`) 및 미리보기(`mode: "preview"`) 시점에 1회 실행해 깨끗한 산문 오프닝과 선택적 초기 `statePatch`/`bgm`을 생성해요. 훅이 없는 작품에는 기본 `{{user}}` 치환만 안전하게 적용돼요.
-- **보조 LLM (`ctx.askAux`)**: `onAction`과 `onTurnCommitted`에서만 사용 가능하며, 작품 설정(`work.scripts.aux.enabled`)과 채팅 설정(`settings.workScriptAuxEnabled`) 모두 허용일 때만 동작해요. 전용 보조 모델(`script` 또는 `context` 역할)만 호출하고 메인 집필 모델로 폴백하지 않으며, `attempts`와 `agent_usage`에 투명하게 기록돼요.
+- **보조 LLM (`ctx.askAux`)**: `onAction`과 `onTurnCommitted`에서만 사용 가능하며, 채팅 설정(`settings.workScriptAuxEnabled`)의 기본값(`undefined`)은 작품 설정(`work.scripts.aux.enabled`)을 상속하고, 채팅에서 명시적으로 `허용`(`true`) 또는 `차단`(`false`)으로 재정의할 수 있어요. 전용 보조 모델(`script` 또는 `context` 역할)만 호출하고 메인 집필 모델로 폴백하지 않으며, `attempts`와 `agent_usage`에 투명하게 기록돼요.
 
 ## Shadow DOM 뷰 배선 & 플랫폼 확장
 
@@ -44,7 +44,7 @@ Uimori Native Work(`format: "native-work-v1"`)는 짧은 의미 태그(`<ui:tag>
   - 로컬 모달 & 크로스 뷰 브리지: `data-ui-open-modal="<id>"` (또는 `"<tag>:<id>"`로 다른 스테이지 뷰의 모달 제어), `data-ui-close-modal`, `data-ui-modal="<id>"`
   - 상시 독/스테이지 제어: `data-ui-open-dock`, `data-ui-close-dock`, `data-ui-toggle-dock` (`placement: "stage"` 뷰 태그를 지정하면 해당 뷰의 첫 `<dialog data-ui-modal>`을 열거나 토글해요)
 - **상시 스테이지 레이어 (`placement: "stage"`)**: 원형 인장·리본 책갈피·아크릴 키링·우측 밀착 풀탭·다중 플로팅 버튼·전용 카드/바텀시트 등 작품 고유의 자유로운 UI를 그대로 구현하는 1급 캔버스예요.
-  - **안전 영역 격리 (`contain: layout`)**: 리더 스테이지(`.reader-stage`) 내부의 `pointer-events: none` Shadow DOM 레이어로 마운트되어 `position: absolute`/`fixed` 요소가 헤더·입력창·턴 프레임 바·모바일 키보드·우측 도킹 패널을 절대 침범하지 않아요.
+  - **안전 영역 격리 (`contain: layout; overflow: clip`)**: 리더 스테이지(`.reader-stage`) 내부의 `pointer-events: none` Shadow DOM 레이어로 마운트되어 일반 `position: absolute`/`fixed` 플로팅 요소의 그리기와 포인터 입력이 스테이지 경계 밖(입력창·헤더·도킹 패널)으로 새어 나가지 않아요. 전체화면·바텀시트·외곽 연출은 Top Layer `<dialog data-ui-modal>`로 자유롭게 표현할 수 있어요.
   - **최상위 레이어 패널 (`<dialog data-ui-modal>`)**: `<dialog data-ui-modal="panel">`은 브라우저 Top Layer(`showModal()`)로 승격되어 데스크톱 우상단 플로팅 카드, 중앙 모달, 모바일 바텀시트, 커스텀 `::backdrop` 블러, `Escape`·바깥 클릭 닫기를 제약 없이 표현해요. 모달이 열리면 루트(`[data-cv-root]`)에 `data-modal-open`이 자동 토글되어 플로팅 버튼을 숨길 수 있고, 턴 전송이 시작되면 열린 모달이 자동 수납돼요(`data-ui-keep-open` 속성으로 예외 지정 가능).
   - **선언형 드래그 & 가장자리 스냅 (`data-ui-draggable`)**: 플로팅 트리거 요소(또는 버튼 묶음 컨테이너)에 `data-ui-draggable`을 붙이면 포인터 드래그·키보드 방향키 이동·`Home` 초기화·데스크톱/모바일별 `localStorage` 위치 기억이 자동으로 붙어요. `data-ui-drag-flush`로 벽면 0px 밀착(풀탭용), `data-ui-drag-mode="free"`로 자유 배치, 자동 갱신되는 `data-edge="left"|"right"` 속성으로 좌우 반전 스타일링, `data-ui-reset-drag`로 위치 초기화 버튼을 구성할 수 있어요.
 - **상시 크롬 독 (`placement: "dock"`)**: 별도 버튼/패널 레이아웃을 짜지 않고 빠르게 붙일 수 있는 표준 호스트 크롬이에요. `dock: { label, icon, badgeStateKey, presentation: "drawer" | "popover" | "modal", position: "auto" | "bottom-right" | "bottom-left" | "top-right" | "top-left", mobilePosition?, order, defaultOpen }`으로 리더 스테이지 안전 영역 안에 드래그 가능한 기본 버튼(모바일은 44×44 원형 아이콘 + 배지)과 드로어/팝오버(바깥 클릭 닫기 + 모바일 바텀시트 자동 승격 + 턴 전송 시 자동 닫힘)/모달을 띄워요. `position: "auto"`는 데스크톱 우상단·모바일 우하단으로 자동 배치돼요.
