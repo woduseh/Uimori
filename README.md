@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, original-work references, scene illustrations, and portable/full backups.
 
-> **Current version `v0.65.0` · DB schema 29**
+> **Current version `v0.65.1` · DB schema 29**
 >
-> **Persistent Native Work Stage Layer (`placement: "stage"`) · Reader Safe-Area Drag-Snap · Standard Chrome Dock Polish** release (building on `v0.64.x` QuickJS-NG scripts, persistent chrome docks, and hidden Turn-0 launcher openings). Works can now mount a `.reader-stage`-contained Shadow DOM canvas (`contain: layout`) for bespoke floating triggers (circular seals, ribbons, acrylic keychains, wall-flush pull-tabs, multi-button stacks) and Top Layer `<dialog data-ui-modal>` cards/bottom sheets that never overlap the composer, Turn Frame Bar, or mobile keyboard, with declarative `[data-ui-draggable]` (`data-ui-drag-flush`, live `data-edge="left"|"right"` mirroring, keyboard/reset, per-viewport persistence), plus upgraded standard `placement: "dock"` FABs with stage-safe positioning, edge-snap drag, popover backdrop dismiss, mobile bottom-sheet promotion, and auto-close on send (DB schema stays at `29`, zero migration). See the [v0.65.0 release notes](docs/releases/v0.65.0.md) and [update guide](docs/UPDATES.md).
+> **Persistent Native Work Stage Layer (`placement: "stage"`) Patch · Form Submit & Clipping Fix** release (building on `v0.65.0`). Fixes `<form data-ui-script>` so inner input/button clicks no longer fire empty actions instead of `submit`, adds `overflow: clip` to `.work-stage-layer` so overhanging non-dialog floating elements cannot intercept composer/toolbar clicks (leaving Top Layer `<dialog data-ui-modal>` unrestricted), respects explicit `closedby="none"`/`"closerequest"` on backdrop clicks, and syncs `ctx.askAux` docs with the chat-level inherit/allow/deny override (DB schema stays at `29`, zero migration). See the [v0.65.1 release notes](docs/releases/v0.65.1.md) and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.65.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.65.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.65.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.65.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
