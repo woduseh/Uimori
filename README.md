@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, original-work references, scene illustrations, and portable/full backups.
 
-> **Current version `v0.65.1` · DB schema 29**
+> **Current version `v0.65.2` · DB schema 29**
 >
 > **Persistent Native Work Stage Layer (`placement: "stage"`) Patch · Form Submit & Clipping Fix** release (building on `v0.65.0`). Fixes `<form data-ui-script>` so inner input/button clicks no longer fire empty actions instead of `submit`, adds `overflow: clip` to `.work-stage-layer` so overhanging non-dialog floating elements cannot intercept composer/toolbar clicks (leaving Top Layer `<dialog data-ui-modal>` unrestricted), respects explicit `closedby="none"`/`"closerequest"` on backdrop clicks, and syncs `ctx.askAux` docs with the chat-level inherit/allow/deny override (DB schema stays at `29`, zero migration). See the [v0.65.1 release notes](docs/releases/v0.65.1.md) and [update guide](docs/UPDATES.md).
 
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.65.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.65.2` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.65.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.65.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
