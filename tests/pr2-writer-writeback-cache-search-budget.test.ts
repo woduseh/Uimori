@@ -593,7 +593,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
       weather: 'storm',
     });
     expect(resolveWorkStateAtRevision(store, chat.id, committed.id).values).toEqual({
-      outfits: { mira: 'raincoat' },
+      outfits: { [mira.id]: 'raincoat' },
       bgm: 'theme_mystery',
       clueCount: 2,
     });

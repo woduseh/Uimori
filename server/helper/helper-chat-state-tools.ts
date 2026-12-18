@@ -182,6 +182,7 @@ export async function readChatPreview(
         summary: preview.summary,
         error: preview.error,
         caveats: preview.caveats,
+        ...(preview.prefixDiff ? { prefixDiff: preview.prefixDiff } : {}),
       },
       promptHash,
       ...(start === 0

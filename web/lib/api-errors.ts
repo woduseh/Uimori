@@ -67,6 +67,9 @@ export const appErrorMessages = {
   PINNED_PROMPT_NOT_MAIN: '이 채팅에는 창작 프롬프트만 고정할 수 있어요.',
   RESOURCE_CREATION_REMOVED: '이전에 만든 자료가 삭제됐어요. 새로 저장할 수 있어요.',
   RESOURCE_UNDO_UNAVAILABLE: '직전 저장본이 없어요.',
+  RESOURCE_CHECKPOINT_NOT_FOUND: '지정한 리소스 체크포인트를 찾을 수 없어요.',
+  SCENE_CHECKPOINT_CORRUPT:
+    '저장된 장면 상태 체크포인트가 손상되어 안전하게 읽거나 덮어쓸 수 없어요. 백업과 DB 상태를 먼저 확인해 주세요.',
   RESOURCE_BUNDLE_MODULE_CYCLE: '모듈 연결에 순환이 있어요.',
   NATIVE_TRANSFER_DRAFT_CHANGED:
     '확인한 파일 내용이 달라졌어요. 파일을 다시 선택해 내용을 확인해 주세요.',

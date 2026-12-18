@@ -12,6 +12,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { NarrativeEyesPanel } from './NarrativeEyesPanel.js';
 import { RequestPreviewSemanticSection } from './RequestPreviewSemanticSection.js';
+import { formatPrefixBlockLabel, formatPrefixDiffBadge } from './task-trace.js';
 import './request-preview.css';
 import { Badge } from '../../ui/Badge.js';
 
@@ -187,6 +188,13 @@ export function RequestPreviewDialog({
                     {'Risu 스크립트가 요청을 수정하기 전 기준의 추정치예요.'}
                   </small>
                 )}
+                {preview.caveats.includes('SCENE_CHECKPOINT_CORRUPT') && (
+                  <p role="alert">
+                    {
+                      '손상된 장면 상태 체크포인트가 감지됐어요. 상태를 덮어쓰기 전에 백업과 DB 상태를 확인해 주세요.'
+                    }
+                  </p>
+                )}
               </div>
               <RequestPreviewSemanticSection preview={preview} />
               <NarrativeEyesPanel
@@ -244,6 +252,25 @@ export function RequestPreviewDialog({
                               {`추정 입력 토큰 ${diff.inputTokensDelta >= 0 ? `+${formatNumber(diff.inputTokensDelta)}` : formatNumber(diff.inputTokensDelta)}`}
                             </Badge>
                           )}
+                          {preview.prefixDiff && (
+                            <Badge
+                              tone={
+                                preview.prefixDiff.diff.reason === 'identical' ||
+                                preview.prefixDiff.diff.reason === 'appended'
+                                  ? 'accent'
+                                  : 'outline'
+                              }
+                            >
+                              {formatPrefixDiffBadge(preview.prefixDiff.diff)}
+                            </Badge>
+                          )}
+                          {preview.prefixDiff &&
+                            preview.prefixDiff.diff.reason !== 'identical' &&
+                            preview.prefixDiff.diff.reason !== 'appended' && (
+                              <small className="muted">
+                                {`첫 변경 지점: ${formatPrefixBlockLabel(preview.prefixDiff.diff.divergedBlockId ?? preview.prefixDiff.diff.previousBlockId, preview.prefixDiff.diff.divergedKey ?? preview.prefixDiff.diff.previousKey)}`}
+                              </small>
+                            )}
                           {!hasStructuralChange && (
                             <span className="muted">{'모델, 프롬프트, 로어 변동 없음'}</span>
                           )}

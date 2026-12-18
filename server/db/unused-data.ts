@@ -1,6 +1,8 @@
 import { Worker } from 'node:worker_threads';
 import type { DatabaseSync } from 'node:sqlite';
 import { deleteExternalBlobs } from './blob-store.js';
+import { resourceCheckpointKeyPrefix } from './resource-checkpoint-storage.js';
+import type { ResourceKind } from '../../core/resource-editing.js';
 import { imageDataHashes, planUnusedData, type UnusedDataPlan } from './unused-data-scan.js';
 import type { Store } from '../store.js';
 
@@ -40,6 +42,19 @@ function applyUnusedDataPlan(db: DatabaseSync, plan: UnusedDataPlan): string[] {
         `DELETE FROM ${kind === 'connection' || kind === 'model' ? 'provider_settings' : 'versions'} WHERE kind=? AND id=?`
       ).run(kind, id);
     db.prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=?').run(kind, id);
+    if (
+      kind === 'content' ||
+      kind === 'prompt-preset' ||
+      kind === 'prompt-workspace' ||
+      kind === 'theme' ||
+      kind === 'illustration-preset'
+    ) {
+      const cpPrefix = resourceCheckpointKeyPrefix(kind as ResourceKind, id);
+      db.prepare('DELETE FROM app_metadata WHERE key >= ? AND key < ?').run(
+        cpPrefix,
+        `${cpPrefix}\uffff`
+      );
+    }
     db.prepare('DELETE FROM library_hidden WHERE kind=? AND id=?').run(kind, id);
   }
   if (plan.images.length) {

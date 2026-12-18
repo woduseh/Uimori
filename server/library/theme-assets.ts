@@ -12,6 +12,7 @@ import { fontFileFormat } from './fonts.js';
 import { processImage } from '../illustration/image-processing.js';
 import { deleteExternalBlobs, readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
 import { parseUndoModel } from '../db/undo-codec.js';
+import { RESOURCE_CHECKPOINT_KEY_PREFIX } from '../db/resource-checkpoint-storage.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import type { Store } from '../store.js';
@@ -160,6 +161,17 @@ export function pruneThemeAssets(db: DatabaseSync, candidates: Iterable<string> 
       continue;
     for (const row of db.prepare(`SELECT model FROM ${undoTable} WHERE kind='theme'`).iterate())
       for (const hash of themeAssetHashes(parseUndoModel(row.model))) referenced.add(hash);
+  }
+  const themeCpPrefix = `${RESOURCE_CHECKPOINT_KEY_PREFIX}theme:`;
+  for (const row of db
+    .prepare('SELECT value FROM app_metadata WHERE key >= ? AND key < ?')
+    .iterate(themeCpPrefix, `${themeCpPrefix}\uffff`)) {
+    try {
+      const stored = JSON.parse(String(row.value)) as { payload?: unknown };
+      if (typeof stored?.payload === 'string') {
+        for (const hash of themeAssetHashes(parseUndoModel(stored.payload))) referenced.add(hash);
+      }
+    } catch {}
   }
   const remove = db.prepare('DELETE FROM theme_assets WHERE hash=?');
   const pending =

@@ -29,6 +29,12 @@ import {
   saveResource,
   undoResource,
 } from '../library/resource-service.js';
+import {
+  createResourceCheckpoint,
+  deleteResourceCheckpoint,
+  listResourceCheckpoints,
+  restoreResourceCheckpoint,
+} from '../library/resource-checkpoints.js';
 import { deleteLibraryItem } from '../library/library-deletion.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { fields, number, text } from '../request-validation.js';
@@ -471,6 +477,47 @@ export function undoHelperResource(store: Store, args: Record<string, unknown>) 
     const input = parseInput(resourceEditorOperations.undoResource.input, withRev);
     return summary(undoResource(store, input.kind, input.id, input.expectedRevision));
   });
+}
+
+export function checkpointHelperResource(store: Store, args: Record<string, unknown>) {
+  const kind = requireResourceKind(args.kind);
+  const sub =
+    args.checkpointAction === undefined
+      ? 'list'
+      : text(args.checkpointAction, 'checkpointAction', 20);
+  const targetId =
+    kind === 'prompt-workspace'
+      ? 'current'
+      : text(args.id ?? args.contentId ?? args.themeId, 'resource ID', 100);
+  const expectedRevision =
+    args.expectedRevision === undefined
+      ? undefined
+      : number(args.expectedRevision, 'expectedRevision', 0);
+
+  if (sub === 'list') {
+    return listResourceCheckpoints(store, kind, targetId);
+  }
+  if (sub === 'create') {
+    const label = args.label === undefined ? undefined : text(args.label, 'label', 120, true);
+    return createResourceCheckpoint(store, kind, targetId, { label, expectedRevision });
+  }
+  if (sub === 'restore') {
+    const checkpointId = text(args.checkpointId, 'checkpointId', 80);
+    const result = restoreResourceCheckpoint(store, kind, targetId, checkpointId, expectedRevision);
+    return {
+      ...summary(result),
+      restoredCheckpoint: result.restoredCheckpoint,
+    };
+  }
+  if (sub === 'delete') {
+    const checkpointId = text(args.checkpointId, 'checkpointId', 80);
+    return deleteResourceCheckpoint(store, kind, targetId, checkpointId);
+  }
+  throw new HelperToolError(
+    400,
+    'INVALID_ARGUMENTS',
+    'checkpointAction must be create, list, restore, or delete'
+  );
 }
 
 export function deleteHelperResource(store: Store, args: Record<string, unknown>) {

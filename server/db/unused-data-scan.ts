@@ -225,6 +225,31 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
     const parsed = parseUndoModel(row.model);
     if (parsed !== null) scan(parsed);
   }
+  const checkpointPrefix = 'resource-checkpoint:';
+  for (const row of db
+    .prepare('SELECT key, value FROM app_metadata WHERE key >= ? AND key < ?')
+    .iterate(checkpointPrefix, `${checkpointPrefix}\uffff`)) {
+    const key = String(row.key);
+    const rest = key.slice(checkpointPrefix.length);
+    const first = rest.indexOf(':');
+    const last = rest.lastIndexOf(':');
+    if (first <= 0 || last <= first + 1) continue;
+    const cpKind = rest.slice(0, first);
+    let cpId: string;
+    try {
+      cpId = decodeURIComponent(rest.slice(first + 1, last));
+    } catch {
+      continue;
+    }
+    if (hidden.has(`${cpKind}:${cpId}`)) continue;
+    try {
+      const stored = JSON.parse(String(row.value)) as { payload?: unknown };
+      if (typeof stored?.payload === 'string') {
+        const parsed = parseUndoModel(stored.payload);
+        if (parsed !== null) scan(parsed);
+      }
+    } catch {}
+  }
   while (queue.length) {
     const node = queue.pop()!;
     scan(node.body);

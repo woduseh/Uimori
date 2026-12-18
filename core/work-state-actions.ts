@@ -20,7 +20,7 @@ function jsonDeepEqual(a: unknown, b: unknown): boolean {
   );
 }
 
-export const WORK_STATE_MAX_MUTATIONS_PER_BATCH = 16;
+export const WORK_STATE_MAX_MUTATIONS_PER_BATCH = 64;
 export const WORK_STATE_MAX_KEYS = 256;
 export const WORK_STATE_MAX_JSON_BYTES = 128 * 1024;
 
@@ -238,6 +238,10 @@ export function reduceWorkStateMutations(params: {
   rollDie: (sides: number) => number;
   nowIso?: string;
   resolveEntitySlug?: (entityRef: string) => string;
+  pruneLegacyOutfitKeys?: (
+    canonicalEntityKey: string,
+    existingKeys: readonly string[]
+  ) => readonly string[];
 }): {
   changedControls: boolean;
   nextControls: WorkValues | null;
@@ -376,6 +380,11 @@ export function reduceWorkStateMutations(params: {
             : {};
         const key = params.resolveEntitySlug ? params.resolveEntitySlug(op.entity) : op.entity;
         if (!FORBIDDEN_KEYS.has(key)) {
+          if (params.pruneLegacyOutfitKeys) {
+            for (const legacyKey of params.pruneLegacyOutfitKeys(key, Object.keys(prevOutfits))) {
+              if (legacyKey !== key) delete prevOutfits[legacyKey];
+            }
+          }
           if (op.outfit === null) delete prevOutfits[key];
           else prevOutfits[key] = op.outfit;
           if (Object.keys(prevOutfits).length > 0) setKey('outfits', prevOutfits);

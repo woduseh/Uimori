@@ -29,10 +29,11 @@ import {
 import { registerEndpoint } from '../endpoint.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import type { Store } from '../store.js';
-
-function normRef(value: string): string {
-  return value.trim().normalize('NFKC').toLowerCase();
-}
+import {
+  collectLegacyOutfitKeysForEntity,
+  findEntityForOutfit,
+  resolveCanonicalOutfitValue,
+} from './outfit-state.js';
 
 function assertChatSourceId(store: Store, chatId: string, sourceId: string): void {
   let source: { id: string; chatId: string };
@@ -53,10 +54,18 @@ export function readChatWorkState(store: Store, chatId: string, sourceId?: strin
     assertChatSourceId(store, chatId, targetRevision);
   }
   const profile = store.product.profile(chatId, chat);
-  const { checkpoint } = resolveEffectiveSceneCheckpoint(store, chatId, targetRevision);
+  const { checkpoint, corruptCheckpointIds } = resolveEffectiveSceneCheckpoint(
+    store,
+    chatId,
+    targetRevision,
+    { onCorrupt: 'report' }
+  );
   const workState = checkpoint.workState ? structuredClone(checkpoint.workState) : {};
   const workStateRevision = checkpoint.workStateRevision ?? 0;
-  const workControls = resolveWorkControlsAtRevision(store, chatId, targetRevision, { profile });
+  const workControls = resolveWorkControlsAtRevision(store, chatId, targetRevision, {
+    profile,
+    checkpoint,
+  });
   const workControlsRevision = checkpoint.workControlsRevision ?? 0;
 
   return {
@@ -66,6 +75,7 @@ export function readChatWorkState(store: Store, chatId: string, sourceId?: strin
     workStateRevision,
     workControls,
     workControlsRevision,
+    ...(corruptCheckpointIds.length > 0 ? { corruptCheckpointIds } : {}),
   };
 }
 
@@ -115,39 +125,22 @@ export function applyChatWorkStateAction(
       chat.botId && ops.some((op) => op.type === 'setOutfit')
         ? readNarrativeGraph(store.db, chat.botId)
         : null;
+    const outfitEntityById = new Map(
+      (graph?.entities ?? []).map((entity) => [entity.id, entity] as const)
+    );
     if (graph && graph.entities.length > 0) {
       ops = ops.map((op) => {
         if (op.type !== 'setOutfit') return op;
-        const needle = normRef(op.entity);
-        const matched =
-          graph.entities.find(
-            (e) =>
-              e.kind === 'character' &&
-              (e.id === op.entity ||
-                normRef(e.slug) === needle ||
-                normRef(e.name) === needle ||
-                e.aliases.some((alias) => normRef(alias) === needle))
-          ) ??
-          graph.entities.find(
-            (e) =>
-              e.id === op.entity ||
-              normRef(e.slug) === needle ||
-              normRef(e.name) === needle ||
-              e.aliases.some((alias) => normRef(alias) === needle)
-          );
+        const matched = findEntityForOutfit(graph.entities, op.entity);
         if (!matched) return op;
-        const canonicalEntity = matched.slug || matched.id;
+        const canonicalEntity = matched.id;
         if (op.outfit === null) {
           return { ...op, entity: canonicalEntity };
         }
-        const outfitNeedle = normRef(op.outfit);
-        const matchedOutfit = matched.projection?.illustration?.outfits?.find(
-          (o) => o.id === op.outfit || normRef(o.name) === outfitNeedle
-        );
         return {
           ...op,
           entity: canonicalEntity,
-          outfit: matchedOutfit ? matchedOutfit.id : op.outfit,
+          outfit: resolveCanonicalOutfitValue(matched, op.outfit),
         };
       });
     }
@@ -162,7 +155,10 @@ export function applyChatWorkStateAction(
     const fields = profile.workSession?.fields ?? [];
     const baseControls: WorkValues | null =
       fields.length > 0
-        ? resolveWorkControlsAtRevision(store, input.chatId, targetSourceId, { profile })
+        ? resolveWorkControlsAtRevision(store, input.chatId, targetSourceId, {
+            profile,
+            checkpoint: effCp,
+          })
         : null;
     const baseControlsRev = effCp.workControlsRevision ?? 0;
     const baseState = effCp.workState ? structuredClone(effCp.workState) : {};
@@ -176,6 +172,14 @@ export function applyChatWorkStateAction(
         baseControls,
         baseState,
         rollDie: (sides) => randomInt(1, sides + 1),
+        ...(outfitEntityById.size > 0
+          ? {
+              pruneLegacyOutfitKeys: (canonicalEntityKey, existingKeys) => {
+                const entity = outfitEntityById.get(canonicalEntityKey);
+                return entity ? collectLegacyOutfitKeysForEntity(entity, existingKeys) : [];
+              },
+            }
+          : {}),
       });
     } catch (error) {
       if (error instanceof ValidationError) throw validationAppError(error);

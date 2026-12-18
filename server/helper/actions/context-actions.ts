@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
 import { SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
+import { WORK_STATE_MAX_MUTATIONS_PER_BATCH } from '../../../core/work-state-actions.js';
 import {
   NARRATIVE_LEDGER_KINDS,
   type NarrativeLedgerKind,
@@ -152,7 +153,7 @@ const contextNotesSchema = z.strictObject({
   operations: z
     .array(openObject)
     .min(1)
-    .max(16)
+    .max(WORK_STATE_MAX_MUTATIONS_PER_BATCH)
     .optional()
     .describe('Zero-LLM mutation operations array for work_state_apply.'),
   handoverMode: z
@@ -660,7 +661,7 @@ export const contextNotesTool: MultiActionToolDef<
           throw new HelperToolError(
             400,
             'INVALID_ARGUMENTS',
-            'operations array (1..16) is required for work_state_apply.'
+            `operations array (1..${WORK_STATE_MAX_MUTATIONS_PER_BATCH}) is required for work_state_apply.`
           );
         }
         const hasExplicitRev = args.sourceId !== undefined || args.atSourceId !== undefined;
