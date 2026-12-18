@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 원작 참고, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.62.0` · DB 스키마 29**
+> **현재 버전 `v0.63.0` · DB 스키마 29**
 >
-> **통합 작품 문서(`Work`) · 창작 의도와 캐시 분리 · 실행 독립 원고** 릴리스예요. 네이티브 작품 본문과 서사 그래프를 하나의 논리 문서로 묶어 안정적인 ID·슬러그 경로 단일 트랜잭션 편집(`resource_read`/`resource_patch`), 작품 자유 마크다운 참고 문서(`documents`), 본문+그래프 통합 되돌리기를 지원하고, 프리픽스 캐시 토글과 창작 의도 컴파일을 분리하며 요청 미리보기에 **창작 의도 전달 영수증**(`deliveryReceipt`)과 프론티어 모델 신뢰 기반 비밀 가시성(`dramatic_irony` 기본값)을 도입했어요. 외부 대화록 가져오기·수동 장면 추가가 실행 기록(`runs`) 없이 단독 원고(`sources.run_id = NULL`)로 저장되고 원문 복원 시 해시 일치 번역 판본이 자동 재활성화되며, 도우미·MCP 편집 도구의 필수 리비전·해시 CAS 강제를 선택형으로 완화했어요(DB 스키마 `27 → 28` 자동 마이그레이션). [v0.62.0 릴리스 노트](docs/releases/v0.62.0.md) · [업데이트 안내](docs/UPDATES.md)
+> **네이티브 커스텀 뷰(`<ui:tag>`)·내장 미디어·무과금 액션 · 집필 모델 자동 Writeback·캐시 불변성·450K 예산 · 장면 트리(DAG) 단일 분기 상태 · MCP/ACP 에셋 파이프라인 개방** 릴리스예요. 짧은 의미 태그를 격리된 Shadow DOM(`CustomViewSurface`)으로 렌더링하고 작품 전용 CSS·커스텀 웹폰트·오디오(BGM 테마 크로스페이드·효과음 SFX)를 `.uimori` `v6` 번들에 내장하며 `0토큰·$0` 선언형 상태 액션(`data-ui-*` / `uimori.state`)을 지원해요. 주 집필 모델이 장면을 제출할 때 서사 원장·인식·스레드·복장·장소·BGM·`workState` 변화를 즉시 기록하고 한 번에 되돌릴 수 있으며, 첫 턴부터 세션 내 도구 스키마를 불변으로 유지해 프리픽스 캐시를 보호하고 1M 모델 기본 입력 예산을 450,000토큰으로 조정했어요. 장면 트리(`source_id`) 기준 `scene_checkpoints` 단일 분기 상태 모델과 1급 원고·갈래 도구(`story_edit`), 브라우저 수동 업로드 없는 에셋·테마 파이프라인 및 원샷 작품+그래프+뷰 생성과 18개 `db_query` 작가용 뷰까지 갖췄어요(DB 스키마 `28 → 29` 무손실 자동 마이그레이션). [v0.63.0 릴리스 노트](docs/releases/v0.63.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.62.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.63.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.62.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.63.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
