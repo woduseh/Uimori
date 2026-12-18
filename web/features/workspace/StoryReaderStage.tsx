@@ -59,6 +59,7 @@ import type {
 import { WorkAudioPlayer } from '../reader/WorkAudioPlayer.js';
 import { WorkCustomStyleMount } from '../reader/WorkCustomStyleMount.js';
 import { WorkCustomViewDock } from '../reader/WorkCustomViewDock.js';
+import { WorkStageLayer } from '../reader/WorkStageLayer.js';
 import {
   type SourceReaderEnv,
   SourceReaderEnvContext,
@@ -770,6 +771,28 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
             disableBotAssets={!effectiveBotAssetsEnabled}
             interactive={!storyUiRunActive}
             compact={compact}
+            onRunScriptAction={onRunWorkScriptAction}
+            onOpenDirectingPanel={onOpenDirectingPanel}
+            readComposerDraft={readComposerDraft}
+            onApplyComposerPrefill={onApplyComposerPrefill}
+          />
+        ) : null}
+        {activeChatId &&
+        !sourceEditing &&
+        s.detail?.reader.isNativeWork &&
+        workDesignEnabled &&
+        activeWorkPresentation?.views?.some((view) => view.placement === 'stage') ? (
+          <WorkStageLayer
+            chatId={activeChatId}
+            views={activeWorkPresentation.views}
+            workViewCss={activeWorkPresentation.css?.viewCss}
+            workControls={workStateQuery.data?.workControls}
+            workState={workStateQuery.data?.workState}
+            viewMeta={customViewMeta}
+            scriptRuntime={customViewScriptRuntime}
+            imageAliases={effectiveBotAssetsEnabled ? s.detail.reader.imageAliases : undefined}
+            disableBotAssets={!effectiveBotAssetsEnabled}
+            interactive={!storyUiRunActive}
             onRunScriptAction={onRunWorkScriptAction}
             onOpenDirectingPanel={onOpenDirectingPanel}
             readComposerDraft={readComposerDraft}

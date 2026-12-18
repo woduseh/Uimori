@@ -1956,7 +1956,11 @@ export function usesNativeWorkV7Fields(
   work: Pick<NativeWork, 'scripts' | 'views' | 'openings'>
 ): boolean {
   if (work.scripts !== undefined && work.scripts.modules.length > 0) return true;
-  if (work.views?.some((view) => view.placement === 'dock' || view.dock !== undefined)) {
+  if (
+    work.views?.some(
+      (view) => view.placement === 'dock' || view.placement === 'stage' || view.dock !== undefined
+    )
+  ) {
     return true;
   }
   if (work.openings.some((opening) => opening.hidden === true)) {

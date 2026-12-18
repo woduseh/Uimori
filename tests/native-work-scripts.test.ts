@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import {
+  renderNativeWorkCustomViewsGuide,
   sanitizeCustomViewHtml,
   sanitizeSvgReferenceAttr,
   validateNativeCustomViews,
@@ -16,9 +17,12 @@ import {
   computeDockSafeBounds,
   defaultCornerToAnchor,
   nudgeDockAnchor,
+  nudgeStageDragAnchor,
   resolveAnchorCoords,
   resolveDockCornerPosition,
+  resolveStageDragCoords,
   snapDockAnchor,
+  snapStageDragAnchor,
 } from '../web/features/reader/work-dock-layout.js';
 import {
   createEmptyNativeWork,
@@ -1313,39 +1317,47 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
     );
   });
 
-  test('validates extended dock fields (auto/top-left, mobilePosition, chrome, customTrigger) and passes ctx.surface to renderView', async () => {
+  test('validates placement="stage" and extended dock fields, triggers v7 transfer, excludes stage from prompt guide, and passes ctx.placement="stage"', async () => {
     const validated = validateNativeCustomViews([
       {
-        tag: 'barrier-seal',
-        title: '결계 인장',
+        tag: 'barrier-stage',
+        title: '결계 인장 스테이지',
+        placement: 'stage',
+      },
+      {
+        tag: 'quick-dock',
+        title: '빠른 독',
         placement: 'dock',
         dock: {
-          label: '결계 인장',
+          label: '빠른 독',
           icon: 'compass',
           badgeStateKey: 'unread',
-          presentation: 'drawer',
+          presentation: 'popover',
           position: 'auto',
           mobilePosition: 'bottom-left',
-          chrome: 'frameless',
-          customTrigger: true,
           order: 10,
           defaultOpen: false,
         },
         includeInPrompt: false,
       },
     ]);
-    expect(validated[0]?.dock).toEqual({
-      label: '결계 인장',
+    expect(validated[0]?.placement).toBe('stage');
+    expect(validated[1]?.dock).toEqual({
+      label: '빠른 독',
       icon: 'compass',
       badgeStateKey: 'unread',
-      presentation: 'drawer',
+      presentation: 'popover',
       position: 'auto',
       mobilePosition: 'bottom-left',
-      chrome: 'frameless',
-      customTrigger: true,
       order: 10,
       defaultOpen: false,
     });
+
+    // placement="stage" triggers v7 archive format and stays out of writer prompt guide by default
+    const stageOnlyWork = createEmptyNativeWork('roleplay');
+    stageOnlyWork.views = [validated[0]!];
+    expect(usesNativeWorkV7Fields(stageOnlyWork)).toBe(true);
+    expect(renderNativeWorkCustomViewsGuide(stageOnlyWork.views)).toBe('');
 
     expect(() =>
       validateNativeCustomViews([
@@ -1358,30 +1370,8 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
       ])
     ).toThrow('NATIVE_WORK_VIEW_DOCK_MOBILE_POSITION');
 
-    expect(() =>
-      validateNativeCustomViews([
-        {
-          tag: 'bad-chrome',
-          title: '잘못된 크롬',
-          placement: 'dock',
-          dock: { chrome: 'minimal' as unknown as 'frameless' },
-        },
-      ])
-    ).toThrow('NATIVE_WORK_VIEW_DOCK_CHROME');
-
-    expect(() =>
-      validateNativeCustomViews([
-        {
-          tag: 'bad-trigger',
-          title: '잘못된 트리거',
-          placement: 'dock',
-          dock: { customTrigger: 'yes' as unknown as boolean },
-        },
-      ])
-    ).toThrow('NATIVE_WORK_VIEW_DOCK_CUSTOM_TRIGGER');
-
     const store = createTestStore();
-    const content = createNativeWorkInStore(store, '독 트리거 표면 테스트', (work) => {
+    const content = createNativeWorkInStore(store, '스테이지 레이어 테스트', (work) => {
       work.views = validated;
       work.scripts = {
         entry: 'main.ts',
@@ -1390,36 +1380,27 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
             id: 'main.ts',
             language: 'ts',
             source: `export function renderView(ctx: RenderViewContext) {
-              if (ctx.tag !== 'barrier-seal') return null;
-              if (ctx.surface === 'trigger') {
-                return { html: '<span class="seal-orb">SEAL:' + String(ctx.state.unread ?? 0) + '</span>', css: '.seal-orb { display: inline-flex; }' };
-              }
-              return '<section class="seal-panel">PANEL:' + String(ctx.surface) + '</section>';
+              if (ctx.tag !== 'barrier-stage') return null;
+              return {
+                html: '<button data-ui-draggable data-ui-open-modal="seal">STAGE:' + ctx.placement + ':' + String(ctx.state.unread ?? 0) + '</button><dialog data-ui-modal="seal">OK</dialog>',
+                css: 'button { position: fixed; right: 14px; bottom: 14px; }',
+              };
             }`,
           },
         ],
       };
     });
 
-    const triggerRes = await runWorkScriptRenderView(store, {
+    const stageRes = await runWorkScriptRenderView(store, {
       content,
-      tag: 'barrier-seal',
-      placement: 'dock',
-      surface: 'trigger',
+      tag: 'barrier-stage',
+      placement: 'stage',
       workState: { unread: 3 },
     });
-    expect(triggerRes.ok && triggerRes.html).toContain('SEAL:3');
-
-    const panelRes = await runWorkScriptRenderView(store, {
-      content,
-      tag: 'barrier-seal',
-      placement: 'dock',
-      workState: { unread: 3 },
-    });
-    expect(panelRes.ok && panelRes.html).toContain('PANEL:panel');
+    expect(stageRes.ok && stageRes.html).toContain('STAGE:stage:3');
   });
 
-  test('work-dock-layout resolves responsive corners, clamps safe stage bounds, snaps to edges, and nudges by keyboard', () => {
+  test('work-dock-layout resolves responsive corners, clamps safe stage bounds, snaps edge/free anchors, and nudges by keyboard', () => {
     expect(resolveDockCornerPosition({ position: 'auto' }, false)).toBe('top-right');
     expect(resolveDockCornerPosition({ position: 'auto' }, true)).toBe('bottom-right');
     expect(
@@ -1457,5 +1438,31 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
     expect(nudgeDockAnchor(start, 'up')).toEqual({ edge: 'right', yRatio: 0.9 });
     expect(nudgeDockAnchor(start, 'left')).toEqual({ edge: 'left', yRatio: 1 });
     expect(nudgeDockAnchor({ edge: 'left', yRatio: 0 }, 'up')).toEqual({ edge: 'left', yRatio: 0 });
+
+    // Stage drag anchors (edge & free modes + flush bounds)
+    const flushBounds = computeDockSafeBounds({
+      stageWidth: 390,
+      stageHeight: 520,
+      fabWidth: 44,
+      fabHeight: 58,
+      insetX: 0,
+      insetY: 12,
+      leftClearance: 0,
+      topClearance: 0,
+    });
+    expect(flushBounds).toEqual({ minLeft: 0, maxLeft: 346, minTop: 12, maxTop: 450 });
+    const stageEdge = snapStageDragAnchor(30, 231, flushBounds, 'edge');
+    expect(stageEdge).toEqual({ mode: 'edge', edge: 'left', xRatio: 0, yRatio: 0.5 });
+    expect(resolveStageDragCoords(stageEdge, flushBounds)).toEqual({ left: 0, top: 231 });
+
+    const stageFree = snapStageDragAnchor(173, 231, flushBounds, 'free');
+    expect(stageFree).toEqual({ mode: 'free', edge: 'right', xRatio: 0.5, yRatio: 0.5 });
+    expect(resolveStageDragCoords(stageFree, flushBounds)).toEqual({ left: 173, top: 231 });
+    expect(nudgeStageDragAnchor(stageFree, 'left')).toEqual({
+      mode: 'free',
+      edge: 'left',
+      xRatio: 0.4,
+      yRatio: 0.5,
+    });
   });
 });

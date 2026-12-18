@@ -35,11 +35,8 @@ import type {
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import {
-  type CustomViewRenderMeta,
   type CustomViewScriptRuntimeEnv,
   CustomViewSurface,
-  type CustomViewTriggerState,
-  CustomViewTriggerSurface,
   type WorkScriptActionCall,
   type WorkScriptActionCallResult,
 } from './CustomViewSurface.js';
@@ -247,12 +244,9 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
   const [dragPreview, setDragPreview] = useState<DragPreview | null>(null);
   const [snapping, setSnapping] = useState(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
-  const [triggerStates, setTriggerStates] = useState<Record<string, CustomViewTriggerState>>({});
-  const [panelRenderMeta, setPanelRenderMeta] = useState<CustomViewRenderMeta>({
-    hasCloseDockControl: false,
-  });
 
   const autoOpenedChatRef = useRef<string | null>(null);
+  const prevInteractiveRef = useRef(interactive);
   const anchoredGroupRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragSession | null>(null);
   const suppressClickUntilRef = useRef<number>(0);
@@ -306,10 +300,15 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
   }, [chatId, dockViews]);
 
   useEffect(() => {
-    if (!openTag) {
-      setPanelRenderMeta({ hasCloseDockControl: false });
-      return;
+    const wasInteractive = prevInteractiveRef.current;
+    prevInteractiveRef.current = interactive;
+    if (wasInteractive && !interactive) {
+      setOpenTag(null);
     }
+  }, [interactive]);
+
+  useEffect(() => {
+    if (!openTag) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpenTag(null);
     };
@@ -402,14 +401,6 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
   const handleResetAnchor = useCallback(() => {
     commitAnchor(null, '버튼 위치를 기본값으로 되돌렸어요.', false);
   }, [commitAnchor]);
-
-  const handleTriggerStateChange = useCallback((tag: string, state: CustomViewTriggerState) => {
-    setTriggerStates((prev) => {
-      const cur = prev[tag];
-      if (cur && cur.ready === state.ready && cur.handlesBadge === state.handlesBadge) return prev;
-      return { ...prev, [tag]: state };
-    });
-  }, []);
 
   const handleFabPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLButtonElement>, groupKey: string, label: string) => {
@@ -574,21 +565,14 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
     const isOpen = openTag === view.tag;
     const label = view.dock?.label || view.title || view.tag;
     const badge = formatDockBadge(workState, view.dock?.badgeStateKey);
-    const wantsCustomTrigger = Boolean(
-      view.dock?.customTrigger && scriptRuntime?.bundle?.modules.length
-    );
-    const triggerState = triggerStates[view.tag];
-    const customReady = wantsCustomTrigger && Boolean(triggerState?.ready);
-    const showHostBadge = Boolean(badge && !(customReady && triggerState?.handlesBadge));
     const isDraggingThis = dragPreview?.groupKey === groupKey;
 
     return (
       <button
         key={view.tag}
         type="button"
-        className={`work-dock-fab${customReady ? ' is-custom-trigger' : ''}`}
+        className="work-dock-fab"
         data-active={isOpen ? 'true' : 'false'}
-        data-custom-trigger={customReady ? 'true' : 'false'}
         data-dragging={isDraggingThis ? 'true' : 'false'}
         data-work-dock-fab={view.tag}
         data-testid={`work-dock-fab-${view.tag}`}
@@ -607,31 +591,9 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
           setOpenTag((prev) => (prev === view.tag ? null : view.tag));
         }}
       >
-        {wantsCustomTrigger && (
-          <span className="work-dock-custom-trigger-slot" hidden={!customReady}>
-            <CustomViewTriggerSurface
-              view={view}
-              workViewCss={workViewCss}
-              workControls={workControls}
-              workState={workState}
-              viewMeta={viewMeta}
-              scriptRuntime={scriptRuntime}
-              imageAliases={imageAliases}
-              disableBotAssets={disableBotAssets}
-              chatId={chatId}
-              onTriggerStateChange={(state) => handleTriggerStateChange(view.tag, state)}
-            />
-          </span>
-        )}
-        {!customReady ? (
-          <>
-            <span className="work-dock-fab-icon">{renderDockIcon(view.dock?.icon)}</span>
-            <span className="work-dock-fab-label">{label}</span>
-          </>
-        ) : (
-          <span className="work-dock-sr-only">{label}</span>
-        )}
-        {showHostBadge && <span className="work-dock-fab-badge">{badge}</span>}
+        <span className="work-dock-fab-icon">{renderDockIcon(view.dock?.icon)}</span>
+        <span className="work-dock-fab-label">{label}</span>
+        {badge && <span className="work-dock-fab-badge">{badge}</span>}
       </button>
     );
   };
@@ -714,8 +676,6 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
   const activeTitle = activeView
     ? activeView.dock?.label || activeView.title || activeView.tag
     : '';
-  const isFrameless = Boolean(activeView?.dock?.chrome === 'frameless' && dockViews.length === 1);
-  const showFloatingFramelessClose = isFrameless && !panelRenderMeta.hasCloseDockControl;
 
   const surfaceBody =
     activeView && activeOccurrence ? (
@@ -736,7 +696,6 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
         onOpenDirectingPanel={onOpenDirectingPanel}
         readComposerDraft={readComposerDraft}
         onApplyComposerPrefill={onApplyComposerPrefill}
-        onRenderMeta={setPanelRenderMeta}
       />
     ) : null;
 
@@ -765,53 +724,35 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
 
       {activeView && activePresentation === 'drawer' && (
         <>
-          <div className="work-dock-backdrop" aria-hidden="true" onClick={() => setOpenTag(null)} />
+          <div
+            className="work-dock-backdrop"
+            data-presentation="drawer"
+            aria-hidden="true"
+            onClick={() => setOpenTag(null)}
+          />
           <aside
-            className={`work-dock-drawer${isFrameless ? ' is-frameless' : ''}`}
+            className="work-dock-drawer"
             data-position={activeCorner}
             data-edge={activeEdge}
-            data-chrome={isFrameless ? 'frameless' : 'default'}
             data-work-dock-panel={activeView.tag}
             data-testid={`work-dock-panel-${activeView.tag}`}
             aria-label={activeTitle}
           >
             {isCompact && <div className="work-dock-sheet-handle" aria-hidden="true" />}
-            {!isFrameless && (
-              <header className="work-dock-header">
-                <h2 className="work-dock-title">{activeTitle}</h2>
-                <div className="work-dock-header-actions">
-                  {userAnchor && (
-                    <IconButton
-                      icon={RotateCcw}
-                      label="버튼 위치 초기화"
-                      size={14}
-                      onClick={handleResetAnchor}
-                    />
-                  )}
-                  <IconButton icon={X} label="닫기" size={16} onClick={() => setOpenTag(null)} />
-                </div>
-              </header>
-            )}
-            {showFloatingFramelessClose && (
-              <div className="work-dock-floating-controls">
+            <header className="work-dock-header">
+              <h2 className="work-dock-title">{activeTitle}</h2>
+              <div className="work-dock-header-actions">
                 {userAnchor && (
                   <IconButton
                     icon={RotateCcw}
                     label="버튼 위치 초기화"
                     size={14}
-                    className="work-dock-floating-btn"
                     onClick={handleResetAnchor}
                   />
                 )}
-                <IconButton
-                  icon={X}
-                  label="닫기"
-                  size={16}
-                  className="work-dock-floating-btn"
-                  onClick={() => setOpenTag(null)}
-                />
+                <IconButton icon={X} label="닫기" size={16} onClick={() => setOpenTag(null)} />
               </div>
-            )}
+            </header>
             {dockViews.length > 1 && (
               <nav className="work-dock-tabs" aria-label="작품 독 패널 목록">
                 {dockViews.map((v) => {
@@ -836,17 +777,23 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
       )}
 
       {activeView && activePresentation === 'popover' && (
-        <aside
-          className={`work-dock-popover${isFrameless ? ' is-frameless' : ''}`}
-          data-position={activeCorner}
-          data-edge={activeEdge}
-          data-vertical={activeVertical}
-          data-chrome={isFrameless ? 'frameless' : 'default'}
-          data-work-dock-panel={activeView.tag}
-          data-testid={`work-dock-panel-${activeView.tag}`}
-          aria-label={activeTitle}
-        >
-          {!isFrameless && (
+        <>
+          <div
+            className="work-dock-backdrop"
+            data-presentation="popover"
+            aria-hidden="true"
+            onClick={() => setOpenTag(null)}
+          />
+          <aside
+            className="work-dock-popover"
+            data-position={activeCorner}
+            data-edge={activeEdge}
+            data-vertical={activeVertical}
+            data-work-dock-panel={activeView.tag}
+            data-testid={`work-dock-panel-${activeView.tag}`}
+            aria-label={activeTitle}
+          >
+            {isCompact && <div className="work-dock-sheet-handle" aria-hidden="true" />}
             <header className="work-dock-header">
               <h2 className="work-dock-title">{activeTitle}</h2>
               <div className="work-dock-header-actions">
@@ -861,29 +808,9 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
                 <IconButton icon={X} label="닫기" size={16} onClick={() => setOpenTag(null)} />
               </div>
             </header>
-          )}
-          {showFloatingFramelessClose && (
-            <div className="work-dock-floating-controls">
-              {userAnchor && (
-                <IconButton
-                  icon={RotateCcw}
-                  label="버튼 위치 초기화"
-                  size={14}
-                  className="work-dock-floating-btn"
-                  onClick={handleResetAnchor}
-                />
-              )}
-              <IconButton
-                icon={X}
-                label="닫기"
-                size={16}
-                className="work-dock-floating-btn"
-                onClick={() => setOpenTag(null)}
-              />
-            </div>
-          )}
-          <div className="work-dock-body">{surfaceBody}</div>
-        </aside>
+            <div className="work-dock-body">{surfaceBody}</div>
+          </aside>
+        </>
       )}
     </>
   );
