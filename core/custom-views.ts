@@ -11,8 +11,19 @@ export type CustomViewPlacement = (typeof CUSTOM_VIEW_PLACEMENTS)[number];
 export const CUSTOM_VIEW_DOCK_PRESENTATIONS = ['drawer', 'popover', 'modal'] as const;
 export type CustomViewDockPresentation = (typeof CUSTOM_VIEW_DOCK_PRESENTATIONS)[number];
 
-export const CUSTOM_VIEW_DOCK_POSITIONS = ['bottom-right', 'bottom-left', 'top-right'] as const;
+export const CUSTOM_VIEW_DOCK_CORNER_POSITIONS = [
+  'bottom-right',
+  'bottom-left',
+  'top-right',
+  'top-left',
+] as const;
+export type CustomViewDockCornerPosition = (typeof CUSTOM_VIEW_DOCK_CORNER_POSITIONS)[number];
+
+export const CUSTOM_VIEW_DOCK_POSITIONS = ['auto', ...CUSTOM_VIEW_DOCK_CORNER_POSITIONS] as const;
 export type CustomViewDockPosition = (typeof CUSTOM_VIEW_DOCK_POSITIONS)[number];
+
+export const CUSTOM_VIEW_DOCK_CHROME_MODES = ['default', 'frameless'] as const;
+export type CustomViewDockChromeMode = (typeof CUSTOM_VIEW_DOCK_CHROME_MODES)[number];
 
 export type NativeCustomViewDockConfig = {
   label?: string;
@@ -20,6 +31,9 @@ export type NativeCustomViewDockConfig = {
   badgeStateKey?: string;
   presentation?: CustomViewDockPresentation;
   position?: CustomViewDockPosition;
+  mobilePosition?: CustomViewDockCornerPosition;
+  chrome?: CustomViewDockChromeMode;
+  customTrigger?: boolean;
   order?: number;
   defaultOpen?: boolean;
 };
@@ -160,6 +174,9 @@ export function validateNativeCustomViews(value: unknown): NativeCustomViewDefin
         'badgeStateKey',
         'presentation',
         'position',
+        'mobilePosition',
+        'chrome',
+        'customTrigger',
         'order',
         'defaultOpen',
       ];
@@ -206,6 +223,30 @@ export function validateNativeCustomViews(value: unknown): NativeCustomViewDefin
           failView('NATIVE_WORK_VIEW_DOCK_POSITION');
         }
         dock.position = d.position as CustomViewDockPosition;
+      }
+      if (d.mobilePosition !== undefined) {
+        if (
+          typeof d.mobilePosition !== 'string' ||
+          !(CUSTOM_VIEW_DOCK_CORNER_POSITIONS as readonly string[]).includes(d.mobilePosition)
+        ) {
+          failView('NATIVE_WORK_VIEW_DOCK_MOBILE_POSITION');
+        }
+        dock.mobilePosition = d.mobilePosition as CustomViewDockCornerPosition;
+      }
+      if (d.chrome !== undefined) {
+        if (
+          typeof d.chrome !== 'string' ||
+          !(CUSTOM_VIEW_DOCK_CHROME_MODES as readonly string[]).includes(d.chrome)
+        ) {
+          failView('NATIVE_WORK_VIEW_DOCK_CHROME');
+        }
+        dock.chrome = d.chrome as CustomViewDockChromeMode;
+      }
+      if (d.customTrigger !== undefined) {
+        if (typeof d.customTrigger !== 'boolean') {
+          failView('NATIVE_WORK_VIEW_DOCK_CUSTOM_TRIGGER');
+        }
+        dock.customTrigger = d.customTrigger;
       }
       if (d.order !== undefined) {
         if (

@@ -769,6 +769,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
             imageAliases={effectiveBotAssetsEnabled ? s.detail.reader.imageAliases : undefined}
             disableBotAssets={!effectiveBotAssetsEnabled}
             interactive={!storyUiRunActive}
+            compact={compact}
             onRunScriptAction={onRunWorkScriptAction}
             onOpenDirectingPanel={onOpenDirectingPanel}
             readComposerDraft={readComposerDraft}

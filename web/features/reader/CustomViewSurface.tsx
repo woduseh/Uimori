@@ -12,6 +12,7 @@ import {
 } from '../../../core/custom-views.js';
 import { sanitizeInlineCssDeclarations, sanitizeWorkCss } from '../../../core/package-media.js';
 import type {
+  CustomViewRenderSurface,
   ReaderWorkScriptBundle,
   ScriptRenderViewPayload,
   WorkScriptAudioSummary,
@@ -56,6 +57,53 @@ export type CustomViewScriptRuntimeEnv = {
   entities?: readonly WorkScriptEntitySummary[];
   openings?: readonly WorkScriptOpeningSummary[];
 };
+
+export type CustomViewRenderMeta = {
+  hasCloseDockControl: boolean;
+};
+
+export type CustomViewTriggerState = {
+  ready: boolean;
+  handlesBadge: boolean;
+};
+
+const TRIGGER_SHADOW_RESET_CSS = `
+:host {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: 100%;
+  color: var(--_cv-ink);
+  font-family: inherit;
+  line-height: 1.25;
+  --_cv-paper: var(--paper, var(--panel, #faf8f4));
+  --_cv-surface: var(--surface, #efeae0);
+  --_cv-ink: var(--ink, var(--text, #1e222d));
+  --_cv-muted: var(--muted, #585960);
+  --_cv-border: var(--border, var(--line, #d5cec2));
+  --_cv-accent: var(--accent, #273046);
+  --_cv-accent-ink: var(--accent-ink, #fbf3e4);
+}
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+[data-cv-trigger-root] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  max-height: 100%;
+}
+img, svg {
+  display: block;
+  max-width: 100%;
+}
+a, button, input, select, textarea {
+  pointer-events: none;
+}
+`;
 
 const BASE_SHADOW_RESET_CSS = `
 :host {
@@ -410,6 +458,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
   onApplyComposerPrefill,
   onRequestPrefillConfirm,
   onActionNotice,
+  onRenderMeta,
 }: {
   view: NativeCustomViewDefinition;
   html: string;
@@ -426,6 +475,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
   onRequestPrefillConfirm?: (text: string) => void;
   onActionNotice?: (notice: string | null) => void;
+  onRenderMeta?: (meta: CustomViewRenderMeta) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const contentRootRef = useRef<HTMLDivElement | null>(null);
@@ -858,11 +908,17 @@ const ShadowHostBody = memo(function ShadowHostBody({
     }
   }, [sanitizedWorkViewCss, sanitizedOwnCss, sanitizedScriptCss]);
 
+  const onRenderMetaRef = useRef(onRenderMeta);
+  onRenderMetaRef.current = onRenderMeta;
+
   useEffect(() => {
     const root = contentRootRef.current;
     if (!root) return;
     mountSanitizedShadowFragment(root, html, disableBotAssets);
     applyShadowUiState(root, activeTabsRef.current, openModalsRef.current);
+    onRenderMetaRef.current?.({
+      hasCloseDockControl: Boolean(root.querySelector('[data-ui-close-dock]')),
+    });
   }, [html, disableBotAssets]);
 
   const placement = view.placement ?? 'block';
@@ -883,6 +939,269 @@ const EMPTY_ENTITIES: readonly WorkScriptEntitySummary[] = [];
 const EMPTY_OPENINGS: readonly WorkScriptOpeningSummary[] = [];
 const EMPTY_AUDIO: WorkScriptAudioSummary = { tracks: [], themes: {} };
 
+function buildScriptRenderPayload(params: {
+  view: NativeCustomViewDefinition;
+  surface: CustomViewRenderSurface;
+  attrs: Record<string, string>;
+  slots: Record<string, string>;
+  workState?: Record<string, unknown> | null;
+  workControls?: Record<string, unknown> | null;
+  viewMeta?: CustomViewMetaContext;
+  scriptRuntime?: CustomViewScriptRuntimeEnv;
+  imageAliases?: Readonly<Record<string, string | null | undefined>>;
+  disableBotAssets: boolean;
+  chatId?: string;
+}): ScriptRenderViewPayload | null {
+  const { scriptRuntime, disableBotAssets, imageAliases, view, viewMeta, chatId } = params;
+  if (!scriptRuntime?.bundle?.modules.length) return null;
+  const cleanAliases: Record<string, string> = {};
+  if (!disableBotAssets && imageAliases) {
+    for (const [k, v] of Object.entries(imageAliases)) {
+      if (typeof v === 'string') cleanAliases[k] = v;
+    }
+  }
+  const openings = scriptRuntime.openings ?? EMPTY_OPENINGS;
+  return {
+    tag: view.tag,
+    placement: view.placement ?? 'block',
+    surface: params.surface,
+    props: resolveCustomViewProps(view, params.attrs),
+    slots: { ...params.slots },
+    state: params.workState ?? {},
+    controls: params.workControls ?? {},
+    meta: {
+      ...(chatId ? { chatId } : {}),
+      canChangeOpening: Boolean(viewMeta?.canChangeOpening),
+      openingId: viewMeta?.openingId ?? null,
+      openingTitle: viewMeta?.openingTitle ?? null,
+      userName: viewMeta?.userName || 'User',
+      sceneCount: viewMeta?.sceneCount ?? 0,
+      turnNumber: viewMeta?.turnNumber ?? 0,
+      bgm: viewMeta?.bgm ?? null,
+      openings: [...openings],
+    },
+    work: {
+      id: scriptRuntime.workId,
+      title: scriptRuntime.workTitle,
+      openingIds: openings.map((o) => o.id),
+      openings: [...openings],
+    },
+    imageAliases: cleanAliases,
+    images: disableBotAssets ? [] : [...(scriptRuntime.images ?? EMPTY_IMAGES)],
+    audio: scriptRuntime.audio ?? EMPTY_AUDIO,
+    entities: [...(scriptRuntime.entities ?? EMPTY_ENTITIES)],
+  };
+}
+
+export const CustomViewTriggerSurface = memo(function CustomViewTriggerSurface({
+  view,
+  workViewCss,
+  workControls,
+  workState,
+  viewMeta,
+  scriptRuntime,
+  imageAliases,
+  disableBotAssets = false,
+  chatId,
+  onTriggerStateChange,
+}: {
+  view: NativeCustomViewDefinition;
+  workViewCss?: string;
+  workControls?: Record<string, unknown> | null;
+  workState?: Record<string, unknown> | null;
+  viewMeta?: CustomViewMetaContext;
+  scriptRuntime?: CustomViewScriptRuntimeEnv;
+  imageAliases?: Readonly<Record<string, string | null | undefined>>;
+  disableBotAssets?: boolean;
+  chatId?: string;
+  onTriggerStateChange?: (state: CustomViewTriggerState) => void;
+}) {
+  const hostRef = useRef<HTMLSpanElement>(null);
+  const contentRootRef = useRef<HTMLSpanElement | null>(null);
+  const fallbackStyleRef = useRef<HTMLStyleElement | null>(null);
+  const onStateRef = useRef(onTriggerStateChange);
+  onStateRef.current = onTriggerStateChange;
+
+  const hasScriptBundle = Boolean(scriptRuntime?.bundle?.modules.length);
+
+  const scriptPayload = useMemo(
+    () =>
+      buildScriptRenderPayload({
+        view,
+        surface: 'trigger',
+        attrs: {},
+        slots: {},
+        workState,
+        workControls,
+        viewMeta,
+        scriptRuntime,
+        imageAliases,
+        disableBotAssets,
+        chatId,
+      }),
+    [view, workState, workControls, viewMeta, scriptRuntime, imageAliases, disableBotAssets, chatId]
+  );
+
+  const cacheKey = useMemo(
+    () =>
+      scriptPayload && scriptRuntime?.bundle
+        ? buildRenderViewCacheKey(scriptRuntime.bundle.digest, scriptPayload, disableBotAssets)
+        : null,
+    [scriptPayload, scriptRuntime?.bundle, disableBotAssets]
+  );
+
+  const renderScope = `${chatId ?? ''}:${view.tag}:trigger`;
+
+  const [workerRender, setWorkerRender] = useState<{
+    key: string;
+    scope: string;
+    html: string | null;
+    css?: string;
+  } | null>(() => {
+    if (!cacheKey) return null;
+    const hit = readCachedWorkViewRender(cacheKey);
+    if (!hit || !hit.ok) return null;
+    return {
+      key: cacheKey,
+      scope: renderScope,
+      html: hit.html,
+      ...(hit.css ? { css: hit.css } : {}),
+    };
+  });
+
+  useEffect(() => {
+    if (!hasScriptBundle || !scriptRuntime?.bundle || !scriptPayload || !cacheKey) {
+      onStateRef.current?.({ ready: false, handlesBadge: false });
+      return;
+    }
+    const hit = readCachedWorkViewRender(cacheKey);
+    if (hit && hit.ok) {
+      setWorkerRender({
+        key: cacheKey,
+        scope: renderScope,
+        html: hit.html,
+        ...(hit.css ? { css: hit.css } : {}),
+      });
+      return;
+    }
+    let cancelled = false;
+    void renderWorkViewInWorker({
+      bundle: scriptRuntime.bundle,
+      payload: scriptPayload,
+      disableBotAssets,
+      cacheKey,
+    }).then((res) => {
+      if (cancelled) return;
+      if (res.ok) {
+        setWorkerRender({
+          key: cacheKey,
+          scope: renderScope,
+          html: res.html,
+          ...(res.css ? { css: res.css } : {}),
+        });
+      } else {
+        setWorkerRender({ key: cacheKey, scope: renderScope, html: null });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    hasScriptBundle,
+    scriptRuntime?.bundle,
+    scriptPayload,
+    cacheKey,
+    disableBotAssets,
+    renderScope,
+  ]);
+
+  const activeWorkerRender =
+    hasScriptBundle && workerRender?.scope === renderScope ? workerRender : null;
+  const renderedHtml = activeWorkerRender?.html ?? '';
+  const renderedScriptCss = activeWorkerRender?.css;
+
+  const sanitizedWorkViewCss = useMemo(
+    () => sanitizeWorkCss(workViewCss, undefined, { disableAssets: disableBotAssets }),
+    [workViewCss, disableBotAssets]
+  );
+  const sanitizedOwnCss = useMemo(
+    () => sanitizeWorkCss(view.css, undefined, { disableAssets: disableBotAssets }),
+    [view.css, disableBotAssets]
+  );
+  const sanitizedScriptCss = useMemo(
+    () => sanitizeWorkCss(renderedScriptCss, undefined, { disableAssets: disableBotAssets }),
+    [renderedScriptCss, disableBotAssets]
+  );
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+    let root = shadow.querySelector<HTMLSpanElement>('[data-cv-trigger-root]');
+    if (!root) {
+      if (!SUPPORTS_ADOPTED_SHEETS) {
+        const styleEl = document.createElement('style');
+        shadow.appendChild(styleEl);
+        fallbackStyleRef.current = styleEl;
+      }
+      root = document.createElement('span');
+      root.setAttribute('data-cv-trigger-root', view.tag);
+      shadow.appendChild(root);
+    }
+    contentRootRef.current = root;
+  }, [view.tag]);
+
+  useEffect(() => {
+    const shadow = hostRef.current?.shadowRoot;
+    if (!shadow) return;
+    if (SUPPORTS_ADOPTED_SHEETS) {
+      const sheets: CSSStyleSheet[] = [];
+      const base = getConstructableSheet(TRIGGER_SHADOW_RESET_CSS);
+      if (base) sheets.push(base);
+      if (sanitizedWorkViewCss) {
+        const workSheet = getConstructableSheet(sanitizedWorkViewCss);
+        if (workSheet) sheets.push(workSheet);
+      }
+      if (sanitizedOwnCss) {
+        const ownSheet = getConstructableSheet(sanitizedOwnCss);
+        if (ownSheet) sheets.push(ownSheet);
+      }
+      if (sanitizedScriptCss) {
+        const dynSheet = getConstructableSheet(sanitizedScriptCss);
+        if (dynSheet) sheets.push(dynSheet);
+      }
+      shadow.adoptedStyleSheets = sheets;
+    } else if (fallbackStyleRef.current) {
+      fallbackStyleRef.current.textContent = [
+        TRIGGER_SHADOW_RESET_CSS,
+        sanitizedWorkViewCss,
+        sanitizedOwnCss,
+        sanitizedScriptCss,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    }
+  }, [sanitizedWorkViewCss, sanitizedOwnCss, sanitizedScriptCss]);
+
+  useEffect(() => {
+    const root = contentRootRef.current;
+    if (!root) return;
+    mountSanitizedShadowFragment(root, renderedHtml, disableBotAssets);
+    const hasContent = root.childNodes.length > 0 && renderedHtml.trim().length > 0;
+    const handlesBadge = hasContent && Boolean(root.querySelector('[data-dock-badge-self]'));
+    onStateRef.current?.({ ready: hasContent, handlesBadge });
+  }, [renderedHtml, disableBotAssets]);
+
+  return (
+    <span
+      ref={hostRef}
+      className="work-dock-custom-trigger-host"
+      data-custom-view-trigger={view.tag}
+      aria-hidden="true"
+    />
+  );
+});
+
 export const CustomViewSurface = memo(function CustomViewSurface({
   view,
   occurrence,
@@ -899,6 +1218,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   onOpenDirectingPanel,
   readComposerDraft,
   onApplyComposerPrefill,
+  onRenderMeta,
 }: {
   view: NativeCustomViewDefinition;
   occurrence: ParsedCustomViewOccurrence;
@@ -917,6 +1237,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
+  onRenderMeta?: (meta: CustomViewRenderMeta) => void;
 }) {
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -924,57 +1245,34 @@ export const CustomViewSurface = memo(function CustomViewSurface({
 
   const hasScriptBundle = Boolean(scriptRuntime?.bundle?.modules.length);
 
-  const scriptPayload = useMemo<ScriptRenderViewPayload | null>(() => {
-    if (!hasScriptBundle || !scriptRuntime?.bundle) return null;
-    const cleanAliases: Record<string, string> = {};
-    if (!disableBotAssets && imageAliases) {
-      for (const [k, v] of Object.entries(imageAliases)) {
-        if (typeof v === 'string') cleanAliases[k] = v;
-      }
-    }
-    const openings = scriptRuntime.openings ?? EMPTY_OPENINGS;
-    return {
-      tag: view.tag,
-      placement: view.placement ?? 'block',
-      props: resolveCustomViewProps(view, occurrence.attrs),
-      slots: { ...occurrence.slots },
-      state: workState ?? {},
-      controls: workControls ?? {},
-      meta: {
-        ...(chatId ? { chatId } : {}),
-        canChangeOpening: Boolean(viewMeta?.canChangeOpening),
-        openingId: viewMeta?.openingId ?? null,
-        openingTitle: viewMeta?.openingTitle ?? null,
-        userName: viewMeta?.userName || 'User',
-        sceneCount: viewMeta?.sceneCount ?? 0,
-        turnNumber: viewMeta?.turnNumber ?? 0,
-        bgm: viewMeta?.bgm ?? null,
-        openings: [...openings],
-      },
-      work: {
-        id: scriptRuntime.workId,
-        title: scriptRuntime.workTitle,
-        openingIds: openings.map((o) => o.id),
-        openings: [...openings],
-      },
-      imageAliases: cleanAliases,
-      images: disableBotAssets ? [] : [...(scriptRuntime.images ?? EMPTY_IMAGES)],
-      audio: scriptRuntime.audio ?? EMPTY_AUDIO,
-      entities: [...(scriptRuntime.entities ?? EMPTY_ENTITIES)],
-    };
-  }, [
-    hasScriptBundle,
-    scriptRuntime,
-    disableBotAssets,
-    imageAliases,
-    view,
-    occurrence.attrs,
-    occurrence.slots,
-    workState,
-    workControls,
-    chatId,
-    viewMeta,
-  ]);
+  const scriptPayload = useMemo<ScriptRenderViewPayload | null>(
+    () =>
+      buildScriptRenderPayload({
+        view,
+        surface: 'panel',
+        attrs: occurrence.attrs,
+        slots: occurrence.slots,
+        workState,
+        workControls,
+        viewMeta,
+        scriptRuntime,
+        imageAliases,
+        disableBotAssets,
+        chatId,
+      }),
+    [
+      scriptRuntime,
+      disableBotAssets,
+      imageAliases,
+      view,
+      occurrence.attrs,
+      occurrence.slots,
+      workState,
+      workControls,
+      chatId,
+      viewMeta,
+    ]
+  );
 
   const cacheKey = useMemo(
     () =>
@@ -1179,6 +1477,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
         onApplyComposerPrefill={onApplyComposerPrefill}
         onRequestPrefillConfirm={setPendingPrefill}
         onActionNotice={setNotice}
+        onRenderMeta={onRenderMeta}
       />
       {renderPrefillConfirm()}
       {effectiveNotice && (
