@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, original-work references, scene illustrations, and portable/full backups.
 
-> **Current version `v0.63.0` · DB schema 29**
+> **Current version `v0.63.1` · DB schema 29**
 >
-> **Native custom views (`<ui:tag>`), embedded media & 0-LLM actions · writer auto-writeback, invariant prefix cache & 450K budget · DAG single-branch state · full MCP/ACP asset pipeline**: renders short semantic tags inside isolated Shadow DOM surfaces (`CustomViewSurface`), bundles scoped work CSS, custom webfonts, and BGM/SFX audio inside `.uimori` `v6` archives, and updates `workControls`/branch `workState`/dice/BGM with zero LLM calls (`data-ui-*` / `uimori.state`); adds writer-model narrative auto-writeback (`story.submit` / `<narrative_writeback>`) with 1-click Undo, session-invariant tool schemas for prefix-cache stability, BM25-ranked `story.search`, and a balanced 450,000-token default budget for 1M models; unifies scene-tree (`source_id`) branch state in `scene_checkpoints` with first-class `story_edit` DAG manuscript tools; and opens headless MCP/ACP work/theme asset upload, single-call Work+Graph+Views creation, `$0` `narrative_eyes` inspection, and 18 read-only `db_query` author views (automatic lossless SQLite schema `28 → 29` migration). See the [v0.63.0 release notes](docs/releases/v0.63.0.md) and [update guide](docs/UPDATES.md).
+> **Hardening patch · corrupt scene-checkpoint guards · immutable `entity.id` outfit persistence · 2-query CTE ancestry resolution · named resource checkpoints · `$0` preview prefix-cache diff** (building on `v0.63.0`'s native custom views, embedded CSS/webfonts/audio, 0-LLM actions, writer auto-writeback, invariant prefix cache, 450K budget, DAG branch state, and open MCP/ACP asset pipeline). Fails closed on corrupt checkpoint writes while surfacing diagnostics on read-only paths, preserves outfits across entity slug renames, replaces scene-tree ancestry N+1 loops with batched CTE queries, adds schema-free `resource_save(action: "checkpoint")` rollback snapshots, and wires `$0` `prefixDiff` into request preview and `chat_manage(preview)` (DB schema stays at `29`, zero migration). See the [v0.63.1 release notes](docs/releases/v0.63.1.md) and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.63.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.63.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.63.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.63.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
