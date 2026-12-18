@@ -9,7 +9,7 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 원작 참고, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.65.2` · DB 스키마 29**
+> **현재 버전 `v0.65.3` · DB 스키마 29**
 >
 > **네이티브 작품 상시 스테이지 레이어(`placement: "stage"`) 패치 · 폼 제출/클리핑 수정** 릴리스예요(`v0.65.0` 기반). `<form data-ui-script>`가 내부 입력·버튼 클릭 시 오작동하지 않고 `submit` 전담으로 동작하도록 고치고, `.work-stage-layer`에 `overflow: clip`을 적용해 일반 플로팅 요소가 입력창·툴바 클릭을 가로채지 못하게 보강했어요. 의도적 `closedby="none"`/`"closerequest"` 모달을 바깥 클릭 닫기에서도 존중하고, 보조 LLM(`ctx.askAux`) 문서와 스튜디오 안내 문구를 실제 동작(채팅별 상속/허용/차단)에 맞췄어요(DB 스키마 `29` 유지, 마이그레이션 불필요). [v0.65.1 릴리스 노트](docs/releases/v0.65.1.md) · [업데이트 안내](docs/UPDATES.md)
 
@@ -17,11 +17,11 @@
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.65.2` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.65.3` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.65.2 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.65.3 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
