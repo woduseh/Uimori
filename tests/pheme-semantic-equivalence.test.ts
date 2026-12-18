@@ -39,7 +39,7 @@ import { buildPrefixFingerprint, diffPrefixFingerprints } from '../core/prefix-f
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { buildMainInput, resolveWriterImagePlacement } from '../core/provider.js';
 import { NATIVE_HOST_CONTEXT_ID } from '../core/provider-messages.js';
-import { isSemanticProviderPrompt } from '../core/provider-prompt.js';
+import { isSemanticProviderPrompt, semanticLayoutOfPrompt } from '../core/provider-prompt.js';
 import type { RisuContent } from '../core/risu-content.js';
 import {
   PROMPT_COMPILER_VERSION,
@@ -2047,6 +2047,82 @@ describe('Suite 10: Context Parts & Request Preview Observability', () => {
       150
     );
     expect(zonesWith.workingMemory).toBeGreaterThan(0);
+  });
+
+  test('mainContextParts buckets narrative-frame into lore, work-script-context into appInstructions, and work-controls into prompt instead of other', async () => {
+    const baseSnap = await prepareNativeRisuRun(buildTestSnapshot({}));
+    const baseBuilt = buildMainProviderRequest(compileSnapshotPrompt(baseSnap));
+    const baseParts = mainContextParts(baseBuilt.snapshot, baseBuilt.request, 50_000)!;
+
+    const frameText = '## 현재 장면의 인물\n### 센카와 치히로 (함께 있음)\n'.repeat(30);
+    const scriptText = 'Office stamina counter: 12 / Evening shift active.\n'.repeat(25);
+    const controlsText = 'time_slot: evening\nbackstage_pace: cozy\n'.repeat(25);
+    const enrichedRequest = structuredClone(baseBuilt.request);
+    const layout = semanticLayoutOfPrompt(enrichedRequest.prompt)!;
+    enrichedRequest.prompt!.messages.push(
+      {
+        id: 'semantic.turn.narrative-frame',
+        role: 'user',
+        content: [{ type: 'text', text: frameText }],
+        completion: 'complete',
+        provenance: { blockId: 'semantic.turn.narrative-frame', origin: 'prompt' },
+      },
+      {
+        id: 'semantic.turn.script-context',
+        role: 'user',
+        content: [{ type: 'text', text: scriptText }],
+        completion: 'complete',
+        provenance: { blockId: 'semantic.turn.script-context', origin: 'prompt' },
+      },
+      {
+        id: 'semantic.turn.work-controls',
+        role: 'user',
+        content: [{ type: 'text', text: controlsText }],
+        completion: 'complete',
+        provenance: { blockId: 'semantic.turn.work-controls', origin: 'prompt' },
+      }
+    );
+    layout.blocks['semantic.turn.narrative-frame'] = {
+      zone: 'turnFrame',
+      authority: 'reference',
+      stability: 'volatile',
+      category: 'turn-context',
+      provenance: {
+        blockId: 'semantic.turn.narrative-frame',
+        origin: 'prompt',
+        sourceKind: 'narrative-frame',
+      },
+    };
+    layout.blocks['semantic.turn.script-context'] = {
+      zone: 'turnFrame',
+      authority: 'reference',
+      stability: 'volatile',
+      category: 'turn-context',
+      provenance: {
+        blockId: 'semantic.turn.script-context',
+        origin: 'prompt',
+        sourceKind: 'work-script-context',
+      },
+    };
+    layout.blocks['semantic.turn.work-controls'] = {
+      zone: 'turnFrame',
+      authority: 'reference',
+      stability: 'volatile',
+      category: 'turn-context',
+      provenance: {
+        blockId: 'semantic.turn.work-controls',
+        origin: 'prompt',
+        sourceKind: 'work-controls',
+      },
+    };
+
+    const enrichedParts = mainContextParts(baseBuilt.snapshot, enrichedRequest, 50_000)!;
+    expect((enrichedParts.lore ?? 0) - (baseParts.lore ?? 0)).toBeGreaterThan(200);
+    expect((enrichedParts.appInstructions ?? 0) - (baseParts.appInstructions ?? 0)).toBeGreaterThan(
+      150
+    );
+    expect((enrichedParts.prompt ?? 0) - (baseParts.prompt ?? 0)).toBeGreaterThan(150);
+    expect(enrichedParts.other ?? 0).toBeLessThan(baseParts.other ?? 50_000);
   });
 
   test('previewNextRequest populates preview.semantic on builtin Phēmē chat and omits it on modified legacy preset chat', async () => {

@@ -11,7 +11,12 @@ import {
 } from '../core/context-budget.js';
 import { defaultCreativePolicy } from '../core/creative-policy.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
-import { buildCanonEntityIndex, MAX_CANON_ENTITY_INDEX_TOKENS } from '../core/entity-projection.js';
+import {
+  buildCanonEntityIndex,
+  MAX_CANON_ENTITY_INDEX_TOKENS,
+  MAX_CANON_INDEX_ALIASES,
+  selectCanonIndexAliases,
+} from '../core/entity-projection.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
 import { executeTool } from '../core/provider.js';
@@ -125,7 +130,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
       format: NATIVE_WORK_FORMAT,
       work: createEmptyNativeWork(),
     });
-    const characters = [];
+    const characters: ReturnType<typeof createEntity>['entity'][] = [];
     for (let i = 1; i <= 40; i++) {
       const ent = createEntity(store, bot.id, {
         slug: `char_${String(i).padStart(2, '0')}`,
@@ -153,10 +158,52 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
     );
     const index = buildCanonEntityIndex(vis);
     expect(index.indexedEntityIds).toHaveLength(40);
-    // All 40 characters keep 100% of their 70+ char summaries without premature 48/60-char clipping!
+    // All 40 characters keep 100% of their 70+ char summaries without premature 48/60-char clipping,
+    // while <entity_index> caps rendered aliases to at most 1 representative non-duplicate alias.
     expect(index.fullySummarizedIds).toHaveLength(40);
-    expect(index.markdown).toContain('별칭C_40');
+    expect(MAX_CANON_INDEX_ALIASES).toBe(1);
+    expect(index.markdown).toContain('별칭A_40');
+    expect(index.markdown).not.toContain('별칭B_40');
+    expect(index.markdown).not.toContain('별칭C_40');
     expect(index.markdown).toContain('온전히 유지됩니다.');
+
+    // selectCanonIndexAliases skips duplicates embedded in name, prefers cross-script alias, and caps at 1
+    expect(
+      selectCanonIndexAliases('시마무라 우즈키', [
+        '우즈키',
+        'Shimamura Uzuki',
+        '島村卯月',
+        '시마무',
+      ])
+    ).toEqual(['Shimamura Uzuki']);
+    expect(
+      selectCanonIndexAliases('S.C.H.A.L.E (샬레)', ['샬레', 'S.C.H.A.L.E', 'SCHALE'])
+    ).toEqual([]);
+    expect(
+      selectCanonIndexAliases('General Student Council (총학생회)', [
+        '총학생회',
+        '連邦生徒会',
+        'GSC',
+      ])
+    ).toEqual(['GSC']);
+    expect(
+      selectCanonIndexAliases('Hakurei Reimu (하쿠레이 레이무)', [
+        '하쿠레이 레이무',
+        'Hakurei Reimu',
+        '博麗霊夢',
+      ])
+    ).toEqual(['博麗霊夢']);
+    expect(
+      selectCanonIndexAliases('Senkawa Chihiro', ['Chihiro', '센카와 치히로', '千川ちひろ'])
+    ).toEqual(['센카와 치히로']);
+
+    // Full aliases remain active for auto-casting even though <entity_index> renders only 1
+    const aliasCastResult = selectActiveCast(vis, {
+      history: [],
+      request: '별칭C_40이 창문 밖을 바라봤다.',
+      autoInfer: true,
+    });
+    expect(aliasCastResult.cast.some((c) => c.entityId === characters[39]!.id)).toBe(true);
 
     // Ensemble scene with 12 speaking/acting characters keeps all 12 in present cast (no 6-person hard drop)
     const sceneProse = characters

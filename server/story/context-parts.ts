@@ -81,6 +81,7 @@ function semanticMessagePart(message: LogicalMessage, layout: SemanticLayout): M
   if (entry.category === 'turn-context') {
     switch (entry.provenance.sourceKind) {
       case 'dynamic-lore':
+      case 'narrative-frame':
         return 'lore';
       case 'story-guide':
         return 'storyGuide';
@@ -90,10 +91,12 @@ function semanticMessagePart(message: LogicalMessage, layout: SemanticLayout): M
         return 'authorNote';
       case 'host-context-dynamic':
       case 'tool-history':
+      case 'work-script-context':
         return 'appInstructions';
       case 'reader-preference':
       case 'post-everything':
       case 'user-handoff':
+      case 'work-controls':
         return 'prompt';
       default:
         return 'other';
