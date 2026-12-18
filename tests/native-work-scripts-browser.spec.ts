@@ -1,7 +1,12 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { NATIVE_WORK_FORMAT, type Content } from '../core/product.js';
-import { DESKTOP_WIDTH } from './fixtures/browser-viewports.js';
+import {
+  DESKTOP_HEIGHT,
+  DESKTOP_WIDTH,
+  MOBILE_HEIGHT,
+  MOBILE_WIDTH,
+} from './fixtures/browser-viewports.js';
 
 async function apiJson<T>(
   request: APIRequestContext,
@@ -303,6 +308,199 @@ export function renderOpening(ctx: RenderOpeningContext) {
   await expect(studio).toContainText('onAction');
   await expect(studio).toContainText('renderView');
   await expect(studio).toContainText('renderOpening');
+
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('dock FAB clears expanding mobile composer, supports custom Shadow DOM trigger, auto position, drag edge-snap persistence, and frameless panel chrome', async ({
+  page,
+  request,
+}) => {
+  const suffix = Date.now();
+  const workTitle = `결계 인장 독 검증 ${suffix}`;
+
+  const work = createEmptyNativeWork('roleplay');
+  work.premiseMd = '환상향 결계 인장 테스트.';
+  work.worldMd = '하쿠레이 신사.';
+  work.openings = [
+    {
+      id: 'spring-shrine',
+      title: '봄 신사',
+      textMd: '벚꽃 잎이 툇마루 위로 천천히 내려앉았다.',
+    },
+  ];
+  work.views = [
+    {
+      tag: 'barrier-seal',
+      title: '결계 인장',
+      placement: 'dock',
+      dock: {
+        label: '결계 인장',
+        icon: 'compass',
+        badgeStateKey: 'unreadDispatches',
+        presentation: 'drawer',
+        position: 'auto',
+        chrome: 'frameless',
+        customTrigger: true,
+        order: 10,
+      },
+      includeInPrompt: false,
+    },
+  ];
+  work.scripts = {
+    entry: 'main.ts',
+    modules: [
+      {
+        id: 'main.ts',
+        language: 'ts',
+        source: `export function renderView(ctx: RenderViewContext) {
+  if (ctx.tag !== 'barrier-seal') return null;
+  if (ctx.surface === 'trigger') {
+    return {
+      html: '<div class="seal-orb"><svg viewBox="0 0 36 36" width="32" height="32"><circle cx="18" cy="18" r="16" fill="#b52429" stroke="#e6c67e" stroke-width="2" /></svg></div>',
+      css: '.seal-orb { width: 48px; height: 48px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: #8f191e; border: 1.5px solid #e6c67e; }',
+    };
+  }
+  return {
+    html: '<div class="seal-card"><header class="seal-head"><strong>환상향 결계 인장</strong><button type="button" class="seal-x" data-ui-close-dock="barrier-seal" aria-label="인장 닫기">×</button></header><div class="seal-body">결계가 안정되어 있습니다.</div></div>',
+    css: '.seal-card { display: grid; } .seal-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: #2b1618; color: #fffaf0; } .seal-body { padding: 14px; }',
+  };
+}`,
+      },
+    ],
+  };
+
+  await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: workTitle,
+    description: '모바일 입력창 회피, 드래그 스냅, 커스텀 트리거, 프레임리스 독 E2E',
+    work,
+  });
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  // 1. Desktop: position="auto" puts custom trigger at top-right, custom Shadow DOM SVG mounts
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await page.goto('/');
+  const form = await openWorkNewStory(page, workTitle);
+  await form.getByRole('button', { name: '채팅 만들기', exact: true }).click();
+
+  const fab = page.getByTestId('work-dock-fab-barrier-seal');
+  await expect(fab).toBeVisible({ timeout: 10_000 });
+  await expect(fab).toHaveAttribute('data-custom-trigger', 'true', { timeout: 10_000 });
+
+  const desktopPlacement = await page.evaluate(() => {
+    const group = document.querySelector<HTMLElement>('.work-dock-fab-group');
+    const stage = document.querySelector<HTMLElement>('.reader-stage');
+    const triggerHost = document.querySelector<HTMLElement>(
+      '[data-custom-view-trigger="barrier-seal"]'
+    );
+    const svgCircle = triggerHost?.shadowRoot?.querySelector('svg circle');
+    if (!group || !stage) return null;
+    const g = group.getBoundingClientRect();
+    const s = stage.getBoundingClientRect();
+    return {
+      position: group.dataset.position,
+      hasSvg: Boolean(svgCircle),
+      topOffset: g.top - s.top,
+      rightOffset: s.right - g.right,
+    };
+  });
+  expect(desktopPlacement?.position).toBe('top-right');
+  expect(desktopPlacement?.hasSvg).toBe(true);
+  expect(desktopPlacement!.topOffset).toBeGreaterThanOrEqual(8);
+  expect(desktopPlacement!.topOffset).toBeLessThan(80);
+  expect(desktopPlacement!.rightOffset).toBeGreaterThanOrEqual(8);
+
+  // Opening frameless panel hides FAB visually, omits redundant host header, and closes via internal [data-ui-close-dock]
+  await fab.click();
+  const panel = page.getByTestId('work-dock-panel-barrier-seal');
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute('data-chrome', 'frameless');
+  await expect(panel).toContainText('결계가 안정되어 있습니다.', { timeout: 10_000 });
+  await expect(panel.locator('.work-dock-header')).toHaveCount(0);
+  await expect(panel.locator('.work-dock-floating-controls')).toHaveCount(0);
+  const groupOpenAttr = await page.locator('.work-dock-fab-group').getAttribute('data-dock-open');
+  expect(groupOpenAttr).toBe('true');
+
+  // Close using work's own internal data-ui-close-dock button inside Shadow DOM
+  await panel.getByRole('button', { name: '인장 닫기' }).click();
+  await expect(panel).toBeHidden();
+
+  // 2. Mobile: position="auto" switches to bottom-right AND never overlaps growing multiline composer
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await expect(fab).toBeVisible();
+
+  const checkClearsComposer = async () => {
+    const rects = await page.evaluate(() => {
+      const fabEl = document.querySelector<HTMLElement>(
+        '[data-testid="work-dock-fab-barrier-seal"]'
+      );
+      const composerEl = document.querySelector<HTMLElement>('.composer-dock');
+      const stageEl = document.querySelector<HTMLElement>('.reader-stage');
+      if (!fabEl || !composerEl || !stageEl) return null;
+      const f = fabEl.getBoundingClientRect();
+      const c = composerEl.getBoundingClientRect();
+      const s = stageEl.getBoundingClientRect();
+      return {
+        fabBottom: f.bottom,
+        fabTop: f.top,
+        composerTop: c.top,
+        stageTop: s.top,
+        stageBottom: s.bottom,
+      };
+    });
+    expect(rects).not.toBeNull();
+    expect(rects!.fabBottom).toBeLessThanOrEqual(rects!.composerTop + 1);
+    expect(rects!.fabTop).toBeGreaterThanOrEqual(rects!.stageTop - 1);
+  };
+
+  await checkClearsComposer();
+
+  // Type 8 lines into the mobile composer to grow it significantly
+  const composerInput = page.locator('.composer textarea');
+  await composerInput.fill(
+    Array.from({ length: 8 }, (_, i) => `모바일 장문 입력 줄 테스트 ${i + 1} 가나다라마바사`).join(
+      '\n'
+    )
+  );
+  await checkClearsComposer();
+
+  // 3. Drag FAB across to the left edge -> snaps to left & persists across reload
+  const fabBox = await fab.boundingBox();
+  expect(fabBox).not.toBeNull();
+  const startX = fabBox!.x + fabBox!.width / 2;
+  const startY = fabBox!.y + fabBox!.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(48, Math.max(140, startY - 120), { steps: 10 });
+  await page.mouse.up();
+
+  // Must not open panel on drag, and must snap to left edge
+  await expect(panel).toBeHidden();
+  const snappedGroup = page.locator('.work-dock-fab-group[data-anchored="true"]');
+  await expect(snappedGroup).toHaveAttribute('data-edge', 'left');
+
+  // Reload and confirm persisted left-edge anchor still clears composer
+  await page.reload();
+  await expect(fab).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.work-dock-fab-group[data-anchored="true"]')).toHaveAttribute(
+    'data-edge',
+    'left'
+  );
+  await checkClearsComposer();
+
+  // Home key resets dragged position back to work default
+  await fab.focus();
+  await page.keyboard.press('Home');
+  await expect(page.locator('.work-dock-fab-group[data-anchored="true"]')).toHaveCount(0);
 
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);

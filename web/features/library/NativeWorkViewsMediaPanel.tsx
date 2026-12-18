@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CUSTOM_VIEW_DOCK_CHROME_MODES,
+  CUSTOM_VIEW_DOCK_CORNER_POSITIONS,
   CUSTOM_VIEW_DOCK_POSITIONS,
   CUSTOM_VIEW_DOCK_PRESENTATIONS,
   CUSTOM_VIEW_PLACEMENTS,
   CUSTOM_VIEW_PROP_TYPES,
   scanCustomViewTags,
+  type CustomViewDockChromeMode,
+  type CustomViewDockCornerPosition,
   type CustomViewDockPosition,
   type CustomViewDockPresentation,
   type CustomViewPlacement,
@@ -58,9 +62,23 @@ const DOCK_PRESENTATION_LABELS: Record<CustomViewDockPresentation, string> = {
 };
 
 const DOCK_POSITION_LABELS: Record<CustomViewDockPosition, string> = {
+  auto: '자동 (데스크톱 위, 모바일 아래)',
   'bottom-right': '오른쪽 아래',
   'bottom-left': '왼쪽 아래',
   'top-right': '오른쪽 위',
+  'top-left': '왼쪽 위',
+};
+
+const DOCK_MOBILE_POSITION_LABELS: Record<CustomViewDockCornerPosition, string> = {
+  'bottom-right': '오른쪽 아래',
+  'bottom-left': '왼쪽 아래',
+  'top-right': '오른쪽 위',
+  'top-left': '왼쪽 위',
+};
+
+const DOCK_CHROME_LABELS: Record<CustomViewDockChromeMode, string> = {
+  default: '기본 헤더',
+  frameless: '프레임 없음 (자체 헤더)',
 };
 
 const STARTER_STATUS_VIEW: NativeCustomViewDefinition = {
@@ -719,6 +737,55 @@ export function NativeWorkViewsMediaPanel({
                             </select>
                           </label>
                           <label>
+                            <span className="studio-field-label">{'모바일 버튼 위치'}</span>
+                            <select
+                              value={activeView.dock?.mobilePosition ?? ''}
+                              disabled={disabled}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                updateViewAt(views.indexOf(activeView), (prev) => ({
+                                  ...prev,
+                                  dock: {
+                                    ...prev.dock,
+                                    mobilePosition: val
+                                      ? (val as CustomViewDockCornerPosition)
+                                      : undefined,
+                                  },
+                                }));
+                              }}
+                            >
+                              <option value="">{'버튼 위치 따름'}</option>
+                              {CUSTOM_VIEW_DOCK_CORNER_POSITIONS.map((pos) => (
+                                <option key={pos} value={pos}>
+                                  {DOCK_MOBILE_POSITION_LABELS[pos]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            <span className="studio-field-label">{'패널 외곽 크롬'}</span>
+                            <select
+                              value={activeView.dock?.chrome ?? 'default'}
+                              disabled={disabled}
+                              onChange={(e) => {
+                                const val = e.target.value as CustomViewDockChromeMode;
+                                updateViewAt(views.indexOf(activeView), (prev) => ({
+                                  ...prev,
+                                  dock: {
+                                    ...prev.dock,
+                                    chrome: val === 'default' ? undefined : val,
+                                  },
+                                }));
+                              }}
+                            >
+                              {CUSTOM_VIEW_DOCK_CHROME_MODES.map((mode) => (
+                                <option key={mode} value={mode}>
+                                  {DOCK_CHROME_LABELS[mode]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
                             <span className="studio-field-label">{'정렬 순서'}</span>
                             <input
                               type="number"
@@ -738,6 +805,22 @@ export function NativeWorkViewsMediaPanel({
                             />
                           </label>
                         </div>
+                        <label className="ui-meta-row">
+                          <Switch
+                            checked={activeView.dock?.customTrigger === true}
+                            disabled={disabled}
+                            onChange={(e) =>
+                              updateViewAt(views.indexOf(activeView), (prev) => ({
+                                ...prev,
+                                dock: {
+                                  ...prev.dock,
+                                  customTrigger: e.target.checked || undefined,
+                                },
+                              }))
+                            }
+                          />
+                          <span>{'스크립트 커스텀 트리거 (renderView surface="trigger")'}</span>
+                        </label>
                         <label className="ui-meta-row">
                           <Switch
                             checked={activeView.dock?.defaultOpen === true}

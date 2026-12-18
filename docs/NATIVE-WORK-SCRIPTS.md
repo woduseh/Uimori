@@ -43,7 +43,10 @@ Uimori Native Work(`format: "native-work-v1"`)는 짧은 의미 태그(`<ui:tag>
   - 로컬 탭: `data-ui-tab`, `data-ui-tab-panel`, `data-ui-tab-group`
   - 로컬 모달: `data-ui-open-modal`, `data-ui-close-modal`, `data-ui-modal`
   - 상시 크롬 독 제어: `data-ui-open-dock`, `data-ui-close-dock`, `data-ui-toggle-dock`
-- **상시 크롬 독 (`placement: "dock"`)**: `dock: { label, icon, badgeStateKey, presentation: "drawer" | "popover" | "modal", position: "bottom-right" | "bottom-left" | "top-right", order, defaultOpen }`로 리더 크롬에 상시 FAB + 드로어/팝오버/모달을 띄워요.
+- **상시 크롬 독 (`placement: "dock"`)**: `dock: { label, icon, badgeStateKey, presentation: "drawer" | "popover" | "modal", position: "auto" | "bottom-right" | "bottom-left" | "top-right" | "top-left", mobilePosition?, chrome: "default" | "frameless", customTrigger?: boolean, order, defaultOpen }`로 리더 스테이지(`.reader-stage`) 안전 영역 안에 상시 플로팅 버튼과 드로어/팝오버/모달을 띄워요.
+  - **안전 영역 배치 & 드래그 스냅**: 버튼은 헤더·입력창·턴 프레임 바·우측 도킹 패널과 겹치지 않도록 리더 스테이지 내부에 배치되며, 사용자가 버튼을 끌어 좌/우 가장자리 원하는 높이에 스냅해 데스크톱·모바일별로 기억할 수 있어요(포커스 후 방향키 이동·`Home` 초기화 지원). `position: "auto"`는 데스크톱 우상단·모바일 우하단으로 자동 배치돼요.
+  - **스크립트 커스텀 트리거 (`customTrigger: true`)**: `renderView(ctx)`가 `ctx.surface === "trigger"`로 호출되어 Shadow DOM HTML/CSS/SVG로 원형 인장·열쇠고리·책갈피 등 작품 고유의 플로팅 버튼을 직접 그릴 수 있어요(내부 요소에 `data-dock-badge-self`를 넣으면 호스트 기본 배지 오버레이를 생략). 미사용 작품에는 워커 호출 없이 기본 버튼(모바일은 44×44 원형 아이콘 + 배지)이 표시돼요.
+  - **프레임 없는 패널 (`chrome: "frameless"`)**: 작품 자체 헤더가 있을 때 호스트 상단 제목 바와 외곽 패딩을 없애요. 작품 내부에 `data-ui-close-dock` 닫기 버튼을 직접 두는 것을 권장하며, 없으면 호스트가 우상단 플로팅 닫기(`×`) 버튼을 자동 폴백으로 제공해요.
 - **0턴 오프닝 전환 & 상태 유지**: `ctx.selectOpening` / `ctx.randomOpening`으로 0턴에서 오프닝을 교체해도 방금 고른 `workControls`와 `workState`가 유실되지 않고 이어져요(1턴 시작 후에는 `409 PACKAGE_START_CONVERSATION_STARTED`로 보호). 전용 0턴 런처 작품은 에피소드 오프닝에 `openings[].hidden: true`를 지정해 새 채팅 모달·갤러리에서는 숨기면서도 `ctx.selectOpening(id)` / `ctx.randomOpening({ hidden: 'only' })`로 그대로 전개할 수 있어요(`ctx.meta.openings` / `ctx.work.openings`에도 `hidden?: boolean`과 함께 포함).
 - **배열 상태 누적**: 스크립트 헬퍼(`ctx.appendState`, `ctx.removeStateItem`)와 `<narrative_writeback>`의 `sceneState.appendState` / `removeStateItem`을 지원하며 Writeback 되돌리기도 함께 동작해요.
 - **안전한 프로시저럴 SVG**: `<marker>`, `<textPath>`, SVG 필터, 프래그먼트 전용 `url(#id)` 참조를 안전하게 지원해요.

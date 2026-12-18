@@ -240,6 +240,8 @@ export interface TurnCommittedResult {
 export interface RenderViewContext extends CommonWorkScriptContext {
   readonly tag: string;
   readonly placement: 'block' | 'inline' | 'pin' | 'overlay' | 'dock';
+  /** For `placement: "dock"`, `"trigger"` renders the floating dock button when `dock.customTrigger` is true; otherwise `"panel"`. */
+  readonly surface?: 'panel' | 'trigger';
   readonly props: Readonly<Record<string, string>>;
   readonly slots: Readonly<Record<string, string>>;
 }
