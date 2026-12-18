@@ -46,7 +46,7 @@ function assertChatSourceId(store: Store, chatId: string, sourceId: string): voi
   }
 }
 
-export function readChatWorkState(store: Store, chatId: string, sourceId?: string) {
+export function readChatWorkState(store: Store, chatId: string, sourceId?: string | null) {
   const chat = store.chat(chatId);
   const targetRevision = sourceId !== undefined ? sourceId : chat.headRevision;
   if (targetRevision !== null) {
@@ -73,7 +73,7 @@ export function applyChatWorkStateAction(
   store: Store,
   input: {
     chatId: string;
-    sourceId?: string;
+    sourceId?: string | null;
     operations: unknown;
   }
 ) {

@@ -62,6 +62,8 @@ const MCP_ONLY_PRUNED_PARAMS: Record<string, readonly string[]> = {
     'request',
     'expectedHeadRevision',
     'expectedSettingsRevision',
+    'turnDirection',
+    'readScope',
     'sourceId',
     'retranslate',
   ],

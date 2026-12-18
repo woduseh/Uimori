@@ -30,13 +30,16 @@ const imageStudioSchema = z.strictObject({
       'illustration-cut',
       'folder-cover',
       'illustration-preset-preview',
+      'theme-asset',
     ])
     .optional()
     .describe(
-      'For save (with path): package-image (contentId+expectedRevision), illustration-reference (expectedRevision+role), illustration-cut (sourceId+expectedSourceHash), folder-cover (folderId+expectedRevision), illustration-preset-preview (presetId).'
+      'For save (with path): package-image (contentId), illustration-reference (role), illustration-cut (sourceId+expectedSourceHash), folder-cover (folderId), illustration-preset-preview (presetId), theme-asset (optional themeId+assetName). expectedRevision is optional.'
     ),
   path: z.string().max(1000).optional(),
   contentId: itemId.optional(),
+  themeId: itemId.optional(),
+  assetName: itemId.optional(),
   chatId: itemId.optional(),
   sourceId: itemId.optional(),
   imageId: itemId.optional(),
@@ -181,18 +184,20 @@ export const imageStudioTool: MultiActionToolDef<
           throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'save requires targetKind and path');
         }
         if (args.targetKind === 'package-image') {
-          if (!args.contentId || args.expectedRevision === undefined) {
+          if (!args.contentId) {
             throw new HelperToolError(
               400,
               'INVALID_ARGUMENTS',
-              'package-image save requires contentId and expectedRevision'
+              'package-image save requires contentId'
             );
           }
           return airlock.save({
             targetKind: 'package-image',
             path: args.path,
             contentId: args.contentId,
-            expectedRevision: args.expectedRevision,
+            ...(args.expectedRevision !== undefined
+              ? { expectedRevision: args.expectedRevision }
+              : {}),
             ...(args.imageId ? { imageId: args.imageId } : {}),
             ...(args.setAsPortrait !== undefined ? { setAsPortrait: args.setAsPortrait } : {}),
             ...(args.title !== undefined ? { title: args.title } : {}),
@@ -201,18 +206,20 @@ export const imageStudioTool: MultiActionToolDef<
           });
         }
         if (args.targetKind === 'illustration-reference') {
-          if (args.expectedRevision === undefined || !args.role) {
+          if (!args.role) {
             throw new HelperToolError(
               400,
               'INVALID_ARGUMENTS',
-              'illustration-reference save requires expectedRevision and role'
+              'illustration-reference save requires role'
             );
           }
           return airlock.save({
             targetKind: 'illustration-reference',
             path: args.path,
             chatId: ctx.requireChatId(args),
-            expectedRevision: args.expectedRevision,
+            ...(args.expectedRevision !== undefined
+              ? { expectedRevision: args.expectedRevision }
+              : {}),
             role: args.role,
             ...(args.title !== undefined ? { title: args.title } : {}),
             ...(args.profileId ? { profileId: args.profileId } : {}),
@@ -258,18 +265,32 @@ export const imageStudioTool: MultiActionToolDef<
               : {}),
           });
         }
-        if (!args.folderId || args.expectedRevision === undefined) {
+        if (args.targetKind === 'theme-asset') {
+          return airlock.save({
+            targetKind: 'theme-asset',
+            path: args.path,
+            ...(args.themeId ? { themeId: args.themeId } : {}),
+            ...(args.assetName ? { assetName: args.assetName } : {}),
+            ...(args.title !== undefined ? { title: args.title } : {}),
+            ...(args.expectedRevision !== undefined
+              ? { expectedRevision: args.expectedRevision }
+              : {}),
+          });
+        }
+        if (!args.folderId) {
           throw new HelperToolError(
             400,
             'INVALID_ARGUMENTS',
-            'folder-cover save requires folderId and expectedRevision'
+            'folder-cover save requires folderId'
           );
         }
         return airlock.save({
           targetKind: 'folder-cover',
           path: args.path,
           folderId: args.folderId,
-          expectedRevision: args.expectedRevision,
+          ...(args.expectedRevision !== undefined
+            ? { expectedRevision: args.expectedRevision }
+            : {}),
         });
       },
     },

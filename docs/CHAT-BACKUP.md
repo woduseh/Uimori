@@ -6,9 +6,9 @@
 
 ### 백업에 포함되는 데이터
 - **본문 및 대화 기록**: 장면 메시지(실행 기록 없는 `sources.run_id = NULL` 단독 원고·`opening` 포함), 사용자 요청, 완료된 번역, 작성자 메모, 채팅 변수.
-- **연결 자료**: 연결된 봇(네이티브 작품의 오프닝 갤러리·작품 옵션·`presentation`·`visuals`·자유 참고 문서 `documents` 및 서사 엔티티 그래프 포함), 페르소나, 모듈, 고정 프리셋(네이티브 창작 프리셋 포함) 원본. 내부 `resources.version`은 사용된 필드에 따라 v1~v5가 자동 선택돼요(v4: 작품 옵션·표현, v5: 네이티브 비주얼·참고 문서·`nativeOpening.visualPresetId`).
+- **연결 자료**: 연결된 봇(네이티브 작품의 오프닝 갤러리·작품 옵션·`presentation`·`visuals`·커스텀 뷰 `views`·내장 웹폰트 `fonts`·오디오 `audio`·자유 참고 문서 `documents` 및 서사 엔티티 그래프 포함), 페르소나, 모듈, 고정 프리셋(네이티브 창작 프리셋 포함) 원본. 내부 `resources.version`은 사용된 필드에 따라 v1~v6이 자동 선택돼요(v4: 작품 옵션·표현, v5: 네이티브 비주얼·참고 문서·`nativeOpening.visualPresetId`, v6: 커스텀 뷰·작품 CSS·내장 웹폰트/오디오 `media/<SHA-256>.bin` 및 `workState`).
 - **참고 이미지와 삽화**: 사용자 요청에 첨부되었던 참고 이미지의 원본 보존본과 모델 전송용 변환본, 캐릭터 레퍼런스·연속성·성공한 삽화 결과(`illustrationReferences`, `illustrationContinuity`, `illustrations`).
-- **문맥·서사 상태 및 구성 설정**: 고정 옵션, 각 장면의 요청·본문 문맥 포함/제외 설정, 원작 참고 설정 및 분기에 적격한 캐릭터 캐해 카드(`storyGuide`, `storyGuideCards`), 그리고 서사 상태 원장(`narrativeLedger`), `Turn Frame` 기본값(`narrativeDefaults`·장면별 공개 범위 `sceneOverrides`), 실시간 작품 옵션(`workSession`, `rootWorkControls`, 장면별 `workControls`), 시작 장면 무대 배치 및 비주얼 프리셋(`nativeOpening.visualPresetId`), 회상 장면의 읽기 범위(`readScope`). 복원 시 장면·엔티티·관계 ID가 새 사본 ID로 안전하게 재매핑돼요.
+- **문맥·서사 상태 및 구성 설정**: 고정 옵션, 각 장면의 요청·본문 문맥 포함/제외 설정, 원작 참고 설정 및 분기에 적격한 캐릭터 캐해 카드(`storyGuide`, `storyGuideCards`), 그리고 서사 상태 원장(`narrativeLedger`), `Turn Frame` 기본값(`narrativeDefaults`·장면별 공개 범위 `sceneOverrides`), 실시간 작품 옵션과 무과금 작품 상태(`workSession`, `rootWorkControls`, 장면별 `workControls` 및 `workState`), 시작 장면 무대 배치 및 비주얼 프리셋(`nativeOpening.visualPresetId`), 회상 장면의 읽기 범위(`readScope`). 복원 시 장면·엔티티·관계 ID가 새 사본 ID로 안전하게 재매핑돼요.
 - **장면 이름과 책갈피**: 사용자가 직접 지정한 장면 이름, 책갈피(이름, 메모, 짧은 인용구, 해당 장면 위치).
 
 ### 백업에서 제외되는 데이터

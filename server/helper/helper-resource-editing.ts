@@ -85,6 +85,25 @@ function pathEquals(segments: readonly string[], target: readonly string[]): boo
   return segments.length === target.length && pathStartsWith(segments, target);
 }
 
+function isProtectedWorkBinaryAssetPath(segments: readonly string[], op: Change['op']): boolean {
+  // Binary creation/replacement/deletion and blobHash/mime integrity are managed via resource_save(asset_upload | asset_delete | image_metadata),
+  // while metadata subfields (/images/<id>/description, /fonts/<id>/family, /audio/tracks/<id>/volume, /audio/guideMd, /audio/themes/*) remain directly patchable.
+  if (pathEquals(segments, ['work', 'audio'])) return true;
+  const isImageCollection = pathStartsWith(segments, ['work', 'images']);
+  const isFontCollection = pathStartsWith(segments, ['work', 'fonts']);
+  const isAudioTrackCollection = pathStartsWith(segments, ['work', 'audio', 'tracks']);
+  if (!isImageCollection && !isFontCollection && !isAudioTrackCollection) return false;
+
+  const collectionDepth = isAudioTrackCollection ? 3 : 2;
+  // Block replacing/removing the whole array or inserting/removing/replacing whole asset items via resource_patch
+  if (segments.length <= collectionDepth) return true;
+  if (segments.length === collectionDepth + 1) return true;
+  const field = segments[collectionDepth + 1];
+  if (field === 'id' || field === 'blobHash' || field === 'mime' || field === 'kind') return true;
+  if (op === 'remove' && segments.length === collectionDepth + 2 && field === 'title') return true;
+  return false;
+}
+
 function isProtectedPatchPath(
   kind: ResourceKind,
   segments: readonly string[],
@@ -93,11 +112,12 @@ function isProtectedPatchPath(
   if (!segments.length) return true;
   if (SERVER_OWNED_ROOT_KEYS.has(segments[0]!)) return true;
   if (segments.some((part) => PROTOTYPE_KEYS.has(part))) return true;
+  if (kind === 'theme' && pathStartsWith(segments, ['assets'])) return true;
   if (kind === 'content') {
+    if (isProtectedWorkBinaryAssetPath(segments, op)) return true;
     if (
       pathEquals(segments, ['format']) ||
       pathEquals(segments, ['work']) ||
-      pathStartsWith(segments, ['work', 'images']) ||
       pathStartsWith(segments, ['package', 'images']) ||
       pathStartsWith(segments, ['package', 'nativeRisu', 'sourceHash']) ||
       pathStartsWith(segments, ['package', 'nativeRisu', 'assets']) ||
@@ -223,6 +243,7 @@ function descriptor(path: string, value: unknown, exists = true) {
       [
         'id',
         'slug',
+        'tag',
         'holderEntityId',
         'comment',
         'title',
@@ -552,10 +573,14 @@ export function readHelperModel(
           '/work/documents',
           '/work/controls',
           '/work/startSetup',
+          '/work/views',
           '/work/presentation',
           '/work/presentation/reader',
           '/work/presentation/storyUi',
+          '/work/presentation/css',
           '/work/visuals',
+          '/work/fonts',
+          '/work/audio',
           '/work/defaultCastIds',
           '/work/protagonistIds',
           '/work/images',
@@ -683,9 +708,11 @@ export function readHelperModel(
           ? item.value.slug
           : typeof item.value.id === 'string' && item.value.id
             ? item.value.id
-            : typeof item.value.holderEntityId === 'string' && item.value.holderEntityId
-              ? item.value.holderEntityId
-              : null
+            : typeof item.value.tag === 'string' && item.value.tag
+              ? item.value.tag
+              : typeof item.value.holderEntityId === 'string' && item.value.holderEntityId
+                ? item.value.holderEntityId
+                : null
         : null;
     let next: Record<string, unknown> = {
       name: key,

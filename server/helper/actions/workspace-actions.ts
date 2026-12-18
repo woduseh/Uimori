@@ -17,6 +17,7 @@ import {
   nullableId,
   omitAction,
   omitChatAndAction,
+  openObject,
   posInt,
 } from './schema-primitives.js';
 
@@ -34,7 +35,7 @@ export const dbQueryTool: SingleToolDef<typeof dbQuerySchema> = {
   kind: 'single',
   name: 'db_query',
   description:
-    'Run one read-only SQL SELECT/CTE over 13 live views: agent_resources, agent_chats, agent_messages, agent_translations, agent_notes, agent_bookmarks, agent_variables, agent_illustrations, agent_themes, agent_usage, agent_narrative_entities, agent_narrative_relations, agent_narrative_voice_seeds. Omit sql to view column schemas and query examples.',
+    'Run one read-only SQL SELECT/CTE over 18 live views: agent_resources, agent_chats, agent_messages (including inactive branches via active_branch & parent_revision), agent_translations, agent_notes, agent_bookmarks, agent_variables, agent_illustrations, agent_themes, agent_usage, agent_narrative_entities, agent_narrative_relations, agent_narrative_voice_seeds, agent_narrative_epistemics, agent_narrative_epistemic_holders, agent_narrative_ledger, agent_turn_frames, agent_scene_checkpoints. Omit sql to view column schemas and query examples.',
   schema: dbQuerySchema,
   mcpExposed: true,
   effects: {
@@ -99,6 +100,12 @@ const taskControlSchema = z.strictObject({
   request: z.string().min(1).max(REQUEST_TEXT_MAX_CHARS).optional(),
   expectedHeadRevision: nullableId.optional(),
   expectedSettingsRevision: posInt.optional(),
+  turnDirection: openObject
+    .optional()
+    .describe('Optional inline 1-shot TurnDirection for scene_request (in-app only).'),
+  readScope: openObject
+    .optional()
+    .describe('Optional flashback/readScope override for scene_request (in-app only).'),
   sourceId: itemId.optional(),
   retranslate: z.boolean().optional(),
 });

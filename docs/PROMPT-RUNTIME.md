@@ -10,7 +10,7 @@ Uimori는 두 가지 프롬프트 프로그램과 실행 파이프라인을 함�
 ## 의미론적 창작 엔진 (`Semantic Prompt IR`)과 네이티브 프리셋
 
 ### 6구역 Semantic Prompt IR과 프로토콜별 네이티브 로워링
-- **권한·안정성 경계 분리와 창작 의도·캐시 분리**: 6구역 IR은 변하지 않는 안정 구역(호스트 계약·창작 헌법·작품 정본 `<entity_index>`·`mode: "canon"` 참고 문서·캐논; `mode: "on-demand"` 문서는 도구 온디맨드 조회)과 매 턴 바뀌는 휘발 구역(대화 이력·`Turn Frame`·현재 입력)을 분리해 Turn 1→N 프리픽스 캐시 안정성을 유지해요. `promptCacheOptimizePrompt`와 `promptCacheIsolateDynamicLore` 토글은 창작 의도 컴파일 엔진 선택과 분리되어 있어, 토글을 꺼도 `uimori-semantic-ir-1`이 `legacy-risu`로 강등되지 않고 동적 로어 배치(Zone 2 vs Zone 5)와 최대 3개 `cacheAnchors` 방출 여부만 제어해요.
+- **권한·안정성 경계 분리와 프리픽스 캐시 불변성**: 6구역 IR은 변하지 않는 안정 구역(호스트 계약·불변 도구 스키마 `stable.tools`·창작 헌법·작품 정본 `<entity_index>`·커스텀 뷰/오디오 가이드·`mode: "canon"` 참고 문서·캐논; `mode: "on-demand"` 문서는 도구 온디맨드 조회)과 매 턴 바뀌는 휘발 구역(대화 이력·`Turn Frame`·`workControls`/`workState`·현재 입력)을 분리해요. 첫 컨텍스트 압축 시점에 `story.search`/`story.read`가 뒤늦게 추가되어 프리픽스 캐시가 깨지는 일이 없도록 첫 턴부터 세션 내 도구 스키마와 호스트 계약을 불변으로 유지해요. `promptCacheOptimizePrompt`와 `promptCacheIsolateDynamicLore` 토글은 창작 의도 컴파일 엔진 선택과 분리되어 있어, 토글을 꺼도 `uimori-semantic-ir-1`이 `legacy-risu`로 강등되지 않고 동적 로어 배치(Zone 2 vs Zone 5)와 최대 3개 `cacheAnchors` 방출 여부만 제어해요.
 - **프로바이더 네이티브 로워링(`lowerSemanticPrompt`)**:
   - **Gemini 4**: Turn 1..N 동안 바이트 동일한 `system_instruction`을 유지하고, Turn 2+ 및 작성 시작문에서 네이티브 시스템/유저 경계를 모델 기능에 맞춰 배치해요(Gemini 3.x 등 구형 배치 조건은 자동 폴딩).
   - **Claude (Anthropic)**: 검증된 모델(`claude-fable-5-2`, `claude-opus-5-5`)은 사용자 입력 뒤 터미널 `system` 배치(`after-user-system`)를 사용하고, 그 밖의 Anthropic 모델은 `<turn_directives>`를 `user` 메시지에 병합(`fold-into-user`)해요. `promptCacheOptimizePrompt`가 켜져 있으면 최대 3개 명시적 캐시 앵커를 유지해 자동 캐시와 충돌 없이 동작해요.
@@ -55,7 +55,7 @@ RISUP 가져오기는 프롬프트 관련 필드만 선택해요. API 키·연�
 
 재컴파일은 고정 CBS 결과를 투영하며 평가를 반복하지 않아요. 해시나 필드 목록이 원본과 다르면 영수증을 거절해요. 번역은 번역 작업 예약 시 고정한 현재 프롬프트를 별도로 평가하되 카드 상태나 저장된 프리셋을 바꾸지 않아요. 호스트는 번역할 원문과 새 번역을 예약할 때의 참고 자료·사용자 메모를 현재 user 메시지에 담고, 네이티브 `chat` 블록이 이를 배치해요. 네이티브 Risu 원문은 저장 원문을 바꾸지 않고 현재 채팅의 변수·고정 토글로 CBS만 읽기 전용 사전 평가(`rmVar=true`, `displaying=true`, 이야기 UI 마스킹, `editdisplay` 미적용; 결과가 공백만 남으면 원문 유지)한 뒤 번역 모델에 보내며, 프리셋이 현재 메시지를 제외한 경우에만 모델 입력의 고정 자료로 별도 전달해요.
 
-`execution.storySubmission`을 켜면 작문 모델은 완성한 본문을 `story.submit` 한 번으로 제출하거나 일반 텍스트로 마칠 수 있어요. 제출과 조회를 한꺼번에 요청하면 어느 쪽도 실행하지 않아요. 마지막 호출에도 같은 규칙이 적용돼요.
+`execution.storySubmission`을 켜면 작문 모델은 완성한 본문을 `story.submit` 한 번으로 제출(네이티브 서사 채팅에서는 선택적 구조화 서사 상태 변화 writeback 포함; 일반 텍스트 출력 시에도 말미 `<narrative_writeback>` 블록으로 동일하게 자동 기록 후 본문에서 제거)하거나 일반 텍스트로 마칠 수 있어요. 제출과 조회를 한꺼번에 요청하면 어느 쪽도 실행하지 않아요. 마지막 호출에도 같은 규칙이 적용돼요.
 
 ## 채팅 변수와 기억
 

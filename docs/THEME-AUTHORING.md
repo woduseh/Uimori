@@ -132,7 +132,7 @@ CSS는 패널 안에 중첩 적용되며 **`&`는 패널 자체**, 일반 선택
 
 ### 글꼴 관리
 - **예문 확인**: 글꼴 선택 아래 예문은 마지막으로 변경한 앱·본문 대상의 실제 적용 글꼴을 보여줘요. 예문은 이효석의 저작권 만료 작품 「메밀꽃 필 무렵」 일부를 사용하며 작가와 작품명을 함께 표시해요 ([공유마당의 만료 작품 목록](https://gongu.copyright.or.kr/gongu/search/search/list.do?kwd=%EB%8B%A8%ED%8E%B8%EC%86%8C%EC%84%A4&menuNo=200070), [위키문헌의 본문 판본](https://ko.wikisource.org/w/index.php?title=%EB%A9%94%EB%B0%80%EA%BD%83_%ED%95%84_%EB%AC%B4%EB%A0%B5&oldid=426852) 참고).
-- **글꼴 파일 등록**: **글꼴 관리**를 열면 WOFF2, WOFF, TTF, OTF 파일을 등록하거나 삭제할 수 있어요 (패널을 접어도 입력 중인 파일과 이름은 유지돼요).
+- **글꼴 파일 등록**: **글꼴 관리**를 열면 WOFF2, WOFF, TTF, OTF 파일을 등록하거나 삭제할 수 있어요 (패널을 접어도 입력 중인 파일과 이름은 유지돼요). 인앱 도우미와 외부 MCP에서도 `settings_manage`(`action: "presentation_save"`, `kind: "font"`, `title` + `base64` 또는 `uploadId`; 외부 HTTPS `url` 다운로드는 앱 도우미 전용)로 로컬 글꼴 파일을 바로 등록할 수 있어요.
   - 등록 한도: 파일 1개당 최대 20 MiB, 작업실 전체 보관 한도는 100개·총 200 MiB예요.
   - 중복 파일: 동일한 파일을 다시 올리면 기존 등록을 재사용하고 최초 이름을 유지해요.
 - **적용 규칙**: 등록만으로 글꼴이 적용되지는 않으며, 앱·본문 글꼴 선택을 통해 작업실 전체에 적용해요. 본문 크기, 행간, 기기별 기본 고딕/명조 설정은 유지돼요.
@@ -189,7 +189,7 @@ CSS는 패널 안에 중첩 적용되며 **`&`는 패널 자체**, 일반 선택
 - **자료 파일이 있는 테마**: `theme.assets`가 있으면 `version: 2`로 내보내고, `files` 배열에 각 자료의 `hash`, `kind`, `mime`, Base64 `data`를 함께 담아요. 가져오면 파일을 다시 올려 새 해시로 연결하므로 CSS는 고칠 필요가 없어요. 자료가 없는 테마는 계속 `version: 1`이에요.
 
 ### 자료 파일 (글꼴과 이미지)
-- **넣기**: 편집기의 **자료 파일**에서 종류(글꼴 또는 이미지), 변수 이름, 파일을 고르고 **자료 추가**를 눌러요. 테마마다 최대 64개예요.
+- **넣기**: 편집기의 **자료 파일**에서 종류(글꼴 또는 이미지), 변수 이름, 파일을 고르고 **자료 추가**를 눌러요. 테마마다 최대 64개예요. 브라우저 수동 업로드 없이도 도우미나 외부 MCP의 `resource_save`(`action: "asset_upload"`, `assetKind: "theme-asset"`, `themeId`·`assetName` 및 `base64`/`uploadId`) 또는 Antigravity `image_studio`(`action: "save"`, `targetKind: "theme-asset"`)로 테마 이미지·글꼴을 직접 등록하고, `resource_save`(`action: "asset_delete"`, `assetKind: "theme-asset"`, `pruneUnused: true` 지원)로 정리할 수 있어요.
 - **변수로 쓰기**: 이미지는 `var(--theme-image-<이름>)`, 글꼴은 `var(--theme-font-<이름>)`로 앱 CSS, 본문 CSS, 레이아웃 CSS 어디서나 써요. 예: `background-image: var(--theme-image-paper);`, `font-family: var(--theme-font-title), serif;`
 - **파일 규칙**: 이미지는 기존 이미지 업로드와 같이 검사한 뒤 WebP로 바꿔 저장하고 SVG는 받지 않아요. 글꼴은 WOFF2, WOFF, TTF, OTF를 20 MiB까지 받아요. 테마 자료 전체 보관 한도는 200 MiB예요.
 - **글꼴 표시**: 테마 글꼴은 사용자 글꼴 관리 목록에 나타나지 않아요. 내려받는 동안에는 대체 글꼴로 먼저 그리고 도착하면 바꿔요. 본문 글꼴은 읽기 설정이 정하므로, 테마 글꼴은 제목이나 장식처럼 테마가 직접 그리는 부분에 쓰세요.

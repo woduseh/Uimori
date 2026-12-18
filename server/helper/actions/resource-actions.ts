@@ -19,15 +19,19 @@ import { listHelperImages, readHelperImage } from '../helper-image-tools.js';
 import { patchHelperResources } from '../helper-resource-batch.js';
 import { readHelperEditor, readHelperTextPage } from '../helper-resource-editing.js';
 import { readHelperResources, validateHelperPreset } from '../helper-resource-inspection.js';
+import { HELPER_ASSET_KINDS } from '../helper-asset-tools.js';
 import {
   cloneHelperResource,
+  commitHelperAssetUpload,
   deleteHelperResource,
+  deleteOrPruneHelperAsset,
   illustrationPresetGuide,
   listContents,
   listIllustrationPresets,
   listPromptPresets,
   listThemes,
   patchSingleResource,
+  prepareHelperAssetUpload,
   readSingleResource,
   saveHelperResource,
   themeGuide,
@@ -210,7 +214,7 @@ export const resourcePatchTool: SingleToolDef<typeof resourcePatchSchema> = {
   kind: 'single',
   name: 'resource_patch',
   description:
-    'Atomically patch one saved resource or unified Work document (including /entities/<slug>, /relations/<id>, /voiceSeeds/<id>, /epistemics/<slug>, /openings/<id>, /documents/<id>) or up to 64 (items[]) via JSON Pointer ops. expectedRevision is optional; dryRun validates without saving; retains up to 25 atomic body+graph undo steps.',
+    'Atomically patch one saved resource or unified Work document (including /entities/<slug>, /relations/<id>, /voiceSeeds/<id>, /epistemics/<slug>, /openings/<id>, /documents/<id>, /views/<tag>, /images/<id>, /fonts/<id>, /audio/tracks/<id>, /presentation/css/...) or up to 64 (items[]) via JSON Pointer ops. expectedRevision is optional; dryRun validates without saving; retains up to 25 atomic body+graph undo steps.',
   schema: resourcePatchSchema,
   mcpExposed: true,
   effects: {
@@ -244,13 +248,21 @@ const RESOURCE_SAVE_ACTIONS = [
   'delete',
   'organize',
   'image_metadata',
+  'asset_upload',
+  'asset_delete',
 ] as const;
 
 const imageMetadataUpdateSchema = z.strictObject({
   imageId: itemId,
+  newImageId: itemId.optional().describe('Optional new slug/ID for NativeWork image rename.'),
   title: z.string().optional(),
   description: z.string().optional(),
   allowedUse: z.enum(['profile', 'inline', 'both']).optional(),
+  setAsPortrait: z.boolean().optional(),
+  visualAsset: openObject
+    .nullable()
+    .optional()
+    .describe('Optional NativeWork visuals.assets[imageId] metadata object (null removes it).'),
   syncNativeName: z.boolean().optional(),
   cleanUriExt: z.boolean().optional(),
 });
@@ -263,14 +275,63 @@ const resourceSaveSchema = z.strictObject({
   expectedRevision: nonNegInt.optional(),
   expectedSourceRevision: nonNegInt.optional(),
   syncNativeName: z.boolean().optional(),
-  model: openObject.optional(),
+  model: openObject
+    .optional()
+    .describe(
+      'Resource body. For NativeWork (kind=content), may include unified entities/relations/voiceSeeds/epistemics and work.views in a single atomic creation/save.'
+    ),
+  narrativeGraph: openObject
+    .optional()
+    .describe(
+      'Optional initial/replacement narrativeGraph ({ entities?, relations?, voiceSeeds?, epistemics? }) saved atomically with kind=content.'
+    ),
   title: z.string().optional(),
   folderAction: z
     .enum(['read', 'create-folder', 'update-folder', 'delete-folder', 'move'])
     .optional(),
   body: libraryOrganizeBodySchema.optional(),
   contentId: itemId.optional(),
+  themeId: itemId
+    .optional()
+    .describe(
+      'Target theme ID for theme-asset upload/delete, or BGM theme pool ID when assetKind=work-audio.'
+    ),
+  assetKind: z
+    .enum(HELPER_ASSET_KINDS)
+    .optional()
+    .describe('work-image, work-audio, work-font, or theme-asset for asset_upload / asset_delete.'),
+  themeAssetKind: z
+    .enum(['image', 'font'])
+    .optional()
+    .describe('Asset subtype when assetKind=theme-asset (auto-detected if omitted).'),
+  assetId: itemId
+    .optional()
+    .describe('Meaningful slug/ID for work-image, work-audio track, or work-font.'),
+  assetName: itemId.optional().describe('Asset name when attaching a theme-asset to a theme.'),
   imageId: itemId.optional(),
+  newImageId: itemId.optional(),
+  base64: z.string().optional().describe('Base64 or data:...;base64,... payload for asset_upload.'),
+  uploadId: z
+    .string()
+    .max(64)
+    .optional()
+    .describe('Staged /api/uploads ID for large binary asset_upload.'),
+  mime: z.string().max(120).optional(),
+  hash: z.string().max(128).optional(),
+  setAsPortrait: z.boolean().optional(),
+  visualAsset: openObject.nullable().optional(),
+  audioKind: z.enum(['bgm', 'sfx']).optional(),
+  loop: z.boolean().optional(),
+  volume: z.number().min(0).max(1).optional(),
+  themeLabel: z.string().max(80).optional(),
+  crossfadeMs: z.int().min(0).max(10_000).optional(),
+  family: z.string().max(80).optional().describe('CSS font-family name for work-font.'),
+  weight: z.string().max(40).optional(),
+  fontStyle: z.enum(['normal', 'italic']).optional(),
+  pruneUnused: z
+    .boolean()
+    .optional()
+    .describe('When true on asset_delete, removes unreferenced work or theme assets.'),
   description: z.string().optional(),
   allowedUse: z.enum(['profile', 'inline', 'both']).optional(),
   cleanUriExt: z.boolean().optional(),
@@ -284,7 +345,7 @@ export const resourceSaveTool: MultiActionToolDef<
   kind: 'multi',
   name: 'resource_save',
   description:
-    'Save/create, clone, undo, delete, organize library folders (folderAction), or update image metadata, using expectedRevision CAS.',
+    'Save/create (including single-call NativeWork body + narrativeGraph + custom views), clone, undo, delete, organize folders, upload/attach/delete/prune work & theme assets (work.images, audio, webfonts, theme_assets), or update image metadata.',
   schema: resourceSaveSchema,
   actionNames: RESOURCE_SAVE_ACTIONS,
   mcpExposed: true,
@@ -363,6 +424,46 @@ export const resourceSaveTool: MultiActionToolDef<
         return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
           updateImageMetadata(ctx.store, rest)
         );
+      },
+    },
+    asset_upload: {
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      handler: async (args, ctx, rawArgs) => {
+        const previous = ctx.replayResult('resource_save', rawArgs);
+        if (previous !== undefined) return previous;
+        const prepared = await prepareHelperAssetUpload(ctx.store, omitAction(args), ctx.signal);
+        ctx.signal.throwIfAborted();
+        const result = runResourceMutation(ctx, 'resource_save', rawArgs, () =>
+          commitHelperAssetUpload(ctx.store, prepared)
+        );
+        if (prepared.assetKind === 'theme-asset') {
+          ctx.effects.emitEvent?.('theme.updated', { presentation: true });
+        }
+        return result;
+      },
+    },
+    asset_delete: {
+      effects: {
+        readOnly: false,
+        receipt: true,
+        confirm: 'delete',
+        deletes: true,
+        mcp: 'full',
+      },
+      handler: (args, ctx, rawArgs) => {
+        const rest = omitAction(args);
+        const result = runResourceMutation(ctx, 'resource_save', rawArgs, () =>
+          deleteOrPruneHelperAsset(ctx.store, rest)
+        );
+        if (
+          args.assetKind === 'theme-asset' ||
+          (args.assetKind === undefined &&
+            args.themeId !== undefined &&
+            args.contentId === undefined)
+        ) {
+          ctx.effects.emitEvent?.('theme.updated', { presentation: true });
+        }
+        return result;
       },
     },
   },

@@ -1246,8 +1246,8 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         collectInlineBotAssets(yujinSnap.profile, yujinSnap.narrative)
       );
 
-      // 9. db_query over all 13 agent_* views + direct narrative_epistemics probe (denied)
-      const views = [
+      // 9. db_query over non-secret views + author secret views + direct base-table probes (denied)
+      const nonSecretViews = [
         'agent_resources',
         'agent_chats',
         'agent_messages',
@@ -1259,10 +1259,10 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         'agent_themes',
         'agent_usage',
         'agent_narrative_entities',
-        'agent_narrative_relations',
-        'agent_narrative_voice_seeds',
+        'agent_turn_frames',
+        'agent_scene_checkpoints',
       ];
-      for (const view of views) {
+      for (const view of nonSecretViews) {
         const query =
           view === 'agent_messages'
             ? `SELECT * FROM ${view} WHERE id != '${world.scene2Id}'`
@@ -1270,8 +1270,29 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         const result = executeDbQuery(world.dbPath, { sql: query });
         assertZeroCanary(`9. db_query(${view})`, result);
       }
+      const publicOnlyRelations = executeDbQuery(world.dbPath, {
+        sql: "SELECT * FROM agent_narrative_relations WHERE visibility='public'",
+      });
+      assertZeroCanary('9. db_query(agent_narrative_relations public)', publicOnlyRelations);
+      const publicOnlySeeds = executeDbQuery(world.dbPath, {
+        sql: "SELECT * FROM agent_narrative_voice_seeds WHERE json_extract(visibility_json,'$.kind')='public'",
+      });
+      assertZeroCanary('9. db_query(agent_narrative_voice_seeds public)', publicOnlySeeds);
+      for (const authorView of [
+        'agent_narrative_epistemics',
+        'agent_narrative_epistemic_holders',
+        'agent_narrative_ledger',
+      ]) {
+        const res = executeDbQuery(world.dbPath, {
+          sql: `SELECT COUNT(*) AS n FROM ${authorView}`,
+        });
+        expect('rows' in res && res.rows.length === 1).toBe(true);
+      }
       expect(() =>
         executeDbQuery(world.dbPath, { sql: 'SELECT * FROM narrative_epistemics' })
+      ).toThrow();
+      expect(() =>
+        executeDbQuery(world.dbPath, { sql: 'SELECT * FROM narrative_ledger_events' })
       ).toThrow();
     });
   });

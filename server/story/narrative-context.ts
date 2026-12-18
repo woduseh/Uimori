@@ -1483,45 +1483,86 @@ const EYES_FACT_LABELS: Readonly<Record<FactType, string>> = {
  */
 export function inspectNarrativeEyes(
   store: Store,
-  params: { chatId: string; entityId: string; anchorSourceId?: string }
+  params: { chatId: string; entityId: string; anchorSourceId?: string | null }
 ) {
   const chat = store.chat(params.chatId);
   const bot = store.product.stored('content', chat.botId);
   const graph = readNarrativeGraph(store.db, bot.id);
-  const entity = graph.entities.find((item) => item.id === params.entityId && !item.archived);
+  const needle = params.entityId.trim();
+  const needleLower = needle.toLowerCase();
+  const activeEntities = graph.entities.filter((item) => !item.archived);
+  const entity =
+    activeEntities.find((item) => item.id === needle) ??
+    activeEntities.find((item) => item.slug.toLowerCase() === needleLower) ??
+    activeEntities.find(
+      (item) =>
+        item.name === needle ||
+        item.name.toLowerCase() === needleLower ||
+        item.aliases.some((alias) => alias === needle || alias.toLowerCase() === needleLower)
+    );
   if (!entity) throw new AppError(404, 'NARRATIVE_ENTITY_NOT_FOUND');
 
   const fullHistory = store.history(chat.headRevision);
   let mode: 'present' | 'flashback' = 'present';
   let history = fullHistory;
   let readThrough: string | null = chat.headRevision;
+  let effectiveParentRevision: string | null = chat.headRevision;
   let anchorSourceId: string | null = null;
   let anchorSceneNumber: number | null = null;
   let timeAnchor: NarrativeTimeAnchor | undefined;
 
-  if (params.anchorSourceId !== undefined) {
-    const anchorIdx = fullHistory.findIndex((entry) => entry.revision === params.anchorSourceId);
-    if (anchorIdx < 0) throw new AppError(404, 'READING_SCENE_NOT_FOUND');
-    const anchorScene = fullHistory[anchorIdx]!;
+  if (params.anchorSourceId === null) {
     mode = 'flashback';
-    history = fullHistory.slice(0, anchorIdx + 1);
-    readThrough = anchorScene.revision;
-    anchorSourceId = anchorScene.revision;
-    anchorSceneNumber = anchorIdx + 1;
-    timeAnchor = {
-      sourceId: anchorScene.revision,
-      sourceHash: anchorScene.contentHash ?? sha256Hex(anchorScene.text),
-    };
+    history = [];
+    readThrough = null;
+    effectiveParentRevision = null;
+    anchorSourceId = null;
+    anchorSceneNumber = 0;
+  } else if (params.anchorSourceId !== undefined) {
+    const anchorIdx = fullHistory.findIndex((entry) => entry.revision === params.anchorSourceId);
+    if (anchorIdx >= 0) {
+      const anchorScene = fullHistory[anchorIdx]!;
+      mode = 'flashback';
+      history = fullHistory.slice(0, anchorIdx + 1);
+      readThrough = anchorScene.revision;
+      anchorSourceId = anchorScene.revision;
+      anchorSceneNumber = anchorIdx + 1;
+      timeAnchor = {
+        sourceId: anchorScene.revision,
+        sourceHash: anchorScene.contentHash ?? sha256Hex(anchorScene.text),
+      };
+    } else {
+      let ownedOffHead = false;
+      try {
+        ownedOffHead = store.sourceMetadata(params.anchorSourceId).chatId === chat.id;
+      } catch {
+        ownedOffHead = false;
+      }
+      if (!ownedOffHead) throw new AppError(404, 'READING_SCENE_NOT_FOUND');
+      const branchHistory = store.history(params.anchorSourceId);
+      const anchorScene = branchHistory.at(-1);
+      if (!anchorScene) throw new AppError(404, 'READING_SCENE_NOT_FOUND');
+      mode = 'flashback';
+      history = branchHistory;
+      readThrough = anchorScene.revision;
+      effectiveParentRevision = anchorScene.revision;
+      anchorSourceId = anchorScene.revision;
+      anchorSceneNumber = branchHistory.length;
+      timeAnchor = {
+        sourceId: anchorScene.revision,
+        sourceHash: anchorScene.contentHash ?? sha256Hex(anchorScene.text),
+      };
+    }
   }
 
-  const profile = store.product.snapshot(chat.id, 'inspect', chat.headRevision);
+  const profile = store.product.snapshot(chat.id, 'inspect', effectiveParentRevision);
   const snapshot: RunSnapshot = {
     chatId: chat.id,
-    parentRevision: chat.headRevision,
+    parentRevision: effectiveParentRevision,
     ...(mode === 'flashback'
       ? {
           readScope: {
-            writeParentRevision: chat.headRevision,
+            writeParentRevision: effectiveParentRevision,
             readThroughRevision: readThrough,
             mode: 'flashback' as const,
           },
@@ -1536,6 +1577,8 @@ export function inspectNarrativeEyes(
   };
 
   const peeked = store.narrativeLedger.peekTurnFrame(chat.id, chat.headRevision);
+  const effectiveDirection =
+    mode === 'flashback' ? undefined : (peeked.activeDirection ?? undefined);
   const replayed = replayForSnapshot(store, bot, graph, snapshot);
   const { staging: openingStaging } = resolveOpeningStaging(store, bot, snapshot);
   const { effectivePolicy } = resolveEffectivePolicyAndPerspective({
@@ -1543,7 +1586,7 @@ export function inspectNarrativeEyes(
     snapshot,
     graph,
     defaults: peeked.defaults,
-    mergedDirection: peeked.activeDirection ?? undefined,
+    mergedDirection: effectiveDirection,
     openingStaging,
   });
 
@@ -1694,7 +1737,7 @@ export function inspectNarrativeEyes(
       },
     },
     request: '',
-    direction: peeked.activeDirection,
+    direction: effectiveDirection,
     openingStaging,
   });
   const focalVoice = voices.find((voice) => voice.entityId === entity.id);
