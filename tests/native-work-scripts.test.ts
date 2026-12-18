@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import {
-  expandMustacheTemplate,
   sanitizeCustomViewHtml,
   sanitizeSvgReferenceAttr,
+  validateNativeCustomViews,
 } from '../core/custom-views.js';
 import { NATIVE_TRANSFER_VERSION_V6, NATIVE_TRANSFER_VERSION_V7 } from '../core/native-transfer.js';
 import {
@@ -409,91 +409,60 @@ describe('Declarative platform extensions: CSS range queries, SVG security, stac
     expect(clean).not.toContain('<script');
   });
 
-  test('stack template parser supports nested #if/#else if/#unless/#each, comparisons, dynamic {{img:state.*}} & {{meta.*}}', () => {
-    const tpl = `{{#if meta.canChangeOpening}}<span class="can-switch">{{meta.userName}}</span>{{/if}}
-{{#if state.score >= 80}}S{{else if state.score >= 50}}A{{else}}B{{/if}}
-{{#unless state.locked}}OPEN{{/unless}}
-{{#if state.tags contains "vip"}}VIP{{/if}}
-<img src="{{img:state.avatar}}" />
-<ul>{{#each state.items}}<li>{{@number}}:{{this.name}}:<img src="{{img:this.icon}}" />{{#if this.rare && !../state.hideRare}}*{{/if}}</li>{{/each}}</ul>`;
-
-    const out = expandMustacheTemplate(tpl, {
-      workState: {
-        score: 65,
-        locked: false,
-        tags: ['member', 'vip'],
-        avatar: 'hero_smile',
-        hideRare: false,
-        items: [
-          { name: '열쇠', icon: 'key_img', rare: true },
-          { name: '동전', icon: 'coin_img', rare: false },
-        ],
-      },
-      meta: {
-        canChangeOpening: true,
-        openingId: 'op-1',
-        openingTitle: '첫 문',
-        userName: '재연',
-        sceneCount: 1,
-        turnNumber: 0,
-        bgm: null,
-        openings: [],
-      },
-      imageAliases: {
-        hero_smile: '/api/package-image-blobs/' + 'a'.repeat(64),
-        key_img: '/api/package-image-blobs/' + 'b'.repeat(64),
-        coin_img: '/api/package-image-blobs/' + 'c'.repeat(64),
-      },
-    });
-
-    expect(out).toContain('<span class="can-switch">재연</span>');
-    expect(out).toContain('\nA\n');
-    expect(out).toContain('OPEN');
-    expect(out).toContain('VIP');
-    expect(out).toContain(`/api/package-image-blobs/${'a'.repeat(64)}`);
-    expect(out).toContain(
-      `<li>1:열쇠:<img src="/api/package-image-blobs/${'b'.repeat(64)}" />*</li>`
-    );
-    expect(out).toContain(
-      `<li>2:동전:<img src="/api/package-image-blobs/${'c'.repeat(64)}" /></li>`
-    );
-  });
-
-  test('non-scripted renderNativeOpeningTemplate expands {{user}} and conditionals while preserving media tokens and code fences', () => {
+  test('non-scripted renderNativeOpeningTemplate replaces only {{user}} while preserving media tokens, raw mustache/CBS, and code fences', () => {
     const raw = `안녕, {{user}}! {{img::hero_smile}} {{bgm::theme_day}} {{sfx::door_open}}
-{{#if controls.hardMode}}어려움 모드 시작!{{else}}일반 모드 시작!{{/if}}
+{{#if controls.hardMode}}literal-directive{{/if}}
 \`{{user}}\`
 \`\`\`
-{{#if controls.hardMode}}literal{{/if}}
+{{user}} inside fence
 \`\`\``;
     const rendered = renderNativeOpeningTemplate(raw, {
       userName: '재연',
-      workControls: { hardMode: true },
-      workState: {},
     });
     expect(rendered).toContain(
       '안녕, 재연! {{img::hero_smile}} {{bgm::theme_day}} {{sfx::door_open}}'
     );
-    expect(rendered).toContain('어려움 모드 시작!');
+    expect(rendered).toContain('{{#if controls.hardMode}}literal-directive{{/if}}');
     expect(rendered).toContain('`{{user}}`');
-    expect(rendered).toContain('{{#if controls.hardMode}}literal{{/if}}');
+    expect(rendered).toContain('{{user}} inside fence');
   });
 
-  test('parseDeclarativeElementActions parses appendState, opening switches, dock commands, and scriptAction with args', () => {
+  test('parseDeclarativeElementActions keeps ONLY minimal 0ms client UI wiring + data-ui-script and ignores legacy state shorthand attrs', () => {
     const actions = parseDeclarativeElementActions({
+      // Legacy band-aid state attrs MUST be ignored
+      'data-ui-set-state': 'hp:50',
+      'data-ui-inc-state': 'tension:1',
       'data-ui-append-state': 'log:{"text":"hello"}',
       'data-ui-select-opening': 'op-2',
+      'data-ui-action': '{"type":"setState","key":"x","value":1}',
+      // Minimal 0ms client wiring + data-ui-script MUST work
+      'data-ui-sfx': 'click_01',
+      'data-ui-tab': 'drawer:items',
+      'data-ui-open-modal': 'cg-lightbox',
       'data-ui-open-dock': 'keychain',
       'data-ui-script': 'buy',
       'data-ui-arg-item-id': 'key_309',
       'data-ui-payload': '{"qty":2}',
     });
     expect(actions).toEqual([
-      { type: 'appendState', key: 'log', item: { text: 'hello' } },
-      { type: 'selectOpening', openingId: 'op-2' },
+      { type: 'playSfx', track: 'click_01' },
+      { type: 'openModal', modalId: 'cg-lightbox' },
+      { type: 'switchTab', group: 'drawer', tabId: 'items' },
       { type: 'openDock', tag: 'keychain' },
       { type: 'scriptAction', action: 'buy', payload: { itemId: 'key_309', qty: 2 } },
     ]);
+  });
+
+  test('validateNativeCustomViews rejects legacy htmlTemplate and renderMode fields', () => {
+    expect(() =>
+      validateNativeCustomViews([{ tag: 'card', title: '카드', htmlTemplate: '<div>hi</div>' }])
+    ).toThrow(/NATIVE_WORK_VIEW_FIELDS/u);
+    expect(() =>
+      validateNativeCustomViews([{ tag: 'card', title: '카드', renderMode: 'template' }])
+    ).toThrow(/NATIVE_WORK_VIEW_FIELDS/u);
+    expect(validateNativeCustomViews([{ tag: 'card', title: '카드', placement: 'block' }])).toEqual(
+      [{ tag: 'card', title: '카드', placement: 'block' }]
+    );
   });
 });
 
@@ -1020,7 +989,6 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
           tag: 'keychain',
           title: '열쇠고리 서랍장',
           placement: 'dock',
-          renderMode: 'script',
           dock: {
             label: '열쇠고리',
             icon: 'key',
@@ -1028,7 +996,6 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
             position: 'bottom-right',
             order: 1,
           },
-          htmlTemplate: '<div>fallback</div>',
           includeInPrompt: false,
         },
       ];
@@ -1081,7 +1048,6 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
     expect(imported.work.views?.[0]).toMatchObject({
       tag: 'keychain',
       placement: 'dock',
-      renderMode: 'script',
       dock: { label: '열쇠고리', icon: 'key', presentation: 'drawer' },
     });
 
@@ -1092,7 +1058,6 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
           tag: 'card',
           title: '일반 카드',
           placement: 'block',
-          htmlTemplate: '<div>hi</div>',
         },
       ];
     });
@@ -1109,8 +1074,6 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
           tag: 'board',
           title: '현황판',
           placement: 'dock',
-          renderMode: 'script',
-          htmlTemplate: '<div>fallback</div>',
         },
       ];
       work.scripts = {

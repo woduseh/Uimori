@@ -111,7 +111,6 @@ import {
 import { independentTextMedia } from '../chat/chat-media.js';
 import { pruneEntityProjectionImagesInTransaction } from './narrative-graph-store.js';
 import { validateNativeWork, type NativeWork } from '../../core/native-work.js';
-import { compileNativeWorkStarterPins } from '../story/story-ui.js';
 import { assertPackageImageReferences } from '../illustration/package-image-references.js';
 import { decodeImage } from '../illustration/package-images.js';
 import { assertPackageMediaReferences } from './package-media.js';
@@ -404,29 +403,6 @@ export class ProductStore {
       if (isNativeWorkContent(result)) {
         try {
           const validated = validateNativeWork(result.work);
-          const promotedPresentation = validated.presentation?.storyUi
-            ? {
-                ...validated.presentation,
-                storyUi: {
-                  ...validated.presentation.storyUi,
-                  ...(validated.presentation.storyUi.guideMd !== undefined
-                    ? {
-                        guideMd: independentTextMedia(
-                          this.store,
-                          validated.presentation.storyUi.guideMd
-                        ),
-                      }
-                    : {}),
-                  ...(validated.presentation.storyUi.starterPins?.length
-                    ? {
-                        starterPins: validated.presentation.storyUi.starterPins.map((pin) =>
-                          independentTextMedia(this.store, pin)
-                        ),
-                      }
-                    : {}),
-                },
-              }
-            : validated.presentation;
           const promotedVisuals =
             validated.visuals?.guideMd !== undefined
               ? {
@@ -450,21 +426,9 @@ export class ProductStore {
                   })),
                 }
               : {}),
-            ...(promotedPresentation ? { presentation: promotedPresentation } : {}),
             ...(promotedVisuals ? { visuals: promotedVisuals } : {}),
           };
           result.work = validateNativeWork(promoted);
-          if (result.work.presentation?.storyUi?.starterPins?.length) {
-            try {
-              compileNativeWorkStarterPins(result.work.presentation.storyUi.starterPins);
-            } catch (error) {
-              throw new ValidationError(
-                400,
-                'NATIVE_WORK_INVALID',
-                error instanceof Error ? error.message : 'NATIVE_WORK_PRESENTATION_STARTER_PIN'
-              );
-            }
-          }
         } catch (error) {
           if (error instanceof ValidationError) throw validationAppError(error);
           throw error;
@@ -563,17 +527,6 @@ export class ProductStore {
       let work: NativeWork;
       try {
         work = validateNativeWork(b.work);
-        if (work.presentation?.storyUi?.starterPins?.length) {
-          try {
-            compileNativeWorkStarterPins(work.presentation.storyUi.starterPins);
-          } catch (error) {
-            throw new ValidationError(
-              400,
-              'NATIVE_WORK_INVALID',
-              error instanceof Error ? error.message : 'NATIVE_WORK_PRESENTATION_STARTER_PIN'
-            );
-          }
-        }
       } catch (error) {
         if (error instanceof ValidationError) throw validationAppError(error);
         throw error;

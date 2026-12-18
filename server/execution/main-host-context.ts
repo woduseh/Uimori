@@ -82,12 +82,8 @@ function writerStoryUi(
     }
     return undefined;
   };
-  const workLooks = Object.keys(
-    snapshot.profile?.nativeWork?.work.presentation?.storyUi?.looks ?? {}
-  );
   const context = {
     catalogId: STORY_UI_CATALOG_ID,
-    ...(workLooks.length > 0 ? { workLooks } : {}),
     ...(snapshot.storyUiThemeChoices ? { themeChoices: snapshot.storyUiThemeChoices } : {}),
     ...(pins.length
       ? {
@@ -161,15 +157,11 @@ export function buildSemanticHostContext(
   }
   const dynamicHost: Record<string, Json> = {};
   if (snapshot.settings.storyUi) {
-    const workLooks = Object.keys(
-      snapshot.profile?.nativeWork?.work.presentation?.storyUi?.looks ?? {}
-    );
     staticHost.storyUi = {
       catalogId: STORY_UI_CATALOG_ID,
-      ...(workLooks.length > 0 ? { workLooks } : {}),
     };
     const fullStoryUi = writerStoryUi(snapshot, undefined, options.deliveredAssistantMessages);
-    const { catalogId: _catalogId, workLooks: _workLooks, ...dynamicStoryUi } = fullStoryUi;
+    const { catalogId: _catalogId, ...dynamicStoryUi } = fullStoryUi;
     if (Object.keys(dynamicStoryUi).length > 0) {
       dynamicHost.storyUi = json(dynamicStoryUi);
     }
@@ -244,10 +236,6 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
   const workDirectionText =
     workFields?.length && workValues ? renderWorkDirection(workFields, workValues) : '';
   const isSemantic = snapshot.promptCompilation?.compilerVersion === SEMANTIC_PROMPT_IR_VERSION;
-  const workStoryUiGuide =
-    !isSemantic && snapshot.settings.storyUi === true
-      ? snapshot.profile?.nativeWork?.work.presentation?.storyUi?.guideMd?.trim()
-      : undefined;
   const workVisualGuide =
     !isSemantic && botAssetsEnabled(snapshot.settings) && snapshot.profile?.nativeWork
       ? (() => {
@@ -268,7 +256,6 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
     source: json({
       parentRevision: snapshot.parentRevision,
       ...(snapshot.settings.storyUi ? { storyUi: writerStoryUi(snapshot, history) } : {}),
-      ...(workStoryUiGuide ? { workStoryUiGuide } : {}),
       ...(workVisualGuide ? { workVisualGuide } : {}),
       ...(workDirectionText ? { workDirection: workDirectionText } : {}),
       ...(input.contextSummary || (snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief)

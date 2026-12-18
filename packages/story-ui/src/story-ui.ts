@@ -7,7 +7,6 @@ import {
   storyUiTextKeys,
   storyUiTextLists,
 } from './story-ui-catalog.js';
-import { compileStoryUiExpress } from './story-ui-express.js';
 import { parseStoryUiExpression, type ExpressionPart } from './story-ui-expression.js';
 import {
   isReservedStoryUiEventName,
@@ -328,93 +327,6 @@ export type StoryUiPin = {
 };
 
 const STORY_UI_PIN_HINT_RE = /"pin"\s*:\s*"|\/_uimori\/pin\b/u;
-
-export type StarterStoryUiPin = {
-  slot: string;
-  segment: Extract<StoryUiSegment, { kind: 'ui' }>;
-};
-
-export type ValidatedStarterStoryUiPin = {
-  slot: string;
-  expression: string;
-  messages: StoryUiMessage[];
-};
-
-export type MergedStoryUiPin =
-  | (StoryUiPin & { starter?: undefined })
-  | {
-      slot: string;
-      sourceId: null;
-      starter: true;
-      segment: Extract<StoryUiSegment, { kind: 'ui' }>;
-      index: number;
-    };
-
-export function mergeStoryUiPinsWithStarters(
-  scenePins: readonly StoryUiPin[],
-  starterPins: readonly StarterStoryUiPin[],
-  limit = 16
-): MergedStoryUiPin[] {
-  const merged = new Map<string, MergedStoryUiPin>();
-  for (const pin of scenePins.slice(0, limit)) merged.set(pin.slot, pin);
-  for (let i = 0; i < starterPins.length && merged.size < limit; i++) {
-    const starter = starterPins[i]!;
-    if (!merged.has(starter.slot)) {
-      merged.set(starter.slot, {
-        slot: starter.slot,
-        sourceId: null,
-        starter: true,
-        segment: starter.segment,
-        index: i,
-      });
-    }
-  }
-  return [...merged.values()].sort((left, right) => left.slot.localeCompare(right.slot));
-}
-
-export function validateNativeWorkStarterPins(
-  starterPins: readonly string[],
-  maxPins = 8
-): ValidatedStarterStoryUiPin[] {
-  if (starterPins.length > maxPins) {
-    throw new Error(`Starter pins exceed limit of ${maxPins}.`);
-  }
-  const seenSlots = new Set<string>();
-  const compiled: ValidatedStarterStoryUiPin[] = [];
-  for (let index = 0; index < starterPins.length; index++) {
-    const raw = starterPins[index];
-    if (typeof raw !== 'string') {
-      throw new Error(`starterPins[${index}]: expected an <a2ui> string.`);
-    }
-    const trimmed = raw.trim();
-    if (
-      !trimmed ||
-      trimmed.length > 100_000 ||
-      !trimmed.startsWith('<a2ui>') ||
-      !trimmed.endsWith('</a2ui>') ||
-      trimmed.indexOf('</a2ui>') !== trimmed.length - '</a2ui>'.length
-    ) {
-      throw new Error(`starterPins[${index}]: must be a single <a2ui>...</a2ui> block.`);
-    }
-    const messages = compileStoryUiExpress(trimmed, { allowRegex: false });
-    const problem = storyUiMessagesProblem(messages, { allowRegex: false });
-    if (problem) {
-      throw new Error(`starterPins[${index}]: ${problem}`);
-    }
-    const slot = storyUiPinSlot(messages);
-    if (!slot) {
-      throw new Error(
-        `starterPins[${index}]: starter pin must declare a valid $/_uimori/pin = "slot" name.`
-      );
-    }
-    if (seenSlots.has(slot)) {
-      throw new Error(`starterPins[${index}]: duplicate starter pin slot '${slot}'.`);
-    }
-    seenSlots.add(slot);
-    compiled.push({ slot, expression: trimmed, messages });
-  }
-  return compiled;
-}
 
 export function latestStoryUiPins(
   scenes: readonly { id: string; text: string }[],

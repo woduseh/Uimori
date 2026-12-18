@@ -1,9 +1,7 @@
-import { validateNativeWorkStarterPins } from '#story-ui';
 import { RISU_AGGREGATE_IMAGES_MAX } from './risu-limits.js';
 import { validateRisuContent, type RisuContent } from './risu-content.js';
 import { isNativeWorkContent, NATIVE_WORK_FORMAT } from './content-model.js';
 import {
-  NATIVE_WORK_STARTER_PINS_MAX,
   usesNativeWorkV4Fields,
   usesNativeWorkV5Fields,
   usesNativeWorkV6Fields,
@@ -196,16 +194,6 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       }
       if (usesNativeWorkV4Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V4) {
         fail('FORMAT');
-      }
-      if (work!.presentation?.storyUi?.starterPins?.length) {
-        try {
-          validateNativeWorkStarterPins(
-            work!.presentation.storyUi.starterPins,
-            NATIVE_WORK_STARTER_PINS_MAX
-          );
-        } catch {
-          fail('CONTENT');
-        }
       }
       contentImageIds = new Set(work!.images.map((img) => img.id));
     } else {

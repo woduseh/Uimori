@@ -10,17 +10,12 @@ import {
   evaluateStoryUiFunction,
   extractStoryUiVariableBindings,
   collectStoryUiBoundVariables,
-  mergeStoryUiPinsWithStarters,
   parseStoryUi,
   storyUiMessagesProblem,
-  validateNativeWorkStarterPins,
-  type StoryUiSegment,
 } from '#story-ui';
-import { resolveFixedStoryUiPresentation, resolveStoryUiPresentation } from '#story-ui/scan';
-import { encodeAnthropic } from '../core/anthropic-protocol.js';
+import { resolveStoryUiPresentation } from '#story-ui/scan';
 import { BUILTIN_THEMES } from '../core/builtin-themes.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
-import { resolvePhemeAdapter } from '../core/creative-preset.js';
 import { NATIVE_TRANSFER_VERSION_V2, NATIVE_TRANSFER_VERSION_V4 } from '../core/native-transfer.js';
 import { validatePreparedNativeTransfer } from '../core/native-transfer-validation.js';
 import {
@@ -31,13 +26,6 @@ import {
   type NativeWork,
   type NativeWorkPresentation,
 } from '../core/native-work.js';
-import { encodeChat } from '../core/openai-chat-protocol.js';
-import { encodeResponses } from '../core/openai-protocol.js';
-import { buildPrefixFingerprint, diffPrefixFingerprints } from '../core/prefix-fingerprint.js';
-import { buildMainInput } from '../core/provider.js';
-import { splitNativeHostContext } from '../core/provider-messages.js';
-import { providerPromptFromCompilation } from '../core/provider-prompt.js';
-import { sha256Hex } from '../core/sha256.js';
 import { BUILTIN_PALETTES, THEME_PALETTE_ID } from '../core/theme-palettes.js';
 import {
   DEFAULT_BUILTIN_THEME,
@@ -46,30 +34,20 @@ import {
   type Theme,
   type ThemeCatalog,
 } from '../core/themes.js';
-import type { ProviderRequest } from '../core/transport.js';
 import type { RunSnapshot } from '../core/types.js';
-import { encodeVertex } from '../core/vertex-protocol.js';
 import { createChat } from '../server/chat/chat-creation.js';
 import { readerDetail } from '../server/chat/reader.js';
-import { requestInput, buildSemanticHostContext } from '../server/execution/main-host-context.js';
 import { inspectNextRequest } from '../server/execution/request-preview.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
 import {
   patchHelperResource,
   readHelperResource,
 } from '../server/helper/helper-resource-editing.js';
-import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
-import {
-  compileNativePresetToSemanticIr,
-  extractNativePhemeProgram,
-} from '../server/library/native-pheme-preset.js';
 import {
   exportNativeArchive,
   prepareNativeArchive,
   readPreparedArchive,
 } from '../server/library/native-transfer-archive.js';
-import { compileNativeWorkToSemanticIr } from '../server/library/native-work-compiler.js';
-import { compilePhemeToSemanticIr } from '../server/library/pheme-semantic-adapter.js';
 import {
   captureResourceBundle,
   importPreparedResourceBundle,
@@ -83,7 +61,6 @@ import {
 import { uploadDirectory } from '../server/library/uploads.js';
 import { nativeRisuStartPreview } from '../server/risu/risu-native-preview.js';
 import {
-  compileNativeWorkStarterPins,
   compileStoryUiBlocks,
   normalizeStoryUiOutput,
   storyUiPrompt,
@@ -94,47 +71,12 @@ import {
 } from '../server/story/story-ui-assets.js';
 import { storyUiRoutes } from '../server/story/story-ui-routes.js';
 import type { Store } from '../server/store.js';
-import { compileWorkStoryUiCss } from '../web/features/reader/story-ui-theme.js';
 import { createTestStore } from './fixtures/story.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-
 const ZERO_USAGE = { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
 
-// Valid 1x1 RGBA PNG bytes for image blob transfer tests
-const TINY_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNIK1/1HwAFVQKH+f6iOwAAAABJRU5ErkJggg==',
-  'base64'
-);
-
-const STARTER_STATUS_PIN = `<a2ui>
-$/_uimori/pin = "status"
-root = Frame(Column([
-  Text("만화경 동아리실 현황", variant="title"),
-  Stat("원고 마감", "D-7", tone="accent"),
-  Button(Text("활동 점검"), action=Event("inspect", {slot: "status"}))
-]), "동아리 현황", subtitle="1학기", kind="system", look="club")
-</a2ui>`;
-
-const STARTER_GUIDE_PIN = `<a2ui>
-$/_uimori/pin = "guide"
-root = Frame(Column([
-  Text("부원 수첩", variant="title"),
-  Text("오늘의 원고 마감과 동아리 일정을 확인하세요.")
-]), "안내 보드", kind="note")
-</a2ui>`;
-
-function samplePresentation(blobHash?: string): NativeWorkPresentation {
-  const imgSuffix = blobHash ? `\n참고 이미지: ![배너](/api/package-image-blobs/${blobHash})` : '';
-  const pinWithImg = blobHash
-    ? `<a2ui>
-$/_uimori/pin = "guide"
-root = Frame(Column([
-  Image("/api/package-image-blobs/${blobHash}", description="부원 배너"),
-  Text("부원 수첩")
-]), "안내 보드", kind="note")
-</a2ui>`
-    : STARTER_GUIDE_PIN;
+function samplePresentation(): NativeWorkPresentation {
   return {
     reader: {
       baseThemeId: 'builtin:letter',
@@ -142,43 +84,6 @@ root = Frame(Column([
         light: { bg: '#fdf4e3', accent: '#b83b5e', text: '#2b1e28' },
         dark: { bg: '#1b1420', accent: '#f08a5d', text: '#f6edf0' },
       },
-    },
-    storyUi: {
-      guideMd: `만화경 동아리에서는 상태판에 \`$/_uimori/pin = "status"\`를 사용하고, 부실 장면에는 \`look="club"\`을 적용한다.${imgSuffix}`,
-      baseStyle: 'period',
-      tokens: {
-        light: {
-          paper: '#fffaf0',
-          surface: '#f4ebda',
-          ink: '#241b17',
-          muted: '#6e5e52',
-          border: '#c7b299',
-          accent: '#a63a50',
-          accentInk: '#fffaf0',
-        },
-        dark: {
-          paper: '#1d1816',
-          surface: '#28211e',
-          ink: '#f3ebe1',
-          muted: '#b5a495',
-          border: '#5e4c41',
-          accent: '#f08a5d',
-          accentInk: '#1d1816',
-        },
-        radius: 6,
-      },
-      looks: {
-        club: {
-          light: { paper: '#eef7f0', border: '#6ba37a', accent: '#1b7a43' },
-          dark: { paper: '#102418', border: '#2e6b46', accent: '#5be391' },
-          radius: 10,
-        },
-        fanzine: {
-          light: { paper: '#fff0f5', accent: '#c2298a' },
-          radius: 4,
-        },
-      },
-      starterPins: [STARTER_STATUS_PIN, pinWithImg],
     },
   };
 }
@@ -220,14 +125,11 @@ function createLegacyRisuBot(store: Store, title = '레거시 리스 봇') {
 }
 
 describe('NativeWork.presentation validation, schema & bundle boundary', () => {
-  test('validates presentation via validateNativeWork and nativeWorkSchema and omits empty containers', () => {
+  test('validates presentation.reader via validateNativeWork and nativeWorkSchema and omits empty containers', () => {
     const work = createEmptyNativeWork('roleplay');
     work.presentation = samplePresentation();
     const validated = validateNativeWork(work);
     expect(validated.presentation?.reader?.baseThemeId).toBe('builtin:letter');
-    expect(validated.presentation?.storyUi?.baseStyle).toBe('period');
-    expect(validated.presentation?.storyUi?.looks?.club?.radius).toBe(10);
-    expect(validated.presentation?.storyUi?.starterPins).toHaveLength(2);
     expect(usesNativeWorkV4Fields(validated)).toBe(true);
 
     const zodParsed = nativeWorkSchema.safeParse(validated);
@@ -238,7 +140,6 @@ describe('NativeWork.presentation validation, schema & bundle boundary', () => {
       ...createEmptyNativeWork('novel'),
       presentation: {
         reader: { colors: { light: {}, dark: {} } },
-        storyUi: { guideMd: '   \n  ', tokens: {}, looks: {}, starterPins: [] },
       },
     };
     const normalizedEmpty = validateNativeWork(emptyPresWork);
@@ -246,7 +147,7 @@ describe('NativeWork.presentation validation, schema & bundle boundary', () => {
     expect(usesNativeWorkV4Fields(normalizedEmpty)).toBe(false);
   });
 
-  test('rejects unsafe colors, invalid theme/style/radius/look names, >8 pins, and arbitrary appCss/templateHtml', () => {
+  test('rejects unsafe colors, invalid reader themes, arbitrary appCss/templateHtml, and removed presentation.storyUi', () => {
     const base = createEmptyNativeWork('roleplay');
     const badCases: unknown[] = [
       // Arbitrary appCss / templateHtml forbidden
@@ -270,50 +171,13 @@ describe('NativeWork.presentation validation, schema & bundle boundary', () => {
           reader: { colors: { light: { 'not-a-color-key': '#ffffff' }, dark: {} } },
         },
       },
-      // Unsafe surface token color
-      {
-        ...base,
-        presentation: {
-          storyUi: { tokens: { light: { accent: 'expression(alert(1))' } } },
-        },
-      },
-      // Radius out of bounds or fractional
-      { ...base, presentation: { storyUi: { tokens: { radius: -1 } } } },
-      { ...base, presentation: { storyUi: { tokens: { radius: 33 } } } },
-      { ...base, presentation: { storyUi: { tokens: { radius: 8.5 } } } },
-      // Invalid look names
-      { ...base, presentation: { storyUi: { looks: { BadUpper: { radius: 4 } } } } },
-      { ...base, presentation: { storyUi: { looks: { 'has space': { radius: 4 } } } } },
-      // >16 looks
+      // Removed legacy Native Work presentation.storyUi is rejected
+      { ...base, presentation: { storyUi: { baseStyle: 'period' } } },
       {
         ...base,
         presentation: {
           storyUi: {
-            looks: Object.fromEntries(
-              Array.from({ length: 17 }, (_, i) => [`look-${i}`, { radius: 4 }])
-            ),
-          },
-        },
-      },
-      // >8 starter pins
-      {
-        ...base,
-        presentation: {
-          storyUi: {
-            starterPins: Array.from(
-              { length: 9 },
-              (_, i) => `<a2ui>$/_uimori/pin = "slot-${i}"\nroot = Text("x")</a2ui>`
-            ),
-          },
-        },
-      },
-      // Non-<a2ui> or multi-block starter pin
-      { ...base, presentation: { storyUi: { starterPins: ['```a2ui\nroot = Text("x")\n```'] } } },
-      {
-        ...base,
-        presentation: {
-          storyUi: {
-            starterPins: ['<a2ui>root = Text("a")</a2ui> extra <a2ui>root = Text("b")</a2ui>'],
+            starterPins: ['<a2ui>\n$/_uimori/pin = "status"\nroot = Text("x")\n</a2ui>'],
           },
         },
       },
@@ -324,68 +188,9 @@ describe('NativeWork.presentation validation, schema & bundle boundary', () => {
     }
   });
 
-  test('server-side starterPins deep validator enforces valid A2UI, required unique pin slots, and allowRegex: false', () => {
-    const store = createTestStore();
-    const saveWithPins = (starterPins: string[]) => {
-      const work = createEmptyNativeWork('roleplay');
-      work.presentation = { storyUi: { starterPins } };
-      return store.product.content({
-        format: NATIVE_WORK_FORMAT,
-        kind: 'bot',
-        title: 'Starter Pin Check',
-        description: '',
-        work,
-      });
-    };
-
-    // Valid unique slots pass
-    expect(saveWithPins([STARTER_STATUS_PIN, STARTER_GUIDE_PIN]).id).toBeTruthy();
-
-    // Missing $/_uimori/pin rejected
-    expect(() => saveWithPins(['<a2ui>\nroot = Frame(Text("no pin"), "Title")\n</a2ui>'])).toThrow(
-      /pin/i
-    );
-
-    // Duplicate slot rejected
-    expect(() =>
-      saveWithPins([
-        '<a2ui>\n$/_uimori/pin = "status"\nroot = Text("one")\n</a2ui>',
-        '<a2ui>\n$/_uimori/pin = "status"\nroot = Text("two")\n</a2ui>',
-      ])
-    ).toThrow(/duplicate/i);
-
-    // Invalid A2UI syntax rejected
-    expect(() =>
-      saveWithPins(['<a2ui>\n$/_uimori/pin = "status"\nroot = UnknownWidget("boom")\n</a2ui>'])
-    ).toThrow();
-
-    // ?regex rejected inside starterPins (Trap #5!)
-    expect(() =>
-      saveWithPins([
-        `<a2ui>
-$/_uimori/pin = "status"
-$/code = ""
-root = TextField("코드", $/code, checks=[?regex("^[0-9]+$", "숫자만")])
-</a2ui>`,
-      ])
-    ).toThrow(/regex/i);
-
-    // ${regex(...)} inside formatString also rejected!
-    expect(() =>
-      saveWithPins([
-        `<a2ui>
-$/_uimori/pin = "status"
-$/code = "123"
-root = Text(formatString("\${regex(value: /code, pattern: '^[0-9]+$')}"))
-</a2ui>`,
-      ])
-    ).toThrow(/regex/i);
-  });
-
   test('core/native-work.ts never statically imports #story-ui (bundle-size boundary)', () => {
     const source = readFileSync(join(ROOT, 'core', 'native-work.ts'), 'utf8');
     expect(source).not.toMatch(/from\s+['"]#story-ui['"]/u);
-    expect(source).toMatch(/from\s+['"]#story-ui\/scan['"]/u);
   });
 });
 
@@ -475,7 +280,7 @@ describe('Resolution-time theme & Story UI cascade (zero botThemes/botStoryUiThe
     expect(withoutWork.id).toBe(customDefaultTheme.id);
   });
 
-  test('Story UI precedence: chatStyle/Theme > botStoryUiTheme > presentation.storyUi > modelStyle > default, and storyUiThemeChoices respects work baseStyle', () => {
+  test('Story UI precedence: chatStyle/Theme > botStoryUiTheme > modelStyle > default, and readerDetail delivers presentation.reader without mutating botThemes', () => {
     const store = createTestStore();
     const bot = createPresentedWork(store);
     const botStoryUiTheme = saveTheme(store, {
@@ -509,100 +314,55 @@ describe('Resolution-time theme & Story UI cascade (zero botThemes/botStoryUiThe
         },
       },
     ];
-    const workStoryUi = bot.work.presentation!.storyUi!;
     const catalog: ThemeCatalog = {
       themes: [...BUILTIN_THEMES, botStoryUiTheme, chatStoryUiTheme],
       palettes: BUILTIN_PALETTES,
       preferences: defaultThemePreferences(),
     };
 
-    // Work presentation.storyUi (baseStyle: 'period') beats modelStyle ('modern')
-    const fromWork = resolveStoryUiPresentation(
-      'auto',
-      modelMessages,
-      catalog,
-      bot.id,
-      workStoryUi
-    );
-    expect(fromWork.style).toBe('period');
-    expect(fromWork.workStoryUi).toBe(workStoryUi);
-    expect(fromWork.theme).toBeUndefined();
+    const fromModel = resolveStoryUiPresentation('auto', modelMessages, catalog, bot.id);
+    expect(fromModel.style).toBe('modern');
+    expect(fromModel.theme).toBeUndefined();
 
-    // Work tokens/looks WITHOUT baseStyle still attach workStoryUi onto modelStyle or default
-    const tokensOnly = { tokens: workStoryUi.tokens, looks: workStoryUi.looks };
-    expect(resolveFixedStoryUiPresentation('auto', catalog, bot.id, tokensOnly)).toBeUndefined();
-    const fromTokensOnModel = resolveStoryUiPresentation(
-      'auto',
-      modelMessages,
-      catalog,
-      bot.id,
-      tokensOnly
-    );
-    expect(fromTokensOnModel.style).toBe('modern');
-    expect(fromTokensOnModel.workStoryUi).toBe(tokensOnly);
-
-    // botStoryUiTheme beats work presentation.storyUi
+    // botStoryUiTheme beats modelStyle
     const withBotUiCatalog: ThemeCatalog = {
       ...catalog,
       preferences: { ...catalog.preferences, botStoryUiThemes: { [bot.id]: botStoryUiTheme.id } },
     };
-    const fromBotUi = resolveStoryUiPresentation(
-      'auto',
-      modelMessages,
-      withBotUiCatalog,
-      bot.id,
-      workStoryUi
-    );
+    const fromBotUi = resolveStoryUiPresentation('auto', modelMessages, withBotUiCatalog, bot.id);
     expect(fromBotUi.style).toBe('neon');
     expect(fromBotUi.theme?.id).toBe(botStoryUiTheme.id);
-    expect(fromBotUi.workStoryUi).toBeUndefined();
 
-    // Chat style & chat theme beat botStoryUiTheme and work presentation.storyUi
+    // Chat style & chat theme beat botStoryUiTheme
     const fromChatStyle = resolveStoryUiPresentation(
       'tactical',
       modelMessages,
       withBotUiCatalog,
-      bot.id,
-      workStoryUi
+      bot.id
     );
     expect(fromChatStyle).toEqual({ style: 'tactical' });
     const fromChatTheme = resolveStoryUiPresentation(
       `theme:${chatStoryUiTheme.id}`,
       modelMessages,
       withBotUiCatalog,
-      bot.id,
-      workStoryUi
+      bot.id
     );
     expect(fromChatTheme.theme?.id).toBe(chatStoryUiTheme.id);
-    expect(fromChatTheme.workStoryUi).toBeUndefined();
+    expect(storyUiThemeChoices(store, bot.id, 'auto')?.themes.length).toBeGreaterThan(0);
 
-    // storyUiThemeChoices omits unrelated themes when work fixes baseStyle, but lists them when only tokens/looks exist
-    expect(storyUiThemeChoices(store, bot.id, 'auto', workStoryUi)).toBeUndefined();
-    expect(storyUiThemeChoices(store, bot.id, 'auto', tokensOnly)?.themes.length).toBeGreaterThan(
-      0
-    );
-
-    // Opening chat via readerDetail delivers lightweight workPresentation (no guideMd / starterPins) and NEVER mutates botThemes/botStoryUiThemes
+    // Opening chat via readerDetail delivers presentation.reader and NEVER mutates botThemes/botStoryUiThemes
     const { chat } = createChat(store, {
       title: '표현 확인',
       botId: bot.id,
       nativeStart: {
         packageRevision: bot.revision,
         startId: null,
-        storyUi: true,
         idempotencyKey: randomUUID(),
       },
     });
     const detail = readerDetail(store, chat.id, {});
     expect(detail.reader.isNativeWork).toBe(true);
     expect(detail.reader.workPresentation?.reader?.baseThemeId).toBe('builtin:letter');
-    expect(detail.reader.workPresentation?.storyUi?.baseStyle).toBe('period');
-    expect(
-      (detail.reader.workPresentation?.storyUi as Record<string, unknown>)?.guideMd
-    ).toBeUndefined();
-    expect(
-      (detail.reader.workPresentation?.storyUi as Record<string, unknown>)?.starterPins
-    ).toBeUndefined();
     const prefs = themePreferences(store);
     expect(prefs.botThemes).toEqual({});
     expect(prefs.botStoryUiThemes).toBeUndefined();
@@ -615,453 +375,6 @@ describe('Resolution-time theme & Story UI cascade (zero botThemes/botStoryUiThe
       themeId: botStoryUiTheme.id,
     });
     expect(themePreferences(store).botStoryUiThemes?.[bot.id]).toBe(botStoryUiTheme.id);
-  });
-
-  test('compileWorkStoryUiCss emits light/dark-safe @scope CSS on data-story-ui-work and data-story-board-work (never data-story-ui-custom)', () => {
-    const storyUi = samplePresentation().storyUi!;
-    const surfaceCss = compileWorkStoryUiCss(storyUi, 'work-id-1', 'surface');
-    expect(surfaceCss).toContain('@scope ([data-story-ui-work="work-id-1"])');
-    expect(surfaceCss).not.toContain('data-story-ui-custom');
-    expect(surfaceCss).toContain(':root:not([data-theme="dark"]) :scope');
-    expect(surfaceCss).toContain(':root[data-theme="dark"] :scope');
-    expect(surfaceCss).toContain('--story-accent-text: #a63a50;');
-    expect(surfaceCss).toContain('--story-hair: color-mix(in srgb, #c7b299 82%, transparent);');
-    expect(surfaceCss).toContain('.story-ui-frame { --story-hair:');
-    expect(surfaceCss).toContain('.look-club');
-    expect(surfaceCss).toContain('--story-radius: 6px;');
-    expect(surfaceCss).toContain('--story-radius: 10px;');
-
-    // Light-only look (fanzine) must ONLY emit under :root:not([data-theme="dark"]) (never blinds dark mode)
-    const fanzineLines = surfaceCss.split('\n').filter((line) => line.includes('.look-fanzine'));
-    expect(fanzineLines.some((line) => line.includes(':root:not([data-theme="dark"])'))).toBe(true);
-    expect(fanzineLines.some((line) => line.includes(':root[data-theme="dark"]'))).toBe(false);
-
-    // Board CSS maps --board-* and stops before .story-ui-block
-    const boardCss = compileWorkStoryUiCss(storyUi, 'board-1', 'board');
-    expect(boardCss).toContain('@scope ([data-story-board-work="board-1"]) to (.story-ui-block)');
-    expect(boardCss).toContain('--board-paper: #fffaf0;');
-    expect(boardCss).toContain('--board-paper: #1d1816;');
-    expect(boardCss).toContain('--board-line:');
-    expect(boardCss).toContain('--board-selected:');
-    expect(boardCss).not.toContain('.look-club');
-
-    // Defensive sanitization ignores unsafe colors even if passed directly
-    const tainted = compileWorkStoryUiCss(
-      { tokens: { light: { paper: '#fff; background:url(https://evil.test)' } } },
-      'bad',
-      'surface'
-    );
-    expect(tainted).toBe('');
-  });
-});
-
-describe('Zone 2 Canon guideMd (ON vs OFF 0 tokens), 4-Provider prefix stability, and Risu-compat static host', () => {
-  const PROVIDERS = [
-    {
-      protocol: 'vertex-gemini-v1' as const,
-      modelId: 'gemini-4-carbon',
-      generation: { maxOutputTokens: 4096, temperature: null, thinkingLevel: 'MEDIUM' as const },
-      encode: (req: ProviderRequest) =>
-        encodeVertex(req, 'vertex-gemini-v1', { executionMode: 'realtime' }),
-    },
-    {
-      protocol: 'anthropic-messages-v1' as const,
-      modelId: 'claude-sonnet-4-6',
-      generation: {
-        maxOutputTokens: 4096,
-        temperature: null,
-        cacheMode: 'explicit' as const,
-        cacheTtl: '5m' as const,
-      },
-      encode: (req: ProviderRequest) => encodeAnthropic(req),
-    },
-    {
-      protocol: 'openai-responses-v1' as const,
-      modelId: 'gpt-5.4',
-      generation: { maxOutputTokens: 4096, temperature: null },
-      encode: (req: ProviderRequest) => encodeResponses(req),
-    },
-    {
-      protocol: 'deepseek-chat-v1' as const,
-      modelId: 'deepseek-chat',
-      generation: { maxOutputTokens: 4096, temperature: 0.7 },
-      encode: (req: ProviderRequest) => encodeChat(req),
-    },
-  ];
-
-  test('all 3 Semantic IR compilers inject <work_story_ui_guide> in Zone 2 Canon ONLY when storyUi=true (0 tokens when OFF) and preserve static prefix across all 4 providers', () => {
-    const store = createTestStore();
-    const bot = createPresentedWork(store);
-    const text1 = '부실 책상 위에 콘티가 펼쳐져 있었다.';
-    const makeSnapshot = (storyUi: boolean, request: string): RunSnapshot => ({
-      chatId: 'chat-guide-test',
-      parentRevision: 'scene-1',
-      settingsRevision: 1,
-      settings: { maxCalls: 2, storyUi, promptCacheOptimizePrompt: true },
-      request,
-      history: [{ revision: 'scene-1', text: text1, contentHash: sha256Hex(text1) }],
-      logicalHistory: [
-        { id: 'request:scene-1', role: 'user', sourceRevision: 'scene-1', text: '시작' },
-        { id: 'source:scene-1', role: 'assistant', sourceRevision: 'scene-1', text: text1 },
-      ],
-      resources: [],
-      profile: {
-        chatId: 'chat-guide-test',
-        revision: 1,
-        routes: { main: null, translation: null },
-        models: {},
-        nativeWork: bot,
-      },
-    });
-
-    const phemeTemplate = builtinPromptTemplate('pheme-novel')!;
-    const phemeAdapter = resolvePhemeAdapter(phemeTemplate.program)!;
-    const nativePhemeProgram = extractNativePhemeProgram(phemeTemplate.program);
-
-    const compilers = [
-      (snapshot: RunSnapshot) =>
-        compileNativeWorkToSemanticIr({ snapshot, packages: [], input: buildMainInput(snapshot) }),
-      (snapshot: RunSnapshot) =>
-        compileNativePresetToSemanticIr({
-          snapshot,
-          program: nativePhemeProgram,
-          packages: [],
-          input: buildMainInput(snapshot),
-        }),
-      (snapshot: RunSnapshot) =>
-        compilePhemeToSemanticIr({
-          snapshot,
-          adapter: phemeAdapter,
-          evaluatedProgram: phemeTemplate.program,
-          packages: [],
-          input: buildMainInput(snapshot),
-        }),
-    ];
-
-    const snapOff = makeSnapshot(false, '첫 번째 요청');
-    const snapOnTurn1 = makeSnapshot(true, '첫 번째 요청');
-    const snapOnTurn2 = makeSnapshot(true, '두 번째 요청 — 완전히 다른 입력');
-
-    for (const compile of compilers) {
-      const compOff = compile(snapOff);
-      const compOn1 = compile(snapOnTurn1);
-      const compOn2 = compile(snapOnTurn2);
-
-      // OFF -> 0 guide blocks, 0 occurrences of guideMd or workLooks anywhere
-      expect(compOff.messages.some((m) => m.id === 'semantic.canon.story-ui-guide')).toBe(false);
-      const allOffText = JSON.stringify(compOff.messages);
-      expect(allOffText).not.toContain('<work_story_ui_guide>');
-      expect(allOffText).not.toContain('workLooks');
-
-      // ON -> Zone 2 Canon session-static block + workLooks in staticHost
-      const guideMsg = compOn1.messages.find((m) => m.id === 'semantic.canon.story-ui-guide');
-      expect(guideMsg).toBeDefined();
-      expect(compOn1.layout!.blocks['semantic.canon.story-ui-guide']).toMatchObject({
-        zone: 'canon',
-        authority: 'reference',
-        stability: 'session-static',
-      });
-      const guideText = guideMsg!.content
-        .map((part) => (part.type === 'text' ? (part.text ?? '') : ''))
-        .join('');
-      expect(guideText).toContain('<work_story_ui_guide>');
-      expect(guideText).toContain('look="club"');
-
-      const hostOn = buildSemanticHostContext(snapOnTurn1, buildMainInput(snapOnTurn1));
-      expect((hostOn.staticHost?.storyUi as { workLooks?: string[] })?.workLooks).toEqual([
-        'club',
-        'fanzine',
-      ]);
-      const hostOff = buildSemanticHostContext(snapOff, buildMainInput(snapOff));
-      expect(hostOff.staticHost?.storyUi).toBeUndefined();
-
-      // 4-provider prefix fingerprint check: Zone 1-2 (including <work_story_ui_guide>) is byte-identical between Turn 1 and Turn 2!
-      for (const provider of PROVIDERS) {
-        const buildFp = (comp: ReturnType<typeof compile>, snapshot: RunSnapshot) => {
-          const req: ProviderRequest = {
-            role: 'main',
-            modelId: provider.modelId,
-            stable: { contract: 'Write the next scene.', tools: [] },
-            generation: provider.generation,
-            input: { task: snapshot.request, controls: {}, results: [] },
-            prompt: providerPromptFromCompilation(comp),
-          };
-          const encoded = provider.encode(req);
-          return buildPrefixFingerprint(
-            provider.protocol,
-            req.modelId,
-            encoded.body,
-            req,
-            encoded.messageMetadata?.wireBlockMap
-          )!;
-        };
-        const fp1 = buildFp(compOn1, snapOnTurn1);
-        const fp2 = buildFp(compOn2, snapOnTurn2);
-        const diff = diffPrefixFingerprints(fp1, fp2);
-        expect(diff.divergedAtIndex).not.toBeNull();
-        const divergedAt = diff.divergedAtIndex!;
-        expect(divergedAt).toBeGreaterThan(0);
-        expect(diff.matchedBlocks).toBe(divergedAt);
-        // Every block before divergedAt (covering Zone 1-2 including <work_story_ui_guide> + historical assistant scene) has identical hash & prefixHash!
-        for (let i = 0; i < divergedAt; i++) {
-          expect(fp1.blocks[i]!.hash).toBe(fp2.blocks[i]!.hash);
-          expect(fp1.blocks[i]!.prefixHash).toBe(fp2.blocks[i]!.prefixHash);
-        }
-        const lastAssistantIndex = fp1.blocks.findLastIndex(
-          (block) => block.role === 'assistant' || block.role === 'model'
-        );
-        expect(lastAssistantIndex).toBeGreaterThanOrEqual(0);
-        expect(divergedAt).toBeGreaterThan(lastAssistantIndex);
-      }
-    }
-  });
-
-  test('Risu-compat static host context splits workStoryUiGuide and workLooks into staticText when ON and omits both when OFF', () => {
-    const store = createTestStore();
-    const bot = createPresentedWork(store);
-    const makeNonSemanticSnap = (storyUi: boolean): RunSnapshot => ({
-      chatId: 'chat-risu-compat',
-      parentRevision: null,
-      settingsRevision: 1,
-      settings: { maxCalls: 2, storyUi },
-      request: '다음 장면',
-      history: [],
-      resources: [],
-      profile: {
-        chatId: 'chat-risu-compat',
-        revision: 1,
-        routes: { main: null, translation: null },
-        models: {},
-        nativeWork: bot,
-      },
-    });
-
-    const onSnap = makeNonSemanticSnap(true);
-    const onParts = splitNativeHostContext({
-      input: requestInput(onSnap, buildMainInput(onSnap)),
-    });
-    expect(onParts.staticText).toContain('workStoryUiGuide');
-    expect(onParts.staticText).toContain('look=\\"club\\"');
-    expect(onParts.staticText).toContain('workLooks');
-    expect(onParts.dynamicText).not.toContain('workStoryUiGuide');
-    expect(onParts.dynamicText).not.toContain('workLooks');
-
-    const offSnap = makeNonSemanticSnap(false);
-    const offParts = splitNativeHostContext({
-      input: requestInput(offSnap, buildMainInput(offSnap)),
-    });
-    expect(offParts.staticText ?? '').not.toContain('workStoryUiGuide');
-    expect(offParts.dynamicText).not.toContain('workStoryUiGuide');
-    expect(offParts.dynamicText).not.toContain('workLooks');
-  });
-});
-
-describe('Starter pins merge, Turn-0 board endpoint, botAssets gate, and prompt isolation', () => {
-  test('Turn-0 returns starterPins (sourceId: null, starter: true), omits when OFF, respects botAssets, overrides with real scene pins, caps at 16, and keeps writerStoryUi clean', async () => {
-    const store = createTestStore();
-    const blobHash = sha256Hex(TINY_PNG);
-    store.db
-      .prepare('INSERT INTO image_blobs(hash,mime,bytes) VALUES(?,?,?)')
-      .run(blobHash, 'image/png', TINY_PNG);
-
-    const work = createEmptyNativeWork('roleplay');
-    work.images = [
-      {
-        id: 'img-club',
-        title: '동아리 배너',
-        description: '배너',
-        blobHash,
-        mime: 'image/png',
-        allowedUse: 'inline',
-      },
-    ];
-    work.presentation = {
-      storyUi: {
-        starterPins: [
-          `<a2ui>
-$/_uimori/pin = "status"
-root = Frame(Column([
-  Image("{{img::club_banner}}", description="배너"),
-  Text("초기 상태")
-]), "초기 현황", kind="system")
-</a2ui>`,
-          STARTER_GUIDE_PIN,
-        ],
-      },
-    };
-    const bot = store.product.content({
-      format: NATIVE_WORK_FORMAT,
-      kind: 'bot',
-      title: '스타터 핀 작품',
-      description: '',
-      work,
-    }) as NativeWorkContent;
-    // Register entity storyUi alias for {{img::club_banner}}
-    store.db
-      .prepare(
-        `INSERT INTO narrative_entities(content_id,id,slug,kind,name,aliases_json,summary_md,scene_brief_md,canon_detail_md,voice_profile_json,projection_json,sort_order,archived,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?)`
-      )
-      .run(
-        bot.id,
-        'ent-club',
-        'club',
-        'location',
-        '동아리실',
-        '[]',
-        '동아리실',
-        '',
-        '',
-        '{}',
-        JSON.stringify({
-          storyUi: { assetAliases: [{ alias: 'club_banner', imageId: 'img-club' }] },
-        }),
-        0,
-        new Date().toISOString()
-      );
-
-    const { chat } = createChat(store, {
-      title: '0턴 보드 테스트',
-      botId: bot.id,
-      nativeStart: {
-        packageRevision: bot.revision,
-        startId: null,
-        storyUi: true,
-        idempotencyKey: randomUUID(),
-      },
-    });
-
-    const app = Fastify();
-    storyUiRoutes(app, store, {
-      publish: () => {},
-      execute: () => {},
-      requireRequestModel: () => {},
-    });
-
-    // 1. Turn 0 with storyUi=true & botAssets=true -> returns both starter pins with resolved imageUrls
-    const turn0Res = await app.inject({
-      method: 'GET',
-      url: `/api/chats/${chat.id}/story-ui/pins`,
-    });
-    expect(turn0Res.statusCode).toBe(200);
-    const turn0Body = turn0Res.json() as {
-      pins: {
-        slot: string;
-        sourceId: string | null;
-        starter?: true;
-        original: Extract<StoryUiSegment, { kind: 'ui' }>;
-      }[];
-    };
-    expect(turn0Body.pins.map((p) => p.slot)).toEqual(['guide', 'status']);
-    expect(turn0Body.pins.every((p) => p.sourceId === null && p.starter === true)).toBe(true);
-    const statusPin = turn0Body.pins.find((p) => p.slot === 'status')!;
-    expect(statusPin.original.imageUrls?.club_banner).toBe(`/api/package-image-blobs/${blobHash}`);
-
-    // 2. botAssets=false blocks card asset resolution inside starter pins
-    store.settings(chat.id, chat.settingsRevision, {
-      maxCalls: 2,
-      storyUi: true,
-      botAssets: false,
-    });
-    const noAssetsRes = await app.inject({
-      method: 'GET',
-      url: `/api/chats/${chat.id}/story-ui/pins`,
-    });
-    const noAssetsBody = noAssetsRes.json() as typeof turn0Body;
-    expect(noAssetsBody.pins.find((p) => p.slot === 'status')!.original.imageUrls).toBeUndefined();
-
-    // 3. storyUi=false omits starter pins completely on Turn 0
-    store.settings(chat.id, store.chat(chat.id).settingsRevision, { maxCalls: 2, storyUi: false });
-    const offRes = await app.inject({ method: 'GET', url: `/api/chats/${chat.id}/story-ui/pins` });
-    expect(offRes.json()).toEqual({ pins: [] });
-
-    // 4. Real scene pin overrides starter pin on same slot; starter pin on other slot survives
-    store.settings(chat.id, store.chat(chat.id).settingsRevision, {
-      maxCalls: 2,
-      storyUi: true,
-      botAssets: true,
-    });
-    const scenePinText = normalizeStoryUiOutput(
-      `장면이 진행됐다.\n\n<a2ui>\n$/_uimori/pin = "status"\nroot = Frame(Text("실제 장면 상태"), "업데이트 현황", kind="system")\n</a2ui>`,
-      undefined,
-      { allowRegex: false }
-    );
-    const createdRun = store.transaction(() =>
-      store.createRunInTransaction(
-        chat.id,
-        {
-          request: '진행',
-          expectedRevision: null,
-          expectedSettingsRevision: store.chat(chat.id).settingsRevision,
-          idempotencyKey: randomUUID(),
-        },
-        (current) => ({
-          chatId: chat.id,
-          parentRevision: current.headRevision,
-          settingsRevision: current.settingsRevision,
-          settings: current.settings,
-          request: '진행',
-          history: [],
-          resources: [],
-        })
-      )
-    );
-    store.startRun(createdRun.run.id);
-    const scene = store.transaction(() =>
-      store.completeRunInTransaction(createdRun.run.id, scenePinText, ZERO_USAGE)
-    );
-
-    const mergedRes = await app.inject({
-      method: 'GET',
-      url: `/api/chats/${chat.id}/story-ui/pins`,
-    });
-    const mergedBody = mergedRes.json() as typeof turn0Body;
-    expect(mergedBody.pins.map((p) => p.slot)).toEqual(['guide', 'status']);
-    const overriddenStatus = mergedBody.pins.find((p) => p.slot === 'status')!;
-    expect(overriddenStatus.sourceId).toBe(scene.id);
-    expect(overriddenStatus.starter).toBeUndefined();
-    const keptGuide = mergedBody.pins.find((p) => p.slot === 'guide')!;
-    expect(keptGuide.sourceId).toBeNull();
-    expect(keptGuide.starter).toBe(true);
-
-    // 5. writerStoryUi NEVER includes starter pins (only real scene pin "status")
-    const snap: RunSnapshot = {
-      chatId: chat.id,
-      parentRevision: scene.id,
-      settingsRevision: store.chat(chat.id).settingsRevision,
-      settings: { maxCalls: 2, storyUi: true },
-      request: '다음',
-      history: [{ revision: scene.id, text: scene.text, contentHash: scene.hash }],
-      resources: [],
-      profile: {
-        chatId: chat.id,
-        revision: 1,
-        routes: { main: null, translation: null },
-        models: {},
-        nativeWork: bot,
-      },
-    };
-    const hostParts = buildSemanticHostContext(snap, buildMainInput(snap));
-    const pinnedInPrompt = (hostParts.dynamicHost?.storyUi as { pinned?: Record<string, string> })
-      ?.pinned;
-    expect(Object.keys(pinnedInPrompt ?? {})).toEqual(['status']);
-
-    // 6. 16-slot budget unit check: 16 real scene pins leave 0 slots for starters
-    const sixteenScenePins = Array.from({ length: 16 }, (_, i) => ({
-      slot: `s${String(i).padStart(2, '0')}`,
-      sourceId: `src-${i}`,
-      segment: statusPin.original,
-      index: i,
-    }));
-    const capped = mergeStoryUiPinsWithStarters(
-      sixteenScenePins,
-      [{ slot: 'extra-starter', segment: statusPin.original }],
-      16
-    );
-    expect(capped).toHaveLength(16);
-    expect(capped.some((p) => p.slot === 'extra-starter')).toBe(false);
-
-    await app.close();
   });
 });
 
@@ -1381,20 +694,14 @@ root = Column([
   });
 });
 
-describe('.uimori v4 transfer round-trip, blob URL rewriting, and MCP editing', () => {
-  test('.uimori v4 archive export/import round-trips presentation + rewrites guideMd/starterPins blob URLs and rejects v2/v3 or corrupt starterPins', async () => {
+describe('.uimori v4 transfer round-trip and MCP editing', () => {
+  test('.uimori v4 archive export/import round-trips presentation.reader and rejects v2 downgrade', async () => {
     const store = createTestStore();
-    const origBlobHash = sha256Hex(TINY_PNG);
-    store.db
-      .prepare('INSERT INTO image_blobs(hash,mime,bytes) VALUES(?,?,?)')
-      .run(origBlobHash, 'image/png', TINY_PNG);
+    const bot = createPresentedWork(store, '아카이브 표현 작품', samplePresentation());
 
-    const bot = createPresentedWork(store, '아카이브 표현 작품', samplePresentation(origBlobHash));
-
-    // Export bundle -> must be v4 and bundle the blob referenced in guideMd/starterPins
+    // Export bundle -> must be v4
     const prepared = captureResourceBundle(store, [{ kind: 'content', id: bot.id }], 'library');
     expect(prepared.version).toBe(NATIVE_TRANSFER_VERSION_V4);
-    expect(prepared.images.some((img) => img.hash === origBlobHash)).toBe(true);
     expect(() => validatePreparedNativeTransfer(prepared)).not.toThrow();
 
     // Downgrading version to v2 with presentation fails with NATIVE_TRANSFER_FORMAT
@@ -1405,15 +712,7 @@ describe('.uimori v4 transfer round-trip, blob URL rewriting, and MCP editing', 
       })
     ).toThrow(/NATIVE_TRANSFER_FORMAT/);
 
-    // Tampering starterPins with ?regex fails validatePreparedNativeTransfer with NATIVE_TRANSFER_CONTENT
-    const badTransfer = structuredClone(prepared);
-    const entryWork = (badTransfer.contents[0]!.source as NativeWorkContent).work;
-    entryWork.presentation!.storyUi!.starterPins = [
-      `<a2ui>\n$/_uimori/pin = "status"\n$/v = ""\nroot = TextField("x", $/v, checks=[?regex("^[a-z]+$", "err")])\n</a2ui>`,
-    ];
-    expect(() => validatePreparedNativeTransfer(badTransfer)).toThrow(/NATIVE_TRANSFER_CONTENT/);
-
-    // Full .uimori ZIP archive round-trip into a fresh store (PNG -> WebP re-encoding rewrites hash in guideMd & starterPins!)
+    // Full .uimori ZIP archive round-trip into a fresh store
     const archiveStream = exportNativeArchive(store, prepared);
     const chunks: Buffer[] = [];
     for await (const chunk of archiveStream) {
@@ -1445,26 +744,9 @@ describe('.uimori v4 transfer round-trip, blob URL rewriting, and MCP editing', 
     const importedId = receipt.items.find((item) => item.kind === 'content')!.id;
     const imported = targetStore.product.available('content', importedId) as NativeWorkContent;
     expect(imported.work.presentation?.reader).toEqual(bot.work.presentation?.reader);
-    expect(imported.work.presentation?.storyUi?.baseStyle).toBe('period');
-    expect(imported.work.presentation?.storyUi?.tokens).toEqual(
-      bot.work.presentation?.storyUi?.tokens
-    );
-    expect(imported.work.presentation?.storyUi?.looks).toEqual(
-      bot.work.presentation?.storyUi?.looks
-    );
-    // Verify image blob URL in BOTH guideMd and starterPins points to the normalized stored hash in targetStore!
-    const storedHash = (
-      targetStore.db.prepare('SELECT hash FROM image_blobs LIMIT 1').get() as { hash: string }
-    ).hash;
-    expect(imported.work.presentation?.storyUi?.guideMd).toContain(
-      `/api/package-image-blobs/${storedHash}`
-    );
-    expect(imported.work.presentation?.storyUi?.starterPins?.[1]).toContain(
-      `/api/package-image-blobs/${storedHash}`
-    );
   });
 
-  test('MCP resource_read exposes /work/presentation readyPaths and resource_patch round-trips and validates starterPins', () => {
+  test('MCP resource_read exposes /work/presentation/reader and /work/scripts readyPaths and rejects removed presentation.storyUi', () => {
     const store = createTestStore();
     const bot = createPresentedWork(store, 'MCP 표현 작품', null);
 
@@ -1473,7 +755,8 @@ describe('.uimori v4 transfer round-trip, blob URL rewriting, and MCP editing', 
     };
     expect(readRes.readyPaths).toContain('/work/presentation');
     expect(readRes.readyPaths).toContain('/work/presentation/reader');
-    expect(readRes.readyPaths).toContain('/work/presentation/storyUi');
+    expect(readRes.readyPaths).toContain('/work/scripts');
+    expect(readRes.readyPaths).not.toContain('/work/presentation/storyUi');
 
     // Patch /work/presentation via MCP
     const patched = patchHelperResource(store, 'content', bot.id, bot.revision, [
@@ -1482,21 +765,20 @@ describe('.uimori v4 transfer round-trip, blob URL rewriting, and MCP editing', 
     expect(patched.revision).toBe(bot.revision + 1);
     const updated = store.product.available('content', bot.id) as NativeWorkContent;
     expect(updated.work.presentation?.reader?.baseThemeId).toBe('builtin:letter');
-    expect(updated.work.presentation?.storyUi?.starterPins).toHaveLength(2);
 
-    // Patching invalid starterPins (missing pin slot) is rejected!
+    // Patching removed presentation.storyUi is rejected!
     expect(() =>
       patchHelperResource(store, 'content', bot.id, updated.revision, [
         {
           op: 'set',
-          path: '/work/presentation/storyUi/starterPins',
-          value: ['<a2ui>\nroot = Text("missing pin")\n</a2ui>'],
+          path: '/work/presentation/storyUi',
+          value: { baseStyle: 'period' },
         },
       ])
     ).toThrow();
   });
 
-  test('reservation-snapshot and request-preview agree on storyUiThemeChoices when work defines baseStyle', async () => {
+  test('reservation-snapshot and request-preview agree on storyUiThemeChoices', async () => {
     const store = createTestStore();
     saveTheme(store, {
       title: '공용 UI 테마',
@@ -1536,21 +818,8 @@ describe('.uimori v4 transfer round-trip, blob URL rewriting, and MCP editing', 
         executionClock: () => ({ iso: '2026-12-17T00:00:00.000Z', unix: 1797465600 }),
       }
     );
-    expect(frozen.storyUiThemeChoices).toBeUndefined();
+    expect(frozen.storyUiThemeChoices?.themes.length).toBeGreaterThan(0);
     const inspected = await inspectNextRequest(store, chat.id, '확인');
     expect(inspected.preview.snapshot.stale).toBe(false);
-  });
-
-  test('validateNativeWorkStarterPins enforces maxPins cap and lenient compileNativeWorkStarterPins skips corrupt entries', () => {
-    const pins = Array.from(
-      { length: 9 },
-      (_, i) => `<a2ui>\n$/_uimori/pin = "p${i}"\nroot = Text("x")\n</a2ui>`
-    );
-    expect(() => validateNativeWorkStarterPins(pins, 8)).toThrow(/limit/i);
-    const lenient = compileNativeWorkStarterPins(
-      ['<a2ui>\nroot = BrokenWidget("bad")\n</a2ui>', STARTER_STATUS_PIN],
-      { lenient: true }
-    );
-    expect(lenient.map((item) => item.slot)).toEqual(['status']);
   });
 });

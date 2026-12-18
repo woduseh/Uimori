@@ -48,29 +48,12 @@ async function openWorkNewStory(page: Page, title: string) {
   return form;
 }
 
-test('Native Work presentation: reader colors & Story UI looks in light/dark, Turn-0 starterPins override & Story UI OFF hiding, NewStory hint respecting generationDefaults, zero variable-sync calls, and Studio editor', async ({
+test('Native Work presentation: reader colors in light/dark, zero botThemes pollution, zero variable-sync calls, and Studio editor', async ({
   page,
   request,
 }) => {
   const suffix = Date.now();
   const workTitle = `만화경 표현 테스트 ${suffix}`;
-
-  const starterStatusPin = `<a2ui>
-$/_uimori/pin = "status"
-root = Frame(Column([
-  Text("초기 동아리실 현황", variant="title"),
-  Stat("원고 마감", "D-7", tone="accent"),
-  Button(Text("현황 점검"), action=Event("inspect", {slot: "status"}))
-]), "동아리 현황", subtitle="시작 보드", kind="system", look="club")
-</a2ui>`;
-
-  const starterGuidePin = `<a2ui>
-$/_uimori/pin = "guide"
-root = Frame(Column([
-  Text("동아리 수첩", variant="title"),
-  Text("0턴부터 표시되는 안내 현황판입니다.")
-]), "안내 보드", kind="note")
-</a2ui>`;
 
   const openingFormUi = `부실 책상 위에 원고지와 메모장이 놓여 있었다.
 
@@ -79,7 +62,7 @@ $/note = "첫 메모"
 root = Frame(Column([
   Text("동아리 메모장", variant="title"),
   TextField("부원 메모", $/note)
-]), "작업실 메모", kind="note", look="club")
+]), "작업실 메모", kind="note")
 </a2ui>`;
 
   const work = createEmptyNativeWork('roleplay');
@@ -98,52 +81,13 @@ root = Frame(Column([
         dark: { bg: '#1b1420', accent: '#f08a5d' },
       },
     },
-    storyUi: {
-      guideMd: '만화경 동아리에서는 상태판에 status 슬롯과 club look을 사용한다.',
-      baseStyle: 'period',
-      tokens: {
-        light: {
-          paper: '#fffaf0',
-          surface: '#f4ebda',
-          ink: '#241b17',
-          border: '#c7b299',
-          accent: '#a63a50',
-          accentInk: '#fffaf0',
-        },
-        dark: {
-          paper: '#1d1816',
-          surface: '#28211e',
-          ink: '#f3ebe1',
-          border: '#5e4c41',
-          accent: '#f08a5d',
-          accentInk: '#1d1816',
-        },
-        radius: 6,
-      },
-      looks: {
-        club: {
-          light: {
-            paper: '#eef7f0',
-            border: '#6ba37a',
-            accent: '#1b7a43',
-          },
-          dark: {
-            paper: '#102418',
-            border: '#2e6b46',
-            accent: '#5be391',
-          },
-          radius: 10,
-        },
-      },
-      starterPins: [starterStatusPin, starterGuidePin],
-    },
   };
 
   const createdWork = await apiJson<Content>(request, 'POST', '/api/content', {
     format: NATIVE_WORK_FORMAT,
     kind: 'bot',
     title: workTitle,
-    description: '작품 내장 표현 + 시작 현황판 E2E 테스트',
+    description: '작품 내장 리더 표현 E2E 테스트',
     work,
   });
 
@@ -158,28 +102,11 @@ root = Frame(Column([
     }
   });
 
-  // 1. Desktop light mode: NewStory shows work Story UI toggle defaulting ON when generationDefaults.revision === 0
-  const initialGenDefaults = await apiJson<
-    Record<string, unknown> & { revision: number; storyUi: boolean }
-  >(request, 'GET', '/api/chat-generation-defaults');
+  // 1. Desktop light mode: create Turn-0 chat (defaultOpeningId: null -> no opening scene yet!)
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   await page.goto('/');
   const form = await openWorkNewStory(page, workTitle);
-  const storyUiHint = form.getByTestId('new-story-work-story-ui');
-  await expect(storyUiHint).toBeVisible();
-  const storyUiSwitch = storyUiHint.getByRole('switch', { name: '이야기 UI' });
-  if (initialGenDefaults.revision === 0) {
-    await expect(storyUiSwitch).toBeChecked();
-  } else if (initialGenDefaults.storyUi) {
-    await expect(storyUiSwitch).toBeChecked();
-  } else {
-    await expect(storyUiSwitch).not.toBeChecked();
-    await storyUiSwitch.click();
-    await expect(storyUiSwitch).toBeChecked();
-  }
-
-  // Create Turn-0 chat (defaultOpeningId: null -> no opening scene yet!)
   const createChatRes = page.waitForResponse(
     (r) => /\/api\/chats$/.test(r.url()) && r.request().method() === 'POST'
   );
@@ -205,33 +132,7 @@ root = Frame(Column([
   expect(themesCatalog.preferences.botThemes[createdWork.id]).toBeUndefined();
   expect(themesCatalog.preferences.botStoryUiThemes?.[createdWork.id]).toBeUndefined();
 
-  // 3. Open DirectingPanel -> Turn-0 starterPins render in light mode with data-story-ui-work (NOT custom) & .look-club colors
-  const directingToggle = page.getByRole('button', { name: '현황판 2' });
-  await expect(directingToggle).toBeVisible();
-  await directingToggle.click();
-  const panel = page.getByTestId('directing-panel');
-  await expect(panel).toBeVisible();
-  await panel.getByRole('tab', { name: /현황판/ }).click();
-  // Select "동아리 현황" slot (since slots are sorted alphabetically: guide, status)
-  await panel.getByRole('tab', { name: '동아리 현황' }).click();
-  await expect(panel).toContainText('초기 동아리실 현황');
-
-  const uiSection = panel.locator('section.story-ui').first();
-  await expect(uiSection).toHaveAttribute('data-story-ui-style', 'period');
-  await expect(uiSection).toHaveAttribute('data-story-ui-work', /.+/);
-  expect(await uiSection.getAttribute('data-story-ui-custom')).toBeNull();
-
-  const clubFrame = panel.locator('.look-club').first();
-  await expect(clubFrame).toBeVisible();
-  await expect
-    .poll(async () => clubFrame.evaluate((el) => getComputedStyle(el).backgroundColor))
-    .toBe('rgb(238, 247, 240)'); // #eef7f0 light look-club paper
-
-  // Starter pin button is strictly read-only
-  await panel.getByRole('button', { name: '현황 점검' }).click();
-  await expect(panel).toContainText('시작 현황판은 읽기 전용이에요.');
-
-  // 4. Switch to Dark Mode -> BOTH reader --bg AND .look-club paper switch cleanly to dark palette!
+  // 3. Switch to Dark Mode -> reader --bg switches cleanly to dark palette!
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect
@@ -241,39 +142,20 @@ root = Frame(Column([
       )
     )
     .toBe('#1b1420');
-  await expect
-    .poll(async () => clubFrame.evaluate((el) => getComputedStyle(el).backgroundColor))
-    .toBe('rgb(16, 36, 24)'); // #102418 dark look-club paper
 
   // Switch back to light mode
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'dark');
 
-  // 5. Turn Story UI OFF on Turn-0 chat -> starter pins hide cleanly
-  const latestChat = await apiJson<{
+  // 4. Enable Story UI, apply authored opening containing <a2ui> TextField and verify zero variable-sync calls
+  const chatForUi = await apiJson<{
     chat: { id: string; settingsRevision: number; settings: Record<string, unknown> };
   }>(request, 'GET', `/api/chats/${chatCreated.id}`);
   await apiJson(request, 'PATCH', `/api/chats/${chatCreated.id}/settings`, {
-    ...latestChat.chat.settings,
-    expectedSettingsRevision: latestChat.chat.settingsRevision,
-    storyUi: false,
-  });
-  const emptyBoardTab = panel.getByRole('tab', { name: '현황판', exact: true });
-  await expect(emptyBoardTab).toBeVisible();
-  await emptyBoardTab.click();
-  await expect(panel).toContainText('고정된 이야기 UI(<a2ui>) 현황판이 아직 없어요.');
-
-  // Turn Story UI back ON, apply authored opening (zero LLM calls), and edit Scene 1 to emit a real scene pin on slot "status" -> overrides starter pin!
-  const reEnabledChat = await apiJson<{
-    chat: { id: string; settingsRevision: number; settings: Record<string, unknown> };
-  }>(request, 'GET', `/api/chats/${chatCreated.id}`);
-  await apiJson(request, 'PATCH', `/api/chats/${chatCreated.id}/settings`, {
-    ...reEnabledChat.chat.settings,
-    expectedSettingsRevision: reEnabledChat.chat.settingsRevision,
+    ...chatForUi.chat.settings,
+    expectedSettingsRevision: chatForUi.chat.settingsRevision,
     storyUi: true,
   });
-  await expect(panel.getByRole('tab', { name: '동아리 현황' })).toBeVisible();
-
   const chatBeforeStart = await apiJson<{ chat: { id: string; settingsRevision: number } }>(
     request,
     'GET',
@@ -294,63 +176,13 @@ root = Frame(Column([
   });
 
   await expect(page.getByTestId('source')).toHaveCount(1);
-  const detailAfterStart = await apiJson<{
-    sources: { id: string; editRevision?: number }[];
-  }>(request, 'GET', `/api/chats/${chatCreated.id}/reader`);
-  const firstSource = detailAfterStart.sources[0]!;
-  // Edit scene to include a real scene pin on "status" + a TextField bound to $/note (verify Trap #5 zero variable-sync!)
-  await apiJson(request, 'PUT', `/api/sources/${firstSource.id}/text`, {
-    expectedRevision: firstSource.editRevision ?? 0,
-    text: `장면이 이어졌다.\n\n<a2ui>\n$/_uimori/pin = "status"\n$/note = "장면 초안"\nroot = Frame(Column([\n  Text("실제 장면에서 갱신된 현황판", variant="title"),\n  TextField("부원 메모", $/note)\n]), "동아리 현황", kind="system", look="club")\n</a2ui>`,
-  });
-  await panel.getByRole('tab', { name: '동아리 현황' }).click();
-  await expect(panel).toContainText('실제 장면에서 갱신된 현황판');
-  // Other starter pin ("안내 보드") still coexists
-  await expect(panel.getByRole('tab', { name: '안내 보드' })).toBeVisible();
-
-  // Type into the TextField inside the scene's Story UI -> local state updates, ZERO server variable-sync requests!
   const sceneMemoInput = page.getByTestId('source').first().getByLabel('부원 메모');
   await expect(sceneMemoInput).toBeVisible();
   await sceneMemoInput.fill('로컬 입력 테스트');
   await page.waitForTimeout(500);
   expect(variableSyncRequests).toEqual([]);
 
-  // 6. Explicit user generationDefaults (revision > 0, storyUi: false) MUST be respected by NewStory!
-  const currentGenDefaults = await apiJson<Record<string, unknown> & { revision: number }>(
-    request,
-    'GET',
-    '/api/chat-generation-defaults'
-  );
-  const { revision: genDefaultsRev, ...genDefaultsFields } = currentGenDefaults;
-  await apiJson(request, 'PUT', '/api/chat-generation-defaults', {
-    ...genDefaultsFields,
-    expectedRevision: genDefaultsRev,
-    storyUi: false,
-  });
-  try {
-    const formAfterExplicitDefaults = await openWorkNewStory(page, workTitle);
-    const hintAfterDefaults = formAfterExplicitDefaults.getByTestId('new-story-work-story-ui');
-    await expect(hintAfterDefaults).toBeVisible();
-    await expect(hintAfterDefaults.getByRole('switch', { name: '이야기 UI' })).not.toBeChecked();
-    await page.keyboard.press('Escape');
-    await expect(formAfterExplicitDefaults).toBeHidden();
-  } finally {
-    if (initialGenDefaults.storyUi) {
-      const latestGen = await apiJson<Record<string, unknown> & { revision: number }>(
-        request,
-        'GET',
-        '/api/chat-generation-defaults'
-      );
-      const { revision: restoreRev, ...restoreFields } = latestGen;
-      await apiJson(request, 'PUT', '/api/chat-generation-defaults', {
-        ...restoreFields,
-        expectedRevision: restoreRev,
-        storyUi: initialGenDefaults.storyUi,
-      });
-    }
-  }
-
-  // 7. Studio '표현과 UI' section renders cleanly on desktop & mobile without horizontal overflow
+  // 5. Studio '표현과 UI' section renders cleanly on desktop & mobile without horizontal overflow
   const libraryEditor = await openLibrary(page);
   await libraryEditor.getByLabel('서재 검색', { exact: true }).fill(workTitle);
   await libraryEditor.locator('.library-open-content', { hasText: workTitle }).first().click();
@@ -358,7 +190,6 @@ root = Frame(Column([
   await expect(studio).toBeVisible();
   await studio.getByRole('tab', { name: '표현과 UI' }).click();
   await expect(studio.getByText('리더 기본 표현')).toBeVisible();
-  await expect(studio.getByText('작품 이야기 UI (<a2ui>)')).toBeVisible();
   await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
   await expect(studio.getByText('리더 기본 표현')).toBeVisible();
   const hasOverflow = await page.evaluate(
@@ -434,17 +265,36 @@ test('Native Work custom views (<ui:tag>), WorkAudioPlayer dock, 0-LLM Shadow DO
         { name: 'hp', type: 'number', default: '100' },
       ],
       slots: [{ name: 'default', translatable: true }],
-      htmlTemplate: `<div class="hud-box">
-        <strong class="hud-title">{{title}}</strong>
-        <span class="hud-loc">{{location}} / HP {{hp}}</span>
-        <span class="hud-tension" data-testid="hud-tension">긴장도: {{state.tension}}</span>
-        <p class="hud-slot">{{slot}}</p>
-        <button type="button" data-ui-inc-state="tension:1">긴장도 +1</button>
-      </div>`,
       css: `.hud-box { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--_cv-border); background: var(--_cv-surface); display: grid; gap: 6px; }`,
       includeInPrompt: true,
     },
   ];
+  work.scripts = {
+    entry: 'main.js',
+    modules: [
+      {
+        id: 'main.js',
+        language: 'js',
+        source: `export function renderView(ctx) {
+  if (ctx.tag !== 'status-card') return null;
+  const e = ctx.escapeHtml;
+  const tension = Number(ctx.state.tension ?? 0);
+  return \`<div class="hud-box">
+    <strong class="hud-title">\${e(ctx.props.title)}</strong>
+    <span class="hud-loc">\${e(ctx.props.location)} / HP \${e(ctx.props.hp)}</span>
+    <span class="hud-tension" data-testid="hud-tension">긴장도: \${e(tension)}</span>
+    <p class="hud-slot">\${e(ctx.slots.default ?? '')}</p>
+    <button type="button" data-ui-script="incTension">긴장도 +1</button>
+  </div>\`;
+}
+export function onAction(ctx) {
+  if (ctx.action.name === 'incTension') {
+    ctx.incState('tension', 1);
+  }
+}`,
+      },
+    ],
+  };
 
   const createdBot = await apiJson<Content>(request, 'POST', '/api/content', {
     format: NATIVE_WORK_FORMAT,
@@ -492,9 +342,9 @@ test('Native Work custom views (<ui:tag>), WorkAudioPlayer dock, 0-LLM Shadow DO
   const studio = page.locator('.editor-studio');
   await expect(studio).toBeVisible();
   await studio.getByRole('tab', { name: '커스텀 뷰와 미디어' }).click();
-  await expect(studio.getByText('실시간 Shadow DOM 및 0토큰 액션 미리보기')).toBeVisible();
+  await expect(studio.getByText('실시간 Shadow DOM 미리보기 (renderView 훅 실행)')).toBeVisible();
   await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
-  await expect(studio.getByText('실시간 Shadow DOM 및 0토큰 액션 미리보기')).toBeVisible();
+  await expect(studio.getByText('실시간 Shadow DOM 미리보기 (renderView 훅 실행)')).toBeVisible();
   const hasOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
   );

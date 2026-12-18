@@ -4,7 +4,6 @@ import type { FastifyInstance } from 'fastify';
 import {
   extractStoryUiVariableBindings,
   latestStoryUiPins,
-  mergeStoryUiPinsWithStarters,
   parseStoryUi,
   type StoryUiAction,
   type StoryUiSegment,
@@ -24,7 +23,7 @@ import { registerEndpoint } from '../endpoint.js';
 import { HttpError, number, record } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { runResponse } from '../execution/run-projections.js';
-import { compileNativeWorkStarterPins, sanitizeStoryUiSegmentImages } from './story-ui.js';
+import { sanitizeStoryUiSegmentImages } from './story-ui.js';
 import { projectNativeWorkVisualCatalog, resolveChatNativeWorkState } from './story-ui-assets.js';
 import type { NarrativeLedgerExtractorRunner } from './narrative-ledger-extractor-runner.js';
 
@@ -177,35 +176,8 @@ export function storyUiRoutes(
         if (allowedNativePinUrls) return allowedNativePinUrls.has(url);
         return true;
       };
-      let starterPins: ReturnType<typeof compileNativeWorkStarterPins> = [];
-      if (chat.settings.storyUi === true) {
-        const rawStarterPins = nativeWork?.work.presentation?.storyUi?.starterPins;
-        if (nativeWork && rawStarterPins?.length) {
-          const starterCatalog = projectNativeWorkVisualCatalog(store, nativeWork, allowAssets, {
-            audience: 'translator',
-          });
-          const starterAllowedUrls = new Set(starterCatalog.allowedImageUrls);
-          starterPins = compileNativeWorkStarterPins(rawStarterPins, {
-            lenient: true,
-            resolveImage: allowAssets
-              ? (name) => starterCatalog.urlMap.get(name.trim().toLowerCase()) ?? undefined
-              : undefined,
-            isImageUrlAllowed: (url) =>
-              !PACKAGE_BLOB_URL_RE.test(url) || (allowAssets && starterAllowedUrls.has(url)),
-          });
-        }
-      }
-      const merged = mergeStoryUiPinsWithStarters(scenePins, starterPins, 16);
       return {
-        pins: merged.map((pin) => {
-          if (pin.starter) {
-            return {
-              slot: pin.slot,
-              sourceId: null,
-              starter: true as const,
-              original: pin.segment,
-            };
-          }
+        pins: scenePins.map((pin) => {
           const source = store.source(pin.sourceId);
           const job = latestTranslation(store, source.id);
           const translated =

@@ -1,14 +1,9 @@
-import type { WorkStoryUiStyleInput } from '#story-ui/scan';
 import { useCallback, useMemo } from 'react';
 import { InvalidStoryUi } from '../reader/InvalidStoryUi.js';
 import { StoryUi } from '../reader/LazyStoryUi.js';
 import { hasStoryUi, useStoryUiParser } from '../reader/story-ui-parser.js';
 
-export function usePreviewStoryUi(
-  storyUiText?: string,
-  options?: { workStoryUi?: WorkStoryUiStyleInput; isNativeWork?: boolean }
-) {
-  const workStoryUi = options?.workStoryUi;
+export function usePreviewStoryUi(storyUiText?: string, options?: { isNativeWork?: boolean }) {
   const isNativeWork = options?.isNativeWork;
   const active = Boolean(storyUiText && hasStoryUi(storyUiText));
   const parser = useStoryUiParser(active);
@@ -28,7 +23,6 @@ export function usePreviewStoryUi(
         <StoryUi
           key={`${part.id}:${JSON.stringify(part.messages)}`}
           segment={part}
-          workStoryUi={workStoryUi}
           disableVariableSync={isNativeWork}
           allowRegex={isNativeWork ? false : undefined}
           latest={false}
@@ -36,7 +30,7 @@ export function usePreviewStoryUi(
         />
       );
     },
-    [segments, workStoryUi, isNativeWork]
+    [segments, isNativeWork]
   );
   return {
     loading: active && !parser,

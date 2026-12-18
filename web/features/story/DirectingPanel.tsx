@@ -29,11 +29,7 @@ import { StoryUi } from '../reader/LazyStoryUi.js';
 import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { extractStoryPinHeader } from '../reader/story-pin-header.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
-import {
-  compileWorkStoryUiCss,
-  scopedStoryBoardCss,
-  useStoryUiPresentation,
-} from '../reader/story-ui-theme.js';
+import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
 import { NarrativeStateTab } from './NarrativeStateTab.js';
 import { WorkControlsTab } from './WorkControlsTab.js';
 import type { useStoryBoard } from './useStoryBoard.js';
@@ -222,10 +218,6 @@ export function DirectingPanel({
     () => scopedStoryBoardCss(theme?.boardCss ?? '', boardId),
     [theme?.boardCss, boardId]
   );
-  const workBoardCss = useMemo(
-    () => (theme ? '' : compileWorkStoryUiCss(presentation.workStoryUi, boardId, 'board')),
-    [theme, presentation.workStoryUi, boardId]
-  );
   const matchedStyle =
     segment && !theme && presentation.style !== 'default' ? presentation.style : undefined;
   useStoryUiStyleSheet(matchedStyle);
@@ -330,10 +322,8 @@ export function DirectingPanel({
               className={matchedStyle ? 'story-board-body story-ui-tokens' : 'story-board-body'}
               data-story-ui-style={matchedStyle}
               data-story-board-custom={boardCss ? boardId : undefined}
-              data-story-board-work={workBoardCss ? boardId : undefined}
             >
               {boardCss && <style>{boardCss}</style>}
-              {workBoardCss && <style>{workBoardCss}</style>}
               {board.pins.length > 1 && (
                 <StoryBoardSlots
                   items={board.pins.map((item) => ({

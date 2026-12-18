@@ -268,12 +268,11 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     const resolvedReader = workDesignEnabled
       ? (resolvedWorkVisuals?.resolvedReaderPresentation ?? themeWorkPresentation.reader)
       : undefined;
-    if (!resolvedReader && !themeWorkPresentation.storyUi && !themeWorkPresentation.visuals) {
+    if (!resolvedReader && !themeWorkPresentation.visuals) {
       return undefined;
     }
     return {
       ...(resolvedReader ? { reader: resolvedReader } : {}),
-      ...(themeWorkPresentation.storyUi ? { storyUi: themeWorkPresentation.storyUi } : {}),
       ...(themeWorkPresentation.visuals ? { visuals: themeWorkPresentation.visuals } : {}),
     };
   }, [themeWorkPresentation, resolvedWorkVisuals?.resolvedReaderPresentation, workDesignEnabled]);

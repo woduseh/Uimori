@@ -84,15 +84,12 @@ test('QuickJS-NG Web Worker renderView, persistent chrome dock drawer, hover SFX
       tag: 'door-launcher',
       title: '309호 철문 런처',
       placement: 'block',
-      renderMode: 'script',
-      htmlTemplate: '<div class="fallback">로딩 중…</div>',
       includeInPrompt: false,
     },
     {
       tag: 'keychain',
       title: '열쇠고리 서랍장',
       placement: 'dock',
-      renderMode: 'script',
       dock: {
         label: '열쇠고리',
         icon: 'key',
@@ -101,7 +98,6 @@ test('QuickJS-NG Web Worker renderView, persistent chrome dock drawer, hover SFX
         position: 'bottom-right',
         order: 1,
       },
-      htmlTemplate: '<div class="fallback">드로어 로딩 중…</div>',
       includeInPrompt: false,
     },
   ];

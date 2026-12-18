@@ -310,33 +310,6 @@ export function appendNativeWorkCanonBlocks(params: {
     });
     recordTrace('semantic.canon.documents', true, ['semantic.canon.documents']);
   }
-  const storyUiGuideMd =
-    snapshot.settings.storyUi === true
-      ? nativeWork.work.presentation?.storyUi?.guideMd?.trim()
-      : undefined;
-  if (storyUiGuideMd) {
-    canon.push({
-      id: 'semantic.canon.story-ui-guide',
-      zone: 'canon',
-      authority: 'reference',
-      stability: 'session-static',
-      category: 'canon-world',
-      content: [
-        {
-          type: 'text',
-          text: `<work_story_ui_guide>\n${storyUiGuideMd}\n</work_story_ui_guide>`,
-        },
-      ],
-      provenance: {
-        blockId: 'semantic.canon.story-ui-guide',
-        origin: 'prompt',
-        sourceKind: 'native-work-story-ui-guide',
-        sourceId: nativeWork.id,
-        sourceRevision: String(nativeWork.revision),
-      },
-    });
-    recordTrace('semantic.canon.story-ui-guide', true, ['semantic.canon.story-ui-guide']);
-  }
   const effectiveVisualDensity = resolveWorkVisualPresentation({
     presentation: nativeWork.work.presentation,
     visuals: nativeWork.work.visuals,

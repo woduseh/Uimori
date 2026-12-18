@@ -4,7 +4,7 @@ import {
   newVariant,
   type QuickJSSyncVariant,
 } from 'quickjs-emscripten-core';
-import { expandMustacheTemplate, sanitizeCustomViewHtml } from '../../../core/custom-views.js';
+import { sanitizeCustomViewHtml } from '../../../core/custom-views.js';
 import { sanitizeWorkCss } from '../../../core/package-media.js';
 import {
   QuickJsNgWorkScriptEngine,
@@ -68,24 +68,6 @@ async function handleRenderView(
     payload: payload as unknown as Record<string, unknown>,
     limits: {
       timeoutMs: NATIVE_WORK_SCRIPT_TIMEOUTS_MS.renderView,
-    },
-    host: {
-      renderTemplate: (template, extra) =>
-        expandMustacheTemplate(
-          template,
-          {
-            workControls: payload.controls,
-            workState: payload.state,
-            meta: payload.meta,
-            extraVars: extra,
-            imageAliases: disableBotAssets ? undefined : payload.imageAliases,
-            disableBotAssets,
-          },
-          {
-            props: payload.props,
-            slots: payload.slots,
-          }
-        ),
     },
   });
 

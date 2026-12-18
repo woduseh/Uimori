@@ -1262,12 +1262,11 @@ function collectReferencedNativeWorkAssets(
     ...work.openings.map((o) => o.textMd),
     ...(work.documents ?? []).map((d) => d.textMd),
     work.visuals?.guideMd ?? '',
-    work.presentation?.storyUi?.guideMd ?? '',
-    ...(work.presentation?.storyUi?.starterPins ?? []),
     work.presentation?.css?.readerCss ?? '',
     work.presentation?.css?.viewCss ?? '',
     work.audio?.guideMd ?? '',
-    ...(work.views ?? []).flatMap((v) => [v.htmlTemplate, v.css ?? '', v.description ?? '']),
+    ...(work.views ?? []).flatMap((v) => [v.css ?? '', v.description ?? '']),
+    ...(work.scripts?.modules ?? []).map((m) => m.source),
     JSON.stringify(graph),
   ].join('\n');
 

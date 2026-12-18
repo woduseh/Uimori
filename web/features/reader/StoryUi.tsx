@@ -10,7 +10,6 @@ import {
   storyUiBlockCss,
   type StoryUiHostPanel,
   type StoryUiMessage,
-  type WorkStoryUiStyleInput,
 } from '#story-ui/scan';
 import { getPointer, type StoryUiSegment } from '#story-ui';
 import type { ThemeDefinition } from '../../../core/themes.js';
@@ -28,12 +27,7 @@ import {
 } from './story-ui-catalog.js';
 import { readStoryUiDraft, storyUiDraftChanges, writeStoryUiDraft } from './story-ui-draft.js';
 import { useStoryUiStyleSheet } from './story-ui-style-loader.js';
-import {
-  compileWorkStoryUiCss,
-  modelStoryUiCss,
-  scopedStoryUiCss,
-  useStoryUiPresentation,
-} from './story-ui-theme.js';
+import { modelStoryUiCss, scopedStoryUiCss, useStoryUiPresentation } from './story-ui-theme.js';
 import './story-ui-core.css';
 
 type UiSegment = Extract<StoryUiSegment, { kind: 'ui' }>;
@@ -55,7 +49,6 @@ export const StoryUi = memo(function StoryUi({
   beginAdmission,
   style,
   customTheme,
-  workStoryUi,
   disableVariableSync,
   allowRegex: allowRegexProp,
   allowedImageUrls,
@@ -70,7 +63,6 @@ export const StoryUi = memo(function StoryUi({
   actionNote?: string;
   style?: import('#story-ui/scan').StoryUiStyleSetting;
   customTheme?: ThemeDefinition['storyUi'];
-  workStoryUi?: WorkStoryUiStyleInput;
   storyUiEnabled?: boolean;
   runActive?: boolean;
   hasWorkControls?: boolean;
@@ -91,7 +83,7 @@ export const StoryUi = memo(function StoryUi({
 }) {
   const queryClient = useContext(QueryClientContext);
   const themeId = useId();
-  const presentation = useStoryUiPresentation(style, segment.messages, workStoryUi);
+  const presentation = useStoryUiPresentation(style, segment.messages);
   const theme = customTheme ?? presentation.theme?.storyUi;
   const effectiveStyle = theme?.baseStyle ?? presentation.style;
   useStoryUiStyleSheet(effectiveStyle);
@@ -100,10 +92,6 @@ export const StoryUi = memo(function StoryUi({
   );
   const frame = root?.component === 'Frame' ? root : undefined;
   const css = useMemo(() => scopedStoryUiCss(theme?.css ?? '', themeId), [theme?.css, themeId]);
-  const workCss = useMemo(
-    () => (theme ? '' : compileWorkStoryUiCss(presentation.workStoryUi, themeId, 'surface')),
-    [theme, presentation.workStoryUi, themeId]
-  );
   const blockCss = theme ? '' : storyUiBlockCss(style, segment.messages, presentation);
   const authored = useMemo(() => modelStoryUiCss(blockCss, themeId), [blockCss, themeId]);
   const bindings = useMemo(
@@ -557,7 +545,6 @@ export const StoryUi = memo(function StoryUi({
         className="story-ui"
         data-story-ui-style={effectiveStyle}
         data-story-ui-custom={theme ? themeId : undefined}
-        data-story-ui-work={workCss ? themeId : undefined}
         data-story-ui-authored={authored ? themeId : undefined}
         data-story-ui-root={root?.component}
         data-story-ui-kind={frame ? String(frame.kind ?? 'panel') : undefined}
@@ -565,7 +552,6 @@ export const StoryUi = memo(function StoryUi({
         data-story-ui-surface={typeof frame?.surface === 'string' ? frame.surface : undefined}
       >
         {css && <style>{css}</style>}
-        {workCss && <style>{workCss}</style>}
         {authored && <style>{authored}</style>}
         {surface && (
           <div className="story-ui-surface" inert={(!!action || !!prefillPrompt) && interactive}>

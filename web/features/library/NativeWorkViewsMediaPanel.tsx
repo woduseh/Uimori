@@ -4,13 +4,11 @@ import {
   CUSTOM_VIEW_DOCK_PRESENTATIONS,
   CUSTOM_VIEW_PLACEMENTS,
   CUSTOM_VIEW_PROP_TYPES,
-  CUSTOM_VIEW_RENDER_MODES,
   scanCustomViewTags,
   type CustomViewDockPosition,
   type CustomViewDockPresentation,
   type CustomViewPlacement,
   type CustomViewPropType,
-  type CustomViewRenderMode,
   type NativeCustomViewDefinition,
   type NativeCustomViewProp,
   type ParsedCustomViewOccurrence,
@@ -25,10 +23,7 @@ import {
   MAX_WORK_AUDIO_TRACKS,
   MAX_WORK_FONTS,
 } from '../../../core/package-media.js';
-import {
-  reduceWorkStateMutations,
-  type WorkStateMutationOp,
-} from '../../../core/work-state-actions.js';
+import { inferScriptLanguage } from '../../../core/work-script-types.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { EmptyState } from '../../ui/EmptyState.js';
@@ -36,7 +31,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
-import { CustomViewSurface } from '../reader/CustomViewSurface.js';
+import { CustomViewSurface, type CustomViewScriptRuntimeEnv } from '../reader/CustomViewSurface.js';
 import {
   DraftCommitInput,
   NativeWorkAudioSubpanel,
@@ -56,11 +51,6 @@ const PLACEMENT_LABELS: Record<CustomViewPlacement, string> = {
   dock: '상시 크롬 독',
 };
 
-const RENDER_MODE_LABELS: Record<CustomViewRenderMode, string> = {
-  template: '선언형 HTML 템플릿',
-  script: '스크립트 renderView 훅',
-};
-
 const DOCK_PRESENTATION_LABELS: Record<CustomViewDockPresentation, string> = {
   drawer: '사이드 드로어',
   popover: '플로팅 팝오버',
@@ -76,7 +66,7 @@ const DOCK_POSITION_LABELS: Record<CustomViewDockPosition, string> = {
 const STARTER_STATUS_VIEW: NativeCustomViewDefinition = {
   tag: 'status-card',
   title: '상태창 카드',
-  description: '인물과 장면 상태 및 0토큰 인터랙션 버튼을 깔끔하게 표시하는 카드',
+  description: '인물과 장면 상태 및 0토큰 스크립트 액션 버튼을 깔끔하게 표시하는 카드',
   placement: 'block',
   props: [
     { name: 'title', type: 'string', default: '현재 상태', translatable: true },
@@ -84,22 +74,6 @@ const STARTER_STATUS_VIEW: NativeCustomViewDefinition = {
     { name: 'hp', type: 'number', default: '100' },
   ],
   slots: [{ name: 'default', translatable: true, markdown: false }],
-  htmlTemplate: `<div class="card">
-  <div class="head">
-    <strong>{{title}}</strong>
-    <span class="loc">{{location}}</span>
-  </div>
-  <div class="stats">
-    <span>체력: <b>{{hp}}</b></span>
-    <span>긴장도: <b>{{state.tension}}</b></span>
-    {{#if state.diceResult}}<span>주사위: <b>{{state.diceResult.total}}</b> ({{state.diceResult.notation}})</span>{{/if}}
-  </div>
-  <div class="body">{{slot}}</div>
-  <div class="actions">
-    <button type="button" data-ui-inc-state="tension:1">긴장도 +1 (0토큰)</button>
-    <button type="button" data-ui-roll-dice="diceResult:1d20">1d20 판정 (0토큰)</button>
-  </div>
-</div>`,
   css: `.card {
   border: 1px solid var(--_cv-border);
   border-radius: 12px;
@@ -141,6 +115,39 @@ const STARTER_STATUS_VIEW: NativeCustomViewDefinition = {
 }`,
   includeInPrompt: true,
 };
+
+const STARTER_STATUS_SCRIPT = `export function renderView(ctx) {
+  if (ctx.tag !== 'status-card') return null;
+  const e = ctx.escapeHtml;
+  const tension = Number(ctx.state.tension ?? 1);
+  const dice = ctx.state.diceResult;
+  return \`<div class="card">
+  <div class="head">
+    <strong>\${e(ctx.props.title ?? '현재 상태')}</strong>
+    <span class="loc">\${e(ctx.props.location ?? '')}</span>
+  </div>
+  <div class="stats">
+    <span>체력: <b>\${e(ctx.props.hp ?? '100')}</b></span>
+    <span>긴장도: <b>\${e(tension)}</b></span>
+    \${dice ? \`<span>주사위: <b>\${e(dice.total)}</b> (\${e(dice.notation)})</span>\` : ''}
+  </div>
+  <div class="body">\${e(ctx.slots.default ?? '')}</div>
+  <div class="actions">
+    <button type="button" data-ui-script="incTension">긴장도 +1 (0토큰)</button>
+    <button type="button" data-ui-script="rollCheck">1d20 판정 (0토큰)</button>
+  </div>
+</div>\`;
+}
+
+export function onAction(ctx) {
+  if (ctx.action.name === 'incTension') {
+    ctx.incState('tension', 1);
+  } else if (ctx.action.name === 'rollCheck') {
+    const roll = ctx.rollDice('1d20');
+    ctx.setState('diceResult', roll);
+  }
+}
+`;
 
 function uniqueSlug(existing: ReadonlySet<string>, candidate: string): string {
   if (!existing.has(candidate)) return candidate;
@@ -243,14 +250,27 @@ export function NativeWorkViewsMediaPanel({
           title: '새 커스텀 뷰',
           placement: 'block',
           props: [{ name: 'title', type: 'string', default: '제목', translatable: true }],
-          htmlTemplate: '<div class="box"><strong>{{title}}</strong><div>{{slot}}</div></div>',
           css: '.box { padding: 0.75rem 1rem; border-radius: 10px; border: 1px solid var(--_cv-border); background: var(--_cv-surface); }',
           includeInPrompt: true,
         };
-    onChangeWork((current) => ({
-      ...current,
-      views: [...(current.views ?? []), nextView],
-    }));
+    onChangeWork((current) => {
+      const needsStarterScript =
+        template?.tag === STARTER_STATUS_VIEW.tag && !current.scripts?.modules.length;
+      return {
+        ...current,
+        views: [...(current.views ?? []), nextView],
+        ...(needsStarterScript
+          ? {
+              scripts: {
+                entry: 'main.js',
+                modules: [
+                  { id: 'main.js', language: 'js' as const, source: STARTER_STATUS_SCRIPT },
+                ],
+              },
+            }
+          : {}),
+      };
+    });
     setSelectedViewIdx(views.length);
   };
 
@@ -363,16 +383,36 @@ export function NativeWorkViewsMediaPanel({
     }
   }
 
-  const executePreviewMutations = async (ops: WorkStateMutationOp[]) => {
-    const reduced = reduceWorkStateMutations({
-      ops,
-      fields: work.controls ?? [],
-      baseControls: null,
-      baseState: previewState,
-      rollDie: (sides) => Math.floor(Math.random() * sides) + 1,
-    });
-    setPreviewState(reduced.nextState);
-  };
+  const hasTsScripts = scriptModules.some(
+    (m) => (m.language ?? inferScriptLanguage(m.id)) === 'ts'
+  );
+
+  const previewScriptRuntime = useMemo<CustomViewScriptRuntimeEnv | undefined>(() => {
+    if (!work.scripts?.modules.length || hasTsScripts) return undefined;
+    const modules = work.scripts.modules.map((m) => ({ id: m.id, js: m.source }));
+    const digest = modules.map((m) => `${m.id}:${m.js.length}:${m.js}`).join('\0');
+    return {
+      workId: 'studio-preview',
+      workTitle: 'Studio Preview',
+      bundle: {
+        entry: work.scripts.entry ?? modules[0]!.id,
+        modules,
+        digest,
+        hooks: ['renderView'],
+        auxEnabled: false,
+      },
+      audio: {
+        tracks: audioTracks.map((t) => ({ id: t.id, kind: t.kind, title: t.title })),
+        themes: Object.fromEntries(
+          Object.entries(audioThemes).map(([id, th]) => [
+            id,
+            { label: th.label, trackIds: th.trackIds },
+          ])
+        ),
+      },
+      openings: work.openings.map((o) => ({ id: o.id, title: o.title })),
+    };
+  }, [work.scripts, hasTsScripts, audioTracks, audioThemes, work.openings]);
 
   return (
     <div className="native-section-body studio-wide-canvas">
@@ -549,25 +589,6 @@ export function NativeWorkViewsMediaPanel({
                           {CUSTOM_VIEW_PLACEMENTS.map((p) => (
                             <option key={p} value={p}>
                               {PLACEMENT_LABELS[p]}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        <span className="studio-field-label">{'렌더링 방식'}</span>
-                        <select
-                          value={activeView.renderMode ?? 'template'}
-                          disabled={disabled}
-                          onChange={(e) =>
-                            updateViewAt(views.indexOf(activeView), (prev) => ({
-                              ...prev,
-                              renderMode: e.target.value as CustomViewRenderMode,
-                            }))
-                          }
-                        >
-                          {CUSTOM_VIEW_RENDER_MODES.map((mode) => (
-                            <option key={mode} value={mode}>
-                              {RENDER_MODE_LABELS[mode]}
                             </option>
                           ))}
                         </select>
@@ -900,25 +921,11 @@ export function NativeWorkViewsMediaPanel({
                     </div>
 
                     <div className="studio-prose-block studio-prose-divider">
-                      <label>
-                        <span className="studio-field-label">
-                          {
-                            'Shadow DOM HTML / SVG 템플릿 ({{prop}}, {{slot}}, {{state.key}}, {{controls.id}}, data-ui-* 액션 지원)'
-                          }
-                        </span>
-                        <textarea
-                          className="studio-prose-area"
-                          rows={9}
-                          disabled={disabled}
-                          value={activeView.htmlTemplate}
-                          onChange={(e) =>
-                            updateViewAt(views.indexOf(activeView), (prev) => ({
-                              ...prev,
-                              htmlTemplate: e.target.value,
-                            }))
-                          }
-                        />
-                      </label>
+                      <p className="entity-helper-text">
+                        {
+                          '모든 커스텀 뷰의 HTML/SVG 마크업은 스크립트 탭의 renderView(ctx) 훅이 생성하고, 버튼 클릭은 data-ui-script="액션명"으로 onAction(ctx)에 전달해요.'
+                        }
+                      </p>
                       <label>
                         <span className="studio-field-label">
                           {
@@ -943,15 +950,24 @@ export function NativeWorkViewsMediaPanel({
                     <div className="studio-prose-block studio-prose-divider">
                       <div className="studio-field-head">
                         <span className="studio-field-label">
-                          {'실시간 Shadow DOM 및 0토큰 액션 미리보기'}
+                          {'실시간 Shadow DOM 미리보기 (renderView 훅 실행)'}
                         </span>
-                        <button
-                          type="button"
-                          className="secondary"
-                          onClick={() => setPreviewState({ tension: 1 })}
-                        >
-                          {'미리보기 상태 초기화'}
-                        </button>
+                        <div className="form-actions">
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => setSubTab('scripts')}
+                          >
+                            {'스크립트 편집 열기'}
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => setPreviewState({ tension: 1 })}
+                          >
+                            {'미리보기 상태 초기화'}
+                          </button>
+                        </div>
                       </div>
                       <textarea
                         className="studio-prose-area"
@@ -965,15 +981,29 @@ export function NativeWorkViewsMediaPanel({
                           }))
                         }
                       />
-                      {previewOccurrence && (
-                        <CustomViewSurface
-                          view={activeView}
-                          occurrence={previewOccurrence}
-                          workViewCss={work.presentation?.css?.viewCss}
-                          workState={previewState}
-                          interactive
-                          onExecuteMutations={executePreviewMutations}
-                        />
+                      {hasTsScripts ? (
+                        <NoticeBanner>
+                          {
+                            'TypeScript 스크립트는 저장 후 실제 리더에서 서버 트랜스파일을 거쳐 렌더링돼요. JS 모듈은 여기서 바로 미리 볼 수 있어요.'
+                          }
+                        </NoticeBanner>
+                      ) : !previewScriptRuntime ? (
+                        <NoticeBanner>
+                          {
+                            '아직 스크립트 모듈이 없어요. 스크립트 탭에서 renderView(ctx)를 작성하면 이 자리에서 Shadow DOM 결과를 실시간으로 미리 볼 수 있어요.'
+                          }
+                        </NoticeBanner>
+                      ) : (
+                        previewOccurrence && (
+                          <CustomViewSurface
+                            view={activeView}
+                            occurrence={previewOccurrence}
+                            workViewCss={work.presentation?.css?.viewCss}
+                            workState={previewState}
+                            scriptRuntime={previewScriptRuntime}
+                            interactive={false}
+                          />
+                        )
                       )}
                       <p className="entity-helper-text">
                         {`현재 미리보기 state: ${JSON.stringify(previewState)}`}

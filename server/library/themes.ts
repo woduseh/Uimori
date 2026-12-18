@@ -5,7 +5,6 @@ import {
   isStoryUiThemeSetting,
   resolveFixedStoryUiPresentation,
   type StoryUiStyleSetting,
-  type WorkStoryUiStyleInput,
 } from '#story-ui/scan';
 import type { RunSnapshot } from '../../core/types.js';
 import type { Store } from '../store.js';
@@ -60,11 +59,10 @@ export function themeCatalog(store: Store): ThemeCatalog {
 export function storyUiThemeChoices(
   store: Store,
   botId: string,
-  storyUiStyle?: StoryUiStyleSetting,
-  workStoryUi?: WorkStoryUiStyleInput
+  storyUiStyle?: StoryUiStyleSetting
 ): RunSnapshot['storyUiThemeChoices'] {
   const catalog = themeCatalog(store);
-  if (resolveFixedStoryUiPresentation(storyUiStyle, catalog, botId, workStoryUi)) return;
+  if (resolveFixedStoryUiPresentation(storyUiStyle, catalog, botId)) return;
   const { themes, preferences } = catalog;
   const ownersByTheme = new Map<string, Set<string>>();
   for (const [ownerBotId, themeId] of Object.entries(preferences.botStoryUiThemes ?? {})) {

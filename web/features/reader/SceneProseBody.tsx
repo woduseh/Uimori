@@ -148,7 +148,6 @@ export const SceneProseBody = memo(function SceneProseBody({
     workState,
     workControls,
     customViewMeta,
-    onExecuteWorkStateOps,
     onRunWorkScriptAction,
   } = useSourceReaderVolatile();
   const readingContent = useRef<HTMLDivElement>(null);
@@ -531,7 +530,6 @@ export const SceneProseBody = memo(function SceneProseBody({
           disableBotAssets={disableBotAssets}
           interactive={!storyUiRunActive}
           chatId={source.chatId}
-          onExecuteMutations={onExecuteWorkStateOps}
           onRunScriptAction={onRunWorkScriptAction}
           onOpenDirectingPanel={onOpenDirectingPanel}
           readComposerDraft={readComposerDraft}

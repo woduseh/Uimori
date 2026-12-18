@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALLOWED_CUSTOM_VIEW_TAGS,
   isSafeCustomViewUrl,
-  renderCustomViewHtml,
+  resolveCustomViewProps,
   sanitizeSvgReferenceAttr,
   SVG_URL_REF_ATTRS,
   type CustomViewMetaContext,
@@ -22,9 +22,7 @@ import type {
 } from '../../../core/work-script-types.js';
 import {
   parseDeclarativeElementActions,
-  validateWorkStateMutationOps,
   type WorkClientUiAction,
-  type WorkStateMutationOp,
 } from '../../../core/work-state-actions.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { dispatchWorkAudioCommand } from './work-audio-events.js';
@@ -127,28 +125,14 @@ dialog[data-ui-modal]::backdrop {
 `;
 
 const ACTION_ATTR_SELECTOR = [
-  '[data-ui-action]',
-  '[data-ui-set-state]',
-  '[data-ui-toggle-state]',
-  '[data-ui-append-state]',
-  '[data-ui-inc-state]',
-  '[data-ui-set-control]',
-  '[data-ui-toggle-control]',
-  '[data-ui-roll-dice]',
+  '[data-ui-script]',
   '[data-ui-sfx]',
-  '[data-ui-bgm]',
   '[data-ui-open-modal]',
   '[data-ui-close-modal]',
   '[data-ui-tab]',
-  '[data-ui-open-panel]',
-  '[data-ui-prefill]',
-  '[data-ui-select-opening]',
-  '[data-ui-random-opening]',
-  '[data-ui-reset-opening]',
   '[data-ui-open-dock]',
   '[data-ui-close-dock]',
   '[data-ui-toggle-dock]',
-  '[data-ui-script]',
 ].join(',');
 
 const HOVER_SFX_COOLDOWN_MS = 60;
@@ -297,10 +281,7 @@ function readElementAttributes(
     let val = attr.value;
     if (
       valueReplacement !== undefined &&
-      (attr.name === 'data-ui-set-state' ||
-        attr.name === 'data-ui-set-control' ||
-        attr.name === 'data-ui-append-state' ||
-        attr.name === 'data-ui-payload') &&
+      attr.name === 'data-ui-payload' &&
       val.includes('$value')
     ) {
       val = val.replaceAll('$value', valueReplacement);
@@ -335,27 +316,6 @@ function flattenClientActions(actions: readonly WorkClientUiAction[]): WorkClien
     }
   }
   return out;
-}
-
-function isServerMutationAction(action: WorkClientUiAction): action is WorkStateMutationOp {
-  switch (action.type) {
-    case 'setControl':
-    case 'toggleControl':
-    case 'setState':
-    case 'patchState':
-    case 'incrementState':
-    case 'toggleState':
-    case 'appendState':
-    case 'removeStateItem':
-    case 'rollDice':
-    case 'setBgm':
-    case 'setOutfit':
-    case 'selectOpening':
-    case 'randomOpening':
-      return true;
-    default:
-      return false;
-  }
 }
 
 function uiEffectsToClientActions(effects: readonly WorkScriptUiEffect[]): {
@@ -444,7 +404,6 @@ const ShadowHostBody = memo(function ShadowHostBody({
   disableBotAssets = false,
   interactive,
   chatId,
-  onExecuteMutations,
   onRunScriptAction,
   onOpenDirectingPanel,
   readComposerDraft,
@@ -459,7 +418,6 @@ const ShadowHostBody = memo(function ShadowHostBody({
   disableBotAssets?: boolean;
   interactive: boolean;
   chatId?: string;
-  onExecuteMutations?: (ops: WorkStateMutationOp[]) => Promise<void>;
   onRunScriptAction?: (
     call: WorkScriptActionCall
   ) => Promise<WorkScriptActionCallResult | undefined>;
@@ -501,15 +459,10 @@ const ShadowHostBody = memo(function ShadowHostBody({
       if (flat.length === 0) return;
       onActionNotice?.(null);
 
-      const mutations: WorkStateMutationOp[] = [];
       const scriptCalls: { action: string; payload?: unknown }[] = [];
       let uiUpdated = false;
 
       const applyLocalAction = (action: WorkClientUiAction) => {
-        if (isServerMutationAction(action)) {
-          mutations.push(action);
-          return;
-        }
         switch (action.type) {
           case 'switchTab': {
             activeTabsRef.current.set(action.group || 'default', action.tabId);
@@ -553,9 +506,6 @@ const ShadowHostBody = memo(function ShadowHostBody({
             if (!disableBotAssets) {
               dispatchWorkAudioCommand({ type: 'playBgm', chatId, track: action.track });
             }
-            if (action.persist !== false) {
-              mutations.push({ type: 'setBgm', bgm: action.track });
-            }
             break;
           }
           case 'openPanel': {
@@ -587,7 +537,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
             scriptCalls.push({ action: action.action, payload: action.payload });
             break;
           }
-          case 'batch':
+          default:
             break;
         }
       };
@@ -598,24 +548,6 @@ const ShadowHostBody = memo(function ShadowHostBody({
 
       if (uiUpdated && contentRootRef.current) {
         applyShadowUiState(contentRootRef.current, activeTabsRef.current, openModalsRef.current);
-      }
-
-      if (mutations.length > 0) {
-        if (!interactive || !onExecuteMutations) {
-          onActionNotice?.('응답 생성 중에는 상태를 바꿀 수 없어요.');
-          return;
-        }
-        if (busyRef.current) return;
-        busyRef.current = true;
-        try {
-          const validated = validateWorkStateMutationOps(mutations);
-          await onExecuteMutations(validated);
-        } catch (err) {
-          onActionNotice?.(err instanceof Error ? err.message : '상태를 변경하지 못했어요.');
-          return;
-        } finally {
-          busyRef.current = false;
-        }
       }
 
       if (scriptCalls.length > 0) {
@@ -639,14 +571,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
               const converted = uiEffectsToClientActions(res.uiEffects);
               uiUpdated = false;
               for (const eff of converted.actions) {
-                // playBgm from script already persisted state server-side if requested; avoid extra mutation round-trip.
-                if (eff.type === 'playBgm') {
-                  if (!disableBotAssets) {
-                    dispatchWorkAudioCommand({ type: 'playBgm', chatId, track: eff.track });
-                  }
-                } else if (!isServerMutationAction(eff)) {
-                  applyLocalAction(eff);
-                }
+                applyLocalAction(eff);
               }
               if (uiUpdated && contentRootRef.current) {
                 applyShadowUiState(
@@ -680,7 +605,6 @@ const ShadowHostBody = memo(function ShadowHostBody({
       interactive,
       onActionNotice,
       onApplyComposerPrefill,
-      onExecuteMutations,
       onOpenDirectingPanel,
       onRequestPrefillConfirm,
       onRunScriptAction,
@@ -873,12 +797,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
         else if (trimmed !== '' && Number.isFinite(Number(trimmed))) patch[key] = Number(trimmed);
         else patch[key] = rawVal;
       }
-      const actions: WorkClientUiAction[] = [];
-      if (Object.keys(patch).length > 0 && form.hasAttribute('data-ui-form')) {
-        actions.push({ type: 'patchState', patch });
-      }
-      const declared = parseDeclarativeElementActions(readElementAttributes(form));
-      actions.push(...declared);
+      const actions = parseDeclarativeElementActions(readElementAttributes(form));
       if (actions.length > 0) {
         void executeRef.current(actions, {
           form: patch,
@@ -976,7 +895,6 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   disableBotAssets = false,
   interactive = true,
   chatId,
-  onExecuteMutations,
   onRunScriptAction,
   onOpenDirectingPanel,
   readComposerDraft,
@@ -993,7 +911,6 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   disableBotAssets?: boolean;
   interactive?: boolean;
   chatId?: string;
-  onExecuteMutations?: (ops: WorkStateMutationOp[]) => Promise<void>;
   onRunScriptAction?: (
     call: WorkScriptActionCall
   ) => Promise<WorkScriptActionCallResult | undefined>;
@@ -1005,24 +922,10 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingPrefill, setPendingPrefill] = useState<string | null>(null);
 
-  const templateHtml = useMemo(
-    () =>
-      renderCustomViewHtml(view, occurrence, {
-        workControls,
-        workState,
-        meta: viewMeta,
-        imageAliases,
-        disableBotAssets,
-      }),
-    [view, occurrence, workControls, workState, viewMeta, imageAliases, disableBotAssets]
-  );
-
-  const useScriptRender = Boolean(
-    view.renderMode === 'script' && scriptRuntime?.bundle?.modules.length
-  );
+  const hasScriptBundle = Boolean(scriptRuntime?.bundle?.modules.length);
 
   const scriptPayload = useMemo<ScriptRenderViewPayload | null>(() => {
-    if (!useScriptRender || !scriptRuntime?.bundle) return null;
+    if (!hasScriptBundle || !scriptRuntime?.bundle) return null;
     const cleanAliases: Record<string, string> = {};
     if (!disableBotAssets && imageAliases) {
       for (const [k, v] of Object.entries(imageAliases)) {
@@ -1033,7 +936,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
     return {
       tag: view.tag,
       placement: view.placement ?? 'block',
-      props: { ...occurrence.attrs },
+      props: resolveCustomViewProps(view, occurrence.attrs),
       slots: { ...occurrence.slots },
       state: workState ?? {},
       controls: workControls ?? {},
@@ -1060,12 +963,11 @@ export const CustomViewSurface = memo(function CustomViewSurface({
       entities: [...(scriptRuntime.entities ?? EMPTY_ENTITIES)],
     };
   }, [
-    useScriptRender,
+    hasScriptBundle,
     scriptRuntime,
     disableBotAssets,
     imageAliases,
-    view.tag,
-    view.placement,
+    view,
     occurrence.attrs,
     occurrence.slots,
     workState,
@@ -1084,6 +986,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
 
   const [workerRender, setWorkerRender] = useState<{
     key: string;
+    scope: string;
     html: string | null;
     css?: string;
     error?: string;
@@ -1091,14 +994,26 @@ export const CustomViewSurface = memo(function CustomViewSurface({
     if (!cacheKey) return null;
     const hit = readCachedWorkViewRender(cacheKey);
     if (!hit || !hit.ok) return null;
-    return { key: cacheKey, html: hit.html, ...(hit.css ? { css: hit.css } : {}) };
+    return {
+      key: cacheKey,
+      scope: `${chatId ?? ''}:${view.tag}`,
+      html: hit.html,
+      ...(hit.css ? { css: hit.css } : {}),
+    };
   });
 
+  const renderScope = `${chatId ?? ''}:${view.tag}`;
+
   useEffect(() => {
-    if (!useScriptRender || !scriptRuntime?.bundle || !scriptPayload || !cacheKey) return;
+    if (!hasScriptBundle || !scriptRuntime?.bundle || !scriptPayload || !cacheKey) return;
     const hit = readCachedWorkViewRender(cacheKey);
     if (hit && hit.ok) {
-      setWorkerRender({ key: cacheKey, html: hit.html, ...(hit.css ? { css: hit.css } : {}) });
+      setWorkerRender({
+        key: cacheKey,
+        scope: renderScope,
+        html: hit.html,
+        ...(hit.css ? { css: hit.css } : {}),
+      });
       return;
     }
     let cancelled = false;
@@ -1110,24 +1025,34 @@ export const CustomViewSurface = memo(function CustomViewSurface({
     }).then((res) => {
       if (cancelled) return;
       if (res.ok) {
-        setWorkerRender({ key: cacheKey, html: res.html, ...(res.css ? { css: res.css } : {}) });
+        setWorkerRender({
+          key: cacheKey,
+          scope: renderScope,
+          html: res.html,
+          ...(res.css ? { css: res.css } : {}),
+        });
       } else {
-        setWorkerRender({ key: cacheKey, html: null, error: res.message });
+        setWorkerRender({ key: cacheKey, scope: renderScope, html: null, error: res.message });
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [useScriptRender, scriptRuntime?.bundle, scriptPayload, cacheKey, disableBotAssets]);
+  }, [
+    hasScriptBundle,
+    scriptRuntime?.bundle,
+    scriptPayload,
+    cacheKey,
+    disableBotAssets,
+    renderScope,
+  ]);
 
   const activeWorkerRender =
-    useScriptRender && cacheKey && workerRender?.key === cacheKey ? workerRender : null;
-  const renderedHtml =
-    useScriptRender && activeWorkerRender?.html !== null && activeWorkerRender?.html !== undefined
-      ? activeWorkerRender.html
-      : templateHtml;
-  const renderedScriptCss = useScriptRender ? activeWorkerRender?.css : undefined;
-  const effectiveNotice = notice ?? activeWorkerRender?.error ?? null;
+    hasScriptBundle && workerRender?.scope === renderScope ? workerRender : null;
+  const renderedHtml = activeWorkerRender?.html ?? '';
+  const renderedScriptCss = activeWorkerRender?.css;
+  const effectiveNotice =
+    notice ?? (activeWorkerRender?.key === cacheKey ? activeWorkerRender.error : undefined) ?? null;
 
   const renderPrefillConfirm = () =>
     pendingPrefill ? (
@@ -1192,7 +1117,6 @@ export const CustomViewSurface = memo(function CustomViewSurface({
             disableBotAssets={disableBotAssets}
             interactive={interactive}
             chatId={chatId}
-            onExecuteMutations={onExecuteMutations}
             onRunScriptAction={onRunScriptAction}
             onOpenDirectingPanel={onOpenDirectingPanel}
             readComposerDraft={readComposerDraft}
@@ -1222,7 +1146,6 @@ export const CustomViewSurface = memo(function CustomViewSurface({
           disableBotAssets={disableBotAssets}
           interactive={interactive}
           chatId={chatId}
-          onExecuteMutations={onExecuteMutations}
           onRunScriptAction={onRunScriptAction}
           onOpenDirectingPanel={onOpenDirectingPanel}
           readComposerDraft={readComposerDraft}
@@ -1250,7 +1173,6 @@ export const CustomViewSurface = memo(function CustomViewSurface({
         disableBotAssets={disableBotAssets}
         interactive={interactive}
         chatId={chatId}
-        onExecuteMutations={onExecuteMutations}
         onRunScriptAction={onRunScriptAction}
         onOpenDirectingPanel={onOpenDirectingPanel}
         readComposerDraft={readComposerDraft}

@@ -24,10 +24,7 @@ import {
   writeSceneCheckpointWorkControlsInTransaction,
   writeSceneCheckpointWorkStateInTransaction,
 } from '../chat/scene-tree.js';
-import {
-  buildWorkOpeningSummaries,
-  runWorkScriptRenderOpening,
-} from '../work-scripts/work-script-runtime.js';
+import { runWorkScriptRenderOpening } from '../work-scripts/work-script-runtime.js';
 import { compileAuthoredOpeningStoryUi } from '../story/story-ui-assets.js';
 import { resolveNarrativeContext } from '../story/narrative-context.js';
 import type { Store } from '../store.js';
@@ -483,30 +480,9 @@ export function createPackageStartInTransaction(
   if (isNativeWorkContent(content)) {
     const opening = content.work.openings.find((item) => item.id === command.startId);
     if (!opening) throw new AppError(400, 'PACKAGE_START_NOT_FOUND');
-    const sourceRef = command.expectedRevision ?? null;
-    const workControls = resolveWorkControlsAtRevision(store, chatId, sourceRef, { profile });
-    const workState = resolveWorkStateAtRevision(store, chatId, sourceRef).values;
     const userName = resolveChatPersonaName(store, chatId, profile);
     const expandedText =
-      renderedOpening?.textMd ??
-      renderNativeOpeningTemplate(opening.textMd, {
-        userName,
-        workControls,
-        workState,
-        meta: {
-          canChangeOpening: true,
-          openingId: opening.id,
-          openingTitle: opening.title,
-          userName,
-          sceneCount: 0,
-          turnNumber: 0,
-          bgm: typeof workState.bgm === 'string' ? workState.bgm : null,
-          openings: buildWorkOpeningSummaries(
-            content.work,
-            botAssetsEnabled(resolveRunSettings(store.db, chat.settings))
-          ),
-        },
-      });
+      renderedOpening?.textMd ?? renderNativeOpeningTemplate(opening.textMd, { userName });
     selected = {
       packageId: content.id,
       packageRevision: content.revision,
