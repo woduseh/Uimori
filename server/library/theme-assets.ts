@@ -19,21 +19,38 @@ import type { Store } from '../store.js';
 const MAX_STORED_BYTES = 200 * 1024 * 1024;
 const ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
 
-async function normalizedBytes(kind: ThemeAssetKind, bytes: Buffer) {
-  if (kind === 'image') {
-    const image = await processImage(bytes);
-    return { bytes: image.bytes, mime: image.mime };
-  }
-  return { bytes, mime: `font/${fontFileFormat(bytes)}` };
+export type PreparedThemeAsset = {
+  kind: ThemeAssetKind;
+  mime: string;
+  bytes: Buffer;
+  hash: string;
+};
+
+export async function prepareThemeAssetBytes(
+  kind: ThemeAssetKind,
+  bytes: Buffer
+): Promise<PreparedThemeAsset> {
+  const normalized =
+    kind === 'image'
+      ? await (async () => {
+          const image = await processImage(bytes);
+          return { bytes: image.bytes, mime: image.mime };
+        })()
+      : { bytes, mime: `font/${fontFileFormat(bytes)}` };
+  const hash = createHash('sha256').update(normalized.bytes).digest('hex');
+  return {
+    kind,
+    mime: normalized.mime,
+    bytes: normalized.bytes,
+    hash,
+  };
 }
 
-export async function storeThemeAsset(
+export function storePreparedThemeAsset(
   db: DatabaseSync,
-  kind: ThemeAssetKind,
-  input: Buffer
-): Promise<StoredThemeAsset> {
-  const { bytes, mime } = await normalizedBytes(kind, input);
-  const hash = createHash('sha256').update(bytes).digest('hex');
+  prepared: PreparedThemeAsset
+): StoredThemeAsset {
+  const { hash, kind, mime, bytes } = prepared;
   const existing = db.prepare('SELECT kind,mime FROM theme_assets WHERE hash=?').get(hash);
   if (existing) {
     if (existing.kind !== kind) throw new Error('THEME_ASSET_KIND_CONFLICT');
@@ -53,6 +70,15 @@ export async function storeThemeAsset(
     'INSERT INTO theme_assets(hash,kind,mime,bytes,byte_length,created_at) VALUES(?,?,?,?,?,?)'
   ).run(hash, kind, mime, externalized ? null : bytes, bytes.length, new Date().toISOString());
   return { hash, kind, mime, byteLength: bytes.length };
+}
+
+export async function storeThemeAsset(
+  db: DatabaseSync,
+  kind: ThemeAssetKind,
+  input: Buffer
+): Promise<StoredThemeAsset> {
+  const prepared = await prepareThemeAssetBytes(kind, input);
+  return storePreparedThemeAsset(db, prepared);
 }
 
 const builtinRoot = resolve('third_party/theme-assets');

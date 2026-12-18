@@ -215,7 +215,17 @@ const settingsManageSchema = z.strictObject({
     .nullable()
     .optional()
     .describe('Preview from saved SHA-256. null clears preview.'),
-  base64: z.string().optional().describe('Preview upload (base64 or image data URI).'),
+  base64: z
+    .string()
+    .optional()
+    .describe(
+      'Base64 or data URI payload for illustration_preset_preview or font presentation_save.'
+    ),
+  uploadId: z
+    .string()
+    .max(64)
+    .optional()
+    .describe('Staged /api/uploads ID for font presentation_save.'),
   from: z
     .string()
     .optional()
@@ -502,23 +512,30 @@ export const settingsManageTool: MultiActionToolDef<
       handler: async (args, ctx, rawArgs) => {
         const { action: _action, kind, ...presRest } = args;
         const isPalette = kind === 'palette';
-        const isRegisterFont = !isPalette && presRest.url !== undefined;
-        if (ctx.mode === 'mcp' && isRegisterFont) {
+        const isRemoteFontUrl = !isPalette && presRest.url !== undefined;
+        const isRegisterFont =
+          !isPalette &&
+          (presRest.url !== undefined ||
+            presRest.base64 !== undefined ||
+            presRest.uploadId !== undefined);
+        if (ctx.mode === 'mcp' && isRemoteFontUrl) {
           throw new HelperToolError(
             403,
             'MCP_OPERATION_UNAVAILABLE',
-            'Downloading remote fonts over HTTPS is not available over MCP; run it in the Uimori app.'
+            'Downloading remote fonts over HTTPS is not available over MCP; pass base64/uploadId or run it in the Uimori app.'
           );
         }
         const previous = ctx.replayResult('settings_manage', rawArgs);
         if (previous !== undefined) return previous;
-        const bytes = isRegisterFont ? await prepareRegisterFont(presRest, ctx.signal) : undefined;
+        const preparedFont = isRegisterFont
+          ? await prepareRegisterFont(ctx.store, presRest, ctx.signal)
+          : undefined;
         ctx.signal.throwIfAborted();
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
           isPalette
             ? saveHelperPalette(ctx.store, presRest)
             : isRegisterFont
-              ? registerHelperFont(ctx.store, presRest, bytes)
+              ? registerHelperFont(ctx.store, presRest, preparedFont)
               : selectHelperFonts(ctx.store, presRest)
         );
         ctx.effects.emitEvent?.(isPalette ? 'theme.updated' : 'font.updated', {

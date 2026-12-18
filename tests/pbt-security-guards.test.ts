@@ -107,6 +107,26 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
           "INSERT INTO narrative_entities(content_id,id,slug,kind,name,updated_at) VALUES('pub-bot','ent-pub-1','pub-1','character','Public One',?),('pub-bot','ent-pub-2','pub-2','character','Public Two',?)"
         )
         .run(now, now);
+      store.db
+        .prepare(
+          "INSERT INTO narrative_epistemics(content_id,id,slug,subject_entity_id,title,truth_md,updated_at) VALUES('pub-bot','ep-pub','pub-ep','ent-pub-1','Author Epistemic','Visible author truth',?)"
+        )
+        .run(now);
+      store.db
+        .prepare(
+          "INSERT INTO narrative_epistemic_holders(content_id,epistemic_id,holder_entity_id,state,perceived_md,updated_at) VALUES('pub-bot','ep-pub','ent-pub-1','knows','Visible holder note',?)"
+        )
+        .run(now);
+      store.db
+        .prepare(
+          "INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at) VALUES('ev-pub','chat-1','src-1','hash-1',1,'fact','assert','c-pub','confirmed','author','{\"fact\":\"Visible ledger\"}',?)"
+        )
+        .run(now);
+      store.db
+        .prepare(
+          "INSERT INTO chat_turn_frame(chat_id,head_source_id,defaults_json,direction_json,revision,updated_at) VALUES('chat-1','src-1','{}',NULL,1,?)"
+        )
+        .run(now);
 
       if (withSecrets) {
         // Hidden library item + non-view version kind
@@ -124,28 +144,6 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
         store.db
           .prepare('INSERT INTO versions(kind,id,revision,body) VALUES(?,?,?,?)')
           .run('internal-secret', 'secret-ver', 1, JSON.stringify({ secret: 'ONLY_IN_B' }));
-        // Orphaned branch scene (not in head_revision ancestry)
-        store.db
-          .prepare(
-            'INSERT INTO runs(id,chat_id,parent_revision,status,request,snapshot,request_key,command,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)'
-          )
-          .run(
-            'run-orphan',
-            'chat-1',
-            null,
-            'completed',
-            'SECRET_REQ',
-            '{}',
-            'rk-o',
-            '{}',
-            now,
-            now
-          );
-        store.db
-          .prepare(
-            'INSERT INTO sources(id,chat_id,run_id,parent_revision,text,hash,created_at) VALUES(?,?,?,?,?,?,?)'
-          )
-          .run('src-orphan', 'chat-1', 'run-orphan', null, 'SECRET_ORPHAN_BRANCH', 'hash-o', now);
         // Non-translation job (excluded by agent_translations WHERE kind='translation')
         store.db
           .prepare(
@@ -164,40 +162,50 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
             now,
             1
           );
-        // Secret & hidden narrative graph / epistemic / ledger / turn-frame rows only in dbB
+        // Hidden library work's narrative graph rows + unreferenced chat rows only in dbB
         store.db
           .prepare(
-            "INSERT INTO narrative_entities(content_id,id,slug,kind,name,summary_md,updated_at) VALUES('hidden-bot','ent-h','hidden-ent','character','SECRET_HIDDEN_ENTITY','SECRET_SUMMARY',?)"
+            "INSERT INTO narrative_entities(content_id,id,slug,kind,name,summary_md,updated_at) VALUES('hidden-bot','ent-h','hidden-ent','character','SECRET_HIDDEN_ENTITY','SECRET_SUMMARY',?),('hidden-bot','ent-h2','hidden-ent-2','character','SECRET_HIDDEN_ENTITY_2','SECRET_SUMMARY_2',?)"
+          )
+          .run(now, now);
+        store.db
+          .prepare(
+            "INSERT INTO narrative_epistemics(content_id,id,slug,subject_entity_id,title,truth_md,updated_at) VALUES('hidden-bot','ep-sec','secret-ep','ent-h','SECRET_TITLE','SECRET_EPISTEMIC_TRUTH',?)"
           )
           .run(now);
         store.db
           .prepare(
-            "INSERT INTO narrative_epistemics(content_id,id,slug,subject_entity_id,title,truth_md,updated_at) VALUES('pub-bot','ep-sec','secret-ep','ent-pub-1','SECRET_TITLE','SECRET_EPISTEMIC_TRUTH',?)"
+            "INSERT INTO narrative_epistemic_holders(content_id,epistemic_id,holder_entity_id,state,perceived_md,updated_at) VALUES('hidden-bot','ep-sec','ent-h','knows','SECRET_HOLDER_MD',?)"
           )
           .run(now);
         store.db
           .prepare(
-            "INSERT INTO narrative_epistemic_holders(content_id,epistemic_id,holder_entity_id,state,perceived_md,updated_at) VALUES('pub-bot','ep-sec','ent-pub-1','knows','SECRET_HOLDER_MD',?)"
+            "INSERT INTO narrative_relations(content_id,id,from_entity_id,to_entity_id,relation_kind,visibility,epistemic_id,summary_md,updated_at) VALUES('hidden-bot','rel-sec','ent-h','ent-h2','betrayal','secret','ep-sec','SECRET_REL',?)"
           )
           .run(now);
         store.db
           .prepare(
-            "INSERT INTO narrative_relations(content_id,id,from_entity_id,to_entity_id,relation_kind,visibility,epistemic_id,summary_md,updated_at) VALUES('pub-bot','rel-sec','ent-pub-1','ent-pub-2','betrayal','secret','ep-sec','SECRET_REL',?)"
+            "INSERT INTO narrative_voice_seeds(content_id,id,entity_id,visibility_json,text_md,updated_at) VALUES('hidden-bot','vs-sec','ent-h','{\"kind\":\"requires-secret\",\"secretId\":\"ep-sec\"}','SECRET_VOICE',?)"
           )
           .run(now);
         store.db
           .prepare(
-            "INSERT INTO narrative_voice_seeds(content_id,id,entity_id,visibility_json,text_md,updated_at) VALUES('pub-bot','vs-sec','ent-pub-1','{\"kind\":\"requires-secret\",\"secretId\":\"ep-sec\"}','SECRET_VOICE',?)"
+            "INSERT INTO sources(id,chat_id,run_id,parent_revision,text,hash,created_at) VALUES('src-dangling','ghost-chat',NULL,NULL,'SECRET_ORPHAN_SOURCE','hash-g',?)"
           )
           .run(now);
         store.db
           .prepare(
-            "INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at) VALUES('ev-sec','chat-1','src-1','hash-1',1,'fact','assert','c-sec','confirmed','author','{\"secret\":\"SECRET_LEDGER\"}',?)"
+            "INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at) VALUES('ev-sec','ghost-chat','src-dangling','hash-g',1,'fact','assert','c-sec','confirmed','author','{\"secret\":\"SECRET_LEDGER\"}',?)"
           )
           .run(now);
         store.db
           .prepare(
-            "INSERT INTO chat_turn_frame(chat_id,head_source_id,defaults_json,direction_json,revision,updated_at) VALUES('chat-1','src-1','{\"secret\":\"SECRET_FRAME\"}',NULL,1,?)"
+            "INSERT INTO chat_turn_frame(chat_id,head_source_id,defaults_json,direction_json,revision,updated_at) VALUES('ghost-chat','src-dangling','{\"secret\":\"SECRET_FRAME\"}',NULL,1,?)"
+          )
+          .run(now);
+        store.db
+          .prepare(
+            'INSERT INTO scene_checkpoints(chat_id,checkpoint_id,body,updated_at) VALUES(\'ghost-chat\',\'src-dangling\',\'{"workState":{"secret":"SECRET_CHECKPOINT"}}\',?)'
           )
           .run(now);
       }
@@ -229,7 +237,12 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
       'agent_themes',
       'agent_narrative_entities',
       'agent_narrative_relations',
-      'agent_narrative_voice_seeds'
+      'agent_narrative_voice_seeds',
+      'agent_narrative_epistemics',
+      'agent_narrative_epistemic_holders',
+      'agent_narrative_ledger',
+      'agent_turn_frames',
+      'agent_scene_checkpoints'
     );
     const baseProbeArb = fc.constantFrom(
       { table: 'versions', col: 'body' },
@@ -333,7 +346,7 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
     );
   });
 
-  test('all 13 views support COUNT(*) and case-insensitive queries while preserving non-interference', () => {
+  test('all 18 views support COUNT(*) and case-insensitive queries while preserving non-interference', () => {
     const views = [
       'agent_resources',
       'agent_chats',
@@ -348,6 +361,11 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
       'agent_narrative_entities',
       'agent_narrative_relations',
       'agent_narrative_voice_seeds',
+      'agent_narrative_epistemics',
+      'agent_narrative_epistemic_holders',
+      'agent_narrative_ledger',
+      'agent_turn_frames',
+      'agent_scene_checkpoints',
     ];
     for (const view of views) {
       const lowerA = executeDbQuery(dbA, { sql: `SELECT COUNT(*) AS n FROM ${view}` });

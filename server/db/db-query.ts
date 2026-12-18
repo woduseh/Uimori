@@ -24,6 +24,11 @@ const VIEW_NAMES = [
   'agent_narrative_entities',
   'agent_narrative_relations',
   'agent_narrative_voice_seeds',
+  'agent_narrative_epistemics',
+  'agent_narrative_epistemic_holders',
+  'agent_narrative_ledger',
+  'agent_turn_frames',
+  'agent_scene_checkpoints',
 ] as const;
 
 const VIEW_NAME_SET = new Set<string>(VIEW_NAMES);
@@ -144,6 +149,7 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
     'summary_md',
     'voice_hint_md',
     'visibility',
+    'epistemic_id',
     'updated_at',
   ],
   narrative_voice_seeds: [
@@ -160,6 +166,53 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
     'priority',
     'updated_at',
   ],
+  narrative_epistemics: [
+    'content_id',
+    'id',
+    'slug',
+    'subject_entity_id',
+    'title',
+    'truth_md',
+    'reveal_condition_md',
+    'disclosure_policy',
+    'default_revealed',
+    'updated_at',
+  ],
+  narrative_epistemic_holders: [
+    'content_id',
+    'epistemic_id',
+    'holder_entity_id',
+    'state',
+    'perceived_md',
+    'observable_behavior_md',
+    'cover_story_md',
+    'permitted_clues_md',
+    'updated_at',
+  ],
+  narrative_ledger_events: [
+    'id',
+    'chat_id',
+    'source_id',
+    'source_hash',
+    'seq',
+    'kind',
+    'op',
+    'claim_id',
+    'supersedes_event_id',
+    'status',
+    'origin',
+    'payload',
+    'created_at',
+  ],
+  chat_turn_frame: [
+    'chat_id',
+    'head_source_id',
+    'defaults_json',
+    'direction_json',
+    'revision',
+    'updated_at',
+  ],
+  scene_checkpoints: ['chat_id', 'checkpoint_id', 'body', 'updated_at'],
 };
 
 function stripSqlLiteralsAndComments(sql: string): string {
@@ -430,13 +483,25 @@ function installViews(db: DatabaseSync, internalPrefix: string, ancestryCteName:
         UNION ALL SELECT a.chat_id,a.head_revision,s.parent_revision,a.depth+1
         FROM ${ancestryCteName} a JOIN sources s ON s.id=a.id WHERE s.parent_revision IS NOT NULL
       )
-      SELECT s.id,a.chat_id,a.head_revision,
+      SELECT s.id,s.chat_id,c.head_revision,s.parent_revision,
+        CASE WHEN a.id IS NOT NULL THEN 1 ELSE 0 END AS active_branch,
+        COALESCE(sc.scene_enabled,1) AS scene_enabled,
+        s.is_opening,
         COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash) AS hash,s.created_at,
-        row_number() OVER (PARTITION BY a.chat_id ORDER BY a.depth DESC) scene_number,
+        CASE WHEN a.id IS NOT NULL AND COALESCE(sc.scene_enabled,1)=1
+          THEN row_number() OVER (
+            PARTITION BY s.chat_id, (CASE WHEN a.id IS NOT NULL AND COALESCE(sc.scene_enabled,1)=1 THEN 1 ELSE 0 END)
+            ORDER BY a.depth DESC
+          )
+          ELSE NULL
+        END AS scene_number,
         CASE WHEN COALESCE(sc.request_enabled,1)=0 THEN NULL ELSE COALESCE(sc.request_text,r.request,s.request_text) END AS request,
         COALESCE((SELECT text FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.text) AS text
-      FROM ${ancestryCteName} a JOIN sources s ON s.id=a.id LEFT JOIN runs r ON r.id=s.run_id
-      LEFT JOIN scene_context sc ON sc.source_id=s.id WHERE COALESCE(sc.scene_enabled,1)=1;
+      FROM sources s
+      JOIN chats c ON c.id=s.chat_id
+      LEFT JOIN ${ancestryCteName} a ON a.chat_id=s.chat_id AND a.id=s.id
+      LEFT JOIN runs r ON r.id=s.run_id
+      LEFT JOIN scene_context sc ON sc.source_id=s.id;
     CREATE TEMP VIEW agent_messages AS SELECT * FROM ${v('agent_messages')};
     CREATE TEMP VIEW ${v('agent_usage')} AS
       SELECT a.id,a.chat_id,a.run_id,a.job_id,a.role,a.model_id,a.status,a.input_tokens,a.output_tokens,
@@ -510,19 +575,50 @@ function installViews(db: DatabaseSync, internalPrefix: string, ancestryCteName:
     CREATE TEMP VIEW agent_narrative_entities AS SELECT * FROM ${v('agent_narrative_entities')};
     CREATE TEMP VIEW ${v('agent_narrative_relations')} AS
       SELECT r.content_id,r.id,r.from_entity_id,r.to_entity_id,
-        r.relation_kind,r.direction,r.summary_md,r.voice_hint_md,r.visibility,r.updated_at
+        r.relation_kind,r.direction,r.summary_md,r.voice_hint_md,r.visibility,r.epistemic_id,r.updated_at
       FROM narrative_relations r
-      WHERE r.visibility='public'
-        AND NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=r.content_id);
+      WHERE NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=r.content_id);
     CREATE TEMP VIEW agent_narrative_relations AS SELECT * FROM ${v('agent_narrative_relations')};
     CREATE TEMP VIEW ${v('agent_narrative_voice_seeds')} AS
       SELECT s.content_id,s.id,s.entity_id,s.title,s.channel,
-        s.partner_ids_json,s.situation_tags_json,s.intent_tags_json,
+        s.partner_ids_json,s.situation_tags_json,s.intent_tags_json,s.visibility_json,
         s.text_md,s.priority,s.updated_at
       FROM narrative_voice_seeds s
-      WHERE json_extract(s.visibility_json,'$.kind')='public'
-        AND NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=s.content_id);
+      WHERE NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=s.content_id);
     CREATE TEMP VIEW agent_narrative_voice_seeds AS SELECT * FROM ${v('agent_narrative_voice_seeds')};
+    CREATE TEMP VIEW ${v('agent_narrative_epistemics')} AS
+      SELECT ep.content_id,ep.id,ep.slug,ep.subject_entity_id,ep.title,
+        ep.truth_md,ep.reveal_condition_md,ep.disclosure_policy,ep.default_revealed,ep.updated_at
+      FROM narrative_epistemics ep
+      WHERE NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=ep.content_id);
+    CREATE TEMP VIEW agent_narrative_epistemics AS SELECT * FROM ${v('agent_narrative_epistemics')};
+    CREATE TEMP VIEW ${v('agent_narrative_epistemic_holders')} AS
+      SELECT hld.content_id,hld.epistemic_id,hld.holder_entity_id,hld.state,
+        hld.perceived_md,hld.observable_behavior_md,hld.cover_story_md,hld.permitted_clues_md,hld.updated_at
+      FROM narrative_epistemic_holders hld
+      WHERE NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=hld.content_id);
+    CREATE TEMP VIEW agent_narrative_epistemic_holders AS SELECT * FROM ${v('agent_narrative_epistemic_holders')};
+    CREATE TEMP VIEW ${v('agent_narrative_ledger')} AS
+      SELECT l.id,l.chat_id,l.source_id,l.source_hash,l.seq,l.kind,l.op,
+        l.claim_id,l.supersedes_event_id,l.status,l.origin,l.payload,l.created_at
+      FROM narrative_ledger_events l
+      WHERE EXISTS (SELECT 1 FROM chats c WHERE c.id=l.chat_id);
+    CREATE TEMP VIEW agent_narrative_ledger AS SELECT * FROM ${v('agent_narrative_ledger')};
+    CREATE TEMP VIEW ${v('agent_turn_frames')} AS
+      SELECT f.chat_id,f.head_source_id,f.defaults_json,f.direction_json,f.revision,f.updated_at
+      FROM chat_turn_frame f
+      WHERE EXISTS (SELECT 1 FROM chats c WHERE c.id=f.chat_id);
+    CREATE TEMP VIEW agent_turn_frames AS SELECT * FROM ${v('agent_turn_frames')};
+    CREATE TEMP VIEW ${v('agent_scene_checkpoints')} AS
+      SELECT cp.chat_id,cp.checkpoint_id AS source_id,
+        json_extract(cp.body,'$.workControls') AS work_controls_json,
+        COALESCE(json_extract(cp.body,'$.workControlsRevision'),0) AS work_controls_revision,
+        json_extract(cp.body,'$.workState') AS work_state_json,
+        COALESCE(json_extract(cp.body,'$.workStateRevision'),0) AS work_state_revision,
+        cp.updated_at
+      FROM scene_checkpoints cp
+      WHERE EXISTS (SELECT 1 FROM chats c WHERE c.id=cp.chat_id);
+    CREATE TEMP VIEW agent_scene_checkpoints AS SELECT * FROM ${v('agent_scene_checkpoints')};
   `);
 }
 
@@ -582,7 +678,7 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
           'SELECT model_id,SUM(input_tokens) input_tokens,COUNT(*) calls FROM agent_usage GROUP BY model_id ORDER BY input_tokens DESC LIMIT 10',
         ],
         guidance:
-          'SELECT/CTE over these views only. agent_resources.document has roots card/module for content and program/values for prompt presets (SQL $.card maps to JSON Pointer /package/nativeRisu/card). Use resource_read or story_edit for exact full reads and edits.',
+          'SELECT/CTE over these views only. agent_resources.document has roots format/work for Native Works (native-work-v1), card/module for legacy Risu content (SQL $.card maps to JSON Pointer /package/nativeRisu/card), and program/values for prompt presets. Use resource_read or story_edit for exact full reads and edits.',
       };
     }
 

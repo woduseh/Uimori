@@ -1,11 +1,12 @@
-import { HttpError, fields, record } from '../request-validation.js';
+import { HelperToolError } from '../app-errors.js';
+import { HttpError, fields, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 const CONTEXT_SECTIONS = ['summary', 'notes', 'storyGuide'] as const;
 
 export function readHelperChatContext(store: Store, chatId: string, value: unknown = {}) {
   const args = record(value);
-  fields(args, ['sections', 'includeCompacted']);
+  fields(args, ['sections', 'includeCompacted', 'atSourceId']);
   if (
     args.sections !== undefined &&
     (!Array.isArray(args.sections) ||
@@ -18,6 +19,28 @@ export function readHelperChatContext(store: Store, chatId: string, value: unkno
   const sections = new Set<string>(args.sections ?? CONTEXT_SECTIONS);
   const current = store.context.current(chatId),
     checkpoint = current.checkpoint;
+  let notesHeadRevision: string | null = current.headRevision;
+  if (args.atSourceId !== undefined) {
+    if (args.atSourceId === null) {
+      notesHeadRevision = null;
+    } else {
+      const sid = text(args.atSourceId, 'atSourceId', 100);
+      let owned = false;
+      try {
+        owned = store.sourceMetadata(sid).chatId === chatId;
+      } catch {
+        owned = false;
+      }
+      if (!owned) {
+        throw new HelperToolError(
+          404,
+          'SCENE_NOT_IN_CHAT',
+          'Find the scene id with chat_manage action=read or story_edit action=branch_tree.'
+        );
+      }
+      notesHeadRevision = sid;
+    }
+  }
   const { revision, config, cards } = store.storyGuide.get(chatId);
   const brief = sections.has('storyGuide') ? store.storyGuide.detail(chatId).brief : null;
   return {
@@ -26,6 +49,7 @@ export function readHelperChatContext(store: Store, chatId: string, value: unkno
     activeRevision: current.activeRevision,
     notesRevision: current.notesRevision,
     headRevision: current.headRevision,
+    ...(args.atSourceId !== undefined ? { atSourceId: notesHeadRevision } : {}),
     ...(sections.has('summary')
       ? {
           checkpoint: checkpoint
@@ -53,7 +77,7 @@ export function readHelperChatContext(store: Store, chatId: string, value: unkno
       ? {
           notes: store.story.notes.entries({
             chatId,
-            history: store.history(current.headRevision),
+            history: store.history(notesHeadRevision),
           }),
         }
       : {}),

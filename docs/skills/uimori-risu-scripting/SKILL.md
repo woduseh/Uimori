@@ -17,7 +17,7 @@ Uimori executes Risu scripting natively: CBS (`{{...}}`) in card, lore, and prom
 
 - **Compile-clean is not runtime-proven**: `diagnose` checks syntax and static compatibility only; confirm actual output and variable effects with `preview` or `regex`.
 - **Single-resource scope**: `code_check` inspects one saved resource at a time; attached modules, presets, or live chat variables may supply additional scripts or values at runtime.
-- **Optional Revision CAS and reversibility**: `expectedRevision` is optional on `resource_patch` and `resource_save` (pass it when editing by array index or `target` anchor and re-read on `REVISION_CONFLICT`; on `context_notes` `variables_update`, `expectedRevision` remains required while `expectedSourceHash` is optional). `resource_save` (`action="undo"`) retains up to 25 undo steps per resource. All checks and previews run read-only without paid model calls.
+- **Optional Revision CAS and reversibility**: `expectedRevision` is optional on `resource_patch`, `resource_save`, and `context_notes` (`variables_update`, `notes_write`, `guide_update`, `work_controls_update`; pass `expectedRevision` when editing by array index or `target` anchor and re-read on `REVISION_CONFLICT`). `resource_save` (`action="undo"`) retains up to 25 undo steps per resource. All checks and previews run read-only without paid model calls.
 
 ## Guides
 

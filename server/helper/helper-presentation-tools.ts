@@ -1,4 +1,5 @@
 import { appearanceOperations, fontId, fontTitle } from '#contracts/operations';
+import { MAX_FONT_BYTES } from '../../core/fonts.js';
 import { HelperToolError } from '../app-errors.js';
 import { parseInput } from '../endpoint.js';
 import {
@@ -18,6 +19,7 @@ import {
 } from '../library/themes.js';
 import { fields, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
+import { decodeHelperBinaryInput } from './helper-asset-tools.js';
 
 export function listFonts(store: Store, value: unknown = {}) {
   fields(record(value), []);
@@ -30,28 +32,52 @@ export function listPalettes(store: Store, value: unknown = {}) {
 }
 
 export async function prepareRegisterFont(
+  store: Store,
   value: unknown,
   signal: AbortSignal
-): Promise<Uint8Array> {
+): Promise<{ bytes: Uint8Array; consumeStagedUpload?: () => void }> {
   const args = record(value);
-  fields(args, ['title', 'url']);
+  fields(args, ['title', 'url', 'base64', 'uploadId']);
   parseInput(fontTitle, args.title);
-  return downloadFont(
+  if (args.base64 !== undefined || args.uploadId !== undefined) {
+    if (args.url !== undefined) {
+      throw new HelperToolError(
+        400,
+        'INVALID_ARGUMENTS',
+        'Pass either url or base64/uploadId for font registration, not both.'
+      );
+    }
+    const decoded = decodeHelperBinaryInput(store, {
+      base64: args.base64,
+      uploadId: args.uploadId,
+      maxBytes: MAX_FONT_BYTES,
+      label: 'font',
+    });
+    return { bytes: decoded.bytes, consumeStagedUpload: decoded.consumeStagedUpload };
+  }
+  const downloaded = await downloadFont(
     text(args.url, 'font URL', 4000),
     AbortSignal.any([signal, AbortSignal.timeout(15_000)])
   );
+  return { bytes: downloaded };
 }
 
-export function registerHelperFont(store: Store, value: unknown, bytes?: Uint8Array) {
+export function registerHelperFont(
+  store: Store,
+  value: unknown,
+  prepared?: { bytes: Uint8Array; consumeStagedUpload?: () => void }
+) {
   const args = record(value);
-  fields(args, ['title', 'url']);
-  if (!bytes) throw new HelperToolError(400, 'FONT_DOWNLOAD_REQUIRED');
-  text(args.url, 'font URL', 4000);
+  fields(args, ['title', 'url', 'base64', 'uploadId']);
+  if (!prepared?.bytes) throw new HelperToolError(400, 'FONT_DOWNLOAD_REQUIRED');
+  if (args.url !== undefined) text(args.url, 'font URL', 4000);
+  const registered = registerFont(store, {
+    title: parseInput(fontTitle, args.title),
+    bytes: prepared.bytes,
+  });
+  prepared.consumeStagedUpload?.();
   return {
-    ...registerFont(store, {
-      title: parseInput(fontTitle, args.title),
-      bytes,
-    }),
+    ...registered,
     preferences: fontPreferences(store),
   };
 }

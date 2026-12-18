@@ -42,6 +42,11 @@ import { MAX_IMAGE_INPUT_BYTES, processImage } from '../illustration/image-proce
 import { readImage, storeImage } from '../illustration/image-storage.js';
 import { LibraryOrganizationStore } from '../library/library-organization.js';
 import { saveResource } from '../library/resource-service.js';
+import { pruneThemeAssets, storePreparedThemeAsset } from '../library/theme-assets.js';
+import { readTheme } from '../library/themes.js';
+import type { ThemeAsset } from '../../core/themes.js';
+import type { ResourceModel } from '../../core/resource-editing.js';
+import { normalizeAssetSlug, normalizeThemeAssetName } from '../helper/helper-asset-tools.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import type { AcpPaths } from './acp-environment.js';
@@ -324,7 +329,7 @@ export type SaveAcpImageInput =
       targetKind: 'package-image';
       path: string;
       contentId: string;
-      expectedRevision: number;
+      expectedRevision?: number;
       imageId?: string;
       setAsPortrait?: boolean;
       title?: string;
@@ -335,7 +340,7 @@ export type SaveAcpImageInput =
       targetKind: 'illustration-reference';
       path: string;
       chatId: string;
-      expectedRevision: number;
+      expectedRevision?: number;
       role: IllustrationReferenceRole;
       title?: string;
       profileId?: string;
@@ -358,12 +363,20 @@ export type SaveAcpImageInput =
       targetKind: 'folder-cover';
       path: string;
       folderId: string;
-      expectedRevision: number;
+      expectedRevision?: number;
     }
   | {
       targetKind: 'illustration-preset-preview';
       path: string;
       presetId: string;
+      expectedRevision?: number;
+    }
+  | {
+      targetKind: 'theme-asset';
+      path: string;
+      themeId?: string;
+      assetName?: string;
+      title?: string;
       expectedRevision?: number;
     };
 
@@ -392,6 +405,10 @@ export async function saveAcpImageToUimori(
         ...(processed.generationMeta ? { generationMeta: processed.generationMeta } : {}),
       });
       const content = store.product.stored('content', input.contentId);
+      const effectiveRevision = input.expectedRevision ?? content.revision;
+      if (content.revision !== effectiveRevision) {
+        throw new AppError(409, 'REVISION_CONFLICT');
+      }
       const model = structuredClone(editableResource('content', content)) as ContentEditModel;
       const images = [
         ...(isNativeWorkContent(model) ? model.work.images : (model.package.images ?? [])),
@@ -399,13 +416,14 @@ export async function saveAcpImageToUimori(
       let targetImageId: string;
       let previousHash: string | undefined;
 
-      if (input.imageId) {
-        const index = images.findIndex((item) => item.id === input.imageId);
-        if (index < 0) throw new HelperToolError(404, 'IMAGE_NOT_FOUND_IN_CONTENT');
-        const current = images[index]!;
+      const existingIdx = input.imageId
+        ? images.findIndex((item) => item.id === input.imageId)
+        : -1;
+      if (existingIdx >= 0) {
+        const current = images[existingIdx]!;
         previousHash = current.blobHash;
         targetImageId = current.id;
-        images[index] = {
+        images[existingIdx] = {
           ...current,
           mime: processed.mime,
           blobHash: processed.hash,
@@ -414,7 +432,12 @@ export async function saveAcpImageToUimori(
           ...(input.allowedUse !== undefined ? { allowedUse: input.allowedUse } : {}),
         };
       } else {
-        targetImageId = randomUUID();
+        const usedIds = new Set(images.map((item) => item.id));
+        targetImageId = input.imageId
+          ? normalizeAssetSlug(input.imageId, input.title, 'image', usedIds).id
+          : input.title
+            ? normalizeAssetSlug(undefined, input.title, 'image', usedIds).id
+            : randomUUID();
         const defaultTitle =
           input.title?.trim() || (input.setAsPortrait ? `${content.title} 프로필` : '생성 이미지');
         images.push({
@@ -444,7 +467,7 @@ export async function saveAcpImageToUimori(
       const saved = saveResource(store, {
         kind: 'content',
         id: content.id,
-        expectedRevision: input.expectedRevision,
+        expectedRevision: effectiveRevision,
         model,
       }).saved;
 
@@ -494,7 +517,8 @@ export async function saveAcpImageToUimori(
         caption,
       });
       const current = illustrationReferences(store, input.chatId);
-      if (current.revision !== input.expectedRevision) {
+      const effectiveRevision = input.expectedRevision ?? current.revision;
+      if (current.revision !== effectiveRevision) {
         throw new AppError(409, 'REVISION_CONFLICT');
       }
 
@@ -537,7 +561,7 @@ export async function saveAcpImageToUimori(
       }
 
       const updated = updateIllustrationReferences(store, input.chatId, {
-        expectedRevision: input.expectedRevision,
+        expectedRevision: effectiveRevision,
         references: nextReferences,
         characterProfiles: nextProfiles,
       });
@@ -849,11 +873,104 @@ export async function saveAcpImageToUimori(
     return result;
   }
 
+  if (input.targetKind === 'theme-asset') {
+    if (input.themeId?.startsWith('builtin:')) {
+      throw new HelperToolError(400, 'THEME_BUILTIN_READONLY', 'Save a copy under a new ID.');
+    }
+    const result = store.transaction(() => {
+      const stored = storePreparedThemeAsset(store.db, {
+        kind: 'image',
+        mime: processed.mime,
+        bytes: processed.bytes,
+        hash: processed.hash,
+      });
+      if (!input.themeId) {
+        return {
+          targetKind: 'theme-asset' as const,
+          hash: stored.hash,
+          mime: stored.mime,
+          byteLength: stored.byteLength,
+          url: `/api/theme-assets/${stored.hash}`,
+          cssUrl: `url("/api/theme-assets/${stored.hash}")`,
+          width: processed.width,
+          height: processed.height,
+        };
+      }
+      const currentTheme = readTheme(store, input.themeId);
+      const effectiveRevision = input.expectedRevision ?? currentTheme.revision;
+      if (currentTheme.revision !== effectiveRevision) {
+        throw new AppError(409, 'REVISION_CONFLICT');
+      }
+      const model = structuredClone(editableResource('theme', currentTheme)) as {
+        title: string;
+        assets?: ThemeAsset[];
+        [key: string]: unknown;
+      };
+      const existingAssets = [...(model.assets ?? [])];
+      const usedNames = new Set(existingAssets.map((a) => a.name));
+      const { id: assetName } = normalizeThemeAssetName(
+        input.assetName,
+        input.title,
+        'theme-bg',
+        usedNames
+      );
+      const nextEntry: ThemeAsset = {
+        name: assetName,
+        kind: 'image',
+        hash: stored.hash,
+      };
+      const existingIdx = existingAssets.findIndex((a) => a.name === assetName);
+      let previousHash: string | undefined;
+      if (existingIdx >= 0) {
+        previousHash = existingAssets[existingIdx]!.hash;
+        existingAssets[existingIdx] = nextEntry;
+      } else {
+        existingAssets.push(nextEntry);
+      }
+      model.assets = existingAssets;
+      const saved = saveResource(store, {
+        kind: 'theme',
+        id: input.themeId,
+        expectedRevision: effectiveRevision,
+        model: model as unknown as ResourceModel,
+      }).saved;
+      if (previousHash && previousHash !== stored.hash) {
+        const removed = pruneThemeAssets(store.db, [previousHash]);
+        if (removed.length) store.scheduleBlobUnlink(removed);
+      }
+      return {
+        targetKind: 'theme-asset' as const,
+        themeId: input.themeId,
+        themeTitle: currentTheme.title,
+        revision: saved.revision,
+        assetName,
+        hash: stored.hash,
+        mime: stored.mime,
+        byteLength: stored.byteLength,
+        url: `/api/theme-assets/${stored.hash}`,
+        cssUrl: `url("/api/theme-assets/${stored.hash}")`,
+        width: processed.width,
+        height: processed.height,
+      };
+    });
+
+    onImageAdded?.({
+      id: randomUUID(),
+      url: result.url,
+      caption: input.title?.trim() || ('themeTitle' in result ? result.themeTitle : '테마 에셋'),
+      targetLabel: '테마 에셋으로 저장됨',
+      width: processed.width,
+      height: processed.height,
+    });
+    return result;
+  }
+
   // folder-cover
   const result = store.transaction(() => {
     const org = new LibraryOrganizationStore(store);
     const snapshot = org.snapshot();
-    if (snapshot.revision !== input.expectedRevision) {
+    const effectiveRevision = input.expectedRevision ?? snapshot.revision;
+    if (snapshot.revision !== effectiveRevision) {
       throw new AppError(409, 'REVISION_CONFLICT');
     }
     const folder = snapshot.folders.find((item) => item.id === input.folderId);

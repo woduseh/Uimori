@@ -154,6 +154,34 @@ function describeToolAction(
           : '선택한 서재 자료를 삭제합니다.',
       };
     }
+    case 'resource_save:asset_delete': {
+      const assetKind = typeof args.assetKind === 'string' ? args.assetKind : '에셋';
+      const target =
+        typeof args.assetId === 'string'
+          ? args.assetId
+          : typeof args.assetName === 'string'
+            ? args.assetName
+            : typeof args.imageId === 'string'
+              ? args.imageId
+              : '';
+      return {
+        title: args.pruneUnused === true ? '미사용 에셋 정리' : '작품·테마 에셋 삭제',
+        summary:
+          args.pruneUnused === true
+            ? `참조되지 않는 ${assetKind} 항목을 정리합니다.`
+            : target
+              ? `${assetKind} 항목(${truncate(target, 40)})을 삭제합니다.`
+              : `선택한 ${assetKind} 항목을 삭제합니다.`,
+      };
+    }
+    case 'story_edit:delete':
+      return {
+        title: '원고 장면 삭제',
+        summary:
+          args.scope === 'following'
+            ? '선택한 장면과 그 하위 분기 장면들을 삭제합니다.'
+            : '선택한 장면을 원고 트리에서 삭제합니다.',
+      };
     case 'illustration_manage:cut_delete':
       return {
         title: '삽화 컷 삭제',

@@ -86,6 +86,11 @@ test('db_query authorizer allows live agent views and blocks secrets, DDL, write
     'agent_narrative_entities',
     'agent_narrative_relations',
     'agent_narrative_voice_seeds',
+    'agent_narrative_epistemics',
+    'agent_narrative_epistemic_holders',
+    'agent_narrative_ledger',
+    'agent_turn_frames',
+    'agent_scene_checkpoints',
   ]);
 
   const nativeWork = store.product.content({
@@ -171,15 +176,33 @@ test('db_query authorizer allows live agent views and blocks secrets, DDL, write
     { slug: 'serin', name: '세린' },
   ]);
 
-  const publicRelations = executeDbQuery(store.path, {
-    sql: 'SELECT relation_kind, visibility FROM agent_narrative_relations',
+  const allRelations = executeDbQuery(store.path, {
+    sql: 'SELECT relation_kind, visibility, epistemic_id FROM agent_narrative_relations ORDER BY relation_kind',
   }) as { rows: Record<string, unknown>[] };
-  expect(publicRelations.rows).toEqual([{ relation_kind: 'public-ally', visibility: 'public' }]);
+  expect(allRelations.rows).toEqual([
+    { relation_kind: 'public-ally', visibility: 'public', epistemic_id: null },
+    { relation_kind: 'secret-betrayal', visibility: 'secret', epistemic_id: ep.id },
+  ]);
 
-  const publicSeeds = executeDbQuery(store.path, {
-    sql: 'SELECT text_md FROM agent_narrative_voice_seeds',
+  const allSeeds = executeDbQuery(store.path, {
+    sql: 'SELECT text_md FROM agent_narrative_voice_seeds ORDER BY text_md',
   }) as { rows: Record<string, unknown>[] };
-  expect(publicSeeds.rows).toEqual([{ text_md: 'Public greeting line' }]);
+  expect(allSeeds.rows).toEqual([
+    { text_md: 'Public greeting line' },
+    { text_md: 'Secret confession line' },
+  ]);
+
+  const epistemics = executeDbQuery(store.path, {
+    sql: 'SELECT slug, truth_md FROM agent_narrative_epistemics',
+  }) as { rows: Record<string, unknown>[] };
+  expect(epistemics.rows).toEqual([
+    { slug: 'harbor-secret', truth_md: 'TOP_SECRET_TRUTH_NEVER_EXPOSED' },
+  ]);
+
+  const holders = executeDbQuery(store.path, {
+    sql: 'SELECT state, perceived_md FROM agent_narrative_epistemic_holders',
+  }) as { rows: Record<string, unknown>[] };
+  expect(holders.rows).toEqual([{ state: 'knows', perceived_md: 'SECRET_PERCEPTION' }]);
 
   const found = executeDbQuery(store.path, {
     sql: "SELECT id, title, json_extract(document, '$.card.description') AS desc FROM agent_resources WHERE id=?",

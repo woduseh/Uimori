@@ -32,7 +32,18 @@ import {
 import { deleteLibraryItem } from '../library/library-deletion.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { fields, number, text } from '../request-validation.js';
+import {
+  commitHelperAssetUpload,
+  deleteOrPruneHelperAsset,
+  extractGraphInputFromSaveArgs,
+  normalizeNativeWorkModelForSave,
+  prepareHelperAssetUpload,
+  saveContentWithUnifiedGraph,
+  updateNativeWorkImageMetadataInTransaction,
+} from './helper-asset-tools.js';
 import { patchHelperResource, readHelperResource } from './helper-resource-editing.js';
+
+export { commitHelperAssetUpload, deleteOrPruneHelperAsset, prepareHelperAssetUpload };
 
 const RESOURCE_KINDS = [
   'content',
@@ -201,7 +212,7 @@ export function themeGuide() {
         'Optional storyUi.boardCss styles the Status side-panel body behind pinned blocks (& = body; vars --board-{paper,ink,muted,line,selected,font}; selected chip is .story-board-slots > button[aria-selected="true"]).',
     },
     contract:
-      'Save via resource_save (kind=theme) with title, colors.light/dark (hex values for documented keys without --), appCss, messageCss (low-priority inside Risu message ShadowRoot), and optional templateHtml/templateCss. templateHtml needs one slot each for request, heading, body, actions (optional portrait, request-persona, and data-uimori-body-scroll on body); empty HTML uses the default. CSS/HTML only (no JS or CBS), responsive, preserving reading preferences. Stable data-uimori-part hooks: scene, scene-frame, request, heading, body, actions, composer-input, scene-portraits, portrait-group, bot-portrait, persona-portrait. Saving does not select; use settings_manage only when application is requested. Full guide: docs/THEME-AUTHORING.md.',
+      'Save via resource_save (kind=theme) with title, colors.light/dark (hex values for documented keys without --), appCss, messageCss (low-priority inside Risu message ShadowRoot), optional assets (upload image/font blobs first or inline via resource_save action=asset_upload, assetKind=theme-asset, base64=...), and optional templateHtml/templateCss. templateHtml needs one slot each for request, heading, body, actions (optional portrait, request-persona, and data-uimori-body-scroll on body); empty HTML uses the default. CSS/HTML only (no JS or CBS), responsive, preserving reading preferences. Stable data-uimori-part hooks: scene, scene-frame, request, heading, body, actions, composer-input, scene-portraits, portrait-group, bot-portrait, persona-portrait. Saving does not select; use settings_manage only when application is requested. Full guide: docs/THEME-AUTHORING.md.',
   };
 }
 
@@ -238,7 +249,7 @@ function parseImageMetadataUpdate(raw: Record<string, unknown>): NativeRisuImage
 }
 
 export function updateImageMetadata(store: Store, args: Record<string, unknown>) {
-  const id = text(args.contentId, 'content ID', 100);
+  const id = text(args.contentId ?? args.id, 'content ID', 100);
   const explicitRevision =
     args.expectedRevision === undefined ? undefined : number(args.expectedRevision, 'revision');
   return store.transaction(() => {
@@ -249,19 +260,30 @@ export function updateImageMetadata(store: Store, args: Record<string, unknown>)
     if (!rawUpdates.length || rawUpdates.length > 200) {
       throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'updates must contain 1 to 200 items');
     }
-    const updates = rawUpdates.map((item) => {
+    const rawObjectUpdates = rawUpdates.map((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) {
         throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'Each image update must be an object');
       }
-      return parseImageMetadataUpdate(item as Record<string, unknown>);
+      return item as Record<string, unknown>;
     });
+    if (isNativeWorkContent(content)) {
+      return summary(
+        updateNativeWorkImageMetadataInTransaction(
+          store,
+          content,
+          expectedRevision,
+          rawObjectUpdates
+        )
+      );
+    }
     if (!isLegacyRisuContent(content)) {
       throw new HelperToolError(
         400,
         'INVALID_ARGUMENTS',
-        'Native work images cannot be edited with Risu asset metadata updates'
+        'Target content does not support image metadata updates'
       );
     }
+    const updates = rawObjectUpdates.map(parseImageMetadataUpdate);
     const result = updateNativeRisuImages(content.package, updates);
     if (!result.ok) {
       throw new HelperToolError(result.status, result.code, result.message);
@@ -304,18 +326,32 @@ export function patchSingleResource(store: Store, args: Record<string, unknown>)
   });
 }
 
-function hasStoredContentAssets(item: unknown): { images: number; risuAssets: number } {
-  if (!item || typeof item !== 'object') return { images: 0, risuAssets: 0 };
+function hasStoredContentAssets(item: unknown): {
+  images: number;
+  fonts: number;
+  audioTracks: number;
+  risuAssets: number;
+} {
+  if (!item || typeof item !== 'object')
+    return { images: 0, fonts: 0, audioTracks: 0, risuAssets: 0 };
   if (isNativeWorkContent(item)) {
     const work = (item as { work?: unknown }).work;
-    const images =
-      work && typeof work === 'object' && Array.isArray((work as { images?: unknown }).images)
-        ? (work as { images: unknown[] }).images.length
-        : 0;
-    return { images, risuAssets: 0 };
+    if (!work || typeof work !== 'object') {
+      return { images: 0, fonts: 0, audioTracks: 0, risuAssets: 0 };
+    }
+    const w = work as {
+      images?: unknown;
+      fonts?: unknown;
+      audio?: { tracks?: unknown };
+    };
+    const images = Array.isArray(w.images) ? w.images.length : 0;
+    const fonts = Array.isArray(w.fonts) ? w.fonts.length : 0;
+    const audioTracks = Array.isArray(w.audio?.tracks) ? w.audio.tracks.length : 0;
+    return { images, fonts, audioTracks, risuAssets: 0 };
   }
   const pkg = (item as { package?: unknown }).package;
-  if (!pkg || typeof pkg !== 'object') return { images: 0, risuAssets: 0 };
+  if (!pkg || typeof pkg !== 'object')
+    return { images: 0, fonts: 0, audioTracks: 0, risuAssets: 0 };
   const images = Array.isArray((pkg as { images?: unknown }).images)
     ? (pkg as { images: unknown[] }).images.length
     : 0;
@@ -326,27 +362,70 @@ function hasStoredContentAssets(item: unknown): { images: number; risuAssets: nu
     Array.isArray((nativeRisu as { assets?: unknown }).assets)
       ? (nativeRisu as { assets: unknown[] }).assets.length
       : 0;
-  return { images, risuAssets };
+  return { images, fonts: 0, audioTracks: 0, risuAssets };
 }
 
 export function saveHelperResource(store: Store, args: Record<string, unknown>) {
   const kind = requireResourceKind(args.kind);
-  const input = parseInput(resourceEditorOperations.saveResource.input, args);
-  if (kind === 'content' && input.id) {
-    const existing = store.product.available('content', input.id);
-    const before = hasStoredContentAssets(existing);
-    const after = hasStoredContentAssets(input.model);
-    if (
-      (before.images > 0 && after.images === 0) ||
-      (before.risuAssets > 0 && after.risuAssets === 0)
-    ) {
-      throw new HelperToolError(
-        409,
-        'RESOURCE_SAVE_WOULD_DROP_ASSETS',
-        'Existing bot/package has stored images or Risu assets that this full save would drop. Use resource_patch to edit fields without losing assets.'
-      );
-    }
+  const { narrativeGraph, ...saveArgs } = args;
+  if (narrativeGraph !== undefined && kind !== 'content') {
+    throw new HelperToolError(
+      400,
+      'INVALID_ARGUMENTS',
+      'narrativeGraph is only supported when saving kind=content.'
+    );
   }
+  if (kind === 'content') {
+    const normalizedRawModel = normalizeNativeWorkModelForSave(
+      saveArgs.model as Record<string, unknown> | undefined
+    );
+    const { cleanModel, graphInput } = extractGraphInputFromSaveArgs(
+      normalizedRawModel ?? {},
+      narrativeGraph
+    );
+    const saveArgsWithCleanModel = {
+      ...saveArgs,
+      ...(normalizedRawModel !== undefined ? { model: cleanModel } : {}),
+    };
+    const input = parseInput(resourceEditorOperations.saveResource.input, saveArgsWithCleanModel);
+    if (input.id) {
+      const existing = store.product.available('content', input.id);
+      const before = hasStoredContentAssets(existing);
+      const after = hasStoredContentAssets(input.model);
+      if (
+        (before.images > 0 && after.images === 0) ||
+        (before.fonts > 0 && after.fonts === 0) ||
+        (before.audioTracks > 0 && after.audioTracks === 0) ||
+        (before.risuAssets > 0 && after.risuAssets === 0)
+      ) {
+        throw new HelperToolError(
+          409,
+          'RESOURCE_SAVE_WOULD_DROP_ASSETS',
+          'Existing work/package has stored images, fonts, audio tracks, or Risu assets that this full save would drop. Use resource_patch to edit fields without losing assets.'
+        );
+      }
+    }
+    if (graphInput !== null) {
+      const savedWithGraph = saveContentWithUnifiedGraph(store, {
+        id: input.id ?? null,
+        expectedRevision: input.expectedRevision,
+        cleanModel,
+        graphInput,
+      });
+      return {
+        ...summary(savedWithGraph),
+        narrativeGraph: savedWithGraph.graphCounts,
+      };
+    }
+    return summary(
+      saveResource(store, {
+        ...input,
+        id: input.id ?? null,
+        model: input.model as ResourceModel,
+      })
+    );
+  }
+  const input = parseInput(resourceEditorOperations.saveResource.input, saveArgs);
   return summary(
     saveResource(store, {
       ...input,

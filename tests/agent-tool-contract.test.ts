@@ -7,6 +7,8 @@ import { encodeChat } from '../core/openai-chat-protocol.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import type { ProviderRequest } from '../core/transport.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
+import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
 import type { ModelPreset, PromptPreset } from '../core/product.js';
 import { splitSource } from '../core/source-blocks.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../core/illustration-presets.js';
@@ -17,6 +19,7 @@ import { createAcpToolServices } from '../server/acp/internal-mcp.js';
 import { evaluateAcpPermission } from '../server/acp/permission-gate.js';
 import { HelperToolError } from '../server/app-errors.js';
 import { previewChatBulkReplace } from '../server/chat/bulk-replace.js';
+import { createChat } from '../server/chat/chat-creation.js';
 import { readHelperOptions } from '../server/chat/chat-options.js';
 import type { TaskQueuePort } from '../server/execution/task-runtime.js';
 import {
@@ -90,6 +93,7 @@ const MUTATING_EXAMPLE_ARGS = new Set([
   'chat_manage.delete',
   'story_edit.merge',
   'context_notes.summary_edit',
+  'context_notes.work_controls_update',
   'settings_manage.combination_update',
   'settings_manage.combination_apply',
   'settings_manage.combination_delete',
@@ -370,6 +374,25 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         imageId: 'missing-image',
         expectedRevision: revisionOf(fx, 'content', fx.botId),
         description: 'A lighthouse at dawn',
+      }),
+      expect: 'IMAGE_NOT_FOUND_IN_CONTENT',
+    },
+    asset_upload: {
+      args: (fx) => ({
+        action: 'asset_upload',
+        assetKind: 'work-image',
+        contentId: fx.botId,
+        assetId: 'contract_icon',
+        base64:
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      }),
+    },
+    asset_delete: {
+      args: (fx) => ({
+        action: 'asset_delete',
+        assetKind: 'work-image',
+        contentId: fx.botId,
+        assetId: 'missing-image',
       }),
       expect: 'IMAGE_NOT_FOUND_IN_CONTENT',
     },
@@ -782,6 +805,69 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         action: 'frame_update',
         chatId: fx.chatId,
         defaults: { defaultPerspective: { person: 'third', distance: 'limited' } },
+      }),
+    },
+    work_controls_read: {
+      args: (fx) => ({
+        action: 'work_controls_read',
+        chatId: fx.chatId,
+      }),
+    },
+    work_controls_update: {
+      args: (fx) => {
+        const work = createEmptyNativeWork();
+        work.controls = [{ id: 'pace', label: 'Pace', type: 'text', default: 'normal' }];
+        const nativeBot = fx.store.product.content({
+          format: NATIVE_WORK_FORMAT,
+          kind: 'bot',
+          title: 'Controlled Work',
+          description: '',
+          work,
+        });
+        const workChat = createChat(fx.store, {
+          title: 'Controlled Chat',
+          botId: nativeBot.id,
+        }).chat;
+        return {
+          action: 'work_controls_update',
+          chatId: workChat.id,
+          values: { pace: 'fast' },
+        };
+      },
+    },
+    work_state_read: {
+      args: (fx) => ({
+        action: 'work_state_read',
+        chatId: fx.chatId,
+      }),
+    },
+    work_state_apply: {
+      args: (fx) => ({
+        action: 'work_state_apply',
+        chatId: fx.chatId,
+        operations: [{ type: 'setState', key: 'lamp', value: 'lit' }],
+      }),
+    },
+    narrative_eyes: {
+      args: (fx) => ({
+        action: 'narrative_eyes',
+        chatId: fx.chatId,
+        entityId: fx.entityAId,
+      }),
+    },
+    handover_apply: {
+      args: (fx) => ({
+        action: 'handover_apply',
+        chatId: fx.chatId,
+        handoverMode: 'spinoff-bot',
+        loreEntries: [
+          {
+            name: 'Episode 1 summary',
+            keys: ['lighthouse'],
+            content: 'Mira kept the lighthouse lantern burning.',
+            constant: true,
+          },
+        ],
       }),
     },
   },

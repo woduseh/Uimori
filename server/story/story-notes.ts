@@ -61,6 +61,7 @@ export class StoryNotes {
       'replacesId',
       'retired',
       'expectedHeadRevision',
+      'atRevision',
       'kind',
       'origin',
     ]);
@@ -72,6 +73,13 @@ export class StoryNotes {
     const author = text(body.author, 'note author', 200);
     const replacesId =
       body.replacesId === undefined ? undefined : text(body.replacesId, 'note ID', 100);
+    const hasExplicitAtRevision =
+      Object.hasOwn(body, 'atRevision') && body.atRevision !== undefined;
+    const explicitAtRevision = hasExplicitAtRevision
+      ? body.atRevision === null
+        ? null
+        : text(body.atRevision, 'note anchor revision', 100)
+      : undefined;
     if (body.retired && !replacesId) throw new HttpError(400, 'Retirement requires a note');
     return this.store.transaction(() => {
       if (this.revision(chatId) !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
@@ -80,19 +88,47 @@ export class StoryNotes {
         throw new AppError(409, 'REVISION_CONFLICT');
       const scope = this.scope(chatId, chat.headRevision);
       const previousNote = replacesId
-        ? this.entries(scope).find((note) => note.id === replacesId)
+        ? (this.entries(scope).find((note) => note.id === replacesId) ??
+          this.storedNotes(chatId).find((note) => note.id === replacesId && !note.retired))
         : undefined;
       if (replacesId && !previousNote)
         throw new HttpError(409, 'Note no longer available in this chat');
       const anchor = scope.history.at(-1);
-      const atRevision =
-        previousNote && !body.retired ? previousNote.atRevision : (anchor?.revision ?? null);
-      const atHash =
-        previousNote && !body.retired
-          ? previousNote.atHash
-          : anchor
-            ? sourceHash(anchor.text)
-            : null;
+      let atRevision: string | null;
+      let atHash: string | null;
+      let validationScope = scope;
+      if (explicitAtRevision !== undefined && !body.retired) {
+        if (explicitAtRevision === null) {
+          atRevision = null;
+          atHash = null;
+        } else {
+          let targetMeta: { chatId: string };
+          try {
+            targetMeta = this.store.sourceMetadata(explicitAtRevision);
+          } catch {
+            throw new HttpError(404, 'Anchor scene not found in this chat');
+          }
+          if (targetMeta.chatId !== chatId) {
+            throw new HttpError(400, 'Note source outside chat');
+          }
+          const targetSource = this.store.source(explicitAtRevision);
+          atRevision = targetSource.id;
+          atHash = targetSource.hash;
+          validationScope = this.scope(chatId, targetSource.id);
+        }
+      } else {
+        atRevision =
+          previousNote && !body.retired ? previousNote.atRevision : (anchor?.revision ?? null);
+        atHash =
+          previousNote && !body.retired
+            ? previousNote.atHash
+            : anchor
+              ? sourceHash(anchor.text)
+              : null;
+        if (atRevision && !scope.history.some((item) => item.revision === atRevision)) {
+          validationScope = this.scope(chatId, atRevision);
+        }
+      }
       let note: AuthorNote;
       try {
         note = validateAuthorNote(
@@ -107,7 +143,7 @@ export class StoryNotes {
             declaration: { author, text: content },
             ...(body.retired ? { retired: true } : {}),
           },
-          scope
+          validationScope
         );
       } catch {
         throw new HttpError(400, 'Invalid note kind or origin');

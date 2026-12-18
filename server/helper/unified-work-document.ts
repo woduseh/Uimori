@@ -76,6 +76,10 @@ const NATIVE_WORK_SHORTHAND_ROOTS = new Set([
   'defaultLocationId',
   'protagonistIds',
   'portraitImageId',
+  'images',
+  'views',
+  'fonts',
+  'audio',
   'translationInstructionsMd',
   'extraTranslationTerms',
 ]);
@@ -139,7 +143,7 @@ export function stripGraphOverlay(model: ResourceModel): {
 }
 
 export type KeyedCollectionSpec = {
-  keyField: 'id' | 'slug' | 'holderEntityId';
+  keyField: 'id' | 'slug' | 'tag' | 'name' | 'holderEntityId';
   allowSlugAlias: boolean;
 };
 
@@ -164,9 +168,26 @@ export function keyedCollectionSpecForSegments(
     }
     if (parentSegments.length === 2 && parentSegments[0] === 'work') {
       const sub = parentSegments[1];
-      if (sub === 'openings' || sub === 'documents' || sub === 'controls' || sub === 'images') {
+      if (
+        sub === 'openings' ||
+        sub === 'documents' ||
+        sub === 'controls' ||
+        sub === 'images' ||
+        sub === 'fonts'
+      ) {
         return { keyField: 'id', allowSlugAlias: false };
       }
+      if (sub === 'views') {
+        return { keyField: 'tag', allowSlugAlias: false };
+      }
+    }
+    if (
+      parentSegments.length === 3 &&
+      parentSegments[0] === 'work' &&
+      parentSegments[1] === 'audio' &&
+      parentSegments[2] === 'tracks'
+    ) {
+      return { keyField: 'id', allowSlugAlias: false };
     }
     if (
       parentSegments.length === 3 &&
@@ -186,6 +207,9 @@ export function keyedCollectionSpecForSegments(
       return { keyField: 'id', allowSlugAlias: false };
     }
   }
+  if (kind === 'theme' && parentSegments.length === 1 && parentSegments[0] === 'assets') {
+    return { keyField: 'name', allowSlugAlias: false };
+  }
   if (
     kind === 'prompt-preset' &&
     parentSegments.length === 2 &&
@@ -201,26 +225,54 @@ export function findKeyedArrayIndex(list: readonly unknown[], key: string): numb
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
     if (!isPlainObject(item)) continue;
-    if (item.id === key || item.slug === key || item.holderEntityId === key) return i;
+    if (
+      item.id === key ||
+      item.slug === key ||
+      item.tag === key ||
+      item.name === key ||
+      item.holderEntityId === key
+    )
+      return i;
   }
   return -1;
 }
 
 export function isKeyedObjectArray(list: readonly unknown[]): boolean {
   return list.some(
-    (item) => isPlainObject(item) && ('id' in item || 'slug' in item || 'holderEntityId' in item)
+    (item) =>
+      isPlainObject(item) &&
+      ('id' in item ||
+        'slug' in item ||
+        'tag' in item ||
+        'name' in item ||
+        'holderEntityId' in item)
   );
 }
 
-const AUTO_VIVIFY_CONTAINER_PATHS: ReadonlyArray<readonly string[]> = [
+const AUTO_VIVIFY_ARRAY_PATHS: ReadonlyArray<readonly string[]> = [
   ['work', 'documents'],
   ['work', 'controls'],
+  ['work', 'openings'],
+  ['work', 'images'],
+  ['work', 'views'],
+  ['work', 'fonts'],
+  ['work', 'audio', 'tracks'],
+  ['program', 'controls'],
+  ['assets'],
+];
+
+const AUTO_VIVIFY_CONTAINER_PATHS: ReadonlyArray<readonly string[]> = [
+  ...AUTO_VIVIFY_ARRAY_PATHS,
   ['work', 'presentation'],
   ['work', 'presentation', 'reader'],
   ['work', 'presentation', 'storyUi'],
+  ['work', 'presentation', 'css'],
   ['work', 'visuals'],
+  ['work', 'visuals', 'assets'],
+  ['work', 'visuals', 'presets'],
+  ['work', 'audio'],
+  ['work', 'audio', 'themes'],
   ['work', 'policyInheritance'],
-  ['program', 'controls'],
 ];
 
 export function ensureKeyedContainerOnModel(
@@ -232,12 +284,30 @@ export function ensureKeyedContainerOnModel(
     if (isPlainObject(work)) {
       const sub = parentSegments[1]!;
       if (
-        (sub === 'documents' || sub === 'controls' || sub === 'openings') &&
+        (sub === 'documents' ||
+          sub === 'controls' ||
+          sub === 'openings' ||
+          sub === 'images' ||
+          sub === 'views' ||
+          sub === 'fonts') &&
         work[sub] === undefined
       ) {
         work[sub] = [];
       }
     }
+  } else if (
+    parentSegments.length === 3 &&
+    parentSegments[0] === 'work' &&
+    parentSegments[1] === 'audio' &&
+    parentSegments[2] === 'tracks'
+  ) {
+    const work = model.work;
+    if (isPlainObject(work)) {
+      if (!isPlainObject(work.audio)) work.audio = { tracks: [] };
+      else if (work.audio.tracks === undefined) work.audio.tracks = [];
+    }
+  } else if (parentSegments.length === 1 && parentSegments[0] === 'assets') {
+    if (model.assets === undefined) model.assets = [];
   } else if (
     parentSegments.length === 2 &&
     parentSegments[0] === 'program' &&
@@ -292,13 +362,11 @@ export function autoVivifyOptionalIntermediateObjects(
           (seg === 'staging' || seg === 'card')) ||
         (segments[0] === 'work' && segments[1] === 'documents' && seg === 'visibility');
       if (!canVivify) return;
-      cursor[seg] =
-        (prefix.length === 2 &&
-          prefix[0] === 'work' &&
-          (prefix[1] === 'documents' || prefix[1] === 'controls')) ||
-        (prefix.length === 2 && prefix[0] === 'program' && prefix[1] === 'controls')
-          ? []
-          : {};
+      cursor[seg] = AUTO_VIVIFY_ARRAY_PATHS.some(
+        (allowed) => allowed.length === prefix.length && allowed.every((p, k) => p === prefix[k])
+      )
+        ? []
+        : {};
     }
     cursor = cursor[seg];
   }
@@ -801,6 +869,34 @@ export function buildKeyedUpsertObject(
           ? existingItem.holderEntityId
           : segmentKey;
     }
+  } else if (spec.keyField === 'tag') {
+    if (next.tag === undefined) {
+      next.tag =
+        typeof existingItem?.tag === 'string' && existingItem.tag.length > 0
+          ? existingItem.tag
+          : segmentKey;
+    }
+    if (existingItem && typeof existingItem.tag === 'string' && next.tag !== existingItem.tag) {
+      throw new HttpError(400, 'Item tag does not match existing view tag');
+    }
+    if (next.tag !== segmentKey && next.tag !== existingItem?.tag) {
+      throw new HttpError(400, 'Item tag does not match target path segment');
+    }
+    return next;
+  } else if (spec.keyField === 'name') {
+    if (next.name === undefined) {
+      next.name =
+        typeof existingItem?.name === 'string' && existingItem.name.length > 0
+          ? existingItem.name
+          : segmentKey;
+    }
+    if (existingItem && typeof existingItem.name === 'string' && next.name !== existingItem.name) {
+      throw new HttpError(400, 'Item name does not match existing asset name');
+    }
+    if (next.name !== segmentKey && next.name !== existingItem?.name) {
+      throw new HttpError(400, 'Item name does not match target path segment');
+    }
+    return next;
   } else if (spec.keyField === 'slug') {
     if (
       next.id === undefined &&
