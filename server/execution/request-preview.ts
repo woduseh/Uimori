@@ -51,6 +51,7 @@ import { AppError } from '../app-errors.js';
 import { freezeReservationSnapshot } from './reservation-snapshot.js';
 import { resolveFlashbackReadScope } from './flashback-scope.js';
 import { nativeRisuPending, prepareNativeRisuRun } from '../risu/risu-native-run.js';
+import { attachWorkScriptProjectContext } from '../work-scripts/work-script-context.js';
 import { requestReceipt } from './request-receipt.js';
 import type { Store } from '../store.js';
 import { storyUiThemeChoices } from '../library/themes.js';
@@ -523,6 +524,7 @@ export async function inspectNextRequest(
     result.lore.selectionPending = loreSelectionPending(snapshot);
     if (result.lore.selectionPending) result.caveats.push('LORE_SELECTION_PENDING');
     snapshot = await prepareNativeRisuRun(snapshot, { preview: true });
+    snapshot = await attachWorkScriptProjectContext(store, snapshot);
     snapshot = store.context.prepareRun(snapshot);
     result.snapshot.contextRevision = snapshot.contextBase!.activeRevision;
     result.summary.available = snapshot.contextBase!.checkpoint !== null;

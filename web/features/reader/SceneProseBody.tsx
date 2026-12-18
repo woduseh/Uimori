@@ -131,6 +131,7 @@ export const SceneProseBody = memo(function SceneProseBody({
     resolvedWorkPresentation,
     workPresentation,
     workVisualDefaults: envWorkVisualDefaults,
+    customViewScriptRuntime,
     readComposerDraft,
     onApplyComposerPrefill,
     onOpenDirectingPanel,
@@ -146,7 +147,9 @@ export const SceneProseBody = memo(function SceneProseBody({
     storyUiRunActive = false,
     workState,
     workControls,
+    customViewMeta,
     onExecuteWorkStateOps,
+    onRunWorkScriptAction,
   } = useSourceReaderVolatile();
   const readingContent = useRef<HTMLDivElement>(null);
   const [streamingTranslationJob, setStreamingTranslationJob] = useState('');
@@ -522,11 +525,14 @@ export const SceneProseBody = memo(function SceneProseBody({
           workViewCss={workPresentation?.css?.viewCss}
           workControls={workControls}
           workState={workState}
+          viewMeta={customViewMeta}
+          scriptRuntime={customViewScriptRuntime}
           imageAliases={imageAliases}
           disableBotAssets={disableBotAssets}
           interactive={!storyUiRunActive}
           chatId={source.chatId}
           onExecuteMutations={onExecuteWorkStateOps}
+          onRunScriptAction={onRunWorkScriptAction}
           onOpenDirectingPanel={onOpenDirectingPanel}
           readComposerDraft={readComposerDraft}
           onApplyComposerPrefill={onApplyComposerPrefill}

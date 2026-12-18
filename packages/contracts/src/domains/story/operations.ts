@@ -160,7 +160,12 @@ const applyWorkStateActionInput = z.strictObject({
   operations: z
     .array(z.looseObject({ type: nonBlank(40) }))
     .min(1)
-    .max(64),
+    .max(128),
+});
+
+const openingChangedOutput = z.strictObject({
+  startId: z.string().nullable(),
+  sourceId: z.string().nullable(),
 });
 
 const applyWorkStateActionOutput = z.strictObject({
@@ -186,6 +191,47 @@ const applyWorkStateActionOutput = z.strictObject({
       })
     )
     .optional(),
+  openingChanged: openingChangedOutput.optional(),
+});
+
+const runWorkScriptActionInput = z.strictObject({
+  ...chatTarget,
+  sourceId: id.optional(),
+  action: nonBlank(120),
+  payload: z.unknown().optional(),
+  form: z.record(z.string(), z.unknown()).optional(),
+  viewTag: nonBlank(40).optional(),
+  dataset: z.record(z.string(), z.string()).optional(),
+});
+
+const runWorkScriptActionOutput = z.strictObject({
+  chatId: id,
+  sourceId: id.nullable(),
+  changedControls: z.boolean(),
+  changedState: z.boolean(),
+  workState: z.record(z.string(), z.unknown()),
+  workStateRevision: z.int().nonnegative(),
+  workControls: z.record(z.string(), z.unknown()).nullable(),
+  workControlsRevision: z.int().nonnegative(),
+  uiEffects: z.array(z.looseObject({ type: z.string() })),
+  notice: z.string().optional(),
+  openingChanged: openingChangedOutput.optional(),
+  logs: z.array(z.string()),
+  error: z.string().optional(),
+});
+
+const validateWorkScriptsInput = z.strictObject({
+  scripts: z.unknown(),
+});
+
+const validateWorkScriptsOutput = z.strictObject({
+  ok: z.boolean(),
+  hooks: z.array(z.string()),
+  exports: z.array(z.string()),
+  logs: z.array(z.string()),
+  code: z.string().optional(),
+  moduleId: z.string().optional(),
+  message: z.string().optional(),
 });
 
 export const storyOperations = {
@@ -241,5 +287,15 @@ export const storyOperations = {
     'story.applyWorkStateAction',
     applyWorkStateActionInput,
     applyWorkStateActionOutput
+  ),
+  runWorkScriptAction: defineOperation(
+    'story.runWorkScriptAction',
+    runWorkScriptActionInput,
+    runWorkScriptActionOutput
+  ),
+  validateWorkScripts: defineOperation(
+    'story.validateWorkScripts',
+    validateWorkScriptsInput,
+    validateWorkScriptsOutput
   ),
 };

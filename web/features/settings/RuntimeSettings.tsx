@@ -281,6 +281,39 @@ export function SettingsEditor({
                   />
                 </span>
               </div>
+              <div className="settings-row">
+                <span className="settings-row-copy">
+                  <strong>{'작품 스크립트 보조 모델 호출'}</strong>
+                  <small>
+                    {
+                      '네이티브 작품 스크립트의 ctx.askAux 호출을 이 채팅에서 허용할지 정해요. 기본값은 작품 설정을 따라가요.'
+                    }
+                  </small>
+                </span>
+                <span className="settings-row-control">
+                  <SegmentedControl<'inherit' | 'on' | 'off'>
+                    label={'작품 스크립트 보조 모델 호출'}
+                    value={
+                      value.workScriptAuxEnabled === undefined
+                        ? 'inherit'
+                        : value.workScriptAuxEnabled
+                          ? 'on'
+                          : 'off'
+                    }
+                    options={[
+                      { value: 'inherit', label: '기본값' },
+                      { value: 'on', label: '허용' },
+                      { value: 'off', label: '차단' },
+                    ]}
+                    onChange={(choice) =>
+                      update(
+                        'workScriptAuxEnabled',
+                        choice === 'inherit' ? undefined : choice === 'on'
+                      )
+                    }
+                  />
+                </span>
+              </div>
               {botAssetsOff && (
                 <div className="settings-row settings-row-stack asset-guidance-panel">
                   <div className="asset-guidance-header">

@@ -155,8 +155,9 @@ function stripDangerousCssConstructs(rawCss: string, options?: SanitizeWorkCssOp
   css = css.replace(/\/\*[\s\S]*?\*\//gu, '');
   // 2) Decode CSS hex/letter escapes (`\75 rl`, `@\69 mport`, `\69 mage-set`) so keyword scanners cannot be bypassed.
   css = decodeCssEscapes(css);
-  // 3) Escape `<` so CSS inside `<style>` (including SVG foreign content) can never form HTML/SVG tags.
-  css = css.replaceAll('<', '\\3c ');
+  // 3) Escape `<` only where HTML5 tag-open state could trigger (`</`, `<!`, `<?`, `<\`, `<tag`),
+  // preserving modern CSS range queries such as `@container (width < 480px)` and `(width <= 640px)`.
+  css = css.replace(/<(?=[/!?\\A-Za-z])/gu, '\\3c ');
   // 4) Remove @import, @charset, @namespace rules.
   css = sanitizeBalancedCssFunction(css, /@import\s*\(/u, () => '');
   css = css.replace(/@(?:import|charset|namespace)\b[^{};]*(?:;|\{[\s\S]*?\}|$)/giu, '');

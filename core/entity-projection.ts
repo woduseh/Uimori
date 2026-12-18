@@ -94,6 +94,8 @@ export type FrozenNarrativeInput = {
   /** Post-visibility short stable reference aliases (`entity:<slug>`) mapped to canonical `entity:${workId}:${entityId}` IDs. */
   entityResourceAliases?: Readonly<Record<string, string>>;
   turnFrameMd: string;
+  /** Optional Zone 5 script-projected briefing/hints (never placed in Zones 1–3). */
+  scriptContextMd?: string;
   turnFrameTelemetry?: TurnFrameTelemetry;
   loadedResourceIds: readonly string[];
   visibleResources: readonly Resource[];

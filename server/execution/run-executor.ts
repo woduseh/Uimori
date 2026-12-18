@@ -30,6 +30,8 @@ import { disposeNativeRisuSession } from '../risu/risu-native-runtime.js';
 import { nativeRisuSessionKey } from '../risu/risu-native-context.js';
 import { prepareNativeRisuRequest } from '../risu/risu-native-request.js';
 import { freezeLoreContext } from '../story/lore-context.js';
+import { attachWorkScriptProjectContext } from '../work-scripts/work-script-context.js';
+import { runPostCommitWorkScript } from '../work-scripts/work-script-turn-runner.js';
 import { compileSnapshotPrompt } from '../library/prompt-snapshot.js';
 import {
   loreSelectionPending,
@@ -359,6 +361,7 @@ export function createRunExecutor({
               1 + Number(judgeResponse)
             ),
           });
+          executionSnapshot = await attachWorkScriptProjectContext(store, executionSnapshot);
           hooks.initialUsage = structuredClone(priorUsage);
           if (executionSnapshot.nativeRisuExecution) {
             store.transaction(() => {
@@ -745,6 +748,16 @@ export function createRunExecutor({
         });
         endPhase();
         if (controls.crashAfterSourceCommit) process.exit(86);
+        await runPostCommitWorkScript(store, {
+          chatId: run.chatId,
+          sourceId: committed.id,
+          runId: id,
+          trigger: 'commit',
+          writebackApplied: Boolean(result.writeback),
+          providerHooks: { resolveCredential, executeCodex },
+          publish,
+          signal: controller.signal,
+        });
         publish(run.chatId);
         afterSource(id, committed.id, run.snapshot.replacement?.sourceRevision);
       } catch (error) {

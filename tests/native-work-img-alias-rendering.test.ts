@@ -463,8 +463,9 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
     expect(renderedOpening.html).toContain(
       `<img class="prose-embedded-image" src="/api/package-image-blobs/${hashes.flustered}" alt="Hinano_Out_flustered" loading="lazy" decoding="async">`
     );
-    // CBS and disallowed/XSS tags must NEVER execute or render as <img>.
-    expect(renderedOpening.html).toContain('<span data-reading-literal>{{user}}</span>');
+    // Native Work opening template expands {{user}} cleanly while Risu CBS ({{char}}, {{getvar::...}})
+    // and disallowed/XSS tags NEVER execute or render as <img>.
+    expect(renderedOpening.html).toContain('User와 <span data-reading-literal>{{char}}</span>');
     expect(renderedOpening.html).toContain('<span data-reading-literal>{{char}}</span>');
     expect(renderedOpening.html).toContain('<span data-reading-literal>{{getvar::gold}}</span>');
     expect(renderedOpening.html).toContain('<span data-reading-literal>{{img::smile}}</span>');
@@ -731,8 +732,8 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
     expect(preview.html).toContain(
       `<img class="prose-embedded-image" src="/api/package-image-blobs/${hashes.hinanoSmile}" alt="hinano/smile" loading="lazy" decoding="async">`
     );
-    expect(preview.html).toContain('<span data-reading-literal>{{user}}</span>');
-    expect(preview.html).not.toContain('Tester');
+    expect(preview.html).toContain('Tester와 <span data-reading-literal>{{char}}</span>');
+    expect(preview.html).toContain('<span data-reading-literal>{{getvar::gold}}</span>');
     expect(preview.html).not.toContain(hashes.profileOnly);
     expect(preview.html).not.toContain('<script>');
 

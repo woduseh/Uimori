@@ -71,6 +71,19 @@ export const storyEndpoints = {
     operation: 'story.applyWorkStateAction',
     method: 'POST',
     path: '/chats/:chatId/work-state-actions',
-    bodyLimit: 256 * 1024,
+    bodyLimit: 2 * 1024 * 1024,
+  }),
+  runWorkScriptAction: defineEndpoint<typeof operations.runWorkScriptAction>()({
+    operation: 'story.runWorkScriptAction',
+    method: 'POST',
+    path: '/chats/:chatId/work-script-actions',
+    bodyLimit: 2 * 1024 * 1024,
+  }),
+  validateWorkScripts: defineEndpoint<typeof operations.validateWorkScripts>()({
+    operation: 'story.validateWorkScripts',
+    method: 'POST',
+    path: '/work-scripts/validate',
+    bodyLimit: 8 * 1024 * 1024,
+    cache: 'no-store',
   }),
 };

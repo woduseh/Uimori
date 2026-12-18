@@ -158,6 +158,8 @@ export function normalizeChatSettings(value: unknown): Settings {
     typeof input.promptCacheIsolateDynamicLore !== 'boolean'
   )
     throw Object.assign(new Error('Invalid dynamic lore isolation setting'), { statusCode: 400 });
+  if (input.workScriptAuxEnabled !== undefined && typeof input.workScriptAuxEnabled !== 'boolean')
+    throw Object.assign(new Error('Invalid work script aux setting'), { statusCode: 400 });
   return {
     maxCalls: input.maxCalls!,
     ...(input.autoTranslate !== undefined ? { autoTranslate: input.autoTranslate } : {}),
@@ -179,6 +181,9 @@ export function normalizeChatSettings(value: unknown): Settings {
       : {}),
     ...(input.promptCacheIsolateDynamicLore !== undefined
       ? { promptCacheIsolateDynamicLore: input.promptCacheIsolateDynamicLore }
+      : {}),
+    ...(input.workScriptAuxEnabled !== undefined
+      ? { workScriptAuxEnabled: input.workScriptAuxEnabled }
       : {}),
   };
 }

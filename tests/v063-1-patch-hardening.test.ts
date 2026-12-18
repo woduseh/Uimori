@@ -579,8 +579,8 @@ describe('v0.63.1 patch hardening', () => {
     expect(mcpPreview.preview.prefixDiff!.diff.matchRatio).toBeLessThan(1);
   });
 
-  test('6. work_state_apply batch limit raised to 64 while rejecting 65+ operations', async () => {
-    expect(WORK_STATE_MAX_MUTATIONS_PER_BATCH).toBe(64);
+  test('6. work_state_apply batch limit raised to 128 while rejecting 129+ operations', async () => {
+    expect(WORK_STATE_MAX_MUTATIONS_PER_BATCH).toBe(128);
     const store = createStore();
     const ctx = makeMcpCtx(store);
     const bot = store.product.content({
@@ -605,7 +605,7 @@ describe('v0.63.1 patch hardening', () => {
     expect(res32.changedState).toBe(true);
     expect(res32.workState.stat_31).toBe(31);
 
-    const ops65 = Array.from({ length: 65 }, (_, i) => ({
+    const ops129 = Array.from({ length: 129 }, (_, i) => ({
       type: 'setState',
       key: `over_${i}`,
       value: i,
@@ -613,7 +613,7 @@ describe('v0.63.1 patch hardening', () => {
     await expect(
       executeAgentTool(
         'context_notes',
-        { action: 'work_state_apply', chatId: chat.id, operations: ops65 },
+        { action: 'work_state_apply', chatId: chat.id, operations: ops129 },
         ctx
       )
     ).rejects.toThrow();

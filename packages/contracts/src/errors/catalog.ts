@@ -263,6 +263,8 @@ export type AppErrorParams = {
   NATIVE_PHEME_SOURCE_UNVERIFIED: undefined;
   WORK_CONTROLS_RUN_ACTIVE: undefined;
   WORK_CONTROLS_UNAVAILABLE: undefined;
+  NATIVE_WORK_REQUIRED: undefined;
+  NATIVE_WORK_SCRIPTS_REQUIRED: undefined;
 };
 
 export type AppErrorCode = keyof AppErrorParams;
@@ -530,6 +532,8 @@ const takesParams = {
   NATIVE_PHEME_SOURCE_UNVERIFIED: false,
   WORK_CONTROLS_RUN_ACTIVE: false,
   WORK_CONTROLS_UNAVAILABLE: false,
+  NATIVE_WORK_REQUIRED: false,
+  NATIVE_WORK_SCRIPTS_REQUIRED: false,
 } satisfies { [C in AppErrorCode]: AppErrorParams[C] extends undefined ? false : true };
 
 export const isAppErrorCode = (value: unknown): value is AppErrorCode =>

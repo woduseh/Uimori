@@ -685,7 +685,8 @@ export function applyWriterWritebackInTransaction(
     submission.sceneState &&
       (submission.sceneState.outfits?.length ||
         submission.sceneState.bgm !== undefined ||
-        submission.sceneState.workState)
+        submission.sceneState.workState ||
+        submission.sceneState.appendState?.length)
   );
   const parentCp =
     needsParentControls || needsParentState
@@ -775,6 +776,50 @@ export function applyWriterWritebackInTransaction(
       for (const [k, v] of Object.entries(submission.sceneState.workState)) {
         if (!isDeepStrictEqual(nextState[k], v)) {
           nextState[k] = structuredClone(v);
+          stateTouched = true;
+        }
+      }
+    }
+
+    if (submission.sceneState.appendState?.length) {
+      for (const entry of submission.sceneState.appendState) {
+        if (entry.key === '__proto__' || entry.key === 'constructor' || entry.key === 'prototype') {
+          continue;
+        }
+        const current = Array.isArray(nextState[entry.key])
+          ? [...(nextState[entry.key] as unknown[])]
+          : [];
+        const maxLength = entry.maxLength ?? 500;
+        const clonedItem = structuredClone(entry.item);
+        if (entry.dedupeBy === '$value') {
+          const idx = current.findIndex((item) => isDeepStrictEqual(item, clonedItem));
+          if (idx >= 0) current.splice(idx, 1);
+          current.push(clonedItem);
+        } else if (
+          entry.dedupeBy &&
+          clonedItem !== null &&
+          typeof clonedItem === 'object' &&
+          !Array.isArray(clonedItem) &&
+          Object.hasOwn(clonedItem, entry.dedupeBy)
+        ) {
+          const matchVal = (clonedItem as Record<string, unknown>)[entry.dedupeBy];
+          const idx = current.findIndex(
+            (item) =>
+              item !== null &&
+              typeof item === 'object' &&
+              !Array.isArray(item) &&
+              Object.hasOwn(item, entry.dedupeBy!) &&
+              isDeepStrictEqual((item as Record<string, unknown>)[entry.dedupeBy!], matchVal)
+          );
+          if (idx >= 0) current[idx] = clonedItem;
+          else current.push(clonedItem);
+        } else {
+          current.push(clonedItem);
+        }
+        const trimmed =
+          current.length > maxLength ? current.slice(current.length - maxLength) : current;
+        if (!isDeepStrictEqual(nextState[entry.key], trimmed)) {
+          nextState[entry.key] = trimmed;
           stateTouched = true;
         }
       }

@@ -5,7 +5,13 @@ import type {
   NativeReaderPresentation,
   ReaderWorkPresentation,
 } from '../../../core/native-work.js';
+import type { CustomViewMetaContext } from '../../../core/custom-views.js';
 import type { WorkStateMutationOp } from '../../../core/work-state-actions.js';
+import type {
+  CustomViewScriptRuntimeEnv,
+  WorkScriptActionCall,
+  WorkScriptActionCallResult,
+} from './CustomViewSurface.js';
 import type { Asset } from '../../../core/product.js';
 import type { ReadingImageAliases } from '../../../core/reading-markdown.js';
 import type { StoryUiHostPanel, StoryUiStyleSetting } from '#story-ui/scan';
@@ -43,6 +49,7 @@ export type SourceReaderEnv = {
   resolvedWorkPresentation?: NativeReaderPresentation;
   workPresentation?: ReaderWorkPresentation;
   workVisualDefaults?: WorkVisualDefaults;
+  customViewScriptRuntime?: CustomViewScriptRuntimeEnv;
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
   onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
@@ -55,7 +62,11 @@ export type SourceReaderVolatileEnv = {
   storyUiRunActive?: boolean;
   workState?: Record<string, unknown>;
   workControls?: Record<string, unknown> | null;
+  customViewMeta?: CustomViewMetaContext;
   onExecuteWorkStateOps?: (ops: WorkStateMutationOp[]) => Promise<void>;
+  onRunWorkScriptAction?: (
+    call: WorkScriptActionCall
+  ) => Promise<WorkScriptActionCallResult | undefined>;
 };
 
 const defaultSourceReaderEnv: SourceReaderEnv = {

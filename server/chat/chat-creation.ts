@@ -10,7 +10,11 @@ import {
 import { AppError, validationAppError } from '../app-errors.js';
 import { canonicalPayloadHash } from '../json-hash.js';
 import { readImportReceipt, saveImportReceipt } from '../library/import-operations.js';
-import { createPackageStartInTransaction } from '../library/package-start.js';
+import {
+  createPackageStartInTransaction,
+  type RenderedNativeOpeningPayload,
+} from '../library/package-start.js';
+import { runWorkScriptRenderOpening } from '../work-scripts/work-script-runtime.js';
 import { chatTitle, fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import {
@@ -62,7 +66,8 @@ function parseNativeStart(value: unknown): ParsedNativeStart {
 
 export function createChat(
   store: Store,
-  value: unknown
+  value: unknown,
+  renderedOpening?: RenderedNativeOpeningPayload
 ): { chat: Chat; autoTitle: boolean; created: boolean } {
   const body = record(value);
   fields(body, ['title', 'botId', 'autoTitle', 'titleLocale', 'persona', 'nativeStart']);
@@ -199,14 +204,19 @@ export function createChat(
     }
 
     if (nativeStart.startId !== null) {
-      createPackageStartInTransaction(store, chat.id, {
-        packageId: bot.id,
-        packageRevision: bot.revision,
-        startId: nativeStart.startId,
-        expectedSettingsRevision: chat.settingsRevision,
-        expectedProfileRevision: store.product.profile(chat.id).revision,
-        idempotencyKey: `native-create-start:${nativeStart.idempotencyKey}`,
-      });
+      createPackageStartInTransaction(
+        store,
+        chat.id,
+        {
+          packageId: bot.id,
+          packageRevision: bot.revision,
+          startId: nativeStart.startId,
+          expectedSettingsRevision: chat.settingsRevision,
+          expectedProfileRevision: store.product.profile(chat.id).revision,
+          idempotencyKey: `native-create-start:${nativeStart.idempotencyKey}`,
+        },
+        renderedOpening
+      );
     }
 
     saveImportReceipt(store, receiptKey, digest, { chatId: chat.id, autoTitle });
@@ -216,4 +226,61 @@ export function createChat(
       created: true,
     };
   });
+}
+
+/**
+ * Async wrapper for `createChat` that pre-executes a scripted Native Work's `renderOpening`
+ * hook outside the SQLite transaction when `nativeStart` selects an opening.
+ */
+export async function createChatAsync(
+  store: Store,
+  value: unknown
+): Promise<{ chat: Chat; autoTitle: boolean; created: boolean }> {
+  let renderedOpening: RenderedNativeOpeningPayload | undefined;
+  try {
+    const body = record(value);
+    if (body.nativeStart !== undefined && typeof body.botId === 'string' && body.botId.trim()) {
+      const nativeStart = parseNativeStart(body.nativeStart);
+      if (nativeStart.startId !== null) {
+        const bot = store.product.available('content', body.botId.trim());
+        if (isNativeWorkContent(bot) && bot.work.scripts?.modules.length) {
+          const opening = bot.work.openings.find((o) => o.id === nativeStart.startId);
+          if (opening) {
+            let userName = 'User';
+            if (body.persona && typeof body.persona === 'object' && !Array.isArray(body.persona)) {
+              const p = body.persona as { id?: unknown; revision?: unknown };
+              if (typeof p.id === 'string' && typeof p.revision === 'number') {
+                try {
+                  userName =
+                    store.product.stored('content', p.id, p.revision).title?.trim() || 'User';
+                } catch {}
+              }
+            }
+            const controls = bot.work.controls?.length
+              ? normalizeWorkValues(bot.work.controls, nativeStart.values, {
+                  errorCode: 'INVALID_REQUEST',
+                })
+              : null;
+            const rendered = await runWorkScriptRenderOpening(store, {
+              content: bot,
+              opening,
+              mode: 'apply',
+              userName,
+              workControls: controls,
+              workState: {},
+              allowBotAssets: true,
+            });
+            renderedOpening = {
+              textMd: rendered.textMd,
+              ...(rendered.statePatch ? { statePatch: rendered.statePatch } : {}),
+              ...(rendered.bgm !== undefined ? { bgm: rendered.bgm } : {}),
+            };
+          }
+        }
+      }
+    }
+  } catch {
+    // Let createChat handle authoritative validation errors inside transaction.
+  }
+  return createChat(store, value, renderedOpening);
 }

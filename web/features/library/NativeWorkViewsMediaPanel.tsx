@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CUSTOM_VIEW_DOCK_POSITIONS,
+  CUSTOM_VIEW_DOCK_PRESENTATIONS,
   CUSTOM_VIEW_PLACEMENTS,
   CUSTOM_VIEW_PROP_TYPES,
+  CUSTOM_VIEW_RENDER_MODES,
   scanCustomViewTags,
+  type CustomViewDockPosition,
+  type CustomViewDockPresentation,
   type CustomViewPlacement,
   type CustomViewPropType,
+  type CustomViewRenderMode,
   type NativeCustomViewDefinition,
   type NativeCustomViewProp,
   type ParsedCustomViewOccurrence,
@@ -37,15 +43,34 @@ import {
   NativeWorkCssSubpanel,
   NativeWorkFontsSubpanel,
 } from './NativeWorkMediaSubpanels.js';
+import { NativeWorkScriptsSubpanel } from './NativeWorkScriptsSubpanel.js';
 import { uploadPackageAudioFile, uploadPackageFontFile } from './package-media-upload.js';
 
-type SubTab = 'views' | 'css' | 'fonts' | 'audio';
+type SubTab = 'views' | 'scripts' | 'css' | 'fonts' | 'audio';
 
 const PLACEMENT_LABELS: Record<CustomViewPlacement, string> = {
   block: '블록 카드',
   inline: '문장 인라인',
   pin: '강조 고정 카드',
   overlay: '모달 오버레이',
+  dock: '상시 크롬 독',
+};
+
+const RENDER_MODE_LABELS: Record<CustomViewRenderMode, string> = {
+  template: '선언형 HTML 템플릿',
+  script: '스크립트 renderView 훅',
+};
+
+const DOCK_PRESENTATION_LABELS: Record<CustomViewDockPresentation, string> = {
+  drawer: '사이드 드로어',
+  popover: '플로팅 팝오버',
+  modal: '중앙 모달',
+};
+
+const DOCK_POSITION_LABELS: Record<CustomViewDockPosition, string> = {
+  'bottom-right': '오른쪽 아래',
+  'bottom-left': '왼쪽 아래',
+  'top-right': '오른쪽 위',
 };
 
 const STARTER_STATUS_VIEW: NativeCustomViewDefinition = {
@@ -149,6 +174,7 @@ export function NativeWorkViewsMediaPanel({
   }, []);
 
   const views = work.views ?? [];
+  const scriptModules = work.scripts?.modules ?? [];
   const fonts = work.fonts ?? [];
   const audioTracks = work.audio?.tracks ?? [];
   const audioThemes = work.audio?.themes ?? {};
@@ -367,6 +393,7 @@ export function NativeWorkViewsMediaPanel({
             onChange={setSubTab}
             options={[
               { value: 'views', label: `커스텀 뷰 (${views.length})` },
+              { value: 'scripts', label: `스크립트 (${scriptModules.length})` },
               { value: 'css', label: '작품 CSS' },
               { value: 'fonts', label: `웹폰트 (${fonts.length})` },
               { value: 'audio', label: `오디오와 BGM (${audioTracks.length})` },
@@ -501,12 +528,23 @@ export function NativeWorkViewsMediaPanel({
                         <select
                           value={activeView.placement ?? 'block'}
                           disabled={disabled}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextPlacement = e.target.value as CustomViewPlacement;
                             updateViewAt(views.indexOf(activeView), (prev) => ({
                               ...prev,
-                              placement: e.target.value as CustomViewPlacement,
-                            }))
-                          }
+                              placement: nextPlacement,
+                              ...(nextPlacement === 'dock'
+                                ? {
+                                    includeInPrompt: false,
+                                    dock: prev.dock ?? {
+                                      label: prev.title,
+                                      presentation: 'drawer',
+                                      position: 'bottom-right',
+                                    },
+                                  }
+                                : {}),
+                            }));
+                          }}
                         >
                           {CUSTOM_VIEW_PLACEMENTS.map((p) => (
                             <option key={p} value={p}>
@@ -515,7 +553,178 @@ export function NativeWorkViewsMediaPanel({
                           ))}
                         </select>
                       </label>
+                      <label>
+                        <span className="studio-field-label">{'렌더링 방식'}</span>
+                        <select
+                          value={activeView.renderMode ?? 'template'}
+                          disabled={disabled}
+                          onChange={(e) =>
+                            updateViewAt(views.indexOf(activeView), (prev) => ({
+                              ...prev,
+                              renderMode: e.target.value as CustomViewRenderMode,
+                            }))
+                          }
+                        >
+                          {CUSTOM_VIEW_RENDER_MODES.map((mode) => (
+                            <option key={mode} value={mode}>
+                              {RENDER_MODE_LABELS[mode]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                     </div>
+
+                    {activeView.placement === 'dock' && (
+                      <div className="studio-prose-block studio-prose-divider">
+                        <span className="studio-field-label">{'상시 크롬 독 설정'}</span>
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(11rem, 1fr))',
+                            gap: '0.75rem',
+                          }}
+                        >
+                          <label>
+                            <span className="studio-field-label">{'버튼 라벨'}</span>
+                            <input
+                              type="text"
+                              value={activeView.dock?.label ?? ''}
+                              disabled={disabled}
+                              maxLength={40}
+                              placeholder={activeView.title}
+                              onChange={(e) =>
+                                updateViewAt(views.indexOf(activeView), (prev) => ({
+                                  ...prev,
+                                  dock: {
+                                    ...prev.dock,
+                                    label: e.target.value || undefined,
+                                  },
+                                }))
+                              }
+                            />
+                          </label>
+                          <label>
+                            <span className="studio-field-label">
+                              {'아이콘 이름 (key, bag, shirt, image 등)'}
+                            </span>
+                            <input
+                              type="text"
+                              value={activeView.dock?.icon ?? ''}
+                              disabled={disabled}
+                              maxLength={32}
+                              placeholder="layers"
+                              onChange={(e) =>
+                                updateViewAt(views.indexOf(activeView), (prev) => ({
+                                  ...prev,
+                                  dock: {
+                                    ...prev.dock,
+                                    icon: e.target.value.trim() || undefined,
+                                  },
+                                }))
+                              }
+                            />
+                          </label>
+                          <label>
+                            <span className="studio-field-label">{'배지 상태 키 (선택)'}</span>
+                            <input
+                              type="text"
+                              value={activeView.dock?.badgeStateKey ?? ''}
+                              disabled={disabled}
+                              maxLength={100}
+                              placeholder="예: inventory"
+                              onChange={(e) =>
+                                updateViewAt(views.indexOf(activeView), (prev) => ({
+                                  ...prev,
+                                  dock: {
+                                    ...prev.dock,
+                                    badgeStateKey: e.target.value.trim() || undefined,
+                                  },
+                                }))
+                              }
+                            />
+                          </label>
+                          <label>
+                            <span className="studio-field-label">{'패널 표시 형태'}</span>
+                            <select
+                              value={activeView.dock?.presentation ?? 'drawer'}
+                              disabled={disabled}
+                              onChange={(e) =>
+                                updateViewAt(views.indexOf(activeView), (prev) => ({
+                                  ...prev,
+                                  dock: {
+                                    ...prev.dock,
+                                    presentation: e.target.value as CustomViewDockPresentation,
+                                  },
+                                }))
+                              }
+                            >
+                              {CUSTOM_VIEW_DOCK_PRESENTATIONS.map((pres) => (
+                                <option key={pres} value={pres}>
+                                  {DOCK_PRESENTATION_LABELS[pres]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            <span className="studio-field-label">{'버튼 위치'}</span>
+                            <select
+                              value={activeView.dock?.position ?? 'bottom-right'}
+                              disabled={disabled}
+                              onChange={(e) =>
+                                updateViewAt(views.indexOf(activeView), (prev) => ({
+                                  ...prev,
+                                  dock: {
+                                    ...prev.dock,
+                                    position: e.target.value as CustomViewDockPosition,
+                                  },
+                                }))
+                              }
+                            >
+                              {CUSTOM_VIEW_DOCK_POSITIONS.map((pos) => (
+                                <option key={pos} value={pos}>
+                                  {DOCK_POSITION_LABELS[pos]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            <span className="studio-field-label">{'정렬 순서'}</span>
+                            <input
+                              type="number"
+                              value={activeView.dock?.order ?? 100}
+                              disabled={disabled}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                if (!Number.isFinite(val)) return;
+                                updateViewAt(views.indexOf(activeView), (prev) => ({
+                                  ...prev,
+                                  dock: {
+                                    ...prev.dock,
+                                    order: Math.round(val),
+                                  },
+                                }));
+                              }}
+                            />
+                          </label>
+                        </div>
+                        <label className="ui-meta-row">
+                          <Switch
+                            checked={activeView.dock?.defaultOpen === true}
+                            disabled={disabled}
+                            onChange={(e) =>
+                              updateViewAt(views.indexOf(activeView), (prev) => ({
+                                ...prev,
+                                dock: {
+                                  ...prev.dock,
+                                  defaultOpen: e.target.checked || undefined,
+                                },
+                              }))
+                            }
+                          />
+                          <span>{'0턴 시작 시 자동으로 열기'}</span>
+                        </label>
+                      </div>
+                    )}
 
                     <label>
                       <span className="studio-field-label">{'집필 모델용 한 줄 사용 지침'}</span>
@@ -775,6 +984,10 @@ export function NativeWorkViewsMediaPanel({
               </div>
             )}
           </div>
+        )}
+
+        {subTab === 'scripts' && (
+          <NativeWorkScriptsSubpanel work={work} disabled={disabled} onChangeWork={onChangeWork} />
         )}
 
         {subTab === 'css' && (

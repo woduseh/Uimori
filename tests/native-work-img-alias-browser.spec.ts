@@ -233,10 +233,10 @@ test('Native Work {{img::...}} tags render as real images in opening preview and
     .poll(() => smileImg.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0))
     .toBe(true);
 
-  // CBS stays literal text, while unresolved/disallowed/XSS {{img::...}} cues are cleanly omitted in Native Visuals reader
+  // Risu CBS ({{getvar::...}}) stays literal text while {{user}} expands cleanly, and unresolved/disallowed/XSS {{img::...}} cues are cleanly omitted in Native Visuals reader
   await expect(sourceText.locator('img.prose-embedded-image')).toHaveCount(2);
   await expect(sourceText.locator('script')).toHaveCount(0);
-  await expect(sourceText).toContainText('{{user}}');
+  await expect(sourceText).toContainText('User {{getvar::gold}}');
   await expect(sourceText).toContainText('{{getvar::gold}}');
   await expect(sourceText).not.toContainText('{{img::smile}}');
   await expect(sourceText).not.toContainText('{{img::portrait_only}}');

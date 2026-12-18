@@ -25,6 +25,8 @@ import { readDisplayViewport } from '../display-viewport.js';
 import { importRisuVariableDefaults } from './risu-variable-defaults.js';
 import { compileStoryUiBlocks, maskStoryUiForRisuDisplay } from '../story/story-ui.js';
 import { resolveNativeVisualCue } from '../../core/native-visuals.js';
+import { defaultWorkValues } from '../../core/work-fields.js';
+import { runWorkScriptRenderOpening } from '../work-scripts/work-script-runtime.js';
 import { indexRisuAssetUrls, projectNativeWorkVisualCatalog } from '../story/story-ui-assets.js';
 
 type PreviewRequest = {
@@ -193,7 +195,19 @@ export async function nativeRisuStartPreview(
     const startId = text(query.startId, 'start ID', 64);
     const opening = rawContent.work.openings.find((item) => item.id === startId);
     if (!opening) throw new HttpError(404, 'Authored start not found');
-    return renderNativeWorkStartPreview(store, rawContent, opening.textMd);
+    const rendered = await runWorkScriptRenderOpening(store, {
+      content: rawContent,
+      opening,
+      mode: 'preview',
+      userName:
+        typeof query.userName === 'string' && query.userName.trim()
+          ? query.userName.trim()
+          : 'User',
+      workControls: rawContent.work.controls ? defaultWorkValues(rawContent.work.controls) : null,
+      workState: null,
+      allowBotAssets: true,
+    });
+    return renderNativeWorkStartPreview(store, rawContent, rendered.textMd);
   }
   const { content, pkg } = savedPackage(store, id, query.revision);
   const start = pkg.starts?.find((item) => item.id === text(query.startId, 'start ID', 64));

@@ -49,9 +49,17 @@ import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { applyComposerPrefillText } from '../story/composer-draft.js';
 import type { StoryState } from '../story/useStory.js';
+import type { CustomViewMetaContext } from '../../../core/custom-views.js';
+import type { WorkScriptUiEffect } from '../../../core/work-script-types.js';
 import type { WorkStateMutationOp } from '../../../core/work-state-actions.js';
+import type {
+  CustomViewScriptRuntimeEnv,
+  WorkScriptActionCall,
+  WorkScriptActionCallResult,
+} from '../reader/CustomViewSurface.js';
 import { WorkAudioPlayer } from '../reader/WorkAudioPlayer.js';
 import { WorkCustomStyleMount } from '../reader/WorkCustomStyleMount.js';
+import { WorkCustomViewDock } from '../reader/WorkCustomViewDock.js';
 import {
   type SourceReaderEnv,
   SourceReaderEnvContext,
@@ -378,6 +386,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       s.detail?.reader.isNativeWork &&
       (activeWorkPresentation?.views?.length ||
         activeWorkPresentation?.audio?.tracks?.length ||
+        activeWorkPresentation?.scripts?.modules.length ||
         s.detail?.profile?.workSession?.fields.length)
   );
   const workStateQuery = useQuery({
@@ -401,18 +410,68 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       ...(activeHeadRevision ? { sourceId: activeHeadRevision } : {}),
       operations: ops,
     });
-    queryClient.setQueryData(queryKeys.workState(activeChatId, activeHeadRevision), {
+    const nextSnapshot = {
       chatId: result.chatId,
       sourceId: result.sourceId,
       workState: result.workState,
       workStateRevision: result.workStateRevision,
       workControls: result.workControls,
       workControlsRevision: result.workControlsRevision,
-    });
+    };
+    queryClient.setQueryData(queryKeys.workState(activeChatId, result.sourceId), nextSnapshot);
+    if (result.sourceId !== activeHeadRevision) {
+      queryClient.setQueryData(queryKeys.workState(activeChatId, activeHeadRevision), nextSnapshot);
+    }
     if (result.changedControls) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.workControls(activeChatId) });
     }
+    if (result.openingChanged) {
+      await refreshCurrentChat();
+      onStartChanged();
+    }
   });
+
+  const onRunWorkScriptAction = useStableHandler(
+    async (call: WorkScriptActionCall): Promise<WorkScriptActionCallResult | undefined> => {
+      if (!activeChatId) return undefined;
+      const result = await callEndpoint(storyEndpoints.runWorkScriptAction, {
+        chatId: activeChatId,
+        ...(activeHeadRevision ? { sourceId: activeHeadRevision } : {}),
+        action: call.action,
+        ...(call.payload !== undefined ? { payload: call.payload } : {}),
+        ...(call.form ? { form: call.form } : {}),
+        ...(call.viewTag ? { viewTag: call.viewTag } : {}),
+        ...(call.dataset ? { dataset: call.dataset } : {}),
+      });
+      const nextSnapshot = {
+        chatId: result.chatId,
+        sourceId: result.sourceId,
+        workState: result.workState,
+        workStateRevision: result.workStateRevision,
+        workControls: result.workControls,
+        workControlsRevision: result.workControlsRevision,
+      };
+      queryClient.setQueryData(queryKeys.workState(activeChatId, result.sourceId), nextSnapshot);
+      if (result.sourceId !== activeHeadRevision) {
+        queryClient.setQueryData(
+          queryKeys.workState(activeChatId, activeHeadRevision),
+          nextSnapshot
+        );
+      }
+      if (result.changedControls) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.workControls(activeChatId) });
+      }
+      if (result.openingChanged) {
+        await refreshCurrentChat();
+        onStartChanged();
+      }
+      return {
+        uiEffects: result.uiEffects as WorkScriptUiEffect[],
+        ...(result.notice ? { notice: result.notice } : {}),
+        ...(result.error ? { error: result.error } : {}),
+      };
+    }
+  );
 
   const jobsBySource = useMemo(() => {
     const map = new Map<string, Job[]>();
@@ -498,6 +557,74 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     };
   }, [s.detail, s.persona?.title]);
 
+  const customViewScriptRuntime = useMemo<CustomViewScriptRuntimeEnv | undefined>(() => {
+    if (!activeWorkPresentation?.scripts?.modules.length) return undefined;
+    return {
+      workId: s.detail?.chat.botId ?? s.bot?.id ?? '',
+      workTitle: s.bot?.title ?? '',
+      bundle: activeWorkPresentation.scripts,
+      images: activeWorkPresentation.scriptImages,
+      entities: activeWorkPresentation.scriptEntities,
+      openings: activeWorkPresentation.openings,
+      audio: activeWorkPresentation.audio
+        ? {
+            tracks: (activeWorkPresentation.audio.tracks ?? []).map((t) => ({
+              id: t.id,
+              title: t.title,
+              kind: t.kind ?? 'bgm',
+              ...(t.subtitle ? { subtitle: t.subtitle } : {}),
+              ...(t.aliases?.length ? { aliases: t.aliases } : {}),
+              ...(t.tags?.length ? { tags: t.tags } : {}),
+            })),
+            themes: Object.fromEntries(
+              Object.entries(activeWorkPresentation.audio.themes ?? {}).map(([k, th]) => [
+                k,
+                { label: th.label, trackIds: th.trackIds },
+              ])
+            ),
+          }
+        : undefined,
+    };
+  }, [activeWorkPresentation, s.detail?.chat.botId, s.bot?.id, s.bot?.title]);
+
+  const customViewMeta = useMemo<CustomViewMetaContext | undefined>(() => {
+    if (!s.detail?.reader.isNativeWork) return undefined;
+    const firstSource = s.sources[0];
+    const firstRun = firstSource?.runId ? runsById.get(firstSource.runId) : undefined;
+    const hasAuthoredOpening = firstRun?.packageStart?.mode === 'authored';
+    const openingId = hasAuthoredOpening ? (firstRun?.packageStart?.startId ?? null) : null;
+    const openingTitle = openingId
+      ? (activeWorkPresentation?.openings?.find((o) => o.id === openingId)?.title ??
+        firstRun?.packageStart?.title ??
+        null)
+      : null;
+    const sceneCount = s.detail.reader.total ?? s.sources.length;
+    const turnNumber = Math.max(0, sceneCount - (hasAuthoredOpening ? 1 : 0));
+    const bgm =
+      typeof workStateQuery.data?.workState?.bgm === 'string'
+        ? workStateQuery.data.workState.bgm
+        : null;
+    return {
+      canChangeOpening: Boolean(s.detail.reader.canChangePackageStart),
+      openingId,
+      openingTitle,
+      userName: s.persona?.title?.trim() || 'User',
+      sceneCount,
+      turnNumber,
+      bgm,
+      openings: activeWorkPresentation?.openings ?? [],
+    };
+  }, [
+    s.detail?.reader.isNativeWork,
+    s.detail?.reader.canChangePackageStart,
+    s.detail?.reader.total,
+    s.sources,
+    runsById,
+    activeWorkPresentation?.openings,
+    s.persona?.title,
+    workStateQuery.data?.workState?.bgm,
+  ]);
+
   const sourceReaderEnv = useMemo<SourceReaderEnv>(() => {
     const portrait =
       s.attachmentsReady && s.bot ? (
@@ -538,6 +665,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       resolvedWorkPresentation,
       workPresentation: activeWorkPresentation,
       workVisualDefaults,
+      customViewScriptRuntime,
       readComposerDraft,
       onApplyComposerPrefill,
       onOpenDirectingPanel,
@@ -558,6 +686,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     resolvedWorkPresentation,
     activeWorkPresentation,
     workVisualDefaults,
+    customViewScriptRuntime,
     effectiveBotAssetsEnabled,
     refreshCurrentChat,
     s.onSceneContextSaved,
@@ -588,7 +717,9 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       storyUiRunActive,
       workState: workStateQuery.data?.workState,
       workControls: workStateQuery.data?.workControls,
+      customViewMeta,
       onExecuteWorkStateOps,
+      onRunWorkScriptAction,
     }),
     [
       deletionDisabled,
@@ -597,7 +728,9 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       storyUiRunActive,
       workStateQuery.data?.workState,
       workStateQuery.data?.workControls,
+      customViewMeta,
       onExecuteWorkStateOps,
+      onRunWorkScriptAction,
     ]
   );
 
@@ -649,6 +782,29 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                   ? null
                   : undefined
             }
+          />
+        ) : null}
+        {activeChatId &&
+        !sourceEditing &&
+        s.detail?.reader.isNativeWork &&
+        workDesignEnabled &&
+        activeWorkPresentation?.views?.some((view) => view.placement === 'dock') ? (
+          <WorkCustomViewDock
+            chatId={activeChatId}
+            views={activeWorkPresentation.views}
+            workViewCss={activeWorkPresentation.css?.viewCss}
+            workControls={workStateQuery.data?.workControls}
+            workState={workStateQuery.data?.workState}
+            viewMeta={customViewMeta}
+            scriptRuntime={customViewScriptRuntime}
+            imageAliases={effectiveBotAssetsEnabled ? s.detail.reader.imageAliases : undefined}
+            disableBotAssets={!effectiveBotAssetsEnabled}
+            interactive={!storyUiRunActive}
+            onExecuteMutations={onExecuteWorkStateOps}
+            onRunScriptAction={onRunWorkScriptAction}
+            onOpenDirectingPanel={onOpenDirectingPanel}
+            readComposerDraft={readComposerDraft}
+            onApplyComposerPrefill={onApplyComposerPrefill}
           />
         ) : null}
         <PinnedBoardDockHost />

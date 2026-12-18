@@ -2,7 +2,17 @@ import { indexCbsReferences } from '../../core/cbs-references.js';
 import { DEFAULT_READ_FIT, type HelperReadFit } from './helper-read-fit.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { isNativeCreativeProgram } from '../../core/creative-preset.js';
-import { isLegacyRisuContent, type Content, type PromptPreset } from '../../core/product.js';
+import {
+  isLegacyRisuContent,
+  isNativeWorkContent,
+  type Content,
+  type PromptPreset,
+} from '../../core/product.js';
+import {
+  compileAndInspectWorkScripts,
+  runWorkScriptRenderView,
+} from '../work-scripts/work-script-runtime.js';
+import { previewNativeWorkOpening } from '../library/package-start.js';
 import {
   nativeRisuRegexEntries,
   nativeRisuSources,
@@ -311,6 +321,94 @@ export async function diagnoseCode(
   signal?: AbortSignal
 ) {
   fields(args, ['kind', 'id', 'sections', 'severity', 'offset', 'limit']);
+  if (args.kind === 'content' && typeof args.id === 'string') {
+    const content = readResource(store, 'content', text(args.id, 'resource ID', 100)) as Content;
+    if (isNativeWorkContent(content)) {
+      const findings: {
+        section: string;
+        severity: 'error' | 'warning' | 'info';
+        code: string;
+        message: string;
+        path: string;
+      }[] = [];
+      let detectedHooks: string[] = [];
+      let detectedExports: string[] = [];
+      let logs: string[] = [];
+      const scripts = content.work.scripts;
+      if (scripts?.modules.length) {
+        const inspected = await compileAndInspectWorkScripts(scripts);
+        logs = inspected.logs;
+        if (!inspected.ok) {
+          findings.push({
+            section: 'scripts',
+            severity: 'error',
+            code: inspected.code,
+            message: inspected.message,
+            path: inspected.moduleId
+              ? `/work/scripts/modules/${inspected.moduleId}`
+              : '/work/scripts',
+          });
+        } else {
+          detectedHooks = inspected.hooks;
+          detectedExports = inspected.exports;
+          if (detectedHooks.length === 0) {
+            findings.push({
+              section: 'scripts',
+              severity: 'warning',
+              code: 'SCRIPT_NO_HOOKS_EXPORTED',
+              message:
+                'No recognized hook exported (expected any of onAction, onTurnCommitted, renderView, projectContext, renderOpening).',
+              path: `/work/scripts/modules/${inspected.bundle.entry}`,
+            });
+          }
+        }
+      }
+      for (const view of content.work.views ?? []) {
+        if (view.renderMode === 'script' && !detectedHooks.includes('renderView')) {
+          findings.push({
+            section: 'views',
+            severity: 'warning',
+            code: 'VIEW_SCRIPT_RENDER_MISSING',
+            message: `Custom view "${view.tag}" has renderMode="script" but work.scripts does not export renderView.`,
+            path: `/work/views/${view.tag}`,
+          });
+        }
+      }
+      const ranks = ['info', 'warning', 'error'];
+      const minimum = args.severity === undefined ? 0 : ranks.indexOf(String(args.severity));
+      if (minimum < 0) {
+        throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'severity is error, warning or info');
+      }
+      const shown = findings.filter((f) => ranks.indexOf(f.severity) >= minimum);
+      const counts = {
+        scripts: {
+          error: findings.filter((f) => f.section === 'scripts' && f.severity === 'error').length,
+          warning: findings.filter((f) => f.section === 'scripts' && f.severity === 'warning')
+            .length,
+          info: findings.filter((f) => f.section === 'scripts' && f.severity === 'info').length,
+        },
+        views: {
+          error: findings.filter((f) => f.section === 'views' && f.severity === 'error').length,
+          warning: findings.filter((f) => f.section === 'views' && f.severity === 'warning').length,
+          info: findings.filter((f) => f.section === 'views' && f.severity === 'info').length,
+        },
+      };
+      return {
+        kind: 'content' as const,
+        format: 'native-work-v1' as const,
+        id: content.id,
+        revision: content.revision,
+        title: content.title,
+        hooks: detectedHooks,
+        exports: detectedExports,
+        counts,
+        total: shown.length,
+        findings: shown,
+        logs,
+        nextOffset: null,
+      };
+    }
+  }
   const loaded = loadTarget(store, args);
   const applicable: readonly CodeDiagnosisSection[] =
     loaded.kind === 'content' ? CODE_DIAGNOSIS_SECTIONS : PRESET_DIAGNOSIS_SECTIONS;
@@ -508,11 +606,98 @@ export async function previewCode(
   args: Record<string, unknown>,
   signal?: AbortSignal
 ) {
-  fields(args, ['id', 'greeting', 'text', 'toggles', 'userName', 'offset', 'limit']);
+  fields(args, [
+    'id',
+    'greeting',
+    'openingId',
+    'viewTag',
+    'text',
+    'toggles',
+    'variables',
+    'userName',
+    'offset',
+    'limit',
+  ]);
   const id = text(args.id, 'bot ID', 100);
   if (args.text !== undefined && args.greeting !== undefined)
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'pass greeting or text, not both');
   const content = readResource(store, 'content', id) as Content;
+  if (isNativeWorkContent(content)) {
+    const userName = args.userName === undefined ? 'User' : text(args.userName, 'user name', 200);
+    const controls = args.toggles !== undefined ? stringRecord(args.toggles, 'toggles') : {};
+    const state = args.variables !== undefined ? stringRecord(args.variables, 'variables') : {};
+    if (args.viewTag !== undefined) {
+      const viewTag = text(args.viewTag, 'view tag', 64);
+      const viewDef = content.work.views?.find((v) => v.tag === viewTag);
+      const rendered = await runWorkScriptRenderView(store, {
+        content,
+        tag: viewTag,
+        placement: viewDef?.placement ?? 'block',
+        workState: state,
+        workControls: controls,
+        userName,
+        canChangeOpening: true,
+      });
+      if (!rendered.ok) {
+        return {
+          id,
+          revision: content.revision,
+          format: 'native-work-v1' as const,
+          viewTag,
+          failure: `${rendered.code}: ${rendered.message}`,
+          logs: rendered.logs,
+        };
+      }
+      const html = rendered.html ?? '';
+      return {
+        id,
+        revision: content.revision,
+        format: 'native-work-v1' as const,
+        viewTag,
+        html,
+        ...(rendered.css ? { css: rendered.css } : {}),
+        totalChars: html.length,
+        nextOffset: null,
+        issues: [],
+        logs: rendered.logs,
+      };
+    }
+    const openingId =
+      args.openingId !== undefined
+        ? text(args.openingId, 'opening ID', 120)
+        : content.work.openings[
+            args.greeting === undefined ? 0 : number(args.greeting, 'greeting', 0, 10_000)
+          ]?.id;
+    if (!openingId) {
+      throw new HelperToolError(404, 'GREETING_NOT_FOUND', 'no opening found for this work');
+    }
+    const preview = await previewNativeWorkOpening(store, {
+      id,
+      revision: content.revision,
+      openingId,
+      userName,
+      workControls: controls,
+      workState: state,
+    });
+    const html = preview.textMd;
+    const start = args.offset === undefined ? 0 : number(args.offset, 'offset', 0, html.length);
+    const limit = args.limit === undefined ? PAGE_CHARS : number(args.limit, 'limit', 1, 100_000);
+    const end = textPageEnd(html, start, limit);
+    return {
+      id,
+      revision: content.revision,
+      format: 'native-work-v1' as const,
+      openingId: preview.openingId,
+      title: preview.title,
+      usedScript: preview.usedScript,
+      html: html.slice(start, end),
+      offset: start,
+      totalChars: html.length,
+      nextOffset: end < html.length ? end : null,
+      issues: preview.error ? [{ code: 'SCRIPT_ERROR', name: preview.error }] : [],
+      logs: preview.logs,
+    };
+  }
   const native = isLegacyRisuContent(content)
     ? (content.package as { nativeRisu?: RisuContentSource } | undefined)?.nativeRisu
     : undefined;

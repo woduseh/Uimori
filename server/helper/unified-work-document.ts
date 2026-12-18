@@ -80,6 +80,7 @@ const NATIVE_WORK_SHORTHAND_ROOTS = new Set([
   'views',
   'fonts',
   'audio',
+  'scripts',
   'translationInstructionsMd',
   'extraTranslationTerms',
 ]);
@@ -184,6 +185,14 @@ export function keyedCollectionSpecForSegments(
     if (
       parentSegments.length === 3 &&
       parentSegments[0] === 'work' &&
+      parentSegments[1] === 'scripts' &&
+      parentSegments[2] === 'modules'
+    ) {
+      return { keyField: 'id', allowSlugAlias: false };
+    }
+    if (
+      parentSegments.length === 3 &&
+      parentSegments[0] === 'work' &&
       parentSegments[1] === 'audio' &&
       parentSegments[2] === 'tracks'
     ) {
@@ -257,6 +266,7 @@ const AUTO_VIVIFY_ARRAY_PATHS: ReadonlyArray<readonly string[]> = [
   ['work', 'views'],
   ['work', 'fonts'],
   ['work', 'audio', 'tracks'],
+  ['work', 'scripts', 'modules'],
   ['program', 'controls'],
   ['assets'],
 ];
@@ -272,6 +282,8 @@ const AUTO_VIVIFY_CONTAINER_PATHS: ReadonlyArray<readonly string[]> = [
   ['work', 'visuals', 'presets'],
   ['work', 'audio'],
   ['work', 'audio', 'themes'],
+  ['work', 'scripts'],
+  ['work', 'scripts', 'aux'],
   ['work', 'policyInheritance'],
 ];
 
@@ -294,6 +306,17 @@ export function ensureKeyedContainerOnModel(
       ) {
         work[sub] = [];
       }
+    }
+  } else if (
+    parentSegments.length === 3 &&
+    parentSegments[0] === 'work' &&
+    parentSegments[1] === 'scripts' &&
+    parentSegments[2] === 'modules'
+  ) {
+    const work = model.work;
+    if (isPlainObject(work)) {
+      if (!isPlainObject(work.scripts)) work.scripts = { modules: [] };
+      else if (work.scripts.modules === undefined) work.scripts.modules = [];
     }
   } else if (
     parentSegments.length === 3 &&
