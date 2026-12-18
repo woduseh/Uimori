@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, original-work references, scene illustrations, and portable/full backups.
 
-> **Current version `v0.62.0` · DB schema 29**
+> **Current version `v0.63.0` · DB schema 29**
 >
-> **Unified `Work` editing, intent/cache separation & run-free manuscripts**: unifies Native Work prose and Narrative Graph into one logical document with stable ID/slug batch patching (`resource_read`/`resource_patch`), free-form Markdown reference `documents`, and atomic body+graph Undo; decouples creative intent compilation from prefix-cache toggles with compiler-emitted `deliveryReceipt` tables and trust-first `dramatic_irony` secret projection; stores imported and appended scenes as standalone manuscripts (`sources.run_id = NULL`) with automatic hash-matched translation reactivation; and relaxes mandatory CAS guards across local agent tools (automatic SQLite schema `27 → 28` migration). See the [v0.62.0 release notes](docs/releases/v0.62.0.md) and [update guide](docs/UPDATES.md).
+> **Native custom views (`<ui:tag>`), embedded media & 0-LLM actions · writer auto-writeback, invariant prefix cache & 450K budget · DAG single-branch state · full MCP/ACP asset pipeline**: renders short semantic tags inside isolated Shadow DOM surfaces (`CustomViewSurface`), bundles scoped work CSS, custom webfonts, and BGM/SFX audio inside `.uimori` `v6` archives, and updates `workControls`/branch `workState`/dice/BGM with zero LLM calls (`data-ui-*` / `uimori.state`); adds writer-model narrative auto-writeback (`story.submit` / `<narrative_writeback>`) with 1-click Undo, session-invariant tool schemas for prefix-cache stability, BM25-ranked `story.search`, and a balanced 450,000-token default budget for 1M models; unifies scene-tree (`source_id`) branch state in `scene_checkpoints` with first-class `story_edit` DAG manuscript tools; and opens headless MCP/ACP work/theme asset upload, single-call Work+Graph+Views creation, `$0` `narrative_eyes` inspection, and 18 read-only `db_query` author views (automatic lossless SQLite schema `28 → 29` migration). See the [v0.63.0 release notes](docs/releases/v0.63.0.md) and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.62.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.63.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.62.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.63.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
