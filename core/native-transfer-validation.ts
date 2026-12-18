@@ -6,6 +6,7 @@ import {
   NATIVE_WORK_STARTER_PINS_MAX,
   usesNativeWorkV4Fields,
   usesNativeWorkV5Fields,
+  usesNativeWorkV6Fields,
   validateNativeWork,
 } from './native-work.js';
 import { collectProjectionImageIds, validatePortableNarrativeGraph } from './narrative-entities.js';
@@ -13,6 +14,7 @@ import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
 import { IDENTITY_PATTERN } from './identity.js';
 import { resolvePackageGraph } from './package-graph.js';
 import { PACKAGE_IMAGE_MIMES } from './package-images.js';
+import { PACKAGE_AUDIO_MIMES, PACKAGE_FONT_MIMES } from './package-media.js';
 import { isNativeCreativeProgram, validateNativeCreativeProgram } from './creative-preset.js';
 import {
   resolveEditablePromptValues,
@@ -28,7 +30,9 @@ import {
   NATIVE_TRANSFER_VERSION_V3,
   NATIVE_TRANSFER_VERSION_V4,
   NATIVE_TRANSFER_VERSION_V5,
+  NATIVE_TRANSFER_VERSION_V6,
   type NativeTransferFile,
+  type NativeTransferMedia,
   type NativeTransferPrepare,
 } from './native-transfer.js';
 
@@ -95,8 +99,9 @@ export type ValidatedNativeTransfer = {
   warnings: NativeTransferPrepare['warnings'];
 };
 
-export type PreparedNativeTransferFile = Omit<NativeTransferFile, 'images'> & {
+export type PreparedNativeTransferFile = Omit<NativeTransferFile, 'images' | 'media'> & {
   images: Omit<NativeTransferFile['images'][number], 'base64'>[];
+  media?: Omit<NativeTransferMedia, 'base64'>[];
 };
 export type ValidatedPreparedNativeTransfer = Omit<ValidatedNativeTransfer, 'file'> & {
   file: PreparedNativeTransferFile;
@@ -111,16 +116,26 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   value: unknown,
   preparedImages: boolean
 ): Omit<ValidatedNativeTransfer, 'file'> & { file: T } {
-  const raw = object(value, ['format', 'version', 'roots', 'contents', 'prompts', 'images']);
+  const raw = object(value, [
+    'format',
+    'version',
+    'roots',
+    'contents',
+    'prompts',
+    'images',
+    'media',
+  ]);
   if (
     raw.format !== NATIVE_TRANSFER_FORMAT ||
     (raw.version !== NATIVE_TRANSFER_VERSION &&
       raw.version !== NATIVE_TRANSFER_VERSION_V2 &&
       raw.version !== NATIVE_TRANSFER_VERSION_V3 &&
       raw.version !== NATIVE_TRANSFER_VERSION_V4 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V5)
+      raw.version !== NATIVE_TRANSFER_VERSION_V5 &&
+      raw.version !== NATIVE_TRANSFER_VERSION_V6)
   )
     fail('FORMAT');
+  if (raw.media !== undefined && raw.version < NATIVE_TRANSFER_VERSION_V6) fail('FORMAT');
   const contents = list(raw.contents, 1000),
     prompts = list(raw.prompts, 1000);
   if (contents.length + prompts.length > 1000) fail('ENTRY_LIMIT');
@@ -166,6 +181,9 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
         work = validateNativeWork(source.work);
       } catch {
         fail('CONTENT');
+      }
+      if (usesNativeWorkV6Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V6) {
+        fail('FORMAT');
       }
       if (usesNativeWorkV5Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V5) {
         fail('FORMAT');
@@ -404,6 +422,53 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   const includedImages = new Set(images.map((image) => image.hash));
   if ([...expectedImages.keys()].some((hash) => !includedImages.has(hash)))
     fail('IMAGE_REFERENCES');
+
+  const expectedMedia = new Map<string, { kind: 'font' | 'audio'; mime: string }>();
+  for (const entry of contents) {
+    if (!isNativeWorkContent(entry.source)) continue;
+    for (const font of entry.source.work.fonts ?? []) {
+      const prev = expectedMedia.get(font.blobHash);
+      if (prev && (prev.kind !== 'font' || prev.mime !== font.mime)) fail('MEDIA_REFERENCES');
+      expectedMedia.set(font.blobHash, { kind: 'font', mime: font.mime });
+    }
+    for (const track of entry.source.work.audio?.tracks ?? []) {
+      const prev = expectedMedia.get(track.blobHash);
+      if (prev && (prev.kind !== 'audio' || prev.mime !== track.mime)) fail('MEDIA_REFERENCES');
+      expectedMedia.set(track.blobHash, { kind: 'audio', mime: track.mime });
+    }
+  }
+  const mediaList = raw.media !== undefined ? list(raw.media, 1000) : [];
+  for (const item of mediaList) {
+    object(
+      item,
+      preparedImages
+        ? ['id', 'revision', 'hash', 'kind', 'mime']
+        : ['id', 'revision', 'hash', 'kind', 'mime', 'base64']
+    );
+    const validMime =
+      item.kind === 'font'
+        ? (PACKAGE_FONT_MIMES as readonly string[]).includes(item.mime)
+        : item.kind === 'audio'
+          ? (PACKAGE_AUDIO_MIMES as readonly string[]).includes(item.mime)
+          : false;
+    const exp = expectedMedia.get(item.hash);
+    if (
+      typeof item.hash !== 'string' ||
+      !/^[a-f0-9]{64}$/u.test(item.hash) ||
+      item.id !== item.hash ||
+      item.revision !== 1 ||
+      !validMime ||
+      (exp && (exp.kind !== item.kind || exp.mime !== item.mime))
+    ) {
+      fail('MEDIA_REFERENCES');
+    }
+    if (!preparedImages) text(item.base64, 72 * 1024 * 1024);
+  }
+  unique(mediaList.map((m) => m.hash));
+  const includedMedia = new Set(mediaList.map((m) => m.hash));
+  if ([...expectedMedia.keys()].some((hash) => !includedMedia.has(hash))) {
+    fail('MEDIA_REFERENCES');
+  }
   const file = structuredClone(raw) as T;
   for (const entry of file.prompts) {
     if (!isNativeCreativeProgram(entry.source.program)) {

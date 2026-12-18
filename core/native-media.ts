@@ -1,5 +1,8 @@
+export const NATIVE_MEDIA_TOKEN_KINDS = ['image', 'bgm', 'sfx'] as const;
+export type NativeMediaTokenKind = (typeof NATIVE_MEDIA_TOKEN_KINDS)[number];
+
 export type NativeMediaToken = {
-  kind: 'image';
+  kind: NativeMediaTokenKind;
   raw: string;
   alias: string;
   start: number;
@@ -10,8 +13,9 @@ export type NativeMediaToken = {
 
 type Range = readonly [number, number];
 
-const IMG_TOKEN_RE = /\{\{\s*img::([^{}\r\n]+)\}\}/giu;
-const STREAMING_INCOMPLETE_MEDIA_TAIL_RE = /\{\{\s*(?:i(?:m(?:g(?::(?::[^{}\r\n]*\}?)?)?)?)?)?$/iu;
+const MEDIA_TOKEN_RE = /\{\{\s*(img|bgm|sfx)::([^{}\r\n]+)\}\}/giu;
+const STREAMING_INCOMPLETE_MEDIA_TAIL_RE =
+  /\{\{\s*(?:i(?:m(?:g(?::(?::[^{}\r\n]*\}?)?)?)?)?|b(?:g(?:m(?::(?::[^{}\r\n]*\}?)?)?)?)?|s(?:f(?:x(?::(?::[^{}\r\n]*\}?)?)?)?)?)?$/iu;
 
 function fencedCodeRanges(text: string): Range[] {
   const ranges: Range[] = [];
@@ -185,20 +189,28 @@ function isStandaloneMediaParagraph(text: string, start: number, end: number): b
   return true;
 }
 
-export function extractNativeMediaTokens(text: string): NativeMediaToken[] {
+export function extractNativeMediaTokens(
+  text: string,
+  options?: { kinds?: readonly NativeMediaTokenKind[] }
+): NativeMediaToken[] {
   if (!text || !text.includes('{{')) return [];
+  const kindFilter = options?.kinds ? new Set(options.kinds) : undefined;
   const excluded = computeExcludedRanges(text);
   const tokens: NativeMediaToken[] = [];
-  const re = new RegExp(IMG_TOKEN_RE.source, IMG_TOKEN_RE.flags);
+  const re = new RegExp(MEDIA_TOKEN_RE.source, MEDIA_TOKEN_RE.flags);
   for (let match = re.exec(text); match; match = re.exec(text)) {
     const start = match.index;
     const raw = match[0]!;
     const end = start + raw.length;
     if (isInsideRanges(start, excluded)) continue;
-    const alias = match[1]!.trim();
+    const rawTag = match[1]!.toLowerCase();
+    const kind: NativeMediaTokenKind =
+      rawTag === 'bgm' ? 'bgm' : rawTag === 'sfx' ? 'sfx' : 'image';
+    if (kindFilter && !kindFilter.has(kind)) continue;
+    const alias = match[2]!.trim();
     if (!alias) continue;
     tokens.push({
-      kind: 'image',
+      kind,
       raw,
       alias,
       start,

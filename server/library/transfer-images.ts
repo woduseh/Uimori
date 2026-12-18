@@ -50,6 +50,7 @@ export async function convertTransferImages(file: NativeTransferFile) {
       contents,
       prompts: file.prompts,
       images: [...new Map([...mapped.values()].map((image) => [image.hash, image])).values()],
+      ...(file.media ? { media: file.media } : {}),
     } as NativeTransferFile,
     imagesBySourceHash: mapped,
   };

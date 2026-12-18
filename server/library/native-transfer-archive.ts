@@ -40,14 +40,16 @@ import {
   bundleDigest,
   importPreparedResourceBundle,
   type PreparedBundleImage,
+  type PreparedBundleMedia,
 } from './resource-bundle.js';
 import { readImage } from '../illustration/image-storage.js';
+import { readMediaBlob, validatePackageMediaBytes } from './package-media.js';
 import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import type { NativeTransferReceipt } from '../../core/native-transfer.js';
 import { processImage } from '../illustration/image-processing.js';
 import { remapTranscriptRequestImages } from '../chat/chat-media.js';
 import { checkedPortableIllustrationReferences } from '../illustration/illustration-reference-copy.js';
-import { validatePortableWorkControlsState } from '../chat/chat-copy.js';
+import { validatePortableWorkControlsState, validatePortableWorkState } from '../chat/chat-copy.js';
 import { acquireImportPreparation, checkImportPreparation } from './import-preparation.js';
 import { deleteUpload, uploadDirectory, UPLOAD_MAX_AGE_MS } from './uploads.js';
 import {
@@ -58,6 +60,12 @@ import {
 } from './native-transfer-archive-codec.js';
 
 type BinaryImage = { hash: string; mime: PreparedBundleImage['mime']; bytes: number };
+type BinaryMedia = {
+  hash: string;
+  kind: PreparedBundleMedia['kind'];
+  mime: PreparedBundleMedia['mime'];
+  bytes: number;
+};
 export type ArchiveBackup = Omit<ChatBackup, 'resources'>;
 export type NativeArchiveManifest = {
   format: 'uimori-archive';
@@ -65,11 +73,13 @@ export type NativeArchiveManifest = {
   kind: 'resources' | 'chat';
   resources: PreparedNativeTransferFile;
   images: BinaryImage[];
+  media?: BinaryMedia[];
   backup?: ArchiveBackup;
 };
 export type PreparedArchive = {
   manifest: NativeArchiveManifest;
   images: PreparedBundleImage[];
+  media?: PreparedBundleMedia[];
   preview: NativeTransferPrepare;
   createdAt: number;
 };
@@ -77,11 +87,16 @@ const invalid = (): never => {
   throw new AppError(400, 'NATIVE_TRANSFER_FILE_INVALID');
 };
 const imagePath = (hash: string) => `images/${hash}.bin`;
-function archiveBytes(metadataBytes: number, images: BinaryImage[]) {
+const mediaPath = (hash: string) => `media/${hash}.bin`;
+function archiveBytes(metadataBytes: number, images: BinaryImage[], media: BinaryMedia[] = []) {
   return (
     metadataBytes +
     images.reduce(
       (sum, image) => sum + image.bytes + 76 + 2 * Buffer.byteLength(imagePath(image.hash)),
+      0
+    ) +
+    media.reduce(
+      (sum, item) => sum + item.bytes + 76 + 2 * Buffer.byteLength(mediaPath(item.hash)),
       0
     ) +
     76 +
@@ -111,6 +126,7 @@ export function exportNativeArchive(
 ) {
   validatePreparedNativeTransfer(resources);
   const hashes = new Set(resources.images.map((image) => image.hash));
+  const mediaHashes = new Set((resources.media ?? []).map((item) => item.hash));
   const ledgerBlobHashes = new Set<string>();
   for (const copy of backup?.chats ?? []) {
     for (const entry of copy.transcript.entries)
@@ -161,7 +177,7 @@ export function exportNativeArchive(
     for (const hash of ledgerBlobHashes) {
       if (query.get(hash)) hashes.add(hash);
     }
-    if (hashes.size > RISU_AGGREGATE_IMAGES_MAX) invalid();
+    if (hashes.size > RISU_AGGREGATE_IMAGES_MAX || mediaHashes.size > 1000) invalid();
     const images = [...hashes].map((hash) => {
       const row = query.get(hash) as
         | { mime: string; bytes: Uint8Array | null; byte_length: number | null }
@@ -171,16 +187,39 @@ export function exportNativeArchive(
       if (byteLength === null) invalid();
       return { hash, mime: row!.mime as BinaryImage['mime'], bytes: byteLength! };
     });
+    const mediaQuery = db.prepare(
+      'SELECT kind,mime,bytes,byte_length FROM media_blobs WHERE hash=?'
+    );
+    const media = [...mediaHashes].map((hash) => {
+      const row = mediaQuery.get(hash) as
+        | {
+            kind: BinaryMedia['kind'];
+            mime: string;
+            bytes: Uint8Array | null;
+            byte_length: number | null;
+          }
+        | undefined;
+      if (!row) invalid();
+      const byteLength = readExternalBlobSize(db, hash, row!.bytes, row!.byte_length);
+      if (byteLength === null) invalid();
+      return {
+        hash,
+        kind: row!.kind,
+        mime: row!.mime as BinaryMedia['mime'],
+        bytes: byteLength!,
+      };
+    });
     const manifest: NativeArchiveManifest = {
       format: 'uimori-archive',
       version: 1,
       kind: backup ? 'chat' : 'resources',
       resources,
       images,
+      ...(media.length > 0 ? { media } : {}),
       ...(backup ? { backup } : {}),
     };
     const metadata = Buffer.from(JSON.stringify(manifest));
-    const estimated = archiveBytes(metadata.length, images);
+    const estimated = archiveBytes(metadata.length, images, media);
     if (metadata.length > NATIVE_ARCHIVE_METADATA_MAX_BYTES || estimated > NATIVE_ARCHIVE_MAX_BYTES)
       throw new AppError(413, 'NATIVE_TRANSFER_EXPORT_TOO_LARGE', {
         maxBytes: NATIVE_ARCHIVE_MAX_BYTES,
@@ -190,6 +229,10 @@ export function exportNativeArchive(
       ...images.map((image) => ({
         name: imagePath(image.hash),
         read: () => readImage(db, image.hash).bytes,
+      })),
+      ...media.map((item) => ({
+        name: mediaPath(item.hash),
+        read: () => readMediaBlob(db, item.hash).bytes,
       })),
     ];
     const stream = nativeArchiveStream(entries);
@@ -258,18 +301,23 @@ export async function prepareNativeArchive(
       invalid();
     }
     const raw = record(value);
-    fields(raw, ['format', 'version', 'kind', 'resources', 'images', 'backup']);
+    fields(raw, ['format', 'version', 'kind', 'resources', 'images', 'media', 'backup']);
     if (
       raw.format !== 'uimori-archive' ||
       raw.version !== 1 ||
       raw.kind !== kind ||
       !Array.isArray(raw.images) ||
-      raw.images.length > RISU_AGGREGATE_IMAGES_MAX
+      raw.images.length > RISU_AGGREGATE_IMAGES_MAX ||
+      (raw.media !== undefined && (!Array.isArray(raw.media) || raw.media.length > 1000))
     )
       invalid();
     const manifest = raw as NativeArchiveManifest;
+    const rawMedia = manifest.media ?? [];
     validatePreparedNativeTransfer(manifest.resources);
-    if ((kind === 'chat') !== !!manifest.backup || members.size !== manifest.images.length + 1)
+    if (
+      (kind === 'chat') !== !!manifest.backup ||
+      members.size !== manifest.images.length + rawMedia.length + 1
+    )
       invalid();
     if (manifest.backup) {
       const backup = record(manifest.backup);
@@ -292,6 +340,21 @@ export async function prepareNativeArchive(
           checkedPortableIllustrationReferences(state.illustrationReferences);
         try {
           validatePortableWorkControlsState(state);
+          if (state.rootWorkState !== undefined) {
+            validatePortableWorkState(state.rootWorkState);
+          }
+          if (Array.isArray(state.messages)) {
+            for (const msg of state.messages) {
+              if (
+                msg &&
+                typeof msg === 'object' &&
+                'workState' in msg &&
+                (msg as { workState?: unknown }).workState !== undefined
+              ) {
+                validatePortableWorkState((msg as { workState?: unknown }).workState);
+              }
+            }
+          }
         } catch {
           invalid();
         }
@@ -304,6 +367,7 @@ export async function prepareNativeArchive(
     const converted = new Map<string, BinaryImage>(),
       blobs = new Map<string, PreparedBundleImage>();
     let total = 0;
+    let imageBytesTotal = 0;
     for (const item of manifest.images) {
       checkImportPreparation(signal);
       const descriptor = record(item);
@@ -329,6 +393,7 @@ export async function prepareNativeArchive(
       converted.set(descriptor.hash, image);
       if (!blobs.has(image.hash)) {
         total += image.bytes;
+        imageBytesTotal += image.bytes;
         if (total > NATIVE_ARCHIVE_MAX_BYTES)
           throw new AppError(413, 'NATIVE_TRANSFER_IMPORT_TOO_LARGE', {
             maxBytes: NATIVE_ARCHIVE_MAX_BYTES,
@@ -337,6 +402,54 @@ export async function prepareNativeArchive(
         writeFileSync(path, processed.bytes);
         blobs.set(image.hash, { ...image, path });
       }
+    }
+    const mediaBlobs = new Map<string, PreparedBundleMedia>();
+    for (const item of rawMedia) {
+      checkImportPreparation(signal);
+      const descriptor = record(item);
+      fields(descriptor, ['hash', 'kind', 'mime', 'bytes']);
+      if (
+        !/^[a-f0-9]{64}$/u.test(descriptor.hash) ||
+        mediaBlobs.has(descriptor.hash) ||
+        !Number.isSafeInteger(descriptor.bytes) ||
+        descriptor.bytes <= 0
+      )
+        invalid();
+      const get = members.get(mediaPath(descriptor.hash));
+      if (!get) invalid();
+      const bytes = get!();
+      if (bytes.length !== descriptor.bytes) invalid();
+      let validated: ReturnType<typeof validatePackageMediaBytes>;
+      try {
+        validated = validatePackageMediaBytes(descriptor.kind, descriptor.mime, bytes);
+      } catch {
+        invalid();
+      }
+      if (validated!.hash !== descriptor.hash) invalid();
+      total += validated!.bytes.length;
+      if (total > NATIVE_ARCHIVE_MAX_BYTES)
+        throw new AppError(413, 'NATIVE_TRANSFER_IMPORT_TOO_LARGE', {
+          maxBytes: NATIVE_ARCHIVE_MAX_BYTES,
+        });
+      const path = join(directory, `${validated!.hash}.media.bin`);
+      writeFileSync(path, validated!.bytes);
+      mediaBlobs.set(validated!.hash, {
+        hash: validated!.hash,
+        kind: validated!.kind,
+        mime: validated!.mime,
+        bytes: validated!.bytes.length,
+        path,
+      });
+    }
+    const resourceMediaList = manifest.resources.media ?? [];
+    if (
+      mediaBlobs.size !== resourceMediaList.length ||
+      resourceMediaList.some((item) => {
+        const found = mediaBlobs.get(item.hash);
+        return !found || found.kind !== item.kind || found.mime !== item.mime;
+      })
+    ) {
+      invalid();
     }
     const rewriteResourceBlobUrl = (value: string) =>
       value.replace(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu, (url, hash: string) => {
@@ -372,6 +485,31 @@ export async function prepareNativeArchive(
           entry.source.work.visuals.guideMd = rewriteResourceBlobUrl(
             entry.source.work.visuals.guideMd
           );
+        }
+        if (entry.source.work.audio?.guideMd !== undefined) {
+          entry.source.work.audio.guideMd = rewriteResourceBlobUrl(entry.source.work.audio.guideMd);
+        }
+        if (entry.source.work.documents?.length) {
+          entry.source.work.documents = entry.source.work.documents.map((doc) => ({
+            ...doc,
+            textMd: rewriteResourceBlobUrl(doc.textMd),
+          }));
+        }
+        if (entry.source.work.views?.length) {
+          entry.source.work.views = entry.source.work.views.map((view) => ({
+            ...view,
+            htmlTemplate: rewriteResourceBlobUrl(view.htmlTemplate),
+            ...(view.css !== undefined ? { css: rewriteResourceBlobUrl(view.css) } : {}),
+          }));
+        }
+        const workCss = entry.source.work.presentation?.css;
+        if (workCss) {
+          if (workCss.readerCss !== undefined) {
+            workCss.readerCss = rewriteResourceBlobUrl(workCss.readerCss);
+          }
+          if (workCss.viewCss !== undefined) {
+            workCss.viewCss = rewriteResourceBlobUrl(workCss.viewCss);
+          }
         }
       }
       if (entry.narrativeGraph) {
@@ -478,16 +616,22 @@ export async function prepareNativeArchive(
           }
       }
     manifest.images = [...blobs.values()].map(({ path: _path, ...image }) => image);
+    if (mediaBlobs.size > 0) {
+      manifest.media = [...mediaBlobs.values()].map(({ path: _path, ...item }) => item);
+    } else {
+      delete manifest.media;
+    }
     const metadataBytes = Buffer.byteLength(JSON.stringify(manifest));
     if (
       metadataBytes > NATIVE_ARCHIVE_METADATA_MAX_BYTES ||
-      archiveBytes(metadataBytes, manifest.images) > NATIVE_ARCHIVE_MAX_BYTES
+      archiveBytes(metadataBytes, manifest.images, manifest.media ?? []) > NATIVE_ARCHIVE_MAX_BYTES
     )
       throw new AppError(413, 'NATIVE_TRANSFER_IMPORT_TOO_LARGE', {
         maxBytes: NATIVE_ARCHIVE_MAX_BYTES,
       });
     const checked = validatePreparedNativeTransfer(manifest.resources);
     const images = [...blobs.values()];
+    const stagedMedia = [...mediaBlobs.values()];
     const preview: NativeTransferPrepare = {
       digest: bundleDigest(manifest),
       entries: checked.entries,
@@ -501,10 +645,16 @@ export async function prepareNativeArchive(
           0
         ),
         images: images.length,
-        imageBytes: total,
+        imageBytes: imageBytesTotal,
       },
     };
-    const prepared: PreparedArchive = { manifest, images, preview, createdAt: Date.now() };
+    const prepared: PreparedArchive = {
+      manifest,
+      images,
+      ...(stagedMedia.length > 0 ? { media: stagedMedia } : {}),
+      preview,
+      createdAt: Date.now(),
+    };
     checkImportPreparation(signal);
     writeFileSync(join(directory, 'prepared.json'), JSON.stringify(prepared));
     completed = true;
@@ -578,6 +728,12 @@ export function readPreparedArchive(
     ...image,
     path: join(directory, `${image.hash}.bin`),
   }));
+  if (result.media?.length) {
+    result.media = result.media.map((item) => ({
+      ...item,
+      path: join(directory, `${item.hash}.media.bin`),
+    }));
+  }
   return result;
 }
 
@@ -593,7 +749,9 @@ export function applyNativeArchive(store: Store, input: ApplyNativeArchive) {
       store,
       prepared.manifest.resources,
       prepared.images,
-      { idempotencyKey: `resources:${key}` }
+      { idempotencyKey: `resources:${key}` },
+      undefined,
+      prepared.media ?? []
     );
     const result = { ...receipt, digest };
     saveImportReceipt(store, key, command, result);

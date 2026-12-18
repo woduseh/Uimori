@@ -1,3 +1,8 @@
+import {
+  extractCustomViewTranslatables,
+  scanCustomViewTags,
+  type NativeCustomViewDefinition,
+} from '../../../core/custom-views.js';
 import { extractNativeMediaTokens, stripNativeMediaTokens } from '../../../core/native-media.js';
 import { encodeStoryUi, parseStoryUi, validateStoryUiMessages } from './story-ui.js';
 import {
@@ -211,9 +216,12 @@ function splitParagraphs(text: string): string[] {
 
 export function prepareStoryUiTranslation(
   source: string,
-  options: { protectMedia?: boolean } = {}
+  options: { protectMedia?: boolean; customViews?: readonly NativeCustomViewDefinition[] } = {}
 ) {
   const protectMedia = options.protectMedia !== false;
+  const customViewsByTag = new Map(
+    (options.customViews ?? []).map((view) => [view.tag, view] as const)
+  );
   const segments = parseStoryUi(source);
   let prefix = 'UIMORI_UI_TRANSLATION';
   while (source.includes(prefix)) prefix += '_X';
@@ -223,12 +231,16 @@ export function prepareStoryUiTranslation(
   const blocks: {
     marker: string;
     original: string;
+    isCustomView?: boolean;
     expression?: string;
     messages?: unknown;
     imageUrls?: Record<string, string>;
+    customViewRebuild?: (translated: readonly string[]) => string;
+    slotMediaGroups?: { marker: string; raw: string }[][];
     count: number;
   }[] = [];
   const mediaTokens: ProtectedMediaToken[] = [];
+  let nextMediaTokenId = 0;
 
   // Track prose paragraphs across the whole source (excluding standalone media paragraphs)
   // so dropped media markers can be safely recovered without paid re-translation.
@@ -238,46 +250,103 @@ export function prepareStoryUiTranslation(
   };
   let runningNonMediaParas = 0;
 
+  const protectProseChunkMedia = (chunkText: string): string => {
+    if (!protectMedia) return chunkText;
+    const tokens = extractNativeMediaTokens(chunkText);
+    const segNonMediaParas = splitParagraphs(stripNativeMediaTokens(chunkText)).length;
+    if (tokens.length === 0) {
+      runningNonMediaParas += segNonMediaParas;
+      return chunkText;
+    }
+
+    let out = '';
+    let cursor = 0;
+    for (const token of tokens) {
+      const marker = `${mediaPrefix}_${nextMediaTokenId++}`;
+      const beforeText = chunkText.slice(0, token.start);
+      const beforeCleaned = stripNativeMediaTokens(beforeText);
+      const beforeTrimmed = beforeCleaned.trimEnd();
+      const endsWithBlankLine =
+        beforeTrimmed.length === 0 || /\n[ \t]*\n[ \t]*$/u.test(beforeCleaned);
+      const parasBefore = proseParagraphCountBefore(beforeText);
+      const inlineParaIndex = endsWithBlankLine
+        ? runningNonMediaParas + parasBefore
+        : runningNonMediaParas + Math.max(0, parasBefore - 1);
+      const lineStartIdx = chunkText.lastIndexOf('\n', token.start - 1) + 1;
+      const textBeforeOnLine = chunkText.slice(lineStartIdx, token.start).trim();
+      mediaTokens.push({
+        marker,
+        raw: token.raw,
+        standalone: token.standalone,
+        nonMediaParasBefore: runningNonMediaParas + parasBefore,
+        inlineParaIndex,
+        inlinePosition: textBeforeOnLine.length === 0 ? 'start' : 'end',
+      });
+      out += chunkText.slice(cursor, token.start) + `<${marker}/>`;
+      cursor = token.end;
+    }
+    out += chunkText.slice(cursor);
+    runningNonMediaParas += segNonMediaParas;
+    return out;
+  };
+
+  const protectCustomViewSlotMedia = (
+    slotText: string
+  ): { protectedText: string; group: { marker: string; raw: string }[] } => {
+    if (!protectMedia) return { protectedText: slotText, group: [] };
+    const tokens = extractNativeMediaTokens(slotText);
+    if (tokens.length === 0) return { protectedText: slotText, group: [] };
+    const group: { marker: string; raw: string }[] = [];
+    let out = '';
+    let cursor = 0;
+    for (const tok of tokens) {
+      const marker = `${mediaPrefix}_${nextMediaTokenId++}`;
+      group.push({ marker, raw: tok.raw });
+      out += `${slotText.slice(cursor, tok.start)}<${marker}/>`;
+      cursor = tok.end;
+    }
+    out += slotText.slice(cursor);
+    return { protectedText: out, group };
+  };
+
   const transformedParts = segments.map((segment) => {
     if (segment.kind === 'prose') {
       const segmentText = segment.text;
-      if (!protectMedia) return segmentText;
-      const tokens = extractNativeMediaTokens(segmentText);
-      const segNonMediaParas = splitParagraphs(stripNativeMediaTokens(segmentText)).length;
-      if (tokens.length === 0) {
-        runningNonMediaParas += segNonMediaParas;
-        return segmentText;
+      const customOccurrences = scanCustomViewTags(segmentText);
+      if (customOccurrences.length === 0) {
+        return protectProseChunkMedia(segmentText);
       }
-
-      let out = '';
+      let withViewMarkers = '';
       let cursor = 0;
-      for (const token of tokens) {
-        const marker = `${mediaPrefix}_${mediaTokens.length}`;
-        const beforeText = segmentText.slice(0, token.start);
-        const beforeCleaned = stripNativeMediaTokens(beforeText);
-        const beforeTrimmed = beforeCleaned.trimEnd();
-        const endsWithBlankLine =
-          beforeTrimmed.length === 0 || /\n[ \t]*\n[ \t]*$/u.test(beforeCleaned);
-        const parasBefore = proseParagraphCountBefore(beforeText);
-        const inlineParaIndex = endsWithBlankLine
-          ? runningNonMediaParas + parasBefore
-          : runningNonMediaParas + Math.max(0, parasBefore - 1);
-        const lineStartIdx = segmentText.lastIndexOf('\n', token.start - 1) + 1;
-        const textBeforeOnLine = segmentText.slice(lineStartIdx, token.start).trim();
-        mediaTokens.push({
-          marker,
-          raw: token.raw,
-          standalone: token.standalone,
-          nonMediaParasBefore: runningNonMediaParas + parasBefore,
-          inlineParaIndex,
-          inlinePosition: textBeforeOnLine.length === 0 ? 'start' : 'end',
+      for (const occ of customOccurrences) {
+        if (occ.start > cursor) {
+          withViewMarkers += segmentText.slice(cursor, occ.start);
+        }
+        const marker = `${prefix}_${blocks.length}`;
+        const extracted = extractCustomViewTranslatables(occ, customViewsByTag.get(occ.tag));
+        const slotMediaGroups: { marker: string; raw: string }[][] = [];
+        const protectedTexts = extracted.texts.map((t) => {
+          const res = protectCustomViewSlotMedia(t);
+          slotMediaGroups.push(res.group);
+          return res.protectedText;
         });
-        out += segmentText.slice(cursor, token.start) + `<${marker}/>`;
-        cursor = token.end;
+        blocks.push({
+          marker,
+          original: occ.raw,
+          isCustomView: true,
+          customViewRebuild: extracted.rebuild,
+          slotMediaGroups,
+          count: protectedTexts.length,
+        });
+        withViewMarkers += `<${marker}>${JSON.stringify(protectedTexts)}</${marker}>`;
+        cursor = occ.end;
       }
-      out += segmentText.slice(cursor);
-      runningNonMediaParas += segNonMediaParas;
-      return out;
+      if (cursor < segmentText.length) {
+        withViewMarkers += segmentText.slice(cursor);
+      }
+      // Run prose media protection ONCE on the marker-substituted segment so paragraph counts
+      // align 1-to-1 with the unexpanded single-line `<UIMORI_UI_TRANSLATION_K>` markers!
+      return protectProseChunkMedia(withViewMarkers);
     }
 
     const marker = `${prefix}_${blocks.length}`;
@@ -298,79 +367,42 @@ export function prepareStoryUiTranslation(
   const totalNonMediaParas = runningNonMediaParas;
   const text = transformedParts.join('');
 
+  const allMediaRawById: string[] = [];
+  for (const item of mediaTokens) {
+    const idx = Number(item.marker.slice(mediaPrefix.length + 1));
+    allMediaRawById[idx] = item.raw;
+  }
+  for (const b of blocks) {
+    for (const grp of b.slotMediaGroups ?? []) {
+      for (const item of grp) {
+        const idx = Number(item.marker.slice(mediaPrefix.length + 1));
+        allMediaRawById[idx] = item.raw;
+      }
+    }
+  }
+
   return {
     text,
-    protected: blocks.length > 0 || mediaTokens.length > 0,
+    protected: blocks.length > 0 || nextMediaTokenId > 0,
     hasStoryUiBlocks: blocks.length > 0,
-    hasMediaTokens: mediaTokens.length > 0,
+    hasMediaTokens: nextMediaTokenId > 0,
     markerPrefix: prefix,
     mediaMarkerPrefix: mediaPrefix,
-    mediaRawTokens: mediaTokens.map((item) => item.raw),
+    mediaRawTokens: allMediaRawById,
     restore(output: string): string {
       let restored = output;
-      const missingBlocks: string[] = [];
-      for (const block of blocks) {
-        const startTag = `<${block.marker}>`,
-          endTag = `</${block.marker}>`;
-        const start = restored.indexOf(startTag);
-        if (start < 0) {
-          missingBlocks.push(block.original);
-          continue;
-        }
-        const end = restored.indexOf(endTag, start + startTag.length);
-        if (end < 0) {
-          const fallbackEnd = restored.indexOf('\n\n', start + startTag.length);
-          const cutEnd = fallbackEnd >= 0 ? fallbackEnd : restored.length;
-          restored = restored.slice(0, start) + block.original + restored.slice(cutEnd);
-          continue;
-        }
-        let replacement = block.original;
-        let values: unknown;
-        try {
-          values = JSON.parse(restored.slice(start + startTag.length, end));
-        } catch {
-          values = null;
-        }
-        if (Array.isArray(values) && block.messages && block.expression) {
-          const messages = structuredClone(block.messages);
-          const slots = textSlots(messages);
-          slots.forEach((slot, index) => {
-            const candidate = values[index];
-            if (typeof candidate !== 'string' || !candidate.trim()) return;
-            if (slot.format) {
-              try {
-                if (
-                  JSON.stringify(dynamicExpressions(slot.text)) !==
-                  JSON.stringify(dynamicExpressions(candidate))
-                )
-                  return;
-              } catch {
-                return;
-              }
-            }
-            (slot.owner as Record<string | number, unknown>)[slot.key] = candidate;
-          });
-          if (validateStoryUiMessages(messages)) {
-            replacement = encodeStoryUi(block.expression, messages, block.imageUrls);
-          }
-        }
-        restored = restored.slice(0, start) + replacement + restored.slice(end + endTag.length);
-      }
-      restored = restored
-        .replace(new RegExp(`<${prefix}_\\d+>[\\s\\S]*?</${prefix}_\\d+>`, 'gu'), '')
-        .replace(new RegExp(`</?${prefix}_\\d+>`, 'gu'), '');
+      const escapedMediaPrefix = escapeRegExp(mediaPrefix);
 
-      // Reject any fabricated {{img::...}} tags injected by the translator outside code/Story UI!
-      // Running after Story UI restoration guarantees ```uimori-ui``` blocks and code spans are untouched.
+      // 1) Strip any fabricated raw `{{img/bgm/sfx::...}}` tokens BEFORE expanding UI blocks or media markers!
+      // Valid media inside prose AND inside custom view slots are currently `<UIMORI_MEDIA_N/>`, so they stay intact.
       if (protectMedia) {
         restored = stripNativeMediaTokens(restored);
       }
 
+      // 2) Restore prose-level `<UIMORI_MEDIA_N/>` markers & align dropped prose media WHILE `<UIMORI_UI_TRANSLATION_K>`
+      // markers are still compact single-line JSON (matching `totalNonMediaParas` 1-to-1!).
       if (mediaTokens.length > 0) {
-        const escapedMediaPrefix = escapeRegExp(mediaPrefix);
         const missingMedia: ProtectedMediaToken[] = [];
-
-        // Restore each valid <UIMORI_MEDIA_N/> marker at most once (duplicates/unknowns stripped below)
         for (const token of mediaTokens) {
           const escapedMarker = escapeRegExp(token.marker);
           const markerRe = new RegExp(
@@ -384,25 +416,17 @@ export function prepareStoryUiTranslation(
           }
         }
 
-        // Strip any duplicated or out-of-range fabricated <UIMORI_MEDIA_K/> markers
-        restored = restored
-          .replace(
-            new RegExp(
-              `<${escapedMediaPrefix}_\\d+(?:\\s*\\/?>|\\s*>\\s*<\\/${escapedMediaPrefix}_\\d+>)`,
-              'gu'
-            ),
-            ''
-          )
-          .replace(new RegExp(`</${escapedMediaPrefix}_\\d+>`, 'gu'), '');
-
-        // Safe alignment recovery for dropped media markers (zero paid re-translation!).
-        // Only recover when paragraph structure aligns cleanly; otherwise omit safely.
         if (missingMedia.length > 0 && restored.trim().length > 0) {
+          const nonCustomUiMarkers = new Set(
+            blocks.filter((b) => !b.isCustomView).map((b) => `<${b.marker}>`)
+          );
           const translatedParas = splitParagraphs(restored);
           const nonMediaTranslatedIndices: number[] = [];
           for (let i = 0; i < translatedParas.length; i++) {
             const para = translatedParas[i]!;
             if (para.startsWith('```uimori-ui\n') || para.startsWith('<a2ui>')) continue;
+            const openTagEnd = para.indexOf('>');
+            if (openTagEnd > 0 && nonCustomUiMarkers.has(para.slice(0, openTagEnd + 1))) continue;
             if (stripNativeMediaTokens(para).trim().length > 0) {
               nonMediaTranslatedIndices.push(i);
             }
@@ -445,6 +469,103 @@ export function prepareStoryUiTranslation(
             restored = missingMedia.map((item) => item.raw).join('\n\n');
           }
         }
+      }
+
+      // 3) Expand `<UIMORI_UI_TRANSLATION_K>` blocks (restoring any slot-internal `<UIMORI_MEDIA_M/>` tokens!)
+      const missingBlocks: string[] = [];
+      for (const block of blocks) {
+        const startTag = `<${block.marker}>`,
+          endTag = `</${block.marker}>`;
+        const start = restored.indexOf(startTag);
+        if (start < 0) {
+          missingBlocks.push(block.original);
+          continue;
+        }
+        const end = restored.indexOf(endTag, start + startTag.length);
+        if (end < 0) {
+          const fallbackEnd = restored.indexOf('\n\n', start + startTag.length);
+          const cutEnd = fallbackEnd >= 0 ? fallbackEnd : restored.length;
+          restored = restored.slice(0, start) + block.original + restored.slice(cutEnd);
+          continue;
+        }
+        let replacement = block.original;
+        let values: unknown;
+        try {
+          values = JSON.parse(restored.slice(start + startTag.length, end));
+        } catch {
+          values = null;
+        }
+        if (Array.isArray(values) && block.customViewRebuild) {
+          const groups = block.slotMediaGroups ?? [];
+          const hydratedValues = values.map((v, idx) => {
+            if (typeof v !== 'string') return '';
+            let slotStr = protectMedia ? stripNativeMediaTokens(v) : v;
+            const grp = groups[idx] ?? [];
+            for (const item of grp) {
+              const escapedMarker = escapeRegExp(item.marker);
+              const markerRe = new RegExp(
+                `<${escapedMarker}(?:\\s*\\/?>|\\s*>\\s*<\\/${escapedMarker}>)`,
+                'u'
+              );
+              if (markerRe.test(slotStr)) {
+                slotStr = slotStr.replace(markerRe, () => item.raw);
+              } else {
+                slotStr = slotStr.trim() ? `${slotStr} ${item.raw}` : item.raw;
+              }
+            }
+            if (nextMediaTokenId > 0) {
+              slotStr = slotStr
+                .replace(
+                  new RegExp(
+                    `<${escapedMediaPrefix}_\\d+(?:\\s*\\/?>|\\s*>\\s*<\\/${escapedMediaPrefix}_\\d+>)`,
+                    'gu'
+                  ),
+                  ''
+                )
+                .replace(new RegExp(`</${escapedMediaPrefix}_\\d+>`, 'gu'), '');
+            }
+            return slotStr;
+          });
+          replacement = block.customViewRebuild(hydratedValues);
+        } else if (Array.isArray(values) && block.messages && block.expression) {
+          const messages = structuredClone(block.messages);
+          const slots = textSlots(messages);
+          slots.forEach((slot, index) => {
+            const candidate = values[index];
+            if (typeof candidate !== 'string' || !candidate.trim()) return;
+            if (slot.format) {
+              try {
+                if (
+                  JSON.stringify(dynamicExpressions(slot.text)) !==
+                  JSON.stringify(dynamicExpressions(candidate))
+                )
+                  return;
+              } catch {
+                return;
+              }
+            }
+            (slot.owner as Record<string | number, unknown>)[slot.key] = candidate;
+          });
+          if (validateStoryUiMessages(messages)) {
+            replacement = encodeStoryUi(block.expression, messages, block.imageUrls);
+          }
+        }
+        restored = restored.slice(0, start) + replacement + restored.slice(end + endTag.length);
+      }
+      restored = restored
+        .replace(new RegExp(`<${prefix}_\\d+>[\\s\\S]*?</${prefix}_\\d+>`, 'gu'), '')
+        .replace(new RegExp(`</?${prefix}_\\d+>`, 'gu'), '');
+
+      if (nextMediaTokenId > 0) {
+        restored = restored
+          .replace(
+            new RegExp(
+              `<${escapedMediaPrefix}_\\d+(?:\\s*\\/?>|\\s*>\\s*<\\/${escapedMediaPrefix}_\\d+>)`,
+              'gu'
+            ),
+            ''
+          )
+          .replace(new RegExp(`</${escapedMediaPrefix}_\\d+>`, 'gu'), '');
       }
 
       if (missingBlocks.length) {

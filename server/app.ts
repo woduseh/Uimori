@@ -64,6 +64,7 @@ import {
 } from './network-policy.js';
 import { packageFeatureRoutes } from './library/package-features.js';
 import { packageImageRoutes } from './illustration/package-images.js';
+import { packageMediaRoutes } from './library/package-media.js';
 import { createPackagePresentationRuntime } from './library/package-presentation-routes.js';
 import { revalidatePrivateJson } from './private-etag.js';
 import { productRoutes } from './library/product-routes.js';
@@ -104,6 +105,7 @@ import { Store } from './store.js';
 import { storyGuideRoutes } from './story/story-guide-routes.js';
 import { storyRoutes } from './story/story-routes.js';
 import { storyUiRoutes } from './story/story-ui-routes.js';
+import { workStateActionRoutes } from './story/work-state-action-routes.js';
 import {
   defaultIllustrationBucketPacingMs,
   defaultIllustrationRequeueBackoffMs,
@@ -630,6 +632,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     authenticated: session.authenticated,
   });
   storyRoutes(app, store);
+  workStateActionRoutes(app, store, publish);
   narrativeLedgerRoutes(app, store, publish, narrativeExtractor);
   sceneDeletionRoutes(app, store, (chatId) => {
     titles.cancel(chatId);
@@ -637,6 +640,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     publish(chatId);
   });
   packageImageRoutes(app, store);
+  packageMediaRoutes(app, store);
   illustrationRoutes(app, store, {
     publish,
     pump: () => runtime.pumpIllustrations(),

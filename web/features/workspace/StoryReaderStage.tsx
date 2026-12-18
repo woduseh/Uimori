@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, ListRestart } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
-import { chatEndpoints } from '#contracts';
+import { chatEndpoints, storyEndpoints } from '#contracts';
 import type { StoryUiHostPanel } from '#story-ui/scan';
 import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
 import type { Asset } from '../../../core/product.js';
@@ -49,6 +49,9 @@ import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { applyComposerPrefillText } from '../story/composer-draft.js';
 import type { StoryState } from '../story/useStory.js';
+import type { WorkStateMutationOp } from '../../../core/work-state-actions.js';
+import { WorkAudioPlayer } from '../reader/WorkAudioPlayer.js';
+import { WorkCustomStyleMount } from '../reader/WorkCustomStyleMount.js';
 import {
   type SourceReaderEnv,
   SourceReaderEnvContext,
@@ -334,6 +337,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     workDesignEnabled,
   } = usePresentation();
   const { focus, setFocus } = useFocusReading();
+  const queryClient = useQueryClient();
   const actions = useWorkspaceActions();
   const showSceneNavigator = sceneNavigatorEnabled && !focus;
   const sceneDeletionChatId = sceneDeletion?.chatId;
@@ -365,6 +369,50 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   const onOpenDirectingPanel = useStableHandler((panel: StoryUiHostPanel, pinSlot?: string) =>
     actions.showSidePanel('directing', panel, pinSlot)
   );
+
+  const activeWorkPresentation = s.detail?.reader.workPresentation;
+  const activeChatId = s.detail?.chat.id;
+  const activeHeadRevision = s.detail?.chat.headRevision ?? null;
+  const shouldLoadWorkState = Boolean(
+    activeChatId &&
+      s.detail?.reader.isNativeWork &&
+      (activeWorkPresentation?.views?.length ||
+        activeWorkPresentation?.audio?.tracks?.length ||
+        s.detail?.profile?.workSession?.fields.length)
+  );
+  const workStateQuery = useQuery({
+    queryKey: queryKeys.workState(activeChatId ?? '', activeHeadRevision),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        storyEndpoints.readWorkState,
+        {
+          chatId: activeChatId!,
+          ...(activeHeadRevision ? { sourceId: activeHeadRevision } : {}),
+        },
+        signal
+      ),
+    enabled: shouldLoadWorkState,
+  });
+
+  const onExecuteWorkStateOps = useStableHandler(async (ops: WorkStateMutationOp[]) => {
+    if (!activeChatId) return;
+    const result = await callEndpoint(storyEndpoints.applyWorkStateAction, {
+      chatId: activeChatId,
+      ...(activeHeadRevision ? { sourceId: activeHeadRevision } : {}),
+      operations: ops,
+    });
+    queryClient.setQueryData(queryKeys.workState(activeChatId, activeHeadRevision), {
+      chatId: result.chatId,
+      sourceId: result.sourceId,
+      workState: result.workState,
+      workStateRevision: result.workStateRevision,
+      workControls: result.workControls,
+      workControlsRevision: result.workControlsRevision,
+    });
+    if (result.changedControls) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workControls(activeChatId) });
+    }
+  });
 
   const jobsBySource = useMemo(() => {
     const map = new Map<string, Job[]>();
@@ -488,6 +536,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       hasNarrativeGraph: s.detail?.reader.hasNarrativeGraph,
       hasWorkControls: Boolean(s.detail?.profile?.workSession?.fields.length),
       resolvedWorkPresentation,
+      workPresentation: activeWorkPresentation,
       workVisualDefaults,
       readComposerDraft,
       onApplyComposerPrefill,
@@ -507,6 +556,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     s.detail?.reader.imageAliases,
     s.detail?.profile?.workSession?.fields.length,
     resolvedWorkPresentation,
+    activeWorkPresentation,
     workVisualDefaults,
     effectiveBotAssetsEnabled,
     refreshCurrentChat,
@@ -536,8 +586,19 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       retryDisabled,
       nativeInteractionRevision: s.nativeInteractionRevision,
       storyUiRunActive,
+      workState: workStateQuery.data?.workState,
+      workControls: workStateQuery.data?.workControls,
+      onExecuteWorkStateOps,
     }),
-    [deletionDisabled, retryDisabled, s.nativeInteractionRevision, storyUiRunActive]
+    [
+      deletionDisabled,
+      retryDisabled,
+      s.nativeInteractionRevision,
+      storyUiRunActive,
+      workStateQuery.data?.workState,
+      workStateQuery.data?.workControls,
+      onExecuteWorkStateOps,
+    ]
   );
 
   const effectiveVisualDensity = resolveEffectiveVisualDensity(visualDensity, workVisualDefaults);
@@ -559,11 +620,37 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     >
       <div
         className={`reader-stage ${!compact && showSceneNavigator && s.detail?.reader.navigation.length ? 'has-scenes' : ''}`}
+        data-work-reader-stage=""
       >
+        <WorkCustomStyleMount
+          workPresentation={activeWorkPresentation}
+          workDesignEnabled={workDesignEnabled}
+          botAssetsEnabled={effectiveBotAssetsEnabled}
+        />
         <ThemeBackground />
         {s.detail?.chat.id === s.selected && s.attachmentsReady && s.bot && (
           <ReaderGallery key={`gallery:${s.viewKey}`} bot={s.bot} persona={s.persona} />
         )}
+        {activeChatId &&
+        !sourceEditing &&
+        s.detail?.reader.isNativeWork &&
+        effectiveBotAssetsEnabled &&
+        activeWorkPresentation?.audio?.tracks?.length ? (
+          <WorkAudioPlayer
+            chatId={activeChatId}
+            headRevision={activeHeadRevision}
+            audio={activeWorkPresentation.audio}
+            sources={s.sources}
+            headWorkStateRevision={workStateQuery.data?.workStateRevision ?? 0}
+            workStateBgm={
+              typeof workStateQuery.data?.workState?.bgm === 'string'
+                ? workStateQuery.data.workState.bgm
+                : workStateQuery.data?.workState && 'bgm' in workStateQuery.data.workState
+                  ? null
+                  : undefined
+            }
+          />
+        ) : null}
         <PinnedBoardDockHost />
         <VisualStageDockHost />
         <div

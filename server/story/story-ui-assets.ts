@@ -432,7 +432,7 @@ export function resolveNativeWorkPresentationImages(
   if (options.resolvedBeats?.length) {
     for (const beat of options.resolvedBeats) {
       if (!isSafeReadingImageUrl(beat.url)) continue;
-      const tokens = extractNativeMediaTokens(beat.raw);
+      const tokens = extractNativeMediaTokens(beat.raw, { kinds: ['image'] });
       const key = tokens[0]?.alias.trim().toLowerCase();
       if (
         key &&
@@ -462,7 +462,7 @@ export function resolveNativeWorkPresentationImages(
     };
     for (const text of texts) {
       const runningOutfits: Record<string, string> = { ...baseOutfits };
-      for (const token of extractNativeMediaTokens(text)) {
+      for (const token of extractNativeMediaTokens(text, { kinds: ['image'] })) {
         const key = token.alias.trim().toLowerCase();
         if (!key) continue;
         // Never override explicit ambiguous collision recorded as null

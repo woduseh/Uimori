@@ -853,7 +853,12 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
   const workPresentation = nativeWorkState.nativeWork
     ? toReaderWorkPresentation(
         nativeWorkState.nativeWork.work.presentation,
-        nativeWorkState.nativeWork.work.visuals
+        nativeWorkState.nativeWork.work.visuals,
+        {
+          fonts: nativeWorkState.nativeWork.work.fonts,
+          audio: nativeWorkState.nativeWork.work.audio,
+          views: nativeWorkState.nativeWork.work.views,
+        }
       )
     : undefined;
   const aliasesChanged =

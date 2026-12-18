@@ -67,6 +67,7 @@ export const transferRawInputs = {
   }),
   chatDownload: z.strictObject({ id: nonBlank(100) }),
   packageImageBlob: z.strictObject({ hash: sha256, w: z.string().optional() }),
+  packageMediaBlob: z.strictObject({ hash: sha256 }),
   requestFile: z.strictObject({ hash: sha256, name: z.string().optional() }),
 };
 export type NativeArchiveExport = z.infer<typeof transferRawInputs.exportArchive>;

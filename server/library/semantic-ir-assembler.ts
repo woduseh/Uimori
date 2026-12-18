@@ -14,11 +14,13 @@ import {
   storyUiHistoryMode,
 } from '../../core/context-projection.js';
 import { renderPolicyPerspectiveDirective } from '../../core/creative-policy.js';
+import { renderNativeWorkCustomViewsGuide } from '../../core/custom-views.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import type { RetainedLore } from '../../core/lore-context.js';
 import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
 import { resolveWorkVisualPresentation } from '../../core/native-visual-scene.js';
 import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
+import { renderNativeWorkAudioGuide } from '../../core/native-work.js';
 import type { AuthorNote } from '../../core/notes.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
 import { pinnedSlotSources, type MainInput } from '../../core/provider.js';
@@ -367,6 +369,58 @@ export function appendNativeWorkCanonBlocks(params: {
       },
     });
     recordTrace('semantic.canon.visual-guide', true, ['semantic.canon.visual-guide']);
+  }
+  const customViewsGuideMd = renderNativeWorkCustomViewsGuide(nativeWork.work.views);
+  if (customViewsGuideMd) {
+    emittedNativeCanon = true;
+    canon.push({
+      id: 'semantic.canon.custom-views',
+      zone: 'canon',
+      authority: 'reference',
+      stability: 'session-static',
+      category: 'canon-world',
+      content: [
+        {
+          type: 'text',
+          text: `<work_custom_views>\n${customViewsGuideMd}\n</work_custom_views>`,
+        },
+      ],
+      provenance: {
+        blockId: 'semantic.canon.custom-views',
+        origin: 'prompt',
+        sourceKind: 'native-work-custom-views',
+        sourceId: nativeWork.id,
+        sourceRevision: String(nativeWork.revision),
+      },
+    });
+    recordTrace('semantic.canon.custom-views', true, ['semantic.canon.custom-views']);
+  }
+  const audioGuideMd = botAssetsEnabled(snapshot.settings)
+    ? renderNativeWorkAudioGuide(nativeWork.work.audio)
+    : '';
+  if (audioGuideMd) {
+    emittedNativeCanon = true;
+    canon.push({
+      id: 'semantic.canon.audio-guide',
+      zone: 'canon',
+      authority: 'reference',
+      stability: 'session-static',
+      category: 'canon-world',
+      content: [
+        {
+          type: 'text',
+          text: `<work_audio_guide>\n${audioGuideMd}\n</work_audio_guide>`,
+        },
+      ],
+      provenance: {
+        blockId: 'semantic.canon.audio-guide',
+        origin: 'prompt',
+        sourceKind: 'native-work-audio-guide',
+        sourceId: nativeWork.id,
+        sourceRevision: String(nativeWork.revision),
+      },
+    });
+    recordTrace('semantic.canon.audio-guide', true, ['semantic.canon.audio-guide']);
   }
   if (emittedNativeCanon) usedSlots.add('description');
   return { emittedNativeCanon };

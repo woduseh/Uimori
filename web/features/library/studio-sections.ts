@@ -72,6 +72,7 @@ export type NativeWorkSection =
   | 'openings'
   | 'controls'
   | 'presentation'
+  | 'views'
   | 'assets';
 export type PresetSection = 'blocks' | 'options' | 'variables' | 'regex';
 export type NativePresetSection =
@@ -374,8 +375,27 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
           filled(work.visuals?.guideMd)
       ),
     owns: matches(
-      /^\/work\/(presentation|visuals\/(defaultDensity|guideMd|variants|expressionAliases|presets))(\/|$)/u
+      /^\/work\/(presentation\/(reader|storyUi)|visuals\/(defaultDensity|guideMd|variants|expressionAliases|presets))(\/|$)/u
     ),
+    layout: 'canvas',
+  },
+  {
+    id: 'views',
+    group: 'presentation',
+    labelKey: '커스텀 뷰와 미디어',
+    kinds: ['bot'],
+    defaultFor: ['bot'],
+    hasData: (work) =>
+      Boolean(
+        work.views?.length ||
+          work.fonts?.length ||
+          work.audio?.tracks?.length ||
+          filled(work.presentation?.css?.readerCss) ||
+          filled(work.presentation?.css?.viewCss)
+      ),
+    count: (work) =>
+      (work.views?.length ?? 0) + (work.fonts?.length ?? 0) + (work.audio?.tracks?.length ?? 0),
+    owns: matches(/^\/work\/(views|fonts|audio|presentation\/css)(\/|$)/u),
     layout: 'canvas',
   },
   {

@@ -91,12 +91,19 @@ export function cleanupDroppedUndoPayloadsInTransaction(
         .filter((value): value is string => value !== null)
     : [];
   const retained = JSON.stringify([...activeReferences, retainedRows]);
-  const removedImage = [...droppedText.matchAll(/[a-f0-9]{64}/gu)].some(
-    ([hash]) =>
+  const droppedHashes = [...new Set([...droppedText.matchAll(/[a-f0-9]{64}/gu)].map(([h]) => h))];
+  const unretainedBlobs = droppedHashes.filter(
+    (hash) =>
       !retained.includes(hash) &&
-      !!store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(hash)
+      !!store.db
+        .prepare(
+          'SELECT 1 FROM image_blobs WHERE hash=? UNION SELECT 1 FROM media_blobs WHERE hash=?'
+        )
+        .get(hash, hash)
   );
-  if (removedImage) scheduleImageCleanup(store, imageDataHashes(droppedText));
+  if (unretainedBlobs.length > 0) {
+    scheduleImageCleanup(store, [...imageDataHashes(droppedText), ...unretainedBlobs]);
+  }
 }
 
 export function pushResourceUndoSnapshotInTransaction(

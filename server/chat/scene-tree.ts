@@ -399,7 +399,7 @@ export function inheritSceneCheckpointInTransaction(
         resolveWorkControlsAtRevision(store, chatId, fromRevision) ??
         undefined);
   const inheritedControlsRevision =
-    existing?.workControlsRevision ?? inherited.workControlsRevision ?? 0;
+    existing?.workControls !== undefined ? (existing.workControlsRevision ?? 0) : 0;
   const inheritedWorkState =
     existing?.workState !== undefined
       ? structuredClone(existing.workState)
@@ -407,7 +407,7 @@ export function inheritSceneCheckpointInTransaction(
         ? structuredClone(inherited.workState)
         : undefined;
   const inheritedWorkStateRevision =
-    existing?.workStateRevision ?? inherited.workStateRevision ?? 0;
+    existing?.workState !== undefined ? (existing.workStateRevision ?? 0) : 0;
 
   const payload: SceneStateCheckpoint = {
     loreState: inherited.loreState ?? null,
@@ -482,7 +482,7 @@ export function captureSceneCheckpointInTransaction(
     );
     if (Object.keys(inheritedState.values).length > 0 || inheritedState.revision > 0) {
       workState = inheritedState.values;
-      workStateRevision = inheritedState.revision;
+      workStateRevision = 0;
     }
   }
 

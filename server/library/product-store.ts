@@ -4,6 +4,7 @@ import { compareConnectionDisplayOrder, compareModelDisplayOrder } from '../../c
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { storeImage, type StoredImage } from '../illustration/image-storage.js';
 import { readExternalBlob } from '../db/blob-store.js';
+import { queueImageCleanup } from '../db/unused-data.js';
 import { buildVersionMetadata } from '../db/version-summary.js';
 import { saveConnection } from '../providers/provider-connections.js';
 import { recordContentProfileEvents } from '../content-profile-events.js';
@@ -113,6 +114,7 @@ import { validateNativeWork, type NativeWork } from '../../core/native-work.js';
 import { compileNativeWorkStarterPins } from '../story/story-ui.js';
 import { assertPackageImageReferences } from '../illustration/package-image-references.js';
 import { decodeImage } from '../illustration/package-images.js';
+import { assertPackageMediaReferences } from './package-media.js';
 import { validateLoreContextPolicy } from '../../core/lore-context.js';
 import type { WorkSession } from '../../core/work-fields.js';
 import { AppError, validationAppError } from '../app-errors.js';
@@ -468,6 +470,7 @@ export class ProductStore {
           throw error;
         }
         assertPackageImageReferences(this.db, result.work.images);
+        assertPackageMediaReferences(this.db, result.work);
       } else if (result.package) {
         result.package = validateRisuContent({
           ...result.package,
@@ -508,8 +511,23 @@ export class ProductStore {
           meta.summaryJson
         );
       if (kind === 'content' && prior) {
-        const validImageIds = new Set(contentImages(result as Content).map((img) => img.id));
+        const nextContent = result as Content;
+        const validImageIds = new Set(contentImages(nextContent).map((img) => img.id));
         pruneEntityProjectionImagesInTransaction(this.db, result.id, validImageIds);
+        if (isNativeWorkContent(prior) && isNativeWorkContent(nextContent)) {
+          const nextMediaHashes = new Set<string>([
+            ...(nextContent.work.fonts ?? []).map((f) => f.blobHash),
+            ...(nextContent.work.audio?.tracks ?? []).map((t) => t.blobHash),
+          ]);
+          const droppedMediaHashes = [
+            ...(prior.work.fonts ?? []).map((f) => f.blobHash),
+            ...(prior.work.audio?.tracks ?? []).map((t) => t.blobHash),
+          ].filter((h) => !nextMediaHashes.has(h));
+          if (droppedMediaHashes.length > 0) {
+            queueImageCleanup(this.db, droppedMediaHashes);
+            this.store.requestImageCleanup();
+          }
+        }
       }
     }
     if (kind === 'content' && !isNativeWorkContent(result) && result.package)
@@ -561,6 +579,7 @@ export class ProductStore {
         throw error;
       }
       assertPackageImageReferences(this.db, work.images);
+      assertPackageMediaReferences(this.db, work);
       return;
     }
     if (prior && isNativeWorkContent(prior)) {

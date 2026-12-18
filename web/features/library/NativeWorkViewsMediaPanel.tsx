@@ -1,0 +1,807 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CUSTOM_VIEW_PLACEMENTS,
+  CUSTOM_VIEW_PROP_TYPES,
+  scanCustomViewTags,
+  type CustomViewPlacement,
+  type CustomViewPropType,
+  type NativeCustomViewDefinition,
+  type NativeCustomViewProp,
+  type ParsedCustomViewOccurrence,
+} from '../../../core/custom-views.js';
+import type {
+  NativeWork,
+  NativeWorkAudioTrack,
+  NativeWorkFont,
+} from '../../../core/native-work.js';
+import {
+  buildWorkFontFaceCss,
+  MAX_WORK_AUDIO_TRACKS,
+  MAX_WORK_FONTS,
+} from '../../../core/package-media.js';
+import {
+  reduceWorkStateMutations,
+  type WorkStateMutationOp,
+} from '../../../core/work-state-actions.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { Switch } from '../../ui/BooleanControls.js';
+import { EmptyState } from '../../ui/EmptyState.js';
+import { LoadingState } from '../../ui/LoadingState.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
+import { CustomViewSurface } from '../reader/CustomViewSurface.js';
+import {
+  DraftCommitInput,
+  NativeWorkAudioSubpanel,
+  NativeWorkCssSubpanel,
+  NativeWorkFontsSubpanel,
+} from './NativeWorkMediaSubpanels.js';
+import { uploadPackageAudioFile, uploadPackageFontFile } from './package-media-upload.js';
+
+type SubTab = 'views' | 'css' | 'fonts' | 'audio';
+
+const PLACEMENT_LABELS: Record<CustomViewPlacement, string> = {
+  block: '블록 카드',
+  inline: '문장 인라인',
+  pin: '강조 고정 카드',
+  overlay: '모달 오버레이',
+};
+
+const STARTER_STATUS_VIEW: NativeCustomViewDefinition = {
+  tag: 'status-card',
+  title: '상태창 카드',
+  description: '인물과 장면 상태 및 0토큰 인터랙션 버튼을 깔끔하게 표시하는 카드',
+  placement: 'block',
+  props: [
+    { name: 'title', type: 'string', default: '현재 상태', translatable: true },
+    { name: 'location', type: 'string', default: '만월 저택', translatable: true },
+    { name: 'hp', type: 'number', default: '100' },
+  ],
+  slots: [{ name: 'default', translatable: true, markdown: false }],
+  htmlTemplate: `<div class="card">
+  <div class="head">
+    <strong>{{title}}</strong>
+    <span class="loc">{{location}}</span>
+  </div>
+  <div class="stats">
+    <span>체력: <b>{{hp}}</b></span>
+    <span>긴장도: <b>{{state.tension}}</b></span>
+    {{#if state.diceResult}}<span>주사위: <b>{{state.diceResult.total}}</b> ({{state.diceResult.notation}})</span>{{/if}}
+  </div>
+  <div class="body">{{slot}}</div>
+  <div class="actions">
+    <button type="button" data-ui-inc-state="tension:1">긴장도 +1 (0토큰)</button>
+    <button type="button" data-ui-roll-dice="diceResult:1d20">1d20 판정 (0토큰)</button>
+  </div>
+</div>`,
+  css: `.card {
+  border: 1px solid var(--_cv-border);
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  background: var(--_cv-surface);
+  display: grid;
+  gap: 0.55rem;
+}
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+.loc {
+  font-size: 0.8rem;
+  color: var(--_cv-muted);
+}
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  font-size: 0.85rem;
+}
+.body {
+  font-size: 0.9rem;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.actions button {
+  padding: 0.3rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid var(--_cv-border);
+  background: var(--_cv-paper);
+  font-size: 0.8rem;
+}`,
+  includeInPrompt: true,
+};
+
+function uniqueSlug(existing: ReadonlySet<string>, candidate: string): string {
+  if (!existing.has(candidate)) return candidate;
+  let suffix = 2;
+  while (existing.has(`${candidate}-${suffix}`)) suffix++;
+  return `${candidate}-${suffix}`;
+}
+
+export function NativeWorkViewsMediaPanel({
+  work,
+  disabled,
+  onChangeWork,
+}: {
+  work: NativeWork;
+  disabled: boolean;
+  onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
+}) {
+  const [subTab, setSubTab] = useState<SubTab>('views');
+  const [selectedViewIdx, setSelectedViewIdx] = useState(0);
+  const [previewSampleByTag, setPreviewSampleByTag] = useState<Record<string, string>>({});
+  const [previewState, setPreviewState] = useState<Record<string, unknown>>({ tension: 1 });
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
+
+  const views = work.views ?? [];
+  const fonts = work.fonts ?? [];
+  const audioTracks = work.audio?.tracks ?? [];
+  const audioThemes = work.audio?.themes ?? {};
+  const activeView = views[selectedViewIdx] ?? views[0];
+
+  const fontPreviewCss = useMemo(() => buildWorkFontFaceCss(fonts), [fonts]);
+
+  const defaultSampleForView = (view: NativeCustomViewDefinition): string => {
+    const sampleAttrs = (view.props ?? [])
+      .slice(0, 4)
+      .map((p) => {
+        const val =
+          p.default !== undefined
+            ? p.default
+            : p.type === 'number'
+              ? '100'
+              : p.type === 'boolean'
+                ? 'true'
+                : '예시';
+        return `${p.name}="${val.replace(/"/gu, '&quot;')}"`;
+      })
+      .join(' ');
+    return `<ui:${view.tag}${sampleAttrs ? ` ${sampleAttrs}` : ''}>커스텀 뷰 미리보기 문장입니다.</ui:${view.tag}>`;
+  };
+
+  const activeSampleRaw = activeView
+    ? (previewSampleByTag[activeView.tag] ?? defaultSampleForView(activeView))
+    : '';
+
+  const previewOccurrence = useMemo<ParsedCustomViewOccurrence | null>(() => {
+    if (!activeView) return null;
+    const scanned = scanCustomViewTags(activeSampleRaw, new Set([activeView.tag]));
+    if (scanned[0]) return scanned[0];
+    return {
+      id: 'preview-0',
+      tag: activeView.tag,
+      raw: activeSampleRaw,
+      start: 0,
+      end: activeSampleRaw.length,
+      selfClosing: false,
+      standalone: true,
+      attrs: {},
+      slots: { default: '미리보기 슬롯 텍스트' },
+    };
+  }, [activeView, activeSampleRaw]);
+
+  const updateViewAt = (
+    idx: number,
+    updater: (prev: NativeCustomViewDefinition) => NativeCustomViewDefinition
+  ) => {
+    onChangeWork((current) => {
+      const list = [...(current.views ?? [])];
+      if (!list[idx]) return current;
+      list[idx] = updater(list[idx]!);
+      return { ...current, views: list };
+    });
+  };
+
+  const addCustomView = (template?: NativeCustomViewDefinition) => {
+    const usedTags = new Set(views.map((v) => v.tag));
+    const tag = uniqueSlug(usedTags, template?.tag ?? 'custom-card');
+    const nextView: NativeCustomViewDefinition = template
+      ? { ...structuredClone(template), tag }
+      : {
+          tag,
+          title: '새 커스텀 뷰',
+          placement: 'block',
+          props: [{ name: 'title', type: 'string', default: '제목', translatable: true }],
+          htmlTemplate: '<div class="box"><strong>{{title}}</strong><div>{{slot}}</div></div>',
+          css: '.box { padding: 0.75rem 1rem; border-radius: 10px; border: 1px solid var(--_cv-border); background: var(--_cv-surface); }',
+          includeInPrompt: true,
+        };
+    onChangeWork((current) => ({
+      ...current,
+      views: [...(current.views ?? []), nextView],
+    }));
+    setSelectedViewIdx(views.length);
+  };
+
+  const removeCustomView = (idx: number) => {
+    onChangeWork((current) => {
+      const next = (current.views ?? []).filter((_, i) => i !== idx);
+      const updated = { ...current };
+      if (next.length > 0) updated.views = next;
+      else delete updated.views;
+      return updated;
+    });
+    setSelectedViewIdx((prev) => Math.max(0, prev - 1));
+  };
+
+  async function handleFontFiles(files: FileList | null) {
+    if (!files?.length || disabled || uploadBusy) return;
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    setUploadBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const added: NativeWorkFont[] = [];
+      const usedIds = new Set(fonts.map((f) => f.id));
+      for (const file of Array.from(files)) {
+        if (fonts.length + added.length >= MAX_WORK_FONTS) break;
+        const uploaded = await uploadPackageFontFile(file, controller.signal);
+        const id = uniqueSlug(usedIds, uploaded.suggestedId);
+        usedIds.add(id);
+        added.push({
+          id,
+          title: uploaded.suggestedTitle,
+          family: uploaded.suggestedTitle.replace(/["\\]/gu, '') || id,
+          blobHash: uploaded.hash,
+          mime: uploaded.mime,
+          weight: '100 900',
+          style: 'normal',
+          display: 'swap',
+        });
+      }
+      if (!controller.signal.aborted && added.length > 0) {
+        onChangeWork((current) => ({
+          ...current,
+          fonts: [...(current.fonts ?? []), ...added],
+        }));
+        setNotice(`웹폰트 ${added.length}개를 작품에 내장했어요.`);
+      }
+    } catch (caught) {
+      if (!controller.signal.aborted) {
+        setError(toUiMessage(caught, '웹폰트를 업로드하지 못했어요.'));
+      }
+    } finally {
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setUploadBusy(false);
+      }
+    }
+  }
+
+  async function handleAudioFiles(files: FileList | null) {
+    if (!files?.length || disabled || uploadBusy) return;
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    setUploadBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const added: NativeWorkAudioTrack[] = [];
+      const usedIds = new Set(audioTracks.map((t) => t.id));
+      for (const file of Array.from(files)) {
+        if (audioTracks.length + added.length >= MAX_WORK_AUDIO_TRACKS) break;
+        const uploaded = await uploadPackageAudioFile(file, controller.signal);
+        const id = uniqueSlug(usedIds, uploaded.suggestedId);
+        usedIds.add(id);
+        added.push({
+          id,
+          title: uploaded.suggestedTitle,
+          kind: 'bgm',
+          blobHash: uploaded.hash,
+          mime: uploaded.mime,
+          loop: true,
+          volume: 1,
+        });
+      }
+      if (!controller.signal.aborted && added.length > 0) {
+        onChangeWork((current) => ({
+          ...current,
+          audio: {
+            ...current.audio,
+            tracks: [...(current.audio?.tracks ?? []), ...added],
+          },
+        }));
+        setNotice(`오디오 트랙 ${added.length}개를 작품에 내장했어요.`);
+      }
+    } catch (caught) {
+      if (!controller.signal.aborted) {
+        setError(toUiMessage(caught, '오디오 파일을 업로드하지 못했어요.'));
+      }
+    } finally {
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setUploadBusy(false);
+      }
+    }
+  }
+
+  const executePreviewMutations = async (ops: WorkStateMutationOp[]) => {
+    const reduced = reduceWorkStateMutations({
+      ops,
+      fields: work.controls ?? [],
+      baseControls: null,
+      baseState: previewState,
+      rollDie: (sides) => Math.floor(Math.random() * sides) + 1,
+    });
+    setPreviewState(reduced.nextState);
+  };
+
+  return (
+    <div className="native-section-body studio-wide-canvas">
+      {fontPreviewCss ? <style>{fontPreviewCss}</style> : null}
+      <div className="studio-prose-block">
+        <div className="studio-field-head">
+          <div>
+            <h3 className="studio-field-label">{'커스텀 뷰와 스타일 및 미디어'}</h3>
+            <p className="entity-helper-text">
+              {
+                '짧은 의미 태그(<ui:...>)로 격리된 Shadow DOM 뷰와 0토큰 상태 버튼을 렌더링하고, 작품 전용 CSS와 웹폰트 및 BGM/효과음을 .uimori 번들에 함께 내장해요.'
+              }
+            </p>
+          </div>
+          <SegmentedControl<SubTab>
+            label="커스텀 뷰 및 미디어 하위 메뉴"
+            value={subTab}
+            onChange={setSubTab}
+            options={[
+              { value: 'views', label: `커스텀 뷰 (${views.length})` },
+              { value: 'css', label: '작품 CSS' },
+              { value: 'fonts', label: `웹폰트 (${fonts.length})` },
+              { value: 'audio', label: `오디오와 BGM (${audioTracks.length})` },
+            ]}
+          />
+        </div>
+
+        {(uploadBusy || notice || error) && (
+          <div className="studio-prose-block">
+            {uploadBusy && (
+              <LoadingState presentation="inline" label="미디어 파일을 업로드하고 있어요…" />
+            )}
+            {notice && <NoticeBanner>{notice}</NoticeBanner>}
+            {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
+          </div>
+        )}
+
+        {subTab === 'views' && (
+          <div className="studio-prose-block">
+            <div className="form-actions">
+              <button
+                type="button"
+                className="secondary"
+                disabled={disabled || views.length >= 64}
+                onClick={() => addCustomView()}
+              >
+                <AddIcon size={16} aria-hidden="true" />
+                {'새 뷰 추가'}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={disabled || views.length >= 64}
+                onClick={() => addCustomView(STARTER_STATUS_VIEW)}
+              >
+                <AddIcon size={16} aria-hidden="true" />
+                {'상태창과 0토큰 액션 예시 추가'}
+              </button>
+            </div>
+
+            {views.length === 0 ? (
+              <EmptyState title="정의된 커스텀 뷰가 없어요">
+                {
+                  '예시 템플릿을 추가해 짧은 <ui:status-card> 태그가 어떻게 격리된 Shadow DOM과 0토큰 상태 액션으로 렌더링되는지 바로 확인해 보세요.'
+                }
+              </EmptyState>
+            ) : (
+              <div className="studio-prose-block">
+                <div className="form-actions" role="tablist" aria-label="커스텀 뷰 목록">
+                  {views.map((v, idx) => (
+                    <button
+                      key={`view-tab-${idx}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={idx === (activeView ? views.indexOf(activeView) : 0)}
+                      className={idx === selectedViewIdx ? '' : 'secondary'}
+                      onClick={() => setSelectedViewIdx(idx)}
+                    >
+                      {`<ui:${v.tag}>`}
+                    </button>
+                  ))}
+                </div>
+
+                {activeView && (
+                  <div className="studio-writing-sheet">
+                    <div className="studio-field-head">
+                      <strong>{`<ui:${activeView.tag}> (${activeView.title})`}</strong>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={disabled}
+                        onClick={() => removeCustomView(views.indexOf(activeView))}
+                      >
+                        <DeleteIcon size={16} aria-hidden="true" />
+                        {'이 뷰 삭제'}
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(13rem, 1fr))',
+                        gap: '0.75rem',
+                      }}
+                    >
+                      <label>
+                        <span className="studio-field-label">{'태그 식별자 (ui: 뒤 이름)'}</span>
+                        <DraftCommitInput
+                          committedValue={activeView.tag}
+                          disabled={disabled}
+                          placeholder="status-card"
+                          maxLength={32}
+                          normalize={(raw) => {
+                            const cleaned = raw
+                              .toLowerCase()
+                              .replace(/[^a-z0-9-]/gu, '')
+                              .replace(/-+/gu, '-')
+                              .replace(/^-|-$/gu, '')
+                              .slice(0, 32);
+                            if (!cleaned || !/^[a-z][a-z0-9-]*$/u.test(cleaned)) return null;
+                            const activeIdx = views.indexOf(activeView);
+                            const usedByOthers = new Set(
+                              views.filter((_, i) => i !== activeIdx).map((v) => v.tag)
+                            );
+                            return uniqueSlug(usedByOthers, cleaned);
+                          }}
+                          onCommit={(cleaned) => {
+                            updateViewAt(views.indexOf(activeView), (prev) => ({
+                              ...prev,
+                              tag: cleaned,
+                            }));
+                          }}
+                        />
+                      </label>
+                      <label>
+                        <span className="studio-field-label">{'뷰 이름'}</span>
+                        <input
+                          type="text"
+                          value={activeView.title}
+                          disabled={disabled}
+                          maxLength={120}
+                          onChange={(e) =>
+                            updateViewAt(views.indexOf(activeView), (prev) => ({
+                              ...prev,
+                              title: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        <span className="studio-field-label">{'배치 방식'}</span>
+                        <select
+                          value={activeView.placement ?? 'block'}
+                          disabled={disabled}
+                          onChange={(e) =>
+                            updateViewAt(views.indexOf(activeView), (prev) => ({
+                              ...prev,
+                              placement: e.target.value as CustomViewPlacement,
+                            }))
+                          }
+                        >
+                          {CUSTOM_VIEW_PLACEMENTS.map((p) => (
+                            <option key={p} value={p}>
+                              {PLACEMENT_LABELS[p]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <label>
+                      <span className="studio-field-label">{'집필 모델용 한 줄 사용 지침'}</span>
+                      <input
+                        type="text"
+                        value={activeView.description ?? ''}
+                        disabled={disabled}
+                        maxLength={400}
+                        placeholder="예: 장면 말미에 체력, 장소, 긴장도를 요약할 때 사용하세요."
+                        onChange={(e) =>
+                          updateViewAt(views.indexOf(activeView), (prev) => ({
+                            ...prev,
+                            description: e.target.value || undefined,
+                          }))
+                        }
+                      />
+                    </label>
+
+                    <label className="ui-meta-row">
+                      <Switch
+                        checked={activeView.includeInPrompt !== false}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          updateViewAt(views.indexOf(activeView), (prev) => ({
+                            ...prev,
+                            includeInPrompt: e.target.checked,
+                          }))
+                        }
+                      />
+                      <span>{'집필 프롬프트(<work_custom_views>)에 짧은 태그 서명 안내 포함'}</span>
+                    </label>
+
+                    <div className="studio-prose-block studio-prose-divider">
+                      <div className="studio-field-head">
+                        <span className="studio-field-label">
+                          {`속성(Props) 정의 (${activeView.props?.length ?? 0})`}
+                        </span>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={disabled || (activeView.props?.length ?? 0) >= 32}
+                          onClick={() =>
+                            updateViewAt(views.indexOf(activeView), (prev) => {
+                              const existingProps = prev.props ?? [];
+                              const used = new Set(existingProps.map((p) => p.name));
+                              const name = uniqueSlug(used, 'prop');
+                              const nextProp: NativeCustomViewProp = {
+                                name,
+                                type: 'string',
+                                translatable: false,
+                              };
+                              return { ...prev, props: [...existingProps, nextProp] };
+                            })
+                          }
+                        >
+                          <AddIcon size={16} aria-hidden="true" />
+                          {'속성 추가'}
+                        </button>
+                      </div>
+                      {(activeView.props ?? []).map((prop, pIdx) => (
+                        <div
+                          key={`prop-row-${pIdx}`}
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns:
+                              'minmax(7rem, 1fr) 7rem minmax(7rem, 1fr) auto auto',
+                            gap: '0.5rem',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <DraftCommitInput
+                            ariaLabel="속성 이름"
+                            committedValue={prop.name}
+                            disabled={disabled}
+                            placeholder="propName"
+                            maxLength={48}
+                            normalize={(raw) => {
+                              const cleaned = raw.replace(/[^A-Za-z0-9_-]/gu, '').slice(0, 48);
+                              if (!cleaned || !/^[A-Za-z][A-Za-z0-9_-]*$/u.test(cleaned)) {
+                                return null;
+                              }
+                              const usedByOthers = new Set(
+                                (activeView.props ?? [])
+                                  .filter((_, i) => i !== pIdx)
+                                  .map((p) => p.name)
+                              );
+                              return uniqueSlug(usedByOthers, cleaned);
+                            }}
+                            onCommit={(cleaned) => {
+                              updateViewAt(views.indexOf(activeView), (prev) => {
+                                const list = [...(prev.props ?? [])];
+                                list[pIdx] = { ...prop, name: cleaned };
+                                return { ...prev, props: list };
+                              });
+                            }}
+                          />
+                          <select
+                            aria-label="속성 타입"
+                            value={prop.type ?? 'string'}
+                            disabled={disabled}
+                            onChange={(e) =>
+                              updateViewAt(views.indexOf(activeView), (prev) => {
+                                const list = [...(prev.props ?? [])];
+                                list[pIdx] = {
+                                  ...prop,
+                                  type: e.target.value as CustomViewPropType,
+                                };
+                                return { ...prev, props: list };
+                              })
+                            }
+                          >
+                            {CUSTOM_VIEW_PROP_TYPES.map((t) => (
+                              <option key={t} value={t}>
+                                {t}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            aria-label="기본값"
+                            value={prop.default ?? ''}
+                            disabled={disabled}
+                            placeholder="기본값 (선택)"
+                            onChange={(e) =>
+                              updateViewAt(views.indexOf(activeView), (prev) => {
+                                const list = [...(prev.props ?? [])];
+                                const raw = e.target.value;
+                                list[pIdx] = {
+                                  ...prop,
+                                  ...(raw !== '' ? { default: raw } : { default: undefined }),
+                                };
+                                return { ...prev, props: list };
+                              })
+                            }
+                          />
+                          <label
+                            className="ui-meta-row"
+                            title="번역 시 이 속성 텍스트도 함께 번역"
+                            style={{ whiteSpace: 'nowrap' }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={prop.translatable === true}
+                              disabled={
+                                disabled || prop.type === 'number' || prop.type === 'boolean'
+                              }
+                              onChange={(e) =>
+                                updateViewAt(views.indexOf(activeView), (prev) => {
+                                  const list = [...(prev.props ?? [])];
+                                  list[pIdx] = { ...prop, translatable: e.target.checked };
+                                  return { ...prev, props: list };
+                                })
+                              }
+                            />
+                            <span>{'번역'}</span>
+                          </label>
+                          <button
+                            type="button"
+                            className="secondary"
+                            aria-label={`${prop.name} 속성 삭제`}
+                            disabled={disabled}
+                            onClick={() =>
+                              updateViewAt(views.indexOf(activeView), (prev) => ({
+                                ...prev,
+                                props: (prev.props ?? []).filter((_, i) => i !== pIdx),
+                              }))
+                            }
+                          >
+                            <DeleteIcon size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="studio-prose-block studio-prose-divider">
+                      <label>
+                        <span className="studio-field-label">
+                          {
+                            'Shadow DOM HTML / SVG 템플릿 ({{prop}}, {{slot}}, {{state.key}}, {{controls.id}}, data-ui-* 액션 지원)'
+                          }
+                        </span>
+                        <textarea
+                          className="studio-prose-area"
+                          rows={9}
+                          disabled={disabled}
+                          value={activeView.htmlTemplate}
+                          onChange={(e) =>
+                            updateViewAt(views.indexOf(activeView), (prev) => ({
+                              ...prev,
+                              htmlTemplate: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        <span className="studio-field-label">
+                          {
+                            '뷰 전용 CSS (Shadow DOM 내부 격리, var(--_cv-paper|surface|ink|muted|border|accent) 테마 변수 연동)'
+                          }
+                        </span>
+                        <textarea
+                          className="studio-prose-area"
+                          rows={7}
+                          disabled={disabled}
+                          value={activeView.css ?? ''}
+                          onChange={(e) =>
+                            updateViewAt(views.indexOf(activeView), (prev) => ({
+                              ...prev,
+                              css: e.target.value || undefined,
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+
+                    <div className="studio-prose-block studio-prose-divider">
+                      <div className="studio-field-head">
+                        <span className="studio-field-label">
+                          {'실시간 Shadow DOM 및 0토큰 액션 미리보기'}
+                        </span>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => setPreviewState({ tension: 1 })}
+                        >
+                          {'미리보기 상태 초기화'}
+                        </button>
+                      </div>
+                      <textarea
+                        className="studio-prose-area"
+                        rows={2}
+                        aria-label="미리보기용 태그 예시"
+                        value={activeSampleRaw}
+                        onChange={(e) =>
+                          setPreviewSampleByTag((prev) => ({
+                            ...prev,
+                            [activeView.tag]: e.target.value,
+                          }))
+                        }
+                      />
+                      {previewOccurrence && (
+                        <CustomViewSurface
+                          view={activeView}
+                          occurrence={previewOccurrence}
+                          workViewCss={work.presentation?.css?.viewCss}
+                          workState={previewState}
+                          interactive
+                          onExecuteMutations={executePreviewMutations}
+                        />
+                      )}
+                      <p className="entity-helper-text">
+                        {`현재 미리보기 state: ${JSON.stringify(previewState)}`}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {subTab === 'css' && (
+          <NativeWorkCssSubpanel work={work} disabled={disabled} onChangeWork={onChangeWork} />
+        )}
+
+        {subTab === 'fonts' && (
+          <NativeWorkFontsSubpanel
+            fonts={fonts}
+            disabled={disabled}
+            uploadBusy={uploadBusy}
+            onUploadFiles={handleFontFiles}
+            onChangeWork={onChangeWork}
+          />
+        )}
+
+        {subTab === 'audio' && (
+          <NativeWorkAudioSubpanel
+            audioTracks={audioTracks}
+            audioThemes={audioThemes}
+            disabled={disabled}
+            uploadBusy={uploadBusy}
+            onUploadFiles={handleAudioFiles}
+            onChangeWork={onChangeWork}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

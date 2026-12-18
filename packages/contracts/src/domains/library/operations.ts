@@ -260,6 +260,22 @@ export const libraryOperations = {
       url: z.string(),
     })
   ),
+  uploadPackageMedia: defineOperation(
+    'library.uploadPackageMedia',
+    z.strictObject({
+      kind: z.enum(['font', 'audio']),
+      mime: nonBlank(80),
+      base64: z.string().optional(),
+      uploadId: nonBlank(64).optional(),
+    }),
+    z.strictObject({
+      hash: z.string().regex(/^[a-f0-9]{64}$/u),
+      kind: z.enum(['font', 'audio']),
+      mime: z.string(),
+      byteLength: z.int().positive(),
+      url: z.string(),
+    })
+  ),
   readLibrary: defineOperation(
     'library.readLibrary',
     z.strictObject({ view: z.literal('summary').optional() }),

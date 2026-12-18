@@ -366,3 +366,138 @@ root = Frame(Column([
   );
   expect(hasOverflow).toBe(false);
 });
+
+test('Native Work custom views (<ui:tag>), WorkAudioPlayer dock, 0-LLM Shadow DOM actions, and Studio Views & Media panel', async ({
+  page,
+  request,
+}) => {
+  const suffix = Date.now();
+  const workTitle = `커스텀 뷰 0토큰 테스트 ${suffix}`;
+
+  const mp3Bytes = Buffer.from('ID3\x04\x00\x00\x00\x00\x00\x10moonlight-bgm', 'binary');
+  const uploadedAudio = await apiJson<{ hash: string; mime: string }>(
+    request,
+    'POST',
+    '/api/package-media-blobs',
+    {
+      kind: 'audio',
+      mime: 'audio/mpeg',
+      base64: mp3Bytes.toString('base64'),
+    }
+  );
+
+  const work = createEmptyNativeWork('roleplay');
+  work.premiseMd = '만월 저택의 심야 수사록.';
+  work.defaultOpeningId = 'op-main';
+  work.openings = [
+    {
+      id: 'op-main',
+      title: '심야의 서재',
+      textMd:
+        '{{bgm::night}}\n\n촛불이 흔들리는 서재에 들어섰다.\n\n<ui:status-card title="수사 현황" location="만월 서재" hp="92">단서를 조사하세요.</ui:status-card>',
+    },
+  ];
+  work.presentation = {
+    css: {
+      readerCss: '.prose { letter-spacing: -0.005em; }',
+      viewCss: ':host { --card-accent: var(--_cv-accent); }',
+    },
+  };
+  work.audio = {
+    tracks: [
+      {
+        id: 'moon-sonata',
+        kind: 'bgm',
+        title: '달빛 소나타',
+        subtitle: '1악장 Adagio',
+        blobHash: uploadedAudio.hash,
+        mime: 'audio/mpeg',
+        loop: true,
+      },
+    ],
+    themes: {
+      night: {
+        label: '심야 테마',
+        trackIds: ['moon-sonata'],
+        crossfadeMs: 600,
+      },
+    },
+  };
+  work.views = [
+    {
+      tag: 'status-card',
+      title: '수사 상태창',
+      placement: 'block',
+      props: [
+        { name: 'title', type: 'string', default: '현황', translatable: true },
+        { name: 'location', type: 'string', default: '저택', translatable: true },
+        { name: 'hp', type: 'number', default: '100' },
+      ],
+      slots: [{ name: 'default', translatable: true }],
+      htmlTemplate: `<div class="hud-box">
+        <strong class="hud-title">{{title}}</strong>
+        <span class="hud-loc">{{location}} / HP {{hp}}</span>
+        <span class="hud-tension" data-testid="hud-tension">긴장도: {{state.tension}}</span>
+        <p class="hud-slot">{{slot}}</p>
+        <button type="button" data-ui-inc-state="tension:1">긴장도 +1</button>
+      </div>`,
+      css: `.hud-box { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--_cv-border); background: var(--_cv-surface); display: grid; gap: 6px; }`,
+      includeInPrompt: true,
+    },
+  ];
+
+  const createdBot = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: workTitle,
+    description: 'Shadow DOM 뷰 + BGM + 0토큰 액션 검증',
+    work,
+  });
+
+  const runRequests: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && /\/api\/chats\/[^/]+\/runs$/u.test(req.url())) {
+      runRequests.push(req.url());
+    }
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 860 });
+  await page.goto('/');
+  const form = await openWorkNewStory(page, workTitle);
+  await form.getByRole('button', { name: '채팅 만들기', exact: true }).click();
+
+  // Audio player dock & Shadow DOM custom view mount cleanly
+  const audioDock = page.getByTestId('work-audio-dock');
+  await expect(audioDock).toBeVisible();
+  await expect(audioDock).toContainText('달빛 소나타');
+
+  const viewHost = page.locator('[data-custom-view="status-card"]').first();
+  await expect(viewHost).toBeVisible();
+  await expect(viewHost).toContainText('수사 현황');
+  await expect(viewHost).toContainText('만월 서재 / HP 92');
+  await expect(viewHost).toContainText('단서를 조사하세요.');
+
+  // Click 0-LLM state action button inside Shadow DOM twice -> live state updates with ZERO LLM runs!
+  const incBtn = viewHost.getByRole('button', { name: '긴장도 +1' });
+  await incBtn.click();
+  await expect(viewHost).toContainText('긴장도: 1');
+  await incBtn.click();
+  await expect(viewHost).toContainText('긴장도: 2');
+  expect(runRequests).toEqual([]);
+
+  // Studio '커스텀 뷰와 미디어' section renders cleanly on desktop & mobile without overflow
+  const libraryEditor = await openLibrary(page);
+  await libraryEditor.getByLabel('서재 검색', { exact: true }).fill(workTitle);
+  await libraryEditor.locator('.library-open-content', { hasText: workTitle }).first().click();
+  const studio = page.locator('.editor-studio');
+  await expect(studio).toBeVisible();
+  await studio.getByRole('tab', { name: '커스텀 뷰와 미디어' }).click();
+  await expect(studio.getByText('실시간 Shadow DOM 및 0토큰 액션 미리보기')).toBeVisible();
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await expect(studio.getByText('실시간 Shadow DOM 및 0토큰 액션 미리보기')).toBeVisible();
+  const hasOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+  );
+  expect(hasOverflow).toBe(false);
+  void createdBot;
+});

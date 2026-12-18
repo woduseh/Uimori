@@ -292,7 +292,7 @@ function extractHistoryOutfits(
 ): Map<string, string> {
   const outfits = new Map<string, string>();
   for (let i = texts.length - 1; i >= 0; i--) {
-    const tokens = extractNativeMediaTokens(texts[i]!);
+    const tokens = extractNativeMediaTokens(texts[i]!, { kinds: ['image'] });
     for (let j = tokens.length - 1; j >= 0; j--) {
       const resolved = resolveNativeVisualCue(catalog, tokens[j]!.alias);
       if (!resolved) continue;
@@ -486,7 +486,7 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
 
   // 3e. Self-text outfit hint (e.g. authored opening with {{img::Hinano_Sleep_curious}} and no preset)
   if (selfTextOutfitHint && !preset) {
-    const selfTokens = extractNativeMediaTokens(selfTextOutfitHint);
+    const selfTokens = extractNativeMediaTokens(selfTextOutfitHint, { kinds: ['image'] });
     for (const token of selfTokens) {
       const resolved = resolveNativeVisualCue(catalog, token.alias);
       if (!resolved || !isStandingItem(resolved.item)) continue;
@@ -1112,7 +1112,7 @@ export function compileSceneVisualState(input: CompileSceneVisualStateInput): Sc
   }
   const initialOutfitByEntity: Record<string, string> = { ...runningOutfits };
 
-  const tokens = extractNativeMediaTokens(text);
+  const tokens = extractNativeMediaTokens(text, { kinds: ['image'] });
   const beats: SceneVisualBeat[] = [];
   for (const token of tokens) {
     const resolved = resolveNativeVisualCue(catalog, token.alias, {

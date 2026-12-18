@@ -39,6 +39,12 @@ export const libraryEndpoints = {
     path: '/package-image-blobs',
     bodyLimit: PACKAGE_IMAGE_UPLOAD_MAX_BYTES,
   }),
+  uploadPackageMedia: defineEndpoint<typeof operations.uploadPackageMedia>()({
+    operation: 'library.uploadPackageMedia',
+    method: 'POST',
+    path: '/package-media-blobs',
+    bodyLimit: 72 * 1024 * 1024,
+  }),
   readLibrary: defineEndpoint<typeof operations.readLibrary>()({
     operation: 'library.readLibrary',
     method: 'GET',

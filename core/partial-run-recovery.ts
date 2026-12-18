@@ -23,6 +23,21 @@ export function sanitizePartialStoryText(raw: string): string {
   if (lastUimoriUi >= 0 && text.toLowerCase().indexOf('</uimori-ui>', lastUimoriUi) < 0) {
     text = text.slice(0, lastUimoriUi);
   }
+  const openCustomViewMatch = /<ui:([a-z][a-z0-9-]{0,31})\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu;
+  let lastUnclosedViewIdx = -1;
+  for (let m = openCustomViewMatch.exec(text); m; m = openCustomViewMatch.exec(text)) {
+    if (m[0].endsWith('/>')) continue;
+    const tag = m[1]!.toLowerCase();
+    const closeRe = new RegExp(`</ui:${tag}\\s*>`, 'iu');
+    if (!closeRe.test(text.slice(m.index + m[0].length))) {
+      lastUnclosedViewIdx = m.index;
+      break;
+    }
+  }
+  if (lastUnclosedViewIdx >= 0) {
+    text = text.slice(0, lastUnclosedViewIdx);
+  }
+  text = text.replace(/<ui:[a-z0-9-]*(?:[^>"']|"[^"]*"|'[^']*')*(?:["'][^"']*)?$/iu, '');
   text = text.replace(TRAILING_INCOMPLETE_STORY_UI_FENCE, '');
   text = stripIncompleteMarkupTail(text);
   return text.trimEnd();

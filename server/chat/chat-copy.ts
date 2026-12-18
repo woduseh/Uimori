@@ -43,6 +43,7 @@ import {
 } from '../../core/narrative-visibility.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { sceneInContext } from '../../core/scene-context.js';
+import { WORK_STATE_MAX_JSON_BYTES, WORK_STATE_MAX_KEYS } from '../../core/work-state-actions.js';
 import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { exportChatTranscript, importChatTranscript } from './chat-transcript.js';
@@ -246,6 +247,8 @@ export function checkedCopyProfile(value: unknown) {
   return profile;
 }
 
+const FORBIDDEN_WORK_STATE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function validatePortableWorkState(value: unknown): Record<string, unknown> | undefined {
   if (value === undefined) return undefined;
   const checkJson = (node: unknown, depth: number): boolean => {
@@ -254,13 +257,24 @@ export function validatePortableWorkState(value: unknown): Record<string, unknow
     if (typeof node === 'number') return Number.isFinite(node);
     if (Array.isArray(node)) return node.every((item) => checkJson(item, depth + 1));
     if (typeof node === 'object') {
-      return Object.values(node as Record<string, unknown>).every((item) =>
-        checkJson(item, depth + 1)
-      );
+      const proto = Object.getPrototypeOf(node);
+      if (proto !== Object.prototype && proto !== null) return false;
+      for (const key of Object.getOwnPropertyNames(node)) {
+        if (FORBIDDEN_WORK_STATE_KEYS.has(key)) return false;
+        if (!checkJson((node as Record<string, unknown>)[key], depth + 1)) return false;
+      }
+      return true;
     }
     return false;
   };
   if (!value || typeof value !== 'object' || Array.isArray(value) || !checkJson(value, 0)) {
+    throw new AppError(400, 'CHAT_BACKUP_INVALID');
+  }
+  const topKeys = Object.keys(value as Record<string, unknown>);
+  if (
+    topKeys.length > WORK_STATE_MAX_KEYS ||
+    Buffer.byteLength(JSON.stringify(value), 'utf8') > WORK_STATE_MAX_JSON_BYTES
+  ) {
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
   }
   return structuredClone(value as Record<string, unknown>);

@@ -9,6 +9,7 @@ import type { Store } from '../../server/store.js';
 import { captureChatCopy } from '../../server/chat/chat-copy.js';
 import { captureResourceBundle } from '../../server/library/resource-bundle.js';
 import { readImage } from '../../server/illustration/image-storage.js';
+import { readMediaBlob } from '../../server/library/package-media.js';
 
 function encodedImage(db: Store['db'], hash: string): NativeTransferImage {
   const image = readImage(db, hash);
@@ -41,10 +42,18 @@ export function legacyResourceBundleFixture(
   store: Store,
   items: { kind: 'content' | 'prompt-preset'; id: string }[]
 ): NativeTransferFile {
-  const metadata = captureResourceBundle(store, items, 'preserve');
+  const { media: rawMedia, ...metadata } = captureResourceBundle(store, items, 'preserve');
   return {
     ...metadata,
     images: metadata.images.map((image) => encodedImage(store.db, image.hash)),
+    ...(rawMedia
+      ? {
+          media: rawMedia.map((m) => ({
+            ...m,
+            base64: readMediaBlob(store.db, m.hash).bytes.toString('base64'),
+          })),
+        }
+      : {}),
   };
 }
 

@@ -1,3 +1,7 @@
+import {
+  validateWorkStateMutationOps,
+  type WorkStateMutationOp,
+} from '../../../core/work-state-actions.js';
 import { record, type StoryUiMessage } from './story-ui-scan.js';
 
 export const STORY_UI_RESERVED_EVENT_PREFIX = 'uimori.';
@@ -7,7 +11,8 @@ export const STORY_UI_PREFILL_MAX_CHARS = 2_000;
 
 export type StoryUiHostAction =
   | { kind: 'prefillComposer'; text: string }
-  | { kind: 'openPanel'; panel: StoryUiHostPanel };
+  | { kind: 'openPanel'; panel: StoryUiHostPanel }
+  | { kind: 'state'; operations: WorkStateMutationOp[] };
 
 export function isReservedStoryUiEventName(name: string): boolean {
   return name.startsWith(STORY_UI_RESERVED_EVENT_PREFIX);
@@ -43,7 +48,22 @@ export function parseStaticStoryUiHostAction(
     return { kind: 'openPanel', panel: expected.panel as StoryUiHostPanel };
   }
 
-  // All other uimori.* names (setControl, eval, fetch, openUrl, etc.) are rejected in v1.
+  if (eventName === 'uimori.state') {
+    const rawOps = Array.isArray(expected.operations)
+      ? expected.operations
+      : 'type' in expected
+        ? [expected]
+        : null;
+    if (!rawOps) return null;
+    try {
+      const operations = validateWorkStateMutationOps(rawOps);
+      return { kind: 'state', operations };
+    } catch {
+      return null;
+    }
+  }
+
+  // All other uimori.* names (eval, fetch, openUrl, etc.) are rejected.
   return null;
 }
 
@@ -92,6 +112,22 @@ export function resolveVerifiedStoryUiHostAction(
       runtimeContext.panel === parsed.panel
     )
       return parsed;
+    if (parsed.kind === 'state') {
+      const runtimeRawOps = Array.isArray(runtimeContext.operations)
+        ? runtimeContext.operations
+        : 'type' in runtimeContext
+          ? [runtimeContext]
+          : null;
+      if (!runtimeRawOps) continue;
+      try {
+        const runtimeOps = validateWorkStateMutationOps(runtimeRawOps);
+        if (JSON.stringify(runtimeOps) === JSON.stringify(parsed.operations)) {
+          return parsed;
+        }
+      } catch {
+        continue;
+      }
+    }
   }
   return null;
 }
