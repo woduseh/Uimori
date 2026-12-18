@@ -362,6 +362,8 @@ export const appErrorMessages = {
   WORK_CONTROLS_RUN_ACTIVE:
     '응답 생성 중에는 작품 설정을 바꿀 수 없어요. 작성 중인 내용은 그대로 유지돼요.',
   WORK_CONTROLS_UNAVAILABLE: '이 채팅에는 작품 설정이 없어요.',
+  NATIVE_WORK_REQUIRED: '네이티브 작품에서만 사용할 수 있는 기능이에요.',
+  NATIVE_WORK_SCRIPTS_REQUIRED: '이 네이티브 작품에는 실행할 스크립트가 없어요.',
 } satisfies Record<AppErrorCode, ErrorMessageEntry>;
 
 const themeFields: Record<string, string> = {

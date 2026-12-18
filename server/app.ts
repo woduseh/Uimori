@@ -152,7 +152,7 @@ export type AppOptions = {
 };
 export type App = FastifyInstance & { store: Store; controls: Controls };
 const DOCUMENT_CONTENT_SECURITY_POLICY =
-  "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+  "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 export async function createApp(options: AppOptions): Promise<App> {
   const network = networkPolicy(options);
@@ -632,7 +632,11 @@ export async function createApp(options: AppOptions): Promise<App> {
     authenticated: session.authenticated,
   });
   storyRoutes(app, store);
-  workStateActionRoutes(app, store, publish);
+  workStateActionRoutes(app, store, publish, {
+    queue: runtime,
+    resolveCredential,
+    executeCodex,
+  });
   narrativeLedgerRoutes(app, store, publish, narrativeExtractor);
   sceneDeletionRoutes(app, store, (chatId) => {
     titles.cancel(chatId);

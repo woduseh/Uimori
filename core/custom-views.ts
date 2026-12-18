@@ -6,8 +6,27 @@ import {
 } from './package-media.js';
 import { ValidationError } from './validation-error.js';
 
-export const CUSTOM_VIEW_PLACEMENTS = ['block', 'inline', 'pin', 'overlay'] as const;
+export const CUSTOM_VIEW_PLACEMENTS = ['block', 'inline', 'pin', 'overlay', 'dock'] as const;
 export type CustomViewPlacement = (typeof CUSTOM_VIEW_PLACEMENTS)[number];
+
+export const CUSTOM_VIEW_RENDER_MODES = ['template', 'script'] as const;
+export type CustomViewRenderMode = (typeof CUSTOM_VIEW_RENDER_MODES)[number];
+
+export const CUSTOM_VIEW_DOCK_PRESENTATIONS = ['drawer', 'popover', 'modal'] as const;
+export type CustomViewDockPresentation = (typeof CUSTOM_VIEW_DOCK_PRESENTATIONS)[number];
+
+export const CUSTOM_VIEW_DOCK_POSITIONS = ['bottom-right', 'bottom-left', 'top-right'] as const;
+export type CustomViewDockPosition = (typeof CUSTOM_VIEW_DOCK_POSITIONS)[number];
+
+export type NativeCustomViewDockConfig = {
+  label?: string;
+  icon?: string;
+  badgeStateKey?: string;
+  presentation?: CustomViewDockPresentation;
+  position?: CustomViewDockPosition;
+  order?: number;
+  defaultOpen?: boolean;
+};
 
 export const CUSTOM_VIEW_PROP_TYPES = ['string', 'number', 'boolean', 'enum'] as const;
 export type CustomViewPropType = (typeof CUSTOM_VIEW_PROP_TYPES)[number];
@@ -44,6 +63,8 @@ export type NativeCustomViewDefinition = {
   description?: string;
   placement?: CustomViewPlacement;
   pinSlot?: string;
+  dock?: NativeCustomViewDockConfig;
+  renderMode?: CustomViewRenderMode;
   props?: NativeCustomViewProp[];
   slots?: NativeCustomViewSlot[];
   htmlTemplate: string;
@@ -85,6 +106,8 @@ export function validateNativeCustomViews(value: unknown): NativeCustomViewDefin
       'description',
       'placement',
       'pinSlot',
+      'dock',
+      'renderMode',
       'props',
       'slots',
       'htmlTemplate',
@@ -130,6 +153,95 @@ export function validateNativeCustomViews(value: unknown): NativeCustomViewDefin
         failView('NATIVE_WORK_VIEW_PIN_SLOT');
       }
       view.pinSlot = raw.pinSlot.trim();
+    }
+    if (raw.dock !== undefined) {
+      if (
+        !raw.dock ||
+        typeof raw.dock !== 'object' ||
+        Array.isArray(raw.dock) ||
+        ![Object.prototype, null].includes(Object.getPrototypeOf(raw.dock))
+      ) {
+        failView('NATIVE_WORK_VIEW_DOCK');
+      }
+      const d = raw.dock as Record<string, unknown>;
+      const dockAllowed = [
+        'label',
+        'icon',
+        'badgeStateKey',
+        'presentation',
+        'position',
+        'order',
+        'defaultOpen',
+      ];
+      if (Reflect.ownKeys(d).some((k) => typeof k !== 'string' || !dockAllowed.includes(k))) {
+        failView('NATIVE_WORK_VIEW_DOCK_FIELDS');
+      }
+      const dock: NativeCustomViewDockConfig = {};
+      if (d.label !== undefined) {
+        if (typeof d.label !== 'string' || !d.label.trim() || d.label.trim().length > 60) {
+          failView('NATIVE_WORK_VIEW_DOCK_LABEL');
+        }
+        dock.label = d.label.trim();
+      }
+      if (d.icon !== undefined) {
+        if (typeof d.icon !== 'string' || d.icon.trim().length > 16) {
+          failView('NATIVE_WORK_VIEW_DOCK_ICON');
+        }
+        if (d.icon.trim()) dock.icon = d.icon.trim();
+      }
+      if (d.badgeStateKey !== undefined) {
+        if (
+          typeof d.badgeStateKey !== 'string' ||
+          !/^[A-Za-z0-9_.-]{1,64}$/u.test(d.badgeStateKey.trim()) ||
+          FORBIDDEN_NAMES.has(d.badgeStateKey.trim())
+        ) {
+          failView('NATIVE_WORK_VIEW_DOCK_BADGE_KEY');
+        }
+        dock.badgeStateKey = d.badgeStateKey.trim();
+      }
+      if (d.presentation !== undefined) {
+        if (
+          typeof d.presentation !== 'string' ||
+          !(CUSTOM_VIEW_DOCK_PRESENTATIONS as readonly string[]).includes(d.presentation)
+        ) {
+          failView('NATIVE_WORK_VIEW_DOCK_PRESENTATION');
+        }
+        dock.presentation = d.presentation as CustomViewDockPresentation;
+      }
+      if (d.position !== undefined) {
+        if (
+          typeof d.position !== 'string' ||
+          !(CUSTOM_VIEW_DOCK_POSITIONS as readonly string[]).includes(d.position)
+        ) {
+          failView('NATIVE_WORK_VIEW_DOCK_POSITION');
+        }
+        dock.position = d.position as CustomViewDockPosition;
+      }
+      if (d.order !== undefined) {
+        if (
+          typeof d.order !== 'number' ||
+          !Number.isSafeInteger(d.order) ||
+          d.order < -100 ||
+          d.order > 100
+        ) {
+          failView('NATIVE_WORK_VIEW_DOCK_ORDER');
+        }
+        dock.order = d.order;
+      }
+      if (d.defaultOpen !== undefined) {
+        if (typeof d.defaultOpen !== 'boolean') failView('NATIVE_WORK_VIEW_DOCK_DEFAULT_OPEN');
+        dock.defaultOpen = d.defaultOpen;
+      }
+      if (Object.keys(dock).length > 0) view.dock = dock;
+    }
+    if (raw.renderMode !== undefined) {
+      if (
+        typeof raw.renderMode !== 'string' ||
+        !(CUSTOM_VIEW_RENDER_MODES as readonly string[]).includes(raw.renderMode)
+      ) {
+        failView('NATIVE_WORK_VIEW_RENDER_MODE');
+      }
+      view.renderMode = raw.renderMode as CustomViewRenderMode;
     }
     if (raw.props !== undefined) {
       if (!Array.isArray(raw.props) || raw.props.length > CUSTOM_VIEW_MAX_PROPS) {
@@ -246,14 +358,18 @@ export function validateNativeCustomViews(value: unknown): NativeCustomViewDefin
       }
       if (slots.length > 0) view.slots = slots;
     }
-    if (
+    const isScriptRendered = view.renderMode === 'script';
+    if (raw.htmlTemplate === undefined && isScriptRendered) {
+      view.htmlTemplate = '';
+    } else if (
       typeof raw.htmlTemplate !== 'string' ||
-      !raw.htmlTemplate.trim() ||
+      (!isScriptRendered && !raw.htmlTemplate.trim()) ||
       raw.htmlTemplate.length > CUSTOM_VIEW_MAX_TEMPLATE_CHARS
     ) {
       failView('NATIVE_WORK_VIEW_TEMPLATE');
+    } else {
+      view.htmlTemplate = raw.htmlTemplate;
     }
-    view.htmlTemplate = raw.htmlTemplate;
     if (raw.css !== undefined) {
       if (typeof raw.css !== 'string' || raw.css.length > CUSTOM_VIEW_MAX_CSS_CHARS) {
         failView('NATIVE_WORK_VIEW_CSS');
@@ -694,6 +810,8 @@ export const ALLOWED_CUSTOM_VIEW_TAGS: ReadonlySet<string> = new Set([
   'polygon',
   'text',
   'tspan',
+  'textpath',
+  'marker',
   'lineargradient',
   'radialgradient',
   'stop',
@@ -707,10 +825,21 @@ export const ALLOWED_CUSTOM_VIEW_TAGS: ReadonlySet<string> = new Set([
   'fecolormatrix',
   'fecomponenttransfer',
   'fecomposite',
+  'feconvolvematrix',
+  'fediffuselighting',
+  'fedistantlight',
   'feflood',
+  'fefunca',
+  'fefuncb',
+  'fefuncg',
+  'fefuncr',
   'femerge',
   'femergenode',
   'femorphology',
+  'fepointlight',
+  'fespecularlighting',
+  'fespotlight',
+  'fetile',
   'feturbulence',
   'fedisplacementmap',
   'fedropshadow',
@@ -807,6 +936,40 @@ function decodeHtmlReferences(raw: string): string {
           return m;
       }
     });
+}
+
+export const SVG_URL_REF_ATTRS: ReadonlySet<string> = new Set([
+  'fill',
+  'stroke',
+  'clip-path',
+  'mask',
+  'filter',
+  'marker-start',
+  'marker-mid',
+  'marker-end',
+]);
+
+/**
+ * Sanitizes SVG paint / reference attributes (`fill`, `stroke`, `clip-path`, `mask`, `filter`, `marker-*`)
+ * so `url(#id)` fragment references work safely while external/data/javascript URLs are stripped.
+ */
+export function sanitizeSvgReferenceAttr(rawVal: string): string | null {
+  const cleaned = rawVal.replaceAll('\0', '').trim();
+  if (!cleaned) return null;
+  if (/(?:javascript|vbscript|expression)\s*[:(]/iu.test(cleaned)) {
+    return null;
+  }
+  if (!/url\s*\(/iu.test(cleaned)) {
+    return cleaned;
+  }
+  const m =
+    /^url\(\s*['"]?(#[A-Za-z_][A-Za-z0-9_.-]*)['"]?\s*\)(?:\s+([#A-Za-z0-9_.,%\s-]+))?$/iu.exec(
+      cleaned
+    );
+  if (!m) return null;
+  const fragment = m[1]!;
+  const fallback = m[2]?.trim();
+  return fallback ? `url(${fragment}) ${fallback}` : `url(${fragment})`;
 }
 
 export function isSafeCustomViewUrl(
@@ -1048,6 +1211,14 @@ export function sanitizeCustomViewHtml(rawHtml: string, options?: SanitizeWorkCs
         }
         continue;
       }
+      if (SVG_URL_REF_ATTRS.has(lowerName) && decodedVal !== null) {
+        const cleanRef = sanitizeSvgReferenceAttr(decodedVal);
+        if (cleanRef) {
+          seenAttrs.add(lowerName);
+          safeAttrs.push(`${attr.name}="${escapeHtmlText(cleanRef)}"`);
+        }
+        continue;
+      }
       seenAttrs.add(lowerName);
       if (decodedVal === null) {
         safeAttrs.push(attr.name);
@@ -1065,11 +1236,36 @@ export function sanitizeCustomViewHtml(rawHtml: string, options?: SanitizeWorkCs
   return out.join('');
 }
 
+export type CustomViewMetaOpeningSummary = {
+  id: string;
+  title: string;
+  routeId?: string;
+  language?: string;
+  group?: string;
+  summary?: string;
+  tags?: string[];
+  recommended?: boolean;
+  coverUrl?: string;
+};
+
+export type CustomViewMetaContext = {
+  canChangeOpening?: boolean;
+  openingId?: string | null;
+  openingTitle?: string | null;
+  userName?: string;
+  sceneCount?: number;
+  turnNumber?: number;
+  bgm?: string | null;
+  openings?: readonly CustomViewMetaOpeningSummary[];
+};
+
 export type CustomViewRenderContext = {
   workControls?: Readonly<Record<string, unknown>> | null;
   workState?: Readonly<Record<string, unknown>> | null;
   imageAliases?: Readonly<Record<string, string | null | undefined>>;
   disableBotAssets?: boolean;
+  meta?: CustomViewMetaContext;
+  extraVars?: Readonly<Record<string, unknown>>;
 };
 
 function renderSlotBody(text: string, markdown: boolean): string {
@@ -1090,92 +1286,238 @@ function renderSlotBody(text: string, markdown: boolean): string {
 }
 
 function safeOwnGet(obj: unknown, key: string): unknown {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined;
-  if (FORBIDDEN_NAMES.has(key) || !Object.hasOwn(obj, key)) return undefined;
+  if (!obj || typeof obj !== 'object') return undefined;
+  if (FORBIDDEN_NAMES.has(key)) return undefined;
+  if (Array.isArray(obj)) {
+    if (key === 'length') return obj.length;
+    if (/^(?:0|[1-9]\d*)$/u.test(key)) return obj[Number(key)];
+    return undefined;
+  }
+  if (!Object.hasOwn(obj, key)) return undefined;
   return (obj as Record<string, unknown>)[key];
 }
+
+function walkPath(root: unknown, rest: string): unknown {
+  if (!rest || FORBIDDEN_NAMES.has(rest)) return undefined;
+  const flatVal = safeOwnGet(root, rest);
+  if (flatVal !== undefined) return flatVal;
+  let cur: unknown = root;
+  for (const part of rest.split('.')) {
+    cur = safeOwnGet(cur, part);
+    if (cur === undefined) return undefined;
+  }
+  return cur;
+}
+
+type LoopScopeFrame = {
+  value: unknown;
+  index: number;
+  length: number;
+  key?: string;
+};
 
 function lookupTemplatePath(
   pathExpr: string,
   props: Readonly<Record<string, string>>,
   slots: Readonly<Record<string, string>>,
   ctx: CustomViewRenderContext,
-  loopItem?: { value: unknown; index: number }
+  loopStack: readonly LoopScopeFrame[]
 ): unknown {
-  const trimmed = pathExpr.trim();
+  let trimmed = pathExpr.trim();
   if (!trimmed || FORBIDDEN_NAMES.has(trimmed)) return undefined;
+
+  let stackIdx = loopStack.length - 1;
+  while (trimmed.startsWith('../') && stackIdx >= 0) {
+    trimmed = trimmed.slice(3);
+    stackIdx--;
+  }
+  const loopItem = stackIdx >= 0 ? loopStack[stackIdx] : undefined;
+
   if (trimmed === '@index' && loopItem) return loopItem.index;
   if (trimmed === '@number' && loopItem) return loopItem.index + 1;
+  if (trimmed === '@first' && loopItem) return loopItem.index === 0;
+  if (trimmed === '@last' && loopItem) return loopItem.index === loopItem.length - 1;
+  if (trimmed === '@key' && loopItem) return loopItem.key ?? loopItem.index;
   if (trimmed === 'this' && loopItem) return loopItem.value;
   if (trimmed.startsWith('this.') && loopItem) {
-    const rest = trimmed.slice(5);
-    const flatVal = safeOwnGet(loopItem.value, rest);
-    if (flatVal !== undefined) return flatVal;
-    let cur: unknown = loopItem.value;
-    for (const part of rest.split('.')) {
-      cur = safeOwnGet(cur, part);
-      if (cur === undefined) return undefined;
-    }
-    return cur;
+    return walkPath(loopItem.value, trimmed.slice(5));
+  }
+  if (trimmed === 'user') {
+    if (ctx.extraVars && Object.hasOwn(ctx.extraVars, 'user')) return ctx.extraVars.user;
+    return ctx.meta?.userName ?? 'User';
+  }
+  if (trimmed.startsWith('meta.')) {
+    return walkPath(ctx.meta, trimmed.slice(5));
+  }
+  if (trimmed === 'meta') {
+    return ctx.meta;
   }
   if (trimmed.startsWith('state.')) {
-    const rest = trimmed.slice(6);
-    if (!rest || FORBIDDEN_NAMES.has(rest)) return undefined;
-    const ws = ctx.workState;
-    // Prefer exact flat key (e.g. `data-ui-set-state="player.hp:77"` -> `workState["player.hp"]`) before nested object path.
-    if (ws && Object.hasOwn(ws, rest)) {
-      return ws[rest];
-    }
-    let cur: unknown = ws;
-    for (const part of rest.split('.')) {
-      cur = safeOwnGet(cur, part);
-      if (cur === undefined) return undefined;
-    }
-    return cur;
+    return walkPath(ctx.workState, trimmed.slice(6));
   }
   if (trimmed.startsWith('controls.')) {
-    const key = trimmed.slice(9);
-    const val = safeOwnGet(ctx.workControls, key);
+    const rest = trimmed.slice(9);
+    const val = walkPath(ctx.workControls, rest);
     if (val && typeof val === 'object' && !Array.isArray(val) && Object.hasOwn(val, 'customText')) {
       return String((val as { customText: unknown }).customText ?? '');
     }
     return val;
+  }
+  if (trimmed.startsWith('props.')) {
+    return safeOwnGet(props, trimmed.slice(6));
   }
   if (trimmed === 'slot') return Object.hasOwn(slots, 'default') ? slots.default : '';
   if (trimmed.startsWith('slot:') || trimmed.startsWith('slot.')) {
     const slotKey = trimmed.slice(5);
     return !FORBIDDEN_NAMES.has(slotKey) && Object.hasOwn(slots, slotKey) ? slots[slotKey] : '';
   }
+  if (
+    loopItem &&
+    loopItem.value &&
+    typeof loopItem.value === 'object' &&
+    !Array.isArray(loopItem.value)
+  ) {
+    const fromLoop = walkPath(loopItem.value, trimmed);
+    if (fromLoop !== undefined) return fromLoop;
+  }
+  if (ctx.extraVars) {
+    const fromExtra = walkPath(ctx.extraVars, trimmed);
+    if (fromExtra !== undefined) return fromExtra;
+  }
   if (Object.hasOwn(props, trimmed)) return props[trimmed];
-  if (ctx.workState && Object.hasOwn(ctx.workState, trimmed)) return ctx.workState[trimmed];
-  if (ctx.workControls && Object.hasOwn(ctx.workControls, trimmed))
-    return ctx.workControls[trimmed];
+  if (ctx.workState) {
+    const fromState = walkPath(ctx.workState, trimmed);
+    if (fromState !== undefined) return fromState;
+  }
+  if (ctx.workControls) {
+    const fromCtrl = walkPath(ctx.workControls, trimmed);
+    if (fromCtrl !== undefined) {
+      if (
+        fromCtrl &&
+        typeof fromCtrl === 'object' &&
+        !Array.isArray(fromCtrl) &&
+        Object.hasOwn(fromCtrl, 'customText')
+      ) {
+        return String((fromCtrl as { customText: unknown }).customText ?? '');
+      }
+      return fromCtrl;
+    }
+  }
   return undefined;
 }
 
-function evalCondition(
-  expr: string,
-  props: Readonly<Record<string, string>>,
-  slots: Readonly<Record<string, string>>,
-  ctx: CustomViewRenderContext,
-  loopItem?: { value: unknown; index: number }
-): boolean {
-  const eqMatch = /^(.+?)\s*(==|!=)\s*(?:"([^"]*)"|'([^']*)'|(\S+))$/u.exec(expr.trim());
-  if (eqMatch) {
-    const lhs = lookupTemplatePath(eqMatch[1]!, props, slots, ctx, loopItem);
-    const rhsRaw = eqMatch[3] ?? eqMatch[4] ?? eqMatch[5] ?? '';
-    const lhsStr = lhs === undefined || lhs === null ? '' : String(lhs);
-    const equal = lhsStr === rhsRaw;
-    return eqMatch[2] === '==' ? equal : !equal;
+type ExprToken =
+  | { kind: 'op'; value: string }
+  | { kind: 'paren'; value: '(' | ')' }
+  | { kind: 'string'; value: string }
+  | { kind: 'number'; value: number }
+  | { kind: 'bool'; value: boolean }
+  | { kind: 'null' }
+  | { kind: 'path'; value: string };
+
+function tokenizeConditionExpr(expr: string): ExprToken[] {
+  const tokens: ExprToken[] = [];
+  let i = 0;
+  const len = expr.length;
+  while (i < len) {
+    const ch = expr[i]!;
+    if (/\s/u.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === '(' || ch === ')') {
+      tokens.push({ kind: 'paren', value: ch });
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const q = ch;
+      i++;
+      let buf = '';
+      while (i < len && expr[i] !== q) {
+        if (expr[i] === '\\' && i + 1 < len) {
+          buf += expr[i + 1];
+          i += 2;
+        } else {
+          buf += expr[i];
+          i++;
+        }
+      }
+      if (i < len && expr[i] === q) i++;
+      tokens.push({ kind: 'string', value: buf });
+      continue;
+    }
+    const three = expr.slice(i, i + 3);
+    if (three === '===' || three === '!==') {
+      tokens.push({ kind: 'op', value: three });
+      i += 3;
+      continue;
+    }
+    const two = expr.slice(i, i + 2);
+    if (
+      two === '&&' ||
+      two === '||' ||
+      two === '==' ||
+      two === '!=' ||
+      two === '>=' ||
+      two === '<='
+    ) {
+      tokens.push({ kind: 'op', value: two });
+      i += 2;
+      continue;
+    }
+    if (ch === '!' || ch === '>' || ch === '<') {
+      tokens.push({ kind: 'op', value: ch });
+      i++;
+      continue;
+    }
+    // Number literal (signed only if not following a value token)
+    const prev = tokens.at(-1);
+    const expectsValue =
+      !prev || prev.kind === 'op' || (prev.kind === 'paren' && prev.value === '(');
+    if (
+      /[0-9]/u.test(ch) ||
+      (ch === '-' && expectsValue && i + 1 < len && /[0-9]/u.test(expr[i + 1]!))
+    ) {
+      const start = i;
+      if (ch === '-') i++;
+      while (i < len && /[0-9.]/u.test(expr[i]!)) i++;
+      const num = Number(expr.slice(start, i));
+      if (Number.isFinite(num)) {
+        tokens.push({ kind: 'number', value: num });
+        continue;
+      }
+      i = start;
+    }
+    const start = i;
+    while (i < len && !/[\s()!&|=<>'"]/u.test(expr[i]!)) i++;
+    const word = expr.slice(start, i);
+    if (!word) {
+      i++;
+      continue;
+    }
+    if (word === 'true') tokens.push({ kind: 'bool', value: true });
+    else if (word === 'false') tokens.push({ kind: 'bool', value: false });
+    else if (word === 'null') tokens.push({ kind: 'null' });
+    else if (word === 'and') tokens.push({ kind: 'op', value: '&&' });
+    else if (word === 'or') tokens.push({ kind: 'op', value: '||' });
+    else if (word === 'not') tokens.push({ kind: 'op', value: '!' });
+    else if (word === 'contains' || word === 'in') tokens.push({ kind: 'op', value: word });
+    else tokens.push({ kind: 'path', value: word });
   }
-  const val = lookupTemplatePath(expr, props, slots, ctx, loopItem);
+  return tokens;
+}
+
+function isTemplateTruthy(val: unknown): boolean {
   if (
     val === undefined ||
     val === null ||
     val === false ||
     val === '' ||
     val === 'false' ||
-    val === '0'
+    val === '0' ||
+    val === 0 ||
+    (typeof val === 'number' && Number.isNaN(val))
   ) {
     return false;
   }
@@ -1183,114 +1525,487 @@ function evalCondition(
   return true;
 }
 
-function expandTemplateSegment(
-  template: string,
-  view: NativeCustomViewDefinition,
+function toFiniteNumber(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string' && val.trim() !== '') {
+    const n = Number(val.trim());
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+function compareValues(lhs: unknown, op: string, rhs: unknown): boolean {
+  if (op === 'contains') {
+    if (Array.isArray(lhs)) {
+      const needle = rhs === undefined || rhs === null ? '' : String(rhs);
+      return lhs.some((item) => item === rhs || String(item) === needle);
+    }
+    if (typeof lhs === 'string') {
+      return lhs.includes(rhs === undefined || rhs === null ? '' : String(rhs));
+    }
+    return false;
+  }
+  if (op === 'in') {
+    return compareValues(rhs, 'contains', lhs);
+  }
+  if (op === '===' || op === '!==') {
+    const eq = lhs === rhs;
+    return op === '===' ? eq : !eq;
+  }
+  if (op === '==' || op === '!=') {
+    const lhsNorm = lhs === undefined || lhs === null ? '' : String(lhs);
+    const rhsNorm = rhs === undefined || rhs === null ? '' : String(rhs);
+    const eq = lhs === rhs || lhsNorm === rhsNorm;
+    return op === '==' ? eq : !eq;
+  }
+  const ln = toFiniteNumber(lhs);
+  const rn = toFiniteNumber(rhs);
+  if (ln !== null && rn !== null) {
+    if (op === '>') return ln > rn;
+    if (op === '>=') return ln >= rn;
+    if (op === '<') return ln < rn;
+    if (op === '<=') return ln <= rn;
+  }
+  const ls = lhs === undefined || lhs === null ? '' : String(lhs);
+  const rs = rhs === undefined || rhs === null ? '' : String(rhs);
+  if (op === '>') return ls > rs;
+  if (op === '>=') return ls >= rs;
+  if (op === '<') return ls < rs;
+  if (op === '<=') return ls <= rs;
+  return false;
+}
+
+export function evalTemplateCondition(
+  expr: string,
   props: Readonly<Record<string, string>>,
   slots: Readonly<Record<string, string>>,
   ctx: CustomViewRenderContext,
-  loopItem?: { value: unknown; index: number },
-  depth = 0
-): string {
-  if (depth > 8) return '';
-  let out = template;
+  loopStack: readonly LoopScopeFrame[] = []
+): boolean {
+  const tokens = tokenizeConditionExpr(expr);
+  if (tokens.length === 0) return false;
+  let pos = 0;
 
-  // 1) {{#each expr}}...{{/each}}
-  out = out.replace(
-    /\{\{#each\s+([^{}]+?)\}\}([\s\S]*?)\{\{\/each\}\}/gu,
-    (_full, listExpr: string, inner: string) => {
-      const raw = lookupTemplatePath(listExpr, props, slots, ctx, loopItem);
-      let list: unknown[] = [];
-      if (Array.isArray(raw)) {
-        list = raw.slice(0, 100);
-      } else if (typeof raw === 'string' && raw.trim()) {
-        const trimmed = raw.trim();
-        if (trimmed.startsWith('[')) {
-          try {
-            const parsed = JSON.parse(trimmed) as unknown;
-            if (Array.isArray(parsed)) list = parsed.slice(0, 100);
-          } catch {}
-        }
-        if (list.length === 0) {
-          list = trimmed
-            .split(trimmed.includes('|') ? '|' : ',')
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .slice(0, 100);
+  const peek = () => tokens[pos];
+  const consume = () => tokens[pos++];
+
+  const parsePrimary = (): unknown => {
+    const tok = peek();
+    if (!tok) return undefined;
+    if (tok.kind === 'paren' && tok.value === '(') {
+      consume();
+      const val = parseOr();
+      if (peek()?.kind === 'paren' && (peek() as { value: string }).value === ')') consume();
+      return val;
+    }
+    if (tok.kind === 'op' && tok.value === '!') {
+      consume();
+      return !isTemplateTruthy(parsePrimary());
+    }
+    consume();
+    if (tok.kind === 'string' || tok.kind === 'number' || tok.kind === 'bool') return tok.value;
+    if (tok.kind === 'null') return null;
+    if (tok.kind === 'path') return lookupTemplatePath(tok.value, props, slots, ctx, loopStack);
+    return undefined;
+  };
+
+  const parseComparison = (): unknown => {
+    const lhs = parsePrimary();
+    const next = peek();
+    if (
+      next &&
+      next.kind === 'op' &&
+      ['==', '!=', '===', '!==', '>', '>=', '<', '<=', 'contains', 'in'].includes(next.value)
+    ) {
+      consume();
+      const rhs = parsePrimary();
+      return compareValues(lhs, next.value, rhs);
+    }
+    return lhs;
+  };
+
+  const parseAnd = (): unknown => {
+    let val = parseComparison();
+    while (peek()?.kind === 'op' && (peek() as { value: string }).value === '&&') {
+      consume();
+      const rhs = parseComparison();
+      val = isTemplateTruthy(val) && isTemplateTruthy(rhs);
+    }
+    return val;
+  };
+
+  const parseOr = (): unknown => {
+    let val = parseAnd();
+    while (peek()?.kind === 'op' && (peek() as { value: string }).value === '||') {
+      consume();
+      const rhs = parseAnd();
+      val = isTemplateTruthy(val) || isTemplateTruthy(rhs);
+    }
+    return val;
+  };
+
+  return isTemplateTruthy(parseOr());
+}
+
+type TemplateNode =
+  | { type: 'text'; value: string }
+  | { type: 'expr'; raw: string; triple: boolean; original: string }
+  | {
+      type: 'if';
+      negate: boolean;
+      branches: { cond: string; body: TemplateNode[] }[];
+      elseBody: TemplateNode[];
+    }
+  | {
+      type: 'each';
+      expr: string;
+      body: TemplateNode[];
+      elseBody: TemplateNode[];
+    };
+
+const TEMPLATE_MAX_DEPTH = 16;
+const TEMPLATE_MAX_EACH_ITEMS = 500;
+
+function parseTemplateAst(template: string, preserveMediaTokens: boolean): TemplateNode[] {
+  type Frame =
+    | { kind: 'root'; nodes: TemplateNode[] }
+    | {
+        kind: 'if';
+        negate: boolean;
+        branches: { cond: string; body: TemplateNode[] }[];
+        elseBody: TemplateNode[];
+        inElse: boolean;
+        current: TemplateNode[];
+      }
+    | {
+        kind: 'each';
+        expr: string;
+        body: TemplateNode[];
+        elseBody: TemplateNode[];
+        inElse: boolean;
+        current: TemplateNode[];
+      };
+
+  const root: Frame = { kind: 'root', nodes: [] };
+  const stack: Frame[] = [root];
+  const currentList = (): TemplateNode[] => {
+    const top = stack[stack.length - 1]!;
+    return top.kind === 'root' ? top.nodes : top.current;
+  };
+
+  const tokenRe = /\{\{\{([\s\S]*?)\}\}\}|\{\{([^{}]+?)\}\}/gu;
+  let cursor = 0;
+
+  for (let match = tokenRe.exec(template); match; match = tokenRe.exec(template)) {
+    if (match.index > cursor) {
+      currentList().push({ type: 'text', value: template.slice(cursor, match.index) });
+    }
+    cursor = match.index + match[0].length;
+    const isTriple = match[1] !== undefined;
+    const inner = (match[1] ?? match[2] ?? '').trim();
+
+    if (!isTriple && preserveMediaTokens && /^(?:img|bgm|sfx)::/iu.test(inner)) {
+      currentList().push({ type: 'text', value: match[0] });
+      continue;
+    }
+
+    if (!isTriple) {
+      const ifMatch = /^#(if|unless)\s+([\s\S]+)$/u.exec(inner);
+      if (ifMatch && stack.length <= TEMPLATE_MAX_DEPTH) {
+        const body: TemplateNode[] = [];
+        stack.push({
+          kind: 'if',
+          negate: ifMatch[1] === 'unless',
+          branches: [{ cond: ifMatch[2]!.trim(), body }],
+          elseBody: [],
+          inElse: false,
+          current: body,
+        });
+        continue;
+      }
+      const elseIfMatch = /^else\s+if\s+([\s\S]+)$/u.exec(inner);
+      if (elseIfMatch) {
+        const top = stack[stack.length - 1]!;
+        if (top.kind === 'if' && !top.negate && !top.inElse) {
+          const body: TemplateNode[] = [];
+          top.branches.push({ cond: elseIfMatch[1]!.trim(), body });
+          top.current = body;
+          continue;
         }
       }
-      return list
-        .map((item, idx) =>
-          expandTemplateSegment(
-            inner,
-            view,
-            props,
-            slots,
-            ctx,
-            { value: item, index: idx },
+      if (inner === 'else') {
+        const top = stack[stack.length - 1]!;
+        if ((top.kind === 'if' || top.kind === 'each') && !top.inElse) {
+          top.inElse = true;
+          top.current = top.elseBody;
+          continue;
+        }
+      }
+      if (inner === '/if' || inner === '/unless') {
+        const expectedNegate = inner === '/unless';
+        const top = stack[stack.length - 1]!;
+        if (top.kind === 'if' && top.negate === expectedNegate) {
+          stack.pop();
+          currentList().push({
+            type: 'if',
+            negate: top.negate,
+            branches: top.branches,
+            elseBody: top.elseBody,
+          });
+          continue;
+        }
+      }
+      const eachMatch = /^#each\s+([\s\S]+)$/u.exec(inner);
+      if (eachMatch && stack.length <= TEMPLATE_MAX_DEPTH) {
+        const body: TemplateNode[] = [];
+        stack.push({
+          kind: 'each',
+          expr: eachMatch[1]!.trim(),
+          body,
+          elseBody: [],
+          inElse: false,
+          current: body,
+        });
+        continue;
+      }
+      if (inner === '/each') {
+        const top = stack[stack.length - 1]!;
+        if (top.kind === 'each') {
+          stack.pop();
+          currentList().push({
+            type: 'each',
+            expr: top.expr,
+            body: top.body,
+            elseBody: top.elseBody,
+          });
+          continue;
+        }
+      }
+    }
+
+    currentList().push({
+      type: 'expr',
+      raw: inner,
+      triple: isTriple,
+      original: match[0],
+    });
+  }
+
+  if (cursor < template.length) {
+    currentList().push({ type: 'text', value: template.slice(cursor) });
+  }
+
+  // Close any unclosed author blocks gracefully instead of dropping content.
+  while (stack.length > 1) {
+    const dangling = stack.pop()!;
+    if (dangling.kind === 'if') {
+      currentList().push({
+        type: 'if',
+        negate: dangling.negate,
+        branches: dangling.branches,
+        elseBody: dangling.elseBody,
+      });
+    } else if (dangling.kind === 'each') {
+      currentList().push({
+        type: 'each',
+        expr: dangling.expr,
+        body: dangling.body,
+        elseBody: dangling.elseBody,
+      });
+    }
+  }
+
+  return root.nodes;
+}
+
+export type ExpandTemplateOptions = {
+  escapeHtml?: boolean;
+  preserveMediaTokens?: boolean;
+  slotDefs?: ReadonlyMap<string, NativeCustomViewSlot>;
+  props?: Readonly<Record<string, string>>;
+  slots?: Readonly<Record<string, string>>;
+};
+
+function resolveImageAliasExpr(
+  rawAliasExpr: string,
+  props: Readonly<Record<string, string>>,
+  slots: Readonly<Record<string, string>>,
+  ctx: CustomViewRenderContext,
+  loopStack: readonly LoopScopeFrame[]
+): string {
+  if (ctx.disableBotAssets) return '';
+  const trimmed = rawAliasExpr.trim();
+  if (!trimmed) return '';
+  let candidate = trimmed;
+  if (
+    trimmed === 'this' ||
+    trimmed.startsWith('this.') ||
+    trimmed.startsWith('state.') ||
+    trimmed.startsWith('controls.') ||
+    trimmed.startsWith('meta.') ||
+    trimmed.startsWith('props.') ||
+    trimmed.startsWith('../') ||
+    Object.hasOwn(props, trimmed)
+  ) {
+    const lookedUp = lookupTemplatePath(trimmed, props, slots, ctx, loopStack);
+    if (typeof lookedUp === 'string' && lookedUp.trim()) {
+      candidate = lookedUp.trim();
+    } else if (Object.hasOwn(props, trimmed) && props[trimmed]!.trim()) {
+      candidate = props[trimmed]!.trim();
+    } else if (
+      trimmed.startsWith('state.') ||
+      trimmed.startsWith('this.') ||
+      trimmed.startsWith('controls.') ||
+      trimmed.startsWith('meta.') ||
+      trimmed.startsWith('../')
+    ) {
+      return '';
+    }
+  }
+  const url =
+    ctx.imageAliases?.[candidate] ??
+    ctx.imageAliases?.[candidate.toLowerCase()] ??
+    (isSafeWorkCssUrl(candidate, { disableAssets: ctx.disableBotAssets }) ? candidate : '');
+  return url && isSafeWorkCssUrl(url, { disableAssets: ctx.disableBotAssets }) ? url : '';
+}
+
+export function expandMustacheTemplate(
+  template: string,
+  ctx: CustomViewRenderContext = {},
+  options: ExpandTemplateOptions = {}
+): string {
+  const escapeOutput = options.escapeHtml !== false;
+  const preserveMediaTokens = options.preserveMediaTokens === true;
+  const props = options.props ?? {};
+  const slots = options.slots ?? {};
+  const slotDefs = options.slotDefs ?? new Map<string, NativeCustomViewSlot>();
+
+  const ast = parseTemplateAst(template, preserveMediaTokens);
+
+  const evalNodes = (
+    nodes: readonly TemplateNode[],
+    loopStack: readonly LoopScopeFrame[],
+    depth: number
+  ): string => {
+    if (depth > TEMPLATE_MAX_DEPTH) return '';
+    let out = '';
+    for (const node of nodes) {
+      if (node.type === 'text') {
+        out += node.value;
+        continue;
+      }
+      if (node.type === 'if') {
+        let matched = false;
+        for (const branch of node.branches) {
+          const condResult = evalTemplateCondition(branch.cond, props, slots, ctx, loopStack);
+          const active = node.negate ? !condResult : condResult;
+          if (active) {
+            out += evalNodes(branch.body, loopStack, depth + 1);
+            matched = true;
+            break;
+          }
+        }
+        if (!matched && node.elseBody.length > 0) {
+          out += evalNodes(node.elseBody, loopStack, depth + 1);
+        }
+        continue;
+      }
+      if (node.type === 'each') {
+        const raw = lookupTemplatePath(node.expr, props, slots, ctx, loopStack);
+        const entries: { key?: string; value: unknown }[] = [];
+        if (Array.isArray(raw)) {
+          for (const item of raw.slice(0, TEMPLATE_MAX_EACH_ITEMS)) {
+            entries.push({ value: item });
+          }
+        } else if (raw && typeof raw === 'object') {
+          for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(
+            0,
+            TEMPLATE_MAX_EACH_ITEMS
+          )) {
+            if (!FORBIDDEN_NAMES.has(k)) entries.push({ key: k, value: v });
+          }
+        } else if (typeof raw === 'string' && raw.trim()) {
+          const trimmed = raw.trim();
+          if (trimmed.startsWith('[')) {
+            try {
+              const parsed = JSON.parse(trimmed) as unknown;
+              if (Array.isArray(parsed)) {
+                for (const item of parsed.slice(0, TEMPLATE_MAX_EACH_ITEMS)) {
+                  entries.push({ value: item });
+                }
+              }
+            } catch {}
+          }
+          if (entries.length === 0) {
+            for (const item of trimmed
+              .split(trimmed.includes('|') ? '|' : ',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .slice(0, TEMPLATE_MAX_EACH_ITEMS)) {
+              entries.push({ value: item });
+            }
+          }
+        }
+        if (entries.length === 0) {
+          if (node.elseBody.length > 0) {
+            out += evalNodes(node.elseBody, loopStack, depth + 1);
+          }
+          continue;
+        }
+        for (let idx = 0; idx < entries.length; idx++) {
+          const entry = entries[idx]!;
+          out += evalNodes(
+            node.body,
+            [
+              ...loopStack,
+              {
+                value: entry.value,
+                index: idx,
+                length: entries.length,
+                ...(entry.key !== undefined ? { key: entry.key } : {}),
+              },
+            ],
             depth + 1
-          )
-        )
-        .join('');
+          );
+        }
+        continue;
+      }
+      // node.type === 'expr'
+      const expr = node.raw;
+      if (expr === 'slot' || expr.startsWith('slot:') || expr.startsWith('slot.')) {
+        const slotName = expr === 'slot' ? 'default' : expr.slice(5);
+        const rawSlot = slots[slotName] ?? '';
+        const slotDef = slotDefs.get(slotName);
+        out += escapeOutput ? renderSlotBody(rawSlot, slotDef?.markdown === true) : rawSlot;
+        continue;
+      }
+      if (expr.startsWith('img:')) {
+        const url = resolveImageAliasExpr(expr.slice(4), props, slots, ctx, loopStack);
+        out += url ? (escapeOutput ? escapeHtmlText(url) : url) : '';
+        continue;
+      }
+      const val = lookupTemplatePath(expr, props, slots, ctx, loopStack);
+      if (val === undefined || val === null) continue;
+      const textVal = typeof val === 'object' ? JSON.stringify(val) : String(val);
+      out += escapeOutput ? escapeHtmlText(textVal) : textVal;
     }
-  );
+    return out;
+  };
 
-  // 2) {{#if expr}}...{{else}}...{{/if}} & {{#unless expr}}...{{/unless}}
-  out = out.replace(
-    /\{\{#(if|unless)\s+([^{}]+?)\}\}([\s\S]*?)\{\{\/\1\}\}/gu,
-    (_full, kind: string, condExpr: string, body: string) => {
-      const [thenBranch, elseBranch = ''] = body.split(/\{\{else\}\}/u, 2);
-      const truthy = evalCondition(condExpr, props, slots, ctx, loopItem);
-      const active = kind === 'if' ? truthy : !truthy;
-      return expandTemplateSegment(
-        active ? thenBranch! : elseBranch,
-        view,
-        props,
-        slots,
-        ctx,
-        loopItem,
-        depth + 1
-      );
-    }
-  );
+  let out = evalNodes(ast, [], 0);
 
-  const slotDefs = new Map((view.slots ?? []).map((s) => [s.name, s] as const));
-
-  // 3) Value / Slot / Image alias interpolations
-  out = out.replace(/\{\{\{?\s*([^{}]+?)\s*\}?\}\}/gu, (_full, exprRaw: string) => {
-    const expr = exprRaw.trim();
-    if (expr === 'slot' || expr.startsWith('slot:') || expr.startsWith('slot.')) {
-      const slotName = expr === 'slot' ? 'default' : expr.slice(5);
-      const rawSlot = slots[slotName] ?? '';
-      const slotDef = slotDefs.get(slotName);
-      return renderSlotBody(rawSlot, slotDef?.markdown === true);
-    }
-    if (expr.startsWith('img:')) {
-      if (ctx.disableBotAssets) return '';
-      const aliasKey = expr.slice(4).trim();
-      const dynamicAlias = Object.hasOwn(props, aliasKey) ? props[aliasKey]! : aliasKey;
-      const url =
-        ctx.imageAliases?.[dynamicAlias] ?? ctx.imageAliases?.[dynamicAlias.toLowerCase()] ?? '';
-      return url && isSafeWorkCssUrl(url, { disableAssets: ctx.disableBotAssets })
-        ? escapeHtmlText(url)
-        : '';
-    }
-    const val = lookupTemplatePath(expr, props, slots, ctx, loopItem);
-    if (val === undefined || val === null) return '';
-    if (typeof val === 'object') return escapeHtmlText(JSON.stringify(val));
-    return escapeHtmlText(String(val));
-  });
-
-  // 4) Native HTML `<slot></slot>` and `<slot name="..."></slot>` tags inside template
-  out = out.replace(
-    /<slot(?:\s+name=(?:"([a-z0-9_-]+)"|'([a-z0-9_-]+)'))?\s*>(?:[\s\S]*?)<\/slot\s*>/giu,
-    (_full, dName?: string, sName?: string) => {
-      const slotName = dName ?? sName ?? 'default';
-      const rawSlot = slots[slotName] ?? '';
-      const slotDef = slotDefs.get(slotName);
-      return renderSlotBody(rawSlot, slotDef?.markdown === true);
-    }
-  );
+  if (escapeOutput && (slots.default !== undefined || Object.keys(slots).length > 0)) {
+    // Native HTML `<slot></slot>` and `<slot name="..."></slot>` tags inside template
+    out = out.replace(
+      /<slot(?:\s+name=(?:"([a-z0-9_-]+)"|'([a-z0-9_-]+)'))?\s*>(?:[\s\S]*?)<\/slot\s*>/giu,
+      (_full, dName?: string, sName?: string) => {
+        const slotName = dName ?? sName ?? 'default';
+        const rawSlot = slots[slotName] ?? '';
+        const slotDef = slotDefs.get(slotName);
+        return renderSlotBody(rawSlot, slotDef?.markdown === true);
+      }
+    );
+  }
 
   return out;
 }
@@ -1321,13 +2036,14 @@ export function renderCustomViewHtml(
   ctx: CustomViewRenderContext = {}
 ): string {
   const resolvedProps = resolveCustomViewProps(view, occurrence.attrs);
-  const expanded = expandTemplateSegment(
-    view.htmlTemplate,
-    view,
-    resolvedProps,
-    occurrence.slots,
-    ctx
-  );
+  const slotDefs = new Map((view.slots ?? []).map((s) => [s.name, s] as const));
+  const expanded = expandMustacheTemplate(view.htmlTemplate, ctx, {
+    escapeHtml: true,
+    preserveMediaTokens: false,
+    slotDefs,
+    props: resolvedProps,
+    slots: occurrence.slots,
+  });
   return sanitizeCustomViewHtml(expanded, { disableAssets: ctx.disableBotAssets });
 }
 
@@ -1372,7 +2088,9 @@ export function projectCustomViewPlainText(text: string): string {
 export function renderNativeWorkCustomViewsGuide(
   views: readonly NativeCustomViewDefinition[] | undefined
 ): string {
-  const active = (views ?? []).filter((v) => v.includeInPrompt !== false);
+  const active = (views ?? []).filter((v) =>
+    v.placement === 'dock' ? v.includeInPrompt === true : v.includeInPrompt !== false
+  );
   if (active.length === 0) return '';
   const lines: string[] = [
     'Use these compact `<ui:tag>` elements directly in prose when presenting structured in-world UI (keep tags concise; the reader renders full styled views automatically):',

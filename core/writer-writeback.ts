@@ -6,7 +6,7 @@ export const STORY_WRITEBACK_GUIDANCE =
   'When this scene establishes lasting narrative changes (new or updated facts, shifts in who knows or suspects a secret, opened or resolved plot threads, or location/outfit/BGM/control updates), record them concisely in story.submit optional writeback using entity or secret slugs/names; omit writeback when unchanged.';
 
 export const STREAM_WRITEBACK_GUIDANCE =
-  'When this scene establishes lasting narrative changes, you may append one trailing <narrative_writeback>{...}</narrative_writeback> JSON block after the finished prose (stripped before display; omit when unchanged). Keys (use entity/secret slugs or names): facts:[{op?:"assert"|"supersede"|"retract",claimId?,factType?,textMd,subject?,entities?,location?,visibility?:"public"|"known-by",knownBy?}], epistemics:[{secret,holder,state:"knows"|"believes"|"suspects"|"unaware",perceivedMd?}], threads:[{op?:"open"|"update"|"resolve"|"retract",claimId?,title?,summaryMd?,resolutionMd?,entities?,visibility?,knownBy?}], sceneState:{location?,outfits?:[{entity,outfit}],bgm?,controls?:[{key,value}],state?:[{key,valueJson}]}.';
+  'When this scene establishes lasting narrative changes, you may append one trailing <narrative_writeback>{...}</narrative_writeback> JSON block after the finished prose (stripped before display; omit when unchanged). Keys (use entity/secret slugs or names): facts:[{op?:"assert"|"supersede"|"retract",claimId?,factType?,textMd,subject?,entities?,location?,visibility?:"public"|"known-by",knownBy?}], epistemics:[{secret,holder,state:"knows"|"believes"|"suspects"|"unaware",perceivedMd?}], threads:[{op?:"open"|"update"|"resolve"|"retract",claimId?,title?,summaryMd?,resolutionMd?,entities?,visibility?,knownBy?}], sceneState:{location?,outfits?:[{entity,outfit}],bgm?,controls?:[{key,value}],state?:[{key,valueJson}],appendState?:[{key,itemJson,maxLength?,dedupeBy?}]}.';
 
 export type WriterFactWriteback = {
   op: 'assert' | 'supersede' | 'retract';
@@ -53,12 +53,20 @@ export type WriterStateEntryWriteback = {
   value: Json;
 };
 
+export type WriterAppendStateWriteback = {
+  key: string;
+  item: Json;
+  maxLength?: number;
+  dedupeBy?: string;
+};
+
 export type WriterSceneStateWriteback = {
   location?: string;
   outfits?: WriterOutfitWriteback[];
   bgm?: string | null;
   workControls?: Record<string, string | number | boolean | null>;
   workState?: Record<string, Json>;
+  appendState?: WriterAppendStateWriteback[];
 };
 
 export type WriterWritebackSubmission = {
@@ -266,6 +274,35 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
               },
             },
             required: ['key', 'valueJson'],
+            additionalProperties: false,
+          },
+        },
+        appendState: {
+          type: 'array',
+          maxItems: 32,
+          description:
+            'Append items to branch-scoped array workState keys (e.g. SNS feeds, messages, achievements, diaries).',
+          items: {
+            type: 'object',
+            properties: {
+              key: { type: 'string', maxLength: 100 },
+              itemJson: {
+                type: 'string',
+                maxLength: 8000,
+                description: 'JSON-encoded array item to append.',
+              },
+              maxLength: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 2000,
+              },
+              dedupeBy: {
+                type: 'string',
+                maxLength: 100,
+                description: 'Optional object field name (or "$value") for deduplication.',
+              },
+            },
+            required: ['key', 'itemJson'],
             additionalProperties: false,
           },
         },
@@ -568,12 +605,61 @@ export function parseWriterWritebackArg(raw: unknown): {
         }
       }
 
+      const appendState: WriterAppendStateWriteback[] = [];
+      if (Array.isArray(s.appendState)) {
+        for (const entry of s.appendState.slice(0, 32)) {
+          if (!isPlainObj(entry)) {
+            droppedCount++;
+            continue;
+          }
+          const key = cleanStr(entry.key ?? entry.id, 100);
+          if (!key) {
+            droppedCount++;
+            continue;
+          }
+          let item: Json | undefined;
+          if (typeof entry.itemJson === 'string') {
+            try {
+              const parsed = JSON.parse(entry.itemJson) as unknown;
+              if (isJsonValue(parsed)) item = parsed;
+              else item = entry.itemJson.slice(0, 8000);
+            } catch {
+              item = entry.itemJson.slice(0, 8000);
+            }
+          } else if (entry.item !== undefined && isJsonValue(entry.item)) {
+            item = entry.item;
+          } else if (entry.value !== undefined && isJsonValue(entry.value)) {
+            item = entry.value;
+          }
+          if (item === undefined) {
+            droppedCount++;
+            continue;
+          }
+          const maxLengthRaw = entry.maxLength;
+          const maxLength =
+            typeof maxLengthRaw === 'number' &&
+            Number.isSafeInteger(maxLengthRaw) &&
+            maxLengthRaw >= 1 &&
+            maxLengthRaw <= 2000
+              ? maxLengthRaw
+              : undefined;
+          const dedupeBy = cleanStr(entry.dedupeBy, 100);
+          appendState.push({
+            key,
+            item,
+            ...(maxLength !== undefined ? { maxLength } : {}),
+            ...(dedupeBy ? { dedupeBy } : {}),
+          });
+        }
+      }
+
       const nextSceneState: WriterSceneStateWriteback = {
         ...(location ? { location } : {}),
         ...(outfits ? { outfits } : {}),
         ...(bgm !== undefined ? { bgm } : {}),
         ...(Object.keys(workControls).length > 0 ? { workControls } : {}),
         ...(Object.keys(workState).length > 0 ? { workState } : {}),
+        ...(appendState.length > 0 ? { appendState } : {}),
       };
       if (Object.keys(nextSceneState).length > 0) sceneState = nextSceneState;
     }

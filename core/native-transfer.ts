@@ -12,6 +12,7 @@ export const NATIVE_TRANSFER_VERSION_V3 = 3;
 export const NATIVE_TRANSFER_VERSION_V4 = 4;
 export const NATIVE_TRANSFER_VERSION_V5 = 5;
 export const NATIVE_TRANSFER_VERSION_V6 = 6;
+export const NATIVE_TRANSFER_VERSION_V7 = 7;
 export { NATIVE_TRANSFER_MAX_BYTES } from '#contracts';
 export type NativeTransferKind = 'content' | 'prompt-preset';
 export type NativeTransferRef = { kind: NativeTransferKind; key: string };
@@ -60,7 +61,8 @@ export type NativeTransferFile = {
     | typeof NATIVE_TRANSFER_VERSION_V3
     | typeof NATIVE_TRANSFER_VERSION_V4
     | typeof NATIVE_TRANSFER_VERSION_V5
-    | typeof NATIVE_TRANSFER_VERSION_V6;
+    | typeof NATIVE_TRANSFER_VERSION_V6
+    | typeof NATIVE_TRANSFER_VERSION_V7;
   roots: NativeTransferRef[];
   contents: NativeTransferContent[];
   prompts: NativeTransferPrompt[];

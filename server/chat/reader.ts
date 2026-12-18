@@ -38,6 +38,11 @@ import {
   projectNativeWorkVisualCatalog,
   resolveChatNativeWorkState,
 } from '../story/story-ui-assets.js';
+import {
+  buildReaderWorkScriptBundleSync,
+  buildWorkOpeningSummaries,
+  buildWorkScriptCatalogSnapshots,
+} from '../work-scripts/work-script-runtime.js';
 
 export function attemptRejection(store: Store, column: 'run_id' | 'job_id', id: string) {
   const row = store.db
@@ -850,6 +855,19 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
   const { activity, responseActivity } = readerActivityDual(store, id, order);
   const profile = store.product.profile(id, chat);
   const nativeWorkState = resolveChatNativeWorkState(store, id, chat, profile);
+  const allowReaderBotAssets = botAssetsEnabled(resolveRunSettings(store.db, chat.settings));
+  const scriptBundle = nativeWorkState.nativeWork
+    ? buildReaderWorkScriptBundleSync(nativeWorkState.nativeWork.work.scripts, chat.settings)
+    : undefined;
+  const scriptCatalog =
+    nativeWorkState.nativeWork && scriptBundle?.modules.length
+      ? buildWorkScriptCatalogSnapshots(store, nativeWorkState.nativeWork, {
+          chatId: id,
+          sourceId: chat.headRevision,
+          allowBotAssets: allowReaderBotAssets,
+          audience: 'story-guide',
+        })
+      : undefined;
   const workPresentation = nativeWorkState.nativeWork
     ? toReaderWorkPresentation(
         nativeWorkState.nativeWork.work.presentation,
@@ -858,6 +876,23 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
           fonts: nativeWorkState.nativeWork.work.fonts,
           audio: nativeWorkState.nativeWork.work.audio,
           views: nativeWorkState.nativeWork.work.views,
+          scripts: scriptBundle,
+          ...(scriptCatalog
+            ? {
+                scriptImages: scriptCatalog.images,
+                scriptEntities: scriptCatalog.entities,
+              }
+            : {}),
+          ...(nativeWorkState.nativeWork.work.openings.length > 0 &&
+          (nativeWorkState.nativeWork.work.views?.length ||
+            nativeWorkState.nativeWork.work.scripts?.modules.length)
+            ? {
+                openings: buildWorkOpeningSummaries(
+                  nativeWorkState.nativeWork.work,
+                  allowReaderBotAssets
+                ),
+              }
+            : {}),
         }
       )
     : undefined;

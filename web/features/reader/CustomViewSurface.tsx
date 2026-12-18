@@ -4,10 +4,22 @@ import {
   ALLOWED_CUSTOM_VIEW_TAGS,
   isSafeCustomViewUrl,
   renderCustomViewHtml,
+  sanitizeSvgReferenceAttr,
+  SVG_URL_REF_ATTRS,
+  type CustomViewMetaContext,
   type NativeCustomViewDefinition,
   type ParsedCustomViewOccurrence,
 } from '../../../core/custom-views.js';
 import { sanitizeInlineCssDeclarations, sanitizeWorkCss } from '../../../core/package-media.js';
+import type {
+  ReaderWorkScriptBundle,
+  ScriptRenderViewPayload,
+  WorkScriptAudioSummary,
+  WorkScriptEntitySummary,
+  WorkScriptImageEntry,
+  WorkScriptOpeningSummary,
+  WorkScriptUiEffect,
+} from '../../../core/work-script-types.js';
 import {
   parseDeclarativeElementActions,
   validateWorkStateMutationOps,
@@ -16,6 +28,36 @@ import {
 } from '../../../core/work-state-actions.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { dispatchWorkAudioCommand } from './work-audio-events.js';
+import { dispatchWorkDockCommand } from './work-dock-events.js';
+import {
+  buildRenderViewCacheKey,
+  readCachedWorkViewRender,
+  renderWorkViewInWorker,
+} from './work-script-client.js';
+
+export type WorkScriptActionCall = {
+  action: string;
+  payload?: unknown;
+  form?: Record<string, unknown>;
+  viewTag?: string;
+  dataset?: Record<string, string>;
+};
+
+export type WorkScriptActionCallResult = {
+  uiEffects: WorkScriptUiEffect[];
+  notice?: string;
+  error?: string;
+};
+
+export type CustomViewScriptRuntimeEnv = {
+  workId: string;
+  workTitle: string;
+  bundle?: ReaderWorkScriptBundle;
+  images?: readonly WorkScriptImageEntry[];
+  audio?: WorkScriptAudioSummary;
+  entities?: readonly WorkScriptEntitySummary[];
+  openings?: readonly WorkScriptOpeningSummary[];
+};
 
 const BASE_SHADOW_RESET_CSS = `
 :host {
@@ -44,6 +86,9 @@ const BASE_SHADOW_RESET_CSS = `
   margin: 0.65rem 0;
   border-inline-start: 3px solid var(--_cv-accent);
   padding-inline-start: 0.65rem;
+}
+:host([data-placement="dock"]) {
+  margin: 0;
 }
 *, *::before, *::after {
   box-sizing: border-box;
@@ -85,6 +130,7 @@ const ACTION_ATTR_SELECTOR = [
   '[data-ui-action]',
   '[data-ui-set-state]',
   '[data-ui-toggle-state]',
+  '[data-ui-append-state]',
   '[data-ui-inc-state]',
   '[data-ui-set-control]',
   '[data-ui-toggle-control]',
@@ -96,8 +142,16 @@ const ACTION_ATTR_SELECTOR = [
   '[data-ui-tab]',
   '[data-ui-open-panel]',
   '[data-ui-prefill]',
+  '[data-ui-select-opening]',
+  '[data-ui-random-opening]',
+  '[data-ui-reset-opening]',
+  '[data-ui-open-dock]',
+  '[data-ui-close-dock]',
+  '[data-ui-toggle-dock]',
+  '[data-ui-script]',
 ].join(',');
 
+const HOVER_SFX_COOLDOWN_MS = 60;
 const FORBIDDEN_FORM_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const FORBIDDEN_DOM_ATTRS = new Set([
   'srcdoc',
@@ -208,6 +262,15 @@ function mountSanitizedShadowFragment(
           }
           continue;
         }
+        if (SVG_URL_REF_ATTRS.has(lowerName) || SVG_URL_REF_ATTRS.has(localLower)) {
+          const safeRef = sanitizeSvgReferenceAttr(attr.value);
+          if (safeRef === null) {
+            el.removeAttributeNode(attr);
+          } else if (safeRef !== attr.value) {
+            attr.value = safeRef;
+          }
+          continue;
+        }
         if (lowerName === 'style') {
           const cleanStyle = sanitizeInlineCssDeclarations(attr.value, {
             disableAssets: disableBotAssets,
@@ -234,7 +297,10 @@ function readElementAttributes(
     let val = attr.value;
     if (
       valueReplacement !== undefined &&
-      (attr.name === 'data-ui-set-state' || attr.name === 'data-ui-set-control') &&
+      (attr.name === 'data-ui-set-state' ||
+        attr.name === 'data-ui-set-control' ||
+        attr.name === 'data-ui-append-state' ||
+        attr.name === 'data-ui-payload') &&
       val.includes('$value')
     ) {
       val = val.replaceAll('$value', valueReplacement);
@@ -242,6 +308,21 @@ function readElementAttributes(
     attrs[attr.name] = val;
   }
   return attrs;
+}
+
+function readElementDatasetMap(el: Element): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const attr of Array.from(el.attributes)) {
+    if (!attr.name.toLowerCase().startsWith('data-')) continue;
+    const key = attr.name
+      .slice(5)
+      .toLowerCase()
+      .replace(/-([a-z0-9])/gu, (_, ch: string) => ch.toUpperCase());
+    if (!FORBIDDEN_FORM_KEYS.has(key)) {
+      map[key] = attr.value;
+    }
+  }
+  return map;
 }
 
 function flattenClientActions(actions: readonly WorkClientUiAction[]): WorkClientUiAction[] {
@@ -264,13 +345,33 @@ function isServerMutationAction(action: WorkClientUiAction): action is WorkState
     case 'patchState':
     case 'incrementState':
     case 'toggleState':
+    case 'appendState':
+    case 'removeStateItem':
     case 'rollDice':
     case 'setBgm':
     case 'setOutfit':
+    case 'selectOpening':
+    case 'randomOpening':
       return true;
     default:
       return false;
   }
+}
+
+function uiEffectsToClientActions(effects: readonly WorkScriptUiEffect[]): {
+  actions: WorkClientUiAction[];
+  notices: string[];
+} {
+  const actions: WorkClientUiAction[] = [];
+  const notices: string[] = [];
+  for (const effect of effects) {
+    if (effect.type === 'notify') {
+      if (effect.message.trim()) notices.push(effect.message.trim());
+    } else {
+      actions.push(effect);
+    }
+  }
+  return { actions, notices };
 }
 
 function applyShadowUiState(
@@ -338,11 +439,13 @@ function applyShadowUiState(
 const ShadowHostBody = memo(function ShadowHostBody({
   view,
   html,
+  scriptCss,
   workViewCss,
   disableBotAssets = false,
   interactive,
   chatId,
   onExecuteMutations,
+  onRunScriptAction,
   onOpenDirectingPanel,
   readComposerDraft,
   onApplyComposerPrefill,
@@ -351,11 +454,15 @@ const ShadowHostBody = memo(function ShadowHostBody({
 }: {
   view: NativeCustomViewDefinition;
   html: string;
+  scriptCss?: string;
   workViewCss?: string;
   disableBotAssets?: boolean;
   interactive: boolean;
   chatId?: string;
   onExecuteMutations?: (ops: WorkStateMutationOp[]) => Promise<void>;
+  onRunScriptAction?: (
+    call: WorkScriptActionCall
+  ) => Promise<WorkScriptActionCallResult | undefined>;
   onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
@@ -368,6 +475,8 @@ const ShadowHostBody = memo(function ShadowHostBody({
   const activeTabsRef = useRef<Map<string, string>>(new Map());
   const openModalsRef = useRef<Set<string>>(new Set());
   const lastPointerDownTargetRef = useRef<EventTarget | null>(null);
+  const lastHoverSfxElRef = useRef<Element | null>(null);
+  const lastMicroSfxAtRef = useRef<number>(0);
   const busyRef = useRef(false);
 
   const sanitizedWorkViewCss = useMemo(
@@ -378,20 +487,28 @@ const ShadowHostBody = memo(function ShadowHostBody({
     () => sanitizeWorkCss(view.css, undefined, { disableAssets: disableBotAssets }),
     [view.css, disableBotAssets]
   );
+  const sanitizedScriptCss = useMemo(
+    () => sanitizeWorkCss(scriptCss, undefined, { disableAssets: disableBotAssets }),
+    [scriptCss, disableBotAssets]
+  );
 
   const executeActions = useCallback(
-    async (rawActions: readonly WorkClientUiAction[]) => {
+    async (
+      rawActions: readonly WorkClientUiAction[],
+      metaContext?: { form?: Record<string, unknown>; dataset?: Record<string, string> }
+    ) => {
       const flat = flattenClientActions(rawActions);
       if (flat.length === 0) return;
       onActionNotice?.(null);
 
       const mutations: WorkStateMutationOp[] = [];
+      const scriptCalls: { action: string; payload?: unknown }[] = [];
       let uiUpdated = false;
 
-      for (const action of flat) {
+      const applyLocalAction = (action: WorkClientUiAction) => {
         if (isServerMutationAction(action)) {
           mutations.push(action);
-          continue;
+          return;
         }
         switch (action.type) {
           case 'switchTab': {
@@ -408,6 +525,22 @@ const ShadowHostBody = memo(function ShadowHostBody({
             if (action.modalId) openModalsRef.current.delete(action.modalId);
             else openModalsRef.current.clear();
             uiUpdated = true;
+            break;
+          }
+          case 'openDock': {
+            dispatchWorkDockCommand({ type: 'openDock', chatId, tag: action.tag });
+            break;
+          }
+          case 'closeDock': {
+            dispatchWorkDockCommand({
+              type: 'closeDock',
+              chatId,
+              ...(action.tag ? { tag: action.tag } : {}),
+            });
+            break;
+          }
+          case 'toggleDock': {
+            dispatchWorkDockCommand({ type: 'toggleDock', chatId, tag: action.tag });
             break;
           }
           case 'playSfx': {
@@ -450,9 +583,17 @@ const ShadowHostBody = memo(function ShadowHostBody({
             }
             break;
           }
+          case 'scriptAction': {
+            scriptCalls.push({ action: action.action, payload: action.payload });
+            break;
+          }
           case 'batch':
             break;
         }
+      };
+
+      for (const action of flat) {
+        applyLocalAction(action);
       }
 
       if (uiUpdated && contentRootRef.current) {
@@ -471,6 +612,63 @@ const ShadowHostBody = memo(function ShadowHostBody({
           await onExecuteMutations(validated);
         } catch (err) {
           onActionNotice?.(err instanceof Error ? err.message : '상태를 변경하지 못했어요.');
+          return;
+        } finally {
+          busyRef.current = false;
+        }
+      }
+
+      if (scriptCalls.length > 0) {
+        if (!interactive || !onRunScriptAction) {
+          onActionNotice?.('응답 생성 중에는 스크립트 액션을 실행할 수 없어요.');
+          return;
+        }
+        if (busyRef.current) return;
+        busyRef.current = true;
+        try {
+          for (const call of scriptCalls) {
+            const res = await onRunScriptAction({
+              action: call.action,
+              ...(call.payload !== undefined ? { payload: call.payload } : {}),
+              ...(metaContext?.form ? { form: metaContext.form } : {}),
+              viewTag: view.tag,
+              ...(metaContext?.dataset ? { dataset: metaContext.dataset } : {}),
+            });
+            if (!res) continue;
+            if (res.uiEffects.length > 0) {
+              const converted = uiEffectsToClientActions(res.uiEffects);
+              uiUpdated = false;
+              for (const eff of converted.actions) {
+                // playBgm from script already persisted state server-side if requested; avoid extra mutation round-trip.
+                if (eff.type === 'playBgm') {
+                  if (!disableBotAssets) {
+                    dispatchWorkAudioCommand({ type: 'playBgm', chatId, track: eff.track });
+                  }
+                } else if (!isServerMutationAction(eff)) {
+                  applyLocalAction(eff);
+                }
+              }
+              if (uiUpdated && contentRootRef.current) {
+                applyShadowUiState(
+                  contentRootRef.current,
+                  activeTabsRef.current,
+                  openModalsRef.current
+                );
+              }
+              if (converted.notices.length > 0) {
+                onActionNotice?.(converted.notices.at(-1)!);
+              }
+            }
+            if (res.error) {
+              onActionNotice?.(res.error);
+            } else if (res.notice) {
+              onActionNotice?.(res.notice);
+            }
+          }
+        } catch (err) {
+          onActionNotice?.(
+            err instanceof Error ? err.message : '스크립트 액션을 실행하지 못했어요.'
+          );
         } finally {
           busyRef.current = false;
         }
@@ -485,12 +683,20 @@ const ShadowHostBody = memo(function ShadowHostBody({
       onExecuteMutations,
       onOpenDirectingPanel,
       onRequestPrefillConfirm,
+      onRunScriptAction,
       readComposerDraft,
+      view.tag,
     ]
   );
 
   const executeRef = useRef(executeActions);
   executeRef.current = executeActions;
+
+  const disableBotAssetsRef = useRef(disableBotAssets);
+  disableBotAssetsRef.current = disableBotAssets;
+
+  const chatIdRef = useRef(chatId);
+  chatIdRef.current = chatId;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -508,6 +714,41 @@ const ShadowHostBody = memo(function ShadowHostBody({
       shadow.appendChild(root);
     }
     contentRootRef.current = root;
+
+    const triggerMicroSfx = (track: string | null) => {
+      if (disableBotAssetsRef.current || !track) return;
+      const trimmed = track.trim();
+      if (!trimmed) return;
+      const now = performance.now();
+      if (now - lastMicroSfxAtRef.current < HOVER_SFX_COOLDOWN_MS) return;
+      lastMicroSfxAtRef.current = now;
+      dispatchWorkAudioCommand({ type: 'playSfx', chatId: chatIdRef.current, track: trimmed });
+    };
+
+    const handlePointerOver = (event: PointerEvent) => {
+      if (disableBotAssetsRef.current) return;
+      const target =
+        event.target instanceof Element ? event.target.closest('[data-ui-hover-sfx]') : null;
+      if (!target) {
+        lastHoverSfxElRef.current = null;
+        return;
+      }
+      if (target === lastHoverSfxElRef.current) return;
+      lastHoverSfxElRef.current = target;
+      triggerMicroSfx(target.getAttribute('data-ui-hover-sfx'));
+    };
+
+    const handlePointerLeave = () => {
+      lastHoverSfxElRef.current = null;
+    };
+
+    const handleFocusIn = (event: FocusEvent) => {
+      if (disableBotAssetsRef.current) return;
+      const target =
+        event.target instanceof Element ? event.target.closest('[data-ui-focus-sfx]') : null;
+      if (!target) return;
+      triggerMicroSfx(target.getAttribute('data-ui-focus-sfx'));
+    };
 
     const handlePointerDown = (event: PointerEvent) => {
       lastPointerDownTargetRef.current = event.target;
@@ -583,7 +824,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
           ) {
             event.preventDefault();
           }
-          void executeRef.current(parsed);
+          void executeRef.current(parsed, { dataset: readElementDatasetMap(target) });
           return;
         }
       }
@@ -607,7 +848,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
       if (!target.matches(ACTION_ATTR_SELECTOR)) return;
       const parsed = parseDeclarativeElementActions(readElementAttributes(target, target.value));
       if (parsed.length > 0) {
-        void executeRef.current(parsed);
+        void executeRef.current(parsed, { dataset: readElementDatasetMap(target) });
       }
     };
 
@@ -639,16 +880,25 @@ const ShadowHostBody = memo(function ShadowHostBody({
       const declared = parseDeclarativeElementActions(readElementAttributes(form));
       actions.push(...declared);
       if (actions.length > 0) {
-        void executeRef.current(actions);
+        void executeRef.current(actions, {
+          form: patch,
+          dataset: readElementDatasetMap(form),
+        });
       }
     };
 
+    root.addEventListener('pointerover', handlePointerOver);
+    root.addEventListener('pointerleave', handlePointerLeave);
+    root.addEventListener('focusin', handleFocusIn);
     root.addEventListener('pointerdown', handlePointerDown);
     root.addEventListener('close', handleDialogClose, true);
     root.addEventListener('click', handleClick);
     root.addEventListener('change', handleChange);
     root.addEventListener('submit', handleSubmit);
     return () => {
+      root.removeEventListener('pointerover', handlePointerOver);
+      root.removeEventListener('pointerleave', handlePointerLeave);
+      root.removeEventListener('focusin', handleFocusIn);
       root.removeEventListener('pointerdown', handlePointerDown);
       root.removeEventListener('close', handleDialogClose, true);
       root.removeEventListener('click', handleClick);
@@ -672,17 +922,22 @@ const ShadowHostBody = memo(function ShadowHostBody({
         const ownSheet = getConstructableSheet(sanitizedOwnCss);
         if (ownSheet) sheets.push(ownSheet);
       }
+      if (sanitizedScriptCss) {
+        const dynSheet = getConstructableSheet(sanitizedScriptCss);
+        if (dynSheet) sheets.push(dynSheet);
+      }
       shadow.adoptedStyleSheets = sheets;
     } else if (fallbackStyleRef.current) {
       fallbackStyleRef.current.textContent = [
         BASE_SHADOW_RESET_CSS,
         sanitizedWorkViewCss,
         sanitizedOwnCss,
+        sanitizedScriptCss,
       ]
         .filter(Boolean)
         .join('\n\n');
     }
-  }, [sanitizedWorkViewCss, sanitizedOwnCss]);
+  }, [sanitizedWorkViewCss, sanitizedOwnCss, sanitizedScriptCss]);
 
   useEffect(() => {
     const root = contentRootRef.current;
@@ -704,17 +959,25 @@ const ShadowHostBody = memo(function ShadowHostBody({
   );
 });
 
+const EMPTY_IMAGES: readonly WorkScriptImageEntry[] = [];
+const EMPTY_ENTITIES: readonly WorkScriptEntitySummary[] = [];
+const EMPTY_OPENINGS: readonly WorkScriptOpeningSummary[] = [];
+const EMPTY_AUDIO: WorkScriptAudioSummary = { tracks: [], themes: {} };
+
 export const CustomViewSurface = memo(function CustomViewSurface({
   view,
   occurrence,
   workViewCss,
   workControls,
   workState,
+  viewMeta,
+  scriptRuntime,
   imageAliases,
   disableBotAssets = false,
   interactive = true,
   chatId,
   onExecuteMutations,
+  onRunScriptAction,
   onOpenDirectingPanel,
   readComposerDraft,
   onApplyComposerPrefill,
@@ -724,11 +987,16 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   workViewCss?: string;
   workControls?: Record<string, unknown> | null;
   workState?: Record<string, unknown> | null;
+  viewMeta?: CustomViewMetaContext;
+  scriptRuntime?: CustomViewScriptRuntimeEnv;
   imageAliases?: Readonly<Record<string, string | null | undefined>>;
   disableBotAssets?: boolean;
   interactive?: boolean;
   chatId?: string;
   onExecuteMutations?: (ops: WorkStateMutationOp[]) => Promise<void>;
+  onRunScriptAction?: (
+    call: WorkScriptActionCall
+  ) => Promise<WorkScriptActionCallResult | undefined>;
   onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
@@ -737,16 +1005,129 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingPrefill, setPendingPrefill] = useState<string | null>(null);
 
-  const renderedHtml = useMemo(
+  const templateHtml = useMemo(
     () =>
       renderCustomViewHtml(view, occurrence, {
         workControls,
         workState,
+        meta: viewMeta,
         imageAliases,
         disableBotAssets,
       }),
-    [view, occurrence, workControls, workState, imageAliases, disableBotAssets]
+    [view, occurrence, workControls, workState, viewMeta, imageAliases, disableBotAssets]
   );
+
+  const useScriptRender = Boolean(
+    view.renderMode === 'script' && scriptRuntime?.bundle?.modules.length
+  );
+
+  const scriptPayload = useMemo<ScriptRenderViewPayload | null>(() => {
+    if (!useScriptRender || !scriptRuntime?.bundle) return null;
+    const cleanAliases: Record<string, string> = {};
+    if (!disableBotAssets && imageAliases) {
+      for (const [k, v] of Object.entries(imageAliases)) {
+        if (typeof v === 'string') cleanAliases[k] = v;
+      }
+    }
+    const openings = scriptRuntime.openings ?? EMPTY_OPENINGS;
+    return {
+      tag: view.tag,
+      placement: view.placement ?? 'block',
+      props: { ...occurrence.attrs },
+      slots: { ...occurrence.slots },
+      state: workState ?? {},
+      controls: workControls ?? {},
+      meta: {
+        ...(chatId ? { chatId } : {}),
+        canChangeOpening: Boolean(viewMeta?.canChangeOpening),
+        openingId: viewMeta?.openingId ?? null,
+        openingTitle: viewMeta?.openingTitle ?? null,
+        userName: viewMeta?.userName || 'User',
+        sceneCount: viewMeta?.sceneCount ?? 0,
+        turnNumber: viewMeta?.turnNumber ?? 0,
+        bgm: viewMeta?.bgm ?? null,
+        openings: [...openings],
+      },
+      work: {
+        id: scriptRuntime.workId,
+        title: scriptRuntime.workTitle,
+        openingIds: openings.map((o) => o.id),
+        openings: [...openings],
+      },
+      imageAliases: cleanAliases,
+      images: disableBotAssets ? [] : [...(scriptRuntime.images ?? EMPTY_IMAGES)],
+      audio: scriptRuntime.audio ?? EMPTY_AUDIO,
+      entities: [...(scriptRuntime.entities ?? EMPTY_ENTITIES)],
+    };
+  }, [
+    useScriptRender,
+    scriptRuntime,
+    disableBotAssets,
+    imageAliases,
+    view.tag,
+    view.placement,
+    occurrence.attrs,
+    occurrence.slots,
+    workState,
+    workControls,
+    chatId,
+    viewMeta,
+  ]);
+
+  const cacheKey = useMemo(
+    () =>
+      scriptPayload && scriptRuntime?.bundle
+        ? buildRenderViewCacheKey(scriptRuntime.bundle.digest, scriptPayload, disableBotAssets)
+        : null,
+    [scriptPayload, scriptRuntime?.bundle, disableBotAssets]
+  );
+
+  const [workerRender, setWorkerRender] = useState<{
+    key: string;
+    html: string | null;
+    css?: string;
+    error?: string;
+  } | null>(() => {
+    if (!cacheKey) return null;
+    const hit = readCachedWorkViewRender(cacheKey);
+    if (!hit || !hit.ok) return null;
+    return { key: cacheKey, html: hit.html, ...(hit.css ? { css: hit.css } : {}) };
+  });
+
+  useEffect(() => {
+    if (!useScriptRender || !scriptRuntime?.bundle || !scriptPayload || !cacheKey) return;
+    const hit = readCachedWorkViewRender(cacheKey);
+    if (hit && hit.ok) {
+      setWorkerRender({ key: cacheKey, html: hit.html, ...(hit.css ? { css: hit.css } : {}) });
+      return;
+    }
+    let cancelled = false;
+    void renderWorkViewInWorker({
+      bundle: scriptRuntime.bundle,
+      payload: scriptPayload,
+      disableBotAssets,
+      cacheKey,
+    }).then((res) => {
+      if (cancelled) return;
+      if (res.ok) {
+        setWorkerRender({ key: cacheKey, html: res.html, ...(res.css ? { css: res.css } : {}) });
+      } else {
+        setWorkerRender({ key: cacheKey, html: null, error: res.message });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [useScriptRender, scriptRuntime?.bundle, scriptPayload, cacheKey, disableBotAssets]);
+
+  const activeWorkerRender =
+    useScriptRender && cacheKey && workerRender?.key === cacheKey ? workerRender : null;
+  const renderedHtml =
+    useScriptRender && activeWorkerRender?.html !== null && activeWorkerRender?.html !== undefined
+      ? activeWorkerRender.html
+      : templateHtml;
+  const renderedScriptCss = useScriptRender ? activeWorkerRender?.css : undefined;
+  const effectiveNotice = notice ?? activeWorkerRender?.error ?? null;
 
   const renderPrefillConfirm = () =>
     pendingPrefill ? (
@@ -806,11 +1187,13 @@ export const CustomViewSurface = memo(function CustomViewSurface({
           <ShadowHostBody
             view={view}
             html={renderedHtml}
+            scriptCss={renderedScriptCss}
             workViewCss={workViewCss}
             disableBotAssets={disableBotAssets}
             interactive={interactive}
             chatId={chatId}
             onExecuteMutations={onExecuteMutations}
+            onRunScriptAction={onRunScriptAction}
             onOpenDirectingPanel={onOpenDirectingPanel}
             readComposerDraft={readComposerDraft}
             onApplyComposerPrefill={onApplyComposerPrefill}
@@ -818,9 +1201,9 @@ export const CustomViewSurface = memo(function CustomViewSurface({
             onActionNotice={setNotice}
           />
           {renderPrefillConfirm()}
-          {notice && (
+          {effectiveNotice && (
             <p className="muted ui-meta-row" role="status">
-              {notice}
+              {effectiveNotice}
             </p>
           )}
         </Dialog>
@@ -834,11 +1217,13 @@ export const CustomViewSurface = memo(function CustomViewSurface({
         <ShadowHostBody
           view={view}
           html={renderedHtml}
+          scriptCss={renderedScriptCss}
           workViewCss={workViewCss}
           disableBotAssets={disableBotAssets}
           interactive={interactive}
           chatId={chatId}
           onExecuteMutations={onExecuteMutations}
+          onRunScriptAction={onRunScriptAction}
           onOpenDirectingPanel={onOpenDirectingPanel}
           readComposerDraft={readComposerDraft}
           onApplyComposerPrefill={onApplyComposerPrefill}
@@ -846,9 +1231,9 @@ export const CustomViewSurface = memo(function CustomViewSurface({
           onActionNotice={setNotice}
         />
         {renderPrefillConfirm()}
-        {notice && (
+        {effectiveNotice && (
           <span className="muted custom-view-notice" role="status">
-            {` (${notice})`}
+            {` (${effectiveNotice})`}
           </span>
         )}
       </>
@@ -860,11 +1245,13 @@ export const CustomViewSurface = memo(function CustomViewSurface({
       <ShadowHostBody
         view={view}
         html={renderedHtml}
+        scriptCss={renderedScriptCss}
         workViewCss={workViewCss}
         disableBotAssets={disableBotAssets}
         interactive={interactive}
         chatId={chatId}
         onExecuteMutations={onExecuteMutations}
+        onRunScriptAction={onRunScriptAction}
         onOpenDirectingPanel={onOpenDirectingPanel}
         readComposerDraft={readComposerDraft}
         onApplyComposerPrefill={onApplyComposerPrefill}
@@ -872,9 +1259,9 @@ export const CustomViewSurface = memo(function CustomViewSurface({
         onActionNotice={setNotice}
       />
       {renderPrefillConfirm()}
-      {notice && (
+      {effectiveNotice && (
         <p className="muted ui-meta-row custom-view-notice" role="status">
-          {notice}
+          {effectiveNotice}
         </p>
       )}
     </div>

@@ -11,6 +11,7 @@ Uimori 소스는 **GNU Affero General Public License v3 (`AGPL-3.0-only`)**를 �
 
 - **[CodeMirror 6](https://codemirror.net/)**, **[Lezer](https://lezer.codemirror.net/)** (`MIT`) — Copyright Marijn Haverbeke and others. 전문은 [third_party/codemirror](third_party/codemirror)에 있습니다.
 - **[Wasmoon](https://github.com/ceifa/wasmoon)** 1.16.0 (`MIT`) — Copyright (c) 2023 Gabriel Francisco. Lua WebAssembly 실행기. 전문은 [third_party/wasmoon/LICENSE](third_party/wasmoon/LICENSE)에 있습니다.
+- **[quickjs-emscripten](https://github.com/justjake/quickjs-emscripten)** (`quickjs-emscripten-core`, `@jitl/quickjs-ng-wasmfile-release-sync` 0.32.0, `MIT`) — Copyright Jake Teton-Landis; **[QuickJS-NG](https://github.com/quickjs-ng/quickjs)** (`MIT`) — Copyright Fabrice Bellard, Charlie Gordon, and QuickJS-NG contributors. 네이티브 작품 ES2023 JavaScript WebAssembly 샌드박스 실행기.
 - **[web-push](https://github.com/web-push-libs/web-push)** 4.0.0 (`MPL-2.0`) — 웹 푸시 알림 전송에 원소스 그대로 사용합니다.
 
 ## 로컬 토크나이저

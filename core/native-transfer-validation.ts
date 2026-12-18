@@ -7,6 +7,7 @@ import {
   usesNativeWorkV4Fields,
   usesNativeWorkV5Fields,
   usesNativeWorkV6Fields,
+  usesNativeWorkV7Fields,
   validateNativeWork,
 } from './native-work.js';
 import { collectProjectionImageIds, validatePortableNarrativeGraph } from './narrative-entities.js';
@@ -31,6 +32,7 @@ import {
   NATIVE_TRANSFER_VERSION_V4,
   NATIVE_TRANSFER_VERSION_V5,
   NATIVE_TRANSFER_VERSION_V6,
+  NATIVE_TRANSFER_VERSION_V7,
   type NativeTransferFile,
   type NativeTransferMedia,
   type NativeTransferPrepare,
@@ -132,7 +134,8 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       raw.version !== NATIVE_TRANSFER_VERSION_V3 &&
       raw.version !== NATIVE_TRANSFER_VERSION_V4 &&
       raw.version !== NATIVE_TRANSFER_VERSION_V5 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V6)
+      raw.version !== NATIVE_TRANSFER_VERSION_V6 &&
+      raw.version !== NATIVE_TRANSFER_VERSION_V7)
   )
     fail('FORMAT');
   if (raw.media !== undefined && raw.version < NATIVE_TRANSFER_VERSION_V6) fail('FORMAT');
@@ -181,6 +184,9 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
         work = validateNativeWork(source.work);
       } catch {
         fail('CONTENT');
+      }
+      if (usesNativeWorkV7Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V7) {
+        fail('FORMAT');
       }
       if (usesNativeWorkV6Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V6) {
         fail('FORMAT');

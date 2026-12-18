@@ -3,6 +3,8 @@ import { jsonPayloadHash } from '../json-hash.js';
 import { HttpError, fields, isSha256Hex, number, record, text } from '../request-validation.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { isNativeWorkContent } from '../../core/content-model.js';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
+import { renderNativeOpeningTemplate } from '../../core/opening-template.js';
 import type { ChatProfile } from '../../core/product.js';
 import type { Run, RunSnapshot } from '../../core/types.js';
 import {
@@ -14,11 +16,88 @@ import {
 } from '../../core/package-start.js';
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { chatVariableProfile } from '../chat/chat-variable-context.js';
+import {
+  resolveEffectiveSceneCheckpoint,
+  resolveWorkControlsAtRevision,
+  resolveWorkStateAtRevision,
+  ROOT_SCENE_CHECKPOINT_ID,
+  writeSceneCheckpointWorkControlsInTransaction,
+  writeSceneCheckpointWorkStateInTransaction,
+} from '../chat/scene-tree.js';
+import {
+  buildWorkOpeningSummaries,
+  runWorkScriptRenderOpening,
+} from '../work-scripts/work-script-runtime.js';
 import { compileAuthoredOpeningStoryUi } from '../story/story-ui-assets.js';
 import { resolveNarrativeContext } from '../story/narrative-context.js';
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 import type { TaskQueuePort } from '../execution/task-runtime.js';
+
+export type RenderedNativeOpeningPayload = {
+  textMd: string;
+  statePatch?: Record<string, unknown>;
+  bgm?: string | null;
+};
+
+function resolveChatPersonaName(store: Store, chatId: string, profile?: ChatProfile): string {
+  const effectiveProfile = profile ?? store.product.profile(chatId);
+  const personaAttachment = effectiveProfile?.packageAttachments?.find(
+    (item) => item.role === 'persona'
+  );
+  if (!personaAttachment) return 'User';
+  try {
+    const persona = store.product.stored(
+      'content',
+      personaAttachment.id,
+      personaAttachment.revision
+    );
+    return persona.title?.trim() || 'User';
+  } catch {
+    return 'User';
+  }
+}
+
+/**
+ * Carries forward Turn-0 `workControls` and `workState` from a replaced/cleared opening source
+ * onto `ROOT_SCENE_CHECKPOINT_ID` so user selections made before Turn 1 never vanish when
+ * switching or resetting openings.
+ */
+function preserveTurnZeroStateToRootInTransaction(
+  store: Store,
+  chatId: string,
+  fromRevision: string | undefined
+): void {
+  if (!fromRevision) return;
+  const profile = store.product.profile(chatId);
+  const { checkpoint: fromCp } = resolveEffectiveSceneCheckpoint(store, chatId, fromRevision);
+  const rootCp = resolveEffectiveSceneCheckpoint(store, chatId, null).checkpoint;
+
+  const effectiveControls = resolveWorkControlsAtRevision(store, chatId, fromRevision, {
+    profile,
+    checkpoint: fromCp,
+  });
+  if (effectiveControls) {
+    const rev = Math.max(fromCp.workControlsRevision ?? 0, rootCp.workControlsRevision ?? 0);
+    writeSceneCheckpointWorkControlsInTransaction(
+      store,
+      chatId,
+      ROOT_SCENE_CHECKPOINT_ID,
+      effectiveControls,
+      rev
+    );
+  }
+  if (fromCp.workState && Object.keys(fromCp.workState).length > 0) {
+    const rev = Math.max(fromCp.workStateRevision ?? 0, rootCp.workStateRevision ?? 0);
+    writeSceneCheckpointWorkStateInTransaction(
+      store,
+      chatId,
+      ROOT_SCENE_CHECKPOINT_ID,
+      fromCp.workState,
+      rev
+    );
+  }
+}
 
 type PackageStartCancellation = Pick<
   TaskQueuePort,
@@ -163,6 +242,7 @@ function clearPackageStart(
       )
     )
       throw new AppError(409, 'PACKAGE_START_OWNER_CHANGED');
+    preserveTurnZeroStateToRootInTransaction(store, chatId, command.expectedRevision);
     store.db.prepare('UPDATE chats SET head_revision=NULL WHERE id=?').run(chatId);
     store.db
       .prepare('UPDATE context_heads SET revision=revision+1,checkpoint_id=NULL WHERE chat_id=?')
@@ -199,33 +279,160 @@ export function createPackageStart<T extends { startId: string }>(
   store: Store,
   chatId: string,
   value: T,
-  queue?: PackageStartCancellation
+  queue?: PackageStartCancellation,
+  renderedOpening?: RenderedNativeOpeningPayload
 ): { run: Run; created: boolean };
 export function createPackageStart(
   store: Store,
   chatId: string,
   value: unknown,
-  queue?: PackageStartCancellation
+  queue?: PackageStartCancellation,
+  renderedOpening?: RenderedNativeOpeningPayload
 ): { run: Run | null; created: boolean };
 export function createPackageStart(
   store: Store,
   chatId: string,
   value: unknown,
-  queue?: PackageStartCancellation
+  queue?: PackageStartCancellation,
+  renderedOpening?: RenderedNativeOpeningPayload
 ): { run: Run | null; created: boolean } {
   const command = validatePackageStartCommand(value);
   if (command.startId === null) return clearPackageStart(store, chatId, command, queue);
   const start = { ...command, startId: command.startId };
-  const result = store.transaction(() => createPackageStartInTransaction(store, chatId, start));
+  const result = store.transaction(() =>
+    createPackageStartInTransaction(store, chatId, start, renderedOpening)
+  );
   if (result.created && result.run.status === 'completed' && start.expectedRevision)
     queue?.abortStaleSceneJobs(start.expectedRevision);
   return result;
 }
 
+/**
+ * Async wrapper around `createPackageStart` that runs `renderOpening` (for scripted Native Works)
+ * outside the SQLite transaction before committing the Turn-0 opening atomically.
+ */
+export async function applyNativePackageStart(
+  store: Store,
+  chatId: string,
+  value: unknown,
+  queue?: PackageStartCancellation
+): Promise<{ run: Run | null; created: boolean }> {
+  const command = validatePackageStartCommand(value);
+  if (command.startId === null) {
+    return clearPackageStart(store, chatId, command, queue);
+  }
+  let renderedOpening: RenderedNativeOpeningPayload | undefined;
+  try {
+    const content = store.product.stored('content', command.packageId, command.packageRevision);
+    if (isNativeWorkContent(content)) {
+      const opening = content.work.openings.find((item) => item.id === command.startId);
+      if (opening) {
+        const chat = store.chat(chatId);
+        const profile = store.product.profile(chatId, chat);
+        const sourceRef = command.expectedRevision ?? chat.headRevision;
+        const workControls = resolveWorkControlsAtRevision(store, chatId, sourceRef, { profile });
+        const workState = resolveWorkStateAtRevision(store, chatId, sourceRef).values;
+        const userName = resolveChatPersonaName(store, chatId, profile);
+        const allowBotAssets = botAssetsEnabled(resolveRunSettings(store.db, chat.settings));
+        const rendered = await runWorkScriptRenderOpening(store, {
+          content,
+          opening,
+          mode: 'apply',
+          chatId,
+          userName,
+          workControls,
+          workState,
+          allowBotAssets,
+        });
+        renderedOpening = {
+          textMd: rendered.textMd,
+          ...(rendered.statePatch ? { statePatch: rendered.statePatch } : {}),
+          ...(rendered.bgm !== undefined ? { bgm: rendered.bgm } : {}),
+        };
+      }
+    }
+  } catch {
+    // Let createPackageStart perform authoritative validation/error reporting inside transaction.
+  }
+  return createPackageStart(store, chatId, command, queue, renderedOpening);
+}
+
+export async function previewNativeWorkOpening(
+  store: Store,
+  input: {
+    id: string;
+    revision?: number;
+    openingId: string;
+    userName?: string;
+    workControls?: Record<string, unknown>;
+    workState?: Record<string, unknown>;
+    chatId?: string;
+  }
+): Promise<{
+  openingId: string;
+  title: string;
+  textMd: string;
+  usedScript: boolean;
+  error?: string;
+  logs: string[];
+}> {
+  const content = store.product.stored('content', input.id, input.revision);
+  if (!isNativeWorkContent(content)) {
+    throw new AppError(400, 'NATIVE_WORK_REQUIRED');
+  }
+  const opening = content.work.openings.find((item) => item.id === input.openingId);
+  if (!opening) {
+    throw new AppError(404, 'PACKAGE_START_NOT_FOUND');
+  }
+
+  let controls = input.workControls;
+  let state = input.workState;
+  let userName = input.userName;
+  let allowBotAssets = true;
+  if (input.chatId) {
+    try {
+      const chat = store.chat(input.chatId);
+      const profile = store.product.profile(input.chatId, chat);
+      if (controls === undefined) {
+        controls =
+          resolveWorkControlsAtRevision(store, input.chatId, chat.headRevision, { profile }) ??
+          undefined;
+      }
+      if (state === undefined) {
+        state = resolveWorkStateAtRevision(store, input.chatId, chat.headRevision).values;
+      }
+      if (!userName) {
+        userName = resolveChatPersonaName(store, input.chatId, profile);
+      }
+      allowBotAssets = botAssetsEnabled(resolveRunSettings(store.db, chat.settings));
+    } catch {}
+  }
+
+  const rendered = await runWorkScriptRenderOpening(store, {
+    content,
+    opening,
+    mode: 'preview',
+    ...(input.chatId ? { chatId: input.chatId } : {}),
+    userName: userName || 'User',
+    workControls: controls ?? null,
+    workState: state ?? null,
+    allowBotAssets,
+  });
+  return {
+    openingId: opening.id,
+    title: opening.title,
+    textMd: rendered.textMd,
+    usedScript: rendered.usedScript,
+    ...(rendered.error ? { error: rendered.error } : {}),
+    logs: rendered.logs,
+  };
+}
+
 export function createPackageStartInTransaction(
   store: Store,
   chatId: string,
-  command: PackageStartCommand & { startId: string }
+  command: PackageStartCommand & { startId: string },
+  renderedOpening?: RenderedNativeOpeningPayload
 ) {
   const ref: PackageStartRef = {
     packageId: command.packageId,
@@ -259,17 +466,54 @@ export function createPackageStartInTransaction(
     return { run: store.findRunByCommand(chatId, runCommand(request))!, created: false };
   }
   const content = store.product.stored('content', command.packageId, command.packageRevision);
+  const chat = store.chat(chatId);
+  const profile = chatVariableProfile(store, chatId);
+  const attachment = profile?.packageAttachments?.find(
+    (item) =>
+      item.role === 'bot' &&
+      item.id === command.packageId &&
+      item.revision === command.packageRevision
+  );
+  if (!profile || !attachment || chat.botId !== command.packageId)
+    throw new AppError(409, 'PACKAGE_START_OWNER_CHANGED');
+  if (command.expectedRevision) {
+    preserveTurnZeroStateToRootInTransaction(store, chatId, command.expectedRevision);
+  }
   let selected: PackageStartSnapshot;
   if (isNativeWorkContent(content)) {
     const opening = content.work.openings.find((item) => item.id === command.startId);
     if (!opening) throw new AppError(400, 'PACKAGE_START_NOT_FOUND');
+    const sourceRef = command.expectedRevision ?? null;
+    const workControls = resolveWorkControlsAtRevision(store, chatId, sourceRef, { profile });
+    const workState = resolveWorkStateAtRevision(store, chatId, sourceRef).values;
+    const userName = resolveChatPersonaName(store, chatId, profile);
+    const expandedText =
+      renderedOpening?.textMd ??
+      renderNativeOpeningTemplate(opening.textMd, {
+        userName,
+        workControls,
+        workState,
+        meta: {
+          canChangeOpening: true,
+          openingId: opening.id,
+          openingTitle: opening.title,
+          userName,
+          sceneCount: 0,
+          turnNumber: 0,
+          bgm: typeof workState.bgm === 'string' ? workState.bgm : null,
+          openings: buildWorkOpeningSummaries(
+            content.work,
+            botAssetsEnabled(resolveRunSettings(store.db, chat.settings))
+          ),
+        },
+      });
     selected = {
       packageId: content.id,
       packageRevision: content.revision,
       startId: opening.id,
       mode: 'authored',
       title: opening.title,
-      text: opening.textMd,
+      text: expandedText,
       ...(opening.staging ? { staging: structuredClone(opening.staging) } : {}),
       ...(opening.visualPresetId ? { visualPresetId: opening.visualPresetId } : {}),
     };
@@ -281,16 +525,6 @@ export function createPackageStartInTransaction(
     if (!start) throw new AppError(400, 'PACKAGE_START_NOT_FOUND');
     selected = resolvePackageStart(content.package, ref.startId);
   }
-  const chat = store.chat(chatId);
-  const profile = chatVariableProfile(store, chatId);
-  const attachment = profile?.packageAttachments?.find(
-    (item) =>
-      item.role === 'bot' &&
-      item.id === command.packageId &&
-      item.revision === command.packageRevision
-  );
-  if (!profile || !attachment || chat.botId !== command.packageId)
-    throw new AppError(409, 'PACKAGE_START_OWNER_CHANGED');
   const request = `[작성된 도입문] ${selected.title}`;
   const result = store.createRunInTransaction(chatId, runCommand(request), (chat) => {
     if (command.expectedRevision) {
@@ -343,11 +577,50 @@ export function createPackageStartInTransaction(
   const committedText = openingSnapshot.settings.storyUi
     ? compileAuthoredOpeningStoryUi(openingText, openingSnapshot)
     : openingText;
-  store.completeRunInTransaction(result.run.id, committedText, {
+  const committedSource = store.completeRunInTransaction(result.run.id, committedText, {
     modelCalls: 0,
     inputTokens: null,
     outputTokens: null,
     costUsd: null,
   });
+  if (renderedOpening && (renderedOpening.statePatch || renderedOpening.bgm !== undefined)) {
+    const inherited = resolveWorkStateAtRevision(store, chatId, committedSource.id);
+    const nextState: Record<string, unknown> = structuredClone(inherited.values);
+    let touched = false;
+    if (renderedOpening.statePatch) {
+      for (const [k, v] of Object.entries(renderedOpening.statePatch)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+        if (v === null || v === undefined) {
+          if (k in nextState) {
+            delete nextState[k];
+            touched = true;
+          }
+        } else {
+          nextState[k] = structuredClone(v);
+          touched = true;
+        }
+      }
+    }
+    if (renderedOpening.bgm !== undefined) {
+      if (renderedOpening.bgm === null) {
+        if ('bgm' in nextState) {
+          delete nextState.bgm;
+          touched = true;
+        }
+      } else if (nextState.bgm !== renderedOpening.bgm) {
+        nextState.bgm = renderedOpening.bgm;
+        touched = true;
+      }
+    }
+    if (touched) {
+      writeSceneCheckpointWorkStateInTransaction(
+        store,
+        chatId,
+        committedSource.id,
+        nextState,
+        inherited.revision + 1
+      );
+    }
+  }
   return { run: store.run(result.run.id), created: true };
 }

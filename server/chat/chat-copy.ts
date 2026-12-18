@@ -257,7 +257,7 @@ const FORBIDDEN_WORK_STATE_KEYS = new Set(['__proto__', 'constructor', 'prototyp
 export function validatePortableWorkState(value: unknown): Record<string, unknown> | undefined {
   if (value === undefined) return undefined;
   const checkJson = (node: unknown, depth: number): boolean => {
-    if (depth > 12) return false;
+    if (depth > 16) return false;
     if (node === null || typeof node === 'string' || typeof node === 'boolean') return true;
     if (typeof node === 'number') return Number.isFinite(node);
     if (Array.isArray(node)) return node.every((item) => checkJson(item, depth + 1));

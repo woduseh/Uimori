@@ -17,7 +17,7 @@ function precompressedAssets(): Plugin {
       if (!options.dir) return;
       await Promise.all(
         Object.keys(bundle)
-          .filter((name) => /^assets\/.+\.(?:js|css|svg|json)$/u.test(name))
+          .filter((name) => /^assets\/.+\.(?:js|css|svg|json|wasm)$/u.test(name))
           .map(async (name) => {
             const file = path.join(options.dir!, name);
             const source = await readFile(file);
@@ -47,6 +47,9 @@ export default defineConfig({
         changeOrigin: false,
       },
     },
+  },
+  worker: {
+    format: 'es',
   },
   build: {
     outDir: '../dist/web',

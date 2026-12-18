@@ -9,6 +9,7 @@ import {
   usesNativeWorkV4Fields,
   usesNativeWorkV5Fields,
   usesNativeWorkV6Fields,
+  usesNativeWorkV7Fields,
 } from '../../core/native-work.js';
 import type {
   PackageAudioMime,
@@ -25,6 +26,7 @@ import {
   NATIVE_TRANSFER_VERSION_V4,
   NATIVE_TRANSFER_VERSION_V5,
   NATIVE_TRANSFER_VERSION_V6,
+  NATIVE_TRANSFER_VERSION_V7,
   type NativeTransferPrepare,
   type NativeTransferReceipt,
 } from '../../core/native-transfer.js';
@@ -146,6 +148,9 @@ export function captureResourceBundle(
       file.roots.push({ kind: item.kind, key });
     }
   }
+  const needsV7 = file.contents.some(
+    (entry) => isNativeWorkContent(entry.source) && usesNativeWorkV7Fields(entry.source.work)
+  );
   const needsV6 = file.contents.some(
     (entry) => isNativeWorkContent(entry.source) && usesNativeWorkV6Fields(entry.source.work)
   );
@@ -159,17 +164,19 @@ export function captureResourceBundle(
   const needsV2 = file.contents.some(
     (entry) => isNativeWorkContent(entry.source) || entry.narrativeGraph !== undefined
   );
-  file.version = needsV6
-    ? NATIVE_TRANSFER_VERSION_V6
-    : needsV5
-      ? NATIVE_TRANSFER_VERSION_V5
-      : needsV4
-        ? NATIVE_TRANSFER_VERSION_V4
-        : needsV3
-          ? NATIVE_TRANSFER_VERSION_V3
-          : needsV2
-            ? NATIVE_TRANSFER_VERSION_V2
-            : NATIVE_TRANSFER_VERSION;
+  file.version = needsV7
+    ? NATIVE_TRANSFER_VERSION_V7
+    : needsV6
+      ? NATIVE_TRANSFER_VERSION_V6
+      : needsV5
+        ? NATIVE_TRANSFER_VERSION_V5
+        : needsV4
+          ? NATIVE_TRANSFER_VERSION_V4
+          : needsV3
+            ? NATIVE_TRANSFER_VERSION_V3
+            : needsV2
+              ? NATIVE_TRANSFER_VERSION_V2
+              : NATIVE_TRANSFER_VERSION;
   const blobExists = store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?');
   const mediaRowStmt = store.db.prepare('SELECT kind, mime FROM media_blobs WHERE hash=?');
   const hashes = new Set<string>();

@@ -12,10 +12,11 @@ import type { ProviderExecutionOptions } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { acknowledgedActivities, acknowledgeActivities, activityFeed } from '../activity-feed.js';
 import { AppError } from '../app-errors.js';
-import { createChat } from '../chat/chat-creation.js';
+import { createChatAsync } from '../chat/chat-creation.js';
 import type { ChatTitleService } from '../chat/chat-title.js';
 import { composerRunSnapshot } from '../chat/composer-run.js';
-import { createPackageStart } from '../library/package-start.js';
+import { applyNativePackageStart } from '../library/package-start.js';
+import { runPostCommitWorkScript } from '../work-scripts/work-script-turn-runner.js';
 import { attemptRejection, readerActivities, readerDetail, readerRuns } from '../chat/reader.js';
 import {
   prepareRequestImages,
@@ -122,8 +123,8 @@ export function executionRoutes(
     app,
     readerEndpoints.applyPackageStart,
     readerOperations.applyPackageStart,
-    ({ chatId, ...body }) => {
-      const result = createPackageStart(store, chatId, body, queue);
+    async ({ chatId, ...body }) => {
+      const result = await applyNativePackageStart(store, chatId, body, queue);
       if (result.created) {
         publish(chatId);
         if (result.run?.status === 'queued') queue.startRun(result.run.id);
@@ -154,8 +155,8 @@ export function executionRoutes(
       return { ok: true as const };
     }
   );
-  registerEndpoint(app, chatEndpoints.createChat, chatOperations.createChat, (input) => {
-    const { chat, autoTitle, created } = createChat(store, input);
+  registerEndpoint(app, chatEndpoints.createChat, chatOperations.createChat, async (input) => {
+    const { chat, autoTitle, created } = await createChatAsync(store, input);
     if (created && autoTitle) titles.enroll(chat.id);
     return chat;
   });
@@ -513,13 +514,23 @@ export function executionRoutes(
     app,
     readerEndpoints.editSourceText,
     readerOperations.editSourceText,
-    ({ sourceId, text, expectedRevision }) => {
+    async ({ sourceId, text, expectedRevision }) => {
       const source = store.editSource(sourceId, {
         text: compileEditedSourceText(store, sourceId, text).text,
         expectedRevision,
       });
       narrativeExtractor?.onSceneUpdated(source.id);
       queue.onSceneUpdated(source.id);
+      await runPostCommitWorkScript(store, {
+        chatId: source.chatId,
+        sourceId: source.id,
+        trigger: 'edit',
+        providerHooks: {
+          resolveCredential: options.resolveCredential,
+          executeCodex: options.executeCodex,
+        },
+        publish,
+      });
       return source;
     }
   );

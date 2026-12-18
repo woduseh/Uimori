@@ -40,6 +40,14 @@ import {
   type NativeWorkStartSetup,
   type WorkField,
 } from './work-fields.js';
+import {
+  validateNativeWorkScripts,
+  type NativeWorkScripts,
+  type ReaderWorkScriptBundle,
+  type WorkScriptEntitySummary,
+  type WorkScriptImageEntry,
+  type WorkScriptOpeningSummary,
+} from './work-script-types.js';
 
 export { WORK_SURFACE_PALETTE_KEYS };
 
@@ -270,6 +278,10 @@ export type ReaderWorkPresentation = {
   fonts?: NativeWorkFont[];
   audio?: Pick<NativeWorkAudioDefinition, 'tracks' | 'themes'>;
   views?: NativeCustomViewDefinition[];
+  scripts?: ReaderWorkScriptBundle;
+  openings?: WorkScriptOpeningSummary[];
+  scriptImages?: WorkScriptImageEntry[];
+  scriptEntities?: WorkScriptEntitySummary[];
 };
 
 export type NativeOpeningStaging = {
@@ -337,6 +349,7 @@ export type NativeWork = {
   fonts?: NativeWorkFont[];
   audio?: NativeWorkAudioDefinition;
   views?: NativeCustomViewDefinition[];
+  scripts?: NativeWorkScripts;
   defaultCastIds: string[];
   defaultLocationId?: string;
   protagonistIds: string[];
@@ -1427,6 +1440,10 @@ export function toReaderWorkPresentation(
     fonts?: NativeWorkFont[];
     audio?: NativeWorkAudioDefinition;
     views?: NativeCustomViewDefinition[];
+    scripts?: ReaderWorkScriptBundle;
+    openings?: WorkScriptOpeningSummary[];
+    scriptImages?: WorkScriptImageEntry[];
+    scriptEntities?: WorkScriptEntitySummary[];
   }
 ): ReaderWorkPresentation | undefined {
   const storyUi: ReaderWorkPresentation['storyUi'] = {};
@@ -1465,6 +1482,8 @@ export function toReaderWorkPresentation(
         }
       : undefined;
   const hasViews = Boolean(extras?.views?.length);
+  const hasScripts = Boolean(extras?.scripts?.modules.length);
+  const hasOpenings = Boolean(extras?.openings?.length);
   if (
     !hasReader &&
     !hasStoryUi &&
@@ -1472,7 +1491,9 @@ export function toReaderWorkPresentation(
     !hasVisuals &&
     !hasFonts &&
     !readerAudio &&
-    !hasViews
+    !hasViews &&
+    !hasScripts &&
+    !hasOpenings
   ) {
     return undefined;
   }
@@ -1484,6 +1505,12 @@ export function toReaderWorkPresentation(
     ...(hasFonts ? { fonts: extras!.fonts } : {}),
     ...(readerAudio ? { audio: readerAudio } : {}),
     ...(hasViews ? { views: extras!.views } : {}),
+    ...(hasScripts ? { scripts: extras!.scripts } : {}),
+    ...(hasOpenings ? { openings: extras!.openings } : {}),
+    ...(hasScripts && extras?.scriptImages?.length ? { scriptImages: extras.scriptImages } : {}),
+    ...(hasScripts && extras?.scriptEntities?.length
+      ? { scriptEntities: extras.scriptEntities }
+      : {}),
   };
 }
 
@@ -1574,6 +1601,7 @@ export function validateNativeWork(value: unknown): NativeWork {
       'fonts',
       'audio',
       'views',
+      'scripts',
       'defaultCastIds',
       'defaultLocationId',
       'protagonistIds',
@@ -1724,6 +1752,7 @@ export function validateNativeWork(value: unknown): NativeWork {
   const fonts = raw.fonts !== undefined ? validateNativeWorkFonts(raw.fonts) : undefined;
   const audio = raw.audio !== undefined ? validateNativeWorkAudio(raw.audio) : undefined;
   const views = raw.views !== undefined ? validateNativeCustomViews(raw.views) : undefined;
+  const scripts = raw.scripts !== undefined ? validateNativeWorkScripts(raw.scripts) : undefined;
 
   const defaultCastIds = uniqueIdList(
     raw.defaultCastIds,
@@ -1829,6 +1858,7 @@ export function validateNativeWork(value: unknown): NativeWork {
     ...(fonts ? { fonts } : {}),
     ...(audio ? { audio } : {}),
     ...(views && views.length > 0 ? { views } : {}),
+    ...(scripts ? { scripts } : {}),
     defaultCastIds,
     ...(defaultLocationId !== undefined ? { defaultLocationId } : {}),
     protagonistIds,
@@ -2077,6 +2107,18 @@ export function pruneNativeWorkEpistemicId(
     }
   }
   return { work: next, changed };
+}
+
+export function usesNativeWorkV7Fields(work: Pick<NativeWork, 'scripts' | 'views'>): boolean {
+  if (work.scripts !== undefined && work.scripts.modules.length > 0) return true;
+  if (
+    work.views?.some(
+      (view) => view.placement === 'dock' || view.dock !== undefined || view.renderMode === 'script'
+    )
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function usesNativeWorkV6Fields(

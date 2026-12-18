@@ -887,16 +887,22 @@ export function resolveNarrativeContext(
       sceneStateLines.push(`- 현재 복장: ${stateOutfitLabels.join(', ')}`);
     }
     const customEntries = Object.entries(branchWorkState)
-      .filter(([k]) => k !== 'outfits' && k !== 'bgm')
-      .slice(0, 16);
+      .filter(([k]) => k !== 'outfits' && k !== 'bgm' && !k.startsWith('_') && !k.startsWith('ui.'))
+      .slice(0, 32);
     if (customEntries.length > 0) {
-      const formatted = customEntries
-        .map(([k, v]) => {
-          const raw = typeof v === 'string' ? v : JSON.stringify(v);
-          return `${k}=${raw.length > 160 ? `${raw.slice(0, 157)}...` : raw}`;
-        })
-        .join(', ');
-      sceneStateLines.push(`- 장면 상태값: ${formatted}`);
+      const parts: string[] = [];
+      let totalChars = 0;
+      for (const [k, v] of customEntries) {
+        const raw = typeof v === 'string' ? v : JSON.stringify(v);
+        const clipped = raw.length > 240 ? `${raw.slice(0, 237)}...` : raw;
+        const entry = `${k}=${clipped}`;
+        if (totalChars + entry.length > 4_000 && parts.length > 0) break;
+        parts.push(entry);
+        totalChars += entry.length + 2;
+      }
+      if (parts.length > 0) {
+        sceneStateLines.push(`- 장면 상태값: ${parts.join(', ')}`);
+      }
     }
   }
   const sceneStateMd =

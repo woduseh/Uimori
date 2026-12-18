@@ -228,13 +228,13 @@ describe('v0.59.0 pre-release polish regressions', () => {
     // 2. Persona description still projects normally
     expect(packageSlots(snapshot, 'main').persona).toContain('은빛 외투를 입은 기록자.');
 
-    // 3. Opening Story UI blocks ?regex AND skips {{user}} CBS substitution
+    // 3. Opening Story UI blocks ?regex AND preserves {{user}} inside <a2ui> while expanding prose {{user}}
     const regexCompiled = compileAuthoredOpeningStoryUi(regexOpening, snapshot);
     expect(parseStoryUi(regexCompiled).some((s) => s.kind === 'ui')).toBe(false);
 
     const openingSource = store.source(chat.headRevision!);
-    expect(openingSource.text).toContain('{{user}}');
-    expect(openingSource.text).not.toContain('재연 페르소나');
+    expect(openingSource.text).toContain('인사 재연 페르소나');
+    expect(openingSource.text).toContain('환영해요 {{user}}');
 
     // 4. Opening presentation stays plain-text (CBS-free, no Risu HTML substitution)
     const pres = await buildPackagePresentation(snapshot, {
@@ -244,8 +244,8 @@ describe('v0.59.0 pre-release polish regressions', () => {
       text: openingSource.text,
     });
     expect(pres.format).toBe('plain-text');
-    expect(pres.original.text).toContain('인사 {{user}}');
-    expect(pres.original.text).not.toContain('재연 페르소나');
+    expect(pres.original.text).toContain('인사 재연 페르소나');
+    expect(pres.original.text).toContain('환영해요 {{user}}');
 
     // 5. Root-pointer variable sync remains blocked (HTTP 400) even with plain Persona attached
     const formBlock = `<a2ui>

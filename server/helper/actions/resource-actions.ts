@@ -521,6 +521,11 @@ const codeCheckSchema = z.strictObject({
   toggles: strMap.optional(),
   userName: z.string().optional(),
   greeting: nonNegInt.optional().describe('0-based greeting index for preview.'),
+  openingId: z.string().optional().describe('Native Work opening ID for preview.'),
+  viewTag: z
+    .string()
+    .optional()
+    .describe('Native Work custom view tag for script renderView preview.'),
   offset: nonNegInt.optional(),
   limit: z.int().min(1).max(100_000).optional(),
 });
@@ -553,7 +558,7 @@ export const codeCheckTool: MultiActionToolDef<
   kind: 'multi',
   name: 'code_check',
   description:
-    'Read-only analysis of Risu CBS, Lua, triggers, regex, toggles, first-message preview, and prompt presets.',
+    'Read-only analysis of Risu CBS, Lua, triggers, regex, toggles, first-message preview, prompt presets, and Native Work QuickJS-NG scripts/openings/views.',
   schema: codeCheckSchema,
   actionNames: CODE_CHECK_ACTIONS,
   mcpExposed: true,

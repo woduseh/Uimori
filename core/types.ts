@@ -10,6 +10,7 @@ export type Settings = {
   excludedAssetGuidanceIds?: string[];
   promptCacheOptimizePrompt?: boolean;
   promptCacheIsolateDynamicLore?: boolean;
+  workScriptAuxEnabled?: boolean;
 };
 export type Chat = {
   id: string;

@@ -20,9 +20,11 @@ function jsonDeepEqual(a: unknown, b: unknown): boolean {
   );
 }
 
-export const WORK_STATE_MAX_MUTATIONS_PER_BATCH = 64;
-export const WORK_STATE_MAX_KEYS = 256;
-export const WORK_STATE_MAX_JSON_BYTES = 128 * 1024;
+export const WORK_STATE_MAX_MUTATIONS_PER_BATCH = 128;
+export const WORK_STATE_MAX_KEYS = 1_024;
+export const WORK_STATE_MAX_JSON_BYTES = 2 * 1024 * 1024;
+export const WORK_STATE_APPEND_DEFAULT_MAX_LENGTH = 500;
+export const WORK_STATE_APPEND_HARD_MAX_LENGTH = 2_000;
 
 export type DiceRollReceipt = {
   total: number;
@@ -65,6 +67,20 @@ export type WorkStateMutationOp =
       key: string;
     }
   | {
+      type: 'appendState';
+      key: string;
+      item: Json;
+      maxLength?: number;
+      dedupeBy?: string;
+    }
+  | {
+      type: 'removeStateItem';
+      key: string;
+      index?: number;
+      matchKey?: string;
+      matchValue?: Json;
+    }
+  | {
       type: 'rollDice';
       key: string;
       sides?: number;
@@ -79,17 +95,31 @@ export type WorkStateMutationOp =
       type: 'setOutfit';
       entity: string;
       outfit: string | null;
+    }
+  | {
+      type: 'selectOpening';
+      openingId: string | null;
+    }
+  | {
+      type: 'randomOpening';
+      language?: string;
+      group?: string;
+      excludeCurrent?: boolean;
     };
 
 export type WorkClientUiAction =
   | WorkStateMutationOp
   | { type: 'playSfx'; track: string }
   | { type: 'playBgm'; track: string | null; persist?: boolean }
+  | { type: 'openDock'; tag: string }
+  | { type: 'closeDock'; tag?: string }
+  | { type: 'toggleDock'; tag: string }
   | { type: 'openModal'; modalId: string }
   | { type: 'closeModal'; modalId?: string }
   | { type: 'switchTab'; group?: string; tabId: string }
   | { type: 'openPanel'; panel: 'directing' | 'controls' | 'narrative' }
   | { type: 'prefillComposer'; text: string; mode?: 'insert' | 'replace' }
+  | { type: 'scriptAction'; action: string; payload?: Json }
   | { type: 'batch'; actions: WorkClientUiAction[] };
 
 const SAFE_KEY_RE = /^[A-Za-z0-9_.-]{1,100}$/u;
@@ -100,7 +130,7 @@ function failAction(reason: string): never {
 }
 
 function isJsonVal(val: unknown, depth = 0): val is Json {
-  if (depth > 12) return false;
+  if (depth > 16) return false;
   if (val === null || typeof val === 'string' || typeof val === 'boolean') return true;
   if (typeof val === 'number') return Number.isFinite(val);
   if (Array.isArray(val)) return val.every((v) => isJsonVal(v, depth + 1));
@@ -165,7 +195,7 @@ export function validateWorkStateMutationOps(raw: unknown): WorkStateMutationOp[
           failAction('STATE_PATCH_INVALID');
         }
         const entries = Object.entries(op.patch as Record<string, unknown>);
-        if (entries.length === 0 || entries.length > 64) failAction('STATE_PATCH_SIZE');
+        if (entries.length === 0 || entries.length > 256) failAction('STATE_PATCH_SIZE');
         const patch: Record<string, Json> = {};
         for (const [k, v] of entries) {
           const safeK = assertSafeKey(k, 'STATE');
@@ -193,6 +223,66 @@ export function validateWorkStateMutationOps(raw: unknown): WorkStateMutationOp[
       }
       case 'toggleState':
         return { type: 'toggleState', key: assertSafeKey(op.key, 'STATE') };
+      case 'appendState': {
+        const key = assertSafeKey(op.key, 'STATE');
+        if (!isJsonVal(op.item)) failAction('APPEND_STATE_ITEM_INVALID');
+        let maxLength: number | undefined;
+        if (op.maxLength !== undefined) {
+          const n = Number(op.maxLength);
+          if (!Number.isSafeInteger(n) || n < 1 || n > WORK_STATE_APPEND_HARD_MAX_LENGTH) {
+            failAction('APPEND_STATE_MAX_LENGTH_INVALID');
+          }
+          maxLength = n;
+        }
+        let dedupeBy: string | undefined;
+        if (op.dedupeBy !== undefined) {
+          if (typeof op.dedupeBy !== 'string') failAction('APPEND_STATE_DEDUPE_INVALID');
+          const trimmed = op.dedupeBy.trim();
+          if (trimmed !== '$value' && (!SAFE_KEY_RE.test(trimmed) || FORBIDDEN_KEYS.has(trimmed))) {
+            failAction('APPEND_STATE_DEDUPE_INVALID');
+          }
+          dedupeBy = trimmed;
+        }
+        return {
+          type: 'appendState',
+          key,
+          item: op.item,
+          ...(maxLength !== undefined ? { maxLength } : {}),
+          ...(dedupeBy !== undefined ? { dedupeBy } : {}),
+        };
+      }
+      case 'removeStateItem': {
+        const key = assertSafeKey(op.key, 'STATE');
+        const hasIndex = op.index !== undefined;
+        const hasMatch = op.matchKey !== undefined;
+        if (!hasIndex && !hasMatch) failAction('REMOVE_STATE_SELECTOR_REQUIRED');
+        let index: number | undefined;
+        if (hasIndex) {
+          const n = Number(op.index);
+          if (!Number.isSafeInteger(n) || n < 0 || n > WORK_STATE_APPEND_HARD_MAX_LENGTH) {
+            failAction('REMOVE_STATE_INDEX_INVALID');
+          }
+          index = n;
+        }
+        let matchKey: string | undefined;
+        let matchValue: Json | undefined;
+        if (hasMatch) {
+          if (typeof op.matchKey !== 'string') failAction('REMOVE_STATE_MATCH_KEY_INVALID');
+          const trimmed = op.matchKey.trim();
+          if (trimmed !== '$value' && (!SAFE_KEY_RE.test(trimmed) || FORBIDDEN_KEYS.has(trimmed))) {
+            failAction('REMOVE_STATE_MATCH_KEY_INVALID');
+          }
+          if (!isJsonVal(op.matchValue)) failAction('REMOVE_STATE_MATCH_VALUE_INVALID');
+          matchKey = trimmed;
+          matchValue = op.matchValue;
+        }
+        return {
+          type: 'removeStateItem',
+          key,
+          ...(index !== undefined ? { index } : {}),
+          ...(matchKey !== undefined ? { matchKey, matchValue } : {}),
+        };
+      }
       case 'rollDice': {
         const key = assertSafeKey(op.key, 'DICE');
         const sides = op.sides === undefined ? 20 : Number(op.sides);
@@ -223,6 +313,38 @@ export function validateWorkStateMutationOps(raw: unknown): WorkStateMutationOp[
         }
         const outfit = typeof op.outfit === 'string' ? op.outfit.trim() || null : null;
         return { type: 'setOutfit', entity: op.entity.trim(), outfit };
+      }
+      case 'selectOpening': {
+        if (op.openingId !== null && typeof op.openingId !== 'string') {
+          failAction('SELECT_OPENING_ID_INVALID');
+        }
+        const openingId =
+          typeof op.openingId === 'string' ? op.openingId.trim().slice(0, 120) || null : null;
+        return { type: 'selectOpening', openingId };
+      }
+      case 'randomOpening': {
+        let language: string | undefined;
+        if (op.language !== undefined) {
+          if (typeof op.language !== 'string' || op.language.trim().length > 24) {
+            failAction('RANDOM_OPENING_LANGUAGE_INVALID');
+          }
+          if (op.language.trim()) language = op.language.trim();
+        }
+        let group: string | undefined;
+        if (op.group !== undefined) {
+          if (typeof op.group !== 'string' || op.group.trim().length > 100) {
+            failAction('RANDOM_OPENING_GROUP_INVALID');
+          }
+          if (op.group.trim()) group = op.group.trim();
+        }
+        const excludeCurrent =
+          op.excludeCurrent !== undefined ? Boolean(op.excludeCurrent) : undefined;
+        return {
+          type: 'randomOpening',
+          ...(language ? { language } : {}),
+          ...(group ? { group } : {}),
+          ...(excludeCurrent !== undefined ? { excludeCurrent } : {}),
+        };
       }
       default:
         return failAction('WORK_STATE_OP_TYPE');
@@ -343,6 +465,70 @@ export function reduceWorkStateMutations(params: {
         setKey(op.key, !cur);
         break;
       }
+      case 'appendState': {
+        const current = Array.isArray(nextState[op.key])
+          ? [...(nextState[op.key] as unknown[])]
+          : [];
+        const maxLength = op.maxLength ?? WORK_STATE_APPEND_DEFAULT_MAX_LENGTH;
+        const clonedItem = structuredClone(op.item);
+        if (op.dedupeBy === '$value') {
+          const idx = current.findIndex((entry) => jsonDeepEqual(entry, clonedItem));
+          if (idx >= 0) current.splice(idx, 1);
+          current.push(clonedItem);
+        } else if (
+          op.dedupeBy &&
+          clonedItem !== null &&
+          typeof clonedItem === 'object' &&
+          !Array.isArray(clonedItem) &&
+          Object.hasOwn(clonedItem, op.dedupeBy)
+        ) {
+          const matchVal = (clonedItem as Record<string, unknown>)[op.dedupeBy];
+          const idx = current.findIndex(
+            (entry) =>
+              entry !== null &&
+              typeof entry === 'object' &&
+              !Array.isArray(entry) &&
+              Object.hasOwn(entry, op.dedupeBy!) &&
+              jsonDeepEqual((entry as Record<string, unknown>)[op.dedupeBy!], matchVal)
+          );
+          if (idx >= 0) current[idx] = clonedItem;
+          else current.push(clonedItem);
+        } else {
+          current.push(clonedItem);
+        }
+        const trimmed =
+          current.length > maxLength ? current.slice(current.length - maxLength) : current;
+        setKey(op.key, trimmed);
+        break;
+      }
+      case 'removeStateItem': {
+        const current = Array.isArray(nextState[op.key])
+          ? [...(nextState[op.key] as unknown[])]
+          : null;
+        if (!current) break;
+        if (op.index !== undefined) {
+          if (op.index >= 0 && op.index < current.length) {
+            current.splice(op.index, 1);
+            setKey(op.key, current);
+          }
+        } else if (op.matchKey === '$value') {
+          const next = current.filter((entry) => !jsonDeepEqual(entry, op.matchValue));
+          if (next.length !== current.length) setKey(op.key, next);
+        } else if (op.matchKey) {
+          const next = current.filter(
+            (entry) =>
+              !(
+                entry !== null &&
+                typeof entry === 'object' &&
+                !Array.isArray(entry) &&
+                Object.hasOwn(entry, op.matchKey!) &&
+                jsonDeepEqual((entry as Record<string, unknown>)[op.matchKey!], op.matchValue)
+              )
+          );
+          if (next.length !== current.length) setKey(op.key, next);
+        }
+        break;
+      }
       case 'rollDice': {
         const sides = op.sides ?? 20;
         const count = op.count ?? 1;
@@ -392,6 +578,10 @@ export function reduceWorkStateMutations(params: {
         }
         break;
       }
+      case 'selectOpening':
+      case 'randomOpening':
+        // Handled atomically by the server route layer with Turn-0 canChangePackageStart guard.
+        break;
     }
   }
 
@@ -488,6 +678,28 @@ export function parseDeclarativeElementActions(
   if (dataset.uiToggleState?.trim()) {
     actions.push({ type: 'toggleState', key: dataset.uiToggleState.trim() });
   }
+  if (dataset.uiAppendState?.trim()) {
+    const idx = dataset.uiAppendState.indexOf(':');
+    if (idx > 0) {
+      const key = dataset.uiAppendState.slice(0, idx).trim();
+      const rawVal = dataset.uiAppendState.slice(idx + 1).trim();
+      let item: Json = rawVal;
+      if (rawVal === 'true') item = true;
+      else if (rawVal === 'false') item = false;
+      else if (rawVal === 'null') item = null;
+      else if (/^[+-]?\d+(?:\.\d+)?$/u.test(rawVal)) item = Number(rawVal);
+      else if (
+        (rawVal.startsWith('{') && rawVal.endsWith('}')) ||
+        (rawVal.startsWith('[') && rawVal.endsWith(']'))
+      ) {
+        try {
+          const parsed = JSON.parse(rawVal) as unknown;
+          if (isJsonVal(parsed)) item = parsed;
+        } catch {}
+      }
+      actions.push({ type: 'appendState', key, item });
+    }
+  }
   if (dataset.uiIncState?.trim()) {
     const [rawKey, rawDelta] = dataset.uiIncState.split(':');
     const key = rawKey?.trim();
@@ -559,6 +771,82 @@ export function parseDeclarativeElementActions(
   if (dataset.uiPrefill?.trim()) {
     const mode = dataset.uiPrefillMode === 'replace' ? 'replace' : 'insert';
     actions.push({ type: 'prefillComposer', text: dataset.uiPrefill, mode });
+  }
+  if (dataset.uiSelectOpening !== undefined) {
+    const raw = dataset.uiSelectOpening.trim();
+    const openingId = !raw || raw === 'null' || raw === 'none' || raw === 'reset' ? null : raw;
+    actions.push({ type: 'selectOpening', openingId });
+  }
+  if (dataset.uiResetOpening !== undefined) {
+    actions.push({ type: 'selectOpening', openingId: null });
+  }
+  if (dataset.uiRandomOpening !== undefined) {
+    const raw = dataset.uiRandomOpening.trim();
+    let language: string | undefined;
+    let group: string | undefined;
+    if (raw.startsWith('{') && raw.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(raw) as { language?: unknown; group?: unknown };
+        if (typeof parsed.language === 'string' && parsed.language.trim()) {
+          language = parsed.language.trim();
+        }
+        if (typeof parsed.group === 'string' && parsed.group.trim()) {
+          group = parsed.group.trim();
+        }
+      } catch {}
+    } else if (raw.startsWith('group:')) {
+      const g = raw.slice(6).trim();
+      if (g) group = g;
+    } else if (raw) {
+      language = raw;
+    }
+    actions.push({
+      type: 'randomOpening',
+      ...(language ? { language } : {}),
+      ...(group ? { group } : {}),
+      excludeCurrent: true,
+    });
+  }
+  if (dataset.uiOpenDock?.trim()) {
+    actions.push({ type: 'openDock', tag: dataset.uiOpenDock.trim() });
+  }
+  if (dataset.uiCloseDock !== undefined) {
+    const tag = dataset.uiCloseDock.trim() || undefined;
+    actions.push({ type: 'closeDock', ...(tag ? { tag } : {}) });
+  }
+  if (dataset.uiToggleDock?.trim()) {
+    actions.push({ type: 'toggleDock', tag: dataset.uiToggleDock.trim() });
+  }
+  if (dataset.uiScript?.trim()) {
+    let payload: Json | undefined;
+    if (dataset.uiPayload?.trim()) {
+      try {
+        const parsed = JSON.parse(dataset.uiPayload) as unknown;
+        if (isJsonVal(parsed)) payload = parsed;
+      } catch {
+        payload = dataset.uiPayload;
+      }
+    }
+    const argEntries: Record<string, Json> = {};
+    for (const [k, v] of Object.entries(dataset)) {
+      if (v === undefined || !k.startsWith('uiArg') || k.length <= 5) continue;
+      const argName = k[5]!.toLowerCase() + k.slice(6);
+      if (!FORBIDDEN_KEYS.has(argName)) {
+        argEntries[argName] = v;
+      }
+    }
+    if (Object.keys(argEntries).length > 0) {
+      if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+        payload = { ...argEntries, ...payload };
+      } else if (payload === undefined) {
+        payload = argEntries;
+      }
+    }
+    actions.push({
+      type: 'scriptAction',
+      action: dataset.uiScript.trim(),
+      ...(payload !== undefined ? { payload } : {}),
+    });
   }
   return actions;
 }

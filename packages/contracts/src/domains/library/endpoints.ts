@@ -98,4 +98,11 @@ export const libraryEndpoints = {
     method: 'GET',
     path: '/chats/:id/sources/:sourceId/presentation',
   }),
+  previewNativeOpening: defineEndpoint<typeof operations.previewNativeOpening>()({
+    operation: 'library.previewNativeOpening',
+    method: 'POST',
+    path: '/content/:id/native-opening-preview',
+    bodyLimit: 2 * 1024 * 1024,
+    cache: 'no-store',
+  }),
 };

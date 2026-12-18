@@ -769,6 +769,29 @@ export function assembleSemanticPromptZones(
     recordTrace('semantic.turn.narrative-frame', true, ['semantic.turn.narrative-frame']);
   }
 
+  // Native Work Script Zone 5 Context (strictly volatile turnFrame — never perturbs Zones 1–3 prefix cache)
+  if (snapshot.narrative?.scriptContextMd?.trim()) {
+    turnContext.push({
+      id: 'semantic.turn.script-context',
+      zone: 'turnFrame',
+      authority: 'reference',
+      stability: 'volatile',
+      category: 'turn-context',
+      content: [
+        {
+          type: 'text',
+          text: `<work_script_context>\n${snapshot.narrative.scriptContextMd.trim()}\n</work_script_context>`,
+        },
+      ],
+      provenance: {
+        blockId: 'semantic.turn.script-context',
+        origin: 'prompt',
+        sourceKind: 'work-script-context',
+      },
+    });
+    recordTrace('semantic.turn.script-context', true, ['semantic.turn.script-context']);
+  }
+
   // Story guide brief
   if (hostParts.storyGuideBriefText && hostParts.storyGuideBriefText.trim().length > 0) {
     turnContext.push({

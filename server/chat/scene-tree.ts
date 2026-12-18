@@ -27,6 +27,16 @@ export type SceneWriterWritebackReceipt = {
   undoneAt?: string | null;
 };
 
+export type SceneScriptTurnReceipt = {
+  trigger: 'commit' | 'edit';
+  baseWorkControls?: WorkValues | null;
+  baseWorkControlsRevision?: number;
+  baseWorkState?: Record<string, unknown> | null;
+  baseWorkStateRevision?: number;
+  appliedAt: string;
+  error?: string | null;
+};
+
 export type SceneStateCheckpoint = {
   loreState?: { sourceId: string; body: string } | null;
   illustrationContinuity?: string | null;
@@ -38,6 +48,7 @@ export type SceneStateCheckpoint = {
   workStateRevision?: number;
   contextCheckpointId?: string | null;
   writerWriteback?: SceneWriterWritebackReceipt | null;
+  scriptReceipt?: SceneScriptTurnReceipt | null;
   capturedAt: string;
 };
 

@@ -69,6 +69,7 @@ export const updateChatSettingsInput = z.strictObject({
   excludedAssetGuidanceIds: z.unknown().optional(),
   promptCacheOptimizePrompt: z.unknown().optional(),
   promptCacheIsolateDynamicLore: z.unknown().optional(),
+  workScriptAuxEnabled: z.unknown().optional(),
 });
 export type UpdateChatSettings = z.infer<typeof updateChatSettingsInput>;
 
