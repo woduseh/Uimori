@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 원작 참고, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.65.0` · DB 스키마 29**
+> **현재 버전 `v0.65.1` · DB 스키마 29**
 >
-> **네이티브 작품 상시 스테이지 레이어(`placement: "stage"`) · 리더 안전 영역 드래그 스냅 · 표준 크롬 독 폴리싱** 릴리스예요(`v0.64.x` QuickJS-NG 스크립트·상시 크롬 독·숨김 오프닝 기반). 작품이 `.reader-stage` 안전 영역 안에 `contain: layout` 격리 Shadow DOM 캔버스(`WorkStageLayer`)로 원형 인장·리본 책갈피·아크릴 키링·벽면 밀착 풀탭·다중 플로팅 버튼·Top Layer `<dialog data-ui-modal>` 카드/바텀시트를 제약 없이 구성하면서도 입력창·턴 프레임 바·모바일 키보드를 절대 가리지 않아요. 선언형 `[data-ui-draggable]`(`data-ui-drag-flush`, `data-edge="left"|"right"` 좌우 반전, 키보드 이동·`Home`/`[data-ui-reset-drag]` 초기화, 데스크톱/모바일별 위치 기억)과 표준 `placement: "dock"`의 반응형 안전 배치·드래그 스냅·팝오버 바깥 클릭 닫기·턴 전송 시 자동 수납을 지원해요(DB 스키마 `29` 유지, 마이그레이션 불필요). [v0.65.0 릴리스 노트](docs/releases/v0.65.0.md) · [업데이트 안내](docs/UPDATES.md)
+> **네이티브 작품 상시 스테이지 레이어(`placement: "stage"`) 패치 · 폼 제출/클리핑 수정** 릴리스예요(`v0.65.0` 기반). `<form data-ui-script>`가 내부 입력·버튼 클릭 시 오작동하지 않고 `submit` 전담으로 동작하도록 고치고, `.work-stage-layer`에 `overflow: clip`을 적용해 일반 플로팅 요소가 입력창·툴바 클릭을 가로채지 못하게 보강했어요. 의도적 `closedby="none"`/`"closerequest"` 모달을 바깥 클릭 닫기에서도 존중하고, 보조 LLM(`ctx.askAux`) 문서와 스튜디오 안내 문구를 실제 동작(채팅별 상속/허용/차단)에 맞췄어요(DB 스키마 `29` 유지, 마이그레이션 불필요). [v0.65.1 릴리스 노트](docs/releases/v0.65.1.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.65.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.65.1` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.65.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.65.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
