@@ -236,7 +236,7 @@ function emptyTurnFrameTelemetry(): TurnFrameTelemetry {
 
 export const MAX_CANON_ENTITY_INDEX_TOKENS = 16_000;
 const CANON_INDEX_ADAPTIVE_SUMMARY_STEPS = [null, 240, 140, 80, 48] as const;
-const MAX_CANON_INDEX_ALIASES_DENSE = 3;
+export const MAX_CANON_INDEX_ALIASES = 1;
 export const MAX_TURN_FRAME_DISCLOSURES = 32;
 export const MAX_TURN_FRAME_DISCLOSURE_TOKENS = 4_000;
 export const MAX_TURN_FRAME_FACTS = 32;
@@ -272,6 +272,48 @@ function compactSingleLine(value: string, maxChars: number): string {
   return `${flat.slice(0, maxChars - 1).trimEnd()}…`;
 }
 
+function normalizeAliasForDedup(value: string): string {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s·•.,:;'"`()[\]{}<>~…—–_-]+/gu, '');
+}
+
+/**
+ * Picks at most `MAX_CANON_INDEX_ALIASES` (1) representative, non-duplicate alias for `<entity_index>`.
+ * Full `entity.aliases` remain intact for auto-casting and `knowledge.search`; omitting redundant
+ * search keywords from the static prompt index prevents multi-thousand-token CJK alias bloat on large casts.
+ */
+export function selectCanonIndexAliases(name: string, aliases: readonly string[]): string[] {
+  const normalizedName = normalizeAliasForDedup(name);
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of aliases) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const normalized = normalizeAliasForDedup(trimmed);
+    if (!normalized || normalizedName.includes(normalized) || seen.has(normalized)) continue;
+    seen.add(normalized);
+    candidates.push(trimmed);
+  }
+  if (candidates.length === 0) return [];
+  const nameHasLatin = /[A-Za-z]/u.test(name);
+  const nameHasHangul = /[가-힣]/u.test(name);
+  if (nameHasHangul && !nameHasLatin) {
+    const latin = candidates.find(
+      (c) => /[A-Za-z]/u.test(c) && !/[가-힣\u3040-\u30ff\u4e00-\u9fff]/u.test(c)
+    );
+    if (latin) return [latin];
+  } else if (nameHasLatin && !nameHasHangul) {
+    const hangul = candidates.find((c) => /[가-힣]/u.test(c));
+    if (hangul) return [hangul];
+  } else if (nameHasLatin && nameHasHangul) {
+    const readable = candidates.find((c) => /[A-Za-z가-힣]/u.test(c));
+    if (readable) return [readable];
+  }
+  return candidates.slice(0, MAX_CANON_INDEX_ALIASES);
+}
+
 /**
  * Renders a deterministic, cache-stable static `<entity_index>` strictly over post-visibility entities
  * within `MAX_CANON_ENTITY_INDEX_TOKENS`, returning both the markdown and the exact entity IDs included
@@ -294,7 +336,7 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
   const budgetLimit = MAX_CANON_ENTITY_INDEX_TOKENS - 40;
   const wrapperTokens = countTextTokens('<entity_index>\n</entity_index>');
 
-  const attemptBuild = (summaryMaxChars: number | null, capAliases: boolean) => {
+  const attemptBuild = (summaryMaxChars: number | null) => {
     const lines: string[] = ['<entity_index>'];
     const indexedEntityIds: string[] = [];
     const indexedSummaryEntityIds: string[] = [];
@@ -302,9 +344,7 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
     let usedTokens = wrapperTokens;
 
     for (const entity of visible.entities) {
-      const shownAliases = capAliases
-        ? entity.aliases.slice(0, MAX_CANON_INDEX_ALIASES_DENSE)
-        : entity.aliases;
+      const shownAliases = selectCanonIndexAliases(entity.name, entity.aliases);
       const aliasText = shownAliases.length ? ` (별칭: ${shownAliases.join(', ')})` : '';
       const kindLabel = ENTITY_KIND_LABELS[entity.kind] ?? entity.kind;
       const rawFlatSummary = entity.summaryMd.trim().replace(/\s*\r?\n\s*/gu, ' ');
@@ -351,7 +391,7 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
     };
   };
 
-  let best = attemptBuild(null, false);
+  let best = attemptBuild(null);
   if (
     best.indexedEntityIds.length === visible.entities.length &&
     best.fullySummarizedIds.length ===
@@ -361,7 +401,7 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
   }
   const expectedWithSummary = visible.entities.filter((e) => e.summaryMd.trim().length > 0).length;
   for (const maxChars of CANON_INDEX_ADAPTIVE_SUMMARY_STEPS.slice(1)) {
-    const candidate = attemptBuild(maxChars, maxChars !== null && maxChars <= 80);
+    const candidate = attemptBuild(maxChars);
     best = candidate;
     if (
       candidate.indexedEntityIds.length === visible.entities.length &&
