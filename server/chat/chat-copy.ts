@@ -84,7 +84,9 @@ export function captureChatCopy(
   const transcript = independentTranscriptMedia(store, exportChatTranscript(store, chatId, head));
   const profile = store.product.profile(chatId);
   const checkpoints = history.map((source) => {
-    const sceneCheckpoint = readSceneCheckpoint(store, chatId, source.revision);
+    const sceneCheckpoint = readSceneCheckpoint(store, chatId, source.revision, {
+      onCorrupt: 'report',
+    });
     return sceneCheckpoint?.variableState
       ? validateChatVariableState(sceneCheckpoint.variableState)
       : null;
@@ -93,8 +95,9 @@ export function captureChatCopy(
     head === chat.headRevision
       ? readChatVariables(store, chatId)
       : (() => {
-          const effective = resolveEffectiveSceneCheckpoint(store, chatId, head).checkpoint
-            .variableState;
+          const effective = resolveEffectiveSceneCheckpoint(store, chatId, head, {
+            onCorrupt: 'report',
+          }).checkpoint.variableState;
           return effective ? validateChatVariableState(effective) : { revision: 0, values: {} };
         })();
   const messages = captureCopiedMessages(store, history);
@@ -187,7 +190,9 @@ export function captureChatCopy(
     ? resolveVisibleContextForChat(store, chatId, 'story-guide', { throughSourceId: head })
         ?.policyHash
     : undefined;
-  const rootCp = readSceneCheckpoint(store, chatId, ROOT_SCENE_CHECKPOINT_ID);
+  const rootCp = readSceneCheckpoint(store, chatId, ROOT_SCENE_CHECKPOINT_ID, {
+    onCorrupt: 'report',
+  });
   const rootWorkControls = rootCp?.workControls;
   const rootWorkState = rootCp?.workState;
   return {

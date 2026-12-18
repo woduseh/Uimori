@@ -38,6 +38,7 @@ import {
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import type { Store } from '../store.js';
+import { collectLegacyOutfitKeysForEntity, resolveCanonicalOutfitValue } from './outfit-state.js';
 
 export type HeadWriterWritebackSummary = {
   sourceId: string;
@@ -675,26 +676,36 @@ export function applyWriterWritebackInTransaction(
     });
     profile = store.product.profile(chatId);
   }
-  if (
+  const needsParentControls = Boolean(
     submission.sceneState?.workControls &&
-    profile.workSession &&
-    profile.workSession.fields.length > 0
-  ) {
-    const { checkpoint: parentCp } = resolveEffectiveSceneCheckpoint(
-      store,
-      chatId,
-      options.parentRevision
-    );
+      profile.workSession &&
+      profile.workSession.fields.length > 0
+  );
+  const needsParentState = Boolean(
+    submission.sceneState &&
+      (submission.sceneState.outfits?.length ||
+        submission.sceneState.bgm !== undefined ||
+        submission.sceneState.workState)
+  );
+  const parentCp =
+    needsParentControls || needsParentState
+      ? resolveEffectiveSceneCheckpoint(store, chatId, options.parentRevision).checkpoint
+      : undefined;
+
+  if (needsParentControls && submission.sceneState?.workControls && profile.workSession) {
     const baseControls =
-      resolveWorkControlsAtRevision(store, chatId, options.parentRevision, { profile }) ?? {};
-    const baseRev = parentCp.workControlsRevision ?? 0;
+      resolveWorkControlsAtRevision(store, chatId, options.parentRevision, {
+        profile,
+        checkpoint: parentCp,
+      }) ?? {};
+    const baseRev = parentCp?.workControlsRevision ?? 0;
     const patched = coerceControlPatch(
       profile.workSession.fields,
       baseControls,
       submission.sceneState.workControls
     );
     if (patched.changed) {
-      previousWorkControls = parentCp.workControls ? structuredClone(parentCp.workControls) : null;
+      previousWorkControls = parentCp?.workControls ? structuredClone(parentCp.workControls) : null;
       previousWorkControlsRevision = baseRev;
       writeSceneCheckpointWorkControlsInTransaction(
         store,
@@ -708,13 +719,10 @@ export function applyWriterWritebackInTransaction(
 
   let previousWorkState: Record<string, unknown> | null | undefined;
   let previousWorkStateRevision: number | undefined;
-  if (
-    submission.sceneState &&
-    (submission.sceneState.outfits?.length ||
-      submission.sceneState.bgm !== undefined ||
-      submission.sceneState.workState)
-  ) {
-    const inheritedState = resolveWorkStateAtRevision(store, chatId, options.parentRevision);
+  if (needsParentState && submission.sceneState) {
+    const inheritedState = resolveWorkStateAtRevision(store, chatId, options.parentRevision, {
+      checkpoint: parentCp,
+    });
     const nextState: Record<string, unknown> = structuredClone(inheritedState.values);
     let stateTouched = false;
 
@@ -729,11 +737,17 @@ export function applyWriterWritebackInTransaction(
       for (const entry of submission.sceneState.outfits) {
         const resolved =
           resolveEntityForState(entry.entity, 'character') ?? resolveEntityForState(entry.entity);
-        const key = resolved ? resolved.slug || resolved.id : entry.entity;
-        const matchedOutfit = resolved?.projection?.illustration?.outfits?.find(
-          (o) => o.id === entry.outfit || normKey(o.name) === normKey(entry.outfit)
-        );
-        const canonicalOutfit = matchedOutfit ? matchedOutfit.id : entry.outfit;
+        const key = resolved ? resolved.id : entry.entity;
+        if (resolved) {
+          for (const legacyKey of collectLegacyOutfitKeysForEntity(
+            resolved,
+            Object.keys(prevOutfits)
+          )) {
+            delete prevOutfits[legacyKey];
+            outfitsChanged = true;
+          }
+        }
+        const canonicalOutfit = resolveCanonicalOutfitValue(resolved, entry.outfit);
         if (prevOutfits[key] !== canonicalOutfit) {
           prevOutfits[key] = canonicalOutfit;
           outfitsChanged = true;

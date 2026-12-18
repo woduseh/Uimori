@@ -10,7 +10,15 @@ import { contextBudgetForModel } from '../../core/context-budget.js';
 import type { CreativePolicy } from '../../core/creative-policy.js';
 import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
 import { DEFAULT_LORE_CONTEXT } from '../../core/lore-context.js';
+import {
+  buildPrefixFingerprint,
+  diffPrefixFingerprints,
+  parsePrefixFingerprint,
+  type PrefixFingerprint,
+} from '../../core/prefix-fingerprint.js';
+import { isGeminiProtocol } from '../../core/product.js';
 import { isSemanticProviderPrompt } from '../../core/provider-prompt.js';
+import { diagnosticVertexBody } from '../../core/vertex-protocol.js';
 import type {
   RequestPreview,
   RequestPreviewDeliveryEntry,
@@ -356,6 +364,28 @@ function readPreviousWritingSnapshot(
   }
 }
 
+function readPreviousWritingPrefixFingerprint(
+  store: Store,
+  chatId: string
+): { attemptId: string; fingerprint: PrefixFingerprint } | null {
+  const row = store.db
+    .prepare(
+      `SELECT id, json_extract(request, '$.prefixFingerprint') AS prefixFingerprint
+       FROM attempts
+       WHERE chat_id=? AND job_id IS NULL AND usage_kind='writing' AND status='completed'
+         AND json_extract(request, '$.prefixFingerprint') IS NOT NULL
+       ORDER BY rowid DESC LIMIT 1`
+    )
+    .get(chatId) as { id?: string; prefixFingerprint?: string | null } | undefined;
+  if (!row?.id || typeof row.prefixFingerprint !== 'string') return null;
+  try {
+    const fingerprint = parsePrefixFingerprint(JSON.parse(row.prefixFingerprint));
+    return fingerprint ? { attemptId: String(row.id), fingerprint } : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function inspectNextRequest(
   store: Store,
   chatId: string,
@@ -369,9 +399,12 @@ export async function inspectNextRequest(
   const workspace = promptWorkspace(store);
   const target = profile.models.main;
   const notesRevision = store.story.notes.revision(chat.id);
+  const corruptCheckpointIds: string[] = [];
   const workControlsRevision =
-    readSceneCheckpoint(store, chat.id, chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID)
-      ?.workControlsRevision ?? 0;
+    readSceneCheckpoint(store, chat.id, chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID, {
+      onCorrupt: 'report',
+      corruptIds: corruptCheckpointIds,
+    })?.workControlsRevision ?? 0;
   const narrativeFrameRevision = store.narrativeLedger.readFrameRevision(chat.id);
   const narrativeLedgerDigest = store.narrativeLedger.readAncestryDigest(
     chat.id,
@@ -526,6 +559,25 @@ export async function inspectNextRequest(
       const measured = measureProviderRequest(built.request, target, {
         codexNative: target.connection.protocol === 'codex-app-server-v1',
       });
+      const prevPrefixFp = readPreviousWritingPrefixFingerprint(store, chat.id);
+      if (prevPrefixFp) {
+        const diagnosticBody = isGeminiProtocol(target.connection.protocol)
+          ? diagnosticVertexBody(measured.body)
+          : measured.body;
+        const nextPrefixFp = buildPrefixFingerprint(
+          target.connection.protocol,
+          target.modelId,
+          diagnosticBody,
+          built.request,
+          measured.wireBlockMap
+        );
+        if (nextPrefixFp) {
+          result.prefixDiff = {
+            previousAttemptId: prevPrefixFp.attemptId,
+            diff: diffPrefixFingerprints(prevPrefixFp.fingerprint, nextPrefixFp),
+          };
+        }
+      }
       if (isSemanticProviderPrompt(built.request.prompt)) {
         const semanticPrompt = built.request.prompt;
         const meta = semanticPrompt.meta;
@@ -623,6 +675,9 @@ export async function inspectNextRequest(
     compilation = null;
     result.error = 'PREVIEW_UNAVAILABLE';
     result.caveats.push('PREVIEW_UNAVAILABLE');
+    if (caught instanceof AppError && caught.code === 'SCENE_CHECKPOINT_CORRUPT') {
+      result.caveats.push('SCENE_CHECKPOINT_CORRUPT');
+    }
   }
   const current = store.chat(chat.id);
   let stale =
@@ -631,11 +686,16 @@ export async function inspectNextRequest(
     store.product.profile(chat.id).revision !== profile.revision ||
     promptWorkspace(store).revision !== workspace.revision ||
     store.story.notes.revision(chat.id) !== notesRevision ||
-    (readSceneCheckpoint(store, chat.id, current.headRevision ?? ROOT_SCENE_CHECKPOINT_ID)
-      ?.workControlsRevision ?? 0) !== workControlsRevision ||
+    (readSceneCheckpoint(store, chat.id, current.headRevision ?? ROOT_SCENE_CHECKPOINT_ID, {
+      onCorrupt: 'report',
+      corruptIds: corruptCheckpointIds,
+    })?.workControlsRevision ?? 0) !== workControlsRevision ||
     store.narrativeLedger.readFrameRevision(chat.id) !== narrativeFrameRevision ||
     store.narrativeLedger.readAncestryDigest(chat.id, current.headRevision) !==
       narrativeLedgerDigest;
+  if (corruptCheckpointIds.length > 0 && !result.caveats.includes('SCENE_CHECKPOINT_CORRUPT')) {
+    result.caveats.push('SCENE_CHECKPOINT_CORRUPT');
+  }
   if (result.snapshot.contextRevision !== null)
     stale ||=
       store.context.prepareRun(snapshot).contextBase!.activeRevision !==

@@ -23,7 +23,9 @@ export function captureCopiedMessages(
   return history.map((item, index) => {
     const source = store.source(item.revision);
     if (!source.runId) {
-      const sceneCheckpoint = readSceneCheckpoint(store, source.chatId, source.id);
+      const sceneCheckpoint = readSceneCheckpoint(store, source.chatId, source.id, {
+        onCorrupt: 'report',
+      });
       return {
         sourceId: source.id,
         sourceHash: source.hash,
@@ -117,7 +119,9 @@ export function captureCopiedMessages(
         };
       }
     }
-    const sceneCheckpoint = readSceneCheckpoint(store, source.chatId, source.id);
+    const sceneCheckpoint = readSceneCheckpoint(store, source.chatId, source.id, {
+      onCorrupt: 'report',
+    });
     return {
       sourceId: source.id,
       sourceHash: source.hash,

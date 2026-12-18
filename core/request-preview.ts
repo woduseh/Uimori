@@ -12,6 +12,7 @@ import type {
   NarrativeTimeAnchor,
   PerspectiveOverride,
 } from './narrative-ledger.js';
+import type { PrefixDiff } from './prefix-fingerprint.js';
 import type { ProviderProtocol } from './product.js';
 import type { PromptZone, SemanticPromptIRVersion } from './semantic-prompt-ir.js';
 import type { TokenizerProfileId } from './tokenizer-profiles.js';
@@ -29,7 +30,8 @@ export type RequestPreviewCaveat =
   | 'MODEL_NOT_SELECTED'
   | 'PREVIEW_UNAVAILABLE'
   | 'TOKENIZER_FALLBACK'
-  | 'HYBRID_STRICT_UNVERIFIED';
+  | 'HYBRID_STRICT_UNVERIFIED'
+  | 'SCENE_CHECKPOINT_CORRUPT';
 
 type Selection = { id: string; revision: number; title: string };
 
@@ -42,6 +44,11 @@ export type RequestPreviewDiff = {
   removedLoreTitles: string[];
   compactedSourcesDelta: number | null;
   inputTokensDelta: number | null;
+};
+
+export type RequestPreviewPrefixDiff = {
+  previousAttemptId: string;
+  diff: PrefixDiff;
 };
 
 export type RequestPreviewSemantic = {
@@ -184,6 +191,7 @@ export type RequestPreview = {
   };
   caveats: RequestPreviewCaveat[];
   diffFromLastTurn?: RequestPreviewDiff;
+  prefixDiff?: RequestPreviewPrefixDiff;
   semantic?: RequestPreviewSemantic;
   narrative?: RequestPreviewNarrative;
   deliveryReceipt?: RequestPreviewDeliveryReceipt;

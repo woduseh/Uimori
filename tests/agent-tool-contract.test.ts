@@ -355,6 +355,14 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         return { action: 'undo', kind: 'content', id: fx.botId, expectedRevision: saved.revision };
       },
     },
+    checkpoint: {
+      args: (fx) => ({
+        action: 'checkpoint',
+        checkpointAction: 'list',
+        kind: 'content',
+        id: fx.botId,
+      }),
+    },
     delete: {
       args: (fx) => {
         const doomed = fx.store.product.content(fixtureBotInput('Disposable'));

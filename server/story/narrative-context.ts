@@ -84,6 +84,7 @@ import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { indexRisuAssetUrls, nativeRisuPackages } from '../risu/risu-native-context.js';
 import type { Store } from '../store.js';
+import { resolveOutfitMapForVisibleEntities } from './outfit-state.js';
 
 export type { FrozenNarrativeInput };
 
@@ -792,30 +793,10 @@ export function resolveNarrativeContext(
     snapshot.chatId,
     readThroughRevision
   ).values;
-  const stateOutfitByEntity: Record<string, string> = {};
-  const stateOutfitLabels: string[] = [];
-  if (
-    branchWorkState.outfits &&
-    typeof branchWorkState.outfits === 'object' &&
-    !Array.isArray(branchWorkState.outfits)
-  ) {
-    for (const [rawEntityKey, rawOutfit] of Object.entries(
-      branchWorkState.outfits as Record<string, unknown>
-    )) {
-      if (typeof rawOutfit !== 'string' || !rawOutfit.trim()) continue;
-      const needle = rawEntityKey.normalize('NFKC').trim().toLowerCase();
-      const matchedEntity = visible.entities.find(
-        (e) =>
-          e.id === rawEntityKey ||
-          e.slug.normalize('NFKC').trim().toLowerCase() === needle ||
-          e.name.normalize('NFKC').trim().toLowerCase() === needle
-      );
-      if (matchedEntity) {
-        stateOutfitByEntity[matchedEntity.id] = rawOutfit.trim();
-        stateOutfitLabels.push(`${matchedEntity.name}: ${rawOutfit.trim()}`);
-      }
-    }
-  }
+  const { stateOutfitByEntity, stateOutfitLabels } = resolveOutfitMapForVisibleEntities(
+    branchWorkState.outfits,
+    visible.entities
+  );
 
   const previousVisualReceipt =
     isNative && allowBotAssets

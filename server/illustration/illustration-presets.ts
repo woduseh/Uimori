@@ -8,6 +8,7 @@ import { HttpError, choice, fields, number, record, text } from '../request-vali
 import { AppError, HelperToolError, validationAppError } from '../app-errors.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { scheduleImageCleanup } from '../db/unused-data.js';
+import { deleteAllResourceCheckpointsInTransaction } from '../db/resource-checkpoint-storage.js';
 import { assertAppearanceTargetLive } from '../library/appearance-scope.js';
 import {
   BUILTIN_ILLUSTRATION_PRESET,
@@ -293,6 +294,7 @@ export function deleteIllustrationPreset(store: Store, id: string, expectedRevis
     store.db
       .prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=?')
       .run('illustration-preset', id);
+    deleteAllResourceCheckpointsInTransaction(store.db, 'illustration-preset', id);
     if (removedPreview) scheduleImageCleanup(store, [removedPreview]);
     return { deleted: id };
   });

@@ -632,7 +632,7 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
       },
     });
 
-    createEntity(store, bot.id, {
+    const { entity: cecilia } = createEntity(store, bot.id, {
       kind: 'character',
       name: '세실리아',
       slug: 'cecilia',
@@ -712,8 +712,8 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
     expect(body.workState.stamina).toBe(65);
     expect(body.workState.shieldUp).toBe(true);
     expect(body.workState.bgm).toBe('battle-theme');
-    // Canonical entity slug ("cecilia") & outfit ID ("armor") resolved automatically!
-    expect(body.workState.outfits).toEqual({ cecilia: 'armor' });
+    // Canonical entity ID & outfit ID ("armor") resolved automatically so slug renames never orphan outfits!
+    expect(body.workState.outfits).toEqual({ [cecilia.id]: 'armor' });
     expect(body.diceResults.attackRoll.rolls).toHaveLength(2);
     expect(body.workState.attackRoll).toEqual(body.diceResults.attackRoll);
 
@@ -749,7 +749,7 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
       workControls: Record<string, any>;
     };
     expect(branchAState.workState.stamina).toBe(65);
-    expect(branchAState.workState.outfits).toEqual({ cecilia: 'armor' });
+    expect(branchAState.workState.outfits).toEqual({ [cecilia.id]: 'armor' });
     expect(branchAState.workControls).toEqual({ difficulty: 'hard', hudVisible: false });
 
     // Verify Semantic IR Zone 2 canon block emission for custom views & audio

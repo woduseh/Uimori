@@ -19,6 +19,7 @@ export type UnexpectedFailureSite =
   | 'retention-sweep'
   | 'run.phase-spans'
   | 'scene-tree.author-notes-parse'
+  | 'scene-tree.checkpoint-parse'
   | 'scene-tree.continuity-parse'
   | 'server-shutdown'
   | 'server-shutdown-timeout'

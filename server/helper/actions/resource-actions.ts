@@ -21,6 +21,7 @@ import { readHelperEditor, readHelperTextPage } from '../helper-resource-editing
 import { readHelperResources, validateHelperPreset } from '../helper-resource-inspection.js';
 import { HELPER_ASSET_KINDS } from '../helper-asset-tools.js';
 import {
+  checkpointHelperResource,
   cloneHelperResource,
   commitHelperAssetUpload,
   deleteHelperResource,
@@ -245,6 +246,7 @@ const RESOURCE_SAVE_ACTIONS = [
   'save',
   'clone',
   'undo',
+  'checkpoint',
   'delete',
   'organize',
   'image_metadata',
@@ -286,6 +288,16 @@ const resourceSaveSchema = z.strictObject({
       'Optional initial/replacement narrativeGraph ({ entities?, relations?, voiceSeeds?, epistemics? }) saved atomically with kind=content.'
     ),
   title: z.string().optional(),
+  checkpointAction: z
+    .enum(['create', 'list', 'restore', 'delete'])
+    .optional()
+    .describe('Sub-action for action="checkpoint" (defaults to "list").'),
+  checkpointId: itemId.optional().describe('Checkpoint ID for action="checkpoint" restore/delete.'),
+  label: z
+    .string()
+    .max(120)
+    .optional()
+    .describe('Human-readable label for action="checkpoint" create.'),
   folderAction: z
     .enum(['read', 'create-folder', 'update-folder', 'delete-folder', 'move'])
     .optional(),
@@ -345,7 +357,7 @@ export const resourceSaveTool: MultiActionToolDef<
   kind: 'multi',
   name: 'resource_save',
   description:
-    'Save/create (including single-call NativeWork body + narrativeGraph + custom views), clone, undo, delete, organize folders, upload/attach/delete/prune work & theme assets (work.images, audio, webfonts, theme_assets), or update image metadata.',
+    'Save/create (including single-call NativeWork body + narrativeGraph + custom views), clone, undo, manage named resource checkpoints (create/list/restore/delete for multi-edit rollback), delete, organize folders, upload/attach/delete/prune work & theme assets (work.images, audio, webfonts, theme_assets), or update image metadata.',
   schema: resourceSaveSchema,
   actionNames: RESOURCE_SAVE_ACTIONS,
   mcpExposed: true,
@@ -374,6 +386,22 @@ export const resourceSaveTool: MultiActionToolDef<
         const rest = omitAction(args);
         return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
           undoHelperResource(ctx.store, rest)
+        );
+      },
+    },
+    checkpoint: {
+      effects: {
+        readOnly: (args) => args.checkpointAction === undefined || args.checkpointAction === 'list',
+        receipt: (args) => args.checkpointAction !== undefined && args.checkpointAction !== 'list',
+        mcp: 'full',
+      },
+      handler: (args, ctx, rawArgs) => {
+        const rest = omitAction(args);
+        if (args.checkpointAction === undefined || args.checkpointAction === 'list') {
+          return checkpointHelperResource(ctx.store, rest);
+        }
+        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
+          checkpointHelperResource(ctx.store, rest)
         );
       },
     },

@@ -1,6 +1,7 @@
 import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
 import type { ResourceKind, ResourceModel } from '../../core/resource-editing.js';
 import type { Store } from '../store.js';
+import { collectRemainingCheckpointDecodedModels } from '../db/resource-checkpoint-storage.js';
 import { decodeUndoModel, encodeUndoModel, parseUndoModel } from '../db/undo-codec.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { pruneThemeAssets, themeAssetHashes } from './theme-assets.js';
@@ -90,7 +91,10 @@ export function cleanupDroppedUndoPayloadsInTransaction(
         .map((r) => decodeUndoModel(r.model))
         .filter((value): value is string => value !== null)
     : [];
-  const retained = JSON.stringify([...activeReferences, retainedRows]);
+  const retainedCheckpointRows = id
+    ? collectRemainingCheckpointDecodedModels(store.db, kind, id)
+    : [];
+  const retained = JSON.stringify([...activeReferences, retainedRows, retainedCheckpointRows]);
   const droppedHashes = [...new Set([...droppedText.matchAll(/[a-f0-9]{64}/gu)].map(([h]) => h))];
   const unretainedBlobs = droppedHashes.filter(
     (hash) =>

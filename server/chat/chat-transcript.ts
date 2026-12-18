@@ -66,7 +66,9 @@ export function exportChatTranscript(
   const scope = store.story.notes.scope(chatId, head);
   let visibleNotes = store.story.notes.entries(scope);
   if (head !== chat.headRevision) {
-    const targetCheckpoint = readSceneCheckpoint(store, chatId, head ?? ROOT_SCENE_CHECKPOINT_ID);
+    const targetCheckpoint = readSceneCheckpoint(store, chatId, head ?? ROOT_SCENE_CHECKPOINT_ID, {
+      onCorrupt: 'report',
+    });
     if (targetCheckpoint?.authorNotes !== undefined) {
       if (targetCheckpoint.authorNotes) {
         const parsed = JSON.parse(targetCheckpoint.authorNotes.notes) as AuthorNote[];

@@ -151,6 +151,7 @@ const workStateSnapshotOutput = z.strictObject({
   workStateRevision: z.int().nonnegative(),
   workControls: z.record(z.string(), z.unknown()).nullable(),
   workControlsRevision: z.int().nonnegative(),
+  corruptCheckpointIds: z.array(z.string()).optional(),
 });
 
 const applyWorkStateActionInput = z.strictObject({
@@ -159,7 +160,7 @@ const applyWorkStateActionInput = z.strictObject({
   operations: z
     .array(z.looseObject({ type: nonBlank(40) }))
     .min(1)
-    .max(16),
+    .max(64),
 });
 
 const applyWorkStateActionOutput = z.strictObject({

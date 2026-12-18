@@ -21,6 +21,7 @@ import { AppError, asAppError, HelperToolError } from '../app-errors.js';
 import { NOT_MODIFIED, registerEndpoint } from '../endpoint.js';
 import { matchesEntityTag } from '../private-etag.js';
 import { parseUndoModel } from '../db/undo-codec.js';
+import { deleteAllResourceCheckpointsInTransaction } from '../db/resource-checkpoint-storage.js';
 import { BUILTIN_THEMES, getBuiltinTheme } from '../../core/builtin-themes.js';
 import {
   normalizeThemePreferences,
@@ -202,9 +203,11 @@ export function deleteTheme(store: Store, id: string) {
     const undoRows = store.db
       .prepare("SELECT model FROM resource_undo_entries WHERE kind='theme' AND id=?")
       .all(id) as { model: string }[];
+    const removedCheckpoints = deleteAllResourceCheckpointsInTransaction(store.db, 'theme', id);
     const owned = [
       ...themeAssetHashes(theme),
       ...undoRows.flatMap((row) => themeAssetHashes(parseUndoModel(row.model))),
+      ...removedCheckpoints.flatMap((payload) => themeAssetHashes(payload)),
     ];
     const p = themePreferences(store);
     if (p.defaultThemeId === id) p.defaultThemeId = DEFAULT_THEME_ID;

@@ -71,7 +71,7 @@ export function readChatWorkControls(store: Store, chatId: string): ChatWorkCont
   const chat = store.chat(chatId);
   const profile = store.product.profile(chatId, chat);
   const targetKey = chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID;
-  const checkpoint = readSceneCheckpoint(store, chatId, targetKey);
+  const checkpoint = readSceneCheckpoint(store, chatId, targetKey, { onCorrupt: 'report' });
   const activeRun = Boolean(
     store.db
       .prepare("SELECT 1 FROM runs WHERE chat_id=? AND status IN ('queued','running') LIMIT 1")
@@ -79,8 +79,10 @@ export function readChatWorkControls(store: Store, chatId: string): ChatWorkCont
   );
   const workSession = profile.workSession?.fields.length ? profile.workSession : null;
   const values = workSession
-    ? (resolveWorkControlsAtRevision(store, chatId, chat.headRevision, { profile }) ??
-      defaultWorkValues(workSession.fields))
+    ? (resolveWorkControlsAtRevision(store, chatId, chat.headRevision, {
+        profile,
+        onCorrupt: 'report',
+      }) ?? defaultWorkValues(workSession.fields))
     : {};
 
   return {
