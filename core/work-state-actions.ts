@@ -105,6 +105,7 @@ export type WorkStateMutationOp =
       language?: string;
       group?: string;
       excludeCurrent?: boolean;
+      hidden?: 'all' | 'only' | 'exclude';
     };
 
 export type WorkClientUiAction =
@@ -339,11 +340,19 @@ export function validateWorkStateMutationOps(raw: unknown): WorkStateMutationOp[
         }
         const excludeCurrent =
           op.excludeCurrent !== undefined ? Boolean(op.excludeCurrent) : undefined;
+        let hidden: 'all' | 'only' | 'exclude' | undefined;
+        if (op.hidden !== undefined) {
+          if (op.hidden !== 'all' && op.hidden !== 'only' && op.hidden !== 'exclude') {
+            failAction('RANDOM_OPENING_HIDDEN_INVALID');
+          }
+          hidden = op.hidden;
+        }
         return {
           type: 'randomOpening',
           ...(language ? { language } : {}),
           ...(group ? { group } : {}),
           ...(excludeCurrent !== undefined ? { excludeCurrent } : {}),
+          ...(hidden ? { hidden } : {}),
         };
       }
       default:

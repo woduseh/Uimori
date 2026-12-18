@@ -374,7 +374,13 @@ export function applyChatWorkStateAction(
 
 type OpeningSwitchOp =
   | { type: 'selectOpening'; openingId: string | null }
-  | { type: 'randomOpening'; language?: string; group?: string; excludeCurrent?: boolean };
+  | {
+      type: 'randomOpening';
+      language?: string;
+      group?: string;
+      excludeCurrent?: boolean;
+      hidden?: 'all' | 'only' | 'exclude';
+    };
 
 async function executeTurnZeroOpeningSwitch(
   store: Store,
@@ -422,11 +428,18 @@ async function executeTurnZeroOpeningSwitch(
           : starts;
       targetStartId = pool[randomInt(0, pool.length)]!.id;
     } else {
-      const filtered = filterGalleryOpenings(content.work.openings, {
+      const hiddenFiltered =
+        op.hidden === 'only'
+          ? content.work.openings.filter((o) => o.hidden === true)
+          : op.hidden === 'exclude'
+            ? content.work.openings.filter((o) => !o.hidden)
+            : content.work.openings;
+      const basePool = hiddenFiltered.length > 0 ? hiddenFiltered : content.work.openings;
+      const filtered = filterGalleryOpenings(basePool, {
         language: op.language ?? null,
         group: op.group ?? null,
       });
-      const candidates = filtered.length > 0 ? filtered : content.work.openings;
+      const candidates = filtered.length > 0 ? filtered : basePool;
       targetStartId = pickRandomOpeningId(
         candidates,
         op.excludeCurrent === false ? '' : (currentStartId ?? ''),

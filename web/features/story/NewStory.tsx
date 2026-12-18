@@ -7,7 +7,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { OpeningGallery } from '../library/OpeningGallery.js';
 import { useEffect, useRef, useState } from 'react';
 import { resolveDefaultNativeOpeningId } from '../../../core/native-work.js';
-import { hasOpeningGalleryCards } from '../../../core/opening-gallery.js';
+import { hasOpeningGalleryCards, visiblePickerOpenings } from '../../../core/opening-gallery.js';
 import {
   defaultWorkValues,
   normalizeWorkValues,
@@ -71,7 +71,9 @@ function hasLoadedBody(item?: Content | null): boolean {
 function contentStarts(item?: Content | null): { id: string; title: string }[] {
   if (!item) return [];
   if (isNativeWorkContent(item)) {
-    return item.work ? item.work.openings.map((o) => ({ id: o.id, title: o.title })) : [];
+    return item.work
+      ? visiblePickerOpenings(item.work.openings).map((o) => ({ id: o.id, title: o.title }))
+      : [];
   }
   return item.package?.starts ?? [];
 }
@@ -510,7 +512,9 @@ export function NewStory({
   const startReady =
     !hasLoadedBody(activeBot) ||
     (initializedStart.current === activeStartKey &&
-      (activeBotStarts.length !== 1 || start === expectedSingleStart));
+      ((activeNativeWork ? activeBotStarts.length <= 1 : activeBotStarts.length === 1)
+        ? start === expectedSingleStart
+        : true));
   useEffect(() => {
     if (
       showForm ||

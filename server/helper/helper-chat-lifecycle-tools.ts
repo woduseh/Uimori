@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { visiblePickerOpenings } from '../../core/opening-gallery.js';
 import { isNativeWorkContent, type Content } from '../../core/product.js';
 import type { Run } from '../../core/types.js';
 import { createChat } from '../chat/chat-creation.js';
@@ -44,6 +45,8 @@ function openingId(content: Content, value: unknown) {
     ) {
       return content.work.defaultOpeningId;
     }
+    const visible = visiblePickerOpenings(content.work.openings);
+    if (visible.length === 1) return visible[0]!.id;
   }
   if (starts.some((start) => start.id === 'start-0')) return 'start-0';
   return starts.length === 1 ? starts[0]!.id : null;

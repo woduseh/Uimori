@@ -226,6 +226,7 @@ export function buildWorkOpeningSummaries(
       ...(opening.card?.tags?.length ? { tags: [...opening.card.tags] } : {}),
       ...(opening.card?.recommended !== undefined ? { recommended: opening.card.recommended } : {}),
       ...(cover?.thumbnailUrl ? { coverUrl: cover.thumbnailUrl } : {}),
+      ...(opening.hidden ? { hidden: true } : {}),
     };
   });
 }

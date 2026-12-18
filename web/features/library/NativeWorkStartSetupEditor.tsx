@@ -312,7 +312,7 @@ export function NativeWorkStartSetupEditor({
                         <option value="__blank__">{'첫 메시지 없이 시작'}</option>
                         {openings.map((opening) => (
                           <option key={opening.id} value={opening.id}>
-                            {opening.title}
+                            {opening.hidden ? `${opening.title} (숨김)` : opening.title}
                           </option>
                         ))}
                       </select>
