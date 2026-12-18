@@ -1,0 +1,110 @@
+.work-audio-dock {
+  position: relative;
+  z-index: var(--z-banner);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px auto 0;
+  width: min(720px, calc(100% - 24px));
+  padding: 8px 12px;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 72%, var(--panel));
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+}
+
+.work-audio-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-h-dense);
+  flex-wrap: wrap;
+}
+
+.work-audio-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 128px;
+}
+
+.work-audio-title {
+  font-size: var(--font-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work-audio-subtitle {
+  font-size: var(--font-small);
+  color: var(--muted);
+  line-height: var(--leading-snug);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work-audio-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.work-audio-volume {
+  width: 72px;
+  accent-color: var(--accent);
+}
+
+.work-audio-unlock-btn {
+  font-size: var(--font-small);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.work-audio-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.work-audio-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--font-small);
+}
+
+.work-audio-track-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 144px;
+  overflow-y: auto;
+}
+
+.work-audio-track-pill {
+  font-size: var(--font-small);
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.work-audio-track-pill[data-active="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .work-audio-volume {
+    width: 56px;
+  }
+}

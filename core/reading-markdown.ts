@@ -37,6 +37,7 @@ const SAFE_READING_IMAGE_URL_RE =
   /^\/api\/(?:package-image-blobs\/[a-f0-9]{64}|assets\/[A-Za-z0-9_-]+)$/u;
 const PACKAGE_BLOB_IMAGE_URL_RE = /^\/api\/package-image-blobs\/[a-f0-9]{64}$/u;
 const READING_IMG_ALIAS_RE = /^\{\{\s*img::([^{}\r\n]+)\}\}$/iu;
+const READING_AUDIO_CUE_RE = /^\{\{\s*(bgm|sfx)::([^{}\r\n]+)\}\}$/iu;
 const FORBIDDEN_ALIAS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export function isSafeReadingImageUrl(value: unknown): value is string {
@@ -63,11 +64,14 @@ type ReadingEnvironment = {
   disableBotAssets?: boolean;
   unresolvedImagePolicy: UnresolvedImagePolicy;
   mediaSlots: ReadingMediaSlot[];
+  sectionBase?: number;
+  inlineCustomViewsByOffset?: Map<number, { id: string; length: number }>;
 };
 
 type StandaloneMediaMeta =
   | { kind: 'removed' }
   | { kind: 'omitted' }
+  | { kind: 'audio-cue'; cueKind: 'bgm' | 'sfx'; alias: string }
   | { kind: 'resolved'; slot: ReadingMediaSlot };
 
 function resolveReadingAlias(
@@ -348,6 +352,9 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
       if (mediaMeta.kind === 'omitted') {
         return `<div class="prose-media-slot prose-media-slot-omitted" data-native-media-omitted="1"${posAttrs} hidden>`;
       }
+      if (mediaMeta.kind === 'audio-cue') {
+        return `<div class="prose-audio-cue" data-audio-cue-kind="${escapeHtml(mediaMeta.cueKind)}" data-audio-cue="${escapeHtml(mediaMeta.alias)}"${posAttrs} hidden>`;
+      }
       const { slot } = mediaMeta;
       const roleAttr = slot.role ? ` data-native-media-role="${escapeHtml(slot.role)}"` : '';
       return `<figure class="prose-media-slot" data-native-media-slot="${escapeHtml(slot.id)}" data-native-media-alias="${escapeHtml(slot.alias)}"${roleAttr}${posAttrs}><img class="prose-embedded-image" src="${escapeHtml(slot.url)}" alt="${escapeHtml(slot.alt)}" loading="lazy" decoding="async">`;
@@ -382,6 +389,20 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
   md.validateLink = (url) => !!safeProseLink(url);
   const closers = new WeakMap<object, { tag: number; template: number }>();
   md.inline.ruler.before('html_inline', 'reading_html', (state, silent) => {
+    const readingEnv = state.env as ReadingEnvironment | undefined;
+    const inlineView = readingEnv?.inlineCustomViewsByOffset?.get(
+      (readingEnv.sectionBase ?? 0) + state.pos
+    );
+    if (inlineView && inlineView.length > 0) {
+      if (!silent) {
+        const token = state.push('reading_html', '', 0);
+        const startPos = (readingEnv?.sectionBase ?? 0) + state.pos;
+        const endPos = startPos + inlineView.length;
+        token.content = `<span class="prose-inline-custom-view" data-story-ui-slot="${escapeHtml(inlineView.id)}" data-prose-start="${startPos}" data-prose-end="${endPos}"></span>`;
+      }
+      state.pos += inlineView.length;
+      return true;
+    }
     if (!['<', '{', '['].includes(state.src[state.pos])) return false;
     let last = closers.get(state);
     if (!last) {
@@ -487,6 +508,18 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
         }
       }
     }
+    const audioMatch = READING_AUDIO_CUE_RE.exec(raw);
+    if (audioMatch) {
+      const cueKind = audioMatch[1]!.toLowerCase() === 'sfx' ? 'sfx' : 'bgm';
+      const alias = audioMatch[2]!.trim();
+      if (alias) {
+        const readingEnv = env as ReadingEnvironment | undefined;
+        if (readingEnv?.disableBotAssets) {
+          return '<span data-uimori-asset-removed="1" hidden></span>';
+        }
+        return `<span class="prose-audio-cue" data-audio-cue-kind="${cueKind}" data-audio-cue="${escapeHtml(alias)}" hidden></span>`;
+      }
+    }
     return `<span data-reading-literal>${escapeHtml(raw)}</span>`;
   };
   md.renderer.rules.link_open = (tokens, index, options, _env, renderer) => {
@@ -543,7 +576,14 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
 }
 
 const plain = createReadingMarkdown('plain');
-type StorySlot = { id: string; start: number; end?: number; kind?: string };
+type StorySlot = {
+  id: string;
+  start: number;
+  end?: number;
+  kind?: string;
+  inline?: boolean;
+  standalone?: boolean;
+};
 
 function compileSection(
   text: string,
@@ -552,6 +592,7 @@ function compileSection(
   environment: ReadingEnvironment,
   storySlots: readonly StorySlot[]
 ) {
+  environment.sectionBase = base;
   const tokens = plain.parse(text, environment);
   const lines = text.match(/[^\r\n]*(?:\r\n|\n|\r|$)/gu)?.filter(Boolean) ?? [];
   const offsets = [base];
@@ -608,7 +649,21 @@ function compileSection(
       );
       if (significant.length === 1 && significant[0]!.type === 'reading_literal') {
         const mediaChild = significant[0]!;
-        const imgMatch = READING_IMG_ALIAS_RE.exec(mediaChild.content);
+        const audioMatch = READING_AUDIO_CUE_RE.exec(mediaChild.content);
+        if (audioMatch) {
+          const cueKind = audioMatch[1]!.toLowerCase() === 'sfx' ? 'sfx' : 'bgm';
+          const alias = audioMatch[2]?.trim();
+          if (alias) {
+            const closeToken = tokens[index + 2]!;
+            const mediaMeta: StandaloneMediaMeta = environment.disableBotAssets
+              ? { kind: 'removed' }
+              : { kind: 'audio-cue', cueKind, alias };
+            token.meta = { ...(token.meta ?? {}), standaloneMedia: mediaMeta };
+            closeToken.meta = { ...(closeToken.meta ?? {}), standaloneMedia: mediaMeta };
+            mediaChild.meta = { ...(mediaChild.meta ?? {}), standaloneMediaHandled: true };
+          }
+        }
+        const imgMatch = !audioMatch ? READING_IMG_ALIAS_RE.exec(mediaChild.content) : null;
         const alias = imgMatch?.[1]?.trim();
         if (alias) {
           const closeToken = tokens[index + 2]!;
@@ -742,10 +797,28 @@ export function compileReadingMarkdown(
     unresolvedImagePolicy: options.unresolvedImagePolicy ?? 'literal',
     mediaSlots: [],
   };
-  const failed = storySlots
+  const inlineCustomViewsByOffset = new Map<number, { id: string; length: number }>();
+  for (const slot of storySlots) {
+    if (
+      slot.kind === 'custom-view' &&
+      slot.inline === true &&
+      slot.standalone !== true &&
+      slot.end !== undefined &&
+      slot.start >= 0 &&
+      slot.end > slot.start &&
+      slot.end <= text.length
+    ) {
+      inlineCustomViewsByOffset.set(slot.start, { id: slot.id, length: slot.end - slot.start });
+    }
+  }
+  if (inlineCustomViewsByOffset.size > 0) {
+    environment.inlineCustomViewsByOffset = inlineCustomViewsByOffset;
+  }
+  const spliced = storySlots
     .filter(
       (slot): slot is StorySlot & { end: number } =>
-        slot.kind === 'invalid' &&
+        (slot.kind === 'invalid' ||
+          (slot.kind === 'custom-view' && !(slot.inline === true && slot.standalone !== true))) &&
         slot.end !== undefined &&
         slot.start >= 0 &&
         slot.end >= slot.start &&
@@ -767,7 +840,7 @@ export function compileReadingMarkdown(
     html.push(section.html);
     inlineAnchors.push(...section.inlineAnchors);
   };
-  for (const slot of failed) {
+  for (const slot of spliced) {
     if (slot.start < cursor) continue;
     prose(slot.start);
     html.push(

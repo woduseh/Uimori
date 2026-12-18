@@ -1,3 +1,4 @@
+import { projectCustomViewPlainText, scanCustomViewTags } from './custom-views.js';
 import { stripNativeMediaTokens } from './native-media.js';
 import { compileReadingMarkdown } from './reading-markdown.js';
 import { parseStoryUi, projectStoryUiText } from '#story-ui';
@@ -78,7 +79,7 @@ function summarizeProjectedStoryUi(raw: string): string | null {
 }
 
 export function cleanManuscriptMarkdownText(rawText: string): string {
-  return stripNativeMediaTokens(rawText);
+  return projectCustomViewPlainText(stripNativeMediaTokens(rawText));
 }
 
 export function parseManuscriptSceneContent(rawText: string): {
@@ -93,7 +94,27 @@ export function parseManuscriptSceneContent(rawText: string): {
       if (summary) storyUiCards.push(summary);
       proseParts.push('\n\n');
     } else {
-      proseParts.push(stripNativeMediaTokens(segment.text));
+      const cleanedChunk = stripNativeMediaTokens(segment.text);
+      const customOccurrences = scanCustomViewTags(cleanedChunk);
+      if (customOccurrences.length === 0) {
+        proseParts.push(cleanedChunk);
+      } else {
+        let cursor = 0;
+        for (const occ of customOccurrences) {
+          proseParts.push(cleanedChunk.slice(cursor, occ.start));
+          const summary = projectCustomViewPlainText(occ.raw).replace(/\s+/gu, ' ').trim();
+          if (summary) {
+            if (occ.standalone) {
+              storyUiCards.push(summary.slice(0, 600));
+              proseParts.push('\n\n');
+            } else {
+              proseParts.push(summary);
+            }
+          }
+          cursor = occ.end;
+        }
+        proseParts.push(cleanedChunk.slice(cursor));
+      }
     }
   }
   const withoutUi = proseParts

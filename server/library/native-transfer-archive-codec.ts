@@ -98,7 +98,12 @@ export function readNativeArchive(size: number, read: (offset: number, length: n
       invalid();
     const rawName = read(cursor + 46, nameLength),
       name = rawName.toString('utf8');
-    if (name !== 'manifest.json' && !/^images\/[a-f0-9]{64}\.bin$/u.test(name)) invalid();
+    if (
+      name !== 'manifest.json' &&
+      !/^images\/[a-f0-9]{64}\.bin$/u.test(name) &&
+      !/^media\/[a-f0-9]{64}\.bin$/u.test(name)
+    )
+      invalid();
     if (
       members.has(name) ||
       length > (name === 'manifest.json' ? NATIVE_ARCHIVE_METADATA_MAX_BYTES : 64 * 1024 * 1024)

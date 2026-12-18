@@ -144,6 +144,49 @@ export const runStoryUiActionInput = z.strictObject({
   inputValues: z.record(z.string(), z.unknown()).optional(),
 });
 
+const workStateSnapshotOutput = z.strictObject({
+  chatId: id,
+  sourceId: id.nullable(),
+  workState: z.record(z.string(), z.unknown()),
+  workStateRevision: z.int().nonnegative(),
+  workControls: z.record(z.string(), z.unknown()).nullable(),
+  workControlsRevision: z.int().nonnegative(),
+});
+
+const applyWorkStateActionInput = z.strictObject({
+  ...chatTarget,
+  sourceId: id.optional(),
+  operations: z
+    .array(z.looseObject({ type: nonBlank(40) }))
+    .min(1)
+    .max(16),
+});
+
+const applyWorkStateActionOutput = z.strictObject({
+  chatId: id,
+  sourceId: id.nullable(),
+  changedControls: z.boolean(),
+  changedState: z.boolean(),
+  workState: z.record(z.string(), z.unknown()),
+  workStateRevision: z.int().nonnegative(),
+  workControls: z.record(z.string(), z.unknown()).nullable(),
+  workControlsRevision: z.int().nonnegative(),
+  diceResults: z
+    .record(
+      z.string(),
+      z.strictObject({
+        total: z.number(),
+        rolls: z.array(z.number()),
+        modifier: z.number(),
+        sides: z.int().positive(),
+        count: z.int().positive(),
+        notation: z.string(),
+        rolledAt: z.string(),
+      })
+    )
+    .optional(),
+});
+
 export const storyOperations = {
   readContext: defineOperation('story.readContext', z.strictObject(chatTarget), contextDetail),
   editContextSummary: defineOperation(
@@ -187,5 +230,15 @@ export const storyOperations = {
     'story.runStoryUiAction',
     runStoryUiActionInput,
     z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
+  readWorkState: defineOperation(
+    'story.readWorkState',
+    z.strictObject({ ...chatTarget, sourceId: id.optional() }),
+    workStateSnapshotOutput
+  ),
+  applyWorkStateAction: defineOperation(
+    'story.applyWorkStateAction',
+    applyWorkStateActionInput,
+    applyWorkStateActionOutput
   ),
 };

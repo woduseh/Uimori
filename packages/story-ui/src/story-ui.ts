@@ -13,6 +13,7 @@ import {
   isReservedStoryUiEventName,
   parseStaticStoryUiHostAction,
 } from './story-ui-host-actions.js';
+import { projectCustomViewPlainText } from '../../../core/custom-views.js';
 import { record, scanStoryUi, type StoryUiMessage, type StoryUiSegment } from './story-ui-scan.js';
 import { storyUiPinSlot } from './story-ui-style.js';
 
@@ -199,7 +200,7 @@ const projectedKeys = storyUiTextKeys.filter(
 export function projectStoryUiText(text: string, mode: 'text' | 'expression' = 'text'): string {
   return parseStoryUi(text)
     .map((segment) => {
-      if (segment.kind !== 'ui') return segment.text;
+      if (segment.kind !== 'ui') return projectCustomViewPlainText(segment.text);
       if (mode === 'expression') return segment.expression;
       const message = segment.messages[0] as unknown as {
         createSurface: { components: Record<string, unknown>[] };

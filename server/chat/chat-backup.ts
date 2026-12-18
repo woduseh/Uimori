@@ -383,7 +383,8 @@ export function importPreparedChatBackup(
       {
         idempotencyKey: `resources:${key}`,
       },
-      graphIdMaps
+      graphIdMaps,
+      prepared.media ?? []
     );
     const imported = new Map(receipt.items.map((item) => [item.key, item.id]));
     const chats = original.chats.map((originalCopy, index) => {

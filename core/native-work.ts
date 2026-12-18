@@ -7,8 +7,19 @@ import {
   type CreativePolicy,
 } from './creative-policy.js';
 import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
+import { validateNativeCustomViews, type NativeCustomViewDefinition } from './custom-views.js';
 import { validateVisibilityRule, type VisibilityRule } from './narrative-entities.js';
 import { validatePackageImages, type PackageImage } from './package-images.js';
+import {
+  MAX_WORK_AUDIO_THEMES,
+  MAX_WORK_AUDIO_TRACKS,
+  MAX_WORK_CUSTOM_CSS_CHARS,
+  MAX_WORK_FONTS,
+  PACKAGE_AUDIO_MIMES,
+  PACKAGE_FONT_MIMES,
+  type PackageAudioMime,
+  type PackageFontMime,
+} from './package-media.js';
 import { RISU_ASSET_MAX } from './risu-limits.js';
 import {
   isBuiltinThemeId,
@@ -208,14 +219,57 @@ export type NativeStoryUiPresentation = {
   looks?: Record<string, WorkSurfaceTokens>;
   starterPins?: string[];
 };
+export type NativeWorkCssPresentation = {
+  readerCss?: string;
+  viewCss?: string;
+};
+export type NativeWorkFont = {
+  id: string;
+  family: string;
+  title: string;
+  blobHash: string;
+  mime: PackageFontMime;
+  weight?: string;
+  style?: 'normal' | 'italic';
+  display?: 'swap' | 'block' | 'fallback' | 'optional';
+};
+export type NativeWorkAudioTrack = {
+  id: string;
+  kind: 'bgm' | 'sfx';
+  title: string;
+  subtitle?: string;
+  blobHash: string;
+  mime: PackageAudioMime;
+  volume?: number;
+  loop?: boolean;
+  aliases?: string[];
+  tags?: string[];
+};
+export type NativeWorkAudioTheme = {
+  label: string;
+  trackIds: string[];
+  followUpThemeIds?: string[];
+  dailyFirstTrack?: boolean;
+  crossfadeMs?: number;
+};
+export type NativeWorkAudioDefinition = {
+  guideMd?: string;
+  tracks?: NativeWorkAudioTrack[];
+  themes?: Record<string, NativeWorkAudioTheme>;
+};
 export type NativeWorkPresentation = {
   reader?: NativeReaderPresentation;
   storyUi?: NativeStoryUiPresentation;
+  css?: NativeWorkCssPresentation;
 };
 export type ReaderWorkPresentation = {
   reader?: NativeReaderPresentation;
   storyUi?: Pick<NativeStoryUiPresentation, 'baseStyle' | 'tokens' | 'looks'>;
+  css?: NativeWorkCssPresentation;
   visuals?: Pick<NativeVisualDefinition, 'defaultDensity' | 'variants'>;
+  fonts?: NativeWorkFont[];
+  audio?: Pick<NativeWorkAudioDefinition, 'tracks' | 'themes'>;
+  views?: NativeCustomViewDefinition[];
 };
 
 export type NativeOpeningStaging = {
@@ -280,6 +334,9 @@ export type NativeWork = {
   startSetup?: NativeWorkStartSetup;
   presentation?: NativeWorkPresentation;
   visuals?: NativeVisualDefinition;
+  fonts?: NativeWorkFont[];
+  audio?: NativeWorkAudioDefinition;
+  views?: NativeCustomViewDefinition[];
   defaultCastIds: string[];
   defaultLocationId?: string;
   protagonistIds: string[];
@@ -1006,11 +1063,35 @@ export function validateNativeVisualDefinition(
 }
 
 export function validateNativeWorkPresentation(value: unknown): NativeWorkPresentation | undefined {
-  const raw = plainObject(value, ['reader', 'storyUi'], 'NATIVE_WORK_PRESENTATION_FIELDS');
+  const raw = plainObject(value, ['reader', 'storyUi', 'css'], 'NATIVE_WORK_PRESENTATION_FIELDS');
   const out: NativeWorkPresentation = {};
   if (raw.reader !== undefined) {
     const reader = validateNativeReaderPresentation(raw.reader);
     if (reader) out.reader = reader;
+  }
+  if (raw.css !== undefined) {
+    const rawCss = plainObject(
+      raw.css,
+      ['readerCss', 'viewCss'],
+      'NATIVE_WORK_PRESENTATION_CSS_FIELDS'
+    );
+    const css: NativeWorkCssPresentation = {};
+    if (rawCss.readerCss !== undefined) {
+      if (
+        typeof rawCss.readerCss !== 'string' ||
+        rawCss.readerCss.length > MAX_WORK_CUSTOM_CSS_CHARS
+      ) {
+        fail('NATIVE_WORK_PRESENTATION_READER_CSS');
+      }
+      if (rawCss.readerCss.trim()) css.readerCss = rawCss.readerCss;
+    }
+    if (rawCss.viewCss !== undefined) {
+      if (typeof rawCss.viewCss !== 'string' || rawCss.viewCss.length > MAX_WORK_CUSTOM_CSS_CHARS) {
+        fail('NATIVE_WORK_PRESENTATION_VIEW_CSS');
+      }
+      if (rawCss.viewCss.trim()) css.viewCss = rawCss.viewCss;
+    }
+    if (Object.keys(css).length > 0) out.css = css;
   }
   if (raw.storyUi !== undefined) {
     const rawStoryUi = plainObject(
@@ -1096,12 +1177,257 @@ export function validateNativeWorkPresentation(value: unknown): NativeWorkPresen
       out.storyUi = storyUi;
     }
   }
-  return out.reader || out.storyUi ? out : undefined;
+  return out.reader || out.storyUi || out.css ? out : undefined;
+}
+
+export function validateNativeWorkFonts(value: unknown): NativeWorkFont[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_WORK_FONTS) fail('NATIVE_WORK_FONTS_LIST');
+  const seenIds = new Set<string>();
+  const fonts: NativeWorkFont[] = value.map((item) => {
+    const f = plainObject(
+      item,
+      ['id', 'family', 'title', 'blobHash', 'mime', 'weight', 'style', 'display'],
+      'NATIVE_WORK_FONT_FIELDS'
+    );
+    const id = validId(f.id, 'NATIVE_WORK_FONT_ID');
+    if (seenIds.has(id)) fail('NATIVE_WORK_FONT_DUPLICATE_ID');
+    seenIds.add(id);
+    if (typeof f.family !== 'string' || !f.family.trim() || f.family.trim().length > 100) {
+      fail('NATIVE_WORK_FONT_FAMILY');
+    }
+    if (typeof f.title !== 'string' || !f.title.trim() || f.title.trim().length > 120) {
+      fail('NATIVE_WORK_FONT_TITLE');
+    }
+    if (typeof f.blobHash !== 'string' || !/^[a-f0-9]{64}$/u.test(f.blobHash)) {
+      fail('NATIVE_WORK_FONT_BLOB_HASH');
+    }
+    if (typeof f.mime !== 'string' || !(PACKAGE_FONT_MIMES as readonly string[]).includes(f.mime)) {
+      fail('NATIVE_WORK_FONT_MIME');
+    }
+    const font: NativeWorkFont = {
+      id,
+      family: f.family.trim(),
+      title: f.title.trim(),
+      blobHash: f.blobHash,
+      mime: f.mime as PackageFontMime,
+    };
+    if (f.weight !== undefined) {
+      if (typeof f.weight !== 'string' || !/^[0-9 a-zA-Z-]{1,24}$/u.test(f.weight.trim())) {
+        fail('NATIVE_WORK_FONT_WEIGHT');
+      }
+      font.weight = f.weight.trim();
+    }
+    if (f.style !== undefined) {
+      if (f.style !== 'normal' && f.style !== 'italic') fail('NATIVE_WORK_FONT_STYLE');
+      font.style = f.style;
+    }
+    if (f.display !== undefined) {
+      if (!['swap', 'block', 'fallback', 'optional'].includes(String(f.display))) {
+        fail('NATIVE_WORK_FONT_DISPLAY');
+      }
+      font.display = f.display as NonNullable<NativeWorkFont['display']>;
+    }
+    return font;
+  });
+  return fonts.length > 0 ? fonts : undefined;
+}
+
+export function validateNativeWorkAudio(value: unknown): NativeWorkAudioDefinition | undefined {
+  const raw = plainObject(value, ['guideMd', 'tracks', 'themes'], 'NATIVE_WORK_AUDIO_FIELDS');
+  const out: NativeWorkAudioDefinition = {};
+  if (raw.guideMd !== undefined) {
+    if (typeof raw.guideMd !== 'string' || raw.guideMd.length > 12_000) {
+      fail('NATIVE_WORK_AUDIO_GUIDE');
+    }
+    if (raw.guideMd.trim()) out.guideMd = raw.guideMd;
+  }
+  const trackIds = new Set<string>();
+  if (raw.tracks !== undefined) {
+    if (!Array.isArray(raw.tracks) || raw.tracks.length > MAX_WORK_AUDIO_TRACKS) {
+      fail('NATIVE_WORK_AUDIO_TRACKS_LIST');
+    }
+    const tracks: NativeWorkAudioTrack[] = raw.tracks.map((item) => {
+      const t = plainObject(
+        item,
+        [
+          'id',
+          'kind',
+          'title',
+          'subtitle',
+          'blobHash',
+          'mime',
+          'volume',
+          'loop',
+          'aliases',
+          'tags',
+        ],
+        'NATIVE_WORK_AUDIO_TRACK_FIELDS'
+      );
+      const id = validId(t.id, 'NATIVE_WORK_AUDIO_TRACK_ID');
+      if (trackIds.has(id)) fail('NATIVE_WORK_AUDIO_TRACK_DUPLICATE_ID');
+      trackIds.add(id);
+      if (t.kind !== 'bgm' && t.kind !== 'sfx') fail('NATIVE_WORK_AUDIO_TRACK_KIND');
+      if (typeof t.title !== 'string' || !t.title.trim() || t.title.trim().length > 160) {
+        fail('NATIVE_WORK_AUDIO_TRACK_TITLE');
+      }
+      if (typeof t.blobHash !== 'string' || !/^[a-f0-9]{64}$/u.test(t.blobHash)) {
+        fail('NATIVE_WORK_AUDIO_TRACK_BLOB_HASH');
+      }
+      if (
+        typeof t.mime !== 'string' ||
+        !(PACKAGE_AUDIO_MIMES as readonly string[]).includes(t.mime)
+      ) {
+        fail('NATIVE_WORK_AUDIO_TRACK_MIME');
+      }
+      const track: NativeWorkAudioTrack = {
+        id,
+        kind: t.kind,
+        title: t.title.trim(),
+        blobHash: t.blobHash,
+        mime: t.mime as PackageAudioMime,
+      };
+      if (t.subtitle !== undefined) {
+        if (typeof t.subtitle !== 'string' || t.subtitle.length > 160) {
+          fail('NATIVE_WORK_AUDIO_TRACK_SUBTITLE');
+        }
+        if (t.subtitle.trim()) track.subtitle = t.subtitle.trim();
+      }
+      if (t.volume !== undefined) {
+        if (
+          typeof t.volume !== 'number' ||
+          !Number.isFinite(t.volume) ||
+          t.volume < 0 ||
+          t.volume > 1
+        ) {
+          fail('NATIVE_WORK_AUDIO_TRACK_VOLUME');
+        }
+        track.volume = t.volume;
+      }
+      if (t.loop !== undefined) {
+        if (typeof t.loop !== 'boolean') fail('NATIVE_WORK_AUDIO_TRACK_LOOP');
+        track.loop = t.loop;
+      }
+      if (t.aliases !== undefined) {
+        const aliases = uniqueTagList(t.aliases, 24, 'NATIVE_WORK_AUDIO_TRACK_ALIASES', 80);
+        if (aliases.length > 0) track.aliases = aliases;
+      }
+      if (t.tags !== undefined) {
+        const tags = uniqueTagList(t.tags, 24, 'NATIVE_WORK_AUDIO_TRACK_TAGS', 80);
+        if (tags.length > 0) track.tags = tags;
+      }
+      return track;
+    });
+    if (tracks.length > 0) out.tracks = tracks;
+  }
+  if (raw.themes !== undefined) {
+    if (
+      !raw.themes ||
+      typeof raw.themes !== 'object' ||
+      Array.isArray(raw.themes) ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(raw.themes))
+    ) {
+      fail('NATIVE_WORK_AUDIO_THEMES');
+    }
+    const keys = Reflect.ownKeys(raw.themes);
+    if (keys.length > MAX_WORK_AUDIO_THEMES) fail('NATIVE_WORK_AUDIO_THEMES_LIMIT');
+    const themeIdSet = new Set<string>();
+    for (const k of keys) {
+      if (typeof k !== 'string' || !isValidNativeWorkId(k)) fail('NATIVE_WORK_AUDIO_THEME_ID');
+      themeIdSet.add(k);
+    }
+    const themes: Record<string, NativeWorkAudioTheme> = {};
+    for (const key of themeIdSet) {
+      const th = plainObject(
+        (raw.themes as Record<string, unknown>)[key],
+        ['label', 'trackIds', 'followUpThemeIds', 'dailyFirstTrack', 'crossfadeMs'],
+        'NATIVE_WORK_AUDIO_THEME_FIELDS'
+      );
+      if (typeof th.label !== 'string' || !th.label.trim() || th.label.trim().length > 120) {
+        fail('NATIVE_WORK_AUDIO_THEME_LABEL');
+      }
+      const refs = uniqueIdList(th.trackIds, 64, 'NATIVE_WORK_AUDIO_THEME_TRACKS');
+      if (refs.length === 0 || refs.some((ref) => !trackIds.has(ref))) {
+        fail('NATIVE_WORK_AUDIO_THEME_TRACK_REFERENCE');
+      }
+      const theme: NativeWorkAudioTheme = {
+        label: th.label.trim(),
+        trackIds: refs,
+      };
+      if (th.followUpThemeIds !== undefined) {
+        const followUps = uniqueIdList(
+          th.followUpThemeIds,
+          32,
+          'NATIVE_WORK_AUDIO_THEME_FOLLOW_UPS'
+        );
+        if (followUps.some((ref) => !themeIdSet.has(ref))) {
+          fail('NATIVE_WORK_AUDIO_THEME_FOLLOW_UP_REFERENCE');
+        }
+        if (followUps.length > 0) theme.followUpThemeIds = followUps;
+      }
+      if (th.dailyFirstTrack !== undefined) {
+        if (typeof th.dailyFirstTrack !== 'boolean') fail('NATIVE_WORK_AUDIO_THEME_DAILY');
+        theme.dailyFirstTrack = th.dailyFirstTrack;
+      }
+      if (th.crossfadeMs !== undefined) {
+        if (
+          typeof th.crossfadeMs !== 'number' ||
+          !Number.isSafeInteger(th.crossfadeMs) ||
+          th.crossfadeMs < 0 ||
+          th.crossfadeMs > 10_000
+        ) {
+          fail('NATIVE_WORK_AUDIO_THEME_CROSSFADE');
+        }
+        theme.crossfadeMs = th.crossfadeMs;
+      }
+      themes[key] = theme;
+    }
+    if (Object.keys(themes).length > 0) out.themes = themes;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function renderNativeWorkAudioGuide(audio?: NativeWorkAudioDefinition): string {
+  if (!audio) return '';
+  const bgmTracks = (audio.tracks ?? []).filter((t) => t.kind === 'bgm');
+  const sfxTracks = (audio.tracks ?? []).filter((t) => t.kind === 'sfx');
+  const themeEntries = Object.entries(audio.themes ?? {});
+  if (bgmTracks.length === 0 && sfxTracks.length === 0 && !audio.guideMd?.trim()) return '';
+
+  const lines: string[] = [];
+  if (audio.guideMd?.trim()) {
+    lines.push(audio.guideMd.trim());
+  }
+  if (themeEntries.length > 0) {
+    lines.push(
+      `Available BGM themes (emit \`{{bgm::ThemeId}}\` inline or set \`sceneState.bgm\`; use \`{{bgm::stop}}\` for silence): ${themeEntries
+        .map(([id, th]) => `\`${id}\` (${th.label})`)
+        .join(', ')}`
+    );
+  } else if (bgmTracks.length > 0) {
+    lines.push(
+      `Available BGM tracks (emit \`{{bgm::TrackId}}\` inline or set \`sceneState.bgm\`; use \`{{bgm::stop}}\` for silence): ${bgmTracks
+        .map((t) => `\`${t.id}\` (${t.title})`)
+        .join(', ')}`
+    );
+  }
+  if (sfxTracks.length > 0) {
+    lines.push(
+      `Available sound effects (emit \`{{sfx::SfxId}}\` at the moment of the sound): ${sfxTracks
+        .map((t) => `\`${t.id}\` (${t.title})`)
+        .join(', ')}`
+    );
+  }
+  return lines.join('\n');
 }
 
 export function toReaderWorkPresentation(
   presentation?: NativeWorkPresentation,
-  visuals?: NativeVisualDefinition
+  visuals?: NativeVisualDefinition,
+  extras?: {
+    fonts?: NativeWorkFont[];
+    audio?: NativeWorkAudioDefinition;
+    views?: NativeCustomViewDefinition[];
+  }
 ): ReaderWorkPresentation | undefined {
   const storyUi: ReaderWorkPresentation['storyUi'] = {};
   if (presentation?.storyUi?.baseStyle !== undefined) {
@@ -1122,12 +1448,42 @@ export function toReaderWorkPresentation(
   }
   const hasStoryUi = Object.keys(storyUi).length > 0;
   const hasReader = Boolean(presentation?.reader);
+  const hasCss = Boolean(
+    presentation?.css && (presentation.css.readerCss || presentation.css.viewCss)
+  );
   const hasVisuals = Object.keys(readerVisuals).length > 0;
-  if (!hasReader && !hasStoryUi && !hasVisuals) return undefined;
+  const hasFonts = Boolean(extras?.fonts?.length);
+  const readerAudio: ReaderWorkPresentation['audio'] =
+    extras?.audio &&
+    (extras.audio.tracks?.length ||
+      (extras.audio.themes && Object.keys(extras.audio.themes).length > 0))
+      ? {
+          ...(extras.audio.tracks?.length ? { tracks: extras.audio.tracks } : {}),
+          ...(extras.audio.themes && Object.keys(extras.audio.themes).length > 0
+            ? { themes: extras.audio.themes }
+            : {}),
+        }
+      : undefined;
+  const hasViews = Boolean(extras?.views?.length);
+  if (
+    !hasReader &&
+    !hasStoryUi &&
+    !hasCss &&
+    !hasVisuals &&
+    !hasFonts &&
+    !readerAudio &&
+    !hasViews
+  ) {
+    return undefined;
+  }
   return {
     ...(hasReader ? { reader: presentation!.reader } : {}),
     ...(hasStoryUi ? { storyUi } : {}),
+    ...(hasCss ? { css: presentation!.css } : {}),
     ...(hasVisuals ? { visuals: readerVisuals } : {}),
+    ...(hasFonts ? { fonts: extras!.fonts } : {}),
+    ...(readerAudio ? { audio: readerAudio } : {}),
+    ...(hasViews ? { views: extras!.views } : {}),
   };
 }
 
@@ -1215,6 +1571,9 @@ export function validateNativeWork(value: unknown): NativeWork {
       'startSetup',
       'presentation',
       'visuals',
+      'fonts',
+      'audio',
+      'views',
       'defaultCastIds',
       'defaultLocationId',
       'protagonistIds',
@@ -1362,6 +1721,9 @@ export function validateNativeWork(value: unknown): NativeWork {
 
   const presentation =
     raw.presentation !== undefined ? validateNativeWorkPresentation(raw.presentation) : undefined;
+  const fonts = raw.fonts !== undefined ? validateNativeWorkFonts(raw.fonts) : undefined;
+  const audio = raw.audio !== undefined ? validateNativeWorkAudio(raw.audio) : undefined;
+  const views = raw.views !== undefined ? validateNativeCustomViews(raw.views) : undefined;
 
   const defaultCastIds = uniqueIdList(
     raw.defaultCastIds,
@@ -1464,6 +1826,9 @@ export function validateNativeWork(value: unknown): NativeWork {
     ...(startSetup ? { startSetup } : {}),
     ...(presentation ? { presentation } : {}),
     ...(visuals ? { visuals } : {}),
+    ...(fonts ? { fonts } : {}),
+    ...(audio ? { audio } : {}),
+    ...(views && views.length > 0 ? { views } : {}),
     defaultCastIds,
     ...(defaultLocationId !== undefined ? { defaultLocationId } : {}),
     protagonistIds,
@@ -1712,6 +2077,25 @@ export function pruneNativeWorkEpistemicId(
     }
   }
   return { work: next, changed };
+}
+
+export function usesNativeWorkV6Fields(
+  work: Pick<NativeWork, 'presentation' | 'fonts' | 'audio' | 'views'>
+): boolean {
+  if (work.fonts !== undefined && work.fonts.length > 0) return true;
+  if (work.views !== undefined && work.views.length > 0) return true;
+  if (work.presentation?.css !== undefined) return true;
+  if (
+    work.audio !== undefined &&
+    Boolean(
+      work.audio.guideMd ||
+        work.audio.tracks?.length ||
+        (work.audio.themes && Object.keys(work.audio.themes).length > 0)
+    )
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function usesNativeWorkV5Fields(

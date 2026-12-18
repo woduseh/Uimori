@@ -195,6 +195,34 @@ export const StoryUi = memo(function StoryUi({
         setHostNotice('지원하지 않는 화면 동작이에요.');
         return;
       }
+      if (verified.kind === 'state') {
+        setPrefillPrompt(null);
+        if (!chatId) {
+          setHostNotice(readOnlyNotice);
+          return;
+        }
+        setPending(true);
+        void (async () => {
+          try {
+            const result = await callEndpoint(storyEndpoints.applyWorkStateAction, {
+              chatId,
+              operations: verified.operations,
+            });
+            if (queryClient) {
+              void queryClient.invalidateQueries({ queryKey: queryKeys.workStatePrefix(chatId) });
+              if (result.changedControls) {
+                void queryClient.invalidateQueries({ queryKey: queryKeys.workControls(chatId) });
+              }
+            }
+            setHostNotice('작품 상태를 반영했어요.');
+          } catch (err) {
+            setHostNotice(err instanceof Error ? err.message : '상태를 반영하지 못했어요.');
+          } finally {
+            setPending(false);
+          }
+        })();
+        return;
+      }
       if (verified.kind === 'openPanel') {
         setPrefillPrompt(null);
         if (verified.panel === 'work' && !hasWorkControls) {

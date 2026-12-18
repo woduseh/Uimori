@@ -1,6 +1,11 @@
 import type { StoryUiSegment } from '#story-ui/scan';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
+import {
+  scanCustomViewTags,
+  type NativeCustomViewDefinition,
+  type ParsedCustomViewOccurrence,
+} from '../../../core/custom-views.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import {
   compileReadingMarkdown,
@@ -11,6 +16,7 @@ import type { Asset } from '../../../core/product.js';
 import type { Job, Source } from '../../../core/types.js';
 import { labels } from '../../lib/api.js';
 import { InvalidStoryUi } from './InvalidStoryUi.js';
+import { CustomViewSurface } from './CustomViewSurface.js';
 import { LazyReaderSelectionTools } from './LazyReaderSelectionTools.js';
 import { StoryUi } from './LazyStoryUi.js';
 import {
@@ -123,6 +129,7 @@ export const SceneProseBody = memo(function SceneProseBody({
     isNativeWork = false,
     hasWorkControls = false,
     resolvedWorkPresentation,
+    workPresentation,
     workVisualDefaults: envWorkVisualDefaults,
     readComposerDraft,
     onApplyComposerPrefill,
@@ -135,7 +142,12 @@ export const SceneProseBody = memo(function SceneProseBody({
   const workDesignEnabled = readerPresentation?.workDesignEnabled ?? true;
   const readingPrefs = readerPresentation?.reading;
   const visualStage = useVisualStage();
-  const { storyUiRunActive = false } = useSourceReaderVolatile();
+  const {
+    storyUiRunActive = false,
+    workState,
+    workControls,
+    onExecuteWorkStateOps,
+  } = useSourceReaderVolatile();
   const readingContent = useRef<HTMLDivElement>(null);
   const [streamingTranslationJob, setStreamingTranslationJob] = useState('');
   const translationStreaming =
@@ -247,6 +259,70 @@ export const SceneProseBody = memo(function SceneProseBody({
     () => (canonicalText === source.text ? originalStorySegments : storyUiBlocks(canonicalText)),
     [canonicalText, source.text, originalStorySegments, storyUiBlocks]
   );
+  const customViewsByTag = useMemo(() => {
+    const map = new Map<string, NativeCustomViewDefinition>();
+    if (!workDesignEnabled || !workPresentation?.views?.length) return map;
+    for (const view of workPresentation.views) {
+      map.set(view.tag, view);
+    }
+    return map;
+  }, [workDesignEnabled, workPresentation?.views]);
+  const allowedCustomViewTags = useMemo(
+    () => (customViewsByTag.size > 0 ? new Set(customViewsByTag.keys()) : undefined),
+    [customViewsByTag]
+  );
+  const customViewOccurrences = useMemo<ParsedCustomViewOccurrence[]>(() => {
+    if (!plainBlockDisplay || !allowedCustomViewTags || !canonicalText.includes('<ui:')) {
+      return [];
+    }
+    return scanCustomViewTags(canonicalText, allowedCustomViewTags);
+  }, [plainBlockDisplay, allowedCustomViewTags, canonicalText]);
+  const customViewSlotById = useMemo(() => {
+    const map = new Map<
+      string,
+      { occurrence: ParsedCustomViewOccurrence; view: NativeCustomViewDefinition }
+    >();
+    for (const occ of customViewOccurrences) {
+      const view = customViewsByTag.get(occ.tag);
+      if (view) map.set(`cv:${occ.id}`, { occurrence: occ, view });
+    }
+    return map;
+  }, [customViewOccurrences, customViewsByTag]);
+  const combinedStorySlots = useMemo(() => {
+    if (customViewOccurrences.length === 0) return canonicalStorySegments;
+    const merged: {
+      id: string;
+      start: number;
+      end: number;
+      kind?: string;
+      inline?: boolean;
+      standalone?: boolean;
+    }[] = [
+      ...canonicalStorySegments.map((seg) => ({
+        id: seg.id,
+        start: seg.start,
+        end: seg.end,
+        kind: seg.kind,
+      })),
+    ];
+    for (const occ of customViewOccurrences) {
+      const view = customViewsByTag.get(occ.tag);
+      if (!view) continue;
+      const overlaps = merged.some((s) => occ.start < s.end && occ.end > s.start);
+      if (!overlaps) {
+        merged.push({
+          id: `cv:${occ.id}`,
+          kind: 'custom-view',
+          start: occ.start,
+          end: occ.end,
+          inline: view.placement === 'inline',
+          standalone: occ.standalone,
+        });
+      }
+    }
+    merged.sort((a, b) => a.start - b.start);
+    return merged;
+  }, [canonicalStorySegments, customViewOccurrences, customViewsByTag]);
   const plainDocument = useMemo(() => {
     if (!plainBlockDisplay || storyUiLoading) {
       return { html: '', inlineAnchors: [], mediaSlots: [] };
@@ -279,7 +355,7 @@ export const SceneProseBody = memo(function SceneProseBody({
       canonicalText,
       canonicalBlocks,
       allowedImageUrls,
-      canonicalStorySegments,
+      combinedStorySlots,
       {
         imageAliases,
         disableBotAssets,
@@ -293,7 +369,7 @@ export const SceneProseBody = memo(function SceneProseBody({
     canonicalText,
     canonicalBlocks,
     allowedImageUrls,
-    canonicalStorySegments,
+    combinedStorySlots,
     imageAliases,
     disableBotAssets,
     unresolvedImagePolicy,
@@ -435,6 +511,28 @@ export const SceneProseBody = memo(function SceneProseBody({
     }
   );
   const renderStorySlot = useStableHandler((id: string) => {
+    if (id.startsWith('cv:')) {
+      const customSlot = customViewSlotById.get(id);
+      if (!customSlot) return null;
+      return (
+        <CustomViewSurface
+          key={`${source.id}:${source.hash}:${effectiveMode}:${id}`}
+          view={customSlot.view}
+          occurrence={customSlot.occurrence}
+          workViewCss={workPresentation?.css?.viewCss}
+          workControls={workControls}
+          workState={workState}
+          imageAliases={imageAliases}
+          disableBotAssets={disableBotAssets}
+          interactive={!storyUiRunActive}
+          chatId={source.chatId}
+          onExecuteMutations={onExecuteWorkStateOps}
+          onOpenDirectingPanel={onOpenDirectingPanel}
+          readComposerDraft={readComposerDraft}
+          onApplyComposerPrefill={onApplyComposerPrefill}
+        />
+      );
+    }
     const slotIndex = canonicalStorySegments.findIndex((part) => part.id === id);
     return renderStoryPart(canonicalStorySegments[slotIndex], slotIndex);
   });

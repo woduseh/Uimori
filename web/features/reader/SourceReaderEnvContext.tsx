@@ -1,7 +1,11 @@
 import { createContext, type ReactNode, useContext } from 'react';
 import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { WorkVisualDefaults } from '../../../core/native-visual-scene.js';
-import type { NativeReaderPresentation } from '../../../core/native-work.js';
+import type {
+  NativeReaderPresentation,
+  ReaderWorkPresentation,
+} from '../../../core/native-work.js';
+import type { WorkStateMutationOp } from '../../../core/work-state-actions.js';
 import type { Asset } from '../../../core/product.js';
 import type { ReadingImageAliases } from '../../../core/reading-markdown.js';
 import type { StoryUiHostPanel, StoryUiStyleSetting } from '#story-ui/scan';
@@ -37,6 +41,7 @@ export type SourceReaderEnv = {
   hasNarrativeGraph?: boolean;
   hasWorkControls?: boolean;
   resolvedWorkPresentation?: NativeReaderPresentation;
+  workPresentation?: ReaderWorkPresentation;
   workVisualDefaults?: WorkVisualDefaults;
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
@@ -48,6 +53,9 @@ export type SourceReaderVolatileEnv = {
   retryDisabled?: boolean;
   nativeInteractionRevision?: number;
   storyUiRunActive?: boolean;
+  workState?: Record<string, unknown>;
+  workControls?: Record<string, unknown> | null;
+  onExecuteWorkStateOps?: (ops: WorkStateMutationOp[]) => Promise<void>;
 };
 
 const defaultSourceReaderEnv: SourceReaderEnv = {

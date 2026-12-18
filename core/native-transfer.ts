@@ -3,6 +3,7 @@ import type { LegacyRisuContent, NativeWorkContent } from './content-model.js';
 import type { PortableNarrativeGraph } from './narrative-entities.js';
 import type { PromptPreset, SavedPromptCombination } from './product.js';
 import type { PackageImage } from './package-images.js';
+import type { PackageMediaKind, PackageMediaMime } from './package-media.js';
 
 export const NATIVE_TRANSFER_FORMAT = 'uimori-native-transfer';
 export const NATIVE_TRANSFER_VERSION = 1;
@@ -10,6 +11,7 @@ export const NATIVE_TRANSFER_VERSION_V2 = 2;
 export const NATIVE_TRANSFER_VERSION_V3 = 3;
 export const NATIVE_TRANSFER_VERSION_V4 = 4;
 export const NATIVE_TRANSFER_VERSION_V5 = 5;
+export const NATIVE_TRANSFER_VERSION_V6 = 6;
 export { NATIVE_TRANSFER_MAX_BYTES } from '#contracts';
 export type NativeTransferKind = 'content' | 'prompt-preset';
 export type NativeTransferRef = { kind: NativeTransferKind; key: string };
@@ -42,6 +44,14 @@ export type NativeTransferImage = {
   mime: PackageImage['mime'];
   base64: string;
 };
+export type NativeTransferMedia = {
+  id: string;
+  revision: 1;
+  hash: string;
+  kind: PackageMediaKind;
+  mime: PackageMediaMime;
+  base64: string;
+};
 export type NativeTransferFile = {
   format: typeof NATIVE_TRANSFER_FORMAT;
   version:
@@ -49,11 +59,13 @@ export type NativeTransferFile = {
     | typeof NATIVE_TRANSFER_VERSION_V2
     | typeof NATIVE_TRANSFER_VERSION_V3
     | typeof NATIVE_TRANSFER_VERSION_V4
-    | typeof NATIVE_TRANSFER_VERSION_V5;
+    | typeof NATIVE_TRANSFER_VERSION_V5
+    | typeof NATIVE_TRANSFER_VERSION_V6;
   roots: NativeTransferRef[];
   contents: NativeTransferContent[];
   prompts: NativeTransferPrompt[];
   images: NativeTransferImage[];
+  media?: NativeTransferMedia[];
 };
 export type NativeTransferSummary = NativeTransferReceipt['summary'];
 export type NativeTransferEntry = Omit<NativeTransferReceipt['items'][number], 'id' | 'revision'>;

@@ -62,4 +62,15 @@ export const storyEndpoints = {
     bodyLimit: 32 * 1024,
     preferMinimal: true,
   }),
+  readWorkState: defineEndpoint<typeof operations.readWorkState>()({
+    operation: 'story.readWorkState',
+    method: 'GET',
+    path: '/chats/:chatId/work-state',
+  }),
+  applyWorkStateAction: defineEndpoint<typeof operations.applyWorkStateAction>()({
+    operation: 'story.applyWorkStateAction',
+    method: 'POST',
+    path: '/chats/:chatId/work-state-actions',
+    bodyLimit: 256 * 1024,
+  }),
 };

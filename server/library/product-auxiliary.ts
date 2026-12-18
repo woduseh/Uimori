@@ -503,7 +503,10 @@ export async function runAuxiliaryJob(
   const protectTranslationMedia =
     isNativeWorkOnlySnapshot(snapshot) || nativeRisuPackages(snapshot).length === 0;
   const protectedTranslation = !bundle.judgmentRecovery
-    ? prepareStoryUiTranslation(translationSourceText, { protectMedia: protectTranslationMedia })
+    ? prepareStoryUiTranslation(translationSourceText, {
+        protectMedia: protectTranslationMedia,
+        customViews: snapshot.profile?.nativeWork?.work.views,
+      })
     : undefined;
   const input = bundle.replayInitialInput
     ? structuredClone(bundle.replayInitialInput)

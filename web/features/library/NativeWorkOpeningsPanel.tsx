@@ -186,7 +186,7 @@ export function NativeWorkOpeningsPanel({
     const aliases: Record<string, string | null> = Object.fromEntries(catalog.urlMap.entries());
     const urls = new Set<string>(catalog.allowedUrls);
     if (selectedOpening?.textMd) {
-      for (const token of extractNativeMediaTokens(selectedOpening.textMd)) {
+      for (const token of extractNativeMediaTokens(selectedOpening.textMd, { kinds: ['image'] })) {
         const key = token.alias.trim().toLowerCase();
         if (!key || Object.hasOwn(aliases, key)) continue;
         const resolved = resolveNativeVisualCue(catalog, token.alias);

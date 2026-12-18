@@ -20,6 +20,7 @@ import { NativeWorkDocumentsPanel } from './NativeWorkDocumentsPanel.js';
 import { NativeWorkOpeningsPanel } from './NativeWorkOpeningsPanel.js';
 import { NativeWorkPolicySection } from './NativeWorkPolicySection.js';
 import { NativeWorkPresentationEditor } from './NativeWorkPresentationEditor.js';
+import { NativeWorkViewsMediaPanel } from './NativeWorkViewsMediaPanel.js';
 import { maxPackageImages, uploadPackageImage } from './package-image-upload.js';
 import './native-editor.css';
 import './narrative-studio.css';
@@ -514,6 +515,10 @@ export function NativeWorkFields({
           disabled={disabled}
           onChangeWork={updateWork}
         />
+      </StudioPanel>
+
+      <StudioPanel section="views">
+        <NativeWorkViewsMediaPanel work={work} disabled={disabled} onChangeWork={updateWork} />
       </StudioPanel>
 
       <StudioPanel section="assets">

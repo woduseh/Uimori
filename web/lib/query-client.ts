@@ -63,6 +63,9 @@ export const queryKeys = {
     ['narrative-source-events', chatId, sourceId] as const,
   narrativeFrame: (chatId: string) => ['narrative-frame', chatId] as const,
   workControls: (chatId: string) => ['work-controls', chatId] as const,
+  workStatePrefix: (chatId: string) => ['work-state', chatId] as const,
+  workState: (chatId: string, sourceId?: string | null) =>
+    ['work-state', chatId, sourceId ?? ''] as const,
   narrativeEyesAllPrefix: ['narrative-eyes'] as const,
   narrativeEyesPrefix: (chatId: string) => ['narrative-eyes', chatId] as const,
   narrativeEyes: (chatId: string, entityId: string, anchorSourceId?: string | null) =>
@@ -340,6 +343,7 @@ export function attachSseInvalidationBridge(
     if (signal.event === 'chats' && signal.chatId) {
       if (signal.kind.startsWith('context.')) {
         invalidate(queryKeys.context(signal.chatId));
+        invalidate(queryKeys.workStatePrefix(signal.chatId));
         if (signal.kind === 'context.notes.updated')
           invalidate(queryKeys.storyDetailPrefix(signal.chatId));
       }
@@ -367,6 +371,7 @@ export function attachSseInvalidationBridge(
         invalidate(queryKeys.bookmarks(signal.chatId));
       if (signal.kind === 'work-controls.updated') {
         invalidate(queryKeys.workControls(signal.chatId));
+        invalidate(queryKeys.workStatePrefix(signal.chatId));
         throttled.schedule(queryKeys.requestPreviewPrefix);
       }
       if (signal.kind === 'narrative.frame.updated') {
@@ -399,6 +404,7 @@ export function attachSseInvalidationBridge(
         signal.kind === 'run.completed'
       ) {
         invalidate(queryKeys.narrativeFrame(signal.chatId));
+        invalidate(queryKeys.workStatePrefix(signal.chatId));
       }
       if (
         signal.kind === 'profile.updated' ||
