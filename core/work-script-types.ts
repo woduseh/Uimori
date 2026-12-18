@@ -184,7 +184,6 @@ export type WorkScriptAuxResponse =
 export type WorkScriptEvalHost = {
   rollDie?: (sides: number) => number;
   askAux?: (request: WorkScriptAuxRequest) => Promise<WorkScriptAuxResponse>;
-  renderTemplate?: (template: string, extra?: Record<string, unknown>) => string;
 };
 
 export type WorkScriptEvalRequest = {
@@ -568,8 +567,6 @@ export interface CommonWorkScriptContext {
   readonly entities: readonly VisibleEntitySummary[];
   /** Escape HTML special characters for safe template literal construction. */
   escapeHtml(value: unknown): string;
-  /** Expand a lightweight Handlebars-style template string against current state, controls, meta, and optional extra vars. */
-  renderTemplate(template: string, extra?: Record<string, unknown>): string;
 }
 
 export interface MutableWorkStateHelpers {

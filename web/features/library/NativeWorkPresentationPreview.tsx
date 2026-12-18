@@ -9,16 +9,14 @@ import type {
   NativeVisualAtmosphere,
   NativeVisualDensity,
   NativeWork,
-  WorkSurfacePalette,
 } from '../../../core/native-work.js';
 import { packageImageBlobUrl, packageImageThumbnailUrl } from '../../../core/package-images.js';
 import { DEFAULT_PALETTE_COLORS } from '../../../core/theme-palettes.js';
 import { isSafeThemeColor } from '../../../core/themes.js';
-import { Chip } from '../../ui/Chip.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { MoonIcon, SunIcon } from '../../ui/ui-icons.js';
 import { resolveWorkProseAttributes } from '../reader/visuals/visual-state.js';
-import { storyUiStyleLabel, themeText } from './builtin-labels.js';
+import { themeText } from './builtin-labels.js';
 import {
   FIGURE_SCALE_LABELS,
   FIGURE_STYLE_LABELS,
@@ -135,21 +133,14 @@ export function NativeWorkPresentationPreview({
   work,
   entities,
   previewMode,
-  activeLookName,
-  looksNames,
   onChangeMode,
-  onChangeLook,
 }: {
   work: NativeWork;
   entities: readonly NarrativeEntity[];
   previewMode: 'light' | 'dark';
-  activeLookName: string;
-  looksNames: readonly string[];
   onChangeMode: (nextMode: 'light' | 'dark') => void;
-  onChangeLook: (nextLook: string) => void;
 }) {
   const reader = work.presentation?.reader;
-  const storyUi = work.presentation?.storyUi;
   const visuals = work.visuals;
 
   const selectedThemeInfo = reader?.baseThemeId
@@ -232,27 +223,6 @@ export function NativeWorkPresentationPreview({
       basePalette['accent-soft']
     );
 
-    const baseSurface = storyUi?.tokens?.[previewMode];
-    const lookSurface = activeLookName
-      ? storyUi?.looks?.[activeLookName]?.[previewMode]
-      : undefined;
-    const mergedSurface: WorkSurfacePalette = {
-      ...(baseSurface ?? {}),
-      ...(lookSurface ?? {}),
-    };
-    const radius =
-      (activeLookName ? storyUi?.looks?.[activeLookName]?.radius : undefined) ??
-      storyUi?.tokens?.radius ??
-      10;
-
-    const storyPaper = safeColor(mergedSurface.paper, resolvedPanel);
-    const storySurface = safeColor(mergedSurface.surface, resolvedSurface);
-    const storyInk = safeColor(mergedSurface.ink, resolvedText);
-    const storyMuted = safeColor(mergedSurface.muted, resolvedMuted);
-    const storyBorder = safeColor(mergedSurface.border, resolvedLine);
-    const storyAccent = safeColor(mergedSurface.accent, resolvedAccent);
-    const storyAccentInk = safeColor(mergedSurface.accentInk, resolvedAccentInk);
-
     const readerStyleRecord: Record<string, string> = {
       '--preview-bg': resolvedBg,
       '--preview-panel': resolvedPanel,
@@ -276,31 +246,16 @@ export function NativeWorkPresentationPreview({
 
     return {
       readerStyle: readerStyleRecord as CSSProperties,
-      storyStyle: {
-        '--preview-story-paper': storyPaper,
-        '--preview-story-surface': storySurface,
-        '--preview-story-ink': storyInk,
-        '--preview-story-muted': storyMuted,
-        '--preview-story-border': storyBorder,
-        '--preview-story-accent': storyAccent,
-        '--preview-story-accent-ink': storyAccentInk,
-        '--preview-story-radius': `${radius}px`,
-      } as CSSProperties,
     };
-  }, [previewMode, reader?.colors, storyUi?.tokens, storyUi?.looks, activeLookName]);
+  }, [previewMode, reader?.colors]);
 
   const densityLabel = defaultDensity ? VISUAL_DENSITY_LABELS[defaultDensity] : '연출 자동';
-  const stageMetaText = [
-    densityLabel,
-    storyUi?.baseStyle ? storyUiStyleLabel(storyUi.baseStyle) : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const stageMetaText = densityLabel;
 
   return (
     <aside
       className="studio-preview-rail"
-      aria-label="리더와 이야기 UI 실시간 미리보기"
+      aria-label="리더 표현 실시간 미리보기"
       data-testid="presentation-live-preview"
     >
       <div className="studio-preview-card">
@@ -322,23 +277,6 @@ export function NativeWorkPresentationPreview({
             onChange={onChangeMode}
           />
         </div>
-
-        {looksNames.length > 0 && (
-          <div className="studio-preview-looks" role="group" aria-label="미리보기 look 선택">
-            <Chip aria-pressed={activeLookName === ''} onClick={() => onChangeLook('')}>
-              {'기본 표면'}
-            </Chip>
-            {looksNames.map((name) => (
-              <Chip
-                key={name}
-                aria-pressed={activeLookName === name}
-                onClick={() => onChangeLook(name)}
-              >
-                {`look="${name}"`}
-              </Chip>
-            ))}
-          </div>
-        )}
 
         <div
           className="studio-theme-stage"
@@ -466,29 +404,6 @@ export function NativeWorkPresentationPreview({
               </figcaption>
             </figure>
           )}
-
-          <div className="studio-preview-story-frame" style={previewStyles.storyStyle}>
-            <div className="studio-preview-story-head">
-              <strong>{'현황판'}</strong>
-              <span className="studio-preview-story-chip">
-                {activeLookName ? `look="${activeLookName}"` : '기본 표면'}
-              </span>
-            </div>
-            <div className="studio-preview-story-grid">
-              <div className="studio-preview-story-cell">
-                <small>{'장소'}</small>
-                <span>{'구도심 서점'}</span>
-              </div>
-              <div className="studio-preview-story-cell">
-                <small>{'시간대'}</small>
-                <span>{'비 오는 저녁'}</span>
-              </div>
-            </div>
-            <div className="studio-preview-story-footer">
-              <span className="studio-preview-story-pill">{'강조 포인트'}</span>
-              <small>{'보조 안내 문구'}</small>
-            </div>
-          </div>
         </div>
       </div>
     </aside>

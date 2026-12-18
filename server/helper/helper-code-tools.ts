@@ -364,12 +364,12 @@ export async function diagnoseCode(
         }
       }
       for (const view of content.work.views ?? []) {
-        if (view.renderMode === 'script' && !detectedHooks.includes('renderView')) {
+        if (!detectedHooks.includes('renderView')) {
           findings.push({
             section: 'views',
             severity: 'warning',
             code: 'VIEW_SCRIPT_RENDER_MISSING',
-            message: `Custom view "${view.tag}" has renderMode="script" but work.scripts does not export renderView.`,
+            message: `Custom view "${view.tag}" requires work.scripts to export renderView.`,
             path: `/work/views/${view.tag}`,
           });
         }

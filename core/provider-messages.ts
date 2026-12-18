@@ -426,7 +426,6 @@ export const NATIVE_HOST_CONTEXT_ID = 'native.host-context';
 const STATIC_HOST_SOURCE_KEYS = new Set<string>([
   'risuSourceGuide',
   'imagePlacement',
-  'workStoryUiGuide',
   'workVisualGuide',
 ]);
 
@@ -448,12 +447,10 @@ export function splitNativeHostContext(
     if (STATIC_HOST_SOURCE_KEYS.has(key)) {
       staticSource[key] = value;
     } else if (key === 'storyUi' && isJsonRecord(value) && Object.hasOwn(value, 'catalogId')) {
-      const staticStoryUi: Record<string, Json> = { catalogId: value.catalogId };
-      if (Object.hasOwn(value, 'workLooks')) staticStoryUi.workLooks = value.workLooks;
-      staticSource.storyUi = staticStoryUi;
+      staticSource.storyUi = { catalogId: value.catalogId };
       const dynamicStoryUi: Record<string, Json> = {};
       for (const [uiKey, uiValue] of Object.entries(value)) {
-        if (uiKey !== 'catalogId' && uiKey !== 'workLooks') dynamicStoryUi[uiKey] = uiValue;
+        if (uiKey !== 'catalogId') dynamicStoryUi[uiKey] = uiValue;
       }
       if (Object.keys(dynamicStoryUi).length > 0) dynamicSource.storyUi = dynamicStoryUi;
     } else {

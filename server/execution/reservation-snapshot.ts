@@ -162,8 +162,7 @@ export function freezeReservationSnapshot(
     const choices = storyUiThemeChoices(
       store,
       store.chat(base.chatId).botId,
-      base.settings.storyUiStyle,
-      base.profile?.nativeWork?.work.presentation?.storyUi
+      base.settings.storyUiStyle
     );
     if (choices) frozen = { ...frozen, storyUiThemeChoices: choices };
   }

@@ -1,5 +1,3 @@
-import { expandMustacheTemplate, type CustomViewRenderContext } from './custom-views.js';
-
 type Range = readonly [number, number];
 
 function computeProtectedRanges(text: string): Range[] {
@@ -21,7 +19,6 @@ function computeProtectedRanges(text: string): Range[] {
   }
   if (opening) ranges.push([opening.start, text.length]);
 
-  // Also protect <a2ui>...</a2ui> Story UI blocks so expressions inside them stay untouched.
   const a2uiRe = /<a2ui\b[^>]*>[\s\S]*?<\/a2ui>/giu;
   for (let m = a2uiRe.exec(text); m; m = a2uiRe.exec(text)) {
     ranges.push([m.index, m.index + m[0].length]);
@@ -69,74 +66,38 @@ function computeProtectedRanges(text: string): Range[] {
 
 export type NativeOpeningTemplateContext = {
   userName?: string;
-  workControls?: Readonly<Record<string, unknown>> | null;
-  workState?: Readonly<Record<string, unknown>> | null;
-  meta?: CustomViewRenderContext['meta'];
-  extraVars?: Readonly<Record<string, unknown>>;
 };
 
-const OPENING_TEMPLATE_TOKEN_RE =
-  /\{\{(?!\s*(?:img|bgm|sfx)::)\s*(?:#if\b|#unless\b|#each\b|else\b|\/(?:if|unless|each)\b|user\b|controls\.|state\.|meta\.)/u;
-
-const KNOWN_OPENING_EXPR_RE =
-  /^(?:#if\b|#unless\b|#each\b|else(?:\s+if\b)?|\/(?:if|unless|each)$|user$|controls\.[A-Za-z0-9_.-]+$|state\.[A-Za-z0-9_.-]+$|meta\.[A-Za-z0-9_.-]+$|this(?:\.[A-Za-z0-9_.-]+)?$|\.\.\/[A-Za-z0-9_./-]+$|@(?:index|number|first|last|key)$)/u;
+const USER_TOKEN_RE = /\{\{\s*user\s*\}\}/gu;
 
 /**
- * Expands lightweight opening template constructs (`{{user}}`, `{{controls.*}}`, `{{state.*}}`,
- * `{{meta.*}}`, and nested `{{#if}}`/`{{#unless}}`/`{{#each}}`) into clean markdown prose
- * while preserving `{{img::...}}`, `{{bgm::...}}`, `{{sfx::...}}`, unknown/Risu CBS tokens
- * (such as `{{char}}` or `{{getvar::...}}`), `<a2ui>` blocks, `<ui:tag>`, and code spans.
+ * Lightweight fallback substitution for openings without a `renderOpening` script hook:
+ * replaces only `{{user}}` outside fenced code blocks, inline code spans, and `<a2ui>` blocks.
+ * Dynamic/conditional opening composition belongs in the work's `renderOpening(ctx)` script hook.
  */
 export function renderNativeOpeningTemplate(
   textMd: string,
   ctx: NativeOpeningTemplateContext = {}
 ): string {
-  if (!textMd || !textMd.includes('{{') || !OPENING_TEMPLATE_TOKEN_RE.test(textMd)) {
+  if (!textMd || !USER_TOKEN_RE.test(textMd)) {
+    USER_TOKEN_RE.lastIndex = 0;
     return textMd;
   }
-
+  USER_TOKEN_RE.lastIndex = 0;
+  const userName = ctx.userName ?? 'User';
   const protectedRanges = computeProtectedRanges(textMd);
-  const renderCtx: CustomViewRenderContext = {
-    workControls: ctx.workControls ?? null,
-    workState: ctx.workState ?? null,
-    meta: {
-      ...ctx.meta,
-      userName: ctx.userName ?? ctx.meta?.userName ?? 'User',
-    },
-    ...(ctx.extraVars ? { extraVars: ctx.extraVars } : {}),
-  };
+  if (protectedRanges.length === 0) {
+    return textMd.replace(USER_TOKEN_RE, () => userName);
+  }
 
-  // 1. Mask code blocks/spans and <a2ui> blocks so template logic never touches them.
-  const placeholders: { token: string; raw: string }[] = [];
-  let masked = '';
+  let out = '';
   let cursor = 0;
   for (const [start, end] of protectedRanges) {
     if (start < cursor) continue;
-    masked += textMd.slice(cursor, start);
-    const token = `\uE000OPEN_RAW_${placeholders.length}\uE001`;
-    placeholders.push({ token, raw: textMd.slice(start, end) });
-    masked += token;
+    out += textMd.slice(cursor, start).replace(USER_TOKEN_RE, () => userName);
+    out += textMd.slice(start, end);
     cursor = end;
   }
-  masked += textMd.slice(cursor);
-
-  // 2. Mask unknown/Risu CBS mustache tokens (e.g. {{char}}, {{getvar::gold}}) so they stay literal.
-  masked = masked.replace(/\{\{([^{}]+)\}\}/gu, (full, inner: string) => {
-    const trimmed = inner.trim();
-    if (/^(?:img|bgm|sfx)::/iu.test(trimmed)) return full;
-    if (KNOWN_OPENING_EXPR_RE.test(trimmed)) return full;
-    if (ctx.extraVars && Object.hasOwn(ctx.extraVars, trimmed)) return full;
-    const token = `\uE000OPEN_RAW_${placeholders.length}\uE001`;
-    placeholders.push({ token, raw: full });
-    return token;
-  });
-
-  let expanded = expandMustacheTemplate(masked, renderCtx, {
-    escapeHtml: false,
-    preserveMediaTokens: true,
-  });
-  for (const { token, raw } of placeholders) {
-    expanded = expanded.replaceAll(token, raw);
-  }
-  return expanded;
+  out += textMd.slice(cursor).replace(USER_TOKEN_RE, () => userName);
+  return out;
 }

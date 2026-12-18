@@ -18,12 +18,9 @@ import {
   storyUiSurfaces,
   storyUiTones,
   unwrapSchema,
-  validateNativeWorkStarterPins,
-  type StarterStoryUiPin,
   type StoryUiMessage,
 } from '#story-ui';
 import { scanStoryUi, type StoryUiComponentRecord, storyUiStyles } from '#story-ui/scan';
-import { NATIVE_WORK_STARTER_PINS_MAX } from '../../core/native-work.js';
 
 const GUIDANCE = `# Story interface
 
@@ -551,60 +548,6 @@ export function maskStoryUiForRisuDisplay(text: string): {
       masked.slice(0, part.start) + `\n\n${tokenPrefix}${ordinal}END\n\n` + masked.slice(part.end);
   }
   return { masked, tokenPrefix, count: storySegments.length };
-}
-
-export function compileNativeWorkStarterPins(
-  starterPins: readonly string[],
-  options?: {
-    resolveImage?: ResolveImage;
-    isImageUrlAllowed?: IsImageUrlAllowed;
-    lenient?: boolean;
-  }
-): StarterStoryUiPin[] {
-  const buildPin = (
-    slot: string,
-    expression: string,
-    messages: StoryUiMessage[]
-  ): StarterStoryUiPin => {
-    const sanitizedMessages = sanitizeStoryUiMessagesImageUrls(
-      messages,
-      options?.isImageUrlAllowed
-    ).messages;
-    const imageUrls =
-      options?.resolveImage &&
-      pinnedImageUrls(sanitizedMessages, options.resolveImage, options.isImageUrlAllowed);
-    return {
-      slot,
-      segment: {
-        kind: 'ui',
-        id: `starter-${slot}`,
-        start: 0,
-        end: expression.length,
-        expression,
-        messages: sanitizedMessages,
-        ...(imageUrls ? { imageUrls } : {}),
-        surfaceId: sanitizedMessages[0]!.createSurface.surfaceId,
-      },
-    };
-  };
-  if (options?.lenient) {
-    const out: StarterStoryUiPin[] = [];
-    const seen = new Set<string>();
-    for (const raw of starterPins.slice(0, NATIVE_WORK_STARTER_PINS_MAX)) {
-      try {
-        const [item] = validateNativeWorkStarterPins([raw], 1);
-        if (!item || seen.has(item.slot)) continue;
-        seen.add(item.slot);
-        out.push(buildPin(item.slot, item.expression, item.messages));
-      } catch {
-        // Ignore legacy/corrupt starter pins during live board reads.
-      }
-    }
-    return out;
-  }
-  return validateNativeWorkStarterPins(starterPins, NATIVE_WORK_STARTER_PINS_MAX).map(
-    ({ slot, expression, messages }) => buildPin(slot, expression, messages)
-  );
 }
 
 export function normalizeStoryUiOutput(

@@ -51,7 +51,6 @@ import { applyComposerPrefillText } from '../story/composer-draft.js';
 import type { StoryState } from '../story/useStory.js';
 import type { CustomViewMetaContext } from '../../../core/custom-views.js';
 import type { WorkScriptUiEffect } from '../../../core/work-script-types.js';
-import type { WorkStateMutationOp } from '../../../core/work-state-actions.js';
 import type {
   CustomViewScriptRuntimeEnv,
   WorkScriptActionCall,
@@ -403,34 +402,6 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     enabled: shouldLoadWorkState,
   });
 
-  const onExecuteWorkStateOps = useStableHandler(async (ops: WorkStateMutationOp[]) => {
-    if (!activeChatId) return;
-    const result = await callEndpoint(storyEndpoints.applyWorkStateAction, {
-      chatId: activeChatId,
-      ...(activeHeadRevision ? { sourceId: activeHeadRevision } : {}),
-      operations: ops,
-    });
-    const nextSnapshot = {
-      chatId: result.chatId,
-      sourceId: result.sourceId,
-      workState: result.workState,
-      workStateRevision: result.workStateRevision,
-      workControls: result.workControls,
-      workControlsRevision: result.workControlsRevision,
-    };
-    queryClient.setQueryData(queryKeys.workState(activeChatId, result.sourceId), nextSnapshot);
-    if (result.sourceId !== activeHeadRevision) {
-      queryClient.setQueryData(queryKeys.workState(activeChatId, activeHeadRevision), nextSnapshot);
-    }
-    if (result.changedControls) {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workControls(activeChatId) });
-    }
-    if (result.openingChanged) {
-      await refreshCurrentChat();
-      onStartChanged();
-    }
-  });
-
   const onRunWorkScriptAction = useStableHandler(
     async (call: WorkScriptActionCall): Promise<WorkScriptActionCallResult | undefined> => {
       if (!activeChatId) return undefined;
@@ -718,7 +689,6 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       workState: workStateQuery.data?.workState,
       workControls: workStateQuery.data?.workControls,
       customViewMeta,
-      onExecuteWorkStateOps,
       onRunWorkScriptAction,
     }),
     [
@@ -729,7 +699,6 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       workStateQuery.data?.workState,
       workStateQuery.data?.workControls,
       customViewMeta,
-      onExecuteWorkStateOps,
       onRunWorkScriptAction,
     ]
   );
@@ -800,7 +769,6 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
             imageAliases={effectiveBotAssetsEnabled ? s.detail.reader.imageAliases : undefined}
             disableBotAssets={!effectiveBotAssetsEnabled}
             interactive={!storyUiRunActive}
-            onExecuteMutations={onExecuteWorkStateOps}
             onRunScriptAction={onRunWorkScriptAction}
             onOpenDirectingPanel={onOpenDirectingPanel}
             readComposerDraft={readComposerDraft}

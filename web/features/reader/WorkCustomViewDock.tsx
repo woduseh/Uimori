@@ -19,7 +19,6 @@ import type {
   NativeCustomViewDefinition,
   ParsedCustomViewOccurrence,
 } from '../../../core/custom-views.js';
-import type { WorkStateMutationOp } from '../../../core/work-state-actions.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import {
@@ -101,7 +100,6 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
   imageAliases,
   disableBotAssets = false,
   interactive = true,
-  onExecuteMutations,
   onRunScriptAction,
   onOpenDirectingPanel,
   readComposerDraft,
@@ -117,7 +115,6 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
   imageAliases?: Readonly<Record<string, string | null | undefined>>;
   disableBotAssets?: boolean;
   interactive?: boolean;
-  onExecuteMutations?: (ops: WorkStateMutationOp[]) => Promise<void>;
   onRunScriptAction?: (
     call: WorkScriptActionCall
   ) => Promise<WorkScriptActionCallResult | undefined>;
@@ -266,7 +263,6 @@ export const WorkCustomViewDock = memo(function WorkCustomViewDock({
         disableBotAssets={disableBotAssets}
         interactive={interactive}
         chatId={chatId}
-        onExecuteMutations={onExecuteMutations}
         onRunScriptAction={onRunScriptAction}
         onOpenDirectingPanel={onOpenDirectingPanel}
         readComposerDraft={readComposerDraft}

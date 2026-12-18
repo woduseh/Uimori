@@ -369,13 +369,10 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     defaultFor: ['bot'],
     hasData: (work) =>
       Boolean(
-        work.presentation?.reader ||
-          work.presentation?.storyUi ||
-          work.visuals?.defaultDensity ||
-          filled(work.visuals?.guideMd)
+        work.presentation?.reader || work.visuals?.defaultDensity || filled(work.visuals?.guideMd)
       ),
     owns: matches(
-      /^\/work\/(presentation\/(reader|storyUi)|visuals\/(defaultDensity|guideMd|variants|expressionAliases|presets))(\/|$)/u
+      /^\/work\/(presentation\/reader|visuals\/(defaultDensity|guideMd|variants|expressionAliases|presets))(\/|$)/u
     ),
     layout: 'canvas',
   },

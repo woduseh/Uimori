@@ -6,8 +6,8 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
 import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
 import {
-  renderCustomViewHtml,
   renderNativeWorkCustomViewsGuide,
+  resolveCustomViewProps,
   sanitizeCustomViewHtml,
   scanCustomViewTags,
   type NativeCustomViewDefinition,
@@ -281,8 +281,6 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
         { name: 'hp', type: 'number', default: '100' },
       ],
       slots: [{ name: 'default', translatable: true }],
-      htmlTemplate:
-        '<div class="hud"><b>{{location}}</b><span>{{hp}}</span><p>{{slot}}</p><button data-ui-inc-state="tension:1">+1</button></div>',
       css: '.hud { border: 1px solid var(--_cv-border); }',
       includeInPrompt: true,
     };
@@ -403,7 +401,7 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
     expect(readMediaBlob(chatStoreTarget.db, bgmMedia.hash).bytes.equals(mp3)).toBe(true);
   });
 
-  test('3. Custom views render declarative slots/SVG/state while neutralizing XSS and scoping work CSS strictly', () => {
+  test('3. Custom views parse props/slots, neutralize XSS in rendered HTML/SVG, and scope work CSS strictly', () => {
     const view: NativeCustomViewDefinition = {
       tag: 'map-card',
       title: '전술 지도',
@@ -416,31 +414,25 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
         { name: 'default', translatable: true, markdown: true },
         { name: 'note', translatable: true },
       ],
-      htmlTemplate: `
-        <section class="map">
-          <h4>{{region}} (위험도 {{danger}})</h4>
-          {{#if state.alert}}<span class="alert">경보 발령!</span>{{else}}<span class="calm">평온</span>{{/if}}
-          <svg viewBox="0 0 100 40"><circle cx="20" cy="20" r="8" /></svg>
-          <div class="desc">{{slot}}</div>
-          <footer>{{slot:note}}</footer>
-          <script>window.__pwned = true;</script>
-          <img src="https://evil.example/track.png" onerror="alert(1)" />
-          <a href="javascript:alert(2)" onclick="alert(3)">위험 링크</a>
-        </section>
-      `,
     };
 
     const prose = `문장 시작.\n\n<ui:map-card region="동쪽 탑" danger="5">**적군** 출현!<slot:note>야간 정찰 중</slot:note></ui:map-card>\n\n문장 끝.`;
     const occurrences = scanCustomViewTags(prose, new Set(['map-card']));
     expect(occurrences).toHaveLength(1);
+    const props = resolveCustomViewProps(view, occurrences[0]!.attrs);
+    expect(props).toEqual({ region: '동쪽 탑', danger: '5' });
+    expect(occurrences[0]!.slots.note).toBe('야간 정찰 중');
 
-    const html = renderCustomViewHtml(view, occurrences[0]!, {
-      workState: { alert: true },
-    });
+    const html = sanitizeCustomViewHtml(`
+      <section class="map">
+        <h4>동쪽 탑 (위험도 5)</h4>
+        <svg viewBox="0 0 100 40"><circle cx="20" cy="20" r="8" /></svg>
+        <script>window.__pwned = true;</script>
+        <img src="https://evil.example/track.png" onerror="alert(1)" />
+        <a href="javascript:alert(2)" onclick="alert(3)">위험 링크</a>
+      </section>
+    `);
     expect(html).toContain('동쪽 탑 (위험도 5)');
-    expect(html).toContain('<span class="alert">경보 발령!</span>');
-    expect(html).toContain('<strong>적군</strong>');
-    expect(html).toContain('야간 정찰 중');
     expect(html).toContain('<svg viewBox="0 0 100 40">');
     // XSS payloads completely stripped
     expect(html).not.toContain('<script');
@@ -503,7 +495,6 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
           { name: 'default', translatable: true },
           { name: 'code', translatable: false },
         ],
-        htmlTemplate: '<div>{{title}} ({{rewardGold}}G): {{slot}} [{{slot:code}}]</div>',
         css: '.huge-css-that-never-enters-prompt { padding: 99px; }',
       },
     ];
@@ -674,9 +665,9 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
     // Switch active head to Branch A (s2A)
     selectChatBranch(store, chat.id, { targetHeadRevision: s2A.id });
 
-    // Verify declarative shorthand parser
+    // Verify minimal client wiring attribute parser (script + 0ms sfx)
     const parsedActions = parseDeclarativeElementActions({
-      'data-ui-inc-state': 'combo:2',
+      'data-ui-script': 'comboUp',
       'data-ui-sfx': 'sword-clash',
     });
     expect(parsedActions).toHaveLength(2);
@@ -769,7 +760,6 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
                 {
                   tag: 'hud',
                   title: 'HUD',
-                  htmlTemplate: '<div>{{slot}}</div>',
                 },
               ],
               audio: {
@@ -853,7 +843,6 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
         title: '편지',
         props: [{ name: 'title', type: 'string', translatable: true }],
         slots: [{ name: 'default', translatable: true }],
-        htmlTemplate: '<article><h4>{{title}}</h4><div>{{slot}}</div></article>',
       },
     ];
     const sceneWithSlotMedia = [
@@ -886,21 +875,6 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
     expect(restoredSlotScene).toContain('안녕하세요!');
     expect(restoredSlotScene).toContain('귀 기울여 보세요.');
     expect(restoredSlotScene).toContain('비가 내렸다.');
-
-    // P1-3: Flat dotted state keys resolve; Object.prototype properties never leak
-    const protoView: NativeCustomViewDefinition = {
-      tag: 'stat-line',
-      title: '스탯',
-      htmlTemplate:
-        '<span>HP={{state.player.hp}}</span>{{#if state.toString}}LEAK1{{/if}}{{#if state.constructor}}LEAK2{{/if}}',
-    };
-    const protoOcc = scanCustomViewTags('<ui:stat-line />', new Set(['stat-line']))[0]!;
-    const protoHtml = renderCustomViewHtml(protoView, protoOcc, {
-      workState: { 'player.hp': 42 },
-    });
-    expect(protoHtml).toContain('HP=42');
-    expect(protoHtml).not.toContain('LEAK1');
-    expect(protoHtml).not.toContain('LEAK2');
 
     // P1-1: Explicit ancestor sourceId mutation while on s2A does NOT pollute sibling branch s2B
     const app = await createTestApp();

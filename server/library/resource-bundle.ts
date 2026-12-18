@@ -215,20 +215,6 @@ export function captureResourceBundle(
           return { ...doc, textMd: promotedText };
         });
       }
-      const storyUi = entry.source.work.presentation?.storyUi;
-      if (storyUi) {
-        if (storyUi.guideMd !== undefined) {
-          storyUi.guideMd = independentTextMedia(store, storyUi.guideMd);
-          addBlobUrls(storyUi.guideMd);
-        }
-        if (storyUi.starterPins?.length) {
-          storyUi.starterPins = storyUi.starterPins.map((pin) => {
-            const promoted = independentTextMedia(store, pin);
-            addBlobUrls(promoted);
-            return promoted;
-          });
-        }
-      }
       if (entry.source.work.visuals?.guideMd !== undefined) {
         entry.source.work.visuals.guideMd = independentTextMedia(
           store,

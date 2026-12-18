@@ -1,5 +1,3 @@
-import { WORK_SURFACE_PALETTE_KEYS } from '#contracts';
-import { isStoryUiStyle, type StoryUiStyle } from '#story-ui/scan';
 import {
   defaultCreativePolicy,
   validateCreativePolicy,
@@ -23,7 +21,6 @@ import {
 import { RISU_ASSET_MAX } from './risu-limits.js';
 import {
   isBuiltinThemeId,
-  isSafeThemeColor,
   validateThemeColors,
   type BuiltinThemeId,
   type ThemeDefinition,
@@ -49,15 +46,6 @@ import {
   type WorkScriptOpeningSummary,
 } from './work-script-types.js';
 
-export { WORK_SURFACE_PALETTE_KEYS };
-
-export type WorkSurfacePaletteKey = (typeof WORK_SURFACE_PALETTE_KEYS)[number];
-export type WorkSurfacePalette = Partial<Record<WorkSurfacePaletteKey, string>>;
-export type WorkSurfaceTokens = {
-  light?: WorkSurfacePalette;
-  dark?: WorkSurfacePalette;
-  radius?: number;
-};
 export const NATIVE_PROSE_SURFACES = [
   'plain',
   'stationery',
@@ -220,13 +208,6 @@ export type NativeReaderPresentation = {
   stage?: NativeStageStyle;
   figure?: NativeFigureStyle;
 };
-export type NativeStoryUiPresentation = {
-  guideMd?: string;
-  baseStyle?: StoryUiStyle;
-  tokens?: WorkSurfaceTokens;
-  looks?: Record<string, WorkSurfaceTokens>;
-  starterPins?: string[];
-};
 export type NativeWorkCssPresentation = {
   readerCss?: string;
   viewCss?: string;
@@ -267,12 +248,10 @@ export type NativeWorkAudioDefinition = {
 };
 export type NativeWorkPresentation = {
   reader?: NativeReaderPresentation;
-  storyUi?: NativeStoryUiPresentation;
   css?: NativeWorkCssPresentation;
 };
 export type ReaderWorkPresentation = {
   reader?: NativeReaderPresentation;
-  storyUi?: Pick<NativeStoryUiPresentation, 'baseStyle' | 'tokens' | 'looks'>;
   css?: NativeWorkCssPresentation;
   visuals?: Pick<NativeVisualDefinition, 'defaultDensity' | 'variants'>;
   fonts?: NativeWorkFont[];
@@ -370,12 +349,6 @@ export const NATIVE_OPENING_CARD_MAX_GROUP = 80;
 export const NATIVE_OPENING_CARD_MAX_SUMMARY = 500;
 export const NATIVE_OPENING_CARD_MAX_TAGS = 8;
 export const NATIVE_OPENING_CARD_MAX_TAG_LENGTH = 40;
-export const WORK_SURFACE_RADIUS_MIN = 0;
-export const WORK_SURFACE_RADIUS_MAX = 32;
-export const NATIVE_WORK_STORY_UI_GUIDE_MAX_CHARS = 40_000;
-export const NATIVE_WORK_STORY_UI_MAX_LOOKS = 16;
-export const NATIVE_WORK_STARTER_PINS_MAX = 8;
-export const NATIVE_WORK_STARTER_PIN_MAX_CHARS = 100_000;
 export const NATIVE_VISUAL_GUIDE_MAX_CHARS = 12_000;
 export const NATIVE_VISUAL_MAX_VARIANTS = 32;
 export const NATIVE_VISUAL_MAX_PRESETS = 200;
@@ -403,7 +376,6 @@ const VISUAL_PRESET_MODE_SET = new Set<string>(NATIVE_VISUAL_PRESET_MODES);
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
 const SAFE_ROUTE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$/u;
 const LANGUAGE_TAG_PATTERN = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u;
-export const WORK_LOOK_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/u;
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function fail(reason: string): never {
@@ -569,43 +541,6 @@ export function validateNativeWorkPolicyInheritance(value: unknown): NativeWorkP
       if (typeof raw[key] !== 'boolean') fail('NATIVE_WORK_POLICY_INHERITANCE_VALUE');
       out[key] = raw[key];
     }
-  }
-  return out;
-}
-
-export function validateWorkSurfacePalette(value: unknown): WorkSurfacePalette {
-  const raw = plainObject(value, WORK_SURFACE_PALETTE_KEYS, 'NATIVE_WORK_PRESENTATION_PALETTE');
-  const out: WorkSurfacePalette = {};
-  for (const key of WORK_SURFACE_PALETTE_KEYS) {
-    const color = raw[key];
-    if (color === undefined) continue;
-    if (!isSafeThemeColor(color)) fail('NATIVE_WORK_PRESENTATION_COLOR');
-    out[key] = color.trim();
-  }
-  return out;
-}
-
-export function validateWorkSurfaceTokens(value: unknown): WorkSurfaceTokens {
-  const raw = plainObject(value, ['light', 'dark', 'radius'], 'NATIVE_WORK_PRESENTATION_TOKENS');
-  const out: WorkSurfaceTokens = {};
-  if (raw.light !== undefined) {
-    const light = validateWorkSurfacePalette(raw.light);
-    if (Object.keys(light).length > 0) out.light = light;
-  }
-  if (raw.dark !== undefined) {
-    const dark = validateWorkSurfacePalette(raw.dark);
-    if (Object.keys(dark).length > 0) out.dark = dark;
-  }
-  if (raw.radius !== undefined) {
-    if (
-      typeof raw.radius !== 'number' ||
-      !Number.isSafeInteger(raw.radius) ||
-      raw.radius < WORK_SURFACE_RADIUS_MIN ||
-      raw.radius > WORK_SURFACE_RADIUS_MAX
-    ) {
-      fail('NATIVE_WORK_PRESENTATION_RADIUS');
-    }
-    out.radius = raw.radius;
   }
   return out;
 }
@@ -1076,7 +1011,7 @@ export function validateNativeVisualDefinition(
 }
 
 export function validateNativeWorkPresentation(value: unknown): NativeWorkPresentation | undefined {
-  const raw = plainObject(value, ['reader', 'storyUi', 'css'], 'NATIVE_WORK_PRESENTATION_FIELDS');
+  const raw = plainObject(value, ['reader', 'css'], 'NATIVE_WORK_PRESENTATION_FIELDS');
   const out: NativeWorkPresentation = {};
   if (raw.reader !== undefined) {
     const reader = validateNativeReaderPresentation(raw.reader);
@@ -1106,91 +1041,7 @@ export function validateNativeWorkPresentation(value: unknown): NativeWorkPresen
     }
     if (Object.keys(css).length > 0) out.css = css;
   }
-  if (raw.storyUi !== undefined) {
-    const rawStoryUi = plainObject(
-      raw.storyUi,
-      ['guideMd', 'baseStyle', 'tokens', 'looks', 'starterPins'],
-      'NATIVE_WORK_PRESENTATION_STORY_UI_FIELDS'
-    );
-    const storyUi: NativeStoryUiPresentation = {};
-    if (rawStoryUi.guideMd !== undefined) {
-      if (
-        typeof rawStoryUi.guideMd !== 'string' ||
-        rawStoryUi.guideMd.length > NATIVE_WORK_STORY_UI_GUIDE_MAX_CHARS
-      ) {
-        fail('NATIVE_WORK_PRESENTATION_GUIDE_MD');
-      }
-      if (rawStoryUi.guideMd.trim().length > 0) {
-        storyUi.guideMd = rawStoryUi.guideMd;
-      }
-    }
-    if (rawStoryUi.baseStyle !== undefined) {
-      if (!isStoryUiStyle(rawStoryUi.baseStyle)) {
-        fail('NATIVE_WORK_PRESENTATION_BASE_STYLE');
-      }
-      storyUi.baseStyle = rawStoryUi.baseStyle;
-    }
-    if (rawStoryUi.tokens !== undefined) {
-      const tokens = validateWorkSurfaceTokens(rawStoryUi.tokens);
-      if (Object.keys(tokens).length > 0) storyUi.tokens = tokens;
-    }
-    if (rawStoryUi.looks !== undefined) {
-      const rawLooks = rawStoryUi.looks;
-      if (
-        !rawLooks ||
-        typeof rawLooks !== 'object' ||
-        Array.isArray(rawLooks) ||
-        ![Object.prototype, null].includes(Object.getPrototypeOf(rawLooks))
-      ) {
-        fail('NATIVE_WORK_PRESENTATION_LOOKS');
-      }
-      const keys = Reflect.ownKeys(rawLooks);
-      if (keys.length > NATIVE_WORK_STORY_UI_MAX_LOOKS) {
-        fail('NATIVE_WORK_PRESENTATION_LOOKS_LIMIT');
-      }
-      const looks: Record<string, WorkSurfaceTokens> = {};
-      for (const key of keys) {
-        if (
-          typeof key !== 'string' ||
-          FORBIDDEN_IDS.has(key) ||
-          !WORK_LOOK_NAME_PATTERN.test(key)
-        ) {
-          fail('NATIVE_WORK_PRESENTATION_LOOK_NAME');
-        }
-        const tokens = validateWorkSurfaceTokens((rawLooks as Record<string, unknown>)[key]);
-        if (Object.keys(tokens).length > 0) looks[key] = tokens;
-      }
-      if (Object.keys(looks).length > 0) storyUi.looks = looks;
-    }
-    if (rawStoryUi.starterPins !== undefined) {
-      if (
-        !Array.isArray(rawStoryUi.starterPins) ||
-        rawStoryUi.starterPins.length > NATIVE_WORK_STARTER_PINS_MAX
-      ) {
-        fail('NATIVE_WORK_PRESENTATION_STARTER_PINS');
-      }
-      const starterPins: string[] = [];
-      for (const item of rawStoryUi.starterPins) {
-        if (typeof item !== 'string') fail('NATIVE_WORK_PRESENTATION_STARTER_PIN');
-        const trimmed = item.trim();
-        if (
-          !trimmed ||
-          trimmed.length > NATIVE_WORK_STARTER_PIN_MAX_CHARS ||
-          !trimmed.startsWith('<a2ui>') ||
-          !trimmed.endsWith('</a2ui>') ||
-          trimmed.indexOf('</a2ui>') !== trimmed.length - '</a2ui>'.length
-        ) {
-          fail('NATIVE_WORK_PRESENTATION_STARTER_PIN');
-        }
-        starterPins.push(trimmed);
-      }
-      if (starterPins.length > 0) storyUi.starterPins = starterPins;
-    }
-    if (Object.keys(storyUi).length > 0) {
-      out.storyUi = storyUi;
-    }
-  }
-  return out.reader || out.storyUi || out.css ? out : undefined;
+  return out.reader || out.css ? out : undefined;
 }
 
 export function validateNativeWorkFonts(value: unknown): NativeWorkFont[] | undefined {
@@ -1446,16 +1297,6 @@ export function toReaderWorkPresentation(
     scriptEntities?: WorkScriptEntitySummary[];
   }
 ): ReaderWorkPresentation | undefined {
-  const storyUi: ReaderWorkPresentation['storyUi'] = {};
-  if (presentation?.storyUi?.baseStyle !== undefined) {
-    storyUi.baseStyle = presentation.storyUi.baseStyle;
-  }
-  if (presentation?.storyUi?.tokens !== undefined) {
-    storyUi.tokens = presentation.storyUi.tokens;
-  }
-  if (presentation?.storyUi?.looks && Object.keys(presentation.storyUi.looks).length > 0) {
-    storyUi.looks = presentation.storyUi.looks;
-  }
   const readerVisuals: ReaderWorkPresentation['visuals'] = {};
   if (visuals?.defaultDensity !== undefined) {
     readerVisuals.defaultDensity = visuals.defaultDensity;
@@ -1463,7 +1304,6 @@ export function toReaderWorkPresentation(
   if (visuals?.variants && visuals.variants.length > 0) {
     readerVisuals.variants = visuals.variants;
   }
-  const hasStoryUi = Object.keys(storyUi).length > 0;
   const hasReader = Boolean(presentation?.reader);
   const hasCss = Boolean(
     presentation?.css && (presentation.css.readerCss || presentation.css.viewCss)
@@ -1486,7 +1326,6 @@ export function toReaderWorkPresentation(
   const hasOpenings = Boolean(extras?.openings?.length);
   if (
     !hasReader &&
-    !hasStoryUi &&
     !hasCss &&
     !hasVisuals &&
     !hasFonts &&
@@ -1499,7 +1338,6 @@ export function toReaderWorkPresentation(
   }
   return {
     ...(hasReader ? { reader: presentation!.reader } : {}),
-    ...(hasStoryUi ? { storyUi } : {}),
     ...(hasCss ? { css: presentation!.css } : {}),
     ...(hasVisuals ? { visuals: readerVisuals } : {}),
     ...(hasFonts ? { fonts: extras!.fonts } : {}),
@@ -2111,11 +1949,7 @@ export function pruneNativeWorkEpistemicId(
 
 export function usesNativeWorkV7Fields(work: Pick<NativeWork, 'scripts' | 'views'>): boolean {
   if (work.scripts !== undefined && work.scripts.modules.length > 0) return true;
-  if (
-    work.views?.some(
-      (view) => view.placement === 'dock' || view.dock !== undefined || view.renderMode === 'script'
-    )
-  ) {
+  if (work.views?.some((view) => view.placement === 'dock' || view.dock !== undefined)) {
     return true;
   }
   return false;

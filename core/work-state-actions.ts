@@ -605,9 +605,10 @@ export function reduceWorkStateMutations(params: {
 }
 
 /**
- * Parses declarative Custom View action attributes (`data-ui-action` JSON or concise shorthand
- * attributes like `data-ui-toggle-state`, `data-ui-set-state`, `data-ui-roll-dice`, `data-ui-bgm`, `data-ui-sfx`)
- * into a structured list of `WorkClientUiAction`s.
+ * Parses the minimal 0ms Shadow DOM client UI wiring attributes (`data-ui-script`,
+ * `data-ui-sfx`, `data-ui-tab`, `data-ui-open-modal`/`close-modal`,
+ * `data-ui-open-dock`/`close-dock`/`toggle-dock`) into structured `WorkClientUiAction`s.
+ * All stateful/game mutations go through `data-ui-script` -> `onAction(ctx)`.
  */
 export function parseDeclarativeElementActions(
   rawInput: Readonly<Record<string, string | undefined>>
@@ -627,119 +628,8 @@ export function parseDeclarativeElementActions(
   }
   const actions: WorkClientUiAction[] = [];
 
-  if (dataset.uiAction?.trim()) {
-    try {
-      const parsed = JSON.parse(dataset.uiAction) as unknown;
-      if (Array.isArray(parsed)) {
-        for (const item of parsed.slice(0, WORK_STATE_MAX_MUTATIONS_PER_BATCH)) {
-          if (
-            item &&
-            typeof item === 'object' &&
-            typeof (item as { type?: unknown }).type === 'string'
-          ) {
-            actions.push(item as WorkClientUiAction);
-          }
-        }
-      } else if (
-        parsed &&
-        typeof parsed === 'object' &&
-        typeof (parsed as { type?: unknown }).type === 'string'
-      ) {
-        if (
-          (parsed as { type: string }).type === 'batch' &&
-          Array.isArray((parsed as { actions?: unknown }).actions)
-        ) {
-          actions.push(
-            ...(parsed as { actions: WorkClientUiAction[] }).actions.slice(
-              0,
-              WORK_STATE_MAX_MUTATIONS_PER_BATCH
-            )
-          );
-        } else {
-          actions.push(parsed as WorkClientUiAction);
-        }
-      }
-    } catch {}
-  }
-
-  if (dataset.uiSetState?.trim()) {
-    const idx = dataset.uiSetState.indexOf(':');
-    if (idx > 0) {
-      const key = dataset.uiSetState.slice(0, idx).trim();
-      const rawVal = dataset.uiSetState.slice(idx + 1).trim();
-      let value: Json = rawVal;
-      if (rawVal === 'true') value = true;
-      else if (rawVal === 'false') value = false;
-      else if (rawVal === 'null') value = null;
-      else if (/^[+-]?\d+(?:\.\d+)?$/u.test(rawVal)) value = Number(rawVal);
-      actions.push({ type: 'setState', key, value });
-    }
-  }
-  if (dataset.uiToggleState?.trim()) {
-    actions.push({ type: 'toggleState', key: dataset.uiToggleState.trim() });
-  }
-  if (dataset.uiAppendState?.trim()) {
-    const idx = dataset.uiAppendState.indexOf(':');
-    if (idx > 0) {
-      const key = dataset.uiAppendState.slice(0, idx).trim();
-      const rawVal = dataset.uiAppendState.slice(idx + 1).trim();
-      let item: Json = rawVal;
-      if (rawVal === 'true') item = true;
-      else if (rawVal === 'false') item = false;
-      else if (rawVal === 'null') item = null;
-      else if (/^[+-]?\d+(?:\.\d+)?$/u.test(rawVal)) item = Number(rawVal);
-      else if (
-        (rawVal.startsWith('{') && rawVal.endsWith('}')) ||
-        (rawVal.startsWith('[') && rawVal.endsWith(']'))
-      ) {
-        try {
-          const parsed = JSON.parse(rawVal) as unknown;
-          if (isJsonVal(parsed)) item = parsed;
-        } catch {}
-      }
-      actions.push({ type: 'appendState', key, item });
-    }
-  }
-  if (dataset.uiIncState?.trim()) {
-    const [rawKey, rawDelta] = dataset.uiIncState.split(':');
-    const key = rawKey?.trim();
-    const delta = rawDelta !== undefined ? Number(rawDelta) : 1;
-    if (key && Number.isFinite(delta)) {
-      actions.push({ type: 'incrementState', key, delta });
-    }
-  }
-  if (dataset.uiSetControl?.trim()) {
-    const idx = dataset.uiSetControl.indexOf(':');
-    if (idx > 0) {
-      const fieldId = dataset.uiSetControl.slice(0, idx).trim();
-      const value = dataset.uiSetControl.slice(idx + 1).trim();
-      actions.push({ type: 'setControl', fieldId, value });
-    }
-  }
-  if (dataset.uiToggleControl?.trim()) {
-    actions.push({ type: 'toggleControl', fieldId: dataset.uiToggleControl.trim() });
-  }
-  if (dataset.uiRollDice?.trim()) {
-    const [rawKey, rawNotation = '1d20'] = dataset.uiRollDice.split(':');
-    const key = rawKey?.trim();
-    const m = /^(\d+)?d(\d+)([+-]\d+)?$/iu.exec(rawNotation.trim());
-    if (key && m) {
-      actions.push({
-        type: 'rollDice',
-        key,
-        count: m[1] ? Number(m[1]) : 1,
-        sides: Number(m[2]),
-        modifier: m[3] ? Number(m[3]) : 0,
-      });
-    }
-  }
   if (dataset.uiSfx?.trim()) {
     actions.push({ type: 'playSfx', track: dataset.uiSfx.trim() });
-  }
-  if (dataset.uiBgm !== undefined) {
-    const trimmed = dataset.uiBgm.trim();
-    const track = !trimmed || trimmed === 'stop' || trimmed === 'none' ? null : trimmed;
-    actions.push({ type: 'playBgm', track, persist: true });
   }
   if (dataset.uiOpenModal?.trim()) {
     actions.push({ type: 'openModal', modalId: dataset.uiOpenModal.trim() });
@@ -761,51 +651,6 @@ export function parseDeclarativeElementActions(
         tabId,
       });
     }
-  }
-  if (dataset.uiOpenPanel?.trim()) {
-    const p = dataset.uiOpenPanel.trim();
-    if (p === 'directing' || p === 'controls' || p === 'narrative') {
-      actions.push({ type: 'openPanel', panel: p });
-    }
-  }
-  if (dataset.uiPrefill?.trim()) {
-    const mode = dataset.uiPrefillMode === 'replace' ? 'replace' : 'insert';
-    actions.push({ type: 'prefillComposer', text: dataset.uiPrefill, mode });
-  }
-  if (dataset.uiSelectOpening !== undefined) {
-    const raw = dataset.uiSelectOpening.trim();
-    const openingId = !raw || raw === 'null' || raw === 'none' || raw === 'reset' ? null : raw;
-    actions.push({ type: 'selectOpening', openingId });
-  }
-  if (dataset.uiResetOpening !== undefined) {
-    actions.push({ type: 'selectOpening', openingId: null });
-  }
-  if (dataset.uiRandomOpening !== undefined) {
-    const raw = dataset.uiRandomOpening.trim();
-    let language: string | undefined;
-    let group: string | undefined;
-    if (raw.startsWith('{') && raw.endsWith('}')) {
-      try {
-        const parsed = JSON.parse(raw) as { language?: unknown; group?: unknown };
-        if (typeof parsed.language === 'string' && parsed.language.trim()) {
-          language = parsed.language.trim();
-        }
-        if (typeof parsed.group === 'string' && parsed.group.trim()) {
-          group = parsed.group.trim();
-        }
-      } catch {}
-    } else if (raw.startsWith('group:')) {
-      const g = raw.slice(6).trim();
-      if (g) group = g;
-    } else if (raw) {
-      language = raw;
-    }
-    actions.push({
-      type: 'randomOpening',
-      ...(language ? { language } : {}),
-      ...(group ? { group } : {}),
-      excludeCurrent: true,
-    });
   }
   if (dataset.uiOpenDock?.trim()) {
     actions.push({ type: 'openDock', tag: dataset.uiOpenDock.trim() });

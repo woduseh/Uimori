@@ -303,7 +303,6 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
           value: {
             tag: 'quest-card',
             title: '임무 카드',
-            htmlTemplate: '<section class="quest"><h4>{{title}}</h4><slot></slot></section>',
             css: '.quest { padding: 12px; border: 1px solid var(--border); }',
             props: [{ name: 'title', type: 'string' }],
             slots: [{ name: 'default', translatable: true }],
@@ -446,7 +445,6 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
             {
               tag: 'status-chip',
               title: '상태 칩',
-              htmlTemplate: '<span class="chip">{{label}}: <strong><slot></slot></strong></span>',
               css: '.chip { display: inline-flex; gap: 4px; }',
               props: [{ name: 'label', type: 'string' }],
               slots: [{ name: 'default', translatable: true }],

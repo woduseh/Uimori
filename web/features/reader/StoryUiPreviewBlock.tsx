@@ -1,7 +1,7 @@
 import { readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import type { StoryUiStyleSetting, WorkStoryUiStyleInput } from '#story-ui/scan';
+import type { StoryUiStyleSetting } from '#story-ui/scan';
 import { callEndpoint } from '../../lib/api.js';
 import { StoryUi } from './LazyStoryUi.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -11,7 +11,6 @@ import { useStoryUiSegments } from './story-ui-parser.js';
 export function StoryUiPreviewBlock({
   text,
   style,
-  workStoryUi,
   disableVariableSync,
   allowRegex,
   allowedImageUrls,
@@ -22,7 +21,6 @@ export function StoryUiPreviewBlock({
 }: {
   text: string;
   style?: StoryUiStyleSetting;
-  workStoryUi?: WorkStoryUiStyleInput;
   disableVariableSync?: boolean;
   allowRegex?: boolean;
   allowedImageUrls?: readonly string[];
@@ -65,7 +63,6 @@ export function StoryUiPreviewBlock({
     <StoryUi
       segment={part}
       style={style}
-      workStoryUi={workStoryUi}
       disableVariableSync={disableVariableSync}
       allowRegex={allowRegex}
       allowedImageUrls={allowedImageUrls}

@@ -48,15 +48,22 @@ async function openWorkNewStory(page: Page, title: string) {
   return form;
 }
 
-async function ensureStoryUiSwitchOn(form: ReturnType<Page['locator']>) {
-  const storyUiHint = form.getByTestId('new-story-work-story-ui');
-  if (await storyUiHint.isVisible().catch(() => false)) {
-    const toggle = storyUiHint.getByRole('switch', { name: '이야기 UI' });
-    if (!(await toggle.isChecked())) {
-      await toggle.click();
-      await expect(toggle).toBeChecked();
-    }
+async function setGlobalStoryUiDefault(request: APIRequestContext, enabled: boolean) {
+  const current = await apiJson<Record<string, unknown> & { revision: number; storyUi: boolean }>(
+    request,
+    'GET',
+    '/api/chat-generation-defaults'
+  );
+  const previous = current.storyUi;
+  if (previous !== enabled) {
+    const { revision, ...fields } = current;
+    await apiJson(request, 'PUT', '/api/chat-generation-defaults', {
+      ...fields,
+      expectedRevision: revision,
+      storyUi: enabled,
+    });
   }
+  return previous;
 }
 
 async function sendPromptAndWait(page: Page, request: APIRequestContext, prompt: string) {
@@ -87,14 +94,6 @@ test('PR 4: uimori.prefillComposer draft protection, uimori.openPanel, unsupport
   const suffix = Date.now();
   const workTitle = `안전 인터랙티브 테스트 ${suffix}`;
   const noControlsTitle = `컨트롤 없음 테스트 ${suffix}`;
-
-  const starterPin = `<a2ui>
-$/_uimori/pin = "starter"
-root = Frame(Column([
-  Text("시작 보드 안내", variant="title"),
-  Button(Text("시작 초안 버튼"), action=Event("uimori.prefillComposer", {text: "시작 보드에서는 실행되지 않아야 함"}))
-]), "시작 현황", subtitle="읽기 전용", kind="system")
-</a2ui>`;
 
   const openingText = `별관 2층 창가 너머로 저녁 노을이 번지고 있었다.
 
@@ -145,12 +144,6 @@ root = Frame(Column([
     },
   ];
   work.openings = [{ id: 'ep-1', title: '별관의 저녁', textMd: openingText }];
-  work.presentation = {
-    storyUi: {
-      guideMd: '필요한 경우에만 정적 호스트 액션을 제안한다.',
-      starterPins: [starterPin],
-    },
-  };
 
   const createdWork = await apiJson<Content>(request, 'POST', '/api/content', {
     format: NATIVE_WORK_FORMAT,
@@ -170,9 +163,6 @@ root = Frame(Column([
       textMd: `조용한 복도였다.\n\n<a2ui>\nroot = Frame(Column([\n  Button(Text("없는 작품 탭 요청"), action=Event("uimori.openPanel", {panel: "work"}))\n]), "안내", kind="panel")\n</a2ui>`,
     },
   ];
-  noControlsWork.presentation = {
-    storyUi: { guideMd: '간단 가이드' },
-  };
   await apiJson<Content>(request, 'POST', '/api/content', {
     format: NATIVE_WORK_FORMAT,
     kind: 'bot',
@@ -198,211 +188,216 @@ root = Frame(Column([
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   await page.goto('/');
 
-  // Create chat with Story UI enabled
-  const form = await openWorkNewStory(page, workTitle);
-  await ensureStoryUiSwitchOn(form);
-  const createChatRes = page.waitForResponse(
-    (r) => /\/api\/chats$/.test(r.url()) && r.request().method() === 'POST'
-  );
-  await form.getByRole('button', { name: '채팅 만들기' }).click();
-  const chatCreated = (await (await createChatRes).json()) as { id: string };
-  expect(chatCreated.id).toBeTruthy();
+  // Create chat with Story UI enabled via generation defaults
+  const prevStoryUiDefault = await setGlobalStoryUiDefault(request, true);
+  try {
+    const form = await openWorkNewStory(page, workTitle);
+    const createChatRes = page.waitForResponse(
+      (r) => /\/api\/chats$/.test(r.url()) && r.request().method() === 'POST'
+    );
+    await form.getByRole('button', { name: '채팅 만들기' }).click();
+    const chatCreated = (await (await createChatRes).json()) as { id: string };
+    expect(chatCreated.id).toBeTruthy();
 
-  const firstScene = page.getByTestId('source').first();
-  await expect(firstScene).toBeVisible();
-  const composer = page.getByLabel('다음 장면 요청');
-  await expect(composer).toBeVisible();
-  await expect(composer).toHaveValue('');
+    const firstScene = page.getByTestId('source').first();
+    await expect(firstScene).toBeVisible();
+    const composer = page.getByLabel('다음 장면 요청');
+    await expect(composer).toBeVisible();
+    await expect(composer).toHaveValue('');
 
-  // 1. uimori.prefillComposer on EMPTY composer -> fills & focuses immediately, ZERO auto-send, ZERO paid calls!
-  await firstScene.getByRole('button', { name: '창문 밖 살피기' }).click();
-  await expect(composer).toHaveValue('창문 커튼을 살짝 젖혀 골목 아래를 내려다본다.');
-  await expect(composer).toBeFocused();
-  await expect(firstScene.getByTestId('story-ui-host-notice')).toContainText(
-    '입력창에 초안을 채웠어요'
-  );
-  await expect(firstScene.getByRole('button', { name: '보내기', exact: true })).toHaveCount(0);
-  expect(paidRequests).toEqual([]);
+    // 1. uimori.prefillComposer on EMPTY composer -> fills & focuses immediately, ZERO auto-send, ZERO paid calls!
+    await firstScene.getByRole('button', { name: '창문 밖 살피기' }).click();
+    await expect(composer).toHaveValue('창문 커튼을 살짝 젖혀 골목 아래를 내려다본다.');
+    await expect(composer).toBeFocused();
+    await expect(firstScene.getByTestId('story-ui-host-notice')).toContainText(
+      '입력창에 초안을 채웠어요'
+    );
+    await expect(firstScene.getByRole('button', { name: '보내기', exact: true })).toHaveCount(0);
+    expect(paidRequests).toEqual([]);
 
-  // 2. uimori.prefillComposer on NON-EMPTY composer -> draft protection (NEVER silent overwrite!)
-  await composer.fill('기존 초안 문장.');
-  await firstScene.getByRole('button', { name: '창문 밖 살피기' }).click();
-  const prefillPrompt = firstScene.getByTestId('story-ui-prefill-prompt');
-  await expect(prefillPrompt).toBeVisible();
-  await expect(composer).toHaveValue('기존 초안 문장.');
+    // 2. uimori.prefillComposer on NON-EMPTY composer -> draft protection (NEVER silent overwrite!)
+    await composer.fill('기존 초안 문장.');
+    await firstScene.getByRole('button', { name: '창문 밖 살피기' }).click();
+    const prefillPrompt = firstScene.getByTestId('story-ui-prefill-prompt');
+    await expect(prefillPrompt).toBeVisible();
+    await expect(composer).toHaveValue('기존 초안 문장.');
 
-  // 2a. Cancel preserves draft untouched
-  await prefillPrompt.getByTestId('story-ui-prefill-cancel').click();
-  await expect(prefillPrompt).toBeHidden();
-  await expect(composer).toHaveValue('기존 초안 문장.');
+    // 2a. Cancel preserves draft untouched
+    await prefillPrompt.getByTestId('story-ui-prefill-cancel').click();
+    await expect(prefillPrompt).toBeHidden();
+    await expect(composer).toHaveValue('기존 초안 문장.');
 
-  // 2b. Insert appends after existing draft with blank line separator
-  await firstScene.getByRole('button', { name: '창문 밖 살피기' }).click();
-  await expect(prefillPrompt).toBeVisible();
-  await prefillPrompt.getByTestId('story-ui-prefill-insert').click();
-  await expect(prefillPrompt).toBeHidden();
-  await expect(composer).toHaveValue(
-    '기존 초안 문장.\n\n창문 커튼을 살짝 젖혀 골목 아래를 내려다본다.'
-  );
+    // 2b. Insert appends after existing draft with blank line separator
+    await firstScene.getByRole('button', { name: '창문 밖 살피기' }).click();
+    await expect(prefillPrompt).toBeVisible();
+    await prefillPrompt.getByTestId('story-ui-prefill-insert').click();
+    await expect(prefillPrompt).toBeHidden();
+    await expect(composer).toHaveValue(
+      '기존 초안 문장.\n\n창문 커튼을 살짝 젖혀 골목 아래를 내려다본다.'
+    );
 
-  // 2c. Replace overwrites draft only after explicit confirmation
-  await firstScene.getByRole('button', { name: '창문 밖 살피기' }).click();
-  await expect(prefillPrompt).toBeVisible();
-  await prefillPrompt.getByTestId('story-ui-prefill-replace').click();
-  await expect(prefillPrompt).toBeHidden();
-  await expect(composer).toHaveValue('창문 커튼을 살짝 젖혀 골목 아래를 내려다본다.');
-  await composer.fill('');
+    // 2c. Replace overwrites draft only after explicit confirmation
+    await firstScene.getByRole('button', { name: '창문 밖 살피기' }).click();
+    await expect(prefillPrompt).toBeVisible();
+    await prefillPrompt.getByTestId('story-ui-prefill-replace').click();
+    await expect(prefillPrompt).toBeHidden();
+    await expect(composer).toHaveValue('창문 커튼을 살짝 젖혀 골목 아래를 내려다본다.');
+    await composer.fill('');
 
-  // 3. uimori.openPanel opens DirectingPanel directly on requested tab (work / notes / pinned)
-  const panel = page.getByTestId('directing-panel');
-  await firstScene.getByRole('button', { name: '작품 설정 열기' }).click();
-  await expect(panel).toBeVisible();
-  await expect(panel.getByRole('tab', { name: '작품', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true'
-  );
+    // 3. uimori.openPanel opens DirectingPanel directly on requested tab (work / notes / pinned)
+    const panel = page.getByTestId('directing-panel');
+    await firstScene.getByRole('button', { name: '작품 설정 열기' }).click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('tab', { name: '작품', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
 
-  await firstScene.getByRole('button', { name: '작가 노트 열기' }).click();
-  await expect(panel.getByRole('tab', { name: '작가 노트', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true'
-  );
+    await firstScene.getByRole('button', { name: '작가 노트 열기' }).click();
+    await expect(panel.getByRole('tab', { name: '작가 노트', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
 
-  await firstScene.getByRole('button', { name: '현황판 열기' }).click();
-  await expect(panel.getByRole('tab', { name: /현황판/ })).toHaveAttribute('aria-selected', 'true');
+    await firstScene.getByRole('button', { name: '현황판 열기' }).click();
+    await expect(panel.getByRole('tab', { name: /현황판/ })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
 
-  // 4. Unsupported uimori.* & dynamic binding rejected cleanly with ZERO paid action bar or network call
-  await firstScene.getByRole('button', { name: '미지원 호스트 동작' }).click();
-  await expect(firstScene.getByTestId('story-ui-host-notice')).toContainText(
-    '지원하지 않는 화면 동작이에요.'
-  );
-  await expect(firstScene.getByRole('button', { name: '보내기', exact: true })).toHaveCount(0);
+    // 4. Unsupported uimori.* & dynamic binding rejected cleanly with ZERO paid action bar or network call
+    await firstScene.getByRole('button', { name: '미지원 호스트 동작' }).click();
+    await expect(firstScene.getByTestId('story-ui-host-notice')).toContainText(
+      '지원하지 않는 화면 동작이에요.'
+    );
+    await expect(firstScene.getByRole('button', { name: '보내기', exact: true })).toHaveCount(0);
 
-  await firstScene.getByRole('button', { name: '동적 바인딩 차단' }).click();
-  await expect(firstScene.getByTestId('story-ui-host-notice')).toContainText(
-    '지원하지 않는 화면 동작이에요.'
-  );
-  expect(paidRequests).toEqual([]);
+    await firstScene.getByRole('button', { name: '동적 바인딩 차단' }).click();
+    await expect(firstScene.getByTestId('story-ui-host-notice')).toContainText(
+      '지원하지 않는 화면 동작이에요.'
+    );
+    expect(paidRequests).toEqual([]);
 
-  // 5. Starter pin inside DirectingPanel remains strictly read-only for uimori.prefillComposer too
-  await panel.getByRole('tab', { name: '시작 현황' }).click();
-  await panel.getByRole('button', { name: '시작 초안 버튼' }).click();
-  await expect(panel.getByTestId('story-ui-host-notice')).toContainText(
-    '시작 현황판은 읽기 전용이에요.'
-  );
-  await expect(composer).toHaveValue('');
+    // 5. Collapsed Top Pin Dock: dock "탐사 현황" (dynamic @path subtitle "별관 2층 · 저녁"), reload persistence, click-to-open slot, mobile responsiveness & Story UI OFF hiding
+    await panel.getByRole('tab', { name: '탐사 현황' }).click();
+    const dockToggle = panel.getByTestId('pin-dock-toggle');
+    await expect(dockToggle).toContainText('상단에 축약 고정');
+    await dockToggle.click();
+    await expect(dockToggle).toContainText('상단 고정 해제');
 
-  // 6. Collapsed Top Pin Dock: dock "탐사 현황" (dynamic @path subtitle "별관 2층 · 저녁"), reload persistence, click-to-open slot, mobile responsiveness & Story UI OFF hiding
-  await panel.getByRole('tab', { name: '탐사 현황' }).click();
-  const dockToggle = panel.getByTestId('pin-dock-toggle');
-  await expect(dockToggle).toContainText('상단에 축약 고정');
-  await dockToggle.click();
-  await expect(dockToggle).toContainText('상단 고정 해제');
+    // Switch panel to another slot & close panel so we can prove dock click jumps straight back to "status"!
+    await panel.getByRole('tab', { name: '단서 수첩' }).click();
+    await panel.getByRole('button', { name: '디렉팅 보드 닫기' }).click();
+    await expect(panel).toBeHidden();
 
-  // Switch panel to another slot & close panel so we can prove dock click jumps straight back to "status"!
-  await panel.getByRole('tab', { name: '단서 수첩' }).click();
-  await panel.getByRole('button', { name: '디렉팅 보드 닫기' }).click();
-  await expect(panel).toBeHidden();
+    const dock = page.getByTestId('pinned-board-dock');
+    await expect(dock).toBeVisible();
+    await expect(dock).toContainText('탐사 현황');
+    await expect(dock).toContainText('별관 2층 · 저녁');
 
-  const dock = page.getByTestId('pinned-board-dock');
-  await expect(dock).toBeVisible();
-  await expect(dock).toContainText('탐사 현황');
-  await expect(dock).toContainText('별관 2층 · 저녁');
+    // Persist across full page reload (localStorage per chat)
+    await page.reload();
+    await expect(page.getByTestId('pinned-board-dock')).toBeVisible();
+    await expect(page.getByTestId('pinned-board-dock')).toContainText('탐사 현황');
+    await expect(page.getByTestId('pinned-board-dock')).toContainText('별관 2층 · 저녁');
 
-  // Persist across full page reload (localStorage per chat)
-  await page.reload();
-  await expect(page.getByTestId('pinned-board-dock')).toBeVisible();
-  await expect(page.getByTestId('pinned-board-dock')).toContainText('탐사 현황');
-  await expect(page.getByTestId('pinned-board-dock')).toContainText('별관 2층 · 저녁');
+    // Clicking the top dock opens DirectingPanel('pinned', 'status')
+    await page.getByTestId('pinned-board-dock-trigger').click();
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('tab', { name: /현황판/ })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    await expect(panel.getByRole('tab', { name: '탐사 현황' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    await panel.getByRole('button', { name: '디렉팅 보드 닫기' }).click();
 
-  // Clicking the top dock opens DirectingPanel('pinned', 'status')
-  await page.getByTestId('pinned-board-dock-trigger').click();
-  await expect(panel).toBeVisible();
-  await expect(panel.getByRole('tab', { name: /현황판/ })).toHaveAttribute('aria-selected', 'true');
-  await expect(panel.getByRole('tab', { name: '탐사 현황' })).toHaveAttribute(
-    'aria-selected',
-    'true'
-  );
-  await panel.getByRole('button', { name: '디렉팅 보드 닫기' }).click();
+    // Mobile viewport layout check (375x844) — dock visible, crisp 1-line, zero horizontal overflow
+    await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+    await expect(page.getByTestId('pinned-board-dock')).toBeVisible();
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+    );
+    expect(mobileOverflow).toBe(false);
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
 
-  // Mobile viewport layout check (375x844) — dock visible, crisp 1-line, zero horizontal overflow
-  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
-  await expect(page.getByTestId('pinned-board-dock')).toBeVisible();
-  const mobileOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
-  );
-  expect(mobileOverflow).toBe(false);
-  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+    // Verify dock preference NEVER leaks into prompt preview
+    const preview = await apiJson<Record<string, unknown>>(
+      request,
+      'POST',
+      `/api/chats/${chatCreated.id}/request-preview`,
+      { request: '창밖을 바라본다.' }
+    );
+    expect(JSON.stringify(preview)).not.toContain('pinned-board-dock');
+    expect(JSON.stringify(preview)).not.toContain('dockedPinSlot');
 
-  // Verify dock preference NEVER leaks into prompt preview
-  const preview = await apiJson<Record<string, unknown>>(
-    request,
-    'POST',
-    `/api/chats/${chatCreated.id}/request-preview`,
-    { request: '창밖을 바라본다.' }
-  );
-  expect(JSON.stringify(preview)).not.toContain('pinned-board-dock');
-  expect(JSON.stringify(preview)).not.toContain('dockedPinSlot');
+    // Turn Story UI OFF -> dock hides AND host action buttons become strictly read-only
+    const chatBeforeOff = await apiJson<{
+      chat: { id: string; settingsRevision: number; settings: Record<string, unknown> };
+    }>(request, 'GET', `/api/chats/${chatCreated.id}`);
+    await apiJson(request, 'PATCH', `/api/chats/${chatCreated.id}/settings`, {
+      ...chatBeforeOff.chat.settings,
+      expectedSettingsRevision: chatBeforeOff.chat.settingsRevision,
+      storyUi: false,
+    });
+    await expect(page.getByTestId('pinned-board-dock')).toBeHidden();
+    await page
+      .getByTestId('source')
+      .first()
+      .getByRole('button', { name: '창문 밖 살피기' })
+      .click();
+    await expect(
+      page.getByTestId('source').first().getByTestId('story-ui-host-notice')
+    ).toContainText('이 채팅에서 이야기 UI가 꺼져 있어요.');
+    await expect(composer).toHaveValue('');
 
-  // Turn Story UI OFF -> dock hides AND host action buttons become strictly read-only
-  const chatBeforeOff = await apiJson<{
-    chat: { id: string; settingsRevision: number; settings: Record<string, unknown> };
-  }>(request, 'GET', `/api/chats/${chatCreated.id}`);
-  await apiJson(request, 'PATCH', `/api/chats/${chatCreated.id}/settings`, {
-    ...chatBeforeOff.chat.settings,
-    expectedSettingsRevision: chatBeforeOff.chat.settingsRevision,
-    storyUi: false,
-  });
-  await expect(page.getByTestId('pinned-board-dock')).toBeHidden();
-  await page.getByTestId('source').first().getByRole('button', { name: '창문 밖 살피기' }).click();
-  await expect(
-    page.getByTestId('source').first().getByTestId('story-ui-host-notice')
-  ).toContainText('이 채팅에서 이야기 UI가 꺼져 있어요.');
-  await expect(composer).toHaveValue('');
+    // Turn Story UI back ON -> dock returns, then close button undocks cleanly
+    const chatBeforeOn = await apiJson<{
+      chat: { id: string; settingsRevision: number; settings: Record<string, unknown> };
+    }>(request, 'GET', `/api/chats/${chatCreated.id}`);
+    await apiJson(request, 'PATCH', `/api/chats/${chatCreated.id}/settings`, {
+      ...chatBeforeOn.chat.settings,
+      expectedSettingsRevision: chatBeforeOn.chat.settingsRevision,
+      storyUi: true,
+    });
+    await expect(page.getByTestId('pinned-board-dock')).toBeVisible();
+    await page.getByTestId('pinned-board-dock-close').click();
+    await expect(page.getByTestId('pinned-board-dock')).toBeHidden();
 
-  // Turn Story UI back ON -> dock returns, then close button undocks cleanly
-  const chatBeforeOn = await apiJson<{
-    chat: { id: string; settingsRevision: number; settings: Record<string, unknown> };
-  }>(request, 'GET', `/api/chats/${chatCreated.id}`);
-  await apiJson(request, 'PATCH', `/api/chats/${chatCreated.id}/settings`, {
-    ...chatBeforeOn.chat.settings,
-    expectedSettingsRevision: chatBeforeOn.chat.settingsRevision,
-    storyUi: true,
-  });
-  await expect(page.getByTestId('pinned-board-dock')).toBeVisible();
-  await page.getByTestId('pinned-board-dock-close').click();
-  await expect(page.getByTestId('pinned-board-dock')).toBeHidden();
+    // 7. Generate Scene 2 (using local fixture provider) -> Scene 1 becomes past scene & strictly read-only!
+    expect(paidRequests).toEqual([]);
+    allowRunRequests = true;
+    await sendPromptAndWait(page, request, '다음 장면으로 진행한다.');
+    allowRunRequests = false;
+    expect(await page.getByTestId('source').count()).toBeGreaterThanOrEqual(2);
+    await expect(composer).toHaveValue('');
 
-  // 7. Generate Scene 2 (using local fixture provider) -> Scene 1 becomes past scene & strictly read-only!
-  expect(paidRequests).toEqual([]);
-  allowRunRequests = true;
-  await sendPromptAndWait(page, request, '다음 장면으로 진행한다.');
-  allowRunRequests = false;
-  expect(await page.getByTestId('source').count()).toBeGreaterThanOrEqual(2);
-  await expect(composer).toHaveValue('');
+    const pastScene = page.getByTestId('source').first();
+    await pastScene.getByRole('button', { name: '창문 밖 살피기' }).click();
+    await expect(pastScene.getByTestId('story-ui-host-notice')).toContainText(
+      '이 장면에서 분기한 뒤 선택할 수 있어요.'
+    );
+    await expect(composer).toHaveValue('');
+    expect(paidRequests).toEqual([]);
 
-  const pastScene = page.getByTestId('source').first();
-  await pastScene.getByRole('button', { name: '창문 밖 살피기' }).click();
-  await expect(pastScene.getByTestId('story-ui-host-notice')).toContainText(
-    '이 장면에서 분기한 뒤 선택할 수 있어요.'
-  );
-  await expect(composer).toHaveValue('');
-  expect(paidRequests).toEqual([]);
-
-  // 8. Work without controls: Event("uimori.openPanel", { panel: "work" }) shows clean notice without crashing
-  const ncForm = await openWorkNewStory(page, noControlsTitle);
-  await ensureStoryUiSwitchOn(ncForm);
-  const ncCreate = page.waitForResponse(
-    (r) => /\/api\/chats$/.test(r.url()) && r.request().method() === 'POST'
-  );
-  await ncForm.getByRole('button', { name: '채팅 만들기' }).click();
-  await ncCreate;
-  const ncScene = page.getByTestId('source').first();
-  await expect(ncScene).toBeVisible();
-  await ncScene.getByRole('button', { name: '없는 작품 탭 요청' }).click();
-  await expect(ncScene.getByTestId('story-ui-host-notice')).toContainText(
-    '이 작품에는 조절할 작품 설정이 없어요.'
-  );
-  expect(paidRequests).toEqual([]);
-  expect(createdWork.id).toBeTruthy();
+    // 7. Work without controls: Event("uimori.openPanel", { panel: "work" }) shows clean notice without crashing
+    const ncForm = await openWorkNewStory(page, noControlsTitle);
+    const ncCreate = page.waitForResponse(
+      (r) => /\/api\/chats$/.test(r.url()) && r.request().method() === 'POST'
+    );
+    await ncForm.getByRole('button', { name: '채팅 만들기' }).click();
+    await ncCreate;
+    const ncScene = page.getByTestId('source').first();
+    await expect(ncScene).toBeVisible();
+    await ncScene.getByRole('button', { name: '없는 작품 탭 요청' }).click();
+    await expect(ncScene.getByTestId('story-ui-host-notice')).toContainText(
+      '이 작품에는 조절할 작품 설정이 없어요.'
+    );
+    expect(paidRequests).toEqual([]);
+    expect(createdWork.id).toBeTruthy();
+  } finally {
+    await setGlobalStoryUiDefault(request, prevStoryUiDefault);
+  }
 });

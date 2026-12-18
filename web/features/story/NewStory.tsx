@@ -4,7 +4,6 @@ import { UiError } from '../../lib/ui-error.js';
 
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { ToggleRow } from '../../ui/ToggleRow.js';
 import { OpeningGallery } from '../library/OpeningGallery.js';
 import { useEffect, useRef, useState } from 'react';
 import { resolveDefaultNativeOpeningId } from '../../../core/native-work.js';
@@ -28,7 +27,6 @@ import {
   readerEndpoints,
   type NativeStartInput,
 } from '#contracts';
-import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { refValue } from '../library/content-ref.js';
@@ -169,11 +167,6 @@ export function NewStory({
       ? refValue(initialBot)
       : null
   );
-  const [storyUiChoice, setStoryUiChoice] = useState<boolean | null>(null);
-  const generationDefaultsQuery = useQuery<ChatGenerationDefaults>({
-    queryKey: queryKeys.chatGenerationDefaults,
-    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
-  });
   const createAction = useAction({
     onError: () => setConfigure(true),
   });
@@ -344,19 +337,6 @@ export function NewStory({
           ? defaultWorkValues(controls)
           : normalizeWorkValues(controls, workValues)
         : undefined;
-      const workHasStoryUi = Boolean(
-        selectedBot.work.presentation?.storyUi?.guideMd?.trim() ||
-          selectedBot.work.presentation?.storyUi?.starterPins?.length
-      );
-      const genDefaults = generationDefaultsQuery.data;
-      const effectiveStoryUi =
-        storyUiChoice !== null
-          ? storyUiChoice
-          : workHasStoryUi
-            ? genDefaults && genDefaults.revision > 0
-              ? genDefaults.storyUi
-              : true
-            : undefined;
       return structuredClone({
         title: title.trim() || `${selectedBot.title}의 채팅`,
         autoTitle: !title.trim(),
@@ -368,7 +348,6 @@ export function NewStory({
           packageRevision: selectedBot.revision,
           startId: opening ? opening.startId : null,
           ...(values ? { values } : {}),
-          ...(effectiveStoryUi !== undefined ? { storyUi: effectiveStoryUi } : {}),
           ...(selectedModules.length
             ? {
                 modules: selectedModules.map((item) => ({
@@ -471,28 +450,7 @@ export function NewStory({
   const activeNativeWork =
     activeBot && isNativeWorkContent(activeBot) && activeBot.work ? activeBot.work : null;
   const hasStartSetup = Boolean(activeNativeWork?.startSetup && activeNativeWork.controls?.length);
-  const hasWorkStoryUi = Boolean(
-    activeNativeWork?.presentation?.storyUi?.guideMd?.trim() ||
-      activeNativeWork?.presentation?.storyUi?.starterPins?.length
-  );
-  const generationDefaults = generationDefaultsQuery.data;
-  const effectiveStoryUi =
-    storyUiChoice !== null
-      ? storyUiChoice
-      : hasWorkStoryUi
-        ? generationDefaults && generationDefaults.revision > 0
-          ? generationDefaults.storyUi
-          : true
-        : (generationDefaults?.storyUi ?? false);
-  const generationDefaultsReady = !hasWorkStoryUi || !generationDefaultsQuery.isPending;
   const activeBotStarts = contentStarts(activeBot);
-  const prevStartKeyRef = useRef(activeStartKey);
-  useEffect(() => {
-    if (prevStartKeyRef.current !== activeStartKey) {
-      prevStartKeyRef.current = activeStartKey;
-      setStoryUiChoice(null);
-    }
-  }, [activeStartKey]);
   useEffect(() => {
     if (!hasLoadedBody(activeBot) || initializedStart.current === activeStartKey) return;
     initializedStart.current = activeStartKey;
@@ -565,7 +523,6 @@ export function NewStory({
       !mainAvailable ||
       !defaultsReady ||
       !packagesReady ||
-      !generationDefaultsReady ||
       !startReady ||
       refreshingWorkspace ||
       busy ||
@@ -668,24 +625,6 @@ export function NewStory({
               void create({ blankStart: true });
             }}
           />
-        )}
-        {hasWorkStoryUi && (
-          <div className="new-story-story-ui" data-testid="new-story-work-story-ui">
-            <ToggleRow
-              label={'이야기 UI'}
-              description={
-                generationDefaults &&
-                generationDefaults.revision > 0 &&
-                !generationDefaults.storyUi &&
-                storyUiChoice === null
-                  ? '이 작품은 전용 이야기 UI를 지원해요. 저장한 생성 기본값에 따라 꺼져 있으며, 이 채팅에서만 켤 수 있어요.'
-                  : '이 작품은 전용 이야기 UI를 지원해요. 끄면 산문 중심으로 진행해요.'
-              }
-              checked={effectiveStoryUi}
-              disabled={locked || !packagesReady}
-              onChange={(checked) => setStoryUiChoice(checked)}
-            />
-          </div>
         )}
         {hasRichOpeningGallery && openingSection}
         <ContentPicker

@@ -429,9 +429,6 @@ function createRichVisualWork(store: ReturnType<typeof createTestStore>) {
             stage: { aspect: '16:9', framing: 'knee', atmosphere: 'day' },
             figure: { style: 'manga', defaultScale: 'md' },
           },
-          storyUi: {
-            guideMd: 'STORY_UI_ONLY_GUIDE_SENTINEL',
-          },
         },
         visuals: {
           guideMd:

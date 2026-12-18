@@ -5,7 +5,7 @@ import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import type { NativeWorkContent } from '../../core/content-model.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import {
-  expandMustacheTemplate,
+  resolveCustomViewProps,
   sanitizeCustomViewHtml,
   type CustomViewPlacement,
 } from '../../core/custom-views.js';
@@ -846,16 +846,6 @@ export async function runWorkScriptProjectContext(
       recentTurns: params.recentTurns.slice(-3),
     },
     limits: { timeoutMs: NATIVE_WORK_SCRIPT_TIMEOUTS_MS.projectContext },
-    host: {
-      renderTemplate: (tpl, extra) =>
-        renderNativeOpeningTemplate(tpl, {
-          userName: params.userName,
-          workState: (extra?.state as Record<string, unknown>) ?? params.workState,
-          workControls: (extra?.controls as Record<string, unknown>) ?? params.workControls,
-          meta: runtimeCtx.meta,
-          extraVars: extra?.extra as Record<string, unknown> | undefined,
-        }),
-    },
   });
 
   if (!outcome.ok) {
@@ -919,21 +909,7 @@ export async function runWorkScriptRenderOpening(
   const scripts = params.content.work.scripts;
   if (!scripts?.modules.length) {
     return {
-      textMd: renderNativeOpeningTemplate(params.opening.textMd, {
-        userName,
-        workControls: baseControls,
-        workState: baseState,
-        meta: {
-          canChangeOpening: true,
-          openingId: params.opening.id,
-          openingTitle: params.opening.title,
-          userName,
-          sceneCount: 0,
-          turnNumber: 0,
-          bgm: typeof baseState.bgm === 'string' ? baseState.bgm : null,
-          openings: buildWorkOpeningSummaries(params.content.work, params.allowBotAssets !== false),
-        },
-      }),
+      textMd: renderNativeOpeningTemplate(params.opening.textMd, { userName }),
       usedScript: false,
       logs: [],
     };
@@ -942,21 +918,7 @@ export async function runWorkScriptRenderOpening(
   const inspected = await compileAndInspectWorkScripts(scripts);
   if (!inspected.ok || !inspected.hooks.includes('renderOpening')) {
     return {
-      textMd: renderNativeOpeningTemplate(params.opening.textMd, {
-        userName,
-        workControls: baseControls,
-        workState: baseState,
-        meta: {
-          canChangeOpening: true,
-          openingId: params.opening.id,
-          openingTitle: params.opening.title,
-          userName,
-          sceneCount: 0,
-          turnNumber: 0,
-          bgm: typeof baseState.bgm === 'string' ? baseState.bgm : null,
-          openings: buildWorkOpeningSummaries(params.content.work, params.allowBotAssets !== false),
-        },
-      }),
+      textMd: renderNativeOpeningTemplate(params.opening.textMd, { userName }),
       usedScript: false,
       ...(inspected.ok ? {} : { error: inspected.message }),
       logs: inspected.logs,
@@ -990,26 +952,11 @@ export async function runWorkScriptRenderOpening(
       controls: baseControls,
     },
     limits: { timeoutMs: NATIVE_WORK_SCRIPT_TIMEOUTS_MS.renderOpening },
-    host: {
-      renderTemplate: (tpl, extra) =>
-        renderNativeOpeningTemplate(tpl, {
-          userName,
-          workState: (extra?.state as Record<string, unknown>) ?? baseState,
-          workControls: (extra?.controls as Record<string, unknown>) ?? baseControls,
-          meta: runtimeCtx.meta,
-          extraVars: extra?.extra as Record<string, unknown> | undefined,
-        }),
-    },
   });
 
   if (!outcome.ok) {
     return {
-      textMd: renderNativeOpeningTemplate(params.opening.textMd, {
-        userName,
-        workControls: baseControls,
-        workState: baseState,
-        meta: runtimeCtx.meta,
-      }),
+      textMd: renderNativeOpeningTemplate(params.opening.textMd, { userName }),
       usedScript: false,
       error: outcome.message,
       logs: outcome.logs,
@@ -1029,12 +976,7 @@ export async function runWorkScriptRenderOpening(
     const textMd =
       typeof obj.textMd === 'string'
         ? obj.textMd.slice(0, SOURCE_TEXT_MAX_CHARS)
-        : renderNativeOpeningTemplate(params.opening.textMd, {
-            userName,
-            workControls: baseControls,
-            workState: baseState,
-            meta: runtimeCtx.meta,
-          });
+        : renderNativeOpeningTemplate(params.opening.textMd, { userName });
     const statePatch =
       params.mode === 'apply' &&
       obj.statePatch &&
@@ -1058,12 +1000,7 @@ export async function runWorkScriptRenderOpening(
   }
 
   return {
-    textMd: renderNativeOpeningTemplate(params.opening.textMd, {
-      userName,
-      workControls: baseControls,
-      workState: baseState,
-      meta: runtimeCtx.meta,
-    }),
+    textMd: renderNativeOpeningTemplate(params.opening.textMd, { userName }),
     usedScript: false,
     logs: outcome.logs,
   };
@@ -1122,6 +1059,10 @@ export async function runWorkScriptRenderView(
     audience: 'story-guide',
   });
 
+  const viewDef = params.content.work.views?.find((v) => v.tag === params.tag);
+  const resolvedProps = viewDef
+    ? resolveCustomViewProps(viewDef, params.props ?? {})
+    : (params.props ?? {});
   const outcome = await getServerWorkScriptEngine().evaluateHook<WorkScriptBootstrapEnvelope>({
     modules: inspected.bundle.modules,
     entry: inspected.bundle.entry,
@@ -1130,27 +1071,12 @@ export async function runWorkScriptRenderView(
       ...runtimeCtx,
       tag: params.tag,
       placement: params.placement,
-      props: params.props ?? {},
+      props: resolvedProps,
       slots: params.slots ?? {},
       state,
       controls,
     },
     limits: { timeoutMs: NATIVE_WORK_SCRIPT_TIMEOUTS_MS.renderView },
-    host: {
-      renderTemplate: (tpl, extra) =>
-        expandMustacheTemplate(
-          tpl,
-          {
-            workState: (extra?.state as Record<string, unknown>) ?? state,
-            workControls: (extra?.controls as Record<string, unknown>) ?? controls,
-            imageAliases: runtimeCtx.imageAliases,
-            disableBotAssets: !allowBotAssets,
-            meta: runtimeCtx.meta,
-            extraVars: extra?.extra as Record<string, unknown> | undefined,
-          },
-          { escapeHtml: true, props: params.props ?? {}, slots: params.slots ?? {} }
-        ),
-    },
   });
 
   if (!outcome.ok) {
@@ -1308,19 +1234,6 @@ export async function runWorkScriptActionHook(
     host: {
       rollDie: (sides) => randomInt(1, sides + 1),
       askAux,
-      renderTemplate: (tpl, extra) =>
-        expandMustacheTemplate(
-          tpl,
-          {
-            workState: (extra?.state as Record<string, unknown>) ?? params.workState,
-            workControls: (extra?.controls as Record<string, unknown>) ?? params.workControls,
-            imageAliases: runtimeCtx.imageAliases,
-            disableBotAssets: !allowBotAssets,
-            meta: runtimeCtx.meta,
-            extraVars: extra?.extra as Record<string, unknown> | undefined,
-          },
-          { escapeHtml: true }
-        ),
     },
   });
 
@@ -1454,14 +1367,6 @@ export async function runWorkScriptTurnCommittedHook(
     host: {
       rollDie: (sides) => randomInt(1, sides + 1),
       askAux,
-      renderTemplate: (tpl, extra) =>
-        renderNativeOpeningTemplate(tpl, {
-          userName: params.userName,
-          workState: (extra?.state as Record<string, unknown>) ?? params.workState,
-          workControls: (extra?.controls as Record<string, unknown>) ?? params.workControls,
-          meta: runtimeCtx.meta,
-          extraVars: extra?.extra as Record<string, unknown> | undefined,
-        }),
     },
   });
 

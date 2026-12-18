@@ -6,7 +6,6 @@ import type {
   ReaderWorkPresentation,
 } from '../../../core/native-work.js';
 import type { CustomViewMetaContext } from '../../../core/custom-views.js';
-import type { WorkStateMutationOp } from '../../../core/work-state-actions.js';
 import type {
   CustomViewScriptRuntimeEnv,
   WorkScriptActionCall,
@@ -63,7 +62,6 @@ export type SourceReaderVolatileEnv = {
   workState?: Record<string, unknown>;
   workControls?: Record<string, unknown> | null;
   customViewMeta?: CustomViewMetaContext;
-  onExecuteWorkStateOps?: (ops: WorkStateMutationOp[]) => Promise<void>;
   onRunWorkScriptAction?: (
     call: WorkScriptActionCall
   ) => Promise<WorkScriptActionCallResult | undefined>;

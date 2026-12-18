@@ -49,8 +49,7 @@ export function RisuStartPreview({
   const preview = previewQuery.data ?? null;
   const error = previewQuery.error ? toUiMessage(previewQuery.error) : null;
   const isNativeWork = isNativeWorkContent(content);
-  const workStoryUi = isNativeWork ? content.work?.presentation?.storyUi : undefined;
-  const storyUi = usePreviewStoryUi(preview?.storyUiText, { workStoryUi, isNativeWork });
+  const storyUi = usePreviewStoryUi(preview?.storyUiText, { isNativeWork });
 
   if (!preview || error || storyUi.loading)
     return (

@@ -167,19 +167,6 @@ export async function __run(payloadJson) {
     return null;
   };
 
-  const renderTemplate = (template, extra) => {
-    if (typeof template !== 'string') return '';
-    return __uimoriHostRenderTemplate(
-      template,
-      JSON.stringify({
-        state,
-        controls,
-        meta: payload.meta,
-        extra: extra && typeof extra === 'object' ? extra : undefined,
-      })
-    );
-  };
-
   const ctx = {
     work: Object.freeze(payload.work ?? { id: '', title: '', openingIds: [], openings: [] }),
     meta: Object.freeze(payload.meta ?? {
@@ -199,7 +186,6 @@ export async function __run(payloadJson) {
     audio: Object.freeze(payload.audio ?? { tracks: [], themes: {} }),
     entities: Object.freeze(Array.isArray(payload.entities) ? payload.entities : []),
     escapeHtml: __escapeHtml,
-    renderTemplate,
   };
 
   if (hookName === 'renderView') {
@@ -732,24 +718,6 @@ export class QuickJsNgWorkScriptEngine implements WorkScriptEngineAdapter {
       });
       vm.setProp(vm.global, '__uimoriHostRollDie', rollFn);
       rollFn.dispose();
-
-      // Host mustache template helper
-      const renderTplFn = vm.newFunction(
-        '__uimoriHostRenderTemplate',
-        (tplHandle, ctxJsonHandle) => {
-          const tpl = vm.getString(tplHandle);
-          let extra: Record<string, unknown> | undefined;
-          try {
-            extra = JSON.parse(vm.getString(ctxJsonHandle)) as Record<string, unknown>;
-          } catch {}
-          const rendered = request.host?.renderTemplate
-            ? request.host.renderTemplate(tpl, extra)
-            : tpl;
-          return vm.newString(rendered);
-        }
-      );
-      vm.setProp(vm.global, '__uimoriHostRenderTemplate', renderTplFn);
-      renderTplFn.dispose();
 
       // Host async aux LLM bridge (native QuickJS Promise — zero Asyncify needed!)
       const pendingHostPromises: Promise<void>[] = [];

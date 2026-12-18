@@ -696,7 +696,7 @@ root = Column([
     ).not.toThrow();
   });
 
-  test('P1-6: starter pins respect global botAssets: false and storyBoardPins revision tracks botAssets and workRevision', async () => {
+  test('P1-6: scene pins respect global botAssets: false and storyBoardPins revision tracks botAssets and workRevision', async () => {
     const store = createTestStore();
     const blobHash = sha256Hex(TINY_PNG);
     store.db
@@ -704,7 +704,7 @@ root = Column([
       .run(blobHash, 'image/png', TINY_PNG);
 
     const bot = createNativeWorkBot(store, {
-      title: '스타터 핀 에셋 작품',
+      title: '핀 에셋 작품',
       images: [
         {
           id: 'hero_img',
@@ -715,16 +715,6 @@ root = Column([
           allowedUse: 'inline',
         },
       ],
-      presentation: {
-        storyUi: {
-          starterPins: [
-            `<a2ui>
-$/_uimori/pin = "status"
-root = Column([Text("상태"), Image(url="{{img::hero_cg}}", description="히로인")])
-</a2ui>`,
-          ],
-        },
-      },
     });
 
     createEntity(store, bot.id, {
@@ -764,6 +754,18 @@ root = Column([Text("상태"), Image(url="{{img::hero_cg}}", description="히로
     });
     expect(chat.settings.botAssets).toBeUndefined();
 
+    const compiledPinText = normalizeStoryUiOutput(
+      `<a2ui>\n$/_uimori/pin = "status"\nroot = Column([Text("상태"), Image(url="/api/package-image-blobs/${blobHash}", description="히로인")])\n</a2ui>`,
+      undefined,
+      { allowRegex: false }
+    );
+    store.transaction(() => {
+      store.sources.createStandaloneInTransaction(chat.id, {
+        text: compiledPinText,
+        parentRevision: null,
+      });
+    });
+
     const app = Fastify();
     storyUiRoutes(app, store, {
       publish: () => {},
@@ -778,12 +780,12 @@ root = Column([Text("상태"), Image(url="{{img::hero_cg}}", description="히로
     expect(disabledRes.statusCode).toBe(200);
     const disabledPins = disabledRes.json().pins as Array<{
       slot: string;
-      original: { imageUrls?: Record<string, string> };
+      original: { messages: unknown };
     }>;
     expect(disabledPins).toHaveLength(1);
-    expect(disabledPins[0]!.original.imageUrls).toBeUndefined();
+    expect(JSON.stringify(disabledPins[0]!.original.messages)).not.toContain(blobHash);
 
-    // Re-enable global botAssets -> starter pin resolves image URL
+    // Re-enable global botAssets -> scene pin keeps allowed blob image URL
     const defaults2 = chatGenerationDefaults(store.db);
     saveChatGenerationDefaults(store, {
       ...defaults2,
@@ -797,11 +799,11 @@ root = Column([Text("상태"), Image(url="{{img::hero_cg}}", description="히로
     expect(enabledRes.statusCode).toBe(200);
     const enabledPins = enabledRes.json().pins as Array<{
       slot: string;
-      original: { imageUrls?: Record<string, string> };
+      original: { messages: unknown };
     }>;
-    expect(enabledPins[0]!.original.imageUrls).toEqual({
-      hero_cg: `/api/package-image-blobs/${blobHash}`,
-    });
+    expect(JSON.stringify(enabledPins[0]!.original.messages)).toContain(
+      `/api/package-image-blobs/${blobHash}`
+    );
 
     // Frontend query-key revision helper changes when botAssets or workRevision changes
     const revOff = buildStoryBoardPinsRevision(true, [], [], { botAssets: false, workRevision: 1 });
