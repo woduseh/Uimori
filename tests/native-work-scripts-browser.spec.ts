@@ -313,37 +313,46 @@ export function renderOpening(ctx: RenderOpeningContext) {
   expect(consoleErrors).toEqual([]);
 });
 
-test('dock FAB clears expanding mobile composer, supports custom Shadow DOM trigger, auto position, drag edge-snap persistence, and frameless panel chrome', async ({
+test('stage layer traps custom floating UI inside reader-stage, opens Top Layer dialog, persists flush drag edge-snap, and dismisses dock popover on backdrop click', async ({
   page,
   request,
 }) => {
   const suffix = Date.now();
-  const workTitle = `결계 인장 독 검증 ${suffix}`;
+  const workTitle = `결계 인장 스테이지 검증 ${suffix}`;
 
   const work = createEmptyNativeWork('roleplay');
-  work.premiseMd = '환상향 결계 인장 테스트.';
+  work.premiseMd = '환상향 결계 인장 스테이지 레이어 테스트.';
   work.worldMd = '하쿠레이 신사.';
   work.openings = [
     {
       id: 'spring-shrine',
       title: '봄 신사',
-      textMd: '벚꽃 잎이 툇마루 위로 천천히 내려앉았다.',
+      textMd: '벚꽃 잎이 툇마루 위로 천천히 내려앉았다.\n\n<ui:opener-bridge />',
     },
   ];
   work.views = [
     {
-      tag: 'barrier-seal',
-      title: '결계 인장',
+      tag: 'opener-bridge',
+      title: '본문 브리지',
+      placement: 'block',
+      includeInPrompt: false,
+    },
+    {
+      tag: 'barrier-stage',
+      title: '결계 인장 스테이지',
+      placement: 'stage',
+      includeInPrompt: false,
+    },
+    {
+      tag: 'quick-note',
+      title: '간단 메모',
       placement: 'dock',
       dock: {
-        label: '결계 인장',
-        icon: 'compass',
-        badgeStateKey: 'unreadDispatches',
-        presentation: 'drawer',
-        position: 'auto',
-        chrome: 'frameless',
-        customTrigger: true,
-        order: 10,
+        label: '간단 메모',
+        icon: 'book',
+        presentation: 'popover',
+        position: 'top-left',
+        order: 20,
       },
       includeInPrompt: false,
     },
@@ -355,16 +364,95 @@ test('dock FAB clears expanding mobile composer, supports custom Shadow DOM trig
         id: 'main.ts',
         language: 'ts',
         source: `export function renderView(ctx: RenderViewContext) {
-  if (ctx.tag !== 'barrier-seal') return null;
-  if (ctx.surface === 'trigger') {
-    return {
-      html: '<div class="seal-orb"><svg viewBox="0 0 36 36" width="32" height="32"><circle cx="18" cy="18" r="16" fill="#b52429" stroke="#e6c67e" stroke-width="2" /></svg></div>',
-      css: '.seal-orb { width: 48px; height: 48px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: #8f191e; border: 1.5px solid #e6c67e; }',
-    };
+  if (ctx.tag === 'opener-bridge') {
+    return '<button type="button" data-ui-open-modal="barrier-stage:seal">본문에서 인장 열기</button>';
   }
+  if (ctx.tag === 'quick-note') {
+    return '<div class="note-box">간단한 팝오버 메모입니다.</div>';
+  }
+  if (ctx.tag !== 'barrier-stage') return null;
   return {
-    html: '<div class="seal-card"><header class="seal-head"><strong>환상향 결계 인장</strong><button type="button" class="seal-x" data-ui-close-dock="barrier-seal" aria-label="인장 닫기">×</button></header><div class="seal-body">결계가 안정되어 있습니다.</div></div>',
-    css: '.seal-card { display: grid; } .seal-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: #2b1618; color: #fffaf0; } .seal-body { padding: 14px; }',
+    html: \`
+      <button type="button" class="seal-orb" data-ui-draggable="orb" data-ui-open-modal="seal" aria-label="결계 인장 열기">
+        <svg viewBox="0 0 36 36" width="32" height="32"><circle cx="18" cy="18" r="16" fill="#b52429" stroke="#e6c67e" stroke-width="2" /></svg>
+      </button>
+      <button type="button" class="pull-tab" data-ui-draggable="tab" data-ui-drag-flush data-ui-open-modal="seal" aria-label="기록 탭 열기">기록</button>
+      <dialog class="seal-dialog" data-ui-modal="seal" aria-label="환상향 결계 인장">
+        <header class="seal-head">
+          <strong>환상향 결계 인장</strong>
+          <button type="button" class="seal-reset" data-ui-reset-drag aria-label="위치 초기화">초기화</button>
+          <button type="button" class="seal-x" data-ui-close-modal="seal" aria-label="인장 닫기">×</button>
+        </header>
+        <div class="seal-body">결계가 안정되어 있습니다.</div>
+      </dialog>
+    \`,
+    css: \`
+      .seal-orb {
+        position: fixed;
+        right: 16px;
+        bottom: 14px;
+        width: 50px;
+        height: 50px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: #8f191e;
+        border: 1.5px solid #e6c67e;
+        pointer-events: auto;
+      }
+      .pull-tab {
+        position: fixed;
+        right: 0;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 44px;
+        height: 58px;
+        border: 1px solid #d4a373;
+        border-right: none;
+        border-radius: 12px 0 0 12px;
+        background: #fefae0;
+        color: #4a3728;
+        pointer-events: auto;
+      }
+      .pull-tab[data-edge="left"] {
+        border-right: 1px solid #d4a373;
+        border-left: none;
+        border-radius: 0 12px 12px 0;
+      }
+      [data-cv-root][data-modal-open] .seal-orb,
+      [data-cv-root][data-modal-open] .pull-tab {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .seal-dialog {
+        width: min(374px, calc(100vw - 24px));
+        margin: 16px 16px auto auto;
+        padding: 0;
+        border-radius: 14px;
+        border: 1.5px solid #c69a52;
+        background: #fffaf0;
+        color: #2b1618;
+      }
+      .seal-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 14px;
+        background: #2b1618;
+        color: #fffaf0;
+      }
+      .seal-body { padding: 14px; }
+      @media (max-width: 760px) {
+        .seal-dialog {
+          width: 100%;
+          max-width: none;
+          margin: auto 0 0 0;
+          border-radius: 18px 18px 0 0;
+        }
+      }
+    \`,
   };
 }`,
       },
@@ -375,7 +463,8 @@ test('dock FAB clears expanding mobile composer, supports custom Shadow DOM trig
     format: NATIVE_WORK_FORMAT,
     kind: 'bot',
     title: workTitle,
-    description: '모바일 입력창 회피, 드래그 스냅, 커스텀 트리거, 프레임리스 독 E2E',
+    description:
+      'stage 레이어 안전 격리, Top Layer 모달, flush 드래그 스냅, dock 팝오버 백드롭 E2E',
     work,
   });
 
@@ -386,67 +475,62 @@ test('dock FAB clears expanding mobile composer, supports custom Shadow DOM trig
   });
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
-  // 1. Desktop: position="auto" puts custom trigger at top-right, custom Shadow DOM SVG mounts
+  // 1. Desktop: stage layer mounts custom orb & flush pull-tab, opens Top Layer dialog, and bridges from prose view
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
   await page.goto('/');
   const form = await openWorkNewStory(page, workTitle);
   await form.getByRole('button', { name: '채팅 만들기', exact: true }).click();
 
-  const fab = page.getByTestId('work-dock-fab-barrier-seal');
-  await expect(fab).toBeVisible({ timeout: 10_000 });
-  await expect(fab).toHaveAttribute('data-custom-trigger', 'true', { timeout: 10_000 });
+  const stageLayer = page.getByTestId('work-stage-layer');
+  await expect(stageLayer).toBeVisible({ timeout: 10_000 });
+  const sealOrb = stageLayer.getByRole('button', { name: '결계 인장 열기' });
+  const pullTab = stageLayer.getByRole('button', { name: '기록 탭 열기' });
+  const sealDialog = stageLayer.locator('dialog[data-ui-modal="seal"]');
+  await expect(sealOrb).toBeVisible({ timeout: 10_000 });
+  await expect(pullTab).toBeVisible({ timeout: 10_000 });
 
-  const desktopPlacement = await page.evaluate(() => {
-    const group = document.querySelector<HTMLElement>('.work-dock-fab-group');
-    const stage = document.querySelector<HTMLElement>('.reader-stage');
-    const triggerHost = document.querySelector<HTMLElement>(
-      '[data-custom-view-trigger="barrier-seal"]'
+  // Open via orb -> dialog enters Top Layer (open), root gets data-modal-open, closes via internal close button
+  await sealOrb.click();
+  await expect(sealDialog).toHaveAttribute('open', '');
+  await expect(sealDialog).toContainText('결계가 안정되어 있습니다.');
+  const rootHasModalOpen = await stageLayer.evaluate((el) => {
+    const host = el.querySelector('[data-custom-view="barrier-stage"]');
+    return Boolean(
+      host?.shadowRoot?.querySelector('[data-cv-root]')?.hasAttribute('data-modal-open')
     );
-    const svgCircle = triggerHost?.shadowRoot?.querySelector('svg circle');
-    if (!group || !stage) return null;
-    const g = group.getBoundingClientRect();
-    const s = stage.getBoundingClientRect();
-    return {
-      position: group.dataset.position,
-      hasSvg: Boolean(svgCircle),
-      topOffset: g.top - s.top,
-      rightOffset: s.right - g.right,
-    };
   });
-  expect(desktopPlacement?.position).toBe('top-right');
-  expect(desktopPlacement?.hasSvg).toBe(true);
-  expect(desktopPlacement!.topOffset).toBeGreaterThanOrEqual(8);
-  expect(desktopPlacement!.topOffset).toBeLessThan(80);
-  expect(desktopPlacement!.rightOffset).toBeGreaterThanOrEqual(8);
+  expect(rootHasModalOpen).toBe(true);
+  await sealDialog.getByRole('button', { name: '인장 닫기' }).click();
+  await expect(sealDialog).not.toHaveAttribute('open', '');
 
-  // Opening frameless panel hides FAB visually, omits redundant host header, and closes via internal [data-ui-close-dock]
-  await fab.click();
-  const panel = page.getByTestId('work-dock-panel-barrier-seal');
-  await expect(panel).toBeVisible();
-  await expect(panel).toHaveAttribute('data-chrome', 'frameless');
-  await expect(panel).toContainText('결계가 안정되어 있습니다.', { timeout: 10_000 });
-  await expect(panel.locator('.work-dock-header')).toHaveCount(0);
-  await expect(panel.locator('.work-dock-floating-controls')).toHaveCount(0);
-  const groupOpenAttr = await page.locator('.work-dock-fab-group').getAttribute('data-dock-open');
-  expect(groupOpenAttr).toBe('true');
+  // Cross-view bridge: inline prose view button opens stage dialog via tag:modalId
+  await page.getByRole('button', { name: '본문에서 인장 열기' }).click();
+  await expect(sealDialog).toHaveAttribute('open', '');
+  await page.keyboard.press('Escape');
+  await expect(sealDialog).not.toHaveAttribute('open', '');
 
-  // Close using work's own internal data-ui-close-dock button inside Shadow DOM
-  await panel.getByRole('button', { name: '인장 닫기' }).click();
-  await expect(panel).toBeHidden();
+  // Standard dock popover closes on backdrop click
+  await page.getByTestId('work-dock-fab-quick-note').click();
+  const notePanel = page.getByTestId('work-dock-panel-quick-note');
+  await expect(notePanel).toBeVisible();
+  await expect(notePanel).toContainText('간단한 팝오버 메모입니다.', { timeout: 10_000 });
+  await page.locator('.work-dock-backdrop[data-presentation="popover"]').click({
+    position: { x: DESKTOP_WIDTH - 40, y: DESKTOP_HEIGHT - 40 },
+  });
+  await expect(notePanel).toBeHidden();
 
-  // 2. Mobile: position="auto" switches to bottom-right AND never overlaps growing multiline composer
+  // 2. Mobile: position: fixed stage FAB stays trapped inside .reader-stage ABOVE 8-line expanding composer
   await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
-  await expect(fab).toBeVisible();
+  await expect(sealOrb).toBeVisible();
 
   const checkClearsComposer = async () => {
     const rects = await page.evaluate(() => {
-      const fabEl = document.querySelector<HTMLElement>(
-        '[data-testid="work-dock-fab-barrier-seal"]'
-      );
+      const host = document.querySelector<HTMLElement>('[data-custom-view="barrier-stage"]');
+      const orbEl = host?.shadowRoot?.querySelector<HTMLElement>('.seal-orb');
       const composerEl = document.querySelector<HTMLElement>('.composer-dock');
       const stageEl = document.querySelector<HTMLElement>('.reader-stage');
-      if (!fabEl || !composerEl || !stageEl) return null;
-      const f = fabEl.getBoundingClientRect();
+      if (!orbEl || !composerEl || !stageEl) return null;
+      const f = orbEl.getBoundingClientRect();
       const c = composerEl.getBoundingClientRect();
       const s = stageEl.getBoundingClientRect();
       return {
@@ -454,7 +538,6 @@ test('dock FAB clears expanding mobile composer, supports custom Shadow DOM trig
         fabTop: f.top,
         composerTop: c.top,
         stageTop: s.top,
-        stageBottom: s.bottom,
       };
     });
     expect(rects).not.toBeNull();
@@ -464,7 +547,6 @@ test('dock FAB clears expanding mobile composer, supports custom Shadow DOM trig
 
   await checkClearsComposer();
 
-  // Type 8 lines into the mobile composer to grow it significantly
   const composerInput = page.locator('.composer textarea');
   await composerInput.fill(
     Array.from({ length: 8 }, (_, i) => `모바일 장문 입력 줄 테스트 ${i + 1} 가나다라마바사`).join(
@@ -473,34 +555,36 @@ test('dock FAB clears expanding mobile composer, supports custom Shadow DOM trig
   );
   await checkClearsComposer();
 
-  // 3. Drag FAB across to the left edge -> snaps to left & persists across reload
-  const fabBox = await fab.boundingBox();
-  expect(fabBox).not.toBeNull();
-  const startX = fabBox!.x + fabBox!.width / 2;
-  const startY = fabBox!.y + fabBox!.height / 2;
-  await page.mouse.move(startX, startY);
+  // 3. Drag flush pull-tab to left wall -> flips data-edge="left", snaps to left=0, suppresses click, persists across reload
+  const tabBox = await pullTab.boundingBox();
+  expect(tabBox).not.toBeNull();
+  await page.mouse.move(tabBox!.x + tabBox!.width / 2, tabBox!.y + tabBox!.height / 2);
   await page.mouse.down();
-  await page.mouse.move(48, Math.max(140, startY - 120), { steps: 10 });
+  await page.mouse.move(22, Math.max(120, tabBox!.y - 40), { steps: 10 });
   await page.mouse.up();
 
-  // Must not open panel on drag, and must snap to left edge
-  await expect(panel).toBeHidden();
-  const snappedGroup = page.locator('.work-dock-fab-group[data-anchored="true"]');
-  await expect(snappedGroup).toHaveAttribute('data-edge', 'left');
+  await expect(sealDialog).not.toHaveAttribute('open', '');
+  await expect(pullTab).toHaveAttribute('data-edge', 'left');
+  const flushLeft = await page.evaluate(() => {
+    const host = document.querySelector<HTMLElement>('[data-custom-view="barrier-stage"]');
+    const tab = host?.shadowRoot?.querySelector<HTMLElement>('.pull-tab');
+    const stage = document.querySelector<HTMLElement>('.reader-stage');
+    if (!tab || !stage) return null;
+    return Math.round(tab.getBoundingClientRect().left - stage.getBoundingClientRect().left);
+  });
+  expect(flushLeft).toBe(0);
 
-  // Reload and confirm persisted left-edge anchor still clears composer
   await page.reload();
-  await expect(fab).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator('.work-dock-fab-group[data-anchored="true"]')).toHaveAttribute(
-    'data-edge',
-    'left'
-  );
+  await expect(pullTab).toBeVisible({ timeout: 10_000 });
+  await expect(pullTab).toHaveAttribute('data-edge', 'left');
   await checkClearsComposer();
 
-  // Home key resets dragged position back to work default
-  await fab.focus();
-  await page.keyboard.press('Home');
-  await expect(page.locator('.work-dock-fab-group[data-anchored="true"]')).toHaveCount(0);
+  // Reset drag position via [data-ui-reset-drag] inside modal
+  await pullTab.click();
+  await expect(sealDialog).toHaveAttribute('open', '');
+  await sealDialog.getByRole('button', { name: '위치 초기화' }).click();
+  await sealDialog.getByRole('button', { name: '인장 닫기' }).click();
+  await expect(pullTab).toHaveAttribute('data-edge', 'right');
 
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);

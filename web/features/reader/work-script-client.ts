@@ -90,7 +90,6 @@ export function buildRenderViewCacheKey(
     disableBotAssets ? 1 : 0,
     payload.tag,
     payload.placement,
-    payload.surface ?? 'panel',
     payload.props,
     payload.slots,
     payload.state,

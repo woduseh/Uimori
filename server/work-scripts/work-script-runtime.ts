@@ -1013,7 +1013,6 @@ export async function runWorkScriptRenderView(
     content: NativeWorkContent;
     tag: string;
     placement: CustomViewPlacement;
-    surface?: 'panel' | 'trigger';
     props?: Record<string, string>;
     slots?: Record<string, string>;
     chatId?: string;
@@ -1073,7 +1072,6 @@ export async function runWorkScriptRenderView(
       ...runtimeCtx,
       tag: params.tag,
       placement: params.placement,
-      surface: params.surface ?? 'panel',
       props: resolvedProps,
       slots: params.slots ?? {},
       state,

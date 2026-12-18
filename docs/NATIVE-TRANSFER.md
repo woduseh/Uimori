@@ -49,7 +49,7 @@
   - **v4**: `native-work-v1` 네이티브 작품이 오프닝 갤러리 카드(`openings[].card`), 기본 첫 장면 지정(`defaultOpeningId`), 작품 옵션(`controls[]`), 시작 설정(`startSetup`), 작품 표현(`presentation.reader` 기본 레이아웃·안전 색상) 같은 v4 선언 필드를 포함하거나 채팅 백업이 `workSession`/`workControls` 상태를 포함할 때 사용
   - **v5**: `native-work-v1` 네이티브 작품이 시각 무대·표정·배경 선언(`visuals`), 자유 마크다운 참고 문서(`documents[]`: `canon`/`on-demand` 전달 방식과 가시성 규칙 포함), 확장 리더 표현(`presentation.reader.prose`/`stage`/`figure`), 또는 오프닝 비주얼 프리셋(`openings[].visualPresetId` 및 채팅 백업 `messages[].nativeOpening.visualPresetId`)을 포함할 때 사용 (v1~v4 자료와 함께 묶을 수 있으며, v5 전용 필드가 없는 자료는 하위 버전을 그대로 유지해요)
   - **v6**: `native-work-v1` 네이티브 작품이 커스텀 뷰 템플릿(`work.views`), 작품 전용 CSS(`presentation.css`), 내장 웹폰트(`work.fonts`), 내장 오디오(`work.audio` 트랙·BGM 테마 풀, 아카이브 `media/<SHA-256>.bin` 동봉)를 포함하거나 채팅 백업이 장면별 무과금 상태(`workState`) 체크포인트를 포함할 때 사용 (v6 전용 필드가 없는 자료는 v1~v5 하위 버전을 그대로 유지해요)
-  - **v7**: `native-work-v1` 네이티브 작품이 QuickJS-NG 스크립트 모듈(`work.scripts`), 상시 크롬 독 뷰(`views[].placement = "dock"`), 또는 새 채팅 목록 숨김 오프닝(`openings[].hidden = true`)을 포함할 때 사용 (v7 전용 필드가 없는 자료는 v1~v6 하위 버전을 그대로 유지해요; 상세 규격은 [네이티브 작품 스크립트 엔진](NATIVE-WORK-SCRIPTS.md) 참고)
+  - **v7**: `native-work-v1` 네이티브 작품이 QuickJS-NG 스크립트 모듈(`work.scripts`), 상시 스테이지/크롬 독 뷰(`views[].placement = "stage" | "dock"`), 또는 새 채팅 목록 숨김 오프닝(`openings[].hidden = true`)을 포함할 때 사용 (v7 전용 필드가 없는 자료는 v1~v6 하위 버전을 그대로 유지해요; 상세 규격은 [네이티브 작품 스크립트 엔진](NATIVE-WORK-SCRIPTS.md) 참고)
 - **효율적인 압축**: 이미 압축되어 있는 이미지 바이너리를 다시 이중 압축하지 않으며, 거대한 base64 JSON 문자열로 조립하지 않아요.
 
 ### 용량 및 에셋 한도

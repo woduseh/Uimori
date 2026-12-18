@@ -1,7 +1,7 @@
 export type WorkDockCommand =
-  | { type: 'openDock'; chatId?: string; tag: string }
-  | { type: 'closeDock'; chatId?: string; tag?: string }
-  | { type: 'toggleDock'; chatId?: string; tag: string };
+  | { type: 'openDock'; chatId?: string; tag: string; modalId?: string }
+  | { type: 'closeDock'; chatId?: string; tag?: string; modalId?: string }
+  | { type: 'toggleDock'; chatId?: string; tag: string; modalId?: string };
 
 const WORK_DOCK_EVENT_NAME = 'uimori:work-dock';
 

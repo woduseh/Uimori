@@ -1,0 +1,28 @@
+.work-stage-layer {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-popover);
+  pointer-events: none;
+  contain: layout;
+  overflow: visible;
+}
+
+.work-stage-layer > .custom-view-surface-wrap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.work-stage-layer .custom-view-notice,
+.work-stage-layer .form-actions {
+  position: absolute;
+  left: 16px;
+  bottom: 12px;
+  max-width: min(380px, calc(100% - 32px));
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  pointer-events: auto;
+}

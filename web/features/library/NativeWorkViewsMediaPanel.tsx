@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CUSTOM_VIEW_DOCK_CHROME_MODES,
   CUSTOM_VIEW_DOCK_CORNER_POSITIONS,
   CUSTOM_VIEW_DOCK_POSITIONS,
   CUSTOM_VIEW_DOCK_PRESENTATIONS,
   CUSTOM_VIEW_PLACEMENTS,
   CUSTOM_VIEW_PROP_TYPES,
   scanCustomViewTags,
-  type CustomViewDockChromeMode,
   type CustomViewDockCornerPosition,
   type CustomViewDockPosition,
   type CustomViewDockPresentation,
@@ -53,6 +51,7 @@ const PLACEMENT_LABELS: Record<CustomViewPlacement, string> = {
   pin: '강조 고정 카드',
   overlay: '모달 오버레이',
   dock: '상시 크롬 독',
+  stage: '상시 스테이지 레이어 (자유 UI)',
 };
 
 const DOCK_PRESENTATION_LABELS: Record<CustomViewDockPresentation, string> = {
@@ -74,11 +73,6 @@ const DOCK_MOBILE_POSITION_LABELS: Record<CustomViewDockCornerPosition, string> 
   'bottom-left': '왼쪽 아래',
   'top-right': '오른쪽 위',
   'top-left': '왼쪽 위',
-};
-
-const DOCK_CHROME_LABELS: Record<CustomViewDockChromeMode, string> = {
-  default: '기본 헤더',
-  frameless: '프레임 없음 (자체 헤더)',
 };
 
 const STARTER_STATUS_VIEW: NativeCustomViewDefinition = {
@@ -598,20 +592,32 @@ export function NativeWorkViewsMediaPanel({
                           disabled={disabled}
                           onChange={(e) => {
                             const nextPlacement = e.target.value as CustomViewPlacement;
-                            updateViewAt(views.indexOf(activeView), (prev) => ({
-                              ...prev,
-                              placement: nextPlacement,
-                              ...(nextPlacement === 'dock'
-                                ? {
-                                    includeInPrompt: false,
-                                    dock: prev.dock ?? {
-                                      label: prev.title,
-                                      presentation: 'drawer',
-                                      position: 'bottom-right',
-                                    },
-                                  }
-                                : {}),
-                            }));
+                            updateViewAt(views.indexOf(activeView), (prev) => {
+                              if (nextPlacement === 'dock') {
+                                return {
+                                  ...prev,
+                                  placement: nextPlacement,
+                                  includeInPrompt: false,
+                                  dock: prev.dock ?? {
+                                    label: prev.title,
+                                    presentation: 'drawer',
+                                    position: 'auto',
+                                  },
+                                };
+                              }
+                              if (nextPlacement === 'stage') {
+                                const { dock: _removedDock, ...rest } = prev;
+                                return {
+                                  ...rest,
+                                  placement: nextPlacement,
+                                  includeInPrompt: false,
+                                };
+                              }
+                              return {
+                                ...prev,
+                                placement: nextPlacement,
+                              };
+                            });
                           }}
                         >
                           {CUSTOM_VIEW_PLACEMENTS.map((p) => (
@@ -763,29 +769,6 @@ export function NativeWorkViewsMediaPanel({
                             </select>
                           </label>
                           <label>
-                            <span className="studio-field-label">{'패널 외곽 크롬'}</span>
-                            <select
-                              value={activeView.dock?.chrome ?? 'default'}
-                              disabled={disabled}
-                              onChange={(e) => {
-                                const val = e.target.value as CustomViewDockChromeMode;
-                                updateViewAt(views.indexOf(activeView), (prev) => ({
-                                  ...prev,
-                                  dock: {
-                                    ...prev.dock,
-                                    chrome: val === 'default' ? undefined : val,
-                                  },
-                                }));
-                              }}
-                            >
-                              {CUSTOM_VIEW_DOCK_CHROME_MODES.map((mode) => (
-                                <option key={mode} value={mode}>
-                                  {DOCK_CHROME_LABELS[mode]}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
                             <span className="studio-field-label">{'정렬 순서'}</span>
                             <input
                               type="number"
@@ -807,22 +790,6 @@ export function NativeWorkViewsMediaPanel({
                         </div>
                         <label className="ui-meta-row">
                           <Switch
-                            checked={activeView.dock?.customTrigger === true}
-                            disabled={disabled}
-                            onChange={(e) =>
-                              updateViewAt(views.indexOf(activeView), (prev) => ({
-                                ...prev,
-                                dock: {
-                                  ...prev.dock,
-                                  customTrigger: e.target.checked || undefined,
-                                },
-                              }))
-                            }
-                          />
-                          <span>{'스크립트 커스텀 트리거 (renderView surface="trigger")'}</span>
-                        </label>
-                        <label className="ui-meta-row">
-                          <Switch
                             checked={activeView.dock?.defaultOpen === true}
                             disabled={disabled}
                             onChange={(e) =>
@@ -837,6 +804,17 @@ export function NativeWorkViewsMediaPanel({
                           />
                           <span>{'0턴 시작 시 자동으로 열기'}</span>
                         </label>
+                      </div>
+                    )}
+
+                    {activeView.placement === 'stage' && (
+                      <div className="studio-prose-block studio-prose-divider">
+                        <span className="studio-field-label">{'상시 스테이지 레이어 안내'}</span>
+                        <p className="entity-helper-text">
+                          {
+                            '읽기 스테이지(.reader-stage) 내부에 상시 Shadow DOM 캔버스로 마운트되어 입력창이나 툴바를 가리지 않아요. 자유로운 플로팅 버튼(data-ui-draggable, data-ui-drag-flush)과 최상위 레이어 패널(<dialog data-ui-modal>)을 작품 전용 스타일로 직접 구성할 수 있어요.'
+                          }
+                        </p>
                       </div>
                     )}
 

@@ -191,7 +191,6 @@ export async function __run(payloadJson) {
   if (hookName === 'renderView') {
     ctx.tag = String(payload.tag ?? '');
     ctx.placement = String(payload.placement ?? 'block');
-    ctx.surface = payload.surface === 'trigger' ? 'trigger' : 'panel';
     ctx.props = Object.freeze(payload.props ?? {});
     ctx.slots = Object.freeze(payload.slots ?? {});
   } else if (hookName === 'projectContext') {

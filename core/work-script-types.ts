@@ -250,12 +250,9 @@ export interface WorkScriptEngineAdapter {
   ): Promise<WorkScriptExportInspection>;
 }
 
-export type CustomViewRenderSurface = 'panel' | 'trigger';
-
 export type ScriptRenderViewPayload = {
   tag: string;
   placement: CustomViewPlacement;
-  surface?: CustomViewRenderSurface;
   props: Record<string, string>;
   slots: Record<string, string>;
   state: Record<string, unknown>;
@@ -668,9 +665,7 @@ export interface TurnCommittedResult {
 
 export interface RenderViewContext extends CommonWorkScriptContext {
   readonly tag: string;
-  readonly placement: 'block' | 'inline' | 'pin' | 'overlay' | 'dock';
-  /** For \`placement: "dock"\`, \`"trigger"\` renders the floating dock button when \`dock.customTrigger\` is true; otherwise \`"panel"\`. */
-  readonly surface?: 'panel' | 'trigger';
+  readonly placement: 'block' | 'inline' | 'pin' | 'overlay' | 'dock' | 'stage';
   readonly props: Readonly<Record<string, string>>;
   readonly slots: Readonly<Record<string, string>>;
 }
