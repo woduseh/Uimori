@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, original-work references, scene illustrations, and portable/full backups.
 
-> **Current version `v0.64.0` · DB schema 29**
+> **Current version `v0.64.1` · DB schema 29**
 >
-> **Native Work QuickJS-NG Wasm script engine (ES2023 JS + Erasable TS) · persistent chrome dock views (`placement: 'dock'`) · Turn-0 opening switching with state preservation · array state accumulation · hover/focus SFX · procedural SVG · `.uimori` v7 · legacy declarative view/tag pruning** release. Unifies all Native Work `<ui:tag>` and dock views on QuickJS-NG `renderView(ctx)` and `data-ui-script`, adding 0-LLM interaction handlers (`onAction`), branch-safe turn hooks (`onTurnCommitted`), Zone 5 dynamic context projection (`projectContext`), one-shot opening rendering (`renderOpening`), opt-in aux-only `askAux`, and 0-RTT browser Web Worker view rendering. Removes legacy Mustache custom views, declarative state-shorthand HTML attributes, and Native Work `presentation.storyUi` (DB schema stays at `29`, zero migration; RisuAI `<a2ui>` Story UI remains untouched). See the [v0.64.0 release notes](docs/releases/v0.64.0.md) and [update guide](docs/UPDATES.md).
+> **Hidden openings for Turn-0 launcher works (`openings[].hidden`) · `ctx.randomOpening({ hidden })` filter · Studio hidden opening toggle** patch release (building on `v0.64.0`'s QuickJS-NG Wasm script engine, persistent chrome dock views, Turn-0 opening switching with state preservation, array state accumulation, hover/focus SFX, procedural SVG, and `.uimori` v7). Excludes `openings[].hidden: true` episodes from New Story modals and Opening Gallery so dedicated Turn-0 launcher works start straight into chat without a modal, while scripts (`ctx.selectOpening`, `ctx.randomOpening({ hidden: 'only' })`) still launch them with full `staging` and `visualPresetId` support (DB schema stays at `29`, zero migration). See the [v0.64.1 release notes](docs/releases/v0.64.1.md) and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.64.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.64.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.64.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.64.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
