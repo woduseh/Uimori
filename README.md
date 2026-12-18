@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, original-work references, scene illustrations, and portable/full backups.
 
-> **Current version `v0.63.1` · DB schema 29**
+> **Current version `v0.64.0` · DB schema 29**
 >
-> **Hardening patch · corrupt scene-checkpoint guards · immutable `entity.id` outfit persistence · 2-query CTE ancestry resolution · named resource checkpoints · `$0` preview prefix-cache diff** (building on `v0.63.0`'s native custom views, embedded CSS/webfonts/audio, 0-LLM actions, writer auto-writeback, invariant prefix cache, 450K budget, DAG branch state, and open MCP/ACP asset pipeline). Fails closed on corrupt checkpoint writes while surfacing diagnostics on read-only paths, preserves outfits across entity slug renames, replaces scene-tree ancestry N+1 loops with batched CTE queries, adds schema-free `resource_save(action: "checkpoint")` rollback snapshots, and wires `$0` `prefixDiff` into request preview and `chat_manage(preview)` (DB schema stays at `29`, zero migration). See the [v0.63.1 release notes](docs/releases/v0.63.1.md) and [update guide](docs/UPDATES.md).
+> **Native Work QuickJS-NG Wasm script engine (ES2023 JS + Erasable TS) · persistent chrome dock views (`placement: 'dock'`) · Turn-0 opening switching with state preservation · array state accumulation · hover/focus SFX · procedural SVG · `.uimori` v7 · legacy declarative view/tag pruning** release. Unifies all Native Work `<ui:tag>` and dock views on QuickJS-NG `renderView(ctx)` and `data-ui-script`, adding 0-LLM interaction handlers (`onAction`), branch-safe turn hooks (`onTurnCommitted`), Zone 5 dynamic context projection (`projectContext`), one-shot opening rendering (`renderOpening`), opt-in aux-only `askAux`, and 0-RTT browser Web Worker view rendering. Removes legacy Mustache custom views, declarative state-shorthand HTML attributes, and Native Work `presentation.storyUi` (DB schema stays at `29`, zero migration; RisuAI `<a2ui>` Story UI remains untouched). See the [v0.64.0 release notes](docs/releases/v0.64.0.md) and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.63.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.64.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.63.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.64.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
