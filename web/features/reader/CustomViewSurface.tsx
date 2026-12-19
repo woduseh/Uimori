@@ -24,7 +24,6 @@ import {
   parseDeclarativeElementActions,
   type WorkClientUiAction,
 } from '../../../core/work-state-actions.js';
-import { Dialog } from '../../ui/Dialog.js';
 import { attachStageDraggables, type StageDraggableController } from './stage-draggable.js';
 import { dispatchWorkAudioCommand } from './work-audio-events.js';
 import { dispatchWorkDockCommand, subscribeWorkDockCommands } from './work-dock-events.js';
@@ -80,14 +79,6 @@ const BASE_SHADOW_RESET_CSS = `
   container-type: normal;
   margin: 0 0.15rem;
   vertical-align: middle;
-}
-:host([data-placement="pin"]) {
-  margin: 0.65rem 0;
-  border-inline-start: 3px solid var(--_cv-accent);
-  padding-inline-start: 0.65rem;
-}
-:host([data-placement="dock"]) {
-  margin: 0;
 }
 :host([data-placement="stage"]) {
   position: absolute;
@@ -1052,7 +1043,6 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
 }) {
-  const [overlayOpen, setOverlayOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingPrefill, setPendingPrefill] = useState<string | null>(null);
 
@@ -1222,52 +1212,6 @@ export const CustomViewSurface = memo(function CustomViewSurface({
     ) : null;
 
   const placement = view.placement ?? 'block';
-
-  if (placement === 'overlay') {
-    const triggerLabel =
-      (typeof occurrence.attrs.label === 'string' && occurrence.attrs.label.trim()) ||
-      view.title ||
-      view.tag;
-    return (
-      <div className="custom-view-overlay-trigger-wrap" data-custom-view-overlay={view.tag}>
-        <button
-          type="button"
-          className="secondary custom-view-overlay-trigger"
-          onClick={() => setOverlayOpen(true)}
-        >
-          {triggerLabel}
-        </button>
-        <Dialog
-          open={overlayOpen}
-          title={view.title || triggerLabel}
-          onClose={() => setOverlayOpen(false)}
-          wide
-        >
-          <ShadowHostBody
-            view={view}
-            html={renderedHtml}
-            scriptCss={renderedScriptCss}
-            workViewCss={workViewCss}
-            disableBotAssets={disableBotAssets}
-            interactive={interactive}
-            chatId={chatId}
-            onRunScriptAction={onRunScriptAction}
-            onOpenDirectingPanel={onOpenDirectingPanel}
-            readComposerDraft={readComposerDraft}
-            onApplyComposerPrefill={onApplyComposerPrefill}
-            onRequestPrefillConfirm={setPendingPrefill}
-            onActionNotice={setNotice}
-          />
-          {renderPrefillConfirm()}
-          {effectiveNotice && (
-            <p className="muted ui-meta-row" role="status">
-              {effectiveNotice}
-            </p>
-          )}
-        </Dialog>
-      </div>
-    );
-  }
 
   if (placement === 'inline') {
     return (

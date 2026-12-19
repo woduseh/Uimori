@@ -43,7 +43,6 @@ import type { ContentRole } from '../../../core/risu-content.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
 import { newChatPersona } from '../../../core/bot-defaults.js';
 import { useAction } from '../../lib/useAction.js';
-import { WorkSetupSection } from './WorkSetupSection.js';
 import './new-story.css';
 
 type NewStoryProfileIntent = {
@@ -292,7 +291,7 @@ export function NewStory({
       !packageError &&
       resolvedPackages?.selection === packageSelection &&
       resolvedPackages.library === library);
-  function captureSelection(options?: { blankStart?: boolean }): StorySelection {
+  function captureSelection(): StorySelection {
     if (!defaultsReady) throw new UiError('기본 페르소나를 확인한 뒤 시작해 주세요.');
     if (!packagesReady) throw new UiError('선택한 자료를 불러온 뒤 시작해 주세요.');
     const selectedBot = bot
@@ -328,17 +327,12 @@ export function NewStory({
       ['persona', selectedPersona],
       ...selectedModules.map((item): [ContentRole, Content] => ['module', item]),
     ];
-    const effectiveStart = options?.blankStart ? '' : start;
-    const opening = effectiveStart ? resolveContentOpening(selectedBot, effectiveStart) : null;
-    if (effectiveStart && !opening) throw new UiError('선택한 시작 항목을 다시 확인해 주세요.');
+    const opening = start ? resolveContentOpening(selectedBot, start) : null;
+    if (start && !opening) throw new UiError('선택한 시작 항목을 다시 확인해 주세요.');
 
     if (isNativeWorkContent(selectedBot) && selectedBot.work) {
       const controls = selectedBot.work.controls;
-      const values = controls?.length
-        ? options?.blankStart
-          ? defaultWorkValues(controls)
-          : normalizeWorkValues(controls, workValues)
-        : undefined;
+      const values = controls?.length ? normalizeWorkValues(controls, workValues) : undefined;
       return structuredClone({
         title: title.trim() || `${selectedBot.title}의 채팅`,
         autoTitle: !title.trim(),
@@ -394,9 +388,9 @@ export function NewStory({
           : null,
     });
   }
-  async function create(options?: { blankStart?: boolean }) {
+  async function create() {
     await createAction.run(async () => {
-      const selection = (submitted.current ??= captureSelection(options));
+      const selection = (submitted.current ??= captureSelection());
       if (!created.current) {
         created.current = (await callEndpoint(chatEndpoints.createChat, {
           title: selection.title,
@@ -451,7 +445,6 @@ export function NewStory({
   const activeStartKey = activeBot ? refValue(activeBot) : '';
   const activeNativeWork =
     activeBot && isNativeWorkContent(activeBot) && activeBot.work ? activeBot.work : null;
-  const hasStartSetup = Boolean(activeNativeWork?.startSetup && activeNativeWork.controls?.length);
   const activeBotStarts = contentStarts(activeBot);
   useEffect(() => {
     if (!hasLoadedBody(activeBot) || initializedStart.current === activeStartKey) return;
@@ -496,7 +489,6 @@ export function NewStory({
     initialPersona !== undefined ||
     initialModules !== undefined ||
     multipleStarts ||
-    hasStartSetup ||
     !!defaultsError ||
     !!packageError ||
     !!workspaceError ||
@@ -608,27 +600,6 @@ export function NewStory({
               disabled={locked}
             />
           </>
-        )}
-        {hasStartSetup && activeNativeWork?.controls && activeNativeWork.startSetup && (
-          <WorkSetupSection
-            controls={activeNativeWork.controls}
-            startSetup={activeNativeWork.startSetup}
-            values={workValues}
-            disabled={locked || !packagesReady}
-            onChangeValue={(id, value) => setWorkValues((prev) => ({ ...prev, [id]: value }))}
-            onApplyPreset={(preset, nextValues) => {
-              setWorkValues(nextValues);
-              if (preset.openingId !== undefined) {
-                setStart(preset.openingId ?? '');
-              }
-            }}
-            onBlankStart={() => {
-              const defaults = defaultWorkValues(activeNativeWork.controls!);
-              setWorkValues(defaults);
-              setStart('');
-              void create({ blankStart: true });
-            }}
-          />
         )}
         {hasRichOpeningGallery && openingSection}
         <ContentPicker

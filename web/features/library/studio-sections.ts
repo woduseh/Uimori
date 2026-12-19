@@ -356,9 +356,9 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     labelKey: '작품 옵션',
     kinds: ['bot'],
     defaultFor: ['bot'],
-    hasData: (work) => Boolean(work.controls?.length || work.startSetup),
+    hasData: (work) => Boolean(work.controls?.length),
     count: (work) => work.controls?.length ?? 0,
-    owns: matches(/^\/work\/(controls|startSetup)(\/|$)/u),
+    owns: matches(/^\/work\/controls(\/|$)/u),
     layout: 'canvas',
   },
   {

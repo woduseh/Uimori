@@ -188,9 +188,11 @@ test('NARRUI01 streamlined native work creator builds a zero-entity native-work-
   await expect(studio.getByRole('tab')).toHaveText([
     '기본 정보',
     '인물과 세계',
+    '참고 문서',
     '첫 장면',
     '작품 옵션',
     '표현과 UI',
+    '커스텀 뷰와 미디어',
     '에셋',
   ]);
 
@@ -584,6 +586,7 @@ test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and b
   await expect(epistemicCard).not.toContainText('서하의 필체가 낯익어 의심하기 시작했다.');
 
   const openDirectingNarrative = async () => {
+    await expect(page.getByTestId('source').first()).toBeVisible();
     const btn = page.getByTestId('directing-panel-button');
     await expect(btn).toBeVisible();
     const panel = page.locator('#directing-panel');
@@ -879,8 +882,14 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
   await popover
     .getByLabel('확정 내용', { exact: true })
     .fill('원고 선택으로 바로 확정한 서사 사실');
+  const presentationRefresh = page.waitForResponse(
+    (res) =>
+      res.url().includes(`/sources/${scene1.id}/presentation`) && res.request().method() === 'GET'
+  );
   await popover.getByTestId('selection-narrative-save').click();
   await expect(popover).toBeHidden();
+  await presentationRefresh;
+  await expect(proseContainer).toBeVisible();
 
   // Verify the instantly recorded event appears on Scene 1's inspector!
   await expect(scene1Inspector.getByTestId('scene-narrative-changes')).toContainText(
@@ -898,6 +907,7 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
     const text = node.textContent;
     const start = Math.max(0, text.search(/\S/u));
     const end = Math.min(text.length, start + 12);
+    node.parentElement?.scrollIntoView({ block: 'center' });
     const sel = window.getSelection();
     sel?.setBaseAndExtent(node, start, node, end);
     document.dispatchEvent(new Event('selectionchange'));
@@ -954,12 +964,6 @@ test('NARRUI08 native work studio editorial redesign: mobile switchers, live pre
       default: 'calm',
     },
   ];
-  work.startSetup = {
-    title: '시작 설정',
-    controlIds: ['tone'],
-    allowBlankStart: true,
-    presets: [{ id: 'p1', title: '잔잔한 시작', values: { tone: 'calm' } }],
-  };
   const content = await apiJson<Content>(request, 'POST', '/api/content', {
     format: NATIVE_WORK_FORMAT,
     kind: 'bot',
@@ -1027,27 +1031,28 @@ test('NARRUI08 native work studio editorial redesign: mobile switchers, live pre
     .click();
   await expect(studio.getByTestId('opening-prose-preview')).toContainText('황동 종이 짧게 울렸다.');
 
-  // Tab 4: Controls sticky live WYSIWYG preview (sidepanel <-> wizard)
+  // Tab 4: Controls sticky live WYSIWYG preview
   await selectEditorSection(studio, '작품 옵션');
   const controlsPreview = studio.getByTestId('controls-live-preview');
   await expect(controlsPreview).toBeVisible();
-  await controlsPreview.getByRole('radio', { name: '시작 위저드 미리보기' }).click();
-  await expect(controlsPreview.getByTestId('work-setup-section')).toBeVisible();
+  await expect(controlsPreview).toContainText('분위기');
 
   // Tab 5: Color swatch picker + live visual theme preview
   await selectEditorSection(studio, '표현과 UI');
   const presPreview = studio.getByTestId('presentation-live-preview');
   await expect(presPreview).toBeVisible();
-  const surfaceTokensDetails = studio.locator('details', {
-    hasText: '이야기 UI 색상과 모서리 토큰',
+  const readerColorsDetails = studio.locator('details', {
+    hasText: '리더 색상 토큰 덮어쓰기',
   });
-  await surfaceTokensDetails.locator('> summary').click();
-  const accentPicker = surfaceTokensDetails.locator(
-    'input[type="color"][aria-label="강조색 색상 선택"]'
+  await readerColorsDetails.locator('> summary').click();
+  await readerColorsDetails.getByLabel('추가할 라이트 색상 키').selectOption('accent');
+  await readerColorsDetails.getByRole('button', { name: '추가', exact: true }).click();
+  const accentPicker = readerColorsDetails.locator(
+    'input[type="color"][aria-label="강조 색상 선택"]'
   );
   await expect(accentPicker).toBeVisible();
   await accentPicker.fill('#7a3b2e');
-  await expect(surfaceTokensDetails.getByLabel('강조색', { exact: true })).toHaveValue('#7a3b2e');
+  await expect(readerColorsDetails.getByLabel('강조', { exact: true })).toHaveValue('#7a3b2e');
   await presPreview.getByRole('radio', { name: '다크' }).click();
   await expect(presPreview.locator('.studio-theme-stage')).toHaveAttribute(
     'data-preview-theme',

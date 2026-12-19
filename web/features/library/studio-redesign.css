@@ -1226,18 +1226,6 @@
   min-width: 0;
 }
 
-.studio-preview-feedback {
-  margin: 0;
-  font-size: var(--font-small);
-  color: var(--accent-text);
-}
-
-.studio-preview-empty-wizard {
-  display: grid;
-  gap: 12px;
-  justify-items: start;
-}
-
 /* =========================================================================
    TAB 5 — 표현과 UI (Color Swatch Inputs + Live Visual Theme & Story UI Stage)
    ========================================================================= */

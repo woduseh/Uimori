@@ -57,22 +57,6 @@ export type WorkTextField = WorkFieldBase & {
 
 export type WorkField = WorkBooleanField | WorkSelectField | WorkMultiField | WorkTextField;
 
-export type WorkStartPreset = {
-  id: string;
-  title: string;
-  summary?: string;
-  openingId?: string | null;
-  values: WorkValues;
-};
-
-export type NativeWorkStartSetup = {
-  title?: string;
-  description?: string;
-  controlIds: string[];
-  presets?: WorkStartPreset[];
-  allowBlankStart?: boolean;
-};
-
 export type WorkSession = {
   fields: WorkField[];
   initialValues: WorkValues;
@@ -93,7 +77,6 @@ export type WorkValueSummaryItem = {
 
 export const WORK_FIELDS_MAX = 40;
 export const WORK_CHOICES_MAX = 30;
-export const WORK_START_PRESETS_MAX = 24;
 export const WORK_CUSTOM_TEXT_DEFAULT_MAX = 200;
 export const WORK_CUSTOM_TEXT_MAX = 500;
 export const WORK_TEXT_DEFAULT_MAX = 500;
@@ -103,10 +86,6 @@ export const WORK_LABEL_MAX = 120;
 export const WORK_GROUP_MAX = 80;
 export const WORK_DESCRIPTION_MAX = 400;
 export const WORK_PLACEHOLDER_MAX = 200;
-export const WORK_SETUP_TITLE_MAX = 120;
-export const WORK_SETUP_DESCRIPTION_MAX = 500;
-export const WORK_PRESET_TITLE_MAX = 120;
-export const WORK_PRESET_SUMMARY_MAX = 400;
 
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -474,113 +453,6 @@ export function normalizeWorkValues(
   }
 
   return result;
-}
-
-export function validateWorkStartSetup(
-  value: unknown,
-  fields: readonly WorkField[],
-  openingIds: ReadonlySet<string>
-): NativeWorkStartSetup {
-  const code: WorkErrorCode = 'NATIVE_WORK_INVALID';
-  const raw = plainObject(
-    value,
-    ['title', 'description', 'controlIds', 'presets', 'allowBlankStart'],
-    code,
-    'WORK_START_SETUP_FIELDS'
-  );
-  const title =
-    raw.title !== undefined
-      ? nonBlankString(raw.title, WORK_SETUP_TITLE_MAX, code, 'WORK_START_SETUP_TITLE')
-      : undefined;
-  const description =
-    raw.description !== undefined
-      ? nonBlankString(
-          raw.description,
-          WORK_SETUP_DESCRIPTION_MAX,
-          code,
-          'WORK_START_SETUP_DESCRIPTION'
-        )
-      : undefined;
-
-  if (
-    !Array.isArray(raw.controlIds) ||
-    raw.controlIds.length === 0 ||
-    raw.controlIds.length > WORK_FIELDS_MAX
-  ) {
-    fail(code, 'WORK_START_SETUP_CONTROL_IDS');
-  }
-  const fieldIds = new Set(fields.map((field) => field.id));
-  const seenControls = new Set<string>();
-  const controlIds = raw.controlIds.map((entry) => {
-    const id = validId(entry, code, 'WORK_START_SETUP_CONTROL_ID');
-    if (!fieldIds.has(id) || seenControls.has(id)) {
-      fail(code, 'WORK_START_SETUP_CONTROL_REFERENCE');
-    }
-    seenControls.add(id);
-    return id;
-  });
-
-  let allowBlankStart: boolean | undefined;
-  if (raw.allowBlankStart !== undefined) {
-    if (typeof raw.allowBlankStart !== 'boolean') fail(code, 'WORK_START_SETUP_ALLOW_BLANK');
-    allowBlankStart = raw.allowBlankStart;
-  }
-
-  let presets: WorkStartPreset[] | undefined;
-  if (raw.presets !== undefined) {
-    if (!Array.isArray(raw.presets) || raw.presets.length > WORK_START_PRESETS_MAX) {
-      fail(code, 'WORK_START_SETUP_PRESETS_LIMIT');
-    }
-    const seenPresetIds = new Set<string>();
-    presets = raw.presets.map((entry) => {
-      const p = plainObject(
-        entry,
-        ['id', 'title', 'summary', 'openingId', 'values'],
-        code,
-        'WORK_START_PRESET_FIELDS'
-      );
-      const id = validId(p.id, code, 'WORK_START_PRESET_ID');
-      if (seenPresetIds.has(id)) fail(code, 'WORK_START_PRESET_DUPLICATE_ID');
-      seenPresetIds.add(id);
-      const presetTitle = nonBlankString(
-        p.title,
-        WORK_PRESET_TITLE_MAX,
-        code,
-        'WORK_START_PRESET_TITLE'
-      );
-      const summary =
-        p.summary !== undefined
-          ? nonBlankString(p.summary, WORK_PRESET_SUMMARY_MAX, code, 'WORK_START_PRESET_SUMMARY')
-          : undefined;
-      let openingId: string | null | undefined;
-      if (p.openingId === null) {
-        openingId = null;
-      } else if (p.openingId !== undefined) {
-        openingId = validId(p.openingId, code, 'WORK_START_PRESET_OPENING_ID');
-        if (!openingIds.has(openingId)) fail(code, 'WORK_START_PRESET_OPENING_REFERENCE');
-      }
-      if (!isPlainRecord(p.values)) fail(code, 'WORK_START_PRESET_VALUES');
-      const values = normalizeWorkValues(fields, p.values, {
-        partial: true,
-        errorCode: code,
-      });
-      return {
-        id,
-        title: presetTitle,
-        ...(summary !== undefined ? { summary } : {}),
-        ...(openingId !== undefined ? { openingId } : {}),
-        values,
-      };
-    });
-  }
-
-  return {
-    ...(title !== undefined ? { title } : {}),
-    ...(description !== undefined ? { description } : {}),
-    controlIds,
-    ...(presets && presets.length > 0 ? { presets } : {}),
-    ...(allowBlankStart !== undefined ? { allowBlankStart } : {}),
-  };
 }
 
 export function validateWorkSession(

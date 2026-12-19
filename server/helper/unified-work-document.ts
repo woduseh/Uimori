@@ -69,7 +69,6 @@ const NATIVE_WORK_SHORTHAND_ROOTS = new Set([
   'defaultOpeningId',
   'documents',
   'controls',
-  'startSetup',
   'presentation',
   'visuals',
   'defaultCastIds',
@@ -199,14 +198,6 @@ export function keyedCollectionSpecForSegments(
       return { keyField: 'id', allowSlugAlias: false };
     }
     if (
-      parentSegments.length === 3 &&
-      parentSegments[0] === 'work' &&
-      parentSegments[1] === 'startSetup' &&
-      parentSegments[2] === 'presets'
-    ) {
-      return { keyField: 'id', allowSlugAlias: false };
-    }
-    if (
       parentSegments.length === 5 &&
       parentSegments[0] === 'entities' &&
       parentSegments[2] === 'projection' &&
@@ -275,7 +266,6 @@ const AUTO_VIVIFY_CONTAINER_PATHS: ReadonlyArray<readonly string[]> = [
   ...AUTO_VIVIFY_ARRAY_PATHS,
   ['work', 'presentation'],
   ['work', 'presentation', 'reader'],
-  ['work', 'presentation', 'storyUi'],
   ['work', 'presentation', 'css'],
   ['work', 'visuals'],
   ['work', 'visuals', 'assets'],

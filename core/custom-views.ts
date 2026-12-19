@@ -5,40 +5,8 @@ import {
 } from './package-media.js';
 import { ValidationError } from './validation-error.js';
 
-export const CUSTOM_VIEW_PLACEMENTS = [
-  'block',
-  'inline',
-  'pin',
-  'overlay',
-  'dock',
-  'stage',
-] as const;
+export const CUSTOM_VIEW_PLACEMENTS = ['block', 'inline', 'stage'] as const;
 export type CustomViewPlacement = (typeof CUSTOM_VIEW_PLACEMENTS)[number];
-
-export const CUSTOM_VIEW_DOCK_PRESENTATIONS = ['drawer', 'popover', 'modal'] as const;
-export type CustomViewDockPresentation = (typeof CUSTOM_VIEW_DOCK_PRESENTATIONS)[number];
-
-export const CUSTOM_VIEW_DOCK_CORNER_POSITIONS = [
-  'bottom-right',
-  'bottom-left',
-  'top-right',
-  'top-left',
-] as const;
-export type CustomViewDockCornerPosition = (typeof CUSTOM_VIEW_DOCK_CORNER_POSITIONS)[number];
-
-export const CUSTOM_VIEW_DOCK_POSITIONS = ['auto', ...CUSTOM_VIEW_DOCK_CORNER_POSITIONS] as const;
-export type CustomViewDockPosition = (typeof CUSTOM_VIEW_DOCK_POSITIONS)[number];
-
-export type NativeCustomViewDockConfig = {
-  label?: string;
-  icon?: string;
-  badgeStateKey?: string;
-  presentation?: CustomViewDockPresentation;
-  position?: CustomViewDockPosition;
-  mobilePosition?: CustomViewDockCornerPosition;
-  order?: number;
-  defaultOpen?: boolean;
-};
 
 export const CUSTOM_VIEW_PROP_TYPES = ['string', 'number', 'boolean', 'enum'] as const;
 export type CustomViewPropType = (typeof CUSTOM_VIEW_PROP_TYPES)[number];
@@ -73,8 +41,7 @@ export type NativeCustomViewDefinition = {
   title: string;
   description?: string;
   placement?: CustomViewPlacement;
-  pinSlot?: string;
-  dock?: NativeCustomViewDockConfig;
+  frameless?: boolean;
   props?: NativeCustomViewProp[];
   slots?: NativeCustomViewSlot[];
   css?: string;
@@ -114,8 +81,7 @@ export function validateNativeCustomViews(value: unknown): NativeCustomViewDefin
       'title',
       'description',
       'placement',
-      'pinSlot',
-      'dock',
+      'frameless',
       'props',
       'slots',
       'css',
@@ -154,101 +120,11 @@ export function validateNativeCustomViews(value: unknown): NativeCustomViewDefin
       }
       view.placement = raw.placement as CustomViewPlacement;
     }
-    if (raw.pinSlot !== undefined) {
-      if (typeof raw.pinSlot !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/u.test(raw.pinSlot.trim())) {
-        failView('NATIVE_WORK_VIEW_PIN_SLOT');
+    if (raw.frameless !== undefined) {
+      if (typeof raw.frameless !== 'boolean') {
+        failView('NATIVE_WORK_VIEW_FRAMELESS');
       }
-      view.pinSlot = raw.pinSlot.trim();
-    }
-    if (raw.dock !== undefined) {
-      if (
-        !raw.dock ||
-        typeof raw.dock !== 'object' ||
-        Array.isArray(raw.dock) ||
-        ![Object.prototype, null].includes(Object.getPrototypeOf(raw.dock))
-      ) {
-        failView('NATIVE_WORK_VIEW_DOCK');
-      }
-      const d = raw.dock as Record<string, unknown>;
-      const dockAllowed = [
-        'label',
-        'icon',
-        'badgeStateKey',
-        'presentation',
-        'position',
-        'mobilePosition',
-        'order',
-        'defaultOpen',
-      ];
-      if (Reflect.ownKeys(d).some((k) => typeof k !== 'string' || !dockAllowed.includes(k))) {
-        failView('NATIVE_WORK_VIEW_DOCK_FIELDS');
-      }
-      const dock: NativeCustomViewDockConfig = {};
-      if (d.label !== undefined) {
-        if (typeof d.label !== 'string' || !d.label.trim() || d.label.trim().length > 60) {
-          failView('NATIVE_WORK_VIEW_DOCK_LABEL');
-        }
-        dock.label = d.label.trim();
-      }
-      if (d.icon !== undefined) {
-        if (typeof d.icon !== 'string' || d.icon.trim().length > 16) {
-          failView('NATIVE_WORK_VIEW_DOCK_ICON');
-        }
-        if (d.icon.trim()) dock.icon = d.icon.trim();
-      }
-      if (d.badgeStateKey !== undefined) {
-        if (
-          typeof d.badgeStateKey !== 'string' ||
-          !/^[A-Za-z0-9_.-]{1,64}$/u.test(d.badgeStateKey.trim()) ||
-          FORBIDDEN_NAMES.has(d.badgeStateKey.trim())
-        ) {
-          failView('NATIVE_WORK_VIEW_DOCK_BADGE_KEY');
-        }
-        dock.badgeStateKey = d.badgeStateKey.trim();
-      }
-      if (d.presentation !== undefined) {
-        if (
-          typeof d.presentation !== 'string' ||
-          !(CUSTOM_VIEW_DOCK_PRESENTATIONS as readonly string[]).includes(d.presentation)
-        ) {
-          failView('NATIVE_WORK_VIEW_DOCK_PRESENTATION');
-        }
-        dock.presentation = d.presentation as CustomViewDockPresentation;
-      }
-      if (d.position !== undefined) {
-        if (
-          typeof d.position !== 'string' ||
-          !(CUSTOM_VIEW_DOCK_POSITIONS as readonly string[]).includes(d.position)
-        ) {
-          failView('NATIVE_WORK_VIEW_DOCK_POSITION');
-        }
-        dock.position = d.position as CustomViewDockPosition;
-      }
-      if (d.mobilePosition !== undefined) {
-        if (
-          typeof d.mobilePosition !== 'string' ||
-          !(CUSTOM_VIEW_DOCK_CORNER_POSITIONS as readonly string[]).includes(d.mobilePosition)
-        ) {
-          failView('NATIVE_WORK_VIEW_DOCK_MOBILE_POSITION');
-        }
-        dock.mobilePosition = d.mobilePosition as CustomViewDockCornerPosition;
-      }
-      if (d.order !== undefined) {
-        if (
-          typeof d.order !== 'number' ||
-          !Number.isSafeInteger(d.order) ||
-          d.order < -100 ||
-          d.order > 100
-        ) {
-          failView('NATIVE_WORK_VIEW_DOCK_ORDER');
-        }
-        dock.order = d.order;
-      }
-      if (d.defaultOpen !== undefined) {
-        if (typeof d.defaultOpen !== 'boolean') failView('NATIVE_WORK_VIEW_DOCK_DEFAULT_OPEN');
-        dock.defaultOpen = d.defaultOpen;
-      }
-      if (Object.keys(dock).length > 0) view.dock = dock;
+      view.frameless = raw.frameless;
     }
     if (raw.props !== undefined) {
       if (!Array.isArray(raw.props) || raw.props.length > CUSTOM_VIEW_MAX_PROPS) {
@@ -611,8 +487,10 @@ export function scanCustomViewTags(
 }
 
 /**
- * Returns the custom view tag when `text` consists solely of one block-level,
- * non-prompt custom view tag (e.g. a Turn-0 interactive `<ui:*-launcher />`).
+ * Returns the custom view tag when an opening should render in wide frameless mode:
+ * - Explicitly when `text` contains a standalone block view with `frameless: true`.
+ * - Explicitly disabled when a view sets `frameless: false`.
+ * - Automatically when `text` consists solely of one block-level, non-prompt `<ui:tag />`.
  */
 export function extractStandaloneCustomViewTag(
   text: string,
@@ -621,6 +499,16 @@ export function extractStandaloneCustomViewTag(
   const trimmed = text.trim();
   if (!trimmed || !trimmed.includes('<ui:')) return null;
   const occurrences = scanCustomViewTags(trimmed);
+  if (occurrences.length === 0) return null;
+  if (views) {
+    for (const candidate of occurrences) {
+      if (!candidate.standalone) continue;
+      const def = views.find((item) => item.tag === candidate.tag);
+      if (def && (def.placement ?? 'block') === 'block' && def.frameless === true) {
+        return candidate.tag;
+      }
+    }
+  }
   if (occurrences.length !== 1) return null;
   const occ = occurrences[0]!;
   if (occ.start !== 0 || occ.end !== trimmed.length || !occ.standalone) return null;
@@ -628,6 +516,7 @@ export function extractStandaloneCustomViewTag(
     const view = views.find((item) => item.tag === occ.tag);
     if (!view) return null;
     if ((view.placement ?? 'block') !== 'block') return null;
+    if (view.frameless === false) return null;
     if (view.includeInPrompt !== false) return null;
   }
   return occ.tag;
@@ -1340,9 +1229,7 @@ export function renderNativeWorkCustomViewsGuide(
   views: readonly NativeCustomViewDefinition[] | undefined
 ): string {
   const active = (views ?? []).filter((v) =>
-    v.placement === 'dock' || v.placement === 'stage'
-      ? v.includeInPrompt === true
-      : v.includeInPrompt !== false
+    v.placement === 'stage' ? v.includeInPrompt === true : v.includeInPrompt !== false
   );
   if (active.length === 0) return '';
   const lines: string[] = [

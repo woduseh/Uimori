@@ -1187,30 +1187,14 @@ function pruneAudioThemesAfterTrackRemoval(
   survivingTrackIds: ReadonlySet<string>
 ): Record<string, NativeWorkAudioTheme> | undefined {
   if (!themes) return undefined;
-  const preliminary: Record<string, NativeWorkAudioTheme> = {};
+  const cleaned: Record<string, NativeWorkAudioTheme> = {};
   for (const [thId, th] of Object.entries(themes)) {
     const keptIds = th.trackIds.filter((id) => survivingTrackIds.has(id));
     if (keptIds.length > 0) {
-      preliminary[thId] = { ...th, trackIds: keptIds };
+      cleaned[thId] = { ...th, trackIds: keptIds };
     }
   }
-  const survivingThemeIds = new Set(Object.keys(preliminary));
-  if (survivingThemeIds.size === 0) return undefined;
-  const cleaned: Record<string, NativeWorkAudioTheme> = {};
-  for (const [thId, th] of Object.entries(preliminary)) {
-    if (th.followUpThemeIds) {
-      const keptFollowUps = th.followUpThemeIds.filter((id) => survivingThemeIds.has(id));
-      if (keptFollowUps.length > 0) {
-        cleaned[thId] = { ...th, followUpThemeIds: keptFollowUps };
-      } else {
-        const { followUpThemeIds: _dropped, ...rest } = th;
-        cleaned[thId] = rest;
-      }
-    } else {
-      cleaned[thId] = th;
-    }
-  }
-  return cleaned;
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
 }
 
 function collectReferencedNativeWorkAssets(

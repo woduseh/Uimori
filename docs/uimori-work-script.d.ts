@@ -239,7 +239,7 @@ export interface TurnCommittedResult {
 
 export interface RenderViewContext extends CommonWorkScriptContext {
   readonly tag: string;
-  readonly placement: 'block' | 'inline' | 'pin' | 'overlay' | 'dock' | 'stage';
+  readonly placement: 'block' | 'inline' | 'stage';
   readonly props: Readonly<Record<string, string>>;
   readonly slots: Readonly<Record<string, string>>;
 }
