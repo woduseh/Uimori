@@ -45,6 +45,8 @@ const { env, totalStarted, results, steps } = await startChecks('check:fast');
 const { base, files } = changedFiles();
 const { inputs: changed, browser } = checkTargets(files);
 console.log(`[check:fast] ${files.length} changed vs ${base} · browser tests not run`);
+if (files.filter((file) => /^(?:web|server|core|packages)\/.*\.tsx?$/u.test(file)).length >= 2)
+  console.log('  반복 수정 누락 후보 확인 · npm run focus -- --gaps');
 if (browser.length) {
   const { browserHints } = await import('./browser-targets.mjs');
   const specs = browserSpecs(readFeatureMap());

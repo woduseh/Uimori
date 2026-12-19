@@ -7,6 +7,7 @@ import { changedFiles, checkTargets, git } from '../scripts/change-set.mjs';
 import { testSummary } from '../scripts/check-runner.mjs';
 import { readFeatureMap } from '../scripts/feature-map.mjs';
 import { focus } from '../scripts/focus.mjs';
+import { impactLines } from '../scripts/focus-impact.mjs';
 import { browserHints, matchingCases, resolveTargets } from '../scripts/browser-targets.mjs';
 import { killOwned, spawnVerificationServer } from '../scripts/lib.mjs';
 import { planVerification } from '../scripts/verify.mjs';
@@ -98,6 +99,110 @@ test('focus uses current files, labels historical hints, and keeps changed case 
     expect(impact).not.toContain('web/other.ts');
     expect(focus(['Panel.ts', '--impact'], cwd)).toContain('web/constant.ts ← Panel.ts');
     expect(focus(['[not.*a regex]'], cwd)).toContain('대상 파일 없음');
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('impact follows specific collaborators, bounds shared hubs and separates symbol clues', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'uimori-impact-'));
+  try {
+    const files = new Set<string>();
+    const write = (name: string, text: string) => {
+      files.add(name);
+      writeFileSync(join(cwd, name), text);
+    };
+    write(
+      'invoice.ts',
+      [
+        "import {persist} from './persist.js';",
+        "import {log} from './log.js';",
+        'export function submitInvoice(invoiceCurrency) { log();return persist(invoiceCurrency); }',
+      ].join('\n')
+    );
+    write('persist.ts', "export {save as persist} from './storage.js';");
+    write('storage.ts', 'export function save(){}');
+    write('rates.ts', 'export const invoiceCurrency = 1;');
+    write('log.ts', 'export function log(){}');
+    for (let i = 0; i < 20; i++) write('unrelated' + i + '.ts', "import {log} from './log.js';");
+    write('comment.ts', "// import './persist.js'");
+    write('invalid.ts', "import {persist} from './persist.js'; const a =");
+    const report = impactLines(['invoice.ts'], files, cwd, ['submitInvoice']).join('\n');
+    expect(report.indexOf('persist.ts')).toBeLessThan(report.indexOf('log.ts'));
+    expect(report).toContain('storage.ts ← persist.ts');
+    expect(report).toContain('파싱 제외 invalid.ts');
+    expect(report).not.toMatch(/unrelated|comment\.ts/u);
+    expect(report).toMatch(/후속 검색어[\s\S]*invoiceCurrency[\s\S]*rates\.ts/u);
+    expect(report.match(/storage\.ts/gu)).toHaveLength(1);
+    files.delete('storage.ts');
+    expect(impactLines(['invoice.ts'], files, cwd, ['submitInvoice']).join('\n')).not.toContain(
+      'storage.ts'
+    );
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('gaps compares staged, unstaged and new sources with Git without changing them', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'uimori-gaps-'));
+  try {
+    const run = (...args: string[]) => git(args, cwd);
+    const write = (name: string, source: string) => writeFileSync(join(cwd, 'web', name), source);
+    run('init', '-b', 'main');
+    mkdirSync(join(cwd, 'web'));
+    const old = 'export const row=<OldRow>{oldValue()}</OldRow>;';
+    for (const file of ['first.tsx', '두 번째.tsx', 'missed.tsx']) write(file, old);
+    write('option.tsx', "const label=<strong>{'신규 문구'}</strong>;");
+    write('ignored.tsx', "const hint=<span aria-label={'신규 문구'} />; // oldValue()");
+    run('add', '.');
+    run(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=test@example.invalid',
+      '-c',
+      'commit.gpgSign=false',
+      'commit',
+      '-m',
+      'base'
+    );
+    run('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    run('switch', '-c', 'feature');
+    const migrated = 'export const row=<NewRow>{newValue()}</NewRow>;';
+    write('first.tsx', migrated);
+    run('add', 'web/first.tsx');
+    write('두 번째.tsx', migrated);
+    write('labels.ts', "export const labels={option:['신규 문구','별칭'],theme:['다른 문구']};");
+    const before = run('status', '--porcelain');
+    const report = focus(['--gaps'], cwd);
+    expect(report).toContain('web/missed.tsx:1');
+    expect(report).toContain('<OldRow');
+    expect(report).toContain('oldValue(');
+    expect(report).toContain('web/option.tsx:1');
+    expect(report).not.toContain('ignored.tsx');
+    expect(run('status', '--porcelain')).toBe(before);
+    expect(() => focus(['--gaps', '--impact'], cwd)).toThrow();
+    write('missed.tsx', migrated);
+    write('option.tsx', 'const label=<Field name="option"/>;');
+    run('add', '.');
+    run(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=test@example.invalid',
+      '-c',
+      'commit.gpgSign=false',
+      'commit',
+      '-m',
+      'complete'
+    );
+    expect(focus(['--gaps'], cwd)).toContain('일치 후보 없음');
+    run('mv', 'web/두 번째.tsx', 'web/옮긴 파일.tsx');
+    expect(changedFiles(cwd).files).toEqual(
+      expect.arrayContaining(['web/두 번째.tsx', 'web/옮긴 파일.tsx'])
+    );
+    write('broken.ts', 'const unfinished =');
+    expect(focus(['--gaps'], cwd)).toContain('파싱 제외 web/broken.ts');
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

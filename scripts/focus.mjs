@@ -5,11 +5,13 @@ import { browserHints } from './browser-targets.mjs';
 import { changedFiles, git } from './change-set.mjs';
 import { browserSpecs, readFeatureMap } from './feature-map.mjs';
 import { impactLines } from './focus-impact.mjs';
+import { gapLines } from './focus-gaps.mjs';
 import { root } from './lib.mjs';
 import { isMain } from './release-common.mjs';
 
 const usage =
-  'npm run focus -- [검색어 ...] [--in 디렉터리] [--impact]  (검색어 생략 시 변경 파일 기준)';
+  'npm run focus -- [검색어 ...] [--in 디렉터리] [--impact]  (검색어 생략 시 변경 파일 기준)\n' +
+  'npm run focus -- --gaps [--in 디렉터리]  (반복 수정 누락 후보)';
 const roots = ['core', 'packages', 'server', 'web', 'scripts', 'tests', 'docs'];
 const extensions = ['ts', 'tsx', 'mjs', 'css', 'md', 'json'];
 const limits = { 코드: 7, 문서: 4, Vitest: 4, Playwright: 4 };
@@ -18,9 +20,11 @@ function parseArgs(args) {
   const terms = new Set(),
     scopes = new Set();
   let impact = false;
+  let gaps = false;
   for (let i = 0; i < args.length; i++) {
     const value = args[i].trim().replaceAll('\\', '/');
     if (value === '--impact') impact = true;
+    else if (value === '--gaps') gaps = true;
     else if (value === '--in') {
       const scope = args[++i]?.replaceAll('\\', '/').replace(/^\.\//u, '').replace(/\/+$/u, '');
       if (
@@ -33,7 +37,8 @@ function parseArgs(args) {
     } else if (!value || value.startsWith('--')) throw new Error(usage);
     else terms.add(value);
   }
-  return { terms: [...terms], scopes: [...scopes], impact };
+  if (gaps && (terms.size || impact)) throw new Error(usage);
+  return { terms: [...terms], scopes: [...scopes], impact, gaps };
 }
 
 function group(file) {
@@ -167,10 +172,9 @@ function coChanges(commits, anchors, isAvailable, seen) {
 }
 
 export function focus(args, cwd = root) {
-  const { terms, scopes, impact } = parseArgs(args);
+  const { terms, scopes, impact, gaps } = parseArgs(args);
   const changes = changedFiles(cwd);
   const current = new Set(changes.files);
-  const specs = browserSpecs(readFeatureMap(cwd));
   const output = [
     git(['log', '-1', '--format=%h %s'], cwd).trim(),
     changes.files.length +
@@ -194,6 +198,9 @@ export function focus(args, cwd = root) {
   );
   const isAvailable = (file) =>
     listed.has(file) && lstatSync(path.join(cwd, file), { throwIfNoEntry: false })?.isFile();
+  const available = () => new Set([...listed].filter(isAvailable));
+  if (gaps) return [...output, ...gapLines(changes, available(), cwd, scopes)].join('\n');
+  const specs = browserSpecs(readFeatureMap(cwd));
   const matches = [];
   const words = terms.map((word) => ({ word, folded: word.toLowerCase() }));
   const content = terms.length ? contentHits(terms, scopes, cwd) : null;
@@ -265,8 +272,10 @@ export function focus(args, cwd = root) {
     output.push(
       ...impactLines(
         code.slice(0, limits.코드).map(({ file }) => file),
-        new Set([...listed].filter(isAvailable)),
-        cwd
+        available(),
+        cwd,
+        terms,
+        new Set(matches.map(({ file }) => file))
       )
     );
   const suggestions = [];
