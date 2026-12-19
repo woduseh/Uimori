@@ -16,8 +16,6 @@ import { EditorStudio, useStudioSection } from './EditorStudio.js';
 import { presetChangeSection, presetChanges, presetSections } from './studio-sections.js';
 import { EditorChanges, PreviousVersionAction, RestoredVersionNotice } from './EditorChanges.js';
 import { changedValuePaths } from './editor-values.js';
-import { useCodeFieldBases } from './change-review.js';
-import { CodeFieldBaseContext } from '../../ui/CodeField.js';
 import type { EditorReveal } from '../../ui/code-field-reveal.js';
 import { CopyIcon } from '../../ui/ui-icons.js';
 import { SaveButton } from '../../ui/SaveButton.js';
@@ -163,7 +161,6 @@ export function PromptEditor({
     !!initialPreset
   );
   const sectionOf = presetChangeSection(sections);
-  const codeBases = useCodeFieldBases(state.document.baseModel, model, state.dirty, sectionOf);
   const [reveal, setReveal] = useState<EditorReveal | null>(null);
   const revealEpoch = useRef(0);
   const anchor = useResourceAnchor('prompt-preset', state.document.targetId);
@@ -634,43 +631,41 @@ ${warnings[1]}`;
           <fieldset className="prompt-editor-fields" disabled={busy}>
             {initialPreset === undefined && metadata}
             <fieldset className="prompt-composer-frame">
-              <CodeFieldBaseContext value={codeBases}>
-                {isNativeCreativeProgram(draft.program) ? (
-                  <NativeCreativePresetEditor
-                    key={`${role}:${session.options.editorKey}`}
-                    program={draft.program}
-                    values={model.values}
-                    onValuesChange={(values) => edit({ values })}
-                    metadata={initialPreset !== undefined ? metadata : undefined}
-                    onChange={(program) =>
-                      edit((current) => ({
-                        ...current,
-                        program,
-                        values: reconcilePromptValues(program, current.values).values,
-                      }))
-                    }
-                  />
-                ) : (
-                  <NativeRisuPresetEditor
-                    key={`${role}:${session.options.editorKey}`}
-                    reveal={reveal}
-                    anchor={anchor}
-                    onSelect={selectSection}
-                    idPrefix={sectionId}
-                    program={draft.program}
-                    metadata={initialPreset !== undefined ? metadata : undefined}
-                    values={model.values}
-                    onValuesChange={(values) => edit({ values })}
-                    onChange={(program) =>
-                      edit((current) => ({
-                        ...current,
-                        program,
-                        values: reconcilePromptValues(program, current.values).values,
-                      }))
-                    }
-                  />
-                )}
-              </CodeFieldBaseContext>
+              {isNativeCreativeProgram(draft.program) ? (
+                <NativeCreativePresetEditor
+                  key={`${role}:${session.options.editorKey}`}
+                  program={draft.program}
+                  values={model.values}
+                  onValuesChange={(values) => edit({ values })}
+                  metadata={initialPreset !== undefined ? metadata : undefined}
+                  onChange={(program) =>
+                    edit((current) => ({
+                      ...current,
+                      program,
+                      values: reconcilePromptValues(program, current.values).values,
+                    }))
+                  }
+                />
+              ) : (
+                <NativeRisuPresetEditor
+                  key={`${role}:${session.options.editorKey}`}
+                  reveal={reveal}
+                  anchor={anchor}
+                  onSelect={selectSection}
+                  idPrefix={sectionId}
+                  program={draft.program}
+                  metadata={initialPreset !== undefined ? metadata : undefined}
+                  values={model.values}
+                  onValuesChange={(values) => edit({ values })}
+                  onChange={(program) =>
+                    edit((current) => ({
+                      ...current,
+                      program,
+                      values: reconcilePromptValues(program, current.values).values,
+                    }))
+                  }
+                />
+              )}
             </fieldset>
           </fieldset>
           <TransientNotice content={busy ? null : status} />

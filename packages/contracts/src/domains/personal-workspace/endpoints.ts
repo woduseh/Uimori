@@ -136,11 +136,6 @@ export const personalWorkspaceEndpoints = {
     cache: 'no-store',
     admission: 'always',
   }),
-  readCbsFunctions: defineEndpoint<typeof operations.readCbsFunctions>()({
-    operation: 'personal-workspace.readCbsFunctions',
-    method: 'GET',
-    path: '/risu/cbs-functions',
-  }),
   readDiagnosticsMetrics: defineEndpoint<typeof operations.readDiagnosticsMetrics>()({
     operation: 'personal-workspace.readDiagnosticsMetrics',
     method: 'GET',

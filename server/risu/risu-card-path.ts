@@ -24,7 +24,7 @@ import { readCardModule } from './risu-card-module.js';
 import { invalidCard, readCardZip, type CardRangeReader } from './risu-card-zip.js';
 import { AppError } from '../app-errors.js';
 
-const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+export const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 function fileReader(path: string) {
   let fd: number | undefined = openSync(path, 'r');
@@ -175,13 +175,18 @@ function readCardPng(
   if (document === undefined) return invalidCard();
   if (statSync(coverPath).size > RISU_IMPORT_MAX_ENTRY_BYTES) return invalidCard();
   members.set('__png_cover__.png', () => readFileSync(coverPath));
-  let outer = record(document);
+  return finalizePngCardDocument(document, attachmentPaths);
+}
+
+function finalizePngCardDocument(
+  rawDocument: unknown,
+  attachmentPaths: ReadonlyMap<string, string>
+): unknown {
+  let outer = record(rawDocument);
   if (outer.spec === 'chara_card_v2') {
     outer = { ...outer, spec: 'chara_card_v3', spec_version: '3.0', data: record(outer.data) };
-    document = outer;
   } else if (outer.spec === undefined && typeof outer.name === 'string') {
     outer = { spec: 'chara_card_v3', spec_version: '3.0', data: outer };
-    document = outer;
   } else if (outer.spec !== 'chara_card_v3') {
     throw new AppError(400, 'RISU_IMPORT_V3_REQUIRED');
   }
@@ -200,7 +205,85 @@ function readCardPng(
         if (memberPath) asset.uri = `embeded://${memberPath}`;
       }
     }
-  return document;
+  return outer;
+}
+
+export function readCardPngBuffer(bytes: Buffer, members: Map<string, () => Buffer>): unknown {
+  const size = bytes.length;
+  let cursor = 8,
+    document: unknown,
+    v2Document: unknown,
+    ended = false,
+    assetCount = 0;
+  const attachmentPaths = new Map<string, string>();
+  const coverChunks: Buffer[] = [pngSignature];
+  let coverBytes = pngSignature.length;
+  while (cursor < size) {
+    if (cursor + 12 > size) return invalidCard();
+    const length = bytes.readUInt32BE(cursor);
+    const type = bytes.toString('ascii', cursor + 4, cursor + 8);
+    if (cursor + 12 + length > size) return invalidCard();
+    let key = '',
+      payloadOffset = 0;
+    if (type === 'tEXt') {
+      const first = bytes.subarray(cursor + 8, cursor + 8 + Math.min(length, 80)),
+        separator = first.indexOf(0);
+      if (separator < 1 || separator > 79) return invalidCard();
+      key = first.toString('latin1', 0, separator);
+      payloadOffset = separator + 1;
+    }
+    const transport = key === 'chara' || key === 'ccv3' || key.startsWith('chara-ext-asset_');
+    const crcInput = bytes.subarray(cursor + 4, cursor + 8 + length);
+    const footer = bytes.readUInt32BE(cursor + 8 + length);
+    if (footer !== crc32(crcInput)) return invalidCard();
+    if (!transport) {
+      const fullChunk = bytes.subarray(cursor, cursor + 12 + length);
+      coverBytes += fullChunk.length;
+      if (coverBytes > RISU_IMPORT_MAX_ENTRY_BYTES) return invalidCard();
+      coverChunks.push(fullChunk);
+    } else {
+      const payload = bytes
+        .subarray(cursor + 8 + payloadOffset, cursor + 8 + length)
+        .toString('latin1');
+      if (key.startsWith('chara-ext-asset_')) {
+        const assetKey = key.replace(/^chara-ext-asset_:?/u, '');
+        if (!assetKey || ++assetCount > RISU_IMPORT_MAX_ASSETS || attachmentPaths.has(assetKey))
+          return invalidCard();
+        const cleaned = payload.replace(/\s+/gu, '');
+        if (!cleaned || cleaned.length % 4 === 1) return invalidCard();
+        const normalized =
+          cleaned.length % 4 === 0
+            ? cleaned
+            : cleaned.padEnd(cleaned.length + (4 - (cleaned.length % 4)), '=');
+        if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(normalized)) return invalidCard();
+        const assetBytes = Buffer.from(normalized, 'base64');
+        if (
+          assetBytes.toString('base64') !== normalized ||
+          assetBytes.length > RISU_IMPORT_MAX_ENTRY_BYTES
+        )
+          return invalidCard();
+        const memberPath = `__png_asset__/${assetCount}.bin`;
+        attachmentPaths.set(assetKey, memberPath);
+        members.set(memberPath, () => assetBytes);
+      } else if (key === 'ccv3') {
+        if (document !== undefined) return invalidCard();
+        document = decodeCardBase64Json(payload);
+      } else if (key === 'chara' && v2Document === undefined) {
+        v2Document = decodeCardBase64Json(payload);
+      }
+    }
+    cursor += length + 12;
+    if (type === 'IEND') {
+      ended = true;
+      break;
+    }
+  }
+  if (!ended || cursor !== size) return invalidCard();
+  if (document === undefined) document = v2Document;
+  if (document === undefined) return invalidCard();
+  const coverBuffer = Buffer.concat(coverChunks);
+  members.set('__png_cover__.png', () => coverBuffer);
+  return finalizePngCardDocument(document, attachmentPaths);
 }
 
 export async function readCardPath(path: string, name: string, workspaceDirectory?: string) {

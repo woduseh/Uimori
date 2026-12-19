@@ -44,7 +44,7 @@
 | `=이름=group` … `=이름=groupEnd` | 그 사이의 토글을 한 묶음으로 보여 줘요. |
 | `=이름=caption`, `=이름=divider` | 설명 글과 구분선. |
 
-키는 120자 이하이고 제어 문자를 쓸 수 없으며 한 선언 안에서 겹치면 안 돼요. CBS와 Lua는 토글 값을 `toggle_<키>` 전역 값으로 읽어요(객체 예약 키 `__proto__`·`prototype`·`constructor`나 네이티브 프리셋 `controls`와 충돌하는 키는 내부 제어 ID가 `risu-toggle:<encoded>`로 격리되지만 `toggle_<원래 키>`는 그대로 보존해요). 선택지 순서를 바꾸면 저장된 값의 뜻이 달라질 수 있으니 `code_check`(`preset_validate`)로 확인해요.
+키는 120자 이하이고 제어 문자를 쓸 수 없으며 한 선언 안에서 겹치면 안 돼요. CBS와 Lua는 토글 값을 `toggle_<키>` 전역 값으로 읽어요(객체 예약 키 `__proto__`·`prototype`·`constructor`나 네이티브 프리셋 `controls`와 충돌하는 키는 내부 제어 ID가 `risu-toggle:<encoded>`로 격리되지만 `toggle_<원래 키>`는 그대로 보존해요). 선택지 순서를 바꾸면 저장된 값(인덱스 번호)의 뜻이 달라질 수 있으니 주의해요.
 
 ## 알아 둘 점
 

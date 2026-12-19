@@ -422,27 +422,6 @@ export const personalWorkspaceOperations = {
       authenticated: z.boolean(),
     })
   ),
-  readCbsFunctions: defineOperation(
-    'personal-workspace.readCbsFunctions',
-    z.strictObject({}),
-    z.strictObject({
-      functions: z.array(
-        z.strictObject({
-          name: z.string(),
-          aliases: z.array(z.string()),
-          description: z.string(),
-          deprecated: z
-            .strictObject({
-              message: z.string(),
-              replacement: z.string().optional(),
-            })
-            .optional(),
-          internal: z.boolean().optional(),
-          documentationOnly: z.boolean().optional(),
-        })
-      ),
-    })
-  ),
   readDiagnosticsMetrics: defineOperation(
     'personal-workspace.readDiagnosticsMetrics',
     z.strictObject({}),

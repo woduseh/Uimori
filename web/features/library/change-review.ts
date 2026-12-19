@@ -1,9 +1,6 @@
-import { useEffect, useEffectEvent, useState } from 'react';
 import { formatNumber } from '../../lib/format.js';
-import { codeFieldName } from '../../ui/code-field-reveal.js';
 import {
   editorChangeView,
-  editorFieldChanges,
   editorItemName,
   type EditorChangeKind,
   type EditorChangeView,
@@ -332,85 +329,4 @@ const UNSAFE_REVERT =
 
 export function canRevert(card: ReviewCard<string>, section: ChangedSection<string>): boolean {
   return !section.pending && card.view.type !== 'summary' && !UNSAFE_REVERT.test(card.change.path);
-}
-
-function itemFieldNames(change: EditorFieldChange): string[] {
-  const item = change.item!;
-  if (item.kind === 'greetings') return [''];
-  const value = change.after;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
-  const record = value as Record<string, unknown>;
-  const names = Object.keys(record).filter((key) => typeof record[key] === 'string');
-  if (item.kind === 'triggers' && Array.isArray(record.effect))
-    record.effect.forEach((effect, index) => {
-      if (
-        effect &&
-        typeof effect === 'object' &&
-        typeof (effect as { code?: unknown }).code === 'string'
-      )
-        names.push(`effect/${index}`);
-    });
-  return names;
-}
-
-const BASE_DELAY_MS = 300;
-
-export function useCodeFieldBases(
-  base: unknown,
-  model: unknown,
-  dirty: boolean,
-  sectionOf: (path: string) => string
-): ReadonlyMap<string, string> | null {
-  const [bases, setBases] = useState<ReadonlyMap<string, string> | null>(null);
-  const readSection = useEffectEvent(sectionOf);
-  useEffect(() => {
-    if (!dirty) {
-      setBases(null);
-      return;
-    }
-    const timer = setTimeout(
-      () => setBases(codeFieldBases(editorFieldChanges(base, model), readSection)),
-      BASE_DELAY_MS
-    );
-    return () => clearTimeout(timer);
-  }, [base, model, dirty]);
-  return bases;
-}
-
-export function codeFieldBases(
-  changes: readonly EditorFieldChange[],
-  sectionOf: (path: string) => string
-): Map<string, string> {
-  const bases = new Map<string, string>();
-  const remember = (change: EditorFieldChange, section: string, before: string) => {
-    const { item, field } = targetField(change);
-    if (isCodeField(section, field)) bases.set(codeFieldName(section, item, field), before);
-  };
-  for (const change of changes) {
-    if (change.kind === 'removed' || change.kind === 'moved') continue;
-    const section = sectionOf(change.path);
-    if (change.item && !change.field.length && change.kind === 'added') {
-      for (const name of itemFieldNames(change))
-        remember({ ...change, field: name ? name.split('/') : [] }, section, '');
-      continue;
-    }
-    if (
-      change.item?.kind === 'triggers' &&
-      change.field.length === 1 &&
-      change.field[0] === 'effect'
-    ) {
-      const effects = Array.isArray(change.after) ? change.after : [];
-      effects.forEach((effect, index) => {
-        const code =
-          effect && typeof effect === 'object' ? (effect as { code?: unknown }).code : undefined;
-        const before = effectCode(change.before, index);
-        if (typeof code === 'string' && code !== before)
-          bases.set(codeFieldName(section, change.item!.index, `effect.${index}`), before);
-      });
-      continue;
-    }
-    if (typeof change.after !== 'string') continue;
-    remember(change, section, typeof change.before === 'string' ? change.before : '');
-  }
-  return bases;
 }

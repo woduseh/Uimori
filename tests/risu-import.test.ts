@@ -865,3 +865,117 @@ test('a consumed staged upload retries through its small receipt before reading 
     await app.close();
   }
 });
+
+test('in-memory PNG character card parsing and diagnosis noise classification work end-to-end', async () => {
+  const { crc32 } = await import('node:zlib');
+  const { readCharacterCard } = await import('../server/risu/character-card-file.js');
+  const { diagnoseCode } = await import('../server/helper/helper-code-tools.js');
+  const { createEmptyNativeCreativeProgram } = await import('../core/native-creative-program.js');
+
+  const basePng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNI293xHwAF3QKpuamA4gAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  const textChunk = (key: string, value: string) => {
+    const data = Buffer.from(`${key}\0${value}`);
+    const header = Buffer.alloc(8);
+    const footer = Buffer.alloc(4);
+    header.writeUInt32BE(data.length);
+    header.write('tEXt', 4);
+    footer.writeUInt32BE(crc32(Buffer.concat([header.subarray(4), data])));
+    return Buffer.concat([header, data, footer]);
+  };
+  const ccv2Payload = {
+    spec: 'chara_card_v2',
+    spec_version: '2.0',
+    data: {
+      name: 'YariPoke Card',
+      description: '{{#if {{? 1=1}}}}Active{{/if}}',
+      first_mes: 'Ready!',
+      extensions: {
+        risuai: {
+          customScripts: [
+            { comment: 'Muted rule', in: 'foo', out: 'bar', type: 'disabled' },
+            { comment: 'Unknown stage', in: 'foo', out: 'bar', type: 'editmystery' },
+          ],
+        },
+      },
+    },
+  };
+  const pngBytes = Buffer.concat([
+    basePng.subarray(0, -12),
+    textChunk('chara', Buffer.from(JSON.stringify(ccv2Payload)).toString('base64')),
+    basePng.subarray(-12),
+  ]);
+  const pngSource = { name: 'YariPoke.png', base64: pngBytes.toString('base64') };
+
+  const parsed = readCharacterCard(pngSource);
+  expect(parsed.format).toBe('character-card-png');
+  expect(parsed.card).toMatchObject({
+    name: 'YariPoke Card',
+    assets: [{ type: 'icon', name: 'main', ext: 'png', uri: 'embeded://__png_cover__.png' }],
+  });
+  expect(parsed.members?.get('__png_cover__.png')?.().subarray(0, 8)).toEqual(
+    basePng.subarray(0, 8)
+  );
+
+  const preview = prepareRisuImport({ source: pngSource });
+  expect(preview.summary.images).toBe(1);
+
+  const store = createTestStore();
+  const applied = await applyRisuImport(store, {
+    source: pngSource,
+    digest: preview.digest,
+    allowPartial: true,
+    idempotencyKey: 'in-memory-png-card',
+  });
+  const importedId = applied.receipt.items[0]!.id;
+
+  const diagnosis = await diagnoseCode(
+    store,
+    {
+      kind: 'content',
+      id: importedId,
+      sections: ['cbs', 'compatibility'],
+    },
+    () => true
+  );
+  expect(diagnosis.findings).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: 'cbs.deprecated-function', severity: 'info' }),
+      expect.objectContaining({
+        code: 'compat.regex-type',
+        severity: 'info',
+        path: '/package/nativeRisu/card/extensions/risuai/customScripts/0/type',
+      }),
+      expect.objectContaining({
+        code: 'compat.regex-type',
+        severity: 'warning',
+        path: '/package/nativeRisu/card/extensions/risuai/customScripts/1/type',
+      }),
+    ])
+  );
+
+  const nativePreset = store.product.promptPreset({
+    title: 'Native Writing Preset',
+    role: 'main',
+    program: createEmptyNativeCreativeProgram('novel'),
+    values: {},
+  });
+  const nativeDiag = await diagnoseCode(
+    store,
+    {
+      kind: 'prompt-preset',
+      id: nativePreset.id,
+    },
+    () => true
+  );
+  expect(nativeDiag).toMatchObject({
+    kind: 'prompt-preset',
+    id: nativePreset.id,
+    format: 'native-semantic',
+    controlsCount: 0,
+    total: 0,
+    findings: [],
+  });
+});

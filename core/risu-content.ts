@@ -11,7 +11,6 @@ export type ContentRole = (typeof CONTENT_ROLES)[number];
 export type ContentTarget = 'main' | 'translation' | 'state' | 'status';
 export type ContentAttachment = { id: string; revision: number; role: ContentRole };
 export const contentAttachmentKey = (r: ContentAttachment) => `${r.id}@${r.revision}:${r.role}`;
-export type RisuLoreFolder = { id: string; name: string };
 export type RisuLoreProjection = {
   id: string;
   title: string;
@@ -19,7 +18,6 @@ export type RisuLoreProjection = {
   text: string;
   loading: 'pinned' | 'discoverable';
   relatedIds?: string[];
-  folderId?: string;
   loreContext?: import('./lore-context.js').LorePlacement;
   nativeRisuPosition?: import('./risu-native.js').NativeRisuLorePosition;
 };
@@ -37,7 +35,6 @@ export type RisuContent = {
   starts?: PackageStart[];
   modules?: PackageModuleRef[];
   lore: RisuLoreProjection[];
-  loreFolders?: RisuLoreFolder[];
   loreActivation?: { mode: 'discoverable' | 'model' | 'risu-keyword' };
   nativeRisu: RisuContentSource;
 };
@@ -126,19 +123,6 @@ export function assertRisuContent(value: unknown): asserts value is RisuContent 
     string(v.name, 200);
     string(v.description, 100_000);
   }
-  const folderIds: string[] = [];
-  if (p.loreFolders !== undefined) {
-    list(p.loreFolders, 10_000);
-    for (const raw of p.loreFolders) {
-      const f = object(raw, ['id', 'name']);
-      id(f.id);
-      folderIds.push(f.id);
-      string(f.name, 100);
-      if (!f.name.trim() || f.name !== f.name.trim()) fail('PACKAGE_LORE_FOLDER_NAME', f.id);
-    }
-    unique(folderIds);
-  }
-  const folderSet = new Set(folderIds);
   list(p.lore, 10_000);
   const loreIds: string[] = [];
   for (const raw of p.lore) {
@@ -182,10 +166,6 @@ export function assertRisuContent(value: unknown): asserts value is RisuContent 
         (!Number.isSafeInteger(placement.order) || Math.abs(placement.order as number) > 1_000_000)
       )
         fail('PACKAGE_LORE_ORDER', l.id);
-    }
-    if (l.folderId !== undefined) {
-      id(l.folderId);
-      if (!folderSet.has(l.folderId)) fail('PACKAGE_LORE_FOLDER_REFERENCE', l.id);
     }
     if (l.relatedIds !== undefined) {
       list(l.relatedIds, 2000);

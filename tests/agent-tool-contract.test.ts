@@ -503,22 +503,8 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
   },
   code_check: {
     diagnose: { args: (fx) => ({ action: 'diagnose', kind: 'content', id: fx.botId }) },
-    cbs: { args: () => ({ action: 'cbs', text: '{{user}} waits.' }) },
-    references: { args: (fx) => ({ action: 'references', kind: 'content', id: fx.botId }) },
-    regex: {
-      args: (fx) => ({
-        action: 'regex',
-        kind: 'content',
-        id: fx.botId,
-        stage: 'editoutput',
-        text: 'Hello',
-      }),
-    },
     preview: {
       args: (fx) => ({ action: 'preview', kind: 'content', id: fx.botId, text: '{{user}} waits.' }),
-    },
-    preset_validate: {
-      args: (fx) => ({ action: 'preset_validate', kind: 'prompt-preset', id: fx.presetId }),
     },
   },
   chat_manage: {

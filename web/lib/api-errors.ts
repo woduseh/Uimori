@@ -355,8 +355,6 @@ export const appErrorMessages = {
     '네이티브 창작 프리셋 형식이 올바르지 않아요. 입력 내용을 확인해 주세요.',
   NATIVE_PRESET_RISUP_UNSUPPORTED:
     '네이티브 창작 프리셋은 .risup 무손실 내보내기를 지원하지 않아요. .uimori 자료 파일로 내보내 주세요.',
-  NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE:
-    '이 봇의 Risu 요청 훅이 현재 네이티브 창작 프리셋 실행 환경과 호환되지 않아요. 호환되는 프롬프트 프리셋을 선택해 주세요.',
   NATIVE_PHEME_SOURCE_UNVERIFIED:
     'Phēmē V6.1.1 구조가 유지된 프리셋에서만 네이티브 프리셋으로 복제할 수 있어요.',
   WORK_CONTROLS_RUN_ACTIVE:

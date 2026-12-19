@@ -39,7 +39,6 @@ function readPages(name: string, args: Record<string, unknown>): ReadPage[] {
       return action === 'graph_read' ? [page('limit', 50, 10)] : [];
     case 'code_check':
       if (action === 'diagnose') return [page('limit', 50, 10)];
-      if (action === 'references' || action === 'preset_validate') return [page('limit', 20, 5)];
       if (action === 'preview') return [page('limit', 8000, 2000)];
       return [];
     case 'illustration_manage':

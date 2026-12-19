@@ -595,7 +595,7 @@ export class ProductStore {
           error instanceof Error ? error.message : 'PACKAGE_NATIVE_RISU_INVALID'
         );
       }
-      const { imageHandoff: _old, ...rest } = raw;
+      const { imageHandoff: _old, loreFolders: _folders, ...rest } = raw;
       packageInput = rest;
     }
     assertRisuContent(packageInput);
@@ -706,7 +706,7 @@ export class ProductStore {
           error instanceof Error ? error.message : 'PACKAGE_NATIVE_RISU_INVALID'
         );
       }
-      const { imageHandoff: _old, ...rest } = raw;
+      const { imageHandoff: _old, loreFolders: _folders, ...rest } = raw;
       packageInput = rest;
     }
     assertRisuContent(packageInput);

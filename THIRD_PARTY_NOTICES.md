@@ -7,9 +7,8 @@ Uimori 소스는 **GNU Affero General Public License v3 (`AGPL-3.0-only`)**를 �
 - **[RisuAI](https://github.com/kwaroran/RisuAI)** (`GPL-3.0-only`, rev `cad8595a`) — Copyright Kwaroran and RisuAI contributors. AGPL-3.0 13조에 따라 결합하며, 원문 라이선스와 변경 목록은 [third_party/risuai/cad8595a/LICENSE](third_party/risuai/cad8595a/LICENSE)와 [SNAPSHOT.json](third_party/risuai/cad8595a/SNAPSHOT.json)에 있습니다.
 - **[RPack](https://github.com/kwaroran/RisuAI/tree/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/rpack)** (`AGPL-3.0`, rev `cad8595a`) — Copyright (c) 2026 Kwaroran. 해독 치환표(`rpack.ts`)를 포함하며 원본 고지는 [third_party/risuai/cad8595a/rpack](third_party/risuai/cad8595a/rpack)에 보존합니다.
 
-## 편집기, 런타임, 푸시
+## 런타임과 푸시
 
-- **[CodeMirror 6](https://codemirror.net/)**, **[Lezer](https://lezer.codemirror.net/)** (`MIT`) — Copyright Marijn Haverbeke and others. 전문은 [third_party/codemirror](third_party/codemirror)에 있습니다.
 - **[Wasmoon](https://github.com/ceifa/wasmoon)** 1.16.0 (`MIT`) — Copyright (c) 2023 Gabriel Francisco. Lua WebAssembly 실행기. 전문은 [third_party/wasmoon/LICENSE](third_party/wasmoon/LICENSE)에 있습니다.
 - **[quickjs-emscripten](https://github.com/justjake/quickjs-emscripten)** (`quickjs-emscripten-core`, `@jitl/quickjs-ng-wasmfile-release-sync` 0.32.0, `MIT`) — Copyright Jake Teton-Landis; **[QuickJS-NG](https://github.com/quickjs-ng/quickjs)** (`MIT`) — Copyright Fabrice Bellard, Charlie Gordon, and QuickJS-NG contributors. 네이티브 작품 ES2023 JavaScript WebAssembly 샌드박스 실행기.
 - **[web-push](https://github.com/web-push-libs/web-push)** 4.0.0 (`MPL-2.0`) — 웹 푸시 알림 전송에 원소스 그대로 사용합니다.

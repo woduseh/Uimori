@@ -1,5 +1,5 @@
 import { readCardZip } from './risu-card-zip.js';
-import { readCardPath } from './risu-card-path.js';
+import { pngSignature, readCardPath, readCardPngBuffer } from './risu-card-path.js';
 import type { ImportEnvelope } from '../library/import-envelope.js';
 import {
   RISU_IMPORT_MAX_ASSETS,
@@ -57,6 +57,17 @@ export function readCharacterCard(
     minBytes: 2,
     staged: readStaged,
   });
+  if (
+    envelope.bytes.length >= pngSignature.length &&
+    envelope.bytes.subarray(0, pngSignature.length).equals(pngSignature)
+  ) {
+    const members = new Map<string, () => Buffer>();
+    const document = readCardPngBuffer(envelope.bytes, members);
+    return {
+      ...finishCharacterCard(envelope, kind, members, document, undefined, true),
+      format: 'character-card-png' as const,
+    };
+  }
   return finishCharacterCard(envelope, kind);
 }
 

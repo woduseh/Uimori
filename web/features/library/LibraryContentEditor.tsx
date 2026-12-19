@@ -18,8 +18,6 @@ import { validateRisuContent } from '../../../core/risu-content.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { useCodeFieldBases } from './change-review.js';
-import { CodeFieldBaseContext } from '../../ui/CodeField.js';
 import type { EditorReveal } from '../../ui/code-field-reveal.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { copiedTitle } from '../story/copy-title.js';
@@ -260,7 +258,6 @@ export function ContentEditor({
   const sectionOf = isNative
     ? nativeWorkChangeSection(sections as StudioSection<NativeWorkSection>[])
     : contentChangeSection(sections as StudioSection<ContentSection>[]);
-  const codeBases = useCodeFieldBases(document.baseModel, value, dirty, sectionOf);
   const [risuExportNoticeOpen, setRisuExportNoticeOpen] = useState(false);
   const [reveal, setReveal] = useState<EditorReveal | null>(null);
   const revealEpoch = useRef(0);
@@ -697,69 +694,65 @@ export function ContentEditor({
             }}
           >
             <fieldset className="editor-fields full" disabled={editorUnavailable}>
-              <CodeFieldBaseContext value={codeBases}>
-                {isNativeWorkContent(value) && (
-                  <NativeWorkFields
-                    saved={selected && { id: selected.id, revision: selected.revision }}
-                    value={value}
-                    entities={narrativeEntities}
-                    epistemics={narrativeEpistemics}
-                    narrativeCount={narrativeCount}
-                    folder={folder}
-                    disabled={editorUnavailable}
-                    onChange={(updater) =>
-                      setValue((current) =>
-                        isNativeWorkContent(current) ? updater(current) : current
-                      )
-                    }
-                    onPortraitBusy={setPortraitBusy}
-                  />
-                )}
-                {isLegacyRisuContent(value) && (
-                  <RisuNativeFields
-                    kind={value.kind}
-                    anchor={anchor}
-                    section={section as ContentSection}
-                    onSelect={(next) => selectSection(next)}
-                    idPrefix={sectionId}
-                    saved={selected && { id: selected.id, revision: selected.revision }}
-                    reveal={reveal}
-                    value={value.package}
-                    onChange={(pkg) =>
-                      setValue((current) =>
-                        isLegacyRisuContent(current)
-                          ? { ...current, title: pkg.title, package: pkg }
-                          : current
-                      )
-                    }
-                    onPortraitBusy={setPortraitBusy}
-                    overview={
-                      <ContentOverviewMeta
-                        category={selected ? category : null}
-                        folder={folder}
-                        counts={sections.filter((item) => !!item.count)}
-                      />
-                    }
-                  />
-                )}
-                {selected && value.kind === 'bot' && (
-                  <StudioPanel section="narrative">
-                    <EntityGraphEditor
-                      contentId={selected.id}
-                      isNativeWork={isNative}
-                      images={
-                        isNativeWorkContent(value)
-                          ? value.work.images
-                          : (value.package.images ?? [])
-                      }
-                      onGraphMutated={(nextRevision, opts) =>
-                        session.syncExternalRevision(nextRevision, opts)
-                      }
-                      onDirtyChange={setGraphDirty}
+              {isNativeWorkContent(value) && (
+                <NativeWorkFields
+                  saved={selected && { id: selected.id, revision: selected.revision }}
+                  value={value}
+                  entities={narrativeEntities}
+                  epistemics={narrativeEpistemics}
+                  narrativeCount={narrativeCount}
+                  folder={folder}
+                  disabled={editorUnavailable}
+                  onChange={(updater) =>
+                    setValue((current) =>
+                      isNativeWorkContent(current) ? updater(current) : current
+                    )
+                  }
+                  onPortraitBusy={setPortraitBusy}
+                />
+              )}
+              {isLegacyRisuContent(value) && (
+                <RisuNativeFields
+                  kind={value.kind}
+                  anchor={anchor}
+                  section={section as ContentSection}
+                  onSelect={(next) => selectSection(next)}
+                  idPrefix={sectionId}
+                  saved={selected && { id: selected.id, revision: selected.revision }}
+                  reveal={reveal}
+                  value={value.package}
+                  onChange={(pkg) =>
+                    setValue((current) =>
+                      isLegacyRisuContent(current)
+                        ? { ...current, title: pkg.title, package: pkg }
+                        : current
+                    )
+                  }
+                  onPortraitBusy={setPortraitBusy}
+                  overview={
+                    <ContentOverviewMeta
+                      category={selected ? category : null}
+                      folder={folder}
+                      counts={sections.filter((item) => !!item.count)}
                     />
-                  </StudioPanel>
-                )}
-              </CodeFieldBaseContext>
+                  }
+                />
+              )}
+              {selected && value.kind === 'bot' && (
+                <StudioPanel section="narrative">
+                  <EntityGraphEditor
+                    contentId={selected.id}
+                    isNativeWork={isNative}
+                    images={
+                      isNativeWorkContent(value) ? value.work.images : (value.package.images ?? [])
+                    }
+                    onGraphMutated={(nextRevision, opts) =>
+                      session.syncExternalRevision(nextRevision, opts)
+                    }
+                    onDirtyChange={setGraphDirty}
+                  />
+                </StudioPanel>
+              )}
             </fieldset>
             {error && (
               <p className="error full" role="alert">

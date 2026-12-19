@@ -1,4 +1,5 @@
 .code-field {
+  position: relative;
   display: grid;
   width: 100%;
   min-width: 0;
@@ -11,9 +12,8 @@
   overflow: hidden;
   touch-action: manipulation;
 }
-.code-field > .cm-editor {
-  min-width: 0;
-  min-height: 0;
+.code-field[data-editor-helper] {
+  padding-inline-end: calc(var(--control-h) + 8px);
 }
 .code-field[data-editor-helper] > textarea {
   width: 100%;
@@ -30,11 +30,9 @@
   outline: 0;
   resize: none;
 }
+textarea[data-code-field][data-font="mono"],
 .code-field[data-editor-helper][data-font="mono"] > textarea {
   font-family: var(--font-mono);
-}
-.code-field[data-rows] > .cm-editor {
-  max-height: calc(var(--code-field-rows) * 1.65em + 20px);
 }
 .code-field:focus-within {
   outline: var(--focus-ring-width) solid var(--focus-ring);
@@ -48,51 +46,6 @@
   color: var(--muted);
   background-color: var(--surface);
   border-color: var(--line);
-}
-.code-field[data-font="mono"] .cm-scroller {
-  font-family: var(--font-mono);
-}
-.code-field .cm-cbs-brace {
-  font-weight: var(--weight-semibold);
-}
-.code-field .cm-cbs-depth-0,
-.code-field .cm-cbs-name,
-.code-field .cm-cbs-name * {
-  color: var(--accent-text);
-}
-.code-field .cm-cbs-depth-1 {
-  color: var(--info);
-}
-.code-field .cm-cbs-depth-2 {
-  color: var(--success);
-}
-.code-field .cm-cbs-keyword,
-.code-field .cm-cbs-keyword * {
-  color: var(--info);
-  font-weight: var(--weight-semibold);
-}
-.code-field .cm-cbs-separator,
-.code-field .cm-cbs-separator * {
-  color: var(--muted);
-}
-.code-field .cm-cbs-comment,
-.code-field .cm-cbs-comment * {
-  color: var(--muted);
-  font-style: italic;
-}
-.code-field .cm-cbs-match {
-  background-color: var(--accent-soft);
-  border-radius: var(--radius-small);
-}
-.code-field .cm-cbs-unmatched {
-  background-color: var(--error-bg);
-  border-radius: var(--radius-small);
-}
-.code-field {
-  position: relative;
-}
-.code-field[data-editor-helper] {
-  padding-inline-end: calc(var(--control-h) + 8px);
 }
 .code-field > .code-field-helper {
   position: absolute;
@@ -115,9 +68,4 @@
   .code-field:is(:hover, :focus-within) > .code-field-helper {
     opacity: 1;
   }
-}
-.code-field .cm-cbs-cursor-diagnostic {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
 }

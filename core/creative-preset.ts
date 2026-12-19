@@ -257,18 +257,6 @@ export function hasNativeEditRequestHook(snapshot: RunSnapshot): boolean {
   return false;
 }
 
-export function hasIncompatibleNativePresetRisuHook(_snapshot: RunSnapshot): boolean {
-  return false;
-}
-
-export function assertNativePresetRisuCompatibility(
-  _snapshot: RunSnapshot,
-  _authored: MainWritingProgram
-): void {
-  // Pure triggerlua runs directly on Semantic IR, and editRequest hooks are safely
-  // bridged via in-memory flattened messages in prepareNativeRisuRequest.
-}
-
 export function resolveWritingEngine(
   snapshot: RunSnapshot,
   authored: MainWritingProgram,

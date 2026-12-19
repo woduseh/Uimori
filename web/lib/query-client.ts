@@ -98,7 +98,6 @@ export const queryKeys = {
     ['connection-catalog', id, revision, updatedAt] as const,
   usage: (from: string, to: string) => ['usage', from, to] as const,
   maintenance: ['maintenance'] as const,
-  cbsFunctions: ['cbs-functions'] as const,
   botDefaults: (botId: string) => ['bot-defaults', botId] as const,
   bookmarks: (chatId: string) => ['bookmarks', chatId] as const,
   chatOptionsPrefix: ['chat-options'] as const,
