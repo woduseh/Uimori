@@ -46,11 +46,9 @@ const { base, files } = changedFiles();
 const { inputs: changed, browser } = checkTargets(files);
 console.log(`[check:fast] ${files.length} changed vs ${base} · browser tests not run`);
 if (browser.length) {
-  const { browserHints } = await import('./focus.mjs');
+  const { browserHints } = await import('./browser-targets.mjs');
   const specs = browserSpecs(readFeatureMap());
-  for (const file of browser) {
-    for (const hint of browserHints(file, specs.get(file), { base })) console.log('  ' + hint);
-  }
+  for (const hint of browserHints(browser, specs, { base })) console.log('  ' + hint);
 }
 warnOversizedFiles(changed);
 

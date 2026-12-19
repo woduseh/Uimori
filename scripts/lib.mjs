@@ -337,6 +337,7 @@ export async function readBrowserReport(file, since) {
         tests.push({
           title: [...parents, suite.title || '', spec.title].join(' '),
           location: browserLocation(spec, suite),
+          caseTitle: spec.title,
           status:
             test.status === 'expected' &&
             test.expectedStatus === 'passed' &&

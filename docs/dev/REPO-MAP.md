@@ -3,7 +3,9 @@
 작업할 화면에서 본 문구나 코드의 심볼을 `npm run focus -- "읽기 설정"`, `npm run focus -- CustomViewSurface`, `npm run focus -- readScope forkChat`처럼 넘긴다. 현재 체크아웃의 코드·가이드·테스트와 최근 관련 커밋을 한 번에 읽는다. 여러 검색어는 하나라도 일치하면 나오고, 같은 파일에 많이 겹칠수록 우선한다.
 
 - `npm run focus`만 실행하면 작업 중인 변경을 본다. 깨끗한 기능 브랜치에서는 로컬 `origin/main...HEAD`를 쓴다. 원격 조회나 빌드, 테스트 실행은 하지 않는다.
-- 표시된 파일은 상위 후보이며 `함께 변경`은 과거 커밋에서 얻은 단서다. 실제 호출 관계와 영향 범위는 원문에서 확인한다. 파일과 줄이 바뀌었으면 다시 조회한다.
+- 대소문자까지 일치하는 심볼과 선언을 우선한다. `npm run focus -- math.random --in server/risu`로 검색 범위를 지정하고, 여러 폴더는 `--in`을 반복한다. 저장소 기준 경로를 쓴다.
+- `npm run focus -- readScope forkChat --impact`는 기본 목록 밖의 일치 항목과 상위 코드 파일 7개의 직접 import·재수출 관계를 펼친다. 타입 참조와 CSS 클래스 후보도 표시한다. `--in`을 함께 쓰면 해당 범위만 본다. 런타임 호출·동적 경로·실제 스타일 적용 여부는 원문과 브라우저에서 확인한다.
+- `함께 변경`은 최근 커밋에서 추정한 후보다. 검색어가 직접 일치한 결과와 구분하고, 제목이나 줄이 바뀐 테스트 명령은 다시 조회한다.
 
 ## 1. 디렉토리 경계 (`src/`, `shared/`, `public/` 최상위 폴더 없음)
 
@@ -60,7 +62,9 @@
   - 예(운영 UI 프로바이더 설정 1줄 캡처): `npm run ui:snap -- --seed providers --prod-ui --settings "프로바이더와 모델"`
   - 커스텀 인터랙션 시나리오: `npm run ui:snap -- --seed providers --scenario <file.mjs>` — 시나리오 파일은 외부 import 없이 `export default async function ({ openPage, openSettings, capture, api, seeded, viewports }) { ... }`만 작성하면 된다.
 - **공식 Playwright 회귀 (`npm run verify`)**:
-  - 등록된 스펙 경로 하나 이상을 직접 넘기거나 `focus`가 찾은 `test(...)` 선언 줄을 붙일 수 있다. 예를 들어 `npm run verify -- tests/browser.spec.ts --grep "settings item search" --visual`을 쓴다. 반복문으로 생성한 사례는 같은 줄에서 여러 건이 실행될 수 있다.
+  - `focus`와 `check:fast`는 함께 실행할 테스트를 한 명령으로 묶는다. 수정 전후의 테스트 본문을 비교하며 공용 설정·도우미 변경, 테스트 삭제·이름 변경, 중복 제목 등으로 범위가 불명확할 때는 파일 전체를 추천한다.
+  - 추천 명령의 `파일:행@제목키`는 실행 전 현재 선언과 대조한다. 줄이 같아도 다른 제목이면 중단한다. 반복문에서 만든 테스트는 템플릿을 기준으로 삼아 한 선언에서 여러 건이 실행될 수 있다. 수동 `파일:행`은 제목 변경을 감지할 수 없다.
+  - 등록된 스펙 파일이나 도메인도 그대로 쓸 수 있다. 예를 들어 `npm run verify -- tests/browser.spec.ts --grep "settings item search" --visual`로 관련 장면을 한 번에 캡처한다.
   - 경로로 지정한 일반 브라우저 검증은 필요할 때 자동으로 빌드한다. 도메인·프리셋·별도 HTTPS 검증은 기존대로 최신 빌드가 필요하다. `self-host`는 `--grep`으로 좁힌다. 비공개 샘플은 명시적 환경 설정이 필요하다.
   - 도메인 이름(`tests/feature-map.json`): `chat`, `library`, `narrative`, `risu`, `providers`, `illustration`, `story-ui`, `push`, `self-host`, 프리셋 `browser-smoke`, 전체 `all`
   - 예: `npm run verify -- providers --grep PMUI11 --visual` (최신 스크린샷은 `output/visual-latest/<name>/`에 수집됨)
