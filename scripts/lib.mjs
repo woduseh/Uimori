@@ -148,9 +148,42 @@ export async function assertBuild({ checkSource = true } = {}) {
   return manifest;
 }
 export { browserPath } from './browser-path.mjs';
+const verificationServers = new WeakSet();
+
+export function spawnVerificationServer(env, cwd = root) {
+  const child = spawn(process.execPath, [path.join(root, 'scripts', 'verification-server.mjs')], {
+    cwd,
+    env: mergeChildEnv(process.env, env),
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+  });
+  verificationServers.add(child);
+  return child;
+}
+
+function waitForExit(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      child.removeListener('exit', done);
+      resolve();
+    };
+    const timer = setTimeout(done, 3000);
+    child.once('exit', done);
+  });
+}
+
 export async function killOwned(child) {
   if (child.exitCode !== null || child.signalCode !== null)
     return { pid: child.pid, alreadyExited: true };
+  if (verificationServers.has(child)) {
+    if (child.connected) child.disconnect();
+    await waitForExit(child);
+    if (child.exitCode === 0) return { pid: child.pid, exited: true };
+    if (child.exitCode !== null || child.signalCode !== null)
+      throw new Error(`Verification server shutdown failed: ${child.exitCode ?? child.signalCode}`);
+  }
   if (process.platform === 'win32') {
     const result = await new Promise((resolve) => {
       const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
@@ -164,10 +197,7 @@ export async function killOwned(child) {
     if (result.code !== 0 && child.exitCode === null && child.signalCode === null)
       throw new Error(`taskkill failed for owned PID ${child.pid}: ${result.code}`);
   } else child.kill('SIGTERM');
-  await Promise.race([
-    new Promise((resolve) => child.once('close', resolve)),
-    new Promise((resolve) => setTimeout(resolve, 3000)),
-  ]);
+  await waitForExit(child);
   if (child.exitCode === null && child.signalCode === null)
     throw new Error(`Owned PID ${child.pid} did not exit`);
   return { pid: child.pid, exited: true };
@@ -246,12 +276,7 @@ export async function assertHealth(url, expected) {
   return actual;
 }
 export async function startServer(env, directory, children, cwd = root) {
-  const child = spawn(process.execPath, ['dist/server/index.js'], {
-    cwd,
-    env: mergeChildEnv(process.env, env),
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const child = spawnVerificationServer(env, cwd);
   children.add(child);
   const log = path.join(directory, 'server.log');
   let output = '';
@@ -296,6 +321,10 @@ export async function startServer(env, directory, children, cwd = root) {
   });
   return { child, ready };
 }
+export function browserLocation(spec, suite) {
+  return `tests/${(spec.file ?? suite.file ?? '').replaceAll('\\', '/')}:${spec.line}`;
+}
+
 export async function readBrowserReport(file, since) {
   if (!existsSync(file)) throw new Error('playwright report missing');
   if ((await stat(file)).mtimeMs < since - 1000) throw new Error('playwright stale report');
@@ -307,6 +336,7 @@ export async function readBrowserReport(file, since) {
         const results = test.results || [];
         tests.push({
           title: [...parents, suite.title || '', spec.title].join(' '),
+          location: browserLocation(spec, suite),
           status:
             test.status === 'expected' &&
             test.expectedStatus === 'passed' &&

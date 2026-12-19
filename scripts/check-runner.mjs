@@ -1,7 +1,16 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { root } from './lib.mjs';
+
+export function testSummary(stdout) {
+  return stripVTControlCharacters(stdout)
+    .split(/\r?\n/u)
+    .filter((line) => /^\s*(?:Test Files|Tests)\s+|^No (?:affected )?test files found/iu.test(line))
+    .map((line) => line.trim())
+    .join(' | ');
+}
 
 const AMBIENT_AUTH_VARS = ['UIMORI_ACCESS_TOKEN', 'UIMORI_MCP_TOKEN', 'UIMORI_PUBLIC_ORIGIN'];
 

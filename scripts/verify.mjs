@@ -2,11 +2,11 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runBrowserVerification } from './browser-verification.mjs';
-import { readFeatureMap } from './feature-map.mjs';
+import { browserSpecs, readFeatureMap } from './feature-map.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const usage =
-  'Usage: npm run verify -- <name>... [--grep <pattern>] [--visual] [--keep-output] [--workers <n>] [--shard <i/n>] [--repeat-each <n>]';
+  'Usage: npm run verify -- <name>... | tests/<file>.spec.ts[:line]... [--grep <pattern>] [--visual] [--keep-output] [--workers <n>] [--shard <i/n>] [--repeat-each <n>]';
 const fullRegression = 'all';
 const engines = {
   'risu-native-samples': {
@@ -122,19 +122,43 @@ const runName = (domains) => {
 
 export function planVerification(map, requested, { env = process.env, label } = {}) {
   const names = verificationNames(map);
-  const unknown = requested.filter((name) => !names.has(name));
+  const specs = browserSpecs(map);
+  const selected = [
+    ...new Set(requested.map((name) => name.replaceAll('\\', '/').replace(/^\.\//u, ''))),
+  ];
+  const skipped = [];
+  // Only accept registered paths. Passing arbitrary Playwright regexes would lose
+  // the per-spec fixture, private material and self-host launch requirements.
+  if (selected.some((name) => name.startsWith('tests/'))) {
+    const entries = selected.map((target) => {
+      const file = target.replace(/:[1-9]\d*$/u, '');
+      const entry = specs.get(file);
+      if (!entry) throw new Error(`Expected a registered browser spec: ${target}\n${usage}`);
+      const launch = launchOf(map, entry, env);
+      if (target !== file && launch.runner !== 'browser-harness')
+        throw new Error(`Use npm run verify -- ${launch.runner} --grep <pattern> for ${file}`);
+      if (launch.missingEnv.length)
+        throw new Error(`${file} requires ${launch.missingEnv.join(', ')}`);
+      return { ...entry, file: target };
+    });
+    return {
+      runs: launchRuns(map, entries, {
+        name: label ?? 'focused',
+        scope: selected.join(', '),
+        env,
+        skipped,
+      }).map((run) => (run.kind === 'harness' ? { ...run, explicitTargets: true } : run)),
+      skipped,
+    };
+  }
+  const unknown = selected.filter((name) => !names.has(name));
   if (unknown.length)
     throw new Error(
       `Unknown verification name: ${unknown.join(', ')}\n${usage}\n\n${describeNames(names)}`
     );
-  const selected = [...new Set(requested)];
   if (selected.includes(fullRegression) && selected.length > 1)
     throw new Error(`${fullRegression} already runs every spec; name it alone`);
-  const specs = new Map(
-    Object.values(map.domains).flatMap((domain) => domain.specs.map((entry) => [entry.file, entry]))
-  );
   const domains = selected.filter((name) => names.get(name).kind === 'domain');
-  const skipped = [];
   const runs = launchRuns(
     map,
     domains.flatMap((name) => map.domains[name].specs),

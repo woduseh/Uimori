@@ -1,6 +1,9 @@
 # Uimori 저장소 지도 및 빠른 검증 가이드
 
-작업 시작 시 탐색·검증·DB 조사 턴을 줄이기 위한 진입점 안내서다. 타입·스키마·API 본문은 복제하지 않고 진실 공급원 파일과 강제 테스트만 가리킨다.
+작업할 화면에서 본 문구나 코드의 심볼을 `npm run focus -- "읽기 설정"`, `npm run focus -- CustomViewSurface`, `npm run focus -- readScope forkChat`처럼 넘긴다. 현재 체크아웃의 코드·가이드·테스트와 최근 관련 커밋을 한 번에 읽는다. 여러 검색어는 하나라도 일치하면 나오고, 같은 파일에 많이 겹칠수록 우선한다.
+
+- `npm run focus`만 실행하면 작업 중인 변경을 본다. 깨끗한 기능 브랜치에서는 로컬 `origin/main...HEAD`를 쓴다. 원격 조회나 빌드, 테스트 실행은 하지 않는다.
+- 표시된 파일은 상위 후보이며 `함께 변경`은 과거 커밋에서 얻은 단서다. 실제 호출 관계와 영향 범위는 원문에서 확인한다. 파일과 줄이 바뀌었으면 다시 조회한다.
 
 ## 1. 디렉토리 경계 (`src/`, `shared/`, `public/` 최상위 폴더 없음)
 
@@ -20,7 +23,20 @@
 - **서버 진입·라우트·오류**: `server/index.ts`, `server/app.ts`, `server/app-errors.ts`
 - **SQLite 스키마·마이그레이션·백업**: `server/db/schema-ddl.ts`(정본 DDL), `server/db/database-schema.ts`(`DATABASE_SCHEMA_VERSION`·마이그레이션), `server/store.ts`, `server/db/backup-service.ts`, `server/db/restore-backup.ts`, `server/db/blob-store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`)
 - **서재·리소스·보조 작업**: `server/library/product-store.ts`, `server/library/product-auxiliary.ts`, `web/features/library/PromptLibrary.tsx`
-- **네이티브 작품·커스텀 뷰·스크립트 엔진(QuickJS-NG)·내장 미디어·무과금 액션·서사 그래프·원장·Semantic IR**: `core/native-work.ts`, `core/custom-views.ts`, `core/opening-template.ts`, `core/package-media.ts`, `core/work-state-actions.ts`, `core/work-script-types.ts`, `core/quickjs-work-engine.ts`, `core/writer-writeback.ts`, `core/native-creative-program.ts`, `core/native-preset-controls.ts`, `core/pheme-skeleton.ts`, `core/opening-gallery.ts`, `core/native-visuals.ts`, `core/native-visual-scene.ts`, `core/narrative-entities.ts`, `core/narrative-ledger.ts`, `core/narrative-visibility.ts`, `core/cast-selection.ts`, `core/voice-selection.ts`, `core/entity-projection.ts`, `core/semantic-prompt-ir.ts`, `core/semantic-prompt-lowering.ts`, `server/work-scripts/ts-strip.ts`, `server/work-scripts/work-script-runtime.ts`, `server/work-scripts/work-script-context.ts`, `server/work-scripts/work-script-turn-runner.ts`, `server/library/narrative-graph-store.ts`, `server/library/narrative-graph-routes.ts`, `server/library/package-media.ts`, `server/library/work-undo.ts`, `server/library/semantic-ir-assembler.ts`, `server/library/native-work-compiler.ts`, `server/library/pheme-semantic-adapter.ts`, `server/helper/unified-work-document.ts`, `server/helper/helper-asset-tools.ts`, `server/story/narrative-context.ts`, `server/story/narrative-ledger-store.ts`, `server/story/narrative-ledger-routes.ts`, `server/story/writer-writeback.ts`, `server/story/work-state-action-routes.ts`, `server/story/narrative-ledger-extractor-runner.ts`, `server/execution/flashback-scope.ts`, `web/features/library/EntityGraphEditor.tsx`, `web/features/library/NativeWorkViewsMediaPanel.tsx`, `web/features/library/NativeWorkScriptsSubpanel.tsx`, `web/features/reader/CustomViewSurface.tsx`, `web/features/reader/WorkCustomViewDock.tsx`, `web/features/reader/work-script-worker.ts`, `web/features/reader/work-script-client.ts`, `web/features/reader/WorkAudioPlayer.tsx`, `web/features/reader/visuals/SceneStage.tsx`, `web/features/story/TurnFrameBar.tsx`, `web/features/story/NarrativeStateTab.tsx`
+- **설정·검색**은 `web/features/settings/settings-categories.ts`에서 앱·채팅 항목을 찾고 `web/features/settings/settings-search.ts`, `web/features/workspace/CommandPalette.tsx`에서 검색과 이동을 확인한다. `tests/settings-search.test.ts`와 `npm run verify -- chat --grep "settings item search|app settings separate" --visual`로 초성·IME·초안 보존·모바일 이동을 확인한다.
+- **작품 작성과 실행**은 아래 표에서 증상별로 따라간다. 테스트에 쓰는 데이터는 합성 예시다.
+
+| 작업 | 확인 경로 | 회귀 확인 |
+| --- | --- | --- |
+| 첫 장면과 작품 설정 | `core/native-work.ts`, `core/opening-gallery.ts`, `server/chat/chat-creation.ts` | `tests/native-opening-gallery.test.ts`, `tests/native-work-controls.test.ts` |
+| 사이드 패널·폼·무대 | `core/custom-views.ts`, `web/features/reader/CustomViewSurface.tsx`, `web/features/reader/WorkCustomViewDock.tsx`, `web/features/reader/WorkStageLayer.tsx` | `npm run verify -- tests/native-work-scripts-browser.spec.ts --visual`로 런처·메모 제출·모바일 드래그를 확인한다. |
+| QuickJS·상태·보조 호출 | `core/work-script-types.ts`, `web/features/reader/work-script-worker.ts`, `server/work-scripts/work-script-runtime.ts`, `server/work-scripts/work-script-turn-runner.ts` | `tests/native-work-scripts.test.ts`, [제작 가이드](../NATIVE-WORK-SCRIPTS.md) |
+| 그래프·원장·공개 범위 | `server/library/narrative-graph-store.ts`, `server/story/narrative-ledger-store.ts`, `core/narrative-visibility.ts`, `server/story/narrative-context.ts` | 비공개 사실만 바꾼 경우와 공개 사실을 바꾼 경우를 `tests/narrative-visibility-noninterference.test.ts`에서 비교한다. |
+| 분기·회상·복원 | `server/execution/flashback-scope.ts`, `server/chat/chat-fork.ts`, `server/risu/risu-native-translation.ts` | `tests/v0582-flashback-and-location-regressions.test.ts`로 복사·백업 복원·기준 장면 삭제 후에도 번역과 재시도에서 미래 장면이 섞이지 않는지 확인한다. |
+| 모델이 받는 요청과 캐시 | `server/library/prompt-snapshot.ts` → `server/execution/main-request.ts` → 프로토콜별 인코더 | `tests/semantic-provider-lowering.test.ts`에서 최종 요청을 비교한다. 실제 과금과 문장 품질은 별도 평가가 필요하다. |
+| 미디어·장면 연출 | `core/native-visuals.ts`, `server/library/package-media.ts`, `web/features/reader/visuals/SceneStage.tsx` | `tests/native-visuals-pr3-browser.spec.ts`, `tests/native-transfer-archive.test.ts` |
+| 도우미로 작품 편집 | `server/helper/unified-work-document.ts`, `server/helper/helper-asset-tools.ts`, `server/library/work-undo.ts` | `tests/v2-unified-work-and-undo.test.ts`, `tests/agent-tool-contract.test.ts` |
+
 - **채팅·실행·스트림·재시도**: `server/execution/run-executor.ts`, `server/execution/main-request.ts`, `server/chat/`, `web/features/story/useStory.ts`
 - 원고 문단과 검색 위치는 `core/source-blocks.ts`에서 정한다. `server/chat/manuscript-search-worker.ts`는 소스에서도 직접 실행하므로 상대 경로로 가져오는 런타임 모듈은 `.ts`로 적는다. 배포 빌드에서 `tsconfig.server.json`이 `.js`로 바꾼다. 색인 전후 위치는 `tests/reader-batching.test.ts`에서 검사한다.
 - **프로바이더·배치·Deferred·Codex**: `core/vertex-protocol.ts`, `core/vertex-decoder.ts`, `core/anthropic-protocol.ts`, `server/providers/provider-runtime.ts`, `server/providers/provider-batch.ts`, `server/providers/codex-runtime.ts`, `web/features/providers/ProviderManagement.tsx`
@@ -33,15 +49,19 @@
 - **개발 중 빠른 반복 검증**:
   - `npm run check:fast` (`biome` + 증분 `tsc` + 변경 파일 `vitest related` 병렬 실행; `dist/`가 오래되었으면 `tests/server-process.test.ts`는 자동 건너뜀)
   - `npm run check:fast -- --fix` (포맷 자동 정리 후 즉시 타입·관련 테스트 실행)
+  - 문서·CSS·브라우저 스펙은 파일을 직접 읽는 해당 검사도 선택한다. Vitest 실행 수를 확인한다. 출력된 브라우저 명령은 아직 실행되지 않았다.
 - **PR 전 전체 검증**:
   - `npm run quality:full` (`biome` + 증분 `tsc` + `build` 병렬 후 전체 `vitest run`; `--fix` 지원, `--no-cache`로 비증분 `tsc`)
   - CI와 동일한 직렬 게이트: `npm run quality`, `npm run build`, `npm test`
+  - Windows 샌드박스에서 `tests/blob-store-and-v18.test.ts`가 `EPERM … link`로 실패하면 임시 폴더의 하드 링크 권한을 확인한다. 긴 임시 경로에서 SQLite 열기 오류도 같이 날 수 있다. 하드 링크가 허용되는 검증 환경에서 같은 전체 명령으로 대조한다.
 - **경량 UI 시각 검증·스크린샷 (`npm run ui:snap`)**:
   - 일회용 `scratch/verify-ui.mjs`를 새로 짜지 말고 먼저 `npm run ui:snap`을 사용한다 (`browserPath()` 자동 탐색, stale `dist` 자동 빌드, 임시 DB/서버 자동 기동·정리, 콘솔·페이지 오류·가로 오버플로·깨진 이미지 자동 진단).
   - 기본 캡처: `npm run ui:snap -- --seed chat` (`--seed empty|basic|chat|providers|risu`, `--settings <탭명>`, `--prod-ui`, `--viewports desktop,mobile`, `--out <dir>`, `--click-text <text>`, `--wait-for <selector>`, `--fixture`)
   - 예(운영 UI 프로바이더 설정 1줄 캡처): `npm run ui:snap -- --seed providers --prod-ui --settings "프로바이더와 모델"`
   - 커스텀 인터랙션 시나리오: `npm run ui:snap -- --seed providers --scenario <file.mjs>` — 시나리오 파일은 외부 import 없이 `export default async function ({ openPage, openSettings, capture, api, seeded, viewports }) { ... }`만 작성하면 된다.
 - **공식 Playwright 회귀 (`npm run verify`)**:
+  - 등록된 스펙 경로 하나 이상을 직접 넘기거나 `focus`가 찾은 `test(...)` 선언 줄을 붙일 수 있다. 예를 들어 `npm run verify -- tests/browser.spec.ts --grep "settings item search" --visual`을 쓴다. 반복문으로 생성한 사례는 같은 줄에서 여러 건이 실행될 수 있다.
+  - 경로로 지정한 일반 브라우저 검증은 필요할 때 자동으로 빌드한다. 도메인·프리셋·별도 HTTPS 검증은 기존대로 최신 빌드가 필요하다. `self-host`는 `--grep`으로 좁힌다. 비공개 샘플은 명시적 환경 설정이 필요하다.
   - 도메인 이름(`tests/feature-map.json`): `chat`, `library`, `narrative`, `risu`, `providers`, `illustration`, `story-ui`, `push`, `self-host`, 프리셋 `browser-smoke`, 전체 `all`
   - 예: `npm run verify -- providers --grep PMUI11 --visual` (최신 스크린샷은 `output/visual-latest/<name>/`에 수집됨)
 

@@ -5,7 +5,6 @@ import { parseOptions } from './release-common.mjs';
 import browserWidths from '../fixtures/browser-viewports.json' with { type: 'json' };
 const { mobile: MOBILE_WIDTH } = browserWidths;
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, copyFile, readFile, writeFile } from 'node:fs/promises';
@@ -25,6 +24,7 @@ import {
   readBrowserReport,
   requireCommand,
   killOwned,
+  spawnVerificationServer,
   removeOwned,
   artifactScan,
   canary,
@@ -208,12 +208,7 @@ function secureRequest(origin, pathname, { method = 'GET', headers = {}, body } 
 }
 
 async function startApp(env) {
-  const child = spawn(process.execPath, ['dist/server/index.js'], {
-    cwd: root,
-    env: { ...process.env, ...env },
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const child = spawnVerificationServer(env);
   children.add(child);
   let output = '',
     pending = '';

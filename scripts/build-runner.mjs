@@ -21,6 +21,7 @@ import {
   newId,
   command,
   requireCommand,
+  assertBuild,
   buildFingerprint,
   distHash,
   json,
@@ -75,6 +76,24 @@ async function bundleSizes(webDirectory) {
     ),
     files,
   };
+}
+
+export async function ensureFreshBuild(autoBuild) {
+  try {
+    return await assertBuild();
+  } catch (error) {
+    if (!autoBuild) throw error;
+    const result = await build({ progress: () => {} });
+    if (result.status !== 'PASS') {
+      const stepErrors = (result.steps ?? [])
+        .filter((step) => step.error)
+        .map((step) => `${step.name}: ${step.error}`);
+      throw new Error(
+        `Auto-build failed: ${[...(result.failures ?? []), ...stepErrors].join('; ')}`
+      );
+    }
+    return assertBuild();
+  }
 }
 
 export async function build({

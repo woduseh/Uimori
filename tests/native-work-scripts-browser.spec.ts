@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { createEmptyNativeWork } from '../core/native-work.js';
+import { visualReview } from './fixtures/visual-review.js';
 import { NATIVE_WORK_FORMAT, type Content } from '../core/product.js';
 import {
   DESKTOP_HEIGHT,
@@ -230,6 +231,7 @@ export function renderOpening(ctx: RenderOpeningContext) {
   await expect(launcherHost).toBeVisible();
   await expect(launcherHost).toContainText('309호 철문 런처', { timeout: 10_000 });
   await expect(launcherHost).toContainText('모드: 일반');
+  if (visualReview) await page.screenshot({ path: test.info().outputPath('native-launcher.png') });
 
   // 2. Hover SFX dispatches work-audio playSfx command
   await launcherHost.getByRole('button', { name: '열쇠고리 열기' }).hover();
@@ -258,6 +260,8 @@ export function renderOpening(ctx: RenderOpeningContext) {
     return Boolean(rect && marker && rect.getAttribute('fill') === 'url(#kgrad)');
   });
   expect(svgValid).toBe(true);
+  if (visualReview)
+    await page.screenshot({ path: test.info().outputPath('native-dock-drawer.png') });
 
   // 4. 0-LLM script onAction inside persistent dock updates state + FAB badge live without closing drawer
   await dockPanel.getByRole('button', { name: '부적 추가 (0토큰)' }).click();
@@ -560,6 +564,8 @@ export function renderView(ctx: RenderViewContext) {
     );
   });
   expect(rootHasModalOpen).toBe(true);
+  if (visualReview)
+    await page.screenshot({ path: test.info().outputPath('native-stage-dialog-desktop.png') });
 
   // Form clicks inside <form data-ui-script="saveNote"> must NOT misfire on input clicks or intercept submit
   const noteInput = sealDialog.getByRole('textbox', { name: '메모 입력' });
@@ -696,9 +702,13 @@ export function renderView(ctx: RenderViewContext) {
   await expect(pullTab).toHaveAttribute('data-edge', 'left');
   await checkClearsComposer();
 
+  if (visualReview)
+    await page.screenshot({ path: test.info().outputPath('native-stage-mobile.png') });
   // Reset drag position via [data-ui-reset-drag] inside modal
   await pullTab.click();
   await expect(sealDialog).toHaveAttribute('open', '');
+  if (visualReview)
+    await page.screenshot({ path: test.info().outputPath('native-stage-dialog-mobile.png') });
   await sealDialog.getByRole('button', { name: '위치 초기화' }).click();
   await sealDialog.getByRole('button', { name: '인장 닫기' }).click();
   await expect(pullTab).toHaveAttribute('data-edge', 'right');
