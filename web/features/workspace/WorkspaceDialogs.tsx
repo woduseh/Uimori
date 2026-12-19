@@ -750,7 +750,6 @@ export function WorkspaceDialogs() {
           setEnterSend={setEnterSend}
           sidebarWidth={sidebarWidth}
           setSidebarWidth={setSidebarWidth}
-          readingSettings={<ReadingSettingsContent />}
         />
       )}
     </>

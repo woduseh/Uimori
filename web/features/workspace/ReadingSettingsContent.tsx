@@ -72,7 +72,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
     <div className="settings-stack reading-preferences">
       <section className="settings-group reading-settings-group" aria-label={'기본 보기'}>
         <header className="settings-group-heading">
-          <h4>{'기본 보기'}</h4>
+          <h3 data-setting="basicView">{'기본 보기'}</h3>
         </header>
         {paletteError && <NoticeBanner tone="error">{paletteError}</NoticeBanner>}
         <div className="settings-group-body reading-settings-rows">
@@ -193,7 +193,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
 
       <section className="settings-group reading-settings-group" aria-label={'화면 연출'}>
         <header className="settings-group-heading">
-          <h4>{'화면 연출'}</h4>
+          <h3>{'화면 연출'}</h3>
         </header>
         <div className="settings-group-body reading-settings-rows">
           <div className="settings-row">
@@ -257,7 +257,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
 
       <section className="settings-group reading-settings-group" aria-label={'응답 표시'}>
         <header className="settings-group-heading">
-          <h4>{'응답 표시'}</h4>
+          <h3>{'응답 표시'}</h3>
         </header>
         <div className="settings-group-body reading-settings-rows">
           <div className="settings-row">

@@ -1,13 +1,4 @@
-import {
-  Fragment,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useReleaseUpdateStatus } from '../../lib/useUpdateStatus.js';
@@ -45,10 +36,12 @@ import {
   DataSettingsTab,
   DiagnosticsSettingsTab,
   GeneralSettingsTab,
+  GenerationSettingsTab,
   IllustrationSettingsTab,
   LoreSettingsTab,
   ModelSettingsTab,
   PromptSettingsTab,
+  ReadingSettingsTab,
   ThemeSettingsTab,
   UsageSettingsTab,
   preloadSettingsTab,
@@ -108,7 +101,6 @@ export function AppSettingsPanel({
   setEnterSend,
   sidebarWidth,
   setSidebarWidth,
-  readingSettings,
   onClose,
   onEditPrompt,
   onOpenGuide,
@@ -123,7 +115,6 @@ export function AppSettingsPanel({
   setEnterSend: (value: boolean) => void;
   sidebarWidth: number;
   setSidebarWidth: (value: number) => void;
-  readingSettings: ReactNode;
   onClose: () => void;
   onEditPrompt?: (presetId?: string) => void;
   onOpenGuide?: () => void;
@@ -506,10 +497,11 @@ export function AppSettingsPanel({
                         setEnterSend={setEnterSend}
                         sidebarWidth={sidebarWidth}
                         setSidebarWidth={setSidebarWidth}
-                        readingSettings={readingSettings}
                         onError={state.setError}
                       />
                     )}
+                    {key === 'reading' && <ReadingSettingsTab />}
+                    {key === 'generation' && <GenerationSettingsTab />}
                     {key === 'usage' && (
                       <UsageSettingsTab
                         connections={state.library?.connections}

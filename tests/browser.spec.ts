@@ -1274,12 +1274,17 @@ test('settings item search via the palette keeps the target in view while defaul
     await query.fill('글씨 크기');
     await query.press('Enter');
     const app = page.getByRole('dialog', { name: '설정', exact: true });
-    const row = app.locator('.settings-row:focus [data-setting="fontSize"]');
+    await expect(app.locator('.settings-row:focus [data-setting="fontSize"]')).toBeInViewport();
+    await expect(app.getByLabel('자동 제목 언어')).toHaveCount(0);
+    // Translation loads independently, before the two groups above it in generation defaults.
+    const search = app.getByRole('combobox', { name: '설정 검색', exact: true });
+    await search.fill('번역 거절 시 대체 모델');
+    await search.press('Enter');
+    const row = app.locator('.settings-row:focus [data-setting="translationFallback"]');
     await expect(row).toBeInViewport();
     delayed.resolve();
     await expect(app.getByLabel('자동 제목 언어')).toBeVisible();
     await expect(row).toBeInViewport();
-    const search = app.getByRole('combobox', { name: '설정 검색', exact: true });
     await search.fill('단축키 변경');
     await search.press('Enter');
     await expect(app.getByRole('region', { name: '일반 / 단축키 변경' })).toBeVisible();
@@ -1313,6 +1318,47 @@ test('settings item search on mobile reveals a collapsed desktop control and a p
   await expect(app.locator('[data-setting="storyStyle"]')).toHaveCount(0);
 });
 
+test('app settings separate reading and generation and keep search targets in their tabs', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await navigationAction(page, '설정');
+  const dialog = page.getByRole('dialog', { name: '설정', exact: true });
+  const general = dialog.getByRole('tabpanel', { name: '일반', exact: true });
+  await expect(general.getByRole('heading', { name: '앱과 알림' })).toBeVisible();
+  await expect(dialog.getByRole('tab', { name: /앱 정보/ })).toBeInViewport({ ratio: 1 });
+  await expect(
+    general.locator('[data-setting="fontSize"], [data-setting="mainLimit"]')
+  ).toHaveCount(0);
+  await dialog.getByRole('tab', { name: '일반', exact: true }).press('ArrowDown');
+  const reading = dialog.getByRole('tabpanel', { name: '읽기 설정', exact: true });
+  await expect(reading.getByLabel('본문 크기', { exact: true })).toBeInViewport();
+  const search = dialog.getByRole('combobox', { name: '설정 검색' });
+  await search.fill('자동 제목 언어');
+  await expect(
+    dialog.getByRole('listbox', { name: '설정 검색 결과' }).getByRole('option', { selected: true })
+  ).toContainText('생성 기본값 › 생성과 표시');
+  await search.press('Enter');
+  const generation = dialog.getByRole('tabpanel', { name: '생성 기본값', exact: true });
+  await expect(
+    generation.locator('.settings-row:focus [data-setting="titleLanguage"]')
+  ).toBeInViewport();
+  await expect(generation.getByRole('heading', { level: 3 })).toHaveText([
+    '새 채팅',
+    '생성과 표시',
+    '자동 번역',
+    '거절 처리',
+    '프롬프트 캐시',
+  ]);
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await dialog.getByRole('button', { name: '설정 전체 항목' }).click();
+  await dialog.getByRole('button', { name: '읽기 설정', exact: true }).click();
+  await expect(reading.getByLabel('본문 크기', { exact: true })).toBeInViewport();
+  await selectSettingsSection(page, '생성 기본값');
+  await expect(generation.getByLabel('자동 제목 언어', { exact: true })).toBeVisible();
+});
+
 test('new chat defaults persist titleLanguage and render cleanly across desktop and mobile themes', async ({
   page,
   request,
@@ -1320,11 +1366,11 @@ test('new chat defaults persist titleLanguage and render cleanly across desktop 
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
   await page.goto('/');
   await navigationAction(page, '설정');
-  await selectSettingsSection(page, '일반');
+  await selectSettingsSection(page, '생성 기본값');
 
   const section = page
     .getByRole('dialog', { name: '설정', exact: true })
-    .getByRole('region', { name: '새 채팅 기본값' });
+    .getByRole('region', { name: '생성과 표시' });
   await expect(section).toBeVisible();
   await section.scrollIntoViewIfNeeded();
 

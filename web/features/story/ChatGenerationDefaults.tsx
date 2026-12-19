@@ -1,6 +1,6 @@
 import { SettingLabel } from '../settings/setting-fields.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   isAutoRefusalRetryCount,
   isPartialRefusalPolicy,
@@ -19,9 +19,27 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { useModelSelection } from '../providers/model-selection.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { StoryUiStyleSelect } from '../reader/StoryUiStyleSelect.js';
+import { AutoTranslationDefaults } from './AutoTranslationDefaults.js';
 import { MainCallLimitField } from '../settings/MainCallLimitField.js';
 
 type Values = Omit<Defaults, 'revision'>;
+
+function GenerationGroup({
+  title,
+  target,
+  children,
+}: {
+  title: string;
+  target?: 'generationDisplay' | 'refusalHandling';
+  children: ReactNode;
+}) {
+  return (
+    <section className="settings-group" aria-label={title}>
+      <h3 data-setting={target}>{title}</h3>
+      <div className="settings-group-body">{children}</div>
+    </section>
+  );
+}
 
 export function ChatGenerationDefaults() {
   const queryClient = useQueryClient();
@@ -151,19 +169,18 @@ export function ChatGenerationDefaults() {
     });
   }
   return (
-    <section className="settings-group" aria-label={'새 채팅 기본값'}>
-      <h4>{'새 채팅 기본값'}</h4>
+    <div className="settings-section settings-stack">
       <LoadingState
         presentation="placeholder"
         loading={loading}
         error={!defaults ? error : null}
-        label={'새 채팅 기본값을 불러오는 중이에요…'}
-        errorLabel={'새 채팅 기본값을 불러오지 못했어요.'}
+        label={'생성 기본값을 불러오는 중이에요…'}
+        errorLabel={'생성 기본값을 불러오지 못했어요.'}
         onRetry={retry}
       />
       {defaults && (
-        <fieldset disabled={loading}>
-          <div className="settings-group-body">
+        <>
+          <GenerationGroup title="새 채팅">
             <MainCallLimitField
               value={maxCallsDraft}
               onChange={(event) => setMaxCallsDraft(event.target.value)}
@@ -196,6 +213,8 @@ export function ChatGenerationDefaults() {
                 />
               </label>
             )}
+          </GenerationGroup>
+          <GenerationGroup title="생성과 표시" target="generationDisplay">
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
                 <SettingLabel name="assets" />
@@ -224,6 +243,15 @@ export function ChatGenerationDefaults() {
                 <option value="story">{'원고 주 언어 따라가기'}</option>
               </select>
             </label>
+          </GenerationGroup>
+        </>
+      )}
+      <GenerationGroup title="자동 번역">
+        <AutoTranslationDefaults />
+      </GenerationGroup>
+      {defaults && (
+        <>
+          <GenerationGroup title="거절 처리" target="refusalHandling">
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
                 <SettingLabel name="retry" />
@@ -312,6 +340,8 @@ export function ChatGenerationDefaults() {
                 <option value="accept">{'즉시 본문으로 반영'}</option>
               </select>
             </label>
+          </GenerationGroup>
+          <GenerationGroup title="프롬프트 캐시">
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
                 <SettingLabel name="cache" />
@@ -348,8 +378,8 @@ export function ChatGenerationDefaults() {
                 />
               </span>
             </label>
-          </div>
-        </fieldset>
+          </GenerationGroup>
+        </>
       )}
       {defaults && error && (
         <NoticeBanner tone="error">
@@ -359,6 +389,6 @@ export function ChatGenerationDefaults() {
           </button>
         </NoticeBanner>
       )}
-    </section>
+    </div>
   );
 }

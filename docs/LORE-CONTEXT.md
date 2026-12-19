@@ -4,7 +4,7 @@
 
 ## 포함과 배치
 
-`loading: pinned`인 항목은 본문을 제공하고 `discoverable`인 항목은 목록에서 찾거나 `knowledge.read`로 읽어요. 고정 자료, 모델이 고른 로어, 전체 본문이 유지된 이전 로어처럼 이미 전달한 항목은 자료 목록에서 빠져요. **프롬프트 프리픽스 캐시 안정화**(`promptCacheOptimizePrompt`, 기본 켜짐)를 켜면 레거시 Risu 경로에서 이전에 읽은 로어나 선별한 로어를 모두 제공한 뒤에도 조회 도구를 유지해 연속 요청의 앞부분이 바뀌는 일을 줄여요(Semantic IR 경로에서는 이 토글을 꺼도 조회 도구를 항상 유지해요). 함께 제공되는 **동적 위치 로어 꼬리 격리**(`promptCacheIsolateDynamicLore`, 기본 켜짐)는 레거시 경로에서 `@@depth`·`@@reverse_depth` 지정 로어와 동적 CBS 고정 로어를 현재 입력 꼬리 쪽에 격리하고, Semantic IR에서는 동적 CBS 고정 로어를 Zone 2 `canon` 대신 Zone 5a `turnFrame.context`(`<turn_lore>`)에 격리해 앞부분 프리픽스 캐시를 지켜요(둘 다 **설정 → 일반 → 생성 기본값 → 새 채팅 기본값**과 **채팅 설정 → 생성 설정 → 고급 실행 설정**에서 조절해요).
+`loading: pinned`인 항목은 본문을 제공하고 `discoverable`인 항목은 목록에서 찾거나 `knowledge.read`로 읽어요. 고정 자료, 모델이 고른 로어, 전체 본문이 유지된 이전 로어처럼 이미 전달한 항목은 자료 목록에서 빠져요. **프롬프트 프리픽스 캐시 안정화**(`promptCacheOptimizePrompt`, 기본 켜짐)를 켜면 레거시 Risu 경로에서 이전에 읽은 로어나 선별한 로어를 모두 제공한 뒤에도 조회 도구를 유지해 연속 요청의 앞부분이 바뀌는 일을 줄여요(Semantic IR 경로에서는 이 토글을 꺼도 조회 도구를 항상 유지해요). 함께 제공되는 **동적 위치 로어 꼬리 격리**(`promptCacheIsolateDynamicLore`, 기본 켜짐)는 레거시 경로에서 `@@depth`·`@@reverse_depth` 지정 로어와 동적 CBS 고정 로어를 현재 입력 꼬리 쪽에 격리하고, Semantic IR에서는 동적 CBS 고정 로어를 Zone 2 `canon` 대신 Zone 5a `turnFrame.context`(`<turn_lore>`)에 격리해 앞부분 프리픽스 캐시를 지켜요(둘 다 **설정 → 생성 기본값 → 프롬프트 캐시**과 **채팅 설정 → 생성 설정 → 고급 실행 설정**에서 조절해요).
 
 `loreContext.placement`의 `background`와 `scene`은 고정 자료의 배치를 정해요. 생략하면 배경이에요. 같은 패키지·부착 역할 안에서 그룹은 등장 순서, 그룹 안 항목은 `order` 오름차순으로 정렬해요. 같은 값이면 원래 배열 순서를 유지해요.
 

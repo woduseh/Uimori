@@ -43,7 +43,7 @@ export function ReadabilitySettings({
     <section className="reading-settings" aria-label={'읽기 스타일 설정'}>
       <section className="settings-group reading-settings-group" aria-label={'스타일과 간격'}>
         <header className="settings-group-heading">
-          <h4>{'읽기 스타일'}</h4>
+          <h3>{'읽기 스타일'}</h3>
           {activePreset === 'custom' && <small className="muted">{'사용자 설정'}</small>}
         </header>
         <div className="settings-group-body reading-settings-rows">
@@ -128,7 +128,7 @@ export function ReadabilitySettings({
       <section className="settings-group reading-settings-group" aria-label={'대사와 생각'}>
         <header className="settings-group-heading">
           <div>
-            <h4>{'대사와 생각'}</h4>
+            <h3 data-setting="dialogueAndThought">{'대사와 생각'}</h3>
           </div>
         </header>
         <div className="settings-group-body reading-settings-rows">
@@ -187,7 +187,7 @@ export function ReadabilitySettings({
         aria-label={'미리보기'}
       >
         <header className="settings-group-heading">
-          <h4>{'미리보기'}</h4>
+          <h3>{'미리보기'}</h3>
         </header>
         <div className="reading-preview" aria-label={'읽기 스타일 미리보기'}>
           <div className="prose" data-testid="reading-preview">
