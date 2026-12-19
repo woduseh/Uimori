@@ -17,8 +17,20 @@ export function changedFiles(cwd = root) {
   const files = (args) => git(args, cwd).split('\0').filter(Boolean);
   // Keep deletions for checks that scan the tree, including both ends of a rename.
   const diff = (base) => files(['diff', '--name-only', '--no-renames', '-z', base, '--']);
-  const local = [...diff('HEAD'), ...files(['ls-files', '--others', '--exclude-standard', '-z'])];
-  if (local.length || git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd).trim() === 'main') {
+  // Collect the branch and both tracked and untracked edits in one read-only
+  // Git process. Porcelain v1 with -z preserves whitespace and Unicode paths.
+  const [branch, ...entries] = files([
+    '--no-optional-locks',
+    'status',
+    '--porcelain=v1',
+    '--branch',
+    '--no-ahead-behind',
+    '--untracked-files=all',
+    '--no-renames',
+    '-z',
+  ]);
+  const local = entries.map((entry) => entry.slice(3));
+  if (local.length || branch === '## main' || branch.startsWith('## main...')) {
     return { base: 'HEAD', files: [...new Set(local)] };
   }
   const base = 'origin/main...HEAD';
