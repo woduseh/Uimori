@@ -35,12 +35,6 @@ function readStoredBool(key: string, fallback: boolean): boolean {
   return fallback;
 }
 
-function dailySeedIndex(length: number): number {
-  if (length <= 1) return 0;
-  const day = Math.floor(Date.now() / 86_400_000);
-  return Math.abs(day) % length;
-}
-
 type ResolvedBgmSelection =
   | { kind: 'silence' }
   | {
@@ -92,8 +86,7 @@ function resolveAudioTarget(
         .map((id) => tracks.find((t) => t.id === id))
         .filter((t): t is NativeWorkAudioTrack => Boolean(t));
       if (pool.length > 0) {
-        const idx = theme.dailyFirstTrack ? dailySeedIndex(pool.length) : 0;
-        return { kind: 'track', track: pool[idx]!, themeId, theme };
+        return { kind: 'track', track: pool[0]!, themeId, theme };
       }
     }
   }
@@ -261,9 +254,7 @@ export const WorkAudioPlayer = memo(function WorkAudioPlayer({
         nextEl.src = url;
       }
       const theme = options.themeId ? audio.themes?.[options.themeId] : undefined;
-      const hasThemePool = Boolean(
-        theme && (theme.trackIds.length > 1 || theme.followUpThemeIds?.length)
-      );
+      const hasThemePool = Boolean(theme && theme.trackIds.length > 1);
       nextEl.loop = hasThemePool ? false : track.loop !== false;
       const targetGain = effectiveDeckGain(track, volumeRef.current, mutedRef.current);
       const fadeMs =
@@ -378,13 +369,7 @@ export const WorkAudioPlayer = memo(function WorkAudioPlayer({
       }
       const theme = audio.themes[currentThemeId]!;
       const tracks = audio.tracks ?? [];
-      const candidateThemeIds = theme.followUpThemeIds?.length
-        ? theme.followUpThemeIds
-        : [currentThemeId];
-      const nextThemeId =
-        candidateThemeIds[Math.floor(Math.random() * candidateThemeIds.length)] ?? currentThemeId;
-      const nextTheme = audio.themes[nextThemeId] ?? theme;
-      const pool = nextTheme.trackIds
+      const pool = theme.trackIds
         .map((id) => tracks.find((t) => t.id === id))
         .filter((t): t is NativeWorkAudioTrack => Boolean(t));
       if (pool.length === 0) {
@@ -394,7 +379,7 @@ export const WorkAudioPlayer = memo(function WorkAudioPlayer({
       const filtered =
         pool.length > 1 && currentTrack ? pool.filter((t) => t.id !== currentTrack.id) : pool;
       const picked = filtered[Math.floor(Math.random() * filtered.length)] ?? pool[0]!;
-      transitionToTrack(picked, { themeId: nextThemeId, crossfadeMs: nextTheme.crossfadeMs });
+      transitionToTrack(picked, { themeId: currentThemeId, crossfadeMs: theme.crossfadeMs });
     },
     [audio.themes, audio.tracks, transitionToTrack]
   );

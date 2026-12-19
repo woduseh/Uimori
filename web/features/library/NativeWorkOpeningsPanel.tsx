@@ -248,16 +248,6 @@ export function NativeWorkOpeningsPanel({
         openings: current.openings.filter((item) => item.id !== id),
       };
       if (next.defaultOpeningId === id) delete next.defaultOpeningId;
-      if (next.startSetup?.presets?.some((preset) => preset.openingId === id)) {
-        next.startSetup = {
-          ...next.startSetup,
-          presets: next.startSetup.presets.map((preset) => {
-            if (preset.openingId !== id) return preset;
-            const { openingId: _removed, ...rest } = preset;
-            return rest;
-          }),
-        };
-      }
       return next;
     });
     setSelectedOpeningId(remaining[0]?.id ?? '');

@@ -15,13 +15,8 @@ import { NATIVE_TRANSFER_VERSION_V6, NATIVE_TRANSFER_VERSION_V7 } from '../core/
 import {
   clampDockCoords,
   computeDockSafeBounds,
-  defaultCornerToAnchor,
-  nudgeDockAnchor,
   nudgeStageDragAnchor,
-  resolveAnchorCoords,
-  resolveDockCornerPosition,
   resolveStageDragCoords,
-  snapDockAnchor,
   snapStageDragAnchor,
 } from '../web/features/reader/work-dock-layout.js';
 import {
@@ -703,7 +698,7 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
     const rendered = await runWorkScriptRenderView(store, {
       content,
       tag: 'album',
-      placement: 'dock',
+      placement: 'stage',
       props: {},
       slots: {},
       workState: {},
@@ -994,21 +989,21 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
     ).toBeUndefined();
   });
 
-  test('.uimori v7 archive round-trips scripts & dock views while non-scripted v6 works stay at v6', async () => {
+  test('.uimori v7 archive round-trips scripts & stage/frameless views while non-scripted v6 works stay at v6', async () => {
     const store = createTestStore();
     const v7Work = createNativeWorkInStore(store, 'V7 스크립트 작품', (work) => {
       work.views = [
         {
           tag: 'keychain',
-          title: '열쇠고리 서랍장',
-          placement: 'dock',
-          dock: {
-            label: '열쇠고리',
-            icon: 'key',
-            presentation: 'drawer',
-            position: 'bottom-right',
-            order: 1,
-          },
+          title: '열쇠고리 스테이지',
+          placement: 'stage',
+          includeInPrompt: false,
+        },
+        {
+          tag: 'launcher',
+          title: '0턴 런처',
+          placement: 'block',
+          frameless: true,
           includeInPrompt: false,
         },
       ];
@@ -1060,8 +1055,13 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
     expect(imported.work.scripts?.modules[0]?.source).toContain('renderView');
     expect(imported.work.views?.[0]).toMatchObject({
       tag: 'keychain',
-      placement: 'dock',
-      dock: { label: '열쇠고리', icon: 'key', presentation: 'drawer' },
+      placement: 'stage',
+      includeInPrompt: false,
+    });
+    expect(imported.work.views?.[1]).toMatchObject({
+      tag: 'launcher',
+      placement: 'block',
+      frameless: true,
     });
 
     // Non-v7 work stays at <= v6
@@ -1086,7 +1086,7 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
         {
           tag: 'board',
           title: '현황판',
-          placement: 'dock',
+          placement: 'stage',
         },
       ];
       work.scripts = {
@@ -1317,7 +1317,7 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
     );
   });
 
-  test('validates placement="stage" and extended dock fields, triggers v7 transfer, excludes stage from prompt guide, and passes ctx.placement="stage"', async () => {
+  test('validates placement="stage" and frameless views, rejects retired placements, triggers v7 transfer, excludes stage from prompt guide, and passes ctx.placement="stage"', async () => {
     const validated = validateNativeCustomViews([
       {
         tag: 'barrier-stage',
@@ -1325,50 +1325,37 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
         placement: 'stage',
       },
       {
-        tag: 'quick-dock',
-        title: '빠른 독',
-        placement: 'dock',
-        dock: {
-          label: '빠른 독',
-          icon: 'compass',
-          badgeStateKey: 'unread',
-          presentation: 'popover',
-          position: 'auto',
-          mobilePosition: 'bottom-left',
-          order: 10,
-          defaultOpen: false,
-        },
+        tag: 'launcher-board',
+        title: '런처 보드',
+        placement: 'block',
+        frameless: true,
         includeInPrompt: false,
       },
     ]);
     expect(validated[0]?.placement).toBe('stage');
-    expect(validated[1]?.dock).toEqual({
-      label: '빠른 독',
-      icon: 'compass',
-      badgeStateKey: 'unread',
-      presentation: 'popover',
-      position: 'auto',
-      mobilePosition: 'bottom-left',
-      order: 10,
-      defaultOpen: false,
-    });
+    expect(validated[1]?.frameless).toBe(true);
 
-    // placement="stage" triggers v7 archive format and stays out of writer prompt guide by default
+    // placement="stage" and frameless trigger v7 archive format and stage stays out of writer prompt guide by default
     const stageOnlyWork = createEmptyNativeWork('roleplay');
     stageOnlyWork.views = [validated[0]!];
     expect(usesNativeWorkV7Fields(stageOnlyWork)).toBe(true);
     expect(renderNativeWorkCustomViewsGuide(stageOnlyWork.views)).toBe('');
 
-    expect(() =>
-      validateNativeCustomViews([
-        {
-          tag: 'bad-mobile-pos',
-          title: '잘못된 위치',
-          placement: 'dock',
-          dock: { mobilePosition: 'auto' as unknown as 'bottom-right' },
-        },
-      ])
-    ).toThrow('NATIVE_WORK_VIEW_DOCK_MOBILE_POSITION');
+    const framelessOnlyWork = createEmptyNativeWork('roleplay');
+    framelessOnlyWork.views = [validated[1]!];
+    expect(usesNativeWorkV7Fields(framelessOnlyWork)).toBe(true);
+
+    for (const retiredPlacement of ['dock', 'pin', 'overlay']) {
+      expect(() =>
+        validateNativeCustomViews([
+          {
+            tag: 'retired-view',
+            title: '퇴역 배치',
+            placement: retiredPlacement,
+          },
+        ])
+      ).toThrow('NATIVE_WORK_VIEW_PLACEMENT');
+    }
 
     const store = createTestStore();
     const content = createNativeWorkInStore(store, '스테이지 레이어 테스트', (work) => {
@@ -1400,14 +1387,7 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
     expect(stageRes.ok && stageRes.html).toContain('STAGE:stage:3');
   });
 
-  test('work-dock-layout resolves responsive corners, clamps safe stage bounds, snaps edge/free anchors, and nudges by keyboard', () => {
-    expect(resolveDockCornerPosition({ position: 'auto' }, false)).toBe('top-right');
-    expect(resolveDockCornerPosition({ position: 'auto' }, true)).toBe('bottom-right');
-    expect(
-      resolveDockCornerPosition({ position: 'top-right', mobilePosition: 'bottom-left' }, true)
-    ).toBe('bottom-left');
-    expect(resolveDockCornerPosition(undefined, false)).toBe('bottom-right');
-
+  test('work-dock-layout clamps safe stage bounds, snaps edge/free stage drag anchors, and nudges by keyboard', () => {
     const bounds = computeDockSafeBounds({
       stageWidth: 390,
       stageHeight: 520,
@@ -1421,23 +1401,6 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
     expect(bounds).toEqual({ minLeft: 12, maxLeft: 334, minTop: 72, maxTop: 464 });
 
     expect(clampDockCoords(-50, 999, bounds)).toEqual({ left: 12, top: 464 });
-
-    // Closer to left edge -> snaps left with proportional yRatio
-    const leftSnap = snapDockAnchor(90, 268, bounds);
-    expect(leftSnap.edge).toBe('left');
-    expect(leftSnap.yRatio).toBeCloseTo(0.5, 2);
-    expect(resolveAnchorCoords(leftSnap, bounds)).toEqual({ left: 12, top: 268 });
-
-    // Closer to right edge -> snaps right
-    const rightSnap = snapDockAnchor(280, 72, bounds);
-    expect(rightSnap).toEqual({ edge: 'right', yRatio: 0 });
-
-    // Keyboard nudging & default corner mapping
-    const start = defaultCornerToAnchor('bottom-right');
-    expect(start).toEqual({ edge: 'right', yRatio: 1 });
-    expect(nudgeDockAnchor(start, 'up')).toEqual({ edge: 'right', yRatio: 0.9 });
-    expect(nudgeDockAnchor(start, 'left')).toEqual({ edge: 'left', yRatio: 1 });
-    expect(nudgeDockAnchor({ edge: 'left', yRatio: 0 }, 'up')).toEqual({ edge: 'left', yRatio: 0 });
 
     // Stage drag anchors (edge & free modes + flush bounds)
     const flushBounds = computeDockSafeBounds({

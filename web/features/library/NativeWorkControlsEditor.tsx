@@ -4,22 +4,15 @@ import {
   WORK_CUSTOM_TEXT_MAX,
   WORK_FIELDS_MAX,
   WORK_TEXT_MAX,
-  type NativeWorkStartSetup,
   type WorkChoice,
   type WorkField,
-  type WorkValue,
 } from '../../../core/work-fields.js';
 import { formatNumber } from '../../lib/format.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { ToggleRow } from '../../ui/ToggleRow.js';
 import { AddIcon, DeleteIcon, DownIcon, ExpandIcon, UpIcon } from '../../ui/ui-icons.js';
-import {
-  cascadeControlUpdateToStartSetup,
-  cleanOptionalText,
-  rawOptionalText,
-} from './native-work-controls-helpers.js';
+import { cleanOptionalText, rawOptionalText } from './native-work-controls-helpers.js';
 import { NativeWorkControlsPreview } from './NativeWorkControlsPreview.js';
-import { NativeWorkStartSetupEditor } from './NativeWorkStartSetupEditor.js';
 
 const FIELD_TYPE_LABELS: Record<WorkField['type'], string> = {
   select: '단일 선택',
@@ -75,29 +68,6 @@ function createFieldOfType(
   };
 }
 
-function pruneStartSetup(
-  setup: NativeWorkStartSetup | undefined,
-  controls: readonly WorkField[]
-): NativeWorkStartSetup | undefined {
-  if (!setup) return undefined;
-  if (!controls.length) return undefined;
-  const controlIds = new Set(controls.map((item) => item.id));
-  const nextControlIds = setup.controlIds.filter((id) => controlIds.has(id));
-  const finalControlIds = nextControlIds.length > 0 ? nextControlIds : [controls[0]!.id];
-  const nextPresets = setup.presets?.map((preset) => {
-    const nextValues: Record<string, WorkValue> = {};
-    for (const [key, value] of Object.entries(preset.values)) {
-      if (controlIds.has(key)) nextValues[key] = value;
-    }
-    return { ...preset, values: nextValues };
-  });
-  return {
-    ...setup,
-    controlIds: finalControlIds,
-    ...(nextPresets?.length ? { presets: nextPresets } : {}),
-  };
-}
-
 export function NativeWorkControlsEditor({
   work,
   disabled,
@@ -108,7 +78,6 @@ export function NativeWorkControlsEditor({
   onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
 }) {
   const controls = work.controls ?? [];
-  const startSetup = work.startSetup;
   const [collapsedKeys, setCollapsedKeys] = useState<Set<string>>(() => new Set());
   const nextKeySeqRef = useRef(0);
   const controlKeysRef = useRef<string[]>([]);
@@ -154,9 +123,6 @@ export function NativeWorkControlsEditor({
       } else {
         delete next.controls;
       }
-      const nextSetup = pruneStartSetup(current.startSetup, nextControls);
-      if (nextSetup) next.startSetup = nextSetup;
-      else delete next.startSetup;
       return next;
     });
   }
@@ -174,28 +140,12 @@ export function NativeWorkControlsEditor({
     setControls([...controls, created]);
   }
 
-  function updateControl(
-    index: number,
-    updater: (field: WorkField) => WorkField,
-    options?: { renamedOption?: { from: string; to: string } }
-  ) {
+  function updateControl(index: number, updater: (field: WorkField) => WorkField) {
     const previous = controls[index];
     if (!previous) return;
     const updated = updater(previous);
     const nextControls = controls.map((item, idx) => (idx === index ? updated : item));
-    onChangeWork((current) => {
-      const next: NativeWork = { ...current, controls: nextControls };
-      if (current.startSetup) {
-        const nextSetup = cascadeControlUpdateToStartSetup(
-          current.startSetup,
-          previous,
-          updated,
-          options
-        );
-        if (nextSetup) next.startSetup = nextSetup;
-      }
-      return next;
-    });
+    onChangeWork((current) => ({ ...current, controls: nextControls }));
   }
 
   function removeControl(index: number) {
@@ -215,32 +165,6 @@ export function NativeWorkControlsEditor({
     setControls(next);
   }
 
-  function toggleStartSetup(enabled: boolean) {
-    onChangeWork((current) => {
-      const next: NativeWork = { ...current };
-      if (!enabled || !current.controls?.length) {
-        delete next.startSetup;
-        return next;
-      }
-      next.startSetup = {
-        title: '작품 시작 설정',
-        controlIds: current.controls.map((item) => item.id),
-        allowBlankStart: true,
-      };
-      return next;
-    });
-  }
-
-  function updateStartSetup(updater: (current: NativeWorkStartSetup) => NativeWorkStartSetup) {
-    onChangeWork((current) => {
-      if (!current.startSetup) return current;
-      return {
-        ...current,
-        startSetup: updater(current.startSetup),
-      };
-    });
-  }
-
   return (
     <div
       className="native-section-body studio-wide-canvas studio-controls-workbench"
@@ -256,7 +180,9 @@ export function NativeWorkControlsEditor({
               </span>
             </div>
             <p className="muted">
-              {'선언형 옵션을 한 번 정의하면 시작 설정과 디렉팅 보드 작품 탭에서 함께 사용해요.'}
+              {
+                '선언형 옵션을 정의하면 디렉팅 보드 작품 탭과 커스텀 뷰, 스크립트에서 함께 사용해요.'
+              }
             </p>
           </div>
           <div className="studio-controls-add-group" role="group" aria-label="옵션 형식 추가">
@@ -547,38 +473,34 @@ export function NativeWorkControlsEditor({
                                   disabled={disabled}
                                   onChange={(event) => {
                                     const nextOptId = event.target.value;
-                                    updateControl(
-                                      index,
-                                      (current) => {
-                                        if (current.type !== 'select' && current.type !== 'multi') {
-                                          return current;
-                                        }
-                                        const nextOptions: WorkChoice[] = current.options.map(
-                                          (o, i) => (i === optIdx ? { ...o, id: nextOptId } : o)
-                                        );
-                                        if (current.type === 'select') {
-                                          return {
-                                            ...current,
-                                            options: nextOptions,
-                                            ...(current.default === choice.id
-                                              ? { default: nextOptId }
-                                              : {}),
-                                          };
-                                        }
+                                    updateControl(index, (current) => {
+                                      if (current.type !== 'select' && current.type !== 'multi') {
+                                        return current;
+                                      }
+                                      const nextOptions: WorkChoice[] = current.options.map(
+                                        (o, i) => (i === optIdx ? { ...o, id: nextOptId } : o)
+                                      );
+                                      if (current.type === 'select') {
                                         return {
                                           ...current,
                                           options: nextOptions,
-                                          ...(current.default
-                                            ? {
-                                                default: current.default.map((d) =>
-                                                  d === choice.id ? nextOptId : d
-                                                ),
-                                              }
+                                          ...(current.default === choice.id
+                                            ? { default: nextOptId }
                                             : {}),
                                         };
-                                      },
-                                      { renamedOption: { from: choice.id, to: nextOptId } }
-                                    );
+                                      }
+                                      return {
+                                        ...current,
+                                        options: nextOptions,
+                                        ...(current.default
+                                          ? {
+                                              default: current.default.map((d) =>
+                                                d === choice.id ? nextOptId : d
+                                              ),
+                                            }
+                                          : {}),
+                                      };
+                                    });
                                   }}
                                 />
                                 <input
@@ -907,25 +829,9 @@ export function NativeWorkControlsEditor({
             })}
           </div>
         )}
-
-        {controls.length > 0 && (
-          <NativeWorkStartSetupEditor
-            controls={controls}
-            openings={work.openings}
-            startSetup={startSetup}
-            disabled={disabled}
-            onToggle={toggleStartSetup}
-            onUpdate={updateStartSetup}
-          />
-        )}
       </div>
 
-      <NativeWorkControlsPreview
-        controls={controls}
-        startSetup={startSetup}
-        disabled={disabled}
-        onEnableWizard={() => toggleStartSetup(true)}
-      />
+      <NativeWorkControlsPreview controls={controls} />
     </div>
   );
 }

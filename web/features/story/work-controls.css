@@ -100,99 +100,6 @@
   min-width: 0;
 }
 
-/* NewStory Start Setup Wizard */
-.work-setup-section {
-  display: grid;
-  gap: 14px;
-  min-width: 0;
-  padding: 14px 16px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
-  background: var(--settings-surface);
-}
-
-.work-setup-head {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.work-setup-head h3 {
-  margin: 0;
-  font-size: var(--font-body);
-  font-weight: var(--weight-semibold);
-  color: var(--text);
-}
-
-.work-setup-head p {
-  margin: 0;
-  font-size: var(--font-small);
-  line-height: var(--leading-snug);
-  color: var(--muted);
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-
-.work-setup-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.work-setup-toolbar > button {
-  min-height: var(--control-h-dense);
-  padding: 6px 12px;
-  font-size: var(--font-small);
-}
-
-.work-setup-presets {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 8px;
-  min-width: 0;
-}
-
-.work-setup-preset-card {
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  min-width: 0;
-  padding: 10px 12px;
-  text-align: left;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--panel);
-  color: var(--text);
-  transition:
-    border-color 140ms ease,
-    background-color 140ms ease;
-}
-
-.work-setup-preset-card:hover:not(:disabled) {
-  border-color: var(--accent-line);
-}
-
-.work-setup-preset-card[data-selected="true"] {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent-line) 75%, transparent);
-}
-
-.work-setup-preset-card strong {
-  font-size: var(--font-small);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-snug);
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-
-.work-setup-preset-card span {
-  font-size: var(--font-small);
-  line-height: var(--leading-snug);
-  color: var(--muted);
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-
 /* Blank-Start Reader Host Summary Card */
 .work-start-summary-card {
   display: grid;
@@ -331,14 +238,6 @@
 }
 
 @media (max-width: 600px) {
-  .work-setup-section {
-    padding: 12px;
-  }
-
-  .work-setup-presets {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .work-start-summary-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;

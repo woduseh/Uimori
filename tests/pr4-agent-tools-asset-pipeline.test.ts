@@ -1134,7 +1134,7 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
     ).toEqual([s1.id]);
   });
 
-  test('5. adversarial audit regressions: blocks /audio root set bypass (P0-1), preserves --theme-* CSS var assets (P1-1), preserves projections across rename+undo (P1-2), inherits graph UUIDs by slug & supports Risu hybrid create (P1-3), cleans focusIndex & followUpThemeIds (P1-4), isolates null root & rejects off-branch flashback scene_request (P1-5), and resolves visualAsset visibility slugs (P2-1)', async () => {
+  test('5. adversarial audit regressions: blocks /audio root set bypass (P0-1), preserves --theme-* CSS var assets (P1-1), preserves projections across rename+undo (P1-2), inherits graph UUIDs by slug & supports Risu hybrid create (P1-3), cleans focusIndex & empty themes (P1-4), isolates null root & rejects off-branch flashback scene_request (P1-5), and resolves visualAsset visibility slugs (P2-1)', async () => {
     const { store } = createTestStore();
 
     // [P1-3b] Single-call legacy Risu hybrid bot + narrativeGraph creation does not crash
@@ -1321,11 +1321,6 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
       base64: buildMinimalMp3Bytes('boss').toString('base64'),
     });
     expect(bgmA.isError || bgmB.isError).toBe(false);
-    await callMcp(store, 'resource_patch', {
-      kind: 'content',
-      id: workId,
-      changes: [{ op: 'set', path: '/audio/themes/intro/followUpThemeIds', value: ['boss'] }],
-    });
 
     const audioWipeAttempt = await callMcp(store, 'resource_patch', {
       kind: 'content',
@@ -1338,7 +1333,7 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
     // Enable delete for [P1-1] & [P1-4] checks
     updateAgentPermissions(store, { mcpAllowDelete: true });
 
-    // [P1-4] Deleting actor_a adjusts preset.focusIndex (1 -> 0) without 400; deleting bgm_boss with themeId passed cleans followUpThemeIds without 404 THEME_NOT_FOUND
+    // [P1-4] Deleting actor_a adjusts preset.focusIndex (1 -> 0) without 400; deleting bgm_boss with themeId passed cleans the empty boss theme without 404 THEME_NOT_FOUND
     const delActorA = await callMcp(store, 'resource_save', {
       action: 'asset_delete',
       assetKind: 'work-image',
@@ -1360,8 +1355,7 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
     });
     expect(delBossTrack.isError, JSON.stringify(delBossTrack.value)).toBe(false);
     expect(
-      (store.product.stored('content', workId) as NativeWorkContent).work.audio?.themes?.intro
-        ?.followUpThemeIds
+      (store.product.stored('content', workId) as NativeWorkContent).work.audio?.themes?.boss
     ).toBeUndefined();
 
     // [P1-1] Theme pruneUnused preserves --theme-image-<name> CSS variable references!

@@ -54,7 +54,7 @@ async function openWorkNewStory(page: Page, title: string) {
   return form;
 }
 
-test('QuickJS-NG Web Worker renderView, persistent chrome dock drawer, hover SFX, Turn-0 launcher switch with state preservation, 0-LLM script actions, and Studio validation', async ({
+test('QuickJS-NG Web Worker renderView, explicit frameless launcher, persistent stage dock modal via data-ui-open-dock, hover SFX, Turn-0 launcher switch with state preservation, 0-LLM script actions, and Studio validation', async ({
   page,
   request,
 }) => {
@@ -90,20 +90,13 @@ test('QuickJS-NG Web Worker renderView, persistent chrome dock drawer, hover SFX
       tag: 'door-launcher',
       title: '309호 철문 런처',
       placement: 'block',
+      frameless: true,
       includeInPrompt: false,
     },
     {
       tag: 'keychain',
       title: '열쇠고리 서랍장',
-      placement: 'dock',
-      dock: {
-        label: '열쇠고리',
-        icon: 'key',
-        badgeStateKey: 'items',
-        presentation: 'drawer',
-        position: 'bottom-right',
-        order: 1,
-      },
+      placement: 'stage',
       includeInPrompt: false,
     },
   ];
@@ -151,28 +144,32 @@ export function renderView(ctx: RenderViewContext) {
       ? items.map((it) => \`<li>\${ctx.escapeHtml(it.name)}</li>\`).join('')
       : '<li>비어 있음</li>';
     return {
-      html: \`<div class="drawer-root">
-        <svg class="badge-svg" viewBox="0 0 80 24" width="80" height="24">
-          <defs>
-            <linearGradient id="kgrad"><stop offset="0%" stop-color="#c97d32" /><stop offset="100%" stop-color="#f2c46d" /></linearGradient>
-            <marker id="karrow" markerWidth="6" markerHeight="6"><path d="M0,0 L6,3 L0,6 Z" /></marker>
-          </defs>
-          <rect width="80" height="24" rx="6" fill="url(#kgrad)" marker-end="url(#karrow)" />
-        </svg>
-        <div role="tablist" class="tabs">
-          <button type="button" data-ui-tab="key:items" data-active>소지품</button>
-          <button type="button" data-ui-tab="key:status">상태</button>
+      html: \`<button type="button" class="keychain-fab" data-ui-draggable="keychain" data-ui-open-modal="drawer">열쇠고리 <span class="badge">\${items.length}</span></button>
+      <dialog class="drawer-dialog" data-ui-modal="drawer" aria-label="열쇠고리 서랍장">
+        <div class="drawer-root">
+          <svg class="badge-svg" viewBox="0 0 80 24" width="80" height="24">
+            <defs>
+              <linearGradient id="kgrad"><stop offset="0%" stop-color="#c97d32" /><stop offset="100%" stop-color="#f2c46d" /></linearGradient>
+              <marker id="karrow" markerWidth="6" markerHeight="6"><path d="M0,0 L6,3 L0,6 Z" /></marker>
+            </defs>
+            <rect width="80" height="24" rx="6" fill="url(#kgrad)" marker-end="url(#karrow)" />
+          </svg>
+          <div role="tablist" class="tabs">
+            <button type="button" data-ui-tab="key:items" data-active>소지품</button>
+            <button type="button" data-ui-tab="key:status">상태</button>
+          </div>
+          <section data-ui-tab-group="key" data-ui-tab-panel="items">
+            <ul class="item-list">\${itemsHtml}</ul>
+            <button type="button" data-ui-script="addCharm">부적 추가 (0토큰)</button>
+          </section>
+          <section data-ui-tab-group="key" data-ui-tab-panel="status" hidden>
+            <p class="room-key-val">보유 열쇠: \${ctx.escapeHtml(roomKey)}</p>
+            <p class="hard-val">하드 모드: \${ctx.controls.hardMode ? 'ON' : 'OFF'}</p>
+          </section>
+          <button type="button" data-ui-close-modal="drawer">닫기</button>
         </div>
-        <section data-ui-tab-group="key" data-ui-tab-panel="items">
-          <ul class="item-list">\${itemsHtml}</ul>
-          <button type="button" data-ui-script="addCharm">부적 추가 (0토큰)</button>
-        </section>
-        <section data-ui-tab-group="key" data-ui-tab-panel="status" hidden>
-          <p class="room-key-val">보유 열쇠: \${ctx.escapeHtml(roomKey)}</p>
-          <p class="hard-val">하드 모드: \${ctx.controls.hardMode ? 'ON' : 'OFF'}</p>
-        </section>
-      </div>\`,
-      css: \`.drawer-root { display: grid; gap: 10px; } .tabs { display: flex; gap: 6px; }\`,
+      </dialog>\`,
+      css: \`.keychain-fab { position: fixed; right: 16px; bottom: 16px; pointer-events: auto; padding: 8px 12px; border-radius: 999px; } .drawer-root { display: grid; gap: 10px; } .tabs { display: flex; gap: 6px; }\`,
     };
   }
   return null;
@@ -226,7 +223,11 @@ export function renderOpening(ctx: RenderOpeningContext) {
   const form = await openWorkNewStory(page, workTitle);
   await form.getByRole('button', { name: '채팅 만들기', exact: true }).click();
 
-  // 1. Web Worker QuickJS-NG 0-RTT renderView renders the inline launcher inside Shadow DOM
+  // 1. Web Worker QuickJS-NG 0-RTT renderView renders the explicit frameless launcher inside Shadow DOM
+  await expect(page.getByTestId('source').first()).toHaveAttribute(
+    'data-standalone-launcher',
+    'true'
+  );
   const launcherHost = page.locator('[data-custom-view="door-launcher"]').first();
   await expect(launcherHost).toBeVisible();
   await expect(launcherHost).toContainText('309호 철문 런처', { timeout: 10_000 });
@@ -245,16 +246,16 @@ export function renderOpening(ctx: RenderOpeningContext) {
       expect.arrayContaining([expect.objectContaining({ type: 'playSfx', track: 'door_tick' })])
     );
 
-  // 3. Inline button opens persistent chrome dock drawer via work-dock-events
+  // 3. Inline button opens persistent stage modal via data-ui-open-dock (work-dock-events)
   await launcherHost.getByRole('button', { name: '열쇠고리 열기' }).click();
-  const dockPanel = page.getByTestId('work-dock-panel-keychain');
-  await expect(dockPanel).toBeVisible();
-  await expect(dockPanel).toContainText('비어 있음', { timeout: 10_000 });
+  const stageHost = page.locator('[data-custom-view="keychain"]');
+  const dockDialog = stageHost.locator('dialog[data-ui-modal="drawer"]');
+  await expect(dockDialog).toHaveAttribute('open', '');
+  await expect(dockDialog).toContainText('비어 있음', { timeout: 10_000 });
 
   // Verify safe procedural SVG (<marker> + fill="url(#kgrad)") mounted in Shadow DOM
-  const svgValid = await dockPanel.evaluate((el) => {
-    const host = el.querySelector('[data-custom-view="keychain"]');
-    const shadow = host?.shadowRoot;
+  const svgValid = await stageHost.evaluate((host) => {
+    const shadow = host.shadowRoot;
     const rect = shadow?.querySelector('svg rect');
     const marker = shadow?.querySelector('svg marker');
     return Boolean(rect && marker && rect.getAttribute('fill') === 'url(#kgrad)');
@@ -263,15 +264,15 @@ export function renderOpening(ctx: RenderOpeningContext) {
   if (visualReview)
     await page.screenshot({ path: test.info().outputPath('native-dock-drawer.png') });
 
-  // 4. 0-LLM script onAction inside persistent dock updates state + FAB badge live without closing drawer
-  await dockPanel.getByRole('button', { name: '부적 추가 (0토큰)' }).click();
-  await expect(dockPanel).toContainText('행운의 부적');
-  const dockFab = page.getByTestId('work-dock-fab-keychain');
-  await expect(dockFab).toContainText('1');
+  // 4. 0-LLM script onAction inside persistent stage modal updates state + FAB badge live without closing modal
+  await dockDialog.getByRole('button', { name: '부적 추가 (0토큰)' }).click();
+  await expect(dockDialog).toContainText('행운의 부적');
+  const keychainFab = stageHost.locator('.keychain-fab');
+  await expect(keychainFab).toContainText('1');
 
-  // Close drawer, then trigger Turn-0 opening switch from launcher
-  await dockPanel.getByRole('button', { name: '닫기' }).click();
-  await expect(dockPanel).toBeHidden();
+  // Close dialog, then trigger Turn-0 opening switch from launcher
+  await dockDialog.getByRole('button', { name: '닫기' }).click();
+  await expect(dockDialog).not.toHaveAttribute('open', '');
 
   await launcherHost.getByRole('button', { name: '309호 철문 열기' }).click();
 
@@ -284,15 +285,16 @@ export function renderOpening(ctx: RenderOpeningContext) {
   // Zero paid LLM runs were created during all 0-LLM interactions & opening switch!
   expect(runRequests).toEqual([]);
 
-  // 6. Reload page and verify state, controls, opening, and dock FAB badge persist!
+  // 6. Reload page and verify state, controls, opening, and stage FAB badge persist!
   await page.reload();
   await expect(page.locator('section.reader')).toContainText(
     '[하드] 철문이 열리고 동아리실 안쪽이 드러났다. (열쇠:309)',
     { timeout: 10_000 }
   );
-  await expect(page.getByTestId('work-dock-fab-keychain')).toContainText('1');
-  await page.getByTestId('work-dock-fab-keychain').click();
-  const reopenedDock = page.getByTestId('work-dock-panel-keychain');
+  const reloadedStage = page.locator('[data-custom-view="keychain"]');
+  await expect(reloadedStage.locator('.keychain-fab')).toContainText('1');
+  await reloadedStage.locator('.keychain-fab').click();
+  const reopenedDock = reloadedStage.locator('dialog[data-ui-modal="drawer"]');
   await expect(reopenedDock).toContainText('행운의 부적', { timeout: 10_000 });
   await reopenedDock.getByRole('button', { name: '상태' }).click();
   await expect(reopenedDock).toContainText('보유 열쇠: 309');
@@ -317,7 +319,7 @@ export function renderOpening(ctx: RenderOpeningContext) {
   expect(consoleErrors).toEqual([]);
 });
 
-test('stage layer traps custom floating UI inside reader-stage, opens Top Layer dialog, persists flush drag edge-snap, and dismisses dock popover on backdrop click', async ({
+test('stage layer traps custom floating UI inside reader-stage, opens Top Layer dialog, and persists flush drag edge-snap', async ({
   page,
   request,
 }) => {
@@ -347,19 +349,6 @@ test('stage layer traps custom floating UI inside reader-stage, opens Top Layer 
       placement: 'stage',
       includeInPrompt: false,
     },
-    {
-      tag: 'quick-note',
-      title: '간단 메모',
-      placement: 'dock',
-      dock: {
-        label: '간단 메모',
-        icon: 'book',
-        presentation: 'popover',
-        position: 'top-left',
-        order: 20,
-      },
-      includeInPrompt: false,
-    },
   ];
   work.scripts = {
     entry: 'main.ts',
@@ -384,9 +373,6 @@ test('stage layer traps custom floating UI inside reader-stage, opens Top Layer 
 export function renderView(ctx: RenderViewContext) {
   if (ctx.tag === 'opener-bridge') {
     return '<button type="button" data-ui-open-modal="barrier-stage:seal">본문에서 인장 열기</button>';
-  }
-  if (ctx.tag === 'quick-note') {
-    return '<div class="note-box">간단한 팝오버 메모입니다.</div>';
   }
   if (ctx.tag !== 'barrier-stage') return null;
   return {
@@ -597,16 +583,6 @@ export function renderView(ctx: RenderViewContext) {
   await expect(sealDialog).toHaveAttribute('open', '');
   await page.keyboard.press('Escape');
   await expect(sealDialog).not.toHaveAttribute('open', '');
-
-  // Standard dock popover closes on backdrop click
-  await page.getByTestId('work-dock-fab-quick-note').click();
-  const notePanel = page.getByTestId('work-dock-panel-quick-note');
-  await expect(notePanel).toBeVisible();
-  await expect(notePanel).toContainText('간단한 팝오버 메모입니다.', { timeout: 10_000 });
-  await page.locator('.work-dock-backdrop[data-presentation="popover"]').click({
-    position: { x: DESKTOP_WIDTH - 40, y: DESKTOP_HEIGHT - 40 },
-  });
-  await expect(notePanel).toBeHidden();
 
   // 2. Mobile: position: fixed stage FAB stays trapped inside .reader-stage ABOVE 8-line expanding composer
   await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });

@@ -58,7 +58,6 @@ import type {
 } from '../reader/CustomViewSurface.js';
 import { WorkAudioPlayer } from '../reader/WorkAudioPlayer.js';
 import { WorkCustomStyleMount } from '../reader/WorkCustomStyleMount.js';
-import { WorkCustomViewDock } from '../reader/WorkCustomViewDock.js';
 import { WorkStageLayer } from '../reader/WorkStageLayer.js';
 import {
   type SourceReaderEnv,
@@ -752,29 +751,6 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                   ? null
                   : undefined
             }
-          />
-        ) : null}
-        {activeChatId &&
-        !sourceEditing &&
-        s.detail?.reader.isNativeWork &&
-        workDesignEnabled &&
-        activeWorkPresentation?.views?.some((view) => view.placement === 'dock') ? (
-          <WorkCustomViewDock
-            chatId={activeChatId}
-            views={activeWorkPresentation.views}
-            workViewCss={activeWorkPresentation.css?.viewCss}
-            workControls={workStateQuery.data?.workControls}
-            workState={workStateQuery.data?.workState}
-            viewMeta={customViewMeta}
-            scriptRuntime={customViewScriptRuntime}
-            imageAliases={effectiveBotAssetsEnabled ? s.detail.reader.imageAliases : undefined}
-            disableBotAssets={!effectiveBotAssetsEnabled}
-            interactive={!storyUiRunActive}
-            compact={compact}
-            onRunScriptAction={onRunWorkScriptAction}
-            onOpenDirectingPanel={onOpenDirectingPanel}
-            readComposerDraft={readComposerDraft}
-            onApplyComposerPrefill={onApplyComposerPrefill}
           />
         ) : null}
         {activeChatId &&

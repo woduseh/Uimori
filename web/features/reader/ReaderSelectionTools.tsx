@@ -72,6 +72,7 @@ function trackPointer() {
   document.addEventListener(
     'pointerdown',
     (event) => {
+      if (event.target instanceof Element && event.target.closest('.reader-selection-bar')) return;
       pointer.down = true;
       pointer.type = event.pointerType;
     },
@@ -414,9 +415,12 @@ export function ReaderSelectionTools({
             data-placed={barPosition ? 'true' : 'false'}
             inert={!barPosition}
             style={barPosition ?? undefined}
+            onPointerDownCapture={() => {
+              barPress.current = true;
+            }}
             onPointerDown={(event) => {
               event.preventDefault();
-              barPress.current = event.pointerType === 'touch';
+              barPress.current = true;
             }}
             onPointerUp={() => {
               window.setTimeout(() => {
@@ -481,7 +485,7 @@ export function ReaderSelectionTools({
               type="button"
               data-testid="selection-narrative-record"
               onClick={() => {
-                const live = liveSelection();
+                const live = liveSelection() ?? selected;
                 if (!live || !live.text.trim()) return;
                 setNarrativeOpen({
                   range: live.range.cloneRange(),

@@ -539,7 +539,6 @@
 }
 
 .native-controls-list,
-.native-start-setup-body,
 .native-control-type-body,
 .native-control-choices {
   display: grid;
@@ -547,8 +546,7 @@
   min-width: 0;
 }
 
-.native-control-card,
-.native-start-setup-editor {
+.native-control-card {
   display: grid;
   gap: 12px;
   min-width: 0;

@@ -26,7 +26,7 @@
 | 작업 | 확인 경로 | 회귀 확인 |
 | --- | --- | --- |
 | 첫 장면과 작품 설정 | `core/native-work.ts`, `core/opening-gallery.ts`, `server/chat/chat-creation.ts` | `tests/native-opening-gallery.test.ts`, `tests/native-work-controls.test.ts` |
-| 사이드 패널·폼·무대 | `core/custom-views.ts`, `web/features/reader/CustomViewSurface.tsx`, `web/features/reader/WorkCustomViewDock.tsx`, `web/features/reader/WorkStageLayer.tsx` | `npm run verify -- tests/native-work-scripts-browser.spec.ts --visual`로 런처·메모 제출·모바일 드래그를 확인한다. |
+| 사이드 패널·폼·무대 | `core/custom-views.ts`, `web/features/reader/CustomViewSurface.tsx`, `web/features/reader/WorkStageLayer.tsx`, `web/features/reader/stage-draggable.ts` | `npm run verify -- tests/native-work-scripts-browser.spec.ts --visual`로 런처·메모 제출·모바일 드래그를 확인한다. |
 | QuickJS·상태·보조 호출 | `core/work-script-types.ts`, `web/features/reader/work-script-worker.ts`, `server/work-scripts/work-script-runtime.ts`, `server/work-scripts/work-script-turn-runner.ts` | `tests/native-work-scripts.test.ts`, [제작 가이드](../NATIVE-WORK-SCRIPTS.md) |
 | 그래프·원장·공개 범위 | `server/library/narrative-graph-store.ts`, `server/story/narrative-ledger-store.ts`, `core/narrative-visibility.ts`, `server/story/narrative-context.ts` | 비공개 사실만 바꾼 경우와 공개 사실을 바꾼 경우를 `tests/narrative-visibility-noninterference.test.ts`에서 비교한다. |
 | 분기·회상·복원 | `server/execution/flashback-scope.ts`, `server/chat/chat-fork.ts`, `server/risu/risu-native-translation.ts` | `tests/v0582-flashback-and-location-regressions.test.ts`로 복사·백업 복원·기준 장면 삭제 후에도 번역과 재시도에서 미래 장면이 섞이지 않는지 확인한다. |

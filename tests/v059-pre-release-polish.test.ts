@@ -41,7 +41,6 @@ import { storyUiRoutes } from '../server/story/story-ui-routes.js';
 import { compileStoryUiBlocks, normalizeStoryUiOutput } from '../server/story/story-ui.js';
 import type { Store } from '../server/store.js';
 import {
-  cascadeControlUpdateToStartSetup,
   cleanOptionalText,
   normalizeNativeWorkControlsForSave,
   rawOptionalText,
@@ -402,19 +401,6 @@ root = Column([
         placeholder: '   ',
       },
     ];
-    work.startSetup = {
-      title: '  시작 설정  ',
-      description: '   ',
-      controlIds: ['genre', 'rule'],
-      presets: [
-        {
-          id: 'seed_1',
-          title: '시드 1',
-          summary: '   ',
-          values: { genre: { customText: '  스팀펑크 조선  ' } },
-        },
-      ],
-    };
 
     const normalized = normalizeNativeWorkControlsForSave(work);
     const validated = validateNativeWork(normalized);
@@ -425,12 +411,6 @@ root = Column([
     expect(genre.options[0]?.intent).toBeUndefined();
     expect(genre.options[1]?.intent).toBe('우주 활극');
     expect(genre.customPlaceholder).toBe('직접 입력');
-    expect(validated.startSetup?.title).toBe('시작 설정');
-    expect(validated.startSetup?.description).toBeUndefined();
-    expect(validated.startSetup?.presets?.[0]?.summary).toBeUndefined();
-    expect(validated.startSetup?.presets?.[0]?.values.genre).toEqual({
-      customText: '스팀펑크 조선',
-    });
   });
 
   test('P1-3: Helper/MCP create_chat, plain createChat, and importChatTranscript initialize workSession and __root__ checkpoint', () => {
@@ -608,92 +588,6 @@ root = Column([
       expectedRevision: afterClear.revision,
     });
     expect(updated.values.tone).toBe('black-comic');
-  });
-
-  test('P1-5: cascadeControlUpdateToStartSetup updates startSetup.presets on option ID rename, option delete, allowCustomText disable, and maxSelected clamp', () => {
-    const work = createEmptyNativeWork('roleplay');
-    work.premiseMd = '프리셋 연쇄 검증';
-    work.controls = sampleControls();
-    work.startSetup = {
-      controlIds: ['genre', 'tone', 'motifs'],
-      presets: [
-        {
-          id: 'seed_1',
-          title: '시드 1',
-          values: {
-            genre: { customText: '스팀펑크 조선' },
-            tone: 'warm',
-            motifs: ['rain', 'coffee'],
-          },
-        },
-        {
-          id: 'seed_2',
-          title: '시드 2',
-          values: {
-            genre: 'urban',
-            tone: 'black-comic',
-            motifs: ['letters'],
-          },
-        },
-      ],
-    };
-
-    // 1. Rename select option ID `warm` -> `warm_2`
-    const prevTone = work.controls[1]!;
-    if (prevTone.type !== 'select') throw new Error('expected select');
-    const renamedTone: WorkField = {
-      ...prevTone,
-      default: 'warm_2',
-      options: prevTone.options.map((o) => (o.id === 'warm' ? { ...o, id: 'warm_2' } : o)),
-    };
-    let setup = cascadeControlUpdateToStartSetup(work.startSetup, prevTone, renamedTone, {
-      renamedOption: { from: 'warm', to: 'warm_2' },
-    })!;
-    expect(setup.presets?.[0]?.values.tone).toBe('warm_2');
-    expect(setup.presets?.[1]?.values.tone).toBe('black-comic');
-
-    // 2. Delete select option `black-comic` -> drops broken reference from seed_2
-    const deletedTone: WorkField = {
-      ...renamedTone,
-      options: renamedTone.options.filter((o) => o.id !== 'black-comic'),
-    };
-    setup = cascadeControlUpdateToStartSetup(setup, renamedTone, deletedTone)!;
-    expect(setup.presets?.[0]?.values.tone).toBe('warm_2');
-    expect('tone' in setup.presets![1]!.values).toBe(false);
-
-    // 3. Disable `allowCustomText` on `genre` -> drops customText value from seed_1, keeps standard 'urban' on seed_2
-    const prevGenre = work.controls[0]!;
-    if (prevGenre.type !== 'select') throw new Error('expected select');
-    const { allowCustomText: _a, customPlaceholder: _p, ...noCustomGenre } = prevGenre;
-    setup = cascadeControlUpdateToStartSetup(setup, prevGenre, noCustomGenre)!;
-    expect('genre' in setup.presets![0]!.values).toBe(false);
-    expect(setup.presets?.[1]?.values.genre).toBe('urban');
-
-    // 4. Rename multi option `rain` -> `storm`, delete `letters`, clamp maxSelected to 1
-    const prevMotifs = work.controls[2]!;
-    if (prevMotifs.type !== 'multi') throw new Error('expected multi');
-    const updatedMotifs: WorkField = {
-      ...prevMotifs,
-      maxSelected: 1,
-      options: [
-        { id: 'storm', label: '폭풍우', intent: '폭풍.' },
-        { id: 'coffee', label: '심야 카페', intent: '카페.' },
-      ],
-    };
-    setup = cascadeControlUpdateToStartSetup(setup, prevMotifs, updatedMotifs, {
-      renamedOption: { from: 'rain', to: 'storm' },
-    })!;
-    expect(setup.presets?.[0]?.values.motifs).toEqual(['storm']);
-    expect('motifs' in setup.presets![1]!.values).toBe(false);
-
-    // Full work passes validateNativeWork cleanly!
-    expect(() =>
-      validateNativeWork({
-        ...work,
-        controls: [noCustomGenre, deletedTone, updatedMotifs],
-        startSetup: setup,
-      })
-    ).not.toThrow();
   });
 
   test('P1-6: scene pins respect global botAssets: false and storyBoardPins revision tracks botAssets and workRevision', async () => {

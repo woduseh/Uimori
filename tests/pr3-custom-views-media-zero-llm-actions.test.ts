@@ -925,11 +925,25 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
     expect(s2BRead.json().workState).toEqual({});
   });
 
-  test('7. extractStandaloneCustomViewTag detects only solitary block non-prompt custom views', () => {
+  test('7. extractStandaloneCustomViewTag supports explicit frameless opt-in/opt-out and solitary block non-prompt fallback', () => {
     const views: NativeCustomViewDefinition[] = [
       { tag: 'polyptych-launcher', title: '런처', placement: 'block', includeInPrompt: false },
+      {
+        tag: 'explicit-launcher',
+        title: '명시적 런처',
+        placement: 'block',
+        frameless: true,
+        includeInPrompt: true,
+      },
+      {
+        tag: 'framed-only',
+        title: '액자 유지 카드',
+        placement: 'block',
+        frameless: false,
+        includeInPrompt: false,
+      },
       { tag: 'story-card', title: '본문 카드', placement: 'block', includeInPrompt: true },
-      { tag: 'ledger-dock', title: '독', placement: 'dock', includeInPrompt: false },
+      { tag: 'ledger-stage', title: '스테이지', placement: 'stage', includeInPrompt: false },
       { tag: 'badge', title: '배지', placement: 'inline', includeInPrompt: false },
     ];
     expect(extractStandaloneCustomViewTag('<ui:polyptych-launcher />', views)).toBe(
@@ -941,8 +955,12 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
         views
       )
     ).toBe('polyptych-launcher');
+    expect(extractStandaloneCustomViewTag('서두 안내\n\n<ui:explicit-launcher />', views)).toBe(
+      'explicit-launcher'
+    );
+    expect(extractStandaloneCustomViewTag('<ui:framed-only />', views)).toBeNull();
     expect(extractStandaloneCustomViewTag('<ui:story-card />', views)).toBeNull();
-    expect(extractStandaloneCustomViewTag('<ui:ledger-dock />', views)).toBeNull();
+    expect(extractStandaloneCustomViewTag('<ui:ledger-stage />', views)).toBeNull();
     expect(extractStandaloneCustomViewTag('<ui:badge />', views)).toBeNull();
     expect(extractStandaloneCustomViewTag('<ui:unknown-launcher />', views)).toBeNull();
     expect(

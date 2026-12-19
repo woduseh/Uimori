@@ -1,14 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CUSTOM_VIEW_DOCK_CORNER_POSITIONS,
-  CUSTOM_VIEW_DOCK_POSITIONS,
-  CUSTOM_VIEW_DOCK_PRESENTATIONS,
   CUSTOM_VIEW_PLACEMENTS,
   CUSTOM_VIEW_PROP_TYPES,
   scanCustomViewTags,
-  type CustomViewDockCornerPosition,
-  type CustomViewDockPosition,
-  type CustomViewDockPresentation,
   type CustomViewPlacement,
   type CustomViewPropType,
   type NativeCustomViewDefinition,
@@ -48,31 +42,7 @@ type SubTab = 'views' | 'scripts' | 'css' | 'fonts' | 'audio';
 const PLACEMENT_LABELS: Record<CustomViewPlacement, string> = {
   block: '블록 카드',
   inline: '문장 인라인',
-  pin: '강조 고정 카드',
-  overlay: '모달 오버레이',
-  dock: '상시 크롬 독',
   stage: '상시 스테이지 레이어 (자유 UI)',
-};
-
-const DOCK_PRESENTATION_LABELS: Record<CustomViewDockPresentation, string> = {
-  drawer: '사이드 드로어',
-  popover: '플로팅 팝오버',
-  modal: '중앙 모달',
-};
-
-const DOCK_POSITION_LABELS: Record<CustomViewDockPosition, string> = {
-  auto: '자동 (데스크톱 위, 모바일 아래)',
-  'bottom-right': '오른쪽 아래',
-  'bottom-left': '왼쪽 아래',
-  'top-right': '오른쪽 위',
-  'top-left': '왼쪽 위',
-};
-
-const DOCK_MOBILE_POSITION_LABELS: Record<CustomViewDockCornerPosition, string> = {
-  'bottom-right': '오른쪽 아래',
-  'bottom-left': '왼쪽 아래',
-  'top-right': '오른쪽 위',
-  'top-left': '왼쪽 위',
 };
 
 const STARTER_STATUS_VIEW: NativeCustomViewDefinition = {
@@ -593,28 +563,17 @@ export function NativeWorkViewsMediaPanel({
                           onChange={(e) => {
                             const nextPlacement = e.target.value as CustomViewPlacement;
                             updateViewAt(views.indexOf(activeView), (prev) => {
-                              if (nextPlacement === 'dock') {
-                                return {
-                                  ...prev,
-                                  placement: nextPlacement,
-                                  includeInPrompt: false,
-                                  dock: prev.dock ?? {
-                                    label: prev.title,
-                                    presentation: 'drawer',
-                                    position: 'auto',
-                                  },
-                                };
-                              }
                               if (nextPlacement === 'stage') {
-                                const { dock: _removedDock, ...rest } = prev;
+                                const { frameless: _removedFrameless, ...rest } = prev;
                                 return {
                                   ...rest,
                                   placement: nextPlacement,
                                   includeInPrompt: false,
                                 };
                               }
+                              const { frameless: _removedFrameless, ...rest } = prev;
                               return {
-                                ...prev,
+                                ...(nextPlacement === 'block' ? prev : rest),
                                 placement: nextPlacement,
                               };
                             });
@@ -629,182 +588,22 @@ export function NativeWorkViewsMediaPanel({
                       </label>
                     </div>
 
-                    {activeView.placement === 'dock' && (
-                      <div className="studio-prose-block studio-prose-divider">
-                        <span className="studio-field-label">{'상시 크롬 독 설정'}</span>
-                        <div
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(11rem, 1fr))',
-                            gap: '0.75rem',
-                          }}
-                        >
-                          <label>
-                            <span className="studio-field-label">{'버튼 라벨'}</span>
-                            <input
-                              type="text"
-                              value={activeView.dock?.label ?? ''}
-                              disabled={disabled}
-                              maxLength={40}
-                              placeholder={activeView.title}
-                              onChange={(e) =>
-                                updateViewAt(views.indexOf(activeView), (prev) => ({
-                                  ...prev,
-                                  dock: {
-                                    ...prev.dock,
-                                    label: e.target.value || undefined,
-                                  },
-                                }))
-                              }
-                            />
-                          </label>
-                          <label>
-                            <span className="studio-field-label">
-                              {'아이콘 이름 (key, bag, shirt, image 등)'}
-                            </span>
-                            <input
-                              type="text"
-                              value={activeView.dock?.icon ?? ''}
-                              disabled={disabled}
-                              maxLength={32}
-                              placeholder="layers"
-                              onChange={(e) =>
-                                updateViewAt(views.indexOf(activeView), (prev) => ({
-                                  ...prev,
-                                  dock: {
-                                    ...prev.dock,
-                                    icon: e.target.value.trim() || undefined,
-                                  },
-                                }))
-                              }
-                            />
-                          </label>
-                          <label>
-                            <span className="studio-field-label">{'배지 상태 키 (선택)'}</span>
-                            <input
-                              type="text"
-                              value={activeView.dock?.badgeStateKey ?? ''}
-                              disabled={disabled}
-                              maxLength={100}
-                              placeholder="예: inventory"
-                              onChange={(e) =>
-                                updateViewAt(views.indexOf(activeView), (prev) => ({
-                                  ...prev,
-                                  dock: {
-                                    ...prev.dock,
-                                    badgeStateKey: e.target.value.trim() || undefined,
-                                  },
-                                }))
-                              }
-                            />
-                          </label>
-                          <label>
-                            <span className="studio-field-label">{'패널 표시 형태'}</span>
-                            <select
-                              value={activeView.dock?.presentation ?? 'drawer'}
-                              disabled={disabled}
-                              onChange={(e) =>
-                                updateViewAt(views.indexOf(activeView), (prev) => ({
-                                  ...prev,
-                                  dock: {
-                                    ...prev.dock,
-                                    presentation: e.target.value as CustomViewDockPresentation,
-                                  },
-                                }))
-                              }
-                            >
-                              {CUSTOM_VIEW_DOCK_PRESENTATIONS.map((pres) => (
-                                <option key={pres} value={pres}>
-                                  {DOCK_PRESENTATION_LABELS[pres]}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            <span className="studio-field-label">{'버튼 위치'}</span>
-                            <select
-                              value={activeView.dock?.position ?? 'bottom-right'}
-                              disabled={disabled}
-                              onChange={(e) =>
-                                updateViewAt(views.indexOf(activeView), (prev) => ({
-                                  ...prev,
-                                  dock: {
-                                    ...prev.dock,
-                                    position: e.target.value as CustomViewDockPosition,
-                                  },
-                                }))
-                              }
-                            >
-                              {CUSTOM_VIEW_DOCK_POSITIONS.map((pos) => (
-                                <option key={pos} value={pos}>
-                                  {DOCK_POSITION_LABELS[pos]}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            <span className="studio-field-label">{'모바일 버튼 위치'}</span>
-                            <select
-                              value={activeView.dock?.mobilePosition ?? ''}
-                              disabled={disabled}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                updateViewAt(views.indexOf(activeView), (prev) => ({
-                                  ...prev,
-                                  dock: {
-                                    ...prev.dock,
-                                    mobilePosition: val
-                                      ? (val as CustomViewDockCornerPosition)
-                                      : undefined,
-                                  },
-                                }));
-                              }}
-                            >
-                              <option value="">{'버튼 위치 따름'}</option>
-                              {CUSTOM_VIEW_DOCK_CORNER_POSITIONS.map((pos) => (
-                                <option key={pos} value={pos}>
-                                  {DOCK_MOBILE_POSITION_LABELS[pos]}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            <span className="studio-field-label">{'정렬 순서'}</span>
-                            <input
-                              type="number"
-                              value={activeView.dock?.order ?? 100}
-                              disabled={disabled}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                if (!Number.isFinite(val)) return;
-                                updateViewAt(views.indexOf(activeView), (prev) => ({
-                                  ...prev,
-                                  dock: {
-                                    ...prev.dock,
-                                    order: Math.round(val),
-                                  },
-                                }));
-                              }}
-                            />
-                          </label>
-                        </div>
-                        <label className="ui-meta-row">
-                          <Switch
-                            checked={activeView.dock?.defaultOpen === true}
-                            disabled={disabled}
-                            onChange={(e) =>
-                              updateViewAt(views.indexOf(activeView), (prev) => ({
-                                ...prev,
-                                dock: {
-                                  ...prev.dock,
-                                  defaultOpen: e.target.checked || undefined,
-                                },
-                              }))
-                            }
-                          />
-                          <span>{'0턴 시작 시 자동으로 열기'}</span>
-                        </label>
-                      </div>
+                    {(activeView.placement ?? 'block') === 'block' && (
+                      <label className="ui-meta-row">
+                        <Switch
+                          checked={activeView.frameless === true}
+                          disabled={disabled}
+                          onChange={(e) =>
+                            updateViewAt(views.indexOf(activeView), (prev) => {
+                              const next = { ...prev };
+                              if (e.target.checked) next.frameless = true;
+                              else delete next.frameless;
+                              return next;
+                            })
+                          }
+                        />
+                        <span>{'프레임리스 와이드 배치 (0턴 런처와 전용 보드용)'}</span>
+                      </label>
                     )}
 
                     {activeView.placement === 'stage' && (

@@ -31,12 +31,7 @@ import {
   type TranslationGuideTerm,
 } from './translation-guide.js';
 import { ValidationError } from './validation-error.js';
-import {
-  validateWorkFields,
-  validateWorkStartSetup,
-  type NativeWorkStartSetup,
-  type WorkField,
-} from './work-fields.js';
+import { validateWorkFields, type WorkField } from './work-fields.js';
 import {
   validateNativeWorkScripts,
   type NativeWorkScripts,
@@ -237,8 +232,6 @@ export type NativeWorkAudioTrack = {
 export type NativeWorkAudioTheme = {
   label: string;
   trackIds: string[];
-  followUpThemeIds?: string[];
-  dailyFirstTrack?: boolean;
   crossfadeMs?: number;
 };
 export type NativeWorkAudioDefinition = {
@@ -323,7 +316,6 @@ export type NativeWork = {
   defaultOpeningId?: string | null;
   documents?: NativeWorkDocument[];
   controls?: WorkField[];
-  startSetup?: NativeWorkStartSetup;
   presentation?: NativeWorkPresentation;
   visuals?: NativeVisualDefinition;
   fonts?: NativeWorkFont[];
@@ -1204,7 +1196,7 @@ export function validateNativeWorkAudio(value: unknown): NativeWorkAudioDefiniti
     for (const key of themeIdSet) {
       const th = plainObject(
         (raw.themes as Record<string, unknown>)[key],
-        ['label', 'trackIds', 'followUpThemeIds', 'dailyFirstTrack', 'crossfadeMs'],
+        ['label', 'trackIds', 'crossfadeMs'],
         'NATIVE_WORK_AUDIO_THEME_FIELDS'
       );
       if (typeof th.label !== 'string' || !th.label.trim() || th.label.trim().length > 120) {
@@ -1218,21 +1210,6 @@ export function validateNativeWorkAudio(value: unknown): NativeWorkAudioDefiniti
         label: th.label.trim(),
         trackIds: refs,
       };
-      if (th.followUpThemeIds !== undefined) {
-        const followUps = uniqueIdList(
-          th.followUpThemeIds,
-          32,
-          'NATIVE_WORK_AUDIO_THEME_FOLLOW_UPS'
-        );
-        if (followUps.some((ref) => !themeIdSet.has(ref))) {
-          fail('NATIVE_WORK_AUDIO_THEME_FOLLOW_UP_REFERENCE');
-        }
-        if (followUps.length > 0) theme.followUpThemeIds = followUps;
-      }
-      if (th.dailyFirstTrack !== undefined) {
-        if (typeof th.dailyFirstTrack !== 'boolean') fail('NATIVE_WORK_AUDIO_THEME_DAILY');
-        theme.dailyFirstTrack = th.dailyFirstTrack;
-      }
       if (th.crossfadeMs !== undefined) {
         if (
           typeof th.crossfadeMs !== 'number' ||
@@ -1434,7 +1411,6 @@ export function validateNativeWork(value: unknown): NativeWork {
       'defaultOpeningId',
       'documents',
       'controls',
-      'startSetup',
       'presentation',
       'visuals',
       'fonts',
@@ -1584,12 +1560,6 @@ export function validateNativeWork(value: unknown): NativeWork {
     if (validatedControls.length > 0) controls = validatedControls;
   }
 
-  let startSetup: NativeWorkStartSetup | undefined;
-  if (raw.startSetup !== undefined) {
-    if (!controls?.length) fail('NATIVE_WORK_START_SETUP_CONTROLS_REQUIRED');
-    startSetup = validateWorkStartSetup(raw.startSetup, controls, openingIds);
-  }
-
   const presentation =
     raw.presentation !== undefined ? validateNativeWorkPresentation(raw.presentation) : undefined;
   const fonts = raw.fonts !== undefined ? validateNativeWorkFonts(raw.fonts) : undefined;
@@ -1695,7 +1665,6 @@ export function validateNativeWork(value: unknown): NativeWork {
     ...(defaultOpeningId !== undefined ? { defaultOpeningId } : {}),
     ...(documents ? { documents } : {}),
     ...(controls ? { controls } : {}),
-    ...(startSetup ? { startSetup } : {}),
     ...(presentation ? { presentation } : {}),
     ...(visuals ? { visuals } : {}),
     ...(fonts ? { fonts } : {}),
@@ -1956,11 +1925,7 @@ export function usesNativeWorkV7Fields(
   work: Pick<NativeWork, 'scripts' | 'views' | 'openings'>
 ): boolean {
   if (work.scripts !== undefined && work.scripts.modules.length > 0) return true;
-  if (
-    work.views?.some(
-      (view) => view.placement === 'dock' || view.placement === 'stage' || view.dock !== undefined
-    )
-  ) {
+  if (work.views?.some((view) => view.placement === 'stage' || view.frameless !== undefined)) {
     return true;
   }
   if (work.openings.some((opening) => opening.hidden === true)) {
@@ -2001,14 +1966,10 @@ export function usesNativeWorkV5Fields(
 }
 
 export function usesNativeWorkV4Fields(
-  work: Pick<
-    NativeWork,
-    'openings' | 'defaultOpeningId' | 'controls' | 'startSetup' | 'presentation'
-  >
+  work: Pick<NativeWork, 'openings' | 'defaultOpeningId' | 'controls' | 'presentation'>
 ): boolean {
   if (work.defaultOpeningId !== undefined) return true;
   if (work.controls && work.controls.length > 0) return true;
-  if (work.startSetup !== undefined) return true;
   if (work.presentation !== undefined) return true;
   return work.openings.some(
     (opening) => opening.card !== undefined && Object.keys(opening.card).length > 0

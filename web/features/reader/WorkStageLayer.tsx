@@ -46,13 +46,7 @@ export const WorkStageLayer = memo(function WorkStageLayer({
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
 }) {
-  const stageViews = useMemo(
-    () =>
-      views
-        .filter((v) => v.placement === 'stage')
-        .sort((a, b) => (a.dock?.order ?? 100) - (b.dock?.order ?? 100)),
-    [views]
-  );
+  const stageViews = useMemo(() => views.filter((v) => v.placement === 'stage'), [views]);
 
   const occurrences = useMemo(() => {
     const map = new Map<string, ParsedCustomViewOccurrence>();

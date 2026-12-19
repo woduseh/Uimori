@@ -177,38 +177,6 @@ function sampleWorldSimWork(options: { withOpening?: boolean } = {}): NativeWork
     ? [{ id: 'ep01', title: '첫 장면', textMd: '골목 끝 편의점의 종이 짧게 울렸다.' }]
     : [];
   work.controls = sampleControls();
-  work.startSetup = {
-    title: '세계 시드 설정',
-    description: '비워 두고 바로 첫 문장을 입력해도 출발해요.',
-    controlIds: ['genre', 'tone', 'slow_burn', 'motifs', 'weird_rule'],
-    allowBlankStart: true,
-    presets: [
-      {
-        id: 'midnight_convenience',
-        title: '심야 골목 편의점',
-        summary: '자정 직전 1분, 잊힌 약속이 손님으로 들어오는 심야 편의점',
-        openingId: options.withOpening ? 'ep01' : null,
-        values: {
-          genre: 'urban-fantasy',
-          tone: 'black-comic',
-          slow_burn: true,
-          motifs: ['rain'],
-          weird_rule: '밤 11시 59분에서 자정 사이 딱 1분 동안 잊힌 약속들이 손님으로 찾아온다.',
-        },
-      },
-      {
-        id: 'lantern_harbor',
-        title: '안개 낀 등대 항구',
-        summary: '편지가 파도에 실려 오는 오래된 항구 마을',
-        openingId: null,
-        values: {
-          genre: 'high-fantasy',
-          tone: 'warm',
-          motifs: ['letters', 'coffee'],
-        },
-      },
-    ],
-  };
   return work;
 }
 
@@ -294,7 +262,6 @@ describe('Core WorkField contract & validation', () => {
     const work = sampleWorldSimWork({ withOpening: true });
     const validated = validateNativeWork(work);
     expect(validated.controls).toHaveLength(5);
-    expect(validated.startSetup?.controlIds).toHaveLength(5);
     expect(usesNativeWorkV4Fields(validated)).toBe(true);
     expect(nativeWorkSchema.safeParse(validated).success).toBe(true);
 
@@ -365,15 +332,9 @@ describe('Core WorkField contract & validation', () => {
       ])
     ).toThrow();
 
-    const badSetup = sampleWorldSimWork();
-    badSetup.startSetup = { controlIds: ['nonexistent'] };
+    const badSetup = { ...sampleWorldSimWork(), startSetup: { controlIds: ['genre'] } };
     expect(() => validateNativeWork(badSetup)).toThrow();
     expect(nativeWorkSchema.safeParse(badSetup).success).toBe(false);
-
-    const badPresetOpening = sampleWorldSimWork();
-    badPresetOpening.startSetup!.presets![0]!.openingId = 'missing_opening';
-    expect(() => validateNativeWork(badPresetOpening)).toThrow();
-    expect(nativeWorkSchema.safeParse(badPresetOpening).success).toBe(false);
 
     // summarizeWorkValues marks defaults vs non-defaults accurately
     const summary = summarizeWorkValues(fields, {
@@ -508,7 +469,6 @@ describe('Atomic createChat, workSession freeze & Trap #2 preservation', () => {
     // 6. Editing work.yaml later leaves frozen profiles.body.workSession untouched!
     const nextWork = structuredClone(bot.work);
     nextWork.controls = [{ id: 'only_new', type: 'boolean', label: '새 옵션', intent: '새 방향' }];
-    delete nextWork.startSetup;
     store.product.content(
       {
         format: NATIVE_WORK_FORMAT,
@@ -803,23 +763,23 @@ describe('Copy, Fork, Backup, Handover, .uimori v4 & MCP', () => {
       sampleWorldSimWork({ withOpening: true })
     );
 
-    // 1. MCP readyPaths includes /work/controls and /work/startSetup, and patchHelperResource edits both
+    // 1. MCP readyPaths includes /work/controls, and patchHelperResource edits controls cleanly
     const readRes = readHelperResource(store, 'content', bot.id, {}) as {
       readyPaths: string[];
     };
     expect(readRes.readyPaths).toContain('/work/controls');
-    expect(readRes.readyPaths).toContain('/work/startSetup');
+    expect(readRes.readyPaths).not.toContain('/work/startSetup');
 
     const patched = patchHelperResource(store, 'content', bot.id, bot.revision, [
       {
         op: 'set',
-        path: '/work/startSetup/title',
-        value: 'MCP로 수정한 시드 설정',
+        path: '/work/controls/genre/label',
+        value: 'MCP로 수정한 장르',
       },
     ]);
     expect(patched.revision).toBe(bot.revision + 1);
     const updatedBot = store.product.stored('content', bot.id) as NativeWorkContent;
-    expect(updatedBot.work.startSetup?.title).toBe('MCP로 수정한 시드 설정');
+    expect(updatedBot.work.controls?.[0]?.label).toBe('MCP로 수정한 장르');
 
     // 2. .uimori v4 resource bundle round-trip + v2 rejection guard
     const bundle = captureResourceBundle(
@@ -844,7 +804,6 @@ describe('Copy, Fork, Backup, Handover, .uimori v4 & MCP', () => {
       receipt.items[0]!.id
     ) as NativeWorkContent;
     expect(importedBot.work.controls).toEqual(updatedBot.work.controls);
-    expect(importedBot.work.startSetup).toEqual(updatedBot.work.startSetup);
 
     // 3. Create chat, edit controls at scene 1, commit scene 2, edit at scene 2
     const { chat } = createChat(store, {

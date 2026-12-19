@@ -71,7 +71,6 @@ export const storageKeys = {
   workAudioVolume: exact('uimori:work-audio-volume', local, 'setting'),
   workAudioMuted: exact('uimori:work-audio-muted', local, 'setting'),
   workAudioAutoSelect: exact('uimori:work-audio-auto', local, 'setting'),
-  workDockAnchor: exact('uimori:work-dock-anchor:v1', local, 'setting'),
   workStageDrag: exact('uimori:work-stage-drag:v1', local, 'setting'),
   readingWidth: exact('uimori:reading-width', local, 'setting'),
   readerPageSize: exact('uimori:reader-page-size', local, 'setting'),

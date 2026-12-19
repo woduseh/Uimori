@@ -572,7 +572,6 @@ export function readHelperModel(
           '/work/defaultOpeningId',
           '/work/documents',
           '/work/controls',
-          '/work/startSetup',
           '/work/views',
           '/work/scripts',
           '/work/presentation',
