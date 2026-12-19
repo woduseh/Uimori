@@ -6,7 +6,7 @@ import { browserSpecs, readFeatureMap } from './feature-map.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const usage =
-  'Usage: npm run verify -- <name>... | tests/<file>.spec.ts[:line[@title-key]]... [--grep <pattern>] [--visual] [--keep-output] [--workers <n>] [--shard <i/n>] [--repeat-each <n>]';
+  'Usage: npm run verify -- <name>... | tests/<file>.spec.ts[:line]... [--grep <pattern>] [--visual] [--keep-output] [--workers <n>] [--shard <i/n>] [--repeat-each <n>]';
 const fullRegression = 'all';
 const engines = {
   'risu-native-samples': {
@@ -131,7 +131,7 @@ export function planVerification(map, requested, { env = process.env, label } = 
   // the per-spec fixture, private material and self-host launch requirements.
   if (selected.some((name) => name.startsWith('tests/'))) {
     const entries = selected.map((target) => {
-      const file = target.replace(/:[1-9]\d*(?:@[0-9a-f]{12})?$/u, '');
+      const file = target.replace(/:[1-9]\d*$/u, '');
       const entry = specs.get(file);
       if (!entry) throw new Error(`Expected a registered browser spec: ${target}\n${usage}`);
       const launch = launchOf(map, entry, env);

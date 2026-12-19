@@ -1,8 +1,34 @@
+import { existsSync } from 'node:fs';
+import { copyFile, mkdir, readdir, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { availableParallelism, totalmem } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { retainArtifacts } from './artifact-retention.mjs';
-import { matchesTitle, resolveTargets } from './browser-targets.mjs';
-import { ensureFreshBuild } from './build-runner.mjs';
 import { assertBrowserRuntime } from './browser-runtime.mjs';
+import { ensureFreshBuild } from './build-runner.mjs';
+import {
+  artifactRoot,
+  artifactScan,
+  browserLocation,
+  browserPath,
+  canary,
+  command,
+  createOwnership,
+  filesBelow,
+  json,
+  killOwned,
+  localVerificationEnv,
+  newId,
+  readBrowserReport,
+  removeOwned,
+  requireCommand,
+  root,
+  startServer,
+} from './lib.mjs';
 import { requiredNode, supportedNode } from './node-runtime.mjs';
+import { startProviderFixture } from './provider-management-fixture.mjs';
+import { parseOptions } from './release-common.mjs';
 
 function parseShard(value) {
   const match = /^(\d+)\/(\d+)$/.exec(value ?? '');
@@ -11,15 +37,14 @@ function parseShard(value) {
   return { index: +match[1], total: +match[2] };
 }
 
-function browserCases(report, targets = [], expectedTitles) {
+function browserCases(report, targets = []) {
   const collected = [];
   const cases = [];
   function visit(suite, parents = []) {
     const titles = [...parents, suite.title ?? ''];
     for (const spec of suite.specs ?? [])
       for (const test of spec.tests ?? []) {
-        if (targets.length)
-          collected.push({ location: browserLocation(spec, suite), caseTitle: spec.title });
+        if (targets.length) collected.push({ location: browserLocation(spec, suite) });
         cases.push(
           JSON.stringify([
             String(spec.file ?? suite.file ?? '').replaceAll('\\', '/'),
@@ -34,36 +59,9 @@ function browserCases(report, targets = [], expectedTitles) {
     for (const child of suite.suites ?? []) visit(child, titles);
   }
   for (const suite of report.suites ?? []) visit(suite);
-  if (targets.length) requireTargets(targets, collected, expectedTitles);
+  if (targets.length) requireTargets(targets, collected);
   return cases;
 }
-import path from 'node:path';
-import { availableParallelism, totalmem } from 'node:os';
-import { existsSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { setTimeout as delay } from 'node:timers/promises';
-import { mkdir, readdir, copyFile, readFile, rm } from 'node:fs/promises';
-import { startProviderFixture } from './provider-management-fixture.mjs';
-import { parseOptions } from './release-common.mjs';
-import {
-  artifactRoot,
-  newId,
-  root,
-  json,
-  createOwnership,
-  localVerificationEnv,
-  browserPath,
-  startServer,
-  command,
-  browserLocation,
-  readBrowserReport,
-  requireCommand,
-  killOwned,
-  removeOwned,
-  artifactScan,
-  canary,
-  filesBelow,
-} from './lib.mjs';
 
 const workerMemory = 2 ** 31;
 
@@ -110,12 +108,7 @@ export async function waitForBrowserTurn({
 }
 
 // Playwright can exit successfully when only some requested locations match.
-export function requireTargets(targets, tests, expectedTitles = new Map()) {
-  for (const { location, caseTitle } of tests) {
-    const expected = expectedTitles.get(location);
-    if (expected && !matchesTitle(expected, caseTitle))
-      throw new Error(`Test title changed at ${location}. Run npm run focus again.`);
-  }
+export function requireTargets(targets, tests) {
   const locations = new Set(tests.flatMap(({ location }) => [location, location.split(':')[0]]));
   const missing = targets.filter((target) => !locations.has(target));
   if (missing.length) throw new Error(`No matching test for ${missing.join(', ')}`);
@@ -125,7 +118,7 @@ export async function runBrowserVerification({
   name,
   prefix = name,
   scope,
-  files: targets = [],
+  files = [],
   explicitTargets = false,
   grep,
   providerFixture = false,
@@ -133,7 +126,6 @@ export async function runBrowserVerification({
   timeout = 600_000,
   limitations = [],
 }) {
-  const { files, titles } = resolveTargets(targets);
   const options = parseOptions(process.argv.slice(2), {
     values: ['grep', 'shard', 'workers', 'repeat-each'],
     flags: ['visual', 'keep-output'],
@@ -284,8 +276,7 @@ export async function runBrowserVerification({
       );
       summary.selection.allTests = browserCases(
         JSON.parse(await readFile(inventory, 'utf8')),
-        explicitTargets ? files : [],
-        titles
+        explicitTargets ? files : []
       ).sort();
       if (!summary.selection.allTests.length) throw new Error('Empty full browser collection');
     }
@@ -319,7 +310,7 @@ export async function runBrowserVerification({
     }
     requireCommand(result);
     if (explicitTargets && summary.report.tests)
-      requireTargets(options.shard ? [] : files, summary.report.tests, titles);
+      requireTargets(options.shard ? [] : files, summary.report.tests);
     if (options.shard)
       summary.testCases = browserCases(JSON.parse(await readFile(reporter, 'utf8'))).sort();
     if (failures.length) throw new Error('Required browser evidence is not PASS');
@@ -446,7 +437,7 @@ export async function runBrowserVerification({
                     ...new Set(
                       summary.report.tests
                         .filter((test) => test.status !== 'passed')
-                        .map((test) => titles.get(test.location)?.target ?? test.location)
+                        .map((test) => test.location)
                     ),
                   ].join(' '),
               ],
