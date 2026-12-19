@@ -1,14 +1,6 @@
 # Uimori 저장소 지도 및 빠른 검증 가이드
 
-작업할 화면에서 본 문구나 코드의 심볼을 `npm run focus -- "읽기 설정"`, `npm run focus -- CustomViewSurface`, `npm run focus -- readScope forkChat`처럼 넘긴다. 현재 체크아웃의 코드·가이드·테스트와 최근 관련 커밋을 한 번에 읽는다. 여러 검색어는 하나라도 일치하면 나오고, 같은 파일에 많이 겹칠수록 우선한다.
-
-- `npm run focus`만 실행하면 작업 중인 변경을 본다. 깨끗한 기능 브랜치에서는 로컬 `origin/main...HEAD`를 쓴다. 원격 조회나 빌드, 테스트 실행은 하지 않는다.
-- 대소문자까지 일치하는 심볼과 선언을 우선한다. `npm run focus -- math.random --in server/risu`로 검색 범위를 지정하고, 여러 폴더는 `--in`을 반복한다. 저장소 기준 경로를 쓴다.
-- `npm run focus -- readScope forkChat --impact`는 기본 목록 밖의 일치 항목과 상위 코드 파일 7개의 import·재수출 관계를 펼친다. 검색어와 가까운 참조, 화면 문구와 파일명의 관련성을 우선한다. 직접 연결 중 여러 곳에서 널리 쓰는 모듈과 테스트를 제외하고 일부 경로를 한 번 더 따라간다. `A → B`는 A가 B를 가져온다는 뜻이다. 타입 참조는 따로 표시한다.
-- `후속 검색어`에는 검색한 코드와 다른 파일에 함께 나오는 심볼과 추가 일치 파일 일부가 나온다. 관심 있는 심볼을 다시 검색해 범위를 좁힌다. 예를 들어 `npm run focus -- defaultOpeningId --in server`로 서버의 기본 오프닝 선택 경로를 살핀다. 심볼과 CSS 클래스 일치는 단서이므로 실제 호출·스타일 적용은 원문과 브라우저에서 확인한다.
-- `npm run focus -- --gaps`로 반복 수정 후 남은 후보를 찾는다. 두 파일 이상에서 사라진 함수 호출이나 JSX 컴포넌트, 새 문구 목록(키별 문자열 배열의 첫 항목) 중 변경 코드에서 키 사용처를 확인하지 못한 문구를 다른 화면의 라벨과 대조한다. `core`, `packages`, `server`, `web`의 TS·TSX가 대상이다. `--in`은 변경과 후보 양쪽을 제한한다. 검색어나 `--impact`와는 별도로 사용한다.
-- 누락 검사는 읽기 전용이다. 동명 심볼, 같은 키를 쓰는 여러 화면, 동적 접근, 파싱 제외 파일 때문에 후보가 실제 누락과 다를 수 있다. 변경 파일이 있는 상태에서는 HEAD와 비교하므로 부분 커밋 전이나 깨끗한 기능 브랜치에서 한 번 더 확인한다.
-- `함께 변경`은 최근 커밋에서 추정한 후보다. 검색어가 직접 일치한 결과와 구분하고, 제목이나 줄이 바뀐 테스트 명령은 다시 조회한다.
+작업 시작 시 탐색·검증·DB 조사 턴을 줄이기 위한 진입점 안내서다. 타입·스키마·API 본문은 복제하지 않고 진실 공급원 파일과 강제 테스트만 가리킨다.
 
 ## 1. 디렉토리 경계 (`src/`, `shared/`, `public/` 최상위 폴더 없음)
 
@@ -54,7 +46,7 @@
 - **개발 중 빠른 반복 검증**:
   - `npm run check:fast` (`biome` + 증분 `tsc` + 변경 파일 `vitest related` 병렬 실행; `dist/`가 오래되었으면 `tests/server-process.test.ts`는 자동 건너뜀)
   - `npm run check:fast -- --fix` (포맷 자동 정리 후 즉시 타입·관련 테스트 실행)
-  - 문서·CSS·브라우저 스펙은 파일을 직접 읽는 해당 검사도 선택한다. Vitest 실행 수를 확인한다. 출력된 브라우저 명령은 아직 실행되지 않았다.
+  - 문서·CSS·브라우저 스펙 변경(삭제 포함) 시 파일을 직접 읽는 정적 가드 테스트도 자동 포함된다. Vitest 실행 수를 확인하고, 브라우저 스펙 자체는 별도로 `npm run verify`로 실행한다.
 - **PR 전 전체 검증**:
   - `npm run quality:full` (`biome` + 증분 `tsc` + `build` 병렬 후 전체 `vitest run`; `--fix` 지원, `--no-cache`로 비증분 `tsc`)
   - CI와 동일한 직렬 게이트: `npm run quality`, `npm run build`, `npm test`
@@ -65,9 +57,7 @@
   - 예(운영 UI 프로바이더 설정 1줄 캡처): `npm run ui:snap -- --seed providers --prod-ui --settings "프로바이더와 모델"`
   - 커스텀 인터랙션 시나리오: `npm run ui:snap -- --seed providers --scenario <file.mjs>` — 시나리오 파일은 외부 import 없이 `export default async function ({ openPage, openSettings, capture, api, seeded, viewports }) { ... }`만 작성하면 된다.
 - **공식 Playwright 회귀 (`npm run verify`)**:
-  - `focus`와 `check:fast`는 함께 실행할 테스트를 한 명령으로 묶는다. 수정 전후의 테스트 본문을 비교하며 공용 설정·도우미 변경, 테스트 삭제·이름 변경, 중복 제목 등으로 범위가 불명확할 때는 파일 전체를 추천한다.
-  - 추천 명령의 `파일:행@제목키`는 실행 전 현재 선언과 대조한다. 줄이 같아도 다른 제목이면 중단한다. 반복문에서 만든 테스트는 템플릿을 기준으로 삼아 한 선언에서 여러 건이 실행될 수 있다. 수동 `파일:행`은 제목 변경을 감지할 수 없다.
-  - 등록된 스펙 파일이나 도메인도 그대로 쓸 수 있다. 예를 들어 `npm run verify -- tests/browser.spec.ts --grep "settings item search" --visual`로 관련 장면을 한 번에 캡처한다.
+  - 등록된 스펙 파일(`tests/<file>.spec.ts` 또는 `tests/<file>.spec.ts:<line>`)이나 도메인·프리셋을 그대로 지정해 실행할 수 있다. 예를 들어 `npm run verify -- tests/browser.spec.ts --grep "settings item search" --visual`로 관련 장면을 한 번에 캡처한다.
   - 경로로 지정한 일반 브라우저 검증은 필요할 때 자동으로 빌드한다. 도메인·프리셋·별도 HTTPS 검증은 기존대로 최신 빌드가 필요하다. `self-host`는 `--grep`으로 좁힌다. 비공개 샘플은 명시적 환경 설정이 필요하다.
   - 도메인 이름(`tests/feature-map.json`): `chat`, `library`, `narrative`, `risu`, `providers`, `illustration`, `story-ui`, `push`, `self-host`, 프리셋 `browser-smoke`, 전체 `all`
   - 예: `npm run verify -- providers --grep PMUI11 --visual` (최신 스크린샷은 `output/visual-latest/<name>/`에 수집됨)
