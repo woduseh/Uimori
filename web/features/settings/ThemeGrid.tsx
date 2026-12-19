@@ -14,7 +14,7 @@ import {
   SearchIcon,
 } from '../../ui/ui-icons.js';
 import { storyUiStyleLabel, themeText } from '../library/builtin-labels.js';
-import { matchesSettingsSearch } from './SettingsSearch.js';
+import { matchesSettingsSearch } from './settings-search.js';
 
 export function useFavoriteThemes() {
   return usePresentationSetting<string[]>(

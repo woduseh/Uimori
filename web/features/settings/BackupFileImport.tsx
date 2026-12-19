@@ -1,3 +1,4 @@
+import { SettingLabel } from './setting-fields.js';
 import { formatNumber } from '../../lib/format.js';
 import { UiError } from '../../lib/ui-error.js';
 
@@ -170,7 +171,7 @@ export function BackupFileImport({
     <section className="settings-group chat-backup-import" aria-label={'백업 파일 가져오기'}>
       <header className="settings-group-heading archive-card-heading">
         <div>
-          <h3>{'백업 파일 가져오기'}</h3>
+          <SettingLabel name="importBackup" as="h3" />
         </div>
       </header>
       <div className="settings-group-body archive-management-card">

@@ -117,15 +117,35 @@
   .settings-navigation-group:first-child {
     padding-top: 2px;
   }
-  .settings-search-results > button {
-    justify-content: space-between;
-    flex-wrap: wrap;
+  .settings-navigation:not([hidden]):has(.settings-search-results) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+  }
+  .settings-navigation > .settings-search-field {
+    flex: none;
+  }
+  .settings-search-results {
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .settings-navigation .settings-search-results > button {
+    display: grid;
+    justify-content: stretch;
+    gap: 4px;
+    padding-block: 8px;
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+  }
+  .settings-search-results button > span {
+    color: var(--text);
   }
   .settings-search-results small {
     color: var(--muted);
     font-size: var(--font-small);
   }
-  .settings-search-results > p {
+  .settings-search-results + p {
     padding: 10px 12px;
   }
   @media (hover: hover) {

@@ -1,3 +1,4 @@
+import type { SettingTarget } from '../settings/settings-categories.js';
 import { libraryEndpoints } from '#contracts';
 import {
   createContext,
@@ -100,9 +101,9 @@ export type WorkspaceActions = {
   configureNewStory: (bot: Content) => void;
   useContent: (content: Content, role: ContentRole) => void;
   importChat: (bot: Content) => void;
-  openChatSettings: (section?: ChatSettingsSection) => void;
+  openChatSettings: (section?: ChatSettingsSection, target?: SettingTarget) => void;
   openAppSettings: () => void;
-  openSettingsTab: (tab?: string) => void;
+  openSettingsTab: (tab?: string, target?: SettingTarget) => void;
   openBotThemeSettings: (bot: Pick<Content, 'id' | 'title'>) => void;
   openConnectionsSettings: () => void;
   openModelSettings: () => void;
@@ -764,9 +765,10 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       configureNewStory,
       useContent,
       importChat: (bot) => dispatch({ type: 'SET_IMPORT_BOT', bot, closeModal: true }),
-      openChatSettings: (section) => dispatch({ type: 'OPEN_CHAT_SETTINGS', section }),
+      openChatSettings: (section, target) =>
+        dispatch({ type: 'OPEN_CHAT_SETTINGS', section, target }),
       openAppSettings,
-      openSettingsTab: (tab) => dispatch({ type: 'OPEN_SETTINGS', tab }),
+      openSettingsTab: (tab, target) => dispatch({ type: 'OPEN_SETTINGS', tab, target }),
       openBotThemeSettings: (bot) =>
         dispatch({
           type: 'OPEN_SETTINGS',

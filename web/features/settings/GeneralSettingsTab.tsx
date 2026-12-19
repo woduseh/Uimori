@@ -1,5 +1,6 @@
+import { SettingLabel } from './setting-fields.js';
 import { personalWorkspaceEndpoints } from '#contracts';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import {
@@ -25,7 +26,6 @@ import { SettingsDetail } from './SettingsDetail.js';
 import { ShortcutSettingsTab } from './settings-tab-panels.js';
 
 export function GeneralSettingsTab({
-  id,
   compact,
   sessionRequired,
   shortcutDetail,
@@ -39,10 +39,7 @@ export function GeneralSettingsTab({
   setSidebarWidth,
   readingSettings,
   onError,
-  pendingAnchor,
-  onAnchorHandled,
 }: {
-  id: string;
   compact: boolean;
   sessionRequired: boolean;
   shortcutDetail: boolean;
@@ -56,8 +53,6 @@ export function GeneralSettingsTab({
   setSidebarWidth: (value: number) => void;
   readingSettings: ReactNode;
   onError: (message: string) => void;
-  pendingAnchor?: { anchor: string; token: number } | null;
-  onAnchorHandled?: () => void;
 }) {
   const [signingOut, setSigningOut] = useState(false);
   const shortcutsEnabled = useShortcutsEnabled();
@@ -70,22 +65,10 @@ export function GeneralSettingsTab({
   ).length;
   const apple = isApplePlatform();
 
-  useEffect(() => {
-    if (!pendingAnchor) return;
-    const frame = requestAnimationFrame(() => {
-      const destination = document.getElementById(`${id}-general-${pendingAnchor.anchor}`);
-      if (!destination) return;
-      destination.focus({ preventScroll: true });
-      destination.scrollIntoView({ block: 'start' });
-      onAnchorHandled?.();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [id, pendingAnchor, onAnchorHandled]);
-
   const sidebarWidthRow = (
     <div className="settings-row">
       <span className="settings-row-copy">
-        <strong>{'사이드바 폭'}</strong>
+        <SettingLabel name="sidebar" />
       </span>
       <span className="settings-row-control">
         <SegmentedControl<string>
@@ -116,7 +99,7 @@ export function GeneralSettingsTab({
         {shortcutDetail && <ShortcutSettingsTab />}
       </SettingsDetail>
       <section
-        id={`${id}-general-display`}
+        data-setting="display"
         tabIndex={-1}
         className="settings-section settings-group"
         hidden={shortcutDetail}
@@ -125,7 +108,7 @@ export function GeneralSettingsTab({
         <div className="settings-group-body">
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'화면 테마'}</strong>
+              <SettingLabel name="theme" />
             </span>
             <span className="settings-row-control">
               <SegmentedControl<'system' | 'dark' | 'light'>
@@ -142,7 +125,7 @@ export function GeneralSettingsTab({
           </div>
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'보내기 키'}</strong>
+              <SettingLabel name="send" />
               <small>
                 {'줄바꿈'} <kbd>{enterSend ? 'Shift + Enter' : 'Enter'}</kbd>
               </small>
@@ -165,7 +148,7 @@ export function GeneralSettingsTab({
           {!compact && sidebarWidthRow}
           <label className="settings-row settings-row-toggle">
             <span className="settings-row-copy">
-              <strong>{'키보드 단축키'}</strong>
+              <SettingLabel name="shortcuts" />
             </span>
             <span className="settings-row-control">
               <Switch
@@ -206,7 +189,7 @@ export function GeneralSettingsTab({
         )}
       </section>
       <section
-        id={`${id}-general-generation`}
+        data-setting="generation"
         tabIndex={-1}
         className="settings-section settings-group"
         hidden={shortcutDetail}
@@ -216,7 +199,7 @@ export function GeneralSettingsTab({
         <ChatGenerationDefaults />
       </section>
       <section
-        id={`${id}-general-reading`}
+        data-setting="reading"
         tabIndex={-1}
         className="settings-section settings-group"
         hidden={shortcutDetail}
@@ -225,7 +208,7 @@ export function GeneralSettingsTab({
         {readingSettings}
       </section>
       <section
-        id={`${id}-general-services`}
+        data-setting="services"
         tabIndex={-1}
         className="settings-section settings-group settings-services"
         aria-label={'앱과 알림'}
@@ -239,7 +222,7 @@ export function GeneralSettingsTab({
       </section>
       {sessionRequired && (
         <section
-          id={`${id}-general-session`}
+          data-setting="session"
           tabIndex={-1}
           className="settings-section settings-group"
           hidden={shortcutDetail}

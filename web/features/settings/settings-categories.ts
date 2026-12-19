@@ -1,5 +1,4 @@
 import type { LucideIcon } from 'lucide-react';
-
 import {
   ActivityIcon,
   AgentIcon,
@@ -13,23 +12,80 @@ import {
   SettingsIcon,
   ThemeIcon,
   UsageIcon,
+  BotIcon,
+  OptionsIcon,
+  CanonIcon,
+  MemoryIcon,
+  ImagesIcon,
+  CodeIcon,
 } from '../../ui/ui-icons.js';
+import { settingFields, type SettingName } from './setting-fields.js';
 
-type SettingsDestination = {
+export type SettingTarget =
+  | SettingName
+  | 'display'
+  | 'generation'
+  | 'reading'
+  | 'services'
+  | 'session'
+  | 'providers'
+  | 'editShortcuts';
+type Destination = {
   label: string;
-  terms: string;
-  anchor?: string;
-  detail?: 'providers' | 'shortcuts';
+  aliases?: readonly string[];
+  group?: string;
+  target?: SettingTarget;
 };
-export type SettingsGroup = 'display' | 'generation' | 'tools' | 'system';
-type SettingsCategory = {
-  key: string;
+type Category<Key extends string = string> = {
+  key: Key;
   label: string;
   icon: LucideIcon;
-  group: SettingsGroup;
-  terms?: string;
-  destinations?: SettingsDestination[];
+  aliases?: readonly string[];
+  destinations?: readonly Destination[];
 };
+
+export type SettingsEntry<Key extends string = string> = Omit<Destination, 'group'> & {
+  key: Key;
+  icon: LucideIcon;
+  path: string;
+};
+
+export function settingsEntries<Key extends string>(
+  categories: readonly Category<Key>[]
+): SettingsEntry<Key>[] {
+  return categories.flatMap<SettingsEntry<Key>>(({ key, label, icon, aliases, destinations }) => [
+    { key, label, icon, aliases, path: '' },
+    ...(destinations ?? []).map(({ group, ...item }) => ({
+      ...item,
+      key,
+      icon,
+      path: group ? label + ' › ' + group : label,
+    })),
+  ]);
+}
+
+function fields(group: string, ...names: SettingName[]): Destination[] {
+  return names.map((target) => {
+    const [label, ...aliases] = settingFields[target];
+    return { label, aliases, group, target };
+  });
+}
+
+const loreFields = [
+  ...fields('', 'keepLore', 'lorePolicy'),
+  ...fields(
+    '선별 기준과 용량',
+    'maxRetainedTokens',
+    'maxRetainedEntries',
+    'maxPinnedTokens',
+    'threshold',
+    'selectedTokens',
+    'inputTokens'
+  ),
+];
+
+export type SettingsGroup = 'display' | 'generation' | 'tools' | 'system';
+type SettingsCategory = Category & { group: SettingsGroup };
 
 export const SETTINGS_GROUP_LABELS: Record<SettingsGroup, string> = {
   display: '화면과 읽기',
@@ -46,30 +102,54 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       icon: SettingsIcon,
       group: 'display',
       destinations: [
-        {
-          label: '화면과 입력',
-          terms: `${'화면 언어 테마 Enter 보내기 키 줄바꿈 도우미 패널 폭 사이드바 좌측 탐색 크기'} ${'키보드 단축키'}`,
-          anchor: 'display',
-        },
-        {
-          label: '단축키 변경',
-          terms: `${'키보드 단축키'} ${'이 브라우저에서 쓰는 단축키를 바꿀 수 있어요.'}`,
-          detail: 'shortcuts',
-        },
-        {
-          label: '생성 기본값',
-          terms: `${'기본값 자동 번역 본문 생성 번역'} ${'새 채팅 기본값'} ${'본문 모델 호출 한도'} ${'이야기 UI'} ${'이야기 UI 스타일'} ${'자동 제목 언어'} ${'프롬프트 프리픽스 캐시 안정화 동적 위치 로어 꼬리 격리'}`,
-          anchor: 'generation',
-        },
-        {
-          label: '읽기 설정',
-          terms:
-            '글자 크기 글꼴 폰트 본문 폭 행간 줄 간격 문단 간격 번역 보기 응답 표시 실시간 완료 장면 내비게이터',
-          anchor: 'reading',
-        },
-        { label: '앱과 알림', terms: '알림 푸시 설치 PWA', anchor: 'services' },
+        { label: '화면과 입력', target: 'display' },
+        ...fields('화면과 입력', 'theme', 'send', 'sidebar', 'shortcuts'),
+        { label: '단축키 변경', aliases: ['키보드 단축키 변경'], target: 'editShortcuts' },
+        { label: '생성 기본값', aliases: ['새 채팅 기본값'], target: 'generation' },
+        ...fields(
+          '생성 기본값',
+          'autoTranslate',
+          'translationLanguage',
+          'translationFallback',
+          'mainLimit',
+          'storyUi',
+          'storyStyle',
+          'assets',
+          'titleLanguage',
+          'retry',
+          'retries',
+          'fallback',
+          'partial',
+          'cache',
+          'isolateLore'
+        ),
+        { label: '읽기 설정', target: 'reading' },
+        ...fields(
+          '읽기 설정',
+          'palette',
+          'font',
+          'fontSize',
+          'width',
+          'pageSize',
+          'navigator',
+          'visual',
+          'scale',
+          'workDesign',
+          'response',
+          'language',
+          'collapse',
+          'style',
+          'emphasis',
+          'line',
+          'paragraph',
+          'dialogue',
+          'thought',
+          'quotes'
+        ),
+        { label: '앱과 알림', target: 'services' },
+        ...fields('앱과 알림', 'install', 'push'),
         ...(sessionRequired
-          ? [{ label: '접속 해제', terms: '로그아웃 접속 해제 세션', anchor: 'session' }]
+          ? [{ label: '접속 해제', aliases: ['로그아웃', '접속 세션'], target: 'session' as const }]
           : []),
       ],
     },
@@ -78,31 +158,71 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       label: '테마와 색상',
       icon: ThemeIcon,
       group: 'display',
-      terms: '밝게 어둡게 팔레트 색상 배경 배경 이미지 글꼴 폰트 이야기 UI 봇별 봇 테마 CSS HTML',
+      aliases: ['배경', '글꼴', '폰트', '이야기 UI', '봇별 테마', 'CSS', 'HTML'],
+      destinations: fields('', 'layout', 'palette', 'themeManage'),
     },
     {
       key: 'models',
       label: '역할별 모델',
       icon: ModelIcon,
       group: 'generation',
-      terms:
-        '원문 본문 창작 작문 번역 선택 문장 수정 삽화 프롬프트 컨텍스트 요약 채팅 제목 확장 호출 스크립트 거절 판정 감지 판단 프로바이더 모델 선택',
+      aliases: ['모델 선택', '프로바이더 선택'],
+      destinations: [
+        ...fields('핵심 작업', 'main', 'translation'),
+        ...fields(
+          '보조 작업',
+          'helper',
+          'illustrationPrompt',
+          'context',
+          'summaryLength',
+          'title',
+          'script'
+        ),
+        ...fields(
+          '작업 동작',
+          'translationContext',
+          'previousTokens',
+          'translationLimit',
+          'mainRefusal',
+          'translationRefusal',
+          'providerRetry',
+          'translationRetries'
+        ),
+        ...fields('', 'judge'),
+      ],
     },
     {
       key: 'prompts',
       label: '기본 프롬프트',
       icon: PromptIcon,
       group: 'generation',
-      terms: '프리셋 기본 옵션 현재 프롬프트',
+      aliases: [
+        '프롬프트 프리셋',
+        '현재 프롬프트',
+        '기본 옵션',
+        '옵션 프리셋',
+        '창작 프롬프트',
+        '번역 프롬프트',
+      ],
     },
     {
       key: 'connections',
       label: '프로바이더와 모델',
       icon: ConnectionIcon,
       group: 'generation',
-      terms: 'API 연결 키 주소 모델 프리셋 사고 강도 추론 강도 Reasoning Effort 생성 옵션',
+      aliases: [
+        'API 키',
+        'API Key',
+        'API 연결',
+        'API 주소',
+        '모델 프리셋',
+        '사고 강도',
+        '추론 강도',
+        'Reasoning Effort',
+        '생성 옵션',
+      ],
       destinations: [
-        { label: '프로바이더 추가', terms: '새 프로바이더 입력', detail: 'providers' },
+        { label: '프로바이더 추가', aliases: ['새 프로바이더 입력'], target: 'providers' },
       ],
     },
     {
@@ -110,35 +230,60 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       label: '로어 컨텍스트',
       icon: LoreIcon,
       group: 'generation',
-      terms: '기본값 토큰 선별 예산',
+      aliases: ['로어 기본값', '로어북'],
+      destinations: loreFields,
     },
     {
       key: 'agent-permissions',
       label: '에이전트와 구독',
       icon: AgentIcon,
       group: 'tools',
-      terms: `${'Antigravity ACP 도우미 할당량 잔여량 크레딧 사용자 지침 Codex 연결 ChatGPT Claude Code 클로드 구독 로그인 실행기 CLI 자동 업데이트 NovelAI NAI Anlas 삽화'} ${'확인과 권한'} ${'유료 생성 전에 확인'} ${'MCP에서 삭제도 확인 없이 허용'} ${'MCP 최근 기록'}`,
+      aliases: [
+        'Antigravity',
+        'ACP',
+        '도우미 연결',
+        '할당량',
+        '잔여량',
+        '크레딧',
+        'Codex 연결',
+        'ChatGPT',
+        'Claude Code',
+        '클로드 구독',
+        '로그인',
+        '확인과 권한',
+      ],
+      destinations: [
+        ...fields('', 'cli', 'subscription', 'instructions', 'mcpHistory'),
+        ...fields('확인과 권한', 'helperConfirmPaidGeneration', 'mcpAllowDelete'),
+      ],
     },
     {
       key: 'illustrations',
       label: '삽화',
       icon: IllustrationIcon,
       group: 'tools',
-      terms: '이미지 생성 ComfyUI NovelAI',
+      aliases: ['이미지 생성', '장면 분할 보조 모델'],
+      destinations: [
+        ...fields('생성 환경', 'autoImage'),
+        ...fields('', 'codexImage', 'comfy', 'novel'),
+        ...fields('Codex', 'refine', 'references'),
+        ...fields('ComfyUI', 'comfyUrl'),
+        ...fields('NovelAI', 'naiToken', 'qualityTags', 'characterRef'),
+      ],
     },
     {
       key: 'usage',
       label: '사용량',
       icon: UsageIcon,
       group: 'system',
-      terms: '비용 토큰 호출 기록 CSV 내보내기',
+      aliases: ['비용', '요금', '토큰', '호출 기록', 'CSV 내보내기'],
     },
     {
       key: 'diagnostics',
       label: '서버 진단',
       icon: ActivityIcon,
       group: 'system',
-      terms: '서버 지연 SQL SQLite 쿼리 메트릭 응답 시간 라우트 성능 진단',
+      aliases: ['서버 지연', 'SQLite', '쿼리', '메트릭', '응답 시간', '라우트 성능'],
     },
     {
       key: 'data',
@@ -146,10 +291,16 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       icon: DataIcon,
       group: 'system',
       destinations: [
-        {
-          label: '백업과 복원',
-          terms: '자동 백업 시간 보관 개수 다운로드 복원 DB 자료 가져오기 채팅 가져오기',
-        },
+        { label: '백업과 복원' },
+        ...fields(
+          '백업과 복원',
+          'backup',
+          'restore',
+          'scheduled',
+          'backupTime',
+          'retain',
+          'importBackup'
+        ),
       ],
     },
     {
@@ -157,8 +308,113 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       label: '앱 정보',
       icon: InfoIcon,
       group: 'system',
-      terms:
-        '버전 빌드 업데이트 새 버전 릴리스 저작권 사용 안내 온보딩 가이드 사용법 도움말 시작하기 risu risuai 리수 charx risup risum',
+      aliases: [
+        '버전',
+        '빌드',
+        '업데이트',
+        '새 버전',
+        '릴리스',
+        '저작권',
+        '사용 안내',
+        '온보딩 가이드',
+        '사용법',
+        '도움말',
+        '시작하기',
+        'risuai',
+        '리수',
+        'charx',
+        'risup',
+        'risum',
+      ],
     },
   ];
 }
+
+export const chatCategories = [
+  {
+    key: 'characters',
+    label: '사용 자료',
+    icon: BotIcon,
+    group: '기본',
+    aliases: [
+      '봇',
+      '캐릭터',
+      '페르소나',
+      '인물 자료',
+      '카드',
+      '로어북',
+      '로어 추가',
+      '제거',
+      '순서',
+    ],
+  },
+  {
+    key: 'prompts',
+    label: '생성 설정',
+    icon: OptionsIcon,
+    group: '기본',
+    aliases: ['응답 요청 지침'],
+    destinations: [
+      ...fields('모델과 프롬프트', 'main', 'prompt', 'note'),
+      ...fields(
+        '표시와 자동 번역',
+        'autoTranslate',
+        'storyUi',
+        'storyStyle',
+        'assets',
+        'aux',
+        'guidance'
+      ),
+      ...fields('', 'advanced'),
+      ...fields(
+        '고급 실행 설정',
+        'mainLimit',
+        'retry',
+        'retries',
+        'partial',
+        'cache',
+        'isolateLore'
+      ),
+    ],
+  },
+  {
+    key: 'story',
+    label: '기억과 메모',
+    icon: MemoryIcon,
+    group: '기본',
+    aliases: ['노트', '메모리', '로어 컨텍스트'],
+    destinations: [...loreFields, ...fields('', 'summary')],
+  },
+  {
+    key: 'guide',
+    label: '원작 참고',
+    icon: CanonIcon,
+    group: '확장',
+    aliases: ['캐릭터 참고', '가이드', '참고 설정', '브리핑', '캐해 카드'],
+    destinations: fields(
+      '',
+      'guide',
+      'guideWork',
+      'spoilers',
+      'guideFollow',
+      'webSearch',
+      'moreGuide'
+    ),
+  },
+  {
+    key: 'images',
+    label: '이미지',
+    icon: ImagesIcon,
+    group: '확장',
+    aliases: ['이미지 생성'],
+    destinations: fields('', 'imagePreset', 'imageManage', 'imageRef'),
+  },
+  {
+    key: 'packages',
+    label: '채팅 변수',
+    icon: CodeIcon,
+    group: '확장',
+    aliases: ['카드 변수', '프리셋', '패키지', '기본값', '값 복원', 'JSON 편집', '변수 추가'],
+  },
+] as const;
+export const chatSettingsEntries = settingsEntries(chatCategories);

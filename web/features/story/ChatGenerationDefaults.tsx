@@ -1,3 +1,4 @@
+import { SettingLabel } from '../settings/setting-fields.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -173,7 +174,7 @@ export function ChatGenerationDefaults() {
             />
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <strong>{'이야기 UI'}</strong>
+                <SettingLabel name="storyUi" />
               </span>
               <span className="settings-row-control">
                 <Switch
@@ -186,7 +187,7 @@ export function ChatGenerationDefaults() {
             {defaults.storyUi && (
               <label className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'이야기 UI 스타일'}</strong>
+                  <SettingLabel name="storyStyle" />
                 </span>
                 <StoryUiStyleSelect
                   aria-label={'이야기 UI 스타일'}
@@ -197,7 +198,7 @@ export function ChatGenerationDefaults() {
             )}
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <strong>{'봇 에셋 사용'}</strong>
+                <SettingLabel name="assets" />
                 <small>{'끄면 기본값으로 봇 내장 에셋을 숨기고 에셋 목록 토큰을 줄여요.'}</small>
               </span>
               <span className="settings-row-control">
@@ -210,7 +211,7 @@ export function ChatGenerationDefaults() {
             </label>
             <label className="settings-row">
               <span className="settings-row-copy">
-                <strong>{'자동 제목 언어'}</strong>
+                <SettingLabel name="titleLanguage" />
               </span>
               <select
                 aria-label={'자동 제목 언어'}
@@ -225,7 +226,7 @@ export function ChatGenerationDefaults() {
             </label>
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <strong>{'거절되면 자동으로 다시 생성'}</strong>
+                <SettingLabel name="retry" />
                 <small>{'차단 시 재시도하며 시도마다 비용이 들어요.'}</small>
               </span>
               <span className="settings-row-control">
@@ -240,7 +241,7 @@ export function ChatGenerationDefaults() {
               <>
                 <label className="settings-row">
                   <span className="settings-row-copy">
-                    <strong>{'자동 재생성 최대 횟수'}</strong>
+                    <SettingLabel name="retries" />
                     <small>{`0~${MAX_AUTO_REFUSAL_RETRIES}회`}</small>
                   </span>
                   <input
@@ -260,7 +261,7 @@ export function ChatGenerationDefaults() {
                 </label>
                 <label className="settings-row">
                   <span className="settings-row-copy">
-                    <strong>{'거절 시 대체 모델'}</strong>
+                    <SettingLabel name="fallback" />
                   </span>
                   <select
                     aria-label={'거절 시 대체 모델'}
@@ -290,7 +291,7 @@ export function ChatGenerationDefaults() {
             )}
             <label className="settings-row">
               <span className="settings-row-copy">
-                <strong>{'중간 거절 시 받은 본문'}</strong>
+                <SettingLabel name="partial" />
                 <small>
                   {
                     '받아온 본문이 있는 프로바이더 중간 거절에만 적용돼요. 빈 거절은 기존처럼 처리해요.'
@@ -313,7 +314,7 @@ export function ChatGenerationDefaults() {
             </label>
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <strong>{'프롬프트 프리픽스 캐시 안정화'}</strong>
+                <SettingLabel name="cache" />
                 <small>
                   {
                     '대화 구간 정규화(0..-1), 카탈로그 순서 고정, 도구 목록 유지로 연속 턴 캐시를 지켜요.'
@@ -330,7 +331,7 @@ export function ChatGenerationDefaults() {
             </label>
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <strong>{'동적 위치 로어 꼬리 격리'}</strong>
+                <SettingLabel name="isolateLore" />
                 <small>
                   {
                     'Risu 위치 로어(@@depth/@@reverse_depth/@@lore)와 동적 CBS 고정 로어를 입력 직전으로 모아 앞쪽 캐시를 보호해요.'

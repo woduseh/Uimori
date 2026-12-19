@@ -1,3 +1,4 @@
+import { SettingLabel } from './setting-fields.js';
 import { ChevronRight } from 'lucide-react';
 import { UiError } from '../../lib/ui-error.js';
 import { BackupSettings } from './BackupSettings.js';
@@ -54,7 +55,7 @@ export function ArchivePanel({
       {!expanded && <summary>{'백업과 복원'}</summary>}
       <section className="settings-group" aria-label={'백업과 복원'}>
         <header className="settings-group-heading archive-card-heading">
-          <h3>{'작업실 전체 백업'}</h3>
+          <SettingLabel name="backup" as="h3" />
         </header>
         <div className="settings-group-body archive-management-card">
           <div className="archive-action-row settings-row">
@@ -91,7 +92,7 @@ export function ArchivePanel({
           <details className="archive-restore-details">
             <summary>
               <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
-              <span>{'전체 복원 방법'}</span>
+              <SettingLabel name="restore" as="span" />
             </summary>
             <p className="muted">
               {'서버를 멈춘 뒤 설치 폴더에서 새 폴더로 복원 사본을 만들어요.'}

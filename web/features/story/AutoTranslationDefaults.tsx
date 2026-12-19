@@ -1,3 +1,4 @@
+import { SettingLabel } from '../settings/setting-fields.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { libraryEndpoints, translationEndpoints } from '#contracts';
@@ -96,7 +97,7 @@ export function AutoTranslationDefaults() {
       {defaults && (
         <label className="settings-row settings-row-toggle">
           <span className="settings-row-copy">
-            <strong>{'본문 생성 후 자동 번역'}</strong>
+            <SettingLabel name="autoTranslate" />
           </span>
           <span className="settings-row-control">
             <Switch
@@ -117,7 +118,7 @@ export function AutoTranslationDefaults() {
       {defaults && (
         <label className="settings-row">
           <span className="settings-row-copy">
-            <strong>{'번역 결과 언어'}</strong>
+            <SettingLabel name="translationLanguage" />
             <small>{'원문이 같은 언어면 자동 번역 생략'}</small>
           </span>
           <select
@@ -146,7 +147,7 @@ export function AutoTranslationDefaults() {
       {defaults && (
         <label className="settings-row">
           <span className="settings-row-copy">
-            <strong>{'번역 거절 시 대체 모델'}</strong>
+            <SettingLabel name="translationFallback" />
           </span>
           <select
             aria-label={'번역 거절 시 대체 모델'}

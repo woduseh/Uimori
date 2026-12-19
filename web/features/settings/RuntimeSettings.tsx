@@ -1,3 +1,4 @@
+import { SettingLabel } from './setting-fields.js';
 import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
@@ -204,7 +205,7 @@ export function SettingsEditor({
             <div className="settings-group-body">
               <div className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'본문 생성 후 자동 번역'}</strong>
+                  <SettingLabel name="autoTranslate" />
                   {globalAutoTranslate !== null && (
                     <small>{`전체 기본값: ${globalAutoTranslate ? '켜짐' : '꺼짐'}`}</small>
                   )}
@@ -232,7 +233,7 @@ export function SettingsEditor({
               </div>
               <label className="settings-row settings-row-toggle">
                 <span className="settings-row-copy">
-                  <strong>{'이야기 UI'}</strong>
+                  <SettingLabel name="storyUi" />
                 </span>
                 <span className="settings-row-control">
                   <Switch
@@ -245,7 +246,7 @@ export function SettingsEditor({
               {value.storyUi === true && (
                 <label className="settings-row">
                   <span className="settings-row-copy">
-                    <strong>{'이야기 UI 스타일'}</strong>
+                    <SettingLabel name="storyStyle" />
                   </span>
                   <span className="settings-row-control">
                     <StoryUiStyleSelect
@@ -257,7 +258,7 @@ export function SettingsEditor({
               )}
               <div className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'봇 에셋 사용'}</strong>
+                  <SettingLabel name="assets" />
                   <small>
                     {generationDefaults !== null
                       ? `전체 기본값: ${generationDefaults.botAssets ? '켜짐' : '꺼짐'} (끄면 봇 내장 에셋을 숨기고 에셋 목록 토큰을 줄여요)`
@@ -283,7 +284,7 @@ export function SettingsEditor({
               </div>
               <div className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'작품 스크립트 보조 모델 호출'}</strong>
+                  <SettingLabel name="aux" />
                   <small>
                     {
                       '네이티브 작품 스크립트의 ctx.askAux 호출을 이 채팅에서 허용할지 정해요. 기본값은 작품 설정을 따라가요.'
@@ -318,7 +319,7 @@ export function SettingsEditor({
                 <div className="settings-row settings-row-stack asset-guidance-panel">
                   <div className="asset-guidance-header">
                     <span className="settings-row-copy">
-                      <strong>{'에셋 지침 로어와 후위 지침 추가 제외'}</strong>
+                      <SettingLabel name="guidance" />
                       <small>
                         {assetGuidanceQuery.isPending
                           ? '연결된 봇과 모듈의 에셋 출력 지침을 확인하고 있어요…'
@@ -397,7 +398,7 @@ export function SettingsEditor({
           <details className="settings-disclosure-panel full">
             <summary>
               <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
-              <span>{'고급 실행 설정'}</span>
+              <SettingLabel name="advanced" as="span" />
               <span className="settings-disclosure-summary-meta">
                 <span>{`본문 최대 ${Number.isFinite(value.maxCalls) ? value.maxCalls : '-'}회`}</span>
                 <span>
@@ -419,7 +420,7 @@ export function SettingsEditor({
               />
               <div className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'거절되면 자동으로 다시 생성'}</strong>
+                  <SettingLabel name="retry" />
                   {generationDefaults !== null && (
                     <small>
                       {`전체 기본값: ${
@@ -472,7 +473,7 @@ export function SettingsEditor({
               {value.autoRefusalRetryEnabled === true && (
                 <label className="settings-row">
                   <span className="settings-row-copy">
-                    <strong>{'자동 재생성 최대 횟수'}</strong>
+                    <SettingLabel name="retries" />
                     <small>{`0~${MAX_AUTO_REFUSAL_RETRIES}회`}</small>
                   </span>
                   <span className="settings-row-control">
@@ -497,7 +498,7 @@ export function SettingsEditor({
               )}
               <label className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'중간 거절 시 받은 본문'}</strong>
+                  <SettingLabel name="partial" />
                   <small>
                     {generationDefaults !== null
                       ? `전체 기본값: ${PARTIAL_REFUSAL_POLICY_LABELS[generationDefaults.partialRefusalPolicy]} (받아온 본문이 있는 중간 거절에만 적용돼요)`
@@ -529,7 +530,7 @@ export function SettingsEditor({
               </label>
               <div className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'프롬프트 프리픽스 캐시 안정화'}</strong>
+                  <SettingLabel name="cache" />
                   <small>
                     {generationDefaults !== null
                       ? `전체 기본값: ${generationDefaults.promptCacheOptimizePrompt ? '켜짐' : '꺼짐'} (대화 구간 정규화와 카탈로그 순서 고정)`
@@ -562,7 +563,7 @@ export function SettingsEditor({
               </div>
               <div className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'동적 위치 로어 꼬리 격리'}</strong>
+                  <SettingLabel name="isolateLore" />
                   <small>
                     {generationDefaults !== null
                       ? `전체 기본값: ${generationDefaults.promptCacheIsolateDynamicLore ? '켜짐' : '꺼짐'} (Risu 위치 및 동적 CBS 로어 꼬리 배치)`

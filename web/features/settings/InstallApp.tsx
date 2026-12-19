@@ -1,3 +1,4 @@
+import { SettingLabel } from './setting-fields.js';
 import { useSyncExternalStore } from 'react';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { Check, Download } from 'lucide-react';
@@ -17,7 +18,7 @@ export function InstallApp() {
     <section className="settings-service" aria-label={'앱 설치'}>
       <div className="settings-service-row">
         <div className="settings-service-copy">
-          <h4>{'앱 설치'}</h4>
+          <SettingLabel name="install" as="h4" />
         </div>
         {state.installed ? (
           <span className="settings-inline-status" role="status">

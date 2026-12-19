@@ -1,3 +1,4 @@
+import { SettingLabel, settingFields } from './setting-fields.js';
 import { formatNumber, formatDate } from '../../lib/format.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -151,7 +152,9 @@ export function BackupSettings({
           <fieldset disabled={busy}>
             <div className="settings-row settings-row-toggle backup-enable-row">
               <div className="settings-row-copy">
-                <label htmlFor={`${id}-enabled`}>{'매일 자동 백업 사용'}</label>
+                <label htmlFor={`${id}-enabled`} data-setting="scheduled">
+                  {settingFields.scheduled[0]}
+                </label>
               </div>
               <div className="settings-row-control">
                 <Switch
@@ -166,7 +169,7 @@ export function BackupSettings({
             <div className="backup-fields">
               {draft.enabled && (
                 <label>
-                  <span>{'백업 시각 (한국 시간)'}</span>
+                  <SettingLabel name="backupTime" as="span" />
                   <input
                     type="time"
                     aria-label={'백업 시각 (한국 시간)'}
@@ -186,8 +189,8 @@ export function BackupSettings({
                 </label>
               )}
               <label>
-                <span>
-                  {'보관 개수'} <small>{'1~30개'}</small>
+                <span data-setting="retain">
+                  {settingFields.retain[0]} <small>{'1~30개'}</small>
                 </span>
                 <input
                   type="number"

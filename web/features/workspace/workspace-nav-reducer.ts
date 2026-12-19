@@ -1,3 +1,4 @@
+import type { SettingTarget } from '../settings/settings-categories.js';
 import type { AcpScope, AcpSelectionPayload } from '../../../core/acp.js';
 import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { EditorFocus } from '../../../core/editor-focus.js';
@@ -64,11 +65,12 @@ export type WorkspaceModal =
   | { kind: 'none' }
   | { kind: 'navigation' }
   | NewStoryModal
-  | { kind: 'story'; section?: ChatSettingsSection }
+  | { kind: 'story'; section?: ChatSettingsSection; target?: SettingTarget }
   | { kind: 'tasks'; inspectedRun: string }
   | {
       kind: 'settings';
       tab?: string;
+      target?: SettingTarget;
       themeTarget?: BotThemeTarget;
       returnToNew: NewStoryModal | null;
     }
@@ -151,7 +153,7 @@ export type WorkspaceNavAction =
       initialModules?: Content[];
       quickStart: boolean;
     }
-  | { type: 'OPEN_CHAT_SETTINGS'; section?: ChatSettingsSection }
+  | { type: 'OPEN_CHAT_SETTINGS'; section?: ChatSettingsSection; target?: SettingTarget }
   | { type: 'OPEN_MODEL_PICKER' }
   | { type: 'OPEN_ILLUSTRATION_PRESET_PICKER' }
   | { type: 'OPEN_TASKS'; inspectedRun: string }
@@ -160,6 +162,7 @@ export type WorkspaceNavAction =
   | {
       type: 'OPEN_SETTINGS';
       tab?: string;
+      target?: SettingTarget;
       themeTarget?: BotThemeTarget;
       fromNewStory?: boolean;
     }
@@ -311,7 +314,7 @@ export function workspaceNavReducer(
     }
 
     case 'OPEN_CHAT_SETTINGS':
-      return { ...state, modal: { kind: 'story', section: action.section } };
+      return { ...state, modal: { kind: 'story', section: action.section, target: action.target } };
 
     case 'OPEN_MODEL_PICKER':
       return { ...state, modal: { kind: 'model' } };
@@ -340,6 +343,7 @@ export function workspaceNavReducer(
         modal: {
           kind: 'settings',
           tab: action.tab,
+          target: action.target,
           themeTarget: action.themeTarget,
           returnToNew,
         },

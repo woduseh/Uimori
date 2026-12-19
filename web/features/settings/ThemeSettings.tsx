@@ -1,3 +1,4 @@
+import { SettingLabel, settingFields } from './setting-fields.js';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { appearanceEndpoints, resourceEditorEndpoints } from '#contracts';
@@ -538,7 +539,9 @@ export function ThemeSettings({
         <section className="theme-dimension" aria-labelledby="theme-layout-heading">
           <div className="theme-dimension-heading">
             <div>
-              <h3 id="theme-layout-heading">{'레이아웃'}</h3>
+              <h3 id="theme-layout-heading" data-setting="layout">
+                {settingFields.layout[0]}
+              </h3>
               {layoutSource && (
                 <small>
                   {`${activeLayout ? `${themeText(activeLayout).title}, ` : ''}${layoutSource} 따름`}
@@ -594,7 +597,9 @@ export function ThemeSettings({
         <section className="theme-dimension" aria-labelledby="theme-palette-heading">
           <div className="theme-dimension-heading">
             <div>
-              <h3 id="theme-palette-heading">{'색상 팔레트'}</h3>
+              <h3 id="theme-palette-heading" data-setting="palette">
+                {settingFields.palette[0]}
+              </h3>
               {paletteSource && <small>{`${editedPaletteTitle}, ${paletteSource} 따름`}</small>}
             </div>
             <div className="theme-dimension-actions">
@@ -766,7 +771,7 @@ export function ThemeSettings({
           onSaveHandlerChange={registerBackgroundSave}
         />
         <details className="theme-advanced" ref={management}>
-          <summary>{'테마 관리'}</summary>
+          <SettingLabel name="themeManage" as="summary" />
           <section className="theme-library-tools">
             <div className="theme-library-actions">
               <button

@@ -1,3 +1,4 @@
+import { SettingLabel, settingFields } from './setting-fields.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -136,12 +137,12 @@ function cliStateNote(tool?: AgentCliToolUpdateStatus): string | null {
 const switches: { name: Name; label: string; hint: string }[] = [
   {
     name: 'helperConfirmPaidGeneration',
-    label: '유료 생성 전에 확인',
+    label: settingFields.helperConfirmPaidGeneration[0],
     hint: '장면 생성, 번역, 재시도, 요약, 삽화 같은 유료 작업 전에 승인 카드를 띄워요.',
   },
   {
     name: 'mcpAllowDelete',
-    label: 'MCP에서 삭제도 확인 없이 허용',
+    label: settingFields.mcpAllowDelete[0],
     hint: '바깥 에이전트가 지운 것은 되돌릴 수 없어요.',
   },
 ];
@@ -661,7 +662,7 @@ export function AgentPermissionSettings({
         <section className="agent-cli-bar" aria-label={'CLI 자동 업데이트'}>
           <div className="agent-cli-bar-main">
             <label className="agent-cli-bar-copy" htmlFor={cliAutoUpdateId}>
-              <strong>{'CLI 자동 업데이트'}</strong>
+              <SettingLabel name="cli" />
               <small>
                 {cliStatus?.envDisabled
                   ? '서버 환경 변수(UIMORI_CLI_AUTO_UPDATE=0)로 꺼져 있어요.'
@@ -714,14 +715,14 @@ export function AgentPermissionSettings({
 
       <section className="settings-section settings-group" aria-label={'삽화 구독'}>
         <header className="settings-group-heading">
-          <h3>{'삽화 구독'}</h3>
+          <SettingLabel name="subscription" as="h3" />
         </header>
         <NovelAISubscriptionCard active={active} onOpenIllustrations={onOpenIllustrations} />
       </section>
 
       <section className="settings-section settings-group" aria-label={'도우미 사용자 지침'}>
         <header className="settings-group-heading">
-          <h3>{'도우미 사용자 지침'}</h3>
+          <SettingLabel name="instructions" as="h3" />
           <span className="acp-instructions-count">
             {`${shownInstructions.length.toLocaleString('ko-KR')} / ${ACP_CUSTOM_INSTRUCTIONS_MAX_CHARS.toLocaleString('ko-KR')}`}
           </span>
@@ -793,7 +794,7 @@ export function AgentPermissionSettings({
         {shown && (
           <div className="settings-group-body">
             {switches.map(({ name, label, hint }) => (
-              <label className="settings-row settings-row-toggle" key={name}>
+              <label className="settings-row settings-row-toggle" data-setting={name} key={name}>
                 <span className="settings-row-copy">
                   <strong>{label}</strong>
                   <small
@@ -825,7 +826,7 @@ export function AgentPermissionSettings({
 
       <section className="settings-section settings-group" aria-label={'MCP 최근 기록'}>
         <header className="settings-group-heading">
-          <h3>{'MCP 최근 기록'}</h3>
+          <SettingLabel name="mcpHistory" as="h3" />
           <div className="mcp-status-meta">
             {mcpStatus && (
               <span className={`mcp-status-state${mcpStatus.enabled ? ' is-enabled' : ''}`}>

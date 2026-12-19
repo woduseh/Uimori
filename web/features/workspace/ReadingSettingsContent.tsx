@@ -1,3 +1,4 @@
+import { SettingLabel } from '../settings/setting-fields.js';
 import { appearanceEndpoints } from '#contracts';
 import { useState } from 'react';
 import { THEME_PALETTE_ID } from '../../../core/theme-palettes.js';
@@ -77,7 +78,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
         <div className="settings-group-body reading-settings-rows">
           <label className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'색상 팔레트'}</strong>
+              <SettingLabel name="palette" />
             </span>
             <span className="settings-row-control">
               <select
@@ -97,7 +98,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           </label>
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'본문 글꼴'}</strong>
+              <SettingLabel name="font" />
               {registeredReaderFont && (
                 <small>
                   {`등록 글꼴 ‘${registeredReaderFont.title}’이 먼저 적용돼요. 이 선택은 그 글꼴에 없는 글자에 쓰여요.`}
@@ -118,7 +119,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           </div>
           <label className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'본문 크기'}</strong>
+              <SettingLabel name="fontSize" />
             </span>
             <span className="reading-range-control">
               <input
@@ -137,7 +138,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           </label>
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'본문 폭'}</strong>
+              <SettingLabel name="width" />
             </span>
             <span className="settings-row-control">
               <SegmentedControl<string>
@@ -154,7 +155,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           </div>
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'한 페이지 장면 수'}</strong>
+              <SettingLabel name="pageSize" />
             </span>
             <span className="settings-row-control">
               <SegmentedControl<string>
@@ -177,7 +178,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           </div>
           <label className="settings-row settings-row-toggle">
             <span className="settings-row-copy">
-              <strong>{'장면 내비게이터'}</strong>
+              <SettingLabel name="navigator" />
             </span>
             <span className="settings-row-control">
               <Switch
@@ -197,7 +198,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
         <div className="settings-group-body reading-settings-rows">
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'화면 연출'}</strong>
+              <SettingLabel name="visual" />
               <small>{'재생성 없이 지나간 장면까지 즉시 바뀌어요.'}</small>
             </span>
             <span className="settings-row-control">
@@ -220,7 +221,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           </div>
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'이미지 크기'}</strong>
+              <SettingLabel name="scale" />
             </span>
             <span className="settings-row-control">
               <SegmentedControl<NativeFigureScale>
@@ -239,7 +240,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           </div>
           <label className="settings-row settings-row-toggle">
             <span className="settings-row-copy">
-              <strong>{'작품 고유 디자인'}</strong>
+              <SettingLabel name="workDesign" />
               <small>{'작품의 종이 질감, 구분선, 액자, 색상 분위기를 함께 보여줘요.'}</small>
             </span>
             <span className="settings-row-control">
@@ -261,7 +262,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
         <div className="settings-group-body reading-settings-rows">
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'응답 표시 방식'}</strong>
+              <SettingLabel name="response" />
             </span>
             <span className="settings-row-control">
               <SegmentedControl<ResponseDisplayMode>
@@ -277,7 +278,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           </div>
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'새 원고의 기본 보기'}</strong>
+              <SettingLabel name="language" />
             </span>
             <span className="settings-row-control">
               <SegmentedControl<'translation' | 'original'>
@@ -293,7 +294,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           </div>
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'삽화 기본 표시'}</strong>
+              <SettingLabel name="collapse" />
             </span>
             <span className="settings-row-control">
               <SegmentedControl<'false' | 'true'>

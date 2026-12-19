@@ -1,3 +1,4 @@
+import { SettingLabel } from '../settings/setting-fields.js';
 import { storyEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -240,7 +241,7 @@ export function ContextPanel({
       data-testid="context-panel"
     >
       <div className="context-heading">
-        <h4>{'이야기 요약'}</h4>
+        <SettingLabel name="summary" as="h4" />
       </div>
       <div className={mode === 'full' ? 'settings-group-body context-content' : 'context-content'}>
         {detail && error && (
