@@ -85,7 +85,7 @@ export function AutoTranslationDefaults() {
   }
 
   return (
-    <div className="settings-group-body">
+    <>
       <LoadingState
         presentation="placeholder"
         loading={loading}
@@ -183,6 +183,6 @@ export function AutoTranslationDefaults() {
           </button>
         </NoticeBanner>
       )}
-    </div>
+    </>
   );
 }

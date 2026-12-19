@@ -1,6 +1,6 @@
 import { SettingLabel } from './setting-fields.js';
 import { personalWorkspaceEndpoints } from '#contracts';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import {
@@ -18,8 +18,6 @@ import {
 import { Switch } from '../../ui/BooleanControls.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { ExpandIcon, MoonIcon, SunIcon, SystemThemeIcon } from '../../ui/ui-icons.js';
-import { AutoTranslationDefaults } from '../story/AutoTranslationDefaults.js';
-import { ChatGenerationDefaults } from '../story/ChatGenerationDefaults.js';
 import { InstallApp } from './InstallApp.js';
 import { PushSettings } from './PushSettings.js';
 import { SettingsDetail } from './SettingsDetail.js';
@@ -37,7 +35,6 @@ export function GeneralSettingsTab({
   setEnterSend,
   sidebarWidth,
   setSidebarWidth,
-  readingSettings,
   onError,
 }: {
   compact: boolean;
@@ -51,7 +48,6 @@ export function GeneralSettingsTab({
   setEnterSend: (value: boolean) => void;
   sidebarWidth: number;
   setSidebarWidth: (value: number) => void;
-  readingSettings: ReactNode;
   onError: (message: string) => void;
 }) {
   const [signingOut, setSigningOut] = useState(false);
@@ -187,25 +183,6 @@ export function GeneralSettingsTab({
             <div className="settings-group-body">{sidebarWidthRow}</div>
           </details>
         )}
-      </section>
-      <section
-        data-setting="generation"
-        tabIndex={-1}
-        className="settings-section settings-group"
-        hidden={shortcutDetail}
-      >
-        <h3>{'생성 기본값'}</h3>
-        <AutoTranslationDefaults />
-        <ChatGenerationDefaults />
-      </section>
-      <section
-        data-setting="reading"
-        tabIndex={-1}
-        className="settings-section settings-group"
-        hidden={shortcutDetail}
-      >
-        <h3>{'읽기 설정'}</h3>
-        {readingSettings}
       </section>
       <section
         data-setting="services"

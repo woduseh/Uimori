@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react';
+import { ReadingSettingsContent } from '../workspace/deferred-panels.js';
 import { deferredPanel } from '../../ui/deferredPanel.js';
 import type { IllustrationSettingsEditor as IllustrationSettingsEditorPanel } from '../illustration/IllustrationSettingsEditor.js';
 import type { PromptWorkspaceEditor as PromptWorkspaceEditorPanel } from '../library/PromptWorkspaceEditor.js';
@@ -16,6 +17,15 @@ import type { ThemeSettings as ThemeSettingsPanel } from './ThemeSettings.js';
 export const GeneralSettingsTab = deferredPanel<ComponentProps<typeof GeneralSettingsTabPanel>>(
   '일반',
   async () => ({ default: (await import('./GeneralSettingsTab.js')).GeneralSettingsTab })
+);
+
+export const ReadingSettingsTab = ReadingSettingsContent;
+
+export const GenerationSettingsTab = deferredPanel<Record<string, never>>(
+  '생성 기본값',
+  async () => ({
+    default: (await import('../story/ChatGenerationDefaults.js')).ChatGenerationDefaults,
+  })
 );
 
 export const ShortcutSettingsTab = deferredPanel<Record<string, never>>(
@@ -95,10 +105,12 @@ export const AboutSettingsTab = deferredPanel<NonNullable<ComponentProps<typeof 
 
 const tabPreloaders: Record<string, () => void> = {
   general: () => GeneralSettingsTab.preload(),
+  reading: () => ReadingSettingsTab.preload(),
   themes: () => ThemeSettingsTab.preload(),
   models: () => ModelSettingsTab.preload(),
   prompts: () => PromptSettingsTab.preload(),
   connections: () => ConnectionSettingsTab.preload(),
+  generation: () => GenerationSettingsTab.preload(),
   lore: () => LoreSettingsTab.preload(),
   'agent-permissions': () => AgentPermissionSettingsTab.preload(),
   illustrations: () => IllustrationSettingsTab.preload(),

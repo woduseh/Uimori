@@ -10,6 +10,7 @@ import {
   ModelIcon,
   PromptIcon,
   SettingsIcon,
+  ReadingFontIcon,
   ThemeIcon,
   UsageIcon,
   BotIcon,
@@ -24,8 +25,10 @@ import { settingFields, type SettingName } from './setting-fields.js';
 export type SettingTarget =
   | SettingName
   | 'display'
-  | 'generation'
-  | 'reading'
+  | 'basicView'
+  | 'dialogueAndThought'
+  | 'generationDisplay'
+  | 'refusalHandling'
   | 'services'
   | 'session'
   | 'providers'
@@ -105,52 +108,26 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
         { label: '화면과 입력', target: 'display' },
         ...fields('화면과 입력', 'theme', 'send', 'sidebar', 'shortcuts'),
         { label: '단축키 변경', aliases: ['키보드 단축키 변경'], target: 'editShortcuts' },
-        { label: '생성 기본값', aliases: ['새 채팅 기본값'], target: 'generation' },
-        ...fields(
-          '생성 기본값',
-          'autoTranslate',
-          'translationLanguage',
-          'translationFallback',
-          'mainLimit',
-          'storyUi',
-          'storyStyle',
-          'assets',
-          'titleLanguage',
-          'retry',
-          'retries',
-          'fallback',
-          'partial',
-          'cache',
-          'isolateLore'
-        ),
-        { label: '읽기 설정', target: 'reading' },
-        ...fields(
-          '읽기 설정',
-          'palette',
-          'font',
-          'fontSize',
-          'width',
-          'pageSize',
-          'navigator',
-          'visual',
-          'scale',
-          'workDesign',
-          'response',
-          'language',
-          'collapse',
-          'style',
-          'emphasis',
-          'line',
-          'paragraph',
-          'dialogue',
-          'thought',
-          'quotes'
-        ),
         { label: '앱과 알림', target: 'services' },
         ...fields('앱과 알림', 'install', 'push'),
         ...(sessionRequired
           ? [{ label: '접속 해제', aliases: ['로그아웃', '접속 세션'], target: 'session' as const }]
           : []),
+      ],
+    },
+    {
+      key: 'reading',
+      label: '읽기 설정',
+      icon: ReadingFontIcon,
+      group: 'display',
+      destinations: [
+        { label: '기본 보기', target: 'basicView' },
+        ...fields('기본 보기', 'palette', 'font', 'fontSize', 'width', 'pageSize', 'navigator'),
+        ...fields('화면 연출', 'visual', 'scale', 'workDesign'),
+        ...fields('응답 표시', 'response', 'language', 'collapse'),
+        ...fields('읽기 스타일', 'style', 'emphasis', 'line', 'paragraph'),
+        { label: '대사와 생각', target: 'dialogueAndThought' },
+        ...fields('대사와 생각', 'dialogue', 'thought', 'quotes'),
       ],
     },
     {
@@ -160,6 +137,26 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       group: 'display',
       aliases: ['배경', '글꼴', '폰트', '이야기 UI', '봇별 테마', 'CSS', 'HTML'],
       destinations: fields('', 'layout', 'palette', 'themeManage'),
+    },
+    {
+      key: 'connections',
+      label: '프로바이더와 모델',
+      icon: ConnectionIcon,
+      group: 'generation',
+      aliases: [
+        'API 키',
+        'API Key',
+        'API 연결',
+        'API 주소',
+        '모델 프리셋',
+        '사고 강도',
+        '추론 강도',
+        'Reasoning Effort',
+        '생성 옵션',
+      ],
+      destinations: [
+        { label: '프로바이더 추가', aliases: ['새 프로바이더 입력'], target: 'providers' },
+      ],
     },
     {
       key: 'models',
@@ -206,23 +203,19 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       ],
     },
     {
-      key: 'connections',
-      label: '프로바이더와 모델',
-      icon: ConnectionIcon,
+      key: 'generation',
+      label: '생성 기본값',
+      icon: OptionsIcon,
       group: 'generation',
-      aliases: [
-        'API 키',
-        'API Key',
-        'API 연결',
-        'API 주소',
-        '모델 프리셋',
-        '사고 강도',
-        '추론 강도',
-        'Reasoning Effort',
-        '생성 옵션',
-      ],
+      aliases: ['새 채팅 기본값'],
       destinations: [
-        { label: '프로바이더 추가', aliases: ['새 프로바이더 입력'], target: 'providers' },
+        ...fields('새 채팅', 'mainLimit', 'storyUi', 'storyStyle'),
+        { label: '생성과 표시', target: 'generationDisplay' },
+        ...fields('생성과 표시', 'assets', 'titleLanguage'),
+        ...fields('자동 번역', 'autoTranslate', 'translationLanguage', 'translationFallback'),
+        { label: '거절 처리', target: 'refusalHandling' },
+        ...fields('거절 처리', 'retry', 'retries', 'fallback', 'partial'),
+        ...fields('프롬프트 캐시', 'cache', 'isolateLore'),
       ],
     },
     {
