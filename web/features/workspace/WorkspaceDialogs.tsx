@@ -16,7 +16,12 @@ import { DismissibleError } from '../../ui/DismissibleError.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SessionRequiredContext } from './SessionGate.js';
-import { getSettingsCategories } from '../settings/settings-categories.js';
+import {
+  chatSettingsEntries,
+  getSettingsCategories,
+  settingsEntries,
+  type SettingTarget,
+} from '../settings/settings-categories.js';
 import {
   ActivityIcon,
   BotIcon,
@@ -95,7 +100,10 @@ export function buildPaletteEntries({
   onShowGallery: () => void;
   onOpenHelper: () => void;
   onOpenDirecting: () => void;
-  onOpenChatSettings: () => void;
+  onOpenChatSettings: (
+    section?: (typeof chatSettingsEntries)[number]['key'],
+    target?: SettingTarget
+  ) => void;
   onOpenReadingSettings: () => void;
   onOpenTasks: () => void;
   onOpenIllustrationPresetPicker: () => void;
@@ -106,7 +114,7 @@ export function buildPaletteEntries({
   onFocusComposerChat: (chatId: string) => void;
   onSelectChat: (chatId: string) => void;
   onOpenResource: (target: WorkspaceResourceRef) => Promise<void>;
-  onOpenSettingsTab: (tab: string) => void;
+  onOpenSettingsTab: (tab: string, target?: SettingTarget) => void;
   onOpenGuide: () => void;
 }): PaletteEntry[] {
   const library = s.library;
@@ -286,14 +294,31 @@ export function buildPaletteEntries({
       }),
     })),
   ];
-  const settings = getSettingsCategories(sessionRequired).map<PaletteEntry>((category) => ({
-    id: `settings:${category.key}`,
-    group: 'settings',
-    label: category.label,
-    icon: category.icon,
-    terms: [category.terms, ...(category.destinations ?? []).map((item) => item.label)].join(' '),
-    run: () => onOpenSettingsTab(category.key),
-  }));
+  const settings: PaletteEntry[] = settingsEntries(getSettingsCategories(sessionRequired)).map(
+    (item) => ({
+      id: 'settings:' + item.key + ':' + item.label,
+      group: 'settings',
+      label: item.label,
+      icon: item.icon,
+      aliases: item.aliases,
+      path: item.path,
+      detail: item.path ? '앱 설정 › ' + item.path : undefined,
+      run: () => onOpenSettingsTab(item.key, item.target),
+    })
+  );
+  if (story)
+    for (const item of chatSettingsEntries) {
+      settings.push({
+        id: 'chat-settings:' + item.key + ':' + item.label,
+        group: 'settings',
+        label: item.label,
+        icon: item.icon,
+        aliases: item.aliases,
+        path: item.path,
+        detail: item.path ? '현재 채팅 › ' + item.path : '현재 채팅',
+        run: () => onOpenChatSettings(item.key, item.target),
+      });
+    }
   return [...commands, ...chats, ...resources, ...settings];
 }
 
@@ -336,7 +361,7 @@ export function WorkspaceDialogs() {
       onShowGallery: () => actions.showLibrary('illustrations'),
       onOpenHelper: () => actions.showSidePanel('helper'),
       onOpenDirecting: () => actions.showSidePanel('directing'),
-      onOpenChatSettings: () => actions.openChatSettings(),
+      onOpenChatSettings: actions.openChatSettings,
       onOpenReadingSettings: actions.openReadingSettings,
       onOpenTasks: actions.openTasks,
       onOpenIllustrationPresetPicker: actions.openIllustrationPresetPicker,
@@ -629,6 +654,7 @@ export function WorkspaceDialogs() {
           onOpenHelper={() => actions.showSidePanel('helper')}
           onAskHelper={actions.askChatSettingsHelper}
           initialSection={modal.section}
+          initialTarget={modal.target}
           onGlobalSettings={actions.openSettingsTab}
         />
       )}
@@ -715,6 +741,7 @@ export function WorkspaceDialogs() {
           onOpenGuide={actions.openOnboardingGuide}
           onClose={actions.closeSettings}
           initialTab={modal.tab}
+          initialTarget={modal.target}
           themeTarget={modal.themeTarget}
           state={s}
           theme={theme}

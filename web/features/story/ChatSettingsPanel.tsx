@@ -1,5 +1,13 @@
+import { SettingLabel } from '../settings/setting-fields.js';
 import { useQuery } from '@tanstack/react-query';
-import { SettingsSearch, hasSettingsSearch } from '../settings/SettingsSearch.js';
+import { SettingsSearch } from '../settings/SettingsSearch.js';
+import { hasSettingsSearch } from '../settings/settings-search.js';
+import { useSettingTarget } from '../settings/useSettingTarget.js';
+import {
+  chatCategories,
+  chatSettingsEntries,
+  type SettingTarget,
+} from '../settings/settings-categories.js';
 import { formatNumber } from '../../lib/format.js';
 
 import { TransientNotice } from '../../ui/TransientNotice.js';
@@ -37,17 +45,7 @@ import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import { useSettingsHistory } from '../settings/useSettingsHistory.js';
 import type { StoryState } from './useStory.js';
 import { useComposerDraftText } from './composer-draft.js';
-import {
-  BackIcon,
-  BotIcon,
-  OptionsIcon,
-  CanonIcon,
-  MemoryIcon,
-  ImagesIcon,
-  CodeIcon,
-  SearchIcon,
-  UndoIcon,
-} from '../../ui/ui-icons.js';
+import { BackIcon, SearchIcon, UndoIcon } from '../../ui/ui-icons.js';
 import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
 import './chat-settings.css';
 import '../../ui/settings-layout.css';
@@ -59,51 +57,12 @@ const saveSections = ['story', 'guide', 'profile', 'image', 'reference', 'runtim
 const generationSections = ['profile', 'runtime'] as const;
 
 export type Section = ProfileSection | 'story' | 'guide' | 'images' | 'runtime' | 'packages';
-const CHAT_CATEGORIES = [
-  {
-    id: 'characters',
-    terms: '봇 캐릭터 페르소나 인물 자료 카드 로어북 로어 추가 제거 순서',
-    title: '사용 자료',
-    icon: BotIcon,
-    group: '기본',
-  },
-  {
-    id: 'prompts',
-    terms: `${'프롬프트 모델 번역 자동 번역 생성 최대 호출 횟수 실행 설정 응답 요청 지침'} ${'이야기 UI'} ${'이야기 UI 스타일'} ${'봇 에셋 에셋 끄기 이미지 숨김'}`,
-    title: '생성 설정',
-    icon: OptionsIcon,
-    group: '기본',
-  },
-  {
-    id: 'story',
-    terms: '기억 메모 로어 요약 장기 기억 컨텍스트 노트 이야기',
-    title: '기억과 메모',
-    icon: MemoryIcon,
-    group: '기본',
-  },
-  {
-    id: 'guide',
-    terms:
-      '원작 캐릭터 참고 가이드 작품 판본 설정 스포일러 제한 줄거리 사건 웹 검색 추가 참고 자료 작성 브리핑',
-    title: '원작 참고',
-    icon: CanonIcon,
-    group: '확장',
-  },
-  {
-    id: 'images',
-    terms: '이미지 삽화 참조 참고 사진 업로드 관리 에셋 생성',
-    title: '이미지',
-    icon: ImagesIcon,
-    group: '확장',
-  },
-  {
-    id: 'packages',
-    terms: '채팅 변수 카드 변수 프리셋 패키지 기본값 값 복원',
-    title: '채팅 변수',
-    icon: CodeIcon,
-    group: '확장',
-  },
-] as const;
+const categories = chatCategories.map(({ key, label, icon, group }) => ({
+  id: key,
+  title: label,
+  icon,
+  group,
+}));
 
 const isProfile = (section: Section): section is ProfileSection =>
   ['characters', 'prompts', 'models', 'story', 'images'].includes(section);
@@ -112,6 +71,7 @@ export function ChatSettingsPanel({
   state,
   onClose,
   initialSection,
+  initialTarget,
   onGlobalSettings,
   onOpenHelper,
   onAskHelper,
@@ -119,12 +79,12 @@ export function ChatSettingsPanel({
   state: StoryState;
   onClose: () => void;
   initialSection?: Section;
+  initialTarget?: SettingTarget;
   onGlobalSettings: (section: 'models' | 'prompts' | 'illustrations') => void;
   onOpenHelper: () => void;
   onAskHelper?: (request: string) => void;
 }) {
   const draft = useComposerDraftText(state.composerDraft);
-  const categories = CHAT_CATEGORIES;
   const requestedSection =
     initialSection ??
     (readSettingsLocation(
@@ -165,6 +125,7 @@ export function ChatSettingsPanel({
   const root = useRef<HTMLElement>(null);
   const afterClose = useRef<(() => void) | null>(null);
   const wasCompact = useRef(compact);
+  const revealSetting = useSettingTarget(root, initialTarget);
   const scroll = useRef(new Map<Section, number>());
   const positions = useRef(
     new Map<Section, { element: HTMLElement; start: number | null; end: number | null }>()
@@ -216,13 +177,15 @@ export function ChatSettingsPanel({
     if (dirty) setDiscard(true);
     else closeHistory();
   }
-  function select(section: Section, fromSearch = false) {
+  function select(section: Section, fromSearch = false, target?: SettingTarget) {
+    revealSetting(target);
     const moveFocusToPanel = !detailOpen || fromSearch;
     rememberPosition();
     setActive(section);
     if (isProfile(section)) setProfileTab(section);
     setVisited((old) => (old.includes(section) ? old : [...old, section]));
     setDetailOpen(true);
+    if (target) return;
     requestAnimationFrame(() => {
       const pane = document.getElementById(panelId(section));
       if (pane) {
@@ -396,12 +359,8 @@ export function ChatSettingsPanel({
               value={search}
               onChange={setSearch}
               inputRef={searchInput}
-              items={visibleCategories.map((item) => ({
-                id: item.id,
-                label: item.title,
-                terms: item.terms,
-              }))}
-              onSelect={(section) => select(section as Section, true)}
+              items={chatSettingsEntries}
+              onSelect={({ key, target }) => select(key, true, target)}
             />
             <SectionNavigation
               label={'채팅 설정 분류'}
@@ -524,7 +483,11 @@ export function ChatSettingsPanel({
                   <div hidden={profileTab !== 'images'} className="chat-settings-images">
                     <div className="chat-illustration-preset-bar">
                       <div className="chat-illustration-preset-info">
-                        <span className="chat-illustration-preset-label">{'삽화 프리셋'}</span>
+                        <SettingLabel
+                          name="imagePreset"
+                          as="span"
+                          className="chat-illustration-preset-label"
+                        />
                         {effectiveIllustrationPreset?.preset ? (
                           <div className="chat-illustration-preset-value">
                             <span
@@ -568,7 +531,7 @@ export function ChatSettingsPanel({
                           className="settings-disclosure-chevron"
                           aria-hidden="true"
                         />
-                        <span>{'이미지 관리'}</span>
+                        <SettingLabel name="imageManage" as="span" />
                         <span className="settings-disclosure-summary-meta">
                           <span>
                             {`채팅 등록 ${formatNumber(Number((detail.assets ?? []).length))}개`}

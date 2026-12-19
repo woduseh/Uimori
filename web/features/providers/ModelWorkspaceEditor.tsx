@@ -1,3 +1,4 @@
+import { SettingLabel, settingFields } from '../settings/setting-fields.js';
 import { ChevronRight } from 'lucide-react';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
@@ -259,19 +260,18 @@ export function ModelWorkspaceEditor({
     });
   }
   const selector = (
-    role: string,
-    label: string,
+    role: keyof typeof settingFields,
     selected: ModelRef | null,
     onChange: (ref: ModelRef | null) => void,
     hint?: string
   ) => {
     const model = library.models.find((item) => item.id === selected?.id);
-    const displayLabel = label;
+    const label = settingFields[role][0];
     const fieldId = `${id}-model-${role}`;
     return (
-      <div className="settings-row model-role-setting">
+      <div className="settings-row model-role-setting" data-setting={role}>
         <div className="settings-row-copy">
-          <label htmlFor={fieldId}>{displayLabel}</label>
+          <label htmlFor={fieldId}>{label}</label>
           {selected && (!model || !canSelect(model)) ? (
             <small role="status">
               {'이 모델은 사용할 수 없어요. 프리셋과 프로바이더 설정을 확인해 주세요.'}
@@ -314,8 +314,8 @@ export function ModelWorkspaceEditor({
           </select>
           <IconButton
             icon={EditIcon}
-            label={`${displayLabel}의 선택 모델 편집`}
-            title={model ? `${displayLabel}의 선택 모델 편집` : '선택한 모델이 없어요'}
+            label={`${label}의 선택 모델 편집`}
+            title={model ? `${label}의 선택 모델 편집` : '선택한 모델이 없어요'}
             className="secondary model-role-edit"
             disabled={!model}
             onClick={() => {
@@ -335,10 +335,10 @@ export function ModelWorkspaceEditor({
         <fieldset className="settings-group full model-primary-settings">
           <legend>{'핵심 작업'}</legend>
           <div className="settings-group-body">
-            {selector('main', '본문 모델', draft.routes.main, (ref) =>
+            {selector('main', draft.routes.main, (ref) =>
               change({ ...draft, routes: { ...draft.routes, main: ref } })
             )}
-            {selector('translation', '번역 모델', draft.routes.translation, (ref) =>
+            {selector('translation', draft.routes.translation, (ref) =>
               change({ ...draft, routes: { ...draft.routes, translation: ref } })
             )}
             {choices.length === 0 && (
@@ -362,24 +362,24 @@ export function ModelWorkspaceEditor({
           <div className="settings-group-body">
             {selector(
               'helper',
-              '선택 문장 수정 모델',
               draft.helperModel ?? null,
               (ref) => change({ ...draft, helperModel: ref }),
               '본문에서 선택한 문장 다듬기용'
             )}
             {selector(
-              'illustration-prompt',
-              '삽화 프롬프트 모델',
+              'illustrationPrompt',
               draft.illustrationPromptModel ?? null,
               (ref) => change({ ...draft, illustrationPromptModel: ref }),
               '삽화 장면 기획 및 프롬프트 작성용'
             )}
-            {selector('context', '컨텍스트 요약 모델', draft.contextModel ?? null, (ref) =>
+            {selector('context', draft.contextModel ?? null, (ref) =>
               change({ ...draft, contextModel: ref })
             )}
             <div className="settings-row">
               <div className="settings-row-copy">
-                <label htmlFor={`${id}-summary-conversation`}>{'채팅 요약 길이'}</label>
+                <label htmlFor={`${id}-summary-conversation`} data-setting="summaryLength">
+                  {settingFields.summaryLength[0]}
+                </label>
               </div>
               <div className="settings-row-control">
                 <select
@@ -408,12 +408,11 @@ export function ModelWorkspaceEditor({
                 </select>
               </div>
             </div>
-            {selector('title', '채팅 제목 모델', draft.titleModel ?? null, (ref) =>
+            {selector('title', draft.titleModel ?? null, (ref) =>
               change({ ...draft, titleModel: ref })
             )}
             {selector(
               'script',
-              '확장 호출 모델',
               draft.scriptModel ?? null,
               (ref) => change({ ...draft, scriptModel: ref }),
               '카드 Lua 스크립트 호출용'
@@ -442,7 +441,7 @@ export function ModelWorkspaceEditor({
               </p>
               <label className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'번역 참고 범위'}</strong>
+                  <SettingLabel name="translationContext" />
                 </span>
                 <span className="settings-row-control">
                   <select
@@ -467,8 +466,11 @@ export function ModelWorkspaceEditor({
                 invalidPreviousSceneTokens) && (
                 <div className="settings-row">
                   <div className="settings-row-copy">
-                    <label htmlFor="translation-previous-scene-tokens">
-                      {'이전 두 장면의 참고 토큰 한도'}
+                    <label
+                      htmlFor="translation-previous-scene-tokens"
+                      data-setting="previousTokens"
+                    >
+                      {settingFields.previousTokens[0]}
                     </label>
                   </div>
                   <div className="settings-row-control">
@@ -497,7 +499,9 @@ export function ModelWorkspaceEditor({
               )}
               <div className="settings-row">
                 <div className="settings-row-copy">
-                  <label htmlFor="translation-call-limit">{'번역 작업 호출 한도'}</label>
+                  <label htmlFor="translation-call-limit" data-setting="translationLimit">
+                    {settingFields.translationLimit[0]}
+                  </label>
                   <small>{'2~64회'}</small>
                 </div>
                 <div className="settings-row-control">
@@ -534,7 +538,7 @@ export function ModelWorkspaceEditor({
               <section aria-label={'본문 거절 감지'} className="refusal-role">
                 <div className="settings-row settings-row-toggle">
                   <div className="settings-row-copy">
-                    <strong>{'본문 거절 감지'}</strong>
+                    <SettingLabel name="mainRefusal" />
                   </div>
                   <div className="settings-row-control">
                     <Switch
@@ -577,7 +581,7 @@ export function ModelWorkspaceEditor({
               <section aria-label={'번역 거절 감지'} className="refusal-role">
                 <div className="settings-row settings-row-toggle">
                   <div className="settings-row-copy">
-                    <strong>{'번역 거절 감지'}</strong>
+                    <SettingLabel name="translationRefusal" />
                   </div>
                   <div className="settings-row-control">
                     <Switch
@@ -637,8 +641,11 @@ export function ModelWorkspaceEditor({
                 )}
                 <div className="settings-row settings-row-toggle">
                   <div className="settings-row-copy">
-                    <label htmlFor="translation-provider-refusal-retry">
-                      {'프로바이더가 거절하면 재시도'}
+                    <label
+                      htmlFor="translation-provider-refusal-retry"
+                      data-setting="providerRetry"
+                    >
+                      {settingFields.providerRetry[0]}
                     </label>
                   </div>
                   <div className="settings-row-control">
@@ -660,7 +667,12 @@ export function ModelWorkspaceEditor({
                 {(translationJudgmentEnabled || retryProviderRefusal || invalidRetries) && (
                   <div className="settings-row">
                     <div className="settings-row-copy">
-                      <label htmlFor="translation-refusal-retries">{'자동 재시도 횟수'}</label>
+                      <label
+                        htmlFor="translation-refusal-retries"
+                        data-setting="translationRetries"
+                      >
+                        {settingFields.translationRetries[0]}
+                      </label>
                       <small>{'0~5회'}</small>
                     </div>
                     <div className="settings-row-control">
@@ -697,7 +709,7 @@ export function ModelWorkspaceEditor({
         <details className="settings-disclosure-panel full model-secondary-settings">
           <summary>
             <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
-            <span>{'판단 프로바이더'}</span>
+            <SettingLabel name="judge" as="span" />
             <span className="settings-disclosure-summary-meta">
               <span>{judgmentProviderName}</span>
             </span>

@@ -107,6 +107,13 @@
   color: var(--muted);
   text-align: end;
 }
+.command-palette-choice[data-group="settings"] {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  word-break: keep-all;
+}
+.command-palette-choice[data-group="settings"] > small {
+  max-width: 275px;
+}
 .command-palette-choice > kbd {
   padding: 0 6px;
   border: var(--hairline) solid var(--line);

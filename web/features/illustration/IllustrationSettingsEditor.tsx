@@ -1,3 +1,4 @@
+import { SettingLabel } from '../settings/setting-fields.js';
 import { illustrationEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -573,7 +574,7 @@ function IllustrationEnvironmentEditor({
           )}
           <label className="settings-row settings-row-toggle">
             <span className="settings-row-copy">
-              <strong>{'자동 생성'}</strong>
+              <SettingLabel name="autoImage" />
             </span>
             <span className="settings-row-control">
               <Switch
@@ -667,7 +668,7 @@ function IllustrationEnvironmentEditor({
                 data-generator="codex"
                 aria-hidden="true"
               />
-              <span>{'Codex 생성 환경'}</span>
+              <SettingLabel name="codexImage" as="span" />
               <span className="settings-disclosure-summary-meta">
                 <span>{codexModelTitle ?? '모델 미지정'}</span>
                 {activeGenerator === 'codex' && (
@@ -692,7 +693,7 @@ function IllustrationEnvironmentEditor({
                 <p className="settings-subblock-title">{'프롬프트와 참조'}</p>
                 <label className="settings-row settings-row-toggle">
                   <span className="settings-row-copy">
-                    <strong>{'그림 프롬프트 다듬기'}</strong>
+                    <SettingLabel name="refine" />
                   </span>
                   <span className="settings-row-control">
                     <Switch
@@ -709,7 +710,7 @@ function IllustrationEnvironmentEditor({
                 </label>
                 <label className="settings-row settings-row-toggle">
                   <span className="settings-row-copy">
-                    <strong>{'채팅의 참고 이미지 사용'}</strong>
+                    <SettingLabel name="references" />
                   </span>
                   <span className="settings-row-control">
                     <Switch
@@ -742,7 +743,7 @@ function IllustrationEnvironmentEditor({
                 data-generator="comfyui"
                 aria-hidden="true"
               />
-              <span>{'ComfyUI 생성 환경'}</span>
+              <SettingLabel name="comfy" as="span" />
               <span className="settings-disclosure-summary-meta">
                 <span>{comfyHost ?? '주소 미설정'}</span>
                 {activeGenerator === 'comfyui' && (
@@ -755,7 +756,7 @@ function IllustrationEnvironmentEditor({
                 <p className="settings-subblock-title">{'서버 연결'}</p>
                 <div className="settings-field-grid">
                   <label className="settings-field-cell">
-                    <span className="settings-field-label">{'ComfyUI 주소'}</span>
+                    <SettingLabel name="comfyUrl" as="span" className="settings-field-label" />
                     <input
                       aria-label={'ComfyUI 주소'}
                       type="url"
@@ -844,7 +845,7 @@ function IllustrationEnvironmentEditor({
                 data-generator="novelai"
                 aria-hidden="true"
               />
-              <span>{'NovelAI 생성 환경'}</span>
+              <SettingLabel name="novel" as="span" />
               <span className="settings-disclosure-summary-meta">
                 <span>{draft.novelai.model.trim() || '모델 미지정'}</span>
                 <span className={draft.novelaiTokenConfigured ? 'is-ready' : 'is-warning'}>
@@ -860,7 +861,7 @@ function IllustrationEnvironmentEditor({
                 <p className="settings-subblock-title">{'연결 및 계정'}</p>
                 <label className="settings-row">
                   <span className="settings-row-copy">
-                    <strong>{'Persistent API 토큰'}</strong>
+                    <SettingLabel name="naiToken" />
                     <small id={tokenDescription}>
                       {token === null
                         ? '저장하면 토큰이 삭제돼요.'
@@ -1071,7 +1072,7 @@ function IllustrationEnvironmentEditor({
                 </div>
                 <label className="settings-row settings-row-toggle">
                   <span className="settings-row-copy">
-                    <strong>{'품질 태그 자동 추가'}</strong>
+                    <SettingLabel name="qualityTags" />
                   </span>
                   <span className="settings-row-control">
                     <Switch
@@ -1106,7 +1107,7 @@ function IllustrationEnvironmentEditor({
                 <p className="settings-subblock-title">{'캐릭터 참조 (Precise Reference)'}</p>
                 <label className="settings-row settings-row-toggle">
                   <span className="settings-row-copy">
-                    <strong>{'캐릭터 참조'}</strong>
+                    <SettingLabel name="characterRef" />
                     <small id={referenceDescription}>
                       {novelAISupportsCharacterReference(draft.novelai.model.trim())
                         ? `채팅의 캐릭터, 그림체, 의상(V5) 참고 이미지를 Precise Reference로 보내요. 참조 1장마다 생성할 때 ${NOVELAI_REFERENCE_ANLAS} Anlas가 들어요. Opus 무료 생성에도 붙어요.`

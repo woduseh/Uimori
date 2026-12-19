@@ -1,3 +1,4 @@
+import { searchSettings } from '../settings/settings-search.js';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Dialog } from '../../ui/Dialog.js';
@@ -14,6 +15,8 @@ export type PaletteEntry = {
   label: string;
   detail?: string;
   terms?: string;
+  aliases?: readonly string[];
+  path?: string;
   icon?: LucideIcon;
   shortcut?: ShortcutAction;
   run: () => void;
@@ -59,7 +62,8 @@ export function CommandPalette({
       setActive(0);
     }
   }
-  const pending = useRef<(() => void) | null>(null);
+  // The parent unmounts the palette on close. Let the native dialog restore focus first.
+  const [pending, setPending] = useState<PaletteOption | null>(null);
   const revealActive = useRef(false);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const baseId = useId();
@@ -85,20 +89,27 @@ export function CommandPalette({
       },
     ],
   };
+  const settings = entries.filter((entry) => entry.group === 'settings');
   const sections = [
     ...groups.map<PaletteSection>((group) => ({
       group,
       label: groupLabels[group],
-      options: entries
-        .filter(
-          (entry) =>
-            entry.group === group &&
-            (!needle ||
-              searchable(`${entry.label} ${entry.detail ?? ''} ${entry.terms ?? ''}`).includes(
-                needle
-              ))
-        )
-        .slice(0, needle ? searchLimit : browseLimits[group]),
+      options:
+        group === 'settings'
+          ? (needle
+              ? searchSettings(settings, needle)
+              : settings.filter((entry) => !entry.path)
+            ).slice(0, searchLimit)
+          : entries
+              .filter(
+                (entry) =>
+                  entry.group === group &&
+                  (!needle ||
+                    searchable(
+                      `${entry.label} ${entry.detail ?? ''} ${entry.terms ?? ''}`
+                    ).includes(needle))
+              )
+              .slice(0, needle ? searchLimit : browseLimits[group]),
     })),
     manuscript,
   ].filter((section) => section.options.length);
@@ -113,9 +124,7 @@ export function CommandPalette({
     document.getElementById(optionId(activeIndex))?.scrollIntoView({ block: 'nearest' });
   });
   const choose = (option: PaletteOption | undefined) => {
-    if (!option) return;
-    pending.current = option.run;
-    onClose();
+    if (option && !pending) setPending(option);
   };
   const moveActive = (index: number) => {
     revealActive.current = true;
@@ -123,17 +132,15 @@ export function CommandPalette({
   };
   return (
     <Dialog
-      open={open}
+      open={open && !pending}
       title={'명령 팔레트'}
       className="command-palette-dialog"
-      onClose={() => {
-        pending.current = null;
-        onClose();
-      }}
+      onClose={onClose}
       onAfterClose={() => {
-        const run = pending.current;
-        pending.current = null;
-        run?.();
+        if (!pending) return;
+        setPending(null);
+        onClose();
+        pending.run();
       }}
     >
       <span className="command-palette-field">
@@ -213,6 +220,7 @@ export function CommandPalette({
                     role="option"
                     aria-selected={index === activeIndex}
                     className="command-palette-choice"
+                    data-group={section.group}
                     onPointerMove={(event) => {
                       const last = pointer.current;
                       pointer.current = { x: event.clientX, y: event.clientY };

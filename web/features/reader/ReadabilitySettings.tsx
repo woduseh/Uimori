@@ -1,3 +1,4 @@
+import { SettingLabel } from '../settings/setting-fields.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { Prose } from './Prose.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
@@ -48,7 +49,7 @@ export function ReadabilitySettings({
         <div className="settings-group-body reading-settings-rows">
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'스타일'}</strong>
+              <SettingLabel name="style" />
             </span>
             <span className="settings-row-control">
               <SegmentedControl<'default' | 'relaxed' | 'dialogue'>
@@ -65,7 +66,7 @@ export function ReadabilitySettings({
           </div>
           <div className="settings-row">
             <span className="settings-row-copy">
-              <strong>{'인용 강조'}</strong>
+              <SettingLabel name="emphasis" />
             </span>
             <span className="settings-row-control">
               <SegmentedControl<ReadingStyle['emphasis']>
@@ -82,7 +83,7 @@ export function ReadabilitySettings({
           </div>
           <div className="settings-field-grid reading-spacing">
             <label className="settings-field-cell">
-              <span className="settings-field-label">{'줄 간격'}</span>
+              <SettingLabel name="line" as="span" className="settings-field-label" />
               <select
                 aria-label={'줄 간격'}
                 value={value.lineHeight ?? 'default'}
@@ -101,7 +102,7 @@ export function ReadabilitySettings({
               </select>
             </label>
             <label className="settings-field-cell">
-              <span className="settings-field-label">{'문단 간격'}</span>
+              <SettingLabel name="paragraph" as="span" className="settings-field-label" />
               <select
                 aria-label={'문단 간격'}
                 value={value.paragraphSpacing ?? 'default'}
@@ -133,7 +134,7 @@ export function ReadabilitySettings({
         <div className="settings-group-body reading-settings-rows">
           <label className="settings-row settings-row-toggle">
             <span className="settings-row-copy">
-              <strong>{'대사 줄바꿈'}</strong>
+              <SettingLabel name="dialogue" />
             </span>
             <span className="settings-row-control">
               <Switch
@@ -144,7 +145,7 @@ export function ReadabilitySettings({
           </label>
           <label className="settings-row settings-row-toggle">
             <span className="settings-row-copy">
-              <strong>{'생각 줄바꿈'}</strong>
+              <SettingLabel name="thought" />
             </span>
             <span className="settings-row-control">
               <Switch
@@ -154,7 +155,7 @@ export function ReadabilitySettings({
             </span>
           </label>
           <details className="reading-quote-settings">
-            <summary>{'표기별 스타일'}</summary>
+            <SettingLabel name="quotes" as="summary" />
             <div className="reading-quote-rules">
               {QUOTE_PAIRS.map(({ id, labelKey }) => (
                 <label key={id}>

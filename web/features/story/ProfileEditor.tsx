@@ -1,3 +1,4 @@
+import { SettingLabel } from '../settings/setting-fields.js';
 import { useQuery } from '@tanstack/react-query';
 
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -255,7 +256,7 @@ export function ProfileEditor({
             <div className="settings-group-body">
               <label className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'본문 모델'}</strong>
+                  <SettingLabel name="main" />
                 </span>
                 <span className="settings-row-control">
                   <select
@@ -292,7 +293,7 @@ export function ProfileEditor({
               </label>
               <label className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'창작 프롬프트'}</strong>
+                  <SettingLabel name="prompt" />
                 </span>
                 <span className="settings-row-control">
                   <select
@@ -338,7 +339,7 @@ export function ProfileEditor({
               )}
               <label className="settings-row settings-row-stack">
                 <span className="settings-row-copy">
-                  <strong>{'작가 노트'}</strong>
+                  <SettingLabel name="note" />
                 </span>
                 <textarea
                   aria-label={'작가 노트'}

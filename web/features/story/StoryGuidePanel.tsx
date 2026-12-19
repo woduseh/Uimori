@@ -1,3 +1,4 @@
+import { SettingLabel, settingFields } from '../settings/setting-fields.js';
 import { formatDate } from '../../lib/format.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 
@@ -469,7 +470,7 @@ function StoryGuideEditor({
           <div className="settings-group-body">
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <strong>{'집필 전에 원작 참고'}</strong>
+                <SettingLabel name="guide" />
               </span>
               <span className="settings-row-control">
                 <Switch
@@ -496,16 +497,16 @@ function StoryGuideEditor({
             </summary>
             <div className="settings-disclosure-body">
               <div className="story-guide-fields">
-                <label>
-                  {'작품, 판본, 세계관'}
+                <label data-setting="guideWork">
+                  {settingFields.guideWork[0]}
                   <input
                     value={draft.work}
                     maxLength={STORY_GUIDE_LIMITS.work}
                     onChange={(event) => update('work', event.target.value)}
                   />
                 </label>
-                <label>
-                  {'기준 시점과 스포일러 범위'}
+                <label data-setting="spoilers">
+                  {settingFields.spoilers[0]}
                   <textarea
                     value={draft.position}
                     maxLength={STORY_GUIDE_LIMITS.position}
@@ -519,7 +520,7 @@ function StoryGuideEditor({
                     checked={draft.followCanon}
                     onChange={(event) => update('followCanon', event.target.checked)}
                   />
-                  <span>{'원작의 사건 전개도 참고'}</span>
+                  <SettingLabel name="guideFollow" as="span" />
                 </label>
                 <label className="story-guide-check">
                   <SelectionCheckbox
@@ -527,10 +528,10 @@ function StoryGuideEditor({
                     checked={draft.webSearch}
                     onChange={(event) => update('webSearch', event.target.checked)}
                   />
-                  <span>{'원작 정보를 웹에서 확인'}</span>
+                  <SettingLabel name="webSearch" as="span" />
                 </label>
                 <details className="story-guide-reference">
-                  <summary>{'추가 참고 자료'}</summary>
+                  <SettingLabel name="moreGuide" as="summary" />
                   <label>
                     <span className="sr-only">{'추가 참고 텍스트'}</span>
                     <textarea

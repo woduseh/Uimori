@@ -1,3 +1,4 @@
+import { SettingLabel, settingFields } from '../settings/setting-fields.js';
 import { parseOwnJson } from '../../lib/json.js';
 import { formatNumber } from '../../lib/format.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -25,21 +26,21 @@ const tokenFields = () =>
   [
     {
       key: 'maxRetainedTokens',
-      label: '조회 로어 토큰 한도',
+      label: settingFields.maxRetainedTokens[0],
       min: 0,
       max: 200_000,
       unit: '추정 토큰',
     },
     {
       key: 'maxRetainedEntries',
-      label: '조회 로어 구간 한도',
+      label: settingFields.maxRetainedEntries[0],
       min: 0,
       max: 256,
       unit: '구간',
     },
     {
       key: 'maxPinnedTokens',
-      label: '고정 자료 토큰 한도',
+      label: settingFields.maxPinnedTokens[0],
       min: 1,
       max: 1_000_000,
       unit: '추정 토큰',
@@ -256,7 +257,7 @@ export function LoreContextPolicyEditor({
       <div className="settings-group-body">
         <div className="lore-context-heading settings-row settings-row-toggle">
           <div className="settings-row-copy">
-            <strong>{'조회 로어를 다음 생성에도 유지'}</strong>
+            <SettingLabel name="keepLore" />
           </div>
           <div className="settings-row-control">
             <Switch
@@ -270,7 +271,7 @@ export function LoreContextPolicyEditor({
       <details className="settings-disclosure-panel lore-context-advanced">
         <summary>
           <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
-          <span>{'선별 기준과 용량'}</span>
+          <SettingLabel name="lorePolicy" as="span" />
           <span className="settings-disclosure-summary-meta">
             <span>
               {`유지 ${
@@ -288,7 +289,7 @@ export function LoreContextPolicyEditor({
             <p className="settings-subblock-title">{'컨텍스트 유지 한도'}</p>
             <div className="settings-field-grid cols-3 lore-context-policy-grid">
               {tokenFields().map((field) => (
-                <label key={field.key} className="settings-field-cell">
+                <label key={field.key} data-setting={field.key} className="settings-field-cell">
                   <span className="settings-field-label">
                     <span>{field.label}</span>
                     <small>{field.unit}</small>
@@ -309,7 +310,7 @@ export function LoreContextPolicyEditor({
             <div className="settings-field-grid cols-3 lore-context-policy-grid">
               <label className="settings-field-cell">
                 <span className="settings-field-label">
-                  <span>{'관련성 기준'}</span>
+                  <SettingLabel name="threshold" as="span" />
                   <small>{'0~1'}</small>
                 </span>
                 <input
@@ -324,7 +325,7 @@ export function LoreContextPolicyEditor({
               </label>
               <label className="settings-field-cell">
                 <span className="settings-field-label">
-                  <span>{'선택 로어 토큰 한도'}</span>
+                  <SettingLabel name="selectedTokens" as="span" />
                   <small>{'추정 토큰'}</small>
                 </span>
                 <input
@@ -338,7 +339,7 @@ export function LoreContextPolicyEditor({
               </label>
               <label className="settings-field-cell">
                 <span className="settings-field-label">
-                  <span>{'판단 입력 토큰 한도'}</span>
+                  <SettingLabel name="inputTokens" as="span" />
                   <small>{'추정 토큰'}</small>
                 </span>
                 <input

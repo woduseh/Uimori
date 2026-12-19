@@ -1,3 +1,4 @@
+import { settingFields } from './setting-fields.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { UiError } from '../../lib/ui-error.js';
 
@@ -169,8 +170,8 @@ export function PushSettings() {
     <section className="settings-service push-settings" aria-label={'작업 완료 알림'}>
       <div className="settings-service-row">
         <div className="settings-service-copy">
-          <h4>
-            <label htmlFor={`${id}-enabled`}>{'작업 완료 알림'}</label>
+          <h4 data-setting="push">
+            <label htmlFor={`${id}-enabled`}>{settingFields.push[0]}</label>
           </h4>
         </div>
         {available && (

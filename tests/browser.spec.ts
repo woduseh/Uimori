@@ -1192,6 +1192,127 @@ test('story guide panel previews briefs, supports 8000-char cards, extracts card
   }
 });
 
+test('settings item search opens a specific row, preserves drafts and respects Korean composition', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await newChat(page, '설정 탐색');
+  await navigationAction(page, '설정');
+  const app = page.getByRole('dialog', { name: '설정', exact: true });
+  const search = app.getByRole('combobox', { name: '설정 검색', exact: true });
+  await search.fill('삽화');
+  await expect(
+    app.getByRole('listbox', { name: '설정 검색 결과' }).getByRole('option', { selected: true })
+  ).toHaveText('삽화');
+  await search.press('ArrowDown');
+  await expect(
+    app.getByRole('listbox', { name: '설정 검색 결과' }).getByRole('option').nth(1)
+  ).toHaveAttribute('aria-selected', 'true');
+  await search.press('ArrowUp');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await search.fill('스트리밍');
+  await search.dispatchEvent('compositionstart');
+  await search.press('Enter');
+  await expect(search).toHaveValue('스트리밍');
+  await search.dispatchEvent('compositionend');
+  await search.press('Enter');
+  await expect(app.locator('.settings-row:focus [data-setting="response"]')).toBeInViewport();
+  await search.fill('번역 참고 범위');
+  await search.press('Enter');
+  await expect(
+    app.locator('details[open] .settings-row:focus [data-setting="translationContext"]')
+  ).toBeInViewport();
+  await app.getByRole('button', { name: '설정 닫기', exact: true }).click();
+  await expect(app).toHaveCount(0);
+
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: '명령 팔레트' });
+  const query = palette.getByRole('combobox');
+  await query.fill('자동 번역');
+  await expect(
+    palette.getByRole('option', { name: /본문 생성 후 자동 번역.*앱 설정/ })
+  ).toHaveCount(1);
+  await expect(
+    palette.getByRole('option', { name: /본문 생성 후 자동 번역.*현재 채팅/ })
+  ).toHaveCount(1);
+  await query.fill('ㅈㄱㄴㅌ');
+  await query.press('Enter');
+  const chat = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+  const note = chat.getByRole('textbox', { name: '작가 노트' });
+  await expect(note).toBeInViewport();
+  await note.fill('보존할 초안');
+  const chatSearch = chat.getByRole('combobox', { name: '설정 검색', exact: true });
+  await chatSearch.fill('로어 유지');
+  await chatSearch.press('Enter');
+  await expect(chat.locator('.settings-row:focus [data-setting="keepLore"]')).toBeInViewport();
+  await chatSearch.fill('자동 번역');
+  await chatSearch.press('Enter');
+  await expect(chat.locator('.settings-row:focus [data-setting="autoTranslate"]')).toBeInViewport();
+  await chatSearch.fill('캐시');
+  await chat.getByRole('option', { name: /프롬프트 프리픽스 캐시/ }).click();
+  await expect(
+    chat.locator('details[open] .settings-row:focus [data-setting="cache"]')
+  ).toBeInViewport();
+  await expect(note).toHaveValue('보존할 초안');
+});
+
+test('settings item search via the palette keeps the target in view while defaults load', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: '설정', exact: true }).first()).toBeVisible();
+  const delayed = responseBarrier();
+  await page.route('**/api/chat-generation-defaults', async (route) => {
+    await delayed.promise;
+    await route.continue();
+  });
+  try {
+    await page.keyboard.press('Control+k');
+    const query = page.getByRole('dialog', { name: '명령 팔레트' }).getByRole('combobox');
+    await query.fill('글씨 크기');
+    await query.press('Enter');
+    const app = page.getByRole('dialog', { name: '설정', exact: true });
+    const row = app.locator('.settings-row:focus [data-setting="fontSize"]');
+    await expect(row).toBeInViewport();
+    delayed.resolve();
+    await expect(app.getByLabel('자동 제목 언어')).toBeVisible();
+    await expect(row).toBeInViewport();
+    const search = app.getByRole('combobox', { name: '설정 검색', exact: true });
+    await search.fill('단축키 변경');
+    await search.press('Enter');
+    await expect(app.getByRole('region', { name: '일반 / 단축키 변경' })).toBeVisible();
+    await search.fill('프로바이더 추가');
+    await search.press('Enter');
+    await expect(
+      app.getByRole('region', { name: /프로바이더와 모델 \/ 프로바이더 추가/ })
+    ).toBeVisible();
+  } finally {
+    delayed.resolve();
+  }
+});
+
+test('settings item search on mobile reveals a collapsed desktop control and a parent for disabled fields', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await page.goto('/');
+  await navigationAction(page, '설정');
+  const app = page.getByRole('dialog', { name: '설정', exact: true });
+  const open = app.getByRole('button', { name: '설정 검색', exact: true });
+  const search = app.getByRole('combobox', { name: '설정 검색', exact: true });
+  await open.click();
+  await search.fill('사이드바 폭');
+  await app.getByRole('option', { name: /사이드바 폭/ }).click();
+  await expect(app.locator('details[open] [data-setting="sidebar"]')).toBeInViewport();
+  await open.click();
+  await search.fill('이야기 UI 스타일');
+  await search.press('Enter');
+  await expect(app.locator('.settings-row:focus [data-setting="storyUi"]')).toBeInViewport();
+  await expect(app.locator('[data-setting="storyStyle"]')).toHaveCount(0);
+});
+
 test('new chat defaults persist titleLanguage and render cleanly across desktop and mobile themes', async ({
   page,
   request,

@@ -1,7 +1,6 @@
 import {
   Fragment,
   type ReactNode,
-  useCallback,
   useContext,
   useEffect,
   useId,
@@ -29,11 +28,15 @@ import type { BotThemeTarget } from '../workspace/workspace-nav-reducer.js';
 import { SessionRequiredContext } from '../workspace/SessionGate.js';
 import { backFromSettingsDetail, openSettingsDetail } from './SettingsDetail.js';
 import { SettingsPageHeader } from './SettingsPageHeader.js';
+import { SettingsSearch } from './SettingsSearch.js';
+import { hasSettingsSearch } from './settings-search.js';
+import { useSettingTarget, settingDetail } from './useSettingTarget.js';
 import {
-  matchesSettingsSearch as matchesSearch,
-  settingsSearchText as searchText,
-} from './SettingsSearch.js';
-import { getSettingsCategories, SETTINGS_GROUP_LABELS } from './settings-categories.js';
+  getSettingsCategories,
+  settingsEntries,
+  SETTINGS_GROUP_LABELS,
+  type SettingTarget,
+} from './settings-categories.js';
 import { readSettingsLocation, rememberSettingsLocation } from './settings-location.js';
 import {
   AboutSettingsTab,
@@ -96,6 +99,7 @@ const wideSettingsSections = new Set([
 
 export function AppSettingsPanel({
   initialTab,
+  initialTarget,
   themeTarget,
   state,
   theme,
@@ -110,6 +114,7 @@ export function AppSettingsPanel({
   onOpenGuide,
 }: {
   initialTab?: string;
+  initialTarget?: SettingTarget;
   themeTarget?: BotThemeTarget;
   state: StoryState;
   theme: 'system' | 'dark' | 'light';
@@ -150,15 +155,10 @@ export function AppSettingsPanel({
     setDetail(true);
     setVisited((previous) => (previous.includes('themes') ? previous : [...previous, 'themes']));
   }, [themeTarget]);
-  const [providerDetail, setProviderDetail] = useState<ProviderDetailRequest | null>(null);
-  const [shortcutDetail, setShortcutDetail] = useState(false);
-  const [pendingAnchor, setPendingAnchor] = useState<{
-    key: string;
-    anchor: string;
-    token: number;
-  } | null>(null);
-  const anchorCounter = useRef(0);
-  const clearPendingAnchor = useCallback(() => setPendingAnchor(null), []);
+  const [providerDetail, setProviderDetail] = useState<ProviderDetailRequest | null>(
+    initialTarget === 'providers' ? { kind: 'providers' } : null
+  );
+  const [shortcutDetail, setShortcutDetail] = useState(initialTarget === 'editShortcuts');
   const [search, setSearch] = useState('');
   const compact = useCompactLayout();
   const [detail, setDetail] = useState(true);
@@ -213,30 +213,7 @@ export function AppSettingsPanel({
   const lastFocused = useRef<HTMLElement | null>(null);
   const wasCompact = useRef(compact);
   const id = useId();
-  const query = searchText(search).replace(/[/\u00b7-]/g, '');
-  const results: {
-    key: string;
-    label: string;
-    section: string;
-    anchor?: string;
-    detail?: 'providers' | 'shortcuts';
-  }[] = query
-    ? settingsCategories.flatMap((category) => {
-        if (matchesSearch(`${category.label} ${category.terms ?? ''}`, search))
-          return [{ key: category.key, label: category.label, section: '' }];
-        return (category.destinations ?? [])
-          .filter((destination) =>
-            matchesSearch(`${category.label} ${destination.label} ${destination.terms}`, search)
-          )
-          .map((destination) => ({
-            key: category.key,
-            label: destination.label,
-            section: category.label,
-            anchor: destination.anchor,
-            detail: destination.detail,
-          }));
-      })
-    : [];
+  const revealSetting = useSettingTarget(root, initialTarget);
   const showingDetail = !compact || detail;
   useEffect(() => {
     rememberSettingsLocation(storageKeys.appSettingsSection, active);
@@ -306,26 +283,23 @@ export function AppSettingsPanel({
       end: input?.selectionEnd ?? null,
     });
   }
-  function select(key: string, target?: string) {
-    const moveFocusToPanel = !detail || !!target;
+  function select(key: string, fromSearch = false, target?: SettingTarget) {
+    const moveFocusToPanel = !detail || fromSearch;
     rememberPosition();
-    setShortcutDetail(false);
+    setShortcutDetail(target === 'editShortcuts');
+    if (target === 'providers') setProviderDetail({ kind: 'providers' });
+    revealSetting(target);
     setActive(key);
     setDetail(true);
     setVisited((previous) => (previous.includes(key) ? previous : [...previous, key]));
-    if (target && target !== 'panel') {
-      anchorCounter.current += 1;
-      setPendingAnchor({ key, anchor: target, token: anchorCounter.current });
-    } else {
-      setPendingAnchor(null);
-    }
-    if (compact || target)
+    if (target) return;
+    if (compact || fromSearch)
       requestAnimationFrame(() => {
-        const destination = document.getElementById(`${id}-${key}-${target ?? 'panel'}`);
+        const destination = document.getElementById(id + '-' + key + '-panel');
         const position = positions.current.get(key);
-        if (destination && !target) destination.scrollTop = position?.scroll ?? 0;
+        if (destination) destination.scrollTop = fromSearch ? 0 : (position?.scroll ?? 0);
         if (moveFocusToPanel) {
-          if (!target && position?.element?.isConnected && position.element.checkVisibility()) {
+          if (!fromSearch && position?.element?.isConnected && position.element.checkVisibility()) {
             position.element.focus({ preventScroll: true });
             if (
               position.start !== null &&
@@ -336,7 +310,6 @@ export function AppSettingsPanel({
               position.element.setSelectionRange(position.start, position.end);
           } else destination?.focus({ preventScroll: true });
         }
-        if (target && target !== 'panel') destination?.scrollIntoView({ block: 'start' });
       });
   }
   return (
@@ -415,21 +388,17 @@ export function AppSettingsPanel({
           role="navigation"
           aria-label={'설정 탐색'}
         >
-          <div className="settings-search-field">
-            <SearchIcon size={16} aria-hidden="true" />
-            <input
-              ref={searchInput}
-              type="search"
-              className="settings-search"
-              aria-label={'설정 검색'}
-              placeholder={'설정 검색'}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
+          <SettingsSearch
+            value={search}
+            onChange={setSearch}
+            inputRef={searchInput}
+            items={settingsEntries(settingsCategories)}
+            onPreview={({ key, target }) => preloadSettingsTab(key, settingDetail(target))}
+            onSelect={({ key, target }) => select(key, true, target)}
+          />
           <div
             className="settings-navigation-list"
-            hidden={!!query}
+            hidden={hasSettingsSearch(search)}
             role={compact ? undefined : 'tablist'}
             aria-label={compact ? undefined : '설정 항목'}
             aria-orientation={compact ? undefined : 'vertical'}
@@ -485,33 +454,6 @@ export function AppSettingsPanel({
               </Fragment>
             ))}
           </div>
-          {query && (
-            <div className="settings-search-results" aria-label={'설정 검색 결과'}>
-              {results.length ? (
-                results.map(({ key, label, section, anchor, detail }) => (
-                  <button
-                    type="button"
-                    key={`${key}-${label}`}
-                    onMouseEnter={() => preloadSettingsTab(key, detail)}
-                    onFocus={() => preloadSettingsTab(key, detail)}
-                    onClick={() => {
-                      if (detail === 'providers') setProviderDetail({ kind: detail });
-                      select(key, detail ? undefined : (anchor ?? 'panel'));
-                      if (detail === 'shortcuts') setShortcutDetail(true);
-                      setSearch('');
-                    }}
-                  >
-                    <span>{label}</span>
-                    {section && <small>{section}</small>}
-                  </button>
-                ))
-              ) : (
-                <p className="muted" role="status">
-                  {'검색 결과가 없어요.'}
-                </p>
-              )}
-            </div>
-          )}
         </div>
         <div className="settings-pages" hidden={!showingDetail}>
           {settingsCategories.map(({ key, label }) => {
@@ -553,7 +495,6 @@ export function AppSettingsPanel({
                     )}
                     {key === 'general' && (
                       <GeneralSettingsTab
-                        id={id}
                         compact={compact}
                         sessionRequired={sessionRequired}
                         shortcutDetail={shortcutDetail}
@@ -567,12 +508,6 @@ export function AppSettingsPanel({
                         setSidebarWidth={setSidebarWidth}
                         readingSettings={readingSettings}
                         onError={state.setError}
-                        pendingAnchor={
-                          pendingAnchor?.key === 'general'
-                            ? { anchor: pendingAnchor.anchor, token: pendingAnchor.token }
-                            : null
-                        }
-                        onAnchorHandled={clearPendingAnchor}
                       />
                     )}
                     {key === 'usage' && (

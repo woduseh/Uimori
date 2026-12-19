@@ -1,77 +1,117 @@
-import type { Ref } from 'react';
+import { useId, useRef, useState, type Ref } from 'react';
 import { SearchIcon } from '../../ui/ui-icons.js';
+import { searchSettings, hasSettingsSearch } from './settings-search.js';
+import type { SettingsEntry } from './settings-categories.js';
 
-export function settingsSearchText(value: string) {
-  return value.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, '');
-}
-
-export function matchesSettingsSearch(value: string, query: string) {
-  const text = settingsSearchText(value);
-  return query
-    .trim()
-    .split(/[\s/\u00b7-]+/)
-    .filter(Boolean)
-    .every((term) => text.includes(settingsSearchText(term)));
-}
-
-export function hasSettingsSearch(value: string) {
-  return settingsSearchText(value).replace(/[/\u00b7-]/g, '').length > 0;
-}
-
-export function SettingsSearch({
+export function SettingsSearch<Key extends string>({
   value,
   onChange,
   inputRef,
   items,
   onSelect,
-  className,
+  onPreview,
 }: {
   value: string;
   onChange: (value: string) => void;
-  inputRef?: Ref<HTMLInputElement>;
-  items: readonly { id: string; label: string; terms?: string }[];
-  onSelect: (id: string) => void;
-  className?: string;
+  inputRef: Ref<HTMLInputElement>;
+  items: readonly SettingsEntry<Key>[];
+  onSelect: (item: SettingsEntry<Key>) => void;
+  onPreview?: (item: SettingsEntry<Key>) => void;
 }) {
-  const results = items.filter((item) =>
-    matchesSettingsSearch(`${item.label} ${item.terms ?? ''}`, value)
-  );
+  const listId = useId();
+  const [index, setIndex] = useState(0);
+  const composing = useRef(false);
+  const results = searchSettings(items, value);
+  const searching = hasSettingsSearch(value);
+  const active = Math.min(index, results.length - 1);
+  const optionId = (i: number) => listId + '-' + i;
+  function change(next: string) {
+    setIndex(0);
+    onChange(next);
+  }
+  function choose(item: SettingsEntry<Key>) {
+    onSelect(item);
+    change('');
+  }
   return (
-    <div className={className}>
+    <>
       <div className="settings-search-field">
         <SearchIcon size={16} aria-hidden="true" />
         <input
           ref={inputRef}
           type="search"
           className="settings-search"
-          aria-label={'설정 검색'}
-          placeholder={'설정 검색'}
+          role="combobox"
+          aria-label="설정 검색"
+          placeholder="설정 검색"
+          aria-expanded={searching}
+          aria-autocomplete="list"
+          aria-controls={searching ? listId : undefined}
+          aria-activedescendant={active >= 0 ? optionId(active) : undefined}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => change(event.target.value)}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
+            if (event.key === 'Escape' && value) {
+              event.preventDefault();
+              event.stopPropagation();
+              change('');
+              return;
+            }
+            if (!results.length) return;
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              choose(results[active]);
+            } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+              event.preventDefault();
+              const next =
+                (active + (event.key === 'ArrowUp' ? -1 : 1) + results.length) % results.length;
+              setIndex(next);
+              onPreview?.(results[next]);
+              document.getElementById(optionId(next))?.scrollIntoView({ block: 'nearest' });
+            }
+          }}
         />
       </div>
-      {hasSettingsSearch(value) && (
-        <div className="settings-search-results" aria-label={'설정 검색 결과'}>
-          {results.length ? (
-            results.map((item) => (
+      {searching && (
+        <>
+          <div
+            key={value}
+            id={listId}
+            className="settings-search-results"
+            role="listbox"
+            aria-label="설정 검색 결과"
+          >
+            {results.map((item, i) => (
               <button
                 type="button"
-                key={item.id}
-                onClick={() => {
-                  onSelect(item.id);
-                  onChange('');
-                }}
+                role="option"
+                id={optionId(i)}
+                key={item.key + '-' + item.label}
+                aria-selected={i === active}
+                tabIndex={-1}
+                onMouseEnter={() => onPreview?.(item)}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(item)}
               >
                 <span>{item.label}</span>
+                {item.path && <small>{item.path}</small>}
               </button>
-            ))
-          ) : (
+            ))}
+          </div>
+          {!results.length && (
             <p className="muted" role="status">
               {'검색 결과가 없어요.'}
             </p>
           )}
-        </div>
+        </>
       )}
-    </div>
+    </>
   );
 }

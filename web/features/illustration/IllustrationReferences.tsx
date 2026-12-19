@@ -1,3 +1,4 @@
+import { SettingLabel } from '../settings/setting-fields.js';
 import { illustrationEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
@@ -218,7 +219,7 @@ export function IllustrationReferencesEditor({
   if (!loaded)
     return (
       <section className="illustration-references" aria-label={'삽화 참고'}>
-        <h4>{'삽화 참고'}</h4>
+        <SettingLabel name="imageRef" as="h4" />
         <LoadingState
           presentation="placeholder"
           loading={!loadError}
@@ -371,7 +372,7 @@ export function IllustrationReferencesEditor({
       aria-label={'삽화 참고'}
       data-testid="illustration-references"
     >
-      <h4>{'삽화 참고'}</h4>
+      <SettingLabel name="imageRef" as="h4" />
       {loadError && (
         <NoticeBanner
           tone="error"
