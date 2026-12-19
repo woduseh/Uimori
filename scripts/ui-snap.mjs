@@ -5,9 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
-import { build } from './build-runner.mjs';
+import { ensureFreshBuild } from './build-runner.mjs';
 import {
-  assertBuild,
   browserPath,
   json,
   killOwned,
@@ -359,24 +358,6 @@ async function inspectPageLayout(page) {
       brokenImages,
     };
   });
-}
-
-async function ensureFreshBuild(autoBuild) {
-  try {
-    return await assertBuild();
-  } catch (error) {
-    if (!autoBuild) throw error;
-    const result = await build({ progress: () => {} });
-    if (result.status !== 'PASS') {
-      const stepErrors = (result.steps ?? [])
-        .filter((step) => step.error)
-        .map((step) => `${step.name}: ${step.error}`);
-      throw new Error(
-        `Auto-build failed: ${[...(result.failures ?? []), ...stepErrors].join('; ')}`
-      );
-    }
-    return assertBuild();
-  }
 }
 
 async function pruneDefaultSnaps(baseDir, keepCount = DEFAULT_SNAP_RETENTION) {

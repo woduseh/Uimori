@@ -1236,6 +1236,7 @@ test('settings item search opens a specific row, preserves drafts and respects K
   await expect(
     palette.getByRole('option', { name: /본문 생성 후 자동 번역.*현재 채팅/ })
   ).toHaveCount(1);
+  if (visualReview) await page.screenshot({ path: test.info().outputPath('settings-palette.png') });
   await query.fill('ㅈㄱㄴㅌ');
   await query.press('Enter');
   const chat = page.getByRole('dialog', { name: '채팅 설정', exact: true });
@@ -1311,6 +1312,8 @@ test('settings item search on mobile reveals a collapsed desktop control and a p
   await search.fill('사이드바 폭');
   await app.getByRole('option', { name: /사이드바 폭/ }).click();
   await expect(app.locator('details[open] [data-setting="sidebar"]')).toBeInViewport();
+  if (visualReview)
+    await page.screenshot({ path: test.info().outputPath('settings-target-mobile.png') });
   await open.click();
   await search.fill('이야기 UI 스타일');
   await search.press('Enter');
@@ -1334,11 +1337,15 @@ test('app settings separate reading and generation and keep search targets in th
   await dialog.getByRole('tab', { name: '일반', exact: true }).press('ArrowDown');
   const reading = dialog.getByRole('tabpanel', { name: '읽기 설정', exact: true });
   await expect(reading.getByLabel('본문 크기', { exact: true })).toBeInViewport();
+  if (visualReview)
+    await page.screenshot({ path: test.info().outputPath('settings-reading-desktop.png') });
   const search = dialog.getByRole('combobox', { name: '설정 검색' });
   await search.fill('자동 제목 언어');
   await expect(
     dialog.getByRole('listbox', { name: '설정 검색 결과' }).getByRole('option', { selected: true })
   ).toContainText('생성 기본값 › 생성과 표시');
+  if (visualReview)
+    await page.screenshot({ path: test.info().outputPath('settings-results-desktop.png') });
   await search.press('Enter');
   const generation = dialog.getByRole('tabpanel', { name: '생성 기본값', exact: true });
   await expect(
@@ -1357,6 +1364,8 @@ test('app settings separate reading and generation and keep search targets in th
   await expect(reading.getByLabel('본문 크기', { exact: true })).toBeInViewport();
   await selectSettingsSection(page, '생성 기본값');
   await expect(generation.getByLabel('자동 제목 언어', { exact: true })).toBeVisible();
+  if (visualReview)
+    await page.screenshot({ path: test.info().outputPath('settings-generation-mobile.png') });
 });
 
 test('new chat defaults persist titleLanguage and render cleanly across desktop and mobile themes', async ({

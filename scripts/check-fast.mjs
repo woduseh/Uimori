@@ -1,8 +1,10 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { changedFiles, checkTargets } from './change-set.mjs';
+import { browserSpecs, readFeatureMap } from './feature-map.mjs';
 import path from 'node:path';
 import {
   startChecks,
+  testSummary,
   failWithReport,
   formatBreakdown,
   resolveToolCommand,
@@ -19,40 +21,6 @@ async function isBuildFresh() {
   } catch {
     return false;
   }
-}
-
-function changedCodeFiles() {
-  const gitDiff = (args) => {
-    try {
-      return execFileSync('git', args, {
-        cwd: root,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      })
-        .split(/\r?\n/u)
-        .map((line) => line.trim())
-        .filter(Boolean);
-    } catch {
-      return [];
-    }
-  };
-  const untracked = gitDiff(['ls-files', '--others', '--exclude-standard']);
-  let files = [
-    ...new Set([...gitDiff(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD']), ...untracked]),
-  ];
-  if (!files.length) {
-    const branch = gitDiff(['rev-parse', '--abbrev-ref', 'HEAD'])[0];
-    if (branch && branch !== 'main') {
-      files = gitDiff(['diff', '--name-only', '--diff-filter=ACMR', 'origin/main...HEAD']);
-    }
-  }
-  return files.filter(
-    (file) =>
-      /^(?:core|server|web|packages|scripts|tests)\//u.test(file) &&
-      /\.(?:[cm]?[jt]sx?)$/u.test(file) &&
-      !/\.spec\.ts$/u.test(file) &&
-      existsSync(path.join(root, file))
-  );
 }
 
 function warnOversizedFiles(files) {
@@ -74,7 +42,16 @@ function warnOversizedFiles(files) {
 }
 
 const { env, totalStarted, results, steps } = await startChecks('check:fast');
-const changed = changedCodeFiles();
+const { base, files } = changedFiles();
+const { inputs: changed, browser } = checkTargets(files);
+console.log(`[check:fast] ${files.length} changed vs ${base} · browser tests not run`);
+if (browser.length) {
+  const { browserHints } = await import('./focus.mjs');
+  const specs = browserSpecs(readFeatureMap());
+  for (const file of browser) {
+    for (const hint of browserHints(file, specs.get(file), { base })) console.log('  ' + hint);
+  }
+}
 warnOversizedFiles(changed);
 
 let skippedBuiltProcessTest = false;
@@ -109,4 +86,10 @@ if (skippedBuiltProcessTest) {
     `[check:fast] skipped ${BUILT_PROCESS_TEST} (dist is stale; run npm run quality:full before shipping)`
   );
 }
-console.log(`check:fast PASS in ${(totalMs / 1000).toFixed(2)}s (${formatBreakdown(results)})`);
+const vitest = results.find((result) => result.label.startsWith('vitest-related'));
+const summary = vitest
+  ? testSummary(vitest.stdout) || 'Vitest summary unavailable'
+  : 'no Vitest inputs';
+console.log(
+  `check:fast PASS in ${(totalMs / 1000).toFixed(2)}s (${formatBreakdown(results)}) — ${summary}`
+);

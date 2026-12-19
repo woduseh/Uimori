@@ -1,4 +1,5 @@
 import { retainArtifacts } from './artifact-retention.mjs';
+import { ensureFreshBuild } from './build-runner.mjs';
 import { assertBrowserRuntime } from './browser-runtime.mjs';
 import { requiredNode, supportedNode } from './node-runtime.mjs';
 
@@ -9,12 +10,14 @@ function parseShard(value) {
   return { index: +match[1], total: +match[2] };
 }
 
-function browserCases(report) {
+function browserCases(report, targets = []) {
+  const collected = [];
   const cases = [];
   function visit(suite, parents = []) {
     const titles = [...parents, suite.title ?? ''];
     for (const spec of suite.specs ?? [])
       for (const test of spec.tests ?? []) {
+        if (targets.length) collected.push({ location: browserLocation(spec, suite) });
         cases.push(
           JSON.stringify([
             String(spec.file ?? suite.file ?? '').replaceAll('\\', '/'),
@@ -29,6 +32,7 @@ function browserCases(report) {
     for (const child of suite.suites ?? []) visit(child, titles);
   }
   for (const suite of report.suites ?? []) visit(suite);
+  if (targets.length) requireTargets(targets, collected);
   return cases;
 }
 import path from 'node:path';
@@ -46,10 +50,10 @@ import {
   json,
   createOwnership,
   localVerificationEnv,
-  assertBuild,
   browserPath,
   startServer,
   command,
+  browserLocation,
   readBrowserReport,
   requireCommand,
   killOwned,
@@ -103,11 +107,19 @@ export async function waitForBrowserTurn({
   }
 }
 
+// Playwright can exit successfully when only some requested locations match.
+export function requireTargets(targets, tests) {
+  const locations = new Set(tests.flatMap(({ location }) => [location, location.split(':')[0]]));
+  const missing = targets.filter((target) => !locations.has(target));
+  if (missing.length) throw new Error(`No matching test for ${missing.join(', ')}`);
+}
+
 export async function runBrowserVerification({
   name,
   prefix = name,
   scope,
   files = [],
+  explicitTargets = false,
   grep,
   providerFixture = false,
   privateMaterials = false,
@@ -126,10 +138,12 @@ export async function runBrowserVerification({
     files.length === 0
       ? 1
       : requestedWorkers === undefined
-        ? defaultBrowserWorkers()
+        ? explicitTargets && files.every((file) => file.includes(':'))
+          ? Math.min(files.length, defaultBrowserWorkers())
+          : defaultBrowserWorkers()
         : parseBrowserWorkers(requestedWorkers);
-  const focused = options.grep !== undefined;
-  if (focused) {
+  const focused = explicitTargets || options.grep !== undefined;
+  if (options.grep !== undefined) {
     new RegExp(options.grep);
     grep = grep ? `(?=[\\s\\S]*(?:${grep}))(?=[\\s\\S]*(?:${options.grep}))` : options.grep;
   }
@@ -197,7 +211,7 @@ export async function runBrowserVerification({
     }
     endBrowserTurn = await waitForBrowserTurn({ cancelled: () => cancelled });
     summary.turnStartedAt = new Date().toISOString();
-    const identity = await assertBuild();
+    const identity = await ensureFreshBuild(explicitTargets);
     summary.environment.browserRuntime = await assertBrowserRuntime({ executablePath: browser });
     summary.identity = identity;
     const temp = path.join(runtime, 'temp');
@@ -261,7 +275,8 @@ export async function runBrowserVerification({
         )
       );
       summary.selection.allTests = browserCases(
-        JSON.parse(await readFile(inventory, 'utf8'))
+        JSON.parse(await readFile(inventory, 'utf8')),
+        explicitTargets ? files : []
       ).sort();
       if (!summary.selection.allTests.length) throw new Error('Empty full browser collection');
     }
@@ -294,6 +309,8 @@ export async function runBrowserVerification({
       failures.push(error.message);
     }
     requireCommand(result);
+    if (explicitTargets && !options.shard && summary.report.tests)
+      requireTargets(files, summary.report.tests);
     if (options.shard)
       summary.testCases = browserCases(JSON.parse(await readFile(reporter, 'utf8'))).sort();
     if (failures.length) throw new Error('Required browser evidence is not PASS');
@@ -410,7 +427,19 @@ export async function runBrowserVerification({
         runId,
         ...(cleaned ? { cleaned: true } : { evidence: path.join(directory, 'summary.json') }),
         ...(summary.visualLatestDir ? { visualLatestDir: summary.visualLatestDir } : {}),
+        ...(visualReview ? { screenshots: summary.screenshots?.length ?? 0 } : {}),
         tests: summary.report?.passed ?? null,
+        ...(summary.report?.failed && !privateMaterials
+          ? {
+              rerun: [
+                ...new Set(
+                  summary.report.tests
+                    .filter((test) => test.status !== 'passed')
+                    .map((test) => `npm run verify -- ${test.location}`)
+                ),
+              ],
+            }
+          : {}),
         reportComplete: Array.isArray(summary.report?.tests),
         failures,
       })

@@ -1,7 +1,7 @@
 import path from 'node:path';
-import { stripVTControlCharacters } from 'node:util';
 import {
   startChecks,
+  testSummary,
   failWithReport,
   formatBreakdown,
   resolveToolCommand,
@@ -27,11 +27,7 @@ if (testStep.exitCode !== 0) {
   failWithReport('quality:full', [testStep], results, totalMs);
 }
 
-const summaryLine = stripVTControlCharacters(testStep.stdout)
-  .split(/\r?\n/u)
-  .filter((line) => /^\s*(?:Test Files|Tests)\s+/u.test(line))
-  .map((line) => line.trim())
-  .join(' | ');
+const summaryLine = testSummary(testStep.stdout);
 
 console.log(
   `quality:full PASS in ${(totalMs / 1000).toFixed(2)}s (${formatBreakdown(results)})${summaryLine ? ` — ${summaryLine}` : ''}`
