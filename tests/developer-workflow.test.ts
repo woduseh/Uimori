@@ -6,7 +6,8 @@ import { requireTargets } from '../scripts/browser-verification.mjs';
 import { changedFiles, checkTargets, git } from '../scripts/change-set.mjs';
 import { testSummary } from '../scripts/check-runner.mjs';
 import { readFeatureMap } from '../scripts/feature-map.mjs';
-import { focus, matchingCases } from '../scripts/focus.mjs';
+import { focus } from '../scripts/focus.mjs';
+import { browserHints, matchingCases, resolveTargets } from '../scripts/browser-targets.mjs';
 import { killOwned, spawnVerificationServer } from '../scripts/lib.mjs';
 import { planVerification } from '../scripts/verify.mjs';
 
@@ -55,7 +56,9 @@ test('focus uses current files, labels historical hints, and keeps changed case 
     run('add', spec);
     commit('rename label');
     expect(changedFiles(cwd)).toEqual({ base: 'origin/main...HEAD', files: [spec] });
-    expect(focus([], cwd)).toContain('npm run verify -- tests/browser.spec.ts:2 --visual');
+    expect(focus([], cwd)).toMatch(
+      /npm run verify -- tests\/browser\.spec\.ts:2@[0-9a-f]{12} --visual/u
+    );
     write('web/새 파일.ts', 'export const local = "읽기 항목";');
     rmSync(join(cwd, 'tests/old.test.ts'));
     write(spec, '\n' + source.replace('설정 항목', '읽기 항목'));
@@ -66,21 +69,118 @@ test('focus uses current files, labels historical hints, and keeps changed case 
     expect(report).not.toContain('old.test.ts');
     const label = focus(['읽기 항목'], cwd);
     expect(label).toContain('새 파일.ts:1');
-    expect(label).toContain('npm run verify -- tests/browser.spec.ts:3 --visual');
+    expect(label).toMatch(/npm run verify -- tests\/browser\.spec\.ts:3@[0-9a-f]{12} --visual/u);
+    expect(focus(['읽기 항목', '--in', 'web'], cwd)).not.toContain('npm run verify');
+    expect(focus(['--in', '.\\web\\', '읽기 항목'], cwd)).toContain('새 파일.ts');
+    expect(() => focus(['--in', 'web/../docs'], cwd)).toThrow();
+    write('web/A.ts', 'export const data = "Sample.Name";');
+    write('web/Z.ts', 'export const data = "sample.name";');
+    const ranked = focus(['sample.name'], cwd);
+    expect(ranked.indexOf('web/Z.ts')).toBeGreaterThan(0);
+    expect(ranked.indexOf('web/Z.ts')).toBeLessThan(ranked.indexOf('web/A.ts'));
+    write('package.json', JSON.stringify({ imports: { '#base': './web/constant.js' } }));
+    write('web/constant.ts', 'export const base = 1;');
+    write('web/Panel.ts', "import {base} from '#base'; export const Panel = base;");
+    write(
+      'web/Widget.tsx',
+      'import {Panel} from \'./Panel.js\'; export const Widget = <b className="widget-pane">{Panel}</b>;'
+    );
+    write('web/parent.ts', 'export {Widget} from "./Widget.js";');
+    write('web/consumer.ts', 'export const load = () => import("./Widget.js");');
+    write('web/other.ts', '// import "./Widget.js"');
+    write('web/layout.css', '.widget-pane {display:block}');
+    expect(focus(['widget-pane', '--in', 'web'], cwd)).not.toContain('web/parent.ts');
+    const impact = focus(['Widget.tsx', '--impact'], cwd);
+    expect(impact).toContain('web/parent.ts → Widget.tsx');
+    expect(impact).toContain('web/consumer.ts → Widget.tsx');
+    expect(impact).toContain('web/Panel.ts ← Widget.tsx');
+    expect(impact).toContain('web/layout.css  .widget-pane');
+    expect(impact).not.toContain('web/other.ts');
+    expect(focus(['Panel.ts', '--impact'], cwd)).toContain('web/constant.ts ← Panel.ts');
     expect(focus(['[not.*a regex]'], cwd)).toContain('대상 파일 없음');
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
 
-test('only suggests individual cases for edits wholly inside a test', () => {
-  const selected = (patch: string) => matchingCases(source, spec, [], patch).map((c) => c.line);
-  expect(selected('@@ -3 +3 @@\n@@ -4 +4 @@')).toEqual([2]);
-  expect(selected('@@ -3 +3 @@\n@@ -6 +6 @@')).toEqual([2, 6]);
-  expect(selected('@@ -1 +1 @@\n@@ -4 +4 @@')).toEqual([]);
-  expect(selected('@@ -3 +2,0 @@')).toEqual([]);
-  expect(selected('@@ -4 +4,3 @@')).toEqual([]);
-  expect(matchingCases(source + '(', spec, ['first'])).toEqual([]);
+test('compares full declarations across insertions, blank lines and body-only deletions', () => {
+  const inserted = ['test("added", () => {});', '', 'test("another", () => {});', ''].join('\n');
+  const selected = (after: string) => matchingCases(after, spec, [], source).map((c) => c.title);
+  const multiple = source.replace('test("second"', inserted + 'test("second"');
+  expect(selected(multiple)).toEqual(['added', 'another']);
+  expect(selected(multiple.replace('  await show("설정 항목");\n', ''))).toEqual([
+    'first',
+    'added',
+    'another',
+  ]);
+  expect(selected(multiple.replace('"공통"', '"공통 변경"'))).toEqual([]);
+  expect(selected(multiple.replace('"first"', '"renamed"'))).toEqual([]);
+  expect(selected(multiple.replace('test("second", () => {});', ''))).toEqual([]);
+  expect(selected(multiple.replace('"another"', '"added"'))).toEqual([]);
+  expect(selected(multiple + '(')).toEqual([]);
+  expect(selected('test.beforeEach(() => {});\n' + multiple)).toEqual([]);
+  const reordered = multiple
+    .replace('test("second", () => {});', '')
+    .replace('test("first"', 'test("second", () => {});\ntest("first"');
+  expect(selected(reordered)).toEqual([]);
+});
+
+test('batch compatible selectors and refuse a stale title even when its old line still runs', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'uimori-titles-'));
+  try {
+    mkdirSync(join(cwd, 'tests'));
+    const other = 'tests/alt-browser.spec.ts';
+    const entry = new Map([
+      [spec, { file: spec }],
+      [other, { file: other }],
+      ['private', { launch: { privateMaterials: true } }],
+      ['https', { launch: { runner: 'self-host' } }],
+    ]);
+    writeFileSync(join(cwd, spec), source);
+    writeFileSync(join(cwd, other), 'test("third", () => {});');
+    const hints = browserHints([spec, other, 'private', 'https', 'missing'], entry, {
+      terms: ['test('],
+      cwd,
+    });
+    expect(hints.filter((line) => line.startsWith('npm run'))).toHaveLength(2);
+    expect(hints).toContain('npm run verify -- self-host');
+    expect(hints[0]).toMatch(
+      /:2@\w{12} tests\/browser.spec.ts:6@\w{12} tests\/alt-browser.spec.ts:1@\w{12} --visual$/u
+    );
+    const targets = hints[0].split(' ').slice(4, -1);
+    const { files, titles } = resolveTargets(targets, cwd);
+    expect(files).toEqual([spec + ':2', spec + ':6', other + ':1']);
+    expect(() =>
+      requireTargets(
+        files,
+        files.map((location, i) => ({ location, caseTitle: ['first', 'second', 'third'][i] })),
+        titles
+      )
+    ).not.toThrow();
+    expect(() =>
+      requireTargets([files[0]], [{ location: files[0], caseTitle: 'wrong title' }], titles)
+    ).toThrow(/title changed/u);
+    writeFileSync(join(cwd, spec), source.replace('"first"', '"different"'));
+    expect(() => resolveTargets(targets, cwd)).toThrow(/Stale test target/u);
+    expect(resolveTargets([spec + ':2'], cwd).files).toEqual([spec + ':2']);
+    const common = 'x'.repeat(160);
+    writeFileSync(join(cwd, spec), source.replace('"first"', '"' + common + 'A"'));
+    const longTarget = browserHints([spec], entry, { terms: [common], cwd })[0].split(' ')[4];
+    writeFileSync(join(cwd, spec), source.replace('"first"', '"' + common + 'B"'));
+    expect(() => resolveTargets([longTarget], cwd)).toThrow(/Stale test target/u);
+    const param = `test(\`width \${width} in \${locale} mode\`, () => {});`;
+    writeFileSync(join(cwd, spec), param);
+    const selection = resolveTargets(
+      [matchingCases(param, spec, ['width'], undefined)[0].target],
+      cwd
+    );
+    const check = (caseTitle: string) =>
+      requireTargets(selection.files, [{ location: spec + ':1', caseTitle }], selection.titles);
+    expect(() => check('width 800 in ko mode')).not.toThrow();
+    expect(() => check('width 800 other mode')).toThrow(/title changed/u);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test('fast checks include on-disk guards, even on deletion, and disclose zero matching tests', () => {
@@ -116,6 +216,10 @@ test('registered targets preserve fixture and privacy rules, and partial collect
     { name: 'browser-smoke', files: [spec, 'tests/response-stream-browser.spec.ts'] },
   ]);
   expect(plan([proxy]).runs).toMatchObject([{ kind: 'script', name: 'self-host' }]);
+  expect(plan([target + '@123456abcdef']).runs).toMatchObject([
+    { files: [target + '@123456abcdef'] },
+  ]);
+  expect(() => plan([target + '@oops'])).toThrow(/registered/u);
   expect(() => plan([proxy + ':2'])).toThrow(/self-host --grep/u);
   for (const invalid of ['tests/.*', spec + ':0', spec + ':-1', 'chat', privateFile]) {
     expect(() => plan([target, invalid])).toThrow();

@@ -1,4 +1,5 @@
 import { retainArtifacts } from './artifact-retention.mjs';
+import { matchesTitle, resolveTargets } from './browser-targets.mjs';
 import { ensureFreshBuild } from './build-runner.mjs';
 import { assertBrowserRuntime } from './browser-runtime.mjs';
 import { requiredNode, supportedNode } from './node-runtime.mjs';
@@ -10,14 +11,15 @@ function parseShard(value) {
   return { index: +match[1], total: +match[2] };
 }
 
-function browserCases(report, targets = []) {
+function browserCases(report, targets = [], expectedTitles) {
   const collected = [];
   const cases = [];
   function visit(suite, parents = []) {
     const titles = [...parents, suite.title ?? ''];
     for (const spec of suite.specs ?? [])
       for (const test of spec.tests ?? []) {
-        if (targets.length) collected.push({ location: browserLocation(spec, suite) });
+        if (targets.length)
+          collected.push({ location: browserLocation(spec, suite), caseTitle: spec.title });
         cases.push(
           JSON.stringify([
             String(spec.file ?? suite.file ?? '').replaceAll('\\', '/'),
@@ -32,7 +34,7 @@ function browserCases(report, targets = []) {
     for (const child of suite.suites ?? []) visit(child, titles);
   }
   for (const suite of report.suites ?? []) visit(suite);
-  if (targets.length) requireTargets(targets, collected);
+  if (targets.length) requireTargets(targets, collected, expectedTitles);
   return cases;
 }
 import path from 'node:path';
@@ -108,7 +110,12 @@ export async function waitForBrowserTurn({
 }
 
 // Playwright can exit successfully when only some requested locations match.
-export function requireTargets(targets, tests) {
+export function requireTargets(targets, tests, expectedTitles = new Map()) {
+  for (const { location, caseTitle } of tests) {
+    const expected = expectedTitles.get(location);
+    if (expected && !matchesTitle(expected, caseTitle))
+      throw new Error(`Test title changed at ${location}. Run npm run focus again.`);
+  }
   const locations = new Set(tests.flatMap(({ location }) => [location, location.split(':')[0]]));
   const missing = targets.filter((target) => !locations.has(target));
   if (missing.length) throw new Error(`No matching test for ${missing.join(', ')}`);
@@ -118,7 +125,7 @@ export async function runBrowserVerification({
   name,
   prefix = name,
   scope,
-  files = [],
+  files: targets = [],
   explicitTargets = false,
   grep,
   providerFixture = false,
@@ -126,6 +133,7 @@ export async function runBrowserVerification({
   timeout = 600_000,
   limitations = [],
 }) {
+  const { files, titles } = resolveTargets(targets);
   const options = parseOptions(process.argv.slice(2), {
     values: ['grep', 'shard', 'workers', 'repeat-each'],
     flags: ['visual', 'keep-output'],
@@ -276,7 +284,8 @@ export async function runBrowserVerification({
       );
       summary.selection.allTests = browserCases(
         JSON.parse(await readFile(inventory, 'utf8')),
-        explicitTargets ? files : []
+        explicitTargets ? files : [],
+        titles
       ).sort();
       if (!summary.selection.allTests.length) throw new Error('Empty full browser collection');
     }
@@ -309,8 +318,8 @@ export async function runBrowserVerification({
       failures.push(error.message);
     }
     requireCommand(result);
-    if (explicitTargets && !options.shard && summary.report.tests)
-      requireTargets(files, summary.report.tests);
+    if (explicitTargets && summary.report.tests)
+      requireTargets(options.shard ? [] : files, summary.report.tests, titles);
     if (options.shard)
       summary.testCases = browserCases(JSON.parse(await readFile(reporter, 'utf8'))).sort();
     if (failures.length) throw new Error('Required browser evidence is not PASS');
@@ -432,11 +441,14 @@ export async function runBrowserVerification({
         ...(summary.report?.failed && !privateMaterials
           ? {
               rerun: [
-                ...new Set(
-                  summary.report.tests
-                    .filter((test) => test.status !== 'passed')
-                    .map((test) => `npm run verify -- ${test.location}`)
-                ),
+                'npm run verify -- ' +
+                  [
+                    ...new Set(
+                      summary.report.tests
+                        .filter((test) => test.status !== 'passed')
+                        .map((test) => titles.get(test.location)?.target ?? test.location)
+                    ),
+                  ].join(' '),
               ],
             }
           : {}),
