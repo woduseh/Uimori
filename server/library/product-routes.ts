@@ -1,5 +1,4 @@
 import { nativeRisuDraftPreview, nativeRisuPreview } from '../risu/risu-native-preview.js';
-import { nativeRisuCbsFunctionCatalog } from '../risu/risu-native-cbs.js';
 import { HttpError, record, text } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 import { chatDeletionRoutes } from '../chat/chat-deletion.js';
@@ -170,12 +169,6 @@ export function productRoutes(
   );
   registerEndpoint(app, libraryEndpoints.readLibrary, libraryOperations.readLibrary, ({ view }) =>
     product.library(view === 'summary')
-  );
-  registerEndpoint(
-    app,
-    personalWorkspaceEndpoints.readCbsFunctions,
-    personalWorkspaceOperations.readCbsFunctions,
-    () => nativeRisuCbsFunctionCatalog()
   );
   registerEndpoint(
     app,

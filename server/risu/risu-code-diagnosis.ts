@@ -7,11 +7,6 @@ import {
   type CbsFunctionCatalogEntry,
 } from '../../core/cbs-analysis.js';
 import {
-  nativeRisuContentReferenceInput,
-  nativeRisuPresetReferenceInput,
-  type CbsReferenceInput,
-} from '../../core/cbs-references.js';
-import {
   NATIVE_RISU_PRESET_BLOCKS,
   NATIVE_RISU_PRESET_SKIPPED_BLOCKS,
 } from '../../core/risu-native-preset.js';
@@ -137,7 +132,7 @@ export function cbsTextFindings(text: string, path: string, analysis = analyzeCb
     findings.push({
       section: 'cbs',
       code: 'cbs.deprecated-function',
-      severity: 'warning',
+      severity: 'info',
       path,
       ...textPosition(text, call.nameRange.from),
       name: call.name,
@@ -196,7 +191,7 @@ function regexFindings(
       findings.push({
         section: 'compatibility',
         code: 'compat.regex-type',
-        severity: 'warning',
+        severity: script.type === 'disabled' ? 'info' : 'warning',
         path: `${base}/${index}/type`,
         name: script.type,
         message: `Uimori runs regex scripts of the types ${modes.join(', ')} only; this script never runs.`,
@@ -498,7 +493,7 @@ function loreFindings(
 
 function assetFindings(
   native: RisuContentSource,
-  fields: CbsReferenceInput['cbs'],
+  fields: DiagnosisCbsField[],
   findings: CodeFinding[]
 ) {
   const resolve = createAssetResolver({
@@ -516,8 +511,7 @@ function assetFindings(
       while (comment < comments.length && comments[comment]!.to <= match.index) comment++;
       if (comments[comment] && comments[comment]!.from <= match.index) continue;
       const name = match[2]!.trim();
-      const capture =
-        field.section === 'regex' && field.field === 'out' && /\$(?:\d|&|<[^>]+>)/u.test(name);
+      const capture = field.regexOut === true && /\$(?:\d|&|<[^>]+>)/u.test(name);
       if (capture || resolve(name)) continue;
       findings.push({
         section: 'assets',
@@ -569,19 +563,108 @@ function presetBlockFindings(preset: JsonObject, findings: CodeFinding[]) {
   });
 }
 
-export function cbsFields(
-  target: CodeDiagnosisTarget,
-  input = codeDiagnosisReferenceInput(target)
-) {
-  return input.cbs.filter(
-    (field) => field.text.includes('{') || /<(?:user|char|bot)>/iu.test(field.text)
+type DiagnosisCbsField = { path: string; text: string; regexOut?: boolean };
+
+function regexPatternUsesCbs(entry: JsonObject): boolean {
+  if (entry.ableFlag !== true) return false;
+  return [...string(scriptFlag(entry)).matchAll(/<([^>]+)>/gu)].some((match) =>
+    match[1]!.split(',').some((meta) => meta.trim() === 'cbs')
   );
 }
 
-export function codeDiagnosisReferenceInput(target: CodeDiagnosisTarget): CbsReferenceInput {
-  return target.kind === 'content'
-    ? nativeRisuContentReferenceInput(target.native)
-    : nativeRisuPresetReferenceInput(target.preset);
+function scriptFlag(entry: JsonObject): unknown {
+  return entry.flag;
+}
+
+function regexCbsFields(entries: unknown[], base: string): DiagnosisCbsField[] {
+  return entries.flatMap((raw, item) => {
+    const entry = object(raw);
+    const key = (primary: string, legacy: string) =>
+      entry[primary] == null && entry[legacy] != null ? legacy : primary;
+    return [
+      ...(regexPatternUsesCbs(entry)
+        ? [{ path: `${base}/${item}/${key('in', 'find')}`, text: string(entry.in ?? entry.find) }]
+        : []),
+      {
+        path: `${base}/${item}/${key('out', 'replace')}`,
+        text: string(entry.out ?? entry.replace),
+        regexOut: true,
+      },
+    ];
+  });
+}
+
+function collectCbsFields(target: CodeDiagnosisTarget): DiagnosisCbsField[] {
+  const fields: DiagnosisCbsField[] = [];
+  if (target.kind === 'content') {
+    const native = target.native;
+    const sources = nativeRisuSources(native);
+    const card = native.card;
+    fields.push({
+      path: `${sources.root}/description`,
+      text: string(sources.standalone ? native.module?.description : card.description),
+    });
+    if (!sources.standalone) {
+      fields.push({ path: '/card/first_mes', text: string(card.first_mes) });
+      list(card.alternate_greetings).forEach((greeting, index) => {
+        fields.push({ path: `/card/alternate_greetings/${index}`, text: string(greeting) });
+      });
+      fields.push(
+        { path: '/card/post_history_instructions', text: string(card.post_history_instructions) },
+        { path: '/card/mes_example', text: string(card.mes_example) }
+      );
+    }
+    list(sources.lore.entries).forEach((raw, index) => {
+      if (isObject(raw)) {
+        fields.push({ path: `${sources.lore.path}/${index}/content`, text: string(raw.content) });
+      }
+    });
+    for (const background of sources.backgrounds) {
+      fields.push({ path: background.path, text: background.text });
+    }
+    fields.push(...regexCbsFields(list(sources.regex.entries), sources.regex.path));
+    list(sources.triggers.entries).forEach((rawTrigger, item) => {
+      const trigger = object(rawTrigger);
+      list(trigger.effect).forEach((rawEffect, index) => {
+        const effect = object(rawEffect);
+        if (effect.type === 'triggerlua') return;
+        if (effect.type === 'v2If' || effect.type === 'v2IfAdvanced') {
+          for (const key of ['source', 'target'] as const) {
+            if (typeof effect[key] === 'string') {
+              fields.push({
+                path: `${sources.triggers.path}/${item}/effect/${index}/${key}`,
+                text: effect[key] as string,
+              });
+            }
+          }
+        }
+        if (typeof effect.value === 'string') {
+          fields.push({
+            path: `${sources.triggers.path}/${item}/effect/${index}/value`,
+            text: effect.value,
+          });
+        }
+      });
+    });
+  } else {
+    const preset = target.preset;
+    list(preset.promptTemplate).forEach((raw, item) => {
+      const block = object(raw);
+      for (const field of ['text', 'innerFormat', 'defaultText']) {
+        if (string(block[field])) {
+          fields.push({
+            path: `/promptTemplate/${item}/${field}`,
+            text: string(block[field]),
+          });
+        }
+      }
+    });
+    const rxBase = preset.regex == null && preset.presetRegex != null ? '/presetRegex' : '/regex';
+    fields.push(...regexCbsFields(list(preset.regex ?? preset.presetRegex), rxBase));
+  }
+  return fields.filter(
+    (field) => field.text && (field.text.includes('{') || /<(?:user|char|bot)>/iu.test(field.text))
+  );
 }
 
 export async function diagnoseRisuCode(
@@ -591,14 +674,13 @@ export async function diagnoseRisuCode(
 ): Promise<CodeFinding[]> {
   const sections = new Set(requested);
   const findings: CodeFinding[] = [];
-  const input = codeDiagnosisReferenceInput(target);
+  const fields = sections.has('cbs') || sections.has('assets') ? collectCbsFields(target) : [];
   if (sections.has('cbs'))
-    for (const field of cbsFields(target, input))
-      findings.push(...cbsTextFindings(field.text, field.path));
+    for (const field of fields) findings.push(...cbsTextFindings(field.text, field.path));
   if (target.kind === 'content') {
     const native = target.native;
     const sources = nativeRisuSources(native);
-    if (sections.has('assets')) assetFindings(native, cbsFields(target, input), findings);
+    if (sections.has('assets')) assetFindings(native, fields, findings);
     if (sections.has('regex') || sections.has('compatibility'))
       regexFindings(native, sources.regex.path, list(sources.regex.entries), findings, sections);
     if (sections.has('lore') || sections.has('compatibility'))

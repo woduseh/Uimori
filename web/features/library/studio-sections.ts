@@ -63,7 +63,6 @@ export type ContentSection =
   | 'variables'
   | 'triggers'
   | 'regex'
-  | 'modules'
   | 'source';
 export type NativeWorkSection =
   | 'basic'
@@ -271,17 +270,6 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
     layout: 'list',
   },
   {
-    id: 'modules',
-    group: 'behavior',
-    labelKey: '함께 쓰는 모듈',
-    kinds: CONTENT_KINDS,
-    defaultFor: ['bot'],
-    hasData: (content) => !!content.modules?.length,
-    count: (content) => content.modules?.length ?? 0,
-    owns: matches(/^\/package\/modules(\/|$)/u),
-    layout: 'canvas',
-  },
-  {
     id: 'source',
     group: 'source',
     labelKey: 'JSON 소스',
@@ -449,7 +437,7 @@ export const presetSectionRegistry: readonly StudioSectionDefinition<
     owns: matches(
       /\/(defaultVariables|templateDefaultVariables|customPromptTemplateToggle)(\/|$)/u
     ),
-    drafts: ['prompt.native.toggles', 'prompt.native.defaults', 'prompt.native.pendingParts'],
+    drafts: ['prompt.native.toggles', 'prompt.native.pendingParts'],
     layout: 'canvas',
   },
   {
@@ -770,7 +758,6 @@ export function authoredContentModel(model: ResourceModel): ResourceModel {
     description: _description,
     body: _body,
     lore: _lore,
-    loreFolders: _folders,
     ...authored
   } = content.package;
   return { ...content, package: authored as RisuContent };

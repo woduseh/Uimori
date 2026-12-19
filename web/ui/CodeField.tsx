@@ -1,7 +1,5 @@
 import {
   createContext,
-  lazy,
-  Suspense,
   useContext,
   useEffect,
   useEffectEvent,
@@ -18,7 +16,6 @@ import {
   type EditorFocusFieldReport,
   type EditorFocusSelection,
 } from '../../core/editor-focus.js';
-import { PanelErrorBoundary } from './deferredPanel.js';
 import { CODE_FIELD_REVEAL, codeFieldParts } from './code-field-reveal.js';
 import { IconButton } from './IconButton.js';
 import { HelperIcon } from './ui-icons.js';
@@ -26,7 +23,6 @@ import { HelperIcon } from './ui-icons.js';
 import './code-field.css';
 
 export type CodeLanguage = 'cbs' | 'html' | 'lua';
-export type CbsNames = { chat: string[]; temp: string[]; global: string[]; toggles: string[] };
 export type CodeFieldEditorBridge = {
   ask:
     | ((target: {
@@ -40,9 +36,6 @@ export type CodeFieldEditorBridge = {
     pending: (flush: (() => void) | null) => void;
   };
 };
-export const CbsNamesContext = createContext<CbsNames | null>(null);
-export const CodeFieldBaseContext = createContext<ReadonlyMap<string, string> | null>(null);
-export const CodeFieldActiveContext = createContext<boolean>(true);
 export const CodeFieldEditorContext = createContext<CodeFieldEditorBridge | null>(null);
 
 export type CodeFieldProps = {
@@ -57,15 +50,8 @@ export type CodeFieldProps = {
   spellCheck?: boolean;
   font?: 'body' | 'mono';
   name: string;
-  base?: string;
   'aria-label'?: string;
   'aria-describedby'?: string;
-};
-
-export type CodeFieldHandoff = {
-  focused: boolean;
-  selectionStart: number;
-  selectionEnd: number;
 };
 
 export type CodeFieldSnapshot = {
@@ -84,9 +70,6 @@ export type CodeFieldHelper = {
   askDiagnostic: (range: CbsRange) => void;
   action: ReactNode;
 };
-export const CODE_FIELD_ASK_DIAGNOSTIC = 'code-field-ask-diagnostic';
-
-const CodeMirrorField = lazy(() => import('./CodeMirrorField.js'));
 
 function plainSnapshot(element: HTMLTextAreaElement): CodeFieldSnapshot {
   const text = element.value;
@@ -110,13 +93,11 @@ export function PlainCodeField({
   placeholder,
   spellCheck,
   font,
-  handoff,
   helper,
   name,
-  base: _base,
   language: _language,
   ...aria
-}: CodeFieldProps & { handoff?: RefObject<CodeFieldHandoff>; helper?: CodeFieldHelper | null }) {
+}: CodeFieldProps & { helper?: CodeFieldHelper | null }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const revealRange = useEffectEvent((element: HTMLTextAreaElement, range: CbsRange) => {
     const { from, to } = lineFeedRange(value, range);
@@ -142,12 +123,6 @@ export function PlainCodeField({
   }, [helper]);
   const remember = (element: HTMLTextAreaElement, focused: boolean) => {
     if (focused) helper?.report(plainSnapshot(element));
-    if (!handoff) return;
-    handoff.current = {
-      focused,
-      selectionStart: element.selectionStart,
-      selectionEnd: element.selectionEnd,
-    };
   };
   const textarea = (
     <textarea
@@ -173,6 +148,8 @@ export function PlainCodeField({
       className={className ? `code-field ${className}` : 'code-field'}
       data-code-field={name}
       data-font={font}
+      data-readonly={readOnly || undefined}
+      data-disabled={disabled || undefined}
       data-editor-helper
     >
       {textarea}
@@ -237,26 +214,6 @@ function useCodeFieldHelper(props: CodeFieldProps): CodeFieldHelper | null {
 }
 
 export function CodeField(props: CodeFieldProps) {
-  const handoff = useRef<CodeFieldHandoff>({ focused: false, selectionStart: 0, selectionEnd: 0 });
-  const active = useContext(CodeFieldActiveContext);
-  const [activated, setActivated] = useState(active);
-  if (active && !activated) setActivated(true);
-  const names = useContext(CbsNamesContext);
-  const bases = useContext(CodeFieldBaseContext);
   const helper = useCodeFieldHelper(props);
-  const plain = <PlainCodeField {...props} handoff={handoff} helper={helper} />;
-  if (!activated) return plain;
-  return (
-    <PanelErrorBoundary fallback={plain}>
-      <Suspense fallback={plain}>
-        <CodeMirrorField
-          {...props}
-          base={props.base ?? bases?.get(props.name)}
-          handoff={handoff}
-          names={names}
-          helper={helper}
-        />
-      </Suspense>
-    </PanelErrorBoundary>
-  );
+  return <PlainCodeField {...props} helper={helper} />;
 }

@@ -2,23 +2,16 @@ import { z } from 'zod/v4';
 import { ACP_SELECTION_PAGE_CHARS } from '../../../core/acp.js';
 import { HelperToolError } from '../../app-errors.js';
 import { CODE_DIAGNOSIS_SECTIONS } from '../../risu/risu-code-diagnosis.js';
-import { NATIVE_RISU_REGEX_MODES } from '../../risu/risu-native-render.js';
 import type {
   AgentActionContext,
   MultiActionToolDef,
   SingleToolDef,
 } from '../agent-action-types.js';
-import {
-  checkCbs,
-  codeReferences,
-  diagnoseCode,
-  previewCode,
-  traceCodeRegex,
-} from '../helper-code-tools.js';
+import { diagnoseCode, previewCode } from '../helper-code-tools.js';
 import { listHelperImages, readHelperImage } from '../helper-image-tools.js';
 import { patchHelperResources } from '../helper-resource-batch.js';
 import { readHelperEditor, readHelperTextPage } from '../helper-resource-editing.js';
-import { readHelperResources, validateHelperPreset } from '../helper-resource-inspection.js';
+import { readHelperResources } from '../helper-resource-inspection.js';
 import { HELPER_ASSET_KINDS } from '../helper-asset-tools.js';
 import {
   checkpointHelperResource,
@@ -497,26 +490,15 @@ export const resourceSaveTool: MultiActionToolDef<
   },
 };
 
-const CODE_CHECK_ACTIONS = [
-  'diagnose',
-  'cbs',
-  'references',
-  'regex',
-  'preview',
-  'preset_validate',
-] as const;
+const CODE_CHECK_ACTIONS = ['diagnose', 'preview'] as const;
 
 const codeCheckSchema = z.strictObject({
   action: z.enum(CODE_CHECK_ACTIONS),
   kind: z.enum(['content', 'prompt-preset']).optional(),
   id: z.string().optional(),
-  path: z.string().optional().describe('JSON Pointer to one CBS field.'),
-  text: z.string().optional().describe('Inline CBS/regex sample.'),
+  text: z.string().optional().describe('Draft greeting text for Risu preview.'),
   sections: z.array(z.enum(CODE_DIAGNOSIS_SECTIONS)).min(1).optional(),
   severity: z.enum(['error', 'warning', 'info']).optional(),
-  name: z.string().optional().describe('Variable/toggle filter for references.'),
-  scope: z.enum(['chat', 'temp', 'global']).optional(),
-  stage: z.enum(NATIVE_RISU_REGEX_MODES).optional().describe('Regex pipeline stage.'),
   variables: strMap.optional(),
   toggles: strMap.optional(),
   userName: z.string().optional(),
@@ -558,7 +540,7 @@ export const codeCheckTool: MultiActionToolDef<
   kind: 'multi',
   name: 'code_check',
   description:
-    'Read-only analysis of Risu CBS, Lua, triggers, regex, toggles, first-message preview, prompt presets, and Native Work QuickJS-NG scripts/openings/views.',
+    'Read-only diagnosis and live opening/view preview for Native Works, Risu cards/modules, and prompt presets.',
   schema: codeCheckSchema,
   actionNames: CODE_CHECK_ACTIONS,
   mcpExposed: true,
@@ -567,31 +549,10 @@ export const codeCheckTool: MultiActionToolDef<
       effects: codeReadEffects,
       handler: (args, ctx) => diagnoseCode(ctx.store, omitAction(args), ctx.readFit, ctx.signal),
     },
-    cbs: {
-      effects: codeReadEffects,
-      handler: (args, ctx) => checkCbs(ctx.store, omitAction(args), ctx.readFit),
-    },
-    references: {
-      effects: codeReadEffects,
-      handler: (args, ctx) => codeReferences(ctx.store, omitAction(args), ctx.readFit),
-    },
-    regex: {
-      effects: codeReadEffects,
-      handler: (args, ctx) => traceCodeRegex(ctx.store, omitAction(args), ctx.readFit, ctx.signal),
-    },
     preview: {
       effects: codeReadEffects,
       handler: (args, ctx) =>
         previewCode(ctx.store, withImpliedKind(args, 'content', 'preview'), ctx.signal),
-    },
-    preset_validate: {
-      effects: codeReadEffects,
-      handler: (args, ctx) =>
-        validateHelperPreset(
-          ctx.store,
-          withImpliedKind(args, 'prompt-preset', 'preset_validate'),
-          ctx.readFit
-        ),
     },
   },
 };

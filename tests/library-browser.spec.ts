@@ -1001,7 +1001,7 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
   // Verify 삽화 tab no longer shows duplicate prompt model selects and links to 역할별 모델
   await selectSettingsSection(page, '삽화');
   const illustrationSettings = page.getByRole('region', { name: '삽화 설정', exact: true });
-  await expect(illustrationSettings.getByText('삽화 프롬프트 모델')).toBeVisible();
+  await expect(illustrationSettings.getByText('삽화 프롬프트 모델', { exact: true })).toBeVisible();
   await expect(illustrationSettings.getByLabel('프롬프트 모델', { exact: true })).toHaveCount(0);
   await illustrationSettings.getByRole('button', { name: /역할별 모델에서/ }).click();
   await expect(page.getByRole('region', { name: '역할별 모델 설정', exact: true })).toBeVisible();

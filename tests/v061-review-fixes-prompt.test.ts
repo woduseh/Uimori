@@ -1368,10 +1368,7 @@ end)
     expect(narrativeDoc).toContain('비용 $0 공개 확인 칩');
     expect(narrativeDoc).toContain('contextModel');
 
-    const hookMsg = appErrorUiMessage('NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE');
     const cloneMsg = appErrorUiMessage('NATIVE_PHEME_SOURCE_UNVERIFIED');
-    expect(hookMsg).not.toContain('·');
-    expect(hookMsg).not.toContain('editRequest 또는 Lua');
     expect(cloneMsg).not.toContain('·');
     expect(cloneMsg).toContain('Phēmē V6.1.1');
   });

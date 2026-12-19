@@ -1,5 +1,4 @@
 import {
-  alignSequences,
   intralineDiff,
   pairChangedLines,
   rewriteAsBlocks,
@@ -199,41 +198,6 @@ export function proseSides(hunk: TextDiffHunk) {
     before: segments.filter((segment) => segment.op !== 'insert'),
     after: segments.filter((segment) => segment.op !== 'delete'),
   };
-}
-
-export type LineMark = {
-  line: number;
-  kind: 'added' | 'changed' | 'deleted-above' | 'deleted-below';
-};
-
-export function changedLineMarks(base: string, text: string): LineMark[] | null {
-  if (base === text) return [];
-  const before = base.replaceAll('\r\n', '\n').split('\n');
-  const after = text.split('\n');
-  const script = alignSequences(before, after);
-  if (!script) return null;
-  const marks: LineMark[] = [];
-  let line = 0;
-  for (let index = 0; index < script.length; ) {
-    if (script[index] === 'equal') {
-      line++;
-      index++;
-      continue;
-    }
-    let removed = 0;
-    let added = 0;
-    while (index < script.length && script[index] !== 'equal') {
-      if (script[index] === 'delete') removed++;
-      else added++;
-      index++;
-    }
-    for (let offset = 0; offset < added; offset++)
-      marks.push({ line: line + offset + 1, kind: offset < removed ? 'changed' : 'added' });
-    if (!added)
-      marks.push(line ? { line, kind: 'deleted-below' } : { line: 1, kind: 'deleted-above' });
-    line += added;
-  }
-  return marks;
 }
 
 export function firstChangeOffset(hunks: readonly TextDiffHunk[]): number | null {

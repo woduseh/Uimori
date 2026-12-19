@@ -1,5 +1,4 @@
-import { indexCbsReferences } from '../../core/cbs-references.js';
-import { DEFAULT_READ_FIT, type HelperReadFit } from './helper-read-fit.js';
+import type { HelperReadFit } from './helper-read-fit.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { isNativeCreativeProgram } from '../../core/creative-preset.js';
 import {
@@ -18,37 +17,23 @@ import {
   nativeRisuSources,
   type RisuContentSource,
 } from '../../core/risu-native.js';
-import { declaredToggleVariables } from '../../core/risu-effective-controls.js';
-import { nativeRisuVariableDefaults } from '../risu/risu-native-cbs.js';
 import { clipText, splitsSurrogatePair, textPageEnd } from '../../core/text-pages.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import { readResource } from '../library/resource-service.js';
 import {
-  analyzeCbsText,
-  cbsTextFindings,
   CODE_DIAGNOSIS_SECTIONS,
-  codeDiagnosisReferenceInput,
   diagnoseRisuCode,
   PRESET_DIAGNOSIS_SECTIONS,
-  textPosition,
   type CodeDiagnosisSection,
   type CodeDiagnosisTarget,
   type CodeFinding,
 } from '../risu/risu-code-diagnosis.js';
-import { NATIVE_RISU_REGEX_MODES, processNativeRisuText } from '../risu/risu-native-render.js';
 import { nativeRisuDraftPreview, nativeRisuStartPreview } from '../risu/risu-native-preview.js';
 import type { Store } from '../store.js';
 
-const MAX_CBS_TEXT = 200_000;
-const MAX_TRACE_TEXT = 20_000;
-const LIST_CAP = 100;
-const USES_CAP = 20;
-const EXCERPT_CHARS = 160;
-const STEP_CONTEXT = 120;
 const PAGE_CHARS = 8000;
 const NAME_CHARS = 200;
-const VALUE_CHARS = 1000;
 
 type Loaded = {
   kind: 'content' | 'prompt-preset';
@@ -56,7 +41,6 @@ type Loaded = {
   revision: number;
   title: string;
   root: string;
-  document: Record<string, unknown>;
   target: CodeDiagnosisTarget;
 };
 
@@ -75,7 +59,6 @@ function loadTarget(store: Store, args: Record<string, unknown>): Loaded {
       revision: content.revision,
       title: content.title,
       root: '/package/nativeRisu',
-      document: native as unknown as Record<string, unknown>,
       target: { kind: 'content', native },
     };
   }
@@ -91,38 +74,13 @@ function loadTarget(store: Store, args: Record<string, unknown>): Loaded {
       revision: saved.revision,
       title: saved.title,
       root: '/program/nativeRisuPreset/preset',
-      document: preset,
       target: { kind: 'prompt-preset', preset },
     };
   }
   throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'kind must be content or prompt-preset');
 }
 
-function pointer(root: unknown, path: string): unknown {
-  if (path === '') return root;
-  if (!path.startsWith('/')) return undefined;
-  let value = root;
-  for (const raw of path.slice(1).split('/')) {
-    const part = raw.replaceAll('~1', '/').replaceAll('~0', '~');
-    if (Array.isArray(value) && /^(0|[1-9]\d*)$/u.test(part)) value = value[Number(part)];
-    else if (
-      value &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      Object.hasOwn(value, part)
-    )
-      value = (value as Record<string, unknown>)[part];
-    else return undefined;
-  }
-  return value;
-}
-
 const clipped = (value: string) => clipText(value, NAME_CHARS);
-
-function excerpt(source: string, line: number) {
-  const value = source.split('\n')[line - 1] ?? '';
-  return value.length > EXCERPT_CHARS ? `${value.slice(0, EXCERPT_CHARS - 1)}…` : value;
-}
 
 function bounded<T>(build: () => T, shrink: () => boolean, fits: HelperReadFit): T {
   let result = build();
@@ -145,175 +103,6 @@ function stringRecord(value: unknown, name: string): Record<string, string> {
   return result;
 }
 
-export function checkCbs(
-  store: Store,
-  args: Record<string, unknown>,
-  fits: HelperReadFit = DEFAULT_READ_FIT
-) {
-  fields(args, ['text', 'kind', 'id', 'path']);
-  let source: Record<string, unknown>;
-  let value: string;
-  if (args.text !== undefined) {
-    if (args.kind !== undefined || args.id !== undefined || args.path !== undefined)
-      throw new HelperToolError(
-        400,
-        'INVALID_ARGUMENTS',
-        'pass text or kind, id and path, not both'
-      );
-    value = text(args.text, 'CBS text', MAX_CBS_TEXT, true);
-    source = { text: true };
-  } else {
-    const loaded = loadTarget(store, args);
-    const path = text(args.path, 'path', 1024);
-    if (!path.startsWith(`${loaded.root}/`))
-      throw new HelperToolError(400, 'INVALID_ARGUMENTS', `path must start with ${loaded.root}/`);
-    const field = pointer(loaded.document, path.slice(loaded.root.length));
-    if (typeof field !== 'string')
-      throw new HelperToolError(
-        400,
-        'CODE_FIELD_NOT_TEXT',
-        'path must point at an existing string field'
-      );
-    if (field.length > MAX_CBS_TEXT) throw new HelperToolError(413, 'CODE_FIELD_TOO_LARGE');
-    value = field;
-    source = { kind: loaded.kind, id: loaded.id, revision: loaded.revision, path };
-  }
-  const analysis = analyzeCbsText(value);
-  const findings = cbsTextFindings(value, '', analysis);
-  const depth = (block: (typeof analysis.blocks)[number]) => {
-    let level = 0;
-    for (let parent = block.parent; parent !== null; parent = analysis.blocks[parent]!.parent)
-      level++;
-    return level;
-  };
-  const blocks = analysis.blocks.map((block) => {
-    const opener = analysis.calls[block.opener]!;
-    const closer = block.closer === null ? null : analysis.calls[block.closer]!;
-    return {
-      keyword: block.keyword,
-      ...textPosition(value, opener.from),
-      depth: depth(block),
-      closed: closer !== null,
-      ...(closer ? { closeLine: textPosition(value, closer.from).line } : {}),
-      ...(block.elses.length ? { elses: block.elses.length } : {}),
-    };
-  });
-  const variables = new Map<
-    string,
-    { scope: string; name: string; reads: number; writes: number; line: number }
-  >();
-  let dynamic = 0;
-  for (const reference of analysis.references) {
-    if (reference.dynamic) {
-      dynamic++;
-      continue;
-    }
-    const key = `${reference.scope}:${reference.name}`;
-    const entry = variables.get(key) ?? {
-      scope: reference.scope,
-      name: reference.name,
-      reads: 0,
-      writes: 0,
-      line: textPosition(value, reference.from).line,
-    };
-    if (reference.access === 'read') entry.reads++;
-    else entry.writes++;
-    variables.set(key, entry);
-  }
-  let cap = LIST_CAP;
-  return bounded(
-    () => ({
-      source,
-      length: value.length,
-      lines: value.split('\n').length,
-      calls: analysis.calls.length,
-      totalDiagnostics: findings.length,
-      diagnostics: findings.slice(0, cap).map(({ section: _s, path: _p, ...finding }) => ({
-        ...finding,
-        excerpt: excerpt(value, finding.line ?? 1),
-      })),
-      totalBlocks: blocks.length,
-      blocks: blocks.slice(0, cap),
-      totalVariables: variables.size,
-      variables: [...variables.values()].slice(0, cap).map((entry) => ({
-        ...entry,
-        ...(entry.scope === 'global' && entry.name.startsWith('toggle_')
-          ? { toggle: entry.name.slice('toggle_'.length) }
-          : {}),
-      })),
-      dynamicReferences: dynamic,
-    }),
-    () => (cap > 5 ? ((cap = Math.floor(cap / 2)), true) : false),
-    fits
-  );
-}
-
-export function codeReferences(
-  store: Store,
-  args: Record<string, unknown>,
-  fits: HelperReadFit = DEFAULT_READ_FIT
-) {
-  fields(args, ['kind', 'id', 'name', 'scope', 'offset', 'limit']);
-  const loaded = loadTarget(store, args);
-  const filter = args.name === undefined ? '' : text(args.name, 'name', 200).toLocaleLowerCase();
-  if (args.scope !== undefined && !['chat', 'temp', 'global'].includes(String(args.scope)))
-    throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'scope must be chat, temp or global');
-  const index = indexCbsReferences(codeDiagnosisReferenceInput(loaded.target));
-  const matches = (scope: string, name: string) =>
-    (args.scope === undefined || args.scope === scope) &&
-    (!filter || name.toLocaleLowerCase().includes(filter));
-  const selected = index.variables.filter((entry) => matches(entry.scope, entry.name));
-  const start = args.offset === undefined ? 0 : number(args.offset, 'offset', 0, selected.length);
-  let limit = args.limit === undefined ? 20 : number(args.limit, 'limit', 1, 200);
-  let usesCap = USES_CAP;
-  const located = (path: string, from: number) => {
-    const field = pointer(loaded.document, path);
-    return typeof field === 'string' ? textPosition(field, from) : {};
-  };
-  const findings = index.findings.filter((finding) => matches(finding.scope, finding.name));
-  return bounded(
-    () => {
-      const page = selected.slice(start, start + limit);
-      const pageNames = new Set(page.map((entry) => `${entry.scope}:${entry.name}`));
-      return {
-        kind: loaded.kind,
-        id: loaded.id,
-        revision: loaded.revision,
-        total: selected.length,
-        variables: page.map((entry) => ({
-          scope: entry.scope,
-          name: clipped(entry.name),
-          ...(entry.toggle === null ? {} : { toggle: clipped(entry.toggle) }),
-          reads: entry.reads,
-          writes: entry.writes,
-          defined: entry.defined,
-          totalUses: entry.uses.length,
-          uses: entry.uses.slice(0, usesCap).map((use) => ({
-            path: `${loaded.root}${use.path}`,
-            ...located(use.path, use.range.from),
-            access: use.access,
-            origin: use.origin,
-            ...(use.label ? { label: clipped(use.label) } : {}),
-          })),
-        })),
-        totalFindings: findings.length,
-        findings: findings
-          .filter((finding) => pageNames.has(`${finding.scope}:${finding.name}`))
-          .map((finding) => ({ ...finding, name: clipped(finding.name) })),
-        dynamic: index.dynamic,
-        nextOffset: start + page.length < selected.length ? start + page.length : null,
-      };
-    },
-    () => {
-      if (limit > 1) limit = Math.ceil(limit / 2);
-      else if (usesCap > 1) usesCap = Math.ceil(usesCap / 2);
-      else return false;
-      return true;
-    },
-    fits
-  );
-}
-
 export async function diagnoseCode(
   store: Store,
   args: Record<string, unknown>,
@@ -321,6 +110,27 @@ export async function diagnoseCode(
   signal?: AbortSignal
 ) {
   fields(args, ['kind', 'id', 'sections', 'severity', 'offset', 'limit']);
+  if (args.kind === 'prompt-preset' && typeof args.id === 'string') {
+    const saved = readResource(
+      store,
+      'prompt-preset',
+      text(args.id, 'resource ID', 100)
+    ) as PromptPreset;
+    if (isNativeCreativeProgram(saved.program)) {
+      return {
+        kind: 'prompt-preset' as const,
+        format: 'native-semantic' as const,
+        id: saved.id,
+        revision: saved.revision,
+        title: saved.title,
+        controlsCount: saved.program.controls?.length ?? 0,
+        counts: {},
+        total: 0,
+        findings: [],
+        nextOffset: null,
+      };
+    }
+  }
   if (args.kind === 'content' && typeof args.id === 'string') {
     const content = readResource(store, 'content', text(args.id, 'resource ID', 100)) as Content;
     if (isNativeWorkContent(content)) {
@@ -453,150 +263,6 @@ export async function diagnoseCode(
       };
     },
     () => (limit > 1 ? ((limit = Math.ceil(limit / 2)), true) : false),
-    fits
-  );
-}
-
-function change(before: string, after: string) {
-  let head = 0;
-  while (head < before.length && head < after.length && before[head] === after[head]) head++;
-  let tail = 0;
-  while (
-    tail < before.length - head &&
-    tail < after.length - head &&
-    before[before.length - 1 - tail] === after[after.length - 1 - tail]
-  )
-    tail++;
-  const from = Math.max(0, head - STEP_CONTEXT);
-  const clip = (value: string, end: number) => {
-    const to = Math.min(value.length, end + STEP_CONTEXT);
-    const slice = value.slice(from, to);
-    return `${from > 0 ? '…' : ''}${slice.length > 1200 ? `${slice.slice(0, 1199)}…` : slice}${to < value.length ? '…' : ''}`;
-  };
-  return {
-    at: textPosition(before, head),
-    before: clip(before, before.length - tail),
-    after: clip(after, after.length - tail),
-    lengths: [before.length, after.length],
-  };
-}
-
-export async function traceCodeRegex(
-  store: Store,
-  args: Record<string, unknown>,
-  fits: HelperReadFit,
-  signal?: AbortSignal
-) {
-  fields(args, ['kind', 'id', 'stage', 'text', 'variables', 'toggles', 'userName', 'offset']);
-  const loaded = loadTarget(store, args);
-  const modes: readonly string[] = NATIVE_RISU_REGEX_MODES;
-  if (!modes.includes(String(args.stage)))
-    throw new HelperToolError(400, 'INVALID_ARGUMENTS', `stage is ${modes.join(', ')}`);
-  const stage = args.stage as (typeof NATIVE_RISU_REGEX_MODES)[number];
-  const sample = text(args.text, 'sample text', MAX_TRACE_TEXT, true);
-  const variables = stringRecord(args.variables, 'variables');
-  const toggles = stringRecord(args.toggles, 'toggles');
-  const userName = args.userName === undefined ? 'User' : text(args.userName, 'user name', 200);
-  let native: RisuContentSource;
-  let base: string;
-  let raw: unknown[];
-  let globals: Record<string, string>;
-  let templateDefaultVariables: string | undefined;
-  if (loaded.target.kind === 'content') {
-    native = loaded.target.native;
-    const sources = nativeRisuSources(native);
-    base = `${loaded.root}${sources.regex.path}`;
-    raw = Array.isArray(sources.regex.entries) ? sources.regex.entries : [];
-    globals = declaredToggleVariables(sources.toggles.text, toggles);
-  } else {
-    const preset = loaded.target.preset;
-    const key = preset.regex == null && preset.presetRegex != null ? 'presetRegex' : 'regex';
-    raw = Array.isArray(preset[key]) ? (preset[key] as unknown[]) : [];
-    base = `${loaded.root}/${key}`;
-    native = { version: 1, card: {}, module: { regex: raw }, assets: [], sourceHash: '' };
-    globals = declaredToggleVariables(
-      typeof preset.customPromptTemplateToggle === 'string'
-        ? preset.customPromptTemplateToggle
-        : '',
-      toggles
-    );
-    templateDefaultVariables =
-      typeof preset.templateDefaultVariables === 'string' ? preset.templateDefaultVariables : '';
-  }
-  const entries = nativeRisuRegexEntries(native);
-  const card = native.card;
-  const result = await processNativeRisuText(
-    {
-      native,
-      text: sample,
-      mode: stage,
-      trace: true,
-      context: {
-        variables,
-        globalVariables: globals,
-        messages: [],
-        charName: typeof card.name === 'string' && card.name ? card.name : loaded.title,
-        userName,
-        displaying: stage === 'editdisplay',
-        ...(templateDefaultVariables === undefined ? {} : { templateDefaultVariables }),
-      },
-    },
-    signal
-  );
-  signal?.throwIfAborted();
-  const script = regexScript(entries, base);
-  const steps = (result.steps ?? []).map((step) => ({
-    ...(step.script === null ? { cbs: true } : { script: script(step.script) }),
-    ...change(step.before, step.after),
-  }));
-  const issues = evaluatorIssues(result.issues, script);
-  const defaults = nativeRisuVariableDefaults(
-    nativeRisuSources(native).defaultVariables.text,
-    templateDefaultVariables
-  );
-  const original = { ...defaults, ...variables };
-  const changed = Object.entries(result.variables).filter(
-    ([key, value]) => !Object.hasOwn(original, key) || original[key] !== value
-  );
-  const start = args.offset === undefined ? 0 : number(args.offset, 'offset', 0, steps.length);
-  let limit = 20;
-  let output = 4000;
-  let listCap = LIST_CAP;
-  let valueChars = VALUE_CHARS;
-  return bounded(
-    () => {
-      const page = steps.slice(start, start + limit);
-      return {
-        kind: loaded.kind,
-        id: loaded.id,
-        revision: loaded.revision,
-        stage,
-        scripts: raw.length,
-        totalSteps: steps.length,
-        steps: page,
-        ...(result.stepsTruncated ? { stepsTruncated: true } : {}),
-        nextOffset: start + page.length < steps.length ? start + page.length : null,
-        totalIssues: issues.length,
-        issues: issues.slice(0, listCap),
-        result: {
-          length: result.text.length,
-          text: clipText(result.text, output),
-        },
-        totalChangedVariables: changed.length,
-        changedVariables: Object.fromEntries(
-          changed.slice(0, listCap).map(([key, value]) => [key, clipText(value, valueChars)])
-        ),
-      };
-    },
-    () => {
-      if (limit > 1) limit = Math.ceil(limit / 2);
-      else if (output > 200) output = Math.floor(output / 2);
-      else if (listCap > 1) listCap = Math.ceil(listCap / 2);
-      else if (valueChars > 100) valueChars = Math.floor(valueChars / 2);
-      else if (listCap > 0) listCap = 0;
-      else return false;
-      return true;
-    },
     fits
   );
 }
