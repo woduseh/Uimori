@@ -84,6 +84,12 @@ export const settingFields = {
   subscription: ['삽화 구독', 'NovelAI 구독', 'NAI', 'Anlas'],
   instructions: ['도우미 사용자 지침', '도우미 말투', '호칭'],
   helperConfirmPaidGeneration: ['유료 생성 전에 확인', '유료 승인'],
+  mcpAllowPaidGeneration: [
+    'MCP에서 유료 생성도 허용',
+    'MCP 유료 권한',
+    'MCP 장면 생성',
+    'MCP 삽화 생성',
+  ],
   mcpAllowDelete: ['MCP에서 삭제도 확인 없이 허용', 'MCP 삭제 권한'],
   mcpHistory: ['MCP 최근 기록'],
   autoImage: ['자동 생성', '자동 삽화 생성', '응답 완료 후 자동 삽화 생성', '자동 생성 컷 수'],

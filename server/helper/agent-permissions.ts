@@ -11,7 +11,11 @@ import { MCP_ROUTE } from '../network-policy.js';
 import type { Store } from '../store.js';
 import { readMcpAuditLog } from './mcp-audit.js';
 
-const DEFAULTS: AgentPermissions = { helperConfirmPaidGeneration: false, mcpAllowDelete: false };
+const DEFAULTS: AgentPermissions = {
+  helperConfirmPaidGeneration: false,
+  mcpAllowDelete: false,
+  mcpAllowPaidGeneration: false,
+};
 const names = Object.keys(DEFAULTS) as (keyof AgentPermissions)[];
 const key = (name: keyof AgentPermissions) => `agent-permission:${name}`;
 
@@ -28,6 +32,10 @@ export function agentPermissions(db: DatabaseSync): AgentPermissions {
 
 export function mcpDeleteAllowed(store: Store): boolean {
   return agentPermission(store.db, 'mcpAllowDelete');
+}
+
+export function mcpPaidGenerationAllowed(store: Store): boolean {
+  return agentPermission(store.db, 'mcpAllowPaidGeneration');
 }
 
 export function updateAgentPermissions(

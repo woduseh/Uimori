@@ -3,7 +3,9 @@ import type { NativeWork } from '../../../core/native-work.js';
 import {
   WORK_CUSTOM_TEXT_MAX,
   WORK_FIELDS_MAX,
+  WORK_NUMBER_ABS_MAX,
   WORK_TEXT_MAX,
+  WORK_UNIT_MAX,
   type WorkChoice,
   type WorkField,
 } from '../../../core/work-fields.js';
@@ -18,6 +20,7 @@ const FIELD_TYPE_LABELS: Record<WorkField['type'], string> = {
   select: '단일 선택',
   boolean: '켜기/끄기 스위치',
   multi: '복수 선택',
+  number: '숫자 / 슬라이더',
   text: '자유 텍스트',
 };
 
@@ -59,6 +62,16 @@ function createFieldOfType(
         { id: 'tag_1', label: '요소 1', intent: '첫 번째 분위기 의도를 적어 주세요.' },
         { id: 'tag_2', label: '요소 2', intent: '두 번째 분위기 의도를 적어 주세요.' },
       ],
+    };
+  }
+  if (type === 'number') {
+    return {
+      ...base,
+      type: 'number',
+      min: 0,
+      max: 100,
+      step: 1,
+      default: 50,
     };
   }
   return {
@@ -186,7 +199,7 @@ export function NativeWorkControlsEditor({
             </p>
           </div>
           <div className="studio-controls-add-group" role="group" aria-label="옵션 형식 추가">
-            {(['select', 'boolean', 'multi', 'text'] as const).map((type) => (
+            {(['select', 'boolean', 'multi', 'number', 'text'] as const).map((type) => (
               <button
                 key={type}
                 type="button"
@@ -307,11 +320,13 @@ export function NativeWorkControlsEditor({
                               );
                             }}
                           >
-                            {(['select', 'boolean', 'multi', 'text'] as const).map((type) => (
-                              <option key={type} value={type}>
-                                {FIELD_TYPE_LABELS[type]}
-                              </option>
-                            ))}
+                            {(['select', 'boolean', 'multi', 'number', 'text'] as const).map(
+                              (type) => (
+                                <option key={type} value={type}>
+                                  {FIELD_TYPE_LABELS[type]}
+                                </option>
+                              )
+                            )}
                           </select>
                         </label>
                         <label>
@@ -748,6 +763,158 @@ export function NativeWorkControlsEditor({
                               />
                             </label>
                           )}
+                        </div>
+                      )}
+
+                      {field.type === 'number' && (
+                        <div className="native-control-type-body">
+                          <div className="native-work-grid-2">
+                            <label>
+                              <span>{'최솟값 (선택)'}</span>
+                              <input
+                                type="number"
+                                min={-WORK_NUMBER_ABS_MAX}
+                                max={WORK_NUMBER_ABS_MAX}
+                                step="any"
+                                value={field.min ?? ''}
+                                disabled={disabled}
+                                onChange={(event) =>
+                                  updateControl(index, (current) => {
+                                    if (current.type !== 'number') return current;
+                                    const parsed = Number(event.target.value);
+                                    const { min: _prev, ...rest } = current;
+                                    return event.target.value.trim() !== '' &&
+                                      Number.isFinite(parsed) &&
+                                      Math.abs(parsed) <= WORK_NUMBER_ABS_MAX
+                                      ? { ...rest, min: parsed }
+                                      : rest;
+                                  })
+                                }
+                              />
+                            </label>
+                            <label>
+                              <span>{'최댓값 (선택)'}</span>
+                              <input
+                                type="number"
+                                min={-WORK_NUMBER_ABS_MAX}
+                                max={WORK_NUMBER_ABS_MAX}
+                                step="any"
+                                value={field.max ?? ''}
+                                disabled={disabled}
+                                onChange={(event) =>
+                                  updateControl(index, (current) => {
+                                    if (current.type !== 'number') return current;
+                                    const parsed = Number(event.target.value);
+                                    const { max: _prev, ...rest } = current;
+                                    return event.target.value.trim() !== '' &&
+                                      Number.isFinite(parsed) &&
+                                      Math.abs(parsed) <= WORK_NUMBER_ABS_MAX
+                                      ? { ...rest, max: parsed }
+                                      : rest;
+                                  })
+                                }
+                              />
+                            </label>
+                            <label>
+                              <span>{'단위 간격 step (선택)'}</span>
+                              <input
+                                type="number"
+                                min={0.0001}
+                                max={WORK_NUMBER_ABS_MAX}
+                                step="any"
+                                value={field.step ?? ''}
+                                disabled={disabled}
+                                onChange={(event) =>
+                                  updateControl(index, (current) => {
+                                    if (current.type !== 'number') return current;
+                                    const parsed = Number(event.target.value);
+                                    const { step: _prev, ...rest } = current;
+                                    return event.target.value.trim() !== '' &&
+                                      Number.isFinite(parsed) &&
+                                      parsed > 0 &&
+                                      parsed <= WORK_NUMBER_ABS_MAX
+                                      ? { ...rest, step: parsed }
+                                      : rest;
+                                  })
+                                }
+                              />
+                            </label>
+                            <label>
+                              <span>{'기본값 (선택)'}</span>
+                              <input
+                                type="number"
+                                min={field.min ?? -WORK_NUMBER_ABS_MAX}
+                                max={field.max ?? WORK_NUMBER_ABS_MAX}
+                                step={field.step ?? 'any'}
+                                value={field.default ?? ''}
+                                disabled={disabled}
+                                onChange={(event) =>
+                                  updateControl(index, (current) => {
+                                    if (current.type !== 'number') return current;
+                                    const parsed = Number(event.target.value);
+                                    const { default: _prev, ...rest } = current;
+                                    return event.target.value.trim() !== '' &&
+                                      Number.isFinite(parsed) &&
+                                      Math.abs(parsed) <= WORK_NUMBER_ABS_MAX
+                                      ? { ...rest, default: parsed }
+                                      : rest;
+                                  })
+                                }
+                              />
+                            </label>
+                            <label>
+                              <span>{'단위 표시 (선택)'}</span>
+                              <input
+                                type="text"
+                                maxLength={WORK_UNIT_MAX}
+                                placeholder="예: %, 일차, pt"
+                                value={field.unit ?? ''}
+                                disabled={disabled}
+                                onChange={(event) =>
+                                  updateControl(index, (current) => {
+                                    if (current.type !== 'number') return current;
+                                    const unit = rawOptionalText(event.target.value);
+                                    const { unit: _prev, ...rest } = current;
+                                    return unit !== undefined ? { ...rest, unit } : rest;
+                                  })
+                                }
+                                onBlur={(event) =>
+                                  updateControl(index, (current) => {
+                                    if (current.type !== 'number') return current;
+                                    const unit = cleanOptionalText(event.target.value);
+                                    const { unit: _prev, ...rest } = current;
+                                    return unit ? { ...rest, unit } : rest;
+                                  })
+                                }
+                              />
+                            </label>
+                          </div>
+                          <label>
+                            <span>{'전달할 서사 의도 (선택, {{value}} 치환 지원)'}</span>
+                            <textarea
+                              rows={2}
+                              maxLength={600}
+                              placeholder="예: 현재 긴장도는 {{value}}% 수준으로 유지한다."
+                              value={field.intent ?? ''}
+                              disabled={disabled}
+                              onChange={(event) =>
+                                updateControl(index, (current) => {
+                                  if (current.type !== 'number') return current;
+                                  const intent = rawOptionalText(event.target.value);
+                                  const { intent: _prev, ...rest } = current;
+                                  return intent !== undefined ? { ...rest, intent } : rest;
+                                })
+                              }
+                              onBlur={(event) =>
+                                updateControl(index, (current) => {
+                                  if (current.type !== 'number') return current;
+                                  const intent = cleanOptionalText(event.target.value);
+                                  const { intent: _prev, ...rest } = current;
+                                  return intent ? { ...rest, intent } : rest;
+                                })
+                              }
+                            />
+                          </label>
                         </div>
                       )}
 

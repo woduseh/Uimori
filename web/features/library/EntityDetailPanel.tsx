@@ -22,7 +22,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { AddIcon, DeleteIcon, SearchIcon } from '../../ui/ui-icons.js';
-import { ENTITY_KIND_LABELS } from '../story/narrative-labels.js';
+import { formatEntityKindLabel } from '../story/narrative-labels.js';
 import { EntityAvatar } from './EntityAvatar.js';
 import { EntityProjectionSection, projectionBadges } from './EntityProjectionSection.js';
 import { EntityVoiceSection } from './EntityVoiceSection.js';
@@ -220,6 +220,7 @@ export function EntityDetailPanel({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [customKindMode, setCustomKindMode] = useState(false);
 
   const summaryId = useId();
   const sceneBriefId = useId();
@@ -233,10 +234,12 @@ export function EntityDetailPanel({
     }
     return map;
   }, [entities]);
-  const presentKinds = useMemo(
-    () => NARRATIVE_ENTITY_KINDS.filter((kind) => (kindCounts.get(kind) ?? 0) > 0),
-    [kindCounts]
-  );
+  const presentKinds = useMemo(() => {
+    const builtin = NARRATIVE_ENTITY_KINDS.filter((kind) => (kindCounts.get(kind) ?? 0) > 0);
+    const builtinSet = new Set<string>(NARRATIVE_ENTITY_KINDS);
+    const custom = [...kindCounts.keys()].filter((k) => !builtinSet.has(k)).sort();
+    return [...builtin, ...custom];
+  }, [kindCounts]);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const editGenRef = useRef(0);
@@ -589,7 +592,7 @@ export function EntityDetailPanel({
           )}
           {entities.map((entity) => (
             <option key={entity.id} value={entity.id}>
-              {`${entity.name} (${ENTITY_KIND_LABELS[entity.kind]})`}
+              {`${entity.name} (${formatEntityKindLabel(entity.kind)})`}
             </option>
           ))}
         </select>
@@ -640,7 +643,7 @@ export function EntityDetailPanel({
                   aria-pressed={kindFilter === kind}
                   onClick={() => setKindFilter(kind)}
                 >
-                  {`${ENTITY_KIND_LABELS[kind]} ${formatNumber(kindCounts.get(kind) ?? 0)}`}
+                  {`${formatEntityKindLabel(kind)} ${formatNumber(kindCounts.get(kind) ?? 0)}`}
                 </Chip>
               ))}
             </div>
@@ -663,7 +666,7 @@ export function EntityDetailPanel({
             <span className="studio-entity-row-body">
               <span className="entity-list-row-top">
                 <strong>{draft?.name.trim() || '새 항목 (작성 중)'}</strong>
-                <small>{draft ? ENTITY_KIND_LABELS[draft.kind] : '인물'}</small>
+                <small>{draft ? formatEntityKindLabel(draft.kind) : '인물'}</small>
               </span>
             </span>
           </button>
@@ -683,7 +686,7 @@ export function EntityDetailPanel({
               <span className="studio-entity-row-body">
                 <span className="entity-list-row-top">
                   <strong>{entity.name}</strong>
-                  <small>{ENTITY_KIND_LABELS[entity.kind]}</small>
+                  <small>{formatEntityKindLabel(entity.kind)}</small>
                 </span>
                 {(itemBadges.hasTranslation ||
                   itemBadges.hasIllustration ||
@@ -762,20 +765,56 @@ export function EntityDetailPanel({
                 />
                 <select
                   aria-label="항목 종류"
-                  value={draft.kind}
-                  onChange={(event) =>
+                  value={
+                    customKindMode ||
+                    !(NARRATIVE_ENTITY_KINDS as readonly string[]).includes(draft.kind)
+                      ? '__custom__'
+                      : draft.kind
+                  }
+                  onChange={(event) => {
+                    if (event.target.value === '__custom__') {
+                      setCustomKindMode(true);
+                      return;
+                    }
+                    setCustomKindMode(false);
                     patchDraft((current) => ({
                       ...current,
                       kind: event.target.value as NarrativeEntityKind,
-                    }))
-                  }
+                    }));
+                  }}
                 >
                   {NARRATIVE_ENTITY_KINDS.map((kind) => (
                     <option key={kind} value={kind}>
-                      {ENTITY_KIND_LABELS[kind]}
+                      {formatEntityKindLabel(kind)}
                     </option>
                   ))}
+                  <option value="__custom__">{'직접 입력…'}</option>
                 </select>
+                {(customKindMode ||
+                  !(NARRATIVE_ENTITY_KINDS as readonly string[]).includes(draft.kind)) && (
+                  <input
+                    type="text"
+                    aria-label="사용자 정의 항목 종류"
+                    maxLength={40}
+                    placeholder="예: spell, archive, clue"
+                    value={
+                      (NARRATIVE_ENTITY_KINDS as readonly string[]).includes(draft.kind)
+                        ? ''
+                        : draft.kind
+                    }
+                    onChange={(event) => {
+                      const cleaned = event.target.value
+                        .toLowerCase()
+                        .replace(/[^a-z0-9_-]+/gu, '')
+                        .replace(/^[-_]+/gu, '')
+                        .slice(0, 40);
+                      patchDraft((current) => ({
+                        ...current,
+                        kind: (cleaned || 'concept') as NarrativeEntityKind,
+                      }));
+                    }}
+                  />
+                )}
               </div>
               <div className="entity-detail-header-actions">
                 <SaveButton

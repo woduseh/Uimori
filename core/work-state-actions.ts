@@ -40,7 +40,7 @@ export type WorkStateMutationOp =
   | {
       type: 'setControl';
       fieldId: string;
-      value: boolean | string | string[] | { customText: string };
+      value: boolean | number | string | string[] | { customText: string };
     }
   | {
       type: 'toggleControl';
@@ -167,6 +167,7 @@ export function validateWorkStateMutationOps(raw: unknown): WorkStateMutationOp[
         const val = op.value;
         if (
           typeof val !== 'boolean' &&
+          !(typeof val === 'number' && Number.isFinite(val)) &&
           typeof val !== 'string' &&
           !(Array.isArray(val) && val.every((v) => typeof v === 'string')) &&
           !(
@@ -181,7 +182,7 @@ export function validateWorkStateMutationOps(raw: unknown): WorkStateMutationOp[
         return {
           type: 'setControl',
           fieldId,
-          value: val as boolean | string | string[] | { customText: string },
+          value: val as boolean | number | string | string[] | { customText: string },
         };
       }
       case 'toggleControl':
@@ -413,6 +414,18 @@ export function reduceWorkStateMutations(params: {
           candidate[field.id] = ['true', '1', 'on', 'yes'].includes(
             String(op.value).trim().toLowerCase()
           );
+        } else if (field.type === 'number' && typeof op.value !== 'number') {
+          const parsed = Number(op.value);
+          if (!Number.isFinite(parsed)) break;
+          let clamped = parsed;
+          if (field.min !== undefined) clamped = Math.max(field.min, clamped);
+          if (field.max !== undefined) clamped = Math.min(field.max, clamped);
+          candidate[field.id] = clamped;
+        } else if (field.type === 'number' && typeof op.value === 'number') {
+          let clamped = op.value;
+          if (field.min !== undefined) clamped = Math.max(field.min, clamped);
+          if (field.max !== undefined) clamped = Math.min(field.max, clamped);
+          candidate[field.id] = clamped;
         } else if (field.type === 'multi' && typeof op.value === 'string') {
           candidate[field.id] = op.value
             .split(',')

@@ -12,7 +12,7 @@ import type {
 import { ApiError } from '../../lib/api.js';
 import {
   DISCLOSURE_POLICY_LABELS,
-  ENTITY_KIND_LABELS,
+  formatEntityKindLabel,
   RELATION_DIRECTION_LABELS,
   RELATION_VISIBILITY_LABELS,
 } from '../story/narrative-labels.js';
@@ -298,7 +298,7 @@ export const EPISTEMIC_FIELD_LABELS: Record<string, string> = {
 
 export function formatEntityFieldValue(field: string, value: unknown): string {
   if (field === 'kind' && typeof value === 'string') {
-    return ENTITY_KIND_LABELS[value as NarrativeEntityKind] ?? value;
+    return formatEntityKindLabel(value as NarrativeEntityKind);
   }
   if (field === 'aliases' && Array.isArray(value)) {
     return value.length > 0 ? value.join(', ') : '(없음)';

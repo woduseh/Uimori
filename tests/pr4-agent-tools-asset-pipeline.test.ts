@@ -1034,20 +1034,21 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
       expect(() => executeDbQuery(store.path, { sql: forbidden })).toThrow(/prohibited/i);
     }
 
-    // MCP schema prunes ACP-only scene_request params & blocks execution on MCP
+    // MCP exposes full scene_request schema while gating execution behind mcpAllowPaidGeneration (default false)
     const mcpTaskSchema = mcpToolDefinitions().find((t) => t.name === 'task_control')!
       .inputSchema as {
       properties: Record<string, unknown>;
     };
-    expect(mcpTaskSchema.properties.turnDirection).toBeUndefined();
-    expect(mcpTaskSchema.properties.readScope).toBeUndefined();
+    expect(mcpTaskSchema.properties.turnDirection).toBeDefined();
+    expect(mcpTaskSchema.properties.readScope).toBeDefined();
 
     const mcpSceneAttempt = await callMcp(store, 'task_control', {
       action: 'scene_request',
       chatId: chat.id,
-      request: '외부 MCP 유료 생성 차단 확인',
+      request: '외부 MCP 유료 생성 기본 차단 확인',
     });
     expect(mcpSceneAttempt.isError).toBe(true);
+    expect(mcpSceneAttempt.value.code).toBe('MCP_PAID_GENERATION_DISABLED');
 
     // ACP task_control(scene_request) auto-fills revisions and forwards inline turnDirection & readScope into RunSnapshot
     let capturedSnapshot: Record<string, unknown> | undefined;

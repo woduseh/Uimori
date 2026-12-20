@@ -54,6 +54,20 @@ export function normalizeNativeWorkControlsForSave(work: NativeWork): NativeWork
         ...(placeholder ? { placeholder } : {}),
       };
     }
+    if (field.type === 'number') {
+      const unit = cleanOptionalText(field.unit);
+      const intent = cleanOptionalText(field.intent);
+      const {
+        unit: _u,
+        intent: _i,
+        ...numRest
+      } = withBase as Extract<WorkField, { type: 'number' }>;
+      return {
+        ...numRest,
+        ...(unit ? { unit } : {}),
+        ...(intent ? { intent } : {}),
+      };
+    }
     return withBase as WorkField;
   });
 

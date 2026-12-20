@@ -193,6 +193,17 @@ export async function __run(payloadJson) {
     ctx.placement = String(payload.placement ?? 'block');
     ctx.props = Object.freeze(payload.props ?? {});
     ctx.slots = Object.freeze(payload.slots ?? {});
+    ctx.sceneText = typeof payload.sceneText === 'string' ? payload.sceneText : '';
+    ctx.recentScenes = Object.freeze(
+      Array.isArray(payload.recentScenes)
+        ? payload.recentScenes.map((item) =>
+            Object.freeze({
+              sourceId: String(item?.sourceId ?? ''),
+              text: String(item?.text ?? ''),
+            })
+          )
+        : []
+    );
   } else if (hookName === 'projectContext') {
     ctx.requestText = String(payload.requestText ?? '');
     ctx.turnNumber = Number(payload.turnNumber ?? 0);

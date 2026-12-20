@@ -118,7 +118,7 @@ button:disabled {
   cursor: not-allowed;
   opacity: 0.58;
 }
-img, svg {
+img, svg, video {
   max-width: 100%;
 }
 [hidden], [data-ui-tab-panel][hidden], [data-ui-modal]:not([open]):not(dialog) {
@@ -952,6 +952,8 @@ export const CustomViewSurface = memo(function CustomViewSurface({
       images: disableBotAssets ? [] : [...(scriptRuntime.images ?? EMPTY_IMAGES)],
       audio: scriptRuntime.audio ?? EMPTY_AUDIO,
       entities: [...(scriptRuntime.entities ?? EMPTY_ENTITIES)],
+      sceneText: viewMeta?.sceneText ?? '',
+      recentScenes: viewMeta?.recentScenes ? [...viewMeta.recentScenes] : [],
     };
   }, [
     hasScriptBundle,

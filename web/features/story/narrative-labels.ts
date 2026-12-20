@@ -8,6 +8,8 @@ import type {
   VoiceContextMode,
 } from '../../../core/creative-policy.js';
 import type {
+  BuiltinNarrativeEntityKind,
+  BuiltinVoiceSeedChannel,
   DisclosurePolicy,
   EpistemicHolderState,
   NarrativeEntityKind,
@@ -23,7 +25,7 @@ import type {
 } from '../../../core/narrative-ledger.js';
 import type { RequestPreviewSemantic } from '../../../core/request-preview.js';
 
-export const ENTITY_KIND_LABELS: Record<NarrativeEntityKind, string> = {
+export const ENTITY_KIND_LABELS: Record<BuiltinNarrativeEntityKind, string> = {
   character: '인물',
   location: '장소',
   faction: '세력',
@@ -32,12 +34,20 @@ export const ENTITY_KIND_LABELS: Record<NarrativeEntityKind, string> = {
   concept: '개념',
 };
 
-export const VOICE_CHANNEL_LABELS: Record<VoiceSeedChannel, string> = {
+export const VOICE_CHANNEL_LABELS: Record<BuiltinVoiceSeedChannel, string> = {
   dialogue: '대사',
   interior: '내면',
   narration: '서술',
   letter: '편지',
 };
+
+export function formatEntityKindLabel(kind: NarrativeEntityKind): string {
+  return (ENTITY_KIND_LABELS as Record<string, string>)[kind] ?? kind;
+}
+
+export function formatVoiceChannelLabel(channel: VoiceSeedChannel): string {
+  return (VOICE_CHANNEL_LABELS as Record<string, string>)[channel] ?? channel;
+}
 
 export const DISCLOSURE_POLICY_LABELS: Record<DisclosurePolicy, string> = {
   strict: '엄격 비공개',

@@ -62,6 +62,7 @@ export type SourceReaderVolatileEnv = {
   workState?: Record<string, unknown>;
   workControls?: Record<string, unknown> | null;
   customViewMeta?: CustomViewMetaContext;
+  readerScenes?: readonly { sourceId: string; text: string }[];
   onRunWorkScriptAction?: (
     call: WorkScriptActionCall
   ) => Promise<WorkScriptActionCallResult | undefined>;

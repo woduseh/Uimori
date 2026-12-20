@@ -175,7 +175,7 @@ beforeAll(() => {
     presetId: preset.id,
     expectedRevision: promptWorkspace(store).revision,
   });
-  updateAgentPermissions(store, { mcpAllowDelete: true });
+  updateAgentPermissions(store, { mcpAllowDelete: true, mcpAllowPaidGeneration: true });
   store.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   store.close();
   templateIds = {
@@ -384,6 +384,20 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         assetId: 'contract_icon',
         base64:
           'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      }),
+    },
+    asset_upload_batch: {
+      args: (fx) => ({
+        action: 'asset_upload_batch',
+        contentId: fx.botId,
+        items: [
+          {
+            assetKind: 'work-image',
+            assetId: 'contract_batch_icon',
+            base64:
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          },
+        ],
       }),
     },
     asset_delete: {
@@ -1171,31 +1185,9 @@ function runsOverMcp(tool: AnyAgentToolDef, action: string) {
   return tool.mcpExposed && effectsOf(tool, action).mcp !== false;
 }
 
-async function runOverMcp(
-  fx: Fixture,
-  name: string,
-  args: Args,
-  mcpAllowDelete = true
-): Promise<Outcome> {
-  if (!mcpAllowDelete) updateAgentPermissions(fx.store, { mcpAllowDelete: false });
-  else if (fx !== sharedReadFx) updateAgentPermissions(fx.store, { mcpAllowDelete: true });
-  const response = await executeMcpTool(name, args, {
-    store: fx.store,
-    signal: new AbortController().signal,
-    chatChanged: () => {},
-    chatDeleted: () => {},
-    sceneChanged: () => {},
-  });
-  const first = response.content[0];
-  const value = first && first.type === 'text' ? JSON.parse(first.text) : null;
-  if (response.isError)
-    return { code: value.code, retryMode: value.retryMode, error: value.error, value };
-  return { code: null, value };
-}
-
-async function runInApp(fx: Fixture, name: string, args: Args): Promise<Outcome> {
+function createContractToolServices(fx: Fixture) {
   const queue = new Proxy({} as TaskQueuePort, { get: () => () => {} });
-  const services = createAcpToolServices({
+  return createAcpToolServices({
     store: fx.store,
     queue,
     token: 'contract-test-token',
@@ -1216,6 +1208,37 @@ async function runInApp(fx: Fixture, name: string, args: Args): Promise<Outcome>
     requireJobModel: () => {},
     getTurnContext: () => ({ activeChatId: fx.chatId }),
   });
+}
+
+async function runOverMcp(
+  fx: Fixture,
+  name: string,
+  args: Args,
+  mcpAllowDelete = true
+): Promise<Outcome> {
+  if (!mcpAllowDelete)
+    updateAgentPermissions(fx.store, { mcpAllowDelete: false, mcpAllowPaidGeneration: true });
+  else if (fx !== sharedReadFx)
+    updateAgentPermissions(fx.store, { mcpAllowDelete: true, mcpAllowPaidGeneration: true });
+  const services = createContractToolServices(fx);
+  const response = await executeMcpTool(name, args, {
+    store: fx.store,
+    signal: new AbortController().signal,
+    chatChanged: () => {},
+    chatDeleted: () => {},
+    sceneChanged: () => {},
+    services,
+    testMode: true,
+  });
+  const first = response.content[0];
+  const value = first && first.type === 'text' ? JSON.parse(first.text) : null;
+  if (response.isError)
+    return { code: value.code, retryMode: value.retryMode, error: value.error, value };
+  return { code: null, value };
+}
+
+async function runInApp(fx: Fixture, name: string, args: Args): Promise<Outcome> {
+  const services = createContractToolServices(fx);
   const response = await executeAcpMcpTool(name, args, {
     store: fx.store,
     signal: new AbortController().signal,

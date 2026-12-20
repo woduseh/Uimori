@@ -3,11 +3,7 @@ import {
   readIllustrationContinuity,
   saveIllustrationContinuity,
 } from '../../illustration/illustration-continuity.js';
-import {
-  requireInAppContext,
-  type AgentActionContext,
-  type MultiActionToolDef,
-} from '../agent-action-types.js';
+import type { AgentActionContext, MultiActionToolDef } from '../agent-action-types.js';
 import {
   deleteIllustrationCut,
   inspectIllustrationCut,
@@ -164,7 +160,7 @@ export const illustrationManageTool: MultiActionToolDef<
   kind: 'multi',
   name: 'illustration_manage',
   description:
-    'Inspect or update chat illustrations, appearance profiles, continuity, references, and cut placement, delete cuts, or run paid generate/redraw/revise (paid generation actions are in-app only).',
+    'Inspect or update chat illustrations, appearance profiles, continuity, references, and cut placement, delete cuts, or run paid generate/redraw/revise.',
   schema: illustrationManageSchema,
   actionNames: ILLUSTRATION_ACTIONS,
   mcpExposed: true,
@@ -320,18 +316,17 @@ export const illustrationManageTool: MultiActionToolDef<
         receipt: true,
         confirm: 'paid',
         paid: true,
-        mcp: false,
+        mcp: 'full',
         chatScoped: true,
       },
       handler: (args, ctx, rawArgs) => {
-        const inApp = requireInAppContext(ctx, 'illustration_manage generate');
-        const chatId = inApp.requireChatId(args);
-        const result = inApp.runMutation('illustration_manage', rawArgs, chatId, () =>
-          generateHelperIllustrations(inApp.store, chatId, omitChatAndAction(args), {
-            testMode: inApp.testMode,
+        const chatId = ctx.requireChatId(args);
+        const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
+          generateHelperIllustrations(ctx.store, chatId, omitChatAndAction(args), {
+            testMode: ctx.testMode === true,
           })
         );
-        if (result.plans.length > 0) inApp.effects.illustrationsUpdated?.(chatId, true);
+        if (result.plans.length > 0) ctx.effects.illustrationsUpdated?.(chatId, true);
         return result;
       },
     },
@@ -341,16 +336,15 @@ export const illustrationManageTool: MultiActionToolDef<
         receipt: true,
         confirm: 'paid',
         paid: true,
-        mcp: false,
+        mcp: 'full',
         chatScoped: true,
       },
       handler: (args, ctx, rawArgs) => {
-        const inApp = requireInAppContext(ctx, 'illustration_manage cut_redraw');
-        const chatId = inApp.requireChatId(args);
-        const result = inApp.runMutation('illustration_manage', rawArgs, chatId, () =>
-          redrawIllustrationCut(inApp.store, chatId, omitChatAndAction(args), inApp.testMode)
+        const chatId = ctx.requireChatId(args);
+        const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
+          redrawIllustrationCut(ctx.store, chatId, omitChatAndAction(args), ctx.testMode === true)
         );
-        inApp.effects.illustrationsUpdated?.(chatId, true);
+        ctx.effects.illustrationsUpdated?.(chatId, true);
         return result;
       },
     },
@@ -360,16 +354,20 @@ export const illustrationManageTool: MultiActionToolDef<
         receipt: true,
         confirm: 'paid',
         paid: true,
-        mcp: false,
+        mcp: 'full',
         chatScoped: true,
       },
       handler: (args, ctx, rawArgs) => {
-        const inApp = requireInAppContext(ctx, 'illustration_manage cut_revise');
-        const chatId = inApp.requireChatId(args);
-        const result = inApp.runMutation('illustration_manage', rawArgs, chatId, () =>
-          reviseFailedIllustrationCut(inApp.store, chatId, omitChatAndAction(args), inApp.testMode)
+        const chatId = ctx.requireChatId(args);
+        const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
+          reviseFailedIllustrationCut(
+            ctx.store,
+            chatId,
+            omitChatAndAction(args),
+            ctx.testMode === true
+          )
         );
-        inApp.effects.illustrationsUpdated?.(chatId, true);
+        ctx.effects.illustrationsUpdated?.(chatId, true);
         return result;
       },
     },

@@ -17,6 +17,7 @@ import {
   checkpointHelperResource,
   cloneHelperResource,
   commitHelperAssetUpload,
+  commitHelperAssetUploadBatch,
   deleteHelperResource,
   deleteOrPruneHelperAsset,
   illustrationPresetGuide,
@@ -26,6 +27,7 @@ import {
   listThemes,
   patchSingleResource,
   prepareHelperAssetUpload,
+  prepareHelperAssetUploadBatch,
   readSingleResource,
   saveHelperResource,
   themeGuide,
@@ -244,6 +246,7 @@ const RESOURCE_SAVE_ACTIONS = [
   'organize',
   'image_metadata',
   'asset_upload',
+  'asset_upload_batch',
   'asset_delete',
 ] as const;
 
@@ -260,6 +263,40 @@ const imageMetadataUpdateSchema = z.strictObject({
     .describe('Optional NativeWork visuals.assets[imageId] metadata object (null removes it).'),
   syncNativeName: z.boolean().optional(),
   cleanUriExt: z.boolean().optional(),
+});
+
+const assetUploadBatchItemSchema = z.strictObject({
+  contentId: itemId.optional(),
+  id: z.string().optional(),
+  kind: resourceKindSchema.optional(),
+  themeId: itemId.optional(),
+  expectedRevision: nonNegInt.optional(),
+  assetKind: z.enum(HELPER_ASSET_KINDS).optional(),
+  themeAssetKind: z.enum(['image', 'font']).optional(),
+  assetId: itemId.optional(),
+  assetName: itemId.optional(),
+  imageId: itemId.optional(),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  allowedUse: z.enum(['profile', 'inline', 'both']).optional(),
+  base64: z.string().optional(),
+  uploadId: z.string().max(64).optional(),
+  filePath: z
+    .string()
+    .max(1024)
+    .optional()
+    .describe('Local filesystem path to an image, font, or audio file on the Uimori host.'),
+  mime: z.string().max(120).optional(),
+  setAsPortrait: z.boolean().optional(),
+  visualAsset: openObject.nullable().optional(),
+  audioKind: z.enum(['bgm', 'sfx']).optional(),
+  loop: z.boolean().optional(),
+  volume: z.number().min(0).max(1).optional(),
+  themeLabel: z.string().max(80).optional(),
+  crossfadeMs: z.int().min(0).max(10_000).optional(),
+  family: z.string().max(80).optional(),
+  weight: z.string().max(40).optional(),
+  fontStyle: z.enum(['normal', 'italic']).optional(),
 });
 
 const resourceSaveSchema = z.strictObject({
@@ -321,6 +358,13 @@ const resourceSaveSchema = z.strictObject({
     .max(64)
     .optional()
     .describe('Staged /api/uploads ID for large binary asset_upload.'),
+  filePath: z
+    .string()
+    .max(1024)
+    .optional()
+    .describe(
+      'Local filesystem path to an image, font, or audio file on the Uimori host (avoids base64 context bloat).'
+    ),
   mime: z.string().max(120).optional(),
   hash: z.string().max(128).optional(),
   setAsPortrait: z.boolean().optional(),
@@ -341,6 +385,12 @@ const resourceSaveSchema = z.strictObject({
   allowedUse: z.enum(['profile', 'inline', 'both']).optional(),
   cleanUriExt: z.boolean().optional(),
   updates: z.array(imageMetadataUpdateSchema).min(1).max(200).optional(),
+  items: z
+    .array(assetUploadBatchItemSchema)
+    .min(1)
+    .max(64)
+    .optional()
+    .describe('1..64 asset entries for action="asset_upload_batch" (committed in one revision).'),
 });
 
 export const resourceSaveTool: MultiActionToolDef<
@@ -350,7 +400,7 @@ export const resourceSaveTool: MultiActionToolDef<
   kind: 'multi',
   name: 'resource_save',
   description:
-    'Save/create (including single-call NativeWork body + narrativeGraph + custom views), clone, undo, manage named resource checkpoints (create/list/restore/delete for multi-edit rollback), delete, organize folders, upload/attach/delete/prune work & theme assets (work.images, audio, webfonts, theme_assets), or update image metadata.',
+    'Save/create (including single-call NativeWork body + narrativeGraph + custom views), clone, undo, manage named resource checkpoints (create/list/restore/delete for multi-edit rollback), delete, organize folders, upload/attach/delete/prune work & theme assets (asset_upload / asset_upload_batch via filePath, uploadId, or base64), or update image metadata.',
   schema: resourceSaveSchema,
   actionNames: RESOURCE_SAVE_ACTIONS,
   mcpExposed: true,
@@ -458,6 +508,26 @@ export const resourceSaveTool: MultiActionToolDef<
           commitHelperAssetUpload(ctx.store, prepared)
         );
         if (prepared.assetKind === 'theme-asset') {
+          ctx.effects.emitEvent?.('theme.updated', { presentation: true });
+        }
+        return result;
+      },
+    },
+    asset_upload_batch: {
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      handler: async (args, ctx, rawArgs) => {
+        const previous = ctx.replayResult('resource_save', rawArgs);
+        if (previous !== undefined) return previous;
+        const preparedBatch = await prepareHelperAssetUploadBatch(
+          ctx.store,
+          omitAction(args),
+          ctx.signal
+        );
+        ctx.signal.throwIfAborted();
+        const result = runResourceMutation(ctx, 'resource_save', rawArgs, () =>
+          commitHelperAssetUploadBatch(ctx.store, preparedBatch)
+        );
+        if (preparedBatch.hasThemeAsset) {
           ctx.effects.emitEvent?.('theme.updated', { presentation: true });
         }
         return result;

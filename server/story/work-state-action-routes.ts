@@ -629,7 +629,7 @@ export async function executeChatWorkScriptAction(
         ops.push({
           type: 'setControl',
           fieldId: cOp.fieldId,
-          value: cOp.value as boolean | string | string[] | { customText: string },
+          value: cOp.value as boolean | number | string | string[] | { customText: string },
         });
       }
     }

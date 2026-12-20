@@ -3,6 +3,7 @@ import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState
 import type { Illustration } from '../../../core/illustration.js';
 import {
   scanCustomViewTags,
+  type CustomViewMetaContext,
   type NativeCustomViewDefinition,
   type ParsedCustomViewOccurrence,
 } from '../../../core/custom-views.js';
@@ -147,6 +148,7 @@ export const SceneProseBody = memo(function SceneProseBody({
     workState,
     workControls,
     customViewMeta,
+    readerScenes,
     onRunWorkScriptAction,
   } = useSourceReaderVolatile();
   const readingContent = useRef<HTMLDivElement>(null);
@@ -242,6 +244,23 @@ export const SceneProseBody = memo(function SceneProseBody({
   const plainBlockDisplay = !nativeDisplay && !translationStreaming;
   const canonicalText = effectiveMode === 'original' ? source.text : translationText;
   const canonicalBlocks = effectiveMode === 'original' ? blocks : translationBlocks;
+  const sceneViewMeta = useMemo<CustomViewMetaContext | undefined>(() => {
+    if (!customViewMeta) return undefined;
+    const idx = readerScenes?.findIndex((item) => item.sourceId === source.id) ?? -1;
+    const recentScenes =
+      idx >= 0 && readerScenes
+        ? readerScenes
+            .slice(Math.max(0, idx - 2), idx + 1)
+            .map((item) =>
+              item.sourceId === source.id ? { sourceId: item.sourceId, text: canonicalText } : item
+            )
+        : [{ sourceId: source.id, text: canonicalText }];
+    return {
+      ...customViewMeta,
+      sceneText: canonicalText,
+      recentScenes,
+    };
+  }, [customViewMeta, readerScenes, source.id, canonicalText]);
   const storyUiBlocks = useCallback(
     (text: string): StoryUiSegment[] =>
       hasStoryUi(text) ? parseStoryUiSync(text).filter((part) => part.kind !== 'prose') : [],
@@ -512,7 +531,7 @@ export const SceneProseBody = memo(function SceneProseBody({
           workViewCss={workPresentation?.css?.viewCss}
           workControls={workControls}
           workState={workState}
-          viewMeta={customViewMeta}
+          viewMeta={sceneViewMeta}
           scriptRuntime={customViewScriptRuntime}
           imageAliases={imageAliases}
           disableBotAssets={disableBotAssets}

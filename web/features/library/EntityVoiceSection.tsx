@@ -16,7 +16,7 @@ import { Chip } from '../../ui/Chip.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { AddIcon, VoiceIcon } from '../../ui/ui-icons.js';
-import { VISIBILITY_KIND_LABELS, VOICE_CHANNEL_LABELS } from '../story/narrative-labels.js';
+import { VISIBILITY_KIND_LABELS, formatVoiceChannelLabel } from '../story/narrative-labels.js';
 
 type VoiceSeedDraft = {
   id: string | null;
@@ -301,19 +301,53 @@ export function EntityVoiceSection({
                   <label>
                     <span>{'채널'}</span>
                     <select
-                      value={editingSeed.channel}
-                      onChange={(event) =>
-                        setEditingSeed((cur) =>
-                          cur ? { ...cur, channel: event.target.value as VoiceSeedChannel } : cur
-                        )
+                      value={
+                        (VOICE_SEED_CHANNELS as readonly string[]).includes(editingSeed.channel)
+                          ? editingSeed.channel
+                          : '__custom__'
                       }
+                      onChange={(event) => {
+                        const val = event.target.value;
+                        setEditingSeed((cur) =>
+                          cur
+                            ? {
+                                ...cur,
+                                channel: (val === '__custom__'
+                                  ? 'custom'
+                                  : val) as VoiceSeedChannel,
+                              }
+                            : cur
+                        );
+                      }}
                     >
                       {VOICE_SEED_CHANNELS.map((channel) => (
                         <option key={channel} value={channel}>
-                          {VOICE_CHANNEL_LABELS[channel]}
+                          {formatVoiceChannelLabel(channel)}
                         </option>
                       ))}
+                      <option value="__custom__">{'직접 입력…'}</option>
                     </select>
+                    {!(VOICE_SEED_CHANNELS as readonly string[]).includes(editingSeed.channel) && (
+                      <input
+                        type="text"
+                        aria-label="사용자 정의 채널"
+                        maxLength={40}
+                        placeholder="예: radio, diary, telepathy"
+                        value={editingSeed.channel}
+                        onChange={(event) => {
+                          const cleaned = event.target.value
+                            .toLowerCase()
+                            .replace(/[^a-z0-9_-]+/gu, '')
+                            .replace(/^[-_]+/gu, '')
+                            .slice(0, 40);
+                          setEditingSeed((cur) =>
+                            cur
+                              ? { ...cur, channel: (cleaned || 'custom') as VoiceSeedChannel }
+                              : cur
+                          );
+                        }}
+                      />
+                    )}
                   </label>
                 </div>
 
@@ -496,7 +530,7 @@ export function EntityVoiceSection({
                 <div className="entity-subcard-head">
                   <div className="entity-subcard-meta">
                     {seed.title && <strong>{seed.title}</strong>}
-                    <Badge tone="outline">{VOICE_CHANNEL_LABELS[seed.channel]}</Badge>
+                    <Badge tone="outline">{formatVoiceChannelLabel(seed.channel)}</Badge>
                     {seed.partnerIds.map((pid) => (
                       <Badge key={pid} tone="neutral">
                         {`상대: ${entityNameById.get(pid) ?? pid}`}

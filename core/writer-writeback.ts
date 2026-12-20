@@ -76,6 +76,22 @@ export type WriterWritebackSubmission = {
   sceneState?: WriterSceneStateWriteback;
 };
 
+export const WRITER_WRITEBACK_LIMITS = {
+  maxFacts: 64,
+  maxEpistemics: 48,
+  maxThreads: 32,
+  maxEntitiesPerItem: 64,
+  maxOutfits: 64,
+  maxControls: 64,
+  maxStateEntries: 64,
+  maxAppendEntries: 64,
+  maxTextMdChars: 8_000,
+  maxControlValueChars: 1_000,
+  maxStateJsonChars: 32_000,
+  maxAppendItemJsonChars: 32_000,
+  maxAppendArrayLength: 5_000,
+} as const;
+
 export const WRITER_WRITEBACK_SCHEMA: Json = {
   type: 'object',
   description:
@@ -83,7 +99,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
   properties: {
     facts: {
       type: 'array',
-      maxItems: 16,
+      maxItems: WRITER_WRITEBACK_LIMITS.maxFacts,
       description: 'New, updated, or retracted lasting story facts from this scene.',
       items: {
         type: 'object',
@@ -105,7 +121,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
           },
           textMd: {
             type: 'string',
-            maxLength: 2000,
+            maxLength: WRITER_WRITEBACK_LIMITS.maxTextMdChars,
             description: 'Concise factual statement.',
           },
           subject: {
@@ -115,7 +131,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
           },
           entities: {
             type: 'array',
-            maxItems: 12,
+            maxItems: WRITER_WRITEBACK_LIMITS.maxEntitiesPerItem,
             items: { type: 'string', maxLength: 120 },
             description: 'Involved entity slugs, names, or IDs.',
           },
@@ -131,7 +147,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
           },
           knownBy: {
             type: 'array',
-            maxItems: 12,
+            maxItems: WRITER_WRITEBACK_LIMITS.maxEntitiesPerItem,
             items: { type: 'string', maxLength: 120 },
             description: 'Entity slugs, names, or IDs aware of a known-by fact.',
           },
@@ -141,7 +157,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
     },
     epistemics: {
       type: 'array',
-      maxItems: 12,
+      maxItems: WRITER_WRITEBACK_LIMITS.maxEpistemics,
       description: 'Character knowledge/belief transitions for authored secrets/epistemics.',
       items: {
         type: 'object',
@@ -162,7 +178,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
           },
           perceivedMd: {
             type: 'string',
-            maxLength: 2000,
+            maxLength: WRITER_WRITEBACK_LIMITS.maxTextMdChars,
             description: 'Optional note on what the holder now knows, believes, or suspects.',
           },
         },
@@ -172,7 +188,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
     },
     threads: {
       type: 'array',
-      maxItems: 12,
+      maxItems: WRITER_WRITEBACK_LIMITS.maxThreads,
       description: 'Opened, updated, resolved, or retracted narrative plot threads.',
       items: {
         type: 'object',
@@ -193,15 +209,15 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
           },
           summaryMd: {
             type: 'string',
-            maxLength: 2000,
+            maxLength: WRITER_WRITEBACK_LIMITS.maxTextMdChars,
           },
           resolutionMd: {
             type: 'string',
-            maxLength: 2000,
+            maxLength: WRITER_WRITEBACK_LIMITS.maxTextMdChars,
           },
           entities: {
             type: 'array',
-            maxItems: 12,
+            maxItems: WRITER_WRITEBACK_LIMITS.maxEntitiesPerItem,
             items: { type: 'string', maxLength: 120 },
           },
           visibility: {
@@ -210,7 +226,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
           },
           knownBy: {
             type: 'array',
-            maxItems: 12,
+            maxItems: WRITER_WRITEBACK_LIMITS.maxEntitiesPerItem,
             items: { type: 'string', maxLength: 120 },
           },
         },
@@ -228,7 +244,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
         },
         outfits: {
           type: 'array',
-          maxItems: 16,
+          maxItems: WRITER_WRITEBACK_LIMITS.maxOutfits,
           description: 'Active outfit changes for characters in this scene.',
           items: {
             type: 'object',
@@ -247,13 +263,16 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
         },
         controls: {
           type: 'array',
-          maxItems: 32,
+          maxItems: WRITER_WRITEBACK_LIMITS.maxControls,
           description: 'Updates to declared workControls fields ({ key, value }).',
           items: {
             type: 'object',
             properties: {
               key: { type: 'string', maxLength: 100 },
-              value: { type: 'string', maxLength: 500 },
+              value: {
+                type: 'string',
+                maxLength: WRITER_WRITEBACK_LIMITS.maxControlValueChars,
+              },
             },
             required: ['key', 'value'],
             additionalProperties: false,
@@ -261,7 +280,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
         },
         state: {
           type: 'array',
-          maxItems: 32,
+          maxItems: WRITER_WRITEBACK_LIMITS.maxStateEntries,
           description: 'Updates to branch-scoped workState keys ({ key, valueJson }).',
           items: {
             type: 'object',
@@ -269,7 +288,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
               key: { type: 'string', maxLength: 100 },
               valueJson: {
                 type: 'string',
-                maxLength: 4000,
+                maxLength: WRITER_WRITEBACK_LIMITS.maxStateJsonChars,
                 description: 'JSON-encoded value (string, number, boolean, array, or object).',
               },
             },
@@ -279,7 +298,7 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
         },
         appendState: {
           type: 'array',
-          maxItems: 32,
+          maxItems: WRITER_WRITEBACK_LIMITS.maxAppendEntries,
           description:
             'Append items to branch-scoped array workState keys (e.g. SNS feeds, messages, achievements, diaries).',
           items: {
@@ -288,13 +307,13 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
               key: { type: 'string', maxLength: 100 },
               itemJson: {
                 type: 'string',
-                maxLength: 8000,
+                maxLength: WRITER_WRITEBACK_LIMITS.maxAppendItemJsonChars,
                 description: 'JSON-encoded array item to append.',
               },
               maxLength: {
                 type: 'integer',
                 minimum: 1,
-                maximum: 2000,
+                maximum: WRITER_WRITEBACK_LIMITS.maxAppendArrayLength,
               },
               dedupeBy: {
                 type: 'string',
@@ -361,7 +380,7 @@ export function parseWriterWritebackArg(raw: unknown): {
     if (!Array.isArray(raw.facts)) {
       droppedCount++;
     } else {
-      for (const item of raw.facts.slice(0, 16)) {
+      for (const item of raw.facts.slice(0, WRITER_WRITEBACK_LIMITS.maxFacts)) {
         if (!isPlainObj(item)) {
           droppedCount++;
           continue;
@@ -372,7 +391,7 @@ export function parseWriterWritebackArg(raw: unknown): {
           continue;
         }
         const claimId = cleanStr(item.claimId ?? item.id, 100);
-        const textMd = cleanStr(item.textMd ?? item.text, 2000);
+        const textMd = cleanStr(item.textMd ?? item.text, WRITER_WRITEBACK_LIMITS.maxTextMdChars);
         if (opRaw === 'retract' && !claimId) {
           droppedCount++;
           continue;
@@ -388,13 +407,13 @@ export function parseWriterWritebackArg(raw: unknown): {
         const visRaw = cleanStr(item.visibility, 20);
         const visibility =
           visRaw === 'known-by' ? 'known-by' : visRaw === 'public' ? 'public' : undefined;
-        const knownBy = cleanStrList(item.knownBy, 12);
+        const knownBy = cleanStrList(item.knownBy, WRITER_WRITEBACK_LIMITS.maxEntitiesPerItem);
         if (visibility === 'known-by' && (!knownBy || knownBy.length === 0)) {
           droppedCount++;
           continue;
         }
         const subject = cleanStr(item.subject, 120);
-        const entities = cleanStrList(item.entities, 12);
+        const entities = cleanStrList(item.entities, WRITER_WRITEBACK_LIMITS.maxEntitiesPerItem);
         const location = cleanStr(item.location, 120);
         facts.push({
           op: opRaw,
@@ -416,7 +435,7 @@ export function parseWriterWritebackArg(raw: unknown): {
     if (!Array.isArray(raw.epistemics)) {
       droppedCount++;
     } else {
-      for (const item of raw.epistemics.slice(0, 12)) {
+      for (const item of raw.epistemics.slice(0, WRITER_WRITEBACK_LIMITS.maxEpistemics)) {
         if (!isPlainObj(item)) {
           droppedCount++;
           continue;
@@ -434,7 +453,10 @@ export function parseWriterWritebackArg(raw: unknown): {
           droppedCount++;
           continue;
         }
-        const perceivedMd = cleanStr(item.perceivedMd ?? item.perceived ?? item.note, 2000);
+        const perceivedMd = cleanStr(
+          item.perceivedMd ?? item.perceived ?? item.note,
+          WRITER_WRITEBACK_LIMITS.maxTextMdChars
+        );
         epistemics.push({
           secret,
           holder,
@@ -450,7 +472,7 @@ export function parseWriterWritebackArg(raw: unknown): {
     if (!Array.isArray(raw.threads)) {
       droppedCount++;
     } else {
-      for (const item of raw.threads.slice(0, 12)) {
+      for (const item of raw.threads.slice(0, WRITER_WRITEBACK_LIMITS.maxThreads)) {
         if (!isPlainObj(item)) {
           droppedCount++;
           continue;
@@ -464,9 +486,12 @@ export function parseWriterWritebackArg(raw: unknown): {
         const title = cleanStr(item.title, 200);
         const summaryMd = cleanStr(
           item.summaryMd ?? item.summary ?? item.textMd ?? item.text,
-          2000
+          WRITER_WRITEBACK_LIMITS.maxTextMdChars
         );
-        const resolutionMd = cleanStr(item.resolutionMd ?? item.resolution, 2000);
+        const resolutionMd = cleanStr(
+          item.resolutionMd ?? item.resolution,
+          WRITER_WRITEBACK_LIMITS.maxTextMdChars
+        );
         if ((opRaw === 'open' || opRaw === 'update') && !title && !claimId) {
           droppedCount++;
           continue;
@@ -478,12 +503,12 @@ export function parseWriterWritebackArg(raw: unknown): {
         const visRaw = cleanStr(item.visibility, 20);
         const visibility =
           visRaw === 'known-by' ? 'known-by' : visRaw === 'public' ? 'public' : undefined;
-        const knownBy = cleanStrList(item.knownBy, 12);
+        const knownBy = cleanStrList(item.knownBy, WRITER_WRITEBACK_LIMITS.maxEntitiesPerItem);
         if (visibility === 'known-by' && (!knownBy || knownBy.length === 0)) {
           droppedCount++;
           continue;
         }
-        const entities = cleanStrList(item.entities, 12);
+        const entities = cleanStrList(item.entities, WRITER_WRITEBACK_LIMITS.maxEntitiesPerItem);
         threads.push({
           op: opRaw,
           ...(claimId ? { claimId } : {}),
@@ -508,7 +533,7 @@ export function parseWriterWritebackArg(raw: unknown): {
       let outfits: WriterOutfitWriteback[] | undefined;
       if (Array.isArray(s.outfits)) {
         const list: WriterOutfitWriteback[] = [];
-        for (const o of s.outfits.slice(0, 16)) {
+        for (const o of s.outfits.slice(0, WRITER_WRITEBACK_LIMITS.maxOutfits)) {
           if (!isPlainObj(o)) {
             droppedCount++;
             continue;
@@ -521,7 +546,10 @@ export function parseWriterWritebackArg(raw: unknown): {
         if (list.length > 0) outfits = list;
       } else if (isPlainObj(s.outfits)) {
         const list: WriterOutfitWriteback[] = [];
-        for (const [rawEntity, rawOutfit] of Object.entries(s.outfits).slice(0, 16)) {
+        for (const [rawEntity, rawOutfit] of Object.entries(s.outfits).slice(
+          0,
+          WRITER_WRITEBACK_LIMITS.maxOutfits
+        )) {
           const entity = cleanStr(rawEntity, 120);
           const outfit = cleanStr(rawOutfit, 120);
           if (entity && outfit) list.push({ entity, outfit });
@@ -538,7 +566,7 @@ export function parseWriterWritebackArg(raw: unknown): {
 
       const workControls: Record<string, string | number | boolean | null> = {};
       if (Array.isArray(s.controls)) {
-        for (const entry of s.controls.slice(0, 32)) {
+        for (const entry of s.controls.slice(0, WRITER_WRITEBACK_LIMITS.maxControls)) {
           if (!isPlainObj(entry)) {
             droppedCount++;
             continue;
@@ -552,13 +580,19 @@ export function parseWriterWritebackArg(raw: unknown): {
               typeof val === 'boolean' ||
               (typeof val === 'number' && Number.isFinite(val)))
           ) {
-            workControls[key] = typeof val === 'string' ? val.slice(0, 500) : val;
+            workControls[key] =
+              typeof val === 'string'
+                ? val.slice(0, WRITER_WRITEBACK_LIMITS.maxControlValueChars)
+                : val;
           } else {
             droppedCount++;
           }
         }
       } else if (isPlainObj(s.workControls)) {
-        for (const [rawKey, val] of Object.entries(s.workControls).slice(0, 32)) {
+        for (const [rawKey, val] of Object.entries(s.workControls).slice(
+          0,
+          WRITER_WRITEBACK_LIMITS.maxControls
+        )) {
           const key = cleanStr(rawKey, 100);
           if (
             key &&
@@ -567,14 +601,17 @@ export function parseWriterWritebackArg(raw: unknown): {
               typeof val === 'boolean' ||
               (typeof val === 'number' && Number.isFinite(val)))
           ) {
-            workControls[key] = typeof val === 'string' ? val.slice(0, 500) : val;
+            workControls[key] =
+              typeof val === 'string'
+                ? val.slice(0, WRITER_WRITEBACK_LIMITS.maxControlValueChars)
+                : val;
           }
         }
       }
 
       const workState: Record<string, Json> = {};
       if (Array.isArray(s.state)) {
-        for (const entry of s.state.slice(0, 32)) {
+        for (const entry of s.state.slice(0, WRITER_WRITEBACK_LIMITS.maxStateEntries)) {
           if (!isPlainObj(entry)) {
             droppedCount++;
             continue;
@@ -588,9 +625,13 @@ export function parseWriterWritebackArg(raw: unknown): {
             try {
               const parsed = JSON.parse(entry.valueJson) as unknown;
               if (isJsonValue(parsed)) workState[key] = parsed;
-              else workState[key] = entry.valueJson.slice(0, 4000);
+              else
+                workState[key] = entry.valueJson.slice(
+                  0,
+                  WRITER_WRITEBACK_LIMITS.maxStateJsonChars
+                );
             } catch {
-              workState[key] = entry.valueJson.slice(0, 4000);
+              workState[key] = entry.valueJson.slice(0, WRITER_WRITEBACK_LIMITS.maxStateJsonChars);
             }
           } else if (isJsonValue(entry.value)) {
             workState[key] = entry.value;
@@ -599,7 +640,10 @@ export function parseWriterWritebackArg(raw: unknown): {
           }
         }
       } else if (isPlainObj(s.workState)) {
-        for (const [rawKey, val] of Object.entries(s.workState).slice(0, 32)) {
+        for (const [rawKey, val] of Object.entries(s.workState).slice(
+          0,
+          WRITER_WRITEBACK_LIMITS.maxStateEntries
+        )) {
           const key = cleanStr(rawKey, 100);
           if (key && isJsonValue(val)) workState[key] = val;
         }
@@ -607,7 +651,7 @@ export function parseWriterWritebackArg(raw: unknown): {
 
       const appendState: WriterAppendStateWriteback[] = [];
       if (Array.isArray(s.appendState)) {
-        for (const entry of s.appendState.slice(0, 32)) {
+        for (const entry of s.appendState.slice(0, WRITER_WRITEBACK_LIMITS.maxAppendEntries)) {
           if (!isPlainObj(entry)) {
             droppedCount++;
             continue;
@@ -622,9 +666,9 @@ export function parseWriterWritebackArg(raw: unknown): {
             try {
               const parsed = JSON.parse(entry.itemJson) as unknown;
               if (isJsonValue(parsed)) item = parsed;
-              else item = entry.itemJson.slice(0, 8000);
+              else item = entry.itemJson.slice(0, WRITER_WRITEBACK_LIMITS.maxAppendItemJsonChars);
             } catch {
-              item = entry.itemJson.slice(0, 8000);
+              item = entry.itemJson.slice(0, WRITER_WRITEBACK_LIMITS.maxAppendItemJsonChars);
             }
           } else if (entry.item !== undefined && isJsonValue(entry.item)) {
             item = entry.item;
@@ -640,7 +684,7 @@ export function parseWriterWritebackArg(raw: unknown): {
             typeof maxLengthRaw === 'number' &&
             Number.isSafeInteger(maxLengthRaw) &&
             maxLengthRaw >= 1 &&
-            maxLengthRaw <= 2000
+            maxLengthRaw <= WRITER_WRITEBACK_LIMITS.maxAppendArrayLength
               ? maxLengthRaw
               : undefined;
           const dedupeBy = cleanStr(entry.dedupeBy, 100);

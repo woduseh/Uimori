@@ -1,7 +1,9 @@
 import {
   ALLOWED_CUSTOM_VIEW_TAGS,
   isSafeCustomViewUrl,
+  isSafeSmilAttributeName,
   sanitizeSvgReferenceAttr,
+  SVG_SMIL_TAGS,
   SVG_URL_REF_ATTRS,
 } from '../../../core/custom-views.js';
 import { sanitizeInlineCssDeclarations, sanitizeWorkCss } from '../../../core/package-media.js';
@@ -23,6 +25,7 @@ const FORBIDDEN_DOM_ATTRS = new Set([
 ]);
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const MATH_NS = 'http://www.w3.org/1998/Math/MathML';
 const IMAGE_ALIAS_TOKEN_RE = /\{\{\s*(?:img|image|asset|emotion|raw|path)::([^{}\r\n]+)\}\}/giu;
 
 const sheetCache = new Map<string, CSSStyleSheet>();
@@ -95,9 +98,9 @@ export function mountSanitizedShadowFragment(
         el.remove();
         continue;
       }
-      // Forbid `<style>` inside SVG namespace (eliminates SVG foreign-content mXSS)
+      // Forbid `<style>` inside SVG or MathML namespace (eliminates foreign-content mXSS)
       if (lowerTag === 'style') {
-        if (el.namespaceURI === SVG_NS || el.closest('svg')) {
+        if (el.namespaceURI === SVG_NS || el.namespaceURI === MATH_NS || el.closest('svg, math')) {
           el.remove();
           continue;
         }
@@ -115,6 +118,15 @@ export function mountSanitizedShadowFragment(
         continue;
       }
 
+      if (SVG_SMIL_TAGS.has(lowerTag)) {
+        const attrNameVal = el.getAttribute('attributeName') ?? el.getAttribute('attributename');
+        if (attrNameVal !== null && !isSafeSmilAttributeName(attrNameVal)) {
+          el.remove();
+          continue;
+        }
+      }
+
+      const hasMuted = el.hasAttribute('muted');
       for (const attr of Array.from(el.attributes)) {
         const lowerName = attr.name.toLowerCase();
         const localLower = attr.localName.toLowerCase();
@@ -125,6 +137,18 @@ export function mountSanitizedShadowFragment(
           FORBIDDEN_DOM_ATTRS.has(localLower)
         ) {
           el.removeAttributeNode(attr);
+          continue;
+        }
+        if (lowerName === 'attributename' || localLower === 'attributename') {
+          if (!isSafeSmilAttributeName(attr.value)) {
+            el.removeAttributeNode(attr);
+          }
+          continue;
+        }
+        if (lowerName === 'autoplay' || localLower === 'autoplay') {
+          if (lowerTag === 'audio' || (lowerTag === 'video' && !hasMuted)) {
+            el.removeAttributeNode(attr);
+          }
           continue;
         }
         if (
@@ -149,7 +173,9 @@ export function mountSanitizedShadowFragment(
               continue;
             }
           }
-          if (!isSafeCustomViewUrl(checkKey, candidate, { disableAssets: disableBotAssets })) {
+          if (
+            !isSafeCustomViewUrl(checkKey, candidate, { disableAssets: disableBotAssets }, lowerTag)
+          ) {
             el.removeAttributeNode(attr);
           } else if (
             resolveImageUrl &&

@@ -9,15 +9,12 @@ import { Badge } from '../../ui/Badge.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { DisplayIcon, VoiceIcon } from '../../ui/ui-icons.js';
-import { DISCLOSURE_POLICY_LABELS, HOLDER_STATE_LABELS } from './narrative-labels.js';
+import {
+  DISCLOSURE_POLICY_LABELS,
+  formatVoiceChannelLabel,
+  HOLDER_STATE_LABELS,
+} from './narrative-labels.js';
 import './narrative-eyes-panel.css';
-
-const VOICE_CHANNEL_LABELS: Record<'dialogue' | 'interior' | 'narration' | 'letter', string> = {
-  dialogue: '대화',
-  interior: '내면',
-  narration: '서술',
-  letter: '서신',
-};
 
 export function NarrativeEyesPanel({
   chatId,
@@ -229,7 +226,7 @@ export function NarrativeEyesPanel({
                 <ul className="narrative-eyes-list">
                   {data.voicePreview.selectedSeeds.map((seed) => (
                     <li key={seed.id}>
-                      <Badge tone="outline">{VOICE_CHANNEL_LABELS[seed.channel]}</Badge>
+                      <Badge tone="outline">{formatVoiceChannelLabel(seed.channel)}</Badge>
                       <span>{seed.textMd}</span>
                     </li>
                   ))}

@@ -13,7 +13,8 @@ export const NARRATIVE_ENTITY_KINDS = [
   'rule',
   'concept',
 ] as const;
-export type NarrativeEntityKind = (typeof NARRATIVE_ENTITY_KINDS)[number];
+export type BuiltinNarrativeEntityKind = (typeof NARRATIVE_ENTITY_KINDS)[number];
+export type NarrativeEntityKind = BuiltinNarrativeEntityKind | (string & {});
 
 export const RELATION_DIRECTIONS = ['directed', 'mutual'] as const;
 export type RelationDirection = (typeof RELATION_DIRECTIONS)[number];
@@ -22,7 +23,8 @@ export const RELATION_VISIBILITIES = ['public', 'secret', 'known-by'] as const;
 export type RelationVisibility = (typeof RELATION_VISIBILITIES)[number];
 
 export const VOICE_SEED_CHANNELS = ['dialogue', 'interior', 'narration', 'letter'] as const;
-export type VoiceSeedChannel = (typeof VOICE_SEED_CHANNELS)[number];
+export type BuiltinVoiceSeedChannel = (typeof VOICE_SEED_CHANNELS)[number];
+export type VoiceSeedChannel = BuiltinVoiceSeedChannel | (string & {});
 
 export const DISCLOSURE_POLICIES = ['strict', 'hint_only', 'dramatic_irony'] as const;
 export type DisclosurePolicy = (typeof DISCLOSURE_POLICIES)[number];
@@ -186,12 +188,11 @@ export const NARRATIVE_MAX_ASSET_ALIASES = 250;
 
 export const NARRATIVE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
 export const NARRATIVE_SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,99}$/u;
+export const NARRATIVE_CUSTOM_KIND_PATTERN = /^[a-z0-9][a-z0-9_-]{0,39}$/u;
 
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
-const ENTITY_KIND_SET = new Set<string>(NARRATIVE_ENTITY_KINDS);
 const RELATION_DIRECTION_SET = new Set<string>(RELATION_DIRECTIONS);
 const RELATION_VISIBILITY_SET = new Set<string>(RELATION_VISIBILITIES);
-const VOICE_SEED_CHANNEL_SET = new Set<string>(VOICE_SEED_CHANNELS);
 const DISCLOSURE_POLICY_SET = new Set<string>(DISCLOSURE_POLICIES);
 const HOLDER_STATE_SET = new Set<string>(EPISTEMIC_HOLDER_STATES);
 
@@ -223,6 +224,19 @@ export function validateNarrativeId(value: unknown, reason = 'NARRATIVE_ID'): st
 
 export function validateNarrativeSlug(value: unknown, reason = 'NARRATIVE_SLUG'): string {
   if (typeof value !== 'string' || !NARRATIVE_SLUG_PATTERN.test(value) || FORBIDDEN_IDS.has(value))
+    fail(reason);
+  return value;
+}
+
+export function validateNarrativeCustomKindSlug(
+  value: unknown,
+  reason = 'NARRATIVE_CUSTOM_KIND'
+): string {
+  if (
+    typeof value !== 'string' ||
+    !NARRATIVE_CUSTOM_KIND_PATTERN.test(value) ||
+    FORBIDDEN_IDS.has(value)
+  )
     fail(reason);
   return value;
 }
@@ -536,11 +550,10 @@ export function validateEntityWriteFields(input: {
   sortOrder: unknown;
   archived: unknown;
 }): Omit<PortableNarrativeEntity, 'id'> {
-  if (typeof input.kind !== 'string' || !ENTITY_KIND_SET.has(input.kind))
-    fail('NARRATIVE_ENTITY_KIND');
+  const kind = validateNarrativeCustomKindSlug(input.kind, 'NARRATIVE_ENTITY_KIND');
   return {
     slug: validateNarrativeSlug(input.slug, 'NARRATIVE_ENTITY_SLUG'),
-    kind: input.kind as NarrativeEntityKind,
+    kind: kind as NarrativeEntityKind,
     name: validateText(input.name, 200, 'NARRATIVE_ENTITY_NAME', false),
     aliases: validateNarrativeAliases(input.aliases),
     summaryMd: validateText(input.summaryMd, 8_000, 'NARRATIVE_ENTITY_SUMMARY', true),
@@ -602,12 +615,11 @@ export function validateVoiceSeedWriteFields(input: {
   textMd: unknown;
   priority: unknown;
 }): Omit<PortableNarrativeVoiceSeed, 'id'> {
-  if (typeof input.channel !== 'string' || !VOICE_SEED_CHANNEL_SET.has(input.channel))
-    fail('NARRATIVE_VOICE_SEED_CHANNEL');
+  const channel = validateNarrativeCustomKindSlug(input.channel, 'NARRATIVE_VOICE_SEED_CHANNEL');
   return {
     entityId: validateNarrativeId(input.entityId, 'NARRATIVE_VOICE_SEED_ENTITY'),
     title: validateText(input.title, 200, 'NARRATIVE_VOICE_SEED_TITLE', true),
-    channel: input.channel as VoiceSeedChannel,
+    channel: channel as VoiceSeedChannel,
     partnerIds: validateNarrativeIdList(input.partnerIds, 50, 'NARRATIVE_VOICE_SEED_PARTNERS'),
     situationTags: validateNarrativeTagList(
       input.situationTags,

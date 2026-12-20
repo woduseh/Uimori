@@ -100,6 +100,32 @@
   min-width: 0;
 }
 
+.work-control-number-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.work-control-range {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.work-control-number-input {
+  flex: 0 1 112px;
+}
+
+.work-control-number-row:not(:has(.work-control-range)) .work-control-number-input {
+  flex: 1 1 auto;
+}
+
+.work-control-unit {
+  flex: 0 0 auto;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
 /* Blank-Start Reader Host Summary Card */
 .work-start-summary-card {
   display: grid;

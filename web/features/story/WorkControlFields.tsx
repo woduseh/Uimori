@@ -1,8 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  defaultWorkNumberValue,
   defaultWorkValues,
   isWorkSelectCustomValue,
   WORK_CUSTOM_TEXT_DEFAULT_MAX,
+  WORK_NUMBER_ABS_MAX,
   WORK_TEXT_DEFAULT_MAX,
   type WorkField,
   type WorkSelectField,
@@ -279,6 +281,71 @@ function WorkFieldRow({
               </Chip>
             );
           })}
+        </div>
+      </div>
+    );
+  }
+
+  if (field.type === 'number') {
+    const numValue =
+      typeof value === 'number' && Number.isFinite(value) ? value : defaultWorkNumberValue(field);
+    const hasRange = field.min !== undefined && field.max !== undefined && field.max > field.min;
+    const clampNum = (raw: number) => {
+      let next = Math.max(-WORK_NUMBER_ABS_MAX, Math.min(WORK_NUMBER_ABS_MAX, raw));
+      if (field.min !== undefined && next < field.min) next = field.min;
+      if (field.max !== undefined && next > field.max) next = field.max;
+      return next;
+    };
+    return (
+      <div className="work-control-field" data-testid={`work-field-${field.id}`}>
+        <div className="work-control-head">
+          <label className="work-control-label" htmlFor={inputId}>
+            {field.label}
+          </label>
+          <span className="work-control-meta">
+            {field.unit ? `${formatNumber(numValue)}${field.unit}` : formatNumber(numValue)}
+          </span>
+        </div>
+        {field.description && (
+          <p className="work-control-description" id={descId}>
+            {field.description}
+          </p>
+        )}
+        <div className="work-control-number-row">
+          {hasRange && (
+            <input
+              type="range"
+              className="work-control-range"
+              aria-label={`${field.label} 슬라이더`}
+              min={field.min}
+              max={field.max}
+              step={field.step ?? 1}
+              value={numValue}
+              disabled={disabled}
+              onChange={(event) => {
+                const parsed = Number(event.target.value);
+                if (Number.isFinite(parsed)) onChange(field.id, clampNum(parsed));
+              }}
+            />
+          )}
+          <input
+            id={inputId}
+            type="number"
+            className="work-control-input work-control-number-input"
+            aria-describedby={field.description ? descId : undefined}
+            min={field.min ?? -WORK_NUMBER_ABS_MAX}
+            max={field.max ?? WORK_NUMBER_ABS_MAX}
+            step={field.step ?? 'any'}
+            value={numValue}
+            disabled={disabled}
+            onChange={(event) => {
+              const parsed = Number(event.target.value);
+              if (event.target.value.trim() !== '' && Number.isFinite(parsed)) {
+                onChange(field.id, clampNum(parsed));
+              }
+            }}
+          />
+          {field.unit && <span className="work-control-unit">{field.unit}</span>}
         </div>
       </div>
     );

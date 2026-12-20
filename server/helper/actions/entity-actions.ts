@@ -2,11 +2,10 @@ import { z } from 'zod/v4';
 import {
   DISCLOSURE_POLICIES,
   EPISTEMIC_HOLDER_STATES,
-  NARRATIVE_ENTITY_KINDS,
+  NARRATIVE_CUSTOM_KIND_PATTERN,
   normalizeEntitySlug,
   RELATION_DIRECTIONS,
   RELATION_VISIBILITIES,
-  VOICE_SEED_CHANNELS,
   type DisclosurePolicy,
   type EntityProjectionConfig,
   type EpistemicHolderState,
@@ -71,7 +70,14 @@ const entityManageSchema = z.strictObject({
     ),
   holderEntityId: itemId.optional().describe('Holder entity ID for holder_upsert/holder_delete.'),
   slug: z.string().max(100).optional(),
-  kind: z.enum(NARRATIVE_ENTITY_KINDS).optional(),
+  kind: z
+    .string()
+    .regex(NARRATIVE_CUSTOM_KIND_PATTERN)
+    .refine((v) => v !== '__proto__' && v !== 'constructor' && v !== 'prototype')
+    .optional()
+    .describe(
+      'Entity kind slug (built-ins: character, location, faction, item, rule, concept, or any custom lowercase slug).'
+    ),
   name: z.string().max(200).optional(),
   aliases: z.array(z.string().max(100)).max(50).optional(),
   summaryMd: z.string().max(8_000).optional(),
@@ -91,7 +97,14 @@ const entityManageSchema = z.strictObject({
     .optional()
     .describe('Relation visibility: public, secret, or known-by.'),
   title: z.string().max(200).optional(),
-  channel: z.enum(VOICE_SEED_CHANNELS).optional(),
+  channel: z
+    .string()
+    .regex(NARRATIVE_CUSTOM_KIND_PATTERN)
+    .refine((v) => v !== '__proto__' && v !== 'constructor' && v !== 'prototype')
+    .optional()
+    .describe(
+      'Voice seed channel slug (built-ins: dialogue, interior, narration, letter, or any custom lowercase slug).'
+    ),
   partnerIds: z.array(itemId).max(50).optional(),
   situationTags: z.array(z.string().max(80)).max(30).optional(),
   intentTags: z.array(z.string().max(80)).max(30).optional(),
@@ -159,7 +172,7 @@ export const entityManageTool: MultiActionToolDef<
   kind: 'multi',
   name: 'entity_manage',
   description:
-    'Read and edit structured narrative entities (characters/locations/factions/items/rules/concepts), relations, pure-Markdown situational voice seeds, and epistemic secrets/holders for a work or bot.',
+    'Read and edit structured narrative entities (built-in character/location/faction/item/rule/concept or custom slug kinds), relations, pure-Markdown situational voice seeds (built-in dialogue/interior/narration/letter or custom slug channels), and epistemic secrets/holders for a work or bot.',
   schema: entityManageSchema,
   actionNames: ENTITY_MANAGE_ACTIONS,
   mcpExposed: true,
