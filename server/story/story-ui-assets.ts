@@ -187,19 +187,6 @@ export function projectNativeWorkVisualCatalog(
   };
 }
 
-export function projectNativeWorkStoryUiAssetUrls(
-  store: Pick<Store, 'db'> & Partial<Pick<Store, 'narrativeLedger'>>,
-  work: NativeWorkContent,
-  allowBotAssets: boolean,
-  existingRisuUrls: ReadonlyMap<string, string | null> = new Map()
-): Map<string, string | null> {
-  if (!allowBotAssets) return new Map();
-  return projectNativeWorkVisualCatalog(store, work, allowBotAssets, {
-    existingRisuUrls,
-    audience: 'translator',
-  }).urlMap;
-}
-
 export function buildVisualCatalogFromSnapshot(snapshot: RunSnapshot): NativeVisualCatalog | null {
   if (!botAssetsEnabled(snapshot.settings)) return null;
   const nativeWork = snapshot.profile?.nativeWork;

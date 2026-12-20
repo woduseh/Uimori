@@ -121,7 +121,7 @@ export function initNarrativeGraphSchema(db: DatabaseSync): void {
       claim_id TEXT NOT NULL,
       supersedes_event_id TEXT,
       status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status = 'confirmed'),
-      origin TEXT NOT NULL CHECK(origin IN ('author','mcp','handover','reanchored','extracted','writer')),
+      origin TEXT NOT NULL CHECK(origin IN ('author','mcp','reanchored','writer')),
       payload TEXT NOT NULL,
       created_at TEXT NOT NULL,
       FOREIGN KEY(chat_id, source_id) REFERENCES sources(chat_id, id) ON DELETE CASCADE
@@ -176,7 +176,7 @@ export function initResponseStreamsSchema(db: DatabaseSync): void {
   `);
 }
 
-export function initV16MigrationTables(db: DatabaseSync): void {
+export function initWorkspaceAuxiliarySchema(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS scene_context (
       source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
@@ -245,7 +245,7 @@ export function initV16MigrationTables(db: DatabaseSync): void {
   `);
 }
 
-export function initV18MigrationTables(db: DatabaseSync): void {
+export function initResourceUndoSchema(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS resource_undo_entries (
       kind TEXT NOT NULL,
@@ -375,8 +375,7 @@ export function createCanonicalSchema(db: DatabaseSync): void {
       model_id TEXT,
       thought_level TEXT,
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      harness TEXT NOT NULL DEFAULT 'agy' CHECK(harness = 'agy')
+      updated_at TEXT NOT NULL
     );
     CREATE INDEX acp_sessions_scope ON acp_sessions(chat_id,updated_at DESC);
 
@@ -405,8 +404,8 @@ export function createCanonicalSchema(db: DatabaseSync): void {
 
   initCredentialsSchema(db);
   initResponseStreamsSchema(db);
-  initV16MigrationTables(db);
-  initV18MigrationTables(db);
+  initWorkspaceAuxiliarySchema(db);
+  initResourceUndoSchema(db);
   initProviderBatchesSchema(db);
 
   db.exec(`

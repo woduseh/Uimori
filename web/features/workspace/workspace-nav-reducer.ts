@@ -185,7 +185,6 @@ export type WorkspaceNavAction =
     }
   | { type: 'ASK_HELPER_RESOURCE'; resource: WorkspaceResourceRef }
   | { type: 'CLEAR_HELPER_RESOURCE' }
-  | { type: 'SET_HELPER_SCOPE'; scope: AcpScope | null }
   | { type: 'REQUEST_HELPER_SEARCH'; openNavDrawer?: boolean }
   | { type: 'SELECT_STORY_CHAT' }
   | { type: 'OPEN_CHAT_WORKSPACE' }
@@ -460,11 +459,6 @@ export function workspaceNavReducer(
       return state.helper.resource === null
         ? state
         : { ...state, helper: { ...state.helper, resource: null } };
-
-    case 'SET_HELPER_SCOPE':
-      return JSON.stringify(state.helper.scope) === JSON.stringify(action.scope)
-        ? state
-        : { ...state, helper: { ...state.helper, scope: action.scope } };
 
     case 'REQUEST_HELPER_SEARCH':
       return {

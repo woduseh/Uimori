@@ -15,7 +15,6 @@ const localWorkers = Math.max(
 const ISOLATED_TESTS = [
   'tests/anthropic-batch.test.ts',
   'tests/backup-service.test.ts',
-  'tests/context-compaction.test.ts',
   'tests/database-schema.test.ts',
   'tests/google-gemini-transport.test.ts',
   'tests/illustration-runner.test.ts',

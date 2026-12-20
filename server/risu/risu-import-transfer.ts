@@ -8,7 +8,7 @@ import {
   type NativeTransferFile,
 } from '../../core/native-transfer.js';
 import type { RisuImportPreview } from '../../core/risu-import.js';
-import { tryConvertLegacyPackageToNativeContent } from '../library/legacy-content-migration.js';
+import { tryConvertRisuPersonaToNative } from './risu-persona-conversion.js';
 import { inspectBundle } from '../library/resource-bundle.js';
 import {
   validatePreparedNativeTransfer,
@@ -55,8 +55,7 @@ export function buildRisuTransfer({
   const { kind } = input;
   const convertedPersona =
     kind === 'persona'
-      ? tryConvertLegacyPackageToNativeContent({
-          kind: 'persona',
+      ? tryConvertRisuPersonaToNative({
           title,
           description: pkg.description,
           pkg,

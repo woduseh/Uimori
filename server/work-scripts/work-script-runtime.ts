@@ -161,22 +161,6 @@ export function isWorkScriptAuxEnabled(
   return scripts.aux?.enabled === true;
 }
 
-export async function buildReaderWorkScriptBundle(
-  scripts: NativeWorkScripts | undefined,
-  chatSettings?: Pick<Settings, 'workScriptAuxEnabled'>
-): Promise<ReaderWorkScriptBundle | undefined> {
-  if (!scripts?.modules.length) return undefined;
-  const inspected = await compileAndInspectWorkScripts(scripts);
-  if (!inspected.ok) return undefined;
-  return {
-    digest: inspected.bundle.digest,
-    entry: inspected.bundle.entry,
-    modules: inspected.bundle.modules,
-    hooks: inspected.hooks,
-    auxEnabled: isWorkScriptAuxEnabled(scripts, chatSettings),
-  };
-}
-
 const HOOK_EXPORT_PATTERNS: readonly { hook: WorkScriptHookName; re: RegExp }[] = [
   { hook: 'onAction', re: /\bonAction\b/u },
   { hook: 'onTurnCommitted', re: /\bonTurnCommitted\b/u },

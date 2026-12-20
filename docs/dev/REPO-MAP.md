@@ -53,7 +53,7 @@
   - Windows 샌드박스에서 `tests/blob-store-and-v18.test.ts`가 `EPERM … link`로 실패하면 임시 폴더의 하드 링크 권한을 확인한다. 긴 임시 경로에서 SQLite 열기 오류도 같이 날 수 있다. 하드 링크가 허용되는 검증 환경에서 같은 전체 명령으로 대조한다.
 - **경량 UI 시각 검증·스크린샷 (`npm run ui:snap`)**:
   - `browserPath()` 자동 탐색, stale `dist` 자동 빌드, 임시 DB/서버 자동 기동·정리, 콘솔·페이지 오류·가로 오버플로·깨진 이미지 자동 진단을 포함해 바로 실행할 수 있다.
-  - 기본 캡처: `npm run ui:snap -- --seed chat` (`--seed empty|basic|chat|providers|risu`, `--settings <탭명>`, `--prod-ui`, `--viewports desktop,mobile`, `--out <dir>`, `--click-text <text>`, `--wait-for <selector>`, `--fixture`)
+  - 기본 캡처: `npm run ui:snap -- --seed chat` (`--seed empty|basic|chat|providers|risu`, `--settings <탭명>`, `--prod-ui`, `--viewports desktop,mobile`, `--out <dir>`, `--click-text <text>`, `--wait-for <selector>`)
   - 예(운영 UI 프로바이더 설정 1줄 캡처): `npm run ui:snap -- --seed providers --prod-ui --settings "프로바이더와 모델"`
   - 커스텀 인터랙션 시나리오: `npm run ui:snap -- --seed providers --scenario <file.mjs>` — 시나리오 파일은 외부 import 없이 `export default async function ({ openPage, openSettings, capture, api, seeded, viewports }) { ... }`만 작성하면 된다.
 - **공식 Playwright 회귀 (`npm run verify`)**:

@@ -87,10 +87,8 @@ function makeMcpCtx(store: Store): AgentActionContext {
       return args.chatId;
     },
     optionalChatId: (args) => args.chatId,
-    assertImageInputSupported: () => {},
     deliverImage: (r) => r.result,
     runMutation: (_tool, _raw, _chatId, apply) => apply(),
-    replayResult: () => undefined,
   };
 }
 
@@ -459,10 +457,6 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
     });
 
     const chat = store.createChat('Writeback 테스트', { botId: bot.id });
-    // Enable autoExtract on turn frame to verify writer writeback skips redundant paid extraction
-    store.narrativeLedger.updateFrame(chat.id, {
-      defaults: { autoExtract: true },
-    });
 
     const opening = store.transaction(() =>
       store.sources.createStandaloneInTransaction(chat.id, {

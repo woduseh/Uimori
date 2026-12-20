@@ -79,11 +79,6 @@ export function readSourceRunSnapshot(
   return executionSnapshot(store, buildStandaloneSourceSnapshot(store, source));
 }
 
-export function readTranslationSelection(store: Store, runId: string, input: unknown): RunSnapshot {
-  const stored = readStoredRunSnapshot(store, runId);
-  return resolveTranslationSelectionFromStored(store, stored, input);
-}
-
 export function readSourceTranslationSelection(
   store: Store,
   source: Pick<Source, 'id' | 'chatId' | 'runId' | 'parentRevision' | 'requestText' | 'isOpening'>,

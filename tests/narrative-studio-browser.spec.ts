@@ -520,26 +520,27 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
     '범위에서 제외'
   );
 
-  // Backwards-compatible read-only badge for legacy/API-seeded restricted overrides + clean reset to verbatim
+  // Retired `restricted` override kind is rejected by the API; switching back to verbatim clears omitted cleanly
   const detailAfterScene = await apiJson<ChatDetail>(request, 'GET', `/api/chats/${chat.id}`);
   const firstScene = detailAfterScene.sources[0]!;
-  await apiJson(request, 'PUT', `/api/chats/${chat.id}/narrative-frame`, {
-    defaults: {
-      sceneOverrides: {
-        [firstScene.id]: {
-          kind: 'restricted',
-          visibleText: '서하가 차분히 우산을 건넸다.',
-          sourceHash: firstScene.hash,
+  const retiredRes = await request.put(`/api/chats/${chat.id}/narrative-frame`, {
+    data: {
+      defaults: {
+        sceneOverrides: {
+          [firstScene.id]: {
+            kind: 'restricted',
+            visibleText: '서하가 차분히 우산을 건넸다.',
+            sourceHash: firstScene.hash,
+          },
         },
       },
     },
   });
-  await page.reload();
-  const restrictedInspector = await openSceneInspector();
-  const restrictedControl = restrictedInspector.getByTestId('scene-visibility-control');
-  await expect(restrictedControl).toContainText('대체문 사용');
-  await restrictedControl.getByRole('radio', { name: '원문 사용', exact: true }).click();
-  await expect(restrictedControl).not.toContainText('대체문 사용');
+  expect(retiredRes.status()).toBe(400);
+
+  const reloadedControl = reloadedInspector.getByTestId('scene-visibility-control');
+  await reloadedControl.getByRole('radio', { name: '원문 사용', exact: true }).click();
+  await expect(reloadedControl).toContainText('원문 사용');
 });
 
 test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and branch isolation', async ({

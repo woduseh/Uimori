@@ -41,12 +41,6 @@ const SAFE_PACKAGE_ASSET_URL_RE =
   /^\/api\/(?:package-image-blobs|package-media-blobs)\/[a-f0-9]{64}(?:\?[A-Za-z0-9=&_-]+)?$/u;
 const SAFE_SVG_FRAGMENT_URL_RE = /^#[A-Za-z_][A-Za-z0-9_.-]*$/u;
 
-export function isSafePackageMediaUrl(value: unknown): value is string {
-  return (
-    typeof value === 'string' && /^\/api\/package-media-blobs\/[a-f0-9]{64}$/u.test(value.trim())
-  );
-}
-
 export type SanitizeWorkCssOptions = {
   disableAssets?: boolean;
 };

@@ -86,10 +86,8 @@ function makeMcpCtx(store: Store): AgentActionContext {
       return args.chatId;
     },
     optionalChatId: (args) => args.chatId,
-    assertImageInputSupported: () => {},
     deliverImage: (r) => r.result,
     runMutation: (_tool, _raw, _chatId, apply) => apply(),
-    replayResult: () => undefined,
   };
 }
 

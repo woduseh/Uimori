@@ -39,7 +39,6 @@ import { queryKeys } from '../../lib/query-client.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { isModelSelectable } from '../providers/model-selection.js';
 import { resolvePackageStart, type PackageStartSnapshot } from '../../../core/package-start.js';
-import '../library/package-authoring.css';
 import { ContentAvatar } from '../library/ContentAvatar.js';
 import { ContentPicker } from '../library/ContentPicker.js';
 import type { ContentRole } from '../../../core/risu-content.js';

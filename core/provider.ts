@@ -62,8 +62,7 @@ export type ReadBudget = {
   tokenizer: TokenizerProfileId;
   ranges?: (number | null)[];
 };
-const metadata = ({ text: _text, chatId: _chatId, loreFolder: _loreFolder, ...item }: Resource) =>
-  item;
+const metadata = ({ text: _text, chatId: _chatId, ...item }: Resource) => item;
 const scopedMetadata = (item: Resource, allowedIds: Set<string>) => ({
   ...metadata(item),
   ...(item.relatedIds ? { relatedIds: item.relatedIds.filter((id) => allowedIds.has(id)) } : {}),

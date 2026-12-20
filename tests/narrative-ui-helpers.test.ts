@@ -1,16 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { resolveEffectivePerspective } from '../core/narrative-ledger-validation.js';
 import {
   parsePendingCommand,
   planStorySubmission,
   type PlanStorySubmissionInput,
 } from '../core/story-submission-machine.js';
 import {
-  buildPerspectivePatch,
   formatAdapterLabel,
   formatLedgerEventOpLabel,
   formatPerspectiveSummary,
-  isNonFocalDistance,
 } from '../web/features/story/narrative-labels.js';
 
 describe('narrative UI helpers', () => {
@@ -100,98 +97,5 @@ describe('narrative UI helpers', () => {
       })
     );
     expect(parsed?.payload.expectedNarrativeFrameRevision).toBe(4);
-  });
-
-  test('buildPerspectivePatch preserves explicit one-turn clears over chat defaults and treats objective/omniscient as non-focal', () => {
-    const defaults = {
-      person: 'third' as const,
-      distance: 'limited' as const,
-      focalEntityId: 'e-seoha',
-      unreliableNarrator: true,
-    };
-
-    expect(isNonFocalDistance('omniscient')).toBe(true);
-    expect(isNonFocalDistance('objective')).toBe(true);
-    expect(isNonFocalDistance('limited')).toBe(false);
-
-    // Clearing focalEntityId for 1 turn over a chat default keeps explicit null
-    const clearedFocal = buildPerspectivePatch('turn', defaults, defaults, {
-      focalEntityId: null,
-    });
-    expect(clearedFocal).toEqual({ focalEntityId: null });
-    expect(
-      resolveEffectivePerspective({ defaultPerspective: defaults }, { perspective: clearedFocal })
-    ).toMatchObject({
-      person: 'third',
-      distance: 'limited',
-      focalEntityId: null,
-      unreliableNarrator: true,
-    });
-
-    // Toggling off unreliableNarrator for 1 turn keeps explicit false
-    const clearedUnreliable = buildPerspectivePatch('turn', defaults, defaults, {
-      unreliableNarrator: false,
-    });
-    expect(clearedUnreliable).toEqual({ unreliableNarrator: false });
-    expect(
-      resolveEffectivePerspective(
-        { defaultPerspective: defaults },
-        { perspective: clearedUnreliable }
-      )
-    ).toMatchObject({ unreliableNarrator: false });
-
-    // Resetting person & distance to 'auto' for 1 turn keeps explicit 'auto'
-    const clearedPerson = buildPerspectivePatch('turn', defaults, defaults, { person: 'auto' });
-    expect(clearedPerson).toEqual({ person: 'auto' });
-
-    // Switching to objective clears focalEntityId over default
-    const objectiveTurn = buildPerspectivePatch('turn', defaults, defaults, {
-      distance: 'objective',
-    });
-    expect(objectiveTurn).toEqual({ distance: 'objective', focalEntityId: null });
-    expect(
-      formatPerspectiveSummary(
-        resolveEffectivePerspective(
-          { defaultPerspective: defaults },
-          { perspective: objectiveTurn }
-        ),
-        new Map([['e-seoha', '서하']])
-      )
-    ).toBe('3인칭 관찰자, 신뢰할 수 없는 서술자');
-
-    // Default scope strips focalEntityId on objective and strips default auto/false values
-    expect(
-      buildPerspectivePatch('default', undefined, defaults, { distance: 'objective' })
-    ).toEqual({
-      person: 'third',
-      distance: 'objective',
-      unreliableNarrator: true,
-    });
-
-    // Reverting 1-turn override back to match defaults clears direction.perspective
-    expect(buildPerspectivePatch('turn', defaults, defaults, {})).toBeUndefined();
-
-    // Picking a focal character when work baseline is omniscient or objective automatically switches distance to 'limited'
-    const omniscientWork = { person: 'third' as const, distance: 'omniscient' as const };
-    expect(
-      buildPerspectivePatch(
-        'turn',
-        undefined,
-        omniscientWork,
-        { focalEntityId: 'e-yujin' },
-        omniscientWork
-      )
-    ).toEqual({ distance: 'limited', focalEntityId: 'e-yujin' });
-
-    const objectiveWork = { person: 'third' as const, distance: 'objective' as const };
-    expect(
-      buildPerspectivePatch(
-        'default',
-        undefined,
-        objectiveWork,
-        { focalEntityId: 'e-yujin' },
-        objectiveWork
-      )
-    ).toEqual({ distance: 'limited', focalEntityId: 'e-yujin' });
   });
 });

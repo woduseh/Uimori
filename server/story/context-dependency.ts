@@ -12,9 +12,9 @@ export function contextDependencyKey(
     compactedCount !== undefined ? new Set(historySlice.map((entry) => entry.revision)) : null;
 
   // Sia #3: Compaction dependency uses scene-independent, 1-shot-independent `policyKey`
-  // plus ONLY non-verbatim (omitted/restricted) scene overrides within the compacted prefix!
+  // plus ONLY omitted scene overrides within the compacted prefix!
   // Appending new verbatim scenes or staging uncompacted 1-shot reveals NEVER invalidates past summaries,
-  // while editing/restricting/omitting a compacted scene or switching POV invalidates safely.
+  // while editing/omitting a compacted scene or switching POV invalidates safely.
   // Legacy chats have neither policyKey nor visibleHistory -> 100% byte-identical!
   const narrativePolicy = snapshot.narrativeReceipt?.policyKey ?? snapshot.narrative?.policyKey;
   const timeAnchor = snapshot.narrativeReceipt?.timeAnchor ?? snapshot.narrative?.timeAnchor;
@@ -23,11 +23,7 @@ export function contextDependencyKey(
   const nonVerbatimScenes = (snapshot.narrative?.visibleHistory ?? []).flatMap((scene) => {
     if (sliceIds && !sliceIds.has(scene.sourceId)) return [];
     if (scene.kind === 'verbatim') return [];
-    return [
-      scene.kind === 'restricted'
-        ? [scene.sourceId, 'restricted', scene.projectionHash]
-        : [scene.sourceId, 'omitted', null],
-    ];
+    return [[scene.sourceId, 'omitted', null]];
   });
 
   return createHash('sha256')
@@ -51,25 +47,4 @@ export function contextDependencyKey(
       })
     )
     .digest('hex');
-}
-
-export function matchesContextDependencyKey(
-  snapshot: RunSnapshot,
-  dependencyKey: string,
-  compactedCount: number
-): boolean {
-  const compactedKey =
-    compactedCount > 0
-      ? contextDependencyKey(snapshot, { compactedCount })
-      : contextDependencyKey(snapshot);
-  if (dependencyKey === compactedKey) return true;
-  // Lia F1: Pre-PR5 legacy checkpoints hashed full-history sceneContext revisions.
-  // Accept the legacy full-history key only when no narrative visibility policy is active,
-  // preserving 0-recompaction reuse for legacy chats with toggled uncompacted scenes.
-  const hasNarrativePolicy = Boolean(
-    snapshot.narrativeReceipt?.policyKey ?? snapshot.narrative?.policyKey
-  );
-  return (
-    !hasNarrativePolicy && compactedCount > 0 && dependencyKey === contextDependencyKey(snapshot)
-  );
 }

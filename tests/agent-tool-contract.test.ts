@@ -38,7 +38,7 @@ import {
 import { savePromptCombinationDirect } from '../server/helper/helper-prompt-combination-tools.js';
 import { smallerHelperRead } from '../server/helper/helper-read-shrinking.js';
 import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
-import { helperSceneEditTarget } from '../server/helper/helper-scene-tools.js';
+import { sha256Hex } from '../core/sha256.js';
 import { executeAcpMcpTool, executeMcpTool } from '../server/helper/mcp-tools.js';
 import {
   createEntity,
@@ -276,7 +276,15 @@ const revisionOf = (fx: Fixture, kind: 'content' | 'model' | 'prompt-preset', id
   fx.store.product.stored(kind, id).revision;
 
 function editTarget(fx: Fixture) {
-  return helperSceneEditTarget(fx.store, fx.chatId, fx.sceneId);
+  const source = fx.store.source(fx.sceneId);
+  return {
+    chatId: fx.chatId,
+    sourceId: source.id,
+    target: 'original' as const,
+    expectedRevision: source.editRevision ?? 0,
+    expectedSourceHash: source.hash,
+    expectedTextHash: sha256Hex(source.text),
+  };
 }
 
 const MANUAL_PRICING = {

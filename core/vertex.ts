@@ -12,7 +12,6 @@ import {
   ProviderTransportError,
   waitForProviderCooldown,
 } from './provider-fetch.js';
-import { materializeProviderFiles } from './provider-files.js';
 import {
   rateLimitedCallUsage,
   readProviderHttpDiagnostic,
@@ -273,14 +272,7 @@ export async function executeGeminiProvider(
     if (signal.aborted) return failure('CANCELLED');
     const withheldBody = diagnosticVertexBody(prepared.body);
     assertContextBudget(withheldBody, request.contextBudget);
-    const imageBody = await materializeProviderImages(prepared.body, request, options, signal);
-    const wireBody = await materializeProviderFiles(
-      imageBody,
-      request,
-      options,
-      connection.protocol,
-      signal
-    );
+    const wireBody = await materializeProviderImages(prepared.body, request, options, signal);
     const body = JSON.stringify(wireBody);
     if (!vertex && !connection.credentialRef)
       throw new ProviderContractError('CREDENTIAL_UNAVAILABLE');

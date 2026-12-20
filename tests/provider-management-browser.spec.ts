@@ -1356,16 +1356,6 @@ test('ACP quota, AI credits, NovelAI subscription, and CLI auto-update controls 
   let autoUpdateEnabled = true;
   let agyUpdated = false;
   const acpStatus = () => ({
-    harnesses: [
-      {
-        harness: 'agy',
-        state: 'running',
-        version: agyUpdated ? '1.5.27' : '1.5.26',
-        configOptions: [],
-        loginCommand: 'agy acp --login',
-        error: null,
-      },
-    ],
     state: 'running',
     executable: '/data/cli-tools/agy/versions/1.5.26/agy',
     version: agyUpdated ? '1.5.27' : '1.5.26',

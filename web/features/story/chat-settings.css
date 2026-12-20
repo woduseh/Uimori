@@ -290,15 +290,6 @@
   margin-top: 0;
   padding-block: 14px;
 }
-.chat-settings-panel .context-content {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-.chat-settings-panel .context-content > p {
-  margin: 0;
-}
-.chat-settings-panel .chat-settings-memory,
 .chat-settings-panel .chat-settings-images {
   margin-top: 28px;
 }
@@ -307,7 +298,6 @@
   padding-top: 0;
   margin-top: 0;
 }
-.chat-settings-panel .context-content > details:not(.settings-disclosure-panel),
 .chat-settings-panel .story-panel > details:not(.settings-disclosure-panel) {
   border-top: var(--hairline) solid var(--line);
   padding-top: 12px;

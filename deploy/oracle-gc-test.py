@@ -26,9 +26,9 @@ class GarbageCollection(unittest.TestCase):
         self.root.mkdir()
         self.live = {"Name": "/uimori-app-1", "Image": "current", "State": {"Health": {"Status": "healthy"}},
             "Mounts": [{"Destination": "/data", "Name": "live-data"}]}
-        self.containers = [self.live, {"Image": "pocketrisu"}, {"Image": "tia-workspace"}, {"Image": "stopped-app"}]
+        self.containers = [self.live, {"Image": "other-service"}, {"Image": "stopped-app"}]
         self.images = [image(name) for name in ["current", "previous", "obsolete", "stopped-app"]]
-        self.images += [image("pocketrisu", managed=False), image("tia-workspace", managed=False),
+        self.images += [image("other-service", managed=False),
             image("registry-image", tags=["my-registry/uimori:keep"])]
         self.current = self.record("current", 100, image="current", previousImage="previous")
         for file in [self.current / "private/environment", self.current / "private/data/uimori.sqlite"]:
@@ -107,56 +107,6 @@ class GarbageCollection(unittest.TestCase):
         self.assertNotIn("unowned-stage", plan["images"])
         self.assertNotIn("container-stage", plan["images"])
 
-    def test_workspace_keeps_active_and_most_recent_unused_candidate(self):
-        old = (datetime.now(timezone.utc) - timedelta(days=35)).isoformat()
-        newer = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
-        self.containers.append({"Name": "/tia-workspace-workspace-1",
-                                "Image": "tia-workspace", "State": {"Running": True, "Health": {"Status": "healthy"}}})
-        self.images.extend([
-            image("ws-old", managed=False, tags=["sisters-workspace-candidate:1.0.4"], created=old),
-            image("ws-previous", managed=False, tags=["sisters-workspace-candidate:1.1.1"], created=newer),
-            image("ws-thirdparty", managed=False, tags=["another-repository:old"], created=old),
-        ])
-        plan = self.plan()
-        self.assertIn("ws-old", plan["images"])
-        self.assertNotIn("ws-previous", plan["images"])
-        self.assertIn("ws-previous", plan["protectedImages"])
-        self.assertNotIn("ws-thirdparty", plan["images"])
-        self.assertNotIn("tia-workspace", plan["images"])
-
-    def test_explicit_workspace_previous_wins_and_recent_builds_are_spared(self):
-        old = (datetime.now(timezone.utc) - timedelta(days=40)).isoformat()
-        fresh = datetime.now(timezone.utc).isoformat()
-        self.containers.append({"Name": "/tia-workspace-workspace-1",
-                                "Image": "tia-workspace", "State": {"Running": True, "Health": {"Status": "healthy"}}})
-        self.images.extend([
-            image("ws-prev", managed=False, tags=[gc.WORKSPACE_ROLLBACK_TAG], created=old),
-            image("ws-old", managed=False, tags=["tia-workspace-candidate:1.0.4"], created=old),
-            image("ws-new", managed=False, tags=["sisters-workspace-candidate:1.2.0"], created=fresh),
-        ])
-        plan = self.plan()
-        self.assertIn("ws-prev", plan["protectedImages"])
-        self.assertNotIn("ws-prev", plan["images"])
-        self.assertNotIn("ws-new", plan["images"])
-        self.assertIn("ws-old", plan["images"])
-        self.containers.remove(self.containers[-1])
-        self.assertNotIn("ws-old", self.plan()["images"], "No running Workspace means no cross-service cleanup")
-
-    def test_workspace_ambiguous_previous_fails_closed(self):
-        old = (datetime.now(timezone.utc) - timedelta(days=40)).isoformat()
-        self.containers.append({"Name": "/tia-workspace-workspace-1",
-                                "Image": "tia-workspace", "State": {"Running": True, "Health": {"Status": "healthy"}}})
-        self.images.extend([
-            image("ws-old", managed=False, tags=["sisters-workspace-candidate:1.0"], created=old),
-            image("ws-no-date", managed=False, tags=["sisters-workspace-candidate:1.1"]),
-        ])
-        self.assertNotIn("ws-old", self.plan()["images"])
-        self.images[-1]["Created"] = old
-        self.images[-1]["RepoTags"] = [gc.WORKSPACE_ROLLBACK_TAG]
-        self.assertIn("ws-old", self.plan()["images"])
-        self.containers[-1]["State"]["Health"]["Status"] = "unhealthy"
-        self.assertNotIn("ws-old", self.plan()["images"])
-
     def test_unmanaged_and_symlink_directories_are_not_adopted_for_cleanup(self):
         unowned = self.record("old-runner", 1, managedBy="older-runner")
         alien = self.root / "unrelated"; alien.mkdir()
@@ -202,16 +152,9 @@ class GarbageCollection(unittest.TestCase):
         self.assertEqual(next_plan["images"], [])
         self.assertEqual(next_plan["directories"], [])
 
-    def test_multi_tagged_workspace_image_untags_exact_refs_without_force(self):
-        self.containers.append({"Name": "/tia-workspace-workspace-1", "Image": "tia-workspace",
-                                "State": {"Running": True, "Health": {"Status": "healthy"}}})
-        from datetime import datetime, timedelta, timezone
-        stamp = (datetime.now(timezone.utc) - timedelta(days=40)).isoformat()
-        target = image("ws-old", managed=False, tags=["sisters-workspace-candidate:old",
-                        "tia-workspace-local:old"], created=stamp)
-        previous = image("ws-previous", managed=False,
-                         tags=[gc.WORKSPACE_ROLLBACK_TAG], created=stamp)
-        self.images.extend([target, previous])
+    def test_multi_tagged_uimori_image_untags_exact_refs_without_force(self):
+        target = image("old-multi", tags=["uimori:release-0.9", "uimori:candidate-old"])
+        self.images.append(target)
         seen = []
         def docker(*args):
             seen.append(args)
@@ -232,16 +175,15 @@ class GarbageCollection(unittest.TestCase):
                 return "\n".join(item["Id"] for item in self.images)
             raise AssertionError(args)
         plan = self.plan()
-        self.assertEqual(plan["imageTags"]["ws-old"],
-                         ["sisters-workspace-candidate:old", "tia-workspace-local:old"])
+        self.assertEqual(plan["imageTags"]["old-multi"],
+                         ["uimori:release-0.9", "uimori:candidate-old"])
         result = gc.apply_plan(plan, self.root, docker)
         self.assertEqual(result["status"], "PASS", result)
-        self.assertIn("ws-old", result["removed"]["images"])
+        self.assertIn("old-multi", result["removed"]["images"])
         self.assertEqual([call for call in seen if call[:2] == ("image", "rm") and call[2] != "obsolete"], [
-            ("image", "rm", "sisters-workspace-candidate:old"),
-            ("image", "rm", "tia-workspace-local:old"),
+            ("image", "rm", "uimori:release-0.9"),
+            ("image", "rm", "uimori:candidate-old"),
         ])
-        self.assertIn(previous, self.images)
 
     def test_multi_tagged_image_rebound_tag_refuses_all_removal(self):
         plan = {"images": ["old"], "imageTags": {"old": ["uimori:old", "uimori:old-alias"]},

@@ -11,6 +11,7 @@ import {
   createEmptyNativeCreativeProgram,
   isNativeCreativeProgram,
   resolveWritingEngine,
+  type NativeCreativeProgramV1,
 } from '../core/creative-preset.js';
 import { buildCanonEntityIndex, renderNarrativeTurnFrame } from '../core/entity-projection.js';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
@@ -36,13 +37,9 @@ import {
   resolvePromptValues,
   validateEditableRisuPrompt,
 } from '../core/risu-prompt.js';
-import {
-  SEMANTIC_PROMPT_IR_VERSION,
-  SEMANTIC_STORY_OPENING_TEXT,
-} from '../core/semantic-prompt-ir.js';
+import { SEMANTIC_STORY_OPENING_TEXT } from '../core/semantic-prompt-ir.js';
 import { sha256Hex } from '../core/sha256.js';
 import type { RunSnapshot } from '../core/types.js';
-import { ValidationError } from '../core/validation-error.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
 import { createApp } from '../server/app.js';
 import { ChatOptionsStore } from '../server/chat/chat-options.js';
@@ -52,9 +49,7 @@ import { requestLore } from '../server/execution/request-lore.js';
 import { inspectNextRequest } from '../server/execution/request-preview.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
-import { migrateLegacyNativePresets } from '../server/library/legacy-preset-migration.js';
 import { createEntity, readNarrativeGraph } from '../server/library/narrative-graph-store.js';
-import { extractNativePhemeProgram } from '../server/library/native-pheme-preset.js';
 import { legacyPhemeRpTemplate } from './fixtures/legacy-pheme-risu.js';
 import {
   applyWorkspacePromptPreset,
@@ -68,7 +63,6 @@ import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import type { Store } from '../server/store.js';
 import { mainContextParts } from '../server/story/context-parts.js';
 import { prepareLoreSelection } from '../server/story/lore-selection.js';
-import { appErrorUiMessage } from '../web/lib/api-errors.js';
 import { completedSource } from './fixtures/story.js';
 
 const dirs: string[] = [];
@@ -124,7 +118,7 @@ function installNativePheme(
   store: Store,
   dialect: 'pheme' | 'pheme-novel' = 'pheme',
   values: Record<string, string | boolean> = {}
-): { preset: PromptPreset; program: ReturnType<typeof extractNativePhemeProgram> } {
+): { preset: PromptPreset; program: NativeCreativeProgramV1 } {
   const tpl = builtinPromptTemplate(dialect)!;
   if (!isNativeCreativeProgram(tpl.program)) {
     throw new Error('Expected canonical Native Creative Preset');
@@ -235,7 +229,7 @@ describe('v0.61 review fixes — prompt flattening, Phēmē guard, Turn Frame, t
     ).toBe(true);
   });
 
-  test('#2 [P1] Modified Phēmē removed wrapper blocks stay untouched on legacy-risu during migration instead of silently dropping user instructions', async () => {
+  test('#2 [P1] Legacy Risu presets route to legacy-risu and preserve user block instructions intact', async () => {
     const { store } = await makeApp();
     const rpTemplate = legacyPhemeRpTemplate();
 
@@ -248,54 +242,16 @@ describe('v0.61 review fixes — prompt flattening, Phēmē guard, Turn Frame, t
       return validateEditableRisuPrompt(cloned);
     };
 
-    const expectUnverifiedCloneError = (program: ReturnType<typeof makeModifiedPheme>) => {
-      try {
-        extractNativePhemeProgram(program);
-        throw new Error('Expected ValidationError');
-      } catch (caught) {
-        expect(caught).toBeInstanceOf(ValidationError);
-        expect((caught as ValidationError).code).toBe('NATIVE_PHEME_SOURCE_UNVERIFIED');
-      }
-    };
-
-    // Case A: Modified pheme-v3-previous-context-introduction -> MUST NOT migrate, stays on legacy-risu
     const editedIntro = makeModifiedPheme(
       'pheme-v3-previous-context-introduction',
       'USER_INTRO_GUARD_MARKER_7011'
     );
-    expectUnverifiedCloneError(editedIntro);
-
     const introPreset = store.product.promptPreset({
       title: 'Intro 수정 Phēmē',
       role: 'main',
       program: editedIntro,
       values: rpTemplate.values,
     }) as PromptPreset;
-
-    // Case B: Modified pheme-v3-previous-context-close -> MUST NOT migrate, stays on legacy-risu
-    const editedClose = makeModifiedPheme(
-      'pheme-v3-previous-context-close',
-      'USER_CLOSE_GUARD_MARKER_7022'
-    );
-    expectUnverifiedCloneError(editedClose);
-
-    const closePreset = store.product.promptPreset({
-      title: 'Close 수정 Phēmē',
-      role: 'main',
-      program: editedClose,
-      values: rpTemplate.values,
-    }) as PromptPreset;
-
-    // Control Case C: Modified preserved block (welcome) MIGRATES cleanly to Native Semantic IR and preserves edit
-    const editedWelcome = makeModifiedPheme('pheme-v6-welcome', 'USER_WELCOME_KEEP_7033');
-    const welcomePreset = store.product.promptPreset({
-      title: 'Welcome 수정 Phēmē',
-      role: 'main',
-      program: editedWelcome,
-      values: rpTemplate.values,
-    }) as PromptPreset;
-
-    migrateLegacyNativePresets(store);
 
     const work = store.product.content({
       kind: 'bot',
@@ -317,43 +273,8 @@ describe('v0.61 review fixes — prompt flattening, Phēmē guard, Turn Frame, t
       'USER_INTRO_GUARD_MARKER_7011'
     );
 
-    applyWorkspacePromptPreset(store, {
-      expectedRevision: promptWorkspace(store).revision,
-      role: 'main',
-      presetId: closePreset.id,
-    });
-    const closeInspected = await inspectNextRequest(store, chat.id, '문을 연다.');
-    expect(closeInspected.compilation?.compilerVersion).toBe(PROMPT_COMPILER_VERSION);
-    expect(JSON.stringify(closeInspected.compilation?.messages)).toContain(
-      'USER_CLOSE_GUARD_MARKER_7022'
-    );
-
-    applyWorkspacePromptPreset(store, {
-      expectedRevision: promptWorkspace(store).revision,
-      role: 'main',
-      presetId: welcomePreset.id,
-    });
-    const welcomeInspected = await inspectNextRequest(store, chat.id, '문을 연다.');
-    expect(welcomeInspected.compilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
-    expect(JSON.stringify(welcomeInspected.compilation?.messages)).toContain(
-      'USER_WELCOME_KEEP_7033'
-    );
-
     // Explicit engine router check
-    const decision = resolveWritingEngine(
-      {
-        chatId: chat.id,
-        parentRevision: null,
-        settingsRevision: 1,
-        settings: chat.settings,
-        request: 'hi',
-        history: [],
-        resources: [],
-      },
-      editedIntro,
-      [],
-      { pinnedSources: [] }
-    );
+    const decision = resolveWritingEngine(editedIntro);
     expect(decision).toEqual({
       engine: 'legacy-risu',
       compilerVersion: PROMPT_COMPILER_VERSION,
@@ -1347,9 +1268,5 @@ end)
 
     expect(narrativeDoc).toContain('비용 $0 공개 확인 칩');
     expect(narrativeDoc).toContain('writeback_undo');
-
-    const cloneMsg = appErrorUiMessage('NATIVE_PHEME_SOURCE_UNVERIFIED');
-    expect(cloneMsg).not.toContain('·');
-    expect(cloneMsg).toContain('Phēmē V6.1.1');
   });
 });

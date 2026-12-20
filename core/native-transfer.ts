@@ -80,19 +80,10 @@ export type NativeTransferFile = {
 };
 export type NativeTransferSummary = NativeTransferReceipt['summary'];
 export type NativeTransferEntry = Omit<NativeTransferReceipt['items'][number], 'id' | 'revision'>;
-export type NativeTransferModelRequirement = {
-  key: string;
-  promptKey: string;
-  promptTitle: string;
-  agentId: string;
-  agentTitle: string;
-  sourceModelId: string;
-};
 export type NativeTransferPrepare = {
   digest: string;
   summary: NativeTransferSummary;
   entries: NativeTransferEntry[];
-  modelRequirements: NativeTransferModelRequirement[];
   warnings: { code: string; key: string; message: string }[];
 };
 export type { NativeTransferReceipt } from '#contracts';

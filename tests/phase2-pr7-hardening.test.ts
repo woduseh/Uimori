@@ -61,10 +61,7 @@ import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { buildTranslationNativeCbsContext } from '../server/risu/risu-native-translation.js';
 import { Store } from '../server/store.js';
 import { resolveNarrativeContext } from '../server/story/narrative-context.js';
-import {
-  buildPerspectivePatch,
-  hasTurnFrameHeadChanged,
-} from '../web/features/story/narrative-labels.js';
+import { hasTurnFrameHeadChanged } from '../web/features/story/narrative-labels.js';
 import { attachSseInvalidationBridge, queryKeys } from '../web/lib/query-client.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
@@ -261,17 +258,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     expect(initialFrame.inheritedPerspective?.distance).toBe('omniscient');
     expect(initialFrame.effectivePerspective?.distance).toBe('omniscient');
 
-    // UI buildPerspectivePatch switches omniscient -> limited when focalEntityId is selected
-    const uiPatch = buildPerspectivePatch(
-      'turn',
-      undefined,
-      initialFrame.effectivePerspective,
-      { focalEntityId: bruno.id },
-      initialFrame.inheritedPerspective
-    );
-    expect(uiPatch).toEqual({ distance: 'limited', focalEntityId: bruno.id });
-
-    // Server ALSO auto-switches even if caller sends ONLY focalEntityId (without explicit distance)!
+    // Server auto-switches even if caller sends ONLY focalEntityId (without explicit distance)!
     const patchRes = await app.inject({
       method: 'PUT',
       url: `/api/chats/${chat.id}/narrative-frame`,
@@ -510,11 +497,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       defaults: {
         sceneOverrides: {
           [s2.id]: { kind: 'omitted' },
-          [s3.id]: {
-            kind: 'restricted',
-            visibleText: '안전한 대체 요약 장면 3',
-            sourceHash: s3.hash,
-          },
+          [s3.id]: { kind: 'omitted' },
         },
       },
     });
@@ -529,12 +512,10 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     const serialized = JSON.stringify(cbsCtx);
     expect(serialized).not.toContain('CANARY_P05_OMITTED_SCENE_TEXT');
     expect(serialized).not.toContain('CANARY_P05_RESTRICTED_RAW_TEXT');
-    expect(serialized).toContain('안전한 대체 요약 장면 3');
-    // s2 was omitted, so s1 + s3 + s4 are the 3 visible char scenes (index recalculated cleanly)
+    // s2 and s3 were omitted, so s1 + s4 are the 2 visible char scenes (index recalculated cleanly)
     const charLogs = (cbsCtx!.messages ?? []).filter((entry) => entry.role === 'char');
     expect(charLogs.map((entry) => entry.data)).toEqual([
       '공개 장면 1 본문',
-      '안전한 대체 요약 장면 3',
       '번역 대상 장면 4 본문',
     ]);
     expect(cbsCtx!.messageIndex).toBe((cbsCtx!.messages ?? []).length - 1);
@@ -913,16 +894,8 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       defaults: {
         defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: alice.id },
         sceneOverrides: {
-          [s1.id]: {
-            kind: 'restricted',
-            visibleText: `대체문 ![그림](/api/package-image-blobs/${imgHash})`,
-            sourceHash: s1.hash,
-          },
-          [s2.id]: {
-            kind: 'restricted',
-            visibleText: '오래된 대체문',
-            sourceHash: 'deadbeef'.repeat(8),
-          },
+          [s1.id]: { kind: 'omitted' },
+          [s2.id]: { kind: 'omitted' },
         },
       },
       direction: {
@@ -935,7 +908,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       },
     });
 
-    // Archive export includes sceneOverrides.visibleText image blob and keeps stale hash stale while fresh hash matches!
+    // Archive export preserves sceneOverrides remapped to restored source IDs.
     const archiveBytes = await readStreamBytes(exportChatBackupArchive(store, chat.id));
     const target = makeStore().store;
     const uploadId = stageArchiveUpload(target, archiveBytes);
@@ -949,16 +922,9 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     const restoredOverrides = target.narrativeLedger.readFrame(restored.chat.id).defaults
       .sceneOverrides;
     const ov0 = restoredOverrides?.[restoredHistory[0]!.revision];
-    expect(ov0?.kind).toBe('restricted');
-    if (ov0?.kind === 'restricted') {
-      expect(ov0.sourceHash).toBe(target.source(restoredHistory[0]!.revision).hash);
-      expect(ov0.visibleText).toContain('/api/package-image-blobs/');
-    }
+    expect(ov0).toEqual({ kind: 'omitted' });
     const ov1 = restoredOverrides?.[restoredHistory[1]!.revision];
-    if (ov1?.kind === 'restricted') {
-      // Stale hash stays stale!
-      expect(ov1.sourceHash).toBe('deadbeef'.repeat(8));
-    }
+    expect(ov1).toEqual({ kind: 'omitted' });
 
     // Scene deletion prunes deleted s2 key from defaults.sceneOverrides
     const impact = sceneDeletionImpact(store, chat.id, s2.id);

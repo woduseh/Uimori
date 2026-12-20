@@ -873,23 +873,12 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
         configOptions: [],
         loginCommand: 'agy acp --login',
         customInstructions: '',
-        harnesses: [
-          {
-            harness: 'agy',
-            state: 'idle',
-            configOptions: [],
-            version: '1.5.26',
-            loginCommand: 'agy acp --login',
-            error: null,
-          },
-        ],
         error: null,
       },
     })
   );
   const session = () => ({
     id: fakeSessionId,
-    harness: 'agy',
     scopeKey: 'library:library:bot',
     chatId: null,
     scope: { kind: 'library', workId: 'library:bot' },
@@ -1033,21 +1022,9 @@ test('Helper panel creates AGY conversations with picked model and thought level
     loginCommand: '',
     customInstructions: '',
     error: null,
-    harnesses: [
-      {
-        harness: 'agy',
-        state: 'idle',
-        configOptions: agyConfig,
-        version: '1.5.30',
-        accountTier: 'Google AI Ultra',
-        loginCommand: '',
-        error: null,
-      },
-    ],
   };
   const sessions: AcpSession[] = [
     {
-      harness: 'agy',
       id: 'old-session',
       scopeKey: 'library:library:bot',
       scope: { kind: 'library', workId: 'library:bot' },
@@ -1133,7 +1110,7 @@ test('Helper panel creates AGY conversations with picked model and thought level
     .poll(() => messages)
     .toEqual([{ id: 'new-session', text: '전개를 세 가지 제안해 줘.' }]);
   expect(creates).toEqual([
-    { scope: sessions[0].scope, harness: 'agy', modelId: 'model-B', thoughtLevel: 'xhigh' },
+    { scope: sessions[0].scope, modelId: 'model-B', thoughtLevel: 'xhigh' },
   ]);
   await expect(session).toHaveValue('new-session');
   await expect(input).toBeEnabled();
@@ -1206,17 +1183,6 @@ test('Helper model picker marks AGY-routed Claude models and searches secondary 
     loginCommand: '',
     customInstructions: '',
     error: null,
-    harnesses: [
-      {
-        harness: 'agy',
-        state: 'idle',
-        version: '1.5.30',
-        accountTier: 'Google AI Ultra',
-        configOptions: agyConfig,
-        loginCommand: '',
-        error: null,
-      },
-    ],
   };
 
   await page.route('**/api/acp/status', (route) => route.fulfill({ json: status }));
@@ -1270,7 +1236,7 @@ test('Helper panel takes mobile menu focus, returns it on Escape and keeps a dra
   expect(chat.ok()).toBe(true);
   await page.setViewportSize({ width: 360, height: 740 });
   await page.route('**/api/acp/status', (route) =>
-    route.fulfill({ json: { harnesses: [{ harness: 'agy', state: 'idle', configOptions: [] }] } })
+    route.fulfill({ json: { state: 'idle', configOptions: [] } })
   );
   await page.goto(`/?chat=${(await chat.json()).id}`);
   const menu = page.getByLabel('채팅 메뉴', { exact: true });

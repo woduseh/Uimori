@@ -24,7 +24,6 @@ type PanelProps = {
   active?: boolean;
   hideHeading?: boolean;
   refreshKey?: unknown;
-  onAskHelper?: (request: string) => void;
 };
 
 export function StoryPanel(props: PanelProps) {

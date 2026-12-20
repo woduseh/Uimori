@@ -44,7 +44,6 @@ import {
   resolveControlValues,
   resolvePromptValues,
   validateControlDefinitions,
-  validateEditableRisuPrompt,
 } from '../core/risu-prompt.js';
 import { SEMANTIC_PROMPT_IR_VERSION } from '../core/semantic-prompt-ir.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
@@ -54,14 +53,7 @@ import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { inspectNextRequest, previewNextRequest } from '../server/execution/request-preview.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
-import { resolveEffectiveMainPreset } from '../server/library/effective-main-preset.js';
-import { migrateLegacyNativePresets } from '../server/library/legacy-preset-migration.js';
-import {
-  buildNativePhemeControls,
-  compileNativePresetToSemanticIr,
-  extractNativePhemeProgram,
-} from '../server/library/native-pheme-preset.js';
-import { legacyPhemeNovelTemplate, legacyPhemeRpTemplate } from './fixtures/legacy-pheme-risu.js';
+import { compileNativePresetToSemanticIr } from '../server/library/native-pheme-preset.js';
 import { compileNativeWorkToSemanticIr } from '../server/library/native-work-compiler.js';
 import {
   applyWorkspacePromptPreset,
@@ -248,70 +240,40 @@ describe('v0.61 PR 3 — Declarative Native Preset Controls, Option Bridge & Zon
     expect(() => validateNativeCreativeProgram({ ...base, controls: [tooManyChoices] })).toThrow();
   });
 
-  test('extractNativePhemeProgram preserves all Phēmē options as declarative controls without baking into responseStyleMd or readerPreferencesMd', async () => {
+  test('canonical Phēmē NativeCreativeProgramV1 preserves declarative controls across combinations, chat options, and .uimori bundle round-trip', async () => {
     const { app, store } = await makeApp();
-    const phemeNovel = legacyPhemeNovelTemplate();
-    const sourceValues = {
-      pheme_output_language: '5',
-      pheme_custom_language: '우아한 고전 한국어',
-      pheme_persona: '1',
-      pheme_adult_context: '1',
-      pheme_register: '1',
-      pheme_style_reference: '어슐러 르 귄',
-      pheme_genre_noir_crime: '1',
-      pheme_genre_mystery: '1',
-      pheme_genre_size: '1',
-      pheme_size_scenario: '1',
-      pheme_custom_genre: '항구 안개 미스터리',
-      pheme_emphasis_dialogue: '1',
-      pheme_emphasis_monologue: '1',
-      pheme_initiative: '2',
-      pheme_pacing: '2',
-      pheme_density: '1',
-      pheme_novel_length: '5',
-      pheme_custom_length: '1200',
-      pheme_reader_preference: '고요한 밤바다와 절제된 여운을 좋아합니다.',
-    };
-
-    const extracted = extractNativePhemeProgram(phemeNovel.program, sourceValues);
-    expect(extracted.controls?.length).toBe(buildNativePhemeControls('novel').length);
+    const phemeNovel = builtinPromptTemplate('pheme-novel')!;
+    const novelProgram = structuredClone(phemeNovel.program as NativeCreativeProgramV1);
+    const expectedControlCount = novelProgram.controls?.length ?? 0;
+    expect(expectedControlCount).toBeGreaterThan(0);
     // Not baked into static markdown!
-    expect(extracted.direction.responseStyleMd).toBeUndefined();
-    expect(extracted.direction.readerPreferencesMd).toBeUndefined();
-    // Preserved as declarative defaultControlValues!
-    expect(extracted.defaultControlValues?.language).toBe('custom:우아한 고전 한국어');
-    expect(extracted.defaultControlValues?.persona_unused).toBe(true);
-    expect(extracted.defaultControlValues?.adult_context).toBe(true);
-    expect(extracted.defaultControlValues?.register).toBe('contemporary_literary');
-    expect(extracted.defaultControlValues?.style_reference).toBe('어슐러 르 귄');
-    expect(decodeMultiPromptValue(extracted.defaultControlValues?.genres)).toEqual([
-      'mystery',
-      'noir_crime',
-      'size',
-    ]);
-    expect(extracted.defaultControlValues?.size_scenario).toBe('giant');
-    expect(extracted.defaultControlValues?.custom_genre).toBe('항구 안개 미스터리');
-    expect(decodeMultiPromptValue(extracted.defaultControlValues?.emphasis)).toEqual([
-      'dialogue',
-      'monologue',
-    ]);
-    expect(extracted.defaultControlValues?.initiative).toBe('proactive');
-    expect(extracted.defaultControlValues?.pacing).toBe('event_advance');
-    expect(extracted.defaultControlValues?.density).toBe('compressed');
-    expect(extracted.defaultControlValues?.length).toBe('custom:1200');
-    expect(extracted.defaultControlValues?.reader_preference).toBe(
-      '고요한 밤바다와 절제된 여운을 좋아합니다.'
-    );
+    expect(novelProgram.direction.responseStyleMd).toBeUndefined();
+    expect(novelProgram.direction.readerPreferencesMd).toBeUndefined();
 
-    // Automatic DB migration upgrades saved legacy Phēmē preset in-place with resolved defaultControlValues
-    const savedSource = store.product.promptPreset({
-      title: 'Phēmē Novel 원본',
+    const customValues = resolvePromptValues(novelProgram, {
+      ...(novelProgram.defaultControlValues ?? {}),
+      language: 'custom:우아한 고전 한국어',
+      persona_unused: true,
+      adult_context: true,
+      register: 'contemporary_literary',
+      style_reference: '어슐러 르 귄',
+      genres: JSON.stringify(['mystery', 'noir_crime', 'size']),
+      size_scenario: 'giant',
+      custom_genre: '항구 안개 미스터리',
+      emphasis: JSON.stringify(['dialogue', 'monologue']),
+      initiative: 'proactive',
+      pacing: 'event_advance',
+      density: 'compressed',
+      length: 'custom:1200',
+      reader_preference: '고요한 밤바다와 절제된 여운을 좋아합니다.',
+    });
+
+    const cloned = store.product.promptPreset({
+      title: 'Phēmē Novel 커스텀',
       role: 'main',
-      program: phemeNovel.program,
-      values: sourceValues,
+      program: novelProgram,
+      values: customValues,
     }) as PromptPreset;
-    migrateLegacyNativePresets(store);
-    const cloned = store.product.stored('prompt-preset', savedSource.id);
     expect(isNativeCreativeProgram(cloned.program)).toBe(true);
     expect(cloned.values?.language).toBe('custom:우아한 고전 한국어');
     expect(cloned.values?.register).toBe('contemporary_literary');
@@ -356,7 +318,7 @@ describe('v0.61 PR 3 — Declarative Native Preset Controls, Option Bridge & Zon
     const work = makeNativeWork(store, { title: '옵션 연동 작품', mode: 'novel' });
     const chat = store.createChat('옵션 연동 채팅', { botId: work.id });
     const initialState = chatOptions.get(chat.id);
-    expect(initialState.controls?.length).toBe(buildNativePhemeControls('novel').length);
+    expect(initialState.controls?.length).toBe(expectedControlCount);
     chatOptions.fixed(
       chat.id,
       {
@@ -398,7 +360,7 @@ describe('v0.61 PR 3 — Declarative Native Preset Controls, Option Bridge & Zon
     expect(importedPreset).toBeTruthy();
     expect(isNativeCreativeProgram(importedPreset.program)).toBe(true);
     expect((importedPreset.program as NativeCreativeProgramV1).controls?.length).toBe(
-      buildNativePhemeControls('novel').length
+      expectedControlCount
     );
     expect(importedPreset.values?.language).toBe('custom:우아한 고전 한국어');
   });
@@ -618,15 +580,18 @@ describe('v0.61 PR 3 — Unified CreativePolicy Renderer', () => {
 describe('v0.61 PR 3 — Lua & editRequest Risu Card Safe Compatibility', () => {
   test('pure triggerlua Risu card without editRequest stays on Semantic IR directly and isolates native preset controls from CBS globals', async () => {
     const { store } = await makeApp();
-    const nativeProgram = extractNativePhemeProgram(legacyPhemeRpTemplate().program, {
-      pheme_register: '1',
-    });
+    const nativeProgram = structuredClone(
+      builtinPromptTemplate('pheme')!.program as NativeCreativeProgramV1
+    );
     nativeProgram.constitution.proseCraftMd = `${nativeProgram.constitution.proseCraftMd ?? ''}\nUNIQUE_NATIVE_PROSE_EDIT_8821`;
     const preset = store.product.promptPreset({
       title: '네이티브 + 순수 Lua 호환',
       role: 'main',
       program: nativeProgram,
-      values: resolvePromptValues(nativeProgram, nativeProgram.defaultControlValues ?? {}),
+      values: resolvePromptValues(nativeProgram, {
+        ...(nativeProgram.defaultControlValues ?? {}),
+        register: 'contemporary_literary',
+      }),
     }) as PromptPreset;
     applyWorkspacePromptPreset(store, {
       expectedRevision: promptWorkspace(store).revision,
@@ -727,16 +692,19 @@ end)
 
   test('Lua listenEdit("editRequest") Risu card flattens Native IR in-memory without 400, preserves 100% of user edits, replays deterministically, and encodes across all providers', async () => {
     const { store } = await makeApp();
-    const nativeProgram = extractNativePhemeProgram(legacyPhemeNovelTemplate().program, {
-      pheme_register: '1',
-      pheme_genre_noir_crime: '1',
-    });
+    const nativeProgram = structuredClone(
+      builtinPromptTemplate('pheme-novel')!.program as NativeCreativeProgramV1
+    );
     nativeProgram.constitution.creativePrinciplesMd = `${nativeProgram.constitution.creativePrinciplesMd ?? ''}\nUSER_CUSTOM_PRINCIPLE_MARKER_9914`;
     const preset = store.product.promptPreset({
       title: '편집된 네이티브 + editRequest 호환',
       role: 'main',
       program: nativeProgram,
-      values: resolvePromptValues(nativeProgram, nativeProgram.defaultControlValues ?? {}),
+      values: resolvePromptValues(nativeProgram, {
+        ...(nativeProgram.defaultControlValues ?? {}),
+        register: 'contemporary_literary',
+        genres: JSON.stringify(['noir_crime']),
+      }),
     }) as PromptPreset;
     applyWorkspacePromptPreset(store, {
       expectedRevision: promptWorkspace(store).revision,
@@ -865,44 +833,9 @@ end)
   });
 });
 
-describe('v0.61 PR 3 — Legacy Phēmē Migration & Third-Party .risup Isolation', () => {
-  test('migrates user-modified Phēmē prose into NativeCreativeProgramV1 while keeping custom CBS toggle Phēmē and third-party .risup presets untouched', async () => {
+describe('v0.61 PR 3 — Third-Party .risup Isolation', () => {
+  test('keeps third-party .risup presets isolated on legacy-risu with semanticCompatible: false', async () => {
     const { store } = await makeApp();
-    const rpTemplate = legacyPhemeRpTemplate();
-    const proseEditedProgram = structuredClone(rpTemplate.program);
-    const proseTpl = proseEditedProgram.nativeRisuPreset.preset.promptTemplate as Record<
-      string,
-      unknown
-    >[];
-    proseTpl[0]!.text = `${String(proseTpl[0]!.text)}\nUSER_PHEME_PROSE_SIGNATURE_5512`;
-    const validatedProseEdited = validateEditableRisuPrompt(proseEditedProgram);
-
-    const proseEditedPreset = store.product.promptPreset({
-      title: '사용자가 문구를 수정한 Phēmē RP',
-      role: 'main',
-      program: validatedProseEdited,
-      values: rpTemplate.values,
-    }) as PromptPreset;
-
-    const customToggleProgram = structuredClone(rpTemplate.program);
-    const toggleTpl = customToggleProgram.nativeRisuPreset.preset.promptTemplate as Record<
-      string,
-      unknown
-    >[];
-    toggleTpl[20]!.text = `${String(toggleTpl[20]!.text)}\n{{#if {{? {{getglobalvar::toggle_user_secret_rule}}=1}}}}USER_CUSTOM_TOGGLE_RULE_7789{{/if}}`;
-    customToggleProgram.nativeRisuPreset.preset.customPromptTemplateToggle = `${String(
-      customToggleProgram.nativeRisuPreset.preset.customPromptTemplateToggle
-    )}\nuser_secret_rule=내 커스텀 규칙`;
-    const customTogglePreset = store.product.promptPreset({
-      title: '커스텀 CBS 토글 Phēmē RP',
-      role: 'main',
-      program: validateEditableRisuPrompt(customToggleProgram),
-      values: {
-        ...rpTemplate.values,
-        user_secret_rule: '1',
-      },
-    }) as PromptPreset;
-
     const thirdParty = store.product.promptPreset({
       title: '제3자 레거시 프리셋',
       role: 'main',
@@ -910,52 +843,8 @@ describe('v0.61 PR 3 — Legacy Phēmē Migration & Third-Party .risup Isolation
       values: {},
     }) as PromptPreset;
 
-    migrateLegacyNativePresets(store);
-
-    // 1. Prose-edited Phēmē V6.1.1 migrated losslessly to NativeCreativeProgramV1!
-    const migratedProse = store.product.stored('prompt-preset', proseEditedPreset.id);
-    expect(isNativeCreativeProgram(migratedProse.program)).toBe(true);
-    expect((migratedProse.program as NativeCreativeProgramV1).constitution.welcomeMd).toContain(
-      'USER_PHEME_PROSE_SIGNATURE_5512'
-    );
-
     const novelWork = makeNativeWork(store, { title: '소설 모드 작품', mode: 'novel' });
-    const chat = store.createChat('수정 Phēmē 보존 채팅', { botId: novelWork.id });
-    applyWorkspacePromptPreset(store, {
-      expectedRevision: promptWorkspace(store).revision,
-      role: 'main',
-      presetId: migratedProse.id,
-    });
-    const profile = store.product.snapshot(chat.id, 'main', null);
-    const frozen = store.transaction(() =>
-      freezeReservationSnapshot(
-        store,
-        {
-          chatId: chat.id,
-          parentRevision: null,
-          settingsRevision: chat.settingsRevision,
-          settings: chat.settings,
-          request: '첫 문장을 연다.',
-          history: [],
-          resources: store.product.resources(chat.id, profile),
-          profile,
-        },
-        { purpose: 'run', runId: 'run-migrated-pheme' }
-      )
-    );
-    expect(resolveEffectiveMainPreset(frozen)?.program).toEqual(migratedProse.program);
-    const inspected = await inspectNextRequest(store, chat.id, '첫 문장을 연다.');
-    expect(inspected.preview.error).toBeNull();
-    expect(inspected.compilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
-    expect(JSON.stringify(inspected.compilation?.messages)).toContain(
-      'USER_PHEME_PROSE_SIGNATURE_5512'
-    );
-
-    // 2. Custom CBS toggle Phēmē with unknown getglobalvar stays untouched on legacy-risu so user CBS logic is never lost!
-    const keptCustomToggle = store.product.stored('prompt-preset', customTogglePreset.id);
-    expect(isNativeCreativeProgram(keptCustomToggle.program)).toBe(false);
-
-    // 3. Arbitrary third-party .risup stays legacy-risu with semanticCompatible: false
+    const chat = store.createChat('제3자 프리셋 채팅', { botId: novelWork.id });
     const thirdPartySummary = store.product
       .promptMetadata()
       .find((item) => item.id === thirdParty.id);

@@ -708,16 +708,6 @@ export const nativeTranslationPresetSectionRegistry: readonly StudioSectionDefin
   },
 ];
 
-const definition = <Id extends string, Doc>(
-  registry: readonly StudioSectionDefinition<Id, Doc>[],
-  id: Id
-) => registry.find((section) => section.id === id)!;
-
-export const contentSectionLabelKey = (id: ContentSection) =>
-  definition(contentSectionRegistry, id).labelKey;
-export const presetSectionLabelKey = (id: PresetSection) =>
-  definition(presetSectionRegistry, id).labelKey;
-
 export function contentSection(path: string): ContentSection | null {
   return contentSectionRegistry.find((section) => section.owns(path))?.id ?? null;
 }
@@ -784,6 +774,15 @@ export function placeSections<Id extends string, Doc>(
         !!section.drafts?.some((path) => pending.includes(path))
       ),
     }));
+}
+
+function definition<Id extends string, Doc>(
+  registry: readonly StudioSectionDefinition<Id, Doc>[],
+  id: Id
+): StudioSectionDefinition<Id, Doc> {
+  const match = registry.find((section) => section.id === id);
+  if (!match) throw new Error(`Unknown studio section: ${id}`);
+  return match;
 }
 
 export function defaultContentSection(

@@ -187,7 +187,6 @@ test('NATIVE01 captures nested shared modules at their effective revision and pr
   const f = sourceFixture();
   const prepared = prepareNativeTransfer({ file: f.file });
   expect(prepared.summary).toMatchObject({ contents: 4, prompts: 1, combinations: 2, images: 1 });
-  expect(prepared.modelRequirements).toEqual([]);
   expect(prepared.warnings).toMatchObject([{ code: 'COMBINATION_INACTIVE' }]);
   const bot = f.file.contents.find((entry) => entry.source.id === f.bot.id)!;
   const shared = f.file.contents.find((entry) => entry.source.id === f.shared.id)!;

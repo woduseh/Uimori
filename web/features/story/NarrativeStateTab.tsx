@@ -457,8 +457,6 @@ export function NarrativeStateTab({
                         <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>
                       )}
                       {fact.origin === 'reanchored' && <Badge tone="info">{'이관됨'}</Badge>}
-                      {fact.origin === 'handover' && <Badge tone="outline">{'인계'}</Badge>}
-                      {fact.origin === 'extracted' && <Badge tone="info">{'자동 감지'}</Badge>}
                       {fact.origin === 'writer' && <Badge tone="accent">{'집필 반영'}</Badge>}
                     </div>
                     <p className="narrative-ledger-card-text">{fact.textMd}</p>
@@ -667,7 +665,6 @@ export function NarrativeStateTab({
                         <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>
                       )}
                       {thread.origin === 'reanchored' && <Badge tone="info">{'이관됨'}</Badge>}
-                      {thread.origin === 'extracted' && <Badge tone="info">{'자동 감지'}</Badge>}
                       {thread.origin === 'writer' && <Badge tone="accent">{'집필 반영'}</Badge>}
                     </div>
                     <p className="narrative-ledger-card-text">{thread.summaryMd}</p>

@@ -25,16 +25,6 @@ const preview = {
   digest: sha256,
   summary,
   entries: z.array(z.strictObject(entry)),
-  modelRequirements: z.array(
-    z.strictObject({
-      key: z.string(),
-      promptKey: z.string(),
-      promptTitle: z.string(),
-      agentId: z.string(),
-      agentTitle: z.string(),
-      sourceModelId: z.string(),
-    })
-  ),
   warnings: z.array(z.strictObject({ code: z.string(), key: z.string(), message: z.string() })),
 };
 const archivePreview = z.strictObject({
@@ -68,7 +58,6 @@ export const transferRawInputs = {
   chatDownload: z.strictObject({ id: nonBlank(100) }),
   packageImageBlob: z.strictObject({ hash: sha256, w: z.string().optional() }),
   packageMediaBlob: z.strictObject({ hash: sha256 }),
-  requestFile: z.strictObject({ hash: sha256, name: z.string().optional() }),
 };
 export type NativeArchiveExport = z.infer<typeof transferRawInputs.exportArchive>;
 

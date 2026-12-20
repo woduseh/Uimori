@@ -157,7 +157,6 @@ export type WireRecord = {
       | 'lore-selection'
       | 'codex-content-preflight'
       | 'translation-refusal'
-      | 'image-selection'
       | 'main-refusal'
       | 'illustration-content'
       | 'illustration-placement';
@@ -199,12 +198,6 @@ export type ProviderExecutionOptions = {
   ) =>
     | import('./request-images.js').ResolvedRequestImage
     | Promise<import('./request-images.js').ResolvedRequestImage>;
-  resolveFile?: (
-    file: import('./request-files.js').RequestFile,
-    signal?: AbortSignal
-  ) =>
-    | import('./request-files.js').ResolvedRequestFile
-    | Promise<import('./request-files.js').ResolvedRequestFile>;
   executeBatch?: (
     connection: ProviderConnection,
     request: ProviderRequest,

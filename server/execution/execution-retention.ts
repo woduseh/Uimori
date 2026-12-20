@@ -1,7 +1,4 @@
-import type { RunSnapshot } from '../../core/types.js';
 import { pruneSourceEdits } from '../chat/text-retention.js';
-import { encodeUndoModel } from '../db/undo-codec.js';
-import { settleSnapshot } from './execution-snapshot.js';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 export const ENDED_EXECUTION_RETENTION_DAYS = 7;
@@ -50,8 +47,6 @@ const illustrationSupersededPredicate = (alias: string) => `
 const ATTEMPT_BODY_PENDING = `(COALESCE(json_extract(request,'$.detailsOmitted'),0)!=1 OR (response IS NOT NULL AND COALESCE(json_extract(response,'$.detailsOmitted'),0)!=1))`;
 const JOB_INPUT_REMOVED_KEYS = `'$.initial','$.inputs','$.toolEvents','$.failureDiagnostic','$.judgmentRecovery','$.partialContinuation','$.translationPrompt','$.translationModelSnapshot'`;
 const ILLUSTRATION_INPUT_REMOVED_KEYS = `'$.research','$.characterProfiles','$.sceneAppearanceNotes'`;
-const COMPLETED_SWEEP_MARKER_KEY = 'completed-execution-inputs-pruned:v1';
-const RESOURCE_UNDO_COMPRESSED_MARKER_KEY = 'resource-undo-compressed:v1';
 
 function stripAttemptBodiesWhere(
   db: DatabaseSync,
@@ -269,18 +264,12 @@ export function pruneExpiredExecutionInputs(
       runs = endedRunIds.length;
   }
 
-  const includeLegacyCompleted =
-    db.prepare('SELECT value FROM app_metadata WHERE key=?').get(COMPLETED_SWEEP_MARKER_KEY)
-      ?.value !== '1';
-
   attempts += stripAttemptBodiesWhere(
     db,
     "run_id IN (SELECT id FROM runs WHERE status='completed')"
   );
 
-  const jobsWhere = includeLegacyCompleted
-    ? "(status='completed' OR (status IN ('failed','cancelled','stale','interrupted') AND updated_at <= ?))"
-    : "status IN ('failed','cancelled','stale','interrupted') AND updated_at <= ?";
+  const jobsWhere = "status IN ('failed','cancelled','stale','interrupted') AND updated_at <= ?";
   const jobs = Number(
     db
       .prepare(
@@ -318,11 +307,7 @@ export function pruneExpiredExecutionInputs(
     db
       .prepare(
         `SELECT i.id FROM illustration_jobs i
-         WHERE ${
-           includeLegacyCompleted
-             ? `(i.status='completed' OR (${prunableEndedIllustrationPredicate}))`
-             : prunableEndedIllustrationPredicate
-}`
+         WHERE ${prunableEndedIllustrationPredicate}`
       )
       .all(cutoffIso) as { id: string }[]
   ).map((row) => row.id);
@@ -376,54 +361,6 @@ export function pruneExpiredExecutionInputs(
     jsonIllustrationIds
   );
 
-  if (includeLegacyCompleted) {
-    db.prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)').run(
-      COMPLETED_SWEEP_MARKER_KEY,
-      '1'
-    );
-  }
-  const unsettledCompletedRuns = db
-    .prepare(
-      `SELECT id, snapshot FROM runs
-       WHERE status='completed'
-         AND json_valid(snapshot)
-         AND COALESCE(json_extract(snapshot, '$.settled'), 0) != 1`
-    )
-    .all() as { id: string; snapshot: string }[];
-  if (unsettledCompletedRuns.length) {
-    const updateSnapshot = db.prepare('UPDATE runs SET snapshot=? WHERE id=?');
-    for (const row of unsettledCompletedRuns) {
-      const parsed = JSON.parse(row.snapshot) as RunSnapshot;
-      const settled: RunSnapshot = {
-        ...settleSnapshot(parsed),
-        ...(parsed.messageChanges ? { messageChanges: parsed.messageChanges } : {}),
-        ...(parsed.phaseSpans ? { phaseSpans: parsed.phaseSpans } : {}),
-      };
-      updateSnapshot.run(JSON.stringify(settled), row.id);
-    }
-    runs += unsettledCompletedRuns.length;
-  }
-  if (
-    db
-      .prepare('SELECT value FROM app_metadata WHERE key=?')
-      .get(RESOURCE_UNDO_COMPRESSED_MARKER_KEY)?.value !== '1'
-  ) {
-    const compressUndo = db.prepare(
-      'UPDATE resource_undo_entries SET model=? WHERE kind=? AND id=? AND seq=?'
-    );
-    for (const row of db
-      .prepare(
-        "SELECT kind, id, seq, model FROM resource_undo_entries WHERE length(model) >= 2048 AND substr(model, 1, 3) != 'gz:'"
-      )
-      .iterate() as Iterable<{ kind: string; id: string; seq: number; model: string }>) {
-      const encoded = encodeUndoModel(row.model);
-      if (encoded !== row.model) compressUndo.run(encoded, row.kind, row.id, row.seq);
-    }
-    db.prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)').run(
-      RESOURCE_UNDO_COMPRESSED_MARKER_KEY,
-      '1'
-    );
-  }
   db.prepare(
     "DELETE FROM provider_connection_tests WHERE status != 'running' AND sent_at IS NOT NULL AND sent_at <= ?"
   ).run(cutoffIso);

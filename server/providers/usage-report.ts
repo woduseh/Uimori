@@ -327,7 +327,7 @@ export function usageRoutes(app: FastifyInstance, store: Store) {
       cache: 'no-store',
       input: usageExportQuery,
     },
-    ({ group, lang: _lang, ...range }, _request, reply) =>
+    ({ group, ...range }, _request, reply) =>
       reply
         .type('text/csv; charset=utf-8')
         .header(

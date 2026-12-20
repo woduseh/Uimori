@@ -10,13 +10,6 @@ import sys
 
 MANAGER = "uimori-oracle-v2"
 KEEP_FAILURES = 5
-WORKSPACE_REPOSITORIES = {
-    "tia-workspace-local", "tia-workspace-candidate",
-    "sisters-workspace-candidate", "sisters-workspace-herdr-candidate",
-    "sisters-workspace-rollback",
-}
-WORKSPACE_ROLLBACK_TAG = "sisters-workspace-rollback:previous"
-WORKSPACE_MIN_AGE_SECONDS = 7 * 86400
 BUILD_LAYER_MIN_AGE_SECONDS = 2 * 86400
 
 
@@ -29,36 +22,6 @@ def image_age_seconds(image, now):
         return age if age >= 0 else None
     except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
         return None
-
-
-def workspace_retention(containers, images, protected, now):
-    """Protect the running Workspace and one fallback image; touch no unknown repositories."""
-    live = [container for container in containers
-            if container.get("Name") == "/tia-workspace-workspace-1"
-            and container.get("State", {}).get("Running") is True
-            and container.get("State", {}).get("Health", {}).get("Status") == "healthy"]
-    if len(live) != 1:
-        return set(), set()
-    matching = []
-    for image in images:
-        tags = image.get("RepoTags") or []
-        if tags and all(tag.split(":", 1)[0] in WORKSPACE_REPOSITORIES
-                        and tag.count(":") == 1 for tag in tags):
-            matching.append(image)
-    # Require a trustworthy creation order (or a pinned previous tag) before deleting others.
-    unused = [image for image in matching if image["Id"] not in protected]
-    explicit = [image for image in unused if WORKSPACE_ROLLBACK_TAG in image.get("RepoTags", [])]
-    if len(explicit) == 1:
-        previous = explicit[0]
-    elif not explicit and unused and all(image_age_seconds(image, now) is not None for image in unused):
-        previous = min(unused, key=lambda image: image_age_seconds(image, now))
-    else:
-        return set(), set()
-    keep = {previous["Id"]}
-    obsolete = {image["Id"] for image in unused if image["Id"] not in keep
-                and (age := image_age_seconds(image, now)) is not None
-                and age >= WORKSPACE_MIN_AGE_SECONDS}
-    return keep, obsolete
 
 
 def receipts(root):
@@ -129,9 +92,7 @@ def plan_gc(root, live, containers, images, *, now=None):
     keep = {current_dir, *(directory for directory, _ in failures[:KEEP_FAILURES])}
     protected_directories = [str(directory) for directory, record in records if not terminal(record) or directory in keep]
     remove_dirs = [str(directory) for directory, _ in safe if directory not in keep]
-    workspace_previous, workspace_old = workspace_retention(containers, images, protected_images, now)
-    protected_images.update(workspace_previous)
-    remove_images = list(workspace_old)
+    remove_images = []
     for image in images:
         labels = image.get("Config", {}).get("Labels", {}) or {}
         tags = image.get("RepoTags") or []

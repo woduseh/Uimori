@@ -99,17 +99,15 @@ test('status() populates Antigravity models before any session exists and clamps
   });
   try {
     const status = (await app.inject('/api/acp/status')).json() as AcpStatus;
-    const agy = status.harnesses.find((item) => item.harness === 'agy');
-    expect(agy?.state).toBe('idle');
-    expect(agy?.configOptions.find((item) => item.id === 'model')?.options).toHaveLength(4);
+    expect(status.state).toBe('idle');
     expect(status.configOptions.find((item) => item.id === 'model')?.options).toHaveLength(4);
 
     // Insert an idle agy session directly to verify idle updateSession thought clamping
     const now = new Date().toISOString();
     app.store.db
       .prepare(
-        `INSERT INTO acp_sessions(id, scope_key, chat_id, scope, title, model_id, thought_level, created_at, updated_at, harness)
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO acp_sessions(id, scope_key, chat_id, scope, title, model_id, thought_level, created_at, updated_at)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         'idle-agy-session',
@@ -120,8 +118,7 @@ test('status() populates Antigravity models before any session exists and clamps
         'gemini-4-neon',
         'xhigh',
         now,
-        now,
-        'agy'
+        now
       );
 
     const switchedCarbon = await app.inject({
@@ -152,7 +149,7 @@ test('status() populates Antigravity models before any session exists and clamps
       await app.inject({ method: 'POST', url: '/api/acp/quota/refresh' })
     ).json() as AcpStatus;
     expect(signedOut.state).toBe('login_required');
-    expect(signedOut.harnesses.find((item) => item.harness === 'agy')?.configOptions).toEqual([]);
+    expect(signedOut.configOptions).toEqual([]);
   } finally {
     await app.close();
     rmSync(dir, { recursive: true, force: true });

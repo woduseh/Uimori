@@ -7,12 +7,9 @@ import {
   MAX_JUDGMENT_PRICES,
   TYPESAFE_JUDGMENT_MODEL,
   isJudgmentConnection,
-  judgmentPriceFor,
   judgmentPriceKey,
-  judgmentPriceTarget,
   type JudgmentPriceEntry,
   type JudgmentPriceTarget,
-  type JudgmentPricing,
   type JudgmentSelection,
 } from '../../core/judgment-settings.js';
 import { validateJudgmentPricing } from '../../core/model-pricing.js';
@@ -121,16 +118,13 @@ export function validateCombinationOwner(value: unknown): PromptCombinationOwner
   return { kind: 'workspace', role: roleValue(b.role) };
 }
 
-function readJudgmentSelection(value: unknown): {
-  selection: JudgmentSelection;
-  pricing?: JudgmentPricing;
-} {
-  if (value === undefined) return { selection: DEFAULT_JUDGMENT_SELECTION };
+function readJudgmentSelection(value: unknown): JudgmentSelection {
+  if (value === undefined) return DEFAULT_JUDGMENT_SELECTION;
   const input = record(value);
   const provider: unknown = input.provider;
   if (provider === 'typesafe') {
-    fields(input, ['provider', 'pricing']);
-    return { selection: { provider }, ...legacyJudgmentPricing(input, provider) };
+    fields(input, ['provider']);
+    return { provider };
   }
   if (
     provider !== 'openai' &&
@@ -139,7 +133,7 @@ function readJudgmentSelection(value: unknown): {
     provider !== 'typesafe-compatible'
   )
     throw new HttpError(400, 'JUDGMENT_PROVIDER_INVALID');
-  fields(input, ['provider', 'connectionId', 'modelId', 'images', 'pricing']);
+  fields(input, ['provider', 'connectionId', 'modelId', 'images']);
   const connectionId = text(input.connectionId, 'judgment connection ID', 100);
   const modelId = text(input.modelId, 'judgment model ID', 200).trim();
   if (
@@ -148,16 +142,7 @@ function readJudgmentSelection(value: unknown): {
   )
     throw new HttpError(400, 'JUDGMENT_MODEL_INVALID');
   if (typeof input.images !== 'boolean') throw new HttpError(400, 'JUDGMENT_IMAGES_INVALID');
-  return {
-    selection: { provider, connectionId, modelId, images: input.images },
-    ...legacyJudgmentPricing(input, provider),
-  };
-}
-function legacyJudgmentPricing(
-  input: Record<string, unknown>,
-  provider: JudgmentSelection['provider']
-): { pricing?: JudgmentPricing } {
-  return input.pricing === undefined ? {} : { pricing: judgmentPrice(input.pricing, provider) };
+  return { provider, connectionId, modelId, images: input.images };
 }
 function judgmentPrice(value: unknown, provider: JudgmentSelection['provider']) {
   try {
@@ -208,14 +193,10 @@ function validateJudgmentPrices(value: unknown): JudgmentPriceEntry[] {
   });
 }
 function readJudgmentSettings(judgment: unknown, prices: unknown) {
-  const { selection, pricing } = readJudgmentSelection(judgment);
-  const entries = validateJudgmentPrices(prices);
-  const target = judgmentPriceTarget(selection);
-  if (pricing && !judgmentPriceFor(entries, target)) {
-    if (entries.length >= MAX_JUDGMENT_PRICES) throw new HttpError(400, 'JUDGMENT_PRICING_INVALID');
-    entries.push({ ...target, pricing });
-  }
-  return { selection, prices: entries };
+  return {
+    selection: readJudgmentSelection(judgment),
+    prices: validateJudgmentPrices(prices),
+  };
 }
 
 export function validatePromptWorkspace(value: unknown): PromptWorkspace {
@@ -233,10 +214,8 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
     'titleModel',
     'helperModel',
     'illustrationPromptModel',
-    'helperTaskTimeoutMinutes',
     'contextModel',
     'scriptModel',
-    'summaryLength',
   ]);
   const policy = record(b.translationPolicy);
   let checkedPolicy: TranslationPolicy;
@@ -366,17 +345,6 @@ export function initializePromptWorkspaceReferences(store: Store): void {
             )
           : current.values);
       saved[role] = { presetId: source.id, values: structuredClone(explicit) };
-      for (const combo of store.product.all('prompt-combination')) {
-        if (combo.role !== role || combo.owner.kind !== 'workspace' || combo.owner.role !== role)
-          continue;
-        const { id, revision, ...body } = combo;
-        store.product.saveInTransaction(
-          'prompt-combination',
-          { ...body, owner: { kind: 'preset', id: source.id } },
-          id,
-          revision
-        );
-      }
     }
     store.db.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(JSON.stringify(saved));
   });
@@ -456,14 +424,7 @@ export function legacyIllustrationPromptModel(
 }
 
 export function promptWorkspace(store: Store): PromptWorkspace {
-  const {
-    helperTaskTimeoutMinutes: _legacyHelperTimeout,
-    summaryLength: _legacySummaryLength,
-    ...saved
-  } = savedWorkspace(store) as StoredPromptWorkspace & {
-    helperTaskTimeoutMinutes?: unknown;
-    summaryLength?: unknown;
-  };
+  const saved = savedWorkspace(store);
   const judgment = readJudgmentSettings(saved.judgment, saved.judgmentPricing);
   const hasExplicitIllustrationPrompt =
     Object.hasOwn(saved, 'illustrationPromptModel') && saved.illustrationPromptModel !== undefined;
@@ -542,7 +503,7 @@ function validateTitleModel(value: unknown): ModelWorkspace['titleModel'] {
 }
 function validateModelRoutes(value: unknown): ModelWorkspace['routes'] {
   const input = record(value);
-  fields(input, ['main', 'translation', 'status']);
+  fields(input, ['main', 'translation']);
   return Object.fromEntries(
     Object.keys(emptyModelRoutes()).map((role) => {
       if (input[role] === null) return [role, null];
@@ -868,9 +829,6 @@ export function promptWorkspaceRoutes(app: FastifyInstance, store: Store, publis
   );
   registerEndpoint(app, endpoints.applyPreset, operations.applyPreset, (input) =>
     publishResult(applyWorkspacePromptPreset(store, input))
-  );
-  registerEndpoint(app, endpoints.applyCombination, operations.applyCombination, (input) =>
-    publishResult(applyPromptCombination(store, input))
   );
 }
 

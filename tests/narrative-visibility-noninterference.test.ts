@@ -904,7 +904,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       assertZeroCanary('2. narrativeReceipt', queuedRun.snapshot.narrativeReceipt);
       world.store.finishRun(queuedRun.id, 'cancelled', 'cleanup');
 
-      // Re-enable scene2 in scene_context and apply persisted restricted override via defaults.sceneOverrides (Sia #5)
+      // Re-enable scene2 in scene_context and apply persisted omitted override via defaults.sceneOverrides
       updateSceneContext(world.store, world.scene2Id, {
         expectedRevision: 1,
         sceneEnabled: true,
@@ -919,10 +919,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
             focalEntityId: world.yujinId,
           },
           sceneOverrides: {
-            [world.scene2Id]: {
-              kind: 'restricted',
-              visibleText: '서하는 조용히 찻잔을 닦고 있었다.',
-            },
+            [world.scene2Id]: { kind: 'omitted' },
           },
         },
       });
@@ -958,7 +955,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         assertZeroCanary(`4. knowledge.read(${res.id})`, readRes);
       }
 
-      // 5. story.search & story.read (restricted scene uses visibleText, never raw canary!)
+      // 5. story.search & story.read (omitted scene is hidden and never returns raw canary!)
       const storySearch = executeTool(snap, {
         callId: 's-search',
         name: 'story.search',
@@ -971,15 +968,18 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         args: { query: SCENE2_CANARY },
       });
       expect(JSON.stringify(storySearchPastProse.result)).not.toContain(SCENE2_CANARY);
-      const storyReadRestricted = executeTool(snap, {
+      const storyReadOmitted = executeTool(snap, {
         callId: 's-read-2',
         name: 'story.read',
         args: { sceneNumber: 2 },
       });
-      assertZeroCanary('5. story.read(restricted)', storyReadRestricted);
-      expect(JSON.stringify(storyReadRestricted)).toContain('서하는 조용히 찻잔을 닦고 있었다.');
+      assertZeroCanary('5. story.read(omitted)', storyReadOmitted);
+      expect(storyReadOmitted).toMatchObject({
+        denied: true,
+        result: { code: 'RESOURCE_UNAVAILABLE' },
+      });
       // Confirm original manuscript in sources table is 100% preserved!
-      expect(JSON.stringify(storyReadRestricted)).not.toContain(SCENE2_CANARY);
+      expect(JSON.stringify(storyReadOmitted)).not.toContain(SCENE2_CANARY);
       const latestEdit = world.store.db
         .prepare('SELECT text FROM source_edits WHERE source_id=? ORDER BY revision DESC LIMIT 1')
         .get(world.scene2Id) as { text: string };
@@ -1002,10 +1002,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
             focalEntityId: world.seohaId,
           },
           sceneOverrides: {
-            [world.scene2Id]: {
-              kind: 'restricted',
-              visibleText: '서하는 조용히 찻잔을 닦고 있었다.',
-            },
+            [world.scene2Id]: { kind: 'omitted' },
           },
         },
       });
@@ -1021,10 +1018,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
             focalEntityId: world.yujinId,
           },
           sceneOverrides: {
-            [world.scene2Id]: {
-              kind: 'restricted',
-              visibleText: '서하는 조용히 찻잔을 닦고 있었다.',
-            },
+            [world.scene2Id]: { kind: 'omitted' },
           },
         },
       });
@@ -1344,9 +1338,18 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       expect(sBack.narrative!.turnFrameMd).toContain(oldBelief);
     });
 
-    test('Sia #5 [P1]: stale or blank restricted scene override fails closed to omitted (NEVER silently falls back to verbatim prose)', async () => {
+    test('Sia #5 [P1]: omitted scene override hides prose and denies story.read, while retired restricted kind is rejected', async () => {
       const world = seedWorld(VARIANT_ALPHA);
-      const staleHash = '0'.repeat(64);
+      expect(() =>
+        world.store.narrativeLedger.updateFrame(world.chatId, {
+          defaults: {
+            sceneOverrides: {
+              [world.scene2Id]: { kind: 'restricted', visibleText: 'retired' } as never,
+            },
+          },
+        })
+      ).toThrow(/NARRATIVE_DEFAULTS_SCENE_OVERRIDE_KIND/);
+
       world.store.narrativeLedger.updateFrame(world.chatId, {
         defaults: {
           defaultPerspective: {
@@ -1355,46 +1358,20 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
             focalEntityId: world.yujinId,
           },
           sceneOverrides: {
-            [world.scene2Id]: {
-              kind: 'restricted',
-              visibleText: '대체문이지만 해시가 오래됨',
-              sourceHash: staleHash,
-            },
+            [world.scene2Id]: { kind: 'omitted' },
           },
         },
       });
 
-      const snapStale = await prepareWorldSnapshot(world, '유진이 문을 닫는다.');
-      const reqJson = JSON.stringify(buildMainProviderRequest(snapStale).request);
+      const snapOmitted = await prepareWorldSnapshot(world, '유진이 문을 닫는다.');
+      const reqJson = JSON.stringify(buildMainProviderRequest(snapOmitted).request);
       expect(reqJson).not.toContain(VARIANT_ALPHA.truthMd);
-      expect(reqJson).not.toContain('대체문이지만 해시가 오래됨');
-      const readStale = executeTool(snapStale, {
-        callId: 'r-stale',
+      const readOmitted = executeTool(snapOmitted, {
+        callId: 'r-omitted',
         name: 'story.read',
         args: { sceneNumber: 2 },
       });
-      expect(readStale).toMatchObject({ denied: true, result: { code: 'RESOURCE_UNAVAILABLE' } });
-
-      // Blank visibleText also fails closed to omitted!
-      world.store.narrativeLedger.updateFrame(world.chatId, {
-        defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.yujinId,
-          },
-          sceneOverrides: {
-            [world.scene2Id]: {
-              kind: 'restricted',
-              visibleText: '   ',
-            },
-          },
-        },
-      });
-      const snapBlank = await prepareWorldSnapshot(world, '유진이 문을 닫는다.');
-      expect(JSON.stringify(buildMainProviderRequest(snapBlank).request)).not.toContain(
-        VARIANT_ALPHA.truthMd
-      );
+      expect(readOmitted).toMatchObject({ denied: true, result: { code: 'RESOURCE_UNAVAILABLE' } });
     });
 
     test('hint_only emits permittedCluesMd while withholding truthMd and revealConditionMd', async () => {
@@ -1650,11 +1627,11 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const s2 = completedSource(store, chat.id, '장면 2: SECRET_RESTRICTED_PROSE_7711');
       const s3 = completedSource(store, chat.id, '장면 3: SECRET_OMITTED_PROSE_8822');
 
-      // Set ONLY sceneOverrides (no defaultPerspective / creativeOverrides / autoExtract!)
+      // Set ONLY sceneOverrides (no defaultPerspective / creativeOverrides!)
       store.narrativeLedger.updateFrame(chat.id, {
         defaults: {
           sceneOverrides: {
-            [s2.id]: { kind: 'restricted', visibleText: '장면 2의 안전한 대체문' },
+            [s2.id]: { kind: 'omitted' },
             [s3.id]: { kind: 'omitted' },
           },
         },
@@ -1670,7 +1647,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       expect(forkedHistory[1]!.revision).not.toBe(s2.id);
       const forkedFrame = store.narrativeLedger.readFrame(forked.id);
       expect(forkedFrame.defaults.sceneOverrides).toEqual({
-        [forkedHistory[1]!.revision]: { kind: 'restricted', visibleText: '장면 2의 안전한 대체문' },
+        [forkedHistory[1]!.revision]: { kind: 'omitted' },
         [forkedHistory[2]!.revision]: { kind: 'omitted' },
       });
 
@@ -1696,7 +1673,6 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const forkedPromptJson = JSON.stringify(
         buildMainProviderRequest(compileSnapshotPrompt(forkedFrozen)).request
       );
-      expect(forkedPromptJson).toContain('장면 2의 안전한 대체문');
       expect(forkedPromptJson).not.toContain('SECRET_RESTRICTED_PROSE_7711');
       expect(forkedPromptJson).not.toContain('SECRET_OMITTED_PROSE_8822');
 
@@ -1704,10 +1680,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const jsonCopy = captureChatCopy(store, chat.id);
       expect(jsonCopy.state.narrativeDefaults).toBeUndefined();
       expect(jsonCopy.state.narrativeSceneOverrides).toEqual([
-        {
-          atSceneIndex: 1,
-          override: { kind: 'restricted', visibleText: '장면 2의 안전한 대체문' },
-        },
+        { atSceneIndex: 1, override: { kind: 'omitted' } },
         { atSceneIndex: 2, override: { kind: 'omitted' } },
       ]);
       const resources = captureResourceBundle(
@@ -1731,10 +1704,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const restoredHistory = targetStore.history(restored.chat.headRevision);
       const restoredFrame = targetStore.narrativeLedger.readFrame(restored.chat.id);
       expect(restoredFrame.defaults.sceneOverrides).toEqual({
-        [restoredHistory[1]!.revision]: {
-          kind: 'restricted',
-          visibleText: '장면 2의 안전한 대체문',
-        },
+        [restoredHistory[1]!.revision]: { kind: 'omitted' },
         [restoredHistory[2]!.revision]: { kind: 'omitted' },
       });
 
@@ -1755,7 +1725,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       store.narrativeLedger.updateFrame(legacyChat.id, {
         defaults: {
           sceneOverrides: {
-            [s2.id]: { kind: 'restricted', visibleText: '대체된 레거시 장면 2' },
+            [s2.id]: { kind: 'omitted' },
           },
         },
       });
@@ -1763,7 +1733,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const resolved = resolveVisibleContextForChat(store, legacyChat.id, 'reader');
       expect(resolved).toBeDefined();
       const scene2 = resolved!.visible.history.find((h) => h.sourceId === s2.id);
-      expect(scene2).toMatchObject({ kind: 'restricted', visibleText: '대체된 레거시 장면 2' });
+      expect(scene2).toMatchObject({ kind: 'omitted' });
       expect(JSON.stringify(resolved!.visible.history)).not.toContain(
         'LEGACY_SECRET_SCENE_PROSE_5544'
       );
@@ -1805,36 +1775,6 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const legacyReq = requestInput(storyUiSnap, input);
       expect(JSON.stringify(host)).not.toContain(pinCanary);
       expect(JSON.stringify(legacyReq)).not.toContain(pinCanary);
-
-      // Restricted scene also uses only visibleText in writerHistory & writerStoryUi
-      world.store.narrativeLedger.updateFrame(world.chatId, {
-        defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.yujinId,
-          },
-          sceneOverrides: {
-            [sPin.id]: { kind: 'restricted', visibleText: '안전한 제한 장면 요약' },
-          },
-        },
-      });
-      const restrictedSnap = await prepareWorldSnapshot(world, '유진이 고개를 끄덕인다.');
-      const restrictedStoryUi: RunSnapshot = {
-        ...restrictedSnap,
-        settings: { ...restrictedSnap.settings, storyUi: true },
-      };
-      const restrictedHost = buildSemanticHostContext(
-        restrictedStoryUi,
-        buildMainInput(restrictedStoryUi)
-      );
-      const restrictedReq = requestInput(
-        { ...restrictedStoryUi, promptCompilation: undefined },
-        buildMainInput(restrictedStoryUi)
-      );
-      expect(JSON.stringify(restrictedHost)).not.toContain(pinCanary);
-      expect(JSON.stringify(restrictedReq)).not.toContain(pinCanary);
-      expect(JSON.stringify(restrictedReq)).toContain('안전한 제한 장면 요약');
     });
 
     test('Peer Review #3 [P0] + #8 [P1]: Risu omitted/restricted authored opening is never restored to nativeRisuExecution or lore-selection, and native-message-changes never corrupts hidden manuscripts', async () => {
@@ -1886,7 +1826,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         defaults: {
           sceneOverrides: {
             [s1.id]: { kind: 'omitted' },
-            [s2.id]: { kind: 'restricted', visibleText: '장면 2의 안전한 대체 서술' },
+            [s2.id]: { kind: 'omitted' },
           },
         },
       });
@@ -1911,7 +1851,6 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const execHistoryJson = JSON.stringify(prepared.nativeRisuExecution?.history ?? []);
       expect(execHistoryJson).not.toContain(openingCanary);
       expect(execHistoryJson).not.toContain(restrictedCanary);
-      expect(execHistoryJson).toContain('장면 2의 안전한 대체 서술');
 
       // Lore selection inputHash must be invariant to hidden raw prose when nativeRisuExecution is absent too!
       const targetsA = loreSelectionTargets({ ...frozen, nativeRisuExecution: undefined });
@@ -2053,7 +1992,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
           },
           sceneOverrides: {
             [sOmitted.id]: { kind: 'omitted' },
-            [sRestricted.id]: { kind: 'restricted', visibleText: '안전하게 축약된 제한 장면' },
+            [sRestricted.id]: { kind: 'omitted' },
           },
         },
       });
@@ -2063,11 +2002,10 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const settled = settleSnapshot({ ...liveSnap, parentRevision: sLatest.id });
       const restored = executionSnapshot(world.store, settled);
 
-      // 2a. sourceTimeContext previousSources hides omitted/restricted raw prose
+      // 2a. sourceTimeContext previousSources hides omitted raw prose
       const stc = sourceTimeContext(restored, 'translation');
       expect(JSON.stringify(stc.previousSources)).not.toContain(omittedCanary);
       expect(JSON.stringify(stc.previousSources)).not.toContain(restrictedCanary);
-      expect(JSON.stringify(stc.previousSources)).toContain('안전하게 축약된 제한 장면');
 
       // 2b. captureTranslationReferences & translationReader exclude omitted/restricted earlier translations
       using capturedRefs = captureTranslationReferences(world.store, restored);

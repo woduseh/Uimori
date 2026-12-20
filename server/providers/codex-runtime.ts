@@ -20,7 +20,6 @@ import {
 } from '../../core/helper-web-search.js';
 import type { Connection } from '../../core/product.js';
 import { PROVIDER_REQUEST_MAX_BYTES, requestImages } from '../../core/provider-images.js';
-import { requestFiles } from '../../core/provider-file-reference.js';
 import {
   type ProviderConnection,
   ProviderContractError,
@@ -537,7 +536,7 @@ export class CodexRuntime implements CodexRuntimeService {
         input: built.input.map((part) =>
           isRecord(part) && part.type === 'text' ? { ...part, text_elements: [] } : part
         ),
-        ...(requestImages(request).length || requestFiles(request).length
+        ...(requestImages(request).length
           ? { imagePrompt: request.prompt, maxWriteBytes: PROVIDER_REQUEST_MAX_BYTES + 1024 * 1024 }
           : {}),
         outputSchema: built.outputSchema,
@@ -618,13 +617,10 @@ export class CodexRuntime implements CodexRuntimeService {
         baseInstructions: request.baseInstructions,
         developerInstructions: request.developerInstructions,
         input: request.input ?? [{ type: 'text', text: request.text, text_elements: [] }],
-        ...(requestImages({ prompt: request.prompt }).length ||
-        requestFiles({ prompt: request.prompt }).length
+        ...(requestImages({ prompt: request.prompt }).length
           ? { imagePrompt: request.prompt }
           : {}),
-        ...(dynamicTools.length ||
-        requestImages({ prompt: request.prompt }).length ||
-        requestFiles({ prompt: request.prompt }).length
+        ...(dynamicTools.length || requestImages({ prompt: request.prompt }).length
           ? { maxWriteBytes: PROVIDER_REQUEST_MAX_BYTES + 1024 * 1024 }
           : {}),
         descriptor,

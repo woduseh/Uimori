@@ -1,7 +1,7 @@
 {
   "version": 1,
   "defaults": {
-    "launch": { "runner": "browser-harness", "providerFixture": true }
+    "launch": { "runner": "browser-harness" }
   },
   "domains": {
     "chat": {

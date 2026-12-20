@@ -15,7 +15,6 @@ import {
   root,
   startServer,
 } from './lib.mjs';
-import { startProviderFixture } from './provider-management-fixture.mjs';
 import { isMain } from './release-common.mjs';
 
 const VIEWPORT_JSON = JSON.parse(
@@ -49,7 +48,6 @@ export const USAGE = [
   '  --click-text <text>                       Click visible text before capture (repeatable)',
   '  --full-page                               Capture full scrollable page',
   '  --prod-ui                                 Mask /api/health testMode=false to inspect production UI',
-  '  --fixture                                 Start local provider-management HTTP fixture',
   '  --no-build                                Fail instead of auto-building when dist/ is missing or stale',
   '  --no-fail-on-error                        Exit 0 even when browser pageerror events are captured',
   '  --keep-runtime                            Keep temporary SQLite DB and server logs after exit',
@@ -87,7 +85,6 @@ export function parseSnapArgs(argv) {
     clickTexts: [],
     fullPage: false,
     prodUi: false,
-    fixture: false,
     autoBuild: true,
     failOnError: true,
     keepRuntime: false,
@@ -142,8 +139,6 @@ export function parseSnapArgs(argv) {
       options.fullPage = true;
     } else if (arg === '--prod-ui') {
       options.prodUi = true;
-    } else if (arg === '--fixture') {
-      options.fixture = true;
     } else if (arg === '--no-build') {
       options.autoBuild = false;
     } else if (arg === '--no-fail-on-error') {
@@ -236,12 +231,12 @@ async function waitForRunCompletion(api, runId, timeoutMs = 15_000) {
   throw new Error(`Seeded run ${runId} did not finish within ${timeoutMs}ms`);
 }
 
-async function seedData(api, seed, fixtureUrl) {
+async function seedData(api, seed) {
   const seeded = { bot: null, chat: null, run: null, connections: [], models: [] };
   if (seed === 'empty') return seeded;
 
   if (seed === 'providers') {
-    const endpointBase = fixtureUrl ? `${fixtureUrl}/v1` : 'http://127.0.0.1:9/v1';
+    const endpointBase = 'http://127.0.0.1:9/v1';
     const openaiConn = await api('/api/connections', {
       title: '합성 OpenAI 연결',
       protocol: 'openai-responses-v1',
@@ -393,7 +388,6 @@ export async function runUiSnap(options) {
   const identity = await ensureFreshBuild(options.autoBuild);
   const children = new Set();
   const contexts = new Set();
-  let fixture = null;
   let browser = null;
 
   const consoleErrors = [];
@@ -404,18 +398,16 @@ export async function runUiSnap(options) {
   const brokenImages = [];
 
   try {
-    if (options.fixture) fixture = await startProviderFixture();
     const dbPath = path.join(runtimeDir, 'ui-snap.sqlite');
     const env = localVerificationEnv({
       UIMORI_BUILD_ID: identity.buildId,
       UIMORI_DB: dbPath,
       UIMORI_INSTANCE: runId,
-      ...(fixture ? { UIMORI_PROVIDER_FIXTURE_URL: fixture.url } : {}),
     });
     const server = await startServer(env, serverLogDir, children);
     const url = server.ready.url;
     const api = createApiClient(url);
-    const seeded = await seedData(api, options.seed, fixture?.url ?? null);
+    const seeded = await seedData(api, options.seed);
 
     browser = await chromium.launch({
       executablePath,
@@ -569,7 +561,6 @@ export async function runUiSnap(options) {
         (await fn({
           url,
           dbPath,
-          fixtureUrl: fixture?.url ?? null,
           outDir,
           defaultPath,
           seeded,
@@ -650,7 +641,6 @@ export async function runUiSnap(options) {
     for (const child of children) {
       await killOwned(child).catch(() => {});
     }
-    if (fixture) await fixture.close().catch(() => {});
     if (!options.keepRuntime) {
       await rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
     }

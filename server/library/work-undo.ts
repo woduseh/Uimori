@@ -53,12 +53,6 @@ export function extractLatestUndoSnapshot(raw: unknown): ExtractedUndoSnapshot |
           : null,
     };
   }
-  if (record.__uimoriUndoStack === 1 && Array.isArray(record.entries)) {
-    const top = record.entries[0] as { model?: unknown } | undefined;
-    return top?.model && typeof top.model === 'object' && !Array.isArray(top.model)
-      ? { model: top.model as ResourceModel, hasGraphSnapshot: false, narrativeGraph: null }
-      : null;
-  }
   return { model: parsed as ResourceModel, hasGraphSnapshot: false, narrativeGraph: null };
 }
 

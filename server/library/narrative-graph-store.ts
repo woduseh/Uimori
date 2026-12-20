@@ -716,15 +716,6 @@ export function readContentNarrativeGraph(store: Store, contentId: string) {
   };
 }
 
-export function listEntities(store: Store, contentId: string): NarrativeEntity[] {
-  store.product.assertAvailable('content', contentId);
-  return (
-    store.db
-      .prepare('SELECT * FROM narrative_entities WHERE content_id=? ORDER BY sort_order, id')
-      .all(contentId) as Row[]
-  ).map(mapEntityRow);
-}
-
 export function readEntity(store: Store, contentId: string, entityId: string) {
   const owner = store.product.available('content', contentId);
   const row = store.db

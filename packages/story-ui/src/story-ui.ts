@@ -206,26 +206,3 @@ export function latestStoryUiPins(
   }
   return [...pins.values()].sort((left, right) => left.slot.localeCompare(right.slot));
 }
-
-export type StoryPinHeader = {
-  title: string;
-  subtitle?: string;
-};
-
-export function extractStoryPinHeaderFromDoc(
-  slot: string,
-  doc: StoryUiDocument | undefined
-): StoryPinHeader {
-  if (!doc) return { title: slot };
-  const rootTitle = doc.attrs.title?.replace(/\s+/gu, ' ').trim();
-  const rootSubtitle = doc.attrs.subtitle?.replace(/\s+/gu, ' ').trim();
-  if (rootTitle)
-    return rootSubtitle ? { title: rootTitle, subtitle: rootSubtitle } : { title: rootTitle };
-  const first = doc.nodes.find((node) => node.kind === 'element' || node.kind === 'canvas');
-  if (first && (first.kind === 'element' || first.kind === 'canvas')) {
-    const title = first.attrs.title?.replace(/\s+/gu, ' ').trim();
-    const subtitle = first.attrs.subtitle?.replace(/\s+/gu, ' ').trim();
-    if (title) return subtitle ? { title, subtitle } : { title };
-  }
-  return { title: slot };
-}

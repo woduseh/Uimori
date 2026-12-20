@@ -276,7 +276,6 @@ export type Attempt = {
   id: string;
   runId: string | null;
   jobId: string | null;
-  storyJobId?: string | null;
   role: ModelRole;
   connectionId: string;
   modelId: string;

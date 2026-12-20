@@ -1,23 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import type { AcpConfigChoice, AcpConfigOption, AcpHarnessStatus } from '../../../core/acp.js';
+import type { AcpConfigChoice, AcpConfigOption, AcpStatus } from '../../../core/acp.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { CheckIcon, SearchIcon, SettingsIcon } from '../../ui/ui-icons.js';
 import {
-  harnessDescriptions,
-  harnessLabels,
-  harnessShortLabels,
-  harnessStateLabel,
+  HELPER_DESCRIPTION,
+  HELPER_LABEL,
+  HELPER_SHORT_LABEL,
   helperModelNote,
   helperModelOption,
+  helperStateLabel,
   isAgyHostedClaudeModel,
-  isHarnessReady,
+  isHelperReady,
 } from './harness.js';
 
 type Props = {
   open: boolean;
   scopeKey: string;
-  status: AcpHarnessStatus;
+  status: AcpStatus;
   currentConfigOptions: AcpConfigOption[];
   selectedModelId: string;
   disabled?: boolean;
@@ -47,7 +47,7 @@ export function HelperModelPicker({
   }, [open, scopeKey]);
 
   const needle = query.trim().toLocaleLowerCase();
-  const ready = isHarnessReady(status);
+  const ready = isHelperReady(status);
 
   const { primary, secondary, totalCount } = useMemo(() => {
     const configOptions =
@@ -159,24 +159,20 @@ export function HelperModelPicker({
             }
           />
         ) : (
-          <section className="helper-picker-group" aria-label={harnessLabels[status.harness]}>
+          <section className="helper-picker-group" aria-label={HELPER_LABEL}>
             <header className="helper-picker-group-head">
               <div className="helper-picker-group-title">
-                <span className={`helper-harness-badge is-harness-${status.harness}`}>
-                  {harnessShortLabels[status.harness]}
-                </span>
-                <h3>{harnessLabels[status.harness]}</h3>
+                <span className="helper-harness-badge is-harness-agy">{HELPER_SHORT_LABEL}</span>
+                <h3>{HELPER_LABEL}</h3>
                 {status.accountTier && (
                   <span className="helper-picker-tier">{status.accountTier}</span>
                 )}
               </div>
               {ready ? (
-                <span className="helper-picker-group-hint">
-                  {harnessDescriptions[status.harness]}
-                </span>
+                <span className="helper-picker-group-hint">{HELPER_DESCRIPTION}</span>
               ) : (
                 <span className="helper-picker-state-pill is-warning">
-                  {harnessStateLabel(status.state)}
+                  {helperStateLabel(status.state)}
                 </span>
               )}
             </header>
@@ -185,10 +181,10 @@ export function HelperModelPicker({
               <div className="helper-picker-unavailable">
                 <p className="muted">
                   {status.state === 'login_required'
-                    ? `${harnessLabels[status.harness]} 로그인이 필요해요.`
+                    ? `${HELPER_LABEL} 로그인이 필요해요.`
                     : status.state === 'missing'
-                      ? `${harnessLabels[status.harness]} 실행기가 설치되어 있지 않아요.`
-                      : status.error || `${harnessLabels[status.harness]} 연결을 확인해 주세요.`}
+                      ? `${HELPER_LABEL} 실행기가 설치되어 있지 않아요.`
+                      : status.error || `${HELPER_LABEL} 연결을 확인해 주세요.`}
                 </p>
                 <div className="helper-picker-unavailable-actions">
                   <button

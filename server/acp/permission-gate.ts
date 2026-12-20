@@ -49,16 +49,6 @@ export type AcpPermissionDecision =
       summary: string;
     };
 
-const PAID_TOOL_ACTIONS = new Set([
-  'task_control:scene_request',
-  'task_control:scene_translate',
-  'task_control:retry',
-  'illustration_manage:generate',
-  'illustration_manage:cut_redraw',
-  'illustration_manage:cut_revise',
-  'settings_manage:vertex_compare',
-]);
-
 export type ParsedRawInput =
   | { status: 'omitted'; value: Record<string, unknown> }
   | { status: 'valid'; value: Record<string, unknown> }
@@ -354,7 +344,6 @@ export function evaluateAcpPermission(
   }
   const action =
     typeof args.action === 'string' && args.action.length > 0 ? args.action : undefined;
-  const actionKey = action ? `${toolName}:${action}` : toolName;
   const label = formatToolCallLabel(rawName, args);
 
   if (tool.kind === 'multi') {
@@ -384,7 +373,6 @@ export function evaluateAcpPermission(
   const actionEffects =
     tool.kind === 'single' ? tool.effects : action ? tool.actions[action]?.effects : undefined;
   const isPaidAction =
-    PAID_TOOL_ACTIONS.has(actionKey) ||
     (action !== undefined && (spec.paidActions?.includes(action) ?? false)) ||
     (actionEffects ? evalFlag(actionEffects.paid, args) : false);
   if (isPaidAction) {

@@ -1,13 +1,10 @@
 import {
   createContext,
   useContext,
-  useEffect,
   useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
-  type RefObject,
 } from 'react';
 import { lineFeedRange, type CbsRange } from '../../core/cbs-analysis.js';
 import {
@@ -54,36 +51,23 @@ export type CodeFieldProps = {
   'aria-describedby'?: string;
 };
 
-export type CodeFieldSnapshot = {
+type PlainFieldSnapshot = {
   length: number;
   usesCbs: boolean;
   selection?: EditorFocusSelection;
-  diagnostics: EditorFocusDiagnostic[];
-  diagnosticsOmitted: number;
-  diagnostic?: EditorFocusDiagnostic;
-};
-export type CodeFieldController = { snapshot: (diagnostic?: CbsRange) => CodeFieldSnapshot };
-export type CodeFieldHelper = {
-  controller: RefObject<CodeFieldController | null>;
-  report: (snapshot: CodeFieldSnapshot) => void;
-  pending: (flush: (() => void) | null) => void;
-  askDiagnostic: (range: CbsRange) => void;
-  action: ReactNode;
 };
 
-function plainSnapshot(element: HTMLTextAreaElement): CodeFieldSnapshot {
+function plainSnapshot(element: HTMLTextAreaElement): PlainFieldSnapshot {
   const text = element.value;
   const selection = editorFocusSelection(text, element.selectionStart, element.selectionEnd);
   return {
     length: text.length,
     usesCbs: text.includes('{{'),
     ...(selection ? { selection } : {}),
-    diagnostics: [],
-    diagnosticsOmitted: 0,
   };
 }
 
-export function PlainCodeField({
+export function CodeField({
   value,
   onChange,
   className,
@@ -93,12 +77,20 @@ export function PlainCodeField({
   placeholder,
   spellCheck,
   font,
-  helper,
   name,
-  language: _language,
+  language = 'cbs',
   ...aria
-}: CodeFieldProps & { helper?: CodeFieldHelper | null }) {
+}: CodeFieldProps) {
+  const editor = useContext(CodeFieldEditorContext);
+  const ask = editor?.ask ?? null;
+  const fieldBridge = editor?.field;
   const field = useRef<HTMLTextAreaElement>(null);
+  const [selection, setSelection] = useState<{ name: string; value: string } | null>(null);
+  const selected = selection?.name === name && selection.value === value;
+  if (selection && !selected) setSelection(null);
+  const parts = codeFieldParts(name);
+  const helperActive = Boolean(ask && fieldBridge && parts);
+
   const revealRange = useEffectEvent((element: HTMLTextAreaElement, range: CbsRange) => {
     const { from, to } = lineFeedRange(value, range);
     element.focus();
@@ -112,24 +104,38 @@ export function PlainCodeField({
     target.addEventListener(CODE_FIELD_REVEAL, reveal);
     return () => target.removeEventListener(CODE_FIELD_REVEAL, reveal);
   }, []);
-  useEffect(() => {
-    if (!helper) return;
-    helper.controller.current = {
-      snapshot: () =>
-        field.current
-          ? plainSnapshot(field.current)
-          : { length: 0, usesCbs: false, diagnostics: [], diagnosticsOmitted: 0 },
-    };
-  }, [helper]);
+
+  const label = aria['aria-label'] ?? parts?.field ?? name;
+  const describe = (snapshot: PlainFieldSnapshot): EditorFocusFieldReport => ({
+    ...parts!,
+    label,
+    language,
+    length: snapshot.length,
+    ...(snapshot.usesCbs ? { usesCbs: true as const } : {}),
+    ...(snapshot.selection ? { selection: snapshot.selection } : {}),
+  });
+
   const remember = (element: HTMLTextAreaElement, focused: boolean) => {
-    if (focused) helper?.report(plainSnapshot(element));
+    if (!focused || !helperActive || !fieldBridge) return;
+    const snapshot = plainSnapshot(element);
+    setSelection(snapshot.selection ? { name, value } : null);
+    fieldBridge.publish(describe(snapshot));
   };
+
+  const askAbout = () => {
+    if (!ask || !parts) return;
+    const snapshot = field.current
+      ? plainSnapshot(field.current)
+      : { length: value.length, usesCbs: value.includes('{{') };
+    ask({ section: parts.section, field: describe(snapshot) });
+  };
+
   const textarea = (
     <textarea
       {...aria}
       ref={field}
-      data-code-field={helper ? undefined : name}
-      className={helper ? undefined : className}
+      data-code-field={helperActive ? undefined : name}
+      className={helperActive ? undefined : className}
       rows={rows}
       disabled={disabled}
       readOnly={readOnly}
@@ -143,7 +149,12 @@ export function PlainCodeField({
       onBlur={(event) => remember(event.currentTarget, false)}
     />
   );
-  return helper ? (
+
+  if (!helperActive) return textarea;
+  const helperLabel = selected
+    ? `${label}에서 선택한 부분 도우미에게 묻기`
+    : `${label} 도우미에게 묻기`;
+  return (
     <div
       className={className ? `code-field ${className}` : 'code-field'}
       data-code-field={name}
@@ -153,67 +164,14 @@ export function PlainCodeField({
       data-editor-helper
     >
       {textarea}
-      {helper.action}
-    </div>
-  ) : (
-    textarea
-  );
-}
-
-function useCodeFieldHelper(props: CodeFieldProps): CodeFieldHelper | null {
-  const editor = useContext(CodeFieldEditorContext);
-  const ask = editor?.ask ?? null;
-  const field = editor?.field;
-  const controller = useRef<CodeFieldController | null>(null);
-  const [selection, setSelection] = useState<{ name: string; value: string } | null>(null);
-  const selected = selection?.name === props.name && selection.value === props.value;
-  if (selection && !selected) setSelection(null);
-  const parts = codeFieldParts(props.name);
-  if (!ask || !field || !parts) return null;
-  const label = props['aria-label'] ?? parts.field;
-  const language = props.language ?? 'cbs';
-  const describe = ({ diagnostic: _diagnostic, ...snapshot }: CodeFieldSnapshot) => ({
-    ...parts,
-    label,
-    language,
-    length: snapshot.length,
-    ...(snapshot.usesCbs ? { usesCbs: true as const } : {}),
-    ...(snapshot.selection ? { selection: snapshot.selection } : {}),
-    ...(snapshot.diagnostics.length ? { diagnostics: snapshot.diagnostics } : {}),
-    ...(snapshot.diagnosticsOmitted ? { diagnosticsOmitted: snapshot.diagnosticsOmitted } : {}),
-  });
-  const askAbout = (range?: CbsRange) => {
-    const snapshot = controller.current?.snapshot(range);
-    if (!snapshot) return;
-    ask({
-      section: parts.section,
-      field: describe(snapshot),
-      ...(snapshot.diagnostic ? { diagnostic: snapshot.diagnostic } : {}),
-    });
-  };
-  const name = selected ? `${label}에서 선택한 부분 도우미에게 묻기` : `${label} 도우미에게 묻기`;
-  return {
-    controller,
-    report: (snapshot) => {
-      setSelection(snapshot.selection ? { name: props.name, value: props.value } : null);
-      field.publish(describe(snapshot));
-    },
-    pending: field.pending,
-    askDiagnostic: askAbout,
-    action: (
       <IconButton
         className="code-field-helper"
         data-selection={selected || undefined}
-        label={name}
+        label={helperLabel}
         icon={HelperIcon}
         size={16}
-        onClick={() => askAbout()}
+        onClick={askAbout}
       />
-    ),
-  };
-}
-
-export function CodeField(props: CodeFieldProps) {
-  const helper = useCodeFieldHelper(props);
-  return <PlainCodeField {...props} helper={helper} />;
+    </div>
+  );
 }

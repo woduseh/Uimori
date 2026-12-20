@@ -25,7 +25,6 @@ import { chatOptionRoutes } from './chat/chat-options.js';
 import { ChatTitleService } from './chat/chat-title.js';
 import { chatVariableRoutes } from './chat/chat-variable-routes.js';
 import type { CodexRuntimeOptions, CodexRuntimeService } from './providers/codex-runtime.js';
-import { contextRoutes } from './story/context-routes.js';
 import { type Barrier, Controls, FAILURE_POINTS, type FailurePoint } from './controls.js';
 import { checkEndpointOutputs, registerEndpoint, registerRawRoute } from './endpoint.js';
 import { executionRoutes } from './execution/execution-routes.js';
@@ -538,7 +537,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     });
   chatOptionRoutes(app, store);
   chatVariableRoutes(app, store, publish);
-  contextRoutes(app, store);
   resourceRoutes(app, store, publishAll);
   narrativeGraphRoutes(app, store, publishAll);
   themeRoutes(app, store);
@@ -655,7 +653,6 @@ export async function createApp(options: AppOptions): Promise<App> {
       dbPath: options.dbPath,
       mode: network.publicOrigin ? ('self-host' as const) : ('local-provider-runtime' as const),
       supportedProtocols: [...PROVIDER_PROTOCOLS],
-      vertexRequestTier: null,
     })
   );
   registerEndpoint(
@@ -723,7 +720,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       event: z.enum(LIVE_FRAME_EVENTS as readonly [LiveFrameEvent, ...LiveFrameEvent[]]),
       data: z.record(z.string(), z.unknown()),
     });
-    const testBarrier = z.enum(['run', 'translation', 'image', 'state', 'illustration']);
+    const testBarrier = z.enum(['run', 'translation', 'illustration']);
     const testControlInput = z.discriminatedUnion('action', [
       z.strictObject({
         action: z.literal('fixture'),

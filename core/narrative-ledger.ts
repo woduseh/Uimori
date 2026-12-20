@@ -119,9 +119,7 @@ export type PartialCreativePolicyOverrides = {
   context?: Partial<CreativePolicy['context']>;
 };
 
-export type SceneVisibilityOverride =
-  | { kind: 'omitted' }
-  | { kind: 'restricted'; visibleText: string; sourceHash?: string };
+export type SceneVisibilityOverride = { kind: 'omitted' };
 
 /** Durable per-chat defaults in chat_turn_frame.defaults_json (survives branch switch/rewind/delete). */
 export type ChatNarrativeDefaults = {

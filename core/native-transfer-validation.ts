@@ -117,7 +117,6 @@ export type ValidatedNativeTransfer = {
   packages: Map<string, AttachmentPackage>;
   persistOrder: string[];
   entries: NativeTransferPrepare['entries'];
-  modelRequirements: NativeTransferPrepare['modelRequirements'];
   warnings: NativeTransferPrepare['warnings'];
 };
 
@@ -575,6 +574,5 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       root: rootKeys.has(entry.key),
     })),
   ];
-  const modelRequirements: NativeTransferPrepare['modelRequirements'] = [];
-  return { file, packages, persistOrder, entries, modelRequirements, warnings };
+  return { file, packages, persistOrder, entries, warnings };
 }

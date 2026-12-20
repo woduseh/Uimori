@@ -4,9 +4,7 @@ import {
   canonicalTurnDirection,
   hasNonEmptyTurnDirection,
   mapLedgerPayloadTexts,
-  mergeTurnDirections,
   replayNarrativeLedger,
-  resolveEffectivePerspective,
   validateChatNarrativeDefaults,
   validateClaimId,
   validateLedgerKind,
@@ -23,7 +21,6 @@ import {
   type NarrativeLedgerOrigin,
   type NarrativeLedgerPayload,
   type NarrativeLedgerStatus,
-  type NarrativeReceipt,
   type PerspectiveOverride,
   type ReplayedNarrativeState,
   type RevealAuthorization,
@@ -34,7 +31,7 @@ import { ValidationError } from '../../core/validation-error.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { independentTextMedia } from '../chat/chat-media.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
-import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
+import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import type { Store } from '../store.js';
 import {
   summarizeSceneWriterWriteback,
@@ -900,66 +897,6 @@ export class NarrativeLedgerStore {
       )
       .get(chatId, chatId);
     return Boolean(row);
-  }
-
-  prepareNarrativeReceipt(
-    chatId: string,
-    parentRevision: string | null,
-    options: { consume: boolean; inlineDirection?: TurnDirection }
-  ): NarrativeReceipt | undefined {
-    const chat = this.store.chat(chatId);
-    const bot = this.store.product.stored('content', chat.botId);
-    const inlineDirection = options.inlineDirection
-      ? runValidated(() => validateTurnDirection(options.inlineDirection))
-      : undefined;
-
-    const frameResult = options.consume
-      ? this.consumeTurnDirectionInTransaction(chatId, parentRevision)
-      : (() => {
-          const peeked = this.peekTurnFrame(chatId, parentRevision);
-          return {
-            frameRevision: peeked.revision,
-            defaults: peeked.defaults,
-            consumedDirection: peeked.activeDirection,
-          };
-        })();
-
-    const mergedDirection = mergeTurnDirections(frameResult.consumedDirection, inlineDirection);
-    const hasEvents = Boolean(
-      this.db
-        .prepare(
-          "SELECT 1 FROM narrative_ledger_events WHERE chat_id=? AND status='confirmed' LIMIT 1"
-        )
-        .get(chatId)
-    );
-
-    if (
-      frameResult.frameRevision === 0 &&
-      !mergedDirection &&
-      !hasEvents &&
-      !hasNarrativeGraph(this.db, chat.botId) &&
-      !isNativeWorkContent(bot)
-    ) {
-      return undefined;
-    }
-
-    const replayed = this.readReplayedState(chatId, parentRevision);
-    const authorizedSecretIds = [
-      ...new Set((mergedDirection?.revealAuthorizations ?? []).map((item) => item.secretId)),
-    ].sort();
-    const effectivePerspective = resolveEffectivePerspective(frameResult.defaults, mergedDirection);
-
-    return {
-      version: 1,
-      contentId: bot.id,
-      contentRevision: bot.revision,
-      ledgerDigest: replayed.state.digest,
-      ledgerEventCount: replayed.state.appliedEventCount,
-      frameRevision: frameResult.frameRevision,
-      ...(mergedDirection ? { consumedDirection: mergedDirection } : {}),
-      authorizedSecretIds,
-      ...(effectivePerspective ? { effectivePerspective } : {}),
-    };
   }
 
   reanchorLedgerEventsOnOnlyDeleteInTransaction(

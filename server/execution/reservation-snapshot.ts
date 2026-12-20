@@ -75,7 +75,6 @@ export function freezeReservationSnapshot(
     store.narrativeLedger &&
     !authored &&
     !translationPreview &&
-    !base.executionPurpose &&
     (options.purpose === 'run' ||
       options.purpose === 'preview-main' ||
       options.purpose === 'helper-context')
@@ -148,12 +147,7 @@ export function freezeReservationSnapshot(
           .filter((resource) => resource.id.startsWith('package:')),
       ];
   }
-  if (
-    !authored &&
-    !translationPreview &&
-    !base.executionPurpose &&
-    base.profile?.workSession?.fields.length
-  ) {
+  if (!authored && !translationPreview && base.profile?.workSession?.fields.length) {
     const workDirection = resolveRunWorkDirection(store, base);
     if (workDirection) base = { ...base, workDirection };
   }
@@ -174,8 +168,7 @@ export function freezeReservationSnapshot(
     (options.purpose === 'run' ||
       options.purpose === 'preview-main' ||
       options.purpose === 'preview-translation' ||
-      options.purpose === 'helper-context') &&
-    !frozen.executionPurpose
+      options.purpose === 'helper-context')
   ) {
     const { turnDirection: inlineDirection, ...withoutTurnDirection } = frozen;
     const isTranslationPreview = options.purpose === 'preview-translation';

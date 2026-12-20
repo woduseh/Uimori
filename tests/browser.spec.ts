@@ -181,18 +181,23 @@ test('request edit keeps a newer saved request and my draft when the first PATCH
   }
 });
 
-test('request edit preserves legacy plain text after a failed write and clears only on confirmation', async ({
+test('request edit preserves unverified draft text after a failed write and clears only on confirmation', async ({
   page,
 }) => {
   const chat = await newChat(page, '기존 요청 초안');
   await send(page, 'SYNTHETIC_FIRST: A letter rests on the desk.');
   await expect(page.getByTestId('source')).toHaveCount(1);
   const source = (await detail(page.request, chat.id)).sources[0];
-  const key = 'request-context-edit:' + source.runId;
-  const legacy = '{"text":"이 문자열 전체가 초안이에요","expectedRevision":0}';
-  await page.evaluate(([k, v]) => sessionStorage.setItem(k, v), [key, legacy]);
+  const key = 'uimori:text-draft:' + source.id + ':request';
+  const draftText = '{"text":"이 문자열 전체가 초안이에요","expectedRevision":0}';
+  const storedPayload = JSON.stringify({
+    text: draftText,
+    expectedRevision: null,
+    chatId: chat.id,
+  });
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [key, storedPayload]);
   const field = await editSceneRequest(page);
-  await expect(field).toHaveValue(legacy);
+  await expect(field).toHaveValue(draftText);
   const compare = page.getByRole('button', { name: '저장 충돌 확인', exact: true });
   await compare.click();
   const overwrite = page.getByRole('button', { name: '내 초안으로 덮어쓰기' });
@@ -204,17 +209,17 @@ test('request edit preserves legacy plain text after a failed write and clears o
   );
   await overwrite.click();
   await expect(field).toBeEnabled();
-  await expect(field).toHaveValue(legacy);
-  expect(await page.evaluate((k) => sessionStorage.getItem(k), key)).toBe(legacy);
+  await expect(field).toHaveValue(draftText);
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe(storedPayload);
   const updated = '이전 초안에서 이어 쓴 입력';
   await field.fill(updated);
-  await draftSaved(page, 'uimori:text-draft:' + source.id + ':request');
+  await draftSaved(page, key);
   await page.reload();
   await expect(await editSceneRequest(page)).toHaveValue(updated);
   await compare.click();
   await overwrite.click();
   await expect(page.getByTestId('source-request')).toHaveText(updated);
-  expect(await page.evaluate((k) => sessionStorage.getItem(k), key)).toBeNull();
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBeNull();
 });
 test('request edit distinguishes a saved PATCH from a failed reader refresh', async ({ page }) => {
   const chat = await newChat(page, '저장 후 읽기 실패');
@@ -1886,7 +1891,7 @@ test('main composer Ctrl+Enter submits under Korean IME composition and after bl
 
 async function helperStatus(page: Page, state: 'idle' | 'missing') {
   await page.route('**/api/acp/status', (route) =>
-    route.fulfill({ json: { harnesses: [{ harness: 'agy', state, configOptions: [] }] } })
+    route.fulfill({ json: { state, configOptions: [] } })
   );
 }
 
@@ -1938,7 +1943,6 @@ test('helper collapses tool and thought activity cleanly and preserves upward sc
   const sessionId = 'acp-scroll-collapse-session';
   const baseSession = {
     id: sessionId,
-    harness: 'agy',
     scopeKey: `chat:${chat.id}`,
     chatId: chat.id,
     scope: { kind: 'chat', chatId: chat.id },

@@ -644,9 +644,7 @@ export function selectActiveCast(
           scene.kind !== 'omitted'
       )
       .at(-1);
-    const lastSceneTail = lastScene
-      ? (lastScene.kind === 'verbatim' ? lastScene.text : lastScene.visibleText).slice(-2_000)
-      : '';
+    const lastSceneTail = lastScene ? lastScene.text.slice(-2_000) : '';
     if (lastSceneTail.trim()) {
       const recentClauses = splitClausesPreservingQuotes(lastSceneTail);
       const seenRecent = new Set<string>();

@@ -256,12 +256,6 @@ export function fontRoutes(app: FastifyInstance, store: Store) {
   );
   registerEndpoint(
     app,
-    appearanceEndpoints.readFontPreferences,
-    appearanceOperations.readFontPreferences,
-    () => fontPreferences(store)
-  );
-  registerEndpoint(
-    app,
     appearanceEndpoints.selectFonts,
     appearanceOperations.selectFonts,
     (input) => selectFonts(store, input)

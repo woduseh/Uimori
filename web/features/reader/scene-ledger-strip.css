@@ -54,13 +54,6 @@
   text-overflow: ellipsis;
 }
 
-.scene-ledger-strip-stale {
-  flex: none;
-  color: var(--error);
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
-}
-
 .scene-ledger-strip-actions {
   display: inline-flex;
   flex-wrap: wrap;

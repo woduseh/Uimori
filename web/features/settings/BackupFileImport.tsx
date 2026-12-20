@@ -202,14 +202,9 @@ export function BackupFileImport({
         {selection && (
           <div className="archive-file-summary">
             {selection.kind === 'resources' ? (
-              <>
-                <p>
-                  {`자료 백업: 자료 ${formatNumber(Number(selection.preview.summary.contents))}개, 프리셋 ${formatNumber(Number(selection.preview.summary.prompts))}개, 이미지 ${formatNumber(Number(selection.preview.summary.images))}개`}
-                </p>
-                {!!selection.preview.modelRequirements.length && (
-                  <p>{'가져온 보조 에이전트의 모델은 본문 모델 따르기로 설정돼요.'}</p>
-                )}
-              </>
+              <p>
+                {`자료 백업: 자료 ${formatNumber(Number(selection.preview.summary.contents))}개, 프리셋 ${formatNumber(Number(selection.preview.summary.prompts))}개, 이미지 ${formatNumber(Number(selection.preview.summary.images))}개`}
+              </p>
             ) : (
               <>
                 <p>

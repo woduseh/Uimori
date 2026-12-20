@@ -238,11 +238,6 @@ export class SourceStore {
       ...(row.isOpening ? { isOpening: true } : {}),
     };
   }
-  readable(id: string): Source {
-    const row = this.store.stmt(`${SOURCE_SELECT} WHERE s.id=?`).get(id) as SourceRow | undefined;
-    if (!row) throw new AppError(404, 'LIBRARY_ITEM_DELETED');
-    return this.mapRow(row);
-  }
   writable(id: string): Source {
     const row = this.store.stmt(`${SOURCE_SELECT} WHERE s.id=?`).get(id) as SourceRow | undefined;
     if (!row) throw new AppError(409, 'REVISION_CONFLICT');

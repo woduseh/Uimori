@@ -156,7 +156,6 @@ export const contextNotesTool: MultiActionToolDef<
         receipt: true,
         mcp: 'full',
         chatScoped: true,
-        writingSnapshot: true,
       },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);

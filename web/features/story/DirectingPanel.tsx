@@ -78,7 +78,6 @@ export function DirectingPanel({
   storyUiStyle?: StoryUiStyleSetting;
   storyUiEnabled?: boolean;
   botAssetsEnabled?: boolean;
-  isNativeWork?: boolean;
   translated: boolean;
   authorNote: string;
   profileRevision?: number;

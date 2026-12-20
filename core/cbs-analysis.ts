@@ -209,10 +209,6 @@ const variableFunctions: Record<string, [CbsReference['scope'], CbsReference['ac
   getglobalvar: ['global', 'read'],
 };
 
-export function cbsVariableFunctionScope(name: string): CbsReference['scope'] | null {
-  return variableFunctions[normalizeCbsFunctionName(name)]?.[0] ?? null;
-}
-
 const inertLiteralKeywords = new Set(['#pure', '#pure_display', '#puredisplay', '#escape']);
 
 export function analyzeCbs(
@@ -747,32 +743,4 @@ export function lineFeedRange(text: string, range: CbsRange): CbsRange {
     return offset - pairs;
   };
   return { from: shift(range.from), to: shift(range.to) };
-}
-
-export function cbsMatchingRanges(
-  analysis: CbsAnalysis,
-  position: number
-): { ranges: CbsRange[]; matched: boolean } | null {
-  let innermost: CbsCall | null = null;
-  for (const call of analysis.calls)
-    if (call.from <= position && position <= call.to && (!innermost || call.from >= innermost.from))
-      innermost = call;
-  if (!innermost) return null;
-  const whole = (call: CbsCall): CbsRange => ({ from: call.from, to: call.to });
-  if (innermost.kind === 'block-open' || innermost.kind === 'block-close') {
-    const block = innermost.block === null ? null : analysis.blocks[innermost.block]!;
-    if (!block) return { ranges: [whole(innermost)], matched: false };
-    const opener = analysis.calls[block.opener]!;
-    const closer = block.closer === null ? null : analysis.calls[block.closer]!;
-    return closer
-      ? { ranges: [whole(opener), whole(closer)], matched: true }
-      : { ranges: [whole(opener)], matched: false };
-  }
-  const onBrace =
-    (position >= innermost.open.from && position <= innermost.open.to) ||
-    (!!innermost.close && position >= innermost.close.from && position <= innermost.close.to);
-  if (!onBrace) return null;
-  return innermost.close
-    ? { ranges: [innermost.open, innermost.close], matched: true }
-    : { ranges: [innermost.open], matched: false };
 }

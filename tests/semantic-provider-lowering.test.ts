@@ -28,8 +28,6 @@ import type { RunSnapshot } from '../core/types.js';
 import { encodeVertex, VertexDecoder } from '../core/vertex-protocol.js';
 import { buildMainProviderRequest, encodeMainPreview } from '../server/execution/main-request.js';
 import { requestLore } from '../server/execution/request-lore.js';
-import { materializeProviderFiles } from '../core/provider-files.js';
-import { sha256Hex } from '../core/sha256.js';
 import { runMain } from '../server/execution/model-runner.js';
 
 const rec = (value: Json) => value as Record<string, any>;
@@ -756,51 +754,6 @@ describe('OpenAI Responses, Chat/DeepSeek, and Codex semantic lowering', () => {
     );
     expect(body.messages[lastIndex].content.slice(inputSpan.start, inputSpan.end)).toBe(
       '"늦어서 미안해요."'
-    );
-  });
-
-  test('DeepSeek file materialization joins Semantic IR text parts with \\n\\n', async () => {
-    const fileText = '참고 파일 본문';
-    const fileBytes = Buffer.from(fileText, 'utf8');
-    const fileBase64 = fileBytes.toString('base64');
-    const fileHash = sha256Hex(fileText);
-    const ir = makeIR({
-      currentInput: {
-        id: 'input.file',
-        zone: 'currentInput',
-        authority: 'conversation',
-        stability: 'volatile',
-        category: 'current-input',
-        content: [
-          { type: 'text', text: '"파일을 읽어 주세요."' },
-          {
-            type: 'file',
-            file: {
-              hash: fileHash,
-              name: 'note.txt',
-              mime: 'text/plain',
-              bytes: fileBytes.byteLength,
-              kind: 'text',
-            },
-          },
-        ],
-        provenance: { blockId: 'input.file', origin: 'current' },
-      },
-    });
-    const req = baseRequest('deepseek-v4-pro', compileSemanticPromptIR(ir));
-    const encoded = encodeChat(req, 'deepseek-chat-v1');
-    const materialized = rec(
-      await materializeProviderFiles(
-        encoded.body,
-        req,
-        {
-          resolveFile: () => ({ mime: 'text/plain', base64: fileBase64 }),
-        },
-        'deepseek-chat-v1'
-      )
-    );
-    expect(materialized.messages.at(-1).content).toBe(
-      '현재 장면 인물: 서하, 유진\n\n"파일을 읽어 주세요."\n\n<file name="note.txt">\n참고 파일 본문\n</file>'
     );
   });
 

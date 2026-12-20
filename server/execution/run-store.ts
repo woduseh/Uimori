@@ -519,7 +519,6 @@ export class RunStore {
       run.snapshot.packageStart ||
       run.snapshot.transcriptImport ||
       run.snapshot.nativeRisuAuthored ||
-      run.snapshot.executionPurpose ||
       (translationLanguage && isWrittenIn(source.text, translationLanguage))
     )
       return;

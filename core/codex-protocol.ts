@@ -11,11 +11,6 @@ import { ProviderContractError } from './provider-errors.js';
 import { validateProviderPrompt } from './risu-prompt.js';
 import { isGeneratedNativeHostContextMessage } from './provider-messages.js';
 import { providerImagePart, requestImages } from './provider-image-reference.js';
-import {
-  assertProviderFileSupport,
-  providerFilePart,
-  requestFiles,
-} from './provider-file-reference.js';
 import type { ProviderPrompt } from './risu-prompt.js';
 import { isSemanticProviderPrompt, type SemanticProviderPrompt } from './provider-prompt.js';
 import {
@@ -102,7 +97,6 @@ export function buildCodexTurn(request: ProviderRequest): {
 function codexInput(request: ProviderRequest, native = false) {
   const prompt = request.prompt;
   if (prompt) validateProviderPrompt(prompt);
-  assertProviderFileSupport(request, 'codex-app-server-v1');
   const current = prompt?.messages.filter((message) => message.provenance.origin === 'current');
   const taskInMessages =
     current?.length === 1 &&
@@ -159,8 +153,6 @@ export function renderSemanticCodexInput(prompt: SemanticProviderPrompt): CodexI
     for (const part of message.content) {
       if (part.type === 'image') {
         items.push(providerImagePart(part.image, 'codex-app-server-v1'));
-      } else if (part.type === 'file') {
-        items.push(providerFilePart(part.file, 'codex-app-server-v1'));
       } else {
         items.push({ type: 'text', text: part.text });
       }
@@ -267,7 +259,6 @@ function deduplicatedCodexSemanticInput(
 function codexSemanticEnvelope(request: ProviderRequest, native = false) {
   const prompt = request.prompt as SemanticProviderPrompt;
   validateProviderPrompt(prompt);
-  assertProviderFileSupport(request, 'codex-app-server-v1');
   const { task: _task, history: _history, ...contextInput } = request.input;
   const modelSafeMeta = prompt.meta
     ? (() => {
@@ -304,8 +295,7 @@ function codexMessageInput(request: ProviderRequest, native = false): Json[] {
     ];
   }
   const input = codexInput(request, native);
-  if (!requestImages(request).length && !requestFiles(request).length)
-    return [{ type: 'text', text: JSON.stringify(input) }];
+  if (!requestImages(request).length) return [{ type: 'text', text: JSON.stringify(input) }];
   const { orderedMessages, ...context } = input;
   const items: Json[] = [{ type: 'text', text: JSON.stringify(context) }];
   for (const message of orderedMessages ?? []) {
@@ -315,9 +305,7 @@ function codexMessageInput(request: ProviderRequest, native = false): Json[] {
       items.push(
         part.type === 'image'
           ? providerImagePart(part.image, 'codex-app-server-v1')
-          : part.type === 'file'
-            ? providerFilePart(part.file, 'codex-app-server-v1')
-            : { type: 'text', text: JSON.stringify({ messageId: message.id, content: part }) }
+          : { type: 'text', text: JSON.stringify({ messageId: message.id, content: part }) }
       );
     items.push({ type: 'text', text: JSON.stringify({ orderedMessageEnd: message.id }) });
   }
@@ -373,7 +361,7 @@ export function buildCodexNativeRequest(request: ProviderRequest): CodexNativeRe
     text: semantic
       ? JSON.stringify(codexSemanticEnvelope(request, true))
       : JSON.stringify(codexInput(request, true)),
-    ...(semantic || requestImages(request).length || requestFiles(request).length
+    ...(semantic || requestImages(request).length
       ? { input: codexMessageInput(request, true), prompt: request.prompt }
       : {}),
     tools: request.stable.tools,

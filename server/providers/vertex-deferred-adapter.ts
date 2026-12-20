@@ -3,7 +3,6 @@ import { assertContextBudget } from '../../core/context-budget.js';
 import { buildPrefixFingerprint } from '../../core/prefix-fingerprint.js';
 import { redactDiagnosticJson } from '../../core/provider-diagnostic-json.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
-import { materializeProviderFiles } from '../../core/provider-files.js';
 import { readProviderErrorObjectDiagnostic } from '../../core/provider-http-error.js';
 import { materializeProviderImages } from '../../core/provider-images.js';
 import type {
@@ -149,17 +148,10 @@ export const vertexDeferredAdapter: BatchProtocolAdapter = {
     const prepared = encodeVertex(request, 'vertex-gemini-v1', { executionMode: 'batch' });
     const withheldBody = diagnosticVertexBody(prepared.body);
     assertContextBudget(withheldBody, request.contextBudget);
-    const imageBody = await materializeProviderImages(
+    const transmitted = await materializeProviderImages(
       prepared.body,
       request,
       options,
-      options.signal
-    );
-    const transmitted = await materializeProviderFiles(
-      imageBody,
-      request,
-      options,
-      connection.protocol,
       options.signal
     );
     const requestBody = JSON.stringify(transmitted);

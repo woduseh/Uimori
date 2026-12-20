@@ -121,7 +121,6 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
     readOnly: true,
     receipt: false,
     mcp: 'read',
-    returnsImage: (args) => args.kind === 'image' && args.action !== 'list',
   },
   handler: async (args, ctx) => {
     const { source, action: readAction, ...rest } = args;
@@ -147,7 +146,6 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
     if (rest.kind === 'image') {
       const { kind: _kind, ...imageArgs } = rest;
       if (readAction === 'list') return listHelperImages(ctx.store, imageArgs);
-      ctx.assertImageInputSupported();
       const read = await readHelperImage(ctx.store, imageArgs, ctx.signal);
       return ctx.deliverImage(read);
     }
@@ -500,8 +498,6 @@ export const resourceSaveTool: MultiActionToolDef<
     asset_upload: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: async (args, ctx, rawArgs) => {
-        const previous = ctx.replayResult('resource_save', rawArgs);
-        if (previous !== undefined) return previous;
         const prepared = await prepareHelperAssetUpload(ctx.store, omitAction(args), ctx.signal);
         ctx.signal.throwIfAborted();
         const result = runResourceMutation(ctx, 'resource_save', rawArgs, () =>
@@ -516,8 +512,6 @@ export const resourceSaveTool: MultiActionToolDef<
     asset_upload_batch: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: async (args, ctx, rawArgs) => {
-        const previous = ctx.replayResult('resource_save', rawArgs);
-        if (previous !== undefined) return previous;
         const preparedBatch = await prepareHelperAssetUploadBatch(
           ctx.store,
           omitAction(args),

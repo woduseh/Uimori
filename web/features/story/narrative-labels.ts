@@ -1,11 +1,8 @@
 import type { CastRole } from '../../../core/cast-selection.js';
 import type {
-  CreativeFrame,
   CreativeMode,
-  LiteraryForm,
   PerspectiveDistance,
   PerspectivePerson,
-  VoiceContextMode,
 } from '../../../core/creative-policy.js';
 import type {
   BuiltinNarrativeEntityKind,
@@ -104,23 +101,6 @@ export const CREATIVE_MODE_LABELS: Record<CreativeMode, string> = {
   roleplay: '역할극',
 };
 
-export const CREATIVE_FRAME_LABELS: Record<CreativeFrame, string> = {
-  character: '캐릭터 중심',
-  ensemble: '군상극과 세계관',
-};
-
-export const LITERARY_FORM_LABELS: Record<LiteraryForm, string> = {
-  prose: '산문',
-  epistolary: '서간체',
-  other: '기타',
-};
-
-export const VOICE_MODE_LABELS: Record<VoiceContextMode, string> = {
-  situational: '상황별 선택',
-  compact: '요약만',
-  off: '끄기',
-};
-
 export const PERSPECTIVE_PERSON_LABELS: Record<PerspectivePerson, string> = {
   auto: '자동',
   first: '1인칭',
@@ -149,89 +129,6 @@ export function hasTurnFrameHeadChanged(
     latestHeadRevision !== undefined &&
     latestHeadRevision !== expectedHeadRevision
   );
-}
-
-export function buildPerspectivePatch(
-  scope: 'turn' | 'default',
-  baseDefaults: PerspectiveOverride | undefined,
-  currentEditing: PerspectiveOverride,
-  patch: Partial<PerspectiveOverride>,
-  workBaseline?: PerspectiveOverride
-): PerspectiveOverride | undefined {
-  const effectiveBefore: PerspectiveOverride = {
-    ...workBaseline,
-    ...baseDefaults,
-    ...currentEditing,
-  };
-  const merged: PerspectiveOverride = { ...currentEditing, ...patch };
-  // Picking a focal character while effective distance is omniscient/objective
-  // must also switch distance to 'limited', otherwise the server strips focalEntityId.
-  const pickingFocal = typeof patch.focalEntityId === 'string' && patch.focalEntityId.length > 0;
-  if (
-    pickingFocal &&
-    patch.distance === undefined &&
-    isNonFocalDistance(merged.distance ?? effectiveBefore.distance)
-  ) {
-    merged.distance = 'limited';
-  }
-  const nextDistance =
-    merged.distance ?? (scope === 'turn' ? effectiveBefore.distance : 'auto') ?? 'auto';
-  const nonFocal = isNonFocalDistance(nextDistance);
-
-  if (scope === 'default') {
-    const out: PerspectiveOverride = {};
-    const basePerson = workBaseline?.person ?? 'auto';
-    const nextPerson = merged.person ?? basePerson;
-    if (nextPerson !== basePerson || (nextPerson !== 'auto' && !workBaseline?.person)) {
-      if (nextPerson !== 'auto' || workBaseline?.person) out.person = nextPerson;
-    }
-
-    const baseDistance = workBaseline?.distance ?? 'auto';
-    const resolvedDistance = merged.distance ?? baseDistance;
-    if (
-      resolvedDistance !== baseDistance ||
-      (resolvedDistance !== 'auto' && !workBaseline?.distance)
-    ) {
-      if (resolvedDistance !== 'auto' || workBaseline?.distance) out.distance = resolvedDistance;
-    }
-
-    const baseFocal = workBaseline?.focalEntityId ?? null;
-    const nextFocal = nonFocal ? null : (merged.focalEntityId ?? null);
-    if (nextFocal) {
-      out.focalEntityId = nextFocal;
-    } else if (nextFocal === null && baseFocal !== null) {
-      out.focalEntityId = null;
-    }
-
-    const baseUnreliable = Boolean(workBaseline?.unreliableNarrator);
-    const nextUnreliable = Boolean(merged.unreliableNarrator);
-    if (nextUnreliable !== baseUnreliable) {
-      out.unreliableNarrator = nextUnreliable;
-    } else if (nextUnreliable && !workBaseline) {
-      out.unreliableNarrator = true;
-    }
-    return Object.keys(out).length > 0 ? out : undefined;
-  }
-
-  const turnBase: PerspectiveOverride = { ...workBaseline, ...baseDefaults };
-  const out: PerspectiveOverride = {};
-  const basePerson = turnBase.person ?? 'auto';
-  const nextPerson = merged.person ?? 'auto';
-  if (nextPerson !== basePerson) out.person = nextPerson;
-
-  const baseDistance = turnBase.distance ?? 'auto';
-  const resolvedTurnDistance = merged.distance ?? 'auto';
-  if (resolvedTurnDistance !== baseDistance) out.distance = resolvedTurnDistance;
-
-  const baseFocal = turnBase.focalEntityId ?? null;
-  const nextFocal = nonFocal ? null : (merged.focalEntityId ?? null);
-  if (nextFocal !== baseFocal) out.focalEntityId = nextFocal;
-
-  const baseUnreliable = Boolean(turnBase.unreliableNarrator);
-  const nextUnreliable = Boolean(merged.unreliableNarrator);
-  if (nextUnreliable !== baseUnreliable) out.unreliableNarrator = nextUnreliable;
-
-  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export function formatPerspectiveSummary(

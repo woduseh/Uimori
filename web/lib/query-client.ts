@@ -50,8 +50,6 @@ export const queryKeys = {
     ['illustration-gallery', filters] as const,
   library: ['library'] as const,
   libraryOrganization: ['library-organization'] as const,
-  contentPrefix: ['content'] as const,
-  content: (id: string) => ['content', id] as const,
   contentRevision: (id: string, revision: number) => ['content-revision', id, revision] as const,
   narrativeGraphPrefix: ['narrative-graph'] as const,
   narrativeGraph: (contentId: string) => ['narrative-graph', contentId] as const,
@@ -71,7 +69,6 @@ export const queryKeys = {
   narrativeEyes: (chatId: string, entityId: string, anchorSourceId?: string | null) =>
     ['narrative-eyes', chatId, entityId, anchorSourceId ?? ''] as const,
   promptWorkspace: ['prompt-workspace'] as const,
-  modelWorkspace: ['model-workspace'] as const,
   promptTemplates: ['prompt-templates'] as const,
   promptPresetPrefix: ['prompt-preset'] as const,
   promptPreset: (id: string, revision: number) => ['prompt-preset', id, revision] as const,
@@ -137,7 +134,6 @@ export const queryKeys = {
   acpStatus: ['acp-status'] as const,
   acpSessionsPrefix: ['acp-sessions'] as const,
   acpSessions: (scopeKey: string) => ['acp-sessions', scopeKey] as const,
-  acpSession: (id: string) => ['acp-session', id] as const,
   record: (path: string, revision: number | string) => ['record', path, revision] as const,
 } as const;
 
@@ -197,14 +193,12 @@ registerEndpointInvalidator((invalidates) => {
   if (providerSettings || invalidates.includes('library')) {
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.library });
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.libraryOrganization });
-    void appQueryClient.invalidateQueries({ queryKey: queryKeys.contentPrefix });
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.narrativeGraphPrefix });
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.assetGuidanceTargetsPrefix });
   }
   if (providerSettings || invalidates.includes('prompt-workspace')) {
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.promptWorkspace });
-    void appQueryClient.invalidateQueries({ queryKey: queryKeys.modelWorkspace });
   }
 });
 
@@ -290,7 +284,6 @@ export function attachSseInvalidationBridge(
     if (resourceFrame(signal)) {
       invalidate(queryKeys.library);
       invalidate(queryKeys.libraryOrganization);
-      invalidate(queryKeys.contentPrefix);
       invalidate(queryKeys.narrativeGraphPrefix);
       invalidate(queryKeys.promptPresetPrefix);
       invalidate(queryKeys.archivedContentsPrefix);
@@ -300,14 +293,12 @@ export function attachSseInvalidationBridge(
       throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
     }
     if (modelsFrame(signal)) {
-      invalidate(queryKeys.modelWorkspace);
       invalidate(queryKeys.promptWorkspace);
       invalidate(queryKeys.library);
       throttled.schedule(queryKeys.requestPreviewPrefix);
     }
     if (promptWorkspaceFrame(signal)) {
       invalidate(queryKeys.promptWorkspace);
-      invalidate(queryKeys.modelWorkspace);
       invalidate(queryKeys.library);
       throttled.schedule(queryKeys.requestPreviewPrefix);
       throttled.schedule(queryKeys.chatOptionsPrefix);
@@ -424,8 +415,6 @@ export function attachSseInvalidationBridge(
     if (event.key !== libraryChangedKey) return;
     invalidate(queryKeys.library);
     invalidate(queryKeys.promptWorkspace);
-    invalidate(queryKeys.modelWorkspace);
-    invalidate(queryKeys.contentPrefix);
     invalidate(queryKeys.narrativeGraphPrefix);
     invalidate(queryKeys.narrativeEyesAllPrefix);
     invalidate(queryKeys.storyBoardPinsPrefix);
@@ -433,7 +422,6 @@ export function attachSseInvalidationBridge(
   };
   const onResourceSaved = () => {
     invalidate(queryKeys.library);
-    invalidate(queryKeys.contentPrefix);
     invalidate(queryKeys.narrativeGraphPrefix);
     invalidate(queryKeys.narrativeEyesAllPrefix);
     invalidate(queryKeys.storyBoardPinsPrefix);

@@ -21,8 +21,6 @@ import {
   type NativeTranslationProgramV1,
   type PromptProgram,
 } from './native-creative-program.js';
-import type { ResolvedPackage } from './package-context.js';
-import type { MainInput } from './provider.js';
 import { nativeRisuTriggers } from './risu-native.js';
 import {
   PROMPT_COMPILER_VERSION,
@@ -31,7 +29,6 @@ import {
   type RisuPrompt,
 } from './risu-prompt.js';
 import { SEMANTIC_PROMPT_IR_VERSION } from './semantic-prompt-ir.js';
-import { sha256Hex } from './sha256.js';
 import type { RunSnapshot } from './types.js';
 
 export {
@@ -56,11 +53,6 @@ export {
   type NativeTranslationProgramV1,
   type PromptProgram,
 };
-
-export function computeNativeCreativeProgramDigest(program: NativeCreativeProgramV1): string {
-  const validated = validateNativeCreativeProgram(program);
-  return sha256Hex(canonicalJson(validated));
-}
 
 export type NativeSemanticPreset = {
   kind: 'native-semantic';
@@ -173,10 +165,7 @@ export function hasNativeEditRequestHook(snapshot: RunSnapshot): boolean {
 }
 
 export function resolveWritingEngine(
-  _snapshot: RunSnapshot,
   authored: MainWritingProgram,
-  _packages: readonly ResolvedPackage[],
-  _input: Pick<MainInput, 'pinnedSources'>,
   options: { compilerVersion?: PromptCompilerVersion } = {}
 ): WritingEngineDecision {
   if (isNativeCreativeProgram(authored)) {

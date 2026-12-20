@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { sha256Hex } from '../core/sha256.js';
 import { Store } from '../server/store.js';
@@ -152,4 +152,34 @@ test('inspectData ignores stale queued provider_batches owned by terminal runs w
   expect(() => inspectData(dataDir)).toThrow(
     /Active work prevents deployment:.*"provider_batches":1/
   );
+});
+
+test('verifyAssets checks externalized media_blobs integrity during backup and restore', () => {
+  const root = mkdtempSync(join(tmpdir(), 'uimori-oracle-media-'));
+  tempDirs.push(root);
+  const src = join(root, 'src');
+  const dst = join(root, 'dst');
+  const { file } = workspace(src, 'Media Fixture');
+  const mediaBytes = Buffer.from('fake-audio-payload');
+  const mediaHash = sha256Hex(mediaBytes);
+  const mediaBlob = blobFilePath(blobStoreDir(file), mediaHash);
+  mkdirSync(dirname(mediaBlob), { recursive: true });
+  writeFileSync(mediaBlob, mediaBytes);
+  const store = new Store(file);
+  try {
+    store.db
+      .prepare(
+        "INSERT INTO media_blobs(hash,kind,mime,bytes,byte_length,created_at) VALUES(?,'audio','audio/mpeg',NULL,?,?)"
+      )
+      .run(mediaHash, mediaBytes.length, new Date().toISOString());
+  } finally {
+    store.close();
+  }
+
+  expect(inspectData(src, { integrity: true }).integrity).toBe('ok');
+  expect(copyStoppedData(src, dst)).toEqual({ copied: true, integrity: 'ok' });
+
+  rmSync(mediaBlob);
+  expect(() => inspectData(src, { integrity: true })).toThrow(/asset/i);
+  expect(() => restoreData(src, dst)).toThrow(/asset/i);
 });

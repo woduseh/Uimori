@@ -477,7 +477,6 @@ export function WorkspaceShell() {
             storyUiStyle={s.detail.chat.settings.storyUiStyle}
             storyUiEnabled={Boolean(s.detail.chat.settings.storyUi)}
             botAssetsEnabled={s.detail.chat.settings.botAssets !== false}
-            isNativeWork={s.detail.reader.isNativeWork}
             translated={readingLanguage === 'translation'}
             authorNote={s.detail.profile?.authorNote ?? ''}
             profileRevision={s.detail.profile?.revision}

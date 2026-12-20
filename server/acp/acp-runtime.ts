@@ -10,7 +10,6 @@ import {
   type AcpConnectionState,
   type AcpEditorPayload,
   type AcpGeneratedImage,
-  type AcpHarness,
   type AcpImageAttachment,
   type AcpMessage,
   type AcpPermissionRequest,
@@ -119,7 +118,6 @@ type SessionMemory = {
 };
 
 type SessionRow = {
-  harness: string;
   id: string;
   scope_key: string;
   chat_id: string | null;
@@ -134,7 +132,6 @@ type SessionRow = {
 function rowToSession(row: SessionRow): AcpSession {
   return {
     id: row.id,
-    harness: 'agy',
     scopeKey: row.scope_key,
     chatId: row.chat_id,
     scope: JSON.parse(row.scope) as AcpScope,
@@ -633,23 +630,18 @@ export class AcpRuntime {
     if (!agyReady && !this.proc?.alive) {
       this.configOptions = [];
     }
-    const agy = {
-      state: effectiveState,
-      version: this.version,
-      accountTier: this.accountTier,
-      configOptions: agyReady ? this.configOptions : [],
-      loginCommand: formatAcpLoginCommand(this.paths, executable),
-      error: this.lastError,
-    };
     return {
-      ...agy,
-      harnesses: [{ harness: 'agy', ...agy }],
+      state: effectiveState,
       executable,
+      version: this.version,
       accountTier: this.accountTier,
       idleShutdownMs: this.idleShutdownMs,
       activeSessions: this.activeSessionIds.size,
+      configOptions: agyReady ? this.configOptions : [],
+      loginCommand: formatAcpLoginCommand(this.paths, executable),
       customInstructions: this.readCustomInstructions(),
       quota: agyReady ? this.quota : null,
+      error: this.lastError,
     };
   }
 
@@ -1239,7 +1231,6 @@ export class AcpRuntime {
   }
 
   async createSession(input: {
-    harness?: AcpHarness;
     scope: AcpScope;
     title?: string;
     modelId?: string;
@@ -1329,13 +1320,12 @@ export class AcpRuntime {
   }
 
   private insertSession(
-    input: { harness?: AcpHarness; scope: AcpScope; title?: string },
+    input: { scope: AcpScope; title?: string },
     sessionId: string,
     configOptions: AcpConfigOption[],
     effectiveModel: string | null,
     effectiveThought: string | null
   ): AcpSession {
-    const harness = input.harness ?? 'agy';
     const chatId = input.scope.kind === 'chat' ? input.scope.chatId : null;
     if (chatId) this.store.chat(chatId);
     const now = new Date().toISOString();
@@ -1344,8 +1334,8 @@ export class AcpRuntime {
 
     this.store.db
       .prepare(
-        `INSERT INTO acp_sessions(id, scope_key, chat_id, scope, title, model_id, thought_level, created_at, updated_at, harness)
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO acp_sessions(id, scope_key, chat_id, scope, title, model_id, thought_level, created_at, updated_at)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         sessionId,
@@ -1356,15 +1346,13 @@ export class AcpRuntime {
         effectiveModel,
         effectiveThought,
         now,
-        now,
-        harness
+        now
       );
 
     this.getMemory(sessionId, chatId).configOptions = configOptions;
     this.onSessionsChanged?.();
     this.scheduleIdleShutdown();
     return {
-      harness: 'agy',
       id: sessionId,
       scopeKey,
       chatId,

@@ -486,23 +486,6 @@ export async function importChatBackup(
           : {}),
         payload: mapLedgerPayloadTexts(ev.payload, rewriteBlobUrl),
       }));
-    if (copy.state.narrativeSceneOverrides?.length)
-      copy.state.narrativeSceneOverrides = copy.state.narrativeSceneOverrides.map((item) => {
-        if (item.override.kind !== 'restricted') return item;
-        const nextHash = item.override.sourceHash
-          ? item.override.sourceHash === preHashes[item.atSceneIndex]
-            ? postHashes[item.atSceneIndex]
-            : item.override.sourceHash
-          : undefined;
-        return {
-          ...item,
-          override: {
-            kind: 'restricted',
-            visibleText: rewriteBlobUrl(item.override.visibleText),
-            ...(nextHash ? { sourceHash: nextHash } : {}),
-          },
-        };
-      });
     copy.illustrations = [];
     for (const image of originalCopy.illustrations) {
       const converted = await processImage(Buffer.from(image.base64, 'base64'));

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { afterEach, expect, test } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -62,45 +61,34 @@ test('current schema initializes and remains readable after an extra query index
   }
 });
 
-test('migrating v27 to current creates a VACUUM INTO pre-migration backup and promotes remaining domain app_metadata keys', () => {
+test('migrating v30 to current creates a VACUUM INTO pre-migration backup and cleans retired v30 columns, aliases, and markers', () => {
   const path = file(),
     first = new Store(path);
-  const chat = createFixtureChat(first, 'V27 workspace chat');
-  const source = completedSource(first, chat.id, 'Existing v27 prose.');
-  const imgHash = createHash('sha256').update('meta-img').digest('hex');
+  const chat = createFixtureChat(first, 'V30 workspace chat');
+  const source = completedSource(first, chat.id, 'Existing v30 prose.');
   first.db
-    .prepare('INSERT INTO image_blobs(hash,mime,bytes,byte_length) VALUES(?,?,?,?)')
-    .run(imgHash, 'image/png', Buffer.from('png'), 3);
-  first.db.exec('DELETE FROM scene_checkpoints; DELETE FROM image_metadata;');
-  first.db
-    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
-    .run(
-      `scene-checkpoint:${chat.id}:${source.id}`,
-      JSON.stringify({ capturedAt: '2026-12-17T00:00:00.000Z' })
-    );
+    .prepare(
+      "UPDATE chats SET settings = json_set(settings, '$.storyUiStyle', 'blue-archive') WHERE id=?"
+    )
+    .run(chat.id);
   first.db
     .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
-    .run(`image-meta:${imgHash}`, JSON.stringify({ width: 1024, height: 1024 }));
-  first.db.exec('PRAGMA user_version=27');
+    .run('translation-progress:legacy-job', '50');
+  first.db
+    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
+    .run('migration:native-persona-and-module:v1', 'done');
+  first.db.exec('PRAGMA user_version=30');
   first.close();
 
   const migrated = new Store(path);
   try {
     expect(databaseSchemaVersion(migrated.db)).toBe(DATABASE_SCHEMA_VERSION);
-    expect(
-      migrated.db
-        .prepare('SELECT checkpoint_id FROM scene_checkpoints WHERE chat_id=? AND checkpoint_id=?')
-        .get(chat.id, source.id)
-    ).toEqual({ checkpoint_id: source.id });
-    expect(
-      migrated.db.prepare('SELECT hash FROM image_metadata WHERE hash=?').get(imgHash)
-    ).toEqual({
-      hash: imgHash,
-    });
+    expect(migrated.source(source.id).text).toBe('Existing v30 prose.');
+    expect(migrated.chat(chat.id).settings.storyUiStyle).toBe('modern');
     expect(
       migrated.db
         .prepare(
-          "SELECT key FROM app_metadata WHERE key LIKE 'scene-checkpoint:%' OR key LIKE 'image-meta:%'"
+          "SELECT key FROM app_metadata WHERE key = 'migration:native-persona-and-module:v1' OR key LIKE 'translation-progress:%'"
         )
         .all()
     ).toEqual([]);
@@ -108,14 +96,14 @@ test('migrating v27 to current creates a VACUUM INTO pre-migration backup and pr
     expect(migrated.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
 
     const preBackups = readdirSync(dirname(path)).filter((name) =>
-      name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v27-`)
+      name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v30-`)
     );
     expect(preBackups).toHaveLength(1);
     const snapshotDb = new DatabaseSync(join(dirname(path), preBackups[0]!), { readOnly: true });
     try {
       expect(hasWorkspaceBackupMarker(snapshotDb)).toBe(true);
       expect(hasWorkspaceBackupMarker(migrated.db)).toBe(false);
-      expect(Number(snapshotDb.prepare('PRAGMA user_version').get()!.user_version)).toBe(27);
+      expect(Number(snapshotDb.prepare('PRAGMA user_version').get()!.user_version)).toBe(30);
     } finally {
       snapshotDb.close();
     }
@@ -129,7 +117,7 @@ test('pre-migration backup uses UIMORI_BACKUP_DIR when set and skips redundant b
   paths.push(backupDir);
   const path = file();
   const first = new Store(path);
-  first.db.exec('PRAGMA user_version=27');
+  first.db.exec('PRAGMA user_version=30');
   first.close();
 
   const previousBackupDir = process.env.UIMORI_BACKUP_DIR;
@@ -141,25 +129,25 @@ test('pre-migration backup uses UIMORI_BACKUP_DIR when set and skips redundant b
     migrated.close();
     expect(
       readdirSync(backupDir).filter((name) =>
-        name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v27-`)
+        name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v30-`)
       )
     ).toHaveLength(1);
     expect(
       readdirSync(dirname(path)).filter((name) =>
-        name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v27-`)
+        name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v30-`)
       )
     ).toHaveLength(0);
 
     const probePath = file();
     const probeSeed = new Store(probePath);
-    probeSeed.db.exec('PRAGMA user_version=27');
+    probeSeed.db.exec('PRAGMA user_version=30');
     probeSeed.close();
     process.env.UIMORI_MAINTENANCE = '1';
     const probeOpened = new Store(probePath);
     probeOpened.close();
     expect(
       readdirSync(backupDir).filter((name) =>
-        name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v27-`)
+        name.startsWith(`app.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v30-`)
       )
     ).toHaveLength(1);
   } finally {

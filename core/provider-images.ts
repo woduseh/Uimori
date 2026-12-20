@@ -12,6 +12,7 @@ export {
 } from './provider-image-reference.js';
 
 export const PROVIDER_REQUEST_MAX_BYTES = 64 * 1024 * 1024;
+export const ANTHROPIC_REQUEST_MAX_BYTES = 32_000_000;
 const object = (value: Json): value is Record<string, Json> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -19,15 +20,15 @@ export async function materializeProviderImages(
   body: Json,
   request: Pick<ProviderRequest, 'prompt' | 'toolImages'>,
   options: Pick<ProviderExecutionOptions, 'resolveImage'>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  maxRequestBytes = PROVIDER_REQUEST_MAX_BYTES
 ): Promise<Json> {
   const images = requestImages(request);
   if (!images.length) return body;
   const allowed = new Map(images.map((image) => [providerImageReference(image), image]));
   const resolved = new Map<string, ResolvedRequestImage>();
   let wireBytes = Buffer.byteLength(JSON.stringify(body), 'utf8');
-  if (wireBytes > PROVIDER_REQUEST_MAX_BYTES)
-    throw new ProviderContractError('IMAGE_REQUEST_TOO_LARGE');
+  if (wireBytes > maxRequestBytes) throw new ProviderContractError('IMAGE_REQUEST_TOO_LARGE');
   const copy = structuredClone(body);
   const visit = async (value: Json): Promise<void> => {
     signal?.throwIfAborted();
@@ -51,8 +52,7 @@ export async function materializeProviderImages(
         }
         const payload = slot.url ? `data:${data.mime};base64,${data.base64}` : data.base64;
         wireBytes += payload.length - reference.length;
-        if (wireBytes > PROVIDER_REQUEST_MAX_BYTES)
-          throw new ProviderContractError('IMAGE_REQUEST_TOO_LARGE');
+        if (wireBytes > maxRequestBytes) throw new ProviderContractError('IMAGE_REQUEST_TOO_LARGE');
         slot.owner[slot.key] = payload;
         return;
       }

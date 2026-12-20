@@ -103,66 +103,36 @@ test('resource undo stores large models compressed and retention sweep compresse
   const undone = undoResource(store, 'content', botId, updated.saved.revision);
   expect((undone.saved as { title: string }).title).toBe('압축 테스트 봇');
 
-  // Insert legacy uncompressed undo row and unsettled completed run to verify sweep.
-  const legacyJson = JSON.stringify({ title: 'Legacy', text: 'A'.repeat(4096) });
-  store.db
-    .prepare(
-      'INSERT INTO resource_undo_entries(kind,id,seq,saved_revision,model) VALUES(?,?,?,?,?)'
-    )
-    .run('content', botId, 99, 99, legacyJson);
-  store.db.prepare("DELETE FROM app_metadata WHERE key='resource-undo-compressed:v1'").run();
-
+  // Insert a completed run with unstripped attempt bodies to verify retention sweep strips payloads.
   const chat = store.createChat('Sweep Test', { botId });
   const now = new Date().toISOString();
-  const hugeSnapshot = {
-    chatId: chat.id,
-    parentRevision: null,
-    settingsRevision: 0,
-    settings: { autoTranslate: false, translationLanguage: 'Korean' },
-    request: 'button',
-    history: [{ revision: 'rev1', text: 'B'.repeat(4096) }],
-    resources: [{ id: botId, text: 'C'.repeat(4096) }],
-    profile: {
-      chatId: chat.id,
-      revision: 1,
-      routes: { main: null, translation: null },
-      image: false,
-      imageTranslation: false,
-      pinned: [],
-      packageAttachments: [],
-      loreContext: { enabled: true, maxTokens: 4000, scanDepth: 10 },
-      models: { main: { title: 'Test Model' } },
-      packages: [{ id: botId, huge: 'D'.repeat(8192) }],
-    },
-  };
   store.db
     .prepare(
       `INSERT INTO runs(id,chat_id,parent_revision,status,request,snapshot,request_key,command,created_at,updated_at)
-       VALUES(?,?,NULL,'completed','button',?,?,'{}',?,?)`
+       VALUES(?,?,NULL,'completed','button','{}',?,'{}',?,?)`
     )
-    .run('unsettled-run-1', chat.id, JSON.stringify(hugeSnapshot), 'req-key-1', now, now);
+    .run('completed-run-1', chat.id, 'req-key-1', now, now);
+  store.db
+    .prepare(
+      `INSERT INTO attempts(id,chat_id,run_id,job_id,role,connection_id,model_id,status,request,response,started_at)
+       VALUES('att-1',?,'completed-run-1',NULL,'main','conn-1','gpt-5','completed',?,?,?)`
+    )
+    .run(
+      chat.id,
+      JSON.stringify({ protocol: 'openai-responses-v1', body: 'X'.repeat(4096) }),
+      JSON.stringify({ status: 'completed', text: 'Y'.repeat(4096) }),
+      now
+    );
 
   pruneExpiredExecutionInputs(store.db);
 
-  const compressedRow = store.db
-    .prepare('SELECT model FROM resource_undo_entries WHERE kind=? AND id=? AND seq=99')
-    .get('content', botId) as { model: string };
-  expect(isCompressedUndoModel(compressedRow.model)).toBe(true);
-  expect(parseUndoModel(compressedRow.model)).toEqual(JSON.parse(legacyJson));
-
-  const settledRow = store.db
-    .prepare('SELECT snapshot FROM runs WHERE id=?')
-    .get('unsettled-run-1') as { snapshot: string };
-  const parsedSettled = JSON.parse(settledRow.snapshot) as {
-    settled?: boolean;
-    history?: unknown[];
-    resources?: unknown[];
-    profile?: { packages?: unknown };
-  };
-  expect(parsedSettled.settled).toBe(true);
-  expect(parsedSettled.history).toEqual([]);
-  expect(parsedSettled.resources).toEqual([]);
-  expect(parsedSettled.profile?.packages).toBeUndefined();
+  const strippedRow = store.db
+    .prepare('SELECT request, response FROM attempts WHERE id=?')
+    .get('att-1') as { request: string; response: string };
+  expect(JSON.parse(strippedRow.request)).toMatchObject({ detailsOmitted: true });
+  expect(JSON.parse(strippedRow.request)).not.toHaveProperty('body');
+  expect(JSON.parse(strippedRow.response)).toMatchObject({ detailsOmitted: true });
+  expect(JSON.parse(strippedRow.response)).not.toHaveProperty('text');
 });
 
 test('backup pipeline hydrates external blobs asynchronously and cleans orphan temp files', async () => {

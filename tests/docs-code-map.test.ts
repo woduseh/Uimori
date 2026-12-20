@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 const LOCAL_FILE_REF =
-  /(?<![a-zA-Z0-9_./-])((?:core|server|web|packages|runner|scripts|tests|docs|fixtures|third_party)\/[a-zA-Z0-9_./<>*-]+\.(?:json|mjs|tsx|ts|css|js|md|svg|png|ttf|yml|yaml|py))/gu;
+  /(?<![a-zA-Z0-9_./-])((?:core|server|web|packages|scripts|tests|docs|fixtures|third_party)\/[a-zA-Z0-9_./<>*-]+\.(?:json|mjs|tsx|ts|css|js|md|svg|png|ttf|yml|yaml|py))/gu;
 
 const NPM_RUN_REF = /\bnpm(?:\.cmd)?\s+run\s+([a-zA-Z0-9:_-]+)/gu;
 const MARKDOWN_LINK_REF = /(?<!!)\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)/gu;
@@ -40,7 +40,6 @@ function collectVerifiedDocs(): string[] {
       else if (entry.isFile() && entry.name === 'SKILL.md') docs.push(full);
     }
   };
-  walkSkills(join(root, '.agents'));
   walkSkills(join(docsRoot, 'skills'));
   return docs.sort();
 }
@@ -157,11 +156,6 @@ test('repository docs stay aligned with current schema version and db_query view
   expect(schemaVersion).toBeTruthy();
   expect(minSchemaVersion).toBeTruthy();
 
-  const invariantsPath = join(root, 'docs', 'dev', 'APP-INVARIANTS.md');
-  if (existsSync(invariantsPath)) {
-    const invariants = readFileSync(invariantsPath, 'utf8');
-    expect(invariants).toContain(`DATABASE_SCHEMA_VERSION = ${schemaVersion}`);
-  }
   const selfHostDocs = readFileSync(join(root, 'docs', 'SELF-HOST.md'), 'utf8');
   expect(selfHostDocs).toContain(`스키마 ${schemaVersion}`);
   const readmeKo = readFileSync(join(root, 'README.ko.md'), 'utf8');

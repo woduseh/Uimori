@@ -323,17 +323,16 @@ describe('Story UI v2 — Model-Native core, Canvas & safety', () => {
     expect(projectStoryUiText(restored)).toContain('자물쇠를 살핀다');
   });
 
-  it('normalizes legacy built-in style aliases and resolves theme precedence cleanly', () => {
-    expect(normalizeStoryUiStyle('fantasy')).toBe('editorial');
-    expect(normalizeStoryUiStyle('period')).toBe('editorial');
-    expect(normalizeStoryUiStyle('romance')).toBe('editorial');
-    expect(normalizeStoryUiStyle('blue-archive')).toBe('modern');
-    expect(normalizeStoryUiStyle('idol')).toBe('modern');
-    expect(normalizeStoryUiStyle('pop')).toBe('modern');
-    expect(normalizeStoryUiStyle('horror')).toBe('neon');
+  it('normalizes canonical built-in styles, rejects retired aliases, and resolves theme precedence cleanly', () => {
+    expect(normalizeStoryUiStyle('editorial')).toBe('editorial');
+    expect(normalizeStoryUiStyle('modern')).toBe('modern');
+    expect(normalizeStoryUiStyle('neon')).toBe('neon');
     expect(normalizeStoryUiStyle('tactical')).toBe('tactical');
+    expect(normalizeStoryUiStyle('fantasy')).toBeUndefined();
+    expect(normalizeStoryUiStyle('blue-archive')).toBeUndefined();
     expect(normalizeStoryUiStyleSetting('auto')).toBe('auto');
-    expect(normalizeStoryUiStyleSetting('blue-archive')).toBe('modern');
+    expect(normalizeStoryUiStyleSetting('modern')).toBe('modern');
+    expect(normalizeStoryUiStyleSetting('blue-archive')).toBeUndefined();
     expect(normalizeStoryUiStyleSetting('theme:custom-1')).toBe('theme:custom-1');
 
     const customTheme: Theme = {
@@ -352,7 +351,7 @@ describe('Story UI v2 — Model-Native core, Canvas & safety', () => {
       preferences: { ...defaultThemePreferences(), botStoryUiThemes: { bot1: customTheme.id } },
     };
 
-    expect(resolveStoryUiStyle('auto', { style: 'blue-archive' })).toBe('modern');
+    expect(resolveStoryUiStyle('auto', { style: 'modern' })).toBe('modern');
     expect(resolveStoryUiStyle('tactical', { style: 'modern' })).toBe('tactical');
     expect(resolveStoryUiPresentation('auto', { style: 'modern' }, catalog, 'bot1').theme?.id).toBe(
       customTheme.id

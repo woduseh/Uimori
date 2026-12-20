@@ -1015,14 +1015,7 @@ const upsertEpistemicHolderInput = z.strictObject({
 export const narrativeLedgerKindSchema = z.enum(['fact', 'epistemic', 'thread']);
 export const narrativeLedgerOpSchema = z.enum(['assert', 'supersede', 'resolve', 'retract']);
 export const narrativeLedgerStatusSchema = z.literal('confirmed');
-export const narrativeLedgerOriginSchema = z.enum([
-  'author',
-  'mcp',
-  'handover',
-  'reanchored',
-  'extracted',
-  'writer',
-]);
+export const narrativeLedgerOriginSchema = z.enum(['author', 'mcp', 'reanchored', 'writer']);
 export const factTypeSchema = z.enum([
   'possession',
   'location',
@@ -1114,17 +1107,7 @@ export const partialCreativePolicyOverridesSchema = z.strictObject({
     .optional(),
 });
 
-export const sceneVisibilityOverrideSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('omitted') }),
-  z.strictObject({
-    kind: z.literal('restricted'),
-    visibleText: z.string().max(64_000),
-    sourceHash: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/iu)
-      .optional(),
-  }),
-]);
+export const sceneVisibilityOverrideSchema = z.strictObject({ kind: z.literal('omitted') });
 
 export const chatNarrativeDefaultsSchema = z.strictObject({
   defaultPerspective: perspectiveOverrideSchema.optional(),

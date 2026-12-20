@@ -35,8 +35,7 @@ import {
   hasTurnFrameHeadChanged,
 } from '../story/narrative-labels.js';
 
-type SceneOverrideMode = 'verbatim' | 'restricted' | 'omitted';
-type SelectableSceneOverrideMode = 'verbatim' | 'omitted';
+type SceneOverrideMode = 'verbatim' | 'omitted';
 
 export function SceneNarrativeSection({
   chatId,
@@ -81,22 +80,11 @@ export function SceneNarrativeSection({
 
   const existingOverride = source ? frame?.defaults.sceneOverrides?.[source.id] : undefined;
   const currentMode: SceneOverrideMode =
-    existingOverride?.kind === 'omitted'
-      ? 'omitted'
-      : existingOverride?.kind === 'restricted'
-        ? 'restricted'
-        : 'verbatim';
+    existingOverride?.kind === 'omitted' ? 'omitted' : 'verbatim';
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  const overrideStale = Boolean(
-    source &&
-      existingOverride?.kind === 'restricted' &&
-      existingOverride.sourceHash &&
-      existingOverride.sourceHash !== source.hash
-  );
 
   const controlsDisabled = busy || !frameLoaded || !frame;
   const activeTimeAnchor =
@@ -181,7 +169,7 @@ export function SceneNarrativeSection({
     }
   }
 
-  async function saveSceneOverride(nextMode: SelectableSceneOverrideMode) {
+  async function saveSceneOverride(nextMode: SceneOverrideMode) {
     if (!source || busy || !frameLoaded || !frame) return;
     setBusy(true);
     setError(null);
@@ -327,7 +315,6 @@ export function SceneNarrativeSection({
                   <Badge tone="outline">{formatLedgerEventOpLabel(ev)}</Badge>
                   {ev.origin === 'reanchored' && <Badge tone="info">{'이전 장면에서 이관'}</Badge>}
                   {ev.origin === 'writer' && <Badge tone="accent">{'집필 반영'}</Badge>}
-                  {ev.origin === 'extracted' && <Badge tone="info">{'자동 감지'}</Badge>}
                   {editedAfter && <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>}
                 </div>
                 <p className="scene-narrative-event-text">{summary}</p>
@@ -407,11 +394,7 @@ export function SceneNarrativeSection({
         >
           <summary>
             <span>{'이 장면의 공개 범위'}</span>
-            {currentMode !== 'verbatim' && (
-              <Badge tone={overrideStale ? 'warning' : 'info'}>
-                {currentMode === 'omitted' ? '범위에서 제외' : '대체문 사용'}
-              </Badge>
-            )}
+            {currentMode !== 'verbatim' && <Badge tone="info">{'범위에서 제외'}</Badge>}
           </summary>
           <div className="scene-visibility-body">
             {frameError && (
@@ -431,13 +414,6 @@ export function SceneNarrativeSection({
             {!frameLoaded && !frameError && (
               <p className="muted">{'장면 공개 설정을 불러오는 중이에요…'}</p>
             )}
-            {overrideStale && (
-              <NoticeBanner tone="info">
-                {
-                  '장면 원문이 수정돼 안전하게 제외 처리 중이에요. 원문 사용 또는 범위에서 제외를 선택해 주세요.'
-                }
-              </NoticeBanner>
-            )}
             {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
             <TransientNotice content={notice} />
             <SegmentedControl
@@ -450,7 +426,7 @@ export function SceneNarrativeSection({
                 { value: 'verbatim', label: '원문 사용' },
                 { value: 'omitted', label: '범위에서 제외' },
               ]}
-              onChange={(nextMode: SelectableSceneOverrideMode) => {
+              onChange={(nextMode: SceneOverrideMode) => {
                 void saveSceneOverride(nextMode);
               }}
             />

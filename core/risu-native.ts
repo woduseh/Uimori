@@ -168,15 +168,6 @@ export function nativeRisuAssetNameResolver(native: RisuContentSource) {
   return (asset: RisuContentSource['assets'][number]) =>
     assetNames(asset, byUri.get(asset.uri)?.get(asset.name));
 }
-export function nativeRisuAssetNames(
-  native: RisuContentSource,
-  asset: RisuContentSource['assets'][number]
-): string[] {
-  const original = records(native.card.assets).find(
-    (entry) => entry.uri === asset.uri && entry.name === asset.name
-  );
-  return assetNames(asset, original);
-}
 const CARD_IMAGE_BRIDGE_RE = /\{\{\s*(?:raw|path|source|img|image|asset|emotion|bg)::/iu;
 
 export function nativePackageUsesCardImageSyntax(native: RisuContentSource): boolean {

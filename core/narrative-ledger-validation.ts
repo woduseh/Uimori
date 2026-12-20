@@ -53,14 +53,7 @@ export type NarrativeLedgerOp = (typeof NARRATIVE_LEDGER_OPS)[number];
 export const NARRATIVE_LEDGER_STATUSES = ['confirmed'] as const;
 export type NarrativeLedgerStatus = (typeof NARRATIVE_LEDGER_STATUSES)[number];
 
-export const NARRATIVE_LEDGER_ORIGINS = [
-  'author',
-  'mcp',
-  'handover',
-  'reanchored',
-  'extracted',
-  'writer',
-] as const;
+export const NARRATIVE_LEDGER_ORIGINS = ['author', 'mcp', 'reanchored', 'writer'] as const;
 export type NarrativeLedgerOrigin = (typeof NARRATIVE_LEDGER_ORIGINS)[number];
 
 export const FACT_TYPES = [
@@ -517,7 +510,7 @@ function validatePartialCreativeOverrides(value: unknown): PartialCreativePolicy
 export function validateChatNarrativeDefaults(value: unknown): ChatNarrativeDefaults {
   const raw = assertPlainObject(
     value,
-    ['defaultPerspective', 'creativeOverrides', 'autoExtract', 'sceneOverrides'],
+    ['defaultPerspective', 'creativeOverrides', 'sceneOverrides'],
     failFrame,
     'NARRATIVE_DEFAULTS_FIELDS'
   );
@@ -529,9 +522,6 @@ export function validateChatNarrativeDefaults(value: unknown): ChatNarrativeDefa
   if (raw.creativeOverrides !== undefined) {
     const overrides = validatePartialCreativeOverrides(raw.creativeOverrides);
     if (Object.keys(overrides).length) out.creativeOverrides = overrides;
-  }
-  if (raw.autoExtract !== undefined && typeof raw.autoExtract !== 'boolean') {
-    failFrame('NARRATIVE_DEFAULTS_AUTO_EXTRACT');
   }
   if (raw.sceneOverrides !== undefined) {
     if (
@@ -557,27 +547,6 @@ export function validateChatNarrativeDefaults(value: unknown): ChatNarrativeDefa
       if (ruleObj.kind === 'omitted') {
         assertPlainObject(ruleObj, ['kind'], failFrame, 'NARRATIVE_DEFAULTS_SCENE_OVERRIDE_FIELDS');
         validated[safeSourceId] = { kind: 'omitted' };
-      } else if (ruleObj.kind === 'restricted') {
-        assertPlainObject(
-          ruleObj,
-          ['kind', 'visibleText', 'sourceHash'],
-          failFrame,
-          'NARRATIVE_DEFAULTS_SCENE_OVERRIDE_FIELDS'
-        );
-        if (typeof ruleObj.visibleText !== 'string' || ruleObj.visibleText.length > 64_000) {
-          failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDE_TEXT');
-        }
-        if (
-          ruleObj.sourceHash !== undefined &&
-          (typeof ruleObj.sourceHash !== 'string' || !/^[a-f0-9]{64}$/iu.test(ruleObj.sourceHash))
-        ) {
-          failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDE_HASH');
-        }
-        validated[safeSourceId] = {
-          kind: 'restricted',
-          visibleText: ruleObj.visibleText,
-          ...(ruleObj.sourceHash !== undefined ? { sourceHash: ruleObj.sourceHash } : {}),
-        };
       } else {
         failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDE_KIND');
       }

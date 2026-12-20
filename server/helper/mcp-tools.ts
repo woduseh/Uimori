@@ -18,7 +18,6 @@ import type {
 import {
   AGENT_TOOL_REGISTRY,
   AGENT_TOOL_SPECS,
-  assertAgentToolSafety,
   executeAgentTool,
   findAgentToolSpec,
   isAgentToolReadOnly,
@@ -55,8 +54,6 @@ export type AcpMcpPorts = { store: Store; signal: AbortSignal } & AcpMcpEffects;
 export const MCP_READ_TOKEN_BUDGET = 120_000;
 
 const mcpReadFit = tokenFit(MCP_READ_TOKEN_BUDGET);
-
-assertAgentToolSafety(AGENT_TOOL_SPECS);
 
 const MCP_ONLY_PRUNED_PARAMS: Record<string, readonly string[]> = {
   settings_manage: ['locations', 'url'],
@@ -305,7 +302,6 @@ export async function executeMcpTool(name: string, rawInput: unknown, ports: Mcp
     },
     optionalChatId: (args) =>
       args.chatId === undefined ? undefined : text(args.chatId, 'chat ID', 100),
-    assertImageInputSupported: () => {},
     deliverImage: (read: HelperImageRead) => {
       imageBlock = {
         type: 'image',
@@ -316,7 +312,6 @@ export async function executeMcpTool(name: string, rawInput: unknown, ports: Mcp
     },
     runMutation: (_toolName, _rawArgs, _chatId, apply) =>
       ports.store.db.isTransaction ? apply() : ports.store.transaction(apply),
-    replayResult: () => undefined,
   };
   return runToolWithContext(entry, name, rawInput, ports, ctx, () => imageBlock, true);
 }
@@ -363,7 +358,6 @@ export async function executeAcpMcpTool(name: string, rawInput: unknown, ports: 
       const chosen = args.chatId ?? turn.activeChatId;
       return chosen === undefined ? undefined : text(chosen, 'chat ID', 100);
     },
-    assertImageInputSupported: () => {},
     deliverImage: (read: HelperImageRead) => {
       imageBlock = {
         type: 'image',
@@ -374,7 +368,6 @@ export async function executeAcpMcpTool(name: string, rawInput: unknown, ports: 
     },
     runMutation: (_toolName, _rawArgs, _chatId, apply) =>
       ports.store.db.isTransaction ? apply() : ports.store.transaction(apply),
-    replayResult: () => undefined,
   };
   return runToolWithContext(entry, name, rawInput, ports, ctx, () => imageBlock, false);
 }

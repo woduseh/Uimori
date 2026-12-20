@@ -38,8 +38,11 @@ import { ProviderContractError } from './provider-errors.js';
 import { buildPrefixFingerprint } from './prefix-fingerprint.js';
 import { providerCacheBoundaries } from './provider-cache-diagnostics.js';
 import { validateConnection, validateRequest } from './provider-request.js';
-import { materializeProviderImages } from './provider-images.js';
-import { materializeProviderFiles } from './provider-files.js';
+import {
+  ANTHROPIC_REQUEST_MAX_BYTES,
+  materializeProviderImages,
+  PROVIDER_REQUEST_MAX_BYTES,
+} from './provider-images.js';
 import type {
   Json,
   ProviderConnection,
@@ -198,13 +201,16 @@ export async function executeNativeProvider(
       headers['x-api-key'] = secret!;
     } else if (secret) headers.authorization = `Bearer ${secret}`;
     const url = validateProviderEndpoint(connection.protocol, connection.endpoint) + path;
-    const imageBody = await materializeProviderImages(bodyValue, request, options, signal);
-    const wireBody = await materializeProviderFiles(
-      imageBody,
+    const maxImageRequestBytes =
+      connection.protocol === 'anthropic-messages-v1'
+        ? ANTHROPIC_REQUEST_MAX_BYTES
+        : PROVIDER_REQUEST_MAX_BYTES;
+    const wireBody = await materializeProviderImages(
+      bodyValue,
       request,
       options,
-      connection.protocol,
-      signal
+      signal,
+      maxImageRequestBytes
     );
     const body = JSON.stringify(wireBody);
     const cacheBoundaries = providerCacheBoundaries(connection.protocol, wireBody);

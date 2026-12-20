@@ -35,8 +35,6 @@ import type { SynchronousResult } from './db/synchronous-transaction.js';
 import { JobStore } from './execution/job-store.js';
 import { type RunCommand, RunStore } from './execution/run-store.js';
 import { recoverIllustrations } from './illustration/illustrations.js';
-import { migrateLegacyNativeContents } from './library/legacy-content-migration.js';
-import { migrateLegacyNativePresets } from './library/legacy-preset-migration.js';
 import { LibraryOrganizationStore } from './library/library-organization.js';
 import { ProductStore } from './library/product-store.js';
 import { initializePromptWorkspaceReferences } from './library/prompt-workspace.js';
@@ -145,10 +143,7 @@ export class Store {
       this.runs = new RunStore(this);
       this.jobs = new JobStore(this);
       initializeDatabaseSchema(this.db, undefined, this.path);
-      this.db.prepare("DELETE FROM app_metadata WHERE key LIKE 'translation-progress:%'").run();
       initializePromptWorkspaceReferences(this);
-      migrateLegacyNativePresets(this);
-      migrateLegacyNativeContents(this);
       initializeActivityFeed(this);
       initMaintenance(this);
       this.initSnapshotEpoch();
@@ -506,9 +501,6 @@ export class Store {
     id: string
   ): Pick<Source, 'id' | 'chatId' | 'runId' | 'hash' | 'requestText' | 'isOpening'> {
     return this.sources.metadata(id);
-  }
-  readableSource(id: string): Source {
-    return this.sources.readable(id);
   }
   writableSource(id: string): Source {
     return this.sources.writable(id);

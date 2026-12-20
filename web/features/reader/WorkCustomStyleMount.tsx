@@ -2,7 +2,6 @@ import { memo, useMemo } from 'react';
 import type { ReaderWorkPresentation } from '../../../core/native-work.js';
 import { buildWorkFontFaceCss, sanitizeWorkCss } from '../../../core/package-media.js';
 
-export const WORK_READER_SCOPE_ATTR = 'data-work-reader-stage';
 export const WORK_READER_SCOPE_SELECTOR = '[data-work-reader-stage]';
 
 export const WorkCustomStyleMount = memo(function WorkCustomStyleMount({
