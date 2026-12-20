@@ -7,6 +7,14 @@ import type { ChatProfile } from './product.js';
 export const CHAT_BACKUP_FORMAT = 'uimori-personal-chat';
 export const CHAT_BACKUP_VERSION = 1;
 export { CHAT_BACKUP_MAX_BYTES } from '#contracts';
+export type ScriptReplay = {
+  baseWorkState?: Record<string, unknown> | null;
+  baseWorkControls?: import('./work-fields.js').WorkValues | null;
+  // Omitted results are identical to their input. Later actions only change the live state.
+  appliedWorkState?: Record<string, unknown>;
+  appliedWorkControls?: import('./work-fields.js').WorkValues;
+  writebackApplied?: boolean;
+};
 export type CopiedMessageState = {
   sourceId: string;
   sourceHash: string;
@@ -21,6 +29,10 @@ export type CopiedMessageState = {
   readScope?: import('./narrative-ledger.js').NarrativeReadScope;
   workControls?: import('./work-fields.js').WorkValues;
   workState?: Record<string, unknown>;
+  // Preserve propagation boundaries, without exporting local revision counters.
+  workStateInherited?: boolean;
+  workControlsOverridden?: boolean;
+  scriptReplay?: ScriptReplay;
 };
 export type ChatCopyAuthoring = {
   options: Record<string, import('./risu-prompt.js').PromptValue>;

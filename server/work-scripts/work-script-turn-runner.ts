@@ -8,20 +8,15 @@ import {
   WORK_STATE_MAX_KEYS,
   type WorkStateMutationOp,
 } from '../../core/work-state-actions.js';
+import { propagateBranchStateInTransaction } from '../chat/propagate-work-state.js';
 import { isSourceAuthoredOpening } from '../chat/authored-opening.js';
 import {
-  collectAncestrySourceIds,
   ensureSceneCheckpointInTransaction,
-  indexSceneTree,
   readSceneCheckpoint,
   resolveEffectiveSceneCheckpoint,
   resolveWorkControlsAtRevision,
-  resolveWorkStateAtRevision,
   writeSceneCheckpointRow,
-  writeSceneCheckpointWorkControlsInTransaction,
-  writeSceneCheckpointWorkStateInTransaction,
   type SceneScriptTurnReceipt,
-  type SceneTreeRow,
 } from '../chat/scene-tree.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import type { Store } from '../store.js';
@@ -31,6 +26,7 @@ import {
   resolveCanonicalOutfitValue,
 } from '../story/outfit-state.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
+import { mergeScriptChanges } from './script-state.js';
 import {
   compileAndInspectWorkScripts,
   runWorkScriptTurnCommittedHook,
@@ -140,12 +136,6 @@ export async function runPostCommitWorkScript(
     }
   } catch {}
 
-  const inspected = await compileAndInspectWorkScripts(bot.work.scripts);
-  if (!inspected.ok || !inspected.hooks.includes('onTurnCommitted')) {
-    return { ran: false, changed: false };
-  }
-
-  const expectedHash = source.hash;
   const profile = store.product.profile(params.chatId, chat);
   const existingCp = readSceneCheckpoint(store, params.chatId, params.sourceId);
 
@@ -192,6 +182,29 @@ export async function runPostCommitWorkScript(
     baseControlsRev = currentResolved.workControlsRevision ?? 0;
   }
 
+  const previous = params.trigger === 'edit' ? existingCp?.scriptReceipt : undefined;
+  const writebackApplied =
+    params.writebackApplied ??
+    (existingCp?.writerWriteback
+      ? !existingCp.writerWriteback.undoneAt
+      : (previous?.writebackApplied ?? false));
+  const stillCurrent = () => {
+    try {
+      const latest = store.source(params.sourceId);
+      return (
+        latest.hash === source.hash &&
+        latest.editRevision === source.editRevision &&
+        latest.parentRevision === source.parentRevision
+      );
+    } catch {
+      return false;
+    }
+  };
+  const inspected = await compileAndInspectWorkScripts(bot.work.scripts);
+  if (!inspected.ok || !inspected.hooks.includes('onTurnCommitted') || !stillCurrent()) {
+    return { ran: false, changed: false };
+  }
+
   const openingMeta = resolveChatOpeningMeta(store, params.sourceId, bot.work);
   const historyEntries = store.history(source.parentRevision).slice(-3);
   const recentTurns = historyEntries.map((h) => {
@@ -227,7 +240,7 @@ export async function runPostCommitWorkScript(
       isOpening: false,
     },
     recentTurns,
-    writebackApplied: Boolean(params.writebackApplied),
+    writebackApplied,
     workState: baseState,
     workControls: baseControls,
     openingId: openingMeta.openingId,
@@ -239,26 +252,27 @@ export async function runPostCommitWorkScript(
     signal: params.signal,
   });
 
+  const receipt: SceneScriptTurnReceipt = {
+    trigger: params.trigger,
+    baseWorkState: baseState,
+    baseWorkStateRevision: baseStateRev,
+    baseWorkControls: baseControls,
+    baseWorkControlsRevision: baseControlsRev,
+    writebackApplied,
+    appliedAt: new Date().toISOString(),
+  };
   const recordScriptErrorReceipt = (message: string) => {
     reportUnexpectedFailure('work-script.on-turn-committed', new Error(message));
     try {
       store.transaction(() => {
-        const currentCp = readSceneCheckpoint(store, params.chatId, params.sourceId);
-        if (!currentCp) ensureSceneCheckpointInTransaction(store, params.chatId, params.sourceId);
+        if (!stillCurrent()) return;
+        ensureSceneCheckpointInTransaction(store, params.chatId, params.sourceId);
         const targetCp = readSceneCheckpoint(store, params.chatId, params.sourceId);
         if (targetCp) {
-          const receipt: SceneScriptTurnReceipt = {
-            trigger: params.trigger,
-            baseWorkState: structuredClone(baseState),
-            baseWorkStateRevision: baseStateRev,
-            baseWorkControls: baseControls ? structuredClone(baseControls) : null,
-            baseWorkControlsRevision: baseControlsRev,
-            appliedAt: new Date().toISOString(),
-            error: message.slice(0, 500),
-          };
+          // A failed edit never applied an output. Keep the last successful comparison point.
           writeSceneCheckpointRow(store, params.chatId, params.sourceId, {
             ...targetCp,
-            scriptReceipt: receipt,
+            scriptReceipt: { ...(previous ?? receipt), error: message.slice(0, 500) },
           });
         }
       });
@@ -277,17 +291,7 @@ export async function runPostCommitWorkScript(
   let persisted: { changed: boolean };
   try {
     persisted = store.transaction(() => {
-      // Verify source still exists & wasn't edited again while hook was awaiting async aux LLM.
-      let latestSource: ReturnType<Store['source']>;
-      try {
-        latestSource = store.source(params.sourceId);
-      } catch {
-        return { changed: false };
-      }
-      if (latestSource.hash !== expectedHash) {
-        return { changed: false };
-      }
-
+      if (!stillCurrent()) return { changed: false };
       let currentProfile = store.product.profile(params.chatId);
       if (
         hookResult.controlOps.length > 0 &&
@@ -344,153 +348,90 @@ export async function runPostCommitWorkScript(
           : {}),
       });
 
-      if (Object.keys(reduced.nextState).length > WORK_STATE_MAX_KEYS) {
-        throw new Error('WORK_STATE_TOO_MANY_KEYS');
-      }
-      const stateBytes = new TextEncoder().encode(JSON.stringify(reduced.nextState)).byteLength;
-      if (stateBytes > WORK_STATE_MAX_JSON_BYTES) {
-        throw new Error('WORK_STATE_TOO_LARGE');
-      }
-
-      const prevCp = readSceneCheckpoint(store, params.chatId, params.sourceId);
-      const prevEffectiveState = resolveWorkStateAtRevision(
+      ensureSceneCheckpointInTransaction(store, params.chatId, params.sourceId);
+      const prevCp = readSceneCheckpoint(store, params.chatId, params.sourceId)!;
+      const checkpoint = resolveEffectiveSceneCheckpoint(
         store,
         params.chatId,
         params.sourceId
-      ).values;
+      ).checkpoint;
+      const prevEffectiveState = checkpoint.workState ?? {};
       const prevEffectiveControls = resolveWorkControlsAtRevision(
         store,
         params.chatId,
         params.sourceId,
-        {
-          profile: currentProfile,
+        { profile: currentProfile, checkpoint }
+      );
+
+      // Compare only the hook's applied changes, excluding user actions.
+      // Older checkpoints lack outputs. In that case preserve differences from the base.
+      const { merged: nextState, applied: appliedState } = mergeScriptChanges(
+        previous?.appliedWorkState ?? baseState,
+        reduced.nextState,
+        prevEffectiveState,
+        'keep-live'
+      );
+      const controls =
+        reduced.nextControls && prevEffectiveControls && baseControls
+          ? mergeScriptChanges(
+              previous?.appliedWorkControls ?? baseControls,
+              reduced.nextControls,
+              prevEffectiveControls,
+              'keep-live'
+            )
+          : { merged: reduced.nextControls, applied: reduced.nextControls };
+      const nextControls = controls.merged;
+      for (const state of new Set([nextState, appliedState])) {
+        if (Object.keys(state).length > WORK_STATE_MAX_KEYS) {
+          throw new Error('WORK_STATE_TOO_MANY_KEYS');
         }
-      );
-      const stateChanged = !isDeepStrictEqual(reduced.nextState, prevEffectiveState);
-      const controlsChanged = Boolean(
-        reduced.changedControls &&
-          reduced.nextControls &&
-          !isDeepStrictEqual(reduced.nextControls, prevEffectiveControls)
-      );
-
-      const nextStateRev = stateChanged
-        ? Math.max(baseStateRev, prevCp?.workStateRevision ?? 0) + 1
-        : (prevCp?.workStateRevision ?? baseStateRev);
-      const nextControlsRev = controlsChanged
-        ? Math.max(baseControlsRev, prevCp?.workControlsRevision ?? 0) + 1
-        : (prevCp?.workControlsRevision ?? baseControlsRev);
-
-      if (controlsChanged && reduced.nextControls) {
-        writeSceneCheckpointWorkControlsInTransaction(
-          store,
-          params.chatId,
-          params.sourceId,
-          reduced.nextControls,
-          nextControlsRev
-        );
+        if (Buffer.byteLength(JSON.stringify(state)) > WORK_STATE_MAX_JSON_BYTES) {
+          throw new Error('WORK_STATE_TOO_LARGE');
+        }
       }
-      if (stateChanged) {
-        writeSceneCheckpointWorkStateInTransaction(
-          store,
-          params.chatId,
-          params.sourceId,
-          reduced.nextState,
-          nextStateRev
-        );
-      }
-
-      const currentCp = readSceneCheckpoint(store, params.chatId, params.sourceId);
-      if (currentCp) {
-        const receipt: SceneScriptTurnReceipt = {
-          trigger: params.trigger,
-          baseWorkState: structuredClone(baseState),
-          baseWorkStateRevision: baseStateRev,
-          baseWorkControls: baseControls ? structuredClone(baseControls) : null,
-          baseWorkControlsRevision: baseControlsRev,
-          appliedAt: new Date().toISOString(),
+      const stateChanged = !isDeepStrictEqual(nextState, prevEffectiveState);
+      const controlsChanged =
+        nextControls !== null && !isDeepStrictEqual(nextControls, prevEffectiveControls);
+      writeSceneCheckpointRow(store, params.chatId, params.sourceId, {
+        ...prevCp,
+        ...(stateChanged
+          ? {
+              workState: nextState,
+              workStateRevision: Math.max(baseStateRev, prevCp.workStateRevision ?? 0) + 1,
+            }
+          : {}),
+        ...(controlsChanged
+          ? {
+              workControls: nextControls,
+              workControlsRevision: Math.max(baseControlsRev, prevCp.workControlsRevision ?? 0) + 1,
+            }
+          : {}),
+        scriptReceipt: {
+          ...receipt,
+          ...(!isDeepStrictEqual(appliedState, baseState)
+            ? { appliedWorkState: appliedState }
+            : {}),
+          ...(controls.applied && !isDeepStrictEqual(controls.applied, baseControls)
+            ? { appliedWorkControls: controls.applied }
+            : {}),
           error: null,
-        };
-        writeSceneCheckpointRow(store, params.chatId, params.sourceId, {
-          ...currentCp,
-          scriptReceipt: receipt,
-        });
-      }
+        },
+      });
 
-      // On edit of an ancestor node, propagate down active-branch unedited inherited checkpoints
-      // while freezing off-branch siblings so sibling branches stay 100% isolated.
-      if (params.trigger === 'edit' && (stateChanged || controlsChanged)) {
-        const currentChat = store.chat(params.chatId);
-        const rows = store.db
-          .prepare(
-            'SELECT id, parent_revision AS parentRevision, created_at AS createdAt FROM sources WHERE chat_id=?'
-          )
-          .all(params.chatId) as SceneTreeRow[];
-        const { childrenByParent } = indexSceneTree(rows);
-        const activeAncestry = new Set(
-          collectAncestrySourceIds(store, params.chatId, currentChat.headRevision)
-        );
-        const targetOnActive = activeAncestry.has(params.sourceId);
-        const directChildren = [...(childrenByParent.get(params.sourceId) ?? [])];
-
-        for (const child of directChildren) {
-          if (targetOnActive && activeAncestry.has(child.id)) continue;
-          ensureSceneCheckpointInTransaction(store, params.chatId, child.id);
-          const siblingCp = readSceneCheckpoint(store, params.chatId, child.id);
-          if (!siblingCp) continue;
-          const frozen = structuredClone(siblingCp);
-          let frozenTouched = false;
-          if (controlsChanged && prevEffectiveControls && frozen.workControls === undefined) {
-            frozen.workControls = structuredClone(prevEffectiveControls);
-            frozen.workControlsRevision = 0;
-            frozenTouched = true;
-          }
-          if (stateChanged && frozen.workState === undefined) {
-            frozen.workState = structuredClone(prevEffectiveState);
-            frozen.workStateRevision = 0;
-            frozenTouched = true;
-          }
-          if (frozenTouched) writeSceneCheckpointRow(store, params.chatId, child.id, frozen);
-        }
-
-        const queue = targetOnActive ? directChildren.filter((c) => activeAncestry.has(c.id)) : [];
-        while (queue.length > 0) {
-          const child = queue.shift()!;
-          const childCp = readSceneCheckpoint(store, params.chatId, child.id);
-          if (!childCp) continue;
-          const nextChild = structuredClone(childCp);
-          let childTouched = false;
-          let stopCtrl = false;
-          let stopState = false;
-          if (controlsChanged && reduced.nextControls) {
-            if (
-              nextChild.workControls !== undefined &&
-              (nextChild.workControlsRevision ?? 0) === 0 &&
-              isDeepStrictEqual(nextChild.workControls, prevEffectiveControls)
-            ) {
-              nextChild.workControls = structuredClone(reduced.nextControls);
-              childTouched = true;
-            } else if ((nextChild.workControlsRevision ?? 0) > 0) {
-              stopCtrl = true;
-            }
-          }
-          if (stateChanged) {
-            if (
-              nextChild.workState !== undefined &&
-              (nextChild.workStateRevision ?? 0) === 0 &&
-              isDeepStrictEqual(nextChild.workState, prevEffectiveState)
-            ) {
-              nextChild.workState = structuredClone(reduced.nextState);
-              childTouched = true;
-            } else if ((nextChild.workStateRevision ?? 0) > 0) {
-              stopState = true;
-            }
-          }
-          if (childTouched) writeSceneCheckpointRow(store, params.chatId, child.id, nextChild);
-          if (!(stopCtrl && stopState)) {
-            queue.push(
-              ...(childrenByParent.get(child.id) ?? []).filter((c) => activeAncestry.has(c.id))
-            );
-          }
+      if (stateChanged || controlsChanged) {
+        const headRevision = store.chat(params.chatId).headRevision;
+        if (params.trigger === 'edit' || headRevision !== params.sourceId) {
+          propagateBranchStateInTransaction(store, {
+            chatId: params.chatId,
+            headRevision,
+            targetSourceId: params.sourceId,
+            changedControls: controlsChanged,
+            baseControls: prevEffectiveControls,
+            nextControls,
+            changedState: stateChanged,
+            baseState: prevEffectiveState,
+            nextState,
+          });
         }
       }
 

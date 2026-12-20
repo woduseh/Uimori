@@ -1,0 +1,160 @@
+import { createHash } from 'node:crypto';
+import { expect, test, vi } from 'vitest';
+import * as codec from '../server/db/undo-codec.js';
+import { deferImageCleanup, PendingImageCleanup } from '../server/db/unused-data.js';
+import { planUnusedData, UndoReferenceCache } from '../server/db/unused-data-scan.js';
+import { resourceCheckpointKey } from '../server/db/resource-checkpoint-storage.js';
+import {
+  cleanupDroppedUndoPayloadsInTransaction,
+  pushResourceUndoSnapshotInTransaction,
+  RESOURCE_UNDO_STACK_LIMIT,
+} from '../server/library/work-undo.js';
+import { createTestStore } from './fixtures/story.js';
+
+const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+const compressed = (body: unknown) =>
+  codec.encodeUndoModel(JSON.stringify({ prose: '바닷가'.repeat(2000), body }));
+
+test('cached scans still follow live hidden IDs, rollback, reused undo slots and revision changes', () => {
+  const { db } = createTestStore();
+  const cache = new UndoReferenceCache();
+  const scan = () => {
+    const plan = planUnusedData(db, cache);
+    expect(plan).toEqual(planUnusedData(db));
+    return plan;
+  };
+  const direct = digest('direct'),
+    image = digest('image'),
+    media = digest('media'),
+    indirect = digest('indirect');
+  const put = db.prepare("INSERT INTO versions(kind,id,revision,body) VALUES('content',?,1,?)");
+  put.run('work', '{}');
+  const model = compressed({
+    relatedIds: ['linked'],
+    entries: [
+      { blobHash: direct },
+      `/api/package-image-blobs/${image} /api/package-media-blobs/${media}`,
+    ],
+  });
+  const save = db.prepare(
+    "INSERT OR REPLACE INTO resource_undo_entries VALUES('content','work',1,?,?)"
+  );
+  save.run(1, model);
+  for (const hash of [direct, image, media, indirect])
+    db.prepare('INSERT INTO image_cleanup_candidates VALUES(?)').run(hash);
+  expect(scan().images).toEqual([indirect]);
+  const decode = vi.spyOn(codec, 'parseUndoModel');
+  try {
+    planUnusedData(db, cache);
+    expect(decode).not.toHaveBeenCalled();
+    planUnusedData(db);
+    expect(decode).toHaveBeenCalledTimes(1);
+  } finally {
+    decode.mockRestore();
+  }
+  put.run('linked', JSON.stringify({ hash: indirect }));
+  db.exec("INSERT INTO library_hidden VALUES('content','linked')");
+  expect(scan()).toEqual({ hidden: [], images: [] });
+  db.exec('BEGIN');
+  try {
+    save.run(1, compressed({}));
+    expect(scan().hidden).toEqual([{ kind: 'content', id: 'linked' }]);
+  } finally {
+    db.exec('ROLLBACK');
+  }
+  expect(scan()).toEqual({ hidden: [], images: [] });
+  save.run(2, model);
+  expect(scan().images).toHaveLength(4);
+});
+
+test('a warm cleanup worker opens a fresh snapshot and observes a different blob at the same undo revision', async () => {
+  const store = createTestStore();
+  const { db } = store;
+  const cleaner = new PendingImageCleanup(store);
+  const a = digest('a'),
+    b = digest('b');
+  db.exec("INSERT INTO versions(kind,id,revision,body) VALUES('content','work',1,'{}')");
+  const put = db.prepare(
+    "INSERT OR REPLACE INTO resource_undo_entries VALUES('content','work',1,1,?)"
+  );
+  const insert = db.prepare(
+    "INSERT OR IGNORE INTO image_blobs(hash,mime,bytes) VALUES(?,'image/png',?)"
+  );
+  try {
+    for (const keep of [a, a, b]) {
+      insert.run(a, Buffer.from('a'));
+      insert.run(b, Buffer.from('b'));
+      put.run(compressed({ hash: keep }));
+      deferImageCleanup(db, [a, b]);
+      await cleaner.flush();
+      expect(db.prepare('SELECT hash FROM image_blobs').all()).toEqual([{ hash: keep }]);
+    }
+  } finally {
+    await cleaner.close();
+  }
+});
+
+test('unchanged images on the 26th save do not read the other 25 snapshots', () => {
+  const store = createTestStore();
+  const hash = digest('kept');
+  const push = (revision: number) =>
+    pushResourceUndoSnapshotInTransaction(
+      store,
+      'content',
+      'work',
+      revision,
+      { previous: revision, hash, prose: '진행'.repeat(1500) },
+      [{ hash }]
+    );
+  store.transaction(() => {
+    for (let i = 1; i <= RESOURCE_UNDO_STACK_LIMIT; i++) push(i);
+    const spy = vi.spyOn(store.db, 'prepare');
+    try {
+      push(RESOURCE_UNDO_STACK_LIMIT + 1);
+      expect(
+        spy.mock.calls.some(([sql]) => sql.startsWith('SELECT model FROM resource_undo_entries'))
+      ).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  expect(store.db.prepare('SELECT count(*) AS n FROM resource_undo_entries').get()?.n).toBe(
+    RESOURCE_UNDO_STACK_LIMIT
+  );
+});
+
+test('expiry queues only unreferenced hashes, preserving adjacent hex, compressed undo and checkpoints', () => {
+  const store = createTestStore();
+  const { db } = store;
+  const hashes = ['live', 'retained', 'checkpoint', 'orphan'].map(digest);
+  const [live, retained, checkpoint, orphan] = hashes;
+  store.observeImageCleanup(() => {});
+  const add = db.prepare("INSERT INTO image_blobs(hash,mime,bytes) VALUES(?,'image/png',?)");
+  for (const [i, hash] of hashes.entries()) add.run(hash, Buffer.from(String(i)));
+  db.prepare("INSERT INTO resource_undo_entries VALUES('content','work',1,1,?)").run(
+    compressed({ hash: retained })
+  );
+  db.prepare('INSERT INTO app_metadata VALUES(?,?)').run(
+    resourceCheckpointKey('content', 'work', 'cp'),
+    JSON.stringify({
+      version: 1,
+      kind: 'content',
+      id: 'cp',
+      resourceId: 'work',
+      label: 'saved',
+      sourceRevision: 1,
+      createdAt: new Date().toISOString(),
+      payload: compressed({ hash: checkpoint }),
+    })
+  );
+  store.transaction(() =>
+    cleanupDroppedUndoPayloadsInTransaction(
+      store,
+      'content',
+      'work',
+      [{ images: hashes }],
+      [{ previous: 'a' + live + 'b' }]
+    )
+  );
+  expect(db.prepare('SELECT hash FROM image_cleanup_candidates').all()).toEqual([{ hash: orphan }]);
+});

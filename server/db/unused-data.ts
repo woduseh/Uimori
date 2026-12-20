@@ -135,6 +135,8 @@ export function flushPendingImageCleanup(db: DatabaseSync): void {
 export class PendingImageCleanup {
   private running: Promise<void> | null = null;
   private worker?: Worker;
+  private idleTimer?: ReturnType<typeof setTimeout>;
+  private rejectScan?: (error: unknown) => void;
   private retryTimer?: ReturnType<typeof setTimeout>;
   private retryCount = 0;
   private closed = false;
@@ -142,23 +144,47 @@ export class PendingImageCleanup {
   constructor(store: Pick<Store, 'db' | 'path' | 'transaction' | 'scheduleBlobUnlink'>) {
     this.store = store;
   }
+  private startWorker() {
+    const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
+    const worker = new Worker(new URL(`./unused-data-scan.${extension}`, import.meta.url), {
+      workerData: { unusedDataPath: this.store.path },
+      execArgv: [],
+      resourceLimits: { maxOldGenerationSizeMb: 512 },
+    });
+    const stopped = (error: unknown) => {
+      if (this.worker !== worker) return;
+      clearTimeout(this.idleTimer);
+      this.worker = undefined;
+      this.rejectScan?.(error);
+      this.rejectScan = undefined;
+    };
+    worker.once('error', stopped);
+    worker.once('exit', () => stopped(new Error('IMAGE_CLEANUP_SCAN_STOPPED')));
+    return worker;
+  }
   private plan(): Promise<UnusedDataPlan> {
     return new Promise((resolve, reject) => {
-      const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
-      const worker = new Worker(new URL(`./unused-data-scan.${extension}`, import.meta.url), {
-        workerData: { unusedDataPath: this.store.path },
-        execArgv: [],
-        resourceLimits: { maxOldGenerationSizeMb: 512 },
+      clearTimeout(this.idleTimer);
+      const worker = (this.worker ??= this.startWorker());
+      // flush() serializes scans, so a worker can safely keep a warm undo cache
+      // between edits without holding a SQLite read transaction open.
+      this.rejectScan = reject;
+      worker.ref();
+      worker.once('message', (message: { plan?: UnusedDataPlan }) => {
+        this.rejectScan = undefined;
+        if (!this.closed) {
+          worker.unref();
+          this.idleTimer = setTimeout(() => {
+            if (this.worker !== worker) return;
+            this.worker = undefined;
+            void worker.terminate();
+          }, 5 * 60_000);
+          this.idleTimer.unref();
+        }
+        if (message.plan) resolve(message.plan);
+        else reject(new Error('IMAGE_CLEANUP_SCAN_FAILED'));
       });
-      this.worker = worker;
-      worker.once('message', (message: { plan?: UnusedDataPlan }) =>
-        message.plan ? resolve(message.plan) : reject(new Error('IMAGE_CLEANUP_SCAN_FAILED'))
-      );
-      worker.once('error', reject);
-      worker.once('exit', () => {
-        if (this.worker === worker) this.worker = undefined;
-        reject(new Error('IMAGE_CLEANUP_SCAN_STOPPED'));
-      });
+      worker.postMessage('scan');
     });
   }
   private changes(): number {
@@ -207,6 +233,7 @@ export class PendingImageCleanup {
   }
   async close() {
     this.closed = true;
+    clearTimeout(this.idleTimer);
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
       this.retryTimer = undefined;

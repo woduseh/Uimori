@@ -113,12 +113,7 @@ function remapRestoredResources(
   const botEntry = originalBotId
     ? file.contents.find((entry) => entry.source.id === originalBotId)
     : undefined;
-  if (
-    botEntry?.narrativeGraph &&
-    (copy.state.narrativeDefaults ||
-      copy.state.narrativeLedger?.length ||
-      copy.state.messages?.some((m) => m.nativeOpening?.staging))
-  ) {
+  if (botEntry?.narrativeGraph) {
     const importedBotId = imported.get(botEntry.key);
     if (importedBotId) {
       const exactMaps = graphIdMaps?.get(botEntry.key);
@@ -173,6 +168,21 @@ function remapRestoredResources(
         relationIdMap = fallbackRelations;
       }
       if (entityIdMap.size || epistemicIdMap.size || relationIdMap.size) {
+        // Outfit keys use canonical entity IDs. Remap both sides of a replay so
+        // imported IDs do not look like manual changes to the state.
+        const remapOutfits = (state?: Record<string, unknown> | null) => {
+          const outfits = state?.outfits;
+          if (!state || !outfits || typeof outfits !== 'object' || Array.isArray(outfits)) return;
+          state.outfits = Object.fromEntries(
+            Object.entries(outfits).map(([id, value]) => [entityIdMap.get(id) ?? id, value])
+          );
+        };
+        remapOutfits(copy.state.rootWorkState);
+        for (const message of copy.state.messages ?? []) {
+          remapOutfits(message.workState);
+          remapOutfits(message.scriptReplay?.baseWorkState);
+          remapOutfits(message.scriptReplay?.appliedWorkState);
+        }
         if (copy.state.narrativeDefaults) {
           copy.state.narrativeDefaults = remapNarrativeDefaultsIds(
             copy.state.narrativeDefaults,

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { authoredOpeningSql } from './authored-opening.js';
 import { canChangePackageStart } from '../library/package-start.js';
 import { fields, HttpError, record } from '../request-validation.js';
@@ -604,7 +605,14 @@ function layoutRanges(layout: TranslationLayout) {
 }
 
 export function readerDetail(store: Store, id: string, query: Record<string, string | undefined>) {
-  fields(record(query), ['source', 'since', 'known', 'navigationCursor', 'limit']);
+  fields(record(query), [
+    'source',
+    'since',
+    'known',
+    'navigationCursor',
+    'workPresentationHash',
+    'limit',
+  ]);
   const chat = store.chat(id);
   const rows = store.db
     .prepare(
@@ -892,31 +900,27 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         }
       )
     : undefined;
-  const aliasesChanged =
-    assetsChanged ||
-    Boolean(
-      events?.some(
-        (event) =>
-          event.kind === 'profile.updated' ||
-          event.kind === 'chat.settings.updated' ||
-          event.kind.startsWith('narrative.') ||
-          event.kind.startsWith('run.')
-      )
-    );
+  // Hash the reader-visible projection together. A branch switch or inherited asset
+  // setting can change the allowed images without changing the work revision.
   const imageAliases =
-    nativeWorkState.nativeWork && aliasesChanged
-      ? botAssetsEnabled(resolveRunSettings(store.db, chat.settings))
-        ? filterReadingImageAliases(
-            Object.fromEntries(
-              projectNativeWorkVisualCatalog(store, nativeWorkState.nativeWork, true, {
-                chatId: id,
-                throughSourceId: chat.headRevision,
-                audience: 'reader',
-              }).urlMap.entries()
-            )
+    scriptCatalog?.imageAliases ??
+    (allowReaderBotAssets && nativeWorkState.nativeWork?.work.images.length
+      ? filterReadingImageAliases(
+          Object.fromEntries(
+            projectNativeWorkVisualCatalog(store, nativeWorkState.nativeWork, true, {
+              chatId: id,
+              throughSourceId: chat.headRevision,
+              audience: 'reader',
+            }).urlMap
           )
-        : {}
-      : undefined;
+        )
+      : {});
+  const workPresentationHash = nativeWorkState.nativeWork
+    ? createHash('sha256')
+        .update(JSON.stringify([workPresentation, imageAliases]))
+        .digest('hex')
+    : undefined;
+  const reusePresentation = since !== null && workPresentationHash === query.workPresentationHash;
   const hasNarrativeGraphFlag =
     Boolean(nativeWorkState.nativeWork) ||
     Boolean(chat.botId && hasNarrativeGraph(store.db, chat.botId));
@@ -950,8 +954,9 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       canChangePackageStart: canChangePackageStart(store, id, { chat, profile, chain }),
       ...(nativeWorkState.isNativeWorkOnly ? { isNativeWork: true } : {}),
       ...(hasNarrativeGraphFlag ? { hasNarrativeGraph: true } : {}),
-      ...(workPresentation ? { workPresentation } : {}),
-      ...(imageAliases !== undefined ? { imageAliases } : {}),
+      ...(workPresentationHash ? { workPresentationHash } : {}),
+      ...(!reusePresentation && workPresentation ? { workPresentation } : {}),
+      ...(!reusePresentation && nativeWorkState.nativeWork ? { imageAliases } : {}),
       navigation: navigationUnchanged ? [] : buildNavigation(),
       navigationUnchanged,
       presentationRevisions: readerPresentationRevisions(store, id, order, profile, chat.settings),

@@ -312,7 +312,7 @@ export function useReaderLoader({
         let value: ReaderDetail;
         let replacementSource: string | undefined;
         try {
-          value = await readReaderPage(readerInput);
+          value = await readReaderPage(readerInput, cached);
         } catch (error) {
           if (!applicable()) return;
           if (!cached || !(error instanceof ApiError) || error.status !== 404) throw error;
@@ -341,9 +341,6 @@ export function useReaderLoader({
               ...value.reader,
               ...(value.reader.navigationUnchanged && cached
                 ? { navigation: cached.reader.navigation }
-                : {}),
-              ...(value.reader.imageAliases === undefined && cached?.reader.imageAliases
-                ? { imageAliases: cached.reader.imageAliases }
                 : {}),
             },
             assets: value.assets ?? cached?.assets ?? [],
