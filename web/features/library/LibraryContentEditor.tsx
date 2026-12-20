@@ -2,18 +2,20 @@ import { deletionEndpoints, narrativeEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
+import { createEmptyNativeModule, NATIVE_MODULE_FORMAT } from '../../../core/native-module.js';
+import { createEmptyNativePersona, NATIVE_PERSONA_FORMAT } from '../../../core/native-persona.js';
 import {
+  contentImages,
+  isAnyNativeContent,
   isLegacyRisuContent,
+  isNativeModuleContent,
+  isNativePersonaContent,
   isNativeWorkContent,
   type Content,
   type ContentKind,
   type Library,
 } from '../../../core/product.js';
-import {
-  type ContentEditModel,
-  type LegacyRisuContentEditModel,
-  editableResource,
-} from '../../../core/resource-editing.js';
+import { type ContentEditModel, editableResource } from '../../../core/resource-editing.js';
 import { validateRisuContent } from '../../../core/risu-content.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -24,6 +26,7 @@ import { copiedTitle } from '../story/copy-title.js';
 import { EditorChanges, PreviousVersionAction, RestoredVersionNotice } from './EditorChanges.js';
 import { EditorStudio, StudioPanel, useStudioSection } from './EditorStudio.js';
 import { EntityGraphEditor } from './EntityGraphEditor.js';
+import { NativeModuleFields, NativePersonaFields } from './NativeContentFields.js';
 import { NativeWorkFields } from './NativeWorkFields.js';
 import { normalizeNativeWorkControlsForSave } from './native-work-controls-helpers.js';
 import { ResourceExportButton } from './ResourceExportButton.js';
@@ -46,6 +49,7 @@ import { RisuNativeFields } from './RisuNativeFields.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useShortcut } from '../../lib/shortcuts.js';
 import {
+  type AnyContentSection,
   authoredContentModel,
   availableSections,
   contentChangeSection,
@@ -53,11 +57,21 @@ import {
   contentSectionRegistry,
   contentSections,
   defaultContentSection,
+  nativeModuleChangeSection,
+  nativeModuleChanges,
+  nativeModuleSectionRegistry,
+  nativeModuleSections,
+  nativePersonaChangeSection,
+  nativePersonaChanges,
+  nativePersonaSectionRegistry,
+  nativePersonaSections,
   nativeWorkChangeSection,
   nativeWorkChanges,
   nativeWorkSectionRegistry,
   nativeWorkSections,
   type ContentSection,
+  type NativeModuleSection,
+  type NativePersonaSection,
   type NativeWorkSection,
   type StudioSection,
 } from './studio-sections.js';
@@ -85,15 +99,35 @@ import {
   contentLabelKeys,
 } from './library-list-preferences.js';
 
-const freshContent = (kind: ContentKind): LegacyRisuContentEditModel => ({
-  kind,
-  title: '',
-  description: '',
-  text: '',
-  loading: 'pinned',
-  relatedIds: [],
-  package: nativeContentDraft(kind),
-});
+const freshContent = (kind: ContentKind): ContentEditModel => {
+  if (kind === 'persona') {
+    return {
+      format: NATIVE_PERSONA_FORMAT,
+      kind: 'persona',
+      title: '',
+      description: '',
+      persona: createEmptyNativePersona(),
+    };
+  }
+  if (kind === 'module') {
+    return {
+      format: NATIVE_MODULE_FORMAT,
+      kind: 'module',
+      title: '',
+      description: '',
+      module: createEmptyNativeModule(),
+    };
+  }
+  return {
+    kind,
+    title: '',
+    description: '',
+    text: '',
+    loading: 'pinned',
+    relatedIds: [],
+    package: nativeContentDraft(kind),
+  };
+};
 
 function roleActionLabel(role: PrimaryLibraryTab) {
   return role === 'bot'
@@ -196,6 +230,9 @@ export function ContentEditor({
   const commands = useResourceEditorCommands(shared);
   const sectionId = useId();
   const isNative = isNativeWorkContent(value);
+  const isNativePersona = isNativePersonaContent(value);
+  const isNativeModule = isNativeModuleContent(value);
+  const isAnyNative = isAnyNativeContent(value);
   const risuValue = isLegacyRisuContent(value) ? value : null;
   const risuPackage = useMemo(
     () => risuValue?.package ?? nativeContentDraft(value.kind),
@@ -225,24 +262,44 @@ export function ContentEditor({
     }),
     [value.kind, document.targetId, narrativeCount]
   );
-  const availableSectionIds: (ContentSection | NativeWorkSection)[] = isNative
+  const availableSectionIds: AnyContentSection[] = isNative
     ? availableSections(nativeWorkSectionRegistry, value.work, sectionCtx)
-    : availableSections(contentSectionRegistry, risuPackage, sectionCtx);
-  const [section, selectSection] = useStudioSection<ContentSection | NativeWorkSection>(
-    isNative ? 'native-work:bot' : `content:${value.kind}`,
+    : isNativePersona
+      ? availableSections(nativePersonaSectionRegistry, value.persona, sectionCtx)
+      : isNativeModule
+        ? availableSections(nativeModuleSectionRegistry, value.module, sectionCtx)
+        : availableSections(contentSectionRegistry, risuPackage, sectionCtx);
+  const [section, selectSection] = useStudioSection<AnyContentSection>(
+    isNative
+      ? 'native-work:bot'
+      : isNativePersona
+        ? 'native-persona'
+        : isNativeModule
+          ? 'native-module'
+          : `content:${value.kind}`,
     availableSectionIds,
-    isNative ? 'basic' : defaultContentSection(risuPackage, value.kind),
+    isNative || isNativePersona
+      ? 'basic'
+      : isNativeModule
+        ? value.module.documents.length > 0
+          ? 'documents'
+          : 'basic'
+        : defaultContentSection(risuPackage, value.kind),
     !!initial
   );
-  const sections: StudioSection<ContentSection | NativeWorkSection>[] = isNative
+  const sections: StudioSection<AnyContentSection>[] = isNative
     ? nativeWorkSections(value.work, section as NativeWorkSection, sectionCtx)
-    : contentSections(
-        risuPackage,
-        value.kind,
-        section as ContentSection,
-        state.local.unappliedFields,
-        sectionCtx
-      );
+    : isNativePersona
+      ? nativePersonaSections(value.persona, section as NativePersonaSection, sectionCtx)
+      : isNativeModule
+        ? nativeModuleSections(value.module, section as NativeModuleSection, sectionCtx)
+        : contentSections(
+            risuPackage,
+            value.kind,
+            section as ContentSection,
+            state.local.unappliedFields,
+            sectionCtx
+          );
   const changedPaths = useMemo(
     () => (dirty ? changedValuePaths(document.baseModel, value) : []),
     [dirty, document.baseModel, value]
@@ -250,14 +307,22 @@ export function ContentEditor({
   const changes = dirty
     ? isNative
       ? nativeWorkChanges(sections as StudioSection<NativeWorkSection>[], changedPaths)
-      : contentChanges(sections as StudioSection<ContentSection>[], changedPaths, [
-          ...Object.keys(state.local.rawFields),
-          ...state.local.unappliedFields,
-        ])
+      : isNativePersona
+        ? nativePersonaChanges(sections as StudioSection<NativePersonaSection>[], changedPaths)
+        : isNativeModule
+          ? nativeModuleChanges(sections as StudioSection<NativeModuleSection>[], changedPaths)
+          : contentChanges(sections as StudioSection<ContentSection>[], changedPaths, [
+              ...Object.keys(state.local.rawFields),
+              ...state.local.unappliedFields,
+            ])
     : [];
   const sectionOf = isNative
     ? nativeWorkChangeSection(sections as StudioSection<NativeWorkSection>[])
-    : contentChangeSection(sections as StudioSection<ContentSection>[]);
+    : isNativePersona
+      ? nativePersonaChangeSection(sections as StudioSection<NativePersonaSection>[])
+      : isNativeModule
+        ? nativeModuleChangeSection(sections as StudioSection<NativeModuleSection>[])
+        : contentChangeSection(sections as StudioSection<ContentSection>[]);
   const [risuExportNoticeOpen, setRisuExportNoticeOpen] = useState(false);
   const [reveal, setReveal] = useState<EditorReveal | null>(null);
   const revealEpoch = useRef(0);
@@ -316,17 +381,22 @@ export function ContentEditor({
             title: copying ? copyName : value.title,
             work: normalizeNativeWorkControlsForSave(value.work),
           }
-        : {
-            kind: copyKind ?? value.kind,
-            title: copying ? copyName : value.title,
-            description: value.description,
-            text: value.text,
-            loading: value.loading,
-            relatedIds: [],
-            package: copying
-              ? withNativeContentTitle(packageSnapshot(), copyName)
-              : packageSnapshot(),
-          };
+        : isNativePersonaContent(value) || isNativeModuleContent(value)
+          ? {
+              ...value,
+              title: copying ? copyName : value.title,
+            }
+          : {
+              kind: copyKind ?? value.kind,
+              title: copying ? copyName : value.title,
+              description: value.description,
+              text: value.text,
+              loading: value.loading,
+              relatedIds: [],
+              package: copying
+                ? withNativeContentTitle(packageSnapshot(), copyName)
+                : packageSnapshot(),
+            };
       const result = state.creationPending
         ? await session.save()
         : await session.save(nextModel, { copy: copying });
@@ -425,7 +495,7 @@ export function ContentEditor({
                       const title = event.target.value;
                       setTitleTouched(true);
                       setValue((current) =>
-                        isNativeWorkContent(current)
+                        isAnyNativeContent(current)
                           ? { ...current, title }
                           : {
                               ...current,
@@ -500,6 +570,10 @@ export function ContentEditor({
                       (!value.title.trim() ||
                         (isNative &&
                           (value.work.documents ?? []).some((doc) => !doc.title.trim())) ||
+                        (isNativePersona &&
+                          (value.persona.documents ?? []).some((doc) => !doc.title.trim())) ||
+                        (isNativeModule &&
+                          value.module.documents.some((doc) => !doc.title.trim())) ||
                         (!!selected && !dirty && !nativeDraftDirty)))
                   }
                   aria-busy={busy}
@@ -520,7 +594,17 @@ export function ContentEditor({
                     sections={(paths) =>
                       isNative
                         ? nativeWorkChanges(sections as StudioSection<NativeWorkSection>[], paths)
-                        : contentChanges(sections as StudioSection<ContentSection>[], paths)
+                        : isNativePersona
+                          ? nativePersonaChanges(
+                              sections as StudioSection<NativePersonaSection>[],
+                              paths
+                            )
+                          : isNativeModule
+                            ? nativeModuleChanges(
+                                sections as StudioSection<NativeModuleSection>[],
+                                paths
+                              )
+                            : contentChanges(sections as StudioSection<ContentSection>[], paths)
                     }
                     sectionOf={sectionOf}
                     authored={authoredContentModel}
@@ -583,7 +667,7 @@ export function ContentEditor({
                         {'복제'}
                       </button>
                     )}
-                    {!isNative &&
+                    {!isAnyNative &&
                       (['bot', 'persona', 'module'] as const)
                         .filter((role) => role !== value.kind)
                         .map((role) => (
@@ -603,7 +687,7 @@ export function ContentEditor({
                             {`${String(role) === 'bot' ? '봇으로' : `${contentLabelKeys[role]}로`} 사본 만들기`}
                           </button>
                         ))}
-                    {selected && selected.kind !== 'persona' && !isNative && (
+                    {selected && selected.kind !== 'persona' && !isAnyNative && (
                       <UifumiOpenButton
                         kind="content"
                         id={selected.id}
@@ -611,7 +695,7 @@ export function ContentEditor({
                         disabled={editorUnavailable || dirty || nativeDraftDirty || portraitBusy}
                       />
                     )}
-                    {selected && isNative && (
+                    {selected && isAnyNative && (
                       <>
                         <ResourceExportButton
                           kind="content"
@@ -619,10 +703,12 @@ export function ContentEditor({
                           disabled={editorUnavailable || dirty || nativeDraftDirty || portraitBusy}
                           onError={setExportError}
                         />
-                        <button type="button" onClick={() => setRisuExportNoticeOpen(true)}>
-                          <InfoIcon size={18} aria-hidden="true" />
-                          {'Risu 호환 내보내기 안내'}
-                        </button>
+                        {isNative && (
+                          <button type="button" onClick={() => setRisuExportNoticeOpen(true)}>
+                            <InfoIcon size={18} aria-hidden="true" />
+                            {'Risu 호환 내보내기 안내'}
+                          </button>
+                        )}
                       </>
                     )}
                     {selected && isLegacyRisuContent(selected) && (
@@ -711,6 +797,46 @@ export function ContentEditor({
                   onPortraitBusy={setPortraitBusy}
                 />
               )}
+              {isNativePersonaContent(value) && (
+                <NativePersonaFields
+                  saved={selected && { id: selected.id, revision: selected.revision }}
+                  value={value}
+                  disabled={editorUnavailable}
+                  overview={
+                    <ContentOverviewMeta
+                      category={selected ? category : null}
+                      folder={folder}
+                      counts={sections.filter((item) => !!item.count)}
+                    />
+                  }
+                  onChange={(updater) =>
+                    setValue((current) =>
+                      isNativePersonaContent(current) ? updater(current) : current
+                    )
+                  }
+                  onPortraitBusy={setPortraitBusy}
+                />
+              )}
+              {isNativeModuleContent(value) && (
+                <NativeModuleFields
+                  saved={selected && { id: selected.id, revision: selected.revision }}
+                  value={value}
+                  disabled={editorUnavailable}
+                  overview={
+                    <ContentOverviewMeta
+                      category={selected ? category : null}
+                      folder={folder}
+                      counts={sections.filter((item) => !!item.count)}
+                    />
+                  }
+                  onChange={(updater) =>
+                    setValue((current) =>
+                      isNativeModuleContent(current) ? updater(current) : current
+                    )
+                  }
+                  onPortraitBusy={setPortraitBusy}
+                />
+              )}
               {isLegacyRisuContent(value) && (
                 <RisuNativeFields
                   kind={value.kind}
@@ -743,9 +869,7 @@ export function ContentEditor({
                   <EntityGraphEditor
                     contentId={selected.id}
                     isNativeWork={isNative}
-                    images={
-                      isNativeWorkContent(value) ? value.work.images : (value.package.images ?? [])
-                    }
+                    images={[...contentImages(value)]}
                     onGraphMutated={(nextRevision, opts) =>
                       session.syncExternalRevision(nextRevision, opts)
                     }

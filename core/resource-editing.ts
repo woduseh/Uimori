@@ -3,6 +3,8 @@ import type { Theme, ThemeDefinition } from './themes.js';
 import type {
   Content,
   LegacyRisuContent,
+  NativeModuleContent,
+  NativePersonaContent,
   NativeWorkContent,
   PromptPreset,
   PromptWorkspace,
@@ -22,7 +24,19 @@ export type NativeWorkContentEditModel = Omit<
   NativeWorkContent,
   'id' | 'revision' | 'coverImage' | 'hasPackage'
 >;
-export type ContentEditModel = LegacyRisuContentEditModel | NativeWorkContentEditModel;
+export type NativePersonaContentEditModel = Omit<
+  NativePersonaContent,
+  'id' | 'revision' | 'coverImage' | 'hasPackage'
+>;
+export type NativeModuleContentEditModel = Omit<
+  NativeModuleContent,
+  'id' | 'revision' | 'coverImage' | 'hasPackage'
+>;
+export type ContentEditModel =
+  | LegacyRisuContentEditModel
+  | NativeWorkContentEditModel
+  | NativePersonaContentEditModel
+  | NativeModuleContentEditModel;
 export type PromptEditModel = Pick<PromptPreset, 'title' | 'role' | 'program' | 'values'>;
 export type WorkspaceEditModel = Pick<PromptWorkspace, 'main' | 'translation'>;
 export type ResourceModel =

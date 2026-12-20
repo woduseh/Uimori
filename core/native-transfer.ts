@@ -1,5 +1,10 @@
 import type { NativeTransferReceipt } from '#contracts';
-import type { LegacyRisuContent, NativeWorkContent } from './content-model.js';
+import type {
+  LegacyRisuContent,
+  NativeModuleContent,
+  NativePersonaContent,
+  NativeWorkContent,
+} from './content-model.js';
 import type { PortableNarrativeGraph } from './narrative-entities.js';
 import type { PromptPreset, SavedPromptCombination } from './product.js';
 import type { PackageImage } from './package-images.js';
@@ -13,6 +18,7 @@ export const NATIVE_TRANSFER_VERSION_V4 = 4;
 export const NATIVE_TRANSFER_VERSION_V5 = 5;
 export const NATIVE_TRANSFER_VERSION_V6 = 6;
 export const NATIVE_TRANSFER_VERSION_V7 = 7;
+export const NATIVE_TRANSFER_VERSION_V8 = 8;
 export { NATIVE_TRANSFER_MAX_BYTES } from '#contracts';
 export type NativeTransferKind = 'content' | 'prompt-preset';
 export type NativeTransferRef = { kind: NativeTransferKind; key: string };
@@ -27,7 +33,9 @@ export type NativeTransferContent = {
   key: string;
   source:
     | Omit<LegacyRisuContent, 'coverImage' | 'hasPackage'>
-    | Omit<NativeWorkContent, 'coverImage' | 'hasPackage'>;
+    | Omit<NativeWorkContent, 'coverImage' | 'hasPackage'>
+    | Omit<NativePersonaContent, 'coverImage' | 'hasPackage'>
+    | Omit<NativeModuleContent, 'coverImage' | 'hasPackage'>;
   modules: string[];
   origin?: NativeTransferOrigin;
   narrativeGraph?: PortableNarrativeGraph;
@@ -62,7 +70,8 @@ export type NativeTransferFile = {
     | typeof NATIVE_TRANSFER_VERSION_V4
     | typeof NATIVE_TRANSFER_VERSION_V5
     | typeof NATIVE_TRANSFER_VERSION_V6
-    | typeof NATIVE_TRANSFER_VERSION_V7;
+    | typeof NATIVE_TRANSFER_VERSION_V7
+    | typeof NATIVE_TRANSFER_VERSION_V8;
   roots: NativeTransferRef[];
   contents: NativeTransferContent[];
   prompts: NativeTransferPrompt[];

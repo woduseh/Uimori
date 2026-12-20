@@ -20,7 +20,12 @@ import {
   type NativeRisuImageUpdate,
   updateNativeRisuImages,
 } from '../../core/risu-native-assets.js';
-import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
+import {
+  isLegacyRisuContent,
+  isNativeModuleContent,
+  isNativePersonaContent,
+  isNativeWorkContent,
+} from '../../core/content-model.js';
 import type { Content } from '../../core/product.js';
 import type { Store } from '../store.js';
 import {
@@ -45,6 +50,7 @@ import {
   normalizeNativeWorkModelForSave,
   prepareHelperAssetUpload,
   saveContentWithUnifiedGraph,
+  updateNativeContentImageMetadataInTransaction,
   updateNativeWorkImageMetadataInTransaction,
 } from './helper-asset-tools.js';
 import { patchHelperResource, readHelperResource } from './helper-resource-editing.js';
@@ -282,6 +288,16 @@ export function updateImageMetadata(store: Store, args: Record<string, unknown>)
         )
       );
     }
+    if (isNativePersonaContent(content) || isNativeModuleContent(content)) {
+      return summary(
+        updateNativeContentImageMetadataInTransaction(
+          store,
+          content,
+          expectedRevision,
+          rawObjectUpdates
+        )
+      );
+    }
     if (!isLegacyRisuContent(content)) {
       throw new HelperToolError(
         400,
@@ -354,6 +370,16 @@ function hasStoredContentAssets(item: unknown): {
     const fonts = Array.isArray(w.fonts) ? w.fonts.length : 0;
     const audioTracks = Array.isArray(w.audio?.tracks) ? w.audio.tracks.length : 0;
     return { images, fonts, audioTracks, risuAssets: 0 };
+  }
+  if (isNativePersonaContent(item)) {
+    const persona = (item as { persona?: { images?: unknown } }).persona;
+    const images = Array.isArray(persona?.images) ? persona.images.length : 0;
+    return { images, fonts: 0, audioTracks: 0, risuAssets: 0 };
+  }
+  if (isNativeModuleContent(item)) {
+    const mod = (item as { module?: { images?: unknown } }).module;
+    const images = Array.isArray(mod?.images) ? mod.images.length : 0;
+    return { images, fonts: 0, audioTracks: 0, risuAssets: 0 };
   }
   const pkg = (item as { package?: unknown }).package;
   if (!pkg || typeof pkg !== 'object')

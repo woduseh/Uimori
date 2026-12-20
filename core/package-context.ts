@@ -1,6 +1,6 @@
 import {
   invalidRisuContent,
-  type RisuContent,
+  type AttachmentPackage,
   type ContentAttachment,
   type ContentTarget,
 } from './risu-content.js';
@@ -8,17 +8,25 @@ import { compileContentAttachment, type CompiledContentAttachment } from './pack
 import type { Resource, RunSnapshot } from './types.js';
 import { assetGuidanceLoreId, excludedAssetGuidanceSet } from './bot-assets.js';
 import { loreSelectionKey, projectLoreSelectionReceipt } from './lore-selection.js';
+import { renderNativeOpeningTemplate } from './opening-template.js';
 import { projectNativeRisuFields } from './risu-native-execution.js';
 
 export type ResolvedPackage = CompiledContentAttachment & {
   selectedLore: Resource[];
   attachment: ContentAttachment;
-  package: RisuContent;
+  package: AttachmentPackage;
 };
 export function compiledPackages(snapshot: RunSnapshot, target: ContentTarget): ResolvedPackage[] {
   const profile = snapshot.profile;
   const selection = snapshot.loreSelection;
   const excludedGuidance = excludedAssetGuidanceSet(snapshot.settings);
+  const personaAttachment = profile?.packageAttachments?.find((item) => item.role === 'persona');
+  const personaPkg = personaAttachment
+    ? profile?.packages?.find(
+        (p) => p.id === personaAttachment.id && p.revision === personaAttachment.revision
+      )
+    : undefined;
+  const userName = personaPkg?.title?.trim() || 'User';
   return (profile?.packageAttachments ?? []).flatMap((attachment) => {
     if (
       profile?.nativeWork &&
@@ -30,8 +38,20 @@ export function compiledPackages(snapshot: RunSnapshot, target: ContentTarget): 
     const stored = profile?.packages?.find(
       (p) => p.id === attachment.id && p.revision === attachment.revision
     );
-    const projected =
-      stored && projectNativeRisuFields(stored, attachment, snapshot.nativeRisuExecution);
+    const projected = stored
+      ? stored.nativeRisu
+        ? projectNativeRisuFields(stored, attachment, snapshot.nativeRisuExecution)
+        : {
+            ...stored,
+            ...(stored.body !== undefined
+              ? { body: renderNativeOpeningTemplate(stored.body, { userName }) }
+              : {}),
+            lore: stored.lore.map((entry) => ({
+              ...entry,
+              text: renderNativeOpeningTemplate(entry.text, { userName }),
+            })),
+          }
+      : undefined;
     if (!projected) throw invalidRisuContent('PACKAGE_SNAPSHOT_REVISION_MISSING', attachment.id);
     const pkg = excludedGuidance.size
       ? {

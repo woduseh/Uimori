@@ -2,11 +2,19 @@ import { randomUUID } from 'node:crypto';
 import {
   contentPortraitImageId,
   isLegacyRisuContent,
+  isNativeModuleContent,
+  isNativePersonaContent,
   isNativeWorkContent,
+  NATIVE_MODULE_FORMAT,
+  NATIVE_PERSONA_FORMAT,
   NATIVE_WORK_FORMAT,
   type LibraryContent,
+  type NativeModuleContent,
+  type NativePersonaContent,
   type NativeWorkContent,
 } from '../../core/content-model.js';
+import { createEmptyNativeModule, pruneNativeModuleImageId } from '../../core/native-module.js';
+import { createEmptyNativePersona, pruneNativePersonaImageId } from '../../core/native-persona.js';
 import {
   collectProjectionImageIds,
   normalizeEntitySlug,
@@ -35,6 +43,8 @@ import {
 import {
   editableResource,
   type ContentEditModel,
+  type NativeModuleContentEditModel,
+  type NativePersonaContentEditModel,
   type NativeWorkContentEditModel,
   type ResourceModel,
 } from '../../core/resource-editing.js';
@@ -599,7 +609,13 @@ export function commitHelperAssetUpload(store: Store, prepared: PreparedHelperAs
       if (content.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
       const model = structuredClone(editableResource('content', content)) as ContentEditModel;
       const images = [
-        ...(isNativeWorkContent(model) ? model.work.images : (model.package.images ?? [])),
+        ...(isNativeWorkContent(model)
+          ? model.work.images
+          : isNativePersonaContent(model)
+            ? model.persona.images
+            : isNativeModuleContent(model)
+              ? model.module.images
+              : (model.package.images ?? [])),
       ];
       const usedIds = new Set(images.map((img) => img.id));
       const { id: targetId } = normalizeAssetSlug(
@@ -668,6 +684,18 @@ export function commitHelperAssetUpload(store: Store, prepared: PreparedHelperAs
           images,
           ...(args.setAsPortrait === true ? { portraitImageId: targetId } : {}),
           ...(nextVisuals ? { visuals: nextVisuals } : {}),
+        };
+      } else if (isNativePersonaContent(model)) {
+        model.persona = {
+          ...model.persona,
+          images,
+          ...(args.setAsPortrait === true ? { portraitImageId: targetId } : {}),
+        };
+      } else if (isNativeModuleContent(model)) {
+        model.module = {
+          ...model.module,
+          images,
+          ...(args.setAsPortrait === true ? { portraitImageId: targetId } : {}),
         };
       } else {
         model.package = {
@@ -1182,6 +1210,126 @@ export function updateNativeWorkImageMetadataInTransaction(
   );
 }
 
+export function updateNativeContentImageMetadataInTransaction(
+  store: Store,
+  content: NativePersonaContent | NativeModuleContent,
+  expectedRevision: number,
+  rawUpdates: readonly Record<string, unknown>[]
+) {
+  const model = structuredClone(editableResource('content', content)) as
+    | NativePersonaContentEditModel
+    | NativeModuleContentEditModel;
+  const inner = isNativePersonaContent(model) ? model.persona : model.module;
+  const images = [...inner.images];
+  let portraitImageId = inner.portraitImageId;
+  let appearanceProfiles = inner.appearanceProfiles
+    ? structuredClone(inner.appearanceProfiles)
+    : undefined;
+
+  for (const raw of rawUpdates) {
+    const imageId = text(raw.imageId, 'image ID', 200);
+    const idx = images.findIndex((img) => img.id === imageId);
+    if (idx < 0) {
+      throw new HelperToolError(404, 'IMAGE_NOT_FOUND_IN_CONTENT', `Image ${imageId} not found.`);
+    }
+    const current = images[idx]!;
+    let nextId = current.id;
+    if (raw.newImageId !== undefined) {
+      const usedByOthers = new Set(images.filter((_, i) => i !== idx).map((img) => img.id));
+      const { id: candidate } = normalizeAssetSlug(
+        raw.newImageId,
+        undefined,
+        'image',
+        usedByOthers
+      );
+      if (usedByOthers.has(candidate)) {
+        throw new HelperToolError(
+          409,
+          'INVALID_ARGUMENTS',
+          `Image ID ${candidate} already exists in this content.`
+        );
+      }
+      nextId = candidate;
+    }
+
+    const allowedUse =
+      raw.allowedUse !== undefined
+        ? (() => {
+            if (
+              raw.allowedUse !== 'profile' &&
+              raw.allowedUse !== 'inline' &&
+              raw.allowedUse !== 'both'
+            ) {
+              throw new HelperToolError(
+                400,
+                'INVALID_ARGUMENTS',
+                'allowedUse must be profile, inline, or both.'
+              );
+            }
+            return raw.allowedUse;
+          })()
+        : current.allowedUse;
+
+    images[idx] = {
+      ...current,
+      id: nextId,
+      ...(raw.title !== undefined ? { title: text(raw.title, 'image title', 200) } : {}),
+      ...(raw.description !== undefined
+        ? { description: text(raw.description, 'image description', 2000, true) }
+        : {}),
+      allowedUse,
+    };
+
+    if (nextId !== imageId) {
+      if (portraitImageId === imageId) portraitImageId = nextId;
+      if (appearanceProfiles) {
+        appearanceProfiles = appearanceProfiles.map((profile) => ({
+          ...profile,
+          ...(profile.referenceImageId === imageId ? { referenceImageId: nextId } : {}),
+          ...(profile.outfits
+            ? {
+                outfits: profile.outfits.map((outfit) =>
+                  outfit.referenceImageId === imageId
+                    ? { ...outfit, referenceImageId: nextId }
+                    : outfit
+                ),
+              }
+            : {}),
+        }));
+      }
+    }
+
+    if (raw.setAsPortrait === true) {
+      portraitImageId = nextId;
+    } else if (raw.setAsPortrait === false && portraitImageId === nextId) {
+      portraitImageId = undefined;
+    }
+  }
+
+  if (isNativePersonaContent(model)) {
+    model.persona = {
+      ...model.persona,
+      images,
+      portraitImageId,
+      ...(appearanceProfiles ? { appearanceProfiles } : {}),
+    };
+  } else {
+    model.module = {
+      ...model.module,
+      images,
+      portraitImageId,
+      ...(appearanceProfiles ? { appearanceProfiles } : {}),
+    };
+  }
+
+  return saveResource(store, {
+    kind: 'content',
+    id: content.id,
+    expectedRevision,
+    model,
+  });
+}
+
 function pruneAudioThemesAfterTrackRemoval(
   themes: Record<string, NativeWorkAudioTheme> | undefined,
   survivingTrackIds: ReadonlySet<string>
@@ -1453,6 +1601,42 @@ export function deleteOrPruneHelperAsset(store: Store, args: Record<string, unkn
       }
       const targetId = text(args.assetId ?? args.imageId, 'image ID', 200);
       const model = structuredClone(editableResource('content', content)) as ContentEditModel;
+      if (isNativePersonaContent(model)) {
+        const hit = model.persona.images.find((img) => img.id === targetId);
+        if (!hit) throw new HelperToolError(404, 'IMAGE_NOT_FOUND_IN_CONTENT');
+        model.persona = pruneNativePersonaImageId(model.persona, targetId);
+        const saved = saveResource(store, {
+          kind: 'content',
+          id: contentId,
+          expectedRevision,
+          model,
+        }).saved;
+        queueImageCleanup(store.db, [hit.blobHash]);
+        store.requestImageCleanup();
+        return {
+          contentId,
+          revision: saved.revision,
+          removedImages: [targetId],
+        };
+      }
+      if (isNativeModuleContent(model)) {
+        const hit = model.module.images.find((img) => img.id === targetId);
+        if (!hit) throw new HelperToolError(404, 'IMAGE_NOT_FOUND_IN_CONTENT');
+        model.module = pruneNativeModuleImageId(model.module, targetId);
+        const saved = saveResource(store, {
+          kind: 'content',
+          id: contentId,
+          expectedRevision,
+          model,
+        }).saved;
+        queueImageCleanup(store.db, [hit.blobHash]);
+        store.requestImageCleanup();
+        return {
+          contentId,
+          revision: saved.revision,
+          removedImages: [targetId],
+        };
+      }
       if (isLegacyRisuContent(model)) {
         const before = model.package.images ?? [];
         const removed = before.filter((img) => img.id === targetId);
@@ -1671,6 +1855,46 @@ export function normalizeNativeWorkModelForSave(
   rawModel: Record<string, unknown> | undefined
 ): Record<string, unknown> | undefined {
   if (!rawModel || typeof rawModel !== 'object' || Array.isArray(rawModel)) return rawModel;
+  if (rawModel.format === NATIVE_PERSONA_FORMAT) {
+    const defaults = createEmptyNativePersona();
+    const rawPersona =
+      rawModel.persona && typeof rawModel.persona === 'object' && !Array.isArray(rawModel.persona)
+        ? (rawModel.persona as Record<string, unknown>)
+        : {};
+    const mergedPersona: Record<string, unknown> = {
+      ...defaults,
+      ...rawPersona,
+    };
+    if (mergedPersona.portraitImageId === null) {
+      delete mergedPersona.portraitImageId;
+    }
+    return {
+      kind: 'persona',
+      description: '',
+      ...rawModel,
+      persona: mergedPersona,
+    };
+  }
+  if (rawModel.format === NATIVE_MODULE_FORMAT) {
+    const defaults = createEmptyNativeModule();
+    const rawModule =
+      rawModel.module && typeof rawModel.module === 'object' && !Array.isArray(rawModel.module)
+        ? (rawModel.module as Record<string, unknown>)
+        : {};
+    const mergedModule: Record<string, unknown> = {
+      ...defaults,
+      ...rawModule,
+    };
+    if (mergedModule.portraitImageId === null) {
+      delete mergedModule.portraitImageId;
+    }
+    return {
+      kind: 'module',
+      description: '',
+      ...rawModel,
+      module: mergedModule,
+    };
+  }
   if (rawModel.format !== NATIVE_WORK_FORMAT) return rawModel;
   const defaults = createEmptyNativeWork();
   const rawWork =
@@ -1752,6 +1976,8 @@ export function saveContentWithUnifiedGraph(
 
     const createId = existing ? existing.id : randomUUID();
     const isNativeCreate = input.cleanModel.format === NATIVE_WORK_FORMAT;
+    const isNativePersonaCreate = input.cleanModel.format === NATIVE_PERSONA_FORMAT;
+    const isNativeModuleCreate = input.cleanModel.format === NATIVE_MODULE_FORMAT;
     const placeholderOwner: LibraryContent =
       existing ??
       (isNativeCreate
@@ -1772,23 +1998,70 @@ export function saveContentWithUnifiedGraph(
                 : {}),
             } as NativeWorkContent['work'],
           } as NativeWorkContent)
-        : ({
-            id: createId,
-            revision: 0,
-            kind:
-              input.cleanModel.kind === 'persona' || input.cleanModel.kind === 'module'
-                ? input.cleanModel.kind
-                : 'bot',
-            title: typeof input.cleanModel.title === 'string' ? input.cleanModel.title : 'New Bot',
-            description:
-              typeof input.cleanModel.description === 'string' ? input.cleanModel.description : '',
-            package:
-              input.cleanModel.package &&
-              typeof input.cleanModel.package === 'object' &&
-              !Array.isArray(input.cleanModel.package)
-                ? input.cleanModel.package
-                : { images: [] },
-          } as unknown as LibraryContent));
+        : isNativePersonaCreate
+          ? ({
+              id: createId,
+              revision: 0,
+              format: NATIVE_PERSONA_FORMAT,
+              kind: 'persona',
+              title:
+                typeof input.cleanModel.title === 'string' ? input.cleanModel.title : 'New Persona',
+              description:
+                typeof input.cleanModel.description === 'string'
+                  ? input.cleanModel.description
+                  : '',
+              persona: {
+                ...createEmptyNativePersona(),
+                ...(input.cleanModel.persona &&
+                typeof input.cleanModel.persona === 'object' &&
+                !Array.isArray(input.cleanModel.persona)
+                  ? (input.cleanModel.persona as Record<string, unknown>)
+                  : {}),
+              } as NativePersonaContent['persona'],
+            } as NativePersonaContent)
+          : isNativeModuleCreate
+            ? ({
+                id: createId,
+                revision: 0,
+                format: NATIVE_MODULE_FORMAT,
+                kind: 'module',
+                title:
+                  typeof input.cleanModel.title === 'string'
+                    ? input.cleanModel.title
+                    : 'New Module',
+                description:
+                  typeof input.cleanModel.description === 'string'
+                    ? input.cleanModel.description
+                    : '',
+                module: {
+                  ...createEmptyNativeModule(),
+                  ...(input.cleanModel.module &&
+                  typeof input.cleanModel.module === 'object' &&
+                  !Array.isArray(input.cleanModel.module)
+                    ? (input.cleanModel.module as Record<string, unknown>)
+                    : {}),
+                } as NativeModuleContent['module'],
+              } as NativeModuleContent)
+            : ({
+                id: createId,
+                revision: 0,
+                kind:
+                  input.cleanModel.kind === 'persona' || input.cleanModel.kind === 'module'
+                    ? input.cleanModel.kind
+                    : 'bot',
+                title:
+                  typeof input.cleanModel.title === 'string' ? input.cleanModel.title : 'New Bot',
+                description:
+                  typeof input.cleanModel.description === 'string'
+                    ? input.cleanModel.description
+                    : '',
+                package:
+                  input.cleanModel.package &&
+                  typeof input.cleanModel.package === 'object' &&
+                  !Array.isArray(input.cleanModel.package)
+                    ? input.cleanModel.package
+                    : { images: [] },
+              } as unknown as LibraryContent));
 
     const previousGraph = existing
       ? (exportPortableNarrativeGraph(store.db, existing.id) ?? emptyPortableGraph())

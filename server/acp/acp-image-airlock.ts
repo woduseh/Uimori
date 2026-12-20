@@ -16,6 +16,8 @@ import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../core/illustration-presets.
 import {
   contentImages,
   contentPortraitImageId,
+  isNativeModuleContent,
+  isNativePersonaContent,
   isNativeWorkContent,
   type LibraryContent,
 } from '../../core/content-model.js';
@@ -411,7 +413,13 @@ export async function saveAcpImageToUimori(
       }
       const model = structuredClone(editableResource('content', content)) as ContentEditModel;
       const images = [
-        ...(isNativeWorkContent(model) ? model.work.images : (model.package.images ?? [])),
+        ...(isNativeWorkContent(model)
+          ? model.work.images
+          : isNativePersonaContent(model)
+            ? model.persona.images
+            : isNativeModuleContent(model)
+              ? model.module.images
+              : (model.package.images ?? [])),
       ];
       let targetImageId: string;
       let previousHash: string | undefined;
@@ -453,6 +461,18 @@ export async function saveAcpImageToUimori(
       if (isNativeWorkContent(model)) {
         model.work = {
           ...model.work,
+          images,
+          ...(input.setAsPortrait ? { portraitImageId: targetImageId } : {}),
+        };
+      } else if (isNativePersonaContent(model)) {
+        model.persona = {
+          ...model.persona,
+          images,
+          ...(input.setAsPortrait ? { portraitImageId: targetImageId } : {}),
+        };
+      } else if (isNativeModuleContent(model)) {
+        model.module = {
+          ...model.module,
           images,
           ...(input.setAsPortrait ? { portraitImageId: targetImageId } : {}),
         };

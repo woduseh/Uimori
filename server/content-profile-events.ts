@@ -41,7 +41,15 @@ export function recordContentProfileEvents(db: DatabaseSync, kind: string, id: s
       .prepare(`WITH RECURSIVE affected(id) AS (
         SELECT ?
         UNION
-        SELECT v.id FROM versions v JOIN json_each(v.body,'$.package.modules') m
+        SELECT v.id FROM versions v
+          JOIN json_each(
+            COALESCE(
+              json_extract(v.body,'$.package.modules'),
+              json_extract(v.body,'$.persona.modules'),
+              json_extract(v.body,'$.module.modules'),
+              '[]'
+            )
+          ) m
           JOIN affected a ON json_extract(m.value,'$.id')=a.id WHERE v.kind='content'
       )
       SELECT p.chat_id FROM profiles p

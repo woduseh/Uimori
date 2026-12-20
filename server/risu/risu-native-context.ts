@@ -69,7 +69,7 @@ export function nativeRisuPackages(snapshot: RunSnapshot) {
     const pkg = snapshot.profile?.packages?.find(
       (entry) => entry.id === attachment.id && entry.revision === attachment.revision
     );
-    return pkg?.nativeRisu ? [{ attachment, pkg, native: pkg.nativeRisu }] : [];
+    return pkg?.nativeRisu ? [{ attachment, pkg: pkg as RisuContent, native: pkg.nativeRisu }] : [];
   });
 }
 

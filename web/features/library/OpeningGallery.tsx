@@ -16,7 +16,7 @@ import {
   resolveOpeningCoverImage,
   visiblePickerOpenings,
 } from '../../../core/opening-gallery.js';
-import { isNativeWorkContent, type Content } from '../../../core/product.js';
+import { isLegacyRisuContent, isNativeWorkContent, type Content } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Badge } from '../../ui/Badge.js';
@@ -191,7 +191,9 @@ export function OpeningGallery({
   if (!isGallery) {
     const starts = isNative
       ? nativeOpenings.map((opening) => ({ id: opening.id, title: opening.title }))
-      : (content.package?.starts ?? []);
+      : isLegacyRisuContent(content)
+        ? (content.package?.starts ?? [])
+        : [];
     const selectedHiddenOpening =
       isNative && value && !starts.some((item) => item.id === value)
         ? allNativeOpenings.find((opening) => opening.id === value)

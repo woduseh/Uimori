@@ -3,7 +3,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from '../store.js';
 import type { ReferenceSource } from './product-store.js';
 import { comparePromptCombinationDisplayOrder } from '../../core/prompt-combinations.js';
-import { isNativeWorkContent } from '../../core/content-model.js';
+import {
+  contentImages,
+  contentModuleRefs,
+  isNativeModuleContent,
+  isNativePersonaContent,
+  isNativeWorkContent,
+} from '../../core/content-model.js';
 import {
   remapNativeWorkEntityIds,
   usesNativeWorkV4Fields,
@@ -27,6 +33,7 @@ import {
   NATIVE_TRANSFER_VERSION_V5,
   NATIVE_TRANSFER_VERSION_V6,
   NATIVE_TRANSFER_VERSION_V7,
+  NATIVE_TRANSFER_VERSION_V8,
   type NativeTransferPrepare,
   type NativeTransferReceipt,
 } from '../../core/native-transfer.js';
@@ -121,7 +128,8 @@ export function captureResourceBundle(
     };
     file.contents.push(entry);
     if (!isNativeWorkContent(entry.source)) {
-      for (const module of entry.source.package.modules ?? []) {
+      const moduleRefs = contentModuleRefs(entry.source);
+      for (const module of moduleRefs) {
         entry.modules.push(capture(module.id));
         const latest = file.contents.find((item) => item.key === captured.get(module.id))!.source;
         module.revision = latest.revision;
@@ -148,6 +156,9 @@ export function captureResourceBundle(
       file.roots.push({ kind: item.kind, key });
     }
   }
+  const needsV8 = file.contents.some(
+    (entry) => isNativePersonaContent(entry.source) || isNativeModuleContent(entry.source)
+  );
   const needsV7 = file.contents.some(
     (entry) => isNativeWorkContent(entry.source) && usesNativeWorkV7Fields(entry.source.work)
   );
@@ -164,19 +175,21 @@ export function captureResourceBundle(
   const needsV2 = file.contents.some(
     (entry) => isNativeWorkContent(entry.source) || entry.narrativeGraph !== undefined
   );
-  file.version = needsV7
-    ? NATIVE_TRANSFER_VERSION_V7
-    : needsV6
-      ? NATIVE_TRANSFER_VERSION_V6
-      : needsV5
-        ? NATIVE_TRANSFER_VERSION_V5
-        : needsV4
-          ? NATIVE_TRANSFER_VERSION_V4
-          : needsV3
-            ? NATIVE_TRANSFER_VERSION_V3
-            : needsV2
-              ? NATIVE_TRANSFER_VERSION_V2
-              : NATIVE_TRANSFER_VERSION;
+  file.version = needsV8
+    ? NATIVE_TRANSFER_VERSION_V8
+    : needsV7
+      ? NATIVE_TRANSFER_VERSION_V7
+      : needsV6
+        ? NATIVE_TRANSFER_VERSION_V6
+        : needsV5
+          ? NATIVE_TRANSFER_VERSION_V5
+          : needsV4
+            ? NATIVE_TRANSFER_VERSION_V4
+            : needsV3
+              ? NATIVE_TRANSFER_VERSION_V3
+              : needsV2
+                ? NATIVE_TRANSFER_VERSION_V2
+                : NATIVE_TRANSFER_VERSION;
   const blobExists = store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?');
   const mediaRowStmt = store.db.prepare('SELECT kind, mime FROM media_blobs WHERE hash=?');
   const hashes = new Set<string>();
@@ -194,11 +207,27 @@ export function captureResourceBundle(
     }
   };
   for (const entry of file.contents) {
-    const imgs = isNativeWorkContent(entry.source)
-      ? entry.source.work.images
-      : (entry.source.package.images ?? []);
+    const imgs = contentImages(entry.source);
     for (const image of imgs) hashes.add(image.blobHash);
-    if (isNativeWorkContent(entry.source)) {
+    if (isNativePersonaContent(entry.source)) {
+      entry.source.persona.profileMd = independentTextMedia(store, entry.source.persona.profileMd);
+      addBlobUrls(entry.source.persona.profileMd);
+      if (entry.source.persona.documents?.length) {
+        entry.source.persona.documents = entry.source.persona.documents.map((doc) => {
+          const promotedText = independentTextMedia(store, doc.textMd);
+          addBlobUrls(promotedText);
+          return { ...doc, textMd: promotedText };
+        });
+      }
+    } else if (isNativeModuleContent(entry.source)) {
+      if (entry.source.module.documents.length) {
+        entry.source.module.documents = entry.source.module.documents.map((doc) => {
+          const promotedText = independentTextMedia(store, doc.textMd);
+          addBlobUrls(promotedText);
+          return { ...doc, textMd: promotedText };
+        });
+      }
+    } else if (isNativeWorkContent(entry.source)) {
       entry.source.work.premiseMd = independentTextMedia(store, entry.source.work.premiseMd);
       entry.source.work.worldMd = independentTextMedia(store, entry.source.work.worldMd);
       entry.source.work.openings = entry.source.work.openings.map((opening) => ({
@@ -448,6 +477,28 @@ function persistBundle(
           remapped.entityIdMap,
           remapped.epistemicIdMap
         );
+      }
+      store.product.content(source, undefined, true, newContentId);
+    } else if (isNativePersonaContent(entry.source)) {
+      const { id: _id, revision: _revision, ...source } = structuredClone(entry.source);
+      if (entry.modules.length > 0) {
+        source.persona.modules = entry.modules.map((modKey) => ({
+          id: ids.get(modKey)!,
+          revision: 1,
+        }));
+      } else {
+        delete source.persona.modules;
+      }
+      store.product.content(source, undefined, true, newContentId);
+    } else if (isNativeModuleContent(entry.source)) {
+      const { id: _id, revision: _revision, ...source } = structuredClone(entry.source);
+      if (entry.modules.length > 0) {
+        source.module.modules = entry.modules.map((modKey) => ({
+          id: ids.get(modKey)!,
+          revision: 1,
+        }));
+      } else {
+        delete source.module.modules;
       }
       store.product.content(source, undefined, true, newContentId);
     } else {

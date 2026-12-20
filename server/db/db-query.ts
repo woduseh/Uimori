@@ -456,8 +456,13 @@ function installViews(db: DatabaseSync, internalPrefix: string, ancestryCteName:
     CREATE TEMP VIEW ${v('agent_resources')} AS
       SELECT v.id,v.revision,json_extract(v.body,'$.kind') kind,json_extract(v.body,'$.kind') category,json_extract(v.body,'$.title') title,
         json_extract(v.body,'$.description') description,
-        CASE WHEN json_extract(v.body,'$.format')='native-work-v1'
-          THEN json_object('format','native-work-v1','work',json_extract(v.body,'$.work'))
+        CASE
+          WHEN json_extract(v.body,'$.format')='native-work-v1'
+            THEN json_object('format','native-work-v1','work',json_extract(v.body,'$.work'))
+          WHEN json_extract(v.body,'$.format')='native-persona-v1'
+            THEN json_object('format','native-persona-v1','persona',json_extract(v.body,'$.persona'))
+          WHEN json_extract(v.body,'$.format')='native-module-v1'
+            THEN json_object('format','native-module-v1','module',json_extract(v.body,'$.module'))
           ELSE json_object('card',json_extract(v.body,'$.package.nativeRisu.card'),
                            'module',json_extract(v.body,'$.package.nativeRisu.module'))
         END document

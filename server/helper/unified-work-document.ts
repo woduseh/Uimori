@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
   contentImages,
+  isNativeModuleContent,
+  isNativePersonaContent,
   isNativeWorkContent,
   type LibraryContent,
 } from '../../core/content-model.js';
+import { validateNativeModule } from '../../core/native-module.js';
+import { validateNativePersona } from '../../core/native-persona.js';
 import {
   collectProjectionImageIds,
   NARRATIVE_MAX_ENTITIES,
@@ -29,6 +33,8 @@ import {
 import type { Content } from '../../core/product.js';
 import type {
   ContentEditModel,
+  NativeModuleContentEditModel,
+  NativePersonaContentEditModel,
   NativeWorkContentEditModel,
   ResourceKind,
   ResourceModel,
@@ -84,12 +90,47 @@ const NATIVE_WORK_SHORTHAND_ROOTS = new Set([
   'extraTranslationTerms',
 ]);
 
-export function normalizeUnifiedWorkPath(path: string, isNativeWork: boolean): string {
-  if (!isNativeWork || !path.startsWith('/')) return path;
+const NATIVE_PERSONA_SHORTHAND_ROOTS = new Set([
+  'profileMd',
+  'documents',
+  'loreActivationMode',
+  'portraitImageId',
+  'images',
+  'appearanceProfiles',
+  'translationGuide',
+  'modules',
+]);
+
+const NATIVE_MODULE_SHORTHAND_ROOTS = new Set([
+  'documents',
+  'loreActivationMode',
+  'portraitImageId',
+  'images',
+  'appearanceProfiles',
+  'translationGuide',
+  'modules',
+]);
+
+export type UnifiedContentPathFormat =
+  | boolean
+  | 'native-work-v1'
+  | 'native-persona-v1'
+  | 'native-module-v1'
+  | null
+  | undefined;
+
+export function normalizeUnifiedWorkPath(path: string, format: UnifiedContentPathFormat): string {
+  if (!format || !path.startsWith('/')) return path;
   const slashIdx = path.indexOf('/', 1);
   const first = slashIdx === -1 ? path.slice(1) : path.slice(1, slashIdx);
-  if (NATIVE_WORK_SHORTHAND_ROOTS.has(first)) {
+  if ((format === true || format === 'native-work-v1') && NATIVE_WORK_SHORTHAND_ROOTS.has(first)) {
     return `/work${path}`;
+  }
+  if (format === 'native-persona-v1' && NATIVE_PERSONA_SHORTHAND_ROOTS.has(first)) {
+    return `/persona${path}`;
+  }
+  if (format === 'native-module-v1' && NATIVE_MODULE_SHORTHAND_ROOTS.has(first)) {
+    return `/module${path}`;
   }
   return path;
 }
@@ -182,6 +223,28 @@ export function keyedCollectionSpecForSegments(
       }
     }
     if (
+      parentSegments.length === 2 &&
+      (parentSegments[0] === 'persona' || parentSegments[0] === 'module')
+    ) {
+      const sub = parentSegments[1];
+      if (
+        sub === 'documents' ||
+        sub === 'images' ||
+        sub === 'appearanceProfiles' ||
+        sub === 'modules'
+      ) {
+        return { keyField: 'id', allowSlugAlias: false };
+      }
+    }
+    if (
+      parentSegments.length === 4 &&
+      (parentSegments[0] === 'persona' || parentSegments[0] === 'module') &&
+      parentSegments[1] === 'appearanceProfiles' &&
+      parentSegments[3] === 'outfits'
+    ) {
+      return { keyField: 'id', allowSlugAlias: false };
+    }
+    if (
       parentSegments.length === 3 &&
       parentSegments[0] === 'work' &&
       parentSegments[1] === 'scripts' &&
@@ -258,6 +321,16 @@ const AUTO_VIVIFY_ARRAY_PATHS: ReadonlyArray<readonly string[]> = [
   ['work', 'fonts'],
   ['work', 'audio', 'tracks'],
   ['work', 'scripts', 'modules'],
+  ['persona', 'documents'],
+  ['persona', 'images'],
+  ['persona', 'appearanceProfiles'],
+  ['persona', 'modules'],
+  ['persona', 'translationGuide', 'terms'],
+  ['module', 'documents'],
+  ['module', 'images'],
+  ['module', 'appearanceProfiles'],
+  ['module', 'modules'],
+  ['module', 'translationGuide', 'terms'],
   ['program', 'controls'],
   ['assets'],
 ];
@@ -275,6 +348,8 @@ const AUTO_VIVIFY_CONTAINER_PATHS: ReadonlyArray<readonly string[]> = [
   ['work', 'scripts'],
   ['work', 'scripts', 'aux'],
   ['work', 'policyInheritance'],
+  ['persona', 'translationGuide'],
+  ['module', 'translationGuide'],
 ];
 
 export function ensureKeyedContainerOnModel(
@@ -295,6 +370,23 @@ export function ensureKeyedContainerOnModel(
         work[sub] === undefined
       ) {
         work[sub] = [];
+      }
+    }
+  } else if (
+    parentSegments.length === 2 &&
+    (parentSegments[0] === 'persona' || parentSegments[0] === 'module')
+  ) {
+    const inner = model[parentSegments[0]!];
+    if (isPlainObject(inner)) {
+      const sub = parentSegments[1]!;
+      if (
+        (sub === 'documents' ||
+          sub === 'images' ||
+          sub === 'appearanceProfiles' ||
+          sub === 'modules') &&
+        inner[sub] === undefined
+      ) {
+        inner[sub] = [];
       }
     }
   } else if (
@@ -768,6 +860,14 @@ export function validateAndNormalizeUnifiedWorkOverlay(
     const remappedWork = remapNativeWorkEntityIds(nm.work, slugToEntityId, slugToEpistemicId);
     nm.work = validateNativeWork(remappedWork);
     nextModel = nm;
+  } else if (isNativePersonaContent(nextModel as Content)) {
+    const np = nextModel as NativePersonaContentEditModel;
+    np.persona = validateNativePersona(np.persona);
+    nextModel = np;
+  } else if (isNativeModuleContent(nextModel as Content)) {
+    const nmod = nextModel as NativeModuleContentEditModel;
+    nmod.module = validateNativeModule(nmod.module);
+    nextModel = nmod;
   }
 
   return {

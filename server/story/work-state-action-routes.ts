@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { libraryEndpoints, storyEndpoints } from '#contracts';
 import { libraryOperations, storyOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
-import { isNativeWorkContent } from '../../core/content-model.js';
+import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
 import { filterGalleryOpenings, pickRandomOpeningId } from '../../core/opening-gallery.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { defaultWorkValues, type WorkValues } from '../../core/work-fields.js';
@@ -420,7 +420,7 @@ async function executeTurnZeroOpeningSwitch(
     targetStartId = op.openingId;
   } else {
     if (!isNativeWorkContent(content)) {
-      const starts = content.package?.starts ?? [];
+      const starts = isLegacyRisuContent(content) ? (content.package?.starts ?? []) : [];
       if (starts.length === 0) throw new AppError(400, 'PACKAGE_START_NOT_FOUND');
       const pool =
         op.excludeCurrent !== false && currentStartId && starts.length > 1

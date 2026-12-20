@@ -1,4 +1,9 @@
-import { isNativeWorkContent } from '../../core/content-model.js';
+import {
+  isLegacyRisuContent,
+  isNativeModuleContent,
+  isNativePersonaContent,
+  isNativeWorkContent,
+} from '../../core/content-model.js';
 import type { NativeTransferFile } from '../../core/native-transfer.js';
 import { processImage } from '../illustration/image-processing.js';
 
@@ -34,7 +39,17 @@ export async function convertTransferImages(file: NativeTransferFile) {
         const stored = mapped.get(image.blobHash)!;
         return { ...image, blobHash: stored.hash, mime: stored.mime };
       });
-    } else if (!isNativeWorkContent(copy.source) && !isNativeWorkContent(entry.source)) {
+    } else if (isNativePersonaContent(copy.source) && isNativePersonaContent(entry.source)) {
+      copy.source.persona.images = entry.source.persona.images.map((image) => {
+        const stored = mapped.get(image.blobHash)!;
+        return { ...image, blobHash: stored.hash, mime: stored.mime };
+      });
+    } else if (isNativeModuleContent(copy.source) && isNativeModuleContent(entry.source)) {
+      copy.source.module.images = entry.source.module.images.map((image) => {
+        const stored = mapped.get(image.blobHash)!;
+        return { ...image, blobHash: stored.hash, mime: stored.mime };
+      });
+    } else if (isLegacyRisuContent(copy.source) && isLegacyRisuContent(entry.source)) {
       copy.source.package.images = (entry.source.package.images ?? []).map((image) => {
         const stored = mapped.get(image.blobHash)!;
         return { ...image, blobHash: stored.hash, mime: stored.mime };

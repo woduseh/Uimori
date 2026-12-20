@@ -16,6 +16,7 @@ import {
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import {
+  isLegacyRisuContent,
   isNativeWorkContent,
   NATIVE_WORK_FORMAT,
   type Content,
@@ -232,7 +233,7 @@ export function applyEpisodeHandover(
         ) as Content;
         cloneNarrativeGraphInTransaction(store.db, bot.id, targetBot.id);
       }
-    } else {
+    } else if (isLegacyRisuContent(bot)) {
       const nativeRisu = structuredClone(bot.package.nativeRisu);
       const updatedCard = appendHandoverLoreEntries(
         nativeRisu.card as Record<string, unknown>,
@@ -281,6 +282,8 @@ export function applyEpisodeHandover(
         ) as Content;
         cloneNarrativeGraphInTransaction(store.db, bot.id, targetBot.id);
       }
+    } else {
+      throw new HttpError(400, 'Bot content is required');
     }
 
     const nextChatTitle = chatTitle || `${targetBot.title} · 새 세션`;
@@ -525,7 +528,7 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
             )
             .all(bot.id) as { name: string }[]
         ).map((row) => String(row.name));
-      } else {
+      } else if (isLegacyRisuContent(bot)) {
         const existingBook = bot.package.nativeRisu.card.character_book as
           | { entries?: { name?: string; comment?: string }[] }
           | undefined;
@@ -533,6 +536,8 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
           .map((entry) => entry.comment || entry.name || '')
           .filter(Boolean)
           .slice(0, 300);
+      } else {
+        existingLoreTitles = [];
       }
 
       const budget = contextBudgetForModel(model);

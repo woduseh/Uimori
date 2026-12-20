@@ -11,6 +11,7 @@ import { chatOperations } from '#contracts/operations';
 import {
   defaultProfile,
   isLegacyRisuContent,
+  isNativePersonaContent,
   isNativeWorkContent,
   type ContentRef,
 } from '../../core/product.js';
@@ -151,7 +152,8 @@ export class ChatOrganizationStore {
       ...(bot && (isNativeWorkContent(bot) || bot.package)
         ? [{ id: bot.id, revision: bot.revision, role: 'bot' as const }]
         : []),
-      ...(persona && isLegacyRisuContent(persona) && persona.package
+      ...(persona &&
+      (isNativePersonaContent(persona) || (isLegacyRisuContent(persona) && persona.package))
         ? [{ id: persona.id, revision: persona.revision, role: 'persona' as const }]
         : []),
       ...moduleAttachments,

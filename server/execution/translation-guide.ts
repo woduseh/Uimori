@@ -1,4 +1,9 @@
-import { isNativeWorkContent } from '../../core/content-model.js';
+import {
+  contentExplicitTranslationGuide,
+  isLegacyRisuContent,
+  isNativeWorkContent,
+  type LibraryContent,
+} from '../../core/content-model.js';
 import { projectEntitiesToTranslationGuide } from '../../core/entity-projection.js';
 import {
   emptyTranslationGuide,
@@ -8,11 +13,21 @@ import {
   resolveContentTranslationGuide,
   validateTranslationGuide,
   type BotTranslationGuide,
+  type TranslationGuide,
   type TranslationGuideEntry,
 } from '../../core/translation-guide.js';
 import { resolvePackageModules } from '../library/package-features.js';
 import { resolveVisibleContextForChat } from '../story/narrative-context.js';
 import type { Store } from '../store.js';
+
+function readExplicitGuideForContent(content: LibraryContent): TranslationGuide {
+  const nativeGuide = contentExplicitTranslationGuide(content);
+  if (nativeGuide) return validateTranslationGuide(nativeGuide);
+  if (isLegacyRisuContent(content) && content.package?.nativeRisu) {
+    return validateTranslationGuide(readNativeTranslationGuide(content.package.nativeRisu));
+  }
+  return emptyTranslationGuide();
+}
 
 export function currentChatTranslationGuide(
   store: Store,
@@ -53,16 +68,14 @@ export function currentChatTranslationGuide(
       });
     }
     for (const attachment of resolved.attachments) {
-      const pkg = resolved.packages.find(
-        (item) => item.id === attachment.id && item.revision === attachment.revision
-      );
-      if (!pkg) continue;
+      const attachedContent = store.product.stored('content', attachment.id, attachment.revision);
+      const guide = readExplicitGuideForContent(attachedContent);
       entries.push({
         role: attachment.role,
-        id: pkg.id,
-        title: pkg.title,
-        revision: pkg.revision,
-        guide: validateTranslationGuide(readNativeTranslationGuide(pkg.nativeRisu)),
+        id: attachedContent.id,
+        title: attachedContent.title,
+        revision: attachedContent.revision,
+        guide,
       });
     }
     return mergeTranslationGuides(
@@ -76,25 +89,20 @@ export function currentChatTranslationGuide(
     : [{ id: bot.id, revision: bot.revision, role: 'bot' as const }, ...rawAttachments];
   const resolved = resolvePackageModules(store.product, roots, { latest: true });
   const entries: TranslationGuideEntry[] = resolved.attachments.flatMap((attachment) => {
-    const pkg = resolved.packages.find(
-      (item) => item.id === attachment.id && item.revision === attachment.revision
-    );
-    if (!pkg) return [];
-    const explicitContentGuide = validateTranslationGuide(
-      readNativeTranslationGuide(pkg.nativeRisu)
-    );
+    const attachedContent = store.product.stored('content', attachment.id, attachment.revision);
+    const explicitContentGuide = readExplicitGuideForContent(attachedContent);
     const guide =
       attachment.role === 'bot' &&
-      pkg.id === bot.id &&
+      attachedContent.id === bot.id &&
       hasTranslationGuideContent(projectedEntityGuide)
         ? resolveContentTranslationGuide({ projectedEntityGuide, explicitContentGuide })
         : explicitContentGuide;
     return [
       {
         role: attachment.role,
-        id: pkg.id,
-        title: pkg.title,
-        revision: pkg.revision,
+        id: attachedContent.id,
+        title: attachedContent.title,
+        revision: attachedContent.revision,
         guide,
       },
     ];

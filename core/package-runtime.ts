@@ -1,8 +1,8 @@
 import {
   invalidRisuContent,
-  assertRisuContent,
+  assertAttachmentPackage,
   validateContentAttachment,
-  type RisuContent,
+  type AttachmentPackage,
   type ContentAttachment,
 } from './risu-content.js';
 import type { Resource } from './types.js';
@@ -12,14 +12,14 @@ export type CompiledContentAttachment = {
   pinned: Resource[];
 };
 export function compileContentAttachment(
-  value: RisuContent,
+  value: AttachmentPackage,
   ref: ContentAttachment,
   context: {
     chatId: string;
     loreSelection?: ReadonlySet<string>;
   }
 ): CompiledContentAttachment {
-  assertRisuContent(value);
+  assertAttachmentPackage(value);
   const pkg = value,
     attachment = validateContentAttachment(ref);
   if (pkg.id !== attachment.id || pkg.revision !== attachment.revision)

@@ -1,4 +1,4 @@
-import type { RisuContent, ContentAttachment } from './risu-content.js';
+import type { AttachmentPackage, ContentAttachment } from './risu-content.js';
 import type { PromptHistoryMessage } from './risu-prompt.js';
 import type { ProviderPrompt } from './risu-prompt.js';
 
@@ -35,10 +35,10 @@ export const nativeRisuFieldKey = (attachment: ContentAttachment) =>
   `${attachment.id}@${attachment.revision}:${attachment.role}`;
 
 export function projectNativeRisuFields(
-  pkg: RisuContent,
+  pkg: AttachmentPackage,
   attachment: ContentAttachment,
   execution?: NativeRisuExecution
-): RisuContent {
+): AttachmentPackage {
   const fields = execution?.fields[nativeRisuFieldKey(attachment)];
   if (!pkg.nativeRisu || !fields) return pkg;
   return {

@@ -3,6 +3,8 @@ import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { isNativePromptProgram } from '../../core/creative-preset.js';
 import {
   isLegacyRisuContent,
+  isNativeModuleContent,
+  isNativePersonaContent,
   isNativeWorkContent,
   type Content,
   type PromptPreset,
@@ -215,6 +217,22 @@ export async function diagnoseCode(
         total: shown.length,
         findings: shown,
         logs,
+        nextOffset: null,
+      };
+    }
+    if (isNativePersonaContent(content) || isNativeModuleContent(content)) {
+      const inner = isNativePersonaContent(content) ? content.persona : content.module;
+      return {
+        kind: 'content' as const,
+        format: content.format,
+        id: content.id,
+        revision: content.revision,
+        title: content.title,
+        documentsCount: inner.documents?.length ?? 0,
+        imagesCount: inner.images.length,
+        counts: {},
+        total: 0,
+        findings: [],
         nextOffset: null,
       };
     }

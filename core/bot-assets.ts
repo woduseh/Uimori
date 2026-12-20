@@ -1,5 +1,5 @@
 import { botAssetsEnabled } from './chat-settings.js';
-import type { RisuContent } from './risu-content.js';
+import type { AttachmentPackage } from './risu-content.js';
 import type { Settings } from './types.js';
 
 export const BOT_ASSETS_DISABLED_CONTRACT =
@@ -80,7 +80,7 @@ function estimateGuidanceTokens(text: string): number {
 }
 
 export function detectBotAssetGuidanceTargets(
-  packages: readonly RisuContent[]
+  packages: readonly AttachmentPackage[]
 ): BotAssetGuidanceTarget[] {
   const targets: BotAssetGuidanceTarget[] = [];
   const seen = new Set<string>();

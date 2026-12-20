@@ -1,5 +1,5 @@
 import type { Content, ProfileSnapshot } from './product.js';
-import type { RisuContent } from './risu-content.js';
+import type { AttachmentPackage } from './risu-content.js';
 import {
   resolveTemplateVariableContext,
   type TemplateVariableContext,
@@ -9,7 +9,7 @@ export type PackageIdentityContext = {
   bot: { name: string };
   user: { name: string };
 } & TemplateVariableContext;
-type IdentityContent = Pick<Content, 'title'> & { package?: RisuContent };
+type IdentityContent = Pick<Content, 'title'> & { package?: AttachmentPackage };
 
 export function packageIdentityFromContents(
   bot?: IdentityContent | null,

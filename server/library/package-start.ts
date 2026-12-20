@@ -2,7 +2,7 @@ import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import { jsonPayloadHash } from '../json-hash.js';
 import { HttpError, fields, isSha256Hex, number, record, text } from '../request-validation.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
-import { isNativeWorkContent } from '../../core/content-model.js';
+import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { renderNativeOpeningTemplate } from '../../core/opening-template.js';
 import type { ChatProfile } from '../../core/product.js';
@@ -177,7 +177,9 @@ export function canChangePackageStart(
     const bot = store.product.stored('content', botAttachment.id, botAttachment.revision);
     startsCount = isNativeWorkContent(bot)
       ? bot.work.openings.length
-      : (bot.package?.starts?.length ?? 0);
+      : isLegacyRisuContent(bot)
+        ? (bot.package?.starts?.length ?? 0)
+        : 0;
   } catch {
     return false;
   }
@@ -494,7 +496,9 @@ export function createPackageStartInTransaction(
       ...(opening.visualPresetId ? { visualPresetId: opening.visualPresetId } : {}),
     };
   } else {
-    if (!content.package) throw new HttpError(400, 'PACKAGE_START_REQUIRES_PACKAGE');
+    if (!isLegacyRisuContent(content) || !content.package) {
+      throw new HttpError(400, 'PACKAGE_START_REQUIRES_PACKAGE');
+    }
     const start = validatePackageStarts(content.package.starts ?? []).find(
       (item) => item.id === command.startId
     );

@@ -6,6 +6,8 @@ import {
   type NativeCreativeProgramV1,
   type NativeTranslationProgramV1,
 } from '../../../core/native-creative-program.js';
+import type { NativeModule } from '../../../core/native-module.js';
+import type { NativePersona } from '../../../core/native-persona.js';
 import type { NativeWork } from '../../../core/native-work.js';
 import type { RisuContent } from '../../../core/risu-content.js';
 import type { RisuPrompt } from '../../../core/risu-prompt.js';
@@ -75,6 +77,13 @@ export type NativeWorkSection =
   | 'presentation'
   | 'views'
   | 'assets';
+export type NativePersonaSection = 'basic' | 'documents' | 'appearances' | 'translation' | 'assets';
+export type NativeModuleSection = 'documents' | 'basic' | 'translation' | 'appearances' | 'assets';
+export type AnyContentSection =
+  | ContentSection
+  | NativeWorkSection
+  | NativePersonaSection
+  | NativeModuleSection;
 export type PresetSection = 'blocks' | 'options' | 'variables' | 'regex';
 export type NativePresetSection =
   | 'philosophy'
@@ -407,6 +416,134 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
   },
 ];
 
+export const nativePersonaSectionRegistry: readonly StudioSectionDefinition<
+  NativePersonaSection,
+  NativePersona
+>[] = [
+  {
+    id: 'basic',
+    group: 'story',
+    labelKey: '기본 정보',
+    kinds: ['persona'],
+    defaultFor: ['persona'],
+    hasData: (persona) => filled(persona.profileMd) || Boolean(persona.portraitImageId),
+    owns: matches(/^\/(title|description)$|^\/persona\/(profileMd|portraitImageId|modules)(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'documents',
+    group: 'story',
+    labelKey: '추가 문서',
+    kinds: ['persona'],
+    defaultFor: [],
+    hasData: (persona) => Boolean(persona.documents?.length),
+    count: (persona) => persona.documents?.length ?? 0,
+    owns: matches(/^\/persona\/(documents|loreActivationMode)(\/|$)/u),
+    layout: 'list',
+  },
+  {
+    id: 'appearances',
+    group: 'presentation',
+    labelKey: '기본 인물 외형',
+    kinds: ['persona'],
+    defaultFor: ['persona'],
+    hasData: (persona) => Boolean(persona.appearanceProfiles?.length),
+    count: (persona) => persona.appearanceProfiles?.length ?? 0,
+    owns: matches(/^\/persona\/appearanceProfiles(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'translation',
+    group: 'presentation',
+    labelKey: '번역 지침',
+    kinds: ['persona'],
+    defaultFor: ['persona'],
+    hasData: (persona) =>
+      Boolean(persona.translationGuide && hasTranslationGuideContent(persona.translationGuide)),
+    owns: matches(/^\/persona\/translationGuide(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'assets',
+    group: 'presentation',
+    labelKey: '이미지',
+    kinds: ['persona'],
+    defaultFor: ['persona'],
+    hasData: (persona) => persona.images.length > 0,
+    count: (persona) => persona.images.length,
+    owns: matches(/^\/persona\/images(\/|$)/u),
+    layout: 'list',
+  },
+];
+
+export const NATIVE_MODULE_SECTION_ORDER: readonly NativeModuleSection[] = [
+  'documents',
+  'basic',
+  'translation',
+  'appearances',
+  'assets',
+];
+
+export const nativeModuleSectionRegistry: readonly StudioSectionDefinition<
+  NativeModuleSection,
+  NativeModule
+>[] = [
+  {
+    id: 'documents',
+    group: 'story',
+    labelKey: '문서',
+    kinds: ['module'],
+    defaultFor: ['module'],
+    hasData: (mod) => mod.documents.length > 0,
+    count: (mod) => mod.documents.length,
+    owns: matches(/^\/module\/(documents|loreActivationMode)(\/|$)/u),
+    layout: 'list',
+  },
+  {
+    id: 'basic',
+    group: 'story',
+    labelKey: '기본 정보',
+    kinds: ['module'],
+    defaultFor: ['module'],
+    hasData: (mod) => Boolean(mod.portraitImageId || mod.modules?.length),
+    owns: matches(/^\/(title|description)$|^\/module\/(portraitImageId|modules)(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'translation',
+    group: 'presentation',
+    labelKey: '번역 지침',
+    kinds: ['module'],
+    defaultFor: ['module'],
+    hasData: (mod) =>
+      Boolean(mod.translationGuide && hasTranslationGuideContent(mod.translationGuide)),
+    owns: matches(/^\/module\/translationGuide(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'appearances',
+    group: 'presentation',
+    labelKey: '기본 인물 외형',
+    kinds: ['module'],
+    defaultFor: [],
+    hasData: (mod) => Boolean(mod.appearanceProfiles?.length),
+    count: (mod) => mod.appearanceProfiles?.length ?? 0,
+    owns: matches(/^\/module\/appearanceProfiles(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'assets',
+    group: 'presentation',
+    labelKey: '이미지',
+    kinds: ['module'],
+    defaultFor: [],
+    hasData: (mod) => mod.images.length > 0,
+    count: (mod) => mod.images.length,
+    owns: matches(/^\/module\/images(\/|$)/u),
+    layout: 'list',
+  },
+];
+
 const presetRegex = (doc: PresetDocument) =>
   list(
     doc.program.nativeRisuPreset.preset.regex ?? doc.program.nativeRisuPreset.preset.presetRegex
@@ -710,6 +847,46 @@ export function nativeWorkSections(
     })
   );
 }
+
+export function nativePersonaSections(
+  persona: NativePersona,
+  current: NativePersonaSection,
+  ctx?: StudioSectionContext
+): StudioSection<NativePersonaSection>[] {
+  const effectiveCtx: StudioSectionContext = { ...ctx, kind: 'persona' };
+  return placeSections(
+    nativePersonaSectionRegistry,
+    persona,
+    'persona',
+    current,
+    [],
+    [],
+    effectiveCtx
+  ).map(({ id, more }) => ({
+    ...resolve(definition(nativePersonaSectionRegistry, id), persona, undefined, effectiveCtx),
+    ...(more ? { more } : {}),
+  }));
+}
+
+export function nativeModuleSections(
+  mod: NativeModule,
+  current: NativeModuleSection,
+  ctx?: StudioSectionContext
+): StudioSection<NativeModuleSection>[] {
+  const effectiveCtx: StudioSectionContext = { ...ctx, kind: 'module' };
+  return placeSections(
+    nativeModuleSectionRegistry,
+    mod,
+    'module',
+    current,
+    [],
+    NATIVE_MODULE_SECTION_ORDER,
+    effectiveCtx
+  ).map(({ id, more }) => ({
+    ...resolve(definition(nativeModuleSectionRegistry, id), mod, undefined, effectiveCtx),
+    ...(more ? { more } : {}),
+  }));
+}
 export function presetSections(program: MainWritingProgram): StudioSection<AnyPresetSection>[] {
   if (isNativeCreativeProgram(program)) {
     const doc = { program };
@@ -770,6 +947,8 @@ function changedSections<Id extends string, Doc>(
 const contentFallback = (path: string): ContentSection =>
   path.startsWith('/package/nativeRisu/') ? 'source' : 'basic';
 const nativeWorkFallback = (): NativeWorkSection => 'basic';
+const nativePersonaFallback = (): NativePersonaSection => 'basic';
+const nativeModuleFallback = (): NativeModuleSection => 'documents';
 const presetFallback = (): PresetSection => 'options';
 const nativePresetFallback = (): NativePresetSection => 'philosophy';
 const nativeTranslationPresetFallback = (): NativeTranslationPresetSection =>
@@ -789,6 +968,16 @@ export const nativeWorkChanges = (
   paths: readonly string[],
   drafts: readonly string[] = []
 ) => changedSections(nativeWorkSectionRegistry, nativeWorkFallback, shown, paths, drafts);
+export const nativePersonaChanges = (
+  shown: readonly StudioSection<NativePersonaSection>[],
+  paths: readonly string[],
+  drafts: readonly string[] = []
+) => changedSections(nativePersonaSectionRegistry, nativePersonaFallback, shown, paths, drafts);
+export const nativeModuleChanges = (
+  shown: readonly StudioSection<NativeModuleSection>[],
+  paths: readonly string[],
+  drafts: readonly string[] = []
+) => changedSections(nativeModuleSectionRegistry, nativeModuleFallback, shown, paths, drafts);
 export const presetChanges = (
   shown: readonly StudioSection<AnyPresetSection>[],
   paths: readonly string[],
@@ -834,6 +1023,10 @@ export const contentChangeSection = (shown: readonly StudioSection<ContentSectio
   sectionPlacer(contentSectionRegistry, contentFallback, shown).sectionOf;
 export const nativeWorkChangeSection = (shown: readonly StudioSection<NativeWorkSection>[]) =>
   sectionPlacer(nativeWorkSectionRegistry, nativeWorkFallback, shown).sectionOf;
+export const nativePersonaChangeSection = (shown: readonly StudioSection<NativePersonaSection>[]) =>
+  sectionPlacer(nativePersonaSectionRegistry, nativePersonaFallback, shown).sectionOf;
+export const nativeModuleChangeSection = (shown: readonly StudioSection<NativeModuleSection>[]) =>
+  sectionPlacer(nativeModuleSectionRegistry, nativeModuleFallback, shown).sectionOf;
 export const presetChangeSection = (
   shown: readonly StudioSection<AnyPresetSection>[]
 ): ((path: string) => AnyPresetSection) =>

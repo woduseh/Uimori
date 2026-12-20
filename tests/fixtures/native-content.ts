@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { RisuContent } from '../../core/risu-content.js';
-import { isLegacyRisuContent, type NativeWorkFormat } from '../../core/content-model.js';
+import { isLegacyRisuContent, type AnyNativeContent } from '../../core/content-model.js';
 import type { ContentKind } from '../../core/product.js';
 import type {
   ContentEditModel,
@@ -39,7 +39,7 @@ export function nativeContent(
 
 export function asLegacyContent<T extends { format?: unknown }>(
   content: T
-): Exclude<T, { format: NativeWorkFormat }> {
+): Exclude<T, { format: AnyNativeContent['format'] }> {
   if (!isLegacyRisuContent(content)) throw new Error('Expected LegacyRisuContent in test');
   return content;
 }
