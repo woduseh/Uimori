@@ -59,4 +59,4 @@ Risu 카드·모듈·프롬프트 프리셋의 CBS, Lua, 구조화 트리거, �
 - 봇에 붙인 모듈의 로어, 정규식, 트리거, 에셋, 배경은 실행 때 합쳐지고, 봇의 정체성은 바뀌지 않아요.
 - 모델을 부르는 Lua 함수는 그 코드가 들어 있는 카드나 모듈의 `lowLevelAccess`를 따르고, 함께 붙인 자료의 권한을 빌려 쓰지 않아요.
 - CHARX 카드 안의 내장 모듈은 카드에 직접 적힌 정규식·트리거·로어를 대신해요. 자세한 규칙은 [Risu 자료 가져오기](RISU-IMPORT.md#자주-겪는-문제와-대처-방법)에 있어요.
-- **네이티브 창작 프리셋 및 네이티브 작품과의 상호운용**: 레거시 Risu 카드·모듈을 네이티브 창작 프리셋(`NativeCreativeProgramV1`)과 함께 쓰면 순수 `triggerlua`는 Semantic IR에서 직접 실행되고 `editRequest`는 인메모리 안전 평탄화를 거치며, 이름 충돌 Risu 토글은 `risu-toggle:...` ID로 격리돼요. 네이티브 작품(`native-work-v1`)에 런타임 훅 없는 일반 Risu 페르소나를 붙이면 CBS·`?regex(...)`·채팅 변수 암묵 동기화가 비활성 유지되고, Risu 모듈(또는 훅 포함 페르소나)을 붙이면 그 모듈의 Risu 런타임이 켜지며 모듈 에셋이 `assets.search`에 통합돼요.
+- **네이티브 창작 프리셋 및 네이티브 자료와의 상호운용**: 레거시 Risu 카드·모듈을 네이티브 창작 프리셋(`NativeCreativeProgramV1`)과 함께 쓰면 순수 `triggerlua`는 Semantic IR에서 직접 실행되고 `editRequest`는 인메모리 안전 평탄화를 거치며, 이름 충돌 Risu 토글은 `risu-toggle:...` ID로 격리돼요. 네이티브 작품(`native-work-v1`)에 네이티브 페르소나(`native-persona-v1`)·네이티브 모듈(`native-module-v1`)만 연결하면 Risu CBS·Lua·채팅 변수 동기화가 실행되지 않으며, 레거시 Risu 모듈(`.risum`)이나 Risu 훅 포함 페르소나가 직접 또는 간접 모듈로 연결된 경우에만 해당 Risu 런타임이 켜지고 모듈 에셋이 `assets.search`에 통합돼요.

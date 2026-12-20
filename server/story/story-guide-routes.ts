@@ -507,7 +507,22 @@ export function storyGuideRoutes(
           let loreChars = 0;
           const loreBudget = 40_000;
           for (const pkg of profile.packages ?? []) {
-            const card = pkg.nativeRisu?.card as Record<string, unknown> | undefined;
+            if (!pkg.nativeRisu) {
+              for (const item of pkg.lore) {
+                const content = String(item.text ?? '').trim();
+                if (!content) continue;
+                const line = `${item.title || 'Lore'}: ${content}`;
+                if (loreChars + line.length + 1 > loreBudget) {
+                  if (loreLines.length === 0) loreLines.push(line.slice(0, loreBudget));
+                  break;
+                }
+                loreLines.push(line);
+                loreChars += line.length + 1;
+              }
+              if (loreChars >= loreBudget) break;
+              continue;
+            }
+            const card = pkg.nativeRisu.card as Record<string, unknown> | undefined;
             const cardEntries = (card?.character_book as { entries?: unknown[] } | undefined)
               ?.entries;
             const rawEntries = [

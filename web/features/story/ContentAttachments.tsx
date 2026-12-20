@@ -6,12 +6,14 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { useEffect, useRef, useState } from 'react';
 import {
+  contentExplicitTranslationGuide,
   isLegacyRisuContent,
+  isNativeModuleContent,
   type ChatProfile,
   type Content,
   type Library,
 } from '../../../core/product.js';
-import type { RisuContent, ContentAttachment } from '../../../core/risu-content.js';
+import type { AttachmentPackage, ContentAttachment } from '../../../core/risu-content.js';
 import {
   hasTranslationGuideContent,
   readNativeTranslationGuide,
@@ -27,7 +29,7 @@ const keyOf = (ref: ContentAttachment) => `${ref.id}@${ref.revision}:${ref.role}
 const refValue = (ref: { id: string; revision: number }) => `${ref.id}@${ref.revision}`;
 type ResolvedPackages = {
   attachments: ContentAttachment[];
-  packages: RisuContent[];
+  packages: AttachmentPackage[];
   required: ContentAttachment[];
 };
 const requestKey = (chatId: string, attachments: ContentAttachment[]) =>
@@ -162,21 +164,30 @@ export function ContentAttachments({
       automatic = required.has(scope),
       title = pkg?.title ?? '사용 중인 자료',
       fixedBot = ref.role === 'bot',
-      content: Content | undefined = pkg
-        ? {
-            id: pkg.id,
-            revision: pkg.revision,
-            kind: ref.role,
-            title: pkg.title,
-            description: pkg.description,
-            text: '',
-            loading: 'pinned',
-            relatedIds: [],
-            package: pkg,
-          }
-        : undefined,
+      libraryItem = library.contents.find((candidate) => candidate.id === ref.id),
+      content: Content | undefined =
+        libraryItem ??
+        (pkg?.nativeRisu
+          ? {
+              id: pkg.id,
+              revision: pkg.revision,
+              kind: ref.role,
+              title: pkg.title,
+              description: pkg.description,
+              text: '',
+              loading: 'pinned',
+              relatedIds: [],
+              package: { ...pkg, nativeRisu: pkg.nativeRisu },
+            }
+          : undefined),
       loreCount = `로어 ${pkg ? formatNumber(pkg.lore.length) : '…'}개`,
-      guide = pkg ? readNativeTranslationGuide(pkg.nativeRisu) : null,
+      guide = pkg?.nativeRisu
+        ? readNativeTranslationGuide(pkg.nativeRisu)
+        : libraryItem &&
+            (('persona' in libraryItem && Boolean(libraryItem.persona)) ||
+              ('module' in libraryItem && Boolean(libraryItem.module)))
+          ? contentExplicitTranslationGuide(libraryItem)
+          : null,
       hasGuide = !!guide && hasTranslationGuideContent(guide),
       guideSummary = guide
         ? guide.terms.length > 0
@@ -301,7 +312,10 @@ export function ContentAttachments({
           library={{
             ...library,
             contents: library.contents.filter(
-              (content) => (isLegacyRisuContent(content) && content.package) || content.hasPackage
+              (content) =>
+                isNativeModuleContent(content) ||
+                (isLegacyRisuContent(content) && content.package) ||
+                content.hasPackage
             ),
           }}
           role="module"

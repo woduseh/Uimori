@@ -11,11 +11,10 @@ import { assertThemeAssetsStored } from './theme-assets.js';
 import { ValidationError } from '../../core/validation-error.js';
 import type { Store } from '../store.js';
 import { isNativePromptProgram } from '../../core/creative-preset.js';
-import { isNativeWorkContent } from '../../core/content-model.js';
+import { isAnyNativeContent } from '../../core/content-model.js';
 import type {
   ContentEditModel,
   LegacyRisuContentEditModel,
-  NativeWorkContentEditModel,
   PromptEditModel,
   ResourceKind,
   ResourceModel,
@@ -276,8 +275,8 @@ export function cloneResource(store: Store, request: CloneResource) {
     }
     const model = structuredClone(editableResource(request.kind, source));
     if (request.kind === 'content') {
-      if (isNativeWorkContent(model as ContentEditModel)) {
-        (model as NativeWorkContentEditModel).title = request.title;
+      if (isAnyNativeContent(model as ContentEditModel)) {
+        (model as { title: string }).title = request.title;
       } else {
         const content = model as LegacyRisuContentEditModel;
         content.title = request.title;

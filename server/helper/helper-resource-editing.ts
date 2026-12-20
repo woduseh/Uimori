@@ -22,7 +22,12 @@ import {
   resolveControlValues,
   type PromptControl,
 } from '../../core/risu-prompt.js';
-import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
+import {
+  isLegacyRisuContent,
+  isNativeModuleContent,
+  isNativePersonaContent,
+  isNativeWorkContent,
+} from '../../core/content-model.js';
 import type { Content } from '../../core/product.js';
 import {
   exportPortableNarrativeGraph,
@@ -94,7 +99,10 @@ function isProtectedWorkBinaryAssetPath(segments: readonly string[], op: Change[
   // Binary creation/replacement/deletion and blobHash/mime integrity are managed via resource_save(asset_upload | asset_delete | image_metadata),
   // while metadata subfields (/images/<id>/description, /fonts/<id>/family, /audio/tracks/<id>/volume, /audio/guideMd, /audio/themes/*) remain directly patchable.
   if (pathEquals(segments, ['work', 'audio'])) return true;
-  const isImageCollection = pathStartsWith(segments, ['work', 'images']);
+  const isImageCollection =
+    pathStartsWith(segments, ['work', 'images']) ||
+    pathStartsWith(segments, ['persona', 'images']) ||
+    pathStartsWith(segments, ['module', 'images']);
   const isFontCollection = pathStartsWith(segments, ['work', 'fonts']);
   const isAudioTrackCollection = pathStartsWith(segments, ['work', 'audio', 'tracks']);
   if (!isImageCollection && !isFontCollection && !isAudioTrackCollection) return false;
@@ -123,6 +131,8 @@ function isProtectedPatchPath(
     if (
       pathEquals(segments, ['format']) ||
       pathEquals(segments, ['work']) ||
+      pathEquals(segments, ['persona']) ||
+      pathEquals(segments, ['module']) ||
       pathStartsWith(segments, ['package', 'images']) ||
       pathStartsWith(segments, ['package', 'nativeRisu', 'sourceHash']) ||
       pathStartsWith(segments, ['package', 'nativeRisu', 'assets']) ||
@@ -368,11 +378,28 @@ export function readHelperResource(
   const paths = args.paths;
   if (args.includeBodies !== undefined && typeof args.includeBodies !== 'boolean')
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'includeBodies must be a boolean');
+  if (paths !== undefined) {
+    if (args.path !== undefined)
+      throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'Pass path or paths, not both');
+    if (
+      !Array.isArray(paths) ||
+      !paths.length ||
+      paths.length > 64 ||
+      paths.some((path) => typeof path !== 'string' || path.length > MAX_PATH)
+    )
+      throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'paths must list 1 to 64 paths');
+  }
+  const saved = readResource(store, kind, id);
+  let model = editableResource(kind, saved);
+  const contentFormat =
+    kind === 'content' && 'format' in saved && typeof saved.format === 'string'
+      ? (saved.format as 'native-work-v1' | 'native-persona-v1' | 'native-module-v1')
+      : null;
   if (args.includeBodies) {
     const requestedPath = typeof args.path === 'string' ? args.path : null;
     const normalizedRequested =
       kind === 'content' && requestedPath
-        ? normalizeUnifiedWorkPath(requestedPath, true)
+        ? normalizeUnifiedWorkPath(requestedPath, contentFormat ?? true)
         : requestedPath;
     const requestedSegments =
       normalizedRequested !== null && normalizedRequested.startsWith('/')
@@ -394,19 +421,6 @@ export function readHelperResource(
         'includeBodies only applies to a single path read of a prompt, lore, terms, regex, trigger, or keyed work/graph list'
       );
   }
-  if (paths !== undefined) {
-    if (args.path !== undefined)
-      throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'Pass path or paths, not both');
-    if (
-      !Array.isArray(paths) ||
-      !paths.length ||
-      paths.length > 64 ||
-      paths.some((path) => typeof path !== 'string' || path.length > MAX_PATH)
-    )
-      throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'paths must list 1 to 64 paths');
-  }
-  const saved = readResource(store, kind, id);
-  let model = editableResource(kind, saved);
   if (args.version !== undefined && args.version !== 'current' && args.version !== 'previous')
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', "version must be 'current' or 'previous'");
   const previous = args.version === 'previous';
@@ -420,7 +434,15 @@ export function readHelperResource(
       );
     model = row.model;
   }
-  const isNativeWorkModel = kind === 'content' && isNativeWorkContent(model as Content);
+  const activeContentFormat =
+    kind === 'content' &&
+    'format' in model &&
+    typeof (model as { format?: unknown }).format === 'string'
+      ? ((model as { format: string }).format as
+          | 'native-work-v1'
+          | 'native-persona-v1'
+          | 'native-module-v1')
+      : null;
   const needsGraphOverlay =
     kind === 'content' &&
     !previous &&
@@ -432,7 +454,7 @@ export function readHelperResource(
   }
   const normalizeSelection = (sel: JsonObject): JsonObject => {
     if (typeof sel.path !== 'string') return sel;
-    return { ...sel, path: normalizeUnifiedWorkPath(sel.path, isNativeWorkModel) };
+    return { ...sel, path: normalizeUnifiedWorkPath(sel.path, activeContentFormat) };
   };
   const narrativeGraphSummary =
     kind === 'content' && !previous && hasNarrativeGraph(store.db, id)
@@ -567,6 +589,8 @@ export function readHelperModel(
   const path = args.path === undefined ? undefined : text(args.path, 'path', MAX_PATH, true);
   if (path === undefined) {
     const isNativeWork = kind === 'content' && isNativeWorkContent(model as Content);
+    const isNativePersona = kind === 'content' && isNativePersonaContent(model as Content);
+    const isNativeModule = kind === 'content' && isNativeModuleContent(model as Content);
     const source = kind === 'content' ? sourceFor(model as Content) : null;
     const readyPaths = isNativeWork
       ? [
@@ -595,34 +619,56 @@ export function readHelperModel(
           '/voiceSeeds',
           '/epistemics',
         ]
-      : source
+      : isNativePersona
         ? [
-            source.path,
-            source.lorePath,
-            source.regexPath,
-            source.triggerPath,
-            source.translationGuidePath,
-            source.appearanceProfilesPath,
-            '/package/images',
-            ...(hasNarrativeGraphSummary(narrativeGraphSummary)
-              ? ['/entities', '/relations', '/voiceSeeds', '/epistemics']
-              : []),
+            '/persona/profileMd',
+            '/persona/documents',
+            '/persona/loreActivationMode',
+            '/persona/appearanceProfiles',
+            '/persona/translationGuide',
+            '/persona/images',
+            '/persona/portraitImageId',
+            '/persona/modules',
           ]
-        : kind === 'prompt-preset' && isNativeCreativeProgram((model as PromptEditModel).program)
-          ? ['/program/defaultPolicy', '/program/constitution', '/program/controls', '/values']
-          : kind === 'prompt-preset' &&
-              isNativeTranslationProgram((model as PromptEditModel).program)
-            ? ['/program/constitution', '/program/direction', '/program/controls', '/values']
-            : kind === 'prompt-preset'
-              ? [
-                  PRESET_TEMPLATE_PATH,
-                  PRESET_NAME_PATH,
-                  '/program/nativeRisuPreset/preset/customPromptTemplateToggle',
-                  '/program/nativeRisuPreset/preset/templateDefaultVariables',
-                  '/program/nativeRisuPreset/preset/regex',
-                  '/values',
-                ]
-              : Object.keys(model).map((key) => joined('', key));
+        : isNativeModule
+          ? [
+              '/module/documents',
+              '/module/loreActivationMode',
+              '/module/translationGuide',
+              '/module/appearanceProfiles',
+              '/module/images',
+              '/module/portraitImageId',
+              '/module/modules',
+            ]
+          : source
+            ? [
+                source.path,
+                source.lorePath,
+                source.regexPath,
+                source.triggerPath,
+                source.translationGuidePath,
+                source.appearanceProfilesPath,
+                '/package/images',
+                ...(hasNarrativeGraphSummary(narrativeGraphSummary)
+                  ? ['/entities', '/relations', '/voiceSeeds', '/epistemics']
+                  : []),
+              ]
+            : kind === 'prompt-preset' &&
+                isNativeCreativeProgram((model as PromptEditModel).program)
+              ? ['/program/defaultPolicy', '/program/constitution', '/program/controls', '/values']
+              : kind === 'prompt-preset' &&
+                  isNativeTranslationProgram((model as PromptEditModel).program)
+                ? ['/program/constitution', '/program/direction', '/program/controls', '/values']
+                : kind === 'prompt-preset'
+                  ? [
+                      PRESET_TEMPLATE_PATH,
+                      PRESET_NAME_PATH,
+                      '/program/nativeRisuPreset/preset/customPromptTemplateToggle',
+                      '/program/nativeRisuPreset/preset/templateDefaultVariables',
+                      '/program/nativeRisuPreset/preset/regex',
+                      '/values',
+                    ]
+                  : Object.keys(model).map((key) => joined('', key));
     const regions = Object.keys(model).map((key) =>
       descriptor(joined('', key), (model as JsonObject)[key])
     );
@@ -1050,17 +1096,26 @@ export function patchHelperResource(
   const effectiveRevision = current.revision;
   const original = editableResource(kind, current);
   const isNativeWork = kind === 'content' && isNativeWorkContent(current as Content);
+  const isNativePersona = kind === 'content' && isNativePersonaContent(current as Content);
+  const isNativeModule = kind === 'content' && isNativeModuleContent(current as Content);
+  const contentFormat = isNativeWork
+    ? ('native-work-v1' as const)
+    : isNativePersona
+      ? ('native-persona-v1' as const)
+      : isNativeModule
+        ? ('native-module-v1' as const)
+        : null;
   const model = structuredClone(original) as ResourceModel;
-  if (kind === 'content' && !isNativeWork && !sourceFor(current as Content))
+  if (kind === 'content' && !contentFormat && !sourceFor(current as Content))
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'This resource has no native source');
   const rawInputChanges = rawChanges as Change[];
   const changes: Change[] = rawInputChanges.map((change) =>
     object(change) && typeof change.path === 'string' && kind === 'content'
       ? {
           ...change,
-          path: normalizeUnifiedWorkPath(change.path, isNativeWork),
+          path: normalizeUnifiedWorkPath(change.path, contentFormat),
           ...(typeof change.from === 'string'
-            ? { from: normalizeUnifiedWorkPath(change.from, isNativeWork) }
+            ? { from: normalizeUnifiedWorkPath(change.from, contentFormat) }
             : {}),
         }
       : change

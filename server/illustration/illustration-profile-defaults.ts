@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto';
-import { contentImages } from '../../core/content-model.js';
+import {
+  contentExplicitAppearanceProfiles,
+  contentImages,
+  isLegacyRisuContent,
+} from '../../core/content-model.js';
 import { projectEntitiesToIllustrationProfiles } from '../../core/entity-projection.js';
 import type { IllustrationCharacterProfile } from '../../core/illustration.js';
 import {
   inheritIllustrationProfiles,
   readIllustrationAppearanceProfiles,
+  type IllustrationAppearanceProfile,
 } from '../../core/illustration-profiles.js';
 import { resolvePackageProfile } from '../library/package-features.js';
 import { resolveVisibleContextForChat } from '../story/narrative-context.js';
@@ -23,19 +28,29 @@ export function defaultIllustrationProfiles(
       (item) => item.id === attachment.id && item.revision === attachment.revision
     );
     if (!pkg) return [];
+    let rawProfiles: IllustrationAppearanceProfile[];
     const native = pkg.nativeRisu;
-    const document = Object.keys(native.card).length ? native.card : (native.module ?? {});
+    if (native) {
+      const document = Object.keys(native.card).length ? native.card : (native.module ?? {});
+      rawProfiles = readIllustrationAppearanceProfiles(document);
+    } else {
+      const content = store.product.stored('content', attachment.id, attachment.revision);
+      rawProfiles = isLegacyRisuContent(content)
+        ? []
+        : (contentExplicitAppearanceProfiles(content) ?? []);
+    }
+    if (!rawProfiles.length) return [];
     const resolvePkgImage = (imageId?: string): string | undefined => {
       if (!imageId) return undefined;
       const resolvedId = pkg.images?.some((image) => image.id === imageId)
         ? imageId
-        : (native.assets.find(
+        : (native?.assets.find(
             (asset) =>
               asset.name === imageId && pkg.images?.some((image) => image.id === asset.imageId)
           )?.imageId ?? pkg.images?.find((image) => image.title === imageId)?.id);
       return resolvedId ? `package:${pkg.id}:${attachment.role}:${resolvedId}` : undefined;
     };
-    return readIllustrationAppearanceProfiles(document).map(
+    return rawProfiles.map(
       ({
         id,
         name,
@@ -55,7 +70,7 @@ export function defaultIllustrationProfiles(
             prompt: slot.prompt,
             ...(slot.parts ? { parts: slot.parts } : {}),
             ...(outfitRef ? { referenceRef: outfitRef } : {}),
-            ...(outfitRef && slot.referenceCrop ? { referenceCrop: slot.referenceCrop } : {}),
+            ...(outfitRef && slot.referenceCrop ? { referenceCrop } : {}),
           };
         });
         return {
@@ -85,7 +100,6 @@ export function defaultIllustrationProfiles(
     contentImages(visibleCtx.bot)
   );
   if (!entityProfiles.length) return cardProfiles;
-  // Explicit card profiles take precedence over projected entity profiles by either ID or normalized name.
   const normalizeName = (value: string) =>
     value.trim().normalize('NFKC').toLocaleLowerCase('en-US');
   const cardNames = new Set(cardProfiles.map((profile) => normalizeName(profile.name)));

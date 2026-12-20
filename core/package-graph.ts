@@ -1,13 +1,13 @@
 import {
-  validateRisuContent,
+  validateAttachmentPackage,
   validateContentAttachment,
-  type RisuContent,
+  type AttachmentPackage,
   type ContentAttachment,
 } from './risu-content.js';
 import type { ContentRef } from './product.js';
 
 export type PackageGraphReader = {
-  read(ref: ContentRef): RisuContent;
+  read(ref: ContentRef): AttachmentPackage;
   latestRevision?(id: string): number;
 };
 export class PackageGraphError extends Error {
@@ -18,9 +18,13 @@ export function resolvePackageGraph(
   reader: PackageGraphReader,
   roots: ContentAttachment[],
   options: { latest?: boolean; frozen?: ContentAttachment[] } = {}
-): { attachments: ContentAttachment[]; packages: RisuContent[]; persistOrder: ContentRef[] } {
+): {
+  attachments: ContentAttachment[];
+  packages: AttachmentPackage[];
+  persistOrder: ContentRef[];
+} {
   const attachments: ContentAttachment[] = [],
-    packages: RisuContent[] = [],
+    packages: AttachmentPackage[] = [],
     persistOrder: ContentRef[] = [],
     persisted = new Set<string>(),
     seen = new Map<string, number>(),
@@ -43,7 +47,7 @@ export function resolvePackageGraph(
     }
     if (depth > 20 || attachments.length >= 100)
       throw new PackageGraphError('Package module dependency limit');
-    const pkg = validateRisuContent(reader.read(ref));
+    const pkg = validateAttachmentPackage(reader.read(ref));
     if (pkg.id !== ref.id || pkg.revision !== ref.revision)
       throw new PackageGraphError('Package module revision conflict');
     seen.set(key, ref.revision);

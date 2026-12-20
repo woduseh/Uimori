@@ -6,6 +6,7 @@ import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { collectInlineBotAssets } from '../core/bot-asset-placement.js';
 import { matchEntityMentions, selectActiveCast } from '../core/cast-selection.js';
 import {
+  isLegacyRisuContent,
   isNativeWorkContent,
   NATIVE_WORK_FORMAT,
   type NativeWorkContent,
@@ -1387,7 +1388,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     const chat = createFixtureChat(store, '투영 테스트');
     const existing = store.product.stored('content', chat.botId);
     expect(isNativeWorkContent(existing)).toBe(false);
-    if (isNativeWorkContent(existing)) return;
+    if (!isLegacyRisuContent(existing)) return;
 
     const { id: _existingId, revision: existingRev, ...existingRest } = existing;
     store.product.content(

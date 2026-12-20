@@ -1,6 +1,6 @@
 import {
   contentAttachmentKey,
-  type RisuContent,
+  type AttachmentPackage,
   type ContentAttachment,
   type RisuLoreProjection,
 } from './risu-content.js';
@@ -29,7 +29,7 @@ export function loreSelectionKey(attachment: ContentAttachment): string {
   return contentAttachmentKey(attachment);
 }
 
-export function loreSelectionLore(pkg: RisuContent): RisuLoreProjection[] {
+export function loreSelectionLore(pkg: AttachmentPackage): RisuLoreProjection[] {
   if (pkg.loreActivation?.mode !== 'model' && pkg.loreActivation?.mode !== 'risu-keyword')
     return [];
   return pkg.lore.filter((lore) => lore.loading === 'discoverable');

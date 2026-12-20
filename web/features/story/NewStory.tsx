@@ -16,7 +16,10 @@ import {
 import type { Chat } from '../../../core/types.js';
 import {
   defaultProfile,
+  isAnyNativeContent,
   isLegacyRisuContent,
+  isNativeModuleContent,
+  isNativePersonaContent,
   isNativeWorkContent,
   type Content,
   type Library,
@@ -64,7 +67,10 @@ const selectedId = (key: string) => key.slice(0, key.lastIndexOf('@'));
 
 function hasLoadedBody(item?: Content | null): boolean {
   if (!item) return false;
-  return isNativeWorkContent(item) ? Boolean(item.work) : Boolean(item.package);
+  if (isNativeWorkContent(item)) return Boolean(item.work);
+  if (isNativePersonaContent(item)) return Boolean(item.persona);
+  if (isNativeModuleContent(item)) return Boolean(item.module);
+  return Boolean(item.package);
 }
 
 function contentStarts(item?: Content | null): { id: string; title: string }[] {
@@ -74,7 +80,7 @@ function contentStarts(item?: Content | null): { id: string; title: string }[] {
       ? visiblePickerOpenings(item.work.openings).map((o) => ({ id: o.id, title: o.title }))
       : [];
   }
-  return item.package?.starts ?? [];
+  return isLegacyRisuContent(item) ? (item.package?.starts ?? []) : [];
 }
 
 function resolveContentOpening(
@@ -94,7 +100,9 @@ function resolveContentOpening(
       text: opening.textMd,
     };
   }
-  return item.package ? resolvePackageStart(item.package, startId) : null;
+  return isLegacyRisuContent(item) && item.package
+    ? resolvePackageStart(item.package, startId)
+    : null;
 }
 
 function resolveInitialStartId(item: Content | null | undefined, configure: boolean): string {
@@ -103,6 +111,7 @@ function resolveInitialStartId(item: Content | null | undefined, configure: bool
     if (!item.work) return '';
     return resolveDefaultNativeOpeningId(item.work) ?? '';
   }
+  if (!isLegacyRisuContent(item)) return '';
   const starts = item.package?.starts ?? [];
   if (!configure && starts.length === 1) return starts[0]!.id;
   if (item.package?.nativeRisu && starts.some((entry) => entry.id === 'start-0')) return 'start-0';
@@ -316,9 +325,7 @@ export function NewStory({
       throw new UiError('채팅이 속할 봇을 선택해 주세요.');
     if (
       [selectedBot, selectedPersona, ...selectedModules].some(
-        (item) =>
-          (item?.hasPackage && !hasLoadedBody(item)) ||
-          (item && isNativeWorkContent(item) && !item.work)
+        (item) => item !== null && item !== undefined && !hasLoadedBody(item)
       )
     )
       throw new UiError('선택한 패키지 본문을 불러오지 못했어요. 자료를 다시 골라 주세요.');
@@ -368,7 +375,7 @@ export function NewStory({
           ? {
               packageAttachments: roleContents.flatMap(([role, item]) =>
                 item &&
-                (isNativeWorkContent(item) ||
+                (isAnyNativeContent(item) ||
                   (isLegacyRisuContent(item) && item.package) ||
                   item.hasPackage)
                   ? [{ id: item.id, revision: item.revision, role }]
@@ -752,7 +759,10 @@ export function NewStory({
                 library={{
                   ...library,
                   contents: contents.filter(
-                    (item) => item.hasPackage || (isLegacyRisuContent(item) && item.package)
+                    (item) =>
+                      isNativeModuleContent(item) ||
+                      item.hasPackage ||
+                      (isLegacyRisuContent(item) && item.package)
                   ),
                 }}
                 role="module"

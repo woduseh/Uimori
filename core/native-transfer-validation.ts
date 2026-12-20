@@ -1,6 +1,21 @@
 import { RISU_AGGREGATE_IMAGES_MAX } from './risu-limits.js';
-import { validateRisuContent, type RisuContent } from './risu-content.js';
-import { isNativeWorkContent, NATIVE_WORK_FORMAT } from './content-model.js';
+import {
+  validateAttachmentPackage,
+  validateLegacyRisuPackage,
+  type AttachmentPackage,
+} from './risu-content.js';
+import {
+  contentModuleRefs,
+  isLegacyRisuContent,
+  isNativeModuleContent,
+  isNativeWorkContent,
+  NATIVE_MODULE_FORMAT,
+  NATIVE_PERSONA_FORMAT,
+  NATIVE_WORK_FORMAT,
+  projectContentAttachmentPackage,
+} from './content-model.js';
+import { validateNativeModule } from './native-module.js';
+import { validateNativePersona } from './native-persona.js';
 import {
   usesNativeWorkV4Fields,
   usesNativeWorkV5Fields,
@@ -37,6 +52,7 @@ import {
   NATIVE_TRANSFER_VERSION_V5,
   NATIVE_TRANSFER_VERSION_V6,
   NATIVE_TRANSFER_VERSION_V7,
+  NATIVE_TRANSFER_VERSION_V8,
   type NativeTransferFile,
   type NativeTransferMedia,
   type NativeTransferPrepare,
@@ -98,7 +114,7 @@ function origin(value: unknown) {
 
 export type ValidatedNativeTransfer = {
   file: NativeTransferFile;
-  packages: Map<string, RisuContent>;
+  packages: Map<string, AttachmentPackage>;
   persistOrder: string[];
   entries: NativeTransferPrepare['entries'];
   modelRequirements: NativeTransferPrepare['modelRequirements'];
@@ -139,7 +155,8 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       raw.version !== NATIVE_TRANSFER_VERSION_V4 &&
       raw.version !== NATIVE_TRANSFER_VERSION_V5 &&
       raw.version !== NATIVE_TRANSFER_VERSION_V6 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V7)
+      raw.version !== NATIVE_TRANSFER_VERSION_V7 &&
+      raw.version !== NATIVE_TRANSFER_VERSION_V8)
   )
     fail('FORMAT');
   if (raw.media !== undefined && raw.version < NATIVE_TRANSFER_VERSION_V6) fail('FORMAT');
@@ -158,14 +175,12 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
     );
     identity(entry.key);
     origin(entry.origin);
-    const isNativeWork = Boolean(
-      entry.source &&
-        typeof entry.source === 'object' &&
-        !Array.isArray(entry.source) &&
-        (entry.source as Record<string, unknown>).format === NATIVE_WORK_FORMAT
-    );
+    const rawFormat =
+      entry.source && typeof entry.source === 'object' && !Array.isArray(entry.source)
+        ? (entry.source as Record<string, unknown>).format
+        : undefined;
     let contentImageIds: Set<string>;
-    if (isNativeWork) {
+    if (rawFormat === NATIVE_WORK_FORMAT) {
       if (raw.version < NATIVE_TRANSFER_VERSION_V2) fail('FORMAT');
       const source = object(entry.source, [
         'id',
@@ -202,6 +217,62 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
         fail('FORMAT');
       }
       contentImageIds = new Set(work!.images.map((img) => img.id));
+    } else if (rawFormat === NATIVE_PERSONA_FORMAT) {
+      if (raw.version < NATIVE_TRANSFER_VERSION_V8) fail('FORMAT');
+      const source = object(entry.source, [
+        'id',
+        'revision',
+        'kind',
+        'format',
+        'title',
+        'description',
+        'persona',
+      ]);
+      identity(source.id);
+      revision(source.revision);
+      if (source.kind !== 'persona' || source.format !== NATIVE_PERSONA_FORMAT) fail('CONTENT');
+      text(source.title, 200);
+      text(source.description, 4000, true);
+      const modules = list(entry.modules, 100);
+      modules.forEach(identity);
+      unique(modules);
+      let persona: ReturnType<typeof validateNativePersona> | undefined;
+      try {
+        persona = validateNativePersona(source.persona);
+      } catch {
+        fail('CONTENT');
+      }
+      if ((persona!.modules?.length ?? 0) !== modules.length) fail('MODULE_BINDINGS');
+      contentImageIds = new Set(persona!.images.map((img) => img.id));
+    } else if (rawFormat === NATIVE_MODULE_FORMAT) {
+      if (raw.version < NATIVE_TRANSFER_VERSION_V8) fail('FORMAT');
+      const source = object(entry.source, [
+        'id',
+        'revision',
+        'kind',
+        'format',
+        'title',
+        'description',
+        'module',
+      ]);
+      identity(source.id);
+      revision(source.revision);
+      if (source.kind !== 'module' || source.format !== NATIVE_MODULE_FORMAT) fail('CONTENT');
+      text(source.title, 200);
+      text(source.description, 4000, true);
+      const modules = list(entry.modules, 100);
+      modules.forEach(identity);
+      unique(modules);
+      let mod: ReturnType<typeof validateNativeModule> | undefined;
+      try {
+        mod = validateNativeModule(source.module);
+      } catch {
+        fail('CONTENT');
+      }
+      if ((mod!.modules?.length ?? 0) !== modules.length) fail('MODULE_BINDINGS');
+      contentImageIds = new Set(mod!.images.map((img) => img.id));
+    } else if (rawFormat !== undefined) {
+      fail('FORMAT');
     } else {
       const source = object(entry.source, [
         'id',
@@ -230,7 +301,7 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       const modules = list(entry.modules, 100);
       modules.forEach(identity);
       unique(modules);
-      const pkg = validateRisuContent(source.package);
+      const pkg = validateLegacyRisuPackage(source.package);
       if (
         pkg.id !== source.id ||
         pkg.revision !== source.revision ||
@@ -321,24 +392,26 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   unique(prompts.flatMap((entry) => entry.combinations.map((item: any) => item.id)));
   const contentByKey = new Map(contents.map((entry) => [entry.key as string, entry]));
   const contentById = new Map(contents.map((entry) => [entry.source.id as string, entry]));
-  const packages = new Map<string, RisuContent>();
+  const packages = new Map<string, AttachmentPackage>();
   for (const entry of contents) {
     if (isNativeWorkContent(entry.source)) continue;
+    const declaredModules = contentModuleRefs(entry.source);
     for (const [index, key] of entry.modules.entries()) {
       const dependency = contentByKey.get(key);
-      if (
-        !dependency ||
-        isNativeWorkContent(dependency.source) ||
-        !dependency.source.package ||
-        dependency.source.id !== entry.source.package.modules[index].id
-      )
+      const isValidDep =
+        Boolean(dependency) &&
+        (isNativeModuleContent(dependency.source) ||
+          (isLegacyRisuContent(dependency.source) && Boolean(dependency.source.package)));
+      if (!isValidDep || dependency!.source.id !== declaredModules[index]?.id) {
         fail('MODULE_BINDINGS');
+      }
     }
+    const basePkg = projectContentAttachmentPackage(entry.source);
     packages.set(
       entry.key,
-      validateRisuContent({
-        ...entry.source.package,
-        ...(entry.source.package.modules !== undefined
+      validateAttachmentPackage({
+        ...basePkg,
+        ...(declaredModules.length > 0
           ? {
               modules: entry.modules.map((key: string) => {
                 const source = contentByKey.get(key)!.source;
@@ -348,7 +421,10 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
           : {}),
       })
     );
-    if (entry.source.relatedIds.some((id: string) => !contentById.has(id)))
+    if (
+      isLegacyRisuContent(entry.source) &&
+      entry.source.relatedIds.some((id: string) => !contentById.has(id))
+    )
       warnings.push({
         code: 'EXTERNAL_RELATED_IDS',
         key: entry.key,

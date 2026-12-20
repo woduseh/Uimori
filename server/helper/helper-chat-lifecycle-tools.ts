@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { visiblePickerOpenings } from '../../core/opening-gallery.js';
-import { isNativeWorkContent, type Content } from '../../core/product.js';
+import { isLegacyRisuContent, isNativeWorkContent, type Content } from '../../core/product.js';
 import type { Run } from '../../core/types.js';
 import { createChat } from '../chat/chat-creation.js';
 import { assertChatIdleForDeletion, deleteChat } from '../chat/chat-deletion.js';
@@ -29,7 +29,9 @@ function persona(store: Store, value: unknown) {
 function openingId(content: Content, value: unknown) {
   const starts: readonly { id: string }[] = isNativeWorkContent(content)
     ? content.work.openings
-    : (content.package?.starts ?? []);
+    : isLegacyRisuContent(content)
+      ? (content.package?.starts ?? [])
+      : [];
   if (value === null) return null;
   if (value !== undefined) {
     const startId = text(value, 'start ID', 100);

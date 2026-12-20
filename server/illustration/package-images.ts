@@ -18,7 +18,7 @@ import type { ProductStore } from '../library/product-store.js';
 import type { Store, Source } from '../store.js';
 import { ByteBoundedCache } from '../byte-bounded-cache.js';
 import { validateTranslationArtifact } from '../execution/translation-artifacts.js';
-import type { RisuContent } from '../../core/risu-content.js';
+import type { AttachmentPackage } from '../../core/risu-content.js';
 
 export type PackageImageBlob = {
   id: string;
@@ -136,7 +136,7 @@ export function putValidatedImageBlob(
   });
   return blob;
 }
-export function assertPackageImages(product: ProductStore, pkg: RisuContent) {
+export function assertPackageImages(product: ProductStore, pkg: Pick<AttachmentPackage, 'images'>) {
   assertPackageImageReferences(product.db, pkg.images ?? []);
 }
 

@@ -8,7 +8,7 @@ import { collectInlineBotAssets } from '../core/bot-asset-placement.js';
 import { buildCodexNativeRequest } from '../core/codex-protocol.js';
 import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
 import {
-  isNativeWorkContent,
+  isLegacyRisuContent,
   NATIVE_WORK_FORMAT,
   type NativeWorkContent,
 } from '../core/content-model.js';
@@ -220,7 +220,7 @@ function seedWorld(variant: SecretVariant, options: { hybridRisu?: boolean } = {
     chatId = legacy.id;
     workId = legacy.botId;
     const existing = store.product.stored('content', workId);
-    if (!isNativeWorkContent(existing)) {
+    if (isLegacyRisuContent(existing)) {
       const { id: _id, revision, ...rest } = existing;
       store.product.content(
         {

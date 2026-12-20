@@ -16,7 +16,12 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { FastifyReply } from 'fastify';
 import type { ApplyNativeArchive } from '#contracts/operations';
-import { isNativeWorkContent } from '../../core/content-model.js';
+import {
+  contentImages,
+  isNativeModuleContent,
+  isNativePersonaContent,
+  isNativeWorkContent,
+} from '../../core/content-model.js';
 import { mapLedgerPayloadTexts } from '../../core/narrative-ledger.js';
 import { sha256Hex } from '../../core/sha256.js';
 import type { NativeTransferPrepare } from '../../core/native-transfer.js';
@@ -457,16 +462,23 @@ export async function prepareNativeArchive(
         return image ? `/api/package-image-blobs/${image.hash}` : url;
       });
     for (const entry of manifest.resources.contents) {
-      const entryImages = isNativeWorkContent(entry.source)
-        ? entry.source.work.images
-        : (entry.source.package.images ?? []);
+      const entryImages = contentImages(entry.source);
       for (const image of entryImages) {
         const blob = converted.get(image.blobHash);
         if (!blob) invalid();
         image.blobHash = blob!.hash;
         image.mime = blob!.mime;
       }
-      if (isNativeWorkContent(entry.source)) {
+      if (isNativePersonaContent(entry.source)) {
+        entry.source.persona.profileMd = rewriteResourceBlobUrl(entry.source.persona.profileMd);
+        for (const doc of entry.source.persona.documents ?? []) {
+          doc.textMd = rewriteResourceBlobUrl(doc.textMd);
+        }
+      } else if (isNativeModuleContent(entry.source)) {
+        for (const doc of entry.source.module.documents) {
+          doc.textMd = rewriteResourceBlobUrl(doc.textMd);
+        }
+      } else if (isNativeWorkContent(entry.source)) {
         entry.source.work.premiseMd = rewriteResourceBlobUrl(entry.source.work.premiseMd);
         entry.source.work.worldMd = rewriteResourceBlobUrl(entry.source.work.worldMd);
         for (const opening of entry.source.work.openings) {

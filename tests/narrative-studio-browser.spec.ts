@@ -419,6 +419,18 @@ test('NARRUI03 turn frame bar, semantic request preview, one-shot reveal consump
     cacheMode: 'explicit',
     enabled: true,
   });
+  const phemeTpl = await apiJson<{
+    title: string;
+    role: 'main';
+    program: unknown;
+    values: Record<string, unknown>;
+  }>(request, 'GET', '/api/prompt-templates/pheme');
+  const previewPreset = await apiJson<{ id: string }>(request, 'POST', '/api/prompt-presets', {
+    title: `Preview Semantic Preset ${Date.now()}`,
+    role: 'main',
+    program: phemeTpl.program,
+    values: phemeTpl.values,
+  });
   const setChatMainRoute = async (modelId: string | null) => {
     const profile = await apiJson<{ revision: number }>(
       request,
@@ -427,7 +439,7 @@ test('NARRUI03 turn frame bar, semantic request preview, one-shot reveal consump
     );
     await apiJson(request, 'PUT', `/api/chats/${chat.id}/profile`, {
       expectedRevision: profile.revision,
-      pinned: modelId ? { mainModel: { id: modelId } } : {},
+      pinned: modelId ? { mainModel: { id: modelId }, mainPromptPresetId: previewPreset.id } : {},
     });
   };
 
@@ -1436,4 +1448,57 @@ test('NARRUI09 studio native visuals editor: prose/stage/figure live preview, as
     studio.getByTestId('opening-visual-preset-section').getByLabel('시각 프리셋', { exact: true })
   ).toHaveValue('opening-rain-stage');
   await expect(studio.getByTestId('opening-visual-preset-preview')).toBeVisible();
+});
+
+test('NARRUI10 creating and editing native persona and native module in Studio saves Risu-free formats', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  await page.getByRole('button', { name: '서재', exact: true }).click();
+  const library = page.getByTestId('library-panel');
+  await expect(library).toBeVisible();
+
+  // 1. Create a Native Persona in Studio
+  const personaTitle = `네이티브 페르소나 테스트 ${Date.now()}`;
+  await library.getByRole('tab', { name: '페르소나', exact: true }).click();
+  await library.getByRole('button', { name: '새 페르소나', exact: true }).click();
+
+  const studio = page.locator('.library-content-editor');
+  await expect(studio.getByTestId('native-persona-editor')).toBeVisible();
+  await studio.getByLabel('페르소나 이름', { exact: true }).fill(personaTitle);
+  await studio.getByLabel('한 줄 소개', { exact: true }).fill('스튜디오 네이티브 페르소나 소개');
+  await studio
+    .getByLabel('페르소나 프로필', { exact: true })
+    .fill('도쿄에 거주하는 차분한 공학도 페르소나.');
+  await studio.getByRole('button', { name: '자료 등록', exact: true }).click();
+  await expect(studio.getByRole('button', { name: '변경사항 저장', exact: true })).toBeDisabled();
+
+  // 2. Create a Native Module in Studio
+  await studio.getByRole('button', { name: '서재 목록', exact: true }).click();
+  const moduleTitle = `네이티브 모듈 테스트 ${Date.now()}`;
+  await library.getByRole('tab', { name: '모듈', exact: true }).click();
+  await library.getByRole('button', { name: '새 모듈', exact: true }).click();
+
+  await expect(studio.getByTestId('native-module-editor')).toBeVisible();
+  await studio.getByLabel('모듈 이름', { exact: true }).fill(moduleTitle);
+  await studio.getByLabel('모듈 소개', { exact: true }).fill('스튜디오 네이티브 모듈 소개');
+  await selectEditorSection(studio, '문서');
+  await studio.getByTestId('native-content-document-add-empty').click();
+  await studio.getByLabel('문서 제목', { exact: true }).fill('공통 세계관 규칙');
+  await studio
+    .getByLabel('문서 본문', { exact: true })
+    .fill('모든 장면은 3인칭 과거형으로 서술한다.');
+  await studio.getByRole('button', { name: '자료 등록', exact: true }).click();
+  await expect(studio.getByRole('button', { name: '변경사항 저장', exact: true })).toBeDisabled();
+
+  // Verify stored JSON formats directly via API
+  const snapshot = await apiJson<{
+    contents: { id: string; title: string; kind: string; format?: string }[];
+  }>(request, 'GET', '/api/library');
+  const savedPersona = snapshot.contents.find((item) => item.title === personaTitle);
+  const savedModule = snapshot.contents.find((item) => item.title === moduleTitle);
+  expect(savedPersona?.format).toBe('native-persona-v1');
+  expect(savedModule?.format).toBe('native-module-v1');
 });

@@ -5,7 +5,7 @@ import {
   visibleStoryHistory,
 } from '../../core/narrative-visibility.js';
 import { isSafeRegex } from '../../core/safe-regex.js';
-import type { RisuContent, ContentAttachment } from '../../core/risu-content.js';
+import type { AttachmentPackage, ContentAttachment } from '../../core/risu-content.js';
 import { validateLoreContextPolicy, retainsLoreBody } from '../../core/lore-context.js';
 import { countTextTokens, textTokenExcerpt } from '../../core/text-tokens.js';
 import {
@@ -39,7 +39,7 @@ import { nativeRisuReadableLore } from '../risu/risu-native-lore.js';
 export type LoreSelectionTarget = {
   snapshot: RunSnapshot;
   attachment: ContentAttachment;
-  package: RisuContent;
+  package: AttachmentPackage;
 };
 const selectedLoreTokens = (entry: Candidate) =>
   entry.parts.reduce((sum, part) => sum + countTextTokens(part.text), 0);

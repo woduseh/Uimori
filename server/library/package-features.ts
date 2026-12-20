@@ -5,10 +5,19 @@ import { registerEndpoint } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
 import {
   validateContentAttachment,
-  type RisuContent,
+  type AttachmentPackage,
   type ContentAttachment,
+  type RisuContent,
 } from '../../core/risu-content.js';
-import { isNativeWorkContent, type NativeWorkContent } from '../../core/content-model.js';
+import {
+  isLegacyRisuContent,
+  isNativeModuleContent,
+  isNativeWorkContent,
+  projectContentAttachmentPackage,
+  type NativeWorkContent,
+} from '../../core/content-model.js';
+import type { PackageModuleRef } from '../../core/package-features.js';
+import type { PackageImage } from '../../core/package-images.js';
 import type { ChatProfile, ProfileSnapshot } from '../../core/product.js';
 import type { ProductStore } from './product-store.js';
 import type { Store } from '../store.js';
@@ -19,9 +28,9 @@ export function resolvePackageModules(
   product: ProductStore,
   roots: ContentAttachment[],
   options: { latest?: boolean; frozen?: ContentAttachment[] } = {}
-): { attachments: ContentAttachment[]; packages: RisuContent[] } {
+): { attachments: ContentAttachment[]; packages: AttachmentPackage[] } {
   const nativeAttachments: ContentAttachment[] = [];
-  const risuRoots: ContentAttachment[] = [];
+  const graphRoots: ContentAttachment[] = [];
   for (const root of roots) {
     if (root.role === 'bot') {
       const content = product.stored(
@@ -34,7 +43,7 @@ export function resolvePackageModules(
         continue;
       }
     }
-    risuRoots.push(root);
+    graphRoots.push(root);
   }
   const { attachments, packages } = resolvePackageGraph(
     {
@@ -47,30 +56,45 @@ export function resolvePackageModules(
       },
       read: (ref) => {
         const content = product.stored('content', ref.id, ref.revision);
-        if (isNativeWorkContent(content) || !content.package)
+        if (isNativeWorkContent(content) || (isLegacyRisuContent(content) && !content.package)) {
           throw new HttpError(400, 'Required module is not a package');
-        return content.package;
+        }
+        return projectContentAttachmentPackage(content);
       },
     },
-    risuRoots,
+    graphRoots,
     options
   );
   return { attachments: [...nativeAttachments, ...attachments], packages };
 }
-export function assertPackageReferences(
+
+export function assertContentModuleReferences(
   product: ProductStore,
-  pkg: RisuContent,
+  images: readonly PackageImage[] | undefined,
+  modules: readonly PackageModuleRef[] | undefined,
   keptModuleIds?: ReadonlySet<string>
 ) {
-  assertPackageImages(product, pkg);
-  for (const module of pkg.modules ?? []) {
+  assertPackageImages(product, { images: images ? [...images] : [] });
+  for (const module of modules ?? []) {
     const dep = keptModuleIds?.has(module.id)
       ? product.stored('content', module.id)
       : product.available('content', module.id);
-    if (isNativeWorkContent(dep) || !dep.package)
+    const validModule =
+      isNativeModuleContent(dep) || (isLegacyRisuContent(dep) && Boolean(dep.package));
+    if (!validModule) {
       throw new HttpError(400, 'Required module is not a package');
+    }
   }
 }
+
+export function assertPackageReferences(
+  product: ProductStore,
+  pkg: AttachmentPackage | RisuContent,
+  keptModuleIds?: ReadonlySet<string>
+) {
+  assertContentModuleReferences(product, pkg.images, pkg.modules, keptModuleIds);
+}
+
 export function resolvePackageProfile(
   product: ProductStore,
   profile: ChatProfile
@@ -78,7 +102,7 @@ export function resolvePackageProfile(
   if (profile.packageAttachments === undefined) return {};
   let nativeWork: NativeWorkContent | undefined;
   let nativeAttachment: ContentAttachment | undefined;
-  const risuRoots: ContentAttachment[] = [];
+  const graphRoots: ContentAttachment[] = [];
   for (const ref of profile.packageAttachments) {
     if (ref.role === 'bot') {
       const content = product.stored('content', ref.id);
@@ -88,9 +112,9 @@ export function resolvePackageProfile(
         continue;
       }
     }
-    risuRoots.push(ref);
+    graphRoots.push(ref);
   }
-  const resolved = resolvePackageModules(product, risuRoots, {
+  const resolved = resolvePackageModules(product, graphRoots, {
     latest: true,
   });
   return {
@@ -99,6 +123,7 @@ export function resolvePackageProfile(
     ...(nativeWork ? { nativeWork } : {}),
   };
 }
+
 export function packageFeatureRoutes(app: FastifyInstance, store: Store) {
   registerEndpoint(
     app,
@@ -107,7 +132,7 @@ export function packageFeatureRoutes(app: FastifyInstance, store: Store) {
     ({ attachments }) => {
       const roots = attachments.map(validateContentAttachment);
       const nativeAttachments: ContentAttachment[] = [];
-      const risuRoots: ContentAttachment[] = [];
+      const graphRoots: ContentAttachment[] = [];
       for (const root of roots) {
         if (root.role === 'bot') {
           const content = store.product.stored('content', root.id);
@@ -116,9 +141,9 @@ export function packageFeatureRoutes(app: FastifyInstance, store: Store) {
             continue;
           }
         }
-        risuRoots.push(root);
+        graphRoots.push(root);
       }
-      const resolved = resolvePackageModules(store.product, risuRoots, { latest: true });
+      const resolved = resolvePackageModules(store.product, graphRoots, { latest: true });
       const allAttachments = [...nativeAttachments, ...resolved.attachments];
       return {
         attachments: allAttachments,

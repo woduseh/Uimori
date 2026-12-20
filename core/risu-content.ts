@@ -38,6 +38,10 @@ export type RisuContent = {
   loreActivation?: { mode: 'discoverable' | 'model' | 'risu-keyword' };
   nativeRisu: RisuContentSource;
 };
+export type AttachmentPackage = Omit<RisuContent, 'nativeRisu'> & {
+  nativeRisu?: RisuContentSource;
+};
+export type LegacyRisuPackage = RisuContent;
 export const invalidRisuContent = (reason: string, itemId?: string) =>
   new ValidationError(400, 'RISU_CONTENT_INVALID', `${reason}${itemId ? ` (${itemId})` : ''}`);
 const fail = (reason: string, id?: string): never => {
@@ -79,7 +83,7 @@ export function validateContentAttachment(value: unknown): ContentAttachment {
   return structuredClone(a) as ContentAttachment;
 }
 
-export function assertRisuContent(value: unknown): asserts value is RisuContent {
+export function assertAttachmentPackage(value: unknown): asserts value is AttachmentPackage {
   const p = object(value, [
     'version',
     'id',
@@ -179,7 +183,7 @@ export function assertRisuContent(value: unknown): asserts value is RisuContent 
     if (l.relatedIds?.some((ref) => !loreIds.includes(ref))) fail('PACKAGE_LORE_REFERENCE', l.id);
   }
   try {
-    {
+    if (p.nativeRisu !== undefined) {
       assertRisuContentSource(p.nativeRisu);
       const native = p.nativeRisu;
       const imageIds = new Set((p.images as PackageImage[] | undefined)?.map((image) => image.id));
@@ -209,7 +213,22 @@ export function assertRisuContent(value: unknown): asserts value is RisuContent 
   }
 }
 
+export function validateAttachmentPackage(value: unknown): AttachmentPackage {
+  assertAttachmentPackage(value);
+  return structuredClone(value);
+}
+
+export function assertRisuContent(value: unknown): asserts value is RisuContent {
+  assertAttachmentPackage(value);
+  if (!value.nativeRisu) assertRisuContentSource(value.nativeRisu);
+}
+
 export function validateRisuContent(value: unknown): RisuContent {
   assertRisuContent(value);
   return structuredClone(value);
 }
+
+export function assertLegacyRisuPackage(value: unknown): asserts value is RisuContent {
+  assertRisuContent(value);
+}
+export const validateLegacyRisuPackage = validateRisuContent;

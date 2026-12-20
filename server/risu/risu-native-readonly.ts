@@ -31,7 +31,10 @@ export function supportedNativeRisuSnapshot(snapshot: RunSnapshot): RunSnapshot 
         (ref) => ref.id === pkg.id && ref.revision === pkg.revision
       )?.role;
       return pkg.nativeRisu
-        ? projectNativeRisuPackage(pkg, role ?? (pkg.identity ? 'bot' : 'module')).pkg
+        ? projectNativeRisuPackage(
+            pkg as import('../../core/risu-content.js').RisuContent,
+            role ?? (pkg.identity ? 'bot' : 'module')
+          ).pkg
         : pkg;
     });
   for (const preset of Object.values(input.profile?.promptPresets ?? {}))

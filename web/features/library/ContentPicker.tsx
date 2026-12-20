@@ -3,7 +3,12 @@ import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { CheckIcon, DropdownIcon, SearchIcon } from '../../ui/ui-icons.js';
 import type { ContentRole } from '../../../core/risu-content.js';
 import { libraryCategory, libraryFolderOf } from '../../../core/library-organization.js';
-import { isLegacyRisuContent, type Content, type Library } from '../../../core/product.js';
+import {
+  isAnyNativeContent,
+  isLegacyRisuContent,
+  type Content,
+  type Library,
+} from '../../../core/product.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { Dialog } from '../../ui/Dialog.js';
 import './content-picker.css';
@@ -65,6 +70,7 @@ export function ContentPicker({
     if (
       !(
         content.hasPackage ||
+        isAnyNativeContent(content) ||
         (isLegacyRisuContent(content) && content.package) ||
         content.kind === role
       ) ||

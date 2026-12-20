@@ -3,9 +3,12 @@ import type { RisuContent } from '../../core/risu-content.js';
 import {
   NATIVE_TRANSFER_FORMAT,
   NATIVE_TRANSFER_VERSION,
+  NATIVE_TRANSFER_VERSION_V8,
+  type NativeTransferContent,
   type NativeTransferFile,
 } from '../../core/native-transfer.js';
 import type { RisuImportPreview } from '../../core/risu-import.js';
+import { tryConvertLegacyPackageToNativeContent } from '../library/legacy-content-migration.js';
 import { inspectBundle } from '../library/resource-bundle.js';
 import {
   validatePreparedNativeTransfer,
@@ -50,24 +53,40 @@ export function buildRisuTransfer({
   prepared?: boolean;
 }): { file: PreparedNativeTransferFile; preview: RisuImportPreview } {
   const { kind } = input;
+  const convertedPersona =
+    kind === 'persona'
+      ? tryConvertLegacyPackageToNativeContent({
+          kind: 'persona',
+          title,
+          description: pkg.description,
+          pkg,
+        })
+      : null;
+  const source: NativeTransferContent['source'] = convertedPersona
+    ? {
+        id: pkg.id,
+        revision: 1,
+        ...convertedPersona,
+      }
+    : {
+        id: pkg.id,
+        revision: 1,
+        kind,
+        title,
+        description: pkg.description,
+        text: pkg.body!,
+        loading: 'pinned',
+        relatedIds: [],
+        package: pkg,
+      };
   const file: PreparedNativeTransferFile = {
     format: NATIVE_TRANSFER_FORMAT,
-    version: NATIVE_TRANSFER_VERSION,
+    version: convertedPersona ? NATIVE_TRANSFER_VERSION_V8 : NATIVE_TRANSFER_VERSION,
     roots: [{ kind: 'content', key: kind }],
     contents: [
       {
         key: kind,
-        source: {
-          id: pkg.id,
-          revision: 1,
-          kind,
-          title,
-          description: pkg.description,
-          text: pkg.body!,
-          loading: 'pinned',
-          relatedIds: [],
-          package: pkg,
-        },
+        source,
         modules: [],
       },
     ],

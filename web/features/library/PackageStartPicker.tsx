@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ListRestart } from 'lucide-react';
-import { isNativeWorkContent, type Content } from '../../../core/product.js';
+import { isLegacyRisuContent, isNativeWorkContent, type Content } from '../../../core/product.js';
 import type { PackageStartRef } from '../../../core/package-start.js';
 import type { Source } from '../../../core/types.js';
 import { callEndpoint, definiteRejection } from '../../lib/api.js';
@@ -95,7 +95,9 @@ export function PackageStartPicker({
           mode: 'authored' as const,
           text: opening.textMd,
         }))
-      : (content.package?.starts ?? []);
+      : isLegacyRisuContent(content)
+        ? (content.package?.starts ?? [])
+        : [];
   async function apply() {
     if (disabled) return;
     await applyAction.run(

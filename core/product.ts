@@ -53,14 +53,28 @@ export type ModelGeneration = {
 };
 export {
   NATIVE_WORK_FORMAT,
+  NATIVE_PERSONA_FORMAT,
+  NATIVE_MODULE_FORMAT,
   type NativeWorkFormat,
+  type NativePersonaFormat,
+  type NativeModuleFormat,
   type LegacyRisuContent,
   type NativeWorkContent,
+  type NativePersonaContent,
+  type NativeModuleContent,
+  type AnyNativeContent,
   type LibraryContent,
   isNativeWorkContent,
+  isNativePersonaContent,
+  isNativeModuleContent,
+  isAnyNativeContent,
   isLegacyRisuContent,
   contentImages,
   contentPortraitImageId,
+  contentModuleRefs,
+  contentExplicitTranslationGuide,
+  contentExplicitAppearanceProfiles,
+  projectContentAttachmentPackage,
 } from './content-model.js';
 export type ContentKind = 'bot' | 'persona' | 'module';
 export type ContentRef = { id: string; revision: number };
@@ -235,7 +249,7 @@ export type ProfileSnapshot = ChatProfile & {
   promptControls?: Record<string, import('./risu-prompt.js').ChatPromptControls>;
   promptWorkspaceRevision?: number;
   promptOptionOwner?: string;
-  packages?: import('./risu-content.js').RisuContent[];
+  packages?: import('./risu-content.js').AttachmentPackage[];
   nativeWork?: import('./content-model.js').NativeWorkContent;
   models: Partial<Record<TaskRole, ModelSnapshot>>;
   promptPresets?: Partial<Record<PromptRole, PromptPreset>>;

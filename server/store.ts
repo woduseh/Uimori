@@ -35,6 +35,7 @@ import type { SynchronousResult } from './db/synchronous-transaction.js';
 import { JobStore } from './execution/job-store.js';
 import { type RunCommand, RunStore } from './execution/run-store.js';
 import { recoverIllustrations } from './illustration/illustrations.js';
+import { migrateLegacyNativeContents } from './library/legacy-content-migration.js';
 import { migrateLegacyNativePresets } from './library/legacy-preset-migration.js';
 import { LibraryOrganizationStore } from './library/library-organization.js';
 import { ProductStore } from './library/product-store.js';
@@ -153,6 +154,7 @@ export class Store {
       this.db.prepare("DELETE FROM app_metadata WHERE key LIKE 'translation-progress:%'").run();
       initializePromptWorkspaceReferences(this);
       migrateLegacyNativePresets(this);
+      migrateLegacyNativeContents(this);
       initializeActivityFeed(this);
       initMaintenance(this);
       this.initSnapshotEpoch();

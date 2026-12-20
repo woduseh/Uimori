@@ -9,7 +9,7 @@ import {
 } from '../../core/product.js';
 import type { PackageImage } from '../../core/package-images.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../core/illustration-presets.js';
-import type { RisuContent } from '../../core/risu-content.js';
+import type { AttachmentPackage } from '../../core/risu-content.js';
 import {
   illustrationPresetPreferences,
   readIllustrationPreset,
@@ -95,7 +95,7 @@ export function listHelperImages(store: Store, value: unknown) {
   };
 }
 
-function referenceMetadata(asset: Asset, packages: RisuContent[]) {
+function referenceMetadata(asset: Asset, packages: AttachmentPackage[]) {
   const owner = asset.packageOwner;
   const pkg =
     owner && packages.find((item) => item.id === owner.id && item.revision === owner.revision);

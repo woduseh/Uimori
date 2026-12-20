@@ -164,6 +164,26 @@ export function illustrationProfileExtractorRoutes(
           (item) => item.id === attachment.id && item.revision === attachment.revision
         );
         if (!pkg) return [];
+        if (!pkg.nativeRisu) {
+          const description = takeChars(String(pkg.body ?? pkg.description ?? ''), 40_000);
+          const loreLines: string[] = [];
+          for (const lore of pkg.lore) {
+            if (remainingChars <= 0) break;
+            const content = lore.text.trim();
+            if (!content) continue;
+            const sliced = takeChars(`${lore.title}: ${content}`, 4_000);
+            if (sliced) loreLines.push(sliced);
+          }
+          return [
+            {
+              role: attachment.role,
+              title: pkg.title,
+              description,
+              personality: '',
+              loreSnippet: loreLines.join('\n'),
+            },
+          ];
+        }
         const card = pkg.nativeRisu.card as Record<string, unknown>;
         const entries = Array.isArray(
           (card.character_book as { entries?: unknown[] } | undefined)?.entries

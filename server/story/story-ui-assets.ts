@@ -29,15 +29,8 @@ import { packageImages } from '../../core/package-images.js';
 import { sha256Hex } from '../../core/sha256.js';
 import type { ChatProfile } from '../../core/product.js';
 import { filterReadingImageAliases, isSafeReadingImageUrl } from '../../core/reading-markdown.js';
-import {
-  nativeRisuBackground,
-  nativeRisuModuleBackground,
-  nativeRisuRegex,
-  nativeRisuSources,
-  nativeRisuTriggers,
-  type RisuContentSource,
-} from '../../core/risu-native.js';
 import type { Chat, RunSnapshot } from '../../core/types.js';
+import { resolvePackageProfile } from '../library/package-features.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { createNativeRisuCbs } from '../risu/risu-native-cbs.js';
 import {
@@ -52,34 +45,10 @@ import { compileStoryUiBlocks } from './story-ui.js';
 
 export { indexRisuAssetUrls };
 
-function hasLegacyRisuRuntimeHooks(native: RisuContentSource): boolean {
-  if (native.module) return true;
-  if (nativeRisuRegex(native).length > 0) return true;
-  if (nativeRisuTriggers(native).length > 0) return true;
-  if (nativeRisuBackground(native).trim().length > 0) return true;
-  if (nativeRisuModuleBackground(native).trim().length > 0) return true;
-  const sources = nativeRisuSources(native);
-  if (sources.lowLevelAccess) return true;
-  if (sources.defaultVariables.text.trim().length > 0) return true;
-  if (sources.toggles.text.trim().length > 0) return true;
-  return false;
-}
-
-function isLegacyRisuRuntimeAttachment(
-  role: 'bot' | 'persona' | 'module',
-  native: RisuContentSource | undefined
-): boolean {
-  if (!native) return false;
-  if (role === 'persona') return hasLegacyRisuRuntimeHooks(native);
-  return true;
-}
-
 export function isNativeWorkOnlySnapshot(snapshot: RunSnapshot): boolean {
   return (
     Boolean(snapshot.profile?.nativeWork || snapshot.narrative?.isNativeWork) &&
-    !nativeRisuPackages(snapshot).some(({ attachment, native }) =>
-      isLegacyRisuRuntimeAttachment(attachment.role, native)
-    )
+    nativeRisuPackages(snapshot).length === 0
   );
 }
 
@@ -111,17 +80,21 @@ export function resolveChatNativeWorkState(
     nativeWork = tryLoadNativeWork(botAttachment?.id);
   }
   let hasLegacyRisuAttachment = false;
-  for (const attachment of resolvedProfile.packageAttachments ?? []) {
+  if (nativeWork && resolvedProfile.packageAttachments?.length) {
     try {
-      const content = store.product.stored('content', attachment.id);
-      if (
-        isLegacyRisuContent(content) &&
-        isLegacyRisuRuntimeAttachment(attachment.role, content.package?.nativeRisu)
-      ) {
-        hasLegacyRisuAttachment = true;
-        break;
+      const resolved = resolvePackageProfile(store.product, resolvedProfile);
+      hasLegacyRisuAttachment = Boolean(resolved.packages?.some((pkg) => Boolean(pkg.nativeRisu)));
+    } catch {
+      for (const attachment of resolvedProfile.packageAttachments) {
+        try {
+          const content = store.product.stored('content', attachment.id);
+          if (isLegacyRisuContent(content)) {
+            hasLegacyRisuAttachment = true;
+            break;
+          }
+        } catch {}
       }
-    } catch {}
+    }
   }
   return {
     nativeWork,
