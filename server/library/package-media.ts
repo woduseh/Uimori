@@ -16,7 +16,6 @@ import {
 } from '../../core/package-media.js';
 import { AppError } from '../app-errors.js';
 import { readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
-import { queueImageCleanup } from '../db/unused-data.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { HttpError, fields, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -231,8 +230,6 @@ export function storeMediaBlob(db: DatabaseSync, media: StoredPackageMedia): voi
     media.bytes.length,
     new Date().toISOString()
   );
-  // Register as cleanup candidate so abandoned uploads never attached to a saved work are swept on GC.
-  queueImageCleanup(db, [media.hash]);
 }
 
 export function readMediaBlob(db: DatabaseSync, hash: string): StoredPackageMedia {

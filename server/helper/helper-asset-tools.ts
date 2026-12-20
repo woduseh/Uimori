@@ -1150,7 +1150,6 @@ export function commitHelperAssetUpload(store: Store, prepared: PreparedHelperAs
           bytes: processed.bytes,
           ...(processed.generationMeta ? { generationMeta: processed.generationMeta } : {}),
         });
-        queueImageCleanup(store.db, [processed.hash]);
       });
       prepared.consumeStagedUpload?.();
       return {
@@ -1492,7 +1491,6 @@ export function commitHelperAssetUploadBatch(store: Store, batch: PreparedHelper
           ...(processed.generationMeta ? { generationMeta: processed.generationMeta } : {}),
         });
         if (!contentId) {
-          queueImageCleanup(store.db, [processed.hash]);
           finalizers.push(() => ({
             assetKind: 'work-image' as const,
             hash: processed.hash,

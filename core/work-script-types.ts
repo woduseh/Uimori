@@ -184,7 +184,7 @@ export type WorkScriptAuxResponse =
 
 export type WorkScriptEvalHost = {
   rollDie?: (sides: number) => number;
-  askAux?: (request: WorkScriptAuxRequest) => Promise<WorkScriptAuxResponse>;
+  askAux?: (request: WorkScriptAuxRequest, signal?: AbortSignal) => Promise<WorkScriptAuxResponse>;
 };
 
 export type WorkScriptEvalRequest = {

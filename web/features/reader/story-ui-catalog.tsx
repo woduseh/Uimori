@@ -235,6 +235,31 @@ function StoryUiCanvas({ node, canvasIndex }: { node: StoryUiCanvasNode; canvasI
   const rootRef = useRef<HTMLDivElement | null>(null);
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
+  const imageResolutionKey = useMemo(() => {
+    const disabled = ctx.imagePolicy?.disableBotAssets ? '1' : '0';
+    const allowed = ctx.imagePolicy?.allowedUrls
+      ? [...ctx.imagePolicy.allowedUrls].sort().join('\n')
+      : '*';
+    const aliases = ctx.imageUrls
+      ? Object.entries(ctx.imageUrls)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v]) => `${k}=${v}`)
+          .join('\n')
+      : '';
+    return `${disabled}|${allowed}|${aliases}`;
+  }, [ctx.imagePolicy, ctx.imageUrls]);
+  const latestImageConfigRef = useRef({
+    imageUrls: ctx.imageUrls,
+    imagePolicy: ctx.imagePolicy,
+  });
+  latestImageConfigRef.current = {
+    imageUrls: ctx.imageUrls,
+    imagePolicy: ctx.imagePolicy,
+  };
+  const stableImageConfig = useMemo(() => {
+    void imageResolutionKey;
+    return latestImageConfigRef.current;
+  }, [imageResolutionKey]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -261,8 +286,9 @@ function StoryUiCanvas({ node, canvasIndex }: { node: StoryUiCanvasNode; canvasI
     if (!root) return;
 
     mountSanitizedShadowFragment(root, node.html, {
-      disableBotAssets: ctx.imagePolicy?.disableBotAssets,
-      resolveImageUrl: (raw) => resolveStoryUiImageUrl(raw, ctx.imageUrls, ctx.imagePolicy),
+      disableBotAssets: stableImageConfig.imagePolicy?.disableBotAssets,
+      resolveImageUrl: (raw) =>
+        resolveStoryUiImageUrl(raw, stableImageConfig.imageUrls, stableImageConfig.imagePolicy),
     });
 
     // Assign stable deterministic action IDs matching `scanCanvasDeclaredActions`
@@ -418,7 +444,7 @@ function StoryUiCanvas({ node, canvasIndex }: { node: StoryUiCanvasNode; canvasI
       root.removeEventListener('click', handleClick);
       root.removeEventListener('submit', handleSubmit);
     };
-  }, [node.html, canvasIndex, ctx.imageUrls, ctx.imagePolicy]);
+  }, [node.html, canvasIndex, stableImageConfig]);
 
   const title = node.attrs.title?.trim();
   const subtitle = node.attrs.subtitle?.trim();

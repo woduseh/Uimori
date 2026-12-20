@@ -8,6 +8,7 @@ import type {
   WorkScriptWorkerResponse,
 } from './work-script-worker.js';
 
+const WORKER_INIT_TIMEOUT_MS = 10_000;
 const WORKER_RENDER_TIMEOUT_MS = 2500;
 const RENDER_CACHE_MAX_ENTRIES = 128;
 
@@ -17,9 +18,25 @@ type PendingRequest = {
 };
 
 let sharedWorker: Worker | null = null;
+let workerInitialized = false;
 let nextRequestId = 1;
 const pending = new Map<number, PendingRequest>();
+const inFlightByKey = new Map<string, Promise<WorkScriptWorkerRenderResult>>();
 const renderCache = new Map<string, WorkScriptWorkerRenderResult>();
+
+function hashKeyString(value: string): string {
+  // Dual 32-bit FNV-1a digest keeps cache keys bounded while incorporating full payload contents.
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${value.length.toString(36)}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+}
 
 function cacheGet(key: string): WorkScriptWorkerRenderResult | undefined {
   const hit = renderCache.get(key);
@@ -39,6 +56,7 @@ function cacheSet(key: string, value: WorkScriptWorkerRenderResult): void {
 }
 
 function resetWorker(reasonCode: string, reasonMessage: string): void {
+  workerInitialized = false;
   if (sharedWorker) {
     try {
       sharedWorker.terminate();
@@ -67,6 +85,7 @@ function getOrCreateWorker(): Worker | null {
   worker.onmessage = (event: MessageEvent<WorkScriptWorkerResponse>) => {
     const data = event.data;
     if (!data || typeof data.id !== 'number') return;
+    workerInitialized = true;
     const entry = pending.get(data.id);
     if (!entry) return;
     clearTimeout(entry.timer);
@@ -85,7 +104,7 @@ export function buildRenderViewCacheKey(
   payload: ScriptRenderViewPayload,
   disableBotAssets: boolean
 ): string {
-  return JSON.stringify([
+  const raw = JSON.stringify([
     bundleDigest,
     disableBotAssets ? 1 : 0,
     payload.tag,
@@ -95,12 +114,13 @@ export function buildRenderViewCacheKey(
     payload.state,
     payload.controls,
     payload.meta,
-    Object.keys(payload.imageAliases).length,
-    payload.images.length,
-    payload.entities.length,
+    payload.imageAliases,
+    payload.images,
+    payload.entities,
     payload.sceneText ?? '',
     payload.recentScenes ?? [],
   ]);
+  return hashKeyString(raw);
 }
 
 export function readCachedWorkViewRender(
@@ -121,6 +141,9 @@ export async function renderWorkViewInWorker(params: {
   const cached = cacheGet(key);
   if (cached) return cached;
 
+  const existing = inFlightByKey.get(key);
+  if (existing) return existing;
+
   const worker = getOrCreateWorker();
   if (!worker) {
     return {
@@ -133,7 +156,8 @@ export async function renderWorkViewInWorker(params: {
   }
 
   const id = nextRequestId++;
-  const result = await new Promise<WorkScriptWorkerRenderResult>((resolve) => {
+  const timeoutMs = workerInitialized ? WORKER_RENDER_TIMEOUT_MS : WORKER_INIT_TIMEOUT_MS;
+  const promise = new Promise<WorkScriptWorkerRenderResult>((resolve) => {
     const timer = setTimeout(() => {
       pending.delete(id);
       resetWorker('SCRIPT_TIMEOUT', 'renderView exceeded browser worker timeout');
@@ -142,9 +166,9 @@ export async function renderWorkViewInWorker(params: {
         code: 'SCRIPT_TIMEOUT',
         message: 'renderView exceeded browser worker timeout',
         logs: [],
-        elapsedMs: WORKER_RENDER_TIMEOUT_MS,
+        elapsedMs: timeoutMs,
       });
-    }, WORKER_RENDER_TIMEOUT_MS);
+    }, timeoutMs);
 
     pending.set(id, { resolve, timer });
     const message: WorkScriptWorkerRenderRequest = {
@@ -155,8 +179,12 @@ export async function renderWorkViewInWorker(params: {
       disableBotAssets: params.disableBotAssets,
     };
     worker.postMessage(message);
+  }).finally(() => {
+    inFlightByKey.delete(key);
   });
 
+  inFlightByKey.set(key, promise);
+  const result = await promise;
   if (result.ok) {
     cacheSet(key, result);
   }
