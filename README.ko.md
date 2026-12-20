@@ -4,7 +4,7 @@
 
 긴 원고를 읽고 다음 장면을 이어 쓰는 개인용 창작 웹앱이에요. 내 PC에서 바로 실행하거나, 개인 서버에 올려 PC와 휴대폰에서 같은 작업실을 쓸 수 있어요.
 
-- 봇별로 채팅을 정리·고정하고, CCv3 제약 없는 네이티브 작품(`native-work-v1`)·서사 그래프·분기 안전 서사 원장과 기존 Risu 원본 봇·페르소나·모듈을 함께 사용해요.
+- 봇별로 채팅을 정리·고정하고, CCv3 제약 없는 네이티브 작품(`native-work-v1`)·네이티브 페르소나(`native-persona-v1`)·네이티브 모듈(`native-module-v1`)·서사 그래프·분기 안전 서사 원장과 기존 Risu 원본 봇·페르소나·모듈을 함께 사용해요.
 - 6구역 `Semantic Prompt IR`·네이티브 창작 프리셋과 프로바이더·모델 설정을 따로 관리해요.
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
@@ -73,7 +73,7 @@
 | --- | --- |
 | [사용 안내](docs/USAGE.md) | 봇별 채팅 정리·고정, 장면 갈림길·디렉팅 보드, 설정 검색, 프롬프트·창작 프리셋, 전달 영수증, 번역·독립 채팅 복사, 백업 |
 | [네이티브 작품과 서사 엔진](docs/NARRATIVE.md) | CCv3 없는 네이티브 작품, 통합 `Work` 문서·자유 참고 문서, 다중 해상도 인물·세계 그래프, 오프닝 갤러리·작품 옵션·네이티브 비주얼 무대, 커스텀 뷰·QuickJS-NG 스크립트, 비밀 가시성 관문, `Turn Frame` 연출, 주 집필 모델 자동 Writeback과 되돌리기, 회상 시점과 인물의 눈 |
-| [프롬프트 실행과 Semantic Prompt IR](docs/PROMPT-RUNTIME.md) · [기본 제공 프롬프트](docs/BUILTIN-PROMPTS.md) | 6구역 Semantic Prompt IR·창작 의도/캐시 분리와 전달 영수증, 내장 Phēmē 승격과 선언형 네이티브 창작 프리셋 옵션, 레거시 Risu 프롬프트 실행 |
+| [프롬프트 실행과 Semantic Prompt IR](docs/PROMPT-RUNTIME.md) · [기본 제공 프롬프트](docs/BUILTIN-PROMPTS.md) | 6구역 Semantic Prompt IR·창작 의도/캐시 분리와 전달 영수증, 정본 네이티브 Phēmē·Hermēneía 프리셋과 선언형 창작 옵션, 레거시 Risu 프롬프트 실행 |
 | [서재와 프롬프트](docs/LIBRARY.md) · [항목 삭제](docs/DELETION.md) | 자료 분류·폴더·대표 이미지, 삭제 위치와 참조 보호 |
 | [이야기 UI](docs/STORY-UI.md) · [테마 제작](docs/THEME-AUTHORING.md) | `<story-ui>`·`<Canvas>` 상호작용 화면, 디렉팅 보드 현황판, 사용자 레이아웃·팔레트·글꼴·이야기 UI 테마 |
 | [로어 컨텍스트](docs/LORE-CONTEXT.md) · [번역 지침](docs/TRANSLATION-GUIDES.md) · [봇 창작 가이드](docs/BOT-CRAFT.md) | 고정·판단 모델·키워드 로어 활성, 자료별 번역 지침, Uimori/Risu 제작 규격 |

@@ -29,8 +29,9 @@
 
 - **원문 설계**: 캐릭터의 기본 격식(존댓말/반말), 상대별 호칭(`성+씨`, `이름`, `애칭`, `직함`), 말투 전환 조건(사적인 자리·감정 누설·분노 등)을 카드나 로어에 명시해요.
 - **우이모리 번역 지침 저장 경로 및 병합**:
-  - `.charx` 카드(봇·페르소나·모듈): `content.package.nativeRisu.card.extensions.uimori.translationGuide`
+  - `.charx` 카드(레거시 Risu 봇·페르소나·모듈): `content.package.nativeRisu.card.extensions.uimori.translationGuide`
   - 독립 `.risum` 모듈: `content.package.nativeRisu.module.extensions.uimori.translationGuide`
+  - 네이티브 페르소나(`native-persona-v1`)·네이티브 모듈(`native-module-v1`): `content.persona.translationGuide` / `content.module.translationGuide` (JSON Pointer `/persona/translationGuide` · `/module/translationGuide`)
   - 번역 시 현재 채팅에 연결된 **봇 → 페르소나 → 모듈**(의존 필수 모듈 포함)의 지침이 자동으로 무손실 병합돼요.
 - **구조 (`{ instructions, terms }`)**:
   - `instructions` (≤20,000자): 관계·상황별 말투(존비어), 호칭과 지칭 구분, 특수 어미·사투리·입버릇, 대조 예시를 자연어 문장으로 적어요.
@@ -38,7 +39,7 @@
 
 ## 4. 우이모리 전용 확장 및 RisuAI 최신 런타임 기준
 
-- **삽화 캐릭터 프로필 (`extensions.uimori.illustrationProfiles`)**: 최대 256명, `{ id, name, gender?, appearance, outfits?, activeOutfitId?, referenceImageId?, referenceCrop? }` 구조를 지원해요. `appearance`에는 머리색·눈색·체형·고유 특징 같은 불변 신체 태그를 적고, `outfits`는 최대 16개의 5부위 구조화 의상 슬롯(`parts: { head, top, bottom, legs, feet }`)과 활성 의상(`activeOutfitId`)으로 분리하며, `referenceCrop`으로 레퍼런스 이미지 영역을 지정해 일관성을 유지해요. 카드·모듈의 `extensions.uimori.illustrationProfiles`를 직접 저장(`resource_patch`)할 때는 각 의상 슬롯에 비어 있지 않은 고유 `id`를 명시해야 하며, `outfit-<8hex>` ID 자동 부여는 채팅별 오버라이드(`illustration_manage` `profiles_save` 또는 UI) 저장 시 적용돼요.
+- **삽화 캐릭터 프로필 (`extensions.uimori.illustrationProfiles` · 네이티브 `appearanceProfiles`)**: 최대 256명, `{ id, name, gender?, appearance, outfits?, activeOutfitId?, referenceImageId?, referenceCrop? }` 구조를 지원해요. 네이티브 페르소나(`native-persona-v1`)·네이티브 모듈(`native-module-v1`)은 같은 스키마를 `persona.appearanceProfiles` / `module.appearanceProfiles`에 직접 보관해요. `appearance`에는 머리색·눈색·체형·고유 특징 같은 불변 신체 태그를 적고, `outfits`는 최대 16개의 5부위 구조화 의상 슬롯(`parts: { head, top, bottom, legs, feet }`)과 활성 의상(`activeOutfitId`)으로 분리하며, `referenceCrop`으로 레퍼런스 이미지 영역을 지정해 일관성을 유지해요. 카드·모듈의 프로필 배열을 `resource_patch`로 직접 저장할 때는 각 의상 슬롯에 비어 있지 않은 고유 `id`를 명시해야 하며, `outfit-<8hex>` ID 자동 부여는 채팅별 오버라이드(`illustration_manage` `profiles_save` 또는 UI) 저장 시 적용돼요.
 - **RisuAI 최신 핵심 파서 기준 확인 포인트**:
   - **로어 데코레이터**: `@@depth`, `@@reverse_depth`, `@@end`, `@@role`, `@@activate`, `@@dont_activate`는 본문 맨 앞 연속 `@@` 줄에만 둬요. 본문 중간의 `@@` 줄은 일반 텍스트로 남아요.
   - **정규식 (`editinput`·`editoutput`·`editprocess`·`edittrans`·`editdisplay`)**: `<order N>` 내림차순으로 실행되고 치환 뒤 CBS가 다시 평가돼요. `@@move_top`·`@@move_bottom` 이동 명령을 지원하며 `<script>`·`<iframe>`·`<link>` 등 위험 태그가 차단되고 에셋 태그(`{{img::...}}`)는 패키지 로컬 에셋만 해석해요.

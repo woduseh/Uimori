@@ -8,7 +8,7 @@
 
 **이야기 UI 스타일** 기본값은 **자동**이에요. 모델이 화면마다 고른 스타일을 저장하며, 선택이 없거나 유효하지 않으면 기본 스타일로 표시해요. 기본 제공 스타일이나 사용자 테마를 직접 선택하면 저장된 화면과 생성 중인 화면에 적용돼요.
 
-기본 제공 스타일은 6가지 범용 디자인 축으로 정리돼 있어요: **기본**(앱 팔레트 그대로), **현대**(반투명 유리·깔끔한 산세리프·알약 버튼), **종이와 인쇄**(따뜻한 종이·세리프·이중 괘선), **동양풍**(한지·목판 이중 테두리·붉은 인장 버튼), **택티컬**(현장 보고서·고정폭 영숫자·날카로운 각), **네온**(어두운 콘솔·신호색 노랑·청록 강조). 구 버전 스타일 이름(`fantasy`, `period`, `romance`, `blue-archive`, `idol`, `pop`, `horror`)도 자동으로 가장 가까운 축으로 매핑돼요.
+기본 제공 스타일은 6가지 범용 디자인 축으로 정리돼 있어요: **기본**(앱 팔레트 그대로), **현대**(반투명 유리·깔끔한 산세리프·알약 버튼), **종이와 인쇄**(따뜻한 종이·세리프·이중 괘선), **동양풍**(한지·목판 이중 테두리·붉은 인장 버튼), **택티컬**(현장 보고서·고정폭 영숫자·날카로운 각), **네온**(어두운 콘솔·신호색 노랑·청록 강조). 런타임은 이 6가지 정본 스타일 이름만 허용하며 인식되지 않는 이름은 기본 스타일(`default`)로 폴백해요(스키마 30 DB에 남아 있던 구 버전 스타일 이름은 스키마 `30 → 31` 마이그레이션 시 한 번에 정본 이름으로 정규화돼요).
 
 응답이 스트리밍되는 동안에도 열려 있는 `<story-ui>` 블록은 클라이언트 파서가 태그를 자동 닫기(auto-close)해 즉시 점진 렌더링하며, 스트리밍 도중 바꾼 탭·접기·입력 상태도 유지돼요. 최신 장면에서 버튼을 누르면 전송 방식 선택이 열리고, 같은 블록의 `<Field>` 입력값은 브라우저 세션 초안으로 유지되다가 버튼 제출 시 `context`에 함께 담겨요(탭 전환·입력 편집 중에는 모델을 호출하지 않아요).
 
@@ -44,13 +44,13 @@
 
 | 용도 | 구성 요소 |
 | --- | --- |
-| 틀과 배치 | `Frame` (`kind`: `panel`, `app`, `page`, `paper`, `terminal`, `system`, `note`, `accent`, `surface`, `ornament`, `backdrop`), `Card`, `Row` (`scroll` 지원), `Column`, `Grid`, `Divider` |
+| 틀과 배치 | `Frame` (`kind`: `panel`, `app`, `page`, `paper`, `terminal`, `system`, `note`; 보조 속성 `accent`, `surface`, `ornament`, `backdrop`), `Card`, `Row` (`scroll` 지원), `Column`, `Grid`, `Divider` |
 | 탐색과 접기 | `Tabs` (`Tab`), `Details` |
 | 글과 그림 | 태그 내부 Markdown 직접 작성, `Text`, `Badge`, `Image` (`frame` 7종 액자·`caption` 지원) |
 | 대화와 게시물 | `Message`, `Post` (`post`, `article`, `comment`, 댓글 중첩), `Notice` |
 | 수치와 기록 | `KeyValue` (`Item`), `Stat`, `Gauge` (`variant`: `bar`, `ring`), `Timeline` (`direction`: `vertical`, `horizontal`), `Table` (내부 Markdown 표) |
 | 행동과 입력 | `Button` (`action`, `roll`, `uimori.*`), `Field` (`text`, `textarea`, `number`, `checkbox`, `choice`, `slider`) |
-| 자유 창작 탈출구 | `Canvas` (격리 Shadow DOM 안의 자유 HTML + `<style>` + `<svg>`; 테마 `--story-*` 토큰 자동 상속, `{{img::...}}` 치환, `data-action`/`data-roll`/`data-prefill`/`data-panel`/`data-ui-tab`/`data-ui-modal`/`<form data-action>` 선언형 상호작용 지원) |
+| 자유 창작 탈출구 | `Canvas` (격리 Shadow DOM 안의 자유 HTML + `<style>` + `<svg>`; 테마 `--story-*` 토큰 자동 상속, `{{img::...}}` 치환, `data-action`/`data-roll`/`data-prefill`/`data-panel`/`data-state`/`data-ui-tab`/`data-ui-open-modal`/`data-ui-close-modal`/`data-ui-modal`/`<form data-action>` 선언형 상호작용 지원) |
 
 `<Canvas>`는 네이티브 커스텀 뷰와 동일한 공용 Shadow DOM 새니타이저를 공유해 `<script>`, 인라인 `on*` 핸들러, 외부 URL만 차단하고 나머지 HTML·CSS·SVG 표현을 자유롭게 허용해요. 블록 전역 CSS가 필요할 때는 `<story-ui>` 안에 `<style>`을 함께 적을 수도 있어요.
 

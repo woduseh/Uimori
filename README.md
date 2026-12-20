@@ -4,7 +4,7 @@
 
 Uimori is a personal creative-writing web app for reading long manuscripts and continuing them scene by scene. Run it on your own PC, or host it on a personal server and use the same workspace from your PC and phone.
 
-- Organize and pin chats per bot, group library items in folders, and use CCv3-free Native Works (`native-work-v1`), Narrative Graphs, and branch-safe ledgers alongside original Risu bots, personas, and modules.
+- Organize and pin chats per bot, group library items in folders, and use CCv3-free Native Works (`native-work-v1`), Native Personas (`native-persona-v1`), Native Modules (`native-module-v1`), Narrative Graphs, and branch-safe ledgers alongside original Risu bots, personas, and modules.
 - Configure prompts (6-zone `Semantic Prompt IR`, Native Creative Presets, and Risu presets) and models separately.
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, author notes, scene illustrations, and portable/full backups.
@@ -76,7 +76,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 | --- | --- |
 | [Usage](docs/USAGE.md) | Per-bot chat organization and pinning, scene branches and Directing Board, settings search, prompts and creative presets, delivery receipts, translation, independent chat copies, backups |
 | [Native works & narrative engine](docs/NARRATIVE.md) | CCv3-free Native Works, unified `Work` document & reference `documents`, multi-resolution Entity Graph, Opening Gallery, live Work Controls, Native Visuals stage, custom views & QuickJS-NG scripts, visibility gate, Turn Frame directing, branch-safe ledger with writer auto-writeback & 1-click undo, flashbacks and Character Eyes |
-| [Prompt runtime & Semantic IR](docs/PROMPT-RUNTIME.md) · [Built-in prompts](docs/BUILTIN-PROMPTS.md) | 6-zone Semantic Prompt IR, intent/cache separation and `deliveryReceipt`, built-in Phēmē promotion and declarative Native Creative Preset controls, legacy Risu prompt runtime |
+| [Prompt runtime & Semantic IR](docs/PROMPT-RUNTIME.md) · [Built-in prompts](docs/BUILTIN-PROMPTS.md) | 6-zone Semantic Prompt IR, intent/cache separation and `deliveryReceipt`, canonical native Phēmē/Hermēneía presets and declarative controls, legacy Risu prompt runtime |
 | [Library and prompts](docs/LIBRARY.md) · [Deleting items](docs/DELETION.md) | Organizing resources, folders and cover images; where deletion happens and reference protection |
 | [Story UI](docs/STORY-UI.md) · [Theme authoring](docs/THEME-AUTHORING.md) | Interactive `<story-ui>` & `<Canvas>` panels, Directing Board pinned status, custom layouts, palettes, fonts and Story UI themes |
 | [Lore context](docs/LORE-CONTEXT.md) · [Translation guides](docs/TRANSLATION-GUIDES.md) · [Bot crafting](docs/BOT-CRAFT.md) | Pinned/model/keyword lore activation, per-resource translation guides, and authoring conventions for Uimori/Risu |

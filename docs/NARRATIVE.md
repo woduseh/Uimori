@@ -15,7 +15,7 @@
   - **표현과 UI · 커스텀 뷰와 미디어**: **표현과 UI**에서 작품 기본 독서 레이아웃·안전 색상·본문 디자인(`presentation.reader`: `prose`/`stage`/`figure`)과 네이티브 비주얼 기본 밀도(`visuals.defaultDensity`)·연출 가이드(`visuals.guideMd`)를 설정하고, **커스텀 뷰와 미디어**에서 작품 전용 CSS(`presentation.css`: 본문 스테이지 범위에 격리되는 `readerCss`와 커스텀 뷰 공통 `viewCss`, 각 최대 120,000자), QuickJS-NG `renderView(ctx)`로 렌더링되는 **커스텀 뷰**(`work.views`, 최대 64개: `<ui:tag attr="...">...</ui:tag>`, `block`[`frameless?`]·`inline`·상시 스테이지 레이어 `stage`)와 스크립트(`work.scripts`), 내장 **웹폰트**(`work.fonts`: WOFF2/WOFF/TTF/OTF 최대 24개·파일당 32 MiB, `@font-face` + `font-size-adjust: from-font` 자동 생성) 및 **오디오**(`work.audio`: MP3/OGG/WAV/WebM/MP4/AAC/FLAC BGM·효과음 SFX 트랙 최대 200개·파일당 48 MiB 및 크로스페이드 BGM 테마 풀 `themes` 최대 100개)를 관리해요.
   - **에셋**: 작품 이미지(`work.images`, 최대 12,288장)와 각 이미지의 비주얼 메타(`role`, `use`, `entityId`, `locationId`, `outfitId`, `expression`, `aliases`, `tags`, `framing`, `visibility`)를 관리해요.
 - **통합 문서 편집·원샷 생성·원자적 되돌리기**: 에이전트(`resource_read` / `resource_patch` / `resource_save`)와 스튜디오는 작품 본문, 커스텀 뷰, 내장 미디어, 서사 그래프를 하나의 논리적 문서로 다뤄요. `resource_save(action: "save", kind: "content")` 단 한 번으로 작품 본문 + 초기 서사 그래프 + 커스텀 뷰를 함께 생성할 수 있고, 바이너리 에셋 등록·삭제는 `resource_save(action: "asset_upload" | "asset_delete")`로 다루며, `resource_patch`로 `/entities/<slug>/...`, `/relations/<id>/...`, `/epistemics/<slug>/...`, `/openings/<id>/textMd`, `/documents/<id>/textMd`, `/views/<tag>/...`, `/presentation/css/...` 및 기존 미디어 항목의 하위 메타 필드(`/images/<id>/description`, `/fonts/<id>/family`, `/audio/tracks/<id>/volume` 등)를 한 트랜잭션에 수정하고 `dryRun: true`로 저장 전 검증할 수 있어요. 직전 저장본 되돌리기(`undo`, 최대 25단계)와 명명 체크포인트(`resource_save(action: "checkpoint")`, 리소스당 최대 10개)는 작품 본문(`/work`)과 서사 그래프 변경을 한꺼번에 원자적으로 보존하고 되돌려요.
-- **교환과 Risu 경계**: 네이티브 작품은 `.charx`·`.risum` 내보내기와 `Uifumi에서 열기`를 지원하지 않아요. 작품 본문과 서사 그래프, 참고 문서, 커스텀 뷰, 스크립트, 이미지, 내장 웹폰트·오디오(`media/<SHA-256>.bin`)를 온전히 옮길 때는 [독립 자료 교환](NATIVE-TRANSFER.md)(`.uimori` v2~v7)을 사용해요. 복제 시 서사 그래프도 함께 깊은 복사돼요.
+- **교환과 Risu 경계**: 네이티브 작품은 `.charx`·`.risum` 내보내기와 `Uifumi에서 열기`를 지원하지 않아요. 작품 본문과 서사 그래프, 참고 문서, 커스텀 뷰, 스크립트, 이미지, 내장 웹폰트·오디오(`media/<SHA-256>.bin`)를 온전히 옮길 때는 [독립 자료 교환](NATIVE-TRANSFER.md)(`.uimori` v2~v8, 네이티브 페르소나·모듈과 함께 묶으면 v8)을 사용해요. 복제 시 서사 그래프도 함께 깊은 복사돼요.
 
 ## 인물과 세계 (서사 그래프)
 
@@ -67,7 +67,7 @@
 - **주 집필 모델의 서사 상태 자동 Writeback과 1클릭 되돌리기**: 주 집필 모델은 이미 읽은 프리픽스 캐시 문맥 위에서 장면을 제출할 때(`story.submit` 구조화 필드 또는 본문 말미 `<narrative_writeback>` 블록; 본문에서는 자동 제거) 이번 장면에서 확정된 새 사실, 인물 인식 변화, 스레드 오픈/해소, 장소·의상·BGM·`workState` 변화를 추가 유료 호출 없이 바로 원장(`origin: "writer"`)과 분기 체크포인트에 기록할 수 있어요. 반영된 내역은 장면 하단 요약 배지와 `context_notes(action: "writeback_undo")` 또는 UI **되돌리기** 버튼으로 이전 스냅샷까지 한 번에 원자적으로 되돌릴 수 있어요.
 - **비용 $0 공개 확인 칩**: **이번 장면 공개 허용**(`revealAuthorizations`)으로 보낸 비밀은 장면 완료 직후 최신 장면 하단 인라인 스트립에 LLM 호출 없이(`$0`) 확인 칩(**알게 됨** / **의심함** / **변화 없음**)으로 표시돼 한 번의 클릭으로 원장에 반영할 수 있어요.
 - **원고 선택 → 서사 기록**: 본문 읽기 중 구절을 드래그해 선택 막대의 **서사 기록**을 누르면 LLM 호출 없이 **서사 상태 확정** 팝오버(`사실로 기록`, `인식 변화`, `관계 변화`, `떡밥 등록`)로 바로 원장에 기록할 수 있어요.
-- **장면 인스펙터 → 이 장면의 상태 변화**: 각 장면에 고정된 원장 이벤트, 실행 당시 서사 영수증, 그리고 해당 장면의 공개 범위(**원문 사용** / **범위에서 제외**)를 확인하고 조정해요(기존 저장된 `restricted` 대체문도 읽기 전용 배지와 컨텍스트 평가에서 무손실로 호환돼요).
+- **장면 인스펙터 → 이 장면의 상태 변화**: 각 장면에 고정된 원장 이벤트, 실행 당시 서사 영수증, 그리고 해당 장면의 공개 범위(**원문 사용** / **범위에서 제외**)를 확인하고 조정해요.
 
 ### 회상 시간 기준점과 인물의 눈으로 보기
 - **회상 시간 기준점(`NarrativeTimeAnchor`)**: 과거 장면 인스펙터의 **이 장면 시점으로 회상 쓰기**(또는 `Turn Frame` 지시)로 기준 장면을 지정하면, 그 시점 직후까지의 원고·인식·관계·변수·삽화 연속성만으로 회상 장면을 집필해요. 회상이 켜져 있는 동안 입력창 위에 기준 장면 안내와 **현재 시점으로 해제** 버튼이 표시되며, 작성된 회상 장면은 현재 원고 뒤에 이어지되 이후 현재 흐름을 오염시키지 않도록 자동으로 비오염 장면 숨김 처리돼요.

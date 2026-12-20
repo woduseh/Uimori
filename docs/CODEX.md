@@ -4,7 +4,7 @@ Uimori 서버에서 공식 Codex CLI의 App Server를 실행하고 개인 ChatGP
 
 - **프로토콜 및 주소**: 프로토콜은 `codex-app-server-v1`, 프로바이더 접속 주소는 고정값 `codex://local`을 사용해요.
 - **지원 역할**: 본문 집필, 번역, 컨텍스트 요약(실행 중 읽기 정리), 선택 문장 수정(`helperModel`), 삽화 프롬프트(및 `storyboardFallbackModel`), 채팅 제목(`titleModel`), 확장 호출(카드 스크립트·네이티브 작품 보조 호출, `scriptModel`)에서 동일한 Codex 모델 프리셋을 지정해 활용할 수 있어요.
-- **이미지 및 삽화 처리**: 등록된 이미지의 본문 배치는 별도의 [판단 프로바이더](PROVIDERS.md#판단-프로바이더)(기본 TypeSafe AI / JEV)가 담당해요. Codex의 공식 이미지 생성 도구는 **설정 → 삽화**의 장면 삽화 생성에서만 사용하며, 텍스트 판단 턴에는 `features.image_generation=false`를 명시해요. 자세한 삽화 규약은 [장면 삽화](ILLUSTRATIONS.md)를 참고해 주세요.
+- **판단 호출과 삽화 처리**: 로어 선별, 본문·번역 거절 판정, 삽화의 번역 위치 연결은 별도의 [판단 프로바이더](PROVIDERS.md#판단-프로바이더)(기본 TypeSafe AI / JEV)가 담당해요. Codex의 공식 이미지 생성 도구는 **설정 → 삽화**의 장면 삽화 생성에서만 사용하며, 텍스트 호출 턴에는 `features.image_generation=false`를 명시해요. 자세한 삽화 규약은 [장면 삽화](ILLUSTRATIONS.md)를 참고해 주세요.
 
 인앱 도우미 대화 연결은 [Antigravity ACP 도우미 연결](SELF-HOST.md#antigravity-acp-도우미-연결)을 참고하세요.
 

@@ -44,8 +44,8 @@ Do not execute a model repository's Python wrappers or download model weights.
 
 The checked-in reference vectors were generated independently with the pinned
 Python SentencePiece/tokenizers/tiktoken versions listed in each manifest. Those
-tools are development-only; bundled asset hashes, lazy loading, bounded instance
-retention, and offline fallback are verified in the test suite.
+tools are development-only; the manifests (`SOURCE.json`) and reference vectors
+are kept checked in for manual offline verification of asset hashes and counts.
 
 The request estimator counts serialized request JSON in bounded 4,096 UTF-16-unit
 pieces and retains the existing 10% admission headroom. Chunk boundaries, chat

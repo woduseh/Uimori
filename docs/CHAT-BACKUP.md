@@ -6,9 +6,9 @@
 
 ### 백업에 포함되는 데이터
 - **본문 및 대화 기록**: 장면 메시지(실행 기록 없는 `sources.run_id = NULL` 단독 원고·`opening` 포함), 사용자 요청, 완료된 번역, 작성자 메모, 채팅 변수.
-- **연결 자료**: 연결된 봇(네이티브 작품의 오프닝 갤러리·작품 옵션·`presentation`·`visuals`·커스텀 뷰 `views`·QuickJS-NG `scripts`·내장 웹폰트 `fonts`·오디오 `audio`·자유 참고 문서 `documents` 및 서사 엔티티 그래프 포함), 페르소나(`native-persona-v1` 포함), 모듈(`native-module-v1` 포함), 고정 프리셋(네이티브 창작 프리셋 포함) 원본. 내부 `resources.version`은 사용된 필드에 따라 v1~v8이 자동 선택돼요(v4: 작품 옵션·표현, v5: 네이티브 비주얼·참고 문서·`nativeOpening.visualPresetId`, v6: 커스텀 뷰·작품 CSS·내장 웹폰트/오디오 `media/<SHA-256>.bin` 및 `workState`, v7: QuickJS-NG 스크립트·상시 스테이지 뷰·프레임리스·숨김 오프닝, v8: 네이티브 페르소나·네이티브 모듈).
+- **연결 자료**: 연결된 봇(네이티브 작품의 오프닝 갤러리·작품 옵션·`presentation`·`visuals`·커스텀 뷰 `views`·QuickJS-NG `scripts`·내장 웹폰트 `fonts`·오디오 `audio`·자유 참고 문서 `documents` 및 서사 엔티티 그래프 포함), 페르소나(`native-persona-v1` 포함), 모듈(`native-module-v1` 포함), 고정 프리셋(네이티브 창작 프리셋 포함) 원본. 내부 `resources.version`은 사용된 필드에 따라 v1~v8이 자동 선택돼요(v4: 작품 옵션·표현, v5: 네이티브 비주얼·참고 문서·`nativeOpening.visualPresetId`, v6: 커스텀 뷰·작품 CSS·내장 웹폰트/오디오 `media/<SHA-256>.bin`, v7: QuickJS-NG 스크립트·상시 스테이지 뷰·프레임리스·숨김 오프닝, v8: 네이티브 페르소나·네이티브 모듈).
 - **참고 이미지와 삽화**: 사용자 요청에 첨부되었던 참고 이미지의 원본 보존본과 모델 전송용 변환본, 캐릭터 레퍼런스·연속성·성공한 삽화 결과(`illustrationReferences`, `illustrationContinuity`, `illustrations`).
-- **문맥·서사 상태 및 구성 설정**: 고정 옵션, 각 장면의 요청·본문 문맥 포함/제외 설정, 서사 상태 원장(`narrativeLedger`), `Turn Frame` 기본값(`narrativeDefaults`·장면별 공개 범위 `sceneOverrides`), 실시간 작품 옵션과 무과금 작품 상태(`workSession`, `rootWorkControls`, 장면별 `workControls` 및 `workState`), 시작 장면 무대 배치 및 비주얼 프리셋(`nativeOpening.visualPresetId`), 회상 장면의 읽기 범위(`readScope`). 복원 시 장면·엔티티·관계 ID가 새 사본 ID로 안전하게 재매핑돼요.
+- **문맥·서사 상태 및 구성 설정**: 고정 옵션, 각 장면의 요청·본문 문맥 포함/제외 설정, 서사 상태 원장(`narrativeLedger`), `Turn Frame` 기본값(`narrativeDefaults`), 최상위 장면별 공개 범위 제외 지정(`narrativeSceneOverrides`: `{ kind: "omitted" }`), 실시간 작품 옵션과 무과금 작품 상태(`workSession`, `rootWorkControls`, `rootWorkState`, 장면별 `workControls` 및 `workState`), 시작 장면 무대 배치 및 비주얼 프리셋(`nativeOpening.visualPresetId`), 회상 장면의 읽기 범위(`readScope`). 복원 시 장면·엔티티·관계 ID가 새 사본 ID로 안전하게 재매핑돼요.
 - **장면 이름과 책갈피**: 사용자가 직접 지정한 장면 이름, 책갈피(이름, 메모, 짧은 인용구, 해당 장면 위치).
 
 ### 백업에서 제외되는 데이터
@@ -24,7 +24,7 @@
 
 ### 내보내기 방법
 - **접근 경로**: 채팅 메뉴(⋯)의 **복사와 내보내기 → 채팅 백업 받기**를 선택해요.
-- **파일 형식**: `.chat.uimori` 확장자의 압축 아카이브 파일로 다운로드돼요.
+- **파일 형식**: `.chat.uimori` 확장자의 무압축 아카이브 파일(ZIP STORE 방식)로 다운로드돼요.
 - **대상**: 현재 선택한 채팅 1개의 **활성 갈래**를 내보내요. 채팅에 다른 갈림길 장면이 있으면 다운로드 전에 현재 선택한 갈래만 백업된다는 안내 대화상자를 보여줘요.
 
 ### 가져오기 방법
@@ -53,7 +53,7 @@
   - **전자책 EPUB 3.0 (`.epub`)**: 목차와 선택형 **생성된 장면 삽화 포함**을 지원하는 전자책 파일.
 - **원문과 번역**: 원문은 현재 저장된 최신 수정본을, 번역은 해당 원문과 연결된 유효한 완료 번역을 담아요.
   - 번역 내보내기에서는 **미번역 장면 처리** 방식을 선택할 수 있어요: **원문으로 대신 채우기**(화면 기본값), **미번역 장면 건너뛰기**, 또는 **미번역 장면이 있으면 중단**(미번역 장면을 안내하고 다운로드 중단).
-- **텍스트 형식**: 사용자 요청, 작업 기록, 메모는 제외하고 본문 텍스트만 정리해요. Markdown(`.md`)은 네이티브 미디어 태그(`{{img::...}}`)를 제거하고 나머지 텍스트·HTML·Risu 표기를 그대로 유지하며, HTML(`.html`)과 EPUB(`.epub`)은 `{{img::...}}`를 제거하고 이야기 UI(`<story-ui>`·`uimori-ui`) 블록을 읽기용 요약 카드로 정리해 표시해요.
+- **텍스트 형식**: 사용자 요청, 작업 기록, 메모는 제외하고 본문 텍스트만 정리해요. Markdown(`.md`)은 네이티브 미디어 태그(`{{img::...}}`)를 제거하고 커스텀 뷰 태그(`<ui:...>`)를 일반 텍스트로 풀어내며 나머지 텍스트·HTML·Risu 표기를 유지해요. HTML(`.html`)과 EPUB(`.epub`)은 `{{img::...}}`와 구 `<a2ui>` 블록을 제거하고, 이야기 UI(`<story-ui>`·`uimori-ui`)와 단독 커스텀 뷰를 읽기용 요약 카드로, 문장 내 인라인 커스텀 뷰를 일반 텍스트로 정리해 표시해요.
 - **복원 불가**: 내보낸 원고 파일(`.md`·`.html`·`.epub`)은 읽기·소장용이며 채팅 복원이나 이어 쓰기용으로 다시 가져올 수 없어요.
 
 ## 채팅 복사와 다시 쓰기

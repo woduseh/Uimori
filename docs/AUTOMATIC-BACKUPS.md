@@ -36,7 +36,7 @@
 
 ## 백업 데이터 범위와 복원 안내
 
-- **백업에 포함되는 내용**: 전체 DB 스냅샷에는 원고, 이미지·테마·글꼴 에셋, DB에 저장된 API 키가 포함돼요. 서버 디스크의 자동·수동 백업 폴더에는 각 스냅샷(`backup-.../uimori.sqlite`, `manifest.json`)과 함께 백업 루트 안의 `blobs/` 폴더(각 `backup-.../` 스냅샷의 상위)에 외부화된 이미지·테마·글꼴 BLOB이 저장돼요. UI·API로 내려받는 단일 `.sqlite` 파일은 다운로드 시점에 외부 BLOB을 안으로 합쳐서 전달해요.
+- **백업에 포함되는 내용**: 전체 DB 스냅샷에는 원고, 이미지·테마·글꼴·작품 내장 미디어(`media_blobs`: 오디오·웹폰트) 에셋, DB에 저장된 API 키가 포함돼요. 서버 디스크의 자동·수동 백업 폴더에는 각 스냅샷(`backup-.../uimori.sqlite`, `manifest.json`)과 함께 백업 루트 안의 `blobs/` 폴더(각 `backup-.../` 스냅샷의 상위)에 외부화된 이미지·테마·글꼴·작품 미디어 BLOB이 저장돼요. UI·API로 내려받는 단일 `.sqlite` 파일은 다운로드 시점에 외부 BLOB을 안으로 합쳐서 전달해요.
 - **포함되지 않는 항목**: 서버 환경 설정 파일(`.env`), TLS 인증서, 외부 Codex 실행기 로그인 파일, Antigravity 홈(`/data/acp-home`), 관리형 CLI 바이너리(`/data/cli-tools`)까지 담은 서버 전체 백업은 아니에요.
 - **복원할 수 있는 백업**: 현재 앱의 전체 작업실 복원(`npm run backup:restore`)은 스키마 30~31 DB 백업을 지원해요(스키마 29 이하 구형 DB 백업은 `v0.67.0` 등 해당 스키마를 지원하는 앱 버전으로 먼저 복원·업그레이드하세요). 백업 폴더의 `manifest.json`에 있는 `appVersion`과 `schema`로 백업 버전을 확인할 수 있어요.
 - **보관 위치의 한계**: 같은 서버 디스크에 저장된 백업은 사용자의 실수로 인한 오삭제를 복구하기 위한 용도예요. 서버나 디스크 자체의 물리적 고장·상실에 대비하려면 스냅샷 폴더(`backup-.../`)와 함께 상위 `blobs/` 폴더를 외부 저장소에 동반 보관해야 해요.
@@ -59,7 +59,7 @@ npm run backup:restore -- "./uimori-backup.sqlite" "./recovered"
 npm run backup:restore -- "./backups/backup-저장시각-식별자" "./recovered"
 ```
 
-실제 폴더 이름으로 바꿔 주세요. 이 폴더에는 `manifest.json`과 `uimori.sqlite`가 있어야 하고, 외부 이미지·테마·글꼴이 있으면 같은 백업 루트의 `blobs/`도 필요해요. 명령은 SQLite 무결성(`quick_check`·`foreign_key_check`)과 인라인·외부 자산의 SHA-256 해시를 검증한 뒤, 하드링크를 공유하지 않는 독립 사본을 임시 폴더(`.uimori-restore-*`)에 준비했다가 지정한 새 폴더로 원자적으로 옮겨요. 검사에 실패하면 원본을 보관한 채 빠진 파일을 확인하거나 다른 백업을 선택하세요.
+실제 폴더 이름으로 바꿔 주세요. 이 폴더에는 `manifest.json`과 `uimori.sqlite`가 있어야 하고, 외부 이미지·테마·글꼴·작품 미디어(`media_blobs`)가 있으면 같은 백업 루트의 `blobs/`도 필요해요. 명령은 SQLite 무결성(`quick_check`·`foreign_key_check`)과 인라인·외부 자산의 SHA-256 해시를 검증한 뒤, 하드링크를 공유하지 않는 독립 사본을 임시 폴더(`.uimori-restore-*`)에 준비했다가 지정한 새 폴더로 원자적으로 옮겨요. 검사에 실패하면 원본을 보관한 채 빠진 파일을 확인하거나 다른 백업을 선택하세요.
 
 검증이 끝나면 표시된 `recovered/uimori.sqlite` 경로를 `UIMORI_DB`로 설정하고 해당 사본으로 서버를 시작해요. Docker에서는 복원한 폴더 전체를 새 데이터 볼륨으로 연결해요. 기존 DB의 `-wal`·`-shm` 파일을 섞지 마세요. 원고와 번역, 삽화, 설정을 확인한 후 작업을 재개해요.
 
