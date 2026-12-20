@@ -34,7 +34,7 @@ Risu 카드·모듈·프롬프트 프리셋의 CBS, Lua, 구조화 트리거, �
 
 화면에 보여 줄 때는 별도로 Lua `editDisplay` 콜백 → 에셋 태그 1차 처리 → (번역문인 경우 `edittrans` CBS·정규식) → `editdisplay` CBS·정규식 → 에셋 태그 2차 처리 순서로 적용하고 배경 HTML과 Markdown을 붙여요(`botAssets: false`이면 표시 HTML/CSS의 에셋·`<img>`·`background-image`를 함께 정리해요). 저장된 메시지는 바뀌지 않고, 표시 중의 변수 변경도 그 표시에만 쓰여요. 같은 메시지를 다시 그릴 때마다 다시 실행되므로 표시 단계에서는 오래 남는 변경을 하지 않아요.
 
-번역할 때도 저장된 원문은 그대로 두고, 현재 채팅의 변수와 토글 상태로 `<a2ui>` 이야기 UI 블록을 마스킹한 채 CBS만 먼저 평가한 뒤(변수 변경 CBS는 실행하지 않고 제거, `editdisplay` 정규식 미적용) 번역 모델에 보내요. 번역문을 화면에 보여 줄 때 `edittrans`와 `editdisplay` 정규식·CBS가 적용돼요.
+번역할 때도 저장된 원문은 그대로 두고, 현재 채팅의 변수와 토글 상태로 `<story-ui>` 이야기 UI 블록을 마스킹한 채 CBS만 먼저 평가한 뒤(변수 변경 CBS는 실행하지 않고 제거, `editdisplay` 정규식 미적용) 번역 모델에 보내요. 번역문을 화면에 보여 줄 때 `edittrans`와 `editdisplay` 정규식·CBS가 적용돼요.
 
 정규식 단계 이름은 Risu 정규식의 `type` 값 그대로예요. Uimori는 `editinput`, `editoutput`, `editprocess`, `edittrans`, `editdisplay`만 실행하고 다른 `type`의 스크립트는 실행하지 않아요. 한 단계 안에서는 `<order N>` 값이 큰 스크립트부터, 같으면 목록 순서대로 실행해요. 치환 결과에는 다시 CBS를 적용하고, 패턴에 `<cbs>` 표시가 있으면 패턴도 먼저 CBS로 평가해요. 치환문 앞의 `@@move_top`·`@@move_bottom`(또는 플래그 `<move_top>`·`<move_bottom>`)은 일치한 부분을 앞이나 뒤로 옮겨요. `@@emo`·`@@inject`는 실행 시 문제로 보고하지 않고 안전하게 무시하며, 그 밖의 `@@` 명령(`@@repeat_back` 등)은 실행하지 않고 문제로 보고해요.
 

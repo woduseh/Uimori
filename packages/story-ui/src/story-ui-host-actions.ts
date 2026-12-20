@@ -2,7 +2,12 @@ import {
   validateWorkStateMutationOps,
   type WorkStateMutationOp,
 } from '../../../core/work-state-actions.js';
-import { record, type StoryUiMessage } from './story-ui-scan.js';
+import {
+  collectStoryUiDeclaredActions,
+  type StoryUiDeclaredAction,
+  type StoryUiDocument,
+} from './story-ui-markup.js';
+import { record } from './story-ui-scan.js';
 
 export const STORY_UI_RESERVED_EVENT_PREFIX = 'uimori.';
 export const STORY_UI_HOST_PANELS = ['work', 'pinned', 'notes'] as const;
@@ -18,41 +23,40 @@ export function isReservedStoryUiEventName(name: string): boolean {
   return name.startsWith(STORY_UI_RESERVED_EVENT_PREFIX);
 }
 
-/** Parses strictly static literal arguments on an authored Button action.event. */
+/** Parses strictly static literal arguments on an authored host action declaration. */
 export function parseStaticStoryUiHostAction(
   eventName: string,
-  declaredEvent: Record<string, unknown>
+  declaredContext: unknown
 ): StoryUiHostAction | null {
   if (!isReservedStoryUiEventName(eventName)) return null;
-  if (declaredEvent.userMessage !== undefined) return null;
-  if (Object.keys(declaredEvent).some((key) => key !== 'name' && key !== 'context')) return null;
-  const expected = declaredEvent.context;
-  if (!record(expected)) return null;
-  const keys = Object.keys(expected);
+  if (!record(declaredContext)) return null;
+  const keys = Object.keys(declaredContext);
 
   if (eventName === 'uimori.prefillComposer') {
     if (keys.length !== 1 || keys[0] !== 'text') return null;
-    // Rejects {@path} / {@call} objects automatically because typeof !== 'string'.
-    if (typeof expected.text !== 'string') return null;
-    if (!expected.text.trim() || expected.text.length > STORY_UI_PREFILL_MAX_CHARS) return null;
-    return { kind: 'prefillComposer', text: expected.text };
+    if (typeof declaredContext.text !== 'string') return null;
+    if (!declaredContext.text.trim() || declaredContext.text.length > STORY_UI_PREFILL_MAX_CHARS) {
+      return null;
+    }
+    return { kind: 'prefillComposer', text: declaredContext.text };
   }
 
   if (eventName === 'uimori.openPanel') {
     if (keys.length !== 1 || keys[0] !== 'panel') return null;
     if (
-      typeof expected.panel !== 'string' ||
-      !(STORY_UI_HOST_PANELS as readonly string[]).includes(expected.panel)
-    )
+      typeof declaredContext.panel !== 'string' ||
+      !(STORY_UI_HOST_PANELS as readonly string[]).includes(declaredContext.panel)
+    ) {
       return null;
-    return { kind: 'openPanel', panel: expected.panel as StoryUiHostPanel };
+    }
+    return { kind: 'openPanel', panel: declaredContext.panel as StoryUiHostPanel };
   }
 
   if (eventName === 'uimori.state') {
-    const rawOps = Array.isArray(expected.operations)
-      ? expected.operations
-      : 'type' in expected
-        ? [expected]
+    const rawOps = Array.isArray(declaredContext.operations)
+      ? declaredContext.operations
+      : 'type' in declaredContext
+        ? [declaredContext]
         : null;
     if (!rawOps) return null;
     try {
@@ -63,71 +67,68 @@ export function parseStaticStoryUiHostAction(
     }
   }
 
-  // All other uimori.* names (eval, fetch, openUrl, etc.) are rejected.
   return null;
 }
 
-/** Verifies runtime click payload against the ORIGINAL untranslated surface definition. */
-export function resolveVerifiedStoryUiHostAction(
-  originalMessages: readonly StoryUiMessage[],
+function matchesDeclaredHostAction(
+  declared: StoryUiDeclaredAction,
   componentId: string | undefined,
   eventName: string,
-  runtimeContext: unknown,
-  runtimeUserMessage?: unknown
+  runtimeContext: Record<string, unknown>
 ): StoryUiHostAction | null {
-  if (
-    !isReservedStoryUiEventName(eventName) ||
-    !record(runtimeContext) ||
-    runtimeUserMessage !== undefined
-  )
-    return null;
-  const components = originalMessages[0]?.createSurface?.components;
-  if (!Array.isArray(components)) return null;
+  if (declared.name !== eventName) return null;
+  if (componentId !== undefined && declared.componentId !== componentId) return null;
+  const parsed = parseStaticStoryUiHostAction(eventName, declared.context);
+  if (!parsed) return null;
+
   const runtimeKeys = Object.keys(runtimeContext);
-  for (const component of components) {
-    if (
-      !record(component) ||
-      component.component !== 'Button' ||
-      (componentId !== undefined && component.id !== componentId) ||
-      !record(component.action) ||
-      !record(component.action.event) ||
-      component.action.event.name !== eventName
-    )
-      continue;
-    const parsed = parseStaticStoryUiHostAction(eventName, component.action.event);
-    if (!parsed) continue;
-    if (
-      parsed.kind === 'prefillComposer' &&
-      runtimeKeys.length === 1 &&
-      runtimeKeys[0] === 'text' &&
-      Object.hasOwn(runtimeContext, 'text') &&
-      runtimeContext.text === parsed.text
-    )
-      return parsed;
-    if (
-      parsed.kind === 'openPanel' &&
-      runtimeKeys.length === 1 &&
-      runtimeKeys[0] === 'panel' &&
-      Object.hasOwn(runtimeContext, 'panel') &&
-      runtimeContext.panel === parsed.panel
-    )
-      return parsed;
-    if (parsed.kind === 'state') {
-      const runtimeRawOps = Array.isArray(runtimeContext.operations)
-        ? runtimeContext.operations
-        : 'type' in runtimeContext
-          ? [runtimeContext]
-          : null;
-      if (!runtimeRawOps) continue;
-      try {
-        const runtimeOps = validateWorkStateMutationOps(runtimeRawOps);
-        if (JSON.stringify(runtimeOps) === JSON.stringify(parsed.operations)) {
-          return parsed;
-        }
-      } catch {
-        continue;
+  if (
+    parsed.kind === 'prefillComposer' &&
+    runtimeKeys.length === 1 &&
+    runtimeKeys[0] === 'text' &&
+    runtimeContext.text === parsed.text
+  ) {
+    return parsed;
+  }
+  if (
+    parsed.kind === 'openPanel' &&
+    runtimeKeys.length === 1 &&
+    runtimeKeys[0] === 'panel' &&
+    runtimeContext.panel === parsed.panel
+  ) {
+    return parsed;
+  }
+  if (parsed.kind === 'state') {
+    const runtimeRawOps = Array.isArray(runtimeContext.operations)
+      ? runtimeContext.operations
+      : 'type' in runtimeContext
+        ? [runtimeContext]
+        : null;
+    if (!runtimeRawOps) return null;
+    try {
+      const runtimeOps = validateWorkStateMutationOps(runtimeRawOps);
+      if (JSON.stringify(runtimeOps) === JSON.stringify(parsed.operations)) {
+        return parsed;
       }
+    } catch {
+      return null;
     }
+  }
+  return null;
+}
+
+/** Verifies runtime click payload against the ORIGINAL untranslated Story UI document. */
+export function resolveVerifiedStoryUiHostAction(
+  originalDoc: StoryUiDocument,
+  componentId: string | undefined,
+  eventName: string,
+  runtimeContext: unknown
+): StoryUiHostAction | null {
+  if (!isReservedStoryUiEventName(eventName) || !record(runtimeContext)) return null;
+  const { actions } = collectStoryUiDeclaredActions(originalDoc);
+  for (const declared of actions) {
+    const verified = matchesDeclaredHostAction(declared, componentId, eventName, runtimeContext);
+    if (verified) return verified;
   }
   return null;
 }

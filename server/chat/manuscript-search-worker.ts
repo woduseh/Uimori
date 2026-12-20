@@ -78,18 +78,34 @@ function collectStoryUiStrings(value: unknown, out: string[]): void {
 }
 
 function projectStoryUiForSearch(text: string): string {
-  const replaceBlock = (rawJson: string) => {
+  const stripMarkup = (raw: string) =>
+    raw
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/giu, ' ')
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, ' ')
+      .replace(/<!--[\s\S]*?-->/gu, ' ')
+      .replace(/<[^>]+>/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim();
+  const replaceBlock = (rawBody: string) => {
     try {
-      const parsed = JSON.parse(rawJson.trim());
+      const parsed = JSON.parse(rawBody.trim());
+      if (parsed && typeof parsed === 'object' && typeof parsed.markup === 'string') {
+        const plainText = stripMarkup(parsed.markup);
+        return plainText ? `\n${plainText}\n` : '\n';
+      }
       const out: string[] = [];
       collectStoryUiStrings(parsed, out);
       return out.length ? `\n${out.join('\n')}\n` : '\n';
     } catch {
-      return '\n';
+      const plainText = stripMarkup(rawBody);
+      return plainText ? `\n${plainText}\n` : '\n';
     }
   };
   return text
     .replace(/```uimori-ui[\t ]*\r?\n([\s\S]*?)```/gu, (_, body: string) => replaceBlock(body))
+    .replace(/<story-ui\b[^>]*>([\s\S]*?)<\/story-ui\s*>/giu, (_, body: string) =>
+      replaceBlock(body)
+    )
     .replace(/<a2ui>([\s\S]*?)<\/a2ui>/giu, (_, body: string) => replaceBlock(body));
 }
 

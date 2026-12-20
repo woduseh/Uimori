@@ -1,103 +1,37 @@
-import type { StoryUiSegment } from '#story-ui';
+import { parseStoryUiMarkup, type StoryUiBlockSegment } from '#story-ui/scan';
 
-export const storyUiPreview = {
+const PREVIEW_MARKUP = `<story-ui>
+  <Frame title="오래된 정원" subtitle="기록">
+    문 너머에서 바람이 불어와요.
+    <Notice title="온실 경보" tone="caution">유리 지붕 한쪽이 깨져 있어요.</Notice>
+    <Message sender="정원사">거기 누구 있어요?</Message>
+    <Message side="right">길을 잃었어요.</Message>
+    <Post title="정원 관리 일지" author="정원사" time="어제">밤마다 분수대 근처에서 발소리가 들린다.</Post>
+    <Row>
+      <Stat label="남은 등불" value="3" />
+      <Gauge label="기력" value="62" max="100" />
+    </Row>
+    <KeyValue>
+      <Item label="시각">자정 무렵</Item>
+      <Item label="날씨">안개</Item>
+    </KeyValue>
+    <Tabs>
+      <Tab title="지도">북쪽 온실까지 두 갈래 길이 있어요.</Tab>
+      <Tab title="수첩">분수대의 물은 마시지 말 것.</Tab>
+    </Tabs>
+    <Field name="note" label="메모" placeholder="단서를 적어 두세요" />
+    <Row>
+      <Button action="unlock" variant="primary">열쇠로 연다</Button>
+      <Button action="enter">온실로 들어간다</Button>
+    </Row>
+  </Frame>
+</story-ui>`;
+
+export const storyUiPreview: StoryUiBlockSegment = {
   kind: 'ui',
   id: 'theme-preview',
   start: 0,
-  end: 1,
-  expression: '<a2ui></a2ui>',
-  surfaceId: 'main',
-  messages: [
-    {
-      version: '1.0',
-      createSurface: {
-        surfaceId: 'main',
-        catalogId: 'urn:uimori:story-ui:1',
-        components: [
-          { id: 'root', component: 'Frame', title: '오래된 정원', subtitle: '기록', child: 'body' },
-          {
-            id: 'body',
-            component: 'Column',
-            children: [
-              'text',
-              'notice',
-              'dialogue',
-              'theirs',
-              'mine',
-              'post',
-              'stats',
-              'facts',
-              'tabs',
-              'field',
-              'actions',
-            ],
-          },
-          { id: 'text', component: 'Text', text: '문 너머에서 바람이 불어와요.' },
-          {
-            id: 'notice',
-            component: 'Notice',
-            title: '온실 경보',
-            text: '유리 지붕 한쪽이 깨져 있어요.',
-            tone: 'caution',
-            icon: 'warning',
-          },
-          {
-            id: 'dialogue',
-            component: 'Dialogue',
-            speaker: '정원사',
-            status: '속삭임',
-            text: '이 열쇠로 동쪽 문을 열어 보세요.',
-          },
-          { id: 'theirs', component: 'Message', text: '거기 누구 있어요?', sender: '정원사' },
-          { id: 'mine', component: 'Message', text: '길을 잃었어요.', side: 'right' },
-          {
-            id: 'post',
-            component: 'Post',
-            title: '정원 관리 일지',
-            author: '정원사',
-            time: '어제',
-            text: '밤마다 분수대 근처에서 발소리가 들린다.',
-          },
-          { id: 'stats', component: 'Row', children: ['stat', 'gauge'] },
-          { id: 'stat', component: 'Stat', label: '남은 등불', value: 3 },
-          { id: 'gauge', component: 'Gauge', label: '기력', value: 62, min: 0, max: 100 },
-          {
-            id: 'facts',
-            component: 'KeyValue',
-            items: [
-              { label: '시각', value: '자정 무렵' },
-              { label: '날씨', value: '안개' },
-            ],
-          },
-          {
-            id: 'tabs',
-            component: 'Tabs',
-            tabs: [
-              { title: '지도', child: 'map' },
-              { title: '수첩', child: 'notes' },
-            ],
-          },
-          { id: 'map', component: 'Text', text: '북쪽 온실까지 두 갈래 길이 있어요.' },
-          { id: 'notes', component: 'Text', text: '분수대의 물은 마시지 말 것.' },
-          { id: 'field', component: 'TextField', label: '메모', value: { '@path': '/note' } },
-          { id: 'actions', component: 'Row', children: ['primaryButton', 'button'] },
-          {
-            id: 'primaryButton',
-            component: 'Button',
-            variant: 'primary',
-            child: 'primaryButtonText',
-            action: { event: { name: 'unlock' } },
-          },
-          { id: 'primaryButtonText', component: 'Text', text: '열쇠로 연다' },
-          {
-            id: 'button',
-            component: 'Button',
-            child: 'buttonText',
-            action: { event: { name: 'enter' } },
-          },
-          { id: 'buttonText', component: 'Text', text: '온실로 들어간다' },
-        ],
-      },
-    },
-  ],
-} as Extract<StoryUiSegment, { kind: 'ui' }>;
+  end: PREVIEW_MARKUP.length,
+  markup: PREVIEW_MARKUP,
+  doc: parseStoryUiMarkup(PREVIEW_MARKUP),
+};

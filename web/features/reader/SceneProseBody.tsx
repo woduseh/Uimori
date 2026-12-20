@@ -15,10 +15,9 @@ import {
 import type { Asset } from '../../../core/product.js';
 import type { Job, Source } from '../../../core/types.js';
 import { labels } from '../../lib/api.js';
-import { InvalidStoryUi } from './InvalidStoryUi.js';
 import { CustomViewSurface } from './CustomViewSurface.js';
 import { LazyReaderSelectionTools } from './LazyReaderSelectionTools.js';
-import { StoryUi } from './LazyStoryUi.js';
+import { LegacyStoryUi, StoryUi } from './LazyStoryUi.js';
 import {
   PackagePresentationIssues,
   type usePackagePresentation,
@@ -27,7 +26,7 @@ import { Prose } from './Prose.js';
 import type { ReaderRevisionTarget } from './ReaderSelectionTools.js';
 import { RisuMessageSurface } from './RisuMessageSurface.js';
 import type { IllustrationSlotResolution } from './risu-message-surface.js';
-import { hasStoryUi, useStoryUiParser } from './story-ui-parser.js';
+import { hasStoryUi, parseStoryUiSync } from './story-ui-parser.js';
 import { StreamingResponse } from './StreamingResponse.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import type { SelectionRevisionTarget } from './useSelectionRevision.js';
@@ -243,15 +242,10 @@ export const SceneProseBody = memo(function SceneProseBody({
   const plainBlockDisplay = !nativeDisplay && !translationStreaming;
   const canonicalText = effectiveMode === 'original' ? source.text : translationText;
   const canonicalBlocks = effectiveMode === 'original' ? blocks : translationBlocks;
-  const storyUiTagged = hasStoryUi(source.text) || hasStoryUi(canonicalText);
-  const storyUiParser = useStoryUiParser(storyUiTagged);
-  const storyUiLoading = storyUiTagged && !storyUiParser;
   const storyUiBlocks = useCallback(
     (text: string): StoryUiSegment[] =>
-      storyUiParser && hasStoryUi(text)
-        ? storyUiParser(text).filter((part) => part.kind !== 'prose')
-        : [],
-    [storyUiParser]
+      hasStoryUi(text) ? parseStoryUiSync(text).filter((part) => part.kind !== 'prose') : [],
+    []
   );
   const originalStorySegments = useMemo(
     () => storyUiBlocks(source.text),
@@ -326,7 +320,7 @@ export const SceneProseBody = memo(function SceneProseBody({
     return merged;
   }, [canonicalStorySegments, customViewOccurrences, customViewsByTag]);
   const plainDocument = useMemo(() => {
-    if (!plainBlockDisplay || storyUiLoading) {
+    if (!plainBlockDisplay) {
       return { html: '', inlineAnchors: [], mediaSlots: [] };
     }
     const beats = visualScene?.beats;
@@ -367,7 +361,6 @@ export const SceneProseBody = memo(function SceneProseBody({
     );
   }, [
     plainBlockDisplay,
-    storyUiLoading,
     canonicalText,
     canonicalBlocks,
     allowedImageUrls,
@@ -476,25 +469,20 @@ export const SceneProseBody = memo(function SceneProseBody({
 
   const renderStoryPart = useStableHandler(
     (part: (typeof canonicalStorySegments)[number] | undefined, partIndex: number) => {
-      if (!part || part.kind === 'pending') return null;
-      if (part.kind !== 'ui') return <InvalidStoryUi text={part.text} allowRegex={!isNativeWork} />;
+      if (!part || part.kind === 'prose') return null;
+      if (part.kind !== 'ui') return <LegacyStoryUi text={part.text} />;
       const canonical = canonicalStorySegments[partIndex];
       const original = originalStorySegments[partIndex];
       const displayed = canonical?.kind === 'ui' ? canonical : part;
-      const matchingOriginal =
-        original?.kind === 'ui' && original.expression === displayed.expression
-          ? original
-          : undefined;
+      const matchingOriginal = original?.kind === 'ui' ? original : undefined;
       return (
         <StoryUi
-          key={`${source.id}:${source.hash}:${mode}:${part.id}:${JSON.stringify(displayed.messages)}`}
+          key={`${source.id}:${source.hash}:${mode}:${part.id}:${displayed.markup}`}
           segment={displayed}
-          originalMessages={matchingOriginal?.messages}
+          originalDoc={matchingOriginal?.doc}
           style={storyUiStyle}
           storyUiEnabled={storyUiEnabled}
           runActive={storyUiRunActive}
-          disableVariableSync={isNativeWork}
-          allowRegex={!isNativeWork}
           allowedImageUrls={isNativeWork ? allowedImageUrls : undefined}
           disableBotAssets={disableBotAssets}
           hasWorkControls={hasWorkControls}
@@ -653,8 +641,6 @@ export const SceneProseBody = memo(function SceneProseBody({
         )}
         {translationStreaming ? null : hasPackages && !presentation ? (
           <LoadingState presentation="placeholder" label={'봇 화면을 준비하고 있어요…'} />
-        ) : storyUiLoading ? (
-          <LoadingState presentation="placeholder" label={'결과 불러오는 중…'} />
         ) : nativeDisplay ? (
           <div data-testid={effectiveMode === 'original' ? 'source-text' : 'translation-text'}>
             <RisuMessageSurface

@@ -46,7 +46,7 @@ import {
   nativeRisuPackages,
 } from '../risu/risu-native-context.js';
 import { readSourceRunSnapshot } from '../execution/run-projections.js';
-import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
+import { scanStoryUi } from '#story-ui/scan';
 import type { Store } from '../store.js';
 import { compileStoryUiBlocks } from './story-ui.js';
 
@@ -594,21 +594,18 @@ function storyUiOpeningCbsResolver(snapshot: RunSnapshot): ((value: string) => s
 }
 
 export function compileAuthoredOpeningStoryUi(text: string, snapshot: RunSnapshot): string {
-  if (!text.includes('<a2ui>')) return text;
+  if (!text.includes('<story-ui')) return text;
   return compileStoryUiBlocks(text, {
     resolveImage: storyUiAssetResolver(() => snapshot),
     isImageUrlAllowed: storyUiImageUrlGuard(() => snapshot),
     resolveCbs: storyUiOpeningCbsResolver(snapshot),
-    allowRegex: !isNativeWorkOnlySnapshot(snapshot),
   }).text;
 }
 
 export function compileEditedSourceText(store: Store, sourceId: string, text: string) {
   const source = store.source(sourceId);
   const pinned = new Map<string, string>();
-  for (const segment of scanStoryUi(source.text, (value): value is StoryUiMessage[] =>
-    Array.isArray(value)
-  ))
+  for (const segment of scanStoryUi(source.text))
     if (segment.kind === 'ui')
       for (const [name, url] of Object.entries(segment.imageUrls ?? {}))
         pinned.set(name.trim().toLowerCase(), url);
@@ -619,6 +616,5 @@ export function compileEditedSourceText(store: Store, sourceId: string, text: st
     previousText: source.text,
     resolveImage: (name) => pinned.get(name.trim().toLowerCase()) ?? resolve(name),
     isImageUrlAllowed,
-    allowRegex: !isNativeWorkOnlySnapshot(runSnapshot),
   });
 }

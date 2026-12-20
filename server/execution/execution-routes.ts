@@ -27,7 +27,7 @@ import {
 import { withRisuFailureCode } from '../risu/risu-failure-code.js';
 import { applyNativeRisuAction } from '../risu/risu-native-actions.js';
 import { createNativeRisuHost } from '../risu/risu-native-host.js';
-import { readRunSnapshot, readStoredRunSnapshot, runResponse } from './run-projections.js';
+import { readStoredRunSnapshot, runResponse } from './run-projections.js';
 import { acceptPartialRun } from './partial-run-accept.js';
 import { dismissReaderRun } from './run-reader-state.js';
 import { updateSceneContext } from '../chat/scene-context.js';
@@ -39,13 +39,7 @@ import {
   translationVersions,
 } from '../chat/source-editing.js';
 import type { Store } from '../store.js';
-import { compileStoryUiBlocks } from '../story/story-ui.js';
-import {
-  compileEditedSourceText,
-  isNativeWorkOnlySnapshot,
-  storyUiAssetResolver,
-  storyUiImageUrlGuard,
-} from '../story/story-ui-assets.js';
+import { compileEditedSourceText } from '../story/story-ui-assets.js';
 import type { NarrativeLedgerExtractorRunner } from '../story/narrative-ledger-extractor-runner.js';
 import type { TaskQueuePort } from './task-runtime.js';
 
@@ -202,22 +196,6 @@ export function executionRoutes(
         ...(limit === undefined ? {} : { limit: String(limit) }),
         ...(before === undefined ? {} : { before }),
       })
-  );
-  registerEndpoint(
-    app,
-    readerEndpoints.previewStoryUi,
-    readerOperations.previewStoryUi,
-    ({ text: block, runId, allowRegex: requestedAllowRegex }) => {
-      const runSnapshot = runId ? readRunSnapshot(store, runId) : undefined;
-      const allowRegex = runSnapshot
-        ? !isNativeWorkOnlySnapshot(runSnapshot) && requestedAllowRegex !== false
-        : requestedAllowRegex;
-      return compileStoryUiBlocks(block, {
-        resolveImage: runSnapshot ? storyUiAssetResolver(() => runSnapshot) : undefined,
-        isImageUrlAllowed: runSnapshot ? storyUiImageUrlGuard(() => runSnapshot) : undefined,
-        ...(allowRegex === undefined ? {} : { allowRegex }),
-      });
-    }
   );
   registerEndpoint(
     app,

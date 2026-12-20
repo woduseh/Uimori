@@ -57,13 +57,12 @@ test('Native Work presentation: reader colors in light/dark, zero botThemes poll
 
   const openingFormUi = `부실 책상 위에 원고지와 메모장이 놓여 있었다.
 
-<a2ui>
-$/note = "첫 메모"
-root = Frame(Column([
-  Text("동아리 메모장", variant="title"),
-  TextField("부원 메모", $/note)
-]), "작업실 메모", kind="note")
-</a2ui>`;
+<story-ui>
+  <Frame title="작업실 메모" kind="note">
+    <Text variant="title">동아리 메모장</Text>
+    <Field name="note" label="부원 메모" value="첫 메모" />
+  </Frame>
+</story-ui>`;
 
   const work = createEmptyNativeWork('roleplay');
   work.premiseMd = '만화경 동아리실의 계절과 마감 이야기.';

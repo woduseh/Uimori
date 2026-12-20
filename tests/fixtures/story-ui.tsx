@@ -28,7 +28,7 @@ export async function mountGallery(
       {sources.map((source, index) => {
         const segment = parseStoryUi(source)[0];
         if (segment.kind !== 'ui') throw new Error(`Gallery block ${index} did not compile`);
-        return <StoryUi key={segment.expression} segment={segment} style={style} />;
+        return <StoryUi key={segment.markup} segment={segment} style={style} />;
       })}
     </div>
   );

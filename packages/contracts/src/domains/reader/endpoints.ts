@@ -204,12 +204,6 @@ export const readerEndpoints = {
     method: 'GET',
     path: '/chats/:chatId/activities',
   }),
-  previewStoryUi: defineEndpoint<typeof operations.previewStoryUi>()({
-    operation: 'reader.previewStoryUi',
-    method: 'POST',
-    path: '/story-ui/preview',
-    bodyLimit: 2 * 1024 * 1024,
-  }),
   readRun: defineEndpoint<typeof operations.readRun>()({
     operation: 'reader.readRun',
     method: 'GET',

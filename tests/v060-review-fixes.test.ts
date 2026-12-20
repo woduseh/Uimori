@@ -402,17 +402,14 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
     const secretUrl = `/api/package-image-blobs/${secretHash}`;
     const hiddenUrl = `/api/package-image-blobs/${hiddenHash}`;
 
-    const raw = `<a2ui>
-root = Column([
-  Image("${secretUrl}", description="비밀 이미지"),
-  Image("${allowedUrl}", description="공개 이미지"),
-  Figure("${secretUrl}", caption="비밀 피겨"),
-  Figure("{{img::locked}}", caption="저장별칭 피겨"),
-  Stage(backdrop="${secretUrl}", actors=[{image: "${secretUrl}", label: "비밀 배우"}, {image: "${allowedUrl}", label: "공개 배우"}]),
-  Strip([{image: "${secretUrl}", caption: "비밀 스트립"}, {image: "${allowedUrl}", caption: "공개 스트립"}]),
-  Graph(nodes=[{id: "n1", label: "비밀 노드", image: "${secretUrl}"}, {id: "n2", label: "공개 노드", image: "${allowedUrl}"}], edges=[{from: "n1", to: "n2"}])
-])
-</a2ui>`;
+    const raw = `<story-ui>
+  <Image src="${secretUrl}" alt="비밀 이미지" />
+  <Image src="${allowedUrl}" alt="공개 이미지" />
+  <Image src="{{img::locked}}" alt="저장별칭 이미지" />
+  <Post author="비밀 작성자" avatar="${secretUrl}">비밀 글</Post>
+  <Message speaker="공개 화자" avatar="${allowedUrl}">공개 말풍선</Message>
+  <Canvas><img src="${secretUrl}" alt="비밀 캔버스" /><img src="${allowedUrl}" alt="공개 캔버스" /></Canvas>
+</story-ui>`;
 
     // Even if compiled without server URL guard and with a forged stored imageUrls map:
     const compiled = normalizeStoryUiOutput(raw, (name) =>
@@ -467,16 +464,15 @@ root = Column([
     const serverCompiled = compileStoryUiBlocks(raw, {
       resolveImage: storyUiAssetResolver(() => snapshot),
       isImageUrlAllowed: storyUiImageUrlGuard(() => snapshot),
-      allowRegex: false,
     });
     const serverSeg = parseStoryUi(serverCompiled.text)[0]!;
     expect(serverSeg.kind).toBe('ui');
     if (serverSeg.kind !== 'ui') throw new Error('expected ui segment');
-    expect(JSON.stringify(serverSeg.messages)).toContain(allowedUrl);
-    expect(JSON.stringify(serverSeg.messages)).not.toContain(secretUrl);
+    expect(serverSeg.markup).toContain(allowedUrl);
+    expect(serverSeg.markup).not.toContain(secretUrl);
     expect(serverSeg.imageUrls).toBeUndefined();
 
-    // Server compile-time guard with botAssets=false blocks ALL package blobs in messages & imageUrls
+    // Server compile-time guard with botAssets=false blocks ALL package blobs in markup & imageUrls
     const disabledSnapshot = {
       ...snapshot,
       settings: { maxCalls: 4, botAssets: false, storyUi: true },
@@ -484,13 +480,12 @@ root = Column([
     const serverDisabled = compileStoryUiBlocks(raw, {
       resolveImage: storyUiAssetResolver(() => disabledSnapshot),
       isImageUrlAllowed: storyUiImageUrlGuard(() => disabledSnapshot),
-      allowRegex: false,
     });
     const disabledSeg = parseStoryUi(serverDisabled.text)[0]!;
     expect(disabledSeg.kind).toBe('ui');
     if (disabledSeg.kind !== 'ui') throw new Error('expected ui segment');
-    expect(JSON.stringify(disabledSeg.messages)).not.toContain(allowedUrl);
-    expect(JSON.stringify(disabledSeg.messages)).not.toContain(secretUrl);
+    expect(disabledSeg.markup).not.toContain(allowedUrl);
+    expect(disabledSeg.markup).not.toContain(secretUrl);
     expect(disabledSeg.imageUrls).toBeUndefined();
 
     // 4) visuals.guideMd static validation + renderNativeWorkVisualGuide scrubbing

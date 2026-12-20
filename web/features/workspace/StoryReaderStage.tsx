@@ -44,7 +44,6 @@ import { ResponseDisplay } from '../reader/StreamingResponse.js';
 import { ThemeBackground } from '../settings/ThemeBackground.js';
 import { TurnActivity } from '../story/TurnActivity.js';
 import { WorkStartSummaryCard } from '../story/WorkStartSummaryCard.js';
-import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
 import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { applyComposerPrefillText } from '../story/composer-draft.js';
@@ -355,9 +354,6 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   const effectiveBotAssetsEnabled =
     s.detail?.chat.settings.botAssets ?? generationDefaultsQuery.data?.botAssets ?? true;
   useReaderReflow(s.reader, readerContent, !!s.detail && !sourceEditing);
-  useStoryUiStyleSheet(
-    s.detail?.chat.settings.storyUi ? s.detail.chat.settings.storyUiStyle : undefined
-  );
   const refreshCurrentChat = useStableHandler(() => s.refresh(s.selected));
   const onStartChanged = useStableHandler(() => s.setNotice('첫 메시지를 바꿨어요.'));
   const onCheckPendingRequest = useStableHandler(() => actions.submitRequest(true));

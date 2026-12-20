@@ -19,8 +19,8 @@ function computeProtectedRanges(text: string): Range[] {
   }
   if (opening) ranges.push([opening.start, text.length]);
 
-  const a2uiRe = /<a2ui\b[^>]*>[\s\S]*?<\/a2ui>/giu;
-  for (let m = a2uiRe.exec(text); m; m = a2uiRe.exec(text)) {
+  const storyUiRe = /<(story-ui|a2ui)\b[^>]*>[\s\S]*?<\/\1\s*>/giu;
+  for (let m = storyUiRe.exec(text); m; m = storyUiRe.exec(text)) {
     ranges.push([m.index, m.index + m[0].length]);
   }
 

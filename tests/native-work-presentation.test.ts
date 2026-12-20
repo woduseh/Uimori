@@ -5,14 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { nativeWorkSchema } from '#contracts/operations';
-import {
-  compileStoryUiExpress,
-  evaluateStoryUiFunction,
-  extractStoryUiVariableBindings,
-  collectStoryUiBoundVariables,
-  parseStoryUi,
-  storyUiMessagesProblem,
-} from '#story-ui';
+import { parseStoryUi } from '#story-ui';
 import { resolveStoryUiPresentation } from '#story-ui/scan';
 import { BUILTIN_THEMES } from '../core/builtin-themes.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
@@ -301,26 +294,16 @@ describe('Resolution-time theme & Story UI cascade (zero botThemes/botStoryUiThe
       messageCss: '',
       templateHtml: '',
       templateCss: '',
-      storyUi: { baseStyle: 'fantasy', css: '& { --story-paper: #221; }' },
+      storyUi: { baseStyle: 'editorial', css: '& { --story-paper: #221; }' },
     });
-    const modelMessages = [
-      {
-        version: '1.0',
-        createSurface: {
-          surfaceId: 'main',
-          catalogId: 'uimori.story-ui.v1',
-          components: [{ id: 'root', component: 'Text', text: 'hi' }],
-          dataModel: { _uimori: { style: 'modern' } },
-        },
-      },
-    ];
+    const modelMeta = { style: 'modern' as const };
     const catalog: ThemeCatalog = {
       themes: [...BUILTIN_THEMES, botStoryUiTheme, chatStoryUiTheme],
       palettes: BUILTIN_PALETTES,
       preferences: defaultThemePreferences(),
     };
 
-    const fromModel = resolveStoryUiPresentation('auto', modelMessages, catalog, bot.id);
+    const fromModel = resolveStoryUiPresentation('auto', modelMeta, catalog, bot.id);
     expect(fromModel.style).toBe('modern');
     expect(fromModel.theme).toBeUndefined();
 
@@ -329,21 +312,21 @@ describe('Resolution-time theme & Story UI cascade (zero botThemes/botStoryUiThe
       ...catalog,
       preferences: { ...catalog.preferences, botStoryUiThemes: { [bot.id]: botStoryUiTheme.id } },
     };
-    const fromBotUi = resolveStoryUiPresentation('auto', modelMessages, withBotUiCatalog, bot.id);
+    const fromBotUi = resolveStoryUiPresentation('auto', modelMeta, withBotUiCatalog, bot.id);
     expect(fromBotUi.style).toBe('neon');
     expect(fromBotUi.theme?.id).toBe(botStoryUiTheme.id);
 
     // Chat style & chat theme beat botStoryUiTheme
     const fromChatStyle = resolveStoryUiPresentation(
       'tactical',
-      modelMessages,
+      modelMeta,
       withBotUiCatalog,
       bot.id
     );
     expect(fromChatStyle).toEqual({ style: 'tactical' });
     const fromChatTheme = resolveStoryUiPresentation(
       `theme:${chatStoryUiTheme.id}`,
-      modelMessages,
+      modelMeta,
       withBotUiCatalog,
       bot.id
     );
@@ -378,75 +361,23 @@ describe('Resolution-time theme & Story UI cascade (zero botThemes/botStoryUiThe
   });
 });
 
-describe('Trap #5 — Disable ?regex(...) and implicit chat-variable sync on Native Work Story UI while preserving legacy Risu', () => {
-  const regexBlock = `<a2ui>
-$/code = "1234"
-root = Column([
-  TextField("암호", $/code, checks=[?regex("^[0-9]+$", "숫자만 입력하세요")])
-])
-</a2ui>`;
+describe('Story UI v2 — No ?regex DSL or implicit chat-variable sync on Native Work or Legacy chats', () => {
+  const formBlock = `<story-ui>
+  <Field name="note" label="메모" value="초안" />
+  <Button action="submit" ok="true">제출</Button>
+</story-ui>`;
 
-  const formatRegexBlock = `<a2ui>
-$/code = "1234"
-root = Text(formatString("\${regex(value: /code, pattern: '^[0-9]+$')}"))
-</a2ui>`;
+  test('storyUiPrompt omits legacy ?regex and compileStoryUiBlocks handles v2 markup cleanly', () => {
+    const prompt = storyUiPrompt();
+    expect(prompt).not.toContain('?regex(');
+    expect(prompt).toContain('<story-ui');
 
-  test('compile/validate/eval/prompt block regex on Native Work (allowRegex: false) and allow on legacy (default)', () => {
-    // Legacy default allows ?regex and formatString regex
-    const legacyMsgs = compileStoryUiExpress(regexBlock);
-    expect(storyUiMessagesProblem(legacyMsgs)).toBeNull();
-    const legacyFmtMsgs = compileStoryUiExpress(formatRegexBlock);
-    expect(storyUiMessagesProblem(legacyFmtMsgs)).toBeNull();
-
-    // Native Work (allowRegex: false) rejects both at compile AND validation!
-    expect(() => compileStoryUiExpress(regexBlock, { allowRegex: false })).toThrow(/regex/i);
-    expect(storyUiMessagesProblem(legacyMsgs, { allowRegex: false })).toMatch(/regex/i);
-    expect(storyUiMessagesProblem(legacyFmtMsgs, { allowRegex: false })).toMatch(/regex/i);
-
-    // Runtime evaluator respects ctx.allowRegex === false while keeping legacy intact
-    expect(
-      evaluateStoryUiFunction(
-        'regex',
-        { value: '1234', pattern: '^[0-9]+$' },
-        { data: {}, basePath: '/', allowRegex: false },
-        0
-      )
-    ).toBeUndefined();
-    expect(
-      evaluateStoryUiFunction(
-        'regex',
-        { value: '1234', pattern: '^[0-9]+$' },
-        { data: {}, basePath: '/' },
-        0
-      )
-    ).toEqual({ valid: true });
-
-    // Prompt syntax: native omits ?regex, legacy retains it
-    const nativePrompt = storyUiPrompt({ allowRegex: false });
-    const legacyPrompt = storyUiPrompt({ allowRegex: true });
-    expect(nativePrompt).not.toContain('?regex(');
-    expect(nativePrompt).toContain('?length(min, max)');
-    expect(legacyPrompt).toContain('?regex(');
-
-    // normalizeStoryUiOutput / compileStoryUiBlocks
-    const nativeCompiled = compileStoryUiBlocks(regexBlock, { allowRegex: false });
-    expect(nativeCompiled.failures.length).toBeGreaterThan(0);
-    expect(parseStoryUi(nativeCompiled.text).some((seg) => seg.kind === 'ui')).toBe(false);
-
-    const legacyCompiled = compileStoryUiBlocks(regexBlock, { allowRegex: true });
-    expect(legacyCompiled.failures).toEqual([]);
-    expect(parseStoryUi(legacyCompiled.text).some((seg) => seg.kind === 'ui')).toBe(true);
-
-    // Pre-existing stored block is preserved verbatim during unrelated edits via previousText
-    const preserved = compileStoryUiBlocks(`${legacyCompiled.text}\n추가 문장`, {
-      previousText: legacyCompiled.text,
-      allowRegex: false,
-    });
-    expect(preserved.failures).toEqual([]);
-    expect(parseStoryUi(preserved.text).some((seg) => seg.kind === 'ui')).toBe(true);
+    const compiled = compileStoryUiBlocks(formBlock);
+    expect(compiled.failures).toEqual([]);
+    expect(parseStoryUi(compiled.text).some((seg) => seg.kind === 'ui')).toBe(true);
   });
 
-  test('opening compile, edited source compile, and start preview enforce allowRegex: false on Native Work', async () => {
+  test('opening compile, edited source compile, and start preview handle Story UI v2 on Native Work', async () => {
     const store = createTestStore();
     const bot = createPresentedWork(store);
     const nativeSnapshot: RunSnapshot = {
@@ -465,11 +396,10 @@ root = Text(formatString("\${regex(value: /code, pattern: '^[0-9]+$')}"))
         nativeWork: bot,
       },
     };
-    const openingOut = compileAuthoredOpeningStoryUi(regexBlock, nativeSnapshot);
-    expect(parseStoryUi(openingOut).some((s) => s.kind === 'ui')).toBe(false);
+    const openingOut = compileAuthoredOpeningStoryUi(formBlock, nativeSnapshot);
+    expect(parseStoryUi(openingOut).some((s) => s.kind === 'ui')).toBe(true);
 
-    // Start preview for Native Work rejects ?regex
-    const botWithRegexOpening = store.product.content(
+    const botWithUiOpening = store.product.content(
       {
         format: NATIVE_WORK_FORMAT,
         kind: 'bot',
@@ -478,27 +408,26 @@ root = Text(formatString("\${regex(value: /code, pattern: '^[0-9]+$')}"))
         expectedRevision: bot.revision,
         work: {
           ...bot.work,
-          openings: [{ id: 'ep-regex', title: 'Regex Test', textMd: regexBlock }],
+          openings: [{ id: 'ep-ui', title: 'Story UI Test', textMd: formBlock }],
         },
       },
       bot.id
     ) as NativeWorkContent;
-    const preview = await nativeRisuStartPreview(store, botWithRegexOpening.id, {
-      startId: 'ep-regex',
+    const preview = await nativeRisuStartPreview(store, botWithUiOpening.id, {
+      startId: 'ep-ui',
     });
     expect('storyUiText' in preview && preview.storyUiText).toBeTruthy();
     expect(
       parseStoryUi((preview as { storyUiText?: string }).storyUiText ?? '').some(
         (s) => s.kind === 'ui'
       )
-    ).toBe(false);
+    ).toBe(true);
 
-    // compileEditedSourceText blocks new ?regex in Native Work chat
     const { chat } = createChat(store, {
       title: '편집 검사',
       botId: bot.id,
       nativeStart: {
-        packageRevision: botWithRegexOpening.revision,
+        packageRevision: botWithUiOpening.revision,
         startId: null,
         storyUi: true,
         idempotencyKey: randomUUID(),
@@ -529,26 +458,11 @@ root = Text(formatString("\${regex(value: /code, pattern: '^[0-9]+$')}"))
     const source = store.transaction(() =>
       store.completeRunInTransaction(createdRun.run.id, '초기 산문', ZERO_USAGE)
     );
-    const editResult = compileEditedSourceText(store, source.id, regexBlock);
-    expect(editResult.failures.length).toBeGreaterThan(0);
+    const editResult = compileEditedSourceText(store, source.id, formBlock);
+    expect(editResult.failures).toEqual([]);
   });
 
-  test('variable bindings & HTTP saveStoryUiInputs / runStoryUiAction.inputValues are blocked on Native Work and preserved on legacy Risu', async () => {
-    const formBlock = `<a2ui>
-$/note = "초안"
-root = Column([
-  TextField("메모", $/note),
-  Button(Text("제출"), action=Event("submit", {ok: true}))
-])
-</a2ui>`;
-    const msgs = compileStoryUiExpress(formBlock, { allowRegex: false });
-    expect(extractStoryUiVariableBindings(msgs)).toHaveLength(1);
-    expect(extractStoryUiVariableBindings(msgs, { disableVariableSync: true })).toEqual([]);
-    expect(collectStoryUiBoundVariables(msgs, { note: '초안' })).toEqual({ note: '초안' });
-    expect(
-      collectStoryUiBoundVariables(msgs, { note: '초안' }, { disableVariableSync: true })
-    ).toEqual({});
-
+  test('legacy /story-ui/inputs route is removed while runStoryUiAction works cleanly on Native Work and Legacy chats', async () => {
     const store = createTestStore();
     const nativeBot = createPresentedWork(store);
     const legacyBot = createLegacyRisuBot(store);
@@ -560,13 +474,13 @@ root = Column([
       requireRequestModel: () => {},
     });
 
-    const compiledFormText = normalizeStoryUiOutput(formBlock, undefined, { allowRegex: false });
+    const compiledFormText = normalizeStoryUiOutput(formBlock);
     const formSegment = parseStoryUi(compiledFormText).find((s) => s.kind === 'ui')!;
     if (formSegment.kind !== 'ui') throw new Error('expected ui segment');
 
     // Native Work chat
     const { chat: nativeChat } = createChat(store, {
-      title: '네이티브 변수 차단',
+      title: '네이티브 스토리 UI 액션',
       botId: nativeBot.id,
       nativeStart: {
         packageRevision: nativeBot.revision,
@@ -601,7 +515,6 @@ root = Column([
       store.completeRunInTransaction(nativeRun.run.id, compiledFormText, ZERO_USAGE)
     );
 
-    // 1. saveStoryUiInputs blocked with 400 STORY_UI_INVALID_ACTION on Native Work
     const saveNative = await app.inject({
       method: 'POST',
       url: `/api/chats/${nativeChat.id}/story-ui/inputs`,
@@ -612,28 +525,8 @@ root = Column([
         values: { note: '수정됨' },
       },
     });
-    expect(saveNative.statusCode).toBe(400);
-    expect(saveNative.json().code).toBe('STORY_UI_INVALID_ACTION');
+    expect(saveNative.statusCode).toBe(404);
 
-    // 2. runStoryUiAction WITH inputValues blocked with 400 on Native Work
-    const actionWithInputs = await app.inject({
-      method: 'POST',
-      url: `/api/chats/${nativeChat.id}/story-ui/actions`,
-      payload: {
-        sourceRevision: nativeSource.id,
-        sourceHash: nativeSource.hash,
-        blockId: formSegment.id,
-        eventName: 'submit',
-        context: { ok: true },
-        mode: 'short',
-        idempotencyKey: randomUUID(),
-        inputValues: { note: '수정됨' },
-      },
-    });
-    expect(actionWithInputs.statusCode).toBe(400);
-    expect(actionWithInputs.json().code).toBe('STORY_UI_INVALID_ACTION');
-
-    // 3. runStoryUiAction WITHOUT inputValues succeeds on Native Work
     const actionClean = await app.inject({
       method: 'POST',
       url: `/api/chats/${nativeChat.id}/story-ui/actions`,
@@ -642,14 +535,14 @@ root = Column([
         sourceHash: nativeSource.hash,
         blockId: formSegment.id,
         eventName: 'submit',
-        context: { ok: true },
+        context: { ok: true, note: '수정됨' },
         mode: 'short',
         idempotencyKey: randomUUID(),
       },
     });
     expect(actionClean.statusCode).toBe(200);
 
-    // 4. Legacy Risu chat still allows saveStoryUiInputs cleanly!
+    // Legacy chat action also succeeds cleanly
     const legacyChat = store.createChat('레거시 채팅', { botId: legacyBot.id });
     store.settings(legacyChat.id, legacyChat.settingsRevision, { maxCalls: 2, storyUi: true });
     const legacyRun = store.transaction(() =>
@@ -677,18 +570,20 @@ root = Column([
     const legacySource = store.transaction(() =>
       store.completeRunInTransaction(legacyRun.run.id, compiledFormText, ZERO_USAGE)
     );
-    const saveLegacy = await app.inject({
+    const actionLegacy = await app.inject({
       method: 'POST',
-      url: `/api/chats/${legacyChat.id}/story-ui/inputs`,
+      url: `/api/chats/${legacyChat.id}/story-ui/actions`,
       payload: {
         sourceRevision: legacySource.id,
         sourceHash: legacySource.hash,
         blockId: formSegment.id,
-        values: { note: '레거시 저장' },
+        eventName: 'submit',
+        context: { ok: true, note: '레거시 메모' },
+        mode: 'short',
+        idempotencyKey: randomUUID(),
       },
     });
-    expect(saveLegacy.statusCode).toBe(200);
-    expect(saveLegacy.json().values.note).toBe('레거시 저장');
+    expect(actionLegacy.statusCode).toBe(200);
 
     await app.close();
   });

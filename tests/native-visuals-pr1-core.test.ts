@@ -1319,9 +1319,9 @@ describe('PR 1.3: Bug fixes — case-folding compression, direct blob URL leak c
       '',
       '인라인 코드 `{{img::inside_code}}` 와 본문 {{img::동아리방/밤}}',
       '',
-      '<a2ui>',
-      'root = Image("{{img::inside_a2ui}}")',
-      '</a2ui>',
+      '<story-ui>',
+      '  <Image src="{{img::inside_story_ui}}" />',
+      '</story-ui>',
     ].join('\n');
 
     const tokens = extractNativeMediaTokens(sample);
@@ -1330,7 +1330,7 @@ describe('PR 1.3: Bug fixes — case-folding compression, direct blob URL leak c
     expect(hasCompleteNativeMediaToken('`{{img::a}}`')).toBe(false);
     expect(stripNativeMediaTokens(sample)).toContain('{{img::inside_fence}}');
     expect(stripNativeMediaTokens(sample)).toContain('`{{img::inside_code}}`');
-    expect(stripNativeMediaTokens(sample)).toContain('Image("{{img::inside_a2ui}}")');
+    expect(stripNativeMediaTokens(sample)).toContain('<Image src="{{img::inside_story_ui}}" />');
     expect(stripNativeMediaTokens(sample)).not.toContain('{{img::하나/웃음}}');
     expect(stripNativeMediaTokens(sample)).not.toContain('{{img::동아리방/밤}}');
 

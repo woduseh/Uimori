@@ -313,8 +313,8 @@ function computeCodeAndA2uiRanges(text: string): Range[] {
     }
   }
 
-  const a2uiRe = /<(a2ui|uimori-ui)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/giu;
-  for (let m = a2uiRe.exec(text); m; m = a2uiRe.exec(text)) {
+  const storyUiRe = /<(story-ui|a2ui|uimori-ui)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/giu;
+  for (let m = storyUiRe.exec(text); m; m = storyUiRe.exec(text)) {
     ranges.push([m.index, m.index + m[0].length]);
   }
   ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);

@@ -98,9 +98,10 @@ test('Native Opening Gallery supports multilingual route switching, group filter
         '',
         '{{img::morning_cg}}',
         '',
-        '<a2ui>',
-        'root = Column([Text("아침 채점표"), Text("오늘의 첫마디를 기다리는 중")])',
-        '</a2ui>',
+        '<story-ui>',
+        '  <Text>아침 채점표</Text>',
+        '  <Text>오늘의 첫마디를 기다리는 중</Text>',
+        '</story-ui>',
       ].join('\n'),
       card: {
         routeId: 'ep01',

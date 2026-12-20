@@ -4,7 +4,7 @@ import {
   projectVisibleLogicalHistory,
   visibleStoryHistory,
 } from '../../core/narrative-visibility.js';
-import { isSafeRegex } from '#story-ui/scan';
+import { isSafeRegex } from '../../core/safe-regex.js';
 import type { RisuContent, ContentAttachment } from '../../core/risu-content.js';
 import { validateLoreContextPolicy, retainsLoreBody } from '../../core/lore-context.js';
 import { countTextTokens, textTokenExcerpt } from '../../core/text-tokens.js';

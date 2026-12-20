@@ -2231,7 +2231,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
     test('Peer Review #1 [P0]: omitted/restricted Story UI pins, referenceLayout, and writerHistory NEVER leak into dynamicHost', async () => {
       const world = seedWorld(VARIANT_ALPHA);
       const pinCanary = 'CANARY_STORY_UI_PIN_7733';
-      const boardExpr = `<a2ui>\n[pin:status] [{"version":"v0.10","createSurface":{"surfaceId":"s-1","catalogId":"uimori.story-ui.v1"}},{"version":"v0.10","updateComponents":{"surfaceId":"s-1","components":[{"id":"root","component":"Text","text":"${pinCanary}"}]}}]\n</a2ui>`;
+      const boardExpr = `<story-ui pin="status"><Text>${pinCanary}</Text></story-ui>`;
       const sPin = completedSource(world.store, world.chatId, `비밀 장면 본문\n\n${boardExpr}`);
 
       // Omit sPin and test Story UI enabled + action targeting sPin
@@ -2253,7 +2253,6 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
           sourceRevision: sPin.id,
           sourceHash: sPin.hash,
           blockId: 's-1',
-          surfaceId: 's-1',
           name: 'inspect',
           context: {},
           mode: 'continue',

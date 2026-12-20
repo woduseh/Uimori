@@ -28,7 +28,6 @@ import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
 import { StoryUi } from '../reader/LazyStoryUi.js';
 import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { extractStoryPinHeader } from '../reader/story-pin-header.js';
-import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
 import { NarrativeStateTab } from './NarrativeStateTab.js';
 import { WorkControlsTab } from './WorkControlsTab.js';
@@ -50,7 +49,6 @@ export function DirectingPanel({
   storyUiStyle,
   storyUiEnabled = true,
   botAssetsEnabled = true,
-  isNativeWork = false,
   translated,
   authorNote,
   profileRevision,
@@ -212,7 +210,7 @@ export function DirectingPanel({
   const pin = board.pins.find((item) => item.slot === selectedPinSlot) ?? board.pins[0];
   const segment = (translated && pin?.translated) || pin?.original;
   const boardId = useId();
-  const presentation = useStoryUiPresentation(storyUiStyle, segment?.messages);
+  const presentation = useStoryUiPresentation(storyUiStyle, segment?.doc);
   const theme = presentation.theme?.storyUi;
   const boardCss = useMemo(
     () => scopedStoryBoardCss(theme?.boardCss ?? '', boardId),
@@ -220,7 +218,6 @@ export function DirectingPanel({
   );
   const matchedStyle =
     segment && !theme && presentation.style !== 'default' ? presentation.style : undefined;
-  useStoryUiStyleSheet(matchedStyle);
 
   async function saveAuthorNote(overrideText?: string) {
     const nextNote = overrideText ?? noteDraftRef.current;
@@ -352,9 +349,9 @@ export function DirectingPanel({
               )}
               {segment && pin ? (
                 <StoryUi
-                  key={`${pin.sourceId ?? 'starter'}:${pin.slot}:${segment.id}:${JSON.stringify(segment.messages)}`}
+                  key={`${pin.sourceId ?? 'starter'}:${pin.slot}:${segment.id}:${segment.markup}`}
                   segment={segment}
-                  originalMessages={pin.original.messages}
+                  originalDoc={pin.original.doc}
                   chatId={chatId}
                   sourceId={pin.sourceId ?? undefined}
                   sourceHash={
@@ -367,8 +364,6 @@ export function DirectingPanel({
                   runActive={runActive}
                   hasWorkControls={hasWorkControls}
                   actionBlockId={pin.original.id}
-                  disableVariableSync={isNativeWork}
-                  allowRegex={!isNativeWork}
                   disableBotAssets={!botAssetsEnabled}
                   refresh={onRefreshChat}
                   beginAdmission={beginStoryUiAdmission}
@@ -390,7 +385,7 @@ export function DirectingPanel({
                 <LoadingState loading={board.loading} error={board.error} />
               ) : (
                 <div className="directing-empty">
-                  <p>{'고정된 이야기 UI(<a2ui>) 현황판이 아직 없어요.'}</p>
+                  <p>{'고정된 이야기 UI 현황판이 아직 없어요.'}</p>
                   <p className="muted">
                     {'이야기 중 현황판 블록이 고정되면 이곳에 최신 상태가 모여요.'}
                   </p>

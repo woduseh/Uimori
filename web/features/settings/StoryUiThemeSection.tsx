@@ -1,4 +1,4 @@
-import type { StoryUiStyle } from '#story-ui/scan';
+import { normalizeStoryUiStyle, type StoryUiStyle } from '#story-ui/scan';
 import type { Theme, ThemeDefinition } from '../../../core/themes.js';
 import { AddIcon } from '../../ui/ui-icons.js';
 import { themeText } from '../library/builtin-labels.js';
@@ -10,17 +10,11 @@ const namedStoryUiBaseSwatches: Record<
   Exclude<StoryUiStyle, 'default'>,
   readonly [string, string, string, string]
 > = {
+  modern: ['#f3f6fb', '#ffffff', '#0071e3', '#111827'],
+  editorial: ['#f4ede0', '#faf5ea', '#8a5a2b', '#2a2119'],
   'east-asian': ['#f4efe2', '#fbf7ec', '#a8372a', '#1f221f'],
-  fantasy: ['#f1e5c8', '#f9f0da', '#8a6418', '#35291d'],
-  modern: ['#f2f5fb', '#ffffff', '#0071e3', '#111827'],
-  period: ['#eee8dd', '#f8f4ec', '#7a3b34', '#262120'],
-  'blue-archive': ['#f3f7f8', '#ffffff', '#77d4fb', '#2a323e'],
-  idol: ['#ffffff', '#f6f3fb', '#e3206f', '#1f1830'],
-  neon: ['#08090d', '#10141c', '#fcee0a', '#d9f6f4'],
-  horror: ['#0c0b0b', '#171413', '#c4b9ad', '#d2cbc3'],
   tactical: ['#e9e8dc', '#f3f2e8', '#4c5a2a', '#20241a'],
-  romance: ['#fbf3ee', '#fffaf6', '#b24c63', '#4a3438'],
-  pop: ['#ffffff', '#f5f5f5', '#e60012', '#111111'],
+  neon: ['#090b12', '#121726', '#fcee0a', '#e4f7f5'],
 };
 
 function extractRootDeclarations(cleanedCss: string): string {
@@ -83,12 +77,13 @@ export function storyUiCardPreview(
     rootBlock,
     /color-scheme\s*:\s*([^;{}]+)/i
   )?.toLowerCase();
+  const baseStyle = normalizeStoryUiStyle(storyUi.baseStyle) ?? 'default';
   const colorScheme: 'light' | 'dark' =
     explicitScheme === 'light' || explicitScheme === 'dark'
       ? explicitScheme
-      : storyUi.baseStyle === 'neon' || storyUi.baseStyle === 'horror'
+      : baseStyle === 'neon'
         ? 'dark'
-        : storyUi.baseStyle === 'default'
+        : baseStyle === 'default'
           ? mode
           : 'light';
   const readVar = (name: string) => {
@@ -101,9 +96,9 @@ export function storyUiCardPreview(
   };
   const fallbackColors = baselineThemeColors[colorScheme];
   const base: readonly [string, string, string, string] =
-    storyUi.baseStyle === 'default'
+    baseStyle === 'default'
       ? [fallbackColors.panel, fallbackColors.surface, fallbackColors.accent, fallbackColors.text]
-      : namedStoryUiBaseSwatches[storyUi.baseStyle];
+      : namedStoryUiBaseSwatches[baseStyle];
   return {
     swatches: [
       readVar('paper') ?? base[0],

@@ -1,4 +1,4 @@
-import { isStoryUiStyleSetting, type StoryUiStyleSetting } from '#story-ui/scan';
+import { normalizeStoryUiStyleSetting, type StoryUiStyleSetting } from '#story-ui/scan';
 import type { ModelRef } from './product.js';
 import type { Settings } from './types.js';
 import { MAX_AUTO_REFUSAL_RETRIES, MAX_MAIN_MODEL_CALLS } from '#contracts';
@@ -124,7 +124,9 @@ export function normalizeChatSettings(value: unknown): Settings {
     throw Object.assign(new Error('Invalid automatic translation setting'), { statusCode: 400 });
   if (input.storyUi !== undefined && typeof input.storyUi !== 'boolean')
     throw Object.assign(new Error('Invalid story UI setting'), { statusCode: 400 });
-  if (input.storyUiStyle !== undefined && !isStoryUiStyleSetting(input.storyUiStyle))
+  const normalizedStoryUiStyle =
+    input.storyUiStyle !== undefined ? normalizeStoryUiStyleSetting(input.storyUiStyle) : undefined;
+  if (input.storyUiStyle !== undefined && !normalizedStoryUiStyle)
     throw Object.assign(new Error('Invalid story UI style'), { statusCode: 400 });
   if (
     input.autoRefusalRetryEnabled !== undefined &&
@@ -164,7 +166,7 @@ export function normalizeChatSettings(value: unknown): Settings {
     maxCalls: input.maxCalls!,
     ...(input.autoTranslate !== undefined ? { autoTranslate: input.autoTranslate } : {}),
     ...(input.storyUi !== undefined ? { storyUi: input.storyUi } : {}),
-    ...(input.storyUiStyle !== undefined ? { storyUiStyle: input.storyUiStyle } : {}),
+    ...(normalizedStoryUiStyle !== undefined ? { storyUiStyle: normalizedStoryUiStyle } : {}),
     ...(input.autoRefusalRetryEnabled !== undefined
       ? { autoRefusalRetryEnabled: input.autoRefusalRetryEnabled }
       : {}),

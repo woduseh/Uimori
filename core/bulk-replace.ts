@@ -1,6 +1,4 @@
-import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
-
-const isStoryUiMessageArray = (value: unknown): value is StoryUiMessage[] => Array.isArray(value);
+import { scanStoryUi } from '#story-ui/scan';
 
 export type BulkReplaceKind = 'translation' | 'original';
 
@@ -88,7 +86,7 @@ function replaceRawOccurrences(
 }
 
 const PROTECTED_PROSE_TOKEN_RE =
-  /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<(?:uimori-ui|a2ui)\b[^>]*>[\s\S]*?(?:<\/(?:uimori-ui|a2ui)\s*>|$)|\{\{|<\/?[A-Za-z][^>]*>/giu;
+  /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<(?:story-ui|uimori-ui|a2ui)\b[^>]*>[\s\S]*?(?:<\/(?:story-ui|uimori-ui|a2ui)\s*>|$)|\{\{|<\/?[A-Za-z][^>]*>/giu;
 
 function findBalancedCbsEnd(text: string, openIndex: number): number {
   let depth = 0;
@@ -180,8 +178,8 @@ export function findOccurrenceRanges(
   if (!protectMarkup) {
     replaceRawOccurrences(source, find, find, caseSensitive, 0, hitOffsets);
   } else {
-    for (const segment of scanStoryUi(source, isStoryUiMessageArray)) {
-      if (segment.kind !== 'ui') {
+    for (const segment of scanStoryUi(source)) {
+      if (segment.kind === 'prose') {
         walkProtectedProseChunk(segment.text, segment.start, (prose, offset) => {
           replaceRawOccurrences(prose, find, find, caseSensitive, offset, hitOffsets);
         });
@@ -202,8 +200,8 @@ export function replaceAllOccurrences(
   if (!protectMarkup) return replaceRawOccurrences(source, find, replace, caseSensitive);
   let out = '';
   let count = 0;
-  for (const segment of scanStoryUi(source, isStoryUiMessageArray)) {
-    if (segment.kind === 'ui') {
+  for (const segment of scanStoryUi(source)) {
+    if (segment.kind !== 'prose') {
       out += source.slice(segment.start, segment.end);
     } else {
       const res = replaceWithinProseChunk(

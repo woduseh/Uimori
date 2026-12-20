@@ -4,197 +4,209 @@ import {
   type NativeCustomViewDefinition,
 } from '../../../core/custom-views.js';
 import { extractNativeMediaTokens, stripNativeMediaTokens } from '../../../core/native-media.js';
-import { encodeStoryUi, parseStoryUi, validateStoryUiMessages } from './story-ui.js';
-import {
-  storyUiDisplayValues,
-  storyUiNestedTextKeys,
-  storyUiTextLists,
-  storyUiTextKeys as visibleFields,
-} from './story-ui-catalog.js';
-import { parseStoryUiExpression } from './story-ui-expression.js';
+import { decodeHtmlEntities } from './story-ui-markup.js';
+import { encodeStoryUi, scanStoryUi } from './story-ui-scan.js';
 
-type Slot = {
-  owner: Record<string, unknown> | unknown[];
-  key: string | number;
-  text: string;
-  format?: boolean;
+const TRANSLATABLE_ATTRS = new Set([
+  'title',
+  'subtitle',
+  'label',
+  'caption',
+  'sender',
+  'author',
+  'tag',
+  'meta',
+  'hint',
+  'status',
+  'placeholder',
+  'alt',
+  'aria-label',
+]);
+
+const STAT_VALUE_TAGS = new Set(['stat', 'metric']);
+
+const humanText = (value: string): boolean => {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (/^[+-]?(?:\d[\d,.]*)(?:\s*%|\s*[a-zA-Z]+)?$/u.test(trimmed)) return false;
+  if (/^(?:https?:\/\/|\/|\{\{\s*(?:img|image|asset|emotion|raw|path|bgm|sfx)::)/iu.test(trimmed)) {
+    return false;
+  }
+  return true;
 };
-const dynamicExpressions = (text: string) =>
-  parseStoryUiExpression(text)
-    .filter((part) => typeof part !== 'string')
-    .map((part) => JSON.stringify(part))
-    .sort();
-const record = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
-const humanText = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  !!value.trim() &&
-  !/^[+-]?(?:\d[\d,.]*)(?:\s*%|\s*[a-zA-Z]+)?$/u.test(value.trim()) &&
-  !/^(?:https?:\/\/|\/|\$\/)/iu.test(value.trim());
 
-function textSlots(messages: unknown): Slot[] {
-  const result: Slot[] = [];
-  const add = (owner: Record<string, unknown> | unknown[], key: string | number) => {
-    if (!Object.hasOwn(owner, key)) return;
-    const value = (owner as Record<string | number, unknown>)[key];
-    if (humanText(value)) result.push({ owner, key, text: value });
-  };
-  if (!Array.isArray(messages) || !record(messages[0]) || !record(messages[0].createSurface))
-    return result;
-  const components = messages[0].createSurface.components;
-  if (!Array.isArray(components)) return result;
-  for (const component of components) {
-    if (!record(component)) continue;
-    for (const key of visibleFields) add(component, key);
-    if (storyUiDisplayValues.has(String(component.component))) add(component, 'value');
-    for (const [collection, keys] of Object.entries(storyUiNestedTextKeys)) {
-      const items = component[collection];
-      if (Array.isArray(items))
-        for (const item of items) if (record(item)) for (const key of keys) add(item, key);
-    }
-    for (const key of storyUiTextLists) {
-      const list = component[key];
-      if (Array.isArray(list))
-        list.forEach((_, i) => {
-          add(list, i);
-        });
-    }
-    if (component.component === 'DataTable') {
-      if (Array.isArray(component.rows))
-        for (const row of component.rows)
-          if (Array.isArray(row))
-            row.forEach((_, i) => {
-              add(row, i);
-            });
-    }
-  }
-  const visiblePaths = new Map<string, string[]>();
-  const protectedPaths = new Map<string, string[]>();
-  protectedPaths.set(JSON.stringify(['_uimori']), ['_uimori']);
-  const formatted = new Set<Record<string, unknown>>();
-  const dataModel = messages[0].createSurface.dataModel;
-  const resolve = (path: string, scope: string[]) => {
-    const relative = path.replace(/^\//u, '');
-    return [
-      ...(path.startsWith('/') ? [] : scope),
-      ...(relative
-        ? relative.split('/').map((part) => part.replace(/~1/g, '/').replace(/~0/g, '~'))
-        : []),
-    ];
-  };
-  const keyOf = (path: string[]) => JSON.stringify(path);
-  const read = (path: string[]) => {
-    let current: unknown = dataModel;
-    for (const part of path) {
-      if ((!record(current) && !Array.isArray(current)) || !Object.hasOwn(current, part))
-        return undefined;
-      current = (current as Record<string, unknown>)[part];
-    }
-    return current;
-  };
-  const bindings = (value: unknown, visible: boolean, scope: string[]) => {
-    if (Array.isArray(value)) {
-      for (const item of value) bindings(item, visible, scope);
-      return;
-    }
-    if (!record(value)) return;
-    if (
-      visible &&
-      (value['@call'] === 'formatString' || value.call === 'formatString') &&
-      record(value.args) &&
-      typeof value.args.value === 'string'
-    ) {
-      const args = value.args;
-      if (!formatted.has(args) && humanText(args.value)) {
-        try {
-          dynamicExpressions(args.value);
-          result.push({ owner: args, key: 'value', text: args.value, format: true });
-          formatted.add(args);
-        } catch {}
+type MarkupSlot = {
+  start: number;
+  end: number;
+  text: string;
+  kind: 'attr' | 'text';
+  quote?: '"' | "'";
+};
+
+function escapeXmlAttr(value: string, quote: '"' | "'"): string {
+  const base = value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
+  return quote === '"' ? base.replace(/"/gu, '&quot;') : base.replace(/'/gu, '&#39;');
+}
+
+function escapeXmlText(value: string): string {
+  return value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
+}
+
+/**
+ * Extracts translatable attribute values and visible text nodes from `<story-ui>` markup
+ * (including visible text inside `<Canvas>` HTML/SVG while skipping `<style>`, `<script>`,
+ * attributes like `data-action`/`style`/`pin`, and structural markup).
+ */
+export function extractStoryUiMarkupTranslatables(markup: string): {
+  texts: string[];
+  rebuild: (translated: readonly string[]) => string;
+} {
+  const slots: MarkupSlot[] = [];
+  const n = markup.length;
+  let pos = 0;
+
+  while (pos < n) {
+    const lt = markup.indexOf('<', pos);
+    const textEnd = lt < 0 ? n : lt;
+    if (textEnd > pos) {
+      const rawSlice = markup.slice(pos, textEnd);
+      const lead = rawSlice.length - rawSlice.trimStart().length;
+      const trail = rawSlice.length - rawSlice.trimEnd().length;
+      const innerStart = pos + lead;
+      const innerEnd = textEnd - trail;
+      if (innerEnd > innerStart) {
+        const decoded = decodeHtmlEntities(markup.slice(innerStart, innerEnd));
+        if (humanText(decoded)) {
+          slots.push({ start: innerStart, end: innerEnd, text: decoded, kind: 'text' });
+        }
       }
-      return;
     }
-    if (
-      !visible &&
-      (value['@call'] === 'formatString' || value.call === 'formatString') &&
-      record(value.args) &&
-      typeof value.args.value === 'string'
-    ) {
-      try {
-        for (const part of parseStoryUiExpression(value.args.value)) bindings(part, false, scope);
-      } catch {
-        protectedPaths.set(keyOf([]), []);
-      }
-      return;
-    }
-    const path =
-      typeof value['@path'] === 'string'
-        ? value['@path']
-        : typeof value.path === 'string'
-          ? value.path
-          : undefined;
-    if (path !== undefined) {
-      const resolved = resolve(path, scope);
-      (visible ? visiblePaths : protectedPaths).set(keyOf(resolved), resolved);
-      return;
-    }
-    for (const [key, item] of Object.entries(value))
-      bindings(item, visibleFields.includes(key), scope);
-  };
-  const byId = new Map(components.filter(record).map((component) => [component.id, component]));
-  const visited = new Set<string>();
-  const walk = (id: string, scope: string[]) => {
-    const visitKey = JSON.stringify([id, scope]);
-    if (visited.has(visitKey)) return;
-    visited.add(visitKey);
-    const component = byId.get(id);
-    if (!component) return;
-    for (const [key, value] of Object.entries(component)) {
-      if (key !== 'children')
-        bindings(
-          value,
-          visibleFields.includes(key) ||
-            (key === 'value' && storyUiDisplayValues.has(String(component.component))),
-          scope
-        );
-    }
-    const refs: string[] = [];
-    for (const key of ['child', 'trigger', 'content'])
-      if (typeof component[key] === 'string') refs.push(component[key] as string);
-    if (Array.isArray(component.tabs))
-      for (const tab of component.tabs)
-        if (record(tab) && typeof tab.child === 'string') refs.push(tab.child);
-    if (Array.isArray(component.children))
-      refs.push(
-        ...component.children.filter((child): child is string => typeof child === 'string')
-      );
-    for (const ref of refs) walk(ref, scope);
-    if (
-      record(component.children) &&
-      typeof component.children.componentId === 'string' &&
-      typeof component.children.path === 'string'
-    ) {
-      const collectionPath = resolve(component.children.path, scope);
-      const collection = read(collectionPath);
-      const templateId = component.children.componentId;
-      if (Array.isArray(collection))
-        collection.forEach((_, index) => {
-          walk(templateId, [...collectionPath, String(index)]);
-        });
-    }
-  };
-  walk('root', []);
-  const overlaps = (left: string[], right: string[]) =>
-    left
-      .slice(0, Math.min(left.length, right.length))
-      .every((part, index) => part === right[index]);
-  for (const parts of visiblePaths.values()) {
-    if (!parts.length || [...protectedPaths.values()].some((other) => overlaps(parts, other)))
+    if (lt < 0) break;
+
+    // Comment
+    if (markup.startsWith('<!--', lt)) {
+      const end = markup.indexOf('-->', lt + 4);
+      pos = end < 0 ? n : end + 3;
       continue;
-    const parent = read(parts.slice(0, -1));
-    if (record(parent) || Array.isArray(parent)) add(parent, parts[parts.length - 1]);
+    }
+
+    // Closing tag
+    if (markup[lt + 1] === '/') {
+      const gt = markup.indexOf('>', lt + 2);
+      pos = gt < 0 ? n : gt + 1;
+      continue;
+    }
+
+    const tagMatch = /^<([A-Za-z][A-Za-z0-9_-]*)/u.exec(markup.slice(lt));
+    if (!tagMatch) {
+      pos = lt + 1;
+      continue;
+    }
+    const tagLower = tagMatch[1]!.toLowerCase();
+
+    // Scan attributes within the opening tag
+    let i = lt + 1 + tagMatch[1]!.length;
+    let quote: '"' | "'" | null = null;
+    let braceDepth = 0;
+    let tagEnd = -1;
+    while (i < n) {
+      const ch = markup[i]!;
+      if (quote) {
+        if (ch === '\\') {
+          i += 2;
+          continue;
+        }
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '{') {
+        braceDepth++;
+      } else if (ch === '}' && braceDepth > 0) {
+        braceDepth--;
+      } else if (ch === '>' && braceDepth === 0) {
+        tagEnd = i;
+        break;
+      }
+      i++;
+    }
+    if (tagEnd < 0) break;
+
+    // Skip raw `<style>` and `<script>` bodies completely
+    if (tagLower === 'style' || tagLower === 'script') {
+      const closeRe = new RegExp(`</${tagLower}\\s*>`, 'giu');
+      closeRe.lastIndex = tagEnd + 1;
+      const cm = closeRe.exec(markup);
+      pos = cm ? cm.index + cm[0].length : n;
+      continue;
+    }
+
+    // Inspect quoted attributes inside opening tag
+    if (tagLower !== 'story-ui') {
+      const attrRegionStart = lt + 1 + tagMatch[1]!.length;
+      const attrRegionEnd = markup[tagEnd - 1] === '/' ? tagEnd - 1 : tagEnd;
+      let a = attrRegionStart;
+      while (a < attrRegionEnd) {
+        while (a < attrRegionEnd && /\s/u.test(markup[a]!)) a++;
+        const nameStart = a;
+        while (a < attrRegionEnd && /[A-Za-z0-9_:-]/u.test(markup[a]!)) a++;
+        const attrName = markup.slice(nameStart, a).toLowerCase();
+        while (a < attrRegionEnd && /\s/u.test(markup[a]!)) a++;
+        if (a >= attrRegionEnd || markup[a] !== '=') {
+          if (a === nameStart) a++;
+          continue;
+        }
+        a++; // skip '='
+        while (a < attrRegionEnd && /\s/u.test(markup[a]!)) a++;
+        if (a >= attrRegionEnd) break;
+        const q = markup[a]!;
+        if (q === '"' || q === "'") {
+          const valStart = a + 1;
+          a++;
+          while (a < attrRegionEnd && markup[a] !== q) {
+            if (markup[a] === '\\' && a + 1 < attrRegionEnd) {
+              a += 2;
+              continue;
+            }
+            a++;
+          }
+          const valEnd = a;
+          if (a < attrRegionEnd) a++;
+          const shouldTranslate =
+            TRANSLATABLE_ATTRS.has(attrName) ||
+            (attrName === 'value' && STAT_VALUE_TAGS.has(tagLower));
+          if (shouldTranslate && valEnd > valStart) {
+            const decoded = decodeHtmlEntities(markup.slice(valStart, valEnd));
+            if (humanText(decoded)) {
+              slots.push({ start: valStart, end: valEnd, text: decoded, kind: 'attr', quote: q });
+            }
+          }
+        } else {
+          while (a < attrRegionEnd && !/[\s/>]/u.test(markup[a]!)) a++;
+        }
+      }
+    }
+
+    pos = tagEnd + 1;
   }
-  return result;
+
+  return {
+    texts: slots.map((slot) => slot.text),
+    rebuild(translated: readonly string[]): string {
+      if (slots.length === 0) return markup;
+      let out = markup;
+      for (let idx = slots.length - 1; idx >= 0; idx--) {
+        const candidate = translated[idx];
+        if (typeof candidate !== 'string' || !candidate.trim()) continue;
+        const slot = slots[idx]!;
+        const encoded =
+          slot.kind === 'attr'
+            ? escapeXmlAttr(candidate, slot.quote ?? '"')
+            : escapeXmlText(candidate);
+        out = out.slice(0, slot.start) + encoded + out.slice(slot.end);
+      }
+      return out;
+    },
+  };
 }
 
 type ProtectedMediaToken = {
@@ -222,7 +234,7 @@ export function prepareStoryUiTranslation(
   const customViewsByTag = new Map(
     (options.customViews ?? []).map((view) => [view.tag, view] as const)
   );
-  const segments = parseStoryUi(source);
+  const segments = scanStoryUi(source);
   let prefix = 'UIMORI_UI_TRANSLATION';
   while (source.includes(prefix)) prefix += '_X';
   let mediaPrefix = 'UIMORI_MEDIA';
@@ -232,22 +244,16 @@ export function prepareStoryUiTranslation(
     marker: string;
     original: string;
     isCustomView?: boolean;
-    expression?: string;
-    messages?: unknown;
     imageUrls?: Record<string, string>;
-    customViewRebuild?: (translated: readonly string[]) => string;
+    rebuild?: (translated: readonly string[]) => string;
     slotMediaGroups?: { marker: string; raw: string }[][];
     count: number;
   }[] = [];
   const mediaTokens: ProtectedMediaToken[] = [];
   let nextMediaTokenId = 0;
 
-  // Track prose paragraphs across the whole source (excluding standalone media paragraphs)
-  // so dropped media markers can be safely recovered without paid re-translation.
-  const proseParagraphCountBefore = (textUpToHere: string): number => {
-    const cleaned = stripNativeMediaTokens(textUpToHere);
-    return splitParagraphs(cleaned).length;
-  };
+  const proseParagraphCountBefore = (textUpToHere: string): number =>
+    splitParagraphs(stripNativeMediaTokens(textUpToHere)).length;
   let runningNonMediaParas = 0;
 
   const protectProseChunkMedia = (chunkText: string): string => {
@@ -290,7 +296,7 @@ export function prepareStoryUiTranslation(
     return out;
   };
 
-  const protectCustomViewSlotMedia = (
+  const protectSlotMedia = (
     slotText: string
   ): { protectedText: string; group: { marker: string; raw: string }[] } => {
     if (!protectMedia) return { protectedText: slotText, group: [] };
@@ -326,7 +332,7 @@ export function prepareStoryUiTranslation(
         const extracted = extractCustomViewTranslatables(occ, customViewsByTag.get(occ.tag));
         const slotMediaGroups: { marker: string; raw: string }[][] = [];
         const protectedTexts = extracted.texts.map((t) => {
-          const res = protectCustomViewSlotMedia(t);
+          const res = protectSlotMedia(t);
           slotMediaGroups.push(res.group);
           return res.protectedText;
         });
@@ -334,7 +340,7 @@ export function prepareStoryUiTranslation(
           marker,
           original: occ.raw,
           isCustomView: true,
-          customViewRebuild: extracted.rebuild,
+          rebuild: extracted.rebuild,
           slotMediaGroups,
           count: protectedTexts.length,
         });
@@ -344,24 +350,33 @@ export function prepareStoryUiTranslation(
       if (cursor < segmentText.length) {
         withViewMarkers += segmentText.slice(cursor);
       }
-      // Run prose media protection ONCE on the marker-substituted segment so paragraph counts
-      // align 1-to-1 with the unexpanded single-line `<UIMORI_UI_TRANSLATION_K>` markers!
       return protectProseChunkMedia(withViewMarkers);
     }
 
     const marker = `${prefix}_${blocks.length}`;
     const original = source.slice(segment.start, segment.end);
-    const messages = segment.kind === 'ui' ? structuredClone(segment.messages) : undefined;
-    const slots = messages ? textSlots(messages) : [];
-    blocks.push({
-      marker,
-      original,
-      ...(segment.kind === 'ui'
-        ? { expression: segment.expression, messages, imageUrls: segment.imageUrls }
-        : {}),
-      count: slots.length,
-    });
-    return `<${marker}>${JSON.stringify(slots.map((slot) => slot.text))}</${marker}>`;
+    if (segment.kind === 'ui') {
+      const extracted = extractStoryUiMarkupTranslatables(segment.markup);
+      const slotMediaGroups: { marker: string; raw: string }[][] = [];
+      const protectedTexts = extracted.texts.map((t) => {
+        const res = protectSlotMedia(t);
+        slotMediaGroups.push(res.group);
+        return res.protectedText;
+      });
+      blocks.push({
+        marker,
+        original,
+        imageUrls: segment.imageUrls,
+        rebuild: (translated) => encodeStoryUi(extracted.rebuild(translated), segment.imageUrls),
+        slotMediaGroups,
+        count: protectedTexts.length,
+      });
+      return `<${marker}>${JSON.stringify(protectedTexts)}</${marker}>`;
+    }
+
+    // Legacy block: preserve verbatim without asking the model to translate it
+    blocks.push({ marker, original, count: 0 });
+    return `<${marker}>[]</${marker}>`;
   });
 
   const totalNonMediaParas = runningNonMediaParas;
@@ -393,14 +408,10 @@ export function prepareStoryUiTranslation(
       let restored = output;
       const escapedMediaPrefix = escapeRegExp(mediaPrefix);
 
-      // 1) Strip any fabricated raw `{{img/bgm/sfx::...}}` tokens BEFORE expanding UI blocks or media markers!
-      // Valid media inside prose AND inside custom view slots are currently `<UIMORI_MEDIA_N/>`, so they stay intact.
       if (protectMedia) {
         restored = stripNativeMediaTokens(restored);
       }
 
-      // 2) Restore prose-level `<UIMORI_MEDIA_N/>` markers & align dropped prose media WHILE `<UIMORI_UI_TRANSLATION_K>`
-      // markers are still compact single-line JSON (matching `totalNonMediaParas` 1-to-1!).
       if (mediaTokens.length > 0) {
         const missingMedia: ProtectedMediaToken[] = [];
         for (const token of mediaTokens) {
@@ -424,7 +435,7 @@ export function prepareStoryUiTranslation(
           const nonMediaTranslatedIndices: number[] = [];
           for (let i = 0; i < translatedParas.length; i++) {
             const para = translatedParas[i]!;
-            if (para.startsWith('```uimori-ui\n') || para.startsWith('<a2ui>')) continue;
+            if (para.startsWith('```uimori-ui\n') || para.startsWith('<story-ui')) continue;
             const openTagEnd = para.indexOf('>');
             if (openTagEnd > 0 && nonCustomUiMarkers.has(para.slice(0, openTagEnd + 1))) continue;
             if (stripNativeMediaTokens(para).trim().length > 0) {
@@ -471,7 +482,6 @@ export function prepareStoryUiTranslation(
         }
       }
 
-      // 3) Expand `<UIMORI_UI_TRANSLATION_K>` blocks (restoring any slot-internal `<UIMORI_MEDIA_M/>` tokens!)
       const missingBlocks: string[] = [];
       for (const block of blocks) {
         const startTag = `<${block.marker}>`,
@@ -495,7 +505,7 @@ export function prepareStoryUiTranslation(
         } catch {
           values = null;
         }
-        if (Array.isArray(values) && block.customViewRebuild) {
+        if (Array.isArray(values) && block.rebuild) {
           const groups = block.slotMediaGroups ?? [];
           const hydratedValues = values.map((v, idx) => {
             if (typeof v !== 'string') return '';
@@ -526,29 +536,7 @@ export function prepareStoryUiTranslation(
             }
             return slotStr;
           });
-          replacement = block.customViewRebuild(hydratedValues);
-        } else if (Array.isArray(values) && block.messages && block.expression) {
-          const messages = structuredClone(block.messages);
-          const slots = textSlots(messages);
-          slots.forEach((slot, index) => {
-            const candidate = values[index];
-            if (typeof candidate !== 'string' || !candidate.trim()) return;
-            if (slot.format) {
-              try {
-                if (
-                  JSON.stringify(dynamicExpressions(slot.text)) !==
-                  JSON.stringify(dynamicExpressions(candidate))
-                )
-                  return;
-              } catch {
-                return;
-              }
-            }
-            (slot.owner as Record<string | number, unknown>)[slot.key] = candidate;
-          });
-          if (validateStoryUiMessages(messages)) {
-            replacement = encodeStoryUi(block.expression, messages, block.imageUrls);
-          }
+          replacement = block.rebuild(hydratedValues);
         }
         restored = restored.slice(0, start) + replacement + restored.slice(end + endTag.length);
       }

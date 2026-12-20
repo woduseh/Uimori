@@ -19,7 +19,8 @@ const NON_NARRATIVE_SINGLE_BLOCK = new RegExp(
 const STYLE_ONLY_BLOCK = /^<style\b[^>]*>[\s\S]*?<\/style\s*>$/iu;
 const COMMENT_ONLY_BLOCK = /^<!--[\s\S]*?-->$/u;
 const HR_ONLY_BLOCK = /^(?:[-*_]\s*){3,}$/u;
-const STORY_UI_ONLY_BLOCK = /^(?:```uimori-ui\s*\r?\n[\s\S]*?\r?\n```|<a2ui>[\s\S]*?<\/a2ui>)$/u;
+const STORY_UI_ONLY_BLOCK =
+  /^(?:```uimori-ui\s*\r?\n[\s\S]*?\r?\n```|<story-ui\b[^>]*>[\s\S]*?<\/story-ui\s*>|<a2ui>[\s\S]*?<\/a2ui>)$/iu;
 const HTML_SPLIT_BOUNDARY =
   /(?:<\/(?:p|div|blockquote|section|article|li|h[1-6])>|(?:<br\s*\/?>\s*){2,})/giu;
 const SENTENCE_TERMINATOR = /[.!?。！？…"”'’」』)\]]$/u;
@@ -27,6 +28,7 @@ const SENTENCE_TERMINATOR = /[.!?。！？…"”'’」』)\]]$/u;
 function readableProseText(raw: string): string {
   let text = raw;
   text = text.replace(/```uimori-ui\s*\r?\n[\s\S]*?\r?\n```(?=\r?\n|$)/gu, ' ');
+  text = text.replace(/<story-ui\b[^>]*>[\s\S]*?<\/story-ui\s*>/giu, ' ');
   text = text.replace(/<a2ui>[\s\S]*?<\/a2ui>/gu, ' ');
   text = text.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/giu, ' ');
   text = text.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/giu, ' ');

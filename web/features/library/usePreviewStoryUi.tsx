@@ -1,39 +1,34 @@
 import { useCallback, useMemo } from 'react';
-import { InvalidStoryUi } from '../reader/InvalidStoryUi.js';
-import { StoryUi } from '../reader/LazyStoryUi.js';
-import { hasStoryUi, useStoryUiParser } from '../reader/story-ui-parser.js';
+import { LegacyStoryUi, StoryUi } from '../reader/LazyStoryUi.js';
+import { hasStoryUi, parseStoryUiSync } from '../reader/story-ui-parser.js';
 
-export function usePreviewStoryUi(storyUiText?: string, options?: { isNativeWork?: boolean }) {
-  const isNativeWork = options?.isNativeWork;
+export function usePreviewStoryUi(storyUiText?: string, _options?: { isNativeWork?: boolean }) {
   const active = Boolean(storyUiText && hasStoryUi(storyUiText));
-  const parser = useStoryUiParser(active);
   const segments = useMemo(
     () =>
-      active && parser && storyUiText
-        ? parser(storyUiText).filter((part) => part.kind !== 'prose')
+      active && storyUiText
+        ? parseStoryUiSync(storyUiText).filter((part) => part.kind !== 'prose')
         : [],
-    [active, parser, storyUiText]
+    [active, storyUiText]
   );
   const renderStoryUi = useCallback(
     (index: number) => {
       const part = segments[index];
-      if (!part || part.kind === 'pending') return null;
-      if (part.kind !== 'ui') return <InvalidStoryUi text={part.text} />;
+      if (!part || part.kind === 'prose') return null;
+      if (part.kind !== 'ui') return <LegacyStoryUi text={part.text} />;
       return (
         <StoryUi
-          key={`${part.id}:${JSON.stringify(part.messages)}`}
+          key={`${part.id}:${part.markup}`}
           segment={part}
-          disableVariableSync={isNativeWork}
-          allowRegex={isNativeWork ? false : undefined}
           latest={false}
           actionNote={'미리보기에서는 선택을 실행하지 않아요.'}
         />
       );
     },
-    [segments, isNativeWork]
+    [segments]
   );
   return {
-    loading: active && !parser,
+    loading: false,
     renderStoryUi: active ? renderStoryUi : undefined,
   };
 }

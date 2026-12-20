@@ -4,11 +4,8 @@ import { Check, Copy } from 'lucide-react';
 import { IconButton } from '../../ui/IconButton.js';
 import { Prose } from '../reader/Prose.js';
 
-import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
-import { InvalidStoryUi } from '../reader/InvalidStoryUi.js';
-import { StoryUiPreviewBlock } from '../reader/StoryUiPreviewBlock.js';
-
-const compiledElsewhere = (_value: unknown): _value is StoryUiMessage[] => false;
+import { hasStoryUiMarkup, scanStoryUi, type StoryUiBlockSegment } from '#story-ui/scan';
+import { LegacyStoryUi, StoryUi } from '../reader/LazyStoryUi.js';
 
 function CodeCopy({ text, index }: { text: string; index: number }) {
   const [state, setState] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
@@ -57,10 +54,8 @@ export const HelperMessageProse = memo(function HelperMessageProse({
   const root = useRef<HTMLDivElement>(null);
   const storyBlocks = useMemo(
     () =>
-      text.includes('<a2ui>')
-        ? scanStoryUi(text, compiledElsewhere).flatMap((part) =>
-            part.kind === 'invalid' && part.text.startsWith('<a2ui>') ? [part] : []
-          )
+      hasStoryUiMarkup(text)
+        ? scanStoryUi(text).filter((part) => part.kind !== 'prose')
         : undefined,
     [text]
   );
@@ -90,13 +85,15 @@ export const HelperMessageProse = memo(function HelperMessageProse({
         storySlots={storyBlocks}
         renderStorySlot={(id) => {
           const block = storyBlocks?.find((part) => part.id === id);
-          return block ? (
-            <StoryUiPreviewBlock
-              text={block.text}
+          if (!block || block.kind === 'prose') return null;
+          if (block.kind !== 'ui') return <LegacyStoryUi text={block.text} />;
+          return (
+            <StoryUi
+              segment={block as StoryUiBlockSegment}
+              latest={false}
               actionNote={'미리보기 화면이라 선택을 보낼 수 없어요.'}
-              failed={<InvalidStoryUi text={block.text} />}
             />
-          ) : null;
+          );
         }}
       />
       {children}

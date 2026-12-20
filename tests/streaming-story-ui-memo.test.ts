@@ -1,11 +1,9 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as storyUiScan from '#story-ui/scan';
 import { encodeStoryUi, parseStoryUi } from '#story-ui';
 import { normalizeStoryUiOutput } from '../server/story/story-ui.js';
 import { reconcileStoryUiSegments } from '../web/features/reader/story-ui-parser.js';
-import * as styleLoader from '../web/features/reader/story-ui-style-loader.js';
 import * as storyUiTheme from '../web/features/reader/story-ui-theme.js';
 import { StreamingStoryText } from '../web/features/reader/StreamingResponse.js';
 
@@ -118,6 +116,11 @@ function createMiniDom() {
         if (nodeType === 1) {
           for (const child of node.childNodes) child.parentNode = null;
           node.childNodes = [];
+          if (textValue) {
+            const textNode = makeNode(ownerDocument, 3, '#text', textValue);
+            textNode.parentNode = node;
+            node.childNodes.push(textNode);
+          }
           linkSiblings(node);
         }
       },
@@ -297,9 +300,9 @@ describe('StreamingStoryText segment reconciliation and memoized StoryUi', () =>
     vi.restoreAllMocks();
   });
 
-  it('reconciles identical segments by reference and invalidates when messages differ', () => {
+  it('reconciles identical segments by reference and invalidates when markup differs', () => {
     const block = normalizeStoryUiOutput(
-      '<a2ui>\nroot = Column([Text("Original"), TextField("Draft", $/draft)])\n</a2ui>'
+      '<story-ui>\n  <Text>Original</Text>\n  <Field name="draft" label="Draft" />\n</story-ui>'
     );
     const first = parseStoryUi(`서문\n\n${block}\n\n초기 본문`);
     const second = parseStoryUi(`서문\n\n${block}\n\n초기 본문 이어쓰기`);
@@ -309,40 +312,31 @@ describe('StreamingStoryText segment reconciliation and memoized StoryUi', () =>
     expect(reconciled[1]).toBe(first[1]); // unchanged ui segment
     expect(reconciled[2]).not.toBe(first[2]); // trailing prose changed
 
-    // If messages change with the same id/start/end/expression (e.g. same-length translation),
+    // If markup changes with the same id/start/end (e.g. same-length translation),
     // reconciliation must not reuse the stale segment reference.
     const uiPart = first[1];
     expect(uiPart.kind).toBe('ui');
     if (uiPart.kind !== 'ui') throw new Error('expected ui segment');
-    const translatedMessages = structuredClone(uiPart.messages);
-    const textComponent = translatedMessages[0].createSurface.components.find(
-      (component) => component.component === 'Text'
-    );
-    textComponent!.text = 'Translated';
-    const translatedBlock = encodeStoryUi(uiPart.expression, translatedMessages);
+    const translatedBlock = encodeStoryUi(uiPart.markup.replace('Original', 'Changed!'));
     const originalOnly = parseStoryUi(block);
     const translatedOnly = parseStoryUi(translatedBlock);
     const afterTranslate = reconcileStoryUiSegments(originalOnly, translatedOnly)!;
     expect(afterTranslate[0]).not.toBe(originalOnly[0]);
   });
 
-  it('renders completed StoryUi once and runs its useEffect once across 20 subsequent prose appends', async () => {
+  it('renders completed StoryUi once across 20 subsequent prose appends and streams open <story-ui> progressively', async () => {
     const dom = installMiniDom();
     const container = dom.document.createElement('div');
     dom.document.body.appendChild(container);
 
-    const outerRenderSpy = vi.spyOn(styleLoader, 'loadStoryUiStyle');
     const innerRenderSpy = vi.spyOn(storyUiTheme, 'useStoryUiPresentation');
-    const effectRunSpy = vi.spyOn(storyUiScan, 'collectStoryUiBoundVariables');
 
-    const block = normalizeStoryUiOutput(`<a2ui>
-$/note = "초기값"
-root = Frame(body, "상태창")
-body = Column([
-  Text("상황 요약"),
-  TextField("메모", $/note)
-])
-</a2ui>`);
+    const block = normalizeStoryUiOutput(`<story-ui>
+  <Frame title="상태창">
+    <Text>상황 요약</Text>
+    <Field name="note" label="메모" value="초기값" />
+  </Frame>
+</story-ui>`);
 
     let text = `도입 문장.\n\n${block}\n\n`;
     const root = createRoot(container as unknown as HTMLElement);
@@ -351,16 +345,14 @@ body = Column([
       await act(async () => {
         root.render(createElement(StreamingStoryText, { text }));
       });
-      // Allow dynamic imports (#story-ui parser + lazy StoryUi.tsx) and Suspense to settle
-      for (let i = 0; i < 40 && effectRunSpy.mock.calls.length === 0; i++) {
+      // Allow lazy StoryUi.tsx and Suspense to settle
+      for (let i = 0; i < 40 && innerRenderSpy.mock.calls.length === 0; i++) {
         await act(async () => {
           await new Promise((resolve) => setTimeout(resolve, 25));
         });
       }
 
-      expect(outerRenderSpy).toHaveBeenCalledTimes(1);
       expect(innerRenderSpy).toHaveBeenCalledTimes(1);
-      expect(effectRunSpy).toHaveBeenCalledTimes(1);
 
       for (let chunk = 1; chunk <= 20; chunk++) {
         text += `이어지는 스트리밍 문장 ${chunk}. `;
@@ -369,9 +361,21 @@ body = Column([
         });
       }
 
-      expect(outerRenderSpy).toHaveBeenCalledTimes(1);
       expect(innerRenderSpy).toHaveBeenCalledTimes(1);
-      expect(effectRunSpy).toHaveBeenCalledTimes(1);
+
+      // Progressive streaming: an unclosed <story-ui> block renders live before </story-ui> arrives.
+      await act(async () => {
+        root.render(
+          createElement(StreamingStoryText, {
+            text: '도입\n\n<story-ui>\n  <Card title="실시간">스트리밍 중',
+            finished: false,
+          })
+        );
+      });
+      const collectAll = (n: MiniNode): string =>
+        `${n.nodeType === 3 ? n.textContent : n.innerHTML}${n.childNodes.map(collectAll).join('')}`;
+      expect(collectAll(container)).toContain('실시간');
+      expect(collectAll(container)).toContain('스트리밍 중');
     } finally {
       await act(async () => {
         root.unmount();

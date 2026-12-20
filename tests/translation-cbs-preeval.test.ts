@@ -299,16 +299,14 @@ describe('translation CBS pre-evaluation', () => {
     const firstMes = [
       '{{#when::not::toggle::show}}Hidden prose{{/when}}',
       '{{#when::not::toggle::show}}',
-      '<a2ui>',
-      'root = Frame(body, "Inactive Card")',
-      'body = Column([Text("Inactive details")])',
-      '</a2ui>',
+      '<story-ui>',
+      '  <Frame title="Inactive Card"><Text>Inactive details</Text></Frame>',
+      '</story-ui>',
       '{{/when}}',
       'Visible for {{user}}.',
-      '<a2ui>',
-      'root = Frame(body, "Active Card")',
-      'body = Column([Text("Active details")])',
-      '</a2ui>',
+      '<story-ui>',
+      '  <Frame title="Active Card"><Text>Active details</Text></Frame>',
+      '</story-ui>',
     ].join('\n');
 
     const { chat, openingSource } = createNativeBotChat(store, {

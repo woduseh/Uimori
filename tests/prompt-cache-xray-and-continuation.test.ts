@@ -930,7 +930,7 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
             id: 'theme:schale-dark',
             title: 'Schale Dark',
             description: 'Evening office theme',
-            baseStyle: 'blue-archive',
+            baseStyle: 'modern',
           },
         ],
       },
@@ -987,7 +987,7 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
             id: 'theme:schale-dark',
             title: 'Schale Dark',
             description: 'Evening office theme',
-            baseStyle: 'blue-archive',
+            baseStyle: 'modern',
           },
         ],
       },
@@ -1341,7 +1341,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
 
     const { store, chat, bridge, makeHooks } = translationFixture(endpoint, 'Continuation Chat');
     const uiBlock = normalizeStoryUiOutput(
-      '<a2ui>\nroot = Frame(Column([Text("Status Ready")]), "MomoTalk")\n</a2ui>'
+      '<story-ui>\n  <Frame title="MomoTalk"><Text>Status Ready</Text></Frame>\n</story-ui>'
     );
     const sourceText = `It was eleven at the harbor.\n\n${uiBlock}\n\nThe lighthouse blinked once. At last the first ship arrived.`;
     const source = completedSource(store, chat.id, sourceText);
@@ -1398,7 +1398,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     expect(outcome3).toMatchObject({ status: 'completed', error: null });
     expect(outcome3?.result?.text).toContain('밤 열한 시의 항구였다.');
     expect(outcome3?.result?.text).toContain('모모톡');
-    expect(outcome3?.result?.text).toContain('```uimori-ui');
+    expect(outcome3?.result?.text).toContain('<story-ui>');
     expect(outcome3?.result?.text).toContain('마침내 첫 배가 들어왔다.');
     expect(outcome3?.result?.text).not.toContain('UIMORI_UI_TRANSLATION');
 

@@ -1184,9 +1184,7 @@ describe('v0.61 review fixes — Ledger, Visibility, Graph, Reader', () => {
     appStore.narrativeLedger.updateFrame(uiChat.id, { defaults: { autoExtract: true } });
 
     const compiledUi = normalizeStoryUiOutput(
-      `서하가 등대 문을 세 번 두드렸다.\n\n<a2ui>\nroot = Column([\n  Button(Text("문을 연다"), action=Event("knock", {}))\n])\n</a2ui>`,
-      undefined,
-      { allowRegex: false }
+      `서하가 등대 문을 세 번 두드렸다.\n\n<story-ui>\n  <Button action="knock">문을 연다</Button>\n</story-ui>`
     );
     const uiSegment = parseStoryUi(compiledUi).find((part) => part.kind === 'ui');
     if (!uiSegment || uiSegment.kind !== 'ui') throw new Error('expected compiled story-ui block');
@@ -1200,7 +1198,6 @@ describe('v0.61 review fixes — Ledger, Visibility, Graph, Reader', () => {
         sourceRevision: uiSource.id,
         sourceHash: uiSource.hash,
         blockId: uiSegment.id,
-        surfaceId: 'main',
         eventName: 'knock',
         context: {},
         mode: 'continue',

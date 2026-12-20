@@ -1,124 +1,74 @@
-export type StoryUiComponentRecord = {
-  id: string;
-  component: string;
-  [key: string]: unknown;
-};
-
-export type StoryUiCreateSurface = {
-  surfaceId: string;
-  catalogId: string;
-  components: StoryUiComponentRecord[];
-  dataModel?: Record<string, unknown>;
-};
-
-export type StoryUiMessage = {
-  version: '1.0';
-  createSurface: StoryUiCreateSurface;
-};
+import {
+  parseStoryUiMarkup,
+  STORY_UI_MAX_MARKUP_CHARS,
+  type StoryUiDocument,
+} from './story-ui-markup.js';
 
 export type StoryUiAction = {
   sourceRevision: string;
   sourceHash: string;
   blockId: string;
-  surfaceId: string;
   componentId?: string;
   name: string;
   context: Record<string, unknown>;
   mode: 'short' | 'continue';
   roll?: { sides: number; results: number[] };
 };
+
+export type StoryUiBlockSegment = {
+  kind: 'ui';
+  id: string;
+  start: number;
+  end: number;
+  markup: string;
+  doc: StoryUiDocument;
+  imageUrls?: Record<string, string>;
+  streaming?: boolean;
+};
+
 export type StoryUiSegment =
-  | { kind: 'prose' | 'invalid' | 'pending'; id: string; start: number; end: number; text: string }
-  | {
-      kind: 'ui';
-      id: string;
-      start: number;
-      end: number;
-      expression: string;
-      messages: StoryUiMessage[];
-      imageUrls?: Record<string, string>;
-      surfaceId: string;
-    };
+  | { kind: 'prose' | 'legacy'; id: string; start: number; end: number; text: string }
+  | StoryUiBlockSegment;
+
+export type ScanStoryUiOptions = {
+  streaming?: boolean;
+};
 
 const MAX_BLOCK = 400_000;
-const BLOCK_CACHE_LIMIT = 64;
+const BLOCK_CACHE_LIMIT = 96;
 
-type StoryUiMessagesValidator = (value: unknown) => value is StoryUiMessage[];
-type CachedStoryUiBlock =
-  | {
-      readonly valid: true;
-      readonly expression: string;
-      readonly messages: StoryUiMessage[];
-      readonly imageUrls?: Record<string, string>;
+type CachedParsedBlock = {
+  readonly markup: string;
+  readonly doc: StoryUiDocument;
+  readonly imageUrls?: Record<string, string>;
+};
+
+const parsedBlockCache = new Map<string, CachedParsedBlock>();
+
+function getCachedBlock(
+  cacheKey: string,
+  markup: string,
+  imageUrls: Record<string, string> | undefined,
+  streaming: boolean
+): CachedParsedBlock {
+  if (!streaming) {
+    const cached = parsedBlockCache.get(cacheKey);
+    if (cached) return cached;
+  }
+  const doc = parseStoryUiMarkup(markup, { streaming });
+  const entry: CachedParsedBlock = {
+    markup,
+    doc,
+    ...(imageUrls && Object.keys(imageUrls).length > 0 ? { imageUrls } : {}),
+  };
+  if (!streaming) {
+    if (parsedBlockCache.size >= BLOCK_CACHE_LIMIT) {
+      const oldest = parsedBlockCache.keys().next().value;
+      if (oldest !== undefined) parsedBlockCache.delete(oldest);
     }
-  | { readonly valid: false };
-
-const blockValidationCaches = new WeakMap<
-  StoryUiMessagesValidator,
-  Map<string, CachedStoryUiBlock>
->();
-
-function deepFreeze<T>(value: T): T {
-  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
-  Object.freeze(value);
-  if (Array.isArray(value)) {
-    for (const item of value) deepFreeze(item);
-  } else {
-    for (const item of Object.values(value as Record<string, unknown>)) deepFreeze(item);
+    parsedBlockCache.set(cacheKey, entry);
   }
-  return value;
-}
-
-function getBlockValidationCache(
-  validMessages: StoryUiMessagesValidator
-): Map<string, CachedStoryUiBlock> {
-  let cache = blockValidationCaches.get(validMessages);
-  if (!cache) {
-    cache = new Map();
-    blockValidationCaches.set(validMessages, cache);
-  }
-  return cache;
-}
-
-function validateCanonicalStoryUiBlock(
-  block: string,
-  payloadJson: string,
-  validMessages: StoryUiMessagesValidator,
-  cache: Map<string, CachedStoryUiBlock>
-): CachedStoryUiBlock {
-  const cached = cache.get(block);
-  if (cached) return cached;
-  let result: CachedStoryUiBlock = { valid: false };
-  try {
-    const parsed: unknown = JSON.parse(payloadJson);
-    if (
-      record(parsed) &&
-      Object.keys(parsed).every((key) =>
-        ['version', 'expression', 'messages', 'imageUrls'].includes(key)
-      ) &&
-      parsed.version === 1 &&
-      typeof parsed.expression === 'string' &&
-      parsed.expression.startsWith('<a2ui>') &&
-      parsed.expression.endsWith('</a2ui>') &&
-      (parsed.imageUrls === undefined || validImageUrls(parsed.imageUrls)) &&
-      validMessages(parsed.messages)
-    ) {
-      const messages = deepFreeze(parsed.messages);
-      const imageUrls = parsed.imageUrls ? deepFreeze(parsed.imageUrls) : undefined;
-      result = Object.freeze({
-        valid: true as const,
-        expression: parsed.expression,
-        messages,
-        ...(imageUrls && { imageUrls }),
-      });
-    }
-  } catch {}
-  if (cache.size >= BLOCK_CACHE_LIMIT) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
-  cache.set(block, result);
-  return result;
+  return entry;
 }
 
 export const record = (value: unknown): value is Record<string, unknown> =>
@@ -142,26 +92,31 @@ export function storyUiImageName(value: unknown): string | undefined {
 const validImageUrls = (value: unknown): value is Record<string, string> =>
   record(value) && Object.values(value).every(isStoryUiImageUrl);
 
-const storyUiOpening = /```uimori-ui\s*\r?\n|<a2ui>/;
+const STORY_UI_OPENING_RE = /```uimori-ui\s*\r?\n|<story-ui(?=[\s/>])|<a2ui(?:\s[^>]*)?>/iu;
+const STORY_UI_OPENING_GLOBAL_RE = /```uimori-ui\s*\r?\n|<story-ui(?=[\s/>])|<a2ui(?:\s[^>]*)?>/giu;
+
+export function hasStoryUiMarkup(text: string): boolean {
+  return STORY_UI_OPENING_RE.test(text);
+}
 
 export function untaggedStoryUiSegments(text: string): StoryUiSegment[] | null {
-  if (storyUiOpening.test(text)) return null;
+  if (STORY_UI_OPENING_RE.test(text)) return null;
   return text ? [{ kind: 'prose', id: 'story-ui-0', start: 0, end: text.length, text }] : [];
 }
 
 export function storyUiEditableText(text: string): string {
-  if (!storyUiOpening.test(text)) return text;
-  return scanStoryUi(text, (value): value is StoryUiMessage[] => Array.isArray(value))
-    .map((segment) => (segment.kind === 'ui' ? segment.expression : segment.text))
+  if (!STORY_UI_OPENING_RE.test(text)) return text;
+  return scanStoryUi(text)
+    .map((segment) => (segment.kind === 'ui' ? segment.markup : segment.text))
     .join('');
 }
 
-export function encodeStoryUi(
-  expression: string,
-  messages: StoryUiMessage[],
-  imageUrls?: Record<string, string>
-): string {
-  return `\`\`\`uimori-ui\n${JSON.stringify({ version: 1, expression, messages, imageUrls })}\n\`\`\``;
+export function encodeStoryUi(markup: string, imageUrls?: Record<string, string>): string {
+  const cleanMarkup = markup.trim();
+  if (!imageUrls || Object.keys(imageUrls).length === 0) {
+    return cleanMarkup;
+  }
+  return `\`\`\`uimori-ui\n${JSON.stringify({ version: 2, markup: cleanMarkup, imageUrls })}\n\`\`\``;
 }
 
 function markdownCodeRanges(text: string, includeCanonical = false): Array<[number, number]> {
@@ -170,16 +125,16 @@ function markdownCodeRanges(text: string, includeCanonical = false): Array<[numb
   let opening: { start: number; marker: string; canonical: boolean } | undefined;
   for (let match = lines.exec(text); match; match = lines.exec(text)) {
     if (!opening) {
-      if (match[1][0] === '`' && match[2].includes('`')) continue;
+      if (match[1]![0] === '`' && match[2]!.includes('`')) continue;
       opening = {
         start: match.index,
-        marker: match[1],
-        canonical: match[1] === '```' && match[2].trim() === 'uimori-ui',
+        marker: match[1]!,
+        canonical: match[1] === '```' && match[2]!.trim() === 'uimori-ui',
       };
     } else if (
-      match[1][0] === opening.marker[0] &&
-      match[1].length >= opening.marker.length &&
-      !match[2].trim()
+      match[1]![0] === opening.marker[0] &&
+      match[1]!.length >= opening.marker.length &&
+      !match[2]!.trim()
     ) {
       if (includeCanonical || !opening.canonical) ranges.push([opening.start, lines.lastIndex]);
       opening = undefined;
@@ -232,21 +187,48 @@ function inlineCodeRanges(text: string): Array<[number, number]> {
   return ranges;
 }
 
-export function scanStoryUi(
-  text: string,
-  validMessages: (value: unknown) => value is StoryUiMessage[]
-): StoryUiSegment[] {
+function parseStoredFenceV2(payloadJson: string): {
+  markup: string;
+  imageUrls?: Record<string, string>;
+} | null {
+  try {
+    const parsed: unknown = JSON.parse(payloadJson);
+    if (
+      record(parsed) &&
+      parsed.version === 2 &&
+      typeof parsed.markup === 'string' &&
+      parsed.markup.length <= STORY_UI_MAX_MARKUP_CHARS &&
+      (parsed.imageUrls === undefined || validImageUrls(parsed.imageUrls))
+    ) {
+      return {
+        markup: parsed.markup,
+        ...(parsed.imageUrls ? { imageUrls: parsed.imageUrls } : {}),
+      };
+    }
+  } catch {
+    // Fall through to legacy classification
+  }
+  return null;
+}
+
+export function scanStoryUi(text: string, options?: ScanStoryUiOptions): StoryUiSegment[] {
+  const streaming = options?.streaming === true;
+  if (!STORY_UI_OPENING_RE.test(text)) {
+    return text ? [{ kind: 'prose', id: 'story-ui-0', start: 0, end: text.length, text }] : [];
+  }
+
   const segments: StoryUiSegment[] = [];
-  const pattern = new RegExp(storyUiOpening.source, 'g');
+  const pattern = new RegExp(STORY_UI_OPENING_GLOBAL_RE.source, STORY_UI_OPENING_GLOBAL_RE.flags);
+  const codeRanges = [...markdownCodeRanges(text), ...inlineCodeRanges(text)];
   let cursor = 0;
-  const first = pattern.exec(text);
-  const codeRanges = first ? [...markdownCodeRanges(text), ...inlineCodeRanges(text)] : [];
-  const blockCache = first ? getBlockValidationCache(validMessages) : undefined;
-  const addText = (kind: 'prose' | 'invalid' | 'pending', start: number, end: number) => {
-    if (end > start)
+
+  const addText = (kind: 'prose' | 'legacy', start: number, end: number) => {
+    if (end > start) {
       segments.push({ kind, id: `story-ui-${start}`, start, end, text: text.slice(start, end) });
+    }
   };
-  for (let match = first; match; match = pattern.exec(text)) {
+
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     const start = match.index;
     const codeRange = codeRanges.find(([from, to]) => start >= from && start < to);
     if (codeRange) {
@@ -255,43 +237,86 @@ export function scanStoryUi(
     }
     if (start < cursor) continue;
     addText('prose', cursor, start);
-    const canonical = match[0].startsWith('```');
-    const close = canonical ? /\r?\n```[ \t]*(?=\r?\n|$)/g : /<\/a2ui>/g;
-    close.lastIndex = pattern.lastIndex;
-    const ending = close.exec(text);
-    if (!ending) {
-      addText('pending', start, text.length);
-      cursor = text.length;
-      break;
+
+    const token = match[0]!;
+    const isFence = token.startsWith('```');
+    const isLegacyA2ui = token.toLowerCase().startsWith('<a2ui');
+
+    if (isLegacyA2ui) {
+      const closeRe = /<\/a2ui\s*>/giu;
+      closeRe.lastIndex = pattern.lastIndex;
+      const ending = closeRe.exec(text);
+      const end = ending ? closeRe.lastIndex : text.length;
+      addText('legacy', start, end);
+      cursor = end;
+      pattern.lastIndex = end;
+      continue;
     }
-    const end = close.lastIndex;
-    const block = text.slice(start, end);
-    let valid = false;
-    if (canonical && block.length <= MAX_BLOCK && blockCache) {
-      const validated = validateCanonicalStoryUiBlock(
-        block,
-        text.slice(pattern.lastIndex, ending.index),
-        validMessages,
-        blockCache
-      );
-      if (validated.valid) {
-        segments.push({
-          kind: 'ui',
-          id: `story-ui-${start}`,
-          start,
-          end,
-          expression: validated.expression,
-          messages: validated.messages,
-          ...(validated.imageUrls && { imageUrls: validated.imageUrls }),
-          surfaceId: 'main',
-        });
-        valid = true;
+
+    if (isFence) {
+      const closeRe = /\r?\n```[ \t]*(?=\r?\n|$)/gu;
+      closeRe.lastIndex = pattern.lastIndex;
+      const ending = closeRe.exec(text);
+      if (!ending) {
+        addText('legacy', start, text.length);
+        cursor = text.length;
+        break;
       }
+      const end = closeRe.lastIndex;
+      const block = text.slice(start, end);
+      if (block.length <= MAX_BLOCK) {
+        const v2 = parseStoredFenceV2(text.slice(pattern.lastIndex, ending.index));
+        if (v2) {
+          const cached = getCachedBlock(block, v2.markup, v2.imageUrls, false);
+          segments.push({
+            kind: 'ui',
+            id: `story-ui-${start}`,
+            start,
+            end,
+            markup: cached.markup,
+            doc: cached.doc,
+            ...(cached.imageUrls ? { imageUrls: cached.imageUrls } : {}),
+          });
+          cursor = end;
+          pattern.lastIndex = end;
+          continue;
+        }
+      }
+      // v1 A2UI JSON fence or unrecognized fence → safe non-crashing legacy fallback
+      addText('legacy', start, end);
+      cursor = end;
+      pattern.lastIndex = end;
+      continue;
     }
-    if (!valid) addText('invalid', start, end);
+
+    // Raw `<story-ui ...>...</story-ui>` (including self-closing or streaming auto-close)
+    const closeTagRe = /<\/story-ui\s*>/giu;
+    closeTagRe.lastIndex = pattern.lastIndex;
+    const ending = closeTagRe.exec(text);
+    const end = ending ? closeTagRe.lastIndex : text.length;
+    const isUnclosed = !ending;
+    const rawBlock = text.slice(start, end);
+
+    if (rawBlock.length <= MAX_BLOCK) {
+      const effectiveStreaming = streaming || isUnclosed;
+      const cached = getCachedBlock(rawBlock, rawBlock, undefined, effectiveStreaming);
+      segments.push({
+        kind: 'ui',
+        id: `story-ui-${start}`,
+        start,
+        end,
+        markup: cached.markup,
+        doc: cached.doc,
+        ...(effectiveStreaming ? { streaming: true } : {}),
+      });
+    } else {
+      addText('prose', start, end);
+    }
     cursor = end;
     pattern.lastIndex = end;
+    if (isUnclosed) break;
   }
+
   addText('prose', cursor, text.length);
   return segments;
 }

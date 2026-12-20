@@ -102,9 +102,10 @@ async function createHinanoStyleNativeWork(app: App) {
   const storyUiOpening = [
     '{{img::cg_op01}}',
     '',
-    '<a2ui>',
-    'root = Column([Image("{{img::Hinano_Out_curious}}", description="히나노"), Text("인사: {{user}} / {{getvar::gold}}")])',
-    '</a2ui>',
+    '<story-ui>',
+    '  <Image src="{{img::Hinano_Out_curious}}" alt="히나노" />',
+    '  <Text>인사: {{user}} / {{getvar::gold}}</Text>',
+    '</story-ui>',
   ].join('\n');
 
   const work = app.store.product.content({
@@ -658,7 +659,7 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
     );
   });
 
-  test('Native Work authored opening with <a2ui> resolves projected Story UI assets without executing CBS', async () => {
+  test('Native Work authored opening with <story-ui> resolves projected Story UI assets without executing CBS', async () => {
     const app = await createTestApp();
     const { work, hashes } = await createHinanoStyleNativeWork(app);
     const chat = app.store.createChat('네이티브 Story UI 오프닝', { botId: work.id });
@@ -681,8 +682,8 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
     expect(uiBlock.imageUrls).toEqual({
       Hinano_Out_curious: `/api/package-image-blobs/${hashes.curious}`,
     });
-    // CBS inside <a2ui> MUST NOT execute on Native Works.
-    expect(uiBlock.expression).toContain('인사: {{user}} / {{getvar::gold}}');
+    // CBS inside <story-ui> MUST NOT execute on Native Works.
+    expect(uiBlock.markup).toContain('인사: {{user}} / {{getvar::gold}}');
     // Prose {{img::cg_op01}} outside <a2ui> renders via presentation + compileReadingMarkdown.
     const presRes = await app.inject({
       method: 'GET',
@@ -754,7 +755,7 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
       expect(previewUi.imageUrls).toEqual({
         Hinano_Out_curious: `/api/package-image-blobs/${hashes.curious}`,
       });
-      expect(previewUi.expression).toContain('{{user}}');
+      expect(previewUi.markup).toContain('{{user}}');
     }
   });
 

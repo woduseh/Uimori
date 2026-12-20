@@ -93,6 +93,8 @@ export function parseManuscriptSceneContent(rawText: string): {
       const summary = summarizeProjectedStoryUi(rawText.slice(segment.start, segment.end));
       if (summary) storyUiCards.push(summary);
       proseParts.push('\n\n');
+    } else if (segment.kind === 'legacy') {
+      proseParts.push('\n\n');
     } else {
       const cleanedChunk = stripNativeMediaTokens(segment.text);
       const customOccurrences = scanCustomViewTags(cleanedChunk);

@@ -1,40 +1,20 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { type StoryUiSegment, untaggedStoryUiSegments } from '#story-ui/scan';
+import { useMemo, useRef } from 'react';
+import {
+  hasStoryUiMarkup,
+  scanStoryUi,
+  type ScanStoryUiOptions,
+  type StoryUiSegment,
+  untaggedStoryUiSegments,
+} from '#story-ui/scan';
 
-type Parse = (text: string) => StoryUiSegment[];
-let parse: Parse | undefined;
-let loading = false;
-const listeners = new Set<() => void>();
+export const hasStoryUi = hasStoryUiMarkup;
 
-function loadParser() {
-  if (loading) return;
-  loading = true;
-  void import('#story-ui').then(
-    (module) => {
-      parse = module.parseStoryUi;
-      for (const listener of listeners) listener();
-    },
-    () => {
-      loading = false;
-    }
-  );
+export function parseStoryUiSync(text: string, options?: ScanStoryUiOptions): StoryUiSegment[] {
+  return scanStoryUi(text, options);
 }
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-const currentParser = () => parse;
 
-export const hasStoryUi = (text: string) => untaggedStoryUiSegments(text) === null;
-
-export function useStoryUiParser(needed: boolean): Parse | undefined {
-  const parser = useSyncExternalStore(subscribe, currentParser, currentParser);
-  useEffect(() => {
-    if (needed && !parser) loadParser();
-  }, [needed, parser]);
-  return parser;
+export function useStoryUiParser(_needed: boolean): typeof parseStoryUiSync {
+  return parseStoryUiSync;
 }
 
 export function reconcileStoryUiSegments(
@@ -53,10 +33,9 @@ export function reconcileStoryUiSegments(
       prior.start === segment.start &&
       prior.end === segment.end &&
       (segment.kind === 'ui' && prior.kind === 'ui'
-        ? prior.expression === segment.expression &&
-          prior.messages === segment.messages &&
+        ? prior.markup === segment.markup &&
           prior.imageUrls === segment.imageUrls &&
-          prior.surfaceId === segment.surfaceId
+          prior.streaming === segment.streaming
         : segment.kind !== 'ui' && prior.kind !== 'ui' && prior.text === segment.text)
     ) {
       if (previous[index] !== prior) unchanged = false;
@@ -68,14 +47,14 @@ export function reconcileStoryUiSegments(
   return unchanged ? previous : reconciled;
 }
 
-export function useStoryUiSegments(text: string): StoryUiSegment[] | null {
-  const needsParser = hasStoryUi(text);
-  const parser = useStoryUiParser(needsParser);
+export function useStoryUiSegments(text: string, streaming = false): StoryUiSegment[] {
   const previousRef = useRef<StoryUiSegment[] | null>(null);
   return useMemo(() => {
-    const next = needsParser ? (parser ? parser(text) : null) : untaggedStoryUiSegments(text);
-    const reconciled = reconcileStoryUiSegments(previousRef.current, next);
+    const next = hasStoryUi(text)
+      ? scanStoryUi(text, { streaming })
+      : (untaggedStoryUiSegments(text) ?? []);
+    const reconciled = reconcileStoryUiSegments(previousRef.current, next) ?? next;
     previousRef.current = reconciled;
     return reconciled;
-  }, [needsParser, parser, text]);
+  }, [text, streaming]);
 }

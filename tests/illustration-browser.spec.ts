@@ -2336,10 +2336,7 @@ test('DOM-ANCHOR places inline illustrations cleanly across CBS, editdisplay HTM
     scene: '화려한 HTML 변환이 들어간 장면을 보여줘.',
   });
 
-  const { encodeStoryUi, compileStoryUiExpress } = await import('#story-ui');
-  const storyBody = 'root = Card(child=Text("현재 위치: 푸른 부두"))';
-  const storyExpr = `<a2ui>\n${storyBody}\n</a2ui>`;
-  const storyBlock = encodeStoryUi(storyExpr, compileStoryUiExpress(storyBody));
+  const storyBlock = `<story-ui>\n<Card>현재 위치: 푸른 부두</Card>\n</story-ui>`;
 
   const text = [
     '<hidden>내부 숨김 상태 메타데이터</hidden>',

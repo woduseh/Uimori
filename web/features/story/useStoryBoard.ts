@@ -18,7 +18,7 @@ export type StoryBoardPin = {
 };
 
 function hasStoryBoardPins(sources: readonly Source[]) {
-  return sources.some((source) => /"pin"\s*:\s*"|\/_uimori\/pin\b/u.test(source.text));
+  return sources.some((source) => /\bpin\s*=/iu.test(source.text));
 }
 
 const EMPTY_PINS: StoryBoardPin[] = [];

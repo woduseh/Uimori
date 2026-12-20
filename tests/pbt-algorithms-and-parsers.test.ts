@@ -1,9 +1,4 @@
-import {
-  encodeStoryUi,
-  scanStoryUi,
-  storyUiEditableText,
-  type StoryUiMessage,
-} from '#story-ui/scan';
+import { encodeStoryUi, scanStoryUi, storyUiEditableText } from '#story-ui/scan';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import {
@@ -434,55 +429,65 @@ describe('PBT: core/reading-markdown offsets, linear-time inline HTML & streamin
 });
 
 describe('PBT: story-ui-scan partition, round-trip & fence consistency', () => {
-  const validMessages = (v: unknown): v is StoryUiMessage[] => Array.isArray(v);
-
   test('scanStoryUi produces exact contiguous partition and preserves inline-backtick fence boundaries', () => {
     const segArb = fc.constantFrom(
       'prose ',
       '\n\n',
       '```inline```',
       '```\ncode\n```',
-      '<a2ui>hi</a2ui>',
+      '<story-ui><Card title="상태">내용</Card></story-ui>',
+      '<story-ui><Frame title="진행중"><Gauge label="HP" value="50"',
+      '```uimori-ui\n{"version":2,"markup":"<story-ui><Card/></story-ui>","imageUrls":{"a":"/api/assets/1"}}\n```',
       '```uimori-ui\n{"version":1,"expression":"<a2ui>ok</a2ui>","messages":[]}\n```',
-      '`<a2ui>code</a2ui>`'
+      '`<story-ui>code</story-ui>`'
     );
     const docArb = fc.array(segArb, { minLength: 0, maxLength: 8 }).map((s) => s.join(''));
 
     fc.assert(
       fc.property(docArb, (text) => {
-        const segments = scanStoryUi(text, validMessages);
-        let cursor = 0;
-        let rebuilt = '';
-        for (const seg of segments) {
-          expect(seg.start).toBe(cursor);
-          expect(seg.end).toBeGreaterThan(seg.start);
-          expect(seg.end).toBeLessThanOrEqual(text.length);
-          rebuilt += text.slice(seg.start, seg.end);
-          cursor = seg.end;
+        for (const streaming of [false, true]) {
+          const segments = scanStoryUi(text, { streaming });
+          let cursor = 0;
+          let rebuilt = '';
+          for (const seg of segments) {
+            expect(seg.start).toBe(cursor);
+            expect(seg.end).toBeGreaterThan(seg.start);
+            expect(seg.end).toBeLessThanOrEqual(text.length);
+            rebuilt += text.slice(seg.start, seg.end);
+            cursor = seg.end;
+          }
+          expect(cursor).toBe(text.length);
+          expect(rebuilt).toBe(text);
         }
-        expect(cursor).toBe(text.length);
-        expect(rebuilt).toBe(text);
       }),
       pbtOptions(120)
     );
 
-    // Encode -> scan -> editableText round-trip
-    const expr = '<a2ui><Card title="상태"/></a2ui>';
-    const encoded = encodeStoryUi(expr, []);
-    const scanned = scanStoryUi(encoded, validMessages);
+    // Encode -> scan -> editableText round-trip (with pinned imageUrls and without)
+    const markup = '<story-ui><Card title="상태">내용</Card></story-ui>';
+    const encodedRaw = encodeStoryUi(markup);
+    expect(encodedRaw).toBe(markup);
+    const encodedWithImg = encodeStoryUi(markup, { hero: '/api/assets/hero_1' });
+    const scanned = scanStoryUi(encodedWithImg);
     expect(scanned).toHaveLength(1);
     expect(scanned[0]?.kind).toBe('ui');
-    expect(storyUiEditableText(encoded)).toBe(expr);
+    expect(storyUiEditableText(encodedWithImg)).toBe(markup);
 
-    // Inline backtick run must not swallow subsequent <a2ui>
-    const afterInline = scanStoryUi('```inline```\n\n<a2ui>hi</a2ui>', validMessages);
-    expect(afterInline.some((s) => s.kind === 'invalid' || s.kind === 'ui')).toBe(true);
+    // Inline backtick run must not swallow subsequent <story-ui>
+    const afterInline = scanStoryUi('```inline```\n\n<story-ui><Badge>hi</Badge></story-ui>');
+    expect(afterInline.some((s) => s.kind === 'ui')).toBe(true);
     expect(afterInline.length).toBeGreaterThan(1);
 
-    // Closing fence with trailing spaces must close canonical block
+    // Closing fence with trailing spaces must close canonical v2 block
     const trailingSpaces =
-      '```uimori-ui\n{"version":1,"expression":"<a2ui>ok</a2ui>","messages":[]}\n```  \n';
-    const trailingRes = scanStoryUi(trailingSpaces, validMessages);
+      '```uimori-ui\n{"version":2,"markup":"<story-ui><Card/></story-ui>","imageUrls":{"a":"/api/assets/1"}}\n```  \n';
+    const trailingRes = scanStoryUi(trailingSpaces);
     expect(trailingRes[0]?.kind).toBe('ui');
+
+    // Legacy v1 fence is classified as legacy without crashing
+    const legacyRes = scanStoryUi(
+      '```uimori-ui\n{"version":1,"expression":"<a2ui>ok</a2ui>","messages":[]}\n```'
+    );
+    expect(legacyRes[0]?.kind).toBe('legacy');
   });
 });

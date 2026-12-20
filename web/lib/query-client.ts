@@ -126,8 +126,6 @@ export const queryKeys = {
   newStoryPackages: (selection: string, libraryKey: string) =>
     ['new-story-packages', selection, libraryKey] as const,
   sourceVersions: (sourceId: string) => ['source-versions', sourceId] as const,
-  storyUiPreview: (kind: 'failures' | 'render', key: string) =>
-    ['story-ui-preview', kind, key] as const,
   risuStartPreview: (identity: string, viewportKey: string) =>
     ['risu-start-preview', identity, viewportKey] as const,
   risuDraftStartPreview: (key: string) => ['risu-draft-preview', key] as const,
