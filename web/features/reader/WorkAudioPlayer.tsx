@@ -6,6 +6,7 @@ import type {
   NativeWorkAudioTheme,
   NativeWorkAudioTrack,
 } from '../../../core/native-work.js';
+import { normalizeAudioAlias as normKey } from '../../../core/package-media.js';
 import type { Source } from '../../../core/types.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -13,17 +14,16 @@ import { subscribeWorkAudioCommands } from './work-audio-events.js';
 import './work-audio-player.css';
 
 const SILENCE_KEYWORDS = new Set(['off', 'stop', 'none', 'silence', 'mute', '무음', '정지']);
-
-function normKey(value: string): string {
-  return value.trim().normalize('NFKC').toLowerCase();
-}
+const DEFAULT_VOLUME = 0.65;
 
 function readStoredVolume(): number {
   try {
-    const raw = Number(localStorage.getItem(storageKeys.workAudioVolume));
+    const stored = localStorage.getItem(storageKeys.workAudioVolume);
+    if (!stored?.trim()) return DEFAULT_VOLUME;
+    const raw = Number(stored);
     if (Number.isFinite(raw) && raw >= 0 && raw <= 1) return raw;
   } catch {}
-  return 0.65;
+  return DEFAULT_VOLUME;
 }
 
 function readStoredBool(key: string, fallback: boolean): boolean {
@@ -57,20 +57,12 @@ function resolveAudioTarget(
   }
 
   const tracks = audio.tracks ?? [];
-  const matchingKindTracks = tracks.filter((t) => (t.kind ?? 'bgm') === expectedKind);
+  const matches = (t: NativeWorkAudioTrack) =>
+    normKey(t.id) === key ||
+    normKey(t.title) === key ||
+    (t.aliases ?? []).some((a) => normKey(a) === key);
   const directTrack =
-    matchingKindTracks.find(
-      (t) =>
-        normKey(t.id) === key ||
-        normKey(t.title) === key ||
-        (t.aliases ?? []).some((a) => normKey(a) === key)
-    ) ??
-    tracks.find(
-      (t) =>
-        normKey(t.id) === key ||
-        normKey(t.title) === key ||
-        (t.aliases ?? []).some((a) => normKey(a) === key)
-    );
+    tracks.find((t) => t.kind === expectedKind && matches(t)) ?? tracks.find(matches);
   if (directTrack) {
     return { kind: 'track', track: directTrack };
   }
@@ -536,7 +528,11 @@ export const WorkAudioPlayer = memo(function WorkAudioPlayer({
         <Music size={16} aria-hidden="true" />
         <div className="work-audio-meta">
           <span className="work-audio-title">
-            {activeTrack ? activeTrack.title : '작품 BGM 대기 중'}
+            {activeTrack
+              ? activeTrack.title
+              : bgmTracks.length
+                ? '작품 BGM 대기 중'
+                : '작품 효과음'}
           </span>
           {activeTrack?.subtitle && (
             <span className="work-audio-subtitle">{activeTrack.subtitle}</span>
@@ -558,25 +554,30 @@ export const WorkAudioPlayer = memo(function WorkAudioPlayer({
           </button>
         )}
         <div className="work-audio-controls">
-          <IconButton
-            icon={isPlaying ? Pause : Play}
-            label={isPlaying ? 'BGM 일시정지' : 'BGM 재생'}
-            size={16}
-            onClick={togglePlayPause}
-          />
+          {(activeTrack || bgmTracks.length > 0) && (
+            <IconButton
+              icon={isPlaying ? Pause : Play}
+              label={isPlaying ? 'BGM 일시정지' : 'BGM 재생'}
+              size={16}
+              onClick={togglePlayPause}
+            />
+          )}
           <IconButton
             icon={muted || volume === 0 ? VolumeX : Volume2}
-            label={muted ? '음소거 해제' : '음소거'}
+            label={muted || volume === 0 ? '음소거 해제' : '음소거'}
             size={16}
-            onClick={() => setMuted((prev) => !prev)}
+            onClick={() => {
+              if (volume === 0) setVolume(DEFAULT_VOLUME);
+              setMuted(!muted && volume > 0);
+            }}
           />
           <input
             type="range"
             className="work-audio-volume"
-            aria-label="BGM 음량"
+            aria-label={activeTrack || bgmTracks.length ? 'BGM 음량' : '효과음 음량'}
             min={0}
             max={1}
-            step={0.02}
+            step={0.01}
             value={muted ? 0 : volume}
             onChange={(e) => {
               const next = Number(e.target.value);

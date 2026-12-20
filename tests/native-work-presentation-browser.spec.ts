@@ -319,6 +319,7 @@ export function onAction(ctx) {
   const audioDock = page.getByTestId('work-audio-dock');
   await expect(audioDock).toBeVisible();
   await expect(audioDock).toContainText('달빛 소나타');
+  await expect(audioDock.getByRole('slider', { name: 'BGM 음량' })).toHaveValue('0.65');
 
   const viewHost = page.locator('[data-custom-view="status-card"]').first();
   await expect(viewHost).toBeVisible();
@@ -348,5 +349,28 @@ export function onAction(ctx) {
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
   );
   expect(hasOverflow).toBe(false);
-  void createdBot;
+  await studio
+    .getByText(/오디오와 BGM \(/)
+    .first()
+    .click();
+  await studio.getByLabel('오디오 집필 지침').fill('심야 장면에서만 재생');
+  const crossfade = studio.getByRole('spinbutton', { name: '크로스페이드 (밀리초)' });
+  await expect(crossfade).toHaveValue('600');
+  await crossfade.fill('0');
+  const saveAudio = async () => {
+    const saved = page.waitForResponse('**/api/resources/save');
+    await studio.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+    expect((await saved).ok()).toBe(true);
+    return apiJson<Content>(request, 'GET', `/api/content/${createdBot.id}`);
+  };
+  await expect(saveAudio()).resolves.toMatchObject({
+    work: { audio: { themes: { night: { crossfadeMs: 0 } } } },
+  });
+  await studio.getByRole('combobox', { name: '종류', exact: true }).selectOption('sfx');
+  await expect(studio.getByRole('button', { name: '테마 추가' })).toBeDisabled();
+  await studio.getByRole('button', { name: '삭제', exact: true }).first().click();
+  await expect(studio.getByText('내장된 오디오 트랙이 없어요')).toBeVisible();
+  await expect(saveAudio()).resolves.toMatchObject({
+    work: { audio: { guideMd: '심야 장면에서만 재생' } },
+  });
 });

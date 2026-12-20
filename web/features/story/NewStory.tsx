@@ -15,8 +15,8 @@ import {
 } from '../../../core/work-fields.js';
 import type { Chat } from '../../../core/types.js';
 import {
+  canUseContentAs,
   defaultProfile,
-  isAnyNativeContent,
   isLegacyRisuContent,
   isNativeModuleContent,
   isNativePersonaContent,
@@ -152,8 +152,11 @@ export function NewStory({
   const [persona, setPersona] = useState(initialPersona ? refValue(initialPersona) : '');
   const [modules, setModules] = useState(() => (initialModules ?? []).map(refValue));
   const [personaChosen, setPersonaChosen] = useState(initialPersona !== undefined);
-  const [defaultsBotId, setDefaultsBotId] = useState('');
-  const [defaultsLibrary, setDefaultsLibrary] = useState<Library | null>(null);
+  const [appliedDefaults, setAppliedDefaults] = useState<{
+    bot: string;
+    library: Library;
+    revision: number;
+  } | null>(null);
   const [missingDefaultError, setMissingDefaultError] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [loadedContents, setLoadedContents] = useState<Record<string, Content>>({});
@@ -195,7 +198,7 @@ export function NewStory({
   useEffect(() => {
     if (!botId || personaChosen || submitted.current) return;
     if (!defaultsQuery.data) {
-      setDefaultsBotId('');
+      setAppliedDefaults(null);
       setMissingDefaultError(null);
       return;
     }
@@ -204,12 +207,11 @@ export function NewStory({
     if (selected && !current) {
       setMissingDefaultError('기본 페르소나가 삭제됐어요. 시작 페르소나를 직접 선택해 주세요.');
       setPersona('');
-      setDefaultsBotId('');
+      setAppliedDefaults(null);
     } else {
       setMissingDefaultError(null);
       setPersona(current ? refValue(current) : '');
-      setDefaultsBotId(bot);
-      setDefaultsLibrary(library);
+      setAppliedDefaults({ bot, library, revision: defaultsQuery.data.revision });
     }
   }, [botId, bot, personaChosen, library, defaultsQuery.data]);
   const defaultsError = personaChosen
@@ -220,7 +222,13 @@ export function NewStory({
     void defaultsQuery.refetch();
   };
   const defaultsReady =
-    !!submitted.current || personaChosen || (defaultsBotId === bot && defaultsLibrary === library);
+    !!submitted.current ||
+    personaChosen ||
+    (!defaultsQuery.isFetching &&
+      !defaultsError &&
+      appliedDefaults?.bot === bot &&
+      appliedDefaults.library === library &&
+      appliedDefaults.revision === defaultsQuery.data?.revision);
 
   const selectedKeys = [...new Set([bot, persona, ...modules].filter(Boolean))];
   const packageSelection = JSON.stringify([bot, persona, ...modules]);
@@ -308,14 +316,7 @@ export function NewStory({
       : null;
     const selectedPersona = persona
       ? (loadedContents[persona] ??
-        [initialPersona, ...library.contents].find(
-          (item) =>
-            item &&
-            (item.kind === 'persona' ||
-              item.hasPackage ||
-              (isLegacyRisuContent(item) && item.package)) &&
-            refValue(item) === persona
-        ))
+        [initialPersona, ...library.contents].find((item) => item && refValue(item) === persona))
       : null;
     const selectedModules = modules.map((key) => loadedContents[key]);
     if (selectedModules.some((item) => !item))
@@ -333,6 +334,10 @@ export function NewStory({
       ['persona', selectedPersona],
       ...selectedModules.map((item): [ContentRole, Content] => ['module', item]),
     ];
+    if (roleContents.some(([role, item]) => item && !canUseContentAs(item, role)))
+      throw new UiError(
+        '선택한 자료의 역할이 맞지 않아요. 봇, 페르소나, 모듈을 다시 확인해 주세요.'
+      );
     const opening = start ? resolveContentOpening(selectedBot, start) : null;
     if (start && !opening) throw new UiError('선택한 시작 항목을 다시 확인해 주세요.');
 
@@ -373,12 +378,7 @@ export function NewStory({
         selectedBot || selectedPersona
           ? {
               packageAttachments: roleContents.flatMap(([role, item]) =>
-                item &&
-                (isAnyNativeContent(item) ||
-                  (isLegacyRisuContent(item) && item.package) ||
-                  item.hasPackage)
-                  ? [{ id: item.id, revision: item.revision, role }]
-                  : []
+                item ? [{ id: item.id, revision: item.revision, role }] : []
               ),
               ...(opening
                 ? {
@@ -755,15 +755,7 @@ export function NewStory({
                 );
               })}
               <ContentPicker
-                library={{
-                  ...library,
-                  contents: contents.filter(
-                    (item) =>
-                      isNativeModuleContent(item) ||
-                      item.hasPackage ||
-                      (isLegacyRisuContent(item) && item.package)
-                  ),
-                }}
+                library={{ ...library, contents }}
                 role="module"
                 label={'추가할 시작 모듈'}
                 value=""

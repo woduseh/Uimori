@@ -70,6 +70,7 @@ export type VolatileChange =
   | 'chats'
   | 'agent-permissions'
   | 'settings'
+  | 'usage'
   | 'models'
   | 'mcp-audit';
 type Row = Record<string, any>;
@@ -96,6 +97,7 @@ export class Store {
   readonly jobs: JobStore;
   private readonly ownership: DatabaseSync;
   private changeListener?: (chatId: string | null) => void;
+  onTurnEffects?: (chatId: string, effects: { notice?: string; sfx: string[] }) => void;
   private invalidationListener?: (name: VolatileChange) => void;
   private imageCleanupListener?: () => void;
   private pendingInvalidations: Set<VolatileChange> | null = null;

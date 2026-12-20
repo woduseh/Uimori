@@ -1,5 +1,13 @@
 import { SettingLabel } from '../settings/setting-fields.js';
-import { illustrationEndpoints } from '#contracts';
+import {
+  illustrationEndpoints,
+  MAX_ILLUSTRATION_ACTIVE_REFERENCES,
+  MAX_ILLUSTRATION_APPEARANCE_CHARS,
+  MAX_ILLUSTRATION_DIRECT_REFERENCES,
+  MAX_ILLUSTRATION_OUTFIT_LABEL_CHARS,
+  MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS,
+  MAX_ILLUSTRATION_OUTFITS,
+} from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -26,6 +34,7 @@ import {
 } from 'lucide-react';
 import {
   MAX_ILLUSTRATION_PROFILES,
+  activeIllustrationReferenceKeys,
   inheritIllustrationProfiles,
   illustrationProfileNameKey,
   type IllustrationCharacterGender,
@@ -81,7 +90,6 @@ type CroppingTarget =
       crop?: IllustrationCropRect;
     }
   | null;
-const REFERENCE_LIMIT = 8;
 const PROFILE_PAGE_SIZE = 20;
 const OUTFIT_PART_LABELS: Record<OutfitPart, { label: string; placeholder: string }> = {
   head: { label: '머리 (head)', placeholder: 'beret, hair ribbon, glasses' },
@@ -232,7 +240,10 @@ export function IllustrationReferencesEditor({
     );
   const candidates = new Set(loaded.candidates.map((item) => item.ref));
   const unavailable = loaded.references.filter((item) => !candidates.has(item.ref));
-  const selected = [...loaded.candidates, ...unavailable].filter((item) => roles[item.ref]);
+  const selected = [...loaded.candidates, ...unavailable].flatMap(({ ref }) => {
+    const role = roles[ref];
+    return role ? [{ ref, role, ...(crops[ref] ? { crop: crops[ref] } : {}) }] : [];
+  });
   const profiles = inheritIllustrationProfiles(loaded.defaultCharacterProfiles, chatProfiles);
   const editedProfileIds = new Set(chatProfiles.map((item) => item.id));
   const normalizedProfileQuery = illustrationProfileNameKey(profileSearch);
@@ -250,22 +261,16 @@ export function IllustrationReferencesEditor({
       : filteredProfiles.slice(0, visibleProfileLimit);
   const hiddenProfileCount = filteredProfiles.length - renderedProfiles.length;
   const linked = new Set(profiles.flatMap((item) => item.referenceRef ?? []));
-  const activeEntries = new Set<string>();
-  for (const item of selected) activeEntries.add(`${roles[item.ref]}:${item.ref}`);
-  for (const profile of profiles) {
-    if (profile.referenceRef) {
-      activeEntries.delete(`style:${profile.referenceRef}`);
-      activeEntries.add(`character:${profile.referenceRef}`);
-    }
-    const activeOutfit = profile.outfits?.find((slot) => slot.id === profile.activeOutfitId);
-    if (activeOutfit?.referenceRef) {
-      activeEntries.add(`outfit:${activeOutfit.referenceRef}`);
-    }
-  }
+  const activeEntries = activeIllustrationReferenceKeys(selected, profiles);
   const full = (ref: string, role?: IllustrationReferenceRole) => {
-    if (role && activeEntries.has(`${role}:${ref}`)) return false;
-    if (!role && (roles[ref] || linked.has(ref))) return false;
-    return activeEntries.size >= REFERENCE_LIMIT;
+    if (role) {
+      if (activeEntries.has(`${role}:${ref}`)) return false;
+      if (role === 'character' && activeEntries.has(`style:${ref}`)) return false;
+    } else {
+      if (roles[ref]) return false;
+      if (selected.length >= MAX_ILLUSTRATION_DIRECT_REFERENCES) return true;
+    }
+    return activeEntries.size >= MAX_ILLUSTRATION_ACTIVE_REFERENCES;
   };
   const pickingProfile = picking
     ? chatProfiles.find((item) => item.id === picking.profileId)
@@ -312,18 +317,7 @@ export function IllustrationReferencesEditor({
         const value = (await callEndpoint(illustrationEndpoints.updateReferences, {
           id: chatId,
           expectedRevision: loaded.revision,
-          references: selected.flatMap((item) => {
-            const role = roles[item.ref];
-            return role
-              ? [
-                  {
-                    ref: item.ref,
-                    role,
-                    ...(crops[item.ref] ? { crop: crops[item.ref] } : {}),
-                  },
-                ]
-              : [];
-          }),
+          references: selected,
           chatCharacterProfiles: chatProfiles,
         })) as unknown as IllustrationReferences;
         loadEpoch.current++;
@@ -606,8 +600,7 @@ export function IllustrationReferencesEditor({
                       aria-label={`${profile.name} 복장 선택`}
                     >
                       {profile.outfits!.map((slot) => {
-                        const active =
-                          (profile.activeOutfitId ?? profile.outfits![0]?.id) === slot.id;
+                        const active = profile.activeOutfitId === slot.id;
                         return (
                           <button
                             key={slot.id}
@@ -675,7 +668,7 @@ export function IllustrationReferencesEditor({
                     {'고정 외형 (머리, 눈, 체형)'}
                     <textarea
                       required
-                      maxLength={2000}
+                      maxLength={MAX_ILLUSTRATION_APPEARANCE_CHARS}
                       rows={3}
                       value={profile.appearance}
                       readOnly={inherited}
@@ -691,7 +684,9 @@ export function IllustrationReferencesEditor({
                       <button
                         type="button"
                         className="ghost"
-                        disabled={saving || (profile.outfits?.length ?? 0) >= 50}
+                        disabled={
+                          saving || (profile.outfits?.length ?? 0) >= MAX_ILLUSTRATION_OUTFITS
+                        }
                         onClick={() => {
                           const nextSlot = {
                             id: crypto.randomUUID().slice(0, 8),
@@ -736,7 +731,7 @@ export function IllustrationReferencesEditor({
                             <input
                               type="text"
                               aria-label={'복장 이름'}
-                              maxLength={100}
+                              maxLength={MAX_ILLUSTRATION_OUTFIT_LABEL_CHARS}
                               placeholder={'예: 교복'}
                               value={slot.label}
                               disabled={saving}
@@ -753,7 +748,7 @@ export function IllustrationReferencesEditor({
                             <input
                               type="text"
                               aria-label={'복장 프롬프트'}
-                              maxLength={1000}
+                              maxLength={MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS}
                               placeholder={'white blouse, pleated navy skirt, red ribbon'}
                               value={slot.prompt}
                               disabled={saving}
@@ -811,7 +806,7 @@ export function IllustrationReferencesEditor({
                             <span className="illustration-outfit-ref-label">
                               {outfitImage
                                 ? outfitImage.title
-                                : slot.referenceRef
+                                : slot.referenceRef || slot.referenceImageId
                                   ? '사용할 수 없는 의상 이미지'
                                   : '의상 참고 이미지 (선택, V5)'}
                             </span>
@@ -836,7 +831,7 @@ export function IllustrationReferencesEditor({
                                 }
                               />
                             )}
-                            {slot.referenceRef && (
+                            {(slot.referenceRef || slot.referenceImageId) && (
                               <IconButton
                                 type="button"
                                 className="ghost"
@@ -850,6 +845,7 @@ export function IllustrationReferencesEditor({
                                       if (item.id !== slot.id) return item;
                                       const {
                                         referenceRef: _ref,
+                                        referenceImageId: _shortId,
                                         referenceCrop: _crop,
                                         ...rest
                                       } = item;
@@ -1021,7 +1017,7 @@ export function IllustrationReferencesEditor({
             editProfile(pickingProfile.id, {
               outfits: (pickingProfile.outfits ?? []).map((slot) => {
                 if (slot.id !== picking.outfitId) return slot;
-                const { referenceCrop: _crop, ...rest } = slot;
+                const { referenceCrop: _crop, referenceImageId: _shortId, ...rest } = slot;
                 return { ...rest, referenceRef: ref };
               }),
             });
@@ -1063,7 +1059,7 @@ export function IllustrationReferencesEditor({
         <div className="illustration-reference-heading">
           <h5>{'참고 이미지'}</h5>
           <small>
-            {`${formatNumber(Number(activeEntries.size))} / ${formatNumber(Number(REFERENCE_LIMIT))} 선택`}
+            {`직접 선택 ${formatNumber(selected.length)} / ${MAX_ILLUSTRATION_DIRECT_REFERENCES}, 인물과 착장 포함 ${formatNumber(activeEntries.size)} / ${MAX_ILLUSTRATION_ACTIVE_REFERENCES}`}
           </small>
         </div>
       )}

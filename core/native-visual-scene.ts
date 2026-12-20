@@ -1267,6 +1267,7 @@ function matchesVariantCondition(
   if (value === undefined) return false;
   if (typeof value === 'string') return value === equals;
   if (typeof value === 'boolean') return String(value) === equals;
+  if (typeof value === 'number') return equals.trim() !== '' && Number(equals) === value;
   if (Array.isArray(value)) return value.includes(equals);
   if (isWorkSelectCustomValue(value)) return value.customText.trim() === equals;
   return false;

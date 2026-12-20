@@ -15,7 +15,7 @@ import type { NativeWork } from './native-work.js';
 import type { PackageModuleRef } from './package-features.js';
 import type { PackageImage } from './package-images.js';
 import type { ContentKind, ContentRef } from './product.js';
-import type { AttachmentPackage, RisuContent } from './risu-content.js';
+import type { AttachmentPackage, ContentRole, RisuContent } from './risu-content.js';
 import type { TranslationGuide } from './translation-guide.js';
 
 export const NATIVE_WORK_FORMAT = 'native-work-v1' as const;
@@ -127,6 +127,13 @@ export function isLegacyRisuContent(value: unknown): boolean {
   return Boolean(
     value && typeof value === 'object' && (value as { format?: unknown }).format === undefined
   );
+}
+
+// Library placement never changes attachment roles. Summaries omit the Risu package body.
+export function canUseContentAs(content: LibraryContent, role: ContentRole): boolean {
+  return isLegacyRisuContent(content)
+    ? Boolean(content.package || content.hasPackage)
+    : content.kind === role;
 }
 
 export type ContentImageSource =

@@ -26,6 +26,7 @@ import {
 import {
   createEmptyNativeWork,
   pruneNativeWorkImageId,
+  withNativeWorkAudioTracks,
   type NativeVisualAsset,
   type NativeWorkAudioTheme,
   type NativeWorkAudioTrack,
@@ -33,10 +34,13 @@ import {
 } from '../../core/native-work.js';
 import type { PackageImage } from '../../core/package-images.js';
 import {
+  DEFAULT_WORK_AUDIO_CROSSFADE_MS,
   MAX_PACKAGE_AUDIO_BYTES,
   MAX_PACKAGE_FONT_BYTES,
+  MAX_WORK_AUDIO_CROSSFADE_MS,
   MAX_WORK_AUDIO_TRACKS,
   MAX_WORK_FONTS,
+  normalizeAudioAlias,
   PACKAGE_AUDIO_MIMES,
   PACKAGE_FONT_MIMES,
   type PackageAudioMime,
@@ -1003,16 +1007,20 @@ function applyValidatedAudioToWorkModel(
 ): { trackId: string; trackKind: 'bgm' | 'sfx'; boundThemeId?: string } {
   const tracks = [...(model.work.audio?.tracks ?? [])];
   const usedIds = new Set(tracks.map((t) => t.id));
-  const trackKind: 'bgm' | 'sfx' = args.audioKind === 'sfx' ? 'sfx' : 'bgm';
   const explicitTitle =
     typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined;
   const { id: trackId } = normalizeAssetSlug(
     args.assetId,
     explicitTitle ?? inferredTitle,
-    trackKind,
+    args.audioKind === 'sfx' ? 'sfx' : 'bgm',
     usedIds
   );
   const existingIdx = tracks.findIndex((t) => t.id === trackId);
+  const previous = tracks[existingIdx];
+  const trackKind =
+    args.audioKind === 'sfx' || args.audioKind === 'bgm'
+      ? args.audioKind
+      : (previous?.kind ?? 'bgm');
   if (existingIdx < 0 && tracks.length >= MAX_WORK_AUDIO_TRACKS) {
     throw new HelperToolError(
       400,
@@ -1020,38 +1028,35 @@ function applyValidatedAudioToWorkModel(
       `A Native Work can embed at most ${MAX_WORK_AUDIO_TRACKS} audio tracks.`
     );
   }
-  const titleStr = (
-    explicitTitle ?? (existingIdx >= 0 ? tracks[existingIdx]!.title : (inferredTitle ?? trackId))
-  ).slice(0, 120);
   const nextTrack: NativeWorkAudioTrack = {
+    ...previous,
     id: trackId,
     kind: trackKind,
-    title: titleStr,
+    title: (explicitTitle ?? previous?.title ?? inferredTitle ?? trackId).slice(0, 160),
     blobHash: validated.hash,
     mime: validated.mime as PackageAudioMime,
     loop:
       typeof args.loop === 'boolean'
         ? args.loop
-        : existingIdx >= 0
-          ? tracks[existingIdx]!.loop
+        : previous?.kind === trackKind
+          ? previous.loop
           : trackKind === 'bgm',
     volume:
       typeof args.volume === 'number' && Number.isFinite(args.volume)
         ? Math.max(0, Math.min(1, args.volume))
-        : existingIdx >= 0
-          ? tracks[existingIdx]!.volume
+        : previous
+          ? previous.volume
           : 1,
   };
   if (existingIdx >= 0) tracks[existingIdx] = nextTrack;
   else tracks.push(nextTrack);
 
-  const nextThemes: Record<string, NativeWorkAudioTheme> = {
-    ...(model.work.audio?.themes ?? {}),
-  };
+  model.work.audio = { ...model.work.audio, tracks };
   let boundThemeId: string | undefined;
   if (typeof args.themeId === 'string' && args.themeId.trim()) {
     const { id: cleanThemeId } = normalizeAssetSlug(args.themeId, undefined, 'theme', new Set());
     boundThemeId = cleanThemeId;
+    const nextThemes: Record<string, NativeWorkAudioTheme> = { ...model.work.audio?.themes };
     const existingTheme = nextThemes[cleanThemeId];
     const mergedIds = existingTheme
       ? Array.from(new Set([...existingTheme.trackIds, trackId]))
@@ -1064,19 +1069,12 @@ function applyValidatedAudioToWorkModel(
       trackIds: mergedIds,
       crossfadeMs:
         typeof args.crossfadeMs === 'number' && Number.isFinite(args.crossfadeMs)
-          ? Math.max(0, Math.min(10_000, Math.round(args.crossfadeMs)))
-          : (existingTheme?.crossfadeMs ?? 1200),
+          ? Math.max(0, Math.min(MAX_WORK_AUDIO_CROSSFADE_MS, Math.round(args.crossfadeMs)))
+          : (existingTheme?.crossfadeMs ?? DEFAULT_WORK_AUDIO_CROSSFADE_MS),
     };
+    model.work.audio = { ...model.work.audio, themes: nextThemes };
   }
 
-  model.work = {
-    ...model.work,
-    audio: {
-      ...model.work.audio,
-      tracks,
-      ...(Object.keys(nextThemes).length > 0 ? { themes: nextThemes } : {}),
-    },
-  };
   return { trackId, trackKind, boundThemeId };
 }
 
@@ -2013,19 +2011,21 @@ export function updateNativeContentImageMetadataInTransaction(
   });
 }
 
-function pruneAudioThemesAfterTrackRemoval(
-  themes: Record<string, NativeWorkAudioTheme> | undefined,
-  survivingTrackIds: ReadonlySet<string>
-): Record<string, NativeWorkAudioTheme> | undefined {
-  if (!themes) return undefined;
-  const cleaned: Record<string, NativeWorkAudioTheme> = {};
-  for (const [thId, th] of Object.entries(themes)) {
-    const keptIds = th.trackIds.filter((id) => survivingTrackIds.has(id));
-    if (keptIds.length > 0) {
-      cleaned[thId] = { ...th, trackIds: keptIds };
-    }
-  }
-  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+const AUDIO_ATTRIBUTE = /data-ui-(?:bgm|(?:hover-|focus-)?sfx)\s*=\s*(["'])([^"'$\\\r\n]+)\1/giu;
+
+function collectScriptAudioReferences(source: string, references: Set<string>): boolean {
+  // Mask only complete literal calls and attributes. A computed ID, hook return value,
+  // or access to ctx.audio can depend on live state, so leave the audio catalogue intact.
+  const remaining = source
+    .replace(
+      /\b(?:playSfx|setBgm)\s*\(\s*(["'\x60])([^"'\x60$\\\r\n]+)\1\s*\)/gu,
+      (_match, _quote, alias: string) => {
+        references.add(normalizeAudioAlias(alias));
+        return '';
+      }
+    )
+    .replace(AUDIO_ATTRIBUTE, '');
+  return /\b(?:playSfx|setBgm|playBgm|sfx|bgm|audio)\b/iu.test(remaining);
 }
 
 function collectReferencedNativeWorkAssets(
@@ -2038,6 +2038,7 @@ function collectReferencedNativeWorkAssets(
   usedImageHashes: Set<string>;
   usedAudioIds: Set<string>;
   usedAudioAliases: Set<string>;
+  dynamicAudio: boolean;
   usedFontFamilies: Set<string>;
   usedMediaHashes: Set<string>;
 } {
@@ -2108,7 +2109,7 @@ function collectReferencedNativeWorkAssets(
       addAliasCandidates(usedImageAliases, alias);
     } else {
       usedAudioIds.add(alias);
-      addAliasCandidates(usedAudioAliases, alias);
+      addAliasCandidates(usedAudioAliases, normalizeAudioAlias(alias));
     }
   }
   for (const m of textCorpus.matchAll(/\/api\/package-image-blobs\/([a-f0-9]{64})/giu)) {
@@ -2117,11 +2118,13 @@ function collectReferencedNativeWorkAssets(
   for (const m of textCorpus.matchAll(/\/api\/package-media-blobs\/([a-f0-9]{64})/giu)) {
     usedMediaHashes.add(m[1]!.toLowerCase());
   }
-  for (const m of textCorpus.matchAll(/data-ui-(?:bgm|sfx)\s*=\s*["']([^"']+)["']/giu)) {
-    const alias = m[1]!.trim();
-    usedAudioIds.add(alias);
-    addAliasCandidates(usedAudioAliases, alias);
+  for (const m of textCorpus.matchAll(AUDIO_ATTRIBUTE)) {
+    addAliasCandidates(usedAudioAliases, normalizeAudioAlias(m[2]!));
   }
+  const dynamicAudio =
+    work.scripts?.modules.some((mod) =>
+      collectScriptAudioReferences(mod.source, usedAudioAliases)
+    ) ?? false;
   for (const font of work.fonts ?? []) {
     if (textCorpus.includes(font.family)) {
       usedFontFamilies.add(font.family);
@@ -2134,6 +2137,7 @@ function collectReferencedNativeWorkAssets(
     usedImageHashes,
     usedAudioIds,
     usedAudioAliases,
+    dynamicAudio,
     usedFontFamilies,
     usedMediaHashes,
   };
@@ -2356,6 +2360,7 @@ export function deleteOrPruneHelperAsset(store: Store, args: Record<string, unkn
     let removedImages: string[] = [];
     let removedTracks: string[] = [];
     let removedFonts: string[] = [];
+    let audioPruneSkipped = false;
     const droppedHashes: string[] = [];
 
     if (pruneUnused) {
@@ -2384,20 +2389,18 @@ export function deleteOrPruneHelperAsset(store: Store, args: Record<string, unkn
         }
       }
 
-      if ((!filterKind || filterKind === 'work-audio') && model.work.audio?.tracks) {
+      const pruneAudio = !filterKind || filterKind === 'work-audio';
+      audioPruneSkipped = Boolean(
+        pruneAudio && model.work.audio?.tracks?.length && refs.dynamicAudio
+      );
+      if (pruneAudio && !audioPruneSkipped && model.work.audio?.tracks) {
         const keptTracks: NativeWorkAudioTrack[] = [];
         for (const track of model.work.audio.tracks) {
-          const titleKey = track.title.trim();
-          const trackAliases = track.aliases ?? [];
           const isUsed =
             refs.usedAudioIds.has(track.id) ||
-            refs.usedAudioAliases.has(track.id.toLowerCase()) ||
             refs.usedMediaHashes.has(track.blobHash) ||
-            (titleKey.length > 0 &&
-              (refs.usedAudioAliases.has(titleKey) ||
-                refs.usedAudioAliases.has(titleKey.toLowerCase()))) ||
-            trackAliases.some(
-              (al) => refs.usedAudioAliases.has(al) || refs.usedAudioAliases.has(al.toLowerCase())
+            [track.id, track.title, ...(track.aliases ?? [])].some((alias) =>
+              refs.usedAudioAliases.has(normalizeAudioAlias(alias))
             );
           if (isUsed) {
             keptTracks.push(track);
@@ -2406,21 +2409,7 @@ export function deleteOrPruneHelperAsset(store: Store, args: Record<string, unkn
             droppedHashes.push(track.blobHash);
           }
         }
-        const survivingTrackIds = new Set(keptTracks.map((t) => t.id));
-        const nextThemes = pruneAudioThemesAfterTrackRemoval(
-          model.work.audio.themes,
-          survivingTrackIds
-        );
-        if (keptTracks.length > 0 || nextThemes || model.work.audio.guideMd) {
-          model.work.audio = {
-            ...model.work.audio,
-            tracks: keptTracks,
-            ...(nextThemes ? { themes: nextThemes } : { themes: undefined }),
-          };
-          if (!nextThemes) delete model.work.audio.themes;
-        } else {
-          delete model.work.audio;
-        }
+        if (removedTracks.length) model.work = withNativeWorkAudioTracks(model.work, keptTracks);
       }
 
       if ((!filterKind || filterKind === 'work-font') && model.work.fonts) {
@@ -2459,21 +2448,7 @@ export function deleteOrPruneHelperAsset(store: Store, args: Record<string, unkn
           removedTracks.push(hit.id);
           droppedHashes.push(hit.blobHash);
           const nextTracks = model.work.audio.tracks.filter((t) => t.id !== targetId);
-          const survivingTrackIds = new Set(nextTracks.map((t) => t.id));
-          const nextThemes = pruneAudioThemesAfterTrackRemoval(
-            model.work.audio.themes,
-            survivingTrackIds
-          );
-          if (nextTracks.length > 0 || nextThemes || model.work.audio.guideMd) {
-            model.work.audio = {
-              ...model.work.audio,
-              tracks: nextTracks,
-              ...(nextThemes ? { themes: nextThemes } : { themes: undefined }),
-            };
-            if (!nextThemes) delete model.work.audio.themes;
-          } else {
-            delete model.work.audio;
-          }
+          model.work = withNativeWorkAudioTracks(model.work, nextTracks);
         }
       }
 
@@ -2509,6 +2484,7 @@ export function deleteOrPruneHelperAsset(store: Store, args: Record<string, unkn
         removedImages,
         removedTracks,
         removedFonts,
+        ...(audioPruneSkipped ? { audioPruneSkipped: 'dynamic-script-references' } : {}),
       };
     }
 
@@ -2530,6 +2506,7 @@ export function deleteOrPruneHelperAsset(store: Store, args: Record<string, unkn
       removedImages,
       removedTracks,
       removedFonts,
+      ...(audioPruneSkipped ? { audioPruneSkipped: 'dynamic-script-references' } : {}),
     };
   });
 }

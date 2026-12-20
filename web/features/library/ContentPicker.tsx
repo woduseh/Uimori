@@ -3,12 +3,7 @@ import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { CheckIcon, DropdownIcon, SearchIcon } from '../../ui/ui-icons.js';
 import type { ContentRole } from '../../../core/risu-content.js';
 import { libraryCategory, libraryFolderOf } from '../../../core/library-organization.js';
-import {
-  isAnyNativeContent,
-  isLegacyRisuContent,
-  type Content,
-  type Library,
-} from '../../../core/product.js';
+import { canUseContentAs, type Content, type Library } from '../../../core/product.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { Dialog } from '../../ui/Dialog.js';
 import './content-picker.css';
@@ -67,16 +62,7 @@ export function ContentPicker({
       : 'all';
   const needle = query.trim().toLocaleLowerCase();
   const candidates = library.contents.filter((content) => {
-    if (
-      !(
-        content.hasPackage ||
-        isAnyNativeContent(content) ||
-        (isLegacyRisuContent(content) && content.package) ||
-        content.kind === role
-      ) ||
-      excludeIds.includes(content.id)
-    )
-      return false;
+    if (!canUseContentAs(content, role) || excludeIds.includes(content.id)) return false;
     if (!all && libraryCategory(library, content) !== role) return false;
     const folderId = libraryFolderOf(library, { kind: 'content', id: content.id });
     if (
@@ -90,7 +76,10 @@ export function ContentPicker({
   const pageKey = `${role}:${all}:${activeFolder}:${needle}`;
   const visibleCount = page.key === pageKey ? page.count : 50;
   const visible = candidates.slice(0, visibleCount);
-  const currentOutside = current && !visible.some((content) => reference(content) === value);
+  const currentOutside =
+    current &&
+    canUseContentAs(current, role) &&
+    !visible.some((content) => reference(content) === value);
   const choose = (next: string) => {
     if (disabled) return;
     onChange(next);

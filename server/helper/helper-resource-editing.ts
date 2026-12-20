@@ -42,11 +42,14 @@ import {
   buildKeyedUpsertObject,
   commitUnifiedWorkPatch,
   ensureKeyedContainerOnModel,
-  findKeyedArrayIndex,
+  indexCollectionKeys,
+  isArrayIndex,
   isKeyedObjectArray,
   keyedCollectionSpecForSegments,
+  type KeyedCollectionSpec,
   normalizeUnifiedWorkPath,
   pathTouchesUnifiedGraph,
+  resolveArrayIndex,
   stripGraphOverlay,
 } from './unified-work-document.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -152,7 +155,7 @@ function isProtectedWorkBinaryAssetPath(
     if (op === 'set') {
       let existingAudio: unknown;
       try {
-        existingAudio = locate(model, ['work', 'audio']).value;
+        existingAudio = locate(model, 'content', ['work', 'audio']).value;
       } catch {
         existingAudio = undefined;
       }
@@ -179,7 +182,7 @@ function isProtectedWorkBinaryAssetPath(
     if (op === 'set') {
       let existingCollection: unknown;
       try {
-        existingCollection = locate(model, [...segments]).value;
+        existingCollection = locate(model, 'content', segments).value;
       } catch {
         existingCollection = undefined;
       }
@@ -289,17 +292,15 @@ function parts(path: unknown): string[] {
     throw new HttpError(400, 'path has too many or too long segments');
   return segments;
 }
-function member(parent: unknown, part: string): { exists: boolean; value: unknown } {
+function member(
+  parent: unknown,
+  part: string,
+  spec: KeyedCollectionSpec | null
+): { exists: boolean; value: unknown } {
   if (Array.isArray(parent)) {
-    if (/^(0|[1-9]\d*)$/u.test(part)) {
-      const index = Number(part);
-      return { exists: index < parent.length, value: parent[index] };
-    }
-    const keyedIndex = findKeyedArrayIndex(parent, part);
-    if (keyedIndex >= 0) {
-      return { exists: true, value: parent[keyedIndex] };
-    }
-    if (parent.length === 0 || isKeyedObjectArray(parent)) {
+    const index = resolveArrayIndex(parent, part, spec);
+    if (index >= 0) return { exists: index < parent.length, value: parent[index] };
+    if (spec || parent.length === 0 || isKeyedObjectArray(parent)) {
       return { exists: false, value: undefined };
     }
     throw new HttpError(400, 'An array path segment must be an index');
@@ -310,13 +311,17 @@ function member(parent: unknown, part: string): { exists: boolean; value: unknow
 }
 function locate(
   root: unknown,
-  segments: string[]
+  kind: ResourceKind,
+  segments: readonly string[]
 ): { exists: boolean; value: unknown; parent: unknown } {
   let value = root;
   let parent: unknown = null;
   for (let i = 0; i < segments.length; i++) {
     parent = value;
-    const item = member(value, segments[i]!);
+    const spec = Array.isArray(parent)
+      ? keyedCollectionSpecForSegments(kind, segments.slice(0, i))
+      : null;
+    const item = member(value, segments[i]!, spec);
     if (!item.exists && i < segments.length - 1) throw new HttpError(404, 'path does not exist');
     value = item.value;
     if (!item.exists) return { ...item, parent };
@@ -780,7 +785,7 @@ export function readHelperModel(
       const document = source.path.endsWith('/module') ? native.module : native.card;
       regions.push({ ...descriptor(source.path, document), ...fieldSummary(document) });
       try {
-        const lore = locate(model, parts(source.lorePath));
+        const lore = locate(model, kind, parts(source.lorePath));
         if (lore.exists) regions.push(descriptor(source.lorePath, lore.value));
       } catch (error) {
         if (!(error instanceof HttpError && [400, 404].includes(error.statusCode))) throw error;
@@ -815,7 +820,7 @@ export function readHelperModel(
     );
   }
   const segments = parts(path);
-  const found = locate(model, segments);
+  const found = locate(model, kind, segments);
   if (!found.exists) return bounded({ ...base, path, exists: false }, fits);
   const value = found.value;
   const head = { ...base, path, exists: true, type: type(value) };
@@ -848,6 +853,7 @@ export function readHelperModel(
   const keyedListSpec = Array.isArray(value)
     ? keyedCollectionSpecForSegments(kind, segments)
     : null;
+  const byKey = Array.isArray(value) ? indexCollectionKeys(value, keyedListSpec) : null;
   const withBodies =
     args.includeBodies === true &&
     (isPresetTemplate ||
@@ -856,19 +862,25 @@ export function readHelperModel(
   let index = offset;
   for (; index < Math.min(keys.length, offset + limit); index++) {
     const key = keys[index]!;
-    const item = member(value, key);
+    const item = member(value, key, keyedListSpec);
+    const entry = item.value;
     const stableItemKey =
-      Array.isArray(value) && object(item.value)
-        ? typeof item.value.slug === 'string' && item.value.slug
-          ? item.value.slug
-          : typeof item.value.id === 'string' && item.value.id
-            ? item.value.id
-            : typeof item.value.tag === 'string' && item.value.tag
-              ? item.value.tag
-              : typeof item.value.holderEntityId === 'string' && item.value.holderEntityId
-                ? item.value.holderEntityId
-                : null
-        : null;
+      byKey && object(entry)
+        ? [
+            entry.slug,
+            entry.id,
+            entry.tag,
+            entry.holderEntityId,
+            keyedListSpec?.keyField === 'name' ? entry.name : undefined,
+          ].find(
+            (candidate): candidate is string =>
+              typeof candidate === 'string' &&
+              candidate.length <= MAX_PATH_SEGMENT_LENGTH &&
+              !PROTOTYPE_KEYS.has(candidate) &&
+              byKey.get(candidate) === index &&
+              joined(path, candidate).length <= MAX_PATH
+          )
+        : undefined;
     let next: Record<string, unknown> = {
       name: key,
       ...descriptor(joined(path, key), item.value, item.exists),
@@ -1080,11 +1092,11 @@ function bindTarget(model: ResourceModel, kind: ResourceKind, change: Change): B
   const segments = parts(change.target);
   const list = segments.slice(0, -1);
   const listKind = resourceListKind(list);
-  if (!listMatchesResource(kind, listKind) || !/^(0|[1-9]\d*)$/u.test(segments.at(-1)!))
+  if (!listMatchesResource(kind, listKind) || !isArrayIndex(segments.at(-1)!))
     throw new HttpError(400, 'target must point to an item of an editable list');
   let target: ReturnType<typeof locate>;
   try {
-    target = locate(model, segments);
+    target = locate(model, kind, segments);
   } catch {
     throw new HttpError(404, 'target item does not exist');
   }
@@ -1092,10 +1104,15 @@ function bindTarget(model: ResourceModel, kind: ResourceKind, change: Change): B
     throw new HttpError(404, 'target item does not exist');
   return { list, item: target.value };
 }
-function targetPath(model: ResourceModel, target: BoundTarget, relative: string): string {
+function targetPath(
+  model: ResourceModel,
+  kind: ResourceKind,
+  target: BoundTarget,
+  relative: string
+): string {
   let list: unknown;
   try {
-    list = locate(model, target.list).value;
+    list = locate(model, kind, target.list).value;
   } catch {
     throw new HttpError(409, 'An earlier change removed or replaced the target item');
   }
@@ -1274,7 +1291,7 @@ export function patchHelperResource(
     const bound = targets[changeIndex];
     if (bound) {
       try {
-        path = targetPath(model, bound, input.path);
+        path = targetPath(model, kind, bound, input.path);
       } catch (error) {
         patchFailure(changeIndex, input, error, 'target_removed');
       }
@@ -1314,17 +1331,17 @@ export function patchHelperResource(
           ensureEditableListContainer(model, parentSegments, structuredList);
         if (change.op === 'insert' && keyedSpec && object(model))
           ensureKeyedContainerOnModel(model as JsonObject, parentSegments);
-        const parent = locate(model, parentSegments);
+        const parent = locate(model, kind, parentSegments);
         if (!parent.exists || !Array.isArray(parent.value))
           throw new HttpError(400, 'The list does not exist');
-        const isNumericLast = /^(0|[1-9]\d*)$/u.test(lastSegment);
+        const isNumericLast = isArrayIndex(lastSegment);
         const canResolveByKey = keyedSpec !== null || isKeyedObjectArray(parent.value);
         const index = isNumericLast
           ? Number(lastSegment)
           : change.op === 'insert' && lastSegment === '-'
             ? parent.value.length
             : (change.op === 'remove' || change.op === 'move') && canResolveByKey
-              ? findKeyedArrayIndex(parent.value, lastSegment)
+              ? resolveArrayIndex(parent.value, lastSegment, keyedSpec)
               : -1;
         if (index < 0) {
           if (!isNumericLast && !(change.op === 'insert' && lastSegment === '-')) {
@@ -1337,16 +1354,14 @@ export function patchHelperResource(
         if (change.op === 'move') {
           const from = parts(change.from);
           const fromLast = from.at(-1) ?? '';
-          const isNumericFrom = /^(0|[1-9]\d*)$/u.test(fromLast);
+          const isNumericFrom = isArrayIndex(fromLast);
           if (
             from.length !== segments.length ||
             from.slice(0, -1).some((part, offset) => part !== parentSegments[offset]) ||
             (!isNumericFrom && !canResolveByKey)
           )
             throw new HttpError(400, 'move needs a from index in the same list');
-          const sourceIndex = isNumericFrom
-            ? Number(fromLast)
-            : findKeyedArrayIndex(parent.value, fromLast);
+          const sourceIndex = resolveArrayIndex(parent.value, fromLast, keyedSpec);
           if (sourceIndex < 0) throw new HttpError(404, 'Source item does not exist');
           // https://www.rfc-editor.org/rfc/rfc6902.html#section-4.4 (2026-11-20): "move" is
           // functionally identical to "remove" at "from" followed immediately by "add" at "path".
@@ -1393,7 +1408,7 @@ export function patchHelperResource(
           throw new HttpError(400, 'Replacing an editable list needs an array of object items');
         for (const entry of change.value) validateEditableListItem(wholeList, entry);
         ensureEditableListContainer(model, segments, wholeList);
-        const listTarget = locate(model, segments);
+        const listTarget = locate(model, kind, segments);
         if (!isDeepStrictEqual(listTarget.value, change.value)) {
           (listTarget.parent as JsonObject)[segments.at(-1)!] = structuredClone(change.value);
           changedPaths.push(change.path);
@@ -1432,9 +1447,9 @@ export function patchHelperResource(
         continue;
       }
       if (change.op === 'set' && object(model)) {
-        autoVivifyOptionalIntermediateObjects(model as JsonObject, segments);
+        autoVivifyOptionalIntermediateObjects(model as JsonObject, segments, kind);
       }
-      const target = locate(model, segments);
+      const target = locate(model, kind, segments);
       if (kind === 'theme' && change.path === '/storyUi' && change.op === 'set') {
         if (!object(change.value)) throw new HttpError(400, 'storyUi must be an object');
         if (!isDeepStrictEqual(target.value, change.value)) {
@@ -1447,7 +1462,7 @@ export function patchHelperResource(
         const parentSegments = segments.slice(0, -1);
         const lastSegment = segments.at(-1)!;
         const keyedSpec = keyedCollectionSpecForSegments(kind, parentSegments);
-        const isNumericLast = /^(0|[1-9]\d*)$/u.test(lastSegment);
+        const isNumericLast = isArrayIndex(lastSegment);
         if (!target.exists) {
           if (!isNumericLast && keyedSpec && change.op === 'set' && object(change.value)) {
             if (!allowedValue(change.value))
@@ -1461,9 +1476,7 @@ export function patchHelperResource(
         if (change.op === 'set') {
           if (!Object.hasOwn(change, 'value') || !allowedValue(change.value))
             throw new HttpError(400, 'set requires a valid JSON value without protected keys');
-          const arrayIdx = isNumericLast
-            ? Number(lastSegment)
-            : findKeyedArrayIndex(target.parent, lastSegment);
+          const arrayIdx = resolveArrayIndex(target.parent, lastSegment, keyedSpec);
           const nextItem =
             !isNumericLast && keyedSpec && object(change.value)
               ? buildKeyedUpsertObject(

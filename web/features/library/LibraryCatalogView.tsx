@@ -1,7 +1,12 @@
 import { deletionEndpoints } from '#contracts';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { LibraryFolder, LibraryItemKey } from '../../../core/library-organization.js';
-import { isNativeWorkContent, type Content, type Library } from '../../../core/product.js';
+import {
+  canUseContentAs,
+  isNativeWorkContent,
+  type Content,
+  type Library,
+} from '../../../core/product.js';
 import { Badge } from '../../ui/Badge.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { contentPortraitUrl } from './content-portrait.js';
@@ -183,7 +188,7 @@ export function LibraryCatalogView({
     return (
       <LibraryItemMenu title={`${item.title} 메뉴`}>
         <div className="action-menu-group">
-          {tab === 'bot' && onConfigureStartStory && (
+          {tab === 'bot' && canUseContentAs(item, 'bot') && onConfigureStartStory && (
             <button
               type="button"
               className="secondary"
@@ -327,18 +332,21 @@ export function LibraryCatalogView({
             )}
           </span>
         </button>
-        {!selecting && tab === 'bot' && (onUseContent || onStartStory) && (
-          <button
-            type="button"
-            className="secondary library-start-chat"
-            disabled={loading}
-            aria-label={`${item.title} 새 채팅`}
-            onClick={() => void onOpenContent(item, 'bot')}
-          >
-            <NewChatIcon size={20} aria-hidden="true" />
-            <span>{'새 채팅'}</span>
-          </button>
-        )}
+        {!selecting &&
+          tab === 'bot' &&
+          canUseContentAs(item, 'bot') &&
+          (onUseContent || onStartStory) && (
+            <button
+              type="button"
+              className="secondary library-start-chat"
+              disabled={loading}
+              aria-label={`${item.title} 새 채팅`}
+              onClick={() => void onOpenContent(item, 'bot')}
+            >
+              <NewChatIcon size={20} aria-hidden="true" />
+              <span>{'새 채팅'}</span>
+            </button>
+          )}
         {!selecting && itemMenu(item)}
       </article>
     );

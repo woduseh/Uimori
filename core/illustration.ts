@@ -552,6 +552,7 @@ export type Illustration = {
   maxAutoRetries: number;
   error: string | null;
   diagnostic?: IllustrationDiagnostic;
+  hasStoredPrompt?: boolean;
   images: IllustrationImage[];
   createdAt: string;
   updatedAt: string;

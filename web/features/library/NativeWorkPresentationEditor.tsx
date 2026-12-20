@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { NarrativeEntity } from '../../../core/narrative-entities.js';
+import { resolveWorkVisualPresentation } from '../../../core/native-visual-scene.js';
 import {
   NATIVE_FIGURE_SCALES,
   NATIVE_FIGURE_STYLES,
@@ -28,6 +29,7 @@ import {
   type NativeVisualAtmosphere,
   type NativeVisualDefinition,
   type NativeVisualDensity,
+  type NativeVisualVariant,
   type NativeWork,
   type NativeWorkPresentation,
 } from '../../../core/native-work.js';
@@ -45,6 +47,8 @@ import { AddIcon, MoonIcon, SunIcon } from '../../ui/ui-icons.js';
 import '../reader/visuals/reader-visuals.css';
 import { themeColorLabel, themeText } from './builtin-labels.js';
 import { ColorTokenInput } from './ColorTokenInput.js';
+import { NativeVisualPresetEditor } from './NativeVisualPresetEditor.js';
+import { NativeExpressionAliases, NativeVisualVariants } from './NativeVisualRules.js';
 import { NativeWorkPresentationPreview } from './NativeWorkPresentationPreview.js';
 import {
   FIGURE_SCALE_LABELS,
@@ -159,9 +163,19 @@ export function NativeWorkPresentationEditor({
   onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
 }) {
   const visualGuideId = useId();
-  const presentation = work.presentation;
-  const reader = presentation?.reader;
   const visuals = work.visuals;
+  const [variantIndex, setVariantIndex] = useState(-1);
+  const variant = visuals?.variants?.[variantIndex];
+  const reader = variant ? variant.reader : work.presentation?.reader;
+  const density = variant ? variant.defaultDensity : visuals?.defaultDensity;
+  const inherited = '작품 기본값';
+  const preview = variant
+    ? resolveWorkVisualPresentation({
+        presentation: work.presentation,
+        visuals: { defaultDensity: visuals?.defaultDensity, variants: [variant] },
+        workValues: { [variant.when.field]: variant.when.equals },
+      })
+    : null;
   const initialThemeMode = (): 'light' | 'dark' =>
     typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
       ? 'dark'
@@ -170,24 +184,42 @@ export function NativeWorkPresentationEditor({
   const [previewMode, setPreviewMode] = useState<'light' | 'dark'>(initialThemeMode);
   const [newReaderKey, setNewReaderKey] = useState<ThemeColorKey>('bg');
 
-  const updatePresentation = (
-    updater: (current: NativeWorkPresentation) => NativeWorkPresentation
-  ) => {
-    onChangeWork((current) => {
-      const nextPres = cleanPresentation(updater(current.presentation ?? {}));
-      const next: NativeWork = { ...current };
-      if (nextPres) next.presentation = nextPres;
-      else delete next.presentation;
-      return next;
-    });
-  };
-
   const updateVisuals = (updater: (current: NativeVisualDefinition) => NativeVisualDefinition) => {
     onChangeWork((current) => {
       const nextVisuals = cleanVisuals(updater(current.visuals ?? {}));
       const next: NativeWork = { ...current };
       if (nextVisuals) next.visuals = nextVisuals;
       else delete next.visuals;
+      return next;
+    });
+  };
+
+  const updateVariant = (updater: (next: NativeVisualVariant) => void) => {
+    updateVisuals((current) => {
+      const selected = current.variants?.[variantIndex];
+      if (!selected) return current;
+      const next = { ...selected };
+      updater(next);
+      return { ...current, variants: current.variants!.with(variantIndex, next) };
+    });
+  };
+
+  const updatePresentation = (
+    updater: (current: NativeWorkPresentation) => NativeWorkPresentation
+  ) => {
+    if (variant) {
+      updateVariant((next) => {
+        const updated = cleanReader(updater({ reader: next.reader }).reader);
+        if (updated) next.reader = updated;
+        else delete next.reader;
+      });
+      return;
+    }
+    onChangeWork((current) => {
+      const nextPres = cleanPresentation(updater(current.presentation ?? {}));
+      const next: NativeWork = { ...current };
+      if (nextPres) next.presentation = nextPres;
+      else delete next.presentation;
       return next;
     });
   };
@@ -256,9 +288,17 @@ export function NativeWorkPresentationEditor({
   return (
     <div className="native-section-body studio-wide-canvas studio-presentation-workbench">
       <div className="studio-presentation-author">
+        <NativeVisualVariants
+          controls={work.controls}
+          variants={visuals?.variants}
+          index={variantIndex}
+          onSelect={setVariantIndex}
+          disabled={disabled}
+          onChange={(variants) => updateVisuals((current) => ({ ...current, variants }))}
+        />
         <section className="studio-presentation-section" aria-label="리더 기본 표현">
           <div className="studio-section-head">
-            <h3>{'리더 기본 표현'}</h3>
+            <h3>{variant ? '조건별 리더 표현' : '리더 기본 표현'}</h3>
             <p className="entity-helper-text">
               {
                 '채팅이나 봇에 별도 테마를 지정하지 않았을 때 기본으로 적용되는 내장 레이아웃, 화면 연출 밀도, 색상이에요. 사용자 설정이 항상 우선해요.'
@@ -281,7 +321,7 @@ export function NativeWorkPresentationEditor({
                 });
               }}
             >
-              <option value="">{'앱 기본값 따름'}</option>
+              <option value="">{variant ? inherited : '앱 기본값 따름'}</option>
               {BUILTIN_THEME_IDS.map((id) => (
                 <option key={id} value={id}>
                   {themeText({ id, title: id }).title}
@@ -301,15 +341,22 @@ export function NativeWorkPresentationEditor({
               size="compact"
               scroll
               disabled={disabled}
-              value={visuals?.defaultDensity ?? ''}
+              value={density ?? ''}
               options={[
-                { value: '', label: '자동' },
+                { value: '', label: variant ? inherited : '자동' },
                 { value: 'off', label: VISUAL_DENSITY_LABELS.off },
                 { value: 'subtle', label: VISUAL_DENSITY_LABELS.subtle },
                 { value: 'expressive', label: VISUAL_DENSITY_LABELS.expressive },
                 { value: 'vn', label: VISUAL_DENSITY_LABELS.vn },
               ]}
               onChange={(nextDensity) => {
+                if (variant) {
+                  updateVariant((next) => {
+                    if (nextDensity) next.defaultDensity = nextDensity;
+                    else delete next.defaultDensity;
+                  });
+                  return;
+                }
                 updateVisuals((current) => {
                   const next = { ...current };
                   if (nextDensity) next.defaultDensity = nextDensity;
@@ -439,7 +486,9 @@ export function NativeWorkPresentationEditor({
               <select
                 aria-label="표면 질감"
                 disabled={disabled}
-                value={proseStyle?.surface === 'plain' ? '' : (proseStyle?.surface ?? '')}
+                value={
+                  !variant && proseStyle?.surface === 'plain' ? '' : (proseStyle?.surface ?? '')
+                }
                 onChange={(event) => {
                   const value = event.target.value as NativeProseSurface | '';
                   updateReaderProse((current) => {
@@ -449,12 +498,14 @@ export function NativeWorkPresentationEditor({
                   });
                 }}
               >
-                <option value="">{PROSE_SURFACE_LABELS.plain}</option>
-                {NATIVE_PROSE_SURFACES.filter((item) => item !== 'plain').map((surface) => (
-                  <option key={surface} value={surface}>
-                    {PROSE_SURFACE_LABELS[surface]}
-                  </option>
-                ))}
+                <option value="">{variant ? inherited : PROSE_SURFACE_LABELS.plain}</option>
+                {NATIVE_PROSE_SURFACES.filter((item) => variant || item !== 'plain').map(
+                  (surface) => (
+                    <option key={surface} value={surface}>
+                      {PROSE_SURFACE_LABELS[surface]}
+                    </option>
+                  )
+                )}
               </select>
             </label>
 
@@ -463,7 +514,9 @@ export function NativeWorkPresentationEditor({
               <select
                 aria-label="서체"
                 disabled={disabled}
-                value={proseStyle?.typeface === 'reader' ? '' : (proseStyle?.typeface ?? '')}
+                value={
+                  !variant && proseStyle?.typeface === 'reader' ? '' : (proseStyle?.typeface ?? '')
+                }
                 onChange={(event) => {
                   const value = event.target.value as NativeProseTypeface | '';
                   updateReaderProse((current) => {
@@ -473,12 +526,14 @@ export function NativeWorkPresentationEditor({
                   });
                 }}
               >
-                <option value="">{PROSE_TYPEFACE_LABELS.reader}</option>
-                {NATIVE_PROSE_TYPEFACES.filter((item) => item !== 'reader').map((typeface) => (
-                  <option key={typeface} value={typeface}>
-                    {PROSE_TYPEFACE_LABELS[typeface]}
-                  </option>
-                ))}
+                <option value="">{variant ? inherited : PROSE_TYPEFACE_LABELS.reader}</option>
+                {NATIVE_PROSE_TYPEFACES.filter((item) => variant || item !== 'reader').map(
+                  (typeface) => (
+                    <option key={typeface} value={typeface}>
+                      {PROSE_TYPEFACE_LABELS[typeface]}
+                    </option>
+                  )
+                )}
               </select>
             </label>
 
@@ -487,7 +542,7 @@ export function NativeWorkPresentationEditor({
               <select
                 aria-label="프레임"
                 disabled={disabled}
-                value={proseStyle?.frame === 'none' ? '' : (proseStyle?.frame ?? '')}
+                value={!variant && proseStyle?.frame === 'none' ? '' : (proseStyle?.frame ?? '')}
                 onChange={(event) => {
                   const value = event.target.value as NativeProseFrame | '';
                   updateReaderProse((current) => {
@@ -497,8 +552,8 @@ export function NativeWorkPresentationEditor({
                   });
                 }}
               >
-                <option value="">{PROSE_FRAME_LABELS.none}</option>
-                {NATIVE_PROSE_FRAMES.filter((item) => item !== 'none').map((frame) => (
+                <option value="">{variant ? inherited : PROSE_FRAME_LABELS.none}</option>
+                {NATIVE_PROSE_FRAMES.filter((item) => variant || item !== 'none').map((frame) => (
                   <option key={frame} value={frame}>
                     {PROSE_FRAME_LABELS[frame]}
                   </option>
@@ -511,7 +566,9 @@ export function NativeWorkPresentationEditor({
               <select
                 aria-label="대사 강조"
                 disabled={disabled}
-                value={proseStyle?.dialogue === 'plain' ? '' : (proseStyle?.dialogue ?? '')}
+                value={
+                  !variant && proseStyle?.dialogue === 'plain' ? '' : (proseStyle?.dialogue ?? '')
+                }
                 onChange={(event) => {
                   const value = event.target.value as NativeProseDialogue | '';
                   updateReaderProse((current) => {
@@ -521,12 +578,14 @@ export function NativeWorkPresentationEditor({
                   });
                 }}
               >
-                <option value="">{PROSE_DIALOGUE_LABELS.plain}</option>
-                {NATIVE_PROSE_DIALOGUES.filter((item) => item !== 'plain').map((dialogue) => (
-                  <option key={dialogue} value={dialogue}>
-                    {PROSE_DIALOGUE_LABELS[dialogue]}
-                  </option>
-                ))}
+                <option value="">{variant ? inherited : PROSE_DIALOGUE_LABELS.plain}</option>
+                {NATIVE_PROSE_DIALOGUES.filter((item) => variant || item !== 'plain').map(
+                  (dialogue) => (
+                    <option key={dialogue} value={dialogue}>
+                      {PROSE_DIALOGUE_LABELS[dialogue]}
+                    </option>
+                  )
+                )}
               </select>
             </label>
 
@@ -545,7 +604,7 @@ export function NativeWorkPresentationEditor({
                   });
                 }}
               >
-                <option value="">{'기본'}</option>
+                <option value="">{variant ? inherited : '기본'}</option>
                 {NATIVE_PROSE_DIVIDERS.map((divider) => (
                   <option key={divider} value={divider}>
                     {PROSE_DIVIDER_LABELS[divider]}
@@ -554,22 +613,44 @@ export function NativeWorkPresentationEditor({
               </select>
             </label>
 
-            <label className="check native-work-switch-row studio-dropcap-switch">
-              <span>{'첫 글자 장식'}</span>
-              <Switch
-                aria-label="첫 글자 장식"
-                disabled={disabled}
-                checked={proseStyle?.dropCap === true}
-                onChange={(event) => {
-                  const checked = event.target.checked;
-                  updateReaderProse((current) => {
-                    if (checked) current.dropCap = true;
-                    else delete current.dropCap;
-                    return current;
-                  });
-                }}
-              />
-            </label>
+            {variant ? (
+              <label>
+                <span>{'첫 글자 장식'}</span>
+                <select
+                  value={proseStyle?.dropCap === undefined ? '' : String(proseStyle.dropCap)}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    updateReaderProse((current) => {
+                      if (value) current.dropCap = value === 'true';
+                      else delete current.dropCap;
+                      return current;
+                    });
+                  }}
+                >
+                  <option value="">{inherited}</option>
+                  <option value="true">{'켜기'}</option>
+                  <option value="false">{'끄기'}</option>
+                </select>
+              </label>
+            ) : (
+              <label className="check native-work-switch-row studio-dropcap-switch">
+                <span>{'첫 글자 장식'}</span>
+                <Switch
+                  aria-label="첫 글자 장식"
+                  disabled={disabled}
+                  checked={proseStyle?.dropCap === true}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    updateReaderProse((current) => {
+                      if (checked) current.dropCap = true;
+                      else delete current.dropCap;
+                      return current;
+                    });
+                  }}
+                />
+              </label>
+            )}
           </div>
         </section>
 
@@ -592,7 +673,7 @@ export function NativeWorkPresentationEditor({
               <select
                 aria-label="삽화 액자"
                 disabled={disabled}
-                value={figureStyle?.style === 'plain' ? '' : (figureStyle?.style ?? '')}
+                value={!variant && figureStyle?.style === 'plain' ? '' : (figureStyle?.style ?? '')}
                 onChange={(event) => {
                   const value = event.target.value as NativeFigureStyleName | '';
                   updateReaderFigure((current) => {
@@ -602,12 +683,14 @@ export function NativeWorkPresentationEditor({
                   });
                 }}
               >
-                <option value="">{FIGURE_STYLE_LABELS.plain}</option>
-                {NATIVE_FIGURE_STYLES.filter((item) => item !== 'plain').map((styleName) => (
-                  <option key={styleName} value={styleName}>
-                    {FIGURE_STYLE_LABELS[styleName]}
-                  </option>
-                ))}
+                <option value="">{variant ? inherited : FIGURE_STYLE_LABELS.plain}</option>
+                {NATIVE_FIGURE_STYLES.filter((item) => variant || item !== 'plain').map(
+                  (styleName) => (
+                    <option key={styleName} value={styleName}>
+                      {FIGURE_STYLE_LABELS[styleName]}
+                    </option>
+                  )
+                )}
               </select>
             </label>
 
@@ -626,7 +709,7 @@ export function NativeWorkPresentationEditor({
                   });
                 }}
               >
-                <option value="">{'기본 (보통)'}</option>
+                <option value="">{variant ? inherited : '기본 (보통)'}</option>
                 {NATIVE_FIGURE_SCALES.map((scale) => (
                   <option key={scale} value={scale}>
                     {FIGURE_SCALE_LABELS[scale]}
@@ -650,7 +733,7 @@ export function NativeWorkPresentationEditor({
                   });
                 }}
               >
-                <option value="">{'기본 (16:9)'}</option>
+                <option value="">{variant ? inherited : '기본 (16:9)'}</option>
                 {NATIVE_STAGE_ASPECTS.map((aspect) => (
                   <option key={aspect} value={aspect}>
                     {STAGE_ASPECT_LABELS[aspect]}
@@ -674,7 +757,7 @@ export function NativeWorkPresentationEditor({
                   });
                 }}
               >
-                <option value="">{'기본 (무릎 위)'}</option>
+                <option value="">{variant ? inherited : '기본 (무릎 위)'}</option>
                 {NATIVE_STAGE_FRAMINGS.map((framing) => (
                   <option key={framing} value={framing}>
                     {STAGE_FRAMING_LABELS[framing]}
@@ -698,7 +781,7 @@ export function NativeWorkPresentationEditor({
                   });
                 }}
               >
-                <option value="">{'기본 (맑음)'}</option>
+                <option value="">{variant ? inherited : '기본 (맑음)'}</option>
                 {NATIVE_VISUAL_ATMOSPHERES.map((atmosphere) => (
                   <option key={atmosphere} value={atmosphere}>
                     {VISUAL_ATMOSPHERE_LABELS[atmosphere]}
@@ -707,7 +790,25 @@ export function NativeWorkPresentationEditor({
               </select>
             </label>
           </div>
+        </section>
 
+        <section className="studio-presentation-section" aria-label="공통 연출 설정">
+          <div className="studio-section-head">
+            <h3>{'공통 연출 설정'}</h3>
+          </div>
+          <NativeVisualPresetEditor
+            work={work}
+            entities={entities}
+            disabled={disabled}
+            onChange={(presets) => updateVisuals((current) => ({ ...current, presets }))}
+          />
+          <NativeExpressionAliases
+            aliases={visuals?.expressionAliases}
+            disabled={disabled}
+            onChange={(expressionAliases) =>
+              updateVisuals((current) => ({ ...current, expressionAliases }))
+            }
+          />
           <details
             className="native-advanced studio-disclosure"
             open={Boolean(visuals?.guideMd?.trim())}
@@ -765,7 +866,15 @@ export function NativeWorkPresentationEditor({
       </div>
 
       <NativeWorkPresentationPreview
-        work={work}
+        work={
+          preview
+            ? {
+                ...work,
+                presentation: { ...work.presentation, reader: preview.resolvedReaderPresentation },
+                visuals: { ...visuals, defaultDensity: preview.defaultDensity },
+              }
+            : work
+        }
         entities={entities}
         previewMode={previewMode}
         onChangeMode={(nextMode) => {

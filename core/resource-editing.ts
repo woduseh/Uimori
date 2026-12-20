@@ -1,4 +1,5 @@
 import type { IllustrationPreset, IllustrationPresetDefinition } from './illustration-presets.js';
+import { DEFAULT_MAIN_JUDGMENT_THRESHOLD } from './main-judgment-settings.js';
 import type { Theme, ThemeDefinition } from './themes.js';
 import type {
   Content,
@@ -38,7 +39,10 @@ export type ContentEditModel =
   | NativePersonaContentEditModel
   | NativeModuleContentEditModel;
 export type PromptEditModel = Pick<PromptPreset, 'title' | 'role' | 'program' | 'values'>;
-export type WorkspaceEditModel = Pick<PromptWorkspace, 'main' | 'translation'>;
+export type WorkspaceEditModel = Pick<PromptWorkspace, 'main' | 'translation'> &
+  Partial<
+    Pick<PromptWorkspace, 'translationPolicy' | 'mainJudgmentEnabled' | 'mainJudgmentThreshold'>
+  >;
 export type ResourceModel =
   | ContentEditModel
   | PromptEditModel
@@ -67,7 +71,13 @@ export function editableResource(kind: ResourceKind, resource: SavedResource): R
   }
   if (kind === 'prompt-workspace') {
     const workspace = resource as PromptWorkspace;
-    return { main: workspace.main, translation: workspace.translation };
+    return {
+      main: workspace.main,
+      translation: workspace.translation,
+      translationPolicy: workspace.translationPolicy,
+      mainJudgmentEnabled: workspace.mainJudgmentEnabled === true,
+      mainJudgmentThreshold: workspace.mainJudgmentThreshold ?? DEFAULT_MAIN_JUDGMENT_THRESHOLD,
+    };
   }
   if (kind === 'content') {
     const {

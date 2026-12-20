@@ -440,5 +440,8 @@ function priceRows(
   if (missingRateFields.size > 0) {
     result.missingRateFields = [...missingRateFields].sort();
   }
+  if (!dryRun && (result.estimatedCalls || result.partialCalls || result.reestimatedCalls)) {
+    store.invalidated('usage');
+  }
   return result;
 }

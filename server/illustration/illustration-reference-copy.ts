@@ -1,4 +1,5 @@
 import type { ChatCopyState } from '../../core/chat-backup.js';
+import { MAX_ILLUSTRATION_DIRECT_REFERENCES } from '#contracts';
 import {
   MAX_ILLUSTRATION_BACKUP_IMAGES,
   MAX_ILLUSTRATION_PROFILES,
@@ -77,7 +78,7 @@ export function checkedPortableIllustrationReferences(value: unknown): PortableR
   fields(body, ['references', 'characterProfiles', 'images']);
   if (
     !Array.isArray(body.references) ||
-    body.references.length > 8 ||
+    body.references.length > MAX_ILLUSTRATION_DIRECT_REFERENCES ||
     !Array.isArray(body.characterProfiles) ||
     body.characterProfiles.length > MAX_ILLUSTRATION_PROFILES ||
     !Array.isArray(body.images) ||

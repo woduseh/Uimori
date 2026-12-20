@@ -1,6 +1,6 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
-import { MAX_ILLUSTRATION_PROFILES } from './limits.js';
+import { MAX_ILLUSTRATION_DIRECT_REFERENCES, MAX_ILLUSTRATION_PROFILES } from './limits.js';
 import { queryInt } from '../query.js';
 import { nonBlank } from '../text.js';
 
@@ -103,7 +103,7 @@ export const updateIllustrationReferencesInput = z.strictObject({
         crop: cropRectSchema.optional(),
       })
     )
-    .max(8),
+    .max(MAX_ILLUSTRATION_DIRECT_REFERENCES),
   characterProfiles: z.array(anyObject).max(MAX_ILLUSTRATION_PROFILES).optional(),
   chatCharacterProfiles: z.array(anyObject).max(MAX_ILLUSTRATION_PROFILES).optional(),
 });
@@ -157,15 +157,20 @@ export const updateSourcePresentationInput = z
     message: 'Presentation change required',
   });
 
-export const regenerateIllustrationInput = z.strictObject({
-  id: nonBlank(100),
-  changeRequest: z.string().max(8000).optional(),
+export const illustrationRerollOptionsInput = z.strictObject({
   keepSeed: z.boolean().optional(),
   aspectOverride: z.enum(ILLUSTRATION_ASPECT_SIZE_IDS).optional(),
   presetId: nonBlank(100).optional(),
   directingMode: z.enum(ILLUSTRATION_DIRECTING_MODES).optional(),
   reusePrompt: z.boolean().optional(),
   img2imgStrength: z.number().min(0.01).max(0.99).optional(),
+});
+export type RegenerateRerollOptions = z.infer<typeof illustrationRerollOptionsInput>;
+
+export const regenerateIllustrationInput = z.strictObject({
+  id: nonBlank(100),
+  changeRequest: z.string().max(8000).optional(),
+  ...illustrationRerollOptionsInput.shape,
 });
 
 export const inspectIllustrationMetadataInput = z.union([

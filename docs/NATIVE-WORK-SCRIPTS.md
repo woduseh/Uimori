@@ -29,6 +29,8 @@ Uimori Native Work(`format: "native-work-v1"`)는 짧은 의미 태그(`<ui:tag>
 - **5개 표준 훅**:
   1. `onAction(ctx)`: 버튼·폼의 `data-ui-script` 호출 시 서버에서 0-LLM으로 실행(`POST /api/chats/:chatId/work-script-actions`). 상태·옵션·의상·BGM/SFX·주사위·0턴 오프닝 전환·독/모달/탭/컴포저 프리필을 처리해요.
   2. `onTurnCommitted(ctx)`: 턴 커밋(`trigger: "commit"`) 또는 저장 장면 원문 편집(`trigger: "edit"`) 직후 분기 안전하게 실행돼요.
+     - 도우미와 외부 MCP의 `story_edit`에서 `patch`, `patch_many`, `restore`로 원문이 실제로 달라지면 저장이 끝난 뒤 다시 계산해요. 이 편집 과정의 `ctx.askAux`는 유료 호출 없이 `SCRIPT_AUX_DISABLED`를 반환해요. 번역만 고치거나 일괄 편집 전체가 취소된 경우에는 실행하지 않아요.
+     - 현재 마지막 장면의 턴 처리에 성공하면 열어 둔 리더에서 알림과 효과음을 받아요. 다른 분기를 편집하거나 리더를 다시 열 때 이전 효과를 재생하지 않아요.
   3. `renderView(ctx)`: 작품에 등록된 모든 `<ui:tag>`(`block` / `inline`)와 `placement: "stage"` 뷰를 브라우저 Web Worker(QuickJS-NG Wasm, 0-RTT)에서 실행해 동적 HTML/SVG/MathML/`<video>`와 선택적 `css`를 반환해요. 독자에게 노출된 현재 장면 본문(`ctx.sceneText`)과 최근 3장면(`ctx.recentScenes`)도 함께 전달되며, SVG SMIL 애니메이션(`<animate>`, `<animateTransform>`, `<animateMotion>`, `<mpath>`, 안전 속성 한정)과 표현형 MathML(`<math>`)도 지원해요.
   4. `projectContext(ctx)`: 다음 턴 요청 직전 Zone 5 동적 브리핑(`briefingMd`)과 턴 힌트(`hintsMd`)를 생성해요. `suppressDefaultWorkState: true`로 기본 키-값 요약을 대체할 수 있어요.
   5. `renderOpening(ctx)`: 오프닝 적용(`mode: "apply"`) 및 미리보기(`mode: "preview"`) 시점에 1회 실행해 깨끗한 산문 오프닝과 선택적 초기 `statePatch`/`bgm`을 생성해요. 훅이 없는 작품에는 기본 `{{user}}` 치환만 안전하게 적용돼요.
@@ -40,6 +42,8 @@ Uimori Native Work(`format: "native-work-v1"`)는 짧은 의미 태그(`<ui:tag>
 
 - **서버 액션 호출**: `data-ui-script="<액션명>"` (+ `data-ui-payload`, `data-ui-arg-*`, `<form data-ui-script="...">`, `<select>`/`<input>`의 `$value` 페이로드 치환) — 상태·옵션·오프닝·BGM·주사위·의상·`askAux` 처리를 전부 `onAction(ctx)`로 전달해요.
 - **0ms 클라이언트 효과음**: `data-ui-sfx`, `data-ui-hover-sfx`, `data-ui-focus-sfx` (60ms 쿨다운).
+- **서재 편집**에서 커스텀 뷰의 열거형 속성 선택지와 이름 있는 슬롯의 번역 여부를 지정해요. 상시 스테이지 뷰는 집필 프롬프트에 포함하도록 켰을 때만 모델에게 안내해요. 오디오와 BGM 탭에서는 집필 지침과 테마별 전환 시간을 조정할 수 있어요. 마지막 트랙을 지워도 지침은 남아요.
+- 웹과 도우미, 외부 MCP에서 네이티브 작품으로 새 채팅을 만들 때 모두 선택한 첫 장면의 `renderOpening` 결과와 초기 상태, BGM을 함께 적용해요.
 - **0ms 클라이언트 로컬 UI 전환**:
   - 로컬 탭: `data-ui-tab`, `data-ui-tab-panel`, `data-ui-tab-group`
   - 로컬 모달 & 크로스 뷰 브리지: `data-ui-open-modal="<id>"` (또는 `"<tag>:<id>"`로 다른 스테이지 뷰의 모달 제어), `data-ui-close-modal`, `data-ui-modal="<id>"`

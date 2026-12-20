@@ -345,7 +345,9 @@ export function CodexAgentSettings({
                 </p>
               ) : !status.login ? (
                 <p className="muted">
-                  {'ChatGPT 구독으로 로그인하면 모델, 삽화, 도우미에서 Codex를 쓸 수 있어요.'}
+                  {
+                    'ChatGPT 구독으로 로그인하면 집필과 번역, 삽화 생성에 Codex를 쓸 수 있어요. 도우미 대화는 Antigravity를 사용해요.'
+                  }
                 </p>
               ) : null}
             </div>

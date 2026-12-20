@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { BotDefaults, BotPersonaDefault } from '../../../core/bot-defaults.js';
 import type { Content, Library } from '../../../core/product.js';
 import { chatEndpoints } from '#contracts';
@@ -24,11 +24,13 @@ export function BotDefaultPersona({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<BotPersonaDefault['mode']>('inherit');
-  const [personaId, setPersonaId] = useState('');
+  const [draft, setDraft] = useState<{
+    botId: string;
+    mode: BotPersonaDefault['mode'];
+    personaId: string;
+  } | null>(null);
   const saveAction = useAction();
   const { busy } = saveAction;
-  const initialized = useRef<string | null>(null);
   const botId = bot.id;
 
   const query = useQuery<BotDefaults>({
@@ -38,12 +40,13 @@ export function BotDefaultPersona({
   const saved = query.data ?? null;
   const error = saveAction.error ?? (query.error ? toUiMessage(query.error) : null);
 
-  useEffect(() => {
-    if (!saved || initialized.current === botId) return;
-    initialized.current = botId;
-    setMode(saved.persona.mode);
-    setPersonaId(saved.persona.mode === 'persona' ? saved.persona.persona.id : '');
-  }, [botId, saved]);
+  const { mode, personaId } =
+    draft?.botId === botId
+      ? draft
+      : {
+          mode: saved?.persona.mode ?? 'inherit',
+          personaId: saved?.persona.mode === 'persona' ? saved.persona.persona.id : '',
+        };
 
   const retryLoad = () => {
     saveAction.reset();
@@ -96,7 +99,9 @@ export function BotDefaultPersona({
             aria-label={'봇 기본 페르소나 방식'}
             disabled={!saved || busy}
             value={mode}
-            onChange={(event) => setMode(event.target.value as BotPersonaDefault['mode'])}
+            onChange={(event) =>
+              setDraft({ botId, mode: event.target.value as BotPersonaDefault['mode'], personaId })
+            }
           >
             <option value="inherit">{'기본 페르소나 미지정'}</option>
             <option value="none">{'페르소나 없음'}</option>
@@ -112,7 +117,9 @@ export function BotDefaultPersona({
               value={selected ? refValue(selected) : ''}
               selectedContent={selected}
               disabled={!saved || busy}
-              onChange={(value) => setPersonaId(value.slice(0, value.lastIndexOf('@')))}
+              onChange={(value) =>
+                setDraft({ botId, mode, personaId: value.slice(0, value.lastIndexOf('@')) })
+              }
             />
             {personaId && !selected && (
               <p role="status">{'저장된 페르소나가 삭제됐어요. 다른 페르소나를 선택해 주세요.'}</p>

@@ -37,9 +37,24 @@ export class ManuscriptSearch {
   private closed = false;
   private readonly store: Store;
   private readonly writable: () => boolean;
+  private checkedEditedRequests = false;
   constructor(store: Store, writable: () => boolean = () => true) {
     this.store = store;
     this.writable = writable;
+  }
+  private queueExistingRequestEdits() {
+    if (this.checkedEditedRequests || this.closed || !this.writable()) return;
+    // Earlier indexes contained only the original request. Rebuild just the affected entries once.
+    this.store.transaction(() => {
+      const db = this.store.db;
+      if (
+        db.prepare("INSERT OR IGNORE INTO app_metadata VALUES('search-edited-requests','1')").run()
+          .changes
+      )
+        db.exec(`INSERT OR IGNORE INTO search_dirty_sources(source_id,revision)
+          SELECT source_id,1 FROM scene_context WHERE request_text IS NOT NULL`);
+    });
+    this.checkedEditedRequests = true;
   }
   private spawnWorker(): Worker {
     if (this.worker) return this.worker;
@@ -193,6 +208,7 @@ export class ManuscriptSearch {
     input: ManuscriptSearchInput,
     signal?: AbortSignal
   ): Promise<ManuscriptSearchResult> {
+    this.queueExistingRequestEdits();
     const { scope, kinds, limit = 20 } = input;
     const chatId = scope === 'chat' ? input.chatId : undefined;
     const botId = scope === 'bot' ? input.botId : undefined;
@@ -213,6 +229,7 @@ export class ManuscriptSearch {
     );
   }
   async refreshBatch(): Promise<void> {
+    this.queueExistingRequestEdits();
     if (this.indexing) return this.indexing;
     if (
       this.closed ||

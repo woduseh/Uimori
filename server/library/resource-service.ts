@@ -155,6 +155,7 @@ export function saveResource(
   },
   internal?: {
     popUndo?: boolean;
+    restoreCheckpoint?: boolean;
     skipUndo?: boolean;
     previousGraphOverride?: PortableNarrativeGraph | null;
   }
@@ -206,10 +207,15 @@ export function saveResource(
         : edit.kind === 'theme'
           ? saveTheme(store, edit.model, id ?? undefined, effectiveExpectedRevision)
           : edit.kind === 'prompt-workspace'
-            ? updatePromptWorkspace(store, {
-                ...parseInput(promptWorkspaceModel, edit.model),
-                expectedRevision: previous!.revision,
-              })
+            ? updatePromptWorkspace(
+                store,
+                {
+                  ...parseInput(promptWorkspaceModel, edit.model),
+                  expectedRevision: previous!.revision,
+                },
+                internal?.popUndo || internal?.restoreCheckpoint ? 'restore' : undefined,
+                true
+              )
             : edit.kind === 'content'
               ? (store.product.content(input, id ?? undefined, true) as SavedResource)
               : (store.product.promptPreset(input, id ?? undefined) as SavedResource);

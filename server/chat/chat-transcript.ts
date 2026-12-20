@@ -228,7 +228,8 @@ export function importChatTranscript(
           text: entry.text,
           requestText: entry.request,
           parentRevision: head,
-          isOpening: head === null && !entry.request.trim(),
+          isOpening:
+            head === null && !entry.request.trim() && !entry.sceneContext?.requestText?.trim(),
         });
       }
       head = source.id;

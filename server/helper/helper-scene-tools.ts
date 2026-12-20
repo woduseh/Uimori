@@ -204,6 +204,7 @@ function replacement(content: string, args: Record<string, unknown>) {
 
 export type HelperSceneToolOptions = {
   schedulePlacement?: boolean;
+  onOriginalEdit?: (sourceId: string, hash: string) => void;
 };
 
 export type HelperSceneAction = 'read' | 'versions' | 'patch' | 'patch_many' | 'restore';
@@ -748,6 +749,7 @@ export function invokeHelperSceneAction(
         text: compiled.text,
         expectedRevision: editTarget.expectedRevision,
       });
+      if (saved.hash !== source.hash) options.onOriginalEdit?.(source.id, saved.hash);
       savedRevision = saved.editRevision ?? 0;
       sourceHash = saved.hash;
       savedText = saved.text;

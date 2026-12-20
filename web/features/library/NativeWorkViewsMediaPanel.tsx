@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CUSTOM_VIEW_PLACEMENTS,
-  CUSTOM_VIEW_PROP_TYPES,
+  customViewIncludedInPrompt,
   scanCustomViewTags,
+  serializeCustomViewOccurrence,
   type CustomViewPlacement,
-  type CustomViewPropType,
   type NativeCustomViewDefinition,
-  type NativeCustomViewProp,
   type ParsedCustomViewOccurrence,
 } from '../../../core/custom-views.js';
 import type {
@@ -35,6 +34,7 @@ import {
   NativeWorkFontsSubpanel,
 } from './NativeWorkMediaSubpanels.js';
 import { NativeWorkScriptsSubpanel } from './NativeWorkScriptsSubpanel.js';
+import { NativeWorkViewFields } from './NativeWorkViewFields.js';
 import { uploadPackageAudioFile, uploadPackageFontFile } from './package-media-upload.js';
 
 type SubTab = 'views' | 'scripts' | 'css' | 'fonts' | 'audio';
@@ -138,6 +138,29 @@ function uniqueSlug(existing: ReadonlySet<string>, candidate: string): string {
   return `${candidate}-${suffix}`;
 }
 
+function defaultSampleForView(view: NativeCustomViewDefinition): string {
+  const attrs = Object.fromEntries(
+    (view.props ?? []).map((prop) => {
+      const sample =
+        prop.type === 'number'
+          ? '100'
+          : prop.type === 'boolean'
+            ? 'true'
+            : prop.type === 'enum'
+              ? prop.enumValues?.[0]
+              : undefined;
+      return [prop.name, prop.default ?? sample ?? '예시'];
+    })
+  );
+  const slots = Object.fromEntries(
+    (view.slots?.length ? view.slots : [{ name: 'default' }]).map(({ name }) => [
+      name,
+      name === 'default' ? '커스텀 뷰 미리보기 문장입니다.' : `${name} 미리보기`,
+    ])
+  );
+  return serializeCustomViewOccurrence(view.tag, attrs, slots, false);
+}
+
 export function NativeWorkViewsMediaPanel({
   work,
   disabled,
@@ -170,24 +193,6 @@ export function NativeWorkViewsMediaPanel({
   const activeView = views[selectedViewIdx] ?? views[0];
 
   const fontPreviewCss = useMemo(() => buildWorkFontFaceCss(fonts), [fonts]);
-
-  const defaultSampleForView = (view: NativeCustomViewDefinition): string => {
-    const sampleAttrs = (view.props ?? [])
-      .slice(0, 4)
-      .map((p) => {
-        const val =
-          p.default !== undefined
-            ? p.default
-            : p.type === 'number'
-              ? '100'
-              : p.type === 'boolean'
-                ? 'true'
-                : '예시';
-        return `${p.name}="${val.replace(/"/gu, '&quot;')}"`;
-      })
-      .join(' ');
-    return `<ui:${view.tag}${sampleAttrs ? ` ${sampleAttrs}` : ''}>커스텀 뷰 미리보기 문장입니다.</ui:${view.tag}>`;
-  };
 
   const activeSampleRaw = activeView
     ? (previewSampleByTag[activeView.tag] ?? defaultSampleForView(activeView))
@@ -589,20 +594,40 @@ export function NativeWorkViewsMediaPanel({
                     </div>
 
                     {(activeView.placement ?? 'block') === 'block' && (
-                      <label className="ui-meta-row">
-                        <Switch
-                          checked={activeView.frameless === true}
+                      <label>
+                        <span className="studio-field-label">
+                          {'첫 장면 프레임리스 와이드 배치'}
+                        </span>
+                        <select
+                          value={
+                            activeView.frameless === undefined
+                              ? 'auto'
+                              : activeView.frameless
+                                ? 'on'
+                                : 'off'
+                          }
                           disabled={disabled}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const mode = e.target.value;
                             updateViewAt(views.indexOf(activeView), (prev) => {
                               const next = { ...prev };
-                              if (e.target.checked) next.frameless = true;
-                              else delete next.frameless;
+                              if (mode === 'auto') delete next.frameless;
+                              else next.frameless = mode === 'on';
                               return next;
-                            })
-                          }
-                        />
-                        <span>{'프레임리스 와이드 배치 (0턴 런처와 전용 보드용)'}</span>
+                            });
+                          }}
+                        >
+                          <option value="auto">{'자동'}</option>
+                          <option value="on">{'켜기 (뷰가 한 줄을 차지할 때)'}</option>
+                          <option value="off">{'끄기 (테마 액자 유지)'}</option>
+                        </select>
+                        {activeView.frameless === undefined && (
+                          <span className="entity-helper-text">
+                            {
+                              '집필 프롬프트에서 제외한 뷰 하나로만 첫 장면을 구성하면 자동으로 액자를 숨겨요.'
+                            }
+                          </span>
+                        )}
                       </label>
                     )}
 
@@ -623,7 +648,7 @@ export function NativeWorkViewsMediaPanel({
                         type="text"
                         value={activeView.description ?? ''}
                         disabled={disabled}
-                        maxLength={400}
+                        maxLength={500}
                         placeholder="예: 장면 말미에 체력, 장소, 긴장도를 요약할 때 사용하세요."
                         onChange={(e) =>
                           updateViewAt(views.indexOf(activeView), (prev) => ({
@@ -634,9 +659,10 @@ export function NativeWorkViewsMediaPanel({
                       />
                     </label>
 
-                    <label className="ui-meta-row">
+                    <label className="check native-work-switch-row">
+                      <span>{'집필 프롬프트에 태그 사용법 포함'}</span>
                       <Switch
-                        checked={activeView.includeInPrompt !== false}
+                        checked={customViewIncludedInPrompt(activeView)}
                         disabled={disabled}
                         onChange={(e) =>
                           updateViewAt(views.indexOf(activeView), (prev) => ({
@@ -645,150 +671,13 @@ export function NativeWorkViewsMediaPanel({
                           }))
                         }
                       />
-                      <span>{'집필 프롬프트(<work_custom_views>)에 짧은 태그 서명 안내 포함'}</span>
                     </label>
 
-                    <div className="studio-prose-block studio-prose-divider">
-                      <div className="studio-field-head">
-                        <span className="studio-field-label">
-                          {`속성(Props) 정의 (${activeView.props?.length ?? 0})`}
-                        </span>
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={disabled || (activeView.props?.length ?? 0) >= 32}
-                          onClick={() =>
-                            updateViewAt(views.indexOf(activeView), (prev) => {
-                              const existingProps = prev.props ?? [];
-                              const used = new Set(existingProps.map((p) => p.name));
-                              const name = uniqueSlug(used, 'prop');
-                              const nextProp: NativeCustomViewProp = {
-                                name,
-                                type: 'string',
-                                translatable: false,
-                              };
-                              return { ...prev, props: [...existingProps, nextProp] };
-                            })
-                          }
-                        >
-                          <AddIcon size={16} aria-hidden="true" />
-                          {'속성 추가'}
-                        </button>
-                      </div>
-                      {(activeView.props ?? []).map((prop, pIdx) => (
-                        <div
-                          key={`prop-row-${pIdx}`}
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns:
-                              'minmax(7rem, 1fr) 7rem minmax(7rem, 1fr) auto auto',
-                            gap: '0.5rem',
-                            alignItems: 'center',
-                          }}
-                        >
-                          <DraftCommitInput
-                            ariaLabel="속성 이름"
-                            committedValue={prop.name}
-                            disabled={disabled}
-                            placeholder="propName"
-                            maxLength={48}
-                            normalize={(raw) => {
-                              const cleaned = raw.replace(/[^A-Za-z0-9_-]/gu, '').slice(0, 48);
-                              if (!cleaned || !/^[A-Za-z][A-Za-z0-9_-]*$/u.test(cleaned)) {
-                                return null;
-                              }
-                              const usedByOthers = new Set(
-                                (activeView.props ?? [])
-                                  .filter((_, i) => i !== pIdx)
-                                  .map((p) => p.name)
-                              );
-                              return uniqueSlug(usedByOthers, cleaned);
-                            }}
-                            onCommit={(cleaned) => {
-                              updateViewAt(views.indexOf(activeView), (prev) => {
-                                const list = [...(prev.props ?? [])];
-                                list[pIdx] = { ...prop, name: cleaned };
-                                return { ...prev, props: list };
-                              });
-                            }}
-                          />
-                          <select
-                            aria-label="속성 타입"
-                            value={prop.type ?? 'string'}
-                            disabled={disabled}
-                            onChange={(e) =>
-                              updateViewAt(views.indexOf(activeView), (prev) => {
-                                const list = [...(prev.props ?? [])];
-                                list[pIdx] = {
-                                  ...prop,
-                                  type: e.target.value as CustomViewPropType,
-                                };
-                                return { ...prev, props: list };
-                              })
-                            }
-                          >
-                            {CUSTOM_VIEW_PROP_TYPES.map((t) => (
-                              <option key={t} value={t}>
-                                {t}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            aria-label="기본값"
-                            value={prop.default ?? ''}
-                            disabled={disabled}
-                            placeholder="기본값 (선택)"
-                            onChange={(e) =>
-                              updateViewAt(views.indexOf(activeView), (prev) => {
-                                const list = [...(prev.props ?? [])];
-                                const raw = e.target.value;
-                                list[pIdx] = {
-                                  ...prop,
-                                  ...(raw !== '' ? { default: raw } : { default: undefined }),
-                                };
-                                return { ...prev, props: list };
-                              })
-                            }
-                          />
-                          <label
-                            className="ui-meta-row"
-                            title="번역 시 이 속성 텍스트도 함께 번역"
-                            style={{ whiteSpace: 'nowrap' }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={prop.translatable === true}
-                              disabled={
-                                disabled || prop.type === 'number' || prop.type === 'boolean'
-                              }
-                              onChange={(e) =>
-                                updateViewAt(views.indexOf(activeView), (prev) => {
-                                  const list = [...(prev.props ?? [])];
-                                  list[pIdx] = { ...prop, translatable: e.target.checked };
-                                  return { ...prev, props: list };
-                                })
-                              }
-                            />
-                            <span>{'번역'}</span>
-                          </label>
-                          <button
-                            type="button"
-                            className="secondary"
-                            aria-label={`${prop.name} 속성 삭제`}
-                            disabled={disabled}
-                            onClick={() =>
-                              updateViewAt(views.indexOf(activeView), (prev) => ({
-                                ...prev,
-                                props: (prev.props ?? []).filter((_, i) => i !== pIdx),
-                              }))
-                            }
-                          >
-                            <DeleteIcon size={14} aria-hidden="true" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
+                    <NativeWorkViewFields
+                      view={activeView}
+                      disabled={disabled}
+                      onChange={(updater) => updateViewAt(views.indexOf(activeView), updater)}
+                    />
 
                     <div className="studio-prose-block studio-prose-divider">
                       <p className="entity-helper-text">
@@ -906,6 +795,7 @@ export function NativeWorkViewsMediaPanel({
 
         {subTab === 'audio' && (
           <NativeWorkAudioSubpanel
+            guideMd={work.audio?.guideMd}
             audioTracks={audioTracks}
             audioThemes={audioThemes}
             disabled={disabled}

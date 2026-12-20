@@ -4,6 +4,7 @@ import { Crop, SlidersHorizontal } from 'lucide-react';
 import { type RefObject, useEffect, useState } from 'react';
 import {
   ILLUSTRATION_ASPECT_SIZES,
+  canReuseIllustrationPrompt,
   type IllustrationAspectSizeId,
   type IllustrationDirectingMode,
 } from '../../../core/illustration-compiler.js';
@@ -126,6 +127,24 @@ export function IllustrationRedrawDialog({
     ? presetsQuery.data?.presets.find((item) => item.id === effectivePresetId)
     : effectivePreset?.preset;
   const targetGenerator = targetPreset?.generator ?? picture?.generator ?? job.generator;
+  const codex = targetGenerator === 'codex';
+  const original = picture ?? job;
+  const previousMode = original.diagnostic?.compiled?.directingMode;
+  const samePreset = original.preset?.id === targetPreset?.id;
+  const hasPrompt = !!(original.hasStoredPrompt || original.diagnostic?.prompt);
+  const reuseAvailable =
+    !!targetPreset &&
+    hasPrompt &&
+    !changeRequest.trim() &&
+    canReuseIllustrationPrompt(
+      { generator: original.generator, preset: original.preset, directingMode: previousMode },
+      {
+        generator: targetGenerator,
+        preset: targetPreset,
+        directingMode: directingMode || (samePreset ? previousMode : targetPreset.directingMode),
+      }
+    );
+  const willReuse = reuseAvailable && reusePrompt;
   const canImg2Img = !!picture?.images.length && targetGenerator === 'novelai';
   const currentPresetOptionLabel = effectivePreset?.preset
     ? `현재 적용: ${illustrationPresetTitle(effectivePreset.preset)} (${ILLUSTRATION_GENERATOR_META[effectivePreset.preset.generator].shortLabel})`
@@ -134,11 +153,7 @@ export function IllustrationRedrawDialog({
       : '현재 적용 프리셋';
   const missingEffectivePreset =
     !!presetsQuery.data && !effectivePreset?.preset && !effectivePresetId;
-  const currentSeed =
-    picture?.diagnostic?.compiled?.seed ??
-    picture?.diagnostic?.novelai?.seed ??
-    job.diagnostic?.compiled?.seed ??
-    job.diagnostic?.novelai?.seed;
+  const currentSeed = original.diagnostic?.compiled?.seed ?? original.diagnostic?.novelai?.seed;
 
   return (
     <>
@@ -168,25 +183,27 @@ export function IllustrationRedrawDialog({
           />
         </label>
         <fieldset className="illustration-reroll-options" disabled={busy}>
-          <label>
-            {'비율 변경'}
-            <select
-              aria-label={'리롤 비율 변경'}
-              value={aspectOverride}
-              onChange={(event) => {
-                const next = event.target.value as '' | IllustrationAspectSizeId;
-                setAspectOverride(next);
-                if (next && !changeRequest.trim()) setReusePrompt(true);
-              }}
-            >
-              <option value="">{'원래 비율 유지'}</option>
-              {ILLUSTRATION_ASPECT_SIZES.map((size) => (
-                <option key={size.id} value={size.id}>
-                  {size.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!codex && (
+            <label>
+              {'비율 변경'}
+              <select
+                aria-label={'리롤 비율 변경'}
+                value={aspectOverride}
+                onChange={(event) => {
+                  const next = event.target.value as '' | IllustrationAspectSizeId;
+                  setAspectOverride(next);
+                  if (next && !changeRequest.trim()) setReusePrompt(true);
+                }}
+              >
+                <option value="">{'비율 지정 안 함'}</option>
+                {ILLUSTRATION_ASPECT_SIZES.map((size) => (
+                  <option key={size.id} value={size.id}>
+                    {size.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="illustration-reroll-field">
             <span>{'화풍 프리셋'}</span>
             <div className="illustration-preset-select-row">
@@ -227,6 +244,15 @@ export function IllustrationRedrawDialog({
                 {'적용된 기본 프리셋이 없어요. 다시 그릴 프리셋을 골라 주세요.'}
               </p>
             )}
+            {!presetsQuery.data && (
+              <LoadingState
+                presentation="inline"
+                loading={presetsQuery.isPending}
+                label={'프리셋 목록을 불러오는 중이에요…'}
+                error={presetsQuery.error ? toUiMessage(presetsQuery.error) : null}
+                onRetry={() => void presetsQuery.refetch()}
+              />
+            )}
           </div>
           <label>
             {'연출 모드'}
@@ -246,27 +272,29 @@ export function IllustrationRedrawDialog({
           </label>
         </fieldset>
         <div className="illustration-reroll-checks">
-          <label className="illustration-reroll-check">
-            <input
-              type="checkbox"
-              aria-label={'시드 고정'}
-              checked={keepSeed}
-              disabled={busy || currentSeed === undefined}
-              onChange={(event) => {
-                setKeepSeed(event.target.checked);
-                if (event.target.checked && !changeRequest.trim()) setReusePrompt(true);
-              }}
-            />
-            <span>
-              {currentSeed !== undefined ? `시드 고정 (${currentSeed})` : '시드 고정 (시드 없음)'}
-            </span>
-          </label>
+          {!codex && (
+            <label className="illustration-reroll-check">
+              <input
+                type="checkbox"
+                aria-label={'시드 고정'}
+                checked={keepSeed}
+                disabled={busy || currentSeed === undefined}
+                onChange={(event) => {
+                  setKeepSeed(event.target.checked);
+                  if (event.target.checked && !changeRequest.trim()) setReusePrompt(true);
+                }}
+              />
+              <span>
+                {currentSeed !== undefined ? `시드 고정 (${currentSeed})` : '시드 고정 (시드 없음)'}
+              </span>
+            </label>
+          )}
           <label className="illustration-reroll-check">
             <input
               type="checkbox"
               aria-label={'프롬프트 재사용'}
-              checked={reusePrompt && !changeRequest.trim()}
-              disabled={busy || !!changeRequest.trim()}
+              checked={willReuse}
+              disabled={busy || !reuseAvailable}
               onChange={(event) => setReusePrompt(event.target.checked)}
             />
             <span>{'프롬프트 재사용 (AI 재작성 생략)'}</span>
@@ -284,6 +312,14 @@ export function IllustrationRedrawDialog({
             </label>
           )}
         </div>
+        {targetPreset && !reuseAvailable && (
+          <p className="muted">
+            {!hasPrompt
+              ? '재사용할 프롬프트가 저장되어 있지 않아요.'
+              : '선택한 설정이나 변경 요청을 반영하려면 새 프롬프트가 필요해요.'}
+            {' 다시 그리면 삽화 프롬프트 모델도 호출돼요.'}
+          </p>
+        )}
         {canImg2Img && useImg2Img && (
           <div className="illustration-img2img-panel">
             <div className="illustration-img2img-tiers" role="group" aria-label={'구도 변화 강도'}>
@@ -316,16 +352,16 @@ export function IllustrationRedrawDialog({
           </button>
           <button
             type="button"
-            disabled={busy || missingEffectivePreset}
+            disabled={busy || !targetPreset}
             onClick={() => {
               const trimmedChange = changeRequest.trim();
               const body = {
                 ...(trimmedChange ? { changeRequest: trimmedChange } : {}),
-                ...(keepSeed ? { keepSeed: true } : {}),
-                ...(aspectOverride ? { aspectOverride } : {}),
+                ...(!codex && keepSeed && currentSeed !== undefined ? { keepSeed: true } : {}),
+                ...(!codex && aspectOverride ? { aspectOverride } : {}),
                 ...(effectivePresetId ? { presetId: effectivePresetId } : {}),
                 ...(directingMode ? { directingMode } : {}),
-                ...(!trimmedChange && reusePrompt ? { reusePrompt: true } : {}),
+                ...(willReuse ? { reusePrompt: true } : {}),
                 ...(canImg2Img && useImg2Img ? { img2imgStrength } : {}),
               };
               void act(

@@ -4,7 +4,7 @@ import { memo, useMemo, useState } from 'react';
 import { chatEndpoints, storyEndpoints } from '#contracts';
 import type { DirectingSection } from '../story/DirectingPanel.js';
 import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
-import type { Asset } from '../../../core/product.js';
+import { canUseContentAs, type Asset } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import type { Illustration } from '../../../core/illustration.js';
@@ -805,8 +805,10 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
             {!s.selected ? (
               (() => {
                 const botCount = s.library
-                  ? s.library.contents.filter((item) => libraryCategory(s.library!, item) === 'bot')
-                      .length
+                  ? s.library.contents.filter(
+                      (item) =>
+                        canUseContentAs(item, 'bot') && libraryCategory(s.library!, item) === 'bot'
+                    ).length
                   : 0;
                 if (
                   s.library !== null &&

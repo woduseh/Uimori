@@ -69,6 +69,7 @@ export {
   isNativeModuleContent,
   isAnyNativeContent,
   isLegacyRisuContent,
+  canUseContentAs,
   contentImages,
   contentPortraitImageId,
   contentModuleRefs,

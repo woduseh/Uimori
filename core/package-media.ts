@@ -22,7 +22,15 @@ export const MAX_PACKAGE_AUDIO_BYTES = 48 * 1024 * 1024;
 export const MAX_WORK_FONTS = 24;
 export const MAX_WORK_AUDIO_TRACKS = 200;
 export const MAX_WORK_AUDIO_THEMES = 100;
+export const MAX_WORK_AUDIO_GUIDE_CHARS = 12_000;
+export const MAX_WORK_AUDIO_THEME_TRACKS = 64;
+export const MAX_WORK_AUDIO_CROSSFADE_MS = 10_000;
+export const DEFAULT_WORK_AUDIO_CROSSFADE_MS = 1200;
 export const MAX_WORK_CUSTOM_CSS_CHARS = 120_000;
+
+export function normalizeAudioAlias(value: string): string {
+  return value.trim().normalize('NFKC').toLowerCase();
+}
 
 export type PackageMediaBlobSummary = {
   id: string;

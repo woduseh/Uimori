@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import {
   MAX_ILLUSTRATION_PROFILES,
   selectIllustrationSceneProfiles,
@@ -8,6 +9,17 @@ import {
 import { updateIllustrationReferencesInput } from '../packages/contracts/src/domains/illustrations/operations.js';
 import { checkedPortableIllustrationReferences } from '../server/illustration/illustration-reference-copy.js';
 import { sanitizeExtractedIllustrationProfiles } from '../server/illustration/illustration-profile-extractor.js';
+import { illustrationManageTool } from '../server/helper/actions/illustration-actions.js';
+import { saveIllustrationProfiles } from '../server/helper/helper-illustration-profiles.js';
+import {
+  frozenIllustrationReferences,
+  illustrationReferences,
+  updateIllustrationReferences,
+} from '../server/illustration/illustration-settings.js';
+import { storeImage } from '../server/illustration/image-storage.js';
+import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
+import { PNG_BASE64, referenceAsset } from './fixtures/illustration.js';
+import { createTestStore } from './fixtures/story.js';
 
 function makeProfiles(count: number) {
   return Array.from({ length: count }, (_, idx) => ({
@@ -19,6 +31,89 @@ function makeProfiles(count: number) {
 }
 
 describe('illustration character profiles 256 limit & scene selection', () => {
+  it('resolves helper outfit image IDs to chat references and accepts a null crop to clear it', () => {
+    const store = createTestStore();
+    const bytes = Buffer.from(PNG_BASE64, 'base64');
+    const blobHash = createHash('sha256').update(bytes).digest('hex');
+    storeImage(store.db, { hash: blobHash, mime: 'image/png', bytes });
+    const input = fixtureBotInput();
+    input.package.images = [
+      {
+        id: 'uniform',
+        title: 'Uniform',
+        description: '',
+        mime: 'image/png',
+        blobHash,
+        allowedUse: 'inline',
+      },
+    ];
+    input.package.nativeRisu.assets = [
+      { name: 'Uniform', uri: 'embeded://assets/other/image/Uniform.png', imageId: 'uniform' },
+    ];
+    const bot = store.product.content(input);
+    const chat = createFixtureChat(store, '채팅', { botId: bot.id });
+    const ref = `package:${bot.id}:bot:uniform`;
+    const crop = { x: 0.1, y: 0.1, w: 0.5, h: 0.5 };
+    const save = (referenceCrop: typeof crop | null, referenceImageId = 'uniform') => {
+      const { profiles } = illustrationManageTool.schema.parse({
+        action: 'profiles_save',
+        profiles: [
+          {
+            name: 'Mira',
+            appearance: 'silver hair',
+            activeOutfitId: 'school',
+            outfits: [
+              { id: 'school', label: '교복', prompt: 'uniform', referenceImageId, referenceCrop },
+            ],
+          },
+        ],
+      });
+      return saveIllustrationProfiles(store, chat.id, { profiles });
+    };
+    expect(save(crop).changed).toBe(true);
+    expect(save(crop).changed).toBe(false);
+    expect(frozenIllustrationReferences(store, chat.id)).toMatchObject([
+      { ref, role: 'outfit', crop },
+    ]);
+    expect(save(null).changed).toBe(true);
+    const slot = illustrationReferences(store, chat.id).chatCharacterProfiles[0]!.outfits![0]!;
+    expect(slot.referenceRef).toBe(ref);
+    expect(slot.referenceImageId).toBeUndefined();
+    expect(slot.referenceCrop).toBeUndefined();
+    expect(() => save(null, 'missing')).toThrow('ILLUSTRATION_REFERENCE_UNAVAILABLE');
+    expect(frozenIllustrationReferences(store, chat.id)[0]?.crop).toBeUndefined();
+  });
+
+  it('counts eight direct references separately from the active profile and outfit limit', () => {
+    const store = createTestStore();
+    const chat = createFixtureChat(store, '참고 이미지');
+    const images = Array.from({ length: 65 }, (_, i) => referenceAsset(store, chat.id, String(i)));
+    const references = images.slice(0, 8).map((ref) => ({ ref, role: 'style' }));
+    const profiles = makeProfiles(57).map((profile, i) => ({
+      ...profile,
+      referenceRef: images[i + 8],
+    }));
+    const saved = updateIllustrationReferences(store, chat.id, {
+      expectedRevision: 0,
+      references,
+      chatCharacterProfiles: profiles.slice(0, 56),
+    });
+    expect(frozenIllustrationReferences(store, chat.id)).toHaveLength(64);
+    expect(() =>
+      updateIllustrationReferences(store, chat.id, {
+        expectedRevision: saved.revision,
+        references,
+        chatCharacterProfiles: profiles,
+      })
+    ).toThrow('ILLUSTRATION_REFERENCES_TOO_MANY');
+    expect(
+      updateIllustrationReferencesInput.safeParse({
+        id: chat.id,
+        expectedRevision: saved.revision,
+        references: [...references, { ref: images[8], role: 'style' }],
+      }).success
+    ).toBe(false);
+  });
   it('accepts up to 256 profiles and rejects 257 across core, contracts, extractor, and backup', () => {
     const atLimit = makeProfiles(MAX_ILLUSTRATION_PROFILES);
     const overLimit = makeProfiles(MAX_ILLUSTRATION_PROFILES + 1);

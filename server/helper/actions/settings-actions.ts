@@ -153,7 +153,9 @@ const settingsManageSchema = z.strictObject({
     .string()
     .max(100)
     .optional()
-    .describe('update key, e.g. global.mainModel, chat.maxCalls, newChat.storyUi.'),
+    .describe(
+      'Update key, e.g. global.mainModel, chat.maxCalls, newChat.storyUi. Set chat.botAssets to true, false, or null to inherit newChat.botAssets. Read chat.effective.botAssets for the resolved value.'
+    ),
   value: z.unknown().optional(),
   updates: z
     .array(
@@ -181,13 +183,21 @@ const settingsManageSchema = z.strictObject({
     .describe('model_pricing_update. null clears judgment pricing.'),
   judgment: z.boolean().optional().describe('Target judgment provider pricing instead of modelId.'),
   judgmentTarget: judgmentTargetSchema.optional(),
-  backfill: z.boolean().optional().describe('Price past unpriced calls on update.'),
+  backfill: z
+    .boolean()
+    .optional()
+    .describe('Save pricing and also price past unpriced calls on update.'),
   includePartial: z.boolean().optional().describe('Include partial estimates in backfill.'),
   reestimate: z
     .boolean()
     .optional()
     .describe('Re-estimate non-reported estimated calls with current rates.'),
-  dryRun: z.boolean().optional().describe('Preview backfill counts and missingRateFields.'),
+  dryRun: z
+    .boolean()
+    .optional()
+    .describe(
+      'Preview backfill counts and missingRateFields without changing past calls. model_pricing_backfill is read-only with dryRun. model_pricing_update with backfill:true still saves the new pricing.'
+    ),
   appFontId: z.string().nullable().optional(),
   readerFontId: z.string().nullable().optional(),
   scope: z.enum(['global', 'bot', 'chat']).optional(),
@@ -229,7 +239,9 @@ const settingsManageSchema = z.strictObject({
   from: z
     .string()
     .optional()
-    .describe('KST YYYY-MM-DD for backfill or usage_read (default last 30 days).'),
+    .describe(
+      'KST YYYY-MM-DD. usage_read defaults to the last 30 days. Backfill has no default date filter.'
+    ),
   to: z.string().optional().describe('KST YYYY-MM-DD (usage_read defaults to today).'),
   executionMode: z.enum(['batch', 'realtime']).optional().describe('Backfill filter.'),
   groupBy: z.string().optional().describe('For usage_read: days, models, kinds, or all.'),

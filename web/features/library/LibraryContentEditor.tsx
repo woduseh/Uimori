@@ -5,6 +5,7 @@ import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
 import { createEmptyNativeModule, NATIVE_MODULE_FORMAT } from '../../../core/native-module.js';
 import { createEmptyNativePersona, NATIVE_PERSONA_FORMAT } from '../../../core/native-persona.js';
 import {
+  canUseContentAs,
   contentImages,
   isAnyNativeContent,
   isLegacyRisuContent,
@@ -335,6 +336,7 @@ export function ContentEditor({
       }
     : null;
   const { category, folder } = placement(selected);
+  const primaryRole = selected && !canUseContentAs(selected, category) ? selected.kind : category;
   const recentChat = selected ? recentChats?.[selected.id] : undefined;
   const [placing, setPlacing] = useState(false);
   const busy = state.saving || placing;
@@ -547,15 +549,17 @@ export function ContentEditor({
                     />
                   }
                 />
-                {selected && canUse(category) && (
+                {selected && canUse(primaryRole) && (
                   <button
                     type="button"
                     className="secondary editor-start-chat"
                     disabled={savedVersionBusy}
-                    onClick={() => onUse(selected, category)}
+                    onClick={() => onUse(selected, primaryRole)}
                   >
-                    <RoleActionIcon role={category} />
-                    <span>{category === 'bot' ? '채팅 시작' : roleActionLabel(category)}</span>
+                    <RoleActionIcon role={primaryRole} />
+                    <span>
+                      {primaryRole === 'bot' ? '채팅 시작' : roleActionLabel(primaryRole)}
+                    </span>
                   </button>
                 )}
                 <SaveButton
@@ -611,7 +615,7 @@ export function ContentEditor({
                   />
                   {selected && (
                     <div className="action-menu-group">
-                      {category === 'bot' && onConfigureChat && (
+                      {primaryRole === 'bot' && onConfigureChat && (
                         <button
                           type="button"
                           disabled={savedVersionBusy}
@@ -631,19 +635,19 @@ export function ContentEditor({
                           {'봇 테마'}
                         </button>
                       )}
-                      {PRIMARY_LIBRARY_TABS.filter((id) => id !== category && canUse(id)).map(
-                        (id) => (
-                          <button
-                            type="button"
-                            key={id}
-                            disabled={savedVersionBusy}
-                            onClick={() => onUse(selected, id)}
-                          >
-                            <RoleActionIcon role={id} />
-                            {roleActionLabel(id)}
-                          </button>
-                        )
-                      )}
+                      {PRIMARY_LIBRARY_TABS.filter(
+                        (id) => id !== primaryRole && canUse(id) && canUseContentAs(selected, id)
+                      ).map((id) => (
+                        <button
+                          type="button"
+                          key={id}
+                          disabled={savedVersionBusy}
+                          onClick={() => onUse(selected, id)}
+                        >
+                          <RoleActionIcon role={id} />
+                          {roleActionLabel(id)}
+                        </button>
+                      ))}
                       {recentChat && onContinueChat && (
                         <button
                           type="button"

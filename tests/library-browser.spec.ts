@@ -4,6 +4,7 @@ import { test, expect, type APIRequestContext, type Page, type Locator } from '@
 import type { ChatOptionState } from '../core/chat-options.js';
 import type { AcpSession, AcpStatus } from '../core/acp.js';
 import type { Content, Library, PromptPreset } from '../core/product.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
 import { type LibraryOrganization, type LibraryFolder } from '../core/library-organization.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
@@ -1258,4 +1259,40 @@ test('Helper panel takes mobile menu focus, returns it on Escape and keeps a dra
   await open();
   await expect(input).toHaveValue(draft);
   await expect(helper.getByRole('button', { name: '요청 보내기' })).toBeInViewport();
+});
+
+test('LIBROLES native work menus and the all-items picker offer only usable roles', async ({
+  page,
+  request,
+}) => {
+  const prefix = `LIBROLES ${Date.now()}`;
+  const title = `${prefix} 작품`;
+  const legacy = await createContent(request, `${prefix} Risu`);
+  const result = await request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title,
+      description: '',
+      format: 'native-work-v1',
+      work: createEmptyNativeWork('novel'),
+    },
+  });
+  expect(result.ok()).toBe(true);
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const panel = page.getByTestId('library-panel');
+  await panel.getByLabel('서재 검색', { exact: true }).fill(title);
+  await panel.getByRole('button', { name: `${title} 편집`, exact: true }).click();
+  const studio = panel.locator('.editor-studio');
+  await studio.getByLabel('자료 메뉴', { exact: true }).click();
+  await expect(studio.getByRole('button', { name: /페르소나로 사용|모듈로 추가/ })).toHaveCount(0);
+  await studio.getByRole('button', { name: '설정 후 새 채팅', exact: true }).click();
+  const persona = page.getByRole('button', { name: '시작 페르소나', exact: true });
+  await persona.click();
+  const picker = page.getByRole('dialog', { name: '시작 페르소나', exact: true });
+  await picker.getByRole('radio', { name: '모든 자료' }).click();
+  await picker.getByRole('searchbox').fill(prefix);
+  await expect(picker.getByText(title, { exact: true })).toHaveCount(0);
+  await picker.getByText(legacy.title, { exact: true }).click();
+  await expect(persona).toContainText(legacy.title);
 });

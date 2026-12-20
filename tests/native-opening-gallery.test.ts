@@ -661,7 +661,12 @@ describe('MCP, preview allowedUse enforcement, and package-start integration', (
     ).toThrow();
 
     // 3. Helper chat creation respects defaultOpeningId === null (no opening created)
-    const blankChat = createHelperChat(store, 'receipt-blank', { botId: latest.id }, { mcp: true });
+    const blankChat = await createHelperChat(
+      store,
+      'receipt-blank',
+      { botId: latest.id },
+      { mcp: true }
+    );
     expect(blankChat.result.startId).toBeNull();
     expect(blankChat.result.headRevision).toBeNull();
     expect(canChangePackageStart(store, String(blankChat.result.chatId))).toBe(true);
@@ -670,7 +675,7 @@ describe('MCP, preview allowedUse enforcement, and package-start integration', (
     const patchedDefault = patchHelperResource(store, 'content', latest.id, afterPatch.revision, [
       { op: 'set', path: '/work/defaultOpeningId', value: 'ep02_ko' },
     ]);
-    const defaultChat = createHelperChat(
+    const defaultChat = await createHelperChat(
       store,
       'receipt-ep02',
       { botId: latest.id },
@@ -886,11 +891,16 @@ describe('NativeOpening.hidden launcher filtering, fallback, and v7 archive supp
     await app.close();
 
     // 2. Helper chat creation auto-selects single visible launcher when defaultOpeningId is omitted
-    const autoChat = createHelperChat(store, 'receipt-auto', { botId: saved.id }, { mcp: true });
+    const autoChat = await createHelperChat(
+      store,
+      'receipt-auto',
+      { botId: saved.id },
+      { mcp: true }
+    );
     expect(autoChat.result.startId).toBe('00_launcher');
 
     // Explicit startId still selects hidden opening and keeps staging + visualPresetId in snapshot
-    const hiddenChat = createHelperChat(
+    const hiddenChat = await createHelperChat(
       store,
       'receipt-hidden',
       { botId: saved.id, startId: '01_ep_kr' },

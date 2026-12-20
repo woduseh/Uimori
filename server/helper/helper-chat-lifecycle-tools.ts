@@ -1,8 +1,13 @@
 import { createHash } from 'node:crypto';
 import { visiblePickerOpenings } from '../../core/opening-gallery.js';
-import { isLegacyRisuContent, isNativeWorkContent, type Content } from '../../core/product.js';
+import {
+  canUseContentAs,
+  isLegacyRisuContent,
+  isNativeWorkContent,
+  type Content,
+} from '../../core/product.js';
 import type { Run } from '../../core/types.js';
-import { createChat } from '../chat/chat-creation.js';
+import { createChat, prepareChatOpening } from '../chat/chat-creation.js';
 import { assertChatIdleForDeletion, deleteChat } from '../chat/chat-deletion.js';
 import { createPackageStart } from '../library/package-start.js';
 import { HelperToolError } from '../app-errors.js';
@@ -11,7 +16,7 @@ import type { Store } from '../store.js';
 
 function bot(store: Store, botId: string) {
   const content = store.product.available('content', botId);
-  if (content.kind !== 'bot')
+  if (!canUseContentAs(content, 'bot'))
     throw new HelperToolError(400, 'NOT_A_BOT', `${botId} is a ${content.kind}.`);
   return content;
 }
@@ -21,7 +26,7 @@ function persona(store: Store, value: unknown) {
   if (value === null) return { persona: null };
   const personaId = text(value, 'persona ID', 100);
   const content = store.product.available('content', personaId);
-  if (content.kind !== 'persona')
+  if (!canUseContentAs(content, 'persona'))
     throw new HelperToolError(400, 'NOT_A_PERSONA', `${personaId} is a ${content.kind}.`);
   return { persona: { id: content.id, revision: content.revision } };
 }
@@ -54,69 +59,76 @@ function openingId(content: Content, value: unknown) {
   return starts.length === 1 ? starts[0]!.id : null;
 }
 
-export function createHelperChat(
+type CreatedHelperChat = { result: Record<string, unknown>; run: Run | null; autoTitle: boolean };
+
+export async function createHelperChat(
   store: Store,
   receiptId: string,
   value: unknown,
-  options?: { mcp?: boolean }
-): { result: Record<string, unknown>; run: Run | null; autoTitle: boolean } {
+  options?: { mcp?: boolean; commit?: (apply: () => CreatedHelperChat) => CreatedHelperChat }
+): Promise<CreatedHelperChat> {
   const args = record(value);
   fields(args, ['botId', 'persona', 'startId', 'title']);
   const owner = bot(store, text(args.botId, 'bot ID', 100));
   const startId = openingId(owner, args.startId);
-  if (options?.mcp && startId) {
-    if (isNativeWorkContent(owner)) {
-      if (!owner.work.openings.some((opening) => opening.id === startId)) {
-        throw new HelperToolError(
-          400,
-          'PACKAGE_START_NOT_FOUND',
-          `the bot has no start ${startId}.`
-        );
-      }
-    } else {
-      const selected = owner.package?.starts?.find((start) => start.id === startId);
-      if (!selected || selected.mode !== 'authored') {
-        throw new HelperToolError(
-          403,
-          'MCP_OPERATION_UNAVAILABLE',
-          'Opening starts that generate with a paid model are only available inside the Uimori app.'
-        );
-      }
+  if (options?.mcp && startId && !isNativeWorkContent(owner)) {
+    const selected =
+      isLegacyRisuContent(owner) && owner.package?.starts?.find((start) => start.id === startId);
+    if (!selected || selected.mode !== 'authored') {
+      throw new HelperToolError(
+        403,
+        'MCP_OPERATION_UNAVAILABLE',
+        'Opening starts that generate with a paid model are only available inside the Uimori app.'
+      );
     }
   }
-  const { chat, autoTitle } = createChat(store, {
+  const idempotencyKey = `helper:${createHash('sha256').update(receiptId).digest('hex')}`;
+  const nativeStart = isNativeWorkContent(owner)
+    ? { packageRevision: owner.revision, startId, idempotencyKey }
+    : undefined;
+  const input = {
     title: args.title ?? owner.title,
     autoTitle: options?.mcp ? false : args.title === undefined,
     botId: owner.id,
     ...persona(store, args.persona),
-  });
-  const run = startId
-    ? createPackageStart(store, chat.id, {
+    ...(nativeStart ? { nativeStart } : {}),
+  };
+  const rendered = nativeStart ? await prepareChatOpening(store, input) : undefined;
+  const commit = options?.commit ?? ((apply: () => CreatedHelperChat) => store.transaction(apply));
+  return commit(() => {
+    const { chat, autoTitle } = createChat(store, input, rendered);
+    let run: Run | null = null;
+    if (nativeStart && chat.headRevision) {
+      const runId = store.sourceMetadata(chat.headRevision).runId;
+      if (runId) run = store.run(runId);
+    } else if (!nativeStart && startId) {
+      run = createPackageStart(store, chat.id, {
         packageId: owner.id,
         packageRevision: owner.revision,
         startId,
         expectedSettingsRevision: chat.settingsRevision,
         expectedProfileRevision: store.product.profile(chat.id).revision,
-        idempotencyKey: `helper:${createHash('sha256').update(receiptId).digest('hex')}`,
-      }).run
-    : null;
-  const created = store.chat(chat.id);
-  const profile = store.product.profile(chat.id);
-  return {
-    result: {
-      chatId: created.id,
-      title: created.title,
-      botId: owner.id,
-      startId,
-      headRevision: created.headRevision,
-      titleRevision: created.titleRevision,
-      settingsRevision: created.settingsRevision,
-      profileRevision: profile.revision,
-      ...(run ? { openingRun: { id: run.id, status: run.status } } : {}),
-    },
-    run,
-    autoTitle,
-  };
+        idempotencyKey,
+      }).run;
+    }
+    const created = store.chat(chat.id);
+    const profile = store.product.profile(chat.id);
+    return {
+      result: {
+        chatId: created.id,
+        title: created.title,
+        botId: owner.id,
+        startId,
+        headRevision: created.headRevision,
+        titleRevision: created.titleRevision,
+        settingsRevision: created.settingsRevision,
+        profileRevision: profile.revision,
+        ...(run ? { openingRun: { id: run.id, status: run.status } } : {}),
+      },
+      run,
+      autoTitle,
+    };
+  });
 }
 
 export function deleteListedChat(store: Store, chatId: string) {

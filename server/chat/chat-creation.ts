@@ -1,3 +1,4 @@
+import { newChatPersona } from '../../core/bot-defaults.js';
 import { isNativeWorkContent, type ContentRef } from '../../core/product.js';
 import type { Chat } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -17,6 +18,7 @@ import {
 import { runWorkScriptRenderOpening } from '../work-scripts/work-script-runtime.js';
 import { chatTitle, fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
+import { chatGenerationDefaults } from './chat-generation-defaults.js';
 import {
   ROOT_SCENE_CHECKPOINT_ID,
   writeSceneCheckpointWorkControlsInTransaction,
@@ -236,6 +238,13 @@ export async function createChatAsync(
   store: Store,
   value: unknown
 ): Promise<{ chat: Chat; autoTitle: boolean; created: boolean }> {
+  return createChat(store, value, await prepareChatOpening(store, value));
+}
+
+export async function prepareChatOpening(
+  store: Store,
+  value: unknown
+): Promise<RenderedNativeOpeningPayload | undefined> {
   let renderedOpening: RenderedNativeOpeningPayload | undefined;
   try {
     const body = record(value);
@@ -247,12 +256,15 @@ export async function createChatAsync(
           const opening = bot.work.openings.find((o) => o.id === nativeStart.startId);
           if (opening) {
             let userName = 'User';
-            if (body.persona && typeof body.persona === 'object' && !Array.isArray(body.persona)) {
-              const p = body.persona as { id?: unknown; revision?: unknown };
+            const selected =
+              body.persona === undefined
+                ? newChatPersona(store.organization.defaults(bot.id).persona)
+                : body.persona;
+            if (selected && typeof selected === 'object' && !Array.isArray(selected)) {
+              const p = selected as { id?: unknown; revision?: unknown };
               if (typeof p.id === 'string' && typeof p.revision === 'number') {
                 try {
-                  userName =
-                    store.product.stored('content', p.id, p.revision).title?.trim() || 'User';
+                  userName = store.product.stored('content', p.id).title?.trim() || 'User';
                 } catch {}
               }
             }
@@ -268,7 +280,7 @@ export async function createChatAsync(
               userName,
               workControls: controls,
               workState: {},
-              allowBotAssets: true,
+              allowBotAssets: chatGenerationDefaults(store.db).botAssets,
             });
             renderedOpening = {
               textMd: rendered.textMd,
@@ -282,5 +294,5 @@ export async function createChatAsync(
   } catch {
     // Let createChat handle authoritative validation errors inside transaction.
   }
-  return createChat(store, value, renderedOpening);
+  return renderedOpening;
 }

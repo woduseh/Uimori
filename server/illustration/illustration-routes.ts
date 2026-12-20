@@ -277,31 +277,14 @@ export function illustrationRoutes(
     app,
     illustrationEndpoints.regenerateIllustration,
     illustrationOperations.regenerateIllustration,
-    ({
-      id,
-      changeRequest,
-      keepSeed,
-      aspectOverride,
-      presetId,
-      directingMode,
-      reusePrompt,
-      img2imgStrength,
-    }) => {
-      const reroll = {
-        ...(keepSeed !== undefined ? { keepSeed } : {}),
-        ...(aspectOverride !== undefined ? { aspectOverride } : {}),
-        ...(presetId !== undefined ? { presetId } : {}),
-        ...(directingMode !== undefined ? { directingMode } : {}),
-        ...(reusePrompt !== undefined ? { reusePrompt } : {}),
-        ...(img2imgStrength !== undefined ? { img2imgStrength } : {}),
-      };
+    ({ id, changeRequest, ...reroll }) => {
       const job = regenerateIllustration(
         store,
         id,
         hooks.testMode,
-        oneOffDirection(changeRequest, 'illustration change request'),
+        changeRequest,
         undefined,
-        Object.keys(reroll).length ? reroll : undefined
+        reroll
       );
       hooks.publish(job.chatId);
       hooks.pump();

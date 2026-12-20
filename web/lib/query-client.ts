@@ -19,6 +19,7 @@ import {
   promptWorkspaceFrame,
   resourceFrame,
   settingsFrame,
+  usageFrame,
 } from './live-frames.js';
 import { type LiveSignal, type LiveStream, liveStream } from './live-stream.js';
 import { helperRefreshSpacing } from './poll-delays.js';
@@ -93,8 +94,10 @@ export const queryKeys = {
   connectionTest: (id: string) => ['connection-test', id] as const,
   connectionCatalog: (id: string, revision: number, updatedAt: string) =>
     ['connection-catalog', id, revision, updatedAt] as const,
+  usagePrefix: ['usage'] as const,
   usage: (from: string, to: string) => ['usage', from, to] as const,
   maintenance: ['maintenance'] as const,
+  botDefaultsPrefix: ['bot-defaults'] as const,
   botDefaults: (botId: string) => ['bot-defaults', botId] as const,
   bookmarks: (chatId: string) => ['bookmarks', chatId] as const,
   chatOptionsPrefix: ['chat-options'] as const,
@@ -313,6 +316,7 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.novelaiSubscription);
     }
     if (settingsFrame(signal)) {
+      invalidate(queryKeys.botDefaultsPrefix);
       invalidate(queryKeys.chatGenerationDefaults);
       invalidate(queryKeys.autoTranslationDefaults);
       invalidate(queryKeys.loreContextDefaults);
@@ -323,6 +327,7 @@ export function attachSseInvalidationBridge(
       throttled.schedule(queryKeys.requestPreviewPrefix);
     }
     if (agentPermissionsFrame(signal)) invalidate(queryKeys.agentPermissions);
+    if (usageFrame(signal)) invalidate(queryKeys.usagePrefix);
     if (mcpAuditFrame(signal)) throttled.schedule(queryKeys.mcpStatus);
     if (activityFrame(signal)) invalidate(queryKeys.activityFeed);
     if (acpSessionsFrame(signal)) throttled.schedule(queryKeys.acpSessionsPrefix);

@@ -8,13 +8,7 @@ import {
   type UpdateBotDefaults,
 } from '#contracts';
 import { chatOperations } from '#contracts/operations';
-import {
-  defaultProfile,
-  isLegacyRisuContent,
-  isNativePersonaContent,
-  isNativeWorkContent,
-  type ContentRef,
-} from '../../core/product.js';
+import { canUseContentAs, defaultProfile, type ContentRef } from '../../core/product.js';
 import type { Store } from '../store.js';
 import { loreContextDefaults } from '../story/lore-context-defaults.js';
 import { newChatPersona, type BotDefaults } from '../../core/bot-defaults.js';
@@ -40,7 +34,7 @@ export class ChatOrganizationStore {
     if (!this.store.db.prepare("SELECT 1 FROM versions WHERE kind='content' AND id=?").get(botId))
       throw new AppError(404, 'LIBRARY_ITEM_DELETED');
     const bot = this.store.product.stored('content', botId);
-    if (bot.kind !== 'bot' && (!isLegacyRisuContent(bot) || !bot.package))
+    if (!canUseContentAs(bot, 'bot'))
       throw new HttpError(400, 'Organization owner must be a bot or package');
     return bot;
   }
@@ -64,6 +58,7 @@ export class ChatOrganizationStore {
           'INSERT INTO bot_defaults(bot_id,body) VALUES(?,?) ON CONFLICT(bot_id) DO UPDATE SET body=excluded.body'
         )
         .run(botId, JSON.stringify(next));
+      this.store.invalidated('settings');
       return next;
     });
   }
@@ -104,7 +99,7 @@ export class ChatOrganizationStore {
   }
   private persona({ id }: PersonaChoice): ContentRef {
     const content = this.store.product.available('content', id);
-    if (content.kind !== 'persona' && (!isLegacyRisuContent(content) || !content.package))
+    if (!canUseContentAs(content, 'persona'))
       throw new HttpError(400, 'Default must be a persona or package');
     return { id, revision: content.revision };
   }
@@ -145,15 +140,11 @@ export class ChatOrganizationStore {
       if (seenModules.has(ref.id)) throw new HttpError(400, 'Duplicate module attachment');
       seenModules.add(ref.id);
       const attached = attachableContent(this.store.product, { id: ref.id, role: 'module' }, []);
-      if (attached.kind !== 'module') throw new HttpError(400, 'Attachment must be a module');
       moduleAttachments.push({ id: attached.id, revision: attached.revision, role: 'module' });
     }
     const packageAttachments = [
-      ...(bot && (isNativeWorkContent(bot) || bot.package)
-        ? [{ id: bot.id, revision: bot.revision, role: 'bot' as const }]
-        : []),
-      ...(persona &&
-      (isNativePersonaContent(persona) || (isLegacyRisuContent(persona) && persona.package))
+      { id: bot.id, revision: bot.revision, role: 'bot' as const },
+      ...(persona && canUseContentAs(persona, 'persona')
         ? [{ id: persona.id, revision: persona.revision, role: 'persona' as const }]
         : []),
       ...moduleAttachments,
@@ -161,7 +152,7 @@ export class ChatOrganizationStore {
     if (moduleAttachments.length > 0) {
       resolvePackageModules(this.store.product, packageAttachments, { latest: true });
     }
-    if (packageAttachments.length) profile.packageAttachments = packageAttachments;
+    profile.packageAttachments = packageAttachments;
     this.store.db
       .prepare('INSERT INTO profiles VALUES(?,?)')
       .run(

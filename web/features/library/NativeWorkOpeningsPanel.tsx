@@ -95,25 +95,32 @@ export function NativeWorkOpeningsPanel({
         }
       : undefined;
     const rawActors = selectedPreset.actors ?? [];
+    const focusEntityIndex = selectedPreset.focusEntityId
+      ? rawActors.findIndex(
+          (actor) =>
+            (actor.entityId ?? work.visuals?.assets?.[actor.imageId]?.entityId) ===
+            selectedPreset.focusEntityId
+        )
+      : -1;
     const actors: SceneStageActorInput[] = [];
     const actorLabels: string[] = [];
     let focusIndex: number | undefined;
     for (let i = 0; i < rawActors.length; i++) {
       const entry = rawActors[i]!;
       const image = imageById.get(entry.imageId);
-      const entity = entry.entityId ? entityById.get(entry.entityId) : undefined;
       const meta = image ? work.visuals?.assets?.[image.id] : undefined;
+      const entityId = entry.entityId ?? meta?.entityId;
+      const entity = entityId ? entityById.get(entityId) : undefined;
       const baseLabel = entity?.name || image?.title || entry.imageId;
       const isFocused =
-        (selectedPreset.focusEntityId && entry.entityId === selectedPreset.focusEntityId) ||
-        (selectedPreset.focusEntityId === undefined && selectedPreset.focusIndex === i);
+        (focusEntityIndex >= 0 ? focusEntityIndex : selectedPreset.focusIndex) === i;
       if (isFocused && focusIndex === undefined && image) {
         focusIndex = actors.length;
       }
       actorLabels.push(isFocused ? `${baseLabel} (초점)` : baseLabel);
       if (image) {
         actors.push({
-          slotKey: entry.entityId ? `entity:${entry.entityId}` : `img:${image.id}:${i}`,
+          slotKey: `img:${image.id}:${i}`,
           url: packageImageBlobUrl(image.blobHash),
           label: baseLabel,
           alt: meta?.alt || baseLabel,
@@ -623,7 +630,7 @@ export function NativeWorkOpeningsPanel({
                 {presetEntries.length === 0 ? (
                   <p className="entity-helper-text">
                     {
-                      '등록된 시각 프리셋이 아직 없어요. 작품에 시각 프리셋이 있으면 첫 장면마다 초기 무대 구도를 연결할 수 있어요.'
+                      '표현과 UI → 첫 장면 시각 프리셋에서 배경과 인물을 배치한 뒤 여기에 연결하세요.'
                     }
                   </p>
                 ) : presetPreviewData && selectedPreset ? (
@@ -845,6 +852,26 @@ export function NativeWorkOpeningsPanel({
                         })
                       }
                     />
+                  </label>
+                  <label>
+                    <span>{'활성 떡밥 ID'}</span>
+                    <DelimitedListInput
+                      placeholder="예: lost-key, last-letter"
+                      value={selectedOpening.staging?.activeThreadIds ?? []}
+                      onChange={(ids) =>
+                        updateOpening(selectedOpening.id, (current) => {
+                          const staging = { ...(current.staging ?? {}) };
+                          if (ids.length) staging.activeThreadIds = [...new Set(ids)];
+                          else delete staging.activeThreadIds;
+                          return { ...current, staging };
+                        })
+                      }
+                    />
+                    <span className="entity-helper-text">
+                      {
+                        '원장에 열린 떡밥의 claimId를 쉼표로 구분해요. 관련 인물을 언급 후보에 넣어요.'
+                      }
+                    </span>
                   </label>
                 </div>
               </details>

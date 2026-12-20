@@ -184,12 +184,10 @@ export function restoreCopiedMessages(
     });
   for (const [index, state] of states.entries()) {
     const source = store.source(history[index].revision);
-    if (!source.runId) {
-      if (state.opening) {
-        store.db.prepare('UPDATE sources SET is_opening=1 WHERE id=?').run(source.id);
-      }
-      continue;
+    if (state.opening) {
+      store.db.prepare('UPDATE sources SET is_opening=1 WHERE id=?').run(source.id);
     }
+    if (!source.runId) continue;
     const snapshot = readStoredRunSnapshot(store, source.runId);
     if (state.changes) {
       const changes: MessageChanges = {

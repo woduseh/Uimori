@@ -186,7 +186,6 @@ export function stripGraphOverlay(model: ResourceModel): {
 
 export type KeyedCollectionSpec = {
   keyField: 'id' | 'slug' | 'tag' | 'name' | 'holderEntityId';
-  allowSlugAlias: boolean;
 };
 
 export function keyedCollectionSpecForSegments(
@@ -196,17 +195,15 @@ export function keyedCollectionSpecForSegments(
   if (kind === 'content') {
     if (parentSegments.length === 1) {
       const root = parentSegments[0];
-      if (root === 'entities' || root === 'epistemics')
-        return { keyField: 'slug', allowSlugAlias: true };
-      if (root === 'relations' || root === 'voiceSeeds')
-        return { keyField: 'id', allowSlugAlias: false };
+      if (root === 'entities' || root === 'epistemics') return { keyField: 'slug' };
+      if (root === 'relations' || root === 'voiceSeeds') return { keyField: 'id' };
     }
     if (
       parentSegments.length === 3 &&
       parentSegments[0] === 'epistemics' &&
       parentSegments[2] === 'holders'
     ) {
-      return { keyField: 'holderEntityId', allowSlugAlias: true };
+      return { keyField: 'holderEntityId' };
     }
     if (parentSegments.length === 2 && parentSegments[0] === 'work') {
       const sub = parentSegments[1];
@@ -218,10 +215,10 @@ export function keyedCollectionSpecForSegments(
         sub === 'fonts' ||
         sub === 'modules'
       ) {
-        return { keyField: 'id', allowSlugAlias: false };
+        return { keyField: 'id' };
       }
       if (sub === 'views') {
-        return { keyField: 'tag', allowSlugAlias: false };
+        return { keyField: 'tag' };
       }
     }
     if (
@@ -235,7 +232,7 @@ export function keyedCollectionSpecForSegments(
         sub === 'appearanceProfiles' ||
         sub === 'modules'
       ) {
-        return { keyField: 'id', allowSlugAlias: false };
+        return { keyField: 'id' };
       }
     }
     if (
@@ -244,7 +241,7 @@ export function keyedCollectionSpecForSegments(
       parentSegments[1] === 'appearanceProfiles' &&
       parentSegments[3] === 'outfits'
     ) {
-      return { keyField: 'id', allowSlugAlias: false };
+      return { keyField: 'id' };
     }
     if (
       parentSegments.length === 3 &&
@@ -252,7 +249,7 @@ export function keyedCollectionSpecForSegments(
       parentSegments[1] === 'scripts' &&
       parentSegments[2] === 'modules'
     ) {
-      return { keyField: 'id', allowSlugAlias: false };
+      return { keyField: 'id' };
     }
     if (
       parentSegments.length === 3 &&
@@ -260,7 +257,7 @@ export function keyedCollectionSpecForSegments(
       parentSegments[1] === 'audio' &&
       parentSegments[2] === 'tracks'
     ) {
-      return { keyField: 'id', allowSlugAlias: false };
+      return { keyField: 'id' };
     }
     if (
       parentSegments.length === 5 &&
@@ -269,11 +266,11 @@ export function keyedCollectionSpecForSegments(
       parentSegments[3] === 'illustration' &&
       parentSegments[4] === 'outfits'
     ) {
-      return { keyField: 'id', allowSlugAlias: false };
+      return { keyField: 'id' };
     }
   }
   if (kind === 'theme' && parentSegments.length === 1 && parentSegments[0] === 'assets') {
-    return { keyField: 'name', allowSlugAlias: false };
+    return { keyField: 'name' };
   }
   if (
     kind === 'prompt-preset' &&
@@ -281,37 +278,60 @@ export function keyedCollectionSpecForSegments(
     parentSegments[0] === 'program' &&
     parentSegments[1] === 'controls'
   ) {
-    return { keyField: 'id', allowSlugAlias: false };
+    return { keyField: 'id' };
   }
   return null;
 }
 
-export function findKeyedArrayIndex(list: readonly unknown[], key: string): number {
+export const isArrayIndex = (part: string) => /^(0|[1-9]\d*)$/u.test(part);
+
+// A name on a graph entity or appearance profile is display text. Only undeclared
+// collections (including legacy Risu JSON) retain the generic key aliases.
+const genericKeys = ['slug', 'id', 'tag', 'holderEntityId', 'name'] as const;
+function collectionKeyFields(spec: KeyedCollectionSpec | null): readonly string[] {
+  if (!spec) return genericKeys;
+  return spec.keyField === 'slug' ? ['slug', 'id'] : [spec.keyField];
+}
+
+export function indexCollectionKeys(
+  list: readonly unknown[],
+  spec: KeyedCollectionSpec | null
+): ReadonlyMap<string, number | null> {
+  const fields = collectionKeyFields(spec);
+  const byKey = new Map<string, number | null>();
+  for (const [i, item] of list.entries()) {
+    if (!isPlainObject(item)) continue;
+    for (const field of fields) {
+      const key = item[field];
+      if (typeof key !== 'string' || !key || isArrayIndex(key)) continue;
+      const prior = byKey.get(key);
+      byKey.set(key, prior === undefined || prior === i ? i : null);
+    }
+  }
+  return byKey;
+}
+
+export function resolveArrayIndex(
+  list: readonly unknown[],
+  key: string,
+  spec: KeyedCollectionSpec | null
+): number {
+  if (isArrayIndex(key)) return Number(key);
+  // Single-key edits can touch a large media list repeatedly. Avoid building a
+  // full index for each operation while still detecting duplicate matches.
+  const fields = collectionKeyFields(spec);
+  let index = -1;
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
-    if (!isPlainObject(item)) continue;
-    if (
-      item.id === key ||
-      item.slug === key ||
-      item.tag === key ||
-      item.name === key ||
-      item.holderEntityId === key
-    )
-      return i;
+    if (!isPlainObject(item) || !fields.some((field) => item[field] === key)) continue;
+    if (index !== -1) throw new HttpError(400, 'Ambiguous item key; use the indexed path');
+    index = i;
   }
-  return -1;
+  return index;
 }
 
 export function isKeyedObjectArray(list: readonly unknown[]): boolean {
-  return list.some(
-    (item) =>
-      isPlainObject(item) &&
-      ('id' in item ||
-        'slug' in item ||
-        'tag' in item ||
-        'name' in item ||
-        'holderEntityId' in item)
-  );
+  return list.some((item) => isPlainObject(item) && genericKeys.some((field) => field in item));
 }
 
 const AUTO_VIVIFY_ARRAY_PATHS: ReadonlyArray<readonly string[]> = [
@@ -441,7 +461,11 @@ export function ensureKeyedContainerOnModel(
     const eps = model.epistemics;
     if (Array.isArray(eps)) {
       const seg = parentSegments[1]!;
-      const idx = /^(0|[1-9]\d*)$/u.test(seg) ? Number(seg) : findKeyedArrayIndex(eps, seg);
+      const idx = resolveArrayIndex(
+        eps,
+        seg,
+        keyedCollectionSpecForSegments('content', ['epistemics'])
+      );
       const ep = idx >= 0 ? eps[idx] : undefined;
       if (isPlainObject(ep) && ep.holders === undefined) ep.holders = [];
     }
@@ -450,13 +474,18 @@ export function ensureKeyedContainerOnModel(
 
 export function autoVivifyOptionalIntermediateObjects(
   root: JsonObject,
-  segments: readonly string[]
+  segments: readonly string[],
+  kind: ResourceKind
 ): void {
   let cursor: unknown = root;
   for (let i = 0; i < segments.length - 1; i++) {
     const seg = segments[i]!;
     if (Array.isArray(cursor)) {
-      const idx = /^(0|[1-9]\d*)$/u.test(seg) ? Number(seg) : findKeyedArrayIndex(cursor, seg);
+      const idx = resolveArrayIndex(
+        cursor,
+        seg,
+        keyedCollectionSpecForSegments(kind, segments.slice(0, i))
+      );
       if (idx < 0 || idx >= cursor.length) return;
       cursor = cursor[idx];
       continue;
@@ -582,7 +611,6 @@ export function validateAndNormalizeUnifiedWorkOverlay(
     }
     entitySlugs.add(validated.slug);
     slugToEntityId.set(validated.slug, id);
-    slugToEntityId.set(id, id);
 
     // Check referenced package images against the post-patch model images
     const candidateOwner: LibraryContent = isNativeWorkContent(nextModel as Content)
@@ -597,6 +625,10 @@ export function validateAndNormalizeUnifiedWorkOverlay(
     return { id, ...validated };
   });
 
+  // Existing graph references store IDs. A later slug must never redirect those
+  // references to a different row when the graph is saved again.
+  for (const id of entityIds) slugToEntityId.set(id, id);
+  for (const id of removedEntityIds) slugToEntityId.set(id, id);
   const resolveEntityRef = (ref: unknown): string => {
     if (typeof ref !== 'string' || !ref.trim()) return String(ref ?? '');
     return slugToEntityId.get(ref.trim()) ?? ref.trim();
@@ -698,7 +730,6 @@ export function validateAndNormalizeUnifiedWorkOverlay(
       }
       epistemicSlugs.add(validated.slug);
       slugToEpistemicId.set(validated.slug, id);
-      slugToEpistemicId.set(id, id);
 
       const rawHolders: unknown[] = Array.isArray(rec.holders) ? rec.holders : [];
       if (rawHolders.length > NARRATIVE_MAX_HOLDERS_PER_EPISTEMIC) {
@@ -734,6 +765,8 @@ export function validateAndNormalizeUnifiedWorkOverlay(
     }
   );
 
+  for (const id of epistemicIds) slugToEpistemicId.set(id, id);
+  for (const id of removedEpistemicIds) slugToEpistemicId.set(id, id);
   const resolveEpistemicRef = (ref: unknown): string => {
     if (typeof ref !== 'string' || !ref.trim()) return String(ref ?? '');
     return slugToEpistemicId.get(ref.trim()) ?? ref.trim();

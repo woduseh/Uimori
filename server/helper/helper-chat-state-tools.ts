@@ -440,8 +440,6 @@ function attachable(
       throw new HelperToolError(404, 'LIBRARY_ITEM_DELETED', `${role} ${id} no longer exists.`);
     throw error;
   }
-  if (content.kind !== role)
-    throw new HttpError(400, `NOT_A_${role.toUpperCase()}: ${id} is a ${content.kind}.`);
   return { id: content.id, revision: content.revision, role };
 }
 

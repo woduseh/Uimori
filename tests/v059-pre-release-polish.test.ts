@@ -395,14 +395,14 @@ describe('v0.59.0 pre-release polish regressions', () => {
     expect(genre.customPlaceholder).toBe('직접 입력');
   });
 
-  test('P1-3: Helper/MCP create_chat, plain createChat, and importChatTranscript initialize workSession and __root__ checkpoint', () => {
+  test('P1-3: Helper/MCP create_chat, plain createChat, and importChatTranscript initialize workSession and __root__ checkpoint', async () => {
     const store = createTestStore();
     const controls = sampleControls();
     const bot = createNativeWorkBot(store, { title: '헬퍼 컨트롤 작품', controls });
     const expectedDefaults = defaultWorkValues(controls);
 
     // 1. Helper create_chat WITH opening
-    const helperWithOpening = createHelperChat(store, 'receipt-1', { botId: bot.id });
+    const helperWithOpening = await createHelperChat(store, 'receipt-1', { botId: bot.id });
     const chatId1 = String(helperWithOpening.result.chatId);
     const ctrl1 = readChatWorkControls(store, chatId1);
     expect(ctrl1.workSession?.fields).toHaveLength(controls.length);
@@ -412,7 +412,7 @@ describe('v0.59.0 pre-release polish regressions', () => {
     );
 
     // 2. Helper / MCP create_chat WITHOUT opening (startId: null)
-    const mcpBlank = createHelperChat(
+    const mcpBlank = await createHelperChat(
       store,
       'receipt-2',
       { botId: bot.id, startId: null },

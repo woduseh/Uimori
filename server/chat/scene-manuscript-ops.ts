@@ -9,8 +9,10 @@ import { detachAttemptUsage } from '../providers/usage-accounting.js';
 import { fields, HttpError, record, text } from '../request-validation.js';
 import type { Source, Store } from '../store.js';
 import { compileEditedSourceText } from '../story/story-ui-assets.js';
+import { isSourceAuthoredOpening } from './authored-opening.js';
 import { assertChatIdleForDeletion } from './chat-deletion.js';
 import { assertSceneOwnedByChat } from './scene-branch-ops.js';
+import { readSceneContext, updateSceneContext } from './scene-context.js';
 import { reanchorRunsAndTurnFrameInTransaction } from './scene-deletion.js';
 import { sceneTitle, setSceneTitle } from './scene-titles.js';
 import {
@@ -339,6 +341,18 @@ export function splitHelperScene(
     const originalCheckpoint = readSceneCheckpoint(store, chatId, sourceId);
 
     const firstSpec = specs[0]!;
+    if (
+      firstSpec.isOpening !== undefined &&
+      firstSpec.isOpening !== isSourceAuthoredOpening(store, sourceId)
+    ) {
+      if (source.runId) {
+        throw new HttpError(400, 'Cannot change isOpening on the first part of a run-backed scene');
+      }
+      store.db
+        .prepare('UPDATE sources SET is_opening=? WHERE id=?')
+        .run(Number(firstSpec.isOpening), sourceId);
+      store.event(chatId, 'source.context', sourceId);
+    }
     const compiledFirst = compileEditedSourceText(store, sourceId, firstSpec.text);
     const updatedFirst =
       compiledFirst.text !== source.text
@@ -348,13 +362,12 @@ export function splitHelperScene(
           })
         : source;
     if (firstSpec.requestText !== undefined) {
-      store.db
-        .prepare('UPDATE sources SET request_text=? WHERE id=? AND chat_id=?')
-        .run(
-          firstSpec.requestText && firstSpec.requestText.length > 0 ? firstSpec.requestText : null,
-          sourceId,
-          chatId
-        );
+      // The retained part keeps the original request and images. Its edited request follows
+      // the same context override as the reader, including revision and refresh events.
+      updateSceneContext(store, sourceId, {
+        expectedRevision: readSceneContext(store.db, sourceId).revision,
+        requestText: firstSpec.requestText,
+      });
     }
     if (firstSpec.title !== undefined) {
       const currentTitle = sceneTitle(store, sourceId);
@@ -402,6 +415,7 @@ export function splitHelperScene(
       const created = store.sources.createStandaloneInTransaction(chatId, {
         text: spec.text,
         ...(spec.requestText !== undefined ? { requestText: spec.requestText } : {}),
+        ...(spec.isOpening !== undefined ? { isOpening: spec.isOpening } : {}),
         parentRevision: cursorParent,
         advanceHead: false,
       });

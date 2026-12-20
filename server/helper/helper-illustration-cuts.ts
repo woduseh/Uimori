@@ -1,3 +1,5 @@
+import { illustrationRerollOptionsInput } from '#contracts/operations';
+import { parseInput } from '../endpoint.js';
 import { splitSource } from '../../core/source-blocks.js';
 import { cutsFor } from '../../core/illustration-cuts.js';
 import { prepareHelperImage, readMode } from './helper-image-tools.js';
@@ -201,6 +203,9 @@ export function inspectIllustrationCut(store: Store, chatId: string, args: Args)
     currentSourceHash: store.source(image.sourceId).hash,
     generator,
     preset: row.input.preset ?? null,
+    hasStoredPrompt: !!projected.hasStoredPrompt,
+    directingMode: row.input.directingMode ?? 'standard',
+    seed: row.diagnostic?.compiled?.seed ?? row.diagnostic?.novelai?.seed ?? null,
     target: projected.target
       ? { ...projected.target, visualBrief: currentTarget?.visualBrief ?? null }
       : null,
@@ -237,28 +242,22 @@ export async function readIllustrationCutImage(
 }
 
 export function redrawIllustrationCut(store: Store, chatId: string, args: Args, testMode = false) {
-  fields(args, [
-    'imageId',
-    'expectedSourceHash',
-    'expectedPresentationRevision',
-    'expectedLatestJobId',
-    'changeRequest',
-  ]);
-  const image = resolveIllustrationCutImage(store, chatId, text(args.imageId, 'image ID', 100));
-  const expectedHash = text(args.expectedSourceHash, 'source hash', 64);
-  const presentationRevision = number(
-    args.expectedPresentationRevision,
-    'presentation revision',
-    0
-  );
+  const {
+    imageId,
+    expectedSourceHash,
+    expectedPresentationRevision,
+    expectedLatestJobId,
+    changeRequest,
+    ...options
+  } = args;
+  const reroll = parseInput(illustrationRerollOptionsInput, options);
+  const image = resolveIllustrationCutImage(store, chatId, text(imageId, 'image ID', 100));
+  const expectedHash = text(expectedSourceHash, 'source hash', 64);
+  const presentationRevision = number(expectedPresentationRevision, 'presentation revision', 0);
   const latestId =
-    args.expectedLatestJobId === undefined
-      ? undefined
-      : text(args.expectedLatestJobId, 'latest job ID', 100);
+    expectedLatestJobId === undefined ? undefined : text(expectedLatestJobId, 'latest job ID', 100);
   const changes =
-    args.changeRequest === undefined
-      ? undefined
-      : text(args.changeRequest, 'change request', 8000, true);
+    changeRequest === undefined ? undefined : text(changeRequest, 'change request', 8000, true);
   return store.transaction(() => {
     const source = helperSceneSource(store, chatId, image.sourceId);
     if (source.hash !== expectedHash)
@@ -290,7 +289,7 @@ export function redrawIllustrationCut(store: Store, chatId: string, args: Args, 
         'ILLUSTRATION_CUT_CHANGED',
         `currentPresentationRevision=${job.display.revision}, displayedJobId="${job.display.displayedJobId ?? ''}", latestJobId="${job.display.latestRequestedJobId}".`
       );
-    const next = regenerateIllustration(store, job.id, testMode, changes, image.imageId);
+    const next = regenerateIllustration(store, job.id, testMode, changes, image.imageId, reroll);
     return {
       chatId,
       sourceId: source.id,
