@@ -6,7 +6,7 @@ export type WorkSelectCustomValue = {
   customText: string;
 };
 
-export type WorkValue = boolean | string | WorkSelectCustomValue | string[];
+export type WorkValue = boolean | number | string | WorkSelectCustomValue | string[];
 
 export type WorkValues = Record<string, WorkValue>;
 
@@ -55,7 +55,22 @@ export type WorkTextField = WorkFieldBase & {
   maxLength?: number;
 };
 
-export type WorkField = WorkBooleanField | WorkSelectField | WorkMultiField | WorkTextField;
+export type WorkNumberField = WorkFieldBase & {
+  type: 'number';
+  min?: number;
+  max?: number;
+  step?: number;
+  default?: number;
+  unit?: string;
+  intent?: string;
+};
+
+export type WorkField =
+  | WorkBooleanField
+  | WorkSelectField
+  | WorkMultiField
+  | WorkTextField
+  | WorkNumberField;
 
 export type WorkSession = {
   fields: WorkField[];
@@ -86,6 +101,8 @@ export const WORK_LABEL_MAX = 120;
 export const WORK_GROUP_MAX = 80;
 export const WORK_DESCRIPTION_MAX = 400;
 export const WORK_PLACEHOLDER_MAX = 200;
+export const WORK_UNIT_MAX = 24;
+export const WORK_NUMBER_ABS_MAX = 1_000_000_000;
 
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -148,6 +165,19 @@ function positiveIntInRange(
   return value;
 }
 
+function finiteNumberInRange(
+  value: unknown,
+  min: number,
+  max: number,
+  code: WorkErrorCode,
+  reason: string
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    fail(code, reason);
+  }
+  return Object.is(value, -0) ? 0 : value;
+}
+
 export function isWorkSelectCustomValue(value: unknown): value is WorkSelectCustomValue {
   if (!isPlainRecord(value)) return false;
   const keys = Reflect.ownKeys(value);
@@ -193,7 +223,13 @@ export function validateWorkFields(
   return value.map((item) => {
     if (!isPlainRecord(item)) fail(code, 'WORK_FIELD_OBJECT');
     const type = item.type;
-    if (type !== 'boolean' && type !== 'select' && type !== 'multi' && type !== 'text') {
+    if (
+      type !== 'boolean' &&
+      type !== 'select' &&
+      type !== 'multi' &&
+      type !== 'text' &&
+      type !== 'number'
+    ) {
       fail(code, 'WORK_FIELD_TYPE');
     }
     const baseAllowed = ['id', 'type', 'label', 'group', 'description'];
@@ -202,6 +238,7 @@ export function validateWorkFields(
       select: ['options', 'default', 'allowCustomText', 'customPlaceholder', 'customMaxLength'],
       multi: ['options', 'default', 'maxSelected'],
       text: ['placeholder', 'default', 'multiline', 'maxLength'],
+      number: ['min', 'max', 'step', 'default', 'unit', 'intent'],
     };
     const raw = plainObject(
       item,
@@ -322,6 +359,64 @@ export function validateWorkFields(
       };
     }
 
+    if (type === 'number') {
+      const min =
+        raw.min !== undefined
+          ? finiteNumberInRange(
+              raw.min,
+              -WORK_NUMBER_ABS_MAX,
+              WORK_NUMBER_ABS_MAX,
+              code,
+              'WORK_FIELD_NUMBER_MIN'
+            )
+          : undefined;
+      const max =
+        raw.max !== undefined
+          ? finiteNumberInRange(
+              raw.max,
+              -WORK_NUMBER_ABS_MAX,
+              WORK_NUMBER_ABS_MAX,
+              code,
+              'WORK_FIELD_NUMBER_MAX'
+            )
+          : undefined;
+      if (min !== undefined && max !== undefined && min > max) {
+        fail(code, 'WORK_FIELD_NUMBER_RANGE');
+      }
+      const step =
+        raw.step !== undefined
+          ? finiteNumberInRange(raw.step, 1e-6, WORK_NUMBER_ABS_MAX, code, 'WORK_FIELD_NUMBER_STEP')
+          : undefined;
+      let defaultNum: number | undefined;
+      if (raw.default !== undefined) {
+        defaultNum = finiteNumberInRange(
+          raw.default,
+          min ?? -WORK_NUMBER_ABS_MAX,
+          max ?? WORK_NUMBER_ABS_MAX,
+          code,
+          'WORK_FIELD_NUMBER_DEFAULT'
+        );
+      }
+      const unit =
+        raw.unit !== undefined
+          ? nonBlankString(raw.unit, WORK_UNIT_MAX, code, 'WORK_FIELD_NUMBER_UNIT')
+          : undefined;
+      const intent =
+        raw.intent !== undefined
+          ? nonBlankString(raw.intent, WORK_INTENT_MAX, code, 'WORK_FIELD_NUMBER_INTENT')
+          : undefined;
+      return {
+        ...base,
+        type: 'number',
+        ...(min !== undefined ? { min } : {}),
+        ...(max !== undefined ? { max } : {}),
+        ...(step !== undefined ? { step } : {}),
+        ...(defaultNum !== undefined ? { default: defaultNum } : {}),
+        ...(unit !== undefined ? { unit } : {}),
+        ...(intent !== undefined ? { intent } : {}),
+      };
+    }
+
     const placeholder =
       raw.placeholder !== undefined
         ? nonBlankString(raw.placeholder, WORK_PLACEHOLDER_MAX, code, 'WORK_FIELD_TEXT_PLACEHOLDER')
@@ -354,6 +449,17 @@ export function validateWorkFields(
   });
 }
 
+export function defaultWorkNumberValue(field: WorkNumberField): number {
+  if (field.default !== undefined) return field.default;
+  if (field.min !== undefined && field.max !== undefined) {
+    if (0 >= field.min && 0 <= field.max) return 0;
+    return field.min;
+  }
+  if (field.min !== undefined) return Math.max(0, field.min);
+  if (field.max !== undefined) return Math.min(0, field.max);
+  return 0;
+}
+
 export function defaultWorkValues(fields: readonly WorkField[]): WorkValues {
   const out: WorkValues = {};
   for (const field of fields) {
@@ -363,6 +469,8 @@ export function defaultWorkValues(fields: readonly WorkField[]): WorkValues {
       out[field.id] = field.default ?? field.options[0]!.id;
     } else if (field.type === 'multi') {
       out[field.id] = [...(field.default ?? [])];
+    } else if (field.type === 'number') {
+      out[field.id] = defaultWorkNumberValue(field);
     } else {
       out[field.id] = field.default ?? '';
     }
@@ -443,6 +551,17 @@ export function normalizeWorkValues(
       result[key] = normalized;
       continue;
     }
+    if (field.type === 'number') {
+      const normalized = finiteNumberInRange(
+        value,
+        field.min ?? -WORK_NUMBER_ABS_MAX,
+        field.max ?? WORK_NUMBER_ABS_MAX,
+        code,
+        `WORK_VALUE_NUMBER:${key}`
+      );
+      result[key] = normalized;
+      continue;
+    }
     if (typeof value !== 'string') fail(code, `WORK_VALUE_TEXT:${key}`);
     const trimmed = value.replace(/\r\n?/gu, '\n').trim();
     const limit = field.maxLength ?? WORK_TEXT_DEFAULT_MAX;
@@ -507,6 +626,21 @@ export function renderWorkDirection(fields: readonly WorkField[], values: WorkVa
       }
       continue;
     }
+    if (field.type === 'number') {
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        const formatted = `${value}${field.unit ?? ''}`;
+        const intent = field.intent?.trim();
+        if (intent) {
+          const rendered = intent.includes('{{value}}')
+            ? intent.replaceAll('{{value}}', () => formatted)
+            : `- ${field.label}: ${formatted} — ${intent}`;
+          lines.push(escapeWorkText(rendered));
+        } else {
+          lines.push(`- ${escapeWorkText(field.label)}: ${escapeWorkText(formatted)}`);
+        }
+      }
+      continue;
+    }
     if (typeof value === 'string') {
       const trimmed = value.replace(/\r\n?/gu, '\n').trim();
       if (trimmed) {
@@ -539,7 +673,7 @@ export function areWorkValuesEqual(
   for (const field of fields) {
     const a = left[field.id];
     const b = right[field.id];
-    if (field.type === 'boolean' || field.type === 'text') {
+    if (field.type === 'boolean' || field.type === 'text' || field.type === 'number') {
       if (a !== b) return false;
       continue;
     }
@@ -610,6 +744,16 @@ export function summarizeWorkValues(
         ...base,
         displayValue: labels.length > 0 ? labels.join(', ') : '선택 없음',
         isDefault,
+      };
+    }
+    if (field.type === 'number') {
+      const defaultNum =
+        typeof defaults[field.id] === 'number' ? (defaults[field.id] as number) : 0;
+      const num = typeof value === 'number' && Number.isFinite(value) ? value : defaultNum;
+      return {
+        ...base,
+        displayValue: field.unit ? `${num}${field.unit}` : String(num),
+        isDefault: num === defaultNum,
       };
     }
     const text = typeof value === 'string' ? value.trim() : '';

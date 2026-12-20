@@ -28,10 +28,10 @@ Uimori Native Work(`format: "native-work-v1"`)는 짧은 의미 태그(`<ui:tag>
 - **5개 표준 훅**:
   1. `onAction(ctx)`: 버튼·폼의 `data-ui-script` 호출 시 서버에서 0-LLM으로 실행(`POST /api/chats/:chatId/work-script-actions`). 상태·옵션·의상·BGM/SFX·주사위·0턴 오프닝 전환·독/모달/탭/컴포저 프리필을 처리해요.
   2. `onTurnCommitted(ctx)`: 턴 커밋(`trigger: "commit"`) 또는 저장 장면 원문 편집(`trigger: "edit"`) 직후 분기 안전하게 실행돼요.
-  3. `renderView(ctx)`: 작품에 등록된 모든 `<ui:tag>`(`block` / `inline`)와 `placement: "stage"` 뷰를 브라우저 Web Worker(QuickJS-NG Wasm, 0-RTT)에서 실행해 동적 HTML/SVG와 선택적 `css`를 반환해요.
+  3. `renderView(ctx)`: 작품에 등록된 모든 `<ui:tag>`(`block` / `inline`)와 `placement: "stage"` 뷰를 브라우저 Web Worker(QuickJS-NG Wasm, 0-RTT)에서 실행해 동적 HTML/SVG/MathML/`<video>`와 선택적 `css`를 반환해요. 독자에게 노출된 현재 장면 본문(`ctx.sceneText`)과 최근 3장면(`ctx.recentScenes`)도 함께 전달되며, SVG SMIL 애니메이션(`<animate>`, `<animateTransform>`, `<animateMotion>`, `<mpath>`, 안전 속성 한정)과 표현형 MathML(`<math>`)도 지원해요.
   4. `projectContext(ctx)`: 다음 턴 요청 직전 Zone 5 동적 브리핑(`briefingMd`)과 턴 힌트(`hintsMd`)를 생성해요. `suppressDefaultWorkState: true`로 기본 키-값 요약을 대체할 수 있어요.
   5. `renderOpening(ctx)`: 오프닝 적용(`mode: "apply"`) 및 미리보기(`mode: "preview"`) 시점에 1회 실행해 깨끗한 산문 오프닝과 선택적 초기 `statePatch`/`bgm`을 생성해요. 훅이 없는 작품에는 기본 `{{user}}` 치환만 안전하게 적용돼요.
-- **보조 LLM (`ctx.askAux`)**: `onAction`과 `onTurnCommitted`에서만 사용 가능하며, 채팅 설정(`settings.workScriptAuxEnabled`)의 기본값(`undefined`)은 작품 설정(`work.scripts.aux.enabled`)을 상속하고, 채팅에서 명시적으로 `허용`(`true`) 또는 `차단`(`false`)으로 재정의할 수 있어요. 전용 보조 모델(`script` 또는 `context` 역할)만 호출하고 메인 집필 모델로 폴백하지 않으며, `attempts`와 `agent_usage`에 투명하게 기록돼요.
+- **보조 LLM (`ctx.askAux`)**: `onAction`과 `onTurnCommitted`에서만 사용 가능하며(출력 상한 최대 `65,536`토큰, 기본 `1,024`토큰), 채팅 설정(`settings.workScriptAuxEnabled`)의 기본값(`undefined`)은 작품 설정(`work.scripts.aux.enabled`)을 상속하고, 채팅에서 명시적으로 `허용`(`true`) 또는 `차단`(`false`)으로 재정의할 수 있어요. 전용 보조 모델(`script` 또는 `context` 역할)만 호출하고 메인 집필 모델로 폴백하지 않으며, `attempts`와 `agent_usage`에 투명하게 기록돼요.
 
 ## Shadow DOM 뷰 배선 & 플랫폼 확장
 

@@ -571,6 +571,11 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       typeof workStateQuery.data?.workState?.bgm === 'string'
         ? workStateQuery.data.workState.bgm
         : null;
+    const latestScene = s.sources.at(-1);
+    const recentScenes = s.sources.slice(-3).map((src) => ({
+      sourceId: src.id,
+      text: src.text,
+    }));
     return {
       canChangeOpening: Boolean(s.detail.reader.canChangePackageStart),
       openingId,
@@ -580,6 +585,8 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       turnNumber,
       bgm,
       openings: activeWorkPresentation?.openings ?? [],
+      sceneText: latestScene?.text ?? '',
+      recentScenes,
     };
   }, [
     s.detail?.reader.isNativeWork,
@@ -676,6 +683,13 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   const retryDisabled = s.reuseBlocked || optionsBusy;
   const storyUiRunActive =
     Boolean(s.active) || s.hasPendingRequest || s.submitting.includes(s.viewKey) || sourceEditing;
+  const readerScenes = useMemo(
+    () =>
+      s.detail?.reader.isNativeWork
+        ? s.sources.map((src) => ({ sourceId: src.id, text: src.text }))
+        : undefined,
+    [s.detail?.reader.isNativeWork, s.sources]
+  );
   const sourceReaderVolatile = useMemo<SourceReaderVolatileEnv>(
     () => ({
       deletionDisabled,
@@ -685,6 +699,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       workState: workStateQuery.data?.workState,
       workControls: workStateQuery.data?.workControls,
       customViewMeta,
+      readerScenes,
       onRunWorkScriptAction,
     }),
     [
@@ -695,6 +710,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       workStateQuery.data?.workState,
       workStateQuery.data?.workControls,
       customViewMeta,
+      readerScenes,
       onRunWorkScriptAction,
     ]
   );

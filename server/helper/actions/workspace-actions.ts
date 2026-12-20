@@ -3,11 +3,7 @@ import { z } from 'zod/v4';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { HelperToolError } from '../../app-errors.js';
 import { executeDbQueryAsync } from '../../db/db-query.js';
-import {
-  requireInAppContext,
-  type MultiActionToolDef,
-  type SingleToolDef,
-} from '../agent-action-types.js';
+import type { MultiActionToolDef, SingleToolDef } from '../agent-action-types.js';
 import { invokeHelperGuideTool } from '../helper-guide-tools.js';
 import { requestHelperScene, translateHelperScene } from '../helper-story-tools.js';
 import { inspectHelperTask, listHelperTasks } from '../helper-task-tools.js';
@@ -102,10 +98,10 @@ const taskControlSchema = z.strictObject({
   expectedSettingsRevision: posInt.optional(),
   turnDirection: openObject
     .optional()
-    .describe('Optional inline 1-shot TurnDirection for scene_request (in-app only).'),
+    .describe('Optional inline 1-shot TurnDirection for scene_request.'),
   readScope: openObject
     .optional()
-    .describe('Optional flashback/readScope override for scene_request (in-app only).'),
+    .describe('Optional flashback/readScope override for scene_request.'),
   sourceId: itemId.optional(),
   retranslate: z.boolean().optional(),
 });
@@ -117,7 +113,7 @@ export const taskControlTool: MultiActionToolDef<
   kind: 'multi',
   name: 'task_control',
   description:
-    'List, inspect, or cancel runs, jobs, and illustrations. In-app assistant can also trigger/retry paid scene generation and translation.',
+    'List, inspect, cancel, or retry runs, jobs, and illustrations, or trigger scene generation and translation.',
   schema: taskControlSchema,
   actionNames: TASK_ACTIONS,
   mcpExposed: true,
@@ -135,10 +131,9 @@ export const taskControlTool: MultiActionToolDef<
       handler: (args, ctx) => ctx.cancelTask(omitAction(args)),
     },
     retry: {
-      effects: { readOnly: false, receipt: true, confirm: 'paid', paid: true, mcp: false },
+      effects: { readOnly: false, receipt: true, confirm: 'paid', paid: true, mcp: 'full' },
       handler: (args, ctx) => {
-        const inApp = requireInAppContext(ctx, 'task_control retry');
-        const retry = inApp.services?.retryTask;
+        const retry = ctx.services?.retryTask;
         if (!retry) throw new HelperToolError(400, 'TASK_CONTROL_UNAVAILABLE');
         return retry(omitAction(args));
       },
@@ -149,19 +144,18 @@ export const taskControlTool: MultiActionToolDef<
         receipt: true,
         confirm: 'paid',
         paid: true,
-        mcp: false,
+        mcp: 'full',
         chatScoped: true,
       },
       handler: (args, ctx, rawArgs) => {
-        const inApp = requireInAppContext(ctx, 'task_control scene_request');
-        const targetChat = inApp.requireChatId(args);
-        const service = inApp.services?.story;
+        const targetChat = ctx.requireChatId(args);
+        const service = ctx.services?.story;
         if (!service) throw new HelperToolError(400, 'STORY_REQUEST_UNAVAILABLE');
         let started: ReturnType<typeof requestHelperScene>['started'];
-        const result = inApp.runMutation('task_control', rawArgs, targetChat, () => {
+        const result = ctx.runMutation('task_control', rawArgs, targetChat, () => {
           const outcome = requestHelperScene(
-            inApp.store,
-            `acp:${randomUUID()}`,
+            ctx.store,
+            `${ctx.mode}:${randomUUID()}`,
             targetChat,
             omitChatAndAction(args),
             service
@@ -179,18 +173,17 @@ export const taskControlTool: MultiActionToolDef<
         receipt: true,
         confirm: 'paid',
         paid: true,
-        mcp: false,
+        mcp: 'full',
         chatScoped: true,
       },
       handler: (args, ctx, rawArgs) => {
-        const inApp = requireInAppContext(ctx, 'task_control scene_translate');
-        const targetChat = inApp.requireChatId(args);
-        const service = inApp.services?.story;
+        const targetChat = ctx.requireChatId(args);
+        const service = ctx.services?.story;
         if (!service) throw new HelperToolError(400, 'STORY_REQUEST_UNAVAILABLE');
         let started: ReturnType<typeof translateHelperScene>['started'];
-        const result = inApp.runMutation('task_control', rawArgs, targetChat, () => {
+        const result = ctx.runMutation('task_control', rawArgs, targetChat, () => {
           const outcome = translateHelperScene(
-            inApp.store,
+            ctx.store,
             targetChat,
             omitChatAndAction(args),
             service

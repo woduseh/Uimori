@@ -321,6 +321,12 @@ export async function previewCode(
         workControls: controls,
         userName,
         canChangeOpening: true,
+        ...(args.text !== undefined
+          ? {
+              sceneText: text(args.text, 'text', 200_000),
+              recentScenes: [{ sourceId: 'preview', text: text(args.text, 'text', 200_000) }],
+            }
+          : {}),
       });
       if (!rendered.ok) {
         return {

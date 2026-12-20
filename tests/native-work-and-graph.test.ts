@@ -929,7 +929,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     expectGraphInvalid(() =>
       createEntity(store, work.id, {
         slug: 'bad-kind',
-        kind: 'invalid' as never,
+        kind: 'INVALID KIND!' as never,
         name: '이름',
       })
     );
@@ -973,7 +973,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       createVoiceSeed(store, work.id, {
         entityId: entity.id,
         textMd: '"ok"',
-        channel: 'whisper' as never,
+        channel: 'INVALID CHANNEL!' as never,
       })
     );
     expectGraphInvalid(() => updateVoiceSeed(store, work.id, seed.id, { priority: Number.NaN }));

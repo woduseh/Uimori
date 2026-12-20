@@ -71,9 +71,10 @@ import {
   fitTextPageEnd,
   type HelperReadFit,
 } from './helper-read-fit.js';
-import pathPolicy from './helper-resource-path-policy.json' with { type: 'json' };
 
-const MAX_PATH = pathPolicy.maxLength;
+const MAX_PATH = 1024;
+const MAX_PATH_SEGMENTS = 80;
+const MAX_PATH_SEGMENT_LENGTH = 300;
 const MAX_TEXT = 200_000;
 const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SERVER_OWNED_ROOT_KEYS = new Set([
@@ -95,10 +96,70 @@ function pathEquals(segments: readonly string[], target: readonly string[]): boo
   return segments.length === target.length && pathStartsWith(segments, target);
 }
 
-function isProtectedWorkBinaryAssetPath(segments: readonly string[], op: Change['op']): boolean {
-  // Binary creation/replacement/deletion and blobHash/mime integrity are managed via resource_save(asset_upload | asset_delete | image_metadata),
-  // while metadata subfields (/images/<id>/description, /fonts/<id>/family, /audio/tracks/<id>/volume, /audio/guideMd, /audio/themes/*) remain directly patchable.
-  if (pathEquals(segments, ['work', 'audio'])) return true;
+function preservesNonEmptyBinaryAssetCollection(
+  existingList: unknown,
+  nextList: unknown,
+  requireKind = false
+): boolean {
+  if (!Array.isArray(existingList) || !Array.isArray(nextList)) return false;
+  if (existingList.length === 0 || existingList.length !== nextList.length) return false;
+  const byId = new Map<string, JsonObject>();
+  for (const item of existingList) {
+    if (!object(item) || typeof item.id !== 'string' || !item.id) return false;
+    byId.set(item.id, item);
+  }
+  const seen = new Set<string>();
+  for (const candidate of nextList) {
+    if (!object(candidate) || typeof candidate.id !== 'string' || seen.has(candidate.id)) {
+      return false;
+    }
+    const existing = byId.get(candidate.id);
+    if (!existing) return false;
+    if (candidate.blobHash !== existing.blobHash || candidate.mime !== existing.mime) {
+      return false;
+    }
+    if (requireKind && candidate.kind !== existing.kind) {
+      return false;
+    }
+    seen.add(candidate.id);
+  }
+  return seen.size === byId.size;
+}
+
+function preservesWorkAudioTracks(existingWorkAudio: unknown, nextWorkAudio: unknown): boolean {
+  if (!object(nextWorkAudio)) return false;
+  const prevTracks =
+    object(existingWorkAudio) && Array.isArray(existingWorkAudio.tracks)
+      ? existingWorkAudio.tracks
+      : [];
+  const nextTracks = nextWorkAudio.tracks === undefined ? [] : nextWorkAudio.tracks;
+  if (!Array.isArray(nextTracks)) return false;
+  if (prevTracks.length === 0 && nextTracks.length === 0) return true;
+  return preservesNonEmptyBinaryAssetCollection(prevTracks, nextTracks, true);
+}
+
+function isProtectedWorkBinaryAssetPath(
+  model: ResourceModel,
+  segments: readonly string[],
+  op: Change['op'],
+  value?: unknown
+): boolean {
+  // Binary creation/replacement/deletion and blobHash/mime integrity are managed via
+  // resource_save(asset_upload | asset_upload_batch | asset_delete | image_metadata),
+  // while reordering (op='move' or identity-preserving whole-array op='set'), /work/audio
+  // metadata, and asset metadata subfields remain directly patchable.
+  if (pathEquals(segments, ['work', 'audio'])) {
+    if (op === 'set') {
+      let existingAudio: unknown;
+      try {
+        existingAudio = locate(model, ['work', 'audio']).value;
+      } catch {
+        existingAudio = undefined;
+      }
+      return !preservesWorkAudioTracks(existingAudio, value);
+    }
+    return true;
+  }
   const isImageCollection =
     pathStartsWith(segments, ['work', 'images']) ||
     pathStartsWith(segments, ['persona', 'images']) ||
@@ -108,8 +169,29 @@ function isProtectedWorkBinaryAssetPath(segments: readonly string[], op: Change[
   if (!isImageCollection && !isFontCollection && !isAudioTrackCollection) return false;
 
   const collectionDepth = isAudioTrackCollection ? 3 : 2;
-  // Block replacing/removing the whole array or inserting/removing/replacing whole asset items via resource_patch
-  if (segments.length <= collectionDepth) return true;
+  if (
+    op === 'move' &&
+    (segments.length === collectionDepth || segments.length === collectionDepth + 1)
+  ) {
+    return false;
+  }
+  if (segments.length === collectionDepth) {
+    if (op === 'set') {
+      let existingCollection: unknown;
+      try {
+        existingCollection = locate(model, [...segments]).value;
+      } catch {
+        existingCollection = undefined;
+      }
+      return !preservesNonEmptyBinaryAssetCollection(
+        existingCollection,
+        value,
+        isAudioTrackCollection
+      );
+    }
+    return true;
+  }
+  if (segments.length < collectionDepth) return true;
   if (segments.length === collectionDepth + 1) return true;
   const field = segments[collectionDepth + 1];
   if (field === 'id' || field === 'blobHash' || field === 'mime' || field === 'kind') return true;
@@ -118,16 +200,18 @@ function isProtectedWorkBinaryAssetPath(segments: readonly string[], op: Change[
 }
 
 function isProtectedPatchPath(
+  model: ResourceModel,
   kind: ResourceKind,
   segments: readonly string[],
-  op: Change['op']
+  op: Change['op'],
+  value?: unknown
 ): boolean {
   if (!segments.length) return true;
   if (SERVER_OWNED_ROOT_KEYS.has(segments[0]!)) return true;
   if (segments.some((part) => PROTOTYPE_KEYS.has(part))) return true;
   if (kind === 'theme' && pathStartsWith(segments, ['assets'])) return true;
   if (kind === 'content') {
-    if (isProtectedWorkBinaryAssetPath(segments, op)) return true;
+    if (isProtectedWorkBinaryAssetPath(model, segments, op, value)) return true;
     if (
       pathEquals(segments, ['format']) ||
       pathEquals(segments, ['work']) ||
@@ -199,8 +283,8 @@ function parts(path: unknown): string[] {
       return part.replaceAll('~1', '/').replaceAll('~0', '~');
     });
   if (
-    segments.length > pathPolicy.maxSegments ||
-    segments.some((part) => !part || part.length > pathPolicy.maxSegmentLength)
+    segments.length > MAX_PATH_SEGMENTS ||
+    segments.some((part) => !part || part.length > MAX_PATH_SEGMENT_LENGTH)
   )
     throw new HttpError(400, 'path has too many or too long segments');
   return segments;
@@ -1182,7 +1266,7 @@ export function patchHelperResource(
       const segments = parts(change.path);
       if (kind === 'prompt-preset' && segments[0] === 'values' && segments[1])
         explicitValues.set(segments[1], changeIndex);
-      if (isProtectedPatchPath(kind, segments, change.op))
+      if (isProtectedPatchPath(model, kind, segments, change.op, change.value))
         throw new HttpError(400, 'This path is protected and cannot be patched');
       if (
         kind === 'content' &&
@@ -1203,7 +1287,7 @@ export function patchHelperResource(
       if (change.op === 'insert' || change.op === 'remove' || change.op === 'move') {
         const lastSegment = segments.at(-1)!;
         const parentSegments = segments.slice(0, -1);
-        if (isProtectedPatchPath(kind, parentSegments, change.op))
+        if (isProtectedPatchPath(model, kind, parentSegments, change.op, change.value))
           throw new HttpError(400, 'This path is protected and cannot be patched');
         const list = resourceListKind(parentSegments);
         const structuredList = list && listMatchesResource(kind, list) ? list : null;
@@ -1216,19 +1300,17 @@ export function patchHelperResource(
         if (!parent.exists || !Array.isArray(parent.value))
           throw new HttpError(400, 'The list does not exist');
         const isNumericLast = /^(0|[1-9]\d*)$/u.test(lastSegment);
+        const canResolveByKey = keyedSpec !== null || isKeyedObjectArray(parent.value);
         const index = isNumericLast
           ? Number(lastSegment)
           : change.op === 'insert' && lastSegment === '-'
             ? parent.value.length
-            : change.op === 'remove' && (keyedSpec !== null || isKeyedObjectArray(parent.value))
+            : (change.op === 'remove' || change.op === 'move') && canResolveByKey
               ? findKeyedArrayIndex(parent.value, lastSegment)
               : -1;
         if (index < 0) {
           if (!isNumericLast && !(change.op === 'insert' && lastSegment === '-')) {
-            if (
-              change.op === 'remove' &&
-              (keyedSpec !== null || isKeyedObjectArray(parent.value))
-            ) {
+            if ((change.op === 'remove' || change.op === 'move') && canResolveByKey) {
               throw new HttpError(404, 'Target item does not exist');
             }
             throw new HttpError(400, 'A list change needs an item index');
@@ -1236,13 +1318,18 @@ export function patchHelperResource(
         }
         if (change.op === 'move') {
           const from = parts(change.from);
+          const fromLast = from.at(-1) ?? '';
+          const isNumericFrom = /^(0|[1-9]\d*)$/u.test(fromLast);
           if (
             from.length !== segments.length ||
             from.slice(0, -1).some((part, offset) => part !== parentSegments[offset]) ||
-            !/^(0|[1-9]\d*)$/u.test(from.at(-1)!)
+            (!isNumericFrom && !canResolveByKey)
           )
             throw new HttpError(400, 'move needs a from index in the same list');
-          const sourceIndex = Number(from.at(-1));
+          const sourceIndex = isNumericFrom
+            ? Number(fromLast)
+            : findKeyedArrayIndex(parent.value, fromLast);
+          if (sourceIndex < 0) throw new HttpError(404, 'Source item does not exist');
           // https://www.rfc-editor.org/rfc/rfc6902.html#section-4.4 (2026-11-20): "move" is
           // functionally identical to "remove" at "from" followed immediately by "add" at "path".
           if (sourceIndex >= parent.value.length || index >= parent.value.length)

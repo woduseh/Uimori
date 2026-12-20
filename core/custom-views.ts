@@ -619,6 +619,45 @@ export function extractCustomViewTranslatables(
   };
 }
 
+export const SVG_SMIL_TAGS: ReadonlySet<string> = new Set([
+  'animate',
+  'animatetransform',
+  'animatemotion',
+  'mpath',
+]);
+
+export const MATHML_TAGS: ReadonlySet<string> = new Set([
+  'math',
+  'semantics',
+  'mrow',
+  'mi',
+  'mn',
+  'mo',
+  'mtext',
+  'mspace',
+  'ms',
+  'mfrac',
+  'msqrt',
+  'mroot',
+  'mstyle',
+  'mpadded',
+  'mphantom',
+  'mfenced',
+  'menclose',
+  'msub',
+  'msup',
+  'msubsup',
+  'munder',
+  'mover',
+  'munderover',
+  'mmultiscripts',
+  'mprescripts',
+  'none',
+  'mtable',
+  'mtr',
+  'mtd',
+]);
+
 export const ALLOWED_CUSTOM_VIEW_TAGS: ReadonlySet<string> = new Set([
   // Structural & Typography HTML5
   'div',
@@ -679,6 +718,8 @@ export const ALLOWED_CUSTOM_VIEW_TAGS: ReadonlySet<string> = new Set([
   'img',
   'picture',
   'audio',
+  'video',
+  'source',
   'button',
   'form',
   'label',
@@ -702,7 +743,7 @@ export const ALLOWED_CUSTOM_VIEW_TAGS: ReadonlySet<string> = new Set([
   'a',
   'slot',
   'style',
-  // Static Presentation SVG (NO script, foreignObject, animate*, or set!)
+  // Presentation SVG + guarded declarative SMIL (<animate*>, <mpath>; NO <set>, <script>, or <foreignObject>!)
   'svg',
   'g',
   'defs',
@@ -753,6 +794,9 @@ export const ALLOWED_CUSTOM_VIEW_TAGS: ReadonlySet<string> = new Set([
   'title',
   'desc',
   'image',
+  ...SVG_SMIL_TAGS,
+  // Presentation MathML (NO <annotation-xml> or <annotation> HTML integration points!)
+  ...MATHML_TAGS,
 ]);
 
 const VOID_HTML_TAGS = new Set([
@@ -783,7 +827,8 @@ const DROP_WITH_CONTENT_TAGS = new Set([
   'plaintext',
   'xmp',
   'foreignobject',
-  'math',
+  'annotation-xml',
+  'annotation',
   'portal',
   'fencedframe',
   'template',
@@ -879,13 +924,46 @@ export function sanitizeSvgReferenceAttr(rawVal: string): string | null {
   return fallback ? `url(${fragment}) ${fallback}` : `url(${fragment})`;
 }
 
+const UNSAFE_SMIL_TARGET_ATTRS: ReadonlySet<string> = new Set([
+  'href',
+  'xlink:href',
+  'src',
+  'poster',
+  'srcdoc',
+  'action',
+  'formaction',
+  'ping',
+  'attributionsrc',
+  'srcset',
+  'imagesrcset',
+  'background',
+  'dynsrc',
+  'lowsrc',
+  'is',
+  'xlink:actuate',
+  'autofocus',
+  'style',
+  'sandbox',
+]);
+
+export function isSafeSmilAttributeName(rawVal: string): boolean {
+  const target = decodeHtmlReferences(rawVal).replaceAll('\0', '').trim().toLowerCase();
+  if (!target || !/^[a-z_:][a-z0-9_.:-]*$/u.test(target)) return false;
+  if (target.startsWith('on')) return false;
+  return !UNSAFE_SMIL_TARGET_ATTRS.has(target);
+}
+
 export function isSafeCustomViewUrl(
   attrName: string,
   rawVal: string,
-  options?: SanitizeWorkCssOptions
+  options?: SanitizeWorkCssOptions,
+  tagLower?: string
 ): boolean {
   const decoded = decodeHtmlReferences(rawVal).replaceAll('\0', '').trim();
   if (!decoded) return false;
+  if (tagLower && MATHML_TAGS.has(tagLower)) {
+    return false;
+  }
   // Strip ASCII whitespace/control chars when testing scheme to defeat `java\nscript:`
   let compact = '';
   for (let i = 0; i < decoded.length; i++) {
@@ -903,6 +981,7 @@ export function isSafeCustomViewUrl(
   }
   if (attrName === 'href' || attrName === 'xlink:href') {
     if (/^#[A-Za-z_][A-Za-z0-9_.-]*$/u.test(decoded)) return true;
+    if (tagLower && SVG_SMIL_TAGS.has(tagLower)) return false;
     if (options?.disableAssets) return false;
     return /^\/api\/(?:package-image-blobs\/[a-f0-9]{64}|package-media-blobs\/[a-f0-9]{64})$/u.test(
       decoded
@@ -967,6 +1046,8 @@ export function sanitizeCustomViewHtml(rawHtml: string, options?: SanitizeWorkCs
   const out: string[] = [];
   let i = 0;
   let svgDepth = 0;
+  let mathDepth = 0;
+  let droppedSmilTagStack: string[] = [];
   const len = input.length;
 
   while (i < len) {
@@ -1039,7 +1120,7 @@ export function sanitizeCustomViewHtml(rawHtml: string, options?: SanitizeWorkCs
       closeStyleRe.lastIndex = gt + 1;
       const closeMatch = closeStyleRe.exec(input);
       const cssEnd = closeMatch ? closeMatch.index : len;
-      if (svgDepth === 0 && !explicitSelfClose) {
+      if (svgDepth === 0 && mathDepth === 0 && !explicitSelfClose) {
         const safeCss = sanitizeWorkCss(input.slice(gt + 1, cssEnd), undefined, options);
         if (safeCss) {
           out.push(`<style>${safeCss}</style>`);
@@ -1069,6 +1150,12 @@ export function sanitizeCustomViewHtml(rawHtml: string, options?: SanitizeWorkCs
 
     if (isClosing) {
       if (lowerTag === 'svg' && svgDepth > 0) svgDepth--;
+      if (lowerTag === 'math' && mathDepth > 0) mathDepth--;
+      if (droppedSmilTagStack.at(-1) === lowerTag) {
+        droppedSmilTagStack.pop();
+        i = gt + 1;
+        continue;
+      }
       if (!VOID_HTML_TAGS.has(lowerTag)) {
         out.push(`</${rawTagName}>`);
       }
@@ -1076,13 +1163,30 @@ export function sanitizeCustomViewHtml(rawHtml: string, options?: SanitizeWorkCs
       continue;
     }
 
-    if (lowerTag === 'svg' && !explicitSelfClose) {
-      svgDepth++;
-    }
-
     const parsedAttrs = parseRawHtmlAttributes(
       explicitSelfClose ? rawBetween.replace(/\/\s*$/u, '') : rawBetween
     );
+
+    if (SVG_SMIL_TAGS.has(lowerTag)) {
+      const attrNameEntry = parsedAttrs.find((a) => a.name.toLowerCase() === 'attributename');
+      if (
+        attrNameEntry &&
+        (attrNameEntry.value === null || !isSafeSmilAttributeName(attrNameEntry.value))
+      ) {
+        if (!explicitSelfClose) droppedSmilTagStack.push(lowerTag);
+        i = gt + 1;
+        continue;
+      }
+    }
+
+    if (lowerTag === 'svg' && !explicitSelfClose) {
+      svgDepth++;
+    }
+    if (lowerTag === 'math' && !explicitSelfClose) {
+      mathDepth++;
+    }
+
+    const hasMutedAttr = parsedAttrs.some((a) => a.name.toLowerCase() === 'muted');
     const safeAttrs: string[] = [];
     const seenAttrs = new Set<string>();
     for (const attr of parsedAttrs) {
@@ -1095,6 +1199,16 @@ export function sanitizeCustomViewHtml(rawHtml: string, options?: SanitizeWorkCs
       ) {
         continue;
       }
+      if (lowerName === 'attributename') {
+        if (attr.value === null || !isSafeSmilAttributeName(attr.value)) {
+          continue;
+        }
+      }
+      if (lowerName === 'autoplay') {
+        if (lowerTag === 'audio' || (lowerTag === 'video' && !hasMutedAttr)) {
+          continue;
+        }
+      }
       const decodedVal = attr.value !== null ? decodeHtmlReferences(attr.value) : null;
       if (
         lowerName === 'src' ||
@@ -1102,7 +1216,7 @@ export function sanitizeCustomViewHtml(rawHtml: string, options?: SanitizeWorkCs
         lowerName === 'xlink:href' ||
         lowerName === 'poster'
       ) {
-        if (decodedVal === null || !isSafeCustomViewUrl(lowerName, decodedVal, options)) {
+        if (decodedVal === null || !isSafeCustomViewUrl(lowerName, decodedVal, options, lowerTag)) {
           continue;
         }
         seenAttrs.add(lowerName);
@@ -1165,6 +1279,8 @@ export type CustomViewMetaContext = {
   turnNumber?: number;
   bgm?: string | null;
   openings?: readonly CustomViewMetaOpeningSummary[];
+  sceneText?: string;
+  recentScenes?: readonly { readonly sourceId: string; readonly text: string }[];
 };
 
 export function resolveCustomViewProps(

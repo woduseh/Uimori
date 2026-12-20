@@ -236,7 +236,12 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       ],
       destinations: [
         ...fields('', 'cli', 'subscription', 'instructions', 'mcpHistory'),
-        ...fields('확인과 권한', 'helperConfirmPaidGeneration', 'mcpAllowDelete'),
+        ...fields(
+          '확인과 권한',
+          'helperConfirmPaidGeneration',
+          'mcpAllowPaidGeneration',
+          'mcpAllowDelete'
+        ),
       ],
     },
     {

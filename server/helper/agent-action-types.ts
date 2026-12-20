@@ -67,6 +67,8 @@ type BaseActionContext = {
   readonly signal: AbortSignal;
   readonly readFit: HelperReadFit;
   readonly schedulePlacement: boolean;
+  readonly testMode?: boolean;
+  readonly services?: AcpToolServices;
   readonly effects: ActionEffectsPort;
   readonly cancelTask: (args: Record<string, unknown>) => unknown;
   requireChatId: (args: { chatId?: string }) => string;
@@ -148,6 +150,7 @@ export type AgentToolSpec = {
   readOnly: boolean | ((args: Record<string, unknown>) => boolean);
   actions?: readonly string[];
   deletes?: true | readonly string[] | ((args: Record<string, unknown>) => boolean);
+  paid?: true;
   paidActions?: readonly string[];
   mcpBlockedActions?: readonly string[];
   chatScoped?: boolean | ((args: Record<string, unknown>) => boolean);

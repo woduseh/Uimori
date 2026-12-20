@@ -409,20 +409,24 @@ test('MCP explains a failed run and refuses paid generation or control actions',
   expect(JSON.stringify(inspected.value)).not.toMatch(/PRIVATE_KEY_REF|private-endpoint/u);
 
   const runsBefore = store.db.prepare('SELECT count(*) AS n FROM runs').get()!.n;
-  const refused: [string, Record<string, unknown>][] = [
+  const paidRefused: [string, Record<string, unknown>][] = [
     ['task_control', { action: 'scene_request', chatId: chat.id, request: 'Again.' }],
     ['task_control', { action: 'scene_translate', chatId: chat.id, sourceId: 'any' }],
     ['task_control', { action: 'retry', kind: 'run', id: run.id }],
     ['illustration_manage', { action: 'generate', chatId: chat.id }],
-    ['settings_manage', { action: 'vertex_compare' }],
   ];
-  for (const [name, args] of refused) {
+  for (const [name, args] of paidRefused) {
     const result = await call(target, name, args);
     expect(result, `${name}:${String(args.action)}`).toMatchObject({
       isError: true,
-      value: { code: 'MCP_OPERATION_UNAVAILABLE', retryMode: 'never' },
+      value: { code: 'MCP_PAID_GENERATION_DISABLED', retryMode: 'never', outcome: 'unchanged' },
     });
   }
+  const unavailable = await call(target, 'settings_manage', { action: 'vertex_compare' });
+  expect(unavailable).toMatchObject({
+    isError: true,
+    value: { code: 'MCP_OPERATION_UNAVAILABLE', retryMode: 'never' },
+  });
   expect(store.db.prepare('SELECT count(*) AS n FROM runs').get()!.n).toBe(runsBefore);
 
   const index = await call(target, 'chat_manage', { action: 'read', chatId: chat.id });
@@ -439,10 +443,12 @@ test('mcpAllowDelete stays on when the other switch is saved, re-locks immediate
   const chat = createFixtureChat(store, 'Toggle target');
 
   expect(agentPermissions(store.db).mcpAllowDelete).toBe(false);
+  expect(agentPermissions(store.db).mcpAllowPaidGeneration).toBe(false);
   expect(allow(true)).toBe(true);
   expect(updateAgentPermissions(store, { helperConfirmPaidGeneration: true })).toEqual({
     helperConfirmPaidGeneration: true,
     mcpAllowDelete: true,
+    mcpAllowPaidGeneration: false,
   });
   expect(
     await call(target, 'task_control', {
@@ -452,7 +458,7 @@ test('mcpAllowDelete stays on when the other switch is saved, re-locks immediate
     })
   ).toMatchObject({
     isError: true,
-    value: { code: 'MCP_OPERATION_UNAVAILABLE' },
+    value: { code: 'MCP_PAID_GENERATION_DISABLED', retryMode: 'never', outcome: 'unchanged' },
   });
   expect(allow(false)).toBe(false);
   expect(await call(target, 'chat_manage', { action: 'delete', chatId: chat.id })).toMatchObject({
@@ -481,12 +487,11 @@ test('structural safety guard rejects unguarded delete or unblocked paid actions
         name: 'bad_paid_tool',
         mcpExposed: true,
         readOnly: false,
-        actions: ['generate'],
-        paidActions: ['generate'],
+        actions: ['scene_request'],
         definition: { name: 'bad_paid_tool', description: '', inputSchema: { type: 'object' } },
       },
     ])
-  ).toThrow(/MCP paid action must be blocked: bad_paid_tool\.generate/u);
+  ).toThrow(/MCP paid action must be guarded under paid: bad_paid_tool\.scene_request/u);
 });
 
 test('the refusal names the delete setting and its menu', () => {

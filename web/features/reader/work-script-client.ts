@@ -98,6 +98,8 @@ export function buildRenderViewCacheKey(
     Object.keys(payload.imageAliases).length,
     payload.images.length,
     payload.entities.length,
+    payload.sceneText ?? '',
+    payload.recentScenes ?? [],
   ]);
 }
 

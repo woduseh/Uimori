@@ -105,6 +105,7 @@ export type UpdateLoreContextDefaults = z.infer<typeof updateLoreContextDefaults
 export const agentPermissions = z.strictObject({
   helperConfirmPaidGeneration: z.boolean(),
   mcpAllowDelete: z.boolean(),
+  mcpAllowPaidGeneration: z.boolean(),
 });
 export type AgentPermissions = z.infer<typeof agentPermissions>;
 export const updateAgentPermissionsInput = agentPermissions.partial();

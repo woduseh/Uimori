@@ -45,17 +45,25 @@ import { AppError, HelperToolError } from '../app-errors.js';
 import { fields, number, text } from '../request-validation.js';
 import {
   commitHelperAssetUpload,
+  commitHelperAssetUploadBatch,
   deleteOrPruneHelperAsset,
   extractGraphInputFromSaveArgs,
   normalizeNativeWorkModelForSave,
   prepareHelperAssetUpload,
+  prepareHelperAssetUploadBatch,
   saveContentWithUnifiedGraph,
   updateNativeContentImageMetadataInTransaction,
   updateNativeWorkImageMetadataInTransaction,
 } from './helper-asset-tools.js';
 import { patchHelperResource, readHelperResource } from './helper-resource-editing.js';
 
-export { commitHelperAssetUpload, deleteOrPruneHelperAsset, prepareHelperAssetUpload };
+export {
+  commitHelperAssetUpload,
+  commitHelperAssetUploadBatch,
+  deleteOrPruneHelperAsset,
+  prepareHelperAssetUpload,
+  prepareHelperAssetUploadBatch,
+};
 
 const RESOURCE_KINDS = [
   'content',

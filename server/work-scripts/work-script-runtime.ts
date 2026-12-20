@@ -381,7 +381,7 @@ function buildAuxProviderRequest(
   model: ModelPreset,
   connection: Connection,
   request: WorkScriptAuxRequest,
-  maxOutputTokensCap: number
+  configuredMaxOutputTokens?: number
 ): ProviderRequest {
   const generation = generationFromModel(model);
   const keys = protocolOptionKeys(connection.protocol);
@@ -404,10 +404,13 @@ function buildAuxProviderRequest(
   const outputEffort = lowest(capability?.outputEfforts, PROTOCOL_OPTION_VALUES.outputEffort);
   if (outputEffort && keys.includes('outputEffort')) generation.outputEffort = outputEffort;
 
+  const effectiveCap = configuredMaxOutputTokens ?? NATIVE_WORK_SCRIPT_AUX_HARD_MAX_OUTPUT_TOKENS;
+  const fallbackTokens =
+    configuredMaxOutputTokens ?? NATIVE_WORK_SCRIPT_AUX_DEFAULT_MAX_OUTPUT_TOKENS;
   const requestedMaxTokens =
     typeof request.maxOutputTokens === 'number' && Number.isFinite(request.maxOutputTokens)
-      ? Math.max(64, Math.min(maxOutputTokensCap, Math.floor(request.maxOutputTokens)))
-      : maxOutputTokensCap;
+      ? Math.max(64, Math.min(effectiveCap, Math.floor(request.maxOutputTokens)))
+      : fallbackTokens;
   generation.maxOutputTokens =
     typeof generation.maxOutputTokens === 'number'
       ? Math.min(generation.maxOutputTokens, requestedMaxTokens)
@@ -504,13 +507,13 @@ export function createWorkScriptAuxBridge(
     NATIVE_WORK_SCRIPT_AUX_HARD_MAX_CALLS,
     Math.max(1, params.scripts.aux?.maxCallsPerHook ?? NATIVE_WORK_SCRIPT_AUX_DEFAULT_MAX_CALLS)
   );
-  const maxOutputTokens = Math.min(
-    NATIVE_WORK_SCRIPT_AUX_HARD_MAX_OUTPUT_TOKENS,
-    Math.max(
-      64,
-      params.scripts.aux?.maxOutputTokens ?? NATIVE_WORK_SCRIPT_AUX_DEFAULT_MAX_OUTPUT_TOKENS
-    )
-  );
+  const configuredMaxOutputTokens =
+    params.scripts.aux?.maxOutputTokens !== undefined
+      ? Math.min(
+          NATIVE_WORK_SCRIPT_AUX_HARD_MAX_OUTPUT_TOKENS,
+          Math.max(64, params.scripts.aux.maxOutputTokens)
+        )
+      : undefined;
   let callCount = 0;
 
   return async (request: WorkScriptAuxRequest): Promise<WorkScriptAuxResponse> => {
@@ -541,7 +544,12 @@ export function createWorkScriptAuxBridge(
     }
 
     callCount++;
-    const providerRequest = buildAuxProviderRequest(model, connection, request, maxOutputTokens);
+    const providerRequest = buildAuxProviderRequest(
+      model,
+      connection,
+      request,
+      configuredMaxOutputTokens
+    );
     const timeoutMs = Math.min(modelTimeoutMs(model), 40_000);
     const controller = new AbortController();
     const onAbort = () => controller.abort();
@@ -1025,6 +1033,8 @@ export async function runWorkScriptRenderView(
     openingTitle?: string | null;
     sceneCount?: number;
     turnNumber?: number;
+    sceneText?: string;
+    recentScenes?: { sourceId: string; text: string }[];
     allowBotAssets?: boolean;
   }
 ): Promise<
@@ -1064,6 +1074,25 @@ export async function runWorkScriptRenderView(
   const resolvedProps = viewDef
     ? resolveCustomViewProps(viewDef, params.props ?? {})
     : (params.props ?? {});
+  let sceneText = params.sceneText ?? '';
+  let recentScenes = params.recentScenes ?? [];
+  if (params.sceneText === undefined && params.recentScenes === undefined && params.chatId) {
+    try {
+      const targetRev =
+        params.sourceId !== undefined ? params.sourceId : store.chat(params.chatId).headRevision;
+      if (targetRev) {
+        const hist = store.history(targetRev);
+        sceneText = hist[hist.length - 1]?.text ?? '';
+        recentScenes = hist.slice(-3).map((item) => ({
+          sourceId: item.revision,
+          text: item.text,
+        }));
+      }
+    } catch {
+      sceneText = '';
+      recentScenes = [];
+    }
+  }
   const outcome = await getServerWorkScriptEngine().evaluateHook<WorkScriptBootstrapEnvelope>({
     modules: inspected.bundle.modules,
     entry: inspected.bundle.entry,
@@ -1076,6 +1105,8 @@ export async function runWorkScriptRenderView(
       slots: params.slots ?? {},
       state,
       controls,
+      sceneText,
+      recentScenes,
     },
     limits: { timeoutMs: NATIVE_WORK_SCRIPT_TIMEOUTS_MS.renderView },
   });

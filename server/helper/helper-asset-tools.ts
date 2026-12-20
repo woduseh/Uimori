@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, extname, resolve } from 'node:path';
 import {
   contentPortraitImageId,
   isLegacyRisuContent,
@@ -87,23 +89,176 @@ export type HelperAssetKind = (typeof HELPER_ASSET_KINDS)[number];
 
 const DATA_URI_PATTERN = /^data:([^;,]+)?(?:;charset=[^;,]+)?;base64,([\s\S]+)$/iu;
 
+const LOCAL_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif']);
+const LOCAL_FONT_EXTENSIONS = new Set(['.woff2', '.woff', '.ttf', '.otf']);
+const LOCAL_AUDIO_EXTENSIONS = new Set([
+  '.mp3',
+  '.ogg',
+  '.wav',
+  '.webm',
+  '.m4a',
+  '.mp4',
+  '.aac',
+  '.flac',
+]);
+const LOCAL_THEME_ASSET_EXTENSIONS = new Set([...LOCAL_IMAGE_EXTENSIONS, ...LOCAL_FONT_EXTENSIONS]);
+
+const LOCAL_EXT_MIME_HINTS: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.webm': 'audio/webm',
+  '.m4a': 'audio/mp4',
+  '.mp4': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.flac': 'audio/flac',
+};
+
+function allowedExtensionsForAssetKind(assetKind?: HelperAssetKind): ReadonlySet<string> {
+  if (assetKind === 'work-image') return LOCAL_IMAGE_EXTENSIONS;
+  if (assetKind === 'work-font') return LOCAL_FONT_EXTENSIONS;
+  if (assetKind === 'work-audio') return LOCAL_AUDIO_EXTENSIONS;
+  return LOCAL_THEME_ASSET_EXTENSIONS;
+}
+
+export function readSafeLocalAssetFile(
+  storePath: string,
+  rawFilePath: string,
+  options: {
+    assetKind?: HelperAssetKind;
+    maxBytes: number;
+    label: string;
+  }
+): { bytes: Buffer; mimeHint?: string; inferredTitle?: string } {
+  const trimmed = rawFilePath.trim();
+  if (!trimmed || trimmed.includes('\0')) {
+    throw new HelperToolError(400, 'INVALID_ARGUMENTS', `Invalid filePath for ${options.label}.`);
+  }
+  if (/^\\\\[.?]\\/u.test(trimmed) || trimmed.startsWith('\\\\') || trimmed.startsWith('//')) {
+    throw new HelperToolError(
+      400,
+      'ASSET_FILE_PATH_DENIED',
+      'UNC and device paths are not permitted for local asset ingestion.'
+    );
+  }
+  const ext = extname(trimmed).toLowerCase();
+  const allowedExts = allowedExtensionsForAssetKind(options.assetKind);
+  if (!ext || !allowedExts.has(ext)) {
+    throw new HelperToolError(
+      400,
+      'ASSET_FILE_EXTENSION_UNSUPPORTED',
+      `Unsupported local file extension '${ext || '(none)'}' for ${options.label}.`
+    );
+  }
+  const resolved = resolve(trimmed);
+  if (!existsSync(resolved)) {
+    throw new HelperToolError(
+      404,
+      'ASSET_FILE_NOT_FOUND',
+      `Local asset file not found: ${basename(resolved)}`
+    );
+  }
+  const lstat = lstatSync(resolved);
+  if (lstat.isSymbolicLink() || !lstat.isFile()) {
+    throw new HelperToolError(
+      400,
+      'ASSET_FILE_INVALID',
+      'Local asset filePath must point to a regular non-symlink file.'
+    );
+  }
+  const realTarget = realpathSync(resolved);
+  const normTarget = realTarget.replace(/\\/gu, '/');
+  if (
+    normTarget.startsWith('/proc/') ||
+    normTarget.startsWith('/sys/') ||
+    normTarget.startsWith('/dev/') ||
+    normTarget.startsWith('/etc/')
+  ) {
+    throw new HelperToolError(
+      403,
+      'ASSET_FILE_PATH_DENIED',
+      'System paths cannot be read as media assets.'
+    );
+  }
+  if (storePath && storePath !== ':memory:' && existsSync(storePath)) {
+    const realStore = realpathSync(storePath);
+    const sameFile =
+      process.platform === 'win32'
+        ? realTarget.toLowerCase() === realStore.toLowerCase()
+        : realTarget === realStore;
+    if (sameFile) {
+      throw new HelperToolError(403, 'ASSET_FILE_PATH_DENIED', 'Cannot read internal store file.');
+    }
+  }
+  if (lstat.size <= 0) {
+    throw new HelperToolError(400, 'INVALID_ARGUMENTS', `Empty local file for ${options.label}.`);
+  }
+  if (lstat.size > options.maxBytes) {
+    throw new AppError(413, 'UPLOAD_TOO_LARGE', { maxBytes: options.maxBytes });
+  }
+  const bytes = readFileSync(realTarget);
+  if (bytes.length === 0) {
+    throw new HelperToolError(400, 'INVALID_ARGUMENTS', `Empty local file for ${options.label}.`);
+  }
+  if (bytes.length > options.maxBytes) {
+    throw new AppError(413, 'UPLOAD_TOO_LARGE', { maxBytes: options.maxBytes });
+  }
+  const stem = basename(realTarget, extname(realTarget)).trim();
+  return {
+    bytes,
+    ...(LOCAL_EXT_MIME_HINTS[ext] ? { mimeHint: LOCAL_EXT_MIME_HINTS[ext] } : {}),
+    ...(stem ? { inferredTitle: stem } : {}),
+  };
+}
+
 export function decodeHelperBinaryInput(
   store: Store,
   input: {
     base64?: unknown;
     uploadId?: unknown;
+    filePath?: unknown;
+    assetKind?: HelperAssetKind;
     maxBytes: number;
     label: string;
   }
-): { bytes: Buffer; dataUriMime?: string; consumeStagedUpload?: () => void } {
+): {
+  bytes: Buffer;
+  dataUriMime?: string;
+  inferredTitle?: string;
+  consumeStagedUpload?: () => void;
+} {
   const hasBase64 = typeof input.base64 === 'string' && input.base64.trim().length > 0;
   const hasUploadId = typeof input.uploadId === 'string' && input.uploadId.trim().length > 0;
-  if (hasBase64 === hasUploadId) {
+  const hasFilePath = typeof input.filePath === 'string' && input.filePath.trim().length > 0;
+  const sourceCount = Number(hasBase64) + Number(hasUploadId) + Number(hasFilePath);
+  if (sourceCount !== 1) {
     throw new HelperToolError(
       400,
       'INVALID_ARGUMENTS',
-      `Provide exactly one of base64 or uploadId for ${input.label}.`
+      `Provide exactly one of base64, uploadId, or filePath for ${input.label}.`
     );
+  }
+  if (hasFilePath) {
+    const local = readSafeLocalAssetFile(store.path, String(input.filePath), {
+      assetKind: input.assetKind,
+      maxBytes: input.maxBytes,
+      label: input.label,
+    });
+    return {
+      bytes: local.bytes,
+      ...(local.mimeHint ? { dataUriMime: local.mimeHint } : {}),
+      ...(local.inferredTitle ? { inferredTitle: local.inferredTitle } : {}),
+    };
   }
   if (hasUploadId) {
     const id = String(input.uploadId).trim();
@@ -353,6 +508,7 @@ export type PreparedHelperAssetUpload =
   | {
       assetKind: 'theme-asset';
       args: Record<string, unknown>;
+      inferredTitle?: string;
       explicitRevision?: number;
       preparedTheme: PreparedThemeAsset;
       consumeStagedUpload?: () => void;
@@ -360,6 +516,7 @@ export type PreparedHelperAssetUpload =
   | {
       assetKind: 'work-image';
       args: Record<string, unknown>;
+      inferredTitle?: string;
       explicitRevision?: number;
       processedImage: Awaited<ReturnType<typeof processImage>>;
       consumeStagedUpload?: () => void;
@@ -367,6 +524,7 @@ export type PreparedHelperAssetUpload =
   | {
       assetKind: 'work-font';
       args: Record<string, unknown>;
+      inferredTitle?: string;
       explicitRevision?: number;
       validatedFont: ReturnType<typeof validatePackageMediaBytes>;
       consumeStagedUpload?: () => void;
@@ -374,6 +532,7 @@ export type PreparedHelperAssetUpload =
   | {
       assetKind: 'work-audio';
       args: Record<string, unknown>;
+      inferredTitle?: string;
       explicitRevision?: number;
       validatedAudio: ReturnType<typeof validatePackageMediaBytes>;
       consumeStagedUpload?: () => void;
@@ -419,6 +578,8 @@ export async function prepareHelperAssetUpload(
   const decoded = decodeHelperBinaryInput(store, {
     base64: args.base64,
     uploadId: args.uploadId,
+    filePath: args.filePath,
+    assetKind,
     maxBytes,
     label: assetKind,
   });
@@ -437,6 +598,7 @@ export async function prepareHelperAssetUpload(
     return {
       assetKind: 'theme-asset',
       args,
+      inferredTitle: decoded.inferredTitle,
       explicitRevision,
       preparedTheme,
       consumeStagedUpload: decoded.consumeStagedUpload,
@@ -449,6 +611,7 @@ export async function prepareHelperAssetUpload(
     return {
       assetKind: 'work-image',
       args,
+      inferredTitle: decoded.inferredTitle,
       explicitRevision,
       processedImage,
       consumeStagedUpload: decoded.consumeStagedUpload,
@@ -461,6 +624,7 @@ export async function prepareHelperAssetUpload(
     return {
       assetKind: 'work-font',
       args,
+      inferredTitle: decoded.inferredTitle,
       explicitRevision,
       validatedFont,
       consumeStagedUpload: decoded.consumeStagedUpload,
@@ -472,10 +636,448 @@ export async function prepareHelperAssetUpload(
   return {
     assetKind: 'work-audio',
     args,
+    inferredTitle: decoded.inferredTitle,
     explicitRevision,
     validatedAudio,
     consumeStagedUpload: decoded.consumeStagedUpload,
   };
+}
+
+type ThemeEditDraft = {
+  title: string;
+  description?: string;
+  assets?: ThemeAsset[];
+  [key: string]: unknown;
+};
+
+export function applyPreparedThemeAssetToModel(
+  model: ThemeEditDraft,
+  stored: { kind: ThemeAssetKind; hash: string },
+  options: {
+    assetName?: unknown;
+    title?: unknown;
+    inferredTitle?: string;
+  }
+): { assetName: string; entry: ThemeAsset; previousHash?: string } {
+  const existingAssets = [...(model.assets ?? [])];
+  const usedNames = new Set(existingAssets.map((a) => a.name));
+  const explicitTitle =
+    typeof options.title === 'string' && options.title.trim() ? options.title.trim() : undefined;
+  const { id: assetName } = normalizeThemeAssetName(
+    options.assetName,
+    explicitTitle ?? options.inferredTitle,
+    stored.kind === 'font' ? 'theme-font' : 'theme-bg',
+    usedNames
+  );
+  const nextEntry: ThemeAsset = {
+    name: assetName,
+    kind: stored.kind,
+    hash: stored.hash,
+  };
+  const existingIdx = existingAssets.findIndex((a) => a.name === assetName);
+  let previousHash: string | undefined;
+  if (existingIdx >= 0) {
+    previousHash = existingAssets[existingIdx]!.hash;
+    existingAssets[existingIdx] = nextEntry;
+  } else {
+    existingAssets.push(nextEntry);
+  }
+  model.assets = existingAssets;
+  return { assetName, entry: nextEntry, previousHash };
+}
+
+export function savePreparedThemeAssetInTransaction(
+  store: Store,
+  preparedTheme: PreparedThemeAsset,
+  options: {
+    themeId?: string;
+    expectedRevision?: number;
+    assetName?: unknown;
+    title?: unknown;
+    inferredTitle?: string;
+  }
+) {
+  if (options.themeId?.startsWith('builtin:')) {
+    throw new HelperToolError(400, 'THEME_BUILTIN_READONLY', 'Save a copy under a new ID.');
+  }
+  const stored = storePreparedThemeAsset(store.db, preparedTheme);
+  if (!options.themeId) {
+    return {
+      attached: false as const,
+      stored,
+    };
+  }
+  const currentTheme = readTheme(store, options.themeId);
+  const effectiveRevision = options.expectedRevision ?? currentTheme.revision;
+  if (currentTheme.revision !== effectiveRevision) {
+    throw new AppError(409, 'REVISION_CONFLICT');
+  }
+  const model = structuredClone(editableResource('theme', currentTheme)) as ThemeEditDraft;
+  const applied = applyPreparedThemeAssetToModel(model, stored, {
+    assetName: options.assetName,
+    title: options.title,
+    inferredTitle: options.inferredTitle,
+  });
+  const saved = saveResource(store, {
+    kind: 'theme',
+    id: options.themeId,
+    expectedRevision: effectiveRevision,
+    model: model as unknown as ResourceModel,
+  }).saved;
+  if (applied.previousHash && applied.previousHash !== stored.hash) {
+    const removed = pruneThemeAssets(store.db, [applied.previousHash]);
+    if (removed.length) store.scheduleBlobUnlink(removed);
+  }
+  return {
+    attached: true as const,
+    stored,
+    themeId: options.themeId,
+    themeTitle: currentTheme.title,
+    revision: saved.revision,
+    assetName: applied.assetName,
+    entry: applied.entry,
+  };
+}
+
+export function applyProcessedImageToContentModel(
+  store: Store,
+  contentId: string,
+  model: ContentEditModel,
+  processed: { hash: string; mime: PackageImage['mime'] },
+  options: {
+    imageId?: unknown;
+    title?: unknown;
+    inferredTitle?: string;
+    description?: unknown;
+    allowedUse?: unknown;
+    setAsPortrait?: boolean;
+    visualAsset?: unknown;
+    fallbackUuidWhenUnnamed?: boolean;
+    defaultUnnamedTitle?: string;
+  }
+): {
+  imageId: string;
+  title: string;
+  allowedUse: PackageImage['allowedUse'];
+  previousHash?: string;
+} {
+  const images = [
+    ...(isNativeWorkContent(model)
+      ? model.work.images
+      : isNativePersonaContent(model)
+        ? model.persona.images
+        : isNativeModuleContent(model)
+          ? model.module.images
+          : (model.package.images ?? [])),
+  ];
+  const usedIds = new Set(images.map((img) => img.id));
+  const explicitTitle =
+    typeof options.title === 'string' && options.title.trim() ? options.title.trim() : undefined;
+  const hasExplicitId = typeof options.imageId === 'string' && options.imageId.trim().length > 0;
+  const directExistingIdx = hasExplicitId
+    ? images.findIndex((img) => img.id === String(options.imageId).trim())
+    : -1;
+  const targetId =
+    directExistingIdx >= 0
+      ? images[directExistingIdx]!.id
+      : options.fallbackUuidWhenUnnamed && !hasExplicitId && !explicitTitle
+        ? randomUUID()
+        : normalizeAssetSlug(
+            options.imageId,
+            explicitTitle ?? options.inferredTitle,
+            options.setAsPortrait === true ? 'portrait' : 'image',
+            usedIds
+          ).id;
+  const existingIdx =
+    directExistingIdx >= 0 ? directExistingIdx : images.findIndex((img) => img.id === targetId);
+  let previousHash: string | undefined;
+  const allowedUse: PackageImage['allowedUse'] =
+    options.allowedUse === 'profile' ||
+    options.allowedUse === 'inline' ||
+    options.allowedUse === 'both'
+      ? options.allowedUse
+      : existingIdx >= 0
+        ? images[existingIdx]!.allowedUse
+        : options.setAsPortrait === true
+          ? 'profile'
+          : 'both';
+  const titleStr = (
+    explicitTitle ??
+    (existingIdx >= 0
+      ? images[existingIdx]!.title
+      : (options.inferredTitle ?? options.defaultUnnamedTitle ?? targetId))
+  ).slice(0, 200);
+  const descStr =
+    typeof options.description === 'string'
+      ? options.description.slice(0, 2000)
+      : existingIdx >= 0
+        ? images[existingIdx]!.description
+        : '';
+
+  const nextImg: PackageImage = {
+    id: targetId,
+    title: titleStr,
+    description: descStr,
+    mime: processed.mime,
+    blobHash: processed.hash,
+    allowedUse,
+  };
+  if (existingIdx >= 0) {
+    previousHash = images[existingIdx]!.blobHash;
+    images[existingIdx] = nextImg;
+  } else {
+    images.push(nextImg);
+  }
+
+  if (isNativeWorkContent(model)) {
+    const nextVisuals =
+      options.visualAsset &&
+      typeof options.visualAsset === 'object' &&
+      !Array.isArray(options.visualAsset)
+        ? {
+            ...model.work.visuals,
+            assets: {
+              ...model.work.visuals?.assets,
+              [targetId]: resolveVisualAssetEntityRefs(
+                store,
+                contentId,
+                options.visualAsset as Record<string, unknown>
+              ),
+            },
+          }
+        : model.work.visuals;
+    model.work = {
+      ...model.work,
+      images,
+      ...(options.setAsPortrait === true ? { portraitImageId: targetId } : {}),
+      ...(nextVisuals ? { visuals: nextVisuals } : {}),
+    };
+  } else if (isNativePersonaContent(model)) {
+    model.persona = {
+      ...model.persona,
+      images,
+      ...(options.setAsPortrait === true ? { portraitImageId: targetId } : {}),
+    };
+  } else if (isNativeModuleContent(model)) {
+    model.module = {
+      ...model.module,
+      images,
+      ...(options.setAsPortrait === true ? { portraitImageId: targetId } : {}),
+    };
+  } else {
+    model.package = {
+      ...model.package,
+      images,
+      ...(options.setAsPortrait === true ? { portraitImageId: targetId } : {}),
+    };
+  }
+
+  return {
+    imageId: targetId,
+    title: titleStr,
+    allowedUse,
+    previousHash,
+  };
+}
+
+export function saveProcessedImageToContentInTransaction(
+  store: Store,
+  contentId: string,
+  processed: Awaited<ReturnType<typeof processImage>>,
+  options: {
+    expectedRevision?: number;
+    imageId?: unknown;
+    title?: unknown;
+    inferredTitle?: string;
+    description?: unknown;
+    allowedUse?: unknown;
+    setAsPortrait?: boolean;
+    visualAsset?: unknown;
+    fallbackUuidWhenUnnamed?: boolean;
+    useDefaultKoreanUnnamedTitle?: boolean;
+  }
+) {
+  storeImage(store.db, {
+    hash: processed.hash,
+    mime: processed.mime,
+    bytes: processed.bytes,
+    ...(processed.generationMeta ? { generationMeta: processed.generationMeta } : {}),
+  });
+  const content = readForEdit(store, 'content', contentId) as LibraryContent;
+  const expectedRevision = options.expectedRevision ?? content.revision;
+  if (content.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+  const model = structuredClone(editableResource('content', content)) as ContentEditModel;
+  const applied = applyProcessedImageToContentModel(store, contentId, model, processed, {
+    ...options,
+    defaultUnnamedTitle: options.useDefaultKoreanUnnamedTitle
+      ? options.setAsPortrait
+        ? `${content.title} 프로필`
+        : '생성 이미지'
+      : undefined,
+  });
+  const saved = saveResource(store, {
+    kind: 'content',
+    id: contentId,
+    expectedRevision,
+    model,
+  }).saved as LibraryContent;
+  if (applied.previousHash && applied.previousHash !== processed.hash) {
+    queueImageCleanup(store.db, [applied.previousHash]);
+    store.requestImageCleanup();
+  }
+  return {
+    contentId: content.id,
+    contentTitle: content.title,
+    revision: saved.revision,
+    imageId: applied.imageId,
+    title: applied.title,
+    allowedUse: applied.allowedUse,
+    isPortrait: contentPortraitImageId(saved) === applied.imageId,
+  };
+}
+
+function applyValidatedFontToWorkModel(
+  model: NativeWorkContentEditModel,
+  validated: ReturnType<typeof validatePackageMediaBytes>,
+  args: Record<string, unknown>,
+  inferredTitle?: string
+): { fontId: string; family: string } {
+  const fonts = [...(model.work.fonts ?? [])];
+  const usedIds = new Set(fonts.map((f) => f.id));
+  const explicitTitle =
+    typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined;
+  const { id: fontId } = normalizeAssetSlug(
+    args.assetId,
+    explicitTitle ?? (typeof args.family === 'string' ? args.family : undefined) ?? inferredTitle,
+    'font',
+    usedIds
+  );
+  const existingIdx = fonts.findIndex((f) => f.id === fontId);
+  if (existingIdx < 0 && fonts.length >= MAX_WORK_FONTS) {
+    throw new HelperToolError(
+      400,
+      'INVALID_ARGUMENTS',
+      `A Native Work can embed at most ${MAX_WORK_FONTS} fonts.`
+    );
+  }
+  const titleStr = (
+    explicitTitle ?? (existingIdx >= 0 ? fonts[existingIdx]!.title : (inferredTitle ?? fontId))
+  ).slice(0, 120);
+  const familyStr =
+    typeof args.family === 'string' && args.family.replace(/["\\]/gu, '').trim()
+      ? args.family.replace(/["\\]/gu, '').trim().slice(0, 80)
+      : existingIdx >= 0
+        ? fonts[existingIdx]!.family
+        : titleStr.replace(/["\\]/gu, '').trim() || fontId;
+  const nextFont: NativeWorkFont = {
+    id: fontId,
+    title: titleStr,
+    family: familyStr,
+    blobHash: validated.hash,
+    mime: validated.mime as PackageFontMime,
+    weight:
+      typeof args.weight === 'string' && args.weight.trim()
+        ? args.weight.trim()
+        : existingIdx >= 0
+          ? fonts[existingIdx]!.weight
+          : '100 900',
+    style:
+      args.fontStyle === 'normal' || args.fontStyle === 'italic'
+        ? args.fontStyle
+        : existingIdx >= 0
+          ? fonts[existingIdx]!.style
+          : 'normal',
+    display: 'swap',
+  };
+  if (existingIdx >= 0) fonts[existingIdx] = nextFont;
+  else fonts.push(nextFont);
+  model.work = { ...model.work, fonts };
+  return { fontId, family: familyStr };
+}
+
+function applyValidatedAudioToWorkModel(
+  model: NativeWorkContentEditModel,
+  validated: ReturnType<typeof validatePackageMediaBytes>,
+  args: Record<string, unknown>,
+  inferredTitle?: string
+): { trackId: string; trackKind: 'bgm' | 'sfx'; boundThemeId?: string } {
+  const tracks = [...(model.work.audio?.tracks ?? [])];
+  const usedIds = new Set(tracks.map((t) => t.id));
+  const trackKind: 'bgm' | 'sfx' = args.audioKind === 'sfx' ? 'sfx' : 'bgm';
+  const explicitTitle =
+    typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined;
+  const { id: trackId } = normalizeAssetSlug(
+    args.assetId,
+    explicitTitle ?? inferredTitle,
+    trackKind,
+    usedIds
+  );
+  const existingIdx = tracks.findIndex((t) => t.id === trackId);
+  if (existingIdx < 0 && tracks.length >= MAX_WORK_AUDIO_TRACKS) {
+    throw new HelperToolError(
+      400,
+      'INVALID_ARGUMENTS',
+      `A Native Work can embed at most ${MAX_WORK_AUDIO_TRACKS} audio tracks.`
+    );
+  }
+  const titleStr = (
+    explicitTitle ?? (existingIdx >= 0 ? tracks[existingIdx]!.title : (inferredTitle ?? trackId))
+  ).slice(0, 120);
+  const nextTrack: NativeWorkAudioTrack = {
+    id: trackId,
+    kind: trackKind,
+    title: titleStr,
+    blobHash: validated.hash,
+    mime: validated.mime as PackageAudioMime,
+    loop:
+      typeof args.loop === 'boolean'
+        ? args.loop
+        : existingIdx >= 0
+          ? tracks[existingIdx]!.loop
+          : trackKind === 'bgm',
+    volume:
+      typeof args.volume === 'number' && Number.isFinite(args.volume)
+        ? Math.max(0, Math.min(1, args.volume))
+        : existingIdx >= 0
+          ? tracks[existingIdx]!.volume
+          : 1,
+  };
+  if (existingIdx >= 0) tracks[existingIdx] = nextTrack;
+  else tracks.push(nextTrack);
+
+  const nextThemes: Record<string, NativeWorkAudioTheme> = {
+    ...(model.work.audio?.themes ?? {}),
+  };
+  let boundThemeId: string | undefined;
+  if (typeof args.themeId === 'string' && args.themeId.trim()) {
+    const { id: cleanThemeId } = normalizeAssetSlug(args.themeId, undefined, 'theme', new Set());
+    boundThemeId = cleanThemeId;
+    const existingTheme = nextThemes[cleanThemeId];
+    const mergedIds = existingTheme
+      ? Array.from(new Set([...existingTheme.trackIds, trackId]))
+      : [trackId];
+    nextThemes[cleanThemeId] = {
+      label:
+        typeof args.themeLabel === 'string' && args.themeLabel.trim()
+          ? args.themeLabel.trim().slice(0, 80)
+          : (existingTheme?.label ?? cleanThemeId),
+      trackIds: mergedIds,
+      crossfadeMs:
+        typeof args.crossfadeMs === 'number' && Number.isFinite(args.crossfadeMs)
+          ? Math.max(0, Math.min(10_000, Math.round(args.crossfadeMs)))
+          : (existingTheme?.crossfadeMs ?? 1200),
+    };
+  }
+
+  model.work = {
+    ...model.work,
+    audio: {
+      ...model.work.audio,
+      tracks,
+      ...(Object.keys(nextThemes).length > 0 ? { themes: nextThemes } : {}),
+    },
+  };
+  return { trackId, trackKind, boundThemeId };
 }
 
 export function commitHelperAssetUpload(store: Store, prepared: PreparedHelperAssetUpload) {
@@ -494,71 +1096,36 @@ export function commitHelperAssetUpload(store: Store, prepared: PreparedHelperAs
     }
 
     const outcome = store.transaction(() => {
-      const stored = storePreparedThemeAsset(store.db, prepared.preparedTheme);
-      if (!targetThemeId) {
+      const saved = savePreparedThemeAssetInTransaction(store, prepared.preparedTheme, {
+        themeId: targetThemeId,
+        expectedRevision: explicitRevision,
+        assetName: args.assetName ?? args.assetId,
+        title: args.title,
+        inferredTitle: prepared.inferredTitle,
+      });
+      if (!saved.attached) {
         return {
           assetKind: 'theme-asset' as const,
-          themeAssetKind: stored.kind,
-          hash: stored.hash,
-          mime: stored.mime,
-          byteLength: stored.byteLength,
-          url: `/api/theme-assets/${stored.hash}`,
-          cssUrl: `url("/api/theme-assets/${stored.hash}")`,
+          themeAssetKind: saved.stored.kind,
+          hash: saved.stored.hash,
+          mime: saved.stored.mime,
+          byteLength: saved.stored.byteLength,
+          url: `/api/theme-assets/${saved.stored.hash}`,
+          cssUrl: `url("/api/theme-assets/${saved.stored.hash}")`,
         };
-      }
-      const currentTheme = readTheme(store, targetThemeId);
-      const expectedRevision = explicitRevision ?? currentTheme.revision;
-      if (currentTheme.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
-      const model = structuredClone(editableResource('theme', currentTheme)) as {
-        title: string;
-        description: string;
-        assets?: ThemeAsset[];
-        [key: string]: unknown;
-      };
-      const existingAssets = [...(model.assets ?? [])];
-      const usedNames = new Set(existingAssets.map((a) => a.name));
-      const { id: assetName } = normalizeThemeAssetName(
-        args.assetName ?? args.assetId,
-        typeof args.title === 'string' ? args.title : undefined,
-        stored.kind === 'font' ? 'theme-font' : 'theme-bg',
-        usedNames
-      );
-      const nextEntry: ThemeAsset = {
-        name: assetName,
-        kind: stored.kind,
-        hash: stored.hash,
-      };
-      const existingIdx = existingAssets.findIndex((a) => a.name === assetName);
-      let previousHash: string | undefined;
-      if (existingIdx >= 0) {
-        previousHash = existingAssets[existingIdx]!.hash;
-        existingAssets[existingIdx] = nextEntry;
-      } else {
-        existingAssets.push(nextEntry);
-      }
-      model.assets = existingAssets;
-      const saved = saveResource(store, {
-        kind: 'theme',
-        id: targetThemeId,
-        expectedRevision,
-        model: model as unknown as ResourceModel,
-      }).saved;
-      if (previousHash && previousHash !== stored.hash) {
-        const removed = pruneThemeAssets(store.db, [previousHash]);
-        if (removed.length) store.scheduleBlobUnlink(removed);
       }
       return {
         assetKind: 'theme-asset' as const,
-        themeAssetKind: stored.kind,
-        hash: stored.hash,
-        mime: stored.mime,
-        byteLength: stored.byteLength,
-        url: `/api/theme-assets/${stored.hash}`,
-        cssUrl: `url("/api/theme-assets/${stored.hash}")`,
-        cssVar: `var(${themeAssetVariable(nextEntry)})`,
-        themeId: targetThemeId,
+        themeAssetKind: saved.stored.kind,
+        hash: saved.stored.hash,
+        mime: saved.stored.mime,
+        byteLength: saved.stored.byteLength,
+        url: `/api/theme-assets/${saved.stored.hash}`,
+        cssUrl: `url("/api/theme-assets/${saved.stored.hash}")`,
+        cssVar: `var(${themeAssetVariable(saved.entry)})`,
+        themeId: saved.themeId,
         revision: saved.revision,
-        assetName,
+        assetName: saved.assetName,
       };
     });
 
@@ -598,133 +1165,24 @@ export function commitHelperAssetUpload(store: Store, prepared: PreparedHelperAs
     }
 
     const savedResult = store.transaction(() => {
-      storeImage(store.db, {
-        hash: processed.hash,
-        mime: processed.mime,
-        bytes: processed.bytes,
-        ...(processed.generationMeta ? { generationMeta: processed.generationMeta } : {}),
+      const saved = saveProcessedImageToContentInTransaction(store, contentId, processed, {
+        expectedRevision: explicitRevision,
+        imageId: args.assetId ?? args.imageId,
+        title: args.title,
+        inferredTitle: prepared.inferredTitle,
+        description: args.description,
+        allowedUse: args.allowedUse,
+        setAsPortrait: args.setAsPortrait === true,
+        visualAsset: args.visualAsset,
       });
-      const content = readForEdit(store, 'content', contentId) as LibraryContent;
-      const expectedRevision = explicitRevision ?? content.revision;
-      if (content.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
-      const model = structuredClone(editableResource('content', content)) as ContentEditModel;
-      const images = [
-        ...(isNativeWorkContent(model)
-          ? model.work.images
-          : isNativePersonaContent(model)
-            ? model.persona.images
-            : isNativeModuleContent(model)
-              ? model.module.images
-              : (model.package.images ?? [])),
-      ];
-      const usedIds = new Set(images.map((img) => img.id));
-      const { id: targetId } = normalizeAssetSlug(
-        args.assetId ?? args.imageId,
-        typeof args.title === 'string' ? args.title : undefined,
-        args.setAsPortrait === true ? 'portrait' : 'image',
-        usedIds
-      );
-      const existingIdx = images.findIndex((img) => img.id === targetId);
-      let previousHash: string | undefined;
-      const allowedUse =
-        args.allowedUse === 'profile' || args.allowedUse === 'inline' || args.allowedUse === 'both'
-          ? args.allowedUse
-          : existingIdx >= 0
-            ? images[existingIdx]!.allowedUse
-            : args.setAsPortrait === true
-              ? 'profile'
-              : 'both';
-      const titleStr =
-        typeof args.title === 'string' && args.title.trim()
-          ? args.title.trim().slice(0, 200)
-          : existingIdx >= 0
-            ? images[existingIdx]!.title
-            : targetId;
-      const descStr =
-        typeof args.description === 'string'
-          ? args.description.slice(0, 2000)
-          : existingIdx >= 0
-            ? images[existingIdx]!.description
-            : '';
-
-      const nextImg: PackageImage = {
-        id: targetId,
-        title: titleStr,
-        description: descStr,
-        mime: processed.mime,
-        blobHash: processed.hash,
-        allowedUse,
-      };
-      if (existingIdx >= 0) {
-        previousHash = images[existingIdx]!.blobHash;
-        images[existingIdx] = nextImg;
-      } else {
-        images.push(nextImg);
-      }
-
-      if (isNativeWorkContent(model)) {
-        const nextVisuals =
-          args.visualAsset &&
-          typeof args.visualAsset === 'object' &&
-          !Array.isArray(args.visualAsset)
-            ? {
-                ...model.work.visuals,
-                assets: {
-                  ...model.work.visuals?.assets,
-                  [targetId]: resolveVisualAssetEntityRefs(
-                    store,
-                    contentId,
-                    args.visualAsset as Record<string, unknown>
-                  ),
-                },
-              }
-            : model.work.visuals;
-        model.work = {
-          ...model.work,
-          images,
-          ...(args.setAsPortrait === true ? { portraitImageId: targetId } : {}),
-          ...(nextVisuals ? { visuals: nextVisuals } : {}),
-        };
-      } else if (isNativePersonaContent(model)) {
-        model.persona = {
-          ...model.persona,
-          images,
-          ...(args.setAsPortrait === true ? { portraitImageId: targetId } : {}),
-        };
-      } else if (isNativeModuleContent(model)) {
-        model.module = {
-          ...model.module,
-          images,
-          ...(args.setAsPortrait === true ? { portraitImageId: targetId } : {}),
-        };
-      } else {
-        model.package = {
-          ...model.package,
-          images,
-          ...(args.setAsPortrait === true ? { portraitImageId: targetId } : {}),
-        };
-      }
-
-      const saved = saveResource(store, {
-        kind: 'content',
-        id: contentId,
-        expectedRevision,
-        model,
-      }).saved as LibraryContent;
-
-      if (previousHash && previousHash !== processed.hash) {
-        queueImageCleanup(store.db, [previousHash]);
-        store.requestImageCleanup();
-      }
-
       return {
         assetKind: 'work-image' as const,
-        contentId,
+        contentId: saved.contentId,
         revision: saved.revision,
-        imageId: targetId,
-        title: titleStr,
-        allowedUse,
-        isPortrait: contentPortraitImageId(saved) === targetId,
+        imageId: saved.imageId,
+        title: saved.title,
+        allowedUse: saved.allowedUse,
+        isPortrait: saved.isPortrait,
         hash: processed.hash,
         mime: processed.mime,
         byteLength: processed.bytes.byteLength,
@@ -774,61 +1232,7 @@ export function commitHelperAssetUpload(store: Store, prepared: PreparedHelperAs
       const model = structuredClone(
         editableResource('content', content)
       ) as NativeWorkContentEditModel;
-      const fonts = [...(model.work.fonts ?? [])];
-      const usedIds = new Set(fonts.map((f) => f.id));
-      const { id: fontId } = normalizeAssetSlug(
-        args.assetId,
-        typeof args.title === 'string'
-          ? args.title
-          : typeof args.family === 'string'
-            ? args.family
-            : undefined,
-        'font',
-        usedIds
-      );
-      const existingIdx = fonts.findIndex((f) => f.id === fontId);
-      if (existingIdx < 0 && fonts.length >= MAX_WORK_FONTS) {
-        throw new HelperToolError(
-          400,
-          'INVALID_ARGUMENTS',
-          `A Native Work can embed at most ${MAX_WORK_FONTS} fonts.`
-        );
-      }
-      const titleStr =
-        typeof args.title === 'string' && args.title.trim()
-          ? args.title.trim().slice(0, 120)
-          : existingIdx >= 0
-            ? fonts[existingIdx]!.title
-            : fontId;
-      const familyStr =
-        typeof args.family === 'string' && args.family.replace(/["\\]/gu, '').trim()
-          ? args.family.replace(/["\\]/gu, '').trim().slice(0, 80)
-          : existingIdx >= 0
-            ? fonts[existingIdx]!.family
-            : titleStr.replace(/["\\]/gu, '').trim() || fontId;
-      const nextFont: NativeWorkFont = {
-        id: fontId,
-        title: titleStr,
-        family: familyStr,
-        blobHash: validated.hash,
-        mime: validated.mime as PackageFontMime,
-        weight:
-          typeof args.weight === 'string' && args.weight.trim()
-            ? args.weight.trim()
-            : existingIdx >= 0
-              ? fonts[existingIdx]!.weight
-              : '100 900',
-        style:
-          args.fontStyle === 'normal' || args.fontStyle === 'italic'
-            ? args.fontStyle
-            : existingIdx >= 0
-              ? fonts[existingIdx]!.style
-              : 'normal',
-        display: 'swap',
-      };
-      if (existingIdx >= 0) fonts[existingIdx] = nextFont;
-      else fonts.push(nextFont);
-      model.work = { ...model.work, fonts };
+      const applied = applyValidatedFontToWorkModel(model, validated, args, prepared.inferredTitle);
       const saved = saveResource(store, {
         kind: 'content',
         id: contentId,
@@ -839,8 +1243,8 @@ export function commitHelperAssetUpload(store: Store, prepared: PreparedHelperAs
         assetKind: 'work-font' as const,
         contentId,
         revision: saved.revision,
-        fontId,
-        family: familyStr,
+        fontId: applied.fontId,
+        family: applied.family,
         hash: validated.hash,
         mime: validated.mime,
         byteLength: validated.bytes.byteLength,
@@ -887,83 +1291,7 @@ export function commitHelperAssetUpload(store: Store, prepared: PreparedHelperAs
     const model = structuredClone(
       editableResource('content', content)
     ) as NativeWorkContentEditModel;
-    const tracks = [...(model.work.audio?.tracks ?? [])];
-    const usedIds = new Set(tracks.map((t) => t.id));
-    const trackKind: 'bgm' | 'sfx' = args.audioKind === 'sfx' ? 'sfx' : 'bgm';
-    const { id: trackId } = normalizeAssetSlug(
-      args.assetId,
-      typeof args.title === 'string' ? args.title : undefined,
-      trackKind,
-      usedIds
-    );
-    const existingIdx = tracks.findIndex((t) => t.id === trackId);
-    if (existingIdx < 0 && tracks.length >= MAX_WORK_AUDIO_TRACKS) {
-      throw new HelperToolError(
-        400,
-        'INVALID_ARGUMENTS',
-        `A Native Work can embed at most ${MAX_WORK_AUDIO_TRACKS} audio tracks.`
-      );
-    }
-    const titleStr =
-      typeof args.title === 'string' && args.title.trim()
-        ? args.title.trim().slice(0, 120)
-        : existingIdx >= 0
-          ? tracks[existingIdx]!.title
-          : trackId;
-    const nextTrack: NativeWorkAudioTrack = {
-      id: trackId,
-      kind: trackKind,
-      title: titleStr,
-      blobHash: validated.hash,
-      mime: validated.mime as PackageAudioMime,
-      loop:
-        typeof args.loop === 'boolean'
-          ? args.loop
-          : existingIdx >= 0
-            ? tracks[existingIdx]!.loop
-            : trackKind === 'bgm',
-      volume:
-        typeof args.volume === 'number' && Number.isFinite(args.volume)
-          ? Math.max(0, Math.min(1, args.volume))
-          : existingIdx >= 0
-            ? tracks[existingIdx]!.volume
-            : 1,
-    };
-    if (existingIdx >= 0) tracks[existingIdx] = nextTrack;
-    else tracks.push(nextTrack);
-
-    const nextThemes: Record<string, NativeWorkAudioTheme> = {
-      ...(model.work.audio?.themes ?? {}),
-    };
-    let boundThemeId: string | undefined;
-    if (typeof args.themeId === 'string' && args.themeId.trim()) {
-      const { id: cleanThemeId } = normalizeAssetSlug(args.themeId, undefined, 'theme', new Set());
-      boundThemeId = cleanThemeId;
-      const existingTheme = nextThemes[cleanThemeId];
-      const mergedIds = existingTheme
-        ? Array.from(new Set([...existingTheme.trackIds, trackId]))
-        : [trackId];
-      nextThemes[cleanThemeId] = {
-        label:
-          typeof args.themeLabel === 'string' && args.themeLabel.trim()
-            ? args.themeLabel.trim().slice(0, 80)
-            : (existingTheme?.label ?? cleanThemeId),
-        trackIds: mergedIds,
-        crossfadeMs:
-          typeof args.crossfadeMs === 'number' && Number.isFinite(args.crossfadeMs)
-            ? Math.max(0, Math.min(10_000, Math.round(args.crossfadeMs)))
-            : (existingTheme?.crossfadeMs ?? 1200),
-      };
-    }
-
-    model.work = {
-      ...model.work,
-      audio: {
-        ...model.work.audio,
-        tracks,
-        ...(Object.keys(nextThemes).length > 0 ? { themes: nextThemes } : {}),
-      },
-    };
+    const applied = applyValidatedAudioToWorkModel(model, validated, args, prepared.inferredTitle);
     const saved = saveResource(store, {
       kind: 'content',
       id: contentId,
@@ -974,9 +1302,9 @@ export function commitHelperAssetUpload(store: Store, prepared: PreparedHelperAs
       assetKind: 'work-audio' as const,
       contentId,
       revision: saved.revision,
-      trackId,
-      audioKind: trackKind,
-      ...(boundThemeId ? { themeId: boundThemeId } : {}),
+      trackId: applied.trackId,
+      audioKind: applied.trackKind,
+      ...(applied.boundThemeId ? { themeId: applied.boundThemeId } : {}),
       hash: validated.hash,
       mime: validated.mime,
       byteLength: validated.bytes.byteLength,
@@ -986,6 +1314,363 @@ export function commitHelperAssetUpload(store: Store, prepared: PreparedHelperAs
 
   prepared.consumeStagedUpload?.();
   return savedAudio;
+}
+
+export type PreparedHelperAssetUploadBatch = {
+  items: PreparedHelperAssetUpload[];
+  hasThemeAsset: boolean;
+};
+
+export async function prepareHelperAssetUploadBatch(
+  store: Store,
+  args: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<PreparedHelperAssetUploadBatch> {
+  if (!Array.isArray(args.items) || args.items.length === 0 || args.items.length > 64) {
+    throw new HelperToolError(
+      400,
+      'INVALID_ARGUMENTS',
+      'asset_upload_batch requires items[] with 1 to 64 asset entries.'
+    );
+  }
+  const preparedItems: PreparedHelperAssetUpload[] = [];
+  for (const rawItem of args.items) {
+    if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+      throw new HelperToolError(
+        400,
+        'INVALID_ARGUMENTS',
+        'Each batch asset item must be an object.'
+      );
+    }
+    const item = rawItem as Record<string, unknown>;
+    const merged: Record<string, unknown> = {
+      ...(args.contentId !== undefined ? { contentId: args.contentId } : {}),
+      ...(args.id !== undefined ? { id: args.id } : {}),
+      ...(args.kind !== undefined ? { kind: args.kind } : {}),
+      ...(args.assetKind !== undefined ? { assetKind: args.assetKind } : {}),
+      ...(args.themeAssetKind !== undefined ? { themeAssetKind: args.themeAssetKind } : {}),
+      ...(args.expectedRevision !== undefined ? { expectedRevision: args.expectedRevision } : {}),
+      ...(args.allowedUse !== undefined ? { allowedUse: args.allowedUse } : {}),
+      ...(args.themeId !== undefined &&
+      item.assetKind !== 'work-image' &&
+      item.assetKind !== 'work-font'
+        ? { themeId: args.themeId }
+        : {}),
+      ...item,
+    };
+    preparedItems.push(await prepareHelperAssetUpload(store, merged, signal));
+  }
+  return {
+    items: preparedItems,
+    hasThemeAsset: preparedItems.some((item) => item.assetKind === 'theme-asset'),
+  };
+}
+
+export function commitHelperAssetUploadBatch(store: Store, batch: PreparedHelperAssetUploadBatch) {
+  const outcome = store.transaction(() => {
+    const contentDrafts = new Map<
+      string,
+      {
+        expectedRevision: number;
+        model: ContentEditModel;
+        previousImageHashes: string[];
+        saved?: LibraryContent;
+      }
+    >();
+    const themeDrafts = new Map<
+      string,
+      {
+        expectedRevision: number;
+        model: ThemeEditDraft;
+        previousAssetHashes: string[];
+        savedRevision?: number;
+      }
+    >();
+
+    const getContentDraft = (contentId: string, explicitRevision?: number) => {
+      let draft = contentDrafts.get(contentId);
+      if (!draft) {
+        const content = readForEdit(store, 'content', contentId) as LibraryContent;
+        const expectedRevision = explicitRevision ?? content.revision;
+        if (content.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+        draft = {
+          expectedRevision,
+          model: structuredClone(editableResource('content', content)) as ContentEditModel,
+          previousImageHashes: [],
+        };
+        contentDrafts.set(contentId, draft);
+      } else if (explicitRevision !== undefined && explicitRevision !== draft.expectedRevision) {
+        throw new AppError(409, 'REVISION_CONFLICT');
+      }
+      return draft;
+    };
+
+    const getThemeDraft = (themeId: string, explicitRevision?: number) => {
+      if (themeId.startsWith('builtin:')) {
+        throw new HelperToolError(400, 'THEME_BUILTIN_READONLY', 'Save a copy under a new ID.');
+      }
+      let draft = themeDrafts.get(themeId);
+      if (!draft) {
+        const currentTheme = readTheme(store, themeId);
+        const expectedRevision = explicitRevision ?? currentTheme.revision;
+        if (currentTheme.revision !== expectedRevision)
+          throw new AppError(409, 'REVISION_CONFLICT');
+        draft = {
+          expectedRevision,
+          model: structuredClone(editableResource('theme', currentTheme)) as ThemeEditDraft,
+          previousAssetHashes: [],
+        };
+        themeDrafts.set(themeId, draft);
+      } else if (explicitRevision !== undefined && explicitRevision !== draft.expectedRevision) {
+        throw new AppError(409, 'REVISION_CONFLICT');
+      }
+      return draft;
+    };
+
+    const finalizers: (() => Record<string, unknown>)[] = [];
+
+    for (const prepared of batch.items) {
+      const { args, explicitRevision } = prepared;
+      if (prepared.assetKind === 'theme-asset') {
+        const targetThemeId =
+          args.themeId !== undefined
+            ? text(args.themeId, 'theme ID', 100)
+            : args.kind === 'theme' && args.id !== undefined
+              ? text(args.id, 'theme ID', 100)
+              : undefined;
+        const stored = storePreparedThemeAsset(store.db, prepared.preparedTheme);
+        if (!targetThemeId) {
+          finalizers.push(() => ({
+            assetKind: 'theme-asset' as const,
+            themeAssetKind: stored.kind,
+            hash: stored.hash,
+            mime: stored.mime,
+            byteLength: stored.byteLength,
+            url: `/api/theme-assets/${stored.hash}`,
+            cssUrl: `url("/api/theme-assets/${stored.hash}")`,
+          }));
+        } else {
+          const draft = getThemeDraft(targetThemeId, explicitRevision);
+          const applied = applyPreparedThemeAssetToModel(draft.model, stored, {
+            assetName: args.assetName ?? args.assetId,
+            title: args.title,
+            inferredTitle: prepared.inferredTitle,
+          });
+          if (applied.previousHash && applied.previousHash !== stored.hash) {
+            draft.previousAssetHashes.push(applied.previousHash);
+          }
+          finalizers.push(() => ({
+            assetKind: 'theme-asset' as const,
+            themeAssetKind: stored.kind,
+            hash: stored.hash,
+            mime: stored.mime,
+            byteLength: stored.byteLength,
+            url: `/api/theme-assets/${stored.hash}`,
+            cssUrl: `url("/api/theme-assets/${stored.hash}")`,
+            cssVar: `var(${themeAssetVariable(applied.entry)})`,
+            themeId: targetThemeId,
+            revision: draft.savedRevision!,
+            assetName: applied.assetName,
+          }));
+        }
+        continue;
+      }
+
+      const contentId =
+        args.contentId !== undefined
+          ? text(args.contentId, 'content ID', 100)
+          : args.id !== undefined
+            ? text(args.id, 'content ID', 100)
+            : undefined;
+
+      if (prepared.assetKind === 'work-image') {
+        const processed = prepared.processedImage;
+        storeImage(store.db, {
+          hash: processed.hash,
+          mime: processed.mime,
+          bytes: processed.bytes,
+          ...(processed.generationMeta ? { generationMeta: processed.generationMeta } : {}),
+        });
+        if (!contentId) {
+          queueImageCleanup(store.db, [processed.hash]);
+          finalizers.push(() => ({
+            assetKind: 'work-image' as const,
+            hash: processed.hash,
+            mime: processed.mime,
+            byteLength: processed.bytes.byteLength,
+            width: processed.width,
+            height: processed.height,
+            url: `/api/package-image-blobs/${processed.hash}`,
+          }));
+        } else {
+          const draft = getContentDraft(contentId, explicitRevision);
+          const applied = applyProcessedImageToContentModel(
+            store,
+            contentId,
+            draft.model,
+            processed,
+            {
+              imageId: args.assetId ?? args.imageId,
+              title: args.title,
+              inferredTitle: prepared.inferredTitle,
+              description: args.description,
+              allowedUse: args.allowedUse,
+              setAsPortrait: args.setAsPortrait === true,
+              visualAsset: args.visualAsset,
+            }
+          );
+          if (applied.previousHash && applied.previousHash !== processed.hash) {
+            draft.previousImageHashes.push(applied.previousHash);
+          }
+          finalizers.push(() => ({
+            assetKind: 'work-image' as const,
+            contentId,
+            revision: draft.saved!.revision,
+            imageId: applied.imageId,
+            title: applied.title,
+            allowedUse: applied.allowedUse,
+            isPortrait: contentPortraitImageId(draft.saved!) === applied.imageId,
+            hash: processed.hash,
+            mime: processed.mime,
+            byteLength: processed.bytes.byteLength,
+            width: processed.width,
+            height: processed.height,
+            url: `/api/package-image-blobs/${processed.hash}`,
+          }));
+        }
+        continue;
+      }
+
+      if (prepared.assetKind === 'work-font') {
+        const validated = prepared.validatedFont;
+        storeMediaBlob(store.db, validated);
+        if (!contentId) {
+          finalizers.push(() => ({
+            assetKind: 'work-font' as const,
+            hash: validated.hash,
+            mime: validated.mime,
+            byteLength: validated.bytes.byteLength,
+            url: `/api/package-media-blobs/${validated.hash}`,
+          }));
+        } else {
+          const draft = getContentDraft(contentId, explicitRevision);
+          if (!isNativeWorkContent(draft.model)) {
+            throw new HelperToolError(
+              400,
+              'INVALID_ARGUMENTS',
+              'work-font assets can only be attached to Native Works (native-work-v1).'
+            );
+          }
+          const applied = applyValidatedFontToWorkModel(
+            draft.model,
+            validated,
+            args,
+            prepared.inferredTitle
+          );
+          finalizers.push(() => ({
+            assetKind: 'work-font' as const,
+            contentId,
+            revision: draft.saved!.revision,
+            fontId: applied.fontId,
+            family: applied.family,
+            hash: validated.hash,
+            mime: validated.mime,
+            byteLength: validated.bytes.byteLength,
+            url: `/api/package-media-blobs/${validated.hash}`,
+          }));
+        }
+        continue;
+      }
+
+      const validated = prepared.validatedAudio;
+      storeMediaBlob(store.db, validated);
+      if (!contentId) {
+        finalizers.push(() => ({
+          assetKind: 'work-audio' as const,
+          hash: validated.hash,
+          mime: validated.mime,
+          byteLength: validated.bytes.byteLength,
+          url: `/api/package-media-blobs/${validated.hash}`,
+        }));
+      } else {
+        const draft = getContentDraft(contentId, explicitRevision);
+        if (!isNativeWorkContent(draft.model)) {
+          throw new HelperToolError(
+            400,
+            'INVALID_ARGUMENTS',
+            'work-audio assets can only be attached to Native Works (native-work-v1).'
+          );
+        }
+        const applied = applyValidatedAudioToWorkModel(
+          draft.model,
+          validated,
+          args,
+          prepared.inferredTitle
+        );
+        finalizers.push(() => ({
+          assetKind: 'work-audio' as const,
+          contentId,
+          revision: draft.saved!.revision,
+          trackId: applied.trackId,
+          audioKind: applied.trackKind,
+          ...(applied.boundThemeId ? { themeId: applied.boundThemeId } : {}),
+          hash: validated.hash,
+          mime: validated.mime,
+          byteLength: validated.bytes.byteLength,
+          url: `/api/package-media-blobs/${validated.hash}`,
+        }));
+      }
+    }
+
+    for (const [themeId, draft] of themeDrafts) {
+      const saved = saveResource(store, {
+        kind: 'theme',
+        id: themeId,
+        expectedRevision: draft.expectedRevision,
+        model: draft.model as unknown as ResourceModel,
+      }).saved;
+      draft.savedRevision = saved.revision;
+      if (draft.previousAssetHashes.length > 0) {
+        const removed = pruneThemeAssets(store.db, draft.previousAssetHashes);
+        if (removed.length) store.scheduleBlobUnlink(removed);
+      }
+    }
+
+    let requestCleanup = false;
+    for (const [contentId, draft] of contentDrafts) {
+      const saved = saveResource(store, {
+        kind: 'content',
+        id: contentId,
+        expectedRevision: draft.expectedRevision,
+        model: draft.model,
+      }).saved as LibraryContent;
+      draft.saved = saved;
+      if (draft.previousImageHashes.length > 0) {
+        queueImageCleanup(store.db, draft.previousImageHashes);
+        requestCleanup = true;
+      }
+    }
+    if (requestCleanup) store.requestImageCleanup();
+
+    const items = finalizers.map((fn) => fn());
+    const singleContentEntry = contentDrafts.size === 1 ? [...contentDrafts.entries()][0] : null;
+    const singleThemeEntry = themeDrafts.size === 1 ? [...themeDrafts.entries()][0] : null;
+    return {
+      count: items.length,
+      ...(singleContentEntry
+        ? { contentId: singleContentEntry[0], revision: singleContentEntry[1].saved!.revision }
+        : {}),
+      ...(singleThemeEntry
+        ? { themeId: singleThemeEntry[0], revision: singleThemeEntry[1].savedRevision! }
+        : {}),
+      items,
+    };
+  });
+
+  for (const item of batch.items) {
+    item.consumeStagedUpload?.();
+  }
+  return outcome;
 }
 
 function renameEntityProjectionImageInTransaction(

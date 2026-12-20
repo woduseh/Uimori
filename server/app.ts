@@ -34,7 +34,7 @@ import { failureLabel } from '../core/failure-label.js';
 import { reportUnexpectedFailure } from './unexpected-failure.js';
 import { acpRoutes } from './acp/acp-routes.js';
 import { AcpRuntime, type AcpRuntimeOptions } from './acp/acp-runtime.js';
-import { internalMcpRoutes } from './acp/internal-mcp.js';
+import { createAcpToolServices, internalMcpRoutes } from './acp/internal-mcp.js';
 import { AgentCliUpdateService } from './agent-cli-updater.js';
 import { fontRoutes } from './library/fonts.js';
 import { cancelHelperTask } from './helper/helper-task-tools.js';
@@ -484,8 +484,27 @@ export async function createApp(options: AppOptions): Promise<App> {
       chatChanged: publish,
       chatDeleted,
       sceneChanged: (sourceId) => {
-        runtime.abortStaleSceneJobs(sourceId);
+        runtime.onSceneUpdated(sourceId);
       },
+      chatCreated: (chatId, autoTitle) => {
+        if (autoTitle) titles.enroll(chatId);
+        publish(chatId);
+      },
+      testMode: options.testMode === true,
+      services: createAcpToolServices({
+        store,
+        queue: runtime,
+        token: '',
+        testMode: options.testMode === true,
+        connectionTests,
+        titles,
+        publish,
+        onChatDeleted: chatDeleted,
+        requireModel,
+        requireRequestModel,
+        requireJobModel,
+        getTurnContext: () => ({}),
+      }),
       cancelTask: (args) => {
         const afterCommit: (() => void)[] = [];
         const result = store.transaction(() =>

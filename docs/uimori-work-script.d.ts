@@ -161,7 +161,10 @@ export interface MutableWorkStateHelpers {
     key: string,
     selector: number | { matchKey: string; matchValue: JsonValue }
   ): void;
-  setControl(fieldId: string, value: boolean | string | string[] | { customText: string }): void;
+  setControl(
+    fieldId: string,
+    value: boolean | number | string | string[] | { customText: string }
+  ): void;
   toggleControl(fieldId: string): void;
   setOutfit(entityRef: string, outfitIdOrName: string | null): void;
   setBgm(trackOrThemeId: string | null): void;
@@ -201,7 +204,7 @@ export interface ActionContext extends CommonWorkScriptContext, MutableWorkState
 
 export interface ActionResult {
   state?: Record<string, JsonValue | undefined>;
-  controls?: Record<string, boolean | string | string[] | { customText: string }>;
+  controls?: Record<string, boolean | number | string | string[] | { customText: string }>;
   bgm?: string | null;
   sfx?: string | string[];
   notice?: string;
@@ -231,7 +234,7 @@ export interface TurnCommittedContext extends CommonWorkScriptContext, MutableWo
 
 export interface TurnCommittedResult {
   state?: Record<string, JsonValue | undefined>;
-  controls?: Record<string, boolean | string | string[] | { customText: string }>;
+  controls?: Record<string, boolean | number | string | string[] | { customText: string }>;
   bgm?: string | null;
   sfx?: string | string[];
   notice?: string;
@@ -242,6 +245,13 @@ export interface RenderViewContext extends CommonWorkScriptContext {
   readonly placement: 'block' | 'inline' | 'stage';
   readonly props: Readonly<Record<string, string>>;
   readonly slots: Readonly<Record<string, string>>;
+  /** Prose text of the scene hosting this view (empty string when rendered outside a scene). */
+  readonly sceneText: string;
+  /** Up to 3 most recent scenes on the active branch ending at the current scene. */
+  readonly recentScenes: readonly {
+    readonly sourceId: string;
+    readonly text: string;
+  }[];
 }
 
 export type RenderViewResult = string | { html: string; css?: string } | null | undefined;

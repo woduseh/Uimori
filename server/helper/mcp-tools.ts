@@ -23,6 +23,7 @@ import {
   findAgentToolSpec,
   isAgentToolReadOnly,
   MCP_DELETE_SETTING,
+  MCP_PAID_SETTING,
   MCP_SETTINGS_MENU,
 } from './agent-tools.js';
 import { tokenFit } from './helper-read-fit.js';
@@ -31,7 +32,7 @@ import { cancelHelperTask } from './helper-task-tools.js';
 import { helperToolError } from './helper-tool-error.js';
 import { recordMcpAudit } from './mcp-audit.js';
 
-export { MCP_DELETE_SETTING, MCP_SETTINGS_MENU, findAgentToolSpec };
+export { MCP_DELETE_SETTING, MCP_PAID_SETTING, MCP_SETTINGS_MENU, findAgentToolSpec };
 
 export type McpEffects = {
   chatChanged: (chatId: string) => void;
@@ -40,12 +41,12 @@ export type McpEffects = {
   chatCreated?: (chatId: string, autoTitle: boolean) => void;
   abortRun?: (id: string, reason?: string) => void;
   cancelTask?: (args: Record<string, unknown>) => unknown;
+  services?: AcpToolServices;
+  testMode?: boolean;
 };
 
 export type AcpMcpEffects = McpEffects & {
-  services?: AcpToolServices;
   getTurnContext?: () => AcpTurnContext;
-  testMode?: boolean;
 };
 
 export type McpPorts = { store: Store; signal: AbortSignal } & McpEffects;
@@ -58,16 +59,6 @@ const mcpReadFit = tokenFit(MCP_READ_TOKEN_BUDGET);
 assertAgentToolSafety(AGENT_TOOL_SPECS);
 
 const MCP_ONLY_PRUNED_PARAMS: Record<string, readonly string[]> = {
-  task_control: [
-    'request',
-    'expectedHeadRevision',
-    'expectedSettingsRevision',
-    'turnDirection',
-    'readScope',
-    'sourceId',
-    'retranslate',
-  ],
-  illustration_manage: ['moments', 'changeRequest'],
   settings_manage: ['locations', 'url'],
 };
 
@@ -289,11 +280,23 @@ export async function executeMcpTool(name: string, rawInput: unknown, ports: Mcp
     signal: ports.signal,
     readFit: mcpReadFit,
     schedulePlacement: false,
+    testMode: ports.testMode === true,
+    services: ports.services,
     cancelTask: ports.cancelTask ?? createDefaultCancelTask(ports),
     effects: {
       chatChanged: ports.chatChanged,
       chatDeleted: ports.chatDeleted,
       sceneChanged: ports.sceneChanged,
+      chatCreated: ports.chatCreated,
+      storyStarted: ports.services?.story?.started,
+      illustrationsUpdated: ports.services?.illustrationsUpdated,
+      emitEvent: (kind) => {
+        if (kind === 'settings.updated') ports.store.invalidated('settings');
+        else if (kind === 'theme.updated') ports.store.invalidated('themes');
+        else if (kind === 'font.updated') ports.store.invalidated('fonts');
+        else if (kind === 'illustration-preset.updated')
+          ports.store.invalidated('illustration-presets');
+      },
     },
     requireChatId: (args) => {
       if (args.chatId === undefined)

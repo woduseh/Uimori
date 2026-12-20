@@ -185,6 +185,20 @@ function coerceControlPatch(
           field.maxSelected !== undefined ? matchedIds.slice(0, field.maxSelected) : matchedIds;
         touched = true;
       }
+    } else if (field.type === 'number') {
+      const parsed =
+        typeof rawVal === 'number'
+          ? rawVal
+          : typeof rawVal === 'string' && rawVal.trim() !== ''
+            ? Number(rawVal.trim())
+            : Number.NaN;
+      if (Number.isFinite(parsed)) {
+        let clamped = parsed;
+        if (field.min !== undefined && clamped < field.min) clamped = field.min;
+        if (field.max !== undefined && clamped > field.max) clamped = field.max;
+        candidate[field.id] = clamped;
+        touched = true;
+      }
     } else if (field.type === 'text') {
       const str = String(rawVal);
       candidate[field.id] = field.maxLength ? str.slice(0, field.maxLength) : str;

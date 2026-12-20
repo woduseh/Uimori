@@ -190,9 +190,12 @@ test('MCP tools/list prunes mcp-blocked actions, emits annotations, and enforces
   expect(chatTool.inputSchema.properties?.action?.enum).not.toContain('send');
   expect(chatTool.inputSchema.properties?.action?.enum).not.toContain('regenerate');
 
+  const settingsTool = tools.find((item) => item.name === 'settings_manage')!;
+  expect(settingsTool.inputSchema.properties?.action?.enum).not.toContain('vertex_compare');
+
   const illusTool = tools.find((item) => item.name === 'illustration_manage')!;
-  expect(illusTool.inputSchema.properties?.action?.enum).not.toContain('generate');
-  expect(illusTool.inputSchema.properties?.action?.enum).not.toContain('cut_redraw');
+  expect(illusTool.inputSchema.properties?.action?.enum).toContain('generate');
+  expect(illusTool.inputSchema.properties?.action?.enum).toContain('cut_redraw');
 
   // Client JSON-RPC response returns 202 Accepted
   const clientReply = await target.inject({

@@ -1223,7 +1223,7 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
         result: { isError: boolean; content: { text: string }[] };
       };
       expect(extBody.result.isError).toBe(true);
-      expect(extBody.result.content[0]?.text).toContain('MCP_OPERATION_UNAVAILABLE');
+      expect(extBody.result.content[0]?.text).toContain('MCP_PAID_GENERATION_DISABLED');
 
       // Create ACP session and exercise native HTTP MCP round-trip.
       const createRes = await ctx.app.inject({

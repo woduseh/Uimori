@@ -1,6 +1,6 @@
 import type { ProviderTool } from '../../core/transport.js';
 import { HelperToolError } from '../app-errors.js';
-import { mcpDeleteAllowed } from './agent-permissions.js';
+import { mcpDeleteAllowed, mcpPaidGenerationAllowed } from './agent-permissions.js';
 import {
   evalFlag,
   parseToolArgs,
@@ -30,6 +30,7 @@ export type { AgentToolSpec, JsonSchema } from './agent-action-types.js';
 export { parseToolArgs, zodToToolSchema } from './agent-action-types.js';
 
 export const MCP_DELETE_SETTING = 'Allow deletion over MCP without confirmation';
+export const MCP_PAID_SETTING = 'Allow paid generation over MCP';
 export const MCP_SETTINGS_MENU = 'Agents and subscriptions';
 
 export const AGENT_TOOL_REGISTRY: readonly AnyAgentToolDef[] = [
@@ -73,6 +74,7 @@ function deriveToolSpec(tool: AnyAgentToolDef): AgentToolSpec {
       mcpExposed: tool.mcpExposed,
       readOnly: effects.readOnly,
       ...(effects.deletes ? { deletes: effects.deletes } : {}),
+      ...(effects.paid ? { paid: true } : {}),
       ...(effects.chatScoped !== undefined ? { chatScoped: effects.chatScoped } : {}),
       ...(effects.returnsImage !== undefined
         ? {
@@ -168,6 +170,13 @@ export function isAgentToolDelete(spec: AgentToolSpec, args: Record<string, unkn
   return false;
 }
 
+export function isAgentToolPaid(spec: AgentToolSpec, args: Record<string, unknown>): boolean {
+  if (spec.paid === true) return true;
+  if (Array.isArray(spec.paidActions))
+    return typeof args.action === 'string' && spec.paidActions.includes(args.action);
+  return false;
+}
+
 export function isAgentToolReadOnly(spec: AgentToolSpec, args: Record<string, unknown>): boolean {
   return typeof spec.readOnly === 'function' ? spec.readOnly(args) : spec.readOnly;
 }
@@ -239,12 +248,21 @@ export async function executeAgentTool(
         `${tool.name}${action ? ` ${action}` : ''} deletes, and the owner has not allowed deletion over MCP. Nothing was changed. The owner can turn on "${MCP_DELETE_SETTING}" under Settings, ${MCP_SETTINGS_MENU} in the app, or delete it there.`
       );
     }
+    if (evalFlag(effects.paid, validated) && !mcpPaidGenerationAllowed(ctx.store)) {
+      throw new HelperToolError(
+        403,
+        'MCP_PAID_GENERATION_DISABLED',
+        `${tool.name}${action ? ` ${action}` : ''} runs paid model or illustration generation, and the owner has not allowed paid generation over MCP. Nothing was started. The owner can turn on "${MCP_PAID_SETTING}" under Settings, ${MCP_SETTINGS_MENU} in the app, or run it there.`
+      );
+    }
   }
 
   return await handler(validated, ctx, rawRecord);
 }
 
 const DELETE_PATTERN = /delete|remove/iu;
+const PAID_ACTION_PATTERN =
+  /^(?:scene_request|scene_translate|cut_redraw|cut_revise|vertex_compare)$/iu;
 
 export function assertAgentToolSafety(specs: readonly AgentToolSpec[] = AGENT_TOOL_SPECS) {
   for (const spec of specs) {
@@ -254,8 +272,11 @@ export function assertAgentToolSafety(specs: readonly AgentToolSpec[] = AGENT_TO
       for (const action of spec.actions) {
         if (blocked.has(action)) continue;
         const trait = agentToolConfirmTrait(spec.name, { action });
-        if (trait === 'paid' || spec.paidActions?.includes(action))
-          throw new Error(`MCP paid action must be blocked: ${spec.name}.${action}`);
+        if (
+          (trait === 'paid' || PAID_ACTION_PATTERN.test(action)) &&
+          !isAgentToolPaid(spec, { action })
+        )
+          throw new Error(`MCP paid action must be guarded under paid: ${spec.name}.${action}`);
         if (
           (trait === 'delete' || DELETE_PATTERN.test(action)) &&
           !isAgentToolDelete(spec, { action })
@@ -291,7 +312,8 @@ export function assertAgentToolSafety(specs: readonly AgentToolSpec[] = AGENT_TO
       }
     } else {
       const trait = agentToolConfirmTrait(spec.name);
-      if (trait === 'paid') throw new Error(`MCP paid tool must not be exposed: ${spec.name}`);
+      if (trait === 'paid' && !isAgentToolPaid(spec, {}))
+        throw new Error(`MCP paid tool must be guarded under paid: ${spec.name}`);
       if ((trait === 'delete' || DELETE_PATTERN.test(spec.name)) && !isAgentToolDelete(spec, {}))
         throw new Error(`MCP delete tool must be guarded under deletes: ${spec.name}`);
     }
@@ -324,8 +346,8 @@ export function assertRegistryIntegrity(
       if (tool.effects.readOnly === true && tool.effects.receipt === true)
         throw new Error(`Read-only tool cannot declare receipt: ${tool.name}`);
       assertConfirmationGates(tool.effects, tool.name);
-      if (tool.mcpExposed && (tool.effects.paid || tool.effects.confirm === 'paid'))
-        throw new Error(`MCP paid tool must not be exposed: ${tool.name}`);
+      if (tool.mcpExposed && tool.effects.confirm === 'paid' && !tool.effects.paid)
+        throw new Error(`MCP paid tool must be guarded under paid: ${tool.name}`);
       continue;
     }
     const actionProp = schema.properties?.action as { enum?: unknown[] } | undefined;
@@ -345,8 +367,8 @@ export function assertRegistryIntegrity(
         throw new Error(`Read-only action cannot declare receipt: ${tool.name}.${action}`);
       assertConfirmationGates(effects, `${tool.name}.${action}`);
       if (tool.mcpExposed && effects.mcp !== false) {
-        if (effects.paid || effects.confirm === 'paid')
-          throw new Error(`MCP paid action must be blocked: ${tool.name}.${action}`);
+        if ((PAID_ACTION_PATTERN.test(action) || effects.confirm === 'paid') && !effects.paid)
+          throw new Error(`MCP paid action must be guarded under paid: ${tool.name}.${action}`);
         if ((DELETE_PATTERN.test(action) || effects.confirm === 'delete') && !effects.deletes)
           throw new Error(
             `MCP delete action must be guarded under deletes: ${tool.name}.${action}`

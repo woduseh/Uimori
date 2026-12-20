@@ -13,16 +13,8 @@ import { basename, extname, isAbsolute, join, relative, resolve } from 'node:pat
 import type { AcpGeneratedImage } from '../../core/acp.js';
 import type { IllustrationJobInput, IllustrationReferenceRole } from '../../core/illustration.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../core/illustration-presets.js';
-import {
-  contentImages,
-  contentPortraitImageId,
-  isNativeModuleContent,
-  isNativePersonaContent,
-  isNativeWorkContent,
-  type LibraryContent,
-} from '../../core/content-model.js';
+import { contentImages } from '../../core/content-model.js';
 import type { PackageImage } from '../../core/package-images.js';
-import { editableResource, type ContentEditModel } from '../../core/resource-editing.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { queueImageCleanup } from '../db/unused-data.js';
 import {
@@ -43,12 +35,10 @@ import {
 import { MAX_IMAGE_INPUT_BYTES, processImage } from '../illustration/image-processing.js';
 import { readImage, storeImage } from '../illustration/image-storage.js';
 import { LibraryOrganizationStore } from '../library/library-organization.js';
-import { saveResource } from '../library/resource-service.js';
-import { pruneThemeAssets, storePreparedThemeAsset } from '../library/theme-assets.js';
-import { readTheme } from '../library/themes.js';
-import type { ThemeAsset } from '../../core/themes.js';
-import type { ResourceModel } from '../../core/resource-editing.js';
-import { normalizeAssetSlug, normalizeThemeAssetName } from '../helper/helper-asset-tools.js';
+import {
+  savePreparedThemeAssetInTransaction,
+  saveProcessedImageToContentInTransaction,
+} from '../helper/helper-asset-tools.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import type { AcpPaths } from './acp-environment.js';
@@ -400,111 +390,25 @@ export async function saveAcpImageToUimori(
 
   if (input.targetKind === 'package-image') {
     const result = store.transaction(() => {
-      storeImage(store.db, {
-        hash: processed.hash,
-        mime: processed.mime,
-        bytes: processed.bytes,
-        ...(processed.generationMeta ? { generationMeta: processed.generationMeta } : {}),
+      const saved = saveProcessedImageToContentInTransaction(store, input.contentId, processed, {
+        expectedRevision: input.expectedRevision,
+        imageId: input.imageId,
+        title: input.title,
+        description: input.description,
+        allowedUse: input.allowedUse,
+        setAsPortrait: input.setAsPortrait === true,
+        fallbackUuidWhenUnnamed: true,
+        useDefaultKoreanUnnamedTitle: true,
       });
-      const content = store.product.stored('content', input.contentId);
-      const effectiveRevision = input.expectedRevision ?? content.revision;
-      if (content.revision !== effectiveRevision) {
-        throw new AppError(409, 'REVISION_CONFLICT');
-      }
-      const model = structuredClone(editableResource('content', content)) as ContentEditModel;
-      const images = [
-        ...(isNativeWorkContent(model)
-          ? model.work.images
-          : isNativePersonaContent(model)
-            ? model.persona.images
-            : isNativeModuleContent(model)
-              ? model.module.images
-              : (model.package.images ?? [])),
-      ];
-      let targetImageId: string;
-      let previousHash: string | undefined;
-
-      const existingIdx = input.imageId
-        ? images.findIndex((item) => item.id === input.imageId)
-        : -1;
-      if (existingIdx >= 0) {
-        const current = images[existingIdx]!;
-        previousHash = current.blobHash;
-        targetImageId = current.id;
-        images[existingIdx] = {
-          ...current,
-          mime: processed.mime,
-          blobHash: processed.hash,
-          ...(input.title !== undefined ? { title: input.title.trim() || current.title } : {}),
-          ...(input.description !== undefined ? { description: input.description } : {}),
-          ...(input.allowedUse !== undefined ? { allowedUse: input.allowedUse } : {}),
-        };
-      } else {
-        const usedIds = new Set(images.map((item) => item.id));
-        targetImageId = input.imageId
-          ? normalizeAssetSlug(input.imageId, input.title, 'image', usedIds).id
-          : input.title
-            ? normalizeAssetSlug(undefined, input.title, 'image', usedIds).id
-            : randomUUID();
-        const defaultTitle =
-          input.title?.trim() || (input.setAsPortrait ? `${content.title} 프로필` : '생성 이미지');
-        images.push({
-          id: targetImageId,
-          title: defaultTitle.slice(0, 200),
-          description: (input.description ?? '').slice(0, 2000),
-          mime: processed.mime,
-          blobHash: processed.hash,
-          allowedUse: input.allowedUse ?? (input.setAsPortrait ? 'profile' : 'both'),
-        });
-      }
-
-      if (isNativeWorkContent(model)) {
-        model.work = {
-          ...model.work,
-          images,
-          ...(input.setAsPortrait ? { portraitImageId: targetImageId } : {}),
-        };
-      } else if (isNativePersonaContent(model)) {
-        model.persona = {
-          ...model.persona,
-          images,
-          ...(input.setAsPortrait ? { portraitImageId: targetImageId } : {}),
-        };
-      } else if (isNativeModuleContent(model)) {
-        model.module = {
-          ...model.module,
-          images,
-          ...(input.setAsPortrait ? { portraitImageId: targetImageId } : {}),
-        };
-      } else {
-        model.package = {
-          ...model.package,
-          images,
-          ...(input.setAsPortrait ? { portraitImageId: targetImageId } : {}),
-        };
-      }
-
-      const saved = saveResource(store, {
-        kind: 'content',
-        id: content.id,
-        expectedRevision: effectiveRevision,
-        model,
-      }).saved;
-
-      if (previousHash && previousHash !== processed.hash) {
-        queueImageCleanup(store.db, [previousHash]);
-      }
-
-      const isPortrait = contentPortraitImageId(saved as LibraryContent) === targetImageId;
       return {
         targetKind: 'package-image' as const,
-        contentId: content.id,
-        contentTitle: content.title,
+        contentId: saved.contentId,
+        contentTitle: saved.contentTitle,
         revision: saved.revision,
-        imageId: targetImageId,
+        imageId: saved.imageId,
         hash: processed.hash,
         url: `/api/package-image-blobs/${processed.hash}`,
-        isPortrait,
+        isPortrait: saved.isPortrait,
         width: processed.width,
         height: processed.height,
       };
@@ -898,77 +802,44 @@ export async function saveAcpImageToUimori(
       throw new HelperToolError(400, 'THEME_BUILTIN_READONLY', 'Save a copy under a new ID.');
     }
     const result = store.transaction(() => {
-      const stored = storePreparedThemeAsset(store.db, {
-        kind: 'image',
-        mime: processed.mime,
-        bytes: processed.bytes,
-        hash: processed.hash,
-      });
-      if (!input.themeId) {
+      const saved = savePreparedThemeAssetInTransaction(
+        store,
+        {
+          kind: 'image',
+          mime: processed.mime,
+          bytes: processed.bytes,
+          hash: processed.hash,
+        },
+        {
+          themeId: input.themeId,
+          expectedRevision: input.expectedRevision,
+          assetName: input.assetName,
+          title: input.title,
+        }
+      );
+      if (!saved.attached) {
         return {
           targetKind: 'theme-asset' as const,
-          hash: stored.hash,
-          mime: stored.mime,
-          byteLength: stored.byteLength,
-          url: `/api/theme-assets/${stored.hash}`,
-          cssUrl: `url("/api/theme-assets/${stored.hash}")`,
+          hash: saved.stored.hash,
+          mime: saved.stored.mime,
+          byteLength: saved.stored.byteLength,
+          url: `/api/theme-assets/${saved.stored.hash}`,
+          cssUrl: `url("/api/theme-assets/${saved.stored.hash}")`,
           width: processed.width,
           height: processed.height,
         };
       }
-      const currentTheme = readTheme(store, input.themeId);
-      const effectiveRevision = input.expectedRevision ?? currentTheme.revision;
-      if (currentTheme.revision !== effectiveRevision) {
-        throw new AppError(409, 'REVISION_CONFLICT');
-      }
-      const model = structuredClone(editableResource('theme', currentTheme)) as {
-        title: string;
-        assets?: ThemeAsset[];
-        [key: string]: unknown;
-      };
-      const existingAssets = [...(model.assets ?? [])];
-      const usedNames = new Set(existingAssets.map((a) => a.name));
-      const { id: assetName } = normalizeThemeAssetName(
-        input.assetName,
-        input.title,
-        'theme-bg',
-        usedNames
-      );
-      const nextEntry: ThemeAsset = {
-        name: assetName,
-        kind: 'image',
-        hash: stored.hash,
-      };
-      const existingIdx = existingAssets.findIndex((a) => a.name === assetName);
-      let previousHash: string | undefined;
-      if (existingIdx >= 0) {
-        previousHash = existingAssets[existingIdx]!.hash;
-        existingAssets[existingIdx] = nextEntry;
-      } else {
-        existingAssets.push(nextEntry);
-      }
-      model.assets = existingAssets;
-      const saved = saveResource(store, {
-        kind: 'theme',
-        id: input.themeId,
-        expectedRevision: effectiveRevision,
-        model: model as unknown as ResourceModel,
-      }).saved;
-      if (previousHash && previousHash !== stored.hash) {
-        const removed = pruneThemeAssets(store.db, [previousHash]);
-        if (removed.length) store.scheduleBlobUnlink(removed);
-      }
       return {
         targetKind: 'theme-asset' as const,
-        themeId: input.themeId,
-        themeTitle: currentTheme.title,
+        themeId: saved.themeId,
+        themeTitle: saved.themeTitle,
         revision: saved.revision,
-        assetName,
-        hash: stored.hash,
-        mime: stored.mime,
-        byteLength: stored.byteLength,
-        url: `/api/theme-assets/${stored.hash}`,
-        cssUrl: `url("/api/theme-assets/${stored.hash}")`,
+        assetName: saved.assetName,
+        hash: saved.stored.hash,
+        mime: saved.stored.mime,
+        byteLength: saved.stored.byteLength,
+        url: `/api/theme-assets/${saved.stored.hash}`,
+        cssUrl: `url("/api/theme-assets/${saved.stored.hash}")`,
         width: processed.width,
         height: processed.height,
       };

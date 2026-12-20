@@ -137,7 +137,12 @@ const switches: { name: Name; label: string; hint: string }[] = [
   {
     name: 'helperConfirmPaidGeneration',
     label: settingFields.helperConfirmPaidGeneration[0],
-    hint: '장면 생성, 번역, 재시도, 요약, 삽화 같은 유료 작업 전에 승인 카드를 띄워요.',
+    hint: '장면 생성, 번역, 재시도, 삽화 같은 유료 작업 전에 승인 카드를 띄워요.',
+  },
+  {
+    name: 'mcpAllowPaidGeneration',
+    label: settingFields.mcpAllowPaidGeneration[0],
+    hint: '바깥 에이전트가 장면 생성, 번역, 재시도, 삽화 생성을 직접 실행할 수 있어요.',
   },
   {
     name: 'mcpAllowDelete',

@@ -20,7 +20,7 @@ export const NATIVE_WORK_MAX_SCRIPT_TOTAL_CHARS = 4_000_000;
 export const NATIVE_WORK_SCRIPT_AUX_DEFAULT_MAX_CALLS = 2;
 export const NATIVE_WORK_SCRIPT_AUX_HARD_MAX_CALLS = 6;
 export const NATIVE_WORK_SCRIPT_AUX_DEFAULT_MAX_OUTPUT_TOKENS = 1_024;
-export const NATIVE_WORK_SCRIPT_AUX_HARD_MAX_OUTPUT_TOKENS = 4_096;
+export const NATIVE_WORK_SCRIPT_AUX_HARD_MAX_OUTPUT_TOKENS = 65_536;
 export const NATIVE_WORK_SCRIPT_DEFAULT_MEMORY_BYTES = 64 * 1024 * 1024;
 export const NATIVE_WORK_SCRIPT_DEFAULT_STACK_BYTES = 1 * 1024 * 1024;
 export const NATIVE_WORK_SCRIPT_MAX_PROJECT_CONTEXT_CHARS = 16_000;
@@ -250,6 +250,11 @@ export interface WorkScriptEngineAdapter {
   ): Promise<WorkScriptExportInspection>;
 }
 
+export type WorkScriptRecentScene = {
+  sourceId: string;
+  text: string;
+};
+
 export type ScriptRenderViewPayload = {
   tag: string;
   placement: CustomViewPlacement;
@@ -263,6 +268,8 @@ export type ScriptRenderViewPayload = {
   images: WorkScriptImageEntry[];
   audio: WorkScriptAudioSummary;
   entities: WorkScriptEntitySummary[];
+  sceneText?: string;
+  recentScenes?: WorkScriptRecentScene[];
 };
 
 const FORBIDDEN_SEGMENTS = new Set(['.', '..', '__proto__', 'constructor', 'prototype']);
@@ -587,7 +594,10 @@ export interface MutableWorkStateHelpers {
     key: string,
     selector: number | { matchKey: string; matchValue: JsonValue }
   ): void;
-  setControl(fieldId: string, value: boolean | string | string[] | { customText: string }): void;
+  setControl(
+    fieldId: string,
+    value: boolean | number | string | string[] | { customText: string }
+  ): void;
   toggleControl(fieldId: string): void;
   setOutfit(entityRef: string, outfitIdOrName: string | null): void;
   setBgm(trackOrThemeId: string | null): void;
@@ -627,7 +637,7 @@ export interface ActionContext extends CommonWorkScriptContext, MutableWorkState
 
 export interface ActionResult {
   state?: Record<string, JsonValue | undefined>;
-  controls?: Record<string, boolean | string | string[] | { customText: string }>;
+  controls?: Record<string, boolean | number | string | string[] | { customText: string }>;
   bgm?: string | null;
   sfx?: string | string[];
   notice?: string;
@@ -657,7 +667,7 @@ export interface TurnCommittedContext extends CommonWorkScriptContext, MutableWo
 
 export interface TurnCommittedResult {
   state?: Record<string, JsonValue | undefined>;
-  controls?: Record<string, boolean | string | string[] | { customText: string }>;
+  controls?: Record<string, boolean | number | string | string[] | { customText: string }>;
   bgm?: string | null;
   sfx?: string | string[];
   notice?: string;
@@ -668,6 +678,13 @@ export interface RenderViewContext extends CommonWorkScriptContext {
   readonly placement: 'block' | 'inline' | 'stage';
   readonly props: Readonly<Record<string, string>>;
   readonly slots: Readonly<Record<string, string>>;
+  /** Prose text of the scene hosting this view (empty string when rendered outside a scene). */
+  readonly sceneText: string;
+  /** Up to 3 most recent scenes on the active branch ending at the current scene. */
+  readonly recentScenes: readonly {
+    readonly sourceId: string;
+    readonly text: string;
+  }[];
 }
 
 export type RenderViewResult = string | { html: string; css?: string } | null | undefined;

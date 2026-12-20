@@ -130,6 +130,7 @@ export const workSelectCustomValueSchema = z.strictObject({
 
 export const workValueSchema = z.union([
   z.boolean(),
+  z.number().min(-1_000_000_000).max(1_000_000_000),
   z.string().max(1000),
   workSelectCustomValueSchema,
   z.array(safeId).max(30),
@@ -182,6 +183,20 @@ export const workFieldSchema = z.discriminatedUnion('type', [
     default: z.string().max(1000).optional(),
     multiline: z.boolean().optional(),
     maxLength: z.int().min(1).max(1000).optional(),
+  }),
+  z.strictObject({
+    ...workFieldBaseShape,
+    type: z.literal('number'),
+    min: z.number().min(-1_000_000_000).max(1_000_000_000).optional(),
+    max: z.number().min(-1_000_000_000).max(1_000_000_000).optional(),
+    step: z.number().min(1e-6).max(1_000_000_000).optional(),
+    default: z.number().min(-1_000_000_000).max(1_000_000_000).optional(),
+    unit: nonBlank(24)
+      .transform((v) => v.trim())
+      .optional(),
+    intent: nonBlank(600)
+      .transform((v) => v.trim())
+      .optional(),
   }),
 ]);
 
@@ -675,18 +690,42 @@ export const nativeWorkSchema = z
             message: 'Text default exceeds maxLength',
           });
         }
+      } else if (field.type === 'number') {
+        if (field.min !== undefined && field.max !== undefined && field.min > field.max) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['controls', index, 'min'],
+            message: 'Number min exceeds max',
+          });
+        }
+        if (
+          field.default !== undefined &&
+          ((field.min !== undefined && field.default < field.min) ||
+            (field.max !== undefined && field.default > field.max))
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['controls', index, 'default'],
+            message: 'Number default out of range',
+          });
+        }
       }
     }
   });
 
-export const narrativeEntityKindSchema = z.enum([
-  'character',
-  'location',
-  'faction',
-  'item',
-  'rule',
-  'concept',
-]);
+const customCategorySlug = z
+  .string()
+  .regex(
+    /^[a-z0-9][a-z0-9_-]{0,39}$/u,
+    'Must be a lowercase ASCII slug (1..40 chars: a-z, 0-9, _ or -)'
+  )
+  .refine(
+    (v) => v !== '__proto__' && v !== 'constructor' && v !== 'prototype',
+    'Forbidden identifier'
+  );
+
+export const narrativeEntityKindSchema = customCategorySlug;
+export const voiceSeedChannelSchema = customCategorySlug;
 
 export const voiceProfileSchema = z.strictObject({
   baselineMd: z.string().max(16_000).optional(),
@@ -770,7 +809,7 @@ export const narrativeVoiceSeedOutput = z.strictObject({
   id: z.string(),
   entityId: z.string(),
   title: z.string(),
-  channel: z.enum(['dialogue', 'interior', 'narration', 'letter']),
+  channel: voiceSeedChannelSchema,
   partnerIds: z.array(z.string()),
   situationTags: z.array(z.string()),
   intentTags: z.array(z.string()),
@@ -904,7 +943,7 @@ const createVoiceSeedInput = z.strictObject({
   id: contentId,
   entityId: safeId,
   title: z.string().max(200).optional(),
-  channel: z.enum(['dialogue', 'interior', 'narration', 'letter']).optional(),
+  channel: voiceSeedChannelSchema.optional(),
   partnerIds: z.array(safeId).max(50).optional(),
   situationTags: z.array(tag).max(30).optional(),
   intentTags: z.array(tag).max(30).optional(),
@@ -918,7 +957,7 @@ const updateVoiceSeedInput = z.strictObject({
   seedId: safeId,
   entityId: safeId.optional(),
   title: z.string().max(200).optional(),
-  channel: z.enum(['dialogue', 'interior', 'narration', 'letter']).optional(),
+  channel: voiceSeedChannelSchema.optional(),
   partnerIds: z.array(safeId).max(50).optional(),
   situationTags: z.array(tag).max(30).optional(),
   intentTags: z.array(tag).max(30).optional(),
@@ -1231,7 +1270,7 @@ export const narrativeEyesOutput = z.strictObject({
       z.strictObject({
         id: z.string(),
         title: z.string(),
-        channel: z.enum(['dialogue', 'interior', 'narration', 'letter']),
+        channel: voiceSeedChannelSchema,
         textMd: z.string(),
       })
     ),

@@ -3,7 +3,6 @@ import { ValidationError } from './validation-error.js';
 import type {
   WorkBooleanField,
   WorkChoice,
-  WorkField,
   WorkMultiField,
   WorkSelectField,
   WorkTextField,
@@ -376,7 +375,7 @@ export function validateNativePresetControls(value: unknown): NativePresetContro
       'heading',
       'template',
     ];
-    const typeAllowed: Record<WorkField['type'], readonly string[]> = {
+    const typeAllowed: Record<NativePresetControl['type'], readonly string[]> = {
       boolean: ['default', 'intent'],
       select: ['options', 'default', 'allowCustomText', 'customPlaceholder', 'customMaxLength'],
       multi: ['options', 'default', 'maxSelected'],
