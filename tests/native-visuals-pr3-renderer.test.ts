@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseStoryUi, prepareStoryUiTranslation, projectStoryUiText } from '#story-ui';
+import { BUILTIN_THEMES } from '../core/builtin-themes.js';
+import { DEFAULT_BUILTIN_THEME, themeWrapsBody } from '../core/themes.js';
 import {
   resolveWorkVisualPresentation,
   type PresentationVisualScene,
@@ -327,6 +329,38 @@ describe('Reader visual state & presentation helpers', () => {
     expect(shouldEnableWorkDialogue(prose, true, 'off', true)).toBe(false);
     expect(shouldEnableWorkDialogue(prose, true, 'subtle', true)).toBe(false);
     expect(shouldEnableWorkDialogue(prose, false, 'off', false)).toBe(false);
+  });
+
+  it('detects whether a theme wraps the body slot inside its own styled container', () => {
+    expect(themeWrapsBody(DEFAULT_BUILTIN_THEME)).toBe(false);
+    for (const theme of BUILTIN_THEMES) {
+      expect(themeWrapsBody(theme), theme.id).toBe(theme.id !== DEFAULT_BUILTIN_THEME.id);
+    }
+    expect(
+      themeWrapsBody({
+        templateHtml:
+          '<style>.x{content:"<section>"}</style><div class="req"><slot name="request"></slot></div><hr><slot name="body"></slot>',
+        templateCss: '.req { display: flex; }',
+      })
+    ).toBe(false);
+    expect(
+      themeWrapsBody({
+        templateHtml: '<section class="bunko-sheet"><slot name=\'body\'></slot></section>',
+        templateCss: '.bunko-sheet { border: 1px solid var(--line); }',
+      })
+    ).toBe(true);
+    expect(
+      themeWrapsBody({
+        templateHtml: '<section class="plain"><slot name=body></slot></section>',
+        templateCss: '   ',
+      })
+    ).toBe(false);
+    expect(
+      themeWrapsBody({
+        templateHtml: '',
+        templateCss: '.story-ui { color: red; }',
+      })
+    ).toBe(false);
   });
 
   it('omits unresolved {{img::...}} in Native Work markdown while matching resolved media slots to beats', () => {

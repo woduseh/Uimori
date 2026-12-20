@@ -65,6 +65,61 @@ export const THEME_FILE_FORMAT = 'uimori-theme';
 export const DEFAULT_THEME_TEMPLATE =
   '<slot name="request"></slot><slot name="heading"></slot><slot name="body"></slot><slot name="actions"></slot><slot></slot>';
 export const THEME_SLOTS = ['request', 'heading', 'body', 'actions'] as const;
+const HTML_VOID_TAGS = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+]);
+
+/** Returns true when a theme wraps `<slot name="body">` inside its own styled container element. */
+export function themeWrapsBody(
+  theme: Pick<ThemeDefinition, 'templateHtml' | 'templateCss'> & { id?: string }
+): boolean {
+  if (theme.id === DEFAULT_THEME_ID) return false;
+  const html = theme.templateHtml;
+  if (!html?.trim() || !theme.templateCss?.trim()) return false;
+  const stack: string[] = [];
+  const tokenRe = /<!--[\s\S]*?-->|<\/?([a-zA-Z][a-zA-Z0-9-]*)((?:"[^"]*"|'[^']*'|[^'">])*)\/?>/g;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(html)) !== null) {
+    const raw = match[0];
+    if (raw.startsWith('<!--')) continue;
+    const tag = match[1]!.toLowerCase();
+    const attrs = match[2] ?? '';
+    if (raw.startsWith('</')) {
+      const idx = stack.lastIndexOf(tag);
+      if (idx >= 0) stack.length = idx;
+      continue;
+    }
+    if (tag === 'style' || tag === 'script') {
+      const closeRe = new RegExp(`</${tag}\\s*>`, 'i');
+      const rest = html.slice(match.index + raw.length);
+      const closeMatch = closeRe.exec(rest);
+      if (closeMatch) {
+        tokenRe.lastIndex = match.index + raw.length + closeMatch.index + closeMatch[0].length;
+      }
+      continue;
+    }
+    if (tag === 'slot' && /\bname\s*=\s*(?:"body"|'body'|body(?=[\s/>]|$))/i.test(attrs)) {
+      return stack.length > 0;
+    }
+    if (!HTML_VOID_TAGS.has(tag) && !raw.trimEnd().endsWith('/>')) {
+      stack.push(tag);
+    }
+  }
+  return false;
+}
 export const THEME_TITLE_MAX_CHARS = 100;
 export function emptyTheme(title = '새 테마'): ThemeDefinition {
   return {

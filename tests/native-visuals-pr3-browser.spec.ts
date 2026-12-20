@@ -759,6 +759,89 @@ test('Work prose design (stationery/polaroid), native lightbox, reader explicit 
   await expect(reader).toHaveAttribute('data-work-surface', 'night');
   await expect(reader).toHaveAttribute('data-work-frame', 'book');
   await expect(reader).toHaveAttribute('data-work-divider', 'stars');
+
+  // 6. Framed themes (builtin:letter and builtin:classic-frame) suppress duplicate work surface/frame box while keeping prose attrs.
+  await expect(page.locator('html')).toHaveAttribute('data-uimori-theme', 'builtin:letter');
+  await expect(page.locator('html')).toHaveAttribute('data-uimori-theme-framed', 'true');
+  const readContentMetrics = () =>
+    page.evaluate(() => {
+      const content = document.querySelector('.reader .source-reading-content') as HTMLElement;
+      const heading = document.querySelector('.reader .scene-header') as HTMLElement;
+      const scrollport = document.querySelector('.reader-scrollport') as HTMLElement;
+      const cs = getComputedStyle(content);
+      const contentRect = content.getBoundingClientRect();
+      const headingRect = heading.getBoundingClientRect();
+      return {
+        width: contentRect.width,
+        scrollportWidth: scrollport.clientWidth,
+        borderTop: cs.borderTopWidth,
+        borderLeft: cs.borderLeftWidth,
+        borderRight: cs.borderRightWidth,
+        borderRadius: cs.borderRadius,
+        backgroundColor: cs.backgroundColor,
+        boxShadow: cs.boxShadow,
+        textLeft: contentRect.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft),
+        headingLeft: headingRect.left,
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+      };
+    });
+  const letterFramedMetrics = await readContentMetrics();
+  expect(letterFramedMetrics.borderTop).toBe('0px');
+  expect(letterFramedMetrics.borderLeft).toBe('0px');
+  expect(letterFramedMetrics.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(letterFramedMetrics.boxShadow).toBe('none');
+
+  await apiJson(request, 'POST', '/api/themes/selection', {
+    dimension: 'theme',
+    scope: 'bot',
+    targetId: created.id,
+    themeId: 'builtin:classic-frame',
+  });
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-uimori-theme', 'builtin:classic-frame');
+  await expect(page.locator('html')).toHaveAttribute('data-uimori-theme-framed', 'true');
+  await expect(reader).toHaveAttribute('data-work-surface', 'night');
+  await expect(reader).toHaveAttribute('data-work-frame', 'book');
+  const classicFramedMetrics = await readContentMetrics();
+  expect(classicFramedMetrics.borderTop).toBe('0px');
+  expect(classicFramedMetrics.borderLeft).toBe('0px');
+  expect(classicFramedMetrics.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(classicFramedMetrics.boxShadow).toBe('none');
+
+  // 7. Unframed theme (builtin:forest) renders open desktop frame aligned with heading and full-bleed mobile surface.
+  await apiJson(request, 'POST', '/api/themes/selection', {
+    dimension: 'theme',
+    scope: 'bot',
+    targetId: created.id,
+    themeId: 'builtin:forest',
+  });
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-uimori-theme', 'builtin:forest');
+  await expect(page.locator('html')).not.toHaveAttribute('data-uimori-theme-framed', /.+/);
+  await expect(reader).toHaveAttribute('data-work-surface', 'night');
+  await expect(reader).toHaveAttribute('data-work-frame', 'book');
+  const desktopOpenMetrics = await readContentMetrics();
+  expect(desktopOpenMetrics.borderLeft).toBe('2px');
+  expect(desktopOpenMetrics.borderRight).toBe('0px');
+  expect(desktopOpenMetrics.boxShadow).toBe('none');
+  expect(
+    Math.abs(desktopOpenMetrics.textLeft - desktopOpenMetrics.headingLeft)
+  ).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-uimori-theme', 'builtin:forest');
+  await expect(reader).toHaveAttribute('data-work-frame', 'book');
+  await expect
+    .poll(() =>
+      readContentMetrics().then((metrics) => Math.abs(metrics.width - metrics.scrollportWidth))
+    )
+    .toBeLessThanOrEqual(1);
+  const mobileMetrics = await readContentMetrics();
+  expect(mobileMetrics.borderLeft).toBe('0px');
+  expect(mobileMetrics.borderRight).toBe('0px');
+  expect(mobileMetrics.borderRadius).toBe('0px');
+  expect(mobileMetrics.overflow).toBe(false);
   expect(pageErrors).toEqual([]);
 });
 

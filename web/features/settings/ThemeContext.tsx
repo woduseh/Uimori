@@ -15,6 +15,7 @@ import {
   defaultThemePreferences,
   resolveTheme,
   THEME_COLOR_KEYS,
+  themeWrapsBody,
   type Theme,
   type ThemeCatalog,
   type ThemeDefinition,
@@ -101,6 +102,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.uimoriTheme = active.id;
+    if (themeWrapsBody(active)) root.dataset.uimoriThemeFramed = 'true';
+    else delete root.dataset.uimoriThemeFramed;
     const applyColors = () => {
       const colors = active.colors[root.dataset.theme === 'dark' ? 'dark' : 'light'];
       for (const key of THEME_COLOR_KEYS) {

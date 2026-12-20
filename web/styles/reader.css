@@ -1,8 +1,9 @@
 @layer components {
   .reader {
-    width: min(100%, calc(var(--reading-width) + 40px));
+    --reader-inline-pad: 20px;
+    width: min(100%, calc(var(--reading-width) + var(--reader-inline-pad) * 2));
     margin: 0 auto;
-    padding: 24px 20px 64px;
+    padding: 24px var(--reader-inline-pad) 64px;
     min-height: 100%;
     min-width: 0;
   }
@@ -471,13 +472,13 @@
   }
   @media (max-width: 1000px) {
     .reader {
-      padding-left: 24px;
-      padding-right: 24px;
+      --reader-inline-pad: 24px;
     }
   }
   @media (max-width: 760px) {
     .reader {
-      padding: 24px 20px 56px;
+      --reader-inline-pad: 20px;
+      padding: 24px var(--reader-inline-pad) 56px;
     }
     .reader > .reader-pages:first-child {
       margin-top: 0;
