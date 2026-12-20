@@ -23,11 +23,6 @@
   container-type: inline-size;
 }
 
-.agent-card-slim {
-  gap: 10px;
-  padding: 14px 16px;
-}
-
 .agent-card-header {
   display: flex;
   align-items: center;

@@ -27,7 +27,6 @@ import type { ReadabilitySettings } from './reading-preferences.js';
 import { createReadingDecorator } from './reading-dom.js';
 import type { IllustrationSlotResolution } from './risu-message-surface.js';
 import './prose.css';
-export { safeProseLink } from '../../../core/reading-markdown.js';
 export { PlainProse } from './PlainProse.js';
 const emptyBlocks: readonly ReadingBlock[] = [];
 const emptyAlignmentBlocks: readonly AlignmentBlockInput[] = [];

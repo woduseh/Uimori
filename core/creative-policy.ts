@@ -1,4 +1,3 @@
-import type { PromptValue } from './risu-prompt.js';
 import { ValidationError } from './validation-error.js';
 
 export const CREATIVE_MODES = ['roleplay', 'novel'] as const;
@@ -60,11 +59,6 @@ export type CreativePolicy = {
     epistemicMode: EpistemicMode;
     preloadActiveCast: boolean;
   };
-};
-
-export type PhemeAuxiliaryFlags = {
-  personaUse: 'included' | 'unused';
-  contextGuard: boolean;
 };
 
 export const DEFAULT_CREATIVE_CONTEXT_POLICY: Readonly<CreativePolicy['context']> = Object.freeze({
@@ -258,103 +252,6 @@ export function validateCreativePolicy(value: unknown): CreativePolicy {
       epistemicMode,
       preloadActiveCast: rawContext.preloadActiveCast,
     },
-  };
-}
-
-function toggleString(values: Readonly<Record<string, PromptValue>>, key: string): string {
-  const value = values[key];
-  if (typeof value === 'string') return value;
-  if (value === null || value === undefined) return '';
-  return String(value);
-}
-
-const FOCAL_VIEWPOINTS = new Set(['1', '3', '4']);
-
-function viewpointFromPheme(value: string): {
-  person: PerspectivePerson;
-  distance: PerspectiveDistance;
-} {
-  switch (value) {
-    case '1':
-      return { person: 'first', distance: 'auto' };
-    case '2':
-      return { person: 'second', distance: 'auto' };
-    case '3':
-      return { person: 'third', distance: 'limited' };
-    case '4':
-      return { person: 'third', distance: 'deep' };
-    case '5':
-      return { person: 'third', distance: 'objective' };
-    case '6':
-      return { person: 'third', distance: 'omniscient' };
-    default:
-      return { person: 'auto', distance: 'auto' };
-  }
-}
-
-export function creativePolicyFromPhemeValues(
-  dialect: CreativeMode,
-  values: Readonly<Record<string, PromptValue>>
-): CreativePolicy {
-  const viewpointRaw = toggleString(values, 'pheme_viewpoint');
-  const { person, distance } = viewpointFromPheme(viewpointRaw);
-  const rawFocus = FOCAL_VIEWPOINTS.has(viewpointRaw)
-    ? toggleString(values, 'pheme_focus_character').trim().slice(0, 200)
-    : '';
-
-  // Phēmē RP and Novel intentionally invert default '0' for frame, authorship, and authority.
-  const isNovel = dialect === 'novel';
-  const frame: CreativeFrame = isNovel
-    ? toggleString(values, 'pheme_novel_frame') === '1'
-      ? 'character'
-      : 'ensemble'
-    : toggleString(values, 'pheme_rp_frame') === '1'
-      ? 'ensemble'
-      : 'character';
-
-  const userCharacter: UserCharacterAuthorship = isNovel
-    ? toggleString(values, 'pheme_novel_authorship') === '1'
-      ? 'reserved'
-      : 'shared'
-    : toggleString(values, 'pheme_rp_authorship') === '1'
-      ? 'shared'
-      : 'reserved';
-
-  const actionOutcome: ActionOutcomePolicy = isNovel
-    ? toggleString(values, 'pheme_novel_authority') === '1'
-      ? 'attempt'
-      : 'established'
-    : toggleString(values, 'pheme_rp_authority') === '1'
-      ? 'established'
-      : 'attempt';
-
-  const unreliableNarrator = isNovel && toggleString(values, 'pheme_unreliable_narrator') === '1';
-
-  return {
-    mode: dialect,
-    frame,
-    authorship: {
-      userCharacter,
-      actionOutcome,
-      responseUnit: isNovel ? 'manuscript' : 'exchange',
-    },
-    perspective: {
-      person,
-      distance,
-      ...(rawFocus ? { focalCharacterName: rawFocus } : {}),
-      unreliableNarrator,
-    },
-    form: 'prose',
-    context: { ...DEFAULT_CREATIVE_CONTEXT_POLICY },
-  };
-}
-
-export function phemeAuxiliaryFlags(
-  values: Readonly<Record<string, PromptValue>>
-): PhemeAuxiliaryFlags {
-  return {
-    personaUse: toggleString(values, 'pheme_persona') === '1' ? 'unused' : 'included',
-    contextGuard: toggleString(values, 'pheme_context_guard') !== '1',
   };
 }
 

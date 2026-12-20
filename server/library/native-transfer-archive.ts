@@ -165,14 +165,6 @@ export function exportNativeArchive(
         ledgerBlobHashes.add(match[1]);
       }
     }
-    for (const item of copy.state.narrativeSceneOverrides ?? []) {
-      if (item.override.kind !== 'restricted') continue;
-      for (const match of item.override.visibleText.matchAll(
-        /\/api\/package-image-blobs\/([a-f0-9]{64})/gu
-      )) {
-        ledgerBlobHashes.add(match[1]);
-      }
-    }
   }
   if (hashes.size > RISU_AGGREGATE_IMAGES_MAX) invalid();
   const db = new DatabaseSync(store.path, { readOnly: true });
@@ -576,29 +568,6 @@ export async function prepareNativeArchive(
                 : ev.payload,
           }));
         }
-        if (
-          Array.isArray(copy.state.narrativeSceneOverrides) &&
-          copy.state.narrativeSceneOverrides.length
-        ) {
-          copy.state.narrativeSceneOverrides = copy.state.narrativeSceneOverrides.map((item) => {
-            if (!item || typeof item !== 'object' || item.override?.kind !== 'restricted') {
-              return item;
-            }
-            const nextHash = item.override.sourceHash
-              ? item.override.sourceHash === preHashes[item.atSceneIndex]
-                ? postHashes[item.atSceneIndex]
-                : item.override.sourceHash
-              : undefined;
-            return {
-              ...item,
-              override: {
-                kind: 'restricted',
-                visibleText: rewriteOptionalBlob(item.override.visibleText),
-                ...(nextHash ? { sourceHash: nextHash } : {}),
-              },
-            };
-          });
-        }
         for (const image of copy.illustrations) {
           if (!/^archive:[a-f0-9]{64}$/u.test(image.base64)) invalid();
           const blob = converted.get(image.base64.slice(8));
@@ -637,7 +606,6 @@ export async function prepareNativeArchive(
     const preview: NativeTransferPrepare = {
       digest: bundleDigest(manifest),
       entries: checked.entries,
-      modelRequirements: checked.modelRequirements,
       warnings: checked.warnings,
       summary: {
         contents: manifest.resources.contents.length,

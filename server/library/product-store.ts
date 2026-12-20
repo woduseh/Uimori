@@ -146,11 +146,8 @@ export type ProductKindValue<K extends ProductKind> = Omit<ProductKindMap[K], 'i
 
 type Row = Record<string, any>;
 const json = JSON.stringify;
-function parseProviderSetting<K extends ProductKind>(kind: K, body: string): ProductKindMap[K] {
-  const value = parse(body);
-  if (kind === 'model' && value && typeof value === 'object' && !Array.isArray(value))
-    delete (value as Row).evaluationTools;
-  return value as ProductKindMap[K];
+function parseProviderSetting<K extends ProductKind>(_kind: K, body: string): ProductKindMap[K] {
+  return parse(body) as ProductKindMap[K];
 }
 export type ReferenceSource = 'library' | 'preserve';
 export type ProfileChange = Omit<UpdateChatProfile, 'chatId'>;
@@ -1181,7 +1178,7 @@ export class ProductStore {
       group.splice(target + (position === 'after' ? 1 : 0), 0, moving!);
       const update = this.db.prepare(
         kind === 'model'
-          ? "UPDATE provider_settings SET body=json_set(json_remove(body, '$.evaluationTools'), '$.displayOrder', ?) WHERE kind=? AND id=?"
+          ? "UPDATE provider_settings SET body=json_set(body, '$.displayOrder', ?) WHERE kind=? AND id=?"
           : "UPDATE provider_settings SET body=json_set(body, '$.displayOrder', ?) WHERE kind=? AND id=?"
       );
       group.forEach((item, order) => {
@@ -1326,12 +1323,6 @@ export class ProductStore {
         'INSERT INTO profiles VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET body=excluded.body'
       )
       .run(chatId, json(raw));
-  }
-  chatModelSnapshot(chatId: string, role: 'main' | 'translation'): ModelSnapshot | undefined {
-    const p = this.profile(chatId);
-    const ref = role === 'main' ? (p.pinned?.mainModel ?? p.routes.main) : p.routes.translation;
-    if (!ref) return undefined;
-    return this.modelSnapshot(ref.id, role, true);
   }
   hasNativeRisuAttachments(chatId: string, profile?: ChatProfile): boolean {
     const epoch = this.currentEpoch();
@@ -2048,13 +2039,8 @@ function currentRef(product: ProductStore, kind: string, reference: ContentRef):
   return { id: current.id, revision: current.revision };
 }
 function currentProfile(product: ProductStore, saved: ChatProfile): ChatProfile {
-  const {
-    image: _retiredImage,
-    imageTranslation: _retiredTranslationOwner,
-    ...current
-  } = saved as ChatProfile & { image?: unknown; imageTranslation?: unknown };
   const result = {
-    ...current,
+    ...saved,
     routes: {
       ...currentModelRoutes(product.store),
       ...(saved.pinned?.mainModel ? { main: structuredClone(saved.pinned.mainModel) } : {}),

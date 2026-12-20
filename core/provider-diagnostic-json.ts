@@ -14,17 +14,11 @@ export function redactDiagnosticJson(value: Json, secret?: string): Json {
           key
         )
           ? '[REDACTED]'
-          : key === 'data' &&
-              (value.type === 'base64' ||
-                typeof value.mimeType === 'string' ||
-                (value.type === 'text' && value.media_type === 'text/plain'))
-            ? typeof item === 'string' &&
-              (item.startsWith('uimori-image://') || item.startsWith('uimori-file://'))
+          : key === 'data' && (value.type === 'base64' || typeof value.mimeType === 'string')
+            ? typeof item === 'string' && item.startsWith('uimori-image://')
               ? item
               : '[image payload withheld]'
-            : key === 'file_data' && typeof item === 'string' && !item.startsWith('uimori-file://')
-              ? '[attachment payload withheld]'
-              : redactDiagnosticJson(item, secret),
+            : redactDiagnosticJson(item, secret),
       ])
     );
   return value;

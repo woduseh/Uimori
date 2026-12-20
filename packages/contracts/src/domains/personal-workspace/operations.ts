@@ -49,7 +49,6 @@ export const usageExportQuery = z
   .strictObject({
     ...usageRange,
     group: z.enum(['day', 'model', 'kind']).default('day'),
-    lang: z.enum(['ko', 'en', 'ja', 'zh']).default('ko'),
   })
   .refine(ordered, orderMessage);
 
@@ -377,7 +376,6 @@ export const personalWorkspaceOperations = {
       dbPath: z.string(),
       mode: z.enum(['self-host', 'local-provider-runtime']),
       supportedProtocols: z.array(z.string()),
-      vertexRequestTier: z.enum(['standard', 'flex']).nullable(),
     })
   ),
   readSession: defineOperation(

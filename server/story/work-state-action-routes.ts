@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { libraryEndpoints, storyEndpoints } from '#contracts';
-import { libraryOperations, storyOperations } from '#contracts/operations';
+import { storyEndpoints } from '#contracts';
+import { storyOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
 import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
 import { filterGalleryOpenings, pickRandomOpeningId } from '../../core/opening-gallery.js';
@@ -34,11 +34,7 @@ import {
 import { registerEndpoint } from '../endpoint.js';
 import type { TaskQueuePort } from '../execution/task-runtime.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
-import {
-  applyNativePackageStart,
-  canChangePackageStart,
-  previewNativeWorkOpening,
-} from '../library/package-start.js';
+import { applyNativePackageStart, canChangePackageStart } from '../library/package-start.js';
 import {
   compileAndInspectWorkScripts,
   runWorkScriptActionHook,
@@ -942,11 +938,5 @@ export function workStateActionRoutes(
         logs: inspected.logs,
       };
     }
-  );
-  registerEndpoint(
-    app,
-    libraryEndpoints.previewNativeOpening,
-    libraryOperations.previewNativeOpening,
-    async (input) => previewNativeWorkOpening(store, input)
   );
 }

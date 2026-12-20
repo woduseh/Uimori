@@ -72,7 +72,6 @@ export function prepareBundle(value: unknown) {
   const preview: NativeTransferPrepare = {
     digest: bundleDigest(checked.file),
     entries: checked.entries,
-    modelRequirements: checked.modelRequirements,
     warnings: checked.warnings,
     summary: {
       contents: checked.file.contents.length,
@@ -633,7 +632,6 @@ function prepareStagedBundle(
   const preview: NativeTransferPrepare = {
     digest: bundleDigest(checked.file),
     entries: checked.entries,
-    modelRequirements: checked.modelRequirements,
     warnings: checked.warnings,
     summary: {
       contents: file.contents.length,

@@ -1,12 +1,8 @@
 import { expect, test } from 'vitest';
 import type { Store } from '../server/store.js';
 import { usageReport, usageCsv, usageReportDate } from '../server/providers/usage-report.js';
-import { invokeHelperSettingsTool } from '../server/helper/helper-settings-tools.js';
-import {
-  detachAttemptUsage,
-  helperUsageKind,
-  inferUsageKind,
-} from '../server/providers/usage-accounting.js';
+import { readHelperUsage } from '../server/helper/helper-settings-tools.js';
+import { detachAttemptUsage, inferUsageKind } from '../server/providers/usage-accounting.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import type { WireRecord, ProviderResult } from '../core/transport.js';
@@ -125,25 +121,23 @@ test('reported values win over frozen estimates; partial, unknown, zero, failed 
   expect(report.kinds.reduce((sum, item) => sum + item.calls, 0)).toBe(5);
   expect(report.undated).toMatchObject({ calls: 1, reportedUsd: 2 });
   const { days, models, kinds, ...totals } = report;
-  expect(invokeHelperSettingsTool(store, 'usage.read', query)).toEqual(totals);
+  expect(readHelperUsage(store, query)).toEqual(totals);
   for (const [breakdown, rows] of Object.entries({ days, models, kinds }))
-    expect(invokeHelperSettingsTool(store, 'usage.read', { ...query, breakdown })).toEqual({
+    expect(readHelperUsage(store, { ...query, breakdown })).toEqual({
       ...totals,
       [breakdown]: rows,
     });
-  expect(invokeHelperSettingsTool(store, 'usage.read', { ...query, breakdown: 'all' })).toEqual(
-    report
+  expect(readHelperUsage(store, { ...query, breakdown: 'all' })).toEqual(report);
+  expect(() => readHelperUsage(store, { ...query, breakdown: 'invalid' })).toThrow(
+    'Invalid usage breakdown'
   );
-  expect(() =>
-    invokeHelperSettingsTool(store, 'usage.read', { ...query, breakdown: 'invalid' })
-  ).toThrow('Invalid usage breakdown');
   store.product.finishAttempt(reported, result(99));
   expect(usageReport(store, query)).toEqual(report);
   for (const range of [
     { from: '2026-02-30', to: '2026-09-27' },
     { from: '2026-09-28', to: '2026-09-27' },
   ])
-    expect(() => invokeHelperSettingsTool(store, 'usage.read', range)).toThrow('INVALID_REQUEST');
+    expect(() => readHelperUsage(store, range)).toThrow('INVALID_REQUEST');
 });
 
 test('deleting a conversation keeps numerical usage but removes all payloads and ownership links', () => {
@@ -201,10 +195,6 @@ test('ephemeral input translation and a late detached completion never persist d
   expect(JSON.stringify(row)).not.toContain('PRIVATE_CANARY');
   expect(Number(row.estimated_usd)).toBeCloseTo(0.003);
   expect(inferUsageKind(wire({ agentId: 'advisor' }))).toBe('advisor');
-  expect(helperUsageKind('helper', { role: 'context' })).toBe('summary');
-  expect(helperUsageKind('writing', { role: 'context' })).toBe('summary');
-  expect(helperUsageKind('writing', { role: 'helper' })).toBe('helper-artifact');
-  expect(helperUsageKind('helper', { role: 'helper' })).toBe('helper');
 });
 
 test('ephemeral attempts retain a safe failure code, but deletion prevents late error restoration', () => {

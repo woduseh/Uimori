@@ -651,8 +651,6 @@ export function WorkspaceDialogs() {
           key={s.selected}
           state={s}
           onClose={actions.closeModal}
-          onOpenHelper={() => actions.showSidePanel('helper')}
-          onAskHelper={actions.askChatSettingsHelper}
           initialSection={modal.section}
           initialTarget={modal.target}
           onGlobalSettings={actions.openSettingsTab}

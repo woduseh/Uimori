@@ -298,7 +298,6 @@ async function executeJudgmentAttempt(
           const keys = Object.keys(question.criteria);
           const selected =
             typeof answer.choice === 'string' ? probabilities[answer.choice] : undefined;
-          const tolerant = target.provider === 'typesafe' && hooks.kind === 'image-selection';
           if (
             answer.type !== 'choice' ||
             typeof answer.choice !== 'string' ||
@@ -309,24 +308,16 @@ async function executeJudgmentAttempt(
                 probability(probabilities[key]) &&
                 Number(probabilities[key]) > Number(selected) + 0.000001
             ) ||
-            (!tolerant &&
-              (!probability(answer.confidence) ||
-                Object.keys(probabilities).length !== keys.length ||
-                keys.some((key) => !probability(probabilities[key])) ||
-                Math.abs(keys.reduce((sum, key) => sum + Number(probabilities[key]), 0) - 1) >
-                  0.01))
+            !probability(answer.confidence) ||
+            Object.keys(probabilities).length !== keys.length ||
+            keys.some((key) => !probability(probabilities[key])) ||
+            Math.abs(keys.reduce((sum, key) => sum + Number(probabilities[key]), 0) - 1) > 0.01
           )
             throw new JudgmentError('JEV_RESPONSE_INVALID');
           choices[name] = {
             choice: answer.choice,
             confidence: probability(answer.confidence) ? answer.confidence : null,
-            probabilities: tolerant
-              ? Object.fromEntries(
-                  keys.flatMap((key) =>
-                    probability(probabilities[key]) ? [[key, Number(probabilities[key])]] : []
-                  )
-                )
-              : (probabilities as Record<string, number>),
+            probabilities: probabilities as Record<string, number>,
           };
         }
       }
@@ -531,9 +522,7 @@ export function buildJudgmentWire(
           ? 'main'
           : hooks.kind === 'translation-refusal'
             ? 'translation'
-            : hooks.kind === 'image-selection'
-              ? 'image'
-              : 'context',
+            : 'context',
     modelId: target.modelId,
     method: 'POST',
     url: target.endpoint,

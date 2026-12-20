@@ -54,7 +54,7 @@ import { useAction } from '../../lib/useAction.js';
 const saveSections = ['profile', 'image', 'reference', 'runtime'] as const;
 const generationSections = ['profile', 'runtime'] as const;
 
-export type Section = ProfileSection | 'story' | 'images' | 'runtime' | 'packages';
+export type Section = ProfileSection | 'story' | 'images' | 'packages';
 const categories = chatCategories.map(({ key, label, icon, group }) => ({
   id: key,
   title: label,
@@ -77,8 +77,6 @@ export function ChatSettingsPanel({
   initialSection?: Section;
   initialTarget?: SettingTarget;
   onGlobalSettings: (section: 'models' | 'prompts' | 'illustrations') => void;
-  onOpenHelper?: () => void;
-  onAskHelper?: (request: string) => void;
 }) {
   const draft = useComposerDraftText(state.composerDraft);
   const requestedSection =
@@ -88,8 +86,7 @@ export function ChatSettingsPanel({
       categories.map((item) => item.id),
       'characters'
     ) as Section);
-  const startSection =
-    requestedSection === 'models' || requestedSection === 'runtime' ? 'prompts' : requestedSection;
+  const startSection = requestedSection === 'models' ? 'prompts' : requestedSection;
   const [active, setActive] = useState<Section>(startSection);
   const [profileTab, setProfileTab] = useState<ProfileSection>(
     isProfile(startSection) ? startSection : 'characters'

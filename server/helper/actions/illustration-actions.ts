@@ -180,13 +180,11 @@ export const illustrationManageTool: MultiActionToolDef<
         receipt: false,
         mcp: 'read',
         chatScoped: true,
-        returnsImage: (args) => args.includeImage !== false,
       },
       handler: async (args, ctx) => {
         const chatId = requireIllustrationChat(ctx, args);
         const rest = omitChatAndAction(args);
         if (rest.includeImage === false) return inspectIllustrationCut(ctx.store, chatId, rest);
-        ctx.assertImageInputSupported();
         const read = await readIllustrationCutImage(ctx.store, chatId, rest, ctx.signal);
         return ctx.deliverImage(read);
       },
@@ -266,11 +264,9 @@ export const illustrationManageTool: MultiActionToolDef<
         receipt: false,
         mcp: 'read',
         chatScoped: true,
-        returnsImage: true,
       },
       handler: async (args, ctx) => {
         const chatId = requireIllustrationChat(ctx, args);
-        ctx.assertImageInputSupported();
         const read = await readIllustrationHelperImage(
           ctx.store,
           chatId,

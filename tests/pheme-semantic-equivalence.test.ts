@@ -17,11 +17,9 @@ import {
   SEMANTIC_IR_RETRIEVAL_GUIDANCE,
 } from '../core/context-summary-policy.js';
 import {
-  creativePolicyFromPhemeValues,
   DEFAULT_CREATIVE_CONTEXT_POLICY,
   defaultCreativePolicy,
   isOmniscientPerspective,
-  phemeAuxiliaryFlags,
   validateCreativePolicy,
 } from '../core/creative-policy.js';
 import {
@@ -37,10 +35,9 @@ import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
 import { encodeSelectCustomPromptValue } from '../core/native-preset-controls.js';
 import { AUTHOR_NOTE_GUIDANCE, type AuthorNote } from '../core/notes.js';
 import { encodeResponses } from '../core/openai-protocol.js';
-import { compiledPackages } from '../core/package-context.js';
 import { buildPrefixFingerprint, diffPrefixFingerprints } from '../core/prefix-fingerprint.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
-import { buildMainInput, resolveWriterImagePlacement } from '../core/provider.js';
+import { resolveWriterImagePlacement } from '../core/provider.js';
 import { NATIVE_HOST_CONTEXT_ID } from '../core/provider-messages.js';
 import { isSemanticProviderPrompt, semanticLayoutOfPrompt } from '../core/provider-prompt.js';
 import type { RisuContent } from '../core/risu-content.js';
@@ -55,7 +52,6 @@ import type { ProviderRequest } from '../core/transport.js';
 import type { RunSnapshot, ToolEvent } from '../core/types.js';
 import { ValidationError } from '../core/validation-error.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
-import { ChatOptionsStore } from '../server/chat/chat-options.js';
 import {
   buildMainProviderRequest,
   measureProviderRequest,
@@ -65,20 +61,9 @@ import { inspectNextRequest, previewNextRequest } from '../server/execution/requ
 import { requestReceipt } from '../server/execution/request-receipt.js';
 import { applyHelperSettingsUpdate } from '../server/helper/helper-settings-tools.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
-import { migrateLegacyNativePresets } from '../server/library/legacy-preset-migration.js';
-import { extractNativeHermeneiaProgram } from '../server/library/native-pheme-preset.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
-import {
-  applyWorkspacePromptPreset,
-  modelWorkspace,
-  promptWorkspace,
-} from '../server/library/prompt-workspace.js';
-import {
-  legacyHermeneiaTemplate,
-  legacyPhemeNovelTemplate,
-  legacyPhemeOocTemplate,
-  legacyPhemeRpTemplate,
-} from './fixtures/legacy-pheme-risu.js';
+import { modelWorkspace, promptWorkspace } from '../server/library/prompt-workspace.js';
+import { legacyPhemeRpTemplate } from './fixtures/legacy-pheme-risu.js';
 import { prepareNativeRisuRequest } from '../server/risu/risu-native-request.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { Store } from '../server/store.js';
@@ -438,31 +423,17 @@ describe('Suite 1: Canonical Native Phēmē & Hermēneía Builtins + CBS-Free Tr
 
     // Explicit semantic-ir override on an unverified preset throws RisuPromptError
     const custom = createDefaultRisuPrompt('Custom system prompt');
-    const snap = buildTestSnapshot({ program: custom });
     expect(() =>
-      resolveWritingEngine(
-        snap,
-        custom,
-        [],
-        { pinnedSources: [] },
-        {
-          compilerVersion: SEMANTIC_PROMPT_IR_VERSION,
-        }
-      )
+      resolveWritingEngine(custom, {
+        compilerVersion: SEMANTIC_PROMPT_IR_VERSION,
+      })
     ).toThrow(RisuPromptError);
   });
 });
 
 describe('Suite 2: CreativePolicy RP vs Novel Inverted Defaults', () => {
-  test('maps RP and Novel inverted defaults, flipped toggles, viewpoints, focus, unreliable narrator, and validation', () => {
-    // (a) All-'0' RP defaults
-    const rpDefaults = creativePolicyFromPhemeValues('roleplay', {
-      pheme_rp_frame: '0',
-      pheme_rp_authorship: '0',
-      pheme_rp_authority: '0',
-      pheme_viewpoint: '0',
-    });
-    expect(rpDefaults).toEqual(defaultCreativePolicy('roleplay'));
+  test('defines RP and Novel inverted defaults, omniscient check, and policy validation', () => {
+    const rpDefaults = defaultCreativePolicy('roleplay');
     expect(rpDefaults).toEqual({
       mode: 'roleplay',
       frame: 'character',
@@ -480,15 +451,7 @@ describe('Suite 2: CreativePolicy RP vs Novel Inverted Defaults', () => {
       context: { ...DEFAULT_CREATIVE_CONTEXT_POLICY },
     });
 
-    // (b) All-'0' Novel defaults (INVERTED!)
-    const novelDefaults = creativePolicyFromPhemeValues('novel', {
-      pheme_novel_frame: '0',
-      pheme_novel_authorship: '0',
-      pheme_novel_authority: '0',
-      pheme_viewpoint: '0',
-      pheme_unreliable_narrator: '0',
-    });
-    expect(novelDefaults).toEqual(defaultCreativePolicy('novel'));
+    const novelDefaults = defaultCreativePolicy('novel');
     expect(novelDefaults).toEqual({
       mode: 'novel',
       frame: 'ensemble',
@@ -506,83 +469,24 @@ describe('Suite 2: CreativePolicy RP vs Novel Inverted Defaults', () => {
       context: { ...DEFAULT_CREATIVE_CONTEXT_POLICY },
     });
 
-    // (c) Toggling to '1' flips each dimension in opposite directions for RP vs Novel
-    const rpFlipped = creativePolicyFromPhemeValues('roleplay', {
-      pheme_rp_frame: '1',
-      pheme_rp_authorship: '1',
-      pheme_rp_authority: '1',
-    });
-    expect(rpFlipped.frame).toBe('ensemble');
-    expect(rpFlipped.authorship).toEqual({
-      userCharacter: 'shared',
-      actionOutcome: 'established',
-      responseUnit: 'exchange',
-    });
-
-    const novelFlipped = creativePolicyFromPhemeValues('novel', {
-      pheme_novel_frame: '1',
-      pheme_novel_authorship: '1',
-      pheme_novel_authority: '1',
-    });
-    expect(novelFlipped.frame).toBe('character');
-    expect(novelFlipped.authorship).toEqual({
-      userCharacter: 'reserved',
-      actionOutcome: 'attempt',
-      responseUnit: 'manuscript',
-    });
-
-    // (d) All 7 viewpoints map bijectively; focalCharacterName active ONLY for 1, 3, 4
-    const expectedViewpoints: Record<
-      string,
-      { person: string; distance: string; usesFocus: boolean; omniscient: boolean }
-    > = {
-      '0': { person: 'auto', distance: 'auto', usesFocus: false, omniscient: false },
-      '1': { person: 'first', distance: 'auto', usesFocus: true, omniscient: false },
-      '2': { person: 'second', distance: 'auto', usesFocus: false, omniscient: false },
-      '3': { person: 'third', distance: 'limited', usesFocus: true, omniscient: false },
-      '4': { person: 'third', distance: 'deep', usesFocus: true, omniscient: false },
-      '5': { person: 'third', distance: 'objective', usesFocus: false, omniscient: false },
-      '6': { person: 'third', distance: 'omniscient', usesFocus: false, omniscient: true },
-    };
-    const seenPairs = new Set<string>();
-    for (const [vp, spec] of Object.entries(expectedViewpoints)) {
-      const policy = creativePolicyFromPhemeValues('roleplay', {
-        pheme_viewpoint: vp,
-        pheme_focus_character: '  Selene  ',
-      });
-      expect(policy.perspective.person).toBe(spec.person);
-      expect(policy.perspective.distance).toBe(spec.distance);
-      expect(isOmniscientPerspective(policy)).toBe(spec.omniscient);
-      expect(policy.perspective.focalCharacterName).toBe(spec.usesFocus ? 'Selene' : undefined);
-      seenPairs.add(`${policy.perspective.person}:${policy.perspective.distance}`);
-    }
-    expect(seenPairs.size).toBe(7);
-
-    // (e) unreliableNarrator active in Novel only, ignored in RP
+    expect(isOmniscientPerspective(rpDefaults)).toBe(false);
     expect(
-      creativePolicyFromPhemeValues('novel', { pheme_unreliable_narrator: '1' }).perspective
-        .unreliableNarrator
+      isOmniscientPerspective({
+        ...novelDefaults,
+        perspective: { person: 'third', distance: 'omniscient', unreliableNarrator: false },
+      })
     ).toBe(true);
-    expect(
-      creativePolicyFromPhemeValues('roleplay', { pheme_unreliable_narrator: '1' }).perspective
-        .unreliableNarrator
-    ).toBe(false);
 
-    // Auxiliary flags
-    expect(phemeAuxiliaryFlags({ pheme_persona: '0', pheme_context_guard: '0' })).toEqual({
-      personaUse: 'included',
-      contextGuard: true,
-    });
-    expect(phemeAuxiliaryFlags({ pheme_persona: '1', pheme_context_guard: '1' })).toEqual({
-      personaUse: 'unused',
-      contextGuard: false,
-    });
-
-    // (f) validateCreativePolicy round-trips valid policies and rejects malformed input
+    // validateCreativePolicy round-trips valid policies and rejects malformed input
     const fullValid = validateCreativePolicy({
-      ...novelFlipped,
+      ...novelDefaults,
+      frame: 'character',
+      authorship: {
+        userCharacter: 'reserved',
+        actionOutcome: 'attempt',
+        responseUnit: 'manuscript',
+      },
       perspective: {
-        ...novelFlipped.perspective,
         person: 'third',
         distance: 'deep',
         focalEntityId: 'entity_selene-01',
@@ -1223,10 +1127,8 @@ describe('Suite 8: resolveWritingEngine() Routing & prepareNativeRisuRequest No-
   test('routes NativeCreativeProgramV1 directly to semantic-ir (including with Lua triggers and positioned lore) and routes 3rd-party RisuPrompt to legacy-risu', async () => {
     const rp = builtinPromptTemplate('pheme')!.program;
     const preparedBase = await prepareNativeRisuRun(buildTestSnapshot());
-    const basePackages = compiledPackages(preparedBase, 'main');
-    const baseInput = buildMainInput(preparedBase, [], basePackages);
 
-    expect(resolveWritingEngine(preparedBase, rp, basePackages, baseInput)).toEqual({
+    expect(resolveWritingEngine(rp)).toEqual({
       engine: 'semantic-ir',
       compilerVersion: SEMANTIC_PROMPT_IR_VERSION,
       nativeProgram: rp,
@@ -1234,14 +1136,14 @@ describe('Suite 8: resolveWritingEngine() Routing & prepareNativeRisuRequest No-
 
     // 1. explicit-compiler-override on NativeCreativeProgramV1 throws RisuPromptError
     expect(() =>
-      resolveWritingEngine(preparedBase, rp, basePackages, baseInput, {
+      resolveWritingEngine(rp, {
         compilerVersion: PROMPT_COMPILER_VERSION,
       })
     ).toThrow(RisuPromptError);
 
     // 2. Arbitrary 3rd-party RisuPrompt routes cleanly to legacy-risu
     const customPreset = createDefaultRisuPrompt('Custom preset');
-    expect(resolveWritingEngine(preparedBase, customPreset, basePackages, baseInput)).toEqual({
+    expect(resolveWritingEngine(customPreset)).toEqual({
       engine: 'legacy-risu',
       compilerVersion: PROMPT_COMPILER_VERSION,
       reason: 'unverified-preset-program',
@@ -1252,7 +1154,7 @@ describe('Suite 8: resolveWritingEngine() Routing & prepareNativeRisuRequest No-
       ...preparedBase,
       settings: { ...preparedBase.settings, promptCacheOptimizePrompt: false },
     };
-    expect(resolveWritingEngine(optOff, rp, basePackages, baseInput).engine).toBe('semantic-ir');
+    expect(resolveWritingEngine(rp).engine).toBe('semantic-ir');
     const optOffCompiled = compileSnapshotPrompt(optOff, rp);
     expect(optOffCompiled.promptCompilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
     expect(optOffCompiled.promptCompilation?.cachePlan ?? []).toEqual([]);
@@ -1267,9 +1169,7 @@ describe('Suite 8: resolveWritingEngine() Routing & prepareNativeRisuRequest No-
         settings: { promptCacheIsolateDynamicLore: false },
       })
     );
-    const dynPkgs = compiledPackages(dynPrepared, 'main');
-    const dynInput = buildMainInput(dynPrepared, [], dynPkgs);
-    expect(resolveWritingEngine(dynPrepared, rp, dynPkgs, dynInput).engine).toBe('semantic-ir');
+    expect(resolveWritingEngine(rp).engine).toBe('semantic-ir');
     const dynCompiled = compileSnapshotPrompt(dynPrepared, rp);
     expect(dynCompiled.promptCompilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
 
@@ -1294,9 +1194,9 @@ describe('Suite 8: resolveWritingEngine() Routing & prepareNativeRisuRequest No-
       ],
     });
     const luaPrepared = await prepareNativeRisuRun(buildTestSnapshot({ bot: luaAndPosBot }));
-    const luaPkgs = compiledPackages(luaPrepared, 'main');
-    const luaInput = buildMainInput(luaPrepared, [], luaPkgs);
-    expect(resolveWritingEngine(luaPrepared, rp, luaPkgs, luaInput).engine).toBe('semantic-ir');
+    expect(compileSnapshotPrompt(luaPrepared, rp).promptCompilation?.compilerVersion).toBe(
+      SEMANTIC_PROMPT_IR_VERSION
+    );
 
     // prepareNativeRisuRequest is a clean no-op on uimori-semantic-ir-1 when no editRequest hook exists
     const compiledIr = compileSnapshotPrompt(preparedBase);
@@ -2436,183 +2336,5 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
     };
     const measured = measureMainContext(oversizedSnap);
     expect(measured.estimatedInputTokens).toBe(Infinity);
-  });
-});
-
-describe('Suite 12: Lossless Automatic DB Migration (RP, Novel, 19-Block OOC, Hermēneía)', () => {
-  test('migrates Phēmē V6.1.1 (RP, Novel, 19-block OOC) and Hermēneía presets + workspace + combinations + chat_prompt_options losslessly', () => {
-    const store = createTempStore();
-    const legacyNovel = legacyPhemeNovelTemplate();
-    const legacyRp = legacyPhemeRpTemplate();
-    const legacyOoc = legacyPhemeOocTemplate();
-    const legacyHerm = legacyHermeneiaTemplate();
-
-    const novelSaved = store.product.promptPreset({
-      title: 'Phēmē · 소설 V6.1.1 · Uimori r2',
-      role: 'main',
-      program: legacyNovel.program,
-      values: {
-        ...legacyNovel.values,
-        pheme_adult_context: '1',
-        pheme_initiative: '2',
-        pheme_reader_preference: '잔잔한 심리 묘사 선호',
-      },
-    });
-    const rpSaved = store.product.promptPreset({
-      title: 'Phēmē · RP V6.1.1 · Uimori r2',
-      role: 'main',
-      program: legacyRp.program,
-      values: legacyRp.values,
-    });
-    const oocSaved = store.product.promptPreset({
-      title: legacyOoc.title,
-      role: 'main',
-      program: legacyOoc.program,
-      values: {
-        ...legacyOoc.values,
-        pheme_output_language: '1',
-        pheme_persona: '1',
-      },
-    });
-    const hermSaved = store.product.promptPreset({
-      title: 'Hermēneía Prompt v1.2.1',
-      role: 'translation',
-      program: legacyHerm.program,
-      values: {
-        hermeneia_context_integrity: '1',
-        hermeneia_adult_fiction_context: '1',
-      },
-    });
-    const thirdParty = store.product.promptPreset({
-      title: 'Old Phēmē V5.6.0 Archive',
-      role: 'main',
-      program: createDefaultRisuPrompt('Legacy 37-block V5.6.0 content'),
-      values: {},
-    });
-
-    // Apply legacyNovel & legacyHerm to workspace, save a combination, and save per-chat options (including explicit false reset of adult_context!)
-    applyWorkspacePromptPreset(store, {
-      expectedRevision: promptWorkspace(store).revision,
-      role: 'main',
-      presetId: novelSaved.id,
-    });
-    applyWorkspacePromptPreset(store, {
-      expectedRevision: promptWorkspace(store).revision,
-      role: 'translation',
-      presetId: hermSaved.id,
-    });
-
-    const savedCombo = store.product.promptCombination({
-      title: '느와르 미스터리 조합',
-      role: 'main',
-      values: {
-        ...novelSaved.values,
-        pheme_genre_noir_crime: '1',
-        pheme_genre_mystery: '1',
-        pheme_register: '1',
-      },
-      workspaceRevision: promptWorkspace(store).revision,
-    });
-
-    const bot = store.product.content({
-      kind: 'bot',
-      title: '등대지기 셀레네',
-      description: '북쪽 등대',
-      text: '셀레네는 등대를 지킨다.',
-      loading: 'pinned',
-      relatedIds: [],
-    });
-    const chat = store.createChat('마이그레이션 검증 채팅', { botId: bot.id });
-    const chatOptions = new ChatOptionsStore(store);
-    const beforeOptState = chatOptions.get(chat.id);
-    // Explicitly turn adult_context OFF ('0') in this chat even though preset default is ON ('1'), plus custom language!
-    chatOptions.fixed(
-      chat.id,
-      {
-        operationId: 'mig-fix-1',
-        expectedRevision: beforeOptState.revision,
-        binding: beforeOptState.binding,
-        values: {
-          pheme_adult_context: '0',
-          pheme_output_language: '5',
-          pheme_custom_language: '고전 문어체',
-        },
-      },
-      'req-mig-1'
-    );
-    const afterFixBeforeMig = chatOptions.get(chat.id);
-    chatOptions.stage(
-      chat.id,
-      {
-        operationId: 'mig-oneoff-1',
-        expectedRevision: afterFixBeforeMig.revision,
-        binding: afterFixBeforeMig.binding,
-        values: {
-          pheme_pacing: '3',
-        },
-      },
-      'req-mig-2'
-    );
-
-    // Run migration!
-    migrateLegacyNativePresets(store);
-
-    // 1. All 4 target presets upgraded to Native formats with revision + 1; 3rd-party untouched!
-    const migNovel = store.product.stored('prompt-preset', novelSaved.id);
-    const migRp = store.product.stored('prompt-preset', rpSaved.id);
-    const migOoc = store.product.stored('prompt-preset', oocSaved.id);
-    const migHerm = store.product.stored('prompt-preset', hermSaved.id);
-    const migThird = store.product.stored('prompt-preset', thirdParty.id);
-
-    expect(migNovel.revision).toBe(novelSaved.revision + 1);
-    expect(isNativeCreativeProgram(migNovel.program)).toBe(true);
-    expect(migNovel.values?.adult_context).toBe(true);
-    expect(migNovel.values?.initiative).toBe('proactive');
-    expect(migNovel.values?.reader_preference).toBe('잔잔한 심리 묘사 선호');
-
-    expect(migRp.revision).toBe(rpSaved.revision + 1);
-    expect(isNativeCreativeProgram(migRp.program)).toBe(true);
-
-    expect(migOoc.revision).toBe(oocSaved.revision + 1);
-    expect(isNativeCreativeProgram(migOoc.program)).toBe(true);
-    const oocProg = migOoc.program as NativeCreativeProgramV1;
-    expect(oocProg.constitution.modeContractMd).toContain('family="ooc"');
-    expect(migOoc.values?.language).toBe('en');
-    expect(migOoc.values?.persona_unused).toBe(true);
-
-    expect(migHerm.revision).toBe(hermSaved.revision + 1);
-    expect(isNativeTranslationProgram(migHerm.program)).toBe(true);
-    expect(migHerm.values).toEqual({
-      context_integrity: true,
-      adult_context: true,
-    });
-    expect(extractNativeHermeneiaProgram(legacyHerm.program)?.origin?.family).toBe('hermeneia');
-
-    expect(migThird.revision).toBe(thirdParty.revision);
-    expect(isNativeCreativeProgram(migThird.program)).toBe(false);
-
-    // 2. Workspace, saved combination, and per-chat fixed + one-off options all migrated with ZERO conflicts!
-    const wsAfter = promptWorkspace(store);
-    expect(wsAfter.main.presetId).toBe(migNovel.id);
-    expect(isNativeCreativeProgram(wsAfter.main.program)).toBe(true);
-    expect(wsAfter.translation.presetId).toBe(migHerm.id);
-    expect(isNativeTranslationProgram(wsAfter.translation.program)).toBe(true);
-
-    const comboAfter = store.product.stored('prompt-combination', savedCombo.id);
-    expect(comboAfter.revision).toBe(savedCombo.revision + 1);
-    expect(comboAfter.values.register).toBe('contemporary_literary');
-    expect(comboAfter.values.genres).toBe(JSON.stringify(['mystery', 'noir_crime']));
-
-    const chatOptsAfter = chatOptions.get(chat.id);
-    expect(chatOptsAfter.conflicts).toEqual([]);
-    // Explicit false reset preserved (NOT silently reverted to preset's true default)!
-    expect(chatOptsAfter.fixedValues.adult_context).toBe(false);
-    expect(chatOptsAfter.fixedValues.language).toBe(encodeSelectCustomPromptValue('고전 문어체'));
-    expect(chatOptsAfter.pending[0]?.values.pacing).toBe('rapid_advance');
-
-    // 3. Idempotent second run changes nothing!
-    migrateLegacyNativePresets(store);
-    expect(store.product.stored('prompt-preset', novelSaved.id).revision).toBe(migNovel.revision);
-    expect(store.product.stored('prompt-preset', hermSaved.id).revision).toBe(migHerm.revision);
   });
 });

@@ -32,9 +32,9 @@ function verifyAssets(db, directory) {
   let count = 0;
   for (const [table, column] of [
     ['image_blobs', 'hash'],
+    ['media_blobs', 'hash'],
     ['theme_assets', 'hash'],
     ['font_assets', 'id'],
-    ['attachment_blobs', 'hash'],
   ]) {
     if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))
       continue;
@@ -45,7 +45,6 @@ function verifyAssets(db, directory) {
         throw new Error('Invalid asset reference');
       let content = bytes;
       if (content === null) {
-        if (table === 'attachment_blobs') throw new Error('Missing attachment asset');
         if (verified.has(hash)) continue;
         const file = join(directory, `${database}.blobs`, 'sha256', hash.slice(0, 2), hash);
         if (!lstatSync(file, { throwIfNoEntry: false })?.isFile() || realpathSync(file) !== file)
@@ -98,6 +97,7 @@ export function inspectData(directory, { integrity = false, idle = true, columns
               .get();
       if (count) active[name] = count;
     }
+    /** @type {{ schema: number; active: Record<string, number>; columns?: Record<string, string[]>; verifiedAssets?: number; integrity?: string }} */
     const result = { schema: db.prepare('PRAGMA user_version').get().user_version, active };
     if (columns) result.columns = tableColumns;
     if (idle && Object.keys(active).length)
@@ -371,6 +371,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     },
   };
   if (!actions[command])
-    throw new Error('Expected inspect, audit, backup, restore, credentials, or snapshot');
+    throw new Error(
+      'Expected inspect, audit, backup, restore, credentials, snapshot, compact, maintenance, or close-maintenance'
+    );
   console.log(JSON.stringify(await actions[command]()));
 }

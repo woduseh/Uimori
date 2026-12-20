@@ -1259,7 +1259,9 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
         expect(methodRes.headers.get('allow')).toBe('POST');
       }
 
-      const sse = await openAcpSse(`${ctx.address}/api/acp/sessions/${session.id}/stream`);
+      const sse = await openAcpSse(
+        `${ctx.address}/api/events?acp=${encodeURIComponent(session.id)}`
+      );
       try {
         const sendRes = await ctx.app.inject({
           method: 'POST',
@@ -1333,7 +1335,9 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
         })
       ).json() as { id: string };
 
-      const sse = await openAcpSse(`${ctx.address}/api/acp/sessions/${session.id}/stream`);
+      const sse = await openAcpSse(
+        `${ctx.address}/api/events?acp=${encodeURIComponent(session.id)}`
+      );
       try {
         // 1. Auto-deny non-Uimori + auto-allow safe Uimori
         await ctx.app.inject({
@@ -1454,7 +1458,9 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
         })
       ).json() as { id: string };
 
-      const sse = await openAcpSse(`${ctx.address}/api/acp/sessions/${session.id}/stream`);
+      const sse = await openAcpSse(
+        `${ctx.address}/api/events?acp=${encodeURIComponent(session.id)}`
+      );
       try {
         await ctx.app.inject({
           method: 'POST',
@@ -1509,7 +1515,9 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
         thoughtLevel: 'high',
       });
 
-      const sse = await openAcpSse(`${ctx.address}/api/acp/sessions/${session.id}/stream`);
+      const sse = await openAcpSse(
+        `${ctx.address}/api/events?acp=${encodeURIComponent(session.id)}`
+      );
       try {
         // Test cancel mid-turn
         await ctx.app.inject({
@@ -1622,7 +1630,7 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
       ).json() as { id: string };
 
       const firstSse = await openAcpSse(
-        `${ctx.address}/api/acp/sessions/${firstSession.id}/stream`
+        `${ctx.address}/api/events?acp=${encodeURIComponent(firstSession.id)}`
       );
       try {
         await ctx.app.inject({
@@ -1662,7 +1670,7 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
       ).json() as { id: string };
 
       const secondSse = await openAcpSse(
-        `${ctx.address}/api/acp/sessions/${secondSession.id}/stream`
+        `${ctx.address}/api/events?acp=${encodeURIComponent(secondSession.id)}`
       );
       try {
         await ctx.app.inject({
@@ -1831,7 +1839,9 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
       expect(folderSaved.revision).toBe(orgCreated.revision + 1);
 
       // Enriched open library editor context header includes content kind and read hint
-      const sse = await openAcpSse(`${ctx.address}/api/acp/sessions/${session.id}/stream`);
+      const sse = await openAcpSse(
+        `${ctx.address}/api/events?acp=${encodeURIComponent(session.id)}`
+      );
       try {
         const msgRes = await ctx.app.inject({
           method: 'POST',
@@ -1876,8 +1886,9 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
       payload: { scope: { kind: 'chat', chatId: chat.id } },
     });
     expect(created.statusCode).toBe(200);
-    const url = '/api/acp/sessions/' + created.json().id;
-    const sse = await openAcpSse(ctx.address + url + '/stream');
+    const sessionId = created.json().id as string;
+    const url = '/api/acp/sessions/' + sessionId;
+    const sse = await openAcpSse(`${ctx.address}/api/events?acp=${encodeURIComponent(sessionId)}`);
     const send = async (text: string, selected?: string) => {
       const before = sse.events.length;
       const result = await ctx.app.inject({
@@ -1961,8 +1972,12 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
       const sessionA = createA.json() as { id: string };
       const sessionB = createB.json() as { id: string };
 
-      const sseA = await openAcpSse(`${ctx.address}/api/acp/sessions/${sessionA.id}/stream`);
-      const sseB = await openAcpSse(`${ctx.address}/api/acp/sessions/${sessionB.id}/stream`);
+      const sseA = await openAcpSse(
+        `${ctx.address}/api/events?acp=${encodeURIComponent(sessionA.id)}`
+      );
+      const sseB = await openAcpSse(
+        `${ctx.address}/api/events?acp=${encodeURIComponent(sessionB.id)}`
+      );
       try {
         const [sendA, sendB] = await Promise.all([
           ctx.app.inject({
@@ -2395,7 +2410,9 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
       });
       expect(createY.statusCode).toBe(200);
       const sessionY = createY.json() as { id: string };
-      const sseY = await openAcpSse(`${ctx.address}/api/acp/sessions/${sessionY.id}/stream`);
+      const sseY = await openAcpSse(
+        `${ctx.address}/api/events?acp=${encodeURIComponent(sessionY.id)}`
+      );
       try {
         const sendY = await ctx.app.inject({
           method: 'POST',

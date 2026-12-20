@@ -145,11 +145,6 @@ export const promptOperations = {
     promptWorkspace
   ),
   applyPreset: defineOperation('prompts.applyPreset', applyPromptPresetInput, promptWorkspace),
-  applyCombination: defineOperation(
-    'prompts.applyCombination',
-    applyPromptCombinationInput,
-    promptWorkspace
-  ),
   updateCombination: defineOperation(
     'prompts.updateCombination',
     updatePromptCombinationInput,

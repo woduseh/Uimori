@@ -430,7 +430,6 @@ export async function inspectNextRequest(
       profileRevision: profile.revision,
       promptWorkspaceRevision: workspace.revision,
       modelWorkspaceRevision: workspace.revision,
-      contextRevision: null,
       requestHash: createHash('sha256')
         .update(requestImages.length ? JSON.stringify([request, requestImages]) : request)
         .digest('hex'),
@@ -460,7 +459,7 @@ export async function inspectNextRequest(
       pinnedEntries: null,
       selectionPending: false,
     },
-    summary: { available: null, inUse: null, compactedSources: null, compactionPending: null },
+    summary: { compactedSources: null },
     caveats: ['LOCAL_TOKEN_ESTIMATE', 'SNAPSHOT_MAY_CHANGE'],
     error: null,
   };
@@ -534,8 +533,6 @@ export async function inspectNextRequest(
         snapshot = { ...snapshot, contextPlan: error.plan };
       }
     }
-    result.summary.available = false;
-    result.summary.inUse = false;
     result.summary.compactedSources = snapshot.contextPlan?.compacted.length ?? 0;
     result.lore.retainedEntries = snapshot.loreContext?.entries.length ?? null;
     if (!target) {
@@ -630,7 +627,6 @@ export async function inspectNextRequest(
       result.tokens.imageEstimate = measured.imageEstimate;
       result.tokens.utilization = estimated / budget.inputTokenLimit;
       result.tokens.status = estimated > budget.inputTokenLimit ? 'over-budget' : 'within-budget';
-      result.summary.compactionPending = false;
       result.lore.pinnedEntries = (built.input.pinnedSources ?? []).filter(
         (item) => item.kind === 'lore'
       ).length;

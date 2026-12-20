@@ -11,7 +11,7 @@ import { createApp } from '../server/app.js';
 import { compileTranslationPrompt, translationInput } from '../core/auxiliary.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import type { BotTranslationGuide } from '../core/translation-guide.js';
-import { readTranslationSelection } from '../server/execution/run-projections.js';
+import { readSourceTranslationSelection } from '../server/execution/run-projections.js';
 import { sourceTimeContext } from '../server/library/product-auxiliary.js';
 import { promptWorkspace } from '../server/library/prompt-workspace.js';
 import { fixtureBotInput } from './fixtures/chat.js';
@@ -24,7 +24,7 @@ import {
   validateProviderSettingVersion,
 } from '../server/providers/provider-archive.js';
 import { DATABASE_SCHEMA_VERSION } from '../server/db/database-schema.js';
-import type { Connection, Content, ModelPreset, PromptPreset } from '../core/product.js';
+import type { Connection, Content, PromptPreset } from '../core/product.js';
 
 const firstScene = 'Golden LANTERN 아래 붉은 우산을 든 미라가 부두에서 기다렸다.';
 const secondScene = '강물 위로 보라색우산이 천천히 떠내려갔다.';
@@ -90,7 +90,7 @@ test('a backup snapshot gains restore protection on download and offline recover
   }
 });
 
-test('stored presets, provider archives and model snapshots carrying legacy evaluationTools load without error, drop the field and keep writing requests identical', async () => {
+test('provider archives, model snapshots and legacy run snapshots carrying retired evaluationTools drop the field without error', async () => {
   const store = database();
   const bot = store.product.content(
     fixtureBotInput('Mira of the Pier', 'Lantern keeper')
@@ -141,20 +141,7 @@ test('stored presets, provider archives and model snapshots carrying legacy eval
   };
   const insert = store.db.prepare('INSERT INTO provider_settings VALUES(?,?,?,?)');
   insert.run('connection', connection.id, connection.revision, JSON.stringify(connection));
-  for (const model of [legacyModelBody, obsoleteModelBody, plainModelBody])
-    insert.run('model', model.id, model.revision, JSON.stringify(model));
-
-  const listed = store.product.all('model') as ModelPreset[];
-  expect(listed.map((item) => item.id)).toEqual([
-    'model-legacy-eval',
-    'model-obsolete-eval',
-    'model-plain',
-  ]);
-  for (const item of listed) expect(item).not.toHaveProperty('evaluationTools');
-  expect(store.product.stored('model', 'model-legacy-eval')).not.toHaveProperty('evaluationTools');
-  expect(store.product.stored('model', 'model-obsolete-eval')).not.toHaveProperty(
-    'evaluationTools'
-  );
+  insert.run('model', plainModelBody.id, plainModelBody.revision, JSON.stringify(plainModelBody));
 
   for (const legacy of [legacyModelBody, obsoleteModelBody]) {
     expect(() =>
@@ -169,9 +156,9 @@ test('stored presets, provider archives and model snapshots carrying legacy eval
     expect(validatedSnapshot).not.toHaveProperty('evaluationTools');
   }
 
-  const legacySnapshot = store.product.modelSnapshot('model-legacy-eval', undefined, false);
   const plainSnapshot = store.product.modelSnapshot('model-plain', undefined, false);
-  expect(legacySnapshot).not.toHaveProperty('evaluationTools');
+  const validatedLegacySnapshot = validateModelSnapshot({ ...legacyModelBody, connection });
+  expect(validatedLegacySnapshot).not.toHaveProperty('evaluationTools');
 
   const latestChat = store.chat(chat.id);
   const baseProfile = store.product.snapshot(latestChat.id, 'inspect');
@@ -194,7 +181,7 @@ test('stored presets, provider archives and model snapshots carrying legacy eval
       ...baseRunSnapshot,
       profile: {
         ...baseRunSnapshot.profile,
-        models: { ...baseRunSnapshot.profile.models, main: legacySnapshot },
+        models: { ...baseRunSnapshot.profile.models, main: validatedLegacySnapshot },
       },
     },
     { preview: true }
@@ -204,7 +191,7 @@ test('stored presets, provider archives and model snapshots carrying legacy eval
   expect(legacyBuilt.request.stable.tools.some((tool) => tool.name.startsWith('eval_'))).toBe(
     false
   );
-  expect(JSON.stringify(encodeMainPreview(legacyBuilt.request, legacySnapshot).body)).toBe(
+  expect(JSON.stringify(encodeMainPreview(legacyBuilt.request, validatedLegacySnapshot).body)).toBe(
     JSON.stringify(encodeMainPreview(plainBuilt.request, plainSnapshot).body)
   );
 
@@ -216,7 +203,7 @@ test('stored presets, provider archives and model snapshots carrying legacy eval
       ...baseRunSnapshot.profile,
       models: {
         ...baseRunSnapshot.profile.models,
-        main: { ...legacySnapshot, evaluationTools: legacyModelBody.evaluationTools },
+        main: { ...plainSnapshot, evaluationTools: legacyModelBody.evaluationTools },
       },
     },
     mainJudgmentEnabled: true,
@@ -254,44 +241,6 @@ test('stored presets, provider archives and model snapshots carrying legacy eval
   expect(recoveredSnapshot.judgmentRecovery).toBe(true);
   expect(recoveredSnapshot.mainJudgment.response).toBe(candidateText);
   expect(recoveredSnapshot.profile.models.main).not.toHaveProperty('evaluationTools');
-
-  const readRawModel = (id: string) =>
-    JSON.parse(
-      (
-        store.db
-          .prepare("SELECT body FROM provider_settings WHERE kind='model' AND id=?")
-          .get(id) as { body: string }
-      ).body
-    );
-  expect(readRawModel('model-legacy-eval')).toHaveProperty('evaluationTools');
-  expect(readRawModel('model-obsolete-eval')).toHaveProperty('evaluationTools');
-  expect(
-    store.product.moveModel('model-legacy-eval', {
-      targetId: 'model-obsolete-eval',
-      position: 'after',
-      expectedOrder: ['model-legacy-eval', 'model-obsolete-eval', 'model-plain'],
-    })
-  ).toEqual({ moved: true });
-  expect(readRawModel('model-legacy-eval')).toMatchObject({ displayOrder: 1 });
-  expect(readRawModel('model-legacy-eval')).not.toHaveProperty('evaluationTools');
-  expect(readRawModel('model-obsolete-eval')).toMatchObject({ displayOrder: 0 });
-  expect(readRawModel('model-obsolete-eval')).not.toHaveProperty('evaluationTools');
-
-  const resaved = store.product.model(
-    {
-      title: 'Horizon model resaved',
-      connectionId: connection.id,
-      modelId: baseModel.modelId,
-      maxOutputTokens: baseModel.maxOutputTokens,
-      temperature: baseModel.temperature,
-      enabled: true,
-      expectedRevision: 1,
-    },
-    'model-legacy-eval'
-  ) as ModelPreset;
-  expect(resaved.revision).toBe(2);
-  expect(resaved).not.toHaveProperty('evaluationTools');
-  expect(readRawModel('model-legacy-eval')).not.toHaveProperty('evaluationTools');
 });
 
 test('reopening preserves legacy working prompt programs as preset references, options and library edits', async () => {
@@ -388,7 +337,7 @@ test('legacy BotTranslationGuide snapshots without sources remain compatible dur
     terms: [{ source: 'Mira', target: '미라' }],
   };
   const resolved = store.product.resolveJobPrompt(
-    readTranslationSelection(store, source.runId!, {}),
+    readSourceTranslationSelection(store, source, {}),
     { translationGuide: legacyGuide }
   );
   const input = translationInput(

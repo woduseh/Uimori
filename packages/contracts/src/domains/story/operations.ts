@@ -1,6 +1,5 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
-import { queryInt } from '../query.js';
 import { nonBlank } from '../text.js';
 
 const id = nonBlank(100);
@@ -24,43 +23,6 @@ const writeNoteOutput = z.strictObject({
   note: z.looseObject({ id: z.string(), chatId: z.string() }),
   revision: z.int().nonnegative(),
 });
-
-export const searchAssetManifestInput = z.strictObject({
-  ...chatTarget,
-  query: z.string().optional(),
-  actor: z.string().optional(),
-  outfit: z.string().optional(),
-  location: z.string().optional(),
-  allowedUse: z.enum(['inline', 'profile']).optional(),
-  offset: queryInt(z.int()).optional(),
-  limit: queryInt(z.int()).optional(),
-});
-
-const assetMetadata = z.looseObject({
-  id: z.string(),
-  chatId: z.string(),
-  revision: z.int(),
-});
-
-const searchAssetManifestOutput = z.strictObject({
-  items: z.array(assetMetadata),
-  total: z.int().nonnegative(),
-  nextOffset: z.int().nonnegative().nullable(),
-});
-
-export const resolveAssetManifestInput = z.strictObject({
-  ...chatTarget,
-  ref: z.unknown().optional(),
-  use: z.unknown().optional(),
-  actor: z.unknown().optional(),
-  outfit: z.unknown().optional(),
-  location: z.unknown().optional(),
-});
-
-const resolveAssetManifestOutput = z.discriminatedUnion('ok', [
-  z.strictObject({ ok: z.literal(true), asset: assetMetadata }),
-  z.strictObject({ ok: z.literal(false), fallback: z.literal('no-image'), error: z.string() }),
-]);
 
 export const readStoryUiPinsInput = z.strictObject({
   ...chatTarget,
@@ -183,16 +145,6 @@ const validateWorkScriptsOutput = z.strictObject({
 
 export const storyOperations = {
   writeNote: defineOperation('story.writeNote', writeNoteInput, writeNoteOutput),
-  searchAssetManifest: defineOperation(
-    'story.searchAssetManifest',
-    searchAssetManifestInput,
-    searchAssetManifestOutput
-  ),
-  resolveAssetManifest: defineOperation(
-    'story.resolveAssetManifest',
-    resolveAssetManifestInput,
-    resolveAssetManifestOutput
-  ),
   readStoryUiPins: defineOperation(
     'story.readStoryUiPins',
     readStoryUiPinsInput,

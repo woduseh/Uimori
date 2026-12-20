@@ -232,7 +232,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
         claimId: 'loc-claim',
         supersedesEventId: null,
         status: 'confirmed',
-        origin: 'handover',
+        origin: 'author',
         payload: {
           kind: 'fact',
           factType: 'location',
@@ -953,7 +953,6 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     store.narrativeLedger.updateFrame(chat.id, {
       defaults: {
         defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: mira.id },
-        autoExtract: false,
       },
       direction: { includeIds: [ren.id] },
     });

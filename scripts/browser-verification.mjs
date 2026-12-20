@@ -27,7 +27,6 @@ import {
   startServer,
 } from './lib.mjs';
 import { requiredNode, supportedNode } from './node-runtime.mjs';
-import { startProviderFixture } from './provider-management-fixture.mjs';
 import { parseOptions } from './release-common.mjs';
 
 function parseShard(value) {
@@ -121,7 +120,6 @@ export async function runBrowserVerification({
   files = [],
   explicitTargets = false,
   grep,
-  providerFixture = false,
   privateMaterials = false,
   timeout = 600_000,
   limitations = [],
@@ -180,7 +178,6 @@ export async function runBrowserVerification({
   await json(path.join(directory, 'ownership.json'), ownership);
   let environmentBlocked = false,
     cancelled = false,
-    fixture,
     endBrowserTurn;
   const cancellationCleanup = [];
   const cancel = (signal) => {
@@ -217,10 +214,8 @@ export async function runBrowserVerification({
     const temp = path.join(runtime, 'temp');
     await mkdir(temp, { recursive: true });
     assertNotCancelled();
-    if (providerFixture) fixture = await startProviderFixture();
     const env = localVerificationEnv({
       UIMORI_BUILD_ID: identity.buildId,
-      ...(fixture ? { UIMORI_PROVIDER_FIXTURE_URL: fixture.url } : {}),
       UIMORI_ARTIFACT_DIR: directory,
       UIMORI_BROWSER_OUTPUT: path.join(directory, 'browser'),
       UIMORI_SECRET_CANARY: canary,
@@ -351,15 +346,6 @@ export async function runBrowserVerification({
         await killOwned(child);
       } catch (error) {
         cleanupErrors.push(error.message);
-      }
-    if (fixture)
-      try {
-        await fixture.close();
-      } catch (error) {
-        cleanupErrors.push(error.message);
-      } finally {
-        summary.providerFixture = fixture.stats();
-        failures.push(...summary.providerFixture.errors.map((message) => `Fixture: ${message}`));
       }
     const live = [...children].filter(
       (child) => child.pid && child.exitCode === null && child.signalCode === null

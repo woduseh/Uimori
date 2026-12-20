@@ -136,14 +136,6 @@ export function assertThemeAssetsStored(db: DatabaseSync, assets: ThemeAsset[] =
 }
 
 export function themeAssetHashes(body: unknown): string[] {
-  if (body && typeof body === 'object' && '__uimoriUndoStack' in body) {
-    const entries = (body as { entries?: unknown }).entries;
-    if (Array.isArray(entries)) {
-      return entries.flatMap((entry) =>
-        themeAssetHashes((entry as { model?: unknown } | null)?.model)
-      );
-    }
-  }
   const assets = (body as { assets?: unknown } | null)?.assets;
   return Array.isArray(assets)
     ? assets.flatMap((asset) =>
@@ -156,10 +148,14 @@ export function pruneThemeAssets(db: DatabaseSync, candidates: Iterable<string> 
   const referenced = new Set<string>();
   for (const row of db.prepare("SELECT body FROM versions WHERE kind='theme'").all())
     for (const hash of themeAssetHashes(JSON.parse(String(row.body)))) referenced.add(hash);
-  for (const undoTable of ['resource_undo_entries', 'resource_undo'] as const) {
-    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(undoTable))
-      continue;
-    for (const row of db.prepare(`SELECT model FROM ${undoTable} WHERE kind='theme'`).iterate())
+  if (
+    db
+      .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='resource_undo_entries'")
+      .get()
+  ) {
+    for (const row of db
+      .prepare("SELECT model FROM resource_undo_entries WHERE kind='theme'")
+      .iterate())
       for (const hash of themeAssetHashes(parseUndoModel(row.model))) referenced.add(hash);
   }
   const themeCpPrefix = `${RESOURCE_CHECKPOINT_KEY_PREFIX}theme:`;

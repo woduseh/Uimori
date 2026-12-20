@@ -39,14 +39,10 @@ export type VisibilityScope = {
   timeAnchor?: NarrativeTimeAnchor;
 };
 
-export type SceneVisibilityOverride =
-  | { kind: 'verbatim' }
-  | { kind: 'restricted'; visibleText: string; sourceHash?: string }
-  | { kind: 'omitted' };
+export type SceneVisibilityOverride = { kind: 'verbatim' } | { kind: 'omitted' };
 
 export type ProjectedScene =
   | { kind: 'verbatim'; sourceId: string; sourceHash: string; text: string }
-  | { kind: 'restricted'; sourceId: string; visibleText: string; projectionHash: string }
   | { kind: 'omitted'; sourceId: string };
 
 export type VisibleEntity = {
@@ -535,20 +531,6 @@ export function evaluateNarrativeVisibility(
     if (!sceneInContext(entry) || override?.kind === 'omitted') {
       return { kind: 'omitted', sourceId: entry.revision };
     }
-    if (override?.kind === 'restricted') {
-      // Sia #5 fail-closed rule: if explicitly restricted but visibleText is empty or sourceHash
-      // became stale after an edit, fail closed to 'omitted' — NEVER revert silently to verbatim!
-      const staleHash = Boolean(override.sourceHash && override.sourceHash !== currentHash);
-      if (!override.visibleText.trim() || staleHash) {
-        return { kind: 'omitted', sourceId: entry.revision };
-      }
-      return {
-        kind: 'restricted',
-        sourceId: entry.revision,
-        visibleText: override.visibleText,
-        projectionHash: sha256Hex(override.visibleText),
-      };
-    }
     return {
       kind: 'verbatim',
       sourceId: entry.revision,
@@ -579,9 +561,7 @@ export function evaluateNarrativeVisibility(
       projectedSceneDigests: projectedHistory.map((scene) =>
         scene.kind === 'omitted'
           ? ['omitted', scene.sourceId]
-          : scene.kind === 'restricted'
-            ? ['restricted', scene.sourceId, scene.projectionHash]
-            : ['verbatim', scene.sourceId, scene.sourceHash]
+          : ['verbatim', scene.sourceId, scene.sourceHash]
       ),
       ...(effectiveScope.timeAnchor ? { timeAnchor: effectiveScope.timeAnchor } : {}),
     })
@@ -614,26 +594,13 @@ export function applyVisibleHistory(
   return history.map((entry) => {
     const scene = bySource.get(entry.revision);
     if (!scene || scene.kind === 'verbatim') return entry;
-    if (scene.kind === 'omitted') {
-      return {
-        ...entry,
-        text: '',
-        contentHash: undefined,
-        sceneContext: {
-          revision: entry.sceneContext?.revision ?? 1,
-          sceneEnabled: false,
-          requestEnabled: false,
-          requestText: null,
-        },
-      };
-    }
     return {
       ...entry,
-      text: scene.visibleText,
-      contentHash: scene.projectionHash,
+      text: '',
+      contentHash: undefined,
       sceneContext: {
         revision: entry.sceneContext?.revision ?? 1,
-        sceneEnabled: true,
+        sceneEnabled: false,
         requestEnabled: false,
         requestText: null,
       },
@@ -666,17 +633,6 @@ export function projectVisibleLogicalHistory<
     const scene = bySource.get(rev);
     if (!scene || scene.kind === 'verbatim') {
       out.push(turn);
-      continue;
-    }
-    if (scene.kind === 'omitted') continue;
-    // For restricted scenes, emit only the restricted visibleText on assistant turns
-    // and never leak unprojected user request text for that restricted scene.
-    if (turn.role === 'assistant') {
-      out.push({
-        ...turn,
-        text: scene.visibleText,
-        ...(turn.sourceHash !== undefined ? { sourceHash: scene.projectionHash } : {}),
-      });
     }
   }
   return out;

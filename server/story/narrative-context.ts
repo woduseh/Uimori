@@ -158,7 +158,7 @@ function resolveOpeningStaging(
 
 /**
  * Reads the settled `visualReceipt` strictly from the latest non-omitted verbatim ancestor scene
- * along this branch (never sibling branches, never omitted/restricted scenes, never beyond flashback readThrough).
+ * along this branch (never sibling branches, never omitted scenes, never beyond flashback readThrough).
  * Re-validates against the current visibility-gated catalog and current manuscript hash so direct
  * manuscript edits (e.g. outfit changes) recompute beats/activeOutfitByEntity from start-of-scene outfits.
  */
@@ -170,8 +170,6 @@ function readLatestVisibleVisualReceipt(
   for (let i = visibleHistory.length - 1; i >= 0; i--) {
     const entry = visibleHistory[i]!;
     if (entry.kind === 'omitted') continue;
-    // Do not leak full visualReceipt from a restricted scene; let visibleText fallback handle it.
-    if (entry.kind !== 'verbatim') return null;
     const row = store.db
       .prepare(
         `SELECT json_extract(r.snapshot,'$.visualReceipt') AS visualReceiptJson
@@ -782,10 +780,10 @@ export function resolveNarrativeContext(
 
   const recentVisibleHistoryTexts = visible.history
     .filter(
-      (entry): entry is Exclude<ProjectedScene, { kind: 'omitted' }> => entry.kind !== 'omitted'
+      (entry): entry is Extract<ProjectedScene, { kind: 'verbatim' }> => entry.kind === 'verbatim'
     )
     .slice(-3)
-    .map((entry) => (entry.kind === 'verbatim' ? entry.text : entry.visibleText));
+    .map((entry) => entry.text);
 
   const branchWorkState = resolveWorkStateAtRevision(
     store,
@@ -1228,9 +1226,9 @@ export function resolveVisibleContextForChat(
 
 /**
  * Projects scene visibility overrides onto history for translation CBS evaluation (P0-5):
- * preserves the target scene itself as verbatim while enforcing omitted/restricted overrides
- * (with fail-closed stale hash protection) on all other scenes so `{{previouscharchat}}` etc.
- * can NEVER resurrect excluded/restricted prior scenes into `sourceText`.
+ * preserves the target scene itself as verbatim while enforcing omitted overrides
+ * on all other scenes so `{{previouscharchat}}` etc.
+ * can NEVER resurrect excluded prior scenes into `sourceText`.
  */
 export function resolveTranslationVisibleHistory(
   store: Store,
@@ -1254,18 +1252,6 @@ export function resolveTranslationVisibleHistory(
     const override = overrides[entry.revision];
     if (!sceneInContext(entry) || override?.kind === 'omitted') {
       return { kind: 'omitted', sourceId: entry.revision };
-    }
-    if (override?.kind === 'restricted') {
-      const staleHash = Boolean(override.sourceHash && override.sourceHash !== currentHash);
-      if (!override.visibleText.trim() || staleHash) {
-        return { kind: 'omitted', sourceId: entry.revision };
-      }
-      return {
-        kind: 'restricted',
-        sourceId: entry.revision,
-        visibleText: override.visibleText,
-        projectionHash: sha256Hex(override.visibleText),
-      };
     }
     return {
       kind: 'verbatim',

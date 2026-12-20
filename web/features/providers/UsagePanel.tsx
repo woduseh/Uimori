@@ -134,7 +134,7 @@ export function UsagePanel({
   const error = usageQuery.error ? toUiMessage(usageQuery.error) : null;
   const invalid = period === 'custom' && !validUsageRange(draft);
   const exports = (group: string) =>
-    `/api/usage/export?${new URLSearchParams({ ...range, group, lang: 'ko' })}`;
+    `/api/usage/export?${new URLSearchParams({ ...range, group })}`;
   const rows: Row[] = (current?.models ?? []).map((item) => ({
     ...item,
     id: JSON.stringify([item.connectionId, item.modelId]),

@@ -1109,18 +1109,6 @@
   color: var(--info);
 }
 
-.helper-harness-badge.is-harness-codex {
-  background: var(--success-bg);
-  border-color: var(--success-line);
-  color: var(--success);
-}
-
-.helper-harness-badge.is-harness-claude {
-  background: var(--warning-bg);
-  border-color: var(--warning-line);
-  color: var(--warning);
-}
-
 .helper-harness-badge.is-subtle {
   font-weight: var(--weight-medium);
 }
@@ -1139,31 +1127,6 @@
 
 .helper-status-dot.is-issue {
   background: var(--warning);
-}
-
-/* New conversation subscription launcher */
-.helper-launcher {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.helper-launcher-segment,
-.helper-picker-tab-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.helper-launcher-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-inline: 10px;
-  color: var(--muted);
-  font-size: var(--font-small);
 }
 
 /* Unified composer model trigger */
@@ -1530,10 +1493,6 @@ button.helper-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
   color: var(--text);
   font-size: var(--font-small);
   outline: none;
-}
-
-.acp-sidebar-filter > button {
-  padding-inline: 6px;
 }
 
 .acp-sidebar-list {

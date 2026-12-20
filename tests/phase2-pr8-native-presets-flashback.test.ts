@@ -9,7 +9,6 @@ import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-mode
 import {
   createEmptyNativeCreativeProgram,
   isNativeCreativeProgram,
-  isNativePromptProgram,
   type NativeCreativeProgramV1,
 } from '../core/creative-preset.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
@@ -41,7 +40,6 @@ import {
   retryIllustration,
 } from '../server/illustration/illustrations.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
-import { legacyPhemeNovelTemplate } from './fixtures/legacy-pheme-risu.js';
 import {
   createEntity,
   createEpistemic,
@@ -50,7 +48,6 @@ import {
   readNarrativeGraph,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
-import { extractNativePhemeProgram } from '../server/library/native-pheme-preset.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import {
   applyWorkspacePromptPreset,
@@ -142,7 +139,7 @@ function makeNativeWork(
 }
 
 describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
-  test('ships canonical built-in Phēmē as NativeCreativeProgramV1, extracts legacy Phēmē losslessly, stays on uimori-semantic-ir-1 after edit, and rejects non-Phēmē extraction / .risup export', async () => {
+  test('ships canonical built-in Phēmē as NativeCreativeProgramV1, stays on uimori-semantic-ir-1 after edit, and rejects .risup export', async () => {
     const { store } = await makeApp();
     const phemeTemplate = builtinPromptTemplate('pheme-novel');
     expect(phemeTemplate).toBeTruthy();
@@ -160,11 +157,6 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
     expect(phemeSummary?.semanticCompatible).toBe(true);
 
     expect(isNativeCreativeProgram(phemePreset.program)).toBe(true);
-    const legacyExtracted = extractNativePhemeProgram(
-      legacyPhemeNovelTemplate().program,
-      legacyPhemeNovelTemplate().values
-    );
-    expect(legacyExtracted.origin?.family).toBe('pheme');
     const nativeProgram = phemePreset.program as NativeCreativeProgramV1;
     expect(nativeProgram.origin?.family).toBe('pheme');
     expect(nativeProgram.origin?.edition).toBe('v6.1.1');
@@ -248,9 +240,6 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
     }) as PromptPreset;
     expect(() => exportRisuPrompt(plainRisu)).not.toThrow();
     expect(() => exportRisuPrompt(savedEdited)).toThrow(/NATIVE_PRESET_RISUP_UNSUPPORTED/);
-    const plainProgram = plainRisu.program;
-    if (isNativePromptProgram(plainProgram)) throw new Error('expected risu program');
-    expect(() => extractNativePhemeProgram(plainProgram, {})).toThrow();
   });
 
   test('NativeWork.policyInheritance follows active Native Creative Preset when opted in and preserves work defaults when omitted', () => {

@@ -35,7 +35,6 @@ describe('ui-snap CLI argument and viewport parsing', () => {
       '[data-testid=connection-editor]',
       '--full-page',
       '--prod-ui',
-      '--fixture',
       '--no-build',
       '--no-fail-on-error',
       '--keep-runtime',
@@ -51,7 +50,6 @@ describe('ui-snap CLI argument and viewport parsing', () => {
     expect(parsed.waitFor).toBe('[data-testid=connection-editor]');
     expect(parsed.fullPage).toBe(true);
     expect(parsed.prodUi).toBe(true);
-    expect(parsed.fixture).toBe(true);
     expect(parsed.autoBuild).toBe(false);
     expect(parsed.failOnError).toBe(false);
     expect(parsed.keepRuntime).toBe(true);

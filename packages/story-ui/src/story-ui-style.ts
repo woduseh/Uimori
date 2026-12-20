@@ -12,27 +12,12 @@ export type StoryUiPresentation = {
   theme?: Theme;
 };
 
-/** Maps removed v1 genre-specific preset names to their consolidated v2 design axis. */
-const LEGACY_STORY_UI_STYLE_ALIASES: Readonly<Record<string, StoryUiStyle>> = {
-  fantasy: 'editorial',
-  period: 'editorial',
-  romance: 'editorial',
-  'blue-archive': 'modern',
-  idol: 'modern',
-  pop: 'modern',
-  horror: 'neon',
-};
-
 export function isStoryUiStyle(value: unknown): value is StoryUiStyle {
   return typeof value === 'string' && (storyUiStyles as readonly string[]).includes(value);
 }
 
 export function normalizeStoryUiStyle(value: unknown): StoryUiStyle | undefined {
-  if (isStoryUiStyle(value)) return value;
-  if (typeof value === 'string' && Object.hasOwn(LEGACY_STORY_UI_STYLE_ALIASES, value)) {
-    return LEGACY_STORY_UI_STYLE_ALIASES[value];
-  }
-  return undefined;
+  return isStoryUiStyle(value) ? value : undefined;
 }
 
 export function isStoryUiThemeSetting(value: unknown): value is StoryUiThemeSetting {
@@ -47,10 +32,6 @@ export function normalizeStoryUiStyleSetting(value: unknown): StoryUiStyleSettin
   if (normalized) return normalized;
   if (isStoryUiThemeSetting(value)) return value;
   return undefined;
-}
-
-export function isStoryUiStyleSetting(value: unknown): value is StoryUiStyleSetting {
-  return normalizeStoryUiStyleSetting(value) !== undefined;
 }
 
 export type StoryUiStyleMetadata = {

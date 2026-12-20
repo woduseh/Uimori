@@ -8,7 +8,7 @@ import { ValidationError } from './validation-error.js';
 
 export const CONTENT_ROLES = ['bot', 'persona', 'module'] as const;
 export type ContentRole = (typeof CONTENT_ROLES)[number];
-export type ContentTarget = 'main' | 'translation' | 'state' | 'status';
+export type ContentTarget = 'main' | 'translation';
 export type ContentAttachment = { id: string; revision: number; role: ContentRole };
 export const contentAttachmentKey = (r: ContentAttachment) => `${r.id}@${r.revision}:${r.role}`;
 export type RisuLoreProjection = {

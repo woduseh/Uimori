@@ -15,9 +15,7 @@ import {
 export type RequestDraft = { text: string; expectedRevision: number | null };
 
 export function requestEditDraft(runId: string, source?: Source) {
-  const sessionKey = source
-    ? storageKeys.requestContextEdit(runId)
-    : storageKeys.requestEdit(runId);
+  const sessionKey = storageKeys.requestEdit(runId);
   const key = source && storageKeys.textDraft(source.id, 'request');
   return {
     key,
@@ -35,13 +33,12 @@ export function requestEditDraft(runId: string, source?: Source) {
               saved.expectedRevision >= 0))
         )
           return { text: saved.text, expectedRevision: saved.expectedRevision };
+        return { text: request, expectedRevision: source.sceneContext?.revision ?? 0 };
       }
       const previous = readOptionalStorage('session', sessionKey);
-      // A legacy plain-text draft has no trustworthy editing revision.
       return {
         text: previous ?? request,
-        expectedRevision:
-          previous !== null && previous !== request ? null : (source?.sceneContext?.revision ?? 0),
+        expectedRevision: previous !== null && previous !== request ? null : 0,
       };
     },
     write(value: RequestDraft) {
@@ -51,7 +48,7 @@ export function requestEditDraft(runId: string, source?: Source) {
     },
     clear() {
       if (key) removePersistentDraft(key);
-      removeOptionalStorage('session', sessionKey);
+      else removeOptionalStorage('session', sessionKey);
     },
   };
 }

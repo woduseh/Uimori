@@ -33,10 +33,7 @@ export function auxiliaryBridge(
       const job = store.job(id);
       if (job.kind !== 'translation') throw new HttpError(409, 'TASK_NOT_RETRYABLE');
       const policy =
-        job.kind === 'translation' &&
-        job.input &&
-        typeof job.input === 'object' &&
-        'translationPolicy' in job.input
+        job.input && typeof job.input === 'object' && 'translationPolicy' in job.input
           ? translationPolicy(job.input.translationPolicy as TranslationPolicy)
           : undefined;
       const source = store.sourceAtHash(job.sourceRevision, job.sourceHash);
@@ -44,30 +41,22 @@ export function auxiliaryBridge(
         policy?.contextMode === 'source-only'
           ? readSourceTranslationSelection(store, source, job.input)
           : store.product.resolveJobPrompt(readSourceRunSnapshot(store, source), job.input);
-      const recovery =
-        job.kind === 'translation' ? translationRecovery(job.input, source.hash) : undefined;
-      const translationCbsContext =
-        job.kind === 'translation' && !recovery
-          ? buildTranslationNativeCbsContext(store, source, readSourceStoredSnapshot(store, source))
-          : undefined;
-      const partialContinuation =
-        job.kind === 'translation'
-          ? translationPartialContinuation(job.input, source.hash)
-          : undefined;
-      if (job.kind === 'translation')
-        onTranslation?.(snapshot.profile?.models.translation, recovery !== undefined);
+      const recovery = translationRecovery(job.input, source.hash);
+      const translationCbsContext = !recovery
+        ? buildTranslationNativeCbsContext(store, source, readSourceStoredSnapshot(store, source))
+        : undefined;
+      const partialContinuation = translationPartialContinuation(job.input, source.hash);
+      onTranslation?.(snapshot.profile?.models.translation, recovery !== undefined);
       let refusalFallbackModel: ModelSnapshot | undefined;
-      if (job.kind === 'translation') {
-        const fallbackRef = autoTranslationDefaults(store.db).refusalFallbackModel;
-        if (fallbackRef && fallbackRef.id !== snapshot.profile?.models.translation?.id) {
-          try {
-            refusalFallbackModel = store.product.modelSnapshot(fallbackRef.id, 'translation', true);
-          } catch {
-            refusalFallbackModel = undefined;
-          }
+      const fallbackRef = autoTranslationDefaults(store.db).refusalFallbackModel;
+      if (fallbackRef && fallbackRef.id !== snapshot.profile?.models.translation?.id) {
+        try {
+          refusalFallbackModel = store.product.modelSnapshot(fallbackRef.id, 'translation', true);
+        } catch {
+          refusalFallbackModel = undefined;
         }
       }
-      const recoverableBatch = job.kind === 'translation' && recoverableBatchJob(store, id);
+      const recoverableBatch = recoverableBatchJob(store, id);
       const rawInitial =
         recoverableBatch &&
         job.input &&
@@ -89,22 +78,18 @@ export function auxiliaryBridge(
         job: { ...job, kind: job.kind },
         source,
         snapshot,
-        ...(job.kind === 'translation'
+        judgmentRecovery: recovery,
+        ...(translationCbsContext ? { translationCbsContext } : {}),
+        ...(partialContinuation ? { partialContinuation } : {}),
+        ...(refusalFallbackModel ? { refusalFallbackModel } : {}),
+        ...(replayInitialInput ? { replayInitialInput } : {}),
+        ...(recoverableBatch &&
+        job.input &&
+        typeof job.input === 'object' &&
+        !Array.isArray(job.input) &&
+        Array.isArray((job.input as { toolEvents?: unknown }).toolEvents)
           ? {
-              judgmentRecovery: recovery,
-              ...(translationCbsContext ? { translationCbsContext } : {}),
-              ...(partialContinuation ? { partialContinuation } : {}),
-              ...(refusalFallbackModel ? { refusalFallbackModel } : {}),
-              ...(replayInitialInput ? { replayInitialInput } : {}),
-              ...(recoverableBatch &&
-              job.input &&
-              typeof job.input === 'object' &&
-              !Array.isArray(job.input) &&
-              Array.isArray((job.input as { toolEvents?: unknown }).toolEvents)
-                ? {
-                    replayToolEvents: (job.input as { toolEvents: ToolEvent[] }).toolEvents,
-                  }
-                : {}),
+              replayToolEvents: (job.input as { toolEvents: ToolEvent[] }).toolEvents,
             }
           : {}),
         ...(policy ? { translationPolicy: policy } : {}),

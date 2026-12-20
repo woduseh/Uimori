@@ -1,5 +1,5 @@
 import { contextDependencyKey } from './context-dependency.js';
-export { contextDependencyKey, matchesContextDependencyKey } from './context-dependency.js';
+export { contextDependencyKey } from './context-dependency.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { createHash } from 'node:crypto';
 import type { ContextErrorCode, ContextPlan } from '../../core/context-plan.js';

@@ -259,7 +259,7 @@ test('a corrupt external asset blocks migration without publishing an incomplete
   const hash = createHash('sha256').update(bytes).digest('hex');
   try {
     storeImage(store.db, { hash, mime: 'image/png', bytes });
-    store.db.exec('PRAGMA user_version=27');
+    store.db.exec('PRAGMA user_version=30');
   } finally {
     store.close();
   }
@@ -268,7 +268,7 @@ test('a corrupt external asset blocks migration without publishing an incomplete
   expect(readdirSync(dir).filter((entry) => entry.includes('.pre-v'))).toEqual([]);
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    expect(databaseSchemaVersion(db)).toBe(27);
+    expect(databaseSchemaVersion(db)).toBe(30);
   } finally {
     db.close();
   }

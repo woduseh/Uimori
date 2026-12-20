@@ -54,13 +54,11 @@ function describeNames(names) {
 function launchOf(map, entry, env) {
   const launch = {
     runner: 'browser-harness',
-    providerFixture: false,
     ...map.defaults?.launch,
     ...entry.launch,
   };
   return {
     runner: launch.runner,
-    providerFixture: launch.providerFixture,
     privateMaterials:
       launch.privateMaterials === true ||
       Boolean(launch.privateMaterialsEnv && env[launch.privateMaterialsEnv]),
@@ -76,7 +74,7 @@ function launchRuns(map, entries, { name, scope, grep, env, skipped }) {
       skipped.push({ file: entry.file, missingEnv: launch.missingEnv });
       continue;
     }
-    const key = JSON.stringify([launch.runner, launch.privateMaterials, launch.providerFixture]);
+    const key = JSON.stringify([launch.runner, launch.privateMaterials]);
     if (!groups.has(key)) groups.set(key, { launch, files: [] });
     groups.get(key).files.push(entry.file);
   }
@@ -88,7 +86,6 @@ function launchRuns(map, entries, { name, scope, grep, env, skipped }) {
           scope,
           files,
           ...(grep ? { grep } : {}),
-          providerFixture: launch.providerFixture,
           privateMaterials: launch.privateMaterials,
           timeout: Math.max(minimumTimeout, files.length * perFileTimeout),
         }
@@ -177,7 +174,6 @@ export function planVerification(map, requested, { env = process.env, label } = 
         name: 'browser',
         scope: 'Complete local synthetic browser regression',
         files: [],
-        providerFixture: launchOf(map, {}, env).providerFixture,
         privateMaterials: false,
         timeout: fullTimeout,
       });

@@ -87,9 +87,6 @@ function sourceSnapshot(
     },
   };
 }
-export function helperSceneEditTarget(store: Store, chatId: string, sourceId: string) {
-  return snapshot(store, chatId, { sourceId }, true).editTarget;
-}
 export function sceneTranslationState(
   store: Store,
   source: { id: string; hash: string }

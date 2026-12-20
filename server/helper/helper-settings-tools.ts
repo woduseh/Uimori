@@ -957,12 +957,3 @@ export function commitHelperIllustrationPresetPreview(
     };
   });
 }
-
-export function invokeHelperSettingsTool(
-  store: Store,
-  name: 'usage.read',
-  value: unknown
-): unknown {
-  if (name === 'usage.read') return readHelperUsage(store, value);
-  throw new HelperToolError(400, 'UNKNOWN_SETTINGS_TOOL');
-}

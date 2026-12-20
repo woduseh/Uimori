@@ -150,11 +150,7 @@ export function encodeChat(
           (deepseek &&
             (message.role !== 'user' ||
               message.content.every(
-                (part) =>
-                  object(part) &&
-                  part.type === 'text' &&
-                  typeof part.text === 'string' &&
-                  !part.text.startsWith('uimori-file://')
+                (part) => object(part) && part.type === 'text' && typeof part.text === 'string'
               ))))
       ) {
         const texts = message.content.map((part) => {

@@ -245,13 +245,5 @@ export function measureProviderRequest(
     diagnostics,
     capabilityVersion,
     ...(wireBlockMap ? { wireBlockMap } : {}),
-    ...(estimate.fileCount
-      ? {
-          fileCount: estimate.fileCount,
-          estimatedFileTokens: estimate.fileTokens,
-          fileTokensUnknown: estimate.fileTokensUnknown,
-          fileEstimate: estimate.fileEstimate,
-        }
-      : {}),
   };
 }

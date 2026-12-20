@@ -127,7 +127,6 @@ export type WorkspaceActions = {
   askEditorHelper: (focus: EditorFocus) => void;
   askSelectionHelper: (sourceId: string, sourceHash: string, text: string) => void;
   registerLoreSelection: (sourceId: string, text: string) => void;
-  askChatSettingsHelper: (text: string) => void;
   askTaskHelper: (scope: AcpScope, kind: string, id: string) => void;
   openChatBulkReplace: (prefill: BulkReplacePrefill) => void;
   searchFromKeyboard: (query?: string) => void;
@@ -660,20 +659,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       },
     });
   });
-  const askChatSettingsHelper = useStableHandler((text: string) => {
-    const scope: AcpScope = { kind: 'chat', chatId: s.selected };
-    dispatch({
-      type: 'HANDOFF_TO_HELPER',
-      handoff: {
-        kind: 'draft',
-        epoch: ++helperHandoffEpoch.current,
-        key: crypto.randomUUID(),
-        text,
-        scope,
-        conversationId: selectedAcpSession(scope) ?? undefined,
-      },
-    });
-  });
   const openChatBulkReplace = useStableHandler(openChatBulkReplaceImpl);
   const searchFromKeyboard = useStableHandler(searchFromKeyboardImpl);
   const openWorkspaceSearch = useStableHandler(openWorkspaceSearchImpl);
@@ -801,7 +786,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       askEditorHelper,
       askSelectionHelper,
       registerLoreSelection,
-      askChatSettingsHelper,
       askTaskHelper: (scope, kind, id) => {
         dispatch({
           type: 'HANDOFF_TO_HELPER',
@@ -862,7 +846,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       askEditorHelper,
       askSelectionHelper,
       registerLoreSelection,
-      askChatSettingsHelper,
       openChatBulkReplace,
       searchFromKeyboard,
       openWorkspaceSearch,

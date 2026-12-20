@@ -146,7 +146,6 @@ export type RequestPreview = {
     profileRevision: number;
     promptWorkspaceRevision: number;
     modelWorkspaceRevision: number;
-    contextRevision: number | null;
     requestHash: string;
     loreContextReset: boolean;
     stale: boolean;
@@ -181,10 +180,7 @@ export type RequestPreview = {
     selectionPending: boolean;
   };
   summary: {
-    available: boolean | null;
-    inUse: boolean | null;
     compactedSources: number | null;
-    compactionPending: boolean | null;
   };
   caveats: RequestPreviewCaveat[];
   diffFromLastTurn?: RequestPreviewDiff;

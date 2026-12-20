@@ -28,7 +28,6 @@ export type Chat = {
   forkedFromSourceId?: string;
 };
 export type Resource = {
-  loreFolder?: { id: string; name: string };
   risuSource?: import('./risu-context-source.js').RisuContextSource;
   nativeRisuPosition?: import('./risu-native.js').NativeRisuLorePosition;
   loreContext?: import('./lore-context.js').LorePlacement;
@@ -132,7 +131,6 @@ export type RunSnapshot = {
   nativeRisuPresetProgram?: import('./risu-native-preset.js').NativeRisuPresetExecution;
   nativeRisuExecution?: import('./risu-native-execution.js').NativeRisuExecution;
   nativeRisuAuthored?: import('./risu-native-execution.js').NativeRisuAuthored;
-  executionPurpose?: 'artifact';
   contextPlan?: import('./context-plan.js').ContextPlan;
   loreContext?: import('./lore-context.js').LoreContextSnapshot;
   loreContextReset?: boolean;

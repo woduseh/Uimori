@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
-  isLegacyRisuContent,
   isNativeModuleContent,
   isNativePersonaContent,
   NATIVE_MODULE_FORMAT,
@@ -33,7 +32,7 @@ import {
 } from '../server/helper/helper-resource-tools.js';
 import { defaultIllustrationProfiles } from '../server/illustration/illustration-profile-defaults.js';
 import { putImageBlob } from '../server/illustration/package-images.js';
-import { LEGACY_NATIVE_CONTENT_MIGRATION_KEY } from '../server/library/legacy-content-migration.js';
+import { tryConvertRisuPersonaToNative } from '../server/risu/risu-persona-conversion.js';
 import {
   applyNativeArchive,
   exportNativeArchive,
@@ -668,82 +667,11 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
     }
   });
 
-  test('startup migration losslessly upgrades eligible personas & modules while preserving genuine .risum modules', () => {
-    const dbPath = createTempDbPath();
-    let seedStore: Store | null = new Store(dbPath, { testMode: true });
-    let risumClockId = '';
-    let risumAssetsId = '';
-    let risumThemeiaId = '';
-    let risumPositionedId = '';
-    let pureStoryUiModId = '';
-    let leeNayunId = '';
-    let aranyaId = '';
-
+  test('tryConvertRisuPersonaToNative upgrades eligible Risu persona cards with asset-stem reference resolution and transitive module refs', () => {
+    const store = new Store(createTempDbPath(), { testMode: true });
     try {
-      const blob = storeSampleImage(seedStore);
-
-      // 1. Genuine .risum modules that MUST stay LegacyRisuContent
-      const risumClock = seedStore.product.content({
-        kind: 'module',
-        title: '[범용] 세계 시계',
-        description: '오프스크린 압박 엔진',
-        text: '',
-        loading: 'pinned',
-        relatedIds: [],
-        package: buildStandaloneLegacyModule('mod-clock', {
-          name: '[범용] 세계 시계',
-          description: '오프스크린 압박 엔진',
-          customModuleToggle: 'clock=시계=select=끔,켬',
-          lorebook: [
-            {
-              comment: '시계 지침',
-              content: '{{getglobalvar::toggle_clock}} 활성화 시 작동',
-              alwaysActive: true,
-              insertorder: 10,
-            },
-          ],
-        }),
-      });
-      risumClockId = risumClock.id;
-
-      const risumAssets = seedStore.product.content({
-        kind: 'module',
-        title: '키보토스 에셋 모듈',
-        description: '스프라이트 팩',
-        text: '',
-        loading: 'pinned',
-        relatedIds: [],
-        package: buildStandaloneLegacyModule(
-          'mod-assets',
-          {
-            name: '키보토스 에셋 모듈',
-            description: '스프라이트 팩',
-            lorebook: [{ comment: '에셋 목록', content: '에셋 가이드', alwaysActive: true }],
-          },
-          {
-            images: [
-              {
-                id: 'sprite-1',
-                title: 'aru_smile',
-                description: '',
-                mime: 'image/png',
-                blobHash: blob.hash,
-                allowedUse: 'inline',
-              },
-            ],
-            assets: [
-              {
-                name: 'aru_smile',
-                uri: 'embeded://assets/aru_smile.png',
-                imageId: 'sprite-1',
-              },
-            ],
-          }
-        ),
-      });
-      risumAssetsId = risumAssets.id;
-
-      const risumThemeia = seedStore.product.content({
+      const blob = storeSampleImage(store);
+      const risumThemeia = store.product.content({
         kind: 'module',
         title: '테마이아 & 살미아',
         description: 'CBS와 배경 임베딩 모듈',
@@ -763,70 +691,7 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
           ],
         }),
       });
-      risumThemeiaId = risumThemeia.id;
 
-      const risumPositioned = seedStore.product.content({
-        kind: 'module',
-        title: '깊이 지정 로어 모듈',
-        description: '@@depth 데코레이터 사용',
-        text: '',
-        loading: 'pinned',
-        relatedIds: [],
-        package: buildStandaloneLegacyModule('mod-depth', {
-          name: '깊이 지정 로어 모듈',
-          description: '@@depth 데코레이터 사용',
-          lorebook: [
-            {
-              comment: '깊이 0 주입',
-              content: '@@depth 0\n@@role system\n시스템 하단 고정 지침',
-              alwaysActive: true,
-            },
-          ],
-        }),
-      });
-      risumPositionedId = risumPositioned.id;
-
-      // 2. Pure Uimori Story UI / lore module (with module.extensions.uimori.translationGuide) -> MUST migrate!
-      const pureMod = seedStore.product.content({
-        kind: 'module',
-        title: 'Nakamura Kano · 유소아 인연 로어',
-        description: '카노와 소아의 인연 설정',
-        text: '',
-        loading: 'pinned',
-        relatedIds: [],
-        package: buildStandaloneLegacyModule('mod-pure-lore', {
-          name: 'Nakamura Kano · 유소아 인연 로어',
-          description: '카노와 소아의 인연 설정',
-          lorebook: [
-            {
-              comment: '인연 연대기',
-              content: '긴자 전광판 아래에서 시작된 {{user}}와의 인연.',
-              alwaysActive: true,
-              insertorder: 100,
-              enabled: true,
-            },
-            {
-              comment: '츠키지 산책로',
-              key: '츠키지, 강변',
-              content: '평일 저녁마다 함께 걷는 산책로 (`{{img::guide}}`).',
-              alwaysActive: false,
-              insertorder: 90,
-              enabled: true,
-            },
-          ],
-          extensions: {
-            uimori: {
-              translationGuide: {
-                instructions: '소아 씨 호칭을 유지한다.',
-                terms: [{ source: 'Utama', target: '우타마' }],
-              },
-            },
-          },
-        }),
-      });
-      pureStoryUiModId = pureMod.id;
-
-      // 3. Personas: Lee Nayun (with 3 portrait/reference images + nativeRisu.assets) & Aranya (with package.modules -> risumThemeia)
       const leeNayunPkg = projectNativeRisuPackage(
         {
           version: 2,
@@ -879,100 +744,35 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
         },
         'persona'
       ).pkg;
-      const leeNayun = seedStore.product.content({
-        kind: 'persona',
+
+      const convertedNayun = tryConvertRisuPersonaToNative({
         title: 'Lee Nayun',
         description: '레만 학원 유학생',
-        text: leeNayunPkg.body ?? '',
-        loading: 'pinned',
-        relatedIds: [],
-        package: leeNayunPkg,
+        pkg: leeNayunPkg,
       });
-      leeNayunId = leeNayun.id;
+      expect(convertedNayun).not.toBeNull();
+      expect(convertedNayun!.persona.profileMd).toBe('차분하고 단정한 15세 한국인 유학생.');
+      expect(convertedNayun!.persona.portraitImageId).toBe('img-nayun');
+      expect(convertedNayun!.persona.appearanceProfiles?.[0]?.referenceImageId).toBe('img-nayun');
 
-      const aranya = seedStore.product.content({
-        kind: 'persona',
+      const aranyaPkg = nativeContent(
+        {
+          name: 'Aranya',
+          description: '아라냐 설정 본문',
+          creator_notes: '모듈 연결 페르소나',
+        },
+        { modules: [{ id: risumThemeia.id, revision: risumThemeia.revision }] },
+        'persona'
+      );
+      const convertedAranya = tryConvertRisuPersonaToNative({
         title: 'Aranya',
         description: '모듈 연결 페르소나',
-        text: '아라냐 설정 본문',
-        loading: 'pinned',
-        relatedIds: [],
-        package: nativeContent(
-          {
-            name: 'Aranya',
-            description: '아라냐 설정 본문',
-            creator_notes: '모듈 연결 페르소나',
-          },
-          { modules: [{ id: risumThemeia.id, revision: risumThemeia.revision }] },
-          'persona'
-        ),
+        pkg: aranyaPkg,
       });
-      aranyaId = aranya.id;
-
-      // Simulate a pre-upgrade database that has not yet recorded the one-time content migration key.
-      seedStore.db
-        .prepare('DELETE FROM app_metadata WHERE key = ?')
-        .run(LEGACY_NATIVE_CONTENT_MIGRATION_KEY);
+      expect(convertedAranya).not.toBeNull();
+      expect(convertedAranya!.persona.modules).toEqual([{ id: risumThemeia.id, revision: 1 }]);
     } finally {
-      seedStore.close();
-      seedStore = null;
-    }
-
-    // Reopen Store -> triggers migrateLegacyNativeContents automatically!
-    const migratedStore = new Store(dbPath, { testMode: true });
-    let nayunRevAfterFirstBoot = 0;
-    try {
-      // Eligible module migrated cleanly with lore-0 / lore-1 IDs & module translationGuide
-      const pureMod = migratedStore.product.stored('content', pureStoryUiModId);
-      expect(isNativeModuleContent(pureMod)).toBe(true);
-      if (isNativeModuleContent(pureMod)) {
-        expect(pureMod.revision).toBe(2);
-        expect(pureMod.description).toBe('카노와 소아의 인연 설정');
-        expect(pureMod.module.documents.map((d) => ({ id: d.id, mode: d.mode }))).toEqual([
-          { id: 'lore-0', mode: 'always' },
-          { id: 'lore-1', mode: 'on-demand' },
-        ]);
-        expect(pureMod.module.documents[1]?.keywords).toEqual(['츠키지', '강변']);
-        expect(pureMod.module.translationGuide).toEqual({
-          instructions: '소아 씨 호칭을 유지한다.',
-          terms: [{ source: 'Utama', target: '우타마' }],
-        });
-      }
-
-      // Lee Nayun migrated cleanly and asset-stem referenceImageId ("Nayun") resolved to "img-nayun"!
-      const nayun = migratedStore.product.stored('content', leeNayunId);
-      expect(isNativePersonaContent(nayun)).toBe(true);
-      if (isNativePersonaContent(nayun)) {
-        nayunRevAfterFirstBoot = nayun.revision;
-        expect(nayun.persona.profileMd).toBe('차분하고 단정한 15세 한국인 유학생.');
-        expect(nayun.persona.portraitImageId).toBe('img-nayun');
-        expect(nayun.persona.appearanceProfiles?.[0]?.referenceImageId).toBe('img-nayun');
-      }
-
-      // Aranya migrated cleanly with transitive .risum module reference preserved!
-      const aranya = migratedStore.product.stored('content', aranyaId);
-      expect(isNativePersonaContent(aranya)).toBe(true);
-      if (isNativePersonaContent(aranya)) {
-        expect(aranya.persona.modules).toEqual([{ id: risumThemeiaId, revision: 1 }]);
-      }
-
-      // All 4 genuine .risum modules remained LegacyRisuContent untouched at revision 1!
-      for (const id of [risumClockId, risumAssetsId, risumThemeiaId, risumPositionedId]) {
-        const legacyMod = migratedStore.product.stored('content', id);
-        expect(isLegacyRisuContent(legacyMod)).toBe(true);
-        expect(legacyMod.revision).toBe(1);
-      }
-    } finally {
-      migratedStore.close();
-    }
-
-    // Second boot is 100% idempotent
-    const secondBootStore = new Store(dbPath, { testMode: true });
-    try {
-      const nayunAgain = secondBootStore.product.stored('content', leeNayunId);
-      expect(nayunAgain.revision).toBe(nayunRevAfterFirstBoot);
-    } finally {
-      secondBootStore.close();
+      store.close();
     }
   });
 });

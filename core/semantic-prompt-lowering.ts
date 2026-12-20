@@ -2,7 +2,6 @@ import { promptCapabilities } from './model-capabilities.js';
 import { isGeminiProtocol, type ProviderProtocol } from './product.js';
 import { planProviderCache } from './provider-cache.js';
 import { ProviderContractError } from './provider-errors.js';
-import { providerFilePart } from './provider-file-reference.js';
 import { providerImagePart } from './provider-image-reference.js';
 import type { MessageDiagnostic, NativeMessagePlan } from './provider-messages.js';
 import type { SemanticProviderPrompt } from './provider-prompt.js';
@@ -365,11 +364,9 @@ export function lowerSemanticPrompt(
       (part): Record<string, Json> =>
         part.type === 'image'
           ? (providerImagePart(part.image, protocol) as Record<string, Json>)
-          : part.type === 'file'
-            ? (providerFilePart(part.file, protocol) as Record<string, Json>)
-            : responses
-              ? { type: 'input_text', text: part.text }
-              : { type: 'text', text: part.text }
+          : responses
+            ? { type: 'input_text', text: part.text }
+            : { type: 'text', text: part.text }
     );
     const nonEmpty = anthropic
       ? rawParts.filter(

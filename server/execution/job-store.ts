@@ -291,20 +291,8 @@ export class JobStore {
   }
   retry(id: string, validate?: (id: string) => void): Job {
     const job = this.get(id);
-    if (job.kind === 'status') throw new HttpError(409, 'TASK_NOT_RETRYABLE');
-    if (job.kind === 'translation')
-      return requestTranslation(this.store, job.sourceRevision, true, validate);
-    return this.store.transaction(() => {
-      const current = this.get(id);
-      validate?.(id);
-      if (['failed', 'partial', 'interrupted', 'cancelled'].includes(current.status)) {
-        this.store
-          .stmt("UPDATE jobs SET status='queued',error=NULL,updated_at=? WHERE id=?")
-          .run(now(), id);
-        this.store.event(current.chatId, 'job.queued', id);
-      }
-      return this.get(id);
-    });
+    if (job.kind !== 'translation') throw new HttpError(409, 'TASK_NOT_RETRYABLE');
+    return requestTranslation(this.store, job.sourceRevision, true, validate);
   }
   cancel(id: string): Job {
     return this.store.transaction(() => {

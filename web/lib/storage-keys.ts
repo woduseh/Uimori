@@ -18,9 +18,7 @@ export type StorageOwner =
   | 'browser'
   | 'signal'
   | 'chat'
-  | 'bot'
   | 'helper-conversation'
-  | 'task'
   | 'illustration'
   | 'prompt-group'
   | 'transient';
@@ -92,8 +90,6 @@ export const storageKeys = {
   shortcutBindings: exact('uimori:shortcut-bindings', local, 'setting'),
   panelWidth: exact('uimori:panel-width', local, 'setting'),
   workspacePanel: exact('uimori:workspace-panel', local, 'setting'),
-  helperRunningSend: exact('uimori:helper-running-send', local, 'setting'),
-  helperLiveActivity: exact('uimori:helper-live-activity', local, 'setting'),
   helperPreference: exact('uimori:helper-preference', local, 'setting'),
   libraryCollapsedFolders: exact('uimori:library-collapsed-folders', local, 'setting'),
   illustrationPresetCollapsedGroups: exact(
@@ -114,9 +110,7 @@ export const storageKeys = {
   selectionRevisionContext: exact('uimori:selection-revision-context', local, 'setting'),
   lastWorkspace: exact('uimori:last-workspace', local, 'setting'),
   activitySections: exact('uimori:activity-sections:v1', local, 'setting'),
-  helperActivitySections: exact('uimori:helper-activity-sections:v1', local, 'setting'),
   botTree: exact('uimori.bot-tree.v1', local, 'setting'),
-  helperNavigation: exact('uimori:helper-navigation:v1', local, 'setting'),
   readingClient: exact('uimori:reading-client', local, 'browser'),
   storageRecency: exact('uimori:storage-recency:v1', local, 'browser'),
   libraryChanged: exact('uimori:library-change', local, 'signal'),
@@ -130,28 +124,13 @@ export const storageKeys = {
     (chatId: string, sourceId: string) => joined(chatId, sourceId),
     { cap: 100 }
   ),
-  activityAcknowledgement: keyed(
-    'uimori:activity-acknowledged:v1:',
-    local,
-    'chat',
-    (scope: string, identity: string) => `${JSON.stringify(scope)}:${identity}`
-  ),
   illustrationCollapsed: keyed('uimori:illustration-collapsed:', local, 'illustration', one, {
     cap: 500,
   }),
   promptOptionGroup: keyed('uimori:prompt-option-group:', local, 'prompt-group', one, {
     cap: 200,
   }),
-  helperConfirmationDeclined: keyed(
-    'uimori:helper-confirmation-declined:',
-    local,
-    'task',
-    (taskId: string, confirmationId: string) => joined(taskId, confirmationId),
-    { cap: 200 }
-  ),
   helperSession: keyed('uimori:helper-session:', local, 'helper-conversation', one),
-  helperSessionScope: keyed('uimori:helper-session-scope:', local, 'helper-conversation', one),
-  helperSeen: keyed('uimori:helper-seen:', local, 'helper-conversation', one),
 
   command: keyed('command:', session, 'chat', one, { work: true }),
   draft: keyed('draft:', both, 'chat', one, { work: true }),
@@ -161,7 +140,6 @@ export const storageKeys = {
   inputTranslationOriginal: keyed('input-translation:', session, 'chat', one, { work: true }),
   queuedRequest: keyed('queued-request:', both, 'chat', one, { work: true }),
   requestEdit: keyed('request-edit:', session, 'chat', one, { work: true }),
-  requestContextEdit: keyed('request-context-edit:', session, 'chat', one, { work: true }),
   forkCommand: keyed(
     'fork-command:',
     session,
@@ -169,31 +147,18 @@ export const storageKeys = {
     (chatId: string, sourceId: string | null) => `${chatId}:${sourceId}`,
     { work: true }
   ),
-  sceneDeletion: keyed('scene-delete:', session, 'chat', joined, { work: true }),
   chatVariableDraft: keyed('uimori:chat-variable-draft:', session, 'chat', one, { work: true }),
   storyUiDraft: keyed('uimori:story-ui-draft:', session, 'chat', joined, { work: true }),
   textDraft: keyed('uimori:text-draft:', both, 'chat', joined, { work: true }),
-  helperResponseEdit: keyed('helper-response-edit:', session, 'helper-conversation', one, {
-    work: true,
-  }),
-  helperInput: keyed('helper-input:', session, 'helper-conversation', one, { work: true }),
-  helperSelection: keyed('helper-selection:', session, 'helper-conversation', one, { work: true }),
   readerMode: keyed('reader-mode:', session, 'transient', one),
   activityHidden: keyed('activity-hidden:', session, 'transient', one),
   turnActivity: keyed('turn-activity:', session, 'transient', joined),
-  helperTaskActivity: keyed(
-    'helper-task-activity:',
-    session,
-    'transient',
-    (conversationId: string, taskId: string, settled: boolean) =>
-      `${conversationId}:${taskId}${settled ? ':settled' : ''}`
-  ),
   readingSuggestion: keyed('uimori:reading-suggestion:', session, 'transient', one),
   editorTabScope: exact('uimori:editor-tab-scope', session, 'transient'),
   themeDisabled: exact('uimori:theme-disabled', session, 'setting'),
 };
 
-export function storageFamily(area: BrowserStorageArea, key: string): StorageFamily | undefined {
+function storageFamily(area: BrowserStorageArea, key: string): StorageFamily | undefined {
   return families.find(
     (family) =>
       family.areas.includes(area) &&
@@ -283,23 +248,9 @@ function removeLocal(owned: (key: string) => boolean) {
   }
 }
 
-function acknowledgedChat(key: string): string | undefined {
-  const { prefix } = storageKeys.activityAcknowledgement;
-  const end = key.indexOf('":', prefix.length);
-  if (!key.startsWith(`${prefix}"`) || end < 0) return undefined;
-  const chatId = tryParseJson(key.slice(prefix.length, end + 1), undefined);
-  return typeof chatId === 'string' ? chatId : undefined;
-}
 const chatGroupPrefix = storageKeys.helperSession('chat:');
 function scopedChat(key: string): string | undefined {
-  if (key.startsWith(chatGroupPrefix)) return key.slice(chatGroupPrefix.length);
-  const { prefix } = storageKeys.helperSessionScope;
-  if (!key.startsWith(prefix)) return undefined;
-  const scope = tryParseJson(key.slice(prefix.length), null) as {
-    kind?: unknown;
-    chatId?: unknown;
-  } | null;
-  return scope?.kind === 'chat' && typeof scope.chatId === 'string' ? scope.chatId : undefined;
+  return key.startsWith(chatGroupPrefix) ? key.slice(chatGroupPrefix.length) : undefined;
 }
 function textDraftChat(key: string): string | undefined {
   if (!key.startsWith(storageKeys.textDraft.prefix)) return undefined;
@@ -319,7 +270,7 @@ function chatOf(key: string): string | undefined {
   if (key.startsWith(storageKeys.draft.prefix)) return key.slice(storageKeys.draft.prefix.length);
   if (key.startsWith(storageKeys.queuedRequest.prefix))
     return key.slice(storageKeys.queuedRequest.prefix.length);
-  return acknowledgedChat(key) ?? scopedChat(key) ?? textDraftChat(key);
+  return scopedChat(key) ?? textDraftChat(key);
 }
 
 function sessionKeys(): string[] {

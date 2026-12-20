@@ -64,8 +64,6 @@ export {
   GitFork as BranchIcon,
   Languages as TranslateIcon,
   Activity as ActivityIcon,
-  StickyNote as MemoIcon,
-  BookmarkPlus as BookmarkAddIcon,
   DatabaseBackup as BackupIcon,
   Type as ReadingFontIcon,
   Maximize as FocusEnterIcon,

@@ -349,24 +349,4 @@ export const libraryOperations = {
     }),
     packagePresentation
   ),
-  previewNativeOpening: defineOperation(
-    'library.previewNativeOpening',
-    z.strictObject({
-      id,
-      revision: revision.optional(),
-      openingId: nonBlank(120),
-      userName: z.string().max(200).optional(),
-      workControls: z.record(z.string(), z.unknown()).optional(),
-      workState: z.record(z.string(), z.unknown()).optional(),
-      chatId: id.optional(),
-    }),
-    z.strictObject({
-      openingId: z.string(),
-      title: z.string(),
-      textMd: z.string(),
-      usedScript: z.boolean(),
-      error: z.string().optional(),
-      logs: z.array(z.string()),
-    })
-  ),
 };

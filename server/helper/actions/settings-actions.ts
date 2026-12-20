@@ -483,7 +483,7 @@ export const settingsManageTool: MultiActionToolDef<
       },
     },
     vertex_compare: {
-      effects: { readOnly: false, receipt: false, mcp: false },
+      effects: { readOnly: false, receipt: false, confirm: 'paid', paid: true, mcp: false },
       handler: (args, ctx) => {
         const inApp = requireInAppContext(ctx, 'settings_manage vertex_compare');
         const runner = inApp.services?.connectionTests;
@@ -525,8 +525,6 @@ export const settingsManageTool: MultiActionToolDef<
             'Downloading remote fonts over HTTPS is not available over MCP; pass base64/uploadId or run it in the Uimori app.'
           );
         }
-        const previous = ctx.replayResult('settings_manage', rawArgs);
-        if (previous !== undefined) return previous;
         const preparedFont = isRegisterFont
           ? await prepareRegisterFont(ctx.store, presRest, ctx.signal)
           : undefined;
@@ -590,8 +588,6 @@ export const settingsManageTool: MultiActionToolDef<
     illustration_preset_preview: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: async (args, ctx, rawArgs) => {
-        const previous = ctx.replayResult('settings_manage', rawArgs);
-        if (previous !== undefined) return previous;
         const prepared = await prepareHelperIllustrationPresetPreview(ctx.store, omitAction(args), {
           activeChatId: ctx.mode === 'acp' ? ctx.activeChatId : undefined,
           signal: ctx.signal,

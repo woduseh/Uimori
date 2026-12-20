@@ -7,16 +7,6 @@ export const storyEndpoints = {
     method: 'POST',
     path: '/chats/:chatId/notes',
   }),
-  searchAssetManifest: defineEndpoint<typeof operations.searchAssetManifest>()({
-    operation: 'story.searchAssetManifest',
-    method: 'GET',
-    path: '/chats/:chatId/asset-manifest',
-  }),
-  resolveAssetManifest: defineEndpoint<typeof operations.resolveAssetManifest>()({
-    operation: 'story.resolveAssetManifest',
-    method: 'POST',
-    path: '/chats/:chatId/asset-manifest/resolve',
-  }),
   readStoryUiPins: defineEndpoint<typeof operations.readStoryUiPins>()({
     operation: 'story.readStoryUiPins',
     method: 'GET',

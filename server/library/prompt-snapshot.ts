@@ -350,7 +350,7 @@ export function compileSnapshotPrompt(
       : snapshot.promptCompilerVersion !== undefined
         ? { ...options, compilerVersion: snapshot.promptCompilerVersion }
         : options;
-  const decision = resolveWritingEngine(snapshot, authored, packages, input, effectiveOptions);
+  const decision = resolveWritingEngine(authored, effectiveOptions);
   const stampCompilerVersion = (
     next: RunSnapshot,
     promptCompilation: RunSnapshot['promptCompilation']

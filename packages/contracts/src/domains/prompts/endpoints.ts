@@ -32,12 +32,6 @@ export const promptEndpoints = {
     path: '/prompt-workspace/apply',
     invalidates: ['library', 'prompt-workspace'],
   }),
-  applyCombination: defineEndpoint<typeof operations.applyCombination>()({
-    operation: 'prompts.applyCombination',
-    method: 'POST',
-    path: '/prompt-workspace/apply-options',
-    invalidates: ['library', 'prompt-workspace'],
-  }),
   updateCombination: defineEndpoint<typeof operations.updateCombination>()({
     operation: 'prompts.updateCombination',
     method: 'PUT',

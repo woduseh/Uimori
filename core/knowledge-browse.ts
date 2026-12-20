@@ -8,7 +8,7 @@ import type { TokenizerProfileId } from './tokenizer-profiles.js';
 export const KNOWLEDGE_BROWSE_MAX_TOKENS = 12_000;
 const MAX_TOKENS = KNOWLEDGE_BROWSE_MAX_TOKENS;
 type Group = {
-  type: 'package' | 'folder';
+  type: 'package';
   key: string;
   title: string;
   packageId: string;
@@ -41,7 +41,6 @@ export function createKnowledgeBrowser(
         source
           ? [source.contentId, source.sourceRole, source.sourceScope, sha256Hex(source.sourceName)]
           : null,
-        resource.loreFolder,
         resource.relatedIds,
         contentHashes.get(resource.id),
       ])
@@ -90,19 +89,7 @@ export function createKnowledgeBrowser(
     ]);
     const pack = group('package', key, source.sourceName, resource, root);
     pack.resourceCount++;
-    if (!resource.loreFolder) {
-      pack.children.push(resource);
-      continue;
-    }
-    const folder = group(
-      'folder',
-      JSON.stringify([key, resource.loreFolder.id]),
-      resource.loreFolder.name,
-      resource,
-      pack.children
-    );
-    folder.resourceCount++;
-    folder.children.push(resource);
+    pack.children.push(resource);
   }
   const nodeRef = (entry: Group) =>
     `kb:${sha256Hex(JSON.stringify([version, entry.type, entry.key]))}`;

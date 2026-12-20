@@ -90,7 +90,7 @@ test('registered targets preserve fixture and privacy rules, and partial collect
   const proxy = 'tests/self-host-browser.spec.ts';
   const plan = (names: string[], env = {}) => planVerification(map, names, { env });
   expect(plan([target, '.\\tests\\browser.spec.ts:42']).runs).toMatchObject([
-    { files: [target], providerFixture: true, explicitTargets: true },
+    { files: [target], explicitTargets: true },
   ]);
   expect(plan(['browser-smoke']).runs).toMatchObject([
     { name: 'browser-smoke', files: [spec, 'tests/response-stream-browser.spec.ts'] },

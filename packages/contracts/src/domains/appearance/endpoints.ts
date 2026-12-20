@@ -13,11 +13,6 @@ export const appearanceEndpoints = {
     path: '/fonts',
     cache: 'revalidate',
   }),
-  readFontPreferences: defineEndpoint<typeof operations.readFontPreferences>()({
-    operation: 'appearance.readFontPreferences',
-    method: 'GET',
-    path: '/font-preferences',
-  }),
   selectFonts: defineEndpoint<typeof operations.selectFonts>()({
     operation: 'appearance.selectFonts',
     method: 'PUT',

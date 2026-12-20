@@ -16,7 +16,6 @@ import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type AcpEditorPayload,
-  type AcpHarness,
   type AcpImageAttachment,
   type AcpImageMimeType,
   type AcpSelectionPayload,
@@ -83,7 +82,12 @@ import {
   selectedAcpSession,
 } from './acp-session-storage.js';
 import { editorHelperSubject, editorHelperSuggestions } from './editor-helper.js';
-import { harnessLabels, harnessProblem, harnessShortLabels, helperModelOption } from './harness.js';
+import {
+  HELPER_LABEL,
+  HELPER_SHORT_LABEL,
+  helperConnectionProblem,
+  helperModelOption,
+} from './harness.js';
 import { HelperModelPicker } from './HelperModelPicker.js';
 import { useAcpSessionStream } from './useAcpSessionStream.js';
 import './helper.css';
@@ -199,14 +203,12 @@ function buildPayloadFromLiveEditor(editor: ActiveEditorContext): AcpEditorPaylo
 
 type NewSession = {
   id: null;
-  harness: AcpHarness;
   modelId?: string;
   thoughtLevel?: string;
 };
 
 function normalizeDraftSession(draft: NewSession, status: AcpStatus | null): NewSession {
-  const harnessStatus = status?.harnesses.find((item) => item.harness === draft.harness);
-  const options = harnessStatus?.configOptions ?? [];
+  const options = status?.configOptions ?? [];
   const models = helperModelOption(options);
   const modelId =
     draft.modelId && (!models || models.options.some((item) => item.value === draft.modelId))
@@ -221,18 +223,16 @@ function normalizeDraftSession(draft: NewSession, status: AcpStatus | null): New
       : undefined;
   return {
     id: null,
-    harness: draft.harness,
     ...(modelId ? { modelId } : {}),
     ...(thoughtLevel ? { thoughtLevel } : {}),
   };
 }
 
 function buildDraftSession(
-  targetHarness: AcpHarness,
   status: AcpStatus | null,
   override?: { modelId?: string; thoughtLevel?: string }
 ): NewSession {
-  const saved = readHelperPreference()?.models[targetHarness];
+  const saved = readHelperPreference();
   const rawModel = override?.modelId ?? saved?.modelId;
   const rawThought =
     override?.thoughtLevel ??
@@ -240,7 +240,6 @@ function buildDraftSession(
   return normalizeDraftSession(
     {
       id: null,
-      harness: targetHarness,
       ...(rawModel ? { modelId: rawModel } : {}),
       ...(rawThought ? { thoughtLevel: rawThought } : {}),
     },
@@ -363,7 +362,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     setSelectedSessionId(next);
     if (next) rememberAcpSession(panelScope, next);
     else {
-      setNewSession(buildDraftSession('agy', acpStatus));
+      setNewSession(buildDraftSession(acpStatus));
     }
   }, [
     sessionsQuery.isSuccess,
@@ -450,10 +449,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const stream = useAcpSessionStream(selectedSessionId, open);
   const detail = stream.detail?.session.id === selectedSessionId ? stream.detail : null;
   const session = detail?.session ?? activeSession ?? newSession;
-  const harness = session?.harness;
-  const harnessStatus = acpStatus?.harnesses.find((item) => item.harness === harness);
-  const problem = harnessStatus && harnessProblem(harnessStatus);
-  const acpBlocked = !harnessStatus || Boolean(problem) || Boolean(selectedSessionId && !detail);
+  const problem = acpStatus && helperConnectionProblem(acpStatus);
+  const acpBlocked = !acpStatus || Boolean(problem) || Boolean(selectedSessionId && !detail);
   const switchingDisabled = sending || creating || configuring;
   const messages = detail?.messages ?? [];
   const running = detail?.running ?? false;
@@ -464,8 +461,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     () =>
       detail?.configOptions && detail.configOptions.length > 0
         ? detail.configOptions
-        : (harnessStatus?.configOptions ?? []),
-    [detail?.configOptions, harnessStatus?.configOptions]
+        : (acpStatus?.configOptions ?? []),
+    [detail?.configOptions, acpStatus?.configOptions]
   );
   const modelOption = helperModelOption(configOptions);
   const selectedModelValue = session?.modelId ?? modelOption?.currentValue ?? '';
@@ -521,7 +518,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   function handleSelectSession(next: NewSession | AcpSessionSummary) {
     if (switchingDisabled) return;
     if (next.id === null) {
-      rememberHelperPreference(next.harness, {
+      rememberHelperPreference({
         modelId: next.modelId,
         thoughtLevel: next.thoughtLevel,
       });
@@ -536,8 +533,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const handleStartNewDraft = useCallback(
     (modelId?: string) => {
       if (switchingDisabled) return;
-      const draftSession = buildDraftSession('agy', acpStatus, modelId ? { modelId } : undefined);
-      rememberHelperPreference(draftSession.harness, {
+      const draftSession = buildDraftSession(acpStatus, modelId ? { modelId } : undefined);
+      rememberHelperPreference({
         modelId: draftSession.modelId,
         thoughtLevel: draftSession.thoughtLevel,
       });
@@ -558,11 +555,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     try {
       const created = (await callEndpoint(acpEndpoints.createSession, {
         scope: panelScope,
-        harness: session.harness,
         ...(session.modelId ? { modelId: session.modelId } : {}),
         ...(session.thoughtLevel ? { thoughtLevel: session.thoughtLevel } : {}),
       })) as AcpSession;
-      rememberHelperPreference(created.harness, {
+      rememberHelperPreference({
         modelId: created.modelId,
         thoughtLevel: created.thoughtLevel,
       });
@@ -610,7 +606,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       } else {
         nextDraft = { ...newSession, ...change };
       }
-      rememberHelperPreference(nextDraft.harness, {
+      rememberHelperPreference({
         modelId: nextDraft.modelId ?? null,
         thoughtLevel: nextDraft.thoughtLevel ?? null,
       });
@@ -625,7 +621,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         id: selectedSessionId,
         ...change,
       });
-      rememberHelperPreference(updated.harness, {
+      rememberHelperPreference({
         modelId: updated.modelId,
         thoughtLevel: updated.thoughtLevel,
       });
@@ -818,7 +814,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       setDeletingSession(null);
       if (selectedSessionId === targetId) {
         setSelectedSessionId(null);
-        setNewSession(buildDraftSession(deletingSession.harness, acpStatus));
+        setNewSession(buildDraftSession(acpStatus));
       }
       await queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
     } catch (cause) {
@@ -847,15 +843,15 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     [attachedEditor?.focus]
   );
 
-  const connectionIssue = problem && harnessStatus && (
+  const connectionIssue = problem && acpStatus && (
     <section className="acp-status-card" role="status">
       <div className="acp-status-card-head">
         <HelperIcon size={18} aria-hidden="true" />
         <h3>{problem.title}</h3>
       </div>
       <p>{problem.body}</p>
-      {harnessStatus.state === 'login_required' && harnessStatus.loginCommand && (
-        <AcpLoginCommand className="acp-login-command" command={harnessStatus.loginCommand} />
+      {acpStatus.state === 'login_required' && acpStatus.loginCommand && (
+        <AcpLoginCommand className="acp-login-command" command={acpStatus.loginCommand} />
       )}
       <div className="acp-status-card-actions">
         <button
@@ -1222,7 +1218,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             placeholder={'도우미에게 요청…'}
             aria-label={'도우미 요청 입력'}
             enterSend={enterSend}
-            resetKey={`${scopeKey}:${selectedSessionId ?? harness}`}
+            resetKey={`${scopeKey}:${selectedSessionId ?? 'new'}`}
             onSend={(value) => void handleSend(value)}
             onChange={(event) => setDraft(event.target.value)}
             onPaste={handlePaste}
@@ -1245,19 +1241,17 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                 onClick={() => fileInputRef.current?.click()}
               />
 
-              {harness && acpStatus && (
+              {session && acpStatus && (
                 <button
                   type="button"
-                  className={`acp-model-trigger is-harness-${harness}`}
-                  aria-label={`도우미 모델 선택: ${harnessLabels[harness]} ${selectedModelLabel}`}
+                  className="acp-model-trigger is-harness-agy"
+                  aria-label={`도우미 모델 선택: ${HELPER_LABEL} ${selectedModelLabel}`}
                   aria-haspopup="dialog"
                   aria-expanded={modelPickerOpen}
                   disabled={running || switchingDisabled}
                   onClick={() => setModelPickerOpen(true)}
                 >
-                  <span className={`helper-harness-badge is-harness-${harness}`}>
-                    {harnessShortLabels[harness]}
-                  </span>
+                  <span className="helper-harness-badge is-harness-agy">{HELPER_SHORT_LABEL}</span>
                   <span className="acp-model-trigger-name">{selectedModelLabel}</span>
                   <DropdownIcon size={14} aria-hidden="true" />
                 </button>
@@ -1340,11 +1334,11 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         </div>
       </div>
 
-      {harness && harnessStatus && (
+      {session && acpStatus && (
         <HelperModelPicker
           open={modelPickerOpen}
           scopeKey={`${scopeKey}:${selectedSessionId ?? 'new'}`}
-          status={harnessStatus}
+          status={acpStatus}
           currentConfigOptions={configOptions}
           selectedModelId={selectedModelValue}
           disabled={running || switchingDisabled}

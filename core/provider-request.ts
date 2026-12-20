@@ -21,7 +21,6 @@ import { ProviderOptionsError, validateProviderOptions } from './provider-option
 import type { CatalogModel, ProviderConnection, ProviderRequest } from './transport.js';
 import { continuationInputText } from './provider-messages.js';
 import { requestImages } from './provider-image-reference.js';
-import { requestFiles } from './provider-file-reference.js';
 import { webSearchAllowed } from './helper-web-search.js';
 import { validateRequestImage } from './request-images.js';
 
@@ -246,8 +245,7 @@ export function validateRequest(value: unknown): ProviderRequest {
   if (
     !value.input.task.trim() &&
     value.prompt === undefined &&
-    !requestImages(value as ProviderRequest).length &&
-    !requestFiles(value as ProviderRequest).length
+    !requestImages(value as ProviderRequest).length
   )
     reject('INVALID_STRING');
   if (

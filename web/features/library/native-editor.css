@@ -425,64 +425,13 @@
   gap: 8px;
   flex: none;
 }
-.native-presentation-tokens {
-  display: grid;
-  gap: 14px;
-  margin-top: 12px;
-}
-.native-presentation-row,
-.native-presentation-card-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.native-presentation-radius {
-  max-width: 180px;
-}
-.native-presentation-modes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 14px;
-  margin-top: 12px;
-}
-.native-presentation-mode-box {
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
-  padding: 12px;
-  margin: 0;
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-.native-presentation-mode-box > legend {
-  padding-inline: 6px;
-  font-size: var(--font-small);
-  color: var(--muted);
-}
-.native-presentation-palette-grid,
-.native-presentation-color-list {
-  display: grid;
-  gap: 10px;
-}
-.native-presentation-add-row,
-.native-presentation-color-item {
+.native-presentation-add-row {
   display: flex;
   align-items: flex-end;
   gap: 8px;
   min-width: 0;
 }
-.native-presentation-add-row > :first-child,
-.native-presentation-color-item > :first-child {
+.native-presentation-add-row > :first-child {
   flex: 1;
   min-width: 0;
-}
-.native-presentation-card {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
-  background: var(--surface-raised);
 }

@@ -38,7 +38,6 @@ import {
 } from '../web/features/library/graph-edit-diff.js';
 import {
   deriveRevealConfirmationItems,
-  formatRevealPromptText,
   koreanObjectParticle,
   koreanSubjectParticle,
 } from '../web/features/reader/scene-ledger-strip-model.js';
@@ -799,9 +798,6 @@ describe('v0.61 PR 2 — Part 4: Zero-cost post-turn revealAuthorization confirm
     expect(koreanSubjectParticle('Mira')).toBe('이(가)');
     expect(koreanObjectParticle('가로챈 편지')).toBe('를');
     expect(koreanObjectParticle('숨겨진 비밀')).toBe('을');
-    expect(formatRevealPromptText('유진', '가로챈 편지')).toBe(
-      '유진이 ‘가로챈 편지’를 알게 되었나요?'
-    );
 
     const baseLedger = store.narrativeLedger.readReplayedState(chat.id, s1.id);
 

@@ -277,22 +277,6 @@ button.scene-inspector-raw-toggle[aria-pressed="true"]:hover:not(:disabled) {
   gap: 8px;
   padding-top: 8px;
 }
-.scene-visibility-restricted {
-  display: grid;
-  gap: 6px;
-}
-.scene-visibility-restricted textarea {
-  width: 100%;
-  min-width: 0;
-  font-family: inherit;
-  font-size: var(--font-small);
-  line-height: var(--leading-normal);
-  color: var(--text);
-}
-.scene-visibility-actions {
-  display: flex;
-  justify-content: flex-end;
-}
 .scene-flashback-action {
   display: flex;
   flex-wrap: wrap;

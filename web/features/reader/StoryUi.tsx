@@ -475,12 +475,3 @@ export const StoryUi = memo(function StoryUi({
     </div>
   );
 });
-
-export function LegacyStoryUi({ text }: { text: string }) {
-  return (
-    <details className="story-ui-legacy" data-testid="story-ui-legacy">
-      <summary>{'이전 버전(A2UI) 이야기 화면 블록이에요.'}</summary>
-      <pre>{text}</pre>
-    </details>
-  );
-}

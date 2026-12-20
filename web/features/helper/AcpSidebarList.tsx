@@ -3,7 +3,6 @@ import type { AcpSessionSummary } from '../../../core/acp.js';
 import { navigationTimeLabel } from '../../lib/navigation-time.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { DeleteIcon, EditIcon, RunningIcon, SearchIcon } from '../../ui/ui-icons.js';
-import { harnessShortLabels } from './harness.js';
 
 export function AcpSidebarList({
   sessions,
@@ -83,11 +82,6 @@ export function AcpSidebarList({
                   </span>
                   <span className="acp-sidebar-meta">
                     <span className="acp-sidebar-meta-lead">
-                      <span
-                        className={`helper-harness-badge is-harness-${session.harness} is-subtle`}
-                      >
-                        {harnessShortLabels[session.harness]}
-                      </span>
                       <span className="acp-sidebar-scope">
                         {session.chatTitle ?? (session.chatId ? '채팅' : '서재')}
                       </span>

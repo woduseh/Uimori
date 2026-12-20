@@ -2,18 +2,6 @@ export type AcpScope = { kind: 'chat'; chatId: string } | { kind: 'library'; wor
 
 export type AcpConnectionState = 'idle' | 'running' | 'login_required' | 'missing' | 'error';
 
-export type AcpHarness = 'agy';
-
-export type AcpHarnessStatus = {
-  harness: AcpHarness;
-  state: AcpConnectionState;
-  configOptions: AcpConfigOption[];
-  loginCommand: string;
-  error: string | null;
-  version: string | null;
-  accountTier?: string | null;
-};
-
 export type AcpConfigChoice = {
   value: string;
   name: string;
@@ -91,7 +79,6 @@ export type AcpQuotaSnapshot = {
 };
 
 export type AcpStatus = {
-  harnesses: AcpHarnessStatus[];
   state: AcpConnectionState;
   executable: string;
   version: string | null;
@@ -106,7 +93,6 @@ export type AcpStatus = {
 };
 
 export type AcpSession = {
-  harness: AcpHarness;
   id: string;
   scopeKey: string;
   chatId: string | null;

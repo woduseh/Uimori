@@ -47,16 +47,6 @@ export const BUILTIN_THEME_IDS = [
   'builtin:classic-frame',
 ] as const;
 
-export const WORK_SURFACE_PALETTE_KEYS = [
-  'paper',
-  'surface',
-  'ink',
-  'muted',
-  'border',
-  'accent',
-  'accentInk',
-] as const;
-
 const HEX_COLOR_RE = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
 const CSS_COLOR_FN_RE =
   /^(?:transparent|(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color|color-mix)\([a-z0-9\s.,/%+\-#()]+?\))$/i;

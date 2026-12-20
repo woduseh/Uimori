@@ -750,8 +750,6 @@ export function novelAIIllustrationPromptFields(maxCharacters = NOVELAI_V5_MAX_C
     'references: When attachedReferences is present, list the 1-based attachment numbers that apply (each costs Anlas—omit absent characters/unrelated outfits, or omit the field when none apply).',
   ].join('\n\n');
 }
-export const NOVELAI_ILLUSTRATION_PROMPT_FIELDS =
-  novelAIIllustrationPromptFields(NOVELAI_V5_MAX_CHARACTERS);
 export function novelAIIllustrationPromptContract(
   maxCharacters = NOVELAI_V5_MAX_CHARACTERS
 ): string {

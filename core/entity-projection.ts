@@ -605,8 +605,6 @@ export function renderNarrativeTurnFrame(
     visualPaletteMd?: string;
     /** Entity IDs whose complete, untruncated summaryMd is already cached in Zone 2 `<entity_index>`. */
     fullySummarizedIds?: Iterable<string>;
-    /** Backwards-compatible alias for `fullySummarizedIds`. */
-    indexedEntityIds?: Iterable<string>;
     /** Entity IDs whose full sceneBriefMd and public baseline voiceProfile are already cached in Zone 2 `<entity_index>`. */
     staticSheetEntityIds?: Iterable<string>;
     /** Untargeted public baseline voice seed IDs already cached in Zone 2 `<entity_index>`. */
@@ -662,9 +660,7 @@ export function renderNarrativeTurnFrame(
   const indexedSummarySet = new Set<string>(
     options.fullySummarizedIds !== undefined
       ? options.fullySummarizedIds
-      : options.indexedEntityIds !== undefined
-        ? options.indexedEntityIds
-        : buildCanonEntityIndex(visible).fullySummarizedIds
+      : buildCanonEntityIndex(visible).fullySummarizedIds
   );
   const staticSheetSet = new Set<string>(options.staticSheetEntityIds ?? []);
   const staticSeedSet = new Set<string>(options.staticBaselineSeedIds ?? []);

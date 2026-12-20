@@ -134,24 +134,6 @@ export function captureChatCopy(
     .flatMap<PortableNarrativeSceneOverride>(([sourceId, override]) => {
       const atSceneIndex = indexBySourceId.get(sourceId);
       if (atSceneIndex === undefined) return [];
-      if (override.kind === 'restricted') {
-        const nextVisibleText = independentTextMedia(store, override.visibleText);
-        const nextSourceHash = override.sourceHash
-          ? override.sourceHash === preRewriteHashByIndex[atSceneIndex]
-            ? postRewriteHashByIndex[atSceneIndex]
-            : override.sourceHash
-          : undefined;
-        return [
-          {
-            atSceneIndex,
-            override: {
-              kind: 'restricted' as const,
-              visibleText: nextVisibleText,
-              ...(nextSourceHash ? { sourceHash: nextSourceHash } : {}),
-            },
-          },
-        ];
-      }
       return [{ atSceneIndex, override }];
     })
     .sort((a, b) => a.atSceneIndex - b.atSceneIndex);

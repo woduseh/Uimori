@@ -9,7 +9,6 @@ import { ProviderContractError } from './provider-errors.js';
 import { acceptsMidConversationSystem, promptCapabilities } from './model-capabilities.js';
 import { planProviderCache } from './provider-cache.js';
 import { assertProviderImageSupport, providerImagePart } from './provider-image-reference.js';
-import { assertProviderFileSupport, providerFilePart } from './provider-file-reference.js';
 import { isSemanticOriginPrompt, isSemanticProviderPrompt } from './provider-prompt.js';
 import {
   lowerSemanticPrompt,
@@ -241,7 +240,6 @@ export function planNativeMessages(
   assertProviderImageSupport(request, protocol);
   if (!request.prompt) return;
   validateProviderPrompt(request.prompt);
-  assertProviderFileSupport(request, protocol);
   if (isSemanticProviderPrompt(request.prompt)) {
     return lowerSemanticPrompt(request.prompt, request, protocol);
   }
@@ -340,11 +338,9 @@ export function planNativeMessages(
       (part): Record<string, Json> =>
         part.type === 'image'
           ? (providerImagePart(part.image, protocol) as Record<string, Json>)
-          : part.type === 'file'
-            ? (providerFilePart(part.file, protocol) as Record<string, Json>)
-            : responses
-              ? { type: 'input_text', text: part.text }
-              : { type: 'text', text: part.text }
+          : responses
+            ? { type: 'input_text', text: part.text }
+            : { type: 'text', text: part.text }
     );
     const nonEmptyParts =
       anthropic && rawParts.length > 1

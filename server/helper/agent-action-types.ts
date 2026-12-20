@@ -48,8 +48,6 @@ export type ActionEffects<Args = Record<string, unknown>> = {
   paid?: boolean;
   mcp: McpAccess;
   chatScoped?: boolean | ((args: Args) => boolean);
-  writingSnapshot?: boolean | ((args: Args) => boolean);
-  returnsImage?: boolean | ((args: Args) => boolean);
 };
 
 export type ActionEffectsPort = {
@@ -73,7 +71,6 @@ type BaseActionContext = {
   readonly cancelTask: (args: Record<string, unknown>) => unknown;
   requireChatId: (args: { chatId?: string }) => string;
   optionalChatId: (args: { chatId?: string }) => string | undefined;
-  assertImageInputSupported: () => void;
   deliverImage: (read: HelperImageRead) => unknown;
   runMutation: <T>(
     toolName: string,
@@ -81,11 +78,6 @@ type BaseActionContext = {
     chatId: string | undefined,
     apply: () => SynchronousResult<T>
   ) => SynchronousResult<T>;
-  replayResult: <T>(
-    toolName: string,
-    rawArgs: Record<string, unknown>,
-    chatId?: string
-  ) => T | undefined;
 };
 
 export type McpActionContext = BaseActionContext & {
@@ -154,7 +146,6 @@ export type AgentToolSpec = {
   paidActions?: readonly string[];
   mcpBlockedActions?: readonly string[];
   chatScoped?: boolean | ((args: Record<string, unknown>) => boolean);
-  returnsImage?: (args: Record<string, unknown>) => boolean;
 };
 
 const STRIPPED_SCHEMA_KEYS = new Set([

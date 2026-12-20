@@ -32,8 +32,6 @@ export const appErrorMessages = {
   REVISION_CONFLICT: '다른 요청이 먼저 반영됐어요. 최신 내용을 확인해 주세요.',
   CHAT_DEFAULT_PERSONA_DELETED:
     '기본 페르소나가 삭제됐어요. 봇 또는 폴더의 기본 페르소나를 다시 선택해 주세요.',
-  BOT_DEFAULT_PERSONA_REQUIRED: '기본으로 사용할 페르소나를 선택해 주세요.',
-  CHAT_DELETE_HELPER_ACTIVE: '진행 중인 도우미 작업을 취소하거나 완료한 뒤 삭제해 주세요.',
   CHAT_DELETE_WORK_ACTIVE: '진행 중인 생성 또는 보조 작업을 취소하거나 완료한 뒤 삭제해 주세요.',
   CHAT_DELETE_PROVIDER_ACTIVE:
     '프로바이더 요청이 아직 종료되지 않았어요. 요청 종료 후 삭제해 주세요.',
@@ -46,7 +44,6 @@ export const appErrorMessages = {
   CHAT_OPTIONS_PENDING_STALE:
     '다음 요청 옵션의 프롬프트 정의가 바뀌었어요. 창작 옵션에서 선택을 다시 지정해 주세요.',
   CHAT_OPTIONS_EMPTY: '한 개 이상의 옵션을 선택해 주세요.',
-  SCENE_CONTEXT_RUN_ACTIVE: '장면 생성 중에는 이전 기록을 변경할 수 없어요.',
   SCENE_DELETE_REFERENCED: '다른 채팅에서 참조하는 장면은 삭제할 수 없어요.',
   SCENE_DELETED_RETRY_UNAVAILABLE: '삭제된 장면이 포함된 작업은 다시 실행할 수 없어요.',
   READING_SCENE_NOT_FOUND: '현재 채팅에서 그 장면을 찾지 못했어요.',
@@ -230,7 +227,6 @@ export const appErrorMessages = {
   CHAT_TRANSCRIPT_INVALID_TRANSLATION: '본문 파일의 번역 형식이나 길이를 확인해 주세요.',
   CONTEXT_FIXED_INPUT_TOO_LARGE:
     '고정된 입력만으로 모델의 컨텍스트 한도를 넘었어요. 프롬프트와 첨부 자료를 줄이거나 입력 한도가 더 큰 모델을 선택해 주세요.',
-  CONTEXT_COMPACTION_ACTIVE: '컨텍스트 정리가 이미 진행 중이에요. 끝난 뒤 다시 시도해 주세요.',
   IMAGE_INPUT_UNSUPPORTED_MODEL:
     '선택한 모델은 이미지 입력을 지원하지 않아요. 본문 모델을 바꿔 주세요.',
   API_KEY_INVALID: 'API 키를 확인해 주세요. 공백 없이 키만 붙여 넣어 주세요.',
@@ -253,13 +249,6 @@ export const appErrorMessages = {
     '이 연결의 응답 테스트가 이미 진행 중이에요. 결과가 나온 뒤 다시 시도해 주세요.',
   CONNECTION_TEST_MODEL_DISABLED:
     '비활성화된 모델은 테스트할 수 없어요. 먼저 모델을 활성화해 주세요.',
-  REQUEST_FILE_FORMAT_INVALID: '파일 형식을 읽을 수 없어요. 파일을 확인해 주세요.',
-  REQUEST_FILE_NAME_INVALID: '파일 이름을 확인해 주세요.',
-  REQUEST_FILE_COUNT_INVALID: '파일은 한 요청에 최대 100개까지 첨부할 수 있어요.',
-  REQUEST_FILE_UPLOAD_INVALID: '파일을 다시 첨부해 주세요.',
-  REQUEST_FILE_CHANGED: '첨부 파일이 저장된 내용과 달라요. 다시 첨부해 주세요.',
-  REQUEST_FILE_MISSING: '첨부 파일을 찾을 수 없어요. 다시 첨부해 주세요.',
-  REQUEST_FILES_TOO_LARGE: '첨부 파일 전체 크기를 100MB 이내로 줄여 주세요.',
   ILLUSTRATION_PRESET_OBJECT_REQUIRED: '삽화 프리셋 객체가 필요해요.',
   ILLUSTRATION_PRESET_FIELD_TOO_LONG: (p) =>
     `${p.field ?? ''}: 최대 ${formatNumber(Number(p.limit ?? ''))}자의 문자열을 입력해 주세요.`,
@@ -336,16 +325,6 @@ export const appErrorMessages = {
     '같은 작품 안에 이미 같은 식별자(slug)를 쓰는 비밀 항목이 있어요.',
   NARRATIVE_LEDGER_INVALID: '서사 상태 기록 형식이 올바르지 않아요. 항목 내용을 확인해 주세요.',
   NARRATIVE_LEDGER_EVENT_NOT_FOUND: '대상 서사 상태 기록을 찾을 수 없어요.',
-  NARRATIVE_LEDGER_PROPOSAL_STALE:
-    '제안 이후 장면 본문이 수정되어 바로 확정할 수 없어요. 본문을 확인한 뒤 다시 확정하거나 삭제해 주세요.',
-  NARRATIVE_EXTRACT_CONTEXT_MODEL_REQUIRED:
-    '서사 상태 자동 감지와 제안 추출을 사용하려면 설정 → 역할별 모델에서 컨텍스트 요약 모델을 먼저 지정해 주세요.',
-  NARRATIVE_EXTRACT_NO_SCENE:
-    '제안을 추출할 장면이 아직 없어요. 장면을 작성한 뒤 다시 시도해 주세요.',
-  NARRATIVE_EXTRACT_FAILED:
-    '장면에서 서사 상태 제안을 추출하지 못했어요. 컨텍스트 요약 모델 설정과 연결을 확인해 주세요.',
-  NARRATIVE_EXTRACT_TIMEOUT: '서사 상태 제안 추출이 제한 시간 안에 끝나지 않았어요.',
-  NARRATIVE_EXTRACT_CANCELLED: '서사 상태 제안 추출이 중단됐어요.',
   NARRATIVE_GRAPH_CONFLICT:
     '다른 탭이나 도우미에서 같은 항목의 일부 필드를 먼저 수정했어요. 양쪽 내용을 비교해 선택 저장해 주세요.',
   NARRATIVE_FRAME_INVALID:
@@ -356,8 +335,6 @@ export const appErrorMessages = {
     '네이티브 창작 프리셋 형식이 올바르지 않아요. 입력 내용을 확인해 주세요.',
   NATIVE_PRESET_RISUP_UNSUPPORTED:
     '네이티브 창작 프리셋은 .risup 무손실 내보내기를 지원하지 않아요. .uimori 자료 파일로 내보내 주세요.',
-  NATIVE_PHEME_SOURCE_UNVERIFIED:
-    'Phēmē V6.1.1 구조가 유지된 프리셋에서만 네이티브 프리셋으로 복제할 수 있어요.',
   WORK_CONTROLS_RUN_ACTIVE:
     '응답 생성 중에는 작품 설정을 바꿀 수 없어요. 작성 중인 내용은 그대로 유지돼요.',
   WORK_CONTROLS_UNAVAILABLE: '이 채팅에는 작품 설정이 없어요.',

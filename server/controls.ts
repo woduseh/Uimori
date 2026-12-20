@@ -1,10 +1,9 @@
 import type { FixtureGeneration } from '../core/fixture-provider.js';
-export type Barrier = 'run' | 'translation' | 'image' | 'state' | 'illustration';
+export type Barrier = 'run' | 'translation' | 'illustration';
 export const FAILURE_POINTS = [
   'source-transaction',
   'job-transaction',
   'translation',
-  'image',
   'illustration',
 ] as const;
 export type FailurePoint = (typeof FAILURE_POINTS)[number];

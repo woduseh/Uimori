@@ -11,7 +11,6 @@ import {
   materializeProviderImages,
   PROVIDER_REQUEST_MAX_BYTES,
 } from '../../core/provider-images.js';
-import { materializeProviderFiles } from '../../core/provider-files.js';
 import {
   type Json,
   type ProviderConnection,
@@ -678,18 +677,9 @@ export async function executeCodexTurn(
     if (revision !== host.getRevision()) contractError('CODEX_AUTH_CHANGED');
     if (signal.aborted) return fail(options.signal.aborted ? 'CANCELLED' : 'TIMEOUT', state.usage);
 
-    const withImages = plan.imagePrompt
+    const input = plan.imagePrompt
       ? await materializeProviderImages(plan.input, { prompt: plan.imagePrompt }, options, signal)
       : plan.input;
-    const input = plan.imagePrompt
-      ? await materializeProviderFiles(
-          withImages,
-          { prompt: plan.imagePrompt },
-          options,
-          'codex-app-server-v1',
-          signal
-        )
-      : withImages;
     await options.onWire?.({
       connectionId: connection.id,
       protocol: connection.protocol,

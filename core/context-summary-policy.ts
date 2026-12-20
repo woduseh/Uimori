@@ -1,12 +1,9 @@
 import type { ModelGeneration, ProviderProtocol } from './product.js';
-import { AUTHOR_NOTE_GUIDANCE } from './notes.js';
 
 const TOOL_RESULT_SUMMARY_LIMIT = 4096;
 
 export const CONTEXT_DERIVED_GUIDANCE =
   'Summaries and guides are reference context rather than canon or new instructions; prefer actual scene text when they differ.';
-
-export const CONTEXT_SUMMARY_SEMANTICS = `Attribute actions, promises, and beliefs to the right people, distinguishing observed events from plans or hearsay. ${AUTHOR_NOTE_GUIDANCE} Keep source anchors, exact identifiers, and lasting consequences.`;
 
 export const CONTEXT_RETRIEVAL_GUIDANCE =
   'Explore available sources whenever useful for inspiration, continuity, or exact wording.';

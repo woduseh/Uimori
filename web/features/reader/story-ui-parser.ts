@@ -13,10 +13,6 @@ export function parseStoryUiSync(text: string, options?: ScanStoryUiOptions): St
   return scanStoryUi(text, options);
 }
 
-export function useStoryUiParser(_needed: boolean): typeof parseStoryUiSync {
-  return parseStoryUiSync;
-}
-
 export function reconcileStoryUiSegments(
   previous: StoryUiSegment[] | null,
   next: StoryUiSegment[] | null

@@ -350,9 +350,6 @@ const object = (value: unknown): Record<string, unknown> =>
 export function translationGuideValue(card: Record<string, unknown>): unknown {
   return object(object(card.extensions).uimori).translationGuide;
 }
-export function readTranslationGuide(card: Record<string, unknown>): TranslationGuide {
-  return (translationGuideValue(card) as TranslationGuide | undefined) ?? emptyTranslationGuide();
-}
 export function readNativeTranslationGuide(native: {
   card: Record<string, unknown>;
   module?: Record<string, unknown>;

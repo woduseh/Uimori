@@ -24,7 +24,6 @@ import { ContentPicker } from '../library/ContentPicker.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { CloseIcon, LoreIcon, TranslateIcon } from '../../ui/ui-icons.js';
-import '../library/package-authoring.css';
 const keyOf = (ref: ContentAttachment) => `${ref.id}@${ref.revision}:${ref.role}`;
 const refValue = (ref: { id: string; revision: number }) => `${ref.id}@${ref.revision}`;
 type ResolvedPackages = {

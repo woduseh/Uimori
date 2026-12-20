@@ -86,10 +86,6 @@ function readCreatedResource(store: Store, receipt: CreationReceipt): SavedResou
   }
 }
 
-export function extractLatestUndoModel(raw: unknown): ResourceModel | null {
-  return extractLatestUndoSnapshot(raw)?.model ?? null;
-}
-
 export function validateResourceDryRun(
   store: Store,
   edit: {

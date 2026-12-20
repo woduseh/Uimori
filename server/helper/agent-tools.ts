@@ -76,14 +76,6 @@ function deriveToolSpec(tool: AnyAgentToolDef): AgentToolSpec {
       ...(effects.deletes ? { deletes: effects.deletes } : {}),
       ...(effects.paid ? { paid: true } : {}),
       ...(effects.chatScoped !== undefined ? { chatScoped: effects.chatScoped } : {}),
-      ...(effects.returnsImage !== undefined
-        ? {
-            returnsImage:
-              typeof effects.returnsImage === 'function'
-                ? effects.returnsImage
-                : () => effects.returnsImage === true,
-          }
-        : {}),
     };
   }
   const entries = tool.actionNames.map(
@@ -94,9 +86,6 @@ function deriveToolSpec(tool: AnyAgentToolDef): AgentToolSpec {
   const allChatScoped = entries.every(([, e]) => e.chatScoped === true);
   const anyChatScoped = entries.some(
     ([, e]) => e.chatScoped !== undefined && e.chatScoped !== false
-  );
-  const anyReturnsImage = entries.some(
-    ([, e]) => e.returnsImage !== undefined && e.returnsImage !== false
   );
   const paidActions = entries.filter(([, e]) => e.paid === true).map(([name]) => name);
   const mcpBlockedActions = entries.filter(([, e]) => e.mcp === false).map(([name]) => name);
@@ -138,14 +127,6 @@ function deriveToolSpec(tool: AnyAgentToolDef): AgentToolSpec {
             },
           }
         : {}),
-    ...(anyReturnsImage
-      ? {
-          returnsImage: (args) => {
-            const effects = resolveEffects(tool, args);
-            return effects ? evalFlag(effects.returnsImage, args) : false;
-          },
-        }
-      : {}),
   };
 }
 

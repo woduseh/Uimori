@@ -212,17 +212,6 @@ function bestClusterOffset(rawText: string, needles: readonly string[]): number 
   return clampSurrogateOffset(rawText, mapped);
 }
 
-export function matchSourceSpan(text: string, terms: readonly string[]): number {
-  if (!terms.length) return -1;
-  const folded = fold(text);
-  const stems = terms.map(stemKoreanTerm);
-  const matchedNeedles = stems.filter(
-    (stem, idx) => folded.includes(terms[idx]!) || folded.includes(stem)
-  );
-  if (!matchedNeedles.length) return -1;
-  return bestClusterOffset(text, matchedNeedles);
-}
-
 export function searchStorySources(
   scope: SourceScope,
   request: {

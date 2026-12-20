@@ -83,10 +83,6 @@ export function koreanObjectParticle(word: string): string {
   return final ? '을' : '를';
 }
 
-export function formatRevealPromptText(holderName: string, secretTitle: string): string {
-  return `${holderName}${koreanSubjectParticle(holderName)} ‘${secretTitle}’${koreanObjectParticle(secretTitle)} 알게 되었나요?`;
-}
-
 const ACTIVE_CAST_ROLES = new Set<NarrativeCastReceiptEntry['role']>([
   'focal',
   'present',

@@ -41,11 +41,6 @@ export type SelectFonts = z.infer<typeof selectFontsInput>;
 
 const fontOperations = {
   listFonts: defineOperation('appearance.listFonts', z.strictObject({}), fontCatalog),
-  readFontPreferences: defineOperation(
-    'appearance.readFontPreferences',
-    z.strictObject({}),
-    fontPreferences
-  ),
   selectFonts: defineOperation('appearance.selectFonts', selectFontsInput, fontPreferences),
   uploadFont: defineOperation(
     'appearance.uploadFont',

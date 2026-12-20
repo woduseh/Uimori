@@ -6,7 +6,6 @@ import {
   type CreativePolicy,
 } from './creative-policy.js';
 import { jsonStringSize } from './prompt-values.js';
-import { validateRequestFile, type RequestFilePart } from './request-files.js';
 import { validateRequestImage, type RequestImagePart } from './request-images.js';
 import type { LogicalMessage, PromptCacheAnchor } from './risu-prompt.js';
 import type { SemanticProviderPrompt } from './provider-prompt.js';
@@ -80,7 +79,7 @@ export type BlockProvenance = {
   sourceMessageId?: string;
 };
 
-export type SemanticPart = { type: 'text'; text: string } | RequestImagePart | RequestFilePart;
+export type SemanticPart = { type: 'text'; text: string } | RequestImagePart;
 
 export type SemanticBlock = {
   id: string;
@@ -250,16 +249,6 @@ function cloneParts(
         fail('PROMPT_INVALID_IMAGE', blockId);
       }
       parts.push({ type: 'image', image: structuredClone(validatedImage) });
-    } else if (raw.type === 'file') {
-      const part = allowedObject(raw, ['type', 'file'], blockId);
-      if (!allowMedia) fail('PROMPT_INVALID_FILE', blockId);
-      let validatedFile: RequestFilePart['file'];
-      try {
-        validatedFile = validateRequestFile(part.file);
-      } catch {
-        fail('PROMPT_INVALID_FILE', blockId);
-      }
-      parts.push({ type: 'file', file: structuredClone(validatedFile) });
     } else if (raw.type === 'text') {
       const part = allowedObject(raw, ['type', 'text'], blockId);
       assertString(part.text, EXECUTION_INPUT_MAX_CHARS, blockId);

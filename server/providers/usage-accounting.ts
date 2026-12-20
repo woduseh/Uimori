@@ -37,12 +37,6 @@ export function inferUsageKind(
       return 'unclassified';
   }
 }
-export function helperUsageKind(purpose: string, wire?: Pick<WireRecord, 'role'>): UsageKind {
-  if (wire?.role === 'context' || purpose.includes('context') || purpose.includes('compaction'))
-    return 'summary';
-  if (purpose === 'writing' || purpose.includes('artifact')) return 'helper-artifact';
-  return 'helper';
-}
 
 export function usageOnlyWire(wire: Partial<WireRecord>): Partial<WireRecord> {
   const pricing = wire.pricingSnapshot;
