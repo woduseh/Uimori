@@ -296,11 +296,6 @@ export function applyWriterWritebackInTransaction(
     // Formal Non-Interference: ONLY secrets whose truth was visible to the writer on this turn
     // can be resolved or written back. Withheld / surface-only secrets are unresolvable.
     const truthVisibleSet = new Set(visible.truthVisibleEpistemicIds);
-    const disclosureByEpistemicId = new Map(
-      visible.disclosures.flatMap((d) =>
-        d.kind === 'surface-only' ? [] : ([[d.epistemicId, d]] as const)
-      )
-    );
     const { resolveEntity, resolveEpistemic } = createGraphResolvers(
       graph.entities,
       graph.epistemics.filter((ep) => truthVisibleSet.has(ep.id))
@@ -497,25 +492,6 @@ export function applyWriterWritebackInTransaction(
       ) {
         continue;
       }
-      const disc = disclosureByEpistemicId.get(ep.id);
-      let eventStatus: NarrativeLedgerStatus = 'confirmed';
-      if ((item.state === 'knows' || item.state === 'suspects') && existing?.state !== 'knows') {
-        if (disc?.kind === 'dramatic-irony') {
-          // Dramatic irony gives the writer truth for subtext while characters remain unaware;
-          // escalating awareness without explicit reveal authorization requires author confirmation.
-          eventStatus = 'proposed';
-        } else if (
-          disc?.kind === 'known-fact' &&
-          disc.authorizedShareForTurn &&
-          !disc.authorizedForTurn &&
-          disc.intendedRecipients?.length &&
-          !disc.intendedRecipients.includes(holder.id) &&
-          holder.id !== focalEntityId
-        ) {
-          eventStatus = 'proposed';
-        }
-      }
-
       const hasPriorEvent = Boolean(existing?.eventId && existing?.claimId);
       const defaultClaim = sanitizeClaimId(
         `epistemic.${ep.slug || ep.id}.${holder.slug || holder.id}`
@@ -523,7 +499,7 @@ export function applyWriterWritebackInTransaction(
       const created = tryAppend({
         kind: 'epistemic',
         op: hasPriorEvent ? 'supersede' : 'assert',
-        status: eventStatus,
+        status: 'confirmed',
         ...(existing?.claimId
           ? { claimId: existing.claimId }
           : defaultClaim
@@ -538,7 +514,7 @@ export function applyWriterWritebackInTransaction(
           ...(item.perceivedMd ? { perceivedMd: item.perceivedMd } : {}),
         },
       });
-      if (created && eventStatus === 'confirmed') {
+      if (created) {
         activeHoldersByPair.set(pairKey, {
           epistemicId: ep.id,
           holderEntityId: holder.id,

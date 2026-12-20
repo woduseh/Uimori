@@ -1,6 +1,5 @@
 import {
   asContextFailureCode,
-  CONTEXT_JOB_INTERRUPTED,
   type ContextFailureCode,
   MODEL_REQUIRED_PATTERN,
   type ModelRequiredCode,
@@ -9,10 +8,8 @@ import {
 const promptUnsupported =
   '선택한 모델이 이 프롬프트의 구성(중간 시스템 메시지, 응답 시작 문구, 캐시 지점)을 받지 못해요. 프롬프트를 확인하거나 다른 모델을 선택해 주세요.';
 const contextFailures = {
-  CANCELLED: '요청한 압축을 끝나기 전에 취소했어요.',
-  CONTEXT_CANCELLED: '요청한 압축을 끝나기 전에 취소했어요.',
-  CONTEXT_JOB_SCENE_DELETED: '삭제된 장면을 포함한 요청이에요. 새 요약을 요청해 주세요.',
-  CONTEXT_JOB_INTERRUPTED: '서버가 멈춰서 압축이 끝나지 않았어요. 다시 요청해 주세요.',
+  CANCELLED: '요청한 작업을 끝나기 전에 취소했어요.',
+  CONTEXT_CANCELLED: '요청한 작업을 끝나기 전에 취소했어요.',
   CONNECTION_NOT_AUTHORIZED:
     '모델 연결을 쓸 수 없어요. 설정 > 프로바이더에서 연결을 확인해 주세요.',
   CONTEXT_COMPACTION_TIMEOUT: '요약이 제시간에 끝나지 않았어요. 다시 요청해 주세요.',
@@ -86,7 +83,7 @@ const contextFailures = {
 } as const satisfies Record<Exclude<ContextFailureCode, ModelRequiredCode>, string>;
 
 const legacyContextFailures: Readonly<Record<string, ContextFailureCode>> = {
-  'Server stopped; explicit retry required': CONTEXT_JOB_INTERRUPTED,
+  'Server stopped; explicit retry required': 'CONTEXT_CANCELLED',
 };
 
 export function knownContextError(stored: string): string | undefined {

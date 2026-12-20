@@ -74,7 +74,6 @@ export const updateModelWorkspaceInput = z.strictObject({
   illustrationPromptModel: optionalModel,
   contextModel: optionalModel,
   scriptModel: optionalModel,
-  summaryLength: z.unknown().optional(),
 });
 export type UpdateModelWorkspace = z.infer<typeof updateModelWorkspaceInput>;
 

@@ -17,7 +17,6 @@ import {
   assertNoActiveRuns,
   captureSceneCheckpointInTransaction,
   collectAncestrySourceIds,
-  isContextCheckpointValidForAncestry,
   readSceneCheckpoint,
   reanchorSceneNotesInTransaction,
   resolveEffectiveSceneCheckpoint,
@@ -271,7 +270,6 @@ export function insertScenesBetween(
         .prepare('UPDATE runs SET parent_revision=? WHERE id=? AND chat_id=?')
         .run(lastInsertedId, beforeOriginal.runId, chatId);
     }
-    invalidateCompactedCheckpointsTouching(store, chatId, new Set([beforeSourceId]));
     store.db
       .prepare('UPDATE chats SET settings_revision=settings_revision+1 WHERE id=?')
       .run(chatId);
@@ -459,7 +457,6 @@ export function splitHelperScene(
     store.db
       .prepare('UPDATE chats SET head_revision=?, settings_revision=settings_revision+1 WHERE id=?')
       .run(nextHead, chatId);
-    invalidateCompactedCheckpointsTouching(store, chatId, new Set([sourceId]));
     store.event(chatId, 'context.updated', chatId);
 
     return {
@@ -639,9 +636,6 @@ export function mergeHelperScenes(
             workStateRevision: endState.workStateRevision ?? 0,
           }
         : {}),
-      ...(endState.contextCheckpointId !== undefined
-        ? { contextCheckpointId: endState.contextCheckpointId }
-        : {}),
       ...(mergedWriteback !== undefined ? { writerWriteback: mergedWriteback } : {}),
       capturedAt: new Date().toISOString(),
     };
@@ -811,10 +805,8 @@ export function mergeHelperScenes(
       store.db.prepare('DELETE FROM runs WHERE id=?').run(rId);
     }
 
-    const invalidatedSourceIds = new Set(sourceIds);
     scrubDeletedScenesFromCheckpointsInTransaction(store, chatId, absorbedSet, remainingSourceIds, {
       remapToSourceId: survivorId,
-      invalidatedSourceIds,
     });
 
     const headWasAbsorbed = chat.headRevision !== null && absorbedSet.has(chat.headRevision);
@@ -822,13 +814,6 @@ export function mergeHelperScenes(
     store.db
       .prepare('UPDATE chats SET head_revision=?, settings_revision=settings_revision+1 WHERE id=?')
       .run(nextHead, chatId);
-    invalidateActiveContextHeadIfTouching(
-      store,
-      chatId,
-      nextHead,
-      invalidatedSourceIds,
-      mergedTouchesActivePath
-    );
     if (headWasAbsorbed || nextHead === survivorId) {
       restoreSceneCheckpointInTransaction(store, chatId, survivorId, {
         preserveAuthorNotes: true,
@@ -897,65 +882,4 @@ function mergeChainWritebackReceipts(
       : {}),
     appliedAt: last.appliedAt || first.appliedAt,
   };
-}
-
-function invalidateActiveContextHeadIfTouching(
-  store: Store,
-  chatId: string,
-  activeHead: string | null,
-  invalidatedSourceIds: ReadonlySet<string>,
-  touchesActivePath: boolean
-): void {
-  if (!touchesActivePath) return;
-  const currentCtxHead = store.db
-    .prepare('SELECT checkpoint_id AS checkpointId FROM context_heads WHERE scope_key=?')
-    .get(`chat:${chatId}`) as { checkpointId: string | null } | undefined;
-  if (!currentCtxHead) return;
-  const activeAncestrySet = new Set(collectAncestrySourceIds(store, chatId, activeHead));
-  const shouldClear =
-    typeof currentCtxHead.checkpointId === 'string' &&
-    !isContextCheckpointValidForAncestry(
-      store,
-      chatId,
-      currentCtxHead.checkpointId,
-      activeAncestrySet,
-      invalidatedSourceIds
-    );
-  if (shouldClear) {
-    store.db
-      .prepare('UPDATE context_heads SET revision=revision+1, checkpoint_id=NULL WHERE chat_id=?')
-      .run(chatId);
-  } else {
-    store.db.prepare('UPDATE context_heads SET revision=revision+1 WHERE chat_id=?').run(chatId);
-  }
-}
-
-function invalidateCompactedCheckpointsTouching(
-  store: Store,
-  chatId: string,
-  invalidatedSourceIds: ReadonlySet<string>
-): void {
-  const allSourceIds = (
-    store.db.prepare('SELECT id FROM sources WHERE chat_id=?').all(chatId) as { id: string }[]
-  ).map((r) => String(r.id));
-  scrubDeletedScenesFromCheckpointsInTransaction(store, chatId, new Set(), allSourceIds, {
-    invalidatedSourceIds,
-  });
-  const headRevision = store.chat(chatId).headRevision;
-  const activeAncestrySet = new Set(collectAncestrySourceIds(store, chatId, headRevision));
-  const touchesActive = [...invalidatedSourceIds].some((id) => activeAncestrySet.has(id));
-  if (!touchesActive) return;
-  invalidateActiveContextHeadIfTouching(store, chatId, headRevision, invalidatedSourceIds, true);
-  if (headRevision) {
-    const headCp = readSceneCheckpoint(store, chatId, headRevision);
-    if (headCp && headCp.contextCheckpointId !== undefined) {
-      const latestCtx = store.db
-        .prepare('SELECT checkpoint_id AS checkpointId FROM context_heads WHERE scope_key=?')
-        .get(`chat:${chatId}`) as { checkpointId: string | null } | undefined;
-      if ((latestCtx?.checkpointId ?? null) !== headCp.contextCheckpointId) {
-        headCp.contextCheckpointId = latestCtx?.checkpointId ?? null;
-        writeSceneCheckpointRow(store, chatId, headRevision, headCp);
-      }
-    }
-  }
 }

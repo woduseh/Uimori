@@ -12,16 +12,6 @@ export function settleSnapshot(snapshot: RunSnapshot): RunSnapshot {
     mainJudgmentEnabled: snapshot.mainJudgmentEnabled,
     mainJudgmentThreshold: snapshot.mainJudgmentThreshold,
     displayModelTitle: snapshot.profile?.models.main?.title ?? snapshot.displayModelTitle,
-    ...(snapshot.storyGuide?.config.enabled
-      ? {
-          storyGuideReceipt: {
-            ...(snapshot.storyGuide.brief ? { brief: snapshot.storyGuide.brief } : {}),
-            ...(snapshot.storyGuide.error ? { error: snapshot.storyGuide.error } : {}),
-          },
-        }
-      : snapshot.storyGuideReceipt
-        ? { storyGuideReceipt: snapshot.storyGuideReceipt }
-        : {}),
     ...(snapshot.narrativeReceipt ? { narrativeReceipt: snapshot.narrativeReceipt } : {}),
     ...(snapshot.visualReceipt
       ? { visualReceipt: snapshot.visualReceipt }
@@ -78,7 +68,6 @@ export function releaseEndedSnapshot(snapshot: RunSnapshot): RunSnapshot {
     ...(snapshot.pendingWriterWriteback
       ? { pendingWriterWriteback: snapshot.pendingWriterWriteback }
       : {}),
-    ...(snapshot.contextBase ? { contextBase: snapshot.contextBase } : {}),
     ...(snapshot.contextPlan ? { contextPlan: snapshot.contextPlan } : {}),
     ...(snapshot.loreContextReset ? { loreContextReset: true } : {}),
     ...(snapshot.invalidatedBySceneDeletion ? { invalidatedBySceneDeletion: true } : {}),

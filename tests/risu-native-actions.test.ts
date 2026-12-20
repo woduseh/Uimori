@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
-import { sha256Hex } from '../core/sha256.js';
 import { createApp } from '../server/app.js';
 import { BackupService } from '../server/db/backup-service.js';
 import { restoreBackup } from '../server/db/restore-backup.js';
@@ -67,7 +66,7 @@ function fixture() {
   return { store, id, add, history, variables, command };
 }
 
-test('a restored Risu scene serves its illustration and attachment and accepts an action only once', async () => {
+test('a restored Risu scene serves its illustration and accepts an action only once', async () => {
   const { store, id, add, history, variables } = fixture();
   const source = add('The harbor lamp');
   const art = await sharp(Buffer.from(PNG_BASE64, 'base64')).webp().toBuffer();
@@ -77,9 +76,6 @@ test('a restored Risu scene serves its illustration and attachment and accepts a
     ])
   );
   const imageId = store.db.prepare('SELECT id FROM illustration_images').get()!.id;
-  const attachment = Buffer.from('Original attachment');
-  const hash = sha256Hex(attachment);
-  store.db.prepare('INSERT INTO attachment_blobs(hash,bytes) VALUES(?,?)').run(hash, attachment);
   const payload = {
     kind: 'button',
     name: 'append',
@@ -105,14 +101,12 @@ test('a restored Risu scene serves its illustration and attachment and accepts a
   });
   onTestFinished(() => app.close());
   await app.listen({ host: '127.0.0.1', port: 0 });
-  for (const [url, bytes] of [
-    [`/api/illustration-images/${imageId}`, art],
-    [`/api/request-files/${hash}`, attachment],
-  ] as const) {
-    const response = await app.inject({ method: 'GET', url });
-    expect(response.statusCode).toBe(200);
-    expect(response.rawPayload).toEqual(bytes);
-  }
+  const imgResponse = await app.inject({
+    method: 'GET',
+    url: `/api/illustration-images/${imageId}`,
+  });
+  expect(imgResponse.statusCode).toBe(200);
+  expect(imgResponse.rawPayload).toEqual(art);
   for (const created of [true, false]) {
     const response = await app.inject({
       method: 'POST',

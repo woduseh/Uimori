@@ -45,10 +45,6 @@ export type PortableNarrativeSceneOverride = {
   override: import('./narrative-ledger.js').SceneVisibilityOverride;
 };
 export type ChatCopyState = {
-  storyGuide?: import('./story-guide.js').StoryGuideConfig;
-  storyGuideCards?: import('./story-guide.js').StoryGuideCharacterCard[];
-  /** Source chat durable Story Guide policy hash at capture time, used to migrate matching cards cleanly across entity/epistemic UUID remapping on restore. */
-  storyGuidePolicyHash?: string;
   sceneTitles?: { atIndex: number; title: string }[];
   illustrationContinuity?: { scenes: number[]; text: string }[];
   bookmarks?: import('./reading-state.js').PortableBookmark[];

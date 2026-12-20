@@ -1,44 +1,11 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
-import { SOURCE_TEXT_MAX_CHARS } from '../limits.js';
 import { queryInt } from '../query.js';
 import { nonBlank } from '../text.js';
 
 const id = nonBlank(100);
 const hash = z.string().regex(/^[a-f0-9]{64}$/u, 'Invalid source hash');
 const chatTarget = { chatId: id };
-const contextJobTarget = { chatId: id, jobId: id };
-
-const contextJob = z.looseObject({
-  id: z.string(),
-  chatId: z.string(),
-  status: z.string(),
-});
-
-const contextDetail = z.looseObject({
-  scopeKey: z.string(),
-  activeRevision: z.int().nonnegative(),
-  notesRevision: z.int().nonnegative(),
-  headRevision: z.string().nullable(),
-  usable: z.boolean(),
-  jobs: z.array(contextJob),
-});
-
-export const editContextSummaryInput = z.strictObject({
-  ...chatTarget,
-  expectedRevision: z.int().min(0),
-  expectedHeadRevision: id.nullable(),
-  idempotencyKey: nonBlank(120),
-  summary: nonBlank(SOURCE_TEXT_MAX_CHARS),
-});
-
-export const compactContextInput = z.strictObject({
-  ...chatTarget,
-  expectedRevision: z.int().min(0),
-  expectedHeadRevision: id.nullable(),
-  idempotencyKey: nonBlank(120),
-  priorities: z.string().max(4000).optional(),
-});
 
 export const writeNoteInput = z.strictObject({
   ...chatTarget,
@@ -215,23 +182,6 @@ const validateWorkScriptsOutput = z.strictObject({
 });
 
 export const storyOperations = {
-  readContext: defineOperation('story.readContext', z.strictObject(chatTarget), contextDetail),
-  editContextSummary: defineOperation(
-    'story.editContextSummary',
-    editContextSummaryInput,
-    contextDetail
-  ),
-  compactContext: defineOperation('story.compactContext', compactContextInput, contextJob),
-  readContextJob: defineOperation(
-    'story.readContextJob',
-    z.strictObject(contextJobTarget),
-    contextJob
-  ),
-  cancelContextJob: defineOperation(
-    'story.cancelContextJob',
-    z.strictObject(contextJobTarget),
-    contextJob
-  ),
   writeNote: defineOperation('story.writeNote', writeNoteInput, writeNoteOutput),
   searchAssetManifest: defineOperation(
     'story.searchAssetManifest',

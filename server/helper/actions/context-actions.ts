@@ -1,14 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
-import { SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { WORK_STATE_MAX_MUTATIONS_PER_BATCH } from '../../../core/work-state-actions.js';
 import {
   NARRATIVE_LEDGER_KINDS,
   type NarrativeLedgerKind,
 } from '../../../core/narrative-ledger.js';
-import { normalizeStoryGuideCards } from '../../../core/story-guide.js';
 import {
-  applyManualStoryGuideCardPolicy,
   enrichTurnFrameWithPerspectives,
   inspectNarrativeEyes,
 } from '../../story/narrative-context.js';
@@ -19,20 +16,13 @@ import {
 import { undoWriterWriteback } from '../../story/writer-writeback.js';
 import { HelperToolError } from '../../app-errors.js';
 import { chatVariableView } from '../../chat/chat-variable-context.js';
-import { applyEpisodeHandover } from '../../chat/episode-handover.js';
 import { resolveWorkControlsAtRevision } from '../../chat/scene-tree.js';
 import { readChatWorkControls, updateChatWorkControls } from '../../chat/work-controls.js';
 import type { WorkValues } from '../../../core/work-fields.js';
-import { number, record, text } from '../../request-validation.js';
-import { prepareNativeRisuReadOnly } from '../../risu/risu-native-readonly.js';
-import { requireInAppContext, type MultiActionToolDef } from '../agent-action-types.js';
-import {
-  readHelperChatVariables,
-  updateHelperChatVariables,
-  updateHelperStoryGuide,
-} from '../helper-chat-state-tools.js';
+import { record } from '../../request-validation.js';
+import type { MultiActionToolDef } from '../agent-action-types.js';
+import { readHelperChatVariables, updateHelperChatVariables } from '../helper-chat-state-tools.js';
 import { readHelperChatContext } from '../helper-context.js';
-import { helperWritingSnapshot } from '../helper-writing-snapshot.js';
 import {
   hash64,
   itemId,
@@ -47,10 +37,6 @@ const CONTEXT_NOTES_ACTIONS = [
   'notes_write',
   'variables_read',
   'variables_update',
-  'guide_update',
-  'guide_cards_write',
-  'summary_edit',
-  'summary_compact',
   'ledger_read',
   'ledger_write',
   'writeback_undo',
@@ -60,58 +46,23 @@ const CONTEXT_NOTES_ACTIONS = [
   'work_state_read',
   'work_state_apply',
   'narrative_eyes',
-  'handover_apply',
 ] as const;
-
-const storyGuideCardSchema = z.strictObject({
-  id: z.string().max(80).optional(),
-  name: z.string().min(1).max(100),
-  aliases: z.array(z.string().max(80)).max(12).optional(),
-  speechRegister: z.string().max(8_000).optional(),
-  catchphrases: z.array(z.string().max(120)).max(12).optional(),
-  relationships: z.string().max(8_000).optional(),
-  coreTraits: z.string().max(8_000).optional(),
-  updatedAt: z.string().optional(),
-  policyHash: z.string().max(128).optional(),
-  basis: z
-    .strictObject({
-      sourceId: z.string().min(1).max(128),
-      historyDigest: z.string().min(1).max(128),
-    })
-    .optional(),
-});
-
-const storyGuideChangesSchema = z.strictObject({
-  enabled: z.boolean().optional(),
-  work: z.string().max(500).optional(),
-  position: z.string().max(2_000).optional(),
-  reference: z.string().max(100_000).optional(),
-  followCanon: z.boolean().optional(),
-  webSearch: z.boolean().optional(),
-});
 
 const contextNotesSchema = z.strictObject({
   action: z.enum(CONTEXT_NOTES_ACTIONS),
   chatId: itemId.optional(),
-  sections: z
-    .array(z.enum(['summary', 'notes', 'storyGuide']))
-    .min(1)
-    .optional(),
-  includeCompacted: z.boolean().optional(),
   expectedRevision: nonNegInt.optional(),
   expectedHeadRevision: itemId.nullable().optional(),
   expectedFrameRevision: nonNegInt
     .optional()
     .describe('Optional turn frame revision guard for frame_update (allows 0).'),
   expectedSourceHash: hash64.nullable().optional(),
-  summary: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
   text: z.string().max(32_000).optional(),
   replacesId: itemId.optional(),
   retired: z.boolean().optional(),
   kind: z.string().max(40).optional(),
   origin: z.string().max(40).optional(),
   author: z.string().max(200).optional(),
-  cards: z.array(storyGuideCardSchema).max(120).optional(),
   body: openObject
     .optional()
     .describe(
@@ -127,7 +78,6 @@ const contextNotesSchema = z.strictObject({
   removals: z.array(z.string()).optional().describe('Alias of unset for variables_update.'),
   set: openObject.optional().describe('Key-value map to set in variables_update.'),
   unset: z.array(z.string()).optional().describe('Variable names to remove in variables_update.'),
-  changes: storyGuideChangesSchema.optional(),
   sourceId: nullableId
     .optional()
     .describe(
@@ -156,22 +106,6 @@ const contextNotesSchema = z.strictObject({
     .max(WORK_STATE_MAX_MUTATIONS_PER_BATCH)
     .optional()
     .describe('Zero-LLM mutation operations array for work_state_apply.'),
-  handoverMode: z
-    .enum(['merge-bot', 'spinoff-bot'])
-    .optional()
-    .describe('Episode handover mode for handover_apply.'),
-  expectedBotRevision: nonNegInt
-    .optional()
-    .describe('Optional bot revision CAS for handover_apply.'),
-  loreEntries: z
-    .array(openObject)
-    .min(1)
-    .max(30)
-    .optional()
-    .describe('Distilled lore entries ({ name, keys?, content, constant? }) for handover_apply.'),
-  spinoffTitle: z.string().max(200).optional(),
-  chatTitle: z.string().max(200).optional(),
-  firstMessage: z.string().max(40_000).optional(),
   eventId: itemId.optional().describe('Target ledger event ID for ledger_write update/delete.'),
   ledgerOp: z
     .enum(['append', 'update', 'delete'])
@@ -186,11 +120,9 @@ const contextNotesSchema = z.strictObject({
     .optional()
     .describe('Prior event ID superseded by this event in ledger_write.'),
   status: z
-    .enum(['confirmed', 'proposed'])
+    .literal('confirmed')
     .optional()
-    .describe(
-      'Confirmation status for ledger_write (defaults to proposed for helper/MCP appends; set confirmed only when explicitly instructed by the author).'
-    ),
+    .describe('Confirmation status for ledger_write (always confirmed).'),
   payload: openObject
     .optional()
     .describe('Structured fact, epistemic, or thread payload for ledger_write.'),
@@ -208,7 +140,7 @@ export const contextNotesTool: MultiActionToolDef<
   kind: 'multi',
   name: 'context_notes',
   description:
-    'Manage chat context, memory & branch state: summaries, author notes, Risu variables, original-work story guide & voice cards, branch-safe narrative ledger & turn frame, NativeWork controls & 0-LLM workState, $0 character perspective inspection (narrative_eyes), and episode handover (paid summary_compact is in-app only).',
+    'Manage chat context, memory & branch state: author notes, Risu variables, branch-safe narrative ledger & turn frame, NativeWork controls & 0-LLM workState, and $0 character perspective inspection (narrative_eyes).',
   schema: contextNotesSchema,
   actionNames: CONTEXT_NOTES_ACTIONS,
   mcpExposed: true,
@@ -283,100 +215,6 @@ export const contextNotesTool: MultiActionToolDef<
         });
         if (result.changed) ctx.effects.chatChanged(targetChat);
         return result;
-      },
-    },
-    guide_update: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
-        const targetChat = ctx.requireChatId(args);
-        const result = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-          updateHelperStoryGuide(ctx.store, targetChat, omitChatAndAction(args))
-        );
-        if (result.changed) ctx.effects.chatChanged(targetChat);
-        return result;
-      },
-    },
-    guide_cards_write: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
-        const targetChat = ctx.requireChatId(args);
-        ctx.store.chat(targetChat);
-        if (!Array.isArray(args.cards))
-          throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'cards must be an array');
-        const cards = args.cards;
-        const expectedRevision = args.expectedRevision;
-        const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () => {
-          const existingCards = ctx.store.storyGuide.get(targetChat).cards;
-          const stamped = applyManualStoryGuideCardPolicy(
-            ctx.store,
-            targetChat,
-            existingCards,
-            normalizeStoryGuideCards(cards)
-          );
-          const detail = ctx.store.storyGuide.saveCards(targetChat, stamped, expectedRevision);
-          return { revision: detail.revision, cards: detail.cards };
-        });
-        ctx.effects.chatChanged(targetChat);
-        return saved;
-      },
-    },
-    summary_edit: {
-      effects: {
-        readOnly: false,
-        receipt: true,
-        mcp: 'full',
-        chatScoped: true,
-        writingSnapshot: true,
-      },
-      handler: async (args, ctx, rawArgs) => {
-        const targetChat = ctx.requireChatId(args);
-        const chat = ctx.store.chat(targetChat);
-        const snapshot = await prepareNativeRisuReadOnly(
-          helperWritingSnapshot(ctx.store, targetChat),
-          'context'
-        );
-        ctx.signal.throwIfAborted();
-        const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-          ctx.store.transaction(() => {
-            const expectedRevision =
-              args.expectedRevision === undefined
-                ? ctx.store.context.current(targetChat).activeRevision
-                : number(args.expectedRevision, 'context revision', 0);
-            return ctx.store.context.edit(
-              targetChat,
-              {
-                expectedHeadRevision:
-                  args.expectedHeadRevision !== undefined
-                    ? args.expectedHeadRevision
-                    : chat.headRevision,
-                idempotencyKey: `${ctx.mode}:${randomUUID()}`,
-                expectedRevision,
-                summary: text(args.summary, 'summary', SOURCE_TEXT_MAX_CHARS),
-              },
-              snapshot
-            );
-          })
-        );
-        ctx.effects.chatChanged(targetChat);
-        return saved;
-      },
-    },
-    summary_compact: {
-      effects: {
-        readOnly: false,
-        receipt: true,
-        confirm: 'paid',
-        paid: true,
-        mcp: false,
-        chatScoped: true,
-        writingSnapshot: true,
-      },
-      handler: async (args, ctx) => {
-        const inApp = requireInAppContext(ctx, 'context_notes summary_compact');
-        const targetChat = inApp.requireChatId(args);
-        const compact = inApp.services?.compactContext;
-        if (!compact) throw new HelperToolError(404, 'CHAT_CONTEXT_UNAVAILABLE');
-        return await compact(targetChat, omitChatAndAction(args), inApp.signal);
       },
     },
     ledger_read: {
@@ -516,7 +354,7 @@ export const contextNotesTool: MultiActionToolDef<
             ...(args.supersedesEventId !== undefined
               ? { supersedesEventId: args.supersedesEventId }
               : {}),
-            status: args.status ?? 'proposed',
+            status: 'confirmed',
             origin: 'mcp',
             payload: args.payload!,
           }),
@@ -723,37 +561,6 @@ export const contextNotesTool: MultiActionToolDef<
           entityId: entityRef,
           ...(hasAnchor ? { anchorSourceId: anchorSourceId ?? null } : {}),
         });
-      },
-    },
-    handover_apply: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
-        const targetChat = ctx.requireChatId(args);
-        if (!args.handoverMode || !Array.isArray(args.loreEntries) || !args.loreEntries.length) {
-          throw new HelperToolError(
-            400,
-            'INVALID_ARGUMENTS',
-            'handoverMode (merge-bot | spinoff-bot) and non-empty loreEntries[] are required for handover_apply.'
-          );
-        }
-        const outcome = ctx.runMutation('context_notes', rawArgs, targetChat, () => {
-          const chat = ctx.store.chat(targetChat);
-          const bot = ctx.store.product.available('content', chat.botId);
-          return applyEpisodeHandover(ctx.store, targetChat, {
-            mode: args.handoverMode,
-            expectedBotRevision:
-              args.expectedBotRevision !== undefined ? args.expectedBotRevision : bot.revision,
-            loreEntries: args.loreEntries,
-            ...(args.spinoffTitle !== undefined ? { spinoffTitle: args.spinoffTitle } : {}),
-            ...(args.chatTitle !== undefined ? { chatTitle: args.chatTitle } : {}),
-            ...(args.firstMessage !== undefined ? { firstMessage: args.firstMessage } : {}),
-          });
-        });
-        ctx.effects.chatChanged(targetChat);
-        if (outcome.chat?.id) {
-          ctx.effects.chatCreated?.(outcome.chat.id, false);
-        }
-        return outcome;
       },
     },
   },

@@ -254,7 +254,7 @@ function preparePresentation(
     ...executionSnapshot(
       store,
       { ...stored, settings: currentSettings },
-      { narrativeAudience: 'story-guide' }
+      { narrativeAudience: 'reader' }
     ),
     settings: currentSettings,
   };

@@ -20,7 +20,6 @@ import { registerEndpoint } from '../endpoint.js';
 import { runResponse } from '../execution/run-projections.js';
 import { HttpError, number } from '../request-validation.js';
 import type { Store } from '../store.js';
-import type { NarrativeLedgerExtractorRunner } from './narrative-ledger-extractor-runner.js';
 import { sanitizeStoryUiSegmentImages } from './story-ui.js';
 import { projectNativeWorkVisualCatalog, resolveChatNativeWorkState } from './story-ui-assets.js';
 
@@ -79,7 +78,6 @@ export function storyUiRoutes(
     publish: (chatId: string) => void;
     execute: (runId: string) => void;
     requireRequestModel: (snapshot: RunSnapshot) => void;
-    narrativeExtractor?: Pick<NarrativeLedgerExtractorRunner, 'onRunQueued'>;
   }
 ): void {
   registerEndpoint(
@@ -101,7 +99,7 @@ export function storyUiRoutes(
         ? projectNativeWorkVisualCatalog(store, nativeWork, allowAssets, {
             chatId,
             throughSourceId: at,
-            audience: 'story-guide',
+            audience: 'reader',
           })
         : undefined;
       const allowedNativePinUrls = nativePinCatalog
@@ -244,7 +242,6 @@ export function storyUiRoutes(
       });
       if (result.created) {
         options.publish(chatId);
-        options.narrativeExtractor?.onRunQueued(chatId, result.run.parentRevision, null);
         if (result.run.status === 'queued') options.execute(result.run.id);
       }
       return runResponse(request.headers.prefer, result.run);

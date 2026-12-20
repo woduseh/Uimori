@@ -50,7 +50,6 @@ import {
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
-import { updateTestProfile } from './fixtures/model-workspace.js';
 
 type Fixture = {
   store: Store;
@@ -287,14 +286,6 @@ const MANUAL_PRICING = {
 
 function firstAnchor(fx: Fixture) {
   return splitSource(fx.store.source(fx.sceneId))[0]!.anchor;
-}
-
-function routeMainModel(fx: Fixture) {
-  const profile = fx.store.product.profile(fx.chatId);
-  updateTestProfile(fx.store.product, fx.chatId, {
-    expectedRevision: profile.revision,
-    routes: { main: { id: fx.modelId }, translation: null },
-  });
 }
 
 function savedCombination(fx: Fixture) {
@@ -742,36 +733,6 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         set: { mood: 'calm' },
       }),
     },
-    guide_update: {
-      args: (fx) => ({
-        action: 'guide_update',
-        chatId: fx.chatId,
-        expectedRevision: fx.store.storyGuide.detail(fx.chatId).revision,
-        changes: { work: 'The Lighthouse, first edition' },
-      }),
-    },
-    guide_cards_write: {
-      args: (fx) => ({
-        action: 'guide_cards_write',
-        chatId: fx.chatId,
-        cards: [{ name: 'Mira', speechRegister: 'Quiet and precise.' }],
-      }),
-    },
-    summary_edit: {
-      args: (fx) => {
-        routeMainModel(fx);
-        return {
-          action: 'summary_edit',
-          chatId: fx.chatId,
-          expectedRevision: 0,
-          summary: 'Mira opened the door.',
-        };
-      },
-    },
-    summary_compact: {
-      args: (fx) => ({ action: 'summary_compact', chatId: fx.chatId, expectedRevision: 0 }),
-      expect: 'MODEL_REQUIRED',
-    },
     ledger_read: {
       args: (fx) => ({ action: 'ledger_read', chatId: fx.chatId }),
     },
@@ -847,21 +808,6 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         action: 'narrative_eyes',
         chatId: fx.chatId,
         entityId: fx.entityAId,
-      }),
-    },
-    handover_apply: {
-      args: (fx) => ({
-        action: 'handover_apply',
-        chatId: fx.chatId,
-        handoverMode: 'spinoff-bot',
-        loreEntries: [
-          {
-            name: 'Episode 1 summary',
-            keys: ['lighthouse'],
-            content: 'Mira kept the lighthouse lantern burning.',
-            constant: true,
-          },
-        ],
       }),
     },
   },

@@ -7,9 +7,9 @@
 - 봇별로 채팅을 정리·고정하고, CCv3 제약 없는 네이티브 작품(`native-work-v1`)·서사 그래프·분기 안전 서사 원장과 기존 Risu 원본 봇·페르소나·모듈을 함께 사용해요.
 - 6구역 `Semantic Prompt IR`·네이티브 창작 프리셋과 프로바이더·모델 설정을 따로 관리해요.
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
-- 이야기 기억, 원작 참고, 장면 삽화, 독립/전체 백업 기능을 제공해요.
+- 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.66.0` · DB 스키마 29**
+> **현재 버전 `v0.66.0` · DB 스키마 30**
 >
 > **설정 검색과 바로가기**를 개선했어요. 항목명, 별칭, 한글 초성으로 검색해 원하는 위치로 이동해요. 데스크톱에서는 `Ctrl+K`로 앱과 현재 채팅의 설정을 함께 찾을 수 있어요. **읽기 설정**과 **생성 기본값**을 각각 독립된 탭으로 옮겼어요. [v0.66.0 릴리스 노트](docs/releases/v0.66.0.md) · [업데이트 안내](docs/UPDATES.md)
 
@@ -52,7 +52,7 @@
 
 ### 개인 구독으로 도우미·에이전트 실행 (선택)
 
-인앱 도우미는 **Antigravity**, **Codex (ChatGPT 구독)**, **Claude Code**를 함께 지원해요. 사용할 서버 실행기를 준비한 뒤([Codex 연결 안내](docs/CODEX.md), [Antigravity ACP·Claude Code 연결](docs/SELF-HOST.md#antigravity-acp-도우미-연결)) **설정 → 에이전트와 구독**에서 로그인, 구독 할당량, NovelAI 삽화 구독, CLI 자동 업데이트를 한곳에서 관리해요.
+인앱 도우미는 **Antigravity (`agy acp`)**를 지원하며, **Codex (ChatGPT 구독)**는 모델·삽화 프로바이더로 함께 사용할 수 있어요. 사용할 서버 실행기를 준비한 뒤([Codex 연결 안내](docs/CODEX.md), [Antigravity ACP 도우미 연결](docs/SELF-HOST.md#antigravity-acp-도우미-연결)) **설정 → 에이전트와 구독**에서 로그인, 구독 할당량, NovelAI 삽화 구독, CLI 자동 업데이트(`agy`·`codex`)를 한곳에서 관리해요.
 
 ## 개인 Linux 서버에서 사용
 
@@ -61,7 +61,7 @@
 ## 버전 확인과 업데이트
 
 - **설정 → 앱 정보**에서 현재 서버의 앱 버전과 빌드 식별자를 확인하고, GitHub Releases의 새 버전 여부도 확인할 수 있어요(12시간 캐시, `UIMORI_UPDATE_CHECK=0`으로 비활성화 가능). 서버 빌드가 바뀌면 열려 있는 탭 상단에 새로고침 안내가 떠요. 앱 버전은 릴리스 번호이며 DB 스키마 번호와는 별개예요.
-- Uimori 앱 자체의 인앱 설치와 무인 앱 자동 업데이트는 제공하지 않아요(설치된 에이전트 CLI `agy`·`codex`·`claude`의 자동 업데이트는 **설정 → 에이전트와 구독**에서 별도 관리해요).
+- Uimori 앱 자체의 인앱 설치와 무인 앱 자동 업데이트는 제공하지 않아요(설치된 에이전트 CLI `agy`·`codex`의 자동 업데이트는 **설정 → 에이전트와 구독**에서 별도 관리해요).
 - 기존 설치는 [수동 업데이트](docs/UPDATES.md#수동-릴리스-업데이트) 절차를 따라요. 운영 중인 Oracle 설치는 [비상 운영 판단](docs/dev/ORACLE-RELEASE.md)과 `npm run release:oracle`을 사용해요.
 - 태그나 GitHub Release를 만드는 것만으로는 서버가 업데이트되지 않아요.
 
@@ -74,7 +74,6 @@
 | [사용 안내](docs/USAGE.md) | 봇별 채팅 정리·고정, 장면 갈림길·디렉팅 보드, 설정 검색, 프롬프트·창작 프리셋, 전달 영수증, 번역·독립 채팅 복사, 백업 |
 | [네이티브 작품과 서사 엔진](docs/NARRATIVE.md) | CCv3 없는 네이티브 작품, 통합 `Work` 문서·자유 참고 문서, 다중 해상도 인물·세계 그래프, 오프닝 갤러리·작품 옵션·네이티브 비주얼 무대, 비밀 가시성 관문, `Turn Frame` 연출, 서사 상태 원장·선택형 자동 추출, 회상 시점과 인물의 눈 |
 | [프롬프트 실행과 Semantic Prompt IR](docs/PROMPT-RUNTIME.md) · [기본 제공 프롬프트](docs/BUILTIN-PROMPTS.md) | 6구역 Semantic Prompt IR·창작 의도/캐시 분리와 전달 영수증, 내장 Phēmē 승격과 선언형 네이티브 창작 프리셋 옵션, 레거시 Risu 프롬프트 실행 |
-| [원작 참고](docs/STORY-GUIDE.md) | 선택형 집필 참고문·참고문 미리 생성, 캐해 카드 캐시, 도우미를 통한 원작 질문, 메모·정정 |
 | [서재와 프롬프트](docs/LIBRARY.md) · [항목 삭제](docs/DELETION.md) | 자료 분류·폴더·대표 이미지, 삭제 위치와 참조 보호 |
 | [이야기 UI](docs/STORY-UI.md) · [테마 제작](docs/THEME-AUTHORING.md) | `<a2ui>` 상호작용 화면, 디렉팅 보드 현황판, 사용자 레이아웃·팔레트·글꼴·이야기 UI 테마 |
 | [로어 컨텍스트](docs/LORE-CONTEXT.md) · [번역 지침](docs/TRANSLATION-GUIDES.md) · [봇 창작 가이드](docs/BOT-CRAFT.md) | 고정·판단 모델·키워드 로어 활성, 자료별 번역 지침, Uimori/Risu 제작 규격 |
@@ -82,7 +81,7 @@
 | [Risu Lua API](docs/RISU-LUA-API.md) · [Risu 실행 순서](docs/RISU-RUNTIME-INTEROP.md) · [Risu 프리셋 필드](docs/RISU-PRESET-FIELDS.md) | Uimori가 제공하는 Lua 트리거 함수, CBS·Lua·트리거·정규식이 실행되는 순서, Uimori가 보관하는 프리셋 필드 |
 | [읽기 위치·책갈피](docs/READING-STATE.md) · [원고 검색](docs/MANUSCRIPT-SEARCH.md) | 기기별 이어 읽기, 패널 전환 시 위치 보존, 책갈피, 본문 검색과 일괄 찾아 바꾸기 |
 | [장면 삽화](docs/ILLUSTRATIONS.md) | Codex 이미지 생성·원격 ComfyUI·NovelAI로 응답별 삽화 생성, 스타일 미리보기·갤러리·재요청·한도 |
-| [도우미 도구](docs/HELPER-TOOLS.md) · [Codex 연결](docs/CODEX.md) | Antigravity·Codex·Claude Code 도우미, 부분 조회·편집, 설정·작업 제어와 MCP 도구 |
+| [도우미 도구](docs/HELPER-TOOLS.md) · [Codex 연결](docs/CODEX.md) | Antigravity 도우미, 부분 조회·편집, 설정·작업 제어와 MCP 도구, Codex 프로바이더 연결 |
 | [독립 채팅 백업](docs/CHAT-BACKUP.md) · [독립 자료 교환](docs/NATIVE-TRANSFER.md) | 휴대용 `.chat.uimori` 백업, Markdown·HTML·EPUB 원고 내보내기, `.uimori` 자료 묶음 |
 | [작업실 사용량](docs/USAGE-REPORT.md) | 일별·모델별·용도별 호출·토큰·보고/추정 비용 |
 | [앱 설치·완료 알림](docs/PWA.md) | PWA 설치, 원고 캐시 없는 서비스 워커, 명시적 기기별 Web Push |
@@ -107,7 +106,7 @@
 **DB와 백업**
 
 - 기본 DB는 `.local/uimori.sqlite`예요.
-- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 29) DB는 바로 열고, 기존 스키마 27~28 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 29로 업그레이드해요. 스키마 26 이하 구형 DB는 변경하지 않고 거절하므로 이전 작업실은 먼저 `v0.61.0`을 거쳐 업그레이드해요. 전체 작업실 복원(`npm run backup:restore`)은 스키마 27~29 백업을 지원하고, 개별 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 구형 DB 백업은 당시 앱 버전과 함께 보관해요.
+- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 30) DB는 바로 열고, 기존 스키마 27~29 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 30으로 업그레이드해요. 스키마 26 이하 구형 DB는 변경하지 않고 거절하므로 이전 작업실은 먼저 `v0.61.0`을 거쳐 업그레이드해요. 전체 작업실 복원(`npm run backup:restore`)은 스키마 27~30 백업을 지원하고, 개별 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 구형 DB 백업은 당시 앱 버전과 함께 보관해요.
 - **설정 → 데이터 관리 → 백업과 복원**에서 SQLite 백업을 저장하고, 전체 작업실 복원은 `npm run backup:restore`([복원 절차](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기))로 사본을 검증해 준비해요. 개별 자료와 채팅은 새 사본으로 가져올 수 있어요. [백업·격리 DB 사용법](docs/USAGE.md)
 - 테스트용 개발 DB를 초기화하려면 서버를 종료한 뒤 `npm run reset:dev`를 실행해요.
 

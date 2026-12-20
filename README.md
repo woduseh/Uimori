@@ -7,9 +7,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Organize and pin chats per bot, group library items in folders, and use CCv3-free Native Works (`native-work-v1`), Narrative Graphs, and branch-safe ledgers alongside original Risu bots, personas, and modules.
 - Configure prompts (6-zone `Semantic Prompt IR`, Native Creative Presets, and Risu presets) and models separately.
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
-- Keep story memory, original-work references, scene illustrations, and portable/full backups.
+- Keep story memory, author notes, scene illustrations, and portable/full backups.
 
-> **Current version `v0.66.0` · DB schema 29**
+> **Current version `v0.66.0` · DB schema 30**
 >
 > **Settings search and shortcuts** take you directly to a setting by its name, alias, or Korean initials. Use `Ctrl+K` on desktop to search app settings and the current chat together. Reading settings and generation defaults now have their own tabs. See the [v0.66.0 release notes](docs/releases/v0.66.0.md) and [update guide](docs/UPDATES.md).
 
@@ -55,7 +55,7 @@ The interface is Korean-only, while manuscripts, saved translations, prompts, an
 
 ### Run helper agents with personal subscriptions (optional)
 
-Uimori's in-app helper supports **Antigravity**, **Codex (ChatGPT subscription)**, and **Claude Code** side by side. Prepare the server runner(s) you want ([Codex connection guide](docs/CODEX.md), [Antigravity ACP & Claude Code setup](docs/SELF-HOST.md#antigravity-acp-도우미-연결)), then manage logins, subscription quotas, NovelAI illustration status, and CLI auto-updates from **Settings → Agents and subscriptions (`설정 → 에이전트와 구독`)**.
+Uimori's in-app helper runs on **Antigravity (`agy acp`)**, while **Codex (ChatGPT subscription)** is available as a model and illustration provider. Prepare the server runner(s) you want ([Codex connection guide](docs/CODEX.md), [Antigravity ACP setup](docs/SELF-HOST.md#antigravity-acp-도우미-연결)), then manage logins, subscription quotas, NovelAI illustration status, and CLI auto-updates (`agy`/`codex`) from **Settings → Agents and subscriptions (`설정 → 에이전트와 구독`)**.
 
 ## Personal Linux server
 
@@ -64,7 +64,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 ## Versions and updates
 
 - **Settings → About** shows the server's app version and build identifier, and checks GitHub Releases for newer versions (12-hour cache; disable with `UIMORI_UPDATE_CHECK=0`). Open tabs show a reload banner after the server build changes. The app version is the release number and is separate from the DB schema number.
-- In-app Uimori app installation and unattended Uimori app automatic updates are not provided (installed agent CLIs `agy`/`codex`/`claude` have an optional CLI auto-updater under **Settings → Agents and subscriptions**).
+- In-app Uimori app installation and unattended Uimori app automatic updates are not provided (installed agent CLIs `agy`/`codex` have an optional CLI auto-updater under **Settings → Agents and subscriptions**).
 - Update an existing installation with the [manual update](docs/UPDATES.md#수동-릴리스-업데이트) procedure. The running Oracle installation uses `npm run release:oracle` (see [Oracle release guardrails](docs/dev/ORACLE-RELEASE.md)).
 - Creating a tag or GitHub Release does not update any server by itself.
 
@@ -77,7 +77,6 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 | [Usage](docs/USAGE.md) | Per-bot chat organization and pinning, scene branches and Directing Board, settings search, prompts and creative presets, delivery receipts, translation, independent chat copies, backups |
 | [Native works & narrative engine](docs/NARRATIVE.md) | CCv3-free Native Works, unified `Work` document & reference `documents`, multi-resolution Entity Graph, Opening Gallery, live Work Controls, Native Visuals stage, visibility gate, Turn Frame directing, branch-safe narrative ledger (with opt-in extraction), flashbacks and Character Eyes |
 | [Prompt runtime & Semantic IR](docs/PROMPT-RUNTIME.md) · [Built-in prompts](docs/BUILTIN-PROMPTS.md) | 6-zone Semantic Prompt IR, intent/cache separation and `deliveryReceipt`, built-in Phēmē promotion and declarative Native Creative Preset controls, legacy Risu prompt runtime |
-| [Story guide](docs/STORY-GUIDE.md) | Optional writing reference with preview generation and character voice cards, asking the helper about the original work, notes and corrections |
 | [Library and prompts](docs/LIBRARY.md) · [Deleting items](docs/DELETION.md) | Organizing resources, folders and cover images; where deletion happens and reference protection |
 | [Story UI](docs/STORY-UI.md) · [Theme authoring](docs/THEME-AUTHORING.md) | Interactive `<a2ui>` panels, Directing Board pinned status, custom layouts, palettes, fonts and Story UI themes |
 | [Lore context](docs/LORE-CONTEXT.md) · [Translation guides](docs/TRANSLATION-GUIDES.md) · [Bot crafting](docs/BOT-CRAFT.md) | Pinned/model/keyword lore activation, per-resource translation guides, and authoring conventions for Uimori/Risu |
@@ -85,7 +84,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 | [Risu Lua API](docs/RISU-LUA-API.md) · [Risu runtime order](docs/RISU-RUNTIME-INTEROP.md) · [Risu preset fields](docs/RISU-PRESET-FIELDS.md) | The Lua trigger functions Uimori provides, when CBS, Lua, triggers and regex run, and the preset fields Uimori keeps |
 | [Reading position and bookmarks](docs/READING-STATE.md) · [Manuscript search](docs/MANUSCRIPT-SEARCH.md) | Per-device resume reading, panel reflow preservation, bookmarks, full-text search and bulk replace |
 | [Scene illustrations](docs/ILLUSTRATIONS.md) | Per-response illustrations via Codex image generation, remote ComfyUI or NovelAI; style previews, gallery, retries and limits |
-| [Helper tools](docs/HELPER-TOOLS.md) · [Codex connection](docs/CODEX.md) | Antigravity/Codex/Claude Code helper, partial reads and edits, settings and task control, MCP tools |
+| [Helper tools](docs/HELPER-TOOLS.md) · [Codex connection](docs/CODEX.md) | Antigravity helper, partial reads and edits, settings and task control, MCP tools, Codex provider connection |
 | [Chat backup & export](docs/CHAT-BACKUP.md) · [Native transfer](docs/NATIVE-TRANSFER.md) | Portable `.chat.uimori` chat backups, Markdown/HTML/EPUB manuscript export, and `.uimori` resource bundles |
 | [Workspace usage](docs/USAGE-REPORT.md) | Calls, tokens and reported/estimated costs by day, model and purpose |
 | [App install and notifications](docs/PWA.md) | PWA install, a service worker without manuscript caching, explicit per-device Web Push |
@@ -110,7 +109,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 **Database and backups**
 
 - The default database is `.local/uimori.sqlite`.
-- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 29) directly, and automatically upgrades schema 27–28 databases to schema 29 after creating a `VACUUM INTO` pre-migration backup; schema 26 and older databases are rejected without changes (upgrade older workspaces through `v0.61.0` first). Full SQLite workspace restores (`npm run backup:restore`) accept schema 27–29 backups, while portable `.uimori` and `.chat.uimori` imports remain compatible with files exported by v0.18.0 or later; keep older DB backups together with the app version that created them.
+- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 30) directly, and automatically upgrades schema 27–29 databases to schema 30 after creating a `VACUUM INTO` pre-migration backup; schema 26 and older databases are rejected without changes (upgrade older workspaces through `v0.61.0` first). Full SQLite workspace restores (`npm run backup:restore`) accept schema 27–30 backups, while portable `.uimori` and `.chat.uimori` imports remain compatible with files exported by v0.18.0 or later; keep older DB backups together with the app version that created them.
 - Save a SQLite backup from **Settings → Data management → Backup and restore**, and prepare verified full-workspace restores with `npm run backup:restore` ([restore guide](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)). Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 

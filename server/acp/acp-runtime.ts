@@ -120,7 +120,6 @@ type SessionMemory = {
 
 type SessionRow = {
   harness: string;
-  remote_id: string | null;
   id: string;
   scope_key: string;
   chat_id: string | null;

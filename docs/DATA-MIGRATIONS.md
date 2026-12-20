@@ -4,14 +4,17 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 
 ## 현재 버전
 
-- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **29**, 형식 표시는 `uimori-personal-v1`이에요.
+- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **30**, 형식 표시는 `uimori-personal-v1`이에요.
 - **초기화 및 호환성 거절 원칙**:
-  - 데이터가 없는 빈 DB는 스키마 29로 새로 초기화해요.
-  - 기존 스키마 27~28 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v29-from-v28-*.sqlite` 등, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 29로 안전하게 마이그레이션해요.
+  - 데이터가 없는 빈 DB는 스키마 30으로 새로 초기화해요.
+  - 기존 스키마 27~29 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v30-from-v29-*.sqlite` 등, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 30으로 안전하게 마이그레이션해요.
   - 마이그레이션이 옮기지 않은 행(이미 삭제된 채팅·장면에 딸린 행, 읽을 수 없는 옛 기록 등)이 있으면 조용히 버리지 않고 서버 stderr에 단계별 개수 한 줄(`SCHEMA_MIGRATION_ROWS_SKIPPED`)을 남기며, 원본 행은 사전 백업 파일에 남아 있어요.
   - 스키마 26 이하 또는 미래 버전 스키마, 다른 형식의 파일은 DB를 변경하기 전에 명시적으로 열기를 거절해요.
   - 호환되지 않는 DB 파일을 자동으로 초기화하거나 덮어쓰지 않아요.
 - **채팅 중심의 단일 소유권 모델**: 채팅이 원문 머리(head)와 실행 상태의 유일한 소유자예요. 채팅 내부의 장면 갈림길(`head_revision` 전환·비파괴 되감기)과 자료를 복사한 독립 채팅 분기를 모두 지원해요.
+- **v29 → v30 정리 및 표현력 확장**:
+  - 서사 그래프·Writeback·도구 조회 체계로 대체된 1세대 보조 테이블 8개(`attachment_blobs`, `acp_session_messages`, `chat_story_guides`, `context_checkpoints`, `context_heads`, `context_commands`, `context_jobs`, `context_job_attempts`)와 `scene_checkpoints.contextCheckpointId`를 정리하고, 대화 문맥 한도 관리를 무과금 슬라이딩 윈도우(`planInputContext`) + 도구 조회(`story.read`)로 단순화해요.
+  - 인앱 도우미 세션을 `acp_sessions.harness = 'agy'` 단일 제약으로 정렬하고, 서사 원장 상태를 `status = 'confirmed'` 단일 확정 모델로 통합하며, `narrative_entities.kind`와 `narrative_voice_seeds.channel` SQLite `CHECK` 제약을 자유 슬러그(`length(trim(...)) > 0`)로 개방해요.
 - **v28 → v29 확장 및 정리**:
   - 작품 내장 오디오·웹폰트 바이너리 저장소 `media_blobs`(`kind IN ('audio','font')`, `.blobs/sha256/` 콘텐츠 주소 외부화 연동)를 추가하고, 주 집필 모델의 서사 상태 직접 기록(Writeback)을 구분할 수 있도록 `narrative_ledger_events.origin` 제약을 `('author','mcp','handover','reanchored','extracted','writer')`로 확장해요.
   - 구 장면별 변수 테이블 `chat_variable_outputs`의 값을 단일 분기 체크포인트(`scene_checkpoints.variableState`)로 무손실 백필한 뒤, 불필요한 영수증 테이블 `chat_variable_journal` 및 `chat_variable_outputs`를 정리하고 분기별 요약 체크포인트(`contextCheckpointId`)까지 장면 트리 단일 상태 모델로 통합해요.
@@ -57,7 +60,7 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 
 ## 현재 자료와 보관 범위
 
-- **요약 및 문맥 데이터**: 요약은 현재 값과 실제 출처를 보관해요. 전체 원고나 프롬프트를 복제했던 완료된 작업 입력은 정리하지만, 현재 진행 중이거나 재시도 가능한 작업이 참조하는 요약과 정확한 입력은 보존해요. 변수 현재값과 과거 장면에서 독립 사본을 만들거나 분기·되감기·회상 시 복원하는 변수·로어·작가 노트·요약 체크포인트(`contextCheckpointId`)·삽화 연속성·실시간 작품 옵션(`workControls`)·무과금 작품 상태(`workState`) 체크포인트(`scene_checkpoints` 단일 분기 상태 테이블)도 유지해요.
+- **문맥 및 분기 체크포인트 데이터**: 전체 원고나 프롬프트를 복제했던 완료된 작업 입력은 정리하지만, 현재 진행 중이거나 재시도 가능한 작업이 참조하는 정확한 입력은 보존해요. 변수 현재값과 과거 장면에서 독립 사본을 만들거나 분기·되감기·회상 시 복원하는 변수·로어·작가 노트·삽화 연속성·실시간 작품 옵션(`workControls`)·무과금 작품 상태(`workState`) 체크포인트(`scene_checkpoints` 단일 분기 상태 테이블)도 유지해요.
 - **원문 텍스트**: 실제 메시지 구성에 사용되는 최초 원문과 최신·직전 수정본을 보관해요. 외부 대화록 가져오기(참고 이미지 없음)와 수동 장면 추가(`story_edit` `append`)는 가짜 `runs` 없이 `sources.run_id = NULL` 단독 원고(`request_text`·`is_opening` 포함)로 저장되며, 원문을 이전 해시와 동일하게 복원하면 검증 완료 이력이 있는 번역 판본이 자동으로 다시 활성화돼요. 원문 편집기의 저장본 비교는 이 범위를 읽어서 제공해요. 진행 중이거나 재시도 가능한 작업이 특정 수정본을 참조하고 있다면 그 작업이 끝날 때까지 해당 저장본을 유지해요. 완료되지 않고 끝난 본문 실행은 고정했던 대화 기록 사본을 정리하고 현재 원문으로 재시도하므로 수정본을 붙잡지 않아요. JEV 판정을 다시 받을 수 있는 실행은 예외로 고정 입력을 유지해요.
 - **끝난 실행의 고정 입력 및 이벤트 정리**: 실행이 끝날 때 고정 입력을 정리하고, 완료된 `illustration_jobs.input`의 대형 캐시 필드(`research`, `characterProfiles`, `sceneAppearanceNotes`; 재생성 일관성용 `visualCanon`은 보존)도 즉시 비워요. 일시적인 `events` 행은 7일이 지나면 자동 정리하되 `chat.title.*`와 `chat.forked` 이력은 영구 보존해요. 실행의 요청·상태·오류·사용량·부분 결과는 바뀌지 않아요.
 - **번역 및 실행 메타데이터**: 최신 및 직전 성공 번역 결과와 미완료 작업의 입력을 유지해요. 비용 기록이 있는 작업은 작은 크기의 사용량 및 실행 메타데이터로 남겨요.
@@ -69,7 +72,7 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 
 ## 복구와 자료 교환
 
-- **지원하는 백업 범위**: 전체 작업실 SQLite 복구(`npm run backup:restore`)는 현재 앱이 지원하는 스키마 27~29 백업을 대상으로 해요(스키마 26 이하 DB 백업은 `v0.61.0` 등 호환 앱 버전을 거쳐 업그레이드하세요). 개별 자료(`.uimori` v1~v7)와 독립 채팅 백업(`.chat.uimori`) 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 자동 백업 스냅샷의 `manifest.json`에 있는 `appVersion`과 `schema`로 백업 버전을 확인할 수 있어요.
+- **지원하는 백업 범위**: 전체 작업실 SQLite 복구(`npm run backup:restore`)는 현재 앱이 지원하는 스키마 27~30 백업을 대상으로 해요(스키마 26 이하 DB 백업은 `v0.61.0` 등 호환 앱 버전을 거쳐 업그레이드하세요). 개별 자료(`.uimori` v1~v7)와 독립 채팅 백업(`.chat.uimori`) 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 자동 백업 스냅샷의 `manifest.json`에 있는 `appVersion`과 `schema`로 백업 버전을 확인할 수 있어요.
 
 - **최신 자료와 수정 번호 기준**: 항상 현재 자료와 최신 수정 번호가 복구와 교환의 기준이 돼요. 일반 자료 저장에서 최근 저장본은 최대 25단계(`resource_undo_entries`)까지 되돌리기에 사용되며, 서사 그래프가 붙은 네이티브 작품과 하이브리드 봇은 본문과 서사 그래프를 통합 스냅샷(`WorkUndoEnvelope`)으로 함께 원자적으로 되돌려요. 다만 모든 과거 저장본이나 실행 입력을 영구적으로 재현하지는 않아요.
 - **전체 작업실 복구**는 [새 폴더에 복원하는 절차](AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)를 따르세요. 이전 백업도 미완료 요청의 자동 재전송을 막도록 사본을 준비해요. 서버에 보관된 [자동·수동 백업](AUTOMATIC-BACKUPS.md)을 직접 옮길 때는 스냅샷 폴더와 같은 상위 경로의 `blobs/`도 함께 복사하세요. 원문과 API 키가 들어 있으니 개인 저장소에 안전하게 보관하세요. 외부 Codex 로그인 디렉터리와 Antigravity 홈 디렉터리(`/data/acp-home`)는 DB 백업 범위에 포함되지 않아요.

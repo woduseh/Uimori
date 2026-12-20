@@ -254,14 +254,14 @@ export function buildWorkScriptCatalogSnapshots(
     chatId?: string;
     sourceId?: string | null;
     allowBotAssets: boolean;
-    audience?: 'writer' | 'story-guide';
+    audience?: 'writer' | 'reader';
   }
 ): {
   imageAliases: Record<string, string>;
   images: WorkScriptImageEntry[];
   entities: WorkScriptEntitySummary[];
 } {
-  const audience = options.audience ?? 'story-guide';
+  const audience = options.audience ?? 'reader';
   const projected = projectNativeWorkVisualCatalog(store, content, options.allowBotAssets, {
     ...(options.chatId ? { chatId: options.chatId } : {}),
     ...(options.sourceId !== undefined ? { throughSourceId: options.sourceId } : {}),
@@ -326,7 +326,7 @@ export function buildWorkScriptRuntimeContext(
     turnNumber?: number;
     bgm?: string | null;
     allowBotAssets?: boolean;
-    audience?: 'writer' | 'story-guide';
+    audience?: 'writer' | 'reader';
   }
 ): {
   work: { id: string; title: string; openingIds: string[]; openings: WorkScriptOpeningSummary[] };
@@ -337,7 +337,7 @@ export function buildWorkScriptRuntimeContext(
   entities: WorkScriptEntitySummary[];
 } {
   const allowBotAssets = params.allowBotAssets !== false;
-  const audience = params.audience ?? 'story-guide';
+  const audience = params.audience ?? 'reader';
   const work = params.content.work;
   const openings = buildWorkOpeningSummaries(work, allowBotAssets);
   const { imageAliases, images, entities } = buildWorkScriptCatalogSnapshots(
@@ -938,7 +938,7 @@ export async function runWorkScriptRenderOpening(
     turnNumber: 0,
     bgm: typeof baseState.bgm === 'string' ? baseState.bgm : null,
     allowBotAssets: params.allowBotAssets !== false,
-    audience: 'story-guide',
+    audience: 'reader',
   });
 
   const outcome = await getServerWorkScriptEngine().evaluateHook<WorkScriptBootstrapEnvelope>({
@@ -1057,7 +1057,7 @@ export async function runWorkScriptRenderView(
     turnNumber: params.turnNumber,
     bgm: typeof state.bgm === 'string' ? state.bgm : null,
     allowBotAssets,
-    audience: 'story-guide',
+    audience: 'reader',
   });
 
   const viewDef = params.content.work.views?.find((v) => v.tag === params.tag);
@@ -1198,7 +1198,7 @@ export async function runWorkScriptActionHook(
     turnNumber: params.turnNumber,
     bgm: typeof params.workState.bgm === 'string' ? params.workState.bgm : null,
     allowBotAssets,
-    audience: 'story-guide',
+    audience: 'reader',
   });
   const auxEnabled = isWorkScriptAuxEnabled(scripts, params.chatSettings);
   const askAux = createWorkScriptAuxBridge(store, {

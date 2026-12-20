@@ -16,7 +16,6 @@ import {
   ActivityIcon,
   BackupIcon,
   BranchIcon,
-  CanonIcon,
   CheckIcon,
   DirectingIcon,
   DisplayIcon,
@@ -24,7 +23,6 @@ import {
   ExportBookIcon,
   FocusEnterIcon,
   FocusExitIcon,
-  HandoverIcon,
   HelperIcon,
   ImagesIcon,
   OptionsIcon,
@@ -447,17 +445,6 @@ export function StoryWorkspaceHeader() {
                 <button
                   type="button"
                   className="secondary"
-                  onClick={(event) => {
-                    actions.fromChatMenu(event);
-                    actions.openChatSettings('guide');
-                  }}
-                >
-                  <CanonIcon size={18} aria-hidden="true" />
-                  {'원작 참고'}
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
                   onPointerEnter={() => TasksPanel.preload()}
                   onFocus={() => TasksPanel.preload()}
                   onClick={(event) => {
@@ -485,18 +472,6 @@ export function StoryWorkspaceHeader() {
                 >
                   <BranchIcon size={18} aria-hidden="true" />
                   {'새 채팅으로 분기'}
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={!sceneCount}
-                  onClick={(event) => {
-                    actions.fromChatMenu(event);
-                    actions.openChatTool('handover');
-                  }}
-                >
-                  <HandoverIcon size={18} aria-hidden="true" />
-                  {'에피소드 기억 박제 & 새 채팅'}
                 </button>
                 <button
                   type="button"

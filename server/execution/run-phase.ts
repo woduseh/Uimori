@@ -9,7 +9,5 @@ export function runPhase(snapshot: RunSnapshot): RunPhase {
     : lore || snapshot.nativeRisuExecution !== undefined || nativeRisuPending(snapshot);
   if (context) return 'context';
   if (lore) return 'lore';
-  const guide = snapshot.storyGuide;
-  if (guide?.config.enabled && !guide.brief && !guide.error) return 'story-guide';
   return 'writing';
 }

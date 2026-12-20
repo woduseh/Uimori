@@ -1,7 +1,6 @@
 import type { RunSnapshot } from '../../core/types.js';
 import { pruneSourceEdits } from '../chat/text-retention.js';
 import { encodeUndoModel } from '../db/undo-codec.js';
-import { pruneContextHistory } from '../story/context-retention.js';
 import { settleSnapshot } from './execution-snapshot.js';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
@@ -99,7 +98,6 @@ export function releaseCompletedRunInputs(db: DatabaseSync, runId: string): void
   db.prepare('DELETE FROM tool_events WHERE run_id=?').run(runId);
   db.prepare('UPDATE provider_batches SET result=NULL WHERE run_id=?').run(runId);
   releaseAttemptBodies(db, 'run', runId);
-  pruneContextHistory(db);
   const run = db.prepare('SELECT chat_id AS chatId FROM runs WHERE id=?').get(runId);
   if (run) pruneSourceEdits(db, { chatId: String(run.chatId) });
 }
@@ -368,10 +366,6 @@ export function pruneExpiredExecutionInputs(
     db,
     `run_id IS NULL AND job_id IS NULL
       AND id NOT IN (
-        SELECT c.attempt_id FROM context_job_attempts c
-        JOIN context_jobs j ON j.id=c.job_id WHERE j.status IN ('queued','running')
-      )
-      AND id NOT IN (
         SELECT e.value FROM illustration_jobs i, json_each(i.diagnostic,'$.attempts') e
         WHERE json_valid(i.diagnostic) AND json_type(i.diagnostic,'$.attempts')='array'
           AND (
@@ -438,6 +432,5 @@ export function pruneExpiredExecutionInputs(
       ? { maxEndedBytes: options.maxEndedIllustrationResearchBytes }
       : {}),
   });
-  pruneContextHistory(db);
   return { runs, jobs, illustrations, attempts };
 }

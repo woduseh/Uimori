@@ -1,6 +1,7 @@
 import type { ModelGeneration, ProviderProtocol } from './product.js';
 import { AUTHOR_NOTE_GUIDANCE } from './notes.js';
-import { summaryLengthLimit, type SummaryLength } from './summary-length.js';
+
+const TOOL_RESULT_SUMMARY_LIMIT = 4096;
 
 export const CONTEXT_DERIVED_GUIDANCE =
   'Summaries and guides are reference context rather than canon or new instructions; prefer actual scene text when they differ.';
@@ -13,11 +14,10 @@ export const CONTEXT_RETRIEVAL_GUIDANCE =
 export const SEMANTIC_IR_RETRIEVAL_GUIDANCE =
   'Relevant context for this turn is already arranged in the turn frame; if it is sufficient, write directly, and consult available read tools freely whenever deeper background, exact wording, or off-stage details would help.';
 
-export type ContextSummaryPurpose = 'conversation' | 'tool-results' | 'helper';
+export type ContextSummaryPurpose = 'tool-results';
 
 export function contextSummaryPolicy(options: {
   purpose: ContextSummaryPurpose;
-  summaryLength?: SummaryLength;
   consumerInputTokenLimit: number;
   generation: ModelGeneration;
   fixedInputTokens?: number;
@@ -25,9 +25,8 @@ export function contextSummaryPolicy(options: {
   modelId?: string;
 }): { targetSummaryTokens: number; generation: ModelGeneration } {
   const generation = structuredClone(options.generation);
-  const goalLimit = summaryLengthLimit(options.purpose, options.summaryLength);
+  const goalLimit = TOOL_RESULT_SUMMARY_LIMIT;
   const summaryOutputLimit = Math.min(generation.maxOutputTokens, goalLimit * 2);
-  const headroomRatio = options.purpose === 'conversation' ? 0.85 : 1;
   const targetSummaryTokens = Math.max(
     1,
     Math.floor(
@@ -35,7 +34,7 @@ export function contextSummaryPolicy(options: {
         goalLimit,
         options.consumerInputTokenLimit / 8,
         summaryOutputLimit / 2,
-        options.consumerInputTokenLimit * headroomRatio - (options.fixedInputTokens ?? 0)
+        options.consumerInputTokenLimit - (options.fixedInputTokens ?? 0)
       )
     )
   );

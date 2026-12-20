@@ -67,8 +67,7 @@ import { exportRisuPrompt } from '../server/risu/risu-export.js';
 import { prepareNativeRisuRequest } from '../server/risu/risu-native-request.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { buildTranslationNativeCbsContext } from '../server/risu/risu-native-translation.js';
-import { contextDependencyKey } from '../server/story/context-dependency.js';
-import { contextSourceRefs, withContextProjection } from '../server/story/context-planning.js';
+import { withContextProjection } from '../server/story/context-planning.js';
 import { inspectNarrativeEyes } from '../server/story/narrative-context.js';
 import type { Store } from '../server/store.js';
 import { attachSseInvalidationBridge, queryKeys } from '../web/lib/query-client.js';
@@ -585,45 +584,6 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     });
 
     // Publish a present-day compaction checkpoint covering Scene 1 & Scene 2.
-    const presentProfile = store.product.snapshot(chat.id, 'main', s2.id);
-    const presentSnap = freezeReservationSnapshot(
-      store,
-      {
-        chatId: chat.id,
-        parentRevision: s2.id,
-        settingsRevision: chat.settingsRevision,
-        settings: chat.settings,
-        request: '현재 시점 확인',
-        history: store.history(s2.id),
-        resources: store.product.resources(chat.id, presentProfile),
-        profile: presentProfile,
-      },
-      {
-        purpose: 'preview-main',
-        executionClock: () => ({ iso: '2026-12-17T00:00:00.000Z', unix: 1 }),
-      }
-    );
-    const preparedPresent = store.context.prepareRun(presentSnap);
-    const presentRefs = contextSourceRefs(preparedPresent);
-    const presentCompacted = store.context.publishPrepared(
-      {
-        ...preparedPresent,
-        contextPlan: {
-          ...preparedPresent.contextPlan!,
-          status: 'ready',
-          dependencyKey: contextDependencyKey(preparedPresent, {
-            compactedCount: presentRefs.length,
-          }),
-          estimatedInputTokens: 100,
-          compacted: presentRefs,
-          recentSourceRevisions: [],
-          summary: 'SUMMARY_CONTAINS_SCENE2_5511: 유진이 서하의 정체를 알아챈 뒤의 요약.',
-        },
-      },
-      { origin: 'manual' }
-    );
-    expect(presentCompacted.contextPlan?.checkpoint).toBeTruthy();
-
     // === 1. Zero-LLM "인물의 눈으로 보기" (GET /api/chats/:chatId/narrative-eyes) ===
     // Stage a 1-shot reveal to verify read-only eyes NEVER consumes or mutates chat_turn_frame!
     const stagedFrame = store.narrativeLedger.updateFrame(chat.id, {
@@ -800,34 +760,10 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     expect(sRead2.denied).toBe(true);
     expect(JSON.stringify(sRead2)).not.toContain('SCENE2_TEXT_2222');
 
-    // Story Guide visible resources: 0 future leaks!
-    const guideResJson = JSON.stringify(fbRun.snapshot.narrative?.storyGuideVisibleResources ?? []);
-    expect(guideResJson).not.toContain('SECRET_TOKEN_9981');
-    expect(guideResJson).not.toContain('FRACTURED_REL_3001');
-
-    // Compaction reuse & isolation: present-day summary covering Scene 2 is NEVER reused,
-    // and publishing a flashback compaction summary NEVER promotes onto context_heads!
-    expect(store.context.previous(fbRun.snapshot)).toBeUndefined();
-    const headBefore = store.context.current(chat.id).checkpoint?.id;
-    const fbPrepared = store.context.prepareRun(fbRun.snapshot);
-    const fbRefs = contextSourceRefs(fbPrepared);
-    const fbPublished = store.context.publishPrepared(
-      {
-        ...fbPrepared,
-        contextPlan: {
-          ...fbPrepared.contextPlan!,
-          status: 'ready',
-          dependencyKey: contextDependencyKey(fbPrepared, { compactedCount: fbRefs.length }),
-          estimatedInputTokens: 100,
-          compacted: fbRefs,
-          recentSourceRevisions: [],
-          summary: 'FLASHBACK_ONLY_SUMMARY_4411',
-        },
-      },
-      { origin: 'automatic' }
-    );
-    expect(fbPublished.contextPlan?.checkpoint).toBeTruthy();
-    expect(store.context.current(chat.id).checkpoint?.id).toBe(headBefore);
+    // Reader visible resources: 0 future leaks!
+    const readerResJson = JSON.stringify(fbRun.snapshot.narrative?.readerVisibleResources ?? []);
+    expect(readerResJson).not.toContain('SECRET_TOKEN_9981');
+    expect(readerResJson).not.toContain('FRACTURED_REL_3001');
 
     // Commit Scene 3 (Flashback) -> appended at head = s2.id, live variables untouched, auto-omitted!
     store.startRun(fbRun.id);

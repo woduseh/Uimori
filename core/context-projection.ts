@@ -12,7 +12,7 @@ export function conversationSummary(snapshot: RunSnapshot) {
   return structuredClone({
     kind: 'derived-conversation-summary' as const,
     text: plan.summary,
-    checkpoint: plan.checkpoint ?? null,
+    checkpoint: null,
     scope: {
       chatId: snapshot.chatId,
     },

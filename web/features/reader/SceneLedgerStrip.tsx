@@ -5,17 +5,16 @@ import type {
   NarrativeCastReceiptEntry,
   RevealAuthorization,
 } from '../../../core/narrative-ledger.js';
-import { ApiError, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { readOptionalJson } from '../../lib/optional-storage.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { storageKeys, writeRecentStorage } from '../../lib/storage-keys.js';
-import { HelperIcon, LedgerIcon } from '../../ui/ui-icons.js';
+import { LedgerIcon } from '../../ui/ui-icons.js';
 import {
   deriveSceneLedgerStripItems,
   koreanObjectParticle,
   koreanSubjectParticle,
-  type ExtractedProposalStripItem,
   type RevealConfirmationStripItem,
 } from './scene-ledger-strip-model.js';
 import './scene-ledger-strip.css';
@@ -87,61 +86,8 @@ function RevealConfirmationRow({
   );
 }
 
-function ExtractedProposalRow({
-  item,
-  busy,
-  onAccept,
-  onDismiss,
-}: {
-  item: ExtractedProposalStripItem;
-  busy: boolean;
-  onAccept: (item: ExtractedProposalStripItem) => void;
-  onDismiss: (item: ExtractedProposalStripItem) => void;
-}) {
-  return (
-    <div
-      className="scene-ledger-strip-row"
-      data-testid="scene-extracted-proposal-chip"
-      data-event-id={item.eventId}
-      data-event-kind={item.eventKind}
-      data-stale={item.stale ? 'true' : undefined}
-    >
-      <span
-        className="scene-ledger-strip-prompt"
-        title={item.evidenceQuote ? `근거: “${item.evidenceQuote}”` : undefined}
-      >
-        <HelperIcon size={14} aria-hidden="true" />
-        <span className="scene-ledger-strip-tag">{item.badgeLabel}</span>
-        <span className="scene-ledger-strip-summary">{item.summaryText}</span>
-        {item.stale && <span className="scene-ledger-strip-stale">{'원문 수정됨'}</span>}
-      </span>
-      <div className="scene-ledger-strip-actions">
-        <button
-          type="button"
-          className="scene-ledger-strip-chip"
-          data-testid="extracted-chip-accept"
-          disabled={busy}
-          onClick={() => onAccept(item)}
-        >
-          {'반영'}
-        </button>
-        <button
-          type="button"
-          className="scene-ledger-strip-chip scene-ledger-strip-chip-muted"
-          data-testid="extracted-chip-dismiss"
-          disabled={busy}
-          onClick={() => onDismiss(item)}
-        >
-          {'무시'}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /**
  * Quiet post-turn 1-line inline ledger strip rendered at the bottom of the latest head scene.
- * Unifies $0 revealAuthorization confirmation chips and opt-in async extracted proposal chips.
  */
 export function SceneLedgerStrip({
   chatId,
@@ -298,57 +244,6 @@ export function SceneLedgerStrip({
     persistDismissedKey(item.key);
   }
 
-  async function handleAcceptExtracted(item: ExtractedProposalStripItem) {
-    if (busyKey !== null) return;
-    setBusyKey(item.key);
-    setError(null);
-    try {
-      await callEndpoint(narrativeEndpoints.updateLedgerEvent, {
-        chatId,
-        eventId: item.eventId,
-        status: 'confirmed',
-        ...(item.stale ? { forceConfirmStale: true } : {}),
-      });
-      setLocallyResolvedKeys((prev) => (prev.includes(item.key) ? prev : [...prev, item.key]));
-      await invalidateLedgerQueries();
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'NARRATIVE_LEDGER_PROPOSAL_STALE') {
-        await invalidateLedgerQueries();
-      }
-      setError(toUiMessage(caught, '제안된 기록을 반영하지 못했어요.'));
-    } finally {
-      setBusyKey(null);
-    }
-  }
-
-  async function handleDismissExtracted(item: ExtractedProposalStripItem) {
-    if (busyKey !== null) return;
-    setBusyKey(item.key);
-    setError(null);
-    try {
-      await callEndpoint(narrativeEndpoints.deleteLedgerEvent, {
-        chatId,
-        eventId: item.eventId,
-        onlyIfProposed: true,
-      });
-      if (item.epistemicPairKey) {
-        persistDismissedKey(item.epistemicPairKey);
-      }
-      setLocallyResolvedKeys((prev) => (prev.includes(item.key) ? prev : [...prev, item.key]));
-      await invalidateLedgerQueries();
-    } catch (caught) {
-      if (
-        caught instanceof ApiError &&
-        (caught.code === 'REVISION_CONFLICT' || caught.code === 'NARRATIVE_LEDGER_EVENT_NOT_FOUND')
-      ) {
-        await invalidateLedgerQueries();
-      }
-      setError(toUiMessage(caught, '제안된 기록을 무시하지 못했어요.'));
-    } finally {
-      setBusyKey(null);
-    }
-  }
-
   return (
     <section
       className="scene-ledger-strip"
@@ -393,25 +288,15 @@ export function SceneLedgerStrip({
           </div>
         </div>
       )}
-      {items.map((item) =>
-        item.kind === 'reveal-confirmation' ? (
-          <RevealConfirmationRow
-            key={item.key}
-            item={item}
-            busy={busyKey !== null}
-            onConfirm={(target, state) => void handleConfirmReveal(target, state)}
-            onDismiss={handleDismissReveal}
-          />
-        ) : (
-          <ExtractedProposalRow
-            key={item.key}
-            item={item}
-            busy={busyKey !== null}
-            onAccept={(target) => void handleAcceptExtracted(target)}
-            onDismiss={(target) => void handleDismissExtracted(target)}
-          />
-        )
-      )}
+      {items.map((item) => (
+        <RevealConfirmationRow
+          key={item.key}
+          item={item}
+          busy={busyKey !== null}
+          onConfirm={(target, state) => void handleConfirmReveal(target, state)}
+          onDismiss={handleDismissReveal}
+        />
+      ))}
       {error && (
         <p className="scene-ledger-strip-error" role="alert">
           {error}

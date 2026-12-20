@@ -43,7 +43,7 @@ export type HelperHandoff =
       focus: EditorFocus;
     };
 
-export type ChatToolKind = 'lore' | 'compact' | 'export' | 'preview' | 'handover';
+export type ChatToolKind = 'lore' | 'export' | 'preview';
 export type LibraryTab = 'bot' | 'persona' | 'module' | 'prompts' | 'illustrations';
 
 export type NewStoryModal = {
@@ -128,7 +128,6 @@ export type WorkspaceNavState = {
   mountedChatTools: {
     context: boolean;
     export: boolean;
-    handover: boolean;
   };
   search: SearchModalState;
   paletteOpen: boolean;
@@ -252,7 +251,6 @@ export function createInitialWorkspaceNavState(
     mountedChatTools: {
       context: false,
       export: false,
-      handover: false,
     },
     search: { open: false },
     paletteOpen: false,
@@ -594,10 +592,8 @@ export function workspaceNavReducer(
         ...state,
         chatTool: { scope: action.scope, kind: action.kind },
         mountedChatTools: {
-          context:
-            state.mountedChatTools.context || action.kind === 'lore' || action.kind === 'compact',
+          context: state.mountedChatTools.context || action.kind === 'lore',
           export: state.mountedChatTools.export || action.kind === 'export',
-          handover: state.mountedChatTools.handover || action.kind === 'handover',
         },
       };
 

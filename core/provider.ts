@@ -150,19 +150,16 @@ const knowledgeBrowsers = new WeakMap<
   RunSnapshot,
   Map<string, ReturnType<typeof createKnowledgeBrowser>>
 >();
-export function roleResources(
-  snapshot: RunSnapshot,
-  role: 'main' | 'translation' | 'story-guide' = 'main'
-) {
+export function roleResources(snapshot: RunSnapshot, role: 'main' | 'translation' = 'main') {
   const packageRole = role === 'translation' ? 'translation' : 'main';
   return collectRoleResources(snapshot, compiledPackages(snapshot, packageRole), {
-    narrativeAudience: role === 'main' ? 'writer' : 'story-guide',
+    narrativeAudience: role === 'main' ? 'writer' : 'reader',
   });
 }
 export function collectRoleResources(
   snapshot: RunSnapshot,
   packages: readonly ResolvedPackage[],
-  options: { narrativeAudience?: 'writer' | 'story-guide' } = {}
+  options: { narrativeAudience?: 'writer' | 'reader' } = {}
 ) {
   const resources = snapshot.resources.filter(
     (item) =>
@@ -177,10 +174,8 @@ export function collectRoleResources(
         ids.add(item.id);
       }
   const narrativeResources =
-    options.narrativeAudience === 'story-guide'
-      ? (snapshot.narrative?.storyGuideVisibleResources ??
-        snapshot.narrative?.visibleResources ??
-        [])
+    options.narrativeAudience === 'reader'
+      ? (snapshot.narrative?.readerVisibleResources ?? snapshot.narrative?.visibleResources ?? [])
       : (snapshot.narrative?.visibleResources ?? []);
   for (const item of narrativeResources)
     if (!ids.has(item.id)) {
@@ -231,7 +226,7 @@ export function pinnedSlotSources(
 }
 export type MainReadOptions = {
   delivery?: 'writer' | 'direct';
-  narrativeAudience?: 'writer' | 'story-guide';
+  narrativeAudience?: 'writer' | 'reader';
   families?: readonly ReadFamily[];
   sentScenes?: (history: MainInput['history']) => ReadonlySet<string>;
   /** When true, omit entity:* entries already indexed in cached canon <entity_index> from volatile catalog JSON. */
@@ -582,7 +577,7 @@ export function executeTool(
   snapshot: RunSnapshot,
   action: ToolAction,
   signal?: AbortSignal,
-  role: 'main' | 'translation' | 'story-guide' = 'main',
+  role: 'main' | 'translation' = 'main',
   budget?: ReadBudget,
   offered?: readonly string[]
 ): ToolEvent {
@@ -594,10 +589,7 @@ export function executeTool(
       : undefined) ??
     'openai-o200k';
   const readBudget: ReadBudget = budget ?? { tokens: KNOWLEDGE_READ_TOKENS, tokenizer: profile };
-  if (
-    (role === 'main' || role === 'translation' || role === 'story-guide') &&
-    STORY_READ_NAMES.includes(action.name)
-  )
+  if ((role === 'main' || role === 'translation') && STORY_READ_NAMES.includes(action.name))
     return executeStoryRead(snapshot, action);
   const denied = (code: string): ToolEvent => ({
     callId: action.callId,

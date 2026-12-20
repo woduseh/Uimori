@@ -142,7 +142,7 @@ export function projectNativeWorkVisualCatalog(
     ancestry,
     events
   );
-  const audience = options.audience ?? (options.chatId ? 'story-guide' : 'translator');
+  const audience = options.audience ?? (options.chatId ? 'reader' : 'translator');
   const focalEntityId = work.work.defaultPolicy.perspective.focalEntityId;
   const narration =
     work.work.defaultPolicy.perspective.distance === 'omniscient'
@@ -308,7 +308,7 @@ export function captureRunVisualReceipt(
       replayed,
       {
         ...(focalEntityId ? { focalEntityId } : {}),
-        audience: 'story-guide',
+        audience: 'reader',
         narration,
         epistemicMode: nativeWork.work.defaultPolicy.context.epistemicMode,
         authorizedSecretIds: [],

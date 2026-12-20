@@ -9,7 +9,7 @@ import { initDatabaseReadIndexes } from './database-performance.js';
 import { createCanonicalSchema } from './schema-ddl.js';
 import { markWorkspaceBackupFile } from './workspace-backup.js';
 
-export const DATABASE_SCHEMA_VERSION = 29;
+export const DATABASE_SCHEMA_VERSION = 30;
 export const MIN_SUPPORTED_SCHEMA_VERSION = 27;
 const FORMAT = 'uimori-personal-v1';
 
@@ -389,6 +389,187 @@ function migrateV28ToV29(db: DatabaseSync): Map<string, number> {
   return skipped;
 }
 
+function migrateV29ToV30(db: DatabaseSync): Map<string, number> {
+  const skipped = new Map<string, number>();
+  const addSkipped = (reason: string, count: number) => {
+    if (count > 0) skipped.set(reason, (skipped.get(reason) ?? 0) + count);
+  };
+
+  db.exec(`
+    DROP INDEX IF EXISTS acp_sessions_remote;
+    DROP INDEX IF EXISTS acp_session_messages_order;
+    DROP TABLE IF EXISTS acp_session_messages;
+    DROP TABLE IF EXISTS chat_story_guides;
+    DROP TABLE IF EXISTS attachment_blobs;
+    DROP TABLE IF EXISTS context_job_attempts;
+    DROP INDEX IF EXISTS one_active_context_job;
+    DROP TABLE IF EXISTS context_jobs;
+    DROP TABLE IF EXISTS context_commands;
+    DROP TABLE IF EXISTS context_heads;
+    DROP TABLE IF EXISTS context_checkpoints;
+  `);
+
+  if (hasTable(db, 'scene_checkpoints')) {
+    db.exec(`
+      UPDATE scene_checkpoints
+      SET body = json_remove(body, '$.contextCheckpointId')
+      WHERE json_valid(body) AND json_type(body, '$.contextCheckpointId') IS NOT NULL
+    `);
+  }
+
+  db.exec('PRAGMA legacy_alter_table=ON');
+  try {
+    if (hasTable(db, 'acp_sessions')) {
+      const removedSessions = Number(
+        db.prepare("DELETE FROM acp_sessions WHERE harness <> 'agy'").run().changes
+      );
+      addSkipped('acp_sessions.retired_harness', removedSessions);
+      db.exec(`
+        DROP INDEX IF EXISTS acp_sessions_scope;
+        ALTER TABLE acp_sessions RENAME TO acp_sessions_v29;
+        CREATE TABLE acp_sessions(
+          id TEXT PRIMARY KEY,
+          scope_key TEXT NOT NULL,
+          chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
+          scope TEXT NOT NULL,
+          title TEXT NOT NULL,
+          model_id TEXT,
+          thought_level TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          harness TEXT NOT NULL DEFAULT 'agy' CHECK(harness = 'agy')
+        );
+        INSERT INTO acp_sessions(
+          id,scope_key,chat_id,scope,title,model_id,thought_level,created_at,updated_at,harness
+        )
+        SELECT
+          id,scope_key,chat_id,scope,title,model_id,thought_level,created_at,updated_at,'agy'
+        FROM acp_sessions_v29;
+        DROP TABLE acp_sessions_v29;
+        CREATE INDEX acp_sessions_scope ON acp_sessions(chat_id,updated_at DESC);
+      `);
+    }
+
+    if (hasTable(db, 'narrative_entities')) {
+      db.exec(`
+        DROP INDEX IF EXISTS narrative_entities_content_order;
+        ALTER TABLE narrative_entities RENAME TO narrative_entities_v29;
+        CREATE TABLE narrative_entities (
+          content_kind TEXT NOT NULL DEFAULT 'content' CHECK(content_kind='content'),
+          content_id TEXT NOT NULL,
+          id TEXT NOT NULL,
+          slug TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK(length(trim(kind)) > 0),
+          name TEXT NOT NULL,
+          aliases_json TEXT NOT NULL DEFAULT '[]',
+          summary_md TEXT NOT NULL DEFAULT '',
+          scene_brief_md TEXT NOT NULL DEFAULT '',
+          canon_detail_md TEXT NOT NULL DEFAULT '',
+          voice_profile_json TEXT NOT NULL DEFAULT '{}',
+          projection_json TEXT NOT NULL DEFAULT '{}',
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)),
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(content_id, id),
+          UNIQUE(content_id, slug),
+          FOREIGN KEY(content_kind, content_id) REFERENCES versions(kind, id) ON DELETE CASCADE
+        );
+        INSERT INTO narrative_entities(
+          content_kind,content_id,id,slug,kind,name,aliases_json,summary_md,scene_brief_md,
+          canon_detail_md,voice_profile_json,projection_json,sort_order,archived,updated_at
+        )
+        SELECT
+          content_kind,content_id,id,slug,kind,name,aliases_json,summary_md,scene_brief_md,
+          canon_detail_md,voice_profile_json,projection_json,sort_order,archived,updated_at
+        FROM narrative_entities_v29;
+        DROP TABLE narrative_entities_v29;
+        CREATE INDEX narrative_entities_content_order
+          ON narrative_entities(content_id, archived, sort_order, id);
+      `);
+    }
+
+    if (hasTable(db, 'narrative_voice_seeds')) {
+      db.exec(`
+        DROP INDEX IF EXISTS narrative_voice_seeds_entity;
+        ALTER TABLE narrative_voice_seeds RENAME TO narrative_voice_seeds_v29;
+        CREATE TABLE narrative_voice_seeds (
+          content_id TEXT NOT NULL,
+          id TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          title TEXT NOT NULL DEFAULT '',
+          channel TEXT NOT NULL DEFAULT 'dialogue' CHECK(length(trim(channel)) > 0),
+          partner_ids_json TEXT NOT NULL DEFAULT '[]',
+          situation_tags_json TEXT NOT NULL DEFAULT '[]',
+          intent_tags_json TEXT NOT NULL DEFAULT '[]',
+          visibility_json TEXT NOT NULL DEFAULT '{"kind":"public"}',
+          text_md TEXT NOT NULL,
+          priority INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(content_id, id),
+          FOREIGN KEY(content_id, entity_id) REFERENCES narrative_entities(content_id, id) ON DELETE CASCADE
+        );
+        INSERT INTO narrative_voice_seeds(
+          content_id,id,entity_id,title,channel,partner_ids_json,situation_tags_json,
+          intent_tags_json,visibility_json,text_md,priority,updated_at
+        )
+        SELECT
+          content_id,id,entity_id,title,channel,partner_ids_json,situation_tags_json,
+          intent_tags_json,visibility_json,text_md,priority,updated_at
+        FROM narrative_voice_seeds_v29;
+        DROP TABLE narrative_voice_seeds_v29;
+        CREATE INDEX narrative_voice_seeds_entity
+          ON narrative_voice_seeds(content_id, entity_id, priority DESC, id);
+      `);
+    }
+
+    if (hasTable(db, 'narrative_ledger_events')) {
+      const removedProposed = Number(
+        db.prepare("DELETE FROM narrative_ledger_events WHERE status <> 'confirmed'").run().changes
+      );
+      addSkipped('narrative_ledger_events.proposed', removedProposed);
+      db.exec(`
+        DROP INDEX IF EXISTS narrative_event_source_seq;
+        DROP INDEX IF EXISTS narrative_event_root_seq;
+        DROP INDEX IF EXISTS narrative_ledger_chat_claim;
+        ALTER TABLE narrative_ledger_events RENAME TO narrative_ledger_events_v29;
+        CREATE TABLE narrative_ledger_events (
+          id TEXT PRIMARY KEY,
+          chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+          source_id TEXT,
+          source_hash TEXT,
+          seq INTEGER NOT NULL,
+          kind TEXT NOT NULL CHECK(kind IN ('fact','epistemic','thread')),
+          op TEXT NOT NULL CHECK(op IN ('assert','supersede','resolve','retract')),
+          claim_id TEXT NOT NULL,
+          supersedes_event_id TEXT,
+          status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status = 'confirmed'),
+          origin TEXT NOT NULL CHECK(origin IN ('author','mcp','handover','reanchored','extracted','writer')),
+          payload TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          FOREIGN KEY(chat_id, source_id) REFERENCES sources(chat_id, id) ON DELETE CASCADE
+        );
+        INSERT INTO narrative_ledger_events(
+          id,chat_id,source_id,source_hash,seq,kind,op,claim_id,supersedes_event_id,status,origin,payload,created_at
+        )
+        SELECT
+          id,chat_id,source_id,source_hash,seq,kind,op,claim_id,supersedes_event_id,'confirmed',origin,payload,created_at
+        FROM narrative_ledger_events_v29;
+        DROP TABLE narrative_ledger_events_v29;
+        CREATE UNIQUE INDEX narrative_event_source_seq
+          ON narrative_ledger_events(chat_id, source_id, seq) WHERE source_id IS NOT NULL;
+        CREATE UNIQUE INDEX narrative_event_root_seq
+          ON narrative_ledger_events(chat_id, seq) WHERE source_id IS NULL;
+        CREATE INDEX narrative_ledger_chat_claim
+          ON narrative_ledger_events(chat_id, claim_id, created_at, id);
+      `);
+    }
+  } finally {
+    db.exec('PRAGMA legacy_alter_table=OFF');
+  }
+
+  return skipped;
+}
+
 export class DatabaseSchemaError extends Error {
   readonly code: string;
   readonly version: number;
@@ -439,6 +620,7 @@ export function initializeDatabaseSchema(
       db.exec('BEGIN IMMEDIATE');
       if (previous <= 27) mergeSkipped(skipped, migrateV27ToV28(db));
       if (previous <= 28) mergeSkipped(skipped, migrateV28ToV29(db));
+      if (previous <= 29) mergeSkipped(skipped, migrateV29ToV30(db));
       initDatabaseReadIndexes(db);
       pruneThemeAssets(db, 'abandoned');
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();

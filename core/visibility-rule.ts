@@ -1,7 +1,7 @@
 import type { VisibilityRule } from './narrative-entities.js';
 
 export type VisibilityRuleScope = {
-  audience: 'writer' | 'translator' | 'illustrator' | 'story-guide' | 'extractor';
+  audience: 'writer' | 'translator' | 'illustrator' | 'reader';
   narration: 'limited' | 'omniscient' | 'objective';
   focalEntityId?: string;
 };
@@ -17,11 +17,7 @@ export function isVisibilityRuleAllowed(
     case 'author-only':
       return false;
     case 'known-by': {
-      if (
-        scope.audience === 'translator' ||
-        scope.audience === 'illustrator' ||
-        scope.audience === 'extractor'
-      ) {
+      if (scope.audience === 'translator' || scope.audience === 'illustrator') {
         return false;
       }
       if (rule.entityIds.length === 0) return false;

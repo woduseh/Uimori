@@ -53,7 +53,6 @@ const PAID_TOOL_ACTIONS = new Set([
   'task_control:scene_request',
   'task_control:scene_translate',
   'task_control:retry',
-  'context_notes:summary_compact',
   'illustration_manage:generate',
   'illustration_manage:cut_redraw',
   'illustration_manage:cut_revise',
@@ -223,11 +222,6 @@ function describeToolAction(
       return {
         title: '작업 재시도',
         summary: '실패하거나 취소된 생성 작업을 다시 실행합니다.',
-      };
-    case 'context_notes:summary_compact':
-      return {
-        title: '컨텍스트 요약 압축',
-        summary: '요약 모델로 대화 컨텍스트를 새로 압축합니다.',
       };
     case 'context_notes:ledger_write':
       return {

@@ -28,11 +28,8 @@ import {
   matchingOriginalExcerpt,
   replaceAllOccurrences,
 } from '../core/bulk-replace.js';
-import { defaultStoryGuideConfig, type StoryGuideCharacterCard } from '../core/story-guide.js';
 import { emptyTheme, validateTheme } from '../core/themes.js';
 import { applyChatBulkReplace, previewChatBulkReplace } from '../server/chat/bulk-replace.js';
-import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
-import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
 
 const owned: { directory: string; store: Store }[] = [];
 afterEach(async () => {
@@ -909,50 +906,6 @@ test('a transcript with two personas is refused before a chat or an import recei
   expect(store.db.prepare('SELECT COUNT(*) AS n FROM import_operations').get()).toEqual({ n: 0 });
 });
 
-test.each([
-  {
-    name: 'story guide character voice cards',
-    seed: (store: Store, chatId: string) => {
-      const card: StoryGuideCharacterCard = {
-        id: 'card-hina',
-        name: '히나',
-        aliases: ['선도부장'],
-        speechRegister: '담백한 반말',
-        catchphrases: ['…피곤하네'],
-        relationships: '선생님과 깊은 신뢰',
-        coreTraits: '과묵하지만 다정함',
-        updatedAt: '2026-11-29T00:00:00.000Z',
-      };
-      store.storyGuide.update(chatId, {
-        expectedRevision: 0,
-        config: { ...defaultStoryGuideConfig(), enabled: true, work: '블루 아카이브' },
-      });
-      const detail = store.storyGuide.saveCards(chatId, [card]);
-      expect(detail.cards).toHaveLength(1);
-      expect(store.storyGuide.get(chatId).cards[0]!.speechRegister).toBe('담백한 반말');
-    },
-    verifyCopy: (copy: ReturnType<typeof captureChatCopy>) => {
-      expect(copy.state.storyGuideCards).toHaveLength(1);
-    },
-    verifyRestored: (store: Store, restored: ReturnType<typeof restoreChatCopy>) => {
-      expect(store.storyGuide.get(restored.id).cards).toHaveLength(1);
-      expect(store.storyGuide.get(restored.id).cards[0]!.name).toBe('히나');
-    },
-  },
-])(
-  'chat copy/restore preserves story state: $name',
-  async ({ name, seed, verifyCopy, verifyRestored }) => {
-    const store = await database();
-    const chat = createFixtureChat(store, `story state (${name})`);
-    turn(store, chat.id, 'Opening', 'Rain fell over the lantern pier.');
-    seed(store, chat.id);
-    const copy = captureChatCopy(store, chat.id);
-    verifyCopy(copy);
-    const restored = restoreChatCopy(store, copy, `story-restore-${name}`, `Restored (${name})`);
-    verifyRestored(store, restored);
-  }
-);
-
 test('bulk replace previews and atomically applies translation replacements with CAS conflict check', async () => {
   const store = await database();
   const chat = createFixtureChat(store, 'Translation Fix');
@@ -1046,63 +999,6 @@ test('bulk replace previews and atomically applies translation replacements with
     { start: 0, end: 4 },
     { start: nestedSource.lastIndexOf('Mira'), end: nestedSource.lastIndexOf('Mira') + 4 },
   ]);
-});
-
-test('applyEpisodeHandover supports merge-bot and spinoff-bot while keeping original chat untouched', async () => {
-  const store = await database();
-  const chat = createFixtureChat(store, 'Project Vela Ep1');
-  turn(store, chat.id, 'Opening', 'They promised to meet again seven years later.');
-  const originalBot = store.product.available('content', chat.botId);
-
-  const spinoff = applyEpisodeHandover(store, chat.id, {
-    mode: 'spinoff-bot',
-    expectedBotRevision: originalBot.revision,
-    spinoffTitle: 'Project Vela — 7 Years Later',
-    chatTitle: '7년 뒤의 재회',
-    firstMessage: 'Seven years had passed since that rainy night.',
-    loreEntries: [
-      {
-        name: 'Summary of Events',
-        keys: ['promise'],
-        content: 'They made a vow at the pier seven years ago.',
-        constant: true,
-      },
-    ],
-  });
-  expect(spinoff.mode).toBe('spinoff-bot');
-  expect(spinoff.botId).not.toBe(originalBot.id);
-  expect(spinoff.chat.botId).toBe(spinoff.botId);
-  expect(store.product.available('content', originalBot.id).revision).toBe(originalBot.revision);
-  const spinoffBot = store.product.available(
-    'content',
-    spinoff.botId
-  ) as import('../core/product.js').LegacyRisuContent;
-  expect(spinoffBot.package.nativeRisu.card.first_mes).toBe(
-    'Seven years had passed since that rainy night.'
-  );
-  const spinoffEntries = (
-    spinoffBot.package.nativeRisu.card.character_book as { entries: { name: string }[] }
-  ).entries;
-  expect(spinoffEntries.some((entry) => entry.name === 'Summary of Events')).toBe(true);
-
-  const merged = applyEpisodeHandover(store, chat.id, {
-    mode: 'merge-bot',
-    expectedBotRevision: originalBot.revision,
-    chatTitle: 'Project Vela Ep2',
-    loreEntries: [
-      {
-        name: 'Pier Promise',
-        keys: ['pier'],
-        content: 'Vela kept the lantern key.',
-        constant: false,
-      },
-    ],
-  });
-  expect(merged.mode).toBe('merge-bot');
-  expect(merged.botId).toBe(originalBot.id);
-  expect(merged.botRevision).toBe(originalBot.revision + 1);
-  expect(merged.chat.id).not.toBe(chat.id);
-  expect(store.history(store.chat(chat.id).headRevision)).toHaveLength(1);
 });
 
 test('validateTheme rejects CSS injection in colors', () => {

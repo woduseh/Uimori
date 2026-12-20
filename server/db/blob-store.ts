@@ -179,7 +179,7 @@ export function collectExternalizedHashes(db: DatabaseSync): string[] {
 }
 
 export function verifyInlineBlobs(db: DatabaseSync) {
-  for (const { table, column } of [...BLOB_TABLES, { table: 'attachment_blobs', column: 'hash' }]) {
+  for (const { table, column } of BLOB_TABLES) {
     if (!hasTable(db, table)) continue;
     for (const row of db
       .prepare(`SELECT ${column} AS hash,bytes FROM ${table} WHERE bytes IS NOT NULL`)

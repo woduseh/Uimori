@@ -413,7 +413,6 @@ test('MCP explains a failed run and refuses paid generation or control actions',
     ['task_control', { action: 'scene_request', chatId: chat.id, request: 'Again.' }],
     ['task_control', { action: 'scene_translate', chatId: chat.id, sourceId: 'any' }],
     ['task_control', { action: 'retry', kind: 'run', id: run.id }],
-    ['context_notes', { action: 'summary_compact', chatId: chat.id, expectedRevision: 0 }],
     ['illustration_manage', { action: 'generate', chatId: chat.id }],
     ['settings_manage', { action: 'vertex_compare' }],
   ];
@@ -872,35 +871,6 @@ test('MCP exposes story domains (story guide cards, bulk replace) with CAS and c
   const chat = createFixtureChat(store, 'Harbor Chronicle');
   const firstScene = completedSource(store, chat.id, 'Aria walked across the old pier.');
   const secondScene = completedSource(store, chat.id, 'Aria lit the lantern on the old pier.');
-
-  const savedCards = await call(target, 'context_notes', {
-    action: 'guide_cards_write',
-    chatId: chat.id,
-    cards: [
-      {
-        name: '아리아',
-        aliases: ['아리아 양'],
-        speechRegister: '차분한 존댓말',
-        catchphrases: ['단서는 늘 현장에 남아요.'],
-        relationships: '파트너와 공조',
-        coreTraits: '관찰력이 뛰어남',
-      },
-    ],
-  });
-  expect(savedCards.isError, JSON.stringify(savedCards.value)).toBe(false);
-  expect(savedCards.value.cards).toHaveLength(1);
-  expect(savedCards.value.cards[0]).toMatchObject({
-    name: '아리아',
-    speechRegister: '차분한 존댓말',
-  });
-
-  const guideRead = await call(target, 'context_notes', {
-    action: 'read',
-    chatId: chat.id,
-    sections: ['storyGuide'],
-  });
-  expect(guideRead.isError).toBe(false);
-  expect(guideRead.value.storyGuide.cards).toHaveLength(1);
 
   const preview = await call(target, 'story_edit', {
     action: 'bulk_replace_preview',

@@ -209,9 +209,6 @@ function deduplicatedCodexSemanticInput(
   const hasDynamicHost = prompt.messages.some(
     (message) => message.id === SEMANTIC_DYNAMIC_HOST_CONTEXT_ID
   );
-  const hasStoryGuide = prompt.messages.some(
-    (message) => prompt.layout.blocks[message.id]?.provenance.sourceKind === 'story-guide'
-  );
   const hasStoryNotes = prompt.messages.some(
     (message) => prompt.layout.blocks[message.id]?.provenance.sourceKind === 'story-notes'
   );
@@ -233,7 +230,6 @@ function deduplicatedCodexSemanticInput(
     if (key === 'source' && value && typeof value === 'object' && !Array.isArray(value)) {
       const cleanedSource: Record<string, Json> = {};
       for (const [sourceKey, sourceValue] of Object.entries(value as Record<string, Json>)) {
-        if (sourceKey === 'storyGuide' && hasStoryGuide) continue;
         if (sourceKey === 'notes' && hasStoryNotes) continue;
         if (sourceKey === 'contextSummary' && hasWorkingMemory) continue;
         if (sourceKey === 'completedToolHistory' && hasToolHistory) continue;

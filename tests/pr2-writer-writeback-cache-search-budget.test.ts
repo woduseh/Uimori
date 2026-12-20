@@ -21,7 +21,6 @@ import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
 import { executeTool } from '../core/provider.js';
 import { searchStorySources } from '../core/source-history.js';
-import { SUMMARY_LENGTH_VALUES, summaryLengthLimit } from '../core/summary-length.js';
 import { MAX_VOICE_TOKENS } from '../core/voice-selection.js';
 import {
   extractTrailingNarrativeWriteback,
@@ -50,7 +49,6 @@ import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { seedContextPlan, withContextProjection } from '../server/story/context-planning.js';
-import { NarrativeLedgerExtractorRunner } from '../server/story/narrative-ledger-extractor-runner.js';
 import { undoWriterWriteback } from '../server/story/writer-writeback.js';
 import { Store } from '../server/store.js';
 
@@ -114,10 +112,6 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
       }).inputTokenLimit
     ).toBe(900_000);
 
-    expect(SUMMARY_LENGTH_VALUES).toEqual(['auto', 2048, 4096, 8192, 16384, 24576, 32768]);
-    expect(summaryLengthLimit('conversation', 'auto')).toBe(24_576);
-    expect(summaryLengthLimit('conversation', undefined)).toBe(2_048);
-    expect(summaryLengthLimit('tool-results')).toBe(4_096);
     expect(ROLE_CAPS.present).toBe(16);
     expect(MAX_VOICE_TOKENS).toBe(10_000);
     expect(MAX_CANON_ENTITY_INDEX_TOKENS).toBe(16_000);
@@ -648,21 +642,6 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
       clueCount: 2,
     });
 
-    // Verify NarrativeLedgerExtractorRunner skips redundant auto-extraction on writer-writeback scene
-    const extractor = new NarrativeLedgerExtractorRunner(store, {
-      signal: new AbortController().signal,
-      idleDebounceMs: 5,
-      track: () => {},
-      publish: () => {},
-      resolveCredential: async () => 'FAKE_KEY',
-    });
-    extractor.afterSource(run.id, committed.id);
-    // Internal pending timer was NOT scheduled because writerWriteback is active
-    expect(
-      (extractor as unknown as { pendingTimers: Map<string, unknown> }).pendingTimers.size
-    ).toBe(0);
-    extractor.close();
-
     // Verify 1-click Undo via context_notes(action='writeback_undo') restores everything while keeping prose!
     const ctx = makeMcpCtx(store);
     const undoRes = (await executeAgentTool(
@@ -964,11 +943,11 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
         (ev) => ev.payload.kind === 'epistemic' && ev.payload.epistemicId === strictSecret.id
       )
     ).toBe(false);
-    // Dramatic-irony escalation without revealAuthorization was recorded as `proposed` (not confirmed!)
+    // Dramatic-irony escalation without revealAuthorization is recorded as `confirmed` (revertible via writeback_undo)
     const ironyEv = replayed.events.find(
       (ev) => ev.payload.kind === 'epistemic' && ev.payload.epistemicId === ironySecret.id
     );
-    expect(ironyEv?.status).toBe('proposed');
+    expect(ironyEv?.status).toBe('confirmed');
     expect(ironyEv?.origin).toBe('writer');
     // Author-only hidden fact and villain-only hidden thread remained completely intact!
     expect(replayed.state.facts.some((f) => f.claimId === 'fact.hidden_mastermind')).toBe(true);

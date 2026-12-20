@@ -975,7 +975,7 @@ const upsertEpistemicHolderInput = z.strictObject({
 
 export const narrativeLedgerKindSchema = z.enum(['fact', 'epistemic', 'thread']);
 export const narrativeLedgerOpSchema = z.enum(['assert', 'supersede', 'resolve', 'retract']);
-export const narrativeLedgerStatusSchema = z.enum(['confirmed', 'proposed']);
+export const narrativeLedgerStatusSchema = z.literal('confirmed');
 export const narrativeLedgerOriginSchema = z.enum([
   'author',
   'mcp',
@@ -1090,7 +1090,6 @@ export const sceneVisibilityOverrideSchema = z.discriminatedUnion('kind', [
 export const chatNarrativeDefaultsSchema = z.strictObject({
   defaultPerspective: perspectiveOverrideSchema.optional(),
   creativeOverrides: partialCreativePolicyOverridesSchema.optional(),
-  autoExtract: z.boolean().optional(),
   sceneOverrides: z.record(safeId, sceneVisibilityOverrideSchema).optional(),
 });
 
@@ -1177,7 +1176,6 @@ export const replayedNarrativeStateOutput = z.strictObject({
   epistemicStates: z.record(z.string(), z.record(z.string(), replayedEpistemicHolderStateOutput)),
   currentLocationId: z.string().optional(),
   appliedEventCount: z.int().nonnegative(),
-  proposedEvents: z.array(narrativeLedgerEventOutput),
   staleAuthorEventIds: z.array(z.string()),
   orphanReferences: z.array(z.strictObject({ eventId: z.string(), missingEventId: z.string() })),
   digest: z.string(),
@@ -1379,13 +1377,12 @@ export const narrativeOperations = {
       op: narrativeLedgerOpSchema.optional(),
       status: narrativeLedgerStatusSchema.optional(),
       payload: narrativeLedgerPayloadSchema.optional(),
-      forceConfirmStale: z.boolean().optional(),
     }),
     z.strictObject({ event: narrativeLedgerEventOutput })
   ),
   deleteLedgerEvent: defineOperation(
     'narrative.deleteLedgerEvent',
-    z.strictObject({ chatId, eventId: safeId, onlyIfProposed: z.boolean().optional() }),
+    z.strictObject({ chatId, eventId: safeId }),
     z.strictObject({ deleted: z.literal(true), id: z.string() })
   ),
   readTurnFrame: defineOperation(
@@ -1412,28 +1409,6 @@ export const narrativeOperations = {
       anchorSourceId: sourceId.optional(),
     }),
     narrativeEyesOutput
-  ),
-  extractLedgerEvents: defineOperation(
-    'narrative.extractLedgerEvents',
-    z.strictObject({
-      chatId,
-      sourceId: sourceId.optional(),
-    }),
-    z.strictObject({
-      chatId: z.string(),
-      sourceId: z.string(),
-      status: z.enum([
-        'extracted',
-        'no-candidates',
-        'skipped-prefilter',
-        'skipped-flashback',
-        'skipped-opening',
-        'skipped-omitted',
-      ]),
-      events: z.array(narrativeLedgerEventOutput),
-      rejectedCount: z.int().nonnegative(),
-      duplicateCount: z.int().nonnegative(),
-    })
   ),
   undoWriterWriteback: defineOperation(
     'narrative.undoWriterWriteback',

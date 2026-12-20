@@ -20,11 +20,6 @@ import {
   type JudgmentPriceTarget,
   type JudgmentSelection,
 } from '../../../core/judgment-settings.js';
-import {
-  DEFAULT_SUMMARY_LENGTH,
-  SUMMARY_LENGTH_VALUES,
-  type SummaryLength,
-} from '../../../core/summary-length.js';
 import { promptEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { MAX_TRANSLATION_PREVIOUS_SCENE_TOKENS } from '../../../core/translation-settings.js';
@@ -110,7 +105,6 @@ export function ModelWorkspaceEditor({
               revision: workspace.revision,
               judgment: workspace.judgment ?? DEFAULT_JUDGMENT_SELECTION,
               judgmentPricing: workspace.judgmentPricing ?? [],
-              summaryLength: workspace.summaryLength ?? DEFAULT_SUMMARY_LENGTH,
               titleModel: workspace.titleModel ?? null,
               helperModel: workspace.helperModel ?? null,
               illustrationPromptModel: workspace.illustrationPromptModel ?? null,
@@ -209,7 +203,6 @@ export function ModelWorkspaceEditor({
           helperModel: draft.helperModel ?? null,
           illustrationPromptModel: draft.illustrationPromptModel ?? null,
           contextModel: draft.contextModel ?? null,
-          summaryLength: draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH,
           scriptModel: draft.scriptModel ?? null,
           translationPolicy: draft.translationPolicy,
         });
@@ -370,39 +363,6 @@ export function ModelWorkspaceEditor({
             {selector('context', draft.contextModel ?? null, (ref) =>
               change({ ...draft, contextModel: ref })
             )}
-            <div className="settings-row">
-              <div className="settings-row-copy">
-                <label htmlFor={`${id}-summary-conversation`} data-setting="summaryLength">
-                  {settingFields.summaryLength[0]}
-                </label>
-              </div>
-              <div className="settings-row-control">
-                <select
-                  id={`${id}-summary-conversation`}
-                  aria-label={'채팅 요약 길이'}
-                  value={String((draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH).conversation)}
-                  onChange={(event) => {
-                    const value: SummaryLength =
-                      event.target.value === 'auto'
-                        ? 'auto'
-                        : (Number(event.target.value) as Exclude<SummaryLength, 'auto'>);
-                    change({
-                      ...draft,
-                      summaryLength: {
-                        ...(draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH),
-                        conversation: value,
-                      },
-                    });
-                  }}
-                >
-                  {SUMMARY_LENGTH_VALUES.map((value) => (
-                    <option key={value} value={value}>
-                      {value === 'auto' ? '자동 (권장)' : `${value.toLocaleString('ko')}토큰`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
             {selector('title', draft.titleModel ?? null, (ref) =>
               change({ ...draft, titleModel: ref })
             )}

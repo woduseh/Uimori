@@ -75,15 +75,10 @@ export type MainHooks = {
   signal: AbortSignal;
   onInput: (input: ModelInput) => void | Promise<void>;
   onToolStart?: (
-    event: Pick<ToolEvent, 'callId' | 'name' | 'args'> & { attemptId?: string },
-    origin?: 'story-guide'
+    event: Pick<ToolEvent, 'callId' | 'name' | 'args'> & { attemptId?: string }
   ) => void | Promise<void>;
   onToolEvent: (event: ToolEvent, timing?: ToolEventTiming) => void | Promise<void>;
-  onToolDiagnostic?: (
-    event: ToolEvent,
-    timing?: ToolEventTiming,
-    origin?: 'story-guide'
-  ) => void | Promise<void>;
+  onToolDiagnostic?: (event: ToolEvent, timing?: ToolEventTiming) => void | Promise<void>;
   replayToolEvents?: readonly ToolEvent[];
   timeoutMs?: number;
   authorize: (connection: Connection) => Connection | Promise<Connection>;

@@ -24,9 +24,6 @@ export type RequestPreviewCaveat =
   | 'NATIVE_CALLBACKS_DEFERRED'
   | 'NATIVE_EDIT_REQUEST_DEFERRED'
   | 'LORE_SELECTION_PENDING'
-  | 'COMPACTION_PENDING'
-  | 'SUMMARY_NOT_REUSABLE'
-  | 'SUMMARY_INCLUSION_UNVERIFIED'
   | 'MODEL_NOT_SELECTED'
   | 'PREVIEW_UNAVAILABLE'
   | 'TOKENIZER_FALLBACK'
@@ -174,7 +171,7 @@ export type RequestPreview = {
       fallback: boolean;
     } | null;
     utilization: number | null;
-    status: 'within-budget' | 'compaction-pending' | 'unknown';
+    status: 'within-budget' | 'over-budget' | 'unknown';
   };
   lore: {
     enabled: boolean;

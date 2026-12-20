@@ -48,9 +48,7 @@ import {
 import { CredentialStore } from './providers/credentials.js';
 import { enqueueTerminalNotification } from './push-events.js';
 import { HttpError, text } from './request-validation.js';
-import { ContextStore } from './story/context-store.js';
 import { NarrativeLedgerStore } from './story/narrative-ledger-store.js';
-import { StoryGuideStore } from './story/story-guide-store.js';
 import { StoryStore } from './story/story-store.js';
 
 export type Chat = BaseChat & { createdAt: string };
@@ -92,9 +90,7 @@ export class Store {
   readonly product: ProductStore;
   readonly credentials: CredentialStore;
   readonly story: StoryStore;
-  readonly storyGuide: StoryGuideStore;
   readonly narrativeLedger: NarrativeLedgerStore;
-  readonly context: ContextStore;
   readonly organization: ChatOrganizationStore;
   readonly libraryOrganization: LibraryOrganizationStore;
   readonly sources: SourceStore;
@@ -142,9 +138,7 @@ export class Store {
       this.credentials = new CredentialStore(this.db);
       this.product = new ProductStore(this);
       this.story = new StoryStore(this);
-      this.storyGuide = new StoryGuideStore(this);
       this.narrativeLedger = new NarrativeLedgerStore(this);
-      this.context = new ContextStore(this);
       this.organization = new ChatOrganizationStore(this);
       this.libraryOrganization = new LibraryOrganizationStore(this);
       this.sources = new SourceStore(this);
@@ -689,7 +683,6 @@ export class Store {
     const resumed: string[] = [];
     this.transaction(() => {
       const restoring = consumeWorkspaceBackup(this.db);
-      this.context.recover();
       if (restoring) {
         for (const { chatId, runId } of deferredChatTitles(this))
           this.event(chatId, 'chat.title.failed', runId, { notify: false });

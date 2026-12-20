@@ -49,7 +49,6 @@ import { convertTransferImages } from '../library/transfer-images.js';
 import { processImage } from '../illustration/image-processing.js';
 import { validateChatTranscript } from '../../core/chat-transcript.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
-import { normalizeStoryGuideCards, normalizeStoryGuideConfig } from '../../core/story-guide.js';
 import { fields, record } from '../request-validation.js';
 import { readFileSync } from 'node:fs';
 import { importPreparedResourceBundle } from '../library/resource-bundle.js';
@@ -231,19 +230,9 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
     checkedCopyProfile(state.profile);
     if (state.illustrationReferences !== undefined)
       checkedPortableIllustrationReferences(state.illustrationReferences);
-    if (state.storyGuide !== undefined)
-      state.storyGuide = normalizeStoryGuideConfig(state.storyGuide);
-    if (state.storyGuideCards !== undefined)
-      state.storyGuideCards = normalizeStoryGuideCards(state.storyGuideCards);
-    if (state.storyGuidePolicyHash !== undefined) {
-      if (
-        typeof state.storyGuidePolicyHash !== 'string' ||
-        !/^[a-f0-9]{64}$/iu.test(state.storyGuidePolicyHash.trim())
-      ) {
-        throw new AppError(400, 'CHAT_BACKUP_INVALID');
-      }
-      state.storyGuidePolicyHash = state.storyGuidePolicyHash.trim().toLowerCase();
-    }
+    delete state.storyGuide;
+    delete state.storyGuideCards;
+    delete state.storyGuidePolicyHash;
     if (state.narrativeDefaults !== undefined) {
       try {
         validateChatNarrativeDefaults(state.narrativeDefaults);

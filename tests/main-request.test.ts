@@ -387,40 +387,6 @@ test('the transmitted history, pins and action share one complete copy of each S
   expect(send(work).wire).not.toMatch(/SYNTHETIC_(STATUS|REPLY)/);
 });
 
-test('mainContextParts does not double-count storyGuide inside appInstructions', async () => {
-  const base = await snapshot();
-  delete base.promptCompilation;
-  const withoutGuide = buildMainProviderRequest(base);
-  const partsWithout = mainContextParts(withoutGuide.snapshot, withoutGuide.request, 50_000)!;
-
-  const withGuide = await snapshot();
-  delete withGuide.promptCompilation;
-  withGuide.storyGuide = {
-    revision: 1,
-    config: {
-      enabled: true,
-      work: 'Test',
-      reference: '',
-      position: '',
-      followCanon: false,
-      webSearch: false,
-    },
-    brief: {
-      fingerprint: 'a'.repeat(64),
-      text: '원작 참고 브리프 '.repeat(200),
-      createdAt: '2026-11-29T00:00:00Z',
-      parentRevision: null,
-      configRevision: 1,
-      modelTitle: 'Test',
-    },
-  };
-  const builtWithGuide = buildMainProviderRequest(withGuide);
-  const partsWith = mainContextParts(builtWithGuide.snapshot, builtWithGuide.request, 50_000)!;
-
-  expect(partsWith.storyGuide).toBeGreaterThan(200);
-  expect((partsWith.appInstructions ?? 0) - (partsWithout.appInstructions ?? 0)).toBeLessThan(150);
-});
-
 test('skill tools are offered only when the approved scope contains a skill', async () => {
   const resource = (kind: 'lore' | 'skill') => ({
     id: `synthetic-${kind}`,

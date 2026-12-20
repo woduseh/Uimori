@@ -35,7 +35,6 @@ import type { ProviderOptions } from './provider-options.js';
 import type { ProviderCacheBoundary } from './provider-cache-diagnostics.js';
 import {
   helperWebSearchCapability,
-  storyGuideWebSearchCapability,
   webSearchAllowed,
   type ProviderWebSearch,
 } from './helper-web-search.js';
@@ -268,10 +267,7 @@ async function dispatchProvider(
   if (requestValue.webSearch !== undefined) {
     if (requestValue.webSearch !== true || !webSearchAllowed(requestValue))
       reject('INVALID_WEB_SEARCH');
-    const capability =
-      requestValue.role === 'helper'
-        ? helperWebSearchCapability(connectionValue.protocol, requestValue.modelId)
-        : storyGuideWebSearchCapability(connectionValue.protocol);
+    const capability = helperWebSearchCapability(connectionValue.protocol, requestValue.modelId);
     if (!capability.supported) reject('WEB_SEARCH_UNSUPPORTED');
   }
   if (

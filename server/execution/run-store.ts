@@ -496,19 +496,6 @@ export class RunStore {
     }
     return chat;
   }
-  private invalidateReplacedContextInTransaction(
-    chatId: string,
-    replacedSourceRevision: string
-  ): void {
-    this.store
-      .stmt(`UPDATE context_heads SET revision=revision+1,checkpoint_id=NULL
-        WHERE chat_id=? AND EXISTS (SELECT 1 FROM context_checkpoints c
-          WHERE c.id=context_heads.checkpoint_id AND (
-            EXISTS (SELECT 1 FROM json_each(c.plan,'$.compacted') item WHERE json_extract(item.value,'$.revision')=?)
-            OR EXISTS (SELECT 1 FROM json_each(c.plan,'$.recentSourceRevisions') item WHERE item.value=?)
-          ))`)
-      .run(chatId, replacedSourceRevision, replacedSourceRevision);
-  }
   private cancelReplacedJobsInTransaction(chatId: string, replacedSourceRevision: string): void {
     for (const [table, eventKind] of [
       ['jobs', 'job.cancelled'],
@@ -680,7 +667,6 @@ export class RunStore {
     controls?.fail('source-transaction', run.chatId);
     this.store.stmt('UPDATE chats SET head_revision=? WHERE id=?').run(source.id, source.chatId);
     if (replacement) {
-      this.invalidateReplacedContextInTransaction(source.chatId, replacement.sourceRevision);
       this.cancelReplacedJobsInTransaction(source.chatId, replacement.sourceRevision);
     }
     if (

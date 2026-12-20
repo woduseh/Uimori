@@ -181,12 +181,12 @@ test('encodeVertex supports Vertex Deferred mode with service_tier deferred, bac
   );
 });
 
-test('google-gemini-v1 enables native google_search for story-guide and allows combining with function tools', () => {
+test('google-gemini-v1 enables native google_search for helper Gemini 4 models and allows combining with function tools', () => {
   const protocol = 'google-gemini-v1' as const;
   const input = request();
-  input.modelId = 'gemini-unverified';
+  input.role = 'helper';
+  input.modelId = 'gemini-4-neon';
   input.webSearch = true;
-  input.input.controls.purpose = 'story-guide';
   const combined = encodeVertex(input, protocol);
   expect(bodyObject(combined.body).tools).toEqual([
     {
@@ -204,11 +204,12 @@ test('google-gemini-v1 enables native google_search for story-guide and allows c
   expect(bodyObject(searchOnly.body).tools).toEqual([{ type: 'google_search' }]);
   expect(bodyObject(searchOnly.body).generation_config).not.toHaveProperty('tool_choice');
 
-  delete input.input.controls.purpose;
+  input.role = 'main';
   expect(() => encodeVertex(input, protocol)).toThrow('INVALID_WEB_SEARCH');
-  input.input.controls.purpose = 'story-guide';
   input.role = 'helper';
+  input.modelId = 'gemini-unverified';
   expect(() => encodeVertex(input, protocol)).toThrow('INVALID_WEB_SEARCH');
+  input.modelId = 'gemini-4-neon';
   delete input.webSearch;
   expect(bodyObject(encodeVertex(input, protocol).body)).not.toHaveProperty('tools');
 });
@@ -216,8 +217,9 @@ test('google-gemini-v1 enables native google_search for story-guide and allows c
 test('google-gemini-v1 accumulates url_citation sources with UTF-8 byte offsets without changing raw steps', () => {
   const protocol = 'google-gemini-v1' as const;
   const input = request();
+  input.role = 'helper';
+  input.modelId = 'gemini-4-neon';
   input.webSearch = true;
-  input.input.controls.purpose = 'story-guide';
   input.stable.tools = [];
   const encoded = encodeVertex(input, protocol);
   const decoder = new VertexDecoder(encoded.context);
@@ -308,8 +310,9 @@ test('google-gemini-v1 accumulates url_citation sources with UTF-8 byte offsets 
 
 test('an enabled Gemini search that returns no grounding is reported as unperformed', () => {
   const input = request();
+  input.role = 'helper';
+  input.modelId = 'gemini-4-neon';
   input.webSearch = true;
-  input.input.controls.purpose = 'story-guide';
   input.stable.tools = [];
   const { decoder } = start(input);
   acceptSteps(decoder, [
@@ -324,8 +327,9 @@ test('an enabled Gemini search that returns no grounding is reported as unperfor
 test('google-gemini-v1 omits inline redirect links when inlineCitations is false while keeping webSearch sources', () => {
   const protocol = 'google-gemini-v1' as const;
   const input = request();
+  input.role = 'helper';
+  input.modelId = 'gemini-4-neon';
   input.webSearch = true;
-  input.input.controls.purpose = 'story-guide';
   input.input.controls.inlineCitations = false;
   input.stable.tools = [];
   const encoded = encodeVertex(input, protocol);
@@ -366,17 +370,6 @@ test('google-gemini-v1 omits inline redirect links when inlineCitations is false
     ],
     queries: ['ブルーアーカイブ 麗マナミ'],
   });
-});
-
-test('google-gemini-v1 allows webSearch for story-guide-cards purpose', () => {
-  const input = request();
-  input.webSearch = true;
-  input.input.controls.purpose = 'story-guide-cards';
-  input.input.controls.inlineCitations = false;
-  input.stable.tools = [];
-  expect(bodyObject(encodeVertex(input, 'google-gemini-v1').body).tools).toEqual([
-    { type: 'google_search' },
-  ]);
 });
 
 test('vertex-gemini-v1 serializes only selected safety_settings in Interactions format and preserves them across tool turns', () => {
@@ -1549,9 +1542,11 @@ describe('Gemini Interactions decoder reconciliation and model hints', () => {
   test('collects inline annotations on text deltas and backfills terminal annotations and thought signature', () => {
     const searchReq: ProviderRequest = {
       ...request(),
+      role: 'helper',
+      modelId: 'gemini-4-neon',
       webSearch: true,
       stable: { contract: 'Answer with citations.', tools: [] },
-      input: { task: 'Check lighthouse history.', controls: { purpose: 'story-guide' } },
+      input: { task: 'Check lighthouse history.', controls: {} },
     };
     const encodedInline = encodeVertex(searchReq, 'vertex-gemini-v1');
     const inlineDecoder = new VertexDecoder(encodedInline.context);

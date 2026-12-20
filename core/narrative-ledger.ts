@@ -127,7 +127,6 @@ export type SceneVisibilityOverride =
 export type ChatNarrativeDefaults = {
   defaultPerspective?: PerspectiveOverride;
   creativeOverrides?: PartialCreativePolicyOverrides;
-  autoExtract?: boolean;
   sceneOverrides?: Record<string, SceneVisibilityOverride>;
 };
 
@@ -272,7 +271,6 @@ export type ReplayedNarrativeState = {
   epistemicStates: Record<string, Record<string, ReplayedEpistemicHolderState>>;
   currentLocationId?: string;
   appliedEventCount: number;
-  proposedEvents: NarrativeLedgerEvent[];
   staleAuthorEventIds: string[];
   orphanReferences: { eventId: string; missingEventId: string }[];
   digest: string;
@@ -354,7 +352,6 @@ export function replayNarrativeLedger(
   }
 
   const seenConfirmedIds = new Set<string>();
-  const proposedEvents: NarrativeLedgerEvent[] = [];
   const staleAuthorEventIds: string[] = [];
   const orphanReferences: { eventId: string; missingEventId: string }[] = [];
   const activeFacts = new Map<string, ReplayedFact>();
@@ -375,11 +372,6 @@ export function replayNarrativeLedger(
 
     if (sourceEditedAfterEvent) {
       staleAuthorEventIds.push(event.id);
-    }
-
-    if (event.status === 'proposed') {
-      proposedEvents.push(event);
-      continue;
     }
 
     if (event.supersedesEventId && !seenConfirmedIds.has(event.supersedesEventId)) {
@@ -604,7 +596,6 @@ export function replayNarrativeLedger(
     epistemicStates,
     ...(currentLocationId !== undefined ? { currentLocationId } : {}),
     appliedEventCount,
-    proposedEvents,
     staleAuthorEventIds,
     orphanReferences,
     digest,

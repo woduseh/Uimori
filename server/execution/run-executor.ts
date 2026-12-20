@@ -14,11 +14,12 @@ import { readRunStatus, readStoredRunSnapshot } from './run-projections.js';
 import { ResponseStreamStore } from './response-stream.js';
 import { Controls } from '../controls.js';
 import { runMain, ModelRunError, type MainHooks } from './model-runner.js';
-import { prepareInputContext, ContextCompactionError } from '../story/context-compaction.js';
 import {
-  previousContextPlan,
+  ContextPlanError,
   persistedContextSnapshot,
   measureMainContext,
+  planInputContext,
+  seedContextPlan,
 } from '../story/context-planning.js';
 import { prepareNativeRisuRun, prepareNativeRisuOutput } from '../risu/risu-native-run.js';
 import { createNativeRisuHost } from '../risu/risu-native-host.js';
@@ -51,13 +52,6 @@ import { readRequestImage } from './request-images.js';
 import { finishRefusalWithAutomaticRetry } from './run-retry.js';
 import { recordToolDiagnostic, startToolDiagnostic } from './execution-diagnostics.js';
 import type { RunPhaseSpan, Usage } from '../../core/types.js';
-import {
-  applyStoryGuide,
-  prepareStoryGuide,
-  resolveStoryGuideModel,
-  storyGuideReservedTokens,
-  StoryGuideCancelledError,
-} from '../story/story-guide-runtime.js';
 
 function mergeUsage(left: Usage, right: Usage): Usage {
   const total: Usage = { ...left, modelCalls: left.modelCalls + right.modelCalls };
@@ -206,24 +200,19 @@ export function createRunExecutor({
             if (run.snapshot.profile && !run.snapshot.profile.models.main)
               store.product.mockAttempt(run.chatId, id, null, 'main', input);
           },
-          onToolStart: (event, origin) =>
+          onToolStart: (event) =>
             startToolDiagnostic(
               store.db,
               {
                 kind: 'run',
                 id,
-                origin: origin ?? (event.name === 'agents.read' ? 'advisor' : 'writer'),
+                origin: event.name === 'agents.read' ? 'advisor' : 'writer',
               },
               event
             ),
           onToolEvent: (event, timing) => store.tool(id, event, timing),
-          onToolDiagnostic: (event, timing, origin) =>
-            recordToolDiagnostic(
-              store.db,
-              { kind: 'run', id, origin: origin ?? 'writer' },
-              event,
-              timing
-            ),
+          onToolDiagnostic: (event, timing) =>
+            recordToolDiagnostic(store.db, { kind: 'run', id, origin: 'writer' }, event, timing),
           replayToolEvents: run.toolEvents,
           resolveCredential,
           resolveImage: (image) => readRequestImage(store, image),
@@ -315,21 +304,6 @@ export function createRunExecutor({
             promptCompilerVersion: executionSnapshot.promptCompilation.compilerVersion,
           };
         }
-        const hasResumableBrief =
-          resumingBatchRun && executionSnapshot.storyGuide?.brief?.runId === id;
-        if (executionSnapshot.storyGuide?.config.enabled && !hasResumableBrief) {
-          executionSnapshot = {
-            ...executionSnapshot,
-            storyGuide: {
-              revision: executionSnapshot.storyGuide.revision,
-              config: structuredClone(executionSnapshot.storyGuide.config),
-              ...(executionSnapshot.storyGuide.cards?.length
-                ? { cards: structuredClone(executionSnapshot.storyGuide.cards) }
-                : {}),
-            },
-          };
-          delete executionSnapshot.promptCompilation;
-        }
         let result: Awaited<ReturnType<typeof runMain>>;
         if (run.snapshot.judgmentRecovery) {
           const preserved = run.snapshot.mainJudgment!;
@@ -375,78 +349,35 @@ export function createRunExecutor({
           }
           endPhase();
           if (
-            (executionSnapshot.nativeRisuExecution !== undefined ||
-              loreSelectionPending(executionSnapshot)) &&
-            (!executionSnapshot.contextPlan || executionSnapshot.contextPlan.status === 'pending')
+            !executionSnapshot.contextPlan ||
+            executionSnapshot.contextPlan.status === 'pending'
           ) {
             beginPhase('contextPlan');
             assertCurrent();
-            executionSnapshot = freezeLoreContext(store, executionSnapshot);
-            const contextBase = run.snapshot.contextBase;
+            if (!executionSnapshot.loreContext)
+              executionSnapshot = freezeLoreContext(store, executionSnapshot);
             if (!executionSnapshot.contextPlan)
-              executionSnapshot = store.context.prepareRun(executionSnapshot);
-            executionSnapshot.contextBase = contextBase;
+              executionSnapshot = seedContextPlan(executionSnapshot);
             endPhase();
           }
           if (executionSnapshot.contextPlan) {
-            beginPhase('compaction');
+            beginPhase('contextPlan');
             assertCurrent();
-            const originalSettings = structuredClone(executionSnapshot.settings);
-            const prepared = await prepareInputContext(
-              withAuxiliaryBudget(executionSnapshot),
-              {
-                ...hooks,
-                reserveCalls: 0,
-                reserveInputTokens: storyGuideReservedTokens(executionSnapshot),
-                authorize: (connection) => {
-                  assertCurrent();
-                  return store.product.authorize(connection);
-                },
-                onAttemptStart: (wire) => {
-                  assertCurrent();
-                  return hooks.onAttemptStart(wire);
-                },
-                onProgress: (plan) => {
-                  store.transaction(() => {
-                    assertCurrent();
-                    const current = readStoredRunSnapshot(store, id);
-                    store.db.prepare('UPDATE runs SET snapshot=?,updated_at=? WHERE id=?').run(
-                      JSON.stringify(
-                        persistedContextSnapshot(current, {
-                          ...executionSnapshot,
-                          contextPlan: plan,
-                        })
-                      ),
-                      new Date().toISOString(),
-                      id
-                    );
-                    store.event(run.chatId, 'run.context.updated', id);
-                  });
-                  publish(run.chatId);
-                },
-              },
-              previousContextPlan(store, executionSnapshot)
-            );
-            prepared.snapshot.settings = originalSettings;
-            priorUsage = mergeUsage(priorUsage, prepared.usage);
-            hooks.initialUsage = structuredClone(priorUsage);
+            executionSnapshot = planInputContext(executionSnapshot);
             store.transaction(() => {
               assertCurrent();
-              prepared.snapshot = store.context.publishPrepared(prepared.snapshot, {
-                origin: 'automatic',
-              });
               store.db
                 .prepare('UPDATE runs SET snapshot=?,updated_at=? WHERE id=?')
                 .run(
                   JSON.stringify(
-                    persistedContextSnapshot(readStoredRunSnapshot(store, id), prepared.snapshot)
+                    persistedContextSnapshot(readStoredRunSnapshot(store, id), executionSnapshot)
                   ),
                   new Date().toISOString(),
                   id
                 );
               store.event(run.chatId, 'run.context.updated', id);
             });
-            executionSnapshot = prepared.snapshot;
+            publish(run.chatId);
             endPhase();
           }
           if (loreSelectionPending(executionSnapshot)) {
@@ -501,55 +432,6 @@ export function createRunExecutor({
                   new Date().toISOString(),
                   id
                 );
-              store.event(run.chatId, 'run.context.updated', id);
-            });
-            publish(run.chatId);
-            endPhase();
-          }
-          if (executionSnapshot.storyGuide?.config.enabled && !hasResumableBrief) {
-            beginPhase('storyGuide');
-            const guide = await prepareStoryGuide(
-              withAuxiliaryBudget(executionSnapshot),
-              {
-                ...hooks,
-                initialUsage: { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
-                onAttemptStart: (wire) => {
-                  assertCurrent();
-                  const guideModel = resolveStoryGuideModel(executionSnapshot);
-                  store.product.authorize(
-                    (guideModel ?? executionSnapshot.profile!.models.main!).connection
-                  );
-                  return store.product.startAttempt(run.chatId, id, null, wire, {
-                    kind: 'story-guide',
-                  });
-                },
-              },
-              {
-                runId: id,
-                reserveCalls: 0,
-                cachedBrief:
-                  executionSnapshot.readScope?.mode === 'flashback'
-                    ? null
-                    : (run.snapshot.storyGuide?.brief ?? store.storyGuide.get(run.chatId).brief),
-              }
-            );
-            priorUsage = mergeUsage(priorUsage, guide.usage);
-            hooks.initialUsage = structuredClone(priorUsage);
-            executionSnapshot = applyStoryGuide(executionSnapshot, guide);
-            store.transaction(() => {
-              assertCurrent();
-              store.db
-                .prepare('UPDATE runs SET snapshot=? WHERE id=?')
-                .run(
-                  JSON.stringify(
-                    persistedContextSnapshot(readStoredRunSnapshot(store, id), executionSnapshot)
-                  ),
-                  id
-                );
-              const brief = executionSnapshot.storyGuide?.brief;
-              if (brief && !guide.cached && executionSnapshot.readScope?.mode !== 'flashback') {
-                store.storyGuide.saveBrief(run.chatId, brief);
-              }
               store.event(run.chatId, 'run.context.updated', id);
             });
             publish(run.chatId);
@@ -756,11 +638,8 @@ export function createRunExecutor({
         publish(run.chatId);
         afterSource(id, committed.id, run.snapshot.replacement?.sourceRevision);
       } catch (error) {
-        if (error instanceof StoryGuideCancelledError)
-          priorUsage = mergeUsage(priorUsage, error.usage);
         if (!signal.aborted) {
-          if (error instanceof ContextCompactionError) {
-            const usage = mergeUsage(priorUsage, error.usage);
+          if (error instanceof ContextPlanError) {
             store.transaction(() => {
               const current = store.run(id);
               if (current.status === 'running')
@@ -773,9 +652,10 @@ export function createRunExecutor({
               controller.signal.aborted ? 'cancelled' : 'failed',
               error.code,
               undefined,
-              usage
+              priorUsage.modelCalls ? priorUsage : undefined
             );
-            if (controller.signal.aborted) store.settleCancelledUsage(id, usage);
+            if (controller.signal.aborted && priorUsage.modelCalls)
+              store.settleCancelledUsage(id, priorUsage);
             publish(run.chatId);
             return;
           }

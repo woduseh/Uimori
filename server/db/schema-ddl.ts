@@ -3,18 +3,6 @@ import { defaultIllustrationSettings } from '../../core/illustration.js';
 import { DEFAULT_LORE_CONTEXT } from '../../core/lore-context.js';
 import { defaultPromptWorkspace } from '../library/prompt-workspace.js';
 
-export function initHarnessHistory(db: DatabaseSync): void {
-  db.exec(`
-    CREATE UNIQUE INDEX IF NOT EXISTS acp_sessions_remote ON acp_sessions(harness,remote_id) WHERE remote_id IS NOT NULL;
-    CREATE TABLE IF NOT EXISTS acp_session_messages(
-      seq INTEGER PRIMARY KEY,
-      session_id TEXT NOT NULL REFERENCES acp_sessions(id) ON DELETE CASCADE,
-      body TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS acp_session_messages_order ON acp_session_messages(session_id,seq);
-  `);
-}
-
 export function initNarrativeGraphSchema(db: DatabaseSync): void {
   db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS sources_chat_identity
@@ -25,7 +13,7 @@ export function initNarrativeGraphSchema(db: DatabaseSync): void {
       content_id TEXT NOT NULL,
       id TEXT NOT NULL,
       slug TEXT NOT NULL,
-      kind TEXT NOT NULL CHECK(kind IN ('character','location','faction','item','rule','concept')),
+      kind TEXT NOT NULL CHECK(length(trim(kind)) > 0),
       name TEXT NOT NULL,
       aliases_json TEXT NOT NULL DEFAULT '[]',
       summary_md TEXT NOT NULL DEFAULT '',
@@ -72,7 +60,7 @@ export function initNarrativeGraphSchema(db: DatabaseSync): void {
       id TEXT NOT NULL,
       entity_id TEXT NOT NULL,
       title TEXT NOT NULL DEFAULT '',
-      channel TEXT NOT NULL DEFAULT 'dialogue' CHECK(channel IN ('dialogue','interior','narration','letter')),
+      channel TEXT NOT NULL DEFAULT 'dialogue' CHECK(length(trim(channel)) > 0),
       partner_ids_json TEXT NOT NULL DEFAULT '[]',
       situation_tags_json TEXT NOT NULL DEFAULT '[]',
       intent_tags_json TEXT NOT NULL DEFAULT '[]',
@@ -132,7 +120,7 @@ export function initNarrativeGraphSchema(db: DatabaseSync): void {
       op TEXT NOT NULL CHECK(op IN ('assert','supersede','resolve','retract')),
       claim_id TEXT NOT NULL,
       supersedes_event_id TEXT,
-      status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed','proposed')),
+      status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status = 'confirmed'),
       origin TEXT NOT NULL CHECK(origin IN ('author','mcp','handover','reanchored','extracted','writer')),
       payload TEXT NOT NULL,
       created_at TEXT NOT NULL,
@@ -190,16 +178,6 @@ export function initResponseStreamsSchema(db: DatabaseSync): void {
 
 export function initV16MigrationTables(db: DatabaseSync): void {
   db.exec(`
-    CREATE TABLE IF NOT EXISTS chat_story_guides(
-      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
-      revision INTEGER NOT NULL,
-      config TEXT NOT NULL,
-      brief TEXT,
-      cards TEXT
-    );
-    CREATE TABLE IF NOT EXISTS attachment_blobs (
-      hash TEXT PRIMARY KEY,bytes BLOB NOT NULL
-    );
     CREATE TABLE IF NOT EXISTS scene_context (
       source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
       revision INTEGER NOT NULL,
@@ -388,13 +366,6 @@ export function createCanonicalSchema(db: DatabaseSync): void {
       updated_at TEXT NOT NULL
     );
 
-    CREATE TABLE context_checkpoints(id TEXT PRIMARY KEY,scope_key TEXT NOT NULL,chat_id TEXT REFERENCES chats(id),revision INTEGER NOT NULL,hash TEXT NOT NULL,origin TEXT NOT NULL,plan TEXT NOT NULL,created_at TEXT NOT NULL,activated INTEGER NOT NULL);
-    CREATE TABLE context_heads(scope_key TEXT PRIMARY KEY,chat_id TEXT REFERENCES chats(id),revision INTEGER NOT NULL,checkpoint_id TEXT REFERENCES context_checkpoints(id));
-    CREATE TABLE context_commands(scope_key TEXT NOT NULL,chat_id TEXT NOT NULL REFERENCES chats(id),request_key TEXT NOT NULL,command_hash TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(scope_key,request_key));
-    CREATE TABLE context_jobs(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id),request_key TEXT NOT NULL,command TEXT NOT NULL,status TEXT NOT NULL,snapshot TEXT,checkpoint TEXT,error TEXT,noop INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(chat_id,request_key));
-    CREATE UNIQUE INDEX one_active_context_job ON context_jobs(chat_id) WHERE status IN ('queued','running');
-    CREATE TABLE context_job_attempts(job_id TEXT NOT NULL REFERENCES context_jobs(id),attempt_id TEXT NOT NULL UNIQUE REFERENCES attempts(id),PRIMARY KEY(job_id,attempt_id));
-
     CREATE TABLE acp_sessions(
       id TEXT PRIMARY KEY,
       scope_key TEXT NOT NULL,
@@ -405,8 +376,7 @@ export function createCanonicalSchema(db: DatabaseSync): void {
       thought_level TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      harness TEXT NOT NULL DEFAULT 'agy' CHECK(harness IN ('agy','codex','claude')),
-      remote_id TEXT
+      harness TEXT NOT NULL DEFAULT 'agy' CHECK(harness = 'agy')
     );
     CREATE INDEX acp_sessions_scope ON acp_sessions(chat_id,updated_at DESC);
 
@@ -458,7 +428,6 @@ export function createCanonicalSchema(db: DatabaseSync): void {
     CREATE INDEX push_outbox_chat ON push_outbox(chat_id);
   `);
 
-  initHarnessHistory(db);
   initNarrativeGraphSchema(db);
   db.prepare('INSERT INTO prompt_workspace(id,body) VALUES(1,?)').run(
     JSON.stringify(defaultPromptWorkspace())

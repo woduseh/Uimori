@@ -3,7 +3,6 @@ import type { StoryUiHostPanel } from '#story-ui/scan';
 import { useQuery } from '@tanstack/react-query';
 import { type ComponentProps, type CSSProperties, useMemo, useRef, useState } from 'react';
 import { callEndpoint } from '../../lib/api.js';
-import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import {
   applyComposerPrefillText,
@@ -25,7 +24,6 @@ import {
   ChatContextDialog,
   ChatPromptOptions,
   DirectingPanel,
-  EpisodeHandoverDialog,
   HelperPanel,
   IllustrationGallery,
   LibraryPanel,
@@ -411,22 +409,15 @@ export function WorkspaceShell() {
             {mountedChatTools.context && (
               <ChatContextDialog
                 key={`context-tools:${s.selected}`}
-                mode={
-                  currentChatTool === 'lore' || currentChatTool === 'compact'
-                    ? currentChatTool
-                    : null
-                }
+                mode={currentChatTool === 'lore' ? 'lore' : null}
                 chatId={s.detail.chat.id}
                 headRevision={s.detail.chat.headRevision}
-                refreshKey={s.detail.reader.cursor}
                 onClose={() => {
                   actions.closeChatTool();
                   requestAnimationFrame(() =>
                     document.querySelector<HTMLButtonElement>('button[data-composer-more]')?.focus()
                   );
                 }}
-                onRefresh={() => s.refresh(s.selected)}
-                onError={s.setError}
               />
             )}
             {mountedChatTools.export && (
@@ -439,34 +430,6 @@ export function WorkspaceShell() {
                   requestAnimationFrame(() =>
                     document.querySelector<HTMLElement>('.chat-menu summary')?.focus()
                   );
-                }}
-              />
-            )}
-            {mountedChatTools.handover && (
-              <EpisodeHandoverDialog
-                key={`episode-handover:${s.selected}`}
-                open={currentChatTool === 'handover'}
-                chatId={s.detail.chat.id}
-                chatTitle={s.detail.chat.title}
-                botTitle={s.bot?.title}
-                onClose={() => {
-                  actions.closeChatTool();
-                  requestAnimationFrame(() =>
-                    document.querySelector<HTMLElement>('.chat-menu summary')?.focus()
-                  );
-                }}
-                onCreated={async (chat) => {
-                  try {
-                    await s.loadChats();
-                    actions.selectChat(chat.id);
-                  } catch (cause) {
-                    s.setError(
-                      toUiMessage(
-                        cause,
-                        '새 채팅은 만들어졌지만 채팅 목록을 새로고치지 못했어요. 페이지를 새로고침해 주세요.'
-                      )
-                    );
-                  }
                 }}
               />
             )}
