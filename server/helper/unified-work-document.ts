@@ -82,6 +82,7 @@ const NATIVE_WORK_SHORTHAND_ROOTS = new Set([
   'protagonistIds',
   'portraitImageId',
   'images',
+  'modules',
   'views',
   'fonts',
   'audio',
@@ -214,7 +215,8 @@ export function keyedCollectionSpecForSegments(
         sub === 'documents' ||
         sub === 'controls' ||
         sub === 'images' ||
-        sub === 'fonts'
+        sub === 'fonts' ||
+        sub === 'modules'
       ) {
         return { keyField: 'id', allowSlugAlias: false };
       }
@@ -340,10 +342,17 @@ const AUTO_VIVIFY_CONTAINER_PATHS: ReadonlyArray<readonly string[]> = [
   ...AUTO_VIVIFY_ARRAY_PATHS,
   ['work', 'presentation'],
   ['work', 'presentation', 'reader'],
+  ['work', 'presentation', 'reader', 'prose'],
+  ['work', 'presentation', 'reader', 'stage'],
+  ['work', 'presentation', 'reader', 'figure'],
+  ['work', 'presentation', 'reader', 'colors'],
+  ['work', 'presentation', 'reader', 'colors', 'light'],
+  ['work', 'presentation', 'reader', 'colors', 'dark'],
   ['work', 'presentation', 'css'],
   ['work', 'visuals'],
   ['work', 'visuals', 'assets'],
   ['work', 'visuals', 'presets'],
+  ['work', 'visuals', 'expressionAliases'],
   ['work', 'audio'],
   ['work', 'audio', 'themes'],
   ['work', 'scripts'],

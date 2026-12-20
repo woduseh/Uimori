@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import type { StoryUiHostPanel } from '#story-ui/scan';
+import type { DirectingSection } from '../story/DirectingPanel.js';
 import { useQuery } from '@tanstack/react-query';
 import { type ComponentProps, type CSSProperties, useMemo, useRef, useState } from 'react';
 import { callEndpoint } from '../../lib/api.js';
@@ -160,7 +160,7 @@ export function WorkspaceShell() {
       node.setSelectionRange(next.length, next.length);
     });
   });
-  const onOpenDirectingPanel = useStableHandler((panel: StoryUiHostPanel, pinSlot?: string) =>
+  const onOpenDirectingPanel = useStableHandler((panel: DirectingSection, pinSlot?: string) =>
     actions.showSidePanel('directing', panel, pinSlot)
   );
 

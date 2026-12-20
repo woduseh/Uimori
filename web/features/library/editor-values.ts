@@ -420,7 +420,7 @@ export type EditorChangeView =
 
 const CODE_PATH =
   /\/(customScripts|regex|presetRegex|triggerscript|trigger|lua|css|backgroundHTML|backgroundEmbedding|defaultVariables|templateDefaultVariables|customModuleToggle|customPromptTemplateToggle|toggles)(\/|$)/u;
-const SUMMARY_PATH = /^\/(package|work)\/images(\/|$)|\/(assets|emotions)(\/|$)/u;
+const SUMMARY_PATH = /^\/(package|work|persona|module)\/images(\/|$)|\/(assets|emotions)(\/|$)/u;
 const textual = (value: unknown) =>
   value === undefined || (typeof value === 'string' && !value.startsWith('data:'));
 const ITEM_BODY: Partial<Record<EditorListKind, string>> = {

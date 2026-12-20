@@ -13,7 +13,8 @@ import type {
 } from './CustomViewSurface.js';
 import type { Asset } from '../../../core/product.js';
 import type { ReadingImageAliases } from '../../../core/reading-markdown.js';
-import type { StoryUiHostPanel, StoryUiStyleSetting } from '#story-ui/scan';
+import type { StoryUiStyleSetting } from '#story-ui/scan';
+import type { DirectingSection } from '../story/DirectingPanel.js';
 import type { RunReceipt, Source } from '../../../core/types.js';
 import type { SceneContext } from '../../../core/scene-context.js';
 
@@ -51,7 +52,7 @@ export type SourceReaderEnv = {
   customViewScriptRuntime?: CustomViewScriptRuntimeEnv;
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
-  onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
+  onOpenDirectingPanel?: (panel: DirectingSection, pinSlot?: string) => void;
 };
 
 export type SourceReaderVolatileEnv = {

@@ -3,6 +3,7 @@ import {
   MAX_ILLUSTRATION_PROFILES,
   selectIllustrationSceneProfiles,
   validateIllustrationAppearanceProfiles,
+  validateIllustrationOutfits,
 } from '../core/illustration-profiles.js';
 import { updateIllustrationReferencesInput } from '../packages/contracts/src/domains/illustrations/operations.js';
 import { checkedPortableIllustrationReferences } from '../server/illustration/illustration-reference-copy.js';
@@ -169,5 +170,31 @@ describe('illustration character profiles 256 limit & scene selection', () => {
     expect(names.has('인물 99')).toBe(true);
     expect(names.has('인물 115')).toBe(true);
     expect(names.has('인물 120')).toBe(true);
+  });
+
+  it('accepts up to 50 outfits matching entity projection lengths while keeping AI extractor at 16', () => {
+    const fiftyOutfits = Array.from({ length: 50 }, (_, idx) => ({
+      id: `outfit-${idx + 1}`,
+      label: idx === 0 ? '가'.repeat(200) : `의상 ${idx + 1}`,
+      prompt: idx === 0 ? '설명'.repeat(4_000) : 'dress',
+    }));
+    expect(validateIllustrationOutfits(fiftyOutfits)).toHaveLength(50);
+    expect(() =>
+      validateIllustrationOutfits([...fiftyOutfits, { id: 'outfit-51', label: '초과', prompt: '' }])
+    ).toThrow(/50/);
+
+    const extracted = sanitizeExtractedIllustrationProfiles(
+      JSON.stringify({
+        profiles: [
+          {
+            id: 'char-1',
+            name: '테스트',
+            appearance: 'black hair',
+            outfits: fiftyOutfits.map((o) => ({ label: o.label, prompt: o.prompt })),
+          },
+        ],
+      })
+    );
+    expect(extracted[0]?.outfits).toHaveLength(16);
   });
 });

@@ -408,6 +408,7 @@ describe('v0.61 PR 2 — Part 3: Dirty-field PATCH, conflict auto-merge/409, and
       canonDetailMd: '수정된 상세 설정',
       voiceProfile: { ...seoha.voiceProfile },
       projection: { ...seoha.projection },
+      archived: seoha.archived,
     });
     expect(entityDiff.dirtyKeys).toEqual(['canonDetailMd']);
     expect(entityDiff.patch).toEqual({ canonDetailMd: '수정된 상세 설정' });

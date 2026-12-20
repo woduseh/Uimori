@@ -45,6 +45,7 @@ export type EntityPatchCandidate = {
   canonDetailMd: string;
   voiceProfile: VoiceProfile;
   projection: EntityProjectionConfig;
+  archived: boolean;
 };
 
 export type EntityPatchFieldKey = keyof EntityPatchCandidate;
@@ -59,6 +60,7 @@ const ENTITY_DIFF_KEYS: readonly EntityPatchFieldKey[] = [
   'canonDetailMd',
   'voiceProfile',
   'projection',
+  'archived',
 ];
 
 export function diffEntityPatch(
@@ -273,6 +275,7 @@ export const ENTITY_FIELD_LABELS: Record<string, string> = {
   canonDetailMd: '상세 설정',
   voiceProfile: '말투 프로필',
   projection: '번역, 삽화, 에셋 설정',
+  archived: '보관 상태',
 };
 
 export const RELATION_FIELD_LABELS: Record<string, string> = {
@@ -317,6 +320,9 @@ export function formatEntityFieldValue(field: string, value: unknown): string {
     const json = JSON.stringify(value, null, 2);
     return json === '{}' ? '(비어 있음)' : json;
   }
+  if (field === 'archived' && typeof value === 'boolean') {
+    return value ? '보관됨' : '활성';
+  }
   if (typeof value === 'string') return value.trim() ? value : '(비어 있음)';
   return value == null ? '(없음)' : String(value);
 }
@@ -342,6 +348,9 @@ export function formatRelationFieldValue(
     if (!value || typeof value !== 'string') return '(지정 안 함)';
     return lookups.epistemicTitleById.get(value) ?? value;
   }
+  if (field === 'archived' && typeof value === 'boolean') {
+    return value ? '보관됨' : '활성';
+  }
   if (typeof value === 'string') return value.trim() ? value : '(비어 있음)';
   return value == null ? '(없음)' : String(value);
 }
@@ -360,6 +369,9 @@ export function formatEpistemicFieldValue(
   }
   if (field === 'defaultRevealed' && typeof value === 'boolean') {
     return value ? '예 (공개됨)' : '아니요 (비공개)';
+  }
+  if (field === 'archived' && typeof value === 'boolean') {
+    return value ? '보관됨' : '활성';
   }
   if (typeof value === 'string') return value.trim() ? value : '(비어 있음)';
   return value == null ? '(없음)' : String(value);

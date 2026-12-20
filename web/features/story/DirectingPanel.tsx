@@ -1,6 +1,6 @@
 import { CHAT_AUTHOR_NOTE_MAX_CHARS, chatEndpoints, narrativeEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
-import type { StoryUiHostPanel, StoryUiStyleSetting } from '#story-ui/scan';
+import type { StoryUiStyleSetting } from '#story-ui/scan';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RunReceipt } from '../../../core/types.js';
 import type { WorkSession } from '../../../core/work-fields.js';
@@ -93,7 +93,7 @@ export function DirectingPanel({
   beginStoryUiAdmission?: () => (run: RunReceipt) => void;
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
-  onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
+  onOpenDirectingPanel?: (panel: DirectingSection, pinSlot?: string) => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const hasWorkControls = Boolean(workSession?.fields.length);

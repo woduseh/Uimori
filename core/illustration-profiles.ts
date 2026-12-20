@@ -75,8 +75,8 @@ function validateCropField(value: unknown, label: string): IllustrationCropRect 
 }
 
 export function validateIllustrationOutfits(value: unknown): IllustrationOutfitSlot[] {
-  if (!Array.isArray(value) || value.length > 16)
-    throw profilesInvalid('outfits must be an array of at most 16 slots.');
+  if (!Array.isArray(value) || value.length > 50)
+    throw profilesInvalid('outfits must be an array of at most 50 slots.');
   const ids = new Set<string>();
   const out: IllustrationOutfitSlot[] = [];
   for (const entry of value) {
@@ -100,9 +100,9 @@ export function validateIllustrationOutfits(value: unknown): IllustrationOutfitS
       ids.has(slot.id) ||
       typeof slot.label !== 'string' ||
       !slot.label.trim() ||
-      slot.label.length > 100 ||
+      slot.label.length > 200 ||
       typeof slot.prompt !== 'string' ||
-      slot.prompt.length > 2_000 ||
+      slot.prompt.length > 8_000 ||
       (slot.referenceRef !== undefined &&
         (typeof slot.referenceRef !== 'string' ||
           !slot.referenceRef.trim() ||
