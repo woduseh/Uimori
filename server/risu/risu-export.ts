@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
 import { z } from 'zod/v4';
 import { nonBlank, queryInt } from '#contracts/operations';
-import { isNativeCreativeProgram } from '../../core/creative-preset.js';
+import { isNativePromptProgram } from '../../core/creative-preset.js';
 import { isNativeWorkContent, type Content, type PromptPreset } from '../../core/product.js';
 import type { PackageImage } from '../../core/package-images.js';
 import { validateRisuContentSource } from '../../core/risu-native.js';
@@ -374,7 +374,7 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
 }
 
 export function exportRisuPrompt(preset: PromptPreset): RisuExport {
-  if (isNativeCreativeProgram(preset.program)) {
+  if (isNativePromptProgram(preset.program)) {
     throw new AppError(400, 'NATIVE_PRESET_RISUP_UNSUPPORTED');
   }
   const native = structuredClone(preset.program.nativeRisuPreset);

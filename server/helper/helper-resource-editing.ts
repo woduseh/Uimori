@@ -10,7 +10,12 @@ import {
   type ResourceListKind,
   type ResourceModel,
 } from '../../core/resource-editing.js';
-import { isNativeCreativeProgram, validateMainWritingProgram } from '../../core/creative-preset.js';
+import {
+  isNativeCreativeProgram,
+  isNativePromptProgram,
+  isNativeTranslationProgram,
+  validateMainWritingProgram,
+} from '../../core/creative-preset.js';
 import {
   promptControls,
   reconcilePromptValues,
@@ -605,16 +610,19 @@ export function readHelperModel(
           ]
         : kind === 'prompt-preset' && isNativeCreativeProgram((model as PromptEditModel).program)
           ? ['/program/defaultPolicy', '/program/constitution', '/program/controls', '/values']
-          : kind === 'prompt-preset'
-            ? [
-                PRESET_TEMPLATE_PATH,
-                PRESET_NAME_PATH,
-                '/program/nativeRisuPreset/preset/customPromptTemplateToggle',
-                '/program/nativeRisuPreset/preset/templateDefaultVariables',
-                '/program/nativeRisuPreset/preset/regex',
-                '/values',
-              ]
-            : Object.keys(model).map((key) => joined('', key));
+          : kind === 'prompt-preset' &&
+              isNativeTranslationProgram((model as PromptEditModel).program)
+            ? ['/program/constitution', '/program/direction', '/program/controls', '/values']
+            : kind === 'prompt-preset'
+              ? [
+                  PRESET_TEMPLATE_PATH,
+                  PRESET_NAME_PATH,
+                  '/program/nativeRisuPreset/preset/customPromptTemplateToggle',
+                  '/program/nativeRisuPreset/preset/templateDefaultVariables',
+                  '/program/nativeRisuPreset/preset/regex',
+                  '/values',
+                ]
+              : Object.keys(model).map((key) => joined('', key));
     const regions = Object.keys(model).map((key) =>
       descriptor(joined('', key), (model as JsonObject)[key])
     );
@@ -632,7 +640,7 @@ export function readHelperModel(
     }
     const promptProgram = kind === 'prompt-preset' ? (model as PromptEditModel).program : null;
     const nativeName =
-      promptProgram && !isNativeCreativeProgram(promptProgram)
+      promptProgram && !isNativePromptProgram(promptProgram)
         ? promptProgram.nativeRisuPreset.preset.name
         : undefined;
     return bounded(
@@ -840,8 +848,8 @@ function ensureEditableListContainer(
 ): void {
   if (listKind === 'preset-regex') {
     const program = (model as PromptEditModel).program;
-    if (isNativeCreativeProgram(program)) {
-      throw new HttpError(400, 'Native creative presets do not have Risu regex lists');
+    if (isNativePromptProgram(program)) {
+      throw new HttpError(400, 'Native presets do not have Risu regex lists');
     }
     const preset = program.nativeRisuPreset.preset;
     const key = listSegments[3]!;
@@ -1398,11 +1406,11 @@ export function patchHelperResource(
         patchFailure(changeIndex, changes[changeIndex], error, 'invalid_value');
       }
     }
-    const nextToggle = isNativeCreativeProgram(preset.program)
-      ? undefined
+    const nextToggle = isNativePromptProgram(preset.program)
+      ? preset.program.controls
       : preset.program.nativeRisuPreset.preset.customPromptTemplateToggle;
-    const oldToggle = isNativeCreativeProgram(oldPreset.program)
-      ? undefined
+    const oldToggle = isNativePromptProgram(oldPreset.program)
+      ? oldPreset.program.controls
       : oldPreset.program.nativeRisuPreset.preset.customPromptTemplateToggle;
     if (!isDeepStrictEqual(nextToggle, oldToggle)) {
       const inherited = Object.fromEntries(

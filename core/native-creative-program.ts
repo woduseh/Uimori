@@ -86,12 +86,19 @@ export {
 };
 
 export const NATIVE_CREATIVE_PROGRAM_KIND = 'native-semantic' as const;
+export const NATIVE_TRANSLATION_PROGRAM_KIND = 'native-translation-v1' as const;
 export const NATIVE_CREATIVE_SECTION_MAX_CHARS = 100_000;
 
 export type NativeCreativeProgramOrigin = {
   family: 'pheme' | 'uimori';
   edition: string;
   sourceDigest: string;
+};
+
+export type NativeTranslationProgramOrigin = {
+  family: 'hermeneia' | 'uimori';
+  edition: string;
+  sourceDigest?: string;
 };
 
 export type NativeCreativeProgramV1 = {
@@ -102,6 +109,7 @@ export type NativeCreativeProgramV1 = {
   constitution: {
     welcomeMd?: string;
     creativePrinciplesMd?: string;
+    modeContractMd?: string;
     characterCraftMd?: string;
     proseCraftMd?: string;
   };
@@ -114,7 +122,25 @@ export type NativeCreativeProgramV1 = {
   defaultControlValues?: Record<string, PromptValue>;
 };
 
-export type MainWritingProgram = RisuPrompt | NativeCreativeProgramV1;
+export type NativeTranslationProgramV1 = {
+  kind: typeof NATIVE_TRANSLATION_PROGRAM_KIND;
+  version: 1;
+  origin?: NativeTranslationProgramOrigin;
+  constitution: {
+    welcomeMd?: string;
+    principlesMd?: string;
+    proseCraftMd?: string;
+    contractMd?: string;
+  };
+  direction: {
+    handoffMd?: string;
+  };
+  controls?: NativePresetControl[];
+  defaultControlValues?: Record<string, PromptValue>;
+};
+
+export type MainWritingProgram = RisuPrompt | NativeCreativeProgramV1 | NativeTranslationProgramV1;
+export type PromptProgram = MainWritingProgram;
 
 export function isNativeCreativeProgram(value: unknown): value is NativeCreativeProgramV1 {
   return Boolean(
@@ -123,6 +149,21 @@ export function isNativeCreativeProgram(value: unknown): value is NativeCreative
       !Array.isArray(value) &&
       (value as Record<string, unknown>).kind === NATIVE_CREATIVE_PROGRAM_KIND
   );
+}
+
+export function isNativeTranslationProgram(value: unknown): value is NativeTranslationProgramV1 {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      (value as Record<string, unknown>).kind === NATIVE_TRANSLATION_PROGRAM_KIND
+  );
+}
+
+export function isNativePromptProgram(
+  value: unknown
+): value is NativeCreativeProgramV1 | NativeTranslationProgramV1 {
+  return isNativeCreativeProgram(value) || isNativeTranslationProgram(value);
 }
 
 const NATIVE_ROOT_KEYS = [
@@ -135,14 +176,31 @@ const NATIVE_ROOT_KEYS = [
   'controls',
   'defaultControlValues',
 ] as const;
+const NATIVE_TRANSLATION_ROOT_KEYS = [
+  'kind',
+  'version',
+  'origin',
+  'constitution',
+  'direction',
+  'controls',
+  'defaultControlValues',
+] as const;
 const NATIVE_ORIGIN_KEYS = ['family', 'edition', 'sourceDigest'] as const;
 const NATIVE_CONSTITUTION_KEYS = [
   'welcomeMd',
   'creativePrinciplesMd',
+  'modeContractMd',
   'characterCraftMd',
   'proseCraftMd',
 ] as const;
+const NATIVE_TRANSLATION_CONSTITUTION_KEYS = [
+  'welcomeMd',
+  'principlesMd',
+  'proseCraftMd',
+  'contractMd',
+] as const;
 const NATIVE_DIRECTION_KEYS = ['readerPreferencesMd', 'responseStyleMd', 'handoffMd'] as const;
+const NATIVE_TRANSLATION_DIRECTION_KEYS = ['handoffMd'] as const;
 
 function failNativeProgram(detail: string): never {
   throw new ValidationError(400, 'NATIVE_CREATIVE_PROGRAM_INVALID', detail);
@@ -228,6 +286,10 @@ export function validateNativeCreativeProgram(value: unknown): NativeCreativePro
     rawConstitution.creativePrinciplesMd,
     'constitution.creativePrinciplesMd'
   );
+  const modeContractMd = assertOptionalMarkdown(
+    rawConstitution.modeContractMd,
+    'constitution.modeContractMd'
+  );
   const characterCraftMd = assertOptionalMarkdown(
     rawConstitution.characterCraftMd,
     'constitution.characterCraftMd'
@@ -238,6 +300,7 @@ export function validateNativeCreativeProgram(value: unknown): NativeCreativePro
   );
   if (welcomeMd !== undefined) constitution.welcomeMd = welcomeMd;
   if (creativePrinciplesMd !== undefined) constitution.creativePrinciplesMd = creativePrinciplesMd;
+  if (modeContractMd !== undefined) constitution.modeContractMd = modeContractMd;
   if (characterCraftMd !== undefined) constitution.characterCraftMd = characterCraftMd;
   if (proseCraftMd !== undefined) constitution.proseCraftMd = proseCraftMd;
 
@@ -289,6 +352,103 @@ export function validateNativeCreativeProgram(value: unknown): NativeCreativePro
   };
 }
 
+export function validateNativeTranslationProgram(value: unknown): NativeTranslationProgramV1 {
+  const root = assertNativeObject(value, NATIVE_TRANSLATION_ROOT_KEYS, 'program');
+  if (root.kind !== NATIVE_TRANSLATION_PROGRAM_KIND) {
+    failNativeProgram('program.kind must be "native-translation-v1".');
+  }
+  if (root.version !== 1) {
+    failNativeProgram('program.version must be 1.');
+  }
+
+  let origin: NativeTranslationProgramOrigin | undefined;
+  if (root.origin !== undefined) {
+    const rawOrigin = assertNativeObject(root.origin, NATIVE_ORIGIN_KEYS, 'program.origin');
+    if (rawOrigin.family !== 'hermeneia' && rawOrigin.family !== 'uimori') {
+      failNativeProgram('program.origin.family must be "hermeneia" or "uimori".');
+    }
+    if (
+      typeof rawOrigin.edition !== 'string' ||
+      !rawOrigin.edition.trim() ||
+      rawOrigin.edition.length > 80
+    ) {
+      failNativeProgram('program.origin.edition must be a non-empty string (<= 80 chars).');
+    }
+    let sourceDigest: string | undefined;
+    if (rawOrigin.sourceDigest !== undefined) {
+      if (
+        typeof rawOrigin.sourceDigest !== 'string' ||
+        !/^[a-f0-9]{64}$/iu.test(rawOrigin.sourceDigest)
+      ) {
+        failNativeProgram('program.origin.sourceDigest must be a 64-hex SHA-256 digest.');
+      }
+      sourceDigest = rawOrigin.sourceDigest.toLowerCase();
+    }
+    origin = {
+      family: rawOrigin.family,
+      edition: rawOrigin.edition.trim(),
+      ...(sourceDigest ? { sourceDigest } : {}),
+    };
+  }
+
+  const rawConstitution = assertNativeObject(
+    root.constitution,
+    NATIVE_TRANSLATION_CONSTITUTION_KEYS,
+    'program.constitution'
+  );
+  const constitution: NativeTranslationProgramV1['constitution'] = {};
+  const welcomeMd = assertOptionalMarkdown(rawConstitution.welcomeMd, 'constitution.welcomeMd');
+  const principlesMd = assertOptionalMarkdown(
+    rawConstitution.principlesMd,
+    'constitution.principlesMd'
+  );
+  const proseCraftMd = assertOptionalMarkdown(
+    rawConstitution.proseCraftMd,
+    'constitution.proseCraftMd'
+  );
+  const contractMd = assertOptionalMarkdown(rawConstitution.contractMd, 'constitution.contractMd');
+  if (welcomeMd !== undefined) constitution.welcomeMd = welcomeMd;
+  if (principlesMd !== undefined) constitution.principlesMd = principlesMd;
+  if (proseCraftMd !== undefined) constitution.proseCraftMd = proseCraftMd;
+  if (contractMd !== undefined) constitution.contractMd = contractMd;
+
+  const rawDirection = assertNativeObject(
+    root.direction,
+    NATIVE_TRANSLATION_DIRECTION_KEYS,
+    'program.direction'
+  );
+  const direction: NativeTranslationProgramV1['direction'] = {};
+  const handoffMd = assertOptionalMarkdown(rawDirection.handoffMd, 'direction.handoffMd');
+  if (handoffMd !== undefined) direction.handoffMd = handoffMd;
+
+  let controls: NativePresetControl[] | undefined;
+  if (root.controls !== undefined) {
+    const validatedControls = validateNativePresetControls(root.controls);
+    if (validatedControls.length > 0) controls = validatedControls;
+  }
+
+  let defaultControlValues: Record<string, PromptValue> | undefined;
+  if (root.defaultControlValues !== undefined) {
+    const validatedDefaults = validateNativePresetDefaultControlValues(
+      controls ?? [],
+      root.defaultControlValues
+    );
+    if (Object.keys(validatedDefaults).length > 0) {
+      defaultControlValues = validatedDefaults;
+    }
+  }
+
+  return {
+    kind: NATIVE_TRANSLATION_PROGRAM_KIND,
+    version: 1,
+    ...(origin ? { origin } : {}),
+    constitution,
+    direction,
+    ...(controls ? { controls } : {}),
+    ...(defaultControlValues ? { defaultControlValues } : {}),
+  };
+}
+
 export function validateMainWritingProgram(
   value: unknown,
   role: 'main' | 'translation',
@@ -300,7 +460,32 @@ export function validateMainWritingProgram(
     }
     return validateNativeCreativeProgram(value);
   }
+  if (isNativeTranslationProgram(value)) {
+    if (role !== 'translation') {
+      failNativeProgram('Native translation presets are supported only for translation role.');
+    }
+    return validateNativeTranslationProgram(value);
+  }
   return options.editable ? validateEditableRisuPrompt(value) : validateRisuPrompt(value);
+}
+
+export function createEmptyNativeTranslationProgram(): NativeTranslationProgramV1 {
+  return {
+    kind: NATIVE_TRANSLATION_PROGRAM_KIND,
+    version: 1,
+    constitution: {
+      welcomeMd: '',
+      principlesMd:
+        '원문의 사실, 시점, 인물의 말투와 감정선, 의도적 모호성을 충실히 살리면서 처음부터 한국어로 쓰인 듯 자연스러운 문장으로 옮깁니다.',
+      proseCraftMd:
+        '외국어 어순과 불필요한 대명사를 덜어 내고, 인물 관계와 거리감에 맞는 한국어 호칭·어미·호흡으로 다듬습니다.',
+      contractMd:
+        '`<Sample_Text>` 전체만 번역하고 기계 구문(`{{...}}`, 이미지 태그, 코드·마크다운 구조)은 원형 그대로 보존하며, 해설 없이 완성된 번역문만 반환합니다.',
+    },
+    direction: {
+      handoffMd: '',
+    },
+  };
 }
 
 export function createEmptyNativeCreativeProgram(

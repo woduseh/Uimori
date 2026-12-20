@@ -314,7 +314,7 @@ export function validateProviderPrompt(value: unknown): asserts value is Provide
 type PromptControlsInput =
   | RisuPrompt
   | {
-      kind: 'native-semantic';
+      kind: 'native-semantic' | 'native-translation-v1';
       controls?: NativePresetControl[];
       defaultControlValues?: Record<string, PromptValue>;
     };

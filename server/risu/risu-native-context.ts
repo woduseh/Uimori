@@ -31,7 +31,7 @@ import { resolveTemplateVariableContext } from '../../core/template-variables.js
 import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
 import type { RunSnapshot } from '../../core/types.js';
 import type { RisuModule } from '../../third_party/risuai/cad8595a/types.js';
-import { isNativeCreativeProgram } from '../../core/creative-preset.js';
+import { isNativeCreativeProgram, isNativePromptProgram } from '../../core/creative-preset.js';
 import { resolveEffectiveMainPreset } from '../library/effective-main-preset.js';
 
 export function indexRisuAssetUrls(
@@ -112,7 +112,7 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
   const bot = entries.find((entry) => entry.attachment.role === 'bot') ?? entries[0];
   const effectiveMain = resolveEffectiveMainPreset(snapshot);
   const effectiveProgram =
-    effectiveMain?.program && !isNativeCreativeProgram(effectiveMain.program)
+    effectiveMain?.program && !isNativePromptProgram(effectiveMain.program)
       ? effectiveMain.program
       : undefined;
   if (!bot && !effectiveProgram?.nativeRisuPreset) return undefined;

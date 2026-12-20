@@ -7,8 +7,8 @@ import {
   NATIVE_PRESET_CUSTOM_TEXT_DEFAULT_MAX,
 } from '../../../core/native-preset-controls.js';
 import {
-  isNativeCreativeProgram,
-  type MainWritingProgram,
+  isNativePromptProgram,
+  type PromptProgram,
 } from '../../../core/native-creative-program.js';
 import {
   nativeRisuToggleItems,
@@ -307,7 +307,7 @@ export function PromptControlFields({
   onChange,
   compact = false,
 }: {
-  program: MainWritingProgram;
+  program: PromptProgram;
   values: Record<string, PromptValue>;
   controlIds?: string[];
   definitions?: PromptControl[];
@@ -316,7 +316,7 @@ export function PromptControlFields({
 }) {
   let items: NativeRisuToggleItem[];
   try {
-    if (isNativeCreativeProgram(program)) {
+    if (isNativePromptProgram(program)) {
       const nativeControls = definitions ?? promptControls(program);
       items = nativeControls
         .filter((control) => !controlIds || controlIds.includes(control.id))

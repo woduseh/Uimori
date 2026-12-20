@@ -18,7 +18,9 @@ export type TemplateVariableProfile = Pick<
   promptPresets?: {
     main?: {
       title?: string;
-      program: { nativeRisuPreset?: NativeRisuPreset } | { kind: 'native-semantic' };
+      program:
+        | { nativeRisuPreset?: NativeRisuPreset }
+        | { kind: 'native-semantic' | 'native-translation-v1' };
     };
   };
 };

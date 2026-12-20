@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { nativeWorkSchema, updateChatProfileInput } from '#contracts/operations';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
-import { resolvePhemeAdapter } from '../core/creative-preset.js';
+import { isNativeCreativeProgram } from '../core/creative-preset.js';
 import { NATIVE_TRANSFER_VERSION_V2, NATIVE_TRANSFER_VERSION_V4 } from '../core/native-transfer.js';
 import { validateNativeTransfer } from '../core/native-transfer-validation.js';
 import {
@@ -67,16 +67,12 @@ import {
   readHelperResource,
 } from '../server/helper/helper-resource-editing.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
-import {
-  compileNativePresetToSemanticIr,
-  extractNativePhemeProgram,
-} from '../server/library/native-pheme-preset.js';
+import { compileNativePresetToSemanticIr } from '../server/library/native-pheme-preset.js';
 import {
   prepareNativeArchive,
   readPreparedArchive,
 } from '../server/library/native-transfer-archive.js';
 import { compileNativeWorkToSemanticIr } from '../server/library/native-work-compiler.js';
-import { compilePhemeToSemanticIr } from '../server/library/pheme-semantic-adapter.js';
 import {
   bundleDigest,
   captureResourceBundle,
@@ -1080,8 +1076,10 @@ describe('4-Provider prefix-fingerprint cache invariance & Risu-compat dynamic h
     expect(contextDependencyKey(snapA)).toBe(contextDependencyKey(snapB));
 
     const phemeTemplate = builtinPromptTemplate('pheme-novel')!;
-    const phemeAdapter = resolvePhemeAdapter(phemeTemplate.program)!;
-    const nativePhemeProgram = extractNativePhemeProgram(phemeTemplate.program);
+    if (!isNativeCreativeProgram(phemeTemplate.program)) {
+      throw new Error('Expected canonical Native Creative Preset');
+    }
+    const nativePhemeProgram = phemeTemplate.program;
 
     const compilers = [
       {
@@ -1099,17 +1097,6 @@ describe('4-Provider prefix-fingerprint cache invariance & Risu-compat dynamic h
           compileNativePresetToSemanticIr({
             snapshot,
             program: nativePhemeProgram,
-            packages: [],
-            input: buildMainInput(snapshot),
-          }),
-      },
-      {
-        name: 'compilePhemeToSemanticIr',
-        compile: (snapshot: RunSnapshot) =>
-          compilePhemeToSemanticIr({
-            snapshot,
-            adapter: phemeAdapter,
-            evaluatedProgram: phemeTemplate.program,
             packages: [],
             input: buildMainInput(snapshot),
           }),

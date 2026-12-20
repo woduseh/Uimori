@@ -46,7 +46,6 @@ import {
 import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { ResponseStreamStore } from '../server/execution/response-stream.js';
 import { attemptUsageDetails, chatTraceCalls } from '../server/execution/task-trace.js';
-import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import {
   type AuxiliaryJobHooks,
   applyTranslationPartialContinuation,
@@ -69,6 +68,7 @@ import { createTestStore, completedSource } from './fixtures/story.js';
 import { createTestDirectory } from './fixtures/test-directory.js';
 import { loopbackProvider } from './fixtures/loopback-provider.js';
 import { nativeContent } from './fixtures/native-content.js';
+import { legacyPhemeRpTemplate } from './fixtures/legacy-pheme-risu.js';
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
@@ -227,8 +227,10 @@ function geminiModelSnapshot(
   };
 }
 
+import { legacyPhemeNovelTemplate } from './fixtures/legacy-pheme-risu.js';
+
 function legacyPhemeNovelProgram() {
-  const template = builtinPromptTemplate('pheme-novel')!;
+  const template = legacyPhemeNovelTemplate();
   const legacy = structuredClone(template.program);
   const blocks = legacy.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[];
   for (const block of blocks) {
@@ -740,7 +742,7 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
       imageId: img.id,
     }));
 
-    const pheme = builtinPromptTemplate('pheme')!;
+    const pheme = legacyPhemeRpTemplate();
     const resources: RunSnapshot['resources'] = [
       {
         id: 'lore-abydos',

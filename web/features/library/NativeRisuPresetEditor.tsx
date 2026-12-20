@@ -2,7 +2,7 @@ import { UiError } from '../../lib/ui-error.js';
 import { formatNumber } from '../../lib/format.js';
 
 import type { ResourceModel } from '../../../core/resource-editing.js';
-import { isNativeCreativeProgram } from '../../../core/native-creative-program.js';
+import { isNativePromptProgram } from '../../../core/native-creative-program.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -158,7 +158,7 @@ export function NativeRisuPresetEditor({
     return prepareProgram(model, { customPromptTemplateToggle: toggleDraft });
   });
   const prepareProgram = (model: ResourceModel, patch: Record<string, unknown>): ResourceModel => {
-    if (!('program' in model) || isNativeCreativeProgram(model.program))
+    if (!('program' in model) || isNativePromptProgram(model.program))
       throw new UiError('프리셋 편집기에서 저장해 주세요.');
     const input = { ...model.program.nativeRisuPreset.preset, ...patch };
     return {

@@ -14,7 +14,13 @@ import { IDENTITY_PATTERN } from './identity.js';
 import { resolvePackageGraph } from './package-graph.js';
 import { PACKAGE_IMAGE_MIMES } from './package-images.js';
 import { PACKAGE_AUDIO_MIMES, PACKAGE_FONT_MIMES } from './package-media.js';
-import { isNativeCreativeProgram, validateNativeCreativeProgram } from './creative-preset.js';
+import {
+  isNativeCreativeProgram,
+  isNativePromptProgram,
+  isNativeTranslationProgram,
+  validateNativeCreativeProgram,
+  validateNativeTranslationProgram,
+} from './creative-preset.js';
 import {
   resolveEditablePromptValues,
   resolveControlValues,
@@ -261,17 +267,25 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
     revision(source.revision);
     text(source.title, 200);
     if (!['main', 'translation'].includes(source.role)) fail('PROMPT_ROLE');
-    const isNativePreset = isNativeCreativeProgram(source.program);
-    if (isNativePreset && (raw.version < NATIVE_TRANSFER_VERSION_V3 || source.role !== 'main')) {
+    const isNativeCreative = isNativeCreativeProgram(source.program);
+    const isNativeTranslation = isNativeTranslationProgram(source.program);
+    if (
+      (isNativeCreative && (raw.version < NATIVE_TRANSFER_VERSION_V3 || source.role !== 'main')) ||
+      (isNativeTranslation &&
+        (raw.version < NATIVE_TRANSFER_VERSION_V3 || source.role !== 'translation'))
+    ) {
       fail('FORMAT');
     }
     let program:
       | ReturnType<typeof validateEditableRisuPrompt>
-      | ReturnType<typeof validateNativeCreativeProgram>;
+      | ReturnType<typeof validateNativeCreativeProgram>
+      | ReturnType<typeof validateNativeTranslationProgram>;
     try {
-      program = isNativePreset
+      program = isNativeCreative
         ? validateNativeCreativeProgram(source.program)
-        : validateEditableRisuPrompt(source.program);
+        : isNativeTranslation
+          ? validateNativeTranslationProgram(source.program)
+          : validateEditableRisuPrompt(source.program);
     } catch {
       fail('PROMPT');
     }
@@ -465,7 +479,7 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   }
   const file = structuredClone(raw) as T;
   for (const entry of file.prompts) {
-    if (!isNativeCreativeProgram(entry.source.program)) {
+    if (!isNativePromptProgram(entry.source.program)) {
       delete (entry.source.program as Record<string, unknown>).collaboration;
     }
   }

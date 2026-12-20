@@ -151,7 +151,7 @@ export function PromptLibrary({
   const [editing, setEditing] = useState<{
     preset: PromptPreset | null;
     role: PromptRole;
-    programKind?: 'risu' | 'native-semantic';
+    programKind?: 'risu' | 'native-semantic' | 'native-translation-v1';
   } | null>(null);
   const pendingEditing = useRef<typeof editing>(null);
   useEffect(() => {
@@ -379,43 +379,12 @@ export function PromptLibrary({
     changeEditing(null);
   }
   function createPreset() {
+    const nextRole = role === 'translation' ? 'translation' : 'main';
     changeEditing({
       preset: null,
-      role: role === 'translation' ? role : 'main',
-      programKind: 'risu',
+      role: nextRole,
+      programKind: nextRole === 'translation' ? 'native-translation-v1' : 'native-semantic',
     });
-  }
-  function createNativePreset() {
-    changeEditing({ preset: null, role: 'main', programKind: 'native-semantic' });
-  }
-  async function cloneToNativePreset(item: PromptPresetSummary) {
-    await mutation.run(
-      async () => {
-        const created = (await callEndpoint(promptEndpoints.cloneNativePreset, {
-          id: item.id,
-        })) as PromptPreset;
-        const warnings: string[] = [];
-        try {
-          if (!(await placeCreated(created, true, null)))
-            warnings.push(`네이티브 프리셋은 만들었지만 폴더에 배치하지 못했어요.`);
-        } catch (error) {
-          warnings.push(
-            `네이티브 프리셋은 만들었지만 폴더에 배치하지 못했어요. ${toUiMessage(error)}`
-          );
-        }
-        try {
-          await reload();
-        } catch (error) {
-          warnings.push(
-            `네이티브 프리셋은 만들었지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`
-          );
-        }
-        if (warnings.length) onError(warnings.join('\n'));
-        createdPresetFocus.current = created.id;
-        changeEditing({ preset: created, role: created.role });
-      },
-      { onError }
-    );
   }
   const leaveEditorForList = useEffectEvent(() => {
     cancelOpening();
@@ -545,14 +514,19 @@ ${warnings[1]}`
           </span>
           <span className="library-item-copy">
             <strong>{item.title}</strong>
-            {isDefault || item.programKind === 'native-semantic' ? (
+            {isDefault ||
+            item.programKind === 'native-semantic' ||
+            item.programKind === 'native-translation-v1' ? (
               <span className="library-item-badges">
                 {isDefault && (
                   <Badge id={badgeId} tone="accent">
                     {item.role === 'main' ? '기본 창작' : '기본 번역'}
                   </Badge>
                 )}
-                {item.programKind === 'native-semantic' && <Badge tone="info">{'네이티브'}</Badge>}
+                {(item.programKind === 'native-semantic' ||
+                  item.programKind === 'native-translation-v1') && (
+                  <Badge tone="info">{'네이티브'}</Badge>
+                )}
                 {!isDefault && <span>{item.role === 'main' ? '창작' : '번역'}</span>}
               </span>
             ) : (
@@ -587,18 +561,6 @@ ${warnings[1]}`
                 <HelperIcon size={18} aria-hidden="true" />
                 {'도우미에게 묻기'}
               </button>
-              {item.phemeBuiltin && (
-                <button
-                  type="button"
-                  className="secondary"
-                  data-testid={`clone-native-preset-${item.id}`}
-                  disabled={busy}
-                  onClick={() => void cloneToNativePreset(item)}
-                >
-                  <CopyIcon size={18} aria-hidden="true" />
-                  {'네이티브 프리셋으로 복제'}
-                </button>
-              )}
               <button
                 type="button"
                 className="secondary"
@@ -675,21 +637,10 @@ ${warnings[1]}`
       actions={
         <>
           {!searching && (
-            <>
-              <button
-                type="button"
-                className="primary"
-                data-testid="create-native-preset-empty"
-                onClick={createNativePreset}
-              >
-                <AddIcon size={20} aria-hidden="true" />
-                {'새 네이티브 프리셋'}
-              </button>
-              <button type="button" className="secondary" onClick={createPreset}>
-                <AddIcon size={20} aria-hidden="true" />
-                {'새 프롬프트'}
-              </button>
-            </>
+            <button type="button" className="primary" onClick={createPreset}>
+              <AddIcon size={20} aria-hidden="true" />
+              {'새 프롬프트'}
+            </button>
           )}
           {searching && (
             <button type="button" className="secondary" onClick={() => setQuery('')}>
@@ -721,16 +672,6 @@ ${warnings[1]}`
             <>
               <ActionMenu label={'프롬프트 메뉴'}>
                 <div className="action-menu-group" role="group" aria-label={'프롬프트 도구'}>
-                  <button
-                    type="button"
-                    className="secondary"
-                    data-testid="create-native-preset-button"
-                    disabled={busy}
-                    onClick={createNativePreset}
-                  >
-                    <AddIcon size={18} aria-hidden="true" />
-                    {'새 네이티브 프리셋'}
-                  </button>
                   <button type="button" className="secondary" onClick={onOpenCurrentPrompts}>
                     <SettingsIcon size={18} aria-hidden="true" />
                     {'기본 프롬프트 설정'}
@@ -854,7 +795,7 @@ ${warnings[1]}`
             key={
               editing.preset
                 ? `${editing.preset.id}@${editing.preset.revision}`
-                : `new-${editing.role}-${editing.programKind ?? 'risu'}`
+                : `new-${editing.role}-${editing.programKind ?? 'native'}`
             }
             library={library}
             reload={reload}
@@ -863,10 +804,6 @@ ${warnings[1]}`
             initialRole={editing.role}
             initialPreset={editing.preset}
             initialProgramKind={editing.programKind}
-            onOpenPreset={(preset) => {
-              createdPresetFocus.current = preset.id;
-              setEditing({ preset, role: preset.role });
-            }}
             onSaved={placeCreated}
           />
         </div>

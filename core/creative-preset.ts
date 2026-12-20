@@ -1,27 +1,32 @@
-import type { CreativeMode, CreativePolicy } from './creative-policy.js';
+import type { CreativePolicy } from './creative-policy.js';
 import {
   createEmptyNativeCreativeProgram,
+  createEmptyNativeTranslationProgram,
   isNativeCreativeProgram,
+  isNativePromptProgram,
+  isNativeTranslationProgram,
   NATIVE_CREATIVE_PROGRAM_KIND,
   NATIVE_CREATIVE_SECTION_MAX_CHARS,
   NATIVE_PRESET_CHOICES_MAX,
   NATIVE_PRESET_CONTROLS_MAX,
+  NATIVE_TRANSLATION_PROGRAM_KIND,
   validateMainWritingProgram,
   validateNativeCreativeProgram,
+  validateNativeTranslationProgram,
   type MainWritingProgram,
   type NativeCreativeProgramOrigin,
   type NativeCreativeProgramV1,
   type NativePresetControl,
+  type NativeTranslationProgramOrigin,
+  type NativeTranslationProgramV1,
+  type PromptProgram,
 } from './native-creative-program.js';
 import type { ResolvedPackage } from './package-context.js';
-import { matchPhemeStructuralSkeleton, PHEME_V611_BLOCK_IDS } from './pheme-skeleton.js';
 import type { MainInput } from './provider.js';
 import { nativeRisuTriggers } from './risu-native.js';
-import { nativeRisuPresetSource } from './risu-native-preset.js';
 import {
   PROMPT_COMPILER_VERSION,
   RisuPromptError,
-  validateEditableRisuPrompt,
   type PromptCompilerVersion,
   type RisuPrompt,
 } from './risu-prompt.js';
@@ -31,46 +36,31 @@ import type { RunSnapshot } from './types.js';
 
 export {
   createEmptyNativeCreativeProgram,
+  createEmptyNativeTranslationProgram,
   isNativeCreativeProgram,
+  isNativePromptProgram,
+  isNativeTranslationProgram,
   NATIVE_CREATIVE_PROGRAM_KIND,
   NATIVE_CREATIVE_SECTION_MAX_CHARS,
   NATIVE_PRESET_CHOICES_MAX,
   NATIVE_PRESET_CONTROLS_MAX,
+  NATIVE_TRANSLATION_PROGRAM_KIND,
   validateMainWritingProgram,
   validateNativeCreativeProgram,
+  validateNativeTranslationProgram,
   type MainWritingProgram,
   type NativeCreativeProgramOrigin,
   type NativeCreativeProgramV1,
   type NativePresetControl,
+  type NativeTranslationProgramOrigin,
+  type NativeTranslationProgramV1,
+  type PromptProgram,
 };
 
 export function computeNativeCreativeProgramDigest(program: NativeCreativeProgramV1): string {
   const validated = validateNativeCreativeProgram(program);
   return sha256Hex(canonicalJson(validated));
 }
-
-export { PHEME_V611_BLOCK_IDS };
-
-export type PhemeAdapterMatch = {
-  family: 'pheme';
-  edition: 'v6.1.1';
-  dialect: CreativeMode;
-  revisionTag: string;
-  normalizedHash: string;
-  /** True only when normalizedHash matches an exact unmodified bundled Phēmē V6.1.1 hash. */
-  verifiedBuiltin: boolean;
-};
-
-export type PhemeBuiltinPreset = {
-  kind: 'pheme-builtin';
-  family: 'pheme';
-  edition: 'v6.1.1';
-  dialect: CreativeMode;
-  revisionTag: string;
-  normalizedHash: string;
-  verifiedBuiltin: boolean;
-  program: RisuPrompt;
-};
 
 export type NativeSemanticPreset = {
   kind: 'native-semantic';
@@ -86,50 +76,14 @@ export type LegacyRisuPreset = {
   program: RisuPrompt;
 };
 
-export type CreativePreset = PhemeBuiltinPreset | NativeSemanticPreset | LegacyRisuPreset;
+export type CreativePreset = NativeSemanticPreset | LegacyRisuPreset;
 
-export const VERIFIED_PHEME_V611_HASHES: ReadonlyMap<
-  string,
-  { family: 'pheme'; edition: 'v6.1.1'; dialect: CreativeMode; revisionTag: string }
-> = new Map([
-  [
-    'a415ab3f893938e4f27420ab04fba25eeb3469fb5b51d3aa810dcf676cfced3a',
-    { family: 'pheme', edition: 'v6.1.1', dialect: 'roleplay', revisionTag: 'v6.1.1-5dcf87f7' },
-  ],
-  [
-    'f459f6cde8255d08c3d8297252e69e320b1020b9c505a58351dc33551d5c59fe',
-    { family: 'pheme', edition: 'v6.1.1', dialect: 'novel', revisionTag: 'v6.1.1-5dcf87f7' },
-  ],
-  [
-    '43b04fa90955c83b3d909d335f8e3beafcd45495716c442711e4fa145aca3fc2',
-    { family: 'pheme', edition: 'v6.1.1', dialect: 'roleplay', revisionTag: 'v6.1.1-fe14a0d1' },
-  ],
-  [
-    '3434c26600a6fd948226b6101fbe3ed5f7a821b92dc09c31ec56d521a2b04458',
-    { family: 'pheme', edition: 'v6.1.1', dialect: 'novel', revisionTag: 'v6.1.1-fe14a0d1' },
-  ],
-]);
-
-export type LegacyRisuFallbackReason =
-  | 'explicit-compiler-override'
-  | 'unverified-preset-program'
-  | 'native-preset-cbs-pending'
-  | 'native-lua-trigger-present'
-  | 'native-edit-request-trigger-present'
-  | 'native-positioned-lore-present'
-  | 'current-input-omitted-by-native-script';
+export type LegacyRisuFallbackReason = 'explicit-compiler-override' | 'unverified-preset-program';
 
 export type WritingEngineDecision =
   | {
       engine: 'semantic-ir';
       compilerVersion: typeof SEMANTIC_PROMPT_IR_VERSION;
-      adapter: PhemeAdapterMatch;
-      nativeProgram?: undefined;
-    }
-  | {
-      engine: 'semantic-ir';
-      compilerVersion: typeof SEMANTIC_PROMPT_IR_VERSION;
-      adapter?: undefined;
       nativeProgram: NativeCreativeProgramV1;
     }
   | {
@@ -149,44 +103,10 @@ export function canonicalJson(value: unknown): string {
   return `{${entries.join(',')}}`;
 }
 
-export function computeNormalizedRisuPresetHash(program: RisuPrompt): string {
-  const validated = validateEditableRisuPrompt(structuredClone(program));
-  const normalized = nativeRisuPresetSource(validated.nativeRisuPreset.preset);
-  const { name: _displayOnlyName, ...presetWithoutName } = normalized.preset;
-  return sha256Hex(canonicalJson({ version: normalized.version, preset: presetWithoutName }));
-}
-
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
-}
-
-export function resolvePhemeAdapter(authored: MainWritingProgram): PhemeAdapterMatch | undefined {
-  if (isNativeCreativeProgram(authored)) return undefined;
-  let normalizedHash: string;
-  try {
-    normalizedHash = computeNormalizedRisuPresetHash(authored);
-  } catch {
-    return undefined;
-  }
-
-  const skeleton = matchPhemeStructuralSkeleton(authored);
-  if (!skeleton) return undefined;
-
-  const verified = VERIFIED_PHEME_V611_HASHES.get(normalizedHash);
-  if (verified) {
-    return { ...verified, normalizedHash, verifiedBuiltin: true };
-  }
-
-  return {
-    family: 'pheme',
-    edition: 'v6.1.1',
-    dialect: skeleton.dialect,
-    revisionTag: 'v6.1.1-custom',
-    normalizedHash,
-    verifiedBuiltin: false,
-  };
 }
 
 export function classifyCreativePreset(authored: MainWritingProgram): CreativePreset {
@@ -200,13 +120,8 @@ export function classifyCreativePreset(authored: MainWritingProgram): CreativePr
       program: validated,
     };
   }
-  const adapter = resolvePhemeAdapter(authored);
-  if (adapter) {
-    return {
-      kind: 'pheme-builtin',
-      ...adapter,
-      program: authored,
-    };
+  if (isNativeTranslationProgram(authored)) {
+    throw new RisuPromptError('PROMPT_UNSUPPORTED_SEMANTIC_PROGRAM');
   }
   return {
     kind: 'legacy-risu',
@@ -258,13 +173,16 @@ export function hasNativeEditRequestHook(snapshot: RunSnapshot): boolean {
 }
 
 export function resolveWritingEngine(
-  snapshot: RunSnapshot,
+  _snapshot: RunSnapshot,
   authored: MainWritingProgram,
-  packages: readonly ResolvedPackage[],
-  input: Pick<MainInput, 'pinnedSources'>,
+  _packages: readonly ResolvedPackage[],
+  _input: Pick<MainInput, 'pinnedSources'>,
   options: { compilerVersion?: PromptCompilerVersion } = {}
 ): WritingEngineDecision {
   if (isNativeCreativeProgram(authored)) {
+    if (options.compilerVersion === PROMPT_COMPILER_VERSION) {
+      throw new RisuPromptError('NATIVE_CREATIVE_PROGRAM_REQUIRES_SEMANTIC_IR');
+    }
     const validated = validateNativeCreativeProgram(authored);
     return {
       engine: 'semantic-ir',
@@ -277,50 +195,9 @@ export function resolveWritingEngine(
     return legacy('explicit-compiler-override');
   }
 
-  const adapter = resolvePhemeAdapter(authored);
-  if (!adapter) {
-    if (options.compilerVersion === SEMANTIC_PROMPT_IR_VERSION) {
-      throw new RisuPromptError('PROMPT_UNSUPPORTED_SEMANTIC_PROGRAM');
-    }
-    return legacy('unverified-preset-program');
+  if (options.compilerVersion === SEMANTIC_PROMPT_IR_VERSION) {
+    throw new RisuPromptError('PROMPT_UNSUPPORTED_SEMANTIC_PROGRAM');
   }
 
-  if (!snapshot.nativeRisuPresetProgram) {
-    return legacy('native-preset-cbs-pending');
-  }
-
-  if (snapshot.nativeRisuExecution?.requestPresent === false) {
-    return legacy('current-input-omitted-by-native-script');
-  }
-
-  const triggers = attachedNativeTriggers(snapshot);
-  for (const trigger of triggers) {
-    const effects = Array.isArray(trigger.effect) ? trigger.effect : [];
-    if (effects.some((effect) => asRecord(effect).type === 'triggerlua')) {
-      return legacy('native-lua-trigger-present');
-    }
-  }
-  if (triggers.some((trigger) => trigger.type === 'editRequest' || trigger.type === 'request')) {
-    return legacy('native-edit-request-trigger-present');
-  }
-
-  const hasPositionedLore =
-    (input.pinnedSources ?? []).some((entry) =>
-      Boolean(entry.nativeRisuPosition && entry.text.trim())
-    ) ||
-    packages.some((pkg) =>
-      pkg.selectedLore.some((entry) => Boolean(entry.nativeRisuPosition && entry.text.trim()))
-    ) ||
-    (snapshot.loreContext?.entries ?? []).some((entry) =>
-      Boolean(entry.nativeRisuPosition && entry.text.trim())
-    );
-  if (hasPositionedLore) {
-    return legacy('native-positioned-lore-present');
-  }
-
-  return {
-    engine: 'semantic-ir',
-    compilerVersion: SEMANTIC_PROMPT_IR_VERSION,
-    adapter,
-  };
+  return legacy('unverified-preset-program');
 }

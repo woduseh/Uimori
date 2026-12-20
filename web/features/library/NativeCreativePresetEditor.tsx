@@ -79,6 +79,18 @@ export function NativeCreativePresetEditor({
                 onChange={(event) => setConstitution('creativePrinciplesMd', event.target.value)}
               />
             </label>
+            {program.constitution.modeContractMd !== undefined && (
+              <label>
+                <span>{'모드 계약 (특수 작업 지침)'}</span>
+                <textarea
+                  className="native-preset-textarea"
+                  rows={6}
+                  placeholder="OOC나 작업 보조 등 일반 서사 집필 계약을 대체할 특수 모드 지침이에요."
+                  value={program.constitution.modeContractMd}
+                  onChange={(event) => setConstitution('modeContractMd', event.target.value)}
+                />
+              </label>
+            )}
           </div>
           <p className="entity-helper-text">
             {

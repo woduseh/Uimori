@@ -8,7 +8,7 @@ import { libraryOperations } from '#contracts/operations';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import type { CastSelection } from '../core/cast-selection.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
-import { resolvePhemeAdapter } from '../core/creative-preset.js';
+import { isNativeCreativeProgram } from '../core/creative-preset.js';
 import {
   compileSceneVisualState,
   NATIVE_VISUAL_PALETTE_MAX_CHARS,
@@ -54,14 +54,10 @@ import { readStoredRunSnapshot } from '../server/execution/run-projections.js';
 import { putImageBlob } from '../server/illustration/package-images.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import { createEntity, createEpistemic } from '../server/library/narrative-graph-store.js';
-import {
-  compileNativePresetToSemanticIr,
-  extractNativePhemeProgram,
-} from '../server/library/native-pheme-preset.js';
+import { compileNativePresetToSemanticIr } from '../server/library/native-pheme-preset.js';
 import { compileNativeWorkToSemanticIr } from '../server/library/native-work-compiler.js';
 import { buildPackagePresentation } from '../server/library/package-presentation.js';
 import { createPackageStart } from '../server/library/package-start.js';
-import { compilePhemeToSemanticIr } from '../server/library/pheme-semantic-adapter.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { resolveNarrativeContext } from '../server/story/narrative-context.js';
 import { createTestStore } from './fixtures/story.js';
@@ -1103,8 +1099,10 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
     }
 
     const phemeTemplate = builtinPromptTemplate('pheme-novel')!;
-    const phemeAdapter = resolvePhemeAdapter(phemeTemplate.program)!;
-    const nativePhemeProgram = extractNativePhemeProgram(phemeTemplate.program);
+    if (!isNativeCreativeProgram(phemeTemplate.program)) {
+      throw new Error('Expected canonical Native Creative Preset');
+    }
+    const nativePhemeProgram = phemeTemplate.program;
 
     const compilers = [
       {
@@ -1112,17 +1110,6 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
         compile: (snapshot: RunSnapshot) =>
           compileNativeWorkToSemanticIr({
             snapshot,
-            packages: [],
-            input: buildMainInput(snapshot, [], [], { excludeIndexedEntityCatalog: true }),
-          }),
-      },
-      {
-        name: 'pheme-risup',
-        compile: (snapshot: RunSnapshot) =>
-          compilePhemeToSemanticIr({
-            snapshot,
-            adapter: phemeAdapter,
-            evaluatedProgram: phemeTemplate.program,
             packages: [],
             input: buildMainInput(snapshot, [], [], { excludeIndexedEntityCatalog: true }),
           }),

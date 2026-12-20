@@ -1,3 +1,4 @@
+import { assetGuidancePhiId, excludedAssetGuidanceSet } from '../../core/bot-assets.js';
 import { promptCacheIsolateDynamicLoreEnabled } from '../../core/chat-settings.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import {
@@ -88,10 +89,28 @@ export function nativePromptSlots(
   const postEverything = includeNarrativeSlots
     ? (snapshot.narrative?.turnFrameMd.trim() ?? '')
     : '';
+  const botAttachment = snapshot.profile?.packageAttachments?.find((item) => item.role === 'bot');
+  const botPkg = botAttachment
+    ? snapshot.profile?.packages?.find(
+        (item) => item.id === botAttachment.id && item.revision === botAttachment.revision
+      )
+    : undefined;
+  const excludePhi = botPkg
+    ? excludedAssetGuidanceSet(snapshot.settings).has(assetGuidancePhiId(botPkg.id))
+    : false;
+  const rawPhi =
+    !excludePhi && typeof botPkg?.nativeRisu?.card.post_history_instructions === 'string'
+      ? botPkg.nativeRisu.card.post_history_instructions.replace(/\{\{original\}\}/giu, '')
+      : '';
+  const globalNote =
+    (botAttachment
+      ? snapshot.nativeRisuExecution?.fields[nativeRisuFieldKey(botAttachment)]?.globalNote
+      : undefined) ?? rawPhi;
   const slots: Record<string, string> = {
     description,
     persona: body('persona'),
     lorebook: serializeRisuLoreSources(staticLore),
+    globalNote,
     authorNote: snapshot.profile?.authorNote ?? '',
     postEverything,
   };

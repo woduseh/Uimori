@@ -7,6 +7,7 @@ import {
   type NativeCreativeProgramV1,
   type NativePresetControl,
   type NativePresetControlSlot,
+  type NativeTranslationProgramV1,
 } from '../../../core/native-creative-program.js';
 import {
   promptControls,
@@ -103,15 +104,17 @@ function withOptionalText<T extends NativePresetControl>(
   return next as T;
 }
 
-export function NativePresetControlsEditor({
+export function NativePresetControlsEditor<
+  P extends NativeCreativeProgramV1 | NativeTranslationProgramV1,
+>({
   program,
   values,
   onChangeProgram,
   onValuesChange,
 }: {
-  program: NativeCreativeProgramV1;
+  program: P;
   values?: Record<string, PromptValue>;
-  onChangeProgram: (program: NativeCreativeProgramV1) => void;
+  onChangeProgram: (program: P) => void;
   onValuesChange?: (values: Record<string, PromptValue>) => void;
 }) {
   const controls = program.controls ?? [];
@@ -139,13 +142,13 @@ export function NativePresetControlsEditor({
   );
 
   function commitControls(nextControls: NativePresetControl[]) {
-    const nextProgram: NativeCreativeProgramV1 = { ...program };
+    const nextProgram: P = { ...program };
     if (nextControls.length > 0) nextProgram.controls = nextControls;
     else delete nextProgram.controls;
 
     if (nextProgram.defaultControlValues) {
       const nextDefs = promptControls({
-        kind: 'native-semantic',
+        kind: program.kind,
         controls: nextControls,
       });
       const validIds = new Set(nextDefs.map((c) => c.id));
@@ -207,7 +210,7 @@ export function NativePresetControlsEditor({
 
   function resetAllDefaults() {
     if (program.defaultControlValues) {
-      const nextProgram: NativeCreativeProgramV1 = { ...program };
+      const nextProgram: P = { ...program };
       delete nextProgram.defaultControlValues;
       onChangeProgram(nextProgram);
     }
@@ -226,7 +229,7 @@ export function NativePresetControlsEditor({
           nextOverrides[control.id] = current;
         }
       }
-      const nextProgram: NativeCreativeProgramV1 = { ...program };
+      const nextProgram: P = { ...program };
       if (Object.keys(nextOverrides).length > 0) nextProgram.defaultControlValues = nextOverrides;
       else delete nextProgram.defaultControlValues;
       onChangeProgram(nextProgram);

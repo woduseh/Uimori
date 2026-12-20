@@ -9,6 +9,7 @@ import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-mode
 import {
   createEmptyNativeCreativeProgram,
   isNativeCreativeProgram,
+  isNativePromptProgram,
   type NativeCreativeProgramV1,
 } from '../core/creative-preset.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
@@ -40,6 +41,7 @@ import {
   retryIllustration,
 } from '../server/illustration/illustrations.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
+import { legacyPhemeNovelTemplate } from './fixtures/legacy-pheme-risu.js';
 import {
   createEntity,
   createEpistemic,
@@ -141,8 +143,8 @@ function makeNativeWork(
 }
 
 describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
-  test('extracts verified built-in Phēmē into editable NativeCreativeProgramV1, preserves Block 22, stays on uimori-semantic-ir-1 after edit, and rejects non-Phēmē clone / .risup export', async () => {
-    const { app, store } = await makeApp();
+  test('ships canonical built-in Phēmē as NativeCreativeProgramV1, extracts legacy Phēmē losslessly, stays on uimori-semantic-ir-1 after edit, and rejects non-Phēmē extraction / .risup export', async () => {
+    const { store } = await makeApp();
     const phemeTemplate = builtinPromptTemplate('pheme-novel');
     expect(phemeTemplate).toBeTruthy();
 
@@ -153,22 +155,18 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
       values: phemeTemplate!.values,
     }) as PromptPreset;
 
-    // Summary marks built-in Phēmē accurately without scanning full body in UI.
     const summaries = store.product.promptMetadata();
     const phemeSummary = summaries.find((item) => item.id === phemePreset.id);
-    expect(phemeSummary?.phemeBuiltin).toBe(true);
-    expect(phemeSummary?.programKind).toBe('risu');
+    expect(phemeSummary?.programKind).toBe('native-semantic');
+    expect(phemeSummary?.semanticCompatible).toBe(true);
 
-    // 1-click clone into editable NativeCreativeProgramV1 via HTTP endpoint.
-    const cloneRes = await app.inject({
-      method: 'POST',
-      url: `/api/prompt-presets/${phemePreset.id}/clone-native`,
-      payload: {},
-    });
-    expect(cloneRes.statusCode).toBe(200);
-    const cloned = cloneRes.json() as PromptPreset;
-    expect(isNativeCreativeProgram(cloned.program)).toBe(true);
-    const nativeProgram = cloned.program as NativeCreativeProgramV1;
+    expect(isNativeCreativeProgram(phemePreset.program)).toBe(true);
+    const legacyExtracted = extractNativePhemeProgram(
+      legacyPhemeNovelTemplate().program,
+      legacyPhemeNovelTemplate().values
+    );
+    expect(legacyExtracted.origin?.family).toBe('pheme');
+    const nativeProgram = phemePreset.program as NativeCreativeProgramV1;
     expect(nativeProgram.origin?.family).toBe('pheme');
     expect(nativeProgram.origin?.edition).toBe('v6.1.1');
     expect(nativeProgram.defaultPolicy.mode).toBe('novel');
@@ -193,18 +191,17 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
     editedProgram.constitution.proseCraftMd = `${editedProgram.constitution.proseCraftMd ?? ''}\n문장 리듬을 한 호흡 더 차분하게 유지한다.`;
     const savedEdited = store.product.promptPreset(
       {
-        expectedRevision: cloned.revision,
-        title: `${cloned.title} 편집`,
+        expectedRevision: phemePreset.revision,
+        title: `${phemePreset.title} 편집`,
         role: 'main',
         program: editedProgram,
         values: {},
       },
-      cloned.id
+      phemePreset.id
     ) as PromptPreset;
     expect(isNativeCreativeProgram(savedEdited.program)).toBe(true);
     const editedSummary = store.product.promptMetadata().find((item) => item.id === savedEdited.id);
     expect(editedSummary?.programKind).toBe('native-semantic');
-    expect(editedSummary?.phemeBuiltin).toBeUndefined();
 
     // Apply edited native preset as workspace main prompt and verify Semantic IR compilation.
     const ws = promptWorkspace(store);
@@ -243,26 +240,17 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
     );
     expect(JSON.stringify(built.request.prompt)).toContain('It is yours now, Phēmē.');
 
-    // Non-Phēmē RISUP preset cannot be cloned via clone-native; original Phēmē RISUP remains intact.
+    // Non-Phēmē RISUP preset exports as .risup cleanly, while Native Creative Preset rejects .risup honestly.
     const plainRisu = store.product.promptPreset({
       title: '일반 리수 프리셋',
       role: 'main',
       program: createDefaultRisuPrompt('Plain instructions'),
       values: {},
     }) as PromptPreset;
-    const rejectClone = await app.inject({
-      method: 'POST',
-      url: `/api/prompt-presets/${plainRisu.id}/clone-native`,
-      payload: {},
-    });
-    expect(rejectClone.statusCode).toBe(400);
-    expect(rejectClone.json().code).toBe('NATIVE_PHEME_SOURCE_UNVERIFIED');
-
-    // Legacy Phēmē RISUP still exports cleanly while Native Creative Preset rejects .risup honestly.
-    expect(() => exportRisuPrompt(phemePreset)).not.toThrow();
+    expect(() => exportRisuPrompt(plainRisu)).not.toThrow();
     expect(() => exportRisuPrompt(savedEdited)).toThrow(/NATIVE_PRESET_RISUP_UNSUPPORTED/);
     const plainProgram = plainRisu.program;
-    if (isNativeCreativeProgram(plainProgram)) throw new Error('expected risu program');
+    if (isNativePromptProgram(plainProgram)) throw new Error('expected risu program');
     expect(() => extractNativePhemeProgram(plainProgram, {})).toThrow();
   });
 

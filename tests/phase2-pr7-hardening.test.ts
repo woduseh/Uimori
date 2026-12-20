@@ -10,7 +10,8 @@ import { selectActiveCast } from '../core/cast-selection.js';
 import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
 import { buildCodexNativeRequest, buildCodexTurn } from '../core/codex-protocol.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
-import { defaultCreativePolicy } from '../core/creative-policy.js';
+import { defaultCreativePolicy, type CreativePolicy } from '../core/creative-policy.js';
+import type { NativeCreativeProgramV1 } from '../core/creative-preset.js';
 import { renderCanonEntityIndex, renderNarrativeTurnFrame } from '../core/entity-projection.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import {
@@ -144,13 +145,21 @@ function installPhemePreset(
   store: Store,
   chatId: string,
   templateId: 'pheme' | 'pheme-novel' = 'pheme-novel',
-  controlOverrides: Record<string, string | number | boolean> = {}
+  controlOverrides: Record<string, string | number | boolean> = {},
+  perspectiveOverride?: Partial<CreativePolicy['perspective']>
 ) {
   const tpl = builtinPromptTemplate(templateId)!;
+  const program = structuredClone(tpl.program) as NativeCreativeProgramV1;
+  if (perspectiveOverride) {
+    program.defaultPolicy.perspective = {
+      ...program.defaultPolicy.perspective,
+      ...perspectiveOverride,
+    };
+  }
   const saved = store.product.promptPreset({
     title: tpl.title,
     role: 'main',
-    program: structuredClone(tpl.program),
+    program,
     values: { ...tpl.values, ...controlOverrides },
   });
   applyWorkspacePromptPreset(store, {
@@ -269,8 +278,14 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     upsertEpistemicHolder(store, bot.id, secret.id, bruno.id, { state: 'unaware' });
 
     const chat = store.createChat('하이브리드 전지적 시점 테스트', { botId: bot.id });
-    // pheme_viewpoint='6' => omniscient
-    installPhemePreset(store, chat.id, 'pheme-novel', { pheme_viewpoint: '6' });
+    // Omniscient Phēmē Novel preset baseline
+    installPhemePreset(
+      store,
+      chat.id,
+      'pheme-novel',
+      {},
+      { person: 'third', distance: 'omniscient', unreliableNarrator: false }
+    );
 
     // Before focal switch: GET /narrative-frame reports inheritedPerspective & effectivePerspective as omniscient
     const initialRes = await app.inject({
@@ -723,7 +738,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       payload: {
         role: 'main',
         request: '항구의 밤을 묘사한다.',
-        values: { ...rpPreset.values, pheme_viewpoint: '4' },
+        values: { ...rpPreset.values, pacing: 'event_advance' },
       },
     });
     expect(res.statusCode).toBe(200);
@@ -1039,14 +1054,11 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     expect(turnFrame.turnFrameMd).toContain('브루노');
     expect(turnFrame.turnFrameMd).toContain('털어놓거나 밝힐 수 있음');
 
-    // (c) Preview reports responseUnitNormalized when Phēmē aligns novel+exchange -> manuscript
+    // (c) Canonical editable Native Phēmē honors novel+exchange directly without responseUnitNormalized coercion
     const chat = store.createChat('응답 단위 정규화 테스트', { botId: work.id });
     installPhemePreset(store, chat.id, 'pheme-novel');
     const preview = await previewNextRequest(store, chat.id, '장면을 이어간다.');
-    expect(preview.narrative?.responseUnitNormalized).toEqual({
-      requested: 'exchange',
-      effective: 'manuscript',
-    });
+    expect(preview.narrative?.responseUnitNormalized).toBeUndefined();
   });
 
   test('Sia P1-5 & Nia P1-2: Scene deletion prunes sceneOverrides; deleteEntity & deleteEpistemic prune chat_turn_frame; backup preserves stale vs fresh sourceHash & visibleText blobs', async () => {

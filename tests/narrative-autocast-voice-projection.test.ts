@@ -10,8 +10,8 @@ import {
   NATIVE_WORK_FORMAT,
   type NativeWorkContent,
 } from '../core/content-model.js';
-import { defaultCreativePolicy } from '../core/creative-policy.js';
-import { resolvePhemeAdapter } from '../core/creative-preset.js';
+import { defaultCreativePolicy, type CreativePolicy } from '../core/creative-policy.js';
+import { isNativeCreativeProgram, type NativeCreativeProgramV1 } from '../core/creative-preset.js';
 import {
   projectVisibleEntityResources,
   renderCanonEntityIndex,
@@ -49,7 +49,7 @@ import {
   readNarrativeGraph,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
-import { compilePhemeToSemanticIr } from '../server/library/pheme-semantic-adapter.js';
+import { compileNativePresetToSemanticIr } from '../server/library/native-pheme-preset.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { nativeRisuPresetPending } from '../server/risu/risu-native-preset.js';
@@ -97,7 +97,8 @@ function configureWriter(
   store: Store,
   chatId: string,
   presetMode: 'default' | 'pheme-rp' | 'pheme-novel' = 'default',
-  extraValues: Record<string, string> = {}
+  extraValues: Record<string, string | number | boolean> = {},
+  perspectiveOverride?: Partial<CreativePolicy['perspective']>
 ) {
   const connection = store.product.connection({
     title: `Vertex-${presetMode}-${Math.random().toString(36).slice(2, 6)}`,
@@ -116,10 +117,17 @@ function configureWriter(
   }) as ModelPreset;
   if (presetMode === 'pheme-rp' || presetMode === 'pheme-novel') {
     const pheme = builtinPromptTemplate(presetMode === 'pheme-novel' ? 'pheme-novel' : 'pheme')!;
+    const program = structuredClone(pheme.program) as NativeCreativeProgramV1;
+    if (perspectiveOverride) {
+      program.defaultPolicy.perspective = {
+        ...program.defaultPolicy.perspective,
+        ...perspectiveOverride,
+      };
+    }
     const preset = store.product.promptPreset({
       title: pheme.title,
       role: 'main',
-      program: pheme.program,
+      program,
       values: {
         ...pheme.values,
         ...extraValues,
@@ -1254,12 +1262,15 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       },
     });
 
-    // 1. Phēmē V6.1.1 preset with conflicting toggles (pheme_viewpoint='1', pheme_focus_character='다른인물'):
-    //    focalEntityId authoritatively wins during single CBS evaluation!
-    configureWriter(store, hybridChat.id, 'pheme-novel', {
-      pheme_viewpoint: '1',
-      pheme_focus_character: '다른인물',
-    });
+    // 1. Canonical Native Phēmē preset with conflicting defaultPolicy.perspective (first-person focused on '다른인물'):
+    //    focalEntityId authoritatively wins during Semantic IR compilation!
+    configureWriter(
+      store,
+      hybridChat.id,
+      'pheme-novel',
+      {},
+      { person: 'first', distance: 'limited', focalCharacterName: '다른인물' }
+    );
     const cur = store.chat(hybridChat.id);
     const curProfile = store.product.snapshot(hybridChat.id, 'inspect', cur.headRevision);
     let phemeSnap = freezeReservationSnapshot(
@@ -1295,10 +1306,12 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     expect(preview.narrative?.hybridStrictUnverified).toBe(true);
     expect(preview.narrative?.povLabel).toContain('유진');
 
-    // 3. Verifier #4b [P1]: Direct non-CBS compilePhemeToSemanticIr with BOTH authoritative POV
+    // 3. Verifier #4b [P1]: Direct non-CBS compileNativePresetToSemanticIr with BOTH authoritative POV
     //    AND form='epistolary' emits BOTH Selected POV and Epistolary supplements!
     const phemeNovel = builtinPromptTemplate('pheme-novel')!;
-    const adapter = resolvePhemeAdapter(phemeNovel.program)!;
+    if (!isNativeCreativeProgram(phemeNovel.program)) {
+      throw new Error('Expected canonical Native Creative Preset');
+    }
     const epistolaryPolicy = {
       ...defaultCreativePolicy('novel'),
       form: 'epistolary' as const,
@@ -1310,7 +1323,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
         unreliableNarrator: false,
       },
     };
-    const directCompiled = compilePhemeToSemanticIr({
+    const directCompiled = compileNativePresetToSemanticIr({
       snapshot: {
         chatId: hybridChat.id,
         parentRevision: null,
@@ -1345,8 +1358,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
           hasAuthoritativePerspective: true,
         },
       },
-      adapter,
-      evaluatedProgram: phemeNovel.program,
+      program: phemeNovel.program,
       packages: [],
       input: {
         history: [],
@@ -1842,8 +1854,14 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     }) as NativeWorkContent;
     const chat = store.createChat('자동 시점 채팅', { botId: workAuto.id });
 
-    // Configure Phēmē Novel preset with conflicting pheme_viewpoint='6' (omniscient)
-    configureWriter(store, chat.id, 'pheme-novel', { pheme_viewpoint: '6' });
+    // Configure Phēmē Novel preset with conflicting omniscient defaultPolicy.perspective
+    configureWriter(
+      store,
+      chat.id,
+      'pheme-novel',
+      {},
+      { person: 'third', distance: 'omniscient', unreliableNarrator: false }
+    );
 
     // Also set conflicting responseUnit='exchange' in novel mode!
     store.narrativeLedger.updateFrame(chat.id, {
@@ -1870,11 +1888,11 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       },
       { purpose: 'preview-main', executionClock: FIXED_CLOCK }
     );
-    // #10: effective perspective is auto (limited), so CBS pheme_viewpoint MUST be '0' (NOT '6'!)
+    // #10: NativeWork's own perspective (auto) overrides preset's omniscient defaultPolicy.perspective
     expect(snap.narrative!.effectivePolicy.perspective.distance).toBe('auto');
-    expect(resolveEffectiveMainPreset(snap)?.values.pheme_viewpoint).toBe('0');
-    // #11: Verified Phēmē Novel normalizes responseUnit to 'manuscript' matching <mode_contract>
-    expect(snap.narrative!.effectivePolicy.authorship.responseUnit).toBe('manuscript');
+    expect(isNativeCreativeProgram(resolveEffectiveMainPreset(snap)!.program)).toBe(true);
+    // #11: Canonical editable NativeCreativeProgramV1 honors creativeOverrides.authorship.responseUnit directly
+    expect(snap.narrative!.effectivePolicy.authorship.responseUnit).toBe('exchange');
 
     if (nativeRisuPending(snap) || nativeRisuPresetPending(snap)) {
       snap = await prepareNativeRisuRun(snap, { preview: true });

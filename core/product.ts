@@ -283,8 +283,7 @@ export type Attempt = {
   response: unknown;
 };
 export type PromptPresetSummary = Pick<PromptPreset, 'id' | 'revision' | 'title' | 'role'> & {
-  programKind?: 'risu' | 'native-semantic';
-  phemeBuiltin?: boolean;
+  programKind?: 'risu' | 'native-semantic' | 'native-translation-v1';
   semanticCompatible?: boolean;
 };
 export type Library = {

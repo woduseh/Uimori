@@ -4,7 +4,9 @@ import {
   applyVisibleHistory,
   projectVisibleLogicalHistory,
 } from '../../core/narrative-visibility.js';
+import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import type { AuxiliarySource } from '../../core/source-blocks.js';
+import { resolveTemplateVariableContext } from '../../core/template-variables.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { ChatOptionsStore } from '../chat/chat-options.js';
@@ -159,8 +161,33 @@ export function buildTranslationNativeCbsContext(
       )
     : rawLogicalHistory;
   liveSnapshot.logicalHistory = logicalHistory;
-  const native = nativeRisuContext(liveSnapshot);
-  if (!native) return undefined;
+  const native =
+    nativeRisuContext(liveSnapshot) ??
+    (() => {
+      const identity = packageIdentityFromProfile(liveSnapshot.profile!);
+      return {
+        native: {
+          version: 1 as const,
+          card: {},
+          assets: [],
+          sourceHash: '',
+        },
+        variables: resolveTemplateVariableContext(liveSnapshot.profile).variables ?? {},
+        globalVariables: {},
+        messages: logicalHistory
+          .filter((entry) => entry.sourceKind !== 'authored-start')
+          .map((entry) => ({
+            id: entry.id,
+            role: entry.role === 'user' ? ('user' as const) : ('char' as const),
+            data: entry.text,
+          })),
+        charName: identity.bot.name,
+        userName: identity.user.name,
+        persona: '',
+        authorNote: liveSnapshot.profile?.authorNote ?? '',
+        now: liveSnapshot.executionClock ? Date.parse(liveSnapshot.executionClock.iso) : 0,
+      };
+    })();
   const firstMessage = isAuthoredOpening(stored);
   let messageIndex = -1;
   if (!firstMessage) {

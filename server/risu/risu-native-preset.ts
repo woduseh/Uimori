@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isNativeCreativeProgram } from '../../core/creative-preset.js';
+import { isNativePromptProgram } from '../../core/creative-preset.js';
 import {
   nativeRisuPresetFields,
   evaluatedNativeRisuPreset,
@@ -36,7 +36,7 @@ export function nativeRisuPresetPending(snapshot: RunSnapshot): boolean {
   const effective = resolveEffectiveMainPreset(snapshot);
   return (
     !!effective &&
-    !isNativeCreativeProgram(effective.program) &&
+    !isNativePromptProgram(effective.program) &&
     !!effective.program.nativeRisuPreset &&
     !snapshot.nativeRisuPresetProgram
   );
@@ -44,7 +44,7 @@ export function nativeRisuPresetPending(snapshot: RunSnapshot): boolean {
 export async function prepareNativeRisuPreset(snapshot: RunSnapshot): Promise<RunSnapshot> {
   const effective = resolveEffectiveMainPreset(snapshot);
   const program = effective?.program;
-  if (!program || isNativeCreativeProgram(program)) return snapshot;
+  if (!program || isNativePromptProgram(program)) return snapshot;
   const source = program.nativeRisuPreset;
   if (!source) return snapshot;
   if (snapshot.nativeRisuPresetProgram) {
@@ -151,7 +151,7 @@ export async function prepareNativeRisuTranslationPrompt(
   snapshot: RunSnapshot
 ): Promise<RunSnapshot> {
   const preset = snapshot.profile?.promptPresets?.translation;
-  if (!preset || isNativeCreativeProgram(preset.program)) return snapshot;
+  if (!preset || isNativePromptProgram(preset.program)) return snapshot;
   const prepared = await prepareNativeRisuPreset({
     ...snapshot,
     narrative: undefined,

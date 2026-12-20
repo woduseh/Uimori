@@ -1,12 +1,14 @@
-import { deletionEndpoints, promptEndpoints } from '#contracts';
-import { callEndpoint } from '../../lib/api.js';
+import { deletionEndpoints } from '#contracts';
 import { UiError } from '../../lib/ui-error.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
   createEmptyNativeCreativeProgram,
+  createEmptyNativeTranslationProgram,
   isNativeCreativeProgram,
+  isNativePromptProgram,
+  isNativeTranslationProgram,
   validateMainWritingProgram,
 } from '../../../core/native-creative-program.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
@@ -23,6 +25,7 @@ import { useShortcut } from '../../lib/shortcuts.js';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { NativeCreativePresetEditor } from './NativeCreativePresetEditor.js';
 import { NativeRisuPresetEditor } from './NativeRisuPresetEditor.js';
+import { NativeTranslationPresetEditor } from './NativeTranslationPresetEditor.js';
 import { useResourceAnchor } from './resource-anchor.js';
 import { RisuExportButton } from './RisuExportButton.js';
 import { UifumiOpenButton } from './UifumiOpenButton.js';
@@ -61,8 +64,7 @@ type Props = {
   headingTrailing?: ReactNode;
   initialRole?: PromptRole;
   initialPreset?: PromptPreset | null;
-  initialProgramKind?: 'risu' | 'native-semantic';
-  onOpenPreset?: (preset: PromptPreset) => void;
+  initialProgramKind?: 'risu' | 'native-semantic' | 'native-translation-v1';
   onSaved?: (
     preset: PromptPreset,
     created: boolean,
@@ -73,12 +75,15 @@ type Props = {
   onError: (error: string | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
 };
+function defaultNewProgramKind(role: PromptRole): 'native-semantic' | 'native-translation-v1' {
+  return role === 'translation' ? 'native-translation-v1' : 'native-semantic';
+}
 function createSession(
   role: PromptRole,
   preset?: PromptPreset | PromptPresetSummary | null,
-  programKind: 'risu' | 'native-semantic' = 'risu'
+  programKind: 'risu' | 'native-semantic' | 'native-translation-v1' = defaultNewProgramKind(role)
 ) {
-  const nativeNew = preset === null && role === 'main' && programKind === 'native-semantic';
+  const nativeNew = programKind !== 'risu';
   return new ResourceEditorSession({
     editorKey: preset
       ? `prompt-preset:${preset.id}`
@@ -96,7 +101,9 @@ function createSession(
                 : `${String(role) === 'main' ? '창작' : '번역'} 사용자 프롬프트`),
             role,
             program: nativeNew
-              ? createEmptyNativeCreativeProgram('novel')
+              ? role === 'translation'
+                ? createEmptyNativeTranslationProgram()
+                : createEmptyNativeCreativeProgram('novel')
               : createDefaultRisuPrompt(defaults[role], role),
             values: {},
           },
@@ -109,8 +116,7 @@ export function PromptEditor({
   headingTrailing,
   initialRole = 'main',
   initialPreset,
-  initialProgramKind = 'risu',
-  onOpenPreset,
+  initialProgramKind,
   onSaved,
   library,
   reload,
@@ -128,8 +134,10 @@ export function PromptEditor({
           role,
           createSession(
             role,
-            role === initialRole ? initialPreset : undefined,
-            role === initialRole ? initialProgramKind : 'risu'
+            role === initialRole ? initialPreset : initialPreset === null ? null : undefined,
+            role === initialRole
+              ? (initialProgramKind ?? defaultNewProgramKind(role))
+              : defaultNewProgramKind(role)
           ),
         ])
       ) as Record<PromptRole, ResourceEditorSession>
@@ -143,7 +151,17 @@ export function PromptEditor({
   const commands = useResourceEditorCommands(shared);
   const sectionId = useId();
   const sections = presetSections(model.program);
-  const isNative = isNativeCreativeProgram(model.program);
+  const isNative = isNativePromptProgram(model.program);
+  const studioStorageKey = isNativeCreativeProgram(model.program)
+    ? 'native-prompt'
+    : isNativeTranslationProgram(model.program)
+      ? 'native-translation-prompt'
+      : 'prompt';
+  const defaultSection = isNativeCreativeProgram(model.program)
+    ? 'philosophy'
+    : isNativeTranslationProgram(model.program)
+      ? 'translation-principles'
+      : 'blocks';
   const changedPaths = useMemo(
     () => (state.dirty ? changedValuePaths(state.document.baseModel, model) : []),
     [state.dirty, state.document.baseModel, model]
@@ -155,9 +173,9 @@ export function PromptEditor({
       ])
     : [];
   const [section, selectSection] = useStudioSection(
-    isNative ? 'native-prompt' : 'prompt',
+    studioStorageKey,
     sections.map((item) => item.id),
-    isNative ? 'philosophy' : 'blocks',
+    defaultSection,
     !!initialPreset
   );
   const sectionOf = presetChangeSection(sections);
@@ -178,13 +196,7 @@ export function PromptEditor({
     dirty: state.dirty,
   };
   const [placing, setPlacing] = useState(false);
-  const [cloningNative, setCloningNative] = useState(false);
-  const busy = state.saving || placing || cloningNative;
-  const canCloneNative =
-    !isNative &&
-    !!base &&
-    role === 'main' &&
-    Boolean(library.promptPresets?.find((item) => item.id === base.id)?.phemeBuiltin);
+  const busy = state.saving || placing;
   const pendingTemplate = state.local.unappliedFields.length > 0;
   const [error, setError] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -301,40 +313,6 @@ ${warnings[1]}`;
       setPlacing(false);
     }
   }
-  async function cloneToNative() {
-    if (!base || !canCloneNative || busy || draft.dirty || pendingTemplate) return;
-    setCloningNative(true);
-    setError(null);
-    setStatus(null);
-    try {
-      const created = (await callEndpoint(promptEndpoints.cloneNativePreset, {
-        id: base.id,
-      })) as PromptPreset;
-      setLocalPresets((current) => [...current.filter((item) => item.id !== created.id), created]);
-      try {
-        await onSaved?.(created, true, null);
-      } catch {
-        // Non-blocking folder placement notice.
-      }
-      try {
-        await reload?.();
-      } catch {
-        // Reload failure handled on next list refresh.
-      }
-      if (onOpenPreset) {
-        onOpenPreset(created);
-      } else {
-        const nextSession = createSession('main', created);
-        cache.current.set(nextSession.editorKey, nextSession);
-        setSelectedSessions((current) => ({ ...current, main: nextSession }));
-        setStatus('네이티브 프리셋으로 복제했어요.');
-      }
-    } catch (caught) {
-      setError(toUiMessage(caught));
-    } finally {
-      setCloningNative(false);
-    }
-  }
   const saveButton = useRef<HTMLButtonElement>(null);
   const titleField = useRef<HTMLInputElement>(null);
   const titleErrorId = useId();
@@ -395,18 +373,6 @@ ${warnings[1]}`;
                 <CopyIcon size={18} aria-hidden="true" />
                 {'사본으로 저장'}
               </button>
-              {canCloneNative && (
-                <button
-                  type="button"
-                  className="secondary"
-                  data-testid="clone-native-preset-editor-action"
-                  disabled={busy || draft.dirty || pendingTemplate}
-                  onClick={() => void cloneToNative()}
-                >
-                  <CopyIcon size={18} aria-hidden="true" />
-                  {'네이티브 프리셋으로 복제'}
-                </button>
-              )}
               {!isNative && (
                 <>
                   <UifumiOpenButton
@@ -470,7 +436,7 @@ ${warnings[1]}`;
           {'역할'}
           <select
             aria-label={'프롬프트 역할'}
-            disabled={busy || pendingTemplate || !!initialPreset || isNative}
+            disabled={busy || pendingTemplate || !!initialPreset || !!base}
             value={role}
             onChange={(event) => {
               setRole(event.target.value as PromptRole);
@@ -605,25 +571,6 @@ ${warnings[1]}`;
           notice={
             <>
               <RestoredVersionNotice commands={commands} />
-              {canCloneNative && (
-                <div className="native-preset-fork-banner">
-                  <span>
-                    {
-                      '이 프리셋은 내장 Phēmē 원본이에요. 네이티브 프리셋으로 복제하면 문구와 집필 방식을 자유롭게 편집해도 의미론적 창작 엔진이 그대로 유지돼요.'
-                    }
-                  </span>
-                  <button
-                    type="button"
-                    className="secondary"
-                    data-testid="clone-native-preset-banner-button"
-                    disabled={busy || draft.dirty || pendingTemplate}
-                    onClick={() => void cloneToNative()}
-                  >
-                    <CopyIcon size={16} aria-hidden="true" />
-                    {'네이티브 프리셋으로 복제'}
-                  </button>
-                </div>
-              )}
               <DismissibleError error={exportError} onDismiss={() => setExportError(null)} />
             </>
           }
@@ -633,6 +580,21 @@ ${warnings[1]}`;
             <fieldset className="prompt-composer-frame">
               {isNativeCreativeProgram(draft.program) ? (
                 <NativeCreativePresetEditor
+                  key={`${role}:${session.options.editorKey}`}
+                  program={draft.program}
+                  values={model.values}
+                  onValuesChange={(values) => edit({ values })}
+                  metadata={initialPreset !== undefined ? metadata : undefined}
+                  onChange={(program) =>
+                    edit((current) => ({
+                      ...current,
+                      program,
+                      values: reconcilePromptValues(program, current.values).values,
+                    }))
+                  }
+                />
+              ) : isNativeTranslationProgram(draft.program) ? (
+                <NativeTranslationPresetEditor
                   key={`${role}:${session.options.editorKey}`}
                   program={draft.program}
                   values={model.values}

@@ -1,9 +1,23 @@
 import type { AuxiliaryInput } from './auxiliary.js';
 import type { RunSnapshot } from './types.js';
-import { isNativeCreativeProgram } from './creative-preset.js';
+import {
+  isNativePromptProgram,
+  isNativeTranslationProgram,
+  validateNativeTranslationProgram,
+} from './creative-preset.js';
+import { renderNativePresetControlDirectives } from './native-preset-controls.js';
 import { createDefaultRisuPrompt } from './prompt-defaults.js';
 import { DEFAULT_TRANSLATION_PROMPT } from './prompts.js';
-import { compileRisuPrompt, type PromptCompilation } from './risu-prompt.js';
+import {
+  compileRisuPrompt,
+  PROMPT_COMPILER_VERSION,
+  promptControls,
+  resolveControlValues,
+  type LogicalMessage,
+  type PromptCacheAnchor,
+  type PromptCompilation,
+  type PromptValue,
+} from './risu-prompt.js';
 import { packageSlots } from './package-context.js';
 import { modelAuthorNotes } from './notes.js';
 import { translationSnapshot } from './translation-context.js';
@@ -111,14 +125,111 @@ export function compileTranslationPrompt(
   const currentText = additionalInfo
     ? `${task}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>\n\n<Additional_Information>\n\n${additionalInfo}\n</Additional_Information>`
     : `${task}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>`;
+  const rawValues = preset
+    ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
+      preset.values)
+    : undefined;
+  if (preset && isNativeTranslationProgram(preset.program)) {
+    const program = validateNativeTranslationProgram(preset.program);
+    const declaredControls = promptControls(program);
+    const declaredIds = new Set(declaredControls.map((control) => control.id));
+    const scopedValues: Record<string, PromptValue> = {};
+    if (rawValues) {
+      for (const [key, val] of Object.entries(rawValues)) {
+        if (declaredIds.has(key)) scopedValues[key] = val;
+      }
+    }
+    const resolvedValues = resolveControlValues(declaredControls, scopedValues);
+    const renderedControls = renderNativePresetControlDirectives(program.controls, resolvedValues);
+
+    const messages: LogicalMessage[] = [];
+    const cachePlan: PromptCacheAnchor[] = [];
+    const trace: PromptCompilation['trace'] = [];
+    const pushPromptMessage = (
+      blockId: string,
+      role: 'system' | 'user',
+      textValue: string | undefined
+    ) => {
+      const trimmed = textValue?.trim() ?? '';
+      if (!trimmed) {
+        trace.push({ blockId, included: false, messageIds: [], reason: 'empty-block' });
+        return;
+      }
+      messages.push({
+        id: blockId,
+        role,
+        content: [{ type: 'text', text: trimmed }],
+        completion: 'complete',
+        provenance: { blockId, origin: 'prompt' },
+      });
+      trace.push({ blockId, included: true, messageIds: [blockId] });
+    };
+
+    pushPromptMessage('native.translation.welcome', 'system', program.constitution.welcomeMd);
+    pushPromptMessage('native.translation.principles', 'system', program.constitution.principlesMd);
+    pushPromptMessage(
+      'native.translation.prose-craft',
+      'system',
+      program.constitution.proseCraftMd
+    );
+    pushPromptMessage('native.translation.contract', 'system', program.constitution.contractMd);
+    const controlDirectives = [
+      ...renderedControls.responseStyleBlocks,
+      ...renderedControls.readerPreferenceBlocks,
+    ]
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .join('\n\n');
+    if (controlDirectives) {
+      pushPromptMessage('native.translation.controls', 'system', controlDirectives);
+    }
+    if (messages.length === 0) {
+      pushPromptMessage('native.translation.default', 'system', DEFAULT_TRANSLATION_PROMPT);
+    }
+    cachePlan.push({
+      blockId: 'native.translation.cache',
+      afterMessageId: messages.at(-1)!.id,
+      policy: 'prefer',
+    });
+
+    pushPromptMessage('native.translation.handoff', 'user', program.direction.handoffMd);
+
+    messages.push({
+      id: 'native.translation.current',
+      role: 'user',
+      content: [{ type: 'text', text: currentText }],
+      completion: 'complete',
+      provenance: {
+        blockId: 'native.translation.current',
+        origin: 'current',
+        sourceMessageId: `translation-current:${input.sourceRevision}`,
+        ...(input.sourceRevision ? { sourceRevision: input.sourceRevision } : {}),
+        ...(input.sourceHash ? { sourceHash: input.sourceHash } : {}),
+      },
+    });
+    trace.push({
+      blockId: 'native.translation.current',
+      included: true,
+      messageIds: ['native.translation.current'],
+    });
+
+    return {
+      compilerVersion: PROMPT_COMPILER_VERSION,
+      values: resolvedValues,
+      messages,
+      cachePlan,
+      trace,
+      historyScope: 'm2-recent-or-full',
+      warnings: [],
+      usedSlots: ['source', 'context', 'notes'],
+    };
+  }
   const compilation = compileRisuPrompt(
-    preset && !isNativeCreativeProgram(preset.program)
+    preset && !isNativePromptProgram(preset.program)
       ? preset.program
       : createDefaultRisuPrompt(DEFAULT_TRANSLATION_PROMPT, 'translation'),
     {
-      values: preset
-        ? snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values
-        : undefined,
+      values: rawValues,
       slots,
       history: [
         {

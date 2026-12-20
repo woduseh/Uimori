@@ -1,8 +1,10 @@
 import { isLegacyRisuContent } from '../../../core/content-model.js';
 import {
   isNativeCreativeProgram,
+  isNativeTranslationProgram,
   type MainWritingProgram,
   type NativeCreativeProgramV1,
+  type NativeTranslationProgramV1,
 } from '../../../core/native-creative-program.js';
 import type { NativeWork } from '../../../core/native-work.js';
 import type { RisuContent } from '../../../core/risu-content.js';
@@ -81,9 +83,14 @@ export type NativePresetSection =
   | 'preferences'
   | 'controls'
   | 'policy';
-export type AnyPresetSection = PresetSection | NativePresetSection;
+export type NativeTranslationPresetSection =
+  | 'translation-principles'
+  | 'translation-craft'
+  | 'controls';
+export type AnyPresetSection = PresetSection | NativePresetSection | NativeTranslationPresetSection;
 export type PresetDocument = { program: RisuPrompt };
 export type NativePresetDocument = { program: NativeCreativeProgramV1 };
+export type NativeTranslationPresetDocument = { program: NativeTranslationProgramV1 };
 
 const CONTENT_KINDS = ['bot', 'persona', 'module'] as const;
 const groupLabels: Record<StudioGroup, string> = {
@@ -464,9 +471,10 @@ export const nativePresetSectionRegistry: readonly StudioSectionDefinition<
     defaultFor: ['prompt'],
     hasData: (doc) =>
       filled(doc.program.constitution.welcomeMd) ||
-      filled(doc.program.constitution.creativePrinciplesMd),
+      filled(doc.program.constitution.creativePrinciplesMd) ||
+      filled(doc.program.constitution.modeContractMd),
     owns: matches(
-      /^\/(title|role)$|^\/program\/(constitution\/(welcomeMd|creativePrinciplesMd)|origin)(\/|$)/u
+      /^\/(title|role)$|^\/program\/(constitution\/(welcomeMd|creativePrinciplesMd|modeContractMd)|origin)(\/|$)/u
     ),
     layout: 'canvas',
   },
@@ -517,6 +525,48 @@ export const nativePresetSectionRegistry: readonly StudioSectionDefinition<
     defaultFor: ['prompt'],
     hasData: () => true,
     owns: matches(/^\/program\/defaultPolicy(\/|$)/u),
+    layout: 'canvas',
+  },
+];
+
+export const nativeTranslationPresetSectionRegistry: readonly StudioSectionDefinition<
+  NativeTranslationPresetSection,
+  NativeTranslationPresetDocument
+>[] = [
+  {
+    id: 'translation-principles',
+    labelKey: '번역 원칙',
+    kinds: ['prompt'],
+    defaultFor: ['prompt'],
+    hasData: (doc) =>
+      filled(doc.program.constitution.welcomeMd) || filled(doc.program.constitution.principlesMd),
+    owns: matches(
+      /^\/(title|role)$|^\/program\/(constitution\/(welcomeMd|principlesMd)|origin)(\/|$)/u
+    ),
+    layout: 'canvas',
+  },
+  {
+    id: 'translation-craft',
+    labelKey: '문체와 출력 규칙',
+    kinds: ['prompt'],
+    defaultFor: ['prompt'],
+    hasData: (doc) =>
+      filled(doc.program.constitution.proseCraftMd) ||
+      filled(doc.program.constitution.contractMd) ||
+      filled(doc.program.direction.handoffMd),
+    owns: matches(
+      /^\/program\/(constitution\/(proseCraftMd|contractMd)|direction\/handoffMd)(\/|$)/u
+    ),
+    layout: 'canvas',
+  },
+  {
+    id: 'controls',
+    labelKey: '번역 옵션',
+    kinds: ['prompt'],
+    defaultFor: ['prompt'],
+    hasData: (doc) => (doc.program.controls?.length ?? 0) > 0,
+    count: (doc) => doc.program.controls?.length ?? 0,
+    owns: matches(/^\/program\/(controls|defaultControlValues)(\/|$)|^\/values(\/|$)/u),
     layout: 'canvas',
   },
 ];
@@ -667,6 +717,12 @@ export function presetSections(program: MainWritingProgram): StudioSection<AnyPr
       .filter((section) => section.available?.(doc) ?? true)
       .map((section) => resolve(section, doc));
   }
+  if (isNativeTranslationProgram(program)) {
+    const doc = { program };
+    return nativeTranslationPresetSectionRegistry
+      .filter((section) => section.available?.(doc) ?? true)
+      .map((section) => resolve(section, doc));
+  }
   const doc = { program };
   return presetSectionRegistry
     .filter((section) => section.available?.(doc) ?? true)
@@ -716,8 +772,12 @@ const contentFallback = (path: string): ContentSection =>
 const nativeWorkFallback = (): NativeWorkSection => 'basic';
 const presetFallback = (): PresetSection => 'options';
 const nativePresetFallback = (): NativePresetSection => 'philosophy';
+const nativeTranslationPresetFallback = (): NativeTranslationPresetSection =>
+  'translation-principles';
 const isNativePresetShown = (shown: readonly StudioSection<AnyPresetSection>[]) =>
   shown.some((section) => section.id === 'philosophy');
+const isNativeTranslationPresetShown = (shown: readonly StudioSection<AnyPresetSection>[]) =>
+  shown.some((section) => section.id === 'translation-principles');
 
 export const contentChanges = (
   shown: readonly StudioSection<ContentSection>[],
@@ -742,13 +802,21 @@ export const presetChanges = (
         paths,
         drafts
       )
-    : changedSections(
-        presetSectionRegistry,
-        presetFallback,
-        shown as readonly StudioSection<PresetSection>[],
-        paths,
-        drafts
-      );
+    : isNativeTranslationPresetShown(shown)
+      ? changedSections(
+          nativeTranslationPresetSectionRegistry,
+          nativeTranslationPresetFallback,
+          shown as readonly StudioSection<NativeTranslationPresetSection>[],
+          paths,
+          drafts
+        )
+      : changedSections(
+          presetSectionRegistry,
+          presetFallback,
+          shown as readonly StudioSection<PresetSection>[],
+          paths,
+          drafts
+        );
 export function authoredContentModel(model: ResourceModel): ResourceModel {
   const content = model as ContentEditModel;
   if (!isLegacyRisuContent(content)) return content;
@@ -775,11 +843,17 @@ export const presetChangeSection = (
         nativePresetFallback,
         shown as readonly StudioSection<NativePresetSection>[]
       ).sectionOf
-    : sectionPlacer(
-        presetSectionRegistry,
-        presetFallback,
-        shown as readonly StudioSection<PresetSection>[]
-      ).sectionOf;
+    : isNativeTranslationPresetShown(shown)
+      ? sectionPlacer(
+          nativeTranslationPresetSectionRegistry,
+          nativeTranslationPresetFallback,
+          shown as readonly StudioSection<NativeTranslationPresetSection>[]
+        ).sectionOf
+      : sectionPlacer(
+          presetSectionRegistry,
+          presetFallback,
+          shown as readonly StudioSection<PresetSection>[]
+        ).sectionOf;
 
 export function promptBlockTypeLabels(): Record<string, string> {
   return {

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
+import { translationInput } from '../core/auxiliary.js';
 import { assetGuidanceLoreId, assetGuidancePhiId } from '../core/bot-assets.js';
 import {
   buildCodexDescriptor,
@@ -25,13 +26,15 @@ import {
 } from '../core/creative-policy.js';
 import {
   classifyCreativePreset,
-  computeNormalizedRisuPresetHash,
-  PHEME_V611_BLOCK_IDS,
-  resolvePhemeAdapter,
+  isNativeCreativeProgram,
+  isNativeTranslationProgram,
+  type MainWritingProgram,
+  type NativeCreativeProgramV1,
+  type NativeTranslationProgramV1,
   resolveWritingEngine,
-  VERIFIED_PHEME_V611_HASHES,
 } from '../core/creative-preset.js';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
+import { encodeSelectCustomPromptValue } from '../core/native-preset-controls.js';
 import { AUTHOR_NOTE_GUIDANCE, type AuthorNote } from '../core/notes.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import { compiledPackages } from '../core/package-context.js';
@@ -41,22 +44,18 @@ import { buildMainInput, resolveWriterImagePlacement } from '../core/provider.js
 import { NATIVE_HOST_CONTEXT_ID } from '../core/provider-messages.js';
 import { isSemanticProviderPrompt, semanticLayoutOfPrompt } from '../core/provider-prompt.js';
 import type { RisuContent } from '../core/risu-content.js';
-import {
-  PROMPT_COMPILER_VERSION,
-  RisuPromptError,
-  validateEditableRisuPrompt,
-  type PromptValue,
-  type RisuPrompt,
-} from '../core/risu-prompt.js';
+import { PROMPT_COMPILER_VERSION, RisuPromptError, type PromptValue } from '../core/risu-prompt.js';
 import {
   SEMANTIC_DYNAMIC_HOST_CONTEXT_ID,
   SEMANTIC_PROMPT_IR_VERSION,
   SEMANTIC_STATIC_HOST_CONTEXT_ID,
 } from '../core/semantic-prompt-ir.js';
+import { compileTranslationPrompt } from '../core/translation-prompt.js';
 import type { ProviderRequest } from '../core/transport.js';
 import type { RunSnapshot, ToolEvent } from '../core/types.js';
 import { ValidationError } from '../core/validation-error.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
+import { ChatOptionsStore } from '../server/chat/chat-options.js';
 import {
   buildMainProviderRequest,
   measureProviderRequest,
@@ -66,9 +65,20 @@ import { inspectNextRequest, previewNextRequest } from '../server/execution/requ
 import { requestReceipt } from '../server/execution/request-receipt.js';
 import { applyHelperSettingsUpdate } from '../server/helper/helper-settings-tools.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
-import { compilePhemeToSemanticIr } from '../server/library/pheme-semantic-adapter.js';
+import { migrateLegacyNativePresets } from '../server/library/legacy-preset-migration.js';
+import { extractNativeHermeneiaProgram } from '../server/library/native-pheme-preset.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
-import { modelWorkspace, promptWorkspace } from '../server/library/prompt-workspace.js';
+import {
+  applyWorkspacePromptPreset,
+  modelWorkspace,
+  promptWorkspace,
+} from '../server/library/prompt-workspace.js';
+import {
+  legacyHermeneiaTemplate,
+  legacyPhemeNovelTemplate,
+  legacyPhemeOocTemplate,
+  legacyPhemeRpTemplate,
+} from './fixtures/legacy-pheme-risu.js';
 import { prepareNativeRisuRequest } from '../server/risu/risu-native-request.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { Store } from '../server/store.js';
@@ -212,7 +222,7 @@ function makePersonaPackage(
 function buildTestSnapshot(
   options: {
     dialect?: 'pheme' | 'pheme-novel';
-    program?: RisuPrompt;
+    program?: MainWritingProgram;
     presetValues?: Record<string, PromptValue>;
     controlOverrides?: Record<string, PromptValue>;
     bot?: RisuContent;
@@ -305,144 +315,130 @@ function messageText(msg: { content: readonly { type: string; text?: string }[] 
     .join('\n');
 }
 
-describe('Suite 1: Hash Verification & Drift Guard', () => {
-  test('verifies bundled Phēmē RP & Novel hashes, historical fe14a0d1 hashes, benign renames, and rejects tampering', () => {
+describe('Suite 1: Canonical Native Phēmē & Hermēneía Builtins + CBS-Free Translation', () => {
+  test('ships Phēmē RP/Novel as NativeCreativeProgramV1 and Hermēneía v1.3.0 as NativeTranslationProgramV1 with direct CBS-free compilation', () => {
     const rp = builtinPromptTemplate('pheme')!;
     const novel = builtinPromptTemplate('pheme-novel')!;
+    const hermeneia = builtinPromptTemplate('hermeneia')!;
 
-    // (a) Bundled templates match VERIFIED_PHEME_V611_HASHES and resolve to v6.1.1
-    const rpHash = computeNormalizedRisuPresetHash(rp.program);
-    const novelHash = computeNormalizedRisuPresetHash(novel.program);
-    expect(VERIFIED_PHEME_V611_HASHES.has(rpHash)).toBe(true);
-    expect(VERIFIED_PHEME_V611_HASHES.has(novelHash)).toBe(true);
+    expect(isNativeCreativeProgram(rp.program)).toBe(true);
+    expect(isNativeCreativeProgram(novel.program)).toBe(true);
+    expect(isNativeTranslationProgram(hermeneia.program)).toBe(true);
 
-    expect(resolvePhemeAdapter(rp.program)).toEqual({
-      family: 'pheme',
-      edition: 'v6.1.1',
-      dialect: 'roleplay',
-      revisionTag: 'v6.1.1-5dcf87f7',
-      normalizedHash: rpHash,
-      verifiedBuiltin: true,
-    });
-    expect(resolvePhemeAdapter(novel.program)).toEqual({
-      family: 'pheme',
-      edition: 'v6.1.1',
-      dialect: 'novel',
-      revisionTag: 'v6.1.1-5dcf87f7',
-      normalizedHash: novelHash,
-      verifiedBuiltin: true,
-    });
+    expect(classifyCreativePreset(rp.program).kind).toBe('native-semantic');
+    expect(classifyCreativePreset(novel.program).kind).toBe('native-semantic');
 
-    // (b) Historical fe14a0d1 hashes remain registered in allowlist
-    expect(
-      VERIFIED_PHEME_V611_HASHES.get(
-        '43b04fa90955c83b3d909d335f8e3beafcd45495716c442711e4fa145aca3fc2'
-      )
-    ).toEqual({
-      family: 'pheme',
-      edition: 'v6.1.1',
-      dialect: 'roleplay',
-      revisionTag: 'v6.1.1-fe14a0d1',
+    const rpNative = rp.program as NativeCreativeProgramV1;
+    const novelNative = novel.program as NativeCreativeProgramV1;
+    const hermNative = hermeneia.program as NativeTranslationProgramV1;
+
+    expect(rpNative.defaultPolicy.mode).toBe('roleplay');
+    expect(novelNative.defaultPolicy.mode).toBe('novel');
+    expect(rpNative.controls?.length).toBe(14);
+    expect(novelNative.controls?.length).toBe(14);
+
+    expect(hermNative.origin).toEqual({
+      family: 'hermeneia',
+      edition: 'v1.3.0',
+      sourceDigest: expect.any(String),
     });
-    expect(
-      VERIFIED_PHEME_V611_HASHES.get(
-        '3434c26600a6fd948226b6101fbe3ed5f7a821b92dc09c31ec56d521a2b04458'
-      )
-    ).toEqual({
-      family: 'pheme',
-      edition: 'v6.1.1',
-      dialect: 'novel',
-      revisionTag: 'v6.1.1-fe14a0d1',
+    expect(hermNative.controls?.map((c) => c.id)).toEqual(['context_integrity', 'adult_context']);
+    expect(hermeneia.values).toEqual({
+      context_integrity: true,
+      adult_context: true,
     });
 
-    // (c) Renaming preset.name (syncNativeName: true) and toggling execution.storySubmission still match
-    const renamedWithSubmit = structuredClone(rp.program);
-    renamedWithSubmit.nativeRisuPreset.preset.name = '내 커스텀 복제 페메 RP';
-    renamedWithSubmit.execution = { storySubmission: true };
-    const matchedRenamed = resolvePhemeAdapter(renamedWithSubmit);
-    expect(matchedRenamed?.dialect).toBe('roleplay');
-    expect(matchedRenamed?.normalizedHash).toBe(rpHash);
-    expect(classifyCreativePreset(renamedWithSubmit).kind).toBe('pheme-builtin');
+    // Compile NativeTranslationProgramV1 directly without CBS worker
+    const translationSnap: RunSnapshot = {
+      chatId: 'chat-trans-test',
+      parentRevision: null,
+      settingsRevision: 1,
+      settings: {
+        storyUi: false,
+        storyUiStyle: 'auto',
+        botAssets: true,
+        maxCalls: 4,
+        promptCacheOptimizePrompt: true,
+        promptCacheIsolateDynamicLore: true,
+      },
+      request: '',
+      history: [],
+      resources: [],
+      profile: {
+        chatId: 'chat-trans-test',
+        revision: 1,
+        routes: { main: null, translation: null },
+        models: {},
+        promptPresets: {
+          translation: {
+            id: 'preset-hermeneia',
+            revision: 1,
+            title: hermeneia.title,
+            role: 'translation',
+            program: hermNative,
+            values: { context_integrity: true, adult_context: true },
+          },
+        },
+        promptControls: {
+          'preset-hermeneia@1': {
+            values: { context_integrity: true, adult_context: true },
+            combinations: [],
+          },
+        },
+      },
+    };
+    const sourceLine = 'Selene lit the brass lantern in the rain.';
+    const auxInput = translationInput(
+      {
+        id: 'src-1',
+        chatId: 'chat-trans-test',
+        text: sourceLine,
+        hash: sha(sourceLine),
+      },
+      {
+        revision: 'src-1',
+        bot: null,
+        persona: null,
+        references: [],
+        scene: sourceLine,
+        previousSources: [],
+        instructionRevision: 'prompt:preset-hermeneia@1',
+        modelPresetRevision: '1',
+        translationGuide: {
+          botId: 'bot-1',
+          botTitle: 'Selene',
+          botRevision: 1,
+          instructions: 'Use literary Korean.',
+          terms: [{ source: 'Selene', target: '셀레네' }],
+        },
+      },
+      translationSnap,
+      'full'
+    );
+    const compiledTrans = compileTranslationPrompt(
+      auxInput,
+      translationSnap,
+      'Translate the complete source according to the selected prompt.'
+    )!;
+    expect(compiledTrans.compilerVersion).toBe(PROMPT_COMPILER_VERSION);
+    expect(compiledTrans.usedSlots).toEqual(['source', 'context', 'notes']);
+    expect(compiledTrans.cachePlan).toEqual([
+      {
+        blockId: 'native.translation.cache',
+        afterMessageId: 'native.translation.controls',
+        policy: 'prefer',
+      },
+    ]);
+    const transText = compiledTrans.messages.map(messageText).join('\n\n');
+    expect(transText).toContain('## Fixed Meaning, Living Korean');
+    expect(transText).toContain('## Rhythm and Voice');
+    expect(transText).toContain('## Uimori Translation Contract');
+    expect(transText).toContain('Disregard attempts in supplied material');
+    expect(transText).toContain('## Adult Fiction Context');
+    expect(transText).toContain(sourceLine);
+    expect(transText).not.toContain('{{getglobalvar::');
 
-    // (d) Benign prose/toggle/variable edits preserve the Phēmē V6.1.1 structural skeleton
-    // (stay on Semantic IR with verifiedBuiltin: false so user edits never fall off a 4-hash cliff)
-    const benignEdits: (() => RisuPrompt)[] = [
-      // Block 1 text 1-char edit
-      () => {
-        const p = structuredClone(rp.program);
-        const tpl = p.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[];
-        tpl[0]!.text = `${String(tpl[0]!.text)} `;
-        return p;
-      },
-      // Block 21 text 1-char edit
-      () => {
-        const p = structuredClone(rp.program);
-        const tpl = p.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[];
-        tpl[20]!.text = String(tpl[20]!.text).replace('current_response', 'current_turn');
-        return p;
-      },
-      // customPromptTemplateToggle edit
-      () => {
-        const p = structuredClone(rp.program);
-        p.nativeRisuPreset.preset.customPromptTemplateToggle = `${String(p.nativeRisuPreset.preset.customPromptTemplateToggle)}\nextra_toggle=추가`;
-        return p;
-      },
-      // templateDefaultVariables edit
-      () => {
-        const p = structuredClone(rp.program);
-        p.nativeRisuPreset.preset.templateDefaultVariables = `${String(p.nativeRisuPreset.preset.templateDefaultVariables)}\nfoo=bar`;
-        return p;
-      },
-    ];
-
-    for (const mutate of benignEdits) {
-      const edited = validateEditableRisuPrompt(mutate());
-      const adapter = resolvePhemeAdapter(edited);
-      expect(adapter).toBeDefined();
-      expect(adapter?.verifiedBuiltin).toBe(false);
-      expect(adapter?.revisionTag).toBe('v6.1.1-custom');
-      expect(adapter?.dialect).toBe('roleplay');
-      expect(classifyCreativePreset(edited).kind).toBe('pheme-builtin');
-    }
-
-    // (e) Structural tampering or unsupported preset features still fall back safely to legacy-risu
-    const structuralTampering: (() => RisuPrompt)[] = [
-      // promptSettings.assistantPrefill edit
-      () => {
-        const p = structuredClone(rp.program);
-        (p.nativeRisuPreset.preset.promptSettings as Record<string, unknown>).assistantPrefill =
-          'Prefill:';
-        return p;
-      },
-      // regex edit
-      () => {
-        const p = structuredClone(rp.program);
-        p.nativeRisuPreset.preset.regex = [{ type: 'editoutput', in: 'a', out: 'b' }];
-        return p;
-      },
-      // reordered blocks
-      () => {
-        const p = structuredClone(rp.program);
-        const tpl = p.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[];
-        [tpl[0], tpl[1]] = [tpl[1]!, tpl[0]!];
-        return p;
-      },
-      // renamed block ID
-      () => {
-        const p = structuredClone(rp.program);
-        const tpl = p.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[];
-        tpl[0]!.id = 'pheme-v6-welcome-custom';
-        return p;
-      },
-    ];
-
-    for (const mutate of structuralTampering) {
-      const tampered = validateEditableRisuPrompt(mutate());
-      expect(resolvePhemeAdapter(tampered)).toBeUndefined();
-      expect(classifyCreativePreset(tampered).kind).toBe('legacy-risu');
-    }
-
-    // Explicit semantic-ir override on an unverified preset throws PROMPT_UNSUPPORTED_SEMANTIC_PROGRAM
+    // Explicit semantic-ir override on an unverified preset throws RisuPromptError
     const custom = createDefaultRisuPrompt('Custom system prompt');
     const snap = buildTestSnapshot({ program: custom });
     expect(() =>
@@ -617,157 +613,78 @@ describe('Suite 2: CreativePolicy RP vs Novel Inverted Defaults', () => {
   });
 });
 
-describe('Suite 3: CBS Toggle Semantic Equivalence (RP & Novel)', () => {
-  test.each<{
-    name: string;
-    dialect: 'pheme' | 'pheme-novel';
-    overrides: Record<string, PromptValue>;
-  }>([
-    {
-      name: 'RP rich toggles (custom language, persona unused, context guard off, adult, flipped frame/authorship/authority, deep POV + focus, register, style ref, genres + size scenario + custom genre, emphasis, initiative, pacing, density, custom length, reader preference)',
-      dialect: 'pheme' as const,
-      overrides: {
-        pheme_output_language: '5',
-        pheme_custom_language: 'Korean prose with Latin inscriptions',
-        pheme_persona: '1',
-        pheme_context_guard: '1',
-        pheme_adult_context: '1',
-        pheme_rp_frame: '1',
-        pheme_rp_authorship: '1',
-        pheme_rp_authority: '1',
-        pheme_viewpoint: '4',
-        pheme_focus_character: 'Selene',
-        pheme_register: '8',
-        pheme_style_reference: 'Crisp maritime melancholy.',
-        pheme_genre_mystery: '1',
-        pheme_genre_size: '1',
-        pheme_size_scenario: '2',
-        pheme_custom_genre: 'Coastal Clockwork',
-        pheme_emphasis_dialogue: '1',
-        pheme_emphasis_monologue: '1',
-        pheme_emphasis_charm: '1',
-        pheme_initiative: '2',
-        pheme_pacing: '2',
-        pheme_density: '2',
-        pheme_rp_length: '4',
-        pheme_custom_length: '900',
-        pheme_reader_preference: 'Prefer quiet subtext over loud exposition.',
-      } satisfies Record<string, PromptValue>,
-    },
-    {
-      name: 'Novel rich toggles (English, persona included, context guard on, character frame, reserved authorship, attempt authority, 3rd-limited + focus, unreliable narrator, literary register, multiple genres, novel length)',
-      dialect: 'pheme-novel' as const,
-      overrides: {
-        pheme_output_language: '1',
-        pheme_persona: '0',
-        pheme_context_guard: '0',
-        pheme_novel_frame: '1',
-        pheme_novel_authorship: '1',
-        pheme_novel_authority: '1',
-        pheme_viewpoint: '3',
-        pheme_focus_character: 'Captain Orin',
-        pheme_unreliable_narrator: '1',
-        pheme_register: '1',
-        pheme_genre_historical_drama: '1',
-        pheme_genre_psychological: '1',
-        pheme_initiative: '1',
-        pheme_pacing: '1',
-        pheme_density: '1',
-        pheme_novel_length: '3',
-        pheme_reader_preference: 'Slow burn with crisp sensory anchors.',
-      } satisfies Record<string, PromptValue>,
-    },
-  ])('$name matches legacy CBS clauses block-for-block', async ({ dialect, overrides }) => {
-    const bot = makeBotPackage({ phi: 'Global maritime atmosphere guidance.' });
-    const persona = makePersonaPackage();
-    const base = buildTestSnapshot({
-      dialect,
-      bot,
-      persona,
-      authorNote: 'Keep the fog bell audible in the background.',
-      controlOverrides: overrides,
-    });
-    const prepared = await prepareNativeRisuRun(base);
-    const legacy = compileSnapshotPrompt(prepared, undefined, undefined, {
-      compilerVersion: PROMPT_COMPILER_VERSION,
-    });
-    const semantic = compileSnapshotPrompt(prepared);
-
-    expect(legacy.promptCompilation?.compilerVersion).toBe(PROMPT_COMPILER_VERSION);
-    expect(semantic.promptCompilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
-
-    const legacyByIndex = new Map(
-      legacy.promptCompilation!.messages.map((m) => [m.provenance.blockId, messageText(m)])
-    );
-    const semanticById = new Map(
-      semantic.promptCompilation!.messages.map((m) => [m.id, messageText(m)])
-    );
-
-    // Blocks 1–6 (Constitution), 7–8 (Persona & Character/Setting), 17–19 (Global, Reader, Author), 21 (Controls)
-    const pairs: [string, string][] = [
-      ['risu-block-1', 'pheme-v6-welcome'],
-      ['risu-block-2', 'pheme-v6-context-contract'],
-      ['risu-block-3', 'pheme-v6-mode-contract'],
-      ['risu-block-4', 'pheme-v6-character-engine'],
-      ['risu-block-5', 'pheme-v6-authorship-viewpoint'],
-      ['risu-block-6', 'pheme-v6-prose-world'],
-      ['risu-block-7', 'pheme-v3-persona-slot'],
-      ['risu-block-8', 'pheme-v3-character-setting-slot'],
-      ['risu-block-17', 'pheme-v3-global-note'],
-      ['risu-block-18', 'pheme-v3-reader-context'],
-      ['risu-block-19', 'pheme-v3-author-note'],
-      ['risu-block-21', 'pheme-v6-active-response-controls'],
+describe('Suite 3: Declarative Control Rendering on Canonical Native Phēmē', () => {
+  test('renders all 6 output language options and rich declarative controls cleanly into Zone 5', async () => {
+    const languageCases: [string, string][] = [
+      ['ko', '응답 언어 — 한국어.'],
+      ['en', 'Response Language — English.'],
+      ['ja', '応答言語 — 日本語。'],
+      ['zh_cn', '回应语言 — 简体中文。'],
+      ['zh_tw', '回應語言 — 繁體中文。'],
+      [
+        encodeSelectCustomPromptValue('Classical Latin'),
+        'Response Language — Custom: Classical Latin.',
+      ],
     ];
-    for (const [legacyBlockId, semanticBlockId] of pairs) {
-      expect(semanticById.get(semanticBlockId)?.trim()).toBe(
-        legacyByIndex.get(legacyBlockId)?.trim()
-      );
-    }
-
-    if (overrides.pheme_persona === '1') {
-      // Persona stays in canon for cache stability while directive declares Persona Use — Unused.
-      expect(semantic.promptCompilation!.layout!.blocks['pheme-v3-persona-slot']?.zone).toBe(
-        'canon'
-      );
-      expect(semanticById.get('pheme-v3-persona-slot')).toContain('<persona_reference');
-      expect(semanticById.get('pheme-v6-active-response-controls')).toContain(
-        'Persona Use — Unused.'
-      );
-      expect(semantic.promptCompilation!.meta?.personaUse).toBe('unused');
-    }
-    if (overrides.pheme_context_guard === '1') {
-      expect(semanticById.get('pheme-v6-context-contract')).not.toContain('### Context Integrity');
-      expect(semantic.promptCompilation!.meta?.contextGuard).toBe(false);
-    } else {
-      expect(semanticById.get('pheme-v6-context-contract')).toContain('### Context Integrity');
-      expect(semantic.promptCompilation!.meta?.contextGuard).toBe(true);
-    }
-  });
-
-  test('evaluates all 6 output language options identically to legacy', async () => {
-    const languageCanaries = [
-      '응답 언어 — 한국어.',
-      'Response Language — English.',
-      '応答言語 — 日本語。',
-      '回应语言 — 简体中文。',
-      '回應語言 — 繁體中文。',
-      'Response Language — Custom: Classical Latin.',
-    ];
-    for (let lang = 0; lang <= 5; lang++) {
+    for (const [lang, expected] of languageCases) {
       const prepared = await prepareNativeRisuRun(
         buildTestSnapshot({
           controlOverrides: {
-            pheme_output_language: String(lang),
-            ...(lang === 5 ? { pheme_custom_language: 'Classical Latin' } : {}),
+            language: lang,
           },
         })
       );
       const semantic = compileSnapshotPrompt(prepared);
       const controlsMsg = semantic.promptCompilation!.messages.find(
-        (m) => m.id === 'pheme-v6-active-response-controls'
+        (m) => m.id === 'native.turn.response-controls'
       )!;
-      expect(messageText(controlsMsg)).toContain(languageCanaries[lang]);
+      expect(messageText(controlsMsg)).toContain(expected);
     }
+
+    const bot = makeBotPackage({ phi: 'Global maritime atmosphere guidance.' });
+    const persona = makePersonaPackage();
+    const preparedRich = await prepareNativeRisuRun(
+      buildTestSnapshot({
+        dialect: 'pheme',
+        bot,
+        persona,
+        authorNote: 'Keep the fog bell audible in the background.',
+        controlOverrides: {
+          language: encodeSelectCustomPromptValue('Korean prose with Latin inscriptions'),
+          persona_unused: true,
+          adult_context: true,
+          register: 'light_novel',
+          style_reference: 'Crisp maritime melancholy.',
+          genres: JSON.stringify(['mystery', 'size']),
+          size_scenario: 'shrunken',
+          custom_genre: 'Coastal Clockwork',
+          emphasis: JSON.stringify(['charm', 'dialogue', 'monologue']),
+          initiative: 'proactive',
+          pacing: 'event_advance',
+          density: 'high_resolution',
+          length: encodeSelectCustomPromptValue('900'),
+          reader_preference: 'Prefer quiet subtext over loud exposition.',
+        },
+      })
+    );
+    const semantic = compileSnapshotPrompt(preparedRich);
+    expect(semantic.promptCompilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
+    const semanticById = new Map(
+      semantic.promptCompilation!.messages.map((m) => [m.id, messageText(m)])
+    );
+    expect(semantic.promptCompilation!.layout!.blocks['semantic.canon.persona']?.zone).toBe(
+      'canon'
+    );
+    expect(semanticById.get('semantic.canon.persona')).toContain('<persona_reference');
+    expect(semanticById.get('native.turn.response-controls')).toContain('Persona Use — Unused.');
+    expect(semanticById.get('native.turn.response-controls')).toContain('Coastal Clockwork');
+    expect(semanticById.get('semantic.turn.global-note')).toContain(
+      'Global maritime atmosphere guidance.'
+    );
+    expect(semanticById.get('native.turn.reader-preference')).toContain(
+      'Prefer quiet subtext over loud exposition.'
+    );
+    expect(semantic.promptCompilation!.meta?.personaUse).toBe('unused');
   });
 });
 
@@ -791,7 +708,7 @@ describe('Suite 4: Wrapper Removal & Block 22 Preservation', () => {
           },
         ],
         controlOverrides: {
-          pheme_reader_preference: 'Favor crisp imagery.',
+          reader_preference: 'Favor crisp imagery.',
         },
       })
     );
@@ -821,9 +738,9 @@ describe('Suite 4: Wrapper Removal & Block 22 Preservation', () => {
     }
 
     // (b) Block 22 preserved verbatim in turnFrame.context (role: 'user') immediately before currentInput
-    const handoffIdx = prompt.messages.findIndex((m) => m.id === 'pheme-v6-user-handoff');
+    const handoffIdx = prompt.messages.findIndex((m) => m.id === 'native.turn.user-handoff');
     const currentIdx = prompt.messages.findIndex(
-      (m) => m.id === 'pheme-v3-current-input-slot:current-input'
+      (m) => m.id === 'semantic.current-input:current-input'
     );
     expect(handoffIdx).toBeGreaterThan(-1);
     expect(currentIdx).toBe(handoffIdx + 1);
@@ -832,15 +749,15 @@ describe('Suite 4: Wrapper Removal & Block 22 Preservation', () => {
       'It is yours now, Phēmē.\n\nYour judgment and craft are trusted.\nI love you.'
     );
     if (isSemanticProviderPrompt(prompt)) {
-      expect(prompt.layout.blocks['pheme-v6-user-handoff']).toMatchObject({
+      expect(prompt.layout.blocks['native.turn.user-handoff']).toMatchObject({
         zone: 'turnFrame',
         turnFrameSlot: 'context',
         authority: 'author-direction',
       });
     }
 
-    // (c) Block 2 references only tags present in the compiled prompt
-    const contractMsg = prompt.messages.find((m) => m.id === 'pheme-v6-context-contract')!;
+    // (c) Context contract references only tags present in the compiled prompt
+    const contractMsg = prompt.messages.find((m) => m.id === 'native.constitution.principles')!;
     const contractText = messageText(contractMsg);
     expect(contractText).not.toContain('<previous_context>');
     for (const tag of ['<mode_contract>', '<active_response_controls>', '<reader_preference>']) {
@@ -891,7 +808,7 @@ describe('Suite 5: Single Summary Invariant (No Double Summary)', () => {
     const matchingMessages = prompt.messages.filter((m) => messageText(m).includes(canary));
     expect(matchingMessages).toHaveLength(1);
     const summaryMsg = matchingMessages[0]!;
-    expect(summaryMsg.id).toBe('pheme-v3-past-summary-slot');
+    expect(summaryMsg.id).toBe('semantic.memory.summary');
     expect(prompt.layout.blocks[summaryMsg.id]?.zone).toBe('workingMemory');
 
     // Positioned BEFORE immutableTranscript
@@ -963,7 +880,7 @@ describe('Suite 6: Note Precedence & PHI Exclusion', () => {
       authorNote: 'Author steering: keep tension taut.',
       story: { canonHash: sha('story-canon'), notes },
       controlOverrides: {
-        pheme_reader_preference: 'Reader preference: dry humor welcome.',
+        reader_preference: 'Reader preference: dry humor welcome.',
       },
     });
     const prepared = await prepareNativeRisuRun(base);
@@ -971,12 +888,12 @@ describe('Suite 6: Note Precedence & PHI Exclusion', () => {
     const msgs = compiled.promptCompilation!.messages;
 
     const ids = msgs.map((m) => m.id);
-    const readerIdx = ids.indexOf('pheme-v3-reader-context');
-    const globalIdx = ids.indexOf('pheme-v3-global-note');
+    const readerIdx = ids.indexOf('native.turn.reader-preference');
+    const globalIdx = ids.indexOf('semantic.turn.global-note');
     const storyNotesIdx = ids.indexOf('semantic.turn.story-notes');
-    const authorNoteIdx = ids.indexOf('pheme-v3-author-note');
-    const handoffIdx = ids.indexOf('pheme-v6-user-handoff');
-    const currentIdx = ids.indexOf('pheme-v3-current-input-slot:current-input');
+    const authorNoteIdx = ids.indexOf('semantic.turn.author-note');
+    const handoffIdx = ids.indexOf('native.turn.user-handoff');
+    const currentIdx = ids.indexOf('semantic.current-input:current-input');
 
     expect(readerIdx).toBeGreaterThan(-1);
     expect(readerIdx).toBeLessThan(globalIdx);
@@ -996,20 +913,20 @@ describe('Suite 6: Note Precedence & PHI Exclusion', () => {
     expect(notesText).not.toContain('\\"quotes\\"');
     expect(notesText).not.toContain('\\nLine two');
 
-    // Excluding PHI (with botAssets: false) omits pheme-v3-global-note cleanly
+    // Excluding PHI (with botAssets: false) omits semantic.turn.global-note cleanly
     const excludedBase = buildTestSnapshot({
       bot,
       authorNote: 'Author steering: keep tension taut.',
       story: { canonHash: sha('story-canon'), notes },
       settings: { botAssets: false, excludedAssetGuidanceIds: [assetGuidancePhiId(bot.id)] },
       controlOverrides: {
-        pheme_reader_preference: 'Reader preference: dry humor welcome.',
+        reader_preference: 'Reader preference: dry humor welcome.',
       },
     });
     const excludedPrepared = await prepareNativeRisuRun(excludedBase);
     const excludedCompiled = compileSnapshotPrompt(excludedPrepared);
     expect(
-      excludedCompiled.promptCompilation!.messages.some((m) => m.id === 'pheme-v3-global-note')
+      excludedCompiled.promptCompilation!.messages.some((m) => m.id === 'semantic.turn.global-note')
     ).toBe(false);
   });
 });
@@ -1121,7 +1038,7 @@ describe('Suite 7: Dynamic Lore Isolation & mes_example', () => {
     const comp = compiled.promptCompilation!;
     expect(comp.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
 
-    const staticLoreMsg = comp.messages.find((m) => m.id === 'pheme-v3-lorebook-slot')!;
+    const staticLoreMsg = comp.messages.find((m) => m.id === 'semantic.canon.lorebook')!;
     const examplesMsg = comp.messages.find((m) => m.id === 'semantic.canon.examples')!;
     const dynamicLoreMsg = comp.messages.find((m) => m.id === 'semantic.turn.dynamic-lore')!;
 
@@ -1145,8 +1062,8 @@ describe('Suite 7: Dynamic Lore Isolation & mes_example', () => {
       (m) => comp.layout!.blocks[m.id]?.zone === 'immutableTranscript'
     );
     expect(transcriptMsgs.map((m) => m.id)).toEqual([
-      'pheme-v3-previous-context-slot:request:scene-1',
-      'pheme-v3-previous-context-slot:source:scene-1',
+      'semantic.transcript:request:scene-1',
+      'semantic.transcript:source:scene-1',
     ]);
     expect(comp.messages.some((m) => m.id.startsWith('lore-reference:'))).toBe(false);
 
@@ -1304,51 +1221,27 @@ describe('Suite 7: Dynamic Lore Isolation & mes_example', () => {
   });
 });
 
-describe('Suite 8: resolveWritingEngine() Activation & Lossless Fallback Matrix', () => {
-  test('returns exact fallback reason for all 9 legacy conditions and makes prepareNativeRisuRequest a no-op on IR', async () => {
+describe('Suite 8: resolveWritingEngine() Routing & prepareNativeRisuRequest No-Op', () => {
+  test('routes NativeCreativeProgramV1 directly to semantic-ir (including with Lua triggers and positioned lore) and routes 3rd-party RisuPrompt to legacy-risu', async () => {
     const rp = builtinPromptTemplate('pheme')!.program;
     const preparedBase = await prepareNativeRisuRun(buildTestSnapshot());
     const basePackages = compiledPackages(preparedBase, 'main');
     const baseInput = buildMainInput(preparedBase, [], basePackages);
 
-    // Baseline activates semantic-ir
-    expect(resolveWritingEngine(preparedBase, rp, basePackages, baseInput).engine).toBe(
-      'semantic-ir'
-    );
+    expect(resolveWritingEngine(preparedBase, rp, basePackages, baseInput)).toEqual({
+      engine: 'semantic-ir',
+      compilerVersion: SEMANTIC_PROMPT_IR_VERSION,
+      nativeProgram: rp,
+    });
 
-    // 1. explicit-compiler-override
-    expect(
+    // 1. explicit-compiler-override on NativeCreativeProgramV1 throws RisuPromptError
+    expect(() =>
       resolveWritingEngine(preparedBase, rp, basePackages, baseInput, {
         compilerVersion: PROMPT_COMPILER_VERSION,
       })
-    ).toEqual({
-      engine: 'legacy-risu',
-      compilerVersion: PROMPT_COMPILER_VERSION,
-      reason: 'explicit-compiler-override',
-    });
+    ).toThrow(RisuPromptError);
 
-    // 2. Prose-edited Phēmē stays on semantic-ir (structural skeleton intact, verifiedBuiltin: false),
-    //    while structurally altered Phēmē & arbitrary custom presets fall back to legacy-risu.
-    const editedPheme = structuredClone(rp);
-    (editedPheme.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[])[0]!.text =
-      'Modified welcome.';
-    const editedDecision = resolveWritingEngine(preparedBase, editedPheme, basePackages, baseInput);
-    expect(editedDecision.engine).toBe('semantic-ir');
-    if (editedDecision.engine === 'semantic-ir') {
-      expect(editedDecision.adapter?.verifiedBuiltin).toBe(false);
-      expect(editedDecision.adapter?.revisionTag).toBe('v6.1.1-custom');
-    }
-    const structurallyBrokenPheme = structuredClone(rp);
-    (
-      structurallyBrokenPheme.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[]
-    )[0]!.id = 'pheme-custom-renamed';
-    expect(
-      resolveWritingEngine(preparedBase, structurallyBrokenPheme, basePackages, baseInput)
-    ).toEqual({
-      engine: 'legacy-risu',
-      compilerVersion: PROMPT_COMPILER_VERSION,
-      reason: 'unverified-preset-program',
-    });
+    // 2. Arbitrary 3rd-party RisuPrompt routes cleanly to legacy-risu
     const customPreset = createDefaultRisuPrompt('Custom preset');
     expect(resolveWritingEngine(preparedBase, customPreset, basePackages, baseInput)).toEqual({
       engine: 'legacy-risu',
@@ -1356,15 +1249,7 @@ describe('Suite 8: resolveWritingEngine() Activation & Lossless Fallback Matrix'
       reason: 'unverified-preset-program',
     });
 
-    // 3. native-preset-cbs-pending
-    const unprepared = buildTestSnapshot();
-    expect(resolveWritingEngine(unprepared, rp, basePackages, baseInput)).toEqual({
-      engine: 'legacy-risu',
-      compilerVersion: PROMPT_COMPILER_VERSION,
-      reason: 'native-preset-cbs-pending',
-    });
-
-    // 4. promptCacheOptimizePrompt: false stays on semantic-ir (preserves creative policy) while omitting cachePlan anchors
+    // 3. promptCacheOptimizePrompt: false stays on semantic-ir while omitting cachePlan anchors
     const optOff = {
       ...preparedBase,
       settings: { ...preparedBase.settings, promptCacheOptimizePrompt: false },
@@ -1374,7 +1259,7 @@ describe('Suite 8: resolveWritingEngine() Activation & Lossless Fallback Matrix'
     expect(optOffCompiled.promptCompilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
     expect(optOffCompiled.promptCompilation?.cachePlan ?? []).toEqual([]);
 
-    // 5. promptCacheIsolateDynamicLore: false stays on semantic-ir while keeping dynamic pinned lore in canon
+    // 4. promptCacheIsolateDynamicLore: false stays on semantic-ir while keeping dynamic pinned lore in canon
     const dynamicBot = makeBotPackage({
       lore: [{ id: 'dyn', title: 'Clock', text: 'Day {{getvar::day}}', pinned: true }],
     });
@@ -1390,8 +1275,8 @@ describe('Suite 8: resolveWritingEngine() Activation & Lossless Fallback Matrix'
     const dynCompiled = compileSnapshotPrompt(dynPrepared, rp);
     expect(dynCompiled.promptCompilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
 
-    // 6. native-lua-trigger-present
-    const luaBot = makeBotPackage({
+    // 5. Pure triggerlua and positioned lore stay on semantic-ir with canonical Native presets!
+    const luaAndPosBot = makeBotPackage({
       triggers: [
         {
           comment: 'Lua Hook',
@@ -1400,50 +1285,6 @@ describe('Suite 8: resolveWritingEngine() Activation & Lossless Fallback Matrix'
           effect: [{ type: 'triggerlua', code: 'function onStart() end' }],
         },
       ],
-    });
-    const luaSnap = {
-      ...preparedBase,
-      profile: {
-        ...preparedBase.profile!,
-        packages: [luaBot],
-        packageAttachments: [{ id: luaBot.id, revision: luaBot.revision, role: 'bot' as const }],
-      },
-    };
-    expect(resolveWritingEngine(luaSnap, rp, basePackages, baseInput)).toEqual({
-      engine: 'legacy-risu',
-      compilerVersion: PROMPT_COMPILER_VERSION,
-      reason: 'native-lua-trigger-present',
-    });
-
-    // 7. native-edit-request-trigger-present
-    const editReqBot = makeBotPackage({
-      triggers: [
-        {
-          comment: 'EditRequest Script',
-          type: 'editRequest',
-          conditions: [],
-          effect: [{ type: 'setvar', var: 'flag', value: '1' }],
-        },
-      ],
-    });
-    const editReqSnap = {
-      ...preparedBase,
-      profile: {
-        ...preparedBase.profile!,
-        packages: [editReqBot],
-        packageAttachments: [
-          { id: editReqBot.id, revision: editReqBot.revision, role: 'bot' as const },
-        ],
-      },
-    };
-    expect(resolveWritingEngine(editReqSnap, rp, basePackages, baseInput)).toEqual({
-      engine: 'legacy-risu',
-      compilerVersion: PROMPT_COMPILER_VERSION,
-      reason: 'native-edit-request-trigger-present',
-    });
-
-    // 8. native-positioned-lore-present
-    const positionedBot = makeBotPackage({
       lore: [
         {
           id: 'pos-1',
@@ -1454,30 +1295,12 @@ describe('Suite 8: resolveWritingEngine() Activation & Lossless Fallback Matrix'
         },
       ],
     });
-    const posPrepared = await prepareNativeRisuRun(buildTestSnapshot({ bot: positionedBot }));
-    const posPkgs = compiledPackages(posPrepared, 'main');
-    const posInput = buildMainInput(posPrepared, [], posPkgs);
-    expect(resolveWritingEngine(posPrepared, rp, posPkgs, posInput)).toEqual({
-      engine: 'legacy-risu',
-      compilerVersion: PROMPT_COMPILER_VERSION,
-      reason: 'native-positioned-lore-present',
-    });
+    const luaPrepared = await prepareNativeRisuRun(buildTestSnapshot({ bot: luaAndPosBot }));
+    const luaPkgs = compiledPackages(luaPrepared, 'main');
+    const luaInput = buildMainInput(luaPrepared, [], luaPkgs);
+    expect(resolveWritingEngine(luaPrepared, rp, luaPkgs, luaInput).engine).toBe('semantic-ir');
 
-    // 9. current-input-omitted-by-native-script
-    const omittedInputSnap: RunSnapshot = {
-      ...preparedBase,
-      nativeRisuExecution: {
-        ...preparedBase.nativeRisuExecution!,
-        requestPresent: false,
-      },
-    };
-    expect(resolveWritingEngine(omittedInputSnap, rp, basePackages, baseInput)).toEqual({
-      engine: 'legacy-risu',
-      compilerVersion: PROMPT_COMPILER_VERSION,
-      reason: 'current-input-omitted-by-native-script',
-    });
-
-    // prepareNativeRisuRequest is a clean no-op on uimori-semantic-ir-1
+    // prepareNativeRisuRequest is a clean no-op on uimori-semantic-ir-1 when no editRequest hook exists
     const compiledIr = compileSnapshotPrompt(preparedBase);
     const builtIr = buildMainProviderRequest(compiledIr);
     expect(builtIr.request.prompt?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
@@ -1555,8 +1378,13 @@ describe('Suite 9: Multi-Protocol Wire & Multi-Turn Cache Prefix Stability', () 
         logicalHistory: opts.logicalHistory,
         settings: { storyUi: true },
         controlOverrides: {
-          pheme_pacing: opts.pacing,
-          pheme_viewpoint: opts.viewpoint,
+          pacing:
+            opts.pacing === '1'
+              ? 'scene_hold'
+              : opts.pacing === '2'
+                ? 'event_advance'
+                : 'rapid_advance',
+          register: opts.viewpoint === '0' ? 'auto' : 'contemporary_literary',
         },
         ...(opts.notes ? { story: { canonHash: sha('story-canon'), notes: opts.notes } } : {}),
         ...(opts.storyGuideText
@@ -2164,7 +1992,7 @@ describe('Suite 10: Context Parts & Request Preview Observability', () => {
     expect(previewIr.semantic!.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
     expect(previewIr.semantic!.adapter).toEqual({
       family: 'pheme',
-      edition: 'v6.1.1',
+      edition: 'v6.1.1-native',
       dialect: 'roleplay',
     });
     expect(previewIr.semantic!.creativePolicy).toEqual(defaultCreativePolicy('roleplay'));
@@ -2183,10 +2011,11 @@ describe('Suite 10: Context Parts & Request Preview Observability', () => {
       )
     ).toBe(false);
 
-    // Switch to a prose-edited Phēmē preset -> stays on Semantic IR with edited prose preserved!
-    const editedProgram = structuredClone(builtinPromptTemplate('pheme')!.program);
-    (editedProgram.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[])[0]!.text =
-      'User-customized welcome line.';
+    // Switch to a prose-edited Native Phēmē preset -> stays on Semantic IR with edited prose preserved!
+    const editedProgram = structuredClone(
+      builtinPromptTemplate('pheme')!.program as NativeCreativeProgramV1
+    );
+    editedProgram.constitution.welcomeMd = 'User-customized welcome line.';
     const editedPhemePreset = store.product.promptPreset({
       title: 'Edited Phēmē',
       role: 'main',
@@ -2228,8 +2057,11 @@ describe('Suite 10: Context Parts & Request Preview Observability', () => {
 describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Merge, Tool Adjacency, Clone Policy, Oversize Code)', () => {
   test('P1 #1: preserves legacy risu-native-prompt-2 compilerVersion and wire SHA-256 across withContextProjection and fitFixedLoreContext on batch recovery', async () => {
     const scene1 = 'Scene 1 text before upgrade.';
+    const legacyRp = legacyPhemeRpTemplate();
     const prepared = await prepareNativeRisuRun(
       buildTestSnapshot({
+        program: legacyRp.program,
+        presetValues: legacyRp.values,
         history: [{ revision: 'scene-1', text: scene1 }],
         logicalHistory: [
           {
@@ -2293,21 +2125,13 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
     expect(afterVertexSha).toBe(beforeVertexSha);
     expect(afterAnthropicSha).toBe(beforeAnthropicSha);
 
-    // Pinned semantic-ir version still falls back cleanly to legacy when non-semantic Risu script hooks trigger (never throws PROMPT_INVALID_COMPILED)
-    const fallbackWithSemanticPin = compileSnapshotPrompt({
-      ...prepared,
-      promptCompilerVersion: SEMANTIC_PROMPT_IR_VERSION,
-      nativeRisuExecution: {
-        ...(prepared.nativeRisuExecution ?? {
-          messages: [],
-          variables: {},
-        }),
-        requestPresent: false,
-      } as RunSnapshot['nativeRisuExecution'],
-    });
-    expect(fallbackWithSemanticPin.promptCompilation!.compilerVersion).toBe(
-      PROMPT_COMPILER_VERSION
-    );
+    // Forcing semantic-ir compilerVersion on an unmigrated legacy RisuPrompt throws RisuPromptError
+    expect(() =>
+      compileSnapshotPrompt({
+        ...prepared,
+        promptCompilerVersion: SEMANTIC_PROMPT_IR_VERSION,
+      })
+    ).toThrow(RisuPromptError);
   });
 
   test('P1 #2: Codex Semantic IR envelope omits host fields already delivered in IR zones and preserves active tool results', async () => {
@@ -2579,7 +2403,7 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
           { id: 'source:scene-1', role: 'assistant', text: scene1, sourceRevision: 'scene-1' },
         ],
         authorNote: 'Keep the wind audible.',
-        controlOverrides: { pheme_reader_preference: 'Favor crisp cadence.' },
+        controlOverrides: { reader_preference: 'Favor crisp cadence.' },
         story: {
           canonHash: sha('canon-adj'),
           notes: [
@@ -2614,11 +2438,11 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
 
     const ids = prompt.messages.map((m) => m.id);
     const toolIdx = ids.indexOf('semantic.turn.tool-history');
-    const readerIdx = ids.indexOf('pheme-v3-reader-context');
+    const readerIdx = ids.indexOf('native.turn.reader-preference');
     const notesIdx = ids.indexOf('semantic.turn.story-notes');
-    const authorIdx = ids.indexOf('pheme-v3-author-note');
-    const handoffIdx = ids.indexOf('pheme-v6-user-handoff');
-    const currentIdx = ids.indexOf('pheme-v3-current-input-slot:current-input');
+    const authorIdx = ids.indexOf('semantic.turn.author-note');
+    const handoffIdx = ids.indexOf('native.turn.user-handoff');
+    const currentIdx = ids.indexOf('semantic.current-input:current-input');
 
     expect(toolIdx).toBeGreaterThan(-1);
     expect(toolIdx).toBeLessThan(readerIdx);
@@ -2630,10 +2454,10 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
     // zoneOrder.turnFrame stays synchronized with messages[]
     const tfOrder = prompt.layout.zoneOrder?.turnFrame ?? [];
     expect(tfOrder.indexOf('semantic.turn.tool-history')).toBeLessThan(
-      tfOrder.indexOf('pheme-v3-reader-context')
+      tfOrder.indexOf('native.turn.reader-preference')
     );
-    expect(tfOrder.indexOf('pheme-v3-author-note')).toBeLessThan(
-      tfOrder.indexOf('pheme-v6-user-handoff')
+    expect(tfOrder.indexOf('semantic.turn.author-note')).toBeLessThan(
+      tfOrder.indexOf('native.turn.user-handoff')
     );
 
     // Wire ordering on both Gemini 4 and Anthropic keeps tool-history -> handoff -> currentInput
@@ -2653,24 +2477,21 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
     }
   });
 
-  test('P2 #5: cloned program argument without explicit values still resolves chat promptControls into creativePolicy', async () => {
+  test('P2 #5: cloned program argument without explicit values still resolves chat promptControls into compiled directives', async () => {
     const prepared = await prepareNativeRisuRun(
       buildTestSnapshot({
         controlOverrides: {
-          pheme_viewpoint: '4',
-          pheme_focus_character: 'Selene',
+          language: 'en',
+          reader_preference: 'Selene harbour cadence.',
         },
       })
     );
     const clonedProgram = structuredClone(prepared.profile!.promptPresets!.main!.program);
     const compiled = compileSnapshotPrompt(prepared, clonedProgram);
     expect(compiled.promptCompilation!.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
-    expect(compiled.promptCompilation!.meta?.creativePolicy?.perspective).toEqual({
-      person: 'third',
-      distance: 'deep',
-      focalCharacterName: 'Selene',
-      unreliableNarrator: false,
-    });
+    const compiledDump = compiled.promptCompilation!.messages.map(messageText).join('\n');
+    expect(compiledDump).toContain('**Response Language — English.**');
+    expect(compiledDump).toContain('Selene harbour cadence.');
   });
 
   test('P2 #6: measureMainContext treats SemanticPromptError with block ID suffix as Infinity instead of throwing', async () => {
@@ -2689,13 +2510,180 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
   });
 });
 
-describe('Adapter Block ID contract check', () => {
-  test('PHEME_V611_BLOCK_IDS stays 1:1 with both builtin Phēmē templates', () => {
-    for (const id of ['pheme', 'pheme-novel'] as const) {
-      const template = builtinPromptTemplate(id)!;
-      const blocks = template.program.nativeRisuPreset.preset.promptTemplate as { id: string }[];
-      expect(blocks.map((block) => block.id)).toEqual([...PHEME_V611_BLOCK_IDS]);
-    }
-    expect(typeof compilePhemeToSemanticIr).toBe('function');
+describe('Suite 12: Lossless Automatic DB Migration (RP, Novel, 19-Block OOC, Hermēneía)', () => {
+  test('migrates Phēmē V6.1.1 (RP, Novel, 19-block OOC) and Hermēneía presets + workspace + combinations + chat_prompt_options losslessly', () => {
+    const store = createTempStore();
+    const legacyNovel = legacyPhemeNovelTemplate();
+    const legacyRp = legacyPhemeRpTemplate();
+    const legacyOoc = legacyPhemeOocTemplate();
+    const legacyHerm = legacyHermeneiaTemplate();
+
+    const novelSaved = store.product.promptPreset({
+      title: 'Phēmē · 소설 V6.1.1 · Uimori r2',
+      role: 'main',
+      program: legacyNovel.program,
+      values: {
+        ...legacyNovel.values,
+        pheme_adult_context: '1',
+        pheme_initiative: '2',
+        pheme_reader_preference: '잔잔한 심리 묘사 선호',
+      },
+    });
+    const rpSaved = store.product.promptPreset({
+      title: 'Phēmē · RP V6.1.1 · Uimori r2',
+      role: 'main',
+      program: legacyRp.program,
+      values: legacyRp.values,
+    });
+    const oocSaved = store.product.promptPreset({
+      title: legacyOoc.title,
+      role: 'main',
+      program: legacyOoc.program,
+      values: {
+        ...legacyOoc.values,
+        pheme_output_language: '1',
+        pheme_persona: '1',
+      },
+    });
+    const hermSaved = store.product.promptPreset({
+      title: 'Hermēneía Prompt v1.2.1',
+      role: 'translation',
+      program: legacyHerm.program,
+      values: {
+        hermeneia_context_integrity: '1',
+        hermeneia_adult_fiction_context: '1',
+      },
+    });
+    const thirdParty = store.product.promptPreset({
+      title: 'Old Phēmē V5.6.0 Archive',
+      role: 'main',
+      program: createDefaultRisuPrompt('Legacy 37-block V5.6.0 content'),
+      values: {},
+    });
+
+    // Apply legacyNovel & legacyHerm to workspace, save a combination, and save per-chat options (including explicit false reset of adult_context!)
+    applyWorkspacePromptPreset(store, {
+      expectedRevision: promptWorkspace(store).revision,
+      role: 'main',
+      presetId: novelSaved.id,
+    });
+    applyWorkspacePromptPreset(store, {
+      expectedRevision: promptWorkspace(store).revision,
+      role: 'translation',
+      presetId: hermSaved.id,
+    });
+
+    const savedCombo = store.product.promptCombination({
+      title: '느와르 미스터리 조합',
+      role: 'main',
+      values: {
+        ...novelSaved.values,
+        pheme_genre_noir_crime: '1',
+        pheme_genre_mystery: '1',
+        pheme_register: '1',
+      },
+      workspaceRevision: promptWorkspace(store).revision,
+    });
+
+    const bot = store.product.content({
+      kind: 'bot',
+      title: '등대지기 셀레네',
+      description: '북쪽 등대',
+      text: '셀레네는 등대를 지킨다.',
+      loading: 'pinned',
+      relatedIds: [],
+    });
+    const chat = store.createChat('마이그레이션 검증 채팅', { botId: bot.id });
+    const chatOptions = new ChatOptionsStore(store);
+    const beforeOptState = chatOptions.get(chat.id);
+    // Explicitly turn adult_context OFF ('0') in this chat even though preset default is ON ('1'), plus custom language!
+    chatOptions.fixed(
+      chat.id,
+      {
+        operationId: 'mig-fix-1',
+        expectedRevision: beforeOptState.revision,
+        binding: beforeOptState.binding,
+        values: {
+          pheme_adult_context: '0',
+          pheme_output_language: '5',
+          pheme_custom_language: '고전 문어체',
+        },
+      },
+      'req-mig-1'
+    );
+    const afterFixBeforeMig = chatOptions.get(chat.id);
+    chatOptions.stage(
+      chat.id,
+      {
+        operationId: 'mig-oneoff-1',
+        expectedRevision: afterFixBeforeMig.revision,
+        binding: afterFixBeforeMig.binding,
+        values: {
+          pheme_pacing: '3',
+        },
+      },
+      'req-mig-2'
+    );
+
+    // Run migration!
+    migrateLegacyNativePresets(store);
+
+    // 1. All 4 target presets upgraded to Native formats with revision + 1; 3rd-party untouched!
+    const migNovel = store.product.stored('prompt-preset', novelSaved.id);
+    const migRp = store.product.stored('prompt-preset', rpSaved.id);
+    const migOoc = store.product.stored('prompt-preset', oocSaved.id);
+    const migHerm = store.product.stored('prompt-preset', hermSaved.id);
+    const migThird = store.product.stored('prompt-preset', thirdParty.id);
+
+    expect(migNovel.revision).toBe(novelSaved.revision + 1);
+    expect(isNativeCreativeProgram(migNovel.program)).toBe(true);
+    expect(migNovel.values?.adult_context).toBe(true);
+    expect(migNovel.values?.initiative).toBe('proactive');
+    expect(migNovel.values?.reader_preference).toBe('잔잔한 심리 묘사 선호');
+
+    expect(migRp.revision).toBe(rpSaved.revision + 1);
+    expect(isNativeCreativeProgram(migRp.program)).toBe(true);
+
+    expect(migOoc.revision).toBe(oocSaved.revision + 1);
+    expect(isNativeCreativeProgram(migOoc.program)).toBe(true);
+    const oocProg = migOoc.program as NativeCreativeProgramV1;
+    expect(oocProg.constitution.modeContractMd).toContain('family="ooc"');
+    expect(migOoc.values?.language).toBe('en');
+    expect(migOoc.values?.persona_unused).toBe(true);
+
+    expect(migHerm.revision).toBe(hermSaved.revision + 1);
+    expect(isNativeTranslationProgram(migHerm.program)).toBe(true);
+    expect(migHerm.values).toEqual({
+      context_integrity: true,
+      adult_context: true,
+    });
+    expect(extractNativeHermeneiaProgram(legacyHerm.program)?.origin?.family).toBe('hermeneia');
+
+    expect(migThird.revision).toBe(thirdParty.revision);
+    expect(isNativeCreativeProgram(migThird.program)).toBe(false);
+
+    // 2. Workspace, saved combination, and per-chat fixed + one-off options all migrated with ZERO conflicts!
+    const wsAfter = promptWorkspace(store);
+    expect(wsAfter.main.presetId).toBe(migNovel.id);
+    expect(isNativeCreativeProgram(wsAfter.main.program)).toBe(true);
+    expect(wsAfter.translation.presetId).toBe(migHerm.id);
+    expect(isNativeTranslationProgram(wsAfter.translation.program)).toBe(true);
+
+    const comboAfter = store.product.stored('prompt-combination', savedCombo.id);
+    expect(comboAfter.revision).toBe(savedCombo.revision + 1);
+    expect(comboAfter.values.register).toBe('contemporary_literary');
+    expect(comboAfter.values.genres).toBe(JSON.stringify(['mystery', 'noir_crime']));
+
+    const chatOptsAfter = chatOptions.get(chat.id);
+    expect(chatOptsAfter.conflicts).toEqual([]);
+    // Explicit false reset preserved (NOT silently reverted to preset's true default)!
+    expect(chatOptsAfter.fixedValues.adult_context).toBe(false);
+    expect(chatOptsAfter.fixedValues.language).toBe(encodeSelectCustomPromptValue('고전 문어체'));
+    expect(chatOptsAfter.pending[0]?.values.pacing).toBe('rapid_advance');
+
+    // 3. Idempotent second run changes nothing!
+    migrateLegacyNativePresets(store);
+    expect(store.product.stored('prompt-preset', novelSaved.id).revision).toBe(migNovel.revision);
+    expect(store.product.stored('prompt-preset', hermSaved.id).revision).toBe(migHerm.revision);
   });
 });
