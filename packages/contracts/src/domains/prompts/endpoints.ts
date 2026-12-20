@@ -109,12 +109,6 @@ export const promptEndpoints = {
     bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES,
     invalidates: ['library'],
   }),
-  cloneNativePreset: defineEndpoint<typeof operations.cloneNativePreset>()({
-    operation: 'prompts.cloneNativePreset',
-    method: 'POST',
-    path: '/prompt-presets/:id/clone-native',
-    invalidates: ['library'],
-  }),
   createCombination: defineEndpoint<typeof operations.createCombination>()({
     operation: 'prompts.createCombination',
     method: 'POST',

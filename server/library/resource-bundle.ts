@@ -17,7 +17,7 @@ import type {
   PackageMediaKind,
 } from '../../core/package-media.js';
 import { remapPortableNarrativeGraphIds } from '../../core/narrative-entities.js';
-import { isNativeCreativeProgram } from '../../core/creative-preset.js';
+import { isNativePromptProgram } from '../../core/creative-preset.js';
 import {
   NATIVE_TRANSFER_FORMAT,
   NATIVE_TRANSFER_VERSION,
@@ -160,7 +160,7 @@ export function captureResourceBundle(
   const needsV4 = file.contents.some(
     (entry) => isNativeWorkContent(entry.source) && usesNativeWorkV4Fields(entry.source.work)
   );
-  const needsV3 = file.prompts.some((entry) => isNativeCreativeProgram(entry.source.program));
+  const needsV3 = file.prompts.some((entry) => isNativePromptProgram(entry.source.program));
   const needsV2 = file.contents.some(
     (entry) => isNativeWorkContent(entry.source) || entry.narrativeGraph !== undefined
   );

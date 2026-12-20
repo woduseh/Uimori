@@ -1,4 +1,4 @@
-import { isNativeCreativeProgram } from '../../core/creative-preset.js';
+import { isNativePromptProgram } from '../../core/creative-preset.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { compiledPackages } from '../../core/package-context.js';
 import { normalizeRisuContentSource } from '../../core/risu-native.js';
@@ -14,7 +14,7 @@ export function nativeRisuSnapshotNeedsRefresh(snapshot: RunSnapshot): boolean {
   if (packages.some(({ native }) => !isDeepStrictEqual(native, normalizeRisuContentSource(native))))
     return true;
   return Object.values(snapshot.profile?.promptPresets ?? {}).some(({ program }) => {
-    if (isNativeCreativeProgram(program)) return false;
+    if (isNativePromptProgram(program)) return false;
     const preset = program.nativeRisuPreset?.preset;
     if (!preset) return false;
     const supported = structuredClone(preset);
@@ -35,7 +35,7 @@ export function supportedNativeRisuSnapshot(snapshot: RunSnapshot): RunSnapshot 
         : pkg;
     });
   for (const preset of Object.values(input.profile?.promptPresets ?? {}))
-    if (!isNativeCreativeProgram(preset.program) && preset.program.nativeRisuPreset)
+    if (!isNativePromptProgram(preset.program) && preset.program.nativeRisuPreset)
       stripDeprecatedRisuPresetFields(preset.program.nativeRisuPreset.preset);
   delete input.nativeRisuExecution;
   delete input.nativeRisuPresetProgram;
@@ -54,7 +54,7 @@ export async function prepareNativeRisuReadOnly(
   const mainProgram = snapshot.profile?.promptPresets?.main?.program;
   if (
     !nativeRisuPackages(snapshot).length &&
-    (!mainProgram || isNativeCreativeProgram(mainProgram) || !mainProgram.nativeRisuPreset)
+    (!mainProgram || isNativePromptProgram(mainProgram) || !mainProgram.nativeRisuPreset)
   )
     return snapshot;
   const input = supportedNativeRisuSnapshot(snapshot);

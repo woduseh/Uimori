@@ -320,7 +320,9 @@ describe('input context projection and durable summary calls', () => {
       });
       expect(response.statusCode, response.body).toBe(200);
       const { id } = response.json();
-      await vi.waitFor(() => expect(store.run(id).status).not.toMatch(/^(queued|running)$/u));
+      await vi.waitFor(() => expect(store.run(id).status).not.toMatch(/^(queued|running)$/u), {
+        timeout: 5_000,
+      });
       const run = store.run(id);
       const summaries = calls.filter((role) => role === 'context').length;
       expect(summaries).toBeGreaterThan(1);

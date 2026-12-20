@@ -1,10 +1,8 @@
+import { validateMainWritingProgram } from '../../core/creative-preset.js';
 import type { CurrentPrompt, PromptRole } from '../../core/product.js';
-import { resolvePromptValues, validateEditableRisuPrompt } from '../../core/risu-prompt.js';
-import hermeneiaOptions from './builtin-prompts/hermeneia-options.json' with { type: 'json' };
+import { resolvePromptValues } from '../../core/risu-prompt.js';
 import hermeneia from './builtin-prompts/hermeneia.json' with { type: 'json' };
-import novelOptions from './builtin-prompts/pheme-novel-options.json' with { type: 'json' };
 import novel from './builtin-prompts/pheme-novel.json' with { type: 'json' };
-import phemeOptions from './builtin-prompts/pheme-options.json' with { type: 'json' };
 import pheme from './builtin-prompts/pheme.json' with { type: 'json' };
 
 const templates = [
@@ -32,16 +30,15 @@ export function builtinPromptTemplates() {
 export function builtinPromptTemplate(id: string) {
   const metadata = templates.find((template) => template.id === id);
   if (!metadata) return undefined;
-  const program = validateEditableRisuPrompt(
-    structuredClone(id === 'hermeneia' ? hermeneia : id === 'pheme-novel' ? novel : pheme)
-  );
+  const raw = id === 'hermeneia' ? hermeneia : id === 'pheme-novel' ? novel : pheme;
+  const program = validateMainWritingProgram(structuredClone(raw), metadata.role, {
+    editable: true,
+  });
+  const defaults = 'defaultControlValues' in program ? (program.defaultControlValues ?? {}) : {};
   return {
     ...metadata,
     program,
-    values: resolvePromptValues(
-      program,
-      id === 'hermeneia' ? hermeneiaOptions : id === 'pheme-novel' ? novelOptions : phemeOptions
-    ),
+    values: resolvePromptValues(program, defaults),
   };
 }
 

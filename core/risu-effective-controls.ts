@@ -1,4 +1,4 @@
-import { isNativeCreativeProgram, type MainWritingProgram } from './native-creative-program.js';
+import { isNativePromptProgram, type MainWritingProgram } from './native-creative-program.js';
 import { nativeRisuToggleControls } from './risu-native-preset.js';
 import { nativeRisuSources } from './risu-native.js';
 import type { ProfileSnapshot } from './product.js';
@@ -44,7 +44,7 @@ export function risuPackageToggleControls(
       result.push(control);
     }
   }
-  if (!program || !isNativeCreativeProgram(program)) return result;
+  if (!program || !isNativePromptProgram(program)) return result;
   const occupied = new Set(promptControls(program).map((item) => item.id));
   return result.map((control) => {
     if (!occupied.has(control.id)) {

@@ -1,6 +1,6 @@
 # Risu 프롬프트 프리셋 필드
 
-`.risup` 기반 레거시 프롬프트 프리셋(`program.nativeRisuPreset`)을 가져오면 Uimori가 무엇을 보관하고 어떻게 쓰는지 정리했어요(네이티브 창작 프리셋 `program.kind = "native-semantic"` 구조는 [프롬프트 실행](PROMPT-RUNTIME.md#네이티브-창작-프리셋-nativecreativeprogramv1)을 참고해요). RisuAI 프리셋 필드 문서를 바탕으로 Uimori가 실제로 보관하는 필드만 남기고 고쳤어요. 가져오는 방법은 [Risu 자료 가져오기](RISU-IMPORT.md#프롬프트-프리셋), 실행 방식은 [프롬프트 실행](PROMPT-RUNTIME.md)에 있어요. 도우미는 저장된 프리셋을 `/program/nativeRisuPreset/preset` 아래 경로로 `resource_read`에서 읽고 `resource_patch`(또는 `resource_save`)로 고쳐요.
+`.risup` 기반 레거시 프롬프트 프리셋(`program.nativeRisuPreset`)을 가져오면 Uimori가 무엇을 보관하고 어떻게 쓰는지 정리했어요(네이티브 창작·번역 프리셋 `program.kind = "native-semantic" | "native-translation-v1"` 구조는 [프롬프트 실행](PROMPT-RUNTIME.md#네이티브-창작-프리셋-nativecreativeprogramv1과-네이티브-번역-프리셋-nativetranslationprogramv1)을 참고해요). RisuAI 프리셋 필드 문서를 바탕으로 Uimori가 실제로 보관하는 필드만 남기고 고쳤어요. 가져오는 방법은 [Risu 자료 가져오기](RISU-IMPORT.md#프롬프트-프리셋), 실행 방식은 [프롬프트 실행](PROMPT-RUNTIME.md)에 있어요. 도우미는 저장된 프리셋을 `/program/nativeRisuPreset/preset` 아래 경로로 `resource_read`에서 읽고 `resource_patch`(또는 `resource_save`)로 고쳐요.
 
 ## 보관하는 필드
 
@@ -51,4 +51,4 @@
 - `PresensePenalty`, `formatingOrder`, `moduleIntergration`, `seperateParameters`처럼 철자가 이상한 Risu 키 이름은 원래 철자 그대로예요. Uimori는 이 필드들을 가져오지 않아요.
 - 알 수 없는 블록 필드는 그대로 보관하지만 실행에는 쓰지 않아요.
 - 가져오지 않은 모델 설정이 필요하면 원본 `.risup` 파일을 따로 보관해요.
-- 내장 Phēmē V6.1.1 및 보존 블록만 수정된 구조 호환 Phēmē `.risup` 사본은 구조 골격 감지를 통해 Semantic IR로 승격 실행되며, 제거 래퍼 블록 수정·`regex`·특수 `promptSettings`·`triggerlua`/`editRequest`·위치 로어 등이 감지되면 `legacy-risu` 경로로 안전 폴백해요([기본 제공 프롬프트](BUILTIN-PROMPTS.md)).
+- 기존 작업실에 저장된 Phēmē V6.1.1 및 Hermēneía 레거시 `.risup` 프리셋(보존 블록만 수정된 사본 포함)은 서버 시작 시 네이티브 정본 프리셋으로 자동 무손실 전환되며, 제거 래퍼 블록 수정·`regex`·특수 `promptSettings`·커스텀 토글이 포함된 프리셋과 서드파티 `.risup` 프리셋은 원본 그대로 `legacy-risu` 경로에서 실행돼요([기본 제공 프롬프트](BUILTIN-PROMPTS.md)).

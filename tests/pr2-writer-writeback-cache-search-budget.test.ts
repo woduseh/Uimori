@@ -49,7 +49,7 @@ import {
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
-import { seedContextPlan } from '../server/story/context-planning.js';
+import { seedContextPlan, withContextProjection } from '../server/story/context-planning.js';
 import { NarrativeLedgerExtractorRunner } from '../server/story/narrative-ledger-extractor-runner.js';
 import { undoWriterWriteback } from '../server/story/writer-writeback.js';
 import { Store } from '../server/store.js';
@@ -575,6 +575,9 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
     );
     store.startRun(run.id);
     let execSnap = await prepareNativeRisuRun(run.snapshot);
+    if (execSnap.contextPlan?.status === 'pending') {
+      execSnap = withContextProjection(execSnap, [], null);
+    }
     execSnap = compileSnapshotPrompt(execSnap);
     execSnap = {
       ...execSnap,
@@ -925,6 +928,9 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
     );
     store.startRun(run.id);
     let execSnap = await prepareNativeRisuRun(run.snapshot);
+    if (execSnap.contextPlan?.status === 'pending') {
+      execSnap = withContextProjection(execSnap, [], null);
+    }
     execSnap = compileSnapshotPrompt(execSnap);
 
     const progressTexts: string[] = [];

@@ -6,16 +6,11 @@ import {
   type LibraryContent,
 } from '../../core/content-model.js';
 import {
-  creativePolicyFromPhemeValues,
   defaultCreativePolicy,
   type CreativePolicy,
   type ResponseUnitPolicy,
 } from '../../core/creative-policy.js';
-import {
-  canonicalJson,
-  isNativeCreativeProgram,
-  resolvePhemeAdapter,
-} from '../../core/creative-preset.js';
+import { canonicalJson, isNativeCreativeProgram } from '../../core/creative-preset.js';
 import {
   buildCanonEntityIndex,
   buildEntityResourceAliases,
@@ -66,8 +61,6 @@ import {
 } from '../../core/native-visuals.js';
 import type { NativeOpeningStaging } from '../../core/native-work.js';
 import type { PackageStartSnapshot } from '../../core/package-start.js';
-import { effectiveRisuControls } from '../../core/risu-effective-controls.js';
-import { promptControls, resolveControlValues } from '../../core/risu-prompt.js';
 import { sceneInContext } from '../../core/scene-context.js';
 import {
   normalizeStoryGuideCards,
@@ -97,29 +90,10 @@ function runValidated<T>(fn: () => T): T {
   }
 }
 
-function presetPolicyFromSnapshot(snapshot: RunSnapshot): {
-  policy: CreativePolicy | undefined;
-  isVerifiedPhemeRisu: boolean;
-} {
+function presetPolicyFromSnapshot(snapshot: RunSnapshot): CreativePolicy | undefined {
   const preset = snapshot.profile?.promptPresets?.main;
-  if (!preset) return { policy: undefined, isVerifiedPhemeRisu: false };
-  if (isNativeCreativeProgram(preset.program)) {
-    return { policy: structuredClone(preset.program.defaultPolicy), isVerifiedPhemeRisu: false };
-  }
-  const adapter = resolvePhemeAdapter(preset.program);
-  if (!adapter) return { policy: undefined, isVerifiedPhemeRisu: false };
-  const controls = snapshot.profile
-    ? effectiveRisuControls(snapshot.profile, preset.program)
-    : promptControls(preset.program);
-  const rawValues =
-    snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
-    preset.values ??
-    {};
-  const resolved = resolveControlValues(controls, rawValues);
-  return {
-    policy: creativePolicyFromPhemeValues(adapter.dialect, resolved),
-    isVerifiedPhemeRisu: adapter.verifiedBuiltin,
-  };
+  if (!preset || !isNativeCreativeProgram(preset.program)) return undefined;
+  return structuredClone(preset.program.defaultPolicy);
 }
 
 function resolveOpeningStaging(
@@ -350,7 +324,7 @@ function resolveEffectivePolicyAndPerspective(params: {
   responseUnitNormalized?: { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy };
 } {
   const { bot, snapshot, graph, defaults, mergedDirection, openingStaging } = params;
-  const { policy: presetPolicy, isVerifiedPhemeRisu } = presetPolicyFromSnapshot(snapshot);
+  const presetPolicy = presetPolicyFromSnapshot(snapshot);
   const basePolicy: CreativePolicy = (() => {
     if (!isNativeWorkContent(bot)) {
       return structuredClone(presetPolicy ?? defaultCreativePolicy('novel'));
@@ -395,24 +369,9 @@ function resolveEffectivePolicyAndPerspective(params: {
     }
   }
 
-  // Verified Phēmē V6.1.1 RISUP mode contracts fix responseUnit per dialect (novel=manuscript,
-  // roleplay=exchange); keep effectivePolicy.authorship.responseUnit aligned with the active contract.
-  // Editable Native Creative Presets honor effectivePolicy.authorship.responseUnit directly.
-  let responseUnitNormalized:
+  const responseUnitNormalized:
     | { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy }
-    | undefined;
-  if (isVerifiedPhemeRisu) {
-    const requestedResponseUnit = basePolicy.authorship.responseUnit;
-    const normalizedResponseUnit: ResponseUnitPolicy =
-      basePolicy.mode === 'novel' ? 'manuscript' : 'exchange';
-    if (requestedResponseUnit !== normalizedResponseUnit) {
-      responseUnitNormalized = {
-        requested: requestedResponseUnit,
-        effective: normalizedResponseUnit,
-      };
-    }
-    basePolicy.authorship.responseUnit = normalizedResponseUnit;
-  }
+    | undefined = undefined;
 
   const entitiesById = new Map(graph.entities.filter((e) => !e.archived).map((e) => [e.id, e]));
 

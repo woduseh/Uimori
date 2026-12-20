@@ -2,8 +2,8 @@
 
 Uimori는 두 가지 프롬프트 프로그램과 실행 파이프라인을 함께 지원해요.
 
-- **레거시 Risu 프롬프트 (`risu-native-prompt-2`)**: 필수 `nativeRisuPreset` 안에 Risu의 `promptTemplate`, CBS 본문, 토글 선언, 기본 변수, 프리셋 정규식을 원본 그대로 보관하고 실행해요.
-- **의미론적 창작 엔진 (`uimori-semantic-ir-1`, v0.58+)**: 안정 영역과 휘발 영역의 권한·캐시 경계를 분리한 **6구역 Semantic Prompt IR**로 조립한 뒤 각 프로바이더의 네이티브 프로토콜 규격으로 직접 내려요(`lowerSemanticPrompt`). 내장 **Phēmē V6.1.1**의 네이티브 승격 경로, **네이티브 창작 프리셋(`NativeCreativeProgramV1`)**, 그리고 **네이티브 작품(`native-work-v1`)**이 이 파이프라인을 사용해요.
+- **레거시 Risu 프롬프트 (`risu-native-prompt-2`)**: 필수 `nativeRisuPreset` 안에 서드파티 `.risup`의 `promptTemplate`, CBS 본문, 토글 선언, 기본 변수, 프리셋 정규식을 원본 그대로 보관하고 실행해요.
+- **의미론적 창작 엔진 (`uimori-semantic-ir-1`, v0.58+) 및 네이티브 번역 프롬프트 (`native-translation-v1`)**: 메인 창작에서는 안정 영역과 휘발 영역의 권한·캐시 경계를 분리한 **6구역 Semantic Prompt IR**로 조립한 뒤 각 프로바이더의 네이티브 프로토콜 규격으로 직접 내려요(`lowerSemanticPrompt`). 내장 Phēmē를 포함한 **네이티브 창작 프리셋(`NativeCreativeProgramV1`)**과 **네이티브 작품(`native-work-v1`)**이 이 파이프라인을 사용하며, 번역에서는 내장 Hermēneía를 포함한 **네이티브 번역 프리셋(`NativeTranslationProgramV1`)**이 CBS worker 없이 시스템 캐시 경계와 번역 입력을 직접 조립해요.
 
 저장·가져오기·복원은 각 형식의 계약을 엄격히 검사하며, 기존 Risu 봇·프리셋의 `risu-native-prompt-2` 와이어 출력은 바이트 단위로 그대로 유지돼요.
 
@@ -17,8 +17,9 @@ Uimori는 두 가지 프롬프트 프로그램과 실행 파이프라인을 함�
   - **OpenAI Responses / Chat 호환 / Codex**: `gpt-6.2` 계열 Responses 모델은 `input[0]`의 `developer` 안정 블록과 최상위 휘발 `instructions`로 분리(`responses-turn-instructions`)하고, 그 외 Responses 모델은 `ordered-system`으로 배치해요. Codex는 이스케이프 없는 순수 산문 입력으로 직렬화해요.
 - **요청 미리보기 진단과 창작 의도 전달 영수증**: **다음 요청 미리보기**의 **Turn Frame과 캐시 경계** 카드에서 **창작 의도 전달 영수증(`deliveryReceipt`)**(시점·주체/단위·형식·`CreativePolicy.frame`·인식 규칙 `epistemicMode`·활성 캐스트의 전달 상태 `applied`/`unused`/`withheld`/`discoverable`/`fallback`과 전달 진실 목록), 6구역(7행) 추정 토큰 분포, 캐시 앵커, 프로토콜 배치 정상 여부를 호출 전에 확인할 수 있어요.
 
-### 네이티브 창작 프리셋 (`NativeCreativeProgramV1`)
-- `role="main"` 전용으로 `program.kind = "native-semantic"` 형식을 사용해요. **집필 철학**, **인물과 세계**, **문체와 연출**, **독자 취향**, **창작 옵션**(`controls`, 최대 80개·선택지 최대 60개; Phēmē 복제 시 14개 옵션·30개 장르 포함), **집필 방식**(`defaultPolicy`: `frame` `'character' | 'ensemble'`, `context.epistemicMode` 기본값 `'dramatic_irony'`) 6개 구역으로 구성되며, 문구나 옵션을 자유롭게 편집해도 의미론적 창작 엔진과 Block 22 인계 기조, Zone 1~4 캐시 안정성이 그대로 유지돼요. Risu 봇·모듈 토글과 옵션 ID가 겹칠 때는 봇·모듈 토글을 충돌 없는 네임스페이스 ID(`risu-toggle:...`)로 격리해 양쪽 값을 독립적으로 유지하고 CBS `toggle_<원래 키>`에 정상 전달해요.
+### 네이티브 창작 프리셋 (`NativeCreativeProgramV1`)과 네이티브 번역 프리셋 (`NativeTranslationProgramV1`)
+- **네이티브 창작 프리셋 (`role="main"`, `program.kind = "native-semantic"`)**: **집필 철학**(특수 작업용 `modeContractMd` 선택 포함), **인물과 세계**, **문체와 연출**, **독자 취향**, **창작 옵션**(`controls`, 최대 80개·선택지 최대 60개; 내장 Phēmē는 14개 옵션·30개 장르 포함), **집필 방식**(`defaultPolicy`: `frame` `'character' | 'ensemble'`, `context.epistemicMode` 기본값 `'dramatic_irony'`) 6개 구역으로 구성되며, 문구나 옵션을 자유롭게 편집해도 의미론적 창작 엔진과 인계 기조, Zone 1~4 캐시 안정성이 그대로 유지돼요. Risu 봇·모듈 토글과 옵션 ID가 겹칠 때는 봇·모듈 토글을 충돌 없는 네임스페이스 ID(`risu-toggle:...`)로 격리해 양쪽 값을 독립적으로 유지하고 CBS `toggle_<원래 키>`에 정상 전달해요.
+- **네이티브 번역 프리셋 (`role="translation"`, `program.kind = "native-translation-v1"`)**: **번역 원칙**(`welcomeMd`, `principlesMd`), **문체와 출력 규칙**(`proseCraftMd`, `contractMd`, `direction.handoffMd`), **번역 옵션**(`controls`, `defaultControlValues`)으로 구성되며 CBS 평가 없이 시스템 지침 끝 캐시 앵커(`native.translation.cache`)와 번역 원문·문맥·용어집을 직접 컴파일해요.
 - **Risu 훅 안전 호환**:
   - 순수 `triggerlua`(`onStart`, `onInput`, `onOutput`, `onButtonClick`, `editDisplay`, `editInput`, `editOutput`)가 포함된 Risu 카드·모듈은 네이티브 창작 프리셋과 함께 **Semantic Prompt IR (`uimori-semantic-ir-1`)** 경로로 바로 실행돼요.
   - 요청 메시지를 직접 변형하는 `editRequest`/`request` 훅이 포함된 Risu 카드·모듈이 감지되면 실행 직전(`prepareNativeRisuRequest`)에 Semantic IR을 인메모리 논리 메시지 배열로 안전하게 평탄화해 훅을 통과시켜요. 이때 `turnDirectives`를 `immutableTranscript` 직후(`turnContext`와 `currentInput` 모두 앞)에 정렬하고, 원본 semantic 메타·파트 정보와 프로바이더별 안전 로워링(Anthropic `<story_opening/>` 가드 및 mid-system 폴딩, Gemini 4 `system_input` 유지)을 함께 보존해요(미리보기에서는 실제 실행 시 적용됨을 `NATIVE_EDIT_REQUEST_DEFERRED`로 안내해요).
@@ -34,13 +35,13 @@ RISUP 가져오기는 프롬프트 관련 필드만 선택해요. API 키·연�
 
 폐기된 인스트럭트 템플릿 필드(`useInstructPrompt`, `instructChatTemplate`, `JinjaTemplate`)는 가져오기·저장·내보내기 시 별도 안내 없이 제외해요. `jailbreak`·`cot` 블록과 `jailbreakToggle`·`chainOfThought`는 원본 데이터에 보존하고 런타임에서 일반 블록(`plain`)과 같은 방식으로 평가·컴파일해요(편집기 블록 추가 메뉴에서는 새로 추가하지 않아요). `promptSettings`의 레거시 키(`sendName`, `sendChatAsSystem`, `postEndInnerFormat`, `assistantPrefill`, `utilOverride`, `customChainOfThought`)도 원본 JSON에 보존하지만 실행이나 응답 시작 문구(prefill) 주입에는 적용하지 않아요.
 
-`promptControls()`는 레거시 Risu 프리셋의 `customPromptTemplateToggle`뿐 아니라 네이티브 창작 프리셋(`NativeCreativeProgramV1`)의 선언형 `controls`/`defaultControlValues`(`boolean`, `select`[`allowCustomText` 직접 입력], `multi`, `text`)에서도 입력 UI를 계산해요. 레거시 Risu 선택 토글 값은 문자열 인덱스이고 기본은 `"0"`(첫 항목), 켜기/끄기 기본은 `"0"`(끔), 텍스트 기본은 빈 문자열이에요. 값이 없거나 null이면 해당 기본값으로 해석하며, 이미 선택한 값과 프리셋의 명시적 기본 선택값은 유지해요. 옵션 프리셋(`SavedPromptCombination`)도 Risu·네이티브 프리셋 양쪽을 지원하며, 화면은 workspace revision CAS로 저장하고 도우미·MCP 조합 관리에서는 `expectedRevision`을 선택 인수로 받아 전달한 경우에만 충돌을 검사해요(정의가 다른 조합은 적용하지 않아요).
+`promptControls()`는 레거시 Risu 프리셋의 `customPromptTemplateToggle`뿐 아니라 네이티브 창작·번역 프리셋(`NativeCreativeProgramV1`, `NativeTranslationProgramV1`)의 선언형 `controls`/`defaultControlValues`(`boolean`, `select`[`allowCustomText` 직접 입력], `multi`, `text`)에서도 입력 UI를 계산해요. 레거시 Risu 선택 토글 값은 문자열 인덱스이고 기본은 `"0"`(첫 항목), 켜기/끄기 기본은 `"0"`(끔), 텍스트 기본은 빈 문자열이에요. 값이 없거나 null이면 해당 기본값으로 해석하며, 이미 선택한 값과 프리셋의 명시적 기본 선택값은 유지해요. 옵션 프리셋(`SavedPromptCombination`)도 Risu·네이티브 프리셋 양쪽을 지원하며, 화면은 workspace revision CAS로 저장하고 도우미·MCP 조합 관리에서는 `expectedRevision`을 선택 인수로 받아 전달한 경우에만 충돌을 검사해요(정의가 다른 조합은 적용하지 않아요).
 
 채팅 옵션은 프리셋에 더해 연결 모듈의 `customModuleToggle`과 카드의 `extensions.risuai.toggles`를 합쳐 계산해요. 이 합산은 원본 프리셋을 수정하지 않아요. 같은 키의 호환되는 정의는 한 값을 공유하고, 타입이나 선택값 구성이 다르면 충돌을 알려요. 한글·점 등 원래 키를 CBS의 `toggle_<원래 키>`로 전달하며 객체 예약키는 충돌 없는 호스트 ID로 표시해요. 카드·모듈 값도 채팅 고정·다음 요청의 정의 해시와 예약 트랜잭션으로 보호해요. 모델·연결·샘플링 선택은 토글 원본으로 덮어쓰지 않아요.
 
 일반적인 지속 조건은 **메모·정정**에 적어요. **채팅 설정 → 생성 설정 → 모델과 프롬프트**의 **작가 노트**는 현재 채팅에만 저장하고 본문용 Risu `authornote` 슬롯과 `{{authornote}}` CBS에 같은 값으로 제공해요. 비워 두면 프리셋의 `authornote` 기본값이 기존처럼 사용돼요. 이 값은 구조화된 사용자 메모·정정과 별개이며, 번역 프롬프트에는 채팅별 작가 노트를 주입하지 않아요. 독립 채팅 복사와 개인 채팅 백업에서는 이어 쓰기 설정으로 함께 보존해요.
 
-기본 제공 Phēmē·Hermēneía도 동일한 원본 형식이에요. [기본 제공 프롬프트](BUILTIN-PROMPTS.md)를 참고해요.
+기본 제공 Phēmē·Hermēneía는 네이티브 정본 형식으로 제공돼요. [기본 제공 프롬프트](BUILTIN-PROMPTS.md)를 참고해요.
 
 ## 레거시 Risu 프롬프트 실행과 보존
 

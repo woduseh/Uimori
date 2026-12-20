@@ -10,7 +10,7 @@ import { validateTheme } from '../../core/themes.js';
 import { assertThemeAssetsStored } from './theme-assets.js';
 import { ValidationError } from '../../core/validation-error.js';
 import type { Store } from '../store.js';
-import { isNativeCreativeProgram } from '../../core/creative-preset.js';
+import { isNativePromptProgram } from '../../core/creative-preset.js';
 import { isNativeWorkContent } from '../../core/content-model.js';
 import type {
   ContentEditModel,
@@ -290,7 +290,7 @@ export function cloneResource(store: Store, request: CloneResource) {
     } else if (request.kind === 'prompt-preset') {
       const preset = model as PromptEditModel;
       preset.title = request.title;
-      if (request.syncNativeName && !isNativeCreativeProgram(preset.program)) {
+      if (request.syncNativeName && !isNativePromptProgram(preset.program)) {
         preset.program.nativeRisuPreset.preset.name = request.title;
       }
     } else {

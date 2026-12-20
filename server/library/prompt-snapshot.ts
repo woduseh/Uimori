@@ -9,6 +9,7 @@ import {
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import { applyMessageChanges } from '../../core/message-changes.js';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { resolveEffectiveMainPreset } from './effective-main-preset.js';
 import { nativeCharacterExamples, nativePromptSlots } from './native-prompt-slots.js';
 import { effectiveRisuControls } from '../../core/risu-effective-controls.js';
@@ -21,7 +22,6 @@ import {
   compileRisuPrompt,
   type PromptCompilerVersion,
   type PromptHistoryMessage,
-  type RisuPrompt,
   type PromptValue,
 } from '../../core/risu-prompt.js';
 import type { RunSnapshot, Source } from '../../core/types.js';
@@ -40,12 +40,11 @@ import {
   nativeRisuPresetPending,
   projectNativeRisuPresetProgram,
 } from '../risu/risu-native-preset.js';
-import { isNativeCreativeProgram, type MainWritingProgram } from '../../core/creative-preset.js';
 import {
-  compilePhemeToSemanticIr,
-  resolvePhemeAdapter,
+  isNativePromptProgram,
   resolveWritingEngine,
-} from './pheme-semantic-adapter.js';
+  type MainWritingProgram,
+} from '../../core/creative-preset.js';
 import { compileNativePresetToSemanticIr } from './native-pheme-preset.js';
 import { compileNativeWorkToSemanticIr } from './native-work-compiler.js';
 import { PROMPT_COMPILER_VERSION } from '../../core/risu-prompt.js';
@@ -371,57 +370,23 @@ export function compileSnapshotPrompt(
     const semanticInput = snapshot.narrative?.canonEntityIndexMd.trim()
       ? buildMainInput(snapshot, [], packages, { excludeIndexedEntityCatalog: true })
       : input;
-    if (decision.nativeProgram) {
-      const preset = snapshot.profile?.promptPresets?.main;
-      const presetControlValues =
-        values !== undefined
-          ? values
-          : !program && effectiveMain
-            ? effectiveMain.values
-            : preset && (!program || program === preset.program)
-              ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
-                preset.values)
-              : undefined;
-      const promptCompilation = compileNativePresetToSemanticIr({
-        snapshot,
-        program: decision.nativeProgram,
-        packages,
-        input: semanticInput,
-        ...(presetControlValues !== undefined ? { values: presetControlValues } : {}),
-      });
-      if (
-        resolveTemplateVariableContext(snapshot.profile).variableDefaultsError ===
-        'TEMPLATE_VARIABLE_DEFAULTS_LIMIT'
-      )
-        promptCompilation.warnings.push('TEMPLATE_VARIABLE_DEFAULTS_LIMIT');
-      return stampCompilerVersion(snapshot, promptCompilation);
-    }
-    const selected = projectNativeRisuPresetProgram(snapshot, authored as RisuPrompt);
     const preset = snapshot.profile?.promptPresets?.main;
-    const samePreset =
-      preset !== undefined &&
-      (!program ||
-        program === preset.program ||
-        resolvePhemeAdapter(preset.program)?.normalizedHash === decision.adapter.normalizedHash);
     const presetControlValues =
-      !program && effectiveMain
-        ? effectiveMain.values
-        : samePreset
-          ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
-            preset.values)
-          : undefined;
-    const promptCompilation = compilePhemeToSemanticIr({
+      values !== undefined
+        ? values
+        : !program && effectiveMain
+          ? effectiveMain.values
+          : preset &&
+              (!program || program === preset.program || isDeepStrictEqual(program, preset.program))
+            ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
+              preset.values)
+            : undefined;
+    const promptCompilation = compileNativePresetToSemanticIr({
       snapshot,
-      adapter: decision.adapter,
-      evaluatedProgram: selected,
+      program: decision.nativeProgram,
       packages,
       input: semanticInput,
-      ...(snapshot.profile ? { controls: effectiveRisuControls(snapshot.profile, selected) } : {}),
-      ...(values !== undefined
-        ? { values }
-        : presetControlValues !== undefined
-          ? { values: presetControlValues }
-          : {}),
+      ...(presetControlValues !== undefined ? { values: presetControlValues } : {}),
     });
     if (
       resolveTemplateVariableContext(snapshot.profile).variableDefaultsError ===
@@ -430,7 +395,10 @@ export function compileSnapshotPrompt(
       promptCompilation.warnings.push('TEMPLATE_VARIABLE_DEFAULTS_LIMIT');
     return stampCompilerVersion(snapshot, promptCompilation);
   }
-  const selected = projectNativeRisuPresetProgram(snapshot, authored as RisuPrompt);
+  if (isNativePromptProgram(authored)) {
+    throw new Error('NATIVE_CREATIVE_PROGRAM_REQUIRES_SEMANTIC_IR');
+  }
+  const selected = projectNativeRisuPresetProgram(snapshot, authored);
   const useNativeWorkSemanticIr =
     Boolean(snapshot.profile?.nativeWork) &&
     !program &&
@@ -446,9 +414,6 @@ export function compileSnapshotPrompt(
       input: semanticInput,
     });
     return stampCompilerVersion(snapshot, promptCompilation);
-  }
-  if (isNativeCreativeProgram(authored)) {
-    throw new Error('NATIVE_CREATIVE_PROGRAM_REQUIRES_SEMANTIC_IR');
   }
   const context = contextFromPackages(snapshot, packages, input);
   const promptCompilation = compileRisuPrompt(selected, {

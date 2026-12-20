@@ -30,7 +30,8 @@ import {
 import { EditorHelperContext, type EditorHelperOpener } from '../helper/editor-helper.js';
 import {
   isNativeCreativeProgram,
-  type MainWritingProgram,
+  isNativeTranslationProgram,
+  type PromptProgram,
 } from '../../../core/native-creative-program.js';
 import type { ResourceEditorSession, EditorState } from './resource-editor-session.js';
 import { libraryChangedKey } from '../../lib/api.js';
@@ -278,15 +279,27 @@ export function useResourceEditor<Model extends ResourceModel>(session: Resource
 
 const EditorContextValue = createContext<ResourceEditorValue | null>(null);
 function SavedResourcePreview({ model }: { model: ResourceModel }) {
-  const promptText = (program: MainWritingProgram) => {
+  const promptText = (program: PromptProgram) => {
     if (isNativeCreativeProgram(program)) {
       return [
         program.constitution.welcomeMd,
         program.constitution.creativePrinciplesMd,
+        program.constitution.modeContractMd,
         program.constitution.characterCraftMd,
         program.constitution.proseCraftMd,
         program.direction.readerPreferencesMd,
         program.direction.responseStyleMd,
+        program.direction.handoffMd,
+      ]
+        .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+        .join('\n\n');
+    }
+    if (isNativeTranslationProgram(program)) {
+      return [
+        program.constitution.welcomeMd,
+        program.constitution.principlesMd,
+        program.constitution.proseCraftMd,
+        program.constitution.contractMd,
         program.direction.handoffMd,
       ]
         .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)

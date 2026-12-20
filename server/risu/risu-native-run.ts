@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { isNativeCreativeProgram } from '../../core/creative-preset.js';
+import { assetGuidancePhiId, excludedAssetGuidanceSet } from '../../core/bot-assets.js';
+import { isNativePromptProgram } from '../../core/creative-preset.js';
+import { resolveEffectiveMainPreset } from '../library/effective-main-preset.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { nativeRisuFieldKey } from '../../core/risu-native-execution.js';
 import { validateChatVariableValues } from '../../core/chat-variables.js';
@@ -85,7 +87,7 @@ export const nativeRisuPending = (snapshot: RunSnapshot) => {
   const mainProgram = snapshot.profile?.promptPresets?.main?.program;
   return (
     (nativeRisuPackages(snapshot).length > 0 ||
-      (!!mainProgram && !isNativeCreativeProgram(mainProgram) && !!mainProgram.nativeRisuPreset)) &&
+      (!!mainProgram && !isNativePromptProgram(mainProgram) && !!mainProgram.nativeRisuPreset)) &&
     !snapshot.nativeRisuExecution
   );
 };
@@ -133,11 +135,25 @@ export async function prepareNativeRisuRun(
   messages.push({ id: 'current-input', role: 'user', data: edited.text });
   await invoke('start');
   validateNativeImageMessageIdentity(snapshot, messages);
+  const evaluateCardGlobalNote = isNativePromptProgram(
+    resolveEffectiveMainPreset(snapshot)?.program
+  );
   const fieldPlan: { key: string; fields: Record<string, string> }[] = [];
   for (const { attachment, pkg } of nativeRisuPackages(snapshot)) {
+    const excludePhi =
+      attachment.role === 'bot' &&
+      excludedAssetGuidanceSet(snapshot.settings).has(assetGuidancePhiId(pkg.id));
+    const rawPhi =
+      evaluateCardGlobalNote &&
+      attachment.role === 'bot' &&
+      !excludePhi &&
+      typeof pkg.nativeRisu?.card.post_history_instructions === 'string'
+        ? pkg.nativeRisu.card.post_history_instructions.replace(/\{\{original\}\}/giu, '')
+        : '';
     const authored = {
       body: pkg.body ?? '',
       ...(attachment.role === 'bot' ? exampleFields(snapshot, pkg) : {}),
+      ...(rawPhi.trim() ? { globalNote: rawPhi } : {}),
       ...Object.fromEntries(pkg.lore.map((entry) => [`lore:${entry.id}`, entry.text])),
     };
     fieldPlan.push({ key: nativeRisuFieldKey(attachment), fields: authored });

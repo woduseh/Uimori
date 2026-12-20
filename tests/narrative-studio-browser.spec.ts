@@ -677,7 +677,7 @@ test('NARRUI05 legacy Risu bot stays uncluttered with entity graph tucked under 
   await expect(page.getByTestId('turn-frame-bar')).toBeVisible();
 });
 
-test('NARRUI06 native creative preset 5-section editor and 1-click built-in Phēmē native clone', async ({
+test('NARRUI06 canonical native creative and translation preset Studio editors and built-in Phēmē/Hermēneía templates', async ({
   page,
   request,
 }) => {
@@ -689,16 +689,31 @@ test('NARRUI06 native creative preset 5-section editor and 1-click built-in Phē
   const promptLibrary = page.getByTestId('prompt-library');
   await expect(promptLibrary).toBeVisible();
 
-  // 1. Create a fresh Native Creative Preset via prompt tools menu
-  await promptLibrary.getByLabel('프롬프트 메뉴', { exact: true }).click();
-  await page.getByTestId('create-native-preset-button').click();
+  // 1. Create a fresh Native Creative Preset directly via '새 프롬프트'
+  await promptLibrary.getByRole('button', { name: '새 프롬프트', exact: true }).first().click();
 
   const editor = page.getByTestId('prompt-editor');
   await expect(editor).toBeVisible();
   await expect(editor.getByTestId('native-creative-preset-editor')).toBeVisible();
-  for (const tabName of ['집필 철학', '인물과 세계', '문체와 연출', '독자 취향', '집필 방식']) {
+  for (const tabName of [
+    '집필 철학',
+    '인물과 세계',
+    '문체와 연출',
+    '독자 취향',
+    '창작 옵션',
+    '집필 방식',
+  ]) {
     await expect(editor.getByRole('tab', { name: tabName, exact: true })).toBeVisible();
   }
+
+  // Switching role on an unsaved new preset switches cleanly to Native Translation Preset editor and back
+  await editor.getByLabel('프롬프트 역할', { exact: true }).selectOption('translation');
+  await expect(editor.getByTestId('native-translation-preset-editor')).toBeVisible();
+  for (const tabName of ['번역 원칙', '문체와 출력 규칙', '번역 옵션']) {
+    await expect(editor.getByRole('tab', { name: tabName, exact: true })).toBeVisible();
+  }
+  await editor.getByLabel('프롬프트 역할', { exact: true }).selectOption('main');
+  await expect(editor.getByTestId('native-creative-preset-editor')).toBeVisible();
 
   const customTitle = `내 네이티브 프리셋 ${Date.now()}`;
   await editor.getByLabel('프롬프트 이름', { exact: true }).fill(customTitle);
@@ -716,7 +731,7 @@ test('NARRUI06 native creative preset 5-section editor and 1-click built-in Phē
   await expect(customCard).toBeVisible();
   await expect(customCard).toContainText('네이티브');
 
-  // 2. Seed a built-in Phēmē preset via template API, then 1-click clone to Native Preset in UI
+  // 2. Seed built-in Phēmē Novel & Hermēneía templates via template API — both open directly as canonical Native presets!
   const phemeTpl = await apiJson<{
     title: string;
     role: 'main';
@@ -731,18 +746,34 @@ test('NARRUI06 native creative preset 5-section editor and 1-click built-in Phē
     values: phemeTpl.values,
   });
 
+  const hermTpl = await apiJson<{
+    title: string;
+    role: 'translation';
+    program: unknown;
+    values: Record<string, unknown>;
+  }>(request, 'GET', '/api/prompt-templates/hermeneia');
+  const hermTitle = `내장 헤르메네이아 테스트 ${Date.now()}`;
+  const createdHerm = await apiJson<{ id: string }>(request, 'POST', '/api/prompt-presets', {
+    title: hermTitle,
+    role: hermTpl.role,
+    program: hermTpl.program,
+    values: hermTpl.values,
+  });
+
   await page.reload();
   await page.getByRole('tab', { name: '프롬프트', exact: true }).click();
   await expect(promptLibrary).toBeVisible();
   await promptLibrary.locator('.library-open-content', { hasText: phemeTitle }).first().click();
   await expect(editor).toBeVisible();
-  const cloneBtn = editor.getByTestId('clone-native-preset-banner-button');
-  await expect(cloneBtn).toBeVisible();
-  await cloneBtn.click();
-
   await expect(editor.getByTestId('native-creative-preset-editor')).toBeVisible();
   await expect(editor.getByTestId('native-preset-origin')).toContainText('Phēmē v6.1.1 기반');
   expect(createdPheme.id).toBeTruthy();
+
+  await editor.getByRole('button', { name: '프롬프트 목록', exact: true }).click();
+  await promptLibrary.locator('.library-open-content', { hasText: hermTitle }).first().click();
+  await expect(editor.getByTestId('native-translation-preset-editor')).toBeVisible();
+  await expect(editor.getByTestId('native-preset-origin')).toContainText('Hermēneía v1.3.0 기반');
+  expect(createdHerm.id).toBeTruthy();
 });
 
 test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscript selection to narrative event', async ({

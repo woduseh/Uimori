@@ -13,7 +13,7 @@ import {
 import { SettingsIcon } from '../../ui/ui-icons.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isSemanticCompatibleMainProgram } from '../../../core/pheme-skeleton.js';
+import { isNativeCreativeProgram } from '../../../core/native-creative-program.js';
 import { isNativeWorkContent, type ChatProfile, type Library } from '../../../core/product.js';
 import type { ExternalJudgmentProvider } from '../../../core/judgment-settings.js';
 import { chatEndpoints, promptEndpoints } from '#contracts';
@@ -178,10 +178,9 @@ export function ProfileEditor({
     ? Boolean(
         pinnedPrompt &&
           pinnedPrompt.programKind !== 'native-semantic' &&
-          !pinnedPrompt.semanticCompatible &&
-          !pinnedPrompt.phemeBuiltin
+          !pinnedPrompt.semanticCompatible
       )
-    : Boolean(workspace && !isSemanticCompatibleMainProgram(workspace.main.program));
+    : Boolean(workspace && !isNativeCreativeProgram(workspace.main.program));
   const showLegacyPresetInheritanceNotice = isNativeWorkBot && isLegacyMainPreset;
   const modelId = value.pinned?.mainModel?.id;
   const selectedModelId = modelId ?? workspace?.modelRoutes.main?.id;

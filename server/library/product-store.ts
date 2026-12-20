@@ -76,11 +76,7 @@ import {
   validateModelSnapshot,
 } from '../providers/provider-archive.js';
 
-import {
-  isNativeCreativeProgram,
-  resolvePhemeAdapter,
-  validateMainWritingProgram,
-} from '../../core/creative-preset.js';
+import { isNativePromptProgram, validateMainWritingProgram } from '../../core/creative-preset.js';
 import {
   promptControls,
   resolveEditablePromptValues,
@@ -270,12 +266,7 @@ export class ProductStore {
         v.revision AS revision,
         COALESCE(v.title, json_extract(v.body,'$.title')) AS title,
         COALESCE(v.subkind, json_extract(v.body,'$.role')) AS role,
-        json_extract(v.body,'$.program.kind') AS programKind,
-        CASE
-          WHEN json_extract(v.body,'$.program.nativeRisuPreset.preset.promptTemplate[0].id') = 'pheme-v6-welcome'
-          THEN v.body
-          ELSE NULL
-        END AS phemeCandidateBody
+        json_extract(v.body,'$.program.kind') AS programKind
       FROM versions v WHERE v.kind='prompt-preset'
         AND NOT EXISTS(SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id)
       ORDER BY v.id
@@ -283,28 +274,19 @@ export class ProductStore {
       )
       .all() as Row[];
     return rows.map((row) => {
-      const programKind: 'risu' | 'native-semantic' =
-        row.programKind === 'native-semantic' ? 'native-semantic' : 'risu';
-      let phemeBuiltin = false;
-      let semanticCompatible = programKind === 'native-semantic';
-      if (programKind === 'risu' && typeof row.phemeCandidateBody === 'string') {
-        try {
-          const parsed = JSON.parse(row.phemeCandidateBody) as PromptPreset;
-          const adapter = resolvePhemeAdapter(parsed.program);
-          phemeBuiltin = Boolean(adapter?.verifiedBuiltin);
-          semanticCompatible = Boolean(adapter);
-        } catch {
-          phemeBuiltin = false;
-          semanticCompatible = false;
-        }
-      }
+      const programKind: 'risu' | 'native-semantic' | 'native-translation-v1' =
+        row.programKind === 'native-semantic'
+          ? 'native-semantic'
+          : row.programKind === 'native-translation-v1'
+            ? 'native-translation-v1'
+            : 'risu';
+      const semanticCompatible = programKind === 'native-semantic';
       return {
         id: String(row.id),
         revision: Number(row.revision),
         title: String(row.title),
         role: String(row.role) as PromptPreset['role'],
         programKind,
-        ...(phemeBuiltin ? { phemeBuiltin: true } : {}),
         ...(semanticCompatible ? { semanticCompatible: true } : {}),
       };
     });
@@ -1169,8 +1151,8 @@ export class ProductStore {
       } else {
         const ws = promptWorkspace(this.store);
         if (
-          (!isNativeCreativeProgram(ws.main.program) && ws.main.program.nativeRisuPreset) ||
-          (!isNativeCreativeProgram(ws.translation.program) &&
+          (!isNativePromptProgram(ws.main.program) && ws.main.program.nativeRisuPreset) ||
+          (!isNativePromptProgram(ws.translation.program) &&
             ws.translation.program.nativeRisuPreset)
         ) {
           result = true;
@@ -1203,7 +1185,7 @@ export class ProductStore {
                 Object.values(snap.promptPresets ?? {}).some(
                   (preset) =>
                     preset &&
-                    !isNativeCreativeProgram(preset.program) &&
+                    !isNativePromptProgram(preset.program) &&
                     preset.program.nativeRisuPreset
                 );
             }
@@ -1318,7 +1300,7 @@ export class ProductStore {
     if (profile.packages)
       profile.packages = profile.packages.map((pkg) => this.projectCachedPackage(pkg));
     for (const preset of Object.values(profile.promptPresets ?? {}))
-      if (!isNativeCreativeProgram(preset.program) && preset.program.nativeRisuPreset)
+      if (!isNativePromptProgram(preset.program) && preset.program.nativeRisuPreset)
         stripDeprecatedRisuPresetFields(preset.program.nativeRisuPreset.preset);
     return profile;
   }

@@ -1,6 +1,6 @@
 import type { HelperReadFit } from './helper-read-fit.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
-import { isNativeCreativeProgram } from '../../core/creative-preset.js';
+import { isNativePromptProgram } from '../../core/creative-preset.js';
 import {
   isLegacyRisuContent,
   isNativeWorkContent,
@@ -64,7 +64,7 @@ function loadTarget(store: Store, args: Record<string, unknown>): Loaded {
   }
   if (args.kind === 'prompt-preset') {
     const saved = readResource(store, 'prompt-preset', id) as PromptPreset;
-    const preset = isNativeCreativeProgram(saved.program)
+    const preset = isNativePromptProgram(saved.program)
       ? undefined
       : saved.program.nativeRisuPreset?.preset;
     if (!preset) throw new HelperToolError(400, 'NATIVE_RISU_PRESET_REQUIRED');
@@ -116,10 +116,10 @@ export async function diagnoseCode(
       'prompt-preset',
       text(args.id, 'resource ID', 100)
     ) as PromptPreset;
-    if (isNativeCreativeProgram(saved.program)) {
+    if (isNativePromptProgram(saved.program)) {
       return {
         kind: 'prompt-preset' as const,
-        format: 'native-semantic' as const,
+        format: saved.program.kind,
         id: saved.id,
         revision: saved.revision,
         title: saved.title,

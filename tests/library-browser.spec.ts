@@ -339,7 +339,7 @@ test('LIBUI03 prompts have independent folders and unsaved edits survive a cance
       await panel.getByRole('button', { name: `${title} 프롬프트 편집`, exact: true }).click();
       await reading;
       await panel.getByRole('button', { name: '새 프롬프트', exact: true }).first().click();
-      await selectEditorSection(panel, '기본 옵션');
+      await selectEditorSection(panel, '문체와 연출');
       await panel.getByLabel('프롬프트 이름', { exact: true }).fill(`${title} 새 초안`);
       release();
       await page.waitForLoadState('networkidle');

@@ -18,16 +18,15 @@ RP와 소설은 별도 프리셋이에요. 예전 작업 모드 선택으로 전
 
 Phēmē RP와 소설은 모두 **한국어 응답**(`pheme_output_language=0`)과 프론티어 모델 신뢰 기반 비밀 가시성(`epistemicMode: 'dramatic_irony'`)으로 시작하며 영어·일본어·중국어 간체/번체·직접 지정을 지원해요. RP는 캐릭터 중심 구도(`CreativePolicy.frame = 'character'`)에서 사용자 캐릭터 서술을 사용자에게 맡기고 극중 행동의 성패를 판정해요(작가 지시는 그대로 구성을 이끌어요). 소설은 세계관·상황 중심 구도(`CreativePolicy.frame = 'ensemble'`)에서 사용자 캐릭터를 AI와 공동 서술하고 제시한 사건·행동을 그대로 확정해요. 두 프리셋의 **응답 분량** 기본값은 **자동**이에요. 장면과 요청에 맞춰 모델이 분량을 정하며, 옵션에서 분량을 선택하거나 직접 지정할 수 있어요. **독자 취향**에는 원하는 점과 피하고 싶은 점을 자유롭게 적어 주세요.
 
-## Semantic IR 네이티브 승격과 네이티브 프리셋 복제
+## 네이티브 정본 구조와 자동 무손실 전환
 
-내장 **Phēmē RP**·**Phēmē 소설** 원본(V6.1.1)은 결정론적 엔진 라우터를 통해 6구역 **Semantic Prompt IR (`uimori-semantic-ir-1`)**과 해석된 `CreativePolicy`로 네이티브 승격돼 실행돼요. 또한 Phēmē V6.1.1의 23블록 구조와 Semantic IR 변환 시 제거되는 래퍼 블록(`pheme-v3-previous-context-introduction`, `pheme-v3-previous-context-close`)이 원본 그대로 유지된 사용자 수정 사본(빈 `regex`·특수 `promptSettings` 미사용 등 구조 조건 충족)도 구조 감지를 통해 Semantic IR로 실행되며, 작품 모드(RP/소설)가 달라도 내장 원본으로 무음 교체하지 않고 사용자가 편집한 문구와 커스텀 토글을 그대로 보존해요. `promptCacheOptimizePrompt`·`promptCacheIsolateDynamicLore` 캐시 토글을 꺼도 Semantic IR 경로는 유지돼요. 반대로 Phēmē `.risup` 사본에서 제거 대상 래퍼 블록 수정·블록 구조 변경·`triggerlua`/`editRequest` 트리거·`@@depth`/`@@position` 위치 로어 등이 감지되면 사용자 지시문이 유실되지 않도록 기존 `risu-native-prompt-2` 경로로 안전하게 자동 폴백해요(네이티브 창작 프리셋으로 복제한 사본은 `triggerlua`·위치 로어와 함께 사용해도 폴백 없이 Semantic IR로 실행돼요).
+내장 **Phēmē RP**·**Phēmē 소설**은 **네이티브 창작 프리셋 (`NativeCreativeProgramV1`, `program.kind = "native-semantic"`)** 정본으로, **Hermēneía**는 **네이티브 번역 프리셋 (`NativeTranslationProgramV1`, `program.kind = "native-translation-v1"`)** 정본으로 제공돼요.
 
-Phēmē의 문구나 집필 방식을 자유롭게 고치면서 의미론적 창작 엔진을 그대로 유지하고 싶을 때는 프롬프트 메뉴나 편집기 상단의 **네이티브 프리셋으로 복제**를 눌러요(내장 원본 및 래퍼 블록이 무변경인 Phēmē V6.1.1 구조 호환 사본에서 지원해요).
-
-- 복제된 사본은 `네이티브` 배지가 붙은 편집 가능한 **네이티브 창작 프리셋 (`NativeCreativeProgramV1`)**으로 저장돼요(**집필 철학 · 인물과 세계 · 문체와 연출 · 독자 취향 · 창작 옵션 · 집필 방식** 6구역 편집, Block 22 인계 및 집필 비간섭 기조 유지).
-- 복제 시 Phēmē의 14개 선언형 옵션(응답 언어[직접 입력], 페르소나 미사용, 성인 문맥, 서술 문체, 문체 참고, 표현 강조[다중], 주도권, 전개 속도, 묘사 밀도, 분량[직접 입력], 30개 장르[다중], 시나리오 규모, 직접 입력 장르, 독자 취향)은 평문으로 굽지 않고 선언형 **`controls`**와 현재 선택값(`defaultControlValues`)으로 그대로 보존되며 **옵션 프리셋(`SavedPromptCombination`)**과도 호환돼요. 활성 지시는 Zone 5 휘발 영역에만 렌더링되므로 채팅 중 옵션을 바꿔도 Zone 1~4 프롬프트 캐시가 깨지지 않아요.
-- 프롬프트 탭의 **새 네이티브 프리셋**으로 처음부터 직접 만들 수도 있어요.
-- 네이티브 창작 프리셋은 `.risup` 내보내기와 `Uifumi에서 열기`를 지원하지 않으며, `.uimori` v3 [독립 자료 교환](NATIVE-TRANSFER.md)으로 백업·이동해요. 자세한 실행 구조는 [프롬프트 실행과 Semantic Prompt IR](PROMPT-RUNTIME.md)을 참고해요.
+- **Phēmē RP · 소설 (`NativeCreativeProgramV1`)**: 6구역 **Semantic Prompt IR (`uimori-semantic-ir-1`)**과 해석된 `CreativePolicy`로 직접 컴파일되며, **집필 철학 · 인물과 세계 · 문체와 연출 · 독자 취향 · 창작 옵션 · 집필 방식** 6구역에서 문구와 14개 선언형 옵션(응답 언어[직접 입력], 페르소나 미사용, 성인 문맥, 서술 문체, 문체 참고, 표현 강조[다중], 주도권, 전개 속도, 묘사 밀도, 분량[직접 입력], 30개 장르[다중], 시나리오 규모, 직접 입력 장르, 독자 취향)을 자유롭게 편집할 수 있어요. 활성 지시는 Zone 5 휘발 영역에만 렌더링되므로 채팅 중 옵션을 바꿔도 Zone 1~4 프롬프트 캐시가 깨지지 않아요.
+- **Hermēneía v1.3.0 (`NativeTranslationProgramV1`)**: CBS 평가 단계를 거치지 않고 시스템 지침 캐시 앵커(`native.translation.cache`)와 번역 요청을 직접 조립하며, **번역 원칙 · 문체와 출력 규칙 · 번역 옵션**(`context_integrity` 서사 맥락 무결성, `adult_context` 성인 문맥) 3구역에서 편집해요.
+- **기존 프리셋 자동 무손실 마이그레이션**: 서버 시작 시 기존 작업실에 저장된 Phēmē V6.1.1(RP·소설·OOC 사본 및 사용자 텍스트/토글 수정본 포함)과 Hermēneía(v1.2.x·v1.3.x) 레거시 `.risup` 프리셋은 네이티브 정본 형식으로 자동 업그레이드되며, 기본 프롬프트 선택(`prompt_workspace`), 저장된 옵션 프리셋(`prompt-combination`), 채팅별 고정·1회 옵션(`chat_prompt_options`, `chat_option_pending`)이 모두 무손실로 함께 전환돼요. Phēmē V6.1.1이나 Hermēneía가 아닌 일반 서드파티 `.risup` 프리셋은 원본 그대로 보존돼요.
+- 프롬프트 탭의 **새 프롬프트**는 역할에 맞는 네이티브 프리셋(창작 또는 번역)을 바로 생성하며, 외부 `.risup` 파일은 **프롬프트 가져오기**로 등록해요.
+- 네이티브 창작·번역 프리셋은 `.risup` 내보내기와 `Uifumi에서 열기`를 지원하지 않으며, `.uimori` v3+ [독립 자료 교환](NATIVE-TRANSFER.md)으로 백업·이동해요. 자세한 실행 구조는 [프롬프트 실행과 Semantic Prompt IR](PROMPT-RUNTIME.md)을 참고해요.
 
 ## 출처와 캐시 지원
 
