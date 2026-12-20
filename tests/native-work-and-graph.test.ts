@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
-import { entityProjectionConfigSchema, nativeWorkSchema } from '#contracts/operations';
+import { entityProjectionConfigSchema } from '#contracts/operations';
 import {
   isLegacyRisuContent,
   isNativeWorkContent,
@@ -12,7 +12,7 @@ import {
   type NativeWorkContent,
 } from '../core/content-model.js';
 import { validatePreparedNativeTransfer } from '../core/native-transfer-validation.js';
-import { createEmptyNativeWork } from '../core/native-work.js';
+import { createEmptyNativeWork, validateNativeWork } from '../core/native-work.js';
 import { packageIdentityFromProfile } from '../core/package-identity.js';
 import { packageImages } from '../core/package-images.js';
 import { resolveAcpPaths } from '../server/acp/acp-environment.js';
@@ -1252,7 +1252,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     const imgKeepHash = seedPngBlob(store, 'outfit-keep');
     const imgDropHash = seedPngBlob(store, 'outfit-drop');
 
-    // 1. Work-level translation instructions & extra terms round-trip via API + nativeWorkSchema + bundle
+    // 1. Work-level translation instructions & extra terms round-trip via API + validateNativeWork + bundle
     const translationWorkPayload = {
       ...createEmptyNativeWork('novel'),
       premiseMd: '항구의 밤',
@@ -1282,10 +1282,10 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
         },
       ],
     };
-    expect(nativeWorkSchema.parse(translationWorkPayload).translationInstructionsMd).toContain(
+    expect(validateNativeWork(translationWorkPayload).translationInstructionsMd).toContain(
       '길드 직함'
     );
-    expect(nativeWorkSchema.parse(translationWorkPayload).extraTranslationTerms).toHaveLength(2);
+    expect(validateNativeWork(translationWorkPayload).extraTranslationTerms).toHaveLength(2);
 
     const createWorkRes = await app.inject({
       method: 'POST',
@@ -1492,7 +1492,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       images: manyImages,
       portraitImageId: 'img-1',
     };
-    expect(nativeWorkSchema.parse(bigWorkPayload).images).toHaveLength(788);
+    expect(validateNativeWork(bigWorkPayload).images).toHaveLength(788);
 
     const createBigWorkRes = await app.inject({
       method: 'POST',

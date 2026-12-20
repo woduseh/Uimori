@@ -24,7 +24,6 @@ export function ChatModelPicker({
   onSelect,
   onClose,
   onManage,
-  purpose = 'chat',
   loading = false,
   onRetry,
   errorLabel,
@@ -40,7 +39,6 @@ export function ChatModelPicker({
   onSelect: (modelId: string | undefined) => void;
   onClose: () => void;
   onManage: () => void;
-  purpose?: 'chat' | 'helper';
   loading?: boolean;
   onRetry?: () => void;
   errorLabel?: string;
@@ -92,16 +90,11 @@ export function ChatModelPicker({
     <Dialog
       open={open}
       scopeKey={scopeKey}
-      title={purpose === 'helper' ? '도우미 모델 선택' : '이 채팅의 본문 모델'}
+      title="이 채팅의 본문 모델"
       onClose={onClose}
       sheet
       className="chat-model-picker-dialog"
     >
-      {purpose === 'helper' && (
-        <p className="muted chat-model-picker-scope">
-          {'모든 도우미 대화의 다음 요청부터 적용해요.'}
-        </p>
-      )}
       {onRetry ? (
         <LoadingState
           presentation="inline"
@@ -141,12 +134,10 @@ export function ChatModelPicker({
           onClick={() => onSelect(undefined)}
         >
           <span>
-            <strong>{purpose === 'helper' ? '선택 안 함' : '기본값 사용'}</strong>
-            {purpose === 'chat' && (
-              <small className="muted">
-                {inherited ? modelLabel(inherited, library) : '기본 본문 모델이 없어요'}
-              </small>
-            )}
+            <strong>{'기본값 사용'}</strong>
+            <small className="muted">
+              {inherited ? modelLabel(inherited, library) : '기본 본문 모델이 없어요'}
+            </small>
           </span>
           {!selectedModelId && <CheckIcon size={18} aria-hidden="true" />}
         </button>
@@ -202,7 +193,7 @@ export function ChatModelPicker({
       <div className="chat-model-picker-footer">
         <button type="button" className="secondary" disabled={pending} onClick={onManage}>
           <SettingsIcon size={16} aria-hidden="true" />
-          {purpose === 'helper' ? '역할별 모델 설정' : '프로바이더와 모델 관리'}
+          {'프로바이더와 모델 관리'}
         </button>
       </div>
     </Dialog>

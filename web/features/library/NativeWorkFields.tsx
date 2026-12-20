@@ -181,7 +181,6 @@ export function NativeWorkFields({
   disabled: boolean;
   onChange: (updater: (current: NativeWorkContentEditModel) => NativeWorkContentEditModel) => void;
   onPortraitBusy: (busy: boolean) => void;
-  overview?: ReactNode;
 }) {
   const descId = useId();
   const premiseId = useId();

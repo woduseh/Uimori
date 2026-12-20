@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { nativeWorkSchema, updateChatProfileInput } from '#contracts/operations';
+import { updateChatProfileInput } from '#contracts/operations';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { isNativeCreativeProgram } from '../core/creative-preset.js';
@@ -253,12 +253,11 @@ function stageUpload(store: Store, bytes: Buffer): string {
 }
 
 describe('Core WorkField contract & validation', () => {
-  test('validates all 4 field types, { customText } collision immunity, and Zod parity', () => {
+  test('validates all 4 field types and { customText } collision immunity', () => {
     const work = sampleWorldSimWork({ withOpening: true });
     const validated = validateNativeWork(work);
     expect(validated.controls).toHaveLength(5);
     expect(usesNativeWorkV4Fields(validated)).toBe(true);
-    expect(nativeWorkSchema.safeParse(validated).success).toBe(true);
 
     // { customText } NEVER collides with an option ID of the same string!
     const fields = validated.controls!;
@@ -329,7 +328,6 @@ describe('Core WorkField contract & validation', () => {
 
     const badSetup = { ...sampleWorldSimWork(), startSetup: { controlIds: ['genre'] } };
     expect(() => validateNativeWork(badSetup)).toThrow();
-    expect(nativeWorkSchema.safeParse(badSetup).success).toBe(false);
 
     // summarizeWorkValues marks defaults vs non-defaults accurately
     const summary = summarizeWorkValues(fields, {

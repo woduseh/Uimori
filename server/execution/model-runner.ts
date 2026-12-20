@@ -199,7 +199,6 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
   const replayEvents = new Map<string, ToolEvent>();
   let replayInvalid = false;
   for (const event of hooks.replayToolEvents ?? []) {
-    if (event.callId.startsWith('__advisor_before_')) continue;
     const key = JSON.stringify([event.callId, event.name]);
     if (replayEvents.has(key)) replayInvalid = true;
     replayEvents.set(key, structuredClone(event));
