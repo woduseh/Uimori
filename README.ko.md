@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.69.1` · DB 스키마 31**
+> **현재 버전 `v0.69.2` · DB 스키마 31**
 >
-> **전 계층 정합성 감사 반영(버그 수정 · 반쪽 UI 보완 · 문구/문서 동기화 · 데드 코드 정리)** 패치 릴리스예요. 의상 슬롯 `referenceCrop` 버그와 50벌 상한 통일, WorkScript `openPanel('narrative')` 라우팅, 도우미 `/work/modules` 단축·키 경로, `known-by` 피커 및 `archived` 배지/복원 토글, 고아 엔드포인트와 그림자 스키마 `nativeWorkSchema` 제거까지 반영했어요(DB 스키마 변경 없음). [v0.69.1 릴리스 노트](docs/releases/v0.69.1.md) · [업데이트 안내](docs/UPDATES.md)
+> **모바일 본문 폭 확대 · 이중 테두리 해소 · 열린 프레임 리파인** 패치 릴리스예요. `<slot name="body">`를 자체 컨테이너로 감싸는 내장·커스텀 테마에서 작품 `surface`/`frame`의 중복 박스를 자동으로 양보하고, 모바일(`<=760px`)에서 본문 좌우 테두리·패딩 손실 없이 full-bleed로 펼쳐지며, 데스크톱에서는 색면·질감과 열린 경계선(`panel`/`book`/`letter`)으로 헤더·본문 시작선을 정렬했어요(봇 데이터·DB 스키마 변경 없음). [v0.69.1 릴리스 노트](docs/releases/v0.69.1.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.69.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.69.2` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.69.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.69.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
