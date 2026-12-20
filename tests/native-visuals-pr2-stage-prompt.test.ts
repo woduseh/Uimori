@@ -1621,7 +1621,7 @@ describe('PR 2.3: Semantic assets.search, secret/flashback visibility gates, and
 
     // Re-reading past opening via buildPackagePresentation stays anchored in `sleep` even after scene-2a changed to `home`!
     const restoredOpening = executionSnapshot(store, openingStoredSnap, {
-      narrativeAudience: 'story-guide',
+      narrativeAudience: 'reader',
     });
     const openingSource = store.source(openingId);
     const openingPres = await buildPackagePresentation(restoredOpening, openingSource);

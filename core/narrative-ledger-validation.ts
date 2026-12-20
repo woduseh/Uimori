@@ -50,7 +50,7 @@ export type NarrativeLedgerKind = (typeof NARRATIVE_LEDGER_KINDS)[number];
 export const NARRATIVE_LEDGER_OPS = ['assert', 'supersede', 'resolve', 'retract'] as const;
 export type NarrativeLedgerOp = (typeof NARRATIVE_LEDGER_OPS)[number];
 
-export const NARRATIVE_LEDGER_STATUSES = ['confirmed', 'proposed'] as const;
+export const NARRATIVE_LEDGER_STATUSES = ['confirmed'] as const;
 export type NarrativeLedgerStatus = (typeof NARRATIVE_LEDGER_STATUSES)[number];
 
 export const NARRATIVE_LEDGER_ORIGINS = [
@@ -530,9 +530,8 @@ export function validateChatNarrativeDefaults(value: unknown): ChatNarrativeDefa
     const overrides = validatePartialCreativeOverrides(raw.creativeOverrides);
     if (Object.keys(overrides).length) out.creativeOverrides = overrides;
   }
-  if (raw.autoExtract !== undefined) {
-    if (typeof raw.autoExtract !== 'boolean') failFrame('NARRATIVE_DEFAULTS_AUTO_EXTRACT');
-    out.autoExtract = raw.autoExtract;
+  if (raw.autoExtract !== undefined && typeof raw.autoExtract !== 'boolean') {
+    failFrame('NARRATIVE_DEFAULTS_AUTO_EXTRACT');
   }
   if (raw.sceneOverrides !== undefined) {
     if (
@@ -816,7 +815,6 @@ export function hasNonEmptyNarrativeDefaults(
   return Boolean(
     (defaults.defaultPerspective && Object.keys(defaults.defaultPerspective).length > 0) ||
       (defaults.creativeOverrides && Object.keys(defaults.creativeOverrides).length > 0) ||
-      defaults.autoExtract !== undefined ||
       (defaults.sceneOverrides && Object.keys(defaults.sceneOverrides).length > 0)
   );
 }

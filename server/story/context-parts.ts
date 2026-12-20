@@ -83,8 +83,6 @@ function semanticMessagePart(message: LogicalMessage, layout: SemanticLayout): M
       case 'dynamic-lore':
       case 'narrative-frame':
         return 'lore';
-      case 'story-guide':
-        return 'storyGuide';
       case 'author-note':
       case 'global-note':
       case 'story-notes':
@@ -210,29 +208,12 @@ export function mainContextParts(
         );
     }
   }
-  const guide =
-    !semanticLayout && snapshot.storyGuide?.config.enabled
-      ? snapshot.storyGuide.brief?.text
-      : undefined;
-  if (guide) texts.set('storyGuide', [guide]);
   const measured = new Map<MainContextPart, number>();
   for (const part of MAIN_CONTEXT_PARTS) {
     const text = texts.get(part);
     const tokens =
       (text ? estimateContextTokens(text.join('\n'), budget) : 0) + (images.get(part) ?? 0);
     if (tokens > 0) measured.set(part, tokens);
-  }
-  if (
-    !semanticLayout &&
-    guide &&
-    request.prompt.messages.some((message) => message.provenance.blockId === NATIVE_HOST_CONTEXT_ID)
-  ) {
-    const adjusted = Math.max(
-      0,
-      (measured.get('appInstructions') ?? 0) - (measured.get('storyGuide') ?? 0)
-    );
-    if (adjusted > 0) measured.set('appInstructions', adjusted);
-    else measured.delete('appInstructions');
   }
   if (request.stable.tools.length)
     measured.set('tools', estimateContextTokens(request.stable.tools, budget));

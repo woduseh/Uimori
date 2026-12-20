@@ -18,7 +18,6 @@ import { mcpToolDefinitions } from '../server/helper/mcp-tools.js';
 import { ILLUSTRATION_RESEARCH_TOOLS } from '../server/illustration/illustration-research.js';
 import { TRANSLATION_READ_TOOLS } from '../server/library/product-auxiliary.js';
 import { Store } from '../server/store.js';
-import { STORY_GUIDE_WEB_SEARCH_TOOL } from '../server/story/story-guide-runtime.js';
 import { parseSource, sourceFiles, walkAst, type AstNode } from './fixtures/source-imports.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -53,7 +52,6 @@ test('all provider-facing and MCP tool inputSchemas have plain object roots with
       source: 'server/illustration/illustration-research.ts',
       tool,
     })),
-    { source: 'server/story/story-guide-runtime.ts', tool: STORY_GUIDE_WEB_SEARCH_TOOL },
     ...AGENT_TOOL_SPECS.map((spec) => ({
       source: 'AGENT_TOOL_SPECS',
       tool: spec.definition,
@@ -287,7 +285,6 @@ const ALLOWED_RAW_ROUTES = new Set([
   'server/app.ts POST /api/test/live-frame',
   'server/chat/chat-asset-routes.ts GET /api/assets/:id',
   'server/db/backup-service.ts GET /api/backups/:id/download',
-  'server/execution/request-files.ts GET /api/request-files/:hash',
   'server/helper/mcp-routes.ts GET,DELETE MCP_ROUTE',
   'server/helper/mcp-routes.ts POST MCP_ROUTE',
   'server/illustration/illustration-routes.ts GET /api/illustration-images/:id',
@@ -364,7 +361,6 @@ const EXPECTED_RUNTIME_RAW_ROUTES = new Set([
   'GET /api/package-image-blobs/:hash',
   'GET /api/package-media-blobs/:hash',
   'GET /api/prompt-presets/:id/risu-export',
-  'GET /api/request-files/:hash',
   'GET /api/test/control',
   'GET /api/theme-assets/:hash',
   'GET /api/usage/export',

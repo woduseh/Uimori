@@ -94,9 +94,7 @@ export const emptyUsage = (): Usage => ({
 export type RunPhaseSpan =
   | 'risuPrepare'
   | 'contextPlan'
-  | 'compaction'
   | 'loreSelect'
-  | 'storyGuide'
   | 'promptCompile'
   | 'preflightTokenize'
   | 'mainModel'
@@ -115,8 +113,6 @@ export type RunSnapshot = {
     botThemeId?: `theme:${string}`;
   };
   requestImages?: import('./request-images.js').RequestImage[];
-  storyGuide?: import('./story-guide.js').StoryGuideSnapshot;
-  storyGuideReceipt?: Pick<import('./story-guide.js').StoryGuideSnapshot, 'brief' | 'error'>;
   replacement?: { sourceRevision: string; sourceHash: string };
   messageChanges?: import('./message-changes.js').MessageChanges;
   settled?: boolean;
@@ -138,7 +134,6 @@ export type RunSnapshot = {
   nativeRisuAuthored?: import('./risu-native-execution.js').NativeRisuAuthored;
   executionPurpose?: 'artifact';
   contextPlan?: import('./context-plan.js').ContextPlan;
-  contextBase?: import('./context-plan.js').ContextBase;
   loreContext?: import('./lore-context.js').LoreContextSnapshot;
   loreContextReset?: boolean;
   packageStart?: import('./package-start.js').PackageStartSnapshot;
@@ -269,7 +264,7 @@ export type ChatDetail = {
   assets?: import('./product.js').Asset[];
 };
 
-export type RunPhase = 'context' | 'lore' | 'story-guide' | 'writing';
+export type RunPhase = 'context' | 'lore' | 'writing';
 export type ReaderRun = Omit<Run, 'snapshot' | 'inputs' | 'toolEvents'> & {
   createdAt: string;
   updatedAt: string;

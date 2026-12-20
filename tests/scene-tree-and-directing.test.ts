@@ -1,4 +1,3 @@
-import { updateSceneContext } from '../server/chat/scene-context.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,7 +5,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { canRecoverMainJudgment } from '../core/main-judgment-recovery.js';
 import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
-import { applyEpisodeHandover, episodeHandoverContext } from '../server/chat/episode-handover.js';
 import { readerDetail } from '../server/chat/reader.js';
 import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import {
@@ -37,32 +35,7 @@ function createStore() {
   return new Store(join(dir, 'app.sqlite'));
 }
 
-describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Handover carryover', () => {
-  test('handover keeps source numbers and excludes a stale summary after hiding a scene', () => {
-    const store = createStore();
-    try {
-      const chat = createFixtureChat(store, 'Episode');
-      const first = completedSource(store, chat.id, 'HIDDEN');
-      const second = completedSource(store, chat.id, 'VISIBLE');
-      updateSceneContext(store, first.id, { expectedRevision: 0, sceneEnabled: false });
-      const current = store.context.current(chat.id);
-      vi.spyOn(store.context, 'current').mockReturnValueOnce({
-        ...current,
-        usable: false,
-        checkpoint: { plan: { summary: 'HIDDEN' } } as NonNullable<typeof current.checkpoint>,
-      });
-      const { scenes, contextSummary } = episodeHandoverContext(store, chat.id);
-      expect(scenes.map(({ source, sceneNumber }) => [source.text, sceneNumber])).toEqual([
-        ['VISIBLE', 2],
-      ]);
-      expect(contextSummary).toBeNull();
-      updateSceneContext(store, second.id, { expectedRevision: 0, sceneEnabled: false });
-      expect(() => episodeHandoverContext(store, chat.id)).toThrow('Chat has no scenes to distill');
-    } finally {
-      store.close();
-    }
-  });
-
+describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
   test('non-destructive rewind, alternate takes branchTree, and checkpoint state restoration', () => {
     const store = createStore();
     try {
@@ -179,54 +152,6 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
       nextSiblingId: null,
       branchLeafRevision: 's2b',
     });
-  });
-
-  test('applyEpisodeHandover carries over storyGuide cards and chat variables', () => {
-    const store = createStore();
-    try {
-      const chat = createFixtureChat(store, '1부 완결');
-      const s1 = completedSource(store, chat.id, '1부 마지막 장면.');
-      store.db
-        .prepare(
-          'INSERT OR REPLACE INTO chat_story_guides(chat_id,revision,config,brief,cards) VALUES(?,1,?,NULL,?)'
-        )
-        .run(
-          chat.id,
-          JSON.stringify({ enabled: true, preset: 'balanced' }),
-          JSON.stringify([{ id: 'card-1', title: '약속', summary: '겨울에 재회' }])
-        );
-      writeChatVariables(store, chat.id, {
-        expectedRevision: 0,
-        expectedSourceHash: s1.hash,
-        idempotencyKey: randomUUID(),
-        values: { trust: '95' },
-      });
-
-      const bot = store.product.available('content', chat.botId);
-      const result = applyEpisodeHandover(store, chat.id, {
-        mode: 'merge-bot',
-        expectedBotRevision: bot.revision,
-        chatTitle: '2부 시작',
-        loreEntries: [
-          {
-            name: '1부 요약',
-            keys: ['1부'],
-            content: '국경 마을에서 여정이 끝났다.',
-            constant: true,
-          },
-        ],
-      });
-
-      const carriedVars = readChatVariables(store, result.chat.id);
-      expect(carriedVars.values.trust).toBe('95');
-
-      const carriedGuide = store.db
-        .prepare('SELECT cards FROM chat_story_guides WHERE chat_id=?')
-        .get(result.chat.id) as { cards: string } | undefined;
-      expect(carriedGuide?.cards).toContain('겨울에 재회');
-    } finally {
-      store.close();
-    }
   });
 
   test('Wave 6: captures checkpoints on normal completion, enforces ancestor continuity, isolates branch runs, and deletes full subtrees', async () => {

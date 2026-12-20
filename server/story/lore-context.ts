@@ -21,7 +21,6 @@ import {
 import type { Resource, Run, RunSnapshot } from '../../core/types.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import type { Store } from '../store.js';
-import { seedContextPlan } from './context-planning.js';
 
 export const loreDependencies = (snapshot: RunSnapshot): LoreDependency[] =>
   snapshot.history.map((e) => ({
@@ -271,10 +270,7 @@ export function freezeLoreContext(store: Store, snapshot: RunSnapshot): RunSnaps
         isDeepStrictEqual(retained.context.dependencies, loreDependencies(snapshot).slice(0, -1));
     } catch {}
   }
-  const compacted = retained
-    ? (store.context.previous(snapshot.contextPlan ? snapshot : seedContextPlan(snapshot))
-        ?.compacted ?? [])
-    : [];
+  const compacted = snapshot.contextPlan?.compacted ?? [];
   const advanced = retained && compacted.length > (retained.compacted?.length ?? 0);
   const result = selectLoreContext(snapshot, {
     canonHash,

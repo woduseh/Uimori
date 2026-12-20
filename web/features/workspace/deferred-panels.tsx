@@ -8,7 +8,6 @@ import type { CommandPalette as CommandPalettePanel } from './CommandPalette.js'
 import { deferredPanel } from '../../ui/deferredPanel.js';
 import { DestinationHeader } from '../../ui/DestinationHeader.js';
 import { Dialog } from '../../ui/Dialog.js';
-import type { EpisodeHandoverDialog as EpisodeHandoverDialogPanel } from '../story/EpisodeHandoverDialog.js';
 import type { ManuscriptExportDialog as ManuscriptExportDialogPanel } from '../story/ManuscriptExportDialog.js';
 import type { ManuscriptSearchPanel as ManuscriptSearchPanelComponent } from '../story/ManuscriptSearch.js';
 import type { OnboardingGuideDialog as OnboardingGuideDialogPanel } from './OnboardingGuideDialog.js';
@@ -141,11 +140,7 @@ export const ChatContextDialog = deferredPanel<ComponentProps<typeof ChatContext
   '마지막 장면의 로어',
   async () => ({ default: (await import('../story/ChatContextDialog.js')).ChatContextDialog }),
   (content, props) => (
-    <Dialog
-      open={!!props.mode}
-      title={props.mode === 'compact' ? '컨텍스트 압축' : '마지막 장면의 로어'}
-      onClose={props.onClose}
-    >
+    <Dialog open={!!props.mode} title={'마지막 장면의 로어'} onClose={props.onClose}>
       {content}
     </Dialog>
   )
@@ -165,21 +160,6 @@ export const IllustrationGallery = deferredPanel<
     default: (await import('../illustration/IllustrationGallery.js')).IllustrationGallery,
   }),
   (content, props) => destinationFallback('삽화 갤러리', props.headerLeading, content)
-);
-
-export const EpisodeHandoverDialog = deferredPanel<
-  ComponentProps<typeof EpisodeHandoverDialogPanel>
->(
-  '에피소드 기억 박제',
-  async () => ({
-    default: (await import('../story/EpisodeHandoverDialog.js')).EpisodeHandoverDialog,
-  }),
-  (content, props) =>
-    props.open ? (
-      <Dialog open title={'에피소드 기억 박제'} onClose={props.onClose}>
-        {content}
-      </Dialog>
-    ) : null
 );
 
 export const OnboardingWelcome = deferredPanel<ComponentProps<typeof OnboardingWelcomePanel>>(

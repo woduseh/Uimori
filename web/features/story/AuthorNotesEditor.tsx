@@ -14,6 +14,7 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useAction } from '../../lib/useAction.js';
+import './context.css';
 
 type AuthorNoteCommand = {
   expectedHeadRevision: string | null;

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import Fastify, { type FastifyInstance } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
 import { entityProjectionConfigSchema, nativeWorkSchema } from '#contracts/operations';
 import {
@@ -20,7 +20,6 @@ import { stageUimoriImageForAcp } from '../server/acp/acp-image-airlock.js';
 import { createApp } from '../server/app.js';
 import { AppError, HelperToolError } from '../server/app-errors.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
-import { applyEpisodeHandover, episodeHandoverRoutes } from '../server/chat/episode-handover.js';
 import { deferImageCleanup, flushPendingImageCleanup } from '../server/db/unused-data.js';
 import { planUnusedData } from '../server/db/unused-data-scan.js';
 import { saveHelperResource } from '../server/helper/helper-resource-tools.js';
@@ -44,9 +43,8 @@ import { cloneResource, saveResource, undoResource } from '../server/library/res
 import { exportRisuContent } from '../server/risu/risu-export.js';
 import type { Store } from '../server/store.js';
 import { fixtureBotInput } from './fixtures/chat.js';
-import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
 import { asLegacyContent, nativeContent } from './fixtures/native-content.js';
-import { completedSource, createTestStore } from './fixtures/story.js';
+import { createTestStore } from './fixtures/story.js';
 
 const cleanupDirs: string[] = [];
 const apps: FastifyInstance[] = [];
@@ -663,110 +661,6 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     });
     expect(started.run.status).toBe('completed');
     expect(store.source(started.run.sourceRevision!).text).toBe('부두의 등불이 천천히 흔들렸다.');
-
-    // Episode handover spinoff-bot on NativeWork: appends worldMd, prepends opening, clones graph!
-    const spinoff = applyEpisodeHandover(store, chat.id, {
-      mode: 'spinoff-bot',
-      expectedBotRevision: latestWork.revision,
-      spinoffTitle: '항구의 기록 — 7년 후',
-      chatTitle: '7년 후 세션',
-      firstMessage: '7년이 지난 부두에 다시 배가 닿았다.',
-      loreEntries: [
-        { name: '첫 항해', keys: ['항해'], content: '세린이 첫 출항을 마쳤다.', constant: true },
-      ],
-    });
-    const spinoffBot = store.product.stored('content', spinoff.botId);
-    expect(isNativeWorkContent(spinoffBot)).toBe(true);
-    if (isNativeWorkContent(spinoffBot)) {
-      expect(spinoffBot.work.worldMd).toContain('## 에피소드 인계');
-      expect(spinoffBot.work.worldMd).toContain('### 첫 항해');
-      expect(spinoffBot.work.openings[0]!.textMd).toBe('7년이 지난 부두에 다시 배가 닿았다.');
-      expect(spinoffBot.work.openings).toHaveLength(2);
-    }
-    const spinoffGraph = readNarrativeGraph(store.db, spinoff.botId);
-    expect(spinoffGraph.entities).toHaveLength(1);
-    expect(spinoffGraph.epistemics).toHaveLength(1);
-
-    // Episode handover spinoff-bot on hybrid LegacyRisuContent ALSO clones graph!
-    const hybrid = store.product.content(fixtureBotInput('Hybrid Bot', 'Original desc'));
-    createEntity(store, hybrid.id, {
-      slug: 'hyb-hero',
-      kind: 'character',
-      name: '하이브리드 인물',
-    });
-    const latestHybrid = store.product.stored('content', hybrid.id);
-    const hybridChat = store.createChat('하이브리드 채팅', { botId: hybrid.id });
-    completedSource(store, hybridChat.id, '장면 본문');
-    const hybridSpinoff = applyEpisodeHandover(store, hybridChat.id, {
-      mode: 'spinoff-bot',
-      expectedBotRevision: latestHybrid.revision,
-      loreEntries: [
-        { name: '사건', keys: ['사건'], content: '중요한 사건이 있었다.', constant: true },
-      ],
-    });
-    expect(readNarrativeGraph(store.db, hybridSpinoff.botId).entities).toHaveLength(1);
-
-    // Preview episode handover on NativeWork NEVER sends truth_md to the model
-    const provider = await loopbackProvider(async (_request, response) => {
-      await writeSse(response, [
-        {
-          type: 'text_delta',
-          delta: JSON.stringify({
-            summaryTitle: '요약',
-            suggestedSpinoffTitle: '스핀오프',
-            suggestedChatTitle: '새 세션',
-            suggestedFirstMessage: '첫 장면',
-            loreEntries: [{ name: '기록', keys: ['항구'], content: '내용', constant: true }],
-          }),
-        },
-        { type: 'usage', inputTokens: 10, outputTokens: 10, costUsd: null },
-        { type: 'done', reason: 'stop' },
-      ]);
-    });
-    try {
-      const conn = store.product.connection({
-        title: 'Fixture',
-        protocol: 'fixture-sse-v1',
-        endpoint: provider.endpoint,
-        enabled: true,
-      });
-      const model = store.product.model({
-        title: 'Context Model',
-        connectionId: conn.id,
-        modelId: 'fixture-model',
-        maxOutputTokens: 1024,
-        temperature: null,
-      });
-      const pwRow = store.db.prepare('SELECT body FROM prompt_workspace WHERE id=1').get() as {
-        body: string;
-      };
-      const pw = JSON.parse(pwRow.body) as Record<string, unknown>;
-      pw.contextModel = { id: model.id };
-      store.db.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(JSON.stringify(pw));
-
-      const app = Fastify();
-      episodeHandoverRoutes(app, store, {
-        signal: new AbortController().signal,
-        resolveCredential: () => undefined,
-        track: () => {},
-        publish: () => {},
-      });
-      await app.ready();
-      apps.push(app);
-
-      const previewRes = await app.inject({
-        method: 'POST',
-        url: `/api/chats/${chat.id}/episode-handover/preview`,
-        payload: {},
-      });
-      expect(previewRes.statusCode, previewRes.body).toBe(200);
-      expect(provider.requests).toHaveLength(1);
-      const sent = JSON.stringify(provider.requests[0]);
-      expect(sent).toContain('세린');
-      expect(sent).not.toContain('CANARY_HANDOVER_TRUTH_NEVER_SEND');
-    } finally {
-      await provider.close();
-    }
   });
 
   test('forbids in-place format switch, prunes dangling projection image refs, guards helper NativeWork image drops, and validates all store write fields', async () => {

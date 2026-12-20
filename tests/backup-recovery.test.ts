@@ -215,23 +215,14 @@ test('a failed first recovery keeps the backup boundary for the next boot only',
   app.store.event(other.chat.id, 'chat.title.deferred', other.source.runId);
   app.store.event(other.chat.id, 'chat.title.generated', other.source.runId);
   const job = app.store.requestTranslation(source.id);
-  const now = new Date().toISOString();
-  app.store.db
-    .prepare(`INSERT INTO context_jobs
-    (id,chat_id,request_key,command,status,snapshot,created_at,updated_at)
-    VALUES('pending',?,'context','{}','queued','{}',?,?)`)
-    .run(chat.id, now, now);
   const copy = new Store(await save('retry-recovery'));
   onTestFinished(() => copy.close());
-  const context = copy.db.prepare("SELECT status FROM context_jobs WHERE id='pending'");
   copy.db.exec(`CREATE TEMP TRIGGER fail_recovery BEFORE UPDATE ON jobs BEGIN
     SELECT RAISE(ABORT, 'synthetic recovery failure'); END`);
   expect(() => copy.recover()).toThrow('synthetic recovery failure');
   expect(copy.job(job.id).status).toBe('queued');
-  expect(context.get()).toEqual({ status: 'queued' });
   copy.db.exec('DROP TRIGGER fail_recovery');
   copy.recover();
-  expect(context.get()).toEqual({ status: 'interrupted' });
   expect(copy.job(job.id).status).toBe('interrupted');
   expect(
     copy.db.prepare("SELECT entity_id FROM events WHERE kind='chat.title.failed'").all()

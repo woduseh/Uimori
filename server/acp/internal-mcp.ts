@@ -9,7 +9,6 @@ import { registerRawRoute } from '../endpoint.js';
 import type { TaskQueuePort } from '../execution/task-runtime.js';
 import type { AcpToolServices } from '../helper/agent-action-types.js';
 import { cancelHelperTask, retryHelperTask } from '../helper/helper-task-tools.js';
-import { helperWritingSnapshot } from '../helper/helper-writing-snapshot.js';
 import {
   handleMcpHttpRequest,
   mcpErrorHandler,
@@ -19,8 +18,6 @@ import { acpMcpToolDefinitions, executeAcpMcpTool, type AcpMcpPorts } from '../h
 import { cancelIllustration, retryIllustration } from '../illustration/illustrations.js';
 import { ACP_INTERNAL_MCP_ROUTE, isLoopbackAddress } from '../network-policy.js';
 import type { ConnectionTestRunner } from '../providers/provider-connection-test.js';
-import { number } from '../request-validation.js';
-import { prepareNativeRisuReadOnly } from '../risu/risu-native-readonly.js';
 import type { Store } from '../store.js';
 import type { AcpPaths } from './acp-environment.js';
 import {
@@ -127,29 +124,6 @@ export function createAcpToolServices(
       );
       for (const effect of afterCommit) effect();
       return result;
-    },
-    compactContext: async (chatId, args, signal) => {
-      const chat = store.chat(chatId);
-      const snapshot = await prepareNativeRisuReadOnly(
-        helperWritingSnapshot(store, chatId),
-        'context'
-      );
-      signal.throwIfAborted();
-      const job = store.context.schedule(
-        chatId,
-        {
-          expectedHeadRevision: chat.headRevision,
-          idempotencyKey: `acp:${randomUUID()}`,
-          expectedRevision: number(args.expectedRevision, 'context revision', 0),
-        },
-        snapshot
-      );
-      if (job.status === 'queued') {
-        queue.startContextJob(job.id);
-        publish(chatId);
-      }
-      const { snapshot: _snapshot, ...publicJob } = job;
-      return publicJob;
     },
     ...(options.acpPaths
       ? {

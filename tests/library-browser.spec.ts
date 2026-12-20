@@ -994,7 +994,7 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
   const modelSettings = page.getByRole('region', { name: '역할별 모델 설정', exact: true });
   await expect(modelSettings.getByLabel('선택 문장 수정 모델', { exact: true })).toBeVisible();
   await expect(modelSettings.getByLabel('삽화 프롬프트 모델', { exact: true })).toBeVisible();
-  await expect(modelSettings.getByLabel('채팅 요약 길이', { exact: true })).toBeVisible();
+  await expect(modelSettings.getByLabel('채팅 요약 길이', { exact: true })).toHaveCount(0);
   await expect(modelSettings.getByText('도우미 작업 제한 시간 (분)')).toHaveCount(0);
   await expect(modelSettings.getByText('도우미 요약 길이')).toHaveCount(0);
 

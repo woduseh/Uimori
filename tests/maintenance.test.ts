@@ -8,6 +8,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { createApp, type App } from '../server/app.js';
 import { maintenanceState, setMaintenance, maintenanceRoutes } from '../server/db/maintenance.js';
 import { createFixtureChat } from './fixtures/chat.js';
+import { completedSource } from './fixtures/story.js';
 
 const owned: { app: App; directory: string }[] = [];
 afterEach(async () => {
@@ -165,37 +166,35 @@ test('automatic work queued while admission is closed resumes when it opens', as
   ).toEqual({ n: 1 });
 });
 
-test('forced maintenance boot leaves queued context recovery untouched', async () => {
+test('forced maintenance boot leaves queued auxiliary recovery untouched', async () => {
   const { app, directory } = await boot();
-  const chat = createFixtureChat(app.store, 'Pending context');
+  const chat = createFixtureChat(app.store, 'Pending job');
+  const s1 = completedSource(app.store, chat.id, 'Scene 1');
+  const job = app.store.requestTranslation(s1.id);
   const now = new Date().toISOString();
   app.store.db
-    .prepare(`INSERT INTO context_jobs
-    (id,chat_id,request_key,command,status,snapshot,created_at,updated_at)
-    VALUES(?,?,?,?,'queued',?,?,?)`)
-    .run('pending-context', chat.id, 'pending', '{}', '{"input":"keep"}', now, now);
+    .prepare("UPDATE jobs SET status='running',owner='prev-worker' WHERE id=?")
+    .run(job.id);
+  app.store.db
+    .prepare(
+      `INSERT INTO attempts(id,chat_id,run_id,job_id,role,connection_id,model_id,status,request,started_at,usage_kind)
+       VALUES('att-maint',?,NULL,?,'translation','c-maint','m-maint','sent','{}',?,'translation')`
+    )
+    .run(chat.id, job.id, now);
   await app.close();
   owned.splice(
     owned.findIndex((item) => item.app === app),
     1
   );
   const candidate = await boot({ directory, maintenance: true });
-  expect(
-    candidate.app.store.db
-      .prepare('SELECT status,snapshot FROM context_jobs WHERE id=?')
-      .get('pending-context')
-  ).toEqual({ status: 'queued', snapshot: '{"input":"keep"}' });
+  expect(candidate.app.store.job(job.id).status).toBe('running');
   await candidate.app.close();
   owned.splice(
     owned.findIndex((item) => item.app === candidate.app),
     1
   );
   const normal = await boot({ directory });
-  expect(
-    normal.app.store.db
-      .prepare('SELECT status,snapshot FROM context_jobs WHERE id=?')
-      .get('pending-context')
-  ).toEqual({ status: 'interrupted', snapshot: null });
+  expect(normal.app.store.job(job.id).status).toBe('interrupted');
 });
 
 test('a persisted closed gate holds recovered Batch execution until reopening', async () => {

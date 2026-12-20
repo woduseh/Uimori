@@ -819,7 +819,7 @@ describe('PR 1.2: Shared Visual Catalog, Visibility Gate, and Zero-Miss 7-Step R
       },
       visibility: {
         scope: {
-          audience: 'story-guide',
+          audience: 'reader',
           narration: 'omniscient',
           epistemicMode: 'dramatic_irony',
           authorizedSecretIds: [],
@@ -1249,7 +1249,7 @@ describe('PR 1.3: Bug fixes — case-folding compression, direct blob URL leak c
     const headSource = app.store.source(started.run.sourceRevision!);
     const storedSnap = readStoredRunSnapshot(app.store, headSource.runId!);
     const snapshot = executionSnapshot(app.store, storedSnap, {
-      narrativeAudience: 'story-guide',
+      narrativeAudience: 'reader',
     });
 
     // 1) resolveNativeWorkPresentationImages: ONLY pub_img allowed!

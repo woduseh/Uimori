@@ -33,7 +33,6 @@ import { DraftRequestImages } from '../story/RequestImages.js';
 import {
   CastIcon,
   CloseIcon,
-  CompactContextIcon,
   DisplayIcon,
   DownIcon,
   EditIcon,
@@ -172,7 +171,6 @@ export function StoryComposerDock() {
             onOpenOptions={() =>
               optionsOpen ? actions.closeSidePanel() : actions.showSidePanel('options')
             }
-            onOpenStoryGuide={() => actions.openChatSettings('guide')}
           />
         )}
         <ActivityStatus
@@ -560,16 +558,6 @@ export function StoryComposerDock() {
               >
                 <LoreIcon size={18} aria-hidden="true" />
                 {'마지막 장면의 로어'}
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                data-closes-composer-menu
-                disabled={optionsBusy || optionsDirty || s.profileDirty || s.quickBusy}
-                onClick={() => actions.openChatTool('compact')}
-              >
-                <CompactContextIcon size={18} aria-hidden="true" />
-                {'컨텍스트 압축'}
               </button>
               {!hasAutoTurnFrame && s.detail && (
                 <button

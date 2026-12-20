@@ -31,11 +31,6 @@ export type AcpToolServices = {
   };
   illustrationsUpdated?: (chatId: string, queued: boolean) => void;
   retryTask?: (args: Record<string, unknown>) => unknown;
-  compactContext?: (
-    chatId: string,
-    args: Record<string, unknown>,
-    signal: AbortSignal
-  ) => Promise<unknown>;
   imageAirlock?: {
     stage: (input: StageUimoriImageInput) => unknown;
     preview: (input: { path: string; caption?: string }) => Promise<unknown>;

@@ -1,10 +1,5 @@
 import { promptOptionOwner } from '../../core/chat-options.js';
 import { isDeepStrictEqual } from 'node:util';
-import {
-  DEFAULT_SUMMARY_LENGTH,
-  SUMMARY_LENGTH_VALUES,
-  type SummaryLengthSettings,
-} from '../../core/summary-length.js';
 import { mainJudgmentThreshold } from '../../core/main-judgment-settings.js';
 import {
   DEFAULT_JUDGMENT_SELECTION,
@@ -222,20 +217,6 @@ function readJudgmentSettings(judgment: unknown, prices: unknown) {
   }
   return { selection, prices: entries };
 }
-function validateSummaryLength(value: unknown): SummaryLengthSettings {
-  if (value === undefined) return { ...DEFAULT_SUMMARY_LENGTH };
-  const input = record(value);
-  fields(input, ['conversation', 'helper']);
-  if (
-    !SUMMARY_LENGTH_VALUES.includes(input.conversation as never) ||
-    !SUMMARY_LENGTH_VALUES.includes(input.helper as never)
-  )
-    throw new HttpError(400, 'SUMMARY_LENGTH_INVALID');
-  return {
-    conversation: input.conversation as SummaryLengthSettings['conversation'],
-    helper: input.helper as SummaryLengthSettings['helper'],
-  };
-}
 
 export function validatePromptWorkspace(value: unknown): PromptWorkspace {
   const b = record(value);
@@ -280,7 +261,6 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
       ? { mainJudgmentEnabled: b.mainJudgmentEnabled as boolean }
       : {}),
     revision: number(b.revision, 'prompt workspace revision'),
-    summaryLength: validateSummaryLength(b.summaryLength),
     titleModel: validateTitleModel(b.titleModel ?? null),
     helperModel: validateTitleModel(b.helperModel ?? null),
     ...(Object.hasOwn(b, 'illustrationPromptModel') && b.illustrationPromptModel !== undefined
@@ -301,7 +281,6 @@ export function defaultPromptWorkspace(): PromptWorkspace {
   return {
     judgment: DEFAULT_JUDGMENT_SELECTION,
     revision: 1,
-    summaryLength: { ...DEFAULT_SUMMARY_LENGTH },
     titleModel: null,
     helperModel: null,
     contextModel: null,
@@ -476,9 +455,14 @@ export function legacyIllustrationPromptModel(
 }
 
 export function promptWorkspace(store: Store): PromptWorkspace {
-  const { helperTaskTimeoutMinutes: _legacyHelperTimeout, ...saved } = savedWorkspace(
-    store
-  ) as StoredPromptWorkspace & { helperTaskTimeoutMinutes?: unknown };
+  const {
+    helperTaskTimeoutMinutes: _legacyHelperTimeout,
+    summaryLength: _legacySummaryLength,
+    ...saved
+  } = savedWorkspace(store) as StoredPromptWorkspace & {
+    helperTaskTimeoutMinutes?: unknown;
+    summaryLength?: unknown;
+  };
   const judgment = readJudgmentSettings(saved.judgment, saved.judgmentPricing);
   const hasExplicitIllustrationPrompt =
     Object.hasOwn(saved, 'illustrationPromptModel') && saved.illustrationPromptModel !== undefined;
@@ -486,7 +470,6 @@ export function promptWorkspace(store: Store): PromptWorkspace {
     ...saved,
     judgment: judgment.selection,
     judgmentPricing: judgment.prices,
-    summaryLength: validateSummaryLength(saved.summaryLength),
     main: resolveSelection(store, saved.main, 'main'),
     translation: resolveSelection(store, saved.translation, 'translation'),
     titleModel: validateTitleModel(saved.titleModel ?? null),
@@ -580,7 +563,6 @@ export function modelWorkspace(store: Store): ModelWorkspace {
     mainJudgmentEnabled: current.mainJudgmentEnabled === true,
     mainJudgmentThreshold: mainJudgmentThreshold(current.mainJudgmentThreshold),
     revision: current.revision,
-    summaryLength: validateSummaryLength(current.summaryLength),
     titleModel: workspaceModelRef(current, 'title'),
     helperModel: workspaceModelRef(current, 'helper'),
     illustrationPromptModel: resolvedIllustrationPrompt,
@@ -652,9 +634,6 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
         ? (input.scriptModel ?? null)
         : (prior.scriptModel ?? null),
       modelRoutes: input.routes,
-      summaryLength: Object.hasOwn(input, 'summaryLength')
-        ? validateSummaryLength(input.summaryLength)
-        : validateSummaryLength(prior.summaryLength),
       translationPolicy: input.translationPolicy,
       ...(Object.hasOwn(input, 'mainJudgmentThreshold')
         ? { mainJudgmentThreshold: input.mainJudgmentThreshold }

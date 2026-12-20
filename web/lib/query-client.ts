@@ -105,8 +105,6 @@ export const queryKeys = {
   assetGuidanceTargetsPrefix: ['asset-guidance-targets'] as const,
   assetGuidanceTargets: (chatId: string) => ['asset-guidance-targets', chatId] as const,
   chatVariables: (chatId: string) => ['chat-variables', chatId] as const,
-  storyGuide: (chatId: string) => ['story-guide', chatId] as const,
-  context: (chatId: string) => ['context', chatId] as const,
   storyDetailPrefix: (chatId: string) => ['story-detail', chatId] as const,
   storyDetail: (chatId: string, scopeKey: string) => ['story-detail', chatId, scopeKey] as const,
   illustrationReferences: (chatId: string) => ['illustration-references', chatId] as const,
@@ -339,7 +337,6 @@ export function attachSseInvalidationBridge(
     if (acpSessionsFrame(signal)) throttled.schedule(queryKeys.acpSessionsPrefix);
     if (signal.event === 'chats' && signal.chatId) {
       if (signal.kind.startsWith('context.')) {
-        invalidate(queryKeys.context(signal.chatId));
         invalidate(queryKeys.workStatePrefix(signal.chatId));
         if (signal.kind === 'context.notes.updated')
           invalidate(queryKeys.storyDetailPrefix(signal.chatId));
@@ -350,7 +347,6 @@ export function attachSseInvalidationBridge(
       }
       if (signal.kind === 'chat.variables.changed')
         invalidate(queryKeys.chatVariables(signal.chatId));
-      if (signal.kind.startsWith('story-guide.')) invalidate(queryKeys.storyGuide(signal.chatId));
       if (signal.kind === 'illustration-references.updated')
         invalidate(queryKeys.illustrationReferences(signal.chatId));
       if (

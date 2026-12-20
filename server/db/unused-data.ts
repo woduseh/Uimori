@@ -22,14 +22,7 @@ const cleanupPending = (db: DatabaseSync) =>
   );
 
 const workActive = (db: DatabaseSync) =>
-  [
-    'runs',
-    'jobs',
-    'context_jobs',
-    'illustration_jobs',
-    'attempts',
-    'provider_connection_tests',
-  ].some(
+  ['runs', 'jobs', 'illustration_jobs', 'attempts', 'provider_connection_tests'].some(
     (table) =>
       !!db.prepare(`SELECT 1 FROM ${table} WHERE status IN ('queued','running') LIMIT 1`).get()
   );

@@ -139,19 +139,11 @@ export function RequestPreviewDialog({
                   </dd>
                 </div>
                 <div>
-                  <dt>{'컨텍스트 요약'}</dt>
+                  <dt>{'이전 장면 범위'}</dt>
                   <dd>
-                    {preview.summary.inUse
-                      ? `요약에 포함된 장면 수: ${amount(preview.summary.compactedSources)}`
-                      : preview.summary.inUse === null
-                        ? '포함 여부 미확인'
-                        : '요약 사용 안 함'}
-                    {preview.caveats.includes('SUMMARY_NOT_REUSABLE') && (
-                      <small>{'이전 요약은 현재 요청에 사용할 수 없어요.'}</small>
-                    )}
-                    {preview.caveats.includes('SUMMARY_INCLUSION_UNVERIFIED') && (
-                      <small>{'요약은 있지만 현재 프롬프트에 포함됐는지 확인하지 못했어요.'}</small>
-                    )}
+                    {(preview.summary.compactedSources ?? 0) > 0
+                      ? `도구 조회로 전환된 이전 장면: ${amount(preview.summary.compactedSources)}개`
+                      : '전체 장면 포함'}
                   </dd>
                 </div>
               </dl>
@@ -174,9 +166,6 @@ export function RequestPreviewDialog({
                   <small className="muted">
                     {`참고 이미지 ${tokens.imageCount}장, 이미지 입력 약 ${amount(tokens.estimatedImageTokens ?? null)}토큰 포함`}
                   </small>
-                )}
-                {preview.summary.compactionPending && (
-                  <p role="status">{'컨텍스트를 정리하기 전 기준의 추정치예요.'}</p>
                 )}
                 {tokens?.tokenizerInfo?.fallback && (
                   <p role="status">

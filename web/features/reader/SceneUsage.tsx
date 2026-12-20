@@ -11,7 +11,6 @@ import {
   type SceneUsageReceipt,
 } from '../../../core/scene-usage.js';
 import type { ReaderRun } from '../../../core/types.js';
-import { CONTEXT_COMPACTION_TRIGGER_RATIO } from '../../../core/context-compaction.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import {
   ContextBar,
@@ -26,6 +25,7 @@ import { RequestLoreEntries } from '../story/RequestLoreEntries.js';
 import { DropdownIcon } from '../../ui/ui-icons.js';
 import './scene-usage.css';
 
+const CONTEXT_WARNING_RATIO = 0.85;
 const amount = (value: number | null) => (value === null ? '미확인' : formatNumber(value));
 
 function sceneContext(usage: SceneUsageReceipt) {
@@ -70,7 +70,7 @@ function SceneContextBar({ usage }: { usage: SceneUsageReceipt }) {
   if (!context) return null;
   const share = context.input / context.limit;
   const segments = sceneContextSegments(usage);
-  const threshold = Math.floor(context.limit * CONTEXT_COMPACTION_TRIGGER_RATIO);
+  const threshold = Math.floor(context.limit * CONTEXT_WARNING_RATIO);
   const estimate = usage.context!.estimatedInputTokens;
   return (
     <div className="scene-context">
@@ -124,15 +124,13 @@ function SceneContextBar({ usage }: { usage: SceneUsageReceipt }) {
       ) : (
         <div
           className="scene-context-bar"
-          data-level={
-            share >= 1 ? 'over' : share >= CONTEXT_COMPACTION_TRIGGER_RATIO ? 'near' : undefined
-          }
+          data-level={share >= 1 ? 'over' : share >= CONTEXT_WARNING_RATIO ? 'near' : undefined}
           title={'이 선을 넘으면 앞선 장면을 요약해요'}
           aria-hidden="true"
           style={
             {
               '--usage-share': Math.min(share, 1),
-              '--usage-threshold': CONTEXT_COMPACTION_TRIGGER_RATIO,
+              '--usage-threshold': CONTEXT_WARNING_RATIO,
             } as CSSProperties
           }
         >

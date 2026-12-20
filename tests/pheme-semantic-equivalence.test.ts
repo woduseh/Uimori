@@ -233,7 +233,6 @@ function buildTestSnapshot(
     logicalHistory?: RunSnapshot['logicalHistory'];
     contextPlan?: RunSnapshot['contextPlan'];
     story?: RunSnapshot['story'];
-    storyGuide?: RunSnapshot['storyGuide'];
     loreContext?: RunSnapshot['loreContext'];
     loreSelection?: RunSnapshot['loreSelection'];
     resources?: RunSnapshot['resources'];
@@ -270,7 +269,6 @@ function buildTestSnapshot(
     ...(options.logicalHistory ? { logicalHistory: options.logicalHistory } : {}),
     ...(options.contextPlan ? { contextPlan: options.contextPlan } : {}),
     ...(options.story ? { story: options.story } : {}),
-    ...(options.storyGuide ? { storyGuide: options.storyGuide } : {}),
     ...(options.loreContext ? { loreContext: options.loreContext } : {}),
     ...(options.loreSelection ? { loreSelection: options.loreSelection } : {}),
     ...(options.storyUiThemeChoices ? { storyUiThemeChoices: options.storyUiThemeChoices } : {}),
@@ -1365,7 +1363,6 @@ describe('Suite 9: Multi-Protocol Wire & Multi-Turn Cache Prefix Stability', () 
       pacing: string;
       viewpoint: string;
       notes?: AuthorNote[];
-      storyGuideText?: string;
       readDiscoverable?: boolean;
       themeChoices?: RunSnapshot['storyUiThemeChoices'];
       request: string;
@@ -1387,29 +1384,6 @@ describe('Suite 9: Multi-Protocol Wire & Multi-Turn Cache Prefix Stability', () 
           register: opts.viewpoint === '0' ? 'auto' : 'contemporary_literary',
         },
         ...(opts.notes ? { story: { canonHash: sha('story-canon'), notes: opts.notes } } : {}),
-        ...(opts.storyGuideText
-          ? {
-              storyGuide: {
-                revision: 1,
-                config: {
-                  enabled: true,
-                  work: 'Abydos',
-                  reference: '',
-                  position: '',
-                  followCanon: false,
-                  webSearch: false,
-                },
-                brief: {
-                  fingerprint: sha(opts.storyGuideText),
-                  text: opts.storyGuideText,
-                  createdAt: '2026-12-16T00:00:00Z',
-                  parentRevision: opts.history.at(-1)?.revision ?? null,
-                  configRevision: 1,
-                  modelTitle: 'Test',
-                },
-              },
-            }
-          : {}),
         ...(opts.themeChoices ? { storyUiThemeChoices: opts.themeChoices } : {}),
         ...(opts.readDiscoverable
           ? {
@@ -1568,7 +1542,6 @@ describe('Suite 9: Multi-Protocol Wire & Multi-Turn Cache Prefix Stability', () 
           declaration: { author: 'Author', text: 'Keep the clubroom lighthearted.' },
         },
       ],
-      storyGuideText: 'Mid-chat brief for Abydos chapter.',
       themeChoices: {
         themes: [
           {
@@ -1616,7 +1589,6 @@ describe('Suite 9: Multi-Protocol Wire & Multi-Turn Cache Prefix Stability', () 
           declaration: { author: 'Author', text: 'Updated mid-chat steering note.' },
         },
       ],
-      storyGuideText: 'Updated Turn 3 brief for desert crossing.',
       readDiscoverable: true,
       request: 'Step outside into the noon heat.',
     });
@@ -1768,7 +1740,7 @@ describe('Suite 9: Multi-Protocol Wire & Multi-Turn Cache Prefix Stability', () 
 });
 
 describe('Suite 10: Context Parts & Request Preview Observability', () => {
-  test('mainContextParts and semanticZoneTokenSummary accurately bucket semantic zones without double-counting storyGuide', async () => {
+  test('mainContextParts and semanticZoneTokenSummary accurately bucket semantic zones', async () => {
     const scene1 = 'The tide receded along the basalt jetty.';
     const bot = makeBotPackage({
       lore: [
@@ -1835,25 +1807,6 @@ describe('Suite 10: Context Parts & Request Preview Observability', () => {
           usage: { modelCalls: 1, inputTokens: 100, outputTokens: 50, costUsd: 0 },
           error: null,
         },
-        storyGuide: {
-          revision: 1,
-          config: {
-            enabled: true,
-            work: 'Lighthouse',
-            reference: '',
-            position: '',
-            followCanon: false,
-            webSearch: false,
-          },
-          brief: {
-            fingerprint: sha('brief'),
-            text: '원작 참고 브리프 '.repeat(200),
-            createdAt: '2026-12-16T00:00:00Z',
-            parentRevision: 'scene-1',
-            configRevision: 1,
-            modelTitle: 'Test',
-          },
-        },
       })
     );
     const withGuideBuilt = buildMainProviderRequest(compileSnapshotPrompt(withGuideAndSummarySnap));
@@ -1869,8 +1822,6 @@ describe('Suite 10: Context Parts & Request Preview Observability', () => {
     expect(partsWith.history).toBeGreaterThan(0);
     expect(partsWith.request).toBeGreaterThan(0);
     expect(partsWith.tools).toBeGreaterThan(0);
-    expect(partsWith.storyGuide).toBeGreaterThan(200);
-    // storyGuide is NOT double-counted inside appInstructions
     expect((partsWith.appInstructions ?? 0) - (partsWithout.appInstructions ?? 0)).toBeLessThan(
       150
     );
@@ -2135,7 +2086,6 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
   });
 
   test('P1 #2: Codex Semantic IR envelope omits host fields already delivered in IR zones and preserves active tool results', async () => {
-    const guideCanary = 'CODEX_UNIQUE_STORY_GUIDE_CANARY_99';
     const noteCanary = 'CODEX_UNIQUE_STORY_NOTE_CANARY_88';
     const summaryCanary = 'CODEX_UNIQUE_SUMMARY_CANARY_77';
     const scene1 = 'We stood beneath the lantern arch.';
@@ -2194,25 +2144,6 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
             },
           ],
         },
-        storyGuide: {
-          revision: 1,
-          config: {
-            enabled: true,
-            work: 'Lighthouse',
-            reference: '',
-            position: '',
-            followCanon: false,
-            webSearch: false,
-          },
-          brief: {
-            fingerprint: sha(guideCanary),
-            text: guideCanary,
-            createdAt: '2026-12-16T00:00:00Z',
-            parentRevision: 'scene-1',
-            configRevision: 1,
-            modelTitle: 'Test',
-          },
-        },
         storyUiThemeChoices: {
           themes: [
             {
@@ -2244,7 +2175,6 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
       const envelope = JSON.parse(items[0]!.text!);
       expect(envelope.input.catalog).toBeUndefined();
       expect(envelope.input.matchingReferences).toBeUndefined();
-      expect(envelope.input.source?.storyGuide).toBeUndefined();
       expect(envelope.input.source?.imagePlacement).toBeUndefined();
       expect(envelope.input.source?.storyUi).toBeUndefined();
       expect(envelope.input.source?.risuSourceGuide).toBeUndefined();
@@ -2254,7 +2184,6 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
       expect(envelope.input.results).toEqual([activeToolResult]);
 
       const serializedAll = JSON.stringify(payload);
-      expect(serializedAll.match(new RegExp(guideCanary, 'gu'))).toHaveLength(1);
       expect(serializedAll.match(new RegExp(noteCanary, 'gu'))).toHaveLength(1);
       expect(serializedAll.match(new RegExp(summaryCanary, 'gu'))).toHaveLength(1);
     }

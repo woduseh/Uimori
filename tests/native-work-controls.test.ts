@@ -44,7 +44,6 @@ import {
 import { captureChatCopy } from '../server/chat/chat-copy.js';
 import { createChat } from '../server/chat/chat-creation.js';
 import { forkChat } from '../server/chat/chat-fork.js';
-import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
 import { sceneDeletionImpact, sceneDeletionRoutes } from '../server/chat/scene-deletion.js';
 import {
   captureSceneCheckpointInTransaction,
@@ -922,31 +921,6 @@ describe('Copy, Fork, Backup, Handover, .uimori v4 & MCP', () => {
       },
     });
     expect(readChatWorkControls(jsonStore, legacyImport.chat.id).workSession).toBeNull();
-
-    // 7. Episode handover carries current head workControls as new chat initialValues + __root__ (+ scene 1 on spinoff)
-    const handoverSpinoff = applyEpisodeHandover(store, chat.id, {
-      mode: 'spinoff-bot',
-      expectedBotRevision: updatedBot.revision,
-      loreEntries: [{ name: '에피소드 1 결말', content: '편의점의 자정 시계가 멈췄다.' }],
-      spinoffTitle: 'World Simulator — 시즌 2',
-      chatTitle: '시즌 2 시작',
-      firstMessage: '다음 날 밤, 다시 편의점의 종이 울렸다.',
-    });
-    const spinoffControls = readChatWorkControls(store, handoverSpinoff.chat.id);
-    expect(spinoffControls.workSession?.initialValues.genre).toEqual({ customText: '사이버 펑크' });
-    expect(spinoffControls.values.genre).toEqual({ customText: '사이버 펑크' });
-    expect(spinoffControls.values.slow_burn).toBe(true);
-    expect(spinoffControls.headRevision).not.toBeNull();
-
-    const handoverMerge = applyEpisodeHandover(store, chat.id, {
-      mode: 'merge-bot',
-      expectedBotRevision: updatedBot.revision,
-      loreEntries: [{ name: '요약', content: '자정의 약속이 해결됐다.' }],
-      chatTitle: '이어지는 세션',
-    });
-    const mergeControls = readChatWorkControls(store, handoverMerge.chat.id);
-    expect(mergeControls.workSession?.initialValues.genre).toEqual({ customText: '사이버 펑크' });
-    expect(mergeControls.values.slow_burn).toBe(true);
   });
 });
 

@@ -311,14 +311,4 @@ export const chatOperations = {
     z.looseObject(chatTarget),
     z.looseObject({ updatedCount: z.int() })
   ),
-  previewEpisodeHandover: defineOperation(
-    'chat.previewEpisodeHandover',
-    z.looseObject(chatTarget),
-    z.looseObject({ botId: z.string() })
-  ),
-  applyEpisodeHandover: defineOperation(
-    'chat.applyEpisodeHandover',
-    z.looseObject(chatTarget),
-    z.looseObject({ chat })
-  ),
 };

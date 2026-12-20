@@ -1,8 +1,5 @@
-import type { RunSnapshot } from '../../core/types.js';
 import { IllustrationError } from '../../core/illustration-errors.js';
 import { storedModelRequired } from '../app-errors.js';
-import { contextFailureCode } from '../story/context-failure.js';
-import type { ContextJob } from '../story/context-store.js';
 import { admissionOpen } from '../db/maintenance.js';
 import type { Store } from '../store.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
@@ -11,11 +8,9 @@ export type TaskQueuePort = {
   startRun(runId: string, options?: { resume?: boolean }): void;
   pumpJobs(): void;
   pumpIllustrations(): void;
-  startContextJob(jobId: string): void;
   abortRun(runId: string, reason?: string): void;
   abortJob(jobId: string, reason?: string): void;
   abortIllustration(jobId: string, reason?: string): void;
-  abortContextJob(jobId: string, reason?: string): void;
   abortStaleSceneJobs(sourceId: string): void;
   onSceneUpdated(sourceId: string): void;
 };
@@ -74,7 +69,6 @@ export type TaskRuntimeOptions = {
       withGeneratorSlot: <T>(fn: () => Promise<T>) => Promise<T>;
     }
   ) => Promise<{ status: string; code?: string | null; retryAfterMs?: number } | null | undefined>;
-  runContext: (job: ContextJob, signal: AbortSignal) => Promise<RunSnapshot>;
   titles?: {
     afterSource: (runId: string, defer?: boolean) => void;
     resumeDeferred: () => void;
@@ -209,7 +203,6 @@ export class TaskRuntime implements TaskQueuePort {
     string,
     { controller: AbortController; lane: 'render' | 'text'; bucketKey: string; sessionKey?: string }
   >();
-  private readonly contextControllers = new Map<string, AbortController>();
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly bucketCooldownUntil = new Map<string, number>();
   private readonly bucketTimers = new Map<
@@ -218,7 +211,6 @@ export class TaskRuntime implements TaskQueuePort {
   >();
   private readonly generatorGates = new Map<string, GeneratorGateState>();
   private readonly deferredRuns = new Map<string, boolean>();
-  private readonly deferredContextJobs = new Set<string>();
   private recoveredRuns: string[] = [];
 
   constructor(store: Store, options: TaskRuntimeOptions) {
@@ -609,49 +601,6 @@ export class TaskRuntime implements TaskQueuePort {
     this.illustrationControllers.get(jobId)?.controller.abort(new Error(reason));
   }
 
-  startContextJob(jobId: string): void {
-    if (this.stopping.signal.aborted) return;
-    if (!this.admitted()) {
-      this.deferredContextJobs.add(jobId);
-      return;
-    }
-    if (this.contextControllers.has(jobId)) return;
-    const controller = new AbortController();
-    this.contextControllers.set(jobId, controller);
-    this.track(
-      (async () => {
-        try {
-          await new Promise<void>((resolve) => setImmediate(resolve));
-          if (this.stopping.signal.aborted || controller.signal.aborted) return;
-          if (!this.admitted()) {
-            this.deferredContextJobs.add(jobId);
-            return;
-          }
-          if (!this.store.context.start(jobId)) return;
-          const job = this.store.context.job(jobId);
-          const signal = AbortSignal.any([controller.signal, this.stopping.signal]);
-          try {
-            const snapshot = await this.options.runContext(job, signal);
-            if (this.stopping.signal.aborted) this.store.context.interrupt(jobId);
-            else if (!controller.signal.aborted) this.store.context.finish(jobId, snapshot);
-          } catch (error) {
-            if (this.stopping.signal.aborted) this.store.context.interrupt(jobId);
-            else if (!controller.signal.aborted)
-              this.store.context.fail(jobId, contextFailureCode(error));
-          }
-        } finally {
-          if (this.contextControllers.get(jobId) === controller)
-            this.contextControllers.delete(jobId);
-        }
-      })()
-    );
-  }
-
-  abortContextJob(jobId: string, reason = 'Context job cancelled'): void {
-    this.deferredContextJobs.delete(jobId);
-    this.contextControllers.get(jobId)?.abort(new Error(reason));
-  }
-
   abortStaleSceneJobs(sourceId: string): void {
     const source = this.store.source(sourceId);
     const exists = this.store.db.prepare('SELECT 1 FROM jobs WHERE id=?');
@@ -697,15 +646,6 @@ export class TaskRuntime implements TaskQueuePort {
     for (const [runId, resume] of [...this.deferredRuns]) {
       this.deferredRuns.delete(runId);
       this.startRun(runId, { resume });
-    }
-    for (const jobId of [...this.deferredContextJobs]) {
-      this.deferredContextJobs.delete(jobId);
-      this.startContextJob(jobId);
-    }
-    for (const row of this.store.db
-      .prepare("SELECT id FROM context_jobs WHERE status='queued' ORDER BY rowid")
-      .all() as { id: string }[]) {
-      this.startContextJob(row.id);
     }
     this.pumpJobs();
     this.pumpIllustrations();

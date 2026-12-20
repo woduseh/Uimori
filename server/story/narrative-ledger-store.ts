@@ -89,7 +89,6 @@ export type UpdateLedgerEventInput = {
   op?: NarrativeLedgerOp;
   status?: NarrativeLedgerStatus;
   payload?: unknown;
-  forceConfirmStale?: boolean;
 };
 
 export type UpdateTurnFrameInput = {
@@ -665,9 +664,7 @@ export class NarrativeLedgerStore {
       const kind = runValidated(() => validateLedgerKind(input.kind));
       const op = runValidated(() => validateLedgerOp(input.op));
       const origin = runValidated(() => validateLedgerOrigin(input.origin ?? 'author'));
-      const defaultStatus: NarrativeLedgerStatus =
-        origin === 'mcp' || origin === 'extracted' ? 'proposed' : 'confirmed';
-      const status = runValidated(() => validateLedgerStatus(input.status ?? defaultStatus));
+      const status = runValidated(() => validateLedgerStatus(input.status ?? 'confirmed'));
       const validatedPayload = runValidated(() => validateLedgerPayload(kind, op, input.payload));
       const payload = runValidated(() =>
         validateLedgerPayload(
@@ -849,27 +846,10 @@ export class NarrativeLedgerStore {
       ) {
         throw new AppError(400, 'NARRATIVE_LEDGER_INVALID');
       }
-      const currentSourceHash =
+      const nextSourceHash =
         existing.sourceId !== null && existing.origin !== 'reanchored'
           ? this.store.sourceMetadata(existing.sourceId).hash
           : existing.sourceHash;
-      const isStale =
-        existing.sourceId !== null &&
-        existing.sourceHash !== null &&
-        existing.origin !== 'reanchored' &&
-        currentSourceHash !== existing.sourceHash;
-      if (
-        existing.status === 'proposed' &&
-        nextStatus === 'confirmed' &&
-        isStale &&
-        !patch.forceConfirmStale
-      ) {
-        throw new AppError(409, 'NARRATIVE_LEDGER_PROPOSAL_STALE');
-      }
-      const nextSourceHash =
-        existing.status === 'proposed' && nextStatus === 'proposed' && isStale
-          ? existing.sourceHash
-          : currentSourceHash;
 
       this.db
         .prepare(
@@ -890,30 +870,17 @@ export class NarrativeLedgerStore {
     });
   }
 
-  deleteEvent(
-    chatId: string,
-    eventId: string,
-    options: { onlyIfProposed?: boolean } = {}
-  ): { deleted: true; id: string } {
+  deleteEvent(chatId: string, eventId: string): { deleted: true; id: string } {
     return this.store.transaction(() => {
       this.store.writableChat(chatId);
       const existingRow = this.db
-        .prepare('SELECT status, payload FROM narrative_ledger_events WHERE chat_id=? AND id=?')
-        .get(chatId, eventId) as { status: string; payload: string } | undefined;
+        .prepare('SELECT payload FROM narrative_ledger_events WHERE chat_id=? AND id=?')
+        .get(chatId, eventId) as { payload: string } | undefined;
       if (!existingRow) throw new AppError(404, 'NARRATIVE_LEDGER_EVENT_NOT_FOUND');
-      if (options.onlyIfProposed && existingRow.status !== 'proposed') {
-        throw new AppError(409, 'REVISION_CONFLICT');
-      }
 
-      const info = options.onlyIfProposed
-        ? this.db
-            .prepare(
-              "DELETE FROM narrative_ledger_events WHERE chat_id=? AND id=? AND status='proposed'"
-            )
-            .run(chatId, eventId)
-        : this.db
-            .prepare('DELETE FROM narrative_ledger_events WHERE chat_id=? AND id=?')
-            .run(chatId, eventId);
+      const info = this.db
+        .prepare('DELETE FROM narrative_ledger_events WHERE chat_id=? AND id=?')
+        .run(chatId, eventId);
       if (Number(info.changes) === 0) {
         throw new AppError(409, 'REVISION_CONFLICT');
       }
@@ -1001,12 +968,6 @@ export class NarrativeLedgerStore {
     directChildIds: readonly string[]
   ): number {
     this.store.assertInTransaction();
-    // Proposed events belong strictly to the deleted scene text and must be dropped rather than re-attached to child scenes.
-    this.db
-      .prepare(
-        "DELETE FROM narrative_ledger_events WHERE chat_id = ? AND source_id = ? AND status = 'proposed'"
-      )
-      .run(chatId, deletedSourceId);
     if (!directChildIds.length) return 0;
     const sourceEvents = this.db
       .prepare(

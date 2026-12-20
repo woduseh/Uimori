@@ -491,60 +491,6 @@ describe('PBT (fc.commands): Scene tree, branch isolation, variable & author-not
     expect(lore?.source_id).not.toBe(s2.id);
     expect(s1.id).toBeTruthy();
   });
-
-  test('StoryGuideStore.detail never surfaces a saved sibling branch brief after switching branches', () => {
-    const store = createStore();
-    const chat = createFixtureChat(store, 'Guide Branch Isolation');
-    const { source: s1 } = appendScene(store, chat.id, 'r1', 'Scene 1');
-    const { runId: runA, source: s2a } = appendScene(store, chat.id, 'r2a', 'Scene 2A');
-
-    // Attach a Branch A story guide receipt & writing attempt to runA
-    const runASnap = JSON.parse(
-      String(
-        (store.db.prepare('SELECT snapshot FROM runs WHERE id=?').get(runA) as { snapshot: string })
-          .snapshot
-      )
-    );
-    runASnap.storyGuideReceipt = {
-      status: 'included',
-      brief: {
-        fingerprint: 'fp-a',
-        text: 'BRANCH_A_ONLY_BRIEF',
-        createdAt: '2026-06-01T00:00:00.000Z',
-        parentRevision: s1.id,
-        configRevision: 1,
-        origin: 'run',
-        runId: runA,
-      },
-    };
-    store.db.prepare('UPDATE runs SET snapshot=? WHERE id=?').run(JSON.stringify(runASnap), runA);
-    store.db
-      .prepare(
-        `INSERT INTO attempts(id,chat_id,run_id,job_id,role,connection_id,model_id,status,request,started_at,usage_kind)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?)`
-      )
-      .run(
-        'att-guide-a',
-        chat.id,
-        runA,
-        null,
-        'main',
-        'c1',
-        'm1',
-        'completed',
-        JSON.stringify({ requestReceipt: { storyGuide: { status: 'included' } } }),
-        '2026-06-01T00:00:00.000Z',
-        'writing'
-      );
-
-    // Rewind to s1 and create Branch B (s2b) with no story guide brief
-    rewindChatBranch(store, chat.id, { toSourceId: s1.id });
-    appendScene(store, chat.id, 'r2b', 'Scene 2B');
-
-    const detailOnBranchB = store.storyGuide.detail(chat.id);
-    expect(detailOnBranchB.brief?.text ?? '').not.toContain('BRANCH_A_ONLY_BRIEF');
-    expect(s2a.id).toBeTruthy();
-  });
 });
 
 describe('PBT: Execution crash/restart & backup-restore non-replay invariants', () => {

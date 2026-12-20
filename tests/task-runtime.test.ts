@@ -36,7 +36,6 @@ function setup(overrides: Partial<ConstructorParameters<typeof TaskRuntime>[1]> 
     runMain: async () => undefined,
     runAuxiliary: async () => ({ status: 'completed' }),
     runIllustration: async () => ({ status: 'completed' }),
-    runContext: async (job) => job.snapshot!,
     ...overrides,
   });
   entry.runtime = runtime;

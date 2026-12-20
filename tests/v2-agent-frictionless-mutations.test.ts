@@ -241,13 +241,13 @@ describe('v2 frictionless agent mutations with optional CAS protection', () => {
     expect(updatedProfile.changed).toBe(true);
     expect(updatedProfile.authorNote).toBe('작가 메모 업데이트');
 
-    // 2. context_notes guide_update without expectedRevision
-    const guideRes = (await invokeMulti(contextNotesTool, ctx, {
-      action: 'guide_update',
-      changes: { work: '테스트 원작', followCanon: true },
-    })) as { changed: boolean; revision: number };
-    expect(guideRes.changed).toBe(true);
-    expect(guideRes.revision).toBe(1);
+    // 2. context_notes notes_write without expectedRevision
+    const noteRes = (await invokeMulti(contextNotesTool, ctx, {
+      action: 'notes_write',
+      text: '작가 메모 추가',
+    })) as { revision: number; note: { text: string } };
+    expect(noteRes.revision).toBe(1);
+    expect(noteRes.note.text).toBe('작가 메모 추가');
 
     // 3. settings_manage batch updates[] + combinations + options + model params/pricing without expectedRevision
     const batchSettings = (await invokeMulti(settingsManageTool, ctx, {

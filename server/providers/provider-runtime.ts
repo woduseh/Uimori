@@ -21,7 +21,6 @@ import {
   type CodexRuntimeService,
   type CodexSession,
 } from './codex-runtime.js';
-import { prepareInputContext } from '../story/context-compaction.js';
 import type { Controls } from '../controls.js';
 import { CredentialStore } from './credentials.js';
 import { recordToolDiagnostic, startToolDiagnostic } from '../execution/execution-diagnostics.js';
@@ -32,12 +31,10 @@ import { readImage as readJevImage } from '../illustration/image-storage.js';
 import { validateTranslationJudgmentWire } from '../execution/jev-attribution.js';
 import { JevCredentialStore } from '../execution/jev-credentials.js';
 import { assertJudgmentRuntimeWire, judgmentRuntime } from '../execution/judgment-runtime.js';
-import type { MainHooks } from '../execution/model-runner.js';
 import { runAuxiliaryJob } from '../library/product-auxiliary.js';
-import { HttpError, record } from '../request-validation.js';
+import { record } from '../request-validation.js';
 import type { ResponseStreamStore } from '../execution/response-stream.js';
 import { readSourceTranslationSelection } from '../execution/run-projections.js';
-import { releaseAttemptById } from '../execution/execution-retention.js';
 import type { Store } from '../store.js';
 import type { TaskRuntimeOptions } from '../execution/task-runtime.js';
 import { VertexCredentialStore } from './vertex-credentials.js';
@@ -221,7 +218,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
     streams: ResponseStreamStore;
     publish: (chatId: string) => void;
     stoppingSignal: () => AbortSignal;
-  }): Pick<TaskRuntimeOptions, 'runAuxiliary' | 'runIllustration' | 'runContext'> => ({
+  }): Pick<TaskRuntimeOptions, 'runAuxiliary' | 'runIllustration'> => ({
     runAuxiliary: async (id, { owner, signal, controllerSignal, stoppingSignal }) => {
       let translationStream: ReturnType<ResponseStreamStore['createWriter']> | undefined;
       try {
@@ -348,49 +345,6 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
           deps.controls.fail('illustration', chatId);
         },
       });
-    },
-    runContext: async (job, signal) => {
-      const snapshot = job.snapshot;
-      if (!snapshot) throw new HttpError(409, 'CONTEXT_INPUT_MISSING');
-      const hooks: MainHooks = {
-        signal,
-        resolveCredential,
-        executeCodex,
-        authorize: (connection) => store.product.authorize(connection),
-        onInput: () => {},
-        onToolEvent: () => {},
-        onAttemptStart: (wire) =>
-          store.transaction(() => {
-            if (
-              signal.aborted ||
-              deps.stoppingSignal().aborted ||
-              store.context.job(job.id).status !== 'running'
-            )
-              throw new Error('CONTEXT_CANCELLED');
-            const target = snapshot.profile?.contextModel;
-            if (!target) throw new Error('MODEL_REQUIRED:context');
-            store.product.authorize(target.connection);
-            const attempt = store.product.startAttempt(job.chatId, null, null, wire);
-            store.db.prepare('INSERT INTO context_job_attempts VALUES(?,?)').run(job.id, attempt);
-            return attempt;
-          }),
-        onAttemptFinish: (id, result) => {
-          store.product.finishAttempt(id, result);
-          releaseAttemptById(store.db, id);
-        },
-      };
-      const prepared = await prepareInputContext(
-        snapshot,
-        {
-          ...hooks,
-          reason: 'manual',
-          priorities: job.priorities,
-          reserveCalls: 0,
-          onProgress: () => {},
-        },
-        store.context.previous(snapshot)
-      );
-      return prepared.snapshot;
     },
   });
 

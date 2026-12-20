@@ -393,48 +393,6 @@
 .request-message.request-context-disabled {
   opacity: 0.55;
 }
-.episode-handover-body {
-  display: grid;
-  gap: 14px;
-}
-.episode-handover-field {
-  display: grid;
-  gap: 6px;
-  font-size: var(--font-small);
-}
-.episode-handover-meta {
-  display: grid;
-  gap: 10px;
-}
-.episode-handover-lore-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.episode-handover-lore-header h3 {
-  margin: 0;
-  font-size: var(--font-body);
-}
-.episode-handover-entries {
-  display: grid;
-  gap: 10px;
-}
-.episode-handover-entry {
-  display: grid;
-  gap: 8px;
-  padding: 10px 12px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface-raised);
-}
-.episode-handover-entry-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
 @media (max-width: 600px) {
   .action-menu[open] .scene-more-actions > button {
     min-height: var(--row-h-compact);

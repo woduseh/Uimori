@@ -204,12 +204,12 @@ describe('v0.61 PR 2 — Part 1: Lightweight historyMeta & ancestry digest stabi
       sourceId: s3.id,
       kind: 'fact',
       op: 'assert',
-      status: 'proposed',
-      claimId: 'prop-s3',
+      status: 'confirmed',
+      claimId: 'conf-s3',
       payload: {
         kind: 'fact',
         factType: 'status',
-        textMd: '제안 이벤트',
+        textMd: '확정 상태 이벤트',
         subjectEntityId: seoha.id,
       },
     });
@@ -251,63 +251,49 @@ describe('v0.61 PR 2 — Part 1: Lightweight historyMeta & ancestry digest stabi
     expect(() => store.historyMeta('missing-source-id')).toThrowError(/Source not found/u);
   });
 
-  test('readAncestryDigest ignores proposed-only events so cache digest stays stable', () => {
+  test('readAncestryDigest tracks confirmed events and reverts cleanly on deletion', () => {
     const store = makeStore();
     const { chat } = seedWorkAndChat(store);
     const s1 = completedSource(store, chat.id, '장면 1');
 
     expect(store.narrativeLedger.readAncestryDigest(chat.id, s1.id)).toBe('');
 
-    // First proposed event must NOT flip digest from '' to a hash
-    const proposed1 = store.narrativeLedger.appendEvent(chat.id, {
-      sourceId: s1.id,
-      kind: 'fact',
-      op: 'assert',
-      status: 'proposed',
-      payload: { kind: 'fact', factType: 'event', textMd: '미확정 제안 1' },
-    });
-    expect(store.narrativeLedger.readAncestryDigest(chat.id, s1.id)).toBe('');
-
-    // Deleting proposed event keeps digest ''
-    store.narrativeLedger.deleteEvent(chat.id, proposed1.id);
-    expect(store.narrativeLedger.readAncestryDigest(chat.id, s1.id)).toBe('');
-
-    // Once a confirmed event exists, adding/deleting proposed events still leaves digest identical
-    store.narrativeLedger.appendEvent(chat.id, {
+    const ev1 = store.narrativeLedger.appendEvent(chat.id, {
       sourceId: s1.id,
       kind: 'fact',
       op: 'assert',
       status: 'confirmed',
-      payload: { kind: 'fact', factType: 'event', textMd: '확정 사건' },
+      payload: { kind: 'fact', factType: 'event', textMd: '확정 사건 1' },
     });
-    const confirmedDigest = store.narrativeLedger.readAncestryDigest(chat.id, s1.id);
-    expect(confirmedDigest).not.toBe('');
+    const digest1 = store.narrativeLedger.readAncestryDigest(chat.id, s1.id);
+    expect(digest1).not.toBe('');
 
-    const proposed2 = store.narrativeLedger.appendEvent(chat.id, {
+    const ev2 = store.narrativeLedger.appendEvent(chat.id, {
       sourceId: s1.id,
       kind: 'fact',
       op: 'assert',
-      status: 'proposed',
-      payload: { kind: 'fact', factType: 'event', textMd: '미확정 제안 2' },
+      status: 'confirmed',
+      payload: { kind: 'fact', factType: 'event', textMd: '확정 사건 2' },
     });
-    expect(store.narrativeLedger.readAncestryDigest(chat.id, s1.id)).toBe(confirmedDigest);
-    store.narrativeLedger.deleteEvent(chat.id, proposed2.id);
-    expect(store.narrativeLedger.readAncestryDigest(chat.id, s1.id)).toBe(confirmedDigest);
+    expect(store.narrativeLedger.readAncestryDigest(chat.id, s1.id)).not.toBe(digest1);
+    store.narrativeLedger.deleteEvent(chat.id, ev2.id);
+    expect(store.narrativeLedger.readAncestryDigest(chat.id, s1.id)).toBe(digest1);
+    store.narrativeLedger.deleteEvent(chat.id, ev1.id);
+    expect(store.narrativeLedger.readAncestryDigest(chat.id, s1.id)).toBe('');
   });
 });
 
-describe('v0.61 PR 2 — Part 2: Proposed ledger safety fixes (Bugs 1-4)', () => {
-  test('Bugs 1 & 2: stale proposed events are detected, blocked from silent confirmation (409), and require forceConfirmStale', async () => {
-    const { app, store } = await makeApp();
+describe('v0.61 PR 2 — Part 2: Confirmed ledger staleness, scene deletion reanchoring, and default status', () => {
+  test('stale confirmed events are flagged in staleAuthorEventIds when source prose is edited', () => {
+    const store = makeStore();
     const { chat, secret, yujin } = seedWorkAndChat(store);
     const s1 = completedSource(store, chat.id, '장면 1: 서하가 편지의 진실을 털어놓았다.');
 
-    const proposed = store.narrativeLedger.appendEvent(chat.id, {
+    const ev = store.narrativeLedger.appendEvent(chat.id, {
       sourceId: s1.id,
       kind: 'epistemic',
       op: 'assert',
-      status: 'proposed',
-      origin: 'mcp',
+      origin: 'author',
       payload: {
         kind: 'epistemic',
         epistemicId: secret.id,
@@ -315,62 +301,20 @@ describe('v0.61 PR 2 — Part 2: Proposed ledger safety fixes (Bugs 1-4)', () =>
         state: 'knows',
       },
     });
-    const originalHash = proposed.sourceHash;
     expect(
       store.narrativeLedger.readReplayedState(chat.id).state.staleAuthorEventIds
-    ).not.toContain(proposed.id);
+    ).not.toContain(ev.id);
 
-    // Author edits scene 1 to remove the secret reveal
     editSource(store, s1.id, {
       text: '장면 1: 서하는 끝내 입을 다물었다.',
       expectedRevision: 0,
     });
-
-    // Bug 1: stale proposed event IS flagged in staleAuthorEventIds!
-    const afterEdit = store.narrativeLedger.readReplayedState(chat.id);
-    expect(afterEdit.state.proposedEvents.map((e) => e.id)).toContain(proposed.id);
-    expect(afterEdit.state.staleAuthorEventIds).toContain(proposed.id);
-
-    // Bug 2a: editing a stale proposed event while keeping status='proposed' does NOT silently overwrite sourceHash
-    const stillProposed = store.narrativeLedger.updateEvent(chat.id, proposed.id, {
-      payload: {
-        kind: 'epistemic',
-        epistemicId: secret.id,
-        holderEntityId: yujin.id,
-        state: 'suspects',
-      },
-    });
-    expect(stillProposed.status).toBe('proposed');
-    expect(stillProposed.sourceHash).toBe(originalHash);
     expect(store.narrativeLedger.readReplayedState(chat.id).state.staleAuthorEventIds).toContain(
-      proposed.id
+      ev.id
     );
-
-    // Bug 2b: confirming stale proposed event without forceConfirmStale returns HTTP 409 NARRATIVE_LEDGER_PROPOSAL_STALE
-    const rejectRes = await app.inject({
-      method: 'PATCH',
-      url: `/api/chats/${chat.id}/narrative-ledger/events/${proposed.id}`,
-      payload: { status: 'confirmed' },
-    });
-    expect(rejectRes.statusCode).toBe(409);
-    expect(rejectRes.json()).toEqual({ code: 'NARRATIVE_LEDGER_PROPOSAL_STALE' });
-
-    // Confirming with explicit forceConfirmStale: true succeeds and updates sourceHash
-    const forceRes = await app.inject({
-      method: 'PATCH',
-      url: `/api/chats/${chat.id}/narrative-ledger/events/${proposed.id}`,
-      payload: { status: 'confirmed', forceConfirmStale: true },
-    });
-    expect(forceRes.statusCode, forceRes.body).toBe(200);
-    const confirmed = forceRes.json().event;
-    expect(confirmed.status).toBe('confirmed');
-    expect(confirmed.sourceHash).toBe(store.sourceMetadata(s1.id).hash);
-    expect(
-      store.narrativeLedger.readReplayedState(chat.id).state.staleAuthorEventIds
-    ).not.toContain(proposed.id);
   });
 
-  test('Bug 3: deleting a scene (scope=only) drops proposed events while reanchoring confirmed events', async () => {
+  test('deleting a scene (scope=only) reanchors confirmed events onto surviving child scene', async () => {
     const store = makeStore();
     const { chat } = seedWorkAndChat(store);
     completedSource(store, chat.id, '장면 1');
@@ -385,14 +329,6 @@ describe('v0.61 PR 2 — Part 2: Proposed ledger safety fixes (Bugs 1-4)', () =>
       claimId: 'confirmed-s2',
       payload: { kind: 'fact', factType: 'event', textMd: '확정 사건 (이관 대상)' },
     });
-    const proposedOnS2 = store.narrativeLedger.appendEvent(chat.id, {
-      sourceId: s2.id,
-      kind: 'fact',
-      op: 'assert',
-      status: 'proposed',
-      claimId: 'proposed-s2',
-      payload: { kind: 'fact', factType: 'event', textMd: '제안 사건 (삭제 대상)' },
-    });
 
     const impact = sceneDeletionImpact(store, chat.id, s2.id);
     await deleteScenes(store, chat.id, s2.id, {
@@ -406,21 +342,13 @@ describe('v0.61 PR 2 — Part 2: Proposed ledger safety fixes (Bugs 1-4)', () =>
     expect(s3Events[0]!.claimId).toBe(confirmedOnS2.claimId);
     expect(s3Events[0]!.status).toBe('confirmed');
     expect(s3Events[0]!.origin).toBe('reanchored');
-    expect(s3Events.some((e) => e.claimId === proposedOnS2.claimId)).toBe(false);
-
-    // Proposed event is completely gone from the database
-    const remainingProposed = store.db
-      .prepare('SELECT 1 FROM narrative_ledger_events WHERE chat_id=? AND claim_id=?')
-      .get(chat.id, proposedOnS2.claimId);
-    expect(remainingProposed).toBeUndefined();
   });
 
-  test('Bug 4: MCP/helper append defaults to proposed unless status=confirmed is explicitly specified; author route still defaults to confirmed', async () => {
+  test('MCP/helper and author HTTP ledger_write default to status=confirmed', async () => {
     const { app, store } = await makeApp();
     const { chat } = seedWorkAndChat(store);
     const s1 = completedSource(store, chat.id, '장면 1');
 
-    // Direct store call with origin='mcp' and no status -> proposed
     const mcpStoreEvent = store.narrativeLedger.appendEvent(chat.id, {
       sourceId: s1.id,
       kind: 'fact',
@@ -428,9 +356,8 @@ describe('v0.61 PR 2 — Part 2: Proposed ledger safety fixes (Bugs 1-4)', () =>
       origin: 'mcp',
       payload: { kind: 'fact', factType: 'event', textMd: 'MCP 직접 호출 기본값' },
     });
-    expect(mcpStoreEvent.status).toBe('proposed');
+    expect(mcpStoreEvent.status).toBe('confirmed');
 
-    // MCP tool without status -> proposed
     const mcpDefault = await executeMcpTool(
       'context_notes',
       {
@@ -450,32 +377,8 @@ describe('v0.61 PR 2 — Part 2: Proposed ledger safety fixes (Bugs 1-4)', () =>
     );
     expect(mcpDefault.isError).not.toBe(true);
     const defaultParsed = JSON.parse((mcpDefault.content[0] as { text: string }).text);
-    expect(defaultParsed.event.status).toBe('proposed');
+    expect(defaultParsed.event.status).toBe('confirmed');
 
-    // MCP tool with explicit status='confirmed' -> confirmed
-    const mcpExplicit = await executeMcpTool(
-      'context_notes',
-      {
-        action: 'ledger_write',
-        chatId: chat.id,
-        kind: 'fact',
-        op: 'assert',
-        status: 'confirmed',
-        payload: { kind: 'fact', factType: 'event', textMd: '작가 명시 확정' },
-      },
-      {
-        store,
-        signal: new AbortController().signal,
-        chatChanged: () => {},
-        chatDeleted: () => {},
-        sceneChanged: () => {},
-      }
-    );
-    expect(mcpExplicit.isError).not.toBe(true);
-    const explicitParsed = JSON.parse((mcpExplicit.content[0] as { text: string }).text);
-    expect(explicitParsed.event.status).toBe('confirmed');
-
-    // Author HTTP route without status -> still confirmed
     const authorRes = await app.inject({
       method: 'POST',
       url: `/api/chats/${chat.id}/narrative-ledger/events`,

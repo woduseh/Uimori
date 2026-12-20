@@ -1,4 +1,4 @@
-import { narrativeEndpoints, promptEndpoints } from '#contracts';
+import { narrativeEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import {
@@ -6,15 +6,12 @@ import {
   type EpistemicHolderState,
 } from '../../../core/narrative-entities.js';
 import type {
-  ChatNarrativeDefaults,
-  NarrativeLedgerEvent,
   ReplayedEpistemicHolderState,
   ReplayedFact,
   ReplayedNarrativeState,
   ReplayedThread,
 } from '../../../core/narrative-ledger.js';
-import type { ModelWorkspace } from '../../../core/product.js';
-import { ApiError, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Badge } from '../../ui/Badge.js';
@@ -23,14 +20,13 @@ import { EmptyState } from '../../ui/EmptyState.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
-import { AddIcon, HelperIcon, MapPinIcon } from '../../ui/ui-icons.js';
+import { AddIcon, MapPinIcon } from '../../ui/ui-icons.js';
 import { NarrativeEyesPanel } from './NarrativeEyesPanel.js';
 import { NarrativeStateAddForm } from './NarrativeStateAddForm.js';
 import {
   FACT_TYPE_LABELS,
   HOLDER_STATE_LABELS,
   VISIBILITY_KIND_LABELS,
-  formatLedgerEventOpLabel,
 } from './narrative-labels.js';
 import './narrative-state-tab.css';
 
@@ -97,7 +93,6 @@ export function NarrativeStateTab({
   const [resolutionText, setResolutionText] = useState('');
 
   const [busy, setBusy] = useState(false);
-  const [extracting, setExtracting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -106,85 +101,10 @@ export function NarrativeStateTab({
     queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readTurnFrame, { chatId }, signal),
     enabled: Boolean(chatId),
   });
-  const modelWorkspaceQuery = useQuery({
-    queryKey: queryKeys.modelWorkspace,
-    queryFn: ({ signal }) =>
-      callEndpoint(
-        promptEndpoints.readModelWorkspace,
-        undefined,
-        signal
-      ) as Promise<ModelWorkspace>,
-  });
-  const hasContextModel = Boolean(modelWorkspaceQuery.data?.contextModel?.id);
-  const autoExtractEnabled = Boolean(frameQuery.data?.defaults.autoExtract);
   const activeTimeAnchor =
     frameQuery.data?.directionActiveForHead && frameQuery.data.direction?.timeAnchor
       ? frameQuery.data.direction.timeAnchor
       : null;
-
-  async function toggleAutoExtract(nextEnabled: boolean) {
-    if (busy || extracting) return;
-    setBusy(true);
-    setActionError(null);
-    try {
-      const saveOnce = async (
-        baseDefaults: ChatNarrativeDefaults,
-        expectedFrameRevision?: number
-      ) =>
-        callEndpoint(narrativeEndpoints.updateTurnFrame, {
-          chatId,
-          defaults: {
-            ...baseDefaults,
-            autoExtract: nextEnabled,
-          },
-          ...(expectedFrameRevision !== undefined ? { expectedFrameRevision } : {}),
-        });
-      try {
-        await saveOnce(frameQuery.data?.defaults ?? {}, frameQuery.data?.revision);
-      } catch (caught) {
-        if (caught instanceof ApiError && caught.code === 'REVISION_CONFLICT') {
-          const latest = await callEndpoint(narrativeEndpoints.readTurnFrame, { chatId });
-          await saveOnce(latest.defaults, latest.revision);
-        } else {
-          throw caught;
-        }
-      }
-      await queryClient.invalidateQueries({ queryKey: queryKeys.narrativeFrame(chatId) });
-      setNotice(nextEnabled ? '서사 상태 자동 감지를 켰어요.' : '서사 상태 자동 감지를 껐어요.');
-    } catch (caught) {
-      setActionError(toUiMessage(caught, '자동 감지 설정을 저장하지 못했어요.'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function extractCurrentScene() {
-    if (busy || extracting || !headRevision) return;
-    setExtracting(true);
-    setActionError(null);
-    try {
-      const result = await callEndpoint(narrativeEndpoints.extractLedgerEvents, {
-        chatId,
-        sourceId: headRevision,
-      });
-      await refreshLedger();
-      if (result.events.length > 0) {
-        setNotice(`이번 장면에서 서사 제안 ${result.events.length}건을 추출했어요.`);
-      } else if (result.status === 'skipped-flashback') {
-        setNotice('회상 장면에서는 서사 제안을 추출하지 않아요.');
-      } else if (result.status === 'skipped-opening') {
-        setNotice('첫 메시지에서는 서사 제안을 추출하지 않아요.');
-      } else if (result.status === 'skipped-omitted') {
-        setNotice('비공개로 제외된 장면에서는 서사 제안을 추출하지 않아요.');
-      } else {
-        setNotice('이번 장면에서 새로 기록할 변화가 없어요.');
-      }
-    } catch (caught) {
-      setActionError(toUiMessage(caught, '장면에서 서사 제안을 추출하지 못했어요.'));
-    } finally {
-      setExtracting(false);
-    }
-  }
 
   async function refreshLedger() {
     await queryClient.invalidateQueries({ queryKey: queryKeys.narrativeLedgerPrefix(chatId) });
@@ -400,59 +320,6 @@ export function NarrativeStateTab({
     }
   }
 
-  const staleEventIdSet = useMemo(
-    () => new Set(state?.staleAuthorEventIds ?? []),
-    [state?.staleAuthorEventIds]
-  );
-
-  async function confirmProposed(event: NarrativeLedgerEvent, forceConfirmStale = false) {
-    if (busy) return;
-    setBusy(true);
-    setActionError(null);
-    try {
-      await callEndpoint(narrativeEndpoints.updateLedgerEvent, {
-        chatId,
-        eventId: event.id,
-        status: 'confirmed',
-        ...(forceConfirmStale ? { forceConfirmStale: true } : {}),
-      });
-      await refreshLedger();
-      setNotice('제안된 기록을 확정했어요.');
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'NARRATIVE_LEDGER_PROPOSAL_STALE') {
-        await refreshLedger();
-      }
-      setActionError(toUiMessage(caught, '제안된 기록을 확정하지 못했어요.'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function deleteProposed(event: NarrativeLedgerEvent) {
-    if (busy) return;
-    setBusy(true);
-    setActionError(null);
-    try {
-      await callEndpoint(narrativeEndpoints.deleteLedgerEvent, {
-        chatId,
-        eventId: event.id,
-        onlyIfProposed: true,
-      });
-      await refreshLedger();
-      setNotice('제안된 기록을 삭제했어요.');
-    } catch (caught) {
-      if (
-        caught instanceof ApiError &&
-        (caught.code === 'REVISION_CONFLICT' || caught.code === 'NARRATIVE_LEDGER_EVENT_NOT_FOUND')
-      ) {
-        await refreshLedger();
-      }
-      setActionError(toUiMessage(caught, '제안된 기록을 삭제하지 못했어요.'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   if (loading && !state) {
     return <LoadingState presentation="inline" loading label="서사 상태를 불러오는 중이에요…" />;
   }
@@ -474,8 +341,7 @@ export function NarrativeStateTab({
     (state.facts.length === 0 &&
       changedEpistemics.length === 0 &&
       state.openThreads.length === 0 &&
-      state.resolvedThreads.length === 0 &&
-      state.proposedEvents.length === 0);
+      state.resolvedThreads.length === 0);
 
   return (
     <div className="narrative-state-tab" data-testid="narrative-state-tab">
@@ -501,38 +367,6 @@ export function NarrativeStateTab({
         >
           <AddIcon size={14} aria-hidden="true" />
           {'기록'}
-        </button>
-      </div>
-
-      <div className="narrative-extract-bar" data-testid="narrative-extract-bar">
-        <div className="narrative-extract-toggle-group">
-          <label
-            className="narrative-auto-extract-toggle"
-            title="설정 → 역할별 모델의 컨텍스트 요약 모델을 사용해 새 장면 이후 서사 변화 제안을 백그라운드에서 감지해요."
-          >
-            <span>{'자동 감지'}</span>
-            <Switch
-              data-testid="narrative-auto-extract-switch"
-              checked={autoExtractEnabled}
-              disabled={busy || extracting || frameQuery.isPending}
-              onChange={(event) => void toggleAutoExtract(event.target.checked)}
-            />
-          </label>
-          <p className="narrative-extract-caption">
-            {hasContextModel
-              ? '컨텍스트 요약 모델로 다음 턴 또는 유휴 시점에 제안을 감지해요.'
-              : '컨텍스트 요약 모델이 필요해요 (설정 → 역할별 모델).'}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="secondary"
-          data-testid="narrative-extract-button"
-          disabled={busy || extracting || !headRevision}
-          onClick={() => void extractCurrentScene()}
-        >
-          <HelperIcon size={14} aria-hidden="true" />
-          {extracting ? '제안 추출 중…' : '이번 장면에서 제안 추출'}
         </button>
       </div>
 
@@ -596,70 +430,6 @@ export function NarrativeStateTab({
       ) : (
         state && (
           <>
-            {state.proposedEvents.length > 0 && (
-              <section className="narrative-section-block" aria-label="제안된 기록">
-                <div className="narrative-section-head">
-                  <h3>{`제안된 기록 (${state.proposedEvents.length})`}</h3>
-                </div>
-                {state.proposedEvents.map((ev) => {
-                  const isStale = staleEventIdSet.has(ev.id);
-                  return (
-                    <article
-                      key={ev.id}
-                      className="narrative-ledger-card"
-                      data-testid="ledger-proposed-item"
-                      data-stale={isStale ? 'true' : undefined}
-                    >
-                      <div className="narrative-ledger-card-head">
-                        <Badge tone="outline">{formatLedgerEventOpLabel(ev)}</Badge>
-                        <Badge tone="info">
-                          {ev.origin === 'extracted' ? '자동 감지' : '제안'}
-                        </Badge>
-                        {isStale && <Badge tone="warning">{'원문 수정됨'}</Badge>}
-                      </div>
-                      <p className="narrative-ledger-card-text">
-                        {ev.payload.kind === 'fact'
-                          ? ev.payload.textMd
-                          : ev.payload.kind === 'thread'
-                            ? `${ev.payload.title}: ${ev.payload.summaryMd}`
-                            : `${epistemicTitleById.get(ev.payload.epistemicId) ?? ev.payload.epistemicId} (${entityNameById.get(ev.payload.holderEntityId) ?? ev.payload.holderEntityId}: ${HOLDER_STATE_LABELS[ev.payload.state]})`}
-                      </p>
-                      {ev.payload.evidenceQuote && (
-                        <p className="narrative-ledger-card-quote">
-                          {`“${ev.payload.evidenceQuote}”`}
-                        </p>
-                      )}
-                      {isStale && (
-                        <p className="narrative-ledger-card-meta">
-                          {
-                            '제안 이후 장면 본문이 수정되었어요. 원문을 확인한 뒤 확정하거나 삭제해 주세요.'
-                          }
-                        </p>
-                      )}
-                      <div className="narrative-ledger-card-actions">
-                        <button
-                          type="button"
-                          className="primary"
-                          disabled={busy}
-                          onClick={() => void confirmProposed(ev, isStale)}
-                        >
-                          {isStale ? '원문 확인 후 확정' : '확정'}
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost"
-                          disabled={busy}
-                          onClick={() => void deleteProposed(ev)}
-                        >
-                          {'삭제'}
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </section>
-            )}
-
             <section className="narrative-section-block" aria-label="확정 사건">
               <div className="narrative-section-head">
                 <h3>{`확정 사건 (${state.facts.length})`}</h3>

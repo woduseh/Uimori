@@ -35,11 +35,12 @@ import type { PromptCompilation } from '../../core/risu-prompt.js';
 import { tokenizerInfo } from '../../core/text-tokens.js';
 import type { RunSnapshot } from '../../core/types.js';
 import {
+  ContextPlanError,
   contextSourceRefs,
   contextSourcesMatch,
-  withContextProjection,
+  planInputContext,
+  seedContextPlan,
 } from '../story/context-planning.js';
-import { CONTEXT_COMPACTION_TRIGGER_RATIO } from '../../core/context-compaction.js';
 import { loreSelectionPending } from '../story/lore-selection.js';
 import { semanticZoneTokenSummary } from '../story/context-parts.js';
 import { buildMainProviderRequest, measureProviderRequest } from './main-request.js';
@@ -52,7 +53,6 @@ import { freezeReservationSnapshot } from './reservation-snapshot.js';
 import { resolveFlashbackReadScope } from './flashback-scope.js';
 import { nativeRisuPending, prepareNativeRisuRun } from '../risu/risu-native-run.js';
 import { attachWorkScriptProjectContext } from '../work-scripts/work-script-context.js';
-import { requestReceipt } from './request-receipt.js';
 import type { Store } from '../store.js';
 import { storyUiThemeChoices } from '../library/themes.js';
 
@@ -525,21 +525,18 @@ export async function inspectNextRequest(
     if (result.lore.selectionPending) result.caveats.push('LORE_SELECTION_PENDING');
     snapshot = await prepareNativeRisuRun(snapshot, { preview: true });
     snapshot = await attachWorkScriptProjectContext(store, snapshot);
-    snapshot = store.context.prepareRun(snapshot);
-    result.snapshot.contextRevision = snapshot.contextBase!.activeRevision;
-    result.summary.available = snapshot.contextBase!.checkpoint !== null;
-    const previous = store.context.previous(snapshot);
-    result.summary.inUse = previous?.summary ? null : false;
-    result.summary.compactedSources = previous?.compacted.length ?? 0;
-    if (result.summary.available && !previous?.summary) result.caveats.push('SUMMARY_NOT_REUSABLE');
-    if (snapshot.contextPlan) {
-      if (previous?.checkpoint) snapshot.contextPlan.checkpoint = previous.checkpoint;
-      snapshot = withContextProjection(
-        snapshot,
-        previous?.compacted ?? [],
-        previous?.summary ?? null
-      );
+    snapshot = seedContextPlan(snapshot);
+    if (snapshot.contextPlan && target) {
+      try {
+        snapshot = planInputContext(snapshot);
+      } catch (error) {
+        if (!(error instanceof ContextPlanError)) throw error;
+        snapshot = { ...snapshot, contextPlan: error.plan };
+      }
     }
+    result.summary.available = false;
+    result.summary.inUse = false;
+    result.summary.compactedSources = snapshot.contextPlan?.compacted.length ?? 0;
     result.lore.retainedEntries = snapshot.loreContext?.entries.length ?? null;
     if (!target) {
       result.error = 'MAIN_MODEL_REQUIRED';
@@ -627,20 +624,13 @@ export async function inspectNextRequest(
         }
       }
       const estimated = measured.estimatedInputTokens;
-      const summary = requestReceipt(built.snapshot, measured).summary;
-      result.summary.inUse =
-        summary?.status === 'unverified' ? null : summary?.status === 'included';
-      if (previous?.summary && result.summary.inUse !== true)
-        result.caveats.push('SUMMARY_INCLUSION_UNVERIFIED');
       result.tokens.estimatedInputTokens = estimated;
       result.tokens.imageCount = measured.imageCount;
       result.tokens.estimatedImageTokens = measured.estimatedImageTokens;
       result.tokens.imageEstimate = measured.imageEstimate;
       result.tokens.utilization = estimated / budget.inputTokenLimit;
-      const pending = estimated > budget.inputTokenLimit * CONTEXT_COMPACTION_TRIGGER_RATIO;
-      result.tokens.status = pending ? 'compaction-pending' : 'within-budget';
-      result.summary.compactionPending = pending;
-      if (pending) result.caveats.push('COMPACTION_PENDING');
+      result.tokens.status = estimated > budget.inputTokenLimit ? 'over-budget' : 'within-budget';
+      result.summary.compactionPending = false;
       result.lore.pinnedEntries = (built.input.pinnedSources ?? []).filter(
         (item) => item.kind === 'lore'
       ).length;
@@ -693,10 +683,6 @@ export async function inspectNextRequest(
   if (corruptCheckpointIds.length > 0 && !result.caveats.includes('SCENE_CHECKPOINT_CORRUPT')) {
     result.caveats.push('SCENE_CHECKPOINT_CORRUPT');
   }
-  if (result.snapshot.contextRevision !== null)
-    stale ||=
-      store.context.prepareRun(snapshot).contextBase!.activeRevision !==
-      result.snapshot.contextRevision;
   try {
     if (!stale && chat.settings.storyUi)
       stale =

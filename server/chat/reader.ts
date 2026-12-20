@@ -861,7 +861,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
           chatId: id,
           sourceId: chat.headRevision,
           allowBotAssets: allowReaderBotAssets,
-          audience: 'story-guide',
+          audience: 'reader',
         })
       : undefined;
   const workPresentation = nativeWorkState.nativeWork
@@ -911,7 +911,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
               projectNativeWorkVisualCatalog(store, nativeWorkState.nativeWork, true, {
                 chatId: id,
                 throughSourceId: chat.headRevision,
-                audience: 'story-guide',
+                audience: 'reader',
               }).urlMap.entries()
             )
           )

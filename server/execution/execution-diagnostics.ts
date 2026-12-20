@@ -6,7 +6,7 @@ import { toolResultChars } from '../../core/tool-outcome.js';
 import { helperArgumentDiagnostic, helperResultDiagnostic } from '../helper/helper-diagnostics.js';
 
 export type ToolDiagnosticOwner =
-  | { kind: 'run'; id: string; origin: 'writer' | 'advisor' | 'story-guide' }
+  | { kind: 'run'; id: string; origin: 'writer' | 'advisor' }
   | { kind: 'job'; id: string; generation: number; owner: string; origin: 'translation' }
   | { kind: 'illustration'; id: string; generation: number; owner: string; origin: 'illustration' };
 

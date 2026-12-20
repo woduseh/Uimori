@@ -22,7 +22,6 @@ const names: Record<string, string> = {
 const phaseLabels = {
   context: '컨텍스트를 정리하는 중',
   lore: '로어를 고르는 중',
-  'story-guide': '원작을 참고하는 중',
 } as const;
 
 type Props = {

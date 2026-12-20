@@ -15,7 +15,6 @@ import {
   UsageIcon,
   BotIcon,
   OptionsIcon,
-  CanonIcon,
   MemoryIcon,
   ImagesIcon,
   CodeIcon,
@@ -166,15 +165,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       aliases: ['모델 선택', '프로바이더 선택'],
       destinations: [
         ...fields('핵심 작업', 'main', 'translation'),
-        ...fields(
-          '보조 작업',
-          'helper',
-          'illustrationPrompt',
-          'context',
-          'summaryLength',
-          'title',
-          'script'
-        ),
+        ...fields('보조 작업', 'helper', 'illustrationPrompt', 'context', 'title', 'script'),
         ...fields(
           '작업 동작',
           'translationContext',
@@ -374,23 +365,7 @@ export const chatCategories = [
     icon: MemoryIcon,
     group: '기본',
     aliases: ['노트', '메모리', '로어 컨텍스트'],
-    destinations: [...loreFields, ...fields('', 'summary')],
-  },
-  {
-    key: 'guide',
-    label: '원작 참고',
-    icon: CanonIcon,
-    group: '확장',
-    aliases: ['캐릭터 참고', '가이드', '참고 설정', '브리핑', '캐해 카드'],
-    destinations: fields(
-      '',
-      'guide',
-      'guideWork',
-      'spoilers',
-      'guideFollow',
-      'webSearch',
-      'moreGuide'
-    ),
+    destinations: loreFields,
   },
   {
     key: 'images',

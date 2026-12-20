@@ -21,7 +21,6 @@ import {
 } from '../chat/reading-state.js';
 import {
   chatOperations,
-  helperUpdateStoryGuideInput,
   helperWriteVariablesInput,
   personalWorkspaceOperations,
 } from '#contracts/operations';
@@ -368,26 +367,6 @@ export function updateHelperChatVariables(
       sourceHash: view.sourceHash,
       set,
       unset,
-    };
-  });
-}
-
-export function updateHelperStoryGuide(
-  store: Store,
-  chatId: string,
-  args: Record<string, unknown>
-) {
-  return store.transaction(() => {
-    const withRev =
-      args.expectedRevision === undefined
-        ? { ...args, expectedRevision: store.storyGuide.get(chatId).revision }
-        : args;
-    const parsed = parseInput(helperUpdateStoryGuideInput, withRev);
-    const { detail, changed } = store.storyGuide.applyUpdate({ chatId, ...parsed });
-    return {
-      changed,
-      revision: detail.revision,
-      config: detail.config,
     };
   });
 }

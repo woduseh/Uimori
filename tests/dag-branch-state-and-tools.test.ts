@@ -182,33 +182,6 @@ describe('Scene DAG unified branch state & first-class agent manuscript tools', 
       values: { stage: 'route-A', clue: 'silver-key' },
     });
 
-    // Seed a branch-A summary checkpoint on context_heads
-    store.db
-      .prepare(
-        'INSERT INTO context_checkpoints(id,scope_key,chat_id,revision,hash,origin,plan,created_at,activated) VALUES(?,?,?,?,?,?,?,?,1)'
-      )
-      .run(
-        'cp-branch-a',
-        `chat:${chat.id}`,
-        chat.id,
-        1,
-        'a'.repeat(64),
-        'automatic',
-        JSON.stringify({
-          compacted: [
-            { revision: s1.sourceId, hash: s1.sourceHash },
-            { revision: s2A.sourceId, hash: s2A.sourceHash },
-          ],
-          summary: 'A 루트 요약',
-        }),
-        new Date().toISOString()
-      );
-    store.db
-      .prepare(
-        'INSERT INTO context_heads(scope_key,chat_id,revision,checkpoint_id) VALUES(?,?,1,?)'
-      )
-      .run(`chat:${chat.id}`, chat.id, 'cp-branch-a');
-
     // Now branch from s1 with advanceHead=true!
     const s2B = (await executeAgentTool(
       'story_edit',
@@ -225,13 +198,8 @@ describe('Scene DAG unified branch state & first-class agent manuscript tools', 
     expect(s2B.headRevision).toBe(s2B.sourceId);
     // Live variables rewound to s1's state (stage=opening), zero bleed-over from s2A's silver-key!
     expect(readChatVariables(store, chat.id).values).toEqual({ stage: 'opening' });
-    // Live context_heads cleared cp-branch-a because s2A is not on B's ancestry
-    const headOnB = store.db
-      .prepare('SELECT checkpoint_id FROM context_heads WHERE scope_key=?')
-      .get(`chat:${chat.id}`) as { checkpoint_id: string | null };
-    expect(headOnB.checkpoint_id).toBeNull();
 
-    // Switch back to Branch A via branch_switch -> restores route-A variables AND cp-branch-a!
+    // Switch back to Branch A via branch_switch -> restores route-A variables!
     const switchedToA = (await executeAgentTool(
       'story_edit',
       { action: 'branch_switch', chatId: chat.id, targetSourceId: s2A.sourceId },
@@ -239,19 +207,13 @@ describe('Scene DAG unified branch state & first-class agent manuscript tools', 
     )) as {
       changed: boolean;
       headRevision: string;
-      restoredState: { hasSummaryCheckpoint: boolean };
     };
     expect(switchedToA.changed).toBe(true);
     expect(switchedToA.headRevision).toBe(s2A.sourceId);
-    expect(switchedToA.restoredState.hasSummaryCheckpoint).toBe(true);
     expect(readChatVariables(store, chat.id).values).toEqual({
       stage: 'route-A',
       clue: 'silver-key',
     });
-    const headBackOnA = store.db
-      .prepare('SELECT checkpoint_id FROM context_heads WHERE scope_key=?')
-      .get(`chat:${chat.id}`) as { checkpoint_id: string | null };
-    expect(headBackOnA.checkpoint_id).toBe('cp-branch-a');
   });
 
   test('append_many, insert_between, split, merge, branch_tree, takes, take_adopt, rewind, and gated delete work end-to-end', async () => {

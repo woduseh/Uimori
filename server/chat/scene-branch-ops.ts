@@ -232,7 +232,6 @@ export function switchSceneBranch(store: Store, chatId: string, args: Record<str
       variablesRevision: checkpoint.variableState?.revision ?? 0,
       workControlsRevision: checkpoint.workControlsRevision ?? 0,
       workStateRevision: checkpoint.workStateRevision ?? 0,
-      hasSummaryCheckpoint: Boolean(checkpoint.contextCheckpointId),
     },
   };
 }

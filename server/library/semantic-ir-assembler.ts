@@ -91,15 +91,6 @@ export function renderStoryNotes(notes: readonly AuthorNote[]): string {
   return `<story_notes>\n${sections.join('\n\n')}\n</story_notes>`;
 }
 
-export function renderStoryGuide(briefText: string): string {
-  return (
-    '<story_guide>\n' +
-    'Optional scene brief separating original-work references, current-branch facts, and ideas; author notes and actual story text take precedence.\n\n' +
-    `${briefText}\n` +
-    '</story_guide>'
-  );
-}
-
 export function renderRetainedReferences(entries: readonly RetainedLore[]): string {
   if (entries.length === 0) return '';
   const groups = new Map<string, { id: string; title: string; slices: RetainedLore[] }>();
@@ -763,24 +754,6 @@ export function assembleSemanticPromptZones(
       },
     });
     recordTrace('semantic.turn.script-context', true, ['semantic.turn.script-context']);
-  }
-
-  // Story guide brief
-  if (hostParts.storyGuideBriefText && hostParts.storyGuideBriefText.trim().length > 0) {
-    turnContext.push({
-      id: 'semantic.turn.story-guide',
-      zone: 'turnFrame',
-      authority: 'derived-memory',
-      stability: 'volatile',
-      category: 'turn-context',
-      content: [{ type: 'text', text: renderStoryGuide(hostParts.storyGuideBriefText) }],
-      provenance: {
-        blockId: 'semantic.turn.story-guide',
-        origin: 'prompt',
-        sourceKind: 'story-guide',
-      },
-    });
-    recordTrace('semantic.turn.story-guide', true, ['semantic.turn.story-guide']);
   }
 
   // Dynamic operational host context (omitted if empty)

@@ -23,7 +23,6 @@ import { SectionNavigation } from '../workspace/SectionNavigation.js';
 import { SettingsPageHeader } from '../settings/SettingsPageHeader.js';
 import { ProfileEditor, type ProfileSection } from './ProfileEditor.js';
 import { StoryPanel } from './StoryPanel.js';
-import { StoryGuidePanel } from './StoryGuidePanel.js';
 import { AssetEditor } from '../library/AssetEditor.js';
 import { IllustrationReferencesEditor } from '../illustration/IllustrationReferences.js';
 import { SettingsEditor } from '../settings/RuntimeSettings.js';
@@ -53,10 +52,10 @@ import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useAction } from '../../lib/useAction.js';
 
-const saveSections = ['story', 'guide', 'profile', 'image', 'reference', 'runtime'] as const;
+const saveSections = ['story', 'profile', 'image', 'reference', 'runtime'] as const;
 const generationSections = ['profile', 'runtime'] as const;
 
-export type Section = ProfileSection | 'story' | 'guide' | 'images' | 'runtime' | 'packages';
+export type Section = ProfileSection | 'story' | 'images' | 'runtime' | 'packages';
 const categories = chatCategories.map(({ key, label, icon, group }) => ({
   id: key,
   title: label,
@@ -73,7 +72,6 @@ export function ChatSettingsPanel({
   initialSection,
   initialTarget,
   onGlobalSettings,
-  onOpenHelper,
   onAskHelper,
 }: {
   state: StoryState;
@@ -81,7 +79,7 @@ export function ChatSettingsPanel({
   initialSection?: Section;
   initialTarget?: SettingTarget;
   onGlobalSettings: (section: 'models' | 'prompts' | 'illustrations') => void;
-  onOpenHelper: () => void;
+  onOpenHelper?: () => void;
   onAskHelper?: (request: string) => void;
 }) {
   const draft = useComposerDraftText(state.composerDraft);
@@ -105,7 +103,6 @@ export function ChatSettingsPanel({
   const searching = hasSettingsSearch(search);
   const [profileDirty, setProfileDirty] = useState(false);
   const [storyDirty, setStoryDirty] = useState(false);
-  const [guideDirty, setGuideDirty] = useState(false);
   const [imageDirty, setImageDirty] = useState(false);
   const [referenceDirty, setReferenceDirty] = useState(false);
   const [runtimeDirty, setRuntimeDirty] = useState(false);
@@ -118,8 +115,7 @@ export function ChatSettingsPanel({
   const saveGroup = useSettingsSaveGroup(saveSections);
   const discardGroup = useSettingsSaveGroup(generationSections);
   const [confirmGenerationDiscard, setConfirmGenerationDiscard] = useState(false);
-  const dirty =
-    profileDirty || storyDirty || guideDirty || imageDirty || referenceDirty || runtimeDirty;
+  const dirty = profileDirty || storyDirty || imageDirty || referenceDirty || runtimeDirty;
   const compact = useCompactLayout();
   const showingDetail = !compact || detailOpen;
   const root = useRef<HTMLElement>(null);
@@ -577,22 +573,6 @@ export function ChatSettingsPanel({
                     <SettingsPageHeader title={title} />
                     {visited.includes(section) && detail && library && (
                       <>
-                        {section === 'guide' && (
-                          <StoryGuidePanel
-                            chatId={state.selected}
-                            headRevision={detail.chat.headRevision}
-                            profileRevision={detail.profile?.revision}
-                            refreshKey={detail.reader.cursor}
-                            active={active === 'guide' && showingDetail}
-                            onOpenHelper={() => requestClose(onOpenHelper)}
-                            onChanged={() => {
-                              void state.refresh(state.selected);
-                            }}
-                            onError={state.setError}
-                            onDirtyChange={setGuideDirty}
-                            onSaveHandlerChange={saveGroup.registrations.guide}
-                          />
-                        )}
                         {section === 'packages' && (
                           <ChatVariables
                             key={state.selected}
@@ -638,7 +618,6 @@ export function ChatSettingsPanel({
                 !(await saveGroup.save({
                   profile: profileDirty,
                   story: storyDirty,
-                  guide: guideDirty,
                   image: imageDirty,
                   reference: referenceDirty,
                   runtime: runtimeDirty,

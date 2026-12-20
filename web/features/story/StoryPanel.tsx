@@ -1,4 +1,4 @@
-import { readerEndpoints } from '#contracts';
+import { readerEndpoints, storyEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
 
@@ -7,7 +7,7 @@ import {
   type SettingsSaveRegistration,
 } from '../settings/useSettingsSaveHandler.js';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { ContextPanel } from './ContextPanel.js';
+import { AuthorNotesEditor } from './AuthorNotesEditor.js';
 import type { StoryDetail } from '../../../core/story.js';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -100,15 +100,16 @@ function StoryPanelEditor({
           {error}
         </p>
       )}
-      <ContextPanel
-        chatId={chatId}
+      <AuthorNotesEditor
         headRevision={headRevision}
-        notes={detail?.notes}
-        notesRevision={detail?.notesRevision}
-        active={active}
-        refreshKey={refreshKey}
-        onRefreshStory={load}
-        onChanged={onChanged}
+        notes={detail?.notes ?? []}
+        revision={detail?.notesRevision ?? 0}
+        disabled={!detail}
+        onSave={async (command) => {
+          await callEndpoint(storyEndpoints.writeNote, { chatId, ...command });
+          onChanged();
+        }}
+        onRefresh={load}
         onError={onError}
         onDirtyChange={setContextDirty}
         onSaveHandlerChange={registerContextSave}

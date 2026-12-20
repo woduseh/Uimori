@@ -1,15 +1,24 @@
-import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
+import { contextDependencyKey } from './context-dependency.js';
 export { contextDependencyKey, matchesContextDependencyKey } from './context-dependency.js';
-import { contextDependencyKey, matchesContextDependencyKey } from './context-dependency.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { createHash } from 'node:crypto';
-import { preparationCallLimit } from '../../core/chat-settings.js';
-import type { ContextCheckpoint, ContextPlan } from '../../core/context-plan.js';
+import type { ContextErrorCode, ContextPlan } from '../../core/context-plan.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { contextBudgetForModel, validateContextBudget } from '../../core/context-budget.js';
 import { buildMainProviderRequest, measureProviderRequest } from '../execution/main-request.js';
 import type { Store } from '../store.js';
 import type { ModelSnapshot } from '../../core/product.js';
+
+export class ContextPlanError extends Error {
+  readonly code: ContextErrorCode;
+  readonly plan: ContextPlan;
+
+  constructor(code: ContextErrorCode, plan: ContextPlan) {
+    super(code);
+    this.code = code;
+    this.plan = plan;
+  }
+}
 
 export function persistedContextSnapshot(
   reserved: RunSnapshot,
@@ -89,9 +98,7 @@ export function withContextProjection(
   if (!snapshot.contextPlan) throw new Error('CONTEXT_PLAN_REQUIRED');
   const { promptCompilation, ...base } = snapshot;
   const pinnedCompilerVersion = base.promptCompilerVersion ?? promptCompilation?.compilerVersion;
-  const { checkpoint, ...plan } = snapshot.contextPlan;
-  const unchanged =
-    summary === plan.summary && JSON.stringify(compacted) === JSON.stringify(plan.compacted);
+  const plan = snapshot.contextPlan;
   const dependencyKey = contextDependencyKey(
     snapshot,
     compacted.length > 0 ? { compactedCount: compacted.length } : undefined
@@ -101,7 +108,6 @@ export function withContextProjection(
     ...(pinnedCompilerVersion ? { promptCompilerVersion: pinnedCompilerVersion } : {}),
     contextPlan: {
       ...plan,
-      ...(unchanged && checkpoint ? { checkpoint } : {}),
       dependencyKey,
       status: 'ready',
       compacted: structuredClone(compacted),
@@ -185,87 +191,91 @@ export function fitFixedLoreContext(snapshot: RunSnapshot): RunSnapshot {
   } while (lore.entries.length && measureMainContext(fitted).estimatedInputTokens > limit * 0.75);
   return fitted;
 }
-export function validateContextPlan(
-  snapshot: RunSnapshot,
-  origin: ContextCheckpoint['origin']
-): void {
+export function planInputContext(snapshot: RunSnapshot): RunSnapshot {
   const plan = snapshot.contextPlan;
-  if (!plan) return;
-  const keys = [
-    'version',
-    'status',
-    'budget',
-    'dependencyKey',
-    'estimatedInputTokens',
-    'compacted',
-    'recentSourceRevisions',
-    'summary',
-    'summaryCalls',
-    'usage',
-    'error',
-    'checkpoint',
-  ];
-  if (
-    Object.keys(plan).some((key) => !keys.includes(key)) ||
-    plan.version !== 1 ||
-    !['pending', 'ready', 'failed'].includes(plan.status) ||
-    !matchesContextDependencyKey(
-      snapshot,
-      plan.dependencyKey,
-      Array.isArray(plan.compacted) ? plan.compacted.length : 0
-    )
-  )
-    throw new Error('INVALID_CONTEXT_PLAN');
+  const target = snapshot.profile?.models.main;
+  if (!plan || !target) return snapshot;
   validateContextBudget(plan.budget);
-  if (
-    JSON.stringify(plan.budget) !==
-    JSON.stringify(contextBudgetForModel(snapshot.profile!.models.main!))
-  )
-    throw new Error('CONTEXT_BUDGET_MISMATCH');
-  if (
-    !Array.isArray(plan.compacted) ||
-    !Array.isArray(plan.recentSourceRevisions) ||
-    plan.compacted.length > snapshot.history.length ||
-    JSON.stringify(plan.compacted) !==
-      JSON.stringify(contextSourceRefs(snapshot).slice(0, plan.compacted.length)) ||
-    JSON.stringify(plan.recentSourceRevisions) !==
-      JSON.stringify(snapshot.history.slice(plan.compacted.length).map((source) => source.revision))
-  )
-    throw new Error('CONTEXT_SOURCE_MISMATCH');
-  const summaryLimit =
-    origin === 'automatic'
-      ? preparationCallLimit(snapshot.settings.maxCalls)
-      : snapshot.settings.maxCalls;
-  if (
-    (plan.summary !== null &&
-      (typeof plan.summary !== 'string' ||
-        !plan.summary.trim() ||
-        plan.summary.length > SOURCE_TEXT_MAX_CHARS)) ||
-    (plan.compacted.length > 0 && !plan.summary) ||
-    !Number.isSafeInteger(plan.summaryCalls) ||
-    plan.summaryCalls < 0 ||
-    plan.summaryCalls > summaryLimit
-  )
-    throw new Error('INVALID_CONTEXT_SUMMARY');
-  if (
-    (plan.estimatedInputTokens !== null &&
-      (!Number.isSafeInteger(plan.estimatedInputTokens) || plan.estimatedInputTokens < 0)) ||
-    (plan.status === 'ready' &&
-      (plan.estimatedInputTokens === null ||
-        plan.estimatedInputTokens > plan.budget.inputTokenLimit)) ||
-    (plan.error !== null && typeof plan.error !== 'string')
-  )
-    throw new Error('INVALID_CONTEXT_ESTIMATE');
-  if (
-    !plan.usage ||
-    plan.usage.modelCalls !== plan.summaryCalls ||
-    ['inputTokens', 'outputTokens', 'costUsd'].some((key) => {
-      const n = plan.usage[key as 'inputTokens'];
-      return n !== null && (typeof n !== 'number' || !Number.isFinite(n) || n < 0);
-    })
-  )
-    throw new Error('INVALID_CONTEXT_USAGE');
-}
-export function previousContextPlan(store: Store, snapshot: RunSnapshot): ContextPlan | undefined {
-  return store.context.previous(snapshot);
+  if (JSON.stringify(plan.budget) !== JSON.stringify(contextBudgetForModel(target))) {
+    throw new ContextPlanError('CONTEXT_BUDGET_MISMATCH', {
+      ...plan,
+      status: 'failed',
+      error: 'CONTEXT_BUDGET_MISMATCH',
+    });
+  }
+  for (const source of snapshot.history) {
+    if (
+      source.contentHash &&
+      createHash('sha256').update(source.text).digest('hex') !== source.contentHash
+    ) {
+      throw new ContextPlanError('CONTEXT_SOURCE_HASH_MISMATCH', {
+        ...plan,
+        status: 'failed',
+        error: 'CONTEXT_SOURCE_HASH_MISMATCH',
+      });
+    }
+  }
+  const fitted = fitFixedLoreContext(snapshot);
+  const limit = plan.budget.inputTokenLimit;
+  const fullCandidate = withContextProjection(fitted, [], null);
+  const fullMeasured = measureMainContext(fullCandidate);
+  if (fullMeasured.estimatedInputTokens <= limit) {
+    return {
+      ...fullMeasured.snapshot,
+      contextPlan: {
+        ...fullMeasured.snapshot.contextPlan!,
+        status: 'ready',
+        estimatedInputTokens: fullMeasured.estimatedInputTokens,
+        error: null,
+      },
+    };
+  }
+  const allRefs = contextSourceRefs(fitted);
+  if (allRefs.length === 0) {
+    throw new ContextPlanError('CONTEXT_FIXED_INPUT_TOO_LARGE', {
+      ...fullCandidate.contextPlan!,
+      status: 'failed',
+      estimatedInputTokens: Number.isFinite(fullMeasured.estimatedInputTokens)
+        ? fullMeasured.estimatedInputTokens
+        : null,
+      error: 'CONTEXT_FIXED_INPUT_TOO_LARGE',
+    });
+  }
+  const emptyCandidate = withContextProjection(fitted, allRefs, null);
+  const emptyMeasured = measureMainContext(emptyCandidate);
+  if (emptyMeasured.estimatedInputTokens > limit) {
+    throw new ContextPlanError('CONTEXT_FIXED_INPUT_TOO_LARGE', {
+      ...emptyCandidate.contextPlan!,
+      status: 'failed',
+      estimatedInputTokens: Number.isFinite(emptyMeasured.estimatedInputTokens)
+        ? emptyMeasured.estimatedInputTokens
+        : null,
+      error: 'CONTEXT_FIXED_INPUT_TOO_LARGE',
+    });
+  }
+  let bestSnapshot = emptyMeasured.snapshot;
+  let bestTokens = emptyMeasured.estimatedInputTokens;
+  let low = 1;
+  let high = allRefs.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const candidate = withContextProjection(fitted, allRefs.slice(0, mid), null);
+    const measured = measureMainContext(candidate);
+    if (measured.estimatedInputTokens <= limit) {
+      bestSnapshot = measured.snapshot;
+      bestTokens = measured.estimatedInputTokens;
+      high = mid - 1;
+    } else {
+      low = mid + 1;
+    }
+  }
+  return {
+    ...bestSnapshot,
+    contextPlan: {
+      ...bestSnapshot.contextPlan!,
+      status: 'ready',
+      estimatedInputTokens: bestTokens,
+      error: null,
+    },
+  };
 }

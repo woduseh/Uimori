@@ -117,12 +117,7 @@ export function encodeVertex(
   if (
     request.webSearch !== undefined &&
     (request.webSearch !== true ||
-      !(
-        (request.role === 'main' &&
-          (request.input.controls.purpose === 'story-guide' ||
-            request.input.controls.purpose === 'story-guide-cards')) ||
-        (request.role === 'helper' && helperWebSearchCapability(protocol, modelId).supported)
-      ))
+      !(request.role === 'helper' && helperWebSearchCapability(protocol, modelId).supported))
   )
     rejectVertex('INVALID_WEB_SEARCH');
   const continuationInput = continuationInputText(request);

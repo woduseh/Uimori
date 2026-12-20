@@ -139,7 +139,7 @@ export function translationInput(
   const visibleHistory = visibleStoryHistory(snapshot);
   const access = readAccess(
     {
-      references: collectRoleResources(snapshot, compiled, { narrativeAudience: 'story-guide' }),
+      references: collectRoleResources(snapshot, compiled, { narrativeAudience: 'reader' }),
       deliveredReferences: new Set(packages?.pinned.map((item) => item.id)),
       scenes: visibleHistory,
       deliveredScenes: new Set(

@@ -18,18 +18,12 @@ import type {
 } from './narrative-ledger.js';
 import { sceneInContext } from './scene-context.js';
 import { sha256Hex } from './sha256.js';
-import { compareStoryGuideCardRecency, type StoryGuideCharacterCard } from './story-guide.js';
 import type { RunSnapshot } from './types.js';
 import { isVisibilityRuleAllowed } from './visibility-rule.js';
 
 export { isVisibilityRuleAllowed };
 
-export type VisibilityAudience =
-  | 'writer'
-  | 'translator'
-  | 'illustrator'
-  | 'story-guide'
-  | 'extractor';
+export type VisibilityAudience = 'writer' | 'translator' | 'illustrator' | 'reader';
 export type VisibilityNarration = 'limited' | 'omniscient' | 'objective';
 
 export type VisibilityScope = {
@@ -247,9 +241,7 @@ export function evaluateNarrativeVisibility(
   );
 
   const isNonWriterAudience =
-    effectiveScope.audience === 'translator' ||
-    effectiveScope.audience === 'illustrator' ||
-    effectiveScope.audience === 'extractor';
+    effectiveScope.audience === 'translator' || effectiveScope.audience === 'illustrator';
 
   for (const epistemic of sortedEpistemics) {
     const effectivePolicy = strictestEpistemicPolicy(
@@ -391,7 +383,7 @@ export function evaluateNarrativeVisibility(
       continue;
     }
 
-    // Withheld under strict / hint_only (or story-guide non-known).
+    // Withheld under strict / hint_only (or reader non-known).
     // ZERO truthMd, revealConditionMd, epistemicId, slug, title, or subjectEntityId!
     withheldSecretCount++;
     const holderSurfaces = buildHolderSurfaces(false, effectivePolicy === 'hint_only');
@@ -447,7 +439,6 @@ export function evaluateNarrativeVisibility(
           relation.visibility === 'known-by' &&
           effectiveScope.audience !== 'translator' &&
           effectiveScope.audience !== 'illustrator' &&
-          effectiveScope.audience !== 'extractor' &&
           effectiveScope.focalEntityId !== undefined
         ) {
           return (
@@ -612,123 +603,6 @@ export function evaluateNarrativeVisibility(
     withheldSecretCount,
     truthVisibleEpistemicIds: sortedTruthVisibleIds,
   };
-}
-
-/**
- * Returns true when a work or replayed branch state has any epistemic secrets or
- * visibility-gated items that require per-policy Story Guide card isolation.
- * When false, `cardPolicyHash` is omitted so hash-less legacy/manual cards stay active
- * when the user first adopts POV settings or public ledger facts.
- */
-export function hasNarrativeCardPolicyIsolation(
-  graph: Pick<NarrativeGraph, 'epistemics' | 'relations' | 'voiceSeeds'>,
-  replayedState?: Pick<ReplayedNarrativeState, 'facts' | 'openThreads'>
-): boolean {
-  if (graph.epistemics.length > 0) return true;
-  if (graph.relations.some((relation) => relation.visibility !== 'public')) return true;
-  if (graph.voiceSeeds.some((seed) => seed.visibility.kind !== 'public')) return true;
-  if (replayedState?.facts.some((fact) => fact.visibility.kind !== 'public')) return true;
-  if (replayedState?.openThreads.some((thread) => thread.visibility.kind !== 'public')) {
-    return true;
-  }
-  return false;
-}
-
-/**
- * Durable policy hash for Story Guide character cards.
- * Uses `policyKey` only — scene exclusions/restrictions on generated cards are verified
- * independently via `card.basis.historyDigest`, so auto-omitted flashback scenes never
- * disable existing cards.
- */
-export function computeDurableCardPolicyHash(policyKey: string): string {
-  return policyKey;
-}
-
-export function computeVisibleHistoryDigest(visibleHistory: readonly ProjectedScene[]): string {
-  return sha256Hex(
-    canonicalJson(
-      visibleHistory.map((scene) =>
-        scene.kind === 'omitted'
-          ? ['omitted', scene.sourceId]
-          : scene.kind === 'restricted'
-            ? ['restricted', scene.sourceId, scene.projectionHash]
-            : ['verbatim', scene.sourceId, scene.sourceHash]
-      )
-    )
-  );
-}
-
-export function resolveVisibleHistoryBasis(
-  visibleHistory: readonly ProjectedScene[]
-): { sourceId: string; historyDigest: string } | undefined {
-  const last = visibleHistory.at(-1);
-  if (!last) return undefined;
-  return {
-    sourceId: last.sourceId,
-    historyDigest: computeVisibleHistoryDigest(visibleHistory),
-  };
-}
-
-export function isStoryGuideCardEligible(
-  card: Pick<StoryGuideCharacterCard, 'policyHash' | 'basis'>,
-  cardPolicyHash: string | undefined,
-  visibleHistory: readonly ProjectedScene[] | undefined
-): boolean {
-  if (cardPolicyHash && card.policyHash !== cardPolicyHash) return false;
-  if (!card.basis) return true;
-  if (!visibleHistory?.length) return false;
-  const idx = visibleHistory.findIndex((scene) => scene.sourceId === card.basis!.sourceId);
-  if (idx < 0) return false;
-  return computeVisibleHistoryDigest(visibleHistory.slice(0, idx + 1)) === card.basis.historyDigest;
-}
-
-/**
- * Filters eligible Story Guide cards and picks only the single newest card per normalized
- * character name (by `updatedAt`, breaking exact timestamp ties deterministically via
- * deeper branch `basis` index, then later array position, then `id`).
- */
-export function selectLatestEligibleStoryGuideCards(
-  cards: readonly StoryGuideCharacterCard[],
-  cardPolicyHash: string | undefined,
-  visibleHistory: readonly ProjectedScene[] | undefined
-): StoryGuideCharacterCard[] {
-  if (!cards.length) return [];
-  const historyIndexBySourceId = visibleHistory?.length
-    ? new Map(visibleHistory.map((scene, index) => [scene.sourceId, index]))
-    : undefined;
-  const bestByName = new Map<
-    string,
-    { card: StoryGuideCharacterCard; index: number; basisIndex: number }
-  >();
-
-  for (let index = 0; index < cards.length; index++) {
-    const card = cards[index]!;
-    if (!isStoryGuideCardEligible(card, cardPolicyHash, visibleHistory)) continue;
-    const nameKey = card.name.trim().toLowerCase();
-    if (!nameKey) continue;
-    const basisIndex = card.basis ? (historyIndexBySourceId?.get(card.basis.sourceId) ?? -1) : -1;
-    const prev = bestByName.get(nameKey);
-    if (!prev) {
-      bestByName.set(nameKey, { card, index, basisIndex });
-      continue;
-    }
-    const tsA = Date.parse(card.updatedAt);
-    const tsB = Date.parse(prev.card.updatedAt);
-    const validA = Number.isFinite(tsA);
-    const validB = Number.isFinite(tsB);
-    let cmp = 0;
-    if (validA !== validB) cmp = validA ? 1 : -1;
-    else if (validA && validB && tsA !== tsB) cmp = tsA > tsB ? 1 : -1;
-    else if (card.updatedAt !== prev.card.updatedAt)
-      cmp = card.updatedAt > prev.card.updatedAt ? 1 : -1;
-    else if (basisIndex !== prev.basisIndex) cmp = basisIndex > prev.basisIndex ? 1 : -1;
-    else cmp = compareStoryGuideCardRecency(card, index, prev.card, prev.index);
-    if (cmp > 0) {
-      bestByName.set(nameKey, { card, index, basisIndex });
-    }
-  }
-
-  return [...bestByName.values()].map((entry) => entry.card);
 }
 
 export function applyVisibleHistory(

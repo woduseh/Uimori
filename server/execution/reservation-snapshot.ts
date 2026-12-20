@@ -14,6 +14,7 @@ import { AppError, validationAppError } from '../app-errors.js';
 import type { Store } from '../store.js';
 import { ChatOptionsStore } from '../chat/chat-options.js';
 import { freezeLoreContext } from '../story/lore-context.js';
+import { ContextPlanError, planInputContext, seedContextPlan } from '../story/context-planning.js';
 import { captureLogicalHistory, compileSnapshotPrompt } from '../library/prompt-snapshot.js';
 import { loreSelectionPending } from '../story/lore-selection.js';
 import { resolveRunVariableProfile } from '../chat/chat-variable-context.js';
@@ -166,10 +167,6 @@ export function freezeReservationSnapshot(
     );
     if (choices) frozen = { ...frozen, storyUiThemeChoices: choices };
   }
-  if (options.purpose === 'run' && !frozen.executionPurpose) {
-    const { revision, config, cards } = store.storyGuide.get(base.chatId);
-    frozen = { ...frozen, storyGuide: { revision, config, ...(cards.length ? { cards } : {}) } };
-  }
   if (!authored) frozen = store.story.prepareRunInTransaction(frozen);
   frozen = { ...frozen, logicalHistory: captureLogicalHistory(store, frozen) };
   if (
@@ -203,28 +200,21 @@ export function freezeReservationSnapshot(
     options.purpose === 'run' &&
     (nativeRisuPending(frozen) || nativeRisuPresetPending(frozen) || loreSelectionPending(frozen))
   ) {
-    const { contextBase } = store.context.prepareRun(frozen);
-    return { ...frozen, contextBase };
+    return frozen;
   }
   if (!translationPreview) frozen = freezeLoreContext(store, frozen);
 
   if (helper) {
-    const prepared = store.context.prepareRun(frozen);
-    const previous = store.context.previous(prepared);
-    if (previous && prepared.contextPlan)
-      prepared.contextPlan = {
-        ...prepared.contextPlan,
-        compacted: previous.compacted,
-        summary: previous.summary,
-        recentSourceRevisions: prepared.history
-          .slice(previous.compacted.length)
-          .map((source) => source.revision),
-      };
-    return prepared;
+    const seeded = seedContextPlan(frozen);
+    if (!seeded.contextPlan) return seeded;
+    try {
+      return planInputContext(seeded);
+    } catch (error) {
+      if (error instanceof ContextPlanError) return { ...seeded, contextPlan: error.plan };
+      throw error;
+    }
   }
-  return reserved
-    ? compileSnapshotPrompt(authored ? frozen : store.context.prepareRun(frozen))
-    : frozen;
+  return reserved ? compileSnapshotPrompt(authored ? frozen : seedContextPlan(frozen)) : frozen;
 }
 
 export function restorePartialAcceptSnapshot(store: Store, snapshot: RunSnapshot): RunSnapshot {

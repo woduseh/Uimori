@@ -36,7 +36,7 @@ export function useSettingTarget(root: RefObject<HTMLElement | null>, initial?: 
       }
       const row =
         marker.closest<HTMLElement>(
-          '.settings-row, .settings-field-cell, summary, .story-guide-fields > label, .backup-fields > label'
+          '.settings-row, .settings-field-cell, summary, .backup-fields > label'
         ) ?? marker;
       if (!row.checkVisibility()) return;
       changes.disconnect();

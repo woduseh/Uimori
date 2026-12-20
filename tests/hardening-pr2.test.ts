@@ -262,37 +262,36 @@ test('resource_save rejects dropping stored assets, and CAS checks guard guide_c
   expect(dropAssets.isError).toBe(true);
   expect(dropAssets.value.code).toBe('RESOURCE_SAVE_WOULD_DROP_ASSETS');
 
-  // guide_cards_write expectedRevision CAS check
+  // notes_write expectedRevision and expectedHeadRevision CAS checks
   const chat = createFixtureChat(target.store, 'CAS Chat');
   completedSource(target.store, chat.id, 'Scene 1');
-  const guide1 = await mcpCall(target, 'context_notes', {
-    action: 'guide_cards_write',
+  const note1 = await mcpCall(target, 'context_notes', {
+    action: 'notes_write',
     chatId: chat.id,
     expectedRevision: 0,
-    cards: [{ name: 'Aria', coreTraits: 'Navigator' }],
+    text: 'Navigator note',
   });
-  expect(guide1.isError, JSON.stringify(guide1.value)).toBe(false);
-  expect(guide1.value.revision).toBe(1);
+  expect(note1.isError, JSON.stringify(note1.value)).toBe(false);
+  expect(note1.value.revision).toBe(1);
 
-  const staleGuide = await mcpCall(target, 'context_notes', {
-    action: 'guide_cards_write',
+  const staleNote = await mcpCall(target, 'context_notes', {
+    action: 'notes_write',
     chatId: chat.id,
     expectedRevision: 0,
-    cards: [{ name: 'Stale', coreTraits: 'Conflict' }],
+    text: 'Conflict note',
   });
-  expect(staleGuide.isError).toBe(true);
-  expect(staleGuide.value.code).toBe('REVISION_CONFLICT');
+  expect(staleNote.isError).toBe(true);
+  expect(staleNote.value.code).toBe('REVISION_CONFLICT');
 
-  // summary_edit honors caller expectedHeadRevision instead of substituting live headRevision
-  const staleSummary = await mcpCall(target, 'context_notes', {
-    action: 'summary_edit',
+  const staleHeadNote = await mcpCall(target, 'context_notes', {
+    action: 'notes_write',
     chatId: chat.id,
-    expectedRevision: 0,
+    expectedRevision: 1,
     expectedHeadRevision: 'nonexistent-stale-head',
-    summary: 'Updated summary',
+    text: 'Updated note',
   });
-  expect(staleSummary.isError).toBe(true);
-  expect(staleSummary.value.code).toBe('REVISION_CONFLICT');
+  expect(staleHeadNote.isError).toBe(true);
+  expect(staleHeadNote.value.code).toBe('REVISION_CONFLICT');
 });
 
 test('GET /api/mcp-status exposes enabled status and audit log, and settings/models mutations emit live invalidations', async () => {

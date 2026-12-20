@@ -753,7 +753,6 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
     const readActive = await callMcp(store, 'context_notes', {
       action: 'read',
       chatId,
-      sections: ['notes'],
     });
     expect(readActive.value.notes.map((n: { text: string }) => n.text)).toEqual([
       '채팅 루트 공통 작가 노트',
@@ -763,20 +762,11 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
       action: 'read',
       chatId,
       atSourceId: s2b.id,
-      sections: ['notes'],
     });
     expect(readBranchB.value.notes.map((n: { text: string }) => n.text)).toEqual([
       '채팅 루트 공통 작가 노트',
       'B 분기 전용 비밀 폭로 노트',
     ]);
-
-    // 2) guide_update without expectedRevision
-    const guideUp = await callMcp(store, 'context_notes', {
-      action: 'guide_update',
-      chatId,
-      changes: { enabled: true, work: '분기 시야 연대기' },
-    });
-    expect(guideUp.isError, JSON.stringify(guideUp.value)).toBe(false);
 
     // 3) work_controls_update partial merge without expectedRevision + work_controls_read
     const ctrlUp = await callMcp(store, 'context_notes', {
@@ -885,26 +875,6 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
         expect.objectContaining({ name: 'rank', value: 'silver' }),
       ])
     );
-
-    const handover = await callMcp(store, 'context_notes', {
-      action: 'handover_apply',
-      chatId: risuChat.id,
-      handoverMode: 'spinoff-bot',
-      spinoffTitle: '모험 길드 봇 - 2부',
-      chatTitle: '2화 왕도 편',
-      firstMessage: '왕도의 성문이 열렸다.',
-      loreEntries: [
-        {
-          name: '1부 결산',
-          keys: ['길드', '은등급'],
-          content: '주인공은 1부에서 은등급으로 승급했다.',
-          constant: true,
-        },
-      ],
-    });
-    expect(handover.isError, JSON.stringify(handover.value)).toBe(false);
-    expect(handover.value.mode).toBe('spinoff-bot');
-    expect(handover.value.chat.id).toBeTruthy();
   });
 
   test('4. db_query exposes all 18 read-only author views (including inactive branches, secrets, ledger & checkpoints) while confining base tables, and ACP task_control(scene_request) forwards inline turnDirection/readScope', async () => {

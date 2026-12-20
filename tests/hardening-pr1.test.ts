@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +10,6 @@ import {
 import { validateProviderEndpoint } from '../core/product.js';
 import { editableResource } from '../core/resource-editing.js';
 import { providerFetch } from '../core/provider-fetch.js';
-import { createApp } from '../server/app.js';
 import { blobStoreDir, hydrateDatabaseBlobsAsync } from '../server/db/blob-store.js';
 import {
   createDatabaseSnapshot,
@@ -215,38 +213,6 @@ test('storeUpload aborts cleanly on premature stream close and enforces total di
 
   const overQuota = Readable.from([Buffer.from('123456')]);
   await expect(storeUpload(store.path, overQuota, 1024, 15)).rejects.toThrow('UPLOAD_STORAGE_FULL');
-});
-
-test('request-file downloads force octet-stream and sandbox CSP regardless of ?name= extension', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'uimori-reqfile-sec-'));
-  tempDirs.push(dir);
-  const app = await createApp({
-    dbPath: join(dir, 'app.sqlite'),
-    buildId: 'test-pr1',
-    testMode: true,
-  });
-  try {
-    const bytes = Buffer.from('alert(document.domain)');
-    const hash = createHash('sha256').update(bytes).digest('hex');
-    const download = () =>
-      app.inject({ method: 'GET', url: `/api/request-files/${hash}?name=evil.js` });
-    expect((await download()).statusCode).toBe(404);
-    app.store.db.prepare('INSERT INTO attachment_blobs(hash,bytes) VALUES(?,?)').run(hash, bytes);
-
-    const res = await download();
-    expect(res.statusCode).toBe(200);
-    expect(res.rawPayload).toEqual(bytes);
-    expect(res.headers['content-type']).toBe('application/octet-stream');
-    expect(res.headers['content-security-policy']).toBe("default-src 'none'; sandbox");
-    expect(res.headers['x-content-type-options']).toBe('nosniff');
-    expect(res.headers['referrer-policy']).toBe('no-referrer');
-    app.store.db
-      .prepare('UPDATE attachment_blobs SET bytes=? WHERE hash=?')
-      .run(Buffer.from('mismatch'), hash);
-    expect((await download()).statusCode).toBe(409);
-  } finally {
-    await app.close();
-  }
 });
 
 test('cloud metadata endpoints are blocked across provider and ComfyUI validation while preserving LAN/loopback', async () => {

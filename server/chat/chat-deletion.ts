@@ -15,10 +15,6 @@ export const CHAT_OWNED_DELETE_TABLES = [
   'profiles',
   'assets',
   'events',
-  'context_jobs',
-  'context_commands',
-  'context_heads',
-  'context_checkpoints',
   'illustration_images',
   'illustration_jobs',
   'illustration_references',
@@ -35,7 +31,7 @@ export const CHAT_DETACHED_TABLES = ['attempts'] as const;
 const chatTables = CHAT_OWNED_DELETE_TABLES;
 
 export function assertChatIdleForDeletion(store: Store, chatId: string) {
-  for (const table of ['runs', 'jobs', 'context_jobs', 'illustration_jobs'])
+  for (const table of ['runs', 'jobs', 'illustration_jobs'])
     if (
       store.db
         .prepare(
@@ -89,11 +85,6 @@ export function deleteChat(store: Store, chatId: string) {
         (row) => String(row.id)
       );
     removeRunArtifacts(store, ids('runs'), ids('sources'), ids('jobs'));
-    store.db
-      .prepare(
-        'DELETE FROM context_job_attempts WHERE job_id IN (SELECT id FROM context_jobs WHERE chat_id=?)'
-      )
-      .run(chatId);
     detachAttemptUsage(
       store.db,
       store.db

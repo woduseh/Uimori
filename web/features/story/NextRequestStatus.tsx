@@ -1,9 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { CanonIcon, OptionsIcon } from '../../ui/ui-icons.js';
+import { OptionsIcon } from '../../ui/ui-icons.js';
 import { chatSettingsEndpoints } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
-import type { StoryGuideDetail } from '../../../core/story-guide.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
@@ -15,14 +14,12 @@ export function NextRequestStatus({
   compact,
   activePresetTitle,
   onOpenOptions,
-  onOpenStoryGuide,
 }: {
   chatId: string;
   refreshKey: string | null;
   compact: boolean;
   activePresetTitle?: string | null;
   onOpenOptions: () => void;
-  onOpenStoryGuide: () => void;
 }) {
   const queryClient = useQueryClient();
   const optionsQuery = useQuery<ChatOptionState>({
@@ -35,16 +32,6 @@ export function NextRequestStatus({
       ) as Promise<ChatOptionState>,
     enabled: Boolean(chatId),
   });
-  const guideQuery = useQuery<StoryGuideDetail>({
-    queryKey: queryKeys.storyGuide(chatId),
-    queryFn: ({ signal }) =>
-      callEndpoint(
-        chatSettingsEndpoints.readStoryGuide,
-        { chatId },
-        signal
-      ) as Promise<StoryGuideDetail>,
-    enabled: Boolean(chatId),
-  });
 
   const loadedKey = useRef<string | null>(refreshKey);
   useEffect(() => {
@@ -54,16 +41,11 @@ export function NextRequestStatus({
       { queryKey: queryKeys.chatOptions(chatId) },
       { cancelRefetch: false }
     );
-    void queryClient.invalidateQueries(
-      { queryKey: queryKeys.storyGuide(chatId) },
-      { cancelRefetch: false }
-    );
   }, [chatId, refreshKey, queryClient]);
 
   const pendingOptions = (optionsQuery.data?.pending.length ?? 0) > 0;
-  const storyGuide = guideQuery.data?.config.enabled ?? false;
   const desktopPreset = !compact && activePresetTitle ? activePresetTitle : null;
-  const count = (pendingOptions ? 1 : 0) + (storyGuide ? 1 : 0) + (desktopPreset ? 1 : 0);
+  const count = (pendingOptions ? 1 : 0) + (desktopPreset ? 1 : 0);
   if (!count) return null;
 
   if (compact)
@@ -82,12 +64,6 @@ export function NextRequestStatus({
               <button type="button" onClick={onOpenOptions}>
                 <OptionsIcon size={18} aria-hidden="true" />
                 {'1회 옵션 예약'}
-              </button>
-            )}
-            {storyGuide && (
-              <button type="button" onClick={onOpenStoryGuide}>
-                <CanonIcon size={18} aria-hidden="true" />
-                {'원작 참고'}
               </button>
             )}
           </div>
@@ -115,12 +91,6 @@ export function NextRequestStatus({
         >
           <OptionsIcon size={14} aria-hidden="true" />
           {desktopPreset}
-        </button>
-      )}
-      {storyGuide && (
-        <button type="button" className="link-button next-request-item" onClick={onOpenStoryGuide}>
-          <CanonIcon size={14} aria-hidden="true" />
-          {'원작 참고'}
         </button>
       )}
     </div>

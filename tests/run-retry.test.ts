@@ -15,11 +15,6 @@ import { promptWorkspace, updatePromptWorkspace } from '../server/library/prompt
 import { editSource } from '../server/chat/source-editing.js';
 import { readChatVariables, writeChatVariables } from '../server/chat/chat-variables.js';
 import { mainJudgmentInput } from '../server/execution/main-judgment.js';
-import {
-  contextSourceRefs,
-  validateContextPlan,
-  withContextProjection,
-} from '../server/story/context-planning.js';
 import { createTestStore, queued, reopenTestStore } from './fixtures/story.js';
 
 function complete(store: Store, chatId: string, text: string) {
@@ -207,77 +202,6 @@ test('rejudgment reports a conflict while another request runs and preserves bot
     run: { id: admitted.run.id },
   });
 });
-
-test.each(['compacted'] as const)(
-  'replacement clears an active checkpoint with the old response in %s only after success and preserves its record',
-  (location) => {
-    const store = createTestStore(),
-      chat = createFixtureChat(store, 'Replace checkpoint');
-    const ancestor = complete(store, chat.id, 'Ancestor');
-    const selected = complete(store, chat.id, 'Old response');
-    const connection = store.product.connection({
-      title: 'Synthetic context',
-      protocol: 'fixture-sse-v1',
-      endpoint: 'http://127.0.0.1:9',
-      enabled: true,
-    });
-    const model = store.product.model({
-      title: 'Synthetic context',
-      connectionId: connection.id,
-      modelId: 'fixture',
-      maxOutputTokens: 1024,
-      temperature: null,
-    });
-    const profile = store.product.profile(chat.id);
-    updateTestProfile(store.product, chat.id, {
-      expectedRevision: profile.revision,
-      packageAttachments: profile.packageAttachments,
-      routes: { ...profile.routes, main: { id: model.id } },
-    });
-    const candidate = queued(store, chat.id);
-    store.finishRun(candidate.id, 'cancelled', 'Fixture reservation only');
-    const captured = store.context.prepareRun(candidate.snapshot);
-    const snapshot = withContextProjection(
-      captured,
-      contextSourceRefs(captured).slice(0, location === 'compacted' ? 2 : 1),
-      location === 'compacted' ? 'Ancestor and old response summary' : 'Ancestor summary'
-    );
-    snapshot.contextPlan!.estimatedInputTokens = 100;
-    validateContextPlan(snapshot, 'automatic');
-    const published = store.context.publishPrepared(snapshot, { origin: 'automatic' });
-    const checkpoint = published.contextPlan!.checkpoint!;
-    const scopeKey = `chat:${chat.id}`;
-    const active = store.db
-      .prepare('SELECT revision,checkpoint_id FROM context_heads WHERE scope_key=?')
-      .get(scopeKey)!;
-    expect(active.checkpoint_id).toBe(checkpoint.id);
-    expect(store.context.checkpoint(checkpoint).activated).toBe(true);
-    const cancelled = store.retryRun(
-      selected.run.id,
-      'checkpoint-cancelled',
-      undefined,
-      undefined,
-      'replace'
-    ).run;
-    store.startRun(cancelled.id);
-    store.finishRun(cancelled.id, 'cancelled', 'Cancelled');
-    expect(
-      store.db
-        .prepare('SELECT revision,checkpoint_id FROM context_heads WHERE scope_key=?')
-        .get(scopeKey)
-    ).toEqual(active);
-    const retry = store.retryRun(cancelled.id, 'checkpoint-success').run;
-    store.startRun(retry.id);
-    const source = store.completeRun(retry.id, 'Replacement', selected.run.usage!);
-    expect(source.parentRevision).toBe(ancestor.source.id);
-    expect(
-      store.db
-        .prepare('SELECT revision,checkpoint_id FROM context_heads WHERE scope_key=?')
-        .get(scopeKey)
-    ).toMatchObject({ revision: Number(active.revision) + 1, checkpoint_id: null });
-    expect(store.context.checkpoint(checkpoint).plan).toEqual(snapshot.contextPlan);
-  }
-);
 
 test('successful replacement revokes old unfinished auxiliaries while preserving completed artifacts', () => {
   const store = createTestStore(),

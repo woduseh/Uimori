@@ -743,25 +743,6 @@ end)
           },
         ],
       },
-      storyGuide: {
-        revision: 1,
-        config: {
-          enabled: true,
-          work: '항구 도시',
-          reference: '',
-          position: '',
-          followCanon: true,
-          webSearch: false,
-        },
-        brief: {
-          fingerprint: sha256Hex('brief'),
-          text: '등대 지하실 단서를 자연스럽게 이어 가세요.',
-          createdAt: '2026-12-17T00:00:00Z',
-          parentRevision: null,
-          configRevision: 1,
-          modelTitle: 'Test Main Model',
-        },
-      },
     };
     const lorePrepared = await prepareLoreSelection(baseFrozen, dummyHooks, { reserveCalls: 1 });
     const prepared = await prepareNativeRisuRun(lorePrepared.snapshot);
@@ -810,7 +791,6 @@ end)
     expect(partsAfter.prompt).toBeGreaterThan(0);
     expect(partsAfter.botDescription).toBeGreaterThan(0);
     expect(partsAfter.lore).toBeGreaterThan(0);
-    expect(partsAfter.storyGuide).toBeGreaterThan(0);
     expect(partsAfter.request).toBeGreaterThan(0);
     expect(partsAfter.other ?? 0).toBeLessThan(
       (partsAfter.prompt ?? 0) + (partsAfter.botDescription ?? 0)
@@ -1366,7 +1346,7 @@ end)
     expect(builtinPromptsDoc).toContain('Hermēneía');
 
     expect(narrativeDoc).toContain('비용 $0 공개 확인 칩');
-    expect(narrativeDoc).toContain('contextModel');
+    expect(narrativeDoc).toContain('writeback_undo');
 
     const cloneMsg = appErrorUiMessage('NATIVE_PHEME_SOURCE_UNVERIFIED');
     expect(cloneMsg).not.toContain('·');

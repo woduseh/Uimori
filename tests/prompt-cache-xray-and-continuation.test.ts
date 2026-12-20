@@ -769,7 +769,6 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
 
     const buildForTurn = async (options: {
       pacing: string;
-      storyGuideText?: string;
       themeChoices?: RunSnapshot['storyUiThemeChoices'];
       readLoreId?: string;
       request: string;
@@ -793,29 +792,6 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
         settingsRevision: 1,
         settings: { maxCalls: 8, storyUi: true },
         ...(options.themeChoices ? { storyUiThemeChoices: options.themeChoices } : {}),
-        ...(options.storyGuideText
-          ? {
-              storyGuide: {
-                revision: 1,
-                config: {
-                  enabled: true,
-                  work: 'Blue Archive',
-                  reference: '',
-                  position: '',
-                  followCanon: false,
-                  webSearch: false,
-                },
-                brief: {
-                  fingerprint: sha(options.storyGuideText),
-                  text: options.storyGuideText,
-                  createdAt: '2026-12-14T00:00:00Z',
-                  parentRevision: 'scene-1',
-                  configRevision: 1,
-                  modelTitle: 'Gemini 4 Argon',
-                },
-              },
-            }
-          : {}),
         request: options.request,
         history: [{ revision: 'scene-1', text: scene1, contentHash: sha(scene1) }],
         logicalHistory: [
@@ -925,7 +901,6 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
     });
     const turnB = await buildForTurn({
       pacing: '2',
-      storyGuideText: 'Updated mid-chat brief for Abydos chapter.',
       themeChoices: {
         themes: [
           {
@@ -994,7 +969,6 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
         ],
       },
     });
-    expect(dynamicJsonB.source.storyGuide.text).toContain('Updated mid-chat brief');
     expect(dynamicJsonB.catalog.map((item: { id: string }) => item.id)).toEqual(['lore-trinity']);
 
     // Phēmē Anchor #2 (risu-block-11) advances onto native.host-context.static while Anchor #1 and #3 stay put.

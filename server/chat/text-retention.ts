@@ -10,15 +10,7 @@ function pinnedSourceHashes(db: DatabaseSync): Set<string> {
     "SELECT j.source_hash AS hash FROM jobs j JOIN attempts a ON a.job_id=j.id WHERE a.status='running'",
   ])
     for (const row of db.prepare(sql).iterate()) hashes.add(String(row.hash));
-  for (const sql of [
-    "SELECT snapshot AS body FROM runs WHERE status!='completed'",
-    'SELECT snapshot AS body FROM context_jobs WHERE snapshot IS NOT NULL',
-    'SELECT plan AS body FROM context_checkpoints WHERE id IN (SELECT checkpoint_id FROM context_heads)',
-    `SELECT plan AS body FROM context_checkpoints WHERE id IN (
-      SELECT json_extract(body,'$.contextCheckpointId') FROM scene_checkpoints
-      WHERE json_valid(body) AND json_type(body,'$.contextCheckpointId')='text'
-    )`,
-  ])
+  for (const sql of ["SELECT snapshot AS body FROM runs WHERE status!='completed'"])
     for (const row of db.prepare(sql).iterate()) {
       if (typeof row.body !== 'string') continue;
       for (const value of db

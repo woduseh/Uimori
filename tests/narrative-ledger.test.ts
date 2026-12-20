@@ -26,7 +26,6 @@ import {
 import { captureChatCopy, validatePortableNarrativeLedger } from '../server/chat/chat-copy.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { forkChat } from '../server/chat/chat-fork.js';
-import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
 import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import { rewindChatBranch, selectChatBranch } from '../server/chat/scene-tree.js';
 import { editSource } from '../server/chat/source-editing.js';
@@ -284,21 +283,6 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
         createdAt: '2026-01-01T00:01:01.000Z',
       },
       {
-        id: 'ev-a-proposed',
-        chatId: 'chat-1',
-        sourceId: 'src-a',
-        sourceHash: hashA,
-        seq: 3,
-        kind: 'fact',
-        op: 'assert',
-        claimId: 'unconfirmed-fact',
-        supersedesEventId: null,
-        status: 'proposed',
-        origin: 'mcp',
-        payload: { kind: 'fact', factType: 'event', textMd: '아직 확정되지 않은 가설' },
-        createdAt: '2026-01-01T00:01:02.000Z',
-      },
-      {
         id: 'ev-b-1',
         chatId: 'chat-1',
         sourceId: 'src-b',
@@ -395,7 +379,6 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     // Retracting the only epistemic claim reverts cleanly to static baseline
     expect(state.epistemicStates['sec-1']?.['char-ren']?.state).toBe('unaware');
     expect(state.epistemicStates['sec-1']?.['char-ren']?.eventId).toBeNull();
-    expect(state.proposedEvents.map((e) => e.id)).toEqual(['ev-a-proposed']);
     expect(state.orphanReferences).toEqual([
       { eventId: 'ev-b-1', missingEventId: 'missing-event-id' },
     ]);
@@ -736,17 +719,14 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(store.narrativeLedger.readFrame(chat.id).direction).not.toBeNull();
 
     // Preview detects staleness when frame or ledger changes mid-preview
-    const origPrepare = store.context.prepareRun.bind(store.context);
-    vi.spyOn(store.context, 'prepareRun').mockImplementationOnce((snap) => {
-      store.narrativeLedger.appendEvent(chat.id, {
-        sourceId: s1.id,
-        kind: 'fact',
-        op: 'assert',
-        payload: { kind: 'fact', factType: 'event', textMd: '중간에 기록된 사건' },
-      });
-      return origPrepare(snap);
+    const previewPromise = previewNextRequest(store, chat.id, '스탈 체크');
+    store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: s1.id,
+      kind: 'fact',
+      op: 'assert',
+      payload: { kind: 'fact', factType: 'event', textMd: '중간에 기록된 사건' },
     });
-    const stalePreview = await previewNextRequest(store, chat.id, '스탈 체크');
+    const stalePreview = await previewPromise;
     expect(stalePreview.snapshot.stale).toBe(true);
     expect(stalePreview.caveats).toContain('SNAPSHOT_CHANGED');
 
@@ -1168,36 +1148,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
       importChatBackup(jsonTarget, { backup: dupSeqBackup, idempotencyKey: 'invalid-ledger-2' })
     ).rejects.toMatchObject({ code: 'CHAT_BACKUP_INVALID' });
 
-    // (d) applyEpisodeHandover carries active facts, open threads, non-baseline epistemics (origin='handover', sourceId=null) + defaults
-    for (const mode of ['merge-bot', 'spinoff-bot'] as const) {
-      const currentBot = store.product.available('content', work.id);
-      const handed = applyEpisodeHandover(store, chat.id, {
-        mode,
-        expectedBotRevision: currentBot.revision,
-        loreEntries: [
-          { name: '1부 요약', keys: ['항구'], content: '1부 사건 정리', constant: true },
-        ],
-        chatTitle: `인계 세션 (${mode})`,
-      });
-      const handedReplay = store.narrativeLedger.readReplayedState(handed.chat.id);
-      expect(handedReplay.events.every((e) => e.sourceId === null && e.origin === 'handover')).toBe(
-        true
-      );
-      expect(handedReplay.state.facts.map((f) => f.claimId)).toEqual([
-        'world-fog',
-        'key-owner',
-        'future-c',
-      ]);
-      // Open threads carried over; resolved threads NOT carried over as open!
-      expect(handedReplay.state.openThreads.map((t) => t.claimId)).toEqual(['open-mystery']);
-      expect(handedReplay.state.resolvedThreads).toEqual([]);
-      expect(handedReplay.state.epistemicStates[secret.id]?.[ren.id]?.state).toBe('knows');
-      const handedFrame = store.narrativeLedger.readFrame(handed.chat.id);
-      expect(handedFrame.defaults.defaultPerspective?.focalEntityId).toBe(mira.id);
-      expect(handedFrame.direction).toBeNull();
-    }
-
-    // (e) deleteChat cleans up narrative_ledger_events and chat_turn_frame cleanly
+    // (d) deleteChat cleans up narrative_ledger_events and chat_turn_frame cleanly
     deleteChat(store, forked.id);
     expect(
       store.db
@@ -1394,7 +1345,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     });
     expect(mcpAppend.isError, JSON.stringify(mcpAppend.body)).toBe(false);
     expect(mcpAppend.body.event.origin).toBe('mcp');
-    expect(mcpAppend.body.event.status).toBe('proposed');
+    expect(mcpAppend.body.event.status).toBe('confirmed');
     const mcpEventId = String(mcpAppend.body.event.id);
 
     const mcpUpdate = await callMcp({

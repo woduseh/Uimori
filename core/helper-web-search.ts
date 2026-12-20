@@ -8,17 +8,7 @@ export type ProviderWebSearch = {
 };
 
 export function webSearchAllowed(request: Pick<ProviderRequest, 'role' | 'input'>): boolean {
-  const purpose = request.input?.controls?.purpose;
-  return (
-    request.role === 'helper' ||
-    (request.role === 'main' && (purpose === 'story-guide' || purpose === 'story-guide-cards'))
-  );
-}
-
-export function storyGuideWebSearchCapability(protocol: ProviderProtocol) {
-  if (protocol === 'google-gemini-v1' || protocol === 'vertex-gemini-v1')
-    return { supported: true, mode: 'provider' as const };
-  return helperWebSearchCapability(protocol);
+  return request.role === 'helper';
 }
 
 export function webSearchSources(citations: Json[]): ProviderWebSearch['sources'] {

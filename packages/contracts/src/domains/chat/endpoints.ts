@@ -131,15 +131,4 @@ export const chatEndpoints = {
     method: 'POST',
     path: '/chats/:chatId/bulk-replace/apply',
   }),
-  previewEpisodeHandover: defineEndpoint<typeof operations.previewEpisodeHandover>()({
-    operation: 'chat.previewEpisodeHandover',
-    method: 'POST',
-    path: '/chats/:chatId/episode-handover/preview',
-  }),
-  applyEpisodeHandover: defineEndpoint<typeof operations.applyEpisodeHandover>()({
-    operation: 'chat.applyEpisodeHandover',
-    method: 'POST',
-    path: '/chats/:chatId/episode-handover/apply',
-    invalidates: ['library'],
-  }),
 };

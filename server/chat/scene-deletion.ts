@@ -15,7 +15,6 @@ import type {
   ChatNarrativeDefaults,
   SceneVisibilityOverride,
 } from '../../core/narrative-ledger.js';
-import { CONTEXT_JOB_SCENE_DELETED } from '../../core/context-plan.js';
 import type { MessageChanges } from '../../core/message-changes.js';
 import { assertChatIdleForDeletion } from './chat-deletion.js';
 import { readImportReceipt, saveImportReceipt } from '../library/import-operations.js';
@@ -26,7 +25,6 @@ import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { readChatVariables } from './chat-variables.js';
 import {
   captureSceneCheckpointInTransaction,
-  isContextCheckpointValidForAncestry,
   reanchorSceneNotesInTransaction,
   restoreSceneCheckpointInTransaction,
   scrubDeletedScenesFromCheckpointsInTransaction,
@@ -473,38 +471,12 @@ function removeScenes(
     store.event(chatId, 'narrative.ledger.updated', sourceId);
   }
   if (onActivePath) {
-    const survivingActiveSet = new Set(
-      history.filter(({ revision }) => !ids.has(revision)).map(({ revision }) => revision)
-    );
-    const currentCtxHead = store.db
-      .prepare('SELECT checkpoint_id AS checkpointId FROM context_heads WHERE scope_key=?')
-      .get(`chat:${chatId}`) as { checkpointId: string | null } | undefined;
-    const clearCheckpoint =
-      typeof currentCtxHead?.checkpointId === 'string' &&
-      !isContextCheckpointValidForAncestry(
-        store,
-        chatId,
-        currentCtxHead.checkpointId,
-        survivingActiveSet
-      );
-    if (clearCheckpoint) {
-      store.db
-        .prepare('UPDATE context_heads SET revision=revision+1, checkpoint_id=NULL WHERE chat_id=?')
-        .run(chatId);
-    } else {
-      store.db.prepare('UPDATE context_heads SET revision=revision+1 WHERE chat_id=?').run(chatId);
-    }
     store.db
       .prepare(
         'DELETE FROM chat_lore_state WHERE chat_id=? AND source_id IN (SELECT value FROM json_each(?))'
       )
       .run(chatId, JSON.stringify([...ids]));
   }
-  store.db
-    .prepare(
-      "UPDATE context_jobs SET snapshot=NULL,error=CASE WHEN status='completed' THEN error ELSE ? END WHERE chat_id=?"
-    )
-    .run(CONTEXT_JOB_SCENE_DELETED, chatId);
   for (const id of ids) {
     for (const row of store.db.prepare('SELECT text FROM source_edits WHERE source_id=?').all(id))
       rememberImages(row.text);

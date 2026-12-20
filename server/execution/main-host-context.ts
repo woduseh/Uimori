@@ -133,7 +133,6 @@ function writerStoryUi(
 export type SemanticHostContextParts = {
   staticHost: Record<string, Json> | null;
   dynamicHost: Record<string, Json> | null;
-  storyGuideBriefText: string | null;
 };
 
 export function buildSemanticHostContext(
@@ -166,11 +165,7 @@ export function buildSemanticHostContext(
       dynamicHost.storyUi = json(dynamicStoryUi);
     }
   }
-  const storyGuideBriefText =
-    snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief?.text
-      ? snapshot.storyGuide.brief.text
-      : null;
-  if (input.contextSummary || storyGuideBriefText !== null) {
+  if (input.contextSummary) {
     dynamicHost.derivedContextGuidance = CONTEXT_DERIVED_GUIDANCE;
   }
   const indexedEntityFilter = options.hasCanonEntityIndex
@@ -222,7 +217,6 @@ export function buildSemanticHostContext(
   return {
     staticHost: Object.keys(staticHost).length > 0 ? staticHost : null,
     dynamicHost: Object.keys(dynamicHost).length > 0 ? dynamicHost : null,
-    storyGuideBriefText,
   };
 }
 
@@ -258,9 +252,7 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
       ...(snapshot.settings.storyUi ? { storyUi: writerStoryUi(snapshot, history) } : {}),
       ...(workVisualGuide ? { workVisualGuide } : {}),
       ...(workDirectionText ? { workDirection: workDirectionText } : {}),
-      ...(input.contextSummary || (snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief)
-        ? { derivedContextGuidance: CONTEXT_DERIVED_GUIDANCE }
-        : {}),
+      ...(input.contextSummary ? { derivedContextGuidance: CONTEXT_DERIVED_GUIDANCE } : {}),
       ...(input.pinnedSources?.some((item) => item.risuSource)
         ? { risuSourceGuide: RISU_SOURCE_GUIDANCE }
         : {}),
@@ -272,16 +264,6 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
         ? { imagePlacement: resolveWriterImagePlacement(snapshot, input) }
         : {}),
       ...(input.notes && !used.has('notes') ? { notes: modelAuthorNotes(input.notes) } : {}),
-      ...(snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief
-        ? {
-            storyGuide: {
-              kind: 'derived-story-guide',
-              text: snapshot.storyGuide.brief.text,
-              guidance:
-                'Optional scene brief separating original-work references, current-branch facts, and ideas; author notes and actual story text take precedence.',
-            },
-          }
-        : {}),
       ...(input.catalogPage ? { catalogPage: input.catalogPage } : {}),
     }),
     catalog: json(input.catalog),

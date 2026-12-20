@@ -210,7 +210,6 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
     hashes.add(String(row.hash));
   for (const sql of [
     "SELECT body AS value FROM provider_connection_tests WHERE status='running'",
-    'SELECT snapshot AS value FROM context_jobs WHERE snapshot IS NOT NULL',
     "SELECT input AS value FROM illustration_jobs WHERE status IN ('queued','running')",
     `SELECT m.value AS value FROM illustration_jobs j
       JOIN app_metadata m ON m.key = 'illustration-research:' || json_extract(j.input, '$.research.packagesHash')

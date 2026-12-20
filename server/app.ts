@@ -37,7 +37,6 @@ import { AcpRuntime, type AcpRuntimeOptions } from './acp/acp-runtime.js';
 import { internalMcpRoutes } from './acp/internal-mcp.js';
 import { AgentCliUpdateService } from './agent-cli-updater.js';
 import { fontRoutes } from './library/fonts.js';
-import { helperWritingSnapshot } from './helper/helper-writing-snapshot.js';
 import { cancelHelperTask } from './helper/helper-task-tools.js';
 import { illustrationPresetRoutes } from './illustration/illustration-presets.js';
 import { reconcileIllustrationJob } from './illustration/illustration-runner.js';
@@ -48,7 +47,6 @@ import { startImportStagingCleanup } from './library/import-staging-cleanup.js';
 import { inputTranslationRoutes } from './execution/input-translation.js';
 import { translationGuideGeneratorRoutes } from './execution/translation-guide-generator.js';
 import { bulkReplaceRoutes } from './chat/bulk-replace.js';
-import { episodeHandoverRoutes } from './chat/episode-handover.js';
 import { jevProviderRoutes } from './execution/jev-provider.js';
 import { createLiveHub, LIVE_FRAME_EVENTS, type LiveFrameEvent } from './live-events.js';
 import { loreContextDefaultRoutes } from './story/lore-context-defaults.js';
@@ -77,12 +75,10 @@ import { PushService, pushRoutes } from './push-service.js';
 import type { PushSender } from './push-transport.js';
 import { readerRoutes } from './chat/reader-routes.js';
 import { readingStateRoutes } from './chat/reading-state.js';
-import { requestFileRoutes } from './execution/request-files.js';
 import { requestMetricsRoutes } from './request-metrics.js';
 import { HttpError } from './request-validation.js';
 import { resourceRoutes } from './library/resource-routes.js';
 import { narrativeGraphRoutes } from './library/narrative-graph-routes.js';
-import { NarrativeLedgerExtractorRunner } from './story/narrative-ledger-extractor-runner.js';
 import { narrativeLedgerRoutes } from './story/narrative-ledger-routes.js';
 import { registerResponseCompression } from './response-compression.js';
 import {
@@ -93,7 +89,6 @@ import {
 import { risuExportRoutes } from './risu/risu-export.js';
 import { risuImportRoutes } from './risu/risu-import.js';
 import { nativeInteractionRoutes } from './risu/risu-native-interactions.js';
-import { prepareNativeRisuReadOnly } from './risu/risu-native-readonly.js';
 import { disposeAllNativeRisuSessions } from './risu/risu-native-runtime.js';
 import { disposeIdleNativeRisuWorkers } from './risu/risu-native-worker.js';
 import { risuPresetImportRoutes } from './risu/risu-preset-import.js';
@@ -101,7 +96,6 @@ import { createRunExecutor } from './execution/run-executor.js';
 import { sceneDeletionRoutes } from './chat/scene-deletion.js';
 import { selectionRevisionRoutes } from './selection-revision.js';
 import { Store } from './store.js';
-import { storyGuideRoutes } from './story/story-guide-routes.js';
 import { storyRoutes } from './story/story-routes.js';
 import { storyUiRoutes } from './story/story-ui-routes.js';
 import { workStateActionRoutes } from './story/work-state-action-routes.js';
@@ -124,7 +118,6 @@ export type AppOptions = {
   buildId: string;
   instanceId?: string;
   testMode?: boolean;
-  narrativeExtractIdleDebounceMs?: number;
   webRoot?: string;
   accessToken?: string;
   mcpToken?: string;
@@ -236,7 +229,6 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   let acp!: AcpRuntime;
   let titles!: ChatTitleService;
-  let narrativeExtractor!: NarrativeLedgerExtractorRunner;
   let connectionTests!: ReturnType<typeof createConnectionTestRunner>;
   let pushService: PushService | undefined;
   let backups!: BackupService;
@@ -270,7 +262,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     runtime.pumpJobs();
     runtime.pumpIllustrations();
     titles.afterSource(id, !runtime.admitted());
-    narrativeExtractor.afterSource(id, sourceId, replacedSourceId);
     presentationRuntime.precompute(sourceId);
   };
 
@@ -327,7 +318,6 @@ export async function createApp(options: AppOptions): Promise<App> {
       runRetentionSweep();
     },
     beforeExternalClose: async () => {
-      narrativeExtractor.close();
       cliUpdater.close();
       stopImportStagingCleanup?.();
       stopRetentionCleanup?.();
@@ -356,20 +346,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     track: (work) => runtime.track(work),
     publish,
   });
-  narrativeExtractor = new NarrativeLedgerExtractorRunner(store, {
-    resolveCredential,
-    executeCodex,
-    signal: runtime.signal,
-    track: (work) => runtime.track(work),
-    publish,
-    admitted: () => runtime.admitted(),
-    ...(options.narrativeExtractIdleDebounceMs !== undefined
-      ? { idleDebounceMs: options.narrativeExtractIdleDebounceMs }
-      : {}),
-  });
   const chatDeleted = (chatId: string) => {
     titles.cancel(chatId);
-    narrativeExtractor.cancelChat(chatId);
     chatEvents.closeChat(chatId, { kind: 'chat.deleted', chatId });
     acp?.handleChatDeleted(chatId);
   };
@@ -506,7 +484,6 @@ export async function createApp(options: AppOptions): Promise<App> {
       chatChanged: publish,
       chatDeleted,
       sceneChanged: (sourceId) => {
-        narrativeExtractor.onSceneUpdated(sourceId);
         runtime.abortStaleSceneJobs(sourceId);
       },
       cancelTask: (args) => {
@@ -542,11 +519,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     });
   chatOptionRoutes(app, store);
   chatVariableRoutes(app, store, publish);
-  contextRoutes(app, store, {
-    queue: runtime,
-    snapshot: (chatId) =>
-      prepareNativeRisuReadOnly(helperWritingSnapshot(store, chatId), 'context'),
-  });
+  contextRoutes(app, store);
   resourceRoutes(app, store, publishAll);
   narrativeGraphRoutes(app, store, publishAll);
   themeRoutes(app, store);
@@ -568,23 +541,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   bulkReplaceRoutes(app, store, {
     publish,
     onSceneUpdated: (sourceId) => {
-      narrativeExtractor.onSceneUpdated(sourceId);
       runtime.onSceneUpdated(sourceId);
     },
-  });
-  episodeHandoverRoutes(app, store, {
-    signal: runtime.signal,
-    resolveCredential,
-    executeCodex,
-    track: (work) => runtime.track(work),
-    publish,
-  });
-  storyGuideRoutes(app, store, {
-    signal: runtime.signal,
-    resolveCredential,
-    executeCodex,
-    track: (work) => runtime.track(work),
-    publish,
   });
   selectionRevisionRoutes(app, store, {
     signal: runtime.signal,
@@ -606,10 +564,9 @@ export async function createApp(options: AppOptions): Promise<App> {
     resolveCredential,
     executeCodex,
   });
-  narrativeLedgerRoutes(app, store, publish, narrativeExtractor);
+  narrativeLedgerRoutes(app, store, publish);
   sceneDeletionRoutes(app, store, (chatId) => {
     titles.cancel(chatId);
-    narrativeExtractor.cancelChat(chatId);
     publish(chatId);
   });
   packageImageRoutes(app, store);
@@ -635,7 +592,6 @@ export async function createApp(options: AppOptions): Promise<App> {
   });
   packageFeatureRoutes(app, store);
   uploadRoutes(app, store.path);
-  requestFileRoutes(app, store);
   risuImportRoutes(app, store);
   nativeInteractionRoutes(app, store);
   risuPresetImportRoutes(app, store);
@@ -647,14 +603,12 @@ export async function createApp(options: AppOptions): Promise<App> {
     publish,
     execute: (runId) => runtime.startRun(runId),
     requireRequestModel,
-    narrativeExtractor,
   });
   promptWorkspaceRoutes(app, store, publishAll);
   loreContextDefaultRoutes(app, store);
   executionRoutes(app, store, {
     queue: runtime,
     titles,
-    narrativeExtractor,
     publish,
     afterSource,
     requireRequestModel,
@@ -750,7 +704,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       event: z.enum(LIVE_FRAME_EVENTS as readonly [LiveFrameEvent, ...LiveFrameEvent[]]),
       data: z.record(z.string(), z.unknown()),
     });
-    const testBarrier = z.enum(['run', 'translation', 'image', 'state', 'context', 'illustration']);
+    const testBarrier = z.enum(['run', 'translation', 'image', 'state', 'illustration']);
     const testControlInput = z.discriminatedUnion('action', [
       z.strictObject({
         action: z.literal('fixture'),

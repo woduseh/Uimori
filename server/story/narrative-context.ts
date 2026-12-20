@@ -35,9 +35,7 @@ import {
   type TurnDirection,
 } from '../../core/narrative-ledger.js';
 import {
-  computeDurableCardPolicyHash,
   evaluateNarrativeVisibility,
-  hasNarrativeCardPolicyIsolation,
   isVisibilityRuleAllowed,
   type ProjectedScene,
   type SceneVisibilityOverride,
@@ -62,11 +60,6 @@ import {
 import type { NativeOpeningStaging } from '../../core/native-work.js';
 import type { PackageStartSnapshot } from '../../core/package-start.js';
 import { sceneInContext } from '../../core/scene-context.js';
-import {
-  normalizeStoryGuideCards,
-  storyGuideCardScopeKey,
-  type StoryGuideCharacterCard,
-} from '../../core/story-guide.js';
 import { sha256Hex } from '../../core/sha256.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -907,27 +900,27 @@ export function resolveNarrativeContext(
       }
     }
   }
-  // P0-3: ALWAYS evaluate Story Guide resources & keys independently so Story Guide NEVER inherits
+  // Evaluate reader/translator resources independently so non-writer consumers never inherit
   // writer-only secret relations (visibility: 'secret', epistemicId: null), 1-shot reveals,
-  // or writer-only dramatic_irony disclosures/hashes. Share resource reference only when outputs are identical.
-  const guideProjection =
+  // or writer-only dramatic_irony disclosures. Share resource reference only when outputs are identical.
+  const readerVisibleResources =
     audience === 'writer'
       ? (() => {
-          const guideDocScope = {
-            audience: 'story-guide' as const,
+          const readerDocScope = {
+            audience: 'reader' as const,
             narration,
             ...(effectivePolicy.perspective.focalEntityId
               ? { focalEntityId: effectivePolicy.perspective.focalEntityId }
               : {}),
           };
-          const guideVisible = evaluateNarrativeVisibility(
+          const readerVisible = evaluateNarrativeVisibility(
             graph,
             replayed,
             {
               ...(effectivePolicy.perspective.focalEntityId
                 ? { focalEntityId: effectivePolicy.perspective.focalEntityId }
                 : {}),
-              audience: 'story-guide',
+              audience: 'reader',
               narration,
               epistemicMode: effectivePolicy.context.epistemicMode,
               authorizedSecretIds: [],
@@ -939,29 +932,19 @@ export function resolveNarrativeContext(
             isNative ? bot.work.defaultLocationId : undefined
           );
           const projected = projectVisibleEntityResources(
-            guideVisible,
+            readerVisible,
             bot.id,
             snapshot.chatId,
             bot.revision,
             isNative && bot.work.documents
-              ? { documents: bot.work.documents, documentScope: guideDocScope }
+              ? { documents: bot.work.documents, documentScope: readerDocScope }
               : {}
           );
-          return {
-            resources:
-              canonicalJson(projected) === canonicalJson(visibleResources)
-                ? visibleResources
-                : projected,
-            visibilityKey: guideVisible.visibilityKey,
-            policyKey: guideVisible.policyKey,
-          };
+          return canonicalJson(projected) === canonicalJson(visibleResources)
+            ? visibleResources
+            : projected;
         })()
-      : {
-          resources: visibleResources,
-          visibilityKey: visible.visibilityKey,
-          policyKey: visible.policyKey,
-        };
-  const storyGuideVisibleResources = guideProjection.resources;
+      : visibleResources;
   const visualEntities: NativeVisualEntityLike[] = visible.entities.map((entity) => ({
     id: entity.id,
     slug: entity.slug,
@@ -1031,8 +1014,6 @@ export function resolveNarrativeContext(
     (disc) => disc.kind === 'surface-only'
   ).length;
 
-  const requiresCardPolicyHash = hasNarrativeCardPolicyIsolation(graph, replayed);
-
   // 9. Frozen input + lightweight settled receipt (ZERO truth_md or reveal_condition_md!)
   const narrative: FrozenNarrativeInput = {
     workId: bot.id,
@@ -1042,8 +1023,6 @@ export function resolveNarrativeContext(
     ledgerDigest: replayed.digest,
     visibilityKey: visible.visibilityKey,
     policyKey: visible.policyKey,
-    storyGuideVisibilityKey: guideProjection.visibilityKey,
-    ...(requiresCardPolicyHash ? { storyGuidePolicyKey: guideProjection.policyKey } : {}),
     effectivePolicy,
     cast: castResult.cast,
     candidates: castResult.candidates,
@@ -1055,7 +1034,7 @@ export function resolveNarrativeContext(
     turnFrameTelemetry,
     loadedResourceIds,
     visibleResources,
-    ...(storyGuideVisibleResources ? { storyGuideVisibleResources } : {}),
+    ...(readerVisibleResources ? { readerVisibleResources } : {}),
     visibleHistory: visible.history,
     storyUiAssetUrls,
     allowedVisualImageIds,
@@ -1185,14 +1164,14 @@ export function resolveCurrentVisibilityKey(
 
 /**
  * Evaluates a strictly public/audience-filtered VisibleNarrativeContext for downstream
- * auxiliary consumers (translator, illustrator, story-guide character card generator).
+ * auxiliary consumers (translator, illustrator, reader surfaces).
  */
 export function resolveVisibleContextForChat(
   store: Store,
   chatId: string,
   audience: Exclude<VisibilityAudience, 'writer'>,
   options: { throughSourceId?: string | null } = {}
-): { bot: LibraryContent; visible: VisibleNarrativeContext; policyHash?: string } | undefined {
+): { bot: LibraryContent; visible: VisibleNarrativeContext } | undefined {
   const chat = store.chat(chatId);
   const bot = store.product.stored('content', chat.botId);
   const isNative = isNativeWorkContent(bot);
@@ -1200,7 +1179,7 @@ export function resolveVisibleContextForChat(
   if (
     !isNative &&
     !hasGraph &&
-    !(audience === 'story-guide' && store.narrativeLedger.hasNarrativeActivity(chatId))
+    !(audience === 'reader' && store.narrativeLedger.hasNarrativeActivity(chatId))
   ) {
     return undefined;
   }
@@ -1228,7 +1207,7 @@ export function resolveVisibleContextForChat(
   let epistemicMode: CreativePolicy['context']['epistemicMode'] = 'strict';
   let sceneOverrides: Record<string, SceneVisibilityOverride> | undefined;
 
-  if (audience === 'story-guide') {
+  if (audience === 'reader') {
     const peeked = store.narrativeLedger.peekTurnFrame(chatId, head);
     sceneOverrides = peeked.defaults.sceneOverrides;
     const profile = store.product.snapshot(chatId, 'inspect', head);
@@ -1271,11 +1250,7 @@ export function resolveVisibleContextForChat(
     sceneOverrides,
     isNative ? bot.work.defaultLocationId : undefined
   );
-  const requiresCardPolicyHash = hasNarrativeCardPolicyIsolation(graph, replayed);
-  const policyHash = requiresCardPolicyHash
-    ? computeDurableCardPolicyHash(visible.policyKey)
-    : undefined;
-  return { bot, visible, ...(policyHash ? { policyHash } : {}) };
+  return { bot, visible };
 }
 
 /**
@@ -1324,91 +1299,6 @@ export function resolveTranslationVisibleHistory(
       sourceId: entry.revision,
       sourceHash: currentHash,
       text: entry.text,
-    };
-  });
-}
-
-function storyGuideCardContentEqual(
-  a: StoryGuideCharacterCard,
-  b: StoryGuideCharacterCard
-): boolean {
-  return (
-    a.name === b.name &&
-    a.speechRegister === b.speechRegister &&
-    a.relationships === b.relationships &&
-    a.coreTraits === b.coreTraits &&
-    a.aliases.length === b.aliases.length &&
-    a.aliases.every((val, index) => val === b.aliases[index]) &&
-    a.catchphrases.length === b.catchphrases.length &&
-    a.catchphrases.every((val, index) => val === b.catchphrases[index])
-  );
-}
-
-/**
- * Stamps the current durable Story Guide policyHash onto newly added or content-edited
- * character cards while preserving prior policyHash & basis (including undefined) on unmodified
- * cards so manual saves never silently drop user cards OR launder other-POV/branch cards (Lia F4 + P0-4).
- * Brand-new manual work-wide cards keep `basis: undefined` so they stay independent of generated branch cards.
- */
-export function applyManualStoryGuideCardPolicy(
-  store: Store,
-  chatId: string,
-  existingCards: readonly StoryGuideCharacterCard[],
-  incomingCards: readonly StoryGuideCharacterCard[]
-): StoryGuideCharacterCard[] {
-  const normalized = normalizeStoryGuideCards(incomingCards);
-  const currentPolicyHash = resolveVisibleContextForChat(store, chatId, 'story-guide')?.policyHash;
-  const existingById = new Map(existingCards.map((card) => [card.id, card]));
-  const existingByScopedName = new Map(
-    existingCards.map((card) => [
-      `${card.name.trim().toLowerCase()}\0${storyGuideCardScopeKey(card)}`,
-      card,
-    ])
-  );
-  const existingManualByName = new Map<string, StoryGuideCharacterCard>();
-  const maxExistingTsByName = new Map<string, number>();
-  for (const card of existingCards) {
-    const nameKey = card.name.trim().toLowerCase();
-    if (!card.basis && !existingManualByName.has(nameKey)) {
-      existingManualByName.set(nameKey, card);
-    }
-    const ts = Date.parse(card.updatedAt);
-    if (nameKey && Number.isFinite(ts)) {
-      const currentMax = maxExistingTsByName.get(nameKey) ?? Number.NEGATIVE_INFINITY;
-      if (ts > currentMax) maxExistingTsByName.set(nameKey, ts);
-    }
-  }
-  const baseNowMs = Date.now();
-
-  return normalized.map((card) => {
-    const nameKey = card.name.trim().toLowerCase();
-    const prev =
-      existingById.get(card.id) ??
-      existingByScopedName.get(`${nameKey}\0${storyGuideCardScopeKey(card)}`) ??
-      (!card.basis ? existingManualByName.get(nameKey) : undefined);
-    const { policyHash: _ignoredPolicy, basis: _ignoredBasis, ...rest } = card;
-    if (prev && storyGuideCardContentEqual(prev, card)) {
-      return {
-        ...rest,
-        updatedAt: prev.updatedAt,
-        ...(prev.policyHash ? { policyHash: prev.policyHash } : {}),
-        ...(prev.basis ? { basis: prev.basis } : {}),
-      };
-    }
-    const prevTs = prev ? Date.parse(prev.updatedAt) : Number.NaN;
-    const maxSameNameTs = maxExistingTsByName.get(nameKey);
-    const refreshedMs = Math.max(
-      baseNowMs,
-      Number.isFinite(prevTs) ? prevTs + 1 : Number.NEGATIVE_INFINITY,
-      maxSameNameTs !== undefined ? maxSameNameTs + 1 : Number.NEGATIVE_INFINITY
-    );
-    return {
-      ...rest,
-      updatedAt: new Date(refreshedMs).toISOString(),
-      ...(currentPolicyHash ? { policyHash: currentPolicyHash } : {}),
-      // Preserve branch basis if the author edited an existing branch-generated card so branch facts
-      // are never accidentally laundered across sibling branches; new manual cards have basis: undefined.
-      ...(prev?.basis ? { basis: prev.basis } : {}),
     };
   });
 }

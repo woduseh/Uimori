@@ -94,11 +94,11 @@ afterEach(async () => {
 });
 
 describe('official Codex runtime boundary using a synthetic stdio executable', () => {
-  it('enables live guide search and records only native search receipts as sources', async () => {
+  it('enables live helper search and records only native search receipts as sources', async () => {
     const { runtime, records } = setup('story-guide-search');
     const guide = request();
+    guide.role = 'helper';
     guide.webSearch = true;
-    guide.input.controls.purpose = 'story-guide';
     const wires: WireRecord[] = [];
     const result = await runtime.execute(connection, guide, {
       signal: new AbortController().signal,

@@ -348,7 +348,6 @@ export function SceneNarrativeSection({
                   {ev.origin === 'writer' && <Badge tone="accent">{'집필 반영'}</Badge>}
                   {ev.origin === 'extracted' && <Badge tone="info">{'자동 감지'}</Badge>}
                   {editedAfter && <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>}
-                  {ev.status === 'proposed' && <Badge tone="outline">{'제안'}</Badge>}
                 </div>
                 <p className="scene-narrative-event-text">{summary}</p>
               </li>

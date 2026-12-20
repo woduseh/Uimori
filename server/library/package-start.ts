@@ -243,9 +243,6 @@ function clearPackageStart(
       throw new AppError(409, 'PACKAGE_START_OWNER_CHANGED');
     preserveTurnZeroStateToRootInTransaction(store, chatId, command.expectedRevision);
     store.db.prepare('UPDATE chats SET head_revision=NULL WHERE id=?').run(chatId);
-    store.db
-      .prepare('UPDATE context_heads SET revision=revision+1,checkpoint_id=NULL WHERE chat_id=?')
-      .run(chatId);
     for (const table of ['jobs', 'illustration_jobs'] as const) {
       const jobs = store.db
         .prepare(

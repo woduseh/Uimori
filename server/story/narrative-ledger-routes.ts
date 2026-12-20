@@ -4,14 +4,12 @@ import { narrativeOperations as operations } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
 import type { Store } from '../store.js';
 import { enrichTurnFrameWithPerspectives, inspectNarrativeEyes } from './narrative-context.js';
-import type { NarrativeLedgerExtractorRunner } from './narrative-ledger-extractor-runner.js';
 import { undoWriterWriteback } from './writer-writeback.js';
 
 export function narrativeLedgerRoutes(
   app: FastifyInstance,
   store: Store,
-  publish: (chatId: string) => void,
-  extractor?: Pick<NarrativeLedgerExtractorRunner, 'extractNow'>
+  publish: (chatId: string) => void
 ): void {
   registerEndpoint(app, endpoints.readLedger, operations.readLedger, ({ chatId, headRevision }) =>
     store.narrativeLedger.readReplayedState(chatId, headRevision)
@@ -50,16 +48,8 @@ export function narrativeLedgerRoutes(
     app,
     endpoints.deleteLedgerEvent,
     operations.deleteLedgerEvent,
-    ({ chatId, eventId, onlyIfProposed }, request) => {
-      const query = request.query as Record<string, unknown> | undefined;
-      const queryOnlyProposed =
-        query?.onlyProposed === '1' ||
-        query?.onlyProposed === 'true' ||
-        query?.onlyIfProposed === '1' ||
-        query?.onlyIfProposed === 'true';
-      const result = store.narrativeLedger.deleteEvent(chatId, eventId, {
-        onlyIfProposed: Boolean(onlyIfProposed || queryOnlyProposed),
-      });
+    ({ chatId, eventId }) => {
+      const result = store.narrativeLedger.deleteEvent(chatId, eventId);
       publish(chatId);
       return result;
     }
@@ -100,26 +90,4 @@ export function narrativeLedgerRoutes(
       return result;
     }
   );
-  if (extractor) {
-    registerEndpoint(
-      app,
-      endpoints.extractLedgerEvents,
-      operations.extractLedgerEvents,
-      async ({ chatId, sourceId }, _request, reply) => {
-        const disconnected = new AbortController();
-        const onClose = () => {
-          if (!reply.raw.writableEnded) disconnected.abort();
-        };
-        reply.raw.on('close', onClose);
-        try {
-          return await extractor.extractNow(chatId, {
-            ...(sourceId !== undefined ? { sourceId } : {}),
-            signal: disconnected.signal,
-          });
-        } finally {
-          reply.raw.off('close', onClose);
-        }
-      }
-    );
-  }
 }
