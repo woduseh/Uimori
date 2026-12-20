@@ -19,17 +19,12 @@ import { AppError, validationAppError } from '../app-errors.js';
 import { isSourceAuthoredOpening } from '../chat/authored-opening.js';
 import {
   assertNoActiveRuns,
-  collectAncestrySourceIds,
-  ensureSceneCheckpointInTransaction,
-  indexSceneTree,
   readSceneCheckpoint,
   resolveEffectiveSceneCheckpoint,
   resolveWorkControlsAtRevision,
   ROOT_SCENE_CHECKPOINT_ID,
-  writeSceneCheckpointRow,
   writeSceneCheckpointWorkControlsInTransaction,
   writeSceneCheckpointWorkStateInTransaction,
-  type SceneTreeRow,
 } from '../chat/scene-tree.js';
 import { registerEndpoint } from '../endpoint.js';
 import type { TaskQueuePort } from '../execution/task-runtime.js';
@@ -41,6 +36,8 @@ import {
   type WorkScriptProviderHooks,
 } from '../work-scripts/work-script-runtime.js';
 import type { Store } from '../store.js';
+import { propagateBranchStateInTransaction } from '../chat/propagate-work-state.js';
+import { mergeScriptChanges } from '../work-scripts/script-state.js';
 import {
   collectLegacyOutfitKeysForEntity,
   findEntityForOutfit,
@@ -89,117 +86,6 @@ export function readChatWorkState(store: Store, chatId: string, sourceId?: strin
     workControlsRevision,
     ...(corruptCheckpointIds.length > 0 ? { corruptCheckpointIds } : {}),
   };
-}
-
-function propagateBranchStateInTransaction(
-  store: Store,
-  params: {
-    chatId: string;
-    headRevision: string | null;
-    targetSourceId: string | null;
-    changedControls: boolean;
-    baseControls: WorkValues | null;
-    nextControls: WorkValues | null;
-    changedState: boolean;
-    baseState: Record<string, unknown>;
-    nextState: Record<string, unknown>;
-  }
-): void {
-  const {
-    chatId,
-    headRevision,
-    targetSourceId,
-    changedControls,
-    baseControls,
-    nextControls,
-    changedState,
-    baseState,
-    nextState,
-  } = params;
-  const rows = store.db
-    .prepare(
-      'SELECT id, parent_revision AS parentRevision, created_at AS createdAt FROM sources WHERE chat_id=?'
-    )
-    .all(chatId) as SceneTreeRow[];
-  const { childrenByParent } = indexSceneTree(rows);
-  const activeAncestry = new Set(collectAncestrySourceIds(store, chatId, headRevision));
-  const targetIsOnActiveBranch = targetSourceId === null || activeAncestry.has(targetSourceId);
-  const directChildren = [...(childrenByParent.get(targetSourceId) ?? [])];
-
-  // Preserve off-branch sibling children's pre-mutation inherited values so mutating a shared
-  // ancestor `sourceId` never pollutes inactive sibling branches.
-  for (const child of directChildren) {
-    const isActiveChild = targetIsOnActiveBranch && activeAncestry.has(child.id);
-    if (isActiveChild) continue;
-    ensureSceneCheckpointInTransaction(store, chatId, child.id);
-    const siblingCp = readSceneCheckpoint(store, chatId, child.id);
-    if (!siblingCp) continue;
-    const frozenCp = structuredClone(siblingCp);
-    let frozenTouched = false;
-    if (changedControls && baseControls && frozenCp.workControls === undefined) {
-      frozenCp.workControls = structuredClone(baseControls);
-      frozenCp.workControlsRevision = 0;
-      frozenTouched = true;
-    }
-    if (changedState && frozenCp.workState === undefined) {
-      frozenCp.workState = structuredClone(baseState);
-      frozenCp.workStateRevision = 0;
-      frozenTouched = true;
-    }
-    if (frozenTouched) {
-      writeSceneCheckpointRow(store, chatId, child.id, frozenCp);
-    }
-  }
-
-  // Propagate ONLY down the active branch's unedited inherited checkpoints.
-  const queue = targetIsOnActiveBranch
-    ? directChildren.filter((c) => activeAncestry.has(c.id))
-    : [];
-  while (queue.length > 0) {
-    const child = queue.shift()!;
-    const childCp = readSceneCheckpoint(store, chatId, child.id);
-    let childTouched = false;
-    const nextChildCp = childCp ? structuredClone(childCp) : undefined;
-    let stopControlsSubtree = false;
-    let stopStateSubtree = false;
-
-    if (changedControls && nextControls && nextChildCp) {
-      if (
-        nextChildCp.workControls !== undefined &&
-        (nextChildCp.workControlsRevision ?? 0) === 0 &&
-        isDeepStrictEqual(nextChildCp.workControls, baseControls)
-      ) {
-        nextChildCp.workControls = structuredClone(nextControls);
-        childTouched = true;
-      } else if (
-        nextChildCp.workControls !== undefined &&
-        (nextChildCp.workControlsRevision ?? 0) > 0
-      ) {
-        stopControlsSubtree = true;
-      }
-    }
-    if (changedState && nextChildCp) {
-      if (
-        nextChildCp.workState !== undefined &&
-        (nextChildCp.workStateRevision ?? 0) === 0 &&
-        isDeepStrictEqual(nextChildCp.workState, baseState)
-      ) {
-        nextChildCp.workState = structuredClone(nextState);
-        childTouched = true;
-      } else if (nextChildCp.workState !== undefined && (nextChildCp.workStateRevision ?? 0) > 0) {
-        stopStateSubtree = true;
-      }
-    }
-    if (childTouched && nextChildCp) {
-      writeSceneCheckpointRow(store, chatId, child.id, nextChildCp);
-    }
-    if (!(stopControlsSubtree && stopStateSubtree)) {
-      const nextActiveChildren = (childrenByParent.get(child.id) ?? []).filter((c) =>
-        activeAncestry.has(c.id)
-      );
-      queue.push(...nextActiveChildren);
-    }
-  }
 }
 
 export function applyChatWorkStateAction(
@@ -598,6 +484,8 @@ export async function executeChatWorkScriptAction(
   const persisted = store.transaction(() => {
     const writable = store.writableChat(input.chatId);
     assertNoActiveRuns(store, input.chatId);
+    if (writable.headRevision !== chat.headRevision) throw new AppError(409, 'REVISION_CONFLICT');
+    if (targetSourceId !== null) assertChatSourceId(store, input.chatId, targetSourceId);
 
     let currentProfile = store.product.profile(input.chatId, writable);
     if (
@@ -661,7 +549,7 @@ export async function executeChatWorkScriptAction(
       reduced = reduceWorkStateMutations({
         ops,
         fields,
-        baseControls: liveControls,
+        baseControls: baseControls ?? liveControls,
         baseState: hookRes.nextState,
         rollDie: (sides) => randomInt(1, sides + 1),
         ...(outfitEntityById.size > 0
@@ -678,6 +566,20 @@ export async function executeChatWorkScriptAction(
       throw error;
     }
 
+    reduced.nextState = mergeScriptChanges(
+      baseState,
+      reduced.nextState,
+      liveState,
+      'reject'
+    ).merged;
+    if (reduced.nextControls && liveControls && baseControls) {
+      reduced.nextControls = mergeScriptChanges(
+        baseControls,
+        reduced.nextControls,
+        liveControls,
+        'reject'
+      ).merged;
+    }
     if (Object.keys(reduced.nextState).length > WORK_STATE_MAX_KEYS) {
       throw validationAppError(
         new ValidationError(400, 'INVALID_REQUEST', 'WORK_STATE_TOO_MANY_KEYS')

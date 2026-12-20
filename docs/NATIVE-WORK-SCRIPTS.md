@@ -7,7 +7,8 @@ Uimori Native Work(`format: "native-work-v1"`)는 짧은 의미 태그(`<ui:tag>
 ## 핵심 설계 원칙
 
 1. **프롬프트 프리픽스 캐시 불변성**: `projectContext` 훅과 기본 `workState` 요약은 오직 **Zone 5(`turnFrame.context`)**에만 투영되며 Zone 1–3(`constitution`, `canon`, `workingMemory`)과 Zone 4(`immutableTranscript`)는 절대 변경하지 않아요.
-2. **DAG 분기·되감기·편집 멱등성**: 모든 상태·옵션 변경은 장면별 `scene_checkpoints`에 격리 저장돼요. `onTurnCommitted`는 훅 실행 직전 `baseWorkState`를 체크포인트 영수증(`scriptReceipt`)에 기록해, 장면 원문을 편집해 재실행(`trigger: "edit"`)할 때도 경험치·달력·배열이 중복 누적되지 않아요.
+2. **분기·되감기·편집**에서 장면별로 훅 실행 직전 값과 실제로 반영한 값을 기록해요. 원문이 바뀌면 `onTurnCommitted`가 처음과 같은 기준에서 다시 계산하므로 경험치가 중복 누적되지 않아요. 이후 독자가 바꾼 값은 유지해요. 같은 원문을 다시 저장하면 훅과 보조 모델을 호출하지 않아요.
+   - 두 `onAction`이 겹치면 서로 다른 항목의 변경을 합쳐요. 같은 항목이 먼저 바뀌었으면 늦게 끝난 액션은 `REVISION_CONFLICT`로 중단하고 자동 재시도하지 않아요. 배열은 전체를 한 항목으로 봐요.
 3. **실용적 샌드박스 & 가시성 보호**: 호스트 FS·네트워크·외부 모듈 import를 차단하고 메모리(64 MiB)·스택(1 MiB)·타임아웃으로 무한루프를 끊어요. 모든 이미지·엔티티 목록은 가시성 필터를 통과한 공개 범위만 노출되며, 뷰 HTML/CSS/SVG는 Shadow DOM 새니타이저를 통과해요.
 4. **단일 경로 아키텍처**: Native Work의 모든 커스텀 뷰는 `renderView(ctx)`로 렌더링하고, 상태·게임 로직은 `data-ui-script` → `onAction(ctx)`로 일원화해요. 스크립트가 없는 단순 산문 작품에는 QuickJS Wasm을 로드하지 않으며 기본 `{{user}}` 치환과 번역 흐름이 그대로 동작해요.
 

@@ -1,7 +1,7 @@
 import { isAuthoredOpening } from './authored-opening.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
-import type { CopiedMessageState } from '../../core/chat-backup.js';
+import type { CopiedMessageState, ScriptReplay } from '../../core/chat-backup.js';
 import { isNativeWorkContent } from '../../core/content-model.js';
 import type { MessageChanges } from '../../core/message-changes.js';
 import {
@@ -22,21 +22,39 @@ export function captureCopiedMessages(
   const indexBySourceId = new Map(history.map((item, idx) => [item.revision, idx]));
   return history.map((item, index) => {
     const source = store.source(item.revision);
+    const sceneCheckpoint = readSceneCheckpoint(store, source.chatId, source.id, {
+      onCorrupt: 'report',
+    });
+    const receipt = sceneCheckpoint?.scriptReceipt;
+    // Only carry replay inputs/outputs. Diagnostics and local revision numbers stay in this DB.
+    const scriptReplay: ScriptReplay | undefined = receipt
+      ? {
+          baseWorkState: receipt.baseWorkState,
+          baseWorkControls: receipt.baseWorkControls,
+          appliedWorkState: receipt.appliedWorkState,
+          appliedWorkControls: receipt.appliedWorkControls,
+          writebackApplied: receipt.writebackApplied,
+        }
+      : undefined;
+    const common: CopiedMessageState = {
+      sourceId: source.id,
+      sourceHash: source.hash,
+      ...(sceneCheckpoint?.workControls !== undefined
+        ? {
+            workControls: sceneCheckpoint.workControls,
+            ...(sceneCheckpoint.workControlsRevision ? { workControlsOverridden: true } : {}),
+          }
+        : {}),
+      ...(sceneCheckpoint?.workState !== undefined
+        ? {
+            workState: sceneCheckpoint.workState,
+            ...(!sceneCheckpoint.workStateRevision ? { workStateInherited: true } : {}),
+          }
+        : {}),
+      ...(scriptReplay ? { scriptReplay } : {}),
+    };
     if (!source.runId) {
-      const sceneCheckpoint = readSceneCheckpoint(store, source.chatId, source.id, {
-        onCorrupt: 'report',
-      });
-      return {
-        sourceId: source.id,
-        sourceHash: source.hash,
-        ...(source.isOpening ? { opening: true } : {}),
-        ...(sceneCheckpoint?.workControls !== undefined
-          ? { workControls: structuredClone(sceneCheckpoint.workControls) }
-          : {}),
-        ...(sceneCheckpoint?.workState !== undefined
-          ? { workState: structuredClone(sceneCheckpoint.workState) }
-          : {}),
-      };
+      return { ...common, ...(source.isOpening ? { opening: true } : {}) };
     }
     const snapshot = readStoredRunSnapshot(store, source.runId);
     const opening = isAuthoredOpening(snapshot);
@@ -119,12 +137,8 @@ export function captureCopiedMessages(
         };
       }
     }
-    const sceneCheckpoint = readSceneCheckpoint(store, source.chatId, source.id, {
-      onCorrupt: 'report',
-    });
     return {
-      sourceId: source.id,
-      sourceHash: source.hash,
+      ...common,
       ...(snapshot.messageChanges ? { changes: structuredClone(snapshot.messageChanges) } : {}),
       ...(snapshot.nativeRisuAuthored && !opening
         ? { authored: structuredClone(snapshot.nativeRisuAuthored) }
@@ -132,12 +146,6 @@ export function captureCopiedMessages(
       ...(opening ? { opening: true } : {}),
       ...(nativeOpening ? { nativeOpening } : {}),
       ...(readScope ? { readScope } : {}),
-      ...(sceneCheckpoint?.workControls !== undefined
-        ? { workControls: structuredClone(sceneCheckpoint.workControls) }
-        : {}),
-      ...(sceneCheckpoint?.workState !== undefined
-        ? { workState: structuredClone(sceneCheckpoint.workState) }
-        : {}),
     };
   });
 }

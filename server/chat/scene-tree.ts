@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { chatEndpoints, type RewindBranch, type SelectBranch } from '#contracts';
 import { chatOperations } from '#contracts/operations';
 import type { SceneBranchInfo } from '../../core/types.js';
+import type { ScriptReplay } from '../../core/chat-backup.js';
 import type { ChatProfile } from '../../core/product.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { normalizeWorkValues, type WorkValues } from '../../core/work-fields.js';
@@ -27,11 +28,9 @@ export type SceneWriterWritebackReceipt = {
   undoneAt?: string | null;
 };
 
-export type SceneScriptTurnReceipt = {
+export type SceneScriptTurnReceipt = ScriptReplay & {
   trigger: 'commit' | 'edit';
-  baseWorkControls?: WorkValues | null;
   baseWorkControlsRevision?: number;
-  baseWorkState?: Record<string, unknown> | null;
   baseWorkStateRevision?: number;
   appliedAt: string;
   error?: string | null;
@@ -472,6 +471,7 @@ export function inheritSceneCheckpointInTransaction(
     ...(existing?.writerWriteback !== undefined
       ? { writerWriteback: existing.writerWriteback }
       : {}),
+    ...(existing?.scriptReceipt ? { scriptReceipt: existing.scriptReceipt } : {}),
     capturedAt: new Date().toISOString(),
   };
   writeSceneCheckpointRow(store, chatId, targetSourceId, payload);
@@ -568,6 +568,7 @@ export function captureSceneCheckpointInTransaction(
     ...(existing?.writerWriteback !== undefined
       ? { writerWriteback: existing.writerWriteback }
       : {}),
+    ...(existing?.scriptReceipt ? { scriptReceipt: existing.scriptReceipt } : {}),
     capturedAt: new Date().toISOString(),
   };
 

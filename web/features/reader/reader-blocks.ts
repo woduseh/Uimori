@@ -46,7 +46,21 @@ export function restoreReaderBlockText({ sources, ...page }: ReaderPayload): Rea
 }
 
 export async function readReaderPage(
-  input: EndpointInput<typeof readerEndpoints.readReader>
+  input: Omit<EndpointInput<typeof readerEndpoints.readReader>, 'workPresentationHash'>,
+  cached?: ReaderDetail | null
 ): Promise<ReaderDetail> {
-  return restoreReaderBlockText(await callEndpoint(readerEndpoints.readReader, input));
+  const previous =
+    input.since !== undefined && cached?.chat.id === input.chatId ? cached.reader : undefined;
+  const result = restoreReaderBlockText(
+    await callEndpoint(readerEndpoints.readReader, {
+      ...input,
+      workPresentationHash: previous?.workPresentationHash,
+    })
+  );
+  if (previous && previous.workPresentationHash === result.reader.workPresentationHash) {
+    // Older servers only omit aliases, never the work presentation.
+    if (previous.workPresentationHash) result.reader.workPresentation = previous.workPresentation;
+    result.reader.imageAliases ??= previous.imageAliases;
+  }
+  return result;
 }

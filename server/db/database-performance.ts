@@ -1,7 +1,23 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+// Keep the query and index expressions identical. SQLite can read each module array
+// straight from the index, even for works whose bodies span thousands of pages.
+const MODULES = `COALESCE(
+  json_extract(body,'$.package.modules'),
+  json_extract(body,'$.work.modules'),
+  json_extract(body,'$.persona.modules'),
+  json_extract(body,'$.module.modules')
+)`;
+const HAS_MODULES = `kind='content' AND json_valid(body) AND ${MODULES} IS NOT NULL`;
+export const CONTENT_MODULE_LINKS_SQL = `
+  SELECT v.id, json_extract(m.value,'$.id')
+  FROM versions v INDEXED BY versions_content_modules
+  JOIN json_each(${MODULES}) m
+  WHERE ${HAS_MODULES}`;
+
 export function initDatabaseReadIndexes(db: DatabaseSync): void {
   for (const [name, columns] of [
+    ['versions_content_modules', `versions(${MODULES},id) WHERE ${HAS_MODULES}`],
     ['model_inputs_run_seq', 'model_inputs(run_id,seq)'],
     ['tool_events_run_seq', 'tool_events(run_id,seq)'],
     ['sources_chat', 'sources(chat_id)'],

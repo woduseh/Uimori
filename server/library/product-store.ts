@@ -270,6 +270,18 @@ export class ProductStore {
         : this.parseVersionRow(kind, r.body)
     );
   }
+  contentMetadata() {
+    return this.db
+      .prepare(
+        `SELECT v.id, v.revision,
+          COALESCE(v.subkind, json_extract(v.body,'$.kind')) AS kind,
+          COALESCE(v.title, json_extract(v.body,'$.title')) AS title
+        FROM versions v WHERE v.kind='content'
+          AND NOT EXISTS(SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id)
+        ORDER BY v.id`
+      )
+      .all() as Pick<Content, 'id' | 'revision' | 'kind' | 'title'>[];
+  }
   promptMetadata(): import('../../core/product.js').PromptPresetSummary[] {
     const rows = this.db
       .prepare(

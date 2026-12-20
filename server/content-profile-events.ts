@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { CONTENT_MODULE_LINKS_SQL } from './db/database-performance.js';
 import {
   recordPromptWorkspaceUpdate,
   reserveEventSequence,
@@ -38,20 +39,12 @@ export function recordContentProfileEvents(db: DatabaseSync, kind: string, id: s
   }
   const chatIds = (
     db
-      .prepare(`WITH RECURSIVE affected(id) AS (
+      .prepare(`WITH RECURSIVE
+      links(content_id,module_id) AS MATERIALIZED (${CONTENT_MODULE_LINKS_SQL}),
+      affected(id) AS (
         SELECT ?
         UNION
-        SELECT v.id FROM versions v
-          JOIN json_each(
-            COALESCE(
-              json_extract(v.body,'$.package.modules'),
-              json_extract(v.body,'$.work.modules'),
-              json_extract(v.body,'$.persona.modules'),
-              json_extract(v.body,'$.module.modules'),
-              '[]'
-            )
-          ) m
-          JOIN affected a ON json_extract(m.value,'$.id')=a.id WHERE v.kind='content'
+        SELECT l.content_id FROM links l JOIN affected a ON l.module_id=a.id
       )
       SELECT p.chat_id FROM profiles p
       WHERE EXISTS (SELECT 1 FROM json_each(p.body,'$.packageAttachments') r

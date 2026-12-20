@@ -75,33 +75,43 @@ export function cleanupDroppedUndoPayloadsInTransaction(
     );
     if (prunedThemeAssets.length) store.scheduleBlobUnlink(prunedThemeAssets);
   }
-  const droppedText = JSON.stringify(droppedPayloads);
-  const retainedRows = id
-    ? (
-        store.db
-          .prepare('SELECT model FROM resource_undo_entries WHERE kind=? AND id=?')
-          .all(kind, id) as { model: string }[]
-      )
-        .map((r) => decodeUndoModel(r.model))
-        .filter((value): value is string => value !== null)
-    : [];
-  const retainedCheckpointRows = id
-    ? collectRemainingCheckpointDecodedModels(store.db, kind, id)
-    : [];
-  const retained = JSON.stringify([...activeReferences, retainedRows, retainedCheckpointRows]);
-  const droppedHashes = [...new Set([...droppedText.matchAll(/[a-f0-9]{64}/gu)].map(([h]) => h))];
-  const unretainedBlobs = droppedHashes.filter(
-    (hash) =>
-      !retained.includes(hash) &&
-      !!store.db
-        .prepare(
-          'SELECT 1 FROM image_blobs WHERE hash=? UNION SELECT 1 FROM media_blobs WHERE hash=?'
-        )
-        .get(hash, hash)
-  );
-  if (unretainedBlobs.length > 0) {
-    scheduleImageCleanup(store, [...imageDataHashes(droppedText), ...unretainedBlobs]);
+  // Most edits keep the very same images. Check the live model before decoding
+  // retained snapshots, and scan each string only once regardless of image count.
+  const candidates = new Set(imageDataHashes(droppedPayloads));
+  if (!candidates.size) return;
+  const keep = (text: string) => {
+    for (const [hex] of text.matchAll(/[a-f0-9]{64,}/gu)) {
+      if (hex.length === 64) candidates.delete(hex);
+      else {
+        // Preserve the previous substring test for adjacent hex characters.
+        for (const hash of candidates) if (hex.includes(hash)) candidates.delete(hash);
+      }
+      if (!candidates.size) break;
+    }
+  };
+  for (const ref of activeReferences) {
+    keep(JSON.stringify(ref) ?? '');
+    if (!candidates.size) return;
   }
+  const exists = store.db.prepare(
+    'SELECT 1 FROM image_blobs WHERE hash=? UNION SELECT 1 FROM media_blobs WHERE hash=?'
+  );
+  for (const hash of candidates) if (!exists.get(hash, hash)) candidates.delete(hash);
+  if (!candidates.size) return;
+  if (id) {
+    const history = store.db.prepare(
+      'SELECT model FROM resource_undo_entries WHERE kind=? AND id=?'
+    );
+    for (const row of history.iterate(kind, id)) {
+      keep(decodeUndoModel(row.model) ?? '');
+      if (!candidates.size) return;
+    }
+    for (const checkpoint of collectRemainingCheckpointDecodedModels(store.db, kind, id)) {
+      keep(checkpoint);
+      if (!candidates.size) return;
+    }
+  }
+  scheduleImageCleanup(store, candidates);
 }
 
 export function pushResourceUndoSnapshotInTransaction(

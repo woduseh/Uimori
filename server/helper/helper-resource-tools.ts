@@ -102,7 +102,7 @@ export function listContents(store: Store, args: Record<string, unknown> = {}) {
     org.items.filter((entry) => entry.kind === 'content').map((entry) => [entry.id, entry.folderId])
   );
   const all = store.product
-    .all('content')
+    .contentMetadata()
     .filter(
       (item) =>
         !query ||

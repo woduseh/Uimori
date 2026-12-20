@@ -21,6 +21,7 @@ import { independentTranscriptMedia } from './chat-media.js';
 import type { Store, Chat } from '../store.js';
 import type {
   ChatCopy,
+  ScriptReplay,
   PortableNarrativeLedgerEvent,
   PortableNarrativeSceneOverride,
 } from '../../core/chat-backup.js';
@@ -52,6 +53,7 @@ import {
   updateSceneCheckpointVariableStateInTransaction,
   writeSceneCheckpointWorkControlsInTransaction,
   writeSceneCheckpointWorkStateInTransaction,
+  writeSceneCheckpointRow,
 } from './scene-tree.js';
 import {
   normalizeWorkValues,
@@ -229,6 +231,26 @@ export function validatePortableWorkState(value: unknown): Record<string, unknow
   return structuredClone(value as Record<string, unknown>);
 }
 
+function portableReplay(raw: unknown, session?: WorkSession): ScriptReplay {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    throw new AppError(400, 'CHAT_BACKUP_INVALID');
+  const replay = raw as ScriptReplay;
+  const controls = (value: unknown) => {
+    if (value === undefined) return undefined;
+    if (!session) throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    return normalizeWorkValues(session.fields, value, { errorCode: 'INVALID_REQUEST' });
+  };
+  if (replay.writebackApplied !== undefined && typeof replay.writebackApplied !== 'boolean')
+    throw new AppError(400, 'CHAT_BACKUP_INVALID');
+  return {
+    baseWorkState: validatePortableWorkState(replay.baseWorkState ?? {}),
+    baseWorkControls: controls(replay.baseWorkControls ?? undefined),
+    appliedWorkState: validatePortableWorkState(replay.appliedWorkState),
+    appliedWorkControls: controls(replay.appliedWorkControls),
+    writebackApplied: replay.writebackApplied,
+  };
+}
+
 export function validatePortableWorkControlsState(
   state: Record<string, unknown>
 ): { workSession: WorkSession; rootWorkControls?: WorkValues } | undefined {
@@ -245,6 +267,11 @@ export function validatePortableWorkControlsState(
     if (state.rootWorkControls !== undefined || hasMessageControls) {
       throw new AppError(400, 'CHAT_BACKUP_INVALID');
     }
+    if (Array.isArray(state.messages)) {
+      for (const message of state.messages) {
+        if (message?.scriptReplay !== undefined) portableReplay(message.scriptReplay);
+      }
+    }
     return undefined;
   }
   try {
@@ -257,6 +284,7 @@ export function validatePortableWorkControlsState(
         : undefined;
     if (Array.isArray(state.messages)) {
       for (const message of state.messages) {
+        if (message?.scriptReplay !== undefined) portableReplay(message.scriptReplay, workSession);
         if (
           message &&
           typeof message === 'object' &&
@@ -538,6 +566,7 @@ function restoreCopiedState(
     : [];
   for (const [index, source] of history.entries()) {
     const checkpoint = copy.state.checkpoints[index];
+    const message = copy.state.messages?.[index];
     const validated = checkpoint ? validateChatVariableState(checkpoint) : null;
     const visibleAtScene = restoredNotesRow
       ? {
@@ -550,7 +579,7 @@ function restoreCopiedState(
       : null;
     let sceneWorkControls: WorkValues | undefined;
     if (workControlsState) {
-      const rawSceneControls = copy.state.messages?.[index]?.workControls;
+      const rawSceneControls = message?.workControls;
       sceneWorkControls =
         rawSceneControls !== undefined
           ? normalizeWorkValues(workControlsState.workSession.fields, rawSceneControls, {
@@ -565,9 +594,10 @@ function restoreCopiedState(
       source.revision,
       validated,
       visibleAtScene,
-      sceneWorkControls
+      sceneWorkControls,
+      message?.workControlsOverridden === true ? index + 1 : 0
     );
-    const rawSceneState = copy.state.messages?.[index]?.workState;
+    const rawSceneState = message?.workState;
     if (rawSceneState !== undefined) {
       const validatedSceneState = validatePortableWorkState(rawSceneState)!;
       writeSceneCheckpointWorkStateInTransaction(
@@ -575,8 +605,20 @@ function restoreCopiedState(
         chatId,
         source.revision,
         validatedSceneState,
-        index + 1
+        message?.workStateInherited === true ? 0 : index + 1
       );
+    }
+    const replay = message?.scriptReplay;
+    if (replay !== undefined) {
+      const checkpoint = readSceneCheckpoint(store, chatId, source.revision)!;
+      writeSceneCheckpointRow(store, chatId, source.revision, {
+        ...checkpoint,
+        scriptReceipt: {
+          ...portableReplay(replay, workControlsState?.workSession),
+          trigger: 'commit',
+          appliedAt: checkpoint.capturedAt,
+        },
+      });
     }
   }
   store.db

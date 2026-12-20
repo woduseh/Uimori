@@ -159,12 +159,13 @@ export function executionRoutes(
     app,
     readerEndpoints.readReader,
     readerOperations.readReader,
-    ({ chatId, source, since, known, navigationCursor, limit }) =>
+    ({ chatId, source, since, known, navigationCursor, workPresentationHash, limit }) =>
       readerDetail(store, chatId, {
         ...(source === undefined ? {} : { source }),
         ...(since === undefined ? {} : { since: String(since) }),
         ...(known === undefined ? {} : { known }),
         ...(navigationCursor === undefined ? {} : { navigationCursor }),
+        ...(workPresentationHash === undefined ? {} : { workPresentationHash }),
         ...(limit === undefined ? {} : { limit: String(limit) }),
       })
   );
@@ -469,10 +470,13 @@ export function executionRoutes(
     readerEndpoints.editSourceText,
     readerOperations.editSourceText,
     async ({ sourceId, text, expectedRevision }) => {
+      const previousHash = store.sourceMetadata(sourceId).hash;
       const source = store.editSource(sourceId, {
         text: compileEditedSourceText(store, sourceId, text).text,
         expectedRevision,
       });
+      // Keep revision checks even on a no-op. A hook can make a paid auxiliary call.
+      if (source.hash === previousHash) return source;
       queue.onSceneUpdated(source.id);
       await runPostCommitWorkScript(store, {
         chatId: source.chatId,

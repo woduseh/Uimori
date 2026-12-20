@@ -1,19 +1,9 @@
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { gunzipSync } from 'node:zlib';
-
-// Self-contained decoder so this module executes directly in node:worker_threads under both .ts and dist/.js.
-function parseUndoModel(raw: unknown): unknown {
-  if (typeof raw !== 'string') return null;
-  try {
-    const json = raw.startsWith('gz:')
-      ? gunzipSync(Buffer.from(raw.slice(3), 'base64')).toString('utf8')
-      : raw;
-    return JSON.parse(json) as unknown;
-  } catch {
-    return null;
-  }
-}
+// Node runs this worker directly from TypeScript in development.
+import { ByteBoundedCache } from '../byte-bounded-cache.ts';
+import { parseUndoModel } from './undo-codec.ts';
 
 type Node = { kind: string; id: string; revision?: number; body: unknown };
 export type UnusedDataPlan = { hidden: { kind: string; id: string }[]; images: string[] };
@@ -25,7 +15,81 @@ export function imageDataHashes(value: unknown): string[] {
   return text?.match(/[a-f0-9]{64}/gu) ?? [];
 }
 
-export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
+type ReferenceVisitor = {
+  id: (id: string) => void;
+  hash: (hash: string) => void;
+  illustration: (id: string) => void;
+};
+
+function scanReferences(value: unknown, visit: ReferenceVisitor): void {
+  if (typeof value === 'string') {
+    visit.id(value);
+    if (/^[a-f0-9]{64}$/u.test(value)) visit.hash(value);
+    for (const match of value.matchAll(media)) {
+      if (match[1] === 'package-image-blobs' || match[1] === 'package-media-blobs')
+        visit.hash(match[2]);
+      else if (match[1] === 'assets') visit.id(match[2]);
+      else visit.illustration(match[2]);
+    }
+  } else if (value && typeof value === 'object') {
+    for (const item of Array.isArray(value) ? value : Object.values(value))
+      scanReferences(item, visit);
+  }
+}
+
+// Reuse only reference extraction. Reachability, revision validity and illustration
+// lookups always run against the current snapshot. Undo seq and revision can be reused.
+export class UndoReferenceCache {
+  private readonly entries = new ByteBoundedCache<string>({
+    maxBytes: 32 * 1024 * 1024,
+    maxEntries: 8192,
+  });
+  private knownIds = new Set<string>();
+
+  begin(ids: Iterable<string>) {
+    const current = new Set(ids);
+    // A string ignored on an earlier pass may now be a real library ID.
+    for (const id of current) {
+      if (!this.knownIds.has(id)) {
+        this.entries.clear();
+        break;
+      }
+    }
+    this.knownIds = current;
+  }
+
+  scan(model: string, visit: ReferenceVisitor) {
+    const key = createHash('sha256').update(model).digest('hex');
+    const cached = this.entries.get(key);
+    if (cached !== undefined) {
+      const [ids, hashes, illustrations] = JSON.parse(cached) as string[][];
+      ids.forEach(visit.id);
+      hashes.forEach(visit.hash);
+      illustrations.forEach(visit.illustration);
+      return;
+    }
+    const ids = new Set<string>(),
+      hashes = new Set<string>(),
+      illustrations = new Set<string>();
+    const parsed = parseUndoModel(model);
+    if (parsed === null) return;
+    scanReferences(parsed, {
+      id: (id) => {
+        if (this.knownIds.has(id)) ids.add(id);
+      },
+      hash: (hash) => hashes.add(hash),
+      illustration: (id) => illustrations.add(id),
+    });
+    ids.forEach(visit.id);
+    hashes.forEach(visit.hash);
+    illustrations.forEach(visit.illustration);
+    // Detach regex substrings from potentially very large source strings.
+    const refs = JSON.stringify([[...ids], [...hashes], [...illustrations]]);
+    this.entries.set(key, refs, refs.length * 2);
+  }
+}
+
+export function planUnusedData(db: DatabaseSync, cache?: UndoReferenceCache): UnusedDataPlan {
   const removedImages = new Set(
     db
       .prepare('SELECT hash FROM image_cleanup_candidates')
@@ -137,21 +201,19 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
       queue.push(node);
     }
   };
-  const scan = (value: unknown): void => {
-    if (typeof value === 'string') {
-      visitId(value);
-      if (/^[a-f0-9]{64}$/u.test(value)) hashes.add(value);
-      for (const match of value.matchAll(media)) {
-        if (match[1] === 'package-image-blobs' || match[1] === 'package-media-blobs')
-          hashes.add(match[2]);
-        else if (match[1] === 'assets') visitId(match[2]);
-        else {
-          const hash = images.get(match[2]);
-          if (hash) hashes.add(hash);
-        }
-      }
-    } else if (Array.isArray(value)) value.forEach(scan);
-    else if (value && typeof value === 'object') Object.values(value).forEach(scan);
+  const visit: ReferenceVisitor = {
+    id: visitId,
+    hash: (hash) => hashes.add(hash),
+    illustration: (id) => {
+      const hash = images.get(id);
+      if (hash) hashes.add(hash);
+    },
+  };
+  const scan = (value: unknown) => scanReferences(value, visit);
+  cache?.begin(nodes.keys());
+  const scanUndo = (model: unknown) => {
+    if (cache && typeof model === 'string') cache.scan(model, visit);
+    else scan(parseUndoModel(model));
   };
   for (const key of ['theme-preferences', 'illustration-preset-preferences'] as const) {
     const row = db.prepare('SELECT value FROM app_metadata WHERE key=?').get(key);
@@ -221,8 +283,7 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
   for (const row of db
     .prepare("SELECT model FROM resource_undo_entries WHERE kind IN ('prompt-workspace','theme')")
     .iterate()) {
-    const parsed = parseUndoModel(row.model);
-    if (parsed !== null) scan(parsed);
+    scanUndo(row.model);
   }
   const checkpointPrefix = 'resource-checkpoint:';
   for (const row of db
@@ -244,8 +305,7 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
     try {
       const stored = JSON.parse(String(row.value)) as { payload?: unknown };
       if (typeof stored?.payload === 'string') {
-        const parsed = parseUndoModel(stored.payload);
-        if (parsed !== null) scan(parsed);
+        scanUndo(stored.payload);
       }
     } catch {}
   }
@@ -270,8 +330,7 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
         : undefined;
     if (node.revision === undefined || Number(topUndo?.saved_revision) === node.revision) {
       for (const row of selectUndoForResource.iterate(node.kind, node.id)) {
-        const parsed = parseUndoModel(row.model);
-        if (parsed !== null) scan(parsed);
+        scanUndo(row.model);
       }
     }
   }
@@ -293,13 +352,16 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
 }
 
 if (!isMainThread && workerData?.unusedDataPath) {
-  const db = new DatabaseSync(String(workerData.unusedDataPath), { readOnly: true });
-  try {
-    db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; BEGIN');
-    parentPort!.postMessage({ plan: planUnusedData(db) });
-  } catch {
-    parentPort!.postMessage({ error: true });
-  } finally {
-    db.close();
-  }
+  const cache = new UndoReferenceCache();
+  parentPort!.on('message', () => {
+    const db = new DatabaseSync(String(workerData.unusedDataPath), { readOnly: true });
+    try {
+      db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; BEGIN');
+      parentPort!.postMessage({ plan: planUnusedData(db, cache) });
+    } catch {
+      parentPort!.postMessage({ error: true });
+    } finally {
+      db.close();
+    }
+  });
 }
