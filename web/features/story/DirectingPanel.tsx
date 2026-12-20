@@ -30,6 +30,7 @@ import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { extractStoryPinHeader } from '../reader/story-pin-header.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
 import { NarrativeStateTab } from './NarrativeStateTab.js';
+import { StoryPanel } from './StoryPanel.js';
 import { WorkControlsTab } from './WorkControlsTab.js';
 import type { useStoryBoard } from './useStoryBoard.js';
 import '../reader/story-board.css';
@@ -52,6 +53,8 @@ export function DirectingPanel({
   translated,
   authorNote,
   profileRevision,
+  settingsRevision = 0,
+  refreshKey,
   workSession,
   runActive = false,
   dockedPinSlot = null,
@@ -79,6 +82,8 @@ export function DirectingPanel({
   translated: boolean;
   authorNote: string;
   profileRevision?: number;
+  settingsRevision?: number;
+  refreshKey?: unknown;
   workSession?: WorkSession;
   runActive?: boolean;
   dockedPinSlot?: string | null;
@@ -103,6 +108,7 @@ export function DirectingPanel({
   const userPickedSection = useRef(Boolean(requestedSection?.section));
   const lastHandledRequestSeqRef = useRef<number>(requestedSection?.seq ?? 0);
   const [workDirty, setWorkDirty] = useState(false);
+  const [storyNotesDirty, setStoryNotesDirty] = useState(false);
   const [selectedPinSlot, setSelectedPinSlot] = useState(() => requestedSection?.pinSlot ?? '');
 
   const [noteDraft, setNoteDraft] = useState(authorNote);
@@ -166,7 +172,7 @@ export function DirectingPanel({
       userPickedSection.current = false;
       return;
     }
-    if (userPickedSection.current || noteDirty || workDirty) return;
+    if (userPickedSection.current || noteDirty || workDirty || storyNotesDirty) return;
     if (board.pins.length > 0) {
       setSection('pinned');
       return;
@@ -174,7 +180,7 @@ export function DirectingPanel({
     if (!board.loading) {
       setSection('notes');
     }
-  }, [open, chatId, board.pins.length, board.loading, noteDirty, workDirty]);
+  }, [open, chatId, board.pins.length, board.loading, noteDirty, workDirty, storyNotesDirty]);
 
   const ledgerQuery = useQuery({
     queryKey: queryKeys.narrativeLedger(chatId, headRevision),
@@ -248,7 +254,7 @@ export function DirectingPanel({
     },
   });
 
-  useDirtyGuard(`directing:${chatId}`, noteDirty || workDirty);
+  useDirtyGuard(`directing:${chatId}`, noteDirty || workDirty || storyNotesDirty);
 
   return (
     <SidePanelHost
@@ -504,6 +510,21 @@ export function DirectingPanel({
                 />
               </div>
             </div>
+
+            <StoryPanel
+              chatId={chatId}
+              headRevision={headRevision}
+              settingsRevision={settingsRevision}
+              profileRevision={profileRevision}
+              refreshKey={refreshKey}
+              active={open && section === 'notes'}
+              hideHeading
+              onDirtyChange={setStoryNotesDirty}
+              onChanged={() => {
+                void onRefreshChat?.();
+              }}
+              onError={setNoteError}
+            />
           </div>
         )}
       </div>

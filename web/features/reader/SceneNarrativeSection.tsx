@@ -1,6 +1,6 @@
 import { narrativeEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type {
   ChatNarrativeDefaults,
   ChatTurnFrameState,
@@ -36,6 +36,7 @@ import {
 } from '../story/narrative-labels.js';
 
 type SceneOverrideMode = 'verbatim' | 'restricted' | 'omitted';
+type SelectableSceneOverrideMode = 'verbatim' | 'omitted';
 
 export function SceneNarrativeSection({
   chatId,
@@ -85,21 +86,10 @@ export function SceneNarrativeSection({
       : existingOverride?.kind === 'restricted'
         ? 'restricted'
         : 'verbatim';
-  const savedVisibleText =
-    existingOverride?.kind === 'restricted' ? existingOverride.visibleText : '';
 
-  const [mode, setMode] = useState<SceneOverrideMode>(currentMode);
-  const [visibleText, setVisibleText] = useState(savedVisibleText);
-  const [draftDirty, setDraftDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (draftDirty) return;
-    setMode(currentMode);
-    setVisibleText(savedVisibleText);
-  }, [currentMode, savedVisibleText, draftDirty]);
 
   const overrideStale = Boolean(
     source &&
@@ -191,7 +181,7 @@ export function SceneNarrativeSection({
     }
   }
 
-  async function saveSceneOverride(nextMode: SceneOverrideMode, text?: string) {
+  async function saveSceneOverride(nextMode: SelectableSceneOverrideMode) {
     if (!source || busy || !frameLoaded || !frame) return;
     setBusy(true);
     setError(null);
@@ -201,14 +191,8 @@ export function SceneNarrativeSection({
       const overrides = { ...(nextDefaults.sceneOverrides ?? {}) };
       if (nextMode === 'verbatim') {
         delete overrides[source.id];
-      } else if (nextMode === 'omitted') {
-        overrides[source.id] = { kind: 'omitted' };
       } else {
-        overrides[source.id] = {
-          kind: 'restricted',
-          visibleText: (text ?? visibleText).trim(),
-          sourceHash: source.hash,
-        };
+        overrides[source.id] = { kind: 'omitted' };
       }
       if (Object.keys(overrides).length > 0) nextDefaults.sceneOverrides = overrides;
       else delete nextDefaults.sceneOverrides;
@@ -246,13 +230,10 @@ export function SceneNarrativeSection({
       }
       queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
       void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
-      setDraftDirty(false);
       setNotice(
         nextMode === 'verbatim'
           ? '이 장면을 원문 그대로 참고하도록 되돌렸어요.'
-          : nextMode === 'omitted'
-            ? '이 장면을 다음 서사 범위에서 제외했어요.'
-            : '이 장면의 공개 대체문을 저장했어요.'
+          : '이 장면을 다음 서사 범위에서 제외했어요.'
       );
     } catch (caught) {
       setError(toUiMessage(caught, '장면 공개 범위를 저장하지 못했어요.'));
@@ -453,7 +434,7 @@ export function SceneNarrativeSection({
             {overrideStale && (
               <NoticeBanner tone="info">
                 {
-                  '장면 원문이 수정돼 안전하게 제외 처리 중이에요. 대체문을 확인해 다시 저장해 주세요.'
+                  '장면 원문이 수정돼 안전하게 제외 처리 중이에요. 원문 사용 또는 범위에서 제외를 선택해 주세요.'
                 }
               </NoticeBanner>
             )}
@@ -463,47 +444,16 @@ export function SceneNarrativeSection({
               label="이 장면의 공개 범위"
               size="compact"
               fullWidth
-              value={mode}
+              value={currentMode}
               disabled={controlsDisabled}
               options={[
                 { value: 'verbatim', label: '원문 사용' },
-                { value: 'restricted', label: '대체문 사용' },
                 { value: 'omitted', label: '범위에서 제외' },
               ]}
-              onChange={(nextMode: SceneOverrideMode) => {
-                setMode(nextMode);
-                if (nextMode === 'verbatim' || nextMode === 'omitted') {
-                  void saveSceneOverride(nextMode);
-                } else {
-                  setDraftDirty(true);
-                }
+              onChange={(nextMode: SelectableSceneOverrideMode) => {
+                void saveSceneOverride(nextMode);
               }}
             />
-            {mode === 'restricted' && (
-              <div className="scene-visibility-restricted">
-                <textarea
-                  rows={3}
-                  aria-label="이 장면의 공개 대체문"
-                  placeholder="다른 시점이나 이후 장면에 전달해도 되는 안전한 요약 문구를 적어 주세요."
-                  value={visibleText}
-                  disabled={controlsDisabled}
-                  onChange={(event) => {
-                    setVisibleText(event.target.value);
-                    setDraftDirty(true);
-                  }}
-                />
-                <div className="scene-visibility-actions">
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={controlsDisabled || !visibleText.trim()}
-                    onClick={() => void saveSceneOverride('restricted', visibleText)}
-                  >
-                    {'대체문 저장'}
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </details>
       )}

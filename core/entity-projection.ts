@@ -6,7 +6,11 @@ import {
   ILLUSTRATION_CHARACTER_GENDERS,
   type IllustrationCharacterGender,
 } from './illustration-profiles.js';
-import type { EpistemicHolderState, NarrativeEntityKind } from './narrative-entities.js';
+import type {
+  EpistemicHolderState,
+  NarrativeEntityKind,
+  VoiceProfile,
+} from './narrative-entities.js';
 import type {
   FactType,
   NarrativeReadScope,
@@ -232,7 +236,20 @@ function emptyTurnFrameTelemetry(): TurnFrameTelemetry {
 }
 
 export const MAX_CANON_ENTITY_INDEX_TOKENS = 16_000;
+export const STATIC_CANON_SHEET_BUDGET_TOKENS = 8_000;
+export const MAX_STATIC_BASELINE_SEEDS_PER_ENTITY = 2;
 const CANON_INDEX_ADAPTIVE_SUMMARY_STEPS = [null, 240, 140, 80, 48] as const;
+
+export type PublicBaselineVoiceSeed = {
+  id: string;
+  title: string;
+  textMd: string;
+};
+
+export type BuildCanonEntityIndexOptions = {
+  publicBaselineSeedsByEntity?: ReadonlyMap<string, readonly PublicBaselineVoiceSeed[]>;
+  voiceMode?: CreativePolicy['context']['voice'];
+};
 export const MAX_CANON_INDEX_ALIASES = 1;
 export const MAX_TURN_FRAME_DISCLOSURES = 32;
 export const MAX_TURN_FRAME_DISCLOSURE_TOKENS = 4_000;
@@ -311,16 +328,48 @@ export function selectCanonIndexAliases(name: string, aliases: readonly string[]
   return candidates.slice(0, MAX_CANON_INDEX_ALIASES);
 }
 
+function formatAvoidanceLine(avoidanceMd: string): string {
+  const avoidance = avoidanceMd.trim();
+  if (!avoidance) return '';
+  return /^피하는\s*표현\s*[:：]/u.test(avoidance)
+    ? avoidance
+    : avoidance.includes('\n')
+      ? `피하는 표현:\n${avoidance}`
+      : `피하는 표현: ${avoidance}`;
+}
+
+function formatPublicBaselineVoiceParts(profile: VoiceProfile | undefined): string[] {
+  if (!profile) return [];
+  const parts: string[] = [];
+  if (profile.baselineMd?.trim()) parts.push(profile.baselineMd.trim());
+  if (profile.addressFormsMd?.trim()) parts.push(profile.addressFormsMd.trim());
+  if (profile.avoidanceMd?.trim()) parts.push(formatAvoidanceLine(profile.avoidanceMd));
+  return parts;
+}
+
+function indentContinuation(text: string, indent: string): string {
+  return text.replace(/\r?\n/gu, `\n${indent}`);
+}
+
 /**
  * Renders a deterministic, cache-stable static `<entity_index>` strictly over post-visibility entities
  * within `MAX_CANON_ENTITY_INDEX_TOKENS`, returning both the markdown and the exact entity IDs included
- * before the cutoff. Overflow entities remain visible in volatile catalog and discoverable via `knowledge.search`.
+ * before the cutoff. For standard-sized works whose complete non-secret sheets (`summaryMd` + `sceneBriefMd` +
+ * public baseline `voiceProfile` + untargeted public baseline `voiceSeeds`) fit within
+ * `STATIC_CANON_SHEET_BUDGET_TOKENS` (`8_000`), places full character/location sheets directly in static
+ * Zone 2 so the frontier writer model sees every character's brief and baseline voice without regex gatekeeping
+ * or per-turn prefix-cache churn. Large casts automatically fall back to adaptive Tier-0 `<entity_index>`.
  */
-export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
+export function buildCanonEntityIndex(
+  visible: VisibleNarrativeContext,
+  options: BuildCanonEntityIndexOptions = {}
+): {
   markdown: string;
   indexedEntityIds: string[];
   indexedSummaryEntityIds: string[];
   fullySummarizedIds: string[];
+  staticSheetEntityIds: string[];
+  staticBaselineSeedIds: string[];
 } {
   if (!visible.entities.length) {
     return {
@@ -328,8 +377,93 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
       indexedEntityIds: [],
       indexedSummaryEntityIds: [],
       fullySummarizedIds: [],
+      staticSheetEntityIds: [],
+      staticBaselineSeedIds: [],
     };
   }
+
+  const voiceEnabled = options.voiceMode !== 'off';
+  const baselineSeedsEnabled =
+    options.voiceMode === undefined || options.voiceMode === 'situational';
+  const hasEnrichableSheetContent = visible.entities.some((entity) => {
+    const brief = entity.sceneBriefMd.trim();
+    if (brief.length > 0 && brief !== entity.summaryMd.trim()) return true;
+    if (voiceEnabled && formatPublicBaselineVoiceParts(entity.voiceProfile).length > 0) return true;
+    if (
+      voiceEnabled &&
+      baselineSeedsEnabled &&
+      (options.publicBaselineSeedsByEntity?.get(entity.id)?.length ?? 0) > 0
+    ) {
+      return true;
+    }
+    return false;
+  });
+
+  if (hasEnrichableSheetContent) {
+    const lines: string[] = ['<entity_index>'];
+    const indexedEntityIds: string[] = [];
+    const withSummaryIds: string[] = [];
+    const staticBaselineSeedIds: string[] = [];
+
+    for (const entity of visible.entities) {
+      const shownAliases = selectCanonIndexAliases(entity.name, entity.aliases);
+      const aliasText = shownAliases.length ? ` (별칭: ${shownAliases.join(', ')})` : '';
+      const kindLabel = ENTITY_KIND_LABELS[entity.kind] ?? entity.kind;
+      const rawFlatSummary = entity.summaryMd.trim().replace(/\s*\r?\n\s*/gu, ' ');
+      lines.push(
+        rawFlatSummary
+          ? `- **${entity.name}**${aliasText} [${kindLabel}]: ${rawFlatSummary}`
+          : `- **${entity.name}**${aliasText} [${kindLabel}]`
+      );
+      indexedEntityIds.push(entity.id);
+      if (rawFlatSummary) withSummaryIds.push(entity.id);
+
+      const brief = entity.sceneBriefMd.trim();
+      if (brief && brief !== entity.summaryMd.trim()) {
+        lines.push(`  - 장면 브리프: ${indentContinuation(brief, '    ')}`);
+      }
+      if (voiceEnabled) {
+        const voiceParts = formatPublicBaselineVoiceParts(entity.voiceProfile);
+        if (voiceParts.length > 0) {
+          const joinedVoice = voiceParts.some((part) => part.includes('\n'))
+            ? voiceParts.join('\n')
+            : voiceParts.join(' / ');
+          lines.push(`  - 기본 말투: ${indentContinuation(joinedVoice, '    ')}`);
+        }
+        if (baselineSeedsEnabled) {
+          const seeds = (options.publicBaselineSeedsByEntity?.get(entity.id) ?? []).slice(
+            0,
+            MAX_STATIC_BASELINE_SEEDS_PER_ENTITY
+          );
+          for (const seed of seeds) {
+            const text = seed.textMd.trim();
+            if (!text) continue;
+            const title = seed.title.trim();
+            lines.push(
+              title
+                ? `  - 말투 예문 (${title}): ${indentContinuation(text, '    ')}`
+                : `  - 말투 예문: ${indentContinuation(text, '    ')}`
+            );
+            staticBaselineSeedIds.push(seed.id);
+          }
+        }
+      }
+    }
+
+    lines.push('</entity_index>');
+    const enrichedMarkdown = lines.join('\n');
+    if (countTextTokens(enrichedMarkdown) <= STATIC_CANON_SHEET_BUDGET_TOKENS) {
+      return {
+        markdown: enrichedMarkdown,
+        indexedEntityIds,
+        indexedSummaryEntityIds: withSummaryIds,
+        fullySummarizedIds: [...withSummaryIds],
+        staticSheetEntityIds: [...indexedEntityIds],
+        staticBaselineSeedIds,
+      };
+    }
+  }
+
   const budgetLimit = MAX_CANON_ENTITY_INDEX_TOKENS - 40;
   const wrapperTokens = countTextTokens('<entity_index>\n</entity_index>');
 
@@ -385,6 +519,8 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
       indexedEntityIds,
       indexedSummaryEntityIds,
       fullySummarizedIds,
+      staticSheetEntityIds: [] as string[],
+      staticBaselineSeedIds: [] as string[],
     };
   };
 
@@ -437,25 +573,21 @@ export function createIndexedEntityCatalogFilter(
 
 function renderVoiceProfileLines(
   voice: SelectedEntityVoice,
-  options: { includeInteriority: boolean }
+  options: { includeInteriority: boolean; includePublicBaseline?: boolean }
 ): string[] {
   const profile = voice.voiceProfile;
   if (!profile) return [];
+  const includePublicBaseline = options.includePublicBaseline !== false;
   const parts: string[] = [];
-  if (profile.baselineMd?.trim()) parts.push(profile.baselineMd.trim());
+  if (includePublicBaseline && profile.baselineMd?.trim()) parts.push(profile.baselineMd.trim());
   if (options.includeInteriority && profile.interiorityMd?.trim()) {
     parts.push(profile.interiorityMd.trim());
   }
-  if (profile.addressFormsMd?.trim()) parts.push(profile.addressFormsMd.trim());
-  if (profile.avoidanceMd?.trim()) {
-    const avoidance = profile.avoidanceMd.trim();
-    parts.push(
-      /^피하는\s*표현\s*[:：]/u.test(avoidance)
-        ? avoidance
-        : avoidance.includes('\n')
-          ? `피하는 표현:\n${avoidance}`
-          : `피하는 표현: ${avoidance}`
-    );
+  if (includePublicBaseline && profile.addressFormsMd?.trim()) {
+    parts.push(profile.addressFormsMd.trim());
+  }
+  if (includePublicBaseline && profile.avoidanceMd?.trim()) {
+    parts.push(formatAvoidanceLine(profile.avoidanceMd));
   }
   if (!parts.length) return [];
   return ['#### 평소의 말투와 경향 (참고)', parts.join('\n\n')];
@@ -475,6 +607,10 @@ export function renderNarrativeTurnFrame(
     fullySummarizedIds?: Iterable<string>;
     /** Backwards-compatible alias for `fullySummarizedIds`. */
     indexedEntityIds?: Iterable<string>;
+    /** Entity IDs whose full sceneBriefMd and public baseline voiceProfile are already cached in Zone 2 `<entity_index>`. */
+    staticSheetEntityIds?: Iterable<string>;
+    /** Untargeted public baseline voice seed IDs already cached in Zone 2 `<entity_index>`. */
+    staticBaselineSeedIds?: Iterable<string>;
     canonDocumentsMd?: string;
     sceneStateMd?: string;
   } = {}
@@ -530,6 +666,8 @@ export function renderNarrativeTurnFrame(
         ? options.indexedEntityIds
         : buildCanonEntityIndex(visible).fullySummarizedIds
   );
+  const staticSheetSet = new Set<string>(options.staticSheetEntityIds ?? []);
+  const staticSeedSet = new Set<string>(options.staticBaselineSeedIds ?? []);
 
   const activeCastIds = new Set(primaryCast.map((member) => member.entityId));
   const secondaryCastIds = new Set(secondaryCast.map((member) => member.entityId));
@@ -600,7 +738,7 @@ export function renderNarrativeTurnFrame(
           ? `- 현재 장소: ${location.name} — ${locSummary}`
           : `- 현재 장소: ${location.name}`
       );
-      if (location.sceneBriefMd.trim()) {
+      if (location.sceneBriefMd.trim() && !staticSheetSet.has(location.id)) {
         headerLines.push(`  - 장소 참고: ${location.sceneBriefMd.trim()}`);
       }
       const locResId = `entity:${contentId}:${location.id}`;
@@ -636,13 +774,16 @@ export function renderNarrativeTurnFrame(
           ? `### ${entity.name} (${CAST_ROLE_LABELS[member.role]})`
           : `### ${entity.name} (참고)`;
       const lines: string[] = [heading];
-      const hasBrief = entity.sceneBriefMd.trim().length > 0;
-      // Sia #6: Avoid repeating exact same summaryMd in Turn Frame when sceneBriefMd already provides
-      // the scene brief (summaryMd is already present in Canon's <entity_index>).
-      if (hasBrief) {
-        lines.push(entity.sceneBriefMd.trim());
-      } else if (entity.summaryMd.trim()) {
-        lines.push(entity.summaryMd.trim());
+      const entitySheetCachedInStaticZone = staticSheetSet.has(entity.id);
+      if (!entitySheetCachedInStaticZone) {
+        const hasBrief = entity.sceneBriefMd.trim().length > 0;
+        // Sia #6: Avoid repeating exact same summaryMd in Turn Frame when sceneBriefMd already provides
+        // the scene brief (summaryMd is already present in Canon's <entity_index>).
+        if (hasBrief) {
+          lines.push(entity.sceneBriefMd.trim());
+        } else if (entity.summaryMd.trim()) {
+          lines.push(entity.summaryMd.trim());
+        }
       }
 
       // Visible pairwise relations involving this character (deduplicating mutual relations once across cast,
@@ -694,7 +835,17 @@ export function renderNarrativeTurnFrame(
 
       const voice = voicesByEntity.get(entity.id);
       const includeInteriority = member.role === 'focal' || isOmniscient;
-      const profileLines = voice ? renderVoiceProfileLines(voice, { includeInteriority }) : [];
+      const profileLines = voice
+        ? renderVoiceProfileLines(voice, {
+            includeInteriority,
+            includePublicBaseline: !entitySheetCachedInStaticZone,
+          })
+        : [];
+      const dynamicSeeds = voice
+        ? staticSeedSet.size > 0
+          ? voice.seeds.filter((seed) => !staticSeedSet.has(seed.id))
+          : voice.seeds
+        : [];
       if (voice) {
         if (profileLines.length > 0) {
           lines.push('', ...profileLines);
@@ -714,9 +865,9 @@ export function renderNarrativeTurnFrame(
             lines.push(`- ${hint.partnerName}에게: ${hint.hintMd.trim()}`);
           }
         }
-        if (voice.seeds.length > 0) {
+        if (dynamicSeeds.length > 0) {
           lines.push('', '#### 말투·문체 참고 예문');
-          for (const seed of voice.seeds) {
+          for (const seed of dynamicSeeds) {
             if (seed.title.trim()) lines.push(`##### ${seed.title.trim()}`);
             lines.push(seed.textMd.trim());
             renderedVoiceSeeds++;
@@ -731,7 +882,10 @@ export function renderNarrativeTurnFrame(
       const hasCanonDetail = entity.canonDetailMd.trim().length > 0;
       const summaryParts: string[] = ['장면 브리프'];
       if (candidateMemberRelations.length > 0) summaryParts.push('관계');
-      if (voice && (voice.seeds.length > 0 || profileLines.length > 0)) {
+      const hasCachedPublicVoice =
+        entitySheetCachedInStaticZone &&
+        formatPublicBaselineVoiceParts(voice?.voiceProfile).length > 0;
+      if (voice && (voice.seeds.length > 0 || profileLines.length > 0 || hasCachedPublicVoice)) {
         summaryParts.push('말투');
       }
       const descLabel = summaryParts.join('·');

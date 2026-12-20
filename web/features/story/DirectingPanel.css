@@ -131,8 +131,8 @@
 }
 
 .directing-notes-editor {
-  flex: 1 1 240px;
-  min-height: 220px;
+  flex: 0 1 auto;
+  min-height: 180px;
   width: 100%;
   resize: vertical;
   line-height: var(--leading-normal);
@@ -140,6 +140,11 @@
   overflow-wrap: anywhere;
   border-color: var(--line);
   background: var(--settings-surface);
+}
+
+.directing-notes-section > .story-panel {
+  padding-top: 12px;
+  border-top: var(--hairline) solid var(--line);
 }
 
 .directing-notes-footer {

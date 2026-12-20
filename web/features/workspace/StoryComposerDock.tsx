@@ -1,19 +1,16 @@
 import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
-import {
-  readOptionalStorage,
-  removeOptionalStorage,
-  writeOptionalStorage,
-} from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
-import { useQuery } from '@tanstack/react-query';
-import { type ComponentProps, useEffect, useMemo, useState } from 'react';
-import { chatSettingsEndpoints } from '#contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type ComponentProps, useMemo, useState } from 'react';
+import { chatSettingsEndpoints, narrativeEndpoints } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
-import { isNativeWorkContent } from '../../../core/product.js';
+import type { ChatTurnFrameState, TurnDirection } from '../../../core/narrative-ledger.js';
+import { hasNonEmptyTurnDirection } from '../../../core/narrative-ledger-validation.js';
 import { matchingPromptCombination } from '../../../core/prompt-combinations.js';
 import { ActivityStatus } from './ActivityStatus.js';
-import { callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
 import { ChatComposer, ComposerInput, sendKeyLabel } from '../story/ChatComposer.js';
 import {
   type ComposerDraft,
@@ -21,7 +18,6 @@ import {
   useComposerDraftText,
 } from '../story/composer-draft.js';
 import { ComposerMore, LoreResetChip } from '../story/ComposerMore.js';
-import { TurnFrameBar, useTurnFrameSurface } from '../story/TurnFrameBar.js';
 import { refValue } from '../library/content-ref.js';
 import { ContentPicker } from '../library/ContentPicker.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
@@ -31,11 +27,11 @@ import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../story/NextRequestStatus.js';
 import { DraftRequestImages } from '../story/RequestImages.js';
 import {
-  CastIcon,
   CloseIcon,
   DisplayIcon,
   DownIcon,
   EditIcon,
+  HistoryIcon,
   IllustrationIcon,
   ImageAddIcon,
   LoreIcon,
@@ -83,28 +79,86 @@ export function StoryComposerDock() {
   const { optionsOpen } = useWorkspaceNavState();
   const actions = useWorkspaceActions();
 
+  const queryClient = useQueryClient();
   const draftEmpty = useComposerDraftEmpty(s.composerDraft);
   const compactComposer =
     focus && !s.active && !s.hasPendingRequest && !s.submitting.includes(s.viewKey);
-  const isNativeWork = Boolean(s.bot && isNativeWorkContent(s.bot));
-  const [manualTurnFrameOpen, setManualTurnFrameOpen] = useState(() =>
-    Boolean(
-      s.selected && readOptionalStorage('session', storageKeys.turnFrameBarOpen(s.selected)) === '1'
-    )
-  );
-  useEffect(() => {
-    setManualTurnFrameOpen(
-      Boolean(
-        s.selected &&
-          readOptionalStorage('session', storageKeys.turnFrameBarOpen(s.selected)) === '1'
-      )
-    );
-  }, [s.selected]);
-  const { hasAutoSurface: hasAutoTurnFrame } = useTurnFrameSurface(
-    s.selected,
-    s.detail?.chat.botId ?? '',
-    isNativeWork
-  );
+  const [clearingFlashback, setClearingFlashback] = useState(false);
+  const frameQuery = useQuery<ChatTurnFrameState>({
+    queryKey: queryKeys.narrativeFrame(s.selected),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        narrativeEndpoints.readTurnFrame,
+        { chatId: s.selected },
+        signal
+      ) as Promise<ChatTurnFrameState>,
+    enabled: Boolean(s.selected && s.detail),
+  });
+  const activeTimeAnchor =
+    frameQuery.data?.directionActiveForHead && frameQuery.data.direction?.timeAnchor
+      ? frameQuery.data.direction.timeAnchor
+      : null;
+  const flashbackLabel = useMemo(() => {
+    if (!activeTimeAnchor) return null;
+    if (activeTimeAnchor.sourceId === null) {
+      return '회상 시점 적용 중: 이야기 시작 전 초기 설정 기준';
+    }
+    const nav = s.detail?.reader.navigation ?? [];
+    const idx = nav.findIndex((item) => item.id === activeTimeAnchor.sourceId);
+    return idx >= 0
+      ? `회상 시점 적용 중: ${idx + 1}장 직후 기준`
+      : '회상 시점 적용 중: 선택한 과거 장면 기준';
+  }, [activeTimeAnchor, s.detail?.reader.navigation]);
+
+  async function clearFlashbackAnchor() {
+    if (!s.detail || clearingFlashback) return;
+    const chatId = s.detail.chat.id;
+    setClearingFlashback(true);
+    const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState> => {
+      const currentDir: TurnDirection =
+        latest.directionActiveForHead && latest.direction ? { ...latest.direction } : {};
+      delete currentDir.timeAnchor;
+      const nextDirection = hasNonEmptyTurnDirection(currentDir) ? currentDir : null;
+      return (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
+        chatId,
+        direction: nextDirection,
+        expectedFrameRevision: latest.revision,
+        ...(latest.chatHeadRevision !== undefined
+          ? { expectedHeadRevision: latest.chatHeadRevision }
+          : {}),
+      })) as ChatTurnFrameState;
+    };
+    try {
+      let latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
+        chatId,
+      })) as ChatTurnFrameState;
+      let updated: ChatTurnFrameState;
+      try {
+        updated = await submitOnce(latest);
+      } catch (caught) {
+        if (
+          caught instanceof ApiError &&
+          caught.status === 409 &&
+          caught.code === 'REVISION_CONFLICT'
+        ) {
+          latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
+            chatId,
+          })) as ChatTurnFrameState;
+          updated = await submitOnce(latest);
+        } else {
+          throw caught;
+        }
+      }
+      queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) });
+    } catch (caught) {
+      s.setError(toUiMessage(caught, '회상 시점을 해제하지 못했어요.'));
+    } finally {
+      setClearingFlashback(false);
+    }
+  }
+
   const pinned = s.detail?.profile?.pinned;
   const optionsQuery = useQuery<ChatOptionState>({
     queryKey: queryKeys.chatOptions(s.selected),
@@ -306,18 +360,29 @@ export function StoryComposerDock() {
           {draftEmpty && !s.draftImages.length ? '이어 쓰기' : '초안 이어 쓰기'}
         </button>
       )}
-      {!sourceEditing && !compactComposer && !focus && s.detail && (
-        <TurnFrameBar
-          key={s.detail.chat.id}
-          chatId={s.detail.chat.id}
-          botId={s.detail.chat.botId}
-          isNativeWork={isNativeWork}
-          hasWorkControls={Boolean(s.detail.profile?.workSession?.fields.length)}
-          onOpenWorkControls={() => actions.showSidePanel('directing', 'work')}
-          scenes={s.detail.reader.navigation}
-          disabled={s.hasPendingRequest || s.submitting.includes(s.viewKey) || !!s.active}
-          manualOpen={manualTurnFrameOpen}
-        />
+      {!sourceEditing && !compactComposer && !focus && s.detail && flashbackLabel && (
+        <p
+          className="composer-status fork-notice"
+          role="status"
+          data-testid="composer-flashback-banner"
+        >
+          <HistoryIcon size={14} aria-hidden="true" />
+          <span>{flashbackLabel}</span>
+          <button
+            type="button"
+            className="link-button"
+            data-testid="composer-clear-flashback"
+            disabled={
+              clearingFlashback ||
+              s.hasPendingRequest ||
+              s.submitting.includes(s.viewKey) ||
+              !!s.active
+            }
+            onClick={() => void clearFlashbackAnchor()}
+          >
+            {'현재 시점으로 해제'}
+          </button>
+        </p>
       )}
       <ChatComposer
         hidden={sourceEditing || compactComposer}
@@ -559,24 +624,6 @@ export function StoryComposerDock() {
                 <LoreIcon size={18} aria-hidden="true" />
                 {'마지막 장면의 로어'}
               </button>
-              {!hasAutoTurnFrame && s.detail && (
-                <button
-                  type="button"
-                  className="secondary"
-                  data-closes-composer-menu
-                  data-testid="composer-toggle-turn-frame"
-                  onClick={() => {
-                    const next = !manualTurnFrameOpen;
-                    setManualTurnFrameOpen(next);
-                    const key = storageKeys.turnFrameBarOpen(s.detail!.chat.id);
-                    if (next) writeOptionalStorage('session', key, '1');
-                    else removeOptionalStorage('session', key);
-                  }}
-                >
-                  <CastIcon size={18} aria-hidden="true" />
-                  {manualTurnFrameOpen ? '장면 연출 바 숨기기' : '장면 연출 바 표시'}
-                </button>
-              )}
             </div>
             {!s.inputTranslation.busy && (
               <InputTranslationControls

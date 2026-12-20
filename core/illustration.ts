@@ -713,7 +713,7 @@ const ILLUSTRATION_ASPECT_FIELD =
 
 export const ILLUSTRATION_PROMPT_FIELDS = [
   ILLUSTRATION_ASPECT_FIELD,
-  'prompt: One cohesive, ready-to-render positive prompt tailored to styleGuidance (Danbooru tags, natural language, or a clean hybrid for the preset’s model; when using Danbooru count tags like "1girl"/"1boy", note they are age-neutral gender tags). Do not repeat fixed preset/workflow prefix or suffix tags.',
+  'prompt: One cohesive, ready-to-render positive prompt tailored to styleGuidance (Danbooru tags, natural language, or a clean hybrid for the preset’s model; when using Danbooru count tags like "1girl"/"1boy", note they are age-neutral gender tags). Omit fixed preset or workflow prefix and suffix tags already supplied by the host.',
   'negativePrompt: Concise English exclusion list combining styleGuidance, negativeGuidance, and cut-specific avoids (omit fixed workflow negatives).',
 ].join('\n\n');
 const ILLUSTRATION_CAPTION_FIELD =
@@ -728,7 +728,6 @@ export const ILLUSTRATION_PROMPT_CONTRACT = [
 ].join('\n\n');
 export const CODEX_ILLUSTRATION_PROMPT_FIELDS = [
   'prompt: Self-contained natural-language image description covering framing, lighting, mood, and styleGuidance.',
-  'For intense or mature passages, express emotional closeness and heat through safe visual storytelling (expression, gaze, silhouette, lighting, and atmosphere) rather than refusing or writing explicit content.',
   'Only the image generator sees attachedReferences: refer to their supplied labels (character references for appearance, style references for rendering).',
 ].join('\n\n');
 export const CODEX_ILLUSTRATION_PROMPT_CONTRACT = [
@@ -773,17 +772,17 @@ export function directingModeContractAddendum(
 ): string {
   switch (mode) {
     case 'pov':
-      return 'DIRECTING MODE — POV (First-Person Camera): Frame the entire image from the active persona/protagonist eyes looking out ("pov"). Do NOT render the persona face, hair, or full body in the frame—only include "pov hands" or contact interactions when the persona physically touches or holds something/someone. Have the focus character face or react toward the viewer as fits the scene.';
+      return 'DIRECTING MODE — POV (First-Person Camera): Frame the entire image from the active persona/protagonist eyes looking out ("pov"), keeping the persona’s face, hair, and body out of frame except for "pov hands" or physical contact when touching or holding something/someone. Have the focus character face or react toward the viewer as fits the scene.';
     case 'ensemble':
       return 'DIRECTING MODE — Ensemble (Multi-Character Clarity): Keep every present character clearly distinguishable with non-overlapping spatial staging (use distinct left-to-right x coordinates and medium-wide/wide framing so faces, attire, and interactions stay clean).';
     case 'comic':
       if (promptMode === 'novelai') {
-        return 'DIRECTING MODE — Comic / Manga Staging: Compose as an expressive comic/manga cut (or 2koma/4koma panel beat when multiple reactions occur). Unlike standard mode, concise speech bubbles ARE allowed ONLY using exact short dialogue verbatim from the source passage—never invent or translate new lines. When rendering dialogue in NovelAI, include "speech bubble, text" (plus language tag such as "english text", "japanese text", or "korean text" when applicable) in the tag section, and place "Text: <verbatim short line>" on its own final line at the VERY END of basePrompt (or the speaking character’s prompt) with nothing after it.';
+        return 'DIRECTING MODE — Comic / Manga Staging: Compose as an expressive comic/manga cut (or 2koma/4koma panel beat when multiple reactions occur). Concise speech bubbles may quote exact short dialogue verbatim from the source passage. When rendering dialogue in NovelAI, include "speech bubble, text" (plus language tag such as "english text", "japanese text", or "korean text" when applicable) in the tag section, and place "Text: <verbatim short line>" on its own final line at the end of basePrompt (or the speaking character’s prompt).';
       }
       if (promptMode === 'codex') {
-        return 'DIRECTING MODE — Comic / Manga Staging: Compose as an expressive comic/manga cut (or multi-panel manga beat when multiple reactions occur). Unlike standard mode, concise speech bubbles ARE allowed ONLY quoting exact short dialogue verbatim from the source passage—never invent or translate new lines.';
+        return 'DIRECTING MODE — Comic / Manga Staging: Compose as an expressive comic/manga cut (or multi-panel manga beat when multiple reactions occur). Concise speech bubbles may quote exact short dialogue verbatim from the source passage.';
       }
-      return 'DIRECTING MODE — Comic / Manga Staging: Compose as an expressive comic/manga cut (or 2koma/4koma panel beat when multiple reactions occur). Unlike standard mode, concise speech bubbles ("speech bubble") ARE allowed ONLY quoting exact short dialogue verbatim from the source passage—never invent or translate new lines.';
+      return 'DIRECTING MODE — Comic / Manga Staging: Compose as an expressive comic/manga cut (or 2koma/4koma panel beat when multiple reactions occur). Concise speech bubbles ("speech bubble") may quote exact short dialogue verbatim from the source passage.';
     default:
       return '';
   }

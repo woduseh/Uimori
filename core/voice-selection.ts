@@ -38,15 +38,15 @@ function hasVoiceProfileContent(profile: VoiceProfile): boolean {
   );
 }
 
-function allowedChannelsForRole(
+export function isChannelAllowedForRole(
+  channel: VoiceSeedChannel,
   role: 'focal' | 'present' | 'remote',
   policy: CreativePolicy
-): readonly VoiceSeedChannel[] {
-  if (role === 'focal') return ['dialogue', 'interior', 'narration', 'letter'];
-  if (role === 'present') {
-    return policy.perspective.distance === 'omniscient' ? ['dialogue', 'interior'] : ['dialogue'];
+): boolean {
+  if (channel === 'interior') {
+    return role === 'focal' || policy.perspective.distance === 'omniscient';
   }
-  return ['letter', 'dialogue'];
+  return true;
 }
 
 function seedTokenCost(seed: VisibleVoiceSeed): number {
@@ -141,7 +141,6 @@ export function selectVoicesForCast(
       continue;
     }
 
-    const allowedChannels = new Set(allowedChannelsForRole(member.role, policy));
     const letterBoost =
       policy.form === 'epistolary' || (member.role === 'remote' && member.confidence === 'high')
         ? 15
@@ -158,7 +157,7 @@ export function selectVoicesForCast(
     const scored: ScoredSeed[] = [];
     for (const seed of visible.voiceSeeds) {
       if (seed.entityId !== entity.id) continue;
-      if (!allowedChannels.has(seed.channel)) continue;
+      if (!isChannelAllowedForRole(seed.channel, member.role, policy)) continue;
 
       // Never auto-dump seeds addressed exclusively to absent third parties.
       const hasPartners = seed.partnerIds.length > 0;

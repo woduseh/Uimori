@@ -222,8 +222,8 @@ test('NARRUI01 streamlined native work creator builds a zero-entity native-work-
     botId: created.id,
   });
   await page.goto(`/?chat=${chat.id}`);
-  await expect(page.getByTestId('turn-frame-bar')).toBeVisible();
-  await expect(page.locator('body')).not.toContainText('비밀 공개 없음');
+  await expect(page.getByTestId('turn-frame-bar')).toHaveCount(0);
+  await expect(page.getByTestId('composer-flashback-banner')).toHaveCount(0);
 });
 
 test('NARRUI02 entity graph CRUD syncs revisions without 409 conflicts and preserves unsaved prose drafts', async ({
@@ -359,12 +359,15 @@ test('NARRUI02 entity graph CRUD syncs revisions without 409 conflicts and prese
   }
 });
 
-test('NARRUI03 turn frame bar, semantic request preview, one-shot reveal consumption, and scene visibility override', async ({
+test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consumption, and scene visibility override', async ({
   page,
   request,
 }) => {
   const title = `연출과 미리보기 ${Date.now()}`;
-  const { content } = await seedNativeWork(request, title, { withEntitiesAndSecret: true });
+  const { content, entities, epistemic } = await seedNativeWork(request, title, {
+    withEntitiesAndSecret: true,
+  });
+  const [seoha, yujin] = entities;
   const chat = await apiJson<Chat>(request, 'POST', '/api/chats', {
     title: `${title} 채팅`,
     botId: content.id,
@@ -372,35 +375,20 @@ test('NARRUI03 turn frame bar, semantic request preview, one-shot reveal consump
 
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   await page.goto(`/?chat=${chat.id}`);
+  await expect(page.getByTestId('turn-frame-bar')).toHaveCount(0);
+  await expect(page.getByTestId('composer-flashback-banner')).toHaveCount(0);
 
-  const bar = page.getByTestId('turn-frame-bar');
-  await expect(bar).toBeVisible();
-  await expect(bar).not.toContainText('비밀 공개 없음');
-
-  await bar.getByTestId('turn-frame-cast-trigger').click();
-  const castPopover = page.getByTestId('turn-frame-popover-cast');
-  await expect(castPopover).toBeVisible();
-  const seohaRow = castPopover.locator('.turn-frame-cast-row', { hasText: '서하' });
-  await seohaRow.getByRole('button', { name: '포함', exact: true }).click();
-  // Mood tags stay in local draft while typing and commit cleanly on Enter without breaking focus
-  const moodInput = castPopover.getByRole('textbox', { name: '분위기 태그 (선택)', exact: true });
-  await moodInput.fill('긴장, 비 오는 밤');
-  await moodInput.press('Enter');
-  await expect(moodInput).toHaveValue('긴장, 비 오는 밤');
-  await page.keyboard.press('Escape');
-
-  await bar.getByTestId('turn-frame-pov-trigger').click();
-  const povPopover = page.getByTestId('turn-frame-popover-pov');
-  await expect(povPopover).toBeVisible();
-  await povPopover.getByRole('combobox', { name: '시점 인칭', exact: true }).selectOption('third');
-  await povPopover
-    .getByRole('combobox', { name: '시점 거리', exact: true })
-    .selectOption('limited');
-  await povPopover
-    .getByRole('combobox', { name: '초점 인물', exact: true })
-    .selectOption({ label: '유진' });
-  await page.keyboard.press('Escape');
-  await expect(bar.getByTestId('turn-frame-pov-trigger')).toContainText('3인칭 제한, 유진');
+  await apiJson(request, 'PUT', `/api/chats/${chat.id}/narrative-frame`, {
+    direction: {
+      includeIds: [seoha!.id],
+      situationTags: ['긴장', '비 오는 밤'],
+      perspective: {
+        person: 'third',
+        distance: 'limited',
+        focalEntityId: yujin!.id,
+      },
+    },
+  });
 
   // Wire a synthetic Anthropic preset on THIS chat's profile so previewPrompt computes full Semantic IR zones + cache anchors without touching global workspace
   const previewConn = await apiJson<{ id: string }>(request, 'POST', '/api/connections', {
@@ -446,7 +434,6 @@ test('NARRUI03 turn frame bar, semantic request preview, one-shot reveal consump
   try {
     await setChatMainRoute(previewModel.id);
     await page.reload();
-    await expect(bar).toBeVisible();
 
     await page.getByLabel('다음 장면 요청').fill('유진이 젖은 우산을 접고 서점 문을 연다.');
     await page.getByLabel('입력창 더보기', { exact: true }).click();
@@ -464,14 +451,20 @@ test('NARRUI03 turn frame bar, semantic request preview, one-shot reveal consump
     await page.keyboard.press('Escape');
     await expect(previewDialog).toBeHidden();
 
-    await bar.getByTestId('turn-frame-reveal-trigger').click();
-    const revealPopover = page.getByTestId('turn-frame-popover-reveal');
-    await expect(revealPopover).toBeVisible();
-    await revealPopover.getByRole('switch').first().click();
-    await page.keyboard.press('Escape');
-    await expect(bar.getByTestId('turn-frame-reveal-trigger')).toContainText(
-      '이번 장면 공개 허용 1건'
-    );
+    await apiJson(request, 'PUT', `/api/chats/${chat.id}/narrative-frame`, {
+      direction: {
+        includeIds: [seoha!.id],
+        situationTags: ['긴장', '비 오는 밤'],
+        perspective: {
+          person: 'third',
+          distance: 'limited',
+          focalEntityId: yujin!.id,
+        },
+        revealAuthorizations: [{ secretId: epistemic!.id, scope: 'next-generation' }],
+      },
+    });
+    await page.reload();
+    await page.getByLabel('다음 장면 요청').fill('유진이 젖은 우산을 접고 서점 문을 연다.');
 
     await page.getByLabel('입력창 더보기', { exact: true }).click();
     await page.getByRole('button', { name: '다음 요청 미리보기', exact: true }).click();
@@ -479,18 +472,18 @@ test('NARRUI03 turn frame bar, semantic request preview, one-shot reveal consump
       '이번 장면 공개 허용 1건'
     );
     await page.keyboard.press('Escape');
-    await expect(bar.getByTestId('turn-frame-reveal-trigger')).toContainText(
-      '이번 장면 공개 허용 1건'
-    );
   } finally {
     await setChatMainRoute(null);
   }
   await page.reload();
-  await expect(bar).toBeVisible();
 
   await sendPromptAndWait(page, request, '유진이 젖은 우산을 접고 서점 문을 연다.');
-  await expect(bar.getByTestId('turn-frame-reveal-trigger')).toContainText('공개 설정');
-  await expect(bar).not.toContainText('비밀 공개 없음');
+  const afterSendFrame = await apiJson<{ directionActiveForHead: boolean }>(
+    request,
+    'GET',
+    `/api/chats/${chat.id}/narrative-frame`
+  );
+  expect(afterSendFrame.directionActiveForHead).toBe(false);
 
   const openSceneInspector = async () => {
     const src = page.getByTestId('source').first();
@@ -512,18 +505,41 @@ test('NARRUI03 turn frame bar, semantic request preview, one-shot reveal consump
 
   const visibilityControl = sceneNarrative.getByTestId('scene-visibility-control');
   await visibilityControl.locator('> summary').click();
-  await visibilityControl.getByRole('radio', { name: '대체문 사용', exact: true }).click();
-  await visibilityControl
-    .getByLabel('이 장면의 공개 대체문', { exact: true })
-    .fill('서하가 차분히 우산을 건넸다.');
-  await visibilityControl.getByRole('button', { name: '대체문 저장', exact: true }).click();
-  await expect(visibilityControl).toContainText('대체문 사용');
+  await expect(visibilityControl.getByLabel('이 장면의 공개 대체문', { exact: true })).toHaveCount(
+    0
+  );
+  await expect(
+    visibilityControl.getByRole('radio', { name: '대체문 사용', exact: true })
+  ).toHaveCount(0);
+  await visibilityControl.getByRole('radio', { name: '범위에서 제외', exact: true }).click();
+  await expect(visibilityControl).toContainText('범위에서 제외');
 
   await page.reload();
   const reloadedInspector = await openSceneInspector();
   await expect(reloadedInspector.getByTestId('scene-visibility-control')).toContainText(
-    '대체문 사용'
+    '범위에서 제외'
   );
+
+  // Backwards-compatible read-only badge for legacy/API-seeded restricted overrides + clean reset to verbatim
+  const detailAfterScene = await apiJson<ChatDetail>(request, 'GET', `/api/chats/${chat.id}`);
+  const firstScene = detailAfterScene.sources[0]!;
+  await apiJson(request, 'PUT', `/api/chats/${chat.id}/narrative-frame`, {
+    defaults: {
+      sceneOverrides: {
+        [firstScene.id]: {
+          kind: 'restricted',
+          visibleText: '서하가 차분히 우산을 건넸다.',
+          sourceHash: firstScene.hash,
+        },
+      },
+    },
+  });
+  await page.reload();
+  const restrictedInspector = await openSceneInspector();
+  const restrictedControl = restrictedInspector.getByTestId('scene-visibility-control');
+  await expect(restrictedControl).toContainText('대체문 사용');
+  await restrictedControl.getByRole('radio', { name: '원문 사용', exact: true }).click();
+  await expect(restrictedControl).not.toContainText('대체문 사용');
 });
 
 test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and branch isolation', async ({
@@ -546,6 +562,13 @@ test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and b
   await expect(directing).toBeVisible();
   await expect(directing.getByRole('tab', { name: /^현황판/ })).toBeVisible();
   await expect(directing.getByRole('tab', { name: '작가 노트', exact: true })).toBeVisible();
+  await directing.getByRole('tab', { name: '작가 노트', exact: true }).click();
+  await expect(
+    directing.getByRole('textbox', { name: '채팅 작가 노트', exact: true })
+  ).toBeVisible();
+  await expect(
+    directing.getByRole('region', { name: '이야기 기억과 컨텍스트', exact: true })
+  ).toBeVisible();
 
   await directing.getByRole('tab', { name: /^서사 상태/ }).click();
   const stateTab = directing.getByTestId('narrative-state-tab');
@@ -685,8 +708,8 @@ test('NARRUI05 legacy Risu bot stays uncluttered with entity graph tucked under 
 
   await expect(page.getByTestId('turn-frame-bar')).toHaveCount(0);
   await page.getByLabel('입력창 더보기', { exact: true }).click();
-  await page.getByRole('button', { name: '장면 연출 바 표시', exact: true }).click();
-  await expect(page.getByTestId('turn-frame-bar')).toBeVisible();
+  await expect(page.getByTestId('composer-toggle-turn-frame')).toHaveCount(0);
+  await page.keyboard.press('Escape');
 });
 
 test('NARRUI06 canonical native creative and translation preset Studio editors and built-in Phēmē/Hermēneía templates', async ({
@@ -829,8 +852,7 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
   });
 
   await page.reload();
-  const bar = page.getByTestId('turn-frame-bar');
-  await expect(bar).toBeVisible();
+  await expect(page.getByTestId('composer-flashback-banner')).toHaveCount(0);
 
   // 1. Anchor flashback from Scene 1's Inspector
   const scene1Card = page.getByTestId('source').first();
@@ -843,19 +865,16 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
   await expect(scene1Inspector.getByTestId('scene-flashback-anchor-button')).toBeVisible();
   await scene1Inspector.getByTestId('scene-flashback-anchor-button').click();
 
-  await expect(bar.getByTestId('turn-frame-time-trigger')).toContainText('회상: 1장 직후');
-  await expect(bar.getByTestId('turn-frame-flashback-note')).toBeVisible();
+  const flashbackBanner = page.getByTestId('composer-flashback-banner');
+  await expect(flashbackBanner).toBeVisible();
+  await expect(flashbackBanner).toContainText('회상 시점 적용 중: 1장 직후 기준');
 
-  // Toggle via TurnFrameBar popover back to present and back to Scene 1
-  await bar.getByTestId('turn-frame-time-trigger').click();
-  const timePopover = page.getByTestId('turn-frame-popover-time');
-  await expect(timePopover).toBeVisible();
-  await timePopover.getByTestId('turn-frame-time-present').click();
-  await expect(bar.getByTestId('turn-frame-time-trigger')).toContainText('현재 시점');
+  // Toggle via slim composer banner back to present and re-arm on Scene 1
+  await flashbackBanner.getByTestId('composer-clear-flashback').click();
+  await expect(flashbackBanner).toHaveCount(0);
 
-  await bar.getByTestId('turn-frame-time-trigger').click();
-  await page.getByTestId(`turn-frame-time-scene-${scene1.id}`).click();
-  await expect(bar.getByTestId('turn-frame-time-trigger')).toContainText('회상: 1장 직후');
+  await scene1Inspector.getByTestId('scene-flashback-anchor-button').click();
+  await expect(flashbackBanner).toContainText('회상 시점 적용 중: 1장 직후 기준');
 
   // 2. "인물의 눈으로 보기" in DirectingPanel (follows active flashback anchor!)
   await page.getByTestId('directing-panel-button').click();
