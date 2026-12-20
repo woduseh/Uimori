@@ -321,6 +321,7 @@ const AUTO_VIVIFY_ARRAY_PATHS: ReadonlyArray<readonly string[]> = [
   ['work', 'fonts'],
   ['work', 'audio', 'tracks'],
   ['work', 'scripts', 'modules'],
+  ['work', 'modules'],
   ['persona', 'documents'],
   ['persona', 'images'],
   ['persona', 'appearanceProfiles'],
@@ -366,7 +367,8 @@ export function ensureKeyedContainerOnModel(
           sub === 'openings' ||
           sub === 'images' ||
           sub === 'views' ||
-          sub === 'fonts') &&
+          sub === 'fonts' ||
+          sub === 'modules') &&
         work[sub] === undefined
       ) {
         work[sub] = [];

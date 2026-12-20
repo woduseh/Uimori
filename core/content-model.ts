@@ -151,7 +151,7 @@ export function contentPortraitImageId(content: ContentImageSource): string | un
 }
 
 export function contentModuleRefs(content: LibraryContent): PackageModuleRef[] {
-  if (isNativeWorkContent(content)) return [];
+  if (isNativeWorkContent(content)) return content.work?.modules ?? [];
   if (isNativePersonaContent(content)) return content.persona?.modules ?? [];
   if (isNativeModuleContent(content)) return content.module?.modules ?? [];
   return content.package?.modules ?? [];

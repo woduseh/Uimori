@@ -14,6 +14,7 @@ import { CloseIcon, EditIcon, FolderIcon, UploadIcon } from '../../ui/ui-icons.j
 import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { StudioPanel } from './EditorStudio.js';
+import { LinkedModulesEditor } from './LinkedModulesEditor.js';
 import { NativeWorkAssetsPanel } from './NativeWorkAssetsPanel.js';
 import { NativeWorkControlsEditor } from './NativeWorkControlsEditor.js';
 import { NativeWorkDocumentsPanel } from './NativeWorkDocumentsPanel.js';
@@ -215,6 +216,9 @@ export function NativeWorkFields({
     if (translationTermsCount > 0) parts.push(`표기 ${formatNumber(translationTermsCount)}개`);
     return parts.length > 0 ? parts.join(' / ') : '미설정';
   }, [hasTranslationInstructions, translationTermsCount]);
+  const linkedModulesCount = work.modules?.length ?? 0;
+  const linkedModulesSummary =
+    linkedModulesCount > 0 ? `${formatNumber(linkedModulesCount)}개` : '미설정';
 
   const updateWork = (updater: (current: NativeWork) => NativeWork) => {
     onChange((current) => ({ ...current, work: updater(current.work) }));
@@ -443,6 +447,32 @@ export function NativeWorkFields({
                   </div>
                 </details>
               )}
+
+              <details
+                className="native-advanced studio-disclosure"
+                data-testid="native-work-modules-disclosure"
+              >
+                <summary>
+                  <span>{'연결 모듈'}</span>
+                  <span className="studio-summary-meta">{linkedModulesSummary}</span>
+                </summary>
+                <div className="entity-disclosure-body">
+                  <LinkedModulesEditor
+                    compact
+                    selfId={saved?.id}
+                    modules={work.modules ?? []}
+                    disabled={disabled}
+                    onChange={(nextModules) =>
+                      updateWork((current) => {
+                        const next: NativeWork = { ...current };
+                        if (nextModules.length > 0) next.modules = nextModules;
+                        else delete next.modules;
+                        return next;
+                      })
+                    }
+                  />
+                </div>
+              </details>
 
               <details
                 className="native-advanced studio-disclosure"

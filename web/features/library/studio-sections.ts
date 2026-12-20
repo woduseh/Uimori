@@ -146,9 +146,12 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
     labelKey: '기본 정보',
     kinds: CONTENT_KINDS,
     defaultFor: CONTENT_KINDS,
-    hasData: (content) => filled(authoredSource(content).description) || !!content.portraitImageId,
+    hasData: (content) =>
+      filled(authoredSource(content).description) ||
+      !!content.portraitImageId ||
+      Boolean(content.modules?.length),
     owns: (path) =>
-      /^\/package\/portraitImageId$|^\/package\/nativeRisu\/(card|module)\/(name|description)$/u.test(
+      /^\/package\/(portraitImageId|modules)(\/|$)|^\/package\/nativeRisu\/(card|module)\/(name|description)$/u.test(
         path
       ) || isAuthoringPath(path),
     layout: 'canvas',
@@ -312,10 +315,11 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
       filled(work.premiseMd) ||
       filled(work.worldMd) ||
       !!work.portraitImageId ||
+      Boolean(work.modules?.length) ||
       filled(work.translationInstructionsMd) ||
       Boolean(work.extraTranslationTerms?.length),
     owns: (path) =>
-      /^\/(title|description)$|^\/work\/(premiseMd|worldMd|defaultPolicy|policyInheritance|portraitImageId|defaultCastIds|protagonistIds|defaultLocationId|translationInstructionsMd|extraTranslationTerms)(\/|$)/u.test(
+      /^\/(title|description)$|^\/work\/(premiseMd|worldMd|defaultPolicy|policyInheritance|portraitImageId|modules|defaultCastIds|protagonistIds|defaultLocationId|translationInstructionsMd|extraTranslationTerms)(\/|$)/u.test(
         path
       ),
     layout: 'canvas',
@@ -426,7 +430,10 @@ export const nativePersonaSectionRegistry: readonly StudioSectionDefinition<
     labelKey: '기본 정보',
     kinds: ['persona'],
     defaultFor: ['persona'],
-    hasData: (persona) => filled(persona.profileMd) || Boolean(persona.portraitImageId),
+    hasData: (persona) =>
+      filled(persona.profileMd) ||
+      Boolean(persona.portraitImageId) ||
+      Boolean(persona.modules?.length),
     owns: matches(/^\/(title|description)$|^\/persona\/(profileMd|portraitImageId|modules)(\/|$)/u),
     layout: 'canvas',
   },

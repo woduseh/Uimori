@@ -46,9 +46,11 @@ export function currentChatTranslationGuide(
     const nonBotRoots = rawAttachments.filter(
       (item) => !(item.role === 'bot' && item.id === bot.id)
     );
-    const resolved = nonBotRoots.length
-      ? resolvePackageModules(store.product, nonBotRoots, { latest: true })
-      : { attachments: [], packages: [] };
+    const resolved = resolvePackageModules(
+      store.product,
+      [{ id: bot.id, revision: bot.revision, role: 'bot' as const }, ...nonBotRoots],
+      { latest: true }
+    );
     const entries: TranslationGuideEntry[] = [];
     const explicitWorkGuide = validateTranslationGuide({
       instructions: bot.work.translationInstructionsMd ?? '',
@@ -68,6 +70,7 @@ export function currentChatTranslationGuide(
       });
     }
     for (const attachment of resolved.attachments) {
+      if (attachment.role === 'bot' && attachment.id === bot.id) continue;
       const attachedContent = store.product.stored('content', attachment.id, attachment.revision);
       const guide = readExplicitGuideForContent(attachedContent);
       entries.push({

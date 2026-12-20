@@ -43,6 +43,7 @@ import { NativeRisuLoreEditor } from './NativeRisuLoreEditor.js';
 import { NativeRisuAssetsEditor } from './NativeRisuAssetsEditor.js';
 import { NativeRisuRegexEditor } from './NativeRisuRegexEditor.js';
 import { StudioPanel } from './EditorStudio.js';
+import { LinkedModulesEditor } from './LinkedModulesEditor.js';
 import { NativeRisuTriggerEditor } from './NativeRisuTriggerEditor.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { CodeField } from '../../ui/CodeField.js';
@@ -527,6 +528,16 @@ export function RisuNativeFields({
                   </label>
                 </section>
               )}
+              <LinkedModulesEditor
+                selfId={saved?.id ?? value.id}
+                modules={value.modules ?? []}
+                onChange={(nextModules) => {
+                  const next = { ...value };
+                  if (nextModules.length > 0) next.modules = nextModules;
+                  else delete next.modules;
+                  onChange(next);
+                }}
+              />
             </div>
           </div>
         </StudioPanel>

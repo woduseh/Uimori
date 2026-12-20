@@ -45,6 +45,7 @@ export function recordContentProfileEvents(db: DatabaseSync, kind: string, id: s
           JOIN json_each(
             COALESCE(
               json_extract(v.body,'$.package.modules'),
+              json_extract(v.body,'$.work.modules'),
               json_extract(v.body,'$.persona.modules'),
               json_extract(v.body,'$.module.modules'),
               '[]'

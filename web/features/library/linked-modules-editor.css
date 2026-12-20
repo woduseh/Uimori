@@ -1,0 +1,53 @@
+.linked-modules-editor {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.native-authoring.linked-modules-editor {
+  margin-top: 12px;
+  padding-top: 20px;
+}
+
+.linked-modules-help {
+  margin: 0;
+}
+
+.linked-modules-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.linked-modules-item {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.linked-modules-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+}
+
+.linked-modules-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-body);
+  font-weight: var(--weight-medium);
+}
+
+.linked-modules-add {
+  min-width: 0;
+}

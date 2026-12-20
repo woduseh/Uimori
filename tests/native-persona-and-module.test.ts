@@ -6,14 +6,24 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   isNativeModuleContent,
   isNativePersonaContent,
+  isNativeWorkContent,
   NATIVE_MODULE_FORMAT,
   NATIVE_PERSONA_FORMAT,
   NATIVE_WORK_FORMAT,
 } from '../core/content-model.js';
 import { createEmptyNativeModule } from '../core/native-module.js';
 import { createEmptyNativePersona } from '../core/native-persona.js';
-import { NATIVE_TRANSFER_VERSION_V7, NATIVE_TRANSFER_VERSION_V8 } from '../core/native-transfer.js';
-import { createEmptyNativeWork } from '../core/native-work.js';
+import {
+  NATIVE_TRANSFER_VERSION_V7,
+  NATIVE_TRANSFER_VERSION_V8,
+  NATIVE_TRANSFER_VERSION_V9,
+} from '../core/native-transfer.js';
+import { validateNativeTransfer } from '../core/native-transfer-validation.js';
+import {
+  createEmptyNativeWork,
+  usesNativeWorkV9Fields,
+  validateNativeWork,
+} from '../core/native-work.js';
 import { packageSlots } from '../core/package-context.js';
 import type { RunSnapshot } from '../core/types.js';
 import { executeDbQuery } from '../server/db/db-query.js';
@@ -773,6 +783,294 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
       expect(convertedAranya!.persona.modules).toEqual([{ id: risumThemeia.id, revision: 1 }]);
     } finally {
       store.close();
+    }
+  });
+
+  test('NativeWork work.modules validates, resolves transitively, merges translation guides, emits profile events, and round-trips via .uimori v9', async () => {
+    const sourceStore = new Store(createTempDbPath(), { testMode: true });
+    const targetStore = new Store(createTempDbPath(), { testMode: true });
+    try {
+      const emptyValidated = validateNativeWork({ ...createEmptyNativeWork(), modules: [] });
+      expect(emptyValidated.modules).toBeUndefined();
+      expect(usesNativeWorkV9Fields(emptyValidated)).toBe(false);
+      expect(() =>
+        validateNativeWork({
+          ...createEmptyNativeWork(),
+          modules: [
+            { id: 'dup-mod', revision: 1 },
+            { id: 'dup-mod', revision: 2 },
+          ],
+        })
+      ).toThrow();
+
+      const legacyChild = sourceStore.product.content({
+        kind: 'module',
+        title: '레거시 자식 모듈',
+        description: '전이 레거시 모듈',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: projectNativeRisuPackage(
+          {
+            version: 2,
+            id: 'legacy-child',
+            revision: 1,
+            title: '레거시 자식 모듈',
+            description: '전이 레거시 모듈',
+            body: '',
+            lore: [],
+            nativeRisu: {
+              version: 1,
+              card: {},
+              module: {
+                name: '레거시 자식 모듈',
+                description: '전이 레거시 모듈',
+                regex: [],
+                trigger: [],
+                lorebook: [],
+                extensions: {
+                  uimori: {
+                    translationGuide: {
+                      instructions: '레거시 자식 번역 지침',
+                      terms: [{ source: 'Aster', target: '아스터' }],
+                    },
+                  },
+                },
+              },
+              assets: [],
+              sourceHash: 'b'.repeat(64),
+            },
+          },
+          'module'
+        ).pkg,
+      });
+
+      const nativeParent = sourceStore.product.content({
+        format: NATIVE_MODULE_FORMAT,
+        kind: 'module',
+        title: '네이티브 부모 모듈',
+        description: '자식 레거시 모듈을 참조',
+        module: {
+          ...createEmptyNativeModule(),
+          documents: [{ id: 'doc-1', title: '공통 설정', mode: 'always', textMd: '모듈 본문' }],
+          translationGuide: {
+            instructions: '네이티브 부모 번역 지침',
+            terms: [{ source: 'Sol', target: '솔' }],
+          },
+          modules: [{ id: legacyChild.id, revision: legacyChild.revision }],
+        },
+      });
+
+      const nativeOnlyMod = sourceStore.product.content({
+        format: NATIVE_MODULE_FORMAT,
+        kind: 'module',
+        title: '순수 네이티브 모듈',
+        description: 'Risu 없음',
+        module: {
+          ...createEmptyNativeModule(),
+          documents: [{ id: 'pure-1', title: '규칙', mode: 'always', textMd: '순수 규칙' }],
+        },
+      });
+
+      const pureWork = sourceStore.product.content({
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: '순수 모듈 작품',
+        description: '',
+        work: {
+          ...createEmptyNativeWork(),
+          modules: [{ id: nativeOnlyMod.id, revision: nativeOnlyMod.revision }],
+        },
+      });
+      const pureChat = sourceStore.createChat('순수 채팅', { botId: pureWork.id });
+      expect(sourceStore.product.hasNativeRisuAttachments(pureChat.id)).toBe(false);
+
+      const work = sourceStore.product.content({
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: '모듈 연결 작품',
+        description: '공통 모듈을 품은 작품',
+        work: {
+          ...createEmptyNativeWork(),
+          premiseMd: '모듈 연결 테스트',
+          modules: [{ id: nativeParent.id, revision: nativeParent.revision }],
+        },
+      });
+      expect(isNativeWorkContent(work)).toBe(true);
+      expect(isNativeWorkContent(work) && usesNativeWorkV9Fields(work.work)).toBe(true);
+
+      const chat = sourceStore.createChat('모듈 연결 채팅', { botId: work.id });
+      expect(sourceStore.product.hasNativeRisuAttachments(chat.id)).toBe(true);
+
+      const snapshot = sourceStore.product.snapshotReadOnly(chat.id, 'inspect');
+      expect(snapshot.packageAttachments?.map((ref) => ref.id)).toEqual([
+        work.id,
+        nativeParent.id,
+        legacyChild.id,
+      ]);
+
+      const guide = currentChatTranslationGuide(sourceStore, chat.id);
+      expect(guide?.instructions).toContain('네이티브 부모 번역 지침');
+      expect(guide?.instructions).toContain('레거시 자식 번역 지침');
+      expect(guide?.terms.map((t) => `${t.source}->${t.target}`)).toEqual(
+        expect.arrayContaining(['Sol->솔', 'Aster->아스터'])
+      );
+
+      const beforeSeq = (
+        sourceStore.db.prepare('SELECT COALESCE(MAX(seq),0) AS s FROM events').get() as {
+          s: number;
+        }
+      ).s;
+      const latestChild = sourceStore.product.stored('content', legacyChild.id);
+      if (latestChild.format === undefined) {
+        sourceStore.product.content(
+          {
+            kind: latestChild.kind,
+            title: latestChild.title,
+            description: latestChild.description,
+            text: latestChild.text,
+            loading: latestChild.loading,
+            relatedIds: latestChild.relatedIds,
+            expectedRevision: latestChild.revision,
+            package: { ...latestChild.package, description: '수정됨' },
+          },
+          latestChild.id
+        );
+      }
+      const events = sourceStore.db
+        .prepare("SELECT chat_id FROM events WHERE seq>? AND kind='profile.updated'")
+        .all(beforeSeq) as { chat_id: string }[];
+      expect(events.map((e) => e.chat_id)).toContain(chat.id);
+
+      const v9Bundle = captureResourceBundle(
+        sourceStore,
+        [{ kind: 'content', id: work.id }],
+        'library'
+      );
+      expect(v9Bundle.version).toBe(NATIVE_TRANSFER_VERSION_V9);
+      expect(() =>
+        validateNativeTransfer({ ...v9Bundle, version: NATIVE_TRANSFER_VERSION_V8 })
+      ).toThrow(/NATIVE_TRANSFER_FORMAT/u);
+      expect(() =>
+        validateNativeTransfer({
+          ...v9Bundle,
+          contents: v9Bundle.contents.map((entry) =>
+            isNativeWorkContent(entry.source) ? { ...entry, modules: [] } : entry
+          ),
+        })
+      ).toThrow(/NATIVE_TRANSFER_MODULE_BINDINGS/u);
+
+      const exported = exportNativeArchive(sourceStore, v9Bundle);
+      const chunks: Buffer[] = [];
+      for await (const chunk of exported) {
+        chunks.push(Buffer.from(chunk));
+      }
+      const uploadId = randomBytes(16).toString('hex');
+      const uploadDir = uploadDirectory(targetStore.path);
+      mkdirSync(uploadDir, { recursive: true });
+      writeFileSync(join(uploadDir, `${uploadId}.bin`), Buffer.concat(chunks));
+      const prepared = await prepareNativeArchive(targetStore, uploadId, 'resources');
+      const imported = applyNativeArchive(targetStore, {
+        preparedId: prepared.preparedId,
+        digest: prepared.digest,
+        idempotencyKey: 'v9-import-1',
+      });
+      const importedWorkItem = imported.items.find(
+        (i: { title: string }) => i.title === '모듈 연결 작품'
+      )!;
+      const importedParentItem = imported.items.find(
+        (i: { title: string }) => i.title === '네이티브 부모 모듈'
+      )!;
+      const importedChildItem = imported.items.find(
+        (i: { title: string }) => i.title === '레거시 자식 모듈'
+      )!;
+      const storedWork = targetStore.product.stored('content', importedWorkItem.id);
+      const storedParent = targetStore.product.stored('content', importedParentItem.id);
+      expect(isNativeWorkContent(storedWork)).toBe(true);
+      expect(isNativeModuleContent(storedParent)).toBe(true);
+      if (isNativeWorkContent(storedWork)) {
+        expect(storedWork.work.modules?.[0]?.id).toBe(importedParentItem.id);
+      }
+      if (isNativeModuleContent(storedParent)) {
+        expect(storedParent.module.modules?.[0]?.id).toBe(importedChildItem.id);
+      }
+
+      // Helper resource_read / resource_patch expose and mutate /work/modules and /package/modules
+      const workRead = readSingleResource(sourceStore, {
+        kind: 'content',
+        id: work.id,
+      }) as { readyPaths: string[] };
+      expect(workRead.readyPaths).toContain('/work/modules');
+      const pureWorkFresh = sourceStore.product.stored('content', pureWork.id);
+      const workPatched = patchSingleResource(sourceStore, {
+        kind: 'content',
+        id: pureWork.id,
+        expectedRevision: pureWorkFresh.revision,
+        changes: [
+          {
+            op: 'set',
+            path: '/work/modules',
+            value: [{ id: nativeParent.id, revision: nativeParent.revision }],
+          },
+        ],
+      }) as { revision: number; changedPaths: string[] };
+      expect(workPatched.revision).toBe(pureWorkFresh.revision + 1);
+      expect(workPatched.changedPaths).toEqual(['/work/modules']);
+
+      const legacyRead = readSingleResource(sourceStore, {
+        kind: 'content',
+        id: legacyChild.id,
+      }) as { readyPaths: string[] };
+      expect(legacyRead.readyPaths).toContain('/package/modules');
+      const legacyFresh = sourceStore.product.stored('content', legacyChild.id);
+      const legacyPatched = patchSingleResource(sourceStore, {
+        kind: 'content',
+        id: legacyChild.id,
+        expectedRevision: legacyFresh.revision,
+        changes: [
+          {
+            op: 'set',
+            path: '/package/modules',
+            value: [{ id: nativeOnlyMod.id, revision: nativeOnlyMod.revision }],
+          },
+        ],
+      }) as { revision: number; changedPaths: string[] };
+      expect(legacyPatched.revision).toBe(legacyFresh.revision + 1);
+      expect(legacyPatched.changedPaths).toEqual(['/package/modules']);
+      const legacyAfter = sourceStore.product.stored('content', legacyChild.id);
+      expect(legacyAfter.format).toBeUndefined();
+      if (legacyAfter.format === undefined) {
+        expect(legacyAfter.package.modules?.[0]?.id).toBe(nativeOnlyMod.id);
+      }
+
+      // Reject circular module dependency (nativeOnlyMod -> nativeParent -> legacyChild -> nativeOnlyMod)
+      expect(() =>
+        patchSingleResource(sourceStore, {
+          kind: 'content',
+          id: nativeOnlyMod.id,
+          expectedRevision: sourceStore.product.stored('content', nativeOnlyMod.id).revision,
+          changes: [
+            {
+              op: 'set',
+              path: '/module/modules',
+              value: [{ id: nativeParent.id, revision: nativeParent.revision }],
+            },
+          ],
+        })
+      ).toThrow();
+
+      // Reject non-module target (native-work) in work.modules
+      expect(() =>
+        patchSingleResource(sourceStore, {
+          kind: 'content',
+          id: pureWork.id,
+          expectedRevision: sourceStore.product.stored('content', pureWork.id).revision,
+          changes: [{ op: 'set', path: '/work/modules', value: [{ id: work.id, revision: 1 }] }],
+        })
+      ).toThrow();
+    } finally {
+      sourceStore.close();
+      targetStore.close();
     }
   });
 });

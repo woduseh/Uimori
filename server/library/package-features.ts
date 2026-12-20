@@ -40,6 +40,9 @@ export function resolvePackageModules(
       );
       if (isNativeWorkContent(content)) {
         nativeAttachments.push({ id: content.id, revision: content.revision, role: 'bot' });
+        for (const mod of content.work.modules ?? []) {
+          graphRoots.push({ ...mod, role: 'module' });
+        }
         continue;
       }
     }
@@ -109,6 +112,9 @@ export function resolvePackageProfile(
       if (isNativeWorkContent(content)) {
         nativeWork = content;
         nativeAttachment = { id: content.id, revision: content.revision, role: 'bot' };
+        for (const mod of content.work.modules ?? []) {
+          graphRoots.push({ ...mod, role: 'module' });
+        }
         continue;
       }
     }
@@ -138,6 +144,9 @@ export function packageFeatureRoutes(app: FastifyInstance, store: Store) {
           const content = store.product.stored('content', root.id);
           if (isNativeWorkContent(content)) {
             nativeAttachments.push({ id: content.id, revision: content.revision, role: 'bot' });
+            for (const mod of content.work.modules ?? []) {
+              graphRoots.push({ ...mod, role: 'module' });
+            }
             continue;
           }
         }
