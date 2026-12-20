@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, author notes, scene illustrations, and portable/full backups.
 
-> **Current version `v0.66.0` · DB schema 30**
+> **Current version `v0.67.0` · DB schema 30**
 >
-> **Settings search and shortcuts** take you directly to a setting by its name, alias, or Korean initials. Use `Ctrl+K` on desktop to search app settings and the current chat together. Reading settings and generation defaults now have their own tabs. See the [v0.66.0 release notes](docs/releases/v0.66.0.md) and [update guide](docs/UPDATES.md).
+> **Native 2nd-gen architecture & DB schema 30**: introduces Story UI v2 (`<story-ui>` + `<Canvas>`), independent native personas and modules, canonical native Phēmē and Hermēneía presets, retirement of 1st-gen narrative/compaction engines, external MCP paid-generation opt-in and local `filePath` batch asset uploads, expanded static-cache writer autonomy, and a slimmer directing UI. See the [v0.67.0 release notes](docs/releases/v0.67.0.md) and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.66.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.67.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.66.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.67.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
@@ -78,7 +78,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 | [Native works & narrative engine](docs/NARRATIVE.md) | CCv3-free Native Works, unified `Work` document & reference `documents`, multi-resolution Entity Graph, Opening Gallery, live Work Controls, Native Visuals stage, visibility gate, Turn Frame directing, branch-safe narrative ledger (with opt-in extraction), flashbacks and Character Eyes |
 | [Prompt runtime & Semantic IR](docs/PROMPT-RUNTIME.md) · [Built-in prompts](docs/BUILTIN-PROMPTS.md) | 6-zone Semantic Prompt IR, intent/cache separation and `deliveryReceipt`, built-in Phēmē promotion and declarative Native Creative Preset controls, legacy Risu prompt runtime |
 | [Library and prompts](docs/LIBRARY.md) · [Deleting items](docs/DELETION.md) | Organizing resources, folders and cover images; where deletion happens and reference protection |
-| [Story UI](docs/STORY-UI.md) · [Theme authoring](docs/THEME-AUTHORING.md) | Interactive `<a2ui>` panels, Directing Board pinned status, custom layouts, palettes, fonts and Story UI themes |
+| [Story UI](docs/STORY-UI.md) · [Theme authoring](docs/THEME-AUTHORING.md) | Interactive `<story-ui>` & `<Canvas>` panels, Directing Board pinned status, custom layouts, palettes, fonts and Story UI themes |
 | [Lore context](docs/LORE-CONTEXT.md) · [Translation guides](docs/TRANSLATION-GUIDES.md) · [Bot crafting](docs/BOT-CRAFT.md) | Pinned/model/keyword lore activation, per-resource translation guides, and authoring conventions for Uimori/Risu |
 | [Risu import](docs/RISU-IMPORT.md) · [Risu export](docs/RISU-EXPORT.md) | Original `.charx`/CCv2 cards, modules and `.risup` prompts; CBS, Lua, regex and CSS support; exporting CHARX, RISUM and RISUP |
 | [Risu Lua API](docs/RISU-LUA-API.md) · [Risu runtime order](docs/RISU-RUNTIME-INTEROP.md) · [Risu preset fields](docs/RISU-PRESET-FIELDS.md) | The Lua trigger functions Uimori provides, when CBS, Lua, triggers and regex run, and the preset fields Uimori keeps |
