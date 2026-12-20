@@ -9,7 +9,7 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.68.2` · DB 스키마 31**
+> **현재 버전 `v0.69.0` · DB 스키마 31**
 >
 > **문서·패키징 스킬 전면 동기화** 패치 릴리스예요. `v0.68.0`(DB 스키마 31) 코드베이스 기준으로 제품 가이드, MCP 패키징 스킬 5종, `README`, 제3자 안내 등 총 41개 문서를 실제 동작·UI 라벨·도구 계약에 맞춰 최신화했어요(DB 스키마 변경 없음). [v0.68.1 릴리스 노트](docs/releases/v0.68.1.md) · [업데이트 안내](docs/UPDATES.md)
 
@@ -17,11 +17,11 @@
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.68.2` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.69.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.68.2 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.69.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
