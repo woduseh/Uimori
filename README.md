@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, author notes, scene illustrations, and portable/full backups.
 
-> **Current version `v0.67.0` · DB schema 31**
+> **Current version `v0.68.0` · DB schema 31**
 >
-> **Native 2nd-gen architecture & DB schema 30**: introduces Story UI v2 (`<story-ui>` + `<Canvas>`), independent native personas and modules, canonical native Phēmē and Hermēneía presets, retirement of 1st-gen narrative/compaction engines, external MCP paid-generation opt-in and local `filePath` batch asset uploads, expanded static-cache writer autonomy, and a slimmer directing UI. See the [v0.67.0 release notes](docs/releases/v0.67.0.md) and [update guide](docs/UPDATES.md).
+> **DB schema 31 cleanup & streamlining**: upgrades SQLite schema `30 → 31` automatically, removes retired one-time migrations and compatibility shims (~6,800 net lines removed), simplifies the ACP helper to `agy`-only on unified SSE, removes orphaned request-file/asset-manifest endpoints and dead frontend CSS/code, fixes Oracle `media_blobs` backup verification, and refreshes product & agent guides. See the [v0.68.0 release notes](docs/releases/v0.68.0.md) and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.67.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.68.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.67.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.68.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev

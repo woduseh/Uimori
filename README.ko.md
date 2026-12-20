@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.67.0` · DB 스키마 31**
+> **현재 버전 `v0.68.0` · DB 스키마 31**
 >
-> **네이티브 2세대 아키텍처와 DB 스키마 30**으로 올라갔어요. 이야기 UI v2(`<story-ui>` + `<Canvas>`), 독립 네이티브 페르소나·모듈, 네이티브 Phēmē·Hermēneía 프리셋, 1세대 서사/요약 엔진 정리, 외부 MCP 유료 생성 허용 옵션·로컬 `filePath` 일괄 에셋 업로드, 작가 정적 캐시 자율성 확대와 입력창 단순화를 반영했어요. [v0.67.0 릴리스 노트](docs/releases/v0.67.0.md) · [업데이트 안내](docs/UPDATES.md)
+> **DB 스키마 31 정리 및 경량화** 릴리스예요. 스키마 `30 → 31` 자동 마이그레이션과 일회성 구형 마이그레이션·호환 심 대거 정리, Antigravity(`agy`) 도우미 단독 단순화 및 통합 SSE 일원화, 은퇴 첨부·미호출 엔드포인트·죽은 코드 ~6,800줄 제거, Oracle 백업 무결성(`media_blobs`) 수정과 제품·에이전트 가이드 최신화를 반영했어요. [v0.68.0 릴리스 노트](docs/releases/v0.68.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.67.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.68.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.67.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.68.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
