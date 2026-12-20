@@ -44,7 +44,7 @@ async function apiJson<T>(
   return res.json() as Promise<T>;
 }
 
-test('Native Work blank-start summary card, DirectingPanel work tab, TurnFrameBar shortcut, rewind rollback, and Studio controls editor', async ({
+test('Native Work blank-start summary card, DirectingPanel work tab, WorkStartSummaryCard shortcut, rewind rollback, and Studio controls editor', async ({
   page,
   request,
 }) => {
@@ -158,8 +158,8 @@ test('Native Work blank-start summary card, DirectingPanel work tab, TurnFrameBa
   await expect(summaryCard).toContainText('기본 설정으로 시작했어요');
   await expect(page.getByTestId('source')).toHaveCount(0);
 
-  // 2. TurnFrameBar '작품' shortcut opens DirectingPanel directly on the '작품' tab (Trap #6)
-  const workTrigger = page.getByTestId('turn-frame-work-trigger');
+  // 2. WorkStartSummaryCard '설정 바꾸기' shortcut opens DirectingPanel directly on the '작품' tab
+  const workTrigger = summaryCard.getByTestId('work-start-summary-edit');
   await expect(workTrigger).toBeVisible();
   await workTrigger.click();
   const directingPanel = page.getByTestId('directing-panel');

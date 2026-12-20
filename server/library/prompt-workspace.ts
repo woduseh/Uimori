@@ -280,6 +280,7 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
 export function defaultPromptWorkspace(): PromptWorkspace {
   return {
     judgment: DEFAULT_JUDGMENT_SELECTION,
+    mainJudgmentEnabled: false,
     revision: 1,
     titleModel: null,
     helperModel: null,

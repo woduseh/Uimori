@@ -22,7 +22,6 @@ import { IconButton } from '../../ui/IconButton.js';
 import { SectionNavigation } from '../workspace/SectionNavigation.js';
 import { SettingsPageHeader } from '../settings/SettingsPageHeader.js';
 import { ProfileEditor, type ProfileSection } from './ProfileEditor.js';
-import { StoryPanel } from './StoryPanel.js';
 import { AssetEditor } from '../library/AssetEditor.js';
 import { IllustrationReferencesEditor } from '../illustration/IllustrationReferences.js';
 import { SettingsEditor } from '../settings/RuntimeSettings.js';
@@ -52,7 +51,7 @@ import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useAction } from '../../lib/useAction.js';
 
-const saveSections = ['story', 'profile', 'image', 'reference', 'runtime'] as const;
+const saveSections = ['profile', 'image', 'reference', 'runtime'] as const;
 const generationSections = ['profile', 'runtime'] as const;
 
 export type Section = ProfileSection | 'story' | 'images' | 'runtime' | 'packages';
@@ -72,7 +71,6 @@ export function ChatSettingsPanel({
   initialSection,
   initialTarget,
   onGlobalSettings,
-  onAskHelper,
 }: {
   state: StoryState;
   onClose: () => void;
@@ -102,7 +100,6 @@ export function ChatSettingsPanel({
   const searchInput = useRef<HTMLInputElement>(null);
   const searching = hasSettingsSearch(search);
   const [profileDirty, setProfileDirty] = useState(false);
-  const [storyDirty, setStoryDirty] = useState(false);
   const [imageDirty, setImageDirty] = useState(false);
   const [referenceDirty, setReferenceDirty] = useState(false);
   const [runtimeDirty, setRuntimeDirty] = useState(false);
@@ -115,7 +112,7 @@ export function ChatSettingsPanel({
   const saveGroup = useSettingsSaveGroup(saveSections);
   const discardGroup = useSettingsSaveGroup(generationSections);
   const [confirmGenerationDiscard, setConfirmGenerationDiscard] = useState(false);
-  const dirty = profileDirty || storyDirty || imageDirty || referenceDirty || runtimeDirty;
+  const dirty = profileDirty || imageDirty || referenceDirty || runtimeDirty;
   const compact = useCompactLayout();
   const showingDetail = !compact || detailOpen;
   const root = useRef<HTMLElement>(null);
@@ -451,30 +448,6 @@ export function ChatSettingsPanel({
                     />
                   </div>
                 )}
-                {visited.includes('story') && detail && (
-                  <div hidden={profileTab !== 'story'} className="chat-settings-memory">
-                    <StoryPanel
-                      onAskHelper={
-                        onAskHelper
-                          ? (request) => requestClose(() => onAskHelper(request))
-                          : undefined
-                      }
-                      chatId={state.selected}
-                      refreshKey={state.detail?.reader.cursor ?? 0}
-                      headRevision={detail.chat.headRevision}
-                      settingsRevision={detail.chat.settingsRevision}
-                      profileRevision={detail.profile?.revision}
-                      active={active === 'story' && showingDetail}
-                      hideHeading
-                      onDirtyChange={setStoryDirty}
-                      onSaveHandlerChange={saveGroup.registrations.story}
-                      onChanged={() => {
-                        void state.refresh(state.selected);
-                      }}
-                      onError={state.setError}
-                    />
-                  </div>
-                )}
                 {visited.includes('images') && detail && (
                   <div hidden={profileTab !== 'images'} className="chat-settings-images">
                     <div className="chat-illustration-preset-bar">
@@ -617,7 +590,6 @@ export function ChatSettingsPanel({
               if (
                 !(await saveGroup.save({
                   profile: profileDirty,
-                  story: storyDirty,
                   image: imageDirty,
                   reference: referenceDirty,
                   runtime: runtimeDirty,

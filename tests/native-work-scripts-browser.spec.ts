@@ -643,8 +643,6 @@ export function renderView(ctx: RenderViewContext) {
   await page.mouse.click(hitTestOverComposer!.probeX, hitTestOverComposer!.probeY);
   await page.waitForTimeout(150);
   expect(actionCalls.length).toBe(callsBeforeComposerClick);
-  // Dismiss TurnFrameBar sheet if the click through the clipped area opened it
-  await page.keyboard.press('Escape');
 
   const composerInput = page.locator('.composer textarea');
   await composerInput.fill(

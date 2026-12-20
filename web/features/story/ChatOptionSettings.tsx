@@ -438,7 +438,7 @@ function SelectiveValues({
     return (
       <p className="muted">
         {isNativeCreativeProgram(program)
-          ? '이 네이티브 프리셋에는 선언형 창작 옵션이 없어요. 시점과 구도는 장면 연출 바에서 바로 조정할 수 있어요.'
+          ? '이 네이티브 프리셋에는 선언형 창작 옵션이 없어요. 시점과 서사 상태는 디렉팅 보드에서 바로 점검하고 조정할 수 있어요.'
           : '현재 프롬프트에 조정할 옵션이 없어요.'}
       </p>
     );

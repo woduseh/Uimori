@@ -481,6 +481,8 @@ export function WorkspaceShell() {
             translated={readingLanguage === 'translation'}
             authorNote={s.detail.profile?.authorNote ?? ''}
             profileRevision={s.detail.profile?.revision}
+            settingsRevision={s.detail.chat.settingsRevision}
+            refreshKey={s.detail.reader.cursor}
             workSession={s.detail.profile?.workSession}
             runActive={Boolean(s.active) || s.hasPendingRequest}
             requestedSection={

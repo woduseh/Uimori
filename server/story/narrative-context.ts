@@ -15,10 +15,12 @@ import {
   buildCanonEntityIndex,
   buildEntityResourceAliases,
   formatPerspectiveLabel,
+  MAX_STATIC_BASELINE_SEEDS_PER_ENTITY,
   projectVisibleEntityResources,
   projectVisibleStoryUiAssets,
   renderNarrativeTurnFrame,
   type FrozenNarrativeInput,
+  type PublicBaselineVoiceSeed,
 } from '../../core/entity-projection.js';
 import type { NarrativeGraph } from '../../core/narrative-entities.js';
 import {
@@ -689,11 +691,56 @@ export function resolveNarrativeContext(
   });
 
   // 8. Single-Source Projections (Visual Catalog -> Stage Scene -> Zone 5 Palette BEFORE Turn Frame!)
+  const visibleEntityIdSet = new Set(visible.entities.map((entity) => entity.id));
+  const publicBaselineSeedsByEntity = (() => {
+    const grouped = new Map<string, (PublicBaselineVoiceSeed & { priority: number })[]>();
+    for (const seed of graph.voiceSeeds) {
+      if (!visibleEntityIdSet.has(seed.entityId)) continue;
+      if (seed.visibility.kind !== 'public') continue;
+      if (seed.channel === 'interior') continue;
+      if (
+        seed.partnerIds.length > 0 ||
+        seed.situationTags.length > 0 ||
+        seed.intentTags.length > 0
+      ) {
+        continue;
+      }
+      if (!seed.textMd.trim()) continue;
+      let list = grouped.get(seed.entityId);
+      if (!list) {
+        list = [];
+        grouped.set(seed.entityId, list);
+      }
+      list.push({
+        id: seed.id,
+        title: seed.title,
+        textMd: seed.textMd,
+        priority: seed.priority,
+      });
+    }
+    const result = new Map<string, PublicBaselineVoiceSeed[]>();
+    for (const [entityId, list] of grouped) {
+      list.sort((a, b) => b.priority - a.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      result.set(
+        entityId,
+        list
+          .slice(0, MAX_STATIC_BASELINE_SEEDS_PER_ENTITY)
+          .map(({ id, title, textMd }) => ({ id, title, textMd }))
+      );
+    }
+    return result;
+  })();
+
   const {
     markdown: canonEntityIndexMd,
     indexedEntityIds,
     fullySummarizedIds,
-  } = buildCanonEntityIndex(visible);
+    staticSheetEntityIds,
+    staticBaselineSeedIds,
+  } = buildCanonEntityIndex(visible, {
+    publicBaselineSeedsByEntity,
+    voiceMode: effectivePolicy.context.voice,
+  });
   const indexedEntityResourceIds = indexedEntityIds.map(
     (entityId) => `entity:${bot.id}:${entityId}`
   );
@@ -868,6 +915,8 @@ export function resolveNarrativeContext(
   } = renderNarrativeTurnFrame(visible, castResult, voices, effectivePolicy, bot.id, {
     request: snapshot.request,
     fullySummarizedIds,
+    staticSheetEntityIds,
+    staticBaselineSeedIds,
     ...(visualPaletteMd ? { visualPaletteMd } : {}),
     ...(canonDocumentsMd ? { canonDocumentsMd } : {}),
     ...(sceneStateMd ? { sceneStateMd } : {}),
@@ -1084,82 +1133,6 @@ export function resolveNarrativeContext(
   };
 
   return { narrative, narrativeReceipt };
-}
-
-/**
- * Lightweight read-only helper for ContextStore.currentState() — evaluates steps 1..5 only
- * without consuming chat_turn_frame or running cast/voice/turnFrame rendering.
- * Returns compaction-scoped policyKey + projected visibleHistory so currentState().usable
- * agrees 100% with ContextStore.previous() (Sia #3).
- */
-export function resolveCurrentCompactionVisibility(
-  store: Store,
-  snapshot: RunSnapshot
-):
-  | { visibilityKey: string; policyKey: string; visibleHistory: readonly ProjectedScene[] }
-  | undefined {
-  const chat = store.chat(snapshot.chatId);
-  const bot =
-    snapshot.profile?.nativeWork && snapshot.profile.nativeWork.id === chat.botId
-      ? snapshot.profile.nativeWork
-      : store.product.stored('content', chat.botId);
-
-  const isNative = isNativeWorkContent(bot);
-  if (
-    !isNative &&
-    !hasNarrativeGraph(store.db, bot.id) &&
-    !store.narrativeLedger.hasNarrativeActivity(snapshot.chatId)
-  ) {
-    return undefined;
-  }
-
-  const graph = readNarrativeGraph(store.db, bot.id);
-  const peeked = store.narrativeLedger.peekTurnFrame(snapshot.chatId, snapshot.parentRevision);
-  const replayed = replayForSnapshot(store, bot, graph, snapshot);
-  const { staging: openingStaging } = resolveOpeningStaging(store, bot, snapshot);
-  const { effectivePolicy, narration } = resolveEffectivePolicyAndPerspective({
-    bot,
-    snapshot,
-    graph,
-    defaults: peeked.defaults,
-    mergedDirection: peeked.activeDirection ?? undefined,
-    openingStaging,
-  });
-
-  const authorizedSecretIds = [
-    ...new Set((peeked.activeDirection?.revealAuthorizations ?? []).map((item) => item.secretId)),
-  ].sort();
-
-  const visible = evaluateNarrativeVisibility(
-    graph,
-    replayed,
-    {
-      ...(effectivePolicy.perspective.focalEntityId
-        ? { focalEntityId: effectivePolicy.perspective.focalEntityId }
-        : {}),
-      audience: 'writer',
-      narration,
-      epistemicMode: effectivePolicy.context.epistemicMode,
-      authorizedSecretIds,
-      branchHead: snapshot.parentRevision,
-    },
-    snapshot.history,
-    peeked.defaults.sceneOverrides,
-    isNative ? bot.work.defaultLocationId : undefined
-  );
-
-  return {
-    visibilityKey: visible.visibilityKey,
-    policyKey: visible.policyKey,
-    visibleHistory: visible.history,
-  };
-}
-
-export function resolveCurrentVisibilityKey(
-  store: Store,
-  snapshot: RunSnapshot
-): string | undefined {
-  return resolveCurrentCompactionVisibility(store, snapshot)?.visibilityKey;
 }
 
 /**
