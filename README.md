@@ -49,7 +49,7 @@ Notes:
 4. **Translate**: Select **Generate translation** on a manuscript to start translating. Open saved translations with **View translation**, and request failed ones again with **Retry translation**.
    - Switching views of a saved translation and saving source or translation edits do not call a model.
 
-> **Judgment provider and JEV (optional)**: Refusal checks for text and translations, lore relevance, and pre-generation checks share one judgment provider, chosen under **Settings → Models by role → Judgment provider**. The default is **TypeSafe AI / JEV**; choosing **TypeSafe AI** when adding a provider registers JEV in the model list, and OpenAI, Gemini or compatible APIs can be selected instead. Only features that use the judgment provider need its key. New workspaces start with refusal checks off for both writing and translation.
+> **Judgment provider and JEV (optional)**: Refusal checks for text and translations, lore relevance, and illustration translation placement share one judgment provider, chosen under **Settings → Models by role → Judgment provider**. The default is **TypeSafe AI / JEV**; choosing **TypeSafe AI** when adding a provider registers JEV in the model list, and OpenAI, Gemini or compatible APIs can be selected instead. Only features that use the judgment provider need its key. New workspaces start with refusal checks off for both writing and translation.
 
 The interface is Korean-only, while manuscripts, saved translations, prompts, and generation targets support any language.
 
@@ -75,7 +75,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 | Guide | Covers |
 | --- | --- |
 | [Usage](docs/USAGE.md) | Per-bot chat organization and pinning, scene branches and Directing Board, settings search, prompts and creative presets, delivery receipts, translation, independent chat copies, backups |
-| [Native works & narrative engine](docs/NARRATIVE.md) | CCv3-free Native Works, unified `Work` document & reference `documents`, multi-resolution Entity Graph, Opening Gallery, live Work Controls, Native Visuals stage, visibility gate, Turn Frame directing, branch-safe narrative ledger (with opt-in extraction), flashbacks and Character Eyes |
+| [Native works & narrative engine](docs/NARRATIVE.md) | CCv3-free Native Works, unified `Work` document & reference `documents`, multi-resolution Entity Graph, Opening Gallery, live Work Controls, Native Visuals stage, custom views & QuickJS-NG scripts, visibility gate, Turn Frame directing, branch-safe ledger with writer auto-writeback & 1-click undo, flashbacks and Character Eyes |
 | [Prompt runtime & Semantic IR](docs/PROMPT-RUNTIME.md) · [Built-in prompts](docs/BUILTIN-PROMPTS.md) | 6-zone Semantic Prompt IR, intent/cache separation and `deliveryReceipt`, built-in Phēmē promotion and declarative Native Creative Preset controls, legacy Risu prompt runtime |
 | [Library and prompts](docs/LIBRARY.md) · [Deleting items](docs/DELETION.md) | Organizing resources, folders and cover images; where deletion happens and reference protection |
 | [Story UI](docs/STORY-UI.md) · [Theme authoring](docs/THEME-AUTHORING.md) | Interactive `<story-ui>` & `<Canvas>` panels, Directing Board pinned status, custom layouts, palettes, fonts and Story UI themes |
@@ -102,7 +102,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 
 | Guide | Covers |
 | --- | --- |
-| [Agent & development rules](AGENTS.md) · [Repository map](docs/dev/REPO-MAP.md) | Protection boundaries, directory map, development/release rules and verification commands |
+| [Agent & development rules](AGENTS.md) · [Repository map](docs/dev/REPO-MAP.md) | Open design principles, protection boundaries, directory map, development/release rules and verification commands |
 
 ## Data and access
 
