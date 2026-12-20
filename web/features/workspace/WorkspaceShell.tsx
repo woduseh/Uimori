@@ -70,14 +70,15 @@ function DraftRequestPreviewDialog({
 function DirectingPanelHost(
   props: Omit<
     ComponentProps<typeof DirectingPanel>,
-    'board' | 'dockedPinSlot' | 'onDockedPinSlotChange'
+    'board' | 'botAssetsEnabled' | 'dockedPinSlot' | 'onDockedPinSlotChange'
   >
 ) {
-  const { storyBoard, dockedPinSlot, setDockedPinSlot } = useStoryScroll();
+  const { storyBoard, effectiveBotAssets, dockedPinSlot, setDockedPinSlot } = useStoryScroll();
   return (
     <DirectingPanel
       {...props}
       board={storyBoard}
+      botAssetsEnabled={effectiveBotAssets}
       dockedPinSlot={dockedPinSlot}
       onDockedPinSlotChange={setDockedPinSlot}
     />
@@ -476,7 +477,6 @@ export function WorkspaceShell() {
             headSourceHash={s.detail.reader.headSourceHash}
             storyUiStyle={s.detail.chat.settings.storyUiStyle}
             storyUiEnabled={Boolean(s.detail.chat.settings.storyUi)}
-            botAssetsEnabled={s.detail.chat.settings.botAssets !== false}
             translated={readingLanguage === 'translation'}
             authorNote={s.detail.profile?.authorNote ?? ''}
             profileRevision={s.detail.profile?.revision}

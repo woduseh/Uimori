@@ -114,6 +114,7 @@ type StoryEditorFlagsContextValue = {
 type StoryScrollContextValue = {
   seenRuns: string[];
   storyBoard: ReturnType<typeof useStoryBoard>;
+  effectiveBotAssets: boolean;
   directingStatusLabel: string;
   dockedPinSlot: string | null;
   setDockedPinSlot: (slot: string | null) => void;
@@ -199,11 +200,19 @@ function StoryScrollProvider({
     () => ({
       seenRuns,
       storyBoard,
+      effectiveBotAssets,
       directingStatusLabel,
       dockedPinSlot,
       setDockedPinSlot,
     }),
-    [seenRuns, storyBoard, directingStatusLabel, dockedPinSlot, setDockedPinSlot]
+    [
+      seenRuns,
+      storyBoard,
+      effectiveBotAssets,
+      directingStatusLabel,
+      dockedPinSlot,
+      setDockedPinSlot,
+    ]
   );
 
   return <StoryScrollContext value={value}>{children}</StoryScrollContext>;
