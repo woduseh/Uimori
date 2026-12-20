@@ -24,6 +24,7 @@ import type {
 import { isWrittenIn } from '../../core/written-language.js';
 import type { WriterWritebackSubmission } from '../../core/writer-writeback.js';
 import { AppError, validationAppError } from '../app-errors.js';
+import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { writeChatVariablesInTransaction } from '../chat/chat-variables.js';
 import { captureNativeMessageChanges } from '../chat/native-message-changes.js';
 import {
@@ -641,7 +642,7 @@ export class RunStore {
         },
         false
       );
-    const isOpening = run.snapshot.packageStart?.mode === 'authored' ? 1 : 0;
+    const isOpening = Number(isAuthoredOpening(run.snapshot));
     this.store
       .stmt(
         'INSERT INTO sources(id,chat_id,run_id,parent_revision,text,hash,created_at,request_text,is_opening) VALUES(?,?,?,?,?,?,?,?,?)'

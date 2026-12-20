@@ -1,4 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
+import {
+  MAX_ILLUSTRATION_ACTIVE_REFERENCES,
+  MAX_ILLUSTRATION_APPEARANCE_CHARS,
+  MAX_ILLUSTRATION_DIRECT_REFERENCES,
+} from '#contracts';
 import { modelRefSchema } from '#contracts/operations';
 import {
   defaultIllustrationSettings,
@@ -13,6 +18,7 @@ import {
   type FrozenIllustrationReference,
   type IllustrationCharacterProfile,
   type IllustrationCropRect,
+  type IllustrationOutfitSlot,
   type IllustrationReference,
   type IllustrationReferenceRole,
   type IllustrationReferences,
@@ -22,6 +28,7 @@ import {
 import {
   ILLUSTRATION_CHARACTER_GENDERS,
   MAX_ILLUSTRATION_PROFILES,
+  activeIllustrationReferenceKeys,
   illustrationProfileNameKey,
   inheritIllustrationProfiles,
   validateIllustrationOutfits,
@@ -352,6 +359,29 @@ export function illustrationReferenceCandidates(store: Store, chatId: string): A
   return [...store.product.assets(chatId), ...packageImages(profile)];
 }
 
+// Chat slots need the owner-qualified ref. Short image IDs can collide across attached packages.
+export function chatOutfitResolver(store: Store, chatId: string) {
+  let refs: Map<string, string | null> | undefined;
+  return (slot: IllustrationOutfitSlot, allowMissing = false): IllustrationOutfitSlot => {
+    const { referenceImageId, ...rest } = slot;
+    if (!referenceImageId) return slot;
+    if (rest.referenceRef) return rest;
+    if (!refs) {
+      refs = new Map();
+      for (const asset of illustrationReferenceCandidates(store, chatId)) {
+        const id = asset.packageOwner?.imageId ?? asset.id;
+        refs.set(id, refs.has(id) ? null : asset.id);
+      }
+    }
+    const referenceRef = refs.get(referenceImageId);
+    if (referenceRef) return { ...rest, referenceRef };
+    if (allowMissing) return slot;
+    if (referenceRef === null)
+      throw new HttpError(400, 'Ambiguous outfit image ID. Supply referenceRef from images_list.');
+    throw new AppError(400, 'ILLUSTRATION_REFERENCE_UNAVAILABLE');
+  };
+}
+
 export function illustrationReferences(
   store: Store,
   chatId: string,
@@ -370,6 +400,12 @@ export function illustrationReferences(
     options?.throughSourceId
   );
   const chatCharacterProfiles = saved.characterProfiles;
+  const resolveOutfit = chatOutfitResolver(store, chatId);
+  for (const profile of chatCharacterProfiles) {
+    if (profile.outfits?.some((slot) => slot.referenceImageId)) {
+      profile.outfits = profile.outfits.map((slot) => resolveOutfit(slot, true));
+    }
+  }
   return {
     chatId,
     revision: row ? Number(row.revision) : 0,
@@ -394,7 +430,7 @@ export function updateIllustrationReferences(
 ): IllustrationReferences {
   const b = record(value);
   fields(b, ['expectedRevision', 'references', 'characterProfiles', 'chatCharacterProfiles']);
-  if (!Array.isArray(b.references) || b.references.length > 8)
+  if (!Array.isArray(b.references) || b.references.length > MAX_ILLUSTRATION_DIRECT_REFERENCES)
     throw new HttpError(400, 'Invalid illustration references');
   const references: IllustrationReference[] = b.references.map((entry) => {
     const item = record(entry);
@@ -453,7 +489,11 @@ export function updateIllustrationReferences(
         id: text(item.id, 'character profile id', 100),
         name: text(item.name, 'character profile name', 200),
         ...(gender ? { gender } : {}),
-        appearance: text(item.appearance, 'character appearance', 4_000),
+        appearance: text(
+          item.appearance,
+          'character appearance',
+          MAX_ILLUSTRATION_APPEARANCE_CHARS
+        ),
         ...(item.referenceRef === undefined
           ? {}
           : { referenceRef: text(item.referenceRef, 'character reference', 300) }),
@@ -464,6 +504,7 @@ export function updateIllustrationReferences(
     });
     if (new Set(characterProfiles.map((item) => item.id)).size !== characterProfiles.length)
       throw new HttpError(400, 'Duplicate illustration character profile');
+    const resolveOutfit = chatOutfitResolver(store, chatId);
     const candidates = new Set(
       illustrationReferenceCandidates(store, chatId).map((asset) => asset.id)
     );
@@ -487,6 +528,18 @@ export function updateIllustrationReferences(
       ])
     );
     for (const item of characterProfiles) {
+      if (item.outfits?.some((slot) => slot.referenceImageId)) {
+        const saved = prior.chatCharacterProfiles.find((profile) => profile.id === item.id);
+        item.outfits = item.outfits.map((slot) =>
+          resolveOutfit(
+            slot,
+            options.allowUnavailableReferences ||
+              saved?.outfits?.some(
+                (s) => s.id === slot.id && s.referenceImageId === slot.referenceImageId
+              )
+          )
+        );
+      }
       if (
         item.referenceRef &&
         !candidates.has(item.referenceRef) &&
@@ -537,28 +590,11 @@ export function updateIllustrationReferences(
     if (new Set(overrides.map((item) => item.id)).size !== overrides.length)
       throw new HttpError(400, 'Duplicate illustration character profile');
     const effectiveProfiles = inheritIllustrationProfiles(sharedProfiles, overrides);
-    const activeEntries = new Map<string, IllustrationReference>();
-    for (const item of references) activeEntries.set(`${item.role}:${item.ref}`, item);
-    for (const profile of effectiveProfiles) {
-      if (profile.referenceRef) {
-        activeEntries.delete(`style:${profile.referenceRef}`);
-        activeEntries.set(`character:${profile.referenceRef}`, {
-          ref: profile.referenceRef,
-          role: 'character',
-          ...(profile.referenceCrop ? { crop: profile.referenceCrop } : {}),
-        });
-      }
-      const activeOutfit = profile.outfits?.find((slot) => slot.id === profile.activeOutfitId);
-      if (activeOutfit?.referenceRef) {
-        activeEntries.set(`outfit:${activeOutfit.referenceRef}`, {
-          ref: activeOutfit.referenceRef,
-          role: 'outfit',
-          ...(activeOutfit.referenceCrop ? { crop: activeOutfit.referenceCrop } : {}),
-        });
-      }
-    }
-    if (activeEntries.size > 64)
-      throw new AppError(400, 'ILLUSTRATION_REFERENCES_TOO_MANY', { limit: 64 });
+    const activeEntries = activeIllustrationReferenceKeys(references, effectiveProfiles);
+    if (activeEntries.size > MAX_ILLUSTRATION_ACTIVE_REFERENCES)
+      throw new AppError(400, 'ILLUSTRATION_REFERENCES_TOO_MANY', {
+        limit: MAX_ILLUSTRATION_ACTIVE_REFERENCES,
+      });
     store.db
       .prepare(
         'INSERT INTO illustration_references(chat_id,revision,body) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,body=excluded.body'

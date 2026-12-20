@@ -278,7 +278,11 @@ export function defaultPromptWorkspace(): PromptWorkspace {
   };
 }
 
-type PromptSelection = { presetId: string; values: CurrentPrompt['values'] };
+type PromptSelection = {
+  presetId: string;
+  values: CurrentPrompt['values'];
+  workspaceEdits?: { from: number; to: number };
+};
 type StoredPromptWorkspace = Omit<PromptWorkspace, 'main' | 'translation'> & {
   main: PromptSelection | CurrentPrompt;
   translation: PromptSelection | CurrentPrompt;
@@ -374,17 +378,56 @@ function resolveSelection(
   };
 }
 
-export function savePromptWorkspace(store: Store, workspace: PromptWorkspace): void {
+// A named checkpoint can outlive the undo stack. Only consecutive preset edits made
+// through this selection may be crossed by a restore. A separate preset save breaks the range.
+function workspaceEditStart(selection: PromptSelection | CurrentPrompt, current: CurrentPrompt) {
+  const edits = 'workspaceEdits' in selection ? selection.workspaceEdits : undefined;
+  return edits && selection.presetId === current.presetId && edits.to === current.presetRevision
+    ? edits.from
+    : current.presetRevision;
+}
+
+function assertWorkspaceRestoreSource(
+  selection: PromptSelection | CurrentPrompt,
+  current: CurrentPrompt,
+  snapshot: CurrentPrompt
+) {
+  const from = workspaceEditStart(selection, current);
+  if (
+    snapshot.presetId !== current.presetId ||
+    !snapshot.presetRevision ||
+    !from ||
+    !current.presetRevision ||
+    snapshot.presetRevision < from ||
+    snapshot.presetRevision > current.presetRevision
+  )
+    throw new AppError(409, 'REVISION_CONFLICT');
+}
+
+export function savePromptWorkspace(
+  store: Store,
+  workspace: PromptWorkspace,
+  prior = workspace
+): void {
+  const previous = savedWorkspace(store);
   const saved = {
     ...workspace,
     ...Object.fromEntries(
-      roles.map((role) => [
-        role,
-        {
-          presetId: workspace[role].presetId,
-          values: workspace[role].optionValues ?? workspace[role].values,
-        },
-      ])
+      roles.map((role) => {
+        const current = workspace[role];
+        const from = workspaceEditStart(previous[role], prior[role]);
+        const to = current.presetRevision;
+        return [
+          role,
+          {
+            presetId: current.presetId,
+            values: current.optionValues ?? current.values,
+            ...(prior[role].presetId === current.presetId && from && to && from < to
+              ? { workspaceEdits: { from, to } }
+              : {}),
+          },
+        ];
+      })
     ),
   };
   store.db.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(JSON.stringify(saved));
@@ -645,12 +688,13 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
 export function updatePromptWorkspace(
   store: Store,
   b: UpdatePromptWorkspace,
-  appliedPreset?: { role: PromptRole; id: string },
+  source?: { role: PromptRole; id: string } | 'restore',
   inTransaction = false
 ): PromptWorkspace {
   const apply = () => {
     const prior = promptWorkspace(store);
     assertRevision(prior.revision, b.expectedRevision);
+    const restoring = source === 'restore' ? savedWorkspace(store) : undefined;
     const updates = Object.fromEntries(
       roles
         .filter((role) => b[role] !== undefined)
@@ -665,27 +709,34 @@ export function updatePromptWorkspace(
             throw error;
           }
           incoming.values = resolveEditablePromptValues(incoming.program, incoming.values);
-          if (incoming.presetId !== undefined && incoming.presetId !== prior[role].presetId)
+          if (restoring) assertWorkspaceRestoreSource(restoring[role], prior[role], incoming);
+          else if (incoming.presetId !== undefined && incoming.presetId !== prior[role].presetId)
             throw new HttpError(400, 'Prompt preset source can only change when applying a preset');
-          const applying = appliedPreset?.role === role;
-          const presetId = applying ? appliedPreset.id : prior[role].presetId;
+          const applying = source !== 'restore' && source?.role === role;
+          const presetId = applying ? source.id : prior[role].presetId;
           if (
             !applying &&
+            !restoring &&
             incoming.presetRevision !== undefined &&
             incoming.presetRevision !== prior[role].presetRevision
           )
             throw new AppError(409, 'REVISION_CONFLICT');
+          const defaults =
+            restoring && incoming.defaultValues
+              ? incoming.defaultValues
+              : prior[role].defaultValues;
           if (
             !applying &&
             (!isDeepStrictEqual(incoming.program, prior[role].program) ||
-              incoming.title !== prior[role].title)
+              incoming.title !== prior[role].title ||
+              !isDeepStrictEqual(defaults, prior[role].defaultValues))
           ) {
             store.product.promptPreset(
               {
                 title: incoming.title,
                 role,
                 program: incoming.program,
-                values: reconcilePromptValues(incoming.program, prior[role].defaultValues).values,
+                values: reconcilePromptValues(incoming.program, defaults).values,
                 expectedRevision: prior[role].presetRevision,
               },
               presetId,
@@ -694,19 +745,21 @@ export function updatePromptWorkspace(
           }
           const raw = record(b[role]);
           const overrides =
-            applying || Object.keys(record(raw.values)).length === 0
-              ? {}
-              : Object.hasOwn(raw, 'optionValues') &&
-                  !isDeepStrictEqual(incoming.optionValues, prior[role].optionValues)
-                ? incoming.optionValues!
-                : {
-                    ...prior[role].optionValues,
-                    ...Object.fromEntries(
-                      Object.entries(incoming.values).filter(
-                        ([id, value]) => !isDeepStrictEqual(value, prior[role].values[id])
-                      )
-                    ),
-                  };
+            restoring && incoming.optionValues
+              ? incoming.optionValues
+              : applying || Object.keys(record(raw.values)).length === 0
+                ? {}
+                : Object.hasOwn(raw, 'optionValues') &&
+                    !isDeepStrictEqual(incoming.optionValues, prior[role].optionValues)
+                  ? incoming.optionValues!
+                  : {
+                      ...prior[role].optionValues,
+                      ...Object.fromEntries(
+                        Object.entries(incoming.values).filter(
+                          ([id, value]) => !isDeepStrictEqual(value, prior[role].values[id])
+                        )
+                      ),
+                    };
           const next = resolveSelection(store, { presetId: presetId!, values: overrides }, role);
           return [role, next];
         })
@@ -723,7 +776,7 @@ export function updatePromptWorkspace(
         : {}),
       revision: prior.revision + 1,
     });
-    savePromptWorkspace(store, result);
+    savePromptWorkspace(store, result, prior);
     recordPromptWorkspaceUpdate(store.db);
     return result;
   };

@@ -430,6 +430,24 @@ describe('Reader visual state & presentation helpers', () => {
     expect(merged?.stage?.atmosphere).toBe('rain');
   });
 
+  it('applies numeric visual conditions without treating zero, false or missing values as interchangeable', () => {
+    const resolve = (workValues: Record<string, number | boolean>) =>
+      resolveWorkVisualPresentation({
+        visuals: {
+          defaultDensity: 'off',
+          variants: [
+            { when: { field: 'season', equals: '0' }, defaultDensity: 'subtle' },
+            { when: { field: 'season', equals: '2.50' }, defaultDensity: 'vn' },
+          ],
+        },
+        workValues,
+      }).defaultDensity;
+    expect(resolve({ season: 0 })).toBe('subtle');
+    expect(resolve({ season: 2.5 })).toBe('vn');
+    expect(resolve({ season: false })).toBe('off');
+    expect(resolve({})).toBe('off');
+  });
+
   it('validates image URLs and framing math safely', () => {
     expect(isSafeVisualImageUrl(BLOB('a'))).toBe(true);
     expect(isSafeVisualImageUrl('/api/assets/abc_123')).toBe(true);

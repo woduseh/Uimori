@@ -936,6 +936,7 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
   await selectSettingsSection(page, '에이전트와 구독');
   const panel = page.getByRole('region', { name: 'Codex 에이전트 연결' });
   await expect(panel).toContainText('로그인 필요');
+  await expect(panel).toContainText('도우미 대화는 Antigravity를 사용해요.');
   await expect(panel.getByRole('button', { name: 'Codex 상태 다시 확인' })).toBeVisible();
   expect(mutations).toEqual([]);
   await panel.getByRole('button', { name: 'ChatGPT로 로그인', exact: true }).click();

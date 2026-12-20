@@ -2,6 +2,12 @@ import type { DatabaseSync } from 'node:sqlite';
 
 export const foldSearchText = (text: string) => text.normalize('NFC').toLowerCase();
 
+export function invalidateManuscriptSearch(db: DatabaseSync, sourceId: string) {
+  db.prepare(
+    'INSERT INTO search_dirty_sources(source_id,revision) VALUES(?,1) ON CONFLICT(source_id) DO UPDATE SET revision=revision+1'
+  ).run(sourceId);
+}
+
 export function initSearchTrigrams(db: DatabaseSync) {
   db.exec(`
     CREATE VIRTUAL TABLE IF NOT EXISTS search_trigrams USING fts5(text,content='',contentless_delete=1,tokenize='trigram',detail=none);

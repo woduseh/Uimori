@@ -1,0 +1,21 @@
+.studio-view-field-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.studio-view-field-row > input {
+  flex: 1 1 9rem;
+}
+
+.studio-view-field-row > select {
+  flex: 0 1 7rem;
+}
+
+.studio-view-field-row > .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

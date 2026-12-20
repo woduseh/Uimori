@@ -18,6 +18,8 @@ export const CUSTOM_VIEW_SLOT_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/u;
 export const NATIVE_WORK_MAX_CUSTOM_VIEWS = 64;
 export const CUSTOM_VIEW_MAX_PROPS = 32;
 export const CUSTOM_VIEW_MAX_SLOTS = 16;
+export const CUSTOM_VIEW_MAX_ENUM_VALUES = 32;
+export const CUSTOM_VIEW_ENUM_VALUE_MAX_CHARS = 100;
 export const CUSTOM_VIEW_MAX_CSS_CHARS = 100_000;
 
 export type NativeCustomViewProp = {
@@ -61,6 +63,18 @@ export type ParsedCustomViewOccurrence = {
 };
 
 const FORBIDDEN_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function customViewIncludedInPrompt(view: NativeCustomViewDefinition): boolean {
+  return view.includeInPrompt ?? view.placement !== 'stage';
+}
+
+export function isCustomViewSlotName(name: string): boolean {
+  return CUSTOM_VIEW_SLOT_NAME_PATTERN.test(name) && !FORBIDDEN_NAMES.has(name);
+}
+
+export function isCustomViewPropName(name: string): boolean {
+  return CUSTOM_VIEW_PROP_NAME_PATTERN.test(name) && !FORBIDDEN_NAMES.has(name);
+}
 
 function failView(reason: string): never {
   throw new ValidationError(400, 'NATIVE_WORK_INVALID', reason);
@@ -150,8 +164,7 @@ export function validateNativeCustomViews(value: unknown): NativeCustomViewDefin
         }
         if (
           typeof p.name !== 'string' ||
-          !CUSTOM_VIEW_PROP_NAME_PATTERN.test(p.name) ||
-          FORBIDDEN_NAMES.has(p.name) ||
+          !isCustomViewPropName(p.name) ||
           seenProps.has(p.name.toLowerCase())
         ) {
           failView('NATIVE_WORK_VIEW_PROP_NAME');
@@ -181,8 +194,11 @@ export function validateNativeCustomViews(value: unknown): NativeCustomViewDefin
           if (
             !Array.isArray(p.enumValues) ||
             p.enumValues.length === 0 ||
-            p.enumValues.length > 32 ||
-            p.enumValues.some((v) => typeof v !== 'string' || !v.trim() || v.length > 100)
+            p.enumValues.length > CUSTOM_VIEW_MAX_ENUM_VALUES ||
+            p.enumValues.some(
+              (v) =>
+                typeof v !== 'string' || !v.trim() || v.length > CUSTOM_VIEW_ENUM_VALUE_MAX_CHARS
+            )
           ) {
             failView('NATIVE_WORK_VIEW_PROP_ENUM');
           }
@@ -213,12 +229,7 @@ export function validateNativeCustomViews(value: unknown): NativeCustomViewDefin
         if (Reflect.ownKeys(s).some((k) => typeof k !== 'string' || !slotAllowed.includes(k))) {
           failView('NATIVE_WORK_VIEW_SLOT_FIELDS');
         }
-        if (
-          typeof s.name !== 'string' ||
-          !CUSTOM_VIEW_SLOT_NAME_PATTERN.test(s.name) ||
-          FORBIDDEN_NAMES.has(s.name) ||
-          seenSlots.has(s.name)
-        ) {
+        if (typeof s.name !== 'string' || !isCustomViewSlotName(s.name) || seenSlots.has(s.name)) {
           failView('NATIVE_WORK_VIEW_SLOT_NAME');
         }
         seenSlots.add(s.name);
@@ -517,7 +528,7 @@ export function extractStandaloneCustomViewTag(
     if (!view) return null;
     if ((view.placement ?? 'block') !== 'block') return null;
     if (view.frameless === false) return null;
-    if (view.includeInPrompt !== false) return null;
+    if (customViewIncludedInPrompt(view)) return null;
   }
   return occ.tag;
 }
@@ -1344,18 +1355,15 @@ export function projectCustomViewPlainText(text: string): string {
 export function renderNativeWorkCustomViewsGuide(
   views: readonly NativeCustomViewDefinition[] | undefined
 ): string {
-  const active = (views ?? []).filter((v) =>
-    v.placement === 'stage' ? v.includeInPrompt === true : v.includeInPrompt !== false
-  );
+  const active = (views ?? []).filter(customViewIncludedInPrompt);
   if (active.length === 0) return '';
   const lines: string[] = [
     'Use these compact `<ui:tag>` elements directly in prose when presenting structured in-world UI (keep tags concise; the reader renders full styled views automatically):',
   ];
   for (const view of active) {
     const propSigs = (view.props ?? []).map((p) => {
-      const hint =
-        p.type === 'enum' && p.enumValues?.length ? p.enumValues.join('|') : (p.type ?? 'string');
-      return `${p.name}="${hint}"`;
+      const hint = p.type === 'enum' ? p.enumValues?.join('|') || 'string' : (p.type ?? 'string');
+      return `${p.name}="${escapeHtmlText(hint)}"`;
     });
     const attrStr = propSigs.length > 0 ? ` ${propSigs.join(' ')}` : '';
     const namedSlots = (view.slots ?? []).filter((s) => s.name !== 'default');

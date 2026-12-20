@@ -6,13 +6,7 @@ import {
   readerEndpoints,
 } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
-import {
-  isLegacyRisuContent,
-  isNativeModuleContent,
-  isNativePersonaContent,
-  type Content,
-  type CurrentPrompt,
-} from '../../../core/product.js';
+import { canUseContentAs, type Content, type CurrentPrompt } from '../../../core/product.js';
 import {
   combinationOwner,
   matchesPromptCombination,
@@ -915,11 +909,7 @@ export function useStory() {
           module = (await callEndpoint(libraryEndpoints.readContent, { id })) as Content;
         }
         if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return false;
-        if (
-          !isNativeModuleContent(module) &&
-          (!isLegacyRisuContent(module) || !module.package) &&
-          !module.hasPackage
-        )
+        if (!canUseContentAs(module, 'module'))
           throw new UiError('추가할 모듈을 찾지 못했어요. 서재를 다시 확인해 주세요.');
         const existing = profile.packageAttachments ?? [];
         if (existing.some((item) => item.id === module.id && item.role === 'module'))
@@ -934,12 +924,7 @@ export function useStory() {
         });
       } else {
         const persona = allContents.find(
-          (item) =>
-            (item.kind === 'persona' ||
-              isNativePersonaContent(item) ||
-              (isLegacyRisuContent(item) && item.package) ||
-              item.hasPackage) &&
-            refValue(item) === value
+          (item) => canUseContentAs(item, 'persona') && refValue(item) === value
         );
         if (value && !persona) throw new UiError('선택한 페르소나를 찾지 못했어요.');
         const packageAttachments = (profile.packageAttachments ?? []).filter(

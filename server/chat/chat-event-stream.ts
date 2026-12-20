@@ -152,6 +152,16 @@ export function createChatEventStreams(sources: ChatEventSources) {
   };
 
   return {
+    // One-shot effects are only for the reader attached now, never persisted or replayed.
+    publishTurnEffects(chatId: string, effects: { notice?: string; sfx: string[] }) {
+      const data = JSON.stringify({ kind: 'work.turn-effects', ...effects });
+      for (const connection of connections.get(chatId) ?? []) {
+        const { response, authorized, blocked } = connection;
+        if (blocked || response.writableNeedDrain || response.destroyed || response.writableEnded)
+          continue;
+        if (authorized()) send(connection, data);
+      }
+    },
     publish(chatId: string) {
       for (const connection of connections.get(chatId) ?? []) pump(connection);
     },

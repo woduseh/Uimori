@@ -10,6 +10,9 @@ import { validateVisibilityRule, type VisibilityRule } from './narrative-entitie
 import { validatePackageImages, type PackageImage } from './package-images.js';
 import { validatePackageModules, type PackageModuleRef } from './package-features.js';
 import {
+  MAX_WORK_AUDIO_CROSSFADE_MS,
+  MAX_WORK_AUDIO_GUIDE_CHARS,
+  MAX_WORK_AUDIO_THEME_TRACKS,
   MAX_WORK_AUDIO_THEMES,
   MAX_WORK_AUDIO_TRACKS,
   MAX_WORK_CUSTOM_CSS_CHARS,
@@ -1095,7 +1098,7 @@ export function validateNativeWorkAudio(value: unknown): NativeWorkAudioDefiniti
   const raw = plainObject(value, ['guideMd', 'tracks', 'themes'], 'NATIVE_WORK_AUDIO_FIELDS');
   const out: NativeWorkAudioDefinition = {};
   if (raw.guideMd !== undefined) {
-    if (typeof raw.guideMd !== 'string' || raw.guideMd.length > 12_000) {
+    if (typeof raw.guideMd !== 'string' || raw.guideMd.length > MAX_WORK_AUDIO_GUIDE_CHARS) {
       fail('NATIVE_WORK_AUDIO_GUIDE');
     }
     if (raw.guideMd.trim()) out.guideMd = raw.guideMd;
@@ -1204,7 +1207,11 @@ export function validateNativeWorkAudio(value: unknown): NativeWorkAudioDefiniti
       if (typeof th.label !== 'string' || !th.label.trim() || th.label.trim().length > 120) {
         fail('NATIVE_WORK_AUDIO_THEME_LABEL');
       }
-      const refs = uniqueIdList(th.trackIds, 64, 'NATIVE_WORK_AUDIO_THEME_TRACKS');
+      const refs = uniqueIdList(
+        th.trackIds,
+        MAX_WORK_AUDIO_THEME_TRACKS,
+        'NATIVE_WORK_AUDIO_THEME_TRACKS'
+      );
       if (refs.length === 0 || refs.some((ref) => !trackIds.has(ref))) {
         fail('NATIVE_WORK_AUDIO_THEME_TRACK_REFERENCE');
       }
@@ -1217,7 +1224,7 @@ export function validateNativeWorkAudio(value: unknown): NativeWorkAudioDefiniti
           typeof th.crossfadeMs !== 'number' ||
           !Number.isSafeInteger(th.crossfadeMs) ||
           th.crossfadeMs < 0 ||
-          th.crossfadeMs > 10_000
+          th.crossfadeMs > MAX_WORK_AUDIO_CROSSFADE_MS
         ) {
           fail('NATIVE_WORK_AUDIO_THEME_CROSSFADE');
         }
@@ -1228,6 +1235,30 @@ export function validateNativeWorkAudio(value: unknown): NativeWorkAudioDefiniti
     if (Object.keys(themes).length > 0) out.themes = themes;
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function withNativeWorkAudioTracks(
+  work: NativeWork,
+  tracks: NativeWorkAudioTrack[]
+): NativeWork {
+  // Explicit pools may use an effect as ambient sound. Only remove links to deleted tracks.
+  const keep = new Set(tracks.map((t) => t.id));
+  const themes: Record<string, NativeWorkAudioTheme> = {};
+  for (const [id, theme] of Object.entries(work.audio?.themes ?? {})) {
+    const trackIds = theme.trackIds.filter((trackId) => keep.has(trackId));
+    if (trackIds.length) themes[id] = { ...theme, trackIds };
+  }
+  const next = { ...work };
+  if (!tracks.length && !work.audio?.guideMd) {
+    delete next.audio;
+  } else {
+    next.audio = {
+      ...(work.audio?.guideMd ? { guideMd: work.audio.guideMd } : {}),
+      ...(tracks.length ? { tracks } : {}),
+      ...(Object.keys(themes).length ? { themes } : {}),
+    };
+  }
+  return next;
 }
 
 export function renderNativeWorkAudioGuide(audio?: NativeWorkAudioDefinition): string {

@@ -5,6 +5,7 @@ import type { SceneContext } from '#contracts';
 import { parseInput } from '../endpoint.js';
 import { assertRevision } from '../app-errors.js';
 import { number } from '../request-validation.js';
+import { invalidateManuscriptSearch } from './search-schema.js';
 export type { SceneContext } from '#contracts';
 
 export const DEFAULT_SCENE_CONTEXT: SceneContext = {
@@ -41,6 +42,23 @@ export function readSceneContext(db: DatabaseSync, sourceId: string): SceneConte
   return sceneContextFromRow(row);
 }
 
+export function readEnabledSceneRequests(store: Store, ids: string[]) {
+  const requests = new Map<string, string>();
+  if (!ids.length) return requests;
+  const rows = store.db
+    .prepare(`
+    SELECT s.id,COALESCE(sc.request_text,r.request,s.request_text) AS request
+    FROM sources s LEFT JOIN runs r ON r.id=s.run_id
+    LEFT JOIN scene_context sc ON sc.source_id=s.id
+    WHERE s.id IN (SELECT value FROM json_each(?)) AND COALESCE(sc.request_enabled,1)=1
+  `)
+    .all(JSON.stringify(ids));
+  for (const row of rows) {
+    if (typeof row.request === 'string') requests.set(String(row.id), row.request);
+  }
+  return requests;
+}
+
 export function updateSceneContext(store: Store, sourceId: string, value: unknown): SceneContext {
   const { expectedRevision, requestText, requestEnabled, sceneEnabled } = parseInput(
     sceneContextBody,
@@ -74,6 +92,7 @@ export function updateSceneContext(store: Store, sourceId: string, value: unknow
         Number(next.requestEnabled),
         Number(next.sceneEnabled)
       );
+    if (next.requestText !== current.requestText) invalidateManuscriptSearch(store.db, sourceId);
     store.event(source.chatId, 'source.context', sourceId);
     return next;
   });

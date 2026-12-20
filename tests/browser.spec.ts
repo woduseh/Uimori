@@ -87,6 +87,39 @@ async function editSceneRequest(page: Page) {
   return scene.getByRole('textbox', { name: '요청 수정 내용', exact: true });
 }
 
+test('standalone manuscript shows the opening and edits its request without a run', async ({
+  page,
+  request,
+}) => {
+  const empty = await postFixtureChat(request, { data: { title: '직접 작성한 원고' } });
+  const transcript = await fixtureTranscript(request, await empty.json());
+  transcript.entries.push(
+    { request: '', text: '문이 열렸다.', translation: null },
+    { request: '안으로 들어간다.', text: '안은 조용했다.', translation: null }
+  );
+  const imported = await request.post('/api/chats/import-transcript', {
+    data: { transcript, idempotencyKey: randomUUID() },
+  });
+  expect(imported.ok(), await imported.text()).toBeTruthy();
+  const { chat } = await imported.json();
+  await page.goto(`/?chat=${chat.id}`);
+  const scenes = page.getByTestId('source');
+  await expect(scenes).toHaveCount(2);
+  await expect(scenes.first().getByText('첫 메시지', { exact: true })).toBeVisible();
+  await expect(scenes.first().getByTestId('source-request')).toHaveCount(0);
+  const second = scenes.nth(1);
+  await expect(second.getByTestId('source-request')).toHaveText('안으로 들어간다.');
+  await second.getByLabel('요청 및 컨텍스트 메뉴', { exact: true }).click();
+  await second.getByRole('button', { name: '요청 수정', exact: true }).click();
+  await second.getByLabel('요청 수정 내용').fill('안으로 살며시 들어간다.');
+  await second.getByRole('button', { name: '입력 저장', exact: true }).click();
+  await expect(second.getByTestId('source-request')).toHaveText('안으로 살며시 들어간다.');
+  await page.reload();
+  await expect(second.getByTestId('source-request')).toHaveText('안으로 살며시 들어간다.');
+  await expect(second.getByText('수정 전 입력 보기', { exact: true })).toBeVisible();
+  expect((await detail(request, chat.id)).runs).toHaveLength(0);
+});
+
 test('request edit compares the revision captured before another tab saved, including after reload', async ({
   page,
   context,

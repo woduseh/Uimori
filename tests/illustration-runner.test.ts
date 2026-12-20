@@ -17,6 +17,7 @@ import {
   removeIllustration,
   requeueIllustration,
   reserveIllustrationPlan,
+  reserveSelectedIllustrations,
   queuedIllustrations,
   cancelIllustration,
   failIllustration,
@@ -30,11 +31,15 @@ import {
   NOVELAI_CREDENTIAL_ID,
   frozenIllustrationReferences,
   illustrationReferences,
+  illustrationSettingsView,
+  updateIllustrationSettings,
   promoteIllustrationToReference,
   updateIllustrationReferences,
 } from '../server/illustration/illustration-settings.js';
 import { writeRisuZip } from '../server/risu/risu-export-codec.js';
 import { CredentialStore } from '../server/providers/credentials.js';
+import { executeMcpTool } from '../server/helper/mcp-tools.js';
+import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
 import {
   captureIllustrationReferences,
   restoreIllustrationReferences,
@@ -280,6 +285,103 @@ describe('illustration runner with the synthetic generator', () => {
 });
 
 describe('illustration runner through the Codex image turn', () => {
+  test('rerolls guard reuse before enqueueing and expose availability without the prompt body', async () => {
+    const store = createTestStore();
+    const { source } = chatWithSource(store);
+    const model = { id: codexModel(store).id };
+    const { revision, ...settings } = illustrationSettingsView(store);
+    updateIllustrationSettings(store, {
+      ...settings,
+      expectedRevision: revision,
+      codex: { ...settings.codex, model, promptModel: model },
+      comfyui: { ...settings.comfyui, baseUrl: 'http://127.0.0.1:8188', promptModel: model },
+    });
+    const preset = fixtureIllustrationPreset(store, { title: 'Watercolor' });
+    const other = fixtureIllustrationPreset(store, {
+      title: 'Charcoal',
+      styleGuidance: 'charcoal',
+    });
+    const comfy = fixtureIllustrationPreset(store, {
+      title: 'Comfy',
+      comfyui: { workflow: FIXTURE_WORKFLOW },
+    });
+    const jobs = reserveSelectedIllustrations(
+      store,
+      source,
+      splitSource(source).map(({ anchor, text }) => ({
+        startAnchor: anchor,
+        endAnchor: anchor,
+        focus: text,
+      })),
+      { presetId: preset.id }
+    );
+    const prompt = { prompt: 'A lantern on the water.', negativePrompt: '', caption: '등불' };
+    for (const [index, job] of jobs.entries()) {
+      const claimed = claimIllustration(store, job.id, 'worker')!;
+      completeIllustration(
+        store,
+        job.id,
+        claimed.job.generation,
+        'worker',
+        [{ mime: 'image/png', bytes: PNG, caption: '등불' }],
+        { stage: 'store', attempts: [], retries: [], ...(index === 0 ? { prompt } : {}) }
+      );
+    }
+    const reader = illustrationsForSources(store, [source.id]);
+    const [first, missing] = jobs;
+    expect(reader.find((item) => item.id === first.id)?.hasStoredPrompt).toBe(true);
+    expect(reader.find((item) => item.id === first.id)?.diagnostic?.prompt).toBeUndefined();
+    expect(reader.find((item) => item.id === missing.id)?.hasStoredPrompt).toBeFalsy();
+    const reuse = { presetId: preset.id, reusePrompt: true };
+    for (const opts of [
+      { ...reuse, presetId: comfy.id },
+      { ...reuse, presetId: other.id },
+      { ...reuse, directingMode: 'comic' as const },
+    ]) {
+      expect(() =>
+        regenerateIllustration(store, first.id, false, undefined, undefined, opts)
+      ).toThrow('ILLUSTRATION_PROMPT_REUSE_UNAVAILABLE');
+    }
+    expect(() =>
+      regenerateIllustration(store, first.id, false, 'change it', undefined, reuse)
+    ).toThrow('ILLUSTRATION_PROMPT_REUSE_UNAVAILABLE');
+    expect(() =>
+      regenerateIllustration(store, missing.id, false, undefined, undefined, reuse)
+    ).toThrow('ILLUSTRATION_PROMPT_REUSE_UNAVAILABLE');
+    for (const option of [
+      { keepSeed: true },
+      { aspectOverride: 'portrait' as const },
+      { img2imgStrength: 0.5 },
+    ]) {
+      expect(() =>
+        regenerateIllustration(store, first.id, false, undefined, undefined, {
+          ...reuse,
+          ...option,
+        })
+      ).toThrow('ILLUSTRATION_CODEX_REROLL_UNSUPPORTED');
+    }
+    expect(queuedIllustrations(store)).toHaveLength(0);
+    const reroll = regenerateIllustration(store, first.id, false, undefined, undefined, reuse);
+    const executeCodex = vi.fn<NonNullable<IllustrationRunnerHooks['executeCodex']>>();
+    const observed = hooks(store, {
+      executeCodex,
+      generateCodexImage: async (_connection, request) => {
+        expect(JSON.parse(request.text).prompt).toBe(prompt.prompt);
+        return {
+          status: 'completed',
+          images: [{ mime: 'image/png', bytes: PNG }],
+          revisedPrompt: null,
+          text: '{"caption":"등불"}',
+          error: null,
+          usage: { inputTokens: 1, outputTokens: 1, costUsd: null, raw: null, priceRevision: null },
+        };
+      },
+    });
+    expect(await runIllustrationJob(store, reroll.id, 'worker', observed.options)).toMatchObject({
+      status: 'completed',
+    });
+    expect(executeCodex).not.toHaveBeenCalled();
+  });
   test('a separate prompt model stops Codex dispatch for invalid prompt output', async () => {
     const store = createTestStore();
     const { source } = chatWithSource(store);
@@ -1581,6 +1683,94 @@ test('promoteIllustrationToReference binds generated cut with crop to outfit slo
   expect(frozenIllustrationReferences(store, restoredChat.id)).toEqual([
     expect.objectContaining({ ref: restoredRef, role: 'outfit', crop }),
   ]);
+});
+
+test('MCP cut_redraw applies the HTTP reroll options to the selected variant behind the paid gate', async () => {
+  const store = createTestStore();
+  const { chat, source } = chatWithSource(store);
+  const model = { id: codexModel(store).id };
+  const { revision, ...settings } = illustrationSettingsView(store);
+  updateIllustrationSettings(store, {
+    ...settings,
+    expectedRevision: revision,
+    novelaiToken: 'synthetic-token',
+    novelai: { ...settings.novelai, promptModel: model },
+  });
+  const preset = fixtureIllustrationPreset(store, { generator: 'novelai' });
+  const { anchor } = splitSource(source)[0]!;
+  const [job] = reserveSelectedIllustrations(store, source, [
+    { startAnchor: anchor, endAnchor: anchor, focus: 'The pier' },
+  ]);
+  const claimed = claimIllustration(store, job.id, 'worker')!;
+  completeIllustration(
+    store,
+    job.id,
+    claimed.job.generation,
+    'worker',
+    [{ mime: 'image/png', bytes: PNG, caption: 'Pier' }],
+    {
+      stage: 'store',
+      attempts: [],
+      retries: [],
+      prompt: { prompt: 'watercolor, pier', negativePrompt: 'blurry', caption: 'Pier' },
+      compiled: { generator: 'novelai', directingMode: 'standard', seed: 42 },
+    }
+  );
+  const picture = projectIllustration(store, illustrationJob(store, job.id));
+  const image = picture.images[0]!;
+  const call = async (args: Record<string, unknown>) => {
+    const result = await executeMcpTool(
+      'illustration_manage',
+      {
+        chatId: chat.id,
+        imageId: image.id,
+        ...args,
+      },
+      {
+        store,
+        signal: new AbortController().signal,
+        chatChanged: vi.fn(),
+        sceneChanged: vi.fn(),
+        chatDeleted: vi.fn(),
+      }
+    );
+    const first = result.content[0]!;
+    if (first.type !== 'text') throw new Error('Expected MCP text result');
+    return JSON.parse(first.text);
+  };
+  const read = await call({ action: 'cut_read', includeImage: false });
+  expect(read).toMatchObject({ hasStoredPrompt: true, seed: 42, directingMode: 'standard' });
+  const args = {
+    action: 'cut_redraw',
+    expectedSourceHash: read.currentSourceHash,
+    expectedPresentationRevision: read.presentationRevision,
+    expectedLatestJobId: read.latestJobId,
+    presetId: preset.id,
+    keepSeed: true,
+    reusePrompt: true,
+    img2imgStrength: 0.55,
+    aspectOverride: 'landscape',
+    directingMode: 'comic',
+  };
+  expect(await call(args)).toMatchObject({ code: 'MCP_PAID_GENERATION_DISABLED' });
+  updateAgentPermissions(store, { mcpAllowPaidGeneration: true });
+  expect(await call({ ...args, changeRequest: 'new request' })).toMatchObject({
+    code: 'ILLUSTRATION_PROMPT_REUSE_UNAVAILABLE',
+  });
+  expect(queuedIllustrations(store)).toHaveLength(0);
+  const redraw = await call(args);
+  expect(redraw).toMatchObject({ status: 'queued' });
+  expect(illustrationJob(store, redraw.jobId).input).toMatchObject({
+    directingMode: 'comic',
+    preset: { id: preset.id },
+    target: { prompt: { prompt: 'watercolor, pier', aspect: 'landscape' } },
+    reroll: {
+      seed: 42,
+      reusePrompt: true,
+      aspectOverride: 'landscape',
+      img2img: { imageHash: image.hash, strength: 0.55 },
+    },
+  });
 });
 
 test('NovelAI img2img redraw sends action img2img with source image and records img2imgStrength', async () => {

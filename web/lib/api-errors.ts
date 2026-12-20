@@ -145,6 +145,10 @@ export const appErrorMessages = {
     '삽화 모델 또는 연결을 사용할 수 없어요. 모델 프리셋과 연결 상태를 확인해 주세요.',
   ILLUSTRATION_CODEX_CONNECTION_REQUIRED: 'Codex 삽화 모델은 Codex 연결의 모델 프리셋이어야 해요.',
   ILLUSTRATION_PROMPT_MODEL_REQUIRED: '설정 → 역할별 모델에서 삽화 프롬프트 모델을 선택해 주세요.',
+  ILLUSTRATION_CODEX_REROLL_UNSUPPORTED:
+    'Codex에서는 비율 지정, 시드 고정, 구도 유지를 지원하지 않아요.',
+  ILLUSTRATION_PROMPT_REUSE_UNAVAILABLE:
+    '기존 프롬프트를 재사용할 수 없어 예약하지 않았어요. 설정을 확인하거나 재사용을 끄고 다시 요청해 주세요.',
   ILLUSTRATION_SOURCE_CHANGED: '원문이 바뀌었어요. 새로고침한 뒤 다시 요청해 주세요.',
   ILLUSTRATION_NOT_RETRYABLE: '완료되거나 진행 중인 삽화는 다시 요청할 수 없어요.',
   ILLUSTRATION_RESERVATION_FAILED: '삽화 작업을 예약하지 못했어요. 설정 → 삽화를 확인해 주세요.',

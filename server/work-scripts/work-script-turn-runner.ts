@@ -10,6 +10,8 @@ import {
 } from '../../core/work-state-actions.js';
 import { propagateBranchStateInTransaction } from '../chat/propagate-work-state.js';
 import { isSourceAuthoredOpening } from '../chat/authored-opening.js';
+import { readEnabledSceneRequests } from '../chat/scene-context.js';
+import { recentScriptTurns } from './work-script-context.js';
 import {
   ensureSceneCheckpointInTransaction,
   readSceneCheckpoint,
@@ -97,6 +99,8 @@ export async function runPostCommitWorkScript(
     sourceId: string;
     runId?: string | null;
     trigger: 'commit' | 'edit';
+    editedHash?: string;
+    allowAux?: boolean;
     writebackApplied?: boolean;
     providerHooks?: WorkScriptProviderHooks;
     publish?: (chatId: string) => void;
@@ -112,6 +116,7 @@ export async function runPostCommitWorkScript(
     return { ran: false, changed: false };
   }
   if (source.chatId !== params.chatId) return { ran: false, changed: false };
+  if (params.editedHash && source.hash !== params.editedHash) return { ran: false, changed: false };
   if (!chat.botId) return { ran: false, changed: false };
 
   let bot: ReturnType<Store['product']['stored']>;
@@ -206,24 +211,8 @@ export async function runPostCommitWorkScript(
   }
 
   const openingMeta = resolveChatOpeningMeta(store, params.sourceId, bot.work);
-  const historyEntries = store.history(source.parentRevision).slice(-3);
-  const recentTurns = historyEntries.map((h) => {
-    let prevRequestText = '';
-    try {
-      prevRequestText = store.sourceMetadata(h.revision).requestText ?? '';
-    } catch {}
-    return {
-      sourceId: h.revision,
-      requestText: prevRequestText,
-      text: h.text,
-    };
-  });
-  const runRequestRow = source.runId
-    ? (store.db.prepare('SELECT request FROM runs WHERE id=?').get(source.runId) as
-        | { request: string | null }
-        | undefined)
-    : undefined;
-  const requestText = runRequestRow?.request ?? '';
+  const recentTurns = recentScriptTurns(store, store.history(source.parentRevision));
+  const requestText = readEnabledSceneRequests(store, [source.id]).get(source.id) ?? '';
   const userName = resolveChatPersonaTitle(store, params.chatId);
 
   const hookResult = await runWorkScriptTurnCommittedHook(store, {
@@ -247,7 +236,8 @@ export async function runPostCommitWorkScript(
     openingTitle: openingMeta.openingTitle,
     userName,
     sceneCount: openingMeta.sceneCount,
-    chatSettings: chat.settings,
+    chatSettings:
+      params.allowAux === false ? { ...chat.settings, workScriptAuxEnabled: false } : chat.settings,
     providerHooks: params.providerHooks,
     signal: params.signal,
   });
@@ -288,7 +278,7 @@ export async function runPostCommitWorkScript(
     return { ran: false, changed: false };
   }
 
-  let persisted: { changed: boolean };
+  let persisted: { changed: boolean; deliverEffects?: boolean };
   try {
     persisted = store.transaction(() => {
       if (!stillCurrent()) return { changed: false };
@@ -441,7 +431,10 @@ export async function runPostCommitWorkScript(
       if (stateChanged || controlsChanged) {
         store.event(params.chatId, 'context.updated', params.sourceId);
       }
-      return { changed: stateChanged || controlsChanged };
+      return {
+        changed: stateChanged || controlsChanged,
+        deliverEffects: store.chat(params.chatId).headRevision === params.sourceId,
+      };
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -451,6 +444,14 @@ export async function runPostCommitWorkScript(
 
   if (persisted.changed) {
     params.publish?.(params.chatId);
+  }
+  if (persisted.deliverEffects) {
+    const sfx = hookResult.uiEffects.flatMap((effect) =>
+      effect.type === 'playSfx' ? [effect.track] : []
+    );
+    if (hookResult.notice || sfx.length) {
+      store.onTurnEffects?.(params.chatId, { notice: hookResult.notice, sfx });
+    }
   }
   return { ran: true, changed: persisted.changed };
 }

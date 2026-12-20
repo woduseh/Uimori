@@ -213,6 +213,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     publishChat: chatEvents.publish,
   });
   store.observeChanges((chatId) => live.notify(chatId));
+  store.onTurnEffects = chatEvents.publishTurnEffects;
   store.observeInvalidations((name) => live.invalidate(name));
   store.observeImageCleanup(() => {
     void imageCleanup.flush();

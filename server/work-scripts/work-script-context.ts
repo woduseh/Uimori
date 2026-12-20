@@ -1,10 +1,25 @@
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import type { RunSnapshot } from '../../core/types.js';
+import { readEnabledSceneRequests } from '../chat/scene-context.js';
 import { isSourceAuthoredOpening } from '../chat/authored-opening.js';
 import { resolveWorkControlsAtRevision, resolveWorkStateAtRevision } from '../chat/scene-tree.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import type { Store } from '../store.js';
 import { runWorkScriptProjectContext } from './work-script-runtime.js';
+
+export function recentScriptTurns(store: Store, history: RunSnapshot['history']) {
+  const recent = history.filter((entry) => entry.sceneContext?.sceneEnabled !== false).slice(-3);
+  const requests = readEnabledSceneRequests(
+    store,
+    recent.map((entry) => entry.revision)
+  );
+  return recent.map((entry) => ({
+    sourceId: entry.revision,
+    requestText:
+      entry.sceneContext?.requestEnabled === false ? '' : (requests.get(entry.revision) ?? ''),
+    text: entry.text,
+  }));
+}
 
 function resolvePersonaName(store: Store, snapshot: RunSnapshot): string {
   const personaRef = snapshot.profile?.packageAttachments?.find((a) => a.role === 'persona');
@@ -64,17 +79,7 @@ export async function attachWorkScriptProjectContext(
   }
 
   const turnNumber = Math.max(0, history.length - openingCount) + 1;
-  const recentTurns = history.slice(-3).map((entry) => {
-    let requestText = '';
-    try {
-      requestText = store.sourceMetadata(entry.revision).requestText ?? '';
-    } catch {}
-    return {
-      sourceId: entry.revision,
-      requestText,
-      text: entry.text,
-    };
-  });
+  const recentTurns = recentScriptTurns(store, history);
 
   const projected = await runWorkScriptProjectContext(store, {
     content: nativeWork,

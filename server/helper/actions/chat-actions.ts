@@ -124,21 +124,22 @@ export const chatManageTool: MultiActionToolDef<
     },
     create: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },
-      handler: (args, ctx, rawArgs) => {
-        let created: ReturnType<typeof createHelperChat> | undefined;
-        const result = ctx.runMutation('chat_manage', rawArgs, undefined, () => {
-          created = createHelperChat(ctx.store, `${ctx.mode}:${randomUUID()}`, omitAction(args), {
+      handler: async (args, ctx, rawArgs) => {
+        const created = await createHelperChat(
+          ctx.store,
+          `${ctx.mode}:${randomUUID()}`,
+          omitAction(args),
+          {
             mcp: ctx.mode === 'mcp',
-          });
-          return created.result;
-        });
-        if (created) {
-          if (ctx.mode === 'acp') {
-            ctx.effects.chatCreated?.(String(result.chatId), created.autoTitle);
-            if (created.run?.status === 'queued') ctx.effects.storyStarted?.({ run: created.run });
-          } else {
-            ctx.effects.chatChanged(String(result.chatId));
+            commit: (apply) => ctx.runMutation('chat_manage', rawArgs, undefined, apply),
           }
+        );
+        const { result } = created;
+        if (ctx.mode === 'acp') {
+          ctx.effects.chatCreated?.(String(result.chatId), created.autoTitle);
+          if (created.run?.status === 'queued') ctx.effects.storyStarted?.({ run: created.run });
+        } else {
+          ctx.effects.chatChanged(String(result.chatId));
         }
         return result;
       },

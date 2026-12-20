@@ -191,13 +191,14 @@ export function buildTranslationContinuationInstruction(
       ? [
           'Your previous translation of `source.text` was interrupted before reaching the end. The already-translated prefix is supplied in `source.partialTranslation`.',
           'Continue translating `source.text` immediately from the exact point where `source.partialTranslation` stops, through the very end of `source.text`.',
-          'Output ONLY the remaining untranslated continuation in natural Korean. Do not repeat any text already present in `source.partialTranslation`, and do not add commentary, notes, or wrappers.',
         ]
       : [
           'Your previous translation of `<Sample_Text>` was interrupted before reaching the end.',
           'Continue translating `<Sample_Text>` immediately from the exact point where your previous assistant message stopped, through the very end of `<Sample_Text>`.',
-          'Output ONLY the remaining untranslated continuation in natural Korean. Do not repeat any text already present in your previous assistant message, and do not add commentary, notes, or wrappers.',
         ];
+  lines.push(
+    'Keep the target language and style of the original translation instructions. Output ONLY the remaining translation without repeating the translated prefix or adding commentary, notes, or wrappers.'
+  );
   if (markerPrefix) {
     lines.push(
       `For every remaining ${markerPrefix} tag in the untranslated portion of ${mode === 'json' ? '`source.text`' : '<Sample_Text>'}, preserve the exact <${markerPrefix}_N>[...]</${markerPrefix}_N> tag and JSON string array format in order.`

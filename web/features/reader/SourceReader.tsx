@@ -204,11 +204,11 @@ const SourceReaderContent = memo(function SourceReaderContent({
     onStartChanged,
   } = useSourceReaderEnv();
   const { deletionDisabled, retryDisabled, nativeInteractionRevision } = useSourceReaderVolatile();
-  const request = run?.request;
+  const request = run?.request ?? source.requestText ?? undefined;
   const requestImages = run?.snapshot.requestImages;
   const contextSummary = run?.contextSummary;
   const packageStart = run?.packageStart;
-  const opening = !!run?.opening;
+  const opening = Boolean(run?.opening || source.isOpening);
   const hasPackages = !!run?.hasPackages;
   const onAskHelper = useMemo(
     () =>
@@ -733,7 +733,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const frameContent = (
     <>
       <div slot="request" data-uimori-part="request">
-        {!opening && (request || requestImages?.length) && (
+        {!opening && Boolean(effectiveRequest || request || requestImages?.length) && (
           <RequestMessage
             runId={source.runId ?? source.id}
             request={effectiveRequest}
@@ -813,7 +813,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
           latest={latest}
           copied={copied}
           opening={opening}
-          request={request}
+          request={effectiveRequest || request}
           requestImages={requestImages}
           translationText={translationText}
           canRetranslate={canRetranslate}
@@ -957,7 +957,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
       ) : (
         <ThemeFrame
           portrait={portrait}
-          requestPersona={request && !opening ? requestPersona : undefined}
+          requestPersona={effectiveRequest && !opening ? requestPersona : undefined}
         >
           {frameContent}
         </ThemeFrame>

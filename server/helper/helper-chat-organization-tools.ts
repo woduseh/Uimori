@@ -4,7 +4,6 @@ import { AppError, HelperToolError } from '../app-errors.js';
 import { parseInput } from '../endpoint.js';
 import { fields, HttpError, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
-import type { SynchronousResult } from '../db/synchronous-transaction.js';
 
 const CHAT_LIST_MAX = 200;
 
@@ -16,19 +15,6 @@ function named<T>(target: string | null, run: () => T): T {
       throw new HelperToolError(404, 'LIBRARY_ITEM_DELETED', `${target} no longer exists.`);
     throw error;
   }
-}
-
-function withPersona<T>(
-  store: Store,
-  id: string | null,
-  save: () => SynchronousResult<T>
-): SynchronousResult<T> {
-  return store.transaction(() => {
-    const saved = named(id === null ? null : `persona ${id}`, save);
-    const kind = id === null ? 'persona' : store.product.stored('content', id).kind;
-    if (kind !== 'persona') throw new HelperToolError(400, 'NOT_A_PERSONA', `${id} is a ${kind}.`);
-    return saved;
-  });
 }
 
 function personaView(store: Store, ref: ContentRef | null) {
@@ -133,9 +119,8 @@ export function applyHelperChatOrganization(
             ? { mode: choice }
             : { mode: 'persona', persona: { id: choice } },
       });
-      const defaults = withPersona(
-        store,
-        input.persona.mode === 'persona' ? input.persona.persona.id : null,
+      const defaults = named(
+        input.persona.mode === 'persona' ? `persona ${input.persona.persona.id}` : null,
         () => organization.updateDefaults(input)
       );
       return { changedChatIds: [], defaults };

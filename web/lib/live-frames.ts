@@ -21,6 +21,9 @@ export const agentPermissionsFrame = (frame: LiveFrame) =>
 export const settingsFrame = (frame: LiveFrame) =>
   frame.event === 'invalidate' && frame.name === 'settings';
 
+export const usageFrame = (frame: LiveFrame) =>
+  frame.event === 'invalidate' && frame.name === 'usage';
+
 export const illustrationSettingsFrame = (frame: LiveFrame) =>
   frame.event === 'invalidate' && frame.name === 'illustration-settings';
 

@@ -1,4 +1,11 @@
 import { z } from 'zod/v4';
+import { illustrationRerollOptionsInput } from '#contracts/operations';
+import {
+  MAX_ILLUSTRATION_APPEARANCE_CHARS,
+  MAX_ILLUSTRATION_OUTFIT_LABEL_CHARS,
+  MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS,
+  MAX_ILLUSTRATION_OUTFITS,
+} from '#contracts';
 import {
   readIllustrationContinuity,
   saveIllustrationContinuity,
@@ -53,11 +60,17 @@ const cropRectSchema = z.strictObject({
 
 const outfitSlotSchema = z.strictObject({
   id: z.string().max(100).optional(),
-  label: z.string().max(200),
-  prompt: z.string().max(8_000),
+  label: z.string().max(MAX_ILLUSTRATION_OUTFIT_LABEL_CHARS),
+  prompt: z.string().max(MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS),
   parts: z.record(z.string(), z.string().max(500)).optional(),
   referenceRef: z.string().max(300).optional(),
-  referenceImageId: z.string().max(64).optional(),
+  referenceImageId: z
+    .string()
+    .max(64)
+    .optional()
+    .describe(
+      'Unique attached image ID. For ambiguous IDs use referenceRef from images_list instead.'
+    ),
   referenceCrop: cropRectSchema.nullable().optional(),
 });
 
@@ -66,10 +79,10 @@ const illustrationProfileEditSchema = z.strictObject({
   id: itemId.optional(),
   name: z.string().max(200).optional(),
   gender: z.enum(['girl', 'boy', 'other', '']).nullable().optional(),
-  appearance: z.string().max(4_000).optional(),
+  appearance: z.string().max(MAX_ILLUSTRATION_APPEARANCE_CHARS).optional(),
   referenceRef: z.string().max(300).nullable().optional(),
   referenceCrop: cropRectSchema.nullable().optional(),
-  outfits: z.array(outfitSlotSchema).max(50).nullable().optional(),
+  outfits: z.array(outfitSlotSchema).max(MAX_ILLUSTRATION_OUTFITS).nullable().optional(),
   activeOutfitId: z.string().max(100).nullable().optional(),
 });
 
@@ -142,6 +155,10 @@ const illustrationManageSchema = z.strictObject({
   focus: z.string().optional(),
   visualBrief: z.string().optional(),
   changeRequest: z.string().optional(),
+  ...illustrationRerollOptionsInput.shape,
+  reusePrompt: illustrationRerollOptionsInput.shape.reusePrompt.describe(
+    'cut_redraw only. Require a compatible stored prompt or fail without queueing. Image generation is still paid.'
+  ),
   profiles: z.array(illustrationProfileEditSchema).min(1).max(32).optional(),
   edits: z.array(continuityEditSchema).min(1).max(100).optional(),
   assignments: z.array(referenceAssignmentSchema).min(1).max(64).optional(),
@@ -160,7 +177,7 @@ export const illustrationManageTool: MultiActionToolDef<
   kind: 'multi',
   name: 'illustration_manage',
   description:
-    'Inspect or update chat illustrations, appearance profiles, continuity, references, and cut placement, delete cuts, or run paid generate/redraw/revise.',
+    'Inspect or update chat illustrations, appearance profiles, continuity, references, and cut placement, delete cuts, or run paid generate/redraw/revise. cut_redraw accepts presetId, directingMode, reusePrompt, keepSeed, aspectOverride and img2imgStrength. Codex does not support the last three.',
   schema: illustrationManageSchema,
   actionNames: ILLUSTRATION_ACTIONS,
   mcpExposed: true,

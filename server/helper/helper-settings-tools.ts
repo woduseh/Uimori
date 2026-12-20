@@ -310,12 +310,13 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
       `chat.maxCalls must be an integer from 1 to ${MAX_MAIN_MODEL_CALLS}.`
     );
   const key = setting.slice('chat.'.length) as keyof Settings;
-  const next = normalizeChatSettings({ ...chat.settings, [key]: args.value });
+  const value = key === 'botAssets' && args.value === null ? undefined : args.value;
+  const next = normalizeChatSettings({ ...chat.settings, [key]: value });
   const updated = store.settings(chatId, expectedRevision, next);
   return {
     setting,
     revision: updated.settingsRevision,
-    value: updated.settings[key],
+    value: key === 'botAssets' ? (updated.settings.botAssets ?? null) : updated.settings[key],
   };
 }
 
@@ -512,6 +513,7 @@ export function readHelperSettings(store: Store, value: unknown, chatId?: string
         mainPromptPresetId: profile.pinned?.mainPromptPresetId ?? null,
       },
       effective: {
+        botAssets: chat.settings.botAssets ?? result.newChat.botAssets,
         models: Object.fromEntries(
           modelRoles.map((role) => [
             role,
@@ -535,6 +537,7 @@ export function readHelperSettings(store: Store, value: unknown, chatId?: string
         },
       },
       maxCalls: chat.settings.maxCalls,
+      botAssets: chat.settings.botAssets ?? null,
       storyUi: chat.settings.storyUi ?? false,
       storyUiStyle: chat.settings.storyUiStyle ?? 'auto',
     },

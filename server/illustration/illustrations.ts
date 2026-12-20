@@ -1,4 +1,6 @@
+import type { RegenerateRerollOptions } from '#contracts';
 import { redrawIllustrationCanon } from './illustration-profile-defaults.js';
+import { canReuseIllustrationPrompt } from '../../core/illustration-compiler.js';
 import type { RunSnapshot, Usage } from '../../core/types.js';
 import type { ModelSnapshot } from '../../core/product.js';
 import type { IllustrationUsageReport } from '../../core/illustration.js';
@@ -52,7 +54,6 @@ import {
   isValidIllustrationImage,
   parseComfyWorkflow,
   type Illustration,
-  type IllustrationAspectSizeId,
   type IllustrationCodexInput,
   type IllustrationDiagnostic,
   type IllustrationDirectingMode,
@@ -211,6 +212,7 @@ export function projectIllustration(
     maxAutoRetries: row.input.maxAutoRetries,
     error: row.error,
     ...(row.diagnostic ? { diagnostic: row.diagnostic } : {}),
+    ...(row.diagnostic?.prompt ? { hasStoredPrompt: true } : {}),
     images: preloadedImages ?? images(store, row.id),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -359,16 +361,7 @@ export type ReserveOptions = {
   direction?: string;
   directingMode?: IllustrationDirectingMode;
   presetId?: string;
-  aspectOverride?: IllustrationAspectSizeId;
   selectedMoments?: SelectedIllustrationMoment[];
-};
-export type RegenerateRerollOptions = {
-  keepSeed?: boolean;
-  aspectOverride?: IllustrationAspectSizeId;
-  presetId?: string;
-  directingMode?: IllustrationDirectingMode;
-  reusePrompt?: boolean;
-  img2imgStrength?: number;
 };
 export function oneOffDirection(value: unknown, name: string): string | undefined {
   if (value === undefined) return undefined;
@@ -1077,18 +1070,26 @@ export function regenerateIllustration(
           : {}),
       };
     }
-    const switchingPreset =
-      !!rerollOptions?.presetId && rerollOptions.presetId !== job.input.preset?.id;
     const currentInput = frozenInput(store, source, illustrationSettings(store), {
       testMode,
       ...(rerollOptions?.presetId ? { presetId: rerollOptions.presetId } : {}),
-      ...(rerollOptions?.directingMode
-        ? { directingMode: rerollOptions.directingMode }
-        : !switchingPreset && job.input.directingMode
-          ? { directingMode: job.input.directingMode }
-          : {}),
-      ...(rerollOptions?.aspectOverride ? { aspectOverride: rerollOptions.aspectOverride } : {}),
+      ...(rerollOptions?.directingMode ? { directingMode: rerollOptions.directingMode } : {}),
     });
+    if (
+      !rerollOptions?.directingMode &&
+      job.input.directingMode &&
+      job.input.preset?.id === currentInput.preset?.id
+    ) {
+      currentInput.directingMode = job.input.directingMode;
+    }
+    if (
+      currentInput.generator === 'codex' &&
+      (rerollOptions?.aspectOverride ||
+        rerollOptions?.keepSeed ||
+        rerollOptions?.img2imgStrength !== undefined)
+    ) {
+      throw new AppError(400, 'ILLUSTRATION_CODEX_REROLL_UNSUPPORTED');
+    }
     const comfySupportsImg2Img =
       currentInput.generator === 'comfyui' &&
       !!currentInput.comfyui?.workflow &&
@@ -1119,26 +1120,25 @@ export function regenerateIllustration(
       }
     }
     const priorPrompt = original?.diagnostic?.prompt;
-    const generatorsCompatible =
-      !!original && (original.input.generator === 'codex') === (currentInput.generator === 'codex');
-    const canReusePrompt =
-      !requestedChange &&
-      rerollOptions?.reusePrompt === true &&
-      !!priorPrompt &&
-      generatorsCompatible;
-    const targetWithPrompt = canReusePrompt
-      ? (() => {
-          const cloned = structuredClone(priorPrompt);
-          if (effectiveAspectOverride) {
-            cloned.aspect = effectiveAspectOverride;
-          }
-          return { ...target, prompt: cloned };
-        })()
-      : target;
+    let renderTarget: IllustrationTarget = target;
+    // Never silently turn a reuse-only request into another billable prompt-model call.
+    if (rerollOptions?.reusePrompt) {
+      if (
+        requestedChange ||
+        !original ||
+        !priorPrompt ||
+        !canReuseIllustrationPrompt(original.input, currentInput)
+      ) {
+        throw new AppError(409, 'ILLUSTRATION_PROMPT_REUSE_UNAVAILABLE');
+      }
+      const cloned = structuredClone(priorPrompt);
+      if (effectiveAspectOverride) cloned.aspect = effectiveAspectOverride;
+      renderTarget = { ...target, prompt: cloned };
+    }
     const priorSeed = original?.diagnostic?.compiled?.seed ?? original?.diagnostic?.novelai?.seed;
     const priorSeed2 = original?.diagnostic?.compiled?.seed2;
     const reroll: IllustrationJobInput['reroll'] = {
-      ...(canReusePrompt ? { reusePrompt: true } : {}),
+      ...(rerollOptions?.reusePrompt ? { reusePrompt: true } : {}),
       ...(rerollOptions?.keepSeed && priorSeed !== undefined ? { seed: priorSeed } : {}),
       ...(rerollOptions?.keepSeed && priorSeed2 !== undefined ? { seed2: priorSeed2 } : {}),
       ...(effectiveAspectOverride ? { aspectOverride: effectiveAspectOverride } : {}),
@@ -1166,7 +1166,7 @@ export function regenerateIllustration(
       ...currentInput,
       ...(visualCanon?.length ? { visualCanon } : {}),
       task: 'render' as const,
-      target: targetWithPrompt,
+      target: renderTarget,
       ...(redraw ? { redraw } : {}),
       ...(Object.keys(reroll).length ? { reroll } : {}),
     };

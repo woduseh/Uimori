@@ -1,4 +1,5 @@
 import type { NovelAICharacterPrompt } from './novelai-settings.js';
+import type { IllustrationJobInput } from './illustration.js';
 
 export const ILLUSTRATION_ASPECT_SIZES = [
   { id: 'portrait', label: '세로 832×1216', width: 832, height: 1216 },
@@ -82,6 +83,24 @@ export function normalizeIllustrationCropRect(value: IllustrationCropRect): Illu
 
 export const ILLUSTRATION_DIRECTING_MODES = ['standard', 'pov', 'ensemble', 'comic'] as const;
 export type IllustrationDirectingMode = (typeof ILLUSTRATION_DIRECTING_MODES)[number];
+type PromptSource = Pick<IllustrationJobInput, 'generator' | 'preset' | 'directingMode'>;
+
+export function canReuseIllustrationPrompt(from: PromptSource, to: PromptSource): boolean {
+  // Codex passes the draft verbatim by default, so changing the style or direction needs a new draft.
+  if (from.generator === 'codex' || to.generator === 'codex') {
+    return (
+      from.generator === to.generator &&
+      !!from.preset &&
+      from.preset.id === to.preset?.id &&
+      from.preset.revision === to.preset.revision &&
+      (from.directingMode ?? 'standard') === (to.directingMode ?? 'standard')
+    );
+  }
+  return (
+    (from.generator === 'novelai' || from.generator === 'comfyui') &&
+    (to.generator === 'novelai' || to.generator === 'comfyui')
+  );
+}
 export function isIllustrationDirectingMode(value: unknown): value is IllustrationDirectingMode {
   return (
     typeof value === 'string' && (ILLUSTRATION_DIRECTING_MODES as readonly string[]).includes(value)

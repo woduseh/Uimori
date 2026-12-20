@@ -15,6 +15,8 @@ import {
 } from '../illustration/illustration-presets.js';
 import { sceneTranslationState } from './helper-scene-tools.js';
 import { choice, fields, HttpError, number, record, text } from '../request-validation.js';
+import { readEnabledSceneRequests } from '../chat/scene-context.js';
+import { helperSceneIndex } from '../chat/scene-branch-ops.js';
 import { sceneTitle } from '../chat/scene-titles.js';
 import type { Store } from '../store.js';
 
@@ -73,7 +75,7 @@ export function readHelperChatIndex(store: Store, chatId: string, args: Record<s
       targetHead = requestedHead;
     }
   }
-  const history = store.history(targetHead);
+  const { numbered } = helperSceneIndex(store, chatId, targetHead);
   const totalAllBranches = Number(
     (
       store.db.prepare('SELECT COUNT(*) AS cnt FROM sources WHERE chat_id=?').get(chatId) as {
@@ -81,54 +83,48 @@ export function readHelperChatIndex(store: Store, chatId: string, args: Record<s
       }
     ).cnt
   );
-  let visible = 0;
-  const numbered = history.map((item) => {
-    const sceneEnabled = item.sceneContext?.sceneEnabled !== false;
-    if (sceneEnabled) visible++;
-    return { item, sceneEnabled, sceneNumber: sceneEnabled ? visible : null };
-  });
   const ordered = order === 'newest' ? numbered.reverse() : numbered;
-  const request = store.db.prepare(
-    'SELECT CASE WHEN COALESCE(sc.request_enabled,1)=0 THEN NULL ELSE COALESCE(sc.request_text,r.request,s.request_text) END AS request FROM sources s LEFT JOIN runs r ON r.id=s.run_id LEFT JOIN scene_context sc ON sc.source_id=s.id WHERE s.id=?'
+  const page = ordered.slice(offset, offset + limit);
+  const requests = readEnabledSceneRequests(
+    store,
+    args.includeRequest ? page.map(({ item }) => item.revision) : []
   );
-  const messages = ordered
-    .slice(offset, offset + limit)
-    .map(({ item, sceneEnabled, sceneNumber }) => {
-      const source = store.source(item.revision);
-      const title = sceneTitle(store, item.revision);
-      const requestText = args.includeRequest
-        ? (request.get(item.revision)?.request as string | null | undefined)
-        : undefined;
-      return {
-        id: item.revision,
-        hash: item.contentHash,
-        sceneNumber,
-        sceneEnabled,
-        requestEnabled: item.sceneContext?.requestEnabled !== false,
-        contextRevision: item.sceneContext?.revision ?? 0,
-        editRevision: source.editRevision ?? 0,
-        translation: sceneTranslationState(store, source),
-        originalLength: item.text.length,
-        ...(title ? { title } : {}),
-        ...(args.includePreview ? { preview: textTokenExcerpt(item.text, 60).text } : {}),
-        ...(args.includeRequest
-          ? {
-              request:
-                typeof requestText === 'string'
-                  ? textTokenExcerpt(requestText, CHAT_READ_REQUEST_TOKENS).text
-                  : null,
-            }
-          : {}),
-      };
-    });
+  const messages = page.map(({ item, sceneEnabled, sceneNumber, readerNumber, isOpening }) => {
+    const source = store.source(item.revision);
+    const title = sceneTitle(store, item.revision);
+    const requestText = requests.get(item.revision);
+    return {
+      id: item.revision,
+      hash: item.contentHash,
+      sceneNumber,
+      readerNumber,
+      isOpening,
+      sceneEnabled,
+      requestEnabled: item.sceneContext?.requestEnabled !== false,
+      contextRevision: item.sceneContext?.revision ?? 0,
+      editRevision: source.editRevision ?? 0,
+      translation: sceneTranslationState(store, source),
+      originalLength: item.text.length,
+      ...(title ? { title } : {}),
+      ...(args.includePreview ? { preview: textTokenExcerpt(item.text, 60).text } : {}),
+      ...(args.includeRequest
+        ? {
+            request:
+              typeof requestText === 'string'
+                ? textTokenExcerpt(requestText, CHAT_READ_REQUEST_TOKENS).text
+                : null,
+          }
+        : {}),
+    };
+  });
   return {
     chat,
     inspectedHeadRevision: targetHead,
     messages,
-    total: history.length,
+    total: numbered.length,
     totalAllBranches,
-    hasAlternateBranches: totalAllBranches > history.length,
-    nextOffset: offset + limit < history.length ? offset + limit : null,
+    hasAlternateBranches: totalAllBranches > numbered.length,
+    nextOffset: offset + limit < numbered.length ? offset + limit : null,
   };
 }
 

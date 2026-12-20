@@ -1,11 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { libraryEndpoints } from '#contracts';
-import {
-  isLegacyRisuContent,
-  isNativeModuleContent,
-  type Content,
-  type Library,
-} from '../../../core/product.js';
+import { canUseContentAs, type Content, type Library } from '../../../core/product.js';
 import type { PackageModuleRef } from '../../../core/package-features.js';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -48,17 +43,11 @@ export function LinkedModulesEditor({
     ? '자료 목록을 불러오지 못했어요. 다시 불러와 주세요.'
     : null;
   const contents = library?.contents ?? [];
-  const moduleCandidates = contents.filter(
-    (item) =>
-      isNativeModuleContent(item) ||
-      (isLegacyRisuContent(item) && Boolean(item.package)) ||
-      Boolean(item.hasPackage)
-  );
   const excludeIds = [...(selfId ? [selfId] : []), ...modules.map((ref) => ref.id)];
 
   const addModule = (reference: string) => {
-    const selected = moduleCandidates.find((item) => referenceKey(item) === reference);
-    if (!selected) return;
+    const selected = contents.find((item) => referenceKey(item) === reference);
+    if (!selected || !canUseContentAs(selected, 'module')) return;
     if (selected.id === selfId || modules.some((ref) => ref.id === selected.id)) return;
     onChange([...modules, { id: selected.id, revision: selected.revision }]);
   };
@@ -82,12 +71,7 @@ export function LinkedModulesEditor({
         <ul className="linked-modules-list" aria-label={heading}>
           {modules.map((ref) => {
             const item = contents.find((candidate) => candidate.id === ref.id);
-            const isValidModule = Boolean(
-              item &&
-                (isNativeModuleContent(item) ||
-                  (isLegacyRisuContent(item) && Boolean(item.package)) ||
-                  Boolean(item.hasPackage))
-            );
+            const isValidModule = item && canUseContentAs(item, 'module');
             const missing = Boolean(library && !loading && !item);
             const invalidKind = Boolean(library && !loading && item && !isValidModule);
             const title = item?.title ?? ref.id;
@@ -119,10 +103,7 @@ export function LinkedModulesEditor({
       )}
       <div className="linked-modules-add">
         <ContentPicker
-          library={{
-            ...(library ?? { contents: [], connections: [], models: [], assets: [] }),
-            contents: moduleCandidates,
-          }}
+          library={library ?? { contents: [], connections: [], models: [], assets: [] }}
           value=""
           role="module"
           label="연결할 모듈 추가"

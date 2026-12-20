@@ -7,8 +7,6 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { useEffect, useRef, useState } from 'react';
 import {
   contentExplicitTranslationGuide,
-  isLegacyRisuContent,
-  isNativeModuleContent,
   type ChatProfile,
   type Content,
   type Library,
@@ -308,15 +306,7 @@ export function ContentAttachments({
       {entries.filter(({ ref }) => ref.role === 'module').map(renderAttachment)}
       <div className="chat-composition-add">
         <ContentPicker
-          library={{
-            ...library,
-            contents: library.contents.filter(
-              (content) =>
-                isNativeModuleContent(content) ||
-                (isLegacyRisuContent(content) && content.package) ||
-                content.hasPackage
-            ),
-          }}
+          library={library}
           role="module"
           label={'함께 사용하는 모듈'}
           value=""

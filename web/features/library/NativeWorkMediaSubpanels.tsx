@@ -1,11 +1,16 @@
 import { useId, useRef, useState } from 'react';
-import type {
-  NativeWork,
-  NativeWorkAudioTheme,
-  NativeWorkAudioTrack,
-  NativeWorkFont,
+import {
+  withNativeWorkAudioTracks,
+  type NativeWork,
+  type NativeWorkAudioTheme,
+  type NativeWorkAudioTrack,
+  type NativeWorkFont,
 } from '../../../core/native-work.js';
 import {
+  DEFAULT_WORK_AUDIO_CROSSFADE_MS,
+  MAX_WORK_AUDIO_CROSSFADE_MS,
+  MAX_WORK_AUDIO_GUIDE_CHARS,
+  MAX_WORK_AUDIO_THEME_TRACKS,
   MAX_WORK_AUDIO_THEMES,
   MAX_WORK_AUDIO_TRACKS,
   MAX_WORK_CUSTOM_CSS_CHARS,
@@ -307,6 +312,7 @@ export function NativeWorkFontsSubpanel({
 }
 
 export function NativeWorkAudioSubpanel({
+  guideMd = '',
   audioTracks,
   audioThemes,
   disabled,
@@ -314,6 +320,7 @@ export function NativeWorkAudioSubpanel({
   onUploadFiles,
   onChangeWork,
 }: {
+  guideMd?: string;
   audioTracks: readonly NativeWorkAudioTrack[];
   audioThemes: Readonly<Record<string, NativeWorkAudioTheme>>;
   disabled: boolean;
@@ -322,10 +329,49 @@ export function NativeWorkAudioSubpanel({
   onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
 }) {
   const audioFileInputRef = useRef<HTMLInputElement>(null);
+  const guideId = useId();
+  const bgmTracks = audioTracks.filter((track) => track.kind === 'bgm');
   const [newThemeIdInput, setNewThemeIdInput] = useState('');
 
   return (
     <div className="studio-prose-block">
+      <div className="studio-writing-sheet">
+        <div className="studio-field-head">
+          <label htmlFor={guideId} className="studio-field-label">
+            {'오디오 집필 지침'}
+          </label>
+          <span className="studio-char-count">
+            {`${formatNumber(guideMd.length)} / ${formatNumber(MAX_WORK_AUDIO_GUIDE_CHARS)}`}
+          </span>
+        </div>
+        <p className="entity-helper-text">
+          {
+            '봇 에셋을 사용할 때 집필 모델에 전달해요. 배경음악이나 효과음을 넣을 장면을 설명해 주세요.'
+          }
+        </p>
+        <textarea
+          id={guideId}
+          className="studio-prose-area"
+          rows={4}
+          disabled={disabled}
+          maxLength={MAX_WORK_AUDIO_GUIDE_CHARS}
+          placeholder="예를 들어 해가 지면 {{bgm::night}}를 한 번 넣어 주세요."
+          value={guideMd}
+          onChange={(e) => {
+            const text = e.target.value;
+            onChangeWork((current) => {
+              const next = { ...current, audio: { ...current.audio } };
+              if (text) next.audio.guideMd = text;
+              else delete next.audio.guideMd;
+              if (!text && !next.audio.tracks?.length) {
+                const { audio: _removed, ...rest } = next;
+                return rest;
+              }
+              return next;
+            });
+          }}
+        />
+      </div>
       <div className="form-actions">
         <button
           type="button"
@@ -367,27 +413,12 @@ export function NativeWorkAudioSubpanel({
                   className="secondary"
                   disabled={disabled}
                   onClick={() =>
-                    onChangeWork((current) => {
-                      const nextTracks = (current.audio?.tracks ?? []).filter((_, i) => i !== idx);
-                      const nextThemes: Record<string, NativeWorkAudioTheme> = {};
-                      for (const [thId, th] of Object.entries(current.audio?.themes ?? {})) {
-                        const kept = th.trackIds.filter((id) => id !== track.id);
-                        if (kept.length > 0) nextThemes[thId] = { ...th, trackIds: kept };
-                      }
-                      const updated = { ...current };
-                      if (nextTracks.length > 0 || Object.keys(nextThemes).length > 0) {
-                        updated.audio = {
-                          ...current.audio,
-                          tracks: nextTracks,
-                          ...(Object.keys(nextThemes).length > 0
-                            ? { themes: nextThemes }
-                            : { themes: undefined }),
-                        };
-                      } else {
-                        delete updated.audio;
-                      }
-                      return updated;
-                    })
+                    onChangeWork((current) =>
+                      withNativeWorkAudioTracks(
+                        current,
+                        (current.audio?.tracks ?? []).filter((t) => t.id !== track.id)
+                      )
+                    )
                   }
                 >
                   <DeleteIcon size={16} aria-hidden="true" />
@@ -459,7 +490,7 @@ export function NativeWorkAudioSubpanel({
                     type="text"
                     value={track.title}
                     disabled={disabled}
-                    maxLength={120}
+                    maxLength={160}
                     onChange={(e) =>
                       onChangeWork((current) => {
                         const list = [...(current.audio?.tracks ?? [])];
@@ -486,10 +517,7 @@ export function NativeWorkAudioSubpanel({
                           kind,
                           loop: kind === 'bgm',
                         };
-                        return {
-                          ...current,
-                          audio: { ...current.audio, tracks: list },
-                        };
+                        return { ...current, audio: { ...current.audio, tracks: list } };
                       });
                     }}
                   >
@@ -514,6 +542,7 @@ export function NativeWorkAudioSubpanel({
                 <input
                   type="text"
                   placeholder="새 테마 ID (예: night, battle)"
+                  maxLength={120}
                   value={newThemeIdInput}
                   disabled={disabled}
                   onChange={(e) => setNewThemeIdInput(e.target.value)}
@@ -523,13 +552,13 @@ export function NativeWorkAudioSubpanel({
                   className="secondary"
                   disabled={
                     disabled ||
-                    audioTracks.length === 0 ||
+                    bgmTracks.length === 0 ||
                     Object.keys(audioThemes).length >= MAX_WORK_AUDIO_THEMES
                   }
                   onClick={() => {
                     const raw = slugifyMediaId(newThemeIdInput || 'theme', 'theme');
                     const themeId = uniqueMediaSlug(new Set(Object.keys(audioThemes)), raw);
-                    const firstBgm = audioTracks.find((t) => t.kind === 'bgm') ?? audioTracks[0];
+                    const firstBgm = bgmTracks[0];
                     if (!firstBgm) return;
                     onChangeWork((current) => ({
                       ...current,
@@ -541,7 +570,7 @@ export function NativeWorkAudioSubpanel({
                           [themeId]: {
                             label: newThemeIdInput.trim() || themeId,
                             trackIds: [firstBgm.id],
-                            crossfadeMs: 1200,
+                            crossfadeMs: DEFAULT_WORK_AUDIO_CROSSFADE_MS,
                           },
                         },
                       },
@@ -554,6 +583,9 @@ export function NativeWorkAudioSubpanel({
                 </button>
               </div>
             </div>
+            {!bgmTracks.length && (
+              <p className="entity-helper-text">{'새 테마를 추가하려면 BGM 트랙이 필요해요.'}</p>
+            )}
             {Object.entries(audioThemes).map(([themeId, theme]) => (
               <div key={themeId} className="studio-prose-block studio-prose-divider">
                 <div className="studio-field-head">
@@ -581,9 +613,40 @@ export function NativeWorkAudioSubpanel({
                     {'테마 삭제'}
                   </button>
                 </div>
+                <label>
+                  <span className="studio-field-label">{'크로스페이드 (밀리초)'}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={MAX_WORK_AUDIO_CROSSFADE_MS}
+                    step={1}
+                    placeholder="자동"
+                    disabled={disabled}
+                    value={theme.crossfadeMs ?? ''}
+                    onChange={(e) => {
+                      const input = e.target;
+                      const nextTheme = { ...theme };
+                      if (input.value === '') delete nextTheme.crossfadeMs;
+                      else if (input.validity.valid) nextTheme.crossfadeMs = input.valueAsNumber;
+                      else return;
+                      onChangeWork((current) => ({
+                        ...current,
+                        audio: {
+                          ...current.audio,
+                          themes: { ...current.audio?.themes, [themeId]: nextTheme },
+                        },
+                      }));
+                    }}
+                  />
+                </label>
+                <p className="entity-helper-text">
+                  {
+                    '곡이 바뀔 때 두 곡이 겹쳐 흐르는 시간이에요. 0이면 바로 바뀌고 비워 두면 자동으로 조절해요.'
+                  }
+                </p>
                 <div className="form-actions">
                   {audioTracks
-                    .filter((t) => t.kind === 'bgm')
+                    .filter((t) => t.kind === 'bgm' || theme.trackIds.includes(t.id))
                     .map((t) => {
                       const checked = theme.trackIds.includes(t.id);
                       return (
@@ -591,7 +654,12 @@ export function NativeWorkAudioSubpanel({
                           <input
                             type="checkbox"
                             checked={checked}
-                            disabled={disabled || (checked && theme.trackIds.length <= 1)}
+                            disabled={
+                              disabled ||
+                              (checked
+                                ? theme.trackIds.length <= 1
+                                : theme.trackIds.length >= MAX_WORK_AUDIO_THEME_TRACKS)
+                            }
                             onChange={() =>
                               onChangeWork((current) => {
                                 const nextIds = checked
@@ -612,7 +680,7 @@ export function NativeWorkAudioSubpanel({
                               })
                             }
                           />
-                          <span>{t.title}</span>
+                          <span>{t.kind === 'sfx' ? `${t.title} (효과음)` : t.title}</span>
                         </label>
                       );
                     })}

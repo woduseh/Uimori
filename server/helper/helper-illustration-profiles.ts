@@ -1,3 +1,4 @@
+import { MAX_ILLUSTRATION_APPEARANCE_CHARS } from '#contracts';
 import {
   ILLUSTRATION_CHARACTER_GENDERS,
   illustrationProfileNameKey,
@@ -14,6 +15,7 @@ import {
   type IllustrationCropRect,
 } from '../../core/illustration.js';
 import {
+  chatOutfitResolver,
   frozenIllustrationReferences,
   illustrationReferences,
   updateIllustrationReferences,
@@ -89,7 +91,7 @@ function editedProfile(args: Record<string, unknown>, previous?: IllustrationCha
     appearance: text(
       args.appearance === undefined ? previous?.appearance : args.appearance,
       'character appearance',
-      4_000
+      MAX_ILLUSTRATION_APPEARANCE_CHARS
     ),
   };
   const gender = parseGender(args.gender, previous?.gender);
@@ -117,7 +119,8 @@ function editedProfile(args: Record<string, unknown>, previous?: IllustrationCha
             Array.isArray(args.outfits)
               ? args.outfits.map((entry) => {
                   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
-                  const slot = entry as Record<string, unknown>;
+                  const slot = { ...(entry as Record<string, unknown>) };
+                  if (slot.referenceCrop === null) delete slot.referenceCrop;
                   if (typeof slot.id === 'string' && slot.id.trim()) {
                     usedPreviousOutfitIds.add(slot.id.trim());
                     return slot;
@@ -174,6 +177,7 @@ export function saveIllustrationProfiles(
       throw new HttpError(409, 'Illustration profiles changed. Read them again before saving.');
     const next = new Map(current.chatCharacterProfiles.map((profile) => [profile.id, profile]));
     const effective = new Map(current.characterProfiles.map((profile) => [profile.id, profile]));
+    const resolveOutfit = chatOutfitResolver(store, chatId);
     const seen = new Set<string>();
     const profiles = (args.profiles as unknown[]).map((entry) => {
       const edit = record(entry);
@@ -201,6 +205,9 @@ export function saveIllustrationProfiles(
           : undefined;
       if (id && !previous) throw new HttpError(404, 'Unknown illustration profile');
       const profile = editedProfile(edit, previous);
+      if (edit.outfits && profile.outfits) {
+        profile.outfits = profile.outfits.map((slot) => resolveOutfit(slot));
+      }
       if (seen.has(profile.id)) throw new HttpError(400, 'Duplicate illustration profile ID');
       seen.add(profile.id);
       if (!isDeepStrictEqual(previous, profile)) next.set(profile.id, profile);

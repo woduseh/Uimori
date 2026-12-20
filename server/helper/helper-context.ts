@@ -33,9 +33,12 @@ export function readHelperChatContext(store: Store, chatId: string, value: unkno
     headRevision: chat.headRevision,
     notesRevision,
     ...(args.atSourceId !== undefined ? { atSourceId: notesHeadRevision } : {}),
-    notes: store.story.notes.entries({
-      chatId,
-      history: store.history(notesHeadRevision),
-    }),
+    notes: store.story.notes.branchEntries(
+      {
+        chatId,
+        history: store.history(notesHeadRevision),
+      },
+      chat.headRevision
+    ),
   };
 }

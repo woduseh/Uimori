@@ -17,6 +17,7 @@ import {
   splitHelperScene,
 } from '../../chat/scene-manuscript-ops.js';
 import { record } from '../../request-validation.js';
+import { runPostCommitWorkScript } from '../../work-scripts/work-script-turn-runner.js';
 import { type AgentActionContext, type MultiActionToolDef } from '../agent-action-types.js';
 import { nameScene, readSceneLore, updateHelperSceneContext } from '../helper-chat-state-tools.js';
 import {
@@ -222,7 +223,7 @@ const storyEditSchema = z.strictObject({
     .optional(),
 });
 
-function runSceneMutation(
+async function runSceneMutation(
   action: Extract<HelperSceneAction, 'patch' | 'patch_many' | 'restore'>,
   args: z.output<typeof storyEditSchema>,
   ctx: AgentActionContext,
@@ -230,9 +231,11 @@ function runSceneMutation(
 ) {
   const targetChat = ctx.requireChatId(args);
   const rest = omitChatAndAction(args);
+  const originals = new Map<string, string>();
   const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
     invokeHelperSceneAction(ctx.store, targetChat, action, rest, ctx.readFit, {
       schedulePlacement: ctx.schedulePlacement,
+      onOriginalEdit: (id, hash) => originals.set(id, hash),
     })
   );
   const receipt = record(result);
@@ -240,6 +243,18 @@ function runSceneMutation(
     const ids = Array.isArray(receipt.sourceIds) ? receipt.sourceIds : [receipt.sourceId];
     for (const sourceId of new Set(ids))
       if (typeof sourceId === 'string') ctx.effects.sceneChanged(sourceId);
+  }
+  // Only replay after the whole edit transaction commits. A free editing tool must
+  // never turn into an implicit paid generation, even for works with aux enabled.
+  for (const [sourceId, hash] of originals) {
+    await runPostCommitWorkScript(ctx.store, {
+      chatId: targetChat,
+      sourceId,
+      trigger: 'edit',
+      editedHash: hash,
+      allowAux: false,
+      publish: ctx.effects.chatChanged,
+    });
   }
   return result;
 }

@@ -1522,3 +1522,104 @@ test('NARRUI10 creating and editing native persona and native module in Studio s
   expect(savedPersona?.format).toBe('native-persona-v1');
   expect(savedModule?.format).toBe('native-module-v1');
 });
+
+test('NARRUI11 author visual presets, expression aliases and conditional designs without overwriting the base design', async ({
+  page,
+  request,
+}) => {
+  const title = `첫 장면 구도 ${Date.now()}`;
+  const blob = await uploadStudioTestPng(
+    request,
+    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#88aacc"/></svg>'
+  );
+  const work = createEmptyNativeWork('novel');
+  work.premiseMd = '비가 내리는 저녁, 서점 문이 열렸다.';
+  work.worldMd = '항구 도시';
+  work.images = [
+    {
+      id: 'smile',
+      title: '서하',
+      description: '웃는 얼굴',
+      blobHash: blob.hash,
+      mime: blob.mime,
+      allowedUse: 'both',
+    },
+  ];
+  work.controls = [{ id: 'chapter', label: '막', type: 'number', default: 1 }];
+  work.openings = [{ id: 'start', title: '비 오는 밤', textMd: '문이 열렸다.' }];
+  work.presentation = { reader: { prose: { surface: 'paper', dropCap: true } } };
+  const { id } = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title,
+    description: '',
+    work,
+  });
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 860 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+  const studio = page.locator('.editor-studio');
+  await selectEditorSection(studio, '표현과 UI');
+  const settings = studio.locator('[data-studio-section="presentation"]');
+  const field = (name: string) => settings.getByLabel(name, { exact: true });
+  await settings.getByRole('button', { name: '조건 추가' }).click();
+  await field('조건값').fill('2');
+  await field('표면 질감').selectOption('night');
+  await settings.getByRole('combobox', { name: '첫 글자 장식', exact: true }).selectOption('false');
+  const stage = settings.getByTestId('presentation-live-preview').locator('.studio-theme-stage');
+  await expect(stage).toHaveAttribute('data-work-surface', 'night');
+  await settings.getByRole('button', { name: '기본 디자인 편집' }).click();
+  await expect(stage).toHaveAttribute('data-work-surface', 'paper');
+  await settings.getByText('표정 동의어', { exact: true }).click();
+  await field('기준 표정').fill('smile');
+  await field('동의어').fill('미소');
+  await settings.getByRole('button', { name: '동의어 추가' }).click();
+  await settings.getByText('첫 장면 시각 프리셋', { exact: true }).click();
+  await field('새 프리셋 ID').fill('rain');
+  await settings.getByRole('button', { name: '프리셋 추가' }).click();
+  const select = (name: string) => settings.getByRole('combobox', { name, exact: true });
+  await select('프리셋 분위기').selectOption('rain');
+  await select('배우 추가').selectOption('smile');
+  await select('배우 추가').selectOption('smile');
+  await select('기본 초점 위치').selectOption('1');
+  await settings.getByRole('button', { name: '배우 1 삭제' }).click();
+  await expect(select('기본 초점 위치')).toHaveValue('0');
+  await selectEditorSection(studio, '첫 장면');
+  await studio.getByLabel('시각 프리셋', { exact: true }).selectOption('rain');
+  await expect(studio.getByTestId('opening-visual-preset-preview')).toContainText('서하 (초점)');
+  await studio.getByText('첫 장면 연출 설정 (선택)', { exact: true }).click();
+  await studio.getByPlaceholder('예: lost-key, last-letter').fill('lost-key');
+  await selectEditorSection(studio, '표현과 UI');
+  await expect(settings.getByRole('button', { name: '프리셋 삭제' })).toBeDisabled();
+  const save = page.waitForResponse(
+    (r) => r.url().endsWith('/api/resources/save') && r.request().method() === 'POST'
+  );
+  await studio.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+  expect((await save).status()).toBe(200);
+  const saved = await apiJson<Content>(request, 'GET', `/api/content/${id}`);
+  expect(saved).toMatchObject({
+    work: {
+      presentation: work.presentation,
+      openings: [{ visualPresetId: 'rain', staging: { activeThreadIds: ['lost-key'] } }],
+      visuals: {
+        presets: {
+          rain: {
+            mode: 'stage',
+            atmosphere: 'rain',
+            actors: [{ imageId: 'smile' }],
+            focusIndex: 0,
+          },
+        },
+        expressionAliases: { smile: ['미소'] },
+        variants: [
+          {
+            when: { field: 'chapter', equals: '2' },
+            reader: { prose: { surface: 'night', dropCap: false } },
+          },
+        ],
+      },
+    },
+  });
+});

@@ -197,9 +197,10 @@ function matchingBlockAnchor(
 function currentDocuments(sourceId: string): SearchDocument[] {
   const row = db
     .prepare(`SELECT s.id,s.chat_id,COALESCE(e.text,s.text) AS text,COALESCE(e.hash,s.hash) AS hash,
-      COALESCE(r.request,s.request_text) AS request,
+      COALESCE(sc.request_text,r.request,s.request_text) AS request,
       t.title AS custom_title
     FROM sources s LEFT JOIN runs r ON r.id=s.run_id
+      LEFT JOIN scene_context sc ON sc.source_id=s.id
       LEFT JOIN source_edits e ON e.source_id=s.id
         AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id)
       LEFT JOIN scene_titles t ON t.source_id=s.id
@@ -296,16 +297,23 @@ function search(query: ManuscriptSearchQuery): ManuscriptSearchResult {
     : '';
   params.push(after);
   if (long.length) params.push(trigramQuery(long));
+  // rowid is stable for pagination, but a split can insert a newer scene before an older one.
+  // Walk the selected branch from its root to number scenes in the reader's order.
   const rows = db
-    .prepare(`WITH RECURSIVE visible(chat_id,source_id) AS (
-    SELECT c.id,c.head_revision FROM chats c JOIN chat_organization o ON o.chat_id=c.id
+    .prepare(`WITH RECURSIVE visible(chat_id,source_id,parent_revision) AS (
+    SELECT c.id,s.id,s.parent_revision FROM chats c JOIN chat_organization o ON o.chat_id=c.id
+      JOIN sources s ON s.id=c.head_revision
       WHERE c.head_revision IS NOT NULL ${scope}
-    UNION SELECT v.chat_id,s.parent_revision FROM visible v JOIN sources s ON s.id=v.source_id WHERE s.parent_revision IS NOT NULL
+    UNION SELECT v.chat_id,s.id,s.parent_revision FROM visible v JOIN sources s ON s.id=v.parent_revision
+  ), ancestry(chat_id,source_id,depth) AS (
+    SELECT chat_id,source_id,0 FROM visible WHERE parent_revision IS NULL
+    UNION ALL SELECT v.chat_id,v.source_id,a.depth+1 FROM ancestry a
+      JOIN visible v ON v.chat_id=a.chat_id AND v.parent_revision=a.source_id
   ), numbered AS (
     SELECT v.*,s.rowid AS ordinal,c.title,o.bot_id,
       SUM(CASE WHEN s.is_opening=1 OR ${input.openingSql} THEN 0 ELSE 1 END)
-        OVER(PARTITION BY v.chat_id ORDER BY s.rowid) AS scene_number
-    FROM visible v JOIN sources s ON s.id=v.source_id LEFT JOIN runs r ON r.id=s.run_id
+        OVER(PARTITION BY v.chat_id ORDER BY v.depth) AS scene_number
+    FROM ancestry v JOIN sources s ON s.id=v.source_id LEFT JOIN runs r ON r.id=s.run_id
       JOIN chats c ON c.id=v.chat_id JOIN chat_organization o ON o.chat_id=c.id
   ) SELECT v.* FROM numbered v WHERE v.ordinal>? ${fts} ORDER BY v.ordinal LIMIT 2001`)
     .all(...params);

@@ -1,7 +1,13 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  extractCustomViewTranslatables,
+  extractStandaloneCustomViewTag,
+  renderNativeWorkCustomViewsGuide,
+  scanCustomViewTags,
+} from '../core/custom-views.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { visualReview } from './fixtures/visual-review.js';
-import { NATIVE_WORK_FORMAT, type Content } from '../core/product.js';
+import { NATIVE_WORK_FORMAT, type Content, type NativeWorkContent } from '../core/product.js';
 import {
   DESKTOP_HEIGHT,
   DESKTOP_WIDTH,
@@ -689,4 +695,65 @@ export function renderView(ctx: RenderViewContext) {
 
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
+});
+
+test('custom view authoring keeps prompt defaults, explicit frames, enum values and translated slots consistent', async ({
+  page,
+  request,
+}) => {
+  const title = `커스텀 뷰 편집 ${Date.now()}`;
+  const work = createEmptyNativeWork('roleplay');
+  work.openings = [{ id: 'start', title: '시작', textMd: '<ui:launch />' }];
+  work.views = [
+    { tag: 'panel', title: '정보', placement: 'stage' },
+    { tag: 'launch', title: '시작', includeInPrompt: false, frameless: true },
+    { tag: 'note', title: '기록', slots: [{ name: 'default', markdown: true }] },
+  ];
+  const bot = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title,
+    description: '',
+    work,
+  });
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await page.goto('/');
+  const library = await openLibrary(page);
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+  const studio = page.locator('.editor-studio');
+  await studio.getByRole('tab', { name: '커스텀 뷰와 미디어' }).click();
+  const prompt = studio.getByRole('switch', { name: '집필 프롬프트에 태그 사용법 포함' });
+  await expect(prompt).not.toBeChecked();
+  await studio.getByRole('tab', { name: '<ui:launch>' }).click();
+  const frame = studio.getByRole('combobox', { name: /프레임리스/ });
+  await expect(frame).toHaveValue('on');
+  await frame.selectOption('off');
+  await studio.getByRole('tab', { name: '<ui:note>' }).click();
+  await expect(frame).toHaveValue('auto');
+  await expect(prompt).toBeChecked();
+  await studio.getByRole('button', { name: '속성 추가' }).click();
+  await studio.getByLabel('속성 이름').fill('mode');
+  await studio.getByLabel('속성 타입').selectOption('enum');
+  await studio.getByLabel('mode 허용값').fill('easy | hard');
+  await studio.getByRole('button', { name: '슬롯 추가' }).click();
+  await studio.getByLabel('슬롯 이름').last().fill('key');
+  await studio.getByLabel('key 슬롯 번역').uncheck();
+  const sample = await studio.getByLabel('미리보기용 태그 예시').inputValue();
+  const parsed = scanCustomViewTags(sample)[0]!;
+  expect(parsed.attrs.mode).toBe('easy');
+  expect(parsed.slots.key).toBeTruthy();
+  expect(parsed.slots.default).toBeTruthy();
+  const saved = page.waitForResponse('**/api/resources/save');
+  await studio.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+  expect((await saved).ok()).toBe(true);
+  const latest = await apiJson<NativeWorkContent>(request, 'GET', `/api/content/${bot.id}`);
+  const views = latest.work.views!;
+  expect(views[1]?.frameless).toBe(false);
+  expect(extractStandaloneCustomViewTag('<ui:launch />', views)).toBeNull();
+  expect(views[2]?.slots?.[0]).toEqual({ name: 'default', markdown: true });
+  expect(extractCustomViewTranslatables(parsed, views[2]).texts).toEqual([parsed.slots.default]);
+  const guide = renderNativeWorkCustomViewsGuide(views);
+  expect(guide).not.toContain('<ui:panel');
+  expect(guide).toContain('<ui:note mode="easy|hard"><slot:key>');
 });

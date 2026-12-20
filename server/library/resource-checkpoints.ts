@@ -191,7 +191,7 @@ export function restoreResourceCheckpoint(
         expectedRevision: current.revision,
         model: snapshot.model,
       },
-      { previousGraphOverride: previousGraph }
+      { previousGraphOverride: previousGraph, restoreCheckpoint: true }
     );
     return {
       ...result,

@@ -12,6 +12,7 @@ import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { liveStream } from '../../lib/live-stream.js';
 import { readPresentationChoice } from '../../lib/presentation-settings.js';
 import { readReaderPage } from '../reader/reader-blocks.js';
+import { dispatchWorkAudioCommand } from '../reader/work-audio-events.js';
 import type { ReaderNavigation, ReaderNavigationAction } from '../reader/reader-navigation.js';
 import {
   type ReaderNavigationPosition,
@@ -452,11 +453,25 @@ export function useReaderLoader({
       },
       message(data) {
         if (!alive || navigation.current.chat !== selected) return;
-        let message: { kind: string; seq?: number; entityId?: string };
+        let message: {
+          kind: string;
+          seq?: number;
+          entityId?: string;
+          notice?: string;
+          sfx?: string[];
+        };
         try {
           message = parseOwnJson(data) as { kind: string; seq?: number; entityId?: string };
         } catch {
           sync.request(0, true);
+          return;
+        }
+        if (message.kind === 'work.turn-effects') {
+          if (document.hidden || navigation.current.destination !== 'story') return;
+          if (message.notice) setNotice(message.notice);
+          for (const track of message.sfx ?? []) {
+            dispatchWorkAudioCommand({ type: 'playSfx', chatId: selected, track });
+          }
           return;
         }
         if (message.kind === 'illustration-references.updated' || message.kind === 'snapshot')

@@ -1,4 +1,11 @@
-import { MAX_ILLUSTRATION_BACKUP_IMAGES, MAX_ILLUSTRATION_PROFILES } from '#contracts';
+import {
+  MAX_ILLUSTRATION_APPEARANCE_CHARS,
+  MAX_ILLUSTRATION_BACKUP_IMAGES,
+  MAX_ILLUSTRATION_OUTFIT_LABEL_CHARS,
+  MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS,
+  MAX_ILLUSTRATION_OUTFITS,
+  MAX_ILLUSTRATION_PROFILES,
+} from '#contracts';
 import {
   OUTFIT_PARTS,
   isValidIllustrationCropRect,
@@ -6,7 +13,11 @@ import {
   type IllustrationCropRect,
   type IllustrationOutfitParts,
 } from './illustration-compiler.js';
-import type { IllustrationCharacterProfile, IllustrationOutfitSlot } from './illustration.js';
+import type {
+  IllustrationCharacterProfile,
+  IllustrationOutfitSlot,
+  IllustrationReference,
+} from './illustration.js';
 import { ValidationError } from './validation-error.js';
 
 export { MAX_ILLUSTRATION_BACKUP_IMAGES, MAX_ILLUSTRATION_PROFILES };
@@ -75,8 +86,8 @@ function validateCropField(value: unknown, label: string): IllustrationCropRect 
 }
 
 export function validateIllustrationOutfits(value: unknown): IllustrationOutfitSlot[] {
-  if (!Array.isArray(value) || value.length > 50)
-    throw profilesInvalid('outfits must be an array of at most 50 slots.');
+  if (!Array.isArray(value) || value.length > MAX_ILLUSTRATION_OUTFITS)
+    throw profilesInvalid(`outfits must be an array of at most ${MAX_ILLUSTRATION_OUTFITS} slots.`);
   const ids = new Set<string>();
   const out: IllustrationOutfitSlot[] = [];
   for (const entry of value) {
@@ -100,9 +111,9 @@ export function validateIllustrationOutfits(value: unknown): IllustrationOutfitS
       ids.has(slot.id) ||
       typeof slot.label !== 'string' ||
       !slot.label.trim() ||
-      slot.label.length > 200 ||
+      slot.label.length > MAX_ILLUSTRATION_OUTFIT_LABEL_CHARS ||
       typeof slot.prompt !== 'string' ||
-      slot.prompt.length > 8_000 ||
+      slot.prompt.length > MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS ||
       (slot.referenceRef !== undefined &&
         (typeof slot.referenceRef !== 'string' ||
           !slot.referenceRef.trim() ||
@@ -167,7 +178,7 @@ export function validateIllustrationAppearanceProfiles(
           !(ILLUSTRATION_CHARACTER_GENDERS as readonly string[]).includes(item.gender))) ||
       typeof item.appearance !== 'string' ||
       !item.appearance.trim() ||
-      item.appearance.length > 4_000 ||
+      item.appearance.length > MAX_ILLUSTRATION_APPEARANCE_CHARS ||
       (item.referenceImageId !== undefined &&
         (typeof item.referenceImageId !== 'string' ||
           !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u.test(item.referenceImageId))) ||
@@ -199,6 +210,22 @@ export function inheritIllustrationProfiles(
     ),
     ...overrides,
   ];
+}
+
+export function activeIllustrationReferenceKeys(
+  references: readonly Pick<IllustrationReference, 'ref' | 'role'>[],
+  profiles: readonly IllustrationCharacterProfile[]
+): Set<string> {
+  const keys = new Set(references.map(({ role, ref }) => `${role}:${ref}`));
+  for (const profile of profiles) {
+    if (profile.referenceRef) {
+      keys.delete(`style:${profile.referenceRef}`);
+      keys.add(`character:${profile.referenceRef}`);
+    }
+    const outfit = profile.outfits?.find((slot) => slot.id === profile.activeOutfitId);
+    if (outfit?.referenceRef) keys.add(`outfit:${outfit.referenceRef}`);
+  }
+  return keys;
 }
 
 export type IllustrationSceneProfileContext = {

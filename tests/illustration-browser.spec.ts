@@ -187,7 +187,9 @@ for (const width of [360]) {
     await profile
       .getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
       .fill('짧은 은발과 초록 눈');
-    await expect(references.getByText('1 / 8 선택', { exact: true })).toBeVisible();
+    await expect(
+      references.getByText('직접 선택 1 / 8 · 인물과 착장 포함 1 / 64', { exact: true })
+    ).toBeVisible();
     await profile.getByRole('button', { name: '참조 이미지 선택', exact: true }).click();
     await page
       .getByRole('dialog', { name: '참조 이미지 선택', exact: true })
@@ -991,6 +993,18 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       .getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
       .fill('silver hair, red eyes');
     await profile.getByRole('button', { name: '복장 추가', exact: true }).click();
+    await expect(profile.getByLabel('고정 외형 (머리, 눈, 체형)', { exact: true })).toHaveAttribute(
+      'maxlength',
+      '4000'
+    );
+    await expect(profile.getByLabel('복장 이름', { exact: true })).toHaveAttribute(
+      'maxlength',
+      '200'
+    );
+    await expect(profile.getByLabel('복장 프롬프트', { exact: true })).toHaveAttribute(
+      'maxlength',
+      '8000'
+    );
     await profile.locator('.illustration-outfit-parts-disclosure > summary').click();
     await profile.getByLabel('상의 (top)', { exact: true }).fill('navy blazer, white shirt');
     await profile.getByLabel('신발 (feet)', { exact: true }).fill('brown loafers');
@@ -1046,9 +1060,14 @@ test('ILUI-DIRECTING-REROLL directing mode, prompt inspector button, and partial
   await card.getByLabel('삽화 작업 메뉴', { exact: true }).click();
   await card.getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true }).click();
   const redraw = page.getByRole('dialog', { name: '현재 설정으로 다시 그리기', exact: true });
-  await redraw.getByLabel('리롤 비율 변경', { exact: true }).selectOption('landscape');
+  await redraw
+    .getByLabel('리롤 화풍 프리셋', { exact: true })
+    .selectOption('builtin:illustration-default');
+  await expect(redraw.getByLabel('리롤 비율 변경', { exact: true })).toHaveCount(0);
+  await expect(redraw.getByLabel('시드 고정', { exact: true })).toHaveCount(0);
   await redraw.getByLabel('리롤 연출 모드', { exact: true }).selectOption('comic');
-  await expect(redraw.getByLabel('프롬프트 재사용', { exact: true })).toBeChecked();
+  await expect(redraw.getByLabel('프롬프트 재사용', { exact: true })).toBeDisabled();
+  await expect(redraw).toContainText('다시 그리면 삽화 프롬프트 모델도 호출돼요.');
   expect(await redraw.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   if (visualReview) {
     await page.screenshot({ path: info.outputPath(`wave4-reroll-${DESKTOP_WIDTH}-light.png`) });
@@ -1119,6 +1138,28 @@ test('ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click out
   const editor = page.getByRole('region', { name: '기본 인물 외형', exact: true });
   await expect(editor).toContainText('여성 (girl)');
   await expect(editor).toContainText('복장 2종 (성검 현현 예복, 심야 나이트웨어)');
+  await editor.locator('.appearance-outfits summary').first().click();
+  await expect(editor.getByRole('combobox', { name: '성별', exact: true })).toHaveValue('girl');
+  await editor
+    .getByRole('combobox', { name: '편집할 복장', exact: true })
+    .selectOption('Nightwear');
+  await editor
+    .getByRole('textbox', { name: '복장 설명', exact: true })
+    .fill('navy cotton nightwear');
+  const profileSave = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/resources/save') && response.request().method() === 'POST'
+  );
+  await page.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+  const savedProfile = await profileSave;
+  expect(savedProfile.ok(), await savedProfile.text()).toBe(true);
+  const profileCard = (await savedProfile.json()).saved.package.nativeRisu.card;
+  const edited = readIllustrationAppearanceProfiles(profileCard)[0]!;
+  expect(edited.outfits?.find((slot) => slot.id === 'Nightwear')).toMatchObject({
+    prompt: 'navy cotton nightwear',
+    parts: { bottom: 'matching silk tap pants' },
+  });
+  expect(edited.activeOutfitId).not.toBe('Nightwear');
   expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   await page.setViewportSize({ width: MOBILE_WIDTH, height: 920 });
   expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
@@ -1841,7 +1882,8 @@ test('ILUI-PRESET-EDGE-CASES active-folder new preset persistence, reroll picker
     await expect(redrawDialog.getByLabel('리롤 화풍 프리셋', { exact: true })).toHaveValue(
       savedNewPreset!.id
     );
-    await expect(redrawDialog.getByLabel('프롬프트 재사용', { exact: true })).toBeChecked();
+    await expect(redrawDialog.getByLabel('프롬프트 재사용', { exact: true })).toBeDisabled();
+    await expect(redrawDialog.getByLabel('프롬프트 재사용', { exact: true })).not.toBeChecked();
     await page.keyboard.press('Escape');
     await expect(redrawDialog).toBeHidden();
 
@@ -2102,6 +2144,7 @@ test('Wave B outfit reference crop, cut promotion, and NovelAI img2img redraw wo
       exact: true,
     });
     await redrawDialog.getByLabel('리롤 화풍 프리셋', { exact: true }).selectOption(naiPreset.id);
+    await redrawDialog.getByLabel('리롤 비율 변경', { exact: true }).selectOption('landscape');
     const img2imgCheck = redrawDialog.getByLabel('현재 구도 유지 (img2img)');
     await expect(img2imgCheck).toBeVisible();
     await img2imgCheck.check();
@@ -2113,6 +2156,8 @@ test('Wave B outfit reference crop, cut promotion, and NovelAI img2img redraw wo
       .getByRole('button', { name: '현재 설정으로 다시 그리기', exact: true })
       .click();
     await expect.poll(() => capturedRedrawBody?.img2imgStrength).toBe(0.35);
+    expect(capturedRedrawBody?.aspectOverride).toBe('landscape');
+    expect(capturedRedrawBody?.reusePrompt).toBeUndefined();
     await page.unroute('**/api/illustrations/*/regenerate');
     await redrawDialog.getByRole('button', { name: '닫기', exact: true }).click();
     await expect(redrawDialog).toBeHidden();

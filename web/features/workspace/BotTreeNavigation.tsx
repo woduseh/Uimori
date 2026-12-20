@@ -3,7 +3,7 @@ import { formatNumber } from '../../lib/format.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Inbox, MessageCircle, PanelLeftClose, PanelLeftOpen, Sparkles } from 'lucide-react';
-import type { Content } from '../../../core/product.js';
+import { canUseContentAs, type Content } from '../../../core/product.js';
 import {
   libraryCategory,
   libraryFolderOf,
@@ -206,7 +206,9 @@ export const BotNavigation = memo(function BotNavigation(
   }, [chats]);
   const bots =
     library?.contents.filter(
-      (bot) => libraryCategory(library, bot) === 'bot' || latest.has(bot.id)
+      (bot) =>
+        latest.has(bot.id) ||
+        (canUseContentAs(bot, 'bot') && libraryCategory(library, bot) === 'bot')
     ) ?? [];
   const folders =
     library?.organization?.folders.filter((folder) => folder.category === 'bot') ?? [];

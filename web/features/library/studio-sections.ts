@@ -377,7 +377,12 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     defaultFor: ['bot'],
     hasData: (work) =>
       Boolean(
-        work.presentation?.reader || work.visuals?.defaultDensity || filled(work.visuals?.guideMd)
+        work.presentation?.reader ||
+          work.visuals?.defaultDensity ||
+          filled(work.visuals?.guideMd) ||
+          work.visuals?.variants?.length ||
+          Object.keys(work.visuals?.presets ?? {}).length ||
+          Object.keys(work.visuals?.expressionAliases ?? {}).length
       ),
     owns: matches(
       /^\/work\/(presentation\/reader|visuals\/(defaultDensity|guideMd|variants|expressionAliases|presets))(\/|$)/u
@@ -396,6 +401,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
           work.scripts?.modules.length ||
           work.fonts?.length ||
           work.audio?.tracks?.length ||
+          filled(work.audio?.guideMd) ||
           filled(work.presentation?.css?.readerCss) ||
           filled(work.presentation?.css?.viewCss)
       ),

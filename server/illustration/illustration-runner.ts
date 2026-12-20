@@ -632,7 +632,8 @@ export async function runIllustrationJob(
       }
       // NovelAI receives visualCanon only as prompt-model input; appending it to the scene caption
       // bleeds per-character traits across characters in multi-character V4/V4.5/V5 generations.
-      if (input.generator === 'codex' && input.visualCanon?.length) {
+      // Reused Codex drafts already contain the canon appended by their original render.
+      if (input.generator === 'codex' && !input.reroll?.reusePrompt && input.visualCanon?.length) {
         return {
           ...prompt,
           prompt: `${prompt.prompt}\n\nShared character identity (current authored profiles take priority; scene-specific changes still apply): ${JSON.stringify(input.visualCanon)}`,

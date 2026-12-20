@@ -5,7 +5,9 @@ import { AppError, HelperToolError } from '../app-errors.js';
 import { DEFAULT_READ_FIT, type HelperReadFit } from '../helper/helper-read-fit.js';
 import { choice, fields, HttpError, number, text } from '../request-validation.js';
 import type { Source, Store } from '../store.js';
+import { authoredOpeningSql } from './authored-opening.js';
 import { deleteScenesSync, sceneDeletionImpact } from './scene-deletion.js';
+import { readEnabledSceneRequests } from './scene-context.js';
 import { sceneTitles } from './scene-titles.js';
 import {
   indexSceneTree,
@@ -39,6 +41,34 @@ export function isSceneOnActiveBranch(store: Store, chatId: string, sourceId: st
   return store.historyMeta(head).some((entry) => entry.revision === sourceId);
 }
 
+// Keep the enabled-scene ordinal used by agent_messages. The reader also numbers excluded
+// scenes and does not advance on an authored opening. Older copies only mark it on the run.
+export function helperSceneIndex(store: Store, chatId: string, head: string | null) {
+  const openings = new Set(
+    store.db
+      .prepare(`SELECT s.id FROM sources s LEFT JOIN runs r ON r.id=s.run_id
+        WHERE s.chat_id=? AND (s.is_opening=1 OR ${authoredOpeningSql('r.snapshot')})`)
+      .all(chatId)
+      .map((row) => String(row.id))
+  );
+  let visible = 0;
+  let readerNumber = 0;
+  const numbered = store.history(head).map((item) => {
+    const sceneEnabled = item.sceneContext?.sceneEnabled !== false;
+    const isOpening = openings.has(item.revision);
+    if (sceneEnabled) visible++;
+    if (!isOpening) readerNumber++;
+    return {
+      item,
+      sceneEnabled,
+      isOpening,
+      sceneNumber: sceneEnabled ? visible : null,
+      readerNumber,
+    };
+  });
+  return { openings, numbered };
+}
+
 export function inspectSceneBranchTree(
   store: Store,
   chatId: string,
@@ -66,16 +96,8 @@ export function inspectSceneBranchTree(
   }));
   const { byId, childrenByParent, latestLeaf } = indexSceneTree(treeRows);
 
-  const activeHistory = store.history(chat.headRevision);
-  const activeIndexById = new Map<string, number>();
-  let visibleCounter = 0;
-  const activeSceneNumberById = new Map<string, number | null>();
-  activeHistory.forEach((item, idx) => {
-    activeIndexById.set(item.revision, idx);
-    const enabled = item.sceneContext?.sceneEnabled !== false;
-    if (enabled) visibleCounter++;
-    activeSceneNumberById.set(item.revision, enabled ? visibleCounter : null);
-  });
+  const { openings, numbered } = helperSceneIndex(store, chatId, chat.headRevision);
+  const activeIndexById = new Map(numbered.map((entry) => [entry.item.revision, entry]));
 
   const titles = sceneTitles(store, chatId);
   const ledgerCounts = new Map<string, number>();
@@ -125,6 +147,7 @@ export function inspectSceneBranchTree(
   }
 
   const pagedIds = orderedIds.slice(offset, offset + limit);
+  const requests = readEnabledSceneRequests(store, includePreviews ? pagedIds : []);
   const nodes = pagedIds.map((id) => {
     const src = sourceById.get(id)!;
     const row = byId.get(id)!;
@@ -132,18 +155,20 @@ export function inspectSceneBranchTree(
     const children = childrenByParent.get(id) ?? [];
     const isLeaf = children.length === 0;
     const takeIndex = Math.max(1, siblings.findIndex((s) => s.id === id) + 1);
-    const activeBranch = activeIndexById.has(id);
+    const active = activeIndexById.get(id);
+    const request = requests.get(id);
     const title = titles.get(id) ?? null;
     return {
       sourceId: id,
       parentRevision: src.parentRevision,
       childIds: children.map((c) => c.id),
       depth: depthById.get(id) ?? 0,
-      activeBranch,
+      activeBranch: Boolean(active),
       isHead: chat.headRevision === id,
       isLeaf,
-      isOpening: Boolean(src.isOpening),
-      sceneNumber: activeBranch ? (activeSceneNumberById.get(id) ?? null) : null,
+      isOpening: openings.has(id),
+      sceneNumber: active?.sceneNumber ?? null,
+      readerNumber: active?.readerNumber ?? null,
       takeIndex,
       takeCount: siblings.length,
       branchLeafRevision: latestLeaf(id),
@@ -156,9 +181,7 @@ export function inspectSceneBranchTree(
       ...(includePreviews
         ? {
             preview: textTokenExcerpt(src.text, 45).text,
-            ...(src.requestText
-              ? { requestPreview: textTokenExcerpt(src.requestText, 30).text }
-              : {}),
+            ...(request ? { requestPreview: textTokenExcerpt(request, 30).text } : {}),
           }
         : {}),
     };
@@ -171,7 +194,7 @@ export function inspectSceneBranchTree(
     rootSourceId,
     totalScenes: allSources.length,
     subtreeSceneCount: orderedIds.length,
-    activeSceneCount: activeHistory.length,
+    activeSceneCount: numbered.length,
     branchPointCount,
     leafCount,
     offset,
@@ -330,10 +353,15 @@ export function compareSceneTakes(
 
   const siblings = childrenByParent.get(parentRevision) ?? [];
   const activeTakeId = siblings.find((s) => activeSet.has(s.id))?.id ?? null;
+  const requests = readEnabledSceneRequests(
+    store,
+    siblings.map((s) => s.id)
+  );
 
   const buildResult = (maxExcerptTokens: number | null) => {
     const takes = siblings.map((row, idx) => {
       const src = sourceById.get(row.id)!;
+      const request = requests.get(row.id);
       const latestTrans = latestTranslation(store, row.id);
       const displayedTrans = latestTrans ? displayTranslationJob(src, latestTrans) : undefined;
       const ledgerRows = store.db
@@ -360,7 +388,7 @@ export function compareSceneTakes(
         charCount: src.text.length,
         text: textBody,
         truncated: textBody.length < src.text.length,
-        ...(src.requestText ? { requestText: textTokenExcerpt(src.requestText, 120).text } : {}),
+        ...(request ? { requestText: textTokenExcerpt(request, 120).text } : {}),
         ...(displayedTrans?.result?.text
           ? {
               translationPreview: textTokenExcerpt(displayedTrans.result.text, 120).text,
