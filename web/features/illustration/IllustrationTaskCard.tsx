@@ -56,12 +56,10 @@ export function TaskButtons({
   job,
   busy,
   act,
-  onRedraw,
 }: {
   job: Illustration;
   busy: boolean;
   act: IllustrationActionFn;
-  onRedraw?: (opener: HTMLButtonElement) => void;
 }) {
   return (
     <div className="illustration-actions">
@@ -91,16 +89,6 @@ export function TaskButtons({
           title={'이미 접수된 결과만 읽어요. 새로 그리지 않아요.'}
         >
           {'결과 확인'}
-        </button>
-      )}
-      {job.error === 'ILLUSTRATION_CODEX_CONTENT_BLOCKED' && job.target && onRedraw && (
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy}
-          onClick={(event) => onRedraw(event.currentTarget)}
-        >
-          {'현재 프리셋으로 다시 그리기'}
         </button>
       )}
       {illustrationRetryable(job) && (

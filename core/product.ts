@@ -29,8 +29,6 @@ export function supportsBatchExecution(
 ): protocol is BatchProviderProtocol {
   return protocol === 'anthropic-messages-v1' || protocol === 'vertex-gemini-v1';
 }
-export const DEFAULT_HELPER_TASK_TIMEOUT_MINUTES = 60;
-export const MAX_HELPER_TASK_TIMEOUT_MINUTES = Math.floor(2_147_483_647 / 60_000);
 export const MODEL_FAMILIES = ['openai', 'anthropic', 'google', 'deepseek', 'xai'] as const;
 export type ModelFamily = (typeof MODEL_FAMILIES)[number];
 export type ModelExecutionMode = 'realtime' | 'batch';
@@ -96,7 +94,6 @@ export type CurrentPrompt = {
   defaultValues?: Record<string, import('./risu-prompt.js').PromptValue>;
 };
 export type ModelWorkspace = {
-  helperTaskTimeoutMinutes?: number;
   judgment?: import('./judgment-settings.js').JudgmentSelection;
   judgmentPricing?: import('./judgment-settings.js').JudgmentPriceEntry[];
   summaryLength?: import('./summary-length.js').SummaryLengthSettings;
@@ -112,7 +109,6 @@ export type ModelWorkspace = {
   translationPolicy: PromptWorkspace['translationPolicy'];
 };
 export type PromptWorkspace = {
-  helperTaskTimeoutMinutes?: number;
   judgment?: import('./judgment-settings.js').JudgmentSelection;
   judgmentPricing?: import('./judgment-settings.js').JudgmentPriceEntry[];
   summaryLength?: import('./summary-length.js').SummaryLengthSettings;

@@ -10,7 +10,6 @@ export type StorySubmissionFlow =
 
 export type StorySubmissionPhase =
   | { status: 'idle' }
-  | { status: 'preflighting'; flow: StorySubmissionFlow }
   | { status: 'uploading-images'; flow: StorySubmissionFlow; idempotencyKey: string }
   | { status: 'sending'; flow: StorySubmissionFlow; idempotencyKey: string; startedAt: string }
   | {
@@ -74,14 +73,6 @@ export type ReusableRunCandidate = {
   };
 };
 
-export type PreflightRequestInput = {
-  chatId: string;
-  role: 'main';
-  text: string;
-  imageCount?: number;
-  retryRunId?: string;
-};
-
 export type SubmissionBlockReason =
   | 'chat-not-ready'
   | 'submit-locked'
@@ -104,8 +95,6 @@ export type StorySubmissionPlan =
       payload: RunPayload;
       preserveDraft: boolean;
       sentDraftRevision: number | null;
-      needsPreflight: boolean;
-      preflightInput: PreflightRequestInput | null;
       needsImageUpload: boolean;
       isReplay: boolean;
       replayKey?: string;
@@ -322,21 +311,6 @@ export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmi
     flow === 'queued-handoff' ||
     input.previous?.record.preserveDraft === true;
 
-  const needsPreflight = !input.previous && !payload.judgmentRecovery;
-  const imageCount =
-    payload.requestImages?.length ??
-    input.retryRun?.snapshot.requestImages?.length ??
-    (input.queued ? 0 : input.draftImageCount);
-  const preflightInput: PreflightRequestInput | null = needsPreflight
-    ? {
-        chatId: input.chatId,
-        role: 'main',
-        text: payload.request,
-        ...(imageCount > 0 ? { imageCount } : {}),
-        ...(payload.retryOf ? { retryRunId: payload.retryOf } : {}),
-      }
-    : null;
-
   const needsImageUpload = flow === 'composer' && input.draftImageCount > 0;
 
   return {
@@ -345,8 +319,6 @@ export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmi
     payload,
     preserveDraft,
     sentDraftRevision,
-    needsPreflight,
-    preflightInput,
     needsImageUpload,
     isReplay: !!input.previous,
     ...(input.previous ? { replayKey: input.previous.record.id } : {}),
@@ -354,38 +326,6 @@ export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmi
       ? { replayStartedAt: input.previous.record.startedAt }
       : {}),
   };
-}
-
-export function verifyPostPreflightGuard(input: {
-  flow: StorySubmissionFlow;
-  sentView: string;
-  currentView: string;
-  sentEpoch: number;
-  currentEpoch: number;
-  queuedLeft?: boolean;
-  sentDraftRevision: number | null;
-  currentDraftRevision: number;
-  payloadRequest: string;
-  currentDraftText: string;
-  payloadLoreContextReset: boolean;
-  currentLoreReset: boolean;
-}): boolean {
-  if (input.currentView !== input.sentView) return false;
-  if (input.flow === 'queued-handoff') {
-    if (input.queuedLeft) return false;
-  } else if (input.currentEpoch !== input.sentEpoch) {
-    return false;
-  }
-  if (input.flow === 'composer') {
-    if (
-      input.currentDraftRevision !== input.sentDraftRevision ||
-      input.currentDraftText !== input.payloadRequest ||
-      input.currentLoreReset !== input.payloadLoreContextReset
-    ) {
-      return false;
-    }
-  }
-  return true;
 }
 
 export function verifyPostUploadGuard(input: {

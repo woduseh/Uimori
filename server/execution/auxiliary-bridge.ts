@@ -31,7 +31,7 @@ export function auxiliaryBridge(
     captureTranslationReferences: (snapshot) => captureTranslationReferences(store, snapshot),
     load(id) {
       const job = store.job(id);
-      if (job.kind === 'status') throw new HttpError(410, 'SCENE_COMMENTARY_RETIRED');
+      if (job.kind !== 'translation') throw new HttpError(409, 'TASK_NOT_RETRYABLE');
       const policy =
         job.kind === 'translation' &&
         job.input &&
@@ -127,7 +127,7 @@ export function auxiliaryBridge(
         toolEvents: preserveTools,
       });
       if (!job) return null;
-      if (job.kind === 'status') throw new HttpError(410, 'SCENE_COMMENTARY_RETIRED');
+      if (job.kind !== 'translation') throw new HttpError(409, 'TASK_NOT_RETRYABLE');
       await controls.wait(job.kind, signal);
       signal.throwIfAborted();
       controls.fail(job.kind, job.chatId);

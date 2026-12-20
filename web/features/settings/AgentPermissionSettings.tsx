@@ -20,7 +20,6 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
 import { AcpLoginCommand } from '../helper/AcpLoginCommand.js';
-import { harnessProblem } from '../helper/harness.js';
 import { NovelAISubscriptionCard } from '../illustration/NovelAISubscriptionCard.js';
 import { CodexAgentSettings } from '../providers/CodexAgentSettings.js';
 import { type SettingsSaveRegistration, useSettingsSaveHandler } from './useSettingsSaveHandler.js';
@@ -208,7 +207,6 @@ export function AgentPermissionSettings({
   });
 
   const acpStatus = acpQuery.data ?? null;
-  const claude = acpStatus?.harnesses.find((item) => item.harness === 'claude');
   const acpError = reconnectError ?? (acpQuery.error ? toUiMessage(acpQuery.error) : null);
   const acpLoading = acpQuery.isPending || (acpQuery.isFetching && !acpStatus);
 
@@ -364,7 +362,6 @@ export function AgentPermissionSettings({
     ) as Permissions);
 
   const cliStatus = cliUpdateQuery.data ?? null;
-  const claudeCli = cliStatus?.tools.claude;
   const agyCli = cliStatus?.tools.agy;
   const codexCli = cliStatus?.tools.codex;
   const cliBusyOrRunning = cliBusy || Boolean(cliStatus?.running);
@@ -372,7 +369,6 @@ export function AgentPermissionSettings({
   const cliToolErrors = [
     agyCli?.state === 'error' && agyCli.error ? `Antigravity: ${agyCli.error}` : null,
     codexCli?.state === 'error' && codexCli.error ? `Codex: ${codexCli.error}` : null,
-    claudeCli?.state === 'error' && claudeCli.error ? `Claude Code: ${claudeCli.error}` : null,
   ].filter((item): item is string => Boolean(item));
   const acpConnected = acpStatus?.state === 'idle' || acpStatus?.state === 'running';
   const acpQuota = acpStatus?.quota ?? null;
@@ -380,9 +376,6 @@ export function AgentPermissionSettings({
     acpStatus && agyCli?.source === 'managed' ? 'agy' : (acpStatus?.executable ?? 'agy');
   const acpDisplayVersion = acpStatus?.version ?? agyCli?.currentVersion ?? null;
   const agyNote = cliStateNote(agyCli);
-  const claudeNote = cliStateNote(claudeCli);
-  const claudeDisplayVersion = claude?.version ?? claudeCli?.currentVersion ?? null;
-  const claudeProblem = claude ? harnessProblem(claude) : null;
 
   const mcpStatus = mcpStatusQuery.data ?? null;
   const mcpStatusError = mcpStatusQuery.error ? toUiMessage(mcpStatusQuery.error) : null;
@@ -578,87 +571,6 @@ export function AgentPermissionSettings({
           />
         </div>
 
-        {claude && (
-          <section className="agent-card agent-card-slim" aria-label={'Claude Code 도우미 연결'}>
-            <header className="agent-card-header">
-              <div className="agent-card-title-row">
-                <h4>{'Claude Code'}</h4>
-                <span role="status" className={`mcp-status-state${acpStateClass(claude.state)}`}>
-                  {acpStateLabel(claude.state)}
-                </span>
-              </div>
-              <div className="agent-card-actions">
-                <button
-                  type="button"
-                  className="link-button acp-reconnect-btn"
-                  aria-label={'Claude Code 상태 다시 확인'}
-                  disabled={acpQuery.isFetching}
-                  onClick={() => void acpQuery.refetch()}
-                >
-                  <RefreshIcon size={14} aria-hidden="true" />
-                  {acpQuery.isFetching ? '확인 중…' : '다시 확인'}
-                </button>
-              </div>
-            </header>
-
-            {(claude.accountTier ||
-              claudeDisplayVersion ||
-              claudeProblem ||
-              (claude.loginCommand &&
-                (claude.state === 'login_required' ||
-                  claude.state === 'idle' ||
-                  claude.state === 'running'))) && (
-              <div className="agent-card-body">
-                {(claude.accountTier || claudeDisplayVersion) && (
-                  <div className="agent-meta-strip">
-                    {claude.accountTier && (
-                      <span className="agent-meta-tier">{claude.accountTier}</span>
-                    )}
-                    {claudeDisplayVersion && (
-                      <span className="agent-meta-version">
-                        <code>{claudeDisplayVersion}</code>
-                        {claudeNote && <span className="acp-fact-note">{claudeNote}</span>}
-                        {claudeCli?.state === 'update-available' &&
-                          claudeCli.latestVersion &&
-                          claudeCli.canAutoUpdate && (
-                            <button
-                              type="button"
-                              className="link-button acp-cli-inline-action"
-                              disabled={cliBusyOrRunning}
-                              onClick={() =>
-                                void handleCheckCliUpdates({ apply: true, tool: 'claude' })
-                              }
-                            >
-                              {`${claudeCli.latestVersion} 업데이트`}
-                            </button>
-                          )}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {claudeProblem && (
-                  <div className="acp-settings-login">
-                    <p>{claudeProblem.body}</p>
-                    {claude.loginCommand && claude.state === 'login_required' && (
-                      <AcpLoginCommand command={claude.loginCommand} />
-                    )}
-                  </div>
-                )}
-                {!claudeProblem &&
-                  claude.loginCommand &&
-                  (claude.state === 'idle' || claude.state === 'running') && (
-                    <footer className="agent-card-footer">
-                      <details className="acp-settings-relogin">
-                        <summary>{'재로그인 명령'}</summary>
-                        <AcpLoginCommand command={claude.loginCommand} />
-                      </details>
-                    </footer>
-                  )}
-              </div>
-            )}
-          </section>
-        )}
-
         <section className="agent-cli-bar" aria-label={'CLI 자동 업데이트'}>
           <div className="agent-cli-bar-main">
             <label className="agent-cli-bar-copy" htmlFor={cliAutoUpdateId}>
@@ -688,7 +600,7 @@ export function AgentPermissionSettings({
               </button>
               <Switch
                 id={cliAutoUpdateId}
-                aria-label={'Antigravity, Codex, Claude Code 자동 업데이트'}
+                aria-label={'Antigravity, Codex 자동 업데이트'}
                 checked={cliStatus?.autoUpdateEnabled ?? false}
                 disabled={!cliStatus || cliStatus.envDisabled || cliBusyOrRunning}
                 onChange={(event) => void handleToggleCliAutoUpdate(event.target.checked)}

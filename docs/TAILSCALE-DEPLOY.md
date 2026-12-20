@@ -17,7 +17,7 @@ UIMORI_ACCESS_TOKEN=replace-with-output-from-openssl-rand-hex-32
 UIMORI_IMAGE_TAG=local
 ```
 
-`UIMORI_PUBLIC_ORIGIN`에는 실제 Tailscale 호스트 이름을 넣어요. 기본 HTTPS 포트 443은 생략하고, 8443을 선택했다면 주소에도 `:8443`을 붙여요. `UIMORI_ACCESS_TOKEN`에는 `openssl rand -hex 32`로 생성한 값을 넣어요. 예시 토큰을 그대로 사용하지 마세요. 모델 API 키와 선택적 에이전트 CLI(Codex·Antigravity·Claude Code) 설정은 [개인 서버 안내](SELF-HOST.md)를 따라요.
+`UIMORI_PUBLIC_ORIGIN`에는 실제 Tailscale 호스트 이름을 넣어요. 기본 HTTPS 포트 443은 생략하고, 8443을 선택했다면 주소에도 `:8443`을 붙여요. `UIMORI_ACCESS_TOKEN`에는 `openssl rand -hex 32`로 생성한 값을 넣어요. 예시 토큰을 그대로 사용하지 마세요. 모델 API 키와 선택적 에이전트 CLI(Codex·Antigravity) 설정은 [개인 서버 안내](SELF-HOST.md)를 따라요.
 
 ```sh
 chmod 600 .env.self-host

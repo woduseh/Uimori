@@ -115,36 +115,17 @@ curl -sS -X POST https://story.example.com/api/maintenance \
 
 ## Codex 구독 연결
 
-공식 Codex App Server를 선택적으로 설치해 본문·보조 실행과 도우미 대화에 사용할 수 있어요. Docker 빌드 변수, 전용 로그인 보관과 검증 범위는 [Codex 연결 안내](CODEX.md)를 따라요. 기본값은 비활성이며 API 키 방식으로 자동 전환하지 않아요.
+공식 Codex App Server를 선택적으로 설치해 본문·보조·삽화 생성에 사용할 수 있어요. Docker 빌드 변수, 전용 로그인 보관과 검증 범위는 [Codex 연결 안내](CODEX.md)를 따라요. 기본값은 비활성이며 API 키 방식으로 자동 전환하지 않아요.
 
 ## Antigravity ACP 도우미 연결
 
-Antigravity를 선택한 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)로 연결해요. Docker 빌드 시 `.env.self-host`에 `UIMORI_AGY_VERSION=latest` 등 비어 있지 않은 값을 지정하면 공식 설치 스크립트로 최신 `agy` CLI가 이미지에 포함돼요(값을 바꾸면 Docker 빌드 캐시와 이미지 라벨을 갱신해요). 최초 1회 컨테이너 안에서 아래 명령으로 로그인하면 OAuth 자격증명과 세션이 `/data/acp-home` 볼륨에 영구 보관돼요.
+인앱 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)로 연결해요. Docker 빌드 시 `.env.self-host`에 `UIMORI_AGY_VERSION=latest` 등 비어 있지 않은 값을 지정하면 공식 설치 스크립트로 최신 `agy` CLI가 이미지에 포함돼요(값을 바꾸면 Docker 빌드 캐시와 이미지 라벨을 갱신해요). 최초 1회 컨테이너 안에서 아래 명령으로 로그인하면 OAuth 자격증명과 세션이 `/data/acp-home` 볼륨에 영구 보관돼요.
 
 ```sh
 docker exec -it -e HOME=/data/acp-home uimori-app-1 agy acp --login --gemini-dir /data/acp-home/.gemini --app-data-dir antigravity-cli
 ```
 
-로그인 상태, 재연결, **Antigravity 구독 할당량·남은 AI 크레딧**, **NovelAI 구독 잔여량** 조회, 그리고 **CLI 자동 업데이트**(`agy`·`codex`·`claude` 12시간 주기 확인·유휴 시 `<data>/cli-tools/` 자동 반영, `UIMORI_CLI_AUTO_UPDATE=0`으로 서버 비활성화 가능)는 모두 앱의 **설정 → 에이전트와 구독**에서 확인할 수 있어요.
-
-## Claude Code 도우미 연결
-
-본인만 사용하는 서버에서 [Anthropic 공식 CLI](https://code.claude.com/docs/en/setup) 2.1.268 이상을 설치하고 직접 로그인해요. Claude Code는 앱에 번들로 배포하지 않아요. [Claude Code 이용 조건](https://code.claude.com/docs/en/legal-and-compliance)에 따라 본인이 설치한 원본 CLI의 로그인 절차를 사용해요. 구독이나 세션 토큰을 Uimori에 입력하지 마세요. 계정 한도와 비용은 [사용한 로그인 방식](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)에 따라 달라져요.
-
-기본 Compose 설치에서는 아래 명령을 서버 터미널에서 순서대로 실행해요. 실행 파일과 로그인은 데이터 볼륨의 전용 홈에 남아요.
-
-```sh
-docker exec -it -e HOME=/data/acp-home/claude uimori-app-1 bash -c 'mkdir -p "$HOME" && cd "$HOME" && curl -fsSL https://claude.ai/install.sh | bash'
-docker exec -it -e HOME=/data/acp-home/claude -e CLAUDE_CONFIG_DIR=/data/acp-home/claude/.claude uimori-app-1 /data/acp-home/claude/.local/bin/claude auth login
-```
-
-일반 서버에서는 `UIMORI_CLAUDE_EXECUTABLE`로 공식 실행 파일의 절대 경로를 지정하거나, 전용 홈(`<UIMORI_ACP_HOME>/claude`)의 `.local/bin` 또는 서버 PATH에 설치해요. **설정 → 에이전트와 구독 → Claude Code**에서 **다시 확인**을 누르고 표시된 전용 로그인 명령을 실행해요. 평소 터미널의 로그인과 분리돼요.
-
-도우미에서 Claude Code를 선택하면 `claude -p`로 요청해요. 도구 호출이 필요한 동안 서버 내부에서 해당 요청만을 위한 MCP 연결을 열어요. 대화 기록 보존 기간은 공식 CLI가 관리해요. 앱에서 삭제한 대화도 CLI에는 남을 수 있어요.
-
-**Claude Code 자동 업데이트**는 공식 CLI가 설치된 경우에만 동작해요. **설정 → 에이전트와 구독 → CLI 자동 업데이트**에서 켜고 끄거나 **지금 확인**을 눌러요. 자동 업데이트를 꺼도 새 버전이 있으면 개별 업데이트를 누를 수 있어요. `UIMORI_CLAUDE_EXECUTABLE`로 실행 파일 경로를 고정하면 자동 관리에서 제외해요.
-
-Uimori는 Anthropic의 안정 채널에서 해당 운영체제와 CPU에 맞는 원본을 받아 크기와 SHA-256, 실행 버전을 확인해요. 시스템 설치를 덮어쓰지 않고 `<data>/cli-tools/claude`에 보관해요. 진행 중인 Claude Code 응답이 끝난 뒤 새 버전을 선택하고 로그인과 대화는 같은 홈에서 이어가요. 도우미를 통해 실행할 때는 CLI 자체 백그라운드 업데이트를 꺼서 앱 설정과 충돌하지 않게 해요.
+로그인 상태, 재연결, **Antigravity 구독 할당량·남은 AI 크레딧**, **NovelAI 구독 잔여량** 조회, 그리고 **CLI 자동 업데이트**(`agy`·`codex` 12시간 주기 확인·유휴 시 `<data>/cli-tools/` 자동 반영, `UIMORI_CLI_AUTO_UPDATE=0`으로 서버 비활성화 가능)는 모두 앱의 **설정 → 에이전트와 구독**에서 확인할 수 있어요.
 
 ## 라이선스와 대응 소스
 

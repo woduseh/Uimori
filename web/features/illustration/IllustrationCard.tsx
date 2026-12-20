@@ -362,18 +362,16 @@ export function IllustrationCard({
             {active
               ? job.status === 'queued'
                 ? '그릴 차례를 기다리고 있어요.'
-                : job.diagnostic?.stage === 'content-check'
-                  ? '이미지 요청을 확인하고 있어요.'
-                  : job.diagnostic?.stage === 'prompt'
-                    ? '이 순간의 그림 설명을 준비하고 있어요.'
-                    : job.diagnostic?.stage === 'store'
-                      ? '완성된 그림을 저장하고 있어요.'
-                      : job.diagnostic?.stage === 'reconcile'
-                        ? '생성된 결과를 확인하고 있어요.'
-                        : '이 순간을 그리고 있어요.'
+                : job.diagnostic?.stage === 'prompt'
+                  ? '이 순간의 그림 설명을 준비하고 있어요.'
+                  : job.diagnostic?.stage === 'store'
+                    ? '완성된 그림을 저장하고 있어요.'
+                    : job.diagnostic?.stage === 'reconcile'
+                      ? '생성된 결과를 확인하고 있어요.'
+                      : '이 순간을 그리고 있어요.'
               : illustrationErrorMessage(job.error, job.diagnostic)}
           </p>
-          <TaskButtons job={job} busy={busy} act={act} onRedraw={openRedraw} />
+          <TaskButtons job={job} busy={busy} act={act} />
         </div>
       )}
       {illustrationSkipped(job) && (

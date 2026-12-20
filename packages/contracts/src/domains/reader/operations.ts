@@ -138,36 +138,6 @@ export const inputTranslationResult = z.strictObject({
 });
 export type InputTranslationResult = z.infer<typeof inputTranslationResult>;
 
-const preflightRole = { chatId: id };
-export const codexContentPreflightInput = z.discriminatedUnion('role', [
-  z
-    .strictObject({
-      ...preflightRole,
-      role: z.literal('main'),
-      text: z.string().max(REQUEST_TEXT_MAX_CHARS),
-      retryRunId: nonBlank(200).optional(),
-      imageCount: z.int().min(1).max(REQUEST_IMAGE_MAX_COUNT).optional(),
-    })
-    .refine((input) => input.imageCount !== undefined || input.text.trim() !== '', {
-      message: 'Expected a non-blank request or an image',
-      path: ['text'],
-    }),
-  z.strictObject({
-    ...preflightRole,
-    role: z.literal('translation'),
-    text: nonBlank(REQUEST_TEXT_MAX_CHARS),
-  }),
-  z.strictObject({
-    ...preflightRole,
-    role: z.literal('selection-revision'),
-    text: nonBlank(REQUEST_TEXT_MAX_CHARS),
-    selection: nonBlank(REQUEST_TEXT_MAX_CHARS),
-  }),
-]);
-export type CodexContentPreflightInput = z.infer<typeof codexContentPreflightInput>;
-export const codexContentPreflightResult = z.strictObject({ warning: z.boolean() });
-export type CodexContentPreflightResult = z.infer<typeof codexContentPreflightResult>;
-
 const promptPreviewCommon = {
   chatId: id,
   program: z.unknown().optional(),
@@ -397,16 +367,6 @@ export const readerOperations = {
     'reader.translateInput',
     inputTranslationInput,
     inputTranslationResult
-  ),
-  preflightChatContent: defineOperation(
-    'reader.preflightChatContent',
-    codexContentPreflightInput,
-    codexContentPreflightResult
-  ),
-  preflightSourceContent: defineOperation(
-    'reader.preflightSourceContent',
-    z.strictObject({ sourceId: id }),
-    codexContentPreflightResult
   ),
   previewPrompt: defineOperation('reader.previewPrompt', promptPreviewInput, promptPreview),
   previewRequest: defineOperation(

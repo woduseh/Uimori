@@ -1,6 +1,6 @@
 # 도우미 도구
 
-도우미는 Antigravity, Codex, Claude Code에서 공통 도구 13개로 채팅과 서재 자료를 조회·수정해요. 나노바나나 작업실(`image_studio`)은 Antigravity에서만 제공해요. 삭제는 항상 확인하고, 유료 생성은 **설정 → 에이전트와 구독 → 유료 생성 전에 확인**을 켰을 때 승인 카드를 보여줘요. [실행기 선택](USAGE.md#도우미-작업과-대화)
+도우미는 Antigravity(ACP)에서 14개 도구(공통 도구 13개 + 나노바나나 `image_studio`)로 채팅과 서재 자료를 조회·수정해요. 삭제는 항상 확인하고, 유료 생성은 **설정 → 에이전트와 구독 → 유료 생성 전에 확인**을 켰을 때 승인 카드를 보여줘요. [도우미 작업과 대화](USAGE.md#도우미-작업과-대화)
 
 ## 도우미가 할 수 있는 일
 
@@ -37,11 +37,9 @@
 - **미저장 편집기 초안 보호**: 기기 편집기에 아직 저장되지 않은 초안이 열려 있는 자료도 도우미가 고칠 수 있어요. 도우미가 고치는 것은 저장본이고 초안은 편집기에 그대로 남아요. 편집기는 저장본이 바뀌었다고 알리고, 그 상태로 저장하면 덮어쓰지 않고 바뀐 저장본을 먼저 보여 줘요. 초안을 먼저 저장한 뒤 도우미가 이전 `expectedRevision`을 명시해 저장하면 충돌(`409 REVISION_CONFLICT`)로 거절돼 새 저장본을 다시 읽어요. [저장하지 않은 입력이 있을 때](EDITING.md#편집기에서-도우미에게-묻기)
 - **편집 중인 위치**: 편집기에서 도우미를 부르면 지금 보는 영역·항목·칸(`section`/`item`/`field` 및 `editorPath`) 메타데이터가 요청 문맥에 함께 전달돼 도우미가 위치를 찾는 단계를 건너뛰고, 선택한 글과 CBS 오류는 화면의 추천 질문 칩 생성에 활용돼요. 이 위치는 참고 정보일 뿐 도우미가 고칠 수 있는 범위를 넓히거나 좁히지 않아요. [편집기에서 도우미에게 묻기](EDITING.md#편집기에서-도우미에게-묻기)
 - **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 18개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(결과 400,000자·셀 기본 16,000자/최대 200,000자·SQL 12,000자·최대 500행 상한)에서 실행되며, 숨김 자료(`library_hidden`), 쓰기, 자격 증명·세션 등 비밀 기본 테이블 접근을 차단해요.
-- **실행기별 격리 게이트**: 세 실행기 모두 격리된 작업 디렉터리·시크릿 제거 환경변수와 실시간 승인 카드 아래에서 동작하며 호스트 파일·소스코드·셸 접근을 차단해요.
-  - **Antigravity**: 네이티브 HTTP MCP(`/api/acp/mcp`)로 연결하며 `PreToolUse` 허용목록 훅이 해시 접두사가 붙은 `mcp_uimori_<hex>_*` 이름까지 정규화해 `mcp_uimori_*`, `search_web`, `invoke_subagent(TypeName="image-generator")`, `generate_image`(입력 `ImagePaths`는 현재 세션 에어락과 `brain/<sessionId>` 내부로 제한), 같은 범위 이미지 `read_file`, 부모 회신 `send_message`만 허용해요.
-  - **Codex**: `sandbox="read-only"`, `environmentAccess=false`, `shell_tool=false`, `code_mode=false`로 격리하고 App Server 동적 도구 13개만 노출해요.
-  - **Claude Code**: `--restricted`, `--tools WebSearch`, `--allowedTools WebSearch,mcp__uimori__*`, 파일 읽기 거부 규칙(`Read(//**)`)으로 격리하고 요청마다 일회용 loopback HTTP MCP를 열어 공통 도구 13개만 노출해요.
-  - 외부 `/api/mcp` 엔드포인트는 기존과 동일하게 유료 생성 차단과 `mcpAllowDelete` 경계를 그대로 유지해요.
+- **실행기 격리 게이트**:
+  - **Antigravity**: 격리된 작업 디렉터리·시크릿 제거 환경변수와 네이티브 HTTP MCP(`/api/acp/mcp`)로 연결하며 `PreToolUse` 허용목록 훅이 해시 접두사가 붙은 `mcp_uimori_<hex>_*` 이름까지 정규화해 `mcp_uimori_*`, `search_web`, `invoke_subagent(TypeName="image-generator")`, `generate_image`(입력 `ImagePaths`는 현재 세션 에어락과 `brain/<sessionId>` 내부로 제한), 같은 범위 이미지 `read_file`, 부모 회신 `send_message`만 허용해요.
+  - 외부 `/api/mcp` 엔드포인트는 유료 생성 차단과 `mcpAllowDelete` 경계를 유지해요.
 - **실행 중단과 되돌리기**: 응답 생성 중 정지 버튼으로 즉시 중단(`session/cancel`)할 수 있어요. 도우미가 저장한 변경은 자료의 직전 저장본으로 되돌리거나 백업에서 복구할 수 있어요.
 
 ## 관련 문서
@@ -69,7 +67,7 @@
 
 Behavior the descriptions leave out:
 
-- The in-app helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): 13 common tools are exposed over external `/api/mcp`, Codex App Server dynamic tools, and Claude Code's ephemeral per-turn loopback HTTP MCP (`127.0.0.1:0/api/acp/mcp`, per-turn bearer token); Antigravity connects via native HTTP MCP to `/api/acp/mcp` (per-boot bearer token + `X-Uimori-Acp-Bridge`) with 14 tools (adding Antigravity-only `image_studio` for Nano Banana `stage`/`preview`/`save`). Over external `/api/mcp`, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete` (**설정 → 에이전트와 구독**), and paid model calls, external HTTPS font `url` downloads, browser unsaved editor drafts (`source="editor"`), and live reader selections (`source="selection"`) stay blocked. In-app helper sessions additionally reserve each turn before asynchronous resume to prevent concurrent overlapping turns, and can invoke the 8 paid generation actions (`task_control`: `scene_request`, `scene_translate`, `retry`; `context_notes`: `summary_compact`; `illustration_manage`: `generate`, `cut_redraw`, `cut_revise`; `settings_manage`: `vertex_compare`), delete actions behind real-time confirmation cards, unsaved editor reads, same-turn selection reads, and (on Antigravity) `image_studio`.
+- The in-app helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): 13 common tools are exposed over external `/api/mcp`, and Antigravity connects via native HTTP MCP to `/api/acp/mcp` (per-boot bearer token + `X-Uimori-Acp-Bridge`) with 14 tools (adding `image_studio` for Nano Banana `stage`/`preview`/`save`). Over external `/api/mcp`, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete` (**설정 → 에이전트와 구독**), and paid model calls, external HTTPS font `url` downloads, browser unsaved editor drafts (`source="editor"`), and live reader selections (`source="selection"`) stay blocked. In-app helper sessions additionally reserve each turn before asynchronous resume to prevent concurrent overlapping turns, and can invoke the 8 paid generation actions (`task_control`: `scene_request`, `scene_translate`, `retry`; `context_notes`: `summary_compact`; `illustration_manage`: `generate`, `cut_redraw`, `cut_revise`; `settings_manage`: `vertex_compare`), delete actions behind real-time confirmation cards, unsaved editor reads, same-turn selection reads, and `image_studio`.
 - A library-scoped helper can still reach chat operations by passing `chatId`.
 - Tasks find scenes with `story_edit` (`read`/`search`), which read the live chat and number only the visible scenes, so one task never sees two numberings of the same story.
 - Each ACP turn prepends a `[UIMORI_CONTEXT]` header with the current scope (`chat` or `library`), chat metadata/revisions/latest scene guards (when in a chat), any reader selection guards, and open editor metadata (`editorKind`, `editorContentKind`, `editorSource`, `editorTargetId`, `editorRevision`, focus location). Unsaved editor drafts are read via `resource_read(source="editor")`.
@@ -79,7 +77,7 @@ Behavior the descriptions leave out:
 Behavior the descriptions leave out:
 
 - There is no separate cap on how many images a task or a call may read. The context and transport budgets are the limit.
-- `resource_read` (`kind: "image"`, `action: "read"`) converts images to WebP (`mode: "thumbnail"` default max 512px, or `mode: "full"` max 2048px, ≤2 MiB). Antigravity, Claude Code, and external MCP receive MCP `image` content blocks, while Codex receives `inputImage` data URIs.
+- `resource_read` (`kind: "image"`, `action: "read"`) converts images to WebP (`mode: "thumbnail"` default max 512px, or `mode: "full"` max 2048px, ≤2 MiB) and returns MCP `image` content blocks to Antigravity and external MCP clients.
 - Uimori does not pre-refuse models as text-only before reading an image; whether an image block is accepted depends on the connected runner or MCP client.
 
 Outside these operations:
@@ -103,12 +101,12 @@ Outside these operations:
 Behavior the response types leave out:
 
 - An outcome confirms a commit that happened, not the target's current state. For `task_control` (`scene_request`, `scene_translate`) it confirms that the work was queued, not that it finished.
-- Antigravity replays messages through `session/load`. Codex and Claude Code resume their own saved sessions. Uimori keeps a separate display history for those two runners. Deleting an in-app conversation removes its display history and association with the runner. CLI files have separate retention policies.
-- Context usage reported in the ACP composer (`used / size`) comes from the selected runner when available.
+- Antigravity replays messages through `session/load`. Deleting an in-app conversation removes its session association in Uimori; CLI files have separate retention policies.
+- Context usage reported in the ACP composer (`used / size`) comes from the ACP runner when available.
 
 ### Confirmation before deletion or paid generation
 
-- Antigravity sends `session/request_permission`. Uimori checks the same rules before each Codex dynamic tool call or Claude Code MCP tool call. Destructive Uimori actions always pause and display an inline confirmation card (`허용` / `거절`); the 8 paid generation actions pause when `helperConfirmPaidGeneration` is enabled (**설정 → 에이전트와 구독**, checked live on every tool call) and run immediately when disabled. Non-allowlisted built-in tools are denied automatically at both the `PreToolUse` hook and permission-gate layers.
+- Antigravity sends `session/request_permission`. Destructive Uimori actions always pause and display an inline confirmation card (`허용` / `거절`); the 8 paid generation actions pause when `helperConfirmPaidGeneration` is enabled (**설정 → 에이전트와 구독**, checked live on every tool call) and run immediately when disabled. Non-allowlisted built-in tools are denied automatically at both the `PreToolUse` hook and permission-gate layers.
 - Allowing a card resumes the paused tool call immediately in the same turn; denying it cancels the tool call with zero side effects and records a visible rejected card in the conversation thread.
 - Over external `/api/mcp`, paid generation actions remain unconditionally unavailable and destructive actions require `mcpAllowDelete`.
 
@@ -152,10 +150,6 @@ Behavior the descriptions leave out:
 - `agent_usage` exposes per-attempt usage and cost metadata including `started_at`, `usage_kind`, `connection_id`, `execution_mode`, `service_tier`, `cache_read_tokens`, `cache_write_tokens`, `estimate_status`, `estimated_usd`, `estimated_subtotal_usd`, `effective_usd`, and `estimate_notes`.
 - A row set also stops at about 400,000 serialized characters (`MAX_RESULT_CHARS`, up to 200,000 per cell, default 16,000), so `truncated` can be true below the 500-row limit. Child-process execution enforces a 4,000 ms timeout and 256 MiB heap limit.
 - An integer outside JavaScript's safe range is returned as a decimal string, and a binary value as its byte count without the bytes.
-
-Outside these operations:
-
-- Native Codex dynamic tool callbacks execute serialized over App Server, whereas Antigravity and Claude Code invoke tools over loopback HTTP MCP.
 
 ### Discovering and executing app operations
 

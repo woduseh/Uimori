@@ -5,7 +5,6 @@ import {
 } from '../../../core/input-translation.js';
 import { readerEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
-import { useCodexContentWarning } from '../providers/useCodexContentWarning.js';
 import {
   readOptionalJson,
   readOptionalStorage,
@@ -55,7 +54,6 @@ export function useInputTranslation(options: Options) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  const codexWarning = useCodexContentWarning();
 
   function cancel() {
     pending.current?.abort();
@@ -98,29 +96,6 @@ export function useInputTranslation(options: Options) {
     setError(null);
     setCandidate(null);
     try {
-      const proceed = await codexWarning.check(
-        (signal) =>
-          callEndpoint(
-            readerEndpoints.preflightChatContent,
-            { chatId: scope.chatId, role: 'translation', text: captured.text },
-            signal
-          ),
-        'translation',
-        controller.signal
-      );
-      const latestBeforeSend = current.current.readDraft();
-      if (
-        !proceed ||
-        pending.current !== controller ||
-        controller.signal.aborted ||
-        !current.current.available() ||
-        latestBeforeSend.key !== captured.key ||
-        latestBeforeSend.epoch !== captured.epoch ||
-        latestBeforeSend.revision !== captured.revision ||
-        latestBeforeSend.text !== captured.text ||
-        languageRef.current !== selectedLanguage
-      )
-        return;
       const result = await callEndpoint(
         readerEndpoints.translateInput,
         { chatId: scope.chatId, text: captured.text, targetLanguage: selectedLanguage },
@@ -210,7 +185,6 @@ export function useInputTranslation(options: Options) {
     dismissCandidate: () => setCandidate(null),
     beginSend,
     accepted,
-    codexWarning,
   };
 }
 export type InputTranslationState = ReturnType<typeof useInputTranslation>;

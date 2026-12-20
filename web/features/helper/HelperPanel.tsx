@@ -38,7 +38,6 @@ import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { SegmentedControl, type SegmentedOption } from '../../ui/SegmentedControl.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import {
   AddIcon,
@@ -84,15 +83,7 @@ import {
   selectedAcpSession,
 } from './acp-session-storage.js';
 import { editorHelperSubject, editorHelperSuggestions } from './editor-helper.js';
-import {
-  harnessLabels,
-  harnessProblem,
-  harnessShortLabels,
-  harnessTabLabels,
-  helperModelOption,
-  isHarnessReady,
-  pickInitialHarness,
-} from './harness.js';
+import { harnessLabels, harnessProblem, harnessShortLabels, helperModelOption } from './harness.js';
 import { HelperModelPicker } from './HelperModelPicker.js';
 import { useAcpSessionStream } from './useAcpSessionStream.js';
 import './helper.css';
@@ -323,7 +314,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const liveEditor = useActiveEditorContext();
   const [newSession, setNewSession] = useState<NewSession | null>(null);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
-  const [pendingSwitch, setPendingSwitch] = useState<NewSession | AcpSessionSummary | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -336,7 +326,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
 
   const handledHandoffEpoch = useRef(0);
   const lastScopeKey = useRef(scopeKey);
-  const manualHarnessChoice = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const sendingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -354,12 +343,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   useEffect(() => {
     if (lastScopeKey.current !== scopeKey) {
       lastScopeKey.current = scopeKey;
-      manualHarnessChoice.current = false;
       const stored = selectedAcpSession(panelScope);
       setSelectedSessionId(stored);
       setNewSession(null);
       setModelPickerOpen(false);
-      setPendingSwitch(null);
       setActionError(null);
     }
   }, [scopeKey, panelScope]);
@@ -376,9 +363,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     setSelectedSessionId(next);
     if (next) rememberAcpSession(panelScope, next);
     else {
-      const preferred = readHelperPreference()?.harness ?? null;
-      const initialHarness = pickInitialHarness(acpStatus?.harnesses ?? [], preferred);
-      setNewSession(buildDraftSession(initialHarness, acpStatus));
+      setNewSession(buildDraftSession('agy', acpStatus));
     }
   }, [
     sessionsQuery.isSuccess,
@@ -392,15 +377,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
 
   useEffect(() => {
     if (!statusQuery.isSuccess || !acpStatus || !newSession || selectedSessionId) return;
-    const currentStatus = acpStatus.harnesses.find((item) => item.harness === newSession.harness);
-    if (!manualHarnessChoice.current && !isHarnessReady(currentStatus)) {
-      const preferred = readHelperPreference()?.harness ?? null;
-      const fallback = pickInitialHarness(acpStatus.harnesses, preferred);
-      if (fallback !== newSession.harness) {
-        setNewSession(buildDraftSession(fallback, acpStatus));
-        return;
-      }
-    }
     const normalized = normalizeDraftSession(newSession, acpStatus);
     if (
       normalized.modelId !== newSession.modelId ||
@@ -500,11 +476,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     selectedModelChoice?.name ?? (selectedModelValue || (problem ? '연결 필요' : '모델 선택'));
   const thoughtOption = acpThoughtOption(configOptions, selectedModelValue);
   const selectedThoughtValue = session?.thoughtLevel ?? thoughtOption?.currentValue ?? '';
-  const otherReadyHarness = useMemo(
-    () =>
-      acpStatus?.harnesses.find((item) => item.harness !== harness && isHarnessReady(item)) ?? null,
-    [acpStatus, harness]
-  );
 
   const bottomFollow = useBottomFollow(
     scrollerRef,
@@ -547,7 +518,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       ? liveEditor
       : null;
 
-  function switchSession(next: NewSession | AcpSessionSummary) {
+  function handleSelectSession(next: NewSession | AcpSessionSummary) {
+    if (switchingDisabled) return;
     if (next.id === null) {
       rememberHelperPreference(next.harness, {
         modelId: next.modelId,
@@ -558,43 +530,13 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     setSelectedSessionId(next.id);
     rememberAcpSession(next.id === null ? panelScope : next.scope, next.id);
     if (expanded) actions.closeNavigationDrawer();
-    setPendingSwitch(null);
     setActionError(null);
   }
 
-  function handleSelectSession(next: NewSession | AcpSessionSummary) {
-    if (switchingDisabled) return;
-    if (
-      next.harness !== harness &&
-      (draft.trim().length > 0 || images.length > 0 || attachedEditor || attachedSelection)
-    ) {
-      setPendingSwitch(next);
-      return;
-    }
-    switchSession(next);
-  }
-
   const handleStartNewDraft = useCallback(
-    (targetHarness?: AcpHarness, modelId?: string) => {
+    (modelId?: string) => {
       if (switchingDisabled) return;
-      if (targetHarness) manualHarnessChoice.current = true;
-      const nextHarness =
-        targetHarness ??
-        (harness && isHarnessReady(harnessStatus)
-          ? harness
-          : pickInitialHarness(acpStatus?.harnesses ?? [], readHelperPreference()?.harness));
-      const draftSession = buildDraftSession(
-        nextHarness,
-        acpStatus,
-        modelId ? { modelId } : undefined
-      );
-      if (
-        draftSession.harness !== harness &&
-        (draft.trim().length > 0 || images.length > 0 || attachedEditor || attachedSelection)
-      ) {
-        setPendingSwitch(draftSession);
-        return;
-      }
+      const draftSession = buildDraftSession('agy', acpStatus, modelId ? { modelId } : undefined);
       rememberHelperPreference(draftSession.harness, {
         modelId: draftSession.modelId,
         thoughtLevel: draftSession.thoughtLevel,
@@ -603,23 +545,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       setSelectedSessionId(null);
       rememberAcpSession(panelScope, null);
       if (expanded) actions.closeNavigationDrawer();
-      setPendingSwitch(null);
       setActionError(null);
       requestAnimationFrame(() => textareaRef.current?.focus());
     },
-    [
-      switchingDisabled,
-      harness,
-      harnessStatus,
-      acpStatus,
-      draft,
-      images.length,
-      attachedEditor,
-      attachedSelection,
-      panelScope,
-      expanded,
-      actions,
-    ]
+    [switchingDisabled, acpStatus, panelScope, expanded, actions]
   );
 
   const handleCreateSession = useCallback(async () => {
@@ -853,10 +782,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     setReconnecting(true);
     setActionError(null);
     try {
-      const next = await callEndpoint(
-        harness === 'agy' ? acpEndpoints.reconnect : acpEndpoints.readStatus,
-        {}
-      );
+      const next = await callEndpoint(acpEndpoints.reconnect, {});
       queryClient.setQueryData(queryKeys.acpStatus, next);
       if (selectedSessionId) stream.refresh();
     } catch (cause) {
@@ -864,7 +790,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     } finally {
       setReconnecting(false);
     }
-  }, [reconnecting, harness, queryClient, selectedSessionId, stream]);
+  }, [reconnecting, queryClient, selectedSessionId, stream]);
 
   const handleRenameSubmit = useCallback(async () => {
     if (!renamingSession || mutatingSession) return;
@@ -921,27 +847,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     [attachedEditor?.focus]
   );
 
-  const launcherOptions = useMemo<SegmentedOption<AcpHarness>[]>(
-    () =>
-      (acpStatus?.harnesses ?? []).map((item) => {
-        const ready = isHarnessReady(item);
-        return {
-          value: item.harness,
-          label: harnessLabels[item.harness],
-          content: (
-            <span className="helper-launcher-segment">
-              <span
-                className={`helper-status-dot${ready ? ' is-ready' : ' is-issue'}`}
-                aria-hidden="true"
-              />
-              <span>{harnessTabLabels[item.harness]}</span>
-            </span>
-          ),
-        };
-      }),
-    [acpStatus?.harnesses]
-  );
-
   const connectionIssue = problem && harnessStatus && (
     <section className="acp-status-card" role="status">
       <div className="acp-status-card-head">
@@ -964,18 +869,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             className={reconnecting ? 'acp-spin' : undefined}
             aria-hidden="true"
           />
-          {reconnecting ? '연결 확인 중…' : harness === 'agy' ? '다시 연결' : '다시 확인'}
+          {reconnecting ? '연결 확인 중…' : '다시 연결'}
         </button>
-        {selectedSessionId && otherReadyHarness && (
-          <button
-            type="button"
-            className="secondary"
-            disabled={switchingDisabled}
-            onClick={() => handleStartNewDraft(otherReadyHarness.harness)}
-          >
-            {`${harnessLabels[otherReadyHarness.harness]}로 새 대화`}
-          </button>
-        )}
         <button
           type="button"
           className="secondary"
@@ -1038,7 +933,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             {!selectedSessionId && <option value="">{'새 대화'}</option>}
             {sessions.map((item) => (
               <option key={item.id} value={item.id}>
-                {`${item.title}${item.running ? ' (진행 중)' : ''} [${harnessShortLabels[item.harness]}]`}
+                {`${item.title}${item.running ? ' (진행 중)' : ''}`}
               </option>
             ))}
           </select>
@@ -1182,32 +1077,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                       <HelperIcon size={20} aria-hidden="true" />
                       <span>{currentScopeLabel}</span>
                     </h3>
-                    {!selectedSessionId && newSession && launcherOptions.length > 1 && (
-                      <div className="helper-launcher">
-                        <SegmentedControl<AcpHarness>
-                          label={'도우미 구독 선택'}
-                          value={newSession.harness}
-                          onChange={(nextHarness) => handleStartNewDraft(nextHarness)}
-                          disabled={switchingDisabled}
-                          size="compact"
-                          fullWidth
-                          options={launcherOptions}
-                        />
-                        {!problem && harnessStatus?.accountTier && (
-                          <div className="helper-launcher-summary">
-                            <span>{harnessStatus.accountTier}</span>
-                            <button
-                              type="button"
-                              className="link-button"
-                              disabled={switchingDisabled}
-                              onClick={() => setModelPickerOpen(true)}
-                            >
-                              {'모델 바꾸기'}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
 
                     {!selectedSessionId && connectionIssue}
                     {!acpBlocked && !draft && !editorSuggestions.length && (
@@ -1471,48 +1340,19 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         </div>
       </div>
 
-      {harness && acpStatus && (
+      {harness && harnessStatus && (
         <HelperModelPicker
           open={modelPickerOpen}
-          scopeKey={`${scopeKey}:${selectedSessionId ?? 'new'}:${harness}`}
-          mode={selectedSessionId ? 'session' : 'new'}
-          harnesses={acpStatus.harnesses}
-          currentHarness={harness}
+          scopeKey={`${scopeKey}:${selectedSessionId ?? 'new'}`}
+          status={harnessStatus}
           currentConfigOptions={configOptions}
           selectedModelId={selectedModelValue}
           disabled={running || switchingDisabled}
-          onSelectSameHarness={(modelId) => void changeConfig({ modelId })}
-          onSelectNewHarness={(nextHarness, modelId) => handleStartNewDraft(nextHarness, modelId)}
+          onSelectModel={(modelId) => void changeConfig({ modelId })}
           onOpenSettings={() => actions.openSettingsTab('agent-permissions')}
           onClose={() => setModelPickerOpen(false)}
         />
       )}
-
-      <Dialog
-        open={pendingSwitch !== null}
-        title={'작성 중인 요청을 옮길까요?'}
-        onClose={() => setPendingSwitch(null)}
-      >
-        {pendingSwitch && (
-          <>
-            <p>
-              {`입력한 내용과 첨부 자료를 ${harnessLabels[pendingSwitch.harness]}의 ${pendingSwitch.id ? '선택한 대화' : '새 대화'}로 옮길까요?`}
-            </p>
-            <div className="form-actions">
-              <button type="button" className="secondary" onClick={() => setPendingSwitch(null)}>
-                {'취소'}
-              </button>
-              <button
-                type="button"
-                className="primary"
-                onClick={() => switchSession(pendingSwitch)}
-              >
-                {'옮기기'}
-              </button>
-            </div>
-          </>
-        )}
-      </Dialog>
 
       <Dialog
         open={renamingSession !== null}

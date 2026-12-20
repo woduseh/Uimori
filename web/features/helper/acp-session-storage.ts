@@ -18,7 +18,7 @@ export type HelperPreference = {
 };
 
 function isHarness(value: unknown): value is AcpHarness {
-  return value === 'agy' || value === 'codex' || value === 'claude';
+  return value === 'agy';
 }
 
 export function selectedAcpSession(scope: AcpScope): string | null {

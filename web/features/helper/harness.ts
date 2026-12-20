@@ -8,26 +8,14 @@ import type {
 
 export const harnessLabels: Record<AcpHarness, string> = {
   agy: 'Antigravity',
-  codex: 'Codex',
-  claude: 'Claude Code',
 };
 
 export const harnessShortLabels: Record<AcpHarness, string> = {
   agy: 'AGY',
-  codex: 'Codex',
-  claude: 'Claude',
-};
-
-export const harnessTabLabels: Record<AcpHarness, string> = {
-  agy: 'Antigravity',
-  codex: 'Codex',
-  claude: 'Claude',
 };
 
 export const harnessDescriptions: Record<AcpHarness, string> = {
   agy: 'Google 구독, 이미지 작업실 지원',
-  codex: 'ChatGPT 구독, GPT 모델',
-  claude: 'Claude 구독, Opus, Fable, Sonnet',
 };
 
 export function isHarnessReady(status?: Pick<AcpHarnessStatus, 'state'> | null): boolean {
@@ -48,30 +36,16 @@ export function harnessStateLabel(state: AcpConnectionState): string {
   }
 }
 
-export function pickInitialHarness(
-  harnesses: ReadonlyArray<AcpHarnessStatus>,
-  preferred?: AcpHarness | null
-): AcpHarness {
-  if (preferred) {
-    const match = harnesses.find((item) => item.harness === preferred);
-    if (match && isHarnessReady(match)) return match.harness;
-  }
-  const ready = harnesses.find((item) => isHarnessReady(item));
-  if (ready) return ready.harness;
-  if (preferred && harnesses.some((item) => item.harness === preferred)) return preferred;
-  return harnesses[0]?.harness ?? 'agy';
-}
-
 export function helperModelOption(configOptions: ReadonlyArray<AcpConfigOption>) {
   return configOptions.find((item) => item.id === 'model' || item.category === 'model');
 }
 
-export function isAgyHostedClaudeModel(harness: AcpHarness, choice: AcpConfigChoice): boolean {
-  return harness === 'agy' && (/claude/iu.test(choice.value) || /claude/iu.test(choice.name));
+export function isAgyHostedClaudeModel(choice: AcpConfigChoice): boolean {
+  return /claude/iu.test(choice.value) || /claude/iu.test(choice.name);
 }
 
-export function helperModelNote(harness: AcpHarness, choice: AcpConfigChoice): string | undefined {
-  if (isAgyHostedClaudeModel(harness, choice)) {
+export function helperModelNote(choice: AcpConfigChoice): string | undefined {
+  if (isAgyHostedClaudeModel(choice)) {
     return 'Antigravity 구독 할당량으로 실행';
   }
   return choice.description;
@@ -83,18 +57,12 @@ export function harnessProblem(status: AcpHarnessStatus) {
     case 'login_required':
       return {
         title: `${name} 로그인이 필요해요`,
-        body:
-          status.harness === 'codex'
-            ? '에이전트와 구독 설정에서 ChatGPT 계정으로 로그인해 주세요.'
-            : '서버 터미널에서 아래 명령을 실행해 본인 계정으로 로그인해 주세요.',
+        body: '서버 터미널에서 아래 명령을 실행해 본인 계정으로 로그인해 주세요.',
       };
     case 'missing':
       return {
         title: `${name} 실행기를 찾지 못했어요`,
-        body:
-          status.harness === 'codex'
-            ? '에이전트와 구독 설정에서 Codex 실행 환경을 확인해 주세요.'
-            : `서버에 ${name} CLI를 설치한 뒤 연결을 다시 확인해 주세요.`,
+        body: `서버에 ${name} CLI를 설치한 뒤 연결을 다시 확인해 주세요.`,
       };
     case 'error':
       return {

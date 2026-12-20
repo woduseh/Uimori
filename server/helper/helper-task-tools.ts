@@ -39,7 +39,6 @@ type TaskView = {
     targetId: string | null;
     stage: string | null;
     hasPreparedPrompt: boolean;
-    contentCheckStatus: string | null;
     unavailableReason: string | null;
     preparedPrompt?: { prompt: string; caption: string; negativePrompt: string } | null;
   };
@@ -346,7 +345,6 @@ function inspect(
         : {}),
       canCancel: active,
       canRetry: eligible && job.kind !== 'status',
-      ...(job.kind === 'status' ? { retryBlock: 'SCENE_COMMENTARY_RETIRED' } : {}),
       createdAt: job.created_at,
       updatedAt: job.updated_at,
     };
@@ -375,7 +373,6 @@ function inspect(
       targetId: input.target?.id ?? null,
       stage: diagnostic?.stage ?? null,
       hasPreparedPrompt: !!preparedPrompt,
-      contentCheckStatus: diagnostic?.contentCheck?.status ?? null,
       unavailableReason: diagnostic?.codex?.unavailableReason ?? null,
       ...(includePrompt ? { preparedPrompt } : {}),
     },

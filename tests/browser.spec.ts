@@ -1957,7 +1957,7 @@ test('RisuMessageSurface clears stale block anchors and prevents phantom scroll 
     });
 });
 
-test('main composer Ctrl+Enter submits under Korean IME composition, after blur without compositionend, and across identical preflight input events', async ({
+test('main composer Ctrl+Enter submits under Korean IME composition and after blur without compositionend', async ({
   page,
 }) => {
   await newChat(page, '합성 · Ctrl+Enter IME 전송');
@@ -1983,11 +1983,6 @@ test('main composer Ctrl+Enter submits under Korean IME composition, after blur 
   await expect(page.getByTestId('source')).toHaveCount(1);
 
   // 2. Korean IME composition active (key: 'Process', code: 'Enter', keyCode: 229, isComposing: true)
-  // while preflight is delayed and a duplicate same-text input event arrives mid-preflight.
-  await page.route('**/codex-content-preflight', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    await route.continue();
-  });
   await input.fill('한글 조합 중 전송 요청');
   await input.focus();
   const secondRun = page.waitForResponse(
@@ -2012,7 +2007,6 @@ test('main composer Ctrl+Enter submits under Korean IME composition, after blur 
   });
   expect((await secondRun).ok()).toBeTruthy();
   await expect(page.getByTestId('source')).toHaveCount(2);
-  await page.unroute('**/codex-content-preflight');
 
   // 3. Blur without compositionend must not stick composing state for subsequent Ctrl+Enter or '\n' key.
   await input.fill('블러 이후 전송 요청');

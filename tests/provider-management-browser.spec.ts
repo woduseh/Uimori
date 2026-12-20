@@ -1355,7 +1355,6 @@ test('ACP quota, AI credits, NovelAI subscription, and CLI auto-update controls 
   let novelaiRefreshes = 0;
   let autoUpdateEnabled = true;
   let agyUpdated = false;
-  let claudeUpdated = false;
   const acpStatus = () => ({
     harnesses: [
       {
@@ -1364,23 +1363,6 @@ test('ACP quota, AI credits, NovelAI subscription, and CLI auto-update controls 
         version: agyUpdated ? '1.5.27' : '1.5.26',
         configOptions: [],
         loginCommand: 'agy acp --login',
-        error: null,
-      },
-      {
-        harness: 'codex',
-        state: 'idle',
-        version: '0.174.0',
-        configOptions: [],
-        loginCommand: '',
-        error: null,
-      },
-      {
-        harness: 'claude',
-        state: 'login_required',
-        version: claudeUpdated ? '2.1.346' : '2.1.345',
-        accountTier: 'Claude Max 5x',
-        configOptions: [],
-        loginCommand: 'claude auth login',
         error: null,
       },
     ],
@@ -1503,18 +1485,6 @@ test('ACP quota, AI credits, NovelAI subscription, and CLI auto-update controls 
         lastUpdatedAt: agyUpdated ? '2026-12-08T21:02:00.000Z' : null,
         error: null,
       },
-      claude: {
-        enabled: true,
-        canAutoUpdate: true,
-        reason: null,
-        source: claudeUpdated ? 'managed' : 'system',
-        currentVersion: claudeUpdated ? '2.1.346' : '2.1.345',
-        latestVersion: '2.1.346',
-        state: claudeUpdated ? 'updated' : 'update-available',
-        lastCheckedAt: '2026-12-08T21:00:00.000Z',
-        lastUpdatedAt: null,
-        error: null,
-      },
       codex: {
         enabled: true,
         canAutoUpdate: true,
@@ -1537,7 +1507,6 @@ test('ACP quota, AI credits, NovelAI subscription, and CLI auto-update controls 
       autoUpdateEnabled = body.autoUpdateEnabled;
     } else if (req.method() === 'POST' && path.endsWith('/check')) {
       const { tool, apply } = req.postDataJSON();
-      if (apply && tool === 'claude') claudeUpdated = true;
       if (apply && tool === 'agy') agyUpdated = true;
     }
     await route.fulfill({ json: cliPayload() });
@@ -1583,22 +1552,15 @@ test('ACP quota, AI credits, NovelAI subscription, and CLI auto-update controls 
 
   const codexSection = page.getByRole('region', { name: 'Codex 에이전트 연결' });
   await expect(codexSection).toContainText('0.174.0');
-  const claudeSection = page.getByRole('region', { name: 'Claude Code 도우미 연결' });
-  await expect(claudeSection).toContainText('로그인 필요');
-  await expect(claudeSection).toContainText('Claude Max 5x');
-  await expect(claudeSection).toContainText('claude auth login');
 
   const cliSection = page.getByRole('region', { name: 'CLI 자동 업데이트' });
   const toggle = cliSection.getByRole('switch', {
-    name: 'Antigravity, Codex, Claude Code 자동 업데이트',
+    name: 'Antigravity, Codex 자동 업데이트',
   });
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
 
-  await claudeSection.getByRole('button', { name: '2.1.346 업데이트', exact: true }).click();
-  await expect(claudeSection).toContainText('2.1.346');
-  await expect(claudeSection).toContainText('업데이트 완료');
   expect(agyUpdated).toBe(false);
   await acpSection.getByRole('button', { name: '1.5.27 업데이트', exact: true }).click();
   await expect(acpSection).toContainText('1.5.27');

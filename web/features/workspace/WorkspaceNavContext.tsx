@@ -353,7 +353,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     s.hasPendingRequest ||
     !!currentRequestDecision ||
     s.submitting.includes(s.viewKey) ||
-    !!s.codexWarning.warning ||
     (!presentation.testMode && !story.mainAvailable) ||
     !story.promptAvailable;
   const sendQueuedRequest = s.sendQueuedRequest;

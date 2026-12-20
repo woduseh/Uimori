@@ -13,7 +13,6 @@ import type { RunSnapshot } from '../../core/types.js';
 import { sameVertexProject } from '../../core/vertex-location.js';
 import { AppError } from '../app-errors.js';
 import { auxiliaryBridge } from '../execution/auxiliary-bridge.js';
-import { autoTranslationNeedsConfirmation } from './codex-content-warning.js';
 import {
   CodexRuntime,
   type CodexImageRequest,
@@ -32,7 +31,6 @@ import { NOVELAI_CREDENTIAL_ID } from '../illustration/illustration-settings.js'
 import { readImage as readJevImage } from '../illustration/image-storage.js';
 import { validateTranslationJudgmentWire } from '../execution/jev-attribution.js';
 import { JevCredentialStore } from '../execution/jev-credentials.js';
-import { jevSettings } from '../execution/jev-settings.js';
 import { assertJudgmentRuntimeWire, judgmentRuntime } from '../execution/judgment-runtime.js';
 import type { MainHooks } from '../execution/model-runner.js';
 import { runAuxiliaryJob } from '../library/product-auxiliary.js';
@@ -68,7 +66,6 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
   };
   const requireJobModel = (id: string) => {
     const job = store.job(id);
-    if (job.kind === 'status') throw new HttpError(410, 'SCENE_COMMENTARY_RETIRED');
     const source = store.sourceAtHash(job.sourceRevision, job.sourceHash);
     const snapshot = readSourceTranslationSelection(store, source, job.input);
     if (job.kind === 'translation') requireModel(snapshot.profile?.models.translation, job.kind);
@@ -230,40 +227,12 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
       try {
         const queued = store.job(id);
         const judgment = judgmentRuntime(store, jevCredentials.resolve);
-        if (queued.kind === 'status') throw new HttpError(410, 'SCENE_COMMENTARY_RETIRED');
         const chatId = queued.chatId;
         const batchPollIntervalMs = options.batchPollIntervalMs ?? (options.testMode ? 5 : 10_000);
         const providerBatch =
           queued.kind === 'translation'
             ? new ProviderBatchRun(store, { kind: 'job', id }, batchPollIntervalMs)
             : undefined;
-        const reservation =
-          queued.kind === 'translation' && queued.input ? record(queued.input) : undefined;
-        if (
-          reservation?.autoTranslateRunId &&
-          (!Object.hasOwn(reservation, 'translationModelSelection') ||
-            reservation.translationModelSnapshot?.connection?.protocol === 'codex-app-server-v1')
-        ) {
-          const source = store.sourceAtHash(queued.sourceRevision, queued.sourceHash);
-          const snapshot = readSourceTranslationSelection(store, source, queued.input);
-          if (
-            await autoTranslationNeedsConfirmation(
-              snapshot.profile?.models.translation,
-              source.text,
-              jevCredentials.resolve,
-              signal,
-              jevSettings(store.db),
-              { store, chatId, jobId: id }
-            )
-          ) {
-            store.failQueuedJob(
-              id,
-              queued.generation,
-              'Codex 콘텐츠 경고를 확인해야 해요. 원문에서 번역 보기를 눌러 진행해 주세요.'
-            );
-            return null;
-          }
-        }
         const bridge = auxiliaryBridge(store, deps.controls, signal, (target, recovery) => {
           if (!recovery) requireModel(target, 'translation');
         });

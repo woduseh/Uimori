@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AcpHarness, AcpSessionSummary } from '../../../core/acp.js';
+import type { AcpSessionSummary } from '../../../core/acp.js';
 import { navigationTimeLabel } from '../../lib/navigation-time.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
-import { SegmentedControl, type SegmentedOption } from '../../ui/SegmentedControl.js';
 import { DeleteIcon, EditIcon, RunningIcon, SearchIcon } from '../../ui/ui-icons.js';
-import { harnessLabels, harnessShortLabels } from './harness.js';
-
-type FilterValue = 'all' | AcpHarness;
+import { harnessShortLabels } from './harness.js';
 
 export function AcpSidebarList({
   sessions,
@@ -24,7 +21,6 @@ export function AcpSidebarList({
   onDelete: (session: AcpSessionSummary) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [harnessFilter, setHarnessFilter] = useState<FilterValue>('all');
   const inputRef = useRef<HTMLInputElement>(null);
   const handledRequest = useRef(0);
 
@@ -35,41 +31,16 @@ export function AcpSidebarList({
     inputRef.current?.select();
   }, [searchRequest]);
 
-  const presentHarnesses = useMemo(() => {
-    const order: AcpHarness[] = ['agy', 'codex', 'claude'];
-    return order.filter((harness) => sessions.some((item) => item.harness === harness));
-  }, [sessions]);
-
-  useEffect(() => {
-    if (harnessFilter !== 'all' && !presentHarnesses.includes(harnessFilter)) {
-      setHarnessFilter('all');
-    }
-  }, [harnessFilter, presentHarnesses]);
-
-  const filterOptions = useMemo<SegmentedOption<FilterValue>[]>(
-    () => [
-      { value: 'all', label: '전체' },
-      ...presentHarnesses.map((harness) => ({
-        value: harness,
-        label: harnessShortLabels[harness],
-      })),
-    ],
-    [presentHarnesses]
-  );
-
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
     return sessions.filter((item) => {
-      if (harnessFilter !== 'all' && item.harness !== harnessFilter) return false;
       if (!term) return true;
       return (
         item.title.toLowerCase().includes(term) ||
-        harnessLabels[item.harness].toLowerCase().includes(term) ||
-        harnessShortLabels[item.harness].toLowerCase().includes(term) ||
         (item.chatTitle?.toLowerCase().includes(term) ?? false)
       );
     });
-  }, [sessions, query, harnessFilter]);
+  }, [sessions, query]);
 
   return (
     <div className="acp-sidebar-nav">
@@ -84,23 +55,10 @@ export function AcpSidebarList({
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
-      {presentHarnesses.length > 1 && (
-        <SegmentedControl<FilterValue>
-          className="acp-sidebar-filter"
-          label={'구독별 대화 필터'}
-          value={harnessFilter}
-          onChange={setHarnessFilter}
-          size="compact"
-          fullWidth
-          options={filterOptions}
-        />
-      )}
       <div className="acp-sidebar-list" role="list" aria-label={'도우미 대화 목록'}>
         {filtered.length === 0 ? (
           <p className="acp-sidebar-empty">
-            {query.trim() || harnessFilter !== 'all'
-              ? '일치하는 대화가 없어요.'
-              : '아직 시작한 대화가 없어요.'}
+            {query.trim() ? '일치하는 대화가 없어요.' : '아직 시작한 대화가 없어요.'}
           </p>
         ) : (
           filtered.map((session) => {

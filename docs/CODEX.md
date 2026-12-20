@@ -6,7 +6,7 @@ Uimori 서버에서 공식 Codex CLI의 App Server를 실행하고 개인 ChatGP
 - **지원 역할**: 본문 집필, 번역, 컨텍스트 요약(및 선택형 서사 원장 자동 추출), 선택 문장 수정(`helperModel`), 삽화 프롬프트(및 `storyboardFallbackModel`), 채팅 제목(`titleModel`), 확장 호출(카드 스크립트·원작 참고, `scriptModel`)에서 동일한 Codex 모델 프리셋을 지정해 활용할 수 있어요.
 - **이미지 및 삽화 처리**: 등록된 이미지의 본문 배치는 별도의 [판단 프로바이더](PROVIDERS.md#판단-프로바이더)(기본 TypeSafe AI / JEV)가 담당해요. Codex의 공식 이미지 생성 도구는 **설정 → 삽화**의 장면 삽화 생성에서만 사용하며, 텍스트 판단 턴에는 `features.image_generation=false`를 명시해요. 자세한 삽화 규약은 [장면 삽화](ILLUSTRATIONS.md)를 참고해 주세요.
 
-도우미는 아래 1~3단계까지만 설정하면 돼요. 도우미 입력창의 통합 **도우미 모델 선택**에서 Codex 모델을 고르면 로그인한 실행기가 모델 목록과 사고 수준을 알려줘요. 대화마다 시작할 때 고른 실행기(Antigravity·Codex·Claude Code)가 고정되며, 다른 구독으로 바꾸면 새 대화를 시작해요. 도우미 대화는 Codex 스레드로 이어지며, 승인 대기까지 포함해 요청당 최대 60분이에요. 일반 작업의 임시 파일 정리에서는 연결된 도우미 기록을 제외해요. 대화를 삭제하면 이후 정리 대상에 포함돼요. Antigravity와 Claude Code 연결은 [개인 서버 안내](SELF-HOST.md#antigravity-acp-도우미-연결)와 [Claude Code 도우미 연결](SELF-HOST.md#claude-code-도우미-연결)을 참고하세요.
+인앱 도우미 대화 연결은 [Antigravity ACP 도우미 연결](SELF-HOST.md#antigravity-acp-도우미-연결)을 참고하세요.
 
 이 연결은 사용자가 직접 운영하는 개인용 오픈소스 설치를 전제로 해요. [OpenAI의 App Server 인증 안내](https://learn.chatgpt.com/docs/app-server#auth-endpoints)에 따라 상업 서비스나 다른 사용자에게 제공하는 호스팅에는 이 로그인을 사용하지 마세요.
 
@@ -16,7 +16,7 @@ Uimori 서버에서 공식 Codex CLI의 App Server를 실행하고 개인 ChatGP
 
 ### 1. Codex CLI 설치 및 버전 확인
 서버 환경에 공식 Codex CLI를 설치해요.
-- **요구 버전**: 기본 연결은 **0.153.0 이상**을 요구하며, 도우미의 저장된 대화 재개와 도구 호출은 **0.177.1**에서 로컬 모의 서버로 확인했어요.
+- **요구 버전**: **0.153.0 이상**을 요구해요.
 - 서버 시작 시와 **설정 → 에이전트와 구독 → Codex** 카드에서 바이너리와 요구 버전을 자동으로 확인해요(수동 확인이 필요하면 서버 셸에서 `codex --version`을 실행하세요).
 
 ### 2. 서버 환경변수 설정
@@ -57,9 +57,9 @@ docker compose --env-file .env.self-host build app
 docker compose --env-file .env.self-host up -d
 ```
 
-- **버전 지정 및 CLI 자동 업데이트**: `latest`는 npm의 stable dist-tag를 의미해요. 초기 이미지를 특정 버전(`0.153.0` 등)으로 고정할 수도 있어요. 또한 서버 실행 중에는 **설정 → 에이전트와 구독 → CLI 자동 업데이트**가 기본 활성 상태이며 12시간마다 최신 안정 버전(`agy`·`codex` 및 설치된 `claude`)을 확인해 유휴 시 `<data>/cli-tools/`에 자동 반영해요. 자동 교체를 끄려면 설정 스위치를 끄거나 서버 환경변수 `UIMORI_CLI_AUTO_UPDATE=0`을 지정하세요(`UIMORI_CODEX_EXECUTABLE`로 직접 경로를 고정한 경우에도 자동 업데이트에서 제외돼요).
+- **버전 지정 및 CLI 자동 업데이트**: `latest`는 npm의 stable dist-tag를 의미해요. 초기 이미지를 특정 버전(`0.153.0` 등)으로 고정할 수도 있어요. 또한 서버 실행 중에는 **설정 → 에이전트와 구독 → CLI 자동 업데이트**가 기본 활성 상태이며 12시간마다 최신 안정 버전(`agy`·`codex`)을 확인해 유휴 시 `<data>/cli-tools/`에 자동 반영해요. 자동 교체를 끄려면 설정 스위치를 끄거나 서버 환경변수 `UIMORI_CLI_AUTO_UPDATE=0`을 지정하세요(`UIMORI_CODEX_EXECUTABLE`로 직접 경로를 고정한 경우에도 자동 업데이트에서 제외돼요).
 - **Oracle 배포 러너**: 배포마다 `latest` 버전을 조회한 뒤 `0.157.1` 같은 실제 버전 번호로 고정해 이미지를 빌드하고 image label과 배포 기록에 남겨요. 따라서 다음 배포 시 새로운 stable 버전을 자동으로 반영하되, 기존 이미지와 롤백 대상은 유지돼요.
-- **인증 파일 보관 경로와 임시 파일 정리**: Compose 환경에서는 `/data` 볼륨 내에 DB와 별도로 `/data/uimori.sqlite.codex` 디렉터리가 생성되어 전용 로그인 세션이 보관돼요. 일반 호스트 실행에서도 `UIMORI_DB` 절대 경로 뒤에 `.codex`를 붙인 디렉터리를 사용해요. 서버는 6시간마다 `<db>.codex` 안의 `generated_images`·`.tmp`·`tmp`·`cache` 및 OS 임시 디렉터리의 `uimori-codex-*` 작업 폴더(24시간 경과 또는 용량 상한 초과)와 `sessions`·`log`·유휴 `logs_*.sqlite`(7일 경과 또는 용량 상한 초과)를 자동 정리하며, 활성 도우미 대화의 세션 기록은 정리에서 제외해요.
+- **인증 파일 보관 경로와 임시 파일 정리**: Compose 환경에서는 `/data` 볼륨 내에 DB와 별도로 `/data/uimori.sqlite.codex` 디렉터리가 생성되어 전용 로그인 세션이 보관돼요. 일반 호스트 실행에서도 `UIMORI_DB` 절대 경로 뒤에 `.codex`를 붙인 디렉터리를 사용해요. 서버는 6시간마다 `<db>.codex` 안의 `generated_images`·`.tmp`·`tmp`·`cache` 및 OS 임시 디렉터리의 `uimori-codex-*` 작업 폴더(24시간 경과 또는 용량 상한 초과)와 `sessions`·`log`·유휴 `logs_*.sqlite`(7일 경과 또는 용량 상한 초과)를 자동 정리해요.
 - **백업 주의사항**: JSON 내보내기와 SQLite DB 백업에는 Codex 인증 파일이 포함되지 않아요. 서버를 이전할 때는 새 서버에서 다시 로그인해야 해요. 서버 파일 백업에 이 디렉터리를 포함할 경우 민감한 인증 자료로 취급해 보호해야 해요.
 - **환경 조건**: 단일 앱 프로세스, HTTPS 보안 접속 및 인증 접근 조건이 필요해요.
 
@@ -73,5 +73,5 @@ docker compose --env-file .env.self-host up -d
 | **요청 대기열 (Queue)** | 일반 텍스트·내부 보조 호출은 최대 **32개**, 삽화 생성 슬롯은 최대 **8개**까지 대기 가능하며 언제든 취소할 수 있어요. |
 | **내부 보조 호출 전용 슬롯** | 메인 작가가 호스트 컨텍스트 정리 같은 내부 보조 호출을 기다리는 동안 전용 슬롯 **1개**를 제공해요. 두 일반 슬롯이 모두 차 있어도 내부 보조 호출이 시작될 수 있어요. |
 | **삽화 동시 실행** | 삽화 생성은 별도의 독립 슬롯 **1개**(대기열 최대 8개)를 사용해요. |
-| **웹 검색 (Web Search)** | 선택 문장 수정(`helper` 역할)·웹 검색이 켜진 원작 참고·인앱 도우미 스레드는 `web_search=live`(인앱 도우미 스레드는 `code_mode=false`), 삽화 프롬프트 등 `illustration` 텍스트 역할은 `web_search=disabled`(`code_mode=false`), 그 외 텍스트 역할은 `web_search=cached`를 사용해요. 최신 웹 정보는 출처가 확인된 경우에만 답변에 인용해요. |
-| **삽화 생성 턴** | 판단 프로바이더의 컷별 사전 판정을 거쳐 `features.image_generation=true`로 실행하며 검색과 Code Mode는 비활성화해요 ([장면 삽화](ILLUSTRATIONS.md#codex-이미지-요청의-사전-판정)). |
+| **웹 검색 (Web Search)** | 선택 문장 수정(`helper` 역할)과 웹 검색이 켜진 원작 참고는 `web_search=live`, 삽화 프롬프트 등 `illustration` 텍스트 역할은 `web_search=disabled`(`code_mode=false`), 그 외 텍스트 역할은 `web_search=cached`를 사용해요. 최신 웹 정보는 출처가 확인된 경우에만 답변에 인용해요. |
+| **삽화 생성 턴** | `features.image_generation=true`로 실행하며 검색과 Code Mode는 비활성화해요 ([장면 삽화](ILLUSTRATIONS.md)). |

@@ -240,8 +240,6 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
         '크레딧',
         'Codex 연결',
         'ChatGPT',
-        'Claude Code',
-        '클로드 구독',
         '로그인',
         '확인과 권한',
       ],

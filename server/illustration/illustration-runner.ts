@@ -3,7 +3,6 @@ import { sceneInContext } from '../../core/scene-context.js';
 import { illustrationResearch, ILLUSTRATION_RESEARCH_TOOLS } from './illustration-research.js';
 import { recordAutoIllustrationContinuity } from './illustration-continuity.js';
 import { recordToolDiagnostic, startToolDiagnostic } from '../execution/execution-diagnostics.js';
-import { checkCodexIllustrationContent } from './illustration-content-check.js';
 import { judgeIllustrationPlacement } from './illustration-placement-judgment.js';
 import type { JudgmentHooks } from '../execution/judgment.js';
 import { judgmentRuntime, assertJudgmentRuntimeWire } from '../execution/judgment-runtime.js';
@@ -303,7 +302,6 @@ export async function runIllustrationJob(
     stage: 'preparation',
     attempts: [...(job.diagnostic?.attempts ?? [])],
     retries: [...(job.diagnostic?.retries ?? [])],
-    contentCheck: job.diagnostic?.contentCheck,
     prompt: job.diagnostic?.prompt,
     promptRequestHash: job.diagnostic?.promptRequestHash,
   };
@@ -1217,22 +1215,6 @@ export async function runIllustrationJob(
             }
           : undefined
       );
-      diagnostic.stage = 'content-check';
-      await progress();
-      diagnostic.contentCheck = await checkCodexIllustrationContent(
-        imageText,
-        {
-          signal: hooks.signal,
-          ...judgment,
-          onAttemptStart: recordAttempt,
-          onAttemptFinish: hooks.onAttemptFinish,
-        },
-        diagnostic.contentCheck
-      );
-      await progress();
-      hooks.signal.throwIfAborted();
-      if (diagnostic.contentCheck.status === 'blocked')
-        throw new IllustrationError('ILLUSTRATION_CODEX_CONTENT_BLOCKED');
       const imageReferences: { mime: string; base64: string }[] = [];
       for (const reference of references) {
         hooks.signal.throwIfAborted();

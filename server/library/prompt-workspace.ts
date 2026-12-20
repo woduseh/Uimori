@@ -7,10 +7,6 @@ import {
 } from '../../core/summary-length.js';
 import { mainJudgmentThreshold } from '../../core/main-judgment-settings.js';
 import {
-  DEFAULT_HELPER_TASK_TIMEOUT_MINUTES,
-  MAX_HELPER_TASK_TIMEOUT_MINUTES,
-} from '../../core/product.js';
-import {
   DEFAULT_JUDGMENT_SELECTION,
   OFFICIAL_JUDGMENT_MODELS,
   MAX_JUDGMENT_PRICES,
@@ -241,12 +237,6 @@ function validateSummaryLength(value: unknown): SummaryLengthSettings {
   };
 }
 
-function validateHelperTaskTimeoutMinutes(value: unknown): number {
-  return value === undefined
-    ? DEFAULT_HELPER_TASK_TIMEOUT_MINUTES
-    : number(value, 'helper task timeout in minutes', 1, MAX_HELPER_TASK_TIMEOUT_MINUTES);
-}
-
 export function validatePromptWorkspace(value: unknown): PromptWorkspace {
   const b = record(value);
   fields(b, [
@@ -296,7 +286,6 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
     ...(Object.hasOwn(b, 'illustrationPromptModel') && b.illustrationPromptModel !== undefined
       ? { illustrationPromptModel: validateTitleModel(b.illustrationPromptModel) }
       : {}),
-    helperTaskTimeoutMinutes: validateHelperTaskTimeoutMinutes(b.helperTaskTimeoutMinutes),
     contextModel: validateTitleModel(b.contextModel ?? null),
     scriptModel: validateTitleModel(b.scriptModel ?? null),
     modelRoutes: validateModelRoutes(
@@ -315,7 +304,6 @@ export function defaultPromptWorkspace(): PromptWorkspace {
     summaryLength: { ...DEFAULT_SUMMARY_LENGTH },
     titleModel: null,
     helperModel: null,
-    helperTaskTimeoutMinutes: DEFAULT_HELPER_TASK_TIMEOUT_MINUTES,
     contextModel: null,
     scriptModel: null,
     modelRoutes: emptyModelRoutes(),
@@ -488,7 +476,9 @@ export function legacyIllustrationPromptModel(
 }
 
 export function promptWorkspace(store: Store): PromptWorkspace {
-  const saved = savedWorkspace(store);
+  const { helperTaskTimeoutMinutes: _legacyHelperTimeout, ...saved } = savedWorkspace(
+    store
+  ) as StoredPromptWorkspace & { helperTaskTimeoutMinutes?: unknown };
   const judgment = readJudgmentSettings(saved.judgment, saved.judgmentPricing);
   const hasExplicitIllustrationPrompt =
     Object.hasOwn(saved, 'illustrationPromptModel') && saved.illustrationPromptModel !== undefined;
@@ -504,7 +494,6 @@ export function promptWorkspace(store: Store): PromptWorkspace {
     ...(hasExplicitIllustrationPrompt
       ? { illustrationPromptModel: validateTitleModel(saved.illustrationPromptModel ?? null) }
       : {}),
-    helperTaskTimeoutMinutes: validateHelperTaskTimeoutMinutes(saved.helperTaskTimeoutMinutes),
     contextModel: validateTitleModel(saved.contextModel ?? null),
     scriptModel: validateTitleModel(saved.scriptModel ?? null),
     modelRoutes: Object.hasOwn(saved, 'modelRoutes')
@@ -595,7 +584,6 @@ export function modelWorkspace(store: Store): ModelWorkspace {
     titleModel: workspaceModelRef(current, 'title'),
     helperModel: workspaceModelRef(current, 'helper'),
     illustrationPromptModel: resolvedIllustrationPrompt,
-    helperTaskTimeoutMinutes: current.helperTaskTimeoutMinutes,
     contextModel: workspaceModelRef(current, 'context'),
     scriptModel: workspaceModelRef(current, 'script'),
     routes: current.modelRoutes,
@@ -657,9 +645,6 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
         ? (input.helperModel ?? null)
         : (prior.helperModel ?? null),
       ...(keepIllustrationPrompt ? { illustrationPromptModel: nextIllustrationPrompt } : {}),
-      helperTaskTimeoutMinutes: Object.hasOwn(input, 'helperTaskTimeoutMinutes')
-        ? input.helperTaskTimeoutMinutes
-        : prior.helperTaskTimeoutMinutes,
       contextModel: Object.hasOwn(input, 'contextModel')
         ? (input.contextModel ?? null)
         : (prior.contextModel ?? null),

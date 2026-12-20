@@ -72,7 +72,6 @@ export const updateModelWorkspaceInput = z.strictObject({
   titleModel: optionalModel,
   helperModel: optionalModel,
   illustrationPromptModel: optionalModel,
-  helperTaskTimeoutMinutes: z.unknown().optional(),
   contextModel: optionalModel,
   scriptModel: optionalModel,
   summaryLength: z.unknown().optional(),

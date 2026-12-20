@@ -5,7 +5,6 @@ import { type ComponentProps, type CSSProperties, useMemo, useRef, useState } fr
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { CodexContentWarningDialog } from '../providers/CodexContentWarningDialog.js';
 import {
   applyComposerPrefillText,
   type ComposerDraft,
@@ -561,8 +560,6 @@ export function WorkspaceShell() {
             onResize={setPanelWidth}
           />
         )}
-        <CodexContentWarningDialog gate={s.codexWarning} />
-        <CodexContentWarningDialog gate={s.inputTranslation.codexWarning} />
         <WorkspaceDialogs />
         {guide.mounted && (
           <OnboardingGuideDialog

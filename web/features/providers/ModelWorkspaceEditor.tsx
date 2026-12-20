@@ -9,7 +9,6 @@ import {
 } from '../settings/useSettingsSaveHandler.js';
 import { useEffect, useId, useState } from 'react';
 import type { Library, ModelRef, ModelWorkspace } from '../../../core/product.js';
-import { DEFAULT_HELPER_TASK_TIMEOUT_MINUTES } from '../../../core/product.js';
 import {
   DEFAULT_JUDGMENT_SELECTION,
   OFFICIAL_JUDGMENT_MODELS,
@@ -115,7 +114,6 @@ export function ModelWorkspaceEditor({
               titleModel: workspace.titleModel ?? null,
               helperModel: workspace.helperModel ?? null,
               illustrationPromptModel: workspace.illustrationPromptModel ?? null,
-              helperTaskTimeoutMinutes: workspace.helperTaskTimeoutMinutes,
               contextModel: workspace.contextModel ?? null,
               scriptModel: workspace.scriptModel ?? null,
               routes: workspace.modelRoutes,
@@ -157,8 +155,6 @@ export function ModelWorkspaceEditor({
     judgment.provider === 'typesafe'
       ? undefined
       : judgmentConnections.find((connection) => connection.id === judgment.connectionId);
-  const helperTaskTimeoutMinutes =
-    draft.helperTaskTimeoutMinutes ?? DEFAULT_HELPER_TASK_TIMEOUT_MINUTES;
   const previousSceneTokens = draft.translationPolicy.previousSceneTokens;
   const invalidPreviousSceneTokens =
     previousSceneTokens !== undefined &&
@@ -212,7 +208,6 @@ export function ModelWorkspaceEditor({
           titleModel: draft.titleModel ?? null,
           helperModel: draft.helperModel ?? null,
           illustrationPromptModel: draft.illustrationPromptModel ?? null,
-          helperTaskTimeoutMinutes,
           contextModel: draft.contextModel ?? null,
           summaryLength: draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH,
           scriptModel: draft.scriptModel ?? null,
