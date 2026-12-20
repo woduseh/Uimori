@@ -365,19 +365,32 @@ export function NativeWorkFields({
             />
 
             <div className="studio-dossier-disclosures">
-              {activeEntities.length > 0 && (
+              {(activeEntities.length > 0 ||
+                work.protagonistIds.length > 0 ||
+                work.defaultCastIds.length > 0 ||
+                Boolean(work.defaultLocationId)) && (
                 <details className="native-advanced studio-disclosure">
                   <summary>
                     <span>{'기본 주연과 장소'}</span>
                     <span className="studio-summary-meta">{castSummary}</span>
                   </summary>
                   <div className="entity-disclosure-body">
-                    {characters.length > 0 && (
+                    {(characters.length > 0 ||
+                      work.protagonistIds.length > 0 ||
+                      work.defaultCastIds.length > 0) && (
                       <>
                         <div className="studio-sub-group">
                           <span className="entity-helper-text">{'주연 인물'}</span>
                           <div className="native-chip-picker">
-                            {characters.map((entity) => {
+                            {[
+                              ...characters,
+                              ...work.protagonistIds
+                                .filter((id) => !characters.some((e) => e.id === id))
+                                .map((id) => ({
+                                  id,
+                                  name: `${entities.find((e) => e.id === id)?.name ?? id} (해제 가능)`,
+                                })),
+                            ].map((entity) => {
                               const active = work.protagonistIds.includes(entity.id);
                               return (
                                 <Chip
@@ -399,7 +412,15 @@ export function NativeWorkFields({
                         <div className="studio-sub-group">
                           <span className="entity-helper-text">{'기본 등장 인물'}</span>
                           <div className="native-chip-picker">
-                            {characters.map((entity) => {
+                            {[
+                              ...characters,
+                              ...work.defaultCastIds
+                                .filter((id) => !characters.some((e) => e.id === id))
+                                .map((id) => ({
+                                  id,
+                                  name: `${entities.find((e) => e.id === id)?.name ?? id} (해제 가능)`,
+                                })),
+                            ].map((entity) => {
                               const active = work.defaultCastIds.includes(entity.id);
                               return (
                                 <Chip
@@ -420,7 +441,7 @@ export function NativeWorkFields({
                         </div>
                       </>
                     )}
-                    {locations.length > 0 && (
+                    {(locations.length > 0 || Boolean(work.defaultLocationId)) && (
                       <label>
                         <span>{'기본 장소'}</span>
                         <select
@@ -436,6 +457,12 @@ export function NativeWorkFields({
                           }}
                         >
                           <option value="">{'지정 안 함'}</option>
+                          {work.defaultLocationId &&
+                            !locations.some((entity) => entity.id === work.defaultLocationId) && (
+                              <option value={work.defaultLocationId}>
+                                {`${entities.find((e) => e.id === work.defaultLocationId)?.name ?? work.defaultLocationId} (보관 또는 누락)`}
+                              </option>
+                            )}
                           {locations.map((entity) => (
                             <option key={entity.id} value={entity.id}>
                               {entity.name}

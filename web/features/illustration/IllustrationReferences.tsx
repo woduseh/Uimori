@@ -691,7 +691,7 @@ export function IllustrationReferencesEditor({
                       <button
                         type="button"
                         className="ghost"
-                        disabled={saving || (profile.outfits?.length ?? 0) >= 16}
+                        disabled={saving || (profile.outfits?.length ?? 0) >= 50}
                         onClick={() => {
                           const nextSlot = {
                             id: crypto.randomUUID().slice(0, 8),

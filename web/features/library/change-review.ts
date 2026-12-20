@@ -329,7 +329,7 @@ export function changeTarget<K extends string>(card: ReviewCard<K>): ChangeTarge
 }
 
 const UNSAFE_REVERT =
-  /^\/(package|work)\/(portraitImageId|images)(\/|$)|\/(assets|emotions)(\/|$)/u;
+  /^\/(package|work|persona|module)\/(portraitImageId|images)(\/|$)|^\/work\/(fonts|audio\/tracks)(\/|$)|\/(assets|emotions)(\/|$)/u;
 
 export function canRevert(card: ReviewCard<string>, section: ChangedSection<string>): boolean {
   return !section.pending && card.view.type !== 'summary' && !UNSAFE_REVERT.test(card.change.path);

@@ -1,4 +1,4 @@
-import type { StoryUiHostPanel } from '#story-ui/scan';
+import type { DirectingSection } from '../story/DirectingPanel.js';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   resolveCustomViewProps,
@@ -310,7 +310,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
   onRunScriptAction?: (
     call: WorkScriptActionCall
   ) => Promise<WorkScriptActionCallResult | undefined>;
-  onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
+  onOpenDirectingPanel?: (panel: DirectingSection, pinSlot?: string) => void;
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
   onRequestPrefillConfirm?: (text: string) => void;
@@ -431,10 +431,10 @@ const ShadowHostBody = memo(function ShadowHostBody({
             break;
           }
           case 'openPanel': {
-            const panelMap: Record<'directing' | 'controls' | 'narrative', StoryUiHostPanel> = {
+            const panelMap: Record<'directing' | 'controls' | 'narrative', DirectingSection> = {
               directing: 'notes',
               controls: 'work',
-              narrative: 'notes',
+              narrative: 'narrative',
             };
             onOpenDirectingPanel?.(panelMap[action.panel]);
             break;
@@ -906,7 +906,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   onRunScriptAction?: (
     call: WorkScriptActionCall
   ) => Promise<WorkScriptActionCallResult | undefined>;
-  onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
+  onOpenDirectingPanel?: (panel: DirectingSection, pinSlot?: string) => void;
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
 }) {

@@ -130,6 +130,7 @@ describe('v0.61 review fixes — Graph & Reader', () => {
       canonDetailMd: seoha.canonDetailMd,
       voiceProfile: { baselineMd: 'A 탭 기본 말투' },
       projection: seoha.projection,
+      archived: seoha.archived,
     };
     const initialDiff = diffEntityPatch(seoha, tabALocalCandidate);
     const tabAConflictRes = await app.inject({

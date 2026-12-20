@@ -1000,7 +1000,14 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
         kind: 'content',
         id: work.id,
       }) as { readyPaths: string[] };
-      expect(workRead.readyPaths).toContain('/work/modules');
+      expect(workRead.readyPaths).toEqual(
+        expect.arrayContaining([
+          '/work/modules',
+          '/work/policyInheritance',
+          '/work/defaultLocationId',
+          '/work/portraitImageId',
+        ])
+      );
       const pureWorkFresh = sourceStore.product.stored('content', pureWork.id);
       const workPatched = patchSingleResource(sourceStore, {
         kind: 'content',
@@ -1009,13 +1016,35 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
         changes: [
           {
             op: 'set',
-            path: '/work/modules',
+            path: '/modules',
             value: [{ id: nativeParent.id, revision: nativeParent.revision }],
+          },
+          {
+            op: 'set',
+            path: '/work/presentation/reader/colors/light/bg',
+            value: '#faf9f6',
           },
         ],
       }) as { revision: number; changedPaths: string[] };
       expect(workPatched.revision).toBe(pureWorkFresh.revision + 1);
-      expect(workPatched.changedPaths).toEqual(['/work/modules']);
+      expect(workPatched.changedPaths).toEqual([
+        '/work/modules',
+        '/work/presentation/reader/colors/light/bg',
+      ]);
+      const pureWorkAfterKeyed = patchSingleResource(sourceStore, {
+        kind: 'content',
+        id: pureWork.id,
+        changes: [
+          {
+            op: 'set',
+            path: `/work/modules/${nativeParent.id}/revision`,
+            value: nativeParent.revision + 1,
+          },
+        ],
+      }) as { changedPaths: string[] };
+      expect(pureWorkAfterKeyed.changedPaths).toEqual([
+        `/work/modules/${nativeParent.id}/revision`,
+      ]);
 
       const legacyRead = readSingleResource(sourceStore, {
         kind: 'content',

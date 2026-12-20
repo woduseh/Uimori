@@ -678,152 +678,176 @@ export function NativeWorkOpeningsPanel({
                 ) : null}
               </div>
 
-              {activeEntities.length > 0 && (
-                <details className="native-advanced studio-disclosure">
-                  <summary>{'첫 장면 연출 설정 (선택)'}</summary>
-                  <div className="entity-disclosure-body">
-                    {characters.length > 0 && (
-                      <>
-                        <label>
-                          <span>{'초점 인물'}</span>
-                          <select
-                            value={selectedOpening.staging?.focalEntityId ?? ''}
-                            onChange={(event) => {
-                              const focalId = event.target.value;
-                              updateOpening(selectedOpening.id, (current) => {
-                                const staging = { ...(current.staging ?? {}) };
-                                if (focalId) staging.focalEntityId = focalId;
-                                else delete staging.focalEntityId;
-                                return { ...current, staging };
-                              });
-                            }}
-                          >
-                            <option value="">{'자동'}</option>
-                            {characters.map((entity) => (
-                              <option key={entity.id} value={entity.id}>
-                                {entity.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <div className="native-form-stack">
-                          <span className="entity-helper-text">{'함께 있는 인물'}</span>
-                          <div className="native-chip-picker">
-                            {characters.map((entity) => {
-                              const present = (selectedOpening.staging?.presentIds ?? []).includes(
-                                entity.id
-                              );
-                              return (
-                                <Chip
-                                  key={entity.id}
-                                  aria-pressed={present}
-                                  onClick={() =>
-                                    updateOpening(selectedOpening.id, (current) => {
-                                      const staging = { ...(current.staging ?? {}) };
-                                      const nextPresent = toggleId(
-                                        staging.presentIds ?? [],
-                                        entity.id
-                                      );
-                                      if (nextPresent.length) staging.presentIds = nextPresent;
-                                      else delete staging.presentIds;
-                                      if (staging.absentIds?.includes(entity.id)) {
-                                        const nextAbsent = staging.absentIds.filter(
-                                          (item) => item !== entity.id
-                                        );
-                                        if (nextAbsent.length) staging.absentIds = nextAbsent;
-                                        else delete staging.absentIds;
-                                      }
-                                      return { ...current, staging };
-                                    })
-                                  }
-                                >
-                                  {entity.name}
-                                </Chip>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        <div className="native-form-stack">
-                          <span className="entity-helper-text">{'부재 인물'}</span>
-                          <div className="native-chip-picker">
-                            {characters.map((entity) => {
-                              const absent = (selectedOpening.staging?.absentIds ?? []).includes(
-                                entity.id
-                              );
-                              return (
-                                <Chip
-                                  key={entity.id}
-                                  aria-pressed={absent}
-                                  onClick={() =>
-                                    updateOpening(selectedOpening.id, (current) => {
-                                      const staging = { ...(current.staging ?? {}) };
-                                      const nextAbsent = toggleId(
-                                        staging.absentIds ?? [],
-                                        entity.id
-                                      );
-                                      if (nextAbsent.length) staging.absentIds = nextAbsent;
-                                      else delete staging.absentIds;
-                                      if (staging.presentIds?.includes(entity.id)) {
-                                        const nextPresent = staging.presentIds.filter(
-                                          (item) => item !== entity.id
-                                        );
-                                        if (nextPresent.length) staging.presentIds = nextPresent;
-                                        else delete staging.presentIds;
-                                      }
-                                      return { ...current, staging };
-                                    })
-                                  }
-                                >
-                                  {entity.name}
-                                </Chip>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </>
-                    )}
-                    {locations.length > 0 && (
+              <details className="native-advanced studio-disclosure">
+                <summary>{'첫 장면 연출 설정 (선택)'}</summary>
+                <div className="entity-disclosure-body">
+                  {(characters.length > 0 ||
+                    Boolean(selectedOpening.staging?.focalEntityId) ||
+                    Boolean(selectedOpening.staging?.presentIds?.length) ||
+                    Boolean(selectedOpening.staging?.absentIds?.length)) && (
+                    <>
                       <label>
-                        <span>{'장소'}</span>
+                        <span>{'초점 인물'}</span>
                         <select
-                          value={selectedOpening.staging?.locationId ?? ''}
+                          value={selectedOpening.staging?.focalEntityId ?? ''}
                           onChange={(event) => {
-                            const locId = event.target.value;
+                            const focalId = event.target.value;
                             updateOpening(selectedOpening.id, (current) => {
                               const staging = { ...(current.staging ?? {}) };
-                              if (locId) staging.locationId = locId;
-                              else delete staging.locationId;
+                              if (focalId) staging.focalEntityId = focalId;
+                              else delete staging.focalEntityId;
                               return { ...current, staging };
                             });
                           }}
                         >
-                          <option value="">{'지정 안 함'}</option>
-                          {locations.map((entity) => (
+                          <option value="">{'자동'}</option>
+                          {selectedOpening.staging?.focalEntityId &&
+                            !characters.some(
+                              (entity) => entity.id === selectedOpening.staging?.focalEntityId
+                            ) && (
+                              <option value={selectedOpening.staging.focalEntityId}>
+                                {`${selectedOpening.staging.focalEntityId} (보관 또는 누락)`}
+                              </option>
+                            )}
+                          {characters.map((entity) => (
                             <option key={entity.id} value={entity.id}>
                               {entity.name}
                             </option>
                           ))}
                         </select>
                       </label>
-                    )}
+                      <div className="native-form-stack">
+                        <span className="entity-helper-text">{'함께 있는 인물'}</span>
+                        <div className="native-chip-picker">
+                          {[
+                            ...characters,
+                            ...(selectedOpening.staging?.presentIds ?? [])
+                              .filter((id) => !characters.some((e) => e.id === id))
+                              .map((id) => ({ id, name: `${id} (해제 가능)` })),
+                          ].map((entity) => {
+                            const present = (selectedOpening.staging?.presentIds ?? []).includes(
+                              entity.id
+                            );
+                            return (
+                              <Chip
+                                key={entity.id}
+                                aria-pressed={present}
+                                onClick={() =>
+                                  updateOpening(selectedOpening.id, (current) => {
+                                    const staging = { ...(current.staging ?? {}) };
+                                    const nextPresent = toggleId(
+                                      staging.presentIds ?? [],
+                                      entity.id
+                                    );
+                                    if (nextPresent.length) staging.presentIds = nextPresent;
+                                    else delete staging.presentIds;
+                                    if (staging.absentIds?.includes(entity.id)) {
+                                      const nextAbsent = staging.absentIds.filter(
+                                        (item) => item !== entity.id
+                                      );
+                                      if (nextAbsent.length) staging.absentIds = nextAbsent;
+                                      else delete staging.absentIds;
+                                    }
+                                    return { ...current, staging };
+                                  })
+                                }
+                              >
+                                {entity.name}
+                              </Chip>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="native-form-stack">
+                        <span className="entity-helper-text">{'부재 인물'}</span>
+                        <div className="native-chip-picker">
+                          {[
+                            ...characters,
+                            ...(selectedOpening.staging?.absentIds ?? [])
+                              .filter((id) => !characters.some((e) => e.id === id))
+                              .map((id) => ({ id, name: `${id} (해제 가능)` })),
+                          ].map((entity) => {
+                            const absent = (selectedOpening.staging?.absentIds ?? []).includes(
+                              entity.id
+                            );
+                            return (
+                              <Chip
+                                key={entity.id}
+                                aria-pressed={absent}
+                                onClick={() =>
+                                  updateOpening(selectedOpening.id, (current) => {
+                                    const staging = { ...(current.staging ?? {}) };
+                                    const nextAbsent = toggleId(staging.absentIds ?? [], entity.id);
+                                    if (nextAbsent.length) staging.absentIds = nextAbsent;
+                                    else delete staging.absentIds;
+                                    if (staging.presentIds?.includes(entity.id)) {
+                                      const nextPresent = staging.presentIds.filter(
+                                        (item) => item !== entity.id
+                                      );
+                                      if (nextPresent.length) staging.presentIds = nextPresent;
+                                      else delete staging.presentIds;
+                                    }
+                                    return { ...current, staging };
+                                  })
+                                }
+                              >
+                                {entity.name}
+                              </Chip>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  {(locations.length > 0 || Boolean(selectedOpening.staging?.locationId)) && (
                     <label>
-                      <span>{'상황 태그'}</span>
-                      <DelimitedListInput
-                        placeholder="예: 비 오는 밤, 첫 만남"
-                        value={selectedOpening.staging?.situationTags ?? []}
-                        onChange={(tags) =>
+                      <span>{'장소'}</span>
+                      <select
+                        value={selectedOpening.staging?.locationId ?? ''}
+                        onChange={(event) => {
+                          const locId = event.target.value;
                           updateOpening(selectedOpening.id, (current) => {
                             const staging = { ...(current.staging ?? {}) };
-                            if (tags.length) staging.situationTags = tags;
-                            else delete staging.situationTags;
+                            if (locId) staging.locationId = locId;
+                            else delete staging.locationId;
                             return { ...current, staging };
-                          })
-                        }
-                      />
+                          });
+                        }}
+                      >
+                        <option value="">{'지정 안 함'}</option>
+                        {selectedOpening.staging?.locationId &&
+                          !locations.some(
+                            (entity) => entity.id === selectedOpening.staging?.locationId
+                          ) && (
+                            <option value={selectedOpening.staging.locationId}>
+                              {`${selectedOpening.staging.locationId} (보관 또는 누락)`}
+                            </option>
+                          )}
+                        {locations.map((entity) => (
+                          <option key={entity.id} value={entity.id}>
+                            {entity.name}
+                          </option>
+                        ))}
+                      </select>
                     </label>
-                  </div>
-                </details>
-              )}
+                  )}
+                  <label>
+                    <span>{'상황 태그'}</span>
+                    <DelimitedListInput
+                      placeholder="예: 비 오는 밤, 첫 만남"
+                      value={selectedOpening.staging?.situationTags ?? []}
+                      onChange={(tags) =>
+                        updateOpening(selectedOpening.id, (current) => {
+                          const staging = { ...(current.staging ?? {}) };
+                          if (tags.length) staging.situationTags = tags;
+                          else delete staging.situationTags;
+                          return { ...current, staging };
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              </details>
             </div>
           )}
         </div>

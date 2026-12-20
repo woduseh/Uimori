@@ -681,6 +681,7 @@ export function readHelperModel(
           '/work/premiseMd',
           '/work/worldMd',
           '/work/defaultPolicy',
+          '/work/policyInheritance',
           '/work/openings',
           '/work/defaultOpeningId',
           '/work/documents',
@@ -694,8 +695,10 @@ export function readHelperModel(
           '/work/fonts',
           '/work/audio',
           '/work/defaultCastIds',
+          '/work/defaultLocationId',
           '/work/protagonistIds',
           '/work/images',
+          '/work/portraitImageId',
           '/work/modules',
           '/work/translationInstructionsMd',
           '/work/extraTranslationTerms',
@@ -741,10 +744,23 @@ export function readHelperModel(
               ]
             : kind === 'prompt-preset' &&
                 isNativeCreativeProgram((model as PromptEditModel).program)
-              ? ['/program/defaultPolicy', '/program/constitution', '/program/controls', '/values']
+              ? [
+                  '/program/defaultPolicy',
+                  '/program/constitution',
+                  '/program/direction',
+                  '/program/controls',
+                  '/program/defaultControlValues',
+                  '/values',
+                ]
               : kind === 'prompt-preset' &&
                   isNativeTranslationProgram((model as PromptEditModel).program)
-                ? ['/program/constitution', '/program/direction', '/program/controls', '/values']
+                ? [
+                    '/program/constitution',
+                    '/program/direction',
+                    '/program/controls',
+                    '/program/defaultControlValues',
+                    '/values',
+                  ]
                 : kind === 'prompt-preset'
                   ? [
                       PRESET_TEMPLATE_PATH,

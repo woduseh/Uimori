@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, ListRestart } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { chatEndpoints, storyEndpoints } from '#contracts';
-import type { StoryUiHostPanel } from '#story-ui/scan';
+import type { DirectingSection } from '../story/DirectingPanel.js';
 import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
 import type { Asset } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -369,7 +369,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       node.setSelectionRange(next.length, next.length);
     });
   });
-  const onOpenDirectingPanel = useStableHandler((panel: StoryUiHostPanel, pinSlot?: string) =>
+  const onOpenDirectingPanel = useStableHandler((panel: DirectingSection, pinSlot?: string) =>
     actions.showSidePanel('directing', panel, pinSlot)
   );
 

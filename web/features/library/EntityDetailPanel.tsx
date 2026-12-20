@@ -50,6 +50,7 @@ type EntityDraft = {
   canonDetailMd: string;
   voiceProfile: VoiceProfile;
   projection: EntityProjectionConfig;
+  archived: boolean;
 };
 
 function makeUniqueSlug(base: string, taken: ReadonlySet<string>): string {
@@ -74,6 +75,7 @@ function emptyEntityDraft(takenSlugs: ReadonlySet<string>): EntityDraft {
     canonDetailMd: '',
     voiceProfile: {},
     projection: {},
+    archived: false,
   };
 }
 
@@ -90,6 +92,7 @@ function draftFromEntity(entity: NarrativeEntity): EntityDraft {
     canonDetailMd: entity.canonDetailMd,
     voiceProfile: structuredClone(entity.voiceProfile ?? {}),
     projection: structuredClone(entity.projection ?? {}),
+    archived: entity.archived,
   };
 }
 
@@ -179,6 +182,8 @@ function applyEntityFieldToDraft(
       return { ...draft, voiceProfile: structuredClone(source.voiceProfile ?? {}) };
     case 'projection':
       return { ...draft, projection: structuredClone(source.projection ?? {}) };
+    case 'archived':
+      return { ...draft, archived: source.archived };
   }
 }
 
@@ -381,6 +386,7 @@ export function EntityDetailPanel({
         canonDetailMd: draft.canonDetailMd,
         voiceProfile: cleanVoiceProfile(draft.voiceProfile),
         projection: cleanProjection(draft.projection),
+        archived: draft.archived,
       };
       if (targetId === null) {
         const res = await callEndpoint(narrativeEndpoints.createEntity, {
@@ -447,6 +453,7 @@ export function EntityDetailPanel({
           canonDetailMd: draft.canonDetailMd,
           voiceProfile: cleanVoiceProfile(draft.voiceProfile),
           projection: cleanProjection(draft.projection),
+          archived: draft.archived,
         };
         const dirtySet = new Set(
           base ? diffEntityPatch(base, localCandidate).dirtyKeys : Object.keys(localCandidate)
@@ -688,10 +695,12 @@ export function EntityDetailPanel({
                   <strong>{entity.name}</strong>
                   <small>{formatEntityKindLabel(entity.kind)}</small>
                 </span>
-                {(itemBadges.hasTranslation ||
+                {(entity.archived ||
+                  itemBadges.hasTranslation ||
                   itemBadges.hasIllustration ||
                   itemBadges.hasStoryUi) && (
                   <span className="entity-list-row-badges">
+                    {entity.archived && <span className="studio-inline-tag">{'보관됨'}</span>}
                     {itemBadges.hasTranslation && (
                       <span className="studio-inline-tag">{'번역'}</span>
                     )}
@@ -947,6 +956,19 @@ export function EntityDetailPanel({
                       }))
                     }
                   />
+                </label>
+                <label className="studio-inline-check">
+                  <input
+                    type="checkbox"
+                    checked={draft.archived}
+                    onChange={(event) =>
+                      patchDraft((current) => ({
+                        ...current,
+                        archived: event.target.checked,
+                      }))
+                    }
+                  />
+                  <span>{'이 항목 보관 (기본 등장, 선택 목록에서 숨김)'}</span>
                 </label>
               </div>
             </details>

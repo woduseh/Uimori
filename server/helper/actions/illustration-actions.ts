@@ -53,8 +53,8 @@ const cropRectSchema = z.strictObject({
 
 const outfitSlotSchema = z.strictObject({
   id: z.string().max(100).optional(),
-  label: z.string().max(100),
-  prompt: z.string().max(2_000),
+  label: z.string().max(200),
+  prompt: z.string().max(8_000),
   parts: z.record(z.string(), z.string().max(500)).optional(),
   referenceRef: z.string().max(300).optional(),
   referenceImageId: z.string().max(64).optional(),
@@ -69,7 +69,7 @@ const illustrationProfileEditSchema = z.strictObject({
   appearance: z.string().max(4_000).optional(),
   referenceRef: z.string().max(300).nullable().optional(),
   referenceCrop: cropRectSchema.nullable().optional(),
-  outfits: z.array(outfitSlotSchema).max(16).nullable().optional(),
+  outfits: z.array(outfitSlotSchema).max(50).nullable().optional(),
   activeOutfitId: z.string().max(100).nullable().optional(),
 });
 

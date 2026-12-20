@@ -452,6 +452,54 @@ export function EntityVoiceSection({
                   </label>
                 </div>
 
+                {editingSeed.visibility.kind === 'known-by' &&
+                  (() => {
+                    const selectedIds = editingSeed.visibility.entityIds;
+                    const candidates: { id: string; name: string }[] = [
+                      ...(entityId
+                        ? [{ id: entityId, name: entityNameById.get(entityId) ?? '현재 항목' }]
+                        : []),
+                      ...otherEntities.map((entity) => ({ id: entity.id, name: entity.name })),
+                      ...selectedIds
+                        .filter(
+                          (id) =>
+                            id !== entityId && !otherEntities.some((entity) => entity.id === id)
+                        )
+                        .map((id) => ({ id, name: entityNameById.get(id) ?? id })),
+                    ];
+                    return (
+                      <div className="native-form-stack">
+                        <span className="entity-helper-text">{'볼 수 있는 인물 (최소 1명)'}</span>
+                        <div className="native-chip-picker">
+                          {candidates.map((candidate) => {
+                            const active = selectedIds.includes(candidate.id);
+                            return (
+                              <Chip
+                                key={candidate.id}
+                                aria-pressed={active}
+                                onClick={() =>
+                                  setEditingSeed((cur) => {
+                                    if (!cur || cur.visibility.kind !== 'known-by') return cur;
+                                    const nextIds = toggleList(
+                                      cur.visibility.entityIds,
+                                      candidate.id
+                                    );
+                                    return {
+                                      ...cur,
+                                      visibility: { kind: 'known-by', entityIds: nextIds },
+                                    };
+                                  })
+                                }
+                              >
+                                {candidate.name}
+                              </Chip>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                 {editingSeed.visibility.kind === 'requires-secret' &&
                   (epistemics.length > 0 ? (
                     <label>

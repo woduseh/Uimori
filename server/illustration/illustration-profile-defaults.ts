@@ -70,7 +70,7 @@ export function defaultIllustrationProfiles(
             prompt: slot.prompt,
             ...(slot.parts ? { parts: slot.parts } : {}),
             ...(outfitRef ? { referenceRef: outfitRef } : {}),
-            ...(outfitRef && slot.referenceCrop ? { referenceCrop } : {}),
+            ...(outfitRef && slot.referenceCrop ? { referenceCrop: slot.referenceCrop } : {}),
           };
         });
         return {

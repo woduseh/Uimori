@@ -1,4 +1,4 @@
-import type { StoryUiHostPanel } from '#story-ui/scan';
+import type { DirectingSection } from '../story/DirectingPanel.js';
 import { memo, useMemo } from 'react';
 import type {
   CustomViewMetaContext,
@@ -42,7 +42,7 @@ export const WorkStageLayer = memo(function WorkStageLayer({
   onRunScriptAction?: (
     call: WorkScriptActionCall
   ) => Promise<WorkScriptActionCallResult | undefined>;
-  onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
+  onOpenDirectingPanel?: (panel: DirectingSection, pinSlot?: string) => void;
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
 }) {
