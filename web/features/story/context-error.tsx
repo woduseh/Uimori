@@ -93,7 +93,7 @@ export function knownContextError(stored: string): string | undefined {
   if (!code) return undefined;
   const role = MODEL_REQUIRED_PATTERN.exec(code)?.[1];
   return role
-    ? `설정 > 역할별 모델에서 ${String(role) === 'main' ? '본문' : String(role) === 'translation' ? '번역' : String(role) === 'context' ? '컨텍스트 압축' : String(role) === 'helper' ? '도우미' : '필요한'} 모델을 선택해 주세요.`
+    ? `설정 > 역할별 모델에서 ${String(role) === 'main' ? '본문' : String(role) === 'translation' ? '번역' : String(role) === 'context' ? '도구 결과 정리' : String(role) === 'helper' ? '선택 문장 수정' : '필요한'} 모델을 선택해 주세요.`
     : contextFailures[code as Exclude<ContextFailureCode, ModelRequiredCode>];
 }
 
