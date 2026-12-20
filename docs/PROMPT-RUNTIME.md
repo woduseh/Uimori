@@ -3,7 +3,7 @@
 Uimori는 두 가지 프롬프트 프로그램과 실행 파이프라인을 함께 지원해요.
 
 - **레거시 Risu 프롬프트 (`risu-native-prompt-2`)**: 필수 `nativeRisuPreset` 안에 서드파티 `.risup`의 `promptTemplate`, CBS 본문, 토글 선언, 기본 변수, 프리셋 정규식을 원본 그대로 보관하고 실행해요.
-- **의미론적 창작 엔진 (`uimori-semantic-ir-1`, v0.58+) 및 네이티브 번역 프롬프트 (`native-translation-v1`)**: 메인 창작에서는 안정 영역과 휘발 영역의 권한·캐시 경계를 분리한 **6구역 Semantic Prompt IR**로 조립한 뒤 각 프로바이더의 네이티브 프로토콜 규격으로 직접 내려요(`lowerSemanticPrompt`). 내장 Phēmē를 포함한 **네이티브 창작 프리셋(`NativeCreativeProgramV1`)**과 **네이티브 작품(`native-work-v1`)**이 이 파이프라인을 사용하며, 번역에서는 내장 Hermēneía를 포함한 **네이티브 번역 프리셋(`NativeTranslationProgramV1`)**이 CBS worker 없이 시스템 캐시 경계와 번역 입력을 직접 조립해요.
+- **의미론적 창작 엔진 (`uimori-semantic-ir-1`, v0.58+) 및 네이티브 번역 프롬프트 (`native-translation-v1`)**: 메인 창작에서는 안정 영역과 휘발 영역의 권한·캐시 경계를 분리한 **6구역 Semantic Prompt IR**로 조립한 뒤 각 프로바이더의 네이티브 프로토콜 규격으로 직접 내려요(`lowerSemanticPrompt`). 내장 Phēmē를 포함한 **네이티브 창작 프리셋(`NativeCreativeProgramV1`)**을 사용할 때 이 파이프라인이 선택되며(네이티브 작품 `native-work-v1`과 기존 Risu 봇 모두 지원; 반대로 레거시 Risu 프리셋을 쓰면 네이티브 작품이 연결되어 있어도 `legacy-risu` 경로로 실행돼요), 번역에서는 내장 Hermēneía를 포함한 **네이티브 번역 프리셋(`NativeTranslationProgramV1`)**이 CBS worker 없이 시스템 캐시 경계와 번역 입력을 직접 조립해요.
 
 저장·가져오기·복원은 각 형식의 계약을 엄격히 검사하며, 기존 Risu 봇·프리셋의 `risu-native-prompt-2` 와이어 출력은 바이트 단위로 그대로 유지돼요.
 
@@ -23,7 +23,7 @@ Uimori는 두 가지 프롬프트 프로그램과 실행 파이프라인을 함�
 - **Risu 훅 안전 호환**:
   - 순수 `triggerlua`(`onStart`, `onInput`, `onOutput`, `onButtonClick`, `editDisplay`, `editInput`, `editOutput`)가 포함된 Risu 카드·모듈은 네이티브 창작 프리셋과 함께 **Semantic Prompt IR (`uimori-semantic-ir-1`)** 경로로 바로 실행돼요.
   - 요청 메시지를 직접 변형하는 `editRequest`/`request` 훅이 포함된 Risu 카드·모듈이 감지되면 실행 직전(`prepareNativeRisuRequest`)에 Semantic IR을 인메모리 논리 메시지 배열로 안전하게 평탄화해 훅을 통과시켜요. 이때 `turnDirectives`를 `immutableTranscript` 직후(`turnContext`와 `currentInput` 모두 앞)에 정렬하고, 원본 semantic 메타·파트 정보와 프로바이더별 안전 로워링(Anthropic `<story_opening/>` 가드 및 mid-system 폴딩, Gemini 4 `system_input` 유지)을 함께 보존해요(미리보기에서는 실제 실행 시 적용됨을 `NATIVE_EDIT_REQUEST_DEFERRED`로 안내해요).
-- **교환 규격**: 네이티브 창작 프리셋은 `.risup` 내보내기를 지원하지 않으며 [독립 자료 교환](NATIVE-TRANSFER.md)(`.uimori` v3)으로 무손실 교환해요. 자세한 서사·연출 동작은 [네이티브 작품과 서사 엔진](NARRATIVE.md)과 [기본 제공 프롬프트](BUILTIN-PROMPTS.md)를 참고해요.
+- **교환 규격**: 네이티브 창작·번역 프리셋은 모두 `.risup` 내보내기를 지원하지 않으며 [독립 자료 교환](NATIVE-TRANSFER.md)(`.uimori` v3+, 네이티브 페르소나·모듈과 함께 묶으면 v8)으로 무손실 교환해요. 자세한 서사·연출 동작은 [네이티브 작품과 서사 엔진](NARRATIVE.md)과 [기본 제공 프롬프트](BUILTIN-PROMPTS.md)를 참고해요.
 
 ## 레거시 Risu 프롬프트 저장과 편집
 
@@ -50,7 +50,7 @@ RISUP 가져오기는 프롬프트 관련 필드만 선택해요. API 키·연�
 3. `compileRisuPrompt()`은 이 평가문이 적용된 Risu 블록과 호스트의 슬롯·대화·예시·토글 선택값으로 모델 메시지를 구성해요. 인물·시각·변수의 CBS 실행 컨텍스트는 앞 단계의 네이티브 worker가 사용하며 컴파일러에 별도 사본으로 전달하지 않아요. `{{slot}}`은 이 단계의 원문 삽입 표시예요.
 4. 프로바이더 인코더가 논리 메시지의 역할·완료 상태·캐시 지원을 검사하고 해당 프로토콜에 맞춰 직렬화해요.
 
-레거시 Risu 경로의 컴파일러 표시는 `risu-native-prompt-2`이고, 네이티브 승격·네이티브 프리셋·네이티브 작품 경로의 컴파일러 표시는 `uimori-semantic-ir-1`이에요. 히스토리 식별자와 원문 해시를 유지하며, 레거시 경로에서 프롬프트 프리픽스 캐시 안정화가 켜져 있고 활성 `chat` 블록 두 개가 `0..-2`와 `-2..end`로 나뉜 경우 `-1` 경계로 정규화해요. Risu의 `memory` 블록은 별도 기억을 주입하지 않으며 Uimori가 준비한 기억·컨텍스트를 사용해요. 모델 요청 전 준비가 필요한 네이티브 프롬프트는 CBS 평가가 끝나기 전 전송하지 않아요.
+레거시 Risu 경로의 컴파일러 표시는 `risu-native-prompt-2`이고, 네이티브 창작 프리셋(내장 Phēmē 포함) 경로의 컴파일러 표시는 `uimori-semantic-ir-1`이에요. 히스토리 식별자와 원문 해시를 유지하며, 레거시 경로에서 프롬프트 프리픽스 캐시 안정화가 켜져 있고 활성 `chat` 블록 두 개가 `0..-2`와 `-2..end`로 나뉜 경우 `-1` 경계로 정규화해요. Risu의 `memory` 블록은 별도 기억을 주입하지 않으며 Uimori가 준비한 기억·컨텍스트를 사용해요. 모델 요청 전 준비가 필요한 네이티브 프롬프트는 CBS 평가가 끝나기 전 전송하지 않아요.
 
 카드의 `post_history_instructions`는 `type2: globalNote` 블록의 원문을 교체하고 `{{original}}`을 그 블록 본문으로 치환한 뒤 CBS를 평가해요. 별도의 전역 지침으로 중복 삽입하지 않아요. `mes_example`은 원문의 화자와 `<START>` 경계를 먼저 읽고 각 메시지 본문을 CBS로 평가하며, `chat` 범위의 앞부분에 역할을 유지해 배치해요. 실제 채팅 원문 기록에는 예시를 저장하지 않아요. `chatML`과 대화 기록은 원래 역할과 본문을 유지해요. `innerFormat`과 `role2`는 persona·description·authornote에만 적용해요. 컴파일러는 모든 메시지를 완료 상태로 만들고 `assistantPrefill` 설정으로 메시지를 추가하지 않아요. 현재 프로바이더 전송 경로도 prefill을 거절해요. 폐기 제외 항목은 가져오기 경고를 만들지 않으며 다른 미지원 블록·호스트 설정의 검토는 유지해요.
 
@@ -60,6 +60,6 @@ RISUP 가져오기는 프롬프트 관련 필드만 선택해요. API 키·연�
 
 ## 채팅 변수와 기억
 
-카드·모듈·프리셋은 Risu CBS와 Lua로 변수를 읽고 써요. 사용자 변수 편집기는 현재 채팅의 문자열 override를 revision과 원문 해시로 보호해요. 기본 변수는 원본 Risu 선언에서 읽고 빈 문자열과 미설정을 구분해요. 편집기는 변수를 선언한 사용 자료(봇·페르소나·모듈)나 프롬프트 프리셋별로 묶어 보여 주고, 어디에도 선언되지 않은 변수는 **이 채팅에만 있는 변수**로 따로 모아요. 같은 이름을 여러 곳에서 선언하면 사용 자료가 프리셋보다 먼저예요. 이야기에서 일어난 일의 요약·장기 기억은 Uimori 컨텍스트 기능이 맡으며 카드의 변수 규칙을 별도 AI 상태 체계로 복제하지 않아요.
+카드·모듈·프리셋은 Risu CBS와 Lua로 변수를 읽고 써요. 사용자 변수 편집기는 현재 채팅의 문자열 override를 revision과 원문 해시로 보호해요. 기본 변수는 원본 Risu 선언에서 읽고 빈 문자열과 미설정을 구분해요. 편집기는 변수를 선언한 사용 자료(봇·페르소나·모듈)나 프롬프트 프리셋별로 묶어 보여 주고, 어디에도 선언되지 않은 변수는 **이 채팅에만 있는 변수**로 따로 모아요. 같은 이름을 여러 곳에서 선언하면 사용 자료가 프리셋보다 먼저예요. 장기 문맥 유지는 Uimori 컨텍스트 기능(슬라이딩 원문 이력·`story.search`/`story.read`·분기 안전 서사 원장·사용자 메모)이 맡으며 카드의 변수 규칙을 별도 AI 상태 체계로 복제하지 않아요.
 
 다음 요청에만 적용할 옵션은 원문 수정 번호와 무관한 현재 설정값이에요. 원문을 수정해도 예약은 유지하고, 실제 생성 예약 트랜잭션에서 한 번 적용한 뒤 삭제해요. 옵션 정의 변경은 잘못된 값 적용을 막기 위해 확인하며, 취소·대체 기록이나 전체 프롬프트 사본을 누적 보관하지 않아요.

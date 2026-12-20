@@ -23,7 +23,7 @@ Uimori가 Risu 카드와 모듈의 Lua 트리거(`triggerlua` 효과)에 제공�
 | `onButtonClick(id, data)` | `risu-btn="data"` 요소를 눌렀을 때. |
 | `onFormSubmit(id, name, json)` | `<form risu-form="name">`을 제출했을 때. `json`은 `{data: {...}}` 형태의 문자열이에요. |
 | 이름이 있는 전역 함수 | `risu-trigger="이름"` 요소를 누르거나 `{{button::글자::이름}}` 버튼을 눌렀을 때 `이름(id)`가 불려요. |
-| `listenEdit(type, callback)` | 편집 콜백을 등록해요. `type`은 `editInput`, `editOutput`, `editRequest`, `editDisplay`이고 `callback(id, value, meta)`의 반환값이 다음 콜백과 결과로 넘어가요. `editDisplay`에서는 문자열 반환값만 넘어가고, 다른 값은 직전 문자열을 유지해요. `editRequest`의 `value`는 `{id, role, content}` 메시지 배열이며(이미지·파일 첨부 메시지는 `id`를 유지해야 미디어 파트가 보존되고, 반환 `role`은 `system`/`user`/`assistant`만 허용), 네이티브 창작 프리셋과 함께 쓸 때는 컴파일된 Semantic IR을 인메모리 메시지 배열로 안전 평탄화해 전달해요. |
+| `listenEdit(type, callback)` | 편집 콜백을 등록해요. `type`은 `editInput`, `editOutput`, `editRequest`, `editDisplay`이고 `callback(id, value, meta)`의 반환값이 다음 콜백과 결과로 넘어가요. `editDisplay`에서는 문자열 반환값만 넘어가고, 다른 값은 직전 문자열을 유지해요. `editRequest`의 `value`는 `{id, role, content}` 메시지 배열이며(이미지 첨부 메시지는 `id`를 유지해야 이미지 파트가 보존되고, 반환 `role`은 `system`/`user`/`assistant`만 허용), 네이티브 창작 프리셋과 함께 쓸 때는 컴파일된 Semantic IR을 인메모리 메시지 배열로 안전 평탄화해 전달해요. |
 
 `async(callback)`은 콜백을 감싼 함수를 그대로 돌려줘요. Uimori의 호스트 호출은 모두 결과를 바로 돌려주므로 따로 코루틴을 만들 필요가 없어요.
 

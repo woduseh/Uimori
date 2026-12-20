@@ -5,7 +5,7 @@
 ## 번역 지침 작성과 관리
 
 ### 설정 위치와 기본 편집
-- **접근 경로**: Risu 봇·페르소나·모듈은 **서재 → 자료 → 편집 → 표현과 시각 → 번역 지침**에서 설정해요. 네이티브 작품(`native-work-v1`)은 **기본 정보**의 접이식 **번역 지침** 패널에서 작품 전역 지침(`translationInstructionsMd`)과 추가 용어(`extraTranslationTerms`)를 편집하고, 인물·항목별 번역 표기와 말투 레지스터는 **인물과 세계 → 인물과 항목 → 투영(번역)**에서 관리해요.
+- **접근 경로**: 레거시 Risu 봇·페르소나·모듈은 **서재 → 자료 → 편집 → 표현과 시각 → 번역 지침**에서, 네이티브 페르소나(`native-persona-v1`)와 네이티브 모듈(`native-module-v1`)은 **서재 → 페르소나/모듈 → 편집 → 번역 지침**에서 설정해요. 네이티브 작품(`native-work-v1`)은 **기본 정보**의 접이식 **번역 지침** 패널에서 작품 전역 지침(`translationInstructionsMd`)과 추가 용어(`extraTranslationTerms`)를 편집하고, 인물·항목별 번역 표기와 말투 레지스터는 **인물과 세계 → 인물과 항목 → 투영(번역)**에서 관리해요.
 - **AI로 번역 가이드 자동 생성**: 편집기 상단의 **AI로 번역 가이드 자동 생성** 버튼을 누르면(번역 → 스크립트 → 본문 모델 우선순위) 자료 설명·첫 메시지·로어북 발췌·기존 지침을 분석해 자료 종류(봇·페르소나·모듈)에 맞는 말투 가이드와 고유명사 대역표 초안을 채워 줘요. 초안은 화면에 채워지기만 하므로 사용자가 검토한 뒤 **저장**을 눌러야 반영돼요.
 - **말투와 문체 지침** (자유 지침): 인물의 말투, 호칭, 문체, 시스템 표기 규칙 등을 자연스러운 문장으로 자유롭게 작성해요.
 - **이름과 용어 표기** (표기 목록): **원문 표기**, **사용할 표기**, 선택적인 **조건과 설명**을 행 단위로 관리해요(**표기 추가**로 행 추가).
@@ -48,11 +48,12 @@
 
 ## 저장 구조와 자료 교환 규약
 
-### 저장 위치 (Risu 카드·모듈 및 네이티브 작품)
+### 저장 위치 (Risu 카드·모듈 및 네이티브 자료)
 번역 지침은 별도의 채팅 전용 사본이 아니라 각 자료의 단일 원본에 보관돼요.
 
 - **Risu 카드(봇·페르소나·모듈)**: `content.package.nativeRisu.card.extensions.uimori.translationGuide`
 - **독립 Risu 모듈(`.risum`)**: `content.package.nativeRisu.module.extensions.uimori.translationGuide`
+- **네이티브 페르소나(`native-persona-v1`) · 네이티브 모듈(`native-module-v1`)**: `content.persona.translationGuide` · `content.module.translationGuide`
 - **네이티브 작품(`native-work-v1`)**: 작품 본문의 `/work/translationInstructionsMd`(최대 20,000자)·`/work/extraTranslationTerms`(최대 500개)와 각 서사 엔티티의 `projection.translation`(`sourceTerm`, `targetTerm`, `note`, `registerMd`)에 보관되며, 번역 실행 시 자동으로 합쳐져요(네이티브 작품 번역 시 `{{img::...}}`는 `<UIMORI_MEDIA_N/>`로 구조 보호되고, 본문+그래프 25단계 통합 되돌리기 `WorkUndoEnvelope`에 엔티티 번역 투영도 함께 포함돼요).
 
 ### JSON 구조와 입력 한도
@@ -79,5 +80,5 @@
 - **저장 경로**:
   - 레거시 Risu 카드·모듈: `resource_read {kind:"content", id}`가 반환하는 `source.translationGuidePath`에 `{instructions, terms}` 객체로 저장해요.
   - 네이티브 작품(`native-work-v1`): 작품 전역 `/work/translationInstructionsMd`·`/work/extraTranslationTerms`와 엔티티별 `/entities/<slug>/projection/translation`(또는 `entity_manage`의 `projection.translation`)을 사용하며, 하나의 `resource_patch` 트랜잭션(`dryRun: true` 지원)으로 함께 검증·저장할 수 있어요.
-  - 네이티브 페르소나(`native-persona-v1`)·네이티브 모듈(`native-module-v1`): `/translationGuide` 경로로 직접 읽고 패치해요.
+  - 네이티브 페르소나(`native-persona-v1`)·네이티브 모듈(`native-module-v1`): `/persona/translationGuide` · `/module/translationGuide` 경로로 직접 읽고 패치해요.
 - **편집 및 보존**: `resource_patch`로 해당 경로만 수정하면 다른 확장은 그대로 유지돼요(`expectedRevision`은 선택 인수이며 명시 전달 시 `409 REVISION_CONFLICT` 검사가 적용돼요). 별도의 번역 전용 에이전트나 승인 모드 없이 일반 도우미·MCP 도구로 초안 작성과 저장을 처리해요.

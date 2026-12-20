@@ -31,12 +31,14 @@ Uimori 테마는 **화면 표현만 바꾸는 독립 자료**예요. 이야기 �
 
 ## 적용 범위와 상속 순서
 
-레이아웃과 팔레트는 각각 다음 순서로 우선순위를 따져 상속해요.
+레이아웃은 다음 순서로 우선순위를 따져 상속해요.
 
 1. **현재 채팅** (가장 우선)
 2. **봇별** (현재 봇)
-3. **네이티브 작품 기본값** (`work.presentation.reader`, 조건부 `work.visuals.variants` 반영 — 봇별·채팅별 명시 선택이 없을 때 해석 시점 폴백으로 적용)
+3. **네이티브 작품 기본값** (`work.presentation.reader`, 조건부 `work.visuals.variants` 반영 — 봇별·채팅별 명시 레이아웃이 없을 때 해석 시점 폴백으로 적용)
 4. **전체 기본값** (작업실 기본)
+
+팔레트는 **현재 채팅 → 봇별 → 전체 기본값** 순서로 상속해요. 네이티브 작품의 안전 색상(`work.presentation.reader.colors`)은 채팅·봇 레이아웃이 작품 레이아웃을 덮어쓰지 않았고 최종 팔레트가 **레이아웃 원래 색상**(`theme`)으로 해석될 때 적용돼요.
 
 - **네이티브 작품 고유 본문 디자인**: 네이티브 작품이 `presentation.reader.prose`를 선언하면 리더에 `data-work-surface`, `data-work-typeface`, `data-work-frame`, `data-work-dialogue`, `data-work-divider`, `data-work-dropcap` 속성이 적용되며, **읽기 설정 → 화면 연출 → 작품 고유 디자인** 토글로 언제든 끄고 켤 수 있어요(사용자 글꼴·인용 강조·안전 모드가 항상 우선해요).
 
@@ -89,9 +91,9 @@ Uimori 테마는 **화면 표현만 바꾸는 독립 자료**예요. 이야기 �
 }
 ```
 
-CSS는 패널 안에 중첩 적용되며 **`&`는 패널 자체**, 일반 선택자는 패널 안 요소를 가리켜요. `@media`, `@supports`, 등록된 글꼴 이름과 CSS를 사용할 수 있어요.
+CSS는 패널 안에 중첩 적용되며 **`&`는 패널 자체**, 일반 선택자는 패널 안 요소를 가리켜요. `@media`, `@supports`, `@container`, `@keyframes`, 등록된 글꼴 이름과 CSS를 사용할 수 있어요.
 
-- 공통 변수: `--story-paper`(바탕), `--story-surface`(카드와 말풍선), `--story-ink`, `--story-muted`, `--story-border`, `--story-accent`(채움색), `--story-accent-ink`(채움색 위 글자), `--story-accent-text`(바탕 위 강조 글자), `--story-font`, `--story-display`(제목 글꼴), `--story-radius`, 의미색 `--story-positive`, `--story-caution`, `--story-danger`, `--story-info`. 일부만 지정하면 흐린 글자는 `--story-ink`를, 강조 글자는 `--story-accent`를 따라가요.
+- 공통 변수: `--story-paper`(바탕), `--story-surface`(카드와 말풍선), `--story-ink`, `--story-muted`, `--story-border`, `--story-accent`(채움색), `--story-accent-ink`(채움색 위 글자), `--story-accent-text`(바탕 위 강조 글자), `--story-font`, `--story-display`(제목 글꼴), `--story-radius`, 의미색 `--story-positive`, `--story-caution`, `--story-danger`, `--story-info`. `default` 기반에서는 `--story-muted`·`--story-accent-text`가 앱의 `--muted`·`--accent-text`를 상속하고 이름 있는 기반 스타일은 각자의 고정값을 정의해요. 내부 파생 변수인 `--story-hair`는 `--story-ink`에서, `--story-soft`·`--story-tone`은 `--story-accent-text`에서 계산돼요.
 - 구성 요소 선택자: 모든 구성 요소는 `story-ui-*` 클래스를 가진 일반 요소예요. `.story-ui-frame`(`data-kind`, `data-accent`, 머리글 `.story-ui-frame-head`, 본문 `.story-ui-frame-body`), `.story-ui-message`(`data-side`)와 `.story-ui-bubble`, `.story-ui-post`(`data-variant`), `.story-ui-notice`, `.story-ui-badge`, `.story-ui-stat`, `.story-ui-gauge`, `.story-ui-ring`, `.story-ui-keyvalue`, `.story-ui-timeline`, `.story-ui-card`, `.story-ui-details`, `.story-ui-button`(`data-variant`), `.story-ui-tabs`, `.story-ui-field`, `.story-ui-table`, `.story-ui-figure`, 글 종류별 `.story-ui-text-headline` 같은 클래스를 쓸 수 있어요. `.story-ui-frame`과 `.story-ui-card`에는 `data-surface`가, 틀에는 `data-ornament`와 `data-backdrop`도 붙어요. 모델이 구성 요소에 `look="이름"`을 지정하면 `look-이름` 클래스가 붙고, `<Canvas>` Shadow DOM은 `--story-*` 변수를 자동 상속해요. `button`, `input`, `textarea`, `figure`, `figcaption` 요소 선택자도 그대로 동작해요.
 - 밝은 화면과 어두운 화면: 기본 제공 스타일은 앱의 밝은·어두운 모드를 따라가요. 이름 있는 기반 스타일 위에 만든 사용자 테마는 그 스타일의 밝은 색으로 표시하므로, 어두운 테마를 만들려면 변수 값을 직접 어둡게 지정해 주세요. `neon`은 원래 어두운 스타일이라 그 위의 사용자 테마도 어두운 색으로 표시해요. `default` 기반 테마는 앱의 모드를 따라가요.
 - 이전 버전의 `--a2ui-*` 변수는 더 이상 적용되지 않아요. 같은 역할의 `--story-*` 변수로 바꿔 주세요.
@@ -99,7 +101,7 @@ CSS는 패널 안에 중첩 적용되며 **`&`는 패널 자체**, 일반 선택
 **현황 패널 CSS**(`storyUi.boardCss`, 선택)는 고정된 블록을 보여 주는 [디렉팅 보드의 현황판](STORY-UI.md#디렉팅-보드의-현황판) 본문을 꾸며요. 선택자는 블록 안과 앱의 탭·닫기 버튼에 닿지 않으며, 본문 밖으로 나가는 장식(`position: fixed` 포함)은 잘려요.
 
 - `&`는 패널 본문이에요. 변수는 `--board-paper`(바탕, 그러데이션 가능), `--board-ink`(글자), `--board-muted`(흐린 글자와 선택하지 않은 칩), `--board-line`(선택한 칩 테두리), `--board-selected`(선택한 칩 바탕), `--board-font`(칩과 빈 상태 문구의 글꼴)예요. 칩과 빈 상태 문구는 이 변수의 색을 써요.
-- 문법은 위의 이야기 UI CSS와 같아요. `@media`와 `@supports`를 쓸 수 있고, `@import`, `@font-face`, `@property`는 적용되지 않아요.
+- 문법은 위의 이야기 UI CSS와 같아요. `@media`, `@supports`, `@container`, `@keyframes`를 쓸 수 있고, `@import`, `@font-face`, `@property`는 적용되지 않아요.
 - 이 CSS를 넣으면 테마 편집기의 미리보기가 블록을 패널 본문과 칩 안에 그려서 함께 확인할 수 있어요.
 - 선택자: 칩 묶음 `.story-board-slots`, 선택한 칩 `.story-board-slots > button[aria-selected="true"]`.
 - 기기에서 동작 줄이기를 켜면 패널 본문의 애니메이션과 전환을 멈춰요. 패널은 360px까지 좁아질 수 있으니 고정 폭을 쓰지 마세요.

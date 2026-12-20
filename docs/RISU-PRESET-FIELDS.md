@@ -28,7 +28,7 @@
 | `cache` | `depth`, `role` | 앞서 만든 메시지 중 마지막 `depth`개(1~4)에 캐시 지점을 둬요. `role`이 `system`·`user`·`assistant`면 그 역할의 메시지만 세요. |
 | `persona`, `description`, `authornote` | `innerFormat`, `role2`, `defaultText` | 페르소나, 캐릭터 설명, 작가 노트를 넣어요. `innerFormat`의 `{{slot}}`을 내용으로 바꾸고 `role2` 역할로 보내요. 작가 노트가 비어 있으면 `authornote`의 `defaultText`를 써요. |
 | `lorebook`, `postEverything` | — | 로어와 마지막 지시를 system 메시지로 넣어요. |
-| `memory` | — | 건너뛰어요. Uimori는 지난 내용 요약을 자체 방식으로 보내요. |
+| `memory` | — | 건너뛰어요. Uimori는 슬라이딩 문맥·`story.read`·서사 원장과 메모를 자체 방식으로 보내요. |
 
 위 목록 밖의 알 수 없는 `type`이 남아 있으면 요청을 만들 때 `RISU_NATIVE_PRESET_BLOCK` 오류로 실패해요. 도우미의 `code_check`(`diagnose`)가 이런 블록을 찾아 줘요.
 
@@ -51,4 +51,4 @@
 - `PresensePenalty`, `formatingOrder`, `moduleIntergration`, `seperateParameters`처럼 철자가 이상한 Risu 키 이름은 원래 철자 그대로예요. Uimori는 이 필드들을 가져오지 않아요.
 - 알 수 없는 블록 필드는 그대로 보관하지만 실행에는 쓰지 않아요.
 - 가져오지 않은 모델 설정이 필요하면 원본 `.risup` 파일을 따로 보관해요.
-- 기존 작업실에 저장된 Phēmē V6.1.1 및 Hermēneía 레거시 `.risup` 프리셋(보존 블록만 수정된 사본 포함)은 서버 시작 시 네이티브 정본 프리셋으로 자동 무손실 전환되며, 제거 래퍼 블록 수정·`regex`·특수 `promptSettings`·커스텀 토글이 포함된 프리셋과 서드파티 `.risup` 프리셋은 원본 그대로 `legacy-risu` 경로에서 실행돼요([기본 제공 프롬프트](BUILTIN-PROMPTS.md)).
+- 기본 제공 Phēmē RP·소설과 Hermēneía는 네이티브 정본 프리셋(`NativeCreativeProgramV1`·`NativeTranslationProgramV1`)으로 제공되며, 이미 서재에 저장된 `.risup` 프리셋은 원본 그대로 `legacy-risu` 경로에서 실행돼요(스키마 29 이하 구형 작업실의 구형 Phēmē·Hermēneía `.risup` 프리셋을 네이티브 정본으로 자동 전환하려면 `v0.67.0`을 경유해 업그레이드하세요; [기본 제공 프롬프트](BUILTIN-PROMPTS.md)).
