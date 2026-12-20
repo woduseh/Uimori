@@ -14,7 +14,6 @@ import {
   BUILTIN_ILLUSTRATION_PRESET,
   DEFAULT_ILLUSTRATION_PRESET_ID,
   ILLUSTRATION_PRESET_MAX_FOLDERS,
-  illustrationPresetFile,
   illustrationPresetIds,
   normalizeIllustrationPreset,
   normalizeIllustrationPresetPreferences,
@@ -322,12 +321,6 @@ export function illustrationPresetRoutes(app: FastifyInstance, store: Store) {
     illustrationEndpoints.organizePresets,
     illustrationOperations.organizePresets,
     (input) => updateIllustrationPresetOrganization(store, input)
-  );
-  registerEndpoint(
-    app,
-    illustrationEndpoints.exportPreset,
-    illustrationOperations.exportPreset,
-    ({ id }) => illustrationPresetFile(readIllustrationPreset(store, id))
   );
   registerEndpoint(
     app,

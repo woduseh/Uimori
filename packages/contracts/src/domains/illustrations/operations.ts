@@ -378,15 +378,6 @@ export const illustrationOperations = {
       folder: z.strictObject({ id: z.string(), title: z.string() }).optional(),
     })
   ),
-  exportPreset: defineOperation(
-    'illustrations.exportPreset',
-    idInput,
-    z.strictObject({
-      format: z.string(),
-      version: z.literal(2),
-      preset: anyObject,
-    })
-  ),
   deletePreset: defineOperation(
     'illustrations.deletePreset',
     deleteIllustrationPresetInput,

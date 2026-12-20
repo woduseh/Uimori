@@ -4,7 +4,6 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { nativeWorkSchema } from '#contracts/operations';
 import { parseStoryUi } from '#story-ui';
 import { resolveStoryUiPresentation } from '#story-ui/scan';
 import { BUILTIN_THEMES } from '../core/builtin-themes.js';
@@ -118,15 +117,12 @@ function createLegacyRisuBot(store: Store, title = '레거시 리스 봇') {
 }
 
 describe('NativeWork.presentation validation, schema & bundle boundary', () => {
-  test('validates presentation.reader via validateNativeWork and nativeWorkSchema and omits empty containers', () => {
+  test('validates presentation.reader via validateNativeWork and omits empty containers', () => {
     const work = createEmptyNativeWork('roleplay');
     work.presentation = samplePresentation();
     const validated = validateNativeWork(work);
     expect(validated.presentation?.reader?.baseThemeId).toBe('builtin:letter');
     expect(usesNativeWorkV4Fields(validated)).toBe(true);
-
-    const zodParsed = nativeWorkSchema.safeParse(validated);
-    expect(zodParsed.success).toBe(true);
 
     // Empty sub-objects normalize cleanly to undefined (not triggering v4)
     const emptyPresWork: NativeWork = {
@@ -177,7 +173,6 @@ describe('NativeWork.presentation validation, schema & bundle boundary', () => {
     ];
     for (const candidate of badCases) {
       expect(() => validateNativeWork(candidate)).toThrow();
-      expect(nativeWorkSchema.safeParse(candidate).success).toBe(false);
     }
   });
 

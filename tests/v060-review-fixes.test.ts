@@ -6,7 +6,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import sharp from 'sharp';
 import { afterEach, describe, expect, test } from 'vitest';
-import { nativeWorkSchema } from '#contracts/operations';
 import { parseStoryUi } from '#story-ui';
 import {
   collectInlineBotAssets,
@@ -538,7 +537,6 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
     expect(() => validateNativeWork(withSecretInGuide)).toThrow(
       'NATIVE_WORK_VISUAL_GUIDE_RESTRICTED_ASSET'
     );
-    expect(nativeWorkSchema.safeParse(withSecretInGuide).success).toBe(false);
 
     const withHiddenInGuide = {
       ...baseWork,
@@ -547,14 +545,12 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
     expect(() => validateNativeWork(withHiddenInGuide)).toThrow(
       'NATIVE_WORK_VISUAL_GUIDE_RESTRICTED_ASSET'
     );
-    expect(nativeWorkSchema.safeParse(withHiddenInGuide).success).toBe(false);
 
     const withPublicInGuide = {
       ...baseWork,
       visuals: { ...baseWork.visuals, guideMd: `공개 참조: ${allowedUrl}` },
     };
     expect(() => validateNativeWork(withPublicInGuide)).not.toThrow();
-    expect(nativeWorkSchema.safeParse(withPublicInGuide).success).toBe(true);
 
     // Defensive Zone 2 static scrubbing even on pre-existing DB works
     const renderedGuide = renderNativeWorkVisualGuide({
@@ -656,7 +652,6 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
       ],
     };
     expect(() => validateNativeWork(validWork)).not.toThrow();
-    expect(nativeWorkSchema.safeParse(validWork).success).toBe(true);
     expect(resolveOpeningCoverImage(validWork, validWork.openings[0]!)?.url).toContain(mainHash);
     expect(resolveOpeningCoverImage(validWork, validWork.openings[1]!)?.url).toContain(profileHash);
     expect(resolveOpeningCoverImage(validWork, validWork.openings[2]!)?.url).toContain(publicHash);
@@ -678,7 +673,6 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
     expect(() => validateNativeWork(secretCoverWork)).toThrow(
       'NATIVE_WORK_OPENING_COVER_RESTRICTED'
     );
-    expect(nativeWorkSchema.safeParse(secretCoverWork).success).toBe(false);
 
     const hiddenCoverWork = {
       ...baseWork,
@@ -694,7 +688,6 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
     expect(() => validateNativeWork(hiddenCoverWork)).toThrow(
       'NATIVE_WORK_OPENING_COVER_RESTRICTED'
     );
-    expect(nativeWorkSchema.safeParse(hiddenCoverWork).success).toBe(false);
 
     // Legacy stored work runtime protection: skips restricted coverImageId, falls back safely to main portrait (or null without portrait)
     const resolvedSecretCover = resolveOpeningCoverImage(

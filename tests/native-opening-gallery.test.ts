@@ -3,7 +3,6 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { nativeWorkSchema } from '#contracts/operations';
 import { isNativeWorkContent, NATIVE_WORK_FORMAT } from '../core/content-model.js';
 import {
   NATIVE_TRANSFER_VERSION_V2,
@@ -164,7 +163,7 @@ function stageUpload(store: Store, bytes: Buffer): string {
 }
 
 describe('NativeOpeningCard and defaultOpeningId validation', () => {
-  test('validates rich card metadata and defaultOpeningId with both validateNativeWork and Zod nativeWorkSchema', () => {
+  test('validates rich card metadata and defaultOpeningId with validateNativeWork', () => {
     const work = sampleWorkWithGallery();
     const validated = validateNativeWork(work);
     expect(validated.defaultOpeningId).toBe('ep01_ko');
@@ -178,11 +177,9 @@ describe('NativeOpeningCard and defaultOpeningId validation', () => {
       recommended: true,
     });
     expect(usesNativeWorkV4Fields(validated)).toBe(true);
-    expect(nativeWorkSchema.safeParse(validated).success).toBe(true);
 
     const blankDefault = { ...work, defaultOpeningId: null };
     expect(validateNativeWork(blankDefault).defaultOpeningId).toBeNull();
-    expect(nativeWorkSchema.safeParse(blankDefault).success).toBe(true);
     expect(resolveDefaultNativeOpeningId(blankDefault)).toBeNull();
 
     // Empty card object is normalized away cleanly so v2/v3 compatibility is preserved
@@ -279,7 +276,6 @@ describe('NativeOpeningCard and defaultOpeningId validation', () => {
 
     for (const bad of invalidCases) {
       expect(() => validateNativeWork(bad)).toThrow();
-      expect(nativeWorkSchema.safeParse(bad).success).toBe(false);
     }
   });
 
@@ -739,15 +735,13 @@ describe('NativeOpening.hidden launcher filtering, fallback, and v7 archive supp
     expect(validated.openings[1]!.hidden).toBe(true);
     expect(validated.openings[2]!.hidden).toBe(true);
     expect(usesNativeWorkV7Fields(validated)).toBe(true);
-    expect(nativeWorkSchema.safeParse(validated).success).toBe(true);
 
-    // Non-boolean hidden is rejected by both validateNativeWork and Zod schema
+    // Non-boolean hidden is rejected by validateNativeWork
     const badHidden = {
       ...work,
       openings: [{ ...work.openings[0]!, hidden: 'yes' }],
     };
     expect(() => validateNativeWork(badHidden)).toThrow('NATIVE_WORK_OPENING_HIDDEN');
-    expect(nativeWorkSchema.safeParse(badHidden).success).toBe(false);
 
     // Without hidden: true (only hidden: false normalized away), work stays below v7
     const nonHidden = createEmptyNativeWork('roleplay');

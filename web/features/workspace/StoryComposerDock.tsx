@@ -100,9 +100,6 @@ export function StoryComposerDock() {
       : null;
   const flashbackLabel = useMemo(() => {
     if (!activeTimeAnchor) return null;
-    if (activeTimeAnchor.sourceId === null) {
-      return '회상 시점 적용 중: 이야기 시작 전 초기 설정 기준';
-    }
     const nav = s.detail?.reader.navigation ?? [];
     const idx = nav.findIndex((item) => item.id === activeTimeAnchor.sourceId);
     return idx >= 0

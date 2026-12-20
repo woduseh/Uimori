@@ -206,7 +206,7 @@ export function createRunExecutor({
               {
                 kind: 'run',
                 id,
-                origin: event.name === 'agents.read' ? 'advisor' : 'writer',
+                origin: 'writer',
               },
               event
             ),

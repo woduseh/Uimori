@@ -88,11 +88,6 @@ export const illustrationEndpoints = {
     method: 'POST',
     path: '/illustration-presets/organization',
   }),
-  exportPreset: defineEndpoint<typeof operations.exportPreset>()({
-    operation: 'illustrations.exportPreset',
-    method: 'GET',
-    path: '/illustration-presets/:id/export',
-  }),
   deletePreset: defineEndpoint<typeof operations.deletePreset>()({
     operation: 'illustrations.deletePreset',
     method: 'DELETE',

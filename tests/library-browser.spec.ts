@@ -903,13 +903,6 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
     if (req.method() === 'GET' && url.pathname === '/api/acp/sessions') {
       return route.fulfill({ json: [{ ...session(), running: false, pendingPermissions: 0 }] });
     }
-    if (req.method() === 'GET' && url.pathname === `/api/acp/sessions/${fakeSessionId}/stream`) {
-      return route.fulfill({
-        status: 200,
-        contentType: 'text/event-stream',
-        body: `event: acp\ndata: ${JSON.stringify({ type: 'snapshot', detail: sessionDetail() })}\n\n`,
-      });
-    }
     if (req.method() === 'GET' && url.pathname === `/api/acp/sessions/${fakeSessionId}`) {
       return route.fulfill({ json: sessionDetail() });
     }

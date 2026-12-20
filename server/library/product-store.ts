@@ -1815,9 +1815,6 @@ export class ProductStore {
     const executionDiagnostic = {
       finishedAt,
       elapsedMs: Number.isFinite(elapsedMs) && elapsedMs >= 0 ? elapsedMs : null,
-      ...(request?.judgment?.kind === 'codex-content-preflight'
-        ? { purpose: 'codex-content-preflight' }
-        : {}),
       ...(faults?.length ? { faults } : {}),
       ...Object.fromEntries(
         (

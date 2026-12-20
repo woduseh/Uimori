@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import sharp from 'sharp';
 import { afterEach, describe, expect, test } from 'vitest';
-import { nativeWorkSchema } from '#contracts/operations';
 import { createStoryUiMarkerStreamFilter, prepareStoryUiTranslation } from '#story-ui';
 import {
   collectInlineBotAssets,
@@ -280,11 +279,10 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
     };
 
     const validated = validateNativeWork(work);
-    const zodParsed = nativeWorkSchema.parse(work);
     expect(validated.visuals?.defaultDensity).toBe('vn');
     expect(validated.openings[0]?.visualPresetId).toBe('opening_club');
     expect(validated.presentation?.reader?.prose?.divider).toBe('camellia');
-    expect(zodParsed.visuals?.presets?.opening_club?.backdropImageId).toBe('bg_club_day');
+    expect(validated.visuals?.presets?.opening_club?.backdropImageId).toBe('bg_club_day');
     expect(usesNativeWorkV5Fields(validated)).toBe(true);
     expect(usesNativeWorkV5Fields(createEmptyNativeWork('roleplay'))).toBe(false);
 
@@ -305,9 +303,6 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
     expect(() =>
       validateNativeWork({ ...base, visuals: { guideMd: 'a'.repeat(12_001) } })
     ).toThrow();
-    expect(
-      nativeWorkSchema.safeParse({ ...base, visuals: { guideMd: 'a'.repeat(12_001) } }).success
-    ).toBe(false);
 
     // variants > 32
     const tooManyVariants = Array.from({ length: 33 }, (_, i) => ({
@@ -315,9 +310,6 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
       defaultDensity: 'subtle' as const,
     }));
     expect(() => validateNativeWork({ ...base, visuals: { variants: tooManyVariants } })).toThrow();
-    expect(
-      nativeWorkSchema.safeParse({ ...base, visuals: { variants: tooManyVariants } }).success
-    ).toBe(false);
 
     // unknown asset imageId
     expect(() =>
@@ -327,13 +319,6 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
         visuals: { assets: { missing_img: { role: 'cutout' } } },
       })
     ).toThrow();
-    expect(
-      nativeWorkSchema.safeParse({
-        ...base,
-        images: [img],
-        visuals: { assets: { missing_img: { role: 'cutout' } } },
-      }).success
-    ).toBe(false);
 
     // focusIndex out of bounds
     expect(() =>
@@ -347,17 +332,6 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
         },
       })
     ).toThrow();
-    expect(
-      nativeWorkSchema.safeParse({
-        ...base,
-        images: [img],
-        visuals: {
-          presets: {
-            p1: { mode: 'stage', actors: [{ imageId: 'img-1' }], focusIndex: 2 },
-          },
-        },
-      }).success
-    ).toBe(false);
 
     // unknown opening visualPresetId
     expect(() =>
@@ -366,12 +340,6 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
         openings: [{ id: 'o1', title: 'Start', textMd: 'Hi', visualPresetId: 'no_such_preset' }],
       })
     ).toThrow();
-    expect(
-      nativeWorkSchema.safeParse({
-        ...base,
-        openings: [{ id: 'o1', title: 'Start', textMd: 'Hi', visualPresetId: 'no_such_preset' }],
-      }).success
-    ).toBe(false);
 
     // arbitrary unknown keys like appCss are rejected
     expect(() =>

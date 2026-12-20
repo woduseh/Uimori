@@ -27,18 +27,14 @@ export function modelInUse(store: Store, modelId: string): string | null {
     settings.comfyui.promptModel,
     settings.novelai.promptModel,
   ].some((ref) => ref?.id === modelId);
-  const roles = impact.globalRoles.map((role) =>
-    role.startsWith('advisor:')
-      ? `the ${role.slice('advisor:'.length)} advisor of the default writing prompt`
-      : (globalRoleSettings[role] ?? role)
-  );
+  const roles = impact.globalRoles.map((role) => globalRoleSettings[role] ?? role);
   const parts = [
     ...(roles.length
       ? [`it is chosen for ${roles.join(', ')}; change that with settings_manage action=update`]
       : []),
     ...(!roles.length && impact.profileCount
       ? [
-          `chats use it as their pinned model or advisor: ${impact.profiles
+          `chats use it as their pinned model: ${impact.profiles
             .slice(0, 5)
             .map((profile) => `${profile.title} (${profile.chatId})`)
             .join(', ')}${impact.profileCount > 5 ? ` and ${impact.profileCount - 5} more` : ''}`,
