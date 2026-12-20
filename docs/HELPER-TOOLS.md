@@ -20,7 +20,7 @@
 - **옵션 프리셋**: 창작·번역 프롬프트의 옵션 프리셋을 보고(`settings_manage` `combinations_list`), 지금 값이나 정한 값을 새 프리셋으로 저장하고(`combination_save`), 이름과 값을 고치고(`combination_update`), 프롬프트 설정의 기본값으로 적용하고(`combination_apply`), 지워요(`combination_delete`, 확인 카드). 한 채팅에만 적용할 때는 입력창 메뉴처럼 그 값을 채팅 고정값으로 저장해요(`options_fix`).
 - **Risu 및 네이티브 작품 코드 확인**: 봇·페르소나·모듈·프롬프트 프리셋의 CBS, Lua 트리거, 구조화 트리거, 정규식, 로어 키를 실행하지 않고 검사해요(`code_check` `diagnose`). 네이티브 작품에서는 QuickJS-NG 스크립트(Erasable TypeScript 제거·구문·표준 훅 export·`views`와 `renderView` 정합성)를 진단하고(`diagnose`), 오프닝(`openingId`/`greeting`)이나 커스텀 뷰(`viewTag`)의 실제 렌더링 결과를 미리 볼 수 있어요(`preview`). 문법 오류, 없는 이미지 이름, 컴파일되지 않는 정규식, Uimori가 지원하지 않거나 무시하는 로어 지시문·Lua 함수·트리거 효과·프리셋 블록을 필드 경로와 줄·칸 위치로 알려 주고, 첫 메시지를 저장 전 수정안이나 다른 토글 값으로 렌더링해 볼 수 있어요(`preview`). 이 확인은 아무것도 저장하지 않고 모델도 부르지 않아요. 도우미는 [Risu Lua 트리거 API](RISU-LUA-API.md), [실행 순서](RISU-RUNTIME-INTEROP.md), [프리셋 필드](RISU-PRESET-FIELDS.md), [네이티브 작품 스크립트 엔진](NATIVE-WORK-SCRIPTS.md)과 CBS 함수 목록(`CBS-REFERENCE`)을 읽고 Uimori가 지원하는 범위 안에서 코드를 고쳐요.
 - **앱 사용 설명서와 스킬 읽기**: 도우미는 Uimori의 사용 설명서(`docs/*.md`와 합성 가이드 `STORY-UI-REFERENCE`·`CBS-REFERENCE`)를 찾아 읽을 수 있어요(`guide_read`, 전체 검색·문서 읽기뿐 아니라 `name`과 `query`를 함께 넘겨 특정 문서 안의 섹션만 검색 가능). 또한 MCP 서버는 `docs/skills/`의 5개 도메인 스킬(`uimori-character-cards`, `uimori-lorebooks`, `uimori-native-works`, `uimori-prompt-presets`, `uimori-risu-scripting`)을 `skill://<name>/SKILL.md` 리소스로 함께 제공해요. 기능이 있는지, 어디에 있는지, 앱이 스스로 하는 동작이 무엇인지 물으면 설명서를 확인하고 답해요.
-- **이야기 UI 블록**: 장면의 화면 블록을 쓰거나 고칠 때는 본문 모델이 받는 이야기 UI 참고문을 먼저 읽어요. `<story-ui>` 블록은 관대하게 파싱되어 저장되며, `{{img::이름}}`이 들어 있는 블록은 장면 이미지 해시로 고정돼요. 답변 안에서는 장면용 화면을 미리 보여 주거나, 대시보드·차트처럼 Markdown으로 그리기 어려운 것을 보여 줄 때만 `<story-ui>` 블록을 써요. 답변의 화면은 읽기 전용이라 버튼 선택을 보내지 않고, 카드 그림(`{{img::이름}}`)은 나오지 않아요. 답변을 복사하면 원문 편집에 붙여 넣을 수 있는 `<story-ui>` 원형이 복사돼요.
+- **이야기 UI 블록**: `<story-ui>` 블록은 관대하게 파싱되어 저장되며, `{{img::이름}}`이 들어 있는 블록은 장면 이미지 해시로 고정돼요(`guide_read` `name: "STORY-UI-REFERENCE"`로 본문 모델용 참고문을 읽을 수 있어요). 도우미 답변 안에서도 `<story-ui>` 블록을 렌더링할 수 있으며, 답변 속 화면은 읽기 전용이라 버튼 선택을 보내지 않고 카드 그림(`{{img::이름}}`)은 나오지 않아요. 답변을 복사하면 원문 편집에 붙여 넣을 수 있는 `<story-ui>` 원형이 복사돼요.
 - **실시간 웹 검색과 모델 단가 갱신**: 실행기의 웹 검색 기능으로 최신 정보를 찾고 출처 링크를 제공해요. 모델과 판단 프로바이더의 토큰 단가도 조회(`model_pricing_read`, 미가격·부분합 요약 `unpricedSummary` 포함)하고 갱신해요(`settings_manage` `model_pricing_update`). 단가는 사용자가 알려 주거나 도우미가 직접 읽은 공식 출처에서만 가져오고, 바뀐 단가는 앞으로의 호출에만 적용돼요. 가격이 없을 때 실행돼 비용이 미확인으로 남은 지난 호출에는 요청하면 지금 가격을 적용해 추정 비용을 채울 수 있어요(`model_pricing_backfill`, 또는 `model_pricing_update`에 `backfill: true`; `from`·`to` 날짜 범위, `executionMode`, 미리보기 `dryRun: true`, 빠진 단가 목록 `missingRateFields`, 부분합 재추정 `includePartial: true`, 오입력 단가 정정용 완전 추정 재계산 `reestimate: true` 지원). 판단 호출도 같은 판단 프로바이더·모델의 단가로 채우며(`executionMode`·`reestimate` 제외), 프로바이더가 비용을 보고한 호출은 항상 그대로 두고 이미 완전 추정된 호출도 `reestimate: true`를 명시하지 않으면 바꾸지 않아요.
 - **Vertex 위치 관리**: Google Vertex 연결의 현재 위치를 확인하고(`settings_manage` `vertex_read`), 모델 하나를 여러 위치에 짧게 시험해 응답 시간을 비교하고(`vertex_compare`), 사용자가 요청하면 연결의 위치를 바꿔요(`vertex_update`).
 - **콘텐츠 이미지와 삽화 도구**: 서재에 저장된 콘텐츠 이미지와 CHARX 에셋, 삽화 프리셋 대표 썸네일을 조회하고(`resource_read` `kind: "image"` `action: "list"|"read"`, 프리셋 썸네일은 `presetId`), 외형 프로필(`illustration_manage` `profiles_read`/`profiles_save`)과 삽화 컷 생성·재렌더링·배치(`cuts_list`/`cut_read`/`cuts_place`/`cut_redraw`/`cut_revise`/`cut_delete`, `generate`)를 제어해요. 전역, 봇, 채팅별로 쓸 삽화 프리셋을 고르고(`settings_manage` `illustration_preset_select`), 프리셋의 대표 스타일 썸네일을 콘텐츠 이미지/초상화·장면 삽화 컷·레퍼런스·기존 해시·`base64` 업로드로 지정하거나 해제할 수 있어요(`settings_manage` `illustration_preset_preview`).
@@ -32,7 +32,7 @@
 ## 안전장치와 확인
 
 - **확인이 필요한 작업**: 되돌릴 수 없는 삭제(서재 자료, 작품·테마 에셋 삭제 `resource_save(asset_delete)`, 장면 삭제 `story_edit(delete)`, 채팅, 옵션 프리셋, 서사 그래프 `entity_manage` 5종 삭제, 원장 삭제 `ledger_write(ledgerOp: "delete")`, 삽화 컷, 글꼴, 팔레트, 모델)는 ACP `session/request_permission` 실시간 승인 카드로 물어보고 **허용**했을 때만 실행해요. 여러 자료를 한꺼번에 고치는 비파괴 쓰기 작업은 확인 없이 바로 실행해요. **설정 → 에이전트와 구독**의 **유료 생성 전에 확인**을 켜면 다음 장면 요청, 번역 요청, 삽화 생성·다시 그리기·수정, Vertex 위치 비교, 작업 다시 시도(총 7종) 같은 유료 호출도 실시간 승인 카드로 묻고, 끄면 바로 실행해요. **거절**하면 해당 도구 호출이 즉시 취소되고 거절 카드가 남아요.
-- **명시적 수정 요청 시에만 저장**: 사용자가 검토나 추천, 제안을 요청한 경우에는 저장하지 않고 검토 내용만 안내해요. 실제 수정을 명시적으로 요청했을 때만 저장 도구를 실행해요.
+- **검토와 저장 구분**: 검토·추천·초안 제안 요청에는 대화로 안내하고, 편집·저장 요청에 맞춰 저장 도구를 실행해요.
 - **선택적 수정 번호(Revision) 및 해시 기반 충돌 방지**: 로컬 비과금 편집 도구(`resource_patch`, `resource_save`, `entity_manage`, `story_edit`, `chat_manage`, `context_notes`의 `notes_write`·`variables_update`·`work_controls_update` 포함, `settings_manage`, `illustration_manage`, `image_studio`) 전반에서 `expectedRevision`·`expectedSourceHash`·`expectedTextHash`(및 `entity_manage`의 `expectedUpdatedAt`+`baseFields`, `frame_update`의 `expectedHeadRevision`/`expectedFrameRevision`)는 기본적으로 선택 인수예요. 생략하면 SQLite 트랜잭션 안에서 최신 상태를 기준으로 바로 적용하고, 명시적으로 전달하면 다른 화면이나 외부 변경과 충돌할 때 `409 REVISION_CONFLICT`로 덮어쓰기를 차단해요. 단, 삽화 컷 삭제(`illustration_manage` `cut_delete`)는 `expectedLatestJobId`·`expectedSourceHash`·`expectedPresentationRevision`을 필수로 검사해요.
 - **미저장 편집기 초안 보호**: 기기 편집기에 아직 저장되지 않은 초안이 열려 있는 자료도 도우미가 고칠 수 있어요. 도우미가 고치는 것은 저장본이고 초안은 편집기에 그대로 남아요. 편집기는 저장본이 바뀌었다고 알리고, 그 상태로 저장하면 덮어쓰지 않고 바뀐 저장본을 먼저 보여 줘요. 초안을 먼저 저장한 뒤 도우미가 이전 `expectedRevision`을 명시해 저장하면 충돌(`409 REVISION_CONFLICT`)로 거절돼 새 저장본을 다시 읽어요. [저장하지 않은 입력이 있을 때](EDITING.md#편집기에서-도우미에게-묻기)
 - **편집 중인 위치**: 편집기에서 도우미를 부르면 지금 보는 영역·항목·칸(`section`/`item`/`field` 및 `editorPath`) 메타데이터가 요청 문맥에 함께 전달돼 도우미가 위치를 찾는 단계를 건너뛰고, 선택한 글과 CBS 오류는 화면의 추천 질문 칩 생성에 활용돼요. 이 위치는 참고 정보일 뿐 도우미가 고칠 수 있는 범위를 넓히거나 좁히지 않아요. [편집기에서 도우미에게 묻기](EDITING.md#편집기에서-도우미에게-묻기)
@@ -144,7 +144,7 @@ Outside these operations:
 
 Behavior the descriptions leave out:
 
-- A query that names `sqlite_master`, `sqlite_schema` or a `PRAGMA` is answered with the view schema instead of an authorization error. Production tasks spent whole rounds trying those before finding the schema call, and the answer exposes nothing beyond what a call without `sql` returns; the tables behind the views stay unreadable.
+- A query that names `sqlite_master`, `sqlite_schema` or a `PRAGMA` returns the view schema instead of an authorization error; the underlying tables stay unreadable.
 - `agent_messages.request` is the edited request text (`scene_context.request_text`), the scene's run request (`runs.request`), or the standalone scene request (`sources.request_text`), and is NULL when the request is disabled for that scene. It does not reproduce what native scripts later projected from that request.
 - `agent_usage` exposes per-attempt usage and cost metadata including `started_at`, `usage_kind`, `connection_id`, `execution_mode`, `service_tier`, `cache_read_tokens`, `cache_write_tokens`, `estimate_status`, `estimated_usd`, `estimated_subtotal_usd`, `effective_usd`, and `estimate_notes`.
 - A row set also stops at about 400,000 serialized characters (`MAX_RESULT_CHARS`, up to 200,000 per cell, default 16,000), so `truncated` can be true below the 500-row limit. Child-process execution enforces a 4,000 ms timeout and 256 MiB heap limit.
@@ -175,7 +175,7 @@ Outside these operations:
 
 What the recorded states mean:
 
-- Story/background run call limits (`chat.maxCalls`, inspected via `task_control`) are observable host boundaries on model requests and tool callbacks. They are not a money cap, do not apply to in-app helper turns (Codex helper turns use a 60-minute turn timeout), and do not measure native Codex internal sampling.
+- Story/background run call limits (`chat.maxCalls`, inspected via `task_control`) are observable host boundaries on model requests and tool callbacks. They are not a money cap and do not apply to in-app helper turns.
 - Activity records explain execution, not model reasoning or the quality of an answer.
 
 ### Authored notes
@@ -197,8 +197,7 @@ Behavior the descriptions leave out:
 ### App guides
 
 - `CBS-REFERENCE` is built from the CBS function list of the running evaluator when the guides are first read after the app starts, so it matches the version that evaluates the code.
-- The guides are Korean prose with English identifiers, and the helper may think in either language. Search (`guide_read` with `query`, optionally scoped to a single document with `name`) therefore matches by section, not by line, falls back to the sections that hold only some of the words, and attaches guidance that an empty or partial result is no evidence that a feature is absent. There is no translation or synonym table: the description tells the model to query with the Korean wording of the user or the interface, and the guide list carries the Korean titles to choose from.
-- The helper contract tells the model to check the guides before it says the app lacks a feature. It exists because a production helper answered that thought summaries were not a feature: its tools and settings showed none, and the display is interface behavior that no tool controls.
+- The guides are Korean prose with English identifiers. Search (`guide_read` with `query`, optionally scoped to a single document with `name`) matches by section, falls back to partial-term matches, and notes when an empty or partial result may simply need Korean wording or browsing the guide list.
 
 ### Web search and model pricing
 

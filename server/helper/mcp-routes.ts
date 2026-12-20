@@ -39,7 +39,7 @@ const CACHEABLE = new Set([
 ]);
 const SERVER_INFO = { name: 'uimori', title: 'Uimori', version: APP_VERSION };
 const CAPABILITIES = { tools: {}, resources: {}, extensions: { [SKILLS]: {} } };
-const INSTRUCTIONS = `Manage Uimori's saved workspace, library resources, chats, scenes, illustrations, guides, and settings. Saves enforce CAS revisions. Deleting saved items requires "${MCP_DELETE_SETTING}" and paid model/illustration generation requires "${MCP_PAID_SETTING}" in app settings.`;
+const INSTRUCTIONS = `Manage Uimori's workspace, library resources, chats, scenes, illustrations, guides, and settings. Revision checks (expectedRevision) are optional, and undo/checkpoint rollback is built in. Deleting saved items requires "${MCP_DELETE_SETTING}" and paid generation requires "${MCP_PAID_SETTING}" in app settings.`;
 
 type Id = string | number | null;
 type Params = Record<string, unknown>;
