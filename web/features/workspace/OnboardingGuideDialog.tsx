@@ -100,7 +100,7 @@ export function OnboardingGuideDialog({
                 <small>{'character_book, @@activate'}</small>
               </dt>
               <dd>
-                {'상시 로어(alwaysActive / @@activate)는 매 턴 고정 투입(기본 64,000토큰)되고, '}
+                {'상시 로어(alwaysActive / @@activate)는 매 턴 고정 투입(기본 100,000토큰)되고, '}
                 <strong>
                   {
                     '선택형 로어는 단순 키워드 매칭 대신 판단 모델(기본 JEV) 의미 선별 + 본문 모델의 knowledge.read 조회'
@@ -119,7 +119,7 @@ export function OnboardingGuideDialog({
               <dd>
                 <strong>{'설정 → 역할별 모델'}</strong>
                 {
-                  '에서 본문, 번역, 컨텍스트 요약, 스크립트(axLLM), 도우미, 제목 모델을 각각 지정해요. Lua axLLM의 otherAx, memory, translate, submodel, emotion 모드와 streaming=false 호출을 모두 지원해요.'
+                  '에서 본문, 번역, 도구 결과 정리, 스크립트(axLLM), 선택 문장 수정, 제목 모델을 각각 지정해요. Lua axLLM의 otherAx, memory, translate, submodel, emotion 모드와 streaming=false 호출을 모두 지원해요.'
                 }
               </dd>
             </div>
@@ -156,11 +156,11 @@ export function OnboardingGuideDialog({
             <article className="onboarding-workflow-item">
               <strong>
                 <Compass size={16} aria-hidden="true" />
-                {'번역 가이드 & 원작 참고 캐시'}
+                {'번역 가이드'}
               </strong>
               <p>
                 {
-                  '외국어 카드를 한국어로 읽을 때 봇별 번역 가이드를 원클릭 생성해 말투와 호칭을 고정할 수 있고, 원작 인물은 원작 참고 캐해 카드에 캐시해 일반 장면 추가 호출 없이 일관성을 유지해요.'
+                  '외국어 카드를 한국어로 읽을 때 봇, 페르소나, 모듈별 번역 지침을 자동 병합하거나 초안을 생성해 말투와 호칭을 일관되게 유지할 수 있어요.'
                 }
               </p>
             </article>

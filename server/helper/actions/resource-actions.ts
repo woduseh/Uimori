@@ -560,7 +560,12 @@ const codeCheckSchema = z.strictObject({
   action: z.enum(CODE_CHECK_ACTIONS),
   kind: z.enum(['content', 'prompt-preset']).optional(),
   id: z.string().optional(),
-  text: z.string().optional().describe('Draft greeting text for Risu preview.'),
+  text: z
+    .string()
+    .optional()
+    .describe(
+      'Draft greeting text for Risu preview, or sample scene text for Native Work viewTag preview.'
+    ),
   sections: z.array(z.enum(CODE_DIAGNOSIS_SECTIONS)).min(1).optional(),
   severity: z.enum(['error', 'warning', 'info']).optional(),
   variables: strMap.optional(),

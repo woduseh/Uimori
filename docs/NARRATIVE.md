@@ -32,7 +32,7 @@
 엔티티의 투영 설정(`entity.projection`)을 한 번 적어 두면 세 가지 하위 기능에 자동으로 반영돼요.
 
 - **번역 투영**: 인물의 원문/번역 표기, 참고 설명, 말투 레지스터가 작품 전역 번역 지침(`translationInstructionsMd`, `extraTranslationTerms`)과 자동 병합돼요([번역 지침](TRANSLATION-GUIDES.md)).
-- **삽화 투영**: 고정 외형, 성별, 기본 참고 이미지와 최대 50벌의 의상(`outfits[]`, 의상별 `referenceImageId`·`referenceCrop` 포함)이 삽화 기본 인물 프로필과 참조 이미지로 자동 투영돼요([장면 삽화 생성](ILLUSTRATIONS.md)).
+- **삽화 투영**: 고정 외형, 성별, 기본 참고 이미지와 최대 50벌의 의상(`outfits[]`, 이름 ≤200자, 설명 ≤8,000자, 의상별 `referenceImageId`·`referenceCrop` 포함)이 삽화 기본 인물 프로필과 참조 이미지로 자동 투영돼요([장면 삽화 생성](ILLUSTRATIONS.md)).
 - **이야기 UI·비주얼 에셋 별칭 투영**: 엔티티당 최대 250개의 `assetAliases`, `visuals.assets[imageId].aliases`(최대 32개), 작품 기본 별칭(`image.id`·`work/<imageId>`·모호하지 않은 `image.title`)이 통합 카탈로그에 등록돼요. 채팅의 **봇 에셋 사용**(`botAssets`)이 켜져 있으면 Risu CBS 실행 없이 7단계 Zero-Miss 해석기가 `{{img::<alias>}}`와 `{{img::<slug>/<alias>}}`를 시작문·본문·번역·미리보기에서 실제 이미지로 렌더링해요([이야기 UI](STORY-UI.md)). `profile` 전용·`hidden`·미허용 `visibility` 에셋은 별칭·검색·폴백 이전에 선제 차단되며, 네이티브 작품 본문에서 해석에 실패한 `{{img::...}}` 태그는 원문을 노출하지 않고 자동 생략돼요.
 
 ## 비밀 격리와 단일 가시성 관문

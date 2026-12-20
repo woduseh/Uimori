@@ -395,7 +395,7 @@ export function NativeWorkScriptsSubpanel({
             <h4 className="studio-field-label">{'보조 LLM 호출(ctx.askAux) 정책'}</h4>
             <p className="entity-helper-text">
               {
-                'onAction과 onTurnCommitted 훅에서 보조 모델(역할별 모델의 script 또는 컨텍스트 요약 모델)을 호출해 상태나 요약 수치를 갱신할 수 있어요. 메인 집필 모델은 호출하지 않으며, 모든 호출은 사용량 기록에 투명하게 남아요.'
+                'onAction과 onTurnCommitted 훅에서 보조 모델(역할별 모델의 script 또는 도구 결과 정리 모델)을 호출해 상태나 요약 수치를 갱신할 수 있어요. 메인 집필 모델은 호출하지 않으며, 모든 호출은 사용량 기록에 투명하게 남아요.'
               }
             </p>
             <label className="ui-meta-row">

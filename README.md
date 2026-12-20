@@ -11,7 +11,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 > **Current version `v0.69.0` · DB schema 31**
 >
-> **Documentation & packaged skills sync** patch release: audits all 57 active docs against the `v0.68.0` (DB schema 31) codebase and updates 41 product guides, packaged MCP skills, READMEs, and third-party notices to match live behavior, UI labels, and tool contracts (no DB schema changes). See the [v0.68.1 release notes](docs/releases/v0.68.1.md) and [update guide](docs/UPDATES.md).
+> **Linked modules across all content formats (`work.modules` · `LinkedModulesEditor`) & `.uimori` v9**: adds direct linked-module management inside **기본 정보** for Native Work (`native-work-v1`), Native Persona/Module, and legacy Risu bot/persona/module editors, with transitive resolution, merged translation guides, and `/work/modules` · `/package/modules` helper paths (no DB schema changes). See the [v0.69.0 release notes](docs/releases/v0.69.0.md) and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.

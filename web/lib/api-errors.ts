@@ -57,7 +57,7 @@ export const appErrorMessages = {
   POSTPROCESS_EMPTY_OUTPUT:
     '카드 출력 처리 또는 이야기 UI 정리 뒤 본문이 비어 있어 반영하지 못했어요.',
   PROMPT_PRESET_ROLE_IN_USE:
-    '기본 프롬프트로 사용 중이에요. 현재 프롬프트 설정에서 다른 프리셋을 선택한 뒤 역할을 바꿔 주세요.',
+    '기본 프롬프트로 사용 중이에요. 기본 프롬프트 설정에서 다른 프리셋을 선택한 뒤 역할을 바꿔 주세요.',
   PROMPT_COMBINATION_MISMATCH: '이 프롬프트의 옵션 조합이 아니거나 옵션 정의가 변경됐어요.',
   PINNED_PROMPT_UNAVAILABLE:
     '이 채팅에 고정한 창작 프롬프트를 사용할 수 없어요. 채팅 설정에서 사용 가능한 프롬프트를 다시 선택하거나 고정을 해제해 주세요.',
@@ -102,7 +102,7 @@ export const appErrorMessages = {
   REQUEST_IMAGE_MISSING:
     '저장된 첨부 이미지를 찾을 수 없어요. 채팅 백업과 이미지 파일을 확인해 주세요.',
   LIBRARY_PROMPT_IN_USE:
-    '현재 프롬프트로 사용 중이에요. 현재 프롬프트 설정에서 다른 프리셋을 선택한 뒤 삭제해 주세요.',
+    '기본 프롬프트로 사용 중이에요. 기본 프롬프트 설정에서 다른 프리셋을 선택한 뒤 삭제해 주세요.',
   LIBRARY_ITEM_DELETED: '다른 곳에서 삭제된 항목이에요. 목록을 새로 고친 뒤 다시 골라 주세요.',
   SEARCH_CURSOR_STALE: '검색 조건이 바뀌었어요. 처음부터 다시 검색해 주세요.',
   SEARCH_INTERRUPTED: '검색이 중단됐어요.',
@@ -125,9 +125,9 @@ export const appErrorMessages = {
   THEME_STORY_UI_MISSING:
     '이 테마에는 이제 이야기 UI가 없어요. 목록을 다시 불러와 이야기 UI가 있는 테마를 골라 주세요.',
   MODEL_REQUIRED: (p) =>
-    `설정 > 역할별 모델에서 ${String(p.role ?? '') === 'main' ? '본문' : String(p.role ?? '') === 'translation' ? '번역' : String(p.role ?? '') === 'context' ? '컨텍스트 압축' : String(p.role ?? '') === 'helper' ? '선택 문장 수정' : '필요한'} 모델을 선택해 주세요.`,
+    `설정 > 역할별 모델에서 ${String(p.role ?? '') === 'main' ? '본문' : String(p.role ?? '') === 'translation' ? '번역' : String(p.role ?? '') === 'context' ? '도구 결과 정리' : String(p.role ?? '') === 'helper' ? '선택 문장 수정' : '필요한'} 모델을 선택해 주세요.`,
   MODEL_UNAVAILABLE: (p) =>
-    `${String(p.role ?? '') === 'agent' ? '에이전트 협업에 지정한 모델이나 프로바이더를 사용할 수 없어요. 본문 프롬프트의 에이전트 협업 설정에서 각 에이전트의 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.' : String(p.role ?? '') === 'main' ? '본문 모델이나 프로바이더를 사용할 수 없어요. 채팅 설정의 고정 모델, 설정 > 역할별 모델, 프로바이더의 활성 상태와 인증을 확인해 주세요.' : String(p.role ?? '') === 'illustration' ? '삽화 모델이나 연결을 사용할 수 없어요. 설정 > 삽화의 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.' : '선택한 모델이나 프로바이더를 사용할 수 없어요. 설정 > 역할별 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.'}`,
+    `${String(p.role ?? '') === 'main' ? '본문 모델이나 프로바이더를 사용할 수 없어요. 채팅 설정의 고정 모델, 설정 > 역할별 모델, 프로바이더의 활성 상태와 인증을 확인해 주세요.' : String(p.role ?? '') === 'illustration' ? '삽화 모델이나 연결을 사용할 수 없어요. 설정 > 삽화의 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.' : '선택한 모델이나 프로바이더를 사용할 수 없어요. 설정 > 역할별 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.'}`,
   MANUSCRIPT_TRANSLATION_MISSING: (p) =>
     `저장된 유효 번역이 없는 장면이 ${formatNumber(Number(p.total ?? ''))}개 있어요: ${p.scenes ?? ''}. 번역을 완료하거나 범위를 바꿔 주세요.`,
   ILLUSTRATION_NOT_FOUND: '삽화를 찾을 수 없어요. 다른 창이나 도우미가 삭제했을 수 있어요.',
@@ -236,7 +236,7 @@ export const appErrorMessages = {
   MODEL_SELECTION_UNAVAILABLE:
     '선택한 모델이 삭제됐거나 모델 또는 연결이 비활성 상태예요. 다른 모델을 선택해 주세요.',
   TITLE_MODEL_UNSET:
-    '제목 추천에 사용할 모델이 설정되어 있지 않아요. 설정 > 프로바이더와 모델에서 제목 모델 또는 기본 본문 모델을 지정해 주세요.',
+    '제목 추천에 사용할 모델이 설정되어 있지 않아요. 설정 > 역할별 모델에서 제목 모델 또는 기본 본문 모델을 지정해 주세요.',
   TITLE_GENERATION_FAILED: '장면 제목을 추천하지 못했어요. 잠시 후 다시 시도해 주세요.',
   VERTEX_SERVICE_ACCOUNT_INVALID: 'Google 서비스 계정 JSON을 확인해 주세요.',
   VERTEX_SERVICE_ACCOUNT_MISSING: '서비스 계정을 먼저 등록해 주세요.',
