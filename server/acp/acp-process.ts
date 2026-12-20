@@ -1,7 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { APP_VERSION } from '../app-version.js';
 
 export type AcpJsonRpcNotificationHandler = (
@@ -114,6 +113,7 @@ type PendingCall = {
 };
 
 const MAX_STDERR_CHARS = 8_192;
+const MAX_STDOUT_LINE_BYTES = 32 * 1024 * 1024;
 
 export class AcpProcess {
   private readonly child: ChildProcessWithoutNullStreams;
@@ -140,40 +140,96 @@ export class AcpProcess {
       windowsHide: true,
     });
 
-    this.exitPromise = new Promise<void>((resolveExit) => {
-      const finish = (code: number | null, signal: NodeJS.Signals | null, err?: Error) => {
-        if (this.exited) return;
-        this.exited = true;
-        if (err) this.appendStderr(err.message);
-        const detail = this.stderrBuffer.trim();
-        const exitError = new Error(
-          err?.message ||
-            (detail
-              ? `ACP process exited (${code ?? signal ?? 'unknown'}): ${detail}`
-              : `ACP process exited (${code ?? signal ?? 'unknown'})`)
-        );
-        for (const call of this.pending.values()) {
-          if (call.timer) clearTimeout(call.timer);
-          call.reject(exitError);
-        }
-        this.pending.clear();
-        if (!this.closing) {
-          this.onExit({ code, signal, stderr: detail });
-        }
-        resolveExit();
-      };
-      this.child.on('error', (err) => finish(null, null, err));
-      this.child.on('exit', (code, signal) => finish(code, signal));
+    let resolveExit!: () => void;
+    this.exitPromise = new Promise<void>((resolve) => {
+      resolveExit = resolve;
     });
+    const finish = (code: number | null, signal: NodeJS.Signals | null, err?: Error) => {
+      if (this.exited) return;
+      this.exited = true;
+      if (err) this.appendStderr(err.message);
+      const detail = this.stderrBuffer.trim();
+      const exitError = new Error(
+        err?.message ||
+          (detail
+            ? `ACP process exited (${code ?? signal ?? 'unknown'}): ${detail}`
+            : `ACP process exited (${code ?? signal ?? 'unknown'})`)
+      );
+      for (const call of this.pending.values()) {
+        if (call.timer) clearTimeout(call.timer);
+        call.reject(exitError);
+      }
+      this.pending.clear();
+      if (!this.closing) {
+        this.onExit({ code, signal, stderr: detail });
+      }
+      resolveExit();
+    };
+    this.child.on('error', (err) => finish(null, null, err));
+    this.child.on('exit', (code, signal) => finish(code, signal));
 
+    this.child.stdin.on('error', (err) => {
+      if (!this.exited && !this.closing) finish(null, null, err);
+    });
+    this.child.stderr.on('error', () => {});
     this.child.stderr.setEncoding('utf8');
     this.child.stderr.on('data', (chunk: string) => {
       this.appendStderr(chunk);
     });
 
-    const rl = createInterface({ input: this.child.stdout, crlfDelay: Infinity });
-    rl.on('line', (line) => {
-      this.handleLine(line);
+    const pendingChunks: Buffer[] = [];
+    let pendingBytes = 0;
+    const flushLine = (line: Buffer) => {
+      if (line.length === 0) return;
+      const trimmedEnd = line[line.length - 1] === 0x0d ? line.subarray(0, line.length - 1) : line;
+      this.handleLine(trimmedEnd.toString('utf8'));
+    };
+    this.child.stdout.on('error', (err) => {
+      if (!this.exited && !this.closing) finish(null, null, err);
+    });
+    this.child.stdout.on('data', (chunk: Buffer) => {
+      let offset = 0;
+      while (offset < chunk.length) {
+        const nl = chunk.indexOf(0x0a, offset);
+        if (nl === -1) {
+          const tail = chunk.subarray(offset);
+          pendingBytes += tail.length;
+          if (pendingBytes > MAX_STDOUT_LINE_BYTES) {
+            pendingChunks.length = 0;
+            pendingBytes = 0;
+            const err = new Error('ACP stdout line exceeded maximum allowed size');
+            this.child.kill();
+            finish(null, null, err);
+            return;
+          }
+          pendingChunks.push(tail);
+          break;
+        }
+        const segment = chunk.subarray(offset, nl);
+        if (pendingBytes + segment.length > MAX_STDOUT_LINE_BYTES) {
+          pendingChunks.length = 0;
+          pendingBytes = 0;
+          const err = new Error('ACP stdout line exceeded maximum allowed size');
+          this.child.kill();
+          finish(null, null, err);
+          return;
+        }
+        const line =
+          pendingChunks.length > 0
+            ? Buffer.concat([...pendingChunks, segment], pendingBytes + segment.length)
+            : segment;
+        pendingChunks.length = 0;
+        pendingBytes = 0;
+        flushLine(line);
+        offset = nl + 1;
+      }
+    });
+    this.child.stdout.on('end', () => {
+      if (pendingChunks.length > 0) {
+        flushLine(Buffer.concat(pendingChunks, pendingBytes));
+        pendingChunks.length = 0;
+        pendingBytes = 0;
+      }
     });
   }
 

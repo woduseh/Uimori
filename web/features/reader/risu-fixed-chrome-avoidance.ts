@@ -21,7 +21,11 @@ export type FixedChromeShift = {
 export const FIXED_CHROME_GAP_PX = 8;
 const MAX_FLOATING_WIDTH_RATIO = 0.55;
 const MAX_FLOATING_HEIGHT_RATIO = 0.45;
-const FIXED_CSS_HINT = /\bfixed\b/iu;
+const FIXED_CSS_HINT = /position\s*:\s*fixed\b/iu;
+
+function hasFixedPositionHint(css: string): boolean {
+  return FIXED_CSS_HINT.test(css.replace(/\/\*[\s\S]*?\*\//gu, ''));
+}
 
 function boxesOverlap(a: RectBox, b: RectBox): boolean {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -132,13 +136,13 @@ function mayContainFixedStyles(
   content: HTMLElement,
   themeCss?: string
 ): boolean {
-  if (themeCss && FIXED_CSS_HINT.test(themeCss)) return true;
-  if (FIXED_CSS_HINT.test(authorStyle.textContent ?? '')) return true;
+  if (themeCss && hasFixedPositionHint(themeCss)) return true;
+  if (hasFixedPositionHint(authorStyle.textContent ?? '')) return true;
   for (const style of content.querySelectorAll('style')) {
-    if (FIXED_CSS_HINT.test(style.textContent ?? '')) return true;
+    if (hasFixedPositionHint(style.textContent ?? '')) return true;
   }
   for (const node of content.querySelectorAll('[style]')) {
-    if (FIXED_CSS_HINT.test(node.getAttribute('style') ?? '')) return true;
+    if (hasFixedPositionHint(node.getAttribute('style') ?? '')) return true;
   }
   return false;
 }

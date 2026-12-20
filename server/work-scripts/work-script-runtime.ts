@@ -485,7 +485,7 @@ export function createWorkScriptAuxBridge(
     providerHooks?: WorkScriptProviderHooks;
     signal?: AbortSignal;
   }
-): (request: WorkScriptAuxRequest) => Promise<WorkScriptAuxResponse> {
+): (request: WorkScriptAuxRequest, callSignal?: AbortSignal) => Promise<WorkScriptAuxResponse> {
   const enabled = isWorkScriptAuxEnabled(params.scripts, params.chatSettings);
   const maxCalls = Math.min(
     NATIVE_WORK_SCRIPT_AUX_HARD_MAX_CALLS,
@@ -500,9 +500,15 @@ export function createWorkScriptAuxBridge(
       : undefined;
   let callCount = 0;
 
-  return async (request: WorkScriptAuxRequest): Promise<WorkScriptAuxResponse> => {
+  return async (
+    request: WorkScriptAuxRequest,
+    callSignal?: AbortSignal
+  ): Promise<WorkScriptAuxResponse> => {
     if (!enabled) {
       return { ok: false, error: 'SCRIPT_AUX_DISABLED' };
+    }
+    if (callSignal?.aborted || params.signal?.aborted) {
+      return { ok: false, error: 'SCRIPT_AUX_TIMEOUT' };
     }
     if (callCount >= maxCalls) {
       return { ok: false, error: 'SCRIPT_AUX_CALL_LIMIT' };
@@ -538,7 +544,10 @@ export function createWorkScriptAuxBridge(
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     params.signal?.addEventListener('abort', onAbort, { once: true });
+    callSignal?.addEventListener('abort', onAbort, { once: true });
+    if (params.signal?.aborted || callSignal?.aborted) controller.abort();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    timer.unref?.();
 
     let attemptId: string | undefined;
     let result: ProviderResult | undefined;
@@ -589,6 +598,7 @@ export function createWorkScriptAuxBridge(
     } finally {
       clearTimeout(timer);
       params.signal?.removeEventListener('abort', onAbort);
+      callSignal?.removeEventListener('abort', onAbort);
     }
 
     if (!result || result.status !== 'completed') {

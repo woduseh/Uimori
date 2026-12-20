@@ -580,11 +580,12 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         if (attemptId === undefined || hooks.signal.aborted) return;
         streamedAttemptText += progress.text;
         if (streamWritebackStarted) return;
-        const tagMatch = /<narrative_writeback\b/iu.exec(streamedAttemptText);
+        const searchStart = Math.max(0, emittedCleanLen - WRITEBACK_TAG_PREFIX.length);
+        const tagMatch = /<narrative_writeback\b/iu.exec(streamedAttemptText.slice(searchStart));
         let safeEmitEnd: number;
         if (tagMatch) {
           streamWritebackStarted = true;
-          safeEmitEnd = tagMatch.index;
+          safeEmitEnd = searchStart + tagMatch.index;
         } else {
           safeEmitEnd =
             streamedAttemptText.length - trailingWritebackPrefixLen(streamedAttemptText);

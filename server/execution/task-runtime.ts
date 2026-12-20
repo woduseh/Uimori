@@ -534,11 +534,19 @@ export class TaskRuntime implements TaskQueuePort {
             if (!this.stopping.signal.aborted) {
               const label = reportUnexpectedFailure('illustration.job', error);
               this.store.transaction(() => {
-                const changed = this.store.db
+                const updatedAt = new Date().toISOString();
+                let changed = this.store.db
                   .prepare(
                     "UPDATE illustration_jobs SET status='failed',owner=NULL,error='ILLUSTRATION_FAILED',diagnostic=CASE WHEN json_type(diagnostic)='object' THEN json_set(diagnostic,'$.failureLabel',?1) ELSE diagnostic END,updated_at=?2 WHERE id=?3 AND status='running' AND owner=?4"
                   )
-                  .run(label, new Date().toISOString(), id, this.options.instanceId);
+                  .run(label, updatedAt, id, this.options.instanceId);
+                if (!changed.changes) {
+                  changed = this.store.db
+                    .prepare(
+                      "UPDATE illustration_jobs SET status='failed',owner=NULL,error='ILLUSTRATION_FAILED',diagnostic=CASE WHEN json_type(diagnostic)='object' THEN json_set(diagnostic,'$.failureLabel',?1) ELSE diagnostic END,updated_at=?2 WHERE id=?3 AND status='queued' AND owner IS NULL"
+                    )
+                    .run(label, updatedAt, id);
+                }
                 if (changed.changes && chatId) this.store.event(chatId, 'illustration.failed', id);
               });
             }

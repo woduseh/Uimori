@@ -1875,26 +1875,30 @@ export class ProductStore {
   attempts(chatId: string): Attempt[] {
     return (
       this.db.prepare('SELECT * FROM attempts WHERE chat_id=? ORDER BY rowid').all(chatId) as Row[]
-    ).map((r) => ({
-      id: r.id,
-      runId: r.run_id,
-      jobId: r.job_id,
-      role: r.role,
-      connectionId: r.connection_id,
-      modelId: r.model_id,
-      status: r.status,
-      inputTokens: r.input_tokens,
-      outputTokens: r.output_tokens,
-      costUsd: r.cost_usd,
-      estimatedCost: parse(r.response)?.estimatedCost,
-      pricingSnapshot: parse(r.request)?.pricingSnapshot,
-      pricingStartedAt: parse(r.request)?.pricingStartedAt,
-      rawUsage: parse(r.raw_usage),
-      priceRevision: r.price_revision,
-      error: r.error,
-      request: parse(r.request),
-      response: parse(r.response),
-    }));
+    ).map((r) => {
+      const request = parse(r.request);
+      const response = parse(r.response);
+      return {
+        id: r.id,
+        runId: r.run_id,
+        jobId: r.job_id,
+        role: r.role,
+        connectionId: r.connection_id,
+        modelId: r.model_id,
+        status: r.status,
+        inputTokens: r.input_tokens,
+        outputTokens: r.output_tokens,
+        costUsd: r.cost_usd,
+        estimatedCost: response?.estimatedCost,
+        pricingSnapshot: request?.pricingSnapshot,
+        pricingStartedAt: request?.pricingStartedAt,
+        rawUsage: parse(r.raw_usage),
+        priceRevision: r.price_revision,
+        error: r.error,
+        request,
+        response,
+      };
+    });
   }
   assets(chatId?: string, includeHidden = false): Asset[] {
     const visible = includeHidden

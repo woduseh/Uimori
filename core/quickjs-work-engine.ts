@@ -1,4 +1,9 @@
-import type { QuickJSContext, QuickJSRuntime, QuickJSWASMModule } from 'quickjs-emscripten-core';
+import type {
+  QuickJSContext,
+  QuickJSDeferredPromise,
+  QuickJSRuntime,
+  QuickJSWASMModule,
+} from 'quickjs-emscripten-core';
 import {
   NATIVE_WORK_SCRIPT_DEFAULT_MEMORY_BYTES,
   NATIVE_WORK_SCRIPT_DEFAULT_STACK_BYTES,
@@ -687,7 +692,7 @@ export class QuickJsNgWorkScriptEngine implements WorkScriptEngineAdapter {
     let accumulatedCpuMs = 0;
     let pausedForAsync = false;
 
-    let activeHostAsyncCount = 0;
+    let waitingForHost = false;
     const pauseCpuTimer = () => {
       if (!pausedForAsync) {
         accumulatedCpuMs += Math.max(0, Date.now() - activeCpuStart);
@@ -728,6 +733,8 @@ export class QuickJsNgWorkScriptEngine implements WorkScriptEngineAdapter {
     );
 
     const vm = rt.newContext();
+    const hostAbort = new AbortController();
+    const pendingDeferreds = new Set<QuickJSDeferredPromise>();
     try {
       attachSandboxConsole(vm, logs, maxLogs);
 
@@ -744,15 +751,34 @@ export class QuickJsNgWorkScriptEngine implements WorkScriptEngineAdapter {
 
       // Host async aux LLM bridge (native QuickJS Promise — zero Asyncify needed!)
       const pendingHostPromises: Promise<void>[] = [];
+      let pendingHostError: string | null = null;
+      const drainJobs = () => {
+        const jobErr = rt.executePendingJobs();
+        if (jobErr.error) {
+          const msg = formatDumpedError(vm.dump(jobErr.error));
+          jobErr.error.dispose();
+          return msg;
+        }
+        return null;
+      };
       const auxFn = vm.newFunction('__uimoriHostAskAux', (reqJsonHandle) => {
         const reqJson = vm.getString(reqJsonHandle);
         const deferred = vm.newPromise();
+        pendingDeferreds.add(deferred);
+        deferred.settled.finally(() => {
+          pendingDeferreds.delete(deferred);
+        });
         if (!request.host?.askAux) {
-          deferred.resolve(
-            vm.newString(JSON.stringify({ ok: false, error: 'SCRIPT_AUX_UNAVAILABLE' }))
+          const unavailable = vm.newString(
+            JSON.stringify({ ok: false, error: 'SCRIPT_AUX_UNAVAILABLE' })
           );
+          deferred.resolve(unavailable);
+          unavailable.dispose();
           deferred.settled.then(() => {
-            if (!disposed) rt.executePendingJobs();
+            if (!disposed) {
+              const err = drainJobs();
+              if (err && pendingHostError === null) pendingHostError = err;
+            }
           });
           return deferred.handle;
         }
@@ -760,20 +786,18 @@ export class QuickJsNgWorkScriptEngine implements WorkScriptEngineAdapter {
         try {
           parsedReq = JSON.parse(reqJson) as WorkScriptAuxRequest;
         } catch {}
-        activeHostAsyncCount++;
-        pauseCpuTimer();
         const finishHostCall = (payload: unknown) => {
-          activeHostAsyncCount = Math.max(0, activeHostAsyncCount - 1);
           if (disposed) return;
           resumeCpuTimer();
           const handle = vm.newString(JSON.stringify(payload));
           deferred.resolve(handle);
           handle.dispose();
-          rt.executePendingJobs();
-          if (activeHostAsyncCount > 0) pauseCpuTimer();
+          const err = drainJobs();
+          if (err && pendingHostError === null) pendingHostError = err;
+          if (waitingForHost) pauseCpuTimer();
         };
         const work = request.host
-          .askAux(parsedReq)
+          .askAux(parsedReq, hostAbort.signal)
           .then((response) => finishHostCall(response))
           .catch((err) => {
             const msg = err instanceof Error ? err.message : String(err);
@@ -831,17 +855,7 @@ export class QuickJsNgWorkScriptEngine implements WorkScriptEngineAdapter {
         settled = true;
       });
 
-      const drainJobs = () => {
-        const jobErr = rt.executePendingJobs();
-        if (jobErr.error) {
-          const msg = formatDumpedError(vm.dump(jobErr.error));
-          jobErr.error.dispose();
-          return msg;
-        }
-        return null;
-      };
-
-      const initialDrainErr = drainJobs();
+      const initialDrainErr = pendingHostError ?? drainJobs();
       if (initialDrainErr) {
         return {
           ok: false,
@@ -861,15 +875,28 @@ export class QuickJsNgWorkScriptEngine implements WorkScriptEngineAdapter {
         const batch = pendingHostPromises.slice(drainedCount);
         drainedCount = pendingHostPromises.length;
         const remainingMs = Math.max(1, wallDeadline - Date.now());
-        await Promise.race([
-          Promise.allSettled(batch),
-          new Promise<void>((resolve) => setTimeout(resolve, remainingMs)),
-        ]);
+        let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+        waitingForHost = true;
+        pauseCpuTimer();
+        try {
+          await Promise.race([
+            Promise.allSettled(batch),
+            new Promise<void>((resolve) => {
+              timeoutTimer = setTimeout(resolve, remainingMs);
+              timeoutTimer.unref?.();
+            }),
+          ]);
+        } finally {
+          if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
+          waitingForHost = false;
+          resumeCpuTimer();
+        }
         if (Date.now() >= wallDeadline) {
           timedOut = true;
+          hostAbort.abort();
           break;
         }
-        const errAfterHost = drainJobs();
+        const errAfterHost = pendingHostError ?? drainJobs();
         if (errAfterHost) {
           return {
             ok: false,
@@ -883,8 +910,18 @@ export class QuickJsNgWorkScriptEngine implements WorkScriptEngineAdapter {
 
       // Let the microtask queue settle if the promise already resolved inside QuickJS.
       await Promise.resolve();
+      if (pendingHostError) {
+        return {
+          ok: false,
+          code: classifyQuickJsError(pendingHostError, timedOut),
+          message: pendingHostError,
+          logs,
+          elapsedMs: Date.now() - started,
+        };
+      }
       if (!settled) {
         timedOut = true;
+        hostAbort.abort();
         return {
           ok: false,
           code: 'SCRIPT_TIMEOUT',
@@ -929,6 +966,13 @@ export class QuickJsNgWorkScriptEngine implements WorkScriptEngineAdapter {
       };
     } finally {
       disposed = true;
+      hostAbort.abort();
+      for (const deferred of pendingDeferreds) {
+        try {
+          if (deferred.alive) deferred.resolve();
+        } catch {}
+      }
+      pendingDeferreds.clear();
       try {
         vm.dispose();
       } catch {}
