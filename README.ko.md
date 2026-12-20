@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.66.0` · DB 스키마 30**
+> **현재 버전 `v0.67.0` · DB 스키마 30**
 >
-> **설정 검색과 바로가기**를 개선했어요. 항목명, 별칭, 한글 초성으로 검색해 원하는 위치로 이동해요. 데스크톱에서는 `Ctrl+K`로 앱과 현재 채팅의 설정을 함께 찾을 수 있어요. **읽기 설정**과 **생성 기본값**을 각각 독립된 탭으로 옮겼어요. [v0.66.0 릴리스 노트](docs/releases/v0.66.0.md) · [업데이트 안내](docs/UPDATES.md)
+> **네이티브 2세대 아키텍처와 DB 스키마 30**으로 올라갔어요. 이야기 UI v2(`<story-ui>` + `<Canvas>`), 독립 네이티브 페르소나·모듈, 네이티브 Phēmē·Hermēneía 프리셋, 1세대 서사/요약 엔진 정리, 외부 MCP 유료 생성 허용 옵션·로컬 `filePath` 일괄 에셋 업로드, 작가 정적 캐시 자율성 확대와 입력창 단순화를 반영했어요. [v0.67.0 릴리스 노트](docs/releases/v0.67.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.66.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.67.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.66.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.67.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
@@ -75,7 +75,7 @@
 | [네이티브 작품과 서사 엔진](docs/NARRATIVE.md) | CCv3 없는 네이티브 작품, 통합 `Work` 문서·자유 참고 문서, 다중 해상도 인물·세계 그래프, 오프닝 갤러리·작품 옵션·네이티브 비주얼 무대, 비밀 가시성 관문, `Turn Frame` 연출, 서사 상태 원장·선택형 자동 추출, 회상 시점과 인물의 눈 |
 | [프롬프트 실행과 Semantic Prompt IR](docs/PROMPT-RUNTIME.md) · [기본 제공 프롬프트](docs/BUILTIN-PROMPTS.md) | 6구역 Semantic Prompt IR·창작 의도/캐시 분리와 전달 영수증, 내장 Phēmē 승격과 선언형 네이티브 창작 프리셋 옵션, 레거시 Risu 프롬프트 실행 |
 | [서재와 프롬프트](docs/LIBRARY.md) · [항목 삭제](docs/DELETION.md) | 자료 분류·폴더·대표 이미지, 삭제 위치와 참조 보호 |
-| [이야기 UI](docs/STORY-UI.md) · [테마 제작](docs/THEME-AUTHORING.md) | `<a2ui>` 상호작용 화면, 디렉팅 보드 현황판, 사용자 레이아웃·팔레트·글꼴·이야기 UI 테마 |
+| [이야기 UI](docs/STORY-UI.md) · [테마 제작](docs/THEME-AUTHORING.md) | `<story-ui>`·`<Canvas>` 상호작용 화면, 디렉팅 보드 현황판, 사용자 레이아웃·팔레트·글꼴·이야기 UI 테마 |
 | [로어 컨텍스트](docs/LORE-CONTEXT.md) · [번역 지침](docs/TRANSLATION-GUIDES.md) · [봇 창작 가이드](docs/BOT-CRAFT.md) | 고정·판단 모델·키워드 로어 활성, 자료별 번역 지침, Uimori/Risu 제작 규격 |
 | [Risu 원본 가져오기](docs/RISU-IMPORT.md) · [Risu 자료 내보내기](docs/RISU-EXPORT.md) | `.charx`·CCv2 카드·모듈·`.risup` 프롬프트, CBS·Lua·정규식·CSS 지원, CHARX·RISUM·RISUP 내보내기 |
 | [Risu Lua API](docs/RISU-LUA-API.md) · [Risu 실행 순서](docs/RISU-RUNTIME-INTEROP.md) · [Risu 프리셋 필드](docs/RISU-PRESET-FIELDS.md) | Uimori가 제공하는 Lua 트리거 함수, CBS·Lua·트리거·정규식이 실행되는 순서, Uimori가 보관하는 프리셋 필드 |
