@@ -7,11 +7,7 @@ import { prepareNativeRisuOutput, prepareNativeRisuRun } from '../risu/risu-nati
 import { disposeNativeRisuSession } from '../risu/risu-native-runtime.js';
 import type { Store } from '../store.js';
 import { normalizeStoryUiOutput } from '../story/story-ui.js';
-import {
-  isNativeWorkOnlySnapshot,
-  storyUiAssetResolver,
-  storyUiImageUrlGuard,
-} from '../story/story-ui-assets.js';
+import { storyUiAssetResolver, storyUiImageUrlGuard } from '../story/story-ui-assets.js';
 import { restorePartialAcceptSnapshot } from './reservation-snapshot.js';
 
 export async function acceptPartialRun(
@@ -54,7 +50,6 @@ export async function acceptPartialRun(
             authoredText,
             storyUiAssetResolver(() => prepared),
             {
-              allowRegex: !isNativeWorkOnlySnapshot(prepared),
               isImageUrlAllowed: storyUiImageUrlGuard(() => prepared),
             }
           )

@@ -2,72 +2,31 @@ import { randomInt } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import {
-  extractStoryUiVariableBindings,
   latestStoryUiPins,
   parseStoryUi,
   type StoryUiAction,
-  type StoryUiSegment,
+  type StoryUiBlockSegment,
   validateStoryUiAction,
 } from '#story-ui';
-import { botAssetsEnabled } from '../../core/chat-settings.js';
-import { CHAT_VARIABLE_LIMITS } from '../../core/chat-variables.js';
-import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
-import { mergeStoryUiVariablesInTransaction } from '../chat/chat-variables.js';
-import { latestTranslation } from '../chat/source-editing.js';
 import { isReservedStoryUiEventName, storyUiPinSlot } from '#story-ui/scan';
-import type { RunSnapshot } from '../../core/types.js';
 import { storyEndpoints } from '#contracts';
 import { storyOperations } from '#contracts/operations';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
+import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
+import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
+import { latestTranslation } from '../chat/source-editing.js';
 import { registerEndpoint } from '../endpoint.js';
-import { HttpError, number, record } from '../request-validation.js';
-import type { Store } from '../store.js';
 import { runResponse } from '../execution/run-projections.js';
+import { HttpError, number } from '../request-validation.js';
+import type { Store } from '../store.js';
+import type { NarrativeLedgerExtractorRunner } from './narrative-ledger-extractor-runner.js';
 import { sanitizeStoryUiSegmentImages } from './story-ui.js';
 import { projectNativeWorkVisualCatalog, resolveChatNativeWorkState } from './story-ui-assets.js';
-import type { NarrativeLedgerExtractorRunner } from './narrative-ledger-extractor-runner.js';
 
 const PACKAGE_BLOB_URL_RE = /^\/api\/package-image-blobs\/[a-f0-9]{64}$/u;
 
 type ActionCommand = Omit<StoryUiAction, 'roll'>;
-type UiBlock = Extract<StoryUiSegment, { kind: 'ui' }>;
-
-function findStoryUiBlock(
-  store: Store,
-  source: { id: string; text: string; hash: string },
-  blockId: string
-): UiBlock | undefined {
-  const fromSource = parseStoryUi(source.text).find(
-    (part): part is UiBlock => part.kind === 'ui' && part.id === blockId
-  );
-  if (fromSource) return fromSource;
-  const translation = latestTranslation(store, source.id);
-  if (
-    translation?.status === 'completed' &&
-    translation.sourceHash === source.hash &&
-    translation.result?.text
-  ) {
-    return parseStoryUi(translation.result.text).find(
-      (part): part is UiBlock => part.kind === 'ui' && part.id === blockId
-    );
-  }
-  return undefined;
-}
-
-function validateStoryUiInputValues(block: UiBlock, rawValues: unknown): Record<string, string> {
-  const entries = record(rawValues);
-  const allowed = new Set(
-    extractStoryUiVariableBindings(block.messages).map((binding) => binding.variableName)
-  );
-  const validated: Record<string, string> = {};
-  for (const [key, value] of Object.entries(entries)) {
-    if (!allowed.has(key)) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
-    if (typeof value !== 'string' || value.length > CHAT_VARIABLE_LIMITS.maxValueChars)
-      throw new AppError(400, 'STORY_UI_INVALID_ACTION');
-    validated[key] = value;
-  }
-  return validated;
-}
 
 function assertStoryUiInteractiveInTransaction(
   store: Store,
@@ -90,29 +49,7 @@ function assertStoryUiInteractiveInTransaction(
   return { chat, source };
 }
 
-function actionRequest(source: string, action: StoryUiAction): string {
-  const block = parseStoryUi(source).find(
-    (part) => part.kind === 'ui' && part.id === action.blockId
-  );
-  if (block?.kind !== 'ui') throw new AppError(400, 'STORY_UI_INVALID_ACTION');
-  const surface = (
-    block.messages[0] as unknown as { createSurface: { components: Record<string, unknown>[] } }
-  ).createSurface;
-  const components = surface.components;
-  const button = components.find(
-    (item) =>
-      item.component === 'Button' &&
-      (action.componentId === undefined || action.componentId === item.id) &&
-      validateStoryUiAction(source, action.blockId, action.name, action.context, String(item.id))
-  );
-  const label = (id: unknown): string => {
-    const item = components.find((component) => component.id === id);
-    if (!item) return '';
-    if (item.component === 'Text' && typeof item.text === 'string') return item.text;
-    if (typeof item.child === 'string') return label(item.child);
-    if (Array.isArray(item.children)) return item.children.map(label).filter(Boolean).join(' ');
-    return '';
-  };
+function actionRequest(label: string | undefined, action: StoryUiAction): string {
   const valueText = (value: unknown): string => {
     if (value === null || value === undefined) return '';
     if (typeof value !== 'object') return String(value);
@@ -125,7 +62,7 @@ function actionRequest(source: string, action: StoryUiAction): string {
     ([key, value]) => `${key}: ${valueText(value)}`
   );
   return [
-    label(button?.child) || action.name,
+    label || action.name,
     ...details,
     ...(action.roll
       ? [
@@ -182,11 +119,13 @@ export function storyUiRoutes(
           const job = latestTranslation(store, source.id);
           const translated =
             job?.status === 'completed' && job.sourceHash === source.hash && job.result?.text
-              ? parseStoryUi(job.result.text).filter((part) => part.kind === 'ui')[pin.index]
+              ? parseStoryUi(job.result.text).filter(
+                  (part): part is StoryUiBlockSegment => part.kind === 'ui'
+                )[pin.index]
               : undefined;
           const sanitizedOriginal = sanitizeStoryUiSegmentImages(pin.segment, isPinImageUrlAllowed);
           const sanitizedTranslated =
-            translated?.kind === 'ui' && storyUiPinSlot(translated.messages) === pin.slot
+            translated && storyUiPinSlot(translated.doc) === pin.slot
               ? sanitizeStoryUiSegmentImages(translated, isPinImageUrlAllowed)
               : undefined;
           return {
@@ -199,40 +138,7 @@ export function storyUiRoutes(
       };
     }
   );
-  registerEndpoint(
-    app,
-    storyEndpoints.saveStoryUiInputs,
-    storyOperations.saveStoryUiInputs,
-    async ({ chatId, sourceRevision, sourceHash, blockId, values }) => {
-      const outcome = store.transaction(() => {
-        const { chat, source } = assertStoryUiInteractiveInTransaction(
-          store,
-          chatId,
-          sourceRevision,
-          sourceHash
-        );
-        if (resolveChatNativeWorkState(store, chatId, chat).isNativeWorkOnly) {
-          throw new AppError(400, 'STORY_UI_INVALID_ACTION');
-        }
-        const block = findStoryUiBlock(store, source, blockId);
-        if (!block) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
-        const updates = validateStoryUiInputValues(block, values);
-        return mergeStoryUiVariablesInTransaction(
-          store,
-          chatId,
-          sourceRevision,
-          sourceHash,
-          updates
-        );
-      });
-      if (outcome.changed) options.publish(chatId);
-      return {
-        ok: true as const,
-        revision: outcome.state.revision,
-        values: outcome.state.values,
-      };
-    }
-  );
+
   registerEndpoint(
     app,
     storyEndpoints.runStoryUiAction,
@@ -243,13 +149,11 @@ export function storyUiRoutes(
         sourceRevision,
         sourceHash,
         blockId,
-        surfaceId,
         componentId,
         eventName,
         context,
         mode,
         idempotencyKey,
-        inputValues,
       },
       request
     ) => {
@@ -260,7 +164,6 @@ export function storyUiRoutes(
         sourceRevision,
         sourceHash,
         blockId,
-        surfaceId: surfaceId ?? 'main',
         ...(componentId !== undefined ? { componentId } : {}),
         name: eventName,
         context,
@@ -268,17 +171,15 @@ export function storyUiRoutes(
       };
       const result = store.transaction(() => {
         const previous = store.db
-          .prepare(`SELECT id,json_extract(command,'$.storyUiAction') AS action,
-              json_extract(command,'$.storyUiInputValues') AS inputValues
-            FROM runs WHERE chat_id=? AND request_key=?`)
+          .prepare(
+            `SELECT id,json_extract(command,'$.storyUiAction') AS action
+             FROM runs WHERE chat_id=? AND request_key=?`
+          )
           .get(chatId, idempotencyKey);
         if (previous) {
-          const prevInputs =
-            typeof previous.inputValues === 'string' ? JSON.parse(previous.inputValues) : undefined;
           if (
             typeof previous.action !== 'string' ||
-            !isDeepStrictEqual(JSON.parse(previous.action), action) ||
-            !isDeepStrictEqual(prevInputs, inputValues)
+            !isDeepStrictEqual(JSON.parse(previous.action), action)
           )
             throw new HttpError(409, 'Idempotency key reused with different command');
           return { run: store.run(String(previous.id)), created: false };
@@ -299,28 +200,11 @@ export function storyUiRoutes(
         );
         if (!event) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
 
-        if (inputValues !== undefined) {
-          if (
-            Object.keys(record(inputValues)).length > 0 &&
-            resolveChatNativeWorkState(store, chatId, chat).isNativeWorkOnly
-          ) {
-            throw new AppError(400, 'STORY_UI_INVALID_ACTION');
-          }
-          const block = findStoryUiBlock(store, source, action.blockId);
-          if (!block) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
-          const updates = validateStoryUiInputValues(block, inputValues);
-          if (Object.keys(updates).length > 0) {
-            mergeStoryUiVariablesInTransaction(
-              store,
-              chatId,
-              action.sourceRevision,
-              action.sourceHash,
-              updates
-            );
-          }
-        }
-
-        const receipt: StoryUiAction = { ...action, ...event };
+        const receipt: StoryUiAction = {
+          ...action,
+          name: event.name,
+          context: event.context,
+        };
         if (event.name === 'roll') {
           const sides = number(event.context.sides, 'number of dice sides', 2, 1000);
           const count = number(event.context.count ?? 1, 'number of dice', 1, 20);
@@ -329,7 +213,7 @@ export function storyUiRoutes(
             results: Array.from({ length: count }, () => randomInt(1, sides + 1)),
           };
         }
-        const prompt = actionRequest(source.text, receipt);
+        const prompt = actionRequest(event.label, receipt);
         return store.createRunInTransaction(
           chatId,
           {
@@ -339,7 +223,6 @@ export function storyUiRoutes(
             expectedSettingsRevision: chat.settingsRevision,
             idempotencyKey,
             storyUiAction: action,
-            ...(inputValues !== undefined ? { storyUiInputValues: inputValues } : {}),
           },
           (current) => {
             const profile = store.product.snapshot(chatId);

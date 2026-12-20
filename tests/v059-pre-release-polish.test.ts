@@ -33,7 +33,6 @@ import { createEntity } from '../server/library/narrative-graph-store.js';
 import { buildPackagePresentation } from '../server/library/package-presentation.js';
 import { createPackageStart } from '../server/library/package-start.js';
 import {
-  compileAuthoredOpeningStoryUi,
   isNativeWorkOnlySnapshot,
   resolveChatNativeWorkState,
 } from '../server/story/story-ui-assets.js';
@@ -161,27 +160,17 @@ function commitScene(store: Store, chatId: string, request: string, text: string
 }
 
 describe('v0.59.0 pre-release polish regressions', () => {
-  test('P0-1: attaching an ordinary Persona preserves Native Work ?regex, variable-sync, and CBS protection while keeping persona description/lore working', async () => {
+  test('P0-1: attaching an ordinary Persona preserves Native Work CBS protection while keeping persona description/lore working', async () => {
     const store = createTestStore();
-    const regexOpening = [
-      '안녕 {{user}}!',
-      '<a2ui>',
-      '$/code = "1234"',
-      'root = Column([TextField("암호", $/code, checks=[?regex("^[0-9]+$", "숫자만")])])',
-      '</a2ui>',
-    ].join('\n');
     const cbsOpening = [
       '인사 {{user}}',
-      '<a2ui>',
-      'root = Text("환영해요 {{user}}")',
-      '</a2ui>',
+      '<story-ui>',
+      '  <Text>환영해요 {{user}}</Text>',
+      '</story-ui>',
     ].join('\n');
     const bot = createNativeWorkBot(store, {
       title: '페르소나 보호 검증 작품',
-      openings: [
-        { id: 'op-regex', title: '정규식 오프닝', textMd: regexOpening },
-        { id: 'op-cbs', title: 'CBS 오프닝', textMd: cbsOpening },
-      ],
+      openings: [{ id: 'op-cbs', title: 'CBS 오프닝', textMd: cbsOpening }],
     });
 
     // Ordinary Uimori persona (synthesizes empty nativeRisu in product-store)
@@ -227,10 +216,7 @@ describe('v0.59.0 pre-release polish regressions', () => {
     // 2. Persona description still projects normally
     expect(packageSlots(snapshot, 'main').persona).toContain('은빛 외투를 입은 기록자.');
 
-    // 3. Opening Story UI blocks ?regex AND preserves {{user}} inside <a2ui> while expanding prose {{user}}
-    const regexCompiled = compileAuthoredOpeningStoryUi(regexOpening, snapshot);
-    expect(parseStoryUi(regexCompiled).some((s) => s.kind === 'ui')).toBe(false);
-
+    // 3. Opening Story UI preserves {{user}} inside <story-ui> while expanding prose {{user}}
     const openingSource = store.source(chat.headRevision!);
     expect(openingSource.text).toContain('인사 재연 페르소나');
     expect(openingSource.text).toContain('환영해요 {{user}}');
@@ -246,15 +232,12 @@ describe('v0.59.0 pre-release polish regressions', () => {
     expect(pres.original.text).toContain('인사 재연 페르소나');
     expect(pres.original.text).toContain('환영해요 {{user}}');
 
-    // 5. Root-pointer variable sync remains blocked (HTTP 400) even with plain Persona attached
-    const formBlock = `<a2ui>
-$/note = "초안"
-root = Column([
-  TextField("메모", $/note),
-  Button(Text("제출"), action=Event("submit", {ok: true}))
-])
-</a2ui>`;
-    const compiledFormText = normalizeStoryUiOutput(formBlock, undefined, { allowRegex: false });
+    // 5. Legacy /story-ui/inputs endpoint is removed; Story UI actions still work cleanly on Native Work with plain Persona attached
+    const formBlock = `<story-ui>
+  <Field name="note" label="메모" value="초안" />
+  <Button action="submit" ok="true">제출</Button>
+</story-ui>`;
+    const compiledFormText = normalizeStoryUiOutput(formBlock);
     const formSegment = parseStoryUi(compiledFormText).find((s) => s.kind === 'ui');
     if (formSegment?.kind !== 'ui') throw new Error('expected ui segment');
     const { source: formSource } = commitScene(store, chat.id, '폼 장면', compiledFormText);
@@ -275,8 +258,7 @@ root = Column([
         values: { note: '변조 시도' },
       },
     });
-    expect(saveRes.statusCode).toBe(400);
-    expect(saveRes.json().code).toBe('STORY_UI_INVALID_ACTION');
+    expect(saveRes.statusCode).toBe(404);
 
     const actionRes = await app.inject({
       method: 'POST',
@@ -293,7 +275,7 @@ root = Column([
       },
     });
     expect(actionRes.statusCode).toBe(400);
-    expect(actionRes.json().code).toBe('STORY_UI_INVALID_ACTION');
+    expect(actionRes.json().code).toBe('INVALID_REQUEST');
 
     // 6. Contrast: attaching a legacy Risu module flips isNativeWorkOnly to false
     const legacyModule = store.product.content({
@@ -649,9 +631,7 @@ root = Column([
     expect(chat.settings.botAssets).toBeUndefined();
 
     const compiledPinText = normalizeStoryUiOutput(
-      `<a2ui>\n$/_uimori/pin = "status"\nroot = Column([Text("상태"), Image(url="/api/package-image-blobs/${blobHash}", description="히로인")])\n</a2ui>`,
-      undefined,
-      { allowRegex: false }
+      `<story-ui pin="status">\n  <Text>상태</Text>\n  <Image src="/api/package-image-blobs/${blobHash}" alt="히로인" />\n</story-ui>`
     );
     store.transaction(() => {
       store.sources.createStandaloneInTransaction(chat.id, {
@@ -674,10 +654,10 @@ root = Column([
     expect(disabledRes.statusCode).toBe(200);
     const disabledPins = disabledRes.json().pins as Array<{
       slot: string;
-      original: { messages: unknown };
+      original: { markup: string };
     }>;
     expect(disabledPins).toHaveLength(1);
-    expect(JSON.stringify(disabledPins[0]!.original.messages)).not.toContain(blobHash);
+    expect(disabledPins[0]!.original.markup).not.toContain(blobHash);
 
     // Re-enable global botAssets -> scene pin keeps allowed blob image URL
     const defaults2 = chatGenerationDefaults(store.db);
@@ -693,11 +673,9 @@ root = Column([
     expect(enabledRes.statusCode).toBe(200);
     const enabledPins = enabledRes.json().pins as Array<{
       slot: string;
-      original: { messages: unknown };
+      original: { markup: string };
     }>;
-    expect(JSON.stringify(enabledPins[0]!.original.messages)).toContain(
-      `/api/package-image-blobs/${blobHash}`
-    );
+    expect(enabledPins[0]!.original.markup).toContain(`/api/package-image-blobs/${blobHash}`);
 
     // Frontend query-key revision helper changes when botAssets or workRevision changes
     const revOff = buildStoryBoardPinsRevision(true, [], [], { botAssets: false, workRevision: 1 });
@@ -712,48 +690,29 @@ root = Column([
     await app.close();
   });
 
-  test('P1-7: previewStoryUi respects allowRegex: false and compileStoryUiBlocks rejects non-reused pre-compiled regex fences while keeping reused ones', async () => {
-    const regexBlock = `<a2ui>
-$/code = "1234"
-root = Column([
-  TextField("암호", $/code, checks=[?regex("^[0-9]+$", "숫자만 입력하세요")])
-])
-</a2ui>`;
+  test('P1-7: compileStoryUiBlocks preserves pinned imageUrls from previousText and removes legacy /api/story-ui/preview route', async () => {
+    const allowedHash = 'a'.repeat(64);
+    const allowedUrl = `/api/package-image-blobs/${allowedHash}`;
+    const rawBlock = `<story-ui>\n  <Image src="{{img::hero}}" alt="히로인" />\n</story-ui>`;
+    const compiled = compileStoryUiBlocks(rawBlock, {
+      resolveImage: (name) => (name === 'hero' ? allowedUrl : undefined),
+    });
+    expect(compiled.failures).toEqual([]);
+    expect(compiled.text).toContain('```uimori-ui');
 
-    // Pre-compile a legacy uimori-ui fence containing regex
-    const legacyCompiled = compileStoryUiBlocks(regexBlock, { allowRegex: true });
-    expect(legacyCompiled.failures).toEqual([]);
-    expect(legacyCompiled.text).toContain('```uimori-ui');
-
-    // Non-reused pre-compiled fence rejected when allowRegex: false
-    const nativeFromPrecompiled = compileStoryUiBlocks(legacyCompiled.text, { allowRegex: false });
-    expect(nativeFromPrecompiled.failures.length).toBeGreaterThan(0);
-    expect(nativeFromPrecompiled.failures[0]).toMatch(/regex/i);
-    expect(parseStoryUi(nativeFromPrecompiled.text).some((s) => s.kind === 'ui')).toBe(false);
-
-    // Reused pre-compiled fence from previousText is preserved
-    const reused = compileStoryUiBlocks(legacyCompiled.text, {
-      allowRegex: false,
-      previousText: legacyCompiled.text,
+    // Reused raw markup inherits pinned imageUrls from previousText
+    const reused = compileStoryUiBlocks(rawBlock, {
+      previousText: compiled.text,
     });
     expect(reused.failures).toEqual([]);
-    expect(reused.text).toBe(legacyCompiled.text);
+    const parsedReused = parseStoryUi(reused.text).find((s) => s.kind === 'ui');
+    expect(parsedReused?.kind).toBe('ui');
+    if (parsedReused?.kind === 'ui') {
+      expect(parsedReused.imageUrls).toEqual({ hero: allowedUrl });
+    }
 
-    // HTTP /api/story-ui/preview respects explicit allowRegex: false AND enforces Native runId even if allowRegex: true
+    // Legacy /api/story-ui/preview endpoint is removed (404)
     const store = createTestStore();
-    const bot = createNativeWorkBot(store);
-    const { chat } = createChat(store, {
-      title: '미리보기 정규식 검증',
-      botId: bot.id,
-      nativeStart: {
-        packageRevision: bot.revision,
-        startId: null,
-        storyUi: true,
-        idempotencyKey: randomUUID(),
-      },
-    });
-    const { run } = commitScene(store, chat.id, '장면', '본문');
-
     const app = Fastify();
     executionRoutes(app, store, {
       queue: {} as never,
@@ -765,36 +724,12 @@ root = Column([
       resolveCredential: () => undefined,
       executeCodex: undefined,
     });
-
-    // Studio preview (no runId, allowRegex: false) rejects ?regex
-    const studioRes = await app.inject({
+    const res = await app.inject({
       method: 'POST',
       url: '/api/story-ui/preview',
-      payload: { text: regexBlock, allowRegex: false },
+      payload: { text: rawBlock },
     });
-    expect(studioRes.statusCode).toBe(200);
-    expect(studioRes.json().failures.length).toBeGreaterThan(0);
-    expect(parseStoryUi(studioRes.json().text).some((s) => s.kind === 'ui')).toBe(false);
-
-    // Native run preview ignores client allowRegex: true
-    const nativeRunRes = await app.inject({
-      method: 'POST',
-      url: '/api/story-ui/preview',
-      payload: { text: regexBlock, runId: run.id, allowRegex: true },
-    });
-    expect(nativeRunRes.statusCode).toBe(200);
-    expect(nativeRunRes.json().failures.length).toBeGreaterThan(0);
-
-    // Legacy preview (no runId, no allowRegex) still compiles
-    const legacyRes = await app.inject({
-      method: 'POST',
-      url: '/api/story-ui/preview',
-      payload: { text: regexBlock },
-    });
-    expect(legacyRes.statusCode).toBe(200);
-    expect(legacyRes.json().failures).toEqual([]);
-    expect(parseStoryUi(legacyRes.json().text).some((s) => s.kind === 'ui')).toBe(true);
-
+    expect(res.statusCode).toBe(404);
     await app.close();
   });
 

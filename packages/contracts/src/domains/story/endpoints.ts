@@ -49,12 +49,6 @@ export const storyEndpoints = {
     method: 'GET',
     path: '/chats/:chatId/story-ui/pins',
   }),
-  saveStoryUiInputs: defineEndpoint<typeof operations.saveStoryUiInputs>()({
-    operation: 'story.saveStoryUiInputs',
-    method: 'POST',
-    path: '/chats/:chatId/story-ui/inputs',
-    bodyLimit: 32 * 1024,
-  }),
   runStoryUiAction: defineEndpoint<typeof operations.runStoryUiAction>()({
     operation: 'story.runStoryUiAction',
     method: 'POST',

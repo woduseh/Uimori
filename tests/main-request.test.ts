@@ -268,7 +268,6 @@ test('Story UI guidance is an opted-in execution contract, not reference-data in
     sourceRevision: 'source',
     sourceHash: 'a'.repeat(64),
     blockId: 'story-ui-0',
-    surfaceId: 'main',
     name: 'reply',
     context: { text: 'See you soon' },
     mode: 'short',
@@ -279,14 +278,14 @@ test('Story UI guidance is an opted-in execution contract, not reference-data in
   expect(JSON.stringify(request.input.source)).toContain('Short UI interaction');
   expect(JSON.stringify(request.input.source)).not.toContain(uiPrompt);
   const wire = encodeMainPreview(request, enabled.profile!.models.main!);
-  expect(JSON.stringify(wire.body)).toContain('# Story interface');
+  expect(JSON.stringify(wire.body)).toContain('# Story UI');
 });
 
 test('the writing prompt offers prose-only scenes and shows valid optional Story UI examples', () => {
   const prompt = storyUiPrompt();
   expect(prompt).toContain('entirely in prose');
-  expect(prompt).toContain('with or without choices');
-  const examples = prompt.match(/^<a2ui>\n[\s\S]*?^<\/a2ui>$/gm) ?? [];
+  expect(prompt).toContain('without choices');
+  const examples = prompt.match(/<story-ui\b[\s\S]*?<\/story-ui>/g) ?? [];
   expect(examples.length).toBeGreaterThan(0);
   for (const example of examples)
     expect(parseStoryUi(normalizeStoryUiOutput(example))[0].kind).toBe('ui');
@@ -295,14 +294,13 @@ test('the writing prompt offers prose-only scenes and shows valid optional Story
 test('the transmitted history, pins and action share one complete copy of each Story UI layout', async () => {
   const work = await snapshot();
   work.settings.storyUi = true;
-  const text = normalizeStoryUiOutput(`<a2ui>
-$/_uimori/pin = "status"
-root = Button(Text("SYNTHETIC_STATUS"), action=Event("roll", {sides: 20, count: 1}))
-</a2ui>
+  const text = normalizeStoryUiOutput(`<story-ui pin="status">
+  <Button action="roll" roll="1d20">SYNTHETIC_STATUS</Button>
+</story-ui>
 
-<a2ui>
-root = Button(Text("SYNTHETIC_REPLY"), action=Event("reply"))
-</a2ui>`);
+<story-ui>
+  <Button action="reply">SYNTHETIC_REPLY</Button>
+</story-ui>`);
   const blocks = parseStoryUi(text).filter((part) => part.kind === 'ui');
   expect(blocks).toHaveLength(2);
   const sourceHash = memoryHash(text);
@@ -322,7 +320,6 @@ root = Button(Text("SYNTHETIC_REPLY"), action=Event("reply"))
     sourceRevision: 'recent',
     sourceHash,
     blockId: blocks[0].id,
-    surfaceId: 'main',
     name: 'roll',
     mode: 'short',
     context: { sides: 20, count: 1 },
@@ -347,12 +344,11 @@ root = Button(Text("SYNTHETIC_REPLY"), action=Event("reply"))
   scene.content = [{ type: 'text', text: 'Only a fragment of this scene remains.' }];
   const partial = send(changed);
   expect(partial.wire.match(/SYNTHETIC_STATUS/g)).toHaveLength(1);
-  expect(partial.source).toMatchObject({ storyUi: { pinned: { status: blocks[0].expression } } });
+  expect(partial.source).toMatchObject({ storyUi: { pinned: { status: blocks[0].markup } } });
   work.storyUiAction = {
     sourceRevision: 'recent',
     sourceHash,
     blockId: blocks[1].id,
-    surfaceId: 'main',
     name: 'reply',
     mode: 'continue',
     context: {},
@@ -365,10 +361,10 @@ root = Button(Text("SYNTHETIC_REPLY"), action=Event("reply"))
   const shortened = compileSnapshotPrompt(work);
   shortened.promptCompilation!.messages.find(
     (m) => m.provenance.sourceRevision === 'recent'
-  )!.content = [{ type: 'text', text: blocks[1].expression }];
+  )!.content = [{ type: 'text', text: blocks[1].markup }];
   expect(send(shortened).source).toMatchObject({
     storyUi: {
-      pinned: { status: blocks[0].expression },
+      pinned: { status: blocks[0].markup },
       referenceLayout: expect.stringContaining('block 1'),
     },
   });
@@ -378,7 +374,7 @@ root = Button(Text("SYNTHETIC_REPLY"), action=Event("reply"))
   });
   await refreshNativeSnapshot(work);
   expect(send(work).source).toMatchObject({
-    storyUi: { pinned: { status: blocks[0].expression }, referenceLayout: blocks[1].expression },
+    storyUi: { pinned: { status: blocks[0].markup }, referenceLayout: blocks[1].markup },
   });
   work.history[0].sceneContext = {
     revision: 1,

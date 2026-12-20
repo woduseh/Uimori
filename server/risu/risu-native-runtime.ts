@@ -1,4 +1,4 @@
-import { isSafeRegex } from '#story-ui/scan';
+import { isSafeRegex } from '../../core/safe-regex.js';
 import {
   NATIVE_LUA_LIMITS,
   runNativeRisuLua,

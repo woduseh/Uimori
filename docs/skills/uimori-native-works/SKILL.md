@@ -37,6 +37,6 @@ These are Uimori's Korean user guides (also readable via `guide_read`):
 - [Editing and saving](../../EDITING.md): how the editors save, compare, and restore a resource.
 - [Native work scripts and interactive views](../../NATIVE-WORK-SCRIPTS.md): QuickJS-NG ES2023/TS hooks, `askAux`, persistent stage layers, Turn-0 opening switching, and `.uimori` v7.
 - [Native transfer](../../NATIVE-TRANSFER.md): `.uimori` v2–v7 archives carrying Native Works, QuickJS-NG Scripts, Custom Views, Embedded Fonts/Audio (`media/<hash>.bin`), Opening Gallery cards, Reference Documents, Entity Graphs, and Native Creative Presets.
-- [Story UI](../../STORY-UI.md): `<a2ui>` interactive blocks, safe host intents, visual components (`Figure`/`Stage`/`Strip`), and Directing Board pins.
+- [Story UI](../../STORY-UI.md): `<story-ui>` model-native interactive blocks, `<Canvas>` Shadow DOM escape hatch, safe host intents, and Directing Board pins.
 - [Translation guides](../../TRANSLATION-GUIDES.md): how work-level instructions, extra terms, and entity projections merge at translation time.
 - [Illustrations](../../ILLUSTRATIONS.md): character profiles, outfit reference images, crops, and illustration defaults.

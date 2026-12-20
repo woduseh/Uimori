@@ -35,7 +35,7 @@
 
 ### 검색 대상과 제외 범위
 - **검색 대상**:
-  - 현재 활성 갈래의 최신 수정본 원문(실행 기록 없는 단독 원고 `sources.run_id = NULL`·`request_text`·`is_opening` 포함), 장면 제목, 이야기 UI(`<a2ui>` / `uimori-ui`)의 표시 텍스트
+  - 현재 활성 갈래의 최신 수정본 원문(실행 기록 없는 단독 원고 `sources.run_id = NULL`·`request_text`·`is_opening` 포함), 장면 제목, 이야기 UI(`<story-ui>` / `uimori-ui`)의 표시 텍스트
   - 현재 원문 해시(hash)에 맞는 완료된 번역 (재번역 중이거나 실패한 경우 직전 성공본)
   - 저장된 요청
 - **검색 제외 대상**:

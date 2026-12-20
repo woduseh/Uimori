@@ -336,16 +336,6 @@ const chatActivitiesOutput = z.strictObject({
   nextCursor: z.string().nullable(),
 });
 
-export const previewStoryUiInput = z.strictObject({
-  text: z.string().max(1_000_000),
-  runId: nonBlank(200).optional(),
-  allowRegex: z.boolean().optional(),
-});
-export const previewStoryUiResult = z.strictObject({
-  text: z.string(),
-  failures: z.array(z.string()),
-});
-
 const sourceVersionEntry = z.strictObject({
   revision: z.int().nonnegative(),
   text: z.string(),
@@ -562,11 +552,6 @@ export const readerOperations = {
     'reader.listChatActivities',
     listChatActivitiesInput,
     chatActivitiesOutput
-  ),
-  previewStoryUi: defineOperation(
-    'reader.previewStoryUi',
-    previewStoryUiInput,
-    previewStoryUiResult
   ),
   readRun: defineOperation(
     'reader.readRun',

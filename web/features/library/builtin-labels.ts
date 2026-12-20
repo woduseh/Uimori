@@ -1,7 +1,7 @@
 import type { ProviderProtocol } from '../../../core/product.js';
 import type { TokenizerProfileId } from '../../../core/tokenizer-profiles.js';
 import type { UsageKind } from '#contracts';
-import type { StoryUiStyle } from '#story-ui/scan';
+import { normalizeStoryUiStyle, type StoryUiStyle } from '#story-ui/scan';
 import type { BuiltinThemeId, ThemeColorKey } from '../../../core/themes.js';
 import type { BuiltinPaletteId } from '../../../core/theme-palettes.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../../core/illustration-presets.js';
@@ -172,22 +172,17 @@ export const illustrationPresetTitle = (preset: Labeled): string =>
 const storyUiStyleLabels: Record<StoryUiStyle | 'auto', string> = {
   auto: '자동',
   default: '기본',
-  'east-asian': '동양풍',
-  fantasy: '서양 판타지',
   modern: '현대',
-  period: '시대극',
-  'blue-archive': '블루 아카이브',
-  idol: '아이돌 스테이지',
-  neon: '네온',
-  horror: '호러',
+  editorial: '종이와 인쇄',
+  'east-asian': '동양풍',
   tactical: '택티컬',
-  romance: '로맨스',
-  pop: '팝',
+  neon: '네온',
 };
-export const storyUiStyleLabel = (style: string): string =>
-  Object.hasOwn(storyUiStyleLabels, style)
-    ? storyUiStyleLabels[style as StoryUiStyle | 'auto']
-    : style;
+export const storyUiStyleLabel = (style: string): string => {
+  if (style === 'auto') return storyUiStyleLabels.auto;
+  const normalized = normalizeStoryUiStyle(style);
+  return normalized ? storyUiStyleLabels[normalized] : style;
+};
 
 const themeColorLabels: Record<ThemeColorKey, string> = {
   bg: '바탕',

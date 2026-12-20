@@ -186,29 +186,29 @@ function sendSse(response: import('node:http').ServerResponse, events: unknown[]
 }
 
 describe('sanitizePartialStoryText and canAcceptPartialRun', () => {
-  test('strips unclosed a2ui, ruby, comment, CBS, tag, and surrogate tails while preserving prose and fenced examples', () => {
+  test('strips unclosed story-ui, ruby, comment, CBS, tag, and surrogate tails while preserving prose and fenced examples', () => {
     expect(
       sanitizePartialStoryText(
-        '그녀는 창문을 열었다.\n\n<a2ui>\nroot = Frame(col, "Status")\ncol = Column(['
+        '그녀는 창문을 열었다.\n\n<story-ui>\n<Frame title="Status">\n<Text>진행 중'
       )
     ).toBe('그녀는 창문을 열었다.');
 
-    const fenced = '설명:\n```markdown\n<a2ui>\nexample\n```\n마지막 문장<ruby>漢';
+    const fenced = '설명:\n```markdown\n<story-ui>\nexample\n```\n마지막 문장<ruby>漢';
     expect(sanitizePartialStoryText(fenced)).toBe(
-      '설명:\n```markdown\n<a2ui>\nexample\n```\n마지막 문장'
+      '설명:\n```markdown\n<story-ui>\nexample\n```\n마지막 문장'
     );
 
     expect(sanitizePartialStoryText('본문 앞부분<!-- 닫히지 않은 주석')).toBe('본문 앞부분');
     expect(sanitizePartialStoryText('본문 앞부분 {{img::portrait')).toBe('본문 앞부분');
     expect(sanitizePartialStoryText('본문 앞부분 <span class="x')).toBe('본문 앞부분');
     expect(sanitizePartialStoryText(`정상 글\uD83D`)).toBe('정상 글');
-    expect(sanitizePartialStoryText('<a2ui>\nroot = Frame(')).toBe('');
+    expect(sanitizePartialStoryText('<story-ui>\n<Frame title="x">')).toBe('');
     expect(sanitizePartialStoryText('이야기 앞부분\n```uimori-ui')).toBe('이야기 앞부분');
     expect(sanitizePartialStoryText('이야기 앞부분\n<uimori-ui>{"surface":1')).toBe(
       '이야기 앞부분'
     );
     expect(hasSubstantivePartialStoryText('미성년자')).toBe(false);
-    expect(hasSubstantivePartialStoryText('<a2ui>\nroot = Frame(')).toBe(false);
+    expect(hasSubstantivePartialStoryText('<story-ui>\n<Frame title="x">')).toBe(false);
     expect(
       hasSubstantivePartialStoryText(
         'Midnight rain drummed against the observatory glass while the harbor bells rang.'
@@ -259,7 +259,7 @@ describe('sanitizePartialStoryText and canAcceptPartialRun', () => {
       canAcceptPartialRun({
         status: 'refused',
         sourceRevision: null,
-        partialText: '<a2ui>\nroot = Frame(',
+        partialText: '<story-ui>\n<Frame title="x">',
       })
     ).toBe(false);
     expect(
@@ -372,7 +372,7 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
         sendSse(
           response,
           interactionEvents({
-            text: '<a2ui>\nroot = Frame(',
+            text: '<story-ui>\n<Frame title="x">',
             refusalCode: 'prohibited_content',
             usage: { total_input_tokens: 10, total_output_tokens: 6 },
           })
@@ -383,7 +383,7 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
         sendSse(
           response,
           interactionEvents({
-            text: '한국어 장면 본문이 여기까지 자연스럽게 이어졌다. 창밖으로 스며드는 밤바람에 커튼이 흔들렸고, 그녀는 책상 위의 낡은 편지를 조심스레 펼쳤다.\n\n<a2ui>\nroot = Frame(col, "끊긴 UI"',
+            text: '한국어 장면 본문이 여기까지 자연스럽게 이어졌다. 창밖으로 스며드는 밤바람에 커튼이 흔들렸고, 그녀는 책상 위의 낡은 편지를 조심스레 펼쳤다.\n\n<story-ui>\n<Frame title="끊긴 UI">',
             refusalCode: 'prohibited_content',
             usage: { total_input_tokens: 15, total_output_tokens: 25 },
           })

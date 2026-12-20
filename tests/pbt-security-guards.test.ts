@@ -1,15 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isSafeRegex } from '#story-ui/scan';
-import {
-  evaluateStoryUiFunction,
-  parseStoryUiExpression,
-  resolveDynamicValue,
-  StoryUiDataModel,
-} from '#story-ui';
+import { parseStoryUiMarkup, scanStoryUi } from '#story-ui';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { isSafeRegex } from '../core/safe-regex.js';
 import { executeDbQuery } from '../server/db/db-query.js';
 import { Store } from '../server/store.js';
 import { pbtOptions } from './fixtures/pbt.js';
@@ -526,101 +521,57 @@ describe('PBT: safe-regex crash-freedom & runtime ReDoS oracle', () => {
   });
 });
 
-describe('PBT: StoryUiDataModel atomicity & story-ui-expression safety bounds', () => {
-  test('StoryUiDataModel.set is atomic on error and never pollutes Object.prototype', () => {
-    const segmentArb = fc.oneof(
+describe('PBT: Story UI v2 parser safety, prototype isolation & streaming resilience', () => {
+  test('parseStoryUiMarkup never throws or pollutes Object.prototype on arbitrary input', () => {
+    const tokenArb = fc.oneof(
       fc.constantFrom(
-        'a',
-        'b',
-        '0',
-        '1',
-        '99999',
-        '__proto__',
-        'constructor',
-        'prototype',
-        '~0',
-        '~1'
+        '<story-ui>',
+        '</story-ui>',
+        '<Card>',
+        '</Card>',
+        '<Canvas>',
+        '</Canvas>',
+        '<script>alert(1)</script>',
+        '<svg><rect /></svg>',
+        '__proto__="x"',
+        'constructor="y"',
+        'prototype="z"',
+        'onclick="evil()"',
+        'action="go"',
+        'roll="2d6"',
+        'style="modern"',
+        '<!-- comment -->',
+        '&lt;text&gt;'
       ),
-      fc.stringMatching(/^[a-z0-9_-]{1,8}$/)
+      fc.string({ maxLength: 24 })
     );
-    const pathArb = fc
-      .array(segmentArb, { minLength: 1, maxLength: 5 })
-      .map((segs) => `/${segs.join('/')}`);
+    const markupArb = fc
+      .array(tokenArb, { minLength: 1, maxLength: 16 })
+      .map((parts) => parts.join(' '));
 
     fc.assert(
-      fc.property(
-        pathArb,
-        fc.oneof(fc.string({ maxLength: 10 }), fc.integer(), fc.constant(null)),
-        (path, val) => {
-          const model = new StoryUiDataModel({ existing: 'primitive', arr: [1] });
-          const beforeRoot = structuredClone(model.root());
-          const beforeVersion = model.getVersion();
-          try {
-            model.set(path, val);
-            expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false);
-            if (val !== null) {
-              expect(model.get(path)).toEqual(val);
-              expect(model.getVersion()).toBe(beforeVersion + 1);
-            }
-          } catch {
-            expect(model.root()).toEqual(beforeRoot);
-            expect(model.getVersion()).toBe(beforeVersion);
-          }
-        }
-      ),
+      fc.property(markupArb, fc.boolean(), (raw, streaming) => {
+        const t0 = performance.now();
+        const doc = parseStoryUiMarkup(raw, { streaming });
+        expect(performance.now() - t0).toBeLessThan(100);
+        expect(Array.isArray(doc.nodes)).toBe(true);
+        expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false);
+        expect(Object.hasOwn(Object.prototype, 'x')).toBe(false);
+      }),
       pbtOptions(120)
     );
   });
 
-  test('formatString resists cyclic and exponential DAG expansion within bounded time & output size', () => {
-    // Cyclic self-doubling bomb
-    const cyclicData: Record<string, unknown> = {
-      x: `\${formatString(value: /x)}\${formatString(value: /x)}`,
-    };
-    const t0 = performance.now();
-    const cyclicOut = evaluateStoryUiFunction(
-      'formatString',
-      { value: cyclicData.x },
-      { data: cyclicData, basePath: '/' },
-      0
-    );
-    expect(performance.now() - t0).toBeLessThan(50);
-    expect(typeof cyclicOut).toBe('string');
-    expect((cyclicOut as string).length).toBeLessThanOrEqual(65_536);
-
-    // 18-level doubling DAG (2^18 = 262,144 expansions without a step/size budget)
-    const dag: Record<string, unknown> = { d0: 'xy' };
-    for (let i = 1; i <= 18; i++) {
-      dag[`d${i}`] = `\${formatString(value: /d${i - 1})}\${formatString(value: /d${i - 1})}`;
-    }
-    const t1 = performance.now();
-    const dagOut = resolveDynamicValue(
-      { '@call': 'formatString', args: { value: { '@path': '/d18' } } },
-      { data: dag, basePath: '/' }
-    );
-    expect(performance.now() - t1).toBeLessThan(50);
-    expect(typeof dagOut).toBe('string');
-    expect((dagOut as string).length).toBeLessThanOrEqual(65_536);
-  });
-
-  test('parseStoryUiExpression rejects malformed calls and numeric/formatNumber reject empty/null/boolean/Infinity', () => {
-    for (const bad of [`\${(a:1)}`, `\${foo(:1)}`, `\${foo(a:1 b:2)}`, `\${foo(a:)}`]) {
-      expect(() => parseStoryUiExpression(bad), bad).toThrow();
-    }
-    for (const nonNum of ['', '   ', null, undefined, false, true, [], 'Infinity', '-Infinity']) {
-      const check = evaluateStoryUiFunction(
-        'numeric',
-        { value: nonNum },
-        { data: {}, basePath: '/' },
-        0
-      ) as {
-        valid: boolean;
-      };
-      expect(check.valid, `numeric(${JSON.stringify(nonNum)})`).toBe(false);
-      expect(
-        evaluateStoryUiFunction('formatNumber', { value: nonNum }, { data: {}, basePath: '/' }, 0),
-        `formatNumber(${JSON.stringify(nonNum)})`
-      ).toBe('');
+  test('scanStoryUi safely handles unclosed streaming prefixes and arbitrary text', () => {
+    const sample =
+      '서두 문장\n\n<story-ui style="modern" pin="status">\n  <Card title="상태">\n    <Stat label="HP" value="80/100" />\n    <Canvas><div class="hud">LIVE</div></Canvas>\n  </Card>\n</story-ui>\n\n후속 문장';
+    for (let cut = 0; cut <= sample.length; cut += 3) {
+      const prefix = sample.slice(0, cut);
+      const streamed = scanStoryUi(prefix, { streaming: true });
+      const committed = scanStoryUi(prefix, { streaming: false });
+      expect(streamed.length).toBeGreaterThanOrEqual(0);
+      expect(committed.length).toBeGreaterThanOrEqual(0);
+      expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false);
     }
   });
 });

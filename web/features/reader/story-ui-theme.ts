@@ -1,12 +1,19 @@
-import { resolveStoryUiPresentation, type StoryUiStyleSetting } from '#story-ui/scan';
+import {
+  resolveStoryUiPresentation,
+  type StoryUiStyleMetadata,
+  type StoryUiStyleSetting,
+} from '#story-ui/scan';
 import { useContext } from 'react';
 import { ThemeContext } from '../settings/ThemeContext.js';
 
-export function useStoryUiPresentation(style: StoryUiStyleSetting | undefined, messages: unknown) {
+export function useStoryUiPresentation(
+  style: StoryUiStyleSetting | undefined,
+  meta: StoryUiStyleMetadata | undefined
+) {
   const themeState = useContext(ThemeContext);
   return resolveStoryUiPresentation(
     style,
-    messages,
+    meta,
     themeState?.disabled ? undefined : themeState?.catalog,
     themeState?.scope.botId
   );

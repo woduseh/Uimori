@@ -8,7 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { type StoryUiMessage, scanStoryUi } from '#story-ui/scan';
+import { scanStoryUi } from '#story-ui/scan';
 import {
   hasCompleteNativeMediaToken,
   stripIncompleteStreamingMediaTail,
@@ -21,18 +21,15 @@ import {
 import type { ResponseTaskKind } from '../../../core/response-stream.js';
 import { createResponseStreamStore, isResponseTaskActive } from './response-stream-store.js';
 import { HelperMessageProse } from '../helper/HelperMessageProse.js';
-import { StoryUi } from './LazyStoryUi.js';
+import { LegacyStoryUi, StoryUi } from './LazyStoryUi.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
 import { PlainProse, Prose } from './Prose.js';
 import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
 import { useOptionalPresentation } from '../workspace/PresentationContext.js';
 import { resolveEffectiveVisualDensity } from './visuals/visual-state.js';
-import { StoryUiPreviewBlock } from './StoryUiPreviewBlock.js';
 import { useStoryUiSegments } from './story-ui-parser.js';
 import './streaming-response.css';
-
-const neverCompiled = (_value: unknown): _value is StoryUiMessage[] => false;
 
 type StoryStyle = import('#story-ui/scan').StoryUiStyleSetting;
 
@@ -134,8 +131,10 @@ const StreamingHelperText = memo(function StreamingHelperText({
 }) {
   if (finished) return text ? <HelperMessageProse text={text} /> : null;
   const { blocks, pending } = splitCompletedParagraphBlocks(text);
-  const last = pending.includes('<a2ui>') ? scanStoryUi(pending, neverCompiled).at(-1) : undefined;
-  const composing = last?.kind === 'pending' && last.text.startsWith('<a2ui>');
+  const last = pending.includes('<story-ui')
+    ? scanStoryUi(pending, { streaming: true }).at(-1)
+    : undefined;
+  const composing = last?.kind === 'ui' && last.streaming;
   return (
     <div className="helper-prose-stream">
       {blocks.map((block, index) => (
@@ -152,14 +151,13 @@ const StreamingHelperText = memo(function StreamingHelperText({
 export const StreamingStoryText = memo(function StreamingStoryText({
   text,
   style,
-  runId,
   isNativeWork = false,
   imageAliases,
   botAssetsEnabled = true,
   unresolvedImagePolicy,
   finished = false,
 }: StreamingStoryProps & { finished?: boolean }) {
-  const parts = useStoryUiSegments(text);
+  const parts = useStoryUiSegments(text, !finished);
   const disableBotAssets = !botAssetsEnabled;
   const effectiveAliases = disableBotAssets ? undefined : imageAliases;
   const effectivePolicy = unresolvedImagePolicy ?? (isNativeWork ? 'omit' : 'literal');
@@ -170,7 +168,6 @@ export const StreamingStoryText = memo(function StreamingStoryText({
       (url): url is string => typeof url === 'string' && url.length > 0
     );
   }, [isNativeWork, disableBotAssets, effectiveAliases]);
-  if (!parts) return <LoadingState presentation="placeholder" label={'결과 불러오는 중…'} />;
   return (
     <>
       {parts.map((part, index) =>
@@ -182,7 +179,7 @@ export const StreamingStoryText = memo(function StreamingStoryText({
                 finished
                   ? part.text
                   : stripIncompleteStreamingMediaTail(
-                      part.text.replace(/<(?:a(?:2(?:u(?:i)?)?)?)?$/u, '')
+                      part.text.replace(/<(?:s(?:t(?:o(?:r(?:y(?:-(?:u(?:i)?)?)?)?)?)?)?)?$/iu, '')
                     )
               }
               finished={finished}
@@ -204,31 +201,12 @@ export const StreamingStoryText = memo(function StreamingStoryText({
             key={part.id}
             segment={part}
             style={style}
-            disableVariableSync={isNativeWork}
-            allowRegex={!isNativeWork}
             allowedImageUrls={allowedStreamingUrls}
             disableBotAssets={disableBotAssets}
           />
-        ) : part.kind === 'pending' && finished ? (
-          <Prose
-            key={part.id}
-            text={part.text}
-            imageAliases={effectiveAliases}
-            disableBotAssets={disableBotAssets}
-            unresolvedImagePolicy={effectivePolicy}
-          />
-        ) : part.text.startsWith('<a2ui>') ? (
-          <StoryUiPreviewBlock
-            key={part.id}
-            text={part.text}
-            style={style}
-            runId={runId}
-            disableVariableSync={isNativeWork}
-            allowRegex={!isNativeWork}
-            allowedImageUrls={allowedStreamingUrls}
-            disableBotAssets={disableBotAssets}
-          />
-        ) : null
+        ) : (
+          <LegacyStoryUi key={part.id} text={part.text} />
+        )
       )}
     </>
   );

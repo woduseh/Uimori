@@ -125,59 +125,53 @@ async function waitForRunSettled(app: App, runId: string, timeoutMs = 5_000) {
 }
 
 describe('resolveStoryUiCbsInBlock', () => {
-  test('substitutes CBS in normal and triple-quoted strings while escaping quotes/newlines and preserving img tags and raw CSS', () => {
-    const block = `<a2ui>
-$/_uimori/css = r"""& { content: "{{user}}"; }"""
-// {{user}} comment stays untouched
-root = Frame(body, "{{char}} 현황", "동행: {{user}}")
-body = Column([
-  Image("{{img::mira_smile}}", description="{{char}}"),
-  Text("""소지금: {{getvar::gold}}G
-인사: {{user}}""")
-])
-</a2ui>`;
+  test('substitutes CBS in markup attributes and text while escaping quotes and preserving img tags and raw <style> CSS', () => {
+    const block = `<story-ui>
+  <style>& { content: "{{user}}"; }</style>
+  <!-- {{user}} comment stays untouched -->
+  <Frame title="{{char}} 현황" subtitle="동행: {{user}}">
+    <Image src="{{img::mira_smile}}" alt="{{char}}" />
+    <Text>소지금: {{getvar::gold}}G
+인사: {{user}}</Text>
+  </Frame>
+</story-ui>`;
     const resolved = resolveStoryUiCbsInBlock(block, (text) =>
       text
         .replaceAll('{{char}}', '미라')
         .replaceAll('{{user}}', '서진 "선장"\n2호')
         .replaceAll('{{getvar::gold}}', '120')
     );
-    expect(resolved).toContain('r"""& { content: "{{user}}"; }"""');
-    expect(resolved).toContain('// {{user}} comment stays untouched');
-    expect(resolved).toContain('"미라 현황"');
-    expect(resolved).toContain('"동행: 서진 \\"선장\\"\\n2호"');
-    expect(resolved).toContain('Image("{{img::mira_smile}}", description="미라")');
-    expect(resolved).toContain('소지금: 120G\n인사: 서진 \\"선장\\"\n2호');
+    expect(resolved).toContain('<style>& { content: "{{user}}"; }</style>');
+    expect(resolved).toContain('<!-- {{user}} comment stays untouched -->');
+    expect(resolved).toContain('title="미라 현황"');
+    expect(resolved).toContain('subtitle="동행: 서진 &quot;선장&quot; 2호"');
+    expect(resolved).toContain('<Image src="{{img::mira_smile}}" alt="미라" />');
+    expect(resolved).toContain('소지금: 120G\n인사: 서진 "선장"\n2호');
   });
 });
 
 describe('packageStart Story UI compilation and runtime integration', () => {
   const richOpening = `"어서 와, {{user}}!" {{char}}가 웃었다.
 
-<a2ui>
-$/_uimori/pin = "status"
-$/callsign = ""
-root = Frame(body, "{{char}} 현황", "동행: {{user}}", kind="system")
-body = Column([
-  Image("{{img::mira_smile}}", description="{{char}}"),
-  Text("초기 소지금: {{getvar::gold}}G"),
-  TextField("호출 부호", $/callsign, "HARBOR"),
-  Button(Text("주사위 굴리기"), action=Event("roll", {sides: 20, count: 1}))
-])
-</a2ui>`;
+<story-ui pin="status">
+  <Frame title="{{char}} 현황" subtitle="동행: {{user}}" kind="system">
+    <Image src="{{img::mira_smile}}" alt="{{char}}" />
+    <Text>초기 소지금: {{getvar::gold}}G</Text>
+    <Field name="callsign" label="호출 부호" placeholder="HARBOR" />
+    <Button action="roll" roll="1d20">주사위 굴리기</Button>
+  </Frame>
+</story-ui>`;
 
   const altOpening = `두 번째 도입문입니다.
 
-<a2ui>
-$/_uimori/pin = "status"
-root = Frame(body, "야간 경보", kind="system")
-body = Column([
-  Text("등대 불빛이 꺼졌어요, {{user}}."),
-  Button(Text("등대로 이동"), action=Event("go_lighthouse"))
-])
-</a2ui>`;
+<story-ui pin="status">
+  <Frame title="야간 경보" kind="system">
+    <Text>등대 불빛이 꺼졌어요, {{user}}.</Text>
+    <Button action="go_lighthouse">등대로 이동</Button>
+  </Frame>
+</story-ui>`;
 
-  test('compiles <a2ui> with card assets and CBS when storyUi is true, keeps prose raw for editDisplay, and supports pin/roll/replace/copy', async () => {
+  test('compiles <story-ui> with card assets and CBS when storyUi is true, keeps prose raw for editDisplay, and supports pin/roll/replace/copy', async () => {
     const app = await createTestApp();
     const { bot, blobHash } = await createStoryUiBot(app, {
       firstMes: richOpening,
@@ -215,18 +209,18 @@ body = Column([
     expect(isAuthoredOpening(started.run.snapshot)).toBe(true);
 
     const openingSource = app.store.source(started.run.sourceRevision!);
-    // Prose outside <a2ui> remains raw for dynamic editDisplay rendering.
+    // Prose outside <story-ui> remains raw for dynamic editDisplay rendering.
     expect(openingSource.text).toContain('"어서 와, {{user}}!" {{char}}가 웃었다.');
-    // <a2ui> block is compiled into canonical uimori-ui fence with resolved assets & CBS.
+    // <story-ui> block with resolved image assets is stored in a uimori-ui v2 fence.
     expect(openingSource.text).toContain('```uimori-ui\n');
     const segments = parseStoryUi(openingSource.text);
     const uiBlock = segments.find((part) => part.kind === 'ui');
     expect(uiBlock?.kind).toBe('ui');
     if (uiBlock?.kind !== 'ui') throw new Error('expected compiled UI segment');
     expect(uiBlock.imageUrls).toEqual({ mira_smile: `/api/package-image-blobs/${blobHash}` });
-    expect(uiBlock.expression).toContain('"미라 현황"');
-    expect(uiBlock.expression).toContain('"동행: 서진"');
-    expect(uiBlock.expression).toContain('초기 소지금: 120G');
+    expect(uiBlock.markup).toContain('title="미라 현황"');
+    expect(uiBlock.markup).toContain('subtitle="동행: 서진"');
+    expect(uiBlock.markup).toContain('초기 소지금: 120G');
 
     // editDisplay masks the compiled Story UI block and still formats prose quotes cleanly.
     const presRes = await app.inject({
@@ -244,7 +238,7 @@ body = Column([
     );
     expect(presentation.original.html).toContain('<div data-uimori-story-ui="0"></div>');
 
-    // Pinned board endpoint returns the authored opening's $/_uimori/pin slot.
+    // Pinned board endpoint returns the authored opening's pin slot.
     const pinsRes = await app.inject({
       method: 'GET',
       url: `/api/chats/${chat.id}/story-ui/pins`,
@@ -253,20 +247,6 @@ body = Column([
     const pinsBody = pinsRes.json() as { pins: { slot: string; sourceId: string }[] };
     expect(pinsBody.pins).toHaveLength(1);
     expect(pinsBody.pins[0]).toMatchObject({ slot: 'status', sourceId: openingSource.id });
-
-    // Interactive input persistence works on the authored opening.
-    const inputsRes = await app.inject({
-      method: 'POST',
-      url: `/api/chats/${chat.id}/story-ui/inputs`,
-      payload: {
-        sourceRevision: openingSource.id,
-        sourceHash: openingSource.hash,
-        blockId: uiBlock.id,
-        values: { callsign: 'ORION' },
-      },
-    });
-    expect(inputsRes.statusCode).toBe(200);
-    expect((inputsRes.json() as { values: Record<string, string> }).values.callsign).toBe('ORION');
 
     // Copying the chat preserves compiled Story UI, pinned blobs, and authored opening state.
     const copy = captureChatCopy(app.store, chat.id);
@@ -312,7 +292,7 @@ body = Column([
     const altUi = parseStoryUi(altSource.text).find((part) => part.kind === 'ui');
     expect(altUi?.kind).toBe('ui');
     if (altUi?.kind === 'ui') {
-      expect(altUi.expression).toContain('등대 불빛이 꺼졌어요, 서진.');
+      expect(altUi.markup).toContain('등대 불빛이 꺼졌어요, 서진.');
     }
 
     // Switch back to start-0 and trigger Event("roll", {sides: 20, count: 1}).
@@ -351,7 +331,7 @@ body = Column([
     expect(canChangePackageStart(app.store, chat.id)).toBe(false);
   });
 
-  test('keeps raw <a2ui> uncompiled when storyUi is false', async () => {
+  test('keeps raw <story-ui> uncompiled when storyUi is false', async () => {
     const app = await createTestApp();
     const { bot } = await createStoryUiBot(app, { firstMes: richOpening });
     const chat = app.store.createChat('Story UI 비활성 테스트', { botId: bot.id });
@@ -370,7 +350,7 @@ body = Column([
     expect(source.text).not.toContain('```uimori-ui');
   });
 
-  test('nativeRisuStartPreview and nativeRisuDraftPreview compile and mask <a2ui> blocks without spurious issues', async () => {
+  test('nativeRisuStartPreview and nativeRisuDraftPreview compile and mask <story-ui> blocks without spurious issues', async () => {
     const app = await createTestApp();
     const { bot, blobHash } = await createStoryUiBot(app, {
       firstMes: richOpening,
@@ -393,7 +373,7 @@ body = Column([
     expect(previewUi?.kind).toBe('ui');
     if (previewUi?.kind === 'ui') {
       expect(previewUi.imageUrls).toEqual({ mira_smile: `/api/package-image-blobs/${blobHash}` });
-      expect(previewUi.expression).toContain('"동행: 서진"');
+      expect(previewUi.markup).toContain('subtitle="동행: 서진"');
     }
 
     const plainPreview = await nativeRisuStartPreview(app.store, bot.id, {
@@ -416,7 +396,7 @@ body = Column([
     if ('failure' in draftPreview) throw new Error(draftPreview.failure);
     expect(draftPreview.issues).toEqual([]);
     expect(draftPreview.html).toContain('<div data-uimori-story-ui="0"></div>');
-    expect(draftPreview.storyUiText).toContain('```uimori-ui\n');
+    expect(draftPreview.storyUiText).toContain('<story-ui');
     expect(draftPreview.storyUiText).toContain('등대 불빛이 꺼졌어요, 서진.');
   });
 });

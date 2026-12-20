@@ -86,7 +86,7 @@ async function renderStart(
       ),
     };
     let storyUiSource = start;
-    if (start.includes('<a2ui>')) {
+    if (start.includes('<story-ui')) {
       const storyAssetUrls = indexRisuAssetUrls([{ pkg, native }]);
       let cbs: ReturnType<typeof createNativeRisuCbs> | undefined;
       storyUiSource = compileStoryUiBlocks(start, {
@@ -150,10 +150,9 @@ function renderNativeWorkStartPreview(store: Store, content: NativeWorkContent, 
     return resolveNativeVisualCue(catalog, assetName)?.url;
   };
   let storyUiSource = startText;
-  if (startText.includes('<a2ui>')) {
+  if (startText.includes('<story-ui')) {
     storyUiSource = compileStoryUiBlocks(startText, {
       resolveImage,
-      allowRegex: false,
     }).text;
   }
   const masked = maskStoryUiForRisuDisplay(storyUiSource);

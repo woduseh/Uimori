@@ -112,36 +112,16 @@ const storyUiPinsOutput = z.strictObject({
   ),
 });
 
-export const saveStoryUiInputsInput = z.strictObject({
-  ...chatTarget,
-  sourceRevision: id,
-  sourceHash: hash,
-  blockId: id,
-  values: z.record(z.string(), z.unknown()),
-});
-
-const saveStoryUiInputsOutput = z.strictObject({
-  ok: z.literal(true),
-  revision: z.int().nonnegative(),
-  values: z.record(z.string(), z.string()),
-});
-
 export const runStoryUiActionInput = z.strictObject({
   ...chatTarget,
   sourceRevision: id,
   sourceHash: hash,
   blockId: id,
-  surfaceId: z
-    .string()
-    .max(100)
-    .refine((value): value is 'main' => value === 'main', 'Invalid surface ID')
-    .optional(),
   componentId: nonBlank(200).optional(),
   eventName: nonBlank(200),
   context: z.record(z.string(), z.unknown()),
   mode: z.enum(['short', 'continue']),
   idempotencyKey: nonBlank(120),
-  inputValues: z.record(z.string(), z.unknown()).optional(),
 });
 
 const workStateSnapshotOutput = z.strictObject({
@@ -267,11 +247,6 @@ export const storyOperations = {
     'story.readStoryUiPins',
     readStoryUiPinsInput,
     storyUiPinsOutput
-  ),
-  saveStoryUiInputs: defineOperation(
-    'story.saveStoryUiInputs',
-    saveStoryUiInputsInput,
-    saveStoryUiInputsOutput
   ),
   runStoryUiAction: defineOperation(
     'story.runStoryUiAction',

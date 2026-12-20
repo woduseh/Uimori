@@ -1,14 +1,8 @@
 export const storyUiStyles = [
   'default',
-  'east-asian',
-  'fantasy',
   'modern',
-  'period',
-  'blue-archive',
-  'idol',
-  'neon',
-  'horror',
+  'editorial',
+  'east-asian',
   'tactical',
-  'romance',
-  'pop',
+  'neon',
 ] as const;

@@ -1,8 +1,6 @@
-import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
+import { scanStoryUi } from '#story-ui/scan';
 import { stripIncompleteMarkupTail } from './translation-continuation.js';
 import type { Run, RunSnapshot } from './types.js';
-
-const neverCompiled = (_value: unknown): _value is StoryUiMessage[] => false;
 
 export const MIN_AUTO_PARTIAL_SALVAGE_CHARS = 40;
 
@@ -12,11 +10,11 @@ const TRAILING_NARRATIVE_WRITEBACK_RE = /\s*<narrative_writeback(?:\b[\s\S]*|$)/
 export function sanitizePartialStoryText(raw: string): string {
   let text = raw.replace(/\r\n?/gu, '\n');
   text = text.replace(TRAILING_NARRATIVE_WRITEBACK_RE, '');
-  if (text.includes('<a2ui>') || text.includes('```uimori-ui')) {
-    const segments = scanStoryUi(text, neverCompiled);
-    const pending = segments.at(-1);
-    if (pending?.kind === 'pending') {
-      text = text.slice(0, pending.start);
+  if (text.includes('<story-ui') || text.includes('<a2ui>') || text.includes('```uimori-ui')) {
+    const segments = scanStoryUi(text, { streaming: true });
+    const last = segments.at(-1);
+    if (last?.kind === 'ui' && last.streaming) {
+      text = text.slice(0, last.start);
     }
   }
   const lastUimoriUi = text.toLowerCase().lastIndexOf('<uimori-ui');

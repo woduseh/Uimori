@@ -584,10 +584,10 @@ describe('end-to-end Story UI translation and main streams through createApp', (
   };
 
   const storyUiBlocks = [
-    '<a2ui>root = Message("항구에 도착했어", "미라")</a2ui>',
-    '<a2ui>root = Column([Text("Harbor status"), Button(Text("Ring the bell"), action=Event("ring"))])</a2ui>',
-    '<a2ui>root = Message("The tide is turning", "Harbor master")</a2ui>',
-    '<a2ui>root = Column([Text("Lanterns lit"), Text("Nets mended")])</a2ui>',
+    '<story-ui><Message sender="미라">항구에 도착했어</Message></story-ui>',
+    '<story-ui><Text>Harbor status</Text><Button action="ring">Ring the bell</Button></story-ui>',
+    '<story-ui><Message sender="Harbor master">The tide is turning</Message></story-ui>',
+    '<story-ui><Text>Lanterns lit</Text><Text>Nets mended</Text></story-ui>',
   ].map((expression) => normalizeStoryUiOutput(expression));
 
   const sceneText = () => {

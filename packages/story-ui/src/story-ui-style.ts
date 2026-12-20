@@ -1,6 +1,6 @@
+import { storyUiStyles } from '#contracts';
 import { IDENTITY_PATTERN } from '../../../core/identity.js';
 import type { Theme, ThemeCatalog } from '../../../core/themes.js';
-import { storyUiStyles } from '#contracts';
 
 export { storyUiStyles };
 
@@ -12,41 +12,68 @@ export type StoryUiPresentation = {
   theme?: Theme;
 };
 
+/** Maps removed v1 genre-specific preset names to their consolidated v2 design axis. */
+const LEGACY_STORY_UI_STYLE_ALIASES: Readonly<Record<string, StoryUiStyle>> = {
+  fantasy: 'editorial',
+  period: 'editorial',
+  romance: 'editorial',
+  'blue-archive': 'modern',
+  idol: 'modern',
+  pop: 'modern',
+  horror: 'neon',
+};
+
 export function isStoryUiStyle(value: unknown): value is StoryUiStyle {
   return typeof value === 'string' && (storyUiStyles as readonly string[]).includes(value);
 }
+
+export function normalizeStoryUiStyle(value: unknown): StoryUiStyle | undefined {
+  if (isStoryUiStyle(value)) return value;
+  if (typeof value === 'string' && Object.hasOwn(LEGACY_STORY_UI_STYLE_ALIASES, value)) {
+    return LEGACY_STORY_UI_STYLE_ALIASES[value];
+  }
+  return undefined;
+}
+
 export function isStoryUiThemeSetting(value: unknown): value is StoryUiThemeSetting {
   if (typeof value !== 'string' || !value.startsWith('theme:')) return false;
   const id = value.slice('theme:'.length);
   return id.length <= 100 && IDENTITY_PATTERN.test(id);
 }
+
+export function normalizeStoryUiStyleSetting(value: unknown): StoryUiStyleSetting | undefined {
+  if (value === 'auto') return 'auto';
+  const normalized = normalizeStoryUiStyle(value);
+  if (normalized) return normalized;
+  if (isStoryUiThemeSetting(value)) return value;
+  return undefined;
+}
+
 export function isStoryUiStyleSetting(value: unknown): value is StoryUiStyleSetting {
-  return value === 'auto' || isStoryUiStyle(value) || isStoryUiThemeSetting(value);
+  return normalizeStoryUiStyleSetting(value) !== undefined;
 }
 
-function blockMetadata(messages: unknown, key: 'style' | 'css' | 'pin'): unknown {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    !!value && typeof value === 'object' && !Array.isArray(value);
-  const message = Array.isArray(messages) ? messages[0] : undefined;
-  const surface = record(message) ? message.createSurface : undefined;
-  const dataModel = record(surface) ? surface.dataModel : undefined;
-  const metadata = record(dataModel) ? dataModel._uimori : undefined;
-  return record(metadata) ? metadata[key] : undefined;
-}
-const modelStoryUiStyle = (messages: unknown) => blockMetadata(messages, 'style');
+export type StoryUiStyleMetadata = {
+  style?: string;
+  pin?: string;
+  css?: string;
+};
 
-export function storyUiPinSlot(messages: unknown): string | undefined {
-  const pin = blockMetadata(messages, 'pin');
-  return typeof pin === 'string' && /^[a-z][a-z0-9-]{0,23}$/u.test(pin) ? pin : undefined;
+const PIN_SLOT_RE = /^[a-z][a-z0-9-]{0,23}$/u;
+
+export function storyUiPinSlot(meta: StoryUiStyleMetadata | undefined): string | undefined {
+  const pin = meta?.pin?.trim();
+  return pin && PIN_SLOT_RE.test(pin) ? pin : undefined;
 }
 
 export function storyUiBlockCss(
   setting: StoryUiStyleSetting | undefined,
-  messages: unknown,
+  meta: StoryUiStyleMetadata | undefined,
   presentation: StoryUiPresentation
 ): string {
-  const css = blockMetadata(messages, 'css');
+  const css = meta?.css;
   return typeof css === 'string' &&
+    css.trim().length > 0 &&
     (setting === undefined || setting === 'auto') &&
     !presentation.theme
     ? css
@@ -57,8 +84,14 @@ function customStoryUiPresentation(
   catalog: ThemeCatalog | undefined,
   id: string | undefined
 ): StoryUiPresentation | undefined {
-  const theme = id && catalog?.themes.find((item) => item.id === id);
-  if (theme && theme.storyUi) return { style: theme.storyUi.baseStyle, theme };
+  const theme = id ? catalog?.themes.find((item) => item.id === id) : undefined;
+  if (theme?.storyUi) {
+    return {
+      style: normalizeStoryUiStyle(theme.storyUi.baseStyle) ?? 'default',
+      theme,
+    };
+  }
+  return undefined;
 }
 
 export function resolveFixedStoryUiPresentation(
@@ -66,7 +99,8 @@ export function resolveFixedStoryUiPresentation(
   catalog?: ThemeCatalog,
   botId?: string
 ): StoryUiPresentation | undefined {
-  if (isStoryUiStyle(setting)) return { style: setting };
+  const normalized = normalizeStoryUiStyle(setting);
+  if (normalized) return { style: normalized };
   if (isStoryUiThemeSetting(setting)) {
     return customStoryUiPresentation(catalog, setting.slice('theme:'.length));
   }
@@ -80,14 +114,15 @@ export function resolveFixedStoryUiPresentation(
 
 export function resolveStoryUiPresentation(
   setting: StoryUiStyleSetting | undefined,
-  messages: unknown,
+  meta: StoryUiStyleMetadata | undefined,
   catalog?: ThemeCatalog,
   botId?: string
 ): StoryUiPresentation {
   const selected = resolveFixedStoryUiPresentation(setting, catalog, botId);
   if (selected) return selected;
-  const model = modelStoryUiStyle(messages);
-  if (isStoryUiStyle(model)) return { style: model };
+  const model = meta?.style;
+  const modelStyle = normalizeStoryUiStyle(model);
+  if (modelStyle) return { style: modelStyle };
   if (isStoryUiThemeSetting(model)) {
     const modelTheme = customStoryUiPresentation(catalog, model.slice('theme:'.length));
     if (modelTheme) return modelTheme;
@@ -97,7 +132,7 @@ export function resolveStoryUiPresentation(
 
 export function resolveStoryUiStyle(
   setting: StoryUiStyleSetting | undefined,
-  messages: unknown
+  meta: StoryUiStyleMetadata | undefined
 ): StoryUiStyle {
-  return resolveStoryUiPresentation(setting, messages).style;
+  return resolveStoryUiPresentation(setting, meta).style;
 }

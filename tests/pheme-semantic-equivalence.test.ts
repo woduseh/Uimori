@@ -1747,7 +1747,7 @@ describe('Suite 9: Multi-Protocol Wire & Multi-Turn Cache Prefix Stability', () 
             id: 'theme:schale-dark',
             title: 'Schale Dark',
             description: 'Evening office theme',
-            baseStyle: 'blue-archive',
+            baseStyle: 'modern',
           },
         ],
       },

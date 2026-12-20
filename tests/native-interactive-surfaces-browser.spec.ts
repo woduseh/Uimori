@@ -97,36 +97,32 @@ test('PR 4: uimori.prefillComposer draft protection, uimori.openPanel, unsupport
 
   const openingText = `별관 2층 창가 너머로 저녁 노을이 번지고 있었다.
 
-<a2ui>
-$/_uimori/pin = "status"
-$/meta = {loc: "별관 2층 · 저녁"}
-root = Frame(Column([
-  Stat("단서", "3건", tone="accent"),
-  Button(Text("패널에서 노트 열기"), action=Event("uimori.openPanel", {panel: "notes"}))
-]), "탐사 현황", subtitle=$/meta/loc, kind="system")
-</a2ui>
+<story-ui pin="status">
+  <Frame title="탐사 현황" subtitle="별관 2층 · 저녁" kind="system">
+    <Stat label="단서" value="3건" tone="accent" />
+    <Button panel="notes">패널에서 노트 열기</Button>
+  </Frame>
+</story-ui>
 
-<a2ui>
-$/_uimori/pin = "clues"
-root = Frame(Column([
-  Text("낡은 열쇠와 쪽지", variant="body")
-]), "단서 수첩", subtitle="열쇠 확보", kind="note")
-</a2ui>
+<story-ui pin="clues">
+  <Frame title="단서 수첩" subtitle="열쇠 확보" kind="note">
+    <Text>낡은 열쇠와 쪽지</Text>
+  </Frame>
+</story-ui>
 
-<a2ui>
-$/bad = "동적 값"
-root = Frame(Column([
-  Text("행동 제안", variant="title"),
-  Row([
-    Button(Text("창문 밖 살피기"), action=Event("uimori.prefillComposer", {text: "창문 커튼을 살짝 젖혀 골목 아래를 내려다본다."})),
-    Button(Text("작품 설정 열기"), action=Event("uimori.openPanel", {panel: "work"})),
-    Button(Text("작가 노트 열기"), action=Event("uimori.openPanel", {panel: "notes"})),
-    Button(Text("현황판 열기"), action=Event("uimori.openPanel", {panel: "pinned"})),
-    Button(Text("미지원 호스트 동작"), action=Event("uimori.setControl", {id: "tone", value: "warm"})),
-    Button(Text("동적 바인딩 차단"), action=Event("uimori.prefillComposer", {text: $/bad}))
-  ])
-]), "현장 선택", kind="panel")
-</a2ui>`;
+<story-ui>
+  <Frame title="현장 선택" kind="panel">
+    <Text variant="title">행동 제안</Text>
+    <Row>
+      <Button prefill="창문 커튼을 살짝 젖혀 골목 아래를 내려다본다.">창문 밖 살피기</Button>
+      <Button panel="work">작품 설정 열기</Button>
+      <Button panel="notes">작가 노트 열기</Button>
+      <Button panel="pinned">현황판 열기</Button>
+      <Button action="uimori.setControl" id="tone" value="warm">미지원 호스트 동작</Button>
+      <Button action="uimori.prefillComposer" text="   ">빈 프리필 차단</Button>
+    </Row>
+  </Frame>
+</story-ui>`;
 
   const work = createEmptyNativeWork('roleplay');
   work.premiseMd = '별관 동아리실의 조용한 미스터리.';
@@ -160,7 +156,7 @@ root = Frame(Column([
     {
       id: 'ep-nc',
       title: '단순 시작',
-      textMd: `조용한 복도였다.\n\n<a2ui>\nroot = Frame(Column([\n  Button(Text("없는 작품 탭 요청"), action=Event("uimori.openPanel", {panel: "work"}))\n]), "안내", kind="panel")\n</a2ui>`,
+      textMd: `조용한 복도였다.\n\n<story-ui>\n  <Frame title="안내" kind="panel">\n    <Button panel="work">없는 작품 탭 요청</Button>\n  </Frame>\n</story-ui>`,
     },
   ];
   await apiJson<Content>(request, 'POST', '/api/content', {
@@ -272,7 +268,7 @@ root = Frame(Column([
     );
     await expect(firstScene.getByRole('button', { name: '보내기', exact: true })).toHaveCount(0);
 
-    await firstScene.getByRole('button', { name: '동적 바인딩 차단' }).click();
+    await firstScene.getByRole('button', { name: '빈 프리필 차단' }).click();
     await expect(firstScene.getByTestId('story-ui-host-notice')).toContainText(
       '지원하지 않는 화면 동작이에요.'
     );

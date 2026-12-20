@@ -86,7 +86,7 @@ function inlineCodeRanges(text: string, fences: readonly Range[]): Range[] {
 function storyUiTagRanges(text: string, codeRanges: readonly Range[]): Range[] {
   const ranges: Range[] = [];
   const inCode = (pos: number) => codeRanges.some(([start, end]) => pos >= start && pos < end);
-  const openRe = /<(a2ui|uimori-ui)\b[^>]*>/giu;
+  const openRe = /<(story-ui|a2ui|uimori-ui)\b[^>]*>/giu;
   let cursor = 0;
   while (cursor < text.length) {
     openRe.lastIndex = cursor;
@@ -323,8 +323,13 @@ function endsInsideOpenCodeOrStoryUi(text: string): boolean {
   }
   if (openTickLen > 0) return true;
 
-  const lastA2uiOpen = text.lastIndexOf('<a2ui>');
-  const lastA2uiClose = text.lastIndexOf('</a2ui>');
+  const lower = text.toLowerCase();
+  const lastStoryUiOpen = lower.lastIndexOf('<story-ui');
+  const lastStoryUiClose = lower.lastIndexOf('</story-ui>');
+  if (lastStoryUiOpen > lastStoryUiClose) return true;
+
+  const lastA2uiOpen = lower.lastIndexOf('<a2ui>');
+  const lastA2uiClose = lower.lastIndexOf('</a2ui>');
   if (lastA2uiOpen > lastA2uiClose) return true;
 
   return false;

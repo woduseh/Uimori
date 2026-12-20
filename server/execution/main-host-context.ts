@@ -90,9 +90,9 @@ function writerStoryUi(
           pinned: Object.fromEntries(
             pins.map(({ slot, sourceId, segment }) => [
               slot,
-              delivered(sourceId, segment.expression)
+              delivered(sourceId, segment.markup)
                 ? 'Latest board with this pin in scene history.'
-                : segment.expression,
+                : segment.markup,
             ])
           ),
         }
@@ -109,12 +109,12 @@ function writerStoryUi(
       : undefined;
   let referenceLayout = pin ? `storyUi.pinned.${pin.slot}` : undefined;
   if (selected?.kind === 'ui') {
-    const text = delivered(action.sourceRevision, selected.expression);
-    const before = text?.slice(0, text.indexOf(selected.expression));
+    const text = delivered(action.sourceRevision, selected.markup);
+    const before = text?.slice(0, text.indexOf(selected.markup));
     referenceLayout =
       before === undefined
-        ? selected.expression
-        : `A2UI block ${1 + (before.match(/^<a2ui>/gm)?.length ?? 0)} in the latest scene.`;
+        ? selected.markup
+        : `Story UI block ${1 + (before.match(/<story-ui\b/gi)?.length ?? 0)} in the latest scene.`;
   }
   return {
     ...context,

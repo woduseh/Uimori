@@ -848,40 +848,25 @@ test('Story UI Stage, Figure, Strip and framed Image render cleanly in both ligh
       textMd: [
         '열차가 막 떠난 뒤, 승강장에 남은 기록이 펼쳐졌다.',
         '',
-        `<a2ui>
-root = Frame(Column([
-  Stage(
-    backdrop="{{img::bg_dusk}}",
-    actors=[
-      {image: "{{img::actor_a}}", label: "리아", expression: "smile"},
-      {image: "{{img::actor_b}}", label: "시아", expression: "calm"}
-    ],
-    focus=0,
-    atmosphere="dusk",
-    aspect="16:9",
-    framing="knee",
-    caption="황혼역 3번 승강장"
-  ),
-  Figure(
-    "{{img::fig_art}}",
-    caption="승강장 끝의 가로등",
-    subtitle="오후 여섯 시 십 분",
-    frame="editorial",
-    scale="md"
-  ),
-  Strip(
-    [
-      {image: "{{img::strip_1}}", caption: "기차표", label: "01"},
-      {image: "{{img::strip_2}}", caption: "창가 자리", label: "02"},
-      {image: "{{img::strip_3}}", caption: "붉은 노을", label: "03"}
-    ],
-    layout="polaroid",
-    title="짧은 필름 조각",
-    caption="세 장의 순간"
-  ),
-  Image("{{img::fig_art}}", description="보조 컷", frame="manga", caption="만화 컷 프레임")
-]), "황혼역 비주얼 카드", kind="note")
-</a2ui>`,
+        `<story-ui>
+  <Frame title="황혼역 비주얼 카드" kind="note">
+    <Image src="{{img::fig_art}}" caption="승강장 끝의 가로등" subtitle="오후 여섯 시 십 분" frame="editorial" />
+    <Image src="{{img::bg_dusk}}" caption="황혼역 3번 승강장" frame="manga" alt="황혼역" />
+    <Canvas>
+      <style>
+        .strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .strip figure { margin: 0; padding: 6px; background: var(--story-surface); border: 1px solid var(--story-line); border-radius: 6px; }
+        .strip img { width: 100%; height: 80px; object-fit: cover; display: block; border-radius: 4px; }
+        .strip figcaption { font-size: 12px; margin-top: 4px; color: var(--story-muted); }
+      </style>
+      <div class="strip">
+        <figure><img src="{{img::strip_1}}" alt="기차표" /><figcaption>01 기차표</figcaption></figure>
+        <figure><img src="{{img::strip_2}}" alt="창가 자리" /><figcaption>02 창가 자리</figcaption></figure>
+        <figure><img src="{{img::strip_3}}" alt="붉은 노을" /><figcaption>03 붉은 노을</figcaption></figure>
+      </div>
+    </Canvas>
+  </Frame>
+</story-ui>`,
       ].join('\n'),
     },
   ];
@@ -913,41 +898,30 @@ root = Frame(Column([
 
   const uiCard = page.locator('section.story-ui').first();
   await expect(uiCard).toBeVisible();
-  await expect(uiCard.locator('.story-ui-stage')).toBeVisible();
-  await expect(uiCard.locator('.story-ui-stage .scene-stage-actor')).toHaveCount(2);
-  await expect(uiCard.locator('.story-ui-stage .scene-stage-atmosphere')).toHaveAttribute(
-    'data-atmosphere',
-    'dusk'
-  );
   await expect(uiCard.locator('.story-ui-figure[data-frame="editorial"]')).toBeVisible();
   await expect(uiCard.locator('.story-ui-figure[data-frame="manga"]')).toBeVisible();
-  await expect(uiCard.locator('.story-ui-strip[data-layout="polaroid"]')).toBeVisible();
-  await expect(uiCard.locator('.story-ui-strip .native-strip-cell')).toHaveCount(3);
+  await expect(uiCard.locator('.story-ui-canvas-host')).toBeVisible();
   await expect(uiCard).toContainText('황혼역 3번 승강장');
   await expect(uiCard).toContainText('승강장 끝의 가로등');
-  await expect(uiCard).toContainText('짧은 필름 조각');
-  await expect(uiCard).toContainText('만화 컷 프레임');
+  await expect(uiCard.locator('.story-ui-canvas-host').getByText('01 기차표')).toBeVisible();
 
-  // Scroll through card so lazy images enter viewport, then verify every Story UI visual image loaded cleanly.
-  await uiCard.locator('.story-ui-strip').scrollIntoViewIfNeeded();
+  // Verify framed images and Canvas Shadow DOM images all loaded cleanly.
   await uiCard.locator('.story-ui-figure[data-frame="manga"]').scrollIntoViewIfNeeded();
   await expect
     .poll(() =>
-      uiCard
-        .locator('img')
-        .evaluateAll(
-          (imgs) =>
-            imgs.length >= 7 &&
-            imgs.every(
-              (img) =>
-                (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0
-            )
-        )
+      uiCard.evaluate((root) => {
+        const lightImgs = [...root.querySelectorAll('img')];
+        const shadowImgs = [...root.querySelectorAll('.story-ui-canvas-host')].flatMap((h) => [
+          ...(h.shadowRoot?.querySelectorAll('img') ?? []),
+        ]);
+        const all = [...lightImgs, ...shadowImgs] as HTMLImageElement[];
+        return all.length >= 5 && all.every((img) => img.complete && img.naturalWidth > 0);
+      })
     )
     .toBe(true);
 
-  // Strip tile opens native lightbox.
-  await uiCard.locator('.story-ui-strip .native-strip-trigger').first().click();
+  // Framed figure opens native lightbox.
+  await uiCard.locator('.story-ui-figure[data-frame="editorial"] button').first().click();
   const lightbox = page.locator('dialog[data-testid="visual-lightbox"][open]');
   await expect(lightbox).toBeVisible();
   await lightbox.getByTestId('visual-lightbox-close').click();
@@ -956,7 +930,7 @@ root = Frame(Column([
   // Switch to Dark Mode and verify clean rendering without overflow or errors.
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(uiCard.locator('.story-ui-stage')).toBeVisible();
+  await expect(uiCard.locator('.story-ui-figure[data-frame="editorial"]')).toBeVisible();
   const darkOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth + 1
   );

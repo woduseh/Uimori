@@ -814,10 +814,12 @@ export function compileReadingMarkdown(
   if (inlineCustomViewsByOffset.size > 0) {
     environment.inlineCustomViewsByOffset = inlineCustomViewsByOffset;
   }
+  const isFencedSlot = (slot: StorySlot) => text.startsWith('```', slot.start);
   const spliced = storySlots
     .filter(
       (slot): slot is StorySlot & { end: number } =>
         (slot.kind === 'invalid' ||
+          ((slot.kind === 'ui' || slot.kind === 'legacy') && !isFencedSlot(slot)) ||
           (slot.kind === 'custom-view' && !(slot.inline === true && slot.standalone !== true))) &&
         slot.end !== undefined &&
         slot.start >= 0 &&
@@ -878,8 +880,14 @@ export function splitCompletedParagraphBlocks(text: string): {
       continue;
     }
     const contentWithoutInlineCode = content.replace(/(`+)[^\r\n]*?\1/gu, '');
-    const opened = contentWithoutInlineCode.lastIndexOf('<a2ui>');
-    const closed = contentWithoutInlineCode.lastIndexOf('</a2ui>');
+    const opened = Math.max(
+      contentWithoutInlineCode.lastIndexOf('<story-ui'),
+      contentWithoutInlineCode.lastIndexOf('<a2ui>')
+    );
+    const closed = Math.max(
+      contentWithoutInlineCode.lastIndexOf('</story-ui>'),
+      contentWithoutInlineCode.lastIndexOf('</a2ui>')
+    );
     if (opened > closed) storyUi = true;
     else if (closed >= 0) storyUi = false;
     if (!storyUi && line.endsWith('\n') && !content.trim()) {

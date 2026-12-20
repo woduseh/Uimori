@@ -1,16 +1,17 @@
 import type { StoryUiHostPanel } from '#story-ui/scan';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ALLOWED_CUSTOM_VIEW_TAGS,
-  isSafeCustomViewUrl,
   resolveCustomViewProps,
-  sanitizeSvgReferenceAttr,
-  SVG_URL_REF_ATTRS,
   type CustomViewMetaContext,
   type NativeCustomViewDefinition,
   type ParsedCustomViewOccurrence,
 } from '../../../core/custom-views.js';
-import { sanitizeInlineCssDeclarations, sanitizeWorkCss } from '../../../core/package-media.js';
+import { sanitizeWorkCss } from '../../../core/package-media.js';
+import {
+  getConstructableSheet,
+  mountSanitizedShadowFragment,
+  SUPPORTS_ADOPTED_SHEETS,
+} from './shadow-sanitizer.js';
 import type {
   ReaderWorkScriptBundle,
   ScriptRenderViewPayload,
@@ -156,140 +157,6 @@ const ACTION_ATTR_SELECTOR = [
 
 const HOVER_SFX_COOLDOWN_MS = 60;
 const FORBIDDEN_FORM_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const FORBIDDEN_DOM_ATTRS = new Set([
-  'srcdoc',
-  'formaction',
-  'action',
-  'ping',
-  'attributionsrc',
-  'srcset',
-  'imagesrcset',
-  'background',
-  'dynsrc',
-  'lowsrc',
-  'is',
-  'xlink:actuate',
-  'autofocus',
-]);
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-const sheetCache = new Map<string, CSSStyleSheet>();
-const SUPPORTS_ADOPTED_SHEETS =
-  typeof CSSStyleSheet !== 'undefined' &&
-  typeof Document !== 'undefined' &&
-  'adoptedStyleSheets' in Document.prototype &&
-  'replaceSync' in CSSStyleSheet.prototype;
-
-function getConstructableSheet(cssText: string): CSSStyleSheet | null {
-  if (!SUPPORTS_ADOPTED_SHEETS) return null;
-  let sheet = sheetCache.get(cssText);
-  if (!sheet) {
-    sheet = new CSSStyleSheet();
-    sheet.replaceSync(cssText);
-    if (sheetCache.size > 256) {
-      const oldest = sheetCache.keys().next().value;
-      if (oldest !== undefined) sheetCache.delete(oldest);
-    }
-    sheetCache.set(cssText, sheet);
-  }
-  return sheet;
-}
-
-/**
- * Parses HTML via inert `<template>` and walks the live DOM tree with an explicit
- * tag + attribute allowlist before mounting via `replaceChildren(tpl.content)`.
- * Prevents parser-differential mXSS without re-serializing strings (Modern Web Guidance).
- */
-function mountSanitizedShadowFragment(
-  root: HTMLElement,
-  html: string,
-  disableBotAssets: boolean
-): void {
-  const tpl = document.createElement('template');
-  tpl.innerHTML = html;
-
-  const sanitizeNode = (parent: Node) => {
-    for (const child of Array.from(parent.childNodes)) {
-      if (child.nodeType === Node.TEXT_NODE) {
-        continue;
-      }
-      if (child.nodeType !== Node.ELEMENT_NODE) {
-        child.parentNode?.removeChild(child);
-        continue;
-      }
-      const el = child as Element;
-      const lowerTag = el.localName.toLowerCase();
-      if (!ALLOWED_CUSTOM_VIEW_TAGS.has(lowerTag)) {
-        el.remove();
-        continue;
-      }
-      // Forbid `<style>` inside SVG namespace (eliminates SVG foreign-content mXSS)
-      if (lowerTag === 'style') {
-        if (el.namespaceURI === SVG_NS || el.closest('svg')) {
-          el.remove();
-          continue;
-        }
-        const safeCss = sanitizeWorkCss(el.textContent ?? '', undefined, {
-          disableAssets: disableBotAssets,
-        });
-        if (!safeCss) {
-          el.remove();
-        } else {
-          el.textContent = safeCss;
-        }
-        continue;
-      }
-
-      for (const attr of Array.from(el.attributes)) {
-        const lowerName = attr.name.toLowerCase();
-        const localLower = attr.localName.toLowerCase();
-        if (
-          lowerName.startsWith('on') ||
-          localLower.startsWith('on') ||
-          FORBIDDEN_DOM_ATTRS.has(lowerName) ||
-          FORBIDDEN_DOM_ATTRS.has(localLower)
-        ) {
-          el.removeAttributeNode(attr);
-          continue;
-        }
-        if (
-          lowerName === 'src' ||
-          lowerName === 'href' ||
-          lowerName === 'xlink:href' ||
-          localLower === 'href' ||
-          lowerName === 'poster'
-        ) {
-          const checkKey = lowerName === 'src' || lowerName === 'poster' ? lowerName : 'href';
-          if (!isSafeCustomViewUrl(checkKey, attr.value, { disableAssets: disableBotAssets })) {
-            el.removeAttributeNode(attr);
-          }
-          continue;
-        }
-        if (SVG_URL_REF_ATTRS.has(lowerName) || SVG_URL_REF_ATTRS.has(localLower)) {
-          const safeRef = sanitizeSvgReferenceAttr(attr.value);
-          if (safeRef === null) {
-            el.removeAttributeNode(attr);
-          } else if (safeRef !== attr.value) {
-            attr.value = safeRef;
-          }
-          continue;
-        }
-        if (lowerName === 'style') {
-          const cleanStyle = sanitizeInlineCssDeclarations(attr.value, {
-            disableAssets: disableBotAssets,
-          });
-          if (!cleanStyle) el.removeAttributeNode(attr);
-          else attr.value = cleanStyle;
-        }
-      }
-
-      sanitizeNode(el);
-    }
-  };
-
-  sanitizeNode(tpl.content);
-  root.replaceChildren(tpl.content);
-}
 
 function readElementAttributes(
   el: Element,

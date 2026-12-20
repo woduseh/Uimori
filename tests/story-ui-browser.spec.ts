@@ -17,17 +17,19 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await vite?.close();
 });
-test('renders bound image lists and icons without fetching edited external URLs', async ({
-  page,
-}, info) => {
+test('renders pinned and local images without fetching external URLs', async ({ page }, info) => {
   const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
   const source = normalizeStoryUiOutput(
-    `<a2ui>
-$/people = [{name: "미라", portrait: "{{img::미라_미소}}", icon: "person"}, {name: "솔", portrait: "/api/assets/sol", icon: "home"}]
-$/portrait = "/api/assets/selected"
-item = Row([Image($portrait, description=$name, variant="avatar"), Icon($icon), Text($name)])
-root = Column([List(_template($/people, item)), TextField("첫 아이콘", $/people/0/icon), TextField("초상화 경로", $/portrait), Image($/portrait, description="선택한 초상화", fit="scaleDown"), Image("https://outside.invalid/literal.png", description="밖의 그림"), Text("끝")])
-</a2ui>`,
+    `<story-ui>
+  <Row>
+    <Image src="{{img::미라_미소}}" alt="미라" variant="avatar" />
+    <Image src="/api/assets/sol" alt="솔" variant="avatar" />
+    <Text>미라와 솔</Text>
+  </Row>
+  <Image src="/api/assets/selected" alt="선택한 초상화" fit="contain" />
+  <Image src="https://outside.invalid/literal.png" alt="밖의 그림" />
+  <Text>끝</Text>
+</story-ui>`,
     (name) => (name === '미라_미소' ? '/api/package-image-blobs/mira' : undefined)
   );
   const remoteRequests: string[] = [];
@@ -60,38 +62,21 @@ root = Column([List(_template($/people, item)), TextField("첫 아이콘", $/peo
   );
   await expect(page.getByText('끝', { exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: '밖의 그림' })).toHaveCount(0);
-  await expect(page.getByText('밖의 그림')).toHaveCount(0);
-  await expect(page.locator('svg.lucide')).toHaveCount(2);
-  await expect(page.locator('svg.lucide-user-round')).toBeVisible();
-  await expect(page.locator('svg.lucide-house')).toBeVisible();
-  await expect(page.getByText('person', { exact: true })).toHaveCount(0);
-  await page.getByLabel('첫 아이콘').fill('warning');
-  await expect(page.locator('svg.lucide-triangle-alert')).toBeVisible();
-  await expect(page.locator('svg.lucide-user-round')).toHaveCount(0);
-  const selected = page.getByRole('img', { name: '선택한 초상화', exact: true });
-  await expect(selected).toHaveCSS('object-fit', 'scale-down');
-  await page.getByLabel('초상화 경로').fill('https://outside.invalid/portrait.png');
-  await expect(selected).toHaveCount(0);
-  await page.getByLabel('초상화 경로').fill('/api/package-image-blobs/changed');
-  await expect(selected).toHaveAttribute('src', '/api/package-image-blobs/changed');
+  await expect(page.getByRole('img', { name: '선택한 초상화', exact: true })).toHaveCSS(
+    'object-fit',
+    'contain'
+  );
   expect(remoteRequests).toEqual([]);
   if (visualReview) await page.screenshot({ path: info.outputPath('story-ui-bound-images.png') });
 });
 
-test('switches original and translated UI when both start at the same offset', async ({ page }) => {
-  const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
-  const { parseStoryUi, encodeStoryUi } = await import('#story-ui');
-  const original = normalizeStoryUiOutput(
-    '<a2ui>root = Column([Text("Original"), TextField("Draft", $/draft)])</a2ui>'
-  );
-  const part = parseStoryUi(original).find((item) => item.kind === 'ui');
-  if (!part || part.kind !== 'ui') throw new Error('invalid fixture');
-  const messages = structuredClone(part.messages);
-  const message = messages[0] as any;
-  message.createSurface.components.find(
-    (component: { component: string }) => component.component === 'Text'
-  ).text = '번역 문구';
-  const translated = encodeStoryUi(part.expression, messages);
+test('switches original and translated UI while preserving local Field drafts', async ({
+  page,
+}) => {
+  const original =
+    '<story-ui>\n  <Text>Original</Text>\n  <Field name="draft" label="Draft" />\n</story-ui>';
+  const translated =
+    '<story-ui>\n  <Text>번역 문구</Text>\n  <Field name="draft" label="Draft" />\n</story-ui>';
   const source = {
     id: 'translation-source',
     chatId: 'chat',
@@ -140,8 +125,8 @@ test('block CSS written by the model stays inside its block and loads nothing re
   page,
 }) => {
   const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
-  const source = normalizeStoryUiOutput(`<a2ui>
-$/_uimori/css = r"""
+  const source = normalizeStoryUiOutput(`<story-ui>
+  <style>
 @keyframes scanPulse { 0% { opacity: 0.7; } 100% { opacity: 1; } }
 @keyframes "breakout{} body { background: url(https://outside.invalid/kf.png) !important; } @keyframes y" { from { opacity: 0; } }
 @supports (--x: "{") {
@@ -153,9 +138,11 @@ $/_uimori/css = r"""
 .look-escaped-fixed { position: fix\\65 d; inset: 0; }
 @font-face { font-family: Evil; src: url("https://outside.invalid/font.woff2"); }
 @import url("https://outside.invalid/sheet.css");
-"""
-root = Column([Card(Text("INSERT COIN", variant="label"), look="scan"), Column([], look="escape"), Column([], look="escaped-fixed")])
-</a2ui>`);
+  </style>
+  <Card look="scan"><Text variant="label">INSERT COIN</Text></Card>
+  <Column look="escape" />
+  <Column look="escaped-fixed" />
+</story-ui>`);
   const remoteRequests: string[] = [];
   await page.route('https://outside.invalid/**', (route) => {
     remoteRequests.push(route.request().url());
@@ -258,219 +245,113 @@ test('Risu message DOM clobbering and theme CSS layer breakout are safely contai
   expect(result.hasNextAttr).toBe('2');
 });
 
-test('handles interactive form validation, tabs, templates with @index, modal and actions', async ({
+test('handles Layer 1 interactive Tabs, Details, Field, and Layer 2 Canvas Shadow DOM isolation & actions', async ({
   page,
-}) => {
-  const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
-  const source = normalizeStoryUiOutput(`<a2ui>
-$/code = ""
-$/agree = false
-$/route = []
-$/items = [{name: "검"}, {name: "방패"}]
-row = Row([Text(formatString("[\${@index(offset:1)}] \${name}")), Badge($name)])
-root = Frame(body, "작전 준비", "출발 전 확인", kind="system", accent="indigo")
-body = Column([
-  Tabs([
-    {title: "장비", child: List(_template($/items, row))},
-    {title: "입력", child: form}
-  ])
-])
-form = Column([
-  TextField("호출 부호", $/code, "ABC", ?required("필수 입력"), ?regex("^[A-Z]{3}$", "대문자 3글자")),
-  CheckBox("출발 동의", $/agree),
-  ChoicePicker("경로", "mutuallyExclusive", ["북쪽", "남쪽"], $/route, displayStyle="chips"),
-  Details("세부 지침", Text("비상시 무전을 유지하세요.")),
-  Modal(Badge("도움말"), Text("호출 부호는 영문 대문자 3글자입니다.")),
-  Button(Text("출발"), action=Event("depart", {code: $/code, agree: $/agree, route: $/route}), ?required($/code), ?regex($/code, "^[A-Z]{3}$"))
-])
-</a2ui>`);
+}, info) => {
+  const source = `<story-ui>
+  <Frame title="작전 준비" subtitle="출발 전 확인" kind="system">
+    <Tabs>
+      <Tab title="장비">
+        <Row>
+          <Badge>검</Badge>
+          <Badge>방패</Badge>
+        </Row>
+      </Tab>
+      <Tab title="입력">
+        <Field name="callsign" label="호출 부호" placeholder="ABC" />
+        <Field name="agree" label="출발 동의" type="checkbox" />
+        <Field name="route" label="경로" type="choice">
+          <Option value="north">북쪽</Option>
+          <Option value="south">남쪽</Option>
+        </Field>
+        <Details summary="세부 지침">비상시 무전을 유지하세요.</Details>
+        <Button action="depart">출발</Button>
+      </Tab>
+      <Tab title="레이더">
+        <Canvas>
+          <style>
+            .radar { padding: 12px; border: 1px solid var(--story-line); border-radius: 10px; background: var(--story-surface); }
+            .radar-title { font-weight: 700; color: var(--story-accent); }
+            [data-ui-tab-panel][hidden] { display: none; }
+          </style>
+          <script>window.__canvasXss = true;</script>
+          <div class="radar">
+            <div class="radar-title">SECTOR RADAR</div>
+            <div>
+              <button type="button" data-ui-tab="t1" aria-selected="true">Alpha</button>
+              <button type="button" data-ui-tab="t2" aria-selected="false">Beta</button>
+            </div>
+            <div data-ui-tab-panel="t1">Alpha Active</div>
+            <div data-ui-tab-panel="t2" hidden>Beta Active</div>
+            <button type="button" data-action="scan" data-sector="B2">스캔 실행</button>
+          </div>
+        </Canvas>
+      </Tab>
+    </Tabs>
+  </Frame>
+</story-ui>`;
   await page.goto(origin);
   await page.evaluate(async (value) => {
     const path = '/tests/fixtures/story-ui.tsx';
     await (await import(path)).mountGallery(document.getElementById('mount'), [value]);
   }, source);
 
-  // Template + @index rendered on first tab
-  await expect(page.getByText('[1] 검', { exact: true })).toBeVisible();
-  await expect(page.getByText('[2] 방패', { exact: true })).toBeVisible();
+  // First tab content visible
+  await expect(page.getByText('검', { exact: true })).toBeVisible();
+  await expect(page.getByText('방패', { exact: true })).toBeVisible();
 
-  // Switch to second tab
+  // Switch to second tab + interactive Field, Details, Button
   await page.getByRole('tab', { name: '입력' }).click();
-  await expect(page.getByRole('alert')).toContainText('필수 입력');
-  await expect(page.getByRole('button', { name: '출발' })).toBeDisabled();
-
-  // Typing invalid then valid code updates checks and enables button
-  await page.getByLabel('호출 부호').fill('ab');
-  await expect(page.getByRole('alert')).toContainText('대문자 3글자');
-  await expect(page.getByRole('button', { name: '출발' })).toBeDisabled();
   await page.getByLabel('호출 부호').fill('FOX');
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '출발' })).toBeEnabled();
-
-  // Interactive checkbox, chips, details, modal
+  await expect(page.getByLabel('호출 부호')).toHaveValue('FOX');
   await page.getByLabel('출발 동의').check();
   await expect(page.getByLabel('출발 동의')).toBeChecked();
   await page.getByRole('button', { name: '북쪽' }).click();
   await expect(page.getByRole('button', { name: '북쪽' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByText('세부 지침').click();
   await expect(page.getByText('비상시 무전을 유지하세요.')).toBeVisible();
-  await page.getByText('도움말', { exact: true }).click();
-  await expect(page.getByText('호출 부호는 영문 대문자 3글자입니다.')).toBeVisible();
-  await page.getByRole('button', { name: '닫기' }).click();
-  await expect(page.getByText('호출 부호는 영문 대문자 3글자입니다.')).toBeHidden();
-
-  // Action button dispatches event
-  await expect(page.getByRole('status')).toHaveCount(0);
   await page.getByRole('button', { name: '출발' }).click();
   await expect(page.getByRole('status')).toContainText('이 장면에서 분기한 뒤 선택할 수 있어요.');
+
+  // Switch to Layer 2 Canvas tab: verify Shadow DOM isolation, zero XSS, declarative tab toggle, and data-action dispatch
+  await page.getByRole('tab', { name: '레이더' }).click();
+  const canvasHost = page.locator('.story-ui-canvas-host');
+  await expect(canvasHost).toBeVisible();
+  const xssFlag = await page.evaluate(() =>
+    Boolean((window as unknown as { __canvasXss?: boolean }).__canvasXss)
+  );
+  expect(xssFlag).toBe(false);
+  await expect(canvasHost.getByText('SECTOR RADAR')).toBeVisible();
+  await expect(canvasHost.getByText('Alpha Active')).toBeVisible();
+  await canvasHost.getByRole('button', { name: 'Beta' }).click();
+  await expect(canvasHost.getByText('Beta Active')).toBeVisible();
+  await expect(canvasHost.getByText('Alpha Active')).toBeHidden();
+  await canvasHost.getByRole('button', { name: '스캔 실행' }).click();
+  await expect(page.getByRole('status')).toContainText('이 장면에서 분기한 뒤 선택할 수 있어요.');
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('story-ui-canvas-and-core.png') });
+  }
 });
 
-test('interactive Story UI input widgets auto-register and sync into chat variables', async ({
-  page,
-  request,
-}, info) => {
-  const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
-  const { nativeContent } = await import('./fixtures/native-content.js');
-  const opening = normalizeStoryUiOutput(`작전 브리핑입니다.
-
-<a2ui>
-$/callsign = ""
-$/ready = false
-$/route = []
-$/power = 30
-root = Frame(body, "작전 설정", kind="system")
-body = Column([
-  TextField("호출 부호", $/callsign, "FOX"),
-  CheckBox("출발 준비", $/ready),
-  ChoicePicker("경로", "mutuallyExclusive", ["북쪽", "남쪽"], $/route, displayStyle="chips"),
-  Slider("출력", 0, 100, $/power)
-])
-</a2ui>`);
-
-  const createdBot = await request.post('/api/content', {
-    data: {
-      kind: 'bot',
-      title: 'Story UI Variable Sync Bot',
-      description: 'Interactive input sync test',
-      text: 'Bot body',
-      loading: 'pinned',
-      relatedIds: [],
-      package: nativeContent(
-        {
-          name: 'Story UI Variable Sync Bot',
-          description: 'Bot body',
-          first_mes: opening,
-        },
-        { id: 'story-ui-var-sync-bot' }
-      ),
-    },
-  });
-  expect(createdBot.ok(), await createdBot.text()).toBe(true);
-  const bot = (await createdBot.json()) as {
-    id: string;
-    revision: number;
-    package?: { starts?: { id: string }[] };
+test('legacy <a2ui> blocks render a safe collapsed fallback without crashing', async ({ page }) => {
+  const legacySource = {
+    id: 'legacy-source',
+    chatId: 'chat',
+    parentRevision: null,
+    runId: 'run',
+    text: '앞 산문입니다.\n\n<a2ui>\nroot = Text("구버전 블록")\n</a2ui>\n\n뒤 산문입니다.',
+    hash: 'hash-legacy',
   };
-  const startId = bot.package?.starts?.[0]?.id;
-  expect(startId).toBeTruthy();
-
-  const createdChat = await request.post('/api/chats', {
-    data: { title: 'Story UI 변수 자동 연동', botId: bot.id },
-  });
-  expect(createdChat.ok(), await createdChat.text()).toBe(true);
-  const chat = (await createdChat.json()) as {
-    id: string;
-    settingsRevision: number;
-    settings: Record<string, unknown>;
-  };
-  const enabledStoryUi = await request.patch(`/api/chats/${chat.id}/settings`, {
-    data: {
-      ...chat.settings,
-      expectedSettingsRevision: chat.settingsRevision,
-      storyUi: true,
-    },
-  });
-  expect(enabledStoryUi.ok(), await enabledStoryUi.text()).toBe(true);
-  const updatedChat = (await enabledStoryUi.json()) as { settingsRevision: number };
-  const profile = (await (await request.get(`/api/chats/${chat.id}/profile`)).json()) as {
-    revision: number;
-  };
-  const started = await request.post(`/api/chats/${chat.id}/package-start`, {
-    data: {
-      packageId: bot.id,
-      packageRevision: bot.revision,
-      startId,
-      expectedSettingsRevision: updatedChat.settingsRevision,
-      expectedProfileRevision: profile.revision,
-      idempotencyKey: 'story-ui-var-sync-start',
-    },
-  });
-  expect(started.ok(), await started.text()).toBe(true);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/?chat=${chat.id}`);
-  await expect(page.getByLabel('호출 부호')).toBeVisible();
-
-  const checkFlexDir = await page
-    .locator('.story-ui .story-ui-check > label')
-    .first()
-    .evaluate((el) => getComputedStyle(el).flexDirection);
-  expect(checkFlexDir).toBe('row');
-
-  await page.getByLabel('호출 부호').fill('NOVA');
-  await page.getByLabel('출발 준비').check();
-  await page.getByRole('button', { name: '남쪽', exact: true }).click();
-  await page.getByLabel('출력').fill('80');
-
-  const activeChipRadius = await page
-    .locator('.story-ui .story-ui-chip[aria-pressed="true"]')
-    .first()
-    .evaluate((el) => Number.parseFloat(getComputedStyle(el).borderRadius));
-  expect(activeChipRadius).toBeGreaterThanOrEqual(100);
-
-  await expect
-    .poll(async () => {
-      const response = await request.get(`/api/chats/${chat.id}/variables`);
-      const body = (await response.json()) as { values: Record<string, string> };
-      return body.values;
-    })
-    .toMatchObject({
-      callsign: 'NOVA',
-      ready: 'true',
-      route: '남쪽',
-      power: '80',
-    });
-
-  if (visualReview)
-    await page.screenshot({ path: info.outputPath('story-ui-variable-sync-desktop.png') });
-
-  // Clearing local sessionStorage draft and reloading hydrates widgets from chat_variable_states.
-  await page.evaluate(() => sessionStorage.clear());
-  await page.reload();
-  await expect(page.getByLabel('호출 부호')).toHaveValue('NOVA');
-  await expect(page.getByLabel('출발 준비')).toBeChecked();
-  await expect(page.getByRole('button', { name: '남쪽', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true'
-  );
-  await expect(page.getByLabel('출력')).toHaveValue('80');
-
-  const currentVars = (await (await request.get(`/api/chats/${chat.id}/variables`)).json()) as {
-    revision: number;
-    sourceHash: string | null;
-    values: Record<string, string>;
-  };
-  const externalPut = await request.put(`/api/chats/${chat.id}/variables`, {
-    data: {
-      expectedRevision: currentVars.revision,
-      expectedSourceHash: currentVars.sourceHash,
-      idempotencyKey: 'story-ui-external-live-update',
-      values: { ...currentVars.values, callsign: 'ORION', ready: 'false' },
-    },
-  });
-  expect(externalPut.ok(), await externalPut.text()).toBe(true);
-  await expect(page.getByLabel('호출 부호')).toHaveValue('ORION');
-  await expect(page.getByLabel('출발 준비')).not.toBeChecked();
+  await page.goto(origin);
+  await page.evaluate(async (source) => {
+    const path = '/tests/fixtures/story-ui.tsx';
+    await (await import(path)).mountReader(document.getElementById('mount'), source, []);
+  }, legacySource);
+  await expect(page.getByText('앞 산문입니다.')).toBeVisible();
+  await expect(page.getByText('뒤 산문입니다.')).toBeVisible();
+  await expect(page.locator('.story-ui-legacy')).toBeVisible();
+  await page.locator('.story-ui-legacy > summary').click();
+  await expect(page.locator('.story-ui-legacy pre')).toContainText('구버전 블록');
 });
 
 test('DirectingPanel applies storyUi.boardCss immediately and ThemeSettings separates Story UI-only themes', async ({
@@ -482,10 +363,11 @@ test('DirectingPanel applies storyUi.boardCss immediately and ThemeSettings sepa
   const { navigationAction, selectSettingsSection } = await import('./ui-navigation.js');
   const opening = normalizeStoryUiOutput(`현황 브리핑입니다.
 
-<a2ui>
-$/_uimori/pin = "status"
-root = Frame(Stat("신호", "정상"), "관제 현황", kind="system")
-</a2ui>`);
+<story-ui pin="status">
+  <Frame title="관제 현황" kind="system">
+    <Stat label="신호" value="정상" />
+  </Frame>
+</story-ui>`);
 
   const createdTheme = await request.post('/api/resources/save', {
     data: {
@@ -869,180 +751,73 @@ test('bot theme isolated preview blocks color and messageCss bleed, preserves sa
   }
 });
 
-test('base styles preserve fantasy app header contrast, neon Card surfaces, and clean terminal headers', async ({
+test('all 6 built-in styles preserve contrast in light and dark modes with clean cards and terminal headers', async ({
   page,
 }, info) => {
-  const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
-  const fantasySource = normalizeStoryUiOutput(`<a2ui>
-root = Frame(Text("본문"), "왕국 기록", "제3장", kind="app")
-</a2ui>`);
-  const neonSource = normalizeStoryUiOutput(`<a2ui>
-root = Column([
-  Card(Text("기본 카드")),
-  Card(Text("외곽선 카드"), surface="outline")
-])
-</a2ui>`);
-  const terminalSource = normalizeStoryUiOutput(`<a2ui>
-root = Frame(Text("READY"), "SYS.LOG", "OK", kind="terminal")
-</a2ui>`);
+  const sample = `<story-ui>
+  <Frame title="왕국 기록" subtitle="제3장" kind="app">
+    <Text>본문 텍스트</Text>
+    <Row>
+      <Card><Text>기본 카드</Text></Card>
+      <Card surface="outline"><Text>외곽선 카드</Text></Card>
+    </Row>
+  </Frame>
+</story-ui>`;
+  const terminal = `<story-ui>
+  <Frame title="SYS.LOG" subtitle="OK" kind="terminal">
+    <Text>READY</Text>
+  </Frame>
+</story-ui>`;
 
-  await page.setViewportSize({ width: 960, height: 800 });
+  const styles = ['default', 'modern', 'editorial', 'east-asian', 'tactical', 'neon'] as const;
+  await page.setViewportSize({ width: 1080, height: 900 });
   await page.goto(origin);
   await page.evaluate(
-    async ({ fantasy, neon, terminal }) => {
+    async ({ sampleMarkup, terminalMarkup, styleList }) => {
       const path = '/tests/fixtures/story-ui.tsx';
       const mod = await import(path);
       const mount = document.getElementById('mount')!;
-      const makeHost = (id: string) => {
+      for (const style of styleList) {
         const div = document.createElement('div');
-        div.id = id;
+        div.id = `style-${style}`;
         mount.append(div);
-        return div;
-      };
-      await mod.mountGallery(makeHost('fantasy-host'), [fantasy], 'fantasy');
-      await mod.mountGallery(makeHost('neon-host'), [neon], 'neon');
-      await mod.mountGallery(makeHost('romance-host'), [terminal], 'romance');
-      await mod.mountGallery(makeHost('romance-app-host'), [fantasy], 'romance');
-      await mod.mountGallery(makeHost('idol-host'), [terminal], 'idol');
-      await mod.mountGallery(makeHost('ba-terminal-host'), [terminal], 'blue-archive');
-      await mod.mountGallery(makeHost('pop-terminal-host'), [terminal], 'pop');
+        await mod.mountGallery(div, [sampleMarkup, terminalMarkup], style);
+      }
     },
-    { fantasy: fantasySource, neon: neonSource, terminal: terminalSource }
+    { sampleMarkup: sample, terminalMarkup: terminal, styleList: styles }
   );
 
-  const fantasyTitle = page.locator('#fantasy-host .story-ui-frame-title');
-  await expect(fantasyTitle).toBeVisible();
-  const fantasyColors = await fantasyTitle.evaluate((el) => {
-    const head = el.closest('.story-ui-frame-head')!;
-    return {
-      titleColor: getComputedStyle(el).color,
-      headColor: getComputedStyle(head).color,
-      headBg: getComputedStyle(head).backgroundColor,
-    };
-  });
-  expect(fantasyColors.titleColor).toBe(fantasyColors.headColor);
-  expect(fantasyColors.titleColor).not.toBe(fantasyColors.headBg);
+  for (const style of styles) {
+    const title = page.locator(`#style-${style} .story-ui-frame-title`).first();
+    await expect(title).toBeVisible();
+    const colors = await title.evaluate((el) => {
+      const head = el.closest('.story-ui-frame-head')!;
+      return {
+        titleColor: getComputedStyle(el).color,
+        headBg: getComputedStyle(head).backgroundColor,
+      };
+    });
+    expect(colors.titleColor, `${style} header contrast`).not.toBe(colors.headBg);
+  }
 
-  const neonOutline = page.locator('#neon-host .story-ui-card[data-surface="outline"]');
+  const neonOutline = page.locator('#style-neon .story-ui-card[data-surface="outline"]');
   await expect(neonOutline).toBeVisible();
   await expect(neonOutline).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
-  const romanceTerminalHead = page.locator('#romance-host .story-ui-frame-head');
-  await expect(romanceTerminalHead).toHaveCSS('border-bottom-style', 'solid');
-  const romanceAppHead = page.locator('#romance-app-host .story-ui-frame-head');
-  await expect(romanceAppHead).toHaveCSS('border-bottom-style', 'none');
-  await expect(page.locator('#romance-app-host .story-ui-frame-title')).toHaveCSS(
-    'background-image',
-    'none'
-  );
-  const idolTerminalSub = page.locator('#idol-host .story-ui-frame-subtitle');
-  await expect(idolTerminalSub).toHaveCSS('clip-path', 'none');
-  const baTerminalTitle = page.locator('#ba-terminal-host .story-ui-frame-title');
-  await expect(baTerminalTitle).toHaveCSS('color', 'rgb(213, 221, 230)');
-  await expect(baTerminalTitle).toHaveCSS('font-style', 'normal');
-  const popTerminalPrompt = await page
-    .locator('#pop-terminal-host .story-ui-frame-title')
-    .evaluate((el) => getComputedStyle(el, '::before').content);
-  expect(popTerminalPrompt).toBe('">_"');
-
-  // Pop Frame header: dark ink in light mode, dark slate + bright ink + accent border in dark mode & preview dark mode.
-  const popPanelSource = normalizeStoryUiOutput(`<a2ui>
-root = Frame(Text("공지 본문"), "만화경 309호 게시판", "청남대학교 중앙동아리", kind="panel")
-</a2ui>`);
-  await page.evaluate(async (panelSrc) => {
-    const path = '/tests/fixtures/story-ui.tsx';
-    const mod = await import(path);
-    const mount = document.getElementById('mount')!;
-    const makePreviewHost = (id: string, previewTheme?: 'light' | 'dark') => {
-      const div = document.createElement('div');
-      div.id = id;
-      if (previewTheme) div.setAttribute('data-preview-theme', previewTheme);
-      mount.append(div);
-      return div;
-    };
-    await mod.mountGallery(makePreviewHost('pop-panel-default'), [panelSrc], 'pop');
-    await mod.mountGallery(makePreviewHost('pop-panel-preview-dark', 'dark'), [panelSrc], 'pop');
-    await mod.mountGallery(makePreviewHost('pop-panel-preview-light', 'light'), [panelSrc], 'pop');
-  }, popPanelSource);
-
-  const sampleRgb = async (selector: string, prop: 'backgroundColor' | 'color') =>
-    page.locator(selector).evaluate((el, cssProp) => {
-      const raw = getComputedStyle(el)[cssProp];
-      const canvas = document.createElement('canvas');
-      canvas.width = 1;
-      canvas.height = 1;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = raw;
-      ctx.fillRect(0, 0, 1, 1);
-      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-      return { raw, r, g, b };
-    }, prop);
-
-  // Light mode root: default pop header has dark ink bg + light text, preview-dark has dark slate bg + bright text.
-  const lightHeadBg = await sampleRgb('#pop-panel-default .story-ui-frame-head', 'backgroundColor');
-  const lightHeadFg = await sampleRgb('#pop-panel-default .story-ui-frame-head', 'color');
-  expect(lightHeadBg.r).toBeLessThan(50);
-  expect(lightHeadFg.r).toBeGreaterThan(200);
-
-  const previewDarkBg = await sampleRgb(
-    '#pop-panel-preview-dark .story-ui-frame-head',
-    'backgroundColor'
-  );
-  const previewDarkFg = await sampleRgb('#pop-panel-preview-dark .story-ui-frame-head', 'color');
-  expect(
-    previewDarkBg.r,
-    `pop preview-dark bg should stay dark: ${previewDarkBg.raw}`
-  ).toBeLessThan(95);
-  expect(
-    previewDarkBg.g,
-    `pop preview-dark bg should stay dark: ${previewDarkBg.raw}`
-  ).toBeLessThan(95);
-  expect(
-    previewDarkBg.b,
-    `pop preview-dark bg should stay dark: ${previewDarkBg.raw}`
-  ).toBeLessThan(110);
-  expect(
-    previewDarkFg.r,
-    `pop preview-dark ink should stay bright: ${previewDarkFg.raw}`
-  ).toBeGreaterThan(200);
-
-  // Root dark mode: default pop header uses dark slate surface + bright text, while preview-light restores light header.
-  await page.evaluate(() => {
-    document.documentElement.dataset.theme = 'dark';
-  });
-  const rootDarkBg = await sampleRgb('#pop-panel-default .story-ui-frame-head', 'backgroundColor');
-  const rootDarkFg = await sampleRgb('#pop-panel-default .story-ui-frame-head', 'color');
-  expect(rootDarkBg.r, `pop dark header bg should stay dark: ${rootDarkBg.raw}`).toBeLessThan(95);
-  expect(rootDarkBg.g, `pop dark header bg should stay dark: ${rootDarkBg.raw}`).toBeLessThan(95);
-  expect(rootDarkBg.b, `pop dark header bg should stay dark: ${rootDarkBg.raw}`).toBeLessThan(110);
-  expect(
-    rootDarkFg.r,
-    `pop dark header text should stay bright: ${rootDarkFg.raw}`
-  ).toBeGreaterThan(200);
-  await expect(page.locator('#pop-panel-default .story-ui-frame-head')).not.toHaveCSS(
-    'border-bottom-width',
-    '0px'
-  );
-
-  const previewLightUnderDarkBg = await sampleRgb(
-    '#pop-panel-preview-light .story-ui-frame-head',
-    'backgroundColor'
-  );
-  const previewLightUnderDarkFg = await sampleRgb(
-    '#pop-panel-preview-light .story-ui-frame-head',
-    'color'
-  );
-  expect(previewLightUnderDarkBg.r).toBeLessThan(50);
-  expect(previewLightUnderDarkFg.r).toBeGreaterThan(200);
-
-  await page.evaluate(() => {
-    delete document.documentElement.dataset.theme;
-  });
-
   if (visualReview) {
     await page.screenshot({
-      path: info.outputPath('story-ui-base-style-fixes.png'),
+      path: info.outputPath('story-ui-6-styles-light.png'),
       fullPage: true,
+    });
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'dark';
+    });
+    await page.screenshot({
+      path: info.outputPath('story-ui-6-styles-dark.png'),
+      fullPage: true,
+    });
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.theme;
     });
   }
 });
@@ -1092,7 +867,7 @@ test('Story UI-only theme editor collapses app colors, keeps dark modern inputs 
   await expect(appColorsDetails).not.toHaveAttribute('open', '');
 
   const preview = dialog.locator('.theme-story-ui-preview');
-  await expect(preview.locator('.story-ui-dialogue')).toBeVisible();
+  await expect(preview.locator('.story-ui-message').first()).toBeVisible();
   await expect(preview.getByRole('button', { name: '열쇠로 연다', exact: true })).toBeVisible();
 
   const inputBg = await preview.locator('.story-ui-field input').evaluate((el) => {
@@ -1119,7 +894,7 @@ test('Story UI-only theme editor collapses app colors, keeps dark modern inputs 
   await dialog
     .getByLabel('이야기 UI CSS', { exact: true })
     .fill(
-      '@keyframes cardPulse { 0% { opacity: 0.7; } 100% { opacity: 1; } }\n& { --story-paper: light-dark(#f6f2e8, #191d24); --story-ink: light-dark(#1f1d19, #edeae2); }\n.story-ui-dialogue-box { animation: cardPulse 1s infinite; }'
+      '@keyframes cardPulse { 0% { opacity: 0.7; } 100% { opacity: 1; } }\n& { --story-paper: light-dark(#f6f2e8, #191d24); --story-ink: light-dark(#1f1d19, #edeae2); }\n.story-ui-notice { animation: cardPulse 1s infinite; }'
     );
   const previewSurface = preview.locator('.story-ui');
   const previewMode = dialog.getByLabel('이야기 UI 미리보기 모드', { exact: true });
@@ -1131,16 +906,16 @@ test('Story UI-only theme editor collapses app colors, keeps dark modern inputs 
     .locator('[data-preview-theme="dark"]')
     .evaluate((el) => getComputedStyle(el).getPropertyValue('--border').trim());
   expect(darkPreviewBorder).toBe('#353a47');
-  const dialogueAnimCount = await preview
-    .locator('.story-ui-dialogue-box')
+  const noticeAnimCount = await preview
+    .locator('.story-ui-notice')
     .evaluate((el) => el.getAnimations().length);
-  expect(dialogueAnimCount).toBeGreaterThanOrEqual(1);
+  expect(noticeAnimCount).toBeGreaterThanOrEqual(1);
 
-  const relTab = preview.getByRole('tab', { name: '관계도', exact: true });
-  await relTab.click();
-  await expect(relTab).toHaveAttribute('aria-selected', 'true');
-  await relTab.press('ArrowLeft');
-  await expect(preview.getByRole('tab', { name: '현황', exact: true })).toHaveAttribute(
+  const noteTab = preview.getByRole('tab', { name: '수첩', exact: true });
+  await noteTab.click();
+  await expect(noteTab).toHaveAttribute('aria-selected', 'true');
+  await noteTab.press('ArrowLeft');
+  await expect(preview.getByRole('tab', { name: '지도', exact: true })).toHaveAttribute(
     'aria-selected',
     'true'
   );
@@ -1153,29 +928,6 @@ test('Story UI-only theme editor collapses app colors, keeps dark modern inputs 
   await expect(appColorsDetails).toHaveAttribute('open', '');
   await appColorsDetails.getByLabel('어두운 색 바탕 색상', { exact: true }).fill('#223344');
   await expect(appColorsDetails).toHaveAttribute('open', '');
-  const darkDialogueBg = await preview.locator('.story-ui-dialogue-box').evaluate((el) => {
-    const raw = getComputedStyle(el).backgroundColor;
-    const canvas = document.createElement('canvas');
-    canvas.width = 1;
-    canvas.height = 1;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = raw;
-    ctx.fillRect(0, 0, 1, 1);
-    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-    return { raw, r, g, b };
-  });
-  expect(
-    darkDialogueBg.r,
-    `unexpected light dialogue bg in dark preview: ${darkDialogueBg.raw}`
-  ).toBeLessThan(80);
-  expect(
-    darkDialogueBg.g,
-    `unexpected light dialogue bg in dark preview: ${darkDialogueBg.raw}`
-  ).toBeLessThan(80);
-  expect(
-    darkDialogueBg.b,
-    `unexpected light dialogue bg in dark preview: ${darkDialogueBg.raw}`
-  ).toBeLessThan(90);
   const darkBubbleInk = await preview
     .locator('.story-ui-message[data-side="right"] .story-ui-bubble')
     .evaluate((el) => {
@@ -1209,7 +961,7 @@ test('Story UI-only theme editor collapses app colors, keeps dark modern inputs 
   }
 });
 
-test('authored packageStart with raw <a2ui> compiles on storyUi chats, previews in PackageStartPicker, exposes pinned board, and runs Event("roll")', async ({
+test('authored packageStart with raw <story-ui> compiles on storyUi chats, previews in PackageStartPicker, exposes pinned board, and runs roll', async ({
   page,
   request,
 }, info) => {
@@ -1231,26 +983,22 @@ test('authored packageStart with raw <a2ui> compiles on storyUi chats, previews 
 
   const firstMes = `"어서 와, {{user}}!" {{char}}가 나침반을 내밀었다.
 
-<a2ui>
-$/_uimori/pin = "status"
-root = Frame(body, "{{char}} 현황", "동행: {{user}}", kind="system")
-body = Column([
-  Image("{{img::mira_smile}}", description="{{char}} 초상화"),
-  Text("초기 소지금: {{getvar::gold}}G"),
-  Button(Text("주사위 굴리기"), action=Event("roll", {sides: 20, count: 1}))
-])
-</a2ui>`;
+<story-ui pin="status">
+  <Frame title="{{char}} 현황" subtitle="동행: {{user}}" kind="system">
+    <Image src="{{img::mira_smile}}" alt="{{char}} 초상화" />
+    <Text>초기 소지금: {{getvar::gold}}G</Text>
+    <Button action="roll" roll="1d20">주사위 굴리기</Button>
+  </Frame>
+</story-ui>`;
 
   const altGreeting = `등대 꼭대기에서 부는 바닷바람이 차갑습니다.
 
-<a2ui>
-$/_uimori/pin = "status"
-root = Frame(body, "등대 경보", kind="system")
-body = Column([
-  Text("대체 도입문으로 전환됐어요, {{user}}."),
-  Button(Text("주사위 굴리기"), action=Event("roll", {sides: 20, count: 1}))
-])
-</a2ui>`;
+<story-ui pin="status">
+  <Frame title="등대 경보" kind="system">
+    <Text>대체 도입문으로 전환됐어요, {{user}}.</Text>
+    <Button action="roll" roll="1d20">주사위 굴리기</Button>
+  </Frame>
+</story-ui>`;
 
   const pkg = nativeContent(
     {

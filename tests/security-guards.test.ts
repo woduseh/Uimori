@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSafeStoryUiRegex } from '#story-ui';
-import { isSafeRegex } from '#story-ui/scan';
+import { isSafeRegex } from '../core/safe-regex.js';
 import {
   defaultIllustrationSettings,
   IllustrationError,
@@ -40,9 +39,10 @@ describe('Regex ReDoS defense across Story UI, Risu triggers, and lore activatio
       'a'.repeat(257),
     ];
     for (const pattern of dangerous) {
-      expect(isSafeStoryUiRegex(pattern), `expected dangerous pattern rejected: ${pattern}`).toBe(
-        false
-      );
+      expect(
+        isSafeRegex(pattern, { maxLength: 256 }),
+        `expected dangerous pattern rejected: ${pattern}`
+      ).toBe(false);
     }
 
     const safe = [

@@ -1,5 +1,5 @@
 import type { ThemeBackground } from './theme-background.js';
-import { isStoryUiStyle, storyUiStyles, type StoryUiStyle } from '#story-ui/scan';
+import { normalizeStoryUiStyle, storyUiStyles, type StoryUiStyle } from '#story-ui/scan';
 import { ValidationError } from './validation-error.js';
 import { BUILTIN_THEME_IDS, isSafeThemeColor, THEME_COLOR_KEYS } from '#contracts';
 import type { ReaderWorkPresentation } from './native-work.js';
@@ -257,7 +257,8 @@ export function validateTheme(value: unknown): ThemeDefinition {
   let storyUi: ThemeDefinition['storyUi'];
   if (v.storyUi !== undefined) {
     const definition = object(v.storyUi, 'storyUi');
-    if (!isStoryUiStyle(definition.baseStyle))
+    const normalizedStyle = normalizeStoryUiStyle(definition.baseStyle);
+    if (!normalizedStyle)
       throw new ValidationError(
         400,
         'THEME_STORY_UI_STYLE_REQUIRED',
@@ -268,7 +269,7 @@ export function validateTheme(value: unknown): ThemeDefinition {
         ? ''
         : string(definition.boardCss, 'storyUi.boardCss', 1_000_000);
     storyUi = {
-      baseStyle: definition.baseStyle,
+      baseStyle: normalizedStyle,
       css: string(definition.css, 'storyUi.css', 1_000_000),
       ...(boardCss && { boardCss }),
     };

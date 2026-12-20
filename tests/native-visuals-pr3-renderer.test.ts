@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  parseStoryUi,
-  prepareStoryUiTranslation,
-  projectStoryUiText,
-  storyUiImageKeys,
-  storyUiNestedImageKeys,
-  storyUiNestedTextKeys,
-  storyUiTextKeys,
-} from '#story-ui';
+import { parseStoryUi, prepareStoryUiTranslation, projectStoryUiText } from '#story-ui';
 import {
   resolveWorkVisualPresentation,
   type PresentationVisualScene,
@@ -37,69 +29,24 @@ import {
 
 const BLOB = (seed: string) => `/api/package-image-blobs/${seed.repeat(64).slice(0, 64)}`;
 
-describe('Story UI Stage / Figure / Strip / Image extensions', () => {
+describe('Story UI v2 Image / Post / Message / Canvas media & translation', () => {
   const imageMap: Record<string, string> = {
     bg_clubroom: BLOB('a'),
-    bg_rooftop: BLOB('b'),
     alice_smile: BLOB('c'),
-    bob_serious: BLOB('d'),
-    carol_calm: BLOB('e'),
     cg_tea: BLOB('f'),
     cut_1: BLOB('1'),
-    cut_2: BLOB('2'),
-    cut_3: BLOB('3'),
   };
   const resolveImage = (name: string) => imageMap[name];
 
-  it('registers Stage, Figure, Strip image and text keys in catalog metadata', () => {
-    expect(storyUiImageKeys.Figure).toBe('image');
-    expect(storyUiImageKeys.Stage).toBe('backdrop');
-    expect(storyUiImageKeys.Image).toBe('url');
-    expect(storyUiNestedImageKeys.actors).toBe('image');
-    expect(storyUiNestedImageKeys.items).toBe('image');
-    expect(storyUiTextKeys).toContain('caption');
-    expect(storyUiNestedTextKeys.actors).toEqual(expect.arrayContaining(['label']));
-    expect(storyUiNestedTextKeys.items).toEqual(expect.arrayContaining(['caption', 'label']));
-  });
-
-  it('compiles Stage, Figure, Strip and framed Image, pins all direct & nested images, and protects aliases/enums during translation', () => {
-    const raw = `<a2ui>
-$/dynamicActor = "{{img::carol_calm}}"
-root = Column([
-  Stage(
-    backdrop="{{img::bg_clubroom}}",
-    actors=[
-      {image: "{{img::alice_smile}}", label: "앨리스", expression: "smile"},
-      {image: "{{img::bob_serious}}", label: "밥", expression: "serious"},
-      {image: $/dynamicActor, label: "캐롤", expression: "calm"}
-    ],
-    focus=1,
-    atmosphere="dusk",
-    aspect="16:9",
-    framing="knee",
-    caption="방과 후 문예부실"
-  ),
-  Figure(
-    "{{img::cg_tea}}",
-    caption="따뜻한 홍차 한 잔",
-    subtitle="오후 네 시",
-    frame="polaroid",
-    scale="md",
-    description="창가 테이블 위의 찻잔"
-  ),
-  Strip(
-    [
-      {image: "{{img::cut_1}}", caption: "첫 번째 컷", label: "01"},
-      {image: "{{img::cut_2}}", caption: "두 번째 컷", label: "02"},
-      {image: "{{img::cut_3}}", caption: "세 번째 컷", label: "03"}
-    ],
-    layout="contact-sheet",
-    title="오후의 필름",
-    caption="창밖 노을 기록"
-  ),
-  Image("{{img::cg_tea}}", description="보조 컷", frame="manga", caption="만화 패널 캡션")
-])
-</a2ui>`;
+  it('pins all {{img::...}} aliases across Image, Post, Message, and Canvas while protecting aliases and CSS during translation', () => {
+    const raw = `<story-ui>
+  <Image src="{{img::cg_tea}}" frame="polaroid" caption="따뜻한 홍차 한 잔" alt="창가 테이블 위의 찻잔" />
+  <Post author="앨리스" avatar="{{img::alice_smile}}" image="{{img::bg_clubroom}}">방과 후 문예부실</Post>
+  <Canvas>
+    <style>.card { color: red; }</style>
+    <figure class="card"><img src="{{img::cut_1}}" alt="첫 번째 컷" /><figcaption>오후의 필름</figcaption></figure>
+  </Canvas>
+</story-ui>`;
 
     const stored = normalizeStoryUiOutput(raw, resolveImage);
     const segments = parseStoryUi(stored);
@@ -109,75 +56,26 @@ root = Column([
     if (seg.kind !== 'ui') throw new Error('expected ui segment');
 
     expect(seg.imageUrls).toEqual({
-      bg_clubroom: imageMap.bg_clubroom,
-      alice_smile: imageMap.alice_smile,
-      bob_serious: imageMap.bob_serious,
-      carol_calm: imageMap.carol_calm,
       cg_tea: imageMap.cg_tea,
+      alice_smile: imageMap.alice_smile,
+      bg_clubroom: imageMap.bg_clubroom,
       cut_1: imageMap.cut_1,
-      cut_2: imageMap.cut_2,
-      cut_3: imageMap.cut_3,
     });
 
     const wording = projectStoryUiText(stored);
-    for (const visible of [
-      '방과 후 문예부실',
-      '앨리스',
-      '밥',
-      '캐롤',
-      '따뜻한 홍차 한 잔',
-      '오후 네 시',
-      '오후의 필름',
-      '창밖 노을 기록',
-      '첫 번째 컷',
-      '만화 패널 캡션',
-    ]) {
+    for (const visible of ['따뜻한 홍차 한 잔', '앨리스', '방과 후 문예부실', '오후의 필름']) {
       expect(wording).toContain(visible);
     }
-    for (const hidden of [
-      'polaroid',
-      'contact-sheet',
-      'dusk',
-      '16:9',
-      'knee',
-      'bg_clubroom',
-      'cg_tea',
-    ]) {
+    for (const hidden of ['polaroid', 'bg_clubroom', 'cg_tea', 'color: red']) {
       expect(wording).not.toContain(hidden);
     }
 
     const prepared = prepareStoryUiTranslation(stored);
     const slots: string[] = JSON.parse(prepared.text.replace(/<\/?UIMORI_UI_TRANSLATION_0>/g, ''));
     expect(slots).toEqual(
-      expect.arrayContaining([
-        '방과 후 문예부실',
-        '앨리스',
-        '밥',
-        '캐롤',
-        '따뜻한 홍차 한 잔',
-        '오후 네 시',
-        '오후의 필름',
-        '창밖 노을 기록',
-        '첫 번째 컷',
-        '두 번째 컷',
-        '세 번째 컷',
-        '만화 패널 캡션',
-      ])
+      expect.arrayContaining(['따뜻한 홍차 한 잔', '앨리스', '방과 후 문예부실', '오후의 필름'])
     );
-    for (const forbidden of [
-      '{{img::bg_clubroom}}',
-      '{{img::alice_smile}}',
-      '{{img::carol_calm}}',
-      'polaroid',
-      'contact-sheet',
-      'dusk',
-      'manga',
-      'knee',
-      '16:9',
-      'smile',
-      'serious',
-      'calm',
-    ]) {
+    for (const forbidden of ['{{img::bg_clubroom}}', '{{img::cg_tea}}', 'polaroid', 'color: red']) {
       expect(slots).not.toContain(forbidden);
     }
 
@@ -195,40 +93,16 @@ root = Column([
     }
   });
 
-  it('rejects invalid Stage actor counts, Strip item counts, and unknown frame/layout/atmosphere tokens', () => {
-    const invalidCases = [
-      `root = Figure("{{img::cg_tea}}", frame="neon-glow")`,
-      `root = Stage(actors=[{image: "{{img::cut_1}}"}, {image: "{{img::cut_2}}"}, {image: "{{img::cut_3}}"}, {image: "{{img::cg_tea}}"}])`,
-      `root = Stage(atmosphere="tornado")`,
-      `root = Stage(aspect="21:9")`,
-      `root = Stage(framing="macro")`,
-      `root = Strip([])`,
-      `root = Strip([{image: "{{img::cut_1}}"}], layout="carousel-3d")`,
-      `root = Image("{{img::cg_tea}}", frame="invalid-frame")`,
-    ];
-
-    for (const body of invalidCases) {
-      const normalized = normalizeStoryUiOutput(`<a2ui>\n${body}\n</a2ui>`, resolveImage);
-      const parsed = parseStoryUi(normalized)[0]!;
-      expect(parsed.kind, body).toBe('invalid');
-    }
-  });
-
-  it('keeps Stage and Strip authored-only out of compact storyUiPrompt while documenting all 4 in storyUiReference', () => {
+  it('keeps storyUiPrompt compact and documents Canvas + core primitives cleanly in storyUiReference', () => {
     const compact = storyUiPrompt();
     const full = storyUiReference();
 
-    expect(compact).not.toMatch(/^Stage\(/m);
-    expect(compact).not.toMatch(/^Strip\(/m);
-    expect(compact).toMatch(/^Figure\(/m);
-    expect(compact).toMatch(/^Image\(/m);
-    expect(full.length - compact.length).toBeGreaterThan(250);
-    expect(compact.length).toBeLessThan(8600);
-
-    expect(full).toMatch(/^Stage\(/m);
-    expect(full).toMatch(/^Strip\(/m);
-    expect(full).toMatch(/^Figure\(/m);
-    expect(full).toMatch(/^Image\(/m);
+    expect(compact).toContain('<story-ui');
+    expect(compact).toContain('<Canvas>');
+    expect(compact.length).toBeLessThan(4500);
+    expect(full).toContain('<story-ui');
+    expect(full).toContain('<Canvas>');
+    expect(full).toContain('uimori.prefillComposer');
   });
 });
 

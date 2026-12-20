@@ -540,7 +540,7 @@ export function createPackageStartInTransaction(
   let openingSnapshot = result.run.snapshot;
   if (
     openingSnapshot.settings.storyUi &&
-    openingText.includes('<a2ui>') &&
+    openingText.includes('<story-ui') &&
     isNativeWorkContent(content) &&
     !openingSnapshot.narrative
   ) {
