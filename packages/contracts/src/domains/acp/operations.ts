@@ -60,7 +60,7 @@ export const acpQuotaSnapshotSchema = z.strictObject({
   checkedAt: z.string(),
 });
 
-const harness = z.enum(['agy', 'codex', 'claude']);
+const harness = z.enum(['agy']);
 const harnessStatus = z.strictObject({
   harness,
   state: z.enum(['idle', 'running', 'login_required', 'missing', 'error']),

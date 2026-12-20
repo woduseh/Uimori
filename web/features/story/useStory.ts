@@ -24,7 +24,6 @@ import {
   planStorySubmission,
   resolveSubmissionFailure,
   resolveSubmissionSuccess,
-  verifyPostPreflightGuard,
   verifyPostUploadGuard,
 } from '../../../core/story-submission-machine.js';
 import type { SceneDeletionResult } from '#contracts';
@@ -57,7 +56,6 @@ import {
 import { readPersistentDraft, storageKeys } from '../../lib/storage-keys.js';
 import { flushPendingRequestTextWrites } from './request-image-draft.js';
 import { UiError } from '../../lib/ui-error.js';
-import { type Preflight, useCodexContentWarning } from '../providers/useCodexContentWarning.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 
@@ -174,22 +172,6 @@ export function useStory() {
   const [requestActivities, setRequestActivities] = useState<Record<string, RequestActivity>>({});
   const [profileDirty, setProfileDirty] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
-  const codexWarning = useCodexContentWarning();
-  const preflightAbortRef = useRef<{ scope: string; controller: AbortController } | null>(null);
-  const preflightScope = `${viewKey}:${view.epoch}`;
-  useEffect(() => {
-    if (preflightAbortRef.current && preflightAbortRef.current.scope !== preflightScope) {
-      preflightAbortRef.current.controller.abort();
-      preflightAbortRef.current = null;
-    }
-  }, [preflightScope]);
-  useEffect(
-    () => () => {
-      preflightAbortRef.current?.controller.abort();
-      preflightAbortRef.current = null;
-    },
-    []
-  );
 
   const navigate = useStableHandler((action: ReaderNavigationAction) => {
     const previous = navigation.current;
@@ -532,53 +514,6 @@ export function useStory() {
       const payload = { ...plan.payload };
       const sentTranslationId =
         queued || plan.preserveDraft ? undefined : draft.inputTranslation.beginSend();
-      if (plan.needsPreflight && plan.preflightInput) {
-        const preflight = plan.preflightInput;
-        const sendPreflight: Preflight = (signal) =>
-          callEndpoint(readerEndpoints.preflightChatContent, preflight, signal);
-        if (queued) {
-          if (await codexWarning.needsConfirmation(sendPreflight)) {
-            queued.state = 'confirmation';
-            return false;
-          }
-        } else {
-          const preflightController = new AbortController();
-          preflightAbortRef.current?.controller.abort();
-          preflightAbortRef.current = {
-            scope: `${sentView}:${sentEpoch}`,
-            controller: preflightController,
-          };
-          try {
-            if (!(await codexWarning.check(sendPreflight, 'main', preflightController.signal)))
-              return false;
-          } finally {
-            if (preflightAbortRef.current?.controller === preflightController)
-              preflightAbortRef.current = null;
-          }
-        }
-        if (
-          !verifyPostPreflightGuard({
-            flow: plan.flow,
-            sentView,
-            currentView: loader.currentView.current,
-            sentEpoch,
-            currentEpoch: navigation.current.epoch,
-            ...(queued
-              ? {
-                  queuedLeft:
-                    queued.left || document.hidden || navigation.current.destination !== 'story',
-                }
-              : {}),
-            sentDraftRevision: plan.sentDraftRevision,
-            currentDraftRevision: draft.requestDraft.current.revision,
-            payloadRequest: payload.request,
-            currentDraftText: draft.composerDraft.read(),
-            payloadLoreContextReset: payload.loreContextReset === true,
-            currentLoreReset: draft.loreResetDraftRef.current,
-          })
-        )
-          return false;
-      }
       const idempotencyKey = plan.replayKey ?? queued?.id ?? crypto.randomUUID();
       const startedAt = plan.replayStartedAt ?? new Date().toISOString();
       const track = (
@@ -1180,7 +1115,6 @@ export function useStory() {
     addDraftImages: draft.addDraftImages,
     removeDraftImage: draft.removeDraftImage,
     inputTranslation: draft.inputTranslation,
-    codexWarning,
     error,
     errorCode,
     errorFromLibrary: !!errorState.fromLibrary,

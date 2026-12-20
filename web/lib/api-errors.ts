@@ -135,7 +135,6 @@ export const appErrorMessages = {
     `저장된 유효 번역이 없는 장면이 ${formatNumber(Number(p.total ?? ''))}개 있어요: ${p.scenes ?? ''}. 번역을 완료하거나 범위를 바꿔 주세요.`,
   ILLUSTRATION_NOT_FOUND: '삽화를 찾을 수 없어요. 다른 창이나 도우미가 삭제했을 수 있어요.',
   ILLUSTRATION_GENERATOR_UNCONFIGURED: '설정 → 삽화에서 프리셋과 생성 환경을 확인해 주세요.',
-  ILLUSTRATION_CODEX_CONTENT_BLOCKED: '노골적인 성적 묘사로 판단해 이 컷을 차단했어요.',
   ILLUSTRATION_ACTIVE: '이 컷은 생성 중이에요.',
   ILLUSTRATION_PLAN_ACTIVE: '이 응답의 삽화 구간을 고르고 있어요.',
   ILLUSTRATION_TARGET_UNAVAILABLE: '이 삽화의 원문 구간을 확인할 수 없어요.',

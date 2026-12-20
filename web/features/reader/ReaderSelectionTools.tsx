@@ -17,7 +17,6 @@ import { ApiError } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { useAction } from '../../lib/useAction.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
-import { CodexContentWarningDialog } from '../providers/CodexContentWarningDialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -947,7 +946,6 @@ function RevisionPopover({
               </button>
             )}
           </div>
-          <CodexContentWarningDialog gate={revision.codexWarning} />
         </>
       )}
     </div>

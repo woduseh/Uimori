@@ -38,7 +38,7 @@
 - 원고 문단과 검색 위치는 `core/source-blocks.ts`에서 정한다. `server/chat/manuscript-search-worker.ts`는 소스에서도 직접 실행하므로 상대 경로로 가져오는 런타임 모듈은 `.ts`로 적는다. 배포 빌드에서 `tsconfig.server.json`이 `.js`로 바꾼다. 색인 전후 위치는 `tests/reader-batching.test.ts`에서 검사한다.
 - **프로바이더·배치·Deferred·Codex**: `core/vertex-protocol.ts`, `core/vertex-decoder.ts`, `core/anthropic-protocol.ts`, `server/providers/provider-runtime.ts`, `server/providers/provider-batch.ts`, `server/providers/codex-runtime.ts`, `web/features/providers/ProviderManagement.tsx`
 - **Risu 네이티브·내보내기/가져오기**: `server/risu/risu-native-runtime.ts`, `server/risu/risu-native-lua-session.ts`, `server/risu/risu-export.ts`, `server/risu/risu-import.ts`, `web/features/reader/story-ui-catalog.tsx`
-- **삽화·도우미(ACP)·MCP·CLI**: `core/illustration.ts`, `core/acp.ts`, `server/illustration/illustrations.ts`, `server/illustration/illustration-runner.ts`, `server/acp/acp-runtime.ts`, `server/acp/codex-harness.ts`, `server/acp/claude-harness.ts`, `server/acp/internal-mcp.ts`, `server/agent-cli-updater.ts`, `server/helper/helper-resource-editing.ts`, `server/helper/mcp-tools.ts`
+- **삽화·도우미(ACP)·MCP·CLI**: `core/illustration.ts`, `core/acp.ts`, `server/illustration/illustrations.ts`, `server/illustration/illustration-runner.ts`, `server/acp/acp-runtime.ts`, `server/acp/internal-mcp.ts`, `server/agent-cli-updater.ts`, `server/helper/helper-resource-editing.ts`, `server/helper/mcp-tools.ts`
 - **스타일·테마·토큰**: `web/style.css`, `web/styles/`, `tests/web-style-tokens.test.ts`
 
 ## 3. 빠른 검증 & UI 시각 점검

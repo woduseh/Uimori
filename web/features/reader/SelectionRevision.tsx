@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { useSelectionRevision } from './useSelectionRevision.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
-import { CodexContentWarningDialog } from '../providers/CodexContentWarningDialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { useFocusFallback } from '../../ui/useFocusFallback.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -126,7 +125,6 @@ export function SelectionRevision({
           </button>
         )}
       </div>
-      <CodexContentWarningDialog gate={revision.codexWarning} />
     </section>
   );
 }

@@ -24,7 +24,6 @@ import { chatGenerationDefaultRoutes } from './chat/chat-generation-defaults.js'
 import { chatOptionRoutes } from './chat/chat-options.js';
 import { ChatTitleService } from './chat/chat-title.js';
 import { chatVariableRoutes } from './chat/chat-variable-routes.js';
-import { codexContentWarningRoutes } from './providers/codex-content-warning.js';
 import type { CodexRuntimeOptions, CodexRuntimeService } from './providers/codex-runtime.js';
 import { contextRoutes } from './story/context-routes.js';
 import { type Barrier, Controls, FAILURE_POINTS, type FailurePoint } from './controls.js';
@@ -134,14 +133,7 @@ export type AppOptions = {
   codexRuntime?: CodexRuntimeService;
   acp?: Pick<
     AcpRuntimeOptions,
-    | 'executable'
-    | 'args'
-    | 'homeDir'
-    | 'workDir'
-    | 'idleShutdownMs'
-    | 'quotaProbe'
-    | 'modelsProbe'
-    | 'claude'
+    'executable' | 'args' | 'homeDir' | 'workDir' | 'idleShutdownMs' | 'quotaProbe' | 'modelsProbe'
   >;
   cliAutoUpdate?: boolean;
   createCliUpdater?: (store: Store) => AgentCliUpdateService;
@@ -183,8 +175,6 @@ export async function createApp(options: AppOptions): Promise<App> {
       envAutoUpdateEnabled: options.cliAutoUpdate !== false,
       testMode: options.testMode === true,
       agyExecutable: options.acp?.executable,
-      claudeExecutable: options.acp?.claude?.executable,
-      acpHomeDir: options.acp?.homeDir,
       codexEnabled: options.codex?.enabled === true,
       codexExecutable: options.codex?.executable,
       canRun: () => canRunCliUpdater(),
@@ -195,12 +185,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     codex: options.codex
       ? {
           ...options.codex,
-          keepSession: (threadId) =>
-            Boolean(
-              store.db
-                .prepare("SELECT 1 FROM acp_sessions WHERE harness='codex' AND remote_id=?")
-                .get(threadId)
-            ),
           resolveExecutable:
             options.codex.resolveExecutable ?? (() => cliUpdater.resolveExecutable('codex')),
         }
@@ -398,25 +382,12 @@ export async function createApp(options: AppOptions): Promise<App> {
   };
   acp = new AcpRuntime(store, {
     ...options.acp,
-    claude: {
-      ...options.acp?.claude,
-      resolveExecutable: () => cliUpdater.resolveExecutable('claude'),
-    },
-    codex,
-    toolsForTurn: (resolve) => {
-      const call = toolsForTurn(resolve);
-      return (name, args, signal) => {
-        if (forcedClosed || !runtime.admitted()) throw new HttpError(503, 'Workspace unavailable');
-        return call(name, args, signal);
-      };
-    },
     testMode: options.testMode === true,
     resolveExecutable: () =>
       cliUpdater.resolveExecutable('agy') ?? options.acp?.executable?.trim() ?? 'agy',
     getInternalMcpUrl,
     internalMcpToken,
     onSessionsChanged: () => {
-      cliUpdater.applyPendingClaudeUpdate();
       live.invalidate('acp-sessions');
     },
     signal: runtime.signal,
@@ -428,7 +399,6 @@ export async function createApp(options: AppOptions): Promise<App> {
   cliUpdater.attachRuntime('codex', {
     applyUpdatedExecutable: () => codex.applyUpdatedExecutable?.() ?? Promise.resolve('applied'),
   });
-  cliUpdater.attachRuntime('claude', { isBusy: () => acp.hasActiveClaudeTurn() });
   cliUpdater.startScheduler();
 
   const headerString = (value: string | string[] | undefined): string | undefined =>
@@ -515,7 +485,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   usageRoutes(app, store);
   readerRoutes(app, store);
   acpRoutes(app, acp, session.authenticated);
-  const toolsForTurn = internalMcpRoutes(app, {
+  internalMcpRoutes(app, {
     store,
     queue: runtime,
     token: internalMcpToken,
@@ -625,7 +595,6 @@ export async function createApp(options: AppOptions): Promise<App> {
   responseStreamRoutes(app, streams);
   connectionTestRoutes(app, connectionTests, session.authenticated);
   agentRuntimeRoutes(app, codex, cliUpdater);
-  codexContentWarningRoutes(app, store, jevCredentials, runtime.signal);
   jevProviderRoutes(app, store, jevCredentials, {
     signal: runtime.signal,
     track: (work) => runtime.track(work),

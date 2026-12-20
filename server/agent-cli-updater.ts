@@ -19,14 +19,6 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import type { AgentCliToolUpdateStatus, AgentCliUpdateStatus } from '#contracts';
 import { providerFetch } from '../core/provider-fetch.js';
-import {
-  CLAUDE_MINIMUM_VERSION,
-  CLAUDE_RELEASES,
-  claudePlatform,
-  defaultClaudeExecutable,
-  parseClaudeVersion,
-} from './acp/claude-installation.js';
-import { resolveAcpPaths } from './acp/acp-environment.js';
 import { resolveAcpExecutable } from './acp/acp-process.js';
 import { codexExecutable } from './providers/codex-runtime-primitives.js';
 import type { Store } from './store.js';
@@ -51,7 +43,7 @@ const STABLE_VERSION_RE = /^(\d+)\.(\d+)\.(\d+)$/u;
 const CODEX_CLI_OUTPUT_RE = /^codex-cli (\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/u;
 const SHA512_HEX_RE = /^[0-9a-f]{128}$/iu;
 
-const CLI_TOOLS = ['agy', 'codex', 'claude'] as const;
+const CLI_TOOLS = ['agy', 'codex'] as const;
 export type ManagedCliTool = keyof AgentCliUpdateStatus['tools'];
 type ActiveBinary = {
   source: AgentCliToolUpdateStatus['source'];
@@ -83,8 +75,6 @@ export type AgentCliUpdateServiceOptions = {
   envAutoUpdateEnabled?: boolean;
   testMode?: boolean;
   agyExecutable?: string;
-  claudeExecutable?: string;
-  acpHomeDir?: string;
   codexEnabled?: boolean;
   codexExecutable?: string;
   platform?: NodeJS.Platform;
@@ -162,11 +152,6 @@ export function validateCodexVersion(value: unknown): string | null {
   return trimmed;
 }
 
-export function validateClaudeVersion(value: unknown): string | null {
-  if (typeof value !== 'string' || !STABLE_VERSION_RE.test(value)) return null;
-  return (compareSemver(value, CLAUDE_MINIMUM_VERSION) ?? -1) >= 0 ? value : null;
-}
-
 function parseAgyVersionOutput(stdout: string): string | null {
   const firstLine = stdout.trim().split(/\r?\n/u)[0]?.trim() ?? '';
   if (!firstLine) return null;
@@ -193,7 +178,6 @@ async function defaultProbeVersion(
       windowsHide: true,
       shell: useShell,
     });
-    if (tool === 'claude') return parseClaudeVersion(stdout);
     return tool === 'agy' ? parseAgyVersionOutput(stdout) : parseCodexVersionOutput(stdout);
   } catch {
     return null;
@@ -207,11 +191,7 @@ function readManagedPointer(toolsDir: string, tool: ManagedCliTool): ManagedPoin
     const parsed = JSON.parse(readFileSync(pointerPath, 'utf8'));
     if (!isRecord(parsed)) return null;
     const version =
-      tool === 'agy'
-        ? validateAgyVersion(parsed.version)
-        : tool === 'claude'
-          ? validateClaudeVersion(parsed.version)
-          : validateCodexVersion(parsed.version);
+      tool === 'agy' ? validateAgyVersion(parsed.version) : validateCodexVersion(parsed.version);
     const executable = typeof parsed.executable === 'string' ? parsed.executable.trim() : '';
     const installedAt = typeof parsed.installedAt === 'string' ? parsed.installedAt : '';
     if (!version || !executable) return null;
@@ -350,7 +330,7 @@ async function downloadAndVerify(
   fetchImpl: CliFetch,
   url: string,
   destPath: string,
-  hash: { algorithm: 'sha512' | 'sha256'; digest: string; size?: number },
+  hash: { algorithm: 'sha512'; digest: string; size?: number },
   signal?: AbortSignal
 ): Promise<void> {
   const timeoutSignal = AbortSignal.timeout(DEFAULT_DOWNLOAD_TIMEOUT_MS);
@@ -359,7 +339,6 @@ async function downloadAndVerify(
     method: 'GET',
     headers: { 'User-Agent': 'Uimori-CLI-Updater' },
     signal: combinedSignal,
-    ...(hash.algorithm === 'sha256' ? { redirect: 'error' } : {}),
   });
   if (!response.ok || !response.body) {
     throw new Error(`Download failed (${response.status})`);
@@ -385,11 +364,7 @@ async function downloadAndVerify(
     (hash.size !== undefined && hash.size !== totalBytes) ||
     actual !== hash.digest.toLowerCase()
   ) {
-    throw new Error(
-      hash.algorithm === 'sha512'
-        ? 'SHA-512 checksum mismatch'
-        : 'Claude Code SHA-256 또는 크기가 일치하지 않아요.'
-    );
+    throw new Error('SHA-512 checksum mismatch');
   }
 }
 
@@ -401,8 +376,6 @@ export class AgentCliUpdateService {
   private readonly platform: NodeJS.Platform;
   private readonly arch: string;
   private readonly custom: Record<ManagedCliTool, string | null>;
-  private readonly claudeHome: string;
-  private pendingClaude: ActiveBinary | null = null;
   private readonly codexEnabled: boolean;
   private readonly initialDelayMs: number;
   private readonly checkIntervalMs: number;
@@ -418,16 +391,14 @@ export class AgentCliUpdateService {
   ) => Promise<string | null>;
   private readonly installCodexFn: (stagingDir: string, version: string) => Promise<string>;
 
-  private hooks: Record<ManagedCliTool, ToolRuntimeHooks> = { agy: {}, codex: {}, claude: {} };
+  private hooks: Record<ManagedCliTool, ToolRuntimeHooks> = { agy: {}, codex: {} };
   private systemInfo: Record<ManagedCliTool, SystemBinaryInfo> = {
     agy: { command: null, version: null },
     codex: { command: null, version: null },
-    claude: { command: null, version: null },
   };
   private managedInfo: Record<ManagedCliTool, ManagedPointer | null> = {
     agy: null,
     codex: null,
-    claude: null,
   };
   private toolState: Record<ManagedCliTool, AgentCliToolUpdateStatus>;
   private lastCheckedAt: string | null = null;
@@ -463,23 +434,17 @@ export class AgentCliUpdateService {
     }
 
     this.codexEnabled = options.codexEnabled === true;
-    this.claudeHome = join(
-      resolveAcpPaths(options.dbPath, { homeDir: options.acpHomeDir }).homeDir,
-      'claude'
-    );
     const customSpec = (tool: ManagedCliTool, raw?: string) =>
       isCustomExecutableSpec(raw, tool) ? raw!.trim() : null;
     this.custom = {
       agy: customSpec('agy', options.agyExecutable),
       codex: customSpec('codex', options.codexExecutable),
-      claude: customSpec('claude', options.claudeExecutable),
     };
 
     this.reloadManagedPointers();
     this.toolState = {
       agy: this.buildInitialToolStatus('agy'),
       codex: this.buildInitialToolStatus('codex'),
-      claude: this.buildInitialToolStatus('claude'),
     };
   }
 
@@ -526,28 +491,13 @@ export class AgentCliUpdateService {
     if (!this.toolsDir) {
       return { enabled: true, canAutoUpdate: false, reason: 'no-storage' };
     }
-    if (tool === 'claude') {
-      if (!claudePlatform(this.platform, this.arch))
-        return { enabled: true, canAutoUpdate: false, reason: 'unsupported-platform' };
-      if (!this.managedInfo.claude && !this.systemInfo.claude.command)
-        return { enabled: true, canAutoUpdate: false, reason: 'not-installed' };
-    }
     if (tool === 'agy' && !this.agyManifestUrl && !agyManifestPlatform(this.platform, this.arch)) {
       return { enabled: true, canAutoUpdate: false, reason: 'unsupported-platform' };
     }
     return { enabled: true, canAutoUpdate: true, reason: null };
   }
 
-  applyPendingClaudeUpdate(): void {
-    if (!this.pendingClaude || this.hooks.claude.isBusy?.()) return;
-    this.pendingClaude = null;
-    this.toolState.claude.state = 'updated';
-    this.syncToolMetadata('claude');
-    if (!this.closed) this.store.invalidated('settings');
-  }
-
   private activeSelection(tool: ManagedCliTool): ActiveBinary {
-    if (tool === 'claude' && this.pendingClaude) return this.pendingClaude;
     const customSpec = this.custom[tool];
     if (customSpec) {
       return {
@@ -618,19 +568,13 @@ export class AgentCliUpdateService {
       codexSystemCmd = undefined;
     }
 
-    const claude = resolveAcpExecutable(
-      this.custom.claude ?? defaultClaudeExecutable(this.claudeHome)
-    );
-    const claudeCommand = claude.found && !claude.useShell ? claude.command : null;
-    const [agyVer, codexVer, claudeVer] = await Promise.all([
+    const [agyVer, codexVer] = await Promise.all([
       agySystem.found ? this.probeVersionFn('agy', agySystem.command) : Promise.resolve(null),
       this.codexEnabled && codexSystemCmd
         ? this.probeVersionFn('codex', codexSystemCmd)
         : Promise.resolve(null),
-      claudeCommand ? this.probeVersionFn('claude', claudeCommand) : null,
     ]);
 
-    this.systemInfo.claude = { command: claudeCommand, version: claudeVer };
     this.systemInfo.agy = {
       command: agySystem.found ? agySystem.command : null,
       version: agyVer,
@@ -686,7 +630,6 @@ export class AgentCliUpdateService {
       tools: {
         agy: { ...this.toolState.agy },
         codex: { ...this.toolState.codex },
-        claude: { ...this.toolState.claude },
       },
     };
   }
@@ -725,13 +668,12 @@ export class AgentCliUpdateService {
 
   private async processTool(tool: ManagedCliTool, shouldApply: boolean): Promise<void> {
     const cap = this.evaluateToolCapability(tool);
-    if (!cap.enabled || (tool === 'claude' && !cap.canAutoUpdate)) {
+    if (!cap.enabled) {
       this.syncToolMetadata(tool);
       return;
     }
     const checkedAt = new Date().toISOString();
     const active = this.activeSelection(tool);
-    if (tool === 'claude' && this.pendingClaude) return;
     this.toolState[tool] = {
       ...this.toolState[tool],
       state: 'checking',
@@ -743,7 +685,7 @@ export class AgentCliUpdateService {
       if (tool === 'agy') {
         await this.processAgy(active.version, cap.canAutoUpdate, shouldApply, checkedAt);
       } else {
-        await this.processVersioned(tool, active, cap.canAutoUpdate && shouldApply, checkedAt);
+        await this.processCodex(active, cap.canAutoUpdate && shouldApply, checkedAt);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -938,73 +880,18 @@ export class AgentCliUpdateService {
     return latestVersion;
   }
 
-  private async claudeRelease(file: string): Promise<Response> {
-    const response = await this.fetchImpl(`${CLAUDE_RELEASES}/${file}`, {
-      method: 'GET',
-      redirect: 'error',
-      headers: { 'User-Agent': 'Uimori-CLI-Updater' },
-      signal: AbortSignal.any([
-        this.closeController.signal,
-        AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
-      ]),
-    });
-    if (!response.ok)
-      throw new Error(`Claude Code 안정 버전 조회에 실패했어요 (${response.status}).`);
-    return response;
-  }
-
-  private async claudeVersion(): Promise<string> {
-    const version = validateClaudeVersion(
-      (await (await this.claudeRelease('stable')).text()).trim()
-    );
-    if (!version) throw new Error('Claude Code 안정 버전을 확인하지 못했어요.');
-    return version;
-  }
-
-  private async installClaude(stagingDir: string, version: string): Promise<string> {
-    const platform = claudePlatform(this.platform, this.arch);
-    const manifest: unknown = await (await this.claudeRelease(`${version}/manifest.json`)).json();
-    const entry =
-      platform && isRecord(manifest) && manifest.version === version && isRecord(manifest.platforms)
-        ? manifest.platforms[platform]
-        : null;
-    const name = this.platform === 'win32' ? 'claude.exe' : 'claude';
-    if (
-      !isRecord(entry) ||
-      entry.binary !== name ||
-      typeof entry.checksum !== 'string' ||
-      !/^[0-9a-f]{64}$/iu.test(entry.checksum) ||
-      typeof entry.size !== 'number' ||
-      !Number.isSafeInteger(entry.size) ||
-      entry.size <= 0 ||
-      entry.size > MAX_DOWNLOAD_BYTES
-    )
-      throw new Error('Claude Code 배포 정보가 올바르지 않아요.');
-    const path = join(stagingDir, name);
-    await downloadAndVerify(
-      this.fetchImpl,
-      `${CLAUDE_RELEASES}/${version}/${platform}/${name}`,
-      path,
-      { algorithm: 'sha256', digest: entry.checksum, size: entry.size },
-      this.closeController.signal
-    );
-    if (this.platform !== 'win32') chmodSync(path, 0o755);
-    return path;
-  }
-
-  private async processVersioned(
-    tool: 'codex' | 'claude',
+  private async processCodex(
     active: ActiveBinary,
     shouldApply: boolean,
     checkedAt: string
   ): Promise<void> {
     const currentVersion = active.version;
-    const latestVersion = tool === 'codex' ? await this.codexVersion() : await this.claudeVersion();
+    const latestVersion = await this.codexVersion();
     const cmp = currentVersion ? compareSemver(latestVersion, currentVersion) : 1;
     if (cmp !== null && cmp <= 0) {
-      this.syncToolMetadata(tool);
-      this.toolState[tool] = {
-        ...this.toolState[tool],
+      this.syncToolMetadata('codex');
+      this.toolState.codex = {
+        ...this.toolState.codex,
         latestVersion,
         state: 'up-to-date',
         lastCheckedAt: checkedAt,
@@ -1014,9 +901,9 @@ export class AgentCliUpdateService {
     }
 
     if (!shouldApply || !this.toolsDir) {
-      this.syncToolMetadata(tool);
-      this.toolState[tool] = {
-        ...this.toolState[tool],
+      this.syncToolMetadata('codex');
+      this.toolState.codex = {
+        ...this.toolState.codex,
         latestVersion,
         state: 'update-available',
         lastCheckedAt: checkedAt,
@@ -1025,37 +912,32 @@ export class AgentCliUpdateService {
       return;
     }
 
-    this.toolState[tool] = {
-      ...this.toolState[tool],
+    this.toolState.codex = {
+      ...this.toolState.codex,
       latestVersion,
       state: 'updating',
       lastCheckedAt: checkedAt,
       error: null,
     };
 
-    const stagingDir = join(this.toolsDir, 'staging', `${tool}-${latestVersion}-${randomUUID()}`);
+    const stagingDir = join(this.toolsDir, 'staging', `codex-${latestVersion}-${randomUUID()}`);
     mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
     try {
-      const stagedBinary =
-        tool === 'codex'
-          ? await this.installCodexFn(stagingDir, latestVersion)
-          : await this.installClaude(stagingDir, latestVersion);
+      const stagedBinary = await this.installCodexFn(stagingDir, latestVersion);
       this.closeController.signal.throwIfAborted();
       if (!isWithinDir(stagingDir, stagedBinary)) {
         throw new Error('Installed CLI escaped staging directory');
       }
-      const verifiedVersion = await this.probeVersionFn(tool, stagedBinary);
+      const verifiedVersion = await this.probeVersionFn('codex', stagedBinary);
       if (verifiedVersion !== latestVersion) {
-        throw new Error(
-          `${tool === 'claude' ? 'Claude Code' : 'Codex'} 실행 파일의 버전이 일치하지 않아요.`
-        );
+        throw new Error('Codex 실행 파일의 버전이 일치하지 않아요.');
       }
 
       this.closeController.signal.throwIfAborted();
       if (this.canRun && !this.canRun())
         throw new Error('점검 중이라 업데이트를 적용하지 않았어요.');
       const relBinary = relative(stagingDir, stagedBinary);
-      const finalVersionDir = join(this.toolsDir, tool, 'versions', latestVersion);
+      const finalVersionDir = join(this.toolsDir, 'codex', 'versions', latestVersion);
       moveDirectory(stagingDir, finalVersionDir);
       const finalBinaryPath = resolve(finalVersionDir, relBinary);
       if (!existsSync(finalBinaryPath) || !isWithinDir(finalVersionDir, finalBinaryPath)) {
@@ -1063,24 +945,20 @@ export class AgentCliUpdateService {
       }
 
       const installedAt = new Date().toISOString();
-      writeManagedPointerAtomic(this.toolsDir, tool, {
+      writeManagedPointerAtomic(this.toolsDir, 'codex', {
         version: latestVersion,
         executable: finalBinaryPath,
         installedAt,
       });
       this.reloadManagedPointers();
-      pruneOldVersions(this.toolsDir, tool, latestVersion);
+      pruneOldVersions(this.toolsDir, 'codex', latestVersion);
 
-      if (tool === 'claude' && this.hooks.claude.isBusy?.()) this.pendingClaude = active;
-      const applyOutcome = await this.hooks[tool].applyUpdatedExecutable?.();
-      this.syncToolMetadata(tool);
-      this.toolState[tool] = {
-        ...this.toolState[tool],
+      const applyOutcome = await this.hooks.codex.applyUpdatedExecutable?.();
+      this.syncToolMetadata('codex');
+      this.toolState.codex = {
+        ...this.toolState.codex,
         latestVersion,
-        state:
-          (tool === 'claude' && this.pendingClaude) || applyOutcome === 'pending-restart'
-            ? 'pending-restart'
-            : 'updated',
+        state: applyOutcome === 'pending-restart' ? 'pending-restart' : 'updated',
         lastCheckedAt: checkedAt,
         lastUpdatedAt: installedAt,
         error: null,

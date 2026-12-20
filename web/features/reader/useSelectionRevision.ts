@@ -5,7 +5,6 @@ import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 
 import { readOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
-import { useCodexContentWarning } from '../providers/useCodexContentWarning.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 
 const CONTEXT_KEY = storageKeys.selectionRevisionContext;
@@ -21,11 +20,10 @@ export type SelectionRevisionRequest = Without<SelectionRevisionTarget, 'draft' 
 type Captured = { request: SelectionRevisionTarget; identity: string };
 
 export function useSelectionRevision({
-  chatId,
   sourceId,
   identity,
 }: {
-  chatId: string;
+  chatId?: string;
   sourceId: string;
   identity: string | null;
 }) {
@@ -37,7 +35,6 @@ export function useSelectionRevision({
   const [error, setError] = useState<string | null>(null);
   const [context, setContext] = useState(storedContext);
   const pending = useRef<AbortController | null>(null);
-  const codexWarning = useCodexContentWarning();
   useLayoutEffect(
     () => () => {
       pending.current?.abort();
@@ -49,7 +46,6 @@ export function useSelectionRevision({
   function cancel() {
     pending.current?.abort();
     pending.current = null;
-    codexWarning.cancelRequest();
     setBusy(false);
   }
   function close() {
@@ -79,28 +75,6 @@ export function useSelectionRevision({
     setError(null);
     setProposal(null);
     try {
-      const proceed = await codexWarning.check(
-        (signal) =>
-          callEndpoint(
-            readerEndpoints.preflightChatContent,
-            {
-              chatId,
-              role: 'selection-revision',
-              text: instruction,
-              selection: request.draft.slice(request.start, request.end),
-            },
-            signal
-          ),
-        'selection-revision',
-        controller.signal
-      );
-      if (
-        !proceed ||
-        pending.current !== controller ||
-        controller.signal.aborted ||
-        !current(captured)
-      )
-        return;
       const result = await callEndpoint(
         readerEndpoints.reviseSelection,
         { ...request, sourceId, instruction, ...(context === 'nearby' ? { context } : {}) },
@@ -132,6 +106,5 @@ export function useSelectionRevision({
     close,
     cancel,
     requestProposal,
-    codexWarning,
   };
 }

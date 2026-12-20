@@ -15,7 +15,7 @@ Compose의 구체적인 수동 운영 명령은 [저장과 운영](SELF-HOST.md#
    - 진행 중인 본문 생성과 편집 작업을 모두 마쳐요.
    - 앱에서 일관된 SQLite 스냅샷(백업)을 다운로드해 안전하게 보관해요.
    - 현재 실행 중인 앱 버전 또는 컨테이너 이미지 버전을 기록해 둬요.
-   - 외부 Codex 로그인과 대화 이력(`/data/uimori.sqlite.codex`)과 Antigravity와 Claude Code의 홈 디렉터리(`/data/acp-home`)는 SQLite 백업에 포함되지 않으니 데이터 볼륨을 유지하거나 따로 보관해요. 자세한 내용은 [Codex 연결 안내](CODEX.md)와 [개인 서버 배포 안내](SELF-HOST.md#antigravity-acp-도우미-연결)를 참고해요.
+   - 외부 Codex 로그인 디렉터리(`/data/uimori.sqlite.codex`)와 Antigravity 홈 디렉터리(`/data/acp-home`)는 SQLite 백업에 포함되지 않으니 데이터 볼륨을 유지하거나 따로 보관해요. 자세한 내용은 [Codex 연결 안내](CODEX.md)와 [개인 서버 배포 안내](SELF-HOST.md#antigravity-acp-도우미-연결)를 참고해요.
    - 코드를 교체하거나 데이터를 복원하기 전에 기존 서버를 반드시 정지해요.
    - 기존 작업실을 업데이트할 때는 `reset:dev`나 `docker compose down -v`를 실행하지 마세요. 기존 데이터가 지워질 수 있어요.
 
@@ -71,7 +71,7 @@ Oracle 배포 실행기의 `--source-ref`는 현재 릴리스 태그가 아니�
 
 - **스키마 25 이하 버전에서 업데이트 (스키마 26)** ([v0.58.0 릴리스 노트](releases/v0.58.0.md)): SQLite 스키마가 25에서 26으로 올라가요. 기존 스키마 15~25 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v26-from-v25-*.sqlite`)을 먼저 남긴 뒤 네이티브 작품·서사 그래프·장면 원장·턴 프레임용 테이블 7개와 `sources_chat_identity` 고유 인덱스를 추가해요. 기존 테이블·컬럼과 Risu `charx`·`risum`·`risup` 저장 자료는 그대로 보존되며, 롤백이 필요할 때는 이전 앱/이미지와 사전 DB 백업을 함께 복원해요.
 
-- **스키마 24에서 업데이트**할 때는 사전 백업을 남기고 도우미의 실행기와 대화 표시 기록을 보관할 공간을 추가해요. 기존 대화는 Antigravity에서 이어져요. [Codex 연결](CODEX.md)과 [Claude Code 설치 및 로그인](SELF-HOST.md#claude-code-도우미-연결)은 선택 사항이에요.
+- **스키마 24에서 업데이트**할 때는 사전 백업을 남기고 도우미의 실행기 메타데이터 공간을 추가해요. 기존 대화는 Antigravity에서 이어져요. [Codex 연결](CODEX.md)은 선택 사항이에요.
 
 - **스키마 23 이하 버전에서 업데이트 (스키마 24)**: SQLite 스키마가 23에서 24로 올라가요. 기존 스키마 15~23 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v24-from-v23-*.sqlite`)을 먼저 남긴 뒤 구 인앱 도우미 테이블 8개(`helper_conversations`·`helper_messages`·`helper_message_attachments`·`helper_conversation_reads`·`helper_tasks`·`helper_events`·`helper_operations`·`helper_task_attempts`)와 `response_stream_tasks.helper_task_id` 열을 정리하고(과거 `attempts` 비용 이력은 보존), 경량 `acp_sessions` 테이블을 추가해요.
 - **스키마 22 이하 버전에서 업데이트 (스키마 23)**: SQLite 스키마가 22에서 23으로 올라가요. 기존 스키마 15~22 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v23-from-v22-*.sqlite`)을 먼저 남긴 뒤 종료된 플롯·월드 허브·장면 메모 테이블(`outline_nodes`·`outline_links`·`outline_writings`·`outline_focus`·`scene_commands`·`chat_world_state`·`scene_memos`)과 구 패키지 이미지 배치 잡(`jobs.kind='image'`, 과거 `attempts` 사용량 기록은 보존) 및 관련 JSON 필드를 정리해요.

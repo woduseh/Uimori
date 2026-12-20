@@ -16,10 +16,10 @@
 
 - **형식**: `PNG`, `JPEG`, `WebP`, `GIF` 이미지 (PDF·오디오·영상 등 비이미지 파일 첨부는 지원하지 않아요)
 - **개수 및 용량**: 한 턴당 최대 6장, 이미지당 Base64 최대 16 MiB(원본 약 12 MiB), 한 턴 전체 요청 본문 최대 48 MiB
-- **전달 방식**: 선택한 이미지가 현재 대화의 실행기로 전달돼요. Codex와 Claude Code의 화면 표시용 DB 기록에는 첨부 개수만 남고, 이미지 자체는 실행기의 대화 기록에 남을 수 있어요.
+- **전달 방식**: 선택한 이미지가 현재 대화의 Antigravity 실행기로 전달돼요.
 
 ### 서재 이미지 조회와 보안
 
 도우미는 사용자가 새로 첨부하지 않아도 저장된 CHARX·콘텐츠 이미지와 삽화 프리셋 대표 썸네일(`presetId`)을 `resource_read`(`kind: "image"`, `action: "list"` / `"read"`)로 찾고 볼 수 있어요. 채팅 삽화 컷과 레퍼런스는 `illustration_manage`(`images_list` / `image_read` / `cut_read`)로 조회해요. 필요한 이미지만 조회하며 원본은 변경하지 않아요. 이 조회는 저장된 라이브러리 자료를 기준으로 하며, 미저장 편집기 입력이나 과거 채팅의 고정된 이미지 버전을 대신하지 않아요.
 
-일반 문자열이나 도구 출력에 파일 경로처럼 보이는 문자열이 있어도 서버 호스트 파일을 직접 읽을 권한은 생기지 않아요. Antigravity는 격리된 작업 디렉터리와 `PreToolUse` 허용목록 훅을 통해 `mcp_uimori_*`(해시 접두사 포함), `search_web`, 나노바나나 이미지 생성(`invoke_subagent(TypeName="image-generator")`, `generate_image`의 입력 `ImagePaths`는 현재 세션 에어락과 `brain/<sessionId>` 내부로 제한, 서브에이전트 `send_message`), 그리고 같은 범위 이미지 파일 `read_file`만 허용하며 그 밖의 호스트 파일·소스코드·셸 도구는 모두 차단해요. Codex(read-only 샌드박스·`environmentAccess=false`·`shell_tool=false`·`code_mode=false`)와 Claude Code(`--restricted`·파일 읽기 거부·요청당 임시 loopback MCP)도 마찬가지로 호스트 파일 시스템과 셸 접근을 차단해요.
+일반 문자열이나 도구 출력에 파일 경로처럼 보이는 문자열이 있어도 서버 호스트 파일을 직접 읽을 권한은 생기지 않아요. Antigravity는 격리된 작업 디렉터리와 `PreToolUse` 허용목록 훅을 통해 `mcp_uimori_*`(해시 접두사 포함), `search_web`, 나노바나나 이미지 생성(`invoke_subagent(TypeName="image-generator")`, `generate_image`의 입력 `ImagePaths`는 현재 세션 에어락과 `brain/<sessionId>` 내부로 제한, 서브에이전트 `send_message`), 그리고 같은 범위 이미지 파일 `read_file`만 허용하며 그 밖의 호스트 파일·소스코드·셸 도구는 모두 차단해요.

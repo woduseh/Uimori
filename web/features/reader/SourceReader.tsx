@@ -23,7 +23,6 @@ import {
 import type { Job, ReaderRun, SceneBranchInfo, Source } from '../../../core/types.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
-import { CodexContentWarningDialog } from '../providers/CodexContentWarningDialog.js';
 import { formatNumber } from '../../lib/format.js';
 import {
   readOptionalStorage,
@@ -43,7 +42,6 @@ import { Dialog } from '../../ui/Dialog.js';
 import { useTransientNotice } from '../../ui/TransientNotice.js';
 import { UiError } from '../../lib/ui-error.js';
 import { activityViewedEvent } from '../workspace/useActivityFeed.js';
-import { useCodexContentWarning } from '../providers/useCodexContentWarning.js';
 import type { SelectionRevisionTarget } from './useSelectionRevision.js';
 import { registerSceneInteraction } from './reader-interaction-hub.js';
 import { SceneActionBar } from './SceneActionBar.js';
@@ -227,7 +225,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
     },
     [onEditingChange, source.id]
   );
-  const codexWarning = useCodexContentWarning();
   const mounted = useRef(true);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -589,12 +586,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
       representation.control.translationAction === 'continue' &&
       !!translation;
     void action('translation', async () => {
-      const proceed = await codexWarning.check(
-        (signal) =>
-          callEndpoint(readerEndpoints.preflightSourceContent, { sourceId: source.id }, signal),
-        'translation'
-      );
-      if (!proceed || !mounted.current) return;
+      if (!mounted.current) return;
       if (shouldContinue && translation) {
         await callEndpoint(readerEndpoints.continueJob, { jobId: translation.id });
       } else {
@@ -606,12 +598,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   };
   const retranslate = () => {
     void action('translation', async () => {
-      const proceed = await codexWarning.check(
-        (signal) =>
-          callEndpoint(readerEndpoints.preflightSourceContent, { sourceId: source.id }, signal),
-        'translation'
-      );
-      if (!proceed || !mounted.current) return;
+      if (!mounted.current) return;
       await callEndpoint(readerEndpoints.retranslateSource, { sourceId: source.id });
       switchMode('translation');
       await refresh();
@@ -939,7 +926,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
       }
       data-uimori-part="scene"
     >
-      <CodexContentWarningDialog gate={codexWarning} />
       {editing && (
         <div className="scene-editor-workspace">
           <DeferredSceneTextEditor

@@ -2,7 +2,7 @@ export type AcpScope = { kind: 'chat'; chatId: string } | { kind: 'library'; wor
 
 export type AcpConnectionState = 'idle' | 'running' | 'login_required' | 'missing' | 'error';
 
-export type AcpHarness = 'agy' | 'codex' | 'claude';
+export type AcpHarness = 'agy';
 
 export type AcpHarnessStatus = {
   harness: AcpHarness;

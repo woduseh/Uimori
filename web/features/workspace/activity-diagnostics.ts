@@ -34,7 +34,6 @@ export type ActivityDiagnostic = {
 
 const ILLUSTRATION_STAGE_LABELS: Record<string, string> = {
   plan: '장면 선택 단계',
-  'content-check': '사전 판단 단계',
   prompt: '프롬프트 작성 단계',
   generate: '이미지 생성 단계',
   store: '이미지 저장 단계',
@@ -208,9 +207,6 @@ function illustrationActionHint(
   if (code === 'COMFYUI_TIMEOUT' && diagnostic?.comfyui?.promptId) {
     return '원격 생성이 끝났다면 결과 확인으로 새 비용 없이 이미지를 가져올 수 있어요.';
   }
-  if (code === 'ILLUSTRATION_CODEX_CONTENT_BLOCKED') {
-    return '이 장면은 Codex 정책으로 차단됐어요. 다른 생성기 프리셋으로 다시 그릴 수 있어요.';
-  }
   if (code === 'ILLUSTRATION_PROMPT_TIMEOUT') {
     return '프롬프트 모델 응답이 지연됐어요. 연결 상태를 확인한 뒤 다시 요청해 주세요.';
   }
@@ -265,13 +261,6 @@ function extractIllustrationProviderDetail(
   }
   if (diagnostic?.refusalReason) {
     parts.push(`거절 사유: ${diagnostic.refusalReason}`);
-  }
-  if (diagnostic?.contentCheck?.status === 'blocked') {
-    parts.push(
-      diagnostic.contentCheck.code
-        ? `사전 판단에서 차단됨 (${diagnostic.contentCheck.code})`
-        : '사전 판단에서 차단됨'
-    );
   }
   if (!parts.length && !nodeErrors.length && summaryErrorDetail) {
     parts.push(summaryErrorDetail);

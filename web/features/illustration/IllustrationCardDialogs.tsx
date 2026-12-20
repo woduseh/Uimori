@@ -800,21 +800,6 @@ export function IllustrationDetailDialog({
               {`프리셋: ${illustrationPresetTitle(detail.preset)}, 수정 번호 ${detail.preset.revision}`}
             </p>
           )}
-          {detail.diagnostic?.contentCheck && (
-            <p>
-              {`사전 판단, ${
-                detail.diagnostic.contentCheck.status === 'blocked'
-                  ? '차단됨 (Codex 이미지 요청 미전송)'
-                  : detail.diagnostic.contentCheck.status === 'allowed'
-                    ? '통과'
-                    : '미확인 (프로바이더가 판단)'
-              }${
-                detail.diagnostic.contentCheck.code
-                  ? ` (${detail.diagnostic.contentCheck.code})`
-                  : ''
-              }`}
-            </p>
-          )}
           {detail.diagnostic?.codex?.unavailableReason && (
             <p>{`Codex 응답: ${detail.diagnostic.codex.unavailableReason}`}</p>
           )}

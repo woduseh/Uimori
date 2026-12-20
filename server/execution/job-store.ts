@@ -237,7 +237,7 @@ export class JobStore {
   claim(id: string, owner: string, input: unknown): Job | null {
     return this.store.transaction(() => {
       const pending = this.get(id);
-      if (pending.kind === 'status') throw new HttpError(410, 'SCENE_COMMENTARY_RETIRED');
+      if (pending.kind === 'status') return null;
       const prior = pending.input;
       const claimedInput =
         input && typeof input === 'object' && !Array.isArray(input)
@@ -291,7 +291,7 @@ export class JobStore {
   }
   retry(id: string, validate?: (id: string) => void): Job {
     const job = this.get(id);
-    if (job.kind === 'status') throw new HttpError(410, 'SCENE_COMMENTARY_RETIRED');
+    if (job.kind === 'status') throw new HttpError(409, 'TASK_NOT_RETRYABLE');
     if (job.kind === 'translation')
       return requestTranslation(this.store, job.sourceRevision, true, validate);
     return this.store.transaction(() => {
@@ -403,11 +403,6 @@ export class JobStore {
   }
   recoverInTransaction(restoring: boolean): void {
     this.store.assertInTransaction();
-    this.store
-      .stmt(
-        "UPDATE jobs SET status='interrupted',generation=generation+1,owner=NULL,error='SCENE_COMMENTARY_RETIRED',updated_at=? WHERE kind='status' AND status IN ('queued','running')"
-      )
-      .run(now());
     if (restoring) {
       const interrupted = this.store
         .stmt(`UPDATE jobs SET status='interrupted',generation=generation+1,owner=NULL,

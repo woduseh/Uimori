@@ -1,6 +1,6 @@
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { PACKAGE_IMAGE_UPLOAD_MAX_BYTES } from '#contracts';
-import Fastify, { type FastifyInstance } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { AcpGeneratedImage, AcpTurnContext } from '../../core/acp.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { HelperToolError } from '../app-errors.js';
@@ -22,16 +22,12 @@ import type { ConnectionTestRunner } from '../providers/provider-connection-test
 import { number } from '../request-validation.js';
 import { prepareNativeRisuReadOnly } from '../risu/risu-native-readonly.js';
 import type { Store } from '../store.js';
-import type { HarnessTools } from './harness-turn.js';
 import type { AcpPaths } from './acp-environment.js';
 import {
   previewAcpImage,
   saveAcpImageToUimori,
   stageUimoriImageForAcp,
 } from './acp-image-airlock.js';
-
-const INTERNAL_INSTRUCTIONS =
-  "Uimori in-app ACP assistant MCP bridge. Manages Uimori's chats, scenes, library resources, open editor draft, illustrations, context, guides, and settings. Paid model actions and deletions are gated by the app's ACP permission layer.";
 
 export type InternalMcpOptions = {
   store: Store;
@@ -248,7 +244,8 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
   const createAdapter = (resolveTurnContext: () => AcpTurnContext) => {
     const requestServices = createAcpToolServices(options, resolveTurnContext);
     return {
-      instructions: INTERNAL_INSTRUCTIONS,
+      instructions:
+        "Manage Uimori's workspace, library resources, chats, scenes, illustrations, guides, settings, and Nano Banana images (image_studio).",
       listTools: () => acpMcpToolDefinitions(),
       callTool: (name: string, args: unknown, signal: AbortSignal) => {
         const ports: AcpMcpPorts = {
@@ -272,26 +269,6 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
   };
 
   registerInternalMcp(app, token, (bridgeId) => createAdapter(() => getTurnContext(bridgeId)));
-  return (resolve: () => AcpTurnContext) => createAdapter(resolve).callTool;
-}
-
-export async function withClaudeMcp(
-  tools: HarnessTools,
-  run: (mcp: { url: string; token: string }) => Promise<void>
-): Promise<void> {
-  const bridge = Fastify({ logger: false, forceCloseConnections: true });
-  const token = randomBytes(32).toString('hex');
-  registerInternalMcp(bridge, token, () => ({
-    instructions: INTERNAL_INSTRUCTIONS,
-    listTools: () => tools.definitions,
-    callTool: tools.call,
-  }));
-  try {
-    const address = await bridge.listen({ host: '127.0.0.1', port: 0 });
-    await run({ url: address + ACP_INTERNAL_MCP_ROUTE, token });
-  } finally {
-    await bridge.close();
-  }
 }
 
 function registerInternalMcp(

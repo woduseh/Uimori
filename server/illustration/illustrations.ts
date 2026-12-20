@@ -1399,8 +1399,6 @@ export function retryIllustration(store: Store, id: string): Illustration {
     const job = illustrationJob(store, id);
     if (!RETRYABLE_STATUSES.includes(job.status))
       throw new AppError(409, 'ILLUSTRATION_NOT_RETRYABLE');
-    if (job.error === 'ILLUSTRATION_CODEX_CONTENT_BLOCKED')
-      throw new AppError(409, 'ILLUSTRATION_CODEX_CONTENT_BLOCKED');
     if (job.error === 'ILLUSTRATION_GENERATOR_UNCONFIGURED' || !job.input.generator)
       throw new AppError(409, 'ILLUSTRATION_GENERATOR_UNCONFIGURED');
     if (!job.input.codex && !job.input.comfyui && !job.input.novelai && !job.input.fixture)
@@ -1474,7 +1472,6 @@ export function retryIllustration(store: Store, id: string): Illustration {
     const diagnostic: IllustrationDiagnostic = {
       stage: 'preparation',
       attempts: job.diagnostic?.attempts ?? [],
-      contentCheck: job.diagnostic?.contentCheck,
       prompt: job.diagnostic?.prompt,
       promptRequestHash: job.diagnostic?.promptRequestHash,
       retries: [

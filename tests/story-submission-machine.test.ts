@@ -5,7 +5,6 @@ import {
   planStorySubmission,
   resolveSubmissionFailure,
   resolveSubmissionSuccess,
-  verifyPostPreflightGuard,
   verifyPostUploadGuard,
   type PlanStorySubmissionInput,
   type ReusableRunCandidate,
@@ -52,7 +51,7 @@ function reusableRun(overrides: Partial<ReusableRunCandidate> = {}): ReusableRun
 }
 
 describe('story submission state machine', () => {
-  test('plans all 6 submission flows with exact payload, preflight, and draft preservation rules', () => {
+  test('plans all 6 submission flows with exact payload and draft preservation rules', () => {
     // 1. Composer flow
     const composer = planStorySubmission(baseInput({ draftImageCount: 2, loreResetDraft: true }));
     expect(composer.ok).toBe(true);
@@ -60,14 +59,7 @@ describe('story submission state machine', () => {
     expect(composer.flow).toBe('composer');
     expect(composer.preserveDraft).toBe(false);
     expect(composer.sentDraftRevision).toBe(5);
-    expect(composer.needsPreflight).toBe(true);
     expect(composer.needsImageUpload).toBe(true);
-    expect(composer.preflightInput).toEqual({
-      chatId: 'chat-1',
-      role: 'main',
-      text: 'Next scene please',
-      imageCount: 2,
-    });
     expect(composer.payload).toEqual({
       request: 'Next scene please',
       loreContextReset: true,
@@ -89,7 +81,6 @@ describe('story submission state machine', () => {
     expect(retry.flow).toBe('retry');
     expect(retry.preserveDraft).toBe(true);
     expect(retry.sentDraftRevision).toBeNull();
-    expect(retry.needsPreflight).toBe(true);
     expect(retry.needsImageUpload).toBe(false);
     expect(retry.payload.retryOf).toBe('run-1');
     expect(retry.payload.retryMode).toBe('copy');
@@ -111,7 +102,7 @@ describe('story submission state machine', () => {
     expect(editRetry.payload.editedRequest).toBe(true);
     expect(editRetry.payload.request).toBe('Edited prompt');
 
-    // 4. Judgment recovery flow skips preflight
+    // 4. Judgment recovery flow
     const judgment = planStorySubmission(
       baseInput({
         retryRunId: 'run-1',
@@ -122,8 +113,6 @@ describe('story submission state machine', () => {
     expect(judgment.ok).toBe(true);
     if (!judgment.ok) return;
     expect(judgment.flow).toBe('judgment-recovery');
-    expect(judgment.needsPreflight).toBe(false);
-    expect(judgment.preflightInput).toBeNull();
     expect(judgment.payload.judgmentRecovery).toBe(true);
 
     // 5. Queued handoff flow
@@ -139,7 +128,6 @@ describe('story submission state machine', () => {
     expect(queued.flow).toBe('queued-handoff');
     expect(queued.preserveDraft).toBe(true);
     expect(queued.needsImageUpload).toBe(false);
-    expect(queued.preflightInput?.imageCount).toBeUndefined();
     expect(queued.payload.request).toBe('Queued turn');
     expect(queued.payload.loreContextReset).toBe(true);
     expect(queued.payload.expectedQueueOptions).toEqual({
@@ -155,7 +143,7 @@ describe('story submission state machine', () => {
     );
     expect(replayQueued?.payload).toEqual(queued.payload);
 
-    // 6. Command replay flow ignores active run guard and skips preflight/upload
+    // 6. Command replay flow ignores active run guard and skips upload
     const previous = parsePendingCommand(
       JSON.stringify({
         id: 'cmd-1',
@@ -180,7 +168,6 @@ describe('story submission state machine', () => {
     if (!replay.ok) return;
     expect(replay.flow).toBe('command-replay');
     expect(replay.isReplay).toBe(true);
-    expect(replay.needsPreflight).toBe(false);
     expect(replay.needsImageUpload).toBe(false);
     expect(replay.preserveDraft).toBe(true);
     expect(replay.replayKey).toBe('cmd-1');
@@ -274,43 +261,7 @@ describe('story submission state machine', () => {
     ).toEqual({ ok: false, reason: 'queued-head-changed' });
   });
 
-  test('guards reject stale navigation or edited drafts after async preflight and image upload', () => {
-    const baseGuard = {
-      flow: 'composer' as const,
-      sentView: 'chat-1:src-1',
-      currentView: 'chat-1:src-1',
-      sentEpoch: 2,
-      currentEpoch: 2,
-      sentDraftRevision: 5,
-      currentDraftRevision: 5,
-      payloadRequest: 'Hello',
-      currentDraftText: 'Hello',
-      payloadLoreContextReset: false,
-      currentLoreReset: false,
-    };
-    expect(verifyPostPreflightGuard(baseGuard)).toBe(true);
-    expect(verifyPostPreflightGuard({ ...baseGuard, currentView: 'chat-2:' })).toBe(false);
-    expect(verifyPostPreflightGuard({ ...baseGuard, currentEpoch: 3 })).toBe(false);
-    expect(verifyPostPreflightGuard({ ...baseGuard, currentDraftRevision: 6 })).toBe(false);
-    expect(verifyPostPreflightGuard({ ...baseGuard, currentDraftText: 'Changed' })).toBe(false);
-    expect(verifyPostPreflightGuard({ ...baseGuard, currentLoreReset: true })).toBe(false);
-
-    expect(
-      verifyPostPreflightGuard({
-        ...baseGuard,
-        flow: 'queued-handoff',
-        currentEpoch: 99,
-        queuedLeft: false,
-      })
-    ).toBe(true);
-    expect(
-      verifyPostPreflightGuard({
-        ...baseGuard,
-        flow: 'queued-handoff',
-        queuedLeft: true,
-      })
-    ).toBe(false);
-
+  test('guards reject stale navigation or edited drafts after async image upload', () => {
     expect(
       verifyPostUploadGuard({
         sentView: 'chat-1:src-1',

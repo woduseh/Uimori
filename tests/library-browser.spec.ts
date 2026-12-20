@@ -1007,7 +1007,7 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
   await expect(page.getByRole('region', { name: '역할별 모델 설정', exact: true })).toBeVisible();
 });
 
-test('Helper panel unifies model picking across harnesses, separates AGY and Claude Opus, and holds drafts until confirmed', async ({
+test('Helper panel creates AGY conversations with picked model and thought level and switches cleanly', async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
@@ -1017,44 +1017,30 @@ test('Helper panel unifies model picking across harnesses, separates AGY and Cla
     currentValue: values[0],
     options: values.map((value) => ({ value, name: value })),
   });
+  const agyConfig = [
+    options('model', 'model-A', 'model-B'),
+    options('thought_level:model-A', 'low', 'medium'),
+    options('thought_level:model-B', 'high', 'xhigh'),
+  ];
   const status: AcpStatus = {
-    state: 'missing',
+    state: 'idle',
     executable: 'agy',
-    version: null,
-    accountTier: null,
+    version: '1.5.30',
+    accountTier: 'Google AI Ultra',
     idleShutdownMs: 900_000,
     activeSessions: 0,
-    configOptions: [],
+    configOptions: agyConfig,
     loginCommand: '',
     customInstructions: '',
     error: null,
     harnesses: [
       {
         harness: 'agy',
-        state: 'missing',
-        configOptions: [],
-        version: null,
-        loginCommand: '',
-        error: null,
-      },
-      {
-        harness: 'codex',
         state: 'idle',
-        configOptions: [
-          options('model', 'model-A', 'model-B'),
-          options('thought_level:model-A', 'low', 'medium'),
-          options('thought_level:model-B', 'high', 'xhigh'),
-        ],
-        version: '0.177',
+        configOptions: agyConfig,
+        version: '1.5.30',
+        accountTier: 'Google AI Ultra',
         loginCommand: '',
-        error: null,
-      },
-      {
-        harness: 'claude',
-        state: 'login_required',
-        configOptions: [],
-        version: '2.1',
-        loginCommand: 'claude auth login',
         error: null,
       },
     ],
@@ -1067,8 +1053,8 @@ test('Helper panel unifies model picking across harnesses, separates AGY and Cla
       scope: { kind: 'library', workId: 'library:bot' },
       chatId: null,
       title: '기존 대화',
-      modelId: 'gemini',
-      thoughtLevel: null,
+      modelId: 'model-A',
+      thoughtLevel: 'low',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     },
@@ -1087,7 +1073,7 @@ test('Helper panel unifies model picking across harnesses, separates AGY and Cla
     if (!id && req.method() === 'POST') {
       const input = req.postDataJSON();
       creates.push(input);
-      const created = { ...sessions[0], ...input, id: 'codex-session', title: '새 Codex 대화' };
+      const created = { ...sessions[0], ...input, id: 'new-session', title: '새 도우미 대화' };
       sessions.push(created);
       return route.fulfill({ json: created });
     }
@@ -1102,7 +1088,7 @@ test('Helper panel unifies model picking across harnesses, separates AGY and Cla
       messages: [],
       running: false,
       pendingPermissions: [],
-      configOptions: [],
+      configOptions: agyConfig,
       usage: null,
       loadedFromAcp: true,
     };
@@ -1124,26 +1110,14 @@ test('Helper panel unifies model picking across harnesses, separates AGY and Cla
   const session = helper.getByLabel('도우미 대화 선택');
 
   await expect(session).toHaveValue('old-session');
-  await expect(input).toBeDisabled();
-  await expect(modelTrigger).toContainText('AGY');
-
-  // Switch from a blocked existing session to a new conversation via the quick action
-  await helper.getByRole('button', { name: 'Codex로 새 대화' }).click();
   await expect(input).toBeEnabled();
-  await expect(modelTrigger).toContainText('Codex');
+  await expect(modelTrigger).toContainText('AGY');
   await expect(modelTrigger).toContainText('model-A');
 
-  // Launcher switcher lets user inspect login guidance for Claude, then return to Codex
-  const launcher = helper.getByRole('radiogroup', { name: '도우미 구독 선택' });
-  await launcher.getByRole('radio', { name: 'Claude Code' }).click();
-  await expect(helper.getByText('claude auth login')).toBeVisible();
-  await expect(input).toBeDisabled();
-
-  await launcher.getByRole('radio', { name: 'Codex' }).click();
-  await expect(input).toBeEnabled();
+  await helper.getByRole('button', { name: '새 도우미 대화' }).click();
+  await expect(session).toHaveValue('');
   await thought.selectOption('medium');
 
-  // Pick model-B through the unified model picker dialog
   await modelTrigger.click();
   const picker = page.getByRole('dialog', { name: '도우미 모델 선택' });
   await expect(picker).toBeVisible();
@@ -1153,26 +1127,17 @@ test('Helper panel unifies model picking across harnesses, separates AGY and Cla
   await expect(thought).toHaveValue('high');
   await thought.selectOption('xhigh');
 
-  // Typing a draft and attempting to switch harness prompts confirmation
   await input.fill('전개를 세 가지 제안해 줘.');
-  await launcher.getByRole('radio', { name: 'Claude Code' }).click();
-  const confirm = page.getByRole('dialog', { name: '작성 중인 요청을 옮길까요?' });
-  await confirm.getByRole('button', { name: '취소' }).click();
-  await expect(modelTrigger).toContainText('Codex');
-  await expect(input).toHaveValue('전개를 세 가지 제안해 줘.');
-  expect(creates).toEqual([]);
-  expect(messages).toEqual([]);
-
   await helper.getByRole('button', { name: '요청 보내기' }).click();
   await expect
     .poll(() => messages)
-    .toEqual([{ id: 'codex-session', text: '전개를 세 가지 제안해 줘.' }]);
+    .toEqual([{ id: 'new-session', text: '전개를 세 가지 제안해 줘.' }]);
   expect(creates).toEqual([
-    { scope: sessions[0].scope, harness: 'codex', modelId: 'model-B', thoughtLevel: 'xhigh' },
+    { scope: sessions[0].scope, harness: 'agy', modelId: 'model-B', thoughtLevel: 'xhigh' },
   ]);
-  await expect(session).toHaveValue('codex-session');
+  await expect(session).toHaveValue('new-session');
   await expect(input).toBeEnabled();
-  if (visualReview) await captureThemes(helper, info, 'helper-codex');
+  if (visualReview) await captureThemes(helper, info, 'helper-agy');
 
   await page.setViewportSize({ width: MOBILE_WIDTH, height: 845 });
   await expect(modelTrigger).toBeVisible();
@@ -1180,21 +1145,56 @@ test('Helper panel unifies model picking across harnesses, separates AGY and Cla
   expect(
     await helper.locator('.acp-composer-box').evaluate((el) => el.scrollWidth <= el.clientWidth)
   ).toBe(true);
-  if (visualReview) await captureThemes(helper, info, 'helper-codex-mobile');
+  if (visualReview) await captureThemes(helper, info, 'helper-agy-mobile');
 
   await session.selectOption('old-session');
-  await expect(modelTrigger).toContainText('AGY');
-  await expect(input).toBeDisabled();
-  await session.selectOption('codex-session');
-  await expect(modelTrigger).toContainText('Codex');
+  await expect(modelTrigger).toContainText('model-A');
+  await session.selectOption('new-session');
   await expect(modelTrigger).toContainText('model-B');
   await expect(thought).toHaveValue('xhigh');
 });
 
-test('Helper unified model picker disambiguates AGY Claude Opus from Claude Code Opus and searches secondary models', async ({
+test('Helper model picker marks AGY-routed Claude models and searches secondary models', async ({
   page,
 }) => {
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const agyConfig = [
+    {
+      id: 'model',
+      name: '모델',
+      category: 'model',
+      currentValue: 'gemini-4-neon',
+      options: [
+        { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+        { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+        { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+        { value: 'claude-opus-4-6', name: 'Claude Opus 4.6', secondary: true },
+        { value: 'gemini-flash-lite', name: 'Gemini Flash Lite', secondary: true },
+      ],
+    },
+    {
+      id: 'thought_level:gemini-4-neon',
+      category: 'thought_level',
+      name: '사고 강도',
+      currentValue: 'high',
+      options: [
+        { value: 'low', name: '낮음' },
+        { value: 'high', name: '높음' },
+        { value: 'xhigh', name: '매우 높음' },
+      ],
+    },
+    {
+      id: 'thought_level:claude-opus-4-6',
+      category: 'thought_level',
+      name: '사고 강도',
+      currentValue: 'default',
+      options: [
+        { value: 'default', name: '기본' },
+        { value: 'high', name: '높음' },
+        { value: 'max', name: '최대' },
+      ],
+    },
+  ];
   const status: AcpStatus = {
     state: 'idle',
     executable: 'agy',
@@ -1202,40 +1202,7 @@ test('Helper unified model picker disambiguates AGY Claude Opus from Claude Code
     accountTier: 'Google AI Ultra',
     idleShutdownMs: 900_000,
     activeSessions: 0,
-    configOptions: [
-      {
-        id: 'model',
-        name: '모델',
-        category: 'model',
-        currentValue: 'gemini-4-neon',
-        options: [
-          { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
-          { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
-          { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
-        ],
-      },
-      {
-        id: 'thought_level:gemini-4-neon',
-        category: 'thought_level',
-        name: '사고 강도',
-        currentValue: 'high',
-        options: [
-          { value: 'low', name: '낮음' },
-          { value: 'high', name: '높음' },
-          { value: 'xhigh', name: '매우 높음' },
-        ],
-      },
-      {
-        id: 'thought_level:claude-opus-5-5',
-        category: 'thought_level',
-        name: '사고 강도',
-        currentValue: 'high',
-        options: [
-          { value: 'low', name: '낮음' },
-          { value: 'high', name: '높음' },
-        ],
-      },
-    ],
+    configOptions: agyConfig,
     loginCommand: '',
     customInstructions: '',
     error: null,
@@ -1245,101 +1212,7 @@ test('Helper unified model picker disambiguates AGY Claude Opus from Claude Code
         state: 'idle',
         version: '1.5.30',
         accountTier: 'Google AI Ultra',
-        configOptions: [
-          {
-            id: 'model',
-            name: '모델',
-            category: 'model',
-            currentValue: 'gemini-4-neon',
-            options: [
-              { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
-              { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
-              { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
-            ],
-          },
-          {
-            id: 'thought_level:gemini-4-neon',
-            category: 'thought_level',
-            name: '사고 강도',
-            currentValue: 'high',
-            options: [
-              { value: 'low', name: '낮음' },
-              { value: 'high', name: '높음' },
-              { value: 'xhigh', name: '매우 높음' },
-            ],
-          },
-          {
-            id: 'thought_level:claude-opus-5-5',
-            category: 'thought_level',
-            name: '사고 강도',
-            currentValue: 'high',
-            options: [
-              { value: 'low', name: '낮음' },
-              { value: 'high', name: '높음' },
-            ],
-          },
-        ],
-        loginCommand: '',
-        error: null,
-      },
-      {
-        harness: 'codex',
-        state: 'idle',
-        version: '0.177.1',
-        configOptions: [
-          {
-            id: 'model',
-            name: '모델',
-            category: 'model',
-            currentValue: 'gpt-5.4',
-            options: [{ value: 'gpt-5.4', name: 'GPT-5.4' }],
-          },
-        ],
-        loginCommand: '',
-        error: null,
-      },
-      {
-        harness: 'claude',
-        state: 'idle',
-        version: '2.1.346',
-        accountTier: 'Claude Max 5x',
-        configOptions: [
-          {
-            id: 'model',
-            name: '모델',
-            category: 'model',
-            currentValue: 'default',
-            options: [
-              { value: 'default', name: '기본 (Opus 5.5)', description: '계정 기본 추천 모델' },
-              { value: 'opus', name: 'Opus 5.5' },
-              { value: 'claude-fable-5-2', name: 'Fable 5.2' },
-              { value: 'claude-opus-4-6', name: 'Opus 4.6', secondary: true },
-              { value: 'claude-haiku-4-5-20251001', name: 'Haiku 4.5', secondary: true },
-            ],
-          },
-          {
-            id: 'thought_level:opus',
-            category: 'thought_level',
-            name: '사고 강도',
-            currentValue: 'default',
-            options: [
-              { value: 'default', name: '기본' },
-              { value: 'high', name: '높음' },
-              { value: 'xhigh', name: '매우 높음' },
-            ],
-          },
-          {
-            id: 'thought_level:claude-opus-4-6',
-            category: 'thought_level',
-            name: '사고 강도',
-            currentValue: 'default',
-            options: [
-              { value: 'default', name: '기본' },
-              { value: 'high', name: '높음' },
-              { value: 'max', name: '최대' },
-            ],
-          },
-        ],
+        configOptions: agyConfig,
         loginCommand: '',
         error: null,
       },
@@ -1357,41 +1230,34 @@ test('Helper unified model picker disambiguates AGY Claude Opus from Claude Code
   const modelTrigger = helper.locator('.acp-model-trigger');
   const thought = helper.getByLabel('사고 수준 선택');
 
-  // Antigravity models load immediately before any session exists
   await expect(modelTrigger).toContainText('AGY');
   await expect(modelTrigger).toContainText('Gemini 4 Neon');
   await expect(thought).toHaveValue('high');
 
-  // Open unified model picker and verify AGY Claude Opus is unmistakably marked as AGY-routed
   await modelTrigger.click();
   const picker = page.getByRole('dialog', { name: '도우미 모델 선택' });
   await expect(picker).toBeVisible();
   const agyGroup = picker.getByRole('region', { name: 'Antigravity' });
-  await expect(agyGroup.getByText('AGY 경유')).toBeVisible();
-  await expect(agyGroup.getByText('Antigravity 구독 할당량으로 실행')).toBeVisible();
+  await expect(agyGroup.getByText('AGY 경유').first()).toBeVisible();
+  await expect(agyGroup.getByText('Antigravity 구독 할당량으로 실행').first()).toBeVisible();
 
-  // Picking Orchestrator hides thought selector because Orchestrator has no thought levels
   await agyGroup.getByRole('button', { name: /Orchestrator \(Neon\)/ }).click();
   await expect(modelTrigger).toContainText('AGY');
   await expect(modelTrigger).toContainText('Orchestrator (Neon)');
   await expect(thought).toHaveCount(0);
 
-  // Reopen picker, search for granular Claude model "4.6" -> auto-expands secondary disclosure and switches harness+model in one click
   await modelTrigger.click();
   await expect(picker).toBeVisible();
   await picker.getByLabel('도우미 모델 검색').fill('4.6');
-  await picker.getByRole('button', { name: /Opus 4\.6/ }).click();
-  await expect(modelTrigger).toContainText('Claude');
-  await expect(modelTrigger).toContainText('Opus 4.6');
+  await picker.getByRole('button', { name: /Claude Opus 4\.6/ }).click();
+  await expect(modelTrigger).toContainText('Claude Opus 4.6');
   await expect(thought).toBeVisible();
   await expect(thought.locator('option')).toHaveText(['기본', '높음', '최대']);
 
-  // Picking Haiku 4.5 (no effort support) hides thought selector
   await modelTrigger.click();
-  await picker.getByLabel('도우미 모델 검색').fill('Haiku 4.5');
-  await picker.getByRole('button', { name: /Haiku 4\.5/ }).click();
-  await expect(modelTrigger).toContainText('Claude');
-  await expect(modelTrigger).toContainText('Haiku 4.5');
+  await picker.getByLabel('도우미 모델 검색').fill('Flash Lite');
+  await picker.getByRole('button', { name: /Gemini Flash Lite/ }).click();
+  await expect(modelTrigger).toContainText('Gemini Flash Lite');
   await expect(thought).toHaveCount(0);
 });
 

@@ -160,7 +160,6 @@ export const agentCliUpdateStatus = z.strictObject({
   tools: z.strictObject({
     agy: agentCliToolUpdateStatus,
     codex: agentCliToolUpdateStatus,
-    claude: agentCliToolUpdateStatus,
   }),
 });
 export type AgentCliUpdateStatus = z.infer<typeof agentCliUpdateStatus>;
@@ -171,7 +170,7 @@ export const updateAgentCliUpdateSettingsInput = z.strictObject({
 
 export const checkAgentCliUpdatesInput = z.strictObject({
   apply: z.boolean().optional(),
-  tool: z.enum(['agy', 'codex', 'claude']).optional(),
+  tool: z.enum(['agy', 'codex']).optional(),
 });
 
 const none = z.strictObject({});

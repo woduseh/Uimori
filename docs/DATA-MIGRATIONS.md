@@ -24,7 +24,7 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 - **v25 → v26 확장**:
   - 네이티브 작품(`format: 'native-work-v1'`)과 인물·세계 서사 그래프, 장면 원장, 턴 프레임을 보관하는 정식 테이블 7개(`narrative_entities`, `narrative_relations`, `narrative_voice_seeds`, `narrative_epistemics`, `narrative_epistemic_holders`, `narrative_ledger_events`, `chat_turn_frame`)와 `sources_chat_identity` 고유 인덱스를 추가해요. 기존 테이블·컬럼과 저장 데이터는 그대로 보존해요.
 - **v24 → v25 전환**
-  - 기존 도우미 대화는 모두 Antigravity로 유지해요. 새 대화는 실행기와 연결된 세션을 `acp_sessions`에 기록해요. Codex와 Claude Code의 화면 표시용 대화 내용과 도구 작업 상태는 `acp_session_messages`에 보관하고, 대화나 상위 채팅을 지우면 함께 지워요. 이미지 원본과 실행기 로그인 정보는 이 테이블에 복사하지 않아요.
+  - 기존 도우미 대화는 모두 Antigravity로 유지해요. 새 대화는 실행기와 연결된 세션을 `acp_sessions`에 기록해요. 이미지 원본과 실행기 로그인 정보는 DB에 복사하지 않아요.
   - 실행기가 보관하는 대화 이력은 별개예요. SQLite 백업을 복원해도 CLI 기록이 없으면 해당 대화를 이어갈 수 없어요.
 - **v23 → v24 전환**:
   - 앱 내 도우미를 표준 ACP(`agy acp`) 기반으로 교체하면서 구 자체 도우미 하네스 테이블 8개(`helper_conversations`·`helper_messages`·`helper_message_attachments`·`helper_conversation_reads`·`helper_tasks`·`helper_events`·`helper_operations`·`helper_task_attempts`)와 `response_stream_tasks.helper_task_id` 열 및 `helper:%` 컨텍스트 키를 정리해요. 채팅 요청 파일 저장소(`attachment_blobs`)와 과거 비용·토큰 집계용 `attempts` 행은 그대로 보존해요.
@@ -72,7 +72,7 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 - **지원하는 백업 범위**: 전체 작업실 SQLite 복구(`npm run backup:restore`)는 현재 앱이 지원하는 스키마 27~29 백업을 대상으로 해요(스키마 26 이하 DB 백업은 `v0.61.0` 등 호환 앱 버전을 거쳐 업그레이드하세요). 개별 자료(`.uimori` v1~v7)와 독립 채팅 백업(`.chat.uimori`) 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 자동 백업 스냅샷의 `manifest.json`에 있는 `appVersion`과 `schema`로 백업 버전을 확인할 수 있어요.
 
 - **최신 자료와 수정 번호 기준**: 항상 현재 자료와 최신 수정 번호가 복구와 교환의 기준이 돼요. 일반 자료 저장에서 최근 저장본은 최대 25단계(`resource_undo_entries`)까지 되돌리기에 사용되며, 서사 그래프가 붙은 네이티브 작품과 하이브리드 봇은 본문과 서사 그래프를 통합 스냅샷(`WorkUndoEnvelope`)으로 함께 원자적으로 되돌려요. 다만 모든 과거 저장본이나 실행 입력을 영구적으로 재현하지는 않아요.
-- **전체 작업실 복구**는 [새 폴더에 복원하는 절차](AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)를 따르세요. 이전 백업도 미완료 요청의 자동 재전송을 막도록 사본을 준비해요. 서버에 보관된 [자동·수동 백업](AUTOMATIC-BACKUPS.md)을 직접 옮길 때는 스냅샷 폴더와 같은 상위 경로의 `blobs/`도 함께 복사하세요. 원문과 API 키가 들어 있으니 개인 저장소에 안전하게 보관하세요. 외부 Codex 로그인 디렉터리와 Antigravity와 Claude Code의 홈 디렉터리(`/data/acp-home`)는 DB 백업 범위에 포함되지 않아요.
+- **전체 작업실 복구**는 [새 폴더에 복원하는 절차](AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)를 따르세요. 이전 백업도 미완료 요청의 자동 재전송을 막도록 사본을 준비해요. 서버에 보관된 [자동·수동 백업](AUTOMATIC-BACKUPS.md)을 직접 옮길 때는 스냅샷 폴더와 같은 상위 경로의 `blobs/`도 함께 복사하세요. 원문과 API 키가 들어 있으니 개인 저장소에 안전하게 보관하세요. 외부 Codex 로그인 디렉터리와 Antigravity 홈 디렉터리(`/data/acp-home`)는 DB 백업 범위에 포함되지 않아요.
 - **백업 무결성**을 확인하려고 서버는 백업에 필요한 외부 이미지·테마·글꼴의 SHA-256을 대조해요. 백업 파일이 손상됐다면 해시가 맞는 원본으로 다음 백업 때 교체해요. 보관본을 내려받을 때는 DB 해시와 합쳐 넣을 파일의 해시를 확인해요. 일치하는 사본을 찾지 못하면 작업을 중단하고 기존 백업을 남겨요.
 - **저장 공간**은 기존 백업과 운영 파일이 하드 링크로 연결된 경우 다음 백업에서 두 파일을 분리할 때 추가로 필요할 수 있어요. 여러 백업에 같은 파일이 들어가면 백업 폴더 안에서는 한 번만 저장해요.
 - **개별 자료 교환**: [개별 자료](NATIVE-TRANSFER.md)와 [채팅 백업](CHAT-BACKUP.md)은 현재 사용자 자료를 새 사본으로 가져오며, 내부 실행 기록을 재생하지 않아요.

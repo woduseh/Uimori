@@ -458,18 +458,11 @@ export type IllustrationStatus =
 export type IllustrationStage =
   | 'preparation'
   | 'planning'
-  | 'content-check'
   | 'placement'
   | 'prompt'
   | 'generate'
   | 'store'
   | 'reconcile';
-export type IllustrationContentCheck = {
-  status: 'allowed' | 'blocked' | 'unavailable';
-  inputHash: string;
-  score?: number;
-  code?: string;
-};
 export type IllustrationCompiledDiagnostic = {
   generator: ActiveIllustrationGenerator;
   directingMode: IllustrationDirectingMode;
@@ -487,7 +480,6 @@ export type IllustrationCompiledDiagnostic = {
   img2imgStrength?: number;
 };
 export type IllustrationDiagnostic = {
-  contentCheck?: IllustrationContentCheck;
   stage: IllustrationStage;
   storyboard?: IllustrationStoryboard;
   afterByTarget?: Record<string, string | null>;

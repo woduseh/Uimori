@@ -57,19 +57,6 @@ export const readerEndpoints = {
     bodyLimit: 16 * 1024 * 1024,
     cache: 'no-store',
   }),
-  preflightChatContent: defineEndpoint<typeof operations.preflightChatContent>()({
-    operation: 'reader.preflightChatContent',
-    method: 'POST',
-    path: '/chats/:chatId/codex-content-preflight',
-    bodyLimit: 32 * 1024 * 1024,
-    cache: 'no-store',
-  }),
-  preflightSourceContent: defineEndpoint<typeof operations.preflightSourceContent>()({
-    operation: 'reader.preflightSourceContent',
-    method: 'POST',
-    path: '/sources/:sourceId/codex-content-preflight',
-    cache: 'no-store',
-  }),
   previewPrompt: defineEndpoint<typeof operations.previewPrompt>()({
     operation: 'reader.previewPrompt',
     method: 'POST',

@@ -1,10 +1,7 @@
 import { sha256Hex } from '../../core/sha256.js';
 import type { AsyncLocalStorage } from 'node:async_hooks';
 import { CODEX_ENDPOINT } from '../../core/codex-protocol.js';
-import {
-  DEFAULT_HELPER_TASK_TIMEOUT_MINUTES,
-  DEFAULT_MODEL_TIMEOUT_MS,
-} from '../../core/product.js';
+import { DEFAULT_MODEL_TIMEOUT_MS } from '../../core/product.js';
 import {
   assertContextBudget,
   DEFAULT_INPUT_TOKEN_LIMIT,
@@ -29,7 +26,6 @@ import {
   contractError,
   emptyCodexUsage,
   isRecord,
-  nonNegativeInt,
   type SessionState,
   type Slots,
   safeCodexError,
@@ -279,13 +275,6 @@ function createTurnNotificationHandler({
     if (!isRecord(params.tokenUsage) || !isRecord(params.tokenUsage.total)) return;
     const total = tokenUsageBreakdown(params.tokenUsage.total);
     const last = tokenUsageBreakdown(params.tokenUsage.last);
-    const window = params.tokenUsage.modelContextWindow;
-    if (last?.inputTokens !== undefined && nonNegativeInt(window) && window > 0) {
-      plan.helperThread?.onUsage({
-        used: last.totalTokens ?? last.inputTokens + (last.outputTokens ?? 0),
-        size: window,
-      });
-    }
     if (total?.inputTokens !== undefined && total.outputTokens !== undefined)
       state.reportedTokens = Math.max(
         state.reportedTokens ?? 0,
@@ -413,13 +402,6 @@ function createTurnNotificationHandler({
       (method === 'turn/started' || method === 'turn/completed') && isRecord(params.turn)
         ? params.turn.id
         : params.turnId;
-    // thread/resume replays the previous turn's usage before the new turn starts.
-    if (
-      plan.helperThread?.id &&
-      method === 'thread/tokenUsage/updated' &&
-      eventTurn !== state.turnId
-    )
-      return;
     if (!boundedString(eventTurn) || (state.turnId && eventTurn !== state.turnId)) {
       rejectTurn(new ProviderContractError('CODEX_EVENT_MISMATCH'));
       return;
@@ -577,11 +559,10 @@ async function startOrReuseThread(
   session: SessionState | undefined,
   signal: AbortSignal
 ): Promise<string> {
-  const resumeId = plan.helperThread?.id;
   const started = session?.threadId
     ? { thread: { id: session.threadId }, model: plan.modelId }
     : await process.request<unknown>(
-        resumeId ? 'thread/resume' : 'thread/start',
+        'thread/start',
         {
           model: plan.modelId,
           modelProvider: 'openai',
@@ -589,16 +570,10 @@ async function startOrReuseThread(
           approvalPolicy: 'never',
           approvalsReviewer: 'user',
           sandbox: 'read-only',
-          // https://learn.chatgpt.com/docs/app-server#start-or-resume-a-thread
-          // Codex restores the registered dynamic tools from the saved rollout on resume.
-          ...(resumeId
-            ? { threadId: resumeId, excludeTurns: true }
-            : {
-                ephemeral: !plan.helperThread,
-                environments: [],
-                selectedCapabilityRoots: [],
-                ...(plan.dynamicTools ? { dynamicTools: plan.dynamicTools } : {}),
-              }),
+          ephemeral: true,
+          environments: [],
+          selectedCapabilityRoots: [],
+          ...(plan.dynamicTools ? { dynamicTools: plan.dynamicTools } : {}),
           ...(plan.baseInstructions ? { baseInstructions: plan.baseInstructions } : {}),
           developerInstructions: plan.developerInstructions,
           config: plan.config,
@@ -609,14 +584,10 @@ async function startOrReuseThread(
     !isRecord(started) ||
     !isRecord(started.thread) ||
     !boundedString(started.thread.id) ||
-    (resumeId && started.thread.id !== resumeId) ||
-    (plan.helperThread && started.thread.ephemeral === true) ||
     started.model !== plan.modelId
   )
     contractError('CODEX_INVALID_THREAD');
-  const id = (started as { thread: { id: string } }).thread.id;
-  if (!resumeId) plan.helperThread?.onStarted(id);
-  return id;
+  return (started as { thread: { id: string } }).thread.id;
 }
 
 export async function executeCodexTurn(
@@ -632,14 +603,8 @@ export async function executeCodexTurn(
   const sessionError = validateSessionPreconditions(session, signature, plan);
   if (sessionError) return fail(sessionError, emptyCodexUsage());
 
-  const helperLimit = DEFAULT_HELPER_TASK_TIMEOUT_MINUTES * 60_000;
-  const duration =
-    options.timeoutMs ?? (plan.helperThread ? helperLimit : DEFAULT_MODEL_TIMEOUT_MS);
-  if (
-    !Number.isSafeInteger(duration) ||
-    duration < 1 ||
-    duration > (plan.helperThread ? helperLimit : 1_800_000)
-  )
+  const duration = options.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS;
+  if (!Number.isSafeInteger(duration) || duration < 1 || duration > 1_800_000)
     return fail('INVALID_TIMEOUT', emptyCodexUsage());
 
   if (session) session.busy = true;
@@ -822,8 +787,6 @@ export async function executeCodexTurn(
         ...(plan.outputSchema ? { outputSchema: plan.outputSchema } : {}),
         approvalPolicy: 'never',
         sandboxPolicy: { type: 'readOnly', networkAccess: false },
-        // thread/resume has no environments parameter. An empty turn override disables access.
-        ...(plan.helperThread ? { environments: [] } : {}),
         ...(plan.effort ? { effort: plan.effort } : {}),
       },
       { signal }

@@ -121,8 +121,6 @@ export const illustrationRetryable = (
   item: Pick<Illustration, 'status' | 'generator' | 'diagnostic'> & { error?: string | null }
 ) =>
   terminalFailure(item) &&
-  item.error !== 'ILLUSTRATION_CODEX_CONTENT_BLOCKED' &&
-  item.diagnostic?.code !== 'ILLUSTRATION_CODEX_CONTENT_BLOCKED' &&
   !(
     item.generator === 'comfyui' &&
     (item.diagnostic?.comfyui?.submission === 'uncertain' ||
