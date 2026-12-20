@@ -21,7 +21,7 @@
 - **SQLite 스키마·마이그레이션·백업**: `server/db/schema-ddl.ts`(정본 DDL), `server/db/database-schema.ts`(`DATABASE_SCHEMA_VERSION`·마이그레이션), `server/store.ts`, `server/db/backup-service.ts`, `server/db/restore-backup.ts`, `server/db/blob-store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`)
 - **서재·리소스·보조 작업**: `server/library/product-store.ts`, `server/library/product-auxiliary.ts`, `web/features/library/PromptLibrary.tsx`
 - **설정·검색**은 `web/features/settings/settings-categories.ts`에서 앱·채팅 항목을 찾고 `web/features/settings/settings-search.ts`, `web/features/workspace/CommandPalette.tsx`에서 검색과 이동을 확인한다. `tests/settings-search.test.ts`와 `npm run verify -- chat --grep "settings item search|app settings separate" --visual`로 초성·IME·초안 보존·모바일 이동을 확인한다.
-- **작품 작성과 실행**은 아래 표에서 증상별로 따라간다. 테스트에 쓰는 데이터는 합성 예시다.
+- **작품 작성과 실행**은 아래 표에서 증상별로 따라간다.
 
 | 작업 | 확인 경로 | 회귀 확인 |
 | --- | --- | --- |
@@ -52,7 +52,7 @@
   - CI와 동일한 직렬 게이트: `npm run quality`, `npm run build`, `npm test`
   - Windows 샌드박스에서 `tests/blob-store-and-v18.test.ts`가 `EPERM … link`로 실패하면 임시 폴더의 하드 링크 권한을 확인한다. 긴 임시 경로에서 SQLite 열기 오류도 같이 날 수 있다. 하드 링크가 허용되는 검증 환경에서 같은 전체 명령으로 대조한다.
 - **경량 UI 시각 검증·스크린샷 (`npm run ui:snap`)**:
-  - 일회용 `scratch/verify-ui.mjs`를 새로 짜지 말고 먼저 `npm run ui:snap`을 사용한다 (`browserPath()` 자동 탐색, stale `dist` 자동 빌드, 임시 DB/서버 자동 기동·정리, 콘솔·페이지 오류·가로 오버플로·깨진 이미지 자동 진단).
+  - `browserPath()` 자동 탐색, stale `dist` 자동 빌드, 임시 DB/서버 자동 기동·정리, 콘솔·페이지 오류·가로 오버플로·깨진 이미지 자동 진단을 포함해 바로 실행할 수 있다.
   - 기본 캡처: `npm run ui:snap -- --seed chat` (`--seed empty|basic|chat|providers|risu`, `--settings <탭명>`, `--prod-ui`, `--viewports desktop,mobile`, `--out <dir>`, `--click-text <text>`, `--wait-for <selector>`, `--fixture`)
   - 예(운영 UI 프로바이더 설정 1줄 캡처): `npm run ui:snap -- --seed providers --prod-ui --settings "프로바이더와 모델"`
   - 커스텀 인터랙션 시나리오: `npm run ui:snap -- --seed providers --scenario <file.mjs>` — 시나리오 파일은 외부 import 없이 `export default async function ({ openPage, openSettings, capture, api, seeded, viewports }) { ... }`만 작성하면 된다.
@@ -64,9 +64,7 @@
 
 ## 4. 운영 DB 조사 및 셸 주의사항
 
-- **비자명한 DB 테이블 경계**: 봇·네이티브 작품·페르소나·모듈·테마·프롬프트 프리셋·삽화 프리셋·팔레트는 `contents`나 `resources` 테이블이 아니라 **`versions`**(`kind`, `subkind`, `body`, `title`, `summary_json`)에 저장된다. 서사 그래프·원장·턴 프레임 테이블은 `narrative_entities`, `narrative_relations`, `narrative_voice_seeds`, `narrative_epistemics`, `narrative_epistemic_holders`, `narrative_ledger_events`, `chat_turn_frame` 7개이며, 스키마 v28에서 `scene_checkpoints`·`image_metadata`가 정식 테이블로 승격되고 `sources`가 `run_id` nullable(`request_text`·`is_opening` 포함)로 확장된 데 이어, 스키마 v29에서 작품 내장 오디오·웹폰트 저장소 `media_blobs`와 `'writer'` 원장 출처가 추가되고 분기별 상태가 `scene_checkpoints` 단일 모델로 통합(`chat_variable_journal`·`chat_variable_outputs` 제거)되었고, 스키마 v30에서 1세대 은퇴 테이블 8종(`attachment_blobs`, `acp_session_messages`, `chat_story_guides`, `context_checkpoints`, `context_heads`, `context_commands`, `context_jobs`, `context_job_attempts`)이 정리되고 `narrative_entities.kind`·`narrative_voice_seeds.channel` 슬러그 제약이 개방되었다. 실행·원문·진단 핵심 테이블은 `chats`, `sources`, `runs`, `jobs`, `attempts`, `events`, `tool_events`(완료 후 정리), `execution_tool_diagnostics`(영속 도구 진단), `provider_batches`, `illustration_jobs`, `acp_sessions`, `image_blobs`, `image_metadata`, `media_blobs`, `scene_checkpoints`이며 정본 DDL은 `server/db/schema-ddl.ts`, 스키마 버전(현재 30, 자동 마이그레이션 29→30 및 27·28→30)은 `server/db/database-schema.ts`다.
-- **Oracle 운영 DB 읽기 전용 조사**: 컬럼을 추측하지 말고 `uimori-oracle-sql --overview` 또는 `uimori-oracle-sql --schema` (특정 테이블은 `--schema chats,runs,versions`)로 먼저 확인한다. 관련 조회 여러 개는 세미콜론으로 묶어 한 번의 `--stdin` 호출로 실행한다.
+- **비자명한 DB 테이블 경계**: 봇·네이티브 작품·페르소나·모듈·테마·프롬프트 프리셋·삽화 프리셋·팔레트는 `contents`나 `resources` 테이블이 아니라 **`versions`**(`kind`, `subkind`, `body`, `title`, `summary_json`)에 저장된다. 서사 그래프·원장·턴 프레임은 `narrative_entities`, `narrative_relations`, `narrative_voice_seeds`, `narrative_epistemics`, `narrative_epistemic_holders`, `narrative_ledger_events`, `chat_turn_frame` 7개 테이블이며, 실행·원문·미디어·진단 핵심 테이블은 `chats`, `sources`, `runs`, `jobs`, `attempts`, `events`, `tool_events`, `execution_tool_diagnostics`, `provider_batches`, `illustration_jobs`, `acp_sessions`, `image_blobs`, `image_metadata`, `media_blobs`, `scene_checkpoints`다. 정본 DDL은 `server/db/schema-ddl.ts`, 스키마 버전과 자동 마이그레이션 범위는 `server/db/database-schema.ts`를 따른다.
+- **Oracle 운영 DB 읽기 전용 조사**: `uimori-oracle-sql --overview` 또는 `--schema`(특정 테이블은 `--schema chats,runs,versions`)로 스키마를 확인하고, 여러 조회는 세미콜론으로 묶어 `--stdin`으로 한 번에 실행할 수 있다.
 - **릴리스·배포 비상 판단**: [ORACLE-RELEASE.md](ORACLE-RELEASE.md), `scripts/release-cut.mjs`, `scripts/release-oracle.mjs`.
-- **Windows PowerShell 5.1 주의**:
-  - `rg`에 `tests/pricing*` 같은 셸 글롭을 넘기지 말고 `rg -g "pricing*" <pattern> tests/`를 사용한다.
-  - 여러 줄 스크립트는 bash heredoc(`<<'PY'`)이나 `python3 -c "..."` 대신 PowerShell here-string `@' ... '@ | python3 -` 또는 `@' ... '@ | ps-run --stdin`으로 넘긴다.
+- **Windows 셸 팁**: 여러 줄 스크립트는 bash heredoc(`<<'PY'`)이나 PowerShell 이중따옴표 안 `\"` 이스케이프 대신 `@' ... '@ | python3 -` 또는 `@' ... '@ | ps-run --stdin`으로 넘긴다.
