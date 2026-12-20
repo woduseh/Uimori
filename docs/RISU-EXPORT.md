@@ -8,7 +8,7 @@
   - **Risu 봇·페르소나**: `.charx` 파일로 내보내요.
   - **독립 Risu 모듈**: `.risum` 파일로 내보내요.
   - **Risu 프롬프트 프리셋**: `.risup` 파일로 내보내요.
-  - **네이티브 작품(`native-work-v1`) 및 네이티브 창작 프리셋(`native-semantic`)**: Risu 카드·프리셋 형식이 아니므로 `.charx`·`.risum`·`.risup` 내보내기를 지원하지 않아요(API 호출 시 각각 `409 RISU_EXPORT_MODULE_UNSUPPORTED` / `400 NATIVE_PRESET_RISUP_UNSUPPORTED` 반환). 작품 본문·서사 그래프·참고 문서·비주얼·에셋·네이티브 프리셋을 손실 없이 백업하거나 이동하려면 [독립 자료 교환](NATIVE-TRANSFER.md)(`.uimori` v2–v5)을 사용해요.
+  - **네이티브 자료 및 네이티브 프리셋**(`native-work-v1`, `native-persona-v1`, `native-module-v1`, `native-semantic`, `native-translation-v1`): Risu 카드·모듈·프리셋 형식이 아니므로 `.charx`·`.risum`·`.risup` 내보내기를 지원하지 않아요(API 호출 시 각각 `409 RISU_EXPORT_MODULE_UNSUPPORTED` / `400 NATIVE_PRESET_RISUP_UNSUPPORTED` 반환). 작품 본문·서사 그래프·참고 문서·비주얼·스크립트·에셋·네이티브 페르소나/모듈·네이티브 프리셋을 손실 없이 백업하거나 이동하려면 [독립 자료 교환](NATIVE-TRANSFER.md)(`.uimori` v2~v8)을 사용해요.
 - **최신 저장본 기준 내보내기**: 내보내기는 현재 Uimori에 저장되어 있는 Risu 원문과 이미지 연결 상태를 읽어서 새로 패키징해요. 최초 가져오기 당시의 원본 파일을 그대로 내려주는 기능이 아니므로, 편집 중인 변경사항이 있다면 먼저 저장해 주세요.
 - **모듈 분류 카드**: 카드를 모듈 단위로 분류해 사용하고 있다면 카드 설정을 온전히 보존할 수 있도록 CHARX 형식으로 내보내요. 독립 Risu 모듈을 RISUM으로 내보낼 때는 원본의 네임스페이스, 토글, 권한 설정과 이미지를 유지해요.
 - **단일 자료 내보내기 원칙**: Risu 내보내기는 **선택한 자료 하나만** 내보내요. 자료 자체에 내장된 원본 카드나 내장 모듈(`module.risum`)은 유지하지만, Uimori에서 별도로 연결한 모듈이나 그 의존 자료를 하나의 카드로 합치지는 않아요. 내보내기 메뉴의 설명에도 이 단일 자료 범위가 안내되며, 연결 자료는 각각 따로 내보내거나 연결 관계와 이미지를 통째로 보존하는 [개별 백업](NATIVE-TRANSFER.md)을 사용해 주세요. 저장된 원본과 연결 모듈 데이터는 내보내기로 인해 바뀌지 않아요.

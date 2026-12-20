@@ -3,7 +3,7 @@
 Uimori 서버에서 공식 Codex CLI의 App Server를 실행하고 개인 ChatGPT 구독 계정으로 로그인해 사용하는 연동 안내예요.
 
 - **프로토콜 및 주소**: 프로토콜은 `codex-app-server-v1`, 프로바이더 접속 주소는 고정값 `codex://local`을 사용해요.
-- **지원 역할**: 본문 집필, 번역, 컨텍스트 요약(및 선택형 서사 원장 자동 추출), 선택 문장 수정(`helperModel`), 삽화 프롬프트(및 `storyboardFallbackModel`), 채팅 제목(`titleModel`), 확장 호출(카드 스크립트·원작 참고, `scriptModel`)에서 동일한 Codex 모델 프리셋을 지정해 활용할 수 있어요.
+- **지원 역할**: 본문 집필, 번역, 컨텍스트 요약(실행 중 읽기 정리), 선택 문장 수정(`helperModel`), 삽화 프롬프트(및 `storyboardFallbackModel`), 채팅 제목(`titleModel`), 확장 호출(카드 스크립트·네이티브 작품 보조 호출, `scriptModel`)에서 동일한 Codex 모델 프리셋을 지정해 활용할 수 있어요.
 - **이미지 및 삽화 처리**: 등록된 이미지의 본문 배치는 별도의 [판단 프로바이더](PROVIDERS.md#판단-프로바이더)(기본 TypeSafe AI / JEV)가 담당해요. Codex의 공식 이미지 생성 도구는 **설정 → 삽화**의 장면 삽화 생성에서만 사용하며, 텍스트 판단 턴에는 `features.image_generation=false`를 명시해요. 자세한 삽화 규약은 [장면 삽화](ILLUSTRATIONS.md)를 참고해 주세요.
 
 인앱 도우미 대화 연결은 [Antigravity ACP 도우미 연결](SELF-HOST.md#antigravity-acp-도우미-연결)을 참고하세요.
@@ -73,5 +73,5 @@ docker compose --env-file .env.self-host up -d
 | **요청 대기열 (Queue)** | 일반 텍스트·내부 보조 호출은 최대 **32개**, 삽화 생성 슬롯은 최대 **8개**까지 대기 가능하며 언제든 취소할 수 있어요. |
 | **내부 보조 호출 전용 슬롯** | 메인 작가가 호스트 컨텍스트 정리 같은 내부 보조 호출을 기다리는 동안 전용 슬롯 **1개**를 제공해요. 두 일반 슬롯이 모두 차 있어도 내부 보조 호출이 시작될 수 있어요. |
 | **삽화 동시 실행** | 삽화 생성은 별도의 독립 슬롯 **1개**(대기열 최대 8개)를 사용해요. |
-| **웹 검색 (Web Search)** | 선택 문장 수정(`helper` 역할)과 웹 검색이 켜진 원작 참고는 `web_search=live`, 삽화 프롬프트 등 `illustration` 텍스트 역할은 `web_search=disabled`(`code_mode=false`), 그 외 텍스트 역할은 `web_search=cached`를 사용해요. 최신 웹 정보는 출처가 확인된 경우에만 답변에 인용해요. |
+| **웹 검색 (Web Search)** | 선택 문장 수정(`helper` 역할)과 웹 검색이 활성화된 요청은 `web_search=live`, 삽화 프롬프트 등 `illustration` 텍스트 역할은 `web_search=disabled`(`code_mode=false`), 그 외 텍스트 역할은 `web_search=cached`를 사용해요. 최신 웹 정보는 출처가 확인된 경우에만 답변에 인용해요. |
 | **삽화 생성 턴** | `features.image_generation=true`로 실행하며 검색과 Code Mode는 비활성화해요 ([장면 삽화](ILLUSTRATIONS.md)). |
