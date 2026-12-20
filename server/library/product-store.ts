@@ -436,6 +436,12 @@ export class ProductStore {
         }
         assertPackageImageReferences(this.db, result.work.images);
         assertPackageMediaReferences(this.db, result.work);
+        if (result.work.modules?.length) {
+          const keptModuleIds = priorContent
+            ? new Set(contentModuleRefs(priorContent).map((m) => m.id))
+            : undefined;
+          assertContentModuleReferences(this, [], result.work.modules, keptModuleIds);
+        }
       } else if (isNativePersonaContent(result)) {
         try {
           const validated = validateNativePersona(result.persona);
@@ -548,8 +554,10 @@ export class ProductStore {
     }
     if (
       kind === 'content' &&
-      !isNativeWorkContent(result) &&
-      (isNativePersonaContent(result) || isNativeModuleContent(result) || Boolean(result.package))
+      (isNativeWorkContent(result) ||
+        isNativePersonaContent(result) ||
+        isNativeModuleContent(result) ||
+        Boolean(result.package))
     )
       resolvePackageModules(
         this,
@@ -557,7 +565,11 @@ export class ProductStore {
           {
             id: result.id,
             revision: result.revision,
-            role: isNativePersonaContent(result) ? 'persona' : 'module',
+            role: isNativeWorkContent(result)
+              ? 'bot'
+              : isNativePersonaContent(result)
+                ? 'persona'
+                : 'module',
           },
         ],
         {
@@ -597,6 +609,12 @@ export class ProductStore {
         }
         assertPackageImageReferences(this.db, work.images);
         assertPackageMediaReferences(this.db, work);
+        if (work.modules?.length) {
+          const keptModuleIds = prior
+            ? new Set(contentModuleRefs(prior).map((m) => m.id))
+            : undefined;
+          assertContentModuleReferences(this, [], work.modules, keptModuleIds);
+        }
         return;
       }
       if (b.format === NATIVE_PERSONA_FORMAT) {
@@ -1377,6 +1395,7 @@ export class ProductStore {
                 `SELECT 1 FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
                  AND (
                    COALESCE(json_array_length(body,'$.relatedIds'),0) > 0 OR
+                   COALESCE(json_array_length(body,'$.work.modules'),0) > 0 OR
                    COALESCE(json_array_length(body,'$.persona.modules'),0) > 0 OR
                    COALESCE(json_array_length(body,'$.module.modules'),0) > 0
                  ) LIMIT 1`

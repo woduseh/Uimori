@@ -8,6 +8,7 @@ import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
 import { validateNativeCustomViews, type NativeCustomViewDefinition } from './custom-views.js';
 import { validateVisibilityRule, type VisibilityRule } from './narrative-entities.js';
 import { validatePackageImages, type PackageImage } from './package-images.js';
+import { validatePackageModules, type PackageModuleRef } from './package-features.js';
 import {
   MAX_WORK_AUDIO_THEMES,
   MAX_WORK_AUDIO_TRACKS,
@@ -327,6 +328,7 @@ export type NativeWork = {
   protagonistIds: string[];
   images: PackageImage[];
   portraitImageId?: string;
+  modules?: PackageModuleRef[];
   translationInstructionsMd?: string;
   extraTranslationTerms?: TranslationGuideTerm[];
 };
@@ -1422,6 +1424,7 @@ export function validateNativeWork(value: unknown): NativeWork {
       'protagonistIds',
       'images',
       'portraitImageId',
+      'modules',
       'translationInstructionsMd',
       'extraTranslationTerms',
     ],
@@ -1630,6 +1633,16 @@ export function validateNativeWork(value: unknown): NativeWork {
     }
   }
 
+  let modules: PackageModuleRef[] | undefined;
+  if (raw.modules !== undefined) {
+    try {
+      const validatedModules = validatePackageModules(raw.modules);
+      if (validatedModules.length > 0) modules = validatedModules;
+    } catch (error) {
+      fail(`NATIVE_WORK_MODULES_INVALID: ${(error as Error).message}`);
+    }
+  }
+
   let translationInstructionsMd: string | undefined;
   if (raw.translationInstructionsMd !== undefined) {
     if (
@@ -1676,6 +1689,7 @@ export function validateNativeWork(value: unknown): NativeWork {
     protagonistIds,
     images,
     ...(portraitImageId !== undefined ? { portraitImageId } : {}),
+    ...(modules ? { modules } : {}),
     ...(translationInstructionsMd !== undefined ? { translationInstructionsMd } : {}),
     ...(extraTranslationTerms !== undefined ? { extraTranslationTerms } : {}),
   };
@@ -1919,6 +1933,10 @@ export function pruneNativeWorkEpistemicId(
     }
   }
   return { work: next, changed };
+}
+
+export function usesNativeWorkV9Fields(work: Pick<NativeWork, 'modules'>): boolean {
+  return Boolean(work.modules && work.modules.length > 0);
 }
 
 export function usesNativeWorkV7Fields(

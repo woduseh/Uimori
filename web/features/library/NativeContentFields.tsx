@@ -22,6 +22,7 @@ import { formatNumber } from '../../lib/format.js';
 import { IllustrationAppearanceEditor } from '../illustration/IllustrationAppearanceEditor.js';
 import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
 import { StudioPanel } from './EditorStudio.js';
+import { LinkedModulesEditor } from './LinkedModulesEditor.js';
 import {
   buildNativeDocumentsExcerpt,
   NativeContentDocumentsEditor,
@@ -141,6 +142,19 @@ export function NativePersonaFields({
             >
               {overview}
             </NativeContentPortraitEditor>
+            <LinkedModulesEditor
+              selfId={saved?.id}
+              modules={persona.modules ?? []}
+              disabled={disabled}
+              onChange={(nextModules) =>
+                updatePersona((current) => {
+                  const next: NativePersona = { ...current };
+                  if (nextModules.length > 0) next.modules = nextModules;
+                  else delete next.modules;
+                  return next;
+                })
+              }
+            />
           </aside>
         </div>
       </StudioPanel>
@@ -358,6 +372,19 @@ export function NativeModuleFields({
             >
               {overview}
             </NativeContentPortraitEditor>
+            <LinkedModulesEditor
+              selfId={saved?.id}
+              modules={mod.modules ?? []}
+              disabled={disabled}
+              onChange={(nextModules) =>
+                updateModule((current) => {
+                  const next: NativeModule = { ...current };
+                  if (nextModules.length > 0) next.modules = nextModules;
+                  else delete next.modules;
+                  return next;
+                })
+              }
+            />
           </aside>
         </div>
       </StudioPanel>

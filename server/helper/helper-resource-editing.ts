@@ -696,6 +696,7 @@ export function readHelperModel(
           '/work/defaultCastIds',
           '/work/protagonistIds',
           '/work/images',
+          '/work/modules',
           '/work/translationInstructionsMd',
           '/work/extraTranslationTerms',
           '/entities',
@@ -733,6 +734,7 @@ export function readHelperModel(
                 source.translationGuidePath,
                 source.appearanceProfilesPath,
                 '/package/images',
+                '/package/modules',
                 ...(hasNarrativeGraphSummary(narrativeGraphSummary)
                   ? ['/entities', '/relations', '/voiceSeeds', '/epistemics']
                   : []),

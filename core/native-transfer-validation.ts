@@ -21,6 +21,7 @@ import {
   usesNativeWorkV5Fields,
   usesNativeWorkV6Fields,
   usesNativeWorkV7Fields,
+  usesNativeWorkV9Fields,
   validateNativeWork,
 } from './native-work.js';
 import { collectProjectionImageIds, validatePortableNarrativeGraph } from './narrative-entities.js';
@@ -53,6 +54,7 @@ import {
   NATIVE_TRANSFER_VERSION_V6,
   NATIVE_TRANSFER_VERSION_V7,
   NATIVE_TRANSFER_VERSION_V8,
+  NATIVE_TRANSFER_VERSION_V9,
   type NativeTransferFile,
   type NativeTransferMedia,
   type NativeTransferPrepare,
@@ -155,7 +157,8 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       raw.version !== NATIVE_TRANSFER_VERSION_V5 &&
       raw.version !== NATIVE_TRANSFER_VERSION_V6 &&
       raw.version !== NATIVE_TRANSFER_VERSION_V7 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V8)
+      raw.version !== NATIVE_TRANSFER_VERSION_V8 &&
+      raw.version !== NATIVE_TRANSFER_VERSION_V9)
   )
     fail('FORMAT');
   if (raw.media !== undefined && raw.version < NATIVE_TRANSFER_VERSION_V6) fail('FORMAT');
@@ -196,13 +199,18 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       text(source.title, 200);
       text(source.description, 4000, true);
       const modules = list(entry.modules, 100);
-      if (modules.length > 0) fail('MODULE_BINDINGS');
+      modules.forEach(identity);
+      unique(modules);
       let work: ReturnType<typeof validateNativeWork> | undefined;
       try {
         work = validateNativeWork(source.work);
       } catch {
         fail('CONTENT');
       }
+      if (usesNativeWorkV9Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V9) {
+        fail('FORMAT');
+      }
+      if ((work!.modules?.length ?? 0) !== modules.length) fail('MODULE_BINDINGS');
       if (usesNativeWorkV7Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V7) {
         fail('FORMAT');
       }
@@ -393,8 +401,10 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   const contentById = new Map(contents.map((entry) => [entry.source.id as string, entry]));
   const packages = new Map<string, AttachmentPackage>();
   for (const entry of contents) {
-    if (isNativeWorkContent(entry.source)) continue;
     const declaredModules = contentModuleRefs(entry.source);
+    if (entry.modules.length !== declaredModules.length) {
+      fail('MODULE_BINDINGS');
+    }
     for (const [index, key] of entry.modules.entries()) {
       const dependency = contentByKey.get(key);
       const isValidDep =
@@ -405,6 +415,7 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
         fail('MODULE_BINDINGS');
       }
     }
+    if (isNativeWorkContent(entry.source)) continue;
     const basePkg = projectContentAttachmentPackage(entry.source);
     packages.set(
       entry.key,
@@ -445,6 +456,29 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       const entry = contentByKey.get(root.key);
       if (!entry) fail('ROOTS');
       if (isNativeWorkContent(entry.source)) {
+        if (entry.modules.length > 0) {
+          const modRoots = entry.modules.map((modKey: string) => {
+            const mod = contentByKey.get(modKey);
+            if (!mod) fail('MODULE_BINDINGS');
+            return { id: mod.source.id, revision: mod.source.revision, role: 'module' as const };
+          });
+          const graph = resolvePackageGraph(
+            {
+              read: (ref) => {
+                const item = contentById.get(ref.id);
+                const pkg = item && packages.get(item.key);
+                if (!pkg || pkg.revision !== ref.revision) fail('MODULE_BINDINGS');
+                return pkg;
+              },
+            },
+            modRoots
+          );
+          for (const ref of graph.persistOrder) {
+            const key = contentById.get(ref.id)!.key;
+            if (!reached.has(key)) persistOrder.push(key);
+            reached.add(key);
+          }
+        }
         if (!reached.has(root.key)) persistOrder.push(root.key);
         reached.add(root.key);
       } else {

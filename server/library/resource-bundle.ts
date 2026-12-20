@@ -16,6 +16,7 @@ import {
   usesNativeWorkV5Fields,
   usesNativeWorkV6Fields,
   usesNativeWorkV7Fields,
+  usesNativeWorkV9Fields,
 } from '../../core/native-work.js';
 import type {
   PackageAudioMime,
@@ -34,6 +35,7 @@ import {
   NATIVE_TRANSFER_VERSION_V6,
   NATIVE_TRANSFER_VERSION_V7,
   NATIVE_TRANSFER_VERSION_V8,
+  NATIVE_TRANSFER_VERSION_V9,
   type NativeTransferPrepare,
   type NativeTransferReceipt,
 } from '../../core/native-transfer.js';
@@ -126,13 +128,11 @@ export function captureResourceBundle(
       ...(graph ? { narrativeGraph: graph } : {}),
     };
     file.contents.push(entry);
-    if (!isNativeWorkContent(entry.source)) {
-      const moduleRefs = contentModuleRefs(entry.source);
-      for (const module of moduleRefs) {
-        entry.modules.push(capture(module.id));
-        const latest = file.contents.find((item) => item.key === captured.get(module.id))!.source;
-        module.revision = latest.revision;
-      }
+    const moduleRefs = contentModuleRefs(entry.source);
+    for (const module of moduleRefs) {
+      entry.modules.push(capture(module.id));
+      const latest = file.contents.find((item) => item.key === captured.get(module.id))!.source;
+      module.revision = latest.revision;
     }
     capturing.delete(id);
     return key;
@@ -155,6 +155,9 @@ export function captureResourceBundle(
       file.roots.push({ kind: item.kind, key });
     }
   }
+  const needsV9 = file.contents.some(
+    (entry) => isNativeWorkContent(entry.source) && usesNativeWorkV9Fields(entry.source.work)
+  );
   const needsV8 = file.contents.some(
     (entry) => isNativePersonaContent(entry.source) || isNativeModuleContent(entry.source)
   );
@@ -174,21 +177,23 @@ export function captureResourceBundle(
   const needsV2 = file.contents.some(
     (entry) => isNativeWorkContent(entry.source) || entry.narrativeGraph !== undefined
   );
-  file.version = needsV8
-    ? NATIVE_TRANSFER_VERSION_V8
-    : needsV7
-      ? NATIVE_TRANSFER_VERSION_V7
-      : needsV6
-        ? NATIVE_TRANSFER_VERSION_V6
-        : needsV5
-          ? NATIVE_TRANSFER_VERSION_V5
-          : needsV4
-            ? NATIVE_TRANSFER_VERSION_V4
-            : needsV3
-              ? NATIVE_TRANSFER_VERSION_V3
-              : needsV2
-                ? NATIVE_TRANSFER_VERSION_V2
-                : NATIVE_TRANSFER_VERSION;
+  file.version = needsV9
+    ? NATIVE_TRANSFER_VERSION_V9
+    : needsV8
+      ? NATIVE_TRANSFER_VERSION_V8
+      : needsV7
+        ? NATIVE_TRANSFER_VERSION_V7
+        : needsV6
+          ? NATIVE_TRANSFER_VERSION_V6
+          : needsV5
+            ? NATIVE_TRANSFER_VERSION_V5
+            : needsV4
+              ? NATIVE_TRANSFER_VERSION_V4
+              : needsV3
+                ? NATIVE_TRANSFER_VERSION_V3
+                : needsV2
+                  ? NATIVE_TRANSFER_VERSION_V2
+                  : NATIVE_TRANSFER_VERSION;
   const blobExists = store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?');
   const mediaRowStmt = store.db.prepare('SELECT kind, mime FROM media_blobs WHERE hash=?');
   const hashes = new Set<string>();
@@ -476,6 +481,14 @@ function persistBundle(
           remapped.entityIdMap,
           remapped.epistemicIdMap
         );
+      }
+      if (entry.modules.length > 0) {
+        source.work.modules = entry.modules.map((modKey) => ({
+          id: ids.get(modKey)!,
+          revision: 1,
+        }));
+      } else {
+        delete source.work.modules;
       }
       store.product.content(source, undefined, true, newContentId);
     } else if (isNativePersonaContent(entry.source)) {
