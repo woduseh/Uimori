@@ -11,8 +11,9 @@ import type {
   NativeWork,
 } from '../../../core/native-work.js';
 import { packageImageBlobUrl, packageImageThumbnailUrl } from '../../../core/package-images.js';
+import { getBuiltinTheme } from '../../../core/builtin-themes.js';
 import { DEFAULT_PALETTE_COLORS } from '../../../core/theme-palettes.js';
-import { isSafeThemeColor } from '../../../core/themes.js';
+import { isSafeThemeColor, themeWrapsBody } from '../../../core/themes.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { MoonIcon, SunIcon } from '../../ui/ui-icons.js';
 import { resolveWorkProseAttributes } from '../reader/visuals/visual-state.js';
@@ -146,6 +147,10 @@ export function NativeWorkPresentationPreview({
   const selectedThemeInfo = reader?.baseThemeId
     ? themeText({ id: reader.baseThemeId, title: reader.baseThemeId })
     : null;
+  const previewThemeFramed = useMemo(() => {
+    const base = reader?.baseThemeId ? getBuiltinTheme(reader.baseThemeId) : undefined;
+    return base ? themeWrapsBody(base) : false;
+  }, [reader?.baseThemeId]);
 
   const proseStyle = reader?.prose;
   const figureStyle = reader?.figure;
@@ -283,6 +288,7 @@ export function NativeWorkPresentationPreview({
           data-preview-theme={previewMode}
           data-preview-density={effectiveDensity}
           data-preview-base-theme={reader?.baseThemeId ?? undefined}
+          data-preview-theme-framed={previewThemeFramed ? 'true' : undefined}
           {...workProseAttributes}
           style={previewStyles.readerStyle}
         >

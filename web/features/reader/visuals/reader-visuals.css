@@ -1237,15 +1237,29 @@
   letter-spacing: 0.005em;
 }
 
-/* 7b. Surface (applied cleanly onto .source .source-reading-content; skip standalone launchers) */
-[data-work-surface] .source:not([data-standalone-launcher="true"]) .source-reading-content {
-  padding: 20px 24px;
+/* 7b. Surface (applied cleanly onto .source .source-reading-content; skip framed themes & standalone launchers) */
+:root:not([data-uimori-theme-framed="true"])
+  .reader[data-work-surface]
+  .source:not([data-standalone-launcher="true"])
+  .source-reading-content {
+  margin-inline: calc(var(--reader-inline-pad, 20px) * -1);
+  padding: 20px var(--reader-inline-pad, 20px);
   border-radius: var(--radius-panel);
 }
 
-[data-work-surface="stationery"]
-  .source:not([data-standalone-launcher="true"])
-  .source-reading-content {
+.studio-theme-stage:not([data-preview-theme-framed="true"])[data-work-surface]
+  .studio-preview-prose-sheet {
+  border-color: transparent;
+}
+
+:is(
+  :root:not([data-uimori-theme-framed="true"])
+    .reader[data-work-surface="stationery"]
+    .source:not([data-standalone-launcher="true"])
+    .source-reading-content,
+  .studio-theme-stage:not([data-preview-theme-framed="true"])[data-work-surface="stationery"]
+    .studio-preview-prose-sheet
+) {
   background-color: color-mix(
     in srgb,
     var(--visual-stationery-tint, #f8efe0) var(--visual-stationery-mix, 58%),
@@ -1255,10 +1269,12 @@
     linear-gradient(
       to right,
       transparent 0,
-      transparent 16px,
-      color-mix(in srgb, var(--accent-line) 34%, transparent) 16px,
-      color-mix(in srgb, var(--accent-line) 34%, transparent) 17px,
-      transparent 17px
+      transparent calc(var(--reader-inline-pad, 20px) - 10px),
+      color-mix(in srgb, var(--accent-line) 34%, transparent)
+        calc(var(--reader-inline-pad, 20px) - 10px),
+      color-mix(in srgb, var(--accent-line) 34%, transparent)
+        calc(var(--reader-inline-pad, 20px) - 9px),
+      transparent calc(var(--reader-inline-pad, 20px) - 9px)
     ),
     repeating-linear-gradient(
       to bottom,
@@ -1269,13 +1285,16 @@
       color-mix(in srgb, var(--accent-line) 22%, transparent)
         calc(1em * var(--reading-line-height, 1.9))
     );
-  padding-inline-start: 28px;
-  border: var(--hairline) solid
-    color-mix(in srgb, var(--accent-line) var(--visual-stationery-border-mix, 48%), var(--line));
-  box-shadow: var(--shadow-card);
 }
 
-[data-work-surface="paper"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
+:is(
+  :root:not([data-uimori-theme-framed="true"])
+    .reader[data-work-surface="paper"]
+    .source:not([data-standalone-launcher="true"])
+    .source-reading-content,
+  .studio-theme-stage:not([data-preview-theme-framed="true"])[data-work-surface="paper"]
+    .studio-preview-prose-sheet
+) {
   background-color: color-mix(
     in srgb,
     var(--visual-paper-tint, #f4ece0) var(--visual-paper-mix, 46%),
@@ -1286,11 +1305,16 @@
     transparent 0.75px
   );
   background-size: 16px 16px;
-  border: var(--hairline) solid color-mix(in srgb, var(--line) 80%, transparent);
-  box-shadow: var(--shadow-card);
 }
 
-[data-work-surface="linen"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
+:is(
+  :root:not([data-uimori-theme-framed="true"])
+    .reader[data-work-surface="linen"]
+    .source:not([data-standalone-launcher="true"])
+    .source-reading-content,
+  .studio-theme-stage:not([data-preview-theme-framed="true"])[data-work-surface="linen"]
+    .studio-preview-prose-sheet
+) {
   background-color: color-mix(in srgb, var(--surface) 40%, var(--panel));
   background-image:
     repeating-linear-gradient(
@@ -1303,10 +1327,16 @@
       transparent 0 3px,
       color-mix(in srgb, var(--text) 3%, transparent) 3px 4px
     );
-  border: var(--hairline) solid var(--line);
 }
 
-[data-work-surface="manga"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
+:is(
+  :root:not([data-uimori-theme-framed="true"])
+    .reader[data-work-surface="manga"]
+    .source:not([data-standalone-launcher="true"])
+    .source-reading-content,
+  .studio-theme-stage:not([data-preview-theme-framed="true"])[data-work-surface="manga"]
+    .studio-preview-prose-sheet
+) {
   background-color: var(--surface-raised);
   background-image: radial-gradient(
     color-mix(in srgb, var(--text) 7%, transparent) 1px,
@@ -1314,17 +1344,29 @@
   );
   background-size: 10px 10px;
   background-position: top right;
-  border: var(--hairline) solid color-mix(in srgb, var(--text) 35%, var(--line));
   border-radius: 2px;
 }
 
-[data-work-surface="film"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
+:is(
+  :root:not([data-uimori-theme-framed="true"])
+    .reader[data-work-surface="film"]
+    .source:not([data-standalone-launcher="true"])
+    .source-reading-content,
+  .studio-theme-stage:not([data-preview-theme-framed="true"])[data-work-surface="film"]
+    .studio-preview-prose-sheet
+) {
   background-color: color-mix(in srgb, var(--surface) 56%, var(--panel));
-  border-inline: 2px solid color-mix(in srgb, var(--text) 20%, var(--line));
   border-radius: var(--radius-small);
 }
 
-[data-work-surface="night"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
+:is(
+  :root:not([data-uimori-theme-framed="true"])
+    .reader[data-work-surface="night"]
+    .source:not([data-standalone-launcher="true"])
+    .source-reading-content,
+  .studio-theme-stage:not([data-preview-theme-framed="true"])[data-work-surface="night"]
+    .studio-preview-prose-sheet
+) {
   background-color: color-mix(
     in srgb,
     var(--visual-night-tint, #2b3556) var(--visual-night-mix, 12%),
@@ -1335,35 +1377,28 @@
     color-mix(in srgb, #5672c8 14%, transparent),
     transparent 60%
   );
-  border: var(--hairline) solid
-    color-mix(
-      in srgb,
-      var(--visual-night-border-tint, #5672c8) var(--visual-night-border-mix, 26%),
-      var(--line)
-    );
 }
 
-/* 7c. Frame (book / letter / panel framing around prose) */
-:root:not([data-uimori-theme="builtin:letter"])
-  [data-work-frame="letter"]
+/* 7c. Frame (open book / letter / panel rules around prose; yielded when active theme wraps body) */
+:root:not([data-uimori-theme-framed="true"])
+  .reader:is([data-work-frame="letter"], [data-work-frame="panel"], [data-work-frame="book"])
   .source:not([data-standalone-launcher="true"])
   .source-reading-content {
-  padding: 24px 28px;
-  border-radius: var(--radius-panel);
-  border: var(--hairline) solid color-mix(in srgb, var(--accent-line) 65%, var(--line));
-  box-shadow:
-    var(--shadow-card),
-    inset 0 0 0 4px var(--panel),
-    inset 0 0 0 5px color-mix(in srgb, var(--accent-line) 42%, transparent);
+  margin-inline: calc(var(--reader-inline-pad, 20px) * -1);
+  padding: 20px var(--reader-inline-pad, 20px);
 }
 
-:root[data-uimori-theme="builtin:letter"]
-  [data-work-surface="stationery"]
-  .source:not([data-standalone-launcher="true"])
-  .source-reading-content {
-  border-color: transparent;
-  box-shadow: none;
-  background-color: transparent;
+:is(
+  :root:not([data-uimori-theme-framed="true"])
+    .reader[data-work-frame="letter"]
+    .source:not([data-standalone-launcher="true"])
+    .source-reading-content,
+  .studio-theme-stage:not([data-preview-theme-framed="true"])[data-work-frame="letter"]
+    .studio-preview-prose-sheet
+) {
+  border-radius: 0;
+  border-inline: 0;
+  border-block: 3px double color-mix(in srgb, var(--accent-line) 58%, var(--line));
 }
 
 :root[data-uimori-theme="builtin:letter"]
@@ -1375,19 +1410,39 @@
   max-height: clamp(420px, 64dvh, 660px);
 }
 
-[data-work-frame="panel"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
-  padding: 20px 24px;
+:is(
+  :root:not([data-uimori-theme-framed="true"])
+    .reader[data-work-frame="panel"]
+    .source:not([data-standalone-launcher="true"])
+    .source-reading-content,
+  .studio-theme-stage:not([data-preview-theme-framed="true"])[data-work-frame="panel"]
+    .studio-preview-prose-sheet
+) {
   border-radius: 0;
-  border: 2px solid color-mix(in srgb, var(--text) 78%, transparent);
-  box-shadow: 4px 4px 0 color-mix(in srgb, var(--text) 16%, transparent);
+  border-inline: 0;
+  border-block-start: 2px solid color-mix(in srgb, var(--text) 72%, transparent);
+  border-block-end: 1px solid color-mix(in srgb, var(--text) 34%, transparent);
 }
 
-[data-work-frame="book"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
-  padding: 24px 28px;
+:is(
+  :root:not([data-uimori-theme-framed="true"])
+    .reader[data-work-frame="book"]
+    .source:not([data-standalone-launcher="true"])
+    .source-reading-content,
+  .studio-theme-stage:not([data-preview-theme-framed="true"])[data-work-frame="book"]
+    .studio-preview-prose-sheet
+) {
   border-radius: 2px;
-  border-block: var(--hairline) solid var(--line);
+  border-block: var(--hairline) solid color-mix(in srgb, var(--line) 80%, transparent);
   border-inline-start: 2px solid color-mix(in srgb, var(--accent-line) 70%, var(--line));
-  border-inline-end: var(--hairline) solid color-mix(in srgb, var(--line) 60%, transparent);
+  border-inline-end: 0;
+}
+
+:root:not([data-uimori-theme-framed="true"])
+  .reader[data-work-frame="book"]
+  .source:not([data-standalone-launcher="true"])
+  .source-reading-content {
+  padding-inline-start: calc(var(--reader-inline-pad, 20px) - 2px);
 }
 
 /* 7d. Dialogue styling (uses existing .reading-quote[data-quote-role], respects emphasis off!) */
@@ -1573,17 +1628,20 @@
     padding-inline: 12px;
   }
 
-  [data-work-surface] .source:not([data-standalone-launcher="true"]) .source-reading-content,
-  [data-work-frame="letter"] .source:not([data-standalone-launcher="true"]) .source-reading-content,
-  [data-work-frame="panel"] .source:not([data-standalone-launcher="true"]) .source-reading-content,
-  [data-work-frame="book"] .source:not([data-standalone-launcher="true"]) .source-reading-content {
-    padding: 16px;
-  }
-
-  [data-work-surface="stationery"]
+  :root:not([data-uimori-theme-framed="true"])
+    .reader:is(
+      [data-work-surface],
+      [data-work-frame="letter"],
+      [data-work-frame="panel"],
+      [data-work-frame="book"]
+    )
     .source:not([data-standalone-launcher="true"])
     .source-reading-content {
-    padding-inline-start: 20px;
+    padding-block: 14px;
+    padding-inline: var(--reader-inline-pad, 20px);
+    border-inline: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 }
 

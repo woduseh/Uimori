@@ -1428,16 +1428,9 @@
   border: var(--hairline) solid var(--line);
 }
 
-.studio-theme-stage:not([data-preview-base-theme="builtin:letter"])[data-work-frame="letter"]
-  .source
-  .source-reading-content {
-  padding: 16px 20px;
-  border-radius: var(--radius-panel);
-  border: var(--hairline) solid color-mix(in srgb, var(--accent-line) 65%, var(--line));
-  box-shadow:
-    var(--shadow-card),
-    inset 0 0 0 4px var(--panel),
-    inset 0 0 0 5px color-mix(in srgb, var(--accent-line) 42%, transparent);
+.studio-theme-stage:not([data-preview-theme-framed="true"])[data-work-surface="stationery"]
+  .studio-preview-prose-sheet {
+  padding-inline-start: 24px;
 }
 
 .studio-theme-stage[data-work-typeface="serif"] .prose {
