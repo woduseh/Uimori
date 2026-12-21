@@ -21,8 +21,9 @@
 //     {{hash}} already went through the injected, pure `pickHashRand`); `unsupported(name)` records a
 //     name the host cannot serve and returns ''.
 //   - Viewport reads use optional getViewport() instead of window.inner*. Without a supplied viewport,
-//     {{screenwidth}} and {{screenheight}} report unsupported. {{metadata::browserlanguage}} still
-//     routes to unsupported() instead of navigator.language. Nothing else in this file touched the DOM,
+//     {{screenwidth}} and {{screenheight}} report unsupported. `isMobile` also accepts a lazy
+//     `() => boolean` callback so hosts can detect `{{metadata::mobile}}` reads without eager evaluation.
+//     {{metadata::browserlanguage}} still routes to unsupported() instead of navigator.language. Nothing else in this file touched the DOM,
 //     and no callback here calls processScriptFull; the asset and display functions ({{asset}}, {{img}},
 //     {{emotion}}, {{bgm}}, {{inlay}}, {{source}}, ...) are registered upstream as 'doc_only', so they are
 //     never registered at all and are reported through ./cbs-parser.ts's unknown-name path.
@@ -99,7 +100,7 @@ export type CBSRegisterArg = {
     callInternalFunction: (args: string[]) => string,
     isTauri: boolean,
     isNodeServer: boolean,
-    isMobile: boolean,
+    isMobile: boolean | (() => boolean),
     appVer: string,
     // Uimori additions, see the file header.
     getTriggerId: () => string,
@@ -1869,7 +1870,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             const db = getDatabase()
             switch(args[0].toLocaleLowerCase()){
                 case 'mobile':{
-                    return isMobile ? '1' : '0'
+                    return (typeof isMobile === 'function' ? isMobile() : isMobile) ? '1' : '0'
                 }
                 case 'local':{
                     return isTauri ? '1' : '0'

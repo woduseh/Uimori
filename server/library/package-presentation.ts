@@ -23,8 +23,13 @@ import { executeRisuNative } from '../risu/risu-native-runtime.js';
 import type { NativeRisuRenderInput, NativeRisuRenderResult } from '../risu/risu-native-render.js';
 import { createNativeRisuWorkerSession } from '../risu/risu-native-worker.js';
 import type { NativeRisuCbsContext } from '../risu/risu-native-cbs.js';
+import type { ViewportDependency } from '#contracts';
 import { ByteBoundedCache } from '../byte-bounded-cache.js';
 import { trackNativeRisuEntropy } from '../risu/risu-native-entropy.js';
+import {
+  recordNativeRisuViewportDependency,
+  trackNativeRisuViewportDependency,
+} from '../risu/risu-native-viewport.js';
 
 export type PackagePresentationSource = {
   id: string;
@@ -34,12 +39,35 @@ export type PackagePresentationSource = {
   translation?: { text: string; sourceRevision: string; sourceHash: string };
 };
 const PRESENTATION_RENDER_TIMEOUT_MS = 10_000;
-export const PACKAGE_PRESENTATION_RENDERER_VERSION = 11;
+export const PACKAGE_PRESENTATION_RENDERER_VERSION = 12;
+export type NativeRisuRenderSession = ReturnType<
+  typeof createNativeRisuWorkerSession<NativeRisuRenderInput, NativeRisuRenderResult>
+>;
+export function createNativeRisuRenderSession(): NativeRisuRenderSession {
+  return createNativeRisuWorkerSession<NativeRisuRenderInput, NativeRisuRenderResult>(
+    new URL('../risu/risu-native-render.js', import.meta.url),
+    'renderNativeRisuMessageInWorker',
+    PRESENTATION_RENDER_TIMEOUT_MS
+  );
+}
 type DisplayPart = NativeRisuRenderResult & { text: string; changed: true; applied: string[] };
-const displayParts = new ByteBoundedCache<DisplayPart>({
+type CachedDisplayPart = { part: DisplayPart; viewportDependency: ViewportDependency };
+const displayParts = new ByteBoundedCache<CachedDisplayPart>({
   maxBytes: 128 * 1024 * 1024,
   maxEntries: 4000,
 });
+
+export function viewportCacheBucket(
+  viewport: NativeRisuCbsContext['viewport'],
+  dependency: ViewportDependency
+): string {
+  if (dependency === 'none') return 'none';
+  if (dependency === 'mobile') {
+    if (!viewport) return 'mobile:none';
+    return viewport.width <= 760 ? 'mobile:1' : 'mobile:0';
+  }
+  return viewport ? `exact:${viewport.width}x${viewport.height}` : 'exact:none';
+}
 
 export async function buildPackagePresentation(
   snapshot: RunSnapshot,
@@ -57,6 +85,7 @@ export async function buildPackagePresentation(
       role: 'user' | 'assistant';
       primary: boolean;
     }[];
+    renderer?: NativeRisuRenderSession;
   } = {}
 ) {
   if (source.chatId !== snapshot.chatId || sha256Hex(source.text) !== source.hash)
@@ -70,21 +99,23 @@ export async function buildPackagePresentation(
   const native = isNativeWorkOnlySnapshot(snapshot) ? undefined : nativeRisuContext(snapshot);
   const disableAssets = !botAssetsEnabled(snapshot.settings);
   if (native) {
-    let renderer:
-      | ReturnType<
-          typeof createNativeRisuWorkerSession<NativeRisuRenderInput, NativeRisuRenderResult>
-        >
-      | undefined;
-    const contextDigest = sha256Hex(
-      JSON.stringify([
-        PACKAGE_PRESENTATION_RENDERER_VERSION,
-        source.chatId,
-        source.id,
-        disableAssets ? 1 : 0,
-        options.viewport ?? null,
-        options.snapshotDigest ?? native,
-      ])
-    );
+    let ownedRenderer: NativeRisuRenderSession | undefined;
+    const contextDigestFor = (dependency: ViewportDependency) =>
+      sha256Hex(
+        JSON.stringify([
+          PACKAGE_PRESENTATION_RENDERER_VERSION,
+          source.chatId,
+          source.id,
+          disableAssets ? 1 : 0,
+          viewportCacheBucket(options.viewport, dependency),
+          options.snapshotDigest ?? native,
+        ])
+      );
+    const contextDigests = {
+      none: contextDigestFor('none'),
+      mobile: contextDigestFor('mobile'),
+      exact: contextDigestFor('exact'),
+    };
     const displaySessionKey = `${nativeRisuSessionKey(snapshot)}:display`;
     try {
       const displayNow = options.now ?? Date.now();
@@ -114,11 +145,7 @@ export async function buildPackagePresentation(
           { sessionKey: displaySessionKey }
         );
         const displayText = edited.text ?? maskedInput;
-        renderer ??= createNativeRisuWorkerSession<NativeRisuRenderInput, NativeRisuRenderResult>(
-          new URL('../risu/risu-native-render.js', import.meta.url),
-          'renderNativeRisuMessageInWorker',
-          PRESENTATION_RENDER_TIMEOUT_MS
-        );
+        const renderer = options.renderer ?? (ownedRenderer ??= createNativeRisuRenderSession());
         const result = await renderer.run({
           native: native.native,
           text: displayText,
@@ -148,22 +175,44 @@ export async function buildPackagePresentation(
         canonical?: string,
         translation = false
       ) => {
-        const key = sha256Hex(
-          JSON.stringify([
-            contextDigest,
-            value,
-            index,
-            canonical === undefined ? 0 : canonical === value ? 1 : 2,
-            translation ? 1 : 0,
-          ])
+        const keyFor = (dependency: ViewportDependency) =>
+          sha256Hex(
+            JSON.stringify([
+              contextDigests[dependency],
+              value,
+              index,
+              canonical === undefined ? 0 : canonical === value ? 1 : 2,
+              translation ? 1 : 0,
+            ])
+          );
+        const noneKey = keyFor('none');
+        const mobileKey = keyFor('mobile');
+        const exactKey = keyFor('exact');
+        const cached =
+          displayParts.get(noneKey) ?? displayParts.get(mobileKey) ?? displayParts.get(exactKey);
+        if (cached) {
+          recordNativeRisuViewportDependency(cached.viewportDependency);
+          return cached.part;
+        }
+        const {
+          value: { value: part, viewportDependency },
+          entropyUsed,
+        } = await trackNativeRisuEntropy(() =>
+          trackNativeRisuViewportDependency(() => render(value, index, canonical, translation))
         );
-        const cached = displayParts.get(key);
-        if (cached) return cached;
-        const { value: part, entropyUsed } = await trackNativeRisuEntropy(() =>
-          render(value, index, canonical, translation)
-        );
-        if (!entropyUsed)
-          displayParts.set(key, part, (part.text.length + part.html.length + part.css.length) * 2);
+        if (!entropyUsed) {
+          const storeKey =
+            viewportDependency === 'none'
+              ? noneKey
+              : viewportDependency === 'mobile'
+                ? mobileKey
+                : exactKey;
+          displayParts.set(
+            storeKey,
+            { part, viewportDependency },
+            (part.text.length + part.html.length + part.css.length) * 2
+          );
+        }
         return part;
       };
       const messages = options.nativeMessages ?? [
@@ -222,7 +271,7 @@ export async function buildPackagePresentation(
         request: { text: snapshot.request, changed: false, applied: [] as string[] },
       };
     } finally {
-      await renderer?.close();
+      await ownedRenderer?.close();
     }
   }
   const isNativeWork = Boolean(

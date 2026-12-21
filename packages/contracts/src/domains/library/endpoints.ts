@@ -99,4 +99,9 @@ export const libraryEndpoints = {
     method: 'GET',
     path: '/chats/:id/sources/:sourceId/presentation',
   }),
+  readPackagePresentations: defineEndpoint<typeof operations.readPackagePresentations>()({
+    operation: 'library.readPackagePresentations',
+    method: 'POST',
+    path: '/chats/:id/presentations/batch',
+  }),
 };
