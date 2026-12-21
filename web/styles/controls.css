@@ -94,7 +94,7 @@
     gap: 8px;
     min-height: var(--control-h);
     padding: 8px 14px;
-    border: var(--hairline) solid var(--line);
+    border: var(--hairline) solid var(--input-border);
     border-radius: var(--radius-control);
     font-size: var(--font-body);
     line-height: var(--leading-normal);
@@ -137,7 +137,7 @@
   }
   .secondary {
     background: transparent;
-    border-color: var(--line);
+    border-color: var(--input-border);
     color: var(--text);
   }
   .ghost {
@@ -177,7 +177,7 @@
     max-width: 220px;
     min-height: var(--control-h-compact);
     padding: 4px 12px;
-    border: var(--hairline) solid var(--line);
+    border: var(--hairline) solid var(--input-border);
     border-radius: 999px;
     background-color: var(--settings-surface);
     color: var(--text);
@@ -273,7 +273,7 @@
     min-width: 0;
     min-height: var(--control-h-compact);
     padding: 4px 12px;
-    border: var(--hairline) solid var(--line);
+    border: var(--hairline) solid var(--input-border);
     border-radius: 999px;
     background-color: var(--settings-surface);
     color: var(--text);

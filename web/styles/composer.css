@@ -12,7 +12,7 @@
   .composer-surface {
     padding: 6px 8px;
     background: var(--surface-raised);
-    border: var(--hairline) solid var(--line);
+    border: var(--hairline) solid var(--input-border);
     border-radius: var(--radius-sheet);
     box-shadow: var(--shadow-float);
   }

@@ -33,7 +33,7 @@
   }
   button {
     min-height: var(--control-h);
-    border: var(--hairline) solid var(--line);
+    border: var(--hairline) solid var(--input-border);
     border-radius: var(--radius-control);
     padding: 8px 14px;
     cursor: pointer;
@@ -53,7 +53,7 @@
     min-width: 0;
     color: var(--text);
     background: var(--surface-raised);
-    border: var(--hairline) solid color-mix(in srgb, var(--input-border) 62%, var(--line));
+    border: var(--hairline) solid var(--input-border);
     border-radius: var(--radius-control);
     padding: 8px 12px;
     min-height: var(--control-h);
@@ -383,7 +383,7 @@
     min-height: var(--control-h-dense);
     margin-inline-end: 10px;
     padding: 6px 12px;
-    border: var(--hairline) solid var(--line);
+    border: var(--hairline) solid var(--input-border);
     border-radius: var(--radius-control);
     background: var(--surface);
     color: var(--text);
