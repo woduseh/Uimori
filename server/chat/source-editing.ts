@@ -16,7 +16,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Store, Source, Job } from '../store.js';
 import { SOURCE_TEXT_MAX_CHARS, TRANSLATION_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import type { SourceVersions } from '../../core/source-versions.js';
-import { displayTranslationJob } from '../../core/translation-display.js';
+import { visibleTranslationJob } from '../../core/translation-display.js';
 import { AppError } from '../app-errors.js';
 
 export function sourceVersions(store: Store, id: string): SourceVersions {
@@ -422,10 +422,15 @@ export function shownTranslationChanged(
   if (source.hash !== expected.sourceHash || (latest?.revision ?? 0) !== expected.revision)
     return true;
   if (expected.textHash === undefined) return false;
-  const shown = latest
-    ? (displayTranslationJob(source, latest)?.result?.text ??
-      (latest.status === 'stale' ? latest.result?.text : undefined))
-    : undefined;
+  const translationJobs = (
+    store.db
+      .prepare(
+        "SELECT id FROM jobs WHERE source_revision=? AND kind='translation' ORDER BY revision DESC,created_at DESC,id DESC"
+      )
+      .all(id) as { id: string }[]
+  ).map((row) => store.job(row.id));
+  const visible = visibleTranslationJob(source, translationJobs);
+  const shown = visible?.result?.sourceRevision === source.id ? visible.result.text : undefined;
   return (
     shown === undefined || createHash('sha256').update(shown).digest('hex') !== expected.textHash
   );

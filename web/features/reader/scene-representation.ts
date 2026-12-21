@@ -2,6 +2,7 @@ import {
   displayTranslationJob,
   latestStaleTranslation,
   latestTranslation,
+  visibleTranslationJob,
 } from '../../../core/translation-display.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import type { Job, Source } from '../../../core/types.js';
@@ -47,11 +48,7 @@ export function resolveDisplayTranslationJob(
   source: Pick<Source, 'id' | 'hash'>,
   jobs: readonly Job[]
 ): Job | undefined {
-  const translation = latestTranslation(source, jobs);
-  const currentDisplayTranslation = displayTranslationJob(source, translation);
-  if (currentDisplayTranslation) return currentDisplayTranslation;
-  const translationActive = !!translation && ACTIVE_JOB_STATUSES.has(translation.status);
-  return !translationActive ? latestStaleTranslation(source, jobs) : undefined;
+  return visibleTranslationJob(source, jobs);
 }
 
 export function deriveSceneRepresentation(input: {
@@ -66,8 +63,7 @@ export function deriveSceneRepresentation(input: {
   const staleTranslation = latestStaleTranslation(source, jobs);
   const translationActive = !!translation && ACTIVE_JOB_STATUSES.has(translation.status);
   const translationRetryable = !!translation && RETRYABLE_JOB_STATUSES.has(translation.status);
-  const displayTranslation =
-    currentDisplayTranslation ?? (!translationActive ? staleTranslation : undefined);
+  const displayTranslation = visibleTranslationJob(source, jobs);
   const translationOutdated = !currentDisplayTranslation && !!displayTranslation;
   const validTranslation =
     displayTranslation?.result?.sourceRevision === source.id ? displayTranslation.result : null;
