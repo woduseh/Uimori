@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -970,5 +970,83 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
       extractStandaloneCustomViewTag('<ui:polyptych-launcher />\n<ui:polyptych-launcher />', views)
     ).toBeNull();
     expect(extractStandaloneCustomViewTag('```\n<ui:polyptych-launcher />\n```', views)).toBeNull();
+  });
+
+  test('8. Fixed-point CSS sanitization blocks nested/interleaved reconstruction, enforces Shadow DOM at-rule allowlist, and sets style-src CSP', async () => {
+    const validHash = 'e'.repeat(64);
+    const reconstructionInputs = [
+      '@im@import ;port "https://example.invalid/marker.css";',
+      '@imjavascript:port "https://example.invalid/marker.css";',
+      '@imvbscript:port "https://example.invalid/marker.css";',
+      '@ch@charset ;arset "utf-8";',
+      '@name@namespace ;space url("https://example.invalid/ns");',
+      '@im\\6a avascript/**/:"https://example.invalid/marker.css";',
+      '@im/*c*/\\6a avascript:/*c*/\\70 ort "https://example.invalid/marker.css";',
+      `${'@im'.repeat(15)}@import ;${'port '.repeat(15)}"https://example.invalid/marker.css";`,
+    ];
+
+    for (const input of reconstructionInputs) {
+      const sanitizedCss = sanitizeWorkCss(input, undefined, { disableAssets: true });
+      expect(sanitizedCss).not.toMatch(/@(?:import|charset|namespace)/iu);
+      expect(sanitizedCss).not.toMatch(/(?:javascript|vbscript)\s*:/iu);
+      expect(sanitizedCss).not.toContain('example.invalid/marker.css');
+      expect(sanitizedCss).toBe('');
+
+      const sanitizedHtml = sanitizeCustomViewHtml(`<style>${input}</style>`, {
+        disableAssets: true,
+      });
+      expect(sanitizedHtml).not.toMatch(/@(?:import|charset|namespace)/iu);
+      expect(sanitizedHtml).not.toMatch(/(?:javascript|vbscript)\s*:/iu);
+      expect(sanitizedHtml).not.toContain('example.invalid/marker.css');
+      expect(sanitizedHtml).toBe('');
+    }
+
+    // Unscoped (Shadow DOM) allowlist preserves valid CSS rules and safe at-rules while dropping disallowed at-rules and stray statements
+    const unscopedCss = sanitizeWorkCss(
+      [
+        '@layer reset, theme;',
+        '@property --leak { syntax: "*"; inherits: false; }',
+        '@page { margin: 1cm; }',
+        'stray-statement-without-block "https://example.invalid/stray.css";',
+        '@container (width < 480px) { .card { gap: 4px; } }',
+        '@media (min-width: 600px) { .card { padding: 12px; } }',
+        '@supports (display: grid) { .grid { display: grid; } }',
+        '@layer theme { .card { color: #eee; } }',
+        '@keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } }',
+        '@-webkit-keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } }',
+        `@font-face { font-family: "WorkSerif"; src: url("/api/package-media-blobs/${validHash}") format("woff2"); }`,
+        `.banner { background-image: url("/api/package-image-blobs/${validHash}"); }`,
+      ].join('\n')
+    );
+    expect(unscopedCss).toContain('@layer reset, theme;');
+    expect(unscopedCss).toContain('@container (width < 480px)');
+    expect(unscopedCss).toContain('@media (min-width: 600px)');
+    expect(unscopedCss).toContain('@supports (display: grid)');
+    expect(unscopedCss).toContain('@layer theme');
+    expect(unscopedCss).toContain('@keyframes pulse');
+    expect(unscopedCss).toContain('@-webkit-keyframes pulse');
+    expect(unscopedCss).toContain('@font-face');
+    expect(unscopedCss).toContain(`/api/package-media-blobs/${validHash}`);
+    expect(unscopedCss).toContain(`/api/package-image-blobs/${validHash}`);
+    expect(unscopedCss).not.toContain('@property');
+    expect(unscopedCss).not.toContain('@page');
+    expect(unscopedCss).not.toContain('example.invalid');
+
+    // Document response emits Content-Security-Policy with style-src 'self' 'unsafe-inline'
+    const webRoot = mkdtempSync(join(tmpdir(), 'uimori-csp-web-'));
+    tempDirs.push(webRoot);
+    writeFileSync(join(webRoot, 'index.html'), '<!doctype html><html><body>ok</body></html>');
+    const app = await createApp({
+      dbPath: createTempDbPath(),
+      buildId: 'test-pr3-csp',
+      testMode: true,
+      webRoot,
+    });
+    apps.push(app);
+    const docRes = await app.inject({ method: 'GET', url: '/' });
+    expect(docRes.statusCode).toBe(200);
+    const csp = String(docRes.headers['content-security-policy'] ?? '');
+    expect(csp).toContain("style-src 'self' 'unsafe-inline'");
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
   });
 });

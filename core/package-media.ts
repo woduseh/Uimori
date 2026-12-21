@@ -151,30 +151,88 @@ export function sanitizeInlineCssDeclarations(
   return stripDangerousCssConstructs(rawDecls, options);
 }
 
+const MAX_CSS_SANITIZE_PASSES = 10;
+const DANGEROUS_CSS_RESIDUAL_RE = /@(?:import|charset|namespace)\b|(?:javascript|vbscript)\s*:/iu;
+
+function extractCssUrlCandidate(inner: string): string {
+  const trimmed = inner.trim();
+  const unquoted =
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+      ? trimmed.slice(1, -1)
+      : trimmed;
+  return unescapeCssStringContent(unquoted).trim();
+}
+
+function hasOnlySafeCssUrls(css: string, options?: SanitizeWorkCssOptions): boolean {
+  const re = /url\s*\(/giu;
+  let cursor = 0;
+  while (cursor < css.length) {
+    re.lastIndex = cursor;
+    const match = re.exec(css);
+    if (!match) break;
+    const openParenAfter = match.index + match[0].length;
+    let depth = 1;
+    let i = openParenAfter;
+    let quote: '"' | "'" | null = null;
+    while (i < css.length && depth > 0) {
+      const ch = css[i]!;
+      if (quote) {
+        if (ch === '\\') {
+          i += 2;
+          continue;
+        }
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '(') {
+        depth++;
+      } else if (ch === ')') {
+        depth--;
+        if (depth === 0) break;
+      }
+      i++;
+    }
+    if (depth !== 0) return false;
+    const candidate = extractCssUrlCandidate(css.slice(openParenAfter, i));
+    if (!isSafeWorkCssUrl(candidate, options)) return false;
+    cursor = i + 1;
+  }
+  return true;
+}
+
 function stripDangerousCssConstructs(rawCss: string, options?: SanitizeWorkCssOptions): string {
-  let css = rawCss.replace(/\r\n?/gu, '\n').replaceAll('\0', '');
-  // 1) Remove comments FIRST so comment-split tokens (`@im/**/port`) cannot smuggle rules.
-  css = css.replace(/\/\*[\s\S]*?\*\//gu, '');
-  // 2) Decode CSS hex/letter escapes (`\75 rl`, `@\69 mport`, `\69 mage-set`) so keyword scanners cannot be bypassed.
-  css = decodeCssEscapes(css);
-  // 3) Escape `<` only where HTML5 tag-open state could trigger (`</`, `<!`, `<?`, `<\`, `<tag`),
-  // preserving modern CSS range queries such as `@container (width < 480px)` and `(width <= 640px)`.
-  css = css.replace(/<(?=[/!?\\A-Za-z])/gu, '\\3c ');
-  // 4) Remove @import, @charset, @namespace rules.
-  css = sanitizeBalancedCssFunction(css, /@import\s*\(/u, () => '');
-  css = css.replace(/@(?:import|charset|namespace)\b[^{};]*(?:;|\{[\s\S]*?\}|$)/giu, '');
-  // 5) Block legacy IE/script expressions and javascript:/vbscript: schemes.
-  css = sanitizeBalancedCssFunction(css, /expression\s*\(/u, () => 'none');
-  css = css.replace(/(?:javascript|vbscript)\s*:/giu, '');
+  let css = rawCss
+    .slice(0, MAX_WORK_CUSTOM_CSS_CHARS)
+    .replace(/\r\n?/gu, '\n')
+    .replaceAll('\0', '');
+  let converged = false;
+  for (let pass = 0; pass < MAX_CSS_SANITIZE_PASSES; pass++) {
+    const prev = css;
+    // 1) Remove comments FIRST so comment-split tokens (`@im/**/port`) cannot smuggle rules.
+    css = css.replace(/\/\*[\s\S]*?\*\//gu, '');
+    // 2) Decode CSS hex/letter escapes (`\75 rl`, `@\69 mport`, `\69 mage-set`) so keyword scanners cannot be bypassed.
+    css = decodeCssEscapes(css);
+    // 3) Escape `<` only where HTML5 tag-open state could trigger (`</`, `<!`, `<?`, `<\`, `<tag`),
+    // preserving modern CSS range queries such as `@container (width < 480px)` and `(width <= 640px)`.
+    css = css.replace(/<(?=[/!?\\A-Za-z])/gu, '\\3c ');
+    // 4) Remove @import, @charset, @namespace rules.
+    css = sanitizeBalancedCssFunction(css, /@import\s*\(/u, () => '');
+    css = css.replace(/@(?:import|charset|namespace)\b[^{};]*(?:;|\{[\s\S]*?\}|$)/giu, '');
+    // 5) Block legacy IE/script expressions and javascript:/vbscript: schemes.
+    css = sanitizeBalancedCssFunction(css, /expression\s*\(/u, () => 'none');
+    css = css.replace(/(?:javascript|vbscript)\s*:/giu, '');
+    if (css === prev) {
+      converged = true;
+      break;
+    }
+  }
+  if (!converged || DANGEROUS_CSS_RESIDUAL_RE.test(css)) {
+    return '';
+  }
   // 6) Sanitize all url(...) values with balanced parenthesis + quote awareness.
   css = sanitizeBalancedCssFunction(css, /url\s*\(/u, (inner) => {
-    const trimmed = inner.trim();
-    const unquoted =
-      (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-      (trimmed.startsWith("'") && trimmed.endsWith("'"))
-        ? trimmed.slice(1, -1)
-        : trimmed;
-    const candidate = unescapeCssStringContent(unquoted).trim();
+    const candidate = extractCssUrlCandidate(inner);
     if (!isSafeWorkCssUrl(candidate, options)) return 'none';
     const escaped = candidate.replace(/["\\\r\n<>]/gu, '');
     return `url("${escaped}")`;
@@ -197,6 +255,9 @@ function stripDangerousCssConstructs(rawCss: string, options?: SanitizeWorkCssOp
     );
     return invalid ? 'none' : `image-set(${sanitizedInner})`;
   });
+  if (DANGEROUS_CSS_RESIDUAL_RE.test(css)) {
+    return '';
+  }
   return css.trim();
 }
 
@@ -334,6 +395,34 @@ function scopeCssRules(css: string, scopeSelector: string): string {
   return `@scope (${scopeSelector}) {\n${inner}\n}`;
 }
 
+function filterAllowedCssBlocks(css: string, options?: SanitizeWorkCssOptions): string {
+  const out: string[] = [];
+  for (const block of splitTopLevelCssBlocks(css)) {
+    if (block.body === null) {
+      // Allow `@layer a, b;` ordering statements; drop other stray top-level statements.
+      if (/^@layer\b/iu.test(block.prelude)) {
+        out.push(`${block.prelude};`);
+      }
+      continue;
+    }
+    if (block.prelude.startsWith('@')) {
+      if (/^@(?:-webkit-)?keyframes\b/iu.test(block.prelude)) {
+        out.push(`${block.prelude} {${block.body}}`);
+      } else if (/^@(?:media|supports|container|layer)\b/iu.test(block.prelude)) {
+        const inner = filterAllowedCssBlocks(block.body, options);
+        if (inner) out.push(`${block.prelude} {\n${inner}\n}`);
+      } else if (/^@font-face$/iu.test(block.prelude) && hasOnlySafeCssUrls(block.body, options)) {
+        out.push(`${block.prelude} {${block.body}}`);
+      }
+      continue;
+    }
+    if (block.prelude) {
+      out.push(`${block.prelude} {${block.body}}`);
+    }
+  }
+  return out.join('\n');
+}
+
 /**
  * Sanitizes work-authored CSS (`readerCss` or Shadow DOM `viewCss` / `view.css`).
  * When `scopeSelector` is provided (Light DOM reader stage), every selector is strictly scoped
@@ -348,7 +437,9 @@ export function sanitizeWorkCss(
   if (!rawCss?.trim()) return '';
   const cleaned = stripDangerousCssConstructs(rawCss, options);
   if (!cleaned) return '';
-  return scopeSelector ? scopeCssRules(cleaned, scopeSelector) : cleaned;
+  return scopeSelector
+    ? scopeCssRules(cleaned, scopeSelector)
+    : filterAllowedCssBlocks(cleaned, options);
 }
 
 export function buildWorkFontFaceCss(
