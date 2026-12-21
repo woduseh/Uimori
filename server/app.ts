@@ -136,7 +136,7 @@ export type AppOptions = {
 };
 export type App = FastifyInstance & { store: Store; controls: Controls };
 const DOCUMENT_CONTENT_SECURITY_POLICY =
-  "script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+  "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 export async function createApp(options: AppOptions): Promise<App> {
   const network = networkPolicy(options);

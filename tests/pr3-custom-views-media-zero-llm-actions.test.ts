@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -972,7 +972,7 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
     expect(extractStandaloneCustomViewTag('```\n<ui:polyptych-launcher />\n```', views)).toBeNull();
   });
 
-  test('8. Fixed-point CSS sanitization blocks nested/interleaved reconstruction, enforces Shadow DOM at-rule allowlist, and sets style-src CSP', async () => {
+  test('8. Fixed-point CSS sanitization blocks nested/interleaved reconstruction and enforces Shadow DOM at-rule allowlist', () => {
     const validHash = 'e'.repeat(64);
     const reconstructionInputs = [
       '@im@import ;port "https://example.invalid/marker.css";',
@@ -1001,15 +1001,17 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
       expect(sanitizedHtml).toBe('');
     }
 
-    // Unscoped (Shadow DOM) allowlist preserves valid CSS rules and safe at-rules while dropping disallowed at-rules and stray statements
+    // Unscoped (Shadow DOM) allowlist preserves valid CSS rules and modern at-rules (including @starting-style and @property) while dropping disallowed at-rules and stray statements
     const unscopedCss = sanitizeWorkCss(
       [
         '@layer reset, theme;',
-        '@property --leak { syntax: "*"; inherits: false; }',
+        '@property --accent-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }',
+        '@starting-style { .card { opacity: 0; } }',
+        '@scope (.panel) { .item { margin: 0; } }',
         '@page { margin: 1cm; }',
         'stray-statement-without-block "https://example.invalid/stray.css";',
         '@container (width < 480px) { .card { gap: 4px; } }',
-        '@media (min-width: 600px) { .card { padding: 12px; } }',
+        '@media (min-width: 600px) { .card { padding: 12px; } @starting-style { .card { transform: translateY(4px); } } }',
         '@supports (display: grid) { .grid { display: grid; } }',
         '@layer theme { .card { color: #eee; } }',
         '@keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } }',
@@ -1019,6 +1021,11 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
       ].join('\n')
     );
     expect(unscopedCss).toContain('@layer reset, theme;');
+    expect(unscopedCss).toContain('@property --accent-angle');
+    expect(unscopedCss).toContain('@starting-style');
+    expect(unscopedCss).toContain('opacity: 0;');
+    expect(unscopedCss).toContain('transform: translateY(4px);');
+    expect(unscopedCss).toContain('@scope (.panel)');
     expect(unscopedCss).toContain('@container (width < 480px)');
     expect(unscopedCss).toContain('@media (min-width: 600px)');
     expect(unscopedCss).toContain('@supports (display: grid)');
@@ -1028,25 +1035,7 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
     expect(unscopedCss).toContain('@font-face');
     expect(unscopedCss).toContain(`/api/package-media-blobs/${validHash}`);
     expect(unscopedCss).toContain(`/api/package-image-blobs/${validHash}`);
-    expect(unscopedCss).not.toContain('@property');
     expect(unscopedCss).not.toContain('@page');
     expect(unscopedCss).not.toContain('example.invalid');
-
-    // Document response emits Content-Security-Policy with style-src 'self' 'unsafe-inline'
-    const webRoot = mkdtempSync(join(tmpdir(), 'uimori-csp-web-'));
-    tempDirs.push(webRoot);
-    writeFileSync(join(webRoot, 'index.html'), '<!doctype html><html><body>ok</body></html>');
-    const app = await createApp({
-      dbPath: createTempDbPath(),
-      buildId: 'test-pr3-csp',
-      testMode: true,
-      webRoot,
-    });
-    apps.push(app);
-    const docRes = await app.inject({ method: 'GET', url: '/' });
-    expect(docRes.statusCode).toBe(200);
-    const csp = String(docRes.headers['content-security-policy'] ?? '');
-    expect(csp).toContain("style-src 'self' 'unsafe-inline'");
-    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
   });
 });

@@ -408,10 +408,16 @@ function filterAllowedCssBlocks(css: string, options?: SanitizeWorkCssOptions): 
     if (block.prelude.startsWith('@')) {
       if (/^@(?:-webkit-)?keyframes\b/iu.test(block.prelude)) {
         out.push(`${block.prelude} {${block.body}}`);
-      } else if (/^@(?:media|supports|container|layer)\b/iu.test(block.prelude)) {
+      } else if (
+        /^@(?:media|supports|container|layer|scope|starting-style)\b/iu.test(block.prelude)
+      ) {
         const inner = filterAllowedCssBlocks(block.body, options);
         if (inner) out.push(`${block.prelude} {\n${inner}\n}`);
-      } else if (/^@font-face$/iu.test(block.prelude) && hasOnlySafeCssUrls(block.body, options)) {
+      } else if (
+        (/^@font-face$/iu.test(block.prelude) ||
+          /^@property\s+--[^\s{}();:,]+$/iu.test(block.prelude)) &&
+        hasOnlySafeCssUrls(block.body, options)
+      ) {
         out.push(`${block.prelude} {${block.body}}`);
       }
       continue;
