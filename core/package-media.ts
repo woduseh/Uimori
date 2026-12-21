@@ -41,10 +41,6 @@ export type PackageMediaBlobSummary = {
   byteLength: number;
 };
 
-export type PackageMediaBlob = PackageMediaBlobSummary & {
-  base64: string;
-};
-
 const SAFE_PACKAGE_ASSET_URL_RE =
   /^\/api\/(?:package-image-blobs|package-media-blobs)\/[a-f0-9]{64}(?:\?[A-Za-z0-9=&_-]+)?$/u;
 const SAFE_SVG_FRAGMENT_URL_RE = /^#[A-Za-z_][A-Za-z0-9_.-]*$/u;
