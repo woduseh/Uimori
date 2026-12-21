@@ -870,6 +870,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
             open={illustrationDialog}
             pending={pending}
             source={source}
+            illustrations={illustrations}
             count={illustrationCount}
             direction={illustrationDirection}
             directingMode={illustrationDirectingMode}

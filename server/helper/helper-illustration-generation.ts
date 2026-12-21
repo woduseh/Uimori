@@ -1,3 +1,4 @@
+import { ILLUSTRATION_MAX_PER_SOURCE } from '#contracts';
 import type { SelectedIllustrationMoment } from '../../core/illustration-storyboard.js';
 import { helperSceneSource } from './helper-scene-tools.js';
 import { reserveSelectedIllustrations } from '../illustration/illustrations.js';
@@ -5,7 +6,7 @@ import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, record, text } from '../request-validation.js';
 import type { Source, Store } from '../store.js';
 
-export const HELPER_ILLUSTRATION_MOMENTS_MAX = 10;
+export const HELPER_ILLUSTRATION_MOMENTS_MAX = ILLUSTRATION_MAX_PER_SOURCE;
 
 export function generateHelperIllustrations(
   store: Store,

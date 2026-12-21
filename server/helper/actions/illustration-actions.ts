@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 import { illustrationRerollOptionsInput } from '#contracts/operations';
 import {
+  ILLUSTRATION_MAX_PER_SOURCE,
   MAX_ILLUSTRATION_APPEARANCE_CHARS,
   MAX_ILLUSTRATION_OUTFIT_LABEL_CHARS,
   MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS,
@@ -162,8 +163,12 @@ const illustrationManageSchema = z.strictObject({
   profiles: z.array(illustrationProfileEditSchema).min(1).max(32).optional(),
   edits: z.array(continuityEditSchema).min(1).max(100).optional(),
   assignments: z.array(referenceAssignmentSchema).min(1).max(64).optional(),
-  moments: z.array(illustrationMomentSchema).min(1).max(10).optional(),
-  placements: z.array(illustrationPlacementSchema).min(1).max(30).optional(),
+  moments: z.array(illustrationMomentSchema).min(1).max(ILLUSTRATION_MAX_PER_SOURCE).optional(),
+  placements: z
+    .array(illustrationPlacementSchema)
+    .min(1)
+    .max(ILLUSTRATION_MAX_PER_SOURCE)
+    .optional(),
 });
 
 function requireIllustrationChat(ctx: AgentActionContext, args: { chatId?: string }): string {

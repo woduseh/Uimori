@@ -293,7 +293,12 @@ export function storyboardRequest(
                     countGuidance:
                       'Choose between minTargets and maxTargets cuts based on meaningful visual content and narrative length. maxTargets is a cap. When allowSkip is true, minTargets is zero and no suitable moment remains, return zero cuts with skipReason.',
                   }
-                : {}),
+                : {
+                    countGuidance:
+                      options.maxTargets <= 1
+                        ? 'Choose 1 strong visual moment that best represents the scene (or the supplied direction). When allowSkip is true and no worthwhile new moment remains, return zero cuts with skipReason.'
+                        : 'Choose up to maxTargets distinct visual moments that match the scene’s visual beats and narrative length—use the budget meaningfully when the passage has enough distinct moments rather than under-selecting, without padding repetitive cuts. When allowSkip is true and no worthwhile new moment remains, return zero cuts with skipReason.',
+                  }),
               existingTargets: options.existingTargets.map((target) => ({
                 ...target,
                 startAnchor: aliasFor(target.startAnchor),

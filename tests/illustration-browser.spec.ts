@@ -2718,3 +2718,59 @@ test('Illustration Gallery keeps long captions in the body and advances across a
   await expect(plates).toHaveCount(1);
   await expect(plates).toContainText(chat.title);
 });
+
+test('Manual illustration dialog aligns max cut options with maxPerSource and remaining scene slots', async ({
+  page,
+  request,
+}, info) => {
+  await settings(request, { generator: 'fixture', automatic: false, maxPerSource: 12 });
+  const { chat, source } = await seed(request);
+  const edited = await request.put(`/api/sources/${source.id}/text`, {
+    data: {
+      text: Array.from(
+        { length: 12 },
+        (_, index) => `${index + 1}번째 문단. 비가 갠 창가에서 미라가 등불을 들어 올렸다.`
+      ).join('\n\n'),
+      expectedRevision: 0,
+    },
+  });
+  expect(edited.ok(), await edited.text()).toBe(true);
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+  const scene = page.locator(`[data-testid="source"][data-source-id="${source.id}"]`);
+  await expect(scene).toBeVisible();
+
+  const openDialog = async () => {
+    await openSourceActions(scene);
+    await page.getByTestId('illustrate').click();
+    return page.getByRole('dialog', { name: '삽화 생성', exact: true });
+  };
+
+  let dialog = await openDialog();
+  const countSelect = dialog.getByLabel('최대 컷 수');
+  await expect(countSelect.locator('option')).toHaveCount(12);
+  await countSelect.selectOption('10');
+  await expect(countSelect).toHaveValue('10');
+  await page.keyboard.press('Escape');
+
+  await planIllustrations(request, chat.id, source.id, 2);
+  await expect.poll(() => completedRenders(request, chat.id)).toBe(2);
+  await page.reload();
+  await expect(scene.getByTestId('illustration')).toHaveCount(2);
+
+  dialog = await openDialog();
+  await expect(dialog.getByLabel('최대 컷 수').locator('option')).toHaveCount(10);
+  await expect(dialog.getByText('현재 2컷이 있어 최대 10컷까지 추가할 수 있어요.')).toBeVisible();
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('manual-illustration-remaining-slots.png') });
+  }
+  await page.keyboard.press('Escape');
+
+  await settings(request, { generator: 'fixture', automatic: false, maxPerSource: 2 });
+  await page.reload();
+  dialog = await openDialog();
+  await expect(dialog.getByText('이 장면의 삽화 상한(2컷)에 도달했어요.')).toBeVisible();
+  await expect(dialog.getByLabel('최대 컷 수')).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '삽화 만들기', exact: true })).toBeDisabled();
+});

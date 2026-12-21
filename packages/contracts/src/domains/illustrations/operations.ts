@@ -1,12 +1,15 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
-import { MAX_ILLUSTRATION_DIRECT_REFERENCES, MAX_ILLUSTRATION_PROFILES } from './limits.js';
+import {
+  ILLUSTRATION_MAX_PER_SOURCE,
+  MAX_ILLUSTRATION_DIRECT_REFERENCES,
+  MAX_ILLUSTRATION_PROFILES,
+} from './limits.js';
 import { queryInt } from '../query.js';
 import { nonBlank } from '../text.js';
 
 const ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS = 80;
 const ILLUSTRATION_PRESET_MAX_FOLDERS = 50;
-const ILLUSTRATION_MAX_PER_SOURCE = 30;
 const ILLUSTRATION_DIRECTING_MODES = ['standard', 'pov', 'ensemble', 'comic'] as const;
 const ILLUSTRATION_ASPECT_SIZE_IDS = ['portrait', 'landscape', 'tall', 'wide', 'square'] as const;
 
