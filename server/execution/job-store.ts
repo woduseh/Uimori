@@ -131,7 +131,11 @@ export class JobStore {
       generation: row.generation,
       input: input,
       ...(row.kind === 'translation' &&
-      row.status === 'completed' &&
+      (row.status === 'completed' ||
+        (row.status === 'stale' &&
+          result?.partial !== true &&
+          !result?.judgmentPending &&
+          !result?.judgmentRefused)) &&
       typeof result?.text === 'string'
         ? (() => {
             const body = result.text;

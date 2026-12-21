@@ -11,7 +11,7 @@ import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { normalizeStoryUiOutput } from '../story/story-ui.js';
 import { storyUiAssetResolver, storyUiImageUrlGuard } from '../story/story-ui-assets.js';
 import { readRunStatus, readStoredRunSnapshot } from './run-projections.js';
-import { ResponseStreamStore } from './response-stream.js';
+import { readFlushedMainStreamText, ResponseStreamStore } from './response-stream.js';
 import { Controls } from '../controls.js';
 import { runMain, ModelRunError, type MainHooks } from './model-runner.js';
 import {
@@ -651,7 +651,7 @@ export function createRunExecutor({
               id,
               controller.signal.aborted ? 'cancelled' : 'failed',
               error.code,
-              undefined,
+              controller.signal.aborted ? readFlushedMainStreamText(store.db, id) : undefined,
               priorUsage.modelCalls ? priorUsage : undefined
             );
             if (controller.signal.aborted && priorUsage.modelCalls)
@@ -664,7 +664,7 @@ export function createRunExecutor({
               id,
               controller.signal.aborted ? 'cancelled' : 'failed',
               controller.signal.aborted ? 'Run cancelled' : error.message,
-              undefined,
+              controller.signal.aborted ? readFlushedMainStreamText(store.db, id) : undefined,
               error.usage,
               controller.signal.aborted
                 ? {}
@@ -692,7 +692,7 @@ export function createRunExecutor({
             id,
             controller.signal.aborted ? 'cancelled' : 'failed',
             expected ? message : unexpected ? 'Scripted generation failed' : 'Run cancelled',
-            undefined,
+            controller.signal.aborted ? readFlushedMainStreamText(store.db, id) : undefined,
             priorUsage.modelCalls ? priorUsage : undefined,
             unexpected ? { failureLabel: reportUnexpectedFailure('main.run', error) } : {}
           );

@@ -32,6 +32,7 @@ import {
   SIDEBAR_WIDE_WIDTH,
 } from '../../ui/side-panel.js';
 import { storageKeys } from '../../lib/storage-keys.js';
+import { subscribeVisualViewport, syncRootViewportMetrics } from '../../lib/visual-viewport.js';
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import { useReadingPreferences } from '../reader/useReadingPreferences.js';
 import { useTestMode } from '../../lib/useTestMode.js';
@@ -247,15 +248,9 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
   }, [theme]);
 
   useEffect(() => {
-    const viewport = visualViewport;
-    const update = () =>
-      document.documentElement.style.setProperty(
-        '--app-height',
-        `${viewport?.height ?? innerHeight}px`
-      );
+    const update = () => syncRootViewportMetrics(document.documentElement);
     update();
-    viewport?.addEventListener('resize', update);
-    return () => viewport?.removeEventListener('resize', update);
+    return subscribeVisualViewport(update, undefined, { scroll: false });
   }, []);
 
   const presentationValue = useMemo<PresentationState>(

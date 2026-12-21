@@ -46,14 +46,12 @@ export const createChatInput = z.strictObject({
   persona: contentRef.nullable().optional(),
   nativeStart: nativeStartInput.optional(),
 });
-export type CreateChat = z.infer<typeof createChatInput>;
 
 export const renameChatInput = z.strictObject({
   ...chatTarget,
   title: nonBlank(Number.MAX_SAFE_INTEGER),
   expectedTitleRevision: z.int().min(0),
 });
-export type RenameChat = z.infer<typeof renameChatInput>;
 
 export const updateChatSettingsInput = z.strictObject({
   ...chatTarget,
@@ -71,7 +69,6 @@ export const updateChatSettingsInput = z.strictObject({
   promptCacheIsolateDynamicLore: z.unknown().optional(),
   workScriptAuxEnabled: z.unknown().optional(),
 });
-export type UpdateChatSettings = z.infer<typeof updateChatSettingsInput>;
 
 const chatDetail = z.looseObject({
   chat,

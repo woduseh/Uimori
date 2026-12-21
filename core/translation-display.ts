@@ -59,3 +59,16 @@ export function displayTranslationJob(
     ? displayed
     : undefined;
 }
+
+export function visibleTranslationJob(
+  source: Pick<Source, 'id' | 'hash'>,
+  jobs: readonly Job[]
+): Job | undefined {
+  const translation = latestTranslation(source, jobs);
+  const current = displayTranslationJob(source, translation);
+  if (current) return current;
+  if (translation && (translation.status === 'queued' || translation.status === 'running')) {
+    return undefined;
+  }
+  return latestStaleTranslation(source, jobs);
+}

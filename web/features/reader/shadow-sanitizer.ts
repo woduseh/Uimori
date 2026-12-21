@@ -2,8 +2,10 @@ import {
   ALLOWED_CUSTOM_VIEW_TAGS,
   isSafeCustomViewUrl,
   isSafeSmilAttributeName,
+  isSafeSmilValue,
   sanitizeSvgReferenceAttr,
   SVG_SMIL_TAGS,
+  SVG_SMIL_VALUE_ATTRS,
   SVG_URL_REF_ATTRS,
 } from '../../../core/custom-views.js';
 import { sanitizeInlineCssDeclarations, sanitizeWorkCss } from '../../../core/package-media.js';
@@ -120,7 +122,10 @@ export function mountSanitizedShadowFragment(
 
       if (SVG_SMIL_TAGS.has(lowerTag)) {
         const attrNameVal = el.getAttribute('attributeName') ?? el.getAttribute('attributename');
-        if (attrNameVal !== null && !isSafeSmilAttributeName(attrNameVal)) {
+        if (
+          (lowerTag === 'animate' && attrNameVal === null) ||
+          (attrNameVal !== null && !isSafeSmilAttributeName(attrNameVal))
+        ) {
           el.remove();
           continue;
         }
@@ -141,6 +146,15 @@ export function mountSanitizedShadowFragment(
         }
         if (lowerName === 'attributename' || localLower === 'attributename') {
           if (!isSafeSmilAttributeName(attr.value)) {
+            el.removeAttributeNode(attr);
+          }
+          continue;
+        }
+        if (
+          SVG_SMIL_TAGS.has(lowerTag) &&
+          (SVG_SMIL_VALUE_ATTRS.has(lowerName) || SVG_SMIL_VALUE_ATTRS.has(localLower))
+        ) {
+          if (!isSafeSmilValue(attr.value)) {
             el.removeAttributeNode(attr);
           }
           continue;

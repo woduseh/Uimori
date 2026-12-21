@@ -15,11 +15,7 @@ import {
 import { extractStandaloneCustomViewTag } from '../../../core/custom-views.js';
 import type { Illustration, IllustrationDirectingMode } from '../../../core/illustration.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
-import {
-  displayTranslationJob,
-  latestStaleTranslation,
-  latestTranslation,
-} from '../../../core/translation-display.js';
+import { visibleTranslationJob } from '../../../core/translation-display.js';
 import type { Job, ReaderRun, SceneBranchInfo, Source } from '../../../core/types.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
@@ -238,13 +234,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const container = useRef<HTMLElement>(null);
   const restoreAnchor = useRef<AnchorPosition | undefined>(undefined);
   const [mode, setMode] = useState<ReaderMode>(() =>
-    initialMode(
-      source.id,
-      !!(
-        displayTranslationJob(source, latestTranslation(source, jobs)) ??
-        latestStaleTranslation(source, jobs)
-      )?.result
-    )
+    initialMode(source.id, !!visibleTranslationJob(source, jobs)?.result)
   );
   const [pending, setPending] = useState('');
   const representation = deriveSceneRepresentation({
@@ -934,7 +924,8 @@ const SourceReaderContent = memo(function SourceReaderContent({
             role={editing.role}
             start={editing.start}
             source={source}
-            translation={translation}
+            translation={displayTranslation}
+            translationOutdated={translationOutdated}
             onCancel={closeEditor}
             onSaved={async () => {
               await refresh();

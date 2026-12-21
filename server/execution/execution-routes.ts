@@ -29,6 +29,7 @@ import { applyNativeRisuAction } from '../risu/risu-native-actions.js';
 import { createNativeRisuHost } from '../risu/risu-native-host.js';
 import { readStoredRunSnapshot, runResponse } from './run-projections.js';
 import { acceptPartialRun } from './partial-run-accept.js';
+import { cancelRun } from './cancel-run.js';
 import { dismissReaderRun } from './run-reader-state.js';
 import { updateSceneContext } from '../chat/scene-context.js';
 import { setSceneTitle, suggestSceneTitle } from '../chat/scene-titles.js';
@@ -340,8 +341,7 @@ export function executionRoutes(
     readerEndpoints.cancelRun,
     readerOperations.cancelRun,
     ({ runId: id }, request) => {
-      if (['queued', 'running'].includes(store.run(id).status)) queue.abortRun(id, 'Run cancelled');
-      const run = store.finishRun(id, 'cancelled', 'Run cancelled');
+      const run = cancelRun(store, id, (runId, reason) => queue.abortRun(runId, reason));
       publish(run.chatId);
       return runResponse(request.headers.prefer, run);
     }

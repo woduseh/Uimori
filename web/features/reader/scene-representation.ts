@@ -2,14 +2,16 @@ import {
   displayTranslationJob,
   latestStaleTranslation,
   latestTranslation,
+  visibleTranslationJob,
 } from '../../../core/translation-display.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import type { Job, Source } from '../../../core/types.js';
 import type { ReaderMode } from './scene-text-draft.js';
 
 const ACTIVE_JOB_STATUSES = new Set<Job['status']>(['queued', 'running']);
-const RETRYABLE_JOB_STATUSES = new Set<Job['status']>([
+const RETRYABLE_JOB_STATUSES = new Set<Job['status'] | 'refused'>([
   'failed',
+  'refused',
   'cancelled',
   'partial',
   'interrupted',
@@ -18,7 +20,7 @@ const RETRYABLE_JOB_STATUSES = new Set<Job['status']>([
 export type SceneRepresentationControlState =
   | {
       kind: 'toggle';
-      activeMode: ReaderMode;
+      activeMode: ReaderMode | null;
       translationLabel: '번역 보기' | '이어서 번역' | '번역 다시 시도' | '번역 생성';
       translationAction: 'switch' | 'continue' | 'request';
       translationDisabled: boolean;
@@ -46,11 +48,7 @@ export function resolveDisplayTranslationJob(
   source: Pick<Source, 'id' | 'hash'>,
   jobs: readonly Job[]
 ): Job | undefined {
-  const translation = latestTranslation(source, jobs);
-  const currentDisplayTranslation = displayTranslationJob(source, translation);
-  if (currentDisplayTranslation) return currentDisplayTranslation;
-  const translationActive = !!translation && ACTIVE_JOB_STATUSES.has(translation.status);
-  return !translationActive ? latestStaleTranslation(source, jobs) : undefined;
+  return visibleTranslationJob(source, jobs);
 }
 
 export function deriveSceneRepresentation(input: {
@@ -65,8 +63,7 @@ export function deriveSceneRepresentation(input: {
   const staleTranslation = latestStaleTranslation(source, jobs);
   const translationActive = !!translation && ACTIVE_JOB_STATUSES.has(translation.status);
   const translationRetryable = !!translation && RETRYABLE_JOB_STATUSES.has(translation.status);
-  const displayTranslation =
-    currentDisplayTranslation ?? (!translationActive ? staleTranslation : undefined);
+  const displayTranslation = visibleTranslationJob(source, jobs);
   const translationOutdated = !currentDisplayTranslation && !!displayTranslation;
   const validTranslation =
     displayTranslation?.result?.sourceRevision === source.id ? displayTranslation.result : null;
@@ -91,11 +88,14 @@ export function deriveSceneRepresentation(input: {
           ? '번역 다시 시도'
           : '번역 생성';
 
+  const activeMode: ReaderMode | null =
+    mode === 'translation' && translationAction !== 'switch' ? null : mode;
+
   const control: SceneRepresentationControlState =
     translation || displayTranslation || mode === 'translation'
       ? {
           kind: 'toggle',
-          activeMode: mode,
+          activeMode,
           translationLabel,
           translationAction,
           translationDisabled: translationAction !== 'switch' && translationRequestPending,

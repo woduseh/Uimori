@@ -214,7 +214,6 @@ export const applyRisuActionResult = z.strictObject({
     .array(z.strictObject({ kind: z.enum(['normal', 'error']), text: z.string() }))
     .optional(),
 });
-export type RisuActionReceipt = z.infer<typeof applyRisuActionResult>;
 
 export const applyPackageStartInput = z.strictObject({
   chatId: id,

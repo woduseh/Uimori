@@ -43,16 +43,6 @@ export type WriterOutfitWriteback = {
   outfit: string;
 };
 
-export type WriterControlEntryWriteback = {
-  key: string;
-  value: string | number | boolean | null;
-};
-
-export type WriterStateEntryWriteback = {
-  key: string;
-  value: Json;
-};
-
 export type WriterAppendStateWriteback = {
   key: string;
   item: Json;
