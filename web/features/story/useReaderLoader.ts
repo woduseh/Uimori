@@ -115,6 +115,21 @@ function changedParagraphPosition(detail: ReaderDetail, target: ReaderTarget, pa
     : null;
 }
 
+export function retainReaderDetailOnCacheMiss(
+  current: ReaderDetail | null,
+  chatId: string
+): ReaderDetail | null {
+  return chatId && current?.chat.id === chatId ? current : null;
+}
+
+export function resolveVisibleReaderDetail(
+  detail: ReaderDetail | null,
+  readerLoadError: string | null,
+  hasCurrentPage: boolean
+): ReaderDetail | null {
+  return !hasCurrentPage && readerLoadError ? null : detail;
+}
+
 export function useReaderLoader({
   view,
   navigation,
@@ -221,8 +236,14 @@ export function useReaderLoader({
   const restoreCachedDetail = useCallback(() => {
     const { chat, source, key } = readerQuery.current;
     const page = readerPages.find({ chatId: chat, source, limit: pageSize });
-    showDetail(key, page?.detail ?? null);
-    return !!page;
+    if (page) {
+      showDetail(key, page.detail);
+      return true;
+    }
+    readerCache.current = null;
+    setDetail((current) => retainReaderDetailOnCacheMiss(current, chat));
+    setReaderStatus({ status: 'idle' });
+    return false;
   }, [pageSize, showDetail]);
 
   const publishDetail = useCallback(
@@ -429,13 +450,15 @@ export function useReaderLoader({
           return true;
         }
       } catch (error) {
-        if (applicable())
+        if (applicable()) {
+          if (!cached) setDetail(null);
           setReaderStatus({
             status: 'error',
             key: query.key,
             epoch,
             error: toUiMessage(error),
           });
+        }
         throw error;
       }
     },
@@ -757,12 +780,13 @@ export function useReaderLoader({
         holdNavigationPosition(node, { kind: 'source', element: sourceTarget });
       } else {
         const article = saved?.source ? document.getElementById(`source-${saved.source}`) : null;
-        if (saved?.anchor && article && node.contains(article)) {
+        if (saved && article && node.contains(article)) {
           holdNavigationPosition(node, {
             kind: 'source',
             element: article,
-            anchor: saved.anchor,
-            offset: saved.offset,
+            ...(saved.anchor
+              ? { anchor: saved.anchor, offset: saved.offset, fallbackToSource: true }
+              : {}),
             outerTop: saved.top,
           });
         } else node.scrollTop = saved?.top || 0;
@@ -789,18 +813,20 @@ export function useReaderLoader({
     readingSourceStore,
   ]);
 
+  const hasCurrentPage = readerCache.current?.key === readerQuery.current.key;
   const statusMatchesView =
     readerStatus.status !== 'idle' &&
     readerStatus.key === readerQuery.current.key &&
     readerStatus.epoch === view.epoch;
+  const readerLoadError =
+    statusMatchesView && readerStatus.status === 'error' ? readerStatus.error : null;
 
   return {
     detail,
-    visibleDetail: readerCache.current?.key === readerQuery.current.key ? detail : null,
+    visibleDetail: resolveVisibleReaderDetail(detail, readerLoadError, hasCurrentPage),
     updateCurrentDetail,
     readerLoading: statusMatchesView && readerStatus.status === 'loading',
-    readerLoadError:
-      statusMatchesView && readerStatus.status === 'error' ? readerStatus.error : null,
+    readerLoadError,
     readingSourceStore,
     connected,
     nativeInteractionRevision,

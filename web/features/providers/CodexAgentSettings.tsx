@@ -7,13 +7,16 @@ import {
 } from '#contracts';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { formatDate, formatNumber } from '../../lib/format.js';
+import { formatQuotaReset } from '../../lib/agent-quota-format.js';
+import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { useAction } from '../../lib/useAction.js';
+import { AgentCliVersionMeta } from '../../ui/AgentCliVersionMeta.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { QuotaMeter } from '../../ui/QuotaMeter.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { CheckIcon, CopyIcon, RefreshIcon } from '../../ui/ui-icons.js';
 import './codex-agent-settings.css';
@@ -72,30 +75,6 @@ function codexLimitLabel(limit: CodexLimit): string {
   return name && name.toLowerCase() !== 'codex' ? `${name} 사용량` : 'Codex 사용량';
 }
 
-function codexResetLabel(resetsAt: number): { short: string; full: string } {
-  const date = new Date(resetsAt * 1000);
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  const short = formatDate(date, {
-    ...(sameYear ? {} : { year: 'numeric' }),
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-  return {
-    short,
-    full: formatDate(date, {
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: 'numeric',
-      second: 'numeric',
-    }),
-  };
-}
-
 function codexStatusSummary(status: CodexRuntimeStatus): {
   label: string;
   toneClass: string;
@@ -113,24 +92,6 @@ function codexStatusSummary(status: CodexRuntimeStatus): {
     return { label: '로그인 대기 중', toneClass: '' };
   }
   return { label: '로그인 필요', toneClass: ' is-caution' };
-}
-
-function cliStateNote(tool?: AgentCliToolUpdateStatus): string | null {
-  if (!tool) return null;
-  if (tool.state === 'updating')
-    return tool.latestVersion ? `${tool.latestVersion} 설치 중…` : '업데이트 중…';
-  if (tool.state === 'updated') return '업데이트 완료';
-  if (tool.state === 'pending-restart') return '작업 종료 후 전환';
-  if (tool.reason === 'custom-executable') return '수동 경로';
-  if (tool.reason === 'unsupported-platform') return '자동 설치 미지원';
-  if (tool.source === 'managed') return '자동 관리';
-  return null;
-}
-
-function limitFillTone(remainingPercent: number): string {
-  if (remainingPercent <= 0) return 'is-empty';
-  if (remainingPercent <= 20) return 'is-low';
-  return '';
 }
 
 export function CodexAgentSettings({
@@ -251,7 +212,6 @@ export function CodexAgentSettings({
   const stateBadge = status ? codexStatusSummary(status) : null;
   const connected = Boolean(status?.authenticated && status.authMode === 'chatgpt');
   const displayVersion = status?.version ?? cliUpdate?.currentVersion ?? null;
-  const versionNote = cliStateNote(cliUpdate);
   const previousConnection = useRef<boolean | undefined>(undefined);
   useEffect(() => {
     if (!status) return;
@@ -310,23 +270,12 @@ export function CodexAgentSettings({
         <div className="agent-card-body">
           {!connected && displayVersion && (
             <div className="agent-meta-strip">
-              <span className="agent-meta-version">
-                <code>{displayVersion}</code>
-                {versionNote && <span className="acp-fact-note">{versionNote}</span>}
-                {cliUpdate?.state === 'update-available' &&
-                  cliUpdate.latestVersion &&
-                  cliUpdate.canAutoUpdate &&
-                  onUpdateCli && (
-                    <button
-                      type="button"
-                      className="link-button acp-cli-inline-action"
-                      disabled={updatingCli}
-                      onClick={onUpdateCli}
-                    >
-                      {`${cliUpdate.latestVersion} 업데이트`}
-                    </button>
-                  )}
-              </span>
+              <AgentCliVersionMeta
+                version={displayVersion}
+                cliUpdate={cliUpdate}
+                updating={updatingCli}
+                onUpdate={onUpdateCli}
+              />
             </div>
           )}
 
@@ -383,70 +332,49 @@ export function CodexAgentSettings({
               <div className="agent-meta-strip">
                 <span className="agent-meta-tier">{codexPlanLabel(status.planType)}</span>
                 {displayVersion && (
-                  <span className="agent-meta-version">
-                    <code>{displayVersion}</code>
-                    {versionNote && <span className="acp-fact-note">{versionNote}</span>}
-                    {cliUpdate?.state === 'update-available' &&
-                      cliUpdate.latestVersion &&
-                      cliUpdate.canAutoUpdate &&
-                      onUpdateCli && (
-                        <button
-                          type="button"
-                          className="link-button acp-cli-inline-action"
-                          disabled={updatingCli}
-                          onClick={onUpdateCli}
-                        >
-                          {`${cliUpdate.latestVersion} 업데이트`}
-                        </button>
-                      )}
-                  </span>
+                  <AgentCliVersionMeta
+                    version={displayVersion}
+                    cliUpdate={cliUpdate}
+                    updating={updatingCli}
+                    onUpdate={onUpdateCli}
+                  />
                 )}
               </div>
               {status.limits.length > 0 ? (
-                <div className="codex-limit-list" aria-label={'Codex 구독 사용량'}>
+                <div className="quota-meter-list" aria-label={'Codex 구독 사용량'}>
                   {status.limits.map((limit, index) => {
                     const usedPercent = Math.round(limit.usedPercent);
                     const remainingPercent = Math.max(0, Math.min(100, 100 - usedPercent));
-                    const reset = limit.resetsAt === null ? null : codexResetLabel(limit.resetsAt);
+                    const reset =
+                      limit.resetsAt === null
+                        ? null
+                        : formatQuotaReset(new Date(limit.resetsAt * 1000));
                     const label = codexLimitLabel(limit);
                     return (
-                      <div className="codex-limit-row" key={`${limit.name}-${index}`}>
-                        <div className="codex-limit-heading">
-                          <strong>{label}</strong>
-                          <span>{`${remainingPercent}% 남음`}</span>
-                        </div>
-                        <div
-                          className="codex-limit-meter"
-                          role="meter"
-                          aria-label={label}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuenow={remainingPercent}
-                          aria-valuetext={`${remainingPercent}% 남음`}
-                        >
-                          <span
-                            className={limitFillTone(remainingPercent)}
-                            style={{ width: `${remainingPercent}%` }}
-                          />
-                        </div>
-                        <div className="codex-limit-meta">
-                          {reset ? (
+                      <QuotaMeter
+                        key={`${limit.name}-${index}`}
+                        className="quota-meter-row"
+                        label={label}
+                        valueText={`${remainingPercent}% 남음`}
+                        value={remainingPercent}
+                        meta={
+                          reset ? (
                             <small title={reset.full}>{`${reset.short} 초기화`}</small>
                           ) : (
                             <small>{'초기화 시각 미확인'}</small>
-                          )}
-                        </div>
-                      </div>
+                          )
+                        }
+                      />
                     );
                   })}
                 </div>
               ) : (
-                <p className="codex-limit-unavailable muted">{'할당량 정보가 제공되지 않아요.'}</p>
+                <p className="quota-meter-unavailable muted">{'할당량 정보가 제공되지 않아요.'}</p>
               )}
 
               {status.credits && (
-                <div className="codex-limit-row codex-credit-row">
-                  <div className="codex-limit-heading">
+                <div className="quota-meter-row quota-meter-summary-row">
+                  <div className="quota-meter-heading">
                     <strong>{'사용 가능한 크레딧'}</strong>
                     <span>
                       {status.credits.unlimited

@@ -21,23 +21,30 @@ export type ActiveVisualStageState = ComputedStageState & {
   sourceId: string;
 };
 
-type VisualStageRegistry = {
+export type VisualStageActions = {
   registerScene: (sourceId: string, scene: VisualSceneLike | undefined) => void;
   unregisterScene: (sourceId: string) => void;
-  activeStage: ActiveVisualStageState | null;
-  vnStageEnabled: boolean;
   recompute: () => void;
 };
 
-const defaultRegistry: VisualStageRegistry = {
+export type VisualStageState = {
+  activeStage: ActiveVisualStageState | null;
+  vnStageEnabled: boolean;
+};
+
+const defaultActions: VisualStageActions = {
   registerScene: () => {},
   unregisterScene: () => {},
-  activeStage: null,
-  vnStageEnabled: false,
   recompute: () => {},
 };
 
-const VisualStageContext = createContext<VisualStageRegistry>(defaultRegistry);
+const defaultState: VisualStageState = {
+  activeStage: null,
+  vnStageEnabled: false,
+};
+
+const VisualStageActionsContext = createContext<VisualStageActions>(defaultActions);
+const VisualStageStateContext = createContext<VisualStageState>(defaultState);
 
 function sameStageState(
   left: ActiveVisualStageState | null,
@@ -77,7 +84,7 @@ export function VisualStageProvider({
   sourceIds: readonly string[];
   vnStageEnabled: boolean;
   stageStyleOverride?: NativeStageStyle;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const scenesRef = useRef<Map<string, VisualSceneLike>>(new Map());
   const [activeStage, setActiveStage] = useState<ActiveVisualStageState | null>(null);
@@ -126,9 +133,11 @@ export function VisualStageProvider({
         if (rect.top <= readingLine) {
           activeSourceId = id;
           activeSourceEl = el;
-        } else if (!activeSourceId) {
-          activeSourceId = id;
-          activeSourceEl = el;
+        } else {
+          if (!activeSourceId) {
+            activeSourceId = id;
+            activeSourceEl = el;
+          }
           break;
         }
       }
@@ -187,10 +196,15 @@ export function VisualStageProvider({
     setActiveStage((prev) => (sameStageState(prev, next) ? prev : next));
   }, [scrollportRef, vnStageEnabled, sourceIds, stageStyleOverride]);
 
+  const computeNowRef = useRef(computeNow);
+  computeNowRef.current = computeNow;
+
   const scheduleCompute = useCallback(() => {
     if (rafRef.current) return;
-    rafRef.current = requestAnimationFrame(computeNow);
-  }, [computeNow]);
+    rafRef.current = requestAnimationFrame(() => {
+      computeNowRef.current();
+    });
+  }, []);
 
   const registerScene = useCallback(
     (sourceId: string, scene: VisualSceneLike | undefined) => {
@@ -209,8 +223,9 @@ export function VisualStageProvider({
   );
 
   useEffect(() => {
+    void computeNow;
     scheduleCompute();
-  }, [scheduleCompute]);
+  }, [computeNow, scheduleCompute]);
 
   useEffect(() => {
     const scrollport = scrollportRef.current;
@@ -236,20 +251,34 @@ export function VisualStageProvider({
     []
   );
 
-  const value = useMemo<VisualStageRegistry>(
+  const actions = useMemo<VisualStageActions>(
     () => ({
       registerScene,
       unregisterScene,
-      activeStage,
-      vnStageEnabled,
       recompute: scheduleCompute,
     }),
-    [registerScene, unregisterScene, activeStage, vnStageEnabled, scheduleCompute]
+    [registerScene, unregisterScene, scheduleCompute]
   );
 
-  return <VisualStageContext value={value}>{children}</VisualStageContext>;
+  const state = useMemo<VisualStageState>(
+    () => ({
+      activeStage,
+      vnStageEnabled,
+    }),
+    [activeStage, vnStageEnabled]
+  );
+
+  return (
+    <VisualStageActionsContext value={actions}>
+      <VisualStageStateContext value={state}>{children}</VisualStageStateContext>
+    </VisualStageActionsContext>
+  );
 }
 
-export function useVisualStage(): VisualStageRegistry {
-  return useContext(VisualStageContext);
+export function useVisualStageActions(): VisualStageActions {
+  return useContext(VisualStageActionsContext);
+}
+
+export function useVisualStageState(): VisualStageState {
+  return useContext(VisualStageStateContext);
 }

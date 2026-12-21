@@ -971,4 +971,71 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
     ).toBeNull();
     expect(extractStandaloneCustomViewTag('```\n<ui:polyptych-launcher />\n```', views)).toBeNull();
   });
+
+  test('8. Fixed-point CSS sanitization blocks nested/interleaved reconstruction and enforces Shadow DOM at-rule allowlist', () => {
+    const validHash = 'e'.repeat(64);
+    const reconstructionInputs = [
+      '@im@import ;port "https://example.invalid/marker.css";',
+      '@imjavascript:port "https://example.invalid/marker.css";',
+      '@imvbscript:port "https://example.invalid/marker.css";',
+      '@ch@charset ;arset "utf-8";',
+      '@name@namespace ;space url("https://example.invalid/ns");',
+      '@im\\6a avascript/**/:"https://example.invalid/marker.css";',
+      '@im/*c*/\\6a avascript:/*c*/\\70 ort "https://example.invalid/marker.css";',
+      `${'@im'.repeat(15)}@import ;${'port '.repeat(15)}"https://example.invalid/marker.css";`,
+    ];
+
+    for (const input of reconstructionInputs) {
+      const sanitizedCss = sanitizeWorkCss(input, undefined, { disableAssets: true });
+      expect(sanitizedCss).not.toMatch(/@(?:import|charset|namespace)/iu);
+      expect(sanitizedCss).not.toMatch(/(?:javascript|vbscript)\s*:/iu);
+      expect(sanitizedCss).not.toContain('example.invalid/marker.css');
+      expect(sanitizedCss).toBe('');
+
+      const sanitizedHtml = sanitizeCustomViewHtml(`<style>${input}</style>`, {
+        disableAssets: true,
+      });
+      expect(sanitizedHtml).not.toMatch(/@(?:import|charset|namespace)/iu);
+      expect(sanitizedHtml).not.toMatch(/(?:javascript|vbscript)\s*:/iu);
+      expect(sanitizedHtml).not.toContain('example.invalid/marker.css');
+      expect(sanitizedHtml).toBe('');
+    }
+
+    // Unscoped (Shadow DOM) allowlist preserves valid CSS rules and modern at-rules (including @starting-style and @property) while dropping disallowed at-rules and stray statements
+    const unscopedCss = sanitizeWorkCss(
+      [
+        '@layer reset, theme;',
+        '@property --accent-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }',
+        '@starting-style { .card { opacity: 0; } }',
+        '@scope (.panel) { .item { margin: 0; } }',
+        '@page { margin: 1cm; }',
+        'stray-statement-without-block "https://example.invalid/stray.css";',
+        '@container (width < 480px) { .card { gap: 4px; } }',
+        '@media (min-width: 600px) { .card { padding: 12px; } @starting-style { .card { transform: translateY(4px); } } }',
+        '@supports (display: grid) { .grid { display: grid; } }',
+        '@layer theme { .card { color: #eee; } }',
+        '@keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } }',
+        '@-webkit-keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } }',
+        `@font-face { font-family: "WorkSerif"; src: url("/api/package-media-blobs/${validHash}") format("woff2"); }`,
+        `.banner { background-image: url("/api/package-image-blobs/${validHash}"); }`,
+      ].join('\n')
+    );
+    expect(unscopedCss).toContain('@layer reset, theme;');
+    expect(unscopedCss).toContain('@property --accent-angle');
+    expect(unscopedCss).toContain('@starting-style');
+    expect(unscopedCss).toContain('opacity: 0;');
+    expect(unscopedCss).toContain('transform: translateY(4px);');
+    expect(unscopedCss).toContain('@scope (.panel)');
+    expect(unscopedCss).toContain('@container (width < 480px)');
+    expect(unscopedCss).toContain('@media (min-width: 600px)');
+    expect(unscopedCss).toContain('@supports (display: grid)');
+    expect(unscopedCss).toContain('@layer theme');
+    expect(unscopedCss).toContain('@keyframes pulse');
+    expect(unscopedCss).toContain('@-webkit-keyframes pulse');
+    expect(unscopedCss).toContain('@font-face');
+    expect(unscopedCss).toContain(`/api/package-media-blobs/${validHash}`);
+    expect(unscopedCss).toContain(`/api/package-image-blobs/${validHash}`);
+    expect(unscopedCss).not.toContain('@page');
+    expect(unscopedCss).not.toContain('example.invalid');
+  });
 });
