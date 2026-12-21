@@ -86,8 +86,8 @@ function providerDetailForTarget(target?: SettingTarget): ProviderDetailRequest 
   if (target === 'newModel') return { kind: 'new-model' };
   if (target === 'modelPresets') return { kind: 'models' };
   if (target === 'providerConnections') return { kind: 'connections' };
+  if (target === 'modelRoles') return { kind: 'roles' };
   if (
-    target === 'modelRoles' ||
     target === 'main' ||
     target === 'translation' ||
     target === 'helper' ||
@@ -104,7 +104,7 @@ function providerDetailForTarget(target?: SettingTarget): ProviderDetailRequest 
     target === 'translationRetries' ||
     target === 'judge'
   )
-    return { kind: 'roles' };
+    return { kind: 'roles', preserveFocus: true };
   return null;
 }
 

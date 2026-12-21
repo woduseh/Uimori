@@ -82,7 +82,7 @@ export type ProviderDetailRequest =
   | { kind: 'model'; id: string }
   | { kind: 'new-model' }
   | { kind: 'providers' }
-  | { kind: 'roles' }
+  | { kind: 'roles'; preserveFocus?: boolean }
   | { kind: 'models' }
   | { kind: 'connections' };
 
@@ -159,10 +159,10 @@ export function ConnectionEditor({
     undefined
   );
 
-  function navigate(next: ProviderScreen) {
+  function navigate(next: ProviderScreen, options?: { focus?: boolean }) {
     setDiscard(undefined);
     setScreen(next);
-    if (detailScreens.includes(next)) return;
+    if (detailScreens.includes(next) || options?.focus === false) return;
     requestAnimationFrame(() => {
       const selected = returnItem.current;
       const target =
@@ -701,7 +701,7 @@ export function ConnectionEditor({
       return;
     }
     if (request.kind === 'roles') {
-      navigate('roles');
+      navigate('roles', { focus: !request.preserveFocus });
       return;
     }
     if (request.kind === 'models') {
