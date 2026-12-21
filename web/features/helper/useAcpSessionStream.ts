@@ -12,6 +12,11 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { parseOwnJson } from '../../lib/json.js';
 import { liveStream } from '../../lib/live-stream.js';
 import { queryKeys } from '../../lib/query-client.js';
+import {
+  type AcpBufferedDelta,
+  type AcpStreamBatcherDeps,
+  createAcpStreamBatcher,
+} from './acp-stream-batcher.js';
 
 const STREAMING_MESSAGE_ID = '__acp_streaming__';
 
@@ -46,7 +51,23 @@ function updateStreamingAssistant(
   return list;
 }
 
-function applyStreamEvent(
+export function applyBufferedDeltas(
+  current: AcpSessionDetail | null,
+  delta: AcpBufferedDelta
+): AcpSessionDetail | null {
+  if (!current || (!delta.text && !delta.thought)) return current;
+  return {
+    ...current,
+    running: true,
+    messages: updateStreamingAssistant(current.messages, (msg) => ({
+      ...msg,
+      ...(delta.text ? { text: msg.text + delta.text } : {}),
+      ...(delta.thought ? { thought: (msg.thought ?? '') + delta.thought } : {}),
+    })),
+  };
+}
+
+export function applyStreamEvent(
   current: AcpSessionDetail | null,
   event: AcpStreamEvent
 ): AcpSessionDetail | null {
@@ -156,7 +177,11 @@ function applyStreamEvent(
   }
 }
 
-export function useAcpSessionStream(sessionId: string | null, active: boolean) {
+export function useAcpSessionStream(
+  sessionId: string | null,
+  active: boolean,
+  deps?: AcpStreamBatcherDeps
+) {
   const queryClient = useQueryClient();
   const [detail, setDetail] = useState<AcpSessionDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -164,6 +189,8 @@ export function useAcpSessionStream(sessionId: string | null, active: boolean) {
   const [disconnected, setDisconnected] = useState(false);
   const activeSessionRef = useRef<string | null>(sessionId);
   activeSessionRef.current = sessionId;
+  const depsRef = useRef<AcpStreamBatcherDeps | undefined>(deps);
+  depsRef.current = deps;
 
   const reload = useCallback(async (id: string, signal?: AbortSignal) => {
     setLoading(true);
@@ -201,6 +228,45 @@ export function useAcpSessionStream(sessionId: string | null, active: boolean) {
     setDisconnected(false);
     void reload(sessionId, controller.signal);
 
+    const batcher = createAcpStreamBatcher({
+      onFlush: (delta) => {
+        if (activeSessionRef.current !== sessionId) return;
+        setDisconnected(false);
+        setDetail((current) => applyBufferedDeltas(current, delta));
+        setLoading(false);
+      },
+      onEvent: (event, pendingDelta) => {
+        if (activeSessionRef.current !== sessionId) return;
+        setDisconnected(false);
+        setDetail((current) => {
+          const flushed = pendingDelta ? applyBufferedDeltas(current, pendingDelta) : current;
+          return applyStreamEvent(flushed, event);
+        });
+        setLoading(false);
+        if (
+          event.type === 'session.updated' ||
+          event.type === 'turn.finished' ||
+          event.type === 'turn.failed' ||
+          event.type === 'turn.started'
+        ) {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
+          if (event.type === 'turn.finished' || event.type === 'turn.failed') {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.acpStatus });
+          }
+        }
+      },
+      deps: {
+        scheduleFrame: (callback) =>
+          depsRef.current?.scheduleFrame
+            ? depsRef.current.scheduleFrame(callback)
+            : requestAnimationFrame(callback),
+        cancelFrame: (handle) =>
+          depsRef.current?.cancelFrame
+            ? depsRef.current.cancelFrame(handle)
+            : cancelAnimationFrame(handle),
+      },
+    });
+
     const detach = liveStream().attachAcp(sessionId, {
       open: () => {
         if (activeSessionRef.current !== sessionId) return;
@@ -212,31 +278,19 @@ export function useAcpSessionStream(sessionId: string | null, active: boolean) {
       },
       message: (rawData) => {
         if (activeSessionRef.current !== sessionId) return;
-        setDisconnected(false);
         let parsed: AcpStreamEvent;
         try {
           parsed = parseOwnJson(rawData) as AcpStreamEvent;
         } catch {
           return;
         }
-        setDetail((current) => applyStreamEvent(current, parsed));
-        setLoading(false);
-        if (
-          parsed.type === 'session.updated' ||
-          parsed.type === 'turn.finished' ||
-          parsed.type === 'turn.failed' ||
-          parsed.type === 'turn.started'
-        ) {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
-          if (parsed.type === 'turn.finished' || parsed.type === 'turn.failed') {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.acpStatus });
-          }
-        }
+        batcher.push(parsed);
       },
     });
 
     return () => {
       controller.abort();
+      batcher.cancel();
       detach();
     };
   }, [sessionId, active, reload, queryClient]);

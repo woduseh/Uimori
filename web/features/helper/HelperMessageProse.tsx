@@ -1,8 +1,10 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy } from 'lucide-react';
+import { splitCompletedParagraphBlocks } from '../../../core/reading-markdown.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { Prose } from '../reader/Prose.js';
+import { LoadingState } from '../../ui/LoadingState.js';
+import { PlainProse, Prose } from '../reader/Prose.js';
 
 import { hasStoryUiMarkup, scanStoryUi, type StoryUiBlockSegment } from '#story-ui/scan';
 import { LegacyStoryUi, StoryUi } from '../reader/LazyStoryUi.js';
@@ -106,6 +108,36 @@ export const HelperMessageProse = memo(function HelperMessageProse({
           slot.host,
           String(index)
         )
+      )}
+    </div>
+  );
+});
+
+export const StreamingHelperMessageProse = memo(function StreamingHelperMessageProse({
+  text,
+}: {
+  text: string;
+}) {
+  const { blocks, pending } = splitCompletedParagraphBlocks(text);
+  const last = hasStoryUiMarkup(pending)
+    ? scanStoryUi(pending, { streaming: true }).at(-1)
+    : undefined;
+  const composing = (last?.kind === 'ui' && Boolean(last.streaming)) || last?.kind === 'legacy';
+  const pendingText = composing && last ? pending.slice(0, last.start) : pending;
+  return (
+    <div className="helper-prose-stream">
+      {blocks.map((block, index) => (
+        <HelperMessageProse key={index} text={block} />
+      ))}
+      {pendingText && (
+        <div className="helper-prose">
+          <p className="streaming-pending">
+            <PlainProse text={pendingText} />
+          </p>
+        </div>
+      )}
+      {composing && (
+        <LoadingState presentation="placeholder" label={'이야기 화면을 구성하는 중이에요…'} />
       )}
     </div>
   );
