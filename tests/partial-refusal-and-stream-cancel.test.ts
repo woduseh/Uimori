@@ -257,6 +257,71 @@ describe('sanitizePartialStoryText and canAcceptPartialRun', () => {
     ).toBe(true);
     expect(
       canAcceptPartialRun({
+        status: 'cancelled',
+        sourceRevision: null,
+        error: 'Run cancelled',
+        partialText: '취소 전까지 받아온 본문',
+      })
+    ).toBe(true);
+    expect(
+      canAcceptPartialRun({
+        status: 'cancelled',
+        sourceRevision: null,
+        error: 'PROVIDER_UNCERTAIN',
+        partialText: '불확실 상태 본문',
+      })
+    ).toBe(false);
+    expect(
+      canAcceptPartialRun({
+        status: 'cancelled',
+        sourceRevision: 'src-existing',
+        error: 'Run cancelled',
+        partialText: '이미 반영된 본문',
+      })
+    ).toBe(false);
+    expect(
+      canAcceptPartialRun({
+        status: 'cancelled',
+        sourceRevision: null,
+        error: 'Run cancelled',
+        partialText: '삭제된 장면 기준 본문',
+        snapshot: { invalidatedBySceneDeletion: true },
+      })
+    ).toBe(false);
+    expect(
+      canAcceptPartialRun({
+        status: 'cancelled',
+        sourceRevision: null,
+        error: 'Run cancelled',
+        partialText: '<story-ui>\n<Frame title="x">',
+      })
+    ).toBe(false);
+    expect(
+      canAcceptPartialRunAtHead(
+        {
+          status: 'cancelled',
+          sourceRevision: null,
+          parentRevision: 'src-1',
+          error: 'Run cancelled',
+          partialText: '취소 전까지 받아온 본문',
+        },
+        { headRevision: 'src-1', headSourceHash: 'h1', hasActiveRun: false }
+      )
+    ).toBe(true);
+    expect(
+      canAcceptPartialRunAtHead(
+        {
+          status: 'cancelled',
+          sourceRevision: null,
+          parentRevision: 'src-1',
+          error: 'PROVIDER_UNCERTAIN',
+          partialText: '불확실 상태 본문',
+        },
+        { headRevision: 'src-1', headSourceHash: 'h1', hasActiveRun: false }
+      )
+    ).toBe(false);
+    expect(
+      canAcceptPartialRun({
         status: 'refused',
         sourceRevision: null,
         partialText: '<story-ui>\n<Frame title="x">',
@@ -1213,6 +1278,7 @@ describe('user cancellation preserves trailing buffered stream chunks', () => {
 
     const cancelled = await api<Run>(url, `/api/runs/${run.id}/cancel`, {});
     expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.partialText).toBe('짧은 꼬리 청크');
     releaseProvider();
 
     // After cancellation completes, durable response stream chunks must retain the short buffered tail
@@ -1222,5 +1288,207 @@ describe('user cancellation preserves trailing buffered stream chunks', () => {
     );
     expect(persisted.status).toBe('cancelled');
     expect(persisted.chunks.map((c) => c.text).join('')).toBe('짧은 꼬리 청크');
+  });
+
+  test('cancelling an active streaming run persists partialText, exposes canAcceptPartial on ReaderRun, salvages sanitized prose, and rejects stale head with REVISION_CONFLICT', async () => {
+    let mode: 'stream-cancel' | 'complete' = 'stream-cancel';
+    let streamSent!: () => void;
+    let sentPromise = new Promise<void>((resolve) => {
+      streamSent = resolve;
+    });
+    let releaseProvider!: () => void;
+    let holdProvider = new Promise<void>((resolve) => {
+      releaseProvider = resolve;
+    });
+    const resetLatches = () => {
+      sentPromise = new Promise<void>((resolve) => {
+        streamSent = resolve;
+      });
+      holdProvider = new Promise<void>((resolve) => {
+        releaseProvider = resolve;
+      });
+    };
+    const streamedProse =
+      '창밖으로 빗소리가 잦아들자 그녀는 낡은 등불을 내려놓았다.\n\n<story-ui>\n<Frame title="끊긴 UI">';
+    const provider = await loopbackProvider(async (_captured, response) => {
+      if (mode === 'complete') {
+        sendSse(
+          response,
+          interactionEvents({
+            text: '헤드를 앞서 나간 새 장면입니다.',
+            usage: { total_input_tokens: 10, total_output_tokens: 8 },
+          })
+        );
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+      response.write(
+        `data: ${JSON.stringify({ event_type: 'step.start', index: 0, step: { type: 'model_output' } })}\n\n`
+      );
+      response.write(
+        `data: ${JSON.stringify({
+          event_type: 'step.delta',
+          index: 0,
+          delta: { type: 'text', text: streamedProse },
+        })}\n\n`
+      );
+      streamSent();
+      await holdProvider;
+      response.end();
+    });
+    owned.push({
+      close: async () => {
+        releaseProvider();
+        await provider.close();
+      },
+    });
+    const { url } = await setupApp({ GEMINI_TRACK1_KEY: 'synthetic-gemini-key' });
+    await configureGeminiMain(url, `${provider.origin}/v1beta`);
+
+    const bot = await api<{ id: string }>(
+      url,
+      '/api/content',
+      fixtureBotInput('Cancel Salvage Bot')
+    );
+    const chat = await api<Chat>(url, '/api/chats', { title: 'Cancel Salvage', botId: bot.id });
+    const run = await api<Run>(url, `/api/chats/${chat.id}/runs`, {
+      request: '장면을 이어 써줘',
+      expectedRevision: chat.headRevision,
+      expectedSettingsRevision: chat.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+
+    await sentPromise;
+    await until(
+      () =>
+        api<{ chunks: { text: string }[] }>(url, `/api/response-streams/main/${run.id}?after=0`),
+      (stream) =>
+        stream.chunks
+          .map((c) => c.text)
+          .join('')
+          .includes('낡은 등불을 내려놓았다.')
+    );
+
+    const cancelled = await api<Run>(url, `/api/runs/${run.id}/cancel`, {});
+    releaseProvider();
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.partialText).toBe(streamedProse);
+
+    const readerBefore = await api<ReaderDetail>(url, `/api/chats/${chat.id}/reader`);
+    const readerRun = readerBefore.runs.find((item) => item.id === run.id);
+    expect(readerRun?.canAcceptPartial).toBe(true);
+    expect(readerRun?.partialText).toBe(streamedProse);
+
+    const accepted = await api<Run>(url, `/api/runs/${run.id}/accept-partial`, {});
+    expect(accepted.status).toBe('completed');
+    expect(accepted.sourceRevision).toBeTruthy();
+
+    const detailAfter = await api<ChatDetail>(url, `/api/chats/${chat.id}`);
+    expect(detailAfter.chat.headRevision).toBe(accepted.sourceRevision);
+    expect(detailAfter.sources.find((s) => s.id === accepted.sourceRevision)?.text).toBe(
+      '창밖으로 빗소리가 잦아들자 그녀는 낡은 등불을 내려놓았다.'
+    );
+
+    // Stale-head rejection: cancel a second streaming run, advance head with a completed run, then reject accept-partial with REVISION_CONFLICT
+    resetLatches();
+    const staleRun = await api<Run>(url, `/api/chats/${chat.id}/runs`, {
+      request: '두 번째 시도',
+      expectedRevision: detailAfter.chat.headRevision,
+      expectedSettingsRevision: detailAfter.chat.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+    await sentPromise;
+    await until(
+      () =>
+        api<{ chunks: { text: string }[] }>(
+          url,
+          `/api/response-streams/main/${staleRun.id}?after=0`
+        ),
+      (stream) =>
+        stream.chunks
+          .map((c) => c.text)
+          .join('')
+          .includes('낡은 등불을 내려놓았다.')
+    );
+    const staleCancelled = await api<Run>(url, `/api/runs/${staleRun.id}/cancel`, {});
+    releaseProvider();
+    expect(staleCancelled.partialText).toBe(streamedProse);
+
+    mode = 'complete';
+    const nextRun = await api<Run>(url, `/api/chats/${chat.id}/runs`, {
+      request: '새 장면으로 진행',
+      expectedRevision: detailAfter.chat.headRevision,
+      expectedSettingsRevision: detailAfter.chat.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+    await until(
+      () => api<Run>(url, `/api/runs/${nextRun.id}`),
+      (item) => item.status === 'completed'
+    );
+
+    const conflict = await api<{ code?: string }>(
+      url,
+      `/api/runs/${staleRun.id}/accept-partial`,
+      {},
+      'POST',
+      409
+    );
+    expect(conflict.code).toBe('REVISION_CONFLICT');
+  });
+
+  test('cancelling a run before any prose streams leaves partialText empty and disables partial salvage', async () => {
+    let connected!: () => void;
+    const connectedPromise = new Promise<void>((resolve) => {
+      connected = resolve;
+    });
+    let releaseProvider!: () => void;
+    const holdProvider = new Promise<void>((resolve) => {
+      releaseProvider = resolve;
+    });
+    const provider = await loopbackProvider(async (_captured, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+      response.write(
+        `data: ${JSON.stringify({ event_type: 'step.start', index: 0, step: { type: 'model_output' } })}\n\n`
+      );
+      connected();
+      await holdProvider;
+      response.end();
+    });
+    owned.push({
+      close: async () => {
+        releaseProvider();
+        await provider.close();
+      },
+    });
+    const { url } = await setupApp({ GEMINI_TRACK1_KEY: 'synthetic-gemini-key' });
+    await configureGeminiMain(url, `${provider.origin}/v1beta`);
+
+    const bot = await api<{ id: string }>(url, '/api/content', fixtureBotInput('Empty Cancel Bot'));
+    const chat = await api<Chat>(url, '/api/chats', { title: 'Empty Cancel', botId: bot.id });
+    const run = await api<Run>(url, `/api/chats/${chat.id}/runs`, {
+      request: '바로 취소할 요청',
+      expectedRevision: chat.headRevision,
+      expectedSettingsRevision: chat.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+
+    await connectedPromise;
+    const cancelled = await api<Run>(url, `/api/runs/${run.id}/cancel`, {});
+    releaseProvider();
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.partialText ?? '').toBe('');
+
+    const reader = await api<ReaderDetail>(url, `/api/chats/${chat.id}/reader`);
+    const readerRun = reader.runs.find((item) => item.id === run.id);
+    expect(readerRun?.canAcceptPartial).toBe(false);
+
+    const unavailable = await api<{ code?: string }>(
+      url,
+      `/api/runs/${run.id}/accept-partial`,
+      {},
+      'POST',
+      409
+    );
+    expect(unavailable.code).toBe('RUN_ACCEPT_PARTIAL_UNAVAILABLE');
   });
 });

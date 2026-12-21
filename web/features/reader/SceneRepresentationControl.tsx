@@ -30,7 +30,7 @@ export function SceneRepresentationControl({
       label={'원문과 번역 보기'}
       size="compact"
       testId="scene-representation-control"
-      value={control.activeMode}
+      value={control.activeMode ?? ''}
       options={[
         {
           value: 'translation',

@@ -780,12 +780,13 @@ export function useReaderLoader({
         holdNavigationPosition(node, { kind: 'source', element: sourceTarget });
       } else {
         const article = saved?.source ? document.getElementById(`source-${saved.source}`) : null;
-        if (saved?.anchor && article && node.contains(article)) {
+        if (saved && article && node.contains(article)) {
           holdNavigationPosition(node, {
             kind: 'source',
             element: article,
-            anchor: saved.anchor,
-            offset: saved.offset,
+            ...(saved.anchor
+              ? { anchor: saved.anchor, offset: saved.offset, fallbackToSource: true }
+              : {}),
             outerTop: saved.top,
           });
         } else node.scrollTop = saved?.top || 0;
