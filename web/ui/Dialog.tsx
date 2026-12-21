@@ -1,12 +1,27 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from './IconButton.js';
 import { CloseIcon } from './ui-icons.js';
+import { type FocusTarget, useFocusReturn } from './useFocusReturn.js';
+
+const DIALOG_FOCUSABLE_SELECTOR = 'button, input, select, textarea, a[href], summary, [tabindex]';
+
+function dialogFocusableControls(dialog: HTMLDialogElement) {
+  return [...dialog.querySelectorAll<HTMLElement>(DIALOG_FOCUSABLE_SELECTOR)].filter(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.matches(':disabled') &&
+      (typeof element.checkVisibility === 'function'
+        ? element.checkVisibility({ checkVisibilityCSS: true })
+        : true)
+  );
+}
 
 export function Dialog({
   open,
   title,
   onClose,
   onAfterClose,
+  returnFocusTo,
   children,
   wide = false,
   page = false,
@@ -23,6 +38,7 @@ export function Dialog({
   title: string;
   onClose: () => void;
   onAfterClose?: () => void;
+  returnFocusTo?: FocusTarget;
   children: ReactNode;
   wide?: boolean;
   page?: boolean;
@@ -43,6 +59,7 @@ export function Dialog({
   const id = useId();
   const isOpen = useRef(open);
   isOpen.current = open;
+  const focusReturn = useFocusReturn(returnFocusTo);
   useLayoutEffect(() => {
     const node = ref.current!;
     return () => {
@@ -52,9 +69,17 @@ export function Dialog({
   }, []);
   useEffect(() => {
     const node = ref.current!;
-    if (open && !node.open) node.showModal();
-    if (!open && node.open) node.close();
-  }, [open]);
+    if (!open) return;
+    focusReturn.capture({ container: node });
+    if (!node.open) node.showModal();
+    if (!node.contains(document.activeElement)) {
+      dialogFocusableControls(node)[0]?.focus({ preventScroll: true });
+    }
+    return () => {
+      if (node.open) node.close();
+      focusReturn.restore({ container: node });
+    };
+  }, [open, focusReturn]);
   return (
     <dialog
       ref={ref}
@@ -66,16 +91,7 @@ export function Dialog({
       onKeyDown={(event) => {
         if (event.key !== 'Tab') return;
         event.stopPropagation();
-        const candidates = [
-          ...event.currentTarget.querySelectorAll<HTMLElement>(
-            'button, input, select, textarea, a[href], summary, [tabindex]'
-          ),
-        ].filter(
-          (element) =>
-            element.tabIndex >= 0 &&
-            !element.matches(':disabled') &&
-            element.checkVisibility({ checkVisibilityCSS: true })
-        );
+        const candidates = dialogFocusableControls(event.currentTarget);
         const first = candidates[0];
         const last = candidates.at(-1);
         if (!first || !last) {

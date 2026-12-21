@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef } from 'react';
 import { CloseIcon } from '../../../ui/ui-icons.js';
+import { useFocusReturn } from '../../../ui/useFocusReturn.js';
 import { isSafeVisualImageUrl } from './visual-state.js';
 
 export const VisualLightbox = memo(function VisualLightbox({
@@ -18,18 +19,22 @@ export const VisualLightbox = memo(function VisualLightbox({
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const focusReturn = useFocusReturn();
+  const active = open && isSafeVisualImageUrl(src);
 
   useEffect(() => {
+    if (!active) return;
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
+    focusReturn.capture({ container: dialog });
+    if (!dialog.open) dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      focusReturn.restore({ container: dialog });
+    };
+  }, [active, focusReturn]);
 
-  if (!open || !isSafeVisualImageUrl(src)) return null;
+  if (!active) return null;
 
   return (
     <dialog

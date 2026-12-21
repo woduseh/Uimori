@@ -12,6 +12,7 @@ import { liveStream } from '../../lib/live-stream.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { useFocusReturn } from '../../ui/useFocusReturn.js';
 import { useAction } from '../../lib/useAction.js';
 import './session-gate.css';
 
@@ -23,6 +24,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const [token, setToken] = useState('');
   const [expiredNotice, setExpiredNotice] = useState(false);
   const everAuthenticated = useRef(false);
+  const lastBackdropFocus = useRef<HTMLElement | null>(null);
+  const reauthOverlayRef = useRef<HTMLDivElement>(null);
+  const reauthInputRef = useRef<HTMLInputElement>(null);
+  const focusReturn = useFocusReturn();
   const signIn = useAction({
     formatError: (caught) =>
       caught instanceof ApiError && caught.status === 401
@@ -68,6 +73,16 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }, [reauthRequired]);
 
   useEffect(() => {
+    if (!reauthRequired) return;
+    const overlay = reauthOverlayRef.current;
+    focusReturn.capture({ opener: lastBackdropFocus.current, container: overlay });
+    reauthInputRef.current?.focus({ preventScroll: true });
+    return () => {
+      focusReturn.restore({ container: overlay });
+    };
+  }, [reauthRequired, focusReturn]);
+
+  useEffect(() => {
     const refresh = (expired = false) => {
       if (isRunning()) return;
       resetSignIn();
@@ -109,11 +124,20 @@ export function SessionGate({ children }: { children: ReactNode }) {
   if (authenticated || everAuthenticated.current) {
     return (
       <SessionRequiredContext.Provider value={session?.required ?? false}>
-        <div className="session-gate-backdrop" inert={reauthRequired}>
+        <div
+          className="session-gate-backdrop"
+          inert={reauthRequired}
+          onFocusCapture={(event) => {
+            if (!reauthRequired && event.target instanceof HTMLElement) {
+              lastBackdropFocus.current = event.target;
+            }
+          }}
+        >
           {children}
         </div>
         {reauthRequired && (
           <div
+            ref={reauthOverlayRef}
             className="session-reauth-overlay"
             role="dialog"
             aria-modal="true"
@@ -129,6 +153,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
                 <label className="full">
                   {'접속 토큰'}
                   <input
+                    ref={reauthInputRef}
                     aria-label={'접속 토큰'}
                     type="password"
                     autoComplete="off"

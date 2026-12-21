@@ -452,15 +452,7 @@ export function WorkspaceShell() {
               s.submitting.includes(s.viewKey) ||
               s.hasPendingRequest
             }
-            onClose={() => {
-              actions.closeSidePanel('options');
-              requestAnimationFrame(() => {
-                const target = actions.optionsButton.current;
-                if (target?.checkVisibility()) target.focus();
-                else
-                  document.querySelector<HTMLButtonElement>('button[data-composer-more]')?.focus();
-              });
-            }}
+            onClose={() => actions.closeSidePanel('options')}
             onDirtyChange={setOptionsDirty}
             onBusyChange={setOptionsBusy}
           />

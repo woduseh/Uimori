@@ -398,6 +398,7 @@ if (process.env.UIMORI_SELF_HOST_BROWSER === '1')
         await reconnect.getByRole('button', { name: '작업실 다시 연결', exact: true }).click();
         expect((await accepted).status()).toBe(200);
         await expect(reconnect).toHaveCount(0);
+        await expect(phone.getByLabel('다음 장면 요청', { exact: true })).toBeFocused();
         expect(await phone.evaluate(() => performance.timeOrigin)).toBe(documentStart);
         await expect(phone.getByLabel('다음 장면 요청', { exact: true })).toHaveValue(
           'SYNTHETIC_EXPIRED_SESSION_MUST_NOT_GENERATE'

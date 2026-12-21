@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { IconButton } from '../../ui/IconButton.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
@@ -24,7 +24,6 @@ export function ChatPromptOptions(props: Props) {
   const [contexts, setContexts] = useState<string[]>([]);
   const [dirtyScopes, setDirtyScopes] = useState<Record<string, boolean>>({});
   const [busyScopes, setBusyScopes] = useState<Record<string, boolean>>({});
-  const closeButton = useRef<HTMLButtonElement>(null);
   const reportDirty = useCallback((key: string, value: boolean) => {
     setDirtyScopes((current) => (current[key] === value ? current : { ...current, [key]: value }));
   }, []);
@@ -51,9 +50,6 @@ export function ChatPromptOptions(props: Props) {
     () => props.onBusyChange(!!props.chatId && !!busyScopes[props.chatId]),
     [busyScopes, props.chatId, props.onBusyChange]
   );
-  useEffect(() => {
-    if (props.open) closeButton.current?.focus();
-  }, [props.open]);
   return (
     <SidePanelHost
       id="chat-prompt-options"
@@ -68,12 +64,7 @@ export function ChatPromptOptions(props: Props) {
       ) : (
         <header className="chat-options-header">
           <h2>{'창작 옵션'}</h2>
-          <IconButton
-            ref={closeButton}
-            label={'창작 옵션 닫기'}
-            icon={CloseIcon}
-            onClick={props.onClose}
-          />
+          <IconButton label={'창작 옵션 닫기'} icon={CloseIcon} onClick={props.onClose} />
         </header>
       )}
       {contexts.map((chatId) => (

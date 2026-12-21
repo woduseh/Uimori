@@ -1,4 +1,5 @@
 import { useEffect, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { type FocusTarget, useFocusReturn } from './useFocusReturn.js';
 
 const FOCUSABLE_SELECTOR =
   'button,a[href],input,textarea,select,summary,[tabindex]:not([tabindex="-1"])';
@@ -73,6 +74,7 @@ export type SidePanelHostProps = {
   escapeCloses?: boolean;
   globalEscape?: boolean;
   ignoreEscapeInDetails?: boolean;
+  returnFocusTo?: FocusTarget;
   onClose: () => void;
   children: ReactNode;
 };
@@ -90,30 +92,31 @@ export function SidePanelHost({
   escapeCloses = true,
   globalEscape = false,
   ignoreEscapeInDetails = false,
+  returnFocusTo,
   onClose,
   children,
 }: SidePanelHostProps) {
+  const focusReturn = useFocusReturn(returnFocusTo);
+
   useEffect(() => {
-    if (!open || !modal) return;
+    if (!open) return;
     const panel = document.getElementById(id);
     if (!panel) return;
-    const active = document.activeElement;
-    const opener =
-      active instanceof HTMLElement && !panel.contains(active)
-        ? (active.closest('.action-menu')?.querySelector('summary') ?? active)
-        : null;
-    if (!panel.contains(active)) panelControls(panel)[0]?.focus({ preventScroll: true });
-    const background = [...document.querySelectorAll<HTMLElement>(BACKGROUND_SELECTOR)];
-    acquireBackgroundInert(background);
+    focusReturn.capture({ container: panel, preserve: true });
+    if (!panel.contains(document.activeElement)) {
+      panelControls(panel)[0]?.focus({ preventScroll: true });
+    }
+    const background = modal
+      ? [...document.querySelectorAll<HTMLElement>(BACKGROUND_SELECTOR)]
+      : [];
+    if (background.length) acquireBackgroundInert(background);
     return () => {
-      releaseBackgroundInert(background);
-      if (
-        (panel.hidden || !panel.isConnected) &&
-        (document.activeElement === document.body || panel.contains(document.activeElement))
-      )
-        opener?.focus({ preventScroll: true });
+      if (background.length) releaseBackgroundInert(background);
+      if (panel.hidden || !panel.isConnected) {
+        focusReturn.restore({ container: panel });
+      }
     };
-  }, [open, modal, id]);
+  }, [open, modal, id, focusReturn]);
 
   useEffect(() => {
     if (!open || !escapeCloses || !globalEscape) return;

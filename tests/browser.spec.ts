@@ -2362,3 +2362,128 @@ test('sidebar search covers the workspace while in-chat search stays local', asy
   await page.keyboard.press('ControlOrMeta+Shift+f');
   await expect(scope).toHaveValue('chat');
 });
+
+test('dialogs, docked and modal side panels, and author notes preserve keyboard focus order', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await newChat(page, '포커스 테스트');
+
+  // 1. Dialog focus entry and return (header model picker dialog)
+  const modelButton = page.locator('.workspace-header .model-chip');
+  await modelButton.focus();
+  await expect(modelButton).toBeFocused();
+  await page.keyboard.press('Enter');
+  const openDialog = page.locator('dialog[open]');
+  await expect(openDialog).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const dialog = document.querySelector('dialog[open]');
+        return Boolean(dialog && dialog.contains(document.activeElement));
+      })
+    )
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(openDialog).toHaveCount(0);
+  await expect(modelButton).toBeFocused();
+
+  // 2. Docked side panel (modal=false): entry focus, tab switching, non-inert, and return on Escape
+  const directingButton = page
+    .locator('.workspace-header')
+    .getByRole('button', { name: '디렉팅', exact: true });
+  await directingButton.focus();
+  await expect(directingButton).toBeFocused();
+  await page.keyboard.press('Enter');
+  const directingPanel = page.locator('#directing-panel');
+  await expect(directingPanel).toBeVisible();
+  await expect(directingPanel.locator('[data-side-panel-tab="directing"]')).toBeFocused();
+  await expect(page.locator('.story-workspace')).not.toHaveAttribute('inert');
+
+  // Switching side-panel tab keeps focus in the active tab
+  await page.keyboard.press('ArrowLeft');
+  const helperPanel = page.locator('#helper-panel');
+  await expect(helperPanel).toBeVisible();
+  await expect(helperPanel.locator('[data-side-panel-tab="helper"]')).toBeFocused();
+
+  // Switch back to directing tab
+  await page.keyboard.press('ArrowRight');
+  await expect(directingPanel).toBeVisible();
+  await expect(directingPanel.locator('[data-side-panel-tab="directing"]')).toBeFocused();
+
+  // 3. AuthorNotesEditor inline focus entry, return, and fallback
+  await directingPanel.getByRole('tab', { name: '작가 노트' }).click();
+  const contextNotes = directingPanel.getByTestId('context-notes');
+  const notesSummary = contextNotes.locator('summary');
+  await notesSummary.click();
+  const addNoteButton = contextNotes.getByRole('button', { name: '메모 추가' });
+  await expect(addNoteButton).toBeVisible();
+
+  // Open add draft -> focuses textarea -> cancel -> returns to add button
+  await addNoteButton.focus();
+  await page.keyboard.press('Enter');
+  const noteTextarea = contextNotes.getByLabel('메모와 정정 내용');
+  await expect(noteTextarea).toBeFocused();
+  await contextNotes.getByRole('button', { name: '편집 취소' }).click();
+  await expect(addNoteButton).toBeFocused();
+
+  // Add and save a note -> returns focus to add button
+  await addNoteButton.click();
+  await expect(noteTextarea).toBeFocused();
+  await noteTextarea.fill('포커스 복원 검증 메모');
+  await contextNotes.getByRole('button', { name: '새 메모 저장' }).click();
+  await expect(contextNotes.getByText('포커스 복원 검증 메모')).toBeVisible();
+  await expect(addNoteButton).toBeFocused();
+
+  // Edit note -> focuses textarea -> cancel -> returns to edit button
+  const editNoteButton = contextNotes.getByRole('button', { name: /메모 수정:/ });
+  await editNoteButton.focus();
+  await page.keyboard.press('Enter');
+  await expect(noteTextarea).toBeFocused();
+  await contextNotes.getByRole('button', { name: '편집 취소' }).click();
+  await expect(editNoteButton).toBeFocused();
+
+  // Retire note -> focuses confirm -> cancel -> returns to retire button
+  const retireNoteButton = contextNotes.getByRole('button', { name: /메모 사용 중단:/ });
+  await retireNoteButton.focus();
+  await page.keyboard.press('Enter');
+  const confirmRetireButton = contextNotes.getByRole('button', { name: '사용 중지', exact: true });
+  await expect(confirmRetireButton).toBeFocused();
+  await contextNotes.getByRole('button', { name: '돌아가기' }).click();
+  await expect(retireNoteButton).toBeFocused();
+
+  // Confirm retire -> note removed -> focus falls back to add button instead of document.body
+  await retireNoteButton.click();
+  await expect(confirmRetireButton).toBeFocused();
+  await confirmRetireButton.click();
+  await expect(contextNotes.getByText('포커스 복원 검증 메모')).toHaveCount(0);
+  await expect(addNoteButton).toBeFocused();
+
+  // Close docked directing panel while focused inside -> restores focus to original directing button
+  await page.keyboard.press('Escape');
+  await expect(directingPanel).toBeHidden();
+  await expect(directingButton).toBeFocused();
+
+  // 4. Modal side panel (modal=true at narrow width): inert lock, entry focus, and .action-menu summary restoration
+  await page.setViewportSize({ width: 760, height: 768 });
+  const chatMenuSummary = page.locator('.chat-menu summary');
+  await chatMenuSummary.click();
+  const menuDirectingButton = page.locator('.chat-menu').getByRole('button', { name: /디렉팅/ });
+  await menuDirectingButton.focus();
+  await page.keyboard.press('Enter');
+  await expect(directingPanel).toBeVisible();
+  await expect(directingPanel).toHaveAttribute('aria-modal', 'true');
+  await expect(page.locator('.story-workspace')).toHaveAttribute('inert', '');
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const panel = document.getElementById('directing-panel');
+        return Boolean(panel && panel.contains(document.activeElement));
+      })
+    )
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(directingPanel).toBeHidden();
+  await expect(page.locator('.story-workspace')).not.toHaveAttribute('inert');
+  await expect(chatMenuSummary).toBeFocused();
+});

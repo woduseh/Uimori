@@ -95,7 +95,6 @@ export function DirectingPanel({
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
   onOpenDirectingPanel?: (panel: DirectingSection, pinSlot?: string) => void;
 }) {
-  const closeButton = useRef<HTMLButtonElement>(null);
   const hasWorkControls = Boolean(workSession?.fields.length);
   const [section, setSection] = useState<DirectingSection>(() =>
     requestedSection?.section && (requestedSection.section !== 'work' || hasWorkControls)
@@ -143,10 +142,6 @@ export function DirectingPanel({
       setNoteConflict(true);
     }
   }, [chatId, authorNote]);
-
-  useEffect(() => {
-    if (open && !tabs) closeButton.current?.focus();
-  }, [open, tabs]);
 
   const noteDirty = noteDraft !== authorNote;
 
@@ -271,12 +266,7 @@ export function DirectingPanel({
       ) : (
         <header className="directing-panel-header">
           <h2>{'디렉팅 보드'}</h2>
-          <IconButton
-            ref={closeButton}
-            label={'디렉팅 보드 닫기'}
-            icon={CloseIcon}
-            onClick={onClose}
-          />
+          <IconButton label={'디렉팅 보드 닫기'} icon={CloseIcon} onClick={onClose} />
         </header>
       )}
       <div className="directing-panel-body">

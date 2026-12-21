@@ -13,6 +13,8 @@ import { ApiError } from '../../lib/api.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
 import { SaveButton } from '../../ui/SaveButton.js';
+import { useFocusFallback } from '../../ui/useFocusFallback.js';
+import { isFocusableTarget, shouldRestoreFocus } from '../../ui/useFocusReturn.js';
 import { useAction } from '../../lib/useAction.js';
 import './context.css';
 
@@ -63,6 +65,12 @@ export function AuthorNotesEditor({
   const [retiring, setRetiring] = useState<NoteDraft | null>(null);
   const [conflictOpen, setConflictOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const draftTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const retireConfirmRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
   const reviewed = useRef<{
     revision: number;
     headRevision: string | null;
@@ -76,6 +84,17 @@ export function AuthorNotesEditor({
   const { busy, error } = saveAction;
   const commandKey = useRef({ fingerprint: '', key: crypto.randomUUID() });
   const editing = draft ?? retiring;
+  const editingMode: 'idle' | 'draft' | 'retiring' = draft
+    ? 'draft'
+    : retiring
+      ? 'retiring'
+      : 'idle';
+  const prevEditingModeRef = useRef<'idle' | 'draft' | 'retiring'>('idle');
+  const notesKey = notes.map((note) => note.id).join(',');
+  const rememberFocus = useFocusFallback(
+    () => [triggerRef.current, addButtonRef.current, summaryRef.current],
+    `${busy}:${disabled}:${editingMode}:${notesKey}`
+  );
   const originalExists =
     !editing?.originalId || notes.some((note) => note.id === editing.originalId);
   const conflict = Boolean(
@@ -86,6 +105,27 @@ export function AuthorNotesEditor({
     onDirtyChange(draft !== null || retiring !== null || busy);
   }, [draft, retiring, busy, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+  useEffect(() => {
+    const prevMode = prevEditingModeRef.current;
+    prevEditingModeRef.current = editingMode;
+    if (editingMode === 'draft' && prevMode !== 'draft') {
+      draftTextareaRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (editingMode === 'retiring' && prevMode !== 'retiring') {
+      retireConfirmRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (editingMode === 'idle' && prevMode !== 'idle') {
+      const trigger = triggerRef.current;
+      triggerRef.current = null;
+      if (shouldRestoreFocus(detailsRef.current)) {
+        [trigger, addButtonRef.current, summaryRef.current]
+          .find((node) => isFocusableTarget(node))
+          ?.focus({ preventScroll: true });
+      }
+    }
+  }, [editingMode]);
   const fromNote = (note?: AuthorNote): NoteDraft => ({
     originalId: note?.id ?? null,
     revision,
@@ -96,7 +136,9 @@ export function AuthorNotesEditor({
     kind: note?.kind ?? 'author-note',
     ...(note?.origin ? { origin: note.origin } : {}),
   });
-  function begin(note?: AuthorNote) {
+  function begin(note?: AuthorNote, trigger?: HTMLElement | null) {
+    triggerRef.current =
+      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setDraft(fromNote(note));
     setRetiring(null);
     saveAction.reset();
@@ -162,8 +204,13 @@ export function AuthorNotesEditor({
     return draft ? save(draft) : true;
   });
   return (
-    <details className="settings-disclosure-panel context-notes" data-testid="context-notes">
-      <summary>
+    <details
+      ref={detailsRef}
+      className="settings-disclosure-panel context-notes"
+      data-testid="context-notes"
+      onFocus={rememberFocus}
+    >
+      <summary ref={summaryRef}>
         <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
         <span>
           {`사용자 메모와 정정${notes.some((note) => note.kind === 'imported-memory') ? ', 가져온 기억' : ''}`}
@@ -195,7 +242,7 @@ export function AuthorNotesEditor({
                     className="secondary"
                     aria-label={`메모 수정: ${note.text.slice(0, 60)}`}
                     disabled={busy || disabled || editing !== null}
-                    onClick={() => begin(note)}
+                    onClick={(event) => begin(note, event.currentTarget)}
                   >
                     <EditIcon size={18} aria-hidden="true" />
                     {'수정'}
@@ -205,7 +252,8 @@ export function AuthorNotesEditor({
                     className="secondary"
                     aria-label={`메모 사용 중단: ${note.text.slice(0, 60)}`}
                     disabled={busy || disabled || editing !== null}
-                    onClick={() => {
+                    onClick={(event) => {
+                      triggerRef.current = event.currentTarget;
                       setRetiring(fromNote(note));
                       saveAction.reset();
                       setMessage(null);
@@ -220,7 +268,13 @@ export function AuthorNotesEditor({
           </ul>
         )}
         {!editing && (
-          <button type="button" className="secondary" disabled={disabled} onClick={() => begin()}>
+          <button
+            ref={addButtonRef}
+            type="button"
+            className="secondary"
+            disabled={disabled}
+            onClick={(event) => begin(undefined, event.currentTarget)}
+          >
             <AddIcon size={18} aria-hidden="true" />
             {'메모 추가'}
           </button>
@@ -249,6 +303,7 @@ export function AuthorNotesEditor({
             <label className="full">
               {'메모와 정정 내용'}
               <textarea
+                ref={draftTextareaRef}
                 required
                 maxLength={32000}
                 value={draft.text}
@@ -343,6 +398,7 @@ export function AuthorNotesEditor({
             <blockquote>{retiring.text}</blockquote>
             <div className="form-actions">
               <button
+                ref={retireConfirmRef}
                 type="button"
                 className="secondary"
                 disabled={busy || disabled}
