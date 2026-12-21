@@ -595,7 +595,9 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                 {!(narrow && effectiveViewMode === 'tree' && effectiveFolderId === '') && (
                   <nav className="native-assets-breadcrumb" aria-label={'현재 폴더 경로'}>
                     {effectiveViewMode !== 'tree' || effectiveFolderId === '' ? (
-                      <span className="native-assets-crumb-current">{'전체 에셋'}</span>
+                      <span className="native-assets-crumb-current" aria-current="location">
+                        {'전체 에셋'}
+                      </span>
                     ) : effectiveFolderId === OTHER_FOLDER_ID ? (
                       <>
                         <button
@@ -608,7 +610,9 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                         <span className="native-assets-crumb-sep" aria-hidden="true">
                           {'/'}
                         </span>
-                        <span className="native-assets-crumb-current">{'기타 단독 에셋'}</span>
+                        <span className="native-assets-crumb-current" aria-current="location">
+                          {'기타 단독 에셋'}
+                        </span>
                       </>
                     ) : (
                       <>
@@ -628,7 +632,12 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                                 {'/'}
                               </span>
                               {isLast ? (
-                                <span className="native-assets-crumb-current">{part}</span>
+                                <span
+                                  className="native-assets-crumb-current"
+                                  aria-current="location"
+                                >
+                                  {part}
+                                </span>
                               ) : (
                                 <button
                                   type="button"
@@ -675,10 +684,11 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
               </div>
             )}
             <div ref={stageScrollRef} className="native-assets-stage-content">
-              <div className="native-assets-grid" aria-label={'Risu 이미지 목록'}>
+              <div className="native-assets-grid" role="list" aria-label={'Risu 이미지 목록'}>
                 {found.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((image) => (
                   <div
                     key={image.id}
+                    role="listitem"
                     className={`native-assets-tile${image.id === selected ? ' is-selected' : ''}`}
                   >
                     <button

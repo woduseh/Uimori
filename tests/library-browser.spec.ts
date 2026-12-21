@@ -8,6 +8,7 @@ import { createEmptyNativeWork } from '../core/native-work.js';
 import { type LibraryOrganization, type LibraryFolder } from '../core/library-organization.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
+import { nativeContent } from './fixtures/native-content.js';
 import {
   createLibraryContent,
   editorChanges,
@@ -1295,4 +1296,193 @@ test('LIBROLES native work menus and the all-items picker offer only usable role
   await expect(picker.getByText(title, { exact: true })).toHaveCount(0);
   await picker.getByText(legacy.title, { exact: true }).click();
   await expect(persona).toContainText(legacy.title);
+});
+
+test('LIBASSETS01 asset directory tree ARIA semantics, roving keyboard navigation, and breadcrumb target sizes', async ({
+  page,
+  request,
+}) => {
+  const title = `LIBASSETS01 ${Date.now()}`;
+  const onePixelPngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const uploaded = await request.post('/api/package-image-blobs', {
+    data: { base64: onePixelPngBase64 },
+  });
+  expect(uploaded.ok(), await uploaded.text()).toBe(true);
+  const blob = (await uploaded.json()) as { hash: string; mime: 'image/webp' };
+
+  const names: string[] = [];
+  for (const character of ['alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'grace', 'heidi']) {
+    for (const outfit of ['casual', 'formal', 'winter']) {
+      for (const mood of ['happy', 'sad', 'angry', 'calm']) {
+        names.push(`${character}_${outfit}_${mood}.webp`);
+      }
+    }
+  }
+  names.push('standalone_banner.webp');
+
+  const images = names.map((name, index) => ({
+    id: `img-${index}`,
+    title: name,
+    description: '',
+    blobHash: blob.hash,
+    mime: blob.mime,
+    allowedUse: 'both' as const,
+  }));
+
+  const pkg = nativeContent(
+    {
+      name: title,
+      description: 'Synthetic asset directory tree bot',
+      assets: names.map((name, index) => ({
+        type: 'x-risu-asset',
+        name,
+        uri: `embeded://assets/${index}.webp`,
+        ext: 'webp',
+      })),
+    },
+    { images }
+  );
+  pkg.nativeRisu.assets = names.map((name, index) => ({
+    name,
+    uri: `embeded://assets/${index}.webp`,
+    imageId: `img-${index}`,
+  }));
+
+  const created = await request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title,
+      description: 'Synthetic asset directory tree bot',
+      text: 'Synthetic body',
+      loading: 'pinned',
+      relatedIds: [],
+      package: pkg,
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const panel = page.getByTestId('library-panel');
+  await panel.getByLabel('서재 검색', { exact: true }).fill(title);
+  await panel.getByRole('button', { name: `${title} 편집`, exact: true }).click();
+  const studio = panel.locator('.editor-studio');
+  await selectEditorSection(studio, '에셋');
+
+  const tree = studio.getByRole('tree', { name: '에셋 폴더 트리', exact: true });
+  await expect(tree).toBeVisible();
+
+  // 1. No focusable <button> inside role="tree", and roving tabIndex has exactly one tabIndex=0
+  await expect(tree.locator('button')).toHaveCount(0);
+  await expect(tree.locator('[role="treeitem"][tabindex="0"]')).toHaveCount(1);
+
+  const allItem = tree.locator('[role="treeitem"][data-folder-id=""]');
+  const aliceItem = tree.locator('[role="treeitem"][data-folder-id="alice"]');
+  const bobItem = tree.locator('[role="treeitem"][data-folder-id="bob"]');
+  const otherItem = tree.locator('[role="treeitem"][data-folder-id="__other__"]');
+
+  await expect(allItem).toHaveAttribute('tabindex', '0');
+  await expect(allItem).toHaveAttribute('aria-level', '1');
+  await expect(allItem).toHaveAttribute('aria-posinset', '1');
+  await expect(allItem).toHaveAttribute('aria-setsize', '10');
+  await expect(otherItem).toHaveAttribute('aria-level', '1');
+  await expect(otherItem).toHaveAttribute('aria-posinset', '10');
+  await expect(otherItem).toHaveAttribute('aria-setsize', '10');
+
+  // 2. Full keyboard navigation: ArrowDown, End, Space, Home, Enter, ArrowRight (expand + child), ArrowLeft (parent + collapse)
+  await allItem.focus();
+  await expect(allItem).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(aliceItem).toBeFocused();
+  await expect(aliceItem).toHaveAttribute('tabindex', '0');
+  await expect(allItem).toHaveAttribute('tabindex', '-1');
+
+  await page.keyboard.press('End');
+  await expect(otherItem).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(otherItem).toHaveAttribute('aria-selected', 'true');
+  const breadcrumb = studio.getByRole('navigation', { name: '현재 폴더 경로', exact: true });
+  await expect(breadcrumb.locator('[aria-current="location"]')).toHaveText('기타 단독 에셋');
+
+  await page.keyboard.press('Home');
+  await expect(allItem).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(allItem).toHaveAttribute('aria-selected', 'true');
+  await expect(breadcrumb.locator('[aria-current="location"]')).toHaveText('전체 에셋');
+
+  await page.keyboard.press('ArrowDown');
+  await expect(aliceItem).toBeFocused();
+  await expect(aliceItem).toHaveAttribute('aria-expanded', 'false');
+
+  // ArrowRight expands collapsed parent
+  await page.keyboard.press('ArrowRight');
+  await expect(aliceItem).toHaveAttribute('aria-expanded', 'true');
+  await expect(aliceItem).toBeFocused();
+
+  // Verify role="group" is owned inside its parent role="treeitem"
+  const aliceGroup = aliceItem.locator(':scope > [role="group"]');
+  await expect(aliceGroup).toBeVisible();
+  const aliceFirstChild = aliceGroup.locator(':scope > [role="treeitem"]').first();
+  await expect(aliceFirstChild).toHaveAttribute('aria-level', '2');
+  await expect(aliceFirstChild).toHaveAttribute('aria-setsize', '3');
+  await expect(aliceFirstChild).toHaveAttribute('aria-posinset', '1');
+
+  // ArrowRight again moves focus to first visible child
+  await page.keyboard.press('ArrowRight');
+  await expect(aliceFirstChild).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(aliceFirstChild).toHaveAttribute('aria-selected', 'true');
+
+  // 3. Breadcrumb target sizes (>= 24x24 CSS px) and aria-current="location"
+  await expect(breadcrumb.locator('[aria-current="location"]')).toHaveText('casual');
+  const crumbLinks = breadcrumb.locator('.native-assets-crumb-link');
+  await expect(crumbLinks).toHaveCount(2);
+  for (let i = 0; i < 2; i++) {
+    const box = await crumbLinks.nth(i).boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(24);
+    expect(box!.width).toBeGreaterThanOrEqual(24);
+  }
+
+  // Optional screenshot capture for visual verification
+  if (process.env.CAPTURE_A11Y_SCREENSHOT) {
+    await page.screenshot({ path: process.env.CAPTURE_A11Y_SCREENSHOT });
+  }
+
+  // ArrowLeft from child moves focus to parent; ArrowLeft again collapses parent
+  await page.keyboard.press('ArrowLeft');
+  await expect(aliceItem).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(aliceItem).toHaveAttribute('aria-expanded', 'false');
+  await expect(aliceItem).toBeFocused();
+
+  // 4. Pointer chevron click toggles expansion without changing selection
+  await expect(bobItem).toHaveAttribute('aria-expanded', 'false');
+  await bobItem.locator(':scope > .native-tree-row > .native-tree-toggle').click();
+  await expect(bobItem).toHaveAttribute('aria-expanded', 'true');
+  await expect(bobItem).toHaveAttribute('aria-selected', 'false');
+
+  // 5. Filtered keyboard navigation and roving tabIndex fallback when filter hides focused item
+  const filterInput = studio.getByLabel('폴더 빠른 찾기', { exact: true });
+  await filterInput.fill('carol');
+  const carolItem = tree.locator('[role="treeitem"][data-folder-id="carol"]');
+  const carolFirstChild = carolItem.locator(':scope > [role="group"] > [role="treeitem"]').first();
+  await expect(tree.locator('[role="treeitem"][tabindex="0"]')).toHaveCount(1);
+  await expect(carolItem).toHaveAttribute('tabindex', '0');
+  await expect(carolItem).toHaveAttribute('aria-expanded', 'true');
+
+  await carolItem.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(carolFirstChild).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(carolItem).toBeFocused();
+
+  // 6. Generic container roles: footer note and asset grid list/listitem
+  const footerNote = studio.getByRole('note', { name: '프롬프트 목록 압축 요약', exact: true });
+  await expect(footerNote).toBeVisible();
+  const assetList = studio.getByRole('list', { name: 'Risu 이미지 목록', exact: true });
+  await expect(assetList).toBeVisible();
+  expect(await assetList.locator(':scope > [role="listitem"]').count()).toBeGreaterThan(0);
 });
