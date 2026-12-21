@@ -839,9 +839,9 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
         >
           <section
             ref={readerContent}
-            className={`reader${s.selected && !s.detail ? ' reader-awaiting' : ''}`}
+            className={`reader${s.selected && !s.detail ? ' reader-awaiting' : s.selected && s.readerLoading ? ' reader-transitioning' : ''}`}
             aria-label={'원고'}
-            aria-busy={!!s.selected && !s.detail && s.readerLoading}
+            aria-busy={!!s.selected && s.readerLoading}
             {...workProseAttributes}
           >
             {!s.selected ? (
