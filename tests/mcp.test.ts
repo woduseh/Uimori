@@ -150,7 +150,7 @@ test('only the dedicated bearer token opens the MCP endpoint, and it opens nothi
         payload: { token: accessToken },
       })
     ).statusCode
-  ).toBe(429);
+  ).toBe(200);
 });
 
 test('a successful MCP call does not reset the browser login failure count', async () => {

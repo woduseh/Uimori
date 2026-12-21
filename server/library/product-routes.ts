@@ -24,7 +24,8 @@ import {
   providerOperations,
 } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { isIP } from 'node:net';
 import type { Store } from '../store.js';
 import { AccessSessions, AccessSessionRateLimitError } from '../access-session.js';
 import { chatForkRoutes } from '../chat/chat-fork.js';
@@ -49,6 +50,21 @@ import {
 import type { CodexRuntimeService } from '../providers/codex-runtime.js';
 import { libraryDeletionRoutes } from './library-deletion.js';
 
+function normalizeIp(address: string): string {
+  return address.startsWith('::ffff:') ? address.slice(7) : address;
+}
+
+function requestClientKey(request: FastifyRequest, trustProxy = false): string {
+  if (trustProxy) {
+    const forwarded = request.headers['x-forwarded-for'];
+    const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+    const candidate = raw?.split(',')[0]?.trim();
+    if (candidate && isIP(candidate) !== 0) return normalizeIp(candidate);
+  }
+  const address = request.socket.remoteAddress ?? request.ip;
+  return address ? normalizeIp(address) : 'unknown';
+}
+
 export function productRoutes(
   app: FastifyInstance,
   store: Store,
@@ -59,6 +75,7 @@ export function productRoutes(
     mcpToken?: string;
     internalMcpToken?: string;
     publicOrigin?: string;
+    trustProxy?: boolean;
 
     publish: (chatId: string) => void;
     onAuthChanged?: () => void;
@@ -103,7 +120,10 @@ export function productRoutes(
     }
     if (request.routeOptions.url === MCP_ROUTE) {
       try {
-        sessions.authorizeMcp(request.headers.authorization);
+        sessions.authorizeMcp(
+          request.headers.authorization,
+          requestClientKey(request, options.trustProxy)
+        );
       } catch (error) {
         if (error instanceof AccessSessionRateLimitError)
           reply.header('Retry-After', String(error.retryAfterSeconds));
@@ -139,10 +159,11 @@ export function productRoutes(
     personalWorkspaceOperations.loginSession,
     ({ token }, request, reply) => {
       try {
-        sessions.checkLoginAllowed();
+        const clientKey = requestClientKey(request, options.trustProxy);
+        sessions.checkLoginAllowed(clientKey);
         const trimmed = token.trim();
         if (!trimmed) throw new AppError(400, 'INVALID_REQUEST');
-        const session = sessions.login(trimmed, request.headers.cookie);
+        const session = sessions.login(trimmed, request.headers.cookie, clientKey);
         reply.header('Set-Cookie', session.cookie);
         return {
           required: sessions.required,

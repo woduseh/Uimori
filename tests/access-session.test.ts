@@ -4,10 +4,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  AccessSessionRateLimitError,
   AccessSessions,
   DEFAULT_MAX_ACCESS_SESSIONS,
   SESSION_TOUCH_INTERVAL_MS,
 } from '../server/access-session.js';
+import { createApp } from '../server/app.js';
 import { createCanonicalSchema, initCredentialsSchema } from '../server/db/schema-ddl.js';
 import { runOracleSmoke } from '../scripts/oracle-smoke.mjs';
 import { controlMaintenance } from '../scripts/oracle-host-control.mjs';
@@ -93,6 +95,177 @@ test('wrong credentials never create a session and repeated attempts briefly bac
   expect(f.db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(0);
   f.time(f.options.now() + 60_001);
   expect(f.sessions.authenticated(f.sessions.login(f.options.accessToken).cookie)).toBe(true);
+});
+
+test('auth rate limiting is isolated per client key and endpoint surface', () => {
+  const db = new DatabaseSync(':memory:');
+  databases.push(db);
+  initCredentialsSchema(db);
+  let now = 1_700_000_000_000;
+  const accessToken = 'access-token-isolation-'.repeat(2);
+  const mcpToken = 'mcp-token-isolation-'.repeat(2);
+  const sessions = new AccessSessions(db, {
+    accessToken,
+    mcpToken,
+    publicOrigin: 'https://workspace.example',
+    now: () => now,
+  });
+
+  // 10 MCP failures from client A block only client A on MCP
+  for (let i = 0; i < 10; i++) {
+    expect(() => sessions.authorizeMcp('Bearer wrong', '198.51.100.10')).toThrow(
+      'MCP token rejected'
+    );
+  }
+  expect(() => sessions.authorizeMcp(`Bearer ${mcpToken}`, '198.51.100.10')).toThrow(
+    AccessSessionRateLimitError
+  );
+  // Client B on MCP and both clients on session remain unblocked
+  expect(() => sessions.authorizeMcp(`Bearer ${mcpToken}`, '198.51.100.11')).not.toThrow();
+  expect(() => sessions.checkLoginAllowed('198.51.100.10')).not.toThrow();
+  expect(
+    sessions.authenticated(sessions.login(accessToken, undefined, '198.51.100.10').cookie)
+  ).toBe(true);
+  expect(
+    sessions.authenticated(sessions.login(accessToken, undefined, '198.51.100.11').cookie)
+  ).toBe(true);
+
+  // 10 session failures from client C block only client C on session
+  for (let i = 0; i < 10; i++) {
+    expect(() => sessions.login('wrong', undefined, '198.51.100.20')).toThrow(
+      'Access token rejected'
+    );
+  }
+  expect(() => sessions.login(accessToken, undefined, '198.51.100.20')).toThrow(
+    AccessSessionRateLimitError
+  );
+  expect(() => sessions.authorizeMcp(`Bearer ${mcpToken}`, '198.51.100.20')).not.toThrow();
+  expect(
+    sessions.authenticated(sessions.login(accessToken, undefined, '198.51.100.21').cookie)
+  ).toBe(true);
+
+  // After backoff expires, client A MCP and client C session recover
+  now += 60_001;
+  expect(() => sessions.authorizeMcp(`Bearer ${mcpToken}`, '198.51.100.10')).not.toThrow();
+  expect(
+    sessions.authenticated(sessions.login(accessToken, undefined, '198.51.100.20').cookie)
+  ).toBe(true);
+});
+
+test('rate limit bucket map prunes expired buckets and stays bounded under rotating keys', () => {
+  const db = new DatabaseSync(':memory:');
+  databases.push(db);
+  initCredentialsSchema(db);
+  let now = 1_700_000_000_000;
+  const accessToken = 'bounded-bucket-access-'.repeat(2);
+  const mcpToken = 'bounded-bucket-mcp-'.repeat(2);
+  const sessions = new AccessSessions(db, {
+    accessToken,
+    mcpToken,
+    publicOrigin: 'https://workspace.example',
+    now: () => now,
+    maxRateLimitBuckets: 4,
+  });
+
+  for (let i = 0; i < 20; i++) {
+    expect(() => sessions.authorizeMcp('Bearer wrong', `198.51.100.${i}`)).toThrow();
+    expect(sessions.rateLimitBucketCount).toBeLessThanOrEqual(4);
+  }
+  expect(sessions.rateLimitBucketCount).toBe(4);
+
+  // Stale partial failure buckets are pruned after TTL
+  now += 10 * 60_000 + 1;
+  expect(() => sessions.login('wrong', undefined, '203.0.113.1')).toThrow();
+  expect(sessions.rateLimitBucketCount).toBe(1);
+
+  // Trigger a full block, then confirm expired block is pruned on check
+  for (let i = 0; i < 9; i++) {
+    expect(() => sessions.login('wrong', undefined, '203.0.113.1')).toThrow();
+  }
+  expect(() => sessions.checkLoginAllowed('203.0.113.1')).toThrow(AccessSessionRateLimitError);
+  now += 60_001;
+  expect(() => sessions.checkLoginAllowed('203.0.113.1')).not.toThrow();
+  expect(sessions.rateLimitBucketCount).toBe(0);
+});
+
+test('HTTP auth rate limiting isolates clients and endpoints and ignores spoofed X-Forwarded-For by default', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'uimori-rate-limit-http-'));
+  const origin = 'https://workspace.example';
+  const host = 'workspace.example';
+  const accessToken = 'a'.repeat(40);
+  const mcpToken = 'm'.repeat(40);
+  const app = await createApp({
+    dbPath: join(directory, 'uimori.sqlite'),
+    buildId: 'test-build',
+    publicOrigin: origin,
+    accessToken,
+    mcpToken,
+  });
+  try {
+    const mcpBody = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
+    // Client A sends 10 invalid MCP requests while rotating spoofed X-Forwarded-For headers
+    for (let i = 0; i < 10; i++) {
+      const failed = await app.inject({
+        method: 'POST',
+        url: '/api/mcp',
+        remoteAddress: '198.51.100.10',
+        headers: {
+          host,
+          authorization: 'Bearer invalid-marker-token',
+          'x-forwarded-for': `203.0.113.${i + 1}`,
+        },
+        payload: mcpBody,
+      });
+      expect(failed.statusCode).toBe(401);
+    }
+
+    // Client A is rate-limited on /api/mcp even with valid token and a fresh spoofed X-Forwarded-For
+    const blockedMcp = await app.inject({
+      method: 'POST',
+      url: '/api/mcp',
+      remoteAddress: '198.51.100.10',
+      headers: {
+        host,
+        authorization: `Bearer ${mcpToken}`,
+        'x-forwarded-for': '203.0.113.200',
+      },
+      payload: mcpBody,
+    });
+    expect(blockedMcp.statusCode).toBe(429);
+    expect(Number(blockedMcp.headers['retry-after'])).toBeGreaterThan(0);
+
+    // Client A can still log in via /api/session (separate surface)
+    const clientALogin = await app.inject({
+      method: 'POST',
+      url: '/api/session',
+      remoteAddress: '198.51.100.10',
+      headers: { host, origin },
+      payload: { token: accessToken },
+    });
+    expect(clientALogin.statusCode).toBe(200);
+
+    // Client B is completely unaffected on both /api/mcp and /api/session
+    const clientBMcp = await app.inject({
+      method: 'POST',
+      url: '/api/mcp',
+      remoteAddress: '198.51.100.11',
+      headers: { host, authorization: `Bearer ${mcpToken}` },
+      payload: mcpBody,
+    });
+    expect(clientBMcp.statusCode).toBe(200);
+
+    const clientBLogin = await app.inject({
+      method: 'POST',
+      url: '/api/session',
+      remoteAddress: '198.51.100.11',
+      headers: { host, origin },
+      payload: { token: accessToken },
+    });
+    expect(clientBLogin.statusCode).toBe(200);
+  } finally {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 test('local no-token mode needs no session; invalid cookies never authenticate protected mode', () => {
   expect(fixture('').sessions.authenticated()).toBe(true);
