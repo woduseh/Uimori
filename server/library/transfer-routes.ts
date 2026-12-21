@@ -13,7 +13,7 @@ import { databaseBackupStream } from '../db/database-backup.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import {
   exportManuscript,
-  exportManuscriptFile,
+  exportManuscriptFileAsync,
   manuscriptExportMetadata,
 } from '../chat/manuscript-export.js';
 import {
@@ -91,8 +91,8 @@ export function transferRoutes(
         expectedHeadRevision: z.string().nullable().optional(),
       }),
     },
-    ({ id, ...rest }, _request, reply) => {
-      const exported = exportManuscriptFile(store, id, rest);
+    async ({ id, ...rest }, _request, reply) => {
+      const exported = await exportManuscriptFileAsync(store, id, rest);
       const asciiFallback = exported.filename.replace(/[^\x20-\x7e]/gu, '_') || 'manuscript';
       return reply
         .type(exported.contentType)

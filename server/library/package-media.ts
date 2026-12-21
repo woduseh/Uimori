@@ -15,7 +15,7 @@ import {
   type PackageMediaKind,
 } from '../../core/package-media.js';
 import { AppError } from '../app-errors.js';
-import { readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
+import { readExternalBlob, readExternalBlobAsync, writeExternalBlob } from '../db/blob-store.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { HttpError, fields, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -242,6 +242,30 @@ export function readMediaBlob(db: DatabaseSync, hash: string): StoredPackageMedi
     throw new HttpError(404, 'Package media blob not found');
   }
   const bytes = readExternalBlob(db, hash, row.bytes);
+  if (!bytes) {
+    throw new HttpError(404, 'Package media blob not found');
+  }
+  return {
+    hash: String(row.hash),
+    kind: row.kind,
+    mime: row.mime as StoredPackageMedia['mime'],
+    bytes,
+  };
+}
+
+export async function readMediaBlobAsync(
+  db: DatabaseSync,
+  hash: string
+): Promise<StoredPackageMedia> {
+  const row = db
+    .prepare('SELECT hash, kind, mime, bytes FROM media_blobs WHERE hash=?')
+    .get(hash) as
+    | { hash: string; kind: PackageMediaKind; mime: string; bytes: Uint8Array | null }
+    | undefined;
+  if (!row) {
+    throw new HttpError(404, 'Package media blob not found');
+  }
+  const bytes = await readExternalBlobAsync(db, hash, row.bytes);
   if (!bytes) {
     throw new HttpError(404, 'Package media blob not found');
   }

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { PackageImage } from '../../core/package-images.js';
 import { AppError } from '../app-errors.js';
-import { readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
+import { readExternalBlob, readExternalBlobAsync, writeExternalBlob } from '../db/blob-store.js';
 import type { ImageMetadataReport } from './image-metadata.js';
 
 export type StoredImage = {
@@ -60,6 +60,18 @@ export function readImage(db: DatabaseSync, hash: string): StoredImage {
   const row = db.prepare('SELECT hash,mime,bytes FROM image_blobs WHERE hash=?').get(hash);
   if (!row) throw new AppError(404, 'IMAGE_NOT_FOUND');
   const bytes = readExternalBlob(db, String(row.hash), row.bytes as Uint8Array | null);
+  if (!bytes) throw new AppError(404, 'IMAGE_NOT_FOUND');
+  return {
+    hash: String(row.hash),
+    mime: row.mime as StoredImage['mime'],
+    bytes,
+  };
+}
+
+export async function readImageAsync(db: DatabaseSync, hash: string): Promise<StoredImage> {
+  const row = db.prepare('SELECT hash,mime,bytes FROM image_blobs WHERE hash=?').get(hash);
+  if (!row) throw new AppError(404, 'IMAGE_NOT_FOUND');
+  const bytes = await readExternalBlobAsync(db, String(row.hash), row.bytes as Uint8Array | null);
   if (!bytes) throw new AppError(404, 'IMAGE_NOT_FOUND');
   return {
     hash: String(row.hash),

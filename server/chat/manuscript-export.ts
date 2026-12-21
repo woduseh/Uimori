@@ -13,11 +13,19 @@ import {
 import type { ExportManuscript } from '#contracts/operations';
 import { AppError } from '../app-errors.js';
 import { successfulTranslation } from '../execution/translation-artifacts.js';
-import { captureIllustrations } from '../illustration/illustration-copy.js';
+import {
+  captureIllustrations,
+  captureIllustrationsBinaryAsync,
+} from '../illustration/illustration-copy.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { authoredOpeningSql } from './authored-opening.js';
-import { buildEpubBuffer } from './epub-builder.js';
+import {
+  buildEpubBuffer,
+  buildEpubBufferAsync,
+  type EpubBookInput,
+  type EpubIllustrationInput,
+} from './epub-builder.js';
 import { sceneTitles } from './scene-titles.js';
 
 function manuscriptScenes(store: Store, chatId: string, head: string | null) {
@@ -246,5 +254,139 @@ export function exportManuscriptFile(
     filename: `${baseName}.epub`,
     contentType: 'application/epub+zip',
     body: buildEpubBuffer(book),
+  };
+}
+
+export async function exportManuscriptFileAsync(
+  store: Store,
+  chatId: string,
+  input: ExportManuscriptFileInput
+): Promise<{ filename: string; contentType: string; body: Buffer }> {
+  const { chat, safeTitle, range, history, sceneNumbers, texts } = collectSelectedManuscript(
+    store,
+    chatId,
+    input
+  );
+  const baseName = `${safeTitle || '원고'}${range}-${input.mode === 'source' ? '원문' : '번역'}`;
+  if (input.format === 'markdown') {
+    const cleanedTexts = texts.map(cleanManuscriptMarkdownText);
+    return {
+      filename: `${baseName}.md`,
+      contentType: 'text/markdown; charset=utf-8',
+      body: Buffer.from(`${cleanedTexts.join('\n\n')}\n`, 'utf8'),
+    };
+  }
+
+  const customTitles = sceneTitles(store, chatId);
+  const parsedScenes: {
+    number: number;
+    heading: string;
+    paragraphs: string[];
+    storyUiCards: string[];
+  }[] = [];
+  for (let idx = 0; idx < history.length; idx++) {
+    const item = history[idx]!;
+    const number = sceneNumbers.get(item.revision) ?? idx + 1;
+    const custom = customTitles.get(item.revision)?.trim();
+    const heading = custom
+      ? number === 0
+        ? custom
+        : `장면 ${number} · ${custom}`
+      : number === 0
+        ? '첫 메시지'
+        : `장면 ${number}`;
+    parsedScenes.push({
+      number,
+      heading,
+      ...parseManuscriptSceneContent(texts[idx] ?? ''),
+    });
+    if ((idx + 1) % 8 === 0 && idx + 1 < history.length) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+
+  const binaryIllustrations =
+    input.includeIllustrations !== false
+      ? await captureIllustrationsBinaryAsync(store, history)
+      : [];
+
+  if (input.format === 'html') {
+    const illustrationsByEntry = new Map<number, ManuscriptExportIllustration[]>();
+    for (let idx = 0; idx < binaryIllustrations.length; idx++) {
+      const ill = binaryIllustrations[idx]!;
+      const scene = parsedScenes[ill.entry];
+      const paragraphCount = scene?.paragraphs.length ?? 0;
+      const rawAnchorIndex =
+        input.mode === 'translation'
+          ? (ill.translation?.after?.index ?? ill.target?.end?.index)
+          : ill.target?.end?.index;
+      const afterParagraphIndex =
+        typeof rawAnchorIndex === 'number' && paragraphCount > 0
+          ? Math.max(0, Math.min(paragraphCount - 1, rawAnchorIndex))
+          : undefined;
+      const list = illustrationsByEntry.get(ill.entry) ?? [];
+      list.push({
+        mime: ill.mime,
+        base64: ill.bytes.toString('base64'),
+        title: ill.title || ill.target?.focus || '',
+        ...(afterParagraphIndex !== undefined ? { afterParagraphIndex } : {}),
+      });
+      illustrationsByEntry.set(ill.entry, list);
+      if (idx + 1 < binaryIllustrations.length) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    }
+    const book: ManuscriptBookInput = {
+      title: chat.title || '원고',
+      mode: input.mode,
+      exportedAt: new Date().toISOString(),
+      scenes: parsedScenes.map((scene, idx) => ({
+        ...scene,
+        illustrations: illustrationsByEntry.get(idx) ?? [],
+      })),
+    };
+    return {
+      filename: `${baseName}.html`,
+      contentType: 'text/html; charset=utf-8',
+      body: Buffer.from(renderManuscriptHtmlBook(book), 'utf8'),
+    };
+  }
+
+  const epubIllustrationsByEntry = new Map<number, EpubIllustrationInput[]>();
+  for (const ill of binaryIllustrations) {
+    const scene = parsedScenes[ill.entry];
+    const paragraphCount = scene?.paragraphs.length ?? 0;
+    const rawAnchorIndex =
+      input.mode === 'translation'
+        ? (ill.translation?.after?.index ?? ill.target?.end?.index)
+        : ill.target?.end?.index;
+    const afterParagraphIndex =
+      typeof rawAnchorIndex === 'number' && paragraphCount > 0
+        ? Math.max(0, Math.min(paragraphCount - 1, rawAnchorIndex))
+        : undefined;
+    const list = epubIllustrationsByEntry.get(ill.entry) ?? [];
+    list.push({
+      mime: ill.mime,
+      bytes: ill.bytes,
+      title: ill.title || ill.target?.focus || '',
+      ...(afterParagraphIndex !== undefined ? { afterParagraphIndex } : {}),
+    });
+    epubIllustrationsByEntry.set(ill.entry, list);
+  }
+
+  const book: EpubBookInput = {
+    title: chat.title || '원고',
+    mode: input.mode,
+    exportedAt: new Date().toISOString(),
+    scenes: parsedScenes.map((scene, idx) => ({
+      ...scene,
+      illustrations: epubIllustrationsByEntry.get(idx) ?? [],
+    })),
+  };
+
+  return {
+    filename: `${baseName}.epub`,
+    contentType: 'application/epub+zip',
+    body: await buildEpubBufferAsync(book),
   };
 }

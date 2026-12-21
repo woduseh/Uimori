@@ -14,7 +14,7 @@ import {
 } from './illustration-presentation.js';
 import { successfulTranslation } from '../execution/translation-artifacts.js';
 import { storeImage } from './image-storage.js';
-import { readExternalBlob } from '../db/blob-store.js';
+import { readExternalBlob, readExternalBlobAsync } from '../db/blob-store.js';
 import { AppError } from '../app-errors.js';
 
 const portableAnchor = (
@@ -33,19 +33,29 @@ const restoredAnchor = (
   return block && sha256Hex(block.text) === position.textHash ? block.anchor : undefined;
 };
 
-export function captureIllustrations(
+export type PortableIllustrationBinary = Omit<PortableIllustration, 'base64'> & {
+  bytes: Buffer;
+};
+
+type IllustrationDescriptor = {
+  meta: Omit<PortableIllustration, 'base64'>;
+  hash: string;
+  inlineBytes: Uint8Array | null;
+};
+
+function collectIllustrationDescriptors(
   store: Store,
   history: { revision: string }[],
-  binary = false
-): PortableIllustration[] {
-  const result: PortableIllustration[] = [];
+  includeInlineBytes: boolean
+): IllustrationDescriptor[] {
+  const result: IllustrationDescriptor[] = [];
   for (const [entry, reference] of history.entries()) {
     const source = store.source(reference.revision);
     const blocks = splitSource(source);
     const presentation = illustrationPresentation(store, source.id);
     const translation = successfulTranslation(store, source);
     const rows = store.db
-      .prepare(`SELECT j.id,j.source_hash,json_extract(j.input,'$.target') AS target,json_extract(j.input,'$.unplacedMoment') AS unplaced,i.position,i.mime,i.body,i.hash${binary ? '' : ',b.bytes'} FROM illustration_jobs j
+      .prepare(`SELECT j.id,j.source_hash,json_extract(j.input,'$.target') AS target,json_extract(j.input,'$.unplacedMoment') AS unplaced,i.position,i.mime,i.body,i.hash${includeInlineBytes ? ',b.bytes' : ''} FROM illustration_jobs j
       JOIN illustration_images i ON i.job_id=j.id JOIN image_blobs b ON b.hash=i.hash
       WHERE j.source_revision=? AND j.status='completed' ORDER BY j.created_at,j.id,i.position`)
       .all(source.id)
@@ -82,45 +92,94 @@ export function captureIllustrations(
         ? portableAnchor(translation!.translationLayout!.blocks, translatedAnchor)
         : undefined;
       result.push({
-        entry,
-        group: String(row.id),
-        position: Number(row.position),
-        mime: row.mime as 'image/webp',
-        base64: binary
-          ? `archive:${String(row.hash)}`
-          : (
-              readExternalBlob(store.db, String(row.hash), row.bytes as Uint8Array | null) ??
-              (() => {
-                throw new AppError(404, 'IMAGE_NOT_FOUND');
-              })()
-            ).toString('base64'),
-        title: String(body.caption ?? ''),
-        ...(body.width && body.height ? { width: body.width, height: body.height } : {}),
-        ...(stale ? { stale: true, sourceHash: placementHash } : {}),
-        ...(stale && (target || unplaced)
-          ? {
-              unplacedMoment: target
-                ? { focus: target.focus, visualBrief: target.visualBrief }
-                : unplaced,
-            }
-          : {}),
-        ...(target && start && end
-          ? {
-              target: {
-                focus: target.focus,
-                ...(target.visualBrief ? { visualBrief: target.visualBrief } : {}),
-                ...(target.endExcerpt ? { endExcerpt: target.endExcerpt } : {}),
-                start,
-                end,
-                hero: presentation?.heroTargetId === target.id,
-              },
-            }
-          : {}),
-        ...(after && mapped ? { translation: { textHash: mapped.target.textHash, after } } : {}),
+        hash: String(row.hash),
+        inlineBytes: includeInlineBytes ? (row.bytes as Uint8Array | null) : null,
+        meta: {
+          entry,
+          group: String(row.id),
+          position: Number(row.position),
+          mime: row.mime as 'image/webp',
+          title: String(body.caption ?? ''),
+          ...(body.width && body.height ? { width: body.width, height: body.height } : {}),
+          ...(stale ? { stale: true, sourceHash: placementHash } : {}),
+          ...(stale && (target || unplaced)
+            ? {
+                unplacedMoment: target
+                  ? { focus: target.focus, visualBrief: target.visualBrief }
+                  : unplaced,
+              }
+            : {}),
+          ...(target && start && end
+            ? {
+                target: {
+                  focus: target.focus,
+                  ...(target.visualBrief ? { visualBrief: target.visualBrief } : {}),
+                  ...(target.endExcerpt ? { endExcerpt: target.endExcerpt } : {}),
+                  start,
+                  end,
+                  hero: presentation?.heroTargetId === target.id,
+                },
+              }
+            : {}),
+          ...(after && mapped ? { translation: { textHash: mapped.target.textHash, after } } : {}),
+        },
       });
     }
   }
   return result;
+}
+
+export function captureIllustrations(
+  store: Store,
+  history: { revision: string }[],
+  binary = false
+): PortableIllustration[] {
+  return collectIllustrationDescriptors(store, history, !binary).map(
+    ({ meta, hash, inlineBytes }) => ({
+      ...meta,
+      base64: binary
+        ? `archive:${hash}`
+        : (
+            readExternalBlob(store.db, hash, inlineBytes) ??
+            (() => {
+              throw new AppError(404, 'IMAGE_NOT_FOUND');
+            })()
+          ).toString('base64'),
+    })
+  );
+}
+
+export async function captureIllustrationsBinaryAsync(
+  store: Store,
+  history: { revision: string }[],
+  concurrency = 4
+): Promise<PortableIllustrationBinary[]> {
+  const descriptors = collectIllustrationDescriptors(store, history, true);
+  if (!descriptors.length) return [];
+  const uniqueBlobs = new Map<string, Uint8Array | null>();
+  for (const descriptor of descriptors) {
+    if (!uniqueBlobs.has(descriptor.hash)) {
+      uniqueBlobs.set(descriptor.hash, descriptor.inlineBytes);
+    }
+  }
+  const uniqueEntries = [...uniqueBlobs.entries()];
+  const loaded = new Map<string, Buffer>();
+  const workerCount = Math.max(1, Math.min(concurrency, uniqueEntries.length));
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < uniqueEntries.length) {
+        const current = uniqueEntries[cursor++]!;
+        const bytes = await readExternalBlobAsync(store.db, current[0], current[1]);
+        if (!bytes) throw new AppError(404, 'IMAGE_NOT_FOUND');
+        loaded.set(current[0], bytes);
+      }
+    })
+  );
+  return descriptors.map(({ meta, hash }) => ({
+    ...meta,
+    bytes: loaded.get(hash)!,
+  }));
 }
 
 export function restoreIllustrations(

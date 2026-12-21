@@ -47,8 +47,8 @@ import {
   type PreparedBundleImage,
   type PreparedBundleMedia,
 } from './resource-bundle.js';
-import { readImage } from '../illustration/image-storage.js';
-import { readMediaBlob, validatePackageMediaBytes } from './package-media.js';
+import { readImageAsync } from '../illustration/image-storage.js';
+import { readMediaBlobAsync, validatePackageMediaBytes } from './package-media.js';
 import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import type { NativeTransferReceipt } from '../../core/native-transfer.js';
 import { processImage } from '../illustration/image-processing.js';
@@ -225,11 +225,11 @@ export function exportNativeArchive(
       { name: 'manifest.json', read: () => metadata },
       ...images.map((image) => ({
         name: imagePath(image.hash),
-        read: () => readImage(db, image.hash).bytes,
+        read: () => readImageAsync(db, image.hash).then((img) => img.bytes),
       })),
       ...media.map((item) => ({
         name: mediaPath(item.hash),
-        read: () => readMediaBlob(db, item.hash).bytes,
+        read: () => readMediaBlobAsync(db, item.hash).then((mediaItem) => mediaItem.bytes),
       })),
     ];
     const stream = nativeArchiveStream(entries);

@@ -14,7 +14,7 @@ const invalid = (): never => {
 };
 
 export function nativeArchiveStream(
-  entries: Iterable<{ name: string; read: () => Buffer }>
+  entries: Iterable<{ name: string; read: () => Buffer | Promise<Buffer> }>
 ): Readable {
   return Readable.from(
     (async function* () {
@@ -22,7 +22,7 @@ export function nativeArchiveStream(
       let offset = 0;
       for (const entry of entries) {
         const name = Buffer.from(entry.name),
-          bytes = entry.read(),
+          bytes = await entry.read(),
           checksum = crc32(bytes);
         const header = Buffer.alloc(30);
         header.writeUInt32LE(0x04034b50);
@@ -48,6 +48,7 @@ export function nativeArchiveStream(
         yield header;
         yield name;
         yield bytes;
+        await new Promise<void>((resolve) => setImmediate(resolve));
       }
       const size = central.reduce((sum, entry) => sum + entry.length, 0),
         end = Buffer.alloc(22);

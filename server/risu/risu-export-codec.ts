@@ -1,5 +1,6 @@
 import { createCipheriv, createHash } from 'node:crypto';
-import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { crc32, deflateRaw, deflateRawSync, gzip, gzipSync } from 'node:zlib';
 import { pack } from '../../core/msgpack.js';
 import {
   RISU_IMPORT_MAX_BYTES,
@@ -9,9 +10,14 @@ import {
   RISU_IMPORT_MAX_ZIP_MEMBERS,
   risuImportExpandedLimit,
 } from '../../core/risu-import.js';
-import { encodeRPack } from './compat/rpack.js';
+import { encodeRPack, encodeRPackAsync } from './compat/rpack.js';
 
 import { AppError } from '../app-errors.js';
+
+const deflateRawAsync = promisify(deflateRaw);
+const gzipAsync = promisify(gzip);
+const DEFAULT_RISU_ZIP_CONCURRENCY = 4;
+const yieldEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 export const exportLimit = (size: number, maximum = RISU_IMPORT_MAX_UPLOAD_BYTES) => {
   if (size > maximum) throw new AppError(413, 'RISU_EXPORT_TOO_LARGE');
@@ -31,32 +37,19 @@ export function assertExportPath(path: string): void {
   )
     throw new AppError(409, 'RISU_EXPORT_ASSET_PATH');
 }
-export function writeRisuZip(files: Map<string, Buffer>): Buffer {
-  if (files.size > RISU_IMPORT_MAX_ZIP_MEMBERS) throw new AppError(413, 'RISU_EXPORT_TOO_LARGE');
-  const storedSize = [...files].reduce(
-    (size, [name, bytes]) => size + 76 + Buffer.byteLength(name) * 2 + bytes.length,
-    22
-  );
-  let expanded = 0;
-  const entries = [...files].map(([name, bytes]) => {
-    assertExportPath(name);
-    exportLimit(bytes.length, RISU_IMPORT_MAX_ENTRY_BYTES);
-    exportLimit((expanded += bytes.length), risuImportExpandedLimit(RISU_IMPORT_MAX_UPLOAD_BYTES));
-    const compressed =
-      storedSize <= RISU_IMPORT_MAX_UPLOAD_BYTES && /\.(?:png|jpe?g|webp|avif|gif)$/iu.test(name)
-        ? bytes
-        : deflateRawSync(bytes);
-    return {
-      path: Buffer.from(name),
-      bytes,
-      compressed,
-      checksum: crc32(bytes),
-      stored: compressed.length >= bytes.length,
-    };
-  });
+
+type RisuZipEntry = {
+  path: Buffer;
+  bytes: Buffer;
+  compressed: Buffer;
+  checksum: number;
+  stored: boolean;
+};
+
+function finalizeRisuZip(entries: RisuZipEntry[], expanded: number, fileCount: number): Buffer {
   let size = entries.reduce(
-    (size, entry) =>
-      size +
+    (sum, entry) =>
+      sum +
       76 +
       entry.path.length * 2 +
       (entry.stored ? entry.bytes.length : entry.compressed.length),
@@ -107,13 +100,84 @@ export function writeRisuZip(files: Map<string, Buffer>): Buffer {
   const directory = Buffer.concat(central),
     end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50);
-  end.writeUInt16LE(files.size, 8);
-  end.writeUInt16LE(files.size, 10);
+  end.writeUInt16LE(fileCount, 8);
+  end.writeUInt16LE(fileCount, 10);
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(offset, 16);
   exportLimit(offset + directory.length + end.length);
   return Buffer.concat([...local, directory, end]);
 }
+
+export function writeRisuZip(files: Map<string, Buffer>): Buffer {
+  if (files.size > RISU_IMPORT_MAX_ZIP_MEMBERS) throw new AppError(413, 'RISU_EXPORT_TOO_LARGE');
+  const storedSize = [...files].reduce(
+    (size, [name, bytes]) => size + 76 + Buffer.byteLength(name) * 2 + bytes.length,
+    22
+  );
+  let expanded = 0;
+  const entries: RisuZipEntry[] = [...files].map(([name, bytes]) => {
+    assertExportPath(name);
+    exportLimit(bytes.length, RISU_IMPORT_MAX_ENTRY_BYTES);
+    exportLimit((expanded += bytes.length), risuImportExpandedLimit(RISU_IMPORT_MAX_UPLOAD_BYTES));
+    const compressed =
+      storedSize <= RISU_IMPORT_MAX_UPLOAD_BYTES && /\.(?:png|jpe?g|webp|avif|gif)$/iu.test(name)
+        ? bytes
+        : deflateRawSync(bytes);
+    return {
+      path: Buffer.from(name),
+      bytes,
+      compressed,
+      checksum: crc32(bytes),
+      stored: compressed.length >= bytes.length,
+    };
+  });
+  return finalizeRisuZip(entries, expanded, files.size);
+}
+
+export async function writeRisuZipAsync(
+  files: Map<string, Buffer>,
+  concurrency = DEFAULT_RISU_ZIP_CONCURRENCY
+): Promise<Buffer> {
+  if (files.size > RISU_IMPORT_MAX_ZIP_MEMBERS) throw new AppError(413, 'RISU_EXPORT_TOO_LARGE');
+  const fileList = [...files];
+  const storedSize = fileList.reduce(
+    (size, [name, bytes]) => size + 76 + Buffer.byteLength(name) * 2 + bytes.length,
+    22
+  );
+  let expanded = 0;
+  for (const [name, bytes] of fileList) {
+    assertExportPath(name);
+    exportLimit(bytes.length, RISU_IMPORT_MAX_ENTRY_BYTES);
+    exportLimit((expanded += bytes.length), risuImportExpandedLimit(RISU_IMPORT_MAX_UPLOAD_BYTES));
+  }
+  const entries = new Array<RisuZipEntry>(fileList.length);
+  const workerCount = Math.max(1, Math.min(concurrency, fileList.length));
+  let cursor = 0;
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < fileList.length) {
+        const index = cursor++;
+        const [name, bytes] = fileList[index]!;
+        const useStore =
+          storedSize <= RISU_IMPORT_MAX_UPLOAD_BYTES &&
+          /\.(?:png|jpe?g|webp|avif|gif)$/iu.test(name);
+        const compressed = useStore ? bytes : await deflateRawAsync(bytes);
+        entries[index] = {
+          path: Buffer.from(name),
+          bytes,
+          compressed,
+          checksum: crc32(bytes),
+          stored: compressed.length >= bytes.length,
+        };
+        if (useStore) {
+          await yieldEventLoop();
+        }
+      }
+    })
+  );
+  return finalizeRisuZip(entries, expanded, files.size);
+}
+
 // https://github.com/kwaroran/RisuAI/blob/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/process/modules.ts#L61-L122 (2026-11-20):
 // Risu writes a module as magic byte 111 and version byte 0, the RPack-encoded
 // `{ module, type: 'risuModule' }` JSON after a 4-byte length, each asset as byte 1 plus a
@@ -134,6 +198,27 @@ export function writeEmbeddedRisuModule(module: Record<string, unknown>, assets:
     Buffer.from([0]),
   ]);
 }
+
+export async function writeEmbeddedRisuModuleAsync(
+  module: Record<string, unknown>,
+  assets: Buffer[]
+): Promise<Buffer> {
+  const json = exportJson({ type: 'risuModule', module });
+  exportLimit(7 + json.length + assets.reduce((sum, bytes) => sum + 5 + bytes.length, 0));
+  for (const bytes of assets) exportLimit(bytes.length, RISU_IMPORT_MAX_ENTRY_BYTES);
+  const payloadAsync = async (bytes: Buffer): Promise<[Buffer, Buffer]> => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32LE(bytes.length);
+    return [length, await encodeRPackAsync(bytes)];
+  };
+  const parts: Buffer[] = [Buffer.from([111, 0]), ...(await payloadAsync(json))];
+  for (const bytes of assets) {
+    parts.push(Buffer.from([1]), ...(await payloadAsync(bytes)));
+  }
+  parts.push(Buffer.from([0]));
+  return Buffer.concat(parts);
+}
+
 // https://github.com/kwaroran/RisuAI/blob/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/storage/database.svelte.ts#L2308-L2318 (2026-11-20):
 // Risu's .risup export is RPack(compressSync(msgpack({ presetVersion: 2, type: 'preset',
 // preset }))), where `preset` is the msgpack preset encrypted with the constant key 'risupreset'.
@@ -154,6 +239,29 @@ export function writeRisuPreset(preset: Record<string, unknown>): Buffer {
   const bytes = encodeRPack(
     gzipSync(pack({ presetVersion: 2, type: 'preset', preset: encrypted }))
   );
+  exportLimit(bytes.length, RISU_IMPORT_MAX_BYTES);
+  return bytes;
+}
+
+export async function writeRisuPresetAsync(preset: Record<string, unknown>): Promise<Buffer> {
+  exportLimit(Buffer.byteLength(JSON.stringify(preset)), RISU_IMPORT_MAX_BYTES);
+  await yieldEventLoop();
+  const packedPreset = pack(preset);
+  await yieldEventLoop();
+  const cipher = createCipheriv(
+    'aes-256-gcm',
+    createHash('sha256').update('risupreset').digest(),
+    Buffer.alloc(12)
+  );
+  const encrypted = Buffer.concat([
+    cipher.update(packedPreset),
+    cipher.final(),
+    cipher.getAuthTag(),
+  ]);
+  await yieldEventLoop();
+  const wrapped = pack({ presetVersion: 2, type: 'preset', preset: encrypted });
+  const compressed = await gzipAsync(wrapped);
+  const bytes = await encodeRPackAsync(compressed);
   exportLimit(bytes.length, RISU_IMPORT_MAX_BYTES);
   return bytes;
 }

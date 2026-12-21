@@ -120,6 +120,27 @@ export function readExternalBlob(
   return null;
 }
 
+export async function readExternalBlobAsync(
+  db: DatabaseSync,
+  hash: string,
+  inlineBytes?: Uint8Array | Buffer | null
+): Promise<Buffer | null> {
+  if (inlineBytes != null) return Buffer.from(inlineBytes);
+  if (!HASH_PATTERN.test(hash)) return null;
+  const dbPath = resolveDatabasePath(db);
+  if (!dbPath) return null;
+  for (const candidate of candidateBlobPaths(dbPath, hash)) {
+    try {
+      return await readFile(candidate);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (code === 'ENOENT' || code === 'ERR_ACCESS_DENIED' || code === 'EACCES') continue;
+      throw error;
+    }
+  }
+  return null;
+}
+
 export function readExternalBlobSize(
   db: DatabaseSync,
   hash: string,
