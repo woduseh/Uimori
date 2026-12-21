@@ -25,13 +25,16 @@ import { Dialog } from '../../ui/Dialog.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { IconButton } from '../../ui/IconButton.js';
+import { showManualPopover } from '../../ui/popover.js';
 import { ScrollStrip } from '../../ui/ScrollStrip.js';
 import {
   CheckIcon,
   CloseIcon,
+  BackIcon,
   EditIcon,
   ExpandIcon,
   FolderAddIcon,
+  ForwardIcon,
   ImagesIcon,
   MoreIcon,
   MoveIcon,
@@ -39,6 +42,7 @@ import {
 import { LibraryFolderCover, LibraryFolderCoverDialog } from './LibraryFolderCover.js';
 import { readCollapsedFolders, saveCollapsedFolders } from './library-list-preferences.js';
 import { useAction } from '../../lib/useAction.js';
+import { useReorderableList, type ReorderPosition } from '../../ui/useReorderableList.js';
 import './library-folders.css';
 import { Chip } from '../../ui/Chip.js';
 
@@ -146,6 +150,19 @@ export function sortedFolders(
   );
 }
 
+export function computeBeforeFolderId(
+  folders: readonly Pick<LibraryFolder, 'id'>[],
+  sourceId: string,
+  targetId: string,
+  position: ReorderPosition
+): string | null | undefined {
+  if (sourceId === targetId) return undefined;
+  const remaining = folders.filter((folder) => folder.id !== sourceId);
+  const index = remaining.findIndex((folder) => folder.id === targetId);
+  if (index < 0) return undefined;
+  return position === 'before' ? targetId : (remaining[index + 1]?.id ?? null);
+}
+
 export function useCollapsedFolders(organization: LibraryOrganization | null) {
   const [collapsed, setCollapsed] = useState(readCollapsedFolders);
   function toggle(id: string) {
@@ -175,16 +192,114 @@ export function useLibraryFolderEditor({
   const [edit, setEdit] = useState<{ folder: LibraryFolder | null; revision: number } | null>(null);
   const [title, setTitle] = useState('');
   const [coverFolderId, setCoverFolderId] = useState<string | null>(null);
+  const [moveAnnouncement, setMoveAnnouncement] = useState<string | null>(null);
+  const pendingMenuFocusRef = useRef<{
+    menu: HTMLDetailsElement;
+    direction: -1 | 1;
+    revision: number | null;
+  } | null>(null);
   const newFolderButton = useRef<HTMLButtonElement>(null);
   const { organization, busy, mutate } = organizer;
+  const folders = sortedFolders(organization, category);
+  const organizationRevision = organization?.revision ?? null;
+
+  useEffect(() => {
+    const pending = pendingMenuFocusRef.current;
+    if (busy || !pending) return;
+    if (pending.revision !== null && organizationRevision === pending.revision) return;
+    pendingMenuFocusRef.current = null;
+    if (!pending.menu.isConnected || !pending.menu.open) return;
+    showManualPopover(pending.menu.querySelector<HTMLElement>(':scope > .action-menu-body'));
+    const same = pending.menu.querySelector<HTMLButtonElement>(
+      `button[data-folder-step="${pending.direction}"]`
+    );
+    if (same && !same.disabled) {
+      same.focus();
+      return;
+    }
+    const opposite = pending.menu.querySelector<HTMLButtonElement>(
+      `button[data-folder-step="${-pending.direction}"]`
+    );
+    if (opposite && !opposite.disabled) {
+      opposite.focus();
+      return;
+    }
+    pending.menu.querySelector<HTMLElement>(':scope > summary')?.focus();
+  }, [busy, organizationRevision]);
+
   function openEdit(folder: LibraryFolder | null) {
     if (!organization) return;
     setTitle(folder?.title ?? '');
     setEdit({ folder, revision: organization.revision });
   }
+  async function stepFolder(
+    folder: LibraryFolder,
+    offset: -1 | 1,
+    menu: HTMLDetailsElement | null
+  ) {
+    if (busy) return;
+    const index = folders.findIndex((item) => item.id === folder.id);
+    const neighbor = folders[index + offset];
+    if (!neighbor) return;
+    const beforeFolderId = computeBeforeFolderId(
+      folders,
+      folder.id,
+      neighbor.id,
+      offset < 0 ? 'before' : 'after'
+    );
+    if (beforeFolderId === undefined) return;
+    if (menu) {
+      pendingMenuFocusRef.current = {
+        menu,
+        direction: offset,
+        revision: organizationRevision,
+      };
+    }
+    const ok = await mutate(libraryEndpoints.updateFolder, { id: folder.id, beforeFolderId });
+    if (ok) {
+      setMoveAnnouncement(
+        `${folder.title} 폴더를 ${formatNumber(index + offset + 1)}번째로 이동했어요.`
+      );
+    } else {
+      pendingMenuFocusRef.current = null;
+    }
+  }
   function folderActions(folder: LibraryFolder) {
+    const index = folders.findIndex((item) => item.id === folder.id);
+    const canMoveEarlier = index > 0;
+    const canMoveLater = index >= 0 && index < folders.length - 1;
     return (
       <>
+        {folders.length > 1 && (
+          <div className="action-menu-group">
+            <button
+              type="button"
+              className="secondary"
+              data-keep-open=""
+              data-folder-step="-1"
+              disabled={busy || !canMoveEarlier}
+              onClick={(event) =>
+                void stepFolder(folder, -1, event.currentTarget.closest('details.action-menu'))
+              }
+            >
+              <BackIcon size={18} aria-hidden="true" />
+              {'앞으로 이동'}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              data-keep-open=""
+              data-folder-step="1"
+              disabled={busy || !canMoveLater}
+              onClick={(event) =>
+                void stepFolder(folder, 1, event.currentTarget.closest('details.action-menu'))
+              }
+            >
+              <ForwardIcon size={18} aria-hidden="true" />
+              {'뒤로 이동'}
+            </button>
+          </div>
+        )}
         <div className="action-menu-group">
           <button
             type="button"
@@ -229,6 +344,9 @@ export function useLibraryFolderEditor({
   const coverFolder = organization?.folders.find((item) => item.id === coverFolderId);
   const dialogs = (
     <>
+      <p className="sr-only" role="status" aria-live="polite">
+        {moveAnnouncement}
+      </p>
       <LibraryFolderCoverDialog
         folder={coverFolder}
         portraits={coverFolder ? covers?.[coverFolder.id] : undefined}
@@ -438,39 +556,58 @@ export function LibraryFolderChips({
   editor: LibraryFolderEditor;
   itemDrag: LibraryItemDrag;
 }) {
-  const draggedFolder = useRef<string | null>(null);
-  const [folderDrop, setFolderDrop] = useState<{ id: string; edge: 'before' | 'after' } | null>(
-    null
-  );
+  const chipBarRef = useRef<HTMLDivElement>(null);
+  const pendingChipFocusRef = useRef<string | null>(null);
+  const [moveAnnouncement, setMoveAnnouncement] = useState<string | null>(null);
   const { organization, busy, mutate } = organizer;
   const folders = sortedFolders(organization, category);
-  function clearFolderDrag() {
-    draggedFolder.current = null;
-    setFolderDrop(null);
-  }
-  function edgeOf(event: DragEvent<HTMLElement>) {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    return event.clientX < bounds.left + bounds.width / 2
-      ? ('before' as const)
-      : ('after' as const);
-  }
-  function dropFolder(folderId: string, event: DragEvent<HTMLElement>) {
-    const id = draggedFolder.current;
-    if (!id) {
-      itemDrag.dropOnFolder(folderId, event);
-      return;
+
+  useEffect(() => {
+    if (busy || !pendingChipFocusRef.current) return;
+    const targetId = pendingChipFocusRef.current;
+    pendingChipFocusRef.current = null;
+    const slot = [
+      ...(chipBarRef.current?.querySelectorAll<HTMLElement>('[data-folder-id]') ?? []),
+    ].find((element) => element.dataset.folderId === targetId);
+    slot?.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [busy]);
+
+  async function reorderFolder(sourceId: string, targetId: string, position: ReorderPosition) {
+    if (busy) return;
+    const beforeFolderId = computeBeforeFolderId(folders, sourceId, targetId, position);
+    if (beforeFolderId === undefined) return;
+    const sourceFolder = folders.find((folder) => folder.id === sourceId);
+    const remaining = folders.filter((folder) => folder.id !== sourceId);
+    const targetIndex = remaining.findIndex((folder) => folder.id === targetId);
+    const nextPosition = targetIndex + (position === 'after' ? 1 : 0) + 1;
+    const ok = await mutate(libraryEndpoints.updateFolder, { id: sourceId, beforeFolderId });
+    if (ok) {
+      setMoveAnnouncement(
+        `${sourceFolder?.title ?? '폴더'} 폴더를 ${formatNumber(nextPosition)}번째로 이동했어요.`
+      );
+    } else {
+      pendingChipFocusRef.current = null;
     }
-    event.preventDefault();
-    const remaining = folders.filter((folder) => folder.id !== id);
-    const index = remaining.findIndex((folder) => folder.id === folderId);
-    const beforeFolderId =
-      edgeOf(event) === 'before' ? folderId : (remaining[index + 1]?.id ?? null);
-    clearFolderDrag();
-    if (id === folderId || busy) return;
-    void mutate(libraryEndpoints.updateFolder, { id, beforeFolderId });
   }
+
+  const reorder = useReorderableList<string>({
+    enabled: !busy && folders.length > 1,
+    axis: 'horizontal',
+    scrollContainerSelector: '.library-folder-chips',
+    onReorder: (sourceId, targetId, position) => {
+      void reorderFolder(sourceId, targetId, position);
+    },
+    onStep: (id, offset) => {
+      const index = folders.findIndex((folder) => folder.id === id);
+      const neighbor = folders[index + offset];
+      if (!neighbor) return;
+      pendingChipFocusRef.current = id;
+      void reorderFolder(id, neighbor.id, offset < 0 ? 'before' : 'after');
+    },
+  });
+
   return (
-    <div className="library-folder-bar">
+    <div className="library-folder-bar" ref={chipBarRef}>
       <ScrollStrip
         className="library-folder-chips"
         role="group"
@@ -480,44 +617,48 @@ export function LibraryFolderChips({
           <span>{'전체'}</span>
           <small>{total}</small>
         </Chip>
-        {folders.map((folder) => (
-          <div
-            className="library-folder-chip-slot"
-            key={folder.id}
-            data-folder-id={folder.id}
-            data-drop-target={itemDrag.targetsFolder(folder.id) ? 'true' : undefined}
-            data-drop-position={folderDrop?.id === folder.id ? folderDrop.edge : undefined}
-            draggable={!busy}
-            onDragStart={(event) => {
-              draggedFolder.current = folder.id;
-              event.dataTransfer.effectAllowed = 'move';
-              event.dataTransfer.setData('text/plain', folder.title);
-            }}
-            onDragEnd={clearFolderDrag}
-            onDragOver={(event) => {
-              if (!draggedFolder.current) {
-                itemDrag.overFolder(folder.id, event);
-                return;
-              }
-              if (draggedFolder.current === folder.id || busy) return;
-              event.preventDefault();
-              event.dataTransfer.dropEffect = 'move';
-              setFolderDrop({ id: folder.id, edge: edgeOf(event) });
-            }}
-            onDragLeave={(event) => {
-              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-              setFolderDrop(null);
-              itemDrag.leaveFolder(folder.id, event);
-            }}
-            onDrop={(event) => dropFolder(folder.id, event)}
-          >
-            <Chip aria-pressed={value === folder.id} onClick={() => onChange(folder.id)}>
-              <span title={folder.title}>{folder.title}</span>
-              <small>{counts[folder.id] ?? 0}</small>
-            </Chip>
-          </div>
-        ))}
+        {folders.map((folder) => {
+          const slotProps = reorder.itemProps(folder.id);
+          const touchProps = reorder.handleProps(folder.id, { threshold: 8 });
+          return (
+            <div
+              className="library-folder-chip-slot"
+              key={folder.id}
+              data-folder-id={folder.id}
+              data-reorder-id={slotProps['data-reorder-id']}
+              data-reorder-axis={slotProps['data-reorder-axis']}
+              data-dragging={slotProps['data-dragging']}
+              data-drop-target={itemDrag.targetsFolder(folder.id) ? 'true' : undefined}
+              data-drop-position={slotProps['data-drop-position']}
+              draggable={slotProps.draggable}
+              onDragStart={slotProps.onDragStart}
+              onDragEnd={slotProps.onDragEnd}
+              onDragOver={(event) => {
+                slotProps.onDragOver(event);
+                if (!event.defaultPrevented) itemDrag.overFolder(folder.id, event);
+              }}
+              onDragLeave={(event) => {
+                slotProps.onDragLeave(event);
+                itemDrag.leaveFolder(folder.id, event);
+              }}
+              onDrop={(event) => {
+                slotProps.onDrop(event);
+                if (!event.defaultPrevented) itemDrag.dropOnFolder(folder.id, event);
+              }}
+              onKeyDown={slotProps.onKeyDown}
+              {...touchProps}
+            >
+              <Chip aria-pressed={value === folder.id} onClick={() => onChange(folder.id)}>
+                <span title={folder.title}>{folder.title}</span>
+                <small>{counts[folder.id] ?? 0}</small>
+              </Chip>
+            </div>
+          );
+        })}
       </ScrollStrip>
+      <p className="sr-only" role="status" aria-live="polite">
+        {moveAnnouncement}
+      </p>
       <IconButton
         ref={editor.newFolderButton}
         icon={FolderAddIcon}

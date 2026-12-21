@@ -1,6 +1,7 @@
 import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
 import { captureThemes, visualReview } from './fixtures/visual-review.js';
 import { test, expect, type APIRequestContext, type Page, type Locator } from '@playwright/test';
+import sharp from 'sharp';
 import type { ChatOptionState } from '../core/chat-options.js';
 import type { AcpSession, AcpStatus } from '../core/acp.js';
 import type { Content, Library, PromptPreset } from '../core/product.js';
@@ -12,6 +13,8 @@ import {
   createLibraryContent,
   editorChanges,
   navigationAction,
+  openChatSettings,
+  selectChatSettingsSection,
   selectEditorSection,
   selectSettingsSection,
 } from './ui-navigation.js';
@@ -1295,4 +1298,245 @@ test('LIBROLES native work menus and the all-items picker offer only usable role
   await expect(picker.getByText(title, { exact: true })).toHaveCount(0);
   await picker.getByText(legacy.title, { exact: true }).click();
   await expect(persona).toContainText(legacy.title);
+});
+
+test('SINGLEPOINTER01 side panel resizer and prompt preset step buttons work without dragging', async ({
+  page,
+  request,
+}) => {
+  const captureShots = process.env.CAPTURE_SINGLE_POINTER_SHOTS === '1';
+  const prefix = `SP1 ${Date.now()}`;
+  const bot = await createContent(request, `${prefix} 봇`);
+  await seedToneOptions(request, `${prefix}_OPTION_PROMPT`, `${prefix} 옵션 프롬프트`, [
+    ['기본 서사 톤', '0'],
+    ['긴장감 강조', '1'],
+    ['일상 대화', '2'],
+  ]);
+  const chatRes = await request.post('/api/chats', {
+    data: { title: `${prefix} 채팅`, botId: bot.id },
+  });
+  expect(chatRes.ok()).toBe(true);
+  const chat = (await chatRes.json()) as { id: string };
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+
+  await page.getByTestId('directing-panel-button').click();
+  await page.getByRole('tab', { name: '창작 옵션', exact: true }).click();
+  const optionsPanel = page.locator('#chat-prompt-options');
+  await expect(optionsPanel).toBeVisible();
+
+  const resizer = page.locator('.side-panel-resizer[data-side="right"]');
+  await expect(resizer).toBeVisible();
+  const initialWidth = Number(await resizer.getAttribute('aria-valuenow'));
+  const widenBtn = resizer.getByRole('button', { name: '패널 넓히기', exact: true });
+  const narrowBtn = resizer.getByRole('button', { name: '패널 좁히기', exact: true });
+
+  await resizer.hover();
+  const widenBox = (await widenBtn.boundingBox())!;
+  expect(widenBox.width).toBeGreaterThanOrEqual(24);
+  expect(widenBox.height).toBeGreaterThanOrEqual(24);
+
+  await widenBtn.click();
+  await expect
+    .poll(async () => Number(await resizer.getAttribute('aria-valuenow')))
+    .toBe(initialWidth + 48);
+
+  if (captureShots) {
+    await resizer.hover();
+    await page.screenshot({ path: '/tmp/pr-side-panel-resizer.png' });
+  }
+
+  await narrowBtn.click();
+  await expect
+    .poll(async () => Number(await resizer.getAttribute('aria-valuenow')))
+    .toBe(initialWidth);
+
+  const openPresetManager = async () => {
+    await navigationAction(page, '설정');
+    const settingsDialog = page.getByRole('dialog', { name: '설정' });
+    await settingsDialog.getByRole('tab', { name: '기본 프롬프트' }).click();
+    const optionsFold = settingsDialog.locator('details.pc-composer-fold');
+    await expect(optionsFold).toHaveAttribute('open', '');
+    await optionsFold.getByRole('button', { name: '옵션 프리셋 관리', exact: true }).click();
+    return settingsDialog;
+  };
+
+  const settingsDialog = await openPresetManager();
+  const rows = settingsDialog.locator('.prompt-combination-row');
+  await expect(rows).toHaveCount(3);
+  const titles = () => rows.locator('.prompt-combination-title').allTextContents();
+  const initialOrder = await titles();
+
+  await expect(rows.nth(0).getByRole('button', { name: '위로 이동', exact: true })).toBeDisabled();
+  await expect(
+    rows.nth(2).getByRole('button', { name: '아래로 이동', exact: true })
+  ).toBeDisabled();
+
+  const moveUpBtn = rows.nth(1).getByRole('button', { name: '위로 이동', exact: true });
+  const moveUpBox = (await moveUpBtn.boundingBox())!;
+  expect(moveUpBox.width).toBeGreaterThanOrEqual(24);
+  expect(moveUpBox.height).toBeGreaterThanOrEqual(24);
+
+  if (captureShots) {
+    await settingsDialog.screenshot({ path: '/tmp/pr-prompt-presets-reorder.png' });
+  }
+
+  await moveUpBtn.click();
+  await expect.poll(titles).toEqual([initialOrder[1], initialOrder[0], initialOrder[2]]);
+  await expect(settingsDialog.locator('.prompt-combination-manager [role="status"]')).toContainText(
+    '1번째로 이동했어요.'
+  );
+  await expect(rows.nth(0).getByRole('button', { name: '아래로 이동', exact: true })).toBeFocused();
+
+  await page.reload();
+  const reloadedDialog = await openPresetManager();
+  await expect
+    .poll(() =>
+      reloadedDialog.locator('.prompt-combination-row .prompt-combination-title').allTextContents()
+    )
+    .toEqual([initialOrder[1], initialOrder[0], initialOrder[2]]);
+});
+
+test('SINGLEPOINTER02 library folders support ActionMenu reorder and Alt+Arrow keyboard reorder', async ({
+  page,
+  request,
+}) => {
+  const captureShots = process.env.CAPTURE_SINGLE_POINTER_SHOTS === '1';
+  const prefix = `SP2 ${Date.now()}`;
+  const f1Res = await request.post('/api/library/folders', {
+    data: { title: `${prefix} 첫째`, category: 'bot' },
+  });
+  const f2Res = await request.post('/api/library/folders', {
+    data: { title: `${prefix} 둘째`, category: 'bot' },
+  });
+  const f3Res = await request.post('/api/library/folders', {
+    data: { title: `${prefix} 셋째`, category: 'bot' },
+  });
+  expect(f1Res.ok() && f2Res.ok() && f3Res.ok()).toBe(true);
+
+  const folderOrder = async () => {
+    const org = await organization(request);
+    return org.folders
+      .filter((item) => item.category === 'bot' && item.title.startsWith(prefix))
+      .sort((a, b) => a.sortPosition - b.sortPosition)
+      .map((item) => item.title);
+  };
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const panel = page.getByTestId('library-panel');
+  await expect(panel.locator('.library-folder-bar')).toBeVisible();
+
+  const thirdMenuSummary = panel.locator(`summary[aria-label="${prefix} 셋째 폴더 메뉴"]`);
+  await thirdMenuSummary.click();
+  const menu = thirdMenuSummary.locator('..');
+  const moveEarlier = menu.getByRole('button', { name: '앞으로 이동', exact: true });
+  const moveLater = menu.getByRole('button', { name: '뒤로 이동', exact: true });
+  await expect(moveEarlier).toBeEnabled();
+  await expect(moveLater).toBeDisabled();
+
+  if (captureShots) {
+    await page.screenshot({ path: '/tmp/pr-library-folders-menu.png' });
+  }
+
+  await moveEarlier.click();
+  await expect.poll(folderOrder).toEqual([`${prefix} 첫째`, `${prefix} 셋째`, `${prefix} 둘째`]);
+  await expect(menu).toHaveAttribute('open', '');
+  await expect(moveLater).toBeEnabled();
+
+  await page.keyboard.press('Escape');
+  const secondChip = panel
+    .locator('.library-folder-chips button')
+    .filter({ hasText: `${prefix} 둘째` });
+  await secondChip.focus();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect.poll(folderOrder).toEqual([`${prefix} 첫째`, `${prefix} 둘째`, `${prefix} 셋째`]);
+  await expect(secondChip).toBeFocused();
+});
+
+test('SINGLEPOINTER03 IllustrationCropDialog supports single-pointer and keyboard crop adjustments', async ({
+  page,
+  request,
+}) => {
+  const captureShots = process.env.CAPTURE_SINGLE_POINTER_SHOTS === '1';
+  const prefix = `SP3 ${Date.now()}`;
+  const bot = await createContent(request, `${prefix} 봇`);
+  const chatRes = await request.post('/api/chats', {
+    data: { title: `${prefix} 채팅`, botId: bot.id },
+  });
+  expect(chatRes.ok()).toBe(true);
+  const chat = (await chatRes.json()) as { id: string };
+
+  const sampleImage = await sharp({
+    create: { width: 240, height: 320, channels: 3, background: '#5b7aa6' },
+  })
+    .png()
+    .toBuffer();
+  const uploaded = await request.post(`/api/chats/${chat.id}/assets`, {
+    data: {
+      title: '미라 참고 원화',
+      description: '',
+      actor: '',
+      outfit: '',
+      location: '',
+      allowedUse: 'both',
+      base64: sampleImage.toString('base64'),
+    },
+  });
+  expect(uploaded.ok()).toBe(true);
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+  await openChatSettings(page);
+  await selectChatSettingsSection(page, '이미지');
+  const settingsDialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+  const references = settingsDialog.getByRole('region', { name: '삽화 참고', exact: true });
+  await references.getByRole('button', { name: '인물 추가' }).click();
+  const profile = references.locator('.illustration-character-profile').first();
+  await profile.getByRole('button', { name: '복장 추가' }).click();
+  await profile.getByRole('button', { name: '복장 1 의상 참고 이미지 선택' }).click();
+  await page
+    .getByRole('dialog', { name: '참조 이미지 선택', exact: true })
+    .getByRole('button', { name: '미라 참고 원화', exact: true })
+    .click();
+  await profile.getByRole('button', { name: '복장 1 의상 이미지 크롭' }).click();
+
+  const cropDialog = page.getByRole('dialog', { name: /영역 크롭/u });
+  await expect(cropDialog).toBeVisible();
+
+  await cropDialog.getByRole('button', { name: '사용자 지정 영역 시작', exact: true }).click();
+  await expect(cropDialog.getByTestId('illustration-crop-selection')).toBeVisible();
+  await expect(cropDialog.locator('.illustration-crop-summary')).toContainText(
+    '가로 70% × 세로 70%'
+  );
+
+  const moveRight = cropDialog.getByRole('button', { name: '오른쪽으로 이동', exact: true });
+  const widen = cropDialog.getByRole('button', { name: '가로 넓히기', exact: true });
+  const box = (await moveRight.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(24);
+  expect(box.height).toBeGreaterThanOrEqual(24);
+
+  await moveRight.click();
+  await expect(cropDialog.locator('.illustration-crop-summary')).toContainText('위치 20%, 15%');
+  await widen.click();
+  await expect(cropDialog.locator('.illustration-crop-summary')).toContainText(
+    '가로 75% × 세로 70%'
+  );
+
+  const moveSurface = cropDialog.locator('.illustration-crop-move-surface');
+  await moveSurface.focus();
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(cropDialog.locator('.illustration-crop-summary')).toContainText('위치 20%, 16%');
+
+  const seHandle = cropDialog.locator('button[data-crop-handle="se"]');
+  await seHandle.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(cropDialog.locator('.illustration-crop-summary')).toContainText(
+    '가로 70% × 세로 70%'
+  );
+
+  if (captureShots) {
+    await page.screenshot({ path: '/tmp/pr-illustration-crop-controls.png' });
+  }
 });

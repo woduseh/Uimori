@@ -8,6 +8,7 @@ import {
 import './reorderable-list.css';
 
 export type ReorderPosition = 'before' | 'after';
+export type ReorderAxis = 'vertical' | 'horizontal';
 
 export function reorderIndex(from: number, targetIndex: number, position: ReorderPosition): number {
   let to = targetIndex + (position === 'after' ? 1 : 0);
@@ -15,21 +16,54 @@ export function reorderIndex(from: number, targetIndex: number, position: Reorde
   return to;
 }
 
-function positionForPointer(element: Element, clientY: number): ReorderPosition {
-  const rect = element.getBoundingClientRect();
-  return clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+export function reorderStepForKey(key: string, axis: ReorderAxis = 'vertical'): -1 | 1 | null {
+  if (axis === 'horizontal') {
+    if (key === 'ArrowLeft') return -1;
+    if (key === 'ArrowRight') return 1;
+    return null;
+  }
+  if (key === 'ArrowUp') return -1;
+  if (key === 'ArrowDown') return 1;
+  return null;
 }
 
-function autoScrollContainer(target: Element, clientY: number, scrollContainerSelector?: string) {
+function positionForPointer(
+  element: Element,
+  clientX: number,
+  clientY: number,
+  axis: ReorderAxis
+): ReorderPosition {
+  const rect = element.getBoundingClientRect();
+  return axis === 'horizontal'
+    ? clientX < rect.left + rect.width / 2
+      ? 'before'
+      : 'after'
+    : clientY < rect.top + rect.height / 2
+      ? 'before'
+      : 'after';
+}
+
+function autoScrollContainer(
+  target: Element,
+  clientX: number,
+  clientY: number,
+  axis: ReorderAxis,
+  scrollContainerSelector?: string
+) {
   if (!scrollContainerSelector) return;
   const container = target.closest(scrollContainerSelector);
   if (!container) return;
   const bounds = container.getBoundingClientRect();
-  if (clientY < bounds.top + 36) container.scrollTop -= 12;
-  else if (clientY > bounds.bottom - 36) container.scrollTop += 12;
+  if (axis === 'horizontal') {
+    if (clientX < bounds.left + 36) container.scrollLeft -= 12;
+    else if (clientX > bounds.right - 36) container.scrollLeft += 12;
+  } else {
+    if (clientY < bounds.top + 36) container.scrollTop -= 12;
+    else if (clientY > bounds.bottom - 36) container.scrollTop += 12;
+  }
 }
 
-function captureSiblingTops(anchor: Element | null) {
+function captureSiblingOffsets(anchor: Element | null, axis: ReorderAxis) {
   const parent = anchor?.parentElement;
   if (
     !parent ||
@@ -37,24 +71,33 @@ function captureSiblingTops(anchor: Element | null) {
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
   )
     return null;
-  const tops = new Map<string, number>();
+  const offsets = new Map<string, number>();
   for (const el of parent.querySelectorAll<HTMLElement>(':scope > [data-reorder-id]')) {
     const id = el.dataset.reorderId;
-    if (id !== undefined) tops.set(id, el.getBoundingClientRect().top);
+    if (id !== undefined) {
+      const rect = el.getBoundingClientRect();
+      offsets.set(id, axis === 'horizontal' ? rect.left : rect.top);
+    }
   }
-  return { parent, tops };
+  return { parent, offsets, axis };
 }
 
-function playSiblingFlip(snapshot: { parent: Element; tops: Map<string, number> } | null) {
+function playSiblingFlip(
+  snapshot: { parent: Element; offsets: Map<string, number>; axis: ReorderAxis } | null
+) {
   if (!snapshot) return;
   requestAnimationFrame(() => {
     for (const el of snapshot.parent.querySelectorAll<HTMLElement>(':scope > [data-reorder-id]')) {
       const id = el.dataset.reorderId;
-      const previous = id !== undefined ? snapshot.tops.get(id) : undefined;
+      const previous = id !== undefined ? snapshot.offsets.get(id) : undefined;
       if (previous === undefined || typeof el.animate !== 'function') continue;
-      const deltaY = previous - el.getBoundingClientRect().top;
-      if (Math.abs(deltaY) < 1) continue;
-      el.animate([{ transform: `translateY(${deltaY}px)` }, { transform: 'translateY(0)' }], {
+      const rect = el.getBoundingClientRect();
+      const delta = previous - (snapshot.axis === 'horizontal' ? rect.left : rect.top);
+      if (Math.abs(delta) < 1) continue;
+      const translate =
+        snapshot.axis === 'horizontal' ? `translateX(${delta}px)` : `translateY(${delta}px)`;
+      const zero = snapshot.axis === 'horizontal' ? 'translateX(0)' : 'translateY(0)';
+      el.animate([{ transform: translate }, { transform: zero }], {
         duration: 180,
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
       });
@@ -64,6 +107,7 @@ function playSiblingFlip(snapshot: { parent: Element; tops: Map<string, number> 
 
 export function useReorderableList<TId extends string | number>({
   enabled,
+  axis = 'vertical',
   canDrop,
   onStart,
   onReorder,
@@ -72,6 +116,7 @@ export function useReorderableList<TId extends string | number>({
   parseId,
 }: {
   enabled: boolean;
+  axis?: ReorderAxis;
   canDrop?: (sourceId: TId, targetId: TId) => boolean;
   onStart?: (sourceId: TId) => void;
   onReorder: (sourceId: TId, targetId: TId, position: ReorderPosition) => void;
@@ -86,6 +131,11 @@ export function useReorderableList<TId extends string | number>({
     sourceId: TId;
     targetId: TId;
     position: ReorderPosition;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    threshold: number;
+    active: boolean;
   } | null>(null);
 
   const decodeId = (raw: string): TId => (parseId ? parseId(raw) : (raw as TId));
@@ -103,6 +153,7 @@ export function useReorderableList<TId extends string | number>({
     return {
       draggable: enabled,
       'data-reorder-id': String(id),
+      'data-reorder-axis': axis === 'horizontal' ? ('horizontal' as const) : undefined,
       'data-dragging': draggingId === id ? ('true' as const) : undefined,
       'data-drop-position': dropTarget?.id === id ? dropTarget.position : undefined,
       onDragStart(event: DragEvent<HTMLElement>) {
@@ -120,11 +171,22 @@ export function useReorderableList<TId extends string | number>({
         event.preventDefault();
         event.stopPropagation();
         event.dataTransfer.dropEffect = 'move';
-        const position = positionForPointer(event.currentTarget, event.clientY);
+        const position = positionForPointer(
+          event.currentTarget,
+          event.clientX,
+          event.clientY,
+          axis
+        );
         setDropTarget((previous) =>
           previous?.id === id && previous.position === position ? previous : { id, position }
         );
-        autoScrollContainer(event.currentTarget, event.clientY, scrollContainerSelector);
+        autoScrollContainer(
+          event.currentTarget,
+          event.clientX,
+          event.clientY,
+          axis,
+          scrollContainerSelector
+        );
       },
       onDragLeave(event: DragEvent<HTMLElement>) {
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
@@ -135,8 +197,13 @@ export function useReorderableList<TId extends string | number>({
         if (sourceId === null || !enabled || !allowed(sourceId, id)) return;
         event.preventDefault();
         event.stopPropagation();
-        const position = positionForPointer(event.currentTarget, event.clientY);
-        const snapshot = captureSiblingTops(event.currentTarget);
+        const position = positionForPointer(
+          event.currentTarget,
+          event.clientX,
+          event.clientY,
+          axis
+        );
+        const snapshot = captureSiblingOffsets(event.currentTarget, axis);
         clear();
         onReorder(sourceId, id, position);
         playSiblingFlip(snapshot);
@@ -145,67 +212,92 @@ export function useReorderableList<TId extends string | number>({
         clear();
       },
       onKeyDown(event: KeyboardEvent<HTMLElement>) {
-        if (!enabled || !onStep || !event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key))
-          return;
+        if (!enabled || !onStep || !event.altKey) return;
+        const offset = reorderStepForKey(event.key, axis);
+        if (offset === null) return;
         event.preventDefault();
         event.stopPropagation();
-        const snapshot = captureSiblingTops(event.currentTarget);
-        onStep(id, event.key === 'ArrowUp' ? -1 : 1);
+        const snapshot = captureSiblingOffsets(event.currentTarget, axis);
+        onStep(id, offset);
         playSiblingFlip(snapshot);
       },
     };
   }
 
-  function handleProps(id: TId) {
+  function handleProps(id: TId, options?: { threshold?: number }) {
+    const threshold = options?.threshold ?? 0;
     return {
       onPointerDown(event: ReactPointerEvent<HTMLElement>) {
         if (!enabled || event.pointerType === 'mouse') return;
-        event.preventDefault();
-        event.stopPropagation();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        touchDragRef.current = { sourceId: id, targetId: id, position: 'before' };
-        setDraggingId(id);
-        onStart?.(id);
+        if (threshold === 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setDraggingId(id);
+          onStart?.(id);
+        }
+        touchDragRef.current = {
+          sourceId: id,
+          targetId: id,
+          position: 'before',
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          threshold,
+          active: threshold === 0,
+        };
       },
       onPointerMove(event: ReactPointerEvent<HTMLElement>) {
-        const active = touchDragRef.current;
-        if (!active) return;
+        const current = touchDragRef.current;
+        if (!current || current.pointerId !== event.pointerId) return;
+        if (!current.active) {
+          const moved = Math.hypot(event.clientX - current.startX, event.clientY - current.startY);
+          if (moved < current.threshold) return;
+          current.active = true;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setDraggingId(current.sourceId);
+          onStart?.(current.sourceId);
+        }
         const hit = document
           .elementFromPoint(event.clientX, event.clientY)
           ?.closest<HTMLElement>('[data-reorder-id]');
         const rawTarget = hit?.dataset.reorderId;
         if (!hit || rawTarget === undefined) {
           setDropTarget(null);
-          touchDragRef.current = { ...active, targetId: active.sourceId };
+          touchDragRef.current = { ...current, targetId: current.sourceId };
           return;
         }
         const targetId = decodeId(rawTarget);
-        if (!allowed(active.sourceId, targetId)) {
+        if (!allowed(current.sourceId, targetId)) {
           setDropTarget(null);
-          touchDragRef.current = { ...active, targetId: active.sourceId };
+          touchDragRef.current = { ...current, targetId: current.sourceId };
           return;
         }
-        const position = positionForPointer(hit, event.clientY);
-        touchDragRef.current = { sourceId: active.sourceId, targetId, position };
+        const position = positionForPointer(hit, event.clientX, event.clientY, axis);
+        touchDragRef.current = { ...current, targetId, position };
         setDropTarget((previous) =>
           previous?.id === targetId && previous.position === position
             ? previous
             : { id: targetId, position }
         );
-        autoScrollContainer(hit, event.clientY, scrollContainerSelector);
+        autoScrollContainer(hit, event.clientX, event.clientY, axis, scrollContainerSelector);
       },
       onPointerUp(event: ReactPointerEvent<HTMLElement>) {
-        const active = touchDragRef.current;
+        const current = touchDragRef.current;
+        if (!current) return;
         const anchor = event.currentTarget.closest<HTMLElement>('[data-reorder-id]');
         const snapshot =
-          active && active.targetId !== active.sourceId ? captureSiblingTops(anchor) : null;
+          current.active && current.targetId !== current.sourceId
+            ? captureSiblingOffsets(anchor, axis)
+            : null;
         clear();
-        if (active && active.targetId !== active.sourceId) {
-          onReorder(active.sourceId, active.targetId, active.position);
+        if (current.active && current.targetId !== current.sourceId) {
+          onReorder(current.sourceId, current.targetId, current.position);
           playSiblingFlip(snapshot);
         }
       },
       onPointerCancel() {
+        if (!touchDragRef.current) return;
         clear();
       },
     };

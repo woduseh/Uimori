@@ -91,6 +91,13 @@ export function ActionMenu({
   }, [open]);
   useLayoutEffect(() => {
     const node = ref.current;
+    const bodyEl = bodyRef.current;
+    if (open && supportsPopover && node?.open && bodyEl && !bodyEl.matches(':popover-open')) {
+      showManualPopover(bodyEl);
+    }
+  });
+  useLayoutEffect(() => {
+    const node = ref.current;
     if (!open || sheet || !node) {
       setResolvedPlacement(placement);
       return;

@@ -7,14 +7,36 @@
   cursor: grabbing;
 }
 
-[data-reorder-id][data-drop-position="before"] {
+[data-reorder-id]:not([data-reorder-axis="horizontal"])[data-drop-position="before"] {
   background: var(--accent-soft);
   box-shadow: inset 0 2px 0 var(--accent);
 }
 
-[data-reorder-id][data-drop-position="after"] {
+[data-reorder-id]:not([data-reorder-axis="horizontal"])[data-drop-position="after"] {
   background: var(--accent-soft);
   box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.reorder-step-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.reorder-step-buttons > .reorder-step-button {
+  width: var(--control-h-dense);
+  min-width: var(--control-h-dense);
+  height: var(--control-h-dense);
+  min-height: var(--control-h-dense);
+  color: var(--muted);
+}
+
+@media (hover: hover) {
+  .reorder-step-buttons > .reorder-step-button:hover:not(:disabled) {
+    background: var(--surface);
+    color: var(--text);
+  }
 }
 
 .reorder-handle {

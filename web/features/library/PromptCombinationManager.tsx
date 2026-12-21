@@ -10,9 +10,11 @@ import {
 import { resolvePromptValues, type PromptValue } from '../../../core/risu-prompt.js';
 import { deletionEndpoints, promptEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
+import { formatNumber } from '../../lib/format.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { SettingsDetail } from '../settings/SettingsDetail.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { ReorderStepButtons } from '../../ui/ReorderStepButtons.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { PromptControlFields } from './PromptControlFields.js';
@@ -89,6 +91,13 @@ export function PromptCombinationManager({
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [moveAnnouncement, setMoveAnnouncement] = useState<string | null>(null);
+  const pendingFocusRef = useRef<{
+    id: string;
+    kind: 'row' | 'step';
+    direction?: -1 | 1;
+    expectedIndex: number;
+  } | null>(null);
   const changed = !!editing && (title !== opened.title || JSON.stringify(values) !== opened.values);
   useEffect(() => {
     onDirtyChange?.(changed);
@@ -120,6 +129,36 @@ export function PromptCombinationManager({
   }, [baseItems, optimisticOrder]);
   const canReorder = items.length > 1 && !busy && !reordering;
 
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (reordering || !pending) return;
+    if (items.findIndex((item) => item.id === pending.id) !== pending.expectedIndex) return;
+    pendingFocusRef.current = null;
+    const container = list.current;
+    if (!container) return;
+    const row = [...container.querySelectorAll<HTMLElement>('[data-combination-id]')].find(
+      (element) => element.dataset.combinationId === pending.id
+    );
+    if (!row) return;
+    if (pending.kind === 'step' && pending.direction) {
+      const same = row.querySelector<HTMLButtonElement>(
+        `button[data-reorder-step="${pending.direction}"]`
+      );
+      if (same && !same.disabled) {
+        same.focus();
+        return;
+      }
+      const opposite = row.querySelector<HTMLButtonElement>(
+        `button[data-reorder-step="${-pending.direction}"]`
+      );
+      if (opposite && !opposite.disabled) {
+        opposite.focus();
+        return;
+      }
+    }
+    row.focus();
+  }, [reordering, items]);
+
   function reorderCombination(sourceId: string, targetId: string, position: 'before' | 'after') {
     if (sourceId === targetId || busy || reordering) return;
     const ids = items.map((item) => item.id);
@@ -131,6 +170,8 @@ export function PromptCombinationManager({
     if (target < 0) return;
     next.splice(target + (position === 'after' ? 1 : 0), 0, picked!);
     if (next.every((id, index) => id === ids[index])) return;
+    const nextPosition = next.indexOf(sourceId) + 1;
+    const movedTitle = items[from]?.title ?? '항목';
     setNotice(null);
     setOptimisticOrder(next);
     void moveAction.run(
@@ -142,24 +183,30 @@ export function PromptCombinationManager({
         });
         await reload?.();
         setOptimisticOrder(null);
+        setMoveAnnouncement(`${movedTitle} 항목을 ${formatNumber(nextPosition)}번째로 이동했어요.`);
         setNotice('옵션 프리셋 순서를 저장했어요.');
       },
       {
         onError: () => {
+          pendingFocusRef.current = null;
           setOptimisticOrder(null);
         },
       }
     );
   }
 
+  function stepCombination(id: string, offset: -1 | 1, kind: 'row' | 'step') {
+    const index = items.findIndex((item) => item.id === id);
+    const neighbor = items[index + offset];
+    if (!neighbor) return;
+    pendingFocusRef.current = { id, kind, direction: offset, expectedIndex: index + offset };
+    reorderCombination(id, neighbor.id, offset < 0 ? 'before' : 'after');
+  }
+
   const reorder = useReorderableList<string>({
     enabled: canReorder,
     onReorder: reorderCombination,
-    onStep: (id, offset) => {
-      const index = items.findIndex((item) => item.id === id);
-      const neighbor = items[index + offset];
-      if (neighbor) reorderCombination(id, neighbor.id, offset < 0 ? 'before' : 'after');
-    },
+    onStep: (id, offset) => stepCombination(id, offset, 'row'),
   });
   return (
     <SettingsDetail
@@ -236,12 +283,12 @@ export function PromptCombinationManager({
       <div className="prompt-combination-manager" ref={list} hidden={!!editing}>
         {items.length > 1 && (
           <p className="prompt-combination-hint muted">
-            {'항목을 드래그해서 표시 순서를 바꿀 수 있어요.'}
+            {'항목을 드래그하거나 버튼으로 표시 순서를 바꿀 수 있어요.'}
           </p>
         )}
         {items.length ? (
           <div className="prompt-combination-list" role="list" aria-label={'옵션 프리셋 목록'}>
-            {items.map((item) => {
+            {items.map((item, index) => {
               const compatible = matchesPromptCombination(
                 item,
                 combinationOwner(current, role),
@@ -274,6 +321,14 @@ export function PromptCombinationManager({
                     )}
                   </div>
                   <div className="prompt-combination-actions">
+                    {items.length > 1 && (
+                      <ReorderStepButtons
+                        canMoveBackward={index > 0}
+                        canMoveForward={index < items.length - 1}
+                        disabled={busy || reordering}
+                        onStep={(offset) => stepCombination(item.id, offset, 'step')}
+                      />
+                    )}
                     <button
                       type="button"
                       className="secondary prompt-combination-edit"
@@ -321,6 +376,9 @@ export function PromptCombinationManager({
         ) : (
           <p className="muted">{'저장한 옵션 프리셋이 없어요.'}</p>
         )}
+        <p className="sr-only" role="status" aria-live="polite">
+          {moveAnnouncement}
+        </p>
       </div>
       {(error || moveAction.error) && (
         <NoticeBanner tone="error">{error || moveAction.error}</NoticeBanner>

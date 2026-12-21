@@ -95,6 +95,53 @@
 :root[data-panel-resizing="right"] .side-panel-resizer[data-side="right"]::after {
   background: var(--accent);
 }
+.side-panel-resizer-steps {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: var(--z-raised);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: var(--hairline) solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--shadow-float);
+  opacity: 0;
+  pointer-events: none;
+  cursor: default;
+}
+.side-panel-resizer:hover .side-panel-resizer-steps,
+.side-panel-resizer:focus-within .side-panel-resizer-steps,
+:root[data-panel-resizing="left"] .side-panel-resizer[data-side="left"] .side-panel-resizer-steps,
+:root[data-panel-resizing="right"]
+  .side-panel-resizer[data-side="right"]
+  .side-panel-resizer-steps {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (pointer: coarse) {
+  .side-panel-resizer-steps {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.side-panel-resizer-steps > .side-panel-resizer-step {
+  width: var(--control-h-mini);
+  min-width: var(--control-h-mini);
+  height: var(--control-h-mini);
+  min-height: var(--control-h-mini);
+  border-radius: 999px;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .side-panel-resizer-steps > .side-panel-resizer-step:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--text);
+  }
+}
 :root[data-panel-resizing] {
   cursor: col-resize;
   user-select: none;
@@ -105,6 +152,9 @@
   }
   .side-panel-resizer::after {
     transition: background-color var(--motion-fast) var(--motion-ease-out);
+  }
+  .side-panel-resizer-steps {
+    transition: opacity var(--motion-fast) var(--motion-ease-out);
   }
   :root[data-panel-resizing] :is(.app-shell, .side-panel-resizer) {
     transition: none;

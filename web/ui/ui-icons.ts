@@ -87,4 +87,9 @@ export {
   MessageSquareQuote as VoiceIcon,
   ScrollText as LedgerIcon,
   Feather as WorkIcon,
+  Crop as CropIcon,
+  UnfoldHorizontal as WidenIcon,
+  FoldHorizontal as NarrowIcon,
+  UnfoldVertical as TallerIcon,
+  FoldVertical as ShorterIcon,
 } from 'lucide-react';
