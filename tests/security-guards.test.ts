@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isSafeRegex } from '../core/safe-regex.js';
 import {
@@ -6,6 +9,7 @@ import {
   isAllowedComfyAuthorizationEnv,
   validateComfyAuthorizationEnv,
 } from '../core/illustration.js';
+import { createApp } from '../server/app.js';
 import { comfyUISystemStats } from '../server/illustration/comfyui-client.js';
 import { validateIllustrationSettings } from '../server/illustration/illustration-settings.js';
 import { executeRisuNative } from '../server/risu/risu-native-runtime.js';
@@ -14,6 +18,13 @@ import {
   decodeCssEscapes,
   isUnsafeStoryUiCssValue,
 } from '../web/features/reader/story-ui-theme.js';
+import {
+  isSafeResourceUrl,
+  sanitizeInlineStyle,
+  sanitizeSrcset,
+  sanitizeUntrustedCss,
+  stripCssImportRules,
+} from '../web/lib/css-sanitizer.js';
 
 describe('Regex ReDoS defense across Story UI, Risu triggers, and lore activation', () => {
   it('blocks adjacent, overlapping, nested, and backreference ReDoS patterns while keeping legitimate card regexes', () => {
@@ -223,8 +234,104 @@ describe('Story UI CSS escape and custom-property exfiltration defense', () => {
     expect(isUnsafeStoryUiCssValue('url("/api/assets/abc_123-XYZ")')).toBe(false);
     expect(isUnsafeStoryUiCssValue("url('/api/package-image-blobs/blob_9')")).toBe(false);
     expect(isUnsafeStoryUiCssValue('url(/api/illustration-images/img-7)')).toBe(false);
+    expect(isUnsafeStoryUiCssValue('url("/api/theme-assets/deadbeef_01")')).toBe(false);
+    expect(isUnsafeStoryUiCssValue('url("/api/fonts/font_1/file") format("woff2")')).toBe(false);
+    expect(isUnsafeStoryUiCssValue('url("/api/fonts/font_1/other")')).toBe(true);
     expect(isUnsafeStoryUiCssValue('var(--story-paper)')).toBe(false);
     expect(isUnsafeStoryUiCssValue('linear-gradient(180deg, #fff, #eee)')).toBe(false);
+  });
+
+  it('strips @import rules, unsafe CSS url() values, and external resource URLs while keeping local /api/ assets', () => {
+    const rawCss = [
+      '@import url("https://evil.example/a.css");',
+      '@\\69mport "https://evil.example/b.css";',
+      '.card { color: #222; background-image: url("https://evil.example/bg.png"); }',
+      '.local { background-image: url("/api/assets/img_1"); border-color: #333; }',
+      '@font-face { font-family: Local; src: url("/api/fonts/f_1/file") format("woff2"); }',
+      '.theme { background: url("/api/theme-assets/hash_9"); }',
+    ].join('\n');
+
+    expect(stripCssImportRules(rawCss)).not.toContain('evil.example/a.css');
+    expect(stripCssImportRules(rawCss)).not.toContain('evil.example/b.css');
+
+    const cleaned = sanitizeUntrustedCss(rawCss);
+    expect(cleaned).not.toContain('@import');
+    expect(cleaned).not.toContain('evil.example');
+    expect(cleaned).toContain('color: #222');
+    expect(cleaned).toContain('/api/assets/img_1');
+    expect(cleaned).toContain('/api/fonts/f_1/file');
+    expect(cleaned).toContain('/api/theme-assets/hash_9');
+
+    expect(
+      sanitizeInlineStyle(
+        'color: red; background-image: url("https://evil.example/x.png"); padding: 4px'
+      )
+    ).toBe('color: red; padding: 4px');
+    expect(
+      sanitizeInlineStyle('background-image: image-set(url("https://evil.example/x.png") 1x)')
+    ).toBe('');
+    expect(sanitizeInlineStyle('background-image: url("/api/package-image-blobs/b_1")')).toContain(
+      '/api/package-image-blobs/b_1'
+    );
+
+    expect(isSafeResourceUrl('/api/assets/abc_1')).toBe(true);
+    expect(isSafeResourceUrl('/api/package-image-blobs/hash_1')).toBe(true);
+    expect(isSafeResourceUrl('/api/illustration-images/img_1')).toBe(true);
+    expect(isSafeResourceUrl('/api/theme-assets/theme_1')).toBe(true);
+    expect(isSafeResourceUrl('/api/fonts/font_1/file')).toBe(true);
+    expect(isSafeResourceUrl('data:image/png;base64,iVBORw0KGgo=', { allowData: true })).toBe(true);
+    expect(isSafeResourceUrl('data:text/html,<script>alert(1)</script>', { allowData: true })).toBe(
+      false
+    );
+    expect(
+      isSafeResourceUrl('blob:http://127.0.0.1:3000/550e8400-e29b-41d4-a716-446655440000', {
+        allowBlob: true,
+      })
+    ).toBe(true);
+    expect(isSafeResourceUrl('https://evil.example/track.png', { allowData: true })).toBe(false);
+    expect(isSafeResourceUrl('//evil.example/track.png', { allowData: true })).toBe(false);
+    expect(isSafeResourceUrl('/api/assets/../secret')).toBe(false);
+
+    expect(
+      sanitizeSrcset('https://evil.example/a.png 1x, /api/assets/local_1 2x', { allowData: true })
+    ).toBe('/api/assets/local_1 2x');
+  });
+});
+
+describe('Document Content-Security-Policy hardening', () => {
+  it('returns a strict Content-Security-Policy header on GET /', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-csp-test-'));
+    const webRoot = join(dir, 'web');
+    const dbPath = join(dir, 'app.sqlite');
+    const app = await (async () => {
+      const { mkdirSync } = await import('node:fs');
+      mkdirSync(webRoot, { recursive: true });
+      writeFileSync(join(webRoot, 'index.html'), '<!doctype html><html><body>ok</body></html>');
+      return createApp({ dbPath, buildId: 'test-csp', webRoot, testMode: true });
+    })();
+    try {
+      const res = await app.inject({ method: 'GET', url: '/' });
+      expect(res.statusCode).toBe(200);
+      const csp = String(res.headers['content-security-policy'] ?? '');
+      for (const directive of [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "media-src 'self' blob:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "frame-ancestors 'none'",
+        "form-action 'self'",
+      ]) {
+        expect(csp, `expected CSP to include ${directive}`).toContain(directive);
+      }
+    } finally {
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { sanitizeUntrustedCss, withResourceSanitizeHook } from '../../lib/css-sanitizer.js';
 
 export type PreparedRisuMessage = {
   html: string;
@@ -50,39 +51,46 @@ export function prepareRisuMessage(html: string, css = ''): PreparedRisuMessage 
     placeholder.dataset.risuStyle = key;
     node.replaceWith(placeholder);
   }
-  template.innerHTML = DOMPurify.sanitize(template.innerHTML, {
-    ADD_ATTR: [
-      'risu-trigger',
-      'risu-btn',
-      'risu-form',
-      'risu-ctrl',
-      'risu-id',
-      'risu-mark',
-      'data-risu-style',
-    ],
-    ADD_URI_SAFE_ATTR: [
-      'risu-trigger',
-      'risu-btn',
-      'risu-form',
-      'risu-ctrl',
-      'risu-id',
-      'risu-mark',
-    ],
-    ALLOW_DATA_ATTR: true,
-    ALLOW_ARIA_ATTR: true,
-    SANITIZE_DOM: false,
-    FORBID_TAGS: ['script', 'iframe', 'frame', 'object', 'embed', 'base', 'meta', 'link'],
-    FORBID_ATTR: ['srcdoc', 'formaction', 'action', 'autofocus', 'nonce'],
-    RETURN_TRUSTED_TYPE: false,
-  });
+  template.innerHTML = withResourceSanitizeHook(DOMPurify, () =>
+    DOMPurify.sanitize(template.innerHTML, {
+      ADD_ATTR: [
+        'risu-trigger',
+        'risu-btn',
+        'risu-form',
+        'risu-ctrl',
+        'risu-id',
+        'risu-mark',
+        'data-risu-style',
+      ],
+      ADD_URI_SAFE_ATTR: [
+        'risu-trigger',
+        'risu-btn',
+        'risu-form',
+        'risu-ctrl',
+        'risu-id',
+        'risu-mark',
+      ],
+      ALLOW_DATA_ATTR: true,
+      ALLOW_ARIA_ATTR: true,
+      SANITIZE_DOM: false,
+      FORBID_TAGS: ['script', 'iframe', 'frame', 'object', 'embed', 'base', 'meta', 'link'],
+      FORBID_ATTR: ['srcdoc', 'formaction', 'action', 'autofocus', 'nonce', 'ping'],
+      RETURN_TRUSTED_TYPE: false,
+    })
+  );
   for (const node of template.content.querySelectorAll('[data-risu-style]')) {
     const value = styles.get(Element.prototype.getAttribute.call(node, 'data-risu-style') ?? '');
     if (value === undefined) {
       Element.prototype.remove.call(node);
       continue;
     }
+    const sanitized = sanitizeUntrustedCss(value);
+    if (!sanitized) {
+      Element.prototype.remove.call(node);
+      continue;
+    }
     const style = document.createElement('style');
-    style.textContent = value.replace(/<\/(?=style)/giu, '<\\/');
+    style.textContent = sanitized;
     Element.prototype.replaceWith.call(node, style);
   }
   const prunableTags = new Set([
@@ -199,5 +207,5 @@ export function prepareRisuMessage(html: string, css = ''): PreparedRisuMessage 
         .filter(Number.isSafeInteger)
     ),
   ];
-  return { html: template.innerHTML, css, actions, storyUiSlots };
+  return { html: template.innerHTML, css: sanitizeUntrustedCss(css), actions, storyUiSlots };
 }

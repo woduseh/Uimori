@@ -1,9 +1,15 @@
 import { UiError } from '../../lib/ui-error.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
+import { sanitizeUntrustedCss, withResourceSanitizeHook } from '../../lib/css-sanitizer.js';
 import DOMPurify from 'dompurify';
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_THEME_TEMPLATE, THEME_SLOTS, type Theme } from '../../../core/themes.js';
+import {
+  DEFAULT_THEME_TEMPLATE,
+  isBuiltinThemeId,
+  THEME_SLOTS,
+  type Theme,
+} from '../../../core/themes.js';
 import { ThemeContext } from './ThemeContext.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 
@@ -13,15 +19,26 @@ export function parseThemeTemplate(html: string): {
 } {
   const template = document.createElement('template');
   template.innerHTML = html || DEFAULT_THEME_TEMPLATE;
-  const fragment = DOMPurify.sanitize(template.content, {
-    RETURN_DOM_FRAGMENT: true,
-    SANITIZE_DOM: false,
-    ADD_TAGS: ['slot', 'style'],
-    ADD_ATTR: ['name'],
-    ALLOW_DATA_ATTR: true,
-    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'link', 'base', 'meta', 'form'],
-  });
+  const fragment = withResourceSanitizeHook(DOMPurify, () =>
+    DOMPurify.sanitize(template.content, {
+      RETURN_DOM_FRAGMENT: true,
+      SANITIZE_DOM: false,
+      ADD_TAGS: ['slot', 'style'],
+      ADD_ATTR: ['name'],
+      ALLOW_DATA_ATTR: true,
+      FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'link', 'base', 'meta', 'form'],
+      FORBID_ATTR: ['srcdoc', 'formaction', 'action', 'autofocus', 'nonce', 'ping'],
+    })
+  );
   const strippedCount = DOMPurify.removed.length;
+  for (const styleEl of fragment.querySelectorAll('style')) {
+    const sanitized = sanitizeUntrustedCss(styleEl.textContent ?? '');
+    if (!sanitized) {
+      styleEl.remove();
+    } else {
+      styleEl.textContent = sanitized;
+    }
+  }
   const slots = [...fragment.querySelectorAll('slot')];
   for (const name of THEME_SLOTS) {
     if (slots.filter((slot) => slot.name === name).length !== 1)
@@ -74,7 +91,8 @@ export function ThemeFrame({
   const [hasPortrait, setHasPortrait] = useState(false);
   const [hasRequestPersona, setHasRequestPersona] = useState(false);
   const html = theme?.templateHtml ?? '';
-  const css = theme?.templateCss ?? '';
+  const rawCss = theme?.templateCss ?? '';
+  const css = theme && isBuiltinThemeId(theme.id) ? rawCss : sanitizeUntrustedCss(rawCss);
   useLayoutEffect(() => {
     if (!host.current) return;
     const root = host.current.shadowRoot ?? host.current.attachShadow({ mode: 'open' });

@@ -135,8 +135,19 @@ export type AppOptions = {
   onRoute?: (route: RouteOptions) => void;
 };
 export type App = FastifyInstance & { store: Store; controls: Controls };
-const DOCUMENT_CONTENT_SECURITY_POLICY =
-  "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const DOCUMENT_CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+].join('; ');
 
 export async function createApp(options: AppOptions): Promise<App> {
   const network = networkPolicy(options);

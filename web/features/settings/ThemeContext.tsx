@@ -14,6 +14,7 @@ import { BUILTIN_PALETTES } from '../../../core/theme-palettes.js';
 import {
   DEFAULT_BUILTIN_THEME,
   defaultThemePreferences,
+  isBuiltinThemeId,
   resolveTheme,
   THEME_COLOR_KEYS,
   themeWrapsBody,
@@ -24,6 +25,7 @@ import {
 } from '../../../core/themes.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { sanitizeUntrustedCss } from '../../lib/css-sanitizer.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { readOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
 import { useShortcut } from '../../lib/shortcuts.js';
@@ -153,12 +155,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       syncBrowserThemeColor();
     });
     observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+    const isBuiltin = isBuiltinThemeId(active.id);
     const style = document.createElement('style');
     style.id = 'uimori-theme-css';
-    style.textContent = active.appCss;
+    style.textContent = isBuiltin ? active.appCss : sanitizeUntrustedCss(active.appCss);
     document.head.append(style);
     syncBrowserThemeColor();
-    updateMessageTheme(document, active.messageCss);
+    updateMessageTheme(
+      document,
+      isBuiltin ? active.messageCss : sanitizeUntrustedCss(active.messageCss)
+    );
     const removeAssets = applyThemeAssets(root, active.assets);
     return () => {
       removeAssets();

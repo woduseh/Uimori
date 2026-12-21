@@ -4,7 +4,15 @@ import {
   type StoryUiStyleSetting,
 } from '#story-ui/scan';
 import { useContext } from 'react';
+import {
+  decodeCssEscapes,
+  hasBalancedCssDelimiters,
+  isUnsafeCssValue as isUnsafeStoryUiCssValue,
+  stripCssImportRules,
+} from '../../lib/css-sanitizer.js';
 import { ThemeContext } from '../settings/ThemeContext.js';
+
+export { decodeCssEscapes, isUnsafeStoryUiCssValue };
 
 export function useStoryUiPresentation(
   style: StoryUiStyleSetting | undefined,
@@ -20,37 +28,6 @@ export function useStoryUiPresentation(
 }
 
 const SAFE_KEYFRAME_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
-
-function hasBalancedCssDelimiters(text: string): boolean {
-  let depth = 0;
-  let quote: '"' | "'" | null = null;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (quote) {
-      if (ch === '\\') {
-        i++;
-        continue;
-      }
-      if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === '/' && text[i + 1] === '*') {
-      const end = text.indexOf('*/', i + 2);
-      if (end < 0) return false;
-      i = end + 1;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '{') {
-      depth++;
-    } else if (ch === '}') {
-      depth--;
-      if (depth < 0) return false;
-    }
-  }
-  return quote === null && depth === 0;
-}
 
 function safeConditionalHeader(
   rule: CSSMediaRule | CSSSupportsRule | CSSContainerRule,
@@ -90,9 +67,11 @@ function compileScopedStoryCss(
   }
 ): string {
   if (!css.trim() || typeof CSSStyleSheet === 'undefined') return '';
+  const stripped = stripCssImportRules(css);
+  if (!stripped.trim()) return '';
   const sheet = new CSSStyleSheet();
   try {
-    sheet.replaceSync(css);
+    sheet.replaceSync(stripped);
   } catch {
     return '';
   }
@@ -200,6 +179,7 @@ export function scopedStoryBoardCss(css: string, id: string): string {
     id,
     keyframePrefix: 'story-board',
     limitSelector: '.story-ui-block',
+    sanitize: true,
   });
 }
 
@@ -209,67 +189,11 @@ export function scopedStoryUiCss(css: string, id: string): string {
     id,
     keyframePrefix: 'story-ui',
     extraScopeSelector: '[data-story-ui-style]',
+    sanitize: true,
   });
 }
 
-const STORED_IMAGE_PATH =
-  /^\/api\/(?:assets|package-image-blobs|illustration-images)\/[A-Za-z0-9_-]+$/;
-const URL_CALL_RE = /(?:^|[^A-Za-z0-9_-])url\s*\(([^)]*)\)/gi;
-const ANY_URL_OPEN_RE = /(?:^|[^A-Za-z0-9_-])url\s*\(/gi;
-const FETCHING_RE =
-  /(?:^|[^A-Za-z0-9_-])(?:(?:-[a-z]+-)?image-set|src|image|element|cross-fade)\s*\(/i;
-const EXTERNAL_REF_RE = /(?:https?:|data:|blob:|file:|javascript:|\/\/)/i;
 const ANIMATION = /^(?:-webkit-)?animation(?:-name)?$/;
-
-export function decodeCssEscapes(value: string): string {
-  return value.replace(
-    /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f]))/g,
-    (_match, hex: string | undefined, literal: string | undefined) => {
-      if (literal !== undefined) return literal;
-      const code = Number.parseInt(hex!, 16);
-      if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return '\uFFFD';
-      return String.fromCodePoint(code);
-    }
-  );
-}
-
-function isSafeStoredUrlArg(rawArg: string): boolean {
-  const trimmed = rawArg.trim();
-  let inner = trimmed;
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
-  ) {
-    inner = trimmed.slice(1, -1).trim();
-  }
-  return STORED_IMAGE_PATH.test(inner);
-}
-
-export function isUnsafeStoryUiCssValue(
-  value: string,
-  options?: { customProperty?: boolean }
-): boolean {
-  const customProperty = options?.customProperty === true;
-  const variants = [
-    value,
-    decodeCssEscapes(value.replace(/\/\*[\s\S]*?\*\//g, '')),
-    decodeCssEscapes(value.replace(/\/\*[\s\S]*?\*\//g, ' ')),
-  ];
-  for (const variant of variants) {
-    if (FETCHING_RE.test(variant)) return true;
-    const opens = variant.match(ANY_URL_OPEN_RE)?.length ?? 0;
-    if (customProperty) {
-      if (opens > 0 || EXTERNAL_REF_RE.test(variant)) return true;
-      continue;
-    }
-    if (opens > 0) {
-      const matches = [...variant.matchAll(URL_CALL_RE)];
-      if (matches.length !== opens) return true;
-      if (matches.some((match) => !isSafeStoredUrlArg(match[1] ?? ''))) return true;
-    }
-  }
-  return false;
-}
 
 export function modelStoryUiCss(css: string, id: string): string {
   return compileScopedStoryCss(css, {

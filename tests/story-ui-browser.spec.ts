@@ -1192,3 +1192,183 @@ test('mobile settings index and theme favorites find layouts without applying th
   expect(await page.locator('html').getAttribute('data-uimori-theme')).toBe(currentTheme);
   expect(requests).toEqual([]);
 });
+
+test('sanitizes untrusted CSS and external URLs across Risu messages, ThemeFrame, and Story UI', async ({
+  page,
+}) => {
+  await page.goto(origin);
+  const result = await page.evaluate(async () => {
+    const risuMessagePath = '/web/features/reader/risu-message.ts';
+    const storyUiThemePath = '/web/features/reader/story-ui-theme.ts';
+    const themeFramePath = '/web/features/settings/ThemeFrame.tsx';
+    const { prepareRisuMessage } = await import(risuMessagePath);
+    const { scopedStoryBoardCss, scopedStoryUiCss } = await import(storyUiThemePath);
+    const { parseThemeTemplate } = await import(themeFramePath);
+
+    const prepared = prepareRisuMessage(
+      [
+        '<style>',
+        '@import url("https://evil.invalid/import.css");',
+        '.leak { color: green; background-image: url("https://evil.invalid/bg.png"); }',
+        '.safe { background-image: url("/api/assets/local_img_1"); }',
+        '</style>',
+        '<img id="bad-img" src="https://evil.invalid/img.png" srcset="https://evil.invalid/s.png 1x, /api/assets/local_img_1 2x">',
+        '<img id="good-img" src="/api/package-image-blobs/blob_1">',
+        '<img id="data-img" src="data:image/png;base64,iVBORw0KGgo=">',
+        '<video id="bad-vid" poster="https://evil.invalid/poster.png" src="https://evil.invalid/v.mp4"></video>',
+        '<div id="styled" style="color: blue; background-image: url(https://evil.invalid/inline.png)">ok</div>',
+      ].join('\n'),
+      '@import "https://evil.invalid/extra.css"; .extra { color: red; background: url("https://evil.invalid/x.png"); }'
+    );
+
+    const parsedTheme = parseThemeTemplate(
+      [
+        '<style>@import url("https://evil.invalid/t.css"); .frame { color: purple; background: url("https://evil.invalid/t.png"); } .ok { background: url("/api/theme-assets/hash_1"); }</style>',
+        '<img id="theme-bad" src="https://evil.invalid/theme.png">',
+        '<img id="theme-good" src="/api/theme-assets/hash_1">',
+        '<slot name="request"></slot><slot name="heading"></slot><slot name="body"></slot><slot name="actions"></slot>',
+      ].join('')
+    );
+    const themeWrap = document.createElement('div');
+    themeWrap.append(parsedTheme.fragment);
+
+    const boardCss = scopedStoryBoardCss(
+      '@import url("https://evil.invalid/b.css"); .b { color: teal; background: url("https://evil.invalid/b.png"); } .ok { background: url("/api/illustration-images/ill_1"); }',
+      'board-1'
+    );
+    const uiCss = scopedStoryUiCss(
+      '@import "https://evil.invalid/u.css"; .u { color: navy; background: url("https://evil.invalid/u.png"); } .ok { background: url("/api/fonts/font_1/file"); }',
+      'ui-1'
+    );
+
+    return {
+      risuHtml: prepared.html,
+      risuCss: prepared.css,
+      themeHtml: themeWrap.innerHTML,
+      themeStrippedCount: parsedTheme.strippedCount,
+      boardCss,
+      uiCss,
+    };
+  });
+
+  expect(result.risuHtml).not.toContain('evil.invalid');
+  expect(result.risuHtml).not.toContain('@import');
+  expect(result.risuHtml).toContain('color: green');
+  expect(result.risuHtml).toContain('/api/assets/local_img_1');
+  expect(result.risuHtml).toContain('/api/package-image-blobs/blob_1');
+  expect(result.risuHtml).toContain('data:image/png;base64,iVBORw0KGgo=');
+  expect(result.risuHtml).toContain('color: blue');
+  expect(result.risuCss).not.toContain('evil.invalid');
+  expect(result.risuCss).not.toContain('@import');
+  expect(result.risuCss).toContain('color: red');
+
+  expect(result.themeHtml).not.toContain('evil.invalid');
+  expect(result.themeHtml).not.toContain('@import');
+  expect(result.themeHtml).toContain('color: purple');
+  expect(result.themeHtml).toContain('/api/theme-assets/hash_1');
+  expect(result.themeStrippedCount).toBeGreaterThan(0);
+
+  expect(result.boardCss).not.toContain('evil.invalid');
+  expect(result.boardCss).not.toContain('@import');
+  expect(result.boardCss).toContain('color: teal');
+  expect(result.boardCss).toContain('/api/illustration-images/ill_1');
+
+  expect(result.uiCss).not.toContain('evil.invalid');
+  expect(result.uiCss).not.toContain('@import');
+  expect(result.uiCss).toContain('color: navy');
+  expect(result.uiCss).toContain('/api/fonts/font_1/file');
+});
+
+test('RisuAI card with external CSS and image URLs triggers zero cross-origin requests under strict CSP', async ({
+  page,
+  request,
+}) => {
+  const { createServer } = await import('node:http');
+  const receivedCanaryRequests: string[] = [];
+  const canaryServer = createServer((req, res) => {
+    receivedCanaryRequests.push(`${req.method ?? 'GET'} ${req.url ?? '/'}`);
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('canary');
+  });
+  await new Promise<void>((resolve) => canaryServer.listen(0, '127.0.0.1', resolve));
+  const address = canaryServer.address();
+  const canaryOrigin =
+    typeof address === 'object' && address ? `http://127.0.0.1:${address.port}` : '';
+
+  try {
+    const docRes = await request.get('/');
+    expect(docRes.status()).toBe(200);
+    const csp = docRes.headers()['content-security-policy'] ?? '';
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("img-src 'self' data: blob:");
+    expect(csp).toContain("style-src 'self' 'unsafe-inline'");
+    expect(csp).toContain("font-src 'self' data:");
+    expect(csp).toContain("media-src 'self' blob:");
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).toContain("form-action 'self'");
+
+    const firstMes = [
+      '<style>',
+      `@import url("${canaryOrigin}/css-import-canary.css");`,
+      `.canary-box { width: 16px; height: 16px; background-image: url("${canaryOrigin}/css-bg-canary.png"); color: rgb(20, 120, 80); }`,
+      '</style>',
+      '<div class="canary-box">canary</div>',
+      `<img src="${canaryOrigin}/img-canary.png" alt="canary">`,
+    ].join('\n');
+
+    const { nativeContent } = await import('./fixtures/native-content.js');
+    const createdBot = await request.post('/api/content', {
+      data: {
+        kind: 'bot',
+        title: 'CSP Canary Bot',
+        description: 'Canary card',
+        text: 'Canary body',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent(
+          {
+            name: 'CSP Canary Bot',
+            description: 'Canary card',
+            first_mes: firstMes,
+          },
+          { id: 'csp-canary-bot' }
+        ),
+      },
+    });
+    expect(createdBot.ok(), await createdBot.text()).toBe(true);
+    const bot = (await createdBot.json()) as {
+      id: string;
+      revision: number;
+      package?: { starts?: { id: string }[] };
+    };
+
+    const chatRes = await request.post('/api/chats', {
+      data: { botId: bot.id, title: 'CSP Canary Chat' },
+    });
+    expect(chatRes.ok(), await chatRes.text()).toBe(true);
+    const chat = (await chatRes.json()) as { id: string; settingsRevision: number };
+    const profile = (await (await request.get(`/api/chats/${chat.id}/profile`)).json()) as {
+      revision: number;
+    };
+
+    const startRes = await request.post(`/api/chats/${chat.id}/package-start`, {
+      data: {
+        packageId: bot.id,
+        packageRevision: bot.revision,
+        startId: bot.package?.starts?.[0]?.id,
+        expectedSettingsRevision: chat.settingsRevision,
+        expectedProfileRevision: profile.revision,
+        idempotencyKey: 'csp-canary-start',
+      },
+    });
+    expect(startRes.ok(), await startRes.text()).toBe(true);
+
+    await page.goto(`/?chat=${encodeURIComponent(chat.id)}`);
+    await expect(page.getByTestId('source-text')).toContainText('canary');
+    await page.waitForTimeout(300);
+
+    expect(receivedCanaryRequests).toEqual([]);
+  } finally {
+    await new Promise<void>((resolve) => canaryServer.close(() => resolve()));
+  }
+});
