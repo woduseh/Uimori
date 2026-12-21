@@ -165,7 +165,7 @@ export type RisuCbsDeps = {
     checkBudget?: () => void
     isTauri: boolean
     isNodeServer: boolean
-    isMobile: boolean
+    isMobile: boolean | (() => boolean)
     appVer: string
 }
 

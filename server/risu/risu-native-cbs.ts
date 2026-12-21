@@ -12,6 +12,7 @@ import {
 } from '../../core/risu-native.js';
 import { createNativeRisuWorkerSession, runNativeRisuWorker } from './risu-native-worker.js';
 import { recordNativeRisuEntropy } from './risu-native-entropy.js';
+import { recordNativeRisuViewportDependency } from './risu-native-viewport.js';
 
 export type NativeRisuCbsContext = {
   native: RisuContentSource;
@@ -182,7 +183,10 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
       recordNativeRisuEntropy();
       return (context.random ?? Math.random)();
     },
-    getViewport: () => context.viewport,
+    getViewport: () => {
+      recordNativeRisuViewportDependency('exact');
+      return context.viewport;
+    },
     findCharacterbyId: (id) => (id === native.sourceHash ? chara : null),
     unsupportedNames: new Set(),
     maxOutputChars: EXECUTION_INPUT_MAX_CHARS,
@@ -191,7 +195,10 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
     },
     isTauri: false,
     isNodeServer: true,
-    isMobile: Boolean(context.viewport && context.viewport.width <= 760),
+    isMobile: () => {
+      recordNativeRisuViewportDependency('mobile');
+      return Boolean(context.viewport && context.viewport.width <= 760);
+    },
     appVer: 'uimori',
   });
   return {

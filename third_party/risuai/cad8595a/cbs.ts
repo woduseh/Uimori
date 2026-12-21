@@ -99,7 +99,7 @@ export type CBSRegisterArg = {
     callInternalFunction: (args: string[]) => string,
     isTauri: boolean,
     isNodeServer: boolean,
-    isMobile: boolean,
+    isMobile: boolean | (() => boolean),
     appVer: string,
     // Uimori additions, see the file header.
     getTriggerId: () => string,
@@ -1869,7 +1869,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             const db = getDatabase()
             switch(args[0].toLocaleLowerCase()){
                 case 'mobile':{
-                    return isMobile ? '1' : '0'
+                    return (typeof isMobile === 'function' ? isMobile() : isMobile) ? '1' : '0'
                 }
                 case 'local':{
                     return isTauri ? '1' : '0'

@@ -1,5 +1,10 @@
 import { Worker } from 'node:worker_threads';
+import type { ViewportDependency } from '#contracts';
 import { nativeRisuEntropyMarker } from './risu-native-entropy.js';
+import {
+  isViewportDependency,
+  nativeRisuViewportDependencyMarker,
+} from './risu-native-viewport.js';
 
 export const typeScriptSourceHooks = String.raw`
 const { registerHooks } = require('node:module');
@@ -30,6 +35,7 @@ const pooledBootstrap = String.raw`
 const { parentPort } = require('node:worker_threads');
 ${typeScriptSourceHooks}
 const entropy = Symbol.for('uimori.native-risu.entropy');
+const viewportDependency = Symbol.for('uimori.native-risu.viewportDependency');
 const modules = new Map();
 const loadModule = href => {
   let cached = modules.get(href);
@@ -46,8 +52,14 @@ parentPort.on('message', async task => {
   try {
     const mod = await loadModule(task.module);
     globalThis[entropy] = false;
+    globalThis[viewportDependency] = 'none';
     const result = await mod[task.method](task.input);
-    parentPort.postMessage({ ok: true, result, entropyUsed: globalThis[entropy] === true });
+    parentPort.postMessage({
+      ok: true,
+      result,
+      entropyUsed: globalThis[entropy] === true,
+      viewportDependency: globalThis[viewportDependency] ?? 'none',
+    });
   } catch (error) {
     parentPort.postMessage({ ok: false, code: String(error?.message || error) });
   }
@@ -152,6 +164,7 @@ export function runNativeRisuWorker<T>(
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('CANCELLED'));
     const markEntropy = nativeRisuEntropyMarker();
+    const markViewportDependency = nativeRisuViewportDependencyMarker();
     const worker = acquirePooledWorker();
     let settled = false;
     const cleanup = () => {
@@ -180,8 +193,11 @@ export function runNativeRisuWorker<T>(
       result?: T;
       code?: string;
       entropyUsed?: boolean;
+      viewportDependency?: ViewportDependency;
     }) => {
       if (message.entropyUsed) markEntropy();
+      if (isViewportDependency(message.viewportDependency))
+        markViewportDependency(message.viewportDependency);
       if (message.ok) completeAndPark(undefined, message.result);
       else completeAndPark(new Error(message.code));
     };
@@ -220,6 +236,7 @@ export function createNativeRisuWorkerSession<Input, Result>(
         resolve: (result: Result) => void;
         reject: (error: Error) => void;
         markEntropy: () => void;
+        markViewportDependency: (dependency: ViewportDependency) => void;
         timer: ReturnType<typeof setTimeout>;
       }
     | undefined;
@@ -228,10 +245,13 @@ export function createNativeRisuWorkerSession<Input, Result>(
     result?: Result;
     code?: string;
     entropyUsed?: boolean;
+    viewportDependency?: ViewportDependency;
   }) => {
     const current = pending;
     if (!current || stopped) return;
     if (message.entropyUsed) current.markEntropy();
+    if (isViewportDependency(message.viewportDependency))
+      current.markViewportDependency(message.viewportDependency);
     if (!message.ok) return fail(new Error(message.code));
     pending = undefined;
     clearTimeout(current.timer);
@@ -278,11 +298,13 @@ export function createNativeRisuWorkerSession<Input, Result>(
       if (stopped) return Promise.reject(stopped);
       if (pending) return Promise.reject(new Error('RISU_NATIVE_WORKER_BUSY'));
       const markEntropy = nativeRisuEntropyMarker();
+      const markViewportDependency = nativeRisuViewportDependencyMarker();
       return new Promise<Result>((resolve, reject) => {
         pending = {
           resolve,
           reject,
           markEntropy,
+          markViewportDependency,
           timer: setTimeout(() => fail(new Error('RISU_NATIVE_TIMEOUT')), timeoutMs),
         };
         try {

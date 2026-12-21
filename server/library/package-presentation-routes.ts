@@ -2,35 +2,44 @@ import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { libraryEndpoints } from '#contracts';
+import { libraryEndpoints, type ViewportDependency } from '#contracts';
 import { libraryOperations } from '#contracts/operations';
 import { NOT_MODIFIED, rawJson, registerEndpoint } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
 import type { FastifyInstance } from 'fastify';
-import type { Store } from '../store.js';
-import {
-  successfulTranslation,
-  validateTranslationArtifact,
-} from '../execution/translation-artifacts.js';
+import type { Source, Store } from '../store.js';
+import type { Job, RunSnapshot } from '../../core/types.js';
+import type { ProfileSnapshot } from '../../core/product.js';
+import { validateTranslationArtifact } from '../execution/translation-artifacts.js';
 import {
   buildPackagePresentation,
+  createNativeRisuRenderSession,
   PACKAGE_PRESENTATION_RENDERER_VERSION,
+  viewportCacheBucket,
+  type NativeRisuRenderSession,
 } from './package-presentation.js';
-import { nativeSourceIdentity, nativeSourceSnapshot } from '../risu/risu-native-actions.js';
+import { nativeSourceIdentity, sharedReaderHistory } from '../risu/risu-native-actions.js';
 import { nativeRisuSessionKey } from '../risu/risu-native-context.js';
+import { readChatVariables } from '../chat/chat-variables.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
-import { readSourceStoredSnapshot } from '../execution/run-projections.js';
+import { buildStandaloneSourceSnapshot } from '../execution/run-projections.js';
 import { resolveReaderPresentationNarrative } from '../story/narrative-context.js';
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { readDisplayViewport } from '../display-viewport.js';
 import { ByteBoundedCache } from '../byte-bounded-cache.js';
 import { trackNativeRisuEntropy } from '../risu/risu-native-entropy.js';
+import { trackNativeRisuViewportDependency } from '../risu/risu-native-viewport.js';
 import type { NativeRisuCbsContext } from '../risu/risu-native-cbs.js';
 import { withRisuFailureCode } from '../risu/risu-failure-code.js';
 
 type Viewport = NativeRisuCbsContext['viewport'];
-type Presentation = { key: string; compute: () => Promise<Record<string, unknown>> };
-type Rendered = { body: string; cacheable: boolean };
+type PresentationCacheKeys = { none: string; mobile: string; exact: string };
+type Presentation = {
+  sourceId: string;
+  keys: PresentationCacheKeys;
+  compute: () => Promise<Record<string, unknown>>;
+};
+type Rendered = { body: string; cacheable: boolean; cacheKey: string };
 
 const presentations = new ByteBoundedCache<string>({
   maxBytes: 256 * 1024 * 1024,
@@ -148,6 +157,333 @@ export class PresentationDiskCache {
   }
 }
 
+function batchStoredRunSnapshots(store: Store, runIds: string[]): Map<string, RunSnapshot> {
+  const uniqueIds = [...new Set(runIds)];
+  const map = new Map<string, RunSnapshot>();
+  if (!uniqueIds.length) return map;
+  const placeholders = uniqueIds.map(() => '?').join(',');
+  const rows = store.db
+    .prepare(`SELECT id, snapshot FROM runs WHERE id IN (${placeholders})`)
+    .all(...uniqueIds) as { id: string; snapshot: string }[];
+  for (const row of rows) {
+    map.set(row.id, JSON.parse(row.snapshot) as RunSnapshot);
+  }
+  return map;
+}
+
+function batchSuccessfulTranslations(
+  store: Store,
+  sourcesById: Map<string, Source>
+): Map<string, Job> {
+  const sourceIds = [...sourcesById.keys()];
+  const result = new Map<string, Job>();
+  if (!sourceIds.length) return result;
+  const placeholders = sourceIds.map(() => '?').join(',');
+  const rows = store.db
+    .prepare(
+      `SELECT j.id, j.source_revision AS sourceRevision, j.source_hash AS sourceHash
+       FROM jobs j
+       JOIN job_results r ON r.job_id=j.id
+       WHERE j.source_revision IN (${placeholders})
+         AND j.kind='translation'
+         AND j.status='completed'
+       ORDER BY j.revision DESC, j.created_at DESC, j.id DESC`
+    )
+    .all(...sourceIds) as { id: string; sourceRevision: string; sourceHash: string }[];
+  const jobIdBySource = new Map<string, string>();
+  for (const row of rows) {
+    if (jobIdBySource.has(row.sourceRevision)) continue;
+    const source = sourcesById.get(row.sourceRevision);
+    if (source && source.hash === row.sourceHash) {
+      jobIdBySource.set(row.sourceRevision, row.id);
+    }
+  }
+  if (!jobIdBySource.size) return result;
+  const jobsById = store.jobsBatch([...jobIdBySource.values()], 'execution', sourcesById);
+  for (const [sourceId, jobId] of jobIdBySource) {
+    const job = jobsById.get(jobId);
+    if (job) result.set(sourceId, job);
+  }
+  return result;
+}
+
+export function preparePresentationBatch(
+  store: Store,
+  chatId: string,
+  sourceIds: string[],
+  viewport: Viewport,
+  now: () => number,
+  getRenderer?: () => NativeRisuRenderSession
+): Presentation[] {
+  const uniqueSourceIds = [...new Set(sourceIds)];
+  const chat = store.chat(chatId);
+  const currentSettings = resolveRunSettings(store.db, chat.settings);
+  const allowBotAssets = botAssetsEnabled(currentSettings);
+  const loadedSources = store.sourcesBatch(uniqueSourceIds);
+  const sourcesById = new Map<string, Source>();
+  for (const source of loadedSources) {
+    if (source.chatId === chatId) sourcesById.set(source.id, source);
+  }
+  for (const sourceId of uniqueSourceIds) {
+    if (!sourcesById.has(sourceId)) throw new HttpError(404, 'Source not found');
+  }
+  const runIds: string[] = [];
+  for (const sourceId of uniqueSourceIds) {
+    const source = sourcesById.get(sourceId)!;
+    if (source.runId) runIds.push(source.runId);
+  }
+  const runSnapshotsById = batchStoredRunSnapshots(store, runIds);
+  const translationsBySourceId = batchSuccessfulTranslations(store, sourcesById);
+
+  let settledProfileLoaded = false;
+  let settledProfile: ProfileSnapshot | undefined;
+  const getSettledProfile = () => {
+    if (!settledProfileLoaded) {
+      settledProfileLoaded = true;
+      settledProfile = store.product.snapshotReadOnly(chatId, 'inspect', chat.headRevision);
+    }
+    return settledProfile;
+  };
+
+  let nativeShared:
+    | {
+        history: RunSnapshot['history'];
+        logicalHistory: NonNullable<RunSnapshot['logicalHistory']>;
+        historyDigest: string;
+        historyRevisions: Set<string>;
+        variables: ReturnType<typeof readChatVariables>;
+        authorNote: string | undefined;
+        headHash: string;
+        indexedLogicalBySource: Map<
+          string,
+          Array<NonNullable<RunSnapshot['logicalHistory']>[number] & { index: number }>
+        >;
+      }
+    | undefined;
+  const getNativeShared = () => {
+    if (!nativeShared) {
+      const shared = sharedReaderHistory(store, chatId, chat.headRevision);
+      const variables = readChatVariables(store, chatId);
+      const authorNote = store.product.profile(chatId).authorNote;
+      const head = chat.headRevision;
+      const headHash = head ? (sourcesById.get(head)?.hash ?? store.source(head).hash) : '';
+      const indexedLogicalBySource = new Map<
+        string,
+        Array<NonNullable<RunSnapshot['logicalHistory']>[number] & { index: number }>
+      >();
+      const nonAuthored = (shared.logicalHistory ?? []).filter(
+        (entry) => entry.sourceKind !== 'authored-start'
+      );
+      for (let index = 0; index < nonAuthored.length; index++) {
+        const entry = nonAuthored[index]!;
+        if (!entry.sourceRevision) continue;
+        let bucket = indexedLogicalBySource.get(entry.sourceRevision);
+        if (!bucket) {
+          bucket = [];
+          indexedLogicalBySource.set(entry.sourceRevision, bucket);
+        }
+        bucket.push({ ...entry, index });
+      }
+      nativeShared = {
+        history: shared.history,
+        logicalHistory: shared.logicalHistory,
+        historyDigest: shared.digest ?? '',
+        historyRevisions: new Set(shared.history.map((entry) => entry.revision)),
+        variables,
+        authorNote,
+        headHash,
+        indexedLogicalBySource,
+      };
+    }
+    return nativeShared;
+  };
+
+  const results: Presentation[] = [];
+  for (const sourceId of uniqueSourceIds) {
+    const source = sourcesById.get(sourceId)!;
+    const rawStored = source.runId
+      ? (() => {
+          const found = runSnapshotsById.get(source.runId);
+          if (!found) throw new HttpError(404, 'Run not found');
+          return found;
+        })()
+      : buildStandaloneSourceSnapshot(store, source);
+    const { phaseSpans: _phaseSpans, ...stored } = rawStored;
+    const { settled, ...saved } = stored;
+    const baseProfile = settled ? getSettledProfile() : stored.profile;
+    const snapshot = baseProfile
+      ? { ...(settled ? saved : stored), profile: baseProfile }
+      : settled
+        ? saved
+        : stored;
+    if (snapshot.chatId !== source.chatId) throw new HttpError(409, 'Source run mismatch');
+
+    const job = translationsBySourceId.get(source.id) ?? null;
+    let translation: { text: string; sourceRevision: string; sourceHash: string } | undefined;
+    if (job?.status === 'completed' && job.sourceHash === source.hash) {
+      validateTranslationArtifact(job, source);
+      translation = {
+        text: job.result!.text ?? '',
+        sourceRevision: source.id,
+        sourceHash: source.hash,
+      };
+    }
+    const translationIdentity = translation
+      ? { id: job!.id, revision: job!.revision ?? 0, text: digest(translation.text) }
+      : null;
+
+    if (snapshot.profile?.packages?.some((pkg) => pkg.nativeRisu)) {
+      const shared = getNativeShared();
+      if (!shared.historyRevisions.has(source.id))
+        throw new HttpError(409, 'RISU_NATIVE_SOURCE_OUTSIDE_CHAT');
+      const profile: ProfileSnapshot = { ...snapshot.profile };
+      if (shared.variables.revision > 0) profile.variableState = shared.variables;
+      else delete profile.variableState;
+      if (shared.authorNote === undefined) delete profile.authorNote;
+      else profile.authorNote = shared.authorNote;
+      const liveSnapshot: RunSnapshot = {
+        ...snapshot,
+        settings: currentSettings,
+        profile,
+        history: shared.history,
+        parentRevision: chat.headRevision,
+      };
+      delete liveSnapshot.nativeRisuExecution;
+      liveSnapshot.logicalHistory = shared.logicalHistory;
+
+      const own = snapshot;
+      const head = liveSnapshot.parentRevision!;
+      const nativeAction = {
+        program: nativeRisuSessionKey(liveSnapshot),
+        sourceIdentity: nativeSourceIdentity(source.id, stored),
+        expectedHeadRevision: head,
+        expectedHeadHash: shared.headHash,
+        expectedVariableRevision: shared.variables.revision,
+      };
+      const { history: _history, logicalHistory: _logical, ...rest } = liveSnapshot;
+      const snapshotDigest = digest([digest(rest), shared.historyDigest]);
+      const keyFor = (dependency: ViewportDependency) =>
+        digest({
+          version: PACKAGE_PRESENTATION_RENDERER_VERSION,
+          chatId,
+          source: { id: source.id, hash: source.hash },
+          translation: translationIdentity,
+          viewportBucket: viewportCacheBucket(viewport, dependency),
+          snapshot: snapshotDigest,
+          nativeAction,
+        });
+      const keys: PresentationCacheKeys = {
+        none: keyFor('none'),
+        mobile: keyFor('mobile'),
+        exact: keyFor('exact'),
+      };
+      results.push({
+        sourceId: source.id,
+        keys,
+        compute: async () => {
+          const first = isAuthoredOpening(own);
+          const messages = first
+            ? [{ text: source.text, index: -1, role: 'assistant' as const, primary: true }]
+            : (shared.indexedLogicalBySource.get(source.id) ?? [])
+                .filter(
+                  (entry) =>
+                    entry.id !== `request:${source.id}` &&
+                    !(own.nativeRisuAuthored && entry.role === 'user')
+                )
+                .map((entry) => ({
+                  text: entry.text,
+                  index: entry.index,
+                  role: entry.role,
+                  primary: own.nativeRisuAuthored
+                    ? entry.role === 'assistant'
+                    : entry.id === `source:${source.id}`,
+                }));
+          const presentation = await buildPackagePresentation(
+            liveSnapshot,
+            { ...source, ...(translation ? { translation } : {}) },
+            {
+              viewport,
+              now: now(),
+              snapshotDigest,
+              nativeMessages: messages,
+              ...(getRenderer ? { renderer: getRenderer() } : {}),
+            }
+          );
+          return {
+            ...presentation,
+            translationId: translationIdentity?.id ?? null,
+            translationRevision: translationIdentity?.revision ?? null,
+            nativeAction,
+          };
+        },
+      });
+      continue;
+    }
+
+    const restored = settled
+      ? (() => {
+          const base = { ...saved, settings: currentSettings, profile: baseProfile };
+          const narrative = store.narrativeLedger
+            ? resolveReaderPresentationNarrative(store, base, chat)
+            : undefined;
+          return narrative ? { ...base, narrative } : base;
+        })()
+      : { ...stored, settings: currentSettings };
+    const otherPackages = (restored.profile?.packages ?? [])
+      .filter((pkg) => pkg.id !== restored.profile?.nativeWork?.id)
+      .map((pkg) => ({
+        id: pkg.id,
+        revision: pkg.revision,
+        images: (pkg.images ?? []).map((img) => img.blobHash),
+      }));
+    const nonRisuKey = digest({
+      version: PACKAGE_PRESENTATION_RENDERER_VERSION,
+      chatId,
+      source: { id: source.id, hash: source.hash },
+      translation: translationIdentity,
+      allowBotAssets,
+      request: restored.request,
+      workDirectionValues: restored.workDirection?.values ?? null,
+      workSession: restored.profile?.workSession ?? null,
+      packageStart: restored.packageStart ?? null,
+      visualReceipt: restored.visualReceipt ?? null,
+      nativeWork: restored.profile?.nativeWork
+        ? { id: restored.profile.nativeWork.id, revision: restored.profile.nativeWork.revision }
+        : null,
+      otherPackages,
+      narrative: restored.narrative
+        ? {
+            workId: restored.narrative.workId,
+            workRevision: restored.narrative.workRevision,
+            isNativeWork: restored.narrative.isNativeWork,
+            graphDigest: restored.narrative.graphDigest,
+            ledgerDigest: restored.narrative.ledgerDigest,
+            policyKey: restored.narrative.policyKey,
+            storyUiAssetUrls: restored.narrative.storyUiAssetUrls,
+            allowedVisualImageIds: restored.narrative.allowedVisualImageIds,
+            visualScene: restored.narrative.visualScene ?? null,
+          }
+        : null,
+    });
+    results.push({
+      sourceId: source.id,
+      keys: { none: nonRisuKey, mobile: nonRisuKey, exact: nonRisuKey },
+      compute: async () => {
+        const presentation = await buildPackagePresentation(restored, {
+          ...source,
+          ...(translation ? { translation } : {}),
+        });
+        return {
+          ...presentation,
+          translationId: translationIdentity?.id ?? null,
+          translationRevision: translationIdentity?.revision ?? null,
+        };
+      },
+    });
+  }
+  return results;
+}
+
 function preparePresentation(
   store: Store,
   chatId: string,
@@ -155,187 +491,78 @@ function preparePresentation(
   viewport: Viewport,
   now: () => number
 ): Presentation {
-  const chat = store.chat(chatId);
-  const source = store.source(sourceId);
-  if (source.chatId !== chatId) throw new HttpError(404, 'Source not found');
-  const { phaseSpans: _phaseSpans, ...stored } = readSourceStoredSnapshot(store, source);
-  const { settled, ...saved } = stored;
-  const baseProfile = settled
-    ? store.product.snapshotReadOnly(stored.chatId, 'inspect', stored.parentRevision)
-    : stored.profile;
-  const snapshot = baseProfile
-    ? { ...(settled ? saved : stored), profile: baseProfile }
-    : settled
-      ? saved
-      : stored;
-  if (snapshot.chatId !== source.chatId) throw new HttpError(409, 'Source run mismatch');
-  const job = successfulTranslation(store, source);
-  let translation: { text: string; sourceRevision: string; sourceHash: string } | undefined;
-  if (job?.status === 'completed' && job.sourceHash === source.hash) {
-    validateTranslationArtifact(job, source);
-    translation = {
-      text: job.result!.text ?? '',
-      sourceRevision: source.id,
-      sourceHash: source.hash,
-    };
+  return preparePresentationBatch(store, chatId, [sourceId], viewport, now)[0]!;
+}
+
+function lookupMemoryCache(keys: PresentationCacheKeys): { body: string; key: string } | undefined {
+  const noneHit = presentations.get(keys.none);
+  if (noneHit !== undefined) return { body: noneHit, key: keys.none };
+  if (keys.mobile !== keys.none) {
+    const mobileHit = presentations.get(keys.mobile);
+    if (mobileHit !== undefined) return { body: mobileHit, key: keys.mobile };
   }
-  const translationIdentity = translation
-    ? { id: job!.id, revision: job!.revision ?? 0, text: digest(translation.text) }
-    : null;
-  const keyOf = (inputs: Record<string, unknown>) =>
-    digest({
-      version: PACKAGE_PRESENTATION_RENDERER_VERSION,
-      chatId,
-      source: { id: source.id, hash: source.hash },
-      translation: translationIdentity,
-      viewport: viewport ?? null,
-      ...inputs,
-    });
-  if (snapshot.profile?.packages?.some((pkg) => pkg.nativeRisu)) {
-    const live = nativeSourceSnapshot(store, source.chatId, source.id, snapshot, 'reader');
-    const own = snapshot;
-    const head = live.snapshot.parentRevision!;
-    const nativeAction = {
-      program: nativeRisuSessionKey(live.snapshot),
-      sourceIdentity: nativeSourceIdentity(source.id, stored),
-      expectedHeadRevision: head,
-      expectedHeadHash: store.source(head).hash,
-      expectedVariableRevision: live.variables.revision,
-    };
-    const { history: _history, logicalHistory: _logical, ...rest } = live.snapshot;
-    const snapshotDigest = digest([digest(rest), live.historyDigest]);
-    const key = keyOf({
-      snapshot: snapshotDigest,
-      nativeAction,
-    });
-    return {
-      key,
-      compute: async () => {
-        const first = isAuthoredOpening(own);
-        const messages = first
-          ? [{ text: source.text, index: -1, role: 'assistant' as const, primary: true }]
-          : (live.snapshot.logicalHistory ?? [])
-              .filter((entry) => entry.sourceKind !== 'authored-start')
-              .map((entry, index) => ({ ...entry, index }))
-              .filter(
-                (entry) =>
-                  entry.sourceRevision === source.id &&
-                  entry.id !== `request:${source.id}` &&
-                  !(own.nativeRisuAuthored && entry.role === 'user')
-              )
-              .map((entry) => ({
-                text: entry.text,
-                index: entry.index,
-                role: entry.role,
-                primary: own.nativeRisuAuthored
-                  ? entry.role === 'assistant'
-                  : entry.id === `source:${source.id}`,
-              }));
-        const presentation = await buildPackagePresentation(
-          live.snapshot,
-          { ...source, ...(translation ? { translation } : {}) },
-          {
-            viewport,
-            now: now(),
-            snapshotDigest,
-            nativeMessages: messages,
-          }
-        );
-        return {
-          ...presentation,
-          translationId: translationIdentity?.id ?? null,
-          translationRevision: translationIdentity?.revision ?? null,
-          nativeAction,
-        };
-      },
-    };
+  if (keys.exact !== keys.mobile && keys.exact !== keys.none) {
+    const exactHit = presentations.get(keys.exact);
+    if (exactHit !== undefined) return { body: exactHit, key: keys.exact };
   }
-  const currentSettings = resolveRunSettings(store.db, chat.settings);
-  const allowBotAssets = botAssetsEnabled(currentSettings);
-  const restored = settled
-    ? (() => {
-        const base = { ...saved, settings: currentSettings, profile: baseProfile };
-        const narrative = store.narrativeLedger
-          ? resolveReaderPresentationNarrative(store, base, chat)
-          : undefined;
-        return narrative ? { ...base, narrative } : base;
-      })()
-    : { ...stored, settings: currentSettings };
-  const otherPackages = (restored.profile?.packages ?? [])
-    .filter((pkg) => pkg.id !== restored.profile?.nativeWork?.id)
-    .map((pkg) => ({
-      id: pkg.id,
-      revision: pkg.revision,
-      images: (pkg.images ?? []).map((img) => img.blobHash),
-    }));
-  const nonRisuKey = digest({
-    version: PACKAGE_PRESENTATION_RENDERER_VERSION,
-    chatId,
-    source: { id: source.id, hash: source.hash },
-    translation: translationIdentity,
-    allowBotAssets,
-    request: restored.request,
-    workDirectionValues: restored.workDirection?.values ?? null,
-    workSession: restored.profile?.workSession ?? null,
-    packageStart: restored.packageStart ?? null,
-    visualReceipt: restored.visualReceipt ?? null,
-    nativeWork: restored.profile?.nativeWork
-      ? { id: restored.profile.nativeWork.id, revision: restored.profile.nativeWork.revision }
-      : null,
-    otherPackages,
-    narrative: restored.narrative
-      ? {
-          workId: restored.narrative.workId,
-          workRevision: restored.narrative.workRevision,
-          isNativeWork: restored.narrative.isNativeWork,
-          graphDigest: restored.narrative.graphDigest,
-          ledgerDigest: restored.narrative.ledgerDigest,
-          policyKey: restored.narrative.policyKey,
-          storyUiAssetUrls: restored.narrative.storyUiAssetUrls,
-          allowedVisualImageIds: restored.narrative.allowedVisualImageIds,
-          visualScene: restored.narrative.visualScene ?? null,
-        }
-      : null,
-  });
-  return {
-    key: nonRisuKey,
-    compute: async () => {
-      const presentation = await buildPackagePresentation(restored, {
-        ...source,
-        ...(translation ? { translation } : {}),
-      });
-      return {
-        ...presentation,
-        translationId: translationIdentity?.id ?? null,
-        translationRevision: translationIdentity?.revision ?? null,
-      };
-    },
-  };
+  return undefined;
+}
+
+async function lookupDiskCache(
+  keys: PresentationCacheKeys,
+  diskCache: PresentationDiskCache
+): Promise<{ body: string; key: string } | undefined> {
+  const noneHit = await diskCache.read(keys.none);
+  if (noneHit !== undefined) return { body: noneHit, key: keys.none };
+  if (keys.mobile !== keys.none) {
+    const mobileHit = await diskCache.read(keys.mobile);
+    if (mobileHit !== undefined) return { body: mobileHit, key: keys.mobile };
+  }
+  if (keys.exact !== keys.mobile && keys.exact !== keys.none) {
+    const exactHit = await diskCache.read(keys.exact);
+    if (exactHit !== undefined) return { body: exactHit, key: keys.exact };
+  }
+  return undefined;
 }
 
 function renderPresentation(
   presentation: Presentation,
   diskCache: PresentationDiskCache
 ): Promise<Rendered> {
-  const cached = presentations.get(presentation.key);
-  if (cached !== undefined) return Promise.resolve({ body: cached, cacheable: true });
-  const running = inFlight.get(presentation.key);
+  const { keys } = presentation;
+  const cached = lookupMemoryCache(keys);
+  if (cached !== undefined)
+    return Promise.resolve({ body: cached.body, cacheable: true, cacheKey: cached.key });
+  const running = inFlight.get(keys.exact);
   if (running) return running;
   const work = (async () => {
-    const persisted = await diskCache.read(presentation.key);
+    const persisted = await lookupDiskCache(keys, diskCache);
     if (persisted !== undefined) {
-      presentations.set(presentation.key, persisted, persisted.length * 2);
-      return { body: persisted, cacheable: true };
+      presentations.set(persisted.key, persisted.body, persisted.body.length * 2);
+      return { body: persisted.body, cacheable: true, cacheKey: persisted.key };
     }
-    const { value, entropyUsed } = await trackNativeRisuEntropy(presentation.compute);
-    const body = JSON.stringify(entropyUsed ? { ...value, volatile: true } : value);
+    const {
+      value: { value, viewportDependency },
+      entropyUsed,
+    } = await trackNativeRisuEntropy(() => trackNativeRisuViewportDependency(presentation.compute));
+    const storeKey =
+      viewportDependency === 'none'
+        ? keys.none
+        : viewportDependency === 'mobile'
+          ? keys.mobile
+          : keys.exact;
+    const body = JSON.stringify({
+      ...value,
+      viewportDependency,
+      ...(entropyUsed ? { volatile: true } : {}),
+    });
     if (!entropyUsed) {
-      presentations.set(presentation.key, body, body.length * 2);
-      await diskCache.write(presentation.key, body);
+      presentations.set(storeKey, body, body.length * 2);
+      await diskCache.write(storeKey, body);
     }
-    return { body, cacheable: !entropyUsed };
-  })().finally(() => inFlight.delete(presentation.key));
-  inFlight.set(presentation.key, work);
+    return { body, cacheable: !entropyUsed, cacheKey: storeKey };
+  })().finally(() => inFlight.delete(keys.exact));
+  inFlight.set(keys.exact, work);
   return work;
 }
 
@@ -463,18 +690,75 @@ export function createPackagePresentationRuntime(
                   .filter((id) => id !== sourceId)
                   .slice(0, RECENT_SOURCES_PER_CHAT - 1),
               ]);
-              const etag = entityTag(presentation.key);
-              if (matchesEntityTag(request.headers['if-none-match'], etag)) {
-                reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-                return NOT_MODIFIED;
+              const candidateKeys = [
+                ...new Set([
+                  presentation.keys.none,
+                  presentation.keys.mobile,
+                  presentation.keys.exact,
+                ]),
+              ];
+              for (const candidateKey of candidateKeys) {
+                const candidateEtag = entityTag(candidateKey);
+                if (matchesEntityTag(request.headers['if-none-match'], candidateEtag)) {
+                  reply.header('ETag', candidateEtag).header('Cache-Control', 'private, no-cache');
+                  return NOT_MODIFIED;
+                }
               }
               const rendered = await renderPresentation(presentation, diskCache);
               if (rendered.cacheable)
-                reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+                reply
+                  .header('ETag', entityTag(rendered.cacheKey))
+                  .header('Cache-Control', 'private, no-cache');
               else reply.header('Cache-Control', 'no-store');
               return rawJson(rendered.body);
             }, 'presentation');
           } finally {
+            interactive--;
+            pumpPrecompute();
+          }
+        }
+      );
+      registerEndpoint(
+        app,
+        libraryEndpoints.readPackagePresentations,
+        libraryOperations.readPackagePresentations,
+        async ({ id: chatId, sourceIds, viewportWidth, viewportHeight }, _request, reply) => {
+          interactive++;
+          let sharedRenderer: NativeRisuRenderSession | undefined;
+          try {
+            return await withRisuFailureCode(async () => {
+              const viewport = readDisplayViewport({ viewportWidth, viewportHeight });
+              const batch = preparePresentationBatch(
+                store,
+                chatId,
+                sourceIds,
+                viewport,
+                now,
+                () => (sharedRenderer ??= createNativeRisuRenderSession())
+              );
+              if (viewport) remember(lastViewports, chatId, viewport);
+              const existingRecent = recentSources.get(chatId) ?? [];
+              const mergedRecent = [
+                ...batch.map((item) => item.sourceId).reverse(),
+                ...existingRecent,
+              ];
+              remember(
+                recentSources,
+                chatId,
+                [...new Set(mergedRecent)].slice(0, RECENT_SOURCES_PER_CHAT)
+              );
+              let allCacheable = true;
+              const entries: string[] = [];
+              for (const item of batch) {
+                const rendered = await renderPresentation(item, diskCache);
+                if (!rendered.cacheable) allCacheable = false;
+                entries.push(`${JSON.stringify(item.sourceId)}:${rendered.body}`);
+              }
+              reply.header('Cache-Control', allCacheable ? 'private, no-cache' : 'no-store');
+              return rawJson(`{"presentations":{${entries.join(',')}}}`);
+            }, 'presentation');
+          } finally {
+            await sharedRenderer?.close().catch(() => {});
             interactive--;
             pumpPrecompute();
           }
