@@ -49,10 +49,31 @@ import {
   IllustrationPresetPicker,
   RequestPreviewDialog,
 } from './deferred-panels.js';
+import { isModelSelectable } from '../providers/model-selection.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStorySeenRuns } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
+
+export function unconfiguredModelAction(library?: {
+  connections: readonly { id: string; enabled: boolean }[];
+  models: readonly { id: string; connectionId: string; enabled?: boolean }[];
+}): { label: string; target: 'providers' | 'newModel' | 'modelRoles' } {
+  if (!library || library.connections.length === 0) {
+    return { label: '프로바이더 등록', target: 'providers' };
+  }
+  const hasUsablePreset = library.models.some((model) =>
+    isModelSelectable(
+      model as Parameters<typeof isModelSelectable>[0],
+      library.models as Parameters<typeof isModelSelectable>[1],
+      library.connections
+    )
+  );
+  if (!hasUsablePreset) {
+    return { label: '모델 프리셋 등록', target: 'newModel' };
+  }
+  return { label: '역할별 모델', target: 'modelRoles' };
+}
 
 function DraftComposerInput({
   draft,
@@ -163,6 +184,7 @@ export function StoryComposerDock() {
   }
 
   const pinned = s.detail?.profile?.pinned;
+  const modelAction = unconfiguredModelAction(s.library ?? undefined);
   const optionsQuery = useQuery<ChatOptionState>({
     queryKey: queryKeys.chatOptions(s.selected),
     queryFn: ({ signal }) =>
@@ -186,8 +208,12 @@ export function StoryComposerDock() {
     <div className="composer-dock">
       <DismissibleError error={s.error} onDismiss={() => s.setError(null)} />
       {/^MODEL_(?:REQUIRED|UNAVAILABLE)(?::|$)/u.test(s.errorCode ?? '') && (
-        <button type="button" className="secondary" onClick={actions.openModelSettings}>
-          {'역할별 모델'}
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => actions.openSettingsTab('model-workspace', modelAction.target)}
+        >
+          {modelAction.label}
         </button>
       )}
       {s.forkOrigin && s.forkOrigin.forkId === s.selected && (
@@ -313,11 +339,11 @@ export function StoryComposerDock() {
                 if (pinned?.mainModel || !promptAvailable) {
                   actions.openChatSettings(!promptAvailable ? 'prompts' : 'models');
                 } else {
-                  actions.openModelSettings();
+                  actions.openSettingsTab('model-workspace', modelAction.target);
                 }
               }}
             >
-              {pinned?.mainModel || !promptAvailable ? '채팅 설정' : '역할별 모델'}
+              {pinned?.mainModel || !promptAvailable ? '채팅 설정' : modelAction.label}
             </button>
           </p>
         )}

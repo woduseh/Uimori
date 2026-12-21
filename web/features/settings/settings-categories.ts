@@ -2,7 +2,6 @@ import type { LucideIcon } from 'lucide-react';
 import {
   ActivityIcon,
   AgentIcon,
-  ConnectionIcon,
   DataIcon,
   IllustrationIcon,
   InfoIcon,
@@ -12,7 +11,6 @@ import {
   SettingsIcon,
   ReadingFontIcon,
   ThemeIcon,
-  UsageIcon,
   BotIcon,
   OptionsIcon,
   MemoryIcon,
@@ -31,7 +29,31 @@ export type SettingTarget =
   | 'services'
   | 'session'
   | 'providers'
+  | 'newModel'
+  | 'modelRoles'
+  | 'modelPresets'
+  | 'providerConnections'
+  | 'usage'
+  | 'diagnostics'
   | 'editShortcuts';
+
+export const LEGACY_SETTINGS_TABS: Record<string, { key: string; target?: SettingTarget }> = {
+  agents: { key: 'agent-permissions' },
+  connections: { key: 'model-workspace', target: 'providerConnections' },
+  models: { key: 'model-workspace', target: 'modelRoles' },
+  usage: { key: 'monitoring', target: 'usage' },
+  diagnostics: { key: 'monitoring', target: 'diagnostics' },
+};
+
+export function resolveSettingsDestination(
+  tab?: string,
+  target?: SettingTarget
+): { key?: string; target?: SettingTarget } {
+  if (!tab) return { key: undefined, target };
+  const legacy = LEGACY_SETTINGS_TABS[tab];
+  if (legacy) return { key: legacy.key, target: target ?? legacy.target };
+  return { key: tab, target };
+}
 type Destination = {
   label: string;
   aliases?: readonly string[];
@@ -138,32 +160,32 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       destinations: fields('', 'layout', 'palette', 'themeManage'),
     },
     {
-      key: 'connections',
-      label: '프로바이더와 모델',
-      icon: ConnectionIcon,
+      key: 'model-workspace',
+      label: '모델과 프로바이더',
+      icon: ModelIcon,
       group: 'generation',
       aliases: [
+        '프로바이더와 모델',
         'API 키',
         'API Key',
         'API 연결',
         'API 주소',
-        '모델 프리셋',
+        '모델 선택',
+        '프로바이더 선택',
         '사고 강도',
         '추론 강도',
         'Reasoning Effort',
         '생성 옵션',
       ],
       destinations: [
+        { label: '역할별 모델', aliases: ['모델 선택', '프로바이더 선택'], target: 'modelRoles' },
+        {
+          label: '모델 프리셋',
+          aliases: ['사고 강도', '추론 강도', 'Reasoning Effort', '생성 옵션'],
+          target: 'modelPresets',
+        },
+        { label: '프로바이더', aliases: ['API 연결', 'API 주소'], target: 'providerConnections' },
         { label: '프로바이더 추가', aliases: ['새 프로바이더 입력'], target: 'providers' },
-      ],
-    },
-    {
-      key: 'models',
-      label: '역할별 모델',
-      icon: ModelIcon,
-      group: 'generation',
-      aliases: ['모델 선택', '프로바이더 선택'],
-      destinations: [
         ...fields('핵심 작업', 'main', 'translation'),
         ...fields('보조 작업', 'helper', 'illustrationPrompt', 'context', 'title', 'script'),
         ...fields(
@@ -259,18 +281,35 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       ],
     },
     {
-      key: 'usage',
-      label: '사용량',
-      icon: UsageIcon,
-      group: 'system',
-      aliases: ['비용', '요금', '토큰', '호출 기록', 'CSV 내보내기'],
-    },
-    {
-      key: 'diagnostics',
-      label: '서버 진단',
+      key: 'monitoring',
+      label: '사용량과 진단',
       icon: ActivityIcon,
       group: 'system',
-      aliases: ['서버 지연', 'SQLite', '쿼리', '메트릭', '응답 시간', '라우트 성능'],
+      aliases: [
+        '비용',
+        '요금',
+        '토큰',
+        '호출 기록',
+        'CSV 내보내기',
+        '서버 지연',
+        'SQLite',
+        '쿼리',
+        '메트릭',
+        '응답 시간',
+        '라우트 성능',
+      ],
+      destinations: [
+        {
+          label: '사용량',
+          aliases: ['비용', '요금', '토큰', '호출 기록', 'CSV 내보내기'],
+          target: 'usage',
+        },
+        {
+          label: '서버 진단',
+          aliases: ['서버 지연', 'SQLite', '쿼리', '메트릭', '응답 시간', '라우트 성능'],
+          target: 'diagnostics',
+        },
+      ],
     },
     {
       key: 'data',

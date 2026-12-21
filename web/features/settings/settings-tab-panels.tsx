@@ -12,6 +12,7 @@ import type { AgentPermissionSettings as AgentPermissionSettingsPanel } from './
 import type { AppAbout as AppAboutPanel } from './AppAbout.js';
 import type { ArchivePanel as ArchivePanelComponent } from './ArchivePanel.js';
 import type { GeneralSettingsTab as GeneralSettingsTabPanel } from './GeneralSettingsTab.js';
+import type { MonitoringSettings as MonitoringSettingsPanel } from './MonitoringSettings.js';
 import type { ThemeSettings as ThemeSettingsPanel } from './ThemeSettings.js';
 
 export const GeneralSettingsTab = deferredPanel<ComponentProps<typeof GeneralSettingsTabPanel>>(
@@ -81,6 +82,13 @@ export const IllustrationSettingsTab = deferredPanel<
     .IllustrationSettingsEditor,
 }));
 
+export const MonitoringSettingsTab = deferredPanel<ComponentProps<typeof MonitoringSettingsPanel>>(
+  '사용량과 진단',
+  async () => ({
+    default: (await import('./MonitoringSettings.js')).MonitoringSettings,
+  })
+);
+
 export const UsageSettingsTab = deferredPanel<ComponentProps<typeof UsagePanelComponent>>(
   '사용량',
   async () => ({ default: (await import('../providers/UsagePanel.js')).UsagePanel })
@@ -107,15 +115,17 @@ const tabPreloaders: Record<string, () => void> = {
   general: () => GeneralSettingsTab.preload(),
   reading: () => ReadingSettingsTab.preload(),
   themes: () => ThemeSettingsTab.preload(),
-  models: () => ModelSettingsTab.preload(),
+  'model-workspace': () => ConnectionSettingsTab.preload(),
+  models: () => ConnectionSettingsTab.preload(),
   prompts: () => PromptSettingsTab.preload(),
   connections: () => ConnectionSettingsTab.preload(),
   generation: () => GenerationSettingsTab.preload(),
   lore: () => LoreSettingsTab.preload(),
   'agent-permissions': () => AgentPermissionSettingsTab.preload(),
   illustrations: () => IllustrationSettingsTab.preload(),
-  usage: () => UsageSettingsTab.preload(),
-  diagnostics: () => DiagnosticsSettingsTab.preload(),
+  monitoring: () => MonitoringSettingsTab.preload(),
+  usage: () => MonitoringSettingsTab.preload(),
+  diagnostics: () => MonitoringSettingsTab.preload(),
   data: () => DataSettingsTab.preload(),
   about: () => AboutSettingsTab.preload(),
 };

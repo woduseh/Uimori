@@ -1175,7 +1175,7 @@ test('settings item search via the palette keeps the target in view while defaul
     await search.fill('프로바이더 추가');
     await search.press('Enter');
     await expect(
-      app.getByRole('region', { name: /프로바이더와 모델 \/ 프로바이더 추가/ })
+      app.getByRole('region', { name: /모델과 프로바이더 \/ 프로바이더 추가/ })
     ).toBeVisible();
   } finally {
     delayed.resolve();

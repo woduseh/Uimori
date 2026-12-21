@@ -973,7 +973,7 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
 
   // Verify unified model roles & cleaned up legacy helper controls
   await navigationAction(page, '설정');
-  await selectSettingsSection(page, '역할별 모델');
+  await selectSettingsSection(page, '모델과 프로바이더');
   const modelSettings = page.getByRole('region', { name: '역할별 모델 설정', exact: true });
   await expect(modelSettings.getByLabel('선택 문장 수정 모델', { exact: true })).toBeVisible();
   await expect(modelSettings.getByLabel('삽화 프롬프트 모델', { exact: true })).toBeVisible();

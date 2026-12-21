@@ -18,6 +18,13 @@
   width: 18px;
   flex-shrink: 0;
 }
+.provider-assign-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  cursor: pointer;
+}
 .connection-editor form + form {
   border-color: var(--border);
 }

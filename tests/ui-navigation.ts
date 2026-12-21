@@ -144,13 +144,15 @@ export async function sourceAction(source: Locator, name: string) {
 export async function startProviderConnection(page: Page) {
   const editor = page.getByTestId('connection-editor');
   await expect(editor).toBeVisible();
+  const picker = editor.getByRole('region', { name: '프로바이더 선택', exact: true });
+  if (await picker.isVisible()) return;
   const start = editor.getByRole('button', { name: '프로바이더 추가', exact: true });
   if (await start.isVisible()) await start.click();
   else {
     await editor.getByRole('button', { name: '프로바이더 관리', exact: true }).click();
     await editor.getByRole('button', { name: '새 프로바이더 입력', exact: true }).click();
   }
-  await expect(editor.getByRole('region', { name: '프로바이더 선택', exact: true })).toBeVisible();
+  await expect(picker).toBeVisible();
 }
 async function revealProviderModel(page: Page, title: string) {
   const card = page.getByRole('article', {

@@ -24,26 +24,26 @@ import { hasSettingsSearch } from './settings-search.js';
 import { useSettingTarget, settingDetail } from './useSettingTarget.js';
 import {
   getSettingsCategories,
+  resolveSettingsDestination,
   settingsEntries,
   SETTINGS_GROUP_LABELS,
   type SettingTarget,
 } from './settings-categories.js';
+import type { MonitoringSection } from './MonitoringSettings.js';
 import { readSettingsLocation, rememberSettingsLocation } from './settings-location.js';
 import {
   AboutSettingsTab,
   AgentPermissionSettingsTab,
   ConnectionSettingsTab,
   DataSettingsTab,
-  DiagnosticsSettingsTab,
   GeneralSettingsTab,
   GenerationSettingsTab,
   IllustrationSettingsTab,
   LoreSettingsTab,
-  ModelSettingsTab,
+  MonitoringSettingsTab,
   PromptSettingsTab,
   ReadingSettingsTab,
   ThemeSettingsTab,
-  UsageSettingsTab,
   preloadSettingsTab,
 } from './settings-tab-panels.js';
 import { useDirtyGuard } from '../../lib/dirty-registry.js';
@@ -64,17 +64,13 @@ const appSaveSections = [
 ] as const;
 
 const librarySettingsSubjects: Partial<Record<string, { loading: string; error: string }>> = {
-  models: {
-    loading: '역할별 모델 설정을 불러오는 중이에요…',
-    error: '역할별 모델 설정을 불러오지 못했어요.',
+  'model-workspace': {
+    loading: '모델과 프로바이더 설정을 불러오는 중이에요…',
+    error: '모델과 프로바이더 설정을 불러오지 못했어요.',
   },
   prompts: {
     loading: '기본 프롬프트를 불러오는 중이에요…',
     error: '기본 프롬프트를 불러오지 못했어요.',
-  },
-  connections: {
-    loading: '프로바이더 목록을 불러오는 중이에요…',
-    error: '프로바이더 목록을 불러오지 못했어요.',
   },
   illustrations: {
     loading: '삽화 설정을 불러오는 중이에요…',
@@ -82,13 +78,40 @@ const librarySettingsSubjects: Partial<Record<string, { loading: string; error: 
   },
 };
 
-const wideSettingsSections = new Set([
-  'themes',
-  'connections',
-  'illustrations',
-  'usage',
-  'diagnostics',
-]);
+const wideSettingsSections = new Set(['themes', 'model-workspace', 'illustrations', 'monitoring']);
+
+function providerDetailForTarget(target?: SettingTarget): ProviderDetailRequest | null {
+  if (!target) return null;
+  if (target === 'providers') return { kind: 'providers' };
+  if (target === 'newModel') return { kind: 'new-model' };
+  if (target === 'modelPresets') return { kind: 'models' };
+  if (target === 'providerConnections') return { kind: 'connections' };
+  if (
+    target === 'modelRoles' ||
+    target === 'main' ||
+    target === 'translation' ||
+    target === 'helper' ||
+    target === 'illustrationPrompt' ||
+    target === 'context' ||
+    target === 'title' ||
+    target === 'script' ||
+    target === 'translationContext' ||
+    target === 'previousTokens' ||
+    target === 'translationLimit' ||
+    target === 'mainRefusal' ||
+    target === 'translationRefusal' ||
+    target === 'providerRetry' ||
+    target === 'translationRetries' ||
+    target === 'judge'
+  )
+    return { kind: 'roles' };
+  return null;
+}
+
+function monitoringSectionForTarget(target?: SettingTarget): MonitoringSection | null {
+  if (target === 'usage' || target === 'diagnostics') return target;
+  return null;
+}
 
 export function AppSettingsPanel({
   initialTab,
@@ -122,15 +145,21 @@ export function AppSettingsPanel({
   const sessionRequired = useContext(SessionRequiredContext);
   const { hasUnseenUpdate } = useReleaseUpdateStatus();
   const settingsCategories = getSettingsCategories(sessionRequired);
-  const normalizedInitialTab = initialTab === 'agents' ? 'agent-permissions' : initialTab;
+  const availableKeys = settingsCategories.map((item) => item.key);
+  const resolvedInitial = resolveSettingsDestination(initialTab, initialTarget);
   const startTab =
-    normalizedInitialTab && settingsCategories.some((item) => item.key === normalizedInitialTab)
-      ? normalizedInitialTab
+    resolvedInitial.key && availableKeys.includes(resolvedInitial.key)
+      ? resolvedInitial.key
       : readSettingsLocation(
           storageKeys.appSettingsSection,
-          settingsCategories.map((item) => item.key),
-          'general'
+          availableKeys,
+          'general',
+          (saved) => resolveSettingsDestination(saved).key ?? saved
         );
+  const effectiveInitialTarget =
+    resolvedInitial.key && availableKeys.includes(resolvedInitial.key)
+      ? resolvedInitial.target
+      : initialTarget;
   const [active, setActive] = useState(startTab);
   const [visited, setVisited] = useState([startTab]);
   const themeBots = useMemo(
@@ -146,10 +175,13 @@ export function AppSettingsPanel({
     setDetail(true);
     setVisited((previous) => (previous.includes('themes') ? previous : [...previous, 'themes']));
   }, [themeTarget]);
-  const [providerDetail, setProviderDetail] = useState<ProviderDetailRequest | null>(
-    initialTarget === 'providers' ? { kind: 'providers' } : null
+  const [providerDetail, setProviderDetail] = useState<ProviderDetailRequest | null>(() =>
+    startTab === 'model-workspace' ? providerDetailForTarget(effectiveInitialTarget) : null
   );
-  const [shortcutDetail, setShortcutDetail] = useState(initialTarget === 'editShortcuts');
+  const [monitoringSection, setMonitoringSection] = useState<MonitoringSection | null>(() =>
+    startTab === 'monitoring' ? monitoringSectionForTarget(effectiveInitialTarget) : null
+  );
+  const [shortcutDetail, setShortcutDetail] = useState(effectiveInitialTarget === 'editShortcuts');
   const [search, setSearch] = useState('');
   const compact = useCompactLayout();
   const [detail, setDetail] = useState(true);
@@ -204,7 +236,7 @@ export function AppSettingsPanel({
   const lastFocused = useRef<HTMLElement | null>(null);
   const wasCompact = useRef(compact);
   const id = useId();
-  const revealSetting = useSettingTarget(root, initialTarget);
+  const revealSetting = useSettingTarget(root, effectiveInitialTarget);
   const showingDetail = !compact || detail;
   useEffect(() => {
     rememberSettingsLocation(storageKeys.appSettingsSection, active);
@@ -274,11 +306,21 @@ export function AppSettingsPanel({
       end: input?.selectionEnd ?? null,
     });
   }
-  function select(key: string, fromSearch = false, target?: SettingTarget) {
+  function select(rawKey: string, fromSearch = false, rawTarget?: SettingTarget) {
+    const resolved = resolveSettingsDestination(rawKey, rawTarget);
+    const key = resolved.key ?? rawKey;
+    const target = resolved.target;
     const moveFocusToPanel = !detail || fromSearch;
     rememberPosition();
     setShortcutDetail(target === 'editShortcuts');
-    if (target === 'providers') setProviderDetail({ kind: 'providers' });
+    if (key === 'model-workspace') {
+      const nextDetail = providerDetailForTarget(target);
+      if (nextDetail) setProviderDetail(nextDetail);
+    }
+    if (key === 'monitoring') {
+      const nextSection = monitoringSectionForTarget(target);
+      if (nextSection) setMonitoringSection(nextSection);
+    }
     revealSetting(target);
     setActive(key);
     setDetail(true);
@@ -502,25 +544,12 @@ export function AppSettingsPanel({
                     )}
                     {key === 'reading' && <ReadingSettingsTab />}
                     {key === 'generation' && <GenerationSettingsTab />}
-                    {key === 'usage' && (
-                      <UsageSettingsTab
+                    {key === 'monitoring' && (
+                      <MonitoringSettingsTab
                         connections={state.library?.connections}
-                        active={active === 'usage' && showingDetail}
-                      />
-                    )}
-                    {key === 'diagnostics' && (
-                      <DiagnosticsSettingsTab active={active === 'diagnostics' && showingDetail} />
-                    )}
-                    {key === 'models' && state.library && (
-                      <ModelSettingsTab
-                        library={state.library}
-                        onDirtyChange={setModelDirty}
-                        onSaveHandlerChange={saveGroup.registrations.model}
-                        onManage={() => select('connections')}
-                        onEditModel={(modelId) => {
-                          setProviderDetail({ kind: 'model', id: modelId });
-                          select('connections');
-                        }}
+                        active={active === 'monitoring' && showingDetail}
+                        sectionRequest={monitoringSection}
+                        onSectionRequestHandled={() => setMonitoringSection(null)}
                       />
                     )}
                     {key === 'prompts' && state.library && (
@@ -533,7 +562,7 @@ export function AppSettingsPanel({
                         navigationDisabled={dirty}
                       />
                     )}
-                    {key === 'connections' && (
+                    {key === 'model-workspace' && (
                       <div data-testid="connection-settings">
                         {state.library && (
                           <ConnectionSettingsTab
@@ -542,6 +571,8 @@ export function AppSettingsPanel({
                             onError={state.setError}
                             onDirtyChange={setConnectionDirty}
                             onSaveHandlerChange={saveGroup.registrations.connection}
+                            onModelDirtyChange={setModelDirty}
+                            onModelSaveHandlerChange={saveGroup.registrations.model}
                             detailRequest={providerDetail}
                             onDetailRequestHandled={() => setProviderDetail(null)}
                           />
@@ -553,7 +584,7 @@ export function AppSettingsPanel({
                         active={active === 'agent-permissions' && showingDetail}
                         onDirtyChange={setAgentPermissionsDirty}
                         onSaveHandlerChange={saveGroup.registrations.agentPermissions}
-                        onOpenModels={() => select('connections')}
+                        onOpenModels={() => select('model-workspace')}
                         onOpenIllustrations={() => select('illustrations')}
                       />
                     )}
@@ -579,7 +610,7 @@ export function AppSettingsPanel({
                         }}
                         onDirtyChange={setIllustrationDirty}
                         onSaveHandlerChange={saveGroup.registrations.illustration}
-                        onOpenModels={() => select('models')}
+                        onOpenModels={() => select('model-workspace', false, 'modelRoles')}
                         onOpenAgents={() => select('agent-permissions')}
                       />
                     )}

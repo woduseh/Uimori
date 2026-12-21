@@ -759,10 +759,17 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
           tab: 'themes',
           themeTarget: { botId: bot.id, title: bot.title },
         }),
-      openConnectionsSettings: () => dispatch({ type: 'OPEN_SETTINGS', tab: 'connections' }),
-      openModelSettings: () => dispatch({ type: 'OPEN_SETTINGS', tab: 'models' }),
+      openConnectionsSettings: () =>
+        dispatch({ type: 'OPEN_SETTINGS', tab: 'model-workspace', target: 'providers' }),
+      openModelSettings: () =>
+        dispatch({ type: 'OPEN_SETTINGS', tab: 'model-workspace', target: 'modelRoles' }),
       openNewStoryModelSettings: () =>
-        dispatch({ type: 'OPEN_SETTINGS', tab: 'models', fromNewStory: true }),
+        dispatch({
+          type: 'OPEN_SETTINGS',
+          tab: 'model-workspace',
+          target: 'modelRoles',
+          fromNewStory: true,
+        }),
       openOnboardingGuide: () => dispatch({ type: 'OPEN_GUIDE' }),
       openModelPicker,
       openIllustrationPresetPicker,

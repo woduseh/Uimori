@@ -5,7 +5,14 @@ import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { AddIcon, ConnectionIcon, ModelIcon, RefreshIcon, SearchIcon } from '../../ui/ui-icons.js';
+import {
+  AddIcon,
+  ConnectionIcon,
+  ModelIcon,
+  RefreshIcon,
+  SearchIcon,
+  SettingsIcon,
+} from '../../ui/ui-icons.js';
 import { JevProviderSettings } from './JevProviderSettings.js';
 import { ProviderConnectionForm } from './ProviderConnectionForm.js';
 import { ProviderTemplatePicker } from './ProviderConnectionsSection.js';
@@ -16,6 +23,7 @@ import { SegmentedButtons } from '../../ui/SegmentedControl.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
 export type ProviderScreen =
+  | 'roles'
   | 'models'
   | 'connections'
   | 'providers'
@@ -106,6 +114,7 @@ export function ProviderWorkspaceHeader({
   onNewModel: () => void;
   onOpenJev: () => void;
 }) {
+  const rolesActive = screen === 'roles';
   const connectionsActive =
     ['connections', 'connection', 'providers'].includes(screen) ||
     (screen === 'jev' && jevReturn === 'connections');
@@ -116,17 +125,20 @@ export function ProviderWorkspaceHeader({
     <>
       <div className="provider-workspace-heading" ref={headingRef} tabIndex={-1}>
         <SegmentedButtons
-          label={'프로바이더와 모델 등록 화면'}
-          value={connectionsActive ? 'connections' : modelsActive ? 'models' : ''}
+          label={'모델과 프로바이더 화면'}
+          value={
+            rolesActive ? 'roles' : connectionsActive ? 'connections' : modelsActive ? 'models' : ''
+          }
           disabled={busy}
           options={[
+            { value: 'roles', label: '역할별 모델', icon: SettingsIcon },
+            { value: 'models', label: '모델 프리셋', icon: ModelIcon },
             {
               value: 'connections',
               label: '프로바이더 관리',
               content: '프로바이더',
               icon: ConnectionIcon,
             },
-            { value: 'models', label: '모델 프리셋', icon: ModelIcon },
           ]}
           onChange={onNavigate}
         />
@@ -249,6 +261,9 @@ export function ProviderDetailDrawer({
   modelDeleted,
   operation,
   operationBusy,
+  showAssignAsMain,
+  assignAsMain,
+  onAssignAsMainChange,
   modelSection,
   onModelSectionChange,
   connectionFormRef,
@@ -282,6 +297,9 @@ export function ProviderDetailDrawer({
   modelDeleted: boolean;
   operation: 'connection-save' | 'model-save' | 'other' | null;
   operationBusy: boolean;
+  showAssignAsMain: boolean;
+  assignAsMain: boolean;
+  onAssignAsMainChange: (checked: boolean) => void;
   modelSection: 'basic' | 'advanced';
   onModelSectionChange: (section: 'basic' | 'advanced') => void;
   connectionFormRef: RefObject<HTMLFormElement | null>;
@@ -307,10 +325,18 @@ export function ProviderDetailDrawer({
     <SettingsDetail
       open={open}
       detailKey={screen}
-      location={['프로바이더와 모델', detailTitle]}
+      location={['모델과 프로바이더', detailTitle]}
       backDisabled={busy}
       onBack={() =>
-        onNavigate(screen === 'jev' ? jevReturn : screen === 'model' ? 'models' : 'connections')
+        onNavigate(
+          screen === 'jev'
+            ? jevReturn
+            : screen === 'model'
+              ? 'models'
+              : screen === 'providers' && library.connections.length === 0
+                ? 'connections'
+                : 'connections'
+        )
       }
     >
       {screen === 'providers' && (
@@ -359,6 +385,9 @@ export function ProviderDetailDrawer({
         deleted={modelDeleted}
         busy={busy}
         saving={operation === 'model-save'}
+        showAssignAsMain={showAssignAsMain}
+        assignAsMain={assignAsMain}
+        onAssignAsMainChange={onAssignAsMainChange}
         modelSection={modelSection}
         onSectionChange={onModelSectionChange}
         formRef={modelFormRef}

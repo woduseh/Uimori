@@ -54,7 +54,7 @@ const connectionBody = (item: Connection, changes: Record<string, unknown> = {})
 async function settings(page: Page) {
   await page.goto('/');
   await navigationAction(page, '설정');
-  await selectSettingsSection(page, '프로바이더와 모델');
+  await selectSettingsSection(page, '모델과 프로바이더');
   await expect(page.getByTestId('connection-editor')).toBeVisible();
 }
 function observe(page: Page) {

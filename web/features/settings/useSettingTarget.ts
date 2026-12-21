@@ -4,7 +4,16 @@ import type { SettingTarget } from './settings-categories.js';
 
 export function settingDetail(target?: SettingTarget) {
   if (target === 'editShortcuts') return 'shortcuts';
-  if (target === 'providers') return 'providers';
+  if (
+    target === 'providers' ||
+    target === 'newModel' ||
+    target === 'modelRoles' ||
+    target === 'modelPresets' ||
+    target === 'providerConnections' ||
+    target === 'usage' ||
+    target === 'diagnostics'
+  )
+    return 'providers';
   return undefined;
 }
 

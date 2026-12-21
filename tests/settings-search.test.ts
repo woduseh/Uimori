@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   chatSettingsEntries,
   getSettingsCategories,
+  resolveSettingsDestination,
   settingsEntries,
 } from '../web/features/settings/settings-categories.js';
 import { settingFields, settingParents } from '../web/features/settings/setting-fields.js';
@@ -47,11 +48,13 @@ describe('settings search', () => {
       ['스트리밍', '응답 표시 방식'],
       ['거절 재시도', '거절되면 자동으로 다시 생성'],
       ['다크모드', '화면 테마'],
-      ['ＡＰＩ키', '프로바이더와 모델'],
-      ['aPi-Key', '프로바이더와 모델'],
+      ['ＡＰＩ키', '모델과 프로바이더'],
+      ['aPi-Key', '모델과 프로바이더'],
       ['ㅂㅁㅋㄱ', '본문 크기'],
       ['ㄱㅆㅋㄱ', '본문 크기'],
       ['프로바이더 추가', '프로바이더 추가'],
+      ['사용량', '사용량'],
+      ['서버 진단', '서버 진단'],
     ])
       expect(searchSettings(app, query)[0]?.label, query).toBe(expected);
     expect(searchSettings(chat, 'ㅈㄱㄴㅌ')[0]?.target).toBe('note');
@@ -63,15 +66,13 @@ describe('settings search', () => {
       'general',
       'reading',
       'themes',
-      'connections',
-      'models',
+      'model-workspace',
       'prompts',
       'generation',
       'lore',
       'agent-permissions',
       'illustrations',
-      'usage',
-      'diagnostics',
+      'monitoring',
       'data',
       'about',
     ]);
@@ -100,5 +101,31 @@ describe('settings search', () => {
     );
     expect(searchSettings(chat, '자동 제목 언어')).toEqual([]);
     expect(searchSettings(app, '일반').map((item) => item.label)).toEqual(['일반']);
+  });
+  test('maps legacy settings tab keys to their consolidated destinations', () => {
+    expect(resolveSettingsDestination('connections')).toEqual({
+      key: 'model-workspace',
+      target: 'providerConnections',
+    });
+    expect(resolveSettingsDestination('connections', 'providers')).toEqual({
+      key: 'model-workspace',
+      target: 'providers',
+    });
+    expect(resolveSettingsDestination('models')).toEqual({
+      key: 'model-workspace',
+      target: 'modelRoles',
+    });
+    expect(resolveSettingsDestination('usage')).toEqual({
+      key: 'monitoring',
+      target: 'usage',
+    });
+    expect(resolveSettingsDestination('diagnostics')).toEqual({
+      key: 'monitoring',
+      target: 'diagnostics',
+    });
+    expect(resolveSettingsDestination('agents')).toEqual({
+      key: 'agent-permissions',
+      target: undefined,
+    });
   });
 });

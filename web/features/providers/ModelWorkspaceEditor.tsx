@@ -333,12 +333,16 @@ export function ModelWorkspaceEditor({
               <div className="settings-row model-setup-prompt">
                 <div className="settings-row-copy">
                   <strong>{'사용 가능한 모델 없음'}</strong>
-                  <small>{'먼저 프로바이더와 모델 프리셋을 등록해 주세요.'}</small>
+                  <small>
+                    {library.connections.length === 0
+                      ? '먼저 프로바이더를 등록해 주세요.'
+                      : '먼저 사용할 모델 프리셋을 등록해 주세요.'}
+                  </small>
                 </div>
                 <div className="settings-row-control">
                   <button type="button" className="secondary" onClick={onManage}>
                     <SettingsIcon size={18} aria-hidden="true" />
-                    {'프로바이더와 모델'}
+                    {library.connections.length === 0 ? '프로바이더 등록' : '모델 프리셋 등록'}
                   </button>
                 </div>
               </div>

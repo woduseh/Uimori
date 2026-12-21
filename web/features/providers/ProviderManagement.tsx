@@ -1,4 +1,4 @@
-import { deletionEndpoints, providerEndpoints } from '#contracts';
+import { deletionEndpoints, promptEndpoints, providerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import {
   type SetStateAction,
@@ -15,6 +15,7 @@ import type {
   Library,
   LibraryConnection,
   ModelPreset,
+  ModelWorkspace,
   ProviderProtocol,
 } from '../../../core/product.js';
 import { providerDefinition } from '../../../core/provider-definitions.js';
@@ -22,6 +23,7 @@ import { parseVertexEndpoint, vertexModelsEndpoint } from '../../../core/vertex-
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { providerLabel } from '../library/builtin-labels.js';
+import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { copiedTitle } from '../story/copy-title.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { UiError } from '../../lib/ui-error.js';
@@ -33,6 +35,8 @@ import {
   useSettingsSaveHandler,
 } from '../settings/useSettingsSaveHandler.js';
 import { useTestMode } from '../../lib/useTestMode.js';
+import { isModelSelectable } from './model-selection.js';
+import { ModelWorkspaceEditor } from './ModelWorkspaceEditor.js';
 import { ProviderConnectionsSection } from './ProviderConnectionsSection.js';
 import { ProviderModelsSection } from './ProviderModelsSection.js';
 import { useProviderModelTests } from './ProviderModelTest.js';
@@ -74,7 +78,35 @@ async function savedOrDeleted<T>(read: Promise<T>): Promise<T | null> {
   }
 }
 
-export type ProviderDetailRequest = { kind: 'model'; id: string } | { kind: 'providers' };
+export type ProviderDetailRequest =
+  | { kind: 'model'; id: string }
+  | { kind: 'new-model' }
+  | { kind: 'providers' }
+  | { kind: 'roles' }
+  | { kind: 'models' }
+  | { kind: 'connections' };
+
+export function initialModelWorkspaceScreen({
+  detailRequest,
+  connectionsCount,
+  modelsCount,
+}: {
+  detailRequest?: ProviderDetailRequest | null;
+  connectionsCount: number;
+  modelsCount: number;
+}): ProviderScreen {
+  if (detailRequest?.kind === 'providers') return 'providers';
+  if (detailRequest?.kind === 'new-model') return connectionsCount === 0 ? 'providers' : 'model';
+  if (detailRequest?.kind === 'model') return 'model';
+  if (detailRequest?.kind === 'roles') return 'roles';
+  if (detailRequest?.kind === 'connections')
+    return connectionsCount === 0 ? 'providers' : 'connections';
+  if (detailRequest?.kind === 'models') return connectionsCount === 0 ? 'providers' : 'models';
+  if (connectionsCount === 0) return 'providers';
+  if (modelsCount === 0) return 'models';
+  return 'roles';
+}
+
 const detailScreens: ProviderScreen[] = ['providers', 'connection', 'model', 'jev'];
 
 export function ConnectionEditor({
@@ -83,6 +115,8 @@ export function ConnectionEditor({
   onError,
   onDirtyChange,
   onSaveHandlerChange,
+  onModelDirtyChange,
+  onModelSaveHandlerChange,
   detailRequest,
   onDetailRequestHandled,
 }: {
@@ -91,13 +125,33 @@ export function ConnectionEditor({
   onError: (error: string | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
+  onModelDirtyChange?: (dirty: boolean) => void;
+  onModelSaveHandlerChange?: SettingsSaveRegistration;
   detailRequest?: ProviderDetailRequest | null;
   onDetailRequestHandled?: () => void;
 }) {
   const testMode = useTestMode();
   const modelTests = useProviderModelTests();
+  const { workspace: promptWorkspace, refresh: refreshPromptWorkspace } = usePromptWorkspace();
+  const defaultMainModelId = promptWorkspace?.modelRoutes.main?.id ?? null;
+  const hasDefaultMainModel = Boolean(
+    defaultMainModelId &&
+      library.models.some(
+        (item) =>
+          item.id === defaultMainModelId &&
+          isModelSelectable(item, library.models, library.connections)
+      )
+  );
   const [query, setQuery] = useState('');
-  const [screen, setScreen] = useState<ProviderScreen>('models');
+  const [screen, setScreen] = useState<ProviderScreen>(() =>
+    initialModelWorkspaceScreen({
+      detailRequest,
+      connectionsCount: library.connections.length,
+      modelsCount: library.models.length,
+    })
+  );
+  const [assignAsMain, setAssignAsMain] = useState(() => !hasDefaultMainModel);
+  const assignAsMainTouched = useRef(false);
   const [modelSection, setModelSection] = useState<'basic' | 'advanced'>('basic');
   const [expandedModelGroups, setExpandedModelGroups] = useState<Set<string>>(() => new Set());
   const heading = useRef<HTMLDivElement>(null);
@@ -374,6 +428,12 @@ export function ConnectionEditor({
     returnItem.current = { screen: 'connections', id: item.id };
     navigate('connection');
   }
+  useEffect(() => {
+    if (screen === 'model' && !editingModel && !assignAsMainTouched.current) {
+      setAssignAsMain(!hasDefaultMainModel);
+    }
+  }, [screen, editingModel, hasDefaultMainModel]);
+
   async function showModel(item: ModelPreset, copy = false, approved = false) {
     if (!approved && modelDirty) {
       setDiscard({
@@ -389,6 +449,8 @@ export function ConnectionEditor({
       ...(copy ? { title: copiedTitle(item.title, RESOURCE_TITLE_MAX_CHARS) } : {}),
     };
     dispatchDraft({ type: 'model.open', value: next, editing: copy ? undefined : item, copy });
+    assignAsMainTouched.current = false;
+    setAssignAsMain(copy ? !hasDefaultMainModel : false);
     setModelSection('basic');
     returnItem.current = { screen: 'models', id: item.id };
     navigate('model');
@@ -396,6 +458,8 @@ export function ConnectionEditor({
   function startModelFor(item: LibraryConnection) {
     const next = selectModelConnection(initialModel(), item);
     dispatchDraft({ type: 'model.open', value: next });
+    assignAsMainTouched.current = false;
+    setAssignAsMain(!hasDefaultMainModel);
     setModelSection('basic');
     navigate('model');
   }
@@ -431,14 +495,39 @@ export function ConnectionEditor({
         ? await callEndpoint(providerEndpoints.updateModel, { id, ...body })
         : await callEndpoint(providerEndpoints.createModel, body)
     ) as ModelPreset;
+    let assignedMain = false;
+    const connectionEnabled =
+      library.connections.find((item) => item.id === saved.connectionId)?.enabled ??
+      chosen?.enabled ??
+      false;
+    if (fromForm && assignAsMain && saved.enabled !== false && connectionEnabled) {
+      const current = (await callEndpoint(promptEndpoints.readModelWorkspace)) as ModelWorkspace;
+      await callEndpoint(promptEndpoints.updateModelWorkspace, {
+        expectedRevision: current.revision,
+        routes: { ...current.routes, main: { id: saved.id } },
+        judgment: current.judgment,
+        judgmentPricing: current.judgmentPricing ?? [],
+        mainJudgmentEnabled: current.mainJudgmentEnabled === true,
+        mainJudgmentThreshold: current.mainJudgmentThreshold,
+        titleModel: current.titleModel ?? null,
+        helperModel: current.helperModel ?? null,
+        illustrationPromptModel: current.illustrationPromptModel ?? null,
+        contextModel: current.contextModel ?? null,
+        scriptModel: current.scriptModel ?? null,
+        translationPolicy: current.translationPolicy,
+      });
+      assignedMain = true;
+      await refreshPromptWorkspace();
+    }
     if (fromForm) {
       dispatchDraft({ type: 'model.open', value: modelDraft(saved), editing: saved });
+      assignAsMainTouched.current = false;
+      setAssignAsMain(false);
       returnItem.current = { screen: 'models', id: saved.id };
       if (!leave) navigate('models');
     }
-    setMessage(
-      `${saved.title} ${String(id ? 'updated' : 'created') === 'updated' ? '모델 변경 저장됨' : '모델 프리셋 등록됨'}`
-    );
+    const baseMessage = `${saved.title} ${id ? '모델 변경 저장됨' : '모델 프리셋 등록됨'}`;
+    setMessage(assignedMain ? `${baseMessage}, 기본 본문 모델로 지정했어요.` : baseMessage);
   }
   async function catalog(item: LibraryConnection) {
     const result = (await callEndpoint(providerEndpoints.refreshConnectionCatalog, {
@@ -524,6 +613,8 @@ export function ConnectionEditor({
       chosen ?? library.connections.find((item) => item.enabled) ?? library.connections[0];
     const next = linked ? selectModelConnection(initialModel(), linked) : initialModel();
     dispatchDraft({ type: 'model.open', value: next });
+    assignAsMainTouched.current = false;
+    setAssignAsMain(!hasDefaultMainModel);
     setError(null);
     setModelSection('basic');
     navigate('model');
@@ -602,6 +693,23 @@ export function ConnectionEditor({
     onDetailRequestHandled?.();
     if (request.kind === 'providers') {
       newConnection();
+      return;
+    }
+    if (request.kind === 'new-model') {
+      if (library.connections.length === 0) newConnection();
+      else newModel();
+      return;
+    }
+    if (request.kind === 'roles') {
+      navigate('roles');
+      return;
+    }
+    if (request.kind === 'models') {
+      navigate(library.connections.length === 0 ? 'providers' : 'models');
+      return;
+    }
+    if (request.kind === 'connections') {
+      navigate(library.connections.length === 0 ? 'providers' : 'connections');
       return;
     }
     const target = library.models.find((item) => item.id === request.id);
@@ -693,6 +801,18 @@ export function ConnectionEditor({
         onNewModel={() => newModel()}
         onOpenJev={() => openJev('connections')}
       />
+      <div hidden={screen !== 'roles'}>
+        <ModelWorkspaceEditor
+          library={library}
+          onDirtyChange={onModelDirtyChange ?? (() => {})}
+          onSaveHandlerChange={onModelSaveHandlerChange}
+          onManage={() => (library.connections.length === 0 ? newConnection() : newModel())}
+          onEditModel={(modelId) => {
+            const target = library.models.find((item) => item.id === modelId);
+            if (target) void showModel(target);
+          }}
+        />
+      </div>
       <ProviderConnectionsSection
         hidden={screen !== 'connections'}
         connections={connections}
@@ -744,6 +864,12 @@ export function ConnectionEditor({
         modelDeleted={modelDeleted}
         operation={operation}
         operationBusy={operationBusy}
+        showAssignAsMain={!editingModel || defaultMainModelId !== editingModel.id}
+        assignAsMain={assignAsMain}
+        onAssignAsMainChange={(checked) => {
+          assignAsMainTouched.current = true;
+          setAssignAsMain(checked);
+        }}
         modelSection={modelSection}
         onModelSectionChange={setModelSection}
         connectionFormRef={connectionForm}

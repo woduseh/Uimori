@@ -14,6 +14,7 @@ import { ProviderModelFields } from './ProviderModelFields.js';
 import { selectModelConnection, type ModelDraft } from './provider-model-draft.js';
 import type { ProviderEditorState } from './provider-editor-state.js';
 import { IconButton } from '../../ui/IconButton.js';
+import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
 
@@ -26,6 +27,9 @@ type Props = {
   deleted: boolean;
   busy: boolean;
   saving: boolean;
+  showAssignAsMain?: boolean;
+  assignAsMain?: boolean;
+  onAssignAsMainChange?: (checked: boolean) => void;
   modelSection: 'basic' | 'advanced';
   onSectionChange: (section: 'basic' | 'advanced') => void;
   formRef: RefObject<HTMLFormElement | null>;
@@ -45,6 +49,9 @@ export function ProviderModelForm({
   deleted,
   busy,
   saving,
+  showAssignAsMain = false,
+  assignAsMain = false,
+  onAssignAsMainChange,
   modelSection,
   onSectionChange,
   formRef,
@@ -213,6 +220,16 @@ export function ProviderModelForm({
         />
       </fieldset>
       <div className="provider-actions full provider-save-actions provider-model-save-actions">
+        {showAssignAsMain && onAssignAsMainChange && (
+          <label className="check provider-assign-main">
+            <SelectionCheckbox
+              checked={assignAsMain && model.enabled && Boolean(chosen?.enabled)}
+              disabled={busy || !model.enabled || !chosen?.enabled}
+              onChange={(event) => onAssignAsMainChange(event.target.checked)}
+            />
+            <span>{'저장 후 기본 본문 모델로 사용'}</span>
+          </label>
+        )}
         {editingModel && deleteAction}
         <IconButton
           icon={CloseIcon}
