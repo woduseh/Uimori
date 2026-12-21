@@ -41,6 +41,7 @@ import { initializePromptWorkspaceReferences } from './library/prompt-workspace.
 import {
   latestPromptWorkspaceUpdate,
   PROMPT_WORKSPACE_UPDATED,
+  type PromptWorkspaceUpdate,
   reserveEventSequence,
 } from './library/prompt-workspace-events.js';
 import { CredentialStore } from './providers/credentials.js';
@@ -74,11 +75,66 @@ export type VolatileChange =
   | 'models'
   | 'mcp-audit';
 type Row = Record<string, any>;
+export type ReaderHeader = {
+  chat: Chat;
+  profileBody: string | null;
+  wsRoutesType: string | null;
+  wsRoutesJson: string | null;
+  wsHasNativeRisu: boolean;
+  workspaceUpdate: PromptWorkspaceUpdate | null;
+  cursor: number;
+  assetEventSeq: number;
+  sharedEventSeq: number;
+  sourceEventSeq: number;
+  frameDefaultsJson: string | null;
+  genDefaultsJson: string | null;
+  assetsBodiesJson: string;
+  hasNarrativeGraph: boolean;
+  hasNarrativeLedger: boolean;
+  hasIllustrations: boolean;
+};
+
 const CHAT_SELECT = `SELECT c.*,
   COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind IN ('chat.title.manual','chat.title.generated')),0) AS title_revision,
   MAX(c.created_at, COALESCE((SELECT MAX(r.created_at) FROM runs r WHERE r.chat_id=c.id), c.created_at)) AS last_activity_at,
   o.bot_id AS organization_bot_id,
   o.revision AS organization_revision, o.sort_position AS organization_sort_position
+  FROM chats c LEFT JOIN chat_organization o ON o.chat_id=c.id`;
+
+const READER_HEADER_SELECT = `SELECT c.*,
+  COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind IN ('chat.title.manual','chat.title.generated')),0) AS title_revision,
+  MAX(c.created_at, COALESCE((SELECT MAX(r.created_at) FROM runs r WHERE r.chat_id=c.id), c.created_at)) AS last_activity_at,
+  o.bot_id AS organization_bot_id,
+  o.revision AS organization_revision, o.sort_position AS organization_sort_position,
+  (SELECT body FROM profiles WHERE chat_id=c.id) AS profile_body,
+  (SELECT json_type(body,'$.modelRoutes') FROM prompt_workspace WHERE id=1) AS ws_routes_type,
+  (SELECT json_extract(body,'$.modelRoutes') FROM prompt_workspace WHERE id=1) AS ws_routes_json,
+  (SELECT CASE
+    WHEN json_type(body,'$.main.program.nativeRisuPreset') IS NOT NULL
+      OR json_type(body,'$.translation.program.nativeRisuPreset') IS NOT NULL THEN 1
+    WHEN EXISTS(
+      SELECT 1 FROM versions
+      WHERE kind='prompt-preset'
+        AND id IN (json_extract(prompt_workspace.body,'$.main.presetId'), json_extract(prompt_workspace.body,'$.translation.presetId'))
+        AND json_type(versions.body,'$.program.nativeRisuPreset') IS NOT NULL
+    ) THEN 1
+    ELSE 0
+  END FROM prompt_workspace WHERE id=1) AS ws_has_native_risu,
+  (SELECT seq FROM prompt_workspace_state WHERE id=1) AS ws_seq,
+  (SELECT updated_at FROM prompt_workspace_state WHERE id=1) AS ws_at,
+  COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id),0) AS max_event_seq,
+  COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind GLOB 'asset.*'),0) AS asset_event_seq,
+  COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind IN ('profile.updated','prompt-workspace.updated','chat.variables.changed','source.deleted')),0) AS shared_event_seq,
+  COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind GLOB 'source.*'),0) AS source_event_seq,
+  (SELECT defaults_json FROM chat_turn_frame WHERE chat_id=c.id) AS frame_defaults_json,
+  (SELECT value FROM app_metadata WHERE key='chat-generation-defaults') AS gen_defaults_json,
+  COALESCE((SELECT json_group_array(body) FROM assets WHERE chat_id=c.id),'[]') AS assets_bodies_json,
+  CASE WHEN o.bot_id IS NOT NULL THEN EXISTS(
+    SELECT 1 FROM narrative_entities WHERE content_id=o.bot_id
+    UNION ALL SELECT 1 FROM narrative_epistemics WHERE content_id=o.bot_id
+  ) ELSE 0 END AS has_narrative_graph,
+  EXISTS(SELECT 1 FROM narrative_ledger_events WHERE chat_id=c.id) AS has_narrative_ledger,
+  EXISTS(SELECT 1 FROM illustration_jobs WHERE chat_id=c.id) AS has_illustrations
   FROM chats c LEFT JOIN chat_organization o ON o.chat_id=c.id`;
 const json = (value: unknown) => JSON.stringify(value);
 const parse = (value: any) => (value === null ? null : JSON.parse(String(value)));
@@ -453,18 +509,21 @@ export class Store {
     this.changed(chatId);
   }
   latestEventSequence(chatId: string): number {
-    return Math.max(
-      Number(
-        this.stmt('SELECT COALESCE(MAX(seq),0) AS seq FROM events WHERE chat_id=?').get(chatId)!.seq
-      ),
-      latestPromptWorkspaceUpdate(this.db)?.seq ?? 0
-    );
+    const row = this.stmt(
+      'SELECT MAX(COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=?),0), COALESCE((SELECT seq FROM prompt_workspace_state WHERE id=1),0)) AS seq'
+    ).get(chatId) as { seq: number };
+    return Number(row.seq);
   }
-  events(chatId: string, after: number): ChatEvent[] {
+  events(
+    chatId: string,
+    after: number,
+    workspaceUpdate?: PromptWorkspaceUpdate | null
+  ): ChatEvent[] {
     const events = this.stmt(
       'SELECT seq,chat_id AS chatId,kind,entity_id AS entityId,at FROM events WHERE chat_id=? AND seq>? ORDER BY seq'
     ).all(chatId, after) as ChatEvent[];
-    const workspace = latestPromptWorkspaceUpdate(this.db);
+    const workspace =
+      workspaceUpdate === undefined ? latestPromptWorkspaceUpdate(this.db) : workspaceUpdate;
     if (!workspace || workspace.seq <= after) return events;
     const update = {
       seq: workspace.seq,
@@ -504,6 +563,49 @@ export class Store {
     const row = this.stmt(`${CHAT_SELECT} WHERE c.id=?`).get(id) as Row | undefined;
     if (!row) throw new AppError(404, 'LIBRARY_ITEM_DELETED');
     return this.mapChat(row);
+  }
+  readerHeader(id: string): ReaderHeader {
+    const row = this.stmt(`${READER_HEADER_SELECT} WHERE c.id=?`).get(id) as Row | undefined;
+    if (!row) throw new AppError(404, 'LIBRARY_ITEM_DELETED');
+    const chat = this.mapChat(row);
+    const workspaceUpdate: PromptWorkspaceUpdate | null =
+      row.ws_seq !== null && row.ws_seq !== undefined
+        ? { seq: Number(row.ws_seq), at: String(row.ws_at) }
+        : null;
+    const cursor = Math.max(Number(row.max_event_seq ?? 0), workspaceUpdate?.seq ?? 0);
+    return {
+      chat,
+      profileBody:
+        row.profile_body !== null && row.profile_body !== undefined
+          ? String(row.profile_body)
+          : null,
+      wsRoutesType:
+        row.ws_routes_type !== null && row.ws_routes_type !== undefined
+          ? String(row.ws_routes_type)
+          : null,
+      wsRoutesJson:
+        row.ws_routes_json !== null && row.ws_routes_json !== undefined
+          ? String(row.ws_routes_json)
+          : null,
+      wsHasNativeRisu: Boolean(row.ws_has_native_risu),
+      workspaceUpdate,
+      cursor,
+      assetEventSeq: Number(row.asset_event_seq ?? 0),
+      sharedEventSeq: Number(row.shared_event_seq ?? 0),
+      sourceEventSeq: Number(row.source_event_seq ?? 0),
+      frameDefaultsJson:
+        row.frame_defaults_json !== null && row.frame_defaults_json !== undefined
+          ? String(row.frame_defaults_json)
+          : null,
+      genDefaultsJson:
+        row.gen_defaults_json !== null && row.gen_defaults_json !== undefined
+          ? String(row.gen_defaults_json)
+          : null,
+      assetsBodiesJson: String(row.assets_bodies_json ?? '[]'),
+      hasNarrativeGraph: Boolean(row.has_narrative_graph),
+      hasNarrativeLedger: Boolean(row.has_narrative_ledger),
+      hasIllustrations: Boolean(row.has_illustrations),
+    };
   }
   writableChat(id: string): Chat {
     const row = this.stmt(`${CHAT_SELECT} WHERE c.id=?`).get(id) as Row | undefined;

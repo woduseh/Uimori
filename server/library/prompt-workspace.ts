@@ -490,15 +490,22 @@ export function promptWorkspace(store: Store): PromptWorkspace {
   };
 }
 
+export function parseModelRoutes(
+  type: string | null | undefined,
+  routes: string | null | undefined
+): ModelWorkspace['routes'] {
+  return type === null || type === undefined
+    ? emptyModelRoutes()
+    : validateModelRoutes(JSON.parse(routes ?? 'null'));
+}
+
 export function currentModelRoutes(store: Store): ModelWorkspace['routes'] {
   const row = store.db
     .prepare(
       "SELECT json_type(body,'$.modelRoutes') AS type,json_extract(body,'$.modelRoutes') AS routes FROM prompt_workspace WHERE id=1"
     )
     .get() as { type: string | null; routes: string | null };
-  return row.type === null
-    ? emptyModelRoutes()
-    : validateModelRoutes(JSON.parse(row.routes ?? 'null'));
+  return parseModelRoutes(row.type, row.routes);
 }
 
 type ChatPromptWorkspace = PromptWorkspace & { pinnedMainPreset?: ContentRef };

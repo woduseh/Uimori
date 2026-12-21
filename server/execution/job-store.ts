@@ -166,6 +166,58 @@ export class JobStore {
     if (!row) throw new HttpError(404, 'Job not found');
     return this.mapRow(row, view);
   }
+  private buildBatchContext(
+    rows: Row[],
+    baseSelect: string,
+    sourcesById?: Map<string, Source>
+  ): JobMapContext | undefined {
+    const incompleteTranslationRows = rows.filter(
+      (row) => row.kind === 'translation' && row.status !== 'completed'
+    );
+    if (incompleteTranslationRows.length === 0) return undefined;
+    const pairKeys = new Set<string>();
+    const pairs: [string, string][] = [];
+    const neededSourceIds = new Set<string>();
+    for (const row of incompleteTranslationRows) {
+      const sourceId = String(row.source_revision);
+      const sourceHash = String(row.source_hash);
+      const key = `${sourceId}\0${sourceHash}`;
+      if (!pairKeys.has(key)) {
+        pairKeys.add(key);
+        pairs.push([sourceId, sourceHash]);
+      }
+      neededSourceIds.add(sourceId);
+    }
+    const completedRows = this.store
+      .stmt(
+        `${baseSelect}
+        JOIN json_each(?) p ON j.source_revision=json_extract(p.value,'$[0]') AND j.source_hash=json_extract(p.value,'$[1]')
+        WHERE j.kind='translation' AND j.status='completed' AND r.job_id IS NOT NULL
+        ORDER BY j.revision DESC`
+      )
+      .all(JSON.stringify(pairs)) as Row[];
+    const completedTranslationsBySourceHash = new Map<string, Row[]>();
+    for (const row of completedRows) {
+      const key = `${String(row.source_revision)}\0${String(row.source_hash)}`;
+      const list = completedTranslationsBySourceHash.get(key);
+      if (list) list.push(row);
+      else completedTranslationsBySourceHash.set(key, [row]);
+    }
+    let resolvedSourcesById = sourcesById;
+    if (completedRows.length > 0) {
+      const missingSourceIds = [...neededSourceIds].filter((id) => !sourcesById?.has(id));
+      if (missingSourceIds.length > 0) {
+        resolvedSourcesById = new Map(sourcesById);
+        for (const source of this.store.sources.batch(missingSourceIds)) {
+          resolvedSourcesById.set(source.id, source);
+        }
+      }
+    }
+    return {
+      sourcesById: resolvedSourcesById ?? new Map(),
+      completedTranslationsBySourceHash,
+    };
+  }
   batch(
     ids: string[],
     view: 'execution' | 'reader' = 'execution',
@@ -176,56 +228,35 @@ export class JobStore {
     const baseSelect = view === 'reader' ? JOB_SELECT_READER : JOB_SELECT_EXECUTION;
     const sql = `${baseSelect} WHERE j.id IN (SELECT value FROM json_each(?))`;
     const rows = this.store.stmt(sql).all(JSON.stringify(ids)) as Row[];
-    const incompleteTranslationRows = rows.filter(
-      (row) => row.kind === 'translation' && row.status !== 'completed'
-    );
-    let context: JobMapContext | undefined;
-    if (incompleteTranslationRows.length > 0) {
-      const pairKeys = new Set<string>();
-      const pairs: [string, string][] = [];
-      const neededSourceIds = new Set<string>();
-      for (const row of incompleteTranslationRows) {
-        const sourceId = String(row.source_revision);
-        const sourceHash = String(row.source_hash);
-        const key = `${sourceId}\0${sourceHash}`;
-        if (!pairKeys.has(key)) {
-          pairKeys.add(key);
-          pairs.push([sourceId, sourceHash]);
-        }
-        neededSourceIds.add(sourceId);
-      }
-      const completedRows = this.store
-        .stmt(
-          `${baseSelect}
-          JOIN json_each(?) p ON j.source_revision=json_extract(p.value,'$[0]') AND j.source_hash=json_extract(p.value,'$[1]')
-          WHERE j.kind='translation' AND j.status='completed' AND r.job_id IS NOT NULL
-          ORDER BY j.revision DESC`
-        )
-        .all(JSON.stringify(pairs)) as Row[];
-      const completedTranslationsBySourceHash = new Map<string, Row[]>();
-      for (const row of completedRows) {
-        const key = `${String(row.source_revision)}\0${String(row.source_hash)}`;
-        const list = completedTranslationsBySourceHash.get(key);
-        if (list) list.push(row);
-        else completedTranslationsBySourceHash.set(key, [row]);
-      }
-      let resolvedSourcesById = sourcesById;
-      if (completedRows.length > 0) {
-        const missingSourceIds = [...neededSourceIds].filter((id) => !sourcesById?.has(id));
-        if (missingSourceIds.length > 0) {
-          resolvedSourcesById = new Map(sourcesById);
-          for (const source of this.store.sources.batch(missingSourceIds)) {
-            resolvedSourcesById.set(source.id, source);
-          }
-        }
-      }
-      context = {
-        sourcesById: resolvedSourcesById ?? new Map(),
-        completedTranslationsBySourceHash,
-      };
-    }
+    const context = this.buildBatchContext(rows, baseSelect, sourcesById);
     for (const row of rows) map.set(String(row.id), this.mapRow(row, view, context));
     return map;
+  }
+  readerForSources(sources: readonly Source[]): Map<string, Job[]> {
+    const bySource = new Map<string, Job[]>();
+    if (!sources.length) return bySource;
+    const sourcesById = new Map(sources.map((source) => [source.id, source]));
+    const pairs = sources.map((source) => [source.id, source.hash]);
+    const rows = this.store
+      .stmt(
+        `${JOB_SELECT_READER}
+        JOIN json_each(?) s ON j.source_revision=json_extract(s.value,'$[0]') AND j.source_hash=json_extract(s.value,'$[1]')
+        WHERE j.kind!='status'
+          AND (j.kind!='translation' OR j.id=(
+            SELECT id FROM jobs WHERE source_revision=j.source_revision AND source_hash=j.source_hash AND kind='translation'
+            ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1
+          ))
+        ORDER BY j.created_at,j.id`
+      )
+      .all(JSON.stringify(pairs)) as Row[];
+    const context = this.buildBatchContext(rows, JOB_SELECT_READER, sourcesById);
+    for (const row of rows) {
+      const job = this.mapRow(row, 'reader', context);
+      const list = bySource.get(job.sourceRevision);
+      if (list) list.push(job);
+      else bySource.set(job.sourceRevision, [job]);
+    }
+    return bySource;
   }
   queued(): string[] {
     return (

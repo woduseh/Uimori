@@ -28,6 +28,7 @@ import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { translationPolicy } from '../../core/translation-settings.js';
 import {
   currentModelRoutes,
+  parseModelRoutes,
   promptWorkspace,
   chatPromptWorkspace,
   freezeCurrentPrompts,
@@ -1266,6 +1267,54 @@ export class ProductStore {
       | undefined;
     return currentProfile(this, r ? parse(r.body) : defaultProfile(chatId));
   }
+  profileWithMeta(
+    chatId: string,
+    chat: ReturnType<Store['chat']>,
+    preloaded: {
+      profileBody: string | null;
+      wsRoutesType: string | null;
+      wsRoutesJson: string | null;
+      wsHasNativeRisu: boolean;
+    }
+  ): {
+    profile: ChatProfile;
+    hasNativeRisu: boolean;
+    hasPackageOrNativeWork: boolean;
+    nativeWork: import('../../core/content-model.js').NativeWorkContent | null;
+  } {
+    const saved: ChatProfile = preloaded.profileBody
+      ? parse(preloaded.profileBody)
+      : defaultProfile(chatId);
+    const modelRoutes = parseModelRoutes(preloaded.wsRoutesType, preloaded.wsRoutesJson);
+    const profile = currentProfile(this, saved, {
+      modelRoutes,
+      botId: chat.botId,
+      checkPinnedPreset: true,
+    });
+    const meta = profileAttachmentMeta.get(profile);
+    let hasNativeRisu = Boolean(
+      meta?.hasNativeRisu || preloaded.wsHasNativeRisu || meta?.pinnedPresetHasNativeRisu
+    );
+    if (!hasNativeRisu && meta?.hasRelated) {
+      try {
+        const snap = this.snapshotReadOnly(chatId, 'inspect');
+        hasNativeRisu =
+          !!snap.packages?.some((pkg) => pkg.nativeRisu) ||
+          Object.values(snap.promptPresets ?? {}).some(
+            (preset) =>
+              preset && !isNativePromptProgram(preset.program) && preset.program.nativeRisuPreset
+          );
+      } catch {
+        hasNativeRisu = false;
+      }
+    }
+    return {
+      profile,
+      hasNativeRisu,
+      hasPackageOrNativeWork: Boolean(meta?.hasPackageOrNativeWork),
+      nativeWork: meta?.nativeWork ?? null,
+    };
+  }
   updateProfile(
     chatId: string,
     change: ProfileChange,
@@ -1367,16 +1416,21 @@ export class ProductStore {
     let result = false;
     try {
       const p = profile ?? this.profile(chatId);
+      const meta = profileAttachmentMeta.get(p);
       const attachmentIds = (p.packageAttachments ?? []).map((item) => item.id);
-      if (
-        attachmentIds.length > 0 &&
-        this.db
-          .prepare(
-            `SELECT 1 FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
-             AND json_type(body,'$.package.nativeRisu') IS NOT NULL LIMIT 1`
-          )
-          .get(JSON.stringify(attachmentIds))
-      ) {
+      const directAttachmentHasNativeRisu =
+        meta !== undefined
+          ? meta.hasNativeRisu
+          : attachmentIds.length > 0 &&
+            Boolean(
+              this.db
+                .prepare(
+                  `SELECT 1 FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
+                   AND json_type(body,'$.package.nativeRisu') IS NOT NULL LIMIT 1`
+                )
+                .get(JSON.stringify(attachmentIds))
+            );
+      if (directAttachmentHasNativeRisu) {
         result = true;
       } else {
         const ws = promptWorkspace(this.store);
@@ -1402,17 +1456,22 @@ export class ProductStore {
           ) {
             result = true;
           } else if (attachmentIds.length > 0) {
-            const hasRelated = this.db
-              .prepare(
-                `SELECT 1 FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
-                 AND (
-                   COALESCE(json_array_length(body,'$.relatedIds'),0) > 0 OR
-                   COALESCE(json_array_length(body,'$.work.modules'),0) > 0 OR
-                   COALESCE(json_array_length(body,'$.persona.modules'),0) > 0 OR
-                   COALESCE(json_array_length(body,'$.module.modules'),0) > 0
-                 ) LIMIT 1`
-              )
-              .get(JSON.stringify(attachmentIds));
+            const hasRelated =
+              meta !== undefined
+                ? meta.hasRelated
+                : Boolean(
+                    this.db
+                      .prepare(
+                        `SELECT 1 FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
+                         AND (
+                           COALESCE(json_array_length(body,'$.relatedIds'),0) > 0 OR
+                           COALESCE(json_array_length(body,'$.work.modules'),0) > 0 OR
+                           COALESCE(json_array_length(body,'$.persona.modules'),0) > 0 OR
+                           COALESCE(json_array_length(body,'$.module.modules'),0) > 0
+                         ) LIMIT 1`
+                      )
+                      .get(JSON.stringify(attachmentIds))
+                  );
             if (hasRelated) {
               const snap = this.snapshotReadOnly(chatId, 'inspect');
               result =
@@ -2070,32 +2129,121 @@ function currentRef(product: ProductStore, kind: string, reference: ContentRef):
   if (!current) throw new HttpError(404, `${kind} revision not found`);
   return { id: current.id, revision: current.revision };
 }
-function currentProfile(product: ProductStore, saved: ChatProfile): ChatProfile {
+type ProfileAttachmentMeta = {
+  hasNativeRisu: boolean;
+  hasRelated: boolean;
+  hasPackageOrNativeWork: boolean;
+  nativeWork: import('../../core/content-model.js').NativeWorkContent | null;
+  pinnedPresetHasNativeRisu: boolean;
+};
+
+const profileAttachmentMeta = new WeakMap<ChatProfile, ProfileAttachmentMeta>();
+
+function currentProfile(
+  product: ProductStore,
+  saved: ChatProfile,
+  options?: {
+    modelRoutes?: import('../../core/product.js').ModelWorkspace['routes'];
+    botId?: string | null;
+    checkPinnedPreset?: boolean;
+  }
+): ChatProfile {
   const result = {
     ...saved,
     routes: {
-      ...currentModelRoutes(product.store),
+      ...(options?.modelRoutes ?? currentModelRoutes(product.store)),
       ...(saved.pinned?.mainModel ? { main: structuredClone(saved.pinned.mainModel) } : {}),
     },
   };
-  if (saved.packageAttachments) {
-    if (saved.packageAttachments.length === 0) {
-      result.packageAttachments = [];
-    } else {
-      const ids = [...new Set(saved.packageAttachments.map((r) => r.id))];
-      const rows = product.db
-        .prepare(
-          "SELECT id, revision FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))"
-        )
-        .all(JSON.stringify(ids)) as ContentRef[];
-      const byId = new Map(rows.map((row) => [row.id, row]));
+  const attachmentIds = saved.packageAttachments
+    ? [...new Set(saved.packageAttachments.map((r) => r.id))]
+    : [];
+  const queryContentIds = new Set(attachmentIds);
+  if (options?.botId) queryContentIds.add(options.botId);
+  const pinnedPresetId = options?.checkPinnedPreset ? saved.pinned?.mainPromptPresetId : undefined;
+  let hasNativeRisu = false;
+  let hasRelated = false;
+  let hasPackageOrNativeWork = false;
+  let pinnedPresetHasNativeRisu = false;
+  let nativeWork: import('../../core/content-model.js').NativeWorkContent | null = null;
+
+  if (saved.packageAttachments && saved.packageAttachments.length === 0) {
+    result.packageAttachments = [];
+  }
+
+  if (queryContentIds.size > 0 || pinnedPresetId) {
+    const contentIdsList = [...queryContentIds];
+    const rows = product.db
+      .prepare(
+        `SELECT kind, id, revision,
+          CASE WHEN kind='content' THEN json_extract(body,'$.format') END AS format,
+          CASE WHEN kind='content' THEN (json_type(body,'$.package') IS NOT NULL) ELSE 0 END AS hasPackage,
+          CASE WHEN kind='content' THEN (json_type(body,'$.package.nativeRisu') IS NOT NULL)
+               WHEN kind='prompt-preset' THEN (json_type(body,'$.program.nativeRisuPreset') IS NOT NULL)
+               ELSE 0 END AS hasNativeRisu,
+          CASE WHEN kind='content' THEN (
+            COALESCE(json_array_length(body,'$.relatedIds'),0) > 0 OR
+            COALESCE(json_array_length(body,'$.work.modules'),0) > 0 OR
+            COALESCE(json_array_length(body,'$.persona.modules'),0) > 0 OR
+            COALESCE(json_array_length(body,'$.module.modules'),0) > 0
+          ) ELSE 0 END AS hasRelated,
+          CASE WHEN kind='content' AND json_extract(body,'$.format')='native-work-v1' THEN body END AS nativeWorkBody
+         FROM versions
+         WHERE (kind='content' AND id IN (SELECT value FROM json_each(?)))
+         ${pinnedPresetId ? "OR (kind='prompt-preset' AND id=?)" : ''}`
+      )
+      .all(JSON.stringify(contentIdsList), ...(pinnedPresetId ? [pinnedPresetId] : [])) as {
+      kind: string;
+      id: string;
+      revision: number;
+      format: string | null;
+      hasPackage: number;
+      hasNativeRisu: number;
+      hasRelated: number;
+      nativeWorkBody: string | null;
+    }[];
+    const contentById = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      if (row.kind === 'content') {
+        contentById.set(row.id, row);
+      } else if (row.kind === 'prompt-preset' && row.hasNativeRisu) {
+        pinnedPresetHasNativeRisu = true;
+      }
+    }
+    if (saved.packageAttachments && saved.packageAttachments.length > 0) {
       result.packageAttachments = saved.packageAttachments.map((r) => {
-        const current = byId.get(r.id);
+        const current = contentById.get(r.id);
         if (!current) throw new HttpError(404, 'content revision not found');
+        if (current.hasNativeRisu) hasNativeRisu = true;
+        if (current.hasRelated) hasRelated = true;
+        if (current.format === 'native-work-v1' || current.hasPackage) {
+          hasPackageOrNativeWork = true;
+        }
         return { ...r, id: current.id, revision: current.revision };
       });
     }
+    const tryNativeWork = (id: string | null | undefined) => {
+      if (!id) return null;
+      const row = contentById.get(id);
+      if (!row?.nativeWorkBody) return null;
+      try {
+        const parsed = { ...JSON.parse(row.nativeWorkBody), id: row.id, revision: row.revision };
+        return isNativeWorkContent(parsed) ? parsed : null;
+      } catch {
+        return null;
+      }
+    };
+    nativeWork =
+      tryNativeWork(options?.botId) ??
+      tryNativeWork(result.packageAttachments?.find((item) => item.role === 'bot')?.id);
   }
+  profileAttachmentMeta.set(result, {
+    hasNativeRisu,
+    hasRelated,
+    hasPackageOrNativeWork,
+    nativeWork,
+    pinnedPresetHasNativeRisu,
+  });
   return result;
 }
 export function attachableContent(

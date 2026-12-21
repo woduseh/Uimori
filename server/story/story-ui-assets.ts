@@ -56,7 +56,8 @@ export function resolveChatNativeWorkState(
   store: Store,
   chatId: string,
   chat?: Pick<Chat, 'id' | 'botId'>,
-  profile?: ChatProfile
+  profile?: ChatProfile,
+  preloadedNativeWork?: NativeWorkContent | null
 ): {
   nativeWork: NativeWorkContent | null;
   hasLegacyRisuAttachment: boolean;
@@ -65,19 +66,23 @@ export function resolveChatNativeWorkState(
   const resolvedChat = chat ?? store.chat(chatId);
   const resolvedProfile = profile ?? store.product.profile(chatId);
   let nativeWork: NativeWorkContent | null = null;
-  const tryLoadNativeWork = (id: string | undefined): NativeWorkContent | null => {
-    if (!id) return null;
-    try {
-      const content = store.product.stored('content', id);
-      return isNativeWorkContent(content) ? content : null;
-    } catch {
-      return null;
+  if (preloadedNativeWork !== undefined) {
+    nativeWork = preloadedNativeWork;
+  } else {
+    const tryLoadNativeWork = (id: string | undefined): NativeWorkContent | null => {
+      if (!id) return null;
+      try {
+        const content = store.product.stored('content', id);
+        return isNativeWorkContent(content) ? content : null;
+      } catch {
+        return null;
+      }
+    };
+    nativeWork = tryLoadNativeWork(resolvedChat.botId);
+    if (!nativeWork) {
+      const botAttachment = resolvedProfile.packageAttachments?.find((item) => item.role === 'bot');
+      nativeWork = tryLoadNativeWork(botAttachment?.id);
     }
-  };
-  nativeWork = tryLoadNativeWork(resolvedChat.botId);
-  if (!nativeWork) {
-    const botAttachment = resolvedProfile.packageAttachments?.find((item) => item.role === 'bot');
-    nativeWork = tryLoadNativeWork(botAttachment?.id);
   }
   let hasLegacyRisuAttachment = false;
   if (nativeWork && resolvedProfile.packageAttachments?.length) {

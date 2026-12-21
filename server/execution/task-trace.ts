@@ -302,22 +302,44 @@ function sumReportedTokens(calls: TraceCall[], field: 'inputTokens' | 'outputTok
   );
 }
 
-export function sceneCosts(store: Store, chatId: string, runIds?: string[]) {
-  if (runIds && !runIds.length) return new Map<string, SceneCosts>();
+export function sceneCostsAndUsage(store: Store, chatId: string, runIds?: string[]) {
+  const usage = new Map<string, import('../../core/scene-usage.js').SceneUsageReceipt>();
+  if (runIds && !runIds.length) {
+    return { costs: new Map<string, SceneCosts>(), usage };
+  }
   const rows = store.db
     .prepare(`${sceneScopeSql(Boolean(runIds))}
-      SELECT ${TRACE_ATTEMPT_COLUMNS},o.scene_run_id,o.owner FROM owned o JOIN attempts a ON a.id=o.attempt_id
+      SELECT ${TRACE_ATTEMPT_COLUMNS},o.scene_run_id,o.owner,
+        CASE WHEN a.run_id IS NOT NULL AND a.job_id IS NULL AND a.usage_kind='writing' THEN json_extract(a.request,'$.requestContext') END AS usage_context,
+        CASE WHEN a.run_id IS NOT NULL AND a.job_id IS NULL AND a.usage_kind='writing' THEN json_extract(a.request,'$.requestReceipt') END AS usage_receipt,
+        CASE WHEN a.run_id IS NOT NULL AND a.job_id IS NULL AND a.usage_kind='writing' THEN json_extract(a.request,'$.protocol') END AS usage_protocol
+      FROM owned o JOIN attempts a ON a.id=o.attempt_id
       ORDER BY a.rowid`)
     .all(chatId, ...(runIds ? [JSON.stringify(runIds)] : [])) as Row[];
   const grouped = new Map<string, TraceCall[]>();
   for (const row of rows) {
+    if (
+      typeof row.run_id === 'string' &&
+      row.run_id &&
+      row.job_id === null &&
+      row.usage_kind === 'writing'
+    ) {
+      usage.set(row.run_id, {
+        attemptId: String(row.id),
+        inputTokens: tokenCount(row.input_tokens),
+        outputTokens: tokenCount(row.output_tokens),
+        inputScope: row.usage_protocol === 'codex-app-server-v1' ? 'turn' : 'request',
+        context: typeof row.usage_context === 'string' ? JSON.parse(row.usage_context) : null,
+        receipt: typeof row.usage_receipt === 'string' ? JSON.parse(row.usage_receipt) : null,
+      });
+    }
     if (typeof row.scene_run_id !== 'string' || !row.scene_run_id) continue;
     const runId = row.scene_run_id;
     const list = grouped.get(runId) ?? [];
     list.push(traceCall(row, row.owner as TraceCallOwner, runId));
     grouped.set(runId, list);
   }
-  return new Map(
+  const costs = new Map(
     [...grouped].map(([runId, calls]): [string, SceneCosts] => [
       runId,
       {
@@ -332,4 +354,9 @@ export function sceneCosts(store: Store, chatId: string, runIds?: string[]) {
       },
     ])
   );
+  return { costs, usage };
+}
+
+export function sceneCosts(store: Store, chatId: string, runIds?: string[]) {
+  return sceneCostsAndUsage(store, chatId, runIds).costs;
 }

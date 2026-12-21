@@ -15,25 +15,24 @@ import type {
 import type { IllustrationDiagnostic } from '../../core/illustration.js';
 import { type ChatProfile, PROVIDER_PROTOCOLS, type ProviderProtocol } from '../../core/product.js';
 import type { ReaderBlockRange, SourceBlock } from '../../core/source-blocks.js';
-import {
-  changedReaderSources,
-  readerJobIdsBatch,
-  readerPresentationRevisions,
-} from './reader-data.js';
+import { readerPresentationRevisions } from './reader-data.js';
+import { PROMPT_WORKSPACE_UPDATED } from '../library/prompt-workspace-events.js';
 import { providerRejection } from '../../core/provider-rejection.js';
 import { canAcceptPartialRun } from '../../core/partial-run-recovery.js';
 import { isReaderPendingRun, readerRequestOrder } from '../../core/reader-conversation.js';
 import { runPhase } from '../execution/run-phase.js';
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
-import type { SceneUsageReceipt } from '../../core/scene-usage.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { toReaderWorkPresentation } from '../../core/native-work.js';
 import { filterReadingImageAliases } from '../../core/reading-markdown.js';
-import { resolveRunSettings } from './chat-generation-defaults.js';
-import { sceneTitles } from './scene-titles.js';
+import {
+  parseChatGenerationDefaults,
+  resolveRunSettings,
+  resolveRunSettingsFromDefaults,
+} from './chat-generation-defaults.js';
 import { computeSceneBranchTree } from './scene-tree.js';
 import { type SceneContextRow, sceneContextFromRow } from './scene-context.js';
-import { sceneCosts } from '../execution/task-trace.js';
+import { sceneCostsAndUsage } from '../execution/task-trace.js';
 import { hasNarrativeGraph } from '../library/narrative-graph-store.js';
 import {
   projectNativeWorkVisualCatalog,
@@ -329,36 +328,320 @@ function readerActivity(
   return hydrateActivityRows(store, chatId, rows);
 }
 
+type BoundedActivityRow = RawActivityRow & {
+  bucket: 'global' | 'page' | 'own';
+  startedAt: string;
+  finishedAt: string | null;
+  ownSeq: number | null;
+  sRequest: string | null;
+  sModelTitle: string | null;
+  sExecutionMode: string | null;
+  sExecutionProtocol: string | null;
+  sAttempt: number | null;
+  sTask: string | null;
+  sGenerator: string | null;
+  sFocus: string | null;
+  sPresetTitle: string | null;
+  sDiagnostic: string | null;
+};
+
+function buildBoundedActivitySummary(row: BoundedActivityRow): ReaderActivitySummary | undefined {
+  if (row.kind === 'main') {
+    const subject = compactSnippet(row.sRequest, 120);
+    const modelTitle = compactSnippet(row.sModelTitle, 80);
+    const executionMode = row.sExecutionMode === 'batch' ? ('batch' as const) : undefined;
+    const executionProtocol =
+      executionMode === 'batch' &&
+      typeof row.sExecutionProtocol === 'string' &&
+      PROVIDER_PROTOCOLS.includes(row.sExecutionProtocol as ProviderProtocol)
+        ? (row.sExecutionProtocol as ProviderProtocol)
+        : undefined;
+    if (subject || modelTitle || executionMode) {
+      return {
+        ...(subject ? { subject } : {}),
+        ...(modelTitle ? { modelTitle } : {}),
+        ...(executionMode ? { executionMode } : {}),
+        ...(executionProtocol ? { executionProtocol } : {}),
+      };
+    }
+    return undefined;
+  }
+  if (row.kind === 'translation') {
+    const modelTitle = compactSnippet(row.sModelTitle, 80);
+    const executionMode = row.sExecutionMode === 'batch' ? ('batch' as const) : undefined;
+    const executionProtocol =
+      executionMode === 'batch' &&
+      typeof row.sExecutionProtocol === 'string' &&
+      PROVIDER_PROTOCOLS.includes(row.sExecutionProtocol as ProviderProtocol)
+        ? (row.sExecutionProtocol as ProviderProtocol)
+        : undefined;
+    const attempt = Number(row.sAttempt ?? 0);
+    const summary: ReaderActivitySummary = {
+      ...(modelTitle ? { modelTitle } : {}),
+      ...(executionMode ? { executionMode } : {}),
+      ...(executionProtocol ? { executionProtocol } : {}),
+      ...(attempt > 1 ? { attempt } : {}),
+    };
+    return Object.keys(summary).length ? summary : undefined;
+  }
+  if (row.kind === 'illustration') {
+    const subject = compactSnippet(row.sFocus, 120);
+    const presetTitle = compactSnippet(row.sPresetTitle, 80);
+    const modelTitle = compactSnippet(row.sModelTitle, 80);
+    const illustrationTask =
+      row.sTask === 'plan' || row.sTask === 'render' || row.sTask === 'placement'
+        ? row.sTask
+        : undefined;
+    const generator =
+      row.sGenerator === 'codex' ||
+      row.sGenerator === 'comfyui' ||
+      row.sGenerator === 'novelai' ||
+      row.sGenerator === 'fixture'
+        ? row.sGenerator
+        : undefined;
+    const diag = illustrationDiagnosticSnippet(row.sDiagnostic);
+    const attempt = Number(row.sAttempt ?? 0);
+    const summary: ReaderActivitySummary = {
+      ...(subject ? { subject } : {}),
+      ...(modelTitle ? { modelTitle } : {}),
+      ...(illustrationTask ? { illustrationTask } : {}),
+      ...(generator ? { generator } : {}),
+      ...(presetTitle ? { presetTitle } : {}),
+      ...(attempt > 0 ? { attempt } : {}),
+      ...diag,
+    };
+    return Object.keys(summary).length ? summary : undefined;
+  }
+  return undefined;
+}
+
 function readerActivityDual(
   store: Store,
   chatId: string,
   order: string[]
-): { activity: ReaderActivity[]; responseActivity: ReaderActivity[] } {
-  const rows = store.db
-    .prepare(
-      `${ACTIVITY_CTE},
-  recent AS (SELECT * FROM activity WHERE status NOT IN ('queued','running') ORDER BY updatedAt DESC,id DESC LIMIT 30),
-  combined AS (
-    SELECT 'global' AS bucket, * FROM activity WHERE status IN ('queued','running')
-    UNION ALL
-    SELECT 'global' AS bucket, * FROM recent
-    UNION ALL
-    SELECT 'page' AS bucket, * FROM activity WHERE sourceRevision IN (SELECT value FROM json_each(?))
-  )
-  SELECT * FROM combined ORDER BY createdAt, id`
+): {
+  activity: ReaderActivity[];
+  responseActivity: ReaderActivity[];
+  activeJobs: number;
+  ownBySource: Map<string, number>;
+} {
+  const rows = store
+    .stmt(
+      `WITH
+        runs_active AS (
+          SELECT id,'main' AS kind,created_at AS createdAt,updated_at AS updatedAt
+          FROM runs WHERE chat_id=?1 AND status IN ('queued','running')
+        ),
+        runs_recent AS (
+          SELECT id,'main' AS kind,created_at AS createdAt,updated_at AS updatedAt
+          FROM runs WHERE chat_id=?1 AND status NOT IN ('queued','running')
+          ORDER BY updated_at DESC,id DESC LIMIT 30
+        ),
+        runs_page AS (
+          SELECT r.id,'main' AS kind,r.created_at AS createdAt,r.updated_at AS updatedAt
+          FROM json_each(?2) ps
+          CROSS JOIN runs r ON r.chat_id=?1 AND r.source_revision=ps.value
+        ),
+        jobs_active AS (
+          SELECT j.id,j.kind,j.created_at AS createdAt,j.updated_at AS updatedAt
+          FROM jobs j JOIN sources s ON s.id=j.source_revision
+          WHERE j.chat_id=?1 AND j.kind!='status' AND j.status IN ('queued','running')
+            AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)
+        ),
+        jobs_recent AS (
+          SELECT j.id,j.kind,j.created_at AS createdAt,j.updated_at AS updatedAt
+          FROM jobs j JOIN sources s ON s.id=j.source_revision
+          WHERE j.chat_id=?1 AND j.kind!='status' AND j.status NOT IN ('queued','running')
+            AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)
+          ORDER BY j.updated_at DESC,j.id DESC LIMIT 30
+        ),
+        jobs_page AS (
+          SELECT j.id,j.kind,j.created_at AS createdAt,j.updated_at AS updatedAt
+          FROM json_each(?2) ps
+          CROSS JOIN jobs j ON j.source_revision=ps.value
+          JOIN sources s ON s.id=j.source_revision
+          WHERE j.chat_id=?1 AND j.kind!='status'
+            AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)
+        ),
+        ill_active AS (
+          SELECT id,'illustration' AS kind,created_at AS createdAt,updated_at AS updatedAt
+          FROM illustration_jobs WHERE chat_id=?1 AND status IN ('queued','running')
+        ),
+        ill_recent AS (
+          SELECT id,'illustration' AS kind,created_at AS createdAt,updated_at AS updatedAt
+          FROM illustration_jobs WHERE chat_id=?1 AND status NOT IN ('queued','running')
+          ORDER BY updated_at DESC,id DESC LIMIT 30
+        ),
+        ill_page AS (
+          SELECT j.id,'illustration' AS kind,j.created_at AS createdAt,j.updated_at AS updatedAt
+          FROM json_each(?2) ps
+          CROSS JOIN illustration_jobs j ON j.source_revision=ps.value
+          WHERE j.chat_id=?1
+        ),
+        recent AS (
+          SELECT * FROM (
+            SELECT * FROM runs_recent
+            UNION ALL SELECT * FROM jobs_recent
+            UNION ALL SELECT * FROM ill_recent
+          ) ORDER BY updatedAt DESC,id DESC LIMIT 30
+        ),
+        combined AS (
+          SELECT 'global' AS bucket,id,kind,createdAt,updatedAt,NULL AS ownSeq FROM runs_active
+          UNION ALL SELECT 'global',id,kind,createdAt,updatedAt,NULL FROM jobs_active
+          UNION ALL SELECT 'global',id,kind,createdAt,updatedAt,NULL FROM ill_active
+          UNION ALL SELECT 'global',id,kind,createdAt,updatedAt,NULL FROM recent
+          UNION ALL SELECT 'page',id,kind,createdAt,updatedAt,NULL FROM runs_page
+          UNION ALL SELECT 'page',id,kind,createdAt,updatedAt,NULL FROM jobs_page
+          UNION ALL SELECT 'page',id,kind,createdAt,updatedAt,NULL FROM ill_page
+          UNION ALL
+          SELECT 'own',e.entity_id,'own','','',MAX(e.seq)
+          FROM json_each(?2) ps
+          CROSS JOIN events e ON e.chat_id=?1 AND e.entity_id=ps.value AND e.kind GLOB 'source.*'
+          GROUP BY e.entity_id
+        )
+      SELECT
+        c.bucket,
+        c.id,
+        c.kind,
+        c.ownSeq,
+        CASE
+          WHEN c.kind='main' THEN r.status
+          WHEN c.kind='illustration' THEN ij.status
+          WHEN c.kind='own' THEN ''
+          ELSE j.status
+        END AS status,
+        c.createdAt,
+        c.updatedAt,
+        CASE
+          WHEN c.kind='main' THEN r.source_revision
+          WHEN c.kind='illustration' THEN ij.source_revision
+          WHEN c.kind='own' THEN NULL
+          ELSE j.source_revision
+        END AS sourceRevision,
+        CASE
+          WHEN c.kind='main' THEN 0
+          WHEN c.kind='illustration' THEN ij.generation
+          WHEN c.kind='own' THEN 0
+          ELSE j.generation
+        END AS generation,
+        CASE
+          WHEN c.kind='main' THEN NULL
+          WHEN c.kind='illustration' THEN ij.source_hash
+          WHEN c.kind='own' THEN NULL
+          ELSE j.source_hash
+        END AS sourceHash,
+        CASE
+          WHEN c.kind='main' THEN
+            CASE WHEN r.source_revision IS NULL THEN EXISTS(SELECT 1 FROM runs newer WHERE newer.chat_id=r.chat_id AND json_extract(newer.command,'$.retryOf')=r.id) ELSE 0 END
+          WHEN c.kind='illustration' THEN 0
+          WHEN c.kind='own' THEN 0
+          ELSE
+            CASE WHEN j.kind='translation' AND j.status IN ('failed','partial','stale') AND COALESCE(j.error,'') NOT LIKE '%PROVIDER_UNCERTAIN%' THEN EXISTS(SELECT 1 FROM jobs newer WHERE newer.chat_id=j.chat_id AND newer.source_revision=j.source_revision AND newer.source_hash=j.source_hash AND newer.kind='translation' AND newer.status='completed' AND (newer.revision,newer.created_at,newer.id) > (j.revision,j.created_at,j.id)) ELSE 0 END
+        END AS superseded,
+        CASE
+          WHEN c.kind='main' THEN (r.status='interrupted' OR COALESCE(r.error,'') LIKE '%PROVIDER_UNCERTAIN%')
+          WHEN c.kind='illustration' THEN (ij.status='interrupted')
+          WHEN c.kind='own' THEN 0
+          ELSE (j.status='interrupted' OR COALESCE(j.error,'') LIKE '%PROVIDER_UNCERTAIN%')
+        END AS executionUncertain,
+        CASE
+          WHEN c.kind='main' THEN r.error
+          WHEN c.kind='illustration' THEN ij.error
+          WHEN c.kind='own' THEN NULL
+          ELSE j.error
+        END AS error,
+        CASE
+          WHEN c.kind='main' OR c.kind='own' THEN c.createdAt
+          WHEN c.kind='illustration' THEN COALESCE((SELECT at FROM events WHERE chat_id=?1 AND entity_id=c.id AND kind='illustration.queued' ORDER BY seq DESC LIMIT 1),c.createdAt)
+          ELSE COALESCE((SELECT at FROM events WHERE chat_id=?1 AND entity_id=c.id AND kind='job.queued' ORDER BY seq DESC LIMIT 1),c.createdAt)
+        END AS startedAt,
+        CASE
+          WHEN c.kind='own' THEN NULL
+          WHEN (CASE WHEN c.kind='main' THEN r.status WHEN c.kind='illustration' THEN ij.status ELSE j.status END) IN ('queued','running') THEN NULL
+          ELSE COALESCE(
+            (SELECT at FROM events WHERE chat_id=?1 AND entity_id=c.id AND kind=(
+              CASE WHEN c.kind='main' THEN 'run.' WHEN c.kind='illustration' THEN 'illustration.' ELSE 'job.' END
+            ) || (CASE WHEN c.kind='main' THEN r.status WHEN c.kind='illustration' THEN ij.status ELSE j.status END) ORDER BY seq DESC LIMIT 1),
+            c.updatedAt
+          )
+        END AS finishedAt,
+        CASE WHEN c.kind='main' THEN r.request END AS sRequest,
+        CASE
+          WHEN c.kind='main' THEN COALESCE(json_extract(r.snapshot,'$.displayModelTitle'),json_extract(r.snapshot,'$.profile.models.main.title'))
+          WHEN c.kind='translation' THEN json_extract(j.input,'$.translationModelSnapshot.title')
+          WHEN c.kind='illustration' THEN COALESCE(
+            CASE WHEN json_extract(ij.input,'$.task')='plan' THEN json_extract(ij.input,'$.codex.promptModel.title') END,
+            json_extract(ij.input,'$.codex.model.title'),
+            json_extract(ij.input,'$.comfyui.promptModel.title'),
+            json_extract(ij.input,'$.novelai.promptModel.title')
+          )
+        END AS sModelTitle,
+        CASE
+          WHEN c.kind='main' THEN json_extract(r.snapshot,'$.profile.models.main.executionMode')
+          WHEN c.kind='translation' AND json_valid(j.input) AND json_type(j.input,'$.judgmentRecovery') IS NULL THEN json_extract(j.input,'$.translationModelSnapshot.executionMode')
+        END AS sExecutionMode,
+        CASE
+          WHEN c.kind='main' AND json_extract(r.snapshot,'$.profile.models.main.executionMode')='batch' THEN json_extract(r.snapshot,'$.profile.models.main.connection.protocol')
+          WHEN c.kind='translation' AND json_valid(j.input) AND json_type(j.input,'$.judgmentRecovery') IS NULL AND json_extract(j.input,'$.translationModelSnapshot.executionMode')='batch' THEN json_extract(j.input,'$.translationModelSnapshot.connection.protocol')
+        END AS sExecutionProtocol,
+        CASE
+          WHEN c.kind='translation' THEN j.generation
+          WHEN c.kind='illustration' THEN ij.attempt
+        END AS sAttempt,
+        CASE WHEN c.kind='illustration' THEN json_extract(ij.input,'$.task') END AS sTask,
+        CASE WHEN c.kind='illustration' THEN json_extract(ij.input,'$.generator') END AS sGenerator,
+        CASE WHEN c.kind='illustration' THEN json_extract(ij.input,'$.target.focus') END AS sFocus,
+        CASE WHEN c.kind='illustration' THEN json_extract(ij.input,'$.preset.title') END AS sPresetTitle,
+        CASE WHEN c.kind='illustration' THEN ij.diagnostic END AS sDiagnostic
+      FROM combined c
+      LEFT JOIN runs r ON c.kind='main' AND r.id=c.id
+      LEFT JOIN jobs j ON c.kind NOT IN ('main','illustration','own') AND j.id=c.id
+      LEFT JOIN illustration_jobs ij ON c.kind='illustration' AND ij.id=c.id
+      ORDER BY c.createdAt, c.id`
     )
-    .all(chatId, chatId, chatId, JSON.stringify(order)) as (RawActivityRow & {
-    bucket: 'global' | 'page';
-  })[];
-  const hydrated = hydrateActivityRows(store, chatId, rows);
+    .all(chatId, JSON.stringify(order)) as BoundedActivityRow[];
+
   const activity: ReaderActivity[] = [];
   const responseActivity: ReaderActivity[] = [];
-  for (let i = 0; i < rows.length; i++) {
-    const { bucket: _bucket, ...item } = hydrated[i] as ReaderActivity & { bucket?: string };
-    if (rows[i].bucket === 'global') activity.push(item);
-    else responseActivity.push(item);
+  const ownBySource = new Map<string, number>();
+  let activeJobs = 0;
+
+  for (const row of rows) {
+    if (row.bucket === 'own') {
+      if (row.ownSeq !== null) ownBySource.set(row.id, Number(row.ownSeq));
+      continue;
+    }
+    const summary = buildBoundedActivitySummary(row);
+    const item: ReaderActivity = {
+      id: row.id,
+      kind: row.kind,
+      status: row.status,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      sourceRevision: row.sourceRevision,
+      generation: row.generation,
+      sourceHash: row.sourceHash,
+      superseded: !!row.superseded,
+      executionUncertain: !!row.executionUncertain,
+      error: row.error ? row.error : null,
+      ...(summary ? { summary } : {}),
+      startedAt: row.startedAt,
+      finishedAt: row.finishedAt,
+    };
+    if (row.bucket === 'global') {
+      activity.push(item);
+      if (
+        row.kind !== 'main' &&
+        row.kind !== 'illustration' &&
+        (row.status === 'queued' || row.status === 'running')
+      ) {
+        activeJobs++;
+      }
+    } else {
+      responseActivity.push(item);
+    }
   }
-  return { activity, responseActivity };
+  return { activity, responseActivity, activeJobs, ownBySource };
 }
 
 export function readerActivities(
@@ -451,10 +734,17 @@ export function readerRuns(
   id: string,
   scope?: string[],
   chat?: ReturnType<Store['chat']>,
-  options?: { profile?: ChatProfile; chatHasPackages?: boolean }
+  options?: {
+    profile?: ChatProfile;
+    chatHasPackages?: boolean;
+    allowBotAssets?: boolean;
+    metaOut?: { hasNativeRisu: boolean; pageRunIds?: ReadonlySet<string> };
+  }
 ) {
   const resolvedChat = chat ?? store.chat(id);
-  const allowBotAssets = botAssetsEnabled(resolveRunSettings(store.db, resolvedChat.settings));
+  const allowBotAssets =
+    options?.allowBotAssets ??
+    botAssetsEnabled(resolveRunSettings(store.db, resolvedChat.settings));
   let resolvedChatHasPackages = options?.chatHasPackages;
   const chatNeedsPresentation = () => {
     if (resolvedChatHasPackages === undefined) {
@@ -463,36 +753,7 @@ export function readerRuns(
     }
     return resolvedChatHasPackages;
   };
-  const sceneUsage = new Map(
-    (
-      store.db
-        .prepare(`SELECT id AS attemptId,run_id AS runId,input_tokens AS inputTokens,output_tokens AS outputTokens,
-        json_extract(request,'$.requestContext') AS context,
-        json_extract(request,'$.requestReceipt') AS receipt,
-        json_extract(request,'$.protocol') AS protocol
-        FROM attempts WHERE rowid IN (SELECT MAX(rowid) FROM attempts
-        WHERE chat_id=? AND run_id IS NOT NULL AND job_id IS NULL AND usage_kind='writing'
-        ${scope ? 'AND run_id IN (SELECT value FROM json_each(?))' : ''} GROUP BY run_id)`)
-        .all(id, ...(scope ? [JSON.stringify(scope)] : [])) as {
-        runId: string;
-        attemptId: string;
-        inputTokens: number | null;
-        outputTokens: number | null;
-        context: string | null;
-        receipt: string | null;
-        protocol: string | null;
-      }[]
-    ).map(({ runId, context, receipt, protocol, ...tokens }) => [
-      runId,
-      {
-        ...tokens,
-        inputScope: protocol === 'codex-app-server-v1' ? 'turn' : 'request',
-        context: context ? JSON.parse(context) : null,
-        receipt: receipt ? JSON.parse(receipt) : null,
-      } as SceneUsageReceipt,
-    ])
-  );
-  const costs = sceneCosts(store, id, scope);
+  const { costs, usage: sceneUsage } = sceneCostsAndUsage(store, id, scope);
   const runs = (
     store.db
       .prepare(`SELECT id,chat_id AS chatId,parent_revision AS parentRevision,status,request,source_revision AS sourceRevision,error,usage,created_at AS createdAt,updated_at AS updatedAt,
@@ -508,7 +769,7 @@ export function readerRuns(
     json_extract(command,'$.retryOf') AS retryOf,
     EXISTS(SELECT 1 FROM dismissed_reader_runs d WHERE d.run_id=runs.id) AS readerDismissed,
     CASE WHEN source_revision IS NULL THEN (SELECT newer.id FROM runs newer WHERE newer.chat_id=runs.chat_id AND json_extract(newer.command,'$.retryOf')=runs.id ORDER BY newer.created_at DESC,newer.id DESC LIMIT 1) END AS supersededBy,
-    json_extract(snapshot,'$.settingsRevision') AS settingsRevision,${authoredOpeningSql('snapshot')} AS opening,CASE WHEN ${authoredOpeningSql('snapshot')} THEN NULL ELSE COALESCE(json_extract(snapshot,'$.displayModelTitle'),json_extract(snapshot,'$.profile.models.main.title')) END AS modelTitle,json_extract(snapshot,'$.profile.models.main.executionMode') AS executionMode,CASE WHEN json_extract(snapshot,'$.profile.models.main.executionMode')='batch' THEN json_extract(snapshot,'$.profile.models.main.connection.protocol') END AS executionProtocol,(COALESCE(json_array_length(snapshot,'$.profile.packageAttachments'),0)>0) AS hasAttachments,(instr(snapshot,'"nativeRisuPreset"')>0 OR instr(snapshot,'"nativeRisu"')>0 OR instr(snapshot,'"nativeWork"')>0 OR instr(snapshot,'"visualReceipt"')>0) AS snapshotHasPackages,
+    json_extract(snapshot,'$.settingsRevision') AS settingsRevision,${authoredOpeningSql('snapshot')} AS opening,CASE WHEN ${authoredOpeningSql('snapshot')} THEN NULL ELSE COALESCE(json_extract(snapshot,'$.displayModelTitle'),json_extract(snapshot,'$.profile.models.main.title')) END AS modelTitle,json_extract(snapshot,'$.profile.models.main.executionMode') AS executionMode,CASE WHEN json_extract(snapshot,'$.profile.models.main.executionMode')='batch' THEN json_extract(snapshot,'$.profile.models.main.connection.protocol') END AS executionProtocol,(COALESCE(json_array_length(snapshot,'$.profile.packageAttachments'),0)>0) AS hasAttachments,(instr(snapshot,'"nativeRisuPreset"')>0 OR instr(snapshot,'"nativeRisu"')>0 OR instr(snapshot,'"nativeWork"')>0 OR instr(snapshot,'"visualReceipt"')>0) AS snapshotHasPackages,(instr(snapshot,'"nativeRisu')>0) AS hasNativeRisu,
     CASE WHEN json_type(snapshot,'$.packageStart') IS NOT NULL THEN json_object('mode',json_extract(snapshot,'$.packageStart.mode'),'title',json_extract(snapshot,'$.packageStart.title'),'startId',json_extract(snapshot,'$.packageStart.startId'),'packageId',json_extract(snapshot,'$.packageStart.packageId'),'packageRevision',json_extract(snapshot,'$.packageStart.packageRevision')) END AS packageStart,
     CASE WHEN json_type(snapshot,'$.contextPlan')='object' THEN json_object('status',json_extract(snapshot,'$.contextPlan.status'),'inputTokenLimit',json_extract(snapshot,'$.contextPlan.budget.inputTokenLimit'),'estimatedInputTokens',json_extract(snapshot,'$.contextPlan.estimatedInputTokens'),'compactedSources',json_array_length(snapshot,'$.contextPlan.compacted'),'summaryCalls',json_extract(snapshot,'$.contextPlan.summaryCalls'),'error',json_extract(snapshot,'$.contextPlan.error')) END AS contextSummary,
     CASE WHEN source_revision IS NULL AND json_extract(snapshot,'$.narrative.isNativeWork')=1 THEN json_extract(snapshot,'$.narrative.storyUiAssetUrls') END AS streamingImageAliases,
@@ -539,8 +800,16 @@ export function readerRuns(
       revealCast,
       hasAttachments,
       snapshotHasPackages,
+      hasNativeRisu,
       ...row
     }) => {
+      if (
+        options?.metaOut &&
+        hasNativeRisu &&
+        (!options.metaOut.pageRunIds || options.metaOut.pageRunIds.has(row.id))
+      ) {
+        options.metaOut.hasNativeRisu = true;
+      }
       const { readScope: rawReadScope, ...parsedSnapshot } = JSON.parse(row.snapshot);
       let parsedRevealAuthorizations:
         | import('../../core/narrative-ledger.js').RevealAuthorization[]
@@ -670,14 +939,25 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     'workPresentationHash',
     'limit',
   ]);
-  const chat = store.chat(id);
-  const rows = store.db
-    .prepare(
+  const header = store.readerHeader(id);
+  const { chat, cursor, workspaceUpdate } = header;
+  const allowReaderBotAssets = botAssetsEnabled(
+    resolveRunSettingsFromDefaults(
+      chat.settings,
+      parseChatGenerationDefaults(header.genDefaultsJson)
+    )
+  );
+  const rows = store
+    .stmt(
       `SELECT s.id,s.parent_revision AS parentRevision,s.run_id AS runId,s.created_at AS createdAt,
         s.request_text AS source_request_text,s.is_opening AS is_opening,
         COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash) AS hash,
+        t.title AS sceneTitle,
         c.revision,c.request_text,c.request_enabled,c.scene_enabled
-       FROM sources s LEFT JOIN scene_context c ON c.source_id=s.id WHERE s.chat_id=?`
+       FROM sources s
+       LEFT JOIN scene_context c ON c.source_id=s.id
+       LEFT JOIN scene_titles t ON t.source_id=s.id
+       WHERE s.chat_id=?`
     )
     .all(id) as ({
     id: string;
@@ -687,6 +967,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     is_opening: number | null;
     createdAt: string;
     hash: string;
+    sceneTitle: string | null;
   } & SceneContextRow)[];
   const byId = new Map(rows.map((row) => [row.id, row]));
   const chain: string[] = [];
@@ -721,11 +1002,40 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
   }
   start = Math.floor(start / limit) * limit;
   const order = chain.slice(start, start + limit);
-  const cursor = store.latestEventSequence(id);
   const since = query.since === undefined ? null : Number(query.since);
   if (since !== null && (!Number.isSafeInteger(since) || since < 0 || since > cursor))
     throw new HttpError(400, 'Invalid reader cursor');
-  const events = since === null ? null : store.events(id, since);
+  const events =
+    since === null
+      ? null
+      : since === cursor
+        ? []
+        : (() => {
+            const eventRows = store
+              .stmt(
+                `SELECT seq,kind,entity_id AS entityId,
+                  CASE
+                    WHEN kind LIKE 'job.%' THEN (SELECT source_revision FROM jobs WHERE id=events.entity_id AND chat_id=events.chat_id)
+                    WHEN kind LIKE 'illustration.%' THEN (SELECT source_revision FROM illustration_jobs WHERE id=events.entity_id AND chat_id=events.chat_id)
+                  END AS changedSourceId
+                 FROM events WHERE chat_id=? AND seq>? ORDER BY seq`
+              )
+              .all(id, since) as {
+              seq: number;
+              kind: string;
+              entityId: string;
+              changedSourceId: string | null;
+            }[];
+            if (workspaceUpdate && workspaceUpdate.seq > since) {
+              eventRows.push({
+                seq: workspaceUpdate.seq,
+                kind: PROMPT_WORKSPACE_UPDATED,
+                entityId: id,
+                changedSourceId: null,
+              });
+            }
+            return eventRows;
+          })();
   const navigationUnchanged =
     events !== null &&
     query.navigationCursor === String(since) &&
@@ -741,7 +1051,14 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
           'run.output.staged',
         ].includes(kind)
     );
-  const changed = changedReaderSources(store, id, events ?? []);
+  const changed = new Set<string>();
+  for (const event of events ?? []) {
+    if (event.kind === 'illustration-layout.updated' || event.kind.startsWith('source.')) {
+      changed.add(event.entityId);
+    } else if (event.changedSourceId) {
+      changed.add(event.changedSourceId);
+    }
+  }
   const known = new Set((query.known ?? '').split(','));
   const neededSourceIds = order.filter(
     (sourceId) => !events || !known.has(sourceId) || changed.has(sourceId)
@@ -750,17 +1067,10 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     ...source,
     sceneContext: sceneContextFromRow(byId.get(source.id)!),
   }));
-  const sourcesById = new Map(sources.map((source) => [source.id, source]));
-  const jobIdsBySource = readerJobIdsBatch(store, sources);
-  const allJobIds = sources.flatMap((source) => jobIdsBySource.get(source.id) ?? []);
-  const jobsById = store.jobsBatch(allJobIds, 'reader', sourcesById);
+  const jobsBySource = store.jobs.readerForSources(sources);
   const jobs = sources.flatMap((source) => {
-    const ids = jobIdsBySource.get(source.id) ?? [];
-    return ids
-      .flatMap((jobId) => {
-        const job = jobsById.get(jobId);
-        return job ? [job] : [];
-      })
+    const sourceJobs = jobsBySource.get(source.id) ?? [];
+    return sourceJobs
       .filter((job) => {
         if (job.sourceHash !== source.hash) return false;
         if (job.kind !== 'translation') return true;
@@ -783,27 +1093,20 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         return rejection ? { ...job, rejection } : job;
       });
   });
-  const indexRows = store.db
-    .prepare(`SELECT id,rowid AS admissionOrder,parent_revision AS parentRevision,json_extract(command,'$.retryOf') AS retryOf,source_revision AS sourceRevision,status,
-    ${
+  const indexRows = store
+    .stmt(
       navigationUnchanged
-        ? 'NULL AS request,NULL AS opening'
-        : `CASE WHEN id IN (SELECT value FROM json_each(?)) THEN request END AS request,
-    ${authoredOpeningSql('snapshot')} AS opening`
-    }
-    FROM runs WHERE chat_id=? ORDER BY created_at,id`)
-    .all(
-      ...(navigationUnchanged
-        ? []
-        : [
-            JSON.stringify(
-              chain
-                .map((sourceId) => byId.get(sourceId)!.runId)
-                .filter((runId): runId is string => runId !== null)
-            ),
-          ]),
-      id
-    ) as {
+        ? `SELECT id,rowid AS admissionOrder,parent_revision AS parentRevision,json_extract(command,'$.retryOf') AS retryOf,source_revision AS sourceRevision,status,
+           NULL AS request,NULL AS opening
+           FROM runs WHERE chat_id=?1 ORDER BY created_at,id`
+        : `SELECT id,rowid AS admissionOrder,parent_revision AS parentRevision,json_extract(command,'$.retryOf') AS retryOf,source_revision AS sourceRevision,status,
+           CASE WHEN source_revision IS NOT NULL THEN request END AS request,
+           CASE WHEN source_revision IS NOT NULL
+             AND (instr(snapshot,'"packageStart"')>0 OR instr(snapshot,'"nativeRisuAuthored"')>0)
+             THEN ${authoredOpeningSql('snapshot')} ELSE 0 END AS opening
+           FROM runs WHERE chat_id=?1 ORDER BY created_at,id`
+    )
+    .all(id) as {
     id: string;
     parentRevision: string | null;
     sourceRevision: string | null;
@@ -838,15 +1141,27 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       : Infinity;
   const chainSet = new Set(chain);
   const pageIds = new Set(order);
-  const profile = store.product.profile(id, chat);
-  const nativeWorkState = resolveChatNativeWorkState(store, id, chat, profile);
-  const hasNarrativeGraphFlag =
+  const pageRunIds = new Set(
+    order
+      .map((sourceId) => byId.get(sourceId)?.runId)
+      .filter((runId): runId is string => Boolean(runId))
+  );
+  const profileMeta = store.product.profileWithMeta(id, chat, header);
+  const { profile } = profileMeta;
+  const nativeWorkState = resolveChatNativeWorkState(
+    store,
+    id,
+    chat,
+    profile,
+    profileMeta.nativeWork
+  );
+  const hasNarrativeGraphFlag = Boolean(nativeWorkState.nativeWork) || header.hasNarrativeGraph;
+  const chatHasPackages =
     Boolean(nativeWorkState.nativeWork) ||
-    Boolean(chat.botId && hasNarrativeGraph(store.db, chat.botId));
-  const chatHasPackages = chatHasPresentationCapability(store, id, chat, profile, {
-    hasNativeWork: Boolean(nativeWorkState.nativeWork),
-    hasNarrativeGraph: hasNarrativeGraphFlag,
-  });
+    hasNarrativeGraphFlag ||
+    profileMeta.hasNativeRisu ||
+    profileMeta.hasPackageOrNativeWork;
+  const runsMeta = { hasNativeRisu: false, pageRunIds };
   const runs = readerRuns(
     store,
     id,
@@ -863,7 +1178,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       )
       .map((run) => run.id),
     chat,
-    { profile, chatHasPackages }
+    { profile, chatHasPackages, allowBotAssets: allowReaderBotAssets, metaOut: runsMeta }
   );
   for (const run of runs) Object.assign(run, { requestOrder: requestOrder(run.id) });
   const pendingRunIds = runs
@@ -877,7 +1192,6 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     .map((run) => run.id);
   function buildNavigation() {
     let sceneNumber = 0;
-    const titles = sceneTitles(store, id);
     return chain.map((sourceId) => {
       const source = byId.get(sourceId)!;
       const run = source.runId ? requestRows.get(source.runId) : undefined;
@@ -894,27 +1208,18 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         : characters.length > 100
           ? `${characters.slice(0, 99).join('')}…`
           : request || `장면 ${sceneNumber}`;
-      const row = byId.get(sourceId);
+      const title = source.sceneTitle;
       return {
         id: sourceId,
         number: sceneNumber,
-        label: titles.get(sourceId) || label,
-        ...(titles.has(sourceId) ? { title: titles.get(sourceId)! } : {}),
-        ...(!opening && titles.has(sourceId) ? { requestLabel: label } : {}),
+        label: title || label,
+        ...(title ? { title } : {}),
+        ...(!opening && title ? { requestLabel: label } : {}),
         ...(opening ? { opening: true as const } : {}),
-        ...(row?.hash ? { sourceHash: row.hash } : {}),
+        ...(source.hash ? { sourceHash: source.hash } : {}),
       };
     });
   }
-  const activeJobs = Number(
-    (
-      store.db
-        .prepare(
-          `SELECT COUNT(*) AS count FROM jobs j JOIN sources s ON s.id=j.source_revision WHERE j.chat_id=? AND j.status IN ('queued','running') AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)`
-        )
-        .get(id) as { count: number }
-    ).count
-  );
   const assetsChanged =
     !events ||
     events.some(
@@ -923,8 +1228,11 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         event.kind.startsWith('job.') ||
         event.kind.startsWith('source.')
     );
-  const { activity, responseActivity } = readerActivityDual(store, id, order);
-  const allowReaderBotAssets = botAssetsEnabled(resolveRunSettings(store.db, chat.settings));
+  const { activity, responseActivity, activeJobs, ownBySource } = readerActivityDual(
+    store,
+    id,
+    order
+  );
   let workPresentation: ReturnType<typeof toReaderWorkPresentation> | undefined;
   let imageAliases: Record<string, string> = {};
   let workPresentationHash: string | undefined;
@@ -1025,12 +1333,19 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
           }
         : {}),
     })),
-    illustrations: illustrationsForSources(
-      store,
-      sources.map((source) => source.id)
-    ),
+    illustrations:
+      header.hasIllustrations && sources.length > 0
+        ? illustrationsForSources(
+            store,
+            sources.map((source) => source.id)
+          )
+        : [],
     profile,
-    ...(assetsChanged ? { assets: store.product.assets(id, true) } : {}),
+    ...(assetsChanged
+      ? {
+          assets: (JSON.parse(header.assetsBodiesJson) as string[]).map((body) => JSON.parse(body)),
+        }
+      : {}),
     reader: {
       canChangePackageStart: canChangePackageStart(store, id, { chat, profile, chain }),
       ...(nativeWorkState.isNativeWorkOnly ? { isNativeWork: true } : {}),
@@ -1046,21 +1361,24 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         order,
         profile,
         chat.settings,
-        chain
+        chain,
+        {
+          workspaceSeq: workspaceUpdate?.seq ?? 0,
+          assetEventSeq: header.assetEventSeq,
+          sharedEventSeq: header.sharedEventSeq,
+          sourceEventSeq: header.sourceEventSeq,
+          frameDefaultsJson: header.frameDefaultsJson,
+          hasNarrativeLedger: header.hasNarrativeLedger,
+          hasNativeRisu: profileMeta.hasNativeRisu || runsMeta.hasNativeRisu,
+          allowBotAssets: allowReaderBotAssets,
+          ownBySource,
+        }
       ),
       branchTree: computeSceneBranchTree(rows, chain),
       pendingRunIds,
       activity,
       responseActivity,
-      headSourceHash: chat.headRevision
-        ? ((
-            store.db
-              .prepare(
-                'SELECT COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash) AS hash FROM sources s WHERE s.id=?'
-              )
-              .get(chat.headRevision) as { hash: string } | undefined
-          )?.hash ?? null)
-        : null,
+      headSourceHash: chat.headRevision ? (byId.get(chat.headRevision)?.hash ?? null) : null,
       activeJobs,
       cursor,
       order,

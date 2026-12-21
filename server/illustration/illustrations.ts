@@ -256,24 +256,25 @@ export function sourceIllustrationUsage(store: Store, sourceId: string): Illustr
 
 export function illustrationsForSources(store: Store, sourceIds: string[]): Illustration[] {
   if (!sourceIds.length) return [];
-  const presentationRows = store.db
-    .prepare(
-      'SELECT source_id,body FROM illustration_presentations WHERE source_id IN (SELECT value FROM json_each(?))'
-    )
-    .all(json(sourceIds)) as { source_id: string; body: string }[];
-  const presentations = new Map<string, ReturnType<typeof illustrationPresentation>>();
-  for (const row of presentationRows) {
-    try {
-      presentations.set(row.source_id, JSON.parse(row.body));
-    } catch {
-      presentations.set(row.source_id, null);
-    }
-  }
   const jobRows = store.db
     .prepare(
-      `SELECT id,chat_id,source_revision,source_hash,origin,status,generation,owner,attempt,json_remove(input,'$.research') AS input,diagnostic,error,created_at,updated_at FROM illustration_jobs WHERE source_revision IN (SELECT value FROM json_each(?)) ORDER BY created_at,COALESCE(json_extract(input,'$.target.order'),0),id`
+      `SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.origin,j.status,j.generation,j.owner,j.attempt,json_remove(j.input,'$.research') AS input,j.diagnostic,j.error,j.created_at,j.updated_at,p.body AS presentation_body
+       FROM illustration_jobs j
+       LEFT JOIN illustration_presentations p ON p.source_id=j.source_revision
+       WHERE j.source_revision IN (SELECT value FROM json_each(?))
+       ORDER BY j.created_at,COALESCE(json_extract(j.input,'$.target.order'),0),j.id`
     )
     .all(json(sourceIds)) as Row[];
+  if (!jobRows.length) return [];
+  const presentations = new Map<string, ReturnType<typeof illustrationPresentation>>();
+  for (const row of jobRows) {
+    if (presentations.has(row.source_revision) || row.presentation_body == null) continue;
+    try {
+      presentations.set(row.source_revision, JSON.parse(String(row.presentation_body)));
+    } catch {
+      presentations.set(row.source_revision, null);
+    }
+  }
   const preloaded = imagesByJobIds(
     store,
     jobRows.map((row) => String(row.id))

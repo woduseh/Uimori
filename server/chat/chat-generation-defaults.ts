@@ -15,9 +15,10 @@ import { assertModelSelection } from '../providers/provider-selection.js';
 
 const KEY = 'chat-generation-defaults';
 
-export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults {
-  const row = db.prepare('SELECT value FROM app_metadata WHERE key=?').get(KEY);
-  const stored = row ? (JSON.parse(String(row.value)) as Partial<ChatGenerationDefaults>) : {};
+export function parseChatGenerationDefaults(
+  raw: string | null | undefined
+): ChatGenerationDefaults {
+  const stored = raw ? (JSON.parse(raw) as Partial<ChatGenerationDefaults>) : {};
   return {
     ...DEFAULT_CHAT_GENERATION_DEFAULTS,
     ...stored,
@@ -32,15 +33,21 @@ export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults
   };
 }
 
-export function resolveRunSettings(db: DatabaseSync | undefined, settings: Settings): Settings {
+export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults {
+  const row = db.prepare('SELECT value FROM app_metadata WHERE key=?').get(KEY);
+  return parseChatGenerationDefaults(row ? String(row.value) : null);
+}
+
+export function resolveRunSettingsFromDefaults(
+  settings: Settings,
+  defaults: ChatGenerationDefaults
+): Settings {
   if (
-    !db ||
-    (settings.botAssets !== undefined &&
-      settings.promptCacheOptimizePrompt !== undefined &&
-      settings.promptCacheIsolateDynamicLore !== undefined)
+    settings.botAssets !== undefined &&
+    settings.promptCacheOptimizePrompt !== undefined &&
+    settings.promptCacheIsolateDynamicLore !== undefined
   )
     return settings;
-  const defaults = chatGenerationDefaults(db);
   const next: Settings = { ...settings };
   if (next.botAssets === undefined && defaults.botAssets === false) next.botAssets = false;
   if (next.promptCacheOptimizePrompt === undefined && defaults.promptCacheOptimizePrompt === false)
@@ -51,6 +58,17 @@ export function resolveRunSettings(db: DatabaseSync | undefined, settings: Setti
   )
     next.promptCacheIsolateDynamicLore = false;
   return next;
+}
+
+export function resolveRunSettings(db: DatabaseSync | undefined, settings: Settings): Settings {
+  if (
+    !db ||
+    (settings.botAssets !== undefined &&
+      settings.promptCacheOptimizePrompt !== undefined &&
+      settings.promptCacheIsolateDynamicLore !== undefined)
+  )
+    return settings;
+  return resolveRunSettingsFromDefaults(settings, chatGenerationDefaults(db));
 }
 
 export function saveChatGenerationDefaults(

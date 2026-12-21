@@ -3,7 +3,6 @@ import type { ChatProfile } from '../../core/product.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import type { Settings } from '../../core/types.js';
 import type { Store } from '../store.js';
-import { latestPromptWorkspaceUpdate } from '../library/prompt-workspace-events.js';
 import { resolveRunSettings } from './chat-generation-defaults.js';
 
 type ReaderEvent = { kind: string; entityId: string };
@@ -156,65 +155,115 @@ function narrativeLedgerRevisionsBySource(
   return out;
 }
 
+export type ReaderPresentationRevisionsOptions = {
+  workspaceSeq?: number;
+  assetEventSeq?: number;
+  sharedEventSeq?: number;
+  sourceEventSeq?: number;
+  frameDefaultsJson?: string | null;
+  hasNarrativeLedger?: boolean;
+  hasNativeRisu?: boolean;
+  allowBotAssets?: boolean;
+  ownBySource?: ReadonlyMap<string, number>;
+};
+
 export function readerPresentationRevisions(
   store: Pick<Store, 'db' | 'product'>,
   chatId: string,
   sourceIds: string[],
   profile?: ChatProfile,
   chatSettings?: Settings,
-  chain?: readonly string[]
+  chain?: readonly string[],
+  options?: ReaderPresentationRevisionsOptions
 ): Record<string, string> {
   const ids = JSON.stringify(sourceIds);
-  const shared = store.db
-    .prepare(`SELECT MAX(revision) AS revision FROM (
-      SELECT COALESCE(MAX(seq),0) AS revision FROM events WHERE chat_id=? AND kind GLOB 'asset.*'
-      UNION ALL SELECT COALESCE(MAX(seq),0) FROM events WHERE chat_id=? AND kind IN ('profile.updated','prompt-workspace.updated','chat.variables.changed','source.deleted')
-      UNION ALL SELECT ?
-    )`)
-    .get(chatId, chatId, latestPromptWorkspaceUpdate(store.db)?.seq ?? 0) as {
-    revision: number;
-  };
-  const frameDefaultsRow = store.db
-    .prepare('SELECT defaults_json AS defaultsJson FROM chat_turn_frame WHERE chat_id=?')
-    .get(chatId) as { defaultsJson?: string | null } | undefined;
-  const rawDefaults = frameDefaultsRow?.defaultsJson?.trim();
-  const frameDefaultsStamp = rawDefaults && rawDefaults !== '{}' ? shortHash(rawDefaults) : '0';
-  const ledgerBySource = narrativeLedgerRevisionsBySource(store, chatId, sourceIds, chain);
-  const head = headDependent(store, chatId, ids, profile)
-    ? (
-        store.db
-          .prepare(
-            "SELECT COALESCE(MAX(seq),0) AS revision FROM events WHERE chat_id=? AND kind GLOB 'source.*'"
-          )
-          .get(chatId) as { revision: number }
-      ).revision
-    : 0;
-  const own = store.db
-    .prepare(`SELECT entity_id AS sourceId,MAX(seq) AS revision FROM events
-      WHERE chat_id=? AND kind GLOB 'source.*' AND entity_id IN (SELECT value FROM json_each(?))
-      GROUP BY entity_id`)
-    .all(chatId, ids) as { sourceId: string; revision: number }[];
-  const ownBySource = new Map(own.map((row) => [row.sourceId, row.revision]));
-  let effectiveSettings = chatSettings;
-  if (!effectiveSettings) {
-    const chatRow = store.db.prepare('SELECT settings FROM chats WHERE id=?').get(chatId) as
-      | { settings?: string }
-      | undefined;
-    if (chatRow?.settings) {
-      try {
-        effectiveSettings = JSON.parse(chatRow.settings) as Settings;
-      } catch {}
-    }
+  let sharedRevision: number;
+  let sourceEventSeq: number;
+  let frameDefaultsJson: string | null | undefined;
+
+  if (
+    options?.assetEventSeq !== undefined &&
+    options?.sharedEventSeq !== undefined &&
+    options?.sourceEventSeq !== undefined &&
+    options?.workspaceSeq !== undefined &&
+    options?.frameDefaultsJson !== undefined
+  ) {
+    sharedRevision = Math.max(options.assetEventSeq, options.sharedEventSeq, options.workspaceSeq);
+    sourceEventSeq = options.sourceEventSeq;
+    frameDefaultsJson = options.frameDefaultsJson;
+  } else {
+    const row = store.db
+      .prepare(
+        `SELECT
+          COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=? AND kind GLOB 'asset.*'),0) AS assetSeq,
+          COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=? AND kind IN ('profile.updated','prompt-workspace.updated','chat.variables.changed','source.deleted')),0) AS sharedSeq,
+          COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=? AND kind GLOB 'source.*'),0) AS sourceSeq,
+          COALESCE((SELECT seq FROM prompt_workspace_state WHERE id=1),0) AS wsSeq,
+          (SELECT defaults_json FROM chat_turn_frame WHERE chat_id=?) AS defaultsJson`
+      )
+      .get(chatId, chatId, chatId, chatId) as {
+      assetSeq: number;
+      sharedSeq: number;
+      sourceSeq: number;
+      wsSeq: number;
+      defaultsJson: string | null;
+    };
+    const wsSeq = options?.workspaceSeq ?? Number(row.wsSeq ?? 0);
+    sharedRevision = Math.max(Number(row.assetSeq ?? 0), Number(row.sharedSeq ?? 0), wsSeq);
+    sourceEventSeq = Number(row.sourceSeq ?? 0);
+    frameDefaultsJson = row.defaultsJson;
   }
-  const assetsFlag = effectiveSettings
-    ? botAssetsEnabled(resolveRunSettings(store.db, effectiveSettings))
-      ? 1
-      : 0
-    : 1;
+
+  const rawDefaults = frameDefaultsJson?.trim();
+  const frameDefaultsStamp = rawDefaults && rawDefaults !== '{}' ? shortHash(rawDefaults) : '0';
+  const ledgerBySource =
+    options?.hasNarrativeLedger === false
+      ? new Map<string, string>()
+      : narrativeLedgerRevisionsBySource(store, chatId, sourceIds, chain);
+  const isHeadDependent =
+    options?.hasNativeRisu !== undefined
+      ? options.hasNativeRisu
+      : headDependent(store, chatId, ids, profile);
+  const head = isHeadDependent ? sourceEventSeq : 0;
+
+  let ownBySource: ReadonlyMap<string, number>;
+  if (options?.ownBySource !== undefined) {
+    ownBySource = options.ownBySource;
+  } else {
+    const own = store.db
+      .prepare(`SELECT entity_id AS sourceId,MAX(seq) AS revision FROM events
+        WHERE chat_id=? AND kind GLOB 'source.*' AND entity_id IN (SELECT value FROM json_each(?))
+        GROUP BY entity_id`)
+      .all(chatId, ids) as { sourceId: string; revision: number }[];
+    ownBySource = new Map(own.map((row) => [row.sourceId, row.revision]));
+  }
+
+  let assetsFlag: 0 | 1;
+  if (options?.allowBotAssets !== undefined) {
+    assetsFlag = options.allowBotAssets ? 1 : 0;
+  } else {
+    let effectiveSettings = chatSettings;
+    if (!effectiveSettings) {
+      const chatRow = store.db.prepare('SELECT settings FROM chats WHERE id=?').get(chatId) as
+        | { settings?: string }
+        | undefined;
+      if (chatRow?.settings) {
+        try {
+          effectiveSettings = JSON.parse(chatRow.settings) as Settings;
+        } catch {}
+      }
+    }
+    assetsFlag = effectiveSettings
+      ? botAssetsEnabled(resolveRunSettings(store.db, effectiveSettings))
+        ? 1
+        : 0
+      : 1;
+  }
+
   return Object.fromEntries(
     sourceIds.map((id) => [
       id,
-      `${shared.revision}:${frameDefaultsStamp}:${ledgerBySource.get(id) ?? '0'}:${head}:${ownBySource.get(id) ?? 0}:${assetsFlag}`,
+      `${sharedRevision}:${frameDefaultsStamp}:${ledgerBySource.get(id) ?? '0'}:${head}:${ownBySource.get(id) ?? 0}:${assetsFlag}`,
     ])
   );
 }

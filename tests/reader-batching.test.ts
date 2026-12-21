@@ -3,12 +3,14 @@ import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
 import { describe, expect, test, vi } from 'vitest';
 import type { Content } from '../core/product.js';
 import { readerDetail } from '../server/chat/reader.js';
+import { readerPresentationRevisions } from '../server/chat/reader-data.js';
+import { setSceneTitle } from '../server/chat/scene-titles.js';
 import { measureSql } from '../server/db/sql-metrics.js';
 import { canChangePackageStart, createPackageStart } from '../server/library/package-start.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { nativeContent } from './fixtures/native-content.js';
-import { createTestStore, queued } from './fixtures/story.js';
+import { createTestStore, queued, reopenTestStore } from './fixtures/story.js';
 
 function recordSql<T>(store: Store, fn: () => T): { result: T; queries: string[] } {
   const queries: string[] = [];
@@ -355,5 +357,131 @@ describe('reader batching and preloaded context threading', () => {
     const profileQueries = queries.filter((sql) => /\bFROM profiles\b/u.test(sql));
     expect(chatSelectQueries).toHaveLength(1);
     expect(profileQueries).toHaveLength(1);
+  });
+
+  test('readerDetail stays within SQLite statement budgets for 100-scene full loads and ?since= refreshes', () => {
+    const store = createTestStore();
+    const chat = createFixtureChat(store, 'Budget 100 chat');
+    let lastSourceId = '';
+    for (let i = 0; i < 100; i++) {
+      const { source } = commitScene(store, chat.id, `Turn ${i}`, `Scene prose ${i}.`);
+      lastSourceId = source.id;
+      if (i % 10 === 0) {
+        setSceneTitle(store, source.id, { title: `Chapter ${i / 10 + 1}`, expectedTitle: '' });
+      }
+      if (i % 20 === 0) {
+        const job = store.requestTranslation(source.id);
+        store.claimJob(job.id, 'worker-1', {});
+        store.finishAuxiliary(job.id, 1, 'worker-1', {
+          status: 'completed',
+          result: {
+            mock: false,
+            text: `번역 장면 ${i}.`,
+            sourceRevision: source.id,
+            sourceHash: source.hash,
+          },
+          error: null,
+        });
+      }
+    }
+
+    const full = recordSql(store, () => readerDetail(store, chat.id, {}));
+    expect(full.queries.length).toBeLessThanOrEqual(10);
+    expect(full.result.sources).toHaveLength(5);
+    expect(full.result.reader.total).toBe(100);
+    expect(full.result.reader.navigation).toHaveLength(100);
+    expect(full.result.reader.navigation[0]?.title).toBe('Chapter 1');
+    expect(full.result.reader.headSourceHash).toBe(store.source(lastSourceId).hash);
+    expect(full.result.reader.activity).toHaveLength(30);
+    expect(full.result.reader.activeJobs).toBe(0);
+    expect(
+      full.result.runs.every(
+        (run) => !Object.hasOwn(run as Record<string, unknown>, 'hasNativeRisu')
+      )
+    ).toBe(true);
+
+    // Presentation revisions from readerDetail must match standalone readerPresentationRevisions
+    const refreshedChat = store.chat(chat.id);
+    const refreshedProfile = store.product.profile(chat.id, refreshedChat);
+    const chain = full.result.reader.navigation.map((item) => item.id);
+    const standaloneRevisions = readerPresentationRevisions(
+      store,
+      chat.id,
+      full.result.reader.order,
+      refreshedProfile,
+      refreshedChat.settings,
+      chain
+    );
+    expect(full.result.reader.presentationRevisions).toEqual(standaloneRevisions);
+
+    // ?since= refresh at current cursor
+    const sinceSame = recordSql(store, () =>
+      readerDetail(store, chat.id, {
+        since: String(full.result.reader.cursor),
+        navigationCursor: String(full.result.reader.cursor),
+        known: full.result.reader.order.join(','),
+      })
+    );
+    expect(sinceSame.queries.length).toBeLessThanOrEqual(8);
+    expect(sinceSame.result.reader.navigationUnchanged).toBe(true);
+    expect(sinceSame.result.reader.navigation).toEqual([]);
+    expect(sinceSame.result.sources).toEqual([]);
+    expect(sinceSame.result.reader.presentationRevisions).toEqual(
+      full.result.reader.presentationRevisions
+    );
+    expect(sinceSame.result.reader.activity).toEqual(full.result.reader.activity);
+    expect(sinceSame.result.reader.responseActivity).toEqual(full.result.reader.responseActivity);
+    expect(sinceSame.result.reader.headSourceHash).toBe(full.result.reader.headSourceHash);
+    expect(
+      sinceSame.queries.filter((sql) => /\bFROM prompt_workspace_state\b/u.test(sql))
+    ).toHaveLength(1);
+
+    // ?since= refresh with a new job event (since < cursor)
+    const activeJob = store.requestTranslation(lastSourceId);
+    const sinceBehind = recordSql(store, () =>
+      readerDetail(store, chat.id, {
+        since: String(full.result.reader.cursor),
+        navigationCursor: String(full.result.reader.cursor),
+        known: full.result.reader.order.join(','),
+      })
+    );
+    expect(sinceBehind.queries.length).toBeLessThanOrEqual(8);
+    expect(sinceBehind.result.reader.navigationUnchanged).toBe(true);
+    expect(sinceBehind.result.reader.activeJobs).toBe(1);
+    expect(sinceBehind.result.reader.activity.some((item) => item.id === activeJob.id)).toBe(true);
+    expect(
+      sinceBehind.queries.filter((sql) => /\bFROM prompt_workspace_state\b/u.test(sql))
+    ).toHaveLength(1);
+  });
+
+  test('readerDetail stays within statement budget on cold-cache package chats without duplicate versions queries', () => {
+    const store = createTestStore();
+    const bot = createBotWithStart(store, 'bot-cold');
+    const modules = Array.from({ length: 3 }, (_, i) => createExtraPackage(store, `cold-mod-${i}`));
+    const chat = createFixtureChat(store, 'Cold package chat', { botId: bot.id });
+    const initial = store.product.profile(chat.id, chat);
+    store.product.updateProfile(chat.id, {
+      expectedRevision: initial.revision,
+      packageAttachments: [
+        ...(initial.packageAttachments ?? []),
+        ...modules.map((mod) => ({ id: mod.id, revision: mod.revision, role: 'module' as const })),
+      ],
+    });
+    for (let i = 0; i < 6; i++) {
+      commitScene(store, chat.id, `Package turn ${i}`, `Package scene prose ${i}.`);
+    }
+
+    // Reopen store so all in-memory caches (including nativeRisuCache) are completely cold
+    const coldStore = reopenTestStore(store);
+    const coldLoad = recordSql(coldStore, () => readerDetail(coldStore, chat.id, {}));
+    expect(coldLoad.queries.length).toBeLessThanOrEqual(10);
+    expect(coldLoad.queries.filter((sql) => /\bFROM versions\b/u.test(sql))).toHaveLength(2);
+    expect(coldLoad.result.profile.packageAttachments).toHaveLength(4);
+    expect(coldLoad.result.runs.every((run) => run.hasPackages === true)).toBe(true);
+    expect(coldLoad.result.reader.total).toBe(6);
+
+    // Deep-equality check: cold load payload equals warm load payload
+    const warmLoad = readerDetail(coldStore, chat.id, {});
+    expect(coldLoad.result).toEqual(warmLoad);
   });
 });
