@@ -19,15 +19,16 @@ RUN npm run build \
 
 FROM base AS runtime
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl \
+  && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 # Keep the source revision out of all expensive cache keys.
 # Only a Codex version change should invalidate the Codex installation.
 ARG UIMORI_CODEX_VERSION=""
 RUN if [ -n "$UIMORI_CODEX_VERSION" ]; then npm install --global "@openai/codex@$UIMORI_CODEX_VERSION" --no-audit --no-fund && npm cache clean --force; fi
-# Only an Antigravity CLI version change should invalidate the agy installation.
+# Only an Antigravity CLI version or installer change should invalidate the agy installation.
+COPY scripts/install-agy.mjs /tmp/install-agy.mjs
 ARG UIMORI_AGY_VERSION=""
-RUN if [ -n "$UIMORI_AGY_VERSION" ]; then curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin && agy --version; fi
+RUN if [ -n "$UIMORI_AGY_VERSION" ]; then node /tmp/install-agy.mjs "$UIMORI_AGY_VERSION" /usr/local/bin && rm -f /tmp/install-agy.mjs && agy --version; else rm -f /tmp/install-agy.mjs; fi
 ENV NODE_ENV=production UIMORI_HOST=0.0.0.0 UIMORI_PORT=4310 UIMORI_DB=/data/uimori.sqlite
 COPY --from=deps /deps/prod/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json

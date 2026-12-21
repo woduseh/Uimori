@@ -26,6 +26,7 @@ scripts/**
 !scripts/lib.mjs
 !scripts/node-runtime.mjs
 !scripts/browser-path.mjs
+!scripts/install-agy.mjs
 !docs/
 docs/**
 !docs/*.md
