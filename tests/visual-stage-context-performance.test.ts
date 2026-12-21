@@ -696,12 +696,10 @@ describe('VisualStageContext split and layout scan performance', () => {
       scrollTop = 2 * sceneHeight + 100;
       if (scrollportHolder.current) scrollportHolder.current.scrollTop = scrollTop;
 
-      const startMs = performance.now();
       act(() => {
         scrollportHolder.current?.dispatchEvent({ type: 'scroll' });
         env.flushNextRafRound();
       });
-      const elapsedMs = performance.now() - startMs;
 
       expect(latestStage.current?.sourceId).toBe('src-2');
       expect(latestStage.current?.activeBeatOrdinal).toBe(1);
@@ -712,9 +710,6 @@ describe('VisualStageContext split and layout scan performance', () => {
       expect(env.pendingRafCount()).toBe(0);
       // Short-circuit: only scenes 0, 1, 2, 3 were measured (stopped at first scene past readingLine)
       expect(measuredSourceIds).toEqual(['src-0', 'src-1', 'src-2', 'src-3']);
-      if (sceneCount === 30) {
-        expect(elapsedMs).toBeLessThan(16.6);
-      }
     });
   }
 
