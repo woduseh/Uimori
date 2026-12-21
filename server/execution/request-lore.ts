@@ -290,7 +290,8 @@ export function requestLore(
       const item = object(rawItem);
       if (item?.denied) continue;
       const read = object(event.name === 'knowledge.read' ? item?.read : item?.match);
-      const identity = object(read?.source);
+      const identity =
+        object(read?.source) ?? (event.name === 'knowledge.search' ? item : undefined);
       if (!read || typeof identity?.id !== 'string' || typeof read.text !== 'string' || !read.text)
         continue;
       const range = object(read.range);

@@ -146,6 +146,11 @@ export function resourceCatalog(
   };
 }
 export const KNOWLEDGE_SEARCH_TOKENS = 12_000;
+const KNOWLEDGE_SEARCH_DEFAULT_LIMIT = 20;
+const KNOWLEDGE_SEARCH_RELEVANT_DEFAULT_LIMIT = 10;
+const KNOWLEDGE_SEARCH_EXCERPT_BEFORE_TOKENS = 20;
+const KNOWLEDGE_SEARCH_EXCERPT_TOKENS = 80;
+const KNOWLEDGE_SEARCH_START_SNAP_TOKENS = 30;
 const knowledgeBrowsers = new WeakMap<
   RunSnapshot,
   Map<string, ReturnType<typeof createKnowledgeBrowser>>
@@ -913,7 +918,11 @@ export function executeTool(
     const relevant = action.name === 'knowledge.search' && args.mode === 'relevant';
     if (relevant && !query.trim()) return denied('INVALID_ARGUMENTS');
     const offset = pageNumber(args.offset, 0, Number.MAX_SAFE_INTEGER);
-    const limit = pageNumber(args.limit, 20, 100);
+    const limit = pageNumber(
+      args.limit,
+      relevant ? KNOWLEDGE_SEARCH_RELEVANT_DEFAULT_LIMIT : KNOWLEDGE_SEARCH_DEFAULT_LIMIT,
+      100
+    );
     if (offset === null || limit === null || limit === 0) return denied('INVALID_ARGUMENTS');
 
     const terms = query.toLocaleLowerCase('en').split(/\s+/u).filter(Boolean);
@@ -985,19 +994,32 @@ export function executeTool(
       }
       if (Number.isFinite(index)) {
         let start =
-          index -
-          textTokenExcerpt(item.text.slice(0, index), 30, { side: 'end', marker: '', profile }).text
-            .length;
+          countTextTokens(item.text.slice(0, index), profile) <= KNOWLEDGE_SEARCH_START_SNAP_TOKENS
+            ? 0
+            : index -
+              textTokenExcerpt(item.text.slice(0, index), KNOWLEDGE_SEARCH_EXCERPT_BEFORE_TOKENS, {
+                side: 'end',
+                marker: '',
+                profile,
+              }).text.length;
         if (start && /[\uDC00-\uDFFF]/u.test(item.text[start]!)) start--;
         let end =
           start +
-          textTokenExcerpt(item.text.slice(start), 120, { marker: '', profile }).text.length;
+          textTokenExcerpt(item.text.slice(start), KNOWLEDGE_SEARCH_EXCERPT_TOKENS, {
+            marker: '',
+            profile,
+          }).text.length;
         if (end < item.text.length && /[\uDC00-\uDFFF]/u.test(item.text[end]!)) end--;
-        entry.match = readResourceRange(item, start, end - start, role);
-        nextRead.arguments.offset = start;
-        entry.nextRead = nextRead;
+        entry.match = {
+          range: { start, end },
+          totalChars: item.text.length,
+          text: item.text.slice(start, end),
+        };
+        if (start > 0) {
+          nextRead.arguments.offset = start;
+          entry.nextRead = nextRead;
+        }
       }
-      if (relevant && !entry.nextRead) entry.nextRead = nextRead;
       if (
         action.name === 'knowledge.search' &&
         countTextTokens(JSON.stringify({ ...result(), items: [entry] }), profile) >

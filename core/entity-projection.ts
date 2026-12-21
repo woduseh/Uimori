@@ -351,6 +351,92 @@ function indentContinuation(text: string, indent: string): string {
   return text.replace(/\r?\n/gu, `\n${indent}`);
 }
 
+function formatCanonIndexTag(entity: Pick<VisibleEntity, 'kind' | 'slug'>): string {
+  const kindLabel = ENTITY_KIND_LABELS[entity.kind] ?? entity.kind;
+  const slug = entity.slug.trim();
+  return slug ? `[${kindLabel} · entity:${slug}]` : `[${kindLabel}]`;
+}
+
+function normalizeForEntityDedup(value: string): string {
+  return value.trim().replace(/\s+/gu, ' ');
+}
+
+function markdownHeadingLevel(line: string): number {
+  const match = /^(#{1,6})\s+\S/u.exec(line.trim());
+  return match ? match[1]!.length : 0;
+}
+
+function pruneEmptyMarkdownHeadings(lines: readonly string[]): string[] {
+  const kept: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const level = markdownHeadingLevel(line);
+    if (level > 0) {
+      let hasBody = false;
+      for (let j = i + 1; j < lines.length; j++) {
+        const next = lines[j]!;
+        if (!next.trim()) continue;
+        const nextLevel = markdownHeadingLevel(next);
+        if (nextLevel > 0 && nextLevel <= level) break;
+        if (nextLevel === 0) {
+          hasBody = true;
+          break;
+        }
+      }
+      if (!hasBody) continue;
+    }
+    kept.push(line);
+  }
+  return kept;
+}
+
+/**
+ * Losslessly removes lines from `sceneBriefMd` that already appear verbatim in `canonDetailMd`,
+ * pruning any orphaned headings while preserving every unique line untouched.
+ */
+function deduplicateBriefAgainstCanon(sceneBriefMd: string, canonDetailMd: string): string {
+  const brief = sceneBriefMd.trim();
+  const canon = canonDetailMd.trim();
+  if (!brief) return '';
+  if (!canon) return brief;
+  const canonFlat = normalizeForEntityDedup(canon);
+  const canonLines = new Set(
+    canon
+      .split(/\r?\n/u)
+      .map((line) => normalizeForEntityDedup(line))
+      .filter(Boolean)
+  );
+  const keptLines: string[] = [];
+  for (const rawLine of brief.split(/\r?\n/u)) {
+    const norm = normalizeForEntityDedup(rawLine);
+    if (!norm) {
+      if (keptLines.length > 0 && keptLines[keptLines.length - 1] !== '') {
+        keptLines.push('');
+      }
+      continue;
+    }
+    if (canonLines.has(norm) || (norm.length >= 24 && canonFlat.includes(norm))) {
+      continue;
+    }
+    keptLines.push(rawLine);
+  }
+  const pruned = pruneEmptyMarkdownHeadings(keptLines);
+  const collapsed: string[] = [];
+  for (const line of pruned) {
+    if (!line.trim()) {
+      if (collapsed.length > 0 && collapsed[collapsed.length - 1] !== '') {
+        collapsed.push('');
+      }
+    } else {
+      collapsed.push(line);
+    }
+  }
+  while (collapsed.length > 0 && collapsed[collapsed.length - 1] === '') {
+    collapsed.pop();
+  }
+  return collapsed.join('\n').trim();
+}
+
 /**
  * Renders a deterministic, cache-stable static `<entity_index>` strictly over post-visibility entities
  * within `MAX_CANON_ENTITY_INDEX_TOKENS`, returning both the markdown and the exact entity IDs included
@@ -408,12 +494,12 @@ export function buildCanonEntityIndex(
     for (const entity of visible.entities) {
       const shownAliases = selectCanonIndexAliases(entity.name, entity.aliases);
       const aliasText = shownAliases.length ? ` (별칭: ${shownAliases.join(', ')})` : '';
-      const kindLabel = ENTITY_KIND_LABELS[entity.kind] ?? entity.kind;
+      const tag = formatCanonIndexTag(entity);
       const rawFlatSummary = entity.summaryMd.trim().replace(/\s*\r?\n\s*/gu, ' ');
       lines.push(
         rawFlatSummary
-          ? `- **${entity.name}**${aliasText} [${kindLabel}]: ${rawFlatSummary}`
-          : `- **${entity.name}**${aliasText} [${kindLabel}]`
+          ? `- **${entity.name}**${aliasText} ${tag}: ${rawFlatSummary}`
+          : `- **${entity.name}**${aliasText} ${tag}`
       );
       indexedEntityIds.push(entity.id);
       if (rawFlatSummary) withSummaryIds.push(entity.id);
@@ -477,7 +563,7 @@ export function buildCanonEntityIndex(
     for (const entity of visible.entities) {
       const shownAliases = selectCanonIndexAliases(entity.name, entity.aliases);
       const aliasText = shownAliases.length ? ` (별칭: ${shownAliases.join(', ')})` : '';
-      const kindLabel = ENTITY_KIND_LABELS[entity.kind] ?? entity.kind;
+      const tag = formatCanonIndexTag(entity);
       const rawFlatSummary = entity.summaryMd.trim().replace(/\s*\r?\n\s*/gu, ' ');
       const summary =
         summaryMaxChars !== null
@@ -485,9 +571,9 @@ export function buildCanonEntityIndex(
           : rawFlatSummary;
       const summaryTruncated = summaryMaxChars !== null && rawFlatSummary.length > summaryMaxChars;
       const fullLine = summary
-        ? `- **${entity.name}**${aliasText} [${kindLabel}]: ${summary}`
-        : `- **${entity.name}**${aliasText} [${kindLabel}]`;
-      const minimalLine = `- **${entity.name}**${aliasText} [${kindLabel}]`;
+        ? `- **${entity.name}**${aliasText} ${tag}: ${summary}`
+        : `- **${entity.name}**${aliasText} ${tag}`;
+      const minimalLine = `- **${entity.name}**${aliasText} ${tag}`;
       const fullCost = countTextTokens(fullLine);
       if (usedTokens + fullCost <= budgetLimit) {
         lines.push(fullLine);
@@ -1439,14 +1525,22 @@ export function projectVisibleEntityResources(
     if (entity.aliases.length > 0) {
       parts.push(`별칭: ${entity.aliases.join(', ')}`);
     }
-    if (entity.summaryMd.trim()) {
-      parts.push(`## 요약\n${entity.summaryMd.trim()}`);
+    const summary = entity.summaryMd.trim();
+    const canon = entity.canonDetailMd.trim();
+    const dedupBrief = deduplicateBriefAgainstCanon(entity.sceneBriefMd, canon);
+    const summaryNorm = summary ? normalizeForEntityDedup(summary) : '';
+    const summaryCovered =
+      Boolean(summaryNorm) &&
+      ((canon && normalizeForEntityDedup(canon).includes(summaryNorm)) ||
+        (dedupBrief && normalizeForEntityDedup(dedupBrief).includes(summaryNorm)));
+    if (summary && !summaryCovered) {
+      parts.push(`## 요약\n${summary}`);
     }
-    if (entity.sceneBriefMd.trim()) {
-      parts.push(`## 장면 브리프\n${entity.sceneBriefMd.trim()}`);
+    if (dedupBrief) {
+      parts.push(`## 장면 브리프\n${dedupBrief}`);
     }
-    if (entity.canonDetailMd.trim()) {
-      parts.push(`## 상세 설정\n${entity.canonDetailMd.trim()}`);
+    if (canon) {
+      parts.push(`## 상세 설정\n${canon}`);
     }
     if (relationLines.length > 0) {
       parts.push(`## 관계\n${relationLines.join('\n')}`);
