@@ -5,7 +5,7 @@ import { storyUiEditableText } from '#story-ui/scan';
 import { findOccurrenceRanges, replaceAllOccurrences } from '../../../core/bulk-replace.js';
 import { validRevisionRange } from '../../../core/selection-revision.js';
 import { readReaderPage } from './reader-blocks.js';
-import { visibleTranslationJob } from '../../../core/translation-display.js';
+import { latestTranslation, visibleTranslationJob } from '../../../core/translation-display.js';
 import type { Job, Source } from '../../../core/types.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
@@ -99,6 +99,7 @@ export function resolveSceneConflictSaved(current: Source, jobs: readonly Job[],
   const candidateTranslation = visibleTranslationJob(current, jobs);
   const currentTranslation =
     candidateTranslation?.result?.sourceRevision === current.id ? candidateTranslation : undefined;
+  const revisionTranslation = latestTranslation(current, jobs) ?? currentTranslation;
   return {
     latestSavedText:
       role === 'original'
@@ -107,7 +108,10 @@ export function resolveSceneConflictSaved(current: Source, jobs: readonly Job[],
     latestRevision:
       role === 'original'
         ? (current.editRevision ?? 0)
-        : translationEditRevision(current, currentTranslation),
+        : Math.max(
+            current.translationRevision ?? 0,
+            translationEditRevision(current, revisionTranslation)
+          ),
     latestSourceHash: current.hash,
   };
 }
@@ -144,7 +148,9 @@ export function SceneTextEditor({
   const referenceTitle = role === 'original' ? '번역' : '원문';
   const translationTextHash = displayed?.translationLayout?.textHash;
   const revision =
-    role === 'original' ? (source.editRevision ?? 0) : translationEditRevision(source, displayed);
+    role === 'original'
+      ? (source.editRevision ?? 0)
+      : Math.max(source.translationRevision ?? 0, translationEditRevision(source, displayed));
   const [draft, setDraft] = useState(() =>
     readDraft(key, {
       text: savedText,

@@ -264,4 +264,93 @@ describe('visibleTranslationJob and outdated translation editing', () => {
     expect(repAfterSave.displayTranslation?.id).toBe(saved.id);
     expect(repAfterSave.translationOutdated).toBe(false);
   });
+
+  test('manual save and shownTranslationChanged succeed on stale translation after a failed retranslation without 409 loops', () => {
+    const store = createTestStore();
+    const chat = createFixtureChat(store, 'Failed Retranslation Stale Save Test');
+    const run = store.createRun(
+      chat.id,
+      {
+        request: '첫 장면을 써 줘.',
+        expectedRevision: chat.headRevision,
+        expectedSettingsRevision: chat.settingsRevision,
+        idempotencyKey: randomUUID(),
+      },
+      (c) => ({
+        chatId: chat.id,
+        parentRevision: c.headRevision,
+        settingsRevision: c.settingsRevision,
+        settings: c.settings,
+        request: '첫 장면을 써 줘.',
+        history: store.history(c.headRevision),
+        resources: [],
+      })
+    ).run;
+    store.startRun(run.id);
+    const initialSource = store.source(
+      store.completeRun(run.id, 'Original harbor scene before typo fix.', {
+        modelCalls: 0,
+        inputTokens: null,
+        outputTokens: null,
+        costUsd: null,
+      }).id
+    );
+
+    const initialTranslation = editTranslation(store, initialSource.id, {
+      text: '오타 수정 전 항구 장면 번역.',
+      expectedRevision: 0,
+      expectedSourceHash: initialSource.hash,
+    });
+    const editedSource = editSource(store, initialSource.id, {
+      text: 'Original harbor scene after typo fix.',
+      expectedRevision: 0,
+    });
+
+    // Simulate a failed retranslation attempt (rev 2) on top of the stale rev 1 translation.
+    const failedJobId = randomUUID();
+    const now = new Date().toISOString();
+    store.db
+      .prepare(
+        "INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,revision,generation,error,created_at,updated_at) VALUES(?,?,?,?,'translation','failed',2,1,'PROVIDER_TIMEOUT',?,?)"
+      )
+      .run(failedJobId, chat.id, editedSource.id, editedSource.hash, now, now);
+
+    const refreshedSource = store.source(editedSource.id);
+    const staleJob = store.job(initialTranslation.id);
+    const failedJob = store.job(failedJobId);
+    expect(refreshedSource.translationRevision).toBe(2);
+    expect(staleJob.revision).toBe(1);
+
+    // Conflict helper resolves the visible stale text paired with the latest revision (2).
+    const conflictSaved = resolveSceneConflictSaved(
+      refreshedSource,
+      [staleJob, failedJob],
+      'translation'
+    );
+    expect(conflictSaved).toEqual({
+      latestSavedText: '오타 수정 전 항구 장면 번역.',
+      latestRevision: 2,
+      latestSourceHash: refreshedSource.hash,
+    });
+
+    // CAS check accepts the latest revision (2) and the visible stale translation's textHash.
+    expect(
+      shownTranslationChanged(store, refreshedSource.id, {
+        sourceHash: refreshedSource.hash,
+        revision: conflictSaved.latestRevision,
+        textHash: staleJob.translationLayout!.textHash,
+      })
+    ).toBe(false);
+
+    // Saving manual edits with expectedRevision=2 succeeds instead of looping on 409.
+    const saved = editTranslation(store, refreshedSource.id, {
+      text: '재번역 실패 후 수동으로 다듬은 항구 장면 번역.',
+      expectedRevision: conflictSaved.latestRevision,
+      expectedSourceHash: refreshedSource.hash,
+      expectedTextHash: staleJob.translationLayout!.textHash,
+    });
+    expect(saved.status).toBe('completed');
+    expect(saved.revision).toBe(3);
+    expect(saved.result?.text).toBe('재번역 실패 후 수동으로 다듬은 항구 장면 번역.');
+  });
 });
