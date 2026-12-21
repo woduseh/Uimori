@@ -1600,6 +1600,14 @@ button.helper-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
   line-height: var(--reading-line-height, var(--leading-prose));
 }
 
+.helper-prose-stream > .helper-prose + .helper-prose {
+  margin-top: 0.9em;
+}
+
+.helper-prose-stream .streaming-pending {
+  white-space: pre-wrap;
+}
+
 .helper-expanded .helper-prose {
   font-size: var(--reading);
 }
