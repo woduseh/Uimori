@@ -124,9 +124,10 @@ export function retainReaderDetailOnCacheMiss(
 
 export function resolveVisibleReaderDetail(
   detail: ReaderDetail | null,
-  readerLoadError: string | null
+  readerLoadError: string | null,
+  hasCurrentPage: boolean
 ): ReaderDetail | null {
-  return readerLoadError ? null : detail;
+  return !hasCurrentPage && readerLoadError ? null : detail;
 }
 
 export function useReaderLoader({
@@ -809,6 +810,7 @@ export function useReaderLoader({
     readingSourceStore,
   ]);
 
+  const hasCurrentPage = readerCache.current?.key === readerQuery.current.key;
   const statusMatchesView =
     readerStatus.status !== 'idle' &&
     readerStatus.key === readerQuery.current.key &&
@@ -818,7 +820,7 @@ export function useReaderLoader({
 
   return {
     detail,
-    visibleDetail: resolveVisibleReaderDetail(detail, readerLoadError),
+    visibleDetail: resolveVisibleReaderDetail(detail, readerLoadError, hasCurrentPage),
     updateCurrentDetail,
     readerLoading: statusMatchesView && readerStatus.status === 'loading',
     readerLoadError,

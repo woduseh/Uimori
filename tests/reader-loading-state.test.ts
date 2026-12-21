@@ -424,11 +424,12 @@ describe('reader detail retention and visibility helpers', () => {
     expect(retainReaderDetailOnCacheMiss(null, 'chat-1')).toBeNull();
   });
 
-  it('keeps detail visible during active same-chat loads and clears visibleDetail on load error', () => {
+  it('keeps detail visible during active same-chat loads and background refresh errors, and clears retained detail on uncached load error', () => {
     const chatOneDetail = makeDetail('chat-1', ['s1', 's2']);
 
-    expect(resolveVisibleReaderDetail(chatOneDetail, null)).toBe(chatOneDetail);
-    expect(resolveVisibleReaderDetail(chatOneDetail, '불러오기 실패')).toBeNull();
-    expect(resolveVisibleReaderDetail(null, null)).toBeNull();
+    expect(resolveVisibleReaderDetail(chatOneDetail, null, false)).toBe(chatOneDetail);
+    expect(resolveVisibleReaderDetail(chatOneDetail, '불러오기 실패', false)).toBeNull();
+    expect(resolveVisibleReaderDetail(chatOneDetail, '불러오기 실패', true)).toBe(chatOneDetail);
+    expect(resolveVisibleReaderDetail(null, null, false)).toBeNull();
   });
 });
