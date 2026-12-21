@@ -15,11 +15,13 @@ import {
   type ViewportWindowLike,
 } from '../../lib/visual-viewport.js';
 import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
+import { MOBILE_VIEWPORT_MAX_WIDTH } from '../../ui/window-viewport.js';
 
 export function computeComposerMaxHeight(win?: ViewportWindowLike | null): number {
   const viewport = getVisualViewportBounds(win);
   const height = viewport.height || 900;
-  const mobile = viewport.width > 0 && viewport.width <= 760;
+  const layoutWidth = win?.innerWidth ?? viewport.width;
+  const mobile = layoutWidth > 0 && layoutWidth <= MOBILE_VIEWPORT_MAX_WIDTH;
   return mobile
     ? Math.min(Math.round(height * 0.38), 240)
     : Math.min(Math.round(height * 0.45), 440);
@@ -115,13 +117,24 @@ export function ComposerInput({
       resizeRef.current();
     });
     observer.observe(node);
-    const unsubscribeViewport = subscribeVisualViewport(() => {
-      const next = getVisualViewportBounds(win);
-      if (next.height === previousViewport.height && next.width === previousViewport.width) return;
-      previousViewport = next;
-      resizeRef.current();
-    }, win);
+    let frame = 0;
+    const scheduleResize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => resizeRef.current());
+    };
+    const unsubscribeViewport = subscribeVisualViewport(
+      () => {
+        const next = getVisualViewportBounds(win);
+        if (next.height === previousViewport.height && next.width === previousViewport.width)
+          return;
+        previousViewport = next;
+        scheduleResize();
+      },
+      win,
+      { scroll: false }
+    );
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       unsubscribeViewport();
     };

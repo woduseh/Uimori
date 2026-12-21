@@ -64,16 +64,18 @@ export function isSoftwareKeyboardOpen(
 
 export function subscribeVisualViewport(
   listener: () => void,
-  win: ViewportWindowLike | null | undefined = defaultViewportWindow()
+  win: ViewportWindowLike | null | undefined = defaultViewportWindow(),
+  options: { scroll?: boolean } = {}
 ): () => void {
   if (!win) return () => {};
+  const includeScroll = options.scroll ?? true;
   const viewport = win.visualViewport;
   viewport?.addEventListener?.('resize', listener);
-  viewport?.addEventListener?.('scroll', listener);
+  if (includeScroll) viewport?.addEventListener?.('scroll', listener);
   win.addEventListener?.('resize', listener);
   return () => {
     viewport?.removeEventListener?.('resize', listener);
-    viewport?.removeEventListener?.('scroll', listener);
+    if (includeScroll) viewport?.removeEventListener?.('scroll', listener);
     win.removeEventListener?.('resize', listener);
   };
 }
@@ -100,10 +102,15 @@ export function syncRootViewportMetrics(
     defaultViewportWindow()
 ): VisualViewportBounds {
   const bounds = getVisualViewportBounds(win);
-  root.style.setProperty('--app-height', `${bounds.height}px`);
+  if (bounds.height > 0) {
+    const nextHeight = `${bounds.height}px`;
+    if (root.style.getPropertyValue?.('--app-height') !== nextHeight) {
+      root.style.setProperty('--app-height', nextHeight);
+    }
+  }
   if (isSoftwareKeyboardOpen(win)) {
-    root.dataset.keyboardOpen = 'true';
-  } else {
+    if (root.dataset.keyboardOpen !== 'true') root.dataset.keyboardOpen = 'true';
+  } else if ('keyboardOpen' in root.dataset) {
     delete root.dataset.keyboardOpen;
   }
   return bounds;

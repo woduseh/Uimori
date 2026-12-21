@@ -209,6 +209,24 @@ describe('visual-viewport helper', () => {
     expect(viewport.listenerCount('resize')).toBe(0);
     expect(viewport.listenerCount('scroll')).toBe(0);
     expect(win.resizeListenerCount()).toBe(0);
+
+    let resizeOnlyCalls = 0;
+    const unsubscribeResizeOnly = subscribeVisualViewport(
+      () => {
+        resizeOnlyCalls++;
+      },
+      win,
+      { scroll: false }
+    );
+    expect(viewport.listenerCount('resize')).toBe(1);
+    expect(viewport.listenerCount('scroll')).toBe(0);
+    viewport.dispatch('scroll');
+    expect(resizeOnlyCalls).toBe(0);
+    viewport.dispatch('resize');
+    expect(resizeOnlyCalls).toBe(1);
+    unsubscribeResizeOnly();
+    expect(viewport.listenerCount('resize')).toBe(0);
+    expect(win.resizeListenerCount()).toBe(0);
   });
 
   test('syncRootViewportMetrics updates --app-height and data-keyboard-open on :root', () => {
@@ -224,10 +242,15 @@ describe('visual-viewport helper', () => {
       visualViewport: viewport,
     });
     const properties = new Map<string, string>();
+    let setPropertyCalls = 0;
     const dataset: Record<string, string | undefined> = {};
     const root = {
       style: {
+        getPropertyValue(name: string) {
+          return properties.get(name) ?? '';
+        },
         setProperty(name: string, value: string) {
+          setPropertyCalls++;
           properties.set(name, value);
         },
       },
@@ -237,16 +260,29 @@ describe('visual-viewport helper', () => {
     syncRootViewportMetrics(root, win);
     expect(properties.get('--app-height')).toBe('844px');
     expect(dataset.keyboardOpen).toBeUndefined();
+    expect(setPropertyCalls).toBe(1);
+
+    // Identical metrics skip redundant DOM style writes.
+    syncRootViewportMetrics(root, win);
+    expect(setPropertyCalls).toBe(1);
 
     viewport.height = 460;
     syncRootViewportMetrics(root, win);
     expect(properties.get('--app-height')).toBe('460px');
     expect(dataset.keyboardOpen).toBe('true');
+    expect(setPropertyCalls).toBe(2);
 
     viewport.height = 844;
     syncRootViewportMetrics(root, win);
     expect(properties.get('--app-height')).toBe('844px');
     expect(dataset.keyboardOpen).toBeUndefined();
+    expect(setPropertyCalls).toBe(3);
+
+    // Zero height does not overwrite --app-height with 0px.
+    viewport.height = 0;
+    syncRootViewportMetrics(root, win);
+    expect(properties.get('--app-height')).toBe('844px');
+    expect(setPropertyCalls).toBe(3);
   });
 
   test('clampToVisualViewport keeps popovers inside shifted and keyboard-shrunk bounds', () => {

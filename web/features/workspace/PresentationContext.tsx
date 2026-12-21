@@ -250,7 +250,7 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const update = () => syncRootViewportMetrics(document.documentElement);
     update();
-    return subscribeVisualViewport(update);
+    return subscribeVisualViewport(update, undefined, { scroll: false });
   }, []);
 
   const presentationValue = useMemo<PresentationState>(
