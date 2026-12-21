@@ -1,3 +1,4 @@
+import { activityAcknowledgementKey as formatActivityAcknowledgementKey } from '../../../core/activity-feed.js';
 import type { ReaderActivity, ReaderActivitySummary } from '../../../core/types.js';
 
 export type ActivityNoticeItem = {
@@ -33,7 +34,7 @@ export const canAcknowledge = (item: ActivityNoticeItem) =>
   !activityActive(item.status) && item.status !== 'uncertain';
 
 export function activityAcknowledgementKey(item: ReaderActivity) {
-  return JSON.stringify([item.kind, item.id, item.generation, item.startedAt]);
+  return formatActivityAcknowledgementKey(item);
 }
 
 export function translationResolved(item: ActivityNoticeItem, items: ActivityNoticeItem[]) {
