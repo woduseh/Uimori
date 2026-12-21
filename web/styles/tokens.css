@@ -80,6 +80,7 @@
     --dialog-header-h: 56px;
     --command-palette-top: min(14vh, 112px);
     --settings-page-padding: 28px;
+    --settings-sticky-scroll-padding: 96px;
     --dialog-w: 480px;
     --control-h: 44px;
     --control-h-compact: 36px;
@@ -113,6 +114,7 @@
     --hairline: 0.5px;
     --hairline-shadow: var(--hairline);
     --focus-ring-width: 2px;
+    --focus-ring-offset: 3px;
     --radius-small: 4px;
     --radius-control: 8px;
     --radius-panel: 12px;
@@ -227,6 +229,14 @@
   @media (max-width: 1000px) {
     :root {
       --nav-w: 225px;
+    }
+  }
+  @media (forced-colors: active) {
+    :root,
+    [data-preview-theme="light"],
+    :root[data-theme="dark"],
+    [data-preview-theme="dark"] {
+      --focus-ring: Highlight;
     }
   }
 }

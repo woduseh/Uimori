@@ -249,8 +249,13 @@
 .illustration-profiles-search > input:focus {
   outline: none;
 }
-.illustration-profiles-search:focus-within {
-  border-color: var(--accent);
+.illustration-profiles-search:has(input:focus-visible) {
+  border-color: var(--focus-ring);
+}
+@supports not selector(:has(*)) {
+  .illustration-profiles-search:focus-within {
+    border-color: var(--focus-ring);
+  }
 }
 .illustration-profiles-search-count {
   flex: none;

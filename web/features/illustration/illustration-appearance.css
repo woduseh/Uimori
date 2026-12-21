@@ -25,8 +25,13 @@
 .appearance-search > input:focus {
   outline: none;
 }
-.appearance-search:focus-within {
-  border-color: var(--accent);
+.appearance-search:has(input:focus-visible) {
+  border-color: var(--focus-ring);
+}
+@supports not selector(:has(*)) {
+  .appearance-search:focus-within {
+    border-color: var(--focus-ring);
+  }
 }
 .appearance-search-count {
   flex: none;

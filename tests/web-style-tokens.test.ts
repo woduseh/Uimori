@@ -382,3 +382,62 @@ test('CSS token scanner inspects rules nested inside @layer blocks and split sty
     ['.app-dialog[open]', 'transform', 'translateY(8px)', true],
   ]);
 });
+
+test('shared focus rings, composite wrappers, forced-colors, and sticky-bar scroll clearance stay standardized', () => {
+  const tokenDecls = declarations('web/styles/tokens.css');
+  expect(
+    tokenDecls.some((item) => item.property === '--focus-ring-width' && item.value === '2px')
+  ).toBe(true);
+  expect(
+    tokenDecls.some((item) => item.property === '--focus-ring-offset' && item.value === '3px')
+  ).toBe(true);
+  expect(
+    tokenDecls.some(
+      (item) => item.property === '--settings-sticky-scroll-padding' && item.value === '96px'
+    )
+  ).toBe(true);
+  expect(
+    tokenDecls.some((item) => item.property === '--focus-ring' && item.value === 'Highlight')
+  ).toBe(true);
+
+  const baseDecls = declarations('web/styles/base.css');
+  const sharedFocus = baseDecls.filter(
+    (item) =>
+      item.property === 'outline' &&
+      item.value === 'var(--focus-ring-width) solid var(--focus-ring)'
+  );
+  expect(
+    sharedFocus.some(
+      (item) =>
+        item.selector.includes('[tabindex]:not([tabindex="-1"]):focus-visible') &&
+        item.selector.includes('[contenteditable="true"]:focus-visible') &&
+        item.selector.includes('.composer') &&
+        item.selector.includes('.acp-composer-box') &&
+        item.selector.includes('.acp-sidebar-search') &&
+        item.selector.includes('.appearance-search') &&
+        item.selector.includes('.illustration-profiles-search') &&
+        item.rule.get('outline-offset') === 'var(--focus-ring-offset)'
+    )
+  ).toBe(true);
+  expect(
+    baseDecls.some(
+      (item) =>
+        item.property === 'outline' &&
+        item.value === 'var(--focus-ring-width) solid Highlight' &&
+        item.selector.includes('[tabindex]:not([tabindex="-1"]):focus-visible')
+    )
+  ).toBe(true);
+
+  for (const file of ['web/styles/settings-dialog.css', 'web/ui/settings-layout.css']) {
+    expect(
+      declarations(file).some(
+        (item) =>
+          item.selector ===
+            '.settings-page:has(.settings-sticky-bar:not(.is-clean):not([hidden]))' &&
+          item.property === 'scroll-padding-bottom' &&
+          item.value === 'var(--settings-sticky-scroll-padding)'
+      ),
+      `${file} should clear .settings-sticky-bar with scroll-padding-bottom`
+    ).toBe(true);
+  }
+});

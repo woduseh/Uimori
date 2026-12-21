@@ -377,6 +377,9 @@
 }
 
 /* ── Sticky Save Bar for Long Settings Forms ─────────────────────────── */
+.settings-page:has(.settings-sticky-bar:not(.is-clean):not([hidden])) {
+  scroll-padding-bottom: var(--settings-sticky-scroll-padding);
+}
 .settings-sticky-bar {
   position: sticky;
   bottom: 12px;

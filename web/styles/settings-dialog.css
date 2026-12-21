@@ -239,6 +239,9 @@
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
   }
+  .settings-page:has(.settings-sticky-bar:not(.is-clean):not([hidden])) {
+    scroll-padding-bottom: var(--settings-sticky-scroll-padding);
+  }
   .settings-page-inner {
     width: 100%;
     max-width: var(--settings-form-w);

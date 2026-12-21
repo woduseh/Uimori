@@ -53,12 +53,15 @@
   .composer textarea:focus {
     outline: none;
   }
-  .composer:focus-within,
-  .composer-surface:focus-within {
-    border-color: var(--accent-line);
-    box-shadow:
-      0 0 0 1px var(--accent-line),
-      var(--shadow-float);
+  .composer:has(:is(input, textarea):focus-visible),
+  .composer-surface:has(:is(input, textarea):focus-visible) {
+    border-color: var(--focus-ring);
+  }
+  @supports not selector(:has(*)) {
+    .composer:focus-within,
+    .composer-surface:focus-within {
+      border-color: var(--focus-ring);
+    }
   }
   .composer textarea::placeholder {
     color: var(--faint);

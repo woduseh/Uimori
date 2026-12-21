@@ -1495,6 +1495,16 @@ button.helper-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
   outline: none;
 }
 
+.acp-sidebar-search:has(input:focus-visible) {
+  border-color: var(--focus-ring);
+}
+
+@supports not selector(:has(*)) {
+  .acp-sidebar-search:focus-within {
+    border-color: var(--focus-ring);
+  }
+}
+
 .acp-sidebar-list {
   flex: 1;
   min-height: 0;

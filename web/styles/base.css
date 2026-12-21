@@ -410,9 +410,66 @@
   textarea:focus-visible,
   select:focus-visible,
   a:focus-visible,
-  summary:focus-visible {
+  summary:focus-visible,
+  [tabindex]:not([tabindex="-1"]):focus-visible,
+  [contenteditable="true"]:focus-visible,
+  :is(
+    .composer,
+    .composer-surface,
+    .acp-composer-box,
+    .acp-sidebar-search,
+    .appearance-search,
+    .illustration-profiles-search
+  ):has(:is(input, textarea):focus-visible) {
     outline: var(--focus-ring-width) solid var(--focus-ring);
-    outline-offset: 3px;
+    outline-offset: var(--focus-ring-offset);
+  }
+  @supports not selector(:has(*)) {
+    :is(
+        .composer,
+        .composer-surface,
+        .acp-composer-box,
+        .acp-sidebar-search,
+        .appearance-search,
+        .illustration-profiles-search
+      ):focus-within {
+      outline: var(--focus-ring-width) solid var(--focus-ring);
+      outline-offset: var(--focus-ring-offset);
+    }
+  }
+  @media (forced-colors: active) {
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    select:focus-visible,
+    a:focus-visible,
+    summary:focus-visible,
+    [tabindex]:not([tabindex="-1"]):focus-visible,
+    [contenteditable="true"]:focus-visible,
+    :is(
+        .composer,
+        .composer-surface,
+        .acp-composer-box,
+        .acp-sidebar-search,
+        .appearance-search,
+        .illustration-profiles-search
+      ):has(:is(input, textarea):focus-visible) {
+      outline: var(--focus-ring-width) solid Highlight;
+      outline-offset: var(--focus-ring-offset);
+    }
+    @supports not selector(:has(*)) {
+      :is(
+          .composer,
+          .composer-surface,
+          .acp-composer-box,
+          .acp-sidebar-search,
+          .appearance-search,
+          .illustration-profiles-search
+        ):focus-within {
+        outline: var(--focus-ring-width) solid Highlight;
+        outline-offset: var(--focus-ring-offset);
+      }
+    }
   }
   h1,
   h2,
