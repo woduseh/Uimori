@@ -54,12 +54,14 @@ export function isJudgeRefusalRun(run: Pick<Run, 'status' | 'error'>): boolean {
 
 export function canAcceptPartialRun(
   run: Pick<Run, 'status' | 'sourceRevision' | 'partialText'> & {
+    error?: Run['error'];
     snapshot?: Pick<RunSnapshot, 'invalidatedBySceneDeletion'>;
   }
 ): boolean {
   return (
-    (run.status === 'refused' || run.status === 'partial') &&
+    (run.status === 'refused' || run.status === 'partial' || run.status === 'cancelled') &&
     !run.sourceRevision &&
+    !(run.status === 'cancelled' && run.error?.includes('PROVIDER_UNCERTAIN')) &&
     !run.snapshot?.invalidatedBySceneDeletion &&
     typeof run.partialText === 'string' &&
     sanitizePartialStoryText(run.partialText).length > 0
@@ -68,6 +70,7 @@ export function canAcceptPartialRun(
 
 export function canAcceptPartialRunAtHead(
   run: Pick<Run, 'status' | 'sourceRevision' | 'parentRevision' | 'partialText'> & {
+    error?: Run['error'];
     snapshot?: Pick<RunSnapshot, 'invalidatedBySceneDeletion' | 'replacement'>;
   },
   head: {
