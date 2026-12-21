@@ -51,7 +51,7 @@ import {
 } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
-import { useStoryContext, useStoryScroll } from './StoryContext.js';
+import { useStoryContext, useStorySeenRuns } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 
 function DraftComposerInput({
@@ -78,7 +78,7 @@ export function StoryComposerDock() {
     mainShortDescription,
     generate,
   } = useStoryContext();
-  const { seenRuns } = useStoryScroll();
+  const seenRuns = useStorySeenRuns();
   const { compact, sceneNavigatorEnabled, enterSend, testMode } = usePresentation();
   const { focus, setFocus } = useFocusReading();
   const { latestPosition } = useScenePosition();

@@ -8,7 +8,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react';
 import type { SavedPromptCombination } from '../../../core/product.js';
 import {
@@ -24,30 +23,19 @@ import { imageInputSupported } from '../../../core/provider-image-reference.js';
 import { promptControls } from '../../../core/risu-prompt.js';
 import { chatEndpoints, type SceneDeletionResult } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
-import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
-import type { Source } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { ReaderEditingContext } from '../reader/Bookmarks.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { isModelSelectable } from '../providers/model-selection.js';
 import { watchPresentationWriteFailure } from '../../lib/presentation-settings.js';
-import {
-  readOptionalStorage,
-  removeOptionalStorage,
-  writeOptionalStorage,
-} from '../../lib/optional-storage.js';
-import { storageKeys } from '../../lib/storage-keys.js';
 import { modelLabel } from '../story/storyLabels.js';
 import { useThemes } from '../settings/ThemeContext.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { useBottomFollow } from '../../ui/useBottomFollow.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { type StoryState, useStory } from '../story/useStory.js';
-import { useStoryBoard } from '../story/useStoryBoard.js';
 import { usePresentation } from './PresentationContext.js';
-
-const noSources: Source[] = [];
 
 type SceneDeletionState = {
   chatId: string;
@@ -111,33 +99,20 @@ type StoryEditorFlagsContextValue = {
   profileDirty: boolean;
 };
 
-type StoryScrollContextValue = {
-  seenRuns: string[];
-  storyBoard: ReturnType<typeof useStoryBoard>;
-  effectiveBotAssets: boolean;
-  directingStatusLabel: string;
-  dockedPinSlot: string | null;
-  setDockedPinSlot: (slot: string | null) => void;
-};
-
 const StoryLibraryContext = createContext<StoryLibraryContextValue | null>(null);
 const StoryEditorFlagsContext = createContext<StoryEditorFlagsContextValue | null>(null);
 const StoryWorkspaceContext = createContext<StoryWorkspaceContextValue | null>(null);
-const StoryScrollContext = createContext<StoryScrollContextValue | null>(null);
+const StorySeenRunsContext = createContext<string[] | null>(null);
 
-function StoryScrollProvider({
-  s,
+function StorySeenRunsProvider({
+  viewKey,
   onRunSeenRef,
   children,
 }: {
-  s: StoryState;
+  viewKey: string;
   onRunSeenRef: RefObject<((id: string) => void) | null>;
   children: ReactNode;
 }) {
-  const readingSourceId = useSyncExternalStore(
-    s.readingSourceStore.subscribe,
-    s.readingSourceStore.read
-  );
   const [seenRuns, setSeenRuns] = useState<string[]>([]);
   onRunSeenRef.current = (id: string) =>
     setSeenRuns((old) => (old.includes(id) ? old : [...old, id]));
@@ -145,81 +120,9 @@ function StoryScrollProvider({
   // biome-ignore lint/correctness/useExhaustiveDependencies: A new chat starts with nothing seen yet.
   useEffect(() => {
     setSeenRuns([]);
-  }, [s.viewKey]);
+  }, [viewKey]);
 
-  const storyPanels = s.destination === 'story' && !!s.selected;
-  const activeChatId = storyPanels ? s.selected : '';
-  const generationDefaultsQuery = useQuery<ChatGenerationDefaults>({
-    queryKey: queryKeys.chatGenerationDefaults,
-    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
-    enabled: Boolean(activeChatId),
-  });
-  const effectiveBotAssets =
-    s.detail?.chat.settings.botAssets ?? generationDefaultsQuery.data?.botAssets ?? true;
-  const activeBotId = s.detail?.chat.botId;
-  const liveWorkRevision = activeBotId
-    ? s.library?.contents.find((item) => item.id === activeBotId)?.revision
-    : undefined;
-  const attachedWorkRevision = s.detail?.profile?.packageAttachments?.find(
-    (item) => item.role === 'bot'
-  )?.revision;
-  const workRevision = liveWorkRevision ?? attachedWorkRevision;
-  const storyBoard = useStoryBoard(
-    activeChatId,
-    s.detail?.sources.some((source) => source.id === readingSourceId) ? readingSourceId : undefined,
-    !!s.detail?.chat.settings.storyUi,
-    s.detail?.sources ?? noSources,
-    s.detail?.jobs,
-    {
-      botAssets: effectiveBotAssets,
-      workRevision,
-      headRevision: s.detail?.chat.headRevision,
-    }
-  );
-  const [dockedPinSlot, setDockedPinSlotState] = useState<string | null>(() =>
-    activeChatId
-      ? readOptionalStorage('local', storageKeys.pinnedBoardDock(activeChatId)) || null
-      : null
-  );
-  useEffect(() => {
-    setDockedPinSlotState(
-      activeChatId
-        ? readOptionalStorage('local', storageKeys.pinnedBoardDock(activeChatId)) || null
-        : null
-    );
-  }, [activeChatId]);
-  const setDockedPinSlot = useCallback(
-    (slot: string | null) => {
-      setDockedPinSlotState(slot);
-      if (!activeChatId) return;
-      const key = storageKeys.pinnedBoardDock(activeChatId);
-      if (slot) writeOptionalStorage('local', key, slot);
-      else removeOptionalStorage('local', key);
-    },
-    [activeChatId]
-  );
-  const directingStatusLabel = storyBoard.pins.length ? `현황판 ${storyBoard.pins.length}` : '';
-
-  const value = useMemo<StoryScrollContextValue>(
-    () => ({
-      seenRuns,
-      storyBoard,
-      effectiveBotAssets,
-      directingStatusLabel,
-      dockedPinSlot,
-      setDockedPinSlot,
-    }),
-    [
-      seenRuns,
-      storyBoard,
-      effectiveBotAssets,
-      directingStatusLabel,
-      dockedPinSlot,
-      setDockedPinSlot,
-    ]
-  );
-
-  return <StoryScrollContext value={value}>{children}</StoryScrollContext>;
+  return <StorySeenRunsContext value={seenRuns}>{children}</StorySeenRunsContext>;
 }
 
 export function StoryProvider({ children }: { children: ReactNode }) {
@@ -529,7 +432,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     <StoryLibraryContext value={libraryValue}>
       <StoryEditorFlagsContext value={editorFlagsValue}>
         <StoryWorkspaceContext value={workspace}>
-          <StoryScrollProvider s={s} onRunSeenRef={onRunSeenRef}>
+          <StorySeenRunsProvider viewKey={s.viewKey} onRunSeenRef={onRunSeenRef}>
             <TransientNotice content={s.notice} />
             <ReaderEditingContext value={onSourceEditing}>{children}</ReaderEditingContext>
             <Dialog
@@ -542,7 +445,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
                 {'확인'}
               </button>
             </Dialog>
-          </StoryScrollProvider>
+          </StorySeenRunsProvider>
         </StoryWorkspaceContext>
       </StoryEditorFlagsContext>
     </StoryLibraryContext>
@@ -561,9 +464,9 @@ export function useStoryEditorFlags(): StoryEditorFlagsContextValue {
   return value;
 }
 
-export function useStoryScroll(): StoryScrollContextValue {
-  const value = useContext(StoryScrollContext);
-  if (!value) throw new Error('useStoryScroll must be used inside StoryProvider');
+export function useStorySeenRuns(): string[] {
+  const value = useContext(StorySeenRunsContext);
+  if (!value) throw new Error('useStorySeenRuns must be used inside StoryProvider');
   return value;
 }
 
