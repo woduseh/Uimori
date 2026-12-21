@@ -7,6 +7,7 @@ import {
   FocusReadingProvider,
   ScenePositionProvider,
 } from './features/workspace/SceneNavContext.js';
+import { StoryBoardProvider } from './features/workspace/StoryBoardContext.js';
 import { StoryProvider } from './features/workspace/StoryContext.js';
 import { WorkspaceNavProvider } from './features/workspace/WorkspaceNavContext.js';
 import { WorkspaceShell } from './features/workspace/WorkspaceShell.js';
@@ -37,7 +38,9 @@ function App() {
         <StoryProvider>
           <ScenePositionProvider>
             <WorkspaceNavProvider>
-              <WorkspaceShell />
+              <StoryBoardProvider>
+                <WorkspaceShell />
+              </StoryBoardProvider>
             </WorkspaceNavProvider>
           </ScenePositionProvider>
         </StoryProvider>

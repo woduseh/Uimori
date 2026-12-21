@@ -58,16 +58,11 @@ export function initializeActivityFeed(store: Store): void {
     .run(baselineKey, new Date().toISOString());
 }
 
-export function activityFeed(store: Store): ActivityFeed {
-  const baseline = String(
-    store.db.prepare('SELECT value FROM app_metadata WHERE key=?').get(baselineKey)!.value
-  );
-  const rows = store.db
-    .prepare(`
+export const ACTIVITY_FEED_UNION_SQL = `
     SELECT r.id,r.chat_id AS chatId,'main' AS kind,r.status,r.updated_at AS at,
       r.source_revision AS sourceId,0 AS generation,
       NULL AS autoRunId,(r.status='interrupted' OR COALESCE(r.error,'') LIKE '%PROVIDER_UNCERTAIN%') AS uncertain
-    FROM runs r WHERE r.updated_at>=? AND r.status IN ('completed','failed','partial','refused','interrupted')
+    FROM runs r INDEXED BY runs_activity_feed_updated WHERE r.updated_at>=? AND r.status IN ('completed','failed','partial','refused','interrupted')
       AND (r.status!='completed' OR EXISTS(SELECT 1 FROM attempts a INDEXED BY attempts_run WHERE a.run_id=r.id AND a.is_synthetic=0))
       AND NOT (r.status='completed' AND EXISTS(SELECT 1 FROM jobs j WHERE j.kind='translation' AND CAST(json_extract(j.input,'$.autoTranslateRunId') AS TEXT)=r.id))
       AND NOT (r.source_revision IS NULL AND EXISTS(SELECT 1 FROM runs newer WHERE newer.chat_id=r.chat_id AND json_extract(newer.command,'$.retryOf')=r.id))
@@ -75,7 +70,7 @@ export function activityFeed(store: Store): ActivityFeed {
     SELECT j.id,j.chat_id,j.kind,j.status,j.updated_at,
       j.source_revision,j.generation,json_extract(j.input,'$.autoTranslateRunId'),
       (j.status='interrupted' OR COALESCE(j.error,'') LIKE '%PROVIDER_UNCERTAIN%')
-    FROM jobs j JOIN sources s ON s.id=j.source_revision
+    FROM jobs j INDEXED BY jobs_translation_activity_feed_updated JOIN sources s ON s.id=j.source_revision
     WHERE j.updated_at>=? AND j.kind='translation'
       AND j.status IN ('completed','failed','partial','refused','interrupted')
       AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)
@@ -84,12 +79,19 @@ export function activityFeed(store: Store): ActivityFeed {
     UNION ALL
     SELECT j.id,j.chat_id,'illustration',j.status,j.updated_at,
       j.source_revision,j.generation,NULL,(j.status='interrupted')
-    FROM illustration_jobs j JOIN sources s ON s.id=j.source_revision
+    FROM illustration_jobs j INDEXED BY illustration_jobs_activity_feed_updated JOIN sources s ON s.id=j.source_revision
     WHERE j.updated_at>=? AND j.status IN ('completed','failed','partial','refused','interrupted')
       AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)
       AND (j.status!='completed' OR EXISTS(SELECT 1 FROM illustration_images i WHERE i.job_id=j.id))
     ORDER BY at DESC,id DESC LIMIT 500
-  `)
+  `;
+
+export function activityFeed(store: Store): ActivityFeed {
+  const baseline = String(
+    store.db.prepare('SELECT value FROM app_metadata WHERE key=?').get(baselineKey)!.value
+  );
+  const rows = store.db
+    .prepare(ACTIVITY_FEED_UNION_SQL)
     .all(baseline, baseline, baseline) as OutcomeRow[];
   const known = new Map<string, Set<string>>();
   const distinctChatIds = [...new Set(rows.map((row) => row.chatId))];

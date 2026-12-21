@@ -40,7 +40,8 @@ import {
 } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
-import { useStoryContext, useStoryScroll } from './StoryContext.js';
+import { useDirectingStatusLabel } from './StoryBoardContext.js';
+import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 import { MobileNavigationButton } from './WorkspaceNavigation.js';
 import './branch-switcher.css';
@@ -55,7 +56,7 @@ export function StoryWorkspaceHeader() {
     mainShortDescription,
     promptAvailable,
   } = useStoryContext();
-  const { directingStatusLabel } = useStoryScroll();
+  const directingStatusLabel = useDirectingStatusLabel();
   const {
     compact,
     visualDensity,

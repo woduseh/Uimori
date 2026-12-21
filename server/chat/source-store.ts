@@ -21,6 +21,11 @@ export type SourceHistoryMeta = {
   parentRevision: string | null;
   contentHash: string;
 };
+export type PinCandidateScene = {
+  id: string;
+  text: string;
+  hash: string;
+};
 type Row = Record<string, any>;
 type SourceRow = {
   id: string;
@@ -210,6 +215,104 @@ export class SourceStore {
       });
     }
     return history;
+  }
+  pinCandidates(head: string | null): PinCandidateScene[] {
+    if (!head) return [];
+    const rows = this.store
+      .stmt(`WITH RECURSIVE chain(id, depth, path, cycle) AS (
+        SELECT CAST(? AS TEXT), 0, char(31) || ? || char(31), 0
+        UNION ALL
+        SELECT s.parent_revision, c.depth + 1, c.path || s.parent_revision || char(31),
+          CASE WHEN instr(c.path, char(31) || s.parent_revision || char(31)) > 0 THEN 1 ELSE 0 END
+        FROM chain c
+        JOIN sources s ON s.id = c.id
+        WHERE c.cycle = 0
+          AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
+          AND s.parent_revision IS NOT NULL
+      )
+      SELECT c.cycle,
+        s.id,
+        s.chat_id AS chatId,
+        COALESCE(e.text, s.text) AS text,
+        COALESCE(e.hash, s.hash) AS hash
+      FROM chain c
+      LEFT JOIN sources s ON s.id = c.id
+        AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
+      LEFT JOIN source_edits e ON e.source_id = s.id
+        AND e.revision = (SELECT MAX(revision) FROM source_edits WHERE source_id = s.id)
+      WHERE c.cycle = 1
+        OR s.id IS NULL
+        OR COALESCE(e.text, s.text) LIKE '%pin%'
+      ORDER BY c.depth ASC`)
+      .all(head, head) as {
+      cycle: number;
+      id: string | null;
+      chatId: string | null;
+      text: string | null;
+      hash: string | null;
+    }[];
+    const candidates: PinCandidateScene[] = [];
+    for (const row of rows) {
+      if (row.cycle) throw new HttpError(400, 'Source ancestry cycle');
+      if (!row.id) throw new HttpError(404, 'Source not found');
+      if (!row.chatId || !row.text?.trim() || !row.hash || !SOURCE_HASH_PATTERN.test(row.hash)) {
+        throw new Error('SOURCE_IDENTITY_INVALID');
+      }
+      candidates.push({
+        id: row.id,
+        text: row.text,
+        hash: row.hash,
+      });
+    }
+    return candidates;
+  }
+  latestCompletedTranslations(
+    targets: readonly { sourceId: string; sourceHash: string }[]
+  ): Map<string, string> {
+    const result = new Map<string, string>();
+    if (targets.length === 0) return result;
+    const uniqueTargets = new Map<string, { sourceId: string; sourceHash: string }>();
+    for (const target of targets) {
+      if (!uniqueTargets.has(target.sourceId)) {
+        uniqueTargets.set(target.sourceId, target);
+      }
+    }
+    const rows = this.store
+      .stmt(`WITH targets(source_id, source_hash) AS (
+        SELECT json_extract(value, '$.sourceId'), json_extract(value, '$.sourceHash')
+        FROM json_each(?)
+      ),
+      ranked AS (
+        SELECT j.source_revision AS sourceId,
+          j.status,
+          r.result,
+          ROW_NUMBER() OVER (
+            PARTITION BY j.source_revision
+            ORDER BY j.revision DESC, j.created_at DESC, j.id DESC
+          ) AS rn
+        FROM targets t
+        JOIN jobs j
+          ON j.source_revision = t.source_id
+         AND j.kind = 'translation'
+         AND j.source_hash = t.source_hash
+        LEFT JOIN job_results r ON r.job_id = j.id
+      )
+      SELECT sourceId, result
+      FROM ranked
+      WHERE rn = 1 AND status = 'completed' AND result IS NOT NULL`)
+      .all(JSON.stringify([...uniqueTargets.values()])) as {
+      sourceId: string;
+      result: string;
+    }[];
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.result) as { text?: unknown };
+        if (typeof parsed?.text === 'string' && parsed.text.length > 0) {
+          result.set(row.sourceId, parsed.text);
+        }
+      } catch {}
+    }
+    return result;
   }
   metadata(
     id: string

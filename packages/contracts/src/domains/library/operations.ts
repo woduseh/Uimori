@@ -181,6 +181,9 @@ export const presentationVisualSceneSchema = z.strictObject({
 });
 export type PresentationVisualSceneContract = z.infer<typeof presentationVisualSceneSchema>;
 
+export const viewportDependencySchema = z.enum(['none', 'mobile', 'exact']);
+export type ViewportDependency = z.infer<typeof viewportDependencySchema>;
+
 export const packagePresentation = z.strictObject({
   sourceRevision: z.string(),
   sourceHash: z.string(),
@@ -213,6 +216,7 @@ export const packagePresentation = z.strictObject({
   translationRevision: z.int().nonnegative().nullable(),
   issues: z.array(z.string()),
   volatile: z.boolean().optional(),
+  viewportDependency: viewportDependencySchema.optional(),
   imageAliases: z.record(z.string(), z.string()).optional(),
   allowedImageUrls: z.array(z.string()).optional(),
   botAssetsDisabled: z.boolean().optional(),
@@ -348,5 +352,27 @@ export const libraryOperations = {
       viewportHeight: stringOrNumber.optional(),
     }),
     packagePresentation
+  ),
+  readPackagePresentations: defineOperation(
+    'library.readPackagePresentations',
+    z.strictObject({
+      id,
+      sourceIds: z.array(id).min(1).max(50),
+      viewportWidth: stringOrNumber.optional(),
+      viewportHeight: stringOrNumber.optional(),
+    }),
+    z.strictObject({
+      presentations: z.record(z.string(), packagePresentation),
+      errors: z
+        .record(
+          z.string(),
+          z.strictObject({
+            status: z.int().min(400).max(599),
+            code: z.string().optional(),
+            error: z.string(),
+          })
+        )
+        .optional(),
+    })
   ),
 };
