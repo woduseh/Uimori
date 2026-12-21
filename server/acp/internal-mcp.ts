@@ -6,6 +6,7 @@ import type { RunSnapshot } from '../../core/types.js';
 import { HelperToolError } from '../app-errors.js';
 import type { ChatTitleService } from '../chat/chat-title.js';
 import { registerRawRoute } from '../endpoint.js';
+import { cancelRun } from '../execution/cancel-run.js';
 import type { TaskQueuePort } from '../execution/task-runtime.js';
 import type { AcpToolServices } from '../helper/agent-action-types.js';
 import { cancelHelperTask, retryHelperTask } from '../helper/helper-task-tools.js';
@@ -191,8 +192,7 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
     const result = store.transaction(() =>
       cancelHelperTask(store, args, {
         cancelRun: (id) => {
-          queue.abortRun(id, 'Run cancelled');
-          const run = store.finishRun(id, 'cancelled', 'Run cancelled');
+          const run = cancelRun(store, id, (runId, reason) => queue.abortRun(runId, reason));
           afterCommit.push(() => publish(run.chatId));
         },
         cancelJob: (id) => {

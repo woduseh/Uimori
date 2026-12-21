@@ -1044,6 +1044,19 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                             key={run.id}
                             run={run}
                             disabled={s.reuseBlocked || optionsBusy}
+                            onAcceptPartial={
+                              run.canAcceptPartial &&
+                              s.canReuseRun(run.id) &&
+                              canAcceptPartialRunAtHead(run, {
+                                headRevision: s.detail!.chat.headRevision,
+                                headSourceHash: s.detail!.reader.headSourceHash,
+                                hasActiveRun: Boolean(s.active),
+                              })
+                                ? () => {
+                                    void s.acceptPartialRun(run.id);
+                                  }
+                                : undefined
+                            }
                             onRetry={
                               s.canReuseRun(run.id) ? () => void generate(run.id) : undefined
                             }

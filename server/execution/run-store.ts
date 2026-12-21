@@ -473,7 +473,11 @@ export class RunStore {
     options: { allowPartialAccept?: boolean } = {}
   ): Chat {
     if (options.allowPartialAccept) {
-      if (!['refused', 'partial'].includes(run.status) || run.sourceRevision)
+      if (
+        !['refused', 'partial', 'cancelled'].includes(run.status) ||
+        run.sourceRevision ||
+        (run.status === 'cancelled' && run.error?.includes('PROVIDER_UNCERTAIN'))
+      )
         throw new AppError(409, 'RUN_ACCEPT_PARTIAL_UNAVAILABLE');
     } else if (run.status !== 'running') {
       throw new HttpError(409, 'Run no longer owns completion');
