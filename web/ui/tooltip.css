@@ -21,6 +21,12 @@
   overflow-wrap: anywhere;
   cursor: default;
 }
+.ui-tooltip::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  pointer-events: auto;
+}
 @media (prefers-reduced-motion: no-preference) {
   .ui-tooltip {
     transition: opacity var(--motion-overlay) var(--motion-ease-out);
@@ -39,12 +45,17 @@
 }
 /* Chrome also shows interest when script moves focus, such as a panel focusing its close button
    after a pointer click; only hover and keyboard focus should reveal the hint. */
-.ui-icon-button:not(:hover, :focus-visible) > .ui-tooltip {
+:is(.ui-icon-button, .ui-segmented > button):not(:hover, :focus-visible):not(
+  :has(> .ui-tooltip:hover)
+) > .ui-tooltip,
+:is(.ui-icon-button, .ui-segmented > button)[data-tooltip-dismissed] > .ui-tooltip {
   visibility: hidden;
+  pointer-events: none;
 }
 @media (hover: none) {
-  .ui-icon-button:not(:focus-visible) > .ui-tooltip {
+  :is(.ui-icon-button, .ui-segmented > button):not(:focus-visible) > .ui-tooltip {
     visibility: hidden;
+    pointer-events: none;
   }
 }
 .app-dialog > .dialog-header > .ui-icon-button:last-child > .ui-tooltip {

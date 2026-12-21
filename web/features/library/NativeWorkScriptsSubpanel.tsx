@@ -1,5 +1,5 @@
 import { storyEndpoints } from '#contracts';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { NativeWork } from '../../../core/native-work.js';
 import {
   inferScriptLanguage,
@@ -85,6 +85,7 @@ export function NativeWorkScriptsSubpanel({
   const modules = scripts?.modules ?? [];
   const entryId = scripts ? resolveScriptEntryId(scripts) : 'main.ts';
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const tabsId = useId();
   const [validating, setValidating] = useState(false);
   const [validationResult, setValidationResult] = useState<{
     ok: boolean;
@@ -266,13 +267,39 @@ export function NativeWorkScriptsSubpanel({
         </EmptyState>
       ) : (
         <div className="studio-prose-block">
-          <div className="form-actions" role="tablist" aria-label="스크립트 모듈 목록">
+          <div
+            className="form-actions"
+            role="tablist"
+            aria-label="스크립트 모듈 목록"
+            onKeyDown={(event) => {
+              if (
+                !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) ||
+                !modules.length
+              )
+                return;
+              const next =
+                event.key === 'Home'
+                  ? 0
+                  : event.key === 'End'
+                    ? modules.length - 1
+                    : (activeIndex + (event.key === 'ArrowRight' ? 1 : -1) + modules.length) %
+                      modules.length;
+              event.preventDefault();
+              setSelectedIdx(next);
+              const buttons =
+                event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+              buttons[next]?.focus();
+            }}
+          >
             {modules.map((mod, idx) => (
               <button
                 key={`script-mod-${idx}`}
+                id={`${tabsId}-tab-${idx}`}
                 type="button"
                 role="tab"
                 aria-selected={idx === activeIndex}
+                aria-controls={idx === activeIndex ? `${tabsId}-panel-${idx}` : undefined}
+                tabIndex={idx === activeIndex ? 0 : -1}
                 className={idx === activeIndex ? '' : 'secondary'}
                 onClick={() => setSelectedIdx(idx)}
               >
@@ -282,7 +309,12 @@ export function NativeWorkScriptsSubpanel({
           </div>
 
           {activeModule && activeIndex >= 0 && (
-            <div className="studio-writing-sheet">
+            <div
+              className="studio-writing-sheet"
+              id={`${tabsId}-panel-${activeIndex}`}
+              role="tabpanel"
+              aria-labelledby={`${tabsId}-tab-${activeIndex}`}
+            >
               <div className="studio-field-head">
                 <div className="form-actions">
                   <strong>{activeModule.id}</strong>

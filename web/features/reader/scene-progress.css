@@ -125,6 +125,16 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
   box-shadow: var(--shadow-float);
+  pointer-events: auto;
+  cursor: default;
+}
+.scene-progress-rail .scene-progress-preview::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -8px;
+  width: 8px;
 }
 .scene-progress-rail .scene-progress-preview > span {
   display: -webkit-box;
@@ -144,9 +154,17 @@
   display: flex;
 }
 @media (hover: hover) {
-  .scene-progress-rail:hover .scene-progress-preview {
+  .scene-progress-rail:hover .scene-progress-preview,
+  .scene-progress-rail .scene-progress-preview:hover {
     display: flex;
   }
+}
+.scene-progress-rail[data-preview-dismissed] .scene-progress-preview,
+.scene-progress-rail[data-preview-dismissed]:hover .scene-progress-preview,
+.scene-progress-rail[data-preview-dismissed]:has(:focus-visible) .scene-progress-preview,
+.scene-progress-rail[data-preview-dismissed]:has(input:active) .scene-progress-preview,
+.scene-progress-rail[data-preview-dismissed] .scene-progress-preview:hover {
+  display: none;
 }
 .scene-progress-dialog {
   height: 68px;

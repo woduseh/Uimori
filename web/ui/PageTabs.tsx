@@ -55,7 +55,7 @@ export function PageTabs<T extends string>({
             type="button"
             role="tab"
             id={tab.id}
-            aria-controls={tab.controls}
+            aria-controls={tab.controls || undefined}
             aria-selected={selected}
             {...(valueAttr ? { [valueAttr]: tab.value } : undefined)}
             tabIndex={selected || (selectedIndex < 0 && index === 0) ? 0 : -1}

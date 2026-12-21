@@ -1,6 +1,6 @@
 import { narrativeEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { PackageImage } from '../../../core/package-images.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -37,6 +37,7 @@ export function EntityGraphEditor({
   const [entitiesDirty, setEntitiesDirty] = useState(false);
   const [relationsDirty, setRelationsDirty] = useState(false);
   const [epistemicsDirty, setEpistemicsDirty] = useState(false);
+  const tabsId = useId();
 
   const anyDirty = entitiesDirty || relationsDirty || epistemicsDirty;
   useEffect(() => {
@@ -93,25 +94,36 @@ export function EntityGraphEditor({
               label: '인물과 항목',
               icon: CastIcon,
               count: graph.entities.length > 0 ? graph.entities.length : undefined,
+              id: `${tabsId}-tab-entities`,
+              controls: tab === 'entities' ? `${tabsId}-panel-entities` : undefined,
             },
             {
               value: 'relations',
               label: '관계',
               icon: RelationIcon,
               count: graph.relations.length > 0 ? graph.relations.length : undefined,
+              id: `${tabsId}-tab-relations`,
+              controls: tab === 'relations' ? `${tabsId}-panel-relations` : undefined,
             },
             {
               value: 'epistemics',
               label: '비밀과 인식',
               icon: SecretIcon,
               count: graph.epistemics.length > 0 ? graph.epistemics.length : undefined,
+              id: `${tabsId}-tab-epistemics`,
+              controls: tab === 'epistemics' ? `${tabsId}-panel-epistemics` : undefined,
             },
           ]}
           onChange={setTab}
         />
       </div>
 
-      <div hidden={tab !== 'entities'}>
+      <div
+        id={`${tabsId}-panel-entities`}
+        role="tabpanel"
+        aria-labelledby={`${tabsId}-tab-entities`}
+        hidden={tab !== 'entities'}
+      >
         <EntityDetailPanel
           contentId={contentId}
           entities={graph.entities}
@@ -122,7 +134,12 @@ export function EntityGraphEditor({
           onDirtyChange={setEntitiesDirty}
         />
       </div>
-      <div hidden={tab !== 'relations'}>
+      <div
+        id={`${tabsId}-panel-relations`}
+        role="tabpanel"
+        aria-labelledby={`${tabsId}-tab-relations`}
+        hidden={tab !== 'relations'}
+      >
         <EntityRelationsPanel
           contentId={contentId}
           entities={graph.entities}
@@ -133,7 +150,12 @@ export function EntityGraphEditor({
           onDirtyChange={setRelationsDirty}
         />
       </div>
-      <div hidden={tab !== 'epistemics'}>
+      <div
+        id={`${tabsId}-panel-epistemics`}
+        role="tabpanel"
+        aria-labelledby={`${tabsId}-tab-epistemics`}
+        hidden={tab !== 'epistemics'}
+      >
         <EntityEpistemicsPanel
           contentId={contentId}
           isNativeWork={isNativeWork}

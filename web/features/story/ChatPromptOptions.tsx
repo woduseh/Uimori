@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from '../../ui/IconButton.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
+import { sidePanelTabId } from '../../ui/SidePanelTabs.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
 import type { PromptWorkspace } from '../../../core/product.js';
 import { ChatOptionSettings } from './ChatOptionSettings.js';
@@ -60,7 +61,9 @@ export function ChatPromptOptions(props: Props) {
       className="chat-prompt-options"
       open={props.open}
       modal={props.modal}
+      role={props.modal ? 'dialog' : props.tabs ? 'tabpanel' : undefined}
       label={'창작 옵션 패널'}
+      labelledBy={!props.modal && props.tabs ? sidePanelTabId('options', 'options') : undefined}
       onClose={props.onClose}
     >
       {props.tabs ? (

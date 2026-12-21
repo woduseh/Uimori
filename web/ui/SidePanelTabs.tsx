@@ -9,6 +9,10 @@ export const sidePanelSurfaceIds: Record<SidePanelTab, string> = {
   options: 'chat-prompt-options',
 };
 
+export function sidePanelTabId(host: SidePanelTab, tab: SidePanelTab): string {
+  return `${sidePanelSurfaceIds[host]}-tab-${tab}`;
+}
+
 export function focusSidePanelTab(tab: SidePanelTab) {
   const target = [...document.querySelectorAll<HTMLElement>(`[data-side-panel-tab="${tab}"]`)].find(
     (node) => node.checkVisibility()
@@ -17,12 +21,14 @@ export function focusSidePanelTab(tab: SidePanelTab) {
 }
 
 export function SidePanelTabs({
+  host,
   tabs,
   active,
   closeLabel,
   onSelect,
   onClose,
 }: {
+  host: SidePanelTab;
   tabs: SidePanelTab[];
   active: SidePanelTab;
   closeLabel: string;
@@ -43,7 +49,8 @@ export function SidePanelTabs({
         tabs={tabs.map((tab) => ({
           value: tab,
           label: labels[tab],
-          controls: sidePanelSurfaceIds[tab],
+          id: sidePanelTabId(host, tab),
+          controls: tab === active && host === active ? sidePanelSurfaceIds[tab] : undefined,
         }))}
         onChange={onSelect}
       />

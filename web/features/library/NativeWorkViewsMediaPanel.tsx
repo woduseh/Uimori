@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   CUSTOM_VIEW_PLACEMENTS,
   customViewIncludedInPrompt,
@@ -172,6 +172,7 @@ export function NativeWorkViewsMediaPanel({
 }) {
   const [subTab, setSubTab] = useState<SubTab>('views');
   const [selectedViewIdx, setSelectedViewIdx] = useState(0);
+  const viewTabsId = useId();
   const [previewSampleByTag, setPreviewSampleByTag] = useState<Record<string, string>>({});
   const [previewState, setPreviewState] = useState<Record<string, unknown>>({ tension: 1 });
   const [uploadBusy, setUploadBusy] = useState(false);
@@ -191,6 +192,7 @@ export function NativeWorkViewsMediaPanel({
   const audioTracks = work.audio?.tracks ?? [];
   const audioThemes = work.audio?.themes ?? {};
   const activeView = views[selectedViewIdx] ?? views[0];
+  const activeViewIndex = activeView ? views.indexOf(activeView) : -1;
 
   const fontPreviewCss = useMemo(() => buildWorkFontFaceCss(fonts), [fonts]);
 
@@ -479,23 +481,58 @@ export function NativeWorkViewsMediaPanel({
               </EmptyState>
             ) : (
               <div className="studio-prose-block">
-                <div className="form-actions" role="tablist" aria-label="커스텀 뷰 목록">
-                  {views.map((v, idx) => (
-                    <button
-                      key={`view-tab-${idx}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={idx === (activeView ? views.indexOf(activeView) : 0)}
-                      className={idx === selectedViewIdx ? '' : 'secondary'}
-                      onClick={() => setSelectedViewIdx(idx)}
-                    >
-                      {`<ui:${v.tag}>`}
-                    </button>
-                  ))}
+                <div
+                  className="form-actions"
+                  role="tablist"
+                  aria-label="커스텀 뷰 목록"
+                  onKeyDown={(event) => {
+                    if (
+                      !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) ||
+                      !views.length
+                    )
+                      return;
+                    const current = activeViewIndex >= 0 ? activeViewIndex : 0;
+                    const next =
+                      event.key === 'Home'
+                        ? 0
+                        : event.key === 'End'
+                          ? views.length - 1
+                          : (current + (event.key === 'ArrowRight' ? 1 : -1) + views.length) %
+                            views.length;
+                    event.preventDefault();
+                    setSelectedViewIdx(next);
+                    const buttons =
+                      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                    buttons[next]?.focus();
+                  }}
+                >
+                  {views.map((v, idx) => {
+                    const isActive = idx === activeViewIndex;
+                    return (
+                      <button
+                        key={`view-tab-${idx}`}
+                        id={`${viewTabsId}-tab-${idx}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        aria-controls={isActive ? `${viewTabsId}-panel-${idx}` : undefined}
+                        tabIndex={isActive ? 0 : -1}
+                        className={isActive ? '' : 'secondary'}
+                        onClick={() => setSelectedViewIdx(idx)}
+                      >
+                        {`<ui:${v.tag}>`}
+                      </button>
+                    );
+                  })}
                 </div>
 
-                {activeView && (
-                  <div className="studio-writing-sheet">
+                {activeView && activeViewIndex >= 0 && (
+                  <div
+                    className="studio-writing-sheet"
+                    id={`${viewTabsId}-panel-${activeViewIndex}`}
+                    role="tabpanel"
+                    aria-labelledby={`${viewTabsId}-tab-${activeViewIndex}`}
+                  >
                     <div className="studio-field-head">
                       <strong>{`<ui:${activeView.tag}> (${activeView.title})`}</strong>
                       <button

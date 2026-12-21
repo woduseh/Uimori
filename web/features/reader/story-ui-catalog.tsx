@@ -431,6 +431,43 @@ function StoryUiCanvas({ node, canvasIndex }: { node: StoryUiCanvasNode; canvasI
       }
     };
 
+    // Ensure Canvas modals have an accessible name and non-native modal triggers are keyboard accessible
+    let modalIdx = 0;
+    for (const modalEl of Array.from(root.querySelectorAll('[data-ui-modal]'))) {
+      const idx = modalIdx++;
+      if (!modalEl.hasAttribute('aria-label') && !modalEl.hasAttribute('aria-labelledby')) {
+        const heading = modalEl.querySelector('h1,h2,h3,h4,h5,h6,[data-ui-modal-title]');
+        if (heading && heading.textContent?.trim()) {
+          if (!heading.id) heading.id = `canvas-${canvasIndex}-modal-title-${idx}`;
+          modalEl.setAttribute('aria-labelledby', heading.id);
+        } else {
+          const fallbackName =
+            modalEl.getAttribute('data-title')?.trim() ||
+            modalEl.getAttribute('title')?.trim() ||
+            '대화상자';
+          modalEl.setAttribute('aria-label', fallbackName);
+        }
+      }
+    }
+    for (const triggerEl of Array.from(
+      root.querySelectorAll('[data-ui-open-modal],[data-ui-close-modal]')
+    )) {
+      if (!triggerEl.matches('button,a[href],summary,input')) {
+        if (!triggerEl.hasAttribute('role')) triggerEl.setAttribute('role', 'button');
+        if (!triggerEl.hasAttribute('tabindex')) triggerEl.setAttribute('tabindex', '0');
+      }
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      const modalTrigger = target.closest('[data-ui-open-modal],[data-ui-close-modal]');
+      if (!modalTrigger || modalTrigger.matches('button,a[href],summary,input')) return;
+      event.preventDefault();
+      if (modalTrigger instanceof HTMLElement) modalTrigger.click();
+    };
+
     const handleSubmit = (event: Event) => {
       const form = event.target instanceof HTMLFormElement ? event.target : null;
       if (!form || !form.hasAttribute('data-action')) return;
@@ -439,9 +476,11 @@ function StoryUiCanvas({ node, canvasIndex }: { node: StoryUiCanvasNode; canvasI
     };
 
     root.addEventListener('click', handleClick);
+    root.addEventListener('keydown', handleKeyDown);
     root.addEventListener('submit', handleSubmit);
     return () => {
       root.removeEventListener('click', handleClick);
+      root.removeEventListener('keydown', handleKeyDown);
       root.removeEventListener('submit', handleSubmit);
     };
   }, [node.html, canvasIndex, stableImageConfig]);
@@ -518,6 +557,7 @@ function StoryUiTabs({
             type="button"
             role="tab"
             aria-selected={index === current}
+            aria-controls={index === current ? `${tabIdBase}-panel-${index}` : undefined}
             tabIndex={index === current ? 0 : -1}
             onClick={(event) => {
               selectTab(index);

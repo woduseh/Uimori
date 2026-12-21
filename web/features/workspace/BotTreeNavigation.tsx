@@ -610,7 +610,13 @@ export const BotNavigation = memo(function BotNavigation(
         ]}
       />
       {props.helperExpanded ? (
-        <div ref={props.helperNavigationRef} className="helper-navigation-host" />
+        <div
+          ref={props.helperNavigationRef}
+          className="helper-navigation-host"
+          id={modePanelId}
+          role="tabpanel"
+          aria-labelledby={`${modePanelId}-helper`}
+        />
       ) : (
         <div
           className="bot-navigation-scroll"

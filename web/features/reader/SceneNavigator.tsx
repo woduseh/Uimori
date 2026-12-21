@@ -65,7 +65,21 @@ export const SceneNavigator = memo(function SceneNavigator({
   const searchFormId = useId();
   const [offset, setOffset] = useState(0);
   const [stageHeight, setStageHeight] = useState(0);
+  const [hoveredMarkId, setHoveredMarkId] = useState<string | null>(null);
+  const [dismissedMarkId, setDismissedMarkId] = useState<string | null>(null);
   const list = useRef<HTMLOListElement>(null);
+
+  useEffect(() => {
+    if (!hoveredMarkId || dismissedMarkId === hoveredMarkId) return;
+    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setDismissedMarkId(hoveredMarkId);
+    };
+    window.addEventListener('keydown', onWindowKeyDown, true);
+    return () => window.removeEventListener('keydown', onWindowKeyDown, true);
+  }, [hoveredMarkId, dismissedMarkId]);
   const railListOpener = useRef<HTMLButtonElement>(null);
   const focusList = useRef(false);
   const orderKey = detail.reader.order.join(',');
@@ -396,7 +410,32 @@ export const SceneNavigator = memo(function SceneNavigator({
                       className="scene-mark"
                       aria-label={label}
                       aria-current={entry.id === active.id ? 'location' : undefined}
-                      onClick={() => select(entry.id)}
+                      data-preview-dismissed={dismissedMarkId === entry.id ? '' : undefined}
+                      onPointerEnter={() => setHoveredMarkId(entry.id)}
+                      onPointerLeave={() => {
+                        setHoveredMarkId((current) => (current === entry.id ? null : current));
+                        setDismissedMarkId((current) => (current === entry.id ? null : current));
+                      }}
+                      onBlur={() => {
+                        setDismissedMarkId((current) => (current === entry.id ? null : current));
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Escape' || dismissedMarkId === entry.id) return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setDismissedMarkId(entry.id);
+                      }}
+                      onClick={(event) => {
+                        if (
+                          event.target instanceof Element &&
+                          event.target.closest('.scene-preview')
+                        ) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          return;
+                        }
+                        select(entry.id);
+                      }}
                     >
                       <span className="scene-tick" />
                       <span className="scene-preview" aria-hidden="true">

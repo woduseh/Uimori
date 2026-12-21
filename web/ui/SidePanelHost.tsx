@@ -70,6 +70,7 @@ export type SidePanelHostProps = {
   modal?: boolean;
   role?: string;
   label?: string;
+  labelledBy?: string;
   escapeCloses?: boolean;
   globalEscape?: boolean;
   ignoreEscapeInDetails?: boolean;
@@ -87,6 +88,7 @@ export function SidePanelHost({
   modal = false,
   role,
   label,
+  labelledBy,
   escapeCloses = true,
   globalEscape = false,
   ignoreEscapeInDetails = false,
@@ -162,7 +164,8 @@ export function SidePanelHost({
         hidden={!open}
         role={resolvedRole || undefined}
         aria-modal={modal && open ? true : undefined}
-        aria-label={label}
+        aria-label={labelledBy ? undefined : label}
+        aria-labelledby={labelledBy}
         onKeyDown={handleKeyDown}
       >
         {children}
@@ -179,7 +182,8 @@ export function SidePanelHost({
       hidden={!open}
       role={resolvedRole || undefined}
       aria-modal={modal && open ? true : undefined}
-      aria-label={label}
+      aria-label={labelledBy ? undefined : label}
+      aria-labelledby={labelledBy}
       onKeyDown={handleKeyDown}
     >
       {children}

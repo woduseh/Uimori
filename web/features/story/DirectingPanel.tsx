@@ -15,6 +15,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
+import { sidePanelTabId } from '../../ui/SidePanelTabs.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
   CardsIcon,
@@ -209,6 +210,7 @@ export function DirectingPanel({
   const pin = board.pins.find((item) => item.slot === selectedPinSlot) ?? board.pins[0];
   const segment = (translated && pin?.translated) || pin?.original;
   const boardId = useId();
+  const sectionTabsId = useId();
   const presentation = useStoryUiPresentation(storyUiStyle, segment?.doc);
   const theme = presentation.theme?.storyUi;
   const boardCss = useMemo(
@@ -262,7 +264,9 @@ export function DirectingPanel({
       data-testid="directing-panel"
       open={open}
       modal={modal}
+      role={modal ? 'dialog' : tabs ? 'tabpanel' : undefined}
       label={'디렉팅 보드'}
+      labelledBy={!modal && tabs ? sidePanelTabId('directing', 'directing') : undefined}
       globalEscape
       onClose={onClose}
     >
@@ -290,16 +294,35 @@ export function DirectingPanel({
               value: 'pinned',
               label: `현황판${board.pins.length ? ` (${board.pins.length})` : ''}`,
               icon: CardsIcon,
+              id: `${sectionTabsId}-tab-pinned`,
+              controls: section === 'pinned' ? `${sectionTabsId}-panel-pinned` : undefined,
             },
             ...(hasWorkControls
-              ? [{ value: 'work' as const, label: '작품', icon: OptionsIcon }]
+              ? [
+                  {
+                    value: 'work' as const,
+                    label: '작품',
+                    icon: OptionsIcon,
+                    id: `${sectionTabsId}-tab-work`,
+                    controls:
+                      section === 'work' && workSession ? `${sectionTabsId}-panel-work` : undefined,
+                  },
+                ]
               : []),
             {
               value: 'narrative',
               label: `서사 상태${activeNarrativeCount ? ` (${activeNarrativeCount})` : ''}`,
               icon: LedgerIcon,
+              id: `${sectionTabsId}-tab-narrative`,
+              controls: section === 'narrative' ? `${sectionTabsId}-panel-narrative` : undefined,
             },
-            { value: 'notes', label: '작가 노트', icon: MemoryIcon },
+            {
+              value: 'notes',
+              label: '작가 노트',
+              icon: MemoryIcon,
+              id: `${sectionTabsId}-tab-notes`,
+              controls: section === 'notes' ? `${sectionTabsId}-panel-notes` : undefined,
+            },
           ]}
           onChange={(next) => {
             userPickedSection.current = true;
@@ -308,7 +331,12 @@ export function DirectingPanel({
         />
 
         {section === 'pinned' && (
-          <div className="directing-section" role="tabpanel" aria-label={'현황판'}>
+          <div
+            className="directing-section"
+            id={`${sectionTabsId}-panel-pinned`}
+            role="tabpanel"
+            aria-labelledby={`${sectionTabsId}-tab-pinned`}
+          >
             <div
               className={matchedStyle ? 'story-board-body story-ui-tokens' : 'story-board-body'}
               data-story-ui-style={matchedStyle}
@@ -392,8 +420,9 @@ export function DirectingPanel({
         {hasWorkControls && workSession && (
           <div
             className="directing-section"
+            id={`${sectionTabsId}-panel-work`}
             role="tabpanel"
-            aria-label={'작품'}
+            aria-labelledby={`${sectionTabsId}-tab-work`}
             hidden={section !== 'work'}
           >
             <WorkControlsTab
@@ -408,7 +437,12 @@ export function DirectingPanel({
         )}
 
         {section === 'narrative' && (
-          <div className="directing-section" role="tabpanel" aria-label={'서사 상태'}>
+          <div
+            className="directing-section"
+            id={`${sectionTabsId}-panel-narrative`}
+            role="tabpanel"
+            aria-labelledby={`${sectionTabsId}-tab-narrative`}
+          >
             <NarrativeStateTab
               chatId={chatId}
               botId={botId}
@@ -429,8 +463,9 @@ export function DirectingPanel({
         {section === 'notes' && (
           <div
             className="directing-section directing-notes-section"
+            id={`${sectionTabsId}-panel-notes`}
             role="tabpanel"
-            aria-label={'작가 노트'}
+            aria-labelledby={`${sectionTabsId}-tab-notes`}
           >
             {noteConflict && (
               <NoticeBanner

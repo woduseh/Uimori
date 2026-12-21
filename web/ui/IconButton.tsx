@@ -1,5 +1,6 @@
 import { useId, type ComponentPropsWithRef } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { useTooltipDismissal } from './useTooltipDismissal.js';
 import './ui-controls.css';
 import './tooltip.css';
 
@@ -19,10 +20,21 @@ export function IconButton({
   type = 'button',
   text,
   onClick,
+  onPointerEnter,
+  onPointerLeave,
+  onBlur,
+  onKeyDown,
+  'aria-describedby': ariaDescribedBy,
   ...props
 }: Props) {
   const tooltipId = useId();
   const tooltip = title ?? '';
+  const supplementaryTooltip = Boolean(tooltip && tooltip.trim() !== label.trim());
+  const describedBy = supplementaryTooltip
+    ? [ariaDescribedBy, tooltipId].filter(Boolean).join(' ')
+    : ariaDescribedBy;
+  const { tooltipRef, dismissed, handlers } = useTooltipDismissal(Boolean(tooltip));
+
   return (
     <button
       {...props}
@@ -30,6 +42,24 @@ export function IconButton({
       type={type}
       className={`icon-button ui-icon-button${text ? ' ui-icon-text-button' : ''} ${className}`}
       aria-label={label}
+      aria-describedby={describedBy}
+      data-tooltip-dismissed={dismissed ? '' : undefined}
+      onPointerEnter={(event) => {
+        handlers.onPointerEnter();
+        onPointerEnter?.(event);
+      }}
+      onPointerLeave={(event) => {
+        handlers.onPointerLeave();
+        onPointerLeave?.(event);
+      }}
+      onBlur={(event) => {
+        handlers.onBlur();
+        onBlur?.(event);
+      }}
+      onKeyDown={(event) => {
+        handlers.onKeyDown(event);
+        if (!event.defaultPrevented) onKeyDown?.(event);
+      }}
       onClick={(event) => {
         if (tooltip && event.target instanceof Element && event.target.closest('.ui-tooltip')) {
           event.preventDefault();
@@ -42,7 +72,7 @@ export function IconButton({
       <Icon size={size} aria-hidden="true" />
       {text && <span className="ui-icon-button-text">{text}</span>}
       {tooltip && (
-        <span id={tooltipId} className="ui-tooltip" popover="hint" role="tooltip">
+        <span ref={tooltipRef} id={tooltipId} className="ui-tooltip" popover="hint" role="tooltip">
           {tooltip}
         </span>
       )}

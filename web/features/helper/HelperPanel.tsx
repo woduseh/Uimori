@@ -38,6 +38,7 @@ import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
+import { sidePanelTabId } from '../../ui/SidePanelTabs.js';
 import {
   AddIcon,
   BranchIcon,
@@ -889,8 +890,9 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       className={`helper-panel${expanded ? ' helper-expanded' : ''}${expanded && navigationHost ? ' helper-has-navigation' : ''}`}
       open={open}
       modal={modal}
-      role={expanded ? 'main' : modal ? 'dialog' : ''}
+      role={expanded ? 'main' : modal ? 'dialog' : tabs ? 'tabpanel' : ''}
       label={expanded ? '도우미' : '도우미 패널'}
+      labelledBy={!expanded && !modal && tabs ? sidePanelTabId('helper', 'helper') : undefined}
       escapeCloses={!expanded}
       onClose={closePanel}
     >

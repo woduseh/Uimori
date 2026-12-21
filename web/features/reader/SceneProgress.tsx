@@ -96,8 +96,22 @@ export function SceneProgress({
     [track, bookmarks, interactive]
   );
   const [hover, setHover] = useState<number | SceneStop | null>(null);
+  const [railHovered, setRailHovered] = useState(false);
+  const [previewDismissed, setPreviewDismissed] = useState(false);
   const [width, setWidth] = useState(0);
   const rail = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (layout !== 'rail' || !railHovered || previewDismissed) return;
+    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPreviewDismissed(true);
+    };
+    window.addEventListener('keydown', onWindowKeyDown, true);
+    return () => window.removeEventListener('keydown', onWindowKeyDown, true);
+  }, [layout, railHovered, previewDismissed]);
   const measureWidth = layout === 'dialog' && !!stops.length;
   useEffect(() => {
     const node = rail.current;
@@ -150,7 +164,37 @@ export function SceneProgress({
     <div
       ref={rail}
       className={`scene-progress scene-progress-${layout}`}
+      data-preview-dismissed={vertical && previewDismissed ? '' : undefined}
       style={vertical ? { height } : undefined}
+      onPointerEnter={vertical ? () => setRailHovered(true) : undefined}
+      onPointerLeave={
+        vertical
+          ? () => {
+              setRailHovered(false);
+              setPreviewDismissed(false);
+              setHover(null);
+            }
+          : undefined
+      }
+      onBlur={
+        vertical
+          ? (event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                setPreviewDismissed(false);
+              }
+            }
+          : undefined
+      }
+      onKeyDown={
+        vertical
+          ? (event) => {
+              if (event.key !== 'Escape' || previewDismissed) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setPreviewDismissed(true);
+            }
+          : undefined
+      }
     >
       <div className="scene-progress-track" aria-hidden="true">
         <span

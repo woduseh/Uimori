@@ -101,12 +101,27 @@
   box-shadow: var(--shadow-float);
   font-size: var(--font-small);
   line-height: var(--leading-normal);
-  pointer-events: none;
+  cursor: default;
   overflow-wrap: anywhere;
 }
+.scene-preview::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -8px;
+  width: 8px;
+}
 .scene-mark:hover .scene-preview,
-.scene-mark:focus-visible .scene-preview {
+.scene-mark:focus-visible .scene-preview,
+.scene-mark .scene-preview:hover {
   display: block;
+}
+.scene-mark[data-preview-dismissed] .scene-preview,
+.scene-mark[data-preview-dismissed]:hover .scene-preview,
+.scene-mark[data-preview-dismissed]:focus-visible .scene-preview,
+.scene-mark[data-preview-dismissed] .scene-preview:hover {
+  display: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   .scene-preview {

@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import { useId, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { ScrollStrip } from './ScrollStrip.js';
+import { useTooltipDismissal } from './useTooltipDismissal.js';
 import './segmented.css';
 import './tooltip.css';
 
@@ -170,31 +171,50 @@ function Segment<T extends string>({
 }) {
   const tooltipId = useId();
   const Icon = item.icon;
+  const tooltip = item.tooltip ?? '';
+  const supplementaryTooltip = Boolean(tooltip && tooltip.trim() !== item.label.trim());
+  const { tooltipRef, dismissed, handlers } = useTooltipDismissal(Boolean(tooltip));
+
   return (
     <button
       {...attributes}
-      {...(item.tooltip ? { interestfor: tooltipId } : {})}
+      {...(tooltip ? { interestfor: tooltipId } : {})}
       type="button"
       role={kind === 'toggle' ? undefined : kind}
       id={item.id}
       aria-checked={kind === 'radio' ? selected : undefined}
       aria-selected={kind === 'tab' ? selected : undefined}
       aria-pressed={kind === 'toggle' ? selected : undefined}
-      aria-controls={item.controls}
+      aria-controls={kind === 'tab' ? item.controls || undefined : undefined}
       aria-label={item.content === undefined ? undefined : item.label}
+      aria-describedby={supplementaryTooltip ? tooltipId : undefined}
+      data-tooltip-dismissed={dismissed ? '' : undefined}
       tabIndex={tabStop ? 0 : -1}
       disabled={disabled}
       style={item.style}
-      onPointerEnter={item.onIntent}
+      onPointerEnter={() => {
+        handlers.onPointerEnter();
+        item.onIntent?.();
+      }}
+      onPointerLeave={handlers.onPointerLeave}
       onFocus={item.onIntent}
-      onClick={onSelect}
+      onBlur={handlers.onBlur}
+      onKeyDown={handlers.onKeyDown}
+      onClick={(event) => {
+        if (tooltip && event.target instanceof Element && event.target.closest('.ui-tooltip')) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onSelect();
+      }}
     >
       {Icon && <Icon size={iconSize} aria-hidden="true" />}
       {item.content === undefined ? <span>{item.label}</span> : item.content}
       {item.count !== undefined && <small>{item.count}</small>}
-      {item.tooltip && (
-        <span id={tooltipId} className="ui-tooltip" popover="hint" role="tooltip">
-          {item.tooltip}
+      {tooltip && (
+        <span ref={tooltipRef} id={tooltipId} className="ui-tooltip" popover="hint" role="tooltip">
+          {tooltip}
         </span>
       )}
     </button>

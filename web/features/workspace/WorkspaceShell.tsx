@@ -441,7 +441,7 @@ export function WorkspaceShell() {
             modal={panelModal}
             chatId={s.selected || undefined}
             open={optionsVisible}
-            tabs={renderSidePanelTabs('창작 옵션 닫기')}
+            tabs={renderSidePanelTabs('options', '창작 옵션 닫기')}
             workspace={s.promptWorkspace}
             isNativeWork={s.detail?.reader.isNativeWork}
             promptRevision={`${s.detail?.profile?.revision ?? 0}:${s.pinnedPromptRevision ?? 0}`}
@@ -470,7 +470,7 @@ export function WorkspaceShell() {
             key={`directing:${s.selected}`}
             open={directingVisible}
             modal={panelModal}
-            tabs={renderSidePanelTabs('디렉팅 보드 닫기')}
+            tabs={renderSidePanelTabs('directing', '디렉팅 보드 닫기')}
             chatId={s.detail.chat.id}
             botId={s.detail.chat.botId}
             headRevision={s.detail.chat.headRevision}
@@ -506,7 +506,7 @@ export function WorkspaceShell() {
         {state.helper.mounted && (
           <HelperPanel
             open={helperOpen}
-            tabs={helperExpanded ? undefined : renderSidePanelTabs('도우미 닫기')}
+            tabs={helperExpanded ? undefined : renderSidePanelTabs('helper', '도우미 닫기')}
           />
         )}
         {workspacePanelOpen && !panelModal && (

@@ -35,7 +35,7 @@ export function NavigationModeTabs<T extends string>({
         tabs={tabs.map((tab) => ({
           ...tab,
           id: `${panelId}-${tab.value}`,
-          controls: panelId,
+          controls: active === tab.value ? panelId : undefined,
         }))}
         onChange={onSelect}
       />
