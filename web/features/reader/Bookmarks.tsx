@@ -4,7 +4,6 @@ import { UiError } from '../../lib/ui-error.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import {
-  createContext,
   useContext,
   useImperativeHandle,
   useLayoutEffect,
@@ -25,9 +24,9 @@ import { personalWorkspaceEndpoints as endpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { useAction } from '../../lib/useAction.js';
+import { ReaderEditingContext } from './ReaderEditingContext.js';
 import './bookmarks.css';
 
-export const ReaderEditingContext = createContext<(id: string, editing: boolean) => void>(() => {});
 function useBookmarkEditing(id: string, editing: boolean) {
   const register = useContext(ReaderEditingContext);
   useLayoutEffect(() => {

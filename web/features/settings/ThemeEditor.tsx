@@ -279,14 +279,16 @@ export function ThemeEditor({
             type="button"
             disabled={disabled}
             onClick={() => {
-              try {
-                const validated = validateTheme(draft.model);
-                themeTemplate(validated.templateHtml);
-                onPreview(validated);
-                onError(null);
-              } catch (cause) {
-                onError(toUiMessage(cause));
-              }
+              void (async () => {
+                try {
+                  const validated = validateTheme(draft.model);
+                  await themeTemplate(validated.templateHtml);
+                  onPreview(validated);
+                  onError(null);
+                } catch (cause) {
+                  onError(toUiMessage(cause));
+                }
+              })();
             }}
           >
             <DisplayIcon size={18} aria-hidden="true" /> {'미리 적용'}{' '}

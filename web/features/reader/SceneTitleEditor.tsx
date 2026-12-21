@@ -4,7 +4,7 @@ import type { ReaderNavigationItem } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
-import { ReaderEditingContext } from './Bookmarks.js';
+import { ReaderEditingContext } from './ReaderEditingContext.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { CheckIcon, HelperIcon } from '../../ui/ui-icons.js';
 import { useAction } from '../../lib/useAction.js';

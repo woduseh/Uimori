@@ -22,7 +22,7 @@ import type {
 import { CancelledRun } from '../story/CancelledRun.js';
 import { contentPortraitUrl } from '../library/content-portrait.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
-import { PackageStartPicker, type PackageStartSelection } from '../library/PackageStartPicker.js';
+import type { PackageStartSelection } from '../library/PackageStartPicker.js';
 import { ReaderGallery, ReaderPortraitButton } from '../reader/ReaderGallery.js';
 import { PinnedBoardDock } from '../reader/PinnedBoardDock.js';
 import { SceneStage } from '../reader/visuals/SceneStage.js';
@@ -64,7 +64,7 @@ import {
   type SourceReaderVolatileEnv,
   SourceReaderVolatileContext,
 } from '../reader/SourceReaderEnvContext.js';
-import { OnboardingWelcome } from './deferred-panels.js';
+import { OnboardingWelcome, PackageStartPicker } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
@@ -505,6 +505,8 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   }, [s.detail?.reader.responseActivity, s.sources]);
 
   const [emptyStartPickerOpen, setEmptyStartPickerOpen] = useState(false);
+  const [emptyStartPickerMounted, setEmptyStartPickerMounted] = useState(false);
+  if (emptyStartPickerOpen && !emptyStartPickerMounted) setEmptyStartPickerMounted(true);
   const emptyStartSelection = useMemo<PackageStartSelection | undefined>(() => {
     const detail = s.detail;
     if (
@@ -937,19 +939,23 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                           <button
                             type="button"
                             className="secondary first-scene-start-button"
+                            onPointerEnter={() => PackageStartPicker.preload()}
+                            onFocus={() => PackageStartPicker.preload()}
                             onClick={() => setEmptyStartPickerOpen(true)}
                           >
                             <ListRestart size={16} aria-hidden="true" />
                             {'첫 메시지 고르기'}
                           </button>
-                          <PackageStartPicker
-                            open={emptyStartPickerOpen}
-                            onClose={() => setEmptyStartPickerOpen(false)}
-                            chatId={s.detail.chat.id}
-                            selection={emptyStartSelection}
-                            refresh={refreshCurrentChat}
-                            onError={s.setError}
-                          />
+                          {emptyStartPickerMounted && (
+                            <PackageStartPicker
+                              open={emptyStartPickerOpen}
+                              onClose={() => setEmptyStartPickerOpen(false)}
+                              chatId={s.detail.chat.id}
+                              selection={emptyStartSelection}
+                              refresh={refreshCurrentChat}
+                              onError={s.setError}
+                            />
+                          )}
                         </>
                       )}
                     </div>

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { type ComponentProps, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Job, ReaderActivity, ReaderRun, Source } from '../../../core/types.js';
-import { SceneInspector } from '../reader/SceneInspector.js';
+import { deferredPanel } from '../../ui/deferredPanel.js';
+import type { SceneInspector as SceneInspectorComponent } from '../reader/SceneInspector.js';
 import { labels } from '../../lib/api.js';
 import { ELAPSED_LABEL_REFRESH_MS, elapsedLabel } from '../workspace/activity-notices.js';
 import type { Illustration } from '../../../core/illustration.js';
@@ -9,6 +10,13 @@ import { TurnStatus } from './TurnStatus.js';
 import { asyncExecutionLabel } from '../providers/pricing-display.js';
 import { readOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
+
+const SceneInspector = deferredPanel<ComponentProps<typeof SceneInspectorComponent>>(
+  '장면 상세',
+  async () => ({
+    default: (await import('../reader/SceneInspector.js')).SceneInspector,
+  })
+);
 
 const active = (status: string) => ['queued', 'running'].includes(status);
 const attention = (status: string) =>

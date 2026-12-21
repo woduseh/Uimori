@@ -355,7 +355,7 @@ export function ThemeSettings({
     let saved = false;
     await action(async () => {
       const model = validateTheme(draft.model);
-      themeTemplate(model.templateHtml);
+      await themeTemplate(model.templateHtml);
       const accepted = await callEndpoint(resourceEditorEndpoints.saveResource, {
         kind: 'theme',
         id: draft.id,
@@ -457,7 +457,7 @@ export function ThemeSettings({
         )
       );
       const model = await adoptThemeFile(parsed.theme, parsed.files);
-      themeTemplate(model.templateHtml);
+      await themeTemplate(model.templateHtml);
       setDraft({
         id: null,
         model,

@@ -124,6 +124,18 @@ const DEFERRED_STARTUP_MODULES = new Set([
   'web/features/reader/SourceVersions.tsx',
   'web/features/reader/SceneDialogs.tsx',
   'web/features/reader/RisuInteractionDialog.tsx',
+  'web/features/workspace/StoryWorkspaceHeader.tsx',
+  'web/features/workspace/StoryReaderStage.tsx',
+  'web/features/workspace/StoryComposerDock.tsx',
+  'web/features/reader/SceneInspector.tsx',
+  'web/features/library/ContentPicker.tsx',
+  'web/features/story/InputTranslation.tsx',
+  'web/features/library/PackageStartPicker.tsx',
+  'web/features/reader/Bookmarks.tsx',
+  'web/features/reader/SceneTitleEditor.tsx',
+  'web/features/reader/RisuMessageSurface.tsx',
+  'web/features/reader/risu-message.ts',
+  'dompurify',
 ]);
 
 function eagerModuleChains(
@@ -138,6 +150,13 @@ function eagerModuleChains(
     for (const { specifier } of sourceImports(sources.read(next), next).filter(
       (item) => item.runtime && item.eager
     )) {
+      if (forbidden.has(specifier)) {
+        const chain = [specifier, next];
+        for (let step = parent.get(next); step !== undefined; step = parent.get(step))
+          chain.push(step);
+        reached.push(chain.reverse().join(' -> '));
+        continue;
+      }
       const resolved = importedSource(sources, next, specifier);
       if (!resolved) continue;
       if (forbidden.has(resolved)) {

@@ -25,7 +25,7 @@ import {
 } from '../library/PackagePresentation.js';
 import { Prose } from './Prose.js';
 import type { ReaderRevisionTarget } from './ReaderSelectionTools.js';
-import { RisuMessageSurface } from './RisuMessageSurface.js';
+import { RisuMessageSurface } from './LazyRisuMessageSurface.js';
 import type { IllustrationSlotResolution } from './risu-message-surface.js';
 import { hasStoryUi, parseStoryUiSync } from './story-ui-parser.js';
 import { StreamingResponse } from './StreamingResponse.js';

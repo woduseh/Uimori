@@ -1,27 +1,38 @@
 import { UiError } from '../../lib/ui-error.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
-import DOMPurify from 'dompurify';
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_THEME_TEMPLATE, THEME_SLOTS, type Theme } from '../../../core/themes.js';
 import { ThemeContext } from './ThemeContext.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 
-export function parseThemeTemplate(html: string): {
-  fragment: DocumentFragment;
-  strippedCount: number;
-} {
+type DOMPurifyModule = typeof import('dompurify')['default'];
+let cachedDOMPurify: DOMPurifyModule | null = null;
+let pendingDOMPurify: Promise<DOMPurifyModule> | null = null;
+
+function loadDOMPurify(): Promise<DOMPurifyModule> {
+  if (cachedDOMPurify) return Promise.resolve(cachedDOMPurify);
+  if (!pendingDOMPurify) {
+    pendingDOMPurify = import('dompurify')
+      .then((module) => {
+        cachedDOMPurify = module.default;
+        return cachedDOMPurify;
+      })
+      .catch((error) => {
+        pendingDOMPurify = null;
+        throw error;
+      });
+  }
+  return pendingDOMPurify;
+}
+
+function defaultThemeTemplateFragment(): DocumentFragment {
   const template = document.createElement('template');
-  template.innerHTML = html || DEFAULT_THEME_TEMPLATE;
-  const fragment = DOMPurify.sanitize(template.content, {
-    RETURN_DOM_FRAGMENT: true,
-    SANITIZE_DOM: false,
-    ADD_TAGS: ['slot', 'style'],
-    ADD_ATTR: ['name'],
-    ALLOW_DATA_ATTR: true,
-    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'link', 'base', 'meta', 'form'],
-  });
-  const strippedCount = DOMPurify.removed.length;
+  template.innerHTML = DEFAULT_THEME_TEMPLATE;
+  return template.content;
+}
+
+function validateThemeFragment(fragment: DocumentFragment): DocumentFragment {
   const slots = [...fragment.querySelectorAll('slot')];
   for (const name of THEME_SLOTS) {
     if (slots.filter((slot) => slot.name === name).length !== 1)
@@ -48,11 +59,43 @@ export function parseThemeTemplate(html: string): {
   if (slots.filter((slot) => !slot.name).length > 1)
     throw new UiError('기본 슬롯은 하나만 사용할 수 있어요.');
   if (!slots.some((slot) => !slot.name)) fragment.append(document.createElement('slot'));
-  return { fragment, strippedCount };
+  return fragment;
 }
 
-export function themeTemplate(html: string): DocumentFragment {
-  return parseThemeTemplate(html).fragment;
+function parseCustomThemeTemplateSync(
+  html: string,
+  DOMPurify: DOMPurifyModule
+): {
+  fragment: DocumentFragment;
+  strippedCount: number;
+} {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const fragment = DOMPurify.sanitize(template.content, {
+    RETURN_DOM_FRAGMENT: true,
+    SANITIZE_DOM: false,
+    ADD_TAGS: ['slot', 'style'],
+    ADD_ATTR: ['name'],
+    ALLOW_DATA_ATTR: true,
+    FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'link', 'base', 'meta', 'form'],
+  });
+  const strippedCount = DOMPurify.removed.length;
+  return { fragment: validateThemeFragment(fragment), strippedCount };
+}
+
+export async function parseThemeTemplate(html: string): Promise<{
+  fragment: DocumentFragment;
+  strippedCount: number;
+}> {
+  if (!html || html === DEFAULT_THEME_TEMPLATE) {
+    return { fragment: validateThemeFragment(defaultThemeTemplateFragment()), strippedCount: 0 };
+  }
+  const DOMPurify = await loadDOMPurify();
+  return parseCustomThemeTemplateSync(html, DOMPurify);
+}
+
+export async function themeTemplate(html: string): Promise<DocumentFragment> {
+  return (await parseThemeTemplate(html)).fragment;
 }
 export function ThemeFrame({
   children,
@@ -76,13 +119,38 @@ export function ThemeFrame({
   const html = theme?.templateHtml ?? '';
   const css = theme?.templateCss ?? '';
   useLayoutEffect(() => {
-    if (!host.current) return;
-    const root = host.current.shadowRoot ?? host.current.attachShadow({ mode: 'open' });
-    const style = document.createElement('style');
-    style.textContent =
-      ':host{display:block;min-width:0}slot{display:contents}::slotted(*){min-width:0}\n' + css;
-    try {
-      const { fragment, strippedCount } = parseThemeTemplate(html);
+    const hostEl = host.current;
+    if (!hostEl) return;
+    const root = hostEl.shadowRoot ?? hostEl.attachShadow({ mode: 'open' });
+    let cancelled = false;
+    let cleanupBodyScroll: (() => void) | undefined;
+
+    const applyBodyScroll = () => {
+      cleanupBodyScroll?.();
+      cleanupBodyScroll = undefined;
+      const body = hostEl.querySelector<HTMLElement>('[slot="body"]');
+      if (body && root.querySelector('slot[name="body"][data-uimori-body-scroll]')) {
+        const previous = ['tabindex', 'role', 'aria-label'].map(
+          (name) => [name, body.getAttribute(name)] as const
+        );
+        body.setAttribute('data-uimori-body-scroll', '');
+        body.setAttribute('tabindex', '0');
+        body.setAttribute('role', 'region');
+        body.setAttribute('aria-label', '장면 본문');
+        cleanupBodyScroll = () => {
+          body.removeAttribute('data-uimori-body-scroll');
+          for (const [name, value] of previous) {
+            if (value === null) body.removeAttribute(name);
+            else body.setAttribute(name, value);
+          }
+        };
+      }
+    };
+
+    const applyParsed = (fragment: DocumentFragment, strippedCount: number) => {
+      const style = document.createElement('style');
+      style.textContent =
+        ':host{display:block;min-width:0}slot{display:contents}::slotted(*){min-width:0}\n' + css;
       setHasPortrait(!!fragment.querySelector('slot[name="portrait"]'));
       setHasRequestPersona(!!fragment.querySelector('slot[name="request-persona"]'));
       root.replaceChildren(style, fragment);
@@ -92,31 +160,57 @@ export function ThemeFrame({
           ? `테마 HTML에서 보안상 지원하지 않는 요소와 속성 ${strippedCount}개를 정리한 뒤 적용했어요.`
           : null
       );
-    } catch (cause) {
+      applyBodyScroll();
+    };
+
+    const applyFallbackError = (cause: unknown) => {
+      const style = document.createElement('style');
       style.textContent = ':host{display:block;min-width:0}slot{display:contents}';
       setHasPortrait(false);
       setHasRequestPersona(false);
-      root.replaceChildren(style, themeTemplate(''));
+      root.replaceChildren(style, defaultThemeTemplateFragment());
       setWarning(null);
       setError(toUiMessage(cause));
-    }
-    const body = host.current.querySelector<HTMLElement>('[slot="body"]');
-    if (body && root.querySelector('slot[name="body"][data-uimori-body-scroll]')) {
-      const previous = ['tabindex', 'role', 'aria-label'].map(
-        (name) => [name, body.getAttribute(name)] as const
-      );
-      body.setAttribute('data-uimori-body-scroll', '');
-      body.setAttribute('tabindex', '0');
-      body.setAttribute('role', 'region');
-      body.setAttribute('aria-label', '장면 본문');
-      return () => {
-        body.removeAttribute('data-uimori-body-scroll');
-        for (const [name, value] of previous) {
-          if (value === null) body.removeAttribute(name);
-          else body.setAttribute(name, value);
+      applyBodyScroll();
+    };
+
+    if (!html || html === DEFAULT_THEME_TEMPLATE) {
+      applyParsed(defaultThemeTemplateFragment(), 0);
+    } else if (cachedDOMPurify) {
+      try {
+        const { fragment, strippedCount } = parseCustomThemeTemplateSync(html, cachedDOMPurify);
+        applyParsed(fragment, strippedCount);
+      } catch (cause) {
+        applyFallbackError(cause);
+      }
+    } else {
+      if (!root.childNodes.length) {
+        const style = document.createElement('style');
+        style.textContent =
+          ':host{display:block;min-width:0}slot{display:contents}::slotted(*){min-width:0}\n' + css;
+        root.replaceChildren(style, defaultThemeTemplateFragment());
+      }
+      void loadDOMPurify().then(
+        (DOMPurify) => {
+          if (cancelled || !host.current) return;
+          try {
+            const { fragment, strippedCount } = parseCustomThemeTemplateSync(html, DOMPurify);
+            applyParsed(fragment, strippedCount);
+          } catch (cause) {
+            applyFallbackError(cause);
+          }
+        },
+        (cause) => {
+          if (cancelled || !host.current) return;
+          applyFallbackError(cause);
         }
-      };
+      );
     }
+
+    return () => {
+      cancelled = true;
+      cleanupBodyScroll?.();
+    };
   }, [html, css]);
   useLayoutEffect(() => {
     host.current?.querySelector('[data-uimori-body-scroll]')?.setAttribute('aria-label', bodyLabel);

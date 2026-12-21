@@ -7,7 +7,7 @@ import type { BotDefaults, BotPersonaDefault } from '../../../core/bot-defaults.
 import type { Content, Library } from '../../../core/product.js';
 import { chatEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
-import { ContentPicker } from '../library/ContentPicker.js';
+import { ContentPicker } from './deferred-panels.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { refValue } from '../library/content-ref.js';
 import { queryKeys } from '../../lib/query-client.js';

@@ -6,7 +6,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import { RisuMessageSurface } from '../reader/RisuMessageSurface.js';
+import { RisuMessageSurface } from '../reader/LazyRisuMessageSurface.js';
 import { previewIssueMessage } from './risu-preview-issues.js';
 import { usePreviewStoryUi } from './usePreviewStoryUi.js';
 import { useWindowViewport } from '../../ui/window-viewport.js';

@@ -10,7 +10,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { previewIssueMessage } from './risu-preview-issues.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import { RisuMessageSurface } from '../reader/RisuMessageSurface.js';
+import { RisuMessageSurface } from '../reader/LazyRisuMessageSurface.js';
 import { usePreviewStoryUi } from './usePreviewStoryUi.js';
 import { RunningIcon } from '../../ui/ui-icons.js';
 import { useWindowViewport } from '../../ui/window-viewport.js';

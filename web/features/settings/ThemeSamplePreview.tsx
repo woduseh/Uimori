@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
 import { THEME_COLOR_KEYS, type Theme } from '../../../core/themes.js';
-import { RisuMessageSurface } from '../reader/RisuMessageSurface.js';
+import { RisuMessageSurface } from '../reader/LazyRisuMessageSurface.js';
 import { readingSample, readingSampleCredit } from '../reader/reading-sample.js';
 import { ThemeFrame } from './ThemeFrame.js';
 import { applyThemeAssets } from './theme-assets.js';

@@ -28,7 +28,7 @@ import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
 import type { Source } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { ReaderEditingContext } from '../reader/Bookmarks.js';
+import { ReaderEditingContext } from '../reader/ReaderEditingContext.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { isModelSelectable } from '../providers/model-selection.js';
 import { watchPresentationWriteFailure } from '../../lib/presentation-settings.js';

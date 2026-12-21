@@ -19,10 +19,13 @@ import {
 } from '../story/composer-draft.js';
 import { ComposerMore, LoreResetChip } from '../story/ComposerMore.js';
 import { refValue } from '../library/content-ref.js';
-import { ContentPicker } from '../library/ContentPicker.js';
+import { deferredPanel } from '../../ui/deferredPanel.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { InputTranslationControls, InputTranslationFeedback } from '../story/InputTranslation.js';
+import type {
+  InputTranslationControls as InputTranslationControlsComponent,
+  InputTranslationFeedback as InputTranslationFeedbackComponent,
+} from '../story/InputTranslation.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../story/NextRequestStatus.js';
 import { DraftRequestImages } from '../story/RequestImages.js';
@@ -46,6 +49,7 @@ import {
   ChatContextDialog,
   ChatModelPicker,
   ChatPromptOptions,
+  ContentPicker,
   IllustrationPresetPicker,
   RequestPreviewDialog,
 } from './deferred-panels.js';
@@ -53,6 +57,18 @@ import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
+
+const InputTranslationControls = deferredPanel<
+  ComponentProps<typeof InputTranslationControlsComponent>
+>('입력 번역', async () => ({
+  default: (await import('../story/InputTranslation.js')).InputTranslationControls,
+}));
+
+const InputTranslationFeedback = deferredPanel<
+  ComponentProps<typeof InputTranslationFeedbackComponent>
+>('입력 번역', async () => ({
+  default: (await import('../story/InputTranslation.js')).InputTranslationFeedback,
+}));
 
 function DraftComposerInput({
   draft,
@@ -718,12 +734,16 @@ export function StoryComposerDock() {
           </button>
         )}
       </ChatComposer>
-      {!sourceEditing && (
-        <InputTranslationFeedback
-          translation={s.inputTranslation}
-          disabled={inputTranslationDisabled}
-        />
-      )}
+      {!sourceEditing &&
+        (s.inputTranslation.busy ||
+          s.inputTranslation.original !== null ||
+          !!s.inputTranslation.candidate ||
+          !!s.inputTranslation.error) && (
+          <InputTranslationFeedback
+            translation={s.inputTranslation}
+            disabled={inputTranslationDisabled}
+          />
+        )}
       {sourceEditing && s.active && (
         <button
           type="button"

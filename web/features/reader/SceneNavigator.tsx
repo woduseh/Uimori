@@ -1,10 +1,11 @@
 import { formatNumber } from '../../lib/format.js';
 import { themeBodyScroll, THEME_BODY_SCROLL_SELECTOR } from '../settings/theme-body-scroll.js';
-import { BookmarkList } from './Bookmarks.js';
+import type { BookmarkList as BookmarkListComponent } from './Bookmarks.js';
 import { SceneProgress } from './SceneProgress.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
 import { ManuscriptSearchPanel } from '../workspace/deferred-panels.js';
 import {
+  type ComponentProps,
   Fragment,
   memo,
   useEffect,
@@ -17,11 +18,31 @@ import {
 } from 'react';
 import { DownIcon, ListIcon, EditIcon } from '../../ui/ui-icons.js';
 import type { ReaderDetail, ReaderNavigationItem } from '../../../core/types.js';
+import { deferredPanel } from '../../ui/deferredPanel.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { SceneTitleEditor } from './SceneTitleEditor.js';
+import type { SceneTitleEditor as SceneTitleEditorComponent } from './SceneTitleEditor.js';
 import './scene-navigator.css';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
+
+const BookmarkList = deferredPanel<ComponentProps<typeof BookmarkListComponent>>(
+  '책갈피',
+  async () => ({
+    default: (await import('./Bookmarks.js')).BookmarkList,
+  })
+);
+
+const SceneTitleEditor = deferredPanel<ComponentProps<typeof SceneTitleEditorComponent>>(
+  '장면 이름',
+  async () => ({
+    default: (await import('./SceneTitleEditor.js')).SceneTitleEditor,
+  }),
+  (content, props) => (
+    <Dialog open title={'장면 이름'} onClose={props.onClose}>
+      {content}
+    </Dialog>
+  )
+);
 
 export const SceneNavigator = memo(function SceneNavigator({
   detail,

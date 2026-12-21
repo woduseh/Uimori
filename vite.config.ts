@@ -77,7 +77,7 @@ export default defineConfig({
             },
             {
               name: 'vendor-markdown',
-              test: /[\\/]node_modules[\\/](?:markdown-it|dompurify|entities|linkify-it|mdurl|uc\.micro)[\\/]/u,
+              test: /[\\/]node_modules[\\/](?:markdown-it|entities|linkify-it|mdurl|uc\.micro)[\\/]/u,
               priority: 20,
             },
             {

@@ -18,7 +18,8 @@ import { BookmarkButton } from './Bookmarks.js';
 import { formatNumber } from '../../lib/format.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { illustrationActive } from '../illustration/illustration-labels.js';
-import { PackageStartPicker, type PackageStartSelection } from '../library/PackageStartPicker.js';
+import type { PackageStartSelection } from '../library/PackageStartPicker.js';
+import { PackageStartPicker } from '../workspace/deferred-panels.js';
 import { selectedReaderText } from './reader-dom.js';
 import {
   CopyIcon,
@@ -396,7 +397,7 @@ export function SceneActionBar({
           </div>
         )}
       </ActionMenu>
-      {startSelection && (
+      {startSelection && startPickerOpen && (
         <PackageStartPicker
           open={startPickerOpen}
           onClose={() => setStartPickerOpen(false)}

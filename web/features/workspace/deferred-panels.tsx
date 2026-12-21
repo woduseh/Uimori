@@ -17,6 +17,8 @@ import type { IllustrationGallery as IllustrationGalleryComponent } from '../ill
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
 import type { ReadingSettingsContent as ReadingSettingsContentComponent } from './ReadingSettingsContent.js';
 import type { SceneDeleteDialog as SceneDeleteDialogPanel } from '../reader/SceneDeleteAction.js';
+import type { ContentPicker as ContentPickerComponent } from '../library/ContentPicker.js';
+import type { PackageStartPicker as PackageStartPickerPanel } from '../library/PackageStartPicker.js';
 
 export function destinationFallback(title: string, navigation: ReactNode, content: ReactNode) {
   return (
@@ -245,3 +247,52 @@ export const ReadingSettingsContent = deferredPanel<
 >('읽기 설정', async () => ({
   default: (await import('./ReadingSettingsContent.js')).ReadingSettingsContent,
 }));
+
+export const StoryWorkspaceHeader = deferredPanel<Record<string, never>>(
+  '이야기 헤더',
+  async () => ({
+    default: (await import('./StoryWorkspaceHeader.js')).StoryWorkspaceHeader,
+  }),
+  (content) => <header className="workspace-header">{content}</header>
+);
+
+export const StoryReaderStage = deferredPanel<Record<string, never>>(
+  '이야기 본문',
+  async () => ({
+    default: (await import('./StoryReaderStage.js')).StoryReaderStage,
+  }),
+  (content) => <div className="reader-stage">{content}</div>
+);
+
+export const StoryComposerDock = deferredPanel<Record<string, never>>(
+  '입력창',
+  async () => ({
+    default: (await import('./StoryComposerDock.js')).StoryComposerDock,
+  }),
+  (content) => <div className="composer-dock">{content}</div>
+);
+
+export const ContentPicker = deferredPanel<ComponentProps<typeof ContentPickerComponent>>(
+  '페르소나 선택',
+  async () => ({
+    default: (await import('../library/ContentPicker.js')).ContentPicker,
+  })
+);
+
+export const PackageStartPicker = deferredPanel<ComponentProps<typeof PackageStartPickerPanel>>(
+  '첫 메시지 바꾸기',
+  async () => ({
+    default: (await import('../library/PackageStartPicker.js')).PackageStartPicker,
+  }),
+  (content, props) =>
+    props.open ? (
+      <Dialog
+        open
+        title={'첫 메시지 바꾸기'}
+        onClose={props.onClose}
+        className="package-start-picker-dialog"
+      >
+        {content}
+      </Dialog>
+    ) : null
+);

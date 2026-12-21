@@ -1,7 +1,14 @@
 import { narrativeEndpoints } from '#contracts';
 import type { DirectingSection } from '../story/DirectingPanel.js';
 import { useQuery } from '@tanstack/react-query';
-import { type ComponentProps, type CSSProperties, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type CSSProperties,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import {
@@ -32,15 +39,15 @@ import {
   PromptLibrary,
   RequestPreviewDialog,
   SceneDeleteDialog,
+  StoryComposerDock,
+  StoryReaderStage,
+  StoryWorkspaceHeader,
   destinationFallback,
 } from './deferred-panels.js';
 import { usePresentation, useShellLayout } from './PresentationContext.js';
 import { useFocusReading } from './SceneNavContext.js';
 import { AppUpdateBanner } from './AppUpdateBanner.js';
-import { StoryComposerDock } from './StoryComposerDock.js';
-import { StoryReaderStage } from './StoryReaderStage.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
-import { StoryWorkspaceHeader } from './StoryWorkspaceHeader.js';
 import { WorkspaceDialogs } from './WorkspaceDialogs.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 import { MobileNavigationButton, WorkspaceNavigation } from './WorkspaceNavigation.js';
@@ -129,6 +136,12 @@ export function WorkspaceShell() {
   if (optionsVisible && !optionsMounted) setOptionsMounted(true);
   const [directingMounted, setDirectingMounted] = useState(false);
   if (directingVisible && !directingMounted) setDirectingMounted(true);
+  useEffect(() => {
+    if (s.destination !== 'story') return;
+    StoryWorkspaceHeader.preload();
+    StoryReaderStage.preload();
+    StoryComposerDock.preload();
+  }, [s.destination]);
   const workspaceRef = useRef<HTMLElement>(null);
   useWorkspaceChromeInsets(
     workspaceRef,
