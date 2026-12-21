@@ -64,7 +64,6 @@ export function IllustrationPresetHeader({
           <button
             type="button"
             className="primary illustration-preset-new"
-            aria-label={'새 삽화 프리셋'}
             title={'새 삽화 프리셋'}
             disabled={busy || dirty}
             onClick={onNewPreset}
@@ -75,13 +74,13 @@ export function IllustrationPresetHeader({
           <button
             type="button"
             className="secondary illustration-import-btn"
-            aria-label={'이미지에서 화풍 추출'}
             title={'이미지에서 화풍 추출'}
             disabled={busy || dirty}
             onClick={onClickMetaImport}
           >
             <ImageAddIcon size={16} aria-hidden="true" />
             <span className="illustration-action-label">{'이미지 메타'}</span>
+            <span className="sr-only">{', 이미지에서 화풍 추출'}</span>
           </button>
           <button
             type="button"

@@ -287,11 +287,11 @@ export function CodexAgentSettings({
           <button
             type="button"
             className="link-button acp-reconnect-btn"
-            aria-label={'Codex 상태 다시 확인'}
             disabled={busy || checking}
             onClick={recheck}
           >
             <RefreshIcon size={14} aria-hidden="true" />
+            <span className="sr-only">{'Codex 상태 '}</span>
             {checking ? '확인 중…' : '다시 확인'}
           </button>
         </div>

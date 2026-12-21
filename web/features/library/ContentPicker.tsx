@@ -148,7 +148,7 @@ export function ContentPicker({
       <button
         type="button"
         className="secondary content-picker-trigger"
-        aria-label={label}
+        aria-labelledby={`${id}-label ${id}-current`}
         aria-describedby={describedBy}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -162,7 +162,7 @@ export function ContentPicker({
         }}
       >
         {current && <ContentAvatar content={current} />}
-        <span className="content-picker-current" title={current?.title}>
+        <span id={`${id}-current`} className="content-picker-current" title={current?.title}>
           {current?.title ??
             (value ? '선택한 자료 확인 필요' : allowNone ? noneLabel : '자료 선택')}
         </span>

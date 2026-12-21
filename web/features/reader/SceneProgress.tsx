@@ -128,7 +128,9 @@ export function SceneProgress({
     <button
       type="button"
       key={mark.id}
-      aria-label={mark.bookmark ? mark.label : `삽화 ${percent(mark.fraction)}`}
+      aria-label={
+        grouped ? undefined : mark.bookmark ? mark.label : `삽화 ${percent(mark.fraction)}`
+      }
       onPointerEnter={() => setHover(mark)}
       onPointerLeave={() => setHover(null)}
       onFocus={() => setHover(mark)}
@@ -144,6 +146,9 @@ export function SceneProgress({
         <Image size={12} aria-hidden="true" />
       )}
       {grouped && <span>{mark.label}</span>}
+      {grouped && !mark.bookmark && (
+        <span className="sr-only">{` (삽화 ${percent(mark.fraction)})`}</span>
+      )}
     </button>
   );
   return (

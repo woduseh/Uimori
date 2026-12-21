@@ -414,11 +414,11 @@ export function TraceCallTable({
                       className="secondary"
                       aria-expanded={expanded}
                       aria-controls={detailId}
-                      aria-label={`${kindLabel} ${call.modelId} 호출 상세`}
                       onClick={() => setOpen(expanded ? null : call.id)}
                     >
                       <DropdownIcon size={14} aria-hidden="true" />
-                      <span aria-hidden="true">{expanded ? '접기' : '자세히'}</span>
+                      <span>{expanded ? '접기' : '자세히'}</span>
+                      <span className="sr-only">{` ${kindLabel} ${call.modelId} 호출 상세`}</span>
                     </button>
                   </td>
                 </tr>

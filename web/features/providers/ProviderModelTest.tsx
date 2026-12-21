@@ -351,7 +351,6 @@ export function ProviderModelTestActions({
         className="secondary"
         disabled={!available || busy || record?.pending}
         title={unavailable}
-        aria-label={`${model.title} 응답 테스트`}
         onClick={() => {
           void onStart(model);
         }}
@@ -362,6 +361,7 @@ export function ProviderModelTestActions({
           : record?.error && !record.rejected
             ? '테스트 상태 다시 확인'
             : '응답 테스트'}
+        <span className="sr-only">{` (${model.title})`}</span>
       </button>
       {vertexLocation !== undefined && (
         <button

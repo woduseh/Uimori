@@ -103,14 +103,9 @@ export function ProviderModelsSection({
           </div>
           <section className="provider-model-test" aria-label={'JEV 응답 테스트 설정'}>
             <div className="provider-actions">
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                aria-label={'JEV 응답 테스트 설정 열기'}
-                onClick={onOpenJev}
-              >
+              <button type="button" className="secondary" disabled={busy} onClick={onOpenJev}>
                 {'테스트 보기'}
+                <span className="sr-only">{', JEV 응답 테스트 설정'}</span>
               </button>
             </div>
           </section>

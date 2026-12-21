@@ -82,10 +82,10 @@ export function ColorTokenInput({
             type="button"
             className="ghost studio-color-remove"
             disabled={disabled}
-            aria-label={removeLabel ?? `${label} 삭제`}
             onClick={onRemove}
           >
             {'해제'}
+            <span className="sr-only">{` (${removeLabel ?? label})`}</span>
           </button>
         )}
       </div>

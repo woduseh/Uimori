@@ -148,7 +148,7 @@ export async function startProviderConnection(page: Page) {
   if (await start.isVisible()) await start.click();
   else {
     await editor.getByRole('button', { name: '프로바이더 관리', exact: true }).click();
-    await editor.getByRole('button', { name: '새 프로바이더 입력', exact: true }).click();
+    await editor.getByRole('button', { name: '프로바이더 추가', exact: true }).click();
   }
   await expect(editor.getByRole('region', { name: '프로바이더 선택', exact: true })).toBeVisible();
 }

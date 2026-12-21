@@ -42,7 +42,6 @@ export function ActivityBar({
       <button
         type="button"
         className="activity-toggle"
-        aria-label={toggleLabel}
         aria-expanded={expanded}
         title={toggleTitle}
         onClick={onToggle}
@@ -53,6 +52,7 @@ export function ActivityBar({
           className={tone === 'running' ? 'activity-spinner' : ''}
         />
         <span className="activity-label">{label}</span>
+        {toggleLabel && <span className="sr-only">{` ${toggleLabel}`}</span>}
         {elapsed && (
           <span className="activity-elapsed" aria-hidden="true">
             {elapsed}

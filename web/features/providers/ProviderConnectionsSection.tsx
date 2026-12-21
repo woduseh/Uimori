@@ -138,11 +138,11 @@ export function ProviderConnectionsSection({
                       type="button"
                       className="secondary"
                       disabled={busy}
-                      aria-label={`${item.title} 프로바이더에 모델 추가`}
                       onClick={() => onStartModelFor(item)}
                     >
                       <ModelIcon size={18} aria-hidden="true" />
                       {'이 프로바이더에 모델 추가'}
+                      <span className="sr-only">{` (${item.title})`}</span>
                     </button>
                     <button
                       type="button"

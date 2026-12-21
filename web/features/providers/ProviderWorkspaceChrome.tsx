@@ -164,7 +164,6 @@ export function ProviderWorkspaceHeader({
                 <button
                   type="button"
                   className="primary"
-                  aria-label={screen === 'connections' ? '새 프로바이더 입력' : '새 모델 입력'}
                   disabled={busy}
                   onClick={() => (screen === 'connections' ? onNewConnection() : onNewModel())}
                 >

@@ -851,7 +851,7 @@ export const BotNavigation = memo(function BotNavigation(
           <button
             type="button"
             className="nav-button nav-progress"
-            aria-label={`작업 현황: 전체 채팅에서 진행 중 ${formatNumber(Number(runningTotal))}개`}
+            aria-label={`작업 현황: 전체 채팅에서 진행 중 ${formatNumber(Number(runningTotal))}건`}
             onClick={openRunning}
           >
             <RunningIcon size={18} />

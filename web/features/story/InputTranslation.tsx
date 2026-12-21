@@ -134,13 +134,15 @@ export function InputTranslationControls({
         <summary
           ref={languageTrigger}
           aria-disabled={disabled || undefined}
-          aria-label={`입력 번역 언어: ${_ko_prompts_language[current.code] ?? current.code}`}
           title={`입력 번역 언어: ${_ko_prompts_language[current.code] ?? current.code}`}
           onClick={(event) => {
             if (disabled) event.preventDefault();
           }}
         >
           {current.code.toUpperCase()}
+          <span className="sr-only">
+            {`, 입력 번역 언어: ${_ko_prompts_language[current.code] ?? current.code}`}
+          </span>
         </summary>
         <div
           ref={languagePanel}

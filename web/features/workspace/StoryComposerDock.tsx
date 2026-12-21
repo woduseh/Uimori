@@ -586,7 +586,6 @@ export function StoryComposerDock() {
                     type="button"
                     className="secondary creative-options-button"
                     data-closes-composer-menu
-                    aria-label={'창작 옵션'}
                     aria-expanded={optionsOpen}
                     aria-controls="chat-prompt-options"
                     disabled={!s.detail}

@@ -681,7 +681,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
           className="ui-badge scene-badge scene-badge-action"
           data-tone="accent"
           data-testid="unsaved-original-draft-badge"
-          aria-label={'저장하지 않은 원문 초안 이어서 편집'}
+          aria-label={'원문 초안 있음. 이어서 편집'}
           onClick={(event) => openEditor('original', event.currentTarget)}
         >
           <EditIcon size={14} aria-hidden="true" />
@@ -694,7 +694,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
           className="ui-badge scene-badge scene-badge-action"
           data-tone="accent"
           data-testid="unsaved-translation-draft-badge"
-          aria-label={'저장하지 않은 번역 초안 이어서 편집'}
+          aria-label={'번역 초안 있음. 이어서 편집'}
           onClick={(event) => openEditor('translation', event.currentTarget)}
         >
           <EditIcon size={14} aria-hidden="true" />

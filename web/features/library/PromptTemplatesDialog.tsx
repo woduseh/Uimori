@@ -131,10 +131,10 @@ export function PromptTemplatesDialog({
                 type="button"
                 className="secondary"
                 disabled={pending}
-                aria-label={`${failure.template.title} 다시 추가`}
                 onClick={() => void add(failure.template)}
               >
                 {'다시 시도'}
+                <span className="sr-only">{` (${failure.template.title} 추가)`}</span>
               </button>
             }
           >

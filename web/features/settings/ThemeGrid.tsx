@@ -158,11 +158,11 @@ export function ThemeGrid({
                     <div className="action-menu-group">
                       <button
                         type="button"
-                        aria-label={`${title} 복제`}
                         disabled={actions.disabled}
                         onClick={() => actions.onEdit(theme, true)}
                       >
                         <CopyIcon size={18} aria-hidden="true" /> {'복제해서 편집'}
+                        <span className="sr-only">{` (${title})`}</span>
                       </button>
                       <button
                         type="button"

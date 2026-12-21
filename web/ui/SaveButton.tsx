@@ -27,12 +27,18 @@ export function SaveButton({
       ? '저장 중…'
       : '처리 중…'
     : '';
+  const visibleText = busy ? pendingText : shown;
+  const trimmedLabel = label.trim();
+  const labelPrefix =
+    shown && trimmedLabel.endsWith(` ${shown}`) ? trimmedLabel.slice(0, -shown.length) : '';
+  const labelSuffix =
+    shown && trimmedLabel && trimmedLabel !== shown && !labelPrefix ? `, ${trimmedLabel}` : '';
   return (
     <button
       {...props}
       type={type}
       className={`settings-save-button ${className}`}
-      aria-label={label}
+      aria-label={shown ? undefined : label}
       title={label}
       disabled={disabled || busy}
       aria-busy={ariaBusy}
@@ -45,7 +51,9 @@ export function SaveButton({
             ) : (
               <Icon size={18} aria-hidden="true" />
             )}
-            <span>{busy ? pendingText : shown}</span>
+            {labelPrefix && <span className="sr-only">{labelPrefix}</span>}
+            <span>{visibleText}</span>
+            {labelSuffix && <span className="sr-only">{labelSuffix}</span>}
           </span>
         </span>
       ) : busy ? (

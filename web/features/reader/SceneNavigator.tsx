@@ -367,12 +367,12 @@ export const SceneNavigator = memo(function SceneNavigator({
             type="button"
             ref={railListOpener}
             className="scene-list-toggle"
-            aria-label={'장면 목록 열기'}
             title={'장면 목록 열기'}
             onClick={openList}
           >
             <ListIcon size={18} />
             <span>{currentLabel}</span>
+            <span className="sr-only">{' 장면 목록 열기'}</span>
           </button>
           <div
             className="scene-marks"

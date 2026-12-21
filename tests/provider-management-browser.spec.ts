@@ -660,7 +660,7 @@ for (const [index, item] of providerOptionCases.entries()) {
         enabled: false,
       });
     await settings(page);
-    await page.getByRole('button', { name: '새 모델 입력', exact: true }).click();
+    await page.getByRole('button', { name: '모델 추가', exact: true }).click();
     const form = page.getByRole('form', { name: '모델 편집 양식' });
     await form.getByLabel('프로바이더', { exact: true }).selectOption(`${connection.id}`);
     await form.getByLabel('모델 프리셋 이름').fill(title);

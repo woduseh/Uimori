@@ -880,7 +880,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
     await navigationAction(page, '설정');
     await selectSettingsSection(page, '삽화');
     const presetsSection = page.getByRole('region', { name: '삽화 프리셋', exact: true });
-    await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
+    await presetsSection.getByRole('button', { name: '새 프리셋', exact: true }).click();
     const editor = presetsSection.getByRole('region', { name: '삽화 프리셋 편집기', exact: true });
     const presetName = `NAI V5 화풍 테스트 ${width}`;
     await editor.getByLabel('삽화 프리셋 이름', { exact: true }).fill(presetName);
@@ -946,7 +946,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       envSection.getByRole('button', { name: '삽화 설정 저장', exact: true })
     ).toBeDisabled();
 
-    await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
+    await presetsSection.getByRole('button', { name: '새 프리셋', exact: true }).click();
     const comfyName = `ComfyUI 단순 워크플로 ${width}`;
     await editor.getByLabel('삽화 프리셋 이름', { exact: true }).fill(comfyName);
     await editor.getByLabel('프리셋 삽화 생성기', { exact: true }).selectOption('comfyui');
@@ -1826,7 +1826,7 @@ test('ILUI-PRESET-EDGE-CASES active-folder new preset persistence, reroll picker
     // External folder deletion while open editor targets that folder clears ghost folder cleanly (no 404 trap)
     await editor.getByRole('button', { name: '편집기 닫기', exact: true }).click();
     await folderBar.getByRole('button', { name: new RegExp(secondFolder.title) }).click();
-    await presetsSection.getByRole('button', { name: '새 삽화 프리셋', exact: true }).click();
+    await presetsSection.getByRole('button', { name: '새 프리셋', exact: true }).click();
     await expect(folderSelect).toHaveValue(secondFolder.id);
     const externalDelRes = await request.post('/api/illustration-presets/organization', {
       data: { action: 'delete-folder', folderId: secondFolder.id },

@@ -196,14 +196,10 @@ function ReviewCardView({
         {(onRevert || onJump) && (
           <span className="change-review-card-actions">
             {onRevert && (
-              <button
-                type="button"
-                className="ghost"
-                aria-label={`${card.name} 되돌리기`}
-                onClick={onRevert}
-              >
+              <button type="button" className="ghost" onClick={onRevert}>
                 <UndoIcon size={16} aria-hidden="true" />
                 {'이 항목만 되돌리기'}
+                <span className="sr-only">{` (${card.name})`}</span>
               </button>
             )}
             {onJump && (

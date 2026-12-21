@@ -1107,7 +1107,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             ref={jumpBottomRef}
             type="button"
             className={`helper-jump-bottom${awayFromBottom ? ' is-visible' : ''}${running ? ' is-running' : ''}`}
-            aria-label={running ? '진행 중인 맨 아래로 이동' : '맨 아래로 이동'}
             aria-hidden={!awayFromBottom}
             tabIndex={awayFromBottom ? 0 : -1}
             onClick={() => followBottom('smooth')}
@@ -1118,6 +1117,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
               <DownIcon size={14} aria-hidden="true" />
             )}
             <span>{running ? '진행 중, 아래로' : '맨 아래로'}</span>
+            <span className="sr-only">{' 이동'}</span>
           </button>
         )}
       </div>
@@ -1245,7 +1245,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                 <button
                   type="button"
                   className="acp-model-trigger is-harness-agy"
-                  aria-label={`도우미 모델 선택: ${HELPER_LABEL} ${selectedModelLabel}`}
                   aria-haspopup="dialog"
                   aria-expanded={modelPickerOpen}
                   disabled={running || switchingDisabled}
@@ -1253,6 +1252,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                 >
                   <span className="helper-harness-badge is-harness-agy">{HELPER_SHORT_LABEL}</span>
                   <span className="acp-model-trigger-name">{selectedModelLabel}</span>
+                  <span className="sr-only">{` (${HELPER_LABEL} 도우미 모델 선택)`}</span>
                   <DropdownIcon size={14} aria-hidden="true" />
                 </button>
               )}

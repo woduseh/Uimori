@@ -20,10 +20,10 @@ export function LoreResetChip({ selected, disabled, onChange }: Props) {
         type="button"
         className="lore-reset-chip"
         disabled={disabled}
-        aria-label={'조회 로어 다시 포함'}
         onClick={() => onChange(false)}
       >
         {'조회 로어 제외'}
+        <span className="sr-only">{' 해제'}</span>
         <X size={14} aria-hidden="true" />
       </button>
     </div>
