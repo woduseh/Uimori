@@ -24,8 +24,9 @@ export type EditorOrigin = {
   bodyTop?: number;
 };
 
-export const translationPlaceholderMessages: Partial<Record<Job['status'], string>> = {
+export const translationPlaceholderMessages: Partial<Record<Job['status'] | 'refused', string>> = {
   failed: '한국어 번역을 완료하지 못했어요.',
+  refused: '한국어 번역이 거절됐어요.',
   cancelled: '한국어 번역을 취소했어요.',
   interrupted: '한국어 번역이 중단됐어요.',
   partial: '한국어 번역이 일부만 생성됐어요.',

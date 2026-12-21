@@ -9,7 +9,23 @@ import {
 } from 'react';
 
 import { isApplePlatform } from '../../lib/shortcut-bindings.js';
+import {
+  getVisualViewportBounds,
+  subscribeVisualViewport,
+  type ViewportWindowLike,
+} from '../../lib/visual-viewport.js';
 import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
+import { MOBILE_VIEWPORT_MAX_WIDTH } from '../../ui/window-viewport.js';
+
+export function computeComposerMaxHeight(win?: ViewportWindowLike | null): number {
+  const viewport = getVisualViewportBounds(win);
+  const height = viewport.height || 900;
+  const layoutWidth = win?.innerWidth ?? viewport.width;
+  const mobile = layoutWidth > 0 && layoutWidth <= MOBILE_VIEWPORT_MAX_WIDTH;
+  return mobile
+    ? Math.min(Math.round(height * 0.38), 240)
+    : Math.min(Math.round(height * 0.45), 440);
+}
 
 export function sendKeyLabel(enterSend: boolean) {
   if (enterSend) return 'Enter';
@@ -81,7 +97,7 @@ export function ComposerInput({
     const grown = !!value && (String(value).includes('\n') || node.scrollHeight > single + 1);
     if (wasGrown) form?.classList.add('grown');
     setGrown(grown);
-    const maxHeight = Math.min(Math.round((globalThis.innerHeight || 900) * 0.45), 440);
+    const maxHeight = computeComposerMaxHeight(node.ownerDocument?.defaultView);
     node.style.height = `${Math.min(node.scrollHeight, maxHeight)}px`;
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: Re-measure textarea height whenever value changes.
@@ -91,7 +107,9 @@ export function ComposerInput({
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
+    const win = node.ownerDocument?.defaultView;
     let previousWidth = node.getBoundingClientRect().width;
+    let previousViewport = getVisualViewportBounds(win);
     const observer = new ResizeObserver(() => {
       const width = node.getBoundingClientRect().width;
       if (width === previousWidth) return;
@@ -99,7 +117,27 @@ export function ComposerInput({
       resizeRef.current();
     });
     observer.observe(node);
-    return () => observer.disconnect();
+    let frame = 0;
+    const scheduleResize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => resizeRef.current());
+    };
+    const unsubscribeViewport = subscribeVisualViewport(
+      () => {
+        const next = getVisualViewportBounds(win);
+        if (next.height === previousViewport.height && next.width === previousViewport.width)
+          return;
+        previousViewport = next;
+        scheduleResize();
+      },
+      win,
+      { scroll: false }
+    );
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      unsubscribeViewport();
+    };
   }, [ref]);
   return <textarea {...props} ref={ref} rows={1} value={value} {...submitHandlers} />;
 }

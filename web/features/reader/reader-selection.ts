@@ -1,5 +1,6 @@
 import { validRevisionRange } from '../../../core/selection-revision.js';
 import { readerContains } from './reader-dom.js';
+import { getVisualViewportBounds } from '../../lib/visual-viewport.js';
 import { THEME_BODY_SCROLL_SELECTOR } from '../settings/theme-body-scroll.js';
 
 export type TextRange = { start: number; end: number };
@@ -286,10 +287,11 @@ export function sceneSelection(body: HTMLElement): SceneSelection | null {
 }
 
 export function visibleArea(element: HTMLElement): DOMRect {
-  let top = 0;
-  let left = 0;
-  let bottom = innerHeight;
-  let right = innerWidth;
+  const viewport = getVisualViewportBounds(element.ownerDocument?.defaultView);
+  let top = viewport.top;
+  let left = viewport.left;
+  let bottom = viewport.bottom;
+  let right = viewport.right;
   for (const clip of [
     element.closest<HTMLElement>('[data-reader-scrollport], .reader-scrollport'),
     element.closest<HTMLElement>(THEME_BODY_SCROLL_SELECTOR),

@@ -9,8 +9,9 @@ import type { Job, Source } from '../../../core/types.js';
 import type { ReaderMode } from './scene-text-draft.js';
 
 const ACTIVE_JOB_STATUSES = new Set<Job['status']>(['queued', 'running']);
-const RETRYABLE_JOB_STATUSES = new Set<Job['status']>([
+const RETRYABLE_JOB_STATUSES = new Set<Job['status'] | 'refused'>([
   'failed',
+  'refused',
   'cancelled',
   'partial',
   'interrupted',
@@ -19,7 +20,7 @@ const RETRYABLE_JOB_STATUSES = new Set<Job['status']>([
 export type SceneRepresentationControlState =
   | {
       kind: 'toggle';
-      activeMode: ReaderMode;
+      activeMode: ReaderMode | null;
       translationLabel: '번역 보기' | '이어서 번역' | '번역 다시 시도' | '번역 생성';
       translationAction: 'switch' | 'continue' | 'request';
       translationDisabled: boolean;
@@ -87,11 +88,14 @@ export function deriveSceneRepresentation(input: {
           ? '번역 다시 시도'
           : '번역 생성';
 
+  const activeMode: ReaderMode | null =
+    mode === 'translation' && translationAction !== 'switch' ? null : mode;
+
   const control: SceneRepresentationControlState =
     translation || displayTranslation || mode === 'translation'
       ? {
           kind: 'toggle',
-          activeMode: mode,
+          activeMode,
           translationLabel,
           translationAction,
           translationDisabled: translationAction !== 'switch' && translationRequestPending,

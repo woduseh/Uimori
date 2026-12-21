@@ -1,10 +1,8 @@
 import type { CbsDiagnostic } from './cbs-analysis.js';
 
 export const EDITOR_FOCUS_SELECTION_MAX_CHARS = 2000;
-export const EDITOR_FOCUS_DIAGNOSTICS_MAX = 10;
 export const EDITOR_FOCUS_LABEL_MAX_CHARS = 200;
 export const EDITOR_FOCUS_NAME_MAX_CHARS = 100;
-export const EDITOR_FOCUS_SECTIONS_MAX = 32;
 
 export type EditorFocusLanguage = 'cbs' | 'html' | 'lua';
 export type EditorFocusItem = { index: number; label: string; id?: string };

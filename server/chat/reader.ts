@@ -607,6 +607,7 @@ export function readerRuns(
         canAcceptPartial: canAcceptPartialRun({
           status: row.status,
           sourceRevision: row.sourceRevision,
+          error: row.error,
           partialText: typeof row.partialText === 'string' ? row.partialText : undefined,
           snapshot: invalidatedBySceneDeletion ? { invalidatedBySceneDeletion: true } : undefined,
         }),

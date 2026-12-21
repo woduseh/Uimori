@@ -1,6 +1,15 @@
 .reader.reader-awaiting {
   display: block;
 }
+.reader.reader-transitioning {
+  opacity: 0.72;
+  transition: opacity var(--motion-fast) var(--motion-ease-out) 120ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader.reader-transitioning {
+    transition: none;
+  }
+}
 .reader-loading {
   width: 100%;
   max-width: 720px;

@@ -7,6 +7,7 @@ import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { QuotaMeter } from '../../ui/QuotaMeter.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
 import { illustrationErrorMessage } from './illustration-labels.js';
 import {
@@ -122,37 +123,26 @@ export function NovelAISubscriptionCard({
           {account.usage !== null || account.anlas !== null ? (
             <div className="novelai-metrics-grid">
               {account.usage !== null && summary.usagePercent !== null && (
-                <div className="novelai-metric-cell">
-                  <div className="codex-limit-heading">
-                    <strong>{'V5 사용량 게이지'}</strong>
-                    <span>{`${summary.usagePercent}% 남음`}</span>
-                  </div>
-                  <div
-                    className="codex-limit-meter"
-                    role="meter"
-                    aria-label={'V5 사용량 게이지'}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Math.round(summary.usageFill)}
-                    aria-valuetext={`${summary.usagePercent}% 남음`}
-                  >
-                    <span
-                      className={summary.usageTone}
-                      style={{ width: `${summary.usageFill}%` }}
-                    />
-                  </div>
-                  <div className="codex-limit-meta">
-                    {summary.recoveryLabel && <small>{summary.recoveryLabel}</small>}
-                    {account.active && account.tier === 'Opus' && (
-                      <small>{'Opus V5 생성 한도'}</small>
-                    )}
-                  </div>
-                </div>
+                <QuotaMeter
+                  className="novelai-metric-cell"
+                  label={'V5 사용량 게이지'}
+                  valueText={`${summary.usagePercent}% 남음`}
+                  value={summary.usageFill}
+                  tone={summary.usageTone}
+                  meta={
+                    <>
+                      {summary.recoveryLabel && <small>{summary.recoveryLabel}</small>}
+                      {account.active && account.tier === 'Opus' && (
+                        <small>{'Opus V5 생성 한도'}</small>
+                      )}
+                    </>
+                  }
+                />
               )}
 
               {account.anlas !== null && summary.totalAnlasLabel && (
                 <div className="novelai-metric-cell">
-                  <div className="codex-limit-heading">
+                  <div className="quota-meter-heading">
                     <strong>{'잔여 Anlas'}</strong>
                     <span>{summary.totalAnlasLabel}</span>
                   </div>
@@ -186,7 +176,7 @@ export function NovelAISubscriptionCard({
               )}
             </div>
           ) : (
-            <p className="codex-limit-unavailable muted">{'잔여량 정보가 제공되지 않아요.'}</p>
+            <p className="quota-meter-unavailable muted">{'잔여량 정보가 제공되지 않아요.'}</p>
           )}
         </div>
       )}

@@ -199,7 +199,7 @@
       padding: 10px 6px;
       font-size: var(--font-input-mobile);
       min-height: var(--control-h);
-      max-height: min(240px, 38dvh);
+      max-height: min(240px, calc(var(--app-height, 100dvh) * 0.38));
     }
     .composer.grown textarea {
       padding: 12px 12px 6px;
