@@ -112,7 +112,7 @@ export function useReadingPreferences(
           ? 'Georgia, "Batang", "Noto Serif CJK KR", serif'
           : defaultAppFont
     );
-    root.style.setProperty('--reading', `${fontSize}px`);
+    root.style.setProperty('--reading', `${fontSize / 16}rem`);
     root.style.setProperty('--reading-width', `${width}px`);
     if (settings.lineHeight === null) root.style.removeProperty('--reading-line-height');
     else root.style.setProperty('--reading-line-height', String(settings.lineHeight));

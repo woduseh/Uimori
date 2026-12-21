@@ -1,47 +1,95 @@
 .context-breakdown-bar,
 .context-breakdown-key {
   --usage-track: var(--surface-active);
+  --usage-pattern-ink: color-mix(in srgb, var(--text) 30%, transparent);
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="instructions"] {
   --usage-part: var(--muted);
+  --usage-pattern: none;
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="app"] {
   --usage-part: color-mix(in oklab, var(--muted) 55%, var(--info-line));
+  --usage-pattern:
+    repeating-linear-gradient(0deg, transparent 0 4px, var(--usage-pattern-ink) 4px 5px),
+    repeating-linear-gradient(90deg, transparent 0 4px, var(--usage-pattern-ink) 4px 5px);
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="tools"] {
   --usage-part: var(--input-border);
+  --usage-pattern: repeating-linear-gradient(
+    45deg,
+    transparent 0 3px,
+    var(--usage-pattern-ink) 3px 6px
+  );
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="history"] {
   --usage-part: color-mix(in oklab, var(--info) 60%, var(--info-line));
+  --usage-pattern: repeating-linear-gradient(
+    -45deg,
+    transparent 0 4px,
+    var(--usage-pattern-ink) 4px 6px
+  );
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="summary"] {
   --usage-part: var(--info-line);
+  --usage-pattern: repeating-linear-gradient(
+    90deg,
+    transparent 0 3px,
+    var(--usage-pattern-ink) 3px 5px
+  );
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="reference"] {
   --usage-part: color-mix(in oklab, var(--warning) 15%, var(--warning-line));
+  --usage-pattern: radial-gradient(var(--usage-pattern-ink) 1.5px, transparent 1.5px);
+  --usage-pattern-size: 6px 6px;
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="request"] {
   --usage-part: color-mix(in oklab, var(--success) 85%, var(--success-line));
+  --usage-pattern: repeating-linear-gradient(
+    90deg,
+    transparent 0 2px,
+    var(--usage-pattern-ink) 2px 3px
+  );
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="results"] {
   --usage-part: color-mix(in oklab, var(--success) 45%, var(--info));
+  --usage-pattern: radial-gradient(var(--usage-pattern-ink) 1.25px, transparent 1.25px);
+  --usage-pattern-size: 4px 4px;
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="note"] {
   --usage-part: var(--success-line);
+  --usage-pattern: repeating-linear-gradient(
+    -45deg,
+    transparent 0 3px,
+    var(--usage-pattern-ink) 3px 6px
+  );
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="description"] {
   --usage-part: var(--accent);
+  --usage-pattern: repeating-linear-gradient(
+    45deg,
+    transparent 0 4px,
+    var(--usage-pattern-ink) 4px 6px
+  );
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="persona"] {
   --usage-part: color-mix(in oklab, var(--accent) 50%, var(--accent-line));
+  --usage-pattern: repeating-linear-gradient(
+    0deg,
+    transparent 0 3px,
+    var(--usage-pattern-ink) 3px 5px
+  );
 }
 :is(.context-breakdown-segment, .context-breakdown-key)[data-tone="guide"] {
   --usage-part: color-mix(in oklab, var(--error) 45%, var(--error-line));
+  --usage-pattern:
+    repeating-linear-gradient(45deg, transparent 0 4px, var(--usage-pattern-ink) 4px 5px),
+    repeating-linear-gradient(-45deg, transparent 0 4px, var(--usage-pattern-ink) 4px 5px);
 }
 .context-breakdown-bar {
   position: relative;
   display: flex;
-  height: 8px;
+  height: 0.75rem;
+  border: 1px solid var(--line);
   border-radius: var(--radius-small);
   background: var(--usage-track);
   overflow: hidden;
@@ -65,11 +113,17 @@
   position: relative;
   flex: none;
   width: calc(var(--part-share) * 100%);
-  background: var(--usage-part);
-  box-shadow: inset -1px 0 var(--usage-track);
+  background-color: var(--usage-part);
+  background-image: var(--usage-pattern, none);
+  background-size: var(--usage-pattern-size, auto);
+  border-inline-end: 1px solid var(--panel);
+}
+.context-breakdown-segment:last-child {
+  border-inline-end: 0;
 }
 .context-breakdown-segment[data-tone="other"] {
-  background: var(--usage-track);
+  background-color: var(--usage-track);
+  background-image: none;
   box-shadow: inset 0 0 0 1px var(--input-border);
 }
 .context-breakdown-summary {
@@ -130,21 +184,44 @@
 }
 .context-breakdown-key {
   flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--usage-part, transparent);
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 2px;
+  background-color: var(--usage-part, transparent);
+  background-image: var(--usage-pattern, none);
+  background-size: var(--usage-pattern-size, auto);
+}
+.context-breakdown-key[data-tone] {
+  border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
 }
 .context-breakdown-key[data-tone="other"] {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--input-border);
+  background-color: transparent;
+  background-image: none;
+  border-color: var(--input-border);
 }
 .context-breakdown-key[data-tone="free"] {
   border-radius: 0;
-  background: var(--usage-track);
+  background-color: var(--usage-track);
+  background-image: none;
 }
 .context-breakdown-key[data-tone="threshold"] {
-  height: 10px;
+  height: 0.75rem;
+  border: 0;
   border-radius: 0;
   background: linear-gradient(var(--text), var(--text)) center / 2px 100% no-repeat;
+}
+@media (forced-colors: active) {
+  .context-breakdown-bar {
+    border-color: CanvasText;
+  }
+  .context-breakdown-segment {
+    border-inline-end-color: CanvasText;
+  }
+  .context-breakdown-key[data-tone] {
+    border-color: CanvasText;
+  }
+  .context-breakdown-key[data-tone="threshold"] {
+    border: 0;
+    background: linear-gradient(CanvasText, CanvasText) center / 2px 100% no-repeat;
+  }
 }

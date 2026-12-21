@@ -20,7 +20,7 @@
     font-weight: var(--weight-regular);
     letter-spacing: -0.02em;
     padding: 0 12px 16px;
-    line-height: 32px;
+    line-height: var(--leading-relaxed);
   }
   .nav-button {
     display: flex;
@@ -308,7 +308,7 @@
     font-size: var(--font-title);
     font-weight: var(--weight-regular);
     letter-spacing: -0.02em;
-    line-height: 32px;
+    line-height: var(--leading-relaxed);
     color: var(--text);
     text-decoration: none;
   }

@@ -57,7 +57,7 @@
       "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", "Malgun Gothic", sans-serif;
     --font-serif: "Gowun Batang", "MaruBuri", "RIDIBatang", "Noto Serif KR", Georgia, serif;
     --font-display-family: var(--font-serif);
-    --reading: 18px;
+    --reading: 1.125rem;
     --reading-width: 720px;
     --panel-w: 384px;
     --resize-handle-w: var(--control-h-inline);
@@ -77,7 +77,7 @@
     --settings-surface: var(--surface-raised);
     --settings-surface-subtle: color-mix(in srgb, var(--surface) 38%, var(--panel));
     --theme-preview-w: 360px;
-    --dialog-header-h: 56px;
+    --dialog-header-h: 3.5rem;
     --command-palette-top: min(14vh, 112px);
     --settings-page-padding: 28px;
     --dialog-w: 480px;
@@ -93,12 +93,12 @@
     --review-dialog-w: min(1440px, 94vw);
     --review-dialog-h: min(90dvh, calc(var(--app-height, 100dvh) - 48px));
     --review-rail-w: 272px;
-    --font-small: 13px;
-    --font-body: 15px;
-    --font-input-mobile: 16px;
-    --font-heading: 18px;
-    --font-title: 20px;
-    --font-display: clamp(22px, 2.2vw, 26px);
+    --font-small: 0.8125rem;
+    --font-body: 0.9375rem;
+    --font-input-mobile: 1rem;
+    --font-heading: 1.125rem;
+    --font-title: 1.25rem;
+    --font-display: clamp(1.375rem, 1rem + 0.8vw, 1.625rem);
     --font-mono: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
     --weight-regular: 400;
     --weight-medium: 500;

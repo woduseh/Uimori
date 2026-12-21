@@ -166,7 +166,7 @@
       padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
     .dialog-header {
-      height: var(--dialog-header-h);
+      height: auto;
       min-height: var(--dialog-header-h);
       padding: 6px 14px 6px 20px;
     }

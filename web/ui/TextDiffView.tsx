@@ -58,7 +58,7 @@ function MarkedText({ text, marks }: { text: string; marks: TextDiffSegment[] | 
         segment.op === 'equal' ? (
           <Fragment key={index}>{segment.text}</Fragment>
         ) : (
-          <span key={index} className="text-diff-emphasis">
+          <span key={index} className="text-diff-emphasis" data-op={segment.op}>
             {segment.text}
           </span>
         )

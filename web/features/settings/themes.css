@@ -615,10 +615,6 @@ button.theme-palette-card.selected:hover:not(:disabled) {
   line-height: var(--leading-snug);
 }
 .theme-story-ui-card .theme-story-ui-desc {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
   min-height: 0;
   line-height: var(--leading-snug);
 }
