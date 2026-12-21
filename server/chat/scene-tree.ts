@@ -67,8 +67,8 @@ export function writeSceneCheckpointRow(
   checkpointId: string,
   payload: SceneStateCheckpoint
 ): void {
-  store.db
-    .prepare(
+  store
+    .stmt(
       'INSERT OR REPLACE INTO scene_checkpoints(chat_id,checkpoint_id,body,updated_at) VALUES(?,?,?,?)'
     )
     .run(chatId, checkpointId, JSON.stringify(payload), payload.capturedAt);
@@ -205,7 +205,7 @@ export type ReadSceneCheckpointOptions = {
   corruptIds?: string[];
 };
 
-function parseSceneCheckpointBody(
+export function parseSceneCheckpointBody(
   chatId: string,
   checkpointId: string,
   rawBody: string,
@@ -242,22 +242,32 @@ export function collectAncestrySourceIds(
 ): string[] {
   if (!targetRevision) return [];
   const rows = store
-    .stmt(
-      `WITH RECURSIVE chain(id, parent, depth, path, cycle) AS (
-        SELECT s.id, s.parent_revision, 0, char(31) || s.id || char(31), 0
-        FROM sources s
-        WHERE s.id = ? AND s.chat_id = ?
-        UNION ALL
-        SELECT p.id, p.parent_revision, c.depth + 1, c.path || p.id || char(31),
-          CASE WHEN instr(c.path, char(31) || p.id || char(31)) > 0 THEN 1 ELSE 0 END
-        FROM chain c
-        JOIN sources p ON p.id = c.parent AND p.chat_id = ?
-        WHERE c.cycle = 0 AND c.parent IS NOT NULL
-      )
-      SELECT id FROM chain WHERE cycle = 0 ORDER BY depth ASC`
-    )
-    .all(targetRevision, chatId, chatId) as { id: string }[];
-  return rows.map((row) => row.id);
+    .stmt('SELECT id, parent_revision AS parentRevision FROM sources WHERE chat_id=?')
+    .all(chatId) as { id: string; parentRevision: string | null }[];
+  const parentById = new Map<string, string | null>();
+  for (const row of rows) {
+    parentById.set(row.id, row.parentRevision);
+  }
+  const chain: string[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = targetRevision;
+  while (cursor !== null && parentById.has(cursor) && !seen.has(cursor)) {
+    seen.add(cursor);
+    chain.push(cursor);
+    cursor = parentById.get(cursor) ?? null;
+  }
+  return chain;
+}
+
+export function readChatSceneCheckpointsRaw(store: Store, chatId: string): Map<string, string> {
+  const rawByKey = new Map<string, string>();
+  const rows = store
+    .stmt('SELECT checkpoint_id AS checkpointId, body FROM scene_checkpoints WHERE chat_id=?')
+    .all(chatId) as { checkpointId: string; body: string }[];
+  for (const row of rows) {
+    rawByKey.set(String(row.checkpointId), String(row.body));
+  }
+  return rawByKey;
 }
 
 function readSceneCheckpointRawBatch(
@@ -499,15 +509,37 @@ export function captureSceneCheckpointInTransaction(
     .prepare('SELECT revision, values_json AS valuesJson FROM chat_variable_states WHERE chat_id=?')
     .get(chatId) as { revision: number; valuesJson: string } | undefined;
 
-  const needsInheritedControls =
+  const needsInheritedControlsBase =
     existing?.workControls === undefined && options.inheritWorkControlsFrom !== undefined;
   const needsInheritedState =
     existing?.workState === undefined && options.inheritWorkControlsFrom !== undefined;
-  const inheritedCheckpoint =
-    needsInheritedControls || needsInheritedState
-      ? resolveEffectiveSceneCheckpoint(store, chatId, options.inheritWorkControlsFrom ?? null)
-          .checkpoint
-      : undefined;
+  const profile = needsInheritedControlsBase ? store.product.profile(chatId) : undefined;
+  const hasWorkSession = Boolean(profile?.workSession?.fields.length);
+  const needsInheritedControls = needsInheritedControlsBase && hasWorkSession;
+  let inheritedCheckpoint: Partial<SceneStateCheckpoint> | undefined;
+  if (needsInheritedControls || needsInheritedState) {
+    const parentKey = options.inheritWorkControlsFrom ?? ROOT_SCENE_CHECKPOINT_ID;
+    const directParent = readSceneCheckpoint(store, chatId, parentKey);
+    const hasAncestorsAboveParent = parentKey !== ROOT_SCENE_CHECKPOINT_ID;
+    const needsControlsFallback =
+      needsInheritedControls && directParent?.workControls === undefined;
+    const needsStateFallback =
+      needsInheritedState &&
+      directParent?.workState === undefined &&
+      hasAncestorsAboveParent &&
+      Boolean(
+        store
+          .stmt(
+            `SELECT 1 FROM scene_checkpoints WHERE chat_id=? AND instr(body, '"workState":') > 0 LIMIT 1`
+          )
+          .get(chatId)
+      );
+    inheritedCheckpoint =
+      directParent && (!hasAncestorsAboveParent || (!needsControlsFallback && !needsStateFallback))
+        ? directParent
+        : resolveEffectiveSceneCheckpoint(store, chatId, options.inheritWorkControlsFrom ?? null)
+            .checkpoint;
+  }
 
   let workControls: WorkValues | undefined;
   let workControlsRevision: number | undefined;
@@ -519,7 +551,7 @@ export function captureSceneCheckpointInTransaction(
       store,
       chatId,
       options.inheritWorkControlsFrom ?? null,
-      { checkpoint: inheritedCheckpoint }
+      { profile, checkpoint: inheritedCheckpoint }
     );
     if (inherited !== null) {
       workControls = structuredClone(inherited);

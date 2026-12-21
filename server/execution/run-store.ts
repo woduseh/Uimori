@@ -518,15 +518,15 @@ export class RunStore {
     }
   }
   private scheduleAutoTranslationInTransaction(run: Run, source: Source): void {
-    const { translationLanguage } = autoTranslationDefaults(this.db);
     if (
       run.snapshot.settings.autoTranslate !== true ||
       run.snapshot.packageStart ||
       run.snapshot.transcriptImport ||
-      run.snapshot.nativeRisuAuthored ||
-      (translationLanguage && isWrittenIn(source.text, translationLanguage))
+      run.snapshot.nativeRisuAuthored
     )
       return;
+    const { translationLanguage } = autoTranslationDefaults(this.db);
+    if (translationLanguage && isWrittenIn(source.text, translationLanguage)) return;
     try {
       requestTranslation(this.store, source.id, false, undefined, run.id);
     } catch (error) {
@@ -563,11 +563,92 @@ export class RunStore {
     text: string,
     usage: Usage,
     controls?: Controls,
-    options: { writerWriteback?: WriterWritebackSubmission } = {}
+    options: { writerWriteback?: WriterWritebackSubmission; deferCheckpoints?: boolean } = {}
   ): Source {
     this.store.assertInTransaction();
     const run = this.get(id);
     return this.commitCompletionInTransaction(run, text, usage, controls, options);
+  }
+  importCompletedInTransaction(
+    chatId: string,
+    command: RunCommand,
+    snapshot: RunSnapshot,
+    text: string,
+    usage: Usage,
+    options: { autoTranslateDefault?: boolean; updateHead?: boolean } = {}
+  ): Source & { runId: string } {
+    this.store.assertInTransaction();
+    const canonical = this.commandIdentity(command);
+    const runId = randomUUID();
+    const sourceId = randomUUID();
+    const time = now();
+    const autoTranslate =
+      snapshot.settings.autoTranslate ??
+      options.autoTranslateDefault ??
+      autoTranslationDefaults(this.db).autoTranslate;
+    const base: RunSnapshot = {
+      ...snapshot,
+      settings: {
+        ...snapshot.settings,
+        autoTranslate,
+      },
+      executionClock: { iso: time, unix: Math.floor(Date.parse(time) / 1000) },
+    };
+    const frozen = freezeReservationSnapshot(this.store, base, {
+      purpose: 'authored',
+      runId,
+    });
+    const source: Source & { runId: string } = {
+      id: sourceId,
+      runId,
+      chatId,
+      parentRevision: command.expectedRevision,
+      text,
+      hash: createHash('sha256').update(text).digest('hex'),
+      createdAt: time,
+    };
+    validateSourceIdentity(source);
+    const settled = {
+      ...settleSnapshot(frozen),
+      messageChanges: undefined,
+    };
+    const isOpening = Number(isAuthoredOpening(frozen));
+    this.store
+      .stmt(
+        "INSERT INTO runs(id,chat_id,parent_revision,status,request,snapshot,request_key,command,source_revision,usage,created_at,updated_at) VALUES(?,?,?,'completed',?,?,?,?,?,?,?,?)"
+      )
+      .run(
+        runId,
+        chatId,
+        command.expectedRevision,
+        command.request,
+        json(settled),
+        command.idempotencyKey,
+        canonical,
+        sourceId,
+        json(usage),
+        time,
+        time
+      );
+    this.store
+      .stmt(
+        'INSERT INTO sources(id,chat_id,run_id,parent_revision,text,hash,created_at,request_text,is_opening) VALUES(?,?,?,?,?,?,?,?,?)'
+      )
+      .run(
+        source.id,
+        source.chatId,
+        runId,
+        source.parentRevision,
+        source.text,
+        source.hash,
+        source.createdAt,
+        command.request || null,
+        isOpening
+      );
+    if (options.updateHead !== false) {
+      this.store.stmt('UPDATE chats SET head_revision=? WHERE id=?').run(source.id, source.chatId);
+    }
+    return source;
   }
   completePartialInTransaction(
     id: string,
@@ -603,6 +684,7 @@ export class RunStore {
     options: {
       allowPartialAccept?: boolean;
       writerWriteback?: WriterWritebackSubmission;
+      deferCheckpoints?: boolean;
     } = {}
   ): Source {
     const id = run.id;
@@ -618,14 +700,16 @@ export class RunStore {
       createdAt: now(),
     };
     validateSourceIdentity(source);
-    if (replacement) {
-      captureSceneCheckpointInTransaction(this.store, source.chatId, replacement.sourceRevision);
-    } else {
-      ensureSceneCheckpointInTransaction(
-        this.store,
-        source.chatId,
-        run.parentRevision ?? '__root__'
-      );
+    if (!options.deferCheckpoints) {
+      if (replacement) {
+        captureSceneCheckpointInTransaction(this.store, source.chatId, replacement.sourceRevision);
+      } else {
+        ensureSceneCheckpointInTransaction(
+          this.store,
+          source.chatId,
+          run.parentRevision ?? '__root__'
+        );
+      }
     }
     const native = run.snapshot.nativeRisuExecution;
     const isFlashback = run.snapshot.readScope?.mode === 'flashback';
@@ -692,9 +776,11 @@ export class RunStore {
         kind: 'omitted',
       });
     }
-    captureSceneCheckpointInTransaction(this.store, source.chatId, source.id, {
-      inheritWorkControlsFrom: run.parentRevision ?? null,
-    });
+    if (!options.deferCheckpoints) {
+      captureSceneCheckpointInTransaction(this.store, source.chatId, source.id, {
+        inheritWorkControlsFrom: run.parentRevision ?? null,
+      });
+    }
     if (options.writerWriteback && !isFlashback) {
       try {
         this.store.transaction(() =>

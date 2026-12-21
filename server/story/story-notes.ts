@@ -24,8 +24,14 @@ export class StoryNotes {
   scope(chatId: string, headRevision: string | null): SourceScope {
     this.store.chat(chatId);
     const history = this.store.history(headRevision);
-    if (history.some((item) => this.store.sourceMetadata(item.revision).chatId !== chatId))
-      throw new HttpError(400, 'Note source outside chat');
+    if (history.length > 0) {
+      const outside = this.store
+        .stmt(
+          'SELECT 1 FROM sources WHERE id IN (SELECT value FROM json_each(?)) AND chat_id != ? LIMIT 1'
+        )
+        .get(JSON.stringify(history.map((item) => item.revision)), chatId);
+      if (outside) throw new HttpError(400, 'Note source outside chat');
+    }
     return { chatId, history };
   }
   revision(chatId: string): number {

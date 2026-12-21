@@ -13,9 +13,11 @@ import { captureSceneCheckpointInTransaction } from './scene-tree.js';
 import { captureChatAuthoring, restoreChatAuthoring } from './chat-copy-authoring.js';
 import {
   captureCopiedMessages,
+  readChatRunCaptureFields,
   restoreCopiedMessages,
   mapCopiedMessageTexts,
 } from './chat-copy-messages.js';
+import { successfulTranslationsBatch } from '../execution/translation-artifacts.js';
 import { independentTextMedia } from './chat-media.js';
 import { independentTranscriptMedia } from './chat-media.js';
 import type { Store, Chat } from '../store.js';
@@ -47,13 +49,12 @@ import { readChatVariables } from './chat-variables.js';
 import { HttpError } from '../request-validation.js';
 import { sceneTitles, restoreSceneTitles } from './scene-titles.js';
 import {
-  readSceneCheckpoint,
+  parseSceneCheckpointBody,
+  readChatSceneCheckpointsRaw,
   resolveEffectiveSceneCheckpoint,
   ROOT_SCENE_CHECKPOINT_ID,
-  updateSceneCheckpointVariableStateInTransaction,
-  writeSceneCheckpointWorkControlsInTransaction,
-  writeSceneCheckpointWorkStateInTransaction,
   writeSceneCheckpointRow,
+  type SceneStateCheckpoint,
 } from './scene-tree.js';
 import {
   normalizeWorkValues,
@@ -74,14 +75,41 @@ export function captureChatCopy(
 ): ChatCopy {
   const chat = store.chat(chatId);
   const head = sourceId === undefined ? chat.headRevision : sourceId;
-  if (head && store.source(head).chatId !== chatId) throw new HttpError(400, 'Source outside chat');
+  if (head && store.sourceMetadata(head).chatId !== chatId)
+    throw new HttpError(400, 'Source outside chat');
   const history = store.history(head);
-  const transcript = independentTranscriptMedia(store, exportChatTranscript(store, chatId, head));
   const profile = store.product.profile(chatId);
+  const sourceIds = history.map((item) => item.revision);
+  const sourcesById = new Map(store.sourcesBatch(sourceIds).map((source) => [source.id, source]));
+  const rawCheckpoints = readChatSceneCheckpointsRaw(store, chatId);
+  const parsedCheckpoints = new Map<string, SceneStateCheckpoint | undefined>();
+  const getCheckpoint = (key: string): SceneStateCheckpoint | undefined => {
+    if (parsedCheckpoints.has(key)) return parsedCheckpoints.get(key);
+    const raw = rawCheckpoints.get(key);
+    const parsed =
+      raw === undefined
+        ? undefined
+        : parseSceneCheckpointBody(chatId, key, raw, { onCorrupt: 'report' });
+    parsedCheckpoints.set(key, parsed);
+    return parsed;
+  };
+  const runFieldsById = readChatRunCaptureFields(store, chatId);
+  const translationsBySourceHash = successfulTranslationsBatch(store, chatId);
+
+  const transcript = independentTranscriptMedia(
+    store,
+    exportChatTranscript(store, chatId, head, {
+      chat,
+      history,
+      profile,
+      sourcesById,
+      getCheckpoint,
+      translationsBySourceHash,
+      runFieldsById,
+    })
+  );
   const checkpoints = history.map((source) => {
-    const sceneCheckpoint = readSceneCheckpoint(store, chatId, source.revision, {
-      onCorrupt: 'report',
-    });
+    const sceneCheckpoint = getCheckpoint(source.revision);
     return sceneCheckpoint?.variableState
       ? validateChatVariableState(sceneCheckpoint.variableState)
       : null;
@@ -95,9 +123,18 @@ export function captureChatCopy(
           }).checkpoint.variableState;
           return effective ? validateChatVariableState(effective) : { revision: 0, values: {} };
         })();
-  const messages = captureCopiedMessages(store, history);
+  const messages = captureCopiedMessages(store, history, {
+    chat,
+    sourcesById,
+    getCheckpoint,
+    runFieldsById,
+  });
   mapCopiedMessageTexts(messages, (text) => independentTextMedia(store, text));
-  const illustrations = captureIllustrations(store, history, binary);
+  const illustrations = captureIllustrations(store, history, binary, {
+    chatId,
+    sourcesById,
+    translationsBySourceHash,
+  });
   const titles = sceneTitles(store, chatId);
   const preRewriteHashByIndex = history.map(
     (source) => source.contentHash ?? sha256Hex(source.text)
@@ -139,9 +176,7 @@ export function captureChatCopy(
       return [{ atSceneIndex, override }];
     })
     .sort((a, b) => a.atSceneIndex - b.atSceneIndex);
-  const rootCp = readSceneCheckpoint(store, chatId, ROOT_SCENE_CHECKPOINT_ID, {
-    onCorrupt: 'report',
-  });
+  const rootCp = getCheckpoint(ROOT_SCENE_CHECKPOINT_ID);
   const rootWorkControls = rootCp?.workControls;
   const rootWorkState = rootCp?.workState;
   return {
@@ -492,7 +527,7 @@ export function restoreChatCopy(
       store,
       { transcript: copy.transcript, title, idempotencyKey: requestKey },
       'preserve',
-      { initializeWorkSession: false, createBackingRuns: true }
+      { initializeWorkSession: false, createBackingRuns: true, deferCheckpoints: true }
     );
     if (!imported.created) return imported.chat;
     try {
@@ -531,29 +566,17 @@ function restoreCopiedState(
     copy.state as unknown as Record<string, unknown>
   );
   let previousWorkControls: WorkValues | undefined;
+  let rootWorkControls: WorkValues | undefined;
   if (workControlsState) {
     store.product.setProfileWorkSessionInTransaction(chatId, workControlsState.workSession);
-    const rootValues =
+    rootWorkControls =
       workControlsState.rootWorkControls ?? workControlsState.workSession.initialValues;
-    writeSceneCheckpointWorkControlsInTransaction(
-      store,
-      chatId,
-      ROOT_SCENE_CHECKPOINT_ID,
-      rootValues,
-      0
-    );
-    previousWorkControls = rootValues;
+    previousWorkControls = rootWorkControls;
   }
-  if (copy.state.rootWorkState !== undefined) {
-    const validatedRootState = validatePortableWorkState(copy.state.rootWorkState)!;
-    writeSceneCheckpointWorkStateInTransaction(
-      store,
-      chatId,
-      ROOT_SCENE_CHECKPOINT_ID,
-      validatedRootState,
-      1
-    );
-  }
+  const validatedRootState =
+    copy.state.rootWorkState !== undefined
+      ? validatePortableWorkState(copy.state.rootWorkState)!
+      : undefined;
   store.settings(chatId, chat.settingsRevision, copy.state.settings);
   restoreIllustrationContinuity(store, chatId, history, copy.state.illustrationContinuity);
   const restoredNotesRow = store.db
@@ -564,17 +587,63 @@ function restoreCopiedState(
   const restoredNotes: AuthorNote[] = restoredNotesRow
     ? (JSON.parse(String(restoredNotesRow.notes)) as AuthorNote[])
     : [];
+  const validNotes = restoredNotesRow ? visibleAuthorNotes({ chatId, history }, restoredNotes) : [];
+  const notesByRevision = new Map<string | null, AuthorNote[]>();
+  for (const note of validNotes) {
+    const bucket = notesByRevision.get(note.atRevision);
+    if (bucket) bucket.push(note);
+    else notesByRevision.set(note.atRevision, [note]);
+  }
+  const runningVisibleNotes: AuthorNote[] = [...(notesByRevision.get(null) ?? [])];
+  let runningVisibleNotesJson = restoredNotesRow ? JSON.stringify(runningVisibleNotes) : '';
+  const notesRevision = restoredNotesRow ? Number(restoredNotesRow.revision) : 0;
+  const notesUpdatedAt = restoredNotesRow ? String(restoredNotesRow.updatedAt) : '';
+  const capturedAt = new Date().toISOString();
+
+  if (
+    history.length > 0 ||
+    rootWorkControls !== undefined ||
+    validatedRootState !== undefined ||
+    restoredNotesRow !== undefined
+  ) {
+    const rootPayload: SceneStateCheckpoint = {
+      loreState: null,
+      illustrationContinuity: null,
+      authorNotes: restoredNotesRow
+        ? {
+            revision: notesRevision,
+            notes: runningVisibleNotesJson,
+            updatedAt: notesUpdatedAt,
+          }
+        : null,
+      variableState: null,
+      ...(rootWorkControls !== undefined
+        ? { workControls: structuredClone(rootWorkControls), workControlsRevision: 0 }
+        : {}),
+      ...(validatedRootState !== undefined
+        ? { workState: structuredClone(validatedRootState), workStateRevision: 1 }
+        : {}),
+      capturedAt,
+    };
+    writeSceneCheckpointRow(store, chatId, ROOT_SCENE_CHECKPOINT_ID, rootPayload);
+  }
+
   for (const [index, source] of history.entries()) {
     const checkpoint = copy.state.checkpoints[index];
     const message = copy.state.messages?.[index];
     const validated = checkpoint ? validateChatVariableState(checkpoint) : null;
+    if (restoredNotesRow) {
+      const added = notesByRevision.get(source.revision);
+      if (added?.length) {
+        runningVisibleNotes.push(...added);
+        runningVisibleNotesJson = JSON.stringify(runningVisibleNotes);
+      }
+    }
     const visibleAtScene = restoredNotesRow
       ? {
-          revision: Number(restoredNotesRow.revision),
-          notes: JSON.stringify(
-            visibleAuthorNotes({ chatId, history: history.slice(0, index + 1) }, restoredNotes)
-          ),
-          updatedAt: String(restoredNotesRow.updatedAt),
+          revision: notesRevision,
+          notes: runningVisibleNotesJson,
+          updatedAt: notesUpdatedAt,
         }
       : null;
     let sceneWorkControls: WorkValues | undefined;
@@ -588,38 +657,39 @@ function restoreCopiedState(
           : previousWorkControls;
       previousWorkControls = sceneWorkControls;
     }
-    updateSceneCheckpointVariableStateInTransaction(
-      store,
-      chatId,
-      source.revision,
-      validated,
-      visibleAtScene,
-      sceneWorkControls,
-      message?.workControlsOverridden === true ? index + 1 : 0
-    );
     const rawSceneState = message?.workState;
-    if (rawSceneState !== undefined) {
-      const validatedSceneState = validatePortableWorkState(rawSceneState)!;
-      writeSceneCheckpointWorkStateInTransaction(
-        store,
-        chatId,
-        source.revision,
-        validatedSceneState,
-        message?.workStateInherited === true ? 0 : index + 1
-      );
-    }
+    const validatedSceneState =
+      rawSceneState !== undefined ? validatePortableWorkState(rawSceneState)! : undefined;
     const replay = message?.scriptReplay;
-    if (replay !== undefined) {
-      const checkpoint = readSceneCheckpoint(store, chatId, source.revision)!;
-      writeSceneCheckpointRow(store, chatId, source.revision, {
-        ...checkpoint,
-        scriptReceipt: {
-          ...portableReplay(replay, workControlsState?.workSession),
-          trigger: 'commit',
-          appliedAt: checkpoint.capturedAt,
-        },
-      });
-    }
+    const payload: SceneStateCheckpoint = {
+      loreState: null,
+      illustrationContinuity: null,
+      authorNotes: visibleAtScene,
+      variableState: validated,
+      ...(sceneWorkControls !== undefined
+        ? {
+            workControls: structuredClone(sceneWorkControls),
+            workControlsRevision: message?.workControlsOverridden === true ? index + 1 : 0,
+          }
+        : {}),
+      ...(validatedSceneState !== undefined
+        ? {
+            workState: validatedSceneState,
+            workStateRevision: message?.workStateInherited === true ? 0 : index + 1,
+          }
+        : {}),
+      ...(replay !== undefined
+        ? {
+            scriptReceipt: {
+              ...portableReplay(replay, workControlsState?.workSession),
+              trigger: 'commit',
+              appliedAt: capturedAt,
+            },
+          }
+        : {}),
+      capturedAt,
+    };
+    writeSceneCheckpointRow(store, chatId, source.revision, payload);
   }
   store.db
     .prepare(`INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?)
