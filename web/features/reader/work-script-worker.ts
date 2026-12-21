@@ -57,14 +57,16 @@ const workerEngine = new QuickJsNgWorkScriptEngine(async () => {
   return newQuickJSWASMModuleFromVariant(browserVariant);
 });
 
+const warmRenderSession = workerEngine.createWarmRenderViewSession();
+
 async function handleRenderView(
   request: WorkScriptWorkerRenderRequest
 ): Promise<WorkScriptWorkerRenderResult> {
   const { bundle, payload, disableBotAssets } = request;
-  const outcome = await workerEngine.evaluateHook<WorkScriptBootstrapEnvelope>({
+  const outcome = await warmRenderSession.renderView<WorkScriptBootstrapEnvelope>({
+    digest: bundle.digest,
     modules: bundle.modules,
     entry: bundle.entry,
-    hook: 'renderView',
     payload: payload as unknown as Record<string, unknown>,
     limits: {
       timeoutMs: NATIVE_WORK_SCRIPT_TIMEOUTS_MS.renderView,

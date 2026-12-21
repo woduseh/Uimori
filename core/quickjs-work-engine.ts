@@ -1,6 +1,7 @@
 import type {
   QuickJSContext,
   QuickJSDeferredPromise,
+  QuickJSHandle,
   QuickJSRuntime,
   QuickJSWASMModule,
 } from 'quickjs-emscripten-core';
@@ -10,6 +11,7 @@ import {
   NATIVE_WORK_SCRIPT_HOOK_NAMES,
   NATIVE_WORK_SCRIPT_MAX_LOG_LINE_CHARS,
   NATIVE_WORK_SCRIPT_MAX_LOGS,
+  NATIVE_WORK_SCRIPT_TIMEOUTS_MS,
   type CompiledWorkScriptModule,
   type WorkScriptAuxRequest,
   type WorkScriptEngineAdapter,
@@ -21,6 +23,20 @@ import {
 } from './work-script-types.js';
 
 export type QuickJsModuleLoader = () => Promise<QuickJSWASMModule>;
+
+export const NATIVE_WORK_SCRIPT_WARM_RENDER_MAX_INVOCATIONS = 500;
+
+export type WarmRenderViewRequest = {
+  digest: string;
+  modules: readonly CompiledWorkScriptModule[];
+  entry: string;
+  payload: Record<string, unknown>;
+  limits?: WorkScriptLimits;
+};
+
+export type WarmRenderViewSessionOptions = {
+  maxInvocations?: number;
+};
 
 const INTERNAL_BOOTSTRAP_ID = '__uimori_bootstrap__.mjs';
 const INTERNAL_INSPECT_ID = '__uimori_inspect__.mjs';
@@ -496,13 +512,18 @@ export type WorkScriptBootstrapEnvelope = {
   diceResults?: Record<string, unknown>;
 };
 
-function attachSandboxConsole(vm: QuickJSContext, logs: string[], maxLogs: number): void {
+type SandboxConsoleSink = {
+  logs: string[];
+  maxLogs: number;
+};
+
+function attachSandboxConsoleSink(vm: QuickJSContext, sink: SandboxConsoleSink): void {
   const consoleObj = vm.newObject();
   const appendLog = (
     prefix: string,
     args: Parameters<Parameters<QuickJSContext['newFunction']>[1]>
   ) => {
-    if (logs.length >= maxLogs) return;
+    if (sink.logs.length >= sink.maxLogs) return;
     const parts: string[] = [];
     for (const arg of args) {
       try {
@@ -513,7 +534,7 @@ function attachSandboxConsole(vm: QuickJSContext, logs: string[], maxLogs: numbe
       }
     }
     const line = `${prefix}${parts.join(' ')}`.slice(0, NATIVE_WORK_SCRIPT_MAX_LOG_LINE_CHARS);
-    logs.push(line);
+    sink.logs.push(line);
   };
   for (const level of ['log', 'info', 'warn', 'error'] as const) {
     const fn = vm.newFunction(level, (...args) => {
@@ -525,6 +546,396 @@ function attachSandboxConsole(vm: QuickJSContext, logs: string[], maxLogs: numbe
   }
   vm.setProp(vm.global, 'console', consoleObj);
   consoleObj.dispose();
+}
+
+function attachSandboxConsole(vm: QuickJSContext, logs: string[], maxLogs: number): void {
+  attachSandboxConsoleSink(vm, { logs, maxLogs });
+}
+
+type ActiveWarmRenderSession = {
+  digest: string;
+  entry: string;
+  memoryLimitBytes: number;
+  maxStackSizeBytes: number;
+  rt: QuickJSRuntime;
+  vm: QuickJSContext;
+  runFn: QuickJSHandle;
+  consoleSink: SandboxConsoleSink;
+  interruptState: {
+    deadline: number;
+    timedOut: boolean;
+  };
+  invocationCount: number;
+};
+
+/**
+ * Dedicated warm `renderView` session helper that compiles and evaluates the ESM module
+ * graph once per `(bundle.digest, entry)` pair and reuses the QuickJS-NG runtime across
+ * renders. Resets CPU interrupt deadline, console capture, and pending microtasks on every
+ * call, and disposes/recreates the runtime on digest/entry change, error, timeout, OOM, or
+ * after a bounded invocation cap.
+ */
+export class QuickJsWarmRenderViewSession {
+  private readonly getQuickJs: () => Promise<QuickJSWASMModule>;
+  private readonly maxInvocations: number;
+  private activeSession: ActiveWarmRenderSession | null = null;
+  private generation = 0;
+  private tail: Promise<void> = Promise.resolve();
+
+  constructor(
+    getQuickJs: () => Promise<QuickJSWASMModule>,
+    options: WarmRenderViewSessionOptions = {}
+  ) {
+    this.getQuickJs = getQuickJs;
+    this.maxInvocations = Math.max(
+      1,
+      Math.floor(options.maxInvocations ?? NATIVE_WORK_SCRIPT_WARM_RENDER_MAX_INVOCATIONS)
+    );
+  }
+
+  get activeDigest(): string | null {
+    return this.activeSession?.digest ?? null;
+  }
+
+  get activeEntry(): string | null {
+    return this.activeSession?.entry ?? null;
+  }
+
+  get invocationCount(): number {
+    return this.activeSession?.invocationCount ?? 0;
+  }
+
+  get runtimeGeneration(): number {
+    return this.generation;
+  }
+
+  dispose(): void {
+    const session = this.activeSession;
+    this.activeSession = null;
+    if (!session) return;
+    try {
+      if (session.runFn.alive) session.runFn.dispose();
+    } catch {}
+    try {
+      session.vm.dispose();
+    } catch {}
+    try {
+      session.rt.dispose();
+    } catch {}
+  }
+
+  renderView<TResult = WorkScriptBootstrapEnvelope>(
+    request: WarmRenderViewRequest
+  ): Promise<WorkScriptEvalOutcome<TResult>> {
+    const run = this.tail.then(() => this.renderViewSerial<TResult>(request));
+    this.tail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  private async renderViewSerial<TResult = WorkScriptBootstrapEnvelope>(
+    request: WarmRenderViewRequest
+  ): Promise<WorkScriptEvalOutcome<TResult>> {
+    const started = Date.now();
+    const logs: string[] = [];
+    const maxLogs = request.limits?.maxLogs ?? NATIVE_WORK_SCRIPT_MAX_LOGS;
+    const timeoutMs = request.limits?.timeoutMs ?? NATIVE_WORK_SCRIPT_TIMEOUTS_MS.renderView;
+    const memoryLimitBytes =
+      request.limits?.memoryLimitBytes ?? NATIVE_WORK_SCRIPT_DEFAULT_MEMORY_BYTES;
+    const maxStackSizeBytes =
+      request.limits?.maxStackSizeBytes ?? NATIVE_WORK_SCRIPT_DEFAULT_STACK_BYTES;
+
+    const needsNewSession =
+      !this.activeSession ||
+      this.activeSession.digest !== request.digest ||
+      this.activeSession.entry !== request.entry ||
+      this.activeSession.memoryLimitBytes !== memoryLimitBytes ||
+      this.activeSession.maxStackSizeBytes !== maxStackSizeBytes ||
+      this.activeSession.invocationCount >= this.maxInvocations;
+
+    if (needsNewSession) {
+      this.dispose();
+      const initOutcome = await this.createSession(
+        request,
+        logs,
+        maxLogs,
+        timeoutMs,
+        memoryLimitBytes,
+        maxStackSizeBytes,
+        started
+      );
+      if (initOutcome) return initOutcome as WorkScriptEvalOutcome<TResult>;
+    }
+
+    const session = this.activeSession;
+    if (!session) {
+      return {
+        ok: false,
+        code: 'SCRIPT_RUNTIME_ERROR',
+        message: 'Warm renderView session failed to initialize.',
+        logs,
+        elapsedMs: Date.now() - started,
+      };
+    }
+
+    // Reset per-call console capture and CPU interrupt deadline.
+    session.consoleSink.logs = logs;
+    session.consoleSink.maxLogs = maxLogs;
+    session.interruptState.timedOut = false;
+    session.interruptState.deadline = Date.now() + timeoutMs;
+
+    const { rt, vm, runFn } = session;
+    try {
+      // Drain any stale microtasks before invoking the hook.
+      const preDrainErr = rt.executePendingJobs();
+      if (preDrainErr.error) {
+        const msg = formatDumpedError(vm.dump(preDrainErr.error));
+        preDrainErr.error.dispose();
+        const timedOut = session.interruptState.timedOut;
+        this.dispose();
+        return {
+          ok: false,
+          code: classifyQuickJsError(msg, timedOut),
+          message: msg,
+          logs,
+          elapsedMs: Date.now() - started,
+        };
+      }
+
+      const payloadHandle = vm.newString(JSON.stringify(request.payload));
+      const callRes = vm.callFunction(runFn, vm.undefined, payloadHandle);
+      payloadHandle.dispose();
+
+      if (callRes.error) {
+        const msg = formatDumpedError(vm.dump(callRes.error));
+        callRes.error.dispose();
+        const timedOut = session.interruptState.timedOut;
+        this.dispose();
+        return {
+          ok: false,
+          code: classifyQuickJsError(msg, timedOut),
+          message: msg,
+          logs,
+          elapsedMs: Date.now() - started,
+        };
+      }
+
+      const promiseHandle = callRes.value;
+      const settledPromise = vm.resolvePromise(promiseHandle);
+      promiseHandle.dispose();
+
+      let settled = false;
+      const markedSettled = settledPromise.finally(() => {
+        settled = true;
+      });
+
+      const drainErr = rt.executePendingJobs();
+      if (drainErr.error) {
+        const msg = formatDumpedError(vm.dump(drainErr.error));
+        drainErr.error.dispose();
+        const timedOut = session.interruptState.timedOut;
+        this.dispose();
+        return {
+          ok: false,
+          code: classifyQuickJsError(msg, timedOut),
+          message: msg,
+          logs,
+          elapsedMs: Date.now() - started,
+        };
+      }
+
+      await Promise.resolve();
+      if (!settled) {
+        session.interruptState.timedOut = true;
+        this.dispose();
+        return {
+          ok: false,
+          code: 'SCRIPT_TIMEOUT',
+          message: 'Script returned an unresolved promise with no pending host operation.',
+          logs,
+          elapsedMs: Date.now() - started,
+        };
+      }
+
+      const resolved = await markedSettled;
+      if (resolved.error) {
+        const msg = formatDumpedError(vm.dump(resolved.error));
+        resolved.error.dispose();
+        const timedOut = session.interruptState.timedOut;
+        this.dispose();
+        return {
+          ok: false,
+          code: classifyQuickJsError(msg, timedOut),
+          message: msg,
+          logs,
+          elapsedMs: Date.now() - started,
+        };
+      }
+
+      const resultJson = vm.getString(resolved.value);
+      resolved.value.dispose();
+
+      // Drain any trailing microtasks scheduled after resolution so the queue stays clean.
+      const postDrainErr = rt.executePendingJobs();
+      if (postDrainErr.error) {
+        const msg = formatDumpedError(vm.dump(postDrainErr.error));
+        postDrainErr.error.dispose();
+        const timedOut = session.interruptState.timedOut;
+        this.dispose();
+        return {
+          ok: false,
+          code: classifyQuickJsError(msg, timedOut),
+          message: msg,
+          logs,
+          elapsedMs: Date.now() - started,
+        };
+      }
+
+      const envelope = JSON.parse(resultJson) as WorkScriptBootstrapEnvelope;
+      session.invocationCount += 1;
+      if (session.invocationCount >= this.maxInvocations) {
+        this.dispose();
+      }
+      return {
+        ok: true,
+        hasHook: envelope.hasHook,
+        result: envelope as unknown as TResult,
+        logs,
+        elapsedMs: Date.now() - started,
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      const timedOut = session.interruptState.timedOut;
+      this.dispose();
+      return {
+        ok: false,
+        code: classifyQuickJsError(msg, timedOut),
+        message: msg,
+        logs,
+        elapsedMs: Date.now() - started,
+      };
+    } finally {
+      session.interruptState.deadline = Number.POSITIVE_INFINITY;
+    }
+  }
+
+  private async createSession(
+    request: WarmRenderViewRequest,
+    logs: string[],
+    maxLogs: number,
+    timeoutMs: number,
+    memoryLimitBytes: number,
+    maxStackSizeBytes: number,
+    started: number
+  ): Promise<WorkScriptEvalOutcome<never> | null> {
+    const moduleMap = new Map<string, string>();
+    for (const m of request.modules) moduleMap.set(m.id, m.js);
+    if (!moduleMap.has(request.entry)) {
+      return {
+        ok: false,
+        code: 'SCRIPT_MODULE_ERROR',
+        message: `Entry module "${request.entry}" not found.`,
+        logs,
+        elapsedMs: Date.now() - started,
+      };
+    }
+
+    const QuickJS = await this.getQuickJs();
+    const rt: QuickJSRuntime = QuickJS.newRuntime();
+    const interruptState = {
+      deadline: Date.now() + timeoutMs,
+      timedOut: false,
+    };
+
+    rt.setMemoryLimit(memoryLimitBytes);
+    rt.setMaxStackSize(maxStackSizeBytes);
+    rt.setInterruptHandler(() => {
+      if (Date.now() >= interruptState.deadline) {
+        interruptState.timedOut = true;
+        return true;
+      }
+      return false;
+    });
+
+    const knownIds = new Set(moduleMap.keys());
+    rt.setModuleLoader(
+      (name) => {
+        const src = moduleMap.get(name);
+        if (src === undefined) return { error: new Error(`MODULE_NOT_FOUND: ${name}`) };
+        return src;
+      },
+      (base, req) => {
+        const normalized = normalizeModulePath(base, req, knownIds);
+        if (!normalized) return { error: new Error(`MODULE_NOT_FOUND: ${req}`) };
+        return normalized;
+      }
+    );
+
+    const vm = rt.newContext();
+    let runFn: QuickJSHandle | null = null;
+    try {
+      const consoleSink: SandboxConsoleSink = { logs, maxLogs };
+      attachSandboxConsoleSink(vm, consoleSink);
+
+      const bootstrapRes = vm.evalCode(
+        buildBootstrapSource(request.entry, 'renderView'),
+        INTERNAL_BOOTSTRAP_ID,
+        { type: 'module' }
+      );
+      if (bootstrapRes.error) {
+        const msg = formatDumpedError(vm.dump(bootstrapRes.error));
+        bootstrapRes.error.dispose();
+        throw new Error(msg);
+      }
+      const ns = bootstrapRes.value;
+      runFn = vm.getProp(ns, '__run');
+      ns.dispose();
+
+      // Drain any module top-level microtasks during initialization.
+      const initDrainErr = rt.executePendingJobs();
+      if (initDrainErr.error) {
+        const msg = formatDumpedError(vm.dump(initDrainErr.error));
+        initDrainErr.error.dispose();
+        throw new Error(msg);
+      }
+
+      interruptState.deadline = Number.POSITIVE_INFINITY;
+      this.generation += 1;
+      this.activeSession = {
+        digest: request.digest,
+        entry: request.entry,
+        memoryLimitBytes,
+        maxStackSizeBytes,
+        rt,
+        vm,
+        runFn,
+        consoleSink,
+        interruptState,
+        invocationCount: 0,
+      };
+      return null;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      try {
+        if (runFn?.alive) runFn.dispose();
+      } catch {}
+      try {
+        vm.dispose();
+      } catch {}
+      try {
+        rt.dispose();
+      } catch {}
+      return {
+        ok: false,
+        code: classifyQuickJsError(msg, interruptState.timedOut),
+        message: msg,
+        logs,
+        elapsedMs: Date.now() - started,
+      };
+    }
+  }
 }
 
 export class QuickJsNgWorkScriptEngine implements WorkScriptEngineAdapter {
@@ -544,6 +955,12 @@ export class QuickJsNgWorkScriptEngine implements WorkScriptEngineAdapter {
       });
     }
     return this.modulePromise;
+  }
+
+  createWarmRenderViewSession(
+    options?: WarmRenderViewSessionOptions
+  ): QuickJsWarmRenderViewSession {
+    return new QuickJsWarmRenderViewSession(() => this.getQuickJs(), options);
   }
 
   async inspectExports(

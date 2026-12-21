@@ -757,3 +757,124 @@ test('custom view authoring keeps prompt defaults, explicit frames, enum values 
   expect(guide).not.toContain('<ui:panel');
   expect(guide).toContain('<ui:note mode="easy|hard"><slot:key>');
 });
+
+test('off-screen non-stage CustomViewSurface defers worker rendering until scrolled near viewport while stage HUD updates immediately', async ({
+  page,
+  request,
+}) => {
+  const suffix = Date.now();
+  const workTitle = `뷰포트 게이팅 E2E ${suffix}`;
+
+  const fillerParagraphs = Array.from(
+    { length: 28 },
+    (_, i) =>
+      `장면 문단 ${i + 1}: 낡은 별관 복도를 따라 발걸음이 길게 이어진다. 창밖으로는 늦가을 빗줄기가 천천히 흘러내리고 있었다.`
+  ).join('\n\n');
+
+  const work = createEmptyNativeWork('roleplay');
+  work.premiseMd = '긴 대화에서 오프스크린 커스텀 뷰 지연 렌더링과 스테이지 HUD 우선 갱신 테스트.';
+  work.openings = [
+    {
+      id: 'op-long',
+      title: '긴 장면 시작',
+      textMd: `<ui:scene-card slot="top" />\n\n${fillerParagraphs}\n\n<ui:scene-card slot="bottom" />`,
+    },
+  ];
+  work.views = [
+    {
+      tag: 'scene-card',
+      title: '장면 카드',
+      placement: 'block',
+      props: [{ name: 'slot', type: 'string' }],
+      includeInPrompt: false,
+    },
+    {
+      tag: 'stage-hud',
+      title: '스테이지 HUD',
+      placement: 'stage',
+      includeInPrompt: false,
+    },
+  ];
+  work.scripts = {
+    entry: 'main.ts',
+    modules: [
+      {
+        id: 'main.ts',
+        language: 'ts',
+        source: `export function onAction(ctx: ActionContext) {
+  if (ctx.action.name === 'bump') {
+    ctx.incState('clicks', 1);
+  }
+}
+
+export function renderView(ctx: RenderViewContext) {
+  const clicks = Number(ctx.state.clicks ?? 0);
+  if (ctx.tag === 'stage-hud') {
+    return {
+      html: \`<div class="hud-pill"><span class="hud-count">클릭: \${clicks}</span><button type="button" class="hud-bump" data-ui-script="bump">+1</button></div>\`,
+      css: \`.hud-pill { position: fixed; right: 16px; bottom: 16px; pointer-events: auto; display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 999px; background: var(--_cv-surface); border: 1px solid var(--_cv-border); }\`,
+    };
+  }
+  if (ctx.tag === 'scene-card') {
+    const slot = String(ctx.props.slot ?? 'unknown');
+    return {
+      html: \`<div class="scene-badge" data-slot="\${ctx.escapeHtml(slot)}">카드(\${ctx.escapeHtml(slot)}): \${clicks}</div>\`,
+      css: \`.scene-badge { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--_cv-border); background: var(--_cv-surface); }\`,
+    };
+  }
+  return null;
+}`,
+      },
+    ],
+  };
+
+  await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: workTitle,
+    description: 'IntersectionObserver visibility gating & warm worker E2E',
+    work,
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await page.goto('/');
+  const form = await openWorkNewStory(page, workTitle);
+  await form.getByRole('button', { name: '채팅 만들기', exact: true }).click();
+
+  const stageLayer = page.getByTestId('work-stage-layer');
+  await expect(stageLayer).toBeVisible();
+
+  const hudCount = stageLayer.locator('.hud-count');
+  await expect(hudCount).toHaveText('클릭: 0');
+
+  const sceneCards = page.locator('[data-custom-view-surface="scene-card"]');
+  await expect(sceneCards).toHaveCount(2);
+
+  // Top card is scrolled off-screen or bottom card is visible depending on initial scroll;
+  // Scroll explicitly to top so top card is in view and bottom card is far below (> 400px).
+  await sceneCards.first().scrollIntoViewIfNeeded();
+  await expect(sceneCards.first().locator('.scene-badge')).toHaveText('카드(top): 0');
+
+  // Verify the bottom card is genuinely outside the viewport + 400px preload margin.
+  const bottomOffscreen = await sceneCards.last().evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return rect.top > window.innerHeight + 400;
+  });
+  expect(bottomOffscreen).toBe(true);
+
+  // Click stage HUD action button while bottom card is off-screen.
+  await stageLayer.locator('.hud-bump').click();
+  await expect(hudCount).toHaveText('클릭: 1');
+  await expect(sceneCards.first().locator('.scene-badge')).toHaveText('카드(top): 1');
+
+  // Off-screen bottom card should not have updated to '1' while outside the 400px margin.
+  const bottomBeforeScroll = await sceneCards.last().evaluate((el) => {
+    const host = el.querySelector('.custom-view-host');
+    return host?.shadowRoot?.textContent?.trim() ?? '';
+  });
+  expect(bottomBeforeScroll).not.toContain('카드(bottom): 1');
+
+  // Now scroll bottom card into view -> IntersectionObserver triggers render with latest state.
+  await sceneCards.last().scrollIntoViewIfNeeded();
+  await expect(sceneCards.last().locator('.scene-badge')).toHaveText('카드(bottom): 1');
+});

@@ -12,8 +12,19 @@ const WORKER_INIT_TIMEOUT_MS = 10_000;
 const WORKER_RENDER_TIMEOUT_MS = 2500;
 const RENDER_CACHE_MAX_ENTRIES = 128;
 
+export type WorkViewRenderPriority = 'stage' | 'visible' | 'background';
+
+const PRIORITY_RANK: Record<WorkViewRenderPriority, number> = {
+  stage: 3,
+  visible: 2,
+  background: 1,
+};
+
 type QueuedRequest = {
   id: number;
+  cacheKey: string;
+  priority: number;
+  surfaceKeys: Set<string>;
   message: WorkScriptWorkerRenderRequest;
   resolve: (result: WorkScriptWorkerRenderResult) => void;
 };
@@ -99,6 +110,42 @@ function resetWorker(reasonCode: string, reasonMessage: string): void {
   }
 }
 
+function takeNextQueuedRequest(): QueuedRequest | undefined {
+  if (dispatchQueue.length === 0) return undefined;
+  let bestIdx = 0;
+  let best = dispatchQueue[0]!;
+  for (let i = 1; i < dispatchQueue.length; i++) {
+    const candidate = dispatchQueue[i]!;
+    if (
+      candidate.priority > best.priority ||
+      (candidate.priority === best.priority && candidate.id < best.id)
+    ) {
+      bestIdx = i;
+      best = candidate;
+    }
+  }
+  dispatchQueue.splice(bestIdx, 1);
+  return best;
+}
+
+function supersedeQueuedSurfaceRequests(surfaceKey: string, nextCacheKey: string): void {
+  for (let i = dispatchQueue.length - 1; i >= 0; i--) {
+    const queued = dispatchQueue[i]!;
+    if (queued.cacheKey === nextCacheKey) continue;
+    if (!queued.surfaceKeys.delete(surfaceKey)) continue;
+    if (queued.surfaceKeys.size === 0) {
+      dispatchQueue.splice(i, 1);
+      queued.resolve({
+        ok: false,
+        code: 'REQUEST_SUPERSEDED',
+        message: 'Superseded by a newer render request for this view surface',
+        logs: [],
+        elapsedMs: 0,
+      });
+    }
+  }
+}
+
 function pumpQueue(): void {
   if (activeRequest !== null || dispatchQueue.length === 0) return;
   const worker = getOrCreateWorker();
@@ -115,7 +162,7 @@ function pumpQueue(): void {
     }
     return;
   }
-  const next = dispatchQueue.shift()!;
+  const next = takeNextQueuedRequest()!;
   const timeoutMs = workerInitialized ? WORKER_RENDER_TIMEOUT_MS : WORKER_INIT_TIMEOUT_MS;
   const timer = setTimeout(() => {
     if (activeRequest?.id !== next.id) return;
@@ -188,20 +235,44 @@ export function readCachedWorkViewRender(
   return cacheGet(cacheKey);
 }
 
+export function resetWorkScriptClient(): void {
+  resetWorker('WORKER_RESET', 'Script worker client was reset');
+  inFlightByKey.clear();
+  renderCache.clear();
+  nextRequestId = 1;
+}
+
 export async function renderWorkViewInWorker(params: {
   bundle: ReaderWorkScriptBundle;
   payload: ScriptRenderViewPayload;
   disableBotAssets: boolean;
   cacheKey?: string;
+  priority?: WorkViewRenderPriority;
+  surfaceKey?: string;
 }): Promise<WorkScriptWorkerRenderResult> {
   const key =
     params.cacheKey ??
     buildRenderViewCacheKey(params.bundle.digest, params.payload, params.disableBotAssets);
+  const priorityName: WorkViewRenderPriority =
+    params.priority ?? (params.payload.placement === 'stage' ? 'stage' : 'visible');
+  const priorityRank = PRIORITY_RANK[priorityName];
+
+  if (params.surfaceKey) {
+    supersedeQueuedSurfaceRequests(params.surfaceKey, key);
+  }
+
   const cached = cacheGet(key);
   if (cached) return cached;
 
   const existing = inFlightByKey.get(key);
-  if (existing) return existing;
+  if (existing) {
+    const queued = dispatchQueue.find((item) => item.cacheKey === key);
+    if (queued) {
+      if (priorityRank > queued.priority) queued.priority = priorityRank;
+      if (params.surfaceKey) queued.surfaceKeys.add(params.surfaceKey);
+    }
+    return existing;
+  }
 
   const worker = getOrCreateWorker();
   if (!worker) {
@@ -215,6 +286,8 @@ export async function renderWorkViewInWorker(params: {
   }
 
   const id = nextRequestId++;
+  const surfaceKeys = new Set<string>();
+  if (params.surfaceKey) surfaceKeys.add(params.surfaceKey);
   const promise = new Promise<WorkScriptWorkerRenderResult>((resolve) => {
     const message: WorkScriptWorkerRenderRequest = {
       id,
@@ -223,7 +296,14 @@ export async function renderWorkViewInWorker(params: {
       payload: params.payload,
       disableBotAssets: params.disableBotAssets,
     };
-    dispatchQueue.push({ id, message, resolve });
+    dispatchQueue.push({
+      id,
+      cacheKey: key,
+      priority: priorityRank,
+      surfaceKeys,
+      message,
+      resolve,
+    });
     pumpQueue();
   }).finally(() => {
     inFlightByKey.delete(key);

@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import {
@@ -13,12 +14,24 @@ import {
 } from '../core/custom-views.js';
 import { NATIVE_TRANSFER_VERSION_V6, NATIVE_TRANSFER_VERSION_V7 } from '../core/native-transfer.js';
 import {
+  QuickJsNgWorkScriptEngine,
+  type WorkScriptBootstrapEnvelope,
+} from '../core/quickjs-work-engine.js';
+import {
   clampDockCoords,
   computeDockSafeBounds,
   nudgeStageDragAnchor,
   resolveStageDragCoords,
   snapStageDragAnchor,
 } from '../web/features/reader/work-dock-layout.js';
+import {
+  renderWorkViewInWorker,
+  resetWorkScriptClient,
+} from '../web/features/reader/work-script-client.js';
+import type {
+  WorkScriptWorkerRenderRequest,
+  WorkScriptWorkerResponse,
+} from '../web/features/reader/work-script-worker.js';
 import {
   createEmptyNativeWork,
   usesNativeWorkV7Fields,
@@ -27,7 +40,12 @@ import {
 import { renderNativeOpeningTemplate } from '../core/opening-template.js';
 import { sanitizeWorkCss } from '../core/package-media.js';
 import { sha256Hex } from '../core/sha256.js';
-import { UIMORI_WORK_SCRIPT_DTS, validateNativeWorkScripts } from '../core/work-script-types.js';
+import {
+  type ReaderWorkScriptBundle,
+  type ScriptRenderViewPayload,
+  UIMORI_WORK_SCRIPT_DTS,
+  validateNativeWorkScripts,
+} from '../core/work-script-types.js';
 import { parseDeclarativeElementActions } from '../core/work-state-actions.js';
 import { createChatAsync } from '../server/chat/chat-creation.js';
 import { readerDetail } from '../server/chat/reader.js';
@@ -1427,5 +1445,358 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
       xRatio: 0.4,
       yRatio: 0.5,
     });
+  });
+
+  test('QuickJsWarmRenderViewSession reuses runtime per digest/entry, matches cold output, isolates digests, enforces timeouts, and recovers cleanly', async () => {
+    const engine = new QuickJsNgWorkScriptEngine(() =>
+      newQuickJSWASMModuleFromVariant(import('@jitl/quickjs-ng-wasmfile-release-sync'))
+    );
+    const session = engine.createWarmRenderViewSession({ maxInvocations: 4 });
+    onTestFinished(() => session.dispose());
+
+    const modulesA = [
+      {
+        id: 'fmt.js',
+        js: 'export function fmt(label, value) { return label + ":" + value; }',
+      },
+      {
+        id: 'main.js',
+        js: `import { fmt } from './fmt.js';
+let moduleCounter = 0;
+export function renderView(ctx) {
+  moduleCounter += 1;
+  console.log('render:' + ctx.tag + ':' + String(ctx.state.hp ?? 0));
+  if (ctx.props.mode === 'spin') {
+    while (true) {}
+  }
+  if (ctx.props.mode === 'throw') {
+    throw new Error('boom-render');
+  }
+  if (ctx.props.mode === 'dangle') {
+    return new Promise(() => {});
+  }
+  return {
+    html: '<div class="card" onclick="alert(1)">' + ctx.escapeHtml(fmt(ctx.tag, ctx.state.hp ?? 0)) + '</div>',
+    css: '.card { color: #fff; background: url("javascript:alert(1)"); }',
+    counter: moduleCounter,
+  };
+}`,
+      },
+    ];
+
+    const makePayload = (tag: string, hp: number, mode?: string) => ({
+      tag,
+      placement: 'block',
+      props: mode ? { mode } : {},
+      slots: {},
+      state: { hp },
+      controls: {},
+      meta: {
+        canChangeOpening: false,
+        openingId: null,
+        openingTitle: null,
+        userName: 'Reader',
+        sceneCount: 1,
+        turnNumber: 1,
+        bgm: null,
+        openings: [],
+      },
+      work: { id: 'w1', title: 'Work', openingIds: [], openings: [] },
+      imageAliases: {},
+      images: [],
+      audio: { tracks: [], themes: {} },
+      entities: [],
+      sceneText: '',
+      recentScenes: [],
+    });
+
+    // 1. Identical sanitized output vs cold evaluateHook
+    const coldRes = await engine.evaluateHook<WorkScriptBootstrapEnvelope>({
+      modules: modulesA,
+      entry: 'main.js',
+      hook: 'renderView',
+      payload: makePayload('hud', 90),
+    });
+    const warmRes1 = await session.renderView<WorkScriptBootstrapEnvelope>({
+      digest: 'digest-a',
+      modules: modulesA,
+      entry: 'main.js',
+      payload: makePayload('hud', 90),
+    });
+    expect(coldRes.ok).toBe(true);
+    expect(warmRes1.ok).toBe(true);
+    if (coldRes.ok && warmRes1.ok) {
+      const coldVal = coldRes.result?.returnValue as { html: string; css: string };
+      const warmVal = warmRes1.result?.returnValue as { html: string; css: string };
+      expect(sanitizeCustomViewHtml(warmVal.html)).toBe(sanitizeCustomViewHtml(coldVal.html));
+      expect(sanitizeWorkCss(warmVal.css)).toBe(sanitizeWorkCss(coldVal.css));
+      expect(warmRes1.logs).toEqual(['render:hud:90']);
+    }
+    expect(session.runtimeGeneration).toBe(1);
+    expect(session.activeDigest).toBe('digest-a');
+
+    // 2. Reuses warm runtime for matching digest/entry and resets per-call logs
+    const warmRes2 = await session.renderView<WorkScriptBootstrapEnvelope>({
+      digest: 'digest-a',
+      modules: modulesA,
+      entry: 'main.js',
+      payload: makePayload('hud', 75),
+    });
+    expect(warmRes2.ok).toBe(true);
+    if (warmRes2.ok) {
+      expect(warmRes2.logs).toEqual(['render:hud:75']);
+    }
+    expect(session.runtimeGeneration).toBe(1);
+    expect(session.invocationCount).toBe(2);
+
+    // 3. Per-call timeout interrupts infinite loop and disposes session so next call recovers
+    const timeoutRes = await session.renderView<WorkScriptBootstrapEnvelope>({
+      digest: 'digest-a',
+      modules: modulesA,
+      entry: 'main.js',
+      payload: makePayload('hud', 75, 'spin'),
+      limits: { timeoutMs: 100 },
+    });
+    expect(timeoutRes.ok).toBe(false);
+    if (!timeoutRes.ok) expect(timeoutRes.code).toBe('SCRIPT_TIMEOUT');
+    expect(session.activeDigest).toBeNull();
+
+    const recoveredAfterTimeout = await session.renderView<WorkScriptBootstrapEnvelope>({
+      digest: 'digest-a',
+      modules: modulesA,
+      entry: 'main.js',
+      payload: makePayload('hud', 60),
+    });
+    expect(recoveredAfterTimeout.ok).toBe(true);
+    expect(session.runtimeGeneration).toBe(2);
+
+    // 4. Runtime error disposes session and recovers cleanly
+    const errRes = await session.renderView<WorkScriptBootstrapEnvelope>({
+      digest: 'digest-a',
+      modules: modulesA,
+      entry: 'main.js',
+      payload: makePayload('hud', 60, 'throw'),
+    });
+    expect(errRes.ok).toBe(false);
+    if (!errRes.ok) expect(errRes.code).toBe('SCRIPT_RUNTIME_ERROR');
+    expect(session.activeDigest).toBeNull();
+
+    // 5. Unresolved promise times out and recovers cleanly
+    const dangleRes = await session.renderView<WorkScriptBootstrapEnvelope>({
+      digest: 'digest-a',
+      modules: modulesA,
+      entry: 'main.js',
+      payload: makePayload('hud', 60, 'dangle'),
+      limits: { timeoutMs: 100 },
+    });
+    expect(dangleRes.ok).toBe(false);
+    if (!dangleRes.ok) expect(dangleRes.code).toBe('SCRIPT_TIMEOUT');
+    expect(session.activeDigest).toBeNull();
+
+    // 6. Different bundle.digest creates a fresh isolated runtime
+    const modulesB = [
+      {
+        id: 'main.js',
+        js: `let isolated = 0;
+export function renderView(ctx) {
+  isolated += 1;
+  return '<span>B:' + isolated + ':' + ctx.tag + '</span>';
+}`,
+      },
+    ];
+    const resB = await session.renderView<WorkScriptBootstrapEnvelope>({
+      digest: 'digest-b',
+      modules: modulesB,
+      entry: 'main.js',
+      payload: makePayload('badge', 10),
+    });
+    expect(resB.ok).toBe(true);
+    if (resB.ok) {
+      expect(resB.result?.returnValue).toBe('<span>B:1:badge</span>');
+    }
+    const genBeforeCap = session.runtimeGeneration;
+
+    // 7. Bounded invocation cap (maxInvocations = 4) disposes after 4th call and recreates on 5th
+    for (let i = 2; i <= 4; i++) {
+      const r = await session.renderView<WorkScriptBootstrapEnvelope>({
+        digest: 'digest-b',
+        modules: modulesB,
+        entry: 'main.js',
+        payload: makePayload('badge', i),
+      });
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.result?.returnValue).toBe(`<span>B:${i}:badge</span>`);
+    }
+    expect(session.activeDigest).toBeNull();
+    const afterCap = await session.renderView<WorkScriptBootstrapEnvelope>({
+      digest: 'digest-b',
+      modules: modulesB,
+      entry: 'main.js',
+      payload: makePayload('badge', 5),
+    });
+    expect(afterCap.ok).toBe(true);
+    if (afterCap.ok) expect(afterCap.result?.returnValue).toBe('<span>B:1:badge</span>');
+    expect(session.runtimeGeneration).toBe(genBeforeCap + 1);
+  });
+
+  test('work-script-client prioritizes stage requests over queued scene requests and supersedes stale requests per surface', async () => {
+    const originalWorker = globalThis.Worker;
+    const dispatched: WorkScriptWorkerRenderRequest[] = [];
+    let workerInstance: {
+      onmessage: ((event: MessageEvent<WorkScriptWorkerResponse>) => void) | null;
+      onerror: ((event: ErrorEvent) => void) | null;
+      postMessage: (msg: WorkScriptWorkerRenderRequest) => void;
+      terminate: () => void;
+    } | null = null;
+
+    class MockWorker {
+      onmessage: ((event: MessageEvent<WorkScriptWorkerResponse>) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      constructor() {
+        workerInstance = this;
+      }
+      postMessage(msg: WorkScriptWorkerRenderRequest) {
+        dispatched.push(msg);
+      }
+      terminate() {}
+    }
+
+    globalThis.Worker = MockWorker as unknown as typeof Worker;
+    resetWorkScriptClient();
+    onTestFinished(() => {
+      resetWorkScriptClient();
+      globalThis.Worker = originalWorker;
+    });
+
+    const bundle: ReaderWorkScriptBundle = {
+      digest: 'queue-digest-1',
+      entry: 'main.js',
+      modules: [{ id: 'main.js', js: 'export function renderView() { return "<div/>"; }' }],
+      hooks: ['renderView'],
+      auxEnabled: false,
+    };
+
+    const makePayload = (
+      tag: string,
+      placement: 'block' | 'stage',
+      turnNumber: number
+    ): ScriptRenderViewPayload => ({
+      tag,
+      placement,
+      props: {},
+      slots: {},
+      state: { turnNumber },
+      controls: {},
+      meta: {
+        canChangeOpening: false,
+        openingId: null,
+        openingTitle: null,
+        userName: 'Reader',
+        sceneCount: 1,
+        turnNumber,
+        bgm: null,
+        openings: [],
+      },
+      work: { id: 'w1', title: 'Work', openingIds: [], openings: [] },
+      imageAliases: {},
+      images: [],
+      audio: { tracks: [], themes: {} },
+      entities: [],
+      sceneText: '',
+      recentScenes: [],
+    });
+
+    // 1. First request starts immediately as the active worker request
+    const pActive = renderWorkViewInWorker({
+      bundle,
+      payload: makePayload('scene-0', 'block', 1),
+      disableBotAssets: false,
+      priority: 'visible',
+      surfaceKey: 'surface-0',
+    });
+    expect(dispatched.map((d) => d.payload.tag)).toEqual(['scene-0']);
+
+    // 2. Enqueue a background scene request, a visible scene request, a superseded update, and a stage HUD request
+    const pBackground = renderWorkViewInWorker({
+      bundle,
+      payload: makePayload('scene-bg', 'block', 1),
+      disableBotAssets: false,
+      priority: 'background',
+      surfaceKey: 'surface-bg',
+    });
+    const pSceneOld = renderWorkViewInWorker({
+      bundle,
+      payload: makePayload('scene-1', 'block', 1),
+      disableBotAssets: false,
+      priority: 'visible',
+      surfaceKey: 'surface-1',
+    });
+    const pSceneNew = renderWorkViewInWorker({
+      bundle,
+      payload: makePayload('scene-1', 'block', 2),
+      disableBotAssets: false,
+      priority: 'visible',
+      surfaceKey: 'surface-1',
+    });
+    const pStage = renderWorkViewInWorker({
+      bundle,
+      payload: makePayload('hud-stage', 'stage', 2),
+      disableBotAssets: false,
+      priority: 'stage',
+      surfaceKey: 'surface-stage',
+    });
+
+    // Superseded request resolves immediately without ever being dispatched
+    const oldResult = await pSceneOld;
+    expect(oldResult.ok).toBe(false);
+    if (!oldResult.ok) expect(oldResult.code).toBe('REQUEST_SUPERSEDED');
+
+    // Drain active -> expect stage HUD to overtake visible scene-1 and background scene-bg
+    const respondNext = () => {
+      const latest = dispatched.at(-1)!;
+      workerInstance?.onmessage?.({
+        data: {
+          id: latest.id,
+          result: {
+            ok: true,
+            hasHook: true,
+            html: `<div>${latest.payload.tag}:${latest.payload.meta.turnNumber}</div>`,
+            logs: [],
+            elapsedMs: 1,
+          },
+        },
+      } as unknown as MessageEvent<WorkScriptWorkerResponse>);
+    };
+
+    respondNext(); // finishes scene-0 -> dispatches hud-stage
+    expect(dispatched.map((d) => d.payload.tag)).toEqual(['scene-0', 'hud-stage']);
+
+    respondNext(); // finishes hud-stage -> dispatches scene-1 (turn 2, not turn 1)
+    expect(dispatched.map((d) => `${d.payload.tag}@${d.payload.meta.turnNumber}`)).toEqual([
+      'scene-0@1',
+      'hud-stage@2',
+      'scene-1@2',
+    ]);
+
+    respondNext(); // finishes scene-1@2 -> dispatches scene-bg@1
+    expect(dispatched.map((d) => `${d.payload.tag}@${d.payload.meta.turnNumber}`)).toEqual([
+      'scene-0@1',
+      'hud-stage@2',
+      'scene-1@2',
+      'scene-bg@1',
+    ]);
+
+    respondNext(); // finishes scene-bg@1
+
+    const [rActive, rStage, rSceneNew, rBackground] = await Promise.all([
+      pActive,
+      pStage,
+      pSceneNew,
+      pBackground,
+    ]);
+    expect(rActive.ok && rActive.html).toBe('<div>scene-0:1</div>');
+    expect(rStage.ok && rStage.html).toBe('<div>hud-stage:2</div>');
+    expect(rSceneNew.ok && rSceneNew.html).toBe('<div>scene-1:2</div>');
+    expect(rBackground.ok && rBackground.html).toBe('<div>scene-bg:1</div>');
   });
 });

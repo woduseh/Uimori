@@ -1,5 +1,5 @@
 import type { DirectingSection } from '../story/DirectingPanel.js';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   resolveCustomViewProps,
   type CustomViewMetaContext,
@@ -299,6 +299,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
   onApplyComposerPrefill,
   onRequestPrefillConfirm,
   onActionNotice,
+  onHostElement,
 }: {
   view: NativeCustomViewDefinition;
   html: string;
@@ -315,8 +316,16 @@ const ShadowHostBody = memo(function ShadowHostBody({
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
   onRequestPrefillConfirm?: (text: string) => void;
   onActionNotice?: (notice: string | null) => void;
+  onHostElement?: (el: HTMLDivElement | null) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const setHostElement = useCallback(
+    (node: HTMLDivElement | null) => {
+      hostRef.current = node;
+      onHostElement?.(node);
+    },
+    [onHostElement]
+  );
   const contentRootRef = useRef<HTMLDivElement | null>(null);
   const fallbackStyleRef = useRef<HTMLStyleElement | null>(null);
   const stageDraggableRef = useRef<StageDraggableController | null>(null);
@@ -861,7 +870,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
   const isInline = placement === 'inline';
   return (
     <div
-      ref={hostRef}
+      ref={setHostElement}
       className={`custom-view-host custom-view-${placement}`}
       data-custom-view={view.tag}
       data-placement={placement}
@@ -869,6 +878,8 @@ const ShadowHostBody = memo(function ShadowHostBody({
     />
   );
 });
+
+export const CUSTOM_VIEW_PRELOAD_MARGIN_PX = 400;
 
 const EMPTY_IMAGES: readonly WorkScriptImageEntry[] = [];
 const EMPTY_ENTITIES: readonly WorkScriptEntitySummary[] = [];
@@ -914,11 +925,45 @@ export const CustomViewSurface = memo(function CustomViewSurface({
 }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingPrefill, setPendingPrefill] = useState<string | null>(null);
+  const surfaceInstanceId = useId();
 
+  const placement = view.placement ?? 'block';
+  const isStage = placement === 'stage';
   const hasScriptBundle = Boolean(scriptRuntime?.bundle?.modules.length);
 
+  const [observedElement, setObservedElement] = useState<HTMLDivElement | null>(null);
+  const [isNearViewport, setIsNearViewport] = useState<boolean>(
+    () => isStage || typeof IntersectionObserver === 'undefined'
+  );
+
+  useEffect(() => {
+    if (isStage || typeof IntersectionObserver === 'undefined') {
+      setIsNearViewport(true);
+      return;
+    }
+    if (!observedElement) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.target === observedElement) {
+            setIsNearViewport(entry.isIntersecting);
+          }
+        }
+      },
+      { rootMargin: `${CUSTOM_VIEW_PRELOAD_MARGIN_PX}px 0px` }
+    );
+    observer.observe(observedElement);
+    return () => {
+      observer.disconnect();
+    };
+  }, [isStage, observedElement]);
+
+  const shouldRenderScript = isStage || isNearViewport;
+
   const scriptPayload = useMemo<ScriptRenderViewPayload | null>(() => {
-    if (!hasScriptBundle || !scriptRuntime?.bundle || !workStateReady) return null;
+    if (!hasScriptBundle || !scriptRuntime?.bundle || !workStateReady || !shouldRenderScript) {
+      return null;
+    }
     const cleanAliases: Record<string, string> = {};
     if (!disableBotAssets && imageAliases) {
       for (const [k, v] of Object.entries(imageAliases)) {
@@ -928,7 +973,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
     const openings = scriptRuntime.openings ?? EMPTY_OPENINGS;
     return {
       tag: view.tag,
-      placement: view.placement ?? 'block',
+      placement,
       props: resolveCustomViewProps(view, occurrence.attrs),
       slots: { ...occurrence.slots },
       state: workState ?? {},
@@ -963,10 +1008,12 @@ export const CustomViewSurface = memo(function CustomViewSurface({
     disableBotAssets,
     imageAliases,
     view,
+    placement,
     occurrence.attrs,
     occurrence.slots,
     workState,
     workStateReady,
+    shouldRenderScript,
     workControls,
     chatId,
     viewMeta,
@@ -974,10 +1021,10 @@ export const CustomViewSurface = memo(function CustomViewSurface({
 
   const cacheKey = useMemo(
     () =>
-      scriptPayload && scriptRuntime?.bundle
+      shouldRenderScript && scriptPayload && scriptRuntime?.bundle
         ? buildRenderViewCacheKey(scriptRuntime.bundle.digest, scriptPayload, disableBotAssets)
         : null,
-    [scriptPayload, scriptRuntime?.bundle, disableBotAssets]
+    [shouldRenderScript, scriptPayload, scriptRuntime?.bundle, disableBotAssets]
   );
 
   const [workerRender, setWorkerRender] = useState<{
@@ -999,9 +1046,18 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   });
 
   const renderScope = `${chatId ?? ''}:${view.tag}`;
+  const surfaceKey = `${renderScope}:${occurrence.id}:${surfaceInstanceId}`;
 
   useEffect(() => {
-    if (!hasScriptBundle || !scriptRuntime?.bundle || !scriptPayload || !cacheKey) return;
+    if (
+      !shouldRenderScript ||
+      !hasScriptBundle ||
+      !scriptRuntime?.bundle ||
+      !scriptPayload ||
+      !cacheKey
+    ) {
+      return;
+    }
     const hit = readCachedWorkViewRender(cacheKey);
     if (hit && hit.ok) {
       setWorkerRender({
@@ -1018,6 +1074,8 @@ export const CustomViewSurface = memo(function CustomViewSurface({
       payload: scriptPayload,
       disableBotAssets,
       cacheKey,
+      priority: isStage ? 'stage' : 'visible',
+      surfaceKey,
     }).then((res) => {
       if (cancelled) return;
       if (res.ok) {
@@ -1027,7 +1085,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
           html: res.html,
           ...(res.css ? { css: res.css } : {}),
         });
-      } else {
+      } else if (res.code !== 'REQUEST_SUPERSEDED') {
         setWorkerRender({ key: cacheKey, scope: renderScope, html: null, error: res.message });
       }
     });
@@ -1035,12 +1093,15 @@ export const CustomViewSurface = memo(function CustomViewSurface({
       cancelled = true;
     };
   }, [
+    shouldRenderScript,
     hasScriptBundle,
     scriptRuntime?.bundle,
     scriptPayload,
     cacheKey,
     disableBotAssets,
     renderScope,
+    isStage,
+    surfaceKey,
   ]);
 
   const activeWorkerRender =
@@ -1083,8 +1144,6 @@ export const CustomViewSurface = memo(function CustomViewSurface({
       </div>
     ) : null;
 
-  const placement = view.placement ?? 'block';
-
   if (placement === 'inline') {
     return (
       <>
@@ -1102,6 +1161,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
           onApplyComposerPrefill={onApplyComposerPrefill}
           onRequestPrefillConfirm={setPendingPrefill}
           onActionNotice={setNotice}
+          onHostElement={setObservedElement}
         />
         {renderPrefillConfirm()}
         {effectiveNotice && (
@@ -1115,6 +1175,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
 
   return (
     <div
+      ref={isStage ? undefined : setObservedElement}
       className="custom-view-surface-wrap"
       data-custom-view-surface={view.tag}
       data-placement={placement}
