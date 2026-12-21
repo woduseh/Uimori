@@ -77,7 +77,7 @@ export function RunNotices({
       {(readyContext || run.contextSummary?.status !== 'ready') && (
         <ContextSummaryStatus summary={run.contextSummary} />
       )}
-      {shownError && <RunError error={shownError} status={run.status} rejection={run.rejection} />}
+      {shownError && <RunError error={shownError} status={run.status} />}
       {run.rejection && <ProviderRejectionNotice rejection={run.rejection} />}
       {run.status === 'refused' && <p className="error">{'모델이 생성을 거절했어요.'}</p>}
     </>

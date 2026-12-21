@@ -188,7 +188,7 @@ for (const width of [360]) {
       .getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
       .fill('짧은 은발과 초록 눈');
     await expect(
-      references.getByText('직접 선택 1 / 8 · 인물과 착장 포함 1 / 64', { exact: true })
+      references.getByText('직접 선택 1 / 8, 인물과 착장 포함 1 / 64', { exact: true })
     ).toBeVisible();
     await profile.getByRole('button', { name: '참조 이미지 선택', exact: true }).click();
     await page
@@ -993,10 +993,9 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       .getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
       .fill('silver hair, red eyes');
     await profile.getByRole('button', { name: '복장 추가', exact: true }).click();
-    await expect(profile.getByLabel('고정 외형 (머리, 눈, 체형)', { exact: true })).toHaveAttribute(
-      'maxlength',
-      '4000'
-    );
+    await expect(
+      profile.getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
+    ).toHaveAttribute('maxlength', '4000');
     await expect(profile.getByLabel('복장 이름', { exact: true })).toHaveAttribute(
       'maxlength',
       '200'
