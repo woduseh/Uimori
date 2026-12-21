@@ -368,4 +368,26 @@ describe('RunError and RunNotices', () => {
     expect(html).toContain('프롬프트나 모델 설정을 확인한 뒤 다시 시도해 주세요.');
     expect(html).toContain('<small>오류 코드: EMPTY_COMPLETION</small>');
   });
+
+  test('RunNotices does not duplicate ProviderRejectionNotice text when run carries rejection', () => {
+    const rejection = {
+      httpStatus: 400,
+      options: ['reasoningMode' as const],
+      message: 'Unknown parameter: reasoning_effort',
+    };
+    const html = renderToStaticMarkup(
+      createElement(RunNotices, {
+        run: makeReaderRun({
+          status: 'failed',
+          error: 'HTTP_400',
+          rejection,
+        }),
+        readyContext: false,
+      })
+    );
+    expect(html).toContain('<small>오류 코드: HTTP_400</small>');
+    expect(html).toContain('Unknown parameter: reasoning_effort');
+    const summaryMatches = html.match(/추론 모드/gu) ?? [];
+    expect(summaryMatches).toHaveLength(1);
+  });
 });

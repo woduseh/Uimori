@@ -947,7 +947,9 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
     .fill('원고 선택으로 바로 확정한 서사 사실');
   const presentationRefresh = page.waitForResponse(
     (res) =>
-      res.url().includes(`/sources/${scene1.id}/presentation`) && res.request().method() === 'GET'
+      (res.url().includes(`/sources/${scene1.id}/presentation`) &&
+        res.request().method() === 'GET') ||
+      (res.url().includes('/presentations/batch') && res.request().method() === 'POST')
   );
   await popover.getByTestId('selection-narrative-save').click();
   await expect(popover).toBeHidden();
