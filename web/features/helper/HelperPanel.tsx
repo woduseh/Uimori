@@ -891,6 +891,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       modal={modal}
       role={expanded ? 'main' : modal ? 'dialog' : ''}
       label={expanded ? '도우미' : '도우미 패널'}
+      tabIndex={expanded ? -1 : undefined}
       escapeCloses={!expanded}
       onClose={closePanel}
     >

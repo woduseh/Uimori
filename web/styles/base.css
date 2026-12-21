@@ -414,6 +414,45 @@
     outline: var(--focus-ring-width) solid var(--focus-ring);
     outline-offset: 3px;
   }
+  .skip-link {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: var(--z-takeover);
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-h-compact);
+    padding: 10px 16px;
+    background: var(--surface-raised);
+    color: var(--text);
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-control);
+    box-shadow: var(--shadow-float);
+    font-size: var(--font-body);
+    font-weight: var(--weight-semibold);
+    line-height: var(--leading-normal);
+    text-decoration: none;
+    transform: translateY(-200%);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .skip-link:focus,
+  .skip-link:focus-visible {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  #main-content:focus:not(:focus-visible),
+  #helper-panel:focus:not(:focus-visible) {
+    outline: none;
+  }
+  #main-content:focus-visible,
+  #helper-panel:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: calc(-1 * var(--focus-ring-width));
+  }
   h1,
   h2,
   h3,

@@ -45,6 +45,7 @@ import { WorkspaceDialogs } from './WorkspaceDialogs.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 import { MobileNavigationButton, WorkspaceNavigation } from './WorkspaceNavigation.js';
 import { useWorkspaceChromeInsets } from './chrome-insets.js';
+import { useWorkspaceDocumentTitle } from './useWorkspaceDocumentTitle.js';
 
 function DraftRequestPreviewDialog({
   draft,
@@ -118,9 +119,12 @@ export function WorkspaceShell() {
     renderSidePanelTabs,
   } = useWorkspaceNavState();
   const actions = useWorkspaceActions();
+  useWorkspaceDocumentTitle();
 
   const { modal, library, mountedChatTools, guide, importBot, pendingNotification } = state;
   const reading = focus && !helperWorkspaceOpen && s.destination === 'story' && !!s.selected;
+  const showSkipLink = !compact && !(focus && !helperWorkspaceOpen);
+  const skipTargetId = helperWorkspaceOpen ? 'helper-panel' : 'main-content';
   const sidebarMaximum = Math.min(
     SIDEBAR_MAX_WIDTH,
     viewportWidth - MIN_CENTER_WIDTH - (workspacePanelOpen && !panelModal ? shownPanelWidth : 0)
@@ -167,6 +171,19 @@ export function WorkspaceShell() {
 
   return (
     <>
+      {showSkipLink && (
+        <a
+          className="skip-link"
+          href={`#${skipTargetId}`}
+          onClick={(event) => {
+            event.preventDefault();
+            const target = document.getElementById(skipTargetId);
+            if (target instanceof HTMLElement) target.focus();
+          }}
+        >
+          {'본문으로 건너뛰기'}
+        </a>
+      )}
       <div
         className={`app-shell ${reading ? 'focus-reading' : ''} ${sidebarHidden ? 'sidebar-collapsed' : ''} ${directingVisible ? 'directing-open' : ''} ${optionsVisible ? 'options-open' : ''} ${helperOpen ? 'helper-open' : ''} ${helperWorkspaceOpen ? 'helper-expanded' : ''} ${workspacePanelOpen ? (panelModal ? 'panel-overlay' : 'panel-docked') : ''}`}
         style={
@@ -206,7 +223,13 @@ export function WorkspaceShell() {
             }}
           />
         )}
-        <main ref={workspaceRef} className="story-workspace" hidden={helperWorkspaceOpen}>
+        <main
+          ref={workspaceRef}
+          id="main-content"
+          tabIndex={-1}
+          className="story-workspace"
+          hidden={helperWorkspaceOpen}
+        >
           {s.destination === 'story' && <StoryWorkspaceHeader />}
           {!helperWorkspaceOpen && <AppUpdateBanner />}
           {pendingNotification && (
