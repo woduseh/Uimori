@@ -32,7 +32,7 @@ import { PackageStartPicker, type PackageStartSelection } from '../library/Packa
 import { ReaderGallery, ReaderPortraitButton } from '../reader/ReaderGallery.js';
 import { PinnedBoardDock } from '../reader/PinnedBoardDock.js';
 import { SceneStage } from '../reader/visuals/SceneStage.js';
-import { VisualStageProvider, useVisualStage } from '../reader/visuals/VisualStageContext.js';
+import { VisualStageProvider, useVisualStageState } from '../reader/visuals/VisualStageContext.js';
 import {
   resolveEffectiveVisualDensity,
   resolveWorkProseAttributes,
@@ -242,7 +242,7 @@ function VisualStageDockHost() {
     setVisualStageCollapsed,
     setVisualDensity,
   } = usePresentation();
-  const { activeStage, vnStageEnabled } = useVisualStage();
+  const { activeStage, vnStageEnabled } = useVisualStageState();
 
   if (!s.detail || sourceEditing || !vnStageEnabled || !activeStage) return null;
 
