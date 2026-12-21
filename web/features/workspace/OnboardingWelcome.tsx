@@ -9,6 +9,7 @@ export function OnboardingWelcome({
   onOpenConnections,
   onOpenModels,
   onShowLibrary,
+  onCreateWork,
   onImportRisu,
   onOpenPromptLibrary,
   onNewStory,
@@ -21,6 +22,7 @@ export function OnboardingWelcome({
   onOpenConnections: () => void;
   onOpenModels: () => void;
   onShowLibrary: () => void;
+  onCreateWork?: () => void;
   onImportRisu?: () => void;
   onOpenPromptLibrary: () => void;
   onNewStory: () => void;
@@ -29,7 +31,7 @@ export function OnboardingWelcome({
   return (
     <div className="onboarding-board" data-testid="onboarding-board">
       <div className="onboarding-hero">
-        <h2>{'RisuAI 자료로 첫 이야기 시작하기'}</h2>
+        <h2>{'첫 이야기 시작하기'}</h2>
       </div>
 
       <ol className="onboarding-steps">
@@ -85,7 +87,7 @@ export function OnboardingWelcome({
           </span>
           <div className="onboarding-step-body">
             <div className="onboarding-step-head">
-              <strong>{'카드와 프리셋 가져오기'}</strong>
+              <strong>{'작품 만들기 또는 자료 가져오기'}</strong>
               {botCount > 0 && (
                 <span className="onboarding-step-status">
                   <CheckIcon size={14} aria-hidden="true" />
@@ -95,24 +97,23 @@ export function OnboardingWelcome({
             </div>
             <p>
               {
-                '카드(.charx, .png)와 모듈(.risum)은 서재에서, 프리셋(.risup)은 프롬프트에서 가져와요.'
+                '새 작품을 직접 만들거나, 서재에서 Risu 카드(.charx, .png)와 모듈(.risum)을, 프롬프트에서 프리셋(.risup)을 가져와요.'
               }
             </p>
             <div className="onboarding-step-actions">
+              <button
+                type="button"
+                className={mainReady && botCount === 0 ? 'primary' : 'secondary'}
+                onClick={onCreateWork ?? onShowLibrary}
+              >
+                {'새 작품 만들기'}
+              </button>
               {onImportRisu ? (
-                <button
-                  type="button"
-                  className={mainReady && botCount === 0 ? 'primary' : 'secondary'}
-                  onClick={onImportRisu}
-                >
+                <button type="button" className="secondary" onClick={onImportRisu}>
                   {'Risu 파일 가져오기'}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className={mainReady && botCount === 0 ? 'primary' : 'secondary'}
-                  onClick={onShowLibrary}
-                >
+                <button type="button" className="secondary" onClick={onShowLibrary}>
                   {'서재 열기'}
                 </button>
               )}
@@ -142,11 +143,17 @@ export function OnboardingWelcome({
               <button
                 type="button"
                 className={botCount > 0 ? 'primary' : 'secondary'}
+                disabled={botCount === 0}
                 onClick={onNewStory}
               >
                 {'새 채팅'}
               </button>
             </div>
+            {botCount === 0 && (
+              <p className="onboarding-step-hint">
+                {'2단계에서 작품을 만들거나 봇을 가져온 뒤 시작할 수 있어요.'}
+              </p>
+            )}
           </div>
         </li>
       </ol>

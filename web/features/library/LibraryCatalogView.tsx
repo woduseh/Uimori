@@ -395,6 +395,7 @@ export function LibraryCatalogView({
           onOpenConnections={onOpenConnections}
           onOpenModels={onOpenModels}
           onShowLibrary={() => {}}
+          onCreateWork={onOpenNewWork}
           onImportRisu={onRequestImport}
           onOpenPromptLibrary={onOpenPromptLibrary}
           onNewStory={onNewStory}
@@ -407,43 +408,41 @@ export function LibraryCatalogView({
         className="library-empty"
         title={emptyHeading}
         actions={
-          (query || folder !== 'all') && (
-            <>
-              {!query && onOpenNewWork && (
-                <button type="button" className="primary" onClick={onOpenNewWork}>
-                  <AddIcon size={20} aria-hidden="true" />
-                  {'새 작품'}
-                </button>
-              )}
-              {!query && (
-                <button
-                  type="button"
-                  className={onOpenNewWork ? 'secondary' : undefined}
-                  onClick={onOpenNew}
-                >
-                  <AddIcon size={20} aria-hidden="true" />
-                  {`${contentLabelKeys[tab]} 만들기`}
-                </button>
-              )}
-              {query && (
-                <button type="button" className="secondary" onClick={() => onQueryChange('')}>
-                  {'검색 지우기'}
-                </button>
-              )}
-              {folder !== 'all' && (
-                <button type="button" className="secondary" onClick={() => onFolderChange('all')}>
-                  {'전체 보기'}
-                </button>
-              )}
-            </>
-          )
+          <>
+            {!query && onOpenNewWork && (
+              <button type="button" className="primary" onClick={onOpenNewWork}>
+                <AddIcon size={20} aria-hidden="true" />
+                {'새 작품'}
+              </button>
+            )}
+            {!query && (
+              <button
+                type="button"
+                className={onOpenNewWork ? 'secondary' : undefined}
+                onClick={onOpenNew}
+              >
+                <AddIcon size={20} aria-hidden="true" />
+                {`${contentLabelKeys[tab]} 만들기`}
+              </button>
+            )}
+            {query && (
+              <button type="button" className="secondary" onClick={() => onQueryChange('')}>
+                {'검색 지우기'}
+              </button>
+            )}
+            {folder !== 'all' && (
+              <button type="button" className="secondary" onClick={() => onFolderChange('all')}>
+                {'전체 보기'}
+              </button>
+            )}
+          </>
         }
       >
         {!query &&
           folder === 'all' &&
           (tab === 'bot'
             ? '첫 자료를 등록하거나 Risu 카드(.charx)를 가져와 작업실을 채워 보세요.'
-            : '상단의 추가 버튼으로 첫 자료를 등록해 작업실을 채워 보세요.')}
+            : `첫 ${contentLabelKeys[tab]} 자료를 만들어 작업실을 채워 보세요.`)}
       </EmptyState>
     ));
 

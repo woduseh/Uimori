@@ -1,5 +1,5 @@
 import { formatNumber } from '../../lib/format.js';
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CheckIcon, DropdownIcon, SearchIcon } from '../../ui/ui-icons.js';
 import type { ContentRole } from '../../../core/risu-content.js';
 import { libraryCategory, libraryFolderOf } from '../../../core/library-organization.js';
@@ -29,6 +29,7 @@ export function ContentPicker({
   noneLabel = '없음',
   selectedContent,
   excludeIds = [],
+  emptyAction,
 }: {
   library: Library;
   value: string;
@@ -41,6 +42,7 @@ export function ContentPicker({
   noneLabel?: string;
   selectedContent?: Content | null;
   excludeIds?: string[];
+  emptyAction?: ReactNode;
 }) {
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState(''),
@@ -257,7 +259,12 @@ export function ContentPicker({
           {visible.map((content) =>
             renderChoice(reference(content) === value && current ? current : content)
           )}
-          {!candidates.length && <EmptyState title={emptyTitle} />}
+          {!candidates.length && (
+            <EmptyState
+              title={emptyTitle}
+              actions={!needle && activeFolder === 'all' ? emptyAction : undefined}
+            />
+          )}
         </div>
         {candidates.length > visibleCount && (
           <button

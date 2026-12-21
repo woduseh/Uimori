@@ -415,9 +415,15 @@
   }
 }
 .bot-navigation-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
   padding: 16px 4px;
   font-size: var(--font-small);
   color: var(--muted);
+}
+.bot-navigation-empty p {
+  margin: 0;
 }
 .bot-navigation .error {
   font-size: var(--font-small);

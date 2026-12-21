@@ -768,7 +768,12 @@ export const BotNavigation = memo(function BotNavigation(
               )}
               {!bots.length &&
                 (library ? (
-                  <p className="bot-navigation-empty">{'아직 채팅이 없어요.'}</p>
+                  <div className="bot-navigation-empty">
+                    <p>{'아직 등록한 봇이 없어요.'}</p>
+                    <button type="button" className="secondary" onClick={() => onLibrary('bot')}>
+                      {'서재 열기'}
+                    </button>
+                  </div>
                 ) : (
                   <LoadingState
                     presentation="inline"

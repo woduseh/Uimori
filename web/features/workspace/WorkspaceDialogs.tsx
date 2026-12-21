@@ -590,6 +590,10 @@ export function WorkspaceDialogs() {
             initialModules={modal.initialModules}
             quickStart={modal.quickStart}
             onModelSettings={actions.openNewStoryModelSettings}
+            onOpenLibrary={() => {
+              actions.closeModal();
+              actions.showLibrary('bot');
+            }}
             onCreated={async (chat) => {
               const createdKey = modal.key;
               await s.loadChats();

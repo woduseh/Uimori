@@ -124,6 +124,7 @@ export function NewStory({
   initialModules,
   quickStart = false,
   onModelSettings,
+  onOpenLibrary,
   onCreated,
 }: {
   library: Library;
@@ -132,6 +133,7 @@ export function NewStory({
   initialModules?: Content[];
   quickStart?: boolean;
   onModelSettings: () => void;
+  onOpenLibrary?: () => void;
   onCreated: (chat: Chat) => Promise<void>;
 }) {
   const queryClient = useQueryClient();
@@ -631,6 +633,18 @@ export function NewStory({
                 setStart('');
                 setWorkValues({});
               }}
+              emptyAction={
+                onOpenLibrary ? (
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={locked}
+                    onClick={onOpenLibrary}
+                  >
+                    {'서재에서 추가'}
+                  </button>
+                ) : undefined
+              }
               disabled={locked}
             />
           </>

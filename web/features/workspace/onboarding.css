@@ -101,6 +101,9 @@
   gap: 8px;
   margin-top: 4px;
 }
+.onboarding-step-body .onboarding-step-hint {
+  font-size: var(--font-small);
+}
 .onboarding-board-footer {
   display: flex;
   justify-content: flex-end;
