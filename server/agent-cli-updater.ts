@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
+  createReadStream,
   createWriteStream,
   existsSync,
   lstatSync,
@@ -17,6 +18,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
+import { createGunzip } from 'node:zlib';
 import type { AgentCliToolUpdateStatus, AgentCliUpdateStatus } from '#contracts';
 import { providerFetch } from '../core/provider-fetch.js';
 import { resolveAcpExecutable } from './acp/acp-process.js';
@@ -312,6 +314,284 @@ async function defaultInstallCodexIntoDir(stagingDir: string, version: string): 
   return binary;
 }
 
+const MAX_TAR_METADATA_BYTES = 64 * 1024;
+const TAR_BLOCK_SIZE = 512;
+
+function readNullTerminatedUtf8(buf: Buffer): string {
+  const nul = buf.indexOf(0);
+  return (nul === -1 ? buf : buf.subarray(0, nul)).toString('utf8');
+}
+
+function isAllZeroBlock(block: Buffer): boolean {
+  for (let i = 0; i < block.length; i += 1) {
+    if (block[i] !== 0) return false;
+  }
+  return true;
+}
+
+function verifyTarHeaderChecksum(header: Buffer): boolean {
+  const raw = header.subarray(148, 156).toString('ascii').replace(/\0.*$/u, '').trim();
+  if (!/^[0-7]+$/u.test(raw)) return false;
+  const expected = Number.parseInt(raw, 8);
+  let unsignedSum = 0;
+  let signedSum = 0;
+  for (let i = 0; i < TAR_BLOCK_SIZE; i += 1) {
+    const byte = i >= 148 && i < 156 ? 0x20 : header[i]!;
+    unsignedSum += byte;
+    signedSum += byte < 128 ? byte : byte - 256;
+  }
+  return expected === unsignedSum || expected === signedSum;
+}
+
+function parseTarSize(field: Buffer): number {
+  if ((field[0]! & 0x80) !== 0) {
+    if ((field[0]! & 0x40) !== 0) {
+      throw new Error('Archive contained negative entry size');
+    }
+    let value = BigInt(field[0]! & 0x7f);
+    for (let i = 1; i < field.length; i += 1) {
+      value = (value << 8n) | BigInt(field[i]!);
+    }
+    if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error('Archive entry exceeded maximum allowed size');
+    }
+    return Number(value);
+  }
+  const raw = field.toString('ascii').replace(/\0.*$/u, '').trim();
+  if (!raw) return 0;
+  if (!/^[0-7]+$/u.test(raw)) {
+    throw new Error('Archive contained invalid entry size');
+  }
+  const parsed = Number.parseInt(raw, 8);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new Error('Archive contained invalid entry size');
+  }
+  return parsed;
+}
+
+function parsePaxRecords(data: Buffer): Map<string, string> {
+  const records = new Map<string, string>();
+  let offset = 0;
+  while (offset < data.length) {
+    const spaceIdx = data.indexOf(0x20, offset);
+    if (spaceIdx === -1) throw new Error('Archive contained malformed PAX header');
+    const lenStr = data.subarray(offset, spaceIdx).toString('ascii');
+    const recordLen = Number.parseInt(lenStr, 10);
+    if (!Number.isInteger(recordLen) || recordLen <= 0 || offset + recordLen > data.length) {
+      throw new Error('Archive contained malformed PAX header');
+    }
+    const recordEnd = offset + recordLen;
+    if (data[recordEnd - 1] !== 0x0a) {
+      throw new Error('Archive contained malformed PAX header');
+    }
+    const entry = data.subarray(spaceIdx + 1, recordEnd - 1).toString('utf8');
+    const eqIdx = entry.indexOf('=');
+    if (eqIdx > 0) {
+      records.set(entry.slice(0, eqIdx), entry.slice(eqIdx + 1));
+    }
+    offset = recordEnd;
+  }
+  return records;
+}
+
+function validateTarEntryPath(entryPath: string): void {
+  const trimmed = entryPath.trim();
+  if (
+    !trimmed ||
+    entryPath.startsWith('/') ||
+    trimmed.startsWith('/') ||
+    entryPath.includes('..') ||
+    entryPath.includes('\\') ||
+    entryPath.includes('\0')
+  ) {
+    throw new Error('Archive contained unsafe path entry');
+  }
+}
+
+export async function validateTarGzArchive(archivePath: string): Promise<void> {
+  const fileStream = createReadStream(archivePath);
+  const gunzip = createGunzip();
+  fileStream.on('error', (err) => {
+    gunzip.destroy(err);
+  });
+  fileStream.pipe(gunzip);
+
+  type Mode =
+    | { kind: 'header' }
+    | { kind: 'skip'; remaining: number }
+    | {
+        kind: 'meta';
+        metaType: 'L' | 'x' | 'g';
+        size: number;
+        padding: number;
+        chunks: Buffer[];
+        collected: number;
+      };
+
+  let mode: Mode = { kind: 'header' };
+  let headerChunks: Buffer[] = [];
+  let headerBytes = 0;
+  let totalDecompressed = 0;
+  let sawEof = false;
+  let nextLongName: string | null = null;
+  let nextPax: Map<string, string> | null = null;
+  const globalPax = new Map<string, string>();
+
+  const processHeader = (header: Buffer): Mode => {
+    if (isAllZeroBlock(header)) {
+      if (nextLongName !== null || nextPax !== null) {
+        throw new Error('Archive contained dangling extended header');
+      }
+      sawEof = true;
+      return { kind: 'header' };
+    }
+    if (!verifyTarHeaderChecksum(header)) {
+      throw new Error('Archive contained invalid tar header checksum');
+    }
+    const typeByte = header[156]!;
+    const typeChar = typeByte === 0 ? '0' : String.fromCharCode(typeByte);
+    let entrySize = parseTarSize(header.subarray(124, 136));
+
+    if (typeChar === 'L' || typeChar === 'x' || typeChar === 'g') {
+      if (entrySize > MAX_TAR_METADATA_BYTES) {
+        throw new Error('Archive extended header exceeded maximum allowed size');
+      }
+      const padded = Math.ceil(entrySize / TAR_BLOCK_SIZE) * TAR_BLOCK_SIZE;
+      const padding = padded - entrySize;
+      if (entrySize === 0) {
+        return padding > 0 ? { kind: 'skip', remaining: padding } : { kind: 'header' };
+      }
+      return {
+        kind: 'meta',
+        metaType: typeChar,
+        size: entrySize,
+        padding,
+        chunks: [],
+        collected: 0,
+      };
+    }
+
+    if (typeChar !== '0' && typeChar !== '5') {
+      throw new Error(`Archive contained unsupported entry type (${typeChar})`);
+    }
+
+    const paxPath = nextPax?.get('path') ?? globalPax.get('path');
+    const paxSize = nextPax?.get('size') ?? globalPax.get('size');
+    const paxLinkPath = nextPax?.get('linkpath') ?? globalPax.get('linkpath');
+    if (paxLinkPath !== undefined) {
+      throw new Error('Archive contained unsupported linkpath entry');
+    }
+    if (paxSize !== undefined) {
+      if (!/^\d+$/u.test(paxSize)) {
+        throw new Error('Archive contained invalid PAX size');
+      }
+      const parsedPaxSize = Number.parseInt(paxSize, 10);
+      if (!Number.isSafeInteger(parsedPaxSize) || parsedPaxSize < 0) {
+        throw new Error('Archive contained invalid PAX size');
+      }
+      entrySize = parsedPaxSize;
+    }
+
+    let entryPath: string;
+    if (paxPath !== undefined) {
+      entryPath = paxPath;
+    } else if (nextLongName !== null) {
+      entryPath = nextLongName;
+    } else {
+      const name = readNullTerminatedUtf8(header.subarray(0, 100));
+      const magic = header.subarray(257, 263).toString('ascii');
+      const prefix = magic.startsWith('ustar')
+        ? readNullTerminatedUtf8(header.subarray(345, 500))
+        : '';
+      entryPath = prefix ? `${prefix}/${name}` : name;
+    }
+    nextLongName = null;
+    nextPax = null;
+
+    validateTarEntryPath(entryPath);
+
+    const padded = Math.ceil(entrySize / TAR_BLOCK_SIZE) * TAR_BLOCK_SIZE;
+    return padded > 0 ? { kind: 'skip', remaining: padded } : { kind: 'header' };
+  };
+
+  try {
+    for await (const rawChunk of gunzip) {
+      const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
+      totalDecompressed += chunk.length;
+      if (totalDecompressed > MAX_DOWNLOAD_BYTES) {
+        throw new Error('Decompressed CLI archive exceeded maximum allowed size');
+      }
+      if (sawEof) continue;
+
+      let offset = 0;
+      while (offset < chunk.length && !sawEof) {
+        if (mode.kind === 'skip') {
+          const take = Math.min(mode.remaining, chunk.length - offset);
+          offset += take;
+          mode.remaining -= take;
+          if (mode.remaining === 0) {
+            mode = { kind: 'header' };
+          }
+          continue;
+        }
+
+        if (mode.kind === 'meta') {
+          const remainingMeta = mode.size - mode.collected;
+          const take = Math.min(remainingMeta, chunk.length - offset);
+          mode.chunks.push(chunk.subarray(offset, offset + take));
+          offset += take;
+          mode.collected += take;
+          if (mode.collected === mode.size) {
+            const payload = Buffer.concat(mode.chunks, mode.size);
+            if (mode.metaType === 'L') {
+              nextLongName = readNullTerminatedUtf8(payload);
+            } else {
+              const records = parsePaxRecords(payload);
+              if (records.has('linkpath')) {
+                throw new Error('Archive contained unsupported linkpath entry');
+              }
+              if (mode.metaType === 'x') {
+                nextPax = records;
+              } else {
+                for (const [k, v] of records) globalPax.set(k, v);
+              }
+            }
+            mode =
+              mode.padding > 0 ? { kind: 'skip', remaining: mode.padding } : { kind: 'header' };
+          }
+          continue;
+        }
+
+        const needed = TAR_BLOCK_SIZE - headerBytes;
+        const take = Math.min(needed, chunk.length - offset);
+        headerChunks.push(chunk.subarray(offset, offset + take));
+        offset += take;
+        headerBytes += take;
+        if (headerBytes === TAR_BLOCK_SIZE) {
+          const header =
+            headerChunks.length === 1
+              ? headerChunks[0]!
+              : Buffer.concat(headerChunks, TAR_BLOCK_SIZE);
+          headerChunks = [];
+          headerBytes = 0;
+          mode = processHeader(header);
+        }
+      }
+    }
+  } catch (error) {
+    fileStream.destroy();
+    gunzip.destroy();
+    throw error;
+  }
+
+  if (
+    !sawEof &&
+    (headerBytes > 0 || mode.kind !== 'header' || nextLongName !== null || nextPax !== null)
+  ) {
+    throw new Error('Archive was truncated or malformed');
+  }
+}
+
 function findExtractedAgyBinary(extractDir: string): string | null {
   for (const name of ['antigravity', 'agy']) {
     const candidate = join(extractDir, name);
@@ -338,6 +618,7 @@ async function downloadAndVerify(
   const response = await fetchImpl(url, {
     method: 'GET',
     headers: { 'User-Agent': 'Uimori-CLI-Updater' },
+    redirect: 'error',
     signal: combinedSignal,
   });
   if (!response.ok || !response.body) {
@@ -720,6 +1001,7 @@ export class AgentCliUpdateService {
     const response = await this.fetchImpl(manifestUrl, {
       method: 'GET',
       headers: { Accept: 'application/json', 'User-Agent': 'Uimori-CLI-Updater' },
+      redirect: 'error',
       signal: AbortSignal.any([
         this.closeController.signal,
         AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS),
@@ -789,20 +1071,7 @@ export class AgentCliUpdateService {
 
       let stagedBinary: string;
       if (isTarGz) {
-        const listResult = await execFileAsync('tar', ['-tzf', payloadPath], {
-          timeout: 15_000,
-          maxBuffer: 1024 * 1024,
-          windowsHide: true,
-        });
-        const entries = listResult.stdout
-          .split(/\r?\n/u)
-          .map((line) => line.trim())
-          .filter(Boolean);
-        for (const entry of entries) {
-          if (entry.startsWith('/') || entry.includes('..') || entry.includes('\\')) {
-            throw new Error('Archive contained unsafe path entry');
-          }
-        }
+        await validateTarGzArchive(payloadPath);
         const extractDir = join(stagingDir, 'extracted');
         mkdirSync(extractDir, { recursive: true, mode: 0o700 });
         await execFileAsync('tar', ['-xzf', payloadPath, '-C', extractDir], {

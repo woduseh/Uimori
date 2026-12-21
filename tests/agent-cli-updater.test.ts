@@ -1,7 +1,20 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { AgentCliUpdateStatus } from '#contracts';
 import type { AcpStatus } from '../core/acp.js';
@@ -12,6 +25,7 @@ import {
   agyManifestPlatform,
   validateAgyVersion,
   validateCodexVersion,
+  validateTarGzArchive,
 } from '../server/agent-cli-updater.js';
 import { createApp, type App } from '../server/app.js';
 import { Store } from '../server/store.js';
@@ -19,12 +33,58 @@ import { Store } from '../server/store.js';
 const tempDirs: string[] = [];
 const stores: Store[] = [];
 const apps: App[] = [];
+const servers: Server[] = [];
 
 afterEach(async () => {
+  for (const server of servers.splice(0)) {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
   for (const app of apps.splice(0)) await app.close();
   for (const store of stores.splice(0)) store.close();
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+function buildTarHeader(name: string, typeflag: string, size = 0): Buffer {
+  const header = Buffer.alloc(512, 0);
+  Buffer.from(name, 'utf8').copy(header, 0, 0, 100);
+  Buffer.from('0000755\0', 'ascii').copy(header, 100);
+  Buffer.from('0000000\0', 'ascii').copy(header, 108);
+  Buffer.from('0000000\0', 'ascii').copy(header, 116);
+  Buffer.from(`${size.toString(8).padStart(11, '0')}\0`, 'ascii').copy(header, 124);
+  Buffer.from('00000000000\0', 'ascii').copy(header, 136);
+  header.fill(0x20, 148, 156);
+  header[156] = typeflag.charCodeAt(0);
+  Buffer.from('ustar\0', 'ascii').copy(header, 257);
+  Buffer.from('00', 'ascii').copy(header, 263);
+  let sum = 0;
+  for (let i = 0; i < 512; i += 1) sum += header[i]!;
+  Buffer.from(`${sum.toString(8).padStart(6, '0')}\0 `, 'ascii').copy(header, 148);
+  return header;
+}
+
+function buildCraftedTarGz(
+  entries: Array<{ name: string; typeflag: string; content?: Buffer }>
+): Buffer {
+  const blocks: Buffer[] = [];
+  for (const entry of entries) {
+    const content = entry.content ?? Buffer.alloc(0);
+    blocks.push(buildTarHeader(entry.name, entry.typeflag, content.length));
+    if (content.length > 0) {
+      const paddedLen = Math.ceil(content.length / 512) * 512;
+      const padded = Buffer.alloc(paddedLen, 0);
+      content.copy(padded, 0);
+      blocks.push(padded);
+    }
+  }
+  blocks.push(Buffer.alloc(1024, 0));
+  return gzipSync(Buffer.concat(blocks));
+}
+
+async function listenServer(server: Server): Promise<number> {
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  return (server.address() as AddressInfo).port;
+}
 
 function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -472,5 +532,217 @@ describe('AgentCliUpdateService', () => {
     ).json() as AgentCliUpdateStatus;
     expect(checked.lastCheckedAt).toBeTruthy();
     expect(['up-to-date', 'update-available']).toContain(checked.tools.agy.state);
+  });
+
+  test('rejects HTTP 302 redirects on Antigravity manifest and archive downloads', async () => {
+    const dir = makeTempDir('uimori-cli-redirect-');
+    const dbPath = join(dir, 'app.sqlite');
+    const toolsDir = join(dir, 'cli-tools');
+    const store = new Store(dbPath, { testMode: true });
+    stores.push(store);
+
+    const archiveBytes = buildCraftedTarGz([
+      {
+        name: 'antigravity',
+        typeflag: '0',
+        content: Buffer.from('#!/bin/sh\necho 1.7.0\n', 'utf8'),
+      },
+    ]);
+    const archiveSha512 = createHash('sha512').update(archiveBytes).digest('hex');
+
+    let server2ManifestHits = 0;
+    let server2ArchiveHits = 0;
+    const server2 = createServer((req, res) => {
+      if (req.url === '/manifest.json') {
+        server2ManifestHits += 1;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            version: '1.7.0',
+            url: `http://127.0.0.1:${server1Port}/redirect-archive.tar.gz`,
+            sha512: archiveSha512,
+          })
+        );
+        return;
+      }
+      if (req.url === '/archive.tar.gz') {
+        server2ArchiveHits += 1;
+        res.writeHead(200, { 'content-type': 'application/gzip' });
+        res.end(archiveBytes);
+        return;
+      }
+      res.writeHead(404);
+      res.end('not found');
+    });
+    const server2Port = await listenServer(server2);
+
+    const server1 = createServer((req, res) => {
+      if (req.url === '/redirect-manifest.json') {
+        res.writeHead(302, { Location: `http://127.0.0.1:${server2Port}/manifest.json` });
+        res.end();
+        return;
+      }
+      if (req.url === '/manifest-for-redirect-archive.json') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            version: '1.7.0',
+            url: `http://127.0.0.1:${server1Port}/redirect-archive.tar.gz`,
+            sha512: archiveSha512,
+          })
+        );
+        return;
+      }
+      if (req.url === '/redirect-archive.tar.gz') {
+        res.writeHead(302, { Location: `http://127.0.0.1:${server2Port}/archive.tar.gz` });
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end('not found');
+    });
+    const server1Port = await listenServer(server1);
+
+    const manifestRedirectService = new AgentCliUpdateService({
+      store,
+      dbPath,
+      toolsDir,
+      platform: 'linux',
+      arch: 'x64',
+      codexEnabled: false,
+      agyManifestUrl: `http://127.0.0.1:${server1Port}/redirect-manifest.json`,
+      allowUntrustedDownloadUrl: true,
+      probeVersion: async () => '1.0.0',
+    });
+    await manifestRedirectService.init();
+    const manifestRes = await manifestRedirectService.checkAndUpdate({ apply: true, tool: 'agy' });
+    expect(manifestRes.tools.agy.state).toBe('error');
+    expect(server2ManifestHits).toBe(0);
+    expect(existsSync(join(toolsDir, 'agy', 'current.json'))).toBe(false);
+    manifestRedirectService.close();
+
+    const archiveRedirectService = new AgentCliUpdateService({
+      store,
+      dbPath,
+      toolsDir,
+      platform: 'linux',
+      arch: 'x64',
+      codexEnabled: false,
+      agyManifestUrl: `http://127.0.0.1:${server1Port}/manifest-for-redirect-archive.json`,
+      allowUntrustedDownloadUrl: true,
+      probeVersion: async () => '1.0.0',
+    });
+    await archiveRedirectService.init();
+    const archiveRes = await archiveRedirectService.checkAndUpdate({ apply: true, tool: 'agy' });
+    expect(archiveRes.tools.agy.state).toBe('error');
+    expect(server2ArchiveHits).toBe(0);
+    expect(existsSync(join(toolsDir, 'agy', 'current.json'))).toBe(false);
+    archiveRedirectService.close();
+  });
+
+  test('extracts valid .tar.gz archive and rejects symlink, hardlink, device, FIFO, and traversal entries', async () => {
+    const dir = makeTempDir('uimori-cli-tar-');
+    const dbPath = join(dir, 'app.sqlite');
+    const toolsDir = join(dir, 'cli-tools');
+    const store = new Store(dbPath, { testMode: true });
+    stores.push(store);
+
+    const srcValid = join(dir, 'src-valid');
+    mkdirSync(srcValid, { recursive: true });
+    writeFileSync(join(srcValid, 'antigravity'), '#!/bin/sh\necho 1.7.0\n', { mode: 0o755 });
+    const validTarPath = join(dir, 'valid.tar.gz');
+    execFileSync('tar', ['-czf', validTarPath, '-C', srcValid, 'antigravity']);
+    const validTarBytes = readFileSync(validTarPath);
+    const validSha512 = createHash('sha512').update(validTarBytes).digest('hex');
+
+    const outsideDir = join(dir, 'outside');
+    mkdirSync(outsideDir, { recursive: true });
+    const srcSymlink = join(dir, 'src-symlink');
+    mkdirSync(srcSymlink, { recursive: true });
+    writeFileSync(join(srcSymlink, 'antigravity'), '#!/bin/sh\necho 1.8.0\n', { mode: 0o755 });
+    symlinkSync(outsideDir, join(srcSymlink, 'escape'));
+    const symlinkTarPath = join(dir, 'symlink.tar.gz');
+    execFileSync('tar', ['-czf', symlinkTarPath, '-C', srcSymlink, 'antigravity', 'escape']);
+    const symlinkTarBytes = readFileSync(symlinkTarPath);
+    const symlinkSha512 = createHash('sha512').update(symlinkTarBytes).digest('hex');
+
+    const srcHardlink = join(dir, 'src-hardlink');
+    mkdirSync(srcHardlink, { recursive: true });
+    writeFileSync(join(srcHardlink, 'antigravity'), '#!/bin/sh\necho 1.9.0\n', { mode: 0o755 });
+    linkSync(join(srcHardlink, 'antigravity'), join(srcHardlink, 'agy-hardlink'));
+    const hardlinkTarPath = join(dir, 'hardlink.tar.gz');
+    execFileSync('tar', [
+      '-czf',
+      hardlinkTarPath,
+      '-C',
+      srcHardlink,
+      'antigravity',
+      'agy-hardlink',
+    ]);
+    const hardlinkTarBytes = readFileSync(hardlinkTarPath);
+    const hardlinkSha512 = createHash('sha512').update(hardlinkTarBytes).digest('hex');
+
+    const runArchiveUpdate = async (version: string, bytes: Buffer, sha512: string) => {
+      const service = new AgentCliUpdateService({
+        store,
+        dbPath,
+        toolsDir,
+        platform: 'linux',
+        arch: 'x64',
+        codexEnabled: false,
+        agyManifestUrl: 'https://antigravity.google/manifests/linux_amd64.json',
+        fetchImpl: async (url) => {
+          if (String(url).endsWith('linux_amd64.json')) {
+            return new Response(
+              JSON.stringify({
+                version,
+                url: `https://storage.googleapis.com/antigravity-public/agy-${version}.tar.gz`,
+                sha512,
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } }
+            );
+          }
+          return new Response(new Uint8Array(bytes), { status: 200 });
+        },
+        probeVersion: async (_tool, executable) =>
+          executable.includes('staging') || executable.includes(version) ? version : '1.0.0',
+      });
+      await service.init();
+      try {
+        return await service.checkAndUpdate({ apply: true, tool: 'agy' });
+      } finally {
+        service.close();
+      }
+    };
+
+    const symlinkRes = await runArchiveUpdate('1.8.0', symlinkTarBytes, symlinkSha512);
+    expect(symlinkRes.tools.agy.state).toBe('error');
+    expect(symlinkRes.tools.agy.error).toContain('unsupported entry type');
+    expect(existsSync(join(toolsDir, 'agy', 'current.json'))).toBe(false);
+
+    const hardlinkRes = await runArchiveUpdate('1.9.0', hardlinkTarBytes, hardlinkSha512);
+    expect(hardlinkRes.tools.agy.state).toBe('error');
+    expect(hardlinkRes.tools.agy.error).toContain('unsupported entry type');
+    expect(existsSync(join(toolsDir, 'agy', 'current.json'))).toBe(false);
+
+    const fifoTarPath = join(dir, 'fifo.tar.gz');
+    writeFileSync(fifoTarPath, buildCraftedTarGz([{ name: 'named-pipe', typeflag: '6' }]));
+    await expect(validateTarGzArchive(fifoTarPath)).rejects.toThrow('unsupported entry type');
+
+    const charDevTarPath = join(dir, 'chardev.tar.gz');
+    writeFileSync(charDevTarPath, buildCraftedTarGz([{ name: 'tty0', typeflag: '3' }]));
+    await expect(validateTarGzArchive(charDevTarPath)).rejects.toThrow('unsupported entry type');
+
+    const traversalTarPath = join(dir, 'traversal.tar.gz');
+    writeFileSync(
+      traversalTarPath,
+      buildCraftedTarGz([{ name: '../escape', typeflag: '0', content: Buffer.from('x') }])
+    );
+    await expect(validateTarGzArchive(traversalTarPath)).rejects.toThrow('unsafe path entry');
+
+    const validRes = await runArchiveUpdate('1.7.0', validTarBytes, validSha512);
+    expect(validRes.tools.agy.state).toBe('updated');
+    expect(validRes.tools.agy.currentVersion).toBe('1.7.0');
+    expect(existsSync(join(toolsDir, 'agy', 'current.json'))).toBe(true);
   });
 });
