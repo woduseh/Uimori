@@ -115,6 +115,20 @@ function changedParagraphPosition(detail: ReaderDetail, target: ReaderTarget, pa
     : null;
 }
 
+export function retainReaderDetailOnCacheMiss(
+  current: ReaderDetail | null,
+  chatId: string
+): ReaderDetail | null {
+  return chatId && current?.chat.id === chatId ? current : null;
+}
+
+export function resolveVisibleReaderDetail(
+  detail: ReaderDetail | null,
+  readerLoadError: string | null
+): ReaderDetail | null {
+  return readerLoadError ? null : detail;
+}
+
 export function useReaderLoader({
   view,
   navigation,
@@ -221,8 +235,14 @@ export function useReaderLoader({
   const restoreCachedDetail = useCallback(() => {
     const { chat, source, key } = readerQuery.current;
     const page = readerPages.find({ chatId: chat, source, limit: pageSize });
-    showDetail(key, page?.detail ?? null);
-    return !!page;
+    if (page) {
+      showDetail(key, page.detail);
+      return true;
+    }
+    readerCache.current = null;
+    setDetail((current) => retainReaderDetailOnCacheMiss(current, chat));
+    setReaderStatus({ status: 'idle' });
+    return false;
   }, [pageSize, showDetail]);
 
   const publishDetail = useCallback(
@@ -793,14 +813,15 @@ export function useReaderLoader({
     readerStatus.status !== 'idle' &&
     readerStatus.key === readerQuery.current.key &&
     readerStatus.epoch === view.epoch;
+  const readerLoadError =
+    statusMatchesView && readerStatus.status === 'error' ? readerStatus.error : null;
 
   return {
     detail,
-    visibleDetail: readerCache.current?.key === readerQuery.current.key ? detail : null,
+    visibleDetail: resolveVisibleReaderDetail(detail, readerLoadError),
     updateCurrentDetail,
     readerLoading: statusMatchesView && readerStatus.status === 'loading',
-    readerLoadError:
-      statusMatchesView && readerStatus.status === 'error' ? readerStatus.error : null,
+    readerLoadError,
     readingSourceStore,
     connected,
     nativeInteractionRevision,

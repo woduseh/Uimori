@@ -12,17 +12,13 @@ export function ReaderLoadingState({
   error: string | null;
   onRetry: () => void;
 }) {
-  const [visible, setVisible] = useState(false);
   const [slow, setSlow] = useState(false);
   const failed = !!error;
   useEffect(() => {
-    setVisible(false);
     setSlow(false);
     if (!loading || failed) return;
-    const show = setTimeout(() => setVisible(true), 200);
     const delayed = setTimeout(() => setSlow(true), 3000);
     return () => {
-      clearTimeout(show);
       clearTimeout(delayed);
     };
   }, [loading, failed]);
@@ -46,7 +42,7 @@ export function ReaderLoadingState({
         />
       </div>
     );
-  if (!loading || !visible) return null;
+  if (!loading) return null;
 
   return (
     <div className="reader-loading">
