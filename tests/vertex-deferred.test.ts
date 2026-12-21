@@ -1354,16 +1354,16 @@ describe('End-to-end Vertex Deferred for main runs, translation jobs, pricing, a
       executionMode: 'batch',
       executionProtocol: 'vertex-gemini-v1',
     });
-    expect(activityStatusLabel(deferredActivity!)).toBe('Deferred 처리 중');
+    expect(activityStatusLabel(deferredActivity!)).toBe('지연 할인 처리 중');
     expect(
       activityStatusLabel({
         kind: 'translation',
         status: 'running',
         summary: { executionMode: 'batch', executionProtocol: 'vertex-gemini-v1' },
       })
-    ).toBe('번역 Deferred 처리 중');
-    expect(asyncExecutionLabel('vertex-gemini-v1')).toBe('Deferred');
-    expect(asyncExecutionLabel('anthropic-messages-v1')).toBe('Batch');
+    ).toBe('번역 지연 할인 처리 중');
+    expect(asyncExecutionLabel('vertex-gemini-v1')).toBe('지연 할인');
+    expect(asyncExecutionLabel('anthropic-messages-v1')).toBe('배치 할인');
     expect(providerFailureKey('VERTEX_INTERACTIONS_LOCATION_UNSUPPORTED')).toContain('global');
     expect(providerFailureKey('VERTEX_DEFERRED_GLOBAL_LOCATION_REQUIRED')).toContain('global');
 

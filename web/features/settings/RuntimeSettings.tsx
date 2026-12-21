@@ -1,4 +1,4 @@
-import { SettingLabel } from './setting-fields.js';
+import { SettingLabel, settingFields } from './setting-fields.js';
 import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
@@ -287,7 +287,7 @@ export function SettingsEditor({
                   <SettingLabel name="aux" />
                   <small>
                     {
-                      '네이티브 작품 스크립트의 ctx.askAux 호출을 이 채팅에서 허용할지 정해요. 기본값은 작품 설정을 따라가요.'
+                      '작품 스크립트가 보조 모델을 호출할 수 있게 할지 정해요. 기본값은 작품 설정을 따라가요.'
                     }
                   </small>
                 </span>
@@ -533,13 +533,13 @@ export function SettingsEditor({
                   <SettingLabel name="cache" />
                   <small>
                     {generationDefaults !== null
-                      ? `전체 기본값: ${generationDefaults.promptCacheOptimizePrompt ? '켜짐' : '꺼짐'} (대화 구간 정규화와 카탈로그 순서 고정)`
-                      : '대화 구간 정규화와 카탈로그 순서 고정'}
+                      ? `전체 기본값: ${generationDefaults.promptCacheOptimizePrompt ? '켜짐' : '꺼짐'} (프롬프트 앞부분 순서를 일정하게 유지해 캐시 재사용률을 높여요)`
+                      : '프롬프트 앞부분 순서를 일정하게 유지해 캐시 재사용률을 높여요.'}
                   </small>
                 </span>
                 <span className="settings-row-control">
                   <SegmentedControl<'inherit' | 'on' | 'off'>
-                    label={'프롬프트 프리픽스 캐시 안정화'}
+                    label={settingFields.cache[0]}
                     value={
                       value.promptCacheOptimizePrompt === undefined
                         ? 'inherit'
@@ -566,13 +566,13 @@ export function SettingsEditor({
                   <SettingLabel name="isolateLore" />
                   <small>
                     {generationDefaults !== null
-                      ? `전체 기본값: ${generationDefaults.promptCacheIsolateDynamicLore ? '켜짐' : '꺼짐'} (Risu 위치 및 동적 CBS 로어 꼬리 배치)`
-                      : 'Risu 위치 및 동적 CBS 로어 꼬리 배치'}
+                      ? `전체 기본값: ${generationDefaults.promptCacheIsolateDynamicLore ? '켜짐' : '꺼짐'} (자주 바뀌는 로어를 입력 직전으로 모아 앞쪽 캐시를 지켜요)`
+                      : '자주 바뀌는 로어를 입력 직전으로 모아 앞쪽 캐시를 지켜요.'}
                   </small>
                 </span>
                 <span className="settings-row-control">
                   <SegmentedControl<'inherit' | 'on' | 'off'>
-                    label={'동적 위치 로어 꼬리 격리'}
+                    label={settingFields.isolateLore[0]}
                     value={
                       value.promptCacheIsolateDynamicLore === undefined
                         ? 'inherit'

@@ -820,7 +820,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
     await expect(disclosure).toContainText('V4.5와 V5 모델에서 적용돼요');
     await modelInput.fill('nai-diffusion-5-full');
 
-    await disclosure.getByLabel('Persistent API 토큰', { exact: true }).fill('pst-synthetic-token');
+    await disclosure.getByLabel('NovelAI API 토큰', { exact: true }).fill('pst-synthetic-token');
     const checkButton = disclosure.getByRole('button', {
       name: '연결 확인',
       exact: true,

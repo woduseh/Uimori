@@ -426,7 +426,7 @@ export function ProviderModelFields({
   const vertexNonGlobal = vertex && vertexLocation !== 'global';
   const vertexDeferredLocationError =
     vertexNonGlobal && value.executionMode === 'batch'
-      ? 'Vertex Deferred 실행은 위치가 global인 연결에서만 사용할 수 있어요.'
+      ? 'Vertex 지연 할인 실행은 위치가 global인 연결에서만 사용할 수 있어요.'
       : null;
   const batchPricingMissing =
     supportsBatchExecution(protocol) &&
@@ -595,16 +595,16 @@ export function ProviderModelFields({
               <option value="batch" disabled={vertexNonGlobal && value.executionMode !== 'batch'}>
                 {vertex
                   ? vertexNonGlobal
-                    ? 'Deferred, 비동기, 50% 할인 (global 전용)'
-                    : 'Deferred, 비동기, 50% 할인'
-                  : 'Batch, 비동기, 50% 할인'}
+                    ? '지연 할인, 비동기, 50% 할인 (global 전용)'
+                    : '지연 할인, 비동기, 50% 할인'
+                  : '배치 할인, 비동기, 50% 할인'}
               </option>
             </select>
             {vertexDeferredLocationError ? (
               <small className="error">{vertexDeferredLocationError}</small>
             ) : vertexNonGlobal ? (
               <small className="muted">
-                {'Deferred(비동기, 50% 할인)는 위치가 global인 연결에서만 사용할 수 있어요.'}
+                {'지연 할인(비동기, 50% 할인)은 위치가 global인 연결에서만 사용할 수 있어요.'}
               </small>
             ) : value.executionMode === 'batch' ? (
               <small className="muted">

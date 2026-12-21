@@ -251,7 +251,7 @@ function LocationResults({
     <>
       {unsupportedCurrent && (
         <p className="muted">
-          {`현재 위치(${vertexLocationLabel(current)})는 Interactions API를 지원하지 않아 지원 위치 3곳만 비교해요.`}
+          {`현재 위치(${vertexLocationLabel(current)})는 지원하지 않아 지원 위치 3곳만 비교해요.`}
         </p>
       )}
       <ul

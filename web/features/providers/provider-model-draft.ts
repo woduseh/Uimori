@@ -325,7 +325,7 @@ export function modelDraftError(draft: ModelDraft, connection: LibraryConnection
       draft.executionMode === 'batch' &&
       parseVertexEndpoint(connection.endpoint)?.location !== 'global'
     )
-      return 'Vertex Deferred 실행은 위치가 global인 연결에서만 사용할 수 있어요.';
+      return 'Vertex 지연 할인 실행은 위치가 global인 연결에서만 사용할 수 있어요.';
     return null;
   } catch (error) {
     const code = error instanceof ProviderContractError ? error.code : undefined;

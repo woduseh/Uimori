@@ -185,7 +185,7 @@ export function ProviderConnectionsSection({
               </div>
               {unsupportedVertexLocation && (
                 <NoticeBanner tone="error" className="provider-item-notice">
-                  {`현재 위치(${vertexLocation})는 Interactions API를 지원하지 않아요. global, us, eu 중 하나로 변경해 주세요.`}
+                  {`현재 위치(${vertexLocation})는 지원하지 않는 위치예요. global, us, eu 중 하나로 변경해 주세요.`}
                 </NoticeBanner>
               )}
               {item.catalogError && (

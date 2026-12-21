@@ -111,15 +111,15 @@ export function pricingNote(note: string): string {
   );
 }
 const serviceTierNames: Record<string, string> = {
-  flex: 'Flex',
-  standard: 'Standard',
-  auto: 'Auto',
-  default: 'Default',
-  priority: 'Priority',
-  standard_only: 'Standard',
-  batch: 'Batch',
-  deferred: 'Deferred',
+  flex: '유연',
+  standard: '일반',
+  auto: '자동',
+  default: '기본',
+  priority: '우선',
+  standard_only: '일반',
+  batch: '배치 할인',
+  deferred: '지연 할인',
 };
 export const serviceTierLabel = (value: string) => serviceTierNames[value] ?? value;
-export const asyncExecutionLabel = (protocol?: string | null): 'Deferred' | 'Batch' =>
-  protocol === 'vertex-gemini-v1' ? 'Deferred' : 'Batch';
+export const asyncExecutionLabel = (protocol?: string | null): '지연 할인' | '배치 할인' =>
+  protocol === 'vertex-gemini-v1' ? '지연 할인' : '배치 할인';

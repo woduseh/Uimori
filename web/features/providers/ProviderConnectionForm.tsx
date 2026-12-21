@@ -82,7 +82,7 @@ export function ProviderConnectionForm({
   const endpointLabel = codex
     ? 'Codex 실행 위치'
     : vertex
-      ? 'Google Agent Platform 요청 주소'
+      ? 'Vertex AI 요청 주소'
       : connection.protocol === 'fixture-sse-v1'
         ? '로컬 요청 주소'
         : 'API 기본 주소';
@@ -235,19 +235,19 @@ export function ProviderConnectionForm({
             </select>
             {vertexProjectId && !isVertexInteractionsLocation(vertexLocation) ? (
               <small className="error">
-                {'Interactions API는 global, us, eu 위치만 지원해요. 위치를 변경해 주세요.'}
+                {'현재 연결 방식은 global, us, eu 위치만 지원해요. 위치를 변경해 주세요.'}
               </small>
             ) : vertexProjectId && vertexLocation !== 'global' && deferredModelCount > 0 ? (
               <small className="error">
-                {`이 연결을 사용하는 Deferred 모델 ${formatNumber(deferredModelCount)}개는 global 위치에서만 실행할 수 있어요.`}
+                {`이 연결을 사용하는 지연 할인 모델 ${formatNumber(deferredModelCount)}개는 global 위치에서만 실행할 수 있어요.`}
               </small>
             ) : vertexProjectId && vertexLocation === 'global' ? (
               <small className="muted">
-                {'실시간과 Deferred(비동기, 50% 할인) 실행을 모두 사용할 수 있어요.'}
+                {'실시간과 지연 할인(비동기, 50% 할인) 실행을 모두 사용할 수 있어요.'}
               </small>
             ) : vertexProjectId ? (
               <small className="muted">
-                {'실시간 실행만 지원해요. Deferred(50% 할인) 실행은 global 위치가 필요해요.'}
+                {'실시간 실행만 지원해요. 지연 할인(50% 할인) 실행은 global 위치가 필요해요.'}
               </small>
             ) : null}
           </label>

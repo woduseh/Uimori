@@ -23,6 +23,7 @@ import {
 import { promptEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { MAX_TRANSLATION_PREVIOUS_SCENE_TOKENS } from '../../../core/translation-settings.js';
+import { judgmentProviderLabel } from '../library/builtin-labels.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { useModelSelection } from './model-selection.js';
 import { EditIcon, RefreshIcon, SettingsIcon } from '../../ui/ui-icons.js';
@@ -62,12 +63,6 @@ function judgmentPricesPayload(
   }
   return entries;
 }
-
-const judgmentProviderNames: Record<string, string> = {
-  typesafe: 'TypeSafe AI / JEV',
-  openai: 'OpenAI Decisions',
-  gemini: 'Gemini Decisions',
-};
 
 export function ModelWorkspaceEditor({
   library,
@@ -314,7 +309,9 @@ export function ModelWorkspaceEditor({
       </div>
     );
   };
-  const judgmentProviderName = compatible ? '호환 API' : judgmentProviderNames[judgment.provider];
+  const judgmentProviderName = compatible
+    ? judgmentProviderLabel('compatible')
+    : judgmentProviderLabel(judgment.provider);
   const enabledJudgments =
     Number(draft.mainJudgmentEnabled === true) + Number(translationJudgmentEnabled);
   return (
@@ -697,10 +694,10 @@ export function ModelWorkspaceEditor({
                       });
                   }}
                 >
-                  <option value="typesafe">{judgmentProviderNames.typesafe}</option>
-                  <option value="openai">{judgmentProviderNames.openai}</option>
-                  <option value="gemini">{judgmentProviderNames.gemini}</option>
-                  <option value="compatible">{'호환 API'}</option>
+                  <option value="typesafe">{judgmentProviderLabel('typesafe')}</option>
+                  <option value="openai">{judgmentProviderLabel('openai')}</option>
+                  <option value="gemini">{judgmentProviderLabel('gemini')}</option>
+                  <option value="compatible">{judgmentProviderLabel('compatible')}</option>
                 </select>
               </div>
             </div>
@@ -758,8 +755,12 @@ export function ModelWorkspaceEditor({
                           })
                         }
                       >
-                        <option value="openai-compatible">OpenAI Decisions</option>
-                        <option value="typesafe-compatible">TypeSafe System One</option>
+                        <option value="openai-compatible">
+                          {judgmentProviderLabel('openai-compatible')}
+                        </option>
+                        <option value="typesafe-compatible">
+                          {judgmentProviderLabel('typesafe-compatible')}
+                        </option>
                       </select>
                     </div>
                   </div>

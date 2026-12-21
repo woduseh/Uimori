@@ -446,7 +446,7 @@ test('PMUI08 Vertex JSON draft is validated and saved with the connection', asyn
   await startProviderConnection(page);
   await page
     .getByRole('region', { name: '프로바이더 선택', exact: true })
-    .getByRole('button', { name: /Google Agent Platform/ })
+    .getByRole('button', { name: /Google Vertex AI/ })
     .click();
   const form = page.getByRole('form', { name: '프로바이더 편집 양식' }),
     upload = form.getByRole('region', { name: 'Google 서비스 계정 JSON' }),
@@ -454,7 +454,7 @@ test('PMUI08 Vertex JSON draft is validated and saved with the connection', asyn
   const originalEndpoint =
     'https://aiplatform.googleapis.com/v1/projects/synthetic-original/locations/global/publishers/google/models';
   await form.getByLabel('프로바이더 이름', { exact: true }).fill(title);
-  await form.getByLabel('Google Agent Platform 요청 주소').fill(originalEndpoint);
+  await form.getByLabel('Vertex AI 요청 주소').fill(originalEndpoint);
   const projectId = 'synthetic-project',
     clientEmail = 'test@synthetic-project.iam.gserviceaccount.com';
   let uploads = 0;
@@ -480,7 +480,7 @@ test('PMUI08 Vertex JSON draft is validated and saved with the connection', asyn
     });
     await expect(upload.getByRole('alert')).toContainText(message);
     await expect(form.getByLabel('프로바이더 이름', { exact: true })).toHaveValue(title);
-    await expect(form.getByLabel('Google Agent Platform 요청 주소')).toHaveValue(originalEndpoint);
+    await expect(form.getByLabel('Vertex AI 요청 주소')).toHaveValue(originalEndpoint);
     await expect(form.getByLabel('API 키', { exact: true })).toHaveCount(0);
     await expect(form.getByLabel('모델 목록 API 키', { exact: true })).toHaveCount(0);
     expect(uploads).toBe(0);
@@ -518,7 +518,7 @@ test('PMUI08 Vertex JSON draft is validated and saved with the connection', asyn
   await expect(form.getByLabel('모델 목록 API 키', { exact: true })).toHaveCount(0);
   await expect(upload.getByRole('status')).toContainText(projectId);
   const endpoint = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/global/publishers/google/models`;
-  await expect(form.getByLabel('Google Agent Platform 요청 주소')).toHaveValue(endpoint);
+  await expect(form.getByLabel('Vertex AI 요청 주소')).toHaveValue(endpoint);
   expect(
     await page.getByRole('dialog', { name: '설정', exact: true }).evaluate((node) => node.outerHTML)
   ).not.toContain(serviceAccount.private_key);
@@ -605,7 +605,7 @@ const providerOptionCases = [
       cacheMode: 'explicit',
       cacheTtl: '5m',
     },
-    badge: 'Batch' as string | null,
+    badge: '배치 할인' as string | null,
     absent: ['reasoningEffort'],
     hidden: ['응답 길이'],
   },
@@ -622,7 +622,7 @@ const providerOptionCases = [
       thinkingLevel: 'MEDIUM',
       executionMode: 'batch',
     },
-    badge: 'Deferred' as string | null,
+    badge: '지연 할인' as string | null,
     absent: ['serviceTier'],
     hidden: ['서비스 등급'],
   },
@@ -710,7 +710,7 @@ for (const [index, item] of providerOptionCases.entries()) {
       ).toBeVisible();
     } else {
       await expect(
-        page.getByRole('article', { name: `${title} 모델` }).getByText(/^(Batch|Deferred)$/)
+        page.getByRole('article', { name: `${title} 모델` }).getByText(/^(배치 할인|지연 할인)$/)
       ).toHaveCount(0);
     }
     if (visualReview)
@@ -741,12 +741,12 @@ for (const [index, item] of providerOptionCases.entries()) {
       await pricing.getByLabel('요금 기준', { exact: true }).selectOption('manual');
       await pricing.getByLabel('Standard 입력 요금', { exact: true }).fill('4');
       await pricing.getByLabel('Standard 출력 요금', { exact: true }).fill('20');
-      const deferredToggle = pricing.getByLabel('Deferred 요금 직접 입력', { exact: true });
+      const deferredToggle = pricing.getByLabel('지연 할인 요금 직접 입력', { exact: true });
       await expect(deferredToggle).toBeVisible();
       await deferredToggle.check();
       await pricing.getByRole('button', { name: 'Standard의 50%로 채우기', exact: true }).click();
-      await expect(pricing.getByLabel('Deferred 입력 요금', { exact: true })).toHaveValue('2');
-      await expect(pricing.getByLabel('Deferred 출력 요금', { exact: true })).toHaveValue('10');
+      await expect(pricing.getByLabel('지연 할인 입력 요금', { exact: true })).toHaveValue('2');
+      await expect(pricing.getByLabel('지연 할인 출력 요금', { exact: true })).toHaveValue('10');
       await expect(pricing.getByText('Standard 대비 50% 낮음').first()).toBeVisible();
       if (visualReview) {
         await pricing.getByText('Standard 대비 50% 낮음').first().scrollIntoViewIfNeeded();
@@ -1205,9 +1205,7 @@ test('PMUI Vertex location comparison tests supported Interactions locations, ca
     list = region.getByRole('list', { name: `${title} 위치별 응답`, exact: true }),
     row = (label: string) => list.getByRole('listitem').filter({ hasText: label });
   await expect(
-    region.getByText(
-      '현재 위치(asia-south1)는 Interactions API를 지원하지 않아 지원 위치 3곳만 비교해요.'
-    )
+    region.getByText('현재 위치(asia-south1)는 지원하지 않아 지원 위치 3곳만 비교해요.')
   ).toBeVisible();
   await expect(list.getByRole('listitem')).toHaveCount(3);
   await expect.poll(() => posts.length).toBe(3);
@@ -1544,7 +1542,7 @@ test('ACP quota, AI credits, NovelAI subscription, and CLI auto-update controls 
   const codexSection = page.getByRole('region', { name: 'Codex 에이전트 연결' });
   await expect(codexSection).toContainText('0.174.0');
 
-  const cliSection = page.getByRole('region', { name: 'CLI 자동 업데이트' });
+  const cliSection = page.getByRole('region', { name: '도구 실행기 자동 업데이트' });
   const toggle = cliSection.getByRole('switch', {
     name: 'Antigravity, Codex 자동 업데이트',
   });

@@ -165,7 +165,7 @@ export const appErrorMessages = {
   COMFYUI_BASE_URL_INVALID:
     'ComfyUI 주소는 http:// 또는 https://로 시작하고 인증 정보나 쿼리를 포함하지 않아야 해요.',
   COMFYUI_RESULT_UNAVAILABLE: 'ComfyUI 결과를 읽지 못했어요. ‘결과 확인’을 다시 눌러 주세요.',
-  NOVELAI_TOKEN_MISSING: 'NovelAI 생성 환경에 Persistent API 토큰을 저장해 주세요.',
+  NOVELAI_TOKEN_MISSING: 'NovelAI 생성 환경에 NovelAI API 토큰을 저장해 주세요.',
   ACP_UNAVAILABLE:
     '도우미 실행기를 사용할 수 없어요. 설정의 에이전트와 구독에서 연결 상태를 확인해 주세요.',
   ACP_LOGIN_REQUIRED:

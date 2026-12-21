@@ -80,7 +80,7 @@ export const ILLUSTRATION_GENERATOR_META: Record<
   novelai: {
     label: 'NovelAI',
     shortLabel: 'NAI',
-    subtitle: 'Persistent API 토큰',
+    subtitle: 'NovelAI API 토큰',
     searchAliases: 'novelai nai 노벨ai 노벨에이아이',
   },
   comfyui: {
@@ -273,7 +273,7 @@ export function presetReadinessMessage(
   if (preset.generator === 'comfyui' && !preset.comfyui.workflow.trim())
     return '프리셋에 ComfyUI 워크플로를 추가해 주세요.';
   if (preset.generator === 'novelai' && !environment.novelaiTokenConfigured)
-    return 'NovelAI 생성 환경에 Persistent API 토큰을 저장해 주세요.';
+    return 'NovelAI 생성 환경에 NovelAI API 토큰을 저장해 주세요.';
   return '';
 }
 

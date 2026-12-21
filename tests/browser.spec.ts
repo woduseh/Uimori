@@ -1134,7 +1134,7 @@ test('settings item search opens a specific row, preserves drafts and respects K
   await chatSearch.press('Enter');
   await expect(chat.locator('.settings-row:focus [data-setting="autoTranslate"]')).toBeInViewport();
   await chatSearch.fill('캐시');
-  await chat.getByRole('option', { name: /프롬프트 프리픽스 캐시/ }).click();
+  await chat.getByRole('option', { name: /프롬프트 캐시 안정화/ }).click();
   await expect(
     chat.locator('details[open] .settings-row:focus [data-setting="cache"]')
   ).toBeInViewport();

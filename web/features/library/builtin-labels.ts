@@ -9,7 +9,7 @@ import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../../core/illustration-prese
 const providerLabels: Record<ProviderProtocol, () => string> = {
   'codex-app-server-v1': () => 'Codex, ChatGPT 구독',
   'fixture-sse-v1': () => '로컬 fixture (검사용)',
-  'vertex-gemini-v1': () => 'Google Agent Platform',
+  'vertex-gemini-v1': () => 'Google Vertex AI',
   'google-gemini-v1': () => 'Google AI Studio Gemini',
   'openai-responses-v1': () => 'OpenAI Responses',
   'anthropic-messages-v1': () => 'Anthropic Messages',
@@ -20,7 +20,7 @@ const providerLabels: Record<ProviderProtocol, () => string> = {
 const providerLimitationKeys: Record<ProviderProtocol, readonly string[]> = {
   'codex-app-server-v1': [
     '서버의 공식 Codex 실행기에 직접 로그인해 사용해요. API 키를 저장하지 않아요.',
-    '도구 실행은 Uimori가 관리해요. 최대 출력 토큰은 출력량을 조절하는 참고값이며, 실제 출력이 이 값을 넘을 수 있어요.',
+    '도구 실행은 우이모리가 관리해요. 최대 출력 토큰은 출력량을 조절하는 참고값이며, 실제 출력이 이 값을 넘을 수 있어요.',
     '작업 횟수와 내부 모델 호출 횟수는 별개예요.',
     'Risu 프롬프트는 메시지 역할과 순서를 담은 JSON으로 전달해요. Codex 자체 지침도 추가돼 API에 메시지를 직접 보낼 때와 역할 해석이 다를 수 있어요. 응답 시작 부분을 미리 채우는 prefill과 캐시 사용을 필수로 지정하는 옵션은 지원하지 않아요.',
   ],
@@ -29,13 +29,13 @@ const providerLimitationKeys: Record<ProviderProtocol, readonly string[]> = {
     '모델 목록은 로컬 검사 서버에서 가져와요.',
   ],
   'vertex-gemini-v1': [
-    'Gemini Interactions API로 연결해요. global, us, eu 위치를 지원하며 global에서는 Deferred(비동기, 50% 할인) 실행을 사용할 수 있어요.',
+    'Vertex AI Gemini 연결은 global, us, eu 위치를 지원하며 global에서는 지연 할인(비동기, 50% 할인) 실행을 사용할 수 있어요.',
     '등록한 Vertex 인증으로 Google Model Garden의 Gemini 목록을 조회할 수 있어요.',
     'ADC는 서버의 GOOGLE_APPLICATION_CREDENTIALS에 지정한 파일을 사용해요.',
   ],
   'google-gemini-v1': [
-    'Google AI Studio에서 발급한 Gemini API 키로 Gemini Interactions API에 연결해요. Google Cloud 서비스 계정은 필요하지 않아요.',
-    '공식 Gemini API에서 생성과 모델 목록 조회에 같은 API 키를 사용해요. 실시간 Standard, Flex, Priority 등급을 선택할 수 있어요.',
+    'Google AI Studio에서 발급한 Gemini API 키로 공식 Gemini 서비스에 연결해요. Google Cloud 서비스 계정은 필요하지 않아요.',
+    '공식 Gemini API에서 생성과 모델 목록 조회에 같은 API 키를 사용해요. 실시간 일반, 유연, 우선 등급을 선택할 수 있어요.',
     '요금은 모델 프리셋에서 직접 설정해요.',
   ],
   'openai-responses-v1': [
@@ -59,6 +59,17 @@ const providerLimitationKeys: Record<ProviderProtocol, readonly string[]> = {
 export const providerLabel = (protocol: ProviderProtocol): string => providerLabels[protocol]();
 export const providerLimitations = (protocol: ProviderProtocol): string[] =>
   providerLimitationKeys[protocol].map((key) => key);
+
+export const judgmentProviderNames: Record<string, string> = {
+  typesafe: 'TypeSafe AI (JEV 판단)',
+  openai: 'OpenAI 판단 모델',
+  gemini: 'Gemini 판단 모델',
+  'openai-compatible': 'OpenAI 호환 판단',
+  'typesafe-compatible': 'TypeSafe 호환 판단',
+  compatible: '호환 API',
+};
+export const judgmentProviderLabel = (provider: string): string =>
+  judgmentProviderNames[provider] ?? provider;
 
 const tokenizerLabels: Record<TokenizerProfileId, () => string> = {
   'openai-o200k': () => 'OpenAI o200k_base',

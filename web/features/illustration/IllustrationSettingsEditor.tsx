@@ -1,4 +1,4 @@
-import { SettingLabel } from '../settings/setting-fields.js';
+import { SettingLabel, settingFields } from '../settings/setting-fields.js';
 import { illustrationEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -870,7 +870,7 @@ function IllustrationEnvironmentEditor({
                   </span>
                   <span className="settings-row-control">
                     <input
-                      aria-label={'Persistent API 토큰'}
+                      aria-label={settingFields.naiToken[0]}
                       aria-describedby={tokenDescription}
                       type="password"
                       autoComplete="off"

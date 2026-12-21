@@ -15,9 +15,9 @@ import { SaveButton } from '../../ui/SaveButton.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isNativeCreativeProgram } from '../../../core/native-creative-program.js';
 import { isNativeWorkContent, type ChatProfile, type Library } from '../../../core/product.js';
-import type { ExternalJudgmentProvider } from '../../../core/judgment-settings.js';
 import { chatEndpoints, promptEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
+import { judgmentProviderLabel } from '../library/builtin-labels.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { isModelSelectable } from '../providers/model-selection.js';
 import { modelLabel } from './storyLabels.js';
@@ -29,12 +29,6 @@ import '../library/library.css';
 import '../../ui/settings-actions.css';
 
 export type ProfileSection = 'characters' | 'prompts' | 'models' | 'story' | 'images';
-const judgmentProviderLabels: Record<ExternalJudgmentProvider, string> = {
-  openai: 'OpenAI Decisions',
-  gemini: 'Gemini Decisions',
-  'openai-compatible': 'OpenAI Decisions',
-  'typesafe-compatible': 'TypeSafe System One',
-};
 
 export function ProfileEditor({
   profile,
@@ -412,7 +406,7 @@ export function ProfileEditor({
               {!workspace
                 ? '불러오는 중…'
                 : judgment && judgment.provider !== 'typesafe'
-                  ? `${judgmentProviderLabels[judgment.provider]} (${judgment.modelId})`
+                  ? `${judgmentProviderLabel(judgment.provider)} (${judgment.modelId})`
                   : 'JEV'}
             </dd>
           </div>

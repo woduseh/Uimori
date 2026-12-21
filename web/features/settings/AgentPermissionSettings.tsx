@@ -263,7 +263,7 @@ export function AgentPermissionSettings({
       });
       queryClient.setQueryData(queryKeys.agentCliUpdates, next);
     } catch (cause) {
-      setCliError(toUiMessage(cause, 'CLI 자동 업데이트 설정을 저장하지 못했어요.'));
+      setCliError(toUiMessage(cause, '도구 실행기 자동 업데이트 설정을 저장하지 못했어요.'));
     } finally {
       setCliBusy(false);
     }
@@ -576,7 +576,7 @@ export function AgentPermissionSettings({
           />
         </div>
 
-        <section className="agent-cli-bar" aria-label={'CLI 자동 업데이트'}>
+        <section className="agent-cli-bar" aria-label={settingFields.cli[0]}>
           <div className="agent-cli-bar-main">
             <label className="agent-cli-bar-copy" htmlFor={cliAutoUpdateId}>
               <SettingLabel name="cli" />

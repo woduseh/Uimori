@@ -70,7 +70,7 @@ const messages: Record<string, string> = {
   COMFYUI_HTTP_5XX: 'ComfyUI 서버 오류가 났어요.',
   COMFYUI_HTTP_ERROR: 'ComfyUI 요청이 거절됐어요.',
   FIXTURE_FAILURE: '모의 실패예요.',
-  NOVELAI_UNAUTHORIZED: 'NovelAI가 토큰을 거부했어요. Persistent API 토큰을 확인해 주세요.',
+  NOVELAI_UNAUTHORIZED: 'NovelAI가 토큰을 거부했어요. NovelAI API 토큰을 확인해 주세요.',
   NOVELAI_ANLAS_INSUFFICIENT:
     'Anlas가 부족해요. 크기와 스텝을 무료 조건 안으로 줄이거나 Anlas를 충전해 주세요.',
   NOVELAI_BUSY: 'NovelAI에서 다른 생성이 진행 중이에요. 끝난 뒤 다시 요청해 주세요.',

@@ -345,11 +345,7 @@ export function ModelPricingEditor({
             {supportsBatchExecution(connection?.protocol) && (
               <>
                 <ToggleRow
-                  label={
-                    connection?.protocol === 'vertex-gemini-v1'
-                      ? 'Deferred 요금 직접 입력'
-                      : 'Batch 요금 직접 입력'
-                  }
+                  label={`${asyncExecutionLabel(connection?.protocol)} 요금 직접 입력`}
                   checked={draft.batchEnabled}
                   onChange={(batchEnabled) => onChange({ ...draft, batchEnabled })}
                 />

@@ -83,10 +83,24 @@ describe('settings search', () => {
       ['자동 제목 언어', 'generation', '생성 기본값 › 생성과 표시'],
       ['번역 결과 언어', 'generation', '생성 기본값 › 자동 번역'],
       ['중간 거절', 'generation', '생성 기본값 › 거절 처리'],
+      ['변동 로어 뒤로 모으기', 'generation', '생성 기본값 › 프롬프트 캐시'],
       ['동적 위치 로어 꼬리 격리', 'generation', '생성 기본값 › 프롬프트 캐시'],
+      ['prefix cache', 'generation', '생성 기본값 › 프롬프트 캐시'],
+      ['Persistent API', 'illustrations', '삽화 › NovelAI'],
+      ['CLI 자동 업데이트', 'agent-permissions', '에이전트와 구독'],
     ])
       expect(searchSettings(app, query)[0], query).toMatchObject({ key, path });
     expect(searchSettings(chat, '이야기 UI 스타일')[0]).toMatchObject({
+      key: 'prompts',
+      path: '생성 설정 › 표시와 자동 번역',
+    });
+    expect(searchSettings(chat, 'askAux')[0]).toMatchObject({
+      target: 'aux',
+      key: 'prompts',
+      path: '생성 설정 › 표시와 자동 번역',
+    });
+    expect(searchSettings(chat, '에셋 지침 로어와 후위 지침 추가 제외')[0]).toMatchObject({
+      target: 'guidance',
       key: 'prompts',
       path: '생성 설정 › 표시와 자동 번역',
     });

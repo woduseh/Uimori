@@ -104,9 +104,7 @@ export function NovelAISubscriptionCard({
 
       {!settingsLoading && !settingsError && !tokenConfigured && (
         <p className="agent-empty-note muted">
-          {
-            '삽화 설정에서 Persistent API 토큰을 등록하면 V5 사용량과 잔여 Anlas를 확인할 수 있어요.'
-          }
+          {'삽화 설정에서 NovelAI API 토큰을 등록하면 V5 사용량과 잔여 Anlas를 확인할 수 있어요.'}
         </p>
       )}
 

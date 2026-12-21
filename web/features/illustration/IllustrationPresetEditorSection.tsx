@@ -257,7 +257,7 @@ export function IllustrationPresetEditorSection({
           >
             <option value="codex">{'Codex (GPT), ChatGPT 구독의 이미지 생성'}</option>
             <option value="comfyui">{'ComfyUI, 원격 PC의 API'}</option>
-            <option value="novelai">{'NovelAI, Persistent API 토큰'}</option>
+            <option value="novelai">{'NovelAI, API 토큰'}</option>
           </select>
         </label>
         <label className="full">

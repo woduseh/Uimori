@@ -1,4 +1,4 @@
-import { SettingLabel } from '../settings/setting-fields.js';
+import { SettingLabel, settingFields } from '../settings/setting-fields.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
@@ -347,13 +347,13 @@ export function ChatGenerationDefaults() {
                 <SettingLabel name="cache" />
                 <small>
                   {
-                    '대화 구간 정규화(0..-1), 카탈로그 순서 고정, 도구 목록 유지로 연속 턴 캐시를 지켜요.'
+                    '프롬프트 앞부분과 도구 목록 순서를 일정하게 유지해 연속 턴에서 캐시 재사용률을 높이고 비용을 줄여요.'
                   }
                 </small>
               </span>
               <span className="settings-row-control">
                 <Switch
-                  aria-label={'프롬프트 프리픽스 캐시 안정화'}
+                  aria-label={settingFields.cache[0]}
                   checked={defaults.promptCacheOptimizePrompt}
                   onChange={(event) => change({ promptCacheOptimizePrompt: event.target.checked })}
                 />
@@ -364,13 +364,13 @@ export function ChatGenerationDefaults() {
                 <SettingLabel name="isolateLore" />
                 <small>
                   {
-                    'Risu 위치 로어(@@depth/@@reverse_depth/@@lore)와 동적 CBS 고정 로어를 입력 직전으로 모아 앞쪽 캐시를 보호해요.'
+                    '위치가 바뀌거나 내용이 동적으로 달라지는 로어를 입력 직전으로 모아 앞쪽 캐시가 깨지지 않게 보호해요.'
                   }
                 </small>
               </span>
               <span className="settings-row-control">
                 <Switch
-                  aria-label={'동적 위치 로어 꼬리 격리'}
+                  aria-label={settingFields.isolateLore[0]}
                   checked={defaults.promptCacheIsolateDynamicLore}
                   onChange={(event) =>
                     change({ promptCacheIsolateDynamicLore: event.target.checked })

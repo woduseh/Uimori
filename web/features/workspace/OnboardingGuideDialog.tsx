@@ -34,7 +34,7 @@ export function OnboardingGuideDialog({
         <div className="onboarding-guide-lead">
           <p>
             {
-              'Uimori는 RisuAI의 캐릭터 카드, 모듈, 프리셋을 변환 없이 원본 그대로 실행하면서, 장편 원고 읽기와 번역, 기억 관리에 집중한 개인 셀프 호스팅 작업실이에요.'
+              '우이모리는 RisuAI의 캐릭터 카드, 모듈, 프리셋을 변환 없이 원본 그대로 실행하면서, 장편 원고 읽기와 번역, 기억 관리에 집중한 개인 셀프 호스팅 작업실이에요.'
             }
           </p>
           <div className="onboarding-quick-jumps" role="group" aria-label={'관련 화면 바로가기'}>
@@ -64,7 +64,7 @@ export function OnboardingGuideDialog({
               <dd>
                 <strong>{'서재 → 봇 / 페르소나 → 자료 가져오기'}</strong>
                 {
-                  '에서 등록해요. 원본 JSON을 그대로 유지하며 CBS, 격리 Lua, 정규식, 대체 첫 메시지(첫 메시지 바꾸기), 내장 에셋을 변환 없이 실행해요.'
+                  '에서 등록해요. 원본 데이터를 그대로 유지하며 카드 변수 치환, 내장 스크립트, 정규식, 대체 첫 메시지(첫 메시지 바꾸기), 내장 에셋을 변환 없이 실행해요.'
                 }
               </dd>
             </div>
@@ -97,40 +97,40 @@ export function OnboardingGuideDialog({
             <div className="onboarding-mapping-row">
               <dt>
                 {'로어북 활성화'}
-                <small>{'character_book, @@activate'}</small>
+                <small>{'상시 로어, 선택 로어'}</small>
               </dt>
               <dd>
-                {'상시 로어(alwaysActive / @@activate)는 매 턴 고정 투입(기본 100,000토큰)되고, '}
+                {'상시 로어는 매 턴 고정으로 투입(기본 100,000토큰)되고, '}
                 <strong>
                   {
-                    '선택형 로어는 단순 키워드 매칭 대신 판단 모델(기본 JEV) 의미 선별 + 본문 모델의 knowledge.read 조회'
+                    '선택형 로어는 단순 키워드 매칭 대신 판단 모델의 의미 선별과 본문 모델의 설정 조회'
                   }
                 </strong>
                 {
-                  '로 작동해요. 선택형 로어가 많은 카드는 설정 → 프로바이더와 모델에서 판단 프로바이더(TypeSafe AI 등)를 연결해 두면 가장 정확해요.'
+                  '로 작동해요. 선택형 로어가 많은 카드는 설정 → 프로바이더와 모델에서 판단 프로바이더를 연결해 두면 가장 정확해요.'
                 }
               </dd>
             </div>
             <div className="onboarding-mapping-row">
               <dt>
-                {'보조 모델, axLLM, 요약'}
-                <small>{'submodel, memory, translate'}</small>
+                {'보조 모델, 스크립트, 요약'}
+                <small>{'보조 호출, 기억, 번역'}</small>
               </dt>
               <dd>
                 <strong>{'설정 → 역할별 모델'}</strong>
                 {
-                  '에서 본문, 번역, 도구 결과 정리, 스크립트(axLLM), 선택 문장 수정, 제목 모델을 각각 지정해요. Lua axLLM의 otherAx, memory, translate, submodel, emotion 모드와 streaming=false 호출을 모두 지원해요.'
+                  '에서 본문, 번역, 도구 결과 정리, 확장 스크립트, 선택 문장 수정, 제목 모델을 각각 지정해요. 카드 스크립트의 보조 모델 호출, 기억 정리, 번역, 감정 분석과 일괄 응답 호출을 모두 지원해요.'
                 }
               </dd>
             </div>
             <div className="onboarding-mapping-row">
               <dt>
                 {'상태창, 배경 HTML, 변수'}
-                <small>{'risu-btn, risu-form, chatVars'}</small>
+                <small>{'버튼, 입력 양식, 채팅 변수'}</small>
               </dt>
               <dd>
                 {
-                  '카드 HTML/CSS는 Shadow DOM으로 격리 표시되며 버튼, 트리거, 폼 제출이 그대로 동작해요. 인물 현황, 착장, 고정 화면, 채팅 변수는 '
+                  '카드 화면 요소와 스타일은 본문과 격리해 안전하게 표시되며 버튼, 트리거, 입력 양식 제출이 그대로 동작해요. 인물 현황, 착장, 고정 화면, 채팅 변수는 '
                 }
                 <strong>{'디렉팅 보드'}</strong>
                 {'에서 한눈에 관리해요.'}
@@ -200,7 +200,7 @@ export function OnboardingGuideDialog({
               <li>
                 <strong>{'외부 스크립트와 네트워크 차단: '}</strong>
                 {
-                  '보안과 셀프 호스팅 원칙상 임의 <script>와 <iframe>, 외부 HTTP 요청(request), 외부 URL 이미지 자동 로드, 독립 .js 플러그인은 실행하지 않아요.'
+                  '보안과 셀프 호스팅 원칙상 외부 스크립트 실행이나 외부 페이지 삽입, 외부 네트워크 요청, 외부 주소 이미지 자동 불러오기, 별도 플러그인 파일은 실행하지 않아요.'
                 }
               </li>
               <li>

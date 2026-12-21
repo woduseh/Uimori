@@ -9,6 +9,7 @@ import {
   ProviderModelTestActions,
   type useProviderModelTests,
 } from './ProviderModelTest.js';
+import { asyncExecutionLabel } from './pricing-display.js';
 import { type ProviderDisplayOrder, versionRef } from './useProviderDisplayOrder.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
@@ -175,9 +176,7 @@ export function ProviderModelsSection({
                             {[
                               item.title !== item.modelId ? item.modelId : '',
                               item.executionMode === 'batch'
-                                ? group.connection?.protocol === 'vertex-gemini-v1'
-                                  ? 'Deferred'
-                                  : 'Batch'
+                                ? asyncExecutionLabel(group.connection?.protocol)
                                 : '',
                               item.enabled === false
                                 ? '비활성'
