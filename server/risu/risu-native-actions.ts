@@ -187,6 +187,14 @@ function readerHistory(store: Store, chatId: string, head: string | null): ChatH
   return read;
 }
 
+export function sharedReaderHistory(
+  store: Store,
+  chatId: string,
+  head: string | null
+): ChatHistory {
+  return readerHistory(store, chatId, head);
+}
+
 export function nativeSourceSnapshot(
   store: Store,
   chatId: string,

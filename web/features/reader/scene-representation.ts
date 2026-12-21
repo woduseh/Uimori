@@ -42,6 +42,17 @@ export type SceneRepresentationState = {
   control: SceneRepresentationControlState;
 };
 
+export function resolveDisplayTranslationJob(
+  source: Pick<Source, 'id' | 'hash'>,
+  jobs: readonly Job[]
+): Job | undefined {
+  const translation = latestTranslation(source, jobs);
+  const currentDisplayTranslation = displayTranslationJob(source, translation);
+  if (currentDisplayTranslation) return currentDisplayTranslation;
+  const translationActive = !!translation && ACTIVE_JOB_STATUSES.has(translation.status);
+  return !translationActive ? latestStaleTranslation(source, jobs) : undefined;
+}
+
 export function deriveSceneRepresentation(input: {
   source: Pick<Source, 'id' | 'hash'>;
   jobs: readonly Job[];

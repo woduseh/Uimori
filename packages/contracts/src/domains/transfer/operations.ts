@@ -59,7 +59,6 @@ export const transferRawInputs = {
   packageImageBlob: z.strictObject({ hash: sha256, w: z.string().optional() }),
   packageMediaBlob: z.strictObject({ hash: sha256 }),
 };
-export type NativeArchiveExport = z.infer<typeof transferRawInputs.exportArchive>;
 
 const reviewedDigest = nonBlank(64);
 const applyFileInput = z.strictObject({
