@@ -450,13 +450,15 @@ export function useReaderLoader({
           return true;
         }
       } catch (error) {
-        if (applicable())
+        if (applicable()) {
+          if (!cached) setDetail(null);
           setReaderStatus({
             status: 'error',
             key: query.key,
             epoch,
             error: toUiMessage(error),
           });
+        }
         throw error;
       }
     },

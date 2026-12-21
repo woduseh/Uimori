@@ -330,7 +330,7 @@ describe('ReaderLoadingState', () => {
     return { container, root };
   }
 
-  it('renders the loading skeleton immediately without a 200ms blank delay and reveals the slow notice after 3000ms', () => {
+  it('waits 200ms before showing the loading skeleton to avoid fast-load flicker and reveals the slow notice after 3000ms', () => {
     vi.useFakeTimers();
     const { container, root } = mountReaderLoadingState();
     const onRetry = vi.fn();
@@ -339,13 +339,23 @@ describe('ReaderLoadingState', () => {
       root.render(createElement(ReaderLoadingState, { loading: true, error: null, onRetry }));
     });
 
+    expect(findByClass(container, 'reader-loading')).toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(199);
+    });
+    expect(findByClass(container, 'reader-loading')).toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
     expect(findByClass(container, 'reader-loading')).not.toBeNull();
     expect(findByClass(container, 'reader-loading-skeleton')).not.toBeNull();
     expect(container.textContent).toContain('본문을 불러오는 중이에요…');
     expect(findByClass(container, 'reader-loading-slow')).toBeNull();
 
     act(() => {
-      vi.advanceTimersByTime(2999);
+      vi.advanceTimersByTime(2799);
     });
     expect(findByClass(container, 'reader-loading-slow')).toBeNull();
 
