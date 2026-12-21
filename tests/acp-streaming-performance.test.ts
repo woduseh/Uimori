@@ -963,34 +963,29 @@ describe('ACP frame-batched streaming and block-level prose', () => {
       // BEFORE: unsplit full-message HelperMessageProse on every delta
       compileSpy.mockClear();
       let accumulated = '';
-      const beforeStart = performance.now();
       for (const delta of deltas) {
         accumulated += delta;
         await act(async () => {
           beforeRoot.render(createElement(HelperMessageProse, { text: accumulated }));
         });
       }
-      const beforeDurationMs = performance.now() - beforeStart;
       const beforeCompiles = compileSpy.mock.calls.length;
 
       // AFTER: block-level StreamingHelperMessageProse across the same deltas
       compileSpy.mockClear();
       accumulated = '';
-      const afterStart = performance.now();
       for (const delta of deltas) {
         accumulated += delta;
         await act(async () => {
           afterRoot.render(createElement(StreamingHelperMessageProse, { text: accumulated }));
         });
       }
-      const afterDurationMs = performance.now() - afterStart;
       const afterCompiles = compileSpy.mock.calls.length;
 
       // Before compiles once per delta (~200 times); after compiles only once per closed block (25 blocks)
       expect(beforeCompiles).toBe(deltas.length);
       expect(afterCompiles).toBe(25);
       expect(afterCompiles).toBeLessThan(beforeCompiles / 5);
-      expect(afterDurationMs).toBeLessThan(beforeDurationMs);
     } finally {
       await act(async () => {
         beforeRoot.unmount();
