@@ -2,11 +2,12 @@ import { sha256Hex } from '../../core/sha256.js';
 import { randomUUID } from 'node:crypto';
 import { splitSource, type SourceBlock } from '../../core/source-blocks.js';
 import type { PortableIllustration, PortableIllustrationAnchor } from '../../core/chat-backup.js';
-import {
-  illustrationTargetSet,
-  type IllustrationTarget,
+import type {
+  IllustrationPresentation,
+  IllustrationTarget,
 } from '../../core/illustration-storyboard.js';
-import type { Store } from '../store.js';
+import { illustrationTargetSet } from '../../core/illustration-storyboard.js';
+import type { Source, Store } from '../store.js';
 import {
   illustrationPresentation,
   newIllustrationPresentation,
@@ -33,26 +34,118 @@ const restoredAnchor = (
   return block && sha256Hex(block.text) === position.textHash ? block.anchor : undefined;
 };
 
+export type CaptureIllustrationsContext = {
+  chatId?: string;
+  sourcesById?: ReadonlyMap<string, Source>;
+  translationsBySourceHash?: ReadonlyMap<string, string>;
+};
+
 export function captureIllustrations(
   store: Store,
   history: { revision: string }[],
-  binary = false
+  binary = false,
+  context?: CaptureIllustrationsContext
 ): PortableIllustration[] {
+  if (history.length === 0) return [];
+  const sourceIds = history.map((reference) => reference.revision);
+  const sourcesById =
+    context?.sourcesById ??
+    new Map(store.sourcesBatch(sourceIds).map((source) => [source.id, source]));
+  const chatId = context?.chatId ?? sourcesById.get(sourceIds[0]!)?.chatId;
+
+  type IllustrationQueryRow = {
+    source_revision: string;
+    id: string;
+    source_hash: string;
+    target: string | null;
+    unplaced: string | null;
+    position: number;
+    mime: string;
+    body: string;
+    hash: string;
+    bytes?: Uint8Array | null;
+  };
+  const allRows = (
+    chatId
+      ? store
+          .stmt(
+            `SELECT j.source_revision,j.id,j.source_hash,json_extract(j.input,'$.target') AS target,json_extract(j.input,'$.unplacedMoment') AS unplaced,i.position,i.mime,i.body,i.hash${binary ? '' : ',b.bytes'} FROM illustration_jobs j
+      JOIN illustration_images i ON i.job_id=j.id JOIN image_blobs b ON b.hash=i.hash
+      WHERE j.chat_id=? AND j.status='completed' ORDER BY j.created_at,j.id,i.position`
+          )
+          .all(chatId)
+      : store
+          .stmt(
+            `SELECT j.source_revision,j.id,j.source_hash,json_extract(j.input,'$.target') AS target,json_extract(j.input,'$.unplacedMoment') AS unplaced,i.position,i.mime,i.body,i.hash${binary ? '' : ',b.bytes'} FROM illustration_jobs j
+      JOIN illustration_images i ON i.job_id=j.id JOIN image_blobs b ON b.hash=i.hash
+      WHERE j.source_revision IN (SELECT value FROM json_each(?)) AND j.status='completed' ORDER BY j.created_at,j.id,i.position`
+          )
+          .all(JSON.stringify(sourceIds))
+  ) as IllustrationQueryRow[];
+
+  if (allRows.length === 0) return [];
+
+  const rowsBySourceId = new Map<
+    string,
+    { row: IllustrationQueryRow; target: IllustrationTarget | undefined }[]
+  >();
+  for (const row of allRows) {
+    const sourceId = String(row.source_revision);
+    if (!sourcesById.has(sourceId)) continue;
+    const list = rowsBySourceId.get(sourceId);
+    const item = {
+      row,
+      target: row.target ? (JSON.parse(String(row.target)) as IllustrationTarget) : undefined,
+    };
+    if (list) list.push(item);
+    else rowsBySourceId.set(sourceId, [item]);
+  }
+  if (rowsBySourceId.size === 0) return [];
+
+  const presentationBySourceId = new Map<string, IllustrationPresentation>();
+  const presentationRows = store
+    .stmt(
+      'SELECT source_id AS sourceId, body FROM illustration_presentations WHERE source_id IN (SELECT value FROM json_each(?))'
+    )
+    .all(JSON.stringify([...rowsBySourceId.keys()])) as { sourceId: string; body: string }[];
+  for (const row of presentationRows) {
+    presentationBySourceId.set(
+      String(row.sourceId),
+      JSON.parse(String(row.body)) as IllustrationPresentation
+    );
+  }
+
   const result: PortableIllustration[] = [];
   for (const [entry, reference] of history.entries()) {
-    const source = store.source(reference.revision);
+    const rows = rowsBySourceId.get(reference.revision);
+    if (!rows?.length) continue;
+    const source = sourcesById.get(reference.revision) ?? store.source(reference.revision);
     const blocks = splitSource(source);
-    const presentation = illustrationPresentation(store, source.id);
-    const translation = successfulTranslation(store, source);
-    const rows = store.db
-      .prepare(`SELECT j.id,j.source_hash,json_extract(j.input,'$.target') AS target,json_extract(j.input,'$.unplacedMoment') AS unplaced,i.position,i.mime,i.body,i.hash${binary ? '' : ',b.bytes'} FROM illustration_jobs j
-      JOIN illustration_images i ON i.job_id=j.id JOIN image_blobs b ON b.hash=i.hash
-      WHERE j.source_revision=? AND j.status='completed' ORDER BY j.created_at,j.id,i.position`)
-      .all(source.id)
-      .map((row) => ({
-        row,
-        target: row.target ? (JSON.parse(String(row.target)) as IllustrationTarget) : undefined,
-      }));
+    const presentation = presentationBySourceId.get(source.id) ?? null;
+    let translationLayoutLoaded = false;
+    let translationLayout: { textHash: string; blocks: SourceBlock[] } | undefined;
+    const getTranslationLayout = () => {
+      if (translationLayoutLoaded) return translationLayout;
+      translationLayoutLoaded = true;
+      if (context?.translationsBySourceHash) {
+        const text = context.translationsBySourceHash.get(`${source.id}\0${source.hash}`);
+        if (typeof text === 'string') {
+          const textHash = sha256Hex(text);
+          translationLayout = {
+            textHash,
+            blocks: splitSource({
+              id: source.id,
+              chatId: source.chatId,
+              text,
+              hash: textHash,
+            }),
+          };
+        }
+      } else {
+        translationLayout = successfulTranslation(store, source)?.translationLayout;
+      }
+      return translationLayout;
+    };
     const visible = new Map<string, string>();
     for (const { row, target } of rows) {
       visible.set(target?.id ?? String(row.id), String(row.id));
@@ -74,12 +167,13 @@ export function captureIllustrations(
       const start = target && !stale ? portableAnchor(blocks, target.startAnchor) : undefined;
       const end = target && !stale ? portableAnchor(blocks, target.endAnchor) : undefined;
       const mapped = target && presentation?.translation;
+      const resolvedTranslationLayout = mapped ? getTranslationLayout() : undefined;
       const translatedAnchor =
-        mapped && translation?.translationLayout?.textHash === mapped.target.textHash
+        mapped && resolvedTranslationLayout?.textHash === mapped.target.textHash
           ? mapped.afterByTarget[target.id]
           : null;
       const after = translatedAnchor
-        ? portableAnchor(translation!.translationLayout!.blocks, translatedAnchor)
+        ? portableAnchor(resolvedTranslationLayout!.blocks, translatedAnchor)
         : undefined;
       result.push({
         entry,

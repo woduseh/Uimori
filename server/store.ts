@@ -682,6 +682,7 @@ export class Store {
     controls?: Controls,
     options?: {
       writerWriteback?: import('../core/writer-writeback.js').WriterWritebackSubmission;
+      deferCheckpoints?: boolean;
     }
   ): Source & { runId: string } {
     return this.runs.completeInTransaction(id, text, usage, controls, options) as Source & {

@@ -11,20 +11,127 @@ import {
 import type { NativeOpeningStaging } from '../../core/native-work.js';
 import type { SourceHistoryItem } from '../../core/source-history.js';
 import type { NativeRisuAuthored } from '../../core/risu-native-execution.js';
-import type { Store } from '../store.js';
+import type { RunSnapshot } from '../../core/types.js';
+import type { Chat, Source, Store } from '../store.js';
 import { AppError } from '../app-errors.js';
-import { readSceneCheckpoint } from './scene-tree.js';
+import { HttpError } from '../request-validation.js';
+import { readSceneCheckpoint, type SceneStateCheckpoint } from './scene-tree.js';
+
+export type CapturedRunFields = {
+  id: string;
+  request: string;
+  requestImages?: RunSnapshot['requestImages'];
+  packageStart?: RunSnapshot['packageStart'];
+  readScope?: RunSnapshot['readScope'];
+  messageChanges?: RunSnapshot['messageChanges'];
+  nativeRisuAuthored?: RunSnapshot['nativeRisuAuthored'];
+  hasNativeWork: boolean;
+};
+
+export function readChatRunCaptureFields(
+  store: Store,
+  chatId: string
+): Map<string, CapturedRunFields> {
+  const rows = store
+    .stmt(
+      `SELECT id,
+        request,
+        json_extract(snapshot, '$.requestImages') AS requestImages,
+        json_extract(snapshot, '$.packageStart') AS packageStart,
+        json_extract(snapshot, '$.readScope') AS readScope,
+        json_extract(snapshot, '$.messageChanges') AS messageChanges,
+        json_extract(snapshot, '$.nativeRisuAuthored') AS nativeRisuAuthored,
+        json_extract(snapshot, '$.profile.nativeWork') AS profileNativeWork
+       FROM runs
+       WHERE chat_id = ?`
+    )
+    .all(chatId) as {
+    id: string;
+    request: string;
+    requestImages: string | null;
+    packageStart: string | null;
+    readScope: string | null;
+    messageChanges: string | null;
+    nativeRisuAuthored: string | null;
+    profileNativeWork: unknown;
+  }[];
+  const byId = new Map<string, CapturedRunFields>();
+  for (const row of rows) {
+    byId.set(String(row.id), {
+      id: String(row.id),
+      request: String(row.request),
+      ...(typeof row.requestImages === 'string'
+        ? { requestImages: JSON.parse(row.requestImages) as RunSnapshot['requestImages'] }
+        : {}),
+      ...(typeof row.packageStart === 'string'
+        ? { packageStart: JSON.parse(row.packageStart) as RunSnapshot['packageStart'] }
+        : {}),
+      ...(typeof row.readScope === 'string'
+        ? { readScope: JSON.parse(row.readScope) as RunSnapshot['readScope'] }
+        : {}),
+      ...(typeof row.messageChanges === 'string'
+        ? { messageChanges: JSON.parse(row.messageChanges) as RunSnapshot['messageChanges'] }
+        : {}),
+      ...(typeof row.nativeRisuAuthored === 'string'
+        ? {
+            nativeRisuAuthored: JSON.parse(
+              row.nativeRisuAuthored
+            ) as RunSnapshot['nativeRisuAuthored'],
+          }
+        : {}),
+      hasNativeWork:
+        row.profileNativeWork !== null &&
+        row.profileNativeWork !== undefined &&
+        row.profileNativeWork !== 0 &&
+        row.profileNativeWork !== '',
+    });
+  }
+  return byId;
+}
+
+export type CaptureCopiedMessagesContext = {
+  chat?: Chat;
+  sourcesById?: ReadonlyMap<string, Source>;
+  getCheckpoint?: (checkpointId: string) => SceneStateCheckpoint | undefined;
+  runFieldsById?: ReadonlyMap<string, CapturedRunFields>;
+};
 
 export function captureCopiedMessages(
   store: Store,
-  history: readonly SourceHistoryItem[]
+  history: readonly SourceHistoryItem[],
+  context?: CaptureCopiedMessagesContext
 ): CopiedMessageState[] {
+  if (history.length === 0) return [];
   const indexBySourceId = new Map(history.map((item, idx) => [item.revision, idx]));
+  const sourcesById =
+    context?.sourcesById ??
+    new Map(store.sourcesBatch(history.map((item) => item.revision)).map((s) => [s.id, s]));
+  const firstChatId = context?.chat?.id ?? sourcesById.get(history[0]!.revision)?.chatId;
+  const runFieldsById =
+    context?.runFieldsById ??
+    (firstChatId ? readChatRunCaptureFields(store, firstChatId) : undefined);
+
+  let cachedBotLoaded = false;
+  let cachedBot: ReturnType<Store['product']['stored']> | undefined;
+  const getBot = (chatId: string) => {
+    if (cachedBotLoaded) return cachedBot;
+    cachedBotLoaded = true;
+    try {
+      const chat = context?.chat?.id === chatId ? context.chat : store.chat(chatId);
+      cachedBot = store.product.stored('content', chat.botId);
+    } catch {
+      cachedBot = undefined;
+    }
+    return cachedBot;
+  };
+
   return history.map((item, index) => {
-    const source = store.source(item.revision);
-    const sceneCheckpoint = readSceneCheckpoint(store, source.chatId, source.id, {
-      onCorrupt: 'report',
-    });
+    const source = sourcesById.get(item.revision) ?? store.source(item.revision);
+    const sceneCheckpoint = context?.getCheckpoint
+      ? context.getCheckpoint(source.id)
+      : readSceneCheckpoint(store, source.chatId, source.id, {
+          onCorrupt: 'report',
+        });
     const receipt = sceneCheckpoint?.scriptReceipt;
     // Only carry replay inputs/outputs. Diagnostics and local revision numbers stay in this DB.
     const scriptReplay: ScriptReplay | undefined = receipt
@@ -56,57 +163,59 @@ export function captureCopiedMessages(
     if (!source.runId) {
       return { ...common, ...(source.isOpening ? { opening: true } : {}) };
     }
-    const snapshot = readStoredRunSnapshot(store, source.runId);
-    const opening = isAuthoredOpening(snapshot);
+    const runFields = runFieldsById?.get(source.runId);
+    if (!runFields) throw new HttpError(404, 'Run not found');
+    const opening = isAuthoredOpening({
+      packageStart: runFields.packageStart,
+      nativeRisuAuthored: runFields.nativeRisuAuthored,
+    });
     let nativeOpening:
       | { startId: string; staging?: NativeOpeningStaging; visualPresetId?: string }
       | undefined;
-    if (opening && snapshot.packageStart?.mode === 'authored' && snapshot.packageStart.startId) {
-      const startId = snapshot.packageStart.startId;
-      let staging = snapshot.packageStart.staging
-        ? structuredClone(snapshot.packageStart.staging)
+    if (opening && runFields.packageStart?.mode === 'authored' && runFields.packageStart.startId) {
+      const startId = runFields.packageStart.startId;
+      let staging = runFields.packageStart.staging
+        ? structuredClone(runFields.packageStart.staging)
         : undefined;
-      let visualPresetId = snapshot.packageStart.visualPresetId;
+      let visualPresetId = runFields.packageStart.visualPresetId;
       if (!staging || !visualPresetId) {
-        try {
-          const chat = store.chat(source.chatId);
-          const bot = store.product.stored('content', chat.botId);
-          if (isNativeWorkContent(bot)) {
-            const matched = bot.work.openings.find((entry) => entry.id === startId);
-            if (!staging && matched?.staging) staging = structuredClone(matched.staging);
-            if (!visualPresetId && matched?.visualPresetId) {
-              visualPresetId = matched.visualPresetId;
-            }
+        const bot = getBot(source.chatId);
+        if (bot && isNativeWorkContent(bot)) {
+          const matched = bot.work.openings.find((entry) => entry.id === startId);
+          if (!staging && matched?.staging) staging = structuredClone(matched.staging);
+          if (!visualPresetId && matched?.visualPresetId) {
+            visualPresetId = matched.visualPresetId;
           }
-        } catch {}
+        }
       }
-      if (
-        staging ||
-        visualPresetId ||
-        snapshot.profile?.nativeWork ||
-        snapshot.packageStart.staging
-      ) {
+      if (staging || visualPresetId || runFields.hasNativeWork || runFields.packageStart.staging) {
         nativeOpening = {
           startId,
           ...(staging ? { staging } : {}),
           ...(visualPresetId ? { visualPresetId } : {}),
         };
       } else {
-        try {
-          const chat = store.chat(source.chatId);
-          const bot = store.product.stored('content', chat.botId);
-          if (isNativeWorkContent(bot)) {
-            nativeOpening = { startId };
-          }
-        } catch {}
+        const bot = getBot(source.chatId);
+        if (bot && isNativeWorkContent(bot)) {
+          nativeOpening = { startId };
+        }
       }
     }
     let readScope: NarrativeReadScope | undefined;
-    if (snapshot.readScope) {
+    if (runFields.readScope) {
       const writeParentRevision = index > 0 ? history[index - 1]!.revision : null;
-      if (snapshot.readScope.mode === 'flashback') {
-        const resolved = resolveFlashbackReadScope(store, source.chatId, snapshot.readScope, {
-          capturedSources: snapshot.capturedSources,
+      if (runFields.readScope.mode === 'flashback') {
+        const capturedRow = store
+          .stmt(
+            "SELECT json_extract(snapshot, '$.capturedSources') AS capturedSources FROM runs WHERE id=?"
+          )
+          .get(source.runId) as { capturedSources: string | null } | undefined;
+        const capturedSources =
+          typeof capturedRow?.capturedSources === 'string'
+            ? (JSON.parse(capturedRow.capturedSources) as string[])
+            : undefined;
+        const resolved = resolveFlashbackReadScope(store, source.chatId, runFields.readScope, {
+          capturedSources,
         });
         let readThroughRevision: string | null = null;
         if (resolved.readThroughRevision !== null) {
@@ -139,9 +248,9 @@ export function captureCopiedMessages(
     }
     return {
       ...common,
-      ...(snapshot.messageChanges ? { changes: structuredClone(snapshot.messageChanges) } : {}),
-      ...(snapshot.nativeRisuAuthored && !opening
-        ? { authored: structuredClone(snapshot.nativeRisuAuthored) }
+      ...(runFields.messageChanges ? { changes: structuredClone(runFields.messageChanges) } : {}),
+      ...(runFields.nativeRisuAuthored && !opening
+        ? { authored: structuredClone(runFields.nativeRisuAuthored) }
         : {}),
       ...(opening ? { opening: true } : {}),
       ...(nativeOpening ? { nativeOpening } : {}),
@@ -167,10 +276,11 @@ export function restoreCopiedMessages(
   history: readonly SourceHistoryItem[]
 ): void {
   if (states.length !== history.length) throw new AppError(400, 'CHAT_BACKUP_INVALID');
+  const restoredSources = store.sourcesBatch(history.map((item) => item.revision));
   const sources = new Map(
     states.map((state, index) => [
       state.sourceId,
-      { before: state, after: store.source(history[index].revision), index },
+      { before: state, after: restoredSources[index]!, index },
     ])
   );
   const mapId = (id: string): string =>
@@ -183,11 +293,20 @@ export function restoreCopiedMessages(
         : raw;
     });
   for (const [index, state] of states.entries()) {
-    const source = store.source(history[index].revision);
+    const source = restoredSources[index]!;
     if (state.opening) {
-      store.db.prepare('UPDATE sources SET is_opening=1 WHERE id=?').run(source.id);
+      store.stmt('UPDATE sources SET is_opening=1 WHERE id=?').run(source.id);
     }
     if (!source.runId) continue;
+    if (
+      !state.changes &&
+      !state.authored &&
+      !state.opening &&
+      !state.nativeOpening &&
+      state.readScope === undefined
+    ) {
+      continue;
+    }
     const snapshot = readStoredRunSnapshot(store, source.runId);
     if (state.changes) {
       const changes: MessageChanges = {

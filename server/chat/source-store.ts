@@ -83,22 +83,57 @@ export class SourceStore {
     };
     return { ...base, blocks: splitSource(base) };
   }
+  private walkAncestryChain(head: string): { chatId: string; chainFromHead: string[] } {
+    const headRow = this.store
+      .stmt(
+        `SELECT chat_id AS chatId FROM sources
+         WHERE id = ? AND (run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = run_id))`
+      )
+      .get(head) as { chatId: string } | undefined;
+    if (!headRow) throw new HttpError(404, 'Source not found');
+
+    const edgeRows = this.store
+      .stmt(
+        `SELECT id, parent_revision AS parentRevision FROM sources
+         WHERE chat_id = ? AND (run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = run_id))`
+      )
+      .all(headRow.chatId) as { id: string; parentRevision: string | null }[];
+    const parentById = new Map<string, string | null>();
+    for (const row of edgeRows) {
+      parentById.set(row.id, row.parentRevision);
+    }
+
+    const chainFromHead: string[] = [];
+    const seen = new Set<string>();
+    let cursor: string | null = head;
+    while (cursor !== null) {
+      if (seen.has(cursor)) throw new HttpError(400, 'Source ancestry cycle');
+      let nextParent: string | null;
+      if (parentById.has(cursor)) {
+        nextParent = parentById.get(cursor) ?? null;
+      } else {
+        const crossChat = this.store
+          .stmt(
+            `SELECT parent_revision AS parentRevision FROM sources
+             WHERE id = ? AND (run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = run_id))`
+          )
+          .get(cursor) as { parentRevision: string | null } | undefined;
+        if (!crossChat) throw new HttpError(404, 'Source not found');
+        nextParent = crossChat.parentRevision;
+      }
+      seen.add(cursor);
+      chainFromHead.push(cursor);
+      cursor = nextParent;
+    }
+
+    return { chatId: headRow.chatId, chainFromHead };
+  }
   history(head: string | null): RunSnapshot['history'] {
     if (!head) return [];
+    const { chainFromHead } = this.walkAncestryChain(head);
+    const orderedIds = chainFromHead.slice().reverse();
     const rows = this.store
-      .stmt(`WITH RECURSIVE chain(id, depth, path, cycle) AS (
-        SELECT CAST(? AS TEXT), 0, char(31) || ? || char(31), 0
-        UNION ALL
-        SELECT s.parent_revision, c.depth + 1, c.path || s.parent_revision || char(31),
-          CASE WHEN instr(c.path, char(31) || s.parent_revision || char(31)) > 0 THEN 1 ELSE 0 END
-        FROM chain c
-        JOIN sources s ON s.id = c.id
-        WHERE c.cycle = 0
-          AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
-          AND s.parent_revision IS NOT NULL
-      )
-      SELECT c.cycle,
-        s.id,
+      .stmt(`SELECT s.id,
         s.chat_id AS chatId,
         s.text,
         s.hash,
@@ -108,16 +143,13 @@ export class SourceStore {
         sc.request_text AS sceneControlRequest,
         sc.request_enabled AS sceneControlRequestEnabled,
         sc.scene_enabled AS sceneControlSceneEnabled
-      FROM chain c
-      LEFT JOIN sources s ON s.id = c.id
-        AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
+      FROM sources s
       LEFT JOIN scene_context sc ON sc.source_id = s.id
       LEFT JOIN source_edits e ON e.source_id = s.id
         AND e.revision = (SELECT MAX(revision) FROM source_edits WHERE source_id = s.id)
-      ORDER BY c.depth DESC`)
-      .all(head, head) as {
-      cycle: number;
-      id: string | null;
+      WHERE s.id IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify(orderedIds)) as {
+      id: string;
       chatId: string | null;
       text: string | null;
       hash: string | null;
@@ -128,10 +160,11 @@ export class SourceStore {
       sceneControlRequestEnabled: number | null;
       sceneControlSceneEnabled: number | null;
     }[];
+    const rowById = new Map(rows.map((row) => [row.id, row]));
     const history: RunSnapshot['history'] = [];
-    for (const source of rows) {
-      if (source.cycle) throw new HttpError(400, 'Source ancestry cycle');
-      if (!source.id) throw new HttpError(404, 'Source not found');
+    for (const id of orderedIds) {
+      const source = rowById.get(id);
+      if (!source) throw new HttpError(404, 'Source not found');
       if (
         !source.chatId ||
         !source.text?.trim() ||
@@ -168,40 +201,28 @@ export class SourceStore {
   }
   historyMeta(head: string | null): SourceHistoryMeta[] {
     if (!head) return [];
+    const { chainFromHead } = this.walkAncestryChain(head);
+    const orderedIds = chainFromHead.slice().reverse();
     const rows = this.store
-      .stmt(`WITH RECURSIVE chain(id, depth, path, cycle) AS (
-        SELECT CAST(? AS TEXT), 0, char(31) || ? || char(31), 0
-        UNION ALL
-        SELECT s.parent_revision, c.depth + 1, c.path || s.parent_revision || char(31),
-          CASE WHEN instr(c.path, char(31) || s.parent_revision || char(31)) > 0 THEN 1 ELSE 0 END
-        FROM chain c
-        JOIN sources s ON s.id = c.id
-        WHERE c.cycle = 0
-          AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
-          AND s.parent_revision IS NOT NULL
-      )
-      SELECT c.cycle,
-        s.id,
+      .stmt(`SELECT s.id,
         s.chat_id AS chatId,
         s.parent_revision AS parentRevision,
         s.hash,
         (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1) AS editedHash
-      FROM chain c
-      LEFT JOIN sources s ON s.id = c.id
-        AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
-      ORDER BY c.depth DESC`)
-      .all(head, head) as {
-      cycle: number;
-      id: string | null;
+      FROM sources s
+      WHERE s.id IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify(orderedIds)) as {
+      id: string;
       chatId: string | null;
       parentRevision: string | null;
       hash: string | null;
       editedHash: string | null;
     }[];
+    const rowById = new Map(rows.map((row) => [row.id, row]));
     const history: SourceHistoryMeta[] = [];
-    for (const source of rows) {
-      if (source.cycle) throw new HttpError(400, 'Source ancestry cycle');
-      if (!source.id) throw new HttpError(404, 'Source not found');
+    for (const id of orderedIds) {
+      const source = rowById.get(id);
+      if (!source) throw new HttpError(404, 'Source not found');
       if (!source.chatId || !source.hash || !SOURCE_HASH_PATTERN.test(source.hash)) {
         throw new Error('SOURCE_IDENTITY_INVALID');
       }
@@ -218,43 +239,28 @@ export class SourceStore {
   }
   pinCandidates(head: string | null): PinCandidateScene[] {
     if (!head) return [];
+    const { chainFromHead } = this.walkAncestryChain(head);
     const rows = this.store
-      .stmt(`WITH RECURSIVE chain(id, depth, path, cycle) AS (
-        SELECT CAST(? AS TEXT), 0, char(31) || ? || char(31), 0
-        UNION ALL
-        SELECT s.parent_revision, c.depth + 1, c.path || s.parent_revision || char(31),
-          CASE WHEN instr(c.path, char(31) || s.parent_revision || char(31)) > 0 THEN 1 ELSE 0 END
-        FROM chain c
-        JOIN sources s ON s.id = c.id
-        WHERE c.cycle = 0
-          AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
-          AND s.parent_revision IS NOT NULL
-      )
-      SELECT c.cycle,
-        s.id,
+      .stmt(`SELECT s.id,
         s.chat_id AS chatId,
         COALESCE(e.text, s.text) AS text,
         COALESCE(e.hash, s.hash) AS hash
-      FROM chain c
-      LEFT JOIN sources s ON s.id = c.id
-        AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
+      FROM sources s
       LEFT JOIN source_edits e ON e.source_id = s.id
         AND e.revision = (SELECT MAX(revision) FROM source_edits WHERE source_id = s.id)
-      WHERE c.cycle = 1
-        OR s.id IS NULL
-        OR COALESCE(e.text, s.text) LIKE '%pin%'
-      ORDER BY c.depth ASC`)
-      .all(head, head) as {
-      cycle: number;
-      id: string | null;
+      WHERE s.id IN (SELECT value FROM json_each(?))
+        AND COALESCE(e.text, s.text) LIKE '%pin%'`)
+      .all(JSON.stringify(chainFromHead)) as {
+      id: string;
       chatId: string | null;
       text: string | null;
       hash: string | null;
     }[];
+    const rowById = new Map(rows.map((row) => [row.id, row]));
     const candidates: PinCandidateScene[] = [];
-    for (const row of rows) {
-      if (row.cycle) throw new HttpError(400, 'Source ancestry cycle');
-      if (!row.id) throw new HttpError(404, 'Source not found');
+    for (const id of chainFromHead) {
+      const row = rowById.get(id);
+      if (!row) continue;
       if (!row.chatId || !row.text?.trim() || !row.hash || !SOURCE_HASH_PATTERN.test(row.hash)) {
         throw new Error('SOURCE_IDENTITY_INVALID');
       }
@@ -423,6 +429,7 @@ export class SourceStore {
       isOpening?: boolean;
       advanceHead?: boolean;
       createdAt?: string;
+      deferCheckpoints?: boolean;
     }
   ): Source {
     const chat = this.store.writableChat(chatId);
@@ -455,19 +462,21 @@ export class SourceStore {
     if (shouldAdvanceHead) {
       assertNoActiveRuns(this.store, chatId);
     }
-    if (shouldAdvanceHead && branchingFromOffHead) {
-      captureSceneCheckpointInTransaction(
-        this.store,
-        chatId,
-        chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID
-      );
-      restoreSceneCheckpointInTransaction(this.store, chatId, parentRevision);
-    } else {
-      ensureSceneCheckpointInTransaction(
-        this.store,
-        chatId,
-        parentRevision ?? ROOT_SCENE_CHECKPOINT_ID
-      );
+    if (!input.deferCheckpoints) {
+      if (shouldAdvanceHead && branchingFromOffHead) {
+        captureSceneCheckpointInTransaction(
+          this.store,
+          chatId,
+          chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID
+        );
+        restoreSceneCheckpointInTransaction(this.store, chatId, parentRevision);
+      } else {
+        ensureSceneCheckpointInTransaction(
+          this.store,
+          chatId,
+          parentRevision ?? ROOT_SCENE_CHECKPOINT_ID
+        );
+      }
     }
     this.store
       .stmt(
@@ -476,18 +485,22 @@ export class SourceStore {
       .run(id, chatId, parentRevision, input.text, hash, createdAt, requestText, isOpening);
     if (shouldAdvanceHead) {
       this.store.stmt('UPDATE chats SET head_revision=? WHERE id=?').run(id, chatId);
-      captureSceneCheckpointInTransaction(this.store, chatId, id, {
-        inheritWorkControlsFrom: parentRevision ?? null,
-      });
+      if (!input.deferCheckpoints) {
+        captureSceneCheckpointInTransaction(this.store, chatId, id, {
+          inheritWorkControlsFrom: parentRevision ?? null,
+        });
+      }
       if (branchingFromOffHead) {
         this.store.event(chatId, 'chat.branch-switched', id);
       }
-    } else if (branchingFromOffHead) {
-      inheritSceneCheckpointInTransaction(this.store, chatId, id, parentRevision);
-    } else {
-      captureSceneCheckpointInTransaction(this.store, chatId, id, {
-        inheritWorkControlsFrom: parentRevision ?? null,
-      });
+    } else if (!input.deferCheckpoints) {
+      if (branchingFromOffHead) {
+        inheritSceneCheckpointInTransaction(this.store, chatId, id, parentRevision);
+      } else {
+        captureSceneCheckpointInTransaction(this.store, chatId, id, {
+          inheritWorkControlsFrom: parentRevision ?? null,
+        });
+      }
     }
     this.store.event(chatId, 'source.ready', id);
     return this.get(id);
