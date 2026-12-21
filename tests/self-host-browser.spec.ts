@@ -68,7 +68,10 @@ if (process.env.UIMORI_SELF_HOST_BROWSER === '1')
       await expect(
         page.getByRole('heading', { name: '개인 작업실에 연결', exact: true })
       ).toBeVisible();
-      await page.getByLabel('접속 토큰', { exact: true }).fill(token);
+      const tokenInput = page.getByLabel('접속 토큰', { exact: true });
+      await expect(tokenInput).toHaveAttribute('autocomplete', 'current-password');
+      await expect(tokenInput).toHaveAttribute('name', 'password');
+      await tokenInput.fill(token);
       const accepted = page.waitForResponse(
         (response) =>
           response.url() === `${origin}/api/session` && response.request().method() === 'POST'
@@ -381,7 +384,10 @@ if (process.env.UIMORI_SELF_HOST_BROWSER === '1')
         const generateButton = phone.locator('button[aria-label="원문 생성"]');
         await expect(generateButton.locator('xpath=ancestor::*[@inert]')).toHaveCount(1);
         await generateButton.evaluate((button) => button.focus());
-        await expect(reconnect.getByLabel('접속 토큰', { exact: true })).toBeFocused();
+        const tokenInput = reconnect.getByLabel('접속 토큰', { exact: true });
+        await expect(tokenInput).toBeFocused();
+        await expect(tokenInput).toHaveAttribute('autocomplete', 'current-password');
+        await expect(tokenInput).toHaveAttribute('name', 'password');
         const after = await detail(pc, chat);
         expect(after.runs).toHaveLength(2);
         expect(after.sources).toHaveLength(2);

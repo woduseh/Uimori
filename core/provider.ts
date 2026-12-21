@@ -21,6 +21,7 @@ import {
 } from './read-tools.js';
 import { readAccess, type ReadFamily, type ReadScope } from './read-access.js';
 import {
+  activeContextRevisions,
   conversationSummary,
   projectedLogicalHistory,
   selectLogicalHistory,
@@ -385,19 +386,22 @@ export function buildMainInput(
   if (isSemanticIr || snapshot.story?.notes.length) {
     input.contract += '\n' + AUTHOR_NOTE_GUIDANCE;
   }
-  input.history = validateSourceHistory({
+  const validatedHistory = validateSourceHistory({
     chatId: snapshot.chatId,
     history: visibleStoryHistory(snapshot),
-  })
-    .filter(sceneInContext)
+  });
+  const retainedRevisions = activeContextRevisions(snapshot);
+  input.history = validatedHistory
+    .filter(
+      (entry) =>
+        sceneInContext(entry) && (!retainedRevisions || retainedRevisions.has(entry.revision))
+    )
     .map(({ revision, text, contentHash }) => ({
       revision,
       text: projectStoryUiText(text),
       contentHash,
     }));
   if (snapshot.contextPlan) {
-    const kept = new Set(snapshot.contextPlan.recentSourceRevisions);
-    input.history = input.history.filter((entry) => kept.has(entry.revision));
     input.contextSummary = conversationSummary(snapshot);
   }
   const isWriterDelivery = (reads.delivery ?? 'writer') === 'writer';
