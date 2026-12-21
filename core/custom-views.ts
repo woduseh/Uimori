@@ -877,7 +877,7 @@ function decodeHtmlReferences(raw: string): string {
       }
       return String.fromCodePoint(cp);
     })
-    .replace(/&(quot|apos|amp|lt|gt|colon|tab|newline);/giu, (m, name: string) => {
+    .replace(/&(quot|apos|amp|lt|gt|colon|tab|newline|lpar);/giu, (m, name: string) => {
       switch (name.toLowerCase()) {
         case 'quot':
           return '"';
@@ -895,6 +895,8 @@ function decodeHtmlReferences(raw: string): string {
           return '\t';
         case 'newline':
           return '\n';
+        case 'lpar':
+          return '(';
         default:
           return m;
       }
@@ -935,33 +937,94 @@ export function sanitizeSvgReferenceAttr(rawVal: string): string | null {
   return fallback ? `url(${fragment}) ${fallback}` : `url(${fragment})`;
 }
 
-const UNSAFE_SMIL_TARGET_ATTRS: ReadonlySet<string> = new Set([
-  'href',
-  'xlink:href',
-  'src',
-  'poster',
-  'srcdoc',
-  'action',
-  'formaction',
-  'ping',
-  'attributionsrc',
-  'srcset',
-  'imagesrcset',
-  'background',
-  'dynsrc',
-  'lowsrc',
-  'is',
-  'xlink:actuate',
-  'autofocus',
-  'style',
-  'sandbox',
+/**
+ * Explicit allowlist of safe non-URL SVG geometry, transform, opacity, and numeric/color
+ * presentation attributes that SMIL `<animate>` / `<animateTransform>` may target.
+ * Excludes all `SVG_URL_REF_ATTRS` (`fill`, `stroke`, `clip-path`, `mask`, `filter`, `marker-*`)
+ * and all URL-capable CSS properties (`background-image`, `mask-image`, `cursor`, etc.).
+ */
+export const SAFE_SMIL_TARGET_ATTRS: ReadonlySet<string> = new Set([
+  // Geometry & coordinates
+  'x',
+  'y',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'cx',
+  'cy',
+  'r',
+  'rx',
+  'ry',
+  'width',
+  'height',
+  'd',
+  'points',
+  'viewbox',
+  'dx',
+  'dy',
+  'startoffset',
+  'pathlength',
+  // Transforms
+  'transform',
+  'rotate',
+  'scale',
+  // Non-URL opacity, stroke, gradient, and color presentation attributes
+  'opacity',
+  'fill-opacity',
+  'stroke-opacity',
+  'stroke-width',
+  'stroke-dashoffset',
+  'stroke-dasharray',
+  'stroke-miterlimit',
+  'stop-opacity',
+  'stop-color',
+  'offset',
+  'flood-opacity',
+  'flood-color',
+  'lighting-color',
+  'color',
+  'font-size',
+  'letter-spacing',
+  'word-spacing',
+  'stddeviation',
 ]);
+
+export const SVG_SMIL_VALUE_ATTRS: ReadonlySet<string> = new Set(['to', 'from', 'by', 'values']);
 
 export function isSafeSmilAttributeName(rawVal: string): boolean {
   const target = decodeHtmlReferences(rawVal).replaceAll('\0', '').trim().toLowerCase();
   if (!target || !/^[a-z_:][a-z0-9_.:-]*$/u.test(target)) return false;
   if (target.startsWith('on')) return false;
-  return !UNSAFE_SMIL_TARGET_ATTRS.has(target);
+  return SAFE_SMIL_TARGET_ATTRS.has(target);
+}
+
+/**
+ * Validates SMIL value attributes (`to`, `from`, `by`, `values`) after HTML entity decoding
+ * and control-character stripping, rejecting external URL functions and active schemes.
+ */
+export function isSafeSmilValue(rawVal: string): boolean {
+  const decoded = decodeHtmlReferences(rawVal);
+  let noCtrl = '';
+  for (let i = 0; i < decoded.length; i++) {
+    const code = decoded.charCodeAt(i);
+    if (code >= 0x20 && code !== 0x7f) noCtrl += decoded[i];
+  }
+  const normalized = noCtrl.replace(/\/\*[\s\S]*?\*\//gu, '');
+  if (
+    /(?:url|image-set|-webkit-image-set|expression)\s*\(/iu.test(normalized) ||
+    /(?:javascript|vbscript|data)\s*:/iu.test(normalized)
+  ) {
+    return false;
+  }
+  const compact = normalized.replace(/\s+/gu, '');
+  if (
+    /(?:url|image-set|-webkit-image-set|expression)\(/iu.test(compact) ||
+    /(?:javascript|vbscript|data):/iu.test(compact)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function isSafeCustomViewUrl(
@@ -1179,11 +1242,12 @@ export function sanitizeCustomViewHtml(rawHtml: string, options?: SanitizeWorkCs
     );
 
     if (SVG_SMIL_TAGS.has(lowerTag)) {
-      const attrNameEntry = parsedAttrs.find((a) => a.name.toLowerCase() === 'attributename');
-      if (
-        attrNameEntry &&
-        (attrNameEntry.value === null || !isSafeSmilAttributeName(attrNameEntry.value))
-      ) {
+      const attrNameEntries = parsedAttrs.filter((a) => a.name.toLowerCase() === 'attributename');
+      const missingRequiredAnimateTarget = lowerTag === 'animate' && attrNameEntries.length === 0;
+      const hasUnsafeTarget = attrNameEntries.some(
+        (entry) => entry.value === null || !isSafeSmilAttributeName(entry.value)
+      );
+      if (missingRequiredAnimateTarget || hasUnsafeTarget) {
         if (!explicitSelfClose) droppedSmilTagStack.push(lowerTag);
         i = gt + 1;
         continue;
@@ -1212,6 +1276,11 @@ export function sanitizeCustomViewHtml(rawHtml: string, options?: SanitizeWorkCs
       }
       if (lowerName === 'attributename') {
         if (attr.value === null || !isSafeSmilAttributeName(attr.value)) {
+          continue;
+        }
+      }
+      if (SVG_SMIL_TAGS.has(lowerTag) && SVG_SMIL_VALUE_ATTRS.has(lowerName)) {
+        if (attr.value === null || !isSafeSmilValue(attr.value)) {
           continue;
         }
       }
