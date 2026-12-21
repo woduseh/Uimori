@@ -24,6 +24,10 @@ export function initDatabaseReadIndexes(db: DatabaseSync): void {
     ['attempts_run', 'attempts(run_id)'],
     ['attempts_job', 'attempts(job_id) WHERE job_id IS NOT NULL'],
     ['attempts_chat_run', 'attempts(chat_id,run_id)'],
+    [
+      'attempts_chat_writing_status',
+      "attempts(chat_id,status) WHERE job_id IS NULL AND usage_kind='writing'",
+    ],
     ['runs_retry', "runs(chat_id,json_extract(command,'$.retryOf'),created_at DESC,id DESC)"],
     ['events_kind', 'events(chat_id,kind,seq)'],
     [

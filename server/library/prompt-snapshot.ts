@@ -50,34 +50,140 @@ import { compileNativeWorkToSemanticIr } from './native-work-compiler.js';
 import { PROMPT_COMPILER_VERSION } from '../../core/risu-prompt.js';
 import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
 
+type BatchSourceRow = Pick<Source, 'id' | 'chatId' | 'runId' | 'text' | 'hash'> & {
+  requestText: string | null;
+  isOpening: number | null;
+  ownerRunId: string | null;
+  runRequest: string | null;
+  startMode: string | null;
+  requestImagesJson: string | null;
+  messageChangesJson: string | null;
+  nativeRisuAuthoredJson: string | null;
+  nativeRisuOutputJson: string | null;
+  ownerHistoryJson: string | null;
+  ownerLogicalHistoryJson: string | null;
+  nativeRisuMessagesJson: string | null;
+};
+
+type BatchEditRow = {
+  sourceId: string;
+  text: string;
+  hash: string;
+};
+
+const BATCH_SOURCES_WITH_RUNS_SQL = `SELECT
+  s.id,
+  s.chat_id AS chatId,
+  s.run_id AS runId,
+  s.text,
+  s.hash,
+  s.request_text AS requestText,
+  s.is_opening AS isOpening,
+  r.id AS ownerRunId,
+  r.request AS runRequest,
+  json_extract(r.snapshot, '$.packageStart.mode') AS startMode,
+  json_extract(r.snapshot, '$.requestImages') AS requestImagesJson,
+  json_extract(r.snapshot, '$.messageChanges') AS messageChangesJson,
+  json_extract(r.snapshot, '$.nativeRisuAuthored') AS nativeRisuAuthoredJson,
+  json_extract(r.snapshot, '$.nativeRisuExecution.output') AS nativeRisuOutputJson,
+  CASE WHEN json_extract(r.snapshot, '$.nativeRisuExecution.output') IS NOT NULL
+    THEN json_extract(r.snapshot, '$.history')
+  END AS ownerHistoryJson,
+  CASE WHEN json_extract(r.snapshot, '$.nativeRisuExecution.output') IS NOT NULL
+    THEN json_extract(r.snapshot, '$.logicalHistory')
+  END AS ownerLogicalHistoryJson,
+  CASE WHEN json_extract(r.snapshot, '$.nativeRisuExecution.output') IS NOT NULL
+    THEN json_extract(r.snapshot, '$.nativeRisuExecution.messages')
+  END AS nativeRisuMessagesJson
+FROM sources s
+LEFT JOIN runs r ON r.id = s.run_id
+WHERE s.id IN (SELECT value FROM json_each(?))`;
+
+const BATCH_SOURCE_EDITS_SQL = `WITH requested(source_id, hash) AS (
+  SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
+  FROM json_each(?)
+)
+SELECT e.source_id AS sourceId, e.text, e.hash
+FROM source_edits e
+JOIN requested req ON req.source_id = e.source_id AND req.hash = e.hash
+WHERE e.revision = (
+  SELECT MAX(e2.revision)
+  FROM source_edits e2
+  WHERE e2.source_id = e.source_id AND e2.hash = e.hash
+)`;
+
+const BATCH_SOURCE_HASHES_SQL =
+  'SELECT id, hash FROM sources WHERE id IN (SELECT value FROM json_each(?))';
+
+function parseJsonColumn<T>(raw: string | null): T | undefined {
+  return raw === null ? undefined : (JSON.parse(raw) as T);
+}
+
 export function captureManuscriptHistory(
   store: Store,
   entries: RunSnapshot['history']
 ): PromptHistoryMessage[] {
   if (!entries.length) return [];
   const sourceMessages = new Set<string>();
-  const readSource = store.db.prepare(
-    'SELECT id,chat_id AS chatId,run_id AS runId,text,hash,request_text AS requestText,is_opening AS isOpening FROM sources WHERE id=?'
-  );
-  const readEdit = store.db.prepare(
-    'SELECT text,hash FROM source_edits WHERE source_id=? AND hash=? ORDER BY revision DESC LIMIT 1'
-  );
-  const readOwner = store.db.prepare(
-    "SELECT request,snapshot,json_extract(snapshot,'$.packageStart.mode') AS startMode FROM runs WHERE id=?"
-  );
+  const revisionIds = [...new Set(entries.map((entry) => entry.revision))];
+  const sourceRows = store
+    .stmt(BATCH_SOURCES_WITH_RUNS_SQL)
+    .all(JSON.stringify(revisionIds)) as unknown as BatchSourceRow[];
+  const sourcesById = new Map<string, BatchSourceRow>();
+  for (const row of sourceRows) sourcesById.set(row.id, row);
+
+  const editPairsByKey = new Map<string, [string, string]>();
+  for (const entry of entries) {
+    const source = sourcesById.get(entry.revision);
+    if (source && entry.contentHash && entry.contentHash !== source.hash) {
+      const key = `${entry.revision}\0${entry.contentHash}`;
+      if (!editPairsByKey.has(key)) editPairsByKey.set(key, [entry.revision, entry.contentHash]);
+    }
+  }
+  const editsByKey = new Map<string, Pick<Source, 'text' | 'hash'>>();
+  if (editPairsByKey.size > 0) {
+    const editRows = store
+      .stmt(BATCH_SOURCE_EDITS_SQL)
+      .all(JSON.stringify([...editPairsByKey.values()])) as unknown as BatchEditRow[];
+    for (const edit of editRows) {
+      editsByKey.set(`${edit.sourceId}\0${edit.hash}`, { text: edit.text, hash: edit.hash });
+    }
+  }
+
+  const parsedOwnerHistoryById = new Map<string, RunSnapshot['history']>();
+  const missingOriginalIds = new Set<string>();
+  for (const entry of entries) {
+    const source = sourcesById.get(entry.revision);
+    if (
+      !source ||
+      source.runId === null ||
+      source.ownerRunId === null ||
+      source.nativeRisuOutputJson === null ||
+      parsedOwnerHistoryById.has(source.id)
+    )
+      continue;
+    const ownerHistory = parseJsonColumn<RunSnapshot['history']>(source.ownerHistoryJson) ?? [];
+    parsedOwnerHistoryById.set(source.id, ownerHistory);
+    for (const item of ownerHistory) {
+      if (item.contentHash == null && !sourcesById.has(item.revision)) {
+        missingOriginalIds.add(item.revision);
+      }
+    }
+  }
+  const fallbackHashesById = new Map<string, string>();
+  if (missingOriginalIds.size > 0) {
+    const hashRows = store
+      .stmt(BATCH_SOURCE_HASHES_SQL)
+      .all(JSON.stringify([...missingOriginalIds])) as unknown as { id: string; hash: string }[];
+    for (const row of hashRows) fallbackHashesById.set(row.id, row.hash);
+  }
+
   return entries.reduce<PromptHistoryMessage[]>((accumulated, entry) => {
-    const source = readSource.get(entry.revision) as
-      | (Pick<Source, 'id' | 'chatId' | 'runId' | 'text' | 'hash'> & {
-          requestText?: string | null;
-          isOpening?: number | null;
-        })
-      | undefined;
+    const source = sourcesById.get(entry.revision);
     if (!source) throw new HttpError(404, 'Source not found');
     validateSourceIdentity(source);
     if (entry.contentHash && entry.contentHash !== source.hash) {
-      const edit = readEdit.get(entry.revision, entry.contentHash) as
-        | Pick<Source, 'text' | 'hash'>
-        | undefined;
+      const edit = editsByKey.get(`${entry.revision}\0${entry.contentHash}`);
       if (!edit) throw new HttpError(400, 'Unknown source content hash');
       validateSourceIdentity({ ...source, ...edit });
     }
@@ -110,18 +216,19 @@ export function captureManuscriptHistory(
       );
       return accumulated;
     }
-    const row = readOwner.get(source.runId) as
-      | { request: string; snapshot: string; startMode: string | null }
-      | undefined;
-    if (!row) throw new Error('PROMPT_HISTORY_REQUEST_MISSING');
+    if (source.ownerRunId === null) throw new Error('PROMPT_HISTORY_REQUEST_MISSING');
     const provenance = {
       sourceRevision: entry.revision,
       sourceHash: entry.contentHash ?? source.hash,
       runId: source.runId,
     };
-    const owner = JSON.parse(row.snapshot) as RunSnapshot;
-    const native = owner.nativeRisuAuthored;
-    const output = owner.nativeRisuExecution?.output;
+    const requestImages = parseJsonColumn<RunSnapshot['requestImages']>(source.requestImagesJson);
+    const native = parseJsonColumn<RunSnapshot['nativeRisuAuthored']>(
+      source.nativeRisuAuthoredJson
+    );
+    const output = parseJsonColumn<NonNullable<RunSnapshot['nativeRisuExecution']>['output']>(
+      source.nativeRisuOutputJson
+    );
     if (native)
       native.messages.forEach((message, index) => {
         if (message.role === 'char') sourceMessages.add(`native:${entry.revision}:${index}`);
@@ -129,15 +236,27 @@ export function captureManuscriptHistory(
     else sourceMessages.add(`source:${entry.revision}`);
     if (output) {
       const prior = new Map(accumulated.map((message) => [message.id, message]));
+      const ownerHistory = parsedOwnerHistoryById.get(source.id) ?? [];
       const capturedHashes = new Map(
-        owner.history.map((item) => [
-          item.revision,
-          item.contentHash ?? store.sourceOriginal(item.revision).hash,
-        ])
+        ownerHistory.map((item) => {
+          const hash =
+            item.contentHash ??
+            sourcesById.get(item.revision)?.hash ??
+            fallbackHashesById.get(item.revision);
+          if (hash === undefined) throw new HttpError(404, 'Source not found');
+          return [item.revision, hash] as const;
+        })
+      );
+      const ownerLogicalHistory = parseJsonColumn<RunSnapshot['logicalHistory']>(
+        source.ownerLogicalHistoryJson
       );
       const capturedMessages = new Map(
-        owner.logicalHistory?.map((message) => [message.id, message.text]) ??
-          owner.nativeRisuExecution!.messages.map((message) => [message.id, message.data])
+        ownerLogicalHistory?.map((message) => [message.id, message.text]) ??
+          (
+            parseJsonColumn<NonNullable<RunSnapshot['nativeRisuExecution']>['messages']>(
+              source.nativeRisuMessagesJson
+            ) ?? []
+          ).map((message) => [message.id, message.data])
       );
       return [
         ...accumulated.filter((message) => message.sourceKind === 'authored-start'),
@@ -164,13 +283,16 @@ export function captureManuscriptHistory(
             requestImages:
               message.role === 'user'
                 ? message.id === 'current-input'
-                  ? owner.requestImages
+                  ? requestImages
                   : existing?.requestImages
                 : undefined,
           };
         }),
       ];
     }
+    const messageChanges = parseJsonColumn<RunSnapshot['messageChanges']>(
+      source.messageChangesJson
+    );
     if (native) {
       accumulated.push(
         ...native.messages.map((message, index) => ({
@@ -180,7 +302,7 @@ export function captureManuscriptHistory(
           ...(message.role === 'user' && message.requestImageIndexes?.length
             ? {
                 requestImages: message.requestImageIndexes.map((index) => {
-                  const image = owner.requestImages?.[index];
+                  const image = requestImages?.[index];
                   if (!image) throw new Error('PROMPT_HISTORY_REQUEST_IMAGE_MISSING');
                   return image;
                 }),
@@ -190,17 +312,17 @@ export function captureManuscriptHistory(
           ...(native.greeting ? { sourceKind: 'authored-start' as const } : {}),
         }))
       );
-      return applyMessageChanges(accumulated, owner.messageChanges);
+      return applyMessageChanges(accumulated, messageChanges);
     }
     accumulated.push(
-      ...(row.startMode === 'authored'
+      ...(source.startMode === 'authored'
         ? []
         : [
             {
               id: `request:${entry.revision}`,
               role: 'user' as const,
-              text: row.request,
-              ...(owner.requestImages?.length ? { requestImages: owner.requestImages } : {}),
+              text: source.runRequest ?? '',
+              ...(requestImages?.length ? { requestImages } : {}),
               ...provenance,
             },
           ]),
@@ -209,10 +331,10 @@ export function captureManuscriptHistory(
         role: 'assistant' as const,
         text: entry.text,
         ...provenance,
-        ...(row.startMode === 'authored' ? { sourceKind: 'authored-start' as const } : {}),
+        ...(source.startMode === 'authored' ? { sourceKind: 'authored-start' as const } : {}),
       }
     );
-    return applyMessageChanges(accumulated, owner.messageChanges);
+    return applyMessageChanges(accumulated, messageChanges);
   }, []);
 }
 
