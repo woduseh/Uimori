@@ -16,6 +16,7 @@ import { MaintenanceBanner } from './features/workspace/MaintenanceBanner.js';
 import { startPwa } from './lib/pwa.js';
 import { RootErrorBoundary } from './features/workspace/RootErrorBoundary.js';
 import { SessionGate } from './features/workspace/SessionGate.js';
+import { LiveAnnouncerProvider } from './ui/LiveAnnouncer.js';
 import { LoadingState } from './ui/LoadingState.js';
 import { ShortcutKeys } from './ui/ShortcutKeys.js';
 import { ThemeProvider } from './features/settings/ThemeContext.js';
@@ -49,19 +50,21 @@ function App() {
 startPwa();
 void createRoot(document.getElementById('root')!).render(
   <RootErrorBoundary>
-    <SessionGate>
-      <QueryClientProvider client={appQueryClient}>
-        <SseQueryBridge />
-        <MaintenanceBanner />
-        <ThemeProvider>
-          <FontProvider>
-            <TransientNoticeProvider>
-              <ShortcutKeys />
-              <App />
-            </TransientNoticeProvider>
-          </FontProvider>
-        </ThemeProvider>
-      </QueryClientProvider>
-    </SessionGate>
+    <LiveAnnouncerProvider>
+      <SessionGate>
+        <QueryClientProvider client={appQueryClient}>
+          <SseQueryBridge />
+          <MaintenanceBanner />
+          <ThemeProvider>
+            <FontProvider>
+              <TransientNoticeProvider>
+                <ShortcutKeys />
+                <App />
+              </TransientNoticeProvider>
+            </FontProvider>
+          </ThemeProvider>
+        </QueryClientProvider>
+      </SessionGate>
+    </LiveAnnouncerProvider>
   </RootErrorBoundary>
 );

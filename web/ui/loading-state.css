@@ -19,14 +19,14 @@
   min-height: 128px;
   padding: 16px;
 }
-.loading-state [role="status"],
-.loading-state [role="alert"] {
+.loading-state .loading-state-status,
+.loading-state .loading-state-error {
   display: grid;
   justify-items: center;
   gap: 12px;
   max-width: 440px;
 }
-.loading-state [role="alert"] {
+.loading-state .loading-state-error {
   color: var(--text);
   gap: 8px;
 }
@@ -41,13 +41,13 @@
   padding: 8px 0;
   text-align: left;
 }
-.loading-state-inline [role="status"] {
+.loading-state-inline .loading-state-status {
   display: flex;
   align-items: center;
   gap: 8px;
   max-width: none;
 }
-.loading-state-inline [role="alert"] {
+.loading-state-inline .loading-state-error {
   justify-items: start;
   max-width: none;
 }

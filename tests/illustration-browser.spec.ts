@@ -719,7 +719,7 @@ test('ILUI02 mobile settings save illustration limits with CAS and expose the ge
     await section.getByLabel('자동 재시도 횟수', { exact: true }).fill('2');
     await section.getByRole('button', { name: '삽화 설정 저장', exact: true }).click();
     await expect(
-      page.locator('.transient-notice[role="status"]').filter({ hasText: '삽화 설정을 저장했어요' })
+      page.locator('.transient-notice').filter({ hasText: '삽화 설정을 저장했어요' })
     ).toBeVisible();
     const saved = await request.get('/api/illustration-settings');
     expect((await saved.json()) as IllustrationSettings).toMatchObject({

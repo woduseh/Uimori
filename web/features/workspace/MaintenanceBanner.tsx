@@ -41,7 +41,11 @@ export function MaintenanceBanner() {
   const state = closed ? (query.data ?? known) : known;
   if (!state || state.status !== 'closed') return null;
   return (
-    <NoticeBanner label={'유지보수 안내'} className="maintenance-banner">
+    <NoticeBanner
+      label={'유지보수 안내'}
+      className="maintenance-banner"
+      announcement={'유지보수 중이에요. 새 저장과 생성을 잠시 받지 않아요.'}
+    >
       <strong>{'유지보수 중이에요.'}</strong> {'새 저장과 생성을 잠시 받지 않아요.'}
       <details>
         <summary>{'자세히'}</summary>

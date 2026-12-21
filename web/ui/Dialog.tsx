@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from './IconButton.js';
+import { LiveAnnouncerProvider } from './LiveAnnouncer.js';
 import { CloseIcon } from './ui-icons.js';
 
 export function Dialog({
@@ -103,18 +104,20 @@ export function Dialog({
         else onAfterClose?.();
       }}
     >
-      <header className="dialog-header">
-        {headerLeading}
-        <h2 id={id}>{headerTitle ?? title}</h2>
-        {headerActions}
-        <IconButton
-          className="secondary"
-          label={`${title} 닫기`}
-          icon={CloseIcon}
-          onClick={onClose}
-        />
-      </header>
-      <div className="dialog-body">{(open || visited === scopeKey) && children}</div>
+      <LiveAnnouncerProvider>
+        <header className="dialog-header">
+          {headerLeading}
+          <h2 id={id}>{headerTitle ?? title}</h2>
+          {headerActions}
+          <IconButton
+            className="secondary"
+            label={`${title} 닫기`}
+            icon={CloseIcon}
+            onClick={onClose}
+          />
+        </header>
+        <div className="dialog-body">{(open || visited === scopeKey) && children}</div>
+      </LiveAnnouncerProvider>
     </dialog>
   );
 }
