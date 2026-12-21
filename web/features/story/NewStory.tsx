@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 import { UiError } from '../../lib/ui-error.js';
 
@@ -134,6 +134,7 @@ export function NewStory({
   onModelSettings: () => void;
   onCreated: (chat: Chat) => Promise<void>;
 }) {
+  const queryClient = useQueryClient();
   const { workspace, error: workspaceError, refresh: refreshWorkspace } = usePromptWorkspace();
   const [refreshingWorkspace, setRefreshingWorkspace] = useState(false);
   async function reloadWorkspace() {
@@ -281,11 +282,16 @@ export function NewStory({
               !library.contentBodiesOmitted)
           )
             return item;
-          return (await callEndpoint(
-            libraryEndpoints.readContent,
-            { id: selectedId(key) },
-            signal
-          )) as Content;
+          const id = selectedId(key);
+          if (item) {
+            return queryClient.fetchQuery({
+              queryKey: queryKeys.contentRevision(id, item.revision),
+              queryFn: ({ signal: querySignal }) =>
+                callEndpoint(libraryEndpoints.readContent, { id }, querySignal) as Promise<Content>,
+              staleTime: 5 * 60_000,
+            });
+          }
+          return (await callEndpoint(libraryEndpoints.readContent, { id }, signal)) as Content;
         })
       );
       return { keys: selectedKeys, items };

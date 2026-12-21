@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import type { DragEvent, HTMLAttributes, MouseEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { chatEndpoints, libraryEndpoints } from '#contracts';
@@ -7,6 +8,7 @@ import type { Chat } from '../../../core/types.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { queryKeys } from '../../lib/query-client.js';
 import { BotDefaultPersona } from './BotDefaultPersona.js';
 import { ChatActionMenu, ChatTitleDialog } from '../story/ChatActionMenu.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
@@ -85,6 +87,7 @@ export function BotBranch(
     headingDrag,
     activities,
   } = props;
+  const queryClient = useQueryClient();
   const [searching, setSearching] = useState(false);
   const [editingDefaults, setEditingDefaults] = useState(false);
   const navAction = useAction();
@@ -142,7 +145,12 @@ export function BotBranch(
     const version = epoch.current;
     await navAction.run(
       async () => {
-        const full = (await callEndpoint(libraryEndpoints.readContent, { id: bot.id })) as Content;
+        const full = await queryClient.fetchQuery({
+          queryKey: queryKeys.contentRevision(bot.id, bot.revision),
+          queryFn: ({ signal }) =>
+            callEndpoint(libraryEndpoints.readContent, { id: bot.id }, signal) as Promise<Content>,
+          staleTime: 5 * 60_000,
+        });
         if (owner === currentBot.current && version === epoch.current) {
           if (configure) props.onConfigureNew?.(full);
           else onNew(full);

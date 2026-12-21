@@ -31,10 +31,14 @@ export function initDatabaseReadIndexes(db: DatabaseSync): void {
       "events(chat_id,entity_id,kind,seq) WHERE kind='job.queued' OR kind='illustration.queued'",
     ],
     ['jobs_chat_status', 'jobs(chat_id,status)'],
+    ['jobs_source_kind', 'jobs(source_revision,kind,source_hash)'],
     [
       'jobs_auto_translation_run',
       "jobs(CAST(json_extract(input,'$.autoTranslateRunId') AS TEXT)) WHERE kind='translation'",
     ],
+    ['illustration_images_job', 'illustration_images(job_id,position)'],
+    ['runs_updated_status', 'runs(status,updated_at DESC)'],
+    ['illustration_jobs_updated_status', 'illustration_jobs(status,updated_at DESC)'],
     [
       'illustration_jobs_non_completed',
       "illustration_jobs(status,updated_at) WHERE status!='completed'",

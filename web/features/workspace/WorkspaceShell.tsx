@@ -390,7 +390,7 @@ export function WorkspaceShell() {
                 draft={s.composerDraft}
                 requestImages={s.requestImagePreviews}
                 loreContextReset={s.loreContextReset}
-                refreshKey={`${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.profile?.revision}:${s.detail.reader.cursor}:${s.promptWorkspace?.revision}:${s.pinnedPromptRevision}:${s.nativeInteractionRevision}`}
+                refreshKey={`${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.profile?.revision}:${s.promptWorkspace?.revision}:${s.pinnedPromptRevision}:${s.nativeInteractionRevision}`}
                 unavailable={
                   !!s.active ||
                   s.hasPendingRequest ||
@@ -481,7 +481,7 @@ export function WorkspaceShell() {
             authorNote={s.detail.profile?.authorNote ?? ''}
             profileRevision={s.detail.profile?.revision}
             settingsRevision={s.detail.chat.settingsRevision}
-            refreshKey={s.detail.reader.cursor}
+            refreshKey={`${s.detail.chat.headRevision ?? ''}:${s.detail.chat.settingsRevision}:${s.detail.profile?.revision ?? ''}`}
             workSession={s.detail.profile?.workSession}
             runActive={Boolean(s.active) || s.hasPendingRequest}
             requestedSection={

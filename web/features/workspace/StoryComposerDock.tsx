@@ -42,7 +42,13 @@ import {
   SendIcon,
   StopIcon,
 } from '../../ui/ui-icons.js';
-import { ChatModelPicker, IllustrationPresetPicker } from './deferred-panels.js';
+import {
+  ChatContextDialog,
+  ChatModelPicker,
+  ChatPromptOptions,
+  IllustrationPresetPicker,
+  RequestPreviewDialog,
+} from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
@@ -584,6 +590,8 @@ export function StoryComposerDock() {
                     aria-expanded={optionsOpen}
                     aria-controls="chat-prompt-options"
                     disabled={!s.detail}
+                    onPointerEnter={() => ChatPromptOptions.preload()}
+                    onFocus={() => ChatPromptOptions.preload()}
                     onClick={() =>
                       optionsOpen ? actions.closeSidePanel() : actions.showSidePanel('options')
                     }
@@ -606,6 +614,8 @@ export function StoryComposerDock() {
                   s.quickBusy ||
                   (draftEmpty && s.requestImagePreviews.length === 0)
                 }
+                onPointerEnter={() => RequestPreviewDialog.preload()}
+                onFocus={() => RequestPreviewDialog.preload()}
                 onClick={() => actions.openChatTool('preview')}
               >
                 <DisplayIcon size={18} aria-hidden="true" />
@@ -616,6 +626,8 @@ export function StoryComposerDock() {
                 className="secondary"
                 data-closes-composer-menu
                 disabled={!s.detail?.chat.headRevision}
+                onPointerEnter={() => ChatContextDialog.preload()}
+                onFocus={() => ChatContextDialog.preload()}
                 onClick={() => actions.openChatTool('lore')}
               >
                 <LoreIcon size={18} aria-hidden="true" />

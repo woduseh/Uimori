@@ -6,9 +6,11 @@ import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-mode
 import type { VisibleEntity, VisibleNarrativeContext } from '../core/narrative-visibility.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { sha256Hex } from '../core/sha256.js';
+import { acknowledgeActivities, activityFeed } from '../server/activity-feed.js';
 import { createApp } from '../server/app.js';
 import { readerDetail } from '../server/chat/reader.js';
 import { measureSql } from '../server/db/sql-metrics.js';
+import { listIllustrationGallery } from '../server/illustration/illustration-gallery.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import {
   createEntity,
@@ -158,8 +160,8 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
     expect(revAfterNewTurn[s1.id]).toBe(rev0[s1.id]);
     expect(revAfterNewTurn[s2.id]).toBe(rev0[s2.id]);
 
-    // 3. Adding and deleting a reveal anchored at s1 MUST advance descendant revisions (s2, s3)
-    //    without touching s1 itself.
+    // 3. Adding and deleting a reveal anchored at s1 MUST advance s1 and its descendants (s2, s3),
+    //    while earlier committed scenes remain untouched when later scenes record events.
     const reveal = store.narrativeLedger.appendEvent(chat.id, {
       sourceId: s1.id,
       kind: 'epistemic',
@@ -172,14 +174,15 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
       },
     });
     const revAfterReveal = readerDetail(store, chat.id, {}).reader.presentationRevisions;
-    expect(revAfterReveal[s1.id]).toBe(rev0[s1.id]);
+    expect(revAfterReveal[s1.id]).not.toBe(rev0[s1.id]);
     expect(revAfterReveal[s2.id]).not.toBe(rev0[s2.id]);
     expect(revAfterReveal[s3.id]).not.toBe(revAfterNewTurn[s3.id]);
 
     store.narrativeLedger.deleteEvent(chat.id, reveal.id);
     const revAfterDelete = readerDetail(store, chat.id, {}).reader.presentationRevisions;
-    expect(revAfterDelete[s2.id]).not.toBe(revAfterReveal[s2.id]);
-    expect(revAfterDelete[s3.id]).not.toBe(revAfterReveal[s3.id]);
+    expect(revAfterDelete[s1.id]).toBe(rev0[s1.id]);
+    expect(revAfterDelete[s2.id]).toBe(rev0[s2.id]);
+    expect(revAfterDelete[s3.id]).toBe(revAfterNewTurn[s3.id]);
 
     // 4. Updating durable chat defaults (sceneOverrides) MUST advance presentationRevisions.
     store.narrativeLedger.updateFrame(chat.id, {
@@ -502,5 +505,161 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
     expect(cast.cast.find((c) => c.entityId === 'e-minsu')?.role).toBe('present');
     expect(cast.cast.find((c) => c.entityId === 'e-seoha')?.role).toBe('present');
     expect(elapsedMs).toBeLessThan(150);
+  });
+
+  test('activityFeed batches activity_acknowledgements in O(1) SQL queries without N+1 CHAT_SELECT', () => {
+    const store = createTempStore();
+    const chatIds: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const chat = createFixtureChat(store, `활동 채팅 ${i}`);
+      chatIds.push(chat.id);
+      const src = completedSource(store, chat.id, `장면 ${i}`);
+      store.db
+        .prepare(
+          `INSERT INTO attempts(id, chat_id, run_id, job_id, role, connection_id, model_id, status, request, started_at, is_synthetic)
+           VALUES(?, ?, ?, NULL, 'main', 'c1', 'm1', 'completed', '{}', ?, 0)`
+        )
+        .run(`att-${i}`, chat.id, src.runId, new Date().toISOString());
+    }
+
+    const before = activityFeed(store);
+    expect(before.items).toHaveLength(6);
+
+    // Acknowledge 3 of the 6 chats and verify batched SQL execution
+    for (const item of before.items.slice(0, 3)) {
+      acknowledgeActivities(store, item.chatId, [item.acknowledgementKey]);
+    }
+
+    const queries: string[] = [];
+    const origPrepare = store.db.prepare.bind(store.db);
+    const spy = vi.spyOn(store.db, 'prepare').mockImplementation((sql: string) => {
+      queries.push(sql);
+      return origPrepare(sql);
+    });
+    try {
+      const after = activityFeed(store);
+      expect(after.items).toHaveLength(3);
+      expect(queries.filter((q) => /\bFROM chats\b/u.test(q))).toHaveLength(0);
+      expect(queries.filter((q) => q.includes('activity_acknowledgements'))).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('listIllustrationGallery caches per gallery epoch, keeps items immutable across views, and invalidates on updates', () => {
+    const store = createTempStore();
+    const chat = createFixtureChat(store, '갤러리 채팅');
+    const src = completedSource(store, chat.id, '별빛 아래의 광장');
+    const now = new Date().toISOString();
+    const imgHash = sha256Hex(Buffer.from('gallery-img'));
+    storeImage(store.db, { hash: imgHash, mime: 'image/png', bytes: Buffer.from('gallery-img') });
+
+    const insertIll = (jobId: string, imageId: string, focus: string, order: number) => {
+      store.db
+        .prepare(
+          `INSERT INTO illustration_jobs(id, chat_id, source_revision, source_hash, origin, status, attempt, input, created_at, updated_at)
+           VALUES(?, ?, ?, ?, 'manual', 'completed', 1, ?, ?, ?)`
+        )
+        .run(
+          jobId,
+          chat.id,
+          src.id,
+          src.hash,
+          JSON.stringify({
+            task: 'render',
+            generator: 'novelai',
+            target: { id: `cut-${order}`, order, focus },
+            preset: { id: 'preset-1', title: '수채화' },
+            maxAutoRetries: 1,
+          }),
+          now,
+          now
+        );
+      store.db
+        .prepare(
+          `INSERT INTO illustration_images(id, job_id, chat_id, position, mime, hash, body, created_at)
+           VALUES(?, ?, ?, 0, 'image/png', ?, ?, ?)`
+        )
+        .run(
+          imageId,
+          jobId,
+          chat.id,
+          imgHash,
+          JSON.stringify({ width: 832, height: 1216, caption: focus, prompt: 'starlight plaza' }),
+          now
+        );
+    };
+
+    insertIll('ill-1', 'img-1', '별빛 광장', 1);
+    const first = listIllustrationGallery(store, { q: '별빛' });
+    expect(first.items).toHaveLength(1);
+    expect(first.items[0]?.presetTitle).toBe('수채화');
+
+    // Second call with different view hits epoch cache without re-reading illustration_jobs
+    const spy = vi.spyOn(store.db, 'prepare');
+    try {
+      const albums = listIllustrationGallery(store, { view: 'albums' });
+      const scenes = listIllustrationGallery(store, { view: 'scenes' });
+      expect(albums.items).toHaveLength(1);
+      expect(albums.items[0]?.albumSize).toBe(1);
+      expect(scenes.items).toHaveLength(1);
+      expect(spy.mock.calls.some(([sql]) => String(sql).includes('FROM illustration_jobs'))).toBe(
+        false
+      );
+    } finally {
+      spy.mockRestore();
+    }
+
+    // Inserting another illustration bumps _gallery_epoch and invalidates cache immediately
+    insertIll('ill-2', 'img-2', '달빛 골목', 2);
+    const updated = listIllustrationGallery(store, {});
+    expect(updated.total).toBe(2);
+    expect(updated.facets.chats[0]?.count).toBe(2);
+  });
+
+  test('readContent and readGraph return ETag and 304 Not Modified on matching If-None-Match', async () => {
+    const dir = createTestDirectory('uimori-v0701-etag-');
+    const app = await createApp({
+      dbPath: join(dir.directory, 'app.sqlite'),
+      buildId: 'test-v0701-etag',
+      testMode: true,
+      updateCheck: false,
+    });
+    cleanup.push(async () => {
+      await app.close();
+      dir.remove();
+    });
+
+    const work = app.store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'ETag 작품',
+      description: '',
+      work: createEmptyNativeWork('novel'),
+    }) as NativeWorkContent;
+    createEntity(app.store, work.id, { slug: 'hero', kind: 'character', name: '주인공' });
+
+    const contentRes = await app.inject({ method: 'GET', url: `/api/content/${work.id}` });
+    expect(contentRes.statusCode).toBe(200);
+    expect(contentRes.headers.etag).toBeTruthy();
+    const content304 = await app.inject({
+      method: 'GET',
+      url: `/api/content/${work.id}`,
+      headers: { 'if-none-match': String(contentRes.headers.etag) },
+    });
+    expect(content304.statusCode).toBe(304);
+
+    const graphRes = await app.inject({
+      method: 'GET',
+      url: `/api/content/${work.id}/narrative-graph`,
+    });
+    expect(graphRes.statusCode).toBe(200);
+    expect(graphRes.headers.etag).toBeTruthy();
+    const graph304 = await app.inject({
+      method: 'GET',
+      url: `/api/content/${work.id}/narrative-graph`,
+      headers: { 'if-none-match': String(graphRes.headers.etag) },
+    });
+    expect(graph304.statusCode).toBe(304);
   });
 });

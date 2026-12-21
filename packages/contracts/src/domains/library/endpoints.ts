@@ -55,6 +55,7 @@ export const libraryEndpoints = {
     operation: 'library.readContent',
     method: 'GET',
     path: '/content/:id',
+    cache: 'revalidate',
   }),
   createContent: defineEndpoint<typeof operations.createContent>()({
     operation: 'library.createContent',

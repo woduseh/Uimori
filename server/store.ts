@@ -222,6 +222,25 @@ export class Store {
         );
       }
     }
+    this.db.exec('CREATE TEMP TABLE IF NOT EXISTS _gallery_epoch(v INTEGER NOT NULL);');
+    this.db.exec(
+      'INSERT INTO temp._gallery_epoch(v) SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM temp._gallery_epoch);'
+    );
+    for (const table of [
+      'illustration_jobs',
+      'illustration_images',
+      'scene_titles',
+      'chats',
+      'chat_organization',
+      'versions',
+    ]) {
+      if (!existing.has(table)) continue;
+      for (const op of ['INSERT', 'UPDATE', 'DELETE'] as const) {
+        this.db.exec(
+          `CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_${table}_${op} AFTER ${op} ON main.${table} BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;`
+        );
+      }
+    }
   }
   stmt(sql: string): StatementSync {
     // Only bypass the prepared-statement cache when tests swap db.prepare with a spy;
@@ -257,6 +276,16 @@ export class Store {
   narrativeLedgerEpoch(): number {
     try {
       const row = this.stmt('SELECT v FROM temp._narrative_ledger_epoch LIMIT 1').get() as
+        | { v: number }
+        | undefined;
+      return row ? Number(row.v) : -1;
+    } catch {
+      return -1;
+    }
+  }
+  galleryEpoch(): number {
+    try {
+      const row = this.stmt('SELECT v FROM temp._gallery_epoch LIMIT 1').get() as
         | { v: number }
         | undefined;
       return row ? Number(row.v) : -1;

@@ -1,4 +1,9 @@
-import { type InfiniteData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from '@tanstack/react-query';
 import { UserPlus } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { chatEndpoints, illustrationEndpoints } from '#contracts';
@@ -208,6 +213,7 @@ export function IllustrationGallery({
         signal
       ) as Promise<IllustrationGalleryResponse>,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
   });
 
   const { fetchNextPage } = galleryQuery;

@@ -1,4 +1,5 @@
 import { libraryEndpoints, resourceEditorEndpoints } from '#contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   type ReactNode,
   useEffect,
@@ -17,6 +18,7 @@ import {
 } from '../../../core/product.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { callEndpoint } from '../../lib/api.js';
+import { queryKeys } from '../../lib/query-client.js';
 import { contentPortraitUrl } from './content-portrait.js';
 import { refValue } from './content-ref.js';
 import { copiedTitle } from '../story/copy-title.js';
@@ -127,6 +129,7 @@ export function LibraryPanel({
   onNewStory?: () => void;
   onOpenGuide?: () => void;
 }) {
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState(initialTab);
   const [importRequest, setImportRequest] = useState(0);
   const [dirty, setDirty] = useState(false);
@@ -352,7 +355,16 @@ export function LibraryPanel({
         (library?.contentBodiesOmitted ||
           (item.hasPackage && !item.package) ||
           (isNativeWorkContent(item) && !item.work))
-          ? ((await callEndpoint(libraryEndpoints.readContent, { id: item.id })) as Content)
+          ? await queryClient.fetchQuery({
+              queryKey: queryKeys.contentRevision(item.id, item.revision),
+              queryFn: ({ signal }) =>
+                callEndpoint(
+                  libraryEndpoints.readContent,
+                  { id: item.id },
+                  signal
+                ) as Promise<Content>,
+              staleTime: 5 * 60_000,
+            })
           : item;
       if (
         request !== opening.current ||

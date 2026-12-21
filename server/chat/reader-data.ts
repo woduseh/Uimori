@@ -116,11 +116,11 @@ function narrativeLedgerRevisionsBySource(
     if (sourceIds.every((id) => chainSet.has(id))) {
       let currentStamp = rootStamp;
       for (const nodeId of chain) {
-        if (sourceIds.includes(nodeId)) out.set(nodeId, currentStamp);
         const nodeEvents = eventsBySource.get(nodeId);
         if (nodeEvents) {
           currentStamp = shortHash(`${currentStamp}\n${nodeId}\n${nodeEvents.join('\n')}`);
         }
+        if (sourceIds.includes(nodeId)) out.set(nodeId, currentStamp);
       }
       return out;
     }
@@ -131,28 +131,27 @@ function narrativeLedgerRevisionsBySource(
     .prepare('SELECT id, parent_revision AS parentRevision FROM sources WHERE chat_id=?')
     .all(chatId) as { id: string; parentRevision: string | null }[];
   const parentById = new Map(parentRows.map((row) => [row.id, row.parentRevision]));
-  const stampBeforeCache = new Map<string, string>();
+  const stampThroughCache = new Map<string, string>();
 
-  const computeStampBefore = (id: string, visiting = new Set<string>()): string => {
-    const cached = stampBeforeCache.get(id);
+  const computeStampThrough = (id: string, visiting = new Set<string>()): string => {
+    const cached = stampThroughCache.get(id);
     if (cached !== undefined) return cached;
     const parent = parentById.get(id) ?? null;
-    if (!parent || visiting.has(parent)) {
-      stampBeforeCache.set(id, rootStamp);
-      return rootStamp;
+    let baseStamp = rootStamp;
+    if (parent && !visiting.has(parent)) {
+      visiting.add(id);
+      baseStamp = computeStampThrough(parent, visiting);
     }
-    visiting.add(id);
-    const parentBefore = computeStampBefore(parent, visiting);
-    const parentEvents = eventsBySource.get(parent);
-    const stamp = parentEvents
-      ? shortHash(`${parentBefore}\n${parent}\n${parentEvents.join('\n')}`)
-      : parentBefore;
-    stampBeforeCache.set(id, stamp);
+    const nodeEvents = eventsBySource.get(id);
+    const stamp = nodeEvents
+      ? shortHash(`${baseStamp}\n${id}\n${nodeEvents.join('\n')}`)
+      : baseStamp;
+    stampThroughCache.set(id, stamp);
     return stamp;
   };
 
   for (const id of sourceIds) {
-    out.set(id, computeStampBefore(id));
+    out.set(id, computeStampThrough(id));
   }
   return out;
 }

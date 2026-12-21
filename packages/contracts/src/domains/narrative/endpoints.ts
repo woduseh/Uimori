@@ -6,6 +6,7 @@ export const narrativeEndpoints = {
     operation: 'narrative.readGraph',
     method: 'GET',
     path: '/content/:id/narrative-graph',
+    cache: 'revalidate',
   }),
   readEntity: defineEndpoint<typeof operations.readEntity>()({
     operation: 'narrative.readEntity',

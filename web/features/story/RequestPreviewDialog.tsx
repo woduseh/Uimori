@@ -1,5 +1,5 @@
 import { readerEndpoints } from '#contracts';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { RequestImagePreview } from '../../../core/request-images.js';
 import type { RequestPreview } from '../../../core/request-preview.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -65,6 +65,12 @@ export function RequestPreviewDialog({
     enabled: ready,
     staleTime: 0,
     retry: 0,
+    placeholderData: (previousData, previousQuery) => {
+      const prevKey = previousQuery?.queryKey[1];
+      return typeof prevKey === 'string' && prevKey.startsWith(`[${JSON.stringify(chatId)},`)
+        ? keepPreviousData(previousData)
+        : undefined;
+    },
   });
 
   const preview = query.data ?? null;

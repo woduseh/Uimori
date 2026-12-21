@@ -4,7 +4,7 @@ import {
   narrativeEndpoints,
   readerEndpoints,
 } from '#contracts';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 import { useState, type ReactNode } from 'react';
 import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
@@ -303,11 +303,14 @@ export function SceneInspector({
   const selectedTab = tabs.find((item) => item.key === rawTab) ?? tabs[0];
   const mainSelected = selectedTab.key === 'main';
   const runPath = `/runs/${run.id}`;
+  const runRevision = `${run.status}:${run.phase ?? ''}:${source?.editRevision ?? 0}`;
   const runQuery = useQuery<Run>({
-    queryKey: queryKeys.record(runPath, revision),
+    queryKey: queryKeys.record(runPath, runRevision),
     queryFn: ({ signal }) =>
       callEndpoint(readerEndpoints.readRun, { runId: run.id }, signal) as unknown as Promise<Run>,
     enabled: !authored || loreOpen || (rawOpen && mainSelected),
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === runPath ? keepPreviousData(previousData) : undefined,
   });
   const sourceEventsQuery = useQuery({
     queryKey: queryKeys.narrativeSourceEvents(run.chatId, source?.id ?? ''),

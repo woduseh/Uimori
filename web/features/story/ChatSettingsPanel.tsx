@@ -548,7 +548,7 @@ export function ChatSettingsPanel({
                             key={state.selected}
                             chatId={state.selected}
                             active={active === 'packages' && showingDetail}
-                            refreshKey={state.detail?.reader.cursor ?? 0}
+                            refreshKey={`${state.detail?.chat.headRevision ?? ''}:${state.detail?.profile?.revision ?? 0}`}
                             onChange={() => {
                               void state.refresh(state.selected);
                             }}
