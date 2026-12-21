@@ -4,20 +4,22 @@ import { useEffect, useId, useRef, useState } from 'react';
 import {
   ACP_CUSTOM_INSTRUCTIONS_MAX_CHARS,
   acpEndpoints,
-  type AgentCliToolUpdateStatus,
   type AgentCliUpdateStatus,
   type EndpointOutput,
   promptEndpoints,
   providerEndpoints,
 } from '#contracts';
 import type { AcpConnectionState, AcpQuotaBucket, AcpStatus } from '../../../core/acp.js';
+import { formatQuotaReset } from '../../lib/agent-quota-format.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { formatDate, formatNumber } from '../../lib/format.js';
+import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
+import { AgentCliVersionMeta } from '../../ui/AgentCliVersionMeta.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { QuotaMeter } from '../../ui/QuotaMeter.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
 import { AcpLoginCommand } from '../helper/AcpLoginCommand.js';
 import { NovelAISubscriptionCard } from '../illustration/NovelAISubscriptionCard.js';
@@ -77,12 +79,6 @@ function acpStateClass(state: AcpConnectionState): string {
   return '';
 }
 
-function quotaFillTone(remainingPercent: number): string {
-  if (remainingPercent <= 0) return 'is-empty';
-  if (remainingPercent <= 20) return 'is-low';
-  return '';
-}
-
 function acpQuotaGroupLabel(name: string): string {
   if (/^gemini\b/iu.test(name)) return 'Gemini 모델';
   if (/claude.*gpt|gpt.*claude/iu.test(name)) return 'Claude와 GPT 모델';
@@ -95,42 +91,6 @@ function acpQuotaBucketLabel(bucket: AcpQuotaBucket): string {
   if (win === 'weekly' || win === '7d') return '주간 사용량';
   if (win === 'daily' || win === '24h' || win === '1d') return '일일 사용량';
   return bucket.name;
-}
-
-function formatQuotaReset(iso: string): { short: string; full: string } | null {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return {
-    short: formatDate(date, {
-      ...(sameYear ? {} : { year: 'numeric' }),
-      month: 'long',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }),
-    full: formatDate(date, {
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: 'numeric',
-      second: 'numeric',
-    }),
-  };
-}
-
-function cliStateNote(tool?: AgentCliToolUpdateStatus): string | null {
-  if (!tool) return null;
-  if (tool.state === 'updating')
-    return tool.latestVersion ? `${tool.latestVersion} 설치 중…` : '업데이트 중…';
-  if (tool.state === 'updated') return '업데이트 완료';
-  if (tool.state === 'pending-restart') return '작업 종료 후 전환';
-  if (tool.reason === 'custom-executable') return '수동 경로';
-  if (tool.reason === 'unsupported-platform') return '자동 설치 미지원';
-  if (tool.source === 'managed') return '자동 관리';
-  return null;
 }
 
 const switches: { name: Name; label: string; hint: string }[] = [
@@ -380,7 +340,6 @@ export function AgentPermissionSettings({
   const acpExecutableDisplay =
     acpStatus && agyCli?.source === 'managed' ? 'agy' : (acpStatus?.executable ?? 'agy');
   const acpDisplayVersion = acpStatus?.version ?? agyCli?.currentVersion ?? null;
-  const agyNote = cliStateNote(agyCli);
 
   const mcpStatus = mcpStatusQuery.data ?? null;
   const mcpStatusError = mcpStatusQuery.error ? toUiMessage(mcpStatusQuery.error) : null;
@@ -448,24 +407,13 @@ export function AgentPermissionSettings({
                   {acpStatus.accountTier && (
                     <span className="agent-meta-tier">{acpStatus.accountTier}</span>
                   )}
-                  <span className="agent-meta-version">
-                    <code title={acpStatus.executable}>
-                      {acpDisplayVersion ?? acpExecutableDisplay}
-                    </code>
-                    {agyNote && <span className="acp-fact-note">{agyNote}</span>}
-                    {agyCli?.state === 'update-available' &&
-                      agyCli.latestVersion &&
-                      agyCli.canAutoUpdate && (
-                        <button
-                          type="button"
-                          className="link-button acp-cli-inline-action"
-                          disabled={cliBusyOrRunning}
-                          onClick={() => void handleCheckCliUpdates({ apply: true, tool: 'agy' })}
-                        >
-                          {`${agyCli.latestVersion} 업데이트`}
-                        </button>
-                      )}
-                  </span>
+                  <AgentCliVersionMeta
+                    version={acpDisplayVersion ?? acpExecutableDisplay}
+                    title={acpStatus.executable}
+                    cliUpdate={agyCli}
+                    updating={cliBusyOrRunning}
+                    onUpdate={() => void handleCheckCliUpdates({ apply: true, tool: 'agy' })}
+                  />
                   {acpStatus.activeSessions > 0 && (
                     <span className="acp-fact-note">{`활성 대화 ${acpStatus.activeSessions}개`}</span>
                   )}
@@ -483,7 +431,7 @@ export function AgentPermissionSettings({
                             >
                               <span>{acpQuotaGroupLabel(group.name)}</span>
                             </div>
-                            <div className="codex-limit-list">
+                            <div className="quota-meter-list">
                               {group.buckets.map((bucket) => {
                                 const remainingPercent = Math.max(
                                   0,
@@ -494,33 +442,21 @@ export function AgentPermissionSettings({
                                   : null;
                                 const bucketLabel = acpQuotaBucketLabel(bucket);
                                 return (
-                                  <div className="codex-limit-row" key={bucket.id}>
-                                    <div className="codex-limit-heading">
-                                      <strong>{bucketLabel}</strong>
-                                      <span>{`${remainingPercent}% 남음`}</span>
-                                    </div>
-                                    <div
-                                      className="codex-limit-meter"
-                                      role="meter"
-                                      aria-label={`${acpQuotaGroupLabel(group.name)} ${bucketLabel}`}
-                                      aria-valuemin={0}
-                                      aria-valuemax={100}
-                                      aria-valuenow={remainingPercent}
-                                      aria-valuetext={`${remainingPercent}% 남음`}
-                                    >
-                                      <span
-                                        className={quotaFillTone(remainingPercent)}
-                                        style={{ width: `${remainingPercent}%` }}
-                                      />
-                                    </div>
-                                    <div className="codex-limit-meta">
-                                      {reset ? (
+                                  <QuotaMeter
+                                    key={bucket.id}
+                                    className="quota-meter-row"
+                                    label={bucketLabel}
+                                    ariaLabel={`${acpQuotaGroupLabel(group.name)} ${bucketLabel}`}
+                                    valueText={`${remainingPercent}% 남음`}
+                                    value={remainingPercent}
+                                    meta={
+                                      reset ? (
                                         <small title={reset.full}>{`${reset.short} 초기화`}</small>
                                       ) : (
                                         <small>{'초기화 시각 미확인'}</small>
-                                      )}
-                                    </div>
-                                  </div>
+                                      )
+                                    }
+                                  />
                                 );
                               })}
                             </div>
@@ -528,14 +464,14 @@ export function AgentPermissionSettings({
                         ))}
                       </div>
                     ) : (
-                      <p className="codex-limit-unavailable muted">
+                      <p className="quota-meter-unavailable muted">
                         {'할당량 정보가 제공되지 않아요.'}
                       </p>
                     )}
 
                     {acpQuota?.credits && (
-                      <div className="codex-limit-row codex-credit-row">
-                        <div className="codex-limit-heading">
+                      <div className="quota-meter-row quota-meter-summary-row">
+                        <div className="quota-meter-heading">
                           <strong>{'남은 AI 크레딧'}</strong>
                           <span>{`${formatNumber(Math.round(acpQuota.credits.remaining))} 크레딧`}</span>
                         </div>
