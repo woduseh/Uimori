@@ -192,6 +192,7 @@ function Segment<T extends string>({
       tabIndex={tabStop ? 0 : -1}
       disabled={disabled}
       style={item.style}
+      onPointerDown={handlers.onPointerDown}
       onPointerEnter={() => {
         handlers.onPointerEnter();
         item.onIntent?.();

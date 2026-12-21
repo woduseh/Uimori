@@ -1,21 +1,28 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 
-function isFocusVisible(node: HTMLElement | null): boolean {
-  if (!node) return false;
-  try {
-    return node.matches(':focus-visible');
-  } catch {
-    return document.activeElement === node;
-  }
+function isBehindModalDialog(node: HTMLElement): boolean {
+  const modal = document.querySelector('dialog:modal');
+  return Boolean(modal && !modal.contains(node));
 }
 
-function isTooltipPopoverOpen(node: HTMLElement | null): boolean {
-  if (!node) return false;
-  try {
-    return node.matches(':popover-open');
-  } catch {
-    return false;
+function isTooltipVisible(tip: HTMLElement | null): boolean {
+  if (!tip || !tip.isConnected || isBehindModalDialog(tip)) return false;
+  if (typeof tip.showPopover === 'function') {
+    try {
+      if (!tip.matches(':popover-open')) return false;
+    } catch {
+      return false;
+    }
   }
+  const style = window.getComputedStyle(tip);
+  return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
 }
 
 export function useTooltipDismissal(enabled: boolean) {
@@ -39,6 +46,7 @@ export function useTooltipDismissal(enabled: boolean) {
     if (!enabled || !hovered || dismissed) return;
     const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (!isTooltipVisible(tooltipRef.current)) return;
       event.preventDefault();
       event.stopPropagation();
       dismiss();
@@ -46,6 +54,12 @@ export function useTooltipDismissal(enabled: boolean) {
     window.addEventListener('keydown', onWindowKeyDown, true);
     return () => window.removeEventListener('keydown', onWindowKeyDown, true);
   }, [enabled, hovered, dismissed, dismiss]);
+
+  const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    if (!enabled) return;
+    if (event.target instanceof Element && event.target.closest('.ui-tooltip')) return;
+    dismiss();
+  };
 
   const onPointerEnter = () => {
     if (!enabled) return;
@@ -63,9 +77,7 @@ export function useTooltipDismissal(enabled: boolean) {
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!enabled || event.key !== 'Escape' || dismissed) return;
-    const tipVisible =
-      hovered || isFocusVisible(event.currentTarget) || isTooltipPopoverOpen(tooltipRef.current);
-    if (!tipVisible) return;
+    if (!isTooltipVisible(tooltipRef.current)) return;
     event.preventDefault();
     event.stopPropagation();
     dismiss();
@@ -75,6 +87,7 @@ export function useTooltipDismissal(enabled: boolean) {
     tooltipRef,
     dismissed: enabled && dismissed,
     handlers: {
+      onPointerDown,
       onPointerEnter,
       onPointerLeave,
       onBlur,

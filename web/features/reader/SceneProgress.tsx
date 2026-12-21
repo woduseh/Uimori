@@ -105,6 +105,8 @@ export function SceneProgress({
     if (layout !== 'rail' || !railHovered || previewDismissed) return;
     const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const modal = document.querySelector('dialog:modal');
+      if (modal && (!rail.current || !modal.contains(rail.current))) return;
       event.preventDefault();
       event.stopPropagation();
       setPreviewDismissed(true);

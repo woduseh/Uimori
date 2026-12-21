@@ -20,6 +20,7 @@ export function IconButton({
   type = 'button',
   text,
   onClick,
+  onPointerDown,
   onPointerEnter,
   onPointerLeave,
   onBlur,
@@ -44,6 +45,10 @@ export function IconButton({
       aria-label={label}
       aria-describedby={describedBy}
       data-tooltip-dismissed={dismissed ? '' : undefined}
+      onPointerDown={(event) => {
+        handlers.onPointerDown(event);
+        onPointerDown?.(event);
+      }}
       onPointerEnter={(event) => {
         handlers.onPointerEnter();
         onPointerEnter?.(event);

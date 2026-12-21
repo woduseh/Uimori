@@ -73,6 +73,7 @@ export const SceneNavigator = memo(function SceneNavigator({
     if (!hoveredMarkId || dismissedMarkId === hoveredMarkId) return;
     const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('dialog:modal')) return;
       event.preventDefault();
       event.stopPropagation();
       setDismissedMarkId(hoveredMarkId);
