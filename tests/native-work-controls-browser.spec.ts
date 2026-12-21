@@ -313,3 +313,223 @@ test('Native Work blank-start summary card, DirectingPanel work tab, WorkStartSu
     })
     .toEqual({ count: 6, secondOptId: 'warm_v2' });
 });
+
+test('DirectingPanel preserves unsaved drafts across tab switches, chat switches, and browser reload', async ({
+  page,
+  request,
+}) => {
+  const suffix = Date.now();
+  const work = createEmptyNativeWork('roleplay');
+  work.premiseMd = '디렉팅 초안 유지 테스트 작품.';
+  work.worldMd = '안개 낀 항구 도시.';
+  work.defaultOpeningId = null;
+  work.openings = [];
+  work.controls = [
+    {
+      id: 'genre',
+      type: 'select',
+      label: '장르',
+      default: 'open',
+      options: [
+        { id: 'open', label: '기본' },
+        { id: 'noir', label: '누아르' },
+      ],
+    },
+  ];
+
+  const createdWork = await apiJson<Content>(request, 'POST', '/api/content', {
+    title: `디렉팅 초안 테스트 ${suffix}`,
+    format: NATIVE_WORK_FORMAT,
+    work,
+  });
+
+  const chatA = await apiJson<{ id: string }>(request, 'POST', '/api/chats', {
+    botId: createdWork.id,
+    title: `초안 채팅 A ${suffix}`,
+  });
+  const chatB = await apiJson<{ id: string }>(request, 'POST', '/api/chats', {
+    botId: createdWork.id,
+    title: `초안 채팅 B ${suffix}`,
+  });
+
+  await apiJson(request, 'POST', `/api/chats/${chatA.id}/narrative-ledger/events`, {
+    sourceId: null,
+    kind: 'fact',
+    op: 'assert',
+    status: 'confirmed',
+    payload: {
+      kind: 'fact',
+      factType: 'event',
+      textMd: '항구 창고에서 낡은 열쇠를 발견했다.',
+      visibility: { kind: 'public' },
+    },
+  });
+
+  let navDialogCount = 0;
+  let reloadDialogCount = 0;
+  let expectingReload = false;
+  page.on('dialog', (dialog) => {
+    if (expectingReload && dialog.type() === 'beforeunload') {
+      reloadDialogCount++;
+      void dialog.accept();
+      return;
+    }
+    navDialogCount++;
+    void dialog.dismiss();
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chatA.id}`);
+
+  const openDirecting = async () => {
+    const button = page.getByTestId('directing-panel-button');
+    await expect(button).toBeVisible();
+    if ((await button.getAttribute('aria-pressed')) !== 'true') {
+      await button.click();
+    }
+    const panel = page.getByTestId('directing-panel');
+    await expect(panel).toBeVisible();
+    return panel;
+  };
+
+  const panel = await openDirecting();
+
+  // 1. Author Note + Memory Note draft
+  await panel.getByRole('tab', { name: /작가 노트/ }).click();
+  const authorNoteBox = panel.getByLabel('채팅 작가 노트');
+  await expect(authorNoteBox).toBeVisible();
+  await authorNoteBox.fill('건조하고 절제된 1인칭 시점으로 전개.');
+
+  const memoryDetails = panel.getByTestId('context-notes');
+  await memoryDetails.locator('summary').click();
+  await memoryDetails.getByRole('button', { name: '메모 추가' }).click();
+  await memoryDetails.locator('textarea').fill('주인공은 오른쪽 손목에 흉터가 있다.');
+
+  // 2. Work controls draft
+  await panel.getByRole('tab', { name: /작품/ }).click();
+  const workTab = panel.getByTestId('work-controls-tab');
+  await expect(workTab).toBeVisible();
+  await workTab.getByTestId('work-field-genre-option-noir').click();
+  await expect(workTab.getByTestId('work-field-genre-option-noir')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+
+  // 3. Narrative inline edit draft
+  await panel.getByRole('tab', { name: /서사 상태/ }).click();
+  const narrativeTab = panel.getByTestId('narrative-state-tab');
+  await expect(narrativeTab).toBeVisible();
+  const factCard = narrativeTab.getByTestId('ledger-fact-item').first();
+  await factCard.getByRole('button', { name: '수정' }).click();
+  await factCard.locator('textarea').fill('항구 창고에서 은빛 열쇠를 발견했다.');
+
+  // 4. Switch across all tabs (pinned -> notes -> work -> narrative) and verify zero data loss
+  await panel.getByRole('tab', { name: /현황판/ }).click();
+  await panel.getByRole('tab', { name: /작가 노트/ }).click();
+  await expect(authorNoteBox).toHaveValue('건조하고 절제된 1인칭 시점으로 전개.');
+  await expect(memoryDetails.locator('textarea')).toHaveValue(
+    '주인공은 오른쪽 손목에 흉터가 있다.'
+  );
+
+  await panel.getByRole('tab', { name: /작품/ }).click();
+  await expect(workTab.getByTestId('work-field-genre-option-noir')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+
+  await panel.getByRole('tab', { name: /서사 상태/ }).click();
+  await expect(factCard.locator('textarea')).toHaveValue('항구 창고에서 은빛 열쇠를 발견했다.');
+
+  // 5. Switch to chatB without any blocking popup, verify chatB is clean, then return to chatA
+  await page.getByRole('button', { name: new RegExp(`초안 채팅 B ${suffix}`) }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('chat')).toBe(chatB.id);
+  expect(navDialogCount).toBe(0);
+
+  const panelB = await openDirecting();
+  await panelB.getByRole('tab', { name: /작가 노트/ }).click();
+  await expect(panelB.getByLabel('채팅 작가 노트')).toHaveValue('');
+
+  await page.getByRole('button', { name: new RegExp(`초안 채팅 A ${suffix}`) }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('chat')).toBe(chatA.id);
+  expect(navDialogCount).toBe(0);
+
+  const panelA = await openDirecting();
+  await expect(panelA.getByLabel('채팅 작가 노트')).toHaveValue(
+    '건조하고 절제된 1인칭 시점으로 전개.'
+  );
+  await expect(panelA).toContainText('저장하지 않은 작가 노트 초안을 복원했어요.');
+  await expect(panelA.getByTestId('context-notes').locator('textarea')).toHaveValue(
+    '주인공은 오른쪽 손목에 흉터가 있다.'
+  );
+  await expect(panelA).toContainText('저장하지 않은 메모 초안을 복원했어요.');
+
+  if (process.env.UIMORI_CAPTURE_DIRECTING_SHOTS === '1') {
+    await page.screenshot({ path: '/tmp/directing-restored-notes.png' });
+  }
+
+  await panelA.getByRole('tab', { name: /작품/ }).click();
+  await expect(panelA.getByTestId('work-field-genre-option-noir')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(panelA).toContainText('적용하지 않은 작품 설정 초안을 복원했어요.');
+
+  if (process.env.UIMORI_CAPTURE_DIRECTING_SHOTS === '1') {
+    await page.screenshot({ path: '/tmp/directing-restored-work.png' });
+  }
+
+  await panelA.getByRole('tab', { name: /서사 상태/ }).click();
+  await expect(panelA.getByTestId('ledger-fact-item').first().locator('textarea')).toHaveValue(
+    '항구 창고에서 은빛 열쇠를 발견했다.'
+  );
+  await expect(panelA).toContainText('저장하지 않은 서사 상태 편집 초안을 복원했어요.');
+
+  if (process.env.UIMORI_CAPTURE_DIRECTING_SHOTS === '1') {
+    await page.screenshot({ path: '/tmp/directing-restored-narrative.png' });
+  }
+
+  // 6. Browser reload triggers beforeunload guard and restores persisted drafts automatically
+  expectingReload = true;
+  await page.reload();
+  expectingReload = false;
+  expect(reloadDialogCount).toBeGreaterThanOrEqual(1);
+  const panelReload = await openDirecting();
+  await expect(panelReload.getByLabel('채팅 작가 노트')).toHaveValue(
+    '건조하고 절제된 1인칭 시점으로 전개.'
+  );
+  await expect(panelReload).toContainText('저장하지 않은 작가 노트 초안을 복원했어요.');
+  await expect(panelReload.getByTestId('context-notes').locator('textarea')).toHaveValue(
+    '주인공은 오른쪽 손목에 흉터가 있다.'
+  );
+
+  // 7. Save Author Note, discard Memory Note, cancel Work Controls, cancel Narrative edit -> drafts clear
+  await panelReload.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(panelReload).not.toContainText('저장하지 않은 작가 노트 초안을 복원했어요.');
+
+  await panelReload
+    .getByTestId('context-notes')
+    .getByRole('button', { name: '초안 버리기' })
+    .click();
+  await expect(panelReload).not.toContainText('저장하지 않은 메모 초안을 복원했어요.');
+
+  await panelReload.getByRole('tab', { name: /작품/ }).click();
+  await panelReload.getByTestId('work-controls-cancel').click();
+  await expect(panelReload).not.toContainText('적용하지 않은 작품 설정 초안을 복원했어요.');
+
+  await panelReload.getByRole('tab', { name: /서사 상태/ }).click();
+  await panelReload
+    .getByTestId('narrative-state-tab')
+    .getByRole('button', { name: '초안 버리기' })
+    .click();
+  await expect(panelReload).not.toContainText('저장하지 않은 서사 상태 편집 초안을 복원했어요.');
+
+  // Reload again to confirm all drafts stay cleared
+  await page.reload();
+  const panelAfterClear = await openDirecting();
+  await panelAfterClear.getByRole('tab', { name: /작가 노트/ }).click();
+  await expect(panelAfterClear.getByLabel('채팅 작가 노트')).toHaveValue(
+    '건조하고 절제된 1인칭 시점으로 전개.'
+  );
+  await expect(panelAfterClear).not.toContainText('저장하지 않은 작가 노트 초안을 복원했어요.');
+  await expect(panelAfterClear).not.toContainText('저장하지 않은 메모 초안을 복원했어요.');
+});

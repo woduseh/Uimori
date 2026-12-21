@@ -17,6 +17,11 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { WorkControlFields } from './WorkControlFields.js';
+import {
+  clearDirectingWorkControlsDraft,
+  readDirectingWorkControlsDraft,
+  writeDirectingWorkControlsDraft,
+} from './directing-draft.js';
 import './work-controls.css';
 
 export function WorkControlsTab({
@@ -42,17 +47,43 @@ export function WorkControlsTab({
   });
 
   const serverValues = query.data?.values ?? workSession.initialValues;
-  const [draft, setDraft] = useState<WorkValues>(() => structuredClone(serverValues));
-  const [syncedValues, setSyncedValues] = useState<WorkValues>(() => structuredClone(serverValues));
+  const [initialSaved] = useState(() => readDirectingWorkControlsDraft(chatId));
+  const [draft, setDraft] = useState<WorkValues>(() =>
+    structuredClone(initialSaved?.values ?? serverValues)
+  );
+  const [syncedValues, setSyncedValues] = useState<WorkValues>(() =>
+    structuredClone(query.data?.values ?? initialSaved?.baseValues ?? workSession.initialValues)
+  );
+  const [restored, setRestored] = useState(() =>
+    Boolean(
+      initialSaved &&
+        !areWorkValuesEqual(
+          workSession.fields,
+          initialSaved.values,
+          query.data?.values ?? initialSaved.baseValues
+        )
+    )
+  );
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const syncedValuesRef = useRef<WorkValues>(syncedValues);
   syncedValuesRef.current = syncedValues;
-  const syncedStampRef = useRef<string>('');
+  const syncedStampRef = useRef<string>(
+    query.data
+      ? `${query.data.headRevision ?? '__root__'}:${query.data.revision}:${JSON.stringify(query.data.values)}`
+      : ''
+  );
   const prevChatIdRef = useRef(chatId);
   const lastRefetchedHeadRef = useRef<string | null | undefined>(undefined);
 
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState(() =>
+    Boolean(
+      initialSaved &&
+        query.data &&
+        !areWorkValuesEqual(workSession.fields, query.data.values, initialSaved.baseValues) &&
+        !areWorkValuesEqual(workSession.fields, initialSaved.values, query.data.values)
+    )
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -77,12 +108,28 @@ export function WorkControlsTab({
     if (prevChatIdRef.current !== chatId) {
       prevChatIdRef.current = chatId;
       lastRefetchedHeadRef.current = undefined;
-      const next = structuredClone(query.data?.values ?? workSession.initialValues);
-      syncedValuesRef.current = next;
+      const saved = readDirectingWorkControlsDraft(chatId);
+      const nextSynced = structuredClone(
+        query.data?.values ?? saved?.baseValues ?? workSession.initialValues
+      );
+      syncedValuesRef.current = nextSynced;
       syncedStampRef.current = serverStamp;
-      setSyncedValues(next);
-      setDraft(next);
-      setConflict(false);
+      setSyncedValues(nextSynced);
+      if (saved && !areWorkValuesEqual(workSession.fields, saved.values, nextSynced)) {
+        setDraft(structuredClone(saved.values));
+        setRestored(true);
+        setConflict(
+          Boolean(
+            query.data &&
+              !areWorkValuesEqual(workSession.fields, query.data.values, saved.baseValues)
+          )
+        );
+      } else {
+        if (saved) clearDirectingWorkControlsDraft(chatId);
+        setDraft(nextSynced);
+        setRestored(false);
+        setConflict(false);
+      }
       setError(null);
       setNotice(null);
       return;
@@ -102,8 +149,13 @@ export function WorkControlsTab({
     syncedValuesRef.current = nextServerValues;
     syncedStampRef.current = serverStamp;
     setSyncedValues(nextServerValues);
-    if (!isLocallyDirty) {
+    if (
+      !isLocallyDirty ||
+      areWorkValuesEqual(workSession.fields, draftRef.current, nextServerValues)
+    ) {
       setDraft(nextServerValues);
+      clearDirectingWorkControlsDraft(chatId);
+      setRestored(false);
       setConflict(false);
       setError(null);
     } else if (serverValuesChanged) {
@@ -134,8 +186,35 @@ export function WorkControlsTab({
 
   const effectiveRunActive = runActive || Boolean(query.data?.activeRun);
 
+  function persistNextDraft(nextDraft: WorkValues) {
+    if (areWorkValuesEqual(workSession.fields, nextDraft, syncedValuesRef.current)) {
+      clearDirectingWorkControlsDraft(chatId);
+      setRestored(false);
+      setConflict(false);
+    } else {
+      writeDirectingWorkControlsDraft(chatId, {
+        values: nextDraft,
+        baseValues: syncedValuesRef.current,
+      });
+    }
+  }
+
+  function discardDraft(nextValues?: WorkValues) {
+    const next = structuredClone(nextValues ?? syncedValuesRef.current);
+    syncedValuesRef.current = next;
+    setSyncedValues(next);
+    setDraft(next);
+    clearDirectingWorkControlsDraft(chatId);
+    setRestored(false);
+    setConflict(false);
+    setError(null);
+    setNotice(null);
+  }
+
   function updateField(id: string, value: WorkValue) {
-    setDraft((prev) => ({ ...prev, [id]: value }));
+    const nextDraft = { ...draftRef.current, [id]: value };
+    setDraft(nextDraft);
+    persistNextDraft(nextDraft);
     setNotice(null);
   }
 
@@ -156,6 +235,8 @@ export function WorkControlsTab({
       syncedStampRef.current = `${updated.headRevision ?? '__root__'}:${updated.revision}:${JSON.stringify(updated.values)}`;
       setSyncedValues(next);
       setDraft(next);
+      clearDirectingWorkControlsDraft(chatId);
+      setRestored(false);
       setConflict(false);
       queryClient.setQueryData(queryKeys.workControls(chatId), updated);
       void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
@@ -203,14 +284,7 @@ export function WorkControlsTab({
               type="button"
               className="secondary"
               disabled={saving}
-              onClick={() => {
-                const next = structuredClone(query.data.values);
-                syncedValuesRef.current = next;
-                setSyncedValues(next);
-                setDraft(next);
-                setConflict(false);
-                setError(null);
-              }}
+              onClick={() => discardDraft(query.data.values)}
             >
               {'최신 설정 불러오기'}
             </button>
@@ -219,6 +293,26 @@ export function WorkControlsTab({
           {
             '장면이나 분기가 바뀌어 서버의 작품 설정이 달라졌어요. 지금 작성 중인 내용은 유지했어요.'
           }
+        </NoticeBanner>
+      )}
+
+      {restored && dirty && !conflict && (
+        <NoticeBanner
+          tone="info"
+          compact
+          label={'임시 저장 작품 설정 복원'}
+          actions={
+            <button
+              type="button"
+              className="ghost"
+              disabled={saving}
+              onClick={() => discardDraft()}
+            >
+              {'초안 버리기'}
+            </button>
+          }
+        >
+          {'적용하지 않은 작품 설정 초안을 복원했어요.'}
         </NoticeBanner>
       )}
 
@@ -247,7 +341,9 @@ export function WorkControlsTab({
           data-testid="work-controls-reset-default"
           disabled={saving || isAtDefault}
           onClick={() => {
-            setDraft(structuredClone(defaults));
+            const nextDefaults = structuredClone(defaults);
+            setDraft(nextDefaults);
+            persistNextDraft(nextDefaults);
             setNotice(null);
           }}
         >
@@ -260,12 +356,7 @@ export function WorkControlsTab({
               className="ghost"
               data-testid="work-controls-cancel"
               disabled={saving}
-              onClick={() => {
-                setDraft(structuredClone(syncedValuesRef.current));
-                setConflict(false);
-                setError(null);
-                setNotice(null);
-              }}
+              onClick={() => discardDraft()}
             >
               {'취소'}
             </button>

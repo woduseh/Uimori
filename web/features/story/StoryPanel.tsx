@@ -100,6 +100,7 @@ function StoryPanelEditor({
         </p>
       )}
       <AuthorNotesEditor
+        chatId={chatId}
         headRevision={headRevision}
         notes={detail?.notes ?? []}
         revision={detail?.notesRevision ?? 0}

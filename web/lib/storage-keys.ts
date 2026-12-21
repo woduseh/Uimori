@@ -149,6 +149,13 @@ export const storageKeys = {
   ),
   chatVariableDraft: keyed('uimori:chat-variable-draft:', session, 'chat', one, { work: true }),
   storyUiDraft: keyed('uimori:story-ui-draft:', session, 'chat', joined, { work: true }),
+  directingDraft: keyed(
+    'uimori:directing-draft:',
+    both,
+    'chat',
+    (chatId: string, section: string) => joined(chatId, section),
+    { work: true }
+  ),
   textDraft: keyed('uimori:text-draft:', both, 'chat', joined, { work: true }),
   readerMode: keyed('reader-mode:', session, 'transient', one),
   activityHidden: keyed('activity-hidden:', session, 'transient', one),
@@ -230,11 +237,20 @@ export function removePersistentDraft(key: string) {
   discardDraft(key, storageKeys.draftPointer(key));
 }
 
+function directingDraftChat(key: string): string | undefined {
+  if (!key.startsWith(storageKeys.directingDraft.prefix)) return undefined;
+  const rest = key.slice(storageKeys.directingDraft.prefix.length);
+  const sep = rest.lastIndexOf(':');
+  return sep > 0 ? rest.slice(0, sep) : rest || undefined;
+}
+
 function forgetDrafts(remove: (chatId: string) => boolean) {
   for (const [key, draft] of draftEntries()) {
     const chatId = key.startsWith(storageKeys.draft.prefix)
       ? key.slice(storageKeys.draft.prefix.length)
-      : (tryParseJson(draft.value, null) as { chatId?: unknown } | null)?.chatId;
+      : key.startsWith(storageKeys.directingDraft.prefix)
+        ? directingDraftChat(key)
+        : (tryParseJson(draft.value, null) as { chatId?: unknown } | null)?.chatId;
     if (typeof chatId === 'string' && chatId && remove(chatId))
       discardDraft(key, storageKeys.draftPointer(key), true);
   }
@@ -268,6 +284,7 @@ function chatOf(key: string): string | undefined {
     return sep > 0 ? rest.slice(0, sep) : rest || undefined;
   }
   if (key.startsWith(storageKeys.draft.prefix)) return key.slice(storageKeys.draft.prefix.length);
+  if (key.startsWith(storageKeys.directingDraft.prefix)) return directingDraftChat(key);
   if (key.startsWith(storageKeys.queuedRequest.prefix))
     return key.slice(storageKeys.queuedRequest.prefix.length);
   return scopedChat(key) ?? textDraftChat(key);
@@ -290,6 +307,10 @@ export function forgetChatStorage(chatId: string) {
   removeOptionalStorage('session', storageKeys.draft(chatId));
   removeOptionalStorage('session', storageKeys.queuedRequest(chatId));
   for (const key of sessionKeys()) {
+    if (key.startsWith(storageKeys.directingDraft.prefix) && directingDraftChat(key) === chatId) {
+      removePersistentDraft(key);
+      continue;
+    }
     if (!key.startsWith(storageKeys.textDraft.prefix)) continue;
     const value = readOptionalJson('session', key, null) as { chatId?: unknown } | null;
     if (value?.chatId === chatId) removeOptionalStorage('session', key);
@@ -302,4 +323,10 @@ export function forgetMissingChats(liveChatIds: ReadonlySet<string>) {
     const chatId = chatOf(key);
     return chatId !== undefined && !liveChatIds.has(chatId);
   });
+  for (const key of sessionKeys()) {
+    const chatId = directingDraftChat(key);
+    if (chatId !== undefined && !liveChatIds.has(chatId)) {
+      removePersistentDraft(key);
+    }
+  }
 }

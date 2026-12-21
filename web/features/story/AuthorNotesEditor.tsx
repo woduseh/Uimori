@@ -11,9 +11,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { AuthorNote, ImportedMemoryOrigin } from '../../../core/notes.js';
 import { ApiError } from '../../lib/api.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useAction } from '../../lib/useAction.js';
+import {
+  clearDirectingMemoryNotesDraft,
+  readDirectingMemoryNotesDraft,
+  writeDirectingMemoryNotesDraft,
+} from './directing-draft.js';
 import './context.css';
 
 type AuthorNoteCommand = {
@@ -39,6 +45,7 @@ type NoteDraft = {
 };
 
 export function AuthorNotesEditor({
+  chatId,
   headRevision,
   notes,
   revision,
@@ -49,6 +56,7 @@ export function AuthorNotesEditor({
   onSaveHandlerChange,
   disabled = false,
 }: {
+  chatId?: string;
   headRevision: string | null;
   notes: AuthorNote[];
   revision: number;
@@ -59,8 +67,16 @@ export function AuthorNotesEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   disabled?: boolean;
 }) {
-  const [draft, setDraft] = useState<NoteDraft | null>(null);
-  const [retiring, setRetiring] = useState<NoteDraft | null>(null);
+  const [initialSaved] = useState(() => (chatId ? readDirectingMemoryNotesDraft(chatId) : null));
+  const [draft, setDraft] = useState<NoteDraft | null>(() => initialSaved?.draft ?? null);
+  const [retiring, setRetiring] = useState<NoteDraft | null>(() => initialSaved?.retiring ?? null);
+  const [restored, setRestored] = useState(() =>
+    Boolean(initialSaved?.draft || initialSaved?.retiring)
+  );
+  const [detailsOpen, setDetailsOpen] = useState(() =>
+    Boolean(initialSaved?.draft || initialSaved?.retiring)
+  );
+  const hadDraftRef = useRef(Boolean(initialSaved?.draft || initialSaved?.retiring));
   const [conflictOpen, setConflictOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const reviewed = useRef<{
@@ -79,9 +95,21 @@ export function AuthorNotesEditor({
   const originalExists =
     !editing?.originalId || notes.some((note) => note.id === editing.originalId);
   const conflict = Boolean(
-    editing &&
+    !disabled &&
+      editing &&
       (editing.revision !== revision || editing.headRevision !== headRevision || !originalExists)
   );
+  useEffect(() => {
+    if (!chatId) return;
+    if (draft || retiring) {
+      hadDraftRef.current = true;
+      writeDirectingMemoryNotesDraft(chatId, { draft, retiring });
+    } else if (hadDraftRef.current) {
+      hadDraftRef.current = false;
+      clearDirectingMemoryNotesDraft(chatId);
+      setRestored(false);
+    }
+  }, [chatId, draft, retiring]);
   useEffect(() => {
     onDirtyChange(draft !== null || retiring !== null || busy);
   }, [draft, retiring, busy, onDirtyChange]);
@@ -162,7 +190,12 @@ export function AuthorNotesEditor({
     return draft ? save(draft) : true;
   });
   return (
-    <details className="settings-disclosure-panel context-notes" data-testid="context-notes">
+    <details
+      className="settings-disclosure-panel context-notes"
+      data-testid="context-notes"
+      open={detailsOpen}
+      onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
+    >
       <summary>
         <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
         <span>
@@ -237,6 +270,30 @@ export function AuthorNotesEditor({
               {'저장 충돌 확인'}
             </button>
           </div>
+        )}
+        {restored && editing && !conflict && (
+          <NoticeBanner
+            tone="info"
+            compact
+            label={'임시 저장 메모 복원'}
+            actions={
+              <button
+                type="button"
+                className="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setDraft(null);
+                  setRetiring(null);
+                  setRestored(false);
+                  saveAction.reset();
+                }}
+              >
+                {'초안 버리기'}
+              </button>
+            }
+          >
+            {'저장하지 않은 메모 초안을 복원했어요.'}
+          </NoticeBanner>
         )}
         {draft && (
           <form

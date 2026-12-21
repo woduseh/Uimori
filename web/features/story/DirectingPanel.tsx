@@ -32,6 +32,12 @@ import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-
 import { NarrativeStateTab } from './NarrativeStateTab.js';
 import { StoryPanel } from './StoryPanel.js';
 import { WorkControlsTab } from './WorkControlsTab.js';
+import {
+  clearDirectingAuthorNoteDraft,
+  firstRestoredDirectingSection,
+  readDirectingAuthorNoteDraft,
+  writeDirectingAuthorNoteDraft,
+} from './directing-draft.js';
 import type { useStoryBoard } from './useStoryBoard.js';
 import '../reader/story-board.css';
 import './DirectingPanel.css';
@@ -97,26 +103,40 @@ export function DirectingPanel({
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const hasWorkControls = Boolean(workSession?.fields.length);
-  const [section, setSection] = useState<DirectingSection>(() =>
-    requestedSection?.section && (requestedSection.section !== 'work' || hasWorkControls)
-      ? requestedSection.section
-      : board.pins.length > 0
-        ? 'pinned'
-        : 'notes'
-  );
+  const [section, setSection] = useState<DirectingSection>(() => {
+    if (requestedSection?.section && (requestedSection.section !== 'work' || hasWorkControls)) {
+      return requestedSection.section;
+    }
+    const restoredSection = firstRestoredDirectingSection(chatId, hasWorkControls);
+    if (restoredSection) return restoredSection;
+    return board.pins.length > 0 ? 'pinned' : 'notes';
+  });
   const userPickedSection = useRef(Boolean(requestedSection?.section));
   const lastHandledRequestSeqRef = useRef<number>(requestedSection?.seq ?? 0);
   const [workDirty, setWorkDirty] = useState(false);
   const [storyNotesDirty, setStoryNotesDirty] = useState(false);
+  const [narrativeDirty, setNarrativeDirty] = useState(false);
   const [selectedPinSlot, setSelectedPinSlot] = useState(() => requestedSection?.pinSlot ?? '');
 
-  const [noteDraft, setNoteDraft] = useState(authorNote);
+  const [initialSavedNote] = useState(() => readDirectingAuthorNoteDraft(chatId));
+  const [noteDraft, setNoteDraft] = useState(() =>
+    initialSavedNote && initialSavedNote.text !== authorNote ? initialSavedNote.text : authorNote
+  );
+  const [noteRestored, setNoteRestored] = useState(() =>
+    Boolean(initialSavedNote && initialSavedNote.text !== authorNote)
+  );
   const noteTextareaRef = useRef<HTMLTextAreaElement>(null);
   const noteDraftRef = useRef(noteDraft);
   noteDraftRef.current = noteDraft;
   const syncedAuthorNoteRef = useRef(authorNote);
   const prevNoteChatIdRef = useRef(chatId);
-  const [noteConflict, setNoteConflict] = useState(false);
+  const [noteConflict, setNoteConflict] = useState(() =>
+    Boolean(
+      initialSavedNote &&
+        initialSavedNote.text !== authorNote &&
+        initialSavedNote.baseText !== authorNote
+    )
+  );
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [noteNotice, setNoteNotice] = useState<string | null>(null);
@@ -126,17 +146,33 @@ export function DirectingPanel({
       prevNoteChatIdRef.current = chatId;
       syncedAuthorNoteRef.current = authorNote;
       userPickedSection.current = false;
-      setNoteDraft(authorNote);
-      setNoteConflict(false);
+      const saved = readDirectingAuthorNoteDraft(chatId);
+      if (saved && saved.text !== authorNote) {
+        setNoteDraft(saved.text);
+        setNoteRestored(true);
+        setNoteConflict(saved.baseText !== authorNote);
+      } else {
+        if (saved) clearDirectingAuthorNoteDraft(chatId);
+        setNoteDraft(authorNote);
+        setNoteRestored(false);
+        setNoteConflict(false);
+      }
       setNoteError(null);
       setNoteNotice(null);
       return;
     }
-    if (authorNote === syncedAuthorNoteRef.current) return;
+    if (authorNote === syncedAuthorNoteRef.current) {
+      if (noteDraftRef.current === authorNote && readDirectingAuthorNoteDraft(chatId)) {
+        clearDirectingAuthorNoteDraft(chatId);
+      }
+      return;
+    }
     const isLocallyDirty = noteDraftRef.current !== syncedAuthorNoteRef.current;
     syncedAuthorNoteRef.current = authorNote;
-    if (!isLocallyDirty) {
+    if (!isLocallyDirty || noteDraftRef.current === authorNote) {
       setNoteDraft(authorNote);
+      clearDirectingAuthorNoteDraft(chatId);
+      setNoteRestored(false);
       setNoteConflict(false);
       setNoteError(null);
     } else {
@@ -171,7 +207,8 @@ export function DirectingPanel({
       userPickedSection.current = false;
       return;
     }
-    if (userPickedSection.current || noteDirty || workDirty || storyNotesDirty) return;
+    if (userPickedSection.current || noteDirty || workDirty || storyNotesDirty || narrativeDirty)
+      return;
     if (board.pins.length > 0) {
       setSection('pinned');
       return;
@@ -179,7 +216,16 @@ export function DirectingPanel({
     if (!board.loading) {
       setSection('notes');
     }
-  }, [open, chatId, board.pins.length, board.loading, noteDirty, workDirty, storyNotesDirty]);
+  }, [
+    open,
+    chatId,
+    board.pins.length,
+    board.loading,
+    noteDirty,
+    workDirty,
+    storyNotesDirty,
+    narrativeDirty,
+  ]);
 
   const ledgerQuery = useQuery({
     queryKey: queryKeys.narrativeLedger(chatId, headRevision),
@@ -218,10 +264,32 @@ export function DirectingPanel({
   const matchedStyle =
     segment && !theme && presentation.style !== 'default' ? presentation.style : undefined;
 
+  function updateNoteDraft(next: string) {
+    setNoteDraft(next);
+    if (next === authorNote) {
+      clearDirectingAuthorNoteDraft(chatId);
+      setNoteRestored(false);
+      setNoteConflict(false);
+    } else {
+      writeDirectingAuthorNoteDraft(chatId, {
+        text: next,
+        baseText: syncedAuthorNoteRef.current,
+      });
+    }
+  }
+
+  function discardNoteDraft() {
+    setNoteDraft(authorNote);
+    clearDirectingAuthorNoteDraft(chatId);
+    setNoteRestored(false);
+    setNoteConflict(false);
+    setNoteError(null);
+  }
+
   async function saveAuthorNote(overrideText?: string) {
     const nextNote = overrideText ?? noteDraftRef.current;
     if (overrideText !== undefined && overrideText !== noteDraftRef.current) {
-      setNoteDraft(overrideText);
+      updateNoteDraft(overrideText);
     }
     if (profileRevision === undefined || noteSaving || nextNote === authorNote) return;
     setNoteSaving(true);
@@ -234,6 +302,8 @@ export function DirectingPanel({
         authorNote: nextNote,
       });
       syncedAuthorNoteRef.current = nextNote;
+      clearDirectingAuthorNoteDraft(chatId);
+      setNoteRestored(false);
       setNoteConflict(false);
       await onRefreshChat?.();
       setNoteNotice('작가 노트를 저장했어요.');
@@ -253,7 +323,7 @@ export function DirectingPanel({
     },
   });
 
-  useDirtyGuard(`directing:${chatId}`, noteDirty || workDirty || storyNotesDirty);
+  useDirtyGuard(`directing:${chatId}`, noteDirty || workDirty || storyNotesDirty || narrativeDirty);
 
   return (
     <SidePanelHost
@@ -407,125 +477,137 @@ export function DirectingPanel({
           </div>
         )}
 
-        {section === 'narrative' && (
-          <div className="directing-section" role="tabpanel" aria-label={'서사 상태'}>
-            <NarrativeStateTab
-              chatId={chatId}
-              botId={botId}
-              headRevision={headRevision}
-              state={ledgerState}
-              headWriteback={ledgerQuery.data?.headWriteback ?? null}
-              loading={ledgerQuery.isPending}
-              error={
-                ledgerQuery.error
-                  ? toUiMessage(ledgerQuery.error, '서사 상태를 불러오지 못했어요.')
-                  : null
-              }
-              onRetry={() => void ledgerQuery.refetch()}
-            />
-          </div>
-        )}
+        <div
+          className="directing-section"
+          role="tabpanel"
+          aria-label={'서사 상태'}
+          hidden={section !== 'narrative'}
+        >
+          <NarrativeStateTab
+            chatId={chatId}
+            botId={botId}
+            headRevision={headRevision}
+            state={ledgerState}
+            headWriteback={ledgerQuery.data?.headWriteback ?? null}
+            loading={ledgerQuery.isPending}
+            error={
+              ledgerQuery.error
+                ? toUiMessage(ledgerQuery.error, '서사 상태를 불러오지 못했어요.')
+                : null
+            }
+            onRetry={() => void ledgerQuery.refetch()}
+            onDirtyChange={setNarrativeDirty}
+          />
+        </div>
 
-        {section === 'notes' && (
-          <div
-            className="directing-section directing-notes-section"
-            role="tabpanel"
-            aria-label={'작가 노트'}
-          >
-            {noteConflict && (
-              <NoticeBanner
-                tone="info"
-                label={'작가 노트 외부 변경'}
-                actions={
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={noteSaving}
-                    onClick={() => {
-                      setNoteDraft(authorNote);
-                      setNoteConflict(false);
-                      setNoteError(null);
-                    }}
-                  >
-                    {'최신 노트 불러오기'}
-                  </button>
-                }
-              >
-                {
-                  '편집하는 동안 다른 곳에서 작가 노트가 바뀌었어요. 저장하면 지금 내용으로 덮어써요.'
-                }
-              </NoticeBanner>
-            )}
-            {noteError && <NoticeBanner tone="error">{noteError}</NoticeBanner>}
-            <TransientNotice content={noteNotice} />
-
-            <div className="directing-notes-head">
-              <h3>{'작가 노트'}</h3>
-              <p className="directing-notes-hint">
-                {'이 채팅 전체에 적용할 문체와 전개 지침을 적어요. RisuAI 작가 노트와 호환돼요.'}
-              </p>
-            </div>
-
-            <textarea
-              ref={noteTextareaRef}
-              className="directing-notes-editor"
-              rows={10}
-              aria-label={'채팅 작가 노트'}
-              placeholder={'이 채팅 전체에 적용할 문체 지침, 전개 방향, 금기 사항을 적어 두세요.'}
-              maxLength={CHAT_AUTHOR_NOTE_MAX_CHARS}
-              value={noteDraft}
-              disabled={noteSaving || profileRevision === undefined}
-              onChange={(event) => setNoteDraft(event.target.value)}
-              {...noteSubmit}
-            />
-
-            <div className="directing-notes-footer">
-              <span className="directing-notes-meta">
-                {noteDraft.length > 0
-                  ? `${formatNumber(noteDraft.length)}자, Ctrl+Enter로 저장`
-                  : 'Ctrl+Enter로 저장'}
-              </span>
-              <div className="directing-notes-actions">
-                {noteDirty && (
-                  <button
-                    type="button"
-                    className="ghost"
-                    disabled={noteSaving}
-                    onClick={() => {
-                      setNoteDraft(authorNote);
-                      setNoteConflict(false);
-                      setNoteError(null);
-                    }}
-                  >
-                    {'취소'}
-                  </button>
-                )}
-                <SaveButton
+        <div
+          className="directing-section directing-notes-section"
+          role="tabpanel"
+          aria-label={'작가 노트'}
+          hidden={section !== 'notes'}
+        >
+          {noteConflict && (
+            <NoticeBanner
+              tone="info"
+              label={'작가 노트 외부 변경'}
+              actions={
+                <button
                   type="button"
-                  label={'저장'}
-                  disabled={!noteDirty || noteSaving || profileRevision === undefined}
-                  aria-busy={noteSaving}
-                  onClick={() => void saveAuthorNote()}
-                />
-              </div>
-            </div>
+                  className="secondary"
+                  disabled={noteSaving}
+                  onClick={discardNoteDraft}
+                >
+                  {'최신 노트 불러오기'}
+                </button>
+              }
+            >
+              {'편집하는 동안 다른 곳에서 작가 노트가 바뀌었어요. 저장하면 지금 내용으로 덮어써요.'}
+            </NoticeBanner>
+          )}
+          {noteRestored && noteDirty && !noteConflict && (
+            <NoticeBanner
+              tone="info"
+              compact
+              label={'임시 저장 초안 복원'}
+              actions={
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={noteSaving}
+                  onClick={discardNoteDraft}
+                >
+                  {'초안 버리기'}
+                </button>
+              }
+            >
+              {'저장하지 않은 작가 노트 초안을 복원했어요.'}
+            </NoticeBanner>
+          )}
+          {noteError && <NoticeBanner tone="error">{noteError}</NoticeBanner>}
+          <TransientNotice content={noteNotice} />
 
-            <StoryPanel
-              chatId={chatId}
-              headRevision={headRevision}
-              settingsRevision={settingsRevision}
-              profileRevision={profileRevision}
-              refreshKey={refreshKey}
-              active={open && section === 'notes'}
-              hideHeading
-              onDirtyChange={setStoryNotesDirty}
-              onChanged={() => {
-                void onRefreshChat?.();
-              }}
-              onError={setNoteError}
-            />
+          <div className="directing-notes-head">
+            <h3>{'작가 노트'}</h3>
+            <p className="directing-notes-hint">
+              {'이 채팅 전체에 적용할 문체와 전개 지침을 적어요. RisuAI 작가 노트와 호환돼요.'}
+            </p>
           </div>
-        )}
+
+          <textarea
+            ref={noteTextareaRef}
+            className="directing-notes-editor"
+            rows={10}
+            aria-label={'채팅 작가 노트'}
+            placeholder={'이 채팅 전체에 적용할 문체 지침, 전개 방향, 금기 사항을 적어 두세요.'}
+            maxLength={CHAT_AUTHOR_NOTE_MAX_CHARS}
+            value={noteDraft}
+            disabled={noteSaving || profileRevision === undefined}
+            onChange={(event) => updateNoteDraft(event.target.value)}
+            {...noteSubmit}
+          />
+
+          <div className="directing-notes-footer">
+            <span className="directing-notes-meta">
+              {noteDraft.length > 0
+                ? `${formatNumber(noteDraft.length)}자, Ctrl+Enter로 저장`
+                : 'Ctrl+Enter로 저장'}
+            </span>
+            <div className="directing-notes-actions">
+              {noteDirty && (
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={noteSaving}
+                  onClick={discardNoteDraft}
+                >
+                  {'취소'}
+                </button>
+              )}
+              <SaveButton
+                type="button"
+                label={'저장'}
+                disabled={!noteDirty || noteSaving || profileRevision === undefined}
+                aria-busy={noteSaving}
+                onClick={() => void saveAuthorNote()}
+              />
+            </div>
+          </div>
+
+          <StoryPanel
+            chatId={chatId}
+            headRevision={headRevision}
+            settingsRevision={settingsRevision}
+            profileRevision={profileRevision}
+            refreshKey={refreshKey}
+            active={open && section === 'notes'}
+            hideHeading
+            onDirtyChange={setStoryNotesDirty}
+            onChanged={() => {
+              void onRefreshChat?.();
+            }}
+            onError={setNoteError}
+          />
+        </div>
       </div>
     </SidePanelHost>
   );

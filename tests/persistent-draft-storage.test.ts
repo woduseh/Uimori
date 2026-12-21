@@ -172,6 +172,51 @@ describe('persistent draft storage', () => {
     removePersistentDraft(draftB);
   });
 
+  it('cleans up directing drafts for deleted or missing chats via forgetChatStorage and forgetMissingChats', () => {
+    const aNote = storageKeys.directingDraft('chat-a', 'author-note');
+    const aWork = storageKeys.directingDraft('chat-a', 'work-controls');
+    const aNarrative = storageKeys.directingDraft('chat-a', 'narrative');
+    const aMemory = storageKeys.directingDraft('chat-a', 'memory-notes');
+    const bNote = storageKeys.directingDraft('chat-b', 'author-note');
+    const cNote = storageKeys.directingDraft('chat-c', 'author-note');
+
+    writePersistentDraft(aNote, JSON.stringify({ chatId: 'chat-a', text: 'a', baseText: '' }));
+    writePersistentDraft(
+      aWork,
+      JSON.stringify({ chatId: 'chat-a', values: { genre: 'noir' }, baseValues: { genre: 'open' } })
+    );
+    writePersistentDraft(
+      aNarrative,
+      JSON.stringify({
+        chatId: 'chat-a',
+        fact: { claimId: 'f1', text: 'x' },
+        epistemic: null,
+        thread: null,
+      })
+    );
+    writePersistentDraft(
+      aMemory,
+      JSON.stringify({ chatId: 'chat-a', draft: null, retiring: null })
+    );
+    writePersistentDraft(bNote, JSON.stringify({ chatId: 'chat-b', text: 'b', baseText: '' }));
+    session.setItem(cNote, JSON.stringify({ chatId: 'chat-c', text: 'c', baseText: '' }));
+
+    forgetChatStorage('chat-a');
+    expect(readPersistentDraft(aNote)).toBeNull();
+    expect(readPersistentDraft(aWork)).toBeNull();
+    expect(readPersistentDraft(aNarrative)).toBeNull();
+    expect(readPersistentDraft(aMemory)).toBeNull();
+    expect(readPersistentDraft(bNote)).not.toBeNull();
+    expect(session.getItem(cNote)).not.toBeNull();
+
+    forgetMissingChats(new Set(['chat-b']));
+    expect(readPersistentDraft(bNote)).not.toBeNull();
+    expect(session.getItem(cNote)).toBeNull();
+
+    forgetMissingChats(new Set());
+    expect(readPersistentDraft(bNote)).toBeNull();
+  });
+
   it('still clears local and in-memory drafts when IndexedDB throws during discard', async () => {
     const originalIndexedDb = globalThis.indexedDB;
     const originalKeyRange = globalThis.IDBKeyRange;

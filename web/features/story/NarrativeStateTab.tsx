@@ -1,6 +1,6 @@
 import { narrativeEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   EPISTEMIC_HOLDER_STATES,
   type EpistemicHolderState,
@@ -28,6 +28,11 @@ import {
   HOLDER_STATE_LABELS,
   VISIBILITY_KIND_LABELS,
 } from './narrative-labels.js';
+import {
+  clearDirectingNarrativeDraft,
+  readDirectingNarrativeDraft,
+  writeDirectingNarrativeDraft,
+} from './directing-draft.js';
 import './narrative-state-tab.css';
 
 export function NarrativeStateTab({
@@ -39,6 +44,7 @@ export function NarrativeStateTab({
   loading,
   error,
   onRetry,
+  onDirtyChange,
 }: {
   chatId: string;
   botId?: string;
@@ -55,6 +61,7 @@ export function NarrativeStateTab({
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const graphQuery = useQuery({
@@ -79,22 +86,129 @@ export function NarrativeStateTab({
 
   const [adding, setAdding] = useState(false);
 
+  const [initialSaved] = useState(() => readDirectingNarrativeDraft(chatId));
   const [showBaselineEpistemics, setShowBaselineEpistemics] = useState(false);
   const [eyesOpen, setEyesOpen] = useState(false);
-  const [editingFactId, setEditingFactId] = useState<string | null>(null);
-  const [editingFactText, setEditingFactText] = useState('');
-  const [editingEpKey, setEditingEpKey] = useState<string | null>(null);
-  const [editingEpOriginalState, setEditingEpOriginalState] =
-    useState<EpistemicHolderState>('knows');
-  const [editingEpState, setEditingEpState] = useState<EpistemicHolderState>('knows');
-  const [editingEpPerceived, setEditingEpPerceived] = useState('');
-  const [editingEpPerceivedTouched, setEditingEpPerceivedTouched] = useState(false);
-  const [resolvingThreadId, setResolvingThreadId] = useState<string | null>(null);
-  const [resolutionText, setResolutionText] = useState('');
+  const [editingFactId, setEditingFactId] = useState<string | null>(
+    () => initialSaved?.fact?.claimId ?? null
+  );
+  const [editingFactText, setEditingFactText] = useState(() => initialSaved?.fact?.text ?? '');
+  const [editingEpKey, setEditingEpKey] = useState<string | null>(
+    () => initialSaved?.epistemic?.key ?? null
+  );
+  const [editingEpOriginalState, setEditingEpOriginalState] = useState<EpistemicHolderState>(
+    () => initialSaved?.epistemic?.originalState ?? 'knows'
+  );
+  const [editingEpState, setEditingEpState] = useState<EpistemicHolderState>(
+    () => initialSaved?.epistemic?.state ?? 'knows'
+  );
+  const [editingEpPerceived, setEditingEpPerceived] = useState(
+    () => initialSaved?.epistemic?.perceived ?? ''
+  );
+  const [editingEpPerceivedTouched, setEditingEpPerceivedTouched] = useState(
+    () => initialSaved?.epistemic?.perceivedTouched ?? false
+  );
+  const [resolvingThreadId, setResolvingThreadId] = useState<string | null>(
+    () => initialSaved?.thread?.claimId ?? null
+  );
+  const [resolutionText, setResolutionText] = useState(
+    () => initialSaved?.thread?.resolutionText ?? ''
+  );
+  const [restored, setRestored] = useState(() => Boolean(initialSaved));
+  const hadDraftRef = useRef(Boolean(initialSaved));
+  const prevChatIdRef = useRef(chatId);
 
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const dirty = Boolean(editingFactId || editingEpKey || resolvingThreadId);
+
+  useEffect(() => {
+    if (prevChatIdRef.current === chatId) return;
+    prevChatIdRef.current = chatId;
+    const saved = readDirectingNarrativeDraft(chatId);
+    hadDraftRef.current = Boolean(saved);
+    setEditingFactId(saved?.fact?.claimId ?? null);
+    setEditingFactText(saved?.fact?.text ?? '');
+    setEditingEpKey(saved?.epistemic?.key ?? null);
+    setEditingEpOriginalState(saved?.epistemic?.originalState ?? 'knows');
+    setEditingEpState(saved?.epistemic?.state ?? 'knows');
+    setEditingEpPerceived(saved?.epistemic?.perceived ?? '');
+    setEditingEpPerceivedTouched(saved?.epistemic?.perceivedTouched ?? false);
+    setResolvingThreadId(saved?.thread?.claimId ?? null);
+    setResolutionText(saved?.thread?.resolutionText ?? '');
+    setRestored(Boolean(saved));
+    setActionError(null);
+    setNotice(null);
+  }, [chatId]);
+
+  useEffect(() => {
+    if (editingFactId || editingEpKey || resolvingThreadId) {
+      hadDraftRef.current = true;
+      writeDirectingNarrativeDraft(chatId, {
+        fact: editingFactId ? { claimId: editingFactId, text: editingFactText } : null,
+        epistemic: editingEpKey
+          ? {
+              key: editingEpKey,
+              originalState: editingEpOriginalState,
+              state: editingEpState,
+              perceived: editingEpPerceived,
+              perceivedTouched: editingEpPerceivedTouched,
+            }
+          : null,
+        thread: resolvingThreadId ? { claimId: resolvingThreadId, resolutionText } : null,
+      });
+    } else if (hadDraftRef.current) {
+      hadDraftRef.current = false;
+      clearDirectingNarrativeDraft(chatId);
+      setRestored(false);
+    }
+  }, [
+    chatId,
+    editingFactId,
+    editingFactText,
+    editingEpKey,
+    editingEpOriginalState,
+    editingEpState,
+    editingEpPerceived,
+    editingEpPerceivedTouched,
+    resolvingThreadId,
+    resolutionText,
+  ]);
+
+  useEffect(() => {
+    if (!state || !editingEpKey) return;
+    for (const byHolder of Object.values(state.epistemicStates)) {
+      for (const holder of Object.values(byHolder)) {
+        if (
+          `${holder.epistemicId}:${holder.holderEntityId}` === editingEpKey &&
+          holder.eventId === null
+        ) {
+          setShowBaselineEpistemics(true);
+          return;
+        }
+      }
+    }
+  }, [state, editingEpKey]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
+  function discardNarrativeDrafts() {
+    setEditingFactId(null);
+    setEditingFactText('');
+    setEditingEpKey(null);
+    setEditingEpPerceived('');
+    setEditingEpPerceivedTouched(false);
+    setResolvingThreadId(null);
+    setResolutionText('');
+    clearDirectingNarrativeDraft(chatId);
+    setRestored(false);
+  }
 
   const frameQuery = useQuery({
     queryKey: queryKeys.narrativeFrame(chatId),
@@ -162,6 +276,7 @@ export function NarrativeStateTab({
         },
       });
       setEditingFactId(null);
+      setEditingFactText('');
       await refreshLedger();
       setNotice('사건을 수정했어요.');
     } catch (caught) {
@@ -190,6 +305,10 @@ export function NarrativeStateTab({
           textMd: fact.textMd,
         },
       });
+      if (editingFactId === fact.claimId) {
+        setEditingFactId(null);
+        setEditingFactText('');
+      }
       await refreshLedger();
       setNotice('사건을 철회했어요.');
     } catch (caught) {
@@ -250,6 +369,11 @@ export function NarrativeStateTab({
           state: holder.state,
         },
       });
+      if (editingEpKey === `${holder.epistemicId}:${holder.holderEntityId}`) {
+        setEditingEpKey(null);
+        setEditingEpPerceived('');
+        setEditingEpPerceivedTouched(false);
+      }
       await refreshLedger();
       setNotice('인식 변화를 철회했어요.');
     } catch (caught) {
@@ -311,6 +435,10 @@ export function NarrativeStateTab({
           summaryMd: thread.summaryMd,
         },
       });
+      if (resolvingThreadId === thread.claimId) {
+        setResolvingThreadId(null);
+        setResolutionText('');
+      }
       await refreshLedger();
       setNotice('떡밥을 철회했어요.');
     } catch (caught) {
@@ -371,6 +499,25 @@ export function NarrativeStateTab({
       </div>
 
       {actionError && <NoticeBanner tone="error">{actionError}</NoticeBanner>}
+      {restored && dirty && (
+        <NoticeBanner
+          tone="info"
+          compact
+          label={'임시 저장 서사 편집 복원'}
+          actions={
+            <button
+              type="button"
+              className="ghost"
+              disabled={busy}
+              onClick={discardNarrativeDrafts}
+            >
+              {'초안 버리기'}
+            </button>
+          }
+        >
+          {'저장하지 않은 서사 상태 편집 초안을 복원했어요.'}
+        </NoticeBanner>
+      )}
       <TransientNotice content={notice} />
       {headWriteback && !headWriteback.undoneAt && (
         <NoticeBanner
@@ -480,7 +627,10 @@ export function NarrativeStateTab({
                             type="button"
                             className="secondary"
                             disabled={busy}
-                            onClick={() => setEditingFactId(null)}
+                            onClick={() => {
+                              setEditingFactId(null);
+                              setEditingFactText('');
+                            }}
                           >
                             {'취소'}
                           </button>
@@ -689,7 +839,10 @@ export function NarrativeStateTab({
                             type="button"
                             className="secondary"
                             disabled={busy}
-                            onClick={() => setResolvingThreadId(null)}
+                            onClick={() => {
+                              setResolvingThreadId(null);
+                              setResolutionText('');
+                            }}
                           >
                             {'취소'}
                           </button>
