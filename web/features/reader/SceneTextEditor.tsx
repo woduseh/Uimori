@@ -5,7 +5,7 @@ import { storyUiEditableText } from '#story-ui/scan';
 import { findOccurrenceRanges, replaceAllOccurrences } from '../../../core/bulk-replace.js';
 import { validRevisionRange } from '../../../core/selection-revision.js';
 import { readReaderPage } from './reader-blocks.js';
-import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
+import { visibleTranslationJob } from '../../../core/translation-display.js';
 import type { Job, Source } from '../../../core/types.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
@@ -95,11 +95,29 @@ export function isSceneFindReplaceShortcut(event: {
   );
 }
 
+export function resolveSceneConflictSaved(current: Source, jobs: readonly Job[], role: ReaderMode) {
+  const candidateTranslation = visibleTranslationJob(current, jobs);
+  const currentTranslation =
+    candidateTranslation?.result?.sourceRevision === current.id ? candidateTranslation : undefined;
+  return {
+    latestSavedText:
+      role === 'original'
+        ? storyUiEditableText(current.text)
+        : storyUiEditableText(currentTranslation?.result?.text ?? ''),
+    latestRevision:
+      role === 'original'
+        ? (current.editRevision ?? 0)
+        : translationEditRevision(current, currentTranslation),
+    latestSourceHash: current.hash,
+  };
+}
+
 export function SceneTextEditor({
   role,
   start,
   source,
   translation,
+  translationOutdated = false,
   onCancel,
   onSaved,
 }: {
@@ -107,13 +125,15 @@ export function SceneTextEditor({
   start: number;
   source: Source;
   translation?: Job;
+  translationOutdated?: boolean;
   onCancel: () => void;
   onSaved: () => Promise<void>;
 }) {
   const { onOpenChatBulkReplace } = useSourceReaderEnv();
   const textareaId = useId();
   const key = storageKeys.textDraft(source.id, role);
-  const displayed = displayTranslationJob(source, translation);
+  const candidate = visibleTranslationJob(source, translation ? [translation] : []);
+  const displayed = candidate?.result?.sourceRevision === source.id ? candidate : undefined;
   const original = useMemo(() => storyUiEditableText(source.text), [source.text]);
   const translated = useMemo(
     () => storyUiEditableText(displayed?.result?.text ?? ''),
@@ -124,7 +144,7 @@ export function SceneTextEditor({
   const referenceTitle = role === 'original' ? '번역' : '원문';
   const translationTextHash = displayed?.translationLayout?.textHash;
   const revision =
-    role === 'original' ? (source.editRevision ?? 0) : translationEditRevision(source, translation);
+    role === 'original' ? (source.editRevision ?? 0) : translationEditRevision(source, displayed);
   const [draft, setDraft] = useState(() =>
     readDraft(key, {
       text: savedText,
@@ -521,6 +541,19 @@ export function SceneTextEditor({
         </div>
       </div>
       <DraftStorageNotice draftKey={key} />
+      {role === 'translation' && translationOutdated && displayed && (
+        <div
+          className="scene-editor-outdated-notice"
+          role="status"
+          data-testid="scene-editor-outdated-notice"
+        >
+          <span>
+            {
+              '원문이 수정되어 이전 번역과 일부 다를 수 있어요. 저장하면 현재 원문 기준 번역으로 반영돼요.'
+            }
+          </span>
+        </div>
+      )}
       {replaceOpen && (
         <section
           className="scene-find-replace"
@@ -708,7 +741,9 @@ export function SceneTextEditor({
           <section className="scene-editor-reference" aria-label={`${referenceTitle} 대조`}>
             <h3>
               <span>{referenceTitle}</span>
-              <span className="scene-editor-reference-note">{'읽기 전용'}</span>
+              <span className="scene-editor-reference-note">
+                {role === 'original' && translationOutdated ? '이전 번역, 읽기 전용' : '읽기 전용'}
+              </span>
             </h3>
             <textarea
               readOnly
@@ -758,19 +793,11 @@ export function SceneTextEditor({
           const detail = await readReaderPage({ chatId: source.chatId, source: source.id });
           const current = detail.sources.find((item) => item.id === source.id);
           if (!current) throw new UiError('현재 장면을 찾지 못했어요.');
-          const currentTranslation = displayTranslationJob(
+          const { latestSavedText, latestRevision, latestSourceHash } = resolveSceneConflictSaved(
             current,
-            latestTranslation(current, detail.jobs)
+            detail.jobs,
+            role
           );
-          const latestSavedText =
-            role === 'original'
-              ? storyUiEditableText(current.text)
-              : storyUiEditableText(currentTranslation?.result?.text ?? '');
-          const latestRevision =
-            role === 'original'
-              ? (current.editRevision ?? 0)
-              : translationEditRevision(current, currentTranslation);
-          const latestSourceHash = current.hash;
           const snapshotDraft = draft;
           return sceneConflictReview(
             latestSavedText,

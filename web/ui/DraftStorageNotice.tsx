@@ -8,7 +8,11 @@ export function DraftStorageNotice({
   draftKey: string;
   composer?: boolean;
 }) {
-  const location = useSyncExternalStore(subscribeDraftStorage, () => draftLocation(draftKey));
+  const location = useSyncExternalStore(
+    subscribeDraftStorage,
+    () => draftLocation(draftKey),
+    () => 'local' as const
+  );
   if (location === 'local' || location === 'pending') return null;
   return (
     <p className={composer ? 'composer-status fork-notice' : 'error'} role="alert">

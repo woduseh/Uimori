@@ -46,6 +46,17 @@
 .source-text-editor > .error > button {
   flex: none;
 }
+.scene-editor-outdated-notice {
+  flex: none;
+  padding: 8px 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
+}
 .source-saved-review-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
