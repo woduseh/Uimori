@@ -521,7 +521,7 @@ describe('Wave 2: external blob store, schema v18, row undo, and Risu single-sou
       store.scheduleBlobUnlink([hash1]);
     });
     expect(existsSync(blobFilePath(blobStoreDir(dbPath), hash1))).toBe(true);
-    releaseHold();
+    await releaseHold();
     expect(existsSync(blobFilePath(blobStoreDir(dbPath), hash1))).toBe(false);
 
     const bytes2 = Buffer.from('missing-during-backup-blob');

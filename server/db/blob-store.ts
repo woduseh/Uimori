@@ -3,13 +3,26 @@ import {
   constants,
   existsSync,
   mkdirSync,
+  type ReadStream,
   readFileSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { copyFile, mkdir, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
+import {
+  copyFile,
+  type FileHandle,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  statfs,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
@@ -83,6 +96,45 @@ export function writeExternalBlob(db: DatabaseSync, hash: string, bytes: Uint8Ar
   return true;
 }
 
+export async function writeBlobToDirAsync(
+  blobDir: string,
+  hash: string,
+  bytes: Uint8Array
+): Promise<void> {
+  const target = blobFilePath(blobDir, hash);
+  const existing = await stat(target, { throwIfNoEntry: false });
+  if (existing && existing.size === bytes.byteLength) return;
+  await mkdir(dirname(target), { recursive: true });
+  const tmp = `${target}.tmp-${process.pid}-${randomUUID().slice(0, 8)}`;
+  try {
+    await writeFile(tmp, bytes);
+    try {
+      await rename(tmp, target);
+    } catch (error) {
+      const raced = await stat(target, { throwIfNoEntry: false });
+      if (raced && raced.size === bytes.byteLength) {
+        await rm(tmp, { force: true }).catch(() => {});
+        return;
+      }
+      throw error;
+    }
+  } catch (error) {
+    await rm(tmp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+export async function writeExternalBlobAsync(
+  db: DatabaseSync,
+  hash: string,
+  bytes: Uint8Array
+): Promise<boolean> {
+  const dbPath = resolveDatabasePath(db);
+  if (!dbPath) return false;
+  await writeBlobToDirAsync(blobStoreDir(dbPath), hash, bytes);
+  return true;
+}
+
 export function databaseBlobDirs(dbPath: string): string[] {
   return [blobStoreDir(dbPath), join(dirname(dbPath), '..', 'blobs')];
 }
@@ -103,6 +155,74 @@ function readableExistsSync(target: string): boolean {
     if (code === 'ERR_ACCESS_DENIED' || code === 'EACCES') return false;
     throw error;
   }
+}
+
+export type ExternalBlobStream = {
+  body: Buffer | ReadStream;
+  size: number;
+};
+
+function isIgnorableReadError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException)?.code;
+  return code === 'ENOENT' || code === 'ERR_ACCESS_DENIED' || code === 'EACCES';
+}
+
+export async function openExternalBlobStream(
+  db: DatabaseSync,
+  hash: string,
+  inlineBytes?: Uint8Array | Buffer | null
+): Promise<ExternalBlobStream | null> {
+  if (inlineBytes != null) {
+    const bytes = Buffer.from(inlineBytes);
+    return { body: bytes, size: bytes.byteLength };
+  }
+  if (!HASH_PATTERN.test(hash)) return null;
+  const dbPath = resolveDatabasePath(db);
+  if (!dbPath) return null;
+  for (const candidate of candidateBlobPaths(dbPath, hash)) {
+    let handle: FileHandle;
+    try {
+      handle = await open(candidate, 'r');
+    } catch (error) {
+      if (isIgnorableReadError(error)) continue;
+      throw error;
+    }
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) {
+        await handle.close().catch(() => {});
+        continue;
+      }
+      return {
+        body: handle.createReadStream({ autoClose: true }),
+        size: info.size,
+      };
+    } catch (error) {
+      await handle.close().catch(() => {});
+      throw error;
+    }
+  }
+  return null;
+}
+
+export async function readExternalBlobAsync(
+  db: DatabaseSync,
+  hash: string,
+  inlineBytes?: Uint8Array | Buffer | null
+): Promise<Buffer | null> {
+  if (inlineBytes != null) return Buffer.from(inlineBytes);
+  if (!HASH_PATTERN.test(hash)) return null;
+  const dbPath = resolveDatabasePath(db);
+  if (!dbPath) return null;
+  for (const candidate of candidateBlobPaths(dbPath, hash)) {
+    try {
+      return await readFile(candidate);
+    } catch (error) {
+      if (isIgnorableReadError(error)) continue;
+      throw error;
+    }
+  }
+  return null;
 }
 
 export function readExternalBlob(
@@ -161,6 +281,40 @@ export function deleteExternalBlobs(db: DatabaseSync, hashes: Iterable<string>):
     if (references.some((query) => query.get(hash))) continue;
     rmSync(blobFilePath(dir, hash), { force: true });
   }
+}
+
+const UNLINK_CONCURRENCY = 8;
+
+async function unlinkPathsBounded(paths: readonly string[]): Promise<void> {
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(UNLINK_CONCURRENCY, paths.length) }, async () => {
+    while (cursor < paths.length) {
+      const next = paths[cursor++];
+      if (next) await rm(next, { force: true });
+    }
+  });
+  await Promise.all(workers);
+}
+
+export function deleteExternalBlobsAsync(
+  db: DatabaseSync,
+  hashes: Iterable<string>
+): Promise<void> {
+  const dbPath = resolveDatabasePath(db);
+  if (!dbPath) return Promise.resolve();
+  const unique = [...new Set(hashes)].filter((hash) => HASH_PATTERN.test(hash));
+  if (!unique.length) return Promise.resolve();
+  const dir = blobStoreDir(dbPath);
+  const references = BLOB_TABLES.filter(({ table }) => hasTable(db, table)).map(
+    ({ table, column }) => db.prepare(`SELECT 1 FROM ${table} WHERE ${column}=?`)
+  );
+  const targets: string[] = [];
+  for (const hash of unique) {
+    if (references.some((query) => query.get(hash))) continue;
+    targets.push(blobFilePath(dir, hash));
+  }
+  if (!targets.length) return Promise.resolve();
+  return unlinkPathsBounded(targets);
 }
 
 export function collectExternalizedHashes(db: DatabaseSync): string[] {

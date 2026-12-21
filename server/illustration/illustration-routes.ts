@@ -9,7 +9,8 @@ import {
 } from '../../core/illustration.js';
 import { AppError } from '../app-errors.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
-import { readExternalBlob } from '../db/blob-store.js';
+import { sendBinaryPayload } from '../binary-response.js';
+import { openExternalBlobStream } from '../db/blob-store.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { CredentialStore, apiKey } from '../providers/credentials.js';
 import { HttpError } from '../request-validation.js';
@@ -48,7 +49,7 @@ import {
   inspectImageMetadata,
 } from './image-metadata.js';
 import { MAX_IMAGE_INPUT_BYTES } from './image-processing.js';
-import { readImage, readImageMetadata, storedImageMetadataHashes } from './image-storage.js';
+import { readImageAsync, readImageMetadata, storedImageMetadataHashes } from './image-storage.js';
 import { novelAISubscription } from './novelai-client.js';
 
 type Row = Record<string, any>;
@@ -407,7 +408,8 @@ export function illustrationRoutes(
         if (!asset) throw new AppError(404, 'IMAGE_NOT_FOUND');
         const stored = readImageMetadata(store.db, asset.hash);
         const report =
-          stored ?? (await inspectImageMetadata(readImage(store.db, asset.hash).bytes));
+          stored ??
+          (await inspectImageMetadata((await readImageAsync(store.db, asset.hash)).bytes));
         const found = hasUsefulImageMetadata(report);
         return {
           found,
@@ -438,20 +440,24 @@ export function illustrationRoutes(
       cache: 'no-store-refusals',
       input: idParam,
     },
-    ({ id }, _request, reply) => {
+    async ({ id }, request, reply) => {
       const row = store.db
         .prepare(
           'SELECT b.hash,b.mime,b.bytes FROM illustration_images i JOIN image_blobs b ON b.hash=i.hash WHERE i.id=?'
         )
         .get(id) as Row | undefined;
       if (!row) throw new HttpError(404, 'Illustration image not found');
-      const bytes = readExternalBlob(store.db, String(row.hash), row.bytes as Uint8Array | null);
-      if (!bytes) throw new HttpError(404, 'Illustration image not found');
-      return reply
+      const blob = await openExternalBlobStream(
+        store.db,
+        String(row.hash),
+        row.bytes as Uint8Array | null
+      );
+      if (!blob) throw new HttpError(404, 'Illustration image not found');
+      reply
         .header('X-Content-Type-Options', 'nosniff')
         .header('Cache-Control', 'private, max-age=31536000, immutable')
-        .type(row.mime)
-        .send(bytes);
+        .type(row.mime);
+      return sendBinaryPayload(request, reply, blob);
     }
   );
 }

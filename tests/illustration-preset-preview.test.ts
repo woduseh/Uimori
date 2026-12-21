@@ -161,6 +161,7 @@ describe('illustration preset preview images', () => {
     expect(
       store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(uploaded.hash)
     ).toBeUndefined();
+    await store.flushPendingBlobUnlinks();
     expect(existsSync(blobFilePath(blobStoreDir(store.path), uploaded.hash))).toBe(false);
   });
 

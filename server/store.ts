@@ -26,7 +26,7 @@ import { deferredChatTitles } from './chat/chat-title.js';
 import { ChatOrganizationStore } from './chat/chat-organization.js';
 import { type SourceHistoryMeta, SourceStore } from './chat/source-store.js';
 import type { Controls } from './controls.js';
-import { deleteExternalBlobs } from './db/blob-store.js';
+import { deleteExternalBlobsAsync } from './db/blob-store.js';
 import { databaseSchemaVersion, initializeDatabaseSchema } from './db/database-schema.js';
 import { initMaintenance } from './db/maintenance.js';
 import { consumeWorkspaceBackup } from './db/workspace-backup.js';
@@ -105,6 +105,7 @@ export class Store {
   private pendingBlobUnlinks: Set<string> | null = null;
   private blobUnlinkHoldCount = 0;
   private readonly deferredBlobUnlinks = new Set<string>();
+  private readonly inflightBlobUnlinks = new Set<Promise<void>>();
   private pendingImageCleanup = false;
   private readonly statements = new Map<string, StatementSync>();
   private readonly basePrepare: DatabaseSync['prepare'];
@@ -379,18 +380,32 @@ export class Store {
     if (shouldCleanup) this.imageCleanupListener?.();
     return value;
   }
+  private startAsyncBlobUnlink(hashes: Iterable<string>): Promise<void> {
+    const task = deleteExternalBlobsAsync(this.db, hashes)
+      .catch(() => {})
+      .finally(() => {
+        this.inflightBlobUnlinks.delete(task);
+      });
+    this.inflightBlobUnlinks.add(task);
+    return task;
+  }
+  async flushPendingBlobUnlinks(): Promise<void> {
+    while (this.inflightBlobUnlinks.size > 0) {
+      await Promise.all([...this.inflightBlobUnlinks]);
+    }
+  }
   private flushOrDeferBlobUnlinks(hashes: Iterable<string>) {
     if (this.blobUnlinkHoldCount > 0) {
       for (const hash of hashes) this.deferredBlobUnlinks.add(hash);
     } else {
-      deleteExternalBlobs(this.db, hashes);
+      void this.startAsyncBlobUnlink(hashes);
     }
   }
-  holdBlobUnlinks(): () => void {
+  holdBlobUnlinks(): () => Promise<void> {
     this.blobUnlinkHoldCount += 1;
     let released = false;
     return () => {
-      if (released) return;
+      if (released) return Promise.resolve();
       released = true;
       this.blobUnlinkHoldCount = Math.max(0, this.blobUnlinkHoldCount - 1);
       if (
@@ -400,8 +415,9 @@ export class Store {
       ) {
         const batch = [...this.deferredBlobUnlinks];
         this.deferredBlobUnlinks.clear();
-        deleteExternalBlobs(this.db, batch);
+        return this.startAsyncBlobUnlink(batch);
       }
+      return Promise.resolve();
     };
   }
   scheduleBlobUnlink(hashes: Iterable<string>) {

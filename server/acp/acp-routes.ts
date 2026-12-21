@@ -3,9 +3,10 @@ import { acpEndpoints } from '#contracts';
 import { acpOperations, nonBlank } from '#contracts/operations';
 import { z } from 'zod/v4';
 import { AppError } from '../app-errors.js';
+import { sendBinaryPayload } from '../binary-response.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
-import { readAcpSessionImage } from './acp-image-airlock.js';
+import { openAcpSessionImageStream } from './acp-image-airlock.js';
 import type { AcpRuntime } from './acp-runtime.js';
 
 export const ACP_SESSION_IMAGE_ROUTE = '/api/acp/sessions/:id/images/:name';
@@ -59,18 +60,18 @@ export function acpRoutes(
       cache: 'no-store-refusals',
       input: z.strictObject({ id: nonBlank(120), name: nonBlank(200) }),
     },
-    ({ id, name }, request, reply) => {
+    async ({ id, name }, request, reply) => {
       if (authenticated && !authenticated(request.headers.cookie)) {
         throw new HttpError(401, 'Authentication required');
       }
       const exists = runtime.store.db.prepare('SELECT 1 FROM acp_sessions WHERE id=?').get(id);
       if (!exists) throw new AppError(404, 'ACP_SESSION_NOT_FOUND');
-      const image = readAcpSessionImage(runtime.paths, id, name);
-      return reply
+      const image = await openAcpSessionImageStream(runtime.paths, id, name);
+      reply
         .header('X-Content-Type-Options', 'nosniff')
         .header('Cache-Control', 'private, max-age=3600')
-        .type(image.mime)
-        .send(image.bytes);
+        .type(image.mime);
+      return sendBinaryPayload(request, reply, image);
     }
   );
 }

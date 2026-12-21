@@ -3,7 +3,7 @@ import type { UsageKind } from '#contracts';
 import { compareConnectionDisplayOrder, compareModelDisplayOrder } from '../../core/model-order.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { storeImage, type StoredImage } from '../illustration/image-storage.js';
-import { readExternalBlob } from '../db/blob-store.js';
+import { openExternalBlobStream, readExternalBlob } from '../db/blob-store.js';
 import { queueImageCleanup } from '../db/unused-data.js';
 import { buildVersionMetadata } from '../db/version-summary.js';
 import { saveConnection } from '../providers/provider-connections.js';
@@ -1948,6 +1948,21 @@ export class ProductStore {
     const bytes = readExternalBlob(this.db, String(r.hash), r.bytes as Uint8Array | null);
     if (!bytes) throw new AppError(404, 'IMAGE_NOT_FOUND');
     return { asset: parse(r.body) as Asset, bytes };
+  }
+  async assetStream(id: string) {
+    const r = this.db
+      .prepare(
+        'SELECT a.body,a.hash,i.bytes FROM assets a JOIN image_blobs i ON i.hash=a.hash WHERE a.id=?'
+      )
+      .get(id) as Row | undefined;
+    if (!r) throw new AppError(404, 'IMAGE_NOT_FOUND');
+    const blob = await openExternalBlobStream(
+      this.db,
+      String(r.hash),
+      r.bytes as Uint8Array | null
+    );
+    if (!blob) throw new AppError(404, 'IMAGE_NOT_FOUND');
+    return { asset: parse(r.body) as Asset, ...blob };
   }
   createAsset(
     chatId: string,

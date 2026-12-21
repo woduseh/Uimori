@@ -14,7 +14,13 @@ import {
   type FontPreferences,
 } from '../../core/fonts.js';
 import type { Store } from '../store.js';
-import { readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
+import {
+  openExternalBlobStream,
+  readExternalBlob,
+  writeExternalBlob,
+  writeExternalBlobAsync,
+} from '../db/blob-store.js';
+import { sendBinaryPayload } from '../binary-response.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { parseInput, registerEndpoint, registerRawRoute } from '../endpoint.js';
 
@@ -42,6 +48,16 @@ function readFont(store: Store, id: string) {
   return {
     asset: JSON.parse(String(row.metadata)) as FontAsset,
     bytes,
+  };
+}
+async function openFontStream(store: Store, id: string) {
+  const row = store.db.prepare('SELECT metadata,bytes FROM font_assets WHERE id=?').get(id);
+  if (!row) throw new AppError(404, 'FONT_NOT_FOUND');
+  const blob = await openExternalBlobStream(store.db, id, row.bytes as Uint8Array | null);
+  if (!blob) throw new AppError(404, 'FONT_NOT_FOUND');
+  return {
+    asset: JSON.parse(String(row.metadata)) as FontAsset,
+    ...blob,
   };
 }
 export function fontFileFormat(bytes: Buffer): FontFormat {
@@ -101,6 +117,46 @@ export function registerFont(store: Store, input: { title: string; bytes: Uint8A
     createdAt: new Date().toISOString(),
   };
   const externalized = writeExternalBlob(store.db, id, bytes);
+  store.db
+    .prepare('INSERT INTO font_assets(id,metadata,bytes,byte_length) VALUES(?,?,?,?)')
+    .run(id, JSON.stringify(asset), externalized ? null : bytes, bytes.length);
+  store.invalidated('fonts');
+  return asset;
+}
+export async function registerFontAsync(
+  store: Store,
+  input: { title: string; bytes: Uint8Array }
+): Promise<FontAsset> {
+  const title = parseInput(fontTitle, input.title);
+  const bytes = Buffer.from(input.bytes);
+  const fontFormat = fontFileFormat(bytes);
+  const id = createHash('sha256').update(bytes).digest('hex');
+  const existing = store.db.prepare('SELECT metadata FROM font_assets WHERE id=?').get(id);
+  if (existing) return JSON.parse(String(existing.metadata));
+  const totals = store.db
+    .prepare(
+      'SELECT count(*) AS count, coalesce(sum(coalesce(byte_length,length(bytes))),0) AS total FROM font_assets'
+    )
+    .get()!;
+  if (
+    Number(totals.count) >= MAX_STORED_FONTS ||
+    Number(totals.total) + bytes.length > MAX_STORED_BYTES
+  )
+    throw new AppError(400, 'FONT_STORAGE_FULL', {
+      maxCount: MAX_STORED_FONTS,
+      maxBytes: MAX_STORED_BYTES,
+    });
+  const asset: FontAsset = {
+    id,
+    title,
+    format: fontFormat,
+    mimeType: `font/${fontFormat}`,
+    byteLength: bytes.length,
+    createdAt: new Date().toISOString(),
+  };
+  const externalized = await writeExternalBlobAsync(store.db, id, bytes);
+  const raced = store.db.prepare('SELECT metadata FROM font_assets WHERE id=?').get(id);
+  if (raced) return JSON.parse(String(raced.metadata));
   store.db
     .prepare('INSERT INTO font_assets(id,metadata,bytes,byte_length) VALUES(?,?,?,?)')
     .run(id, JSON.stringify(asset), externalized ? null : bytes, bytes.length);
@@ -264,7 +320,7 @@ export function fontRoutes(app: FastifyInstance, store: Store) {
     app,
     appearanceEndpoints.uploadFont,
     appearanceOperations.uploadFont,
-    ({ title, data }) => registerFont(store, { title, bytes: Buffer.from(data, 'base64') })
+    ({ title, data }) => registerFontAsync(store, { title, bytes: Buffer.from(data, 'base64') })
   );
   registerEndpoint(app, appearanceEndpoints.deleteFont, appearanceOperations.deleteFont, ({ id }) =>
     deleteFont(store, id)
@@ -277,13 +333,13 @@ export function fontRoutes(app: FastifyInstance, store: Store) {
       cache: 'no-store-refusals',
       input: fontFileInput,
     },
-    ({ id }, _request, reply) => {
-      const { asset, bytes } = readFont(store, id);
-      return reply
+    async ({ id }, request, reply) => {
+      const { asset, body, size } = await openFontStream(store, id);
+      reply
         .type(asset.mimeType)
         .header('Cache-Control', 'private, max-age=31536000, immutable')
-        .header('X-Content-Type-Options', 'nosniff')
-        .send(bytes);
+        .header('X-Content-Type-Options', 'nosniff');
+      return sendBinaryPayload(request, reply, { body, size });
     }
   );
 }

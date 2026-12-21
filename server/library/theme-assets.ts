@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
@@ -10,7 +11,15 @@ import { BUILTIN_THEME_ASSET_FILES } from '../../core/builtin-theme-assets.js';
 import type { ThemeAsset, ThemeAssetKind } from '../../core/themes.js';
 import { fontFileFormat } from './fonts.js';
 import { processImage } from '../illustration/image-processing.js';
-import { deleteExternalBlobs, readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
+import {
+  deleteExternalBlobs,
+  type ExternalBlobStream,
+  openExternalBlobStream,
+  readExternalBlob,
+  writeExternalBlob,
+  writeExternalBlobAsync,
+} from '../db/blob-store.js';
+import { sendBinaryPayload } from '../binary-response.js';
 import { parseUndoModel } from '../db/undo-codec.js';
 import { RESOURCE_CHECKPOINT_KEY_PREFIX } from '../db/resource-checkpoint-storage.js';
 import { AppError, HelperToolError } from '../app-errors.js';
@@ -79,7 +88,31 @@ export async function storeThemeAsset(
   input: Buffer
 ): Promise<StoredThemeAsset> {
   const prepared = await prepareThemeAssetBytes(kind, input);
-  return storePreparedThemeAsset(db, prepared);
+  const { hash, mime, bytes } = prepared;
+  const existing = db.prepare('SELECT kind,mime FROM theme_assets WHERE hash=?').get(hash);
+  if (existing) {
+    if (existing.kind !== kind) throw new Error('THEME_ASSET_KIND_CONFLICT');
+    return { hash, kind, mime: String(existing.mime), byteLength: bytes.length };
+  }
+  const total = Number(
+    db
+      .prepare(
+        'SELECT coalesce(sum(coalesce(byte_length,length(bytes))),0) AS total FROM theme_assets'
+      )
+      .get()!.total
+  );
+  if (total + bytes.length > MAX_STORED_BYTES)
+    throw new AppError(400, 'THEME_ASSET_STORAGE_FULL', { maxBytes: MAX_STORED_BYTES });
+  const externalized = await writeExternalBlobAsync(db, hash, bytes);
+  const raced = db.prepare('SELECT kind,mime FROM theme_assets WHERE hash=?').get(hash);
+  if (raced) {
+    if (raced.kind !== kind) throw new Error('THEME_ASSET_KIND_CONFLICT');
+    return { hash, kind, mime: String(raced.mime), byteLength: bytes.length };
+  }
+  db.prepare(
+    'INSERT INTO theme_assets(hash,kind,mime,bytes,byte_length,created_at) VALUES(?,?,?,?,?,?)'
+  ).run(hash, kind, mime, externalized ? null : bytes, bytes.length, new Date().toISOString());
+  return { hash, kind, mime, byteLength: bytes.length };
 }
 
 const builtinRoot = resolve('third_party/theme-assets');
@@ -93,6 +126,41 @@ function builtinThemeAsset(hash: string) {
     builtinBytes.set(hash, bytes);
   }
   return { kind: entry.kind, mime: entry.mime, bytes };
+}
+
+async function builtinThemeAssetAsync(hash: string) {
+  const entry = BUILTIN_THEME_ASSET_FILES.find((item) => item.hash === hash);
+  if (!entry) return null;
+  let bytes = builtinBytes.get(hash);
+  if (!bytes) {
+    bytes = await readFile(join(builtinRoot, entry.file));
+    builtinBytes.set(hash, bytes);
+  }
+  return { kind: entry.kind, mime: entry.mime, bytes };
+}
+
+export async function openThemeAssetStream(
+  db: DatabaseSync,
+  hash: string
+): Promise<ExternalBlobStream & { kind: ThemeAssetKind; mime: string }> {
+  const builtin = await builtinThemeAssetAsync(hash);
+  if (builtin) {
+    return {
+      kind: builtin.kind,
+      mime: builtin.mime,
+      body: builtin.bytes,
+      size: builtin.bytes.byteLength,
+    };
+  }
+  const row = db.prepare('SELECT kind,mime,bytes FROM theme_assets WHERE hash=?').get(hash);
+  if (!row) throw new AppError(404, 'THEME_ASSET_NOT_FOUND');
+  const blob = await openExternalBlobStream(db, hash, row.bytes as Uint8Array | null);
+  if (!blob) throw new AppError(404, 'THEME_ASSET_NOT_FOUND');
+  return {
+    kind: String(row.kind) as ThemeAssetKind,
+    mime: String(row.mime),
+    ...blob,
+  };
 }
 
 export function readThemeAsset(db: DatabaseSync, hash: string) {
@@ -204,13 +272,13 @@ export function themeAssetRoutes(app: FastifyInstance, store: Store) {
       cache: 'no-store-refusals',
       input: themeAssetInput,
     },
-    ({ hash }, _request, reply) => {
-      const asset = readThemeAsset(store.db, hash);
-      return reply
+    async ({ hash }, request, reply) => {
+      const asset = await openThemeAssetStream(store.db, hash);
+      reply
         .type(asset.mime)
         .header('Cache-Control', 'private, max-age=31536000, immutable')
-        .header('X-Content-Type-Options', 'nosniff')
-        .send(asset.bytes);
+        .header('X-Content-Type-Options', 'nosniff');
+      return sendBinaryPayload(request, reply, asset);
     }
   );
 }

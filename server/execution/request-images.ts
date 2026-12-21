@@ -6,7 +6,12 @@ import {
   type ResolvedRequestImage,
 } from '../../core/request-images.js';
 import { IMAGE_INPUT_MAX_BYTES } from '#contracts';
-import { readImage, storeImage, type StoredImage } from '../illustration/image-storage.js';
+import {
+  readImage,
+  readImageAsync,
+  storeImage,
+  type StoredImage,
+} from '../illustration/image-storage.js';
 import { loadSharp, withImageProcessing } from '../illustration/image-processing.js';
 import { fields, HttpError, record, text } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
@@ -127,6 +132,19 @@ export function readRequestImage(
   image: RequestImage
 ): ResolvedRequestImage {
   const blob = readImage(store.db, image.input.hash);
+  return {
+    mime: 'image/webp',
+    base64: blob.bytes.toString('base64'),
+    width: image.input.width,
+    height: image.input.height,
+  };
+}
+
+export async function readRequestImageAsync(
+  store: Pick<Store, 'db'>,
+  image: RequestImage
+): Promise<ResolvedRequestImage> {
+  const blob = await readImageAsync(store.db, image.input.hash);
   return {
     mime: 'image/webp',
     base64: blob.bytes.toString('base64'),

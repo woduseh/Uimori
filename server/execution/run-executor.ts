@@ -48,7 +48,7 @@ import {
   ProviderBatchRun,
   recoverableBatchRun,
 } from '../providers/provider-batch.js';
-import { readRequestImage } from './request-images.js';
+import { readRequestImageAsync } from './request-images.js';
 import { finishRefusalWithAutomaticRetry } from './run-retry.js';
 import { recordToolDiagnostic, startToolDiagnostic } from './execution-diagnostics.js';
 import type { RunPhaseSpan, Usage } from '../../core/types.js';
@@ -215,7 +215,7 @@ export function createRunExecutor({
             recordToolDiagnostic(store.db, { kind: 'run', id, origin: 'writer' }, event, timing),
           replayToolEvents: run.toolEvents,
           resolveCredential,
-          resolveImage: (image) => readRequestImage(store, image),
+          resolveImage: (image) => readRequestImageAsync(store, image),
           executeBatch: (connection, request, execution) =>
             providerBatch.execute(connection, request, execution),
           executeCodex,

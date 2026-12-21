@@ -1,6 +1,7 @@
 import { imageThumbnail, processImageUpload } from './image-processing.js';
-import { storeImage, readImage } from './image-storage.js';
+import { openImageStream, readImageAsync, storeImage, storeImageAsync } from './image-storage.js';
 import { assertPackageImageReferences } from './package-image-references.js';
+import { sendBinaryPayload } from '../binary-response.js';
 import { HttpError, fields, isSha256Hex, record, text } from '../request-validation.js';
 import { createHash } from 'node:crypto';
 import { libraryEndpoints } from '#contracts';
@@ -136,6 +137,32 @@ export function putValidatedImageBlob(
   });
   return blob;
 }
+export async function putImageBlobAsync(
+  product: ProductStore,
+  value: unknown
+): Promise<PackageImageBlob> {
+  const input = record(value);
+  fields(input, ['mime', 'base64', 'generationMeta']);
+  const image = decodeImage(input.mime, input.base64);
+  const blob: PackageImageBlob = {
+    id: image.hash,
+    revision: 1,
+    hash: image.hash,
+    mime: image.mime,
+    base64: input.base64,
+  };
+  await storeImageAsync(product.db, {
+    hash: blob.hash,
+    mime: blob.mime,
+    bytes: image.bytes,
+    ...(input.generationMeta
+      ? {
+          generationMeta: input.generationMeta as import('./image-metadata.js').ImageMetadataReport,
+        }
+      : {}),
+  });
+  return blob;
+}
 export function assertPackageImages(product: ProductStore, pkg: Pick<AttachmentPackage, 'images'>) {
   assertPackageImageReferences(product.db, pkg.images ?? []);
 }
@@ -183,8 +210,10 @@ function packageImageThumbnail(
   const key = `${hash}:${width}`;
   const cached = thumbnails.get(key);
   if (cached && store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(hash)) return cached;
-  const blob = readImage(store.db, hash);
-  const thumbnail = imageThumbnail(blob.bytes, width);
+  const thumbnail = (async () => {
+    const blob = await readImageAsync(store.db, hash);
+    return imageThumbnail(blob.bytes, width);
+  })();
   thumbnails.set(key, thumbnail, width * width);
   void thumbnail.then(
     (bytes) => thumbnails.set(key, thumbnail, bytes.length),
@@ -199,7 +228,7 @@ export function packageImageRoutes(app: FastifyInstance, store: Store) {
     libraryEndpoints.uploadPackageImage,
     libraryOperations.uploadPackageImage,
     async (input) => {
-      const blob = putImageBlob(store.product, await processImageUpload(input));
+      const blob = await putImageBlobAsync(store.product, await processImageUpload(input));
       return { hash: blob.hash, mime: blob.mime, url: `/api/package-image-blobs/${blob.hash}` };
     }
   );
@@ -211,22 +240,27 @@ export function packageImageRoutes(app: FastifyInstance, store: Store) {
       cache: 'no-store-refusals',
       input: transferRawInputs.packageImageBlob,
     },
-    async ({ hash, w: rawWidth }, _request, reply) => {
+    async ({ hash, w: rawWidth }, request, reply) => {
       const requestedWidth =
         rawWidth === undefined
           ? undefined
           : PACKAGE_IMAGE_THUMBNAIL_WIDTHS.find((candidate) => String(candidate) === rawWidth);
       if (rawWidth !== undefined && requestedWidth === undefined)
         throw new HttpError(400, 'Unsupported image width');
-      const image =
-        requestedWidth === undefined
-          ? readImage(store.db, hash)
-          : { mime: 'image/webp', bytes: await packageImageThumbnail(store, hash, requestedWidth) };
-      return reply
+      if (requestedWidth === undefined) {
+        const image = await openImageStream(store.db, hash);
+        reply
+          .header('X-Content-Type-Options', 'nosniff')
+          .header('Cache-Control', 'private, max-age=31536000, immutable')
+          .type(image.mime);
+        return sendBinaryPayload(request, reply, image);
+      }
+      const bytes = await packageImageThumbnail(store, hash, requestedWidth);
+      reply
         .header('X-Content-Type-Options', 'nosniff')
         .header('Cache-Control', 'private, max-age=31536000, immutable')
-        .type(image.mime)
-        .send(image.bytes);
+        .type('image/webp');
+      return sendBinaryPayload(request, reply, { body: bytes, size: bytes.byteLength });
     }
   );
 }

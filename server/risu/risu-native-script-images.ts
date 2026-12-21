@@ -11,7 +11,7 @@ import type { RunSnapshot } from '../../core/types.js';
 import { readImage } from '../illustration/image-storage.js';
 import { loadSharp, withImageProcessing } from '../illustration/image-processing.js';
 import { nativeRisuPackages } from './risu-native-context.js';
-import { readRequestImage } from '../execution/request-images.js';
+import { readRequestImageAsync } from '../execution/request-images.js';
 import type { Store } from '../store.js';
 
 export class NativeScriptImageError extends Error {}
@@ -23,7 +23,7 @@ export async function nativeScriptImages(
   signal: AbortSignal
 ): Promise<{
   messages: LogicalMessage[];
-  resolveImage: (image: RequestImage) => ResolvedRequestImage;
+  resolveImage: (image: RequestImage) => ResolvedRequestImage | Promise<ResolvedRequestImage>;
 }> {
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   const assets = new Map<string, { hash: string; name: string }>();
@@ -145,6 +145,6 @@ export async function nativeScriptImages(
   }
   return {
     messages: result,
-    resolveImage: (image) => resolved.get(image.input.hash) ?? readRequestImage(store, image),
+    resolveImage: (image) => resolved.get(image.input.hash) ?? readRequestImageAsync(store, image),
   };
 }

@@ -3,12 +3,14 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  type ReadStream,
   readFileSync,
   realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { type FileHandle, open, realpath } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { AcpGeneratedImage } from '../../core/acp.js';
 import type { IllustrationJobInput, IllustrationReferenceRole } from '../../core/illustration.js';
@@ -897,6 +899,57 @@ export async function saveAcpImageToUimori(
     height: processed.height,
   });
   return result;
+}
+
+export async function openAcpSessionImageStream(
+  paths: AcpPaths,
+  sessionId: string,
+  fileName: string
+): Promise<{ body: ReadStream; size: number; mime: string }> {
+  if (!SAFE_SESSION_ID.test(sessionId) || !SAFE_IMAGE_FILENAME.test(fileName)) {
+    throw new AppError(400, 'INVALID_REQUEST');
+  }
+  const roots = [join(paths.brainDir, sessionId), join(paths.stagedImagesDir, sessionId)];
+  for (const root of roots) {
+    const candidate = join(root, fileName);
+    if (!isWithinDir(candidate, root)) continue;
+    let realRoot: string;
+    let realPath: string;
+    try {
+      realRoot = await realpath(root);
+      realPath = await realpath(candidate);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (code === 'ENOENT' || code === 'EACCES' || code === 'ERR_ACCESS_DENIED') continue;
+      throw error;
+    }
+    if (!isWithinDir(realPath, realRoot)) continue;
+    let handle: FileHandle;
+    try {
+      handle = await open(realPath, 'r');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (code === 'ENOENT' || code === 'EACCES' || code === 'ERR_ACCESS_DENIED') continue;
+      throw error;
+    }
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size <= 0 || info.size > MAX_IMAGE_INPUT_BYTES) {
+        await handle.close().catch(() => {});
+        continue;
+      }
+      const ext = extname(realPath).toLowerCase();
+      return {
+        body: handle.createReadStream({ autoClose: true }),
+        size: info.size,
+        mime: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+      };
+    } catch (error) {
+      await handle.close().catch(() => {});
+      throw error;
+    }
+  }
+  throw new AppError(404, 'IMAGE_NOT_FOUND');
 }
 
 export function readAcpSessionImage(

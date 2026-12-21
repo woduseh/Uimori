@@ -4,6 +4,7 @@ import { chatEndpoints } from '#contracts';
 import { chatOperations, nonBlank } from '#contracts/operations';
 import type { Asset } from '../../core/product.js';
 import { assertRevision } from '../app-errors.js';
+import { sendBinaryPayload } from '../binary-response.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { processImageUpload } from '../illustration/image-processing.js';
 import type { Store } from '../store.js';
@@ -88,13 +89,13 @@ export function chatAssetRoutes(
       cache: 'no-store-refusals',
       input: assetBytesInput,
     },
-    ({ id }, _request, reply) => {
-      const { asset, bytes } = store.product.asset(id);
-      return reply
+    async ({ id }, request, reply) => {
+      const { asset, body, size } = await store.product.assetStream(id);
+      reply
         .header('X-Content-Type-Options', 'nosniff')
         .header('Cache-Control', 'private, max-age=86400')
-        .type(asset.mime)
-        .send(bytes);
+        .type(asset.mime);
+      return sendBinaryPayload(request, reply, { body, size });
     }
   );
 }
