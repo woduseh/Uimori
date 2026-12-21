@@ -8,7 +8,7 @@ import { IconButton } from '../../ui/IconButton.js';
 import { HelperIcon, RunningIcon } from '../../ui/ui-icons.js';
 import { AcpActivityBlock } from './AcpActivityBlock.js';
 import { AcpPermissionCard } from './AcpPermissionCard.js';
-import { HelperMessageProse } from './HelperMessageProse.js';
+import { HelperMessageProse, StreamingHelperMessageProse } from './HelperMessageProse.js';
 
 function CopyAnswerButton({ text }: { text: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -43,7 +43,32 @@ function CopyAnswerButton({ text }: { text: string }) {
   );
 }
 
-const AcpAssistantMessage = memo(function AcpAssistantMessage({
+export const AcpUserMessageRow = memo(function AcpUserMessageRow({
+  message,
+}: {
+  message: AcpMessage;
+}) {
+  return (
+    <article className="helper-message acp-message-user">
+      <span className="sr-only">{'나'}</span>
+      {message.images && message.images.length > 0 && (
+        <div className="acp-message-images">
+          {message.images.map((image, imgIndex) => (
+            <img
+              key={`${message.id}-img-${imgIndex}`}
+              src={`data:${image.mimeType};base64,${image.data}`}
+              alt={image.name ?? `첨부 이미지 ${imgIndex + 1}`}
+              className="acp-message-thumb"
+            />
+          ))}
+        </div>
+      )}
+      {message.text && <p className="acp-user-text">{message.text}</p>}
+    </article>
+  );
+});
+
+export const AcpAssistantMessageRow = memo(function AcpAssistantMessageRow({
   message,
   isStreamingThis,
   pendingPermissions,
@@ -136,7 +161,12 @@ const AcpAssistantMessage = memo(function AcpAssistantMessage({
         </div>
       )}
 
-      {hasAnswer && <HelperMessageProse text={message.text} />}
+      {hasAnswer &&
+        (isStreamingThis ? (
+          <StreamingHelperMessageProse text={message.text} />
+        ) : (
+          <HelperMessageProse text={message.text} />
+        ))}
 
       {isStreamingThis && !hasVisibleContent && (
         <div className="acp-activity">
@@ -186,28 +216,11 @@ export const AcpMessageList = memo(function AcpMessageList({
         {messages.map((message, index) => {
           const isLast = index === messages.length - 1;
           if (message.role === 'user') {
-            return (
-              <article key={message.id} className="helper-message acp-message-user">
-                <span className="sr-only">{'나'}</span>
-                {message.images && message.images.length > 0 && (
-                  <div className="acp-message-images">
-                    {message.images.map((image, imgIndex) => (
-                      <img
-                        key={`${message.id}-img-${imgIndex}`}
-                        src={`data:${image.mimeType};base64,${image.data}`}
-                        alt={image.name ?? `첨부 이미지 ${imgIndex + 1}`}
-                        className="acp-message-thumb"
-                      />
-                    ))}
-                  </div>
-                )}
-                {message.text && <p className="acp-user-text">{message.text}</p>}
-              </article>
-            );
+            return <AcpUserMessageRow key={message.id} message={message} />;
           }
 
           return (
-            <AcpAssistantMessage
+            <AcpAssistantMessageRow
               key={`assistant-${index}`}
               message={message}
               isStreamingThis={running && isLast}

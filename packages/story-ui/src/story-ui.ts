@@ -184,7 +184,31 @@ export type StoryUiPin = {
   index: number;
 };
 
+export type ExtractedStoryUiPin = {
+  slot: string;
+  segment: StoryUiBlockSegment;
+  index: number;
+};
+
 const STORY_UI_PIN_HINT_RE = /\bpin\s*=/iu;
+
+export function extractStoryUiScenePins(text: string): ExtractedStoryUiPin[] {
+  if (!STORY_UI_PIN_HINT_RE.test(text)) return [];
+  const blocks = parseStoryUi(text).filter(
+    (part): part is StoryUiBlockSegment => part.kind === 'ui'
+  );
+  const seen = new Set<string>();
+  const pins: ExtractedStoryUiPin[] = [];
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const segment = blocks[index]!;
+    const slot = storyUiPinSlot(segment.doc);
+    if (slot && !seen.has(slot)) {
+      seen.add(slot);
+      pins.push({ slot, segment, index });
+    }
+  }
+  return pins;
+}
 
 export function latestStoryUiPins(
   scenes: readonly { id: string; text: string }[],
@@ -192,15 +216,15 @@ export function latestStoryUiPins(
 ): StoryUiPin[] {
   const pins = new Map<string, StoryUiPin>();
   for (let scene = scenes.length - 1; scene >= 0 && pins.size < limit; scene--) {
-    if (!STORY_UI_PIN_HINT_RE.test(scenes[scene]!.text)) continue;
-    const blocks = parseStoryUi(scenes[scene]!.text).filter(
-      (part): part is StoryUiBlockSegment => part.kind === 'ui'
-    );
-    for (let index = blocks.length - 1; index >= 0 && pins.size < limit; index--) {
-      const segment = blocks[index]!;
-      const slot = storyUiPinSlot(segment.doc);
-      if (slot && !pins.has(slot)) {
-        pins.set(slot, { slot, sourceId: scenes[scene]!.id, segment, index });
+    for (const extracted of extractStoryUiScenePins(scenes[scene]!.text)) {
+      if (pins.size >= limit) break;
+      if (!pins.has(extracted.slot)) {
+        pins.set(extracted.slot, {
+          slot: extracted.slot,
+          sourceId: scenes[scene]!.id,
+          segment: extracted.segment,
+          index: extracted.index,
+        });
       }
     }
   }

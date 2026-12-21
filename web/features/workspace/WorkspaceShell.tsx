@@ -39,7 +39,8 @@ import { useFocusReading } from './SceneNavContext.js';
 import { AppUpdateBanner } from './AppUpdateBanner.js';
 import { StoryComposerDock } from './StoryComposerDock.js';
 import { StoryReaderStage } from './StoryReaderStage.js';
-import { useStoryContext, useStoryScroll } from './StoryContext.js';
+import { useStoryBoardContext } from './StoryBoardContext.js';
+import { useStoryContext } from './StoryContext.js';
 import { StoryWorkspaceHeader } from './StoryWorkspaceHeader.js';
 import { WorkspaceDialogs } from './WorkspaceDialogs.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
@@ -73,7 +74,8 @@ function DirectingPanelHost(
     'board' | 'botAssetsEnabled' | 'dockedPinSlot' | 'onDockedPinSlotChange'
   >
 ) {
-  const { storyBoard, effectiveBotAssets, dockedPinSlot, setDockedPinSlot } = useStoryScroll();
+  const { storyBoard, effectiveBotAssets, dockedPinSlot, setDockedPinSlot } =
+    useStoryBoardContext();
   return (
     <DirectingPanel
       {...props}
