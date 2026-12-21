@@ -100,7 +100,6 @@ export function useStoryQueries({
   const libraryQuery = useQuery({
     queryKey: queryKeys.library,
     queryFn: ({ signal }) => readLibrarySummary(signal),
-    refetchOnWindowFocus: 'always',
   });
   const library = libraryQuery.data ?? null;
   const libraryError = libraryQuery.error ? toUiMessage(libraryQuery.error) : null;

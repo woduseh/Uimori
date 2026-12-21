@@ -146,6 +146,7 @@ export const SceneProseBody = memo(function SceneProseBody({
   const {
     storyUiRunActive = false,
     workState,
+    workStateReady = true,
     workControls,
     customViewMeta,
     readerScenes,
@@ -531,6 +532,7 @@ export const SceneProseBody = memo(function SceneProseBody({
           workViewCss={workPresentation?.css?.viewCss}
           workControls={workControls}
           workState={workState}
+          workStateReady={workStateReady}
           viewMeta={sceneViewMeta}
           scriptRuntime={customViewScriptRuntime}
           imageAliases={imageAliases}

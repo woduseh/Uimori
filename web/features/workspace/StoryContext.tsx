@@ -170,7 +170,11 @@ function StoryScrollProvider({
     !!s.detail?.chat.settings.storyUi,
     s.detail?.sources ?? noSources,
     s.detail?.jobs,
-    { botAssets: effectiveBotAssets, workRevision }
+    {
+      botAssets: effectiveBotAssets,
+      workRevision,
+      headRevision: s.detail?.chat.headRevision,
+    }
   );
   const [dockedPinSlot, setDockedPinSlotState] = useState<string | null>(() =>
     activeChatId

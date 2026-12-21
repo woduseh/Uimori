@@ -881,6 +881,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   workViewCss,
   workControls,
   workState,
+  workStateReady = true,
   viewMeta,
   scriptRuntime,
   imageAliases,
@@ -897,6 +898,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   workViewCss?: string;
   workControls?: Record<string, unknown> | null;
   workState?: Record<string, unknown> | null;
+  workStateReady?: boolean;
   viewMeta?: CustomViewMetaContext;
   scriptRuntime?: CustomViewScriptRuntimeEnv;
   imageAliases?: Readonly<Record<string, string | null | undefined>>;
@@ -916,7 +918,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
   const hasScriptBundle = Boolean(scriptRuntime?.bundle?.modules.length);
 
   const scriptPayload = useMemo<ScriptRenderViewPayload | null>(() => {
-    if (!hasScriptBundle || !scriptRuntime?.bundle) return null;
+    if (!hasScriptBundle || !scriptRuntime?.bundle || !workStateReady) return null;
     const cleanAliases: Record<string, string> = {};
     if (!disableBotAssets && imageAliases) {
       for (const [k, v] of Object.entries(imageAliases)) {
@@ -964,6 +966,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
     occurrence.attrs,
     occurrence.slots,
     workState,
+    workStateReady,
     workControls,
     chatId,
     viewMeta,

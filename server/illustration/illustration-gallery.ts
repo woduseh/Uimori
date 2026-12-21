@@ -30,7 +30,12 @@ type RawGalleryRow = {
   botTitle: string | null;
   sourceId: string;
   sceneTitle: string | null;
-  jobInput: string;
+  generator: string | null;
+  targetId: string | null;
+  targetOrder: number | null;
+  targetFocus: string | null;
+  presetId: string | null;
+  presetTitle: string | null;
   createdAt: string;
 };
 
@@ -55,7 +60,20 @@ type GalleryCursor = {
   cutOrder: number;
 };
 
+type BaseGalleryItem = IllustrationGalleryItem & {
+  rawCutOrder: number;
+  searchHaystack: string;
+};
+
 type IndexedImage = IllustrationGalleryItem & { sceneOrder: number; cutOrder: number };
+
+type CachedGalleryIndex = {
+  epoch: number;
+  items: readonly BaseGalleryItem[];
+  facets: IllustrationGalleryFacets;
+};
+
+const galleryCacheByStore = new WeakMap<Store, CachedGalleryIndex>();
 
 function parseCursor(cursor?: string): GalleryCursor | null {
   if (!cursor) return null;
@@ -81,17 +99,8 @@ function compareImages(item: IndexedImage, other: GalleryCursor): number {
   return item.imageId < other.imageId ? 1 : -1;
 }
 
-function mapGalleryRow(row: RawGalleryRow, scenes: boolean): IndexedImage {
+function mapGalleryRow(row: RawGalleryRow): BaseGalleryItem {
   const imageBody = parseJsonSafe(row.imageBody);
-  const jobInput = parseJsonSafe(row.jobInput);
-  const target =
-    jobInput.target && typeof jobInput.target === 'object'
-      ? (jobInput.target as Record<string, unknown>)
-      : {};
-  const preset =
-    jobInput.preset && typeof jobInput.preset === 'object'
-      ? (jobInput.preset as Record<string, unknown>)
-      : {};
   const promptObj =
     imageBody.prompt && typeof imageBody.prompt === 'object'
       ? (imageBody.prompt as Record<string, unknown>)
@@ -106,6 +115,14 @@ function mapGalleryRow(row: RawGalleryRow, scenes: boolean): IndexedImage {
           : '';
   const rawSeed = imageBody.seed ?? promptObj?.seed;
   const seed = typeof rawSeed === 'number' && Number.isFinite(rawSeed) ? rawSeed : null;
+  const chatTitle = row.chatTitle || '채팅';
+  const botTitle = row.botTitle || '봇';
+  const sceneTitle = row.sceneTitle || '';
+  const focus = typeof row.targetFocus === 'string' ? row.targetFocus : '';
+  const caption = typeof imageBody.caption === 'string' ? imageBody.caption : '';
+  const presetId = typeof row.presetId === 'string' && row.presetId ? row.presetId : null;
+  const presetTitle =
+    typeof row.presetTitle === 'string' && row.presetTitle ? row.presetTitle : null;
 
   return {
     id: row.jobId,
@@ -117,24 +134,27 @@ function mapGalleryRow(row: RawGalleryRow, scenes: boolean): IndexedImage {
     height: typeof imageBody.height === 'number' && imageBody.height > 0 ? imageBody.height : 1024,
     mimeType: row.mime || 'image/png',
     chatId: row.chatId,
-    chatTitle: row.chatTitle || '채팅',
+    chatTitle,
     botId: row.botId,
-    botTitle: row.botTitle || '봇',
+    botTitle,
     sourceId: row.sourceId,
-    cutId: typeof target.id === 'string' ? target.id : row.jobId,
+    cutId: typeof row.targetId === 'string' && row.targetId ? row.targetId : row.jobId,
     cutSize: 1,
-    sceneOrder: 0,
-    cutOrder: scenes && typeof target.order === 'number' ? target.order : 0,
+    rawCutOrder:
+      typeof row.targetOrder === 'number' && Number.isFinite(row.targetOrder) ? row.targetOrder : 0,
     branchHeadRevision: null,
-    sceneTitle: row.sceneTitle || '',
-    focus: typeof target.focus === 'string' ? target.focus : '',
-    caption: typeof imageBody.caption === 'string' ? imageBody.caption : '',
+    sceneTitle,
+    focus,
+    caption,
     prompt: promptText,
-    generator: typeof jobInput.generator === 'string' ? jobInput.generator : 'unknown',
-    presetId: typeof preset.id === 'string' && preset.id ? preset.id : null,
-    presetTitle: typeof preset.title === 'string' && preset.title ? preset.title : null,
+    generator: typeof row.generator === 'string' && row.generator ? row.generator : 'unknown',
+    presetId,
+    presetTitle,
     seed,
     createdAt: row.createdAt,
+    searchHaystack: [sceneTitle, focus, caption, promptText, chatTitle, botTitle, presetTitle ?? '']
+      .join('\n')
+      .toLowerCase(),
   };
 }
 
@@ -152,7 +172,12 @@ const BASE_SELECT = `
     COALESCE(v.title, json_extract(v.body, '$.title')) AS botTitle,
     j.source_revision AS sourceId,
     st.title AS sceneTitle,
-    j.input AS jobInput,
+    CASE WHEN json_valid(j.input) THEN json_extract(j.input, '$.generator') END AS generator,
+    CASE WHEN json_valid(j.input) THEN json_extract(j.input, '$.target.id') END AS targetId,
+    CASE WHEN json_valid(j.input) THEN json_extract(j.input, '$.target.order') END AS targetOrder,
+    CASE WHEN json_valid(j.input) THEN json_extract(j.input, '$.target.focus') END AS targetFocus,
+    CASE WHEN json_valid(j.input) THEN json_extract(j.input, '$.preset.id') END AS presetId,
+    CASE WHEN json_valid(j.input) THEN json_extract(j.input, '$.preset.title') END AS presetTitle,
     j.created_at AS createdAt
   FROM illustration_jobs j
   JOIN illustration_images i ON i.job_id = j.id
@@ -163,27 +188,30 @@ const BASE_SELECT = `
   WHERE j.status = 'completed'
 `;
 
-export function listIllustrationGallery(
-  store: Store,
-  query: IllustrationGalleryQuery = {}
-): IllustrationGalleryResponse {
-  const limit = Math.max(1, Math.min(120, Number(query.limit) || 48));
-  const cursor = parseCursor(query.cursor);
-  const needle = query.q?.trim().toLowerCase() ?? '';
+function loadGalleryIndex(store: Store): {
+  items: readonly BaseGalleryItem[];
+  facets: IllustrationGalleryFacets;
+} {
+  const epoch = store.db.isTransaction ? -1 : store.galleryEpoch();
+  if (epoch >= 0) {
+    const cached = galleryCacheByStore.get(store);
+    if (cached && cached.epoch === epoch) {
+      return { items: cached.items, facets: cached.facets };
+    }
+  }
 
   const allRows = store.db
     .prepare(`${BASE_SELECT} ORDER BY j.created_at DESC, j.id DESC, i.position ASC, i.id DESC`)
     .all() as RawGalleryRow[];
 
-  const scenes = query.view === 'scenes';
-  const allItems = allRows.map((row) => mapGalleryRow(row, scenes));
+  const allItems = allRows.map(mapGalleryRow);
 
   const chatCounts = new Map<string, { id: string; title: string; botId: string; count: number }>();
   const botCounts = new Map<string, { id: string; title: string; count: number }>();
   const genCounts = new Map<string, { id: string; count: number }>();
   const presetCounts = new Map<string, { id: string; title: string; count: number }>();
   const cutSizes = new Map<string, number>();
-  const cutKey = (item: IllustrationGalleryItem) => JSON.stringify([item.sourceId, item.cutId]);
+  const cutKey = (item: IllustrationGalleryItem) => `${item.sourceId}\0${item.cutId}`;
 
   for (const item of allItems) {
     const key = cutKey(item);
@@ -218,6 +246,10 @@ export function listIllustrationGallery(
     }
   }
 
+  for (const item of allItems) {
+    item.cutSize = cutSizes.get(cutKey(item)) ?? 1;
+  }
+
   const facets: IllustrationGalleryFacets = {
     chats: [...chatCounts.values()].sort(
       (a, b) => b.count - a.count || a.title.localeCompare(b.title)
@@ -233,25 +265,29 @@ export function listIllustrationGallery(
     ),
   };
 
+  if (epoch >= 0) {
+    galleryCacheByStore.set(store, { epoch, items: allItems, facets });
+  }
+  return { items: allItems, facets };
+}
+
+export function listIllustrationGallery(
+  store: Store,
+  query: IllustrationGalleryQuery = {}
+): IllustrationGalleryResponse {
+  const limit = Math.max(1, Math.min(120, Number(query.limit) || 48));
+  const cursor = parseCursor(query.cursor);
+  const needle = query.q?.trim().toLowerCase() ?? '';
+  const scenes = query.view === 'scenes';
+
+  const { items: allItems, facets } = loadGalleryIndex(store);
+
   const filtered = allItems.filter((item) => {
     if (query.chatId && item.chatId !== query.chatId) return false;
     if (query.botId && item.botId !== query.botId) return false;
     if (query.generator && item.generator !== query.generator) return false;
     if (query.presetId && item.presetId !== query.presetId) return false;
-    if (needle) {
-      const hay = [
-        item.sceneTitle,
-        item.focus,
-        item.caption,
-        item.prompt,
-        item.chatTitle,
-        item.botTitle,
-        item.presetTitle ?? '',
-      ]
-        .join('\n')
-        .toLowerCase();
-      if (!hay.includes(needle)) return false;
-    }
+    if (needle && !item.searchHaystack.includes(needle)) return false;
     return true;
   });
 
@@ -265,27 +301,35 @@ export function listIllustrationGallery(
     return resolve(item.sourceId);
   }
 
-  let pool = filtered;
+  let pool: IndexedImage[];
   if (query.view === 'albums') {
     const albums = new Map<string, IndexedImage>();
-    for (const item of filtered) {
+    for (const { rawCutOrder: _cutOrder, searchHaystack: _hay, ...item } of filtered) {
       const cover = albums.get(item.chatId);
       if (cover) cover.albumSize = (cover.albumSize ?? 1) + 1;
-      else albums.set(item.chatId, { ...item, albumSize: 1 });
+      else albums.set(item.chatId, { ...item, sceneOrder: 0, cutOrder: 0, albumSize: 1 });
     }
     pool = [...albums.values()];
   } else if (scenes) {
-    for (const item of pool) item.sceneOrder = branchFor(item).readingOrder;
+    pool = filtered.map(({ rawCutOrder, searchHaystack: _hay, ...item }) => ({
+      ...item,
+      sceneOrder: branchFor(item).readingOrder,
+      cutOrder: rawCutOrder,
+    }));
     pool.sort(compareImages);
+  } else {
+    pool = filtered.map(({ rawCutOrder: _cutOrder, searchHaystack: _hay, ...item }) => ({
+      ...item,
+      sceneOrder: 0,
+      cutOrder: 0,
+    }));
   }
 
   const pagedPool = cursor ? pool.filter((item) => compareImages(item, cursor) > 0) : pool;
   const window = pagedPool.slice(0, limit);
   const page = window.map(({ sceneOrder: _scene, cutOrder: _cut, ...item }) => {
     const branch = branchFor(item);
-    item.cutSize = cutSizes.get(cutKey(item)) ?? 1;
-    if (!branch.activeBranch) item.branchHeadRevision = branch.leafRevision;
-    return item;
+    return branch.activeBranch ? item : { ...item, branchHeadRevision: branch.leafRevision };
   });
 
   const last = window.at(-1);

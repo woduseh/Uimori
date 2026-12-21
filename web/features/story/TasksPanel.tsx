@@ -75,7 +75,7 @@ export function TasksPanel({
   const listed = {
     chatId,
     runs: runsQuery.data ?? null,
-    loading: runsQuery.isFetching,
+    loading: runsQuery.isPending,
     error: runsQuery.error ? toUiMessage(runsQuery.error) : null,
   };
   const allRuns = listed.runs;

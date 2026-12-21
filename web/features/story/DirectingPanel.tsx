@@ -1,5 +1,5 @@
 import { CHAT_AUTHOR_NOTE_MAX_CHARS, chatEndpoints, narrativeEndpoints } from '#contracts';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { StoryUiStyleSetting } from '#story-ui/scan';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RunReceipt } from '../../../core/types.js';
@@ -190,11 +190,11 @@ export function DirectingPanel({
         signal
       ),
     enabled: open && Boolean(chatId),
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === chatId ? keepPreviousData(previousData) : undefined,
   });
   const ledgerState =
-    ledgerQuery.data && ledgerQuery.data.headRevision === (headRevision ?? null)
-      ? ledgerQuery.data.state
-      : null;
+    ledgerQuery.data && ledgerQuery.data.chatId === chatId ? ledgerQuery.data.state : null;
   const activeNarrativeCount = useMemo(() => {
     if (!ledgerState) return 0;
     let changedEpistemics = 0;

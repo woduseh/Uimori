@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -71,6 +71,8 @@ export function NarrativeEyesPanel({
         signal
       ),
     enabled: Boolean(chatId && effectiveEntityId),
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === chatId ? keepPreviousData(previousData) : undefined,
   });
 
   if (!botId || characters.length === 0) return null;

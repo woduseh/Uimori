@@ -175,7 +175,7 @@ export function ActivityNotifications({
     retry: 0,
   });
 
-  const loading = activitiesQuery.isFetching;
+  const loading = activitiesQuery.isPending || activitiesQuery.isFetchingNextPage;
   const error = activitiesQuery.isError ? '이전 작업을 불러오지 못했어요.' : null;
   const hasMore = Boolean(activitiesQuery.hasNextPage);
 

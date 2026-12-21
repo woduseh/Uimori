@@ -13,7 +13,7 @@ import type {
   TranslationLayout,
 } from '../../core/types.js';
 import type { IllustrationDiagnostic } from '../../core/illustration.js';
-import { PROVIDER_PROTOCOLS, type ProviderProtocol } from '../../core/product.js';
+import { type ChatProfile, PROVIDER_PROTOCOLS, type ProviderProtocol } from '../../core/product.js';
 import type { ReaderBlockRange, SourceBlock } from '../../core/source-blocks.js';
 import {
   changedReaderSources,
@@ -401,14 +401,68 @@ export function readerActivities(
   };
 }
 
+type CachedReaderWorkPresentation = {
+  workPresentation: ReturnType<typeof toReaderWorkPresentation>;
+  imageAliases: Record<string, string>;
+  workPresentationHash: string;
+};
+
+const READER_WORK_PRESENTATION_CACHE_LIMIT = 32;
+const readerWorkPresentationCacheByStore = new WeakMap<
+  Store,
+  Map<string, CachedReaderWorkPresentation>
+>();
+
+function readerWorkPresentationCache(store: Store): Map<string, CachedReaderWorkPresentation> {
+  let map = readerWorkPresentationCacheByStore.get(store);
+  if (!map) {
+    map = new Map();
+    readerWorkPresentationCacheByStore.set(store, map);
+  }
+  return map;
+}
+
+function chatHasPresentationCapability(
+  store: Store,
+  chatId: string,
+  chat: ReturnType<Store['chat']>,
+  profile: ChatProfile,
+  hints?: { hasNativeWork?: boolean; hasNarrativeGraph?: boolean }
+): boolean {
+  if (hints?.hasNativeWork || hints?.hasNarrativeGraph) return true;
+  if (chat.botId && hasNarrativeGraph(store.db, chat.botId)) return true;
+  if (store.product.hasNativeRisuAttachments(chatId, profile)) return true;
+  const attachmentIds = (profile.packageAttachments ?? []).map((item) => item.id);
+  if (!attachmentIds.length) return false;
+  return Boolean(
+    store.db
+      .prepare(
+        `SELECT 1 FROM versions
+         WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
+           AND (json_extract(body,'$.format')='native-work-v1' OR json_type(body,'$.package') IS NOT NULL)
+         LIMIT 1`
+      )
+      .get(JSON.stringify(attachmentIds))
+  );
+}
+
 export function readerRuns(
   store: Store,
   id: string,
   scope?: string[],
-  chat?: ReturnType<Store['chat']>
+  chat?: ReturnType<Store['chat']>,
+  options?: { profile?: ChatProfile; chatHasPackages?: boolean }
 ) {
   const resolvedChat = chat ?? store.chat(id);
   const allowBotAssets = botAssetsEnabled(resolveRunSettings(store.db, resolvedChat.settings));
+  let resolvedChatHasPackages = options?.chatHasPackages;
+  const chatNeedsPresentation = () => {
+    if (resolvedChatHasPackages === undefined) {
+      const profile = options?.profile ?? store.product.profile(id, resolvedChat);
+      resolvedChatHasPackages = chatHasPresentationCapability(store, id, resolvedChat, profile);
+    }
+    return resolvedChatHasPackages;
+  };
   const sceneUsage = new Map(
     (
       store.db
@@ -454,7 +508,7 @@ export function readerRuns(
     json_extract(command,'$.retryOf') AS retryOf,
     EXISTS(SELECT 1 FROM dismissed_reader_runs d WHERE d.run_id=runs.id) AS readerDismissed,
     CASE WHEN source_revision IS NULL THEN (SELECT newer.id FROM runs newer WHERE newer.chat_id=runs.chat_id AND json_extract(newer.command,'$.retryOf')=runs.id ORDER BY newer.created_at DESC,newer.id DESC LIMIT 1) END AS supersededBy,
-    json_extract(snapshot,'$.settingsRevision') AS settingsRevision,${authoredOpeningSql('snapshot')} AS opening,CASE WHEN ${authoredOpeningSql('snapshot')} THEN NULL ELSE COALESCE(json_extract(snapshot,'$.displayModelTitle'),json_extract(snapshot,'$.profile.models.main.title')) END AS modelTitle,json_extract(snapshot,'$.profile.models.main.executionMode') AS executionMode,CASE WHEN json_extract(snapshot,'$.profile.models.main.executionMode')='batch' THEN json_extract(snapshot,'$.profile.models.main.connection.protocol') END AS executionProtocol,(COALESCE(json_array_length(snapshot,'$.profile.packageAttachments'),0)>0 OR instr(snapshot,'"nativeRisuPreset"')>0) AS hasPackages,
+    json_extract(snapshot,'$.settingsRevision') AS settingsRevision,${authoredOpeningSql('snapshot')} AS opening,CASE WHEN ${authoredOpeningSql('snapshot')} THEN NULL ELSE COALESCE(json_extract(snapshot,'$.displayModelTitle'),json_extract(snapshot,'$.profile.models.main.title')) END AS modelTitle,json_extract(snapshot,'$.profile.models.main.executionMode') AS executionMode,CASE WHEN json_extract(snapshot,'$.profile.models.main.executionMode')='batch' THEN json_extract(snapshot,'$.profile.models.main.connection.protocol') END AS executionProtocol,(COALESCE(json_array_length(snapshot,'$.profile.packageAttachments'),0)>0) AS hasAttachments,(instr(snapshot,'"nativeRisuPreset"')>0 OR instr(snapshot,'"nativeRisu"')>0 OR instr(snapshot,'"nativeWork"')>0 OR instr(snapshot,'"visualReceipt"')>0) AS snapshotHasPackages,
     CASE WHEN json_type(snapshot,'$.packageStart') IS NOT NULL THEN json_object('mode',json_extract(snapshot,'$.packageStart.mode'),'title',json_extract(snapshot,'$.packageStart.title'),'startId',json_extract(snapshot,'$.packageStart.startId'),'packageId',json_extract(snapshot,'$.packageStart.packageId'),'packageRevision',json_extract(snapshot,'$.packageStart.packageRevision')) END AS packageStart,
     CASE WHEN json_type(snapshot,'$.contextPlan')='object' THEN json_object('status',json_extract(snapshot,'$.contextPlan.status'),'inputTokenLimit',json_extract(snapshot,'$.contextPlan.budget.inputTokenLimit'),'estimatedInputTokens',json_extract(snapshot,'$.contextPlan.estimatedInputTokens'),'compactedSources',json_array_length(snapshot,'$.contextPlan.compacted'),'summaryCalls',json_extract(snapshot,'$.contextPlan.summaryCalls'),'error',json_extract(snapshot,'$.contextPlan.error')) END AS contextSummary,
     CASE WHEN source_revision IS NULL AND json_extract(snapshot,'$.narrative.isNativeWork')=1 THEN json_extract(snapshot,'$.narrative.storyUiAssetUrls') END AS streamingImageAliases,
@@ -483,6 +537,8 @@ export function readerRuns(
       streamingImageAliases,
       revealAuthorizations,
       revealCast,
+      hasAttachments,
+      snapshotHasPackages,
       ...row
     }) => {
       const { readScope: rawReadScope, ...parsedSnapshot } = JSON.parse(row.snapshot);
@@ -544,6 +600,7 @@ export function readerRuns(
       }
       return {
         ...row,
+        hasPackages: Boolean(snapshotHasPackages || (hasAttachments && chatNeedsPresentation())),
         ...(row.status === 'running' && { phase: runPhase(readStoredRunSnapshot(store, row.id)) }),
         ...(runImageAliases !== undefined ? { imageAliases: runImageAliases } : {}),
         canRejudge: !!row.canRejudge,
@@ -781,6 +838,15 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       : Infinity;
   const chainSet = new Set(chain);
   const pageIds = new Set(order);
+  const profile = store.product.profile(id, chat);
+  const nativeWorkState = resolveChatNativeWorkState(store, id, chat, profile);
+  const hasNarrativeGraphFlag =
+    Boolean(nativeWorkState.nativeWork) ||
+    Boolean(chat.botId && hasNarrativeGraph(store.db, chat.botId));
+  const chatHasPackages = chatHasPresentationCapability(store, id, chat, profile, {
+    hasNativeWork: Boolean(nativeWorkState.nativeWork),
+    hasNarrativeGraph: hasNarrativeGraphFlag,
+  });
   const runs = readerRuns(
     store,
     id,
@@ -796,7 +862,8 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
           ['queued', 'running'].includes(run.status)
       )
       .map((run) => run.id),
-    chat
+    chat,
+    { profile, chatHasPackages }
   );
   for (const run of runs) Object.assign(run, { requestOrder: requestOrder(run.id) });
   const pendingRunIds = runs
@@ -857,29 +924,44 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         event.kind.startsWith('source.')
     );
   const { activity, responseActivity } = readerActivityDual(store, id, order);
-  const profile = store.product.profile(id, chat);
-  const nativeWorkState = resolveChatNativeWorkState(store, id, chat, profile);
   const allowReaderBotAssets = botAssetsEnabled(resolveRunSettings(store.db, chat.settings));
-  const scriptBundle = nativeWorkState.nativeWork
-    ? buildReaderWorkScriptBundleSync(nativeWorkState.nativeWork.work.scripts, chat.settings)
-    : undefined;
-  const scriptCatalog =
-    nativeWorkState.nativeWork && scriptBundle?.modules.length
-      ? buildWorkScriptCatalogSnapshots(store, nativeWorkState.nativeWork, {
-          chatId: id,
-          sourceId: chat.headRevision,
-          allowBotAssets: allowReaderBotAssets,
-          audience: 'reader',
-        })
-      : undefined;
-  const workPresentation = nativeWorkState.nativeWork
-    ? toReaderWorkPresentation(
-        nativeWorkState.nativeWork.work.presentation,
-        nativeWorkState.nativeWork.work.visuals,
+  let workPresentation: ReturnType<typeof toReaderWorkPresentation> | undefined;
+  let imageAliases: Record<string, string> = {};
+  let workPresentationHash: string | undefined;
+  if (nativeWorkState.nativeWork) {
+    const workContent = nativeWorkState.nativeWork;
+    const snapEpoch = store.snapshotEpoch();
+    const graphEpoch = store.narrativeGraphEpoch();
+    const ledgerEpoch = store.narrativeLedgerEpoch();
+    const wpCacheKey =
+      !store.db.isTransaction && snapEpoch >= 0 && graphEpoch >= 0 && ledgerEpoch >= 0
+        ? `${id}\0${workContent.id}@${workContent.revision}\0${snapEpoch}\0${graphEpoch}\0${ledgerEpoch}\0${allowReaderBotAssets ? 1 : 0}\0${chat.settings.workScriptAuxEnabled ?? ''}\0${chat.headRevision ?? ''}`
+        : null;
+    const wpCache = wpCacheKey ? readerWorkPresentationCache(store) : null;
+    const wpCached = wpCache && wpCacheKey ? wpCache.get(wpCacheKey) : undefined;
+    if (wpCached && wpCache && wpCacheKey) {
+      wpCache.delete(wpCacheKey);
+      wpCache.set(wpCacheKey, wpCached);
+      workPresentation = wpCached.workPresentation;
+      imageAliases = wpCached.imageAliases;
+      workPresentationHash = wpCached.workPresentationHash;
+    } else {
+      const scriptBundle = buildReaderWorkScriptBundleSync(workContent.work.scripts, chat.settings);
+      const scriptCatalog = scriptBundle?.modules.length
+        ? buildWorkScriptCatalogSnapshots(store, workContent, {
+            chatId: id,
+            sourceId: chat.headRevision,
+            allowBotAssets: allowReaderBotAssets,
+            audience: 'reader',
+          })
+        : undefined;
+      workPresentation = toReaderWorkPresentation(
+        workContent.work.presentation,
+        workContent.work.visuals,
         {
-          fonts: nativeWorkState.nativeWork.work.fonts,
-          audio: nativeWorkState.nativeWork.work.audio,
-          views: nativeWorkState.nativeWork.work.views,
+          fonts: workContent.work.fonts,
+          audio: workContent.work.audio,
+          views: workContent.work.views,
           scripts: scriptBundle,
           ...(scriptCatalog
             ? {
@@ -887,43 +969,42 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
                 scriptEntities: scriptCatalog.entities,
               }
             : {}),
-          ...(nativeWorkState.nativeWork.work.openings.length > 0 &&
-          (nativeWorkState.nativeWork.work.views?.length ||
-            nativeWorkState.nativeWork.work.scripts?.modules.length)
+          ...(workContent.work.openings.length > 0 &&
+          (workContent.work.views?.length || workContent.work.scripts?.modules.length)
             ? {
-                openings: buildWorkOpeningSummaries(
-                  nativeWorkState.nativeWork.work,
-                  allowReaderBotAssets
-                ),
+                openings: buildWorkOpeningSummaries(workContent.work, allowReaderBotAssets),
               }
             : {}),
         }
-      )
-    : undefined;
-  // Hash the reader-visible projection together. A branch switch or inherited asset
-  // setting can change the allowed images without changing the work revision.
-  const imageAliases =
-    scriptCatalog?.imageAliases ??
-    (allowReaderBotAssets && nativeWorkState.nativeWork?.work.images.length
-      ? filterReadingImageAliases(
-          Object.fromEntries(
-            projectNativeWorkVisualCatalog(store, nativeWorkState.nativeWork, true, {
-              chatId: id,
-              throughSourceId: chat.headRevision,
-              audience: 'reader',
-            }).urlMap
-          )
-        )
-      : {});
-  const workPresentationHash = nativeWorkState.nativeWork
-    ? createHash('sha256')
+      );
+      // Hash the reader-visible projection together. A branch switch or inherited asset
+      // setting can change the allowed images without changing the work revision.
+      imageAliases =
+        scriptCatalog?.imageAliases ??
+        (allowReaderBotAssets && workContent.work.images.length
+          ? filterReadingImageAliases(
+              Object.fromEntries(
+                projectNativeWorkVisualCatalog(store, workContent, true, {
+                  chatId: id,
+                  throughSourceId: chat.headRevision,
+                  audience: 'reader',
+                }).urlMap
+              )
+            )
+          : {});
+      workPresentationHash = createHash('sha256')
         .update(JSON.stringify([workPresentation, imageAliases]))
-        .digest('hex')
-    : undefined;
+        .digest('hex');
+      if (wpCache && wpCacheKey) {
+        wpCache.set(wpCacheKey, { workPresentation, imageAliases, workPresentationHash });
+        if (wpCache.size > READER_WORK_PRESENTATION_CACHE_LIMIT) {
+          const oldest = wpCache.keys().next().value;
+          if (oldest !== undefined) wpCache.delete(oldest);
+        }
+      }
+    }
+  }
   const reusePresentation = since !== null && workPresentationHash === query.workPresentationHash;
-  const hasNarrativeGraphFlag =
-    Boolean(nativeWorkState.nativeWork) ||
-    Boolean(chat.botId && hasNarrativeGraph(store.db, chat.botId));
   return {
     chat,
     runs,
@@ -959,7 +1040,14 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       ...(!reusePresentation && nativeWorkState.nativeWork ? { imageAliases } : {}),
       navigation: navigationUnchanged ? [] : buildNavigation(),
       navigationUnchanged,
-      presentationRevisions: readerPresentationRevisions(store, id, order, profile, chat.settings),
+      presentationRevisions: readerPresentationRevisions(
+        store,
+        id,
+        order,
+        profile,
+        chat.settings,
+        chain
+      ),
       branchTree: computeSceneBranchTree(rows, chain),
       pendingRunIds,
       activity,

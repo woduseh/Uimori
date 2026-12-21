@@ -30,7 +30,7 @@ import { deleteExternalBlobs } from './db/blob-store.js';
 import { databaseSchemaVersion, initializeDatabaseSchema } from './db/database-schema.js';
 import { initMaintenance } from './db/maintenance.js';
 import { consumeWorkspaceBackup } from './db/workspace-backup.js';
-import { instrumentDatabase, isMeasuringSql } from './db/sql-metrics.js';
+import { instrumentDatabase } from './db/sql-metrics.js';
 import type { SynchronousResult } from './db/synchronous-transaction.js';
 import { JobStore } from './execution/job-store.js';
 import { type RunCommand, RunStore } from './execution/run-store.js';
@@ -107,6 +107,7 @@ export class Store {
   private readonly deferredBlobUnlinks = new Set<string>();
   private pendingImageCleanup = false;
   private readonly statements = new Map<string, StatementSync>();
+  private readonly basePrepare: DatabaseSync['prepare'];
   readonly path: string;
   readonly testMode: boolean;
 
@@ -126,6 +127,7 @@ export class Store {
     }
     try {
       this.db = instrumentDatabase(new DatabaseSync(this.path));
+      this.basePrepare = this.db.prepare;
     } catch (error) {
       this.ownership.close();
       throw error;
@@ -189,9 +191,61 @@ export class Store {
         );
       }
     }
+    this.db.exec('CREATE TEMP TABLE IF NOT EXISTS _narrative_graph_epoch(v INTEGER NOT NULL);');
+    this.db.exec(
+      'INSERT INTO temp._narrative_graph_epoch(v) SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM temp._narrative_graph_epoch);'
+    );
+    const graphTables = [
+      'narrative_entities',
+      'narrative_relations',
+      'narrative_voice_seeds',
+      'narrative_epistemics',
+      'narrative_epistemic_holders',
+    ];
+    for (const table of graphTables) {
+      if (!existing.has(table)) continue;
+      for (const op of ['INSERT', 'UPDATE', 'DELETE'] as const) {
+        this.db.exec(
+          `CREATE TEMP TRIGGER IF NOT EXISTS _ng_ep_${table}_${op} AFTER ${op} ON main.${table} BEGIN UPDATE temp._narrative_graph_epoch SET v = v + 1; END;`
+        );
+      }
+    }
+    this.db.exec('CREATE TEMP TABLE IF NOT EXISTS _narrative_ledger_epoch(v INTEGER NOT NULL);');
+    this.db.exec(
+      'INSERT INTO temp._narrative_ledger_epoch(v) SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM temp._narrative_ledger_epoch);'
+    );
+    for (const table of ['narrative_ledger_events', 'chat_turn_frame']) {
+      if (!existing.has(table)) continue;
+      for (const op of ['INSERT', 'UPDATE', 'DELETE'] as const) {
+        this.db.exec(
+          `CREATE TEMP TRIGGER IF NOT EXISTS _nl_ep_${table}_${op} AFTER ${op} ON main.${table} BEGIN UPDATE temp._narrative_ledger_epoch SET v = v + 1; END;`
+        );
+      }
+    }
+    this.db.exec('CREATE TEMP TABLE IF NOT EXISTS _gallery_epoch(v INTEGER NOT NULL);');
+    this.db.exec(
+      'INSERT INTO temp._gallery_epoch(v) SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM temp._gallery_epoch);'
+    );
+    for (const table of [
+      'illustration_jobs',
+      'illustration_images',
+      'scene_titles',
+      'chats',
+      'chat_organization',
+      'versions',
+    ]) {
+      if (!existing.has(table)) continue;
+      for (const op of ['INSERT', 'UPDATE', 'DELETE'] as const) {
+        this.db.exec(
+          `CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_${table}_${op} AFTER ${op} ON main.${table} BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;`
+        );
+      }
+    }
   }
   stmt(sql: string): StatementSync {
-    if (isMeasuringSql()) return this.db.prepare(sql);
+    // Only bypass the prepared-statement cache when tests swap db.prepare with a spy;
+    // normal production requests already wrap cached statements via instrumentDatabase().
+    if (this.db.prepare !== this.basePrepare) return this.db.prepare(sql);
     let cached = this.statements.get(sql);
     if (!cached) {
       cached = this.db.prepare(sql);
@@ -202,6 +256,36 @@ export class Store {
   snapshotEpoch(): number {
     try {
       const row = this.stmt('SELECT v FROM temp._snapshot_epoch LIMIT 1').get() as
+        | { v: number }
+        | undefined;
+      return row ? Number(row.v) : -1;
+    } catch {
+      return -1;
+    }
+  }
+  narrativeGraphEpoch(): number {
+    try {
+      const row = this.stmt('SELECT v FROM temp._narrative_graph_epoch LIMIT 1').get() as
+        | { v: number }
+        | undefined;
+      return row ? Number(row.v) : -1;
+    } catch {
+      return -1;
+    }
+  }
+  narrativeLedgerEpoch(): number {
+    try {
+      const row = this.stmt('SELECT v FROM temp._narrative_ledger_epoch LIMIT 1').get() as
+        | { v: number }
+        | undefined;
+      return row ? Number(row.v) : -1;
+    } catch {
+      return -1;
+    }
+  }
+  galleryEpoch(): number {
+    try {
+      const row = this.stmt('SELECT v FROM temp._gallery_epoch LIMIT 1').get() as
         | { v: number }
         | undefined;
       return row ? Number(row.v) : -1;

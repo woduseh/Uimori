@@ -38,7 +38,7 @@ export function LinkedModulesEditor({
       callEndpoint(libraryEndpoints.readLibrary, { view: 'summary' }, signal) as Promise<Library>,
   });
   const library = libraryQuery.data ?? null;
-  const loading = libraryQuery.isFetching;
+  const loading = libraryQuery.isPending || (libraryQuery.isFetching && !library);
   const listError = libraryQuery.error
     ? '자료 목록을 불러오지 못했어요. 다시 불러와 주세요.'
     : null;

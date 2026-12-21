@@ -7,7 +7,9 @@ import {
   NATIVE_WORK_FORMAT,
   type LibraryContent,
 } from '../../core/content-model.js';
+import { canonicalJson } from '../../core/creative-preset.js';
 import { pruneNativeWorkEntityId, pruneNativeWorkEpistemicId } from '../../core/native-work.js';
+import { sha256Hex } from '../../core/sha256.js';
 import {
   collectProjectionImageIds,
   NARRATIVE_MAX_ENTITIES,
@@ -403,13 +405,63 @@ function isUniqueConstraintError(error: unknown): boolean {
   );
 }
 
+type NarrativeGraphDbCache = {
+  epoch: number;
+  graphs: Map<string, NarrativeGraph>;
+  has: Map<string, boolean>;
+  digests: Map<string, string>;
+};
+
+const NARRATIVE_GRAPH_CACHE_LIMIT = 64;
+const narrativeGraphCacheByDb = new WeakMap<DatabaseSync, NarrativeGraphDbCache>();
+
+function narrativeGraphCache(db: DatabaseSync): NarrativeGraphDbCache | null {
+  if (db.isTransaction) return null;
+  let epoch = -1;
+  try {
+    const row = db.prepare('SELECT v FROM temp._narrative_graph_epoch LIMIT 1').get() as
+      | { v: number }
+      | undefined;
+    epoch = row ? Number(row.v) : -1;
+  } catch {
+    return null;
+  }
+  if (epoch < 0) return null;
+  let entry = narrativeGraphCacheByDb.get(db);
+  if (!entry || entry.epoch !== epoch) {
+    entry = { epoch, graphs: new Map(), has: new Map(), digests: new Map() };
+    narrativeGraphCacheByDb.set(db, entry);
+  }
+  return entry;
+}
+
+function lruSet<V>(map: Map<string, V>, key: string, value: V, limit: number): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > limit) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
 export function hasNarrativeGraph(db: DatabaseSync, contentId: string): boolean {
+  const cache = narrativeGraphCache(db);
+  if (cache) {
+    const cachedGraph = cache.graphs.get(contentId);
+    if (cachedGraph) {
+      return cachedGraph.entities.length > 0 || cachedGraph.epistemics.length > 0;
+    }
+    const cachedHas = cache.has.get(contentId);
+    if (cachedHas !== undefined) return cachedHas;
+  }
   const row = db
     .prepare(
       'SELECT 1 FROM narrative_entities WHERE content_id=? UNION ALL SELECT 1 FROM narrative_epistemics WHERE content_id=? LIMIT 1'
     )
     .get(contentId, contentId);
-  return Boolean(row);
+  const result = Boolean(row);
+  if (cache) lruSet(cache.has, contentId, result, NARRATIVE_GRAPH_CACHE_LIMIT * 2);
+  return result;
 }
 
 export function pruneEntityProjectionImagesInTransaction(
@@ -439,6 +491,15 @@ export function pruneEntityProjectionImagesInTransaction(
 }
 
 export function readNarrativeGraph(db: DatabaseSync, contentId: string): NarrativeGraph {
+  const cache = narrativeGraphCache(db);
+  if (cache) {
+    const hit = cache.graphs.get(contentId);
+    if (hit) {
+      cache.graphs.delete(contentId);
+      cache.graphs.set(contentId, hit);
+      return hit;
+    }
+  }
   const entities = (
     db
       .prepare('SELECT * FROM narrative_entities WHERE content_id=? ORDER BY sort_order, id')
@@ -474,7 +535,33 @@ export function readNarrativeGraph(db: DatabaseSync, contentId: string): Narrati
       .prepare('SELECT * FROM narrative_epistemics WHERE content_id=? ORDER BY id')
       .all(contentId) as Row[]
   ).map((row) => mapEpistemicRow(row, holdersByEpistemic.get(String(row.id)) ?? []));
-  return { contentId, entities, relations, voiceSeeds, epistemics };
+  const graph: NarrativeGraph = { contentId, entities, relations, voiceSeeds, epistemics };
+  if (cache) {
+    lruSet(cache.graphs, contentId, graph, NARRATIVE_GRAPH_CACHE_LIMIT);
+    lruSet(
+      cache.has,
+      contentId,
+      entities.length > 0 || epistemics.length > 0,
+      NARRATIVE_GRAPH_CACHE_LIMIT * 2
+    );
+  }
+  return graph;
+}
+
+export function readNarrativeGraphDigest(
+  db: DatabaseSync,
+  contentId: string,
+  graph?: NarrativeGraph
+): string {
+  const cache = narrativeGraphCache(db);
+  if (cache) {
+    const hit = cache.digests.get(contentId);
+    if (hit !== undefined) return hit;
+  }
+  const resolved = graph ?? readNarrativeGraph(db, contentId);
+  const digest = sha256Hex(canonicalJson(resolved));
+  if (cache) lruSet(cache.digests, contentId, digest, NARRATIVE_GRAPH_CACHE_LIMIT);
+  return digest;
 }
 
 export function exportPortableNarrativeGraph(

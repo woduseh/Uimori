@@ -105,7 +105,7 @@ export function ChatOptionSettings(props: Props) {
       ) as Promise<ChatOptionState>,
     enabled: props.active && !props.disabled,
   });
-  const loading = optionsQuery.isFetching;
+  const loading = optionsQuery.isPending || (optionsQuery.isFetching && !base);
   const readError = optionsQuery.error ? toUiMessage(optionsQuery.error) : null;
 
   const refresh = useCallback(async () => {

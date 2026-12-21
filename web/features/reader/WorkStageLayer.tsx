@@ -19,6 +19,7 @@ export const WorkStageLayer = memo(function WorkStageLayer({
   workViewCss,
   workControls,
   workState,
+  workStateReady = true,
   viewMeta,
   scriptRuntime,
   imageAliases,
@@ -34,6 +35,7 @@ export const WorkStageLayer = memo(function WorkStageLayer({
   workViewCss?: string;
   workControls?: Record<string, unknown> | null;
   workState?: Record<string, unknown>;
+  workStateReady?: boolean;
   viewMeta?: CustomViewMetaContext;
   scriptRuntime?: CustomViewScriptRuntimeEnv;
   imageAliases?: Readonly<Record<string, string | null | undefined>>;
@@ -78,6 +80,7 @@ export const WorkStageLayer = memo(function WorkStageLayer({
           workViewCss={workViewCss}
           workControls={workControls}
           workState={workState}
+          workStateReady={workStateReady}
           viewMeta={viewMeta}
           scriptRuntime={scriptRuntime}
           imageAliases={imageAliases}

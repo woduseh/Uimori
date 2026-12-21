@@ -69,7 +69,11 @@ import { selectVoicesForCast } from '../../core/voice-selection.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { resolveWorkStateAtRevision } from '../chat/scene-tree.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
-import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
+import {
+  hasNarrativeGraph,
+  readNarrativeGraph,
+  readNarrativeGraphDigest,
+} from '../library/narrative-graph-store.js';
 import { indexRisuAssetUrls, nativeRisuPackages } from '../risu/risu-native-context.js';
 import type { Store } from '../store.js';
 import { resolveOutfitMapForVisibleEntities } from './outfit-state.js';
@@ -527,24 +531,22 @@ export function resolveNarrativeContext(
     ? runValidated(() => validateTurnDirection(options.inlineDirection))
     : undefined;
 
-  const hasGraph = hasNarrativeGraph(store.db, bot.id);
-  const hasActivity = store.narrativeLedger.hasNarrativeActivity(snapshot.chatId);
   const isNative = isNativeWorkContent(bot);
 
   // Fast path: 100% zero-cost passthrough for legacy chats without narrative state.
   if (
     !isNative &&
-    !hasGraph &&
-    !hasActivity &&
     !inlineDirection &&
-    snapshot.readScope?.mode !== 'flashback'
+    snapshot.readScope?.mode !== 'flashback' &&
+    !hasNarrativeGraph(store.db, bot.id) &&
+    !store.narrativeLedger.hasNarrativeActivity(snapshot.chatId)
   ) {
     return undefined;
   }
 
   // 1. Load narrative graph & compute digest
   const graph = readNarrativeGraph(store.db, bot.id);
-  const graphDigest = sha256Hex(canonicalJson(graph));
+  const graphDigest = readNarrativeGraphDigest(store.db, bot.id, graph);
 
   // 2. Read or consume chat_turn_frame
   const frameResult = options.consumeDirection
@@ -992,46 +994,7 @@ export function resolveNarrativeContext(
             : projected;
         })()
       : visibleResources;
-  const visualEntities: NativeVisualEntityLike[] = visible.entities.map((entity) => ({
-    id: entity.id,
-    slug: entity.slug,
-    kind: entity.kind,
-    name: entity.name,
-    aliases: [...entity.aliases],
-    projection: {
-      ...(entity.projection.illustration
-        ? {
-            illustration: {
-              ...(entity.projection.illustration.referenceImageId
-                ? { referenceImageId: entity.projection.illustration.referenceImageId }
-                : {}),
-              ...(entity.projection.illustration.activeOutfitId
-                ? { activeOutfitId: entity.projection.illustration.activeOutfitId }
-                : {}),
-              ...(entity.projection.illustration.outfits?.length
-                ? {
-                    outfits: entity.projection.illustration.outfits.map((outfit) => ({
-                      id: outfit.id,
-                      name: outfit.name,
-                      promptMd: '',
-                      ...(outfit.referenceImageId
-                        ? { referenceImageId: outfit.referenceImageId }
-                        : {}),
-                    })),
-                  }
-                : {}),
-            },
-          }
-        : {}),
-      ...(entity.projection.storyUi?.assetAliases?.length
-        ? {
-            storyUi: {
-              assetAliases: entity.projection.storyUi.assetAliases.map((a) => ({ ...a })),
-            },
-          }
-        : {}),
-    },
-  }));
+  const visualEntities = buildVisualEntities(visible.entities);
 
   const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const povLabel = formatPerspectiveLabel(effectivePolicy, entitiesById);
@@ -1131,6 +1094,337 @@ export function resolveNarrativeContext(
   };
 
   return { narrative, narrativeReceipt };
+}
+
+function buildVisualEntities(
+  entities: readonly VisibleNarrativeContext['entities'][number][]
+): NativeVisualEntityLike[] {
+  return entities.map((entity) => ({
+    id: entity.id,
+    slug: entity.slug,
+    kind: entity.kind,
+    name: entity.name,
+    aliases: [...entity.aliases],
+    projection: {
+      ...(entity.projection.illustration
+        ? {
+            illustration: {
+              ...(entity.projection.illustration.referenceImageId
+                ? { referenceImageId: entity.projection.illustration.referenceImageId }
+                : {}),
+              ...(entity.projection.illustration.activeOutfitId
+                ? { activeOutfitId: entity.projection.illustration.activeOutfitId }
+                : {}),
+              ...(entity.projection.illustration.outfits?.length
+                ? {
+                    outfits: entity.projection.illustration.outfits.map((outfit) => ({
+                      id: outfit.id,
+                      name: outfit.name,
+                      promptMd: '',
+                      ...(outfit.referenceImageId
+                        ? { referenceImageId: outfit.referenceImageId }
+                        : {}),
+                    })),
+                  }
+                : {}),
+            },
+          }
+        : {}),
+      ...(entity.projection.storyUi?.assetAliases?.length
+        ? {
+            storyUi: {
+              assetAliases: entity.projection.storyUi.assetAliases.map((a) => ({ ...a })),
+            },
+          }
+        : {}),
+    },
+  }));
+}
+
+/**
+ * Lightweight reader-only narrative projection for `/presentation` rendering.
+ * Runs the exact same visibility gate (`audience: 'reader'`, zero 1-shot secrets,
+ * flashback/sceneOverride fidelity) while skipping writer-only work (tiktoken canon
+ * entity index, voice selection, turn-frame markdown, visible resources) and avoiding
+ * full-prose history + cast/visual selection when `visualReceipt` is already settled.
+ */
+export function resolveReaderPresentationNarrative(
+  store: Store,
+  snapshot: RunSnapshot,
+  chatArg?: ReturnType<Store['chat']>
+): FrozenNarrativeInput | undefined {
+  const chat = chatArg ?? store.chat(snapshot.chatId);
+  const bot =
+    snapshot.profile?.nativeWork && snapshot.profile.nativeWork.id === chat.botId
+      ? snapshot.profile.nativeWork
+      : store.product.stored('content', chat.botId);
+
+  const isNative = isNativeWorkContent(bot);
+
+  if (
+    !isNative &&
+    snapshot.readScope?.mode !== 'flashback' &&
+    !hasNarrativeGraph(store.db, bot.id) &&
+    !store.narrativeLedger.hasNarrativeActivity(snapshot.chatId)
+  ) {
+    return undefined;
+  }
+
+  const graph = readNarrativeGraph(store.db, bot.id);
+  const graphDigest = readNarrativeGraphDigest(store.db, bot.id, graph);
+  const peeked = store.narrativeLedger.peekTurnFrame(snapshot.chatId, snapshot.parentRevision);
+  const mergedDirection = peeked.activeDirection ?? undefined;
+
+  const allowBotAssets = botAssetsEnabled(snapshot.settings);
+  const needsVisualSelection = isNative && allowBotAssets && !snapshot.visualReceipt;
+
+  const rawReadScope = snapshot.readScope;
+  const isFlashback = rawReadScope?.mode === 'flashback';
+  const resolvedFlashback = isFlashback
+    ? resolveFlashbackReadScope(store, snapshot.chatId, rawReadScope, {
+        capturedSources: snapshot.capturedSources,
+      })
+    : undefined;
+  const readScope = resolvedFlashback ? resolvedFlashback.readScope : rawReadScope;
+  const readThroughRevision = resolvedFlashback
+    ? resolvedFlashback.readThroughRevision
+    : snapshot.parentRevision;
+
+  let effectiveHistory: RunSnapshot['history'];
+  let ancestry: { revision: string; contentHash: string }[];
+  if (resolvedFlashback) {
+    effectiveHistory = resolvedFlashback.history;
+    ancestry = effectiveHistory.map((entry) => ({
+      revision: entry.revision,
+      contentHash: entry.contentHash ?? sha256Hex(entry.text),
+    }));
+  } else if (snapshot.history.length > 0 || !readThroughRevision) {
+    effectiveHistory = snapshot.history;
+    ancestry = effectiveHistory.map((entry) => ({
+      revision: entry.revision,
+      contentHash: entry.contentHash ?? sha256Hex(entry.text),
+    }));
+  } else if (needsVisualSelection) {
+    effectiveHistory = store.history(readThroughRevision);
+    ancestry = effectiveHistory.map((entry) => ({
+      revision: entry.revision,
+      contentHash: entry.contentHash ?? sha256Hex(entry.text),
+    }));
+  } else {
+    const meta = store.historyMeta(readThroughRevision);
+    ancestry = meta.map((entry) => ({
+      revision: entry.revision,
+      contentHash: entry.contentHash,
+    }));
+    effectiveHistory = meta.map((entry) => ({
+      revision: entry.revision,
+      text: '',
+      contentHash: entry.contentHash,
+    }));
+  }
+
+  const snapshotForResolution =
+    effectiveHistory === snapshot.history ? snapshot : { ...snapshot, history: effectiveHistory };
+
+  const events = store.narrativeLedger.listAncestryEvents(
+    snapshot.chatId,
+    readThroughRevision,
+    ancestry.map((entry) => entry.revision)
+  );
+  const defaultLocationId = isNative ? bot.work.defaultLocationId : undefined;
+  const replayed = replayNarrativeLedger(
+    {
+      epistemics: graph.epistemics,
+      ...(defaultLocationId !== undefined ? { defaultLocationId } : {}),
+    },
+    ancestry,
+    events
+  );
+
+  const {
+    staging: openingStaging,
+    visualPresetId: openingVisualPresetId,
+    latestIsAuthoredOpening,
+  } = resolveOpeningStaging(store, bot, snapshotForResolution);
+  const { effectivePolicy, narration, hasAuthoritativePerspective } =
+    resolveEffectivePolicyAndPerspective({
+      bot,
+      snapshot: snapshotForResolution,
+      graph,
+      defaults: peeked.defaults,
+      mergedDirection,
+      openingStaging,
+    });
+
+  const activeTimeAnchor = isFlashback
+    ? (mergedDirection?.timeAnchor ??
+      (readThroughRevision && ancestry.length > 0
+        ? {
+            sourceId: readThroughRevision,
+            sourceHash: ancestry.at(-1)!.contentHash,
+          }
+        : undefined))
+    : undefined;
+
+  const scope: VisibilityScope = {
+    ...(effectivePolicy.perspective.focalEntityId
+      ? { focalEntityId: effectivePolicy.perspective.focalEntityId }
+      : {}),
+    audience: 'reader',
+    narration,
+    epistemicMode: effectivePolicy.context.epistemicMode,
+    authorizedSecretIds: [],
+    branchHead: readThroughRevision,
+    ...(activeTimeAnchor ? { timeAnchor: activeTimeAnchor } : {}),
+  };
+  const visible = evaluateNarrativeVisibility(
+    graph,
+    replayed,
+    scope,
+    effectiveHistory,
+    peeked.defaults.sceneOverrides,
+    defaultLocationId
+  );
+
+  const existingRisuUrls = allowBotAssets
+    ? indexRisuAssetUrls(nativeRisuPackages(snapshotForResolution))
+    : new Map<string, string | null>();
+  const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(graph.entities);
+  const projectableImages = isNative
+    ? contentImages(bot)
+    : (() => {
+        const aliasedIds = new Set(
+          visible.entities.flatMap(
+            (entity) => entity.projection.storyUi?.assetAliases?.map((a) => a.imageId) ?? []
+          )
+        );
+        return contentImages(bot).filter((img) => aliasedIds.has(img.id));
+      })();
+  const projectedAssets = projectVisibleStoryUiAssets(
+    visible,
+    bot.id,
+    projectableImages,
+    existingRisuUrls,
+    allowBotAssets,
+    {
+      visuals: isNative ? bot.work.visuals : undefined,
+      portraitImageId: isNative ? bot.work.portraitImageId : undefined,
+      archivedEntityIds,
+      archivedOnlyImageIds,
+      audience: 'reader',
+      includeDefaultAliases: isNative,
+    }
+  );
+  const storyUiAssetUrls: Record<string, string | null> = Object.fromEntries(
+    projectedAssets.urlMap.entries()
+  );
+  const allowedVisualImageIds = projectedAssets.catalog.items.map((item) => item.imageId);
+
+  let cast: CastSelection[] = [];
+  let candidates: CastSelection[] = [];
+  let activeLocationId: string | undefined;
+  let selectedVisualScene: ReturnType<typeof selectVisualScene> | undefined;
+
+  if (needsVisualSelection) {
+    const castResult = selectActiveCast(visible, {
+      direction: mergedDirection,
+      openingStaging,
+      request: snapshot.request,
+      history: effectiveHistory,
+      latestIsAuthoredOpening,
+      work: bot.work,
+      autoInfer: effectivePolicy.context.preloadActiveCast,
+    });
+    cast = castResult.cast;
+    candidates = castResult.candidates;
+    activeLocationId = castResult.activeLocationId;
+
+    const recentVisibleHistoryTexts = visible.history
+      .filter(
+        (entry): entry is Extract<ProjectedScene, { kind: 'verbatim' }> => entry.kind === 'verbatim'
+      )
+      .slice(-3)
+      .map((entry) => entry.text);
+    const branchWorkState = resolveWorkStateAtRevision(
+      store,
+      snapshot.chatId,
+      readThroughRevision
+    ).values;
+    const { stateOutfitByEntity } = resolveOutfitMapForVisibleEntities(
+      branchWorkState.outfits,
+      visible.entities
+    );
+    const previousVisualReceipt = readLatestVisibleVisualReceipt(
+      store,
+      visible.history,
+      projectedAssets.catalog
+    );
+    const openingLocationChanged = Boolean(
+      openingStaging?.locationId &&
+        castResult.activeLocationId &&
+        castResult.activeLocationId !== openingStaging.locationId
+    );
+    const applyOpeningPresetId =
+      openingVisualPresetId &&
+      (effectiveHistory.length === 0 ||
+        (effectiveHistory.length === 1 &&
+          latestIsAuthoredOpening &&
+          mergedDirection?.locationId === undefined &&
+          !openingLocationChanged))
+        ? openingVisualPresetId
+        : null;
+
+    selectedVisualScene = selectVisualScene({
+      catalog: projectedAssets.catalog,
+      visuals: bot.work.visuals,
+      entities: visible.entities,
+      cast: castResult.cast,
+      candidates: castResult.candidates,
+      activeLocationId: castResult.activeLocationId,
+      openingPresetId: applyOpeningPresetId,
+      openingStaging,
+      previousScene: previousVisualReceipt,
+      ...(Object.keys(stateOutfitByEntity).length > 0 ? { stateOutfitByEntity } : {}),
+      recentHistoryTexts: recentVisibleHistoryTexts,
+      direction: mergedDirection,
+      defaultLocationId: bot.work.defaultLocationId,
+    });
+  }
+
+  return {
+    workId: bot.id,
+    workRevision: bot.revision,
+    isNativeWork: isNative,
+    graphDigest,
+    ledgerDigest: replayed.digest,
+    visibilityKey: visible.visibilityKey,
+    policyKey: visible.policyKey,
+    effectivePolicy,
+    cast,
+    candidates,
+    ...(activeLocationId ? { activeLocationId } : {}),
+    canonEntityIndexMd: '',
+    turnFrameMd: '',
+    loadedResourceIds: [],
+    visibleResources: [],
+    visibleHistory: visible.history,
+    storyUiAssetUrls,
+    allowedVisualImageIds,
+    allowedVisualImageUrls: projectedAssets.allowedImageUrls,
+    visualEntities: buildVisualEntities(visible.entities),
+    ...(selectedVisualScene ? { visualScene: toFrozenVisualScene(selectedVisualScene) } : {}),
+    inlineBotAssets: projectedAssets.inlineAssets,
+    povLabel: '',
+    activeCastSummary: [],
+    factCount: visible.facts.length,
+    openThreadCount: visible.openThreads.length,
+    hasStrictEpistemics: graph.epistemics.some(
+      (epistemic) => !epistemic.defaultRevealed && epistemic.disclosurePolicy === 'strict'
+    ),
+    hasAuthoritativePerspective,
+    ...(readScope ? { readScope } : {}),
+    ...(activeTimeAnchor ? { timeAnchor: activeTimeAnchor } : {}),
+  };
 }
 
 /**

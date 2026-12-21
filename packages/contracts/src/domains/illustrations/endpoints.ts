@@ -30,6 +30,7 @@ export const illustrationEndpoints = {
     operation: 'illustrations.listGallery',
     method: 'GET',
     path: '/illustrations/gallery',
+    cache: 'revalidate',
   }),
   readSourceUsage: defineEndpoint<typeof operations.readSourceUsage>()({
     operation: 'illustrations.readSourceUsage',

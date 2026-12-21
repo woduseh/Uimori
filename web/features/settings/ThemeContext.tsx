@@ -5,6 +5,7 @@ import {
   useContext,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -61,8 +62,33 @@ export function useThemes(): ThemeState {
   if (!state) throw new Error('ThemeProvider is missing');
   return state;
 }
+function scopeKey(scope: ThemeScope): string {
+  return JSON.stringify([scope.chatId ?? '', scope.botId ?? '', scope.workPresentation ?? null]);
+}
+
+function themeEffectKey(theme: Theme): string {
+  return JSON.stringify([
+    theme.id,
+    theme.revision,
+    theme.appCss,
+    theme.messageCss,
+    theme.templateHtml,
+    theme.templateCss,
+    theme.colors,
+    theme.assets ?? null,
+    theme.storyUi ?? null,
+  ]);
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [scope, setScope] = useState<ThemeScope>({});
+  const [scope, setScopeState] = useState<ThemeScope>({});
+  const scopeKeyRef = useRef<string>(scopeKey({}));
+  const setScope = useCallback((next: ThemeScope) => {
+    const nextKey = scopeKey(next);
+    if (nextKey === scopeKeyRef.current) return;
+    scopeKeyRef.current = nextKey;
+    setScopeState(next);
+  }, []);
   const [preview, setPreview] = useState<ThemeDefinition | null>(null);
   const [disabled, setDisabledState] = useState(() => {
     if (new URLSearchParams(location.search).get('theme-safe') === '1') {
@@ -90,15 +116,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     writeOptionalStorage('session', storageKeys.themeDisabled, value ? '1' : '0');
   }, []);
   useShortcut('theme.safeMode', () => setDisabled(!disabled));
-  const active = useMemo(
-    () =>
-      disabled
-        ? DEFAULT_BUILTIN_THEME
-        : preview
-          ? { ...preview, id: 'preview', revision: 0 }
-          : resolveTheme(catalog, scope),
-    [disabled, preview, catalog, scope]
-  );
+  const stableActiveRef = useRef<{ key: string; theme: Theme } | null>(null);
+  const active = useMemo(() => {
+    const resolved = disabled
+      ? DEFAULT_BUILTIN_THEME
+      : preview
+        ? { ...preview, id: 'preview', revision: 0 }
+        : resolveTheme(catalog, scope);
+    const key = themeEffectKey(resolved);
+    if (stableActiveRef.current && stableActiveRef.current.key === key) {
+      return stableActiveRef.current.theme;
+    }
+    stableActiveRef.current = { key, theme: resolved };
+    return resolved;
+  }, [disabled, preview, catalog, scope]);
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.uimoriTheme = active.id;

@@ -89,12 +89,28 @@ export function activityFeed(store: Store): ActivityFeed {
   `)
     .all(baseline, baseline, baseline) as OutcomeRow[];
   const known = new Map<string, Set<string>>();
+  const distinctChatIds = [...new Set(rows.map((row) => row.chatId))];
+  if (distinctChatIds.length > 0) {
+    const ackRows = store.db
+      .prepare(
+        `SELECT chat_id AS chatId, activity_key AS activityKey
+         FROM activity_acknowledgements
+         WHERE chat_id IN (SELECT value FROM json_each(?))`
+      )
+      .all(JSON.stringify(distinctChatIds)) as { chatId: string; activityKey: string }[];
+    for (const ack of ackRows) {
+      let set = known.get(ack.chatId);
+      if (!set) {
+        set = new Set();
+        known.set(ack.chatId, set);
+      }
+      set.add(ack.activityKey);
+    }
+  }
   const items: ActivityFeedItem[] = [];
   for (const row of rows) {
-    if (!known.has(row.chatId))
-      known.set(row.chatId, new Set(acknowledgedActivities(store, row.chatId)));
     const acknowledgementKey = JSON.stringify([row.kind, row.id, row.generation, row.startedAt]);
-    if (known.get(row.chatId)!.has(acknowledgementKey)) continue;
+    if (known.get(row.chatId)?.has(acknowledgementKey)) continue;
     items.push({
       chatId: row.chatId,
       acknowledgementKey,
