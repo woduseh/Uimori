@@ -520,10 +520,25 @@ export function captureSceneCheckpointInTransaction(
   if (needsInheritedControls || needsInheritedState) {
     const parentKey = options.inheritWorkControlsFrom ?? ROOT_SCENE_CHECKPOINT_ID;
     const directParent = readSceneCheckpoint(store, chatId, parentKey);
+    const hasAncestorsAboveParent = parentKey !== ROOT_SCENE_CHECKPOINT_ID;
+    const needsControlsFallback =
+      needsInheritedControls && directParent?.workControls === undefined;
+    const needsStateFallback =
+      needsInheritedState &&
+      directParent?.workState === undefined &&
+      hasAncestorsAboveParent &&
+      Boolean(
+        store
+          .stmt(
+            `SELECT 1 FROM scene_checkpoints WHERE chat_id=? AND instr(body, '"workState":') > 0 LIMIT 1`
+          )
+          .get(chatId)
+      );
     inheritedCheckpoint =
-      directParent ??
-      resolveEffectiveSceneCheckpoint(store, chatId, options.inheritWorkControlsFrom ?? null)
-        .checkpoint;
+      directParent && (!hasAncestorsAboveParent || (!needsControlsFallback && !needsStateFallback))
+        ? directParent
+        : resolveEffectiveSceneCheckpoint(store, chatId, options.inheritWorkControlsFrom ?? null)
+            .checkpoint;
   }
 
   let workControls: WorkValues | undefined;

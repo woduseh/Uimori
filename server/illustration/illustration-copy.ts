@@ -71,9 +71,9 @@ export function captureIllustrations(
           .stmt(
             `SELECT j.source_revision,j.id,j.source_hash,json_extract(j.input,'$.target') AS target,json_extract(j.input,'$.unplacedMoment') AS unplaced,i.position,i.mime,i.body,i.hash${binary ? '' : ',b.bytes'} FROM illustration_jobs j
       JOIN illustration_images i ON i.job_id=j.id JOIN image_blobs b ON b.hash=i.hash
-      WHERE j.chat_id=? AND j.status='completed' ORDER BY j.created_at,j.id,i.position`
+      WHERE j.chat_id=? AND j.source_revision IN (SELECT value FROM json_each(?)) AND j.status='completed' ORDER BY j.created_at,j.id,i.position`
           )
-          .all(chatId)
+          .all(chatId, JSON.stringify(sourceIds))
       : store
           .stmt(
             `SELECT j.source_revision,j.id,j.source_hash,json_extract(j.input,'$.target') AS target,json_extract(j.input,'$.unplacedMoment') AS unplaced,i.position,i.mime,i.body,i.hash${binary ? '' : ',b.bytes'} FROM illustration_jobs j
