@@ -7,7 +7,10 @@ import {
   type NativeCustomViewDefinition,
   type ParsedCustomViewOccurrence,
 } from '../../../core/custom-views.js';
-import { canContinueTranslation } from '../../../core/translation-recovery.js';
+import {
+  canContinueTranslation,
+  canRejudgeTranslation,
+} from '../../../core/translation-recovery.js';
 import {
   compileReadingMarkdown,
   isSafeReadingImageUrl,
@@ -32,6 +35,7 @@ import { StreamingResponse } from './StreamingResponse.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import type { SelectionRevisionTarget } from './useSelectionRevision.js';
 import { useIllustrationLayout } from '../illustration/IllustrationStrip.js';
+import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
 import { AuxiliaryError, JobActions, activeJob, jobTitle, retryable } from './SceneJobWidgets.js';
 import type { ReaderMode } from './scene-text-draft.js';
 import { useSourceReaderEnv, useSourceReaderVolatile } from './SourceReaderEnvContext.js';
@@ -615,7 +619,22 @@ export const SceneProseBody = memo(function SceneProseBody({
     [illustrationLayout.inline]
   );
 
-  const attentionJobs = displayJobs.filter((job) => activeJob(job) || retryable(job.status));
+  const showingTranslationPlaceholder =
+    !translationStreaming &&
+    !(hasPackages && !presentation) &&
+    !nativeDisplay &&
+    effectiveMode !== 'original' &&
+    !validTranslation;
+  const hiddenTranslationId = showingTranslationPlaceholder ? translation?.id : undefined;
+  const derivedSummaryJobs = hiddenTranslationId
+    ? displayJobs.filter((job) => job.id !== hiddenTranslationId)
+    : displayJobs;
+  const attentionJobs = derivedSummaryJobs.filter((job) => activeJob(job) || retryable(job.status));
+  const showTranslationPlaceholderActions =
+    !!translation &&
+    (canContinueTranslation(translation) ||
+      canRejudgeTranslation(translation) ||
+      retryable(translation.status));
 
   return (
     <>
@@ -743,8 +762,12 @@ export const SceneProseBody = memo(function SceneProseBody({
                   '한국어 번역이 아직 준비되지 않았어요.')
                 : '이 장면에는 아직 한국어 번역이 없어요.'}
             </p>
+            {translation?.error && <AuxiliaryError error={translation.error} />}
+            {translation?.rejection && (
+              <ProviderRejectionNotice rejection={translation.rejection} />
+            )}
             <div className="form-actions">
-              {translation && canContinueTranslation(translation) && (
+              {showTranslationPlaceholderActions && (
                 <JobActions
                   job={translation}
                   refresh={onRefresh}
@@ -795,9 +818,10 @@ export const SceneProseBody = memo(function SceneProseBody({
                   <JobActions job={job} refresh={onRefresh} onError={onReportActionError} compact />
                 </div>
               ))
-            : jobs.length > 0 && (
+            : jobs.length > 0 &&
+              derivedSummaryJobs.length > 0 && (
                 <p className="muted ui-meta-row">
-                  {displayJobs.map((job) => (
+                  {derivedSummaryJobs.map((job) => (
                     <span key={job.id}>
                       {jobTitle(job)} {labels[job.status]}
                     </span>
