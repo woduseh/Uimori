@@ -362,4 +362,90 @@ describe('self-host network policy', () => {
       (await app.inject({ url: '/api/chats', headers: { host: 'external.test' } })).statusCode
     ).toBe(403);
   });
+  it('blocks cross-site browser API requests in local mode while allowing non-API document navigations and no-header local calls', async () => {
+    const localPolicy = networkPolicy({});
+    const localHost = '127.0.0.1:4310';
+    const crossSiteNav = {
+      host: localHost,
+      'sec-fetch-site': 'cross-site',
+      'sec-fetch-mode': 'navigate',
+      'sec-fetch-dest': 'document',
+    };
+    const crossSiteImage = {
+      host: localHost,
+      'sec-fetch-site': 'cross-site',
+      'sec-fetch-mode': 'no-cors',
+      'sec-fetch-dest': 'image',
+    };
+
+    for (const method of ['GET', 'HEAD']) {
+      for (const url of ['/', '/?chat=abc', '/chat/123']) {
+        expect(
+          deniedBrowserRequest(localPolicy, { method, url, headers: crossSiteNav }),
+          `${method} ${url}`
+        ).toBeUndefined();
+      }
+    }
+
+    for (const url of [
+      '/api/health',
+      '/api/backup',
+      '/api/events',
+      '/%61pi/backup',
+      '/x/../api/backup',
+      '/API/health',
+    ]) {
+      expect(
+        deniedBrowserRequest(localPolicy, { method: 'GET', url, headers: crossSiteNav }),
+        `nav ${url}`
+      ).toBe('Cross-site access denied');
+      expect(
+        deniedBrowserRequest(localPolicy, { method: 'GET', url, headers: crossSiteImage }),
+        `image ${url}`
+      ).toBe('Cross-site access denied');
+    }
+
+    expect(
+      deniedBrowserRequest(localPolicy, {
+        method: 'GET',
+        url: '/',
+        headers: crossSiteImage,
+      })
+    ).toBe('Cross-site access denied');
+
+    const webRoot = await mkdtemp(join(tmpdir(), 'uimori-network-local-web-'));
+    owned.push({ directory: webRoot });
+    await writeFile(join(webRoot, 'index.html'), '<!doctype html><title>Uimori</title>', 'utf8');
+    const app = await fixture(false, webRoot);
+
+    const rootNav = await app.inject({ url: '/', headers: crossSiteNav });
+    expect(rootNav.statusCode).toBe(200);
+    expect(rootNav.body).toContain('<title>Uimori</title>');
+
+    for (const [path, headers] of [
+      ['/api/health', crossSiteImage],
+      ['/api/health', crossSiteNav],
+      ['/api/backup', crossSiteNav],
+      ['/api/backup', crossSiteImage],
+      ['/api/events', crossSiteNav],
+      [
+        '/api/events',
+        {
+          host: localHost,
+          'sec-fetch-site': 'cross-site',
+          'sec-fetch-mode': 'cors',
+          'sec-fetch-dest': 'empty',
+        },
+      ],
+    ] as const) {
+      const blocked = await app.inject({ url: path, headers });
+      expect(blocked.statusCode, `${path} (${headers['sec-fetch-mode']})`).toBe(403);
+      expect(blocked.json()).toEqual({ error: 'Cross-site access denied' });
+    }
+
+    const localHealth = await app.inject({ url: '/api/health', headers: { host: localHost } });
+    expect(localHealth.statusCode).toBe(200);
+    const localBackup = await app.inject({ url: '/api/backup', headers: { host: localHost } });
+    expect(localBackup.statusCode).toBe(200);
+  });
 });

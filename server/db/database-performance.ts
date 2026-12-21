@@ -24,6 +24,10 @@ export function initDatabaseReadIndexes(db: DatabaseSync): void {
     ['attempts_run', 'attempts(run_id)'],
     ['attempts_job', 'attempts(job_id) WHERE job_id IS NOT NULL'],
     ['attempts_chat_run', 'attempts(chat_id,run_id)'],
+    [
+      'attempts_chat_writing_status',
+      "attempts(chat_id,status) WHERE job_id IS NULL AND usage_kind='writing'",
+    ],
     ['runs_retry', "runs(chat_id,json_extract(command,'$.retryOf'),created_at DESC,id DESC)"],
     ['events_kind', 'events(chat_id,kind,seq)'],
     [
@@ -39,6 +43,18 @@ export function initDatabaseReadIndexes(db: DatabaseSync): void {
     ['illustration_images_job', 'illustration_images(job_id,position)'],
     ['runs_updated_status', 'runs(status,updated_at DESC)'],
     ['illustration_jobs_updated_status', 'illustration_jobs(status,updated_at DESC)'],
+    [
+      'runs_activity_feed_updated',
+      "runs(updated_at DESC,id DESC) WHERE status IN ('completed','failed','partial','refused','interrupted')",
+    ],
+    [
+      'jobs_translation_activity_feed_updated',
+      "jobs(updated_at DESC,id DESC) WHERE kind='translation' AND status IN ('completed','failed','partial','refused','interrupted')",
+    ],
+    [
+      'illustration_jobs_activity_feed_updated',
+      "illustration_jobs(updated_at DESC,id DESC) WHERE status IN ('completed','failed','partial','refused','interrupted')",
+    ],
     [
       'illustration_jobs_non_completed',
       "illustration_jobs(status,updated_at) WHERE status!='completed'",

@@ -20,14 +20,17 @@ export function conversationSummary(snapshot: RunSnapshot) {
   });
 }
 
+export function activeContextRevisions(snapshot: RunSnapshot): Set<string> | undefined {
+  return snapshot.contextPlan ? new Set(snapshot.contextPlan.recentSourceRevisions) : undefined;
+}
+
 export function projectedLogicalHistory(
   snapshot: RunSnapshot,
   history: readonly PromptHistoryMessage[],
   includeSummary = true
 ): PromptHistoryMessage[] {
-  const plan = snapshot.contextPlan;
-  if (!plan || plan.status === 'pending') return [...history];
-  const retained = new Set(plan.recentSourceRevisions);
+  const retained = activeContextRevisions(snapshot);
+  if (!retained || snapshot.contextPlan?.status === 'pending') return [...history];
   const messages = history.filter(
     (message) => !message.sourceRevision || retained.has(message.sourceRevision)
   );
@@ -51,6 +54,10 @@ export function selectLogicalHistory(
   storyUi: 'text' | 'expression' = 'text'
 ): PromptHistoryMessage[] {
   const inputHistoryIds = new Set(sourceHistory.map((entry) => entry.revision));
+  const retained =
+    snapshot.contextPlan && snapshot.contextPlan.status !== 'pending'
+      ? activeContextRevisions(snapshot)
+      : undefined;
   const controls = new Map(
     snapshot.history.filter((entry) => entry.sceneContext).map((entry) => [entry.revision, entry])
   );
@@ -74,7 +81,10 @@ export function selectLogicalHistory(
           (message.role === 'user' && source.sceneContext?.requestEnabled === false))
       )
         return false;
-      return snapshot.contextPlan || inputHistoryIds.has(message.sourceRevision);
+      if (snapshot.contextPlan) {
+        return !retained || retained.has(message.sourceRevision);
+      }
+      return inputHistoryIds.has(message.sourceRevision);
     })
     .map((message) => {
       const projected = projectStoryUiText(message.text, storyUi);
