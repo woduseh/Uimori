@@ -475,7 +475,13 @@ describe('PBT: safe-regex crash-freedom & runtime ReDoS oracle', () => {
       '(a|a?)+',
       '([a-z]|a)+',
       '(a{0,1}a)+',
-      '(?:(?:a|b)|a)+'
+      '(?:(?:a|b)|a)+',
+      `${'a?'.repeat(28)}${'a'.repeat(28)}`,
+      `${'a{0,1}'.repeat(20)}${'a'.repeat(20)}`,
+      `${'a??'.repeat(20)}${'a'.repeat(20)}`,
+      `^${'(a|a)'.repeat(24)}$`,
+      `^${'(?:a|a)'.repeat(20)}$`,
+      `^${'(a?)(a|a)'.repeat(10)}${'a'.repeat(10)}$`
     );
 
     fc.assert(

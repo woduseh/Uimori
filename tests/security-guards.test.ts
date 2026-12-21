@@ -37,6 +37,19 @@ describe('Regex ReDoS defense across Story UI, Risu triggers, and lore activatio
       '(?<g>a)\\k<g>',
       '(?=a)+',
       'a'.repeat(257),
+      `${'a?'.repeat(20)}${'a'.repeat(20)}`,
+      `${'a?'.repeat(28)}${'a'.repeat(28)}`,
+      `${'a??'.repeat(20)}${'a'.repeat(20)}`,
+      `${'a{0,1}'.repeat(20)}${'a'.repeat(20)}`,
+      `${'a{0,1}?'.repeat(20)}${'a'.repeat(20)}`,
+      `^${'(a|a)'.repeat(20)}$`,
+      `^${'(a|a)'.repeat(24)}$`,
+      `^${'(?:a|a)'.repeat(20)}$`,
+      `^${'(a|aa)'.repeat(20)}$`,
+      `^${'(a|a|a|a)'.repeat(10)}$`,
+      `^${'(a|)'.repeat(20)}${'a'.repeat(20)}$`,
+      `^${'(a?)(a|a)'.repeat(10)}${'a'.repeat(10)}$`,
+      `^${'(a|a)?'.repeat(10)}$`,
     ];
     for (const pattern of dangerous) {
       expect(
@@ -55,6 +68,13 @@ describe('Regex ReDoS defense across Story UI, Risu triggers, and lore activatio
       '(foo|bar|qux)+',
       'status:\\s*(open|closed)',
       'HP:\\s*\\d+/\\d+',
+      '^https?://(?:www\\.)?example\\.com$',
+      '^[+-]?\\d+(?:\\.\\d+)?$',
+      '^\\+?1?[-.\\s]?\\(?\\d{3}\\)?[-.\\s]?\\d{3}[-.\\s]?\\d{4}$',
+      '^\\d{4}-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})?)?$',
+      `^${'(cat|dog)'.repeat(12)}$`,
+      '(?:Mr\\.?|Mrs\\.?)\\s+[A-Z][a-z]+',
+      '(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\s+\\d{1,2}',
     ];
     for (const pattern of safe) {
       expect(

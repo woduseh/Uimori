@@ -210,6 +210,7 @@ type GroupFrame = {
   hasWildcard: boolean;
   isLookaround: boolean;
   atBranchStart: boolean;
+  branchCount: number;
   hasEmptyBranch: boolean;
   branchNullable: boolean;
   anyBranchNullable: boolean;
@@ -232,6 +233,7 @@ function makeGroupFrame(isLookaround: boolean): GroupFrame {
     hasWildcard: false,
     isLookaround,
     atBranchStart: true,
+    branchCount: 1,
     hasEmptyBranch: false,
     branchNullable: true,
     anyBranchNullable: false,
@@ -281,9 +283,18 @@ function finalizeBranch(frame: GroupFrame) {
 }
 
 /**
+ * Maximum cumulative backtracking choice budget (log2 of worst-case multiplicative states)
+ * across optional quantifiers (`?`, `??`, `{0,1}`, `{0,1}?`) and unquantified ambiguous
+ * alternations (e.g. `(a|a)`). Caps worst-case blowup to 2^10 = 1024 states while allowing
+ * ordinary patterns with several optional delimiters or date/phone groups.
+ */
+const MAX_BACKTRACK_BUDGET = 10;
+
+/**
  * Checks whether a regular expression pattern is safe from catastrophic or polynomial
  * backtracking (ReDoS). Rejects syntax errors, excessive length, backreferences,
  * nested quantifiers, quantified lookarounds, quantified ambiguous alternations,
+ * excessive sequential optional quantifiers or unquantified ambiguous alternations,
  * and adjacent/overlapping variable quantifiers (e.g. `a*a*`, `.*.*`, `\w+b?\w+`).
  */
 export function isSafeRegex(pattern: string, options?: { maxLength?: number }): boolean {
@@ -299,6 +310,12 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
 
   const stack: GroupFrame[] = [makeGroupFrame(false)];
   let lastAtom: AtomInfo | null = null;
+  let backtrackBudget = 0;
+
+  const consumeBacktrackBudget = (cost: number): boolean => {
+    backtrackBudget += cost;
+    return backtrackBudget <= MAX_BACKTRACK_BUDGET;
+  };
 
   const commitAtom = (
     frame: GroupFrame,
@@ -314,6 +331,7 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
     const max = quant ? quant.max : 1;
     const isVariableRepeat = quant !== null && max > 1 && max > min;
     const isVariableAny = quant !== null && max > min;
+    const isOptional = quant !== null && min === 0 && max === 1;
     const isRepeating = quant !== null && max > 1;
     const atomNullable = min === 0;
 
@@ -327,6 +345,7 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
     }
 
     if (isVariableAny) frame.hasVariableQuantifier = true;
+    if (isOptional && !consumeBacktrackBudget(1)) return false;
 
     if (isRepeating) {
       frame.hasQuantifier = true;
@@ -511,13 +530,17 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
       finalizeBranch(current);
       const closed = stack.pop()!;
       const parent = stack[stack.length - 1]!;
-      const closedAmbiguous =
-        closed.hasAmbiguousAlternation ||
-        (closed.hasAlternation &&
-          (closed.hasEmptyBranch ||
-            closed.anyBranchNullable ||
-            closed.hasWildcard ||
-            hasOverlappingSummaries(closed.startSummaries)));
+      const directAmbiguousAlternation =
+        closed.hasAlternation &&
+        (closed.hasEmptyBranch ||
+          closed.anyBranchNullable ||
+          closed.hasWildcard ||
+          hasOverlappingSummaries(closed.startSummaries));
+      if (directAmbiguousAlternation) {
+        const cost = Math.max(1, Math.ceil(Math.log2(closed.branchCount)));
+        if (!consumeBacktrackBudget(cost)) return false;
+      }
+      const closedAmbiguous = closed.hasAmbiguousAlternation || directAmbiguousAlternation;
       if (closed.hasQuantifier) parent.hasQuantifier = true;
       if (closed.hasVariableQuantifier) parent.hasVariableQuantifier = true;
       if (closed.hasWildcard) parent.hasWildcard = true;
@@ -549,6 +572,7 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
     if (ch === '|') {
       finalizeBranch(current);
       current.hasAlternation = true;
+      current.branchCount += 1;
       current.atBranchStart = true;
       current.branchNullable = true;
       current.branchFirstSummary = null;
