@@ -86,16 +86,6 @@
   color: var(--text);
 }
 
-.agent-meta-version {
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: var(--font-small);
-  color: var(--muted);
-}
-
-.agent-meta-version code,
 .acp-settings-command code {
   font-family: var(--font-mono);
   font-size: var(--font-small);
@@ -173,11 +163,6 @@
   color: var(--muted);
 }
 
-.acp-cli-inline-action {
-  font-size: var(--font-small);
-  padding: 0;
-}
-
 .acp-quota-block {
   display: flex;
   flex-direction: column;
@@ -204,11 +189,11 @@
   color: var(--muted);
 }
 
-.acp-quota-group .codex-limit-list {
+.acp-quota-group .quota-meter-list {
   border-top: none;
 }
 
-.acp-quota-group .codex-limit-row {
+.acp-quota-group .quota-meter-row {
   padding-block: 8px;
 }
 

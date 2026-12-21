@@ -129,7 +129,6 @@ export const mcpStatus = z.strictObject({
   endpoint: z.string(),
   recentCalls: z.array(mcpAuditEntry),
 });
-export type McpStatus = z.infer<typeof mcpStatus>;
 
 export const promptOperations = {
   listTemplates: defineOperation(

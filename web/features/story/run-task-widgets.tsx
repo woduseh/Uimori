@@ -4,10 +4,8 @@ import type { ReaderRun, Run } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ContextSummaryStatus } from './ContextSummaryStatus.js';
-import { ContextFailure } from './context-error.js';
 import { formatNumber } from '../../lib/format.js';
-import { mainJudgmentError } from './main-judgment-error.js';
-import { auxiliaryErrorDiagnostic } from './auxiliary-error.js';
+import { resolveMainRunDiagnostic } from './main-run-diagnostics.js';
 import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
 
 export function LoreSelectionStatus({ snapshot }: { snapshot: Run['snapshot'] }) {
@@ -35,29 +33,28 @@ export function LoreSelectionStatus({ snapshot }: { snapshot: Run['snapshot'] })
   );
 }
 
-function RunError({ error }: { error: string }) {
-  const judgment = mainJudgmentError(error);
-  if (judgment) return <p className="error">{judgment}</p>;
-  if (error.includes('BATCH_')) {
-    const batch = auxiliaryErrorDiagnostic(error);
-    if (batch.code) {
-      return (
-        <div className="error" role="alert">
-          <p>{batch.summary}</p>
-          <p>{batch.action}</p>
-          <small>{`오류 코드: ${batch.code}`}</small>
-        </div>
-      );
-    }
+export function RunError({
+  error,
+  status = 'failed',
+  rejection,
+}: {
+  error: string;
+  status?: string;
+  rejection?: ReaderRun['rejection'];
+}) {
+  const diagnostic = resolveMainRunDiagnostic({ status, error, rejection });
+  const summary = diagnostic?.summary ?? '본문 생성 중 오류가 발생했어요.';
+  const action = diagnostic?.action ?? null;
+  const code = diagnostic?.code ?? null;
+  if (!action && !code) {
+    return <p className="error">{summary}</p>;
   }
-  return error.startsWith('CONTEXT_') ||
-    error.startsWith('MODEL_REQUIRED:') ||
-    error === 'CONNECTION_NOT_AUTHORIZED' ? (
-    <div className="error">
-      <ContextFailure error={error} />
+  return (
+    <div className="error" role="alert">
+      <p>{summary}</p>
+      {action && <p>{action}</p>}
+      {code && <small>{`오류 코드: ${code}`}</small>}
     </div>
-  ) : (
-    <p className="error">{error}</p>
   );
 }
 
@@ -80,7 +77,7 @@ export function RunNotices({
       {(readyContext || run.contextSummary?.status !== 'ready') && (
         <ContextSummaryStatus summary={run.contextSummary} />
       )}
-      {shownError && <RunError error={shownError} />}
+      {shownError && <RunError error={shownError} status={run.status} rejection={run.rejection} />}
       {run.rejection && <ProviderRejectionNotice rejection={run.rejection} />}
       {run.status === 'refused' && <p className="error">{'모델이 생성을 거절했어요.'}</p>}
     </>
