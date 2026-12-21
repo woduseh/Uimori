@@ -67,7 +67,8 @@ import {
 import { OnboardingWelcome } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
-import { useStoryContext, useStoryScroll } from './StoryContext.js';
+import { useStoryBoardContext } from './StoryBoardContext.js';
+import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions } from './WorkspaceNavContext.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
@@ -267,7 +268,7 @@ function VisualStageDockHost() {
 
 function PinnedBoardDockHost() {
   const { s, sourceEditing } = useStoryContext();
-  const { storyBoard, dockedPinSlot, setDockedPinSlot } = useStoryScroll();
+  const { storyBoard, dockedPinSlot, setDockedPinSlot } = useStoryBoardContext();
   const { readingLanguage } = usePresentation();
   const { focus } = useFocusReading();
   const actions = useWorkspaceActions();
