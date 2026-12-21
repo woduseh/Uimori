@@ -5,10 +5,6 @@ export type SqlUsage = { statements: number; elapsedMs: number };
 
 const activeUsage = new AsyncLocalStorage<SqlUsage>();
 
-export function isMeasuringSql(): boolean {
-  return activeUsage.getStore() !== undefined;
-}
-
 export function measureSql<T>(usage: SqlUsage, run: () => T): T {
   return activeUsage.run(usage, run);
 }

@@ -179,7 +179,6 @@ export const presentationVisualSceneSchema = z.strictObject({
   workVisualDefaults: workVisualDefaultsSchema.optional(),
   resolvedReaderPresentation: nativeReaderPresentationSchema.optional(),
 });
-export type PresentationVisualSceneContract = z.infer<typeof presentationVisualSceneSchema>;
 
 export const viewportDependencySchema = z.enum(['none', 'mobile', 'exact']);
 export type ViewportDependency = z.infer<typeof viewportDependencySchema>;
