@@ -16,8 +16,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: quality-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: quality-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   quality:
@@ -32,9 +32,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npm run quality
-      - run: npm run build
-      - run: npm test
+      - run: npm run quality:full -- --no-cache
 
   changes:
     if: github.event_name == 'pull_request'
@@ -55,9 +53,9 @@ jobs:
             echo "frontend=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed="$(git diff --name-only HEAD^1 HEAD -- web packages/story-ui)"
+          changed="$(git diff --name-only HEAD^1 HEAD -- web packages/story-ui .github/workflows/quality.yml)"
           if [ -n "$changed" ]; then
-            echo "Frontend changes detected:"
+            echo "Frontend or workflow changes detected:"
             printf '%s\n' "$changed"
             echo "frontend=true" >> "$GITHUB_OUTPUT"
           else
@@ -80,11 +78,16 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - name: Install managed Chromium
+      - name: Resolve or install Chromium
         run: |
-          npx playwright install --with-deps --no-shell chromium
-          node --input-type=module -e "import { appendFileSync } from 'node:fs'; import { chromium } from '@playwright/test'; appendFileSync(process.env.GITHUB_ENV, 'UIMORI_BROWSER_PATH=' + chromium.executablePath() + '\n');"
-      - run: npm run verify -- browser-smoke
+          if [ -x /usr/bin/google-chrome ]; then
+            echo "Using preinstalled /usr/bin/google-chrome ($(/usr/bin/google-chrome --version))"
+            echo "UIMORI_BROWSER_PATH=/usr/bin/google-chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps --no-shell chromium
+            node --input-type=module -e "import { appendFileSync } from 'node:fs'; import { chromium } from '@playwright/test'; appendFileSync(process.env.GITHUB_ENV, 'UIMORI_BROWSER_PATH=' + chromium.executablePath() + '\n');"
+          fi
+      - run: npm run verify -- browser-smoke --workers 4
       - uses: actions/upload-artifact@v7
         if: failure() || cancelled()
         with:
@@ -107,11 +110,16 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - name: Install managed Chromium
+      - name: Resolve or install Chromium
         run: |
-          npx playwright install --with-deps --no-shell chromium
-          node --input-type=module -e "import { appendFileSync } from 'node:fs'; import { chromium } from '@playwright/test'; appendFileSync(process.env.GITHUB_ENV, 'UIMORI_BROWSER_PATH=' + chromium.executablePath() + '\n');"
-      - run: npm run verify -- browser-smoke self-host
+          if [ -x /usr/bin/google-chrome ]; then
+            echo "Using preinstalled /usr/bin/google-chrome ($(/usr/bin/google-chrome --version))"
+            echo "UIMORI_BROWSER_PATH=/usr/bin/google-chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps --no-shell chromium
+            node --input-type=module -e "import { appendFileSync } from 'node:fs'; import { chromium } from '@playwright/test'; appendFileSync(process.env.GITHUB_ENV, 'UIMORI_BROWSER_PATH=' + chromium.executablePath() + '\n');"
+          fi
+      - run: npm run verify -- browser-smoke self-host --workers 4
       - uses: actions/upload-artifact@v7
         if: failure() || cancelled()
         with:
