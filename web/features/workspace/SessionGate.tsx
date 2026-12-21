@@ -19,6 +19,43 @@ type Session = { required: boolean; authenticated: boolean; maintenance?: Mainte
 
 export const SessionRequiredContext = createContext(false);
 
+type AccessTokenFormProps = {
+  token: string;
+  busy: boolean;
+  submitLabel: string;
+  onTokenChange: (value: string) => void;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+};
+
+export function AccessTokenForm({
+  token,
+  busy,
+  submitLabel,
+  onTokenChange,
+  onSubmit,
+}: AccessTokenFormProps) {
+  return (
+    <form className="editor-grid" onSubmit={onSubmit}>
+      <label className="full">
+        {'접속 토큰'}
+        <input
+          aria-label={'접속 토큰'}
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          autoFocus
+          required
+          value={token}
+          onChange={(event) => onTokenChange(event.target.value)}
+        />
+      </label>
+      <button type="submit" className="primary" disabled={busy}>
+        {busy ? '처리 중…' : submitLabel}
+      </button>
+    </form>
+  );
+}
+
 export function SessionGate({ children }: { children: ReactNode }) {
   const [token, setToken] = useState('');
   const [expiredNotice, setExpiredNotice] = useState(false);
@@ -125,23 +162,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
                 {'접속이 만료됐어요. 작성 중인 초안과 열린 화면은 그대로 보관되어 있어요.'}
               </p>
               {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
-              <form className="editor-grid" onSubmit={(event) => void submitLogin(event)}>
-                <label className="full">
-                  {'접속 토큰'}
-                  <input
-                    aria-label={'접속 토큰'}
-                    type="password"
-                    autoComplete="off"
-                    autoFocus
-                    required
-                    value={token}
-                    onChange={(event) => setToken(event.target.value)}
-                  />
-                </label>
-                <button type="submit" className="primary" disabled={busy}>
-                  {busy ? '처리 중…' : '작업실 다시 연결'}
-                </button>
-              </form>
+              <AccessTokenForm
+                token={token}
+                busy={busy}
+                submitLabel={'작업실 다시 연결'}
+                onTokenChange={setToken}
+                onSubmit={(event) => void submitLogin(event)}
+              />
             </div>
           </div>
         )}
@@ -160,23 +187,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
       )}
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
       {session?.required && (
-        <form className="editor-grid" onSubmit={(event) => void submitLogin(event)}>
-          <label className="full">
-            {'접속 토큰'}
-            <input
-              aria-label={'접속 토큰'}
-              type="password"
-              autoComplete="off"
-              autoFocus
-              required
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-            />
-          </label>
-          <button type="submit" className="primary" disabled={busy}>
-            {busy ? '처리 중…' : '작업실 연결'}
-          </button>
-        </form>
+        <AccessTokenForm
+          token={token}
+          busy={busy}
+          submitLabel={'작업실 연결'}
+          onTokenChange={setToken}
+          onSubmit={(event) => void submitLogin(event)}
+        />
       )}
       {!session && !!error && (
         <button type="button" className="secondary" onClick={() => location.reload()}>
