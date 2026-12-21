@@ -44,6 +44,18 @@ export function initDatabaseReadIndexes(db: DatabaseSync): void {
     ['runs_updated_status', 'runs(status,updated_at DESC)'],
     ['illustration_jobs_updated_status', 'illustration_jobs(status,updated_at DESC)'],
     [
+      'runs_activity_feed_updated',
+      "runs(updated_at DESC,id DESC) WHERE status IN ('completed','failed','partial','refused','interrupted')",
+    ],
+    [
+      'jobs_translation_activity_feed_updated',
+      "jobs(updated_at DESC,id DESC) WHERE kind='translation' AND status IN ('completed','failed','partial','refused','interrupted')",
+    ],
+    [
+      'illustration_jobs_activity_feed_updated',
+      "illustration_jobs(updated_at DESC,id DESC) WHERE status IN ('completed','failed','partial','refused','interrupted')",
+    ],
+    [
       'illustration_jobs_non_completed',
       "illustration_jobs(status,updated_at) WHERE status!='completed'",
     ],
