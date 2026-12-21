@@ -178,12 +178,83 @@ export function diffEpistemicPatch(
   return { patch, baseFields, dirtyKeys };
 }
 
+export function makeUniqueSlug(base: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(base)) return base;
+  for (let i = 2; i < 1000; i++) {
+    const candidate = `${base.slice(0, 94)}-${i}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return `${base.slice(0, 88)}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+export type GraphPatchDiff<
+  TCandidate,
+  TField extends string = Extract<keyof TCandidate, string>,
+> = {
+  patch: Partial<TCandidate>;
+  baseFields: Partial<TCandidate>;
+  dirtyKeys: TField[];
+};
+
 export type GraphConflictPayload<T> = {
   conflictingFields: string[];
   latest: T;
   contentRevision: number;
   mergedFields?: Record<string, unknown>;
 };
+
+export type GraphConflictState<
+  TItem,
+  TCandidate,
+  TField extends string = Extract<keyof TCandidate, string>,
+> = {
+  conflictingFields: TField[];
+  latest: TItem;
+  localCandidate: TCandidate;
+  choices: Record<string, 'local' | 'server'>;
+};
+
+/**
+ * Adopts server `latest` values onto `currentDraft` for fields not in `dirtyFields`.
+ * An optional `mergeSpecialField` callback can override handling for composite fields
+ * (such as `voiceProfile` 3-way sub-field merges) by returning the next draft, or
+ * `undefined` to fall back to the default non-dirty adoption behavior.
+ */
+export function adoptNonDirtyServerFields<TDraft extends object, TItem, TField extends string>({
+  currentDraft,
+  fields,
+  dirtyFields,
+  latest,
+  applyField,
+  mergeSpecialField,
+}: {
+  currentDraft: TDraft;
+  fields: readonly TField[];
+  dirtyFields: ReadonlySet<string>;
+  latest: TItem;
+  applyField: (draft: TDraft, field: TField, source: TItem) => TDraft;
+  mergeSpecialField?: (
+    draft: TDraft,
+    field: TField,
+    dirtyFields: ReadonlySet<string>,
+    latest: TItem
+  ) => TDraft | undefined;
+}): TDraft {
+  let merged = { ...currentDraft };
+  for (const key of fields) {
+    if (mergeSpecialField) {
+      const custom = mergeSpecialField(merged, key, dirtyFields, latest);
+      if (custom !== undefined) {
+        merged = custom;
+        continue;
+      }
+    }
+    if (!dirtyFields.has(key)) {
+      merged = applyField(merged, key, latest);
+    }
+  }
+  return merged;
+}
 
 const VOICE_PROFILE_SUBFIELDS = [
   'baselineMd',

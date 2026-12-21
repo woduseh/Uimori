@@ -27,11 +27,11 @@ import { GraphConflictBanner } from './GraphConflictBanner.js';
 import {
   diffRelationPatch,
   formatRelationFieldValue,
-  parseGraphConflictError,
   RELATION_FIELD_LABELS,
   type RelationPatchCandidate,
   type RelationPatchFieldKey,
 } from './graph-edit-diff.js';
+import { useGraphConflictFlow } from './graph-editor-hooks.js';
 
 type RelationDraft = {
   id: string | null;
@@ -45,12 +45,19 @@ type RelationDraft = {
   epistemicId: string;
 };
 
-type RelationConflictState = {
-  conflictingFields: RelationPatchFieldKey[];
-  latest: NarrativeRelation;
-  localCandidate: RelationPatchCandidate;
-  choices: Record<string, 'local' | 'server'>;
-};
+function draftFromRelation(rel: NarrativeRelation): RelationDraft {
+  return {
+    id: rel.id,
+    fromEntityId: rel.fromEntityId,
+    toEntityId: rel.toEntityId,
+    relationKind: rel.relationKind,
+    direction: rel.direction,
+    summaryMd: rel.summaryMd,
+    voiceHintMd: rel.voiceHintMd,
+    visibility: rel.visibility,
+    epistemicId: rel.epistemicId ?? '',
+  };
+}
 
 function applyRelationFieldToDraft(
   draft: RelationDraft,
@@ -97,10 +104,48 @@ export function EntityRelationsPanel({
   const [filterEntityId, setFilterEntityId] = useState('all');
   const [draft, setDraft] = useState<RelationDraft | null>(null);
   const [baseRelation, setBaseRelation] = useState<NarrativeRelation | null>(null);
-  const [conflict, setConflict] = useState<RelationConflictState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const { conflict, setConflict, submitSave, handleChooseConflictField, handleAdoptServerAll } =
+    useGraphConflictFlow<
+      NarrativeRelation,
+      RelationDraft,
+      RelationPatchCandidate,
+      RelationPatchFieldKey
+    >({
+      kind: 'relation',
+      diffPatch: diffRelationPatch,
+      applyFieldToDraft: applyRelationFieldToDraft,
+      draftFromItem: draftFromRelation,
+      setDraft,
+      setBaseItem: setBaseRelation,
+      setSaving: setBusy,
+      setError,
+      setNotice,
+      closeDraftOnSave: true,
+      onMutated,
+      createItem: async (candidate) => {
+        const res = await callEndpoint(narrativeEndpoints.createRelation, {
+          id: contentId,
+          ...candidate,
+        });
+        return { item: res.relation, contentRevision: res.contentRevision };
+      },
+      updateItem: async (targetId, diff, base) => {
+        const res = await callEndpoint(narrativeEndpoints.updateRelation, {
+          id: contentId,
+          relationId: targetId,
+          ...diff.patch,
+          ...(base ? { expectedUpdatedAt: base.updatedAt, baseFields: diff.baseFields } : {}),
+        });
+        return { item: res.relation, contentRevision: res.contentRevision };
+      },
+      formatCreateNotice: () => '관계를 추가했어요.',
+      formatUpdateNotice: () => '관계를 저장했어요.',
+      saveErrorFallback: '관계를 저장하지 못했어요.',
+    });
 
   useEffect(() => {
     onDirtyChange?.(draft !== null);
@@ -150,17 +195,7 @@ export function EntityRelationsPanel({
     setNotice(null);
     setBaseRelation(rel);
     setConflict(null);
-    setDraft({
-      id: rel.id,
-      fromEntityId: rel.fromEntityId,
-      toEntityId: rel.toEntityId,
-      relationKind: rel.relationKind,
-      direction: rel.direction,
-      summaryMd: rel.summaryMd,
-      voiceHintMd: rel.voiceHintMd,
-      visibility: rel.visibility,
-      epistemicId: rel.epistemicId ?? '',
-    });
+    setDraft(draftFromRelation(rel));
   }
 
   async function saveRelation() {
@@ -173,8 +208,6 @@ export function EntityRelationsPanel({
       setError('관계 이름을 입력해 주세요.');
       return;
     }
-    setBusy(true);
-    setError(null);
     const epistemicId =
       draft.visibility !== 'public' && draft.epistemicId ? draft.epistemicId : null;
     const candidate: RelationPatchCandidate = {
@@ -187,114 +220,13 @@ export function EntityRelationsPanel({
       visibility: draft.visibility,
       epistemicId,
     };
-    try {
-      if (draft.id === null) {
-        const res = await callEndpoint(narrativeEndpoints.createRelation, {
-          id: contentId,
-          ...candidate,
-        });
-        setDraft(null);
-        setBaseRelation(null);
-        setConflict(null);
-        await onMutated(res.contentRevision);
-        setNotice('관계를 추가했어요.');
-      } else {
-        const base =
-          baseRelation && baseRelation.id === draft.id
-            ? baseRelation
-            : (relations.find((r) => r.id === draft.id) ?? null);
-        const diff = base
-          ? diffRelationPatch(base, candidate)
-          : {
-              patch: candidate,
-              baseFields: {} as Partial<RelationPatchCandidate>,
-              dirtyKeys: Object.keys(candidate) as RelationPatchFieldKey[],
-            };
-        if (diff.dirtyKeys.length === 0) {
-          setDraft(null);
-          setBaseRelation(null);
-          setConflict(null);
-          setNotice('변경된 내용이 없어요.');
-          return;
-        }
-        const res = await callEndpoint(narrativeEndpoints.updateRelation, {
-          id: contentId,
-          relationId: draft.id,
-          ...diff.patch,
-          ...(base ? { expectedUpdatedAt: base.updatedAt, baseFields: diff.baseFields } : {}),
-        });
-        setDraft(null);
-        setBaseRelation(null);
-        setConflict(null);
-        await onMutated(res.contentRevision);
-        setNotice('관계를 저장했어요.');
-      }
-    } catch (caught) {
-      const conflictInfo = parseGraphConflictError<NarrativeRelation>(caught, 'relation');
-      if (conflictInfo && draft.id !== null) {
-        const latest = conflictInfo.latest;
-        const base =
-          baseRelation && baseRelation.id === draft.id
-            ? baseRelation
-            : (relations.find((r) => r.id === draft.id) ?? null);
-        const dirtySet = new Set(
-          base ? diffRelationPatch(base, candidate).dirtyKeys : Object.keys(candidate)
-        );
-        setDraft((cur) => {
-          if (!cur || cur.id !== draft.id) return cur;
-          let merged: RelationDraft = { ...cur };
-          for (const key of Object.keys(candidate) as RelationPatchFieldKey[]) {
-            if (!dirtySet.has(key)) {
-              merged = applyRelationFieldToDraft(merged, key, latest);
-            }
-          }
-          return merged;
-        });
-        setBaseRelation(latest);
-        const fields = conflictInfo.conflictingFields as RelationPatchFieldKey[];
-        setConflict({
-          conflictingFields: fields,
-          latest,
-          localCandidate: candidate,
-          choices: Object.fromEntries(fields.map((field) => [field, 'local' as const])),
-        });
-        if (conflictInfo.contentRevision > 0) {
-          void onMutated(conflictInfo.contentRevision);
-        }
-      } else {
-        setError(toUiMessage(caught, '관계를 저장하지 못했어요.'));
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function handleChooseConflictField(field: string, choice: 'local' | 'server') {
-    if (!conflict) return;
-    const key = field as RelationPatchFieldKey;
-    const source = choice === 'local' ? conflict.localCandidate : conflict.latest;
-    setDraft((cur) => (cur ? applyRelationFieldToDraft(cur, key, source) : cur));
-    setConflict((cur) => (cur ? { ...cur, choices: { ...cur.choices, [field]: choice } } : cur));
-  }
-
-  function handleAdoptServerAll() {
-    if (!conflict) return;
-    const latest = conflict.latest;
-    setBaseRelation(latest);
-    setConflict(null);
-    setDraft({
-      id: latest.id,
-      fromEntityId: latest.fromEntityId,
-      toEntityId: latest.toEntityId,
-      relationKind: latest.relationKind,
-      direction: latest.direction,
-      summaryMd: latest.summaryMd,
-      voiceHintMd: latest.voiceHintMd,
-      visibility: latest.visibility,
-      epistemicId: latest.epistemicId ?? '',
-    });
-    setError(null);
-    setNotice('서버 최신본으로 불러왔어요.');
+    const base =
+      draft.id !== null
+        ? baseRelation && baseRelation.id === draft.id
+          ? baseRelation
+          : (relations.find((r) => r.id === draft.id) ?? null)
+        : null;
+    await submitSave({ targetId: draft.id, candidate, base });
   }
 
   async function deleteRelationItem(relationId: string) {
