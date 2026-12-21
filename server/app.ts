@@ -27,6 +27,7 @@ import { chatVariableRoutes } from './chat/chat-variable-routes.js';
 import type { CodexRuntimeOptions, CodexRuntimeService } from './providers/codex-runtime.js';
 import { type Barrier, Controls, FAILURE_POINTS, type FailurePoint } from './controls.js';
 import { checkEndpointOutputs, registerEndpoint, registerRawRoute } from './endpoint.js';
+import { cancelRun } from './execution/cancel-run.js';
 import { executionRoutes } from './execution/execution-routes.js';
 import { pruneExpiredExecutionInputs } from './execution/execution-retention.js';
 import { failureLabel } from '../core/failure-label.js';
@@ -510,8 +511,7 @@ export async function createApp(options: AppOptions): Promise<App> {
         const result = store.transaction(() =>
           cancelHelperTask(store, args, {
             cancelRun: (id) => {
-              runtime.abortRun(id, 'Run cancelled');
-              const run = store.finishRun(id, 'cancelled', 'Run cancelled');
+              const run = cancelRun(store, id, (runId, reason) => runtime.abortRun(runId, reason));
               afterCommit.push(() => {
                 publish(run.chatId);
               });

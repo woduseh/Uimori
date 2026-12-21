@@ -1,5 +1,6 @@
 import { illustrationEndpoints } from '#contracts';
 import type { NovelAIAccount } from '../../../core/novelai-settings.js';
+import { quotaFillTone } from '../../lib/agent-quota-format.js';
 import { callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
 
@@ -33,8 +34,7 @@ export function describeNovelAiAccount(account: NovelAIAccount) {
         ? usage.percent
         : Number(usage.percent.toFixed(1));
   const usageFill = usage === null ? 0 : Math.max(0, Math.min(100, usage.percent));
-  const usageTone: 'is-empty' | 'is-low' | 'is-normal' =
-    usageFill <= 0 ? 'is-empty' : usageFill <= 20 ? 'is-low' : 'is-normal';
+  const usageTone = quotaFillTone(usageFill);
   const recoveryLabel =
     usage === null
       ? null

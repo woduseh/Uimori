@@ -1044,6 +1044,19 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                             key={run.id}
                             run={run}
                             disabled={s.reuseBlocked || optionsBusy}
+                            onAcceptPartial={
+                              run.canAcceptPartial &&
+                              s.canReuseRun(run.id) &&
+                              canAcceptPartialRunAtHead(run, {
+                                headRevision: s.detail!.chat.headRevision,
+                                headSourceHash: s.detail!.reader.headSourceHash,
+                                hasActiveRun: Boolean(s.active),
+                              })
+                                ? () => {
+                                    void s.acceptPartialRun(run.id);
+                                  }
+                                : undefined
+                            }
                             onRetry={
                               s.canReuseRun(run.id) ? () => void generate(run.id) : undefined
                             }
@@ -1139,6 +1152,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                                 }
                                 status={run.status}
                                 error={run.error}
+                                rejection={run.rejection}
                                 disabled={s.reuseBlocked || optionsBusy}
                                 onRetry={
                                   s.canReuseRun(run.id)
@@ -1147,10 +1161,9 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                                       }
                                     : undefined
                                 }
-                                onSettings={() => {
-                                  if (run.error?.includes('PROMPT_'))
-                                    actions.showLibrary('prompts');
-                                  else actions.openModelSettings();
+                                onSettings={(target) => {
+                                  if (target.scope === 'app') actions.openSettingsTab(target.tab);
+                                  else actions.openChatSettings(target.section);
                                 }}
                                 onDetails={() => actions.inspectRun(run.id)}
                                 onHistory={() => actions.inspectRun('')}

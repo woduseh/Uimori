@@ -74,7 +74,7 @@ export function retainReaderNavigation(
           )
         : position.element;
       const target = anchored ?? (position.fallbackToSource ? position.element : undefined);
-      if (!target) return;
+      if (!target) return stop();
       const ratio =
         position.share !== undefined && (anchored?.dataset.blockAnchor?.split(' ').length ?? 0) > 1
           ? position.share
@@ -94,7 +94,7 @@ export function retainReaderNavigation(
         node.scrollTop +=
           target.getBoundingClientRect().top -
           node.getBoundingClientRect().top -
-          (position.offset ?? 0) +
+          (anchored ? (position.offset ?? 0) : 0) +
           (anchored ? ratio : 0) * target.getBoundingClientRect().height;
         if (target.matches('[data-source-id][data-representation]')) {
           body = themeBodyScroll(target);

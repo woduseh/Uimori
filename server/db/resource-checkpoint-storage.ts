@@ -37,25 +37,6 @@ export function resourceCheckpointKey(
   return `${resourceCheckpointKeyPrefix(kind, resourceId)}${checkpointId}`;
 }
 
-export function parseResourceCheckpointKey(
-  key: string
-): { kind: ResourceKind; resourceId: string; checkpointId: string } | null {
-  if (!key.startsWith(RESOURCE_CHECKPOINT_KEY_PREFIX)) return null;
-  const rest = key.slice(RESOURCE_CHECKPOINT_KEY_PREFIX.length);
-  const first = rest.indexOf(':');
-  const last = rest.lastIndexOf(':');
-  if (first <= 0 || last <= first + 1 || last >= rest.length - 1) return null;
-  const kind = rest.slice(0, first) as ResourceKind;
-  if (!VALID_KINDS.has(kind)) return null;
-  const rawResourceId = rest.slice(first + 1, last);
-  const checkpointId = rest.slice(last + 1);
-  try {
-    return { kind, resourceId: decodeURIComponent(rawResourceId), checkpointId };
-  } catch {
-    return null;
-  }
-}
-
 export function parseStoredResourceCheckpoint(raw: unknown): StoredResourceCheckpoint | null {
   if (typeof raw !== 'string' || !raw) return null;
   try {
