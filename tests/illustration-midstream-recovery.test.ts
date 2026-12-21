@@ -1,11 +1,15 @@
+import { DEFAULT_ILLUSTRATION_MAX_PER_SOURCE, ILLUSTRATION_MAX_PER_SOURCE } from '#contracts';
+import { createSourceIllustrationsInput } from '#contracts/operations';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   defaultIllustrationSettings,
   illustrationPromptContinuationRequest,
   parseContinuedIllustrationPlan,
   parsePartialIllustrationPrompt,
+  type Illustration,
   type IllustrationSettings,
 } from '../core/illustration.js';
+import { countUsedIllustrationSlots } from '../core/illustration-cuts.js';
 import {
   decodePartialJsonString,
   scanPartialJsonArray,
@@ -33,6 +37,7 @@ import {
   NOVELAI_CREDENTIAL_ID,
   updateIllustrationSettings,
 } from '../server/illustration/illustration-settings.js';
+import { HELPER_ILLUSTRATION_MOMENTS_MAX } from '../server/helper/helper-illustration-generation.js';
 import { modelInUse } from '../server/helper/helper-model-usage.js';
 import { NOVELAI_ORIGIN } from '../server/illustration/novelai-client.js';
 import { CredentialStore } from '../server/providers/credentials.js';
@@ -1113,5 +1118,137 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
     );
     const planJob = reserveIllustrationPlan(store, source, 'manual', { maxTargets: 2 });
     expect(illustrationJob(store, planJob.id).input.storyboardFallbackModel).toBeUndefined();
+  });
+
+  test('unifies illustration cut limits across contracts, helper generation, storyboard countGuidance, and slot counting', () => {
+    expect(ILLUSTRATION_MAX_PER_SOURCE).toBe(30);
+    expect(DEFAULT_ILLUSTRATION_MAX_PER_SOURCE).toBe(10);
+    expect(HELPER_ILLUSTRATION_MOMENTS_MAX).toBe(ILLUSTRATION_MAX_PER_SOURCE);
+    expect(
+      createSourceIllustrationsInput.safeParse({
+        id: 'source-1',
+        maxTargets: ILLUSTRATION_MAX_PER_SOURCE,
+      }).success
+    ).toBe(true);
+    expect(
+      createSourceIllustrationsInput.safeParse({
+        id: 'source-1',
+        maxTargets: ILLUSTRATION_MAX_PER_SOURCE + 1,
+      }).success
+    ).toBe(false);
+
+    const store = createTestStore();
+    const { source } = chatWithStory(store, multiParagraphStory);
+    const model = store.product.model({
+      title: 'Test model',
+      connectionId: store.product.connection({
+        title: 'Conn',
+        protocol: 'fixture-sse-v1',
+        endpoint: 'http://127.0.0.1:1',
+        enabled: true,
+      }).id,
+      modelId: 'fixture-model',
+      maxOutputTokens: 4096,
+      temperature: null,
+    });
+    const snapshot = store.product.modelSnapshot(model.id, 'illustration');
+    const baseScene = {
+      text: source.text,
+      styleGuidance: 'painterly',
+      negativeGuidance: '',
+      bot: null,
+      persona: null,
+      allowSkip: false,
+    };
+    const manualMulti = storyboardRequest(
+      snapshot,
+      baseScene,
+      source,
+      { maxTargets: 10, existingTargets: [], generator: 'novelai', promptMode: 'novelai' },
+      undefined
+    );
+    const manualSingle = storyboardRequest(
+      snapshot,
+      baseScene,
+      source,
+      { maxTargets: 1, existingTargets: [], generator: 'novelai', promptMode: 'novelai' },
+      undefined
+    );
+    const automaticAuto = storyboardRequest(
+      snapshot,
+      { ...baseScene, allowSkip: true },
+      source,
+      {
+        maxTargets: 10,
+        minTargets: 1,
+        existingTargets: [],
+        generator: 'novelai',
+        promptMode: 'novelai',
+      },
+      undefined
+    );
+    expect((manualMulti.input.source as Record<string, unknown>).countGuidance).toContain(
+      'use the budget meaningfully'
+    );
+    expect((manualSingle.input.source as Record<string, unknown>).countGuidance).toContain(
+      'Choose 1 strong visual moment'
+    );
+    expect((automaticAuto.input.source as Record<string, unknown>).countGuidance).toContain(
+      'between minTargets and maxTargets'
+    );
+
+    const makeItem = (overrides: Partial<Illustration>): Illustration => ({
+      id: 'job-1',
+      task: 'render',
+      chatId: 'chat-1',
+      sourceRevision: source.id,
+      sourceHash: source.hash,
+      origin: 'manual',
+      generator: 'fixture',
+      status: 'completed',
+      attempt: 1,
+      maxAutoRetries: 1,
+      error: null,
+      images: [
+        {
+          id: 'img-1',
+          url: '/api/illustration-images/img-1',
+          mime: 'image/png',
+          hash: 'a'.repeat(64),
+          position: 0,
+          caption: 'cut',
+        },
+      ],
+      createdAt: '2026-12-21T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z',
+      ...overrides,
+    });
+    expect(
+      countUsedIllustrationSlots(
+        [
+          makeItem({
+            id: 'cut-1-old',
+            target: { id: 't1', order: 0, startAnchor: 's0', endAnchor: 's0', focus: 'a' },
+          }),
+          makeItem({
+            id: 'cut-1-retry',
+            status: 'running',
+            images: [],
+            target: { id: 't1', order: 0, startAnchor: 's0', endAnchor: 's0', focus: 'a' },
+          }),
+          makeItem({
+            id: 'cut-2-queued',
+            status: 'queued',
+            images: [],
+            target: { id: 't2', order: 1, startAnchor: 's1', endAnchor: 's1', focus: 'b' },
+          }),
+          makeItem({ id: 'cut-3-failed', status: 'failed', images: [] }),
+          makeItem({ id: 'cut-4-stale', sourceHash: 'b'.repeat(64) }),
+          makeItem({ id: 'cut-5-unplaced', unplacedMoment: { focus: 'x', visualBrief: 'x' } }),
+          makeItem({ id: 'plan-1', task: 'plan', status: 'running', images: [] }),
+        ],
+        source.hash
+      )
+    ).toBe(2);
   });
 });

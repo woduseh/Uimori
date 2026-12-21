@@ -913,6 +913,11 @@
   font-size: var(--font-small);
   color: var(--warning);
 }
+.illustration-cut-limit-note {
+  margin: 4px 0 0;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
 .illustration-reroll-checks {
   display: flex;
   flex-wrap: wrap;

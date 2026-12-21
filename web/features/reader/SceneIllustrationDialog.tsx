@@ -2,7 +2,15 @@ import { illustrationEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { SlidersHorizontal } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { IllustrationDirectingMode } from '../../../core/illustration.js';
+import type {
+  Illustration,
+  IllustrationDirectingMode,
+  IllustrationSettingsView,
+} from '../../../core/illustration.js';
+import {
+  countUsedIllustrationSlots,
+  DEFAULT_ILLUSTRATION_MAX_PER_SOURCE,
+} from '../../../core/illustration-cuts.js';
 import {
   type IllustrationPresetCatalog,
   resolveEffectiveIllustrationPreset,
@@ -23,6 +31,7 @@ export type SceneIllustrationDialogProps = {
   open: boolean;
   pending: string;
   source: Source;
+  illustrations?: readonly Illustration[];
   count: number;
   direction: string;
   directingMode: '' | IllustrationDirectingMode;
@@ -42,6 +51,7 @@ export function SceneIllustrationDialog({
   open,
   pending,
   source,
+  illustrations = [],
   count,
   direction,
   directingMode,
@@ -71,6 +81,32 @@ export function SceneIllustrationDialog({
       ) as unknown as Promise<IllustrationPresetCatalog>,
     enabled: open,
   });
+  const settingsQuery = useQuery<IllustrationSettingsView>({
+    queryKey: queryKeys.illustrationSettings,
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        illustrationEndpoints.readSettings,
+        undefined,
+        signal
+      ) as unknown as Promise<IllustrationSettingsView>,
+    enabled: open,
+  });
+  const usedSlots = countUsedIllustrationSlots(illustrations, source.hash);
+  const settingsReady = settingsQuery.data !== undefined;
+  const maxPerSource =
+    settingsQuery.data?.maxPerSource ??
+    Math.max(DEFAULT_ILLUSTRATION_MAX_PER_SOURCE, usedSlots + 1);
+  const remainingSlots = Math.max(0, maxPerSource - usedSlots);
+  const limitReached = settingsReady && remainingSlots === 0;
+  const selectableMax = Math.max(1, remainingSlots);
+  const effectiveCount = Math.min(Math.max(1, count), selectableMax);
+  useEffect(() => {
+    if (!open || !settingsReady) return;
+    if (count > selectableMax) {
+      onChangeCount(selectableMax);
+      requestKey.current = crypto.randomUUID();
+    }
+  }, [open, settingsReady, count, selectableMax, onChangeCount, requestKey]);
   const catalog = presetsQuery.data;
   const presetGroups = illustrationPresetSelectGroups(catalog);
   const presetScope = { chatId: source.chatId, botId };
@@ -148,19 +184,31 @@ export function SceneIllustrationDialog({
           {'최대 컷 수'}
           <select
             aria-label={'최대 컷 수'}
-            value={count}
-            disabled={pending === 'illustrate'}
+            value={effectiveCount}
+            disabled={pending === 'illustrate' || limitReached}
             onChange={(event) => {
               onChangeCount(Number(event.target.value));
               requestKey.current = crypto.randomUUID();
             }}
           >
-            {Array.from({ length: 8 }, (_, index) => (
+            {Array.from({ length: selectableMax }, (_, index) => (
               <option key={index + 1} value={index + 1}>
                 {`${index + 1}컷`}
               </option>
             ))}
           </select>
+          {limitReached ? (
+            <p className="illustration-preset-missing-note">
+              {`이 장면의 삽화 상한(${maxPerSource}컷)에 도달했어요. 설정 → 삽화에서 장면당 최대 삽화 수를 늘릴 수 있어요.`}
+            </p>
+          ) : (
+            settingsReady &&
+            usedSlots > 0 && (
+              <p className="illustration-cut-limit-note">
+                {`현재 ${usedSlots}컷이 있어 최대 ${remainingSlots}컷까지 추가할 수 있어요. (장면당 상한 ${maxPerSource}컷)`}
+              </p>
+            )
+          )}
         </label>
         <label>
           {'연출 모드'}
@@ -210,13 +258,13 @@ export function SceneIllustrationDialog({
           <button
             type="button"
             className="primary"
-            disabled={pending === 'illustrate' || missingEffective}
+            disabled={pending === 'illustrate' || missingEffective || limitReached}
             onClick={() =>
               void onAction('illustrate', async () => {
                 await callEndpoint(illustrationEndpoints.createSourceIllustrations, {
                   id: source.id,
                   expectedSourceHash: source.hash,
-                  maxTargets: count,
+                  maxTargets: effectiveCount,
                   direction: direction.trim() || undefined,
                   ...(directingMode ? { directingMode } : {}),
                   ...(effectivePresetId ? { presetId: effectivePresetId } : {}),

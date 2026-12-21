@@ -1,8 +1,27 @@
+import { DEFAULT_ILLUSTRATION_MAX_PER_SOURCE, ILLUSTRATION_MAX_PER_SOURCE } from '#contracts';
 import type { Illustration } from './illustration.js';
 
-export const ILLUSTRATION_MAX_PER_SOURCE = 30;
+export { DEFAULT_ILLUSTRATION_MAX_PER_SOURCE, ILLUSTRATION_MAX_PER_SOURCE };
 
 export type Cut = { key: string; job: Illustration; picture?: Illustration; stale: boolean };
+
+export function countUsedIllustrationSlots(
+  items: readonly Illustration[],
+  sourceHash: string
+): number {
+  const targets = new Set<string>();
+  for (const item of items) {
+    if (item.sourceHash !== sourceHash || item.task !== 'render' || item.unplacedMoment) continue;
+    if (
+      item.status === 'queued' ||
+      item.status === 'running' ||
+      (item.status === 'completed' && item.images.length > 0)
+    ) {
+      targets.add(item.target?.id ?? item.id);
+    }
+  }
+  return targets.size;
+}
 
 export function cutsFor(items: Illustration[], sourceHash: string): Cut[] {
   const groups = new Map<string, Illustration[]>();

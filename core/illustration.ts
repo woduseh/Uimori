@@ -65,6 +65,7 @@ import { modelRequestFields } from './model-request-fields.js';
 import type { ModelRef, ModelSnapshot } from './product.js';
 import type { Json, ProviderRequest } from './transport.js';
 import { IMAGE_INPUT_MAX_BYTES } from '#contracts';
+import { DEFAULT_ILLUSTRATION_MAX_PER_SOURCE } from './illustration-cuts.js';
 import { contextBudgetForModel } from './context-budget.js';
 import {
   decodePartialJsonString,
@@ -111,7 +112,10 @@ export type IllustrationReferenceRole = (typeof ILLUSTRATION_REFERENCE_ROLES)[nu
 export const ILLUSTRATION_IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 export type IllustrationImageMime = (typeof ILLUSTRATION_IMAGE_MIMES)[number];
 export const ILLUSTRATION_MAX_IMAGE_BYTES = IMAGE_INPUT_MAX_BYTES;
-export { ILLUSTRATION_MAX_PER_SOURCE } from './illustration-cuts.js';
+export {
+  DEFAULT_ILLUSTRATION_MAX_PER_SOURCE,
+  ILLUSTRATION_MAX_PER_SOURCE,
+} from './illustration-cuts.js';
 export const ILLUSTRATION_MAX_AUTO_RETRIES = 5;
 export const ILLUSTRATION_EXCERPT_TOKENS = {
   scene: 24_000,
@@ -189,10 +193,10 @@ export function defaultIllustrationSettings(): IllustrationSettings {
   return {
     revision: 1,
     automatic: false,
-    maxPerSource: 10,
+    maxPerSource: DEFAULT_ILLUSTRATION_MAX_PER_SOURCE,
     automaticCountMode: 'auto',
     automaticMinTargets: 0,
-    automaticMaxTargets: 10,
+    automaticMaxTargets: DEFAULT_ILLUSTRATION_MAX_PER_SOURCE,
     maxAutoRetries: 1,
     storyboardFallbackModel: null,
     codex: { model: null, useReferences: true, refinePrompt: false, promptModel: null },
