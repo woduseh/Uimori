@@ -277,23 +277,6 @@ button.scene-inspector-raw-toggle[aria-pressed="true"]:hover:not(:disabled) {
   gap: 8px;
   padding-top: 8px;
 }
-.scene-flashback-action {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.scene-flashback-action > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--control-h-compact);
-  font-size: var(--font-small);
-}
-.scene-flashback-action > button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent-text);
-}
 @media (max-width: 600px) {
   .scene-inspector-numbers {
     margin-inline-start: 0;

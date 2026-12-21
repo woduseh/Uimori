@@ -1,5 +1,6 @@
 import { readerEndpoints, type SceneContextChange } from '#contracts';
 import { storyUiEditableText } from '#story-ui/scan';
+import { useQueryClient } from '@tanstack/react-query';
 import { Languages } from 'lucide-react';
 import {
   type ComponentProps,
@@ -32,6 +33,11 @@ import {
 import { usePackagePresentation } from '../library/PackagePresentation.js';
 import type { PackageStartSelection } from '../library/PackageStartPicker.js';
 import { retainReaderNavigation } from './reader-navigation-scroll.js';
+import {
+  getActiveTimeAnchor,
+  updateFlashbackAnchor,
+  useTurnFrame,
+} from '../story/flashback-anchor.js';
 import { RequestMessage } from '../story/RequestMessage.js';
 import type { RisuInteractionDialog as RisuInteractionDialogPanel } from './RisuInteractionDialog.js';
 import { storageKeys } from '../../lib/storage-keys.js';
@@ -463,6 +469,11 @@ const SourceReaderContent = memo(function SourceReaderContent({
   };
 
   const requestPending = useRef(false);
+  const queryClient = useQueryClient();
+  const turnFrameQuery = useTurnFrame(source.chatId);
+  const activeTimeAnchor = getActiveTimeAnchor(turnFrameQuery.data);
+  const flashbackAnchored = activeTimeAnchor?.sourceId === source.id;
+  const flashbackDisabled = !turnFrameQuery.isSuccess || !turnFrameQuery.data;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const showNotice = useTransientNotice();
   const [copied, setCopied] = useState(false);
@@ -554,6 +565,28 @@ const SourceReaderContent = memo(function SourceReaderContent({
     restoreAnchor.current = currentAnchor(container.current);
     setMode(next);
     writeOptionalStorage('session', storageKeys.readerMode(source.id), next);
+  };
+  const toggleFlashbackAnchor = async () => {
+    const frame = turnFrameQuery.data;
+    if (!frame) return;
+    const result = await updateFlashbackAnchor({
+      chatId: source.chatId,
+      queryClient,
+      action: { kind: 'toggle', source: { id: source.id, hash: source.hash } },
+      expectedHeadRevision: frame.chatHeadRevision,
+    });
+    if (!result.ok) {
+      throw new UiError(result.message);
+    }
+    if (mounted.current) {
+      showNotice(
+        result.anchored
+          ? opening
+            ? '초기 설정 시점을 회상 기준으로 잡았어요. 입력창에서 회상 장면을 이어 써 보세요.'
+            : '이 장면 직후 시점을 회상 기준으로 잡았어요. 입력창에서 회상 장면을 이어 써 보세요.'
+          : '회상 시점 설정을 해제하고 현재 시점으로 되돌렸어요.'
+      );
+    }
   };
   const action = async (name: string, operation: () => Promise<unknown>) => {
     if (requestPending.current) return;
@@ -837,6 +870,9 @@ const SourceReaderContent = memo(function SourceReaderContent({
           }}
           onFork={onFork}
           onRewindBranch={onRewindBranch}
+          flashbackAnchored={flashbackAnchored}
+          flashbackDisabled={flashbackDisabled}
+          onToggleFlashbackAnchor={toggleFlashbackAnchor}
           onSaveSceneContext={saveSceneContext}
           onAction={action}
           onRefresh={refresh}

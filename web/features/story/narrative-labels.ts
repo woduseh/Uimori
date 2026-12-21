@@ -21,6 +21,7 @@ import type {
   PerspectiveOverride,
 } from '../../../core/narrative-ledger.js';
 import type { RequestPreviewSemantic } from '../../../core/request-preview.js';
+import { formatNumber } from '../../lib/format.js';
 
 export const ENTITY_KIND_LABELS: Record<BuiltinNarrativeEntityKind, string> = {
   character: '인물',
@@ -213,4 +214,23 @@ export function formatLedgerEventOpLabel(event: Pick<NarrativeLedgerEvent, 'kind
   if (event.op === 'retract') return '떡밥 철회';
   if (event.op === 'supersede') return '떡밥 수정';
   return '떡밥 추가';
+}
+
+export function formatFlashbackBannerLabel(
+  target: { opening?: boolean; number?: number } | null | undefined
+): string {
+  if (!target) return '회상 시점 적용 중: 선택한 과거 장면 기준';
+  if (target.opening || target.number === 0) return '회상 시점 적용 중: 초기 설정 기준';
+  if (typeof target.number === 'number' && target.number > 0) {
+    return `회상 시점 적용 중: ${formatNumber(target.number)}장 직후 기준`;
+  }
+  return '회상 시점 적용 중: 선택한 과거 장면 기준';
+}
+
+export function formatFlashbackPreviewLabel(sceneNumber: number | undefined): string | undefined {
+  if (sceneNumber === 0) return '회상: 초기 설정 기준';
+  if (typeof sceneNumber === 'number' && sceneNumber > 0) {
+    return `회상: ${formatNumber(sceneNumber)}장 직후`;
+  }
+  return undefined;
 }

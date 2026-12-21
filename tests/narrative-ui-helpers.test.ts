@@ -6,6 +6,8 @@ import {
 } from '../core/story-submission-machine.js';
 import {
   formatAdapterLabel,
+  formatFlashbackBannerLabel,
+  formatFlashbackPreviewLabel,
   formatLedgerEventOpLabel,
   formatPerspectiveSummary,
 } from '../web/features/story/narrative-labels.js';
@@ -97,5 +99,23 @@ describe('narrative UI helpers', () => {
       })
     );
     expect(parsed?.payload.expectedNarrativeFrameRevision).toBe(4);
+  });
+
+  test('formatFlashbackBannerLabel and formatFlashbackPreviewLabel unify opening and scene numbering', () => {
+    expect(formatFlashbackBannerLabel({ opening: true, number: 0 })).toBe(
+      '회상 시점 적용 중: 초기 설정 기준'
+    );
+    expect(formatFlashbackBannerLabel({ number: 0 })).toBe('회상 시점 적용 중: 초기 설정 기준');
+    expect(formatFlashbackBannerLabel({ number: 1 })).toBe('회상 시점 적용 중: 1장 직후 기준');
+    expect(formatFlashbackBannerLabel({ number: 1200 })).toBe(
+      '회상 시점 적용 중: 1,200장 직후 기준'
+    );
+    expect(formatFlashbackBannerLabel(undefined)).toBe('회상 시점 적용 중: 선택한 과거 장면 기준');
+    expect(formatFlashbackBannerLabel(null)).toBe('회상 시점 적용 중: 선택한 과거 장면 기준');
+
+    expect(formatFlashbackPreviewLabel(0)).toBe('회상: 초기 설정 기준');
+    expect(formatFlashbackPreviewLabel(1)).toBe('회상: 1장 직후');
+    expect(formatFlashbackPreviewLabel(1200)).toBe('회상: 1,200장 직후');
+    expect(formatFlashbackPreviewLabel(undefined)).toBeUndefined();
   });
 });

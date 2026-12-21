@@ -67,6 +67,7 @@ import type { RunSnapshot } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { selectVoicesForCast } from '../../core/voice-selection.js';
 import { AppError, validationAppError } from '../app-errors.js';
+import { isSourceAuthoredOpening } from '../chat/authored-opening.js';
 import { resolveWorkStateAtRevision } from '../chat/scene-tree.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import {
@@ -635,7 +636,10 @@ export function resolveNarrativeContext(
         : undefined))
     : undefined;
   const flashbackSceneNumber = activeTimeAnchor
-    ? snapshot.history.length
+    ? snapshot.history.reduce(
+        (count, entry) => (isSourceAuthoredOpening(store, entry.revision) ? count : count + 1),
+        0
+      )
     : isFlashback && readThroughRevision === null
       ? 0
       : undefined;

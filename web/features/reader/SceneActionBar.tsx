@@ -27,6 +27,7 @@ import {
   EditIcon,
   ExpandIcon,
   HelperIcon,
+  HistoryIcon,
   IllustrationIcon,
   RefreshIcon,
 } from '../../ui/ui-icons.js';
@@ -64,6 +65,9 @@ export function SceneActionBar({
   onOpenIllustrationDialog,
   onFork,
   onRewindBranch,
+  flashbackAnchored = false,
+  flashbackDisabled = false,
+  onToggleFlashbackAnchor,
   onSaveSceneContext,
   onAction,
   onRefresh,
@@ -102,6 +106,9 @@ export function SceneActionBar({
   onOpenIllustrationDialog: () => void;
   onFork: (sourceId: string) => Promise<void>;
   onRewindBranch?: (toSourceId: string) => Promise<void>;
+  flashbackAnchored?: boolean;
+  flashbackDisabled?: boolean;
+  onToggleFlashbackAnchor?: () => Promise<void>;
   onSaveSceneContext: (change: { sceneEnabled: boolean }) => Promise<SceneContext>;
   onAction: (name: string, operation: () => Promise<unknown>) => Promise<void>;
   onRefresh: () => Promise<void>;
@@ -254,6 +261,21 @@ export function SceneActionBar({
           </button>
         </div>
         <div className="action-menu-group" role="group" aria-label={'갈림길과 복사'}>
+          {onToggleFlashbackAnchor && (
+            <button
+              type="button"
+              className="secondary"
+              data-testid="scene-flashback-anchor-button"
+              aria-pressed={flashbackAnchored}
+              disabled={!!editor || !!pending || flashbackDisabled}
+              onClick={() => {
+                void onAction('flashback', onToggleFlashbackAnchor);
+              }}
+            >
+              <HistoryIcon size={18} aria-hidden="true" />
+              {flashbackAnchored ? '회상 시점 해제' : '이 장면 시점으로 회상 쓰기'}
+            </button>
+          )}
           {!latest && onRewindBranch && (
             <button
               type="button"

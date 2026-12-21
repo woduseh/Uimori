@@ -11,6 +11,7 @@ import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { NarrativeEyesPanel } from './NarrativeEyesPanel.js';
+import { formatFlashbackPreviewLabel } from './narrative-labels.js';
 import { RequestPreviewSemanticSection } from './RequestPreviewSemanticSection.js';
 import { formatPrefixBlockLabel, formatPrefixDiffBadge } from './task-trace.js';
 import './request-preview.css';
@@ -199,13 +200,7 @@ export function RequestPreviewDialog({
                   preview.narrative?.effectivePerspective?.focalEntityId ?? undefined
                 }
                 anchorSourceId={preview.narrative?.timeAnchor?.sourceId}
-                anchorLabel={
-                  preview.narrative?.flashbackSceneNumber === 0
-                    ? '회상: 초기 설정 기준'
-                    : preview.narrative?.flashbackSceneNumber
-                      ? `회상: ${formatNumber(preview.narrative.flashbackSceneNumber)}장 직후`
-                      : undefined
-                }
+                anchorLabel={formatFlashbackPreviewLabel(preview.narrative?.flashbackSceneNumber)}
               />
               {preview.diffFromLastTurn && (
                 <section

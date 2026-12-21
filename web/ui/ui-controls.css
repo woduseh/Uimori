@@ -104,6 +104,13 @@
 :is(.action-menu-body, .action-menu-group) > .resource-export-action > button > svg {
   color: var(--muted);
 }
+:is(.action-menu-body, .action-menu-group) > button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+:is(.action-menu-body, .action-menu-group) > button[aria-pressed="true"] > svg {
+  color: var(--accent-text);
+}
 @media (hover: hover) {
   :is(.action-menu-body, .action-menu-group) > button:hover:not(:disabled):not(.danger),
   :is(.action-menu-body, .action-menu-group)

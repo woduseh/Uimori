@@ -2,15 +2,19 @@ import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ComponentProps, useMemo, useState } from 'react';
-import { chatSettingsEndpoints, narrativeEndpoints } from '#contracts';
+import { chatSettingsEndpoints } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
-import type { ChatTurnFrameState, TurnDirection } from '../../../core/narrative-ledger.js';
-import { hasNonEmptyTurnDirection } from '../../../core/narrative-ledger-validation.js';
 import { matchingPromptCombination } from '../../../core/prompt-combinations.js';
 import { ActivityStatus } from './ActivityStatus.js';
-import { ApiError, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import {
+  getActiveTimeAnchor,
+  updateFlashbackAnchor,
+  useTurnFrame,
+} from '../story/flashback-anchor.js';
+import { formatFlashbackBannerLabel } from '../story/narrative-labels.js';
 import { ChatComposer, ComposerInput, sendKeyLabel } from '../story/ChatComposer.js';
 import {
   type ComposerDraft,
@@ -90,71 +94,25 @@ export function StoryComposerDock() {
   const compactComposer =
     focus && !s.active && !s.hasPendingRequest && !s.submitting.includes(s.viewKey);
   const [clearingFlashback, setClearingFlashback] = useState(false);
-  const frameQuery = useQuery<ChatTurnFrameState>({
-    queryKey: queryKeys.narrativeFrame(s.selected),
-    queryFn: ({ signal }) =>
-      callEndpoint(
-        narrativeEndpoints.readTurnFrame,
-        { chatId: s.selected },
-        signal
-      ) as Promise<ChatTurnFrameState>,
-    enabled: Boolean(s.selected && s.detail),
-  });
-  const activeTimeAnchor =
-    frameQuery.data?.directionActiveForHead && frameQuery.data.direction?.timeAnchor
-      ? frameQuery.data.direction.timeAnchor
-      : null;
+  const frameQuery = useTurnFrame(s.selected, Boolean(s.detail));
+  const activeTimeAnchor = getActiveTimeAnchor(frameQuery.data);
   const flashbackLabel = useMemo(() => {
     if (!activeTimeAnchor) return null;
     const nav = s.detail?.reader.navigation ?? [];
-    const idx = nav.findIndex((item) => item.id === activeTimeAnchor.sourceId);
-    return idx >= 0
-      ? `회상 시점 적용 중: ${idx + 1}장 직후 기준`
-      : '회상 시점 적용 중: 선택한 과거 장면 기준';
+    const target = nav.find((item) => item.id === activeTimeAnchor.sourceId);
+    return formatFlashbackBannerLabel(target);
   }, [activeTimeAnchor, s.detail?.reader.navigation]);
 
   async function clearFlashbackAnchor() {
     if (!s.detail || clearingFlashback) return;
     const chatId = s.detail.chat.id;
     setClearingFlashback(true);
-    const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState> => {
-      const currentDir: TurnDirection =
-        latest.directionActiveForHead && latest.direction ? { ...latest.direction } : {};
-      delete currentDir.timeAnchor;
-      const nextDirection = hasNonEmptyTurnDirection(currentDir) ? currentDir : null;
-      return (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
-        chatId,
-        direction: nextDirection,
-        expectedFrameRevision: latest.revision,
-        ...(latest.chatHeadRevision !== undefined
-          ? { expectedHeadRevision: latest.chatHeadRevision }
-          : {}),
-      })) as ChatTurnFrameState;
-    };
     try {
-      let latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
+      await updateFlashbackAnchor({
         chatId,
-      })) as ChatTurnFrameState;
-      let updated: ChatTurnFrameState;
-      try {
-        updated = await submitOnce(latest);
-      } catch (caught) {
-        if (
-          caught instanceof ApiError &&
-          caught.status === 409 &&
-          caught.code === 'REVISION_CONFLICT'
-        ) {
-          latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
-            chatId,
-          })) as ChatTurnFrameState;
-          updated = await submitOnce(latest);
-        } else {
-          throw caught;
-        }
-      }
-      queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) });
+        queryClient,
+        action: { kind: 'clear' },
+      });
     } catch (caught) {
       s.setError(toUiMessage(caught, '회상 시점을 해제하지 못했어요.'));
     } finally {

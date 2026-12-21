@@ -855,7 +855,7 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
   await page.reload();
   await expect(page.getByTestId('composer-flashback-banner')).toHaveCount(0);
 
-  // 1. Anchor flashback from Scene 1's Inspector
+  // 1. Anchor flashback from Scene 1's SceneActionBar menu (not inside collapsed SceneInspector)
   const scene1Card = page.getByTestId('source').first();
   const scene1Trigger = scene1Card.getByTestId('turn-activity').locator('.turn-activity-trigger');
   await expect(scene1Trigger).toBeVisible();
@@ -863,19 +863,35 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
     await scene1Trigger.click();
   }
   const scene1Inspector = scene1Card.getByTestId('scene-inspector');
-  await expect(scene1Inspector.getByTestId('scene-flashback-anchor-button')).toBeVisible();
-  await scene1Inspector.getByTestId('scene-flashback-anchor-button').click();
+  await expect(scene1Inspector.getByTestId('scene-flashback-anchor-button')).toHaveCount(0);
+
+  const scene1MenuSummary = scene1Card.locator(
+    'details.action-menu > summary[aria-label="장면 작업 메뉴"]'
+  );
+  await scene1MenuSummary.click();
+  const scene1BranchGroup = scene1Card.getByRole('group', { name: '갈림길과 복사' });
+  const scene1FlashbackBtn = scene1BranchGroup.getByTestId('scene-flashback-anchor-button');
+  await expect(scene1FlashbackBtn).toBeVisible();
+  await expect(scene1FlashbackBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(scene1FlashbackBtn).toContainText('이 장면 시점으로 회상 쓰기');
+  await scene1FlashbackBtn.click();
 
   const flashbackBanner = page.getByTestId('composer-flashback-banner');
   await expect(flashbackBanner).toBeVisible();
   await expect(flashbackBanner).toContainText('회상 시점 적용 중: 1장 직후 기준');
+  await expect(scene1FlashbackBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(scene1FlashbackBtn).toContainText('회상 시점 해제');
+  await page.keyboard.press('Escape');
 
-  // Toggle via slim composer banner back to present and re-arm on Scene 1
+  // Toggle via slim composer banner back to present and re-arm on Scene 1 via SceneActionBar
   await flashbackBanner.getByTestId('composer-clear-flashback').click();
   await expect(flashbackBanner).toHaveCount(0);
 
-  await scene1Inspector.getByTestId('scene-flashback-anchor-button').click();
+  await scene1MenuSummary.click();
+  await expect(scene1FlashbackBtn).toHaveAttribute('aria-pressed', 'false');
+  await scene1FlashbackBtn.click();
   await expect(flashbackBanner).toContainText('회상 시점 적용 중: 1장 직후 기준');
+  await page.keyboard.press('Escape');
 
   // 2. "인물의 눈으로 보기" in DirectingPanel (follows active flashback anchor!)
   await page.getByTestId('directing-panel-button').click();
@@ -947,7 +963,10 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
     .fill('원고 선택으로 바로 확정한 서사 사실');
   const presentationRefresh = page.waitForResponse(
     (res) =>
-      res.url().includes(`/sources/${scene1.id}/presentation`) && res.request().method() === 'GET'
+      (res.url().includes(`/sources/${scene1.id}/presentation`) &&
+        res.request().method() === 'GET') ||
+      (res.url().includes(`/chats/${chat.id}/presentations/batch`) &&
+        res.request().method() === 'POST')
   );
   await popover.getByTestId('selection-narrative-save').click();
   await expect(popover).toBeHidden();
@@ -1622,4 +1641,112 @@ test('NARRUI11 author visual presets, expression aliases and conditional designs
       },
     },
   });
+});
+
+test('NARRUI12 flashback anchor works from opening scene menu and matches scene numbering with RequestPreviewDialog', async ({
+  page,
+  request,
+}) => {
+  const title = `첫장면 회상 번호 ${Date.now()}`;
+  const work = createEmptyNativeWork('novel');
+  work.premiseMd = '비 오는 밤, 오래된 구도심 서점에서 이야기가 시작된다.';
+  work.openings = [
+    {
+      id: 'opening-1',
+      title: '프롤로그',
+      textMd: '빗소리가 유리창을 두드리는 서점 안, 탁자 위에 오래된 열쇠가 놓여 있었다.',
+    },
+  ];
+  work.defaultOpeningId = 'opening-1';
+  const content = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title,
+    description: work.premiseMd,
+    work,
+  });
+  const chat = await apiJson<Chat>(request, 'POST', '/api/chats', {
+    title: `${title} 채팅`,
+    botId: content.id,
+    nativeStart: {
+      packageRevision: content.revision,
+      startId: 'opening-1',
+      idempotencyKey: `opening-${Date.now()}`,
+    },
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+
+  // Generate Scene 1 after the opening scene so index 0 is opening (number 0) and index 1 is Scene 1 (number 1).
+  await sendPromptAndWait(page, request, '첫 장면: 유진이 서점 문을 열고 들어온다.');
+  await page.reload();
+
+  const sources = page.getByTestId('source');
+  await expect(sources).toHaveCount(2);
+  const openingCard = sources.nth(0);
+  const scene1Card = sources.nth(1);
+
+  // Opening scene with no derived jobs keeps TurnActivity quiet (no collapsed inspector trigger).
+  await expect(openingCard.getByTestId('turn-activity')).toHaveCount(0);
+
+  // Anchor flashback from the opening scene's SceneActionBar menu.
+  const openingMenuSummary = openingCard.locator(
+    'details.action-menu > summary[aria-label="장면 작업 메뉴"]'
+  );
+  await openingMenuSummary.click();
+  const openingBranchGroup = openingCard.getByRole('group', { name: '갈림길과 복사' });
+  const openingFlashbackBtn = openingBranchGroup.getByTestId('scene-flashback-anchor-button');
+  await expect(openingFlashbackBtn).toBeVisible();
+  await expect(openingFlashbackBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(openingFlashbackBtn).toContainText('이 장면 시점으로 회상 쓰기');
+  await openingFlashbackBtn.click();
+
+  const flashbackBanner = page.getByTestId('composer-flashback-banner');
+  await expect(flashbackBanner).toBeVisible();
+  await expect(flashbackBanner).toContainText('회상 시점 적용 중: 초기 설정 기준');
+  await expect(openingFlashbackBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(openingFlashbackBtn).toContainText('회상 시점 해제');
+  await page.keyboard.press('Escape');
+
+  // Verify RequestPreviewDialog matches the opening baseline wording.
+  await page.getByLabel('다음 장면 요청').fill('초기 설정 기준 회상 미리보기');
+  await page.getByLabel('입력창 더보기', { exact: true }).click();
+  await page.getByRole('button', { name: '다음 요청 미리보기', exact: true }).click();
+  const previewDialog = page.getByRole('dialog', { name: '다음 요청 미리보기' });
+  await expect(previewDialog.getByTestId('request-preview-flashback-badge')).toContainText(
+    '회상: 초기 설정 기준'
+  );
+  await page.keyboard.press('Escape');
+
+  // Anchor Scene 1 (index 1 because opening scene is at index 0) -> must say 1장 직후 기준, not 2장 직후 기준.
+  const scene1MenuSummary = scene1Card.locator(
+    'details.action-menu > summary[aria-label="장면 작업 메뉴"]'
+  );
+  await scene1MenuSummary.click();
+  const scene1BranchGroup = scene1Card.getByRole('group', { name: '갈림길과 복사' });
+  const scene1FlashbackBtn = scene1BranchGroup.getByTestId('scene-flashback-anchor-button');
+  await expect(scene1FlashbackBtn).toHaveAttribute('aria-pressed', 'false');
+  await scene1FlashbackBtn.click();
+
+  await expect(flashbackBanner).toContainText('회상 시점 적용 중: 1장 직후 기준');
+  await expect(flashbackBanner).not.toContainText('2장 직후 기준');
+  await expect(scene1FlashbackBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(scene1FlashbackBtn).toContainText('회상 시점 해제');
+  await page.keyboard.press('Escape');
+
+  await page.getByLabel('입력창 더보기', { exact: true }).click();
+  await page.getByRole('button', { name: '다음 요청 미리보기', exact: true }).click();
+  await expect(previewDialog.getByTestId('request-preview-flashback-badge')).toContainText(
+    '회상: 1장 직후'
+  );
+  await page.keyboard.press('Escape');
+
+  // Clear via SceneActionBar menu button directly.
+  await scene1MenuSummary.click();
+  await scene1FlashbackBtn.click();
+  await expect(flashbackBanner).toHaveCount(0);
+  await expect(scene1FlashbackBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(scene1FlashbackBtn).toContainText('이 장면 시점으로 회상 쓰기');
+  await page.keyboard.press('Escape');
 });
