@@ -22,6 +22,51 @@ import { IconButton } from '../../ui/IconButton.js';
 import { SceneTitleEditor } from './SceneTitleEditor.js';
 import './scene-navigator.css';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { useHoverPopup } from '../../ui/useHoverPopup.js';
+
+function SceneMarkButton({
+  label,
+  current,
+  onSelect,
+}: {
+  label: string;
+  current: boolean;
+  onSelect: () => void;
+}) {
+  const popup = useHoverPopup({ mode: 'inline' });
+  return (
+    <button
+      ref={popup.setTriggerNode}
+      type="button"
+      className="scene-mark"
+      aria-label={label}
+      aria-current={current ? 'location' : undefined}
+      onPointerEnter={popup.triggerHandlers.onPointerEnter}
+      onPointerLeave={popup.triggerHandlers.onPointerLeave}
+      onFocus={popup.triggerHandlers.onFocus}
+      onBlur={popup.triggerHandlers.onBlur}
+      onClick={(event) => {
+        if (event.target instanceof Element && event.target.closest('.scene-preview')) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onSelect();
+      }}
+    >
+      <span className="scene-tick" />
+      <span
+        ref={popup.setPopupNode}
+        className="scene-preview"
+        data-open={popup.open ? 'true' : undefined}
+        aria-hidden="true"
+        {...popup.popupHandlers}
+      >
+        {label}
+      </span>
+    </button>
+  );
+}
 
 export const SceneNavigator = memo(function SceneNavigator({
   detail,
@@ -391,18 +436,11 @@ export const SceneNavigator = memo(function SceneNavigator({
                   : `${formatNumber(entry.number)}번째 장면, ${entry.label}`;
                 return (
                   <Fragment key={entry.id}>
-                    <button
-                      type="button"
-                      className="scene-mark"
-                      aria-label={label}
-                      aria-current={entry.id === active.id ? 'location' : undefined}
-                      onClick={() => select(entry.id)}
-                    >
-                      <span className="scene-tick" />
-                      <span className="scene-preview" aria-hidden="true">
-                        {label}
-                      </span>
-                    </button>
+                    <SceneMarkButton
+                      label={label}
+                      current={entry.id === active.id}
+                      onSelect={() => select(entry.id)}
+                    />
                     {trackHeight > 0 && entry.id === active.id && progress}
                   </Fragment>
                 );

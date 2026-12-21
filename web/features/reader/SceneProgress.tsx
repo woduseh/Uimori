@@ -1,6 +1,7 @@
 import { Bookmark, Image } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ActionMenu } from '../../ui/ActionMenu.js';
+import { useHoverPopup } from '../../ui/useHoverPopup.js';
 import { useBookmarks } from './Bookmarks.js';
 import {
   groupSceneStops,
@@ -98,6 +99,14 @@ export function SceneProgress({
   const [hover, setHover] = useState<number | SceneStop | null>(null);
   const [width, setWidth] = useState(0);
   const rail = useRef<HTMLDivElement>(null);
+  const vertical = layout === 'rail';
+  const previewPopup = useHoverPopup({
+    mode: 'inline',
+    enabled: vertical && !!track,
+    onOpenChange: (next) => {
+      if (!next) setHover(null);
+    },
+  });
   const measureWidth = layout === 'dialog' && !!stops.length;
   useEffect(() => {
     const node = rail.current;
@@ -108,7 +117,6 @@ export function SceneProgress({
   }, [measureWidth]);
   const groups = useMemo(() => groupSceneStops(stops, height || width), [stops, height, width]);
   if (!track) return null;
-  const vertical = layout === 'rail';
   const position = (f: number) => (vertical ? { top: `${f * 100}%` } : { left: `${f * 100}%` });
   const jump = (f: number) => {
     const outer = reader.current;
@@ -129,10 +137,22 @@ export function SceneProgress({
       type="button"
       key={mark.id}
       aria-label={mark.bookmark ? mark.label : `삽화 ${percent(mark.fraction)}`}
-      onPointerEnter={() => setHover(mark)}
-      onPointerLeave={() => setHover(null)}
-      onFocus={() => setHover(mark)}
-      onBlur={() => setHover(null)}
+      onPointerEnter={(event) => {
+        setHover(mark);
+        previewPopup.triggerHandlers.onPointerEnter(event);
+      }}
+      onPointerLeave={(event) => {
+        if (!vertical) setHover(null);
+        previewPopup.triggerHandlers.onPointerLeave(event);
+      }}
+      onFocus={(event) => {
+        setHover(mark);
+        previewPopup.triggerHandlers.onFocus(event);
+      }}
+      onBlur={() => {
+        if (!vertical) setHover(null);
+        previewPopup.triggerHandlers.onBlur();
+      }}
       onClick={() => {
         jump(mark.fraction);
         if (!vertical) onDone();
@@ -177,14 +197,27 @@ export function SceneProgress({
               if (e.key === 'Enter') onDone();
               setHover(null);
             }}
+            onPointerEnter={previewPopup.triggerHandlers.onPointerEnter}
+            onPointerDown={() => {
+              if (vertical) previewPopup.openNow('hover');
+            }}
             onPointerMove={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               const amount = vertical
                 ? (e.clientY - rect.top) / rect.height
                 : (e.clientX - rect.left) / rect.width;
               setHover(Math.max(0, Math.min(1, amount)));
+              previewPopup.triggerHandlers.onPointerEnter(e);
             }}
-            onPointerLeave={() => setHover(null)}
+            onPointerLeave={(event) => {
+              if (!vertical) setHover(null);
+              previewPopup.triggerHandlers.onPointerLeave(event);
+            }}
+            onFocus={previewPopup.triggerHandlers.onFocus}
+            onBlur={() => {
+              if (!vertical) setHover(null);
+              previewPopup.triggerHandlers.onBlur();
+            }}
             onClick={() => {
               if (!vertical) onDone();
             }}
@@ -209,9 +242,12 @@ export function SceneProgress({
             </div>
           ))}
           <span
+            ref={previewPopup.setPopupNode}
             className="scene-progress-preview"
+            data-open={vertical && previewPopup.open ? 'true' : undefined}
             aria-hidden="true"
             style={vertical ? position(preview) : undefined}
+            {...(vertical ? previewPopup.popupHandlers : {})}
           >
             <strong>{percent(preview)}</strong>
             {vertical && stop?.image && <img src={stop.image.src} alt="" />}

@@ -24,7 +24,7 @@ import { Switch } from '../../ui/BooleanControls.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { SegmentedControl, SegmentedTabs, useTabLinkage } from '../../ui/SegmentedControl.js';
 import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
 import { CustomViewSurface, type CustomViewScriptRuntimeEnv } from '../reader/CustomViewSurface.js';
 import {
@@ -186,6 +186,12 @@ export function NativeWorkViewsMediaPanel({
   }, []);
 
   const views = work.views ?? [];
+  const activeViewIdx = views[selectedViewIdx] ? selectedViewIdx : 0;
+  const viewTabLinkage = useTabLinkage<string>({
+    active: String(activeViewIdx),
+    mode: 'single',
+    isMounted: () => views.length > 0,
+  });
   const scriptModules = work.scripts?.modules ?? [];
   const fonts = work.fonts ?? [];
   const audioTracks = work.audio?.tracks ?? [];
@@ -479,23 +485,21 @@ export function NativeWorkViewsMediaPanel({
               </EmptyState>
             ) : (
               <div className="studio-prose-block">
-                <div className="form-actions" role="tablist" aria-label="커스텀 뷰 목록">
-                  {views.map((v, idx) => (
-                    <button
-                      key={`view-tab-${idx}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={idx === (activeView ? views.indexOf(activeView) : 0)}
-                      className={idx === selectedViewIdx ? '' : 'secondary'}
-                      onClick={() => setSelectedViewIdx(idx)}
-                    >
-                      {`<ui:${v.tag}>`}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedTabs
+                  label="커스텀 뷰 목록"
+                  size="compact"
+                  scroll
+                  value={String(activeView ? views.indexOf(activeView) : 0)}
+                  tabs={views.map((v, idx) => ({
+                    value: String(idx),
+                    label: `<ui:${v.tag}>`,
+                    ...viewTabLinkage.tabProps(String(idx)),
+                  }))}
+                  onChange={(next) => setSelectedViewIdx(Number(next))}
+                />
 
                 {activeView && (
-                  <div className="studio-writing-sheet">
+                  <div className="studio-writing-sheet" {...viewTabLinkage.panelProps()}>
                     <div className="studio-field-head">
                       <strong>{`<ui:${activeView.tag}> (${activeView.title})`}</strong>
                       <button

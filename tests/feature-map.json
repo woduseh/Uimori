@@ -8,7 +8,8 @@
       "title": "Core chat generation, streaming and retries",
       "specs": [
         { "file": "tests/browser.spec.ts" },
-        { "file": "tests/response-stream-browser.spec.ts" }
+        { "file": "tests/response-stream-browser.spec.ts" },
+        { "file": "tests/tab-hover-a11y-browser.spec.ts" }
       ]
     },
     "library": {

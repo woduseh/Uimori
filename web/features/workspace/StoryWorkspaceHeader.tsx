@@ -1,11 +1,12 @@
 import { chatEndpoints } from '#contracts';
-import { useId, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { NativeFigureScale } from '../../../core/native-work.js';
 import { resolveChatBranchFamily } from '../../../core/chat-branch-family.js';
 import '../../ui/tooltip.css';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { useHoverPopup } from '../../ui/useHoverPopup.js';
 import { downloadArchive } from '../settings/archive-download.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { Dialog } from '../../ui/Dialog.js';
@@ -69,7 +70,7 @@ export function StoryWorkspaceHeader() {
   const { focus, setFocus } = useFocusReading();
   const { scenePosition, sceneListOpener, setSceneList } = useScenePosition();
   const { state, directingVisible, helperOpen } = useWorkspaceNavState();
-  const directingTooltipId = useId();
+  const directingTooltip = useHoverPopup({ mode: 'popover' });
   const actions = useWorkspaceActions();
 
   const pinned = s.detail?.profile?.pinned;
@@ -285,23 +286,47 @@ export function StoryWorkspaceHeader() {
             )}
             {!compact && !focus && (
               <button
+                ref={directingTooltip.setTriggerNode}
                 type="button"
                 className="secondary world-status-chip"
                 data-testid="directing-panel-button"
                 aria-pressed={directingVisible}
                 aria-controls="directing-panel"
-                {...{ interestfor: directingTooltipId }}
-                onPointerEnter={() => DirectingPanel.preload()}
-                onFocus={() => DirectingPanel.preload()}
-                onClick={() =>
-                  directingVisible
-                    ? actions.closeSidePanel('directing')
-                    : actions.showSidePanel('directing')
-                }
+                aria-describedby={directingTooltip.popupId}
+                style={directingTooltip.triggerStyle}
+                onPointerEnter={(event) => {
+                  directingTooltip.triggerHandlers.onPointerEnter(event);
+                  DirectingPanel.preload();
+                }}
+                onPointerLeave={directingTooltip.triggerHandlers.onPointerLeave}
+                onPointerDown={directingTooltip.triggerHandlers.onPointerDown}
+                onFocus={(event) => {
+                  directingTooltip.triggerHandlers.onFocus(event);
+                  DirectingPanel.preload();
+                }}
+                onBlur={directingTooltip.triggerHandlers.onBlur}
+                onClick={(event) => {
+                  if (event.target instanceof Element && event.target.closest('.ui-tooltip')) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    return;
+                  }
+                  if (directingVisible) actions.closeSidePanel('directing');
+                  else actions.showSidePanel('directing');
+                }}
               >
                 <DirectingIcon size={16} aria-hidden="true" />
                 <span>{directingStatusLabel || '디렉팅'}</span>
-                <span id={directingTooltipId} className="ui-tooltip" popover="hint" role="tooltip">
+                <span
+                  ref={directingTooltip.setPopupNode}
+                  id={directingTooltip.popupId}
+                  className="ui-tooltip"
+                  popover={directingTooltip.popoverAttr}
+                  data-open={directingTooltip.open ? 'true' : undefined}
+                  style={directingTooltip.popupStyle}
+                  role="tooltip"
+                  {...directingTooltip.popupHandlers}
+                >
                   {directingStatusLabel ? `디렉팅 보드: ${directingStatusLabel}` : '디렉팅 보드'}
                 </span>
               </button>

@@ -1,5 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react';
-import { SegmentedTabs } from '../../ui/SegmentedControl.js';
+import { createTabLinkage, SegmentedTabs } from '../../ui/SegmentedControl.js';
 
 export type NavigationModeTab<T extends string> = {
   value: T;
@@ -22,6 +22,14 @@ export function NavigationModeTabs<T extends string>({
   onSelect: (value: T) => void;
   headerProps?: HTMLAttributes<HTMLDivElement>;
 }) {
+  const linkage = createTabLinkage<T>({
+    prefix: panelId,
+    active,
+    mode: 'single',
+    panelId,
+    tabId: (value) => `${panelId}-${value}`,
+  });
+
   return (
     <div
       {...headerProps}
@@ -34,8 +42,7 @@ export function NavigationModeTabs<T extends string>({
         valueAttr="data-navigation-mode"
         tabs={tabs.map((tab) => ({
           ...tab,
-          id: `${panelId}-${tab.value}`,
-          controls: panelId,
+          ...linkage.tabProps(tab.value),
         }))}
         onChange={onSelect}
       />

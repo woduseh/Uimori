@@ -19,6 +19,7 @@ import { Badge } from '../../ui/Badge.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { SegmentedTabs, useTabLinkage } from '../../ui/SegmentedControl.js';
 import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
 import { DraftCommitInput } from './NativeWorkMediaSubpanels.js';
 
@@ -99,6 +100,11 @@ export function NativeWorkScriptsSubpanel({
 
   const activeModule = modules[selectedIdx] ?? modules[0];
   const activeIndex = activeModule ? modules.indexOf(activeModule) : -1;
+  const moduleTabLinkage = useTabLinkage<string>({
+    active: String(Math.max(activeIndex, 0)),
+    mode: 'single',
+    isMounted: () => Boolean(activeModule && activeIndex >= 0),
+  });
 
   const updateScripts = (
     updater: (current: NativeWorkScripts | undefined) => NativeWorkScripts | undefined
@@ -266,23 +272,21 @@ export function NativeWorkScriptsSubpanel({
         </EmptyState>
       ) : (
         <div className="studio-prose-block">
-          <div className="form-actions" role="tablist" aria-label="스크립트 모듈 목록">
-            {modules.map((mod, idx) => (
-              <button
-                key={`script-mod-${idx}`}
-                type="button"
-                role="tab"
-                aria-selected={idx === activeIndex}
-                className={idx === activeIndex ? '' : 'secondary'}
-                onClick={() => setSelectedIdx(idx)}
-              >
-                {mod.id === entryId ? `${mod.id} (진입)` : mod.id}
-              </button>
-            ))}
-          </div>
+          <SegmentedTabs
+            label="스크립트 모듈 목록"
+            size="compact"
+            scroll
+            value={String(activeIndex)}
+            tabs={modules.map((mod, idx) => ({
+              value: String(idx),
+              label: mod.id === entryId ? `${mod.id} (진입)` : mod.id,
+              ...moduleTabLinkage.tabProps(String(idx)),
+            }))}
+            onChange={(next) => setSelectedIdx(Number(next))}
+          />
 
           {activeModule && activeIndex >= 0 && (
-            <div className="studio-writing-sheet">
+            <div className="studio-writing-sheet" {...moduleTabLinkage.panelProps()}>
               <div className="studio-field-head">
                 <div className="form-actions">
                   <strong>{activeModule.id}</strong>

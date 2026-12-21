@@ -125,6 +125,16 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
   box-shadow: var(--shadow-float);
+  pointer-events: auto;
+  cursor: default;
+}
+.scene-progress-rail .scene-progress-preview::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  width: 6px;
 }
 .scene-progress-rail .scene-progress-preview > span {
   display: -webkit-box;
@@ -139,14 +149,8 @@
   object-fit: cover;
   border-radius: var(--radius-small);
 }
-.scene-progress-rail:has(:focus-visible) .scene-progress-preview,
-.scene-progress-rail:has(input:active) .scene-progress-preview {
+.scene-progress-rail .scene-progress-preview[data-open="true"] {
   display: flex;
-}
-@media (hover: hover) {
-  .scene-progress-rail:hover .scene-progress-preview {
-    display: flex;
-  }
 }
 .scene-progress-dialog {
   height: 68px;

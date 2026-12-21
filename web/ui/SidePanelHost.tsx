@@ -70,6 +70,7 @@ export type SidePanelHostProps = {
   modal?: boolean;
   role?: string;
   label?: string;
+  labelledBy?: string;
   escapeCloses?: boolean;
   globalEscape?: boolean;
   ignoreEscapeInDetails?: boolean;
@@ -87,6 +88,7 @@ export function SidePanelHost({
   modal = false,
   role,
   label,
+  labelledBy,
   escapeCloses = true,
   globalEscape = false,
   ignoreEscapeInDetails = false,
@@ -133,7 +135,9 @@ export function SidePanelHost({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, escapeCloses, globalEscape, ignoreEscapeInDetails, onClose]);
 
-  const resolvedRole = role !== undefined ? role : modal ? 'dialog' : 'region';
+  const resolvedRole =
+    role !== undefined ? role : modal ? 'dialog' : labelledBy ? 'tabpanel' : 'region';
+  const resolvedLabel = labelledBy ? undefined : label;
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
     if (event.key === 'Escape' && escapeCloses && !isImeKeyEvent(event)) {
@@ -162,7 +166,8 @@ export function SidePanelHost({
         hidden={!open}
         role={resolvedRole || undefined}
         aria-modal={modal && open ? true : undefined}
-        aria-label={label}
+        aria-label={resolvedLabel}
+        aria-labelledby={labelledBy}
         onKeyDown={handleKeyDown}
       >
         {children}
@@ -179,7 +184,8 @@ export function SidePanelHost({
       hidden={!open}
       role={resolvedRole || undefined}
       aria-modal={modal && open ? true : undefined}
-      aria-label={label}
+      aria-label={resolvedLabel}
+      aria-labelledby={labelledBy}
       onKeyDown={handleKeyDown}
     >
       {children}

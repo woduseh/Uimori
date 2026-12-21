@@ -3,6 +3,16 @@ import type { KeyboardEvent } from 'react';
 import { ScrollStrip } from './ScrollStrip.js';
 import './page-tabs.css';
 
+export {
+  createTabLinkage,
+  useTabLinkage,
+  type LinkedTabPanelProps,
+  type LinkedTabProps,
+  type TabLinkage,
+  type TabLinkageMode,
+  type TabLinkageOptions,
+} from './tab-linkage.js';
+
 export type PageTab<T extends string> = {
   value: T;
   label: string;

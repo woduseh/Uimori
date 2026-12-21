@@ -6,7 +6,7 @@ import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import { SegmentedTabs } from '../../ui/SegmentedControl.js';
+import { SegmentedTabs, useTabLinkage } from '../../ui/SegmentedControl.js';
 import { CastIcon, RelationIcon, SecretIcon } from '../../ui/ui-icons.js';
 import { EntityDetailPanel } from './EntityDetailPanel.js';
 import { EntityEpistemicsPanel } from './EntityEpistemicsPanel.js';
@@ -34,6 +34,11 @@ export function EntityGraphEditor({
 }) {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<GraphTab>('entities');
+  const tabLinkage = useTabLinkage<GraphTab>({
+    active: tab,
+    mode: 'per-tab',
+    isMounted: () => true,
+  });
   const [entitiesDirty, setEntitiesDirty] = useState(false);
   const [relationsDirty, setRelationsDirty] = useState(false);
   const [epistemicsDirty, setEpistemicsDirty] = useState(false);
@@ -93,25 +98,28 @@ export function EntityGraphEditor({
               label: '인물과 항목',
               icon: CastIcon,
               count: graph.entities.length > 0 ? graph.entities.length : undefined,
+              ...tabLinkage.tabProps('entities'),
             },
             {
               value: 'relations',
               label: '관계',
               icon: RelationIcon,
               count: graph.relations.length > 0 ? graph.relations.length : undefined,
+              ...tabLinkage.tabProps('relations'),
             },
             {
               value: 'epistemics',
               label: '비밀과 인식',
               icon: SecretIcon,
               count: graph.epistemics.length > 0 ? graph.epistemics.length : undefined,
+              ...tabLinkage.tabProps('epistemics'),
             },
           ]}
           onChange={setTab}
         />
       </div>
 
-      <div hidden={tab !== 'entities'}>
+      <div {...tabLinkage.panelProps('entities')} hidden={tab !== 'entities'}>
         <EntityDetailPanel
           contentId={contentId}
           entities={graph.entities}
@@ -122,7 +130,7 @@ export function EntityGraphEditor({
           onDirtyChange={setEntitiesDirty}
         />
       </div>
-      <div hidden={tab !== 'relations'}>
+      <div {...tabLinkage.panelProps('relations')} hidden={tab !== 'relations'}>
         <EntityRelationsPanel
           contentId={contentId}
           entities={graph.entities}
@@ -133,7 +141,7 @@ export function EntityGraphEditor({
           onDirtyChange={setRelationsDirty}
         />
       </div>
-      <div hidden={tab !== 'epistemics'}>
+      <div {...tabLinkage.panelProps('epistemics')} hidden={tab !== 'epistemics'}>
         <EntityEpistemicsPanel
           contentId={contentId}
           isNativeWork={isNativeWork}

@@ -13,8 +13,9 @@ import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../ui/SaveButton.js';
-import { SegmentedTabs } from '../../ui/SegmentedControl.js';
+import { SegmentedTabs, useTabLinkage } from '../../ui/SegmentedControl.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
+import { sidePanelTabId } from '../../ui/SidePanelTabs.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
   CardsIcon,
@@ -255,6 +256,13 @@ export function DirectingPanel({
 
   useDirtyGuard(`directing:${chatId}`, noteDirty || workDirty || storyNotesDirty);
 
+  const sectionLinkage = useTabLinkage<'pinned' | 'work' | 'narrative' | 'notes'>({
+    active: section,
+    mode: 'per-tab',
+    isMounted: (value) =>
+      value === section || (value === 'work' && hasWorkControls && Boolean(workSession)),
+  });
+
   return (
     <SidePanelHost
       id="directing-panel"
@@ -262,6 +270,7 @@ export function DirectingPanel({
       data-testid="directing-panel"
       open={open}
       modal={modal}
+      labelledBy={!modal && tabs ? sidePanelTabId('directing', 'directing') : undefined}
       label={'디렉팅 보드'}
       globalEscape
       onClose={onClose}
@@ -290,16 +299,30 @@ export function DirectingPanel({
               value: 'pinned',
               label: `현황판${board.pins.length ? ` (${board.pins.length})` : ''}`,
               icon: CardsIcon,
+              ...sectionLinkage.tabProps('pinned'),
             },
             ...(hasWorkControls
-              ? [{ value: 'work' as const, label: '작품', icon: OptionsIcon }]
+              ? [
+                  {
+                    value: 'work' as const,
+                    label: '작품',
+                    icon: OptionsIcon,
+                    ...sectionLinkage.tabProps('work'),
+                  },
+                ]
               : []),
             {
               value: 'narrative',
               label: `서사 상태${activeNarrativeCount ? ` (${activeNarrativeCount})` : ''}`,
               icon: LedgerIcon,
+              ...sectionLinkage.tabProps('narrative'),
             },
-            { value: 'notes', label: '작가 노트', icon: MemoryIcon },
+            {
+              value: 'notes',
+              label: '작가 노트',
+              icon: MemoryIcon,
+              ...sectionLinkage.tabProps('notes'),
+            },
           ]}
           onChange={(next) => {
             userPickedSection.current = true;
@@ -308,7 +331,7 @@ export function DirectingPanel({
         />
 
         {section === 'pinned' && (
-          <div className="directing-section" role="tabpanel" aria-label={'현황판'}>
+          <div className="directing-section" {...sectionLinkage.panelProps('pinned')}>
             <div
               className={matchedStyle ? 'story-board-body story-ui-tokens' : 'story-board-body'}
               data-story-ui-style={matchedStyle}
@@ -392,8 +415,7 @@ export function DirectingPanel({
         {hasWorkControls && workSession && (
           <div
             className="directing-section"
-            role="tabpanel"
-            aria-label={'작품'}
+            {...sectionLinkage.panelProps('work')}
             hidden={section !== 'work'}
           >
             <WorkControlsTab
@@ -408,7 +430,7 @@ export function DirectingPanel({
         )}
 
         {section === 'narrative' && (
-          <div className="directing-section" role="tabpanel" aria-label={'서사 상태'}>
+          <div className="directing-section" {...sectionLinkage.panelProps('narrative')}>
             <NarrativeStateTab
               chatId={chatId}
               botId={botId}
@@ -429,8 +451,7 @@ export function DirectingPanel({
         {section === 'notes' && (
           <div
             className="directing-section directing-notes-section"
-            role="tabpanel"
-            aria-label={'작가 노트'}
+            {...sectionLinkage.panelProps('notes')}
           >
             {noteConflict && (
               <NoticeBanner

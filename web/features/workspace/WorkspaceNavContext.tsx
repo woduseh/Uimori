@@ -89,7 +89,10 @@ export type WorkspaceNavDerived = {
   notificationBlocked: boolean;
   helperNavigationHost: HTMLDivElement | null;
   setHelperNavigationHost: (node: HTMLDivElement | null) => void;
-  renderSidePanelTabs: (closeLabel: string) => ((close: () => void) => ReactNode) | undefined;
+  renderSidePanelTabs: (
+    closeLabel: string,
+    owner?: SidePanelTab
+  ) => ((close: () => void) => ReactNode) | undefined;
 };
 
 export type WorkspaceActions = {
@@ -724,10 +727,11 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   );
 
   const renderSidePanelTabs = useCallback(
-    (closeLabel: string) =>
+    (closeLabel: string, owner?: SidePanelTab) =>
       sidePanelTabsShown && sidePanelTabs && workspacePanel
         ? (close: () => void) => (
             <SidePanelTabs
+              owner={owner}
               tabs={sidePanelTabs}
               active={workspacePanel}
               closeLabel={closeLabel}

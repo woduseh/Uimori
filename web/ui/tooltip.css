@@ -20,13 +20,22 @@
   white-space: normal;
   overflow-wrap: anywhere;
   cursor: default;
+  pointer-events: auto;
+  z-index: var(--z-float);
+}
+.ui-tooltip:not(:popover-open):not([data-open="true"]) {
+  display: none;
+}
+.ui-tooltip[data-open="true"] {
+  display: block;
 }
 @media (prefers-reduced-motion: no-preference) {
   .ui-tooltip {
     transition: opacity var(--motion-overlay) var(--motion-ease-out);
   }
   @starting-style {
-    .ui-tooltip:popover-open {
+    .ui-tooltip:popover-open,
+    .ui-tooltip[data-open="true"] {
       opacity: 0;
     }
   }
@@ -36,16 +45,6 @@
   justify-self: end;
   align-self: start;
   margin-block-start: 0;
-}
-/* Chrome also shows interest when script moves focus, such as a panel focusing its close button
-   after a pointer click; only hover and keyboard focus should reveal the hint. */
-.ui-icon-button:not(:hover, :focus-visible) > .ui-tooltip {
-  visibility: hidden;
-}
-@media (hover: none) {
-  .ui-icon-button:not(:focus-visible) > .ui-tooltip {
-    visibility: hidden;
-  }
 }
 .app-dialog > .dialog-header > .ui-icon-button:last-child > .ui-tooltip {
   position-area: block-start;

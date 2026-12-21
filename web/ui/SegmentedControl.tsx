@@ -1,8 +1,19 @@
 import type { LucideIcon } from 'lucide-react';
-import { useId, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { ScrollStrip } from './ScrollStrip.js';
+import { distinctTooltipText, useHoverPopup } from './useHoverPopup.js';
 import './segmented.css';
 import './tooltip.css';
+
+export {
+  createTabLinkage,
+  useTabLinkage,
+  type LinkedTabPanelProps,
+  type LinkedTabProps,
+  type TabLinkage,
+  type TabLinkageMode,
+  type TabLinkageOptions,
+} from './tab-linkage.js';
 
 export type SegmentedOption<T extends string> = {
   value: T;
@@ -168,12 +179,16 @@ function Segment<T extends string>({
   attributes: Record<string, string>;
   onSelect: () => void;
 }) {
-  const tooltipId = useId();
+  const popup = useHoverPopup({
+    mode: 'popover',
+    enabled: Boolean(item.tooltip) && !disabled,
+  });
+  const describedBy = distinctTooltipText(item.tooltip, item.label) ? popup.popupId : undefined;
   const Icon = item.icon;
   return (
     <button
       {...attributes}
-      {...(item.tooltip ? { interestfor: tooltipId } : {})}
+      ref={popup.setTriggerNode}
       type="button"
       role={kind === 'toggle' ? undefined : kind}
       id={item.id}
@@ -182,18 +197,52 @@ function Segment<T extends string>({
       aria-pressed={kind === 'toggle' ? selected : undefined}
       aria-controls={item.controls}
       aria-label={item.content === undefined ? undefined : item.label}
+      aria-describedby={describedBy}
       tabIndex={tabStop ? 0 : -1}
       disabled={disabled}
-      style={item.style}
-      onPointerEnter={item.onIntent}
-      onFocus={item.onIntent}
-      onClick={onSelect}
+      style={popup.triggerStyle ? { ...popup.triggerStyle, ...item.style } : item.style}
+      onPointerEnter={(event) => {
+        popup.triggerHandlers.onPointerEnter(event);
+        item.onIntent?.();
+      }}
+      onPointerLeave={(event) => {
+        popup.triggerHandlers.onPointerLeave(event);
+      }}
+      onPointerDown={popup.triggerHandlers.onPointerDown}
+      onFocus={(event) => {
+        popup.triggerHandlers.onFocus(event);
+        item.onIntent?.();
+      }}
+      onBlur={() => {
+        popup.triggerHandlers.onBlur();
+      }}
+      onClick={(event) => {
+        if (
+          item.tooltip &&
+          event.target instanceof Element &&
+          event.target.closest('.ui-tooltip')
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onSelect();
+      }}
     >
       {Icon && <Icon size={iconSize} aria-hidden="true" />}
       {item.content === undefined ? <span>{item.label}</span> : item.content}
       {item.count !== undefined && <small>{item.count}</small>}
       {item.tooltip && (
-        <span id={tooltipId} className="ui-tooltip" popover="hint" role="tooltip">
+        <span
+          ref={popup.setPopupNode}
+          id={popup.popupId}
+          className="ui-tooltip"
+          popover={popup.popoverAttr}
+          data-open={popup.open ? 'true' : undefined}
+          style={popup.popupStyle}
+          role="tooltip"
+          {...popup.popupHandlers}
+        >
           {item.tooltip}
         </span>
       )}

@@ -1,5 +1,5 @@
 import { IconButton } from './IconButton.js';
-import { PageTabs } from './PageTabs.js';
+import { createTabLinkage, PageTabs } from './PageTabs.js';
 import { CloseIcon } from './ui-icons.js';
 import type { SidePanelTab } from './side-panel.js';
 
@@ -9,6 +9,10 @@ export const sidePanelSurfaceIds: Record<SidePanelTab, string> = {
   options: 'chat-prompt-options',
 };
 
+export function sidePanelTabId(owner: SidePanelTab, tab: SidePanelTab): string {
+  return `${sidePanelSurfaceIds[owner]}-tab-${tab}`;
+}
+
 export function focusSidePanelTab(tab: SidePanelTab) {
   const target = [...document.querySelectorAll<HTMLElement>(`[data-side-panel-tab="${tab}"]`)].find(
     (node) => node.checkVisibility()
@@ -17,18 +21,29 @@ export function focusSidePanelTab(tab: SidePanelTab) {
 }
 
 export function SidePanelTabs({
+  owner,
   tabs,
   active,
   closeLabel,
   onSelect,
   onClose,
 }: {
+  owner?: SidePanelTab;
   tabs: SidePanelTab[];
   active: SidePanelTab;
   closeLabel: string;
   onSelect: (tab: SidePanelTab) => void;
   onClose: () => void;
 }) {
+  const surfaceOwner = owner ?? active;
+  const linkage = createTabLinkage<SidePanelTab>({
+    prefix: sidePanelSurfaceIds[surfaceOwner],
+    active,
+    mode: 'per-tab',
+    panelIds: sidePanelSurfaceIds,
+    tabId: (tab) => sidePanelTabId(surfaceOwner, tab),
+    isMounted: (tab) => tab === surfaceOwner,
+  });
   const labels: Record<SidePanelTab, string> = {
     helper: '도우미',
     directing: '디렉팅',
@@ -43,7 +58,7 @@ export function SidePanelTabs({
         tabs={tabs.map((tab) => ({
           value: tab,
           label: labels[tab],
-          controls: sidePanelSurfaceIds[tab],
+          ...linkage.tabProps(tab),
         }))}
         onChange={onSelect}
       />
