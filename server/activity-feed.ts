@@ -2,17 +2,21 @@ import { sha256Hex } from '../core/sha256.js';
 import type { Store } from './store.js';
 import { HttpError } from './request-validation.js';
 import { chatActivities } from './chat/chat-activity.js';
-import type { ActivityFeed, ActivityFeedItem } from '../core/activity-feed.js';
+import {
+  activityAcknowledgementKey,
+  normalizeActivityAcknowledgementKey,
+  type ActivityFeed,
+  type ActivityFeedItem,
+} from '../core/activity-feed.js';
 
 const baselineKey = 'activity-feed:baseline:v1';
 
 export function acknowledgedActivities(store: Store, chatId: string): string[] {
   store.chat(chatId);
-  return (
-    store.db
-      .prepare('SELECT activity_key FROM activity_acknowledgements WHERE chat_id=?')
-      .all(chatId) as { activity_key: string }[]
-  ).map((row) => row.activity_key);
+  const rows = store.db
+    .prepare('SELECT activity_key FROM activity_acknowledgements WHERE chat_id=?')
+    .all(chatId) as { activity_key: string }[];
+  return [...new Set(rows.map((row) => normalizeActivityAcknowledgementKey(row.activity_key)))];
 }
 export function acknowledgeActivities(store: Store, chatId: string, keys: unknown): void {
   store.chat(chatId);
@@ -27,7 +31,9 @@ export function acknowledgeActivities(store: Store, chatId: string, keys: unknow
   );
   let saved = 0;
   store.transaction(() => {
-    for (const key of new Set(keys as string[]))
+    for (const key of new Set(
+      (keys as string[]).map((raw) => normalizeActivityAcknowledgementKey(raw))
+    ))
       saved += Number(save.run(chatId, sha256Hex(key), key).changes);
   });
   if (saved) store.invalidated('activity');
@@ -39,7 +45,6 @@ type OutcomeRow = {
   kind: ActivityFeedItem['kind'];
   status: string;
   at: string;
-  startedAt: string;
   sourceId: string | null;
   generation: number;
   autoRunId: string | null;
@@ -60,7 +65,7 @@ export function activityFeed(store: Store): ActivityFeed {
   const rows = store.db
     .prepare(`
     SELECT r.id,r.chat_id AS chatId,'main' AS kind,r.status,r.updated_at AS at,
-      r.created_at AS startedAt,r.source_revision AS sourceId,0 AS generation,
+      r.source_revision AS sourceId,0 AS generation,
       NULL AS autoRunId,(r.status='interrupted' OR COALESCE(r.error,'') LIKE '%PROVIDER_UNCERTAIN%') AS uncertain
     FROM runs r WHERE r.updated_at>=? AND r.status IN ('completed','failed','partial','refused','interrupted')
       AND (r.status!='completed' OR EXISTS(SELECT 1 FROM attempts a INDEXED BY attempts_run WHERE a.run_id=r.id AND a.is_synthetic=0))
@@ -68,7 +73,6 @@ export function activityFeed(store: Store): ActivityFeed {
       AND NOT (r.source_revision IS NULL AND EXISTS(SELECT 1 FROM runs newer WHERE newer.chat_id=r.chat_id AND json_extract(newer.command,'$.retryOf')=r.id))
     UNION ALL
     SELECT j.id,j.chat_id,j.kind,j.status,j.updated_at,
-      COALESCE((SELECT e.at FROM events e WHERE e.chat_id=j.chat_id AND e.entity_id=j.id AND e.kind='job.queued' ORDER BY e.seq DESC LIMIT 1),j.created_at),
       j.source_revision,j.generation,json_extract(j.input,'$.autoTranslateRunId'),
       (j.status='interrupted' OR COALESCE(j.error,'') LIKE '%PROVIDER_UNCERTAIN%')
     FROM jobs j JOIN sources s ON s.id=j.source_revision
@@ -79,7 +83,6 @@ export function activityFeed(store: Store): ActivityFeed {
       AND NOT (j.kind='translation' AND j.status!='completed' AND EXISTS(SELECT 1 FROM jobs newer WHERE newer.kind='translation' AND newer.source_revision=j.source_revision AND newer.source_hash=j.source_hash AND newer.status='completed' AND (newer.revision,newer.created_at,newer.id)>(j.revision,j.created_at,j.id)))
     UNION ALL
     SELECT j.id,j.chat_id,'illustration',j.status,j.updated_at,
-      COALESCE((SELECT e.at FROM events e WHERE e.chat_id=j.chat_id AND e.entity_id=j.id AND e.kind='illustration.queued' ORDER BY e.seq DESC LIMIT 1),j.created_at),
       j.source_revision,j.generation,NULL,(j.status='interrupted')
     FROM illustration_jobs j JOIN sources s ON s.id=j.source_revision
     WHERE j.updated_at>=? AND j.status IN ('completed','failed','partial','refused','interrupted')
@@ -104,12 +107,12 @@ export function activityFeed(store: Store): ActivityFeed {
         set = new Set();
         known.set(ack.chatId, set);
       }
-      set.add(ack.activityKey);
+      set.add(normalizeActivityAcknowledgementKey(ack.activityKey));
     }
   }
   const items: ActivityFeedItem[] = [];
   for (const row of rows) {
-    const acknowledgementKey = JSON.stringify([row.kind, row.id, row.generation, row.startedAt]);
+    const acknowledgementKey = activityAcknowledgementKey(row);
     if (known.get(row.chatId)?.has(acknowledgementKey)) continue;
     items.push({
       chatId: row.chatId,

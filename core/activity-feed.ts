@@ -16,3 +16,36 @@ export type ActivityFeed = {
   items: ActivityFeedItem[];
   running: ChatActivityCount[];
 };
+
+export function activityAcknowledgementKey(item: {
+  kind: string;
+  id: string;
+  generation: number;
+}): string {
+  return JSON.stringify([item.kind, item.id, item.generation]);
+}
+
+export function normalizeActivityAcknowledgementKey(key: string): string {
+  if (!key.startsWith('[')) return key;
+  try {
+    const parsed: unknown = JSON.parse(key);
+    if (
+      Array.isArray(parsed) &&
+      (parsed.length === 3 || parsed.length === 4) &&
+      typeof parsed[0] === 'string' &&
+      typeof parsed[1] === 'string' &&
+      typeof parsed[2] === 'number' &&
+      Number.isFinite(parsed[2]) &&
+      (parsed.length === 3 || typeof parsed[3] === 'string')
+    ) {
+      return activityAcknowledgementKey({
+        kind: parsed[0],
+        id: parsed[1],
+        generation: parsed[2],
+      });
+    }
+  } catch {
+    // Non-JSON keys such as request:<id> are preserved verbatim.
+  }
+  return key;
+}
