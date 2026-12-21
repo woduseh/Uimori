@@ -3,7 +3,7 @@ import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-quer
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Job, Source } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
-import { toUiMessage } from '../../lib/api-errors.js';
+import { apiErrorMessage, toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { UiError } from '../../lib/ui-error.js';
 import {
@@ -208,7 +208,6 @@ export function usePackagePresentationBatch(
       const viewport =
         maxDep === 'none' ? getWindowViewportSnapshot() : (subscribedViewport ?? effectiveViewport);
       let depChanged = false;
-      const seededAt = Date.now();
       for (let offset = 0; offset < missingEntries.length; offset += BATCH_CHUNK_SIZE) {
         const chunk = missingEntries.slice(offset, offset + BATCH_CHUNK_SIZE);
         try {
@@ -223,7 +222,26 @@ export function usePackagePresentationBatch(
             },
             signal
           );
+          const seededAt = Date.now();
           for (const entry of chunk) {
+            const itemError = response.errors?.[entry.item.source.id];
+            if (itemError) {
+              const detail = apiErrorMessage(
+                { code: itemError.code, error: itemError.error },
+                itemError.status
+              ).uiMessage;
+              queryClient.setQueryData<PresentationResult>(
+                queryKeys.packagePresentation(entry.key),
+                {
+                  key: entry.key,
+                  identity: entry.identity,
+                  sourceIdentity: entry.sourceIdentity,
+                  refreshKey: entry.item.refreshKey,
+                  error: `표시 변환을 적용하지 못해 저장된 본문을 표시해요. ${detail}`,
+                }
+              );
+              continue;
+            }
             const data = response.presentations[entry.item.source.id];
             try {
               if (!data) throw new UiError('표시 결과를 찾지 못했어요.');
@@ -348,7 +366,8 @@ export function usePackagePresentation(
             queryClient,
             { source, translation, refreshKey },
             data,
-            requestViewport
+            requestViewport,
+            data.volatile ? Date.now() : undefined
           );
           setDepTick((tick) => tick + 1);
         }

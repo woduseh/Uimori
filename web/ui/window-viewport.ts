@@ -20,7 +20,10 @@ function isMobileWidth(width: number): boolean {
 
 function syncViewports(notify: boolean) {
   const next = readViewport();
-  const exactChanged = next.width !== exactViewport?.width || next.height !== exactViewport?.height;
+  const widthChanged = next.width !== exactViewport?.width;
+  // Ignore mobile height-only resizes caused by browser URL-bar show/hide during scrolling.
+  const heightChanged = !isMobileWidth(next.width) && next.height !== exactViewport?.height;
+  const exactChanged = exactViewport === null || widthChanged || heightChanged;
   const mobileChanged =
     mobileViewport === null || isMobileWidth(next.width) !== isMobileWidth(mobileViewport.width);
   if (exactChanged) exactViewport = next;
@@ -37,10 +40,10 @@ function syncViewports(notify: boolean) {
 function onResize() {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
-    if (
-      window.innerWidth !== exactViewport?.width ||
-      window.innerHeight !== exactViewport?.height
-    ) {
+    const widthChanged = window.innerWidth !== exactViewport?.width;
+    const heightChanged =
+      !isMobileWidth(window.innerWidth) && window.innerHeight !== exactViewport?.height;
+    if (widthChanged || heightChanged) {
       syncViewports(true);
     }
   }, 150);

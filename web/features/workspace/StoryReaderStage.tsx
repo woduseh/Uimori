@@ -12,7 +12,7 @@ import { libraryCategory } from '../../../core/library-organization.js';
 import { canAcceptPartialRunAtHead } from '../../../core/partial-run-recovery.js';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
-import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
+import { resolveDisplayTranslationJob } from '../reader/scene-representation.js';
 import type {
   Job,
   ReaderActivity,
@@ -747,7 +747,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       const sourceRun = source.runId ? runsById.get(source.runId) : undefined;
       if (!sourceRun?.hasPackages) continue;
       const jobs = jobsBySource.get(source.id) ?? EMPTY_JOBS;
-      const translation = displayTranslationJob(source, latestTranslation(source, jobs));
+      const translation = resolveDisplayTranslationJob(source, jobs);
       items.push({
         source,
         translation,

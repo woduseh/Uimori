@@ -363,6 +363,16 @@ export const libraryOperations = {
     }),
     z.strictObject({
       presentations: z.record(z.string(), packagePresentation),
+      errors: z
+        .record(
+          z.string(),
+          z.strictObject({
+            status: z.int().min(400).max(599),
+            code: z.string().optional(),
+            error: z.string(),
+          })
+        )
+        .optional(),
     })
   ),
 };

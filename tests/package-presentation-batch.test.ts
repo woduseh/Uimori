@@ -9,6 +9,10 @@ import { PACKAGE_PRESENTATION_RENDERER_VERSION } from '../server/library/package
 import { renderNativeRisuMessage } from '../server/risu/risu-native-render.js';
 import { trackNativeRisuViewportDependency } from '../server/risu/risu-native-viewport.js';
 import { presentationViewportKeySuffix } from '../web/features/library/PackagePresentation.js';
+import {
+  deriveSceneRepresentation,
+  resolveDisplayTranslationJob,
+} from '../web/features/reader/scene-representation.js';
 import { nativeContent } from './fixtures/native-content.js';
 
 const apps: App[] = [];
@@ -449,5 +453,78 @@ describe('Batch presentation endpoint and viewport dependency tracking', () => {
     expect(presentationViewportKeySuffix('exact', { width: 1279, height: 800 })).toBe(
       ':e:1279x800'
     );
+  });
+
+  test('isolates missing sources and per-scene Lua render failures without breaking other scenes in a batch', async () => {
+    const { app } = await createTestApp();
+    const { chat, sourceIds } = createRisuBotChat(app, {
+      id: 'partial-failure-bot',
+      firstMes: 'Base text',
+      luaCode: `
+        listenEdit("editDisplay", function(id, data)
+          if string.find(data, "Scene 1:") then
+            error("intentional scene failure")
+          end
+          return data .. " [ok]"
+        end)
+      `,
+      sceneCount: 3,
+    });
+
+    const missingId = 'missing-source-id';
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/presentations/batch`,
+      payload: {
+        sourceIds: [sourceIds[0]!, missingId, sourceIds[1]!, sourceIds[2]!],
+        viewportWidth: 1280,
+        viewportHeight: 800,
+      },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    const parsed = libraryOperations.readPackagePresentations.output.parse(res.json());
+    expect(parsed.presentations[sourceIds[0]!]?.original.html).toContain('[ok]');
+    // Scene 2 renders cleanly even after Scene 1 threw inside the shared worker session.
+    expect(parsed.presentations[sourceIds[2]!]?.original.html).toContain('[ok]');
+    expect(parsed.presentations[missingId]).toBeUndefined();
+    expect(parsed.presentations[sourceIds[1]!]).toBeUndefined();
+    expect(parsed.errors?.[missingId]).toMatchObject({ status: 404, error: 'Source not found' });
+    expect(parsed.errors?.[sourceIds[1]!]).toMatchObject({
+      status: 500,
+      code: 'RISU_NATIVE_LUA_FAILED',
+    });
+  });
+
+  test('resolveDisplayTranslationJob matches deriveSceneRepresentation for stale translations', () => {
+    const source = { id: 'src-1', hash: 'hash-edited' };
+    const staleJob = {
+      id: 'job-1',
+      chatId: 'chat-1',
+      sourceRevision: 'src-1',
+      sourceHash: 'hash-original',
+      kind: 'translation' as const,
+      status: 'completed' as const,
+      revision: 1,
+      generation: 1,
+      attempt: 1,
+      error: null,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      result: {
+        sourceRevision: 'src-1',
+        sourceHash: 'hash-original',
+        text: '이전 번역',
+        mock: false,
+      },
+    };
+    const derived = deriveSceneRepresentation({
+      source,
+      jobs: [staleJob],
+      mode: 'translation',
+      translationRequestPending: false,
+    });
+    expect(resolveDisplayTranslationJob(source, [staleJob])).toEqual(derived.displayTranslation);
+    expect(derived.displayTranslation?.id).toBe('job-1');
   });
 });

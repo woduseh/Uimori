@@ -21,8 +21,9 @@
 //     {{hash}} already went through the injected, pure `pickHashRand`); `unsupported(name)` records a
 //     name the host cannot serve and returns ''.
 //   - Viewport reads use optional getViewport() instead of window.inner*. Without a supplied viewport,
-//     {{screenwidth}} and {{screenheight}} report unsupported. {{metadata::browserlanguage}} still
-//     routes to unsupported() instead of navigator.language. Nothing else in this file touched the DOM,
+//     {{screenwidth}} and {{screenheight}} report unsupported. `isMobile` also accepts a lazy
+//     `() => boolean` callback so hosts can detect `{{metadata::mobile}}` reads without eager evaluation.
+//     {{metadata::browserlanguage}} still routes to unsupported() instead of navigator.language. Nothing else in this file touched the DOM,
 //     and no callback here calls processScriptFull; the asset and display functions ({{asset}}, {{img}},
 //     {{emotion}}, {{bgm}}, {{inlay}}, {{source}}, ...) are registered upstream as 'doc_only', so they are
 //     never registered at all and are reported through ./cbs-parser.ts's unknown-name path.
