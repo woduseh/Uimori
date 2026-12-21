@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { ChatProfile } from '../../core/product.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import type { Settings } from '../../core/types.js';
@@ -66,24 +67,120 @@ export function readerJobIdsBatch(
   return bySource;
 }
 
+function shortHash(value: string): string {
+  return createHash('sha256').update(value).digest('base64url').slice(0, 12);
+}
+
+function narrativeLedgerRevisionsBySource(
+  store: Pick<Store, 'db'>,
+  chatId: string,
+  sourceIds: readonly string[],
+  chain?: readonly string[]
+): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!sourceIds.length) return out;
+  const rows = store.db
+    .prepare(
+      `SELECT source_id AS sourceId, id, seq, op, status, payload
+       FROM narrative_ledger_events
+       WHERE chat_id=?
+       ORDER BY seq, id`
+    )
+    .all(chatId) as {
+    sourceId: string | null;
+    id: string;
+    seq: number;
+    op: string;
+    status: string;
+    payload: string;
+  }[];
+  if (!rows.length) {
+    for (const id of sourceIds) out.set(id, '0');
+    return out;
+  }
+
+  const eventsBySource = new Map<string | null, string[]>();
+  for (const row of rows) {
+    const key = row.sourceId ?? null;
+    const entry = `${row.id}\0${row.seq}\0${row.op}\0${row.status}\0${row.payload}`;
+    const list = eventsBySource.get(key);
+    if (list) list.push(entry);
+    else eventsBySource.set(key, [entry]);
+  }
+
+  const rootEvents = eventsBySource.get(null);
+  const rootStamp = rootEvents ? shortHash(rootEvents.join('\n')) : '0';
+
+  if (chain?.length) {
+    const chainSet = new Set(chain);
+    if (sourceIds.every((id) => chainSet.has(id))) {
+      let currentStamp = rootStamp;
+      for (const nodeId of chain) {
+        if (sourceIds.includes(nodeId)) out.set(nodeId, currentStamp);
+        const nodeEvents = eventsBySource.get(nodeId);
+        if (nodeEvents) {
+          currentStamp = shortHash(`${currentStamp}\n${nodeId}\n${nodeEvents.join('\n')}`);
+        }
+      }
+      return out;
+    }
+  }
+
+  // Fallback for arbitrary or non-chain source sets: walk parent links from sources table.
+  const parentRows = store.db
+    .prepare('SELECT id, parent_revision AS parentRevision FROM sources WHERE chat_id=?')
+    .all(chatId) as { id: string; parentRevision: string | null }[];
+  const parentById = new Map(parentRows.map((row) => [row.id, row.parentRevision]));
+  const stampBeforeCache = new Map<string, string>();
+
+  const computeStampBefore = (id: string, visiting = new Set<string>()): string => {
+    const cached = stampBeforeCache.get(id);
+    if (cached !== undefined) return cached;
+    const parent = parentById.get(id) ?? null;
+    if (!parent || visiting.has(parent)) {
+      stampBeforeCache.set(id, rootStamp);
+      return rootStamp;
+    }
+    visiting.add(id);
+    const parentBefore = computeStampBefore(parent, visiting);
+    const parentEvents = eventsBySource.get(parent);
+    const stamp = parentEvents
+      ? shortHash(`${parentBefore}\n${parent}\n${parentEvents.join('\n')}`)
+      : parentBefore;
+    stampBeforeCache.set(id, stamp);
+    return stamp;
+  };
+
+  for (const id of sourceIds) {
+    out.set(id, computeStampBefore(id));
+  }
+  return out;
+}
+
 export function readerPresentationRevisions(
   store: Pick<Store, 'db' | 'product'>,
   chatId: string,
   sourceIds: string[],
   profile?: ChatProfile,
-  chatSettings?: Settings
+  chatSettings?: Settings,
+  chain?: readonly string[]
 ): Record<string, string> {
   const ids = JSON.stringify(sourceIds);
   const shared = store.db
     .prepare(`SELECT MAX(revision) AS revision FROM (
       SELECT COALESCE(MAX(seq),0) AS revision FROM events WHERE chat_id=? AND kind GLOB 'asset.*'
-      UNION ALL SELECT COALESCE(MAX(seq),0) FROM events WHERE chat_id=? AND kind GLOB 'narrative.*'
       UNION ALL SELECT COALESCE(MAX(seq),0) FROM events WHERE chat_id=? AND kind IN ('profile.updated','prompt-workspace.updated','chat.variables.changed','source.deleted')
       UNION ALL SELECT ?
     )`)
-    .get(chatId, chatId, chatId, latestPromptWorkspaceUpdate(store.db)?.seq ?? 0) as {
+    .get(chatId, chatId, latestPromptWorkspaceUpdate(store.db)?.seq ?? 0) as {
     revision: number;
   };
+  const frameDefaultsRow = store.db
+    .prepare('SELECT defaults_json AS defaultsJson FROM chat_turn_frame WHERE chat_id=?')
+    .get(chatId) as { defaultsJson?: string | null } | undefined;
+  const rawDefaults = frameDefaultsRow?.defaultsJson?.trim();
+  const frameDefaultsStamp = rawDefaults && rawDefaults !== '{}' ? shortHash(rawDefaults) : '0';
+  const ledgerBySource = narrativeLedgerRevisionsBySource(store, chatId, sourceIds, chain);
   const head = headDependent(store, chatId, ids, profile)
     ? (
         store.db
@@ -118,7 +215,7 @@ export function readerPresentationRevisions(
   return Object.fromEntries(
     sourceIds.map((id) => [
       id,
-      `${shared.revision}:${head}:${ownBySource.get(id) ?? 0}:${assetsFlag}`,
+      `${shared.revision}:${frameDefaultsStamp}:${ledgerBySource.get(id) ?? '0'}:${head}:${ownBySource.get(id) ?? 0}:${assetsFlag}`,
     ])
   );
 }

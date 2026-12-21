@@ -79,7 +79,7 @@ export function ContentAttachments({
     ? `필수 모듈을 확인할 수 없어요. 자료가 누락됐거나 의존 관계가 충돌하는지 확인해 주세요. (${toUiMessage(resolveQuery.error)})`
     : null;
   const loadError = changeError ?? readError;
-  const busy = changing || resolveQuery.isFetching;
+  const busy = changing || resolveQuery.isPending;
 
   useEffect(() => {
     if (readError) latest.current.onError(readError);

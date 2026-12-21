@@ -18,8 +18,9 @@ import {
 } from './package-presentation.js';
 import { nativeSourceIdentity, nativeSourceSnapshot } from '../risu/risu-native-actions.js';
 import { nativeRisuSessionKey } from '../risu/risu-native-context.js';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { readSourceStoredSnapshot } from '../execution/run-projections.js';
-import { executionSnapshot } from '../execution/execution-snapshot.js';
+import { resolveReaderPresentationNarrative } from '../story/narrative-context.js';
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { readDisplayViewport } from '../display-viewport.js';
 import { ByteBoundedCache } from '../byte-bounded-cache.js';
@@ -250,16 +251,54 @@ function preparePresentation(
     };
   }
   const currentSettings = resolveRunSettings(store.db, chat.settings);
-  const restored = {
-    ...executionSnapshot(
-      store,
-      { ...stored, settings: currentSettings },
-      { narrativeAudience: 'reader' }
-    ),
-    settings: currentSettings,
-  };
+  const allowBotAssets = botAssetsEnabled(currentSettings);
+  const restored = settled
+    ? (() => {
+        const base = { ...saved, settings: currentSettings, profile: baseProfile };
+        const narrative = store.narrativeLedger
+          ? resolveReaderPresentationNarrative(store, base, chat)
+          : undefined;
+        return narrative ? { ...base, narrative } : base;
+      })()
+    : { ...stored, settings: currentSettings };
+  const otherPackages = (restored.profile?.packages ?? [])
+    .filter((pkg) => pkg.id !== restored.profile?.nativeWork?.id)
+    .map((pkg) => ({
+      id: pkg.id,
+      revision: pkg.revision,
+      images: (pkg.images ?? []).map((img) => img.blobHash),
+    }));
+  const nonRisuKey = digest({
+    version: PACKAGE_PRESENTATION_RENDERER_VERSION,
+    chatId,
+    source: { id: source.id, hash: source.hash },
+    translation: translationIdentity,
+    allowBotAssets,
+    request: restored.request,
+    workDirectionValues: restored.workDirection?.values ?? null,
+    workSession: restored.profile?.workSession ?? null,
+    packageStart: restored.packageStart ?? null,
+    visualReceipt: restored.visualReceipt ?? null,
+    nativeWork: restored.profile?.nativeWork
+      ? { id: restored.profile.nativeWork.id, revision: restored.profile.nativeWork.revision }
+      : null,
+    otherPackages,
+    narrative: restored.narrative
+      ? {
+          workId: restored.narrative.workId,
+          workRevision: restored.narrative.workRevision,
+          isNativeWork: restored.narrative.isNativeWork,
+          graphDigest: restored.narrative.graphDigest,
+          ledgerDigest: restored.narrative.ledgerDigest,
+          policyKey: restored.narrative.policyKey,
+          storyUiAssetUrls: restored.narrative.storyUiAssetUrls,
+          allowedVisualImageIds: restored.narrative.allowedVisualImageIds,
+          visualScene: restored.narrative.visualScene ?? null,
+        }
+      : null,
+  });
   return {
-    key: keyOf({ snapshot: digest(restored) }),
+    key: nonRisuKey,
     compute: async () => {
       const presentation = await buildPackagePresentation(restored, {
         ...source,

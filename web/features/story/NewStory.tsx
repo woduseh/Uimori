@@ -154,7 +154,7 @@ export function NewStory({
   const [personaChosen, setPersonaChosen] = useState(initialPersona !== undefined);
   const [appliedDefaults, setAppliedDefaults] = useState<{
     bot: string;
-    library: Library;
+    personaRef: string | null;
     revision: number;
   } | null>(null);
   const [missingDefaultError, setMissingDefaultError] = useState<string | null>(null);
@@ -162,7 +162,7 @@ export function NewStory({
   const [loadedContents, setLoadedContents] = useState<Record<string, Content>>({});
   const [resolvedPackages, setResolvedPackages] = useState<{
     selection: string;
-    library: Library;
+    libraryKey: string;
   } | null>(null);
   const [configure, setConfigure] = useState(
     !quickStart || !initialBot || initialPersona !== undefined || initialModules !== undefined
@@ -195,6 +195,13 @@ export function NewStory({
     queryFn: ({ signal }) => callEndpoint(chatEndpoints.readBotDefaults, { botId }, signal),
     enabled: Boolean(botId && !personaChosen && !submitted.current),
   });
+  const defaultPersonaChoice = defaultsQuery.data
+    ? newChatPersona(defaultsQuery.data.persona)
+    : null;
+  const currentDefaultPersona = defaultPersonaChoice
+    ? library.contents.find((item) => item.id === defaultPersonaChoice.id)
+    : undefined;
+  const currentDefaultPersonaRef = currentDefaultPersona ? refValue(currentDefaultPersona) : null;
   useEffect(() => {
     if (!botId || personaChosen || submitted.current) return;
     if (!defaultsQuery.data) {
@@ -202,18 +209,28 @@ export function NewStory({
       setMissingDefaultError(null);
       return;
     }
-    const selected = newChatPersona(defaultsQuery.data.persona);
-    const current = selected && library.contents.find((item) => item.id === selected.id);
-    if (selected && !current) {
+    if (defaultPersonaChoice && !currentDefaultPersona) {
       setMissingDefaultError('기본 페르소나가 삭제됐어요. 시작 페르소나를 직접 선택해 주세요.');
       setPersona('');
       setAppliedDefaults(null);
     } else {
       setMissingDefaultError(null);
-      setPersona(current ? refValue(current) : '');
-      setAppliedDefaults({ bot, library, revision: defaultsQuery.data.revision });
+      setPersona(currentDefaultPersonaRef ?? '');
+      setAppliedDefaults({
+        bot,
+        personaRef: currentDefaultPersonaRef,
+        revision: defaultsQuery.data.revision,
+      });
     }
-  }, [botId, bot, personaChosen, library, defaultsQuery.data]);
+  }, [
+    botId,
+    bot,
+    personaChosen,
+    defaultPersonaChoice,
+    currentDefaultPersona,
+    currentDefaultPersonaRef,
+    defaultsQuery.data,
+  ]);
   const defaultsError = personaChosen
     ? null
     : (missingDefaultError ?? (defaultsQuery.error ? toUiMessage(defaultsQuery.error) : null));
@@ -224,10 +241,11 @@ export function NewStory({
   const defaultsReady =
     !!submitted.current ||
     personaChosen ||
-    (!defaultsQuery.isFetching &&
+    (!defaultsQuery.isPending &&
+      !(defaultsQuery.isFetching && defaultsQuery.isStale) &&
       !defaultsError &&
       appliedDefaults?.bot === bot &&
-      appliedDefaults.library === library &&
+      appliedDefaults.personaRef === currentDefaultPersonaRef &&
       appliedDefaults.revision === defaultsQuery.data?.revision);
 
   const selectedKeys = [...new Set([bot, persona, ...modules].filter(Boolean))];
@@ -293,10 +311,14 @@ export function NewStory({
       const next = previous.map(currentKey);
       return next.some((key, index) => key !== previous[index]) ? next : previous;
     });
-    setResolvedPackages({ selection: packageSelection, library });
-  }, [packagesQuery.data, packageSelection, library]);
+    setResolvedPackages({ selection: packageSelection, libraryKey });
+  }, [packagesQuery.data, packageSelection, libraryKey]);
 
-  const packageLoading = packagesQuery.isFetching;
+  const packageLoading =
+    packagesQuery.isPending ||
+    (packagesQuery.isFetching &&
+      (resolvedPackages?.selection !== packageSelection ||
+        resolvedPackages.libraryKey !== libraryKey));
   const packageError = packagesQuery.error ? toUiMessage(packagesQuery.error) : null;
   const retryPackages = () => {
     void packagesQuery.refetch();
@@ -306,7 +328,7 @@ export function NewStory({
     (!packageLoading &&
       !packageError &&
       resolvedPackages?.selection === packageSelection &&
-      resolvedPackages.library === library);
+      resolvedPackages.libraryKey === libraryKey);
   function captureSelection(): StorySelection {
     if (!defaultsReady) throw new UiError('기본 페르소나를 확인한 뒤 시작해 주세요.');
     if (!packagesReady) throw new UiError('선택한 자료를 불러온 뒤 시작해 주세요.');

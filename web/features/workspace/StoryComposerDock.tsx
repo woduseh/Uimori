@@ -214,7 +214,7 @@ export function StoryComposerDock() {
             chatId={s.selected}
             refreshKey={
               s.detail
-                ? `${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.reader.cursor}`
+                ? `${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.profile?.revision ?? ''}:${s.active?.id ?? ''}`
                 : null
             }
             compact={compact}

@@ -137,12 +137,41 @@ function normalizeSearch(value: string): string {
   return value.normalize('NFKC').toLowerCase();
 }
 
-export function matchEntityMentions(
-  text: string,
+type CompiledMentionTerm = {
+  entityId: string;
+  term: string;
+  pattern: RegExp | null;
+};
+
+type CompiledEntityMatcher = {
+  terms: readonly CompiledMentionTerm[];
+};
+
+const compiledMatcherCache = new WeakMap<
+  readonly Pick<VisibleEntity, 'id' | 'name' | 'aliases'>[],
+  CompiledEntityMatcher
+>();
+
+function compileMentionPattern(term: string): RegExp {
+  const escaped = escapeRegex(term);
+  return HANGUL_OR_CJK_RE.test(term)
+    ? new RegExp(
+        `(?<![가-힣ㄱ-ㅎㅏ-ㅣa-z0-9])(${escaped})((?:\\s*(?:${KO_TITLES}))?(?:${KO_PARTICLES}){0,2})(?=$|[^가-힣ㄱ-ㅎㅏ-ㅣa-z0-9])`,
+        'gu'
+      )
+    : ASCII_TERM_RE.test(term)
+      ? new RegExp(`(?<![a-z0-9])(${escaped})()(?!\\w)`, 'gu')
+      : new RegExp(
+          `(?<![가-힣ㄱ-ㅎㅏ-ㅣa-z0-9])(${escaped})((?:\\s*(?:${KO_TITLES}))?(?:${KO_PARTICLES}){0,2})(?=$|[^가-힣ㄱ-ㅎㅏ-ㅣa-z0-9])`,
+          'gu'
+        );
+}
+
+function compileEntityMentionMatcher(
   entities: readonly Pick<VisibleEntity, 'id' | 'name' | 'aliases'>[]
-): EntityMentionMatch[] {
-  if (!text.trim() || !entities.length) return [];
-  const haystack = normalizeSearch(text);
+): CompiledEntityMatcher {
+  const cached = compiledMatcherCache.get(entities);
+  if (cached) return cached;
 
   // Build owner map to guard shared / homonym aliases across entities.
   const ownerByTerm = new Map<string, Set<string>>();
@@ -166,11 +195,11 @@ export function matchEntityMentions(
     rawTermsByEntity.set(entity.id, terms);
   }
 
-  const unambiguous: { entityId: string; term: string }[] = [];
+  const unambiguous: CompiledMentionTerm[] = [];
   for (const [entityId, terms] of rawTermsByEntity) {
     for (const term of terms) {
       if ((ownerByTerm.get(term)?.size ?? 0) === 1) {
-        unambiguous.push({ entityId, term });
+        unambiguous.push({ entityId, term, pattern: null });
       }
     }
   }
@@ -182,33 +211,38 @@ export function matchEntityMentions(
       (a.entityId < b.entityId ? -1 : a.entityId > b.entityId ? 1 : 0)
   );
 
+  const matcher: CompiledEntityMatcher = { terms: unambiguous };
+  compiledMatcherCache.set(entities, matcher);
+  return matcher;
+}
+
+function matchWithCompiledMatcher(
+  text: string,
+  matcher: CompiledEntityMatcher
+): EntityMentionMatch[] {
+  if (!text.trim() || !matcher.terms.length) return [];
+  const haystack = normalizeSearch(text);
   const occupied: { start: number; end: number }[] = [];
   const matches: EntityMentionMatch[] = [];
 
-  for (const { entityId, term } of unambiguous) {
-    const escaped = escapeRegex(term);
-    const pattern = HANGUL_OR_CJK_RE.test(term)
-      ? new RegExp(
-          `(?<![가-힣ㄱ-ㅎㅏ-ㅣa-z0-9])(${escaped})((?:\\s*(?:${KO_TITLES}))?(?:${KO_PARTICLES}){0,2})(?=$|[^가-힣ㄱ-ㅎㅏ-ㅣa-z0-9])`,
-          'gu'
-        )
-      : ASCII_TERM_RE.test(term)
-        ? new RegExp(`(?<![a-z0-9])(${escaped})()(?!\\w)`, 'gu')
-        : new RegExp(
-            `(?<![가-힣ㄱ-ㅎㅏ-ㅣa-z0-9])(${escaped})((?:\\s*(?:${KO_TITLES}))?(?:${KO_PARTICLES}){0,2})(?=$|[^가-힣ㄱ-ㅎㅏ-ㅣa-z0-9])`,
-            'gu'
-          );
-
-    for (const m of haystack.matchAll(pattern)) {
-      const start = m.index ?? -1;
-      if (start < 0) continue;
+  for (const entry of matcher.terms) {
+    if (!haystack.includes(entry.term)) continue;
+    const pattern = (entry.pattern ??= compileMentionPattern(entry.term));
+    pattern.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = pattern.exec(haystack)) !== null) {
+      const start = m.index;
       const fullText = m[0]!;
+      if (fullText.length === 0) {
+        pattern.lastIndex++;
+        continue;
+      }
       const end = start + fullText.length;
       if (occupied.some((span) => start < span.end && end > span.start)) continue;
       occupied.push({ start, end });
       matches.push({
-        entityId,
-        term,
+        entityId: entry.entityId,
+        term: entry.term,
         matchedText: fullText,
         suffix: (m[2] ?? '').trim(),
         start,
@@ -219,6 +253,14 @@ export function matchEntityMentions(
 
   matches.sort((a, b) => a.start - b.start || b.end - a.end);
   return matches;
+}
+
+export function matchEntityMentions(
+  text: string,
+  entities: readonly Pick<VisibleEntity, 'id' | 'name' | 'aliases'>[]
+): EntityMentionMatch[] {
+  if (!text.trim() || !entities.length) return [];
+  return matchWithCompiledMatcher(text, compileEntityMentionMatcher(entities));
 }
 
 function splitClausesPreservingQuotes(text: string): string[] {
@@ -319,7 +361,7 @@ type MentionClassification = 'present' | 'remote' | 'absent' | 'mentioned';
 
 function classifyClauseMentions(
   clause: string,
-  entities: readonly VisibleEntity[],
+  characterMatcher: CompiledEntityMatcher,
   options: { isFlashbackScene?: boolean } = {}
 ): { entityId: string; role: MentionClassification; detail: string }[] {
   const results: { entityId: string; role: MentionClassification; detail: string }[] = [];
@@ -328,7 +370,7 @@ function classifyClauseMentions(
   const absenceCueRe = options.isFlashbackScene ? ABSENCE_CUE_FLASHBACK_RE : ABSENCE_CUE_RE;
 
   for (const subClause of subClauses) {
-    const matches = matchEntityMentions(subClause, entities);
+    const matches = matchWithCompiledMatcher(subClause, characterMatcher);
     if (!matches.length) continue;
     const normalizedSub = normalizeSearch(subClause);
 
@@ -554,13 +596,17 @@ export function selectActiveCast(
   let isTerseAmbiguousInput = false;
 
   if (autoInfer) {
+    const characterMatcher = compileEntityMentionMatcher(characterEntities);
+    const locationMatcher = locationEntities.length
+      ? compileEntityMentionMatcher(locationEntities)
+      : null;
     // Priority 2 (Temporal Precedence — Sia #7): Current input clause analysis runs BEFORE
     // openingStaging and recent-scene so explicit current-turn actions ("그날 밤 서하가 문을 열었다",
     // "서하에게 전화를 걸었다") supersede older staging or prior-scene roles!
     const isFlashbackScene = Boolean(visible.scope.timeAnchor);
     const requestClauses = splitClausesPreservingQuotes(options.request);
     for (const clause of requestClauses) {
-      for (const hit of classifyClauseMentions(clause, characterEntities, { isFlashbackScene })) {
+      for (const hit of classifyClauseMentions(clause, characterMatcher, { isFlashbackScene })) {
         const existing = inputRoles.get(hit.entityId);
         // Later definitive cues (present / remote / absent) reflect chronological state change
         // within the current turn (e.g. "서하가 들어왔다. 잠시 후 서하가 떠났다." -> absent),
@@ -569,9 +615,9 @@ export function selectActiveCast(
           inputRoles.set(hit.entityId, { role: hit.role, detail: hit.detail });
         }
       }
-      if (!activeLocationId && locationEntities.length) {
+      if (!activeLocationId && locationMatcher) {
         const normalizedClause = normalizeSearch(clause);
-        const locMatches = matchEntityMentions(clause, locationEntities);
+        const locMatches = matchWithCompiledMatcher(clause, locationMatcher);
         for (const locMatch of locMatches) {
           const afterLoc = normalizedClause.slice(locMatch.end, locMatch.end + 18);
           if (NEGATED_LOCATION_RE.test(afterLoc)) continue;
@@ -649,7 +695,7 @@ export function selectActiveCast(
       const recentClauses = splitClausesPreservingQuotes(lastSceneTail);
       const seenRecent = new Set<string>();
       for (const clause of recentClauses) {
-        for (const hit of classifyClauseMentions(clause, characterEntities)) {
+        for (const hit of classifyClauseMentions(clause, characterMatcher)) {
           if (hit.role === 'present' && !seenRecent.has(hit.entityId)) {
             seenRecent.add(hit.entityId);
             recentSceneActiveIds.push(hit.entityId);

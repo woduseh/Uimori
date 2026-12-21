@@ -12,7 +12,14 @@ const WORKER_INIT_TIMEOUT_MS = 10_000;
 const WORKER_RENDER_TIMEOUT_MS = 2500;
 const RENDER_CACHE_MAX_ENTRIES = 128;
 
-type PendingRequest = {
+type QueuedRequest = {
+  id: number;
+  message: WorkScriptWorkerRenderRequest;
+  resolve: (result: WorkScriptWorkerRenderResult) => void;
+};
+
+type ActiveRequest = {
+  id: number;
   resolve: (result: WorkScriptWorkerRenderResult) => void;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -20,7 +27,8 @@ type PendingRequest = {
 let sharedWorker: Worker | null = null;
 let workerInitialized = false;
 let nextRequestId = 1;
-const pending = new Map<number, PendingRequest>();
+let activeRequest: ActiveRequest | null = null;
+const dispatchQueue: QueuedRequest[] = [];
 const inFlightByKey = new Map<string, Promise<WorkScriptWorkerRenderResult>>();
 const renderCache = new Map<string, WorkScriptWorkerRenderResult>();
 
@@ -55,7 +63,7 @@ function cacheSet(key: string, value: WorkScriptWorkerRenderResult): void {
   renderCache.set(key, value);
 }
 
-function resetWorker(reasonCode: string, reasonMessage: string): void {
+function terminateWorker(): void {
   workerInitialized = false;
   if (sharedWorker) {
     try {
@@ -63,17 +71,67 @@ function resetWorker(reasonCode: string, reasonMessage: string): void {
     } catch {}
     sharedWorker = null;
   }
-  for (const [id, entry] of pending.entries()) {
-    clearTimeout(entry.timer);
-    entry.resolve({
+}
+
+function resetWorker(reasonCode: string, reasonMessage: string): void {
+  terminateWorker();
+  if (activeRequest) {
+    const current = activeRequest;
+    activeRequest = null;
+    clearTimeout(current.timer);
+    current.resolve({
       ok: false,
       code: reasonCode,
       message: reasonMessage,
       logs: [],
       elapsedMs: WORKER_RENDER_TIMEOUT_MS,
     });
-    pending.delete(id);
   }
+  while (dispatchQueue.length > 0) {
+    const queued = dispatchQueue.shift()!;
+    queued.resolve({
+      ok: false,
+      code: reasonCode,
+      message: reasonMessage,
+      logs: [],
+      elapsedMs: 0,
+    });
+  }
+}
+
+function pumpQueue(): void {
+  if (activeRequest !== null || dispatchQueue.length === 0) return;
+  const worker = getOrCreateWorker();
+  if (!worker) {
+    while (dispatchQueue.length > 0) {
+      const queued = dispatchQueue.shift()!;
+      queued.resolve({
+        ok: false,
+        code: 'WORKER_UNAVAILABLE',
+        message: 'Web Worker is unavailable in this environment',
+        logs: [],
+        elapsedMs: 0,
+      });
+    }
+    return;
+  }
+  const next = dispatchQueue.shift()!;
+  const timeoutMs = workerInitialized ? WORKER_RENDER_TIMEOUT_MS : WORKER_INIT_TIMEOUT_MS;
+  const timer = setTimeout(() => {
+    if (activeRequest?.id !== next.id) return;
+    activeRequest = null;
+    terminateWorker();
+    next.resolve({
+      ok: false,
+      code: 'SCRIPT_TIMEOUT',
+      message: 'renderView exceeded browser worker timeout',
+      logs: [],
+      elapsedMs: timeoutMs,
+    });
+    pumpQueue();
+  }, timeoutMs);
+  activeRequest = { id: next.id, resolve: next.resolve, timer };
+  worker.postMessage(next.message);
 }
 
 function getOrCreateWorker(): Worker | null {
@@ -86,11 +144,12 @@ function getOrCreateWorker(): Worker | null {
     const data = event.data;
     if (!data || typeof data.id !== 'number') return;
     workerInitialized = true;
-    const entry = pending.get(data.id);
-    if (!entry) return;
-    clearTimeout(entry.timer);
-    pending.delete(data.id);
-    entry.resolve(data.result);
+    if (!activeRequest || activeRequest.id !== data.id) return;
+    const current = activeRequest;
+    activeRequest = null;
+    clearTimeout(current.timer);
+    current.resolve(data.result);
+    pumpQueue();
   };
   worker.onerror = (event) => {
     resetWorker('WORKER_ERROR', event.message || 'Script worker encountered an error');
@@ -156,21 +215,7 @@ export async function renderWorkViewInWorker(params: {
   }
 
   const id = nextRequestId++;
-  const timeoutMs = workerInitialized ? WORKER_RENDER_TIMEOUT_MS : WORKER_INIT_TIMEOUT_MS;
   const promise = new Promise<WorkScriptWorkerRenderResult>((resolve) => {
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      resetWorker('SCRIPT_TIMEOUT', 'renderView exceeded browser worker timeout');
-      resolve({
-        ok: false,
-        code: 'SCRIPT_TIMEOUT',
-        message: 'renderView exceeded browser worker timeout',
-        logs: [],
-        elapsedMs: timeoutMs,
-      });
-    }, timeoutMs);
-
-    pending.set(id, { resolve, timer });
     const message: WorkScriptWorkerRenderRequest = {
       id,
       kind: 'renderView',
@@ -178,7 +223,8 @@ export async function renderWorkViewInWorker(params: {
       payload: params.payload,
       disableBotAssets: params.disableBotAssets,
     };
-    worker.postMessage(message);
+    dispatchQueue.push({ id, message, resolve });
+    pumpQueue();
   }).finally(() => {
     inFlightByKey.delete(key);
   });

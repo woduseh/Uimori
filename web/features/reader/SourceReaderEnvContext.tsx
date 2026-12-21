@@ -61,6 +61,7 @@ export type SourceReaderVolatileEnv = {
   nativeInteractionRevision?: number;
   storyUiRunActive?: boolean;
   workState?: Record<string, unknown>;
+  workStateReady?: boolean;
   workControls?: Record<string, unknown> | null;
   customViewMeta?: CustomViewMetaContext;
   readerScenes?: readonly { sourceId: string; text: string }[];

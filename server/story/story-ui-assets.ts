@@ -30,7 +30,7 @@ import { sha256Hex } from '../../core/sha256.js';
 import type { ChatProfile } from '../../core/product.js';
 import { filterReadingImageAliases, isSafeReadingImageUrl } from '../../core/reading-markdown.js';
 import type { Chat, RunSnapshot } from '../../core/types.js';
-import { resolvePackageProfile } from '../library/package-features.js';
+import { resolvePackageModules } from '../library/package-features.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { createNativeRisuCbs } from '../risu/risu-native-cbs.js';
 import {
@@ -81,18 +81,26 @@ export function resolveChatNativeWorkState(
   }
   let hasLegacyRisuAttachment = false;
   if (nativeWork && resolvedProfile.packageAttachments?.length) {
-    try {
-      const resolved = resolvePackageProfile(store.product, resolvedProfile);
-      hasLegacyRisuAttachment = Boolean(resolved.packages?.some((pkg) => Boolean(pkg.nativeRisu)));
-    } catch {
-      for (const attachment of resolvedProfile.packageAttachments) {
-        try {
-          const content = store.product.stored('content', attachment.id);
-          if (isLegacyRisuContent(content)) {
-            hasLegacyRisuAttachment = true;
-            break;
-          }
-        } catch {}
+    const extraRoots = [
+      ...(nativeWork.work.modules ?? []).map((mod) => ({ ...mod, role: 'module' as const })),
+      ...resolvedProfile.packageAttachments.filter(
+        (attachment) => !(attachment.role === 'bot' && attachment.id === nativeWork.id)
+      ),
+    ];
+    if (extraRoots.length > 0) {
+      try {
+        const resolved = resolvePackageModules(store.product, extraRoots, { latest: true });
+        hasLegacyRisuAttachment = resolved.packages.some((pkg) => Boolean(pkg.nativeRisu));
+      } catch {
+        for (const attachment of extraRoots) {
+          try {
+            const content = store.product.stored('content', attachment.id);
+            if (isLegacyRisuContent(content)) {
+              hasLegacyRisuAttachment = true;
+              break;
+            }
+          } catch {}
+        }
       }
     }
   }
@@ -104,7 +112,7 @@ export function resolveChatNativeWorkState(
 }
 
 export function projectNativeWorkVisualCatalog(
-  store: Pick<Store, 'db'> & Partial<Pick<Store, 'narrativeLedger' | 'history'>>,
+  store: Pick<Store, 'db'> & Partial<Pick<Store, 'narrativeLedger' | 'history' | 'historyMeta'>>,
   work: NativeWorkContent,
   allowBotAssets: boolean,
   options: {
@@ -120,17 +128,27 @@ export function projectNativeWorkVisualCatalog(
 } {
   const existingRisuUrls = options.existingRisuUrls ?? new Map<string, string | null>();
   const graph = readNarrativeGraph(store.db, work.id);
-  const history =
-    options.chatId && store.history && options.throughSourceId
-      ? store.history(options.throughSourceId)
+  const ancestry =
+    options.chatId && options.throughSourceId
+      ? store.historyMeta
+        ? store.historyMeta(options.throughSourceId).map((entry) => ({
+            revision: entry.revision,
+            contentHash: entry.contentHash,
+          }))
+        : store.history
+          ? store.history(options.throughSourceId).map((entry) => ({
+              revision: entry.revision,
+              contentHash: entry.contentHash ?? sha256Hex(entry.text),
+            }))
+          : []
       : [];
-  const ancestry = history.map((entry) => ({
-    revision: entry.revision,
-    contentHash: entry.contentHash ?? sha256Hex(entry.text),
-  }));
   const events =
     options.chatId && store.narrativeLedger
-      ? store.narrativeLedger.listAncestryEvents(options.chatId, options.throughSourceId ?? null)
+      ? store.narrativeLedger.listAncestryEvents(
+          options.chatId,
+          options.throughSourceId ?? null,
+          ancestry.map((entry) => entry.revision)
+        )
       : [];
   const replayed = replayNarrativeLedger(
     {

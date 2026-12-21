@@ -93,6 +93,7 @@ export function storyUiRoutes(
         const scenes = store.history(at).map((entry) => ({ id: entry.revision, text: entry.text }));
         scenePins = latestStoryUiPins(scenes, 16);
       }
+      if (scenePins.length === 0) return { pins: [] };
       const allowAssets = botAssetsEnabled(resolveRunSettings(store.db, chat.settings));
       const { nativeWork } = resolveChatNativeWorkState(store, chatId, chat);
       const nativePinCatalog = nativeWork

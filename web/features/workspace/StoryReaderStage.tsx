@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, ListRestart } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { chatEndpoints, storyEndpoints } from '#contracts';
@@ -396,7 +396,11 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
         signal
       ),
     enabled: shouldLoadWorkState,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === activeChatId ? keepPreviousData(previousData) : undefined,
   });
+  const workStateReady =
+    !shouldLoadWorkState || workStateQuery.data !== undefined || !workStateQuery.isPending;
 
   const onRunWorkScriptAction = useStableHandler(
     async (call: WorkScriptActionCall): Promise<WorkScriptActionCallResult | undefined> => {
@@ -554,16 +558,18 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     };
   }, [activeWorkPresentation, s.detail?.chat.botId, s.bot?.id, s.bot?.title]);
 
+  const firstSource = s.sources[0];
+  const firstRun = firstSource?.runId ? runsById.get(firstSource.runId) : undefined;
+  const hasAuthoredOpening = firstRun?.packageStart?.mode === 'authored';
+  const authoredOpeningId = hasAuthoredOpening ? (firstRun?.packageStart?.startId ?? null) : null;
+  const authoredOpeningFallbackTitle = hasAuthoredOpening
+    ? (firstRun?.packageStart?.title ?? null)
+    : null;
   const customViewMeta = useMemo<CustomViewMetaContext | undefined>(() => {
     if (!s.detail?.reader.isNativeWork) return undefined;
-    const firstSource = s.sources[0];
-    const firstRun = firstSource?.runId ? runsById.get(firstSource.runId) : undefined;
-    const hasAuthoredOpening = firstRun?.packageStart?.mode === 'authored';
-    const openingId = hasAuthoredOpening ? (firstRun?.packageStart?.startId ?? null) : null;
-    const openingTitle = openingId
-      ? (activeWorkPresentation?.openings?.find((o) => o.id === openingId)?.title ??
-        firstRun?.packageStart?.title ??
-        null)
+    const openingTitle = authoredOpeningId
+      ? (activeWorkPresentation?.openings?.find((o) => o.id === authoredOpeningId)?.title ??
+        authoredOpeningFallbackTitle)
       : null;
     const sceneCount = s.detail.reader.total ?? s.sources.length;
     const turnNumber = Math.max(0, sceneCount - (hasAuthoredOpening ? 1 : 0));
@@ -578,7 +584,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     }));
     return {
       canChangeOpening: Boolean(s.detail.reader.canChangePackageStart),
-      openingId,
+      openingId: authoredOpeningId,
       openingTitle,
       userName: s.persona?.title?.trim() || 'User',
       sceneCount,
@@ -593,7 +599,9 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     s.detail?.reader.canChangePackageStart,
     s.detail?.reader.total,
     s.sources,
-    runsById,
+    hasAuthoredOpening,
+    authoredOpeningId,
+    authoredOpeningFallbackTitle,
     activeWorkPresentation?.openings,
     s.persona?.title,
     workStateQuery.data?.workState?.bgm,
@@ -697,6 +705,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       nativeInteractionRevision: s.nativeInteractionRevision,
       storyUiRunActive,
       workState: workStateQuery.data?.workState,
+      workStateReady,
       workControls: workStateQuery.data?.workControls,
       customViewMeta,
       readerScenes,
@@ -708,6 +717,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       s.nativeInteractionRevision,
       storyUiRunActive,
       workStateQuery.data?.workState,
+      workStateReady,
       workStateQuery.data?.workControls,
       customViewMeta,
       readerScenes,
@@ -776,6 +786,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
             workViewCss={activeWorkPresentation.css?.viewCss}
             workControls={workStateQuery.data?.workControls}
             workState={workStateQuery.data?.workState}
+            workStateReady={workStateReady}
             viewMeta={customViewMeta}
             scriptRuntime={customViewScriptRuntime}
             imageAliases={effectiveBotAssetsEnabled ? s.detail.reader.imageAliases : undefined}

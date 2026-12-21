@@ -152,7 +152,7 @@ export function useReaderLoader({
   const viewKey = selected;
   const [loadedDetail, setDetail] = useState<ReaderDetail | null>(null);
   const [readerStatus, setReaderStatus] = useState<ReaderViewStatus>({ status: 'idle' });
-  const [connected, setConnected] = useState(false);
+  const [connected, setConnected] = useState(() => liveStream().state() !== 'down');
   const [nativeInteractionRevision, setNativeInteractionRevision] = useState(0);
   const [pageSize, setPageSize] = useState(currentReaderPageSize);
 
@@ -336,6 +336,41 @@ export function useReaderLoader({
           const available = new Map(
             [...(cached?.sources ?? []), ...value.sources].map((source) => [source.id, source])
           );
+          const nextSources = value
+            .reader!.order.map((itemId) => available.get(itemId)!)
+            .filter(Boolean);
+          const stableSources =
+            cached &&
+            nextSources.length === cached.sources.length &&
+            nextSources.every((item, idx) => item === cached.sources[idx])
+              ? cached.sources
+              : nextSources;
+          const orderSet = new Set(value.reader!.order);
+          const nextJobs = [
+            ...(cached?.jobs ?? []).filter(
+              (job) => !changed.has(job.sourceRevision) && orderSet.has(job.sourceRevision)
+            ),
+            ...value.jobs,
+          ];
+          const stableJobs =
+            cached &&
+            nextJobs.length === cached.jobs.length &&
+            nextJobs.every((item, idx) => item === cached.jobs[idx])
+              ? cached.jobs
+              : nextJobs;
+          const cachedIllustrations = cached?.illustrations ?? [];
+          const nextIllustrations = [
+            ...cachedIllustrations.filter(
+              (item) => !changed.has(item.sourceRevision) && orderSet.has(item.sourceRevision)
+            ),
+            ...(value.illustrations ?? []),
+          ];
+          const stableIllustrations =
+            cached?.illustrations &&
+            nextIllustrations.length === cachedIllustrations.length &&
+            nextIllustrations.every((item, idx) => item === cachedIllustrations[idx])
+              ? cached.illustrations
+              : nextIllustrations;
           const merged: ReaderDetail = {
             ...value,
             reader: {
@@ -345,23 +380,9 @@ export function useReaderLoader({
                 : {}),
             },
             assets: value.assets ?? cached?.assets ?? [],
-            sources: value.reader!.order.map((itemId) => available.get(itemId)!).filter(Boolean),
-            jobs: [
-              ...(cached?.jobs ?? []).filter(
-                (job) =>
-                  !changed.has(job.sourceRevision) &&
-                  value.reader!.order.includes(job.sourceRevision)
-              ),
-              ...value.jobs,
-            ],
-            illustrations: [
-              ...(cached?.illustrations ?? []).filter(
-                (item) =>
-                  !changed.has(item.sourceRevision) &&
-                  value.reader!.order.includes(item.sourceRevision)
-              ),
-              ...(value.illustrations ?? []),
-            ],
+            sources: stableSources,
+            jobs: stableJobs,
+            illustrations: stableIllustrations,
           };
           let cacheKey = query.key;
           if (replacementSource !== undefined) {
@@ -426,11 +447,15 @@ export function useReaderLoader({
     readingSourceStore.write('');
     setError(null);
     setNotice(null);
-    setConnected(false);
-    onResetForChatChange();
     const live = liveStream();
+    setConnected(live.state() !== 'down');
+    onResetForChatChange();
     if (!selected) return;
     let alive = true;
+    const unwatchState = live.watchState((state) => {
+      if (!alive) return;
+      if (state === 'down') setConnected(false);
+    });
     const sync = createReaderSync({
       refresh: (incremental) => refresh(selected, incremental),
       cursor: () => readerCache.current?.detail.reader.cursor ?? -1,
@@ -507,6 +532,7 @@ export function useReaderLoader({
       sync.dispose();
       if (readerSync.current === sync) readerSync.current = null;
       document.removeEventListener('visibilitychange', visibility);
+      unwatchState();
       detach();
     };
   }, [
