@@ -17,6 +17,27 @@ import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
 
+export function readFlushedMainStreamText(db: DatabaseSync, runId: string): string | undefined {
+  const rows = db
+    .prepare(
+      `SELECT attempt_id AS attemptId, text FROM response_stream_chunks
+       WHERE task_kind='main' AND task_id=? ORDER BY seq ASC`
+    )
+    .all(runId) as { attemptId: string; text: string }[];
+  if (!rows.length) return undefined;
+  const byAttempt = new Map<string, string>();
+  const order: string[] = [];
+  for (const row of rows) {
+    if (!byAttempt.has(row.attemptId)) order.push(row.attemptId);
+    byAttempt.set(row.attemptId, (byAttempt.get(row.attemptId) ?? '') + row.text);
+  }
+  for (let i = order.length - 1; i >= 0; i--) {
+    const text = byAttempt.get(order[i]!) ?? '';
+    if (text.trim().length > 0) return text;
+  }
+  return undefined;
+}
+
 export function pruneUnreachableResponseChunks(db: DatabaseSync): number {
   return Number(
     db

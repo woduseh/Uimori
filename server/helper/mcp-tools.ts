@@ -2,6 +2,7 @@ import { performance } from 'node:perf_hooks';
 import type { AcpTurnContext } from '../../core/acp.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { HelperToolError } from '../app-errors.js';
+import { cancelRun } from '../execution/cancel-run.js';
 import { cancelIllustration } from '../illustration/illustrations.js';
 import { text } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -178,8 +179,7 @@ function createDefaultCancelTask(ports: McpPorts) {
     const result = ports.store.transaction(() =>
       cancelHelperTask(ports.store, args, {
         cancelRun: (id) => {
-          ports.abortRun?.(id, 'Run cancelled');
-          const run = ports.store.finishRun(id, 'cancelled', 'Run cancelled');
+          const run = cancelRun(ports.store, id, ports.abortRun);
           afterCommit.push(() => ports.chatChanged(run.chatId));
         },
         cancelJob: (id) => {
