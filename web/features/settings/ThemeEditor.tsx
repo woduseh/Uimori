@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { storyUiStyles, type StoryUiStyle } from '#story-ui/scan';
 import { THEME_COLOR_KEYS, validateTheme, type ThemeDefinition } from '../../../core/themes.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -53,6 +53,7 @@ export function ThemeEditor({
   onClose: () => void;
   onError: (error: string | null) => void;
 }) {
+  const colorIdPrefix = useId();
   const storyUiBackup = useRef<ThemeDefinition['storyUi']>(draft.model.storyUi);
   const [closingDraft, setClosingDraft] = useState(false);
 
@@ -70,44 +71,48 @@ export function ThemeEditor({
         </select>
       </label>
       <div className="theme-colors">
-        {THEME_COLOR_KEYS.map((key) => (
-          <label key={key}>
-            <span>{themeColorLabel(key)}</span>
-            <div>
-              <input
-                type="color"
-                aria-label={`${mode === 'light' ? '밝은 색' : '어두운 색'} ${themeColorLabel(key)} 색상`}
-                value={colorInputValue(
-                  draft.model.colors[mode][key] ?? baselineThemeColors[mode][key]
-                )}
-                onChange={(event) =>
-                  onPatch({
-                    colors: {
-                      ...draft.model.colors,
-                      [mode]: {
-                        ...draft.model.colors[mode],
-                        [key]: event.target.value,
+        {THEME_COLOR_KEYS.map((key) => {
+          const inputId = `${colorIdPrefix}-${mode}-${key}`;
+          return (
+            <div key={key} className="theme-color-field">
+              <label htmlFor={inputId}>{themeColorLabel(key)}</label>
+              <div className="theme-color-control">
+                <input
+                  id={inputId}
+                  type="color"
+                  aria-label={`${mode === 'light' ? '밝은 색' : '어두운 색'} ${themeColorLabel(key)} 색상`}
+                  value={colorInputValue(
+                    draft.model.colors[mode][key] ?? baselineThemeColors[mode][key]
+                  )}
+                  onChange={(event) =>
+                    onPatch({
+                      colors: {
+                        ...draft.model.colors,
+                        [mode]: {
+                          ...draft.model.colors[mode],
+                          [key]: event.target.value,
+                        },
                       },
-                    },
-                  })
-                }
-              />
-              <IconButton
-                icon={ResetIcon}
-                title={'기본 색상으로 되돌리기'}
-                label={`${
-                  mode === 'light' ? '밝은 색' : '어두운 색'
-                } ${themeColorLabel(key)} 기본 색상으로 되돌리기`}
-                disabled={!draft.model.colors[mode][key]}
-                onClick={() => {
-                  const colors = { ...draft.model.colors[mode] };
-                  delete colors[key];
-                  onPatch({ colors: { ...draft.model.colors, [mode]: colors } });
-                }}
-              />
+                    })
+                  }
+                />
+                <IconButton
+                  icon={ResetIcon}
+                  title={'기본 색상으로 되돌리기'}
+                  label={`${
+                    mode === 'light' ? '밝은 색' : '어두운 색'
+                  } ${themeColorLabel(key)} 기본 색상으로 되돌리기`}
+                  disabled={!draft.model.colors[mode][key]}
+                  onClick={() => {
+                    const colors = { ...draft.model.colors[mode] };
+                    delete colors[key];
+                    onPatch({ colors: { ...draft.model.colors, [mode]: colors } });
+                  }}
+                />
+              </div>
             </div>
-          </label>
-        ))}
+          );
+        })}
       </div>
       <ThemeAssetEditor
         assets={draft.model.assets ?? []}

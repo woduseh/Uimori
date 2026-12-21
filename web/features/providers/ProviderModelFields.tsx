@@ -1,6 +1,7 @@
 import { formatNumber } from '../../lib/format.js';
 
 import { ToggleRow } from '../../ui/ToggleRow.js';
+import { FieldError, useFormFieldIds } from '../../ui/FormField.js';
 import { ModelPricingEditor } from './ModelPricingEditor.js';
 import { asyncExecutionLabel, serviceTierLabel } from './pricing-display.js';
 import { parseVertexEndpoint } from '../../../core/vertex-location.js';
@@ -164,6 +165,7 @@ function ModelOptionSelect({
         `${label}의 현재 값은 이 프로바이더에서 보낼 수 없어요. ${defaultLabel}이나 목록의 값으로 변경해 주세요.`)
       : null);
   const shownError = error ? error : '';
+  const field = useFormFieldIds({ invalid: !!error });
   useEffect(() => {
     ref.current?.setCustomValidity(shownError);
   }, [shownError]);
@@ -181,7 +183,7 @@ function ModelOptionSelect({
       <select
         ref={ref}
         aria-label={label}
-        aria-invalid={!!error || undefined}
+        {...field.controlProps}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -201,7 +203,7 @@ function ModelOptionSelect({
         )}
       </select>
       {error ? (
-        <small className="error">{shownError}</small>
+        <FieldError id={field.errorId}>{shownError}</FieldError>
       ) : undocumented ? (
         <small className="provider-undocumented">{UNDOCUMENTED()}</small>
       ) : null}
@@ -271,6 +273,7 @@ function OptionalNumber({
     invalid = value !== '' && !sendable;
   const error = invalid ? `${label}: 이 프로바이더에서 전송할 수 없어요. 값을 비워 주세요.` : null;
   const shownError = error ? error : '';
+  const field = useFormFieldIds({ invalid });
   useEffect(() => {
     ref.current?.setCustomValidity(shownError);
   }, [shownError]);
@@ -281,7 +284,7 @@ function OptionalNumber({
       <input
         ref={ref}
         aria-label={label}
-        aria-invalid={invalid || undefined}
+        {...field.controlProps}
         type="number"
         step="any"
         min={min}
@@ -291,7 +294,7 @@ function OptionalNumber({
         onChange={(event) => onChange(event.target.value)}
       />
       {error ? (
-        <small className="error">{shownError}</small>
+        <FieldError id={field.errorId}>{shownError}</FieldError>
       ) : documented === false && value !== '' ? (
         <small className="provider-undocumented">{UNDOCUMENTED()}</small>
       ) : null}
@@ -316,6 +319,7 @@ function StopSequence({
       ? null
       : '이 프로바이더는 생성 중단 문자열을 보낼 수 없어요. 이 항목을 삭제해 주세요.';
   const shownError = error ? error : '';
+  const field = useFormFieldIds({ invalid: !sendable });
   useEffect(() => {
     ref.current?.setCustomValidity(shownError);
   }, [shownError]);
@@ -326,13 +330,13 @@ function StopSequence({
         <textarea
           ref={ref}
           aria-label={`생성 중단 문자열 ${index + 1}`}
-          aria-invalid={!sendable || undefined}
+          {...field.controlProps}
           maxLength={1000}
           required
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />
-        {error && <small className="error">{shownError}</small>}
+        <FieldError id={field.errorId}>{shownError}</FieldError>
       </label>
       <button
         type="button"
@@ -436,6 +440,7 @@ export function ProviderModelFields({
       !value.pricing.batchEnabled ||
       !hasAnyRate(value.pricing.batchRates));
   const executionModeRef = useRef<HTMLSelectElement>(null);
+  const executionModeField = useFormFieldIds({ invalid: !!vertexDeferredLocationError });
   useEffect(() => {
     executionModeRef.current?.setCustomValidity(vertexDeferredLocationError ?? '');
   }, [vertexDeferredLocationError]);
@@ -446,6 +451,7 @@ export function ProviderModelFields({
   const providerOptionsError =
     connection && supportsProviderOptions ? providerOptionsDraftError(value, connection) : null;
   const providerOptionsRef = useRef<HTMLTextAreaElement>(null);
+  const providerOptionsField = useFormFieldIds({ invalid: !!providerOptionsError });
   const shownOptionsError = providerOptionsError ? providerOptionsError : '';
   useEffect(() => {
     providerOptionsRef.current?.setCustomValidity(shownOptionsError);
@@ -584,7 +590,7 @@ export function ProviderModelFields({
             <select
               ref={executionModeRef}
               aria-label={'실행 방식'}
-              aria-invalid={!!vertexDeferredLocationError || undefined}
+              {...executionModeField.controlProps}
               value={value.executionMode}
               onChange={(event) => {
                 const executionMode = event.target.value as ModelDraft['executionMode'];
@@ -601,7 +607,7 @@ export function ProviderModelFields({
               </option>
             </select>
             {vertexDeferredLocationError ? (
-              <small className="error">{vertexDeferredLocationError}</small>
+              <FieldError id={executionModeField.errorId}>{vertexDeferredLocationError}</FieldError>
             ) : vertexNonGlobal ? (
               <small className="muted">
                 {'Deferred(비동기, 50% 할인)는 위치가 global인 연결에서만 사용할 수 있어요.'}
@@ -736,7 +742,7 @@ export function ProviderModelFields({
               <textarea
                 ref={providerOptionsRef}
                 aria-label="providerOptions (JSON)"
-                aria-invalid={providerOptionsError ? true : undefined}
+                {...providerOptionsField.controlProps}
                 maxLength={PROVIDER_OPTIONS_MAX_CHARS}
                 rows={5}
                 spellCheck={false}
@@ -748,6 +754,9 @@ export function ProviderModelFields({
                     : '{\n  "min_p": 0.05\n}'
                 }
               />
+              <FieldError id={providerOptionsField.errorId} live="polite">
+                {providerOptionsError}
+              </FieldError>
             </label>
           </details>
         )}

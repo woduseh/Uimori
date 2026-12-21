@@ -3,6 +3,8 @@ import { ChevronRight } from 'lucide-react';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { FieldError, useFormFieldIds } from '../../ui/FormField.js';
+import { formatNumber } from '../../lib/format.js';
 import {
   useSettingsSaveHandler,
   type SettingsSaveRegistration,
@@ -122,6 +124,52 @@ export function ModelWorkspaceEditor({
   }, [dirty, busy, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useSettingsSaveHandler(onSaveHandlerChange, async () => (!draft ? false : save()));
+  const previousSceneTokens = draft?.translationPolicy.previousSceneTokens;
+  const invalidPreviousSceneTokens =
+    previousSceneTokens !== undefined &&
+    (!Number.isInteger(previousSceneTokens) ||
+      previousSceneTokens < 0 ||
+      previousSceneTokens > MAX_TRANSLATION_PREVIOUS_SCENE_TOKENS);
+  const invalidMainThreshold =
+    !!draft &&
+    (!Number.isFinite(draft.mainJudgmentThreshold) ||
+      (draft.mainJudgmentThreshold ?? 0.9) <= 0.5 ||
+      (draft.mainJudgmentThreshold ?? 0.9) > 1);
+  const invalidTranslationThreshold =
+    !!draft &&
+    (!Number.isFinite(draft.translationPolicy.judgment.threshold) ||
+      draft.translationPolicy.judgment.threshold <= 0.5 ||
+      draft.translationPolicy.judgment.threshold > 1);
+  const invalidMaxCalls =
+    !!draft &&
+    (!Number.isInteger(draft.translationPolicy.maxCalls) ||
+      draft.translationPolicy.maxCalls < 2 ||
+      draft.translationPolicy.maxCalls > 64);
+  const invalidRetries =
+    !!draft &&
+    (!Number.isInteger(draft.translationPolicy.maxRetries) ||
+      draft.translationPolicy.maxRetries < 0 ||
+      draft.translationPolicy.maxRetries > 5);
+  const previousSceneTokensField = useFormFieldIds({
+    id: 'translation-previous-scene-tokens',
+    invalid: invalidPreviousSceneTokens,
+  });
+  const maxCallsField = useFormFieldIds({
+    id: 'translation-call-limit',
+    invalid: invalidMaxCalls,
+  });
+  const mainThresholdField = useFormFieldIds({
+    id: 'main-refusal-threshold',
+    invalid: invalidMainThreshold,
+  });
+  const translationThresholdField = useFormFieldIds({
+    id: 'translation-refusal-threshold',
+    invalid: invalidTranslationThreshold,
+  });
+  const retriesField = useFormFieldIds({
+    id: 'translation-refusal-retries',
+    invalid: invalidRetries,
+  });
   if (!draft)
     return (
       <LoadingState
@@ -149,32 +197,10 @@ export function ModelWorkspaceEditor({
     judgment.provider === 'typesafe'
       ? undefined
       : judgmentConnections.find((connection) => connection.id === judgment.connectionId);
-  const previousSceneTokens = draft.translationPolicy.previousSceneTokens;
-  const invalidPreviousSceneTokens =
-    previousSceneTokens !== undefined &&
-    (!Number.isInteger(previousSceneTokens) ||
-      previousSceneTokens < 0 ||
-      previousSceneTokens > MAX_TRANSLATION_PREVIOUS_SCENE_TOKENS);
   const retryProviderRefusal =
     draft.translationPolicy.retryProviderRefusal ??
     draft.translationPolicy.judgment.enabled !== false;
   const translationJudgmentEnabled = draft.translationPolicy.judgment.enabled !== false;
-  const invalidMainThreshold =
-    !Number.isFinite(draft.mainJudgmentThreshold) ||
-    (draft.mainJudgmentThreshold ?? 0.9) <= 0.5 ||
-    (draft.mainJudgmentThreshold ?? 0.9) > 1;
-  const invalidTranslationThreshold =
-    !Number.isFinite(draft.translationPolicy.judgment.threshold) ||
-    draft.translationPolicy.judgment.threshold <= 0.5 ||
-    draft.translationPolicy.judgment.threshold > 1;
-  const invalidMaxCalls =
-    !Number.isInteger(draft.translationPolicy.maxCalls) ||
-    draft.translationPolicy.maxCalls < 2 ||
-    draft.translationPolicy.maxCalls > 64;
-  const invalidRetries =
-    !Number.isInteger(draft.translationPolicy.maxRetries) ||
-    draft.translationPolicy.maxRetries < 0 ||
-    draft.translationPolicy.maxRetries > 5;
   const invalid =
     invalidPreviousSceneTokens ||
     judgmentPrices === null ||
@@ -430,8 +456,7 @@ export function ModelWorkspaceEditor({
                   </div>
                   <div className="settings-row-control">
                     <input
-                      id="translation-previous-scene-tokens"
-                      aria-invalid={invalidPreviousSceneTokens}
+                      {...previousSceneTokensField.controlProps}
                       type="number"
                       min={0}
                       max={MAX_TRANSLATION_PREVIOUS_SCENE_TOKENS}
@@ -449,6 +474,11 @@ export function ModelWorkspaceEditor({
                         })
                       }
                     />
+                    <FieldError id={previousSceneTokensField.errorId} live="polite">
+                      {invalidPreviousSceneTokens
+                        ? `0~${formatNumber(MAX_TRANSLATION_PREVIOUS_SCENE_TOKENS)} 사이의 정수를 입력해 주세요.`
+                        : null}
+                    </FieldError>
                   </div>
                 </div>
               )}
@@ -461,9 +491,8 @@ export function ModelWorkspaceEditor({
                 </div>
                 <div className="settings-row-control">
                   <input
-                    id="translation-call-limit"
+                    {...maxCallsField.controlProps}
                     aria-label={'번역 작업 호출 한도'}
-                    aria-invalid={invalidMaxCalls || undefined}
                     type="number"
                     min={2}
                     max={64}
@@ -483,6 +512,9 @@ export function ModelWorkspaceEditor({
                       })
                     }
                   />
+                  <FieldError id={maxCallsField.errorId} live="polite">
+                    {invalidMaxCalls ? '2~64 사이의 정수를 입력해 주세요.' : null}
+                  </FieldError>
                 </div>
               </div>
             </section>
@@ -513,9 +545,8 @@ export function ModelWorkspaceEditor({
                     </div>
                     <div className="settings-row-control">
                       <input
-                        id="main-refusal-threshold"
+                        {...mainThresholdField.controlProps}
                         aria-label={'본문 거절 확신 기준'}
-                        aria-invalid={invalidMainThreshold || undefined}
                         type="number"
                         min="0.51"
                         max="1"
@@ -529,6 +560,9 @@ export function ModelWorkspaceEditor({
                           change({ ...draft, mainJudgmentThreshold: event.target.valueAsNumber })
                         }
                       />
+                      <FieldError id={mainThresholdField.errorId} live="polite">
+                        {invalidMainThreshold ? '0.51~1.00 사이의 값을 입력해 주세요.' : null}
+                      </FieldError>
                     </div>
                   </div>
                 )}
@@ -566,9 +600,8 @@ export function ModelWorkspaceEditor({
                     </div>
                     <div className="settings-row-control">
                       <input
-                        id="translation-refusal-threshold"
+                        {...translationThresholdField.controlProps}
                         aria-label={'번역 거절 확신 기준'}
-                        aria-invalid={invalidTranslationThreshold || undefined}
                         type="number"
                         min="0.51"
                         max="1"
@@ -591,6 +624,11 @@ export function ModelWorkspaceEditor({
                           })
                         }
                       />
+                      <FieldError id={translationThresholdField.errorId} live="polite">
+                        {invalidTranslationThreshold
+                          ? '0.51~1.00 사이의 값을 입력해 주세요.'
+                          : null}
+                      </FieldError>
                     </div>
                   </div>
                 )}
@@ -632,9 +670,8 @@ export function ModelWorkspaceEditor({
                     </div>
                     <div className="settings-row-control">
                       <input
-                        id="translation-refusal-retries"
+                        {...retriesField.controlProps}
                         aria-label={'번역 자동 재요청 횟수'}
-                        aria-invalid={invalidRetries || undefined}
                         type="number"
                         min={0}
                         max={5}
@@ -654,6 +691,9 @@ export function ModelWorkspaceEditor({
                           })
                         }
                       />
+                      <FieldError id={retriesField.errorId} live="polite">
+                        {invalidRetries ? '0~5 사이의 정수를 입력해 주세요.' : null}
+                      </FieldError>
                     </div>
                   </div>
                 )}

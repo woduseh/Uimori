@@ -10,6 +10,7 @@ import { IMAGE_INPUT_MAX_BYTES, MAX_FONT_BYTES } from '#contracts';
 import { appErrorUiMessage } from '../../lib/api-errors.js';
 
 import { IconButton } from '../../ui/IconButton.js';
+import { FieldError, useFormFieldIds } from '../../ui/FormField.js';
 
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { readImportSource } from '../library/import-source.js';
@@ -44,6 +45,8 @@ export function ThemeAssetEditor({
     }
   }
   const validName = /^[a-z][a-z0-9-]{0,31}$/u.test(name);
+  const nameInvalid = name !== '' && !validName;
+  const nameField = useFormFieldIds({ invalid: nameInvalid });
   async function add() {
     if (!file || !validName || addAction.isRunning()) return;
     if (assets.some((asset) => asset.kind === kind && asset.name === name)) {
@@ -125,12 +128,17 @@ export function ThemeAssetEditor({
           {'변수 이름'}
           <input
             aria-label={'변수 이름'}
-            aria-invalid={name !== '' && !validName}
+            {...nameField.controlProps}
             placeholder={'영문 소문자로 시작하는 영문, 숫자, 하이픈'}
             maxLength={32}
             value={name}
             onChange={(event) => setName(event.target.value.trim())}
           />
+          <FieldError id={nameField.errorId} live="polite">
+            {nameInvalid
+              ? '영문 소문자로 시작하는 영문 소문자, 숫자, 하이픈만 사용할 수 있어요.'
+              : null}
+          </FieldError>
         </label>
         <label>
           {'파일'}

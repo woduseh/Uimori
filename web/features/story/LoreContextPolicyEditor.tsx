@@ -4,7 +4,8 @@ import { formatNumber } from '../../lib/format.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { UiError } from '../../lib/ui-error.js';
 import { Switch } from '../../ui/BooleanControls.js';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { FieldError } from '../../ui/FormField.js';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, RefreshCw, RotateCcw } from 'lucide-react';
 import {
   DEFAULT_LORE_CONTEXT,
@@ -164,6 +165,7 @@ export function LoreContextPolicyEditor({
   resetLabel?: string;
   footerAction?: ReactNode;
 }) {
+  const validationErrorId = useId();
   const effective = value ?? DEFAULT_LORE_CONTEXT,
     serialized = JSON.stringify(effective);
   const [draft, setDraft] = useState(() => draftOf(effective)),
@@ -288,21 +290,25 @@ export function LoreContextPolicyEditor({
           <div className="settings-subblock">
             <p className="settings-subblock-title">{'컨텍스트 유지 한도'}</p>
             <div className="settings-field-grid cols-3 lore-context-policy-grid">
-              {tokenFields().map((field) => (
-                <label key={field.key} data-setting={field.key} className="settings-field-cell">
-                  <span className="settings-field-label">
-                    <span>{field.label}</span>
-                    <small>{field.unit}</small>
-                  </span>
-                  <input
-                    aria-label={field.label}
-                    inputMode="numeric"
-                    value={draft[field.key]}
-                    onChange={(event) => change({ ...draft, [field.key]: event.target.value })}
-                    aria-invalid={invalidField === field.key}
-                  />
-                </label>
-              ))}
+              {tokenFields().map((field) => {
+                const fieldInvalid = invalidField === field.key;
+                return (
+                  <label key={field.key} data-setting={field.key} className="settings-field-cell">
+                    <span className="settings-field-label">
+                      <span>{field.label}</span>
+                      <small>{field.unit}</small>
+                    </span>
+                    <input
+                      aria-label={field.label}
+                      inputMode="numeric"
+                      value={draft[field.key]}
+                      onChange={(event) => change({ ...draft, [field.key]: event.target.value })}
+                      aria-invalid={fieldInvalid || undefined}
+                      aria-describedby={fieldInvalid && validation ? validationErrorId : undefined}
+                    />
+                  </label>
+                );
+              })}
             </div>
           </div>
           <div className="settings-subblock">
@@ -368,11 +374,9 @@ export function LoreContextPolicyEditor({
           </div>
         </div>
       </details>
-      {validation && (
-        <p className="error" role="alert">
-          {validation}
-        </p>
-      )}
+      <FieldError as="p" id={validationErrorId} live="alert">
+        {validation}
+      </FieldError>
       {(validation || footerAction) && (
         <div className="lore-context-actions settings-form-footer">
           {validation && (

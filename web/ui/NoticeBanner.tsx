@@ -4,6 +4,7 @@ import { Info, TriangleAlert } from 'lucide-react';
 import './notices.css';
 
 export function NoticeBanner({
+  id,
   children,
   actions,
   label,
@@ -11,6 +12,7 @@ export function NoticeBanner({
   compact = false,
   className = '',
 }: {
+  id?: string;
   children: ReactNode | string;
   actions?: ReactNode;
   label?: string;
@@ -21,6 +23,7 @@ export function NoticeBanner({
   const Icon = tone === 'error' ? TriangleAlert : Info;
   return (
     <aside
+      id={id}
       className={`notice-banner notice-${tone} ${compact ? 'is-compact' : ''} ${className}`}
       role={tone === 'error' ? 'alert' : 'status'}
       aria-label={label ? label : undefined}

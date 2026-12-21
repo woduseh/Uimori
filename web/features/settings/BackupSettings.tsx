@@ -4,6 +4,7 @@ import { formatNumber, formatDate } from '../../lib/format.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { useFormFieldIds } from '../../ui/FormField.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import './scheduled-backups.css';
 import { useQuery } from '@tanstack/react-query';
@@ -87,17 +88,18 @@ export function BackupSettings({
   useEffect(() => {
     onDirtyChange?.(dirty || busy);
   }, [dirty, busy, onDirtyChange]);
+  const retainInvalid =
+    !!draft && (!Number.isInteger(draft.retain) || draft.retain < 1 || draft.retain > 30);
   const invalid =
     !!draft &&
-    (!Number.isInteger(draft.retain) ||
-      draft.retain < 1 ||
-      draft.retain > 30 ||
+    (retainInvalid ||
       !Number.isInteger(draft.hour) ||
       draft.hour < 0 ||
       draft.hour > 23 ||
       !Number.isInteger(draft.minute) ||
       draft.minute < 0 ||
       draft.minute > 59);
+  const retainField = useFormFieldIds({ invalid: retainInvalid });
   const change = (value: Partial<Settings>) => {
     setDraft((old) => old && { ...old, ...value });
     setDirty(true);
@@ -199,15 +201,15 @@ export function BackupSettings({
                   required
                   aria-label={'성공본 보관 개수'}
                   value={Number.isFinite(draft.retain) ? draft.retain : ''}
-                  aria-invalid={
-                    !Number.isInteger(draft.retain) || draft.retain < 1 || draft.retain > 30
-                  }
+                  {...retainField.controlProps}
                   onChange={(event) => change({ retain: event.target.valueAsNumber })}
                 />
               </label>
             </div>
             {invalid && (
-              <NoticeBanner tone="error">{'백업 시간과 보관 개수를 확인해 주세요.'}</NoticeBanner>
+              <NoticeBanner id={retainField.errorId} tone="error">
+                {'백업 시간과 보관 개수를 확인해 주세요.'}
+              </NoticeBanner>
             )}
           </fieldset>
         )}

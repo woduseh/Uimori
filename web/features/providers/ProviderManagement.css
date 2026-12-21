@@ -294,6 +294,12 @@ p.provider-draft-note:lang(ko),
 .connection-editor .provider-connection-fields {
   grid-template-columns: minmax(0, 1fr);
 }
+.provider-api-key-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
 .provider-model-tabs {
   display: flex;
   flex-wrap: wrap;

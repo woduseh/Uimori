@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { formatNumber } from '../../lib/format.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { useFormFieldIds } from '../../ui/FormField.js';
 import type { LibraryConnection, ModelPreset, ProviderProtocol } from '../../../core/product.js';
 import { PROVIDER_DEFINITIONS, providerDefinition } from '../../../core/provider-definitions.js';
 import { providerLabel, providerLimitations } from '../library/builtin-labels.js';
@@ -64,6 +65,7 @@ export function ProviderConnectionForm({
   onDone,
   deleteAction,
 }: Props) {
+  const apiKeyField = useFormFieldIds();
   const {
     value: connection,
     editing: editingConnection,
@@ -271,9 +273,10 @@ export function ProviderConnectionForm({
           />
         </label>
         {!codex && !vertex && (
-          <label className="full">
-            {'API 키'}
+          <div className="full provider-api-key-field">
+            <label htmlFor={apiKeyField.inputId}>{'API 키'}</label>
             <input
+              id={apiKeyField.inputId}
               aria-label={'API 키'}
               type="password"
               autoComplete="new-password"
@@ -296,7 +299,7 @@ export function ProviderConnectionForm({
                 {'등록한 키 삭제'}
               </button>
             )}
-          </label>
+          </div>
         )}
         <ToggleRow
           label={'이 프로바이더 사용'}

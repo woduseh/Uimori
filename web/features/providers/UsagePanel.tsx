@@ -2,7 +2,7 @@ import { formatNumber, formatDate } from '../../lib/format.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { CalendarDays, Download } from 'lucide-react';
 import type { UsageReport, UsageTotals } from '#contracts';
 import { usageKindLabel } from '../library/builtin-labels.js';
@@ -10,6 +10,7 @@ import { personalWorkspaceEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { FieldError, useFormFieldIds } from '../../ui/FormField.js';
 import { UsageChart } from './UsageChart.js';
 import {
   exactCost,
@@ -99,6 +100,10 @@ export function UsagePanel({
   const [period, setPeriod] = useState<'today' | 'week' | 'month' | 'calendar' | 'custom'>(
     'calendar'
   );
+  const rangeErrorId = useId();
+  const rangeInvalid = period === 'custom' && !validUsageRange(draft);
+  const fromField = useFormFieldIds({ invalid: rangeInvalid, errorId: rangeErrorId });
+  const toField = useFormFieldIds({ invalid: rangeInvalid, errorId: rangeErrorId });
   useEffect(() => {
     if (
       period !== 'custom' ||
@@ -197,7 +202,7 @@ export function UsagePanel({
               type="date"
               value={draft.from}
               required
-              aria-invalid={invalid}
+              {...fromField.controlProps}
               onChange={(event) => setDraft({ ...draft, from: event.target.value })}
               onBlur={() => {
                 if (validUsageRange(draft)) setRange(draft);
@@ -210,7 +215,7 @@ export function UsagePanel({
               type="date"
               value={draft.to}
               required
-              aria-invalid={invalid}
+              {...toField.controlProps}
               onChange={(event) => setDraft({ ...draft, to: event.target.value })}
               onBlur={() => {
                 if (validUsageRange(draft)) setRange(draft);
@@ -219,11 +224,9 @@ export function UsagePanel({
           </label>
         </form>
       )}
-      {invalid && (
-        <p role="alert" className="error">
-          {'시작일과 종료일을 확인해 주세요.'}
-        </p>
-      )}
+      <FieldError as="p" id={rangeErrorId} live="alert">
+        {invalid ? '시작일과 종료일을 확인해 주세요.' : null}
+      </FieldError>
       <p className="usage-period-label">
         {`${formatDate(new Date(range.from + 'T00:00:00+09:00'), { timeZone: 'Asia/Seoul' })} — ${formatDate(new Date(range.to + 'T00:00:00+09:00'), { timeZone: 'Asia/Seoul' })} (한국 시간)`}
       </p>

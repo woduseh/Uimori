@@ -15,6 +15,7 @@ import { formatNumber } from '../../lib/format.js';
 import { Chip } from '../../ui/Chip.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { EmptyState } from '../../ui/EmptyState.js';
+import { FieldError, useFormFieldIds } from '../../ui/FormField.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { AddIcon, DeleteIcon, PromptIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { VISIBILITY_KIND_LABELS } from '../story/narrative-labels.js';
@@ -48,8 +49,6 @@ export function NativeWorkDocumentsPanel({
   disabled: boolean;
   onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
 }) {
-  const titleInputId = useId();
-  const docIdInputId = useId();
   const summaryInputId = useId();
   const visibilitySelectId = useId();
   const secretSelectId = useId();
@@ -63,6 +62,18 @@ export function NativeWorkDocumentsPanel({
   const [idDraft, setIdDraft] = useState<{ targetId: string; text: string } | null>(null);
 
   const selectedDoc = documents.find((item) => item.id === selectedDocId) ?? documents[0] ?? null;
+  const activeIdDraft =
+    selectedDoc && idDraft && idDraft.targetId === selectedDoc.id ? idDraft.text : null;
+  const trimmedDraftId = activeIdDraft?.trim() ?? '';
+  const idDraftInvalid =
+    activeIdDraft !== null &&
+    trimmedDraftId !== selectedDoc?.id &&
+    (!trimmedDraftId ||
+      !isValidNativeWorkId(trimmedDraftId) ||
+      documents.some((d) => d.id === trimmedDraftId));
+  const titleInvalid = selectedDoc !== null && !selectedDoc.title.trim();
+  const titleField = useFormFieldIds({ invalid: titleInvalid });
+  const docIdField = useFormFieldIds({ invalid: idDraftInvalid });
 
   const filteredDocuments = useMemo(() => {
     const q = search.trim().toLocaleLowerCase();
@@ -156,16 +167,7 @@ export function NativeWorkDocumentsPanel({
 
   const effectiveMode: NativeDocumentMode = selectedDoc?.mode ?? 'on-demand';
   const effectiveVisibility: VisibilityRule = selectedDoc?.visibility ?? { kind: 'public' };
-  const activeIdDraft =
-    selectedDoc && idDraft && idDraft.targetId === selectedDoc.id ? idDraft.text : null;
   const displayedDocId = activeIdDraft ?? selectedDoc?.id ?? '';
-  const trimmedDraftId = activeIdDraft?.trim() ?? '';
-  const idDraftInvalid =
-    activeIdDraft !== null &&
-    trimmedDraftId !== selectedDoc?.id &&
-    (!trimmedDraftId ||
-      !isValidNativeWorkId(trimmedDraftId) ||
-      documents.some((d) => d.id === trimmedDraftId));
   const visibilityEntities =
     effectiveVisibility.kind === 'known-by'
       ? entities.filter((e) => !e.archived || effectiveVisibility.entityIds.includes(e.id))
@@ -282,14 +284,13 @@ export function NativeWorkDocumentsPanel({
           </div>
 
           <div className="native-field-row">
-            <label htmlFor={titleInputId}>
+            <label htmlFor={titleField.inputId}>
               <span>{'제목'}</span>
               <input
-                id={titleInputId}
+                {...titleField.controlProps}
                 type="text"
                 required
                 maxLength={160}
-                aria-invalid={!selectedDoc.title.trim() || undefined}
                 value={selectedDoc.title}
                 placeholder="예: 섬의 조수 시간표와 종탑 규약"
                 onChange={(event) =>
@@ -299,20 +300,19 @@ export function NativeWorkDocumentsPanel({
                   }))
                 }
               />
-              {!selectedDoc.title.trim() && (
-                <small className="entity-helper-text">{'참고 문서 제목을 입력해 주세요.'}</small>
-              )}
+              <FieldError id={titleField.errorId} live="polite" className="entity-helper-text">
+                {titleInvalid ? '참고 문서 제목을 입력해 주세요.' : null}
+              </FieldError>
             </label>
-            <label htmlFor={docIdInputId}>
+            <label htmlFor={docIdField.inputId}>
               <span>{'문서 식별자 (ID)'}</span>
               <input
-                id={docIdInputId}
+                {...docIdField.controlProps}
                 type="text"
                 maxLength={64}
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                aria-invalid={idDraftInvalid || undefined}
                 value={displayedDocId}
                 onBlur={() => setIdDraft(null)}
                 onChange={(event) => {
@@ -337,11 +337,11 @@ export function NativeWorkDocumentsPanel({
                   setIdDraft({ targetId: selectedDoc.id, text: raw });
                 }}
               />
-              {idDraftInvalid && (
-                <small className="entity-helper-text">
-                  {'영문, 숫자, 하이픈, 밑줄로 시작하는 64자 이하 고유 ID만 사용할 수 있어요.'}
-                </small>
-              )}
+              <FieldError id={docIdField.errorId} live="polite" className="entity-helper-text">
+                {idDraftInvalid
+                  ? '영문, 숫자, 하이픈, 밑줄로 시작하는 64자 이하 고유 ID만 사용할 수 있어요.'
+                  : null}
+              </FieldError>
             </label>
           </div>
 

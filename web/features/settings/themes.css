@@ -278,13 +278,16 @@
   grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
   gap: 12px;
 }
-.theme-colors label {
+.theme-colors .theme-color-field {
   min-width: 0;
   font-size: var(--font-small);
   display: grid;
   gap: 4px;
 }
-.theme-colors label > div {
+.theme-colors .theme-color-field > label {
+  font-size: inherit;
+}
+.theme-colors .theme-color-control {
   display: flex;
   gap: 4px;
 }

@@ -193,6 +193,9 @@
   justify-self: end;
   font-variant-numeric: tabular-nums;
 }
+.settings-row-control > .error {
+  flex-basis: 100%;
+}
 .settings-row-toggle {
   grid-template-columns: minmax(0, 1fr) auto;
 }
