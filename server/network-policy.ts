@@ -156,9 +156,9 @@ export function deniedBrowserRequest(
   const origin = request.headers.origin;
   const expected = policy.publicOrigin ?? `http://${host}`;
   if (origin !== undefined && origin !== expected) return 'Cross-origin access denied';
+  if (request.headers['sec-fetch-site'] === 'cross-site' && !crossSiteDocumentNavigation(request))
+    return 'Cross-site access denied';
   if (policy.publicOrigin) {
-    if (request.headers['sec-fetch-site'] === 'cross-site' && !crossSiteDocumentNavigation(request))
-      return 'Cross-site access denied';
     const cliCall =
       request.route === MCP_ROUTE && origin === undefined && request.headers.cookie === undefined;
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && origin !== expected && !cliCall)
