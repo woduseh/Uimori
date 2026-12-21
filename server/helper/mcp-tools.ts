@@ -1,6 +1,8 @@
 import { performance } from 'node:perf_hooks';
 import type { AcpTurnContext } from '../../core/acp.js';
 import { countTextTokens } from '../../core/text-tokens.js';
+import type { AcpPaths } from '../acp/acp-environment.js';
+import { resolveAcpSessionAssetRoots } from '../acp/acp-image-airlock.js';
 import { HelperToolError } from '../app-errors.js';
 import { cancelIllustration } from '../illustration/illustrations.js';
 import { text } from '../request-validation.js';
@@ -46,6 +48,7 @@ export type McpEffects = {
 
 export type AcpMcpEffects = McpEffects & {
   getTurnContext?: () => AcpTurnContext;
+  acpPaths?: Pick<AcpPaths, 'stagedImagesDir' | 'brainDir'>;
 };
 
 export type McpPorts = { store: Store; signal: AbortSignal } & McpEffects;
@@ -320,6 +323,7 @@ export async function executeAcpMcpTool(name: string, rawInput: unknown, ports: 
   const entry = ACP_TOOLS.find((candidate) => candidate.spec.name === name);
   if (!entry) throw new McpUnknownToolError(name);
   const turn = ports.getTurnContext?.() ?? {};
+  const allowedAssetFileRoots = resolveAcpSessionAssetRoots(ports.acpPaths, turn.sessionId);
   let imageBlock: { type: 'image'; data: string; mimeType: string } | undefined;
   const ctx: AcpActionContext = {
     mode: 'acp',
@@ -330,6 +334,7 @@ export async function executeAcpMcpTool(name: string, rawInput: unknown, ports: 
     activeChatId: turn.activeChatId,
     editor: turn.editor,
     selection: turn.selection,
+    allowedAssetFileRoots,
     testMode: ports.testMode === true,
     services: ports.services,
     cancelTask: ports.cancelTask ?? createDefaultCancelTask(ports),

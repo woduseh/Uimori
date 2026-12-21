@@ -89,6 +89,7 @@ export type AcpActionContext = BaseActionContext & {
   readonly activeChatId?: string;
   readonly editor?: AcpEditorPayload;
   readonly selection?: AcpSelectionPayload;
+  readonly allowedAssetFileRoots: readonly string[];
   readonly testMode: boolean;
   readonly services?: AcpToolServices;
 };

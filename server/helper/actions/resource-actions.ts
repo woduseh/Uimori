@@ -283,7 +283,9 @@ const assetUploadBatchItemSchema = z.strictObject({
     .string()
     .max(1024)
     .optional()
-    .describe('Local filesystem path to an image, font, or audio file on the Uimori host.'),
+    .describe(
+      'Local filesystem path inside the active ACP session airlock or brain directory (in-app ACP only; external /api/mcp must use uploadId or base64).'
+    ),
   mime: z.string().max(120).optional(),
   setAsPortrait: z.boolean().optional(),
   visualAsset: openObject.nullable().optional(),
@@ -361,7 +363,7 @@ const resourceSaveSchema = z.strictObject({
     .max(1024)
     .optional()
     .describe(
-      'Local filesystem path to an image, font, or audio file on the Uimori host (avoids base64 context bloat).'
+      'Local filesystem path inside the active ACP session airlock or brain directory (in-app ACP only; external /api/mcp must use uploadId or base64).'
     ),
   mime: z.string().max(120).optional(),
   hash: z.string().max(128).optional(),
@@ -498,7 +500,10 @@ export const resourceSaveTool: MultiActionToolDef<
     asset_upload: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: async (args, ctx, rawArgs) => {
-        const prepared = await prepareHelperAssetUpload(ctx.store, omitAction(args), ctx.signal);
+        const allowedRoots = ctx.mode === 'acp' ? ctx.allowedAssetFileRoots : [];
+        const prepared = await prepareHelperAssetUpload(ctx.store, omitAction(args), ctx.signal, {
+          allowedRoots,
+        });
         ctx.signal.throwIfAborted();
         const result = runResourceMutation(ctx, 'resource_save', rawArgs, () =>
           commitHelperAssetUpload(ctx.store, prepared)
@@ -512,10 +517,12 @@ export const resourceSaveTool: MultiActionToolDef<
     asset_upload_batch: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: async (args, ctx, rawArgs) => {
+        const allowedRoots = ctx.mode === 'acp' ? ctx.allowedAssetFileRoots : [];
         const preparedBatch = await prepareHelperAssetUploadBatch(
           ctx.store,
           omitAction(args),
-          ctx.signal
+          ctx.signal,
+          { allowedRoots }
         );
         ctx.signal.throwIfAborted();
         const result = runResourceMutation(ctx, 'resource_save', rawArgs, () =>

@@ -235,6 +235,7 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
           cancelTask,
           services: requestServices,
           getTurnContext: resolveTurnContext,
+          acpPaths: options.acpPaths,
           testMode: testMode === true,
         };
         return executeAcpMcpTool(name, args, ports);

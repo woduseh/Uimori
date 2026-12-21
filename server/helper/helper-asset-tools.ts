@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, extname, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   contentPortraitImageId,
   isLegacyRisuContent,
@@ -135,6 +135,29 @@ function allowedExtensionsForAssetKind(assetKind?: HelperAssetKind): ReadonlySet
   return LOCAL_THEME_ASSET_EXTENSIONS;
 }
 
+function isCanonicalPathWithinRoot(realTarget: string, realRoot: string): boolean {
+  const normRoot = process.platform === 'win32' ? realRoot.toLowerCase() : realRoot;
+  const normTarget = process.platform === 'win32' ? realTarget.toLowerCase() : realTarget;
+  const rel = relative(normRoot, normTarget);
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+}
+
+function canonicalizeMissingPath(resolvedPath: string): string | null {
+  const trailing: string[] = [];
+  let cursor = resolvedPath;
+  while (!existsSync(cursor)) {
+    const parent = dirname(cursor);
+    if (parent === cursor) return null;
+    trailing.unshift(basename(cursor));
+    cursor = parent;
+  }
+  try {
+    return join(realpathSync(cursor), ...trailing);
+  } catch {
+    return null;
+  }
+}
+
 export function readSafeLocalAssetFile(
   storePath: string,
   rawFilePath: string,
@@ -142,6 +165,7 @@ export function readSafeLocalAssetFile(
     assetKind?: HelperAssetKind;
     maxBytes: number;
     label: string;
+    allowedRoots?: readonly string[];
   }
 ): { bytes: Buffer; mimeHint?: string; inferredTitle?: string } {
   const trimmed = rawFilePath.trim();
@@ -155,6 +179,30 @@ export function readSafeLocalAssetFile(
       'UNC and device paths are not permitted for local asset ingestion.'
     );
   }
+  const configuredRoots = (options.allowedRoots ?? []).map((root) => root.trim()).filter(Boolean);
+  if (configuredRoots.length === 0) {
+    throw new HelperToolError(
+      403,
+      'ASSET_FILE_PATH_DENIED',
+      'Local filePath asset ingestion is not permitted in this context; use uploadId or base64 instead.'
+    );
+  }
+  const realRoots: string[] = [];
+  for (const root of configuredRoots) {
+    if (!existsSync(root)) continue;
+    try {
+      realRoots.push(realpathSync(root));
+    } catch {
+      // Fail closed if an allowlisted root cannot be canonicalized.
+    }
+  }
+  if (realRoots.length === 0) {
+    throw new HelperToolError(
+      403,
+      'ASSET_FILE_PATH_DENIED',
+      'Local asset filePath must reside inside an existing allowed directory.'
+    );
+  }
   const ext = extname(trimmed).toLowerCase();
   const allowedExts = allowedExtensionsForAssetKind(options.assetKind);
   if (!ext || !allowedExts.has(ext)) {
@@ -166,10 +214,38 @@ export function readSafeLocalAssetFile(
   }
   const resolved = resolve(trimmed);
   if (!existsSync(resolved)) {
+    const canonicalMissing = canonicalizeMissingPath(resolved);
+    if (
+      !canonicalMissing ||
+      !realRoots.some((root) => isCanonicalPathWithinRoot(canonicalMissing, root))
+    ) {
+      throw new HelperToolError(
+        403,
+        'ASSET_FILE_PATH_DENIED',
+        'Local asset filePath must reside inside an allowed directory.'
+      );
+    }
     throw new HelperToolError(
       404,
       'ASSET_FILE_NOT_FOUND',
       `Local asset file not found: ${basename(resolved)}`
+    );
+  }
+  let realTarget: string;
+  try {
+    realTarget = realpathSync(resolved);
+  } catch {
+    throw new HelperToolError(
+      403,
+      'ASSET_FILE_PATH_DENIED',
+      'Local asset filePath could not be resolved within an allowed directory.'
+    );
+  }
+  if (!realRoots.some((root) => isCanonicalPathWithinRoot(realTarget, root))) {
+    throw new HelperToolError(
+      403,
+      'ASSET_FILE_PATH_DENIED',
+      'Local asset filePath must reside inside an allowed directory.'
     );
   }
   const lstat = lstatSync(resolved);
@@ -180,7 +256,6 @@ export function readSafeLocalAssetFile(
       'Local asset filePath must point to a regular non-symlink file.'
     );
   }
-  const realTarget = realpathSync(resolved);
   const normTarget = realTarget.replace(/\\/gu, '/');
   if (
     normTarget.startsWith('/proc/') ||
@@ -234,6 +309,7 @@ export function decodeHelperBinaryInput(
     assetKind?: HelperAssetKind;
     maxBytes: number;
     label: string;
+    allowedRoots?: readonly string[];
   }
 ): {
   bytes: Buffer;
@@ -257,6 +333,7 @@ export function decodeHelperBinaryInput(
       assetKind: input.assetKind,
       maxBytes: input.maxBytes,
       label: input.label,
+      allowedRoots: input.allowedRoots,
     });
     return {
       bytes: local.bytes,
@@ -545,7 +622,8 @@ export type PreparedHelperAssetUpload =
 export async function prepareHelperAssetUpload(
   store: Store,
   args: Record<string, unknown>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { allowedRoots?: readonly string[] }
 ): Promise<PreparedHelperAssetUpload> {
   signal?.throwIfAborted();
   const inferredDefaultKind: HelperAssetKind | undefined =
@@ -586,6 +664,7 @@ export async function prepareHelperAssetUpload(
     assetKind,
     maxBytes,
     label: assetKind,
+    allowedRoots: options?.allowedRoots,
   });
   const declaredMime =
     typeof args.mime === 'string' && args.mime.trim()
@@ -1321,7 +1400,8 @@ export type PreparedHelperAssetUploadBatch = {
 export async function prepareHelperAssetUploadBatch(
   store: Store,
   args: Record<string, unknown>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { allowedRoots?: readonly string[] }
 ): Promise<PreparedHelperAssetUploadBatch> {
   if (!Array.isArray(args.items) || args.items.length === 0 || args.items.length > 64) {
     throw new HelperToolError(
@@ -1355,7 +1435,7 @@ export async function prepareHelperAssetUploadBatch(
         : {}),
       ...item,
     };
-    preparedItems.push(await prepareHelperAssetUpload(store, merged, signal));
+    preparedItems.push(await prepareHelperAssetUpload(store, merged, signal, options));
   }
   return {
     items: preparedItems,

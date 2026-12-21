@@ -73,6 +73,16 @@ function assertSafeSessionId(sessionId: string): string {
   return trimmed;
 }
 
+export function resolveAcpSessionAssetRoots(
+  paths: Pick<AcpPaths, 'stagedImagesDir' | 'brainDir'> | undefined,
+  sessionId: string | undefined
+): string[] {
+  if (!paths || !sessionId) return [];
+  const trimmed = sessionId.trim();
+  if (!SAFE_SESSION_ID.test(trimmed)) return [];
+  return [join(paths.stagedImagesDir, trimmed), join(paths.brainDir, trimmed)];
+}
+
 function isWithinDir(filePath: string, rootDir: string): boolean {
   if (!existsSync(rootDir) || !existsSync(filePath)) return false;
   try {

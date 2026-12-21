@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -12,7 +12,7 @@ import { parseWriterWritebackArg, WRITER_WRITEBACK_LIMITS } from '../core/writer
 import { createApp } from '../server/app.js';
 import { resolveWorkControlsAtRevision } from '../server/chat/scene-tree.js';
 import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
-import { executeMcpTool } from '../server/helper/mcp-tools.js';
+import { executeAcpMcpTool, executeMcpTool } from '../server/helper/mcp-tools.js';
 import {
   applyWorkspacePromptPreset,
   modelWorkspace,
@@ -59,10 +59,27 @@ describe('PR 3 — Creative Agent Empowerment & Expressiveness', () => {
     const store = new Store(join(dir, 'test.sqlite'));
 
     try {
-      const imgPathA = join(dir, 'aria_smile.png');
-      const imgPathB = join(dir, 'aria_serious.png');
-      const mp3Path = join(dir, 'night_theme.mp3');
-      const forbiddenPath = join(dir, 'secrets.sqlite');
+      const sessionId = 'pr3-session-1';
+      const acpPaths = {
+        stagedImagesDir: join(dir, 'acp-work', 'staged-images'),
+        brainDir: join(dir, 'acp-home', 'brain'),
+      };
+      const sessionAirlockDir = join(acpPaths.stagedImagesDir, sessionId);
+      mkdirSync(sessionAirlockDir, { recursive: true });
+      const acpPorts = {
+        store,
+        signal: new AbortController().signal,
+        chatChanged: () => {},
+        chatDeleted: () => {},
+        sceneChanged: () => {},
+        acpPaths,
+        getTurnContext: () => ({ sessionId }),
+      };
+
+      const imgPathA = join(sessionAirlockDir, 'aria_smile.png');
+      const imgPathB = join(sessionAirlockDir, 'aria_serious.png');
+      const mp3Path = join(sessionAirlockDir, 'night_theme.mp3');
+      const forbiddenPath = join(sessionAirlockDir, 'secrets.sqlite');
       writeFileSync(imgPathA, TINY_PNG_A);
       writeFileSync(imgPathB, TINY_PNG_B);
       writeFileSync(mp3Path, buildMinimalMp3Bytes('night'));
@@ -99,14 +116,14 @@ describe('PR 3 — Creative Agent Empowerment & Expressiveness', () => {
       ).id as string;
       const beforeRev = store.product.stored('content', workId).revision;
 
-      // Disallowed file extension is rejected before reading file contents
-      const badExt = await executeMcpTool(
+      // External /api/mcp rejects local filePath ingestion by default
+      const mcpFilePathDenied = await executeMcpTool(
         'resource_save',
         {
           action: 'asset_upload',
           contentId: workId,
           assetKind: 'work-image',
-          filePath: forbiddenPath,
+          filePath: imgPathA,
         },
         {
           store,
@@ -116,13 +133,31 @@ describe('PR 3 — Creative Agent Empowerment & Expressiveness', () => {
           sceneChanged: () => {},
         }
       );
+      expect(mcpFilePathDenied.isError).toBe(true);
+      expect(
+        JSON.parse(
+          mcpFilePathDenied.content[0]!.type === 'text' ? mcpFilePathDenied.content[0]!.text : '{}'
+        ).code
+      ).toBe('ASSET_FILE_PATH_DENIED');
+
+      // Disallowed file extension is rejected before reading file contents (inside ACP session airlock)
+      const badExt = await executeAcpMcpTool(
+        'resource_save',
+        {
+          action: 'asset_upload',
+          contentId: workId,
+          assetKind: 'work-image',
+          filePath: forbiddenPath,
+        },
+        acpPorts
+      );
       expect(badExt.isError).toBe(true);
       expect(
         JSON.parse(badExt.content[0]!.type === 'text' ? badExt.content[0]!.text : '{}').code
       ).toBe('ASSET_FILE_EXTENSION_UNSUPPORTED');
 
       // Symlink rejection (when OS permits creating symlinks without elevation)
-      const symPath = join(dir, 'symlink.png');
+      const symPath = join(sessionAirlockDir, 'symlink.png');
       let symlinkCreated = false;
       try {
         symlinkSync(imgPathA, symPath);
@@ -131,7 +166,7 @@ describe('PR 3 — Creative Agent Empowerment & Expressiveness', () => {
         symlinkCreated = false;
       }
       if (symlinkCreated) {
-        const badSym = await executeMcpTool(
+        const badSym = await executeAcpMcpTool(
           'resource_save',
           {
             action: 'asset_upload',
@@ -139,13 +174,7 @@ describe('PR 3 — Creative Agent Empowerment & Expressiveness', () => {
             assetKind: 'work-image',
             filePath: symPath,
           },
-          {
-            store,
-            signal: new AbortController().signal,
-            chatChanged: () => {},
-            chatDeleted: () => {},
-            sceneChanged: () => {},
-          }
+          acpPorts
         );
         expect(badSym.isError).toBe(true);
         expect(
@@ -154,7 +183,7 @@ describe('PR 3 — Creative Agent Empowerment & Expressiveness', () => {
       }
 
       // Single-call asset_upload_batch ingests 2 images + 1 audio track from filePath in ONE revision (+1)
-      const batchRes = await executeMcpTool(
+      const batchRes = await executeAcpMcpTool(
         'resource_save',
         {
           action: 'asset_upload_batch',
@@ -171,13 +200,7 @@ describe('PR 3 — Creative Agent Empowerment & Expressiveness', () => {
             },
           ],
         },
-        {
-          store,
-          signal: new AbortController().signal,
-          chatChanged: () => {},
-          chatDeleted: () => {},
-          sceneChanged: () => {},
-        }
+        acpPorts
       );
       expect(batchRes.isError).not.toBe(true);
       const batchParsed = JSON.parse(
