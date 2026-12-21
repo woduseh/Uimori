@@ -42,7 +42,7 @@ import { useOptionalPresentation } from '../workspace/PresentationContext.js';
 import { InlineBeatCut } from './visuals/InlineBeatCut.js';
 import { NativeFigure } from './visuals/NativeFigure.js';
 import { SceneDivider } from './visuals/SceneDivider.js';
-import { useVisualStage } from './visuals/VisualStageContext.js';
+import { useVisualStageActions } from './visuals/VisualStageContext.js';
 import {
   classifyMediaSlotDisplay,
   hasRenderableStage,
@@ -142,7 +142,7 @@ export const SceneProseBody = memo(function SceneProseBody({
   const hasExplicitVisualScale = readerPresentation?.hasExplicitVisualScale ?? false;
   const workDesignEnabled = readerPresentation?.workDesignEnabled ?? true;
   const readingPrefs = readerPresentation?.reading;
-  const visualStage = useVisualStage();
+  const visualStage = useVisualStageActions();
   const {
     storyUiRunActive = false,
     workState,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import type { PinnedIllustrationPlacement } from '../../../core/illustration-storyboard.js';
 import { illustrationEndpoints } from '#contracts';
@@ -62,10 +62,16 @@ export function useIllustrationLayout({
     label: string;
   } | null>(null);
   const pinningCut = pinningState?.scope === pinScopeKey ? pinningState : null;
-  const setPinningCut = (next: { targetId: string; revision: number; label: string } | null) =>
-    setPinningState(next ? { ...next, scope: pinScopeKey } : null);
+  const setPinningCut = useCallback(
+    (next: { targetId: string; revision: number; label: string } | null) =>
+      setPinningState(next ? { ...next, scope: pinScopeKey } : null),
+    [pinScopeKey]
+  );
   const [pinBusy, setPinBusy] = useState(false);
-  const items = illustrations.filter((item) => item.sourceRevision === sourceId);
+  const items = useMemo(
+    () => illustrations.filter((item) => item.sourceRevision === sourceId),
+    [illustrations, sourceId]
+  );
 
   useEffect(() => {
     if (!pinningCut) return;
@@ -76,29 +82,44 @@ export function useIllustrationLayout({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pinningCut]);
 
-  const cuts = cutsFor(items, sourceHash);
-  const collapsed = (id: string) => choices[id] ?? savedCollapse(id) ?? defaultCollapsed;
-  const persistCollapse = (id: string, value: boolean) => {
-    if (value === defaultCollapsed) removeRecentStorage(collapseKey(id));
-    else writeRecentStorage(collapseKey(id), String(value));
-  };
-  const setCollapsed = (id: string, value: boolean, persist = true) => {
-    setChoices((old) => ({ ...old, [id]: value }));
-    if (persist) persistCollapse(id, value);
-  };
-  const hero = cuts.find((cut) => !cut.stale && cut.job.display?.hero);
-  const activePin = (cut: Cut): PinnedIllustrationPlacement | undefined => {
-    const pinned = cut.job.display?.pinned?.[mode];
-    return pinned && contentHash && pinned.contentHash === contentHash ? pinned : undefined;
-  };
-  const candidateAnchor = (cut: Cut) => {
-    if (cut.stale || cut === hero || !cut.job.target) return null;
-    return mode === 'original'
-      ? cut.job.target.endAnchor
-      : cut.job.display?.translation?.textHash === translationHash
-        ? (cut.job.display?.translation?.afterAnchor ?? null)
-        : null;
-  };
+  const cuts = useMemo(() => cutsFor(items, sourceHash), [items, sourceHash]);
+  const collapsed = useCallback(
+    (id: string) => choices[id] ?? savedCollapse(id) ?? defaultCollapsed,
+    [choices, defaultCollapsed]
+  );
+  const persistCollapse = useCallback(
+    (id: string, value: boolean) => {
+      if (value === defaultCollapsed) removeRecentStorage(collapseKey(id));
+      else writeRecentStorage(collapseKey(id), String(value));
+    },
+    [defaultCollapsed]
+  );
+  const setCollapsed = useCallback(
+    (id: string, value: boolean, persist = true) => {
+      setChoices((old) => ({ ...old, [id]: value }));
+      if (persist) persistCollapse(id, value);
+    },
+    [persistCollapse]
+  );
+  const hero = useMemo(() => cuts.find((cut) => !cut.stale && cut.job.display?.hero), [cuts]);
+  const activePin = useCallback(
+    (cut: Cut): PinnedIllustrationPlacement | undefined => {
+      const pinned = cut.job.display?.pinned?.[mode];
+      return pinned && contentHash && pinned.contentHash === contentHash ? pinned : undefined;
+    },
+    [mode, contentHash]
+  );
+  const candidateAnchor = useCallback(
+    (cut: Cut) => {
+      if (cut.stale || cut === hero || !cut.job.target) return null;
+      return mode === 'original'
+        ? cut.job.target.endAnchor
+        : cut.job.display?.translation?.textHash === translationHash
+          ? (cut.job.display?.translation?.afterAnchor ?? null)
+          : null;
+    },
+    [hero, mode, translationHash]
+  );
   const nativeTargets = useMemo<DomIllustrationTarget[]>(() => {
     if (!nativeMode || !canInline) return [];
     const list: DomIllustrationTarget[] = [];
@@ -147,130 +168,217 @@ export function useIllustrationLayout({
     }
     return list;
   }, [nativeMode, canInline, cuts, hero, mode, contentHash]);
-  const after = (cut: Cut) => {
-    if (!canInline || cut.stale || cut === hero || !cut.job.target) return null;
-    if (nativeMode) {
-      if (nativeResolution?.[cut.key]?.status !== 'placed') return null;
-      return candidateAnchor(cut) ?? cut.job.target.endAnchor;
-    }
-    const pinned = activePin(cut);
-    if (pinned?.blockAnchor) {
-      return anchors.includes(pinned.blockAnchor) &&
-        (!inlineAnchors || inlineAnchors.includes(pinned.blockAnchor))
-        ? pinned.blockAnchor
+  const after = useCallback(
+    (cut: Cut) => {
+      if (!canInline || cut.stale || cut === hero || !cut.job.target) return null;
+      if (nativeMode) {
+        if (nativeResolution?.[cut.key]?.status !== 'placed') return null;
+        return candidateAnchor(cut) ?? cut.job.target.endAnchor;
+      }
+      const pinned = activePin(cut);
+      if (pinned?.blockAnchor) {
+        return anchors.includes(pinned.blockAnchor) &&
+          (!inlineAnchors || inlineAnchors.includes(pinned.blockAnchor))
+          ? pinned.blockAnchor
+          : null;
+      }
+      if (mode === 'original' && cut.job.target.endExcerpt) {
+        if (plainExcerptResolution?.[cut.key]?.status === 'placed') return null;
+      }
+      const anchor = candidateAnchor(cut);
+      if (!anchor) return null;
+      return anchors.includes(anchor) && (!inlineAnchors || inlineAnchors.includes(anchor))
+        ? anchor
         : null;
-    }
-    if (mode === 'original' && cut.job.target.endExcerpt) {
-      if (plainExcerptResolution?.[cut.key]?.status === 'placed') return null;
-    }
-    const anchor = candidateAnchor(cut);
-    if (!anchor) return null;
-    return anchors.includes(anchor) && (!inlineAnchors || inlineAnchors.includes(anchor))
-      ? anchor
-      : null;
-  };
-  const placedViaPlainExcerpt = (cut: Cut) =>
-    !nativeMode &&
-    canInline &&
-    !cut.stale &&
-    cut !== hero &&
-    !activePin(cut) &&
-    mode === 'original' &&
-    !!cut.job.target?.endExcerpt &&
-    plainExcerptResolution?.[cut.key]?.status === 'placed';
-  const isPlaced = (cut: Cut) => Boolean(after(cut) || placedViaPlainExcerpt(cut));
+    },
+    [
+      canInline,
+      hero,
+      nativeMode,
+      nativeResolution,
+      candidateAnchor,
+      activePin,
+      anchors,
+      inlineAnchors,
+      mode,
+      plainExcerptResolution,
+    ]
+  );
+  const placedViaPlainExcerpt = useCallback(
+    (cut: Cut) =>
+      !nativeMode &&
+      canInline &&
+      !cut.stale &&
+      cut !== hero &&
+      !activePin(cut) &&
+      mode === 'original' &&
+      !!cut.job.target?.endExcerpt &&
+      plainExcerptResolution?.[cut.key]?.status === 'placed',
+    [nativeMode, canInline, hero, activePin, mode, plainExcerptResolution]
+  );
+  const isPlaced = useCallback(
+    (cut: Cut) => Boolean(after(cut) || placedViaPlainExcerpt(cut)),
+    [after, placedViaPlainExcerpt]
+  );
   const placementActive = items.some(
     (item) =>
       item.sourceHash === sourceHash && item.task === 'placement' && illustrationActive(item)
   );
-  const needsMapping = (cut: Cut) =>
-    mode === 'translation' &&
-    !cut.stale &&
-    !!cut.job.target &&
-    cut !== hero &&
-    !activePin(cut) &&
-    (cut.job.display?.translation?.textHash !== translationHash ||
-      !cut.job.display?.translation?.afterAnchor);
-  const placementNote = (cut: Cut) => {
-    if (cut === hero || isPlaced(cut)) return undefined;
-    if (cut.stale) return '원문이 수정되어 생성 당시 위치와 달라졌어요.';
-    if (!cut.job.target) return '문단 위치 정보가 없는 기존 삽화예요.';
-    if (needsMapping(cut))
-      return placementActive
-        ? '번역문에 삽화 위치를 연결하고 있어요.'
-        : '번역문에서 이 장면의 위치를 찾지 못했어요. 위치만 다시 연결할 수 있어요.';
-    if (nativeMode) {
-      const status = nativeResolution?.[cut.key];
-      if (status?.status === 'failed') {
-        if (status.reason === 'hidden-in-dom')
-          return '현재 화면에서 숨겨지거나 접힌 구간이라 본문 밖에 표시했어요.';
-        if (status.reason === 'unsafe-layout')
-          return '이 구간의 표와 가로 카드 레이아웃을 해치지 않기 위해 본문 밖에 표시했어요.';
-        return '표시 변환으로 이 구간의 본문이 달라져 문단 위치를 연결하지 못했어요.';
+  const needsMapping = useCallback(
+    (cut: Cut) =>
+      mode === 'translation' &&
+      !cut.stale &&
+      !!cut.job.target &&
+      cut !== hero &&
+      !activePin(cut) &&
+      (cut.job.display?.translation?.textHash !== translationHash ||
+        !cut.job.display?.translation?.afterAnchor),
+    [mode, hero, activePin, translationHash]
+  );
+  const placementNote = useCallback(
+    (cut: Cut) => {
+      if (cut === hero || isPlaced(cut)) return undefined;
+      if (cut.stale) return '원문이 수정되어 생성 당시 위치와 달라졌어요.';
+      if (!cut.job.target) return '문단 위치 정보가 없는 기존 삽화예요.';
+      if (needsMapping(cut))
+        return placementActive
+          ? '번역문에 삽화 위치를 연결하고 있어요.'
+          : '번역문에서 이 장면의 위치를 찾지 못했어요. 위치만 다시 연결할 수 있어요.';
+      if (nativeMode) {
+        const status = nativeResolution?.[cut.key];
+        if (status?.status === 'failed') {
+          if (status.reason === 'hidden-in-dom')
+            return '현재 화면에서 숨겨지거나 접힌 구간이라 본문 밖에 표시했어요.';
+          if (status.reason === 'unsafe-layout')
+            return '이 구간의 표와 가로 카드 레이아웃을 해치지 않기 위해 본문 밖에 표시했어요.';
+          return '표시 변환으로 이 구간의 본문이 달라져 문단 위치를 연결하지 못했어요.';
+        }
       }
-    }
-    return '이 구간의 표시용 HTML 또는 본문 변환 때문에 문단 위치를 연결하지 못했어요.';
-  };
-  const startPinning = (cut: Cut) => {
-    if (cut.stale || !cut.job.target || !cut.job.display || !contentHash) return;
-    const label = cut.job.target.focus || cut.picture?.images[0]?.caption || '선택한 삽화';
-    setPinningCut({
-      targetId: cut.job.target.id,
-      revision: cut.job.display.revision,
-      label: label.length > 40 ? `${label.slice(0, 38)}…` : label,
-    });
-  };
-  const commitPin = async (
-    placement: Omit<PinnedIllustrationPlacement, 'contentHash'> | null,
-    override?: { targetId: string; revision: number }
-  ) => {
-    const target = override ?? pinningCut;
-    if (!target || pinBusy || (!contentHash && placement !== null)) return;
-    setPinBusy(true);
-    try {
-      await callEndpoint(illustrationEndpoints.updateSourcePresentation, {
-        id: sourceId,
-        expectedSourceHash: sourceHash,
-        expectedRevision: target.revision,
-        pin: {
-          targetId: target.targetId,
-          mode,
-          placement: placement ? { contentHash, ...placement } : null,
-        },
+      return '이 구간의 표시용 HTML 또는 본문 변환 때문에 문단 위치를 연결하지 못했어요.';
+    },
+    [hero, isPlaced, needsMapping, placementActive, nativeMode, nativeResolution]
+  );
+  const startPinning = useCallback(
+    (cut: Cut) => {
+      if (cut.stale || !cut.job.target || !cut.job.display || !contentHash) return;
+      const label = cut.job.target.focus || cut.picture?.images[0]?.caption || '선택한 삽화';
+      setPinningCut({
+        targetId: cut.job.target.id,
+        revision: cut.job.display.revision,
+        label: label.length > 40 ? `${label.slice(0, 38)}…` : label,
       });
-      setPinningCut(null);
-      await refresh();
-    } catch (error) {
-      onError(toUiMessage(error, '삽화 위치를 저장하지 못했어요.'));
-    } finally {
-      setPinBusy(false);
-    }
-  };
-  const canPinCut = (cut: Cut) =>
-    canInline && !cut.stale && !!cut.job.target && !!cut.job.display && !!contentHash;
-  const renderCut = (cut: Cut) => (
-    <IllustrationCard
-      key={cut.key}
-      cut={cut}
-      placementNote={placementNote(cut)}
-      hero={cut === hero}
-      placed={isPlaced(cut)}
-      pinned={!!activePin(cut)}
-      canPin={canPinCut(cut)}
-      pinBusy={pinBusy}
-      onStartPin={() => startPinning(cut)}
-      onClearPin={() => {
-        if (!cut.job.target || !cut.job.display) return;
-        void commitPin(null, {
-          targetId: cut.job.target.id,
-          revision: cut.job.display.revision,
+    },
+    [contentHash, setPinningCut]
+  );
+  const commitPin = useCallback(
+    async (
+      placement: Omit<PinnedIllustrationPlacement, 'contentHash'> | null,
+      override?: { targetId: string; revision: number }
+    ) => {
+      const target = override ?? pinningCut;
+      if (!target || pinBusy || (!contentHash && placement !== null)) return;
+      setPinBusy(true);
+      try {
+        await callEndpoint(illustrationEndpoints.updateSourcePresentation, {
+          id: sourceId,
+          expectedSourceHash: sourceHash,
+          expectedRevision: target.revision,
+          pin: {
+            targetId: target.targetId,
+            mode,
+            placement: placement ? { contentHash, ...placement } : null,
+          },
         });
-      }}
-      collapsed={collapsed(cut.key)}
-      onCollapse={(value, persist) => setCollapsed(cut.key, value, persist)}
-      refresh={refresh}
-      onError={onError}
-    />
+        setPinningCut(null);
+        await refresh();
+      } catch (error) {
+        onError(toUiMessage(error, '삽화 위치를 저장하지 못했어요.'));
+      } finally {
+        setPinBusy(false);
+      }
+    },
+    [pinningCut, pinBusy, contentHash, sourceId, sourceHash, mode, setPinningCut, refresh, onError]
+  );
+  const canPinCut = useCallback(
+    (cut: Cut) => canInline && !cut.stale && !!cut.job.target && !!cut.job.display && !!contentHash,
+    [canInline, contentHash]
+  );
+  const renderCut = useCallback(
+    (cut: Cut) => (
+      <IllustrationCard
+        key={cut.key}
+        cut={cut}
+        placementNote={placementNote(cut)}
+        hero={cut === hero}
+        placed={isPlaced(cut)}
+        pinned={!!activePin(cut)}
+        canPin={canPinCut(cut)}
+        pinBusy={pinBusy}
+        onStartPin={() => startPinning(cut)}
+        onClearPin={() => {
+          if (!cut.job.target || !cut.job.display) return;
+          void commitPin(null, {
+            targetId: cut.job.target.id,
+            revision: cut.job.display.revision,
+          });
+        }}
+        collapsed={collapsed(cut.key)}
+        onCollapse={(value, persist) => setCollapsed(cut.key, value, persist)}
+        refresh={refresh}
+        onError={onError}
+      />
+    ),
+    [
+      placementNote,
+      hero,
+      isPlaced,
+      activePin,
+      canPinCut,
+      pinBusy,
+      startPinning,
+      commitPin,
+      collapsed,
+      setCollapsed,
+      refresh,
+      onError,
+    ]
+  );
+  const inline = useCallback(
+    (anchor: string) => {
+      const matches = cuts.filter((cut) => after(cut) === anchor);
+      return matches.length ? (
+        <section
+          className="illustrations"
+          data-testid="illustrations"
+          data-placement="inline"
+          data-after-anchor={anchor}
+          aria-label={'이 순간의 삽화'}
+        >
+          {matches.map(renderCut)}
+        </section>
+      ) : null;
+    },
+    [cuts, after, renderCut]
+  );
+  const inlineByKey = useCallback(
+    (key: string) => {
+      const cut = cuts.find((item) => item.key === key);
+      const anchor = cut
+        ? (after(cut) ?? (placedViaPlainExcerpt(cut) ? (cut.job.target?.endAnchor ?? null) : null))
+        : null;
+      return cut && anchor ? (
+        <section
+          className="illustrations"
+          data-testid="illustrations"
+          data-placement="inline"
+          data-after-anchor={anchor}
+          aria-label={'이 순간의 삽화'}
+        >
+          {renderCut(cut)}
+        </section>
+      ) : null;
+    },
+    [cuts, after, placedViaPlainExcerpt, renderCut]
   );
   const fallback = cuts.filter((cut) => cut !== hero && !isPlaced(cut));
   const lastPlacement = items.findLast((item) => item.task === 'placement');
@@ -343,37 +451,8 @@ export function useIllustrationLayout({
           )}
         </>
       ) : null,
-    inline: (anchor: string) => {
-      const matches = cuts.filter((cut) => after(cut) === anchor);
-      return matches.length ? (
-        <section
-          className="illustrations"
-          data-testid="illustrations"
-          data-placement="inline"
-          data-after-anchor={anchor}
-          aria-label={'이 순간의 삽화'}
-        >
-          {matches.map(renderCut)}
-        </section>
-      ) : null;
-    },
-    inlineByKey: (key: string) => {
-      const cut = cuts.find((item) => item.key === key);
-      const anchor = cut
-        ? (after(cut) ?? (placedViaPlainExcerpt(cut) ? (cut.job.target?.endAnchor ?? null) : null))
-        : null;
-      return cut && anchor ? (
-        <section
-          className="illustrations"
-          data-testid="illustrations"
-          data-placement="inline"
-          data-after-anchor={anchor}
-          aria-label={'이 순간의 삽화'}
-        >
-          {renderCut(cut)}
-        </section>
-      ) : null;
-    },
+    inline,
+    inlineByKey,
     footer: fallback.length ? (
       <details className="illustration-supplement" data-testid="illustration-supplement">
         <summary>
