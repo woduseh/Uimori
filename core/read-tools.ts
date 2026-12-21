@@ -81,7 +81,7 @@ export const KNOWLEDGE_SKILL_TOOLS: ProviderTool[] = [
   {
     name: 'knowledge.read',
     description:
-      'Read full text for 1–16 reference ids from catalog or knowledge.search. Follow nextIndex or nextOffset if truncated.',
+      'Read full text for 1–16 reference ids from catalog, <entity_index>, or knowledge.search. Follow nextIndex or nextOffset if truncated.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -23,9 +23,9 @@
 
 ### 다중 해상도 엔티티와 자동 캐스팅
 - **3단계 해상도(Tier 0/1/2)와 표준 규모 정적 시트 캐시**:
-  - **Tier 0 (`summaryMd` · 표준 규모 정적 시트)**: 프롬프트의 안정 캐시 영역(`<entity_index>`, 최대 16,000토큰 예산 안에서 대표 별칭 최대 1개와 엔티티 수에 맞춘 적응형 요약 한도로 자동 조절)에 항상 포함되는 공개 정체성이에요. 전체 엔티티의 요약·장면 브리프(`sceneBriefMd`)·공개 기본 말투 프로필·비타깃 공개 기본 말투 예문이 8,000토큰(`STATIC_CANON_SHEET_BUDGET_TOKENS`) 안에 들어오는 표준 규모 작품에서는 이 시트 전체를 정적 Zone 2 `<entity_index>`에 한 번에 캐시해 모델이 모든 등장인물의 말투와 설정을 스스로 참조하게 하고, 휘발성 `<turn_frame>`에서는 중복 출력하지 않아요. 대규모 작품에서는 적응형 Tier 0 요약으로 자동 전환돼요.
+  - **Tier 0 (`summaryMd` · 표준 규모 정적 시트)**: 프롬프트의 안정 캐시 영역(`<entity_index>`, 최대 16,000토큰 예산 안에서 대표 별칭 최대 1개·짧은 참조 키 `entity:<slug>`와 엔티티 수에 맞춘 적응형 요약 한도로 자동 조절)에 항상 포함되는 공개 정체성이에요. 전체 엔티티의 요약·장면 브리프(`sceneBriefMd`)·공개 기본 말투 프로필·비타깃 공개 기본 말투 예문이 8,000토큰(`STATIC_CANON_SHEET_BUDGET_TOKENS`) 안에 들어오는 표준 규모 작품에서는 이 시트 전체를 정적 Zone 2 `<entity_index>`에 한 번에 캐시해 모델이 모든 등장인물의 말투와 설정을 스스로 참조하게 하고, 휘발성 `<turn_frame>`에서는 중복 출력하지 않아요. 대규모 작품에서는 적응형 Tier 0 요약으로 자동 전환돼요.
   - **Tier 1 (`sceneBriefMd` · 동적 관계/인식)**: 현재 장면에 등장하거나 관련된 엔티티(동시 `present` 출연진 최대 16명까지 수용)의 현장 배역, 등장인물 간 관계, 시점 허용 내면(`interiorityMd`), 상대/상황/비밀 해금 말투 예문을 휘발성 `<turn_frame>`으로 주입해요.
-  - **Tier 2 (`canonDetailMd` · `on-demand` 참고 문서 · 비주얼 검색)**: 모델이 필요할 때 도구(`knowledge.search`/`knowledge.read`)로 엔티티의 짧은 안정 키(`entity:<slug>`)나 정규 ID(`entity:<contentId>:<entityId>`), 그리고 `on-demand` 참고 문서(`doc:<id>` 또는 `doc:<contentId>:<docId>`)를 조회해 읽어요. 비주얼 자산이 있는 작품은 가시성 최우선 시맨틱 검색 도구(`assets.search`)도 정적으로 등록돼요. 이미 `<entity_index>`에 실린 엔티티는 휘발성 카탈로그에서 중복 제거해 캐시 효율을 높여요.
+  - **Tier 2 (`canonDetailMd` · `on-demand` 참고 문서 · 비주얼 검색)**: 모델이 필요할 때 도구(`knowledge.search`/`knowledge.read`)로 `<entity_index>`에 병기된 짧은 안정 키(`entity:<slug>`)나 정규 ID(`entity:<contentId>:<entityId>`), 그리고 `on-demand` 참고 문서(`doc:<id>` 또는 `doc:<contentId>:<docId>`)를 조회해 읽어요. 엔티티 읽기 본문은 `canonDetailMd`에 이미 원문 그대로 포함된 요약·장면 브리프 중복 줄을 무손실로 정리해 토큰 낭비를 줄이고, 비주얼 자산이 있는 작품은 가시성 최우선 시맨틱 검색 도구(`assets.search`)도 정적으로 등록돼요. 이미 `<entity_index>`에 실린 엔티티는 휘발성 카탈로그에서 중복 제거해 캐시 효율을 높여요.
 - **자동 캐스팅(Auto-Cast)과 개방형 말투 씨앗**: 현재 입력, 최근 장면, 시작 장면 배치, `Turn Frame` 지시를 종합해 출연진을 6역할로 자동 선별해요. 각 인물은 기본 말투 프로필(`voiceProfile`: 기본 어조, 내면, 호칭, `피하는 표현`)과 마크다운 대사 씨앗(`VoiceSeed`: `dialogue`/`interior`/`narration`/`letter` 및 커스텀 채널 슬러그, 상대·상황·의도 태그, 공개 범위)을 가지며, 제한 시점 비초점 인물의 `interior`만 가리고 나머지 모든 채널을 개방해 전달해요.
 
 ### 단일 원본 투영 (번역 · 삽화 · 이야기 UI)
