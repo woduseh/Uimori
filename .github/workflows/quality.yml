@@ -16,11 +16,11 @@ permissions:
   actions: read
 
 concurrency:
-  group: quality-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: quality-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
-  quality:
+  quality-static:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -32,9 +32,51 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npm run quality
-      - run: npm run build
-      - run: npm test
+      - name: Lint, typecheck, build in parallel, and run built-server test
+        run: |
+          npx biome check . --error-on-warnings & p1=$!
+          npx tsc --noEmit & p2=$!
+          npm run build & p3=$!
+          s1=0; s2=0; s3=0
+          wait $p1 || s1=$?
+          wait $p2 || s2=$?
+          wait $p3 || s3=$?
+          if [ "$s1" -ne 0 ] || [ "$s2" -ne 0 ] || [ "$s3" -ne 0 ]; then
+            echo "Static/build gate failed: biome=$s1 tsc=$s2 build=$s3"
+            exit 1
+          fi
+          npx vitest run tests/server-process.test.ts
+
+  quality-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/4', '2/4', '3/4', '4/4']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx vitest run --shard=${{ matrix.shard }} --exclude tests/server-process.test.ts
+
+  quality:
+    needs: [quality-static, quality-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify required quality jobs
+        run: |
+          if [ "${{ needs.quality-static.result }}" != "success" ] || [ "${{ needs.quality-tests.result }}" != "success" ]; then
+            echo "Required quality checks failed: quality-static=${{ needs.quality-static.result }}, quality-tests=${{ needs.quality-tests.result }}"
+            exit 1
+          fi
 
   changes:
     if: github.event_name == 'pull_request'
@@ -55,9 +97,9 @@ jobs:
             echo "frontend=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed="$(git diff --name-only HEAD^1 HEAD -- web packages/story-ui)"
+          changed="$(git diff --name-only HEAD^1 HEAD -- web packages/story-ui .github/workflows/quality.yml)"
           if [ -n "$changed" ]; then
-            echo "Frontend changes detected:"
+            echo "Frontend or workflow changes detected:"
             printf '%s\n' "$changed"
             echo "frontend=true" >> "$GITHUB_OUTPUT"
           else
@@ -70,6 +112,10 @@ jobs:
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
     steps:
       - uses: actions/checkout@v7
         with:
@@ -80,15 +126,20 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - name: Install managed Chromium
+      - name: Resolve or install Chromium
         run: |
-          npx playwright install --with-deps --no-shell chromium
-          node --input-type=module -e "import { appendFileSync } from 'node:fs'; import { chromium } from '@playwright/test'; appendFileSync(process.env.GITHUB_ENV, 'UIMORI_BROWSER_PATH=' + chromium.executablePath() + '\n');"
-      - run: npm run verify -- browser-smoke
+          if [ -x /usr/bin/google-chrome ]; then
+            echo "Using preinstalled /usr/bin/google-chrome ($(/usr/bin/google-chrome --version))"
+            echo "UIMORI_BROWSER_PATH=/usr/bin/google-chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps --no-shell chromium
+            node --input-type=module -e "import { appendFileSync } from 'node:fs'; import { chromium } from '@playwright/test'; appendFileSync(process.env.GITHUB_ENV, 'UIMORI_BROWSER_PATH=' + chromium.executablePath() + '\n');"
+          fi
+      - run: npm run verify -- browser-smoke --shard ${{ matrix.shard }}
       - uses: actions/upload-artifact@v7
         if: failure() || cancelled()
         with:
-          name: browser-smoke-diagnostics
+          name: browser-smoke-diagnostics-${{ strategy.job-index }}
           path: output/playwright/
           overwrite: true
           retention-days: 7
@@ -107,10 +158,15 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - name: Install managed Chromium
+      - name: Resolve or install Chromium
         run: |
-          npx playwright install --with-deps --no-shell chromium
-          node --input-type=module -e "import { appendFileSync } from 'node:fs'; import { chromium } from '@playwright/test'; appendFileSync(process.env.GITHUB_ENV, 'UIMORI_BROWSER_PATH=' + chromium.executablePath() + '\n');"
+          if [ -x /usr/bin/google-chrome ]; then
+            echo "Using preinstalled /usr/bin/google-chrome ($(/usr/bin/google-chrome --version))"
+            echo "UIMORI_BROWSER_PATH=/usr/bin/google-chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps --no-shell chromium
+            node --input-type=module -e "import { appendFileSync } from 'node:fs'; import { chromium } from '@playwright/test'; appendFileSync(process.env.GITHUB_ENV, 'UIMORI_BROWSER_PATH=' + chromium.executablePath() + '\n');"
+          fi
       - run: npm run verify -- browser-smoke self-host
       - uses: actions/upload-artifact@v7
         if: failure() || cancelled()

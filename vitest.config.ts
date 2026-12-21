@@ -11,6 +11,7 @@ const localWorkers = Math.max(
   1,
   Math.min(Math.floor(availableParallelism() / 2), Math.floor(totalmem() / 2 ** 31))
 );
+const ciWorkers = Math.max(2, Math.min(availableParallelism(), Math.floor(totalmem() / 2 ** 31)));
 
 const ISOLATED_TESTS = [
   'tests/anthropic-batch.test.ts',
@@ -34,7 +35,7 @@ const ISOLATED_TESTS = [
 
 export default defineConfig({
   test: {
-    maxWorkers: process.env.CI !== 'true' ? localWorkers : 2,
+    maxWorkers: process.env.CI !== 'true' ? localWorkers : ciWorkers,
     allowOnly: false,
     projects: [
       {

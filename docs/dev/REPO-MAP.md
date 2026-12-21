@@ -51,6 +51,11 @@
   - `npm run quality:full` (`biome` + 증분 `tsc` + `build` 병렬 후 전체 `vitest run`; `--fix` 지원, `--no-cache`로 비증분 `tsc`)
   - CI와 동일한 직렬 게이트: `npm run quality`, `npm run build`, `npm test`
   - Windows 샌드박스에서 `tests/blob-store-and-v18.test.ts`가 `EPERM … link`로 실패하면 임시 폴더의 하드 링크 권한을 확인한다. 긴 임시 경로에서 SQLite 열기 오류도 같이 날 수 있다. 하드 링크가 허용되는 검증 환경에서 같은 전체 명령으로 대조한다.
+- **다중 PR 일괄 처리 (`npm run pr:wave`)**:
+  - `npm run pr:wave -- audit [--dump <dir>] [--json]`: 열린 PR 목록·diff 수집, hunk 단위 교차 충돌 매트릭스, `HEAD` 대상 `git apply --check`, CI가 건너뛴 Playwright 영향 도메인을 병렬로 점검한다.
+  - `npm run pr:wave -- merge <pr...> [--wait]`: `main` 보호의 `strict: false` + `quality` 필수 정책 위에서 통과된 PR을 직렬 `update-branch` 없이 연속 스쿼시 머지하고, 진행 중인 CI는 병렬 대기한 뒤 로컬 `main`을 동기화한다.
+  - `npm run pr:wave -- close <pr...> [--comment "..." | --comments-file <json>]`: 여러 PR을 병렬로 닫고 원격 브랜치를 삭제한다.
+  - `npm run pr:wave -- train <branch> <pr...> [--push]`: 여러 PR을 통합 브랜치 1개에 묶어 단 1회 CI로 반영할 때 사용한다.
 - **경량 UI 시각 검증·스크린샷 (`npm run ui:snap`)**:
   - `browserPath()` 자동 탐색, stale `dist` 자동 빌드, 임시 DB/서버 자동 기동·정리, 콘솔·페이지 오류·가로 오버플로·깨진 이미지 자동 진단을 포함해 바로 실행할 수 있다.
   - 기본 캡처: `npm run ui:snap -- --seed chat` (`--seed empty|basic|chat|providers|risu`, `--settings <탭명>`, `--prod-ui`, `--viewports desktop,mobile`, `--out <dir>`, `--click-text <text>`, `--wait-for <selector>`)
