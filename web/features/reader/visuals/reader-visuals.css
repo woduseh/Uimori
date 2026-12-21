@@ -1696,15 +1696,22 @@
   .scene-stage.is-dock[data-size="sm"] .scene-stage-viewport,
   .scene-stage.is-dock[data-size="md"] .scene-stage-viewport,
   .scene-stage.is-dock[data-size="lg"] .scene-stage-viewport {
-    max-height: min(30dvh, 210px);
+    max-height: min(calc(var(--app-height, 100dvh) * 0.3), 210px);
   }
 
   .scene-stage.is-dock[data-size="sm"] .scene-stage-viewport {
-    max-height: min(22dvh, 148px);
+    max-height: min(calc(var(--app-height, 100dvh) * 0.22), 148px);
   }
 
   .scene-stage.is-dock[data-size="lg"] .scene-stage-viewport {
-    max-height: min(34dvh, 236px);
+    max-height: min(calc(var(--app-height, 100dvh) * 0.34), 236px);
+  }
+
+  :root[data-keyboard-open="true"] .scene-stage.is-dock .scene-stage-viewport,
+  :root[data-keyboard-open="true"] .scene-stage.is-dock[data-size="sm"] .scene-stage-viewport,
+  :root[data-keyboard-open="true"] .scene-stage.is-dock[data-size="md"] .scene-stage-viewport,
+  :root[data-keyboard-open="true"] .scene-stage.is-dock[data-size="lg"] .scene-stage-viewport {
+    max-height: min(calc(var(--app-height, 100dvh) * 0.2), 112px);
   }
 
   .inline-beat-cut.is-inline {

@@ -16,6 +16,11 @@ import { diffText, TEXT_DIFF_LIMITS } from '../../../core/text-diff.js';
 import { ApiError } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { useAction } from '../../lib/useAction.js';
+import {
+  clampToVisualViewport,
+  getVisualViewportBounds,
+  subscribeVisualViewport,
+} from '../../lib/visual-viewport.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -258,20 +263,18 @@ export function ReaderSelectionTools({
       const node = body.current;
       if (!node) return;
       const area = visibleArea(node);
+      const viewport = getVisualViewportBounds(node.ownerDocument?.defaultView);
       const activeRange = opened?.range ?? narrativeOpen?.range;
       if (activeRange && popover.current) {
         const size = popover.current.getBoundingClientRect();
         const next = placeBeside(activeRange, area, size, 'below');
         setPopoverPosition((previous) => {
           const fallback = previous ?? {
-            top: Math.max(8, innerHeight - size.height - 16),
-            left: Math.max(8, (innerWidth - size.width) / 2),
+            top: Math.max(viewport.top + 8, viewport.bottom - size.height - 16),
+            left: Math.max(viewport.left + 8, viewport.left + (viewport.width - size.width) / 2),
           };
           const value = next ?? fallback;
-          const clamped = {
-            top: Math.round(Math.min(Math.max(value.top, 8), innerHeight - size.height - 8)),
-            left: Math.round(Math.min(Math.max(value.left, 8), innerWidth - size.width - 8)),
-          };
+          const clamped = clampToVisualViewport(value, size, viewport, 8);
           return previous?.top === clamped.top && previous.left === clamped.left
             ? previous
             : clamped;
@@ -281,8 +284,9 @@ export function ReaderSelectionTools({
         const next = touch
           ? placeDocked(selected.range, area, size)
           : placeBeside(selected.range, area, size, 'above');
+        const clamped = next ? clampToVisualViewport(next, size, viewport, 8) : null;
         setBarPosition((previous) =>
-          previous?.top === next?.top && previous?.left === next?.left ? previous : next
+          previous?.top === clamped?.top && previous?.left === clamped?.left ? previous : clamped
         );
       }
     };
@@ -292,13 +296,16 @@ export function ReaderSelectionTools({
     };
     place();
     document.addEventListener('scroll', schedule, true);
-    window.addEventListener('resize', schedule);
+    const unsubscribeViewport = subscribeVisualViewport(
+      schedule,
+      body.current?.ownerDocument?.defaultView
+    );
     const observer = new ResizeObserver(schedule);
     if (popover.current) observer.observe(popover.current);
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener('scroll', schedule, true);
-      window.removeEventListener('resize', schedule);
+      unsubscribeViewport();
       observer.disconnect();
     };
   }, [barVisible, opened, narrativeOpen, selected, body, touch]);
