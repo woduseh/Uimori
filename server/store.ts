@@ -59,6 +59,25 @@ export type Job = BaseJob & {
   updatedAt: string;
 };
 export type ChatEvent = { seq: number; chatId: string; kind: string; entityId: string; at: string };
+export type SettingsVolatileChange =
+  | 'settings'
+  | 'settings:defaults'
+  | 'settings:bot-defaults'
+  | 'settings:chat-generation-defaults'
+  | 'settings:auto-translation-defaults'
+  | 'settings:lore-context-defaults'
+  | 'settings:acp'
+  | 'settings:agent-cli-updates'
+  | 'settings:cli-runtime';
+
+export type ResourceVolatileChange =
+  | 'resources'
+  | 'resources:content'
+  | 'resources:prompt-preset'
+  | 'resources:prompt-combination'
+  | 'resources:organization'
+  | 'resources:archive';
+
 export type VolatileChange =
   | 'helper-list'
   | 'activity'
@@ -66,10 +85,10 @@ export type VolatileChange =
   | 'fonts'
   | 'illustration-presets'
   | 'illustration-settings'
-  | 'resources'
+  | ResourceVolatileChange
   | 'chats'
   | 'agent-permissions'
-  | 'settings'
+  | SettingsVolatileChange
   | 'usage'
   | 'models'
   | 'mcp-audit';

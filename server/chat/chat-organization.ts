@@ -58,7 +58,7 @@ export class ChatOrganizationStore {
           'INSERT INTO bot_defaults(bot_id,body) VALUES(?,?) ON CONFLICT(bot_id) DO UPDATE SET body=excluded.body'
         )
         .run(botId, JSON.stringify(next));
-      this.store.invalidated('settings');
+      this.store.invalidated('settings:bot-defaults');
       return next;
     });
   }

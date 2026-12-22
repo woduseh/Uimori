@@ -17,8 +17,8 @@ import {
   modelsFrame,
   presentationFrame,
   promptWorkspaceFrame,
-  resourceFrame,
-  settingsFrame,
+  resourceFrameScope,
+  settingsFrameScope,
   usageFrame,
 } from './live-frames.js';
 import { type LiveSignal, type LiveStream, liveStream } from './live-stream.js';
@@ -245,21 +245,88 @@ function createKeyThrottler(delayMs: number, run: (queryKey: readonly unknown[])
   };
 }
 
+const DEFAULT_SSE_COALESCE_MS = 50;
+
 type BridgeEnvironment = {
   stream: Pick<LiveStream, 'subscribe' | 'state'>;
   hidden: () => boolean;
   target: Pick<Window, 'addEventListener' | 'removeEventListener'>;
   spacingMs?: number;
+  coalesceMs?: number;
 };
 
 export function attachSseInvalidationBridge(
   queryClient: QueryClient,
   env: BridgeEnvironment
 ): () => void {
+  const coalesceMs = env.coalesceMs ?? (env.spacingMs === 0 ? 0 : DEFAULT_SSE_COALESCE_MS);
   const refetchType = () => (env.hidden() ? ('none' as const) : ('active' as const));
-  const invalidate = (queryKey: readonly unknown[]) => {
-    void queryClient.invalidateQueries({ queryKey, refetchType: refetchType() });
+  let disposed = false;
+  const pendingBurst = new Map<string, readonly unknown[]>();
+  let burstTimer: ReturnType<typeof setTimeout> | undefined;
+  const trailingPending = new Map<string, readonly unknown[]>();
+
+  const invalidateNow = (queryKey: readonly unknown[], exact = false) => {
+    if (disposed) return;
+    const matching = queryClient
+      .getQueryCache()
+      .findAll({ queryKey, ...(exact ? { exact: true } : {}) });
+    for (const query of matching) {
+      if (query.state.fetchStatus === 'fetching') {
+        trailingPending.set(query.queryHash, query.queryKey);
+      }
+    }
+    void queryClient.invalidateQueries(
+      { queryKey, ...(exact ? { exact: true } : {}), refetchType: refetchType() },
+      { cancelRefetch: false }
+    );
   };
+
+  const clearBurst = () => {
+    if (burstTimer !== undefined) {
+      clearTimeout(burstTimer);
+      burstTimer = undefined;
+    }
+    pendingBurst.clear();
+  };
+
+  const flushBurst = () => {
+    burstTimer = undefined;
+    if (disposed || pendingBurst.size === 0) return;
+    const keys = [...pendingBurst.values()];
+    pendingBurst.clear();
+    for (const queryKey of keys) invalidateNow(queryKey);
+  };
+
+  const invalidate = (queryKey: readonly unknown[]) => {
+    if (disposed) return;
+    if (coalesceMs <= 0) {
+      invalidateNow(queryKey);
+      return;
+    }
+    pendingBurst.set(JSON.stringify(queryKey), queryKey);
+    if (burstTimer === undefined) {
+      burstTimer = setTimeout(flushBurst, coalesceMs);
+    }
+  };
+
+  const unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
+    if (disposed) return;
+    const hash = event.query.queryHash;
+    if (event.type === 'removed') {
+      trailingPending.delete(hash);
+      return;
+    }
+    if (event.type === 'updated' && event.query.state.fetchStatus !== 'fetching') {
+      const pendingKey = trailingPending.get(hash);
+      if (!pendingKey) return;
+      trailingPending.delete(hash);
+      queueMicrotask(() => {
+        invalidateNow(pendingKey, true);
+      });
+    }
+  });
+
   const throttled = createKeyThrottler(env.spacingMs ?? helperRefreshSpacing, invalidate);
 
   const handleSignal = (signal: LiveSignal) => {
@@ -270,6 +337,12 @@ export function attachSseInvalidationBridge(
       return;
     }
     if (signal === 'resync') {
+      clearBurst();
+      for (const query of queryClient.getQueryCache().getAll()) {
+        if (query.state.fetchStatus === 'fetching') {
+          trailingPending.set(query.queryHash, query.queryKey);
+        }
+      }
       void queryClient.invalidateQueries({ refetchType: refetchType() }, { cancelRefetch: false });
       return;
     }
@@ -284,16 +357,42 @@ export function attachSseInvalidationBridge(
       if (signal.event === 'chats' && chatTitleKind.test(signal.kind))
         throttled.schedule(queryKeys.acpSessionsPrefix);
     }
-    if (resourceFrame(signal)) {
-      invalidate(queryKeys.library);
-      invalidate(queryKeys.libraryOrganization);
-      invalidate(queryKeys.narrativeGraphPrefix);
-      invalidate(queryKeys.promptPresetPrefix);
-      invalidate(queryKeys.archivedContentsPrefix);
-      invalidate(queryKeys.storyBoardPinsPrefix);
-      throttled.schedule(queryKeys.requestPreviewPrefix);
-      throttled.schedule(queryKeys.chatOptionsPrefix);
-      throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
+    const resourceScope = resourceFrameScope(signal);
+    if (resourceScope) {
+      if (resourceScope === 'all') {
+        invalidate(queryKeys.library);
+        invalidate(queryKeys.libraryOrganization);
+        invalidate(queryKeys.narrativeGraphPrefix);
+        invalidate(queryKeys.promptPresetPrefix);
+        invalidate(queryKeys.archivedContentsPrefix);
+        invalidate(queryKeys.storyBoardPinsPrefix);
+        throttled.schedule(queryKeys.requestPreviewPrefix);
+        throttled.schedule(queryKeys.chatOptionsPrefix);
+        throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
+      } else if (resourceScope === 'content') {
+        invalidate(queryKeys.library);
+        invalidate(queryKeys.libraryOrganization);
+        invalidate(queryKeys.narrativeGraphPrefix);
+        invalidate(queryKeys.storyBoardPinsPrefix);
+        throttled.schedule(queryKeys.requestPreviewPrefix);
+        throttled.schedule(queryKeys.chatOptionsPrefix);
+        throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
+      } else if (resourceScope === 'prompt-preset') {
+        invalidate(queryKeys.library);
+        invalidate(queryKeys.libraryOrganization);
+        invalidate(queryKeys.promptPresetPrefix);
+        throttled.schedule(queryKeys.requestPreviewPrefix);
+        throttled.schedule(queryKeys.chatOptionsPrefix);
+      } else if (resourceScope === 'prompt-combination') {
+        invalidate(queryKeys.library);
+        throttled.schedule(queryKeys.requestPreviewPrefix);
+        throttled.schedule(queryKeys.chatOptionsPrefix);
+      } else if (resourceScope === 'organization') {
+        invalidate(queryKeys.library);
+        invalidate(queryKeys.libraryOrganization);
+      } else if (resourceScope === 'archive') {
+        invalidate(queryKeys.archivedContentsPrefix);
+      }
     }
     if (modelsFrame(signal)) {
       invalidate(queryKeys.promptWorkspace);
@@ -315,16 +414,47 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.illustrationSettings);
       invalidate(queryKeys.novelaiSubscription);
     }
-    if (settingsFrame(signal)) {
-      invalidate(queryKeys.botDefaultsPrefix);
-      invalidate(queryKeys.chatGenerationDefaults);
-      invalidate(queryKeys.autoTranslationDefaults);
-      invalidate(queryKeys.loreContextDefaults);
-      invalidate(queryKeys.acpStatus);
-      invalidate(queryKeys.agentCliUpdates);
-      invalidate(queryKeys.codexRuntime);
-      invalidate(queryKeys.storyBoardPinsPrefix);
-      throttled.schedule(queryKeys.requestPreviewPrefix);
+    const settingsScope = settingsFrameScope(signal);
+    if (settingsScope) {
+      if (settingsScope === 'all') {
+        invalidate(queryKeys.botDefaultsPrefix);
+        invalidate(queryKeys.chatGenerationDefaults);
+        invalidate(queryKeys.autoTranslationDefaults);
+        invalidate(queryKeys.loreContextDefaults);
+        invalidate(queryKeys.acpStatus);
+        invalidate(queryKeys.agentCliUpdates);
+        invalidate(queryKeys.codexRuntime);
+        invalidate(queryKeys.storyBoardPinsPrefix);
+        throttled.schedule(queryKeys.requestPreviewPrefix);
+      } else if (settingsScope === 'defaults') {
+        invalidate(queryKeys.botDefaultsPrefix);
+        invalidate(queryKeys.chatGenerationDefaults);
+        invalidate(queryKeys.autoTranslationDefaults);
+        invalidate(queryKeys.loreContextDefaults);
+        invalidate(queryKeys.storyBoardPinsPrefix);
+        throttled.schedule(queryKeys.requestPreviewPrefix);
+      } else if (settingsScope === 'bot-defaults') {
+        invalidate(queryKeys.botDefaultsPrefix);
+        throttled.schedule(queryKeys.requestPreviewPrefix);
+      } else if (settingsScope === 'chat-generation-defaults') {
+        invalidate(queryKeys.chatGenerationDefaults);
+        invalidate(queryKeys.storyBoardPinsPrefix);
+        throttled.schedule(queryKeys.requestPreviewPrefix);
+      } else if (settingsScope === 'auto-translation-defaults') {
+        invalidate(queryKeys.autoTranslationDefaults);
+        throttled.schedule(queryKeys.requestPreviewPrefix);
+      } else if (settingsScope === 'lore-context-defaults') {
+        invalidate(queryKeys.loreContextDefaults);
+        throttled.schedule(queryKeys.requestPreviewPrefix);
+      } else if (settingsScope === 'acp') {
+        invalidate(queryKeys.acpStatus);
+      } else if (settingsScope === 'agent-cli-updates') {
+        invalidate(queryKeys.agentCliUpdates);
+      } else if (settingsScope === 'cli-runtime') {
+        invalidate(queryKeys.agentCliUpdates);
+        invalidate(queryKeys.acpStatus);
+        invalidate(queryKeys.codexRuntime);
+      }
     }
     if (agentPermissionsFrame(signal)) invalidate(queryKeys.agentPermissions);
     if (usageFrame(signal)) invalidate(queryKeys.usagePrefix);
@@ -430,13 +560,17 @@ export function attachSseInvalidationBridge(
     invalidate(queryKeys.narrativeGraphPrefix);
     invalidate(queryKeys.narrativeEyesAllPrefix);
     invalidate(queryKeys.storyBoardPinsPrefix);
-    invalidate(queryKeys.requestPreviewPrefix);
+    throttled.schedule(queryKeys.requestPreviewPrefix);
   };
 
   env.target.addEventListener('storage', onStorage);
   env.target.addEventListener('uimori-resource-saved', onResourceSaved);
 
   return () => {
+    disposed = true;
+    clearBurst();
+    trailingPending.clear();
+    unsubscribeCache();
     throttled.clear();
     unsubscribe();
     env.target.removeEventListener('storage', onStorage);

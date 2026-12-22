@@ -640,7 +640,7 @@ export class AgentCliUpdateService {
         'INSERT INTO app_metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
       )
       .run(METADATA_KEY, JSON.stringify({ enabled: autoUpdateEnabled }));
-    this.store.invalidated('settings');
+    this.store.invalidated('settings:agent-cli-updates');
     return this.status();
   }
 
@@ -658,7 +658,7 @@ export class AgentCliUpdateService {
       }
       this.lastCheckedAt = new Date().toISOString();
       this.onStatusChanged?.();
-      this.store.invalidated('settings');
+      this.store.invalidated('settings:cli-runtime');
       return { ...this.status(), running: false };
     })().finally(() => {
       this.inFlight = null;

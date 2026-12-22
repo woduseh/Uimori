@@ -194,10 +194,8 @@ export function useStory() {
     openTarget,
     setChats: useStableHandler((updater) => queries.setChats(updater)),
     loadChats: useStableHandler(() => queries.loadChats()),
-    loadLibrary: useStableHandler(() => queries.loadLibrary()),
     setError,
     setCaughtError,
-    setLibraryFailure,
     setNotice,
     onResetForChatChange: resetForChatChange,
   });
