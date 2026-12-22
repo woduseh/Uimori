@@ -3,7 +3,7 @@ import type {
   IllustrationGalleryItem,
   IllustrationGalleryResponse,
 } from '../../core/illustration-gallery.js';
-import { buildSceneTreeResolver } from '../chat/scene-tree.js';
+import { resolveSceneTreesForChats } from '../chat/scene-tree.js';
 import type { Store } from '../store.js';
 
 export type IllustrationGalleryQuery = {
@@ -67,10 +67,19 @@ type BaseGalleryItem = IllustrationGalleryItem & {
 
 type IndexedImage = IllustrationGalleryItem & { sceneOrder: number; cutOrder: number };
 
+type CachedSceneItem = BaseGalleryItem & { sceneOrder: number; cutOrder: number };
+
+type CachedScenesPool = {
+  sceneTreeEpoch: number;
+  items: readonly CachedSceneItem[];
+};
+
 type CachedGalleryIndex = {
   epoch: number;
   items: readonly BaseGalleryItem[];
+  itemsByChat: ReadonlyMap<string, readonly BaseGalleryItem[]>;
   facets: IllustrationGalleryFacets;
+  scenesPoolByChat: Map<string, CachedScenesPool>;
 };
 
 const galleryCacheByStore = new WeakMap<Store, CachedGalleryIndex>();
@@ -179,7 +188,7 @@ const BASE_SELECT = `
     CASE WHEN json_valid(j.input) THEN json_extract(j.input, '$.preset.id') END AS presetId,
     CASE WHEN json_valid(j.input) THEN json_extract(j.input, '$.preset.title') END AS presetTitle,
     j.created_at AS createdAt
-  FROM illustration_jobs j
+  FROM illustration_jobs j INDEXED BY illustration_jobs_completed_created
   JOIN illustration_images i ON i.job_id = j.id
   JOIN chats c ON c.id = j.chat_id
   LEFT JOIN chat_organization o ON o.chat_id = c.id
@@ -188,25 +197,74 @@ const BASE_SELECT = `
   WHERE j.status = 'completed'
 `;
 
+export const GALLERY_INDEX_SQL = `${BASE_SELECT} ORDER BY j.created_at DESC, j.id DESC`;
+
+function sortPerJobImageTies(items: BaseGalleryItem[]): void {
+  // SQLite streams jobs in (created_at DESC, id DESC) via illustration_jobs_completed_created
+  // and images per job in (position ASC) via illustration_images_job. Preserve exact
+  // (position ASC, imageId DESC) tie-breaking within each contiguous jobId run.
+  for (let start = 0; start < items.length; ) {
+    let end = start + 1;
+    const jobId = items[start]!.id;
+    while (end < items.length && items[end]!.id === jobId) end++;
+    if (end - start > 1) {
+      let sorted = true;
+      for (let k = start + 1; k < end; k++) {
+        const prev = items[k - 1]!;
+        const curr = items[k]!;
+        if (
+          prev.position > curr.position ||
+          (prev.position === curr.position && prev.imageId < curr.imageId)
+        ) {
+          sorted = false;
+          break;
+        }
+      }
+      if (!sorted) {
+        const slice = items
+          .slice(start, end)
+          .sort((a, b) =>
+            a.position !== b.position
+              ? a.position - b.position
+              : a.imageId < b.imageId
+                ? 1
+                : a.imageId > b.imageId
+                  ? -1
+                  : 0
+          );
+        for (let k = 0; k < slice.length; k++) items[start + k] = slice[k]!;
+      }
+    }
+    start = end;
+  }
+}
+
 function loadGalleryIndex(store: Store): {
   items: readonly BaseGalleryItem[];
+  itemsByChat: ReadonlyMap<string, readonly BaseGalleryItem[]>;
   facets: IllustrationGalleryFacets;
+  scenesPoolByChat: Map<string, CachedScenesPool> | null;
 } {
   const epoch = store.db.isTransaction ? -1 : store.galleryEpoch();
   if (epoch >= 0) {
     const cached = galleryCacheByStore.get(store);
     if (cached && cached.epoch === epoch) {
-      return { items: cached.items, facets: cached.facets };
+      return {
+        items: cached.items,
+        itemsByChat: cached.itemsByChat,
+        facets: cached.facets,
+        scenesPoolByChat: cached.scenesPoolByChat,
+      };
     }
   }
 
-  const allRows = store.db
-    .prepare(`${BASE_SELECT} ORDER BY j.created_at DESC, j.id DESC, i.position ASC, i.id DESC`)
-    .all() as RawGalleryRow[];
+  const allRows = store.stmt(GALLERY_INDEX_SQL).all() as RawGalleryRow[];
 
   const allItems = allRows.map(mapGalleryRow);
+  sortPerJobImageTies(allItems);
 
   const chatCounts = new Map<string, { id: string; title: string; botId: string; count: number }>();
+  const itemsByChat = new Map<string, BaseGalleryItem[]>();
   const botCounts = new Map<string, { id: string; title: string; count: number }>();
   const genCounts = new Map<string, { id: string; count: number }>();
   const presetCounts = new Map<string, { id: string; title: string; count: number }>();
@@ -216,6 +274,9 @@ function loadGalleryIndex(store: Store): {
   for (const item of allItems) {
     const key = cutKey(item);
     cutSizes.set(key, (cutSizes.get(key) ?? 0) + 1);
+    const chatList = itemsByChat.get(item.chatId);
+    if (chatList) chatList.push(item);
+    else itemsByChat.set(item.chatId, [item]);
     const c = chatCounts.get(item.chatId) ?? {
       id: item.chatId,
       title: item.chatTitle,
@@ -266,9 +327,38 @@ function loadGalleryIndex(store: Store): {
   };
 
   if (epoch >= 0) {
-    galleryCacheByStore.set(store, { epoch, items: allItems, facets });
+    const scenesPoolByChat = new Map<string, CachedScenesPool>();
+    galleryCacheByStore.set(store, {
+      epoch,
+      items: allItems,
+      itemsByChat,
+      facets,
+      scenesPoolByChat,
+    });
+    return { items: allItems, itemsByChat, facets, scenesPoolByChat };
   }
-  return { items: allItems, facets };
+  return { items: allItems, itemsByChat, facets, scenesPoolByChat: null };
+}
+
+function matchesGalleryFilters(
+  item: BaseGalleryItem,
+  query: IllustrationGalleryQuery,
+  needle: string
+): boolean {
+  if (query.chatId && item.chatId !== query.chatId) return false;
+  if (query.botId && item.botId !== query.botId) return false;
+  if (query.generator && item.generator !== query.generator) return false;
+  if (query.presetId && item.presetId !== query.presetId) return false;
+  if (needle && !item.searchHaystack.includes(needle)) return false;
+  return true;
+}
+
+function stripBaseFields({
+  rawCutOrder: _cutOrder,
+  searchHaystack: _hay,
+  ...item
+}: BaseGalleryItem): IllustrationGalleryItem {
+  return item;
 }
 
 export function listIllustrationGallery(
@@ -280,55 +370,93 @@ export function listIllustrationGallery(
   const needle = query.q?.trim().toLowerCase() ?? '';
   const scenes = query.view === 'scenes';
 
-  const { items: allItems, facets } = loadGalleryIndex(store);
-
-  const filtered = allItems.filter((item) => {
-    if (query.chatId && item.chatId !== query.chatId) return false;
-    if (query.botId && item.botId !== query.botId) return false;
-    if (query.generator && item.generator !== query.generator) return false;
-    if (query.presetId && item.presetId !== query.presetId) return false;
-    if (needle && !item.searchHaystack.includes(needle)) return false;
-    return true;
-  });
-
-  const resolvers = new Map<string, ReturnType<typeof buildSceneTreeResolver>>();
-  function branchFor(item: IllustrationGalleryItem) {
-    let resolve = resolvers.get(item.chatId);
-    if (!resolve) {
-      resolve = buildSceneTreeResolver(store, item.chatId);
-      resolvers.set(item.chatId, resolve);
-    }
-    return resolve(item.sourceId);
-  }
+  const { items: allItems, itemsByChat, facets, scenesPoolByChat } = loadGalleryIndex(store);
 
   let pool: IndexedImage[];
-  if (query.view === 'albums') {
-    const albums = new Map<string, IndexedImage>();
-    for (const { rawCutOrder: _cutOrder, searchHaystack: _hay, ...item } of filtered) {
-      const cover = albums.get(item.chatId);
-      if (cover) cover.albumSize = (cover.albumSize ?? 1) + 1;
-      else albums.set(item.chatId, { ...item, sceneOrder: 0, cutOrder: 0, albumSize: 1 });
+  let preResolved: ReturnType<typeof resolveSceneTreesForChats> | null = null;
+
+  if (scenes && query.chatId) {
+    const chatItems = itemsByChat.get(query.chatId) ?? [];
+    if (chatItems.length === 0) {
+      pool = [];
+    } else {
+      preResolved = resolveSceneTreesForChats(store, [query.chatId]);
+      const sceneTreeEpoch = preResolved.getEpoch(query.chatId);
+      let sortedChatItems: readonly CachedSceneItem[];
+      const cachedScenes =
+        scenesPoolByChat && sceneTreeEpoch >= 0 ? scenesPoolByChat.get(query.chatId) : undefined;
+      if (cachedScenes && cachedScenes.sceneTreeEpoch === sceneTreeEpoch) {
+        sortedChatItems = cachedScenes.items;
+      } else {
+        const resolve = preResolved.getResolver(query.chatId);
+        const computed: CachedSceneItem[] = chatItems.map((item) => ({
+          ...item,
+          sceneOrder: resolve(item.sourceId).readingOrder,
+          cutOrder: item.rawCutOrder,
+        }));
+        computed.sort(compareImages);
+        if (scenesPoolByChat && sceneTreeEpoch >= 0) {
+          scenesPoolByChat.set(query.chatId, { sceneTreeEpoch, items: computed });
+        }
+        sortedChatItems = computed;
+      }
+
+      const hasExtraFilters = Boolean(query.botId || query.generator || query.presetId || needle);
+      const filteredScenes = hasExtraFilters
+        ? sortedChatItems.filter((item) => matchesGalleryFilters(item, query, needle))
+        : sortedChatItems;
+      pool = filteredScenes.map(
+        ({ rawCutOrder: _cutOrder, searchHaystack: _hay, ...item }) => item
+      );
     }
-    pool = [...albums.values()];
-  } else if (scenes) {
-    pool = filtered.map(({ rawCutOrder, searchHaystack: _hay, ...item }) => ({
-      ...item,
-      sceneOrder: branchFor(item).readingOrder,
-      cutOrder: rawCutOrder,
-    }));
-    pool.sort(compareImages);
   } else {
-    pool = filtered.map(({ rawCutOrder: _cutOrder, searchHaystack: _hay, ...item }) => ({
-      ...item,
-      sceneOrder: 0,
-      cutOrder: 0,
-    }));
+    const sourceItems = query.chatId ? (itemsByChat.get(query.chatId) ?? []) : allItems;
+    const filtered = sourceItems.filter((item) => matchesGalleryFilters(item, query, needle));
+
+    if (query.view === 'albums') {
+      const albums = new Map<string, IndexedImage>();
+      for (const base of filtered) {
+        const cover = albums.get(base.chatId);
+        if (cover) cover.albumSize = (cover.albumSize ?? 1) + 1;
+        else
+          albums.set(base.chatId, {
+            ...stripBaseFields(base),
+            sceneOrder: 0,
+            cutOrder: 0,
+            albumSize: 1,
+          });
+      }
+      pool = [...albums.values()];
+    } else if (scenes) {
+      preResolved = resolveSceneTreesForChats(
+        store,
+        filtered.map((item) => item.chatId)
+      );
+      pool = filtered.map((base) => ({
+        ...stripBaseFields(base),
+        sceneOrder: preResolved!.getResolver(base.chatId)(base.sourceId).readingOrder,
+        cutOrder: base.rawCutOrder,
+      }));
+      pool.sort(compareImages);
+    } else {
+      pool = filtered.map((base) => ({
+        ...stripBaseFields(base),
+        sceneOrder: 0,
+        cutOrder: 0,
+      }));
+    }
   }
 
   const pagedPool = cursor ? pool.filter((item) => compareImages(item, cursor) > 0) : pool;
   const window = pagedPool.slice(0, limit);
+  const windowResolvers =
+    preResolved ??
+    resolveSceneTreesForChats(
+      store,
+      window.map((item) => item.chatId)
+    );
   const page = window.map(({ sceneOrder: _scene, cutOrder: _cut, ...item }) => {
-    const branch = branchFor(item);
+    const branch = windowResolvers.getResolver(item.chatId)(item.sourceId);
     return branch.activeBranch ? item : { ...item, branchHeadRevision: branch.leafRevision };
   });
 

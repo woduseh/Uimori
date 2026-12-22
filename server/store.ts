@@ -230,7 +230,6 @@ export class Store {
       'illustration_jobs',
       'illustration_images',
       'scene_titles',
-      'chats',
       'chat_organization',
       'versions',
     ]) {
@@ -240,6 +239,70 @@ export class Store {
           `CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_${table}_${op} AFTER ${op} ON main.${table} BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;`
         );
       }
+    }
+    if (existing.has('chats')) {
+      this.db.exec(
+        'CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_chats_UPDATE_title AFTER UPDATE OF title ON main.chats BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;'
+      );
+      this.db.exec(
+        'CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_chats_DELETE AFTER DELETE ON main.chats BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;'
+      );
+    }
+    this.db.exec('CREATE TEMP TABLE IF NOT EXISTS _scene_tree_global_epoch(v INTEGER NOT NULL);');
+    this.db.exec(
+      'INSERT INTO temp._scene_tree_global_epoch(v) SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM temp._scene_tree_global_epoch);'
+    );
+    this.db.exec(
+      'CREATE TEMP TABLE IF NOT EXISTS _scene_tree_epoch(chat_id TEXT PRIMARY KEY, v INTEGER NOT NULL) WITHOUT ROWID;'
+    );
+    if (existing.has('sources')) {
+      this.db.exec(
+        `CREATE TEMP TRIGGER IF NOT EXISTS _st_ep_sources_INSERT AFTER INSERT ON main.sources BEGIN
+          INSERT INTO temp._scene_tree_epoch(chat_id, v) VALUES (NEW.chat_id, 1)
+          ON CONFLICT(chat_id) DO UPDATE SET v = v + 1;
+          UPDATE temp._scene_tree_global_epoch SET v = v + 1;
+        END;`
+      );
+      this.db.exec(
+        `CREATE TEMP TRIGGER IF NOT EXISTS _st_ep_sources_UPDATE AFTER UPDATE ON main.sources BEGIN
+          INSERT INTO temp._scene_tree_epoch(chat_id, v) VALUES (NEW.chat_id, 1)
+          ON CONFLICT(chat_id) DO UPDATE SET v = v + 1;
+          INSERT INTO temp._scene_tree_epoch(chat_id, v)
+          SELECT OLD.chat_id, 1 WHERE OLD.chat_id IS NOT NEW.chat_id
+          ON CONFLICT(chat_id) DO UPDATE SET v = v + 1;
+          UPDATE temp._scene_tree_global_epoch SET v = v + 1;
+        END;`
+      );
+      this.db.exec(
+        `CREATE TEMP TRIGGER IF NOT EXISTS _st_ep_sources_DELETE AFTER DELETE ON main.sources BEGIN
+          INSERT INTO temp._scene_tree_epoch(chat_id, v) VALUES (OLD.chat_id, 1)
+          ON CONFLICT(chat_id) DO UPDATE SET v = v + 1;
+          UPDATE temp._scene_tree_global_epoch SET v = v + 1;
+        END;`
+      );
+    }
+    if (existing.has('chats')) {
+      this.db.exec(
+        `CREATE TEMP TRIGGER IF NOT EXISTS _st_ep_chats_INSERT AFTER INSERT ON main.chats WHEN NEW.head_revision IS NOT NULL BEGIN
+          INSERT INTO temp._scene_tree_epoch(chat_id, v) VALUES (NEW.id, 1)
+          ON CONFLICT(chat_id) DO UPDATE SET v = v + 1;
+          UPDATE temp._scene_tree_global_epoch SET v = v + 1;
+        END;`
+      );
+      this.db.exec(
+        `CREATE TEMP TRIGGER IF NOT EXISTS _st_ep_chats_UPDATE_head AFTER UPDATE OF head_revision ON main.chats BEGIN
+          INSERT INTO temp._scene_tree_epoch(chat_id, v) VALUES (NEW.id, 1)
+          ON CONFLICT(chat_id) DO UPDATE SET v = v + 1;
+          UPDATE temp._scene_tree_global_epoch SET v = v + 1;
+        END;`
+      );
+      this.db.exec(
+        `CREATE TEMP TRIGGER IF NOT EXISTS _st_ep_chats_DELETE AFTER DELETE ON main.chats BEGIN
+          INSERT INTO temp._scene_tree_epoch(chat_id, v) VALUES (OLD.id, 1)
+          ON CONFLICT(chat_id) DO UPDATE SET v = v + 1;
+          UPDATE temp._scene_tree_global_epoch SET v = v + 1;
+        END;`
+      );
     }
   }
   stmt(sql: string): StatementSync {
@@ -291,6 +354,41 @@ export class Store {
       return row ? Number(row.v) : -1;
     } catch {
       return -1;
+    }
+  }
+  sceneTreeGlobalEpoch(): number {
+    try {
+      const row = this.stmt('SELECT v FROM temp._scene_tree_global_epoch LIMIT 1').get() as
+        | { v: number }
+        | undefined;
+      return row ? Number(row.v) : -1;
+    } catch {
+      return -1;
+    }
+  }
+  sceneTreeEpoch(chatId: string): number {
+    try {
+      const row = this.stmt('SELECT v FROM temp._scene_tree_epoch WHERE chat_id=?').get(chatId) as
+        | { v: number }
+        | undefined;
+      return row ? Number(row.v) : 0;
+    } catch {
+      return -1;
+    }
+  }
+  sceneTreeEpochs(chatIds: readonly string[]): Map<string, number> | null {
+    const epochs = new Map<string, number>();
+    if (chatIds.length === 0) return epochs;
+    try {
+      const rows = this.stmt(
+        'SELECT chat_id AS chatId, v FROM temp._scene_tree_epoch WHERE chat_id IN (SELECT value FROM json_each(?))'
+      ).all(JSON.stringify(chatIds)) as { chatId: string; v: number }[];
+      for (const row of rows) {
+        epochs.set(String(row.chatId), Number(row.v));
+      }
+      return epochs;
+    } catch {
+      return null;
     }
   }
   close() {

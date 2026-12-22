@@ -156,24 +156,35 @@ export function computeSceneBranchTree(
   return result;
 }
 
-export function buildSceneTreeResolver(store: Store, chatId: string) {
-  const chatRow = store.db
-    .prepare('SELECT head_revision AS headRevision FROM chats WHERE id=?')
-    .get(chatId) as { headRevision: string | null } | undefined;
-  const rows = store.db
-    .prepare(
-      'SELECT id, parent_revision AS parentRevision, created_at AS createdAt FROM sources WHERE chat_id=?'
-    )
-    .all(chatId) as SceneTreeRow[];
+export type SceneTreeBranchResult = {
+  readonly activeBranch: boolean;
+  readonly leafRevision: string;
+  readonly readingOrder: number;
+};
 
-  const { byId, childrenByParent, latestLeaf } = indexSceneTree(rows);
-  const activeChainSet = new Set<string>();
-  let cursor = chatRow?.headRevision ?? null;
-  while (cursor && !activeChainSet.has(cursor)) {
-    activeChainSet.add(cursor);
-    cursor = byId.get(cursor)?.parentRevision ?? null;
+export type SceneTreeResolver = (sourceId: string) => SceneTreeBranchResult;
+
+type CachedSceneTreeEntry = {
+  epoch: number;
+  verifiedGlobalEpoch: number;
+  resolve: SceneTreeResolver;
+};
+
+const sceneTreeCacheByStore = new WeakMap<Store, Map<string, CachedSceneTreeEntry>>();
+
+function getStoreSceneTreeCache(store: Store): Map<string, CachedSceneTreeEntry> {
+  let cache = sceneTreeCacheByStore.get(store);
+  if (!cache) {
+    cache = new Map();
+    sceneTreeCacheByStore.set(store, cache);
   }
+  return cache;
+}
 
+function computeReadingOrder(
+  childrenByParent: Map<string | null, SceneTreeRow[]>,
+  activeChainSet: ReadonlySet<string>
+): Map<string, number> {
   // Visit the current storyline before its alternatives, even for backdated imports.
   const readingOrder = new Map<string, number>();
   const stack: (string | null)[] = [null];
@@ -191,11 +202,165 @@ export function buildSceneTreeResolver(store: Store, chatId: string) {
     }
     if (active) stack.push(active.id);
   }
+  return readingOrder;
+}
+
+function buildUncachedSceneTreeResolver(store: Store, chatId: string): SceneTreeResolver {
+  const chatRow = store
+    .stmt('SELECT head_revision AS headRevision FROM chats WHERE id=?')
+    .get(chatId) as { headRevision: string | null } | undefined;
+  const rows = store
+    .stmt(
+      'SELECT id, parent_revision AS parentRevision, created_at AS createdAt FROM sources WHERE chat_id=?'
+    )
+    .all(chatId) as SceneTreeRow[];
+
+  const { byId, childrenByParent, latestLeaf } = indexSceneTree(rows);
+  const activeChainSet = new Set<string>();
+  let cursor = chatRow?.headRevision ?? null;
+  while (cursor && !activeChainSet.has(cursor)) {
+    activeChainSet.add(cursor);
+    cursor = byId.get(cursor)?.parentRevision ?? null;
+  }
+
+  let readingOrder: Map<string, number> | null = null;
+  const getReadingOrder = () => {
+    if (!readingOrder) {
+      readingOrder = computeReadingOrder(childrenByParent, activeChainSet);
+    }
+    return readingOrder;
+  };
+
   return (sourceId: string) => ({
     activeBranch: activeChainSet.has(sourceId),
     leafRevision: byId.has(sourceId) ? latestLeaf(sourceId) : sourceId,
-    readingOrder: readingOrder.get(sourceId) ?? rows.length,
+    get readingOrder() {
+      return getReadingOrder().get(sourceId) ?? rows.length;
+    },
   });
+}
+
+export function buildSceneTreeResolver(store: Store, chatId: string): SceneTreeResolver {
+  if (store.db.isTransaction) {
+    return buildUncachedSceneTreeResolver(store, chatId);
+  }
+  const globalEpoch = store.sceneTreeGlobalEpoch();
+  if (globalEpoch < 0) {
+    return buildUncachedSceneTreeResolver(store, chatId);
+  }
+  const cache = getStoreSceneTreeCache(store);
+  const cached = cache.get(chatId);
+  if (cached && cached.verifiedGlobalEpoch === globalEpoch) {
+    return cached.resolve;
+  }
+  const chatEpoch = store.sceneTreeEpoch(chatId);
+  if (chatEpoch < 0) {
+    return buildUncachedSceneTreeResolver(store, chatId);
+  }
+  if (cached && cached.epoch === chatEpoch) {
+    cached.verifiedGlobalEpoch = globalEpoch;
+    return cached.resolve;
+  }
+  const resolve = buildUncachedSceneTreeResolver(store, chatId);
+  cache.set(chatId, { epoch: chatEpoch, verifiedGlobalEpoch: globalEpoch, resolve });
+  return resolve;
+}
+
+export function resolveSceneTreesForChats(
+  store: Store,
+  chatIds: Iterable<string>
+): {
+  getResolver(chatId: string): SceneTreeResolver;
+  getEpoch(chatId: string): number;
+} {
+  const uniqueChatIds = [...new Set(chatIds)];
+  if (uniqueChatIds.length === 0) {
+    return {
+      getResolver: (chatId: string) => buildSceneTreeResolver(store, chatId),
+      getEpoch: () => -1,
+    };
+  }
+  if (store.db.isTransaction) {
+    const local = new Map<string, SceneTreeResolver>();
+    return {
+      getResolver(chatId: string) {
+        let resolve = local.get(chatId);
+        if (!resolve) {
+          resolve = buildUncachedSceneTreeResolver(store, chatId);
+          local.set(chatId, resolve);
+        }
+        return resolve;
+      },
+      getEpoch: () => -1,
+    };
+  }
+
+  const globalEpoch = store.sceneTreeGlobalEpoch();
+  if (globalEpoch < 0) {
+    const local = new Map<string, SceneTreeResolver>();
+    return {
+      getResolver(chatId: string) {
+        let resolve = local.get(chatId);
+        if (!resolve) {
+          resolve = buildUncachedSceneTreeResolver(store, chatId);
+          local.set(chatId, resolve);
+        }
+        return resolve;
+      },
+      getEpoch: () => -1,
+    };
+  }
+
+  const cache = getStoreSceneTreeCache(store);
+  const needsCheck: string[] = [];
+  for (const chatId of uniqueChatIds) {
+    const cached = cache.get(chatId);
+    if (!cached || cached.verifiedGlobalEpoch !== globalEpoch) {
+      needsCheck.push(chatId);
+    }
+  }
+
+  if (needsCheck.length > 0) {
+    const epochs = store.sceneTreeEpochs(needsCheck);
+    if (!epochs) {
+      const local = new Map<string, SceneTreeResolver>();
+      return {
+        getResolver(chatId: string) {
+          let resolve = local.get(chatId);
+          if (!resolve) {
+            resolve = buildUncachedSceneTreeResolver(store, chatId);
+            local.set(chatId, resolve);
+          }
+          return resolve;
+        },
+        getEpoch: () => -1,
+      };
+    }
+    for (const chatId of needsCheck) {
+      const chatEpoch = epochs.get(chatId) ?? 0;
+      const cached = cache.get(chatId);
+      if (cached && cached.epoch === chatEpoch) {
+        cached.verifiedGlobalEpoch = globalEpoch;
+      } else {
+        const resolve = buildUncachedSceneTreeResolver(store, chatId);
+        cache.set(chatId, { epoch: chatEpoch, verifiedGlobalEpoch: globalEpoch, resolve });
+      }
+    }
+  }
+
+  return {
+    getResolver(chatId: string) {
+      const cached = cache.get(chatId);
+      if (cached && cached.verifiedGlobalEpoch === globalEpoch) {
+        return cached.resolve;
+      }
+      return buildSceneTreeResolver(store, chatId);
+    },
+    getEpoch(chatId: string) {
+      const cached = cache.get(chatId);
+      return cached && cached.verifiedGlobalEpoch === globalEpoch ? cached.epoch : -1;
+    },
+  };
 }
 
 export type CorruptCheckpointPolicy = 'throw' | 'report';
