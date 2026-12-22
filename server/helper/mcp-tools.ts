@@ -288,7 +288,7 @@ export async function executeMcpTool(name: string, rawInput: unknown, ports: Mcp
       storyStarted: ports.services?.story?.started,
       illustrationsUpdated: ports.services?.illustrationsUpdated,
       emitEvent: (kind) => {
-        if (kind === 'settings.updated') ports.store.invalidated('settings:defaults');
+        if (kind === 'settings.updated') ports.store.invalidated('settings');
         else if (kind === 'theme.updated') ports.store.invalidated('themes');
         else if (kind === 'font.updated') ports.store.invalidated('fonts');
         else if (kind === 'illustration-preset.updated')
@@ -341,7 +341,7 @@ export async function executeAcpMcpTool(name: string, rawInput: unknown, ports: 
       storyStarted: ports.services?.story?.started,
       illustrationsUpdated: ports.services?.illustrationsUpdated,
       emitEvent: (kind) => {
-        if (kind === 'settings.updated') ports.store.invalidated('settings:defaults');
+        if (kind === 'settings.updated') ports.store.invalidated('settings');
         else if (kind === 'theme.updated') ports.store.invalidated('themes');
         else if (kind === 'font.updated') ports.store.invalidated('fonts');
         else if (kind === 'illustration-preset.updated')

@@ -3,7 +3,7 @@ import {
   latestPromptWorkspaceUpdate,
   PROMPT_WORKSPACE_UPDATED,
 } from './library/prompt-workspace-events.js';
-import type { Store, VolatileChange } from './store.js';
+import type { Store } from './store.js';
 import { reportUnexpectedFailure } from './unexpected-failure.js';
 
 export const LIVE_PAGE_SIZE = 500;
@@ -129,7 +129,7 @@ export function createLiveHub(
       if (chatId) chats.add(chatId);
       scheduled ??= setImmediate(flush);
     },
-    invalidate(name: VolatileChange | 'acp-sessions' | (string & {})) {
+    invalidate(name: string) {
       broadcast(frame('invalidate', { name, seq: ++invalidations }));
     },
     inject(event: LiveFrameEvent, data: Record<string, unknown>) {

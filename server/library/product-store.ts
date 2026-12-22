@@ -589,14 +589,11 @@ export class ProductStore {
         }
       );
     if (!prior) this.store.libraryOrganization.register(kind, result.id, result.kind);
-    if (kind === 'content') {
+    if (kind === 'content' || kind === 'prompt-preset') {
       recordContentProfileEvents(this.db, kind, result.id);
-      this.store.invalidated('resources:content');
-    } else if (kind === 'prompt-preset') {
-      recordContentProfileEvents(this.db, kind, result.id);
-      this.store.invalidated('resources:prompt-preset');
+      this.store.invalidated('resources');
     } else if (kind === 'prompt-combination') {
-      this.store.invalidated('resources:prompt-combination');
+      this.store.invalidated('resources');
     } else if (kind === 'model' || kind === 'connection') {
       this.store.invalidated('models');
     }
@@ -977,7 +974,7 @@ export class ProductStore {
         .run(nextRevision, contentId, current.revision);
     }
     recordContentProfileEvents(this.db, 'content', contentId);
-    this.store.invalidated('resources:content');
+    this.store.invalidated('resources');
     return nextRevision;
   }
   promptCombination(value: unknown) {

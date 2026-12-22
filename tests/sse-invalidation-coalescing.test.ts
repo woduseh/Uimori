@@ -2,8 +2,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
-import { createEmptyNativeWork } from '../core/native-work.js';
 import {
   chatGenerationDefaults,
   saveChatGenerationDefaults,
@@ -12,7 +10,6 @@ import {
   autoTranslationDefaults,
   saveAutoTranslationDefaults,
 } from '../server/execution/auto-translation-defaults.js';
-import { deleteLibraryItem } from '../server/library/library-deletion.js';
 import {
   loreContextDefaults,
   updateLoreContextDefaults,
@@ -20,10 +17,10 @@ import {
 import type { VolatileChange } from '../server/store.js';
 import { libraryChangedKey } from '../web/lib/api.js';
 import {
+  acpStatusFrame,
+  cliRuntimeFrame,
   resourceFrame,
-  resourceFrameScope,
   settingsFrame,
-  settingsFrameScope,
 } from '../web/lib/live-frames.js';
 import type { LiveFrame, LiveSignal } from '../web/lib/live-stream.js';
 import { attachSseInvalidationBridge, queryKeys } from '../web/lib/query-client.js';
@@ -112,7 +109,7 @@ function createObservedQuery<T>(
   return { observer, unsubscribe };
 }
 
-describe('SSE invalidation coalescing and scoped keys', () => {
+describe('SSE invalidation coalescing and CLI/ACP isolation', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -171,7 +168,6 @@ describe('SSE invalidation coalescing and scoped keys', () => {
         }
       });
 
-      // Wait briefly to confirm no trailing or duplicate refetches occur after the single burst settles.
       await new Promise((resolve) => setTimeout(resolve, 60));
       expect(aborts).toBe(0);
       for (const [name] of trackedKeys) {
@@ -208,7 +204,6 @@ describe('SSE invalidation coalescing and scoped keys', () => {
     );
 
     try {
-      // First burst starts fetch #1 for version 1.
       version = 1;
       harness.emit({
         event: 'chats',
@@ -219,7 +214,6 @@ describe('SSE invalidation coalescing and scoped keys', () => {
       });
       await vi.waitFor(() => expect(fetchCount).toBe(1));
 
-      // While fetch #1 is still in flight, newer invalidations arrive for version 2 and version 3.
       version = 2;
       harness.emit({
         event: 'chats',
@@ -240,11 +234,9 @@ describe('SSE invalidation coalescing and scoped keys', () => {
       });
       await new Promise((resolve) => setTimeout(resolve, 25));
 
-      // In-flight fetch #1 must NOT have been aborted and no concurrent duplicate fetch started.
       expect(aborts).toBe(0);
       expect(fetchCount).toBe(1);
 
-      // Settle fetch #1; bridge must schedule exactly one trailing refetch capturing version 3.
       resolvers.shift()!('v1');
       await vi.waitFor(() => expect(fetchCount).toBe(2));
       expect(aborts).toBe(0);
@@ -252,7 +244,6 @@ describe('SSE invalidation coalescing and scoped keys', () => {
       resolvers.shift()!('v3');
       await vi.waitFor(() => expect(observer.getCurrentResult().data).toBe('v3'));
 
-      // Confirm no extra refetches after trailing fetch settles.
       await new Promise((resolve) => setTimeout(resolve, 40));
       expect(fetchCount).toBe(2);
       expect(aborts).toBe(0);
@@ -262,7 +253,7 @@ describe('SSE invalidation coalescing and scoped keys', () => {
     }
   });
 
-  test('editing auto-translation, chat generation, or lore-context defaults does not invalidate acpStatus, codexRuntime, or agentCliUpdates', async () => {
+  test('editing app defaults does not refetch acpStatus, codexRuntime, or agentCliUpdates, while acp-status and cli-runtime stay isolated', async () => {
     const store = createTestStore();
     const emitted: VolatileChange[] = [];
     const harness = createBridgeHarness({ coalesceMs: 10, spacingMs: 0 });
@@ -302,12 +293,10 @@ describe('SSE invalidation coalescing and scoped keys', () => {
         autoTranslate: !currentAuto.autoTranslate,
       });
       await vi.waitFor(() => expect(fetches.get('autoTranslationDefaults')).toBe(1));
-      expect(emitted.at(-1)).toBe('settings:auto-translation-defaults');
+      expect(emitted.at(-1)).toBe('settings');
       expect(fetches.get('acpStatus')).toBe(0);
       expect(fetches.get('codexRuntime')).toBe(0);
       expect(fetches.get('agentCliUpdates')).toBe(0);
-      expect(fetches.get('chatGenerationDefaults')).toBe(0);
-      expect(fetches.get('loreContextDefaults')).toBe(0);
 
       const currentGen = chatGenerationDefaults(store.db);
       saveChatGenerationDefaults(store, {
@@ -318,9 +307,8 @@ describe('SSE invalidation coalescing and scoped keys', () => {
         autoRefusalRetryEnabled: currentGen.autoRefusalRetryEnabled,
         autoRefusalMaxRetries: currentGen.autoRefusalMaxRetries,
       });
-      await vi.waitFor(() => expect(fetches.get('chatGenerationDefaults')).toBe(1));
-      await vi.waitFor(() => expect(fetches.get('storyBoardPins')).toBe(1));
-      expect(emitted.at(-1)).toBe('settings:chat-generation-defaults');
+      await vi.waitFor(() => expect(fetches.get('chatGenerationDefaults')).toBe(2));
+      expect(emitted.at(-1)).toBe('settings');
       expect(fetches.get('acpStatus')).toBe(0);
       expect(fetches.get('codexRuntime')).toBe(0);
       expect(fetches.get('agentCliUpdates')).toBe(0);
@@ -331,19 +319,27 @@ describe('SSE invalidation coalescing and scoped keys', () => {
         expectedRevision: loreRevision,
         enabled: !lorePolicy.enabled,
       });
-      await vi.waitFor(() => expect(fetches.get('loreContextDefaults')).toBe(1));
-      expect(emitted.at(-1)).toBe('settings:lore-context-defaults');
+      await vi.waitFor(() => expect(fetches.get('loreContextDefaults')).toBe(3));
+      expect(emitted.at(-1)).toBe('settings');
       expect(fetches.get('acpStatus')).toBe(0);
       expect(fetches.get('codexRuntime')).toBe(0);
       expect(fetches.get('agentCliUpdates')).toBe(0);
 
-      // Bare 'settings' frame remains a full-fanout fallback.
-      harness.emit({ event: 'invalidate', name: 'settings' });
+      // Dedicated acp-status frame refreshes only acpStatus.
+      harness.emit({ event: 'invalidate', name: 'acp-status' });
+      await vi.waitFor(() => expect(fetches.get('acpStatus')).toBe(1));
+      expect(fetches.get('codexRuntime')).toBe(0);
+      expect(fetches.get('agentCliUpdates')).toBe(0);
+      expect(fetches.get('loreContextDefaults')).toBe(3);
+
+      // Dedicated cli-runtime frame refreshes agentCliUpdates, acpStatus, and codexRuntime.
+      harness.emit({ event: 'invalidate', name: 'cli-runtime' });
       await vi.waitFor(() => {
-        expect(fetches.get('acpStatus')).toBe(1);
-        expect(fetches.get('codexRuntime')).toBe(1);
         expect(fetches.get('agentCliUpdates')).toBe(1);
+        expect(fetches.get('acpStatus')).toBe(2);
+        expect(fetches.get('codexRuntime')).toBe(1);
       });
+      expect(fetches.get('loreContextDefaults')).toBe(3);
     } finally {
       for (const unsub of unsubscribes) unsub();
       harness.cleanup();
@@ -392,12 +388,10 @@ describe('SSE invalidation coalescing and scoped keys', () => {
     ];
 
     try {
-      // Tab 1: local uimori-resource-saved followed closely by SSE resources:content.
       tab1.dispatchTarget('uimori-resource-saved', new Event('uimori-resource-saved'));
-      tab1.emit({ event: 'invalidate', name: 'resources:content' });
+      tab1.emit({ event: 'invalidate', name: 'resources' });
 
-      // Tab 2: receives SSE resources:content and cross-tab storage event.
-      tab2.emit({ event: 'invalidate', name: 'resources:content' });
+      tab2.emit({ event: 'invalidate', name: 'resources' });
       tab2.dispatchTarget(
         'storage',
         Object.assign(new Event('storage'), { key: libraryChangedKey })
@@ -422,97 +416,12 @@ describe('SSE invalidation coalescing and scoped keys', () => {
     }
   });
 
-  test('scoped resource emitters avoid invalidating unrelated query families while bare resources remains full fanout', async () => {
-    const store = createTestStore();
-    const emitted: VolatileChange[] = [];
-    const harness = createBridgeHarness({ coalesceMs: 10, spacingMs: 0 });
-    store.observeInvalidations((name) => {
-      emitted.push(name);
-      harness.emit({ event: 'invalidate', name });
-    });
-
-    const fetches = new Map<string, number>();
-    const tracked: Array<[string, readonly unknown[]]> = [
-      ['library', queryKeys.library],
-      ['libraryOrganization', queryKeys.libraryOrganization],
-      ['narrativeGraph', queryKeys.narrativeGraph('c1')],
-      ['promptPreset', queryKeys.promptPreset('p1', 1)],
-      ['archivedContents', queryKeys.archivedContents(['c1'])],
-      ['storyBoardPins', queryKeys.storyBoardPins('chat-1', undefined, 'r1')],
-      ['requestPreview', queryKeys.requestPreview('main')],
-      ['chatOptions', queryKeys.chatOptions('chat-1')],
-      ['assetGuidanceTargets', queryKeys.assetGuidanceTargets('chat-1')],
-    ];
-    const unsubscribes = tracked.map(([name, key]) => {
-      fetches.set(name, 0);
-      return createObservedQuery(
-        harness.qc,
-        key,
-        async () => {
-          fetches.set(name, (fetches.get(name) ?? 0) + 1);
-          return `${name}-${fetches.get(name)}`;
-        },
-        `${name}-0`
-      ).unsubscribe;
-    });
-
-    try {
-      // Organization edit emits resources:organization and only invalidates library + libraryOrganization.
-      store.libraryOrganization.createFolder({
-        category: 'bot',
-        title: '테스트 폴더',
-      });
-      await vi.waitFor(() => expect(fetches.get('libraryOrganization')).toBe(1));
-      await vi.waitFor(() => expect(fetches.get('library')).toBe(1));
-      expect(emitted).toContain('resources:organization');
-      expect(fetches.get('narrativeGraph')).toBe(0);
-      expect(fetches.get('promptPreset')).toBe(0);
-      expect(fetches.get('archivedContents')).toBe(0);
-      expect(fetches.get('storyBoardPins')).toBe(0);
-      expect(fetches.get('requestPreview')).toBe(0);
-      expect(fetches.get('chatOptions')).toBe(0);
-      expect(fetches.get('assetGuidanceTargets')).toBe(0);
-
-      // Content deletion emits resources:content + resources:archive.
-      const bot = store.product.content({
-        format: NATIVE_WORK_FORMAT,
-        kind: 'bot',
-        title: '삭제 대상 봇',
-        description: '',
-        work: createEmptyNativeWork(),
-      });
-      emitted.length = 0;
-      deleteLibraryItem(store, 'content', bot.id, { expectedRevision: bot.revision });
-      await vi.waitFor(() => expect(fetches.get('archivedContents')).toBe(1));
-      expect(emitted).toContain('resources:content');
-      expect(emitted).toContain('resources:archive');
-      expect(fetches.get('promptPreset')).toBe(0);
-
-      // Bare 'resources' frame remains a full-fanout fallback.
-      harness.emit({ event: 'invalidate', name: 'resources' });
-      await vi.waitFor(() => expect(fetches.get('promptPreset')).toBe(1));
-    } finally {
-      for (const unsub of unsubscribes) unsub();
-      harness.cleanup();
-    }
-  });
-
-  test('live-frames scoped helpers match bare, scoped, and unknown future scopes safely', () => {
+  test('live-frames matchers distinguish settings, resources, acp-status, and cli-runtime', () => {
     expect(settingsFrame({ event: 'invalidate', name: 'settings' })).toBe(true);
-    expect(settingsFrameScope({ event: 'invalidate', name: 'settings' })).toBe('all');
-    expect(
-      settingsFrameScope({ event: 'invalidate', name: 'settings:lore-context-defaults' })
-    ).toBe('lore-context-defaults');
-    expect(settingsFrameScope({ event: 'invalidate', name: 'settings:future-scope' })).toBe('all');
-    expect(settingsFrameScope({ event: 'invalidate', name: 'models' })).toBeNull();
-
+    expect(settingsFrame({ event: 'invalidate', name: 'acp-status' })).toBe(false);
+    expect(acpStatusFrame({ event: 'invalidate', name: 'acp-status' })).toBe(true);
+    expect(cliRuntimeFrame({ event: 'invalidate', name: 'cli-runtime' })).toBe(true);
     expect(resourceFrame({ event: 'invalidate', name: 'resources' })).toBe(true);
-    expect(resourceFrameScope({ event: 'invalidate', name: 'resources' })).toBe('all');
-    expect(resourceFrameScope({ event: 'invalidate', name: 'resources:organization' })).toBe(
-      'organization'
-    );
-    expect(resourceFrameScope({ event: 'invalidate', name: 'resources:future-scope' })).toBe('all');
-    expect(resourceFrameScope({ event: 'invalidate', name: 'chats' })).toBeNull();
   });
 
   test('useReaderLoader does not call loadLibrary on profile.updated', () => {

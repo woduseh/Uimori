@@ -50,7 +50,7 @@ export class LibraryOrganizationStore {
     return this.store.transaction(() => {
       action();
       this.bump();
-      this.store.invalidated('resources:organization');
+      this.store.invalidated('resources');
       return this.snapshot();
     });
   }

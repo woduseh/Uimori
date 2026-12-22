@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { illustrationOperations } from '#contracts/operations';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { rewindChatBranch } from '../server/chat/scene-tree.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import { listIllustrationGallery } from '../server/illustration/illustration-gallery.js';
@@ -115,4 +115,34 @@ test('bot facets omit chats without an assigned bot id', () => {
   const gallery = listIllustrationGallery(store, {});
   expect(gallery.total).toBe(1);
   expect(gallery.facets.bots).toEqual([]);
+});
+
+test('chat head_revision updates keep gallery epoch warm while chat rename and deletion invalidate it', () => {
+  const store = createTestStore();
+  const { chat, source } = chatWithSource(store, '원래 제목');
+  illustrate(store, source, 'img-1');
+
+  const first = listIllustrationGallery(store, { chatId: chat.id });
+  expect(first.items[0]?.chatTitle).toBe('원래 제목');
+  const epochBefore = store.galleryEpoch();
+
+  const nextSource = completedSource(store, chat.id);
+  expect(store.chat(chat.id).headRevision).toBe(nextSource.id);
+  expect(store.galleryEpoch()).toBe(epochBefore);
+
+  const prepareSpy = vi.spyOn(store.db, 'prepare');
+  try {
+    const afterTurn = listIllustrationGallery(store, { chatId: chat.id });
+    expect(afterTurn.total).toBe(1);
+    expect(
+      prepareSpy.mock.calls.some(([sql]) => String(sql).includes('FROM illustration_jobs'))
+    ).toBe(false);
+  } finally {
+    prepareSpy.mockRestore();
+  }
+
+  store.db.prepare('UPDATE chats SET title=? WHERE id=?').run('바뀐 제목', chat.id);
+  expect(store.galleryEpoch()).toBeGreaterThan(epochBefore);
+  const renamed = listIllustrationGallery(store, { chatId: chat.id });
+  expect(renamed.items[0]?.chatTitle).toBe('바뀐 제목');
 });

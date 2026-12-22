@@ -59,25 +59,6 @@ export type Job = BaseJob & {
   updatedAt: string;
 };
 export type ChatEvent = { seq: number; chatId: string; kind: string; entityId: string; at: string };
-export type SettingsVolatileChange =
-  | 'settings'
-  | 'settings:defaults'
-  | 'settings:bot-defaults'
-  | 'settings:chat-generation-defaults'
-  | 'settings:auto-translation-defaults'
-  | 'settings:lore-context-defaults'
-  | 'settings:acp'
-  | 'settings:agent-cli-updates'
-  | 'settings:cli-runtime';
-
-export type ResourceVolatileChange =
-  | 'resources'
-  | 'resources:content'
-  | 'resources:prompt-preset'
-  | 'resources:prompt-combination'
-  | 'resources:organization'
-  | 'resources:archive';
-
 export type VolatileChange =
   | 'helper-list'
   | 'activity'
@@ -85,10 +66,12 @@ export type VolatileChange =
   | 'fonts'
   | 'illustration-presets'
   | 'illustration-settings'
-  | ResourceVolatileChange
+  | 'resources'
   | 'chats'
   | 'agent-permissions'
-  | SettingsVolatileChange
+  | 'settings'
+  | 'acp-status'
+  | 'cli-runtime'
   | 'usage'
   | 'models'
   | 'mcp-audit';
@@ -249,7 +232,6 @@ export class Store {
       'illustration_jobs',
       'illustration_images',
       'scene_titles',
-      'chats',
       'chat_organization',
       'versions',
     ]) {
@@ -259,6 +241,14 @@ export class Store {
           `CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_${table}_${op} AFTER ${op} ON main.${table} BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;`
         );
       }
+    }
+    if (existing.has('chats')) {
+      this.db.exec(
+        'CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_chats_UPDATE_title AFTER UPDATE OF title ON main.chats BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;'
+      );
+      this.db.exec(
+        'CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_chats_DELETE AFTER DELETE ON main.chats BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;'
+      );
     }
   }
   stmt(sql: string): StatementSync {

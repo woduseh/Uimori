@@ -348,7 +348,5 @@ test('GET /api/mcp-status exposes enabled status and audit log, and settings/mod
   });
   const { revision: loreRev, ...lorePolicy } = loreContextDefaults(target.store);
   updateLoreContextDefaults(target.store, { ...lorePolicy, expectedRevision: loreRev });
-  expect(invalidations).toContain('settings:chat-generation-defaults');
-  expect(invalidations).toContain('settings:auto-translation-defaults');
-  expect(invalidations).toContain('settings:lore-context-defaults');
+  expect(invalidations.filter((name) => name === 'settings').length).toBeGreaterThanOrEqual(3);
 });

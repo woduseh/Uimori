@@ -74,14 +74,7 @@ export function deleteLibraryItem(
     }
     store.libraryOrganization.remove(kind, id);
     scheduleImageCleanup(store);
-    if (kind === 'content') {
-      store.invalidated('resources:content');
-      store.invalidated('resources:archive');
-    } else if (kind === 'prompt-preset') {
-      store.invalidated('resources:prompt-preset');
-    } else if (kind === 'prompt-combination') {
-      store.invalidated('resources:prompt-combination');
-    }
+    store.invalidated('resources');
     if (kind === 'model' || kind === 'connection') store.invalidated('models');
     return { deleted: true as const, id };
   });

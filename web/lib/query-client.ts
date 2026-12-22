@@ -9,16 +9,18 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { callEndpoint, libraryChangedKey, registerEndpointInvalidator } from './api.js';
 import {
   acpSessionsFrame,
+  acpStatusFrame,
   activityFrame,
   agentPermissionsFrame,
   chatListFrame,
+  cliRuntimeFrame,
   illustrationSettingsFrame,
   mcpAuditFrame,
   modelsFrame,
   presentationFrame,
   promptWorkspaceFrame,
-  resourceFrameScope,
-  settingsFrameScope,
+  resourceFrame,
+  settingsFrame,
   usageFrame,
 } from './live-frames.js';
 import { type LiveSignal, type LiveStream, liveStream } from './live-stream.js';
@@ -357,42 +359,16 @@ export function attachSseInvalidationBridge(
       if (signal.event === 'chats' && chatTitleKind.test(signal.kind))
         throttled.schedule(queryKeys.acpSessionsPrefix);
     }
-    const resourceScope = resourceFrameScope(signal);
-    if (resourceScope) {
-      if (resourceScope === 'all') {
-        invalidate(queryKeys.library);
-        invalidate(queryKeys.libraryOrganization);
-        invalidate(queryKeys.narrativeGraphPrefix);
-        invalidate(queryKeys.promptPresetPrefix);
-        invalidate(queryKeys.archivedContentsPrefix);
-        invalidate(queryKeys.storyBoardPinsPrefix);
-        throttled.schedule(queryKeys.requestPreviewPrefix);
-        throttled.schedule(queryKeys.chatOptionsPrefix);
-        throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
-      } else if (resourceScope === 'content') {
-        invalidate(queryKeys.library);
-        invalidate(queryKeys.libraryOrganization);
-        invalidate(queryKeys.narrativeGraphPrefix);
-        invalidate(queryKeys.storyBoardPinsPrefix);
-        throttled.schedule(queryKeys.requestPreviewPrefix);
-        throttled.schedule(queryKeys.chatOptionsPrefix);
-        throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
-      } else if (resourceScope === 'prompt-preset') {
-        invalidate(queryKeys.library);
-        invalidate(queryKeys.libraryOrganization);
-        invalidate(queryKeys.promptPresetPrefix);
-        throttled.schedule(queryKeys.requestPreviewPrefix);
-        throttled.schedule(queryKeys.chatOptionsPrefix);
-      } else if (resourceScope === 'prompt-combination') {
-        invalidate(queryKeys.library);
-        throttled.schedule(queryKeys.requestPreviewPrefix);
-        throttled.schedule(queryKeys.chatOptionsPrefix);
-      } else if (resourceScope === 'organization') {
-        invalidate(queryKeys.library);
-        invalidate(queryKeys.libraryOrganization);
-      } else if (resourceScope === 'archive') {
-        invalidate(queryKeys.archivedContentsPrefix);
-      }
+    if (resourceFrame(signal)) {
+      invalidate(queryKeys.library);
+      invalidate(queryKeys.libraryOrganization);
+      invalidate(queryKeys.narrativeGraphPrefix);
+      invalidate(queryKeys.promptPresetPrefix);
+      invalidate(queryKeys.archivedContentsPrefix);
+      invalidate(queryKeys.storyBoardPinsPrefix);
+      throttled.schedule(queryKeys.requestPreviewPrefix);
+      throttled.schedule(queryKeys.chatOptionsPrefix);
+      throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
     }
     if (modelsFrame(signal)) {
       invalidate(queryKeys.promptWorkspace);
@@ -414,47 +390,19 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.illustrationSettings);
       invalidate(queryKeys.novelaiSubscription);
     }
-    const settingsScope = settingsFrameScope(signal);
-    if (settingsScope) {
-      if (settingsScope === 'all') {
-        invalidate(queryKeys.botDefaultsPrefix);
-        invalidate(queryKeys.chatGenerationDefaults);
-        invalidate(queryKeys.autoTranslationDefaults);
-        invalidate(queryKeys.loreContextDefaults);
-        invalidate(queryKeys.acpStatus);
-        invalidate(queryKeys.agentCliUpdates);
-        invalidate(queryKeys.codexRuntime);
-        invalidate(queryKeys.storyBoardPinsPrefix);
-        throttled.schedule(queryKeys.requestPreviewPrefix);
-      } else if (settingsScope === 'defaults') {
-        invalidate(queryKeys.botDefaultsPrefix);
-        invalidate(queryKeys.chatGenerationDefaults);
-        invalidate(queryKeys.autoTranslationDefaults);
-        invalidate(queryKeys.loreContextDefaults);
-        invalidate(queryKeys.storyBoardPinsPrefix);
-        throttled.schedule(queryKeys.requestPreviewPrefix);
-      } else if (settingsScope === 'bot-defaults') {
-        invalidate(queryKeys.botDefaultsPrefix);
-        throttled.schedule(queryKeys.requestPreviewPrefix);
-      } else if (settingsScope === 'chat-generation-defaults') {
-        invalidate(queryKeys.chatGenerationDefaults);
-        invalidate(queryKeys.storyBoardPinsPrefix);
-        throttled.schedule(queryKeys.requestPreviewPrefix);
-      } else if (settingsScope === 'auto-translation-defaults') {
-        invalidate(queryKeys.autoTranslationDefaults);
-        throttled.schedule(queryKeys.requestPreviewPrefix);
-      } else if (settingsScope === 'lore-context-defaults') {
-        invalidate(queryKeys.loreContextDefaults);
-        throttled.schedule(queryKeys.requestPreviewPrefix);
-      } else if (settingsScope === 'acp') {
-        invalidate(queryKeys.acpStatus);
-      } else if (settingsScope === 'agent-cli-updates') {
-        invalidate(queryKeys.agentCliUpdates);
-      } else if (settingsScope === 'cli-runtime') {
-        invalidate(queryKeys.agentCliUpdates);
-        invalidate(queryKeys.acpStatus);
-        invalidate(queryKeys.codexRuntime);
-      }
+    if (settingsFrame(signal)) {
+      invalidate(queryKeys.botDefaultsPrefix);
+      invalidate(queryKeys.chatGenerationDefaults);
+      invalidate(queryKeys.autoTranslationDefaults);
+      invalidate(queryKeys.loreContextDefaults);
+      invalidate(queryKeys.storyBoardPinsPrefix);
+      throttled.schedule(queryKeys.requestPreviewPrefix);
+    }
+    if (acpStatusFrame(signal)) invalidate(queryKeys.acpStatus);
+    if (cliRuntimeFrame(signal)) {
+      invalidate(queryKeys.agentCliUpdates);
+      invalidate(queryKeys.acpStatus);
+      invalidate(queryKeys.codexRuntime);
     }
     if (agentPermissionsFrame(signal)) invalidate(queryKeys.agentPermissions);
     if (usageFrame(signal)) invalidate(queryKeys.usagePrefix);

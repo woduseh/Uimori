@@ -455,6 +455,12 @@ export function processNativeRisuText(
   );
 }
 
+let nativeMarkdown: ReturnType<typeof createReadingMarkdown> | undefined;
+
+function getNativeReadingMarkdown() {
+  return (nativeMarkdown ??= createReadingMarkdown('native'));
+}
+
 export function renderNativeRisuMessageInWorker(
   input: NativeRisuRenderInput
 ): NativeRisuRenderResult {
@@ -505,7 +511,7 @@ export function renderNativeRisuMessageInWorker(
       (_token, ordinal: string) => `\n\n<div data-uimori-story-ui="${ordinal}"></div>\n\n`
     );
   }
-  const md = createReadingMarkdown('native');
+  const md = getNativeReadingMarkdown();
   const environment = {};
   const tokens = md.parse(text, environment);
   let html = md.renderer.render(tokens, md.options, environment);

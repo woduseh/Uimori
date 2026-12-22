@@ -670,7 +670,7 @@ export class AcpRuntime {
         )
         .run(ACP_CUSTOM_INSTRUCTIONS_KEY, normalized);
     }
-    this.store.invalidated('settings:acp');
+    this.store.invalidated('acp-status');
     return { instructions: normalized };
   }
 
