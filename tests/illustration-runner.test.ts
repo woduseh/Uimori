@@ -21,6 +21,7 @@ import {
   queuedIllustrations,
   cancelIllustration,
   failIllustration,
+  illustrationsForChat,
   illustrationsForSources,
   retryIllustration,
   scheduleIllustrationPlacement,
@@ -1918,4 +1919,176 @@ test('ComfyUI client validates remote base URLs and server shutdown leaves accep
   } finally {
     await server.close();
   }
+});
+
+describe('illustrationsForChat batch loading', () => {
+  test('throws 404 for missing chats and returns [] in at most 2 queries for empty chats', () => {
+    const store = createTestStore();
+    expect(() => illustrationsForChat(store, 'missing-chat-id')).toThrow();
+    try {
+      illustrationsForChat(store, 'missing-chat-id');
+    } catch (error) {
+      expect(error).toMatchObject({ statusCode: 404 });
+    }
+
+    const { chat } = chatWithSource(store);
+    const prepareSpy = vi.spyOn(store.db, 'prepare');
+    expect(illustrationsForChat(store, chat.id)).toEqual([]);
+    expect(prepareSpy.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+
+  test('matches projectIllustration payloads while preserving diagnostic and image prompts and running at most 4 queries', () => {
+    const store = createTestStore();
+    const { chat, source: firstSource } = chatWithSource(store);
+    const secondSource = completedSource(
+      store,
+      chat.id,
+      'Rain tapped against the window.\n\nSol folded the map.\n\nA bell rang in the harbor.'
+    );
+    const settings = fixtureSettings({ maxPerSource: 10 });
+    const firstBlocks = splitSource(firstSource);
+    const secondBlocks = splitSource(secondSource);
+
+    const jobsFirst = reserveSelectedIllustrations(
+      store,
+      firstSource,
+      firstBlocks.map(({ anchor, text }) => ({
+        startAnchor: anchor,
+        endAnchor: anchor,
+        focus: text,
+      })),
+      { settings, testMode: true }
+    );
+    const jobsSecond = reserveSelectedIllustrations(
+      store,
+      secondSource,
+      secondBlocks.map(({ anchor, text }) => ({
+        startAnchor: anchor,
+        endAnchor: anchor,
+        focus: text,
+      })),
+      { settings, testMode: true }
+    );
+
+    const allJobs = [...jobsFirst, ...jobsSecond];
+    for (const [index, job] of allJobs.entries()) {
+      // Attach a large input.research blob to verify $.research stripping does not alter projected output
+      const current = illustrationJob(store, job.id);
+      store.db.prepare('UPDATE illustration_jobs SET input=? WHERE id=?').run(
+        JSON.stringify({
+          ...current.input,
+          research: {
+            prior: [
+              {
+                id: `prior-${index}`,
+                sourceHash: current.sourceHash,
+                caption: `Prior ${index}`,
+                prompt: 'verbose research prompt '.repeat(50),
+              },
+            ],
+          },
+        }),
+        job.id
+      );
+      const claimed = claimIllustration(store, job.id, 'worker')!;
+      completeIllustration(
+        store,
+        job.id,
+        claimed.job.generation,
+        'worker',
+        [
+          {
+            mime: 'image/png',
+            bytes: PNG,
+            caption: `캡션 ${index}`,
+            prompt: `prompt-${index}`,
+            revisedPrompt: `revised-${index}`,
+          },
+        ],
+        {
+          stage: 'store',
+          attempts: [],
+          retries: [],
+          prompt: {
+            prompt: `prompt-${index}`,
+            negativePrompt: 'blurry',
+            caption: `캡션 ${index}`,
+          },
+        }
+      );
+    }
+
+    const expected = allJobs.map((job) =>
+      projectIllustration(store, illustrationJob(store, job.id))
+    );
+
+    const prepareSpy = vi.spyOn(store.db, 'prepare');
+    const actual = illustrationsForChat(store, chat.id);
+    const queries = prepareSpy.mock.calls.length;
+
+    expect(actual).toEqual(expected);
+    expect(actual[0].diagnostic?.prompt).toEqual({
+      prompt: 'prompt-0',
+      negativePrompt: 'blurry',
+      caption: '캡션 0',
+    });
+    expect(actual[0].images[0]).toMatchObject({
+      prompt: 'prompt-0',
+      revisedPrompt: 'revised-0',
+    });
+    expect(queries).toBeLessThanOrEqual(4);
+
+    // Add more jobs on an additional source and verify query count remains <= 4
+    const thirdSource = completedSource(
+      store,
+      chat.id,
+      'Dawn broke over the ridge.\n\nLanterns faded one by one.'
+    );
+    const jobsThird = reserveSelectedIllustrations(
+      store,
+      thirdSource,
+      splitSource(thirdSource).map(({ anchor, text }) => ({
+        startAnchor: anchor,
+        endAnchor: anchor,
+        focus: text,
+      })),
+      { settings, testMode: true }
+    );
+    for (const job of jobsThird) {
+      const claimed = claimIllustration(store, job.id, 'worker')!;
+      completeIllustration(
+        store,
+        job.id,
+        claimed.job.generation,
+        'worker',
+        [{ mime: 'image/png', bytes: PNG, caption: '새벽' }],
+        { stage: 'store', attempts: [], retries: [] }
+      );
+    }
+
+    prepareSpy.mockClear();
+    const grown = illustrationsForChat(store, chat.id);
+    expect(grown).toHaveLength(allJobs.length + jobsThird.length);
+    expect(prepareSpy.mock.calls.length).toBeLessThanOrEqual(4);
+  });
+
+  test('falls back to null presentation when illustration_presentations.body is malformed JSON', () => {
+    const store = createTestStore();
+    const { chat, source } = chatWithSource(store);
+    const [block] = splitSource(source);
+    const [job] = reserveSelectedIllustrations(
+      store,
+      source,
+      [{ startAnchor: block.anchor, endAnchor: block.anchor, focus: block.text }],
+      { settings: fixtureSettings(), testMode: true }
+    );
+    store.db
+      .prepare('UPDATE illustration_presentations SET body=? WHERE source_id=?')
+      .run('{malformed-json', source.id);
+
+    const items = illustrationsForChat(store, chat.id);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toEqual(projectIllustration(store, illustrationJob(store, job.id), null));
+    expect(items[0].display).toBeUndefined();
+  });
 });
