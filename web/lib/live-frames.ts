@@ -5,6 +5,12 @@ const activityKind = /^(?:run|job|illustration)\.[a-z]+$/u;
 export const acpSessionsFrame = (frame: LiveFrame) =>
   frame.event === 'invalidate' && frame.name === 'acp-sessions';
 
+export const acpStatusFrame = (frame: LiveFrame) =>
+  frame.event === 'invalidate' && frame.name === 'acp-status';
+
+export const cliRuntimeFrame = (frame: LiveFrame) =>
+  frame.event === 'invalidate' && frame.name === 'cli-runtime';
+
 export const resourceFrame = (frame: LiveFrame) =>
   frame.event === 'invalidate' && frame.name === 'resources';
 

@@ -140,10 +140,8 @@ export function useReaderLoader({
   openTarget,
   setChats,
   loadChats,
-  loadLibrary,
   setError,
   setCaughtError,
-  setLibraryFailure,
   setNotice,
   onResetForChatChange,
 }: {
@@ -156,10 +154,8 @@ export function useReaderLoader({
   openTarget: (target: ReaderTarget, replace?: boolean) => void;
   setChats: (updater: (old: Chat[]) => Chat[]) => void;
   loadChats: () => Promise<void>;
-  loadLibrary: () => Promise<void>;
   setError: (value: string | Error | null) => void;
   setCaughtError: (cause: unknown, fallback?: string) => void;
-  setLibraryFailure: (cause: unknown) => void;
   setNotice: (value: string | null) => void;
   onResetForChatChange: () => void;
 }) {
@@ -541,10 +537,6 @@ export function useReaderLoader({
           });
           return;
         }
-        if (message.kind === 'profile.updated')
-          void loadLibrary().catch((e) => {
-            if (alive) setLibraryFailure(e);
-          });
         sync.request(message.seq ?? 0, message.kind === 'snapshot');
       },
     });
@@ -563,10 +555,8 @@ export function useReaderLoader({
     refresh,
     restoreCachedDetail,
     loadChats,
-    loadLibrary,
     setError,
     setCaughtError,
-    setLibraryFailure,
     setNotice,
     onResetForChatChange,
     navigation,

@@ -70,6 +70,8 @@ export type VolatileChange =
   | 'chats'
   | 'agent-permissions'
   | 'settings'
+  | 'acp-status'
+  | 'cli-runtime'
   | 'usage'
   | 'models'
   | 'mcp-audit';
@@ -230,7 +232,6 @@ export class Store {
       'illustration_jobs',
       'illustration_images',
       'scene_titles',
-      'chats',
       'chat_organization',
       'versions',
     ]) {
@@ -240,6 +241,14 @@ export class Store {
           `CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_${table}_${op} AFTER ${op} ON main.${table} BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;`
         );
       }
+    }
+    if (existing.has('chats')) {
+      this.db.exec(
+        'CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_chats_UPDATE_title AFTER UPDATE OF title ON main.chats BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;'
+      );
+      this.db.exec(
+        'CREATE TEMP TRIGGER IF NOT EXISTS _gal_ep_chats_DELETE AFTER DELETE ON main.chats BEGIN UPDATE temp._gallery_epoch SET v = v + 1; END;'
+      );
     }
   }
   stmt(sql: string): StatementSync {

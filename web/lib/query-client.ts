@@ -9,9 +9,11 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { callEndpoint, libraryChangedKey, registerEndpointInvalidator } from './api.js';
 import {
   acpSessionsFrame,
+  acpStatusFrame,
   activityFrame,
   agentPermissionsFrame,
   chatListFrame,
+  cliRuntimeFrame,
   illustrationSettingsFrame,
   mcpAuditFrame,
   modelsFrame,
@@ -245,21 +247,88 @@ function createKeyThrottler(delayMs: number, run: (queryKey: readonly unknown[])
   };
 }
 
+const DEFAULT_SSE_COALESCE_MS = 50;
+
 type BridgeEnvironment = {
   stream: Pick<LiveStream, 'subscribe' | 'state'>;
   hidden: () => boolean;
   target: Pick<Window, 'addEventListener' | 'removeEventListener'>;
   spacingMs?: number;
+  coalesceMs?: number;
 };
 
 export function attachSseInvalidationBridge(
   queryClient: QueryClient,
   env: BridgeEnvironment
 ): () => void {
+  const coalesceMs = env.coalesceMs ?? (env.spacingMs === 0 ? 0 : DEFAULT_SSE_COALESCE_MS);
   const refetchType = () => (env.hidden() ? ('none' as const) : ('active' as const));
-  const invalidate = (queryKey: readonly unknown[]) => {
-    void queryClient.invalidateQueries({ queryKey, refetchType: refetchType() });
+  let disposed = false;
+  const pendingBurst = new Map<string, readonly unknown[]>();
+  let burstTimer: ReturnType<typeof setTimeout> | undefined;
+  const trailingPending = new Map<string, readonly unknown[]>();
+
+  const invalidateNow = (queryKey: readonly unknown[], exact = false) => {
+    if (disposed) return;
+    const matching = queryClient
+      .getQueryCache()
+      .findAll({ queryKey, ...(exact ? { exact: true } : {}) });
+    for (const query of matching) {
+      if (query.state.fetchStatus === 'fetching') {
+        trailingPending.set(query.queryHash, query.queryKey);
+      }
+    }
+    void queryClient.invalidateQueries(
+      { queryKey, ...(exact ? { exact: true } : {}), refetchType: refetchType() },
+      { cancelRefetch: false }
+    );
   };
+
+  const clearBurst = () => {
+    if (burstTimer !== undefined) {
+      clearTimeout(burstTimer);
+      burstTimer = undefined;
+    }
+    pendingBurst.clear();
+  };
+
+  const flushBurst = () => {
+    burstTimer = undefined;
+    if (disposed || pendingBurst.size === 0) return;
+    const keys = [...pendingBurst.values()];
+    pendingBurst.clear();
+    for (const queryKey of keys) invalidateNow(queryKey);
+  };
+
+  const invalidate = (queryKey: readonly unknown[]) => {
+    if (disposed) return;
+    if (coalesceMs <= 0) {
+      invalidateNow(queryKey);
+      return;
+    }
+    pendingBurst.set(JSON.stringify(queryKey), queryKey);
+    if (burstTimer === undefined) {
+      burstTimer = setTimeout(flushBurst, coalesceMs);
+    }
+  };
+
+  const unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
+    if (disposed) return;
+    const hash = event.query.queryHash;
+    if (event.type === 'removed') {
+      trailingPending.delete(hash);
+      return;
+    }
+    if (event.type === 'updated' && event.query.state.fetchStatus !== 'fetching') {
+      const pendingKey = trailingPending.get(hash);
+      if (!pendingKey) return;
+      trailingPending.delete(hash);
+      queueMicrotask(() => {
+        invalidateNow(pendingKey, true);
+      });
+    }
+  });
+
   const throttled = createKeyThrottler(env.spacingMs ?? helperRefreshSpacing, invalidate);
 
   const handleSignal = (signal: LiveSignal) => {
@@ -270,6 +339,12 @@ export function attachSseInvalidationBridge(
       return;
     }
     if (signal === 'resync') {
+      clearBurst();
+      for (const query of queryClient.getQueryCache().getAll()) {
+        if (query.state.fetchStatus === 'fetching') {
+          trailingPending.set(query.queryHash, query.queryKey);
+        }
+      }
       void queryClient.invalidateQueries({ refetchType: refetchType() }, { cancelRefetch: false });
       return;
     }
@@ -320,11 +395,14 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.chatGenerationDefaults);
       invalidate(queryKeys.autoTranslationDefaults);
       invalidate(queryKeys.loreContextDefaults);
-      invalidate(queryKeys.acpStatus);
-      invalidate(queryKeys.agentCliUpdates);
-      invalidate(queryKeys.codexRuntime);
       invalidate(queryKeys.storyBoardPinsPrefix);
       throttled.schedule(queryKeys.requestPreviewPrefix);
+    }
+    if (acpStatusFrame(signal)) invalidate(queryKeys.acpStatus);
+    if (cliRuntimeFrame(signal)) {
+      invalidate(queryKeys.agentCliUpdates);
+      invalidate(queryKeys.acpStatus);
+      invalidate(queryKeys.codexRuntime);
     }
     if (agentPermissionsFrame(signal)) invalidate(queryKeys.agentPermissions);
     if (usageFrame(signal)) invalidate(queryKeys.usagePrefix);
@@ -430,13 +508,17 @@ export function attachSseInvalidationBridge(
     invalidate(queryKeys.narrativeGraphPrefix);
     invalidate(queryKeys.narrativeEyesAllPrefix);
     invalidate(queryKeys.storyBoardPinsPrefix);
-    invalidate(queryKeys.requestPreviewPrefix);
+    throttled.schedule(queryKeys.requestPreviewPrefix);
   };
 
   env.target.addEventListener('storage', onStorage);
   env.target.addEventListener('uimori-resource-saved', onResourceSaved);
 
   return () => {
+    disposed = true;
+    clearBurst();
+    trailingPending.clear();
+    unsubscribeCache();
     throttled.clear();
     unsubscribe();
     env.target.removeEventListener('storage', onStorage);
