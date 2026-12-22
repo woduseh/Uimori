@@ -157,9 +157,23 @@ export function IllustrationCard({
   const [promoteNotice, setPromoteNotice] = useState<string | null>(null);
   const { busy, act } = useIllustrationAction({ refresh, onError });
   const element = useRef<HTMLElement>(null);
+  const toggleButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreToggleFocusRef = useRef<boolean | null>(null);
   const [ready, setReady] = useState(!!picture?.images.length);
   const [detailTarget, setDetailTarget] = useState<'job' | 'picture' | null>(null);
   const detailJob = detailTarget === 'picture' && picture ? picture : job;
+  const summaryText = job.target?.focus || picture?.images[0]?.caption;
+
+  useLayoutEffect(() => {
+    if (restoreToggleFocusRef.current !== collapsed) return;
+    restoreToggleFocusRef.current = null;
+    toggleButtonRef.current?.focus({ preventScroll: true });
+  }, [collapsed]);
+
+  const handleToggleCollapse = (nextCollapsed: boolean, currentTarget: HTMLButtonElement) => {
+    restoreToggleFocusRef.current = document.activeElement === currentTarget ? nextCollapsed : null;
+    onCollapse(nextCollapsed);
+  };
 
   useLayoutEffect(() => {
     if (ready || !picture?.images.length) return;
@@ -185,13 +199,30 @@ export function IllustrationCard({
       data-status={job.status}
     >
       <div className="illustration-head">
-        <span className="illustration-title">
-          {hero && <strong>{'대표 삽화'}</strong>}
-          {stale && <small>{'수정 전 원문의 삽화'}</small>}
-          {collapsed && <span>{job.target?.focus || picture?.images[0]?.caption}</span>}
-        </span>
+        {collapsed ? (
+          <button
+            ref={toggleButtonRef}
+            type="button"
+            className="illustration-expand-toggle quiet"
+            aria-expanded={false}
+            aria-controls={imagesId}
+            onClick={(event) => handleToggleCollapse(false, event.currentTarget)}
+          >
+            <span className="illustration-title">
+              {hero && <strong>{'대표 삽화'}</strong>}
+              {stale && <small>{'수정 전 원문의 삽화'}</small>}
+              {summaryText && <span className="illustration-summary">{summaryText}</span>}
+            </span>
+            <span className="illustration-expand-label">{'펼치기'}</span>
+          </button>
+        ) : (
+          <span className="illustration-title">
+            {hero && <strong>{'대표 삽화'}</strong>}
+            {stale && <small>{'수정 전 원문의 삽화'}</small>}
+          </span>
+        )}
         <div className="illustration-actions">
-          {picture && (
+          {!collapsed && picture && (
             <button
               type="button"
               className="quiet"
@@ -202,15 +233,18 @@ export function IllustrationCard({
               {'프롬프트'}
             </button>
           )}
-          <button
-            type="button"
-            className="quiet"
-            aria-expanded={!collapsed}
-            aria-controls={imagesId}
-            onClick={() => onCollapse(!collapsed)}
-          >
-            {collapsed ? '펼치기' : '접기'}
-          </button>
+          {!collapsed && (
+            <button
+              ref={toggleButtonRef}
+              type="button"
+              className="quiet"
+              aria-expanded={true}
+              aria-controls={imagesId}
+              onClick={(event) => handleToggleCollapse(true, event.currentTarget)}
+            >
+              {'접기'}
+            </button>
+          )}
           <ActionMenu label={'삽화 작업 메뉴'} placement="bottom">
             {!stale && job.target && (
               <div className="action-menu-group">
@@ -281,6 +315,17 @@ export function IllustrationCard({
               </div>
             )}
             <div className="action-menu-group">
+              {collapsed && picture && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onMouseEnter={preloadIllustrationCardDialogs}
+                  onFocus={preloadIllustrationCardDialogs}
+                  onClick={() => setDetailTarget('picture')}
+                >
+                  {'프롬프트'}
+                </button>
+              )}
               {picture?.images.length && !active ? (
                 <>
                   <button

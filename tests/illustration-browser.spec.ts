@@ -277,7 +277,7 @@ test('ILUI01 scene menu requests an illustration, shows the stored image, retrie
   await expect(strip).toHaveCount(1);
   const card = strip.getByTestId('illustration').first();
   await expect(card).toHaveAttribute('data-status', 'completed');
-  const expand = card.getByRole('button', { name: '펼치기', exact: true });
+  const expand = card.getByRole('button', { name: /펼치기$/u });
   if (await expand.isVisible()) await expand.click();
   const image = card.locator('img');
   await expect(image).toBeVisible();
@@ -502,7 +502,9 @@ test('ILUI04 storyboard places a hero and inline cuts, folds persist, and planni
   await expect(scene.getByTestId('illustration')).toHaveCount(3);
   const hero = scene.locator('[data-placement="hero"]');
   await hero.scrollIntoViewIfNeeded();
-  for (const button of await scene.getByRole('button', { name: '펼치기', exact: true }).all())
+  for (const button of await scene
+    .locator('[data-testid="illustration"] button[aria-expanded="false"]')
+    .all())
     await button.click();
   const firstInline = scene.locator('[data-placement="inline"]').first();
   const after = await firstInline.getAttribute('data-after-anchor');
@@ -533,7 +535,9 @@ test('ILUI04 storyboard places a hero and inline cuts, folds persist, and planni
   await hero.getByRole('button', { name: '접기', exact: true }).click();
   await page.reload();
   const folded = scene.locator(`[data-target-id="${cutId}"]`);
-  await expect(folded.getByRole('button', { name: '펼치기', exact: true })).toBeVisible();
+  const expandFolded = folded.getByRole('button', { name: /펼치기$/u });
+  await expect(expandFolded).toBeVisible();
+  await expect(expandFolded).toHaveAttribute('aria-expanded', 'false');
   await expect(folded.locator('.illustration-preview-trigger img')).toBeHidden();
   await scene.getByRole('button', { name: '모두 접기', exact: true }).click();
   await expect(scene.locator('.illustration-cut.is-collapsed')).toHaveCount(3);
@@ -2129,7 +2133,7 @@ test('Wave B outfit reference crop, cut promotion, and NovelAI img2img redraw wo
 
     // Desktop light: Redraw dialog with NovelAI preset -> img2img toggle + tier buttons
     const card = page.getByTestId('illustration').first();
-    const expand = card.getByRole('button', { name: '펼치기', exact: true });
+    const expand = card.getByRole('button', { name: /펼치기$/u });
     if (await expand.isVisible()) await expand.click();
     let capturedRedrawBody: Record<string, unknown> | undefined;
     await page.route('**/api/illustrations/*/regenerate', async (route) => {
@@ -2772,4 +2776,124 @@ test('Manual illustration dialog aligns max cut options with maxPerSource and re
   await expect(dialog.getByText('이 장면의 삽화 상한(2컷)에 도달했어요.')).toBeVisible();
   await expect(dialog.getByLabel('최대 컷 수')).toBeDisabled();
   await expect(dialog.getByRole('button', { name: '삽화 만들기', exact: true })).toBeDisabled();
+});
+
+test('Mobile collapsed illustration bar keeps expand toggle inside viewport with long summary and supports full-bar tap', async ({
+  page,
+  request,
+}, info) => {
+  await settings(request, { generator: 'fixture', automatic: false, maxPerSource: 4 });
+  const { chat, source } = await seed(request);
+  const edited = await request.put(`/api/sources/${source.id}/text`, {
+    data: {
+      text: [
+        '하루미도리를 건너는 바람에는 이미 밤 냄새가 섞여 있었다.',
+        '긴자에서 쓰키지로 이어지는 하늘은 깊은 군청빛으로 가라앉아 있었고 가로수 일루미네이션이 차례로 켜졌다.',
+        '두 사람은 유자와 호박이 담긴 종이봉투를 들고 잠시 걸음을 멈추었다.',
+      ].join('\n\n'),
+      expectedRevision: 0,
+    },
+  });
+  expect(edited.ok(), await edited.text()).toBe(true);
+
+  await planIllustrations(request, chat.id, source.id, 2);
+  await expect.poll(() => completedRenders(request, chat.id)).toBe(2);
+
+  const longFocus =
+    '冬至の夕暮れ、銀座の通りでかぼちゃと柚子の袋を覗き込んで頬を膨らませるソアと、それを穏やかに見守る歌乃';
+  await page.route('**/api/chats/*/reader?*', async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const body = await response.json();
+    for (const item of body.illustrations ?? []) {
+      if (item.target) item.target.focus = longFocus;
+      for (const image of item.images ?? []) {
+        image.caption = longFocus;
+      }
+    }
+    await route.fulfill({ response, json: body });
+  });
+
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await page.goto(`/?chat=${chat.id}`);
+  const scene = page.locator(`[data-testid="source"][data-source-id="${source.id}"]`);
+  const hero = scene.locator('[data-placement="hero"] [data-testid="illustration"]');
+  await expect(hero).toBeVisible();
+
+  await hero.getByRole('button', { name: '접기', exact: true }).click();
+  await expect(hero).toHaveClass(/is-collapsed/u);
+  const expandButton = hero.getByRole('button', { name: /펼치기$/u });
+  await expect(expandButton).toBeVisible();
+  await expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+  await expect(expandButton).toBeFocused();
+  await expect(
+    hero.locator('.illustration-actions').getByRole('button', { name: '프롬프트', exact: true })
+  ).toHaveCount(0);
+
+  const geometry = await hero.evaluate((card) => {
+    const head = card.querySelector<HTMLElement>('.illustration-head')!;
+    const toggle = card.querySelector<HTMLElement>('.illustration-expand-toggle')!;
+    const label = card.querySelector<HTMLElement>('.illustration-expand-label')!;
+    const summary = card.querySelector<HTMLElement>('.illustration-summary')!;
+    const menu = card.querySelector<HTMLElement>('.action-menu > summary')!;
+    return {
+      innerWidth: window.innerWidth,
+      headRight: head.getBoundingClientRect().right,
+      headOverflow: head.scrollWidth > head.clientWidth + 1,
+      toggleWidth: toggle.getBoundingClientRect().width,
+      toggleHeight: toggle.getBoundingClientRect().height,
+      toggleRight: toggle.getBoundingClientRect().right,
+      labelRight: label.getBoundingClientRect().right,
+      summaryWidth: summary.getBoundingClientRect().width,
+      menuRight: menu.getBoundingClientRect().right,
+      docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  });
+
+  expect(geometry.headOverflow).toBe(false);
+  expect(geometry.docOverflow).toBe(false);
+  expect(geometry.headRight).toBeLessThanOrEqual(geometry.innerWidth);
+  expect(geometry.toggleRight).toBeLessThanOrEqual(geometry.innerWidth);
+  expect(geometry.labelRight).toBeLessThanOrEqual(geometry.innerWidth);
+  expect(geometry.menuRight).toBeLessThanOrEqual(geometry.innerWidth);
+  expect(geometry.toggleHeight).toBeGreaterThanOrEqual(44);
+  expect(geometry.summaryWidth).toBeGreaterThanOrEqual(120);
+
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('mobile-collapsed-illustration.png') });
+  }
+
+  // Collapsed prompt stays accessible inside the action menu.
+  await hero.getByLabel('삽화 작업 메뉴', { exact: true }).click();
+  const menuPrompt = hero
+    .locator('.action-menu-body')
+    .getByRole('button', { name: '프롬프트', exact: true });
+  await expect(menuPrompt).toBeVisible();
+  await menuPrompt.click();
+  const detailDialog = page.getByRole('dialog', { name: '삽화 생성 상세', exact: true });
+  await expect(detailDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(detailDialog).toBeHidden();
+
+  // Tapping the summary side of the collapsed bar expands the illustration again.
+  await hero.locator('.illustration-summary').click();
+  await expect(hero).not.toHaveClass(/is-collapsed/u);
+  const collapseButton = hero.getByRole('button', { name: '접기', exact: true });
+  await expect(collapseButton).toBeVisible();
+  await expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
+  await expect(
+    hero.locator('.illustration-actions').getByRole('button', { name: '프롬프트', exact: true })
+  ).toBeVisible();
+  await expect(hero.locator('.illustration-preview-trigger img')).toBeVisible();
+
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('mobile-expanded-illustration.png') });
+  }
+
+  // Keyboard toggle preserves focus across collapsed/expanded transitions.
+  await collapseButton.focus();
+  await page.keyboard.press('Enter');
+  await expect(expandButton).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(collapseButton).toBeFocused();
 });
