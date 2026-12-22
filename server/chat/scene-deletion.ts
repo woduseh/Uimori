@@ -37,8 +37,8 @@ function target(store: Store, chatId: string, sourceId: string, mode: 'read' | '
     history = store.history(chat.headRevision);
   const index = history.findIndex((source) => source.revision === sourceId);
   let sourceParentRevision: string | null = null;
+  let meta: ReturnType<Store['sourceMetadata']> | undefined;
   if (index < 0) {
-    let meta: ReturnType<Store['sourceMetadata']> | undefined;
     try {
       meta = store.sourceMetadata(sourceId);
     } catch {
@@ -50,12 +50,22 @@ function target(store: Store, chatId: string, sourceId: string, mode: 'read' | '
         : new AppError(409, 'REVISION_CONFLICT');
     }
     sourceParentRevision = store.sourceOriginal(sourceId).parentRevision;
-  } else if (store.sourceMetadata(sourceId).chatId !== chatId) {
-    throw mode === 'read'
-      ? new AppError(404, 'READING_SCENE_NOT_FOUND')
-      : new AppError(409, 'REVISION_CONFLICT');
+  } else {
+    meta = store.sourceMetadata(sourceId);
+    if (meta.chatId !== chatId) {
+      throw mode === 'read'
+        ? new AppError(404, 'READING_SCENE_NOT_FOUND')
+        : new AppError(409, 'REVISION_CONFLICT');
+    }
   }
-  return { chat, history, index, targetSourceId: sourceId, sourceParentRevision };
+  return {
+    chat,
+    history,
+    index,
+    targetSourceId: sourceId,
+    sourceParentRevision,
+    sourceHash: meta.hash,
+  };
 }
 function historyHash(history: ReturnType<Store['history']>) {
   return createHash('sha256')
@@ -70,10 +80,17 @@ function historyHash(history: ReturnType<Store['history']>) {
     )
     .digest('hex');
 }
-function collectSubtreeSourceIds(store: Store, chatId: string, rootId: string): string[] {
-  const rows = store.db
-    .prepare('SELECT id, parent_revision AS parentRevision FROM sources WHERE chat_id=?')
-    .all(chatId) as { id: string; parentRevision: string | null }[];
+function collectSubtreeSourceIds(
+  store: Store,
+  chatId: string,
+  rootId: string,
+  preloadedRows?: { id: string; parentRevision: string | null }[]
+): string[] {
+  const rows =
+    preloadedRows ??
+    (store.db
+      .prepare('SELECT id, parent_revision AS parentRevision FROM sources WHERE chat_id=?')
+      .all(chatId) as { id: string; parentRevision: string | null }[]);
   const childrenByParent = new Map<string, string[]>();
   for (const row of rows) {
     if (!row.parentRevision) continue;
@@ -375,14 +392,22 @@ function removeScenes(
   const onActivePath = index >= 0;
   const sourceId = onActivePath ? history[index]!.revision : targetSourceId;
   const predecessor = onActivePath ? (history[index - 1]?.revision ?? null) : sourceParentRevision;
-  const subtree = collectSubtreeSourceIds(store, chatId, sourceId);
+  const sources = store.db
+    .prepare('SELECT id,run_id,parent_revision,text FROM sources WHERE chat_id=?')
+    .all(chatId);
+  const subtree = collectSubtreeSourceIds(
+    store,
+    chatId,
+    sourceId,
+    sources.map((row) => ({
+      id: String(row.id),
+      parentRevision: row.parent_revision ? String(row.parent_revision) : null,
+    }))
+  );
   const removed = scope === 'only' ? [sourceId] : subtree;
   const retainedDescendants = new Set(scope === 'only' ? subtree.slice(1) : []);
   const ids = new Set(removed);
   removeDeletedContinuityScenes(store, chatId, ids);
-  const sources = store.db
-    .prepare('SELECT id,run_id,parent_revision,text FROM sources WHERE chat_id=?')
-    .all(chatId);
   const parentBySourceId = new Map<string, string | null>(
     sources.map((row) => [String(row.id), row.parent_revision ? String(row.parent_revision) : null])
   );
@@ -396,16 +421,25 @@ function removeScenes(
     return cursor && !ids.has(cursor) && parentBySourceId.has(cursor) ? cursor : null;
   };
   const survivor = (id: string | null) => (id && ids.has(id) ? predecessor : id);
-  for (const id of ids) {
-    if (
-      store.db
-        .prepare('SELECT 1 FROM sources WHERE chat_id!=? AND parent_revision=?')
-        .get(chatId, id) ||
-      store.db.prepare('SELECT 1 FROM chats WHERE id!=? AND head_revision=?').get(chatId, id) ||
-      store.db.prepare('SELECT 1 FROM runs WHERE chat_id!=? AND parent_revision=?').get(chatId, id)
-    )
-      throw new AppError(409, 'SCENE_DELETE_REFERENCED');
-  }
+  const deletedIdsJson = JSON.stringify([...ids]);
+  if (
+    store.db
+      .prepare(
+        'SELECT 1 FROM sources WHERE chat_id!=? AND parent_revision IN (SELECT value FROM json_each(?)) LIMIT 1'
+      )
+      .get(chatId, deletedIdsJson) ||
+    store.db
+      .prepare(
+        'SELECT 1 FROM chats WHERE id!=? AND head_revision IN (SELECT value FROM json_each(?)) LIMIT 1'
+      )
+      .get(chatId, deletedIdsJson) ||
+    store.db
+      .prepare(
+        'SELECT 1 FROM runs WHERE chat_id!=? AND parent_revision IN (SELECT value FROM json_each(?)) LIMIT 1'
+      )
+      .get(chatId, deletedIdsJson)
+  )
+    throw new AppError(409, 'SCENE_DELETE_REFERENCED');
   const runIds = new Set(
     sources
       .filter((row) => ids.has(String(row.id)) && row.run_id != null)
@@ -455,7 +489,7 @@ function removeScenes(
     .prepare(
       'SELECT payload FROM narrative_ledger_events WHERE chat_id=? AND source_id IN (SELECT value FROM json_each(?))'
     )
-    .all(chatId, JSON.stringify([...ids])) as { payload: string }[];
+    .all(chatId, deletedIdsJson) as { payload: string }[];
   for (const ledgerRow of deletedLedgerRows) rememberImages(ledgerRow.payload);
   if (scope === 'only') {
     const directChildren = sources
@@ -475,63 +509,116 @@ function removeScenes(
       .prepare(
         'DELETE FROM chat_lore_state WHERE chat_id=? AND source_id IN (SELECT value FROM json_each(?))'
       )
-      .run(chatId, JSON.stringify([...ids]));
+      .run(chatId, deletedIdsJson);
   }
-  for (const id of ids) {
-    for (const row of store.db.prepare('SELECT text FROM source_edits WHERE source_id=?').all(id))
-      rememberImages(row.text);
-    const jobs = store.db.prepare('SELECT id,input FROM jobs WHERE source_revision=?').all(id);
-    for (const job of jobs) {
-      rememberImages(job.input);
-      for (const row of store.db
-        .prepare('SELECT result FROM job_results WHERE job_id=?')
-        .all(job.id))
-        rememberImages(row.result);
-      for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE job_id=?').all(job.id))
-        attemptIds.add(String(attempt.id));
-      store.db.prepare('DELETE FROM provider_batches WHERE job_id=?').run(job.id);
-      store.db.prepare('DELETE FROM job_results WHERE job_id=?').run(job.id);
-    }
-    for (const job of store.db
-      .prepare('SELECT id,input,diagnostic FROM illustration_jobs WHERE source_revision=?')
-      .all(id)) {
-      rememberImages(job.input);
-      const diagnostic = job.diagnostic ? JSON.parse(String(job.diagnostic)) : {};
-      for (const attempt of diagnostic.attempts ?? [])
-        if (
-          typeof attempt === 'string' &&
-          store.db
-            .prepare("SELECT 1 FROM attempts WHERE id=? AND chat_id=? AND role='illustration'")
-            .get(attempt, chatId)
-        )
-          attemptIds.add(attempt);
-      for (const image of store.db
-        .prepare('SELECT hash FROM illustration_images WHERE job_id=?')
-        .all(job.id))
-        images.add(String(image.hash));
-      store.db.prepare('DELETE FROM illustration_images WHERE job_id=?').run(job.id);
-      store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(job.id);
-    }
-    store.db.prepare('DELETE FROM source_edits WHERE source_id=?').run(id);
+  const deletedSourceEdits = store.db
+    .prepare('SELECT text FROM source_edits WHERE source_id IN (SELECT value FROM json_each(?))')
+    .all(deletedIdsJson);
+  for (const row of deletedSourceEdits) rememberImages(row.text);
+  const deletedJobs = store.db
+    .prepare('SELECT id,input FROM jobs WHERE source_revision IN (SELECT value FROM json_each(?))')
+    .all(deletedIdsJson) as { id: string; input: string | null }[];
+  const deletedJobIds = deletedJobs.map((job) => String(job.id));
+  for (const job of deletedJobs) rememberImages(job.input);
+  if (deletedJobIds.length > 0) {
+    const deletedJobIdsJson = JSON.stringify(deletedJobIds);
+    for (const row of store.db
+      .prepare('SELECT result FROM job_results WHERE job_id IN (SELECT value FROM json_each(?))')
+      .all(deletedJobIdsJson))
+      rememberImages(row.result);
+    for (const attempt of store.db
+      .prepare(
+        'SELECT id FROM attempts WHERE job_id IS NOT NULL AND job_id IN (SELECT value FROM json_each(?))'
+      )
+      .all(deletedJobIdsJson))
+      attemptIds.add(String(attempt.id));
+    store.db
+      .prepare('DELETE FROM provider_batches WHERE job_id IN (SELECT value FROM json_each(?))')
+      .run(deletedJobIdsJson);
+    store.db
+      .prepare('DELETE FROM job_results WHERE job_id IN (SELECT value FROM json_each(?))')
+      .run(deletedJobIdsJson);
   }
-  for (const id of runIds) {
-    for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
+  const deletedIllustrationJobs = store.db
+    .prepare(
+      'SELECT id,input,diagnostic FROM illustration_jobs WHERE source_revision IN (SELECT value FROM json_each(?))'
+    )
+    .all(deletedIdsJson) as { id: string; input: string; diagnostic: string | null }[];
+  const deletedIllustrationJobIds = deletedIllustrationJobs.map((job) => String(job.id));
+  const candidateIllustrationAttemptIds = new Set<string>();
+  for (const job of deletedIllustrationJobs) {
+    rememberImages(job.input);
+    const diagnostic = job.diagnostic ? JSON.parse(String(job.diagnostic)) : {};
+    for (const attempt of diagnostic.attempts ?? []) {
+      if (typeof attempt === 'string') candidateIllustrationAttemptIds.add(attempt);
+    }
+  }
+  if (candidateIllustrationAttemptIds.size > 0) {
+    for (const attempt of store.db
+      .prepare(
+        "SELECT id FROM attempts WHERE id IN (SELECT value FROM json_each(?)) AND chat_id=? AND role='illustration'"
+      )
+      .all(JSON.stringify([...candidateIllustrationAttemptIds]), chatId))
+      attemptIds.add(String(attempt.id));
+  }
+  if (deletedIllustrationJobIds.length > 0) {
+    const deletedIllustrationJobIdsJson = JSON.stringify(deletedIllustrationJobIds);
+    for (const image of store.db
+      .prepare(
+        'SELECT hash FROM illustration_images WHERE job_id IN (SELECT value FROM json_each(?))'
+      )
+      .all(deletedIllustrationJobIdsJson))
+      images.add(String(image.hash));
+    store.db
+      .prepare('DELETE FROM illustration_images WHERE job_id IN (SELECT value FROM json_each(?))')
+      .run(deletedIllustrationJobIdsJson);
+    store.db
+      .prepare('DELETE FROM illustration_jobs WHERE id IN (SELECT value FROM json_each(?))')
+      .run(deletedIllustrationJobIdsJson);
+  }
+  if (deletedSourceEdits.length > 0) {
+    store.db
+      .prepare('DELETE FROM source_edits WHERE source_id IN (SELECT value FROM json_each(?))')
+      .run(deletedIdsJson);
+  }
+  const deletedRunIds = [...runIds];
+  const deletedRunIdsJson = deletedRunIds.length > 0 ? JSON.stringify(deletedRunIds) : null;
+  if (deletedRunIdsJson) {
+    for (const attempt of store.db
+      .prepare('SELECT id FROM attempts WHERE run_id IN (SELECT value FROM json_each(?))')
+      .all(deletedRunIdsJson))
       attemptIds.add(String(attempt.id));
     for (const table of ['provider_batches', 'model_inputs', 'tool_events'])
-      store.db.prepare(`DELETE FROM ${table} WHERE run_id=?`).run(id);
+      store.db
+        .prepare(`DELETE FROM ${table} WHERE run_id IN (SELECT value FROM json_each(?))`)
+        .run(deletedRunIdsJson);
   }
   detachAttemptUsage(store.db, [...attemptIds]);
-  for (const id of ids) {
-    store.db.prepare('DELETE FROM push_outbox WHERE source_id=?').run(id);
-    store.db.prepare('DELETE FROM jobs WHERE source_revision=?').run(id);
+  store.db
+    .prepare('DELETE FROM push_outbox WHERE source_id IN (SELECT value FROM json_each(?))')
+    .run(deletedIdsJson);
+  if (deletedJobIds.length > 0) {
     store.db
-      .prepare('DELETE FROM scene_checkpoints WHERE chat_id=? AND checkpoint_id=?')
-      .run(chatId, id);
+      .prepare('DELETE FROM jobs WHERE source_revision IN (SELECT value FROM json_each(?))')
+      .run(deletedIdsJson);
   }
+  store.db
+    .prepare(
+      'DELETE FROM scene_checkpoints WHERE chat_id=? AND checkpoint_id IN (SELECT value FROM json_each(?))'
+    )
+    .run(chatId, deletedIdsJson);
   pruneUnreferencedIllustrationResearch(store.db);
-  for (const id of [...removed].reverse())
-    store.db.prepare('DELETE FROM sources WHERE id=?').run(id);
-  for (const id of runIds) store.db.prepare('DELETE FROM runs WHERE id=?').run(id);
+  store.db
+    .prepare('UPDATE sources SET parent_revision=NULL WHERE id IN (SELECT value FROM json_each(?))')
+    .run(deletedIdsJson);
+  store.db
+    .prepare('DELETE FROM sources WHERE id IN (SELECT value FROM json_each(?))')
+    .run(deletedIdsJson);
+  if (deletedRunIdsJson) {
+    store.db
+      .prepare('DELETE FROM runs WHERE id IN (SELECT value FROM json_each(?))')
+      .run(deletedRunIdsJson);
+  }
   scrubDeletedScenesFromCheckpointsInTransaction(store, chatId, ids, retainedDescendants);
   if (headRevision !== previousHead) {
     restoreSceneCheckpointInTransaction(store, chatId, headRevision, {
@@ -586,8 +673,7 @@ export function deleteScenesSync(
       const prior = readImportReceipt<SceneDeletionResult>(store, receiptKey, digest);
       if (prior) return { replayed: true as const, result: prior };
       const selection = target(store, input.chatId, input.sourceId, 'write');
-      const { chat, history } = selection;
-      const currentSourceHash = store.sourceMetadata(input.sourceId).hash;
+      const { chat, history, sourceHash: currentSourceHash } = selection;
       const currentHistoryHash = historyHash(history);
       const currentVariablesRevision = readChatVariables(store, input.chatId).revision;
       if (
