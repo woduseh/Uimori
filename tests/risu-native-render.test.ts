@@ -17,7 +17,10 @@ import {
   processNativeRisuText,
   processNativeRisuTextInWorker,
   renderNativeRisuMessage,
+  renderNativeRisuMessageInWorker,
 } from '../server/risu/risu-native-render.js';
+import { trackNativeRisuEntropy } from '../server/risu/risu-native-entropy.js';
+import { trackNativeRisuViewportDependency } from '../server/risu/risu-native-viewport.js';
 import { cardZip } from '../server/risu/character-card-file.js';
 import { readEmbeddedRisuModule } from '../server/risu/risu-module-file.js';
 
@@ -758,4 +761,333 @@ test('prepareNativeRisuTextInWorker initializes CBS once and compiles static reg
   }
   // 12 static + 1 moving + (messageCount + 1 greeting) dynamic <cbs> scripts
   expect(totalRegexCount).toBe(staticCount + 1 + (messageCount + 1));
+});
+
+test('renderNativeRisuMessageInWorker reuses compiled context across scenes and bounds LRU cache', () => {
+  const displayCount = 8;
+  const transCount = 4;
+  const sceneCount = 20;
+  const customScripts = [
+    ...Array.from({ length: displayCount }, (_, i) => ({
+      type: 'editdisplay',
+      in: `DISP_${i}_(\\w+)`,
+      out: `<span class="d${i}">$1</span>`,
+      ableFlag: true,
+      flag: `g<order ${displayCount - i}>`,
+    })),
+    ...Array.from({ length: transCount }, (_, i) => ({
+      type: 'edittrans',
+      in: `TRANS_${i}_(\\w+)`,
+      out: `<em class="t${i}">$1</em>`,
+      ableFlag: true,
+      flag: `g<order ${transCount - i}>`,
+    })),
+  ];
+  const cardForHash = (hex: string) =>
+    native({
+      sourceHash: hex.repeat(64),
+      card: {
+        name: `Guide-${hex}`,
+        extensions: {
+          risuai: {
+            backgroundHTML: '<style>.card { color: inherit; }</style>',
+            customScripts,
+          },
+        },
+      },
+      assets: [{ name: 'room.png', uri: 'embeded://room.png', imageId: 'room' }],
+    });
+
+  const cardA = cardForHash('1');
+  const cardB = cardForHash('2');
+  const cardC = cardForHash('3');
+  const assetUrls = { 'room.png': '/api/package-image-blobs/room-blob' };
+
+  const OriginalRegExp = globalThis.RegExp;
+  const originalStructuredClone = globalThis.structuredClone;
+  let cloneCount = 0;
+  const displayCompiles = new Map<string, number>();
+  const transCompiles = new Map<string, number>();
+
+  globalThis.RegExp = new Proxy(OriginalRegExp, {
+    construct(target, args, newTarget) {
+      const pattern = String(args[0] ?? '');
+      if (pattern.startsWith('DISP_')) {
+        displayCompiles.set(pattern, (displayCompiles.get(pattern) ?? 0) + 1);
+      } else if (pattern.startsWith('TRANS_')) {
+        transCompiles.set(pattern, (transCompiles.get(pattern) ?? 0) + 1);
+      }
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  globalThis.structuredClone = ((...args: Parameters<typeof structuredClone>) => {
+    cloneCount++;
+    return originalStructuredClone(...args);
+  }) as typeof structuredClone;
+
+  try {
+    for (let i = 0; i < sceneCount; i++) {
+      const result = renderNativeRisuMessageInWorker({
+        native: cardA,
+        text: `DISP_${i % displayCount}_val TRANS_${i % transCount}_tr {{char}} {{chat_index}} {{img::room.png}}`,
+        translation: i % 2 === 1,
+        context: {
+          variables: { scene: String(i) },
+          messageIndex: i,
+          messages: [{ role: 'char', data: `msg ${i}` }],
+          assetUrls,
+          displaying: true,
+        },
+      });
+      expect(result.html).toContain(`<span class="d${i % displayCount}">val</span>`);
+      if (i % 2 === 1) {
+        expect(result.html).toContain(`<em class="t${i % transCount}">tr</em>`);
+      }
+      expect(result.html).toContain('/api/package-image-blobs/room-blob');
+    }
+
+    // Across 20 scenes (10 original + 10 translated), cardA is cloned and compiled only once.
+    expect(cloneCount).toBe(1);
+    expect(displayCompiles.size).toBe(displayCount);
+    for (const [, count] of displayCompiles) expect(count).toBe(1);
+    expect(transCompiles.size).toBe(transCount);
+    for (const [, count] of transCompiles) expect(count).toBe(1);
+
+    // Loading two more distinct cards evicts cardA from the 2-entry LRU cache.
+    renderNativeRisuMessageInWorker({
+      native: cardB,
+      text: 'DISP_0_b',
+      context: { variables: {}, assetUrls },
+    });
+    renderNativeRisuMessageInWorker({
+      native: cardC,
+      text: 'DISP_0_c',
+      context: { variables: {}, assetUrls },
+    });
+    expect(cloneCount).toBe(3);
+
+    // cardC is still hot in cache (no additional clone), while cardA was evicted and recompiles once.
+    renderNativeRisuMessageInWorker({
+      native: cardC,
+      text: 'DISP_1_c',
+      context: { variables: {}, assetUrls },
+    });
+    expect(cloneCount).toBe(3);
+    renderNativeRisuMessageInWorker({
+      native: cardA,
+      text: 'DISP_0_a',
+      context: { variables: {}, assetUrls },
+    });
+    expect(cloneCount).toBe(4);
+  } finally {
+    globalThis.RegExp = OriginalRegExp;
+    globalThis.structuredClone = originalStructuredClone;
+  }
+});
+
+test('reused compiled render context produces byte-identical output to uncached compiles across varied inputs', () => {
+  const buildCard = (sourceHash: string) =>
+    native({
+      sourceHash,
+      card: {
+        name: 'Elena',
+        extensions: {
+          risuai: {
+            backgroundHTML:
+              '<style>.bg { background-image: url({{raw::bg.png}}); {{#if {{? {{screen_width}} > 768 }} }}width:50%;{{/if}} }</style>',
+            defaultVariables: 'mood=calm',
+            customScripts: [
+              {
+                type: 'edittrans',
+                in: '\\[tr:([^\\]]+)\\]',
+                out: '<em class="tr">$1</em>',
+                ableFlag: true,
+                flag: 'g',
+              },
+              {
+                type: 'editdisplay',
+                in: '"([^"]+)"',
+                out: '<span class="say">"$1"</span>',
+                ableFlag: true,
+                flag: 'g',
+              },
+            ],
+          },
+        },
+      },
+      assets: [{ name: 'bg.png', uri: 'embeded://bg.png', imageId: 'bg' }],
+    });
+
+  const sharedCard = buildCard('4'.repeat(64));
+  const assetUrls = { 'bg.png': '/api/package-image-blobs/bg-blob' };
+  const cases: Array<{
+    text: string;
+    translation?: boolean;
+    disableAssets?: boolean;
+    context: Parameters<typeof renderNativeRisuMessageInWorker>[0]['context'];
+  }> = [
+    {
+      text: '"First" {{getvar::mood}} {{chat_index}} {{unixtime}} {{img::bg.png}}',
+      context: {
+        variables: { mood: 'bright' },
+        messages: [{ role: 'char', data: 'a' }],
+        messageIndex: 0,
+        viewport: { width: 1280, height: 800 },
+        now: 1_700_000_000_000,
+        assetUrls,
+        displaying: true,
+      },
+    },
+    {
+      text: '[tr:Second] "Reply" {{getvar::mood}} {{chat_index}} {{unixtime}} {{img::bg.png}}',
+      translation: true,
+      context: {
+        variables: {},
+        messages: [
+          { role: 'user', data: 'u' },
+          { role: 'char', data: 'c' },
+        ],
+        messageIndex: 1,
+        viewport: { width: 412, height: 915 },
+        now: 1_700_000_060_000,
+        assetUrls,
+        displaying: true,
+      },
+    },
+    {
+      text: '"Disabled" {{img::bg.png}} {{screen_width}}',
+      disableAssets: true,
+      context: {
+        variables: { mood: 'quiet' },
+        messages: [{ role: 'user', data: 'only' }],
+        messageIndex: 0,
+        assetUrls,
+        disableAssets: true,
+        displaying: true,
+      },
+    },
+  ];
+
+  cases.forEach((entry, index) => {
+    const reused = renderNativeRisuMessageInWorker({
+      native: sharedCard,
+      ...entry,
+    });
+    const uncached = renderNativeRisuMessageInWorker({
+      native: buildCard(String(5 + index).repeat(64)),
+      ...entry,
+    });
+    expect(reused).toEqual(uncached);
+  });
+});
+
+test('reused worker render context isolates setChatVar, chat_index, lastmessageid, isfirstmsg, localLore, entropyUsed, and viewportDependency per message', async () => {
+  const sharedCard = native({
+    sourceHash: '9'.repeat(64),
+    card: {
+      name: 'Isolator',
+      extensions: {
+        risuai: {
+          defaultVariables: 'tag=default',
+        },
+      },
+    },
+  });
+
+  // Message 1: mutates chat var, populates localLore, uses entropy (unixtime) and exact viewport (screen_width), and hits an unsupported macro.
+  const msg1Vars: Record<string, string> = {
+    __uimori_local_lore: JSON.stringify([{ content: 'scene1-secret-lore' }]),
+  };
+  const msg1 = await trackNativeRisuEntropy(() =>
+    trackNativeRisuViewportDependency(() =>
+      renderNativeRisuMessage({
+        native: sharedCard,
+        text:
+          '{{setvar::tag::mutated}}{{setvar::secret::leaked}}' +
+          'idx={{chat_index}}|lastId={{lastmessageid}}|first={{isfirstmsg}}|time={{unixtime}}|w={{screen_width}}|lore={{lorebook}}|bad={{unknown_macro_one}}',
+        context: {
+          variables: msg1Vars,
+          messages: [
+            { role: 'user', data: 'm0' },
+            { role: 'char', data: 'm1' },
+          ],
+          messageIndex: 0,
+          firstMessage: true,
+          now: 1_700_000_000_000,
+          viewport: { width: 1280, height: 800 },
+          displaying: true,
+        },
+      })
+    )
+  );
+  expect(msg1.entropyUsed).toBe(true);
+  expect(msg1.value.viewportDependency).toBe('exact');
+  expect(msg1.value.value.html).toContain('idx=0|lastId=1|first=1|time=1700000000|w=1280|lore=');
+  expect(msg1.value.value.html).toContain('scene1-secret-lore');
+  expect(msg1.value.value.issues).toContain('unknownmacroone');
+  expect(msg1Vars).toEqual({
+    __uimori_local_lore: JSON.stringify([{ content: 'scene1-secret-lore' }]),
+  });
+
+  // Message 2 on the same card & pooled worker: must see clean defaults, its own index/lastId/first status, no localLore, no entropy, no viewport dependency, and no stale issues.
+  const msg2 = await trackNativeRisuEntropy(() =>
+    trackNativeRisuViewportDependency(() =>
+      renderNativeRisuMessage({
+        native: sharedCard,
+        text: 'tag={{getvar::tag}}|secret={{getvar::secret}}|idx={{chat_index}}|lastId={{lastmessageid}}|first={{isfirstmsg}}|lore=[{{lorebook}}]',
+        context: {
+          variables: {},
+          messages: [
+            { role: 'user', data: 'm0' },
+            { role: 'char', data: 'm1' },
+            { role: 'char', data: 'm2' },
+          ],
+          messageIndex: 2,
+          displaying: true,
+        },
+      })
+    )
+  );
+  expect(msg2.entropyUsed).toBe(false);
+  expect(msg2.value.viewportDependency).toBe('none');
+  expect(msg2.value.value.html).toContain(
+    'tag=default|secret=null|idx=2|lastId=2|first=0|lore=[[]]'
+  );
+  expect(msg2.value.value.html).not.toContain('scene1-secret-lore');
+  expect(msg2.value.value.issues).toEqual([]);
+
+  // Message 3: mobile viewport dependency only (must not inherit 'exact' from Message 1).
+  const msg3 = await trackNativeRisuEntropy(() =>
+    trackNativeRisuViewportDependency(() =>
+      renderNativeRisuMessage({
+        native: sharedCard,
+        text: 'mobile={{metadata::mobile}}',
+        context: {
+          variables: {},
+          viewport: { width: 412, height: 915 },
+          displaying: true,
+        },
+      })
+    )
+  );
+  expect(msg3.entropyUsed).toBe(false);
+  expect(msg3.value.viewportDependency).toBe('mobile');
+  expect(msg3.value.value.html).toContain('mobile=1');
+
+  // Message 4: omits viewport completely — must not leak viewport from Message 1 or Message 3.
+  const msg4 = await trackNativeRisuEntropy(() =>
+    trackNativeRisuViewportDependency(() =>
+      renderNativeRisuMessage({
+        native: sharedCard,
+        text: 'w={{screen_width}}',
+        context: {
+          variables: {},
+          displaying: true,
+        },
+      })
+    )
+  );
+  expect(msg4.entropyUsed).toBe(false);
+  expect(msg4.value.viewportDependency).toBe('exact');
+  expect(msg4.value.value.issues).toEqual(['screenwidth']);
 });

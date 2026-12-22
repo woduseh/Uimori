@@ -3,6 +3,7 @@ import {
   nativeRisuAssetNameResolver,
   nativeRisuDisplayBackground,
   nativeRisuRegex,
+  normalizeRisuContentSource,
   type RisuContentSource,
 } from '../../core/risu-native.js';
 import {
@@ -164,6 +165,7 @@ export function createAssetResolver(
         if (distance === 0) break;
       }
     }
+    if (resolved.size >= 1024) resolved.clear();
     resolved.set(name, closest);
     return closest;
   };
@@ -455,44 +457,260 @@ export function processNativeRisuText(
   );
 }
 
+type CompiledNativeRisuRenderContext = {
+  normalizedNative: RisuContentSource;
+  resolveAsset: (name: string) => string | undefined;
+  editDisplayPlan: CompiledNativeRisuRegexEntry[];
+  editTransPlan?: CompiledNativeRisuRegexEntry[];
+  displayBackground: string;
+  cbs: NativeRisuCbsEvaluator;
+};
+
+const COMPILED_RENDER_CONTEXT_MAX_ENTRIES = 2;
+const compiledRenderContextCache = new Map<string, CompiledNativeRisuRenderContext>();
+let nativeMarkdown: ReturnType<typeof createReadingMarkdown> | undefined;
+
+function getNativeReadingMarkdown() {
+  return (nativeMarkdown ??= createReadingMarkdown('native'));
+}
+
+function appendStringField(parts: string[], value: unknown) {
+  parts.push(typeof value === 'string' ? value : '');
+}
+
+function appendProseFingerprint(parts: string[], value: unknown) {
+  if (typeof value !== 'string') {
+    parts.push('');
+    return;
+  }
+  parts.push(
+    value.length <= 128 ? value : `${value.length}:${value.slice(0, 32)}:${value.slice(-32)}`
+  );
+}
+
+function compiledRenderContextKey(input: NativeRisuRenderInput, disableAssets: boolean): string {
+  const { native, context } = input;
+  const parts: string[] = [
+    native.sourceHash ?? '',
+    disableAssets ? '1' : '0',
+    context.templateDefaultVariables ?? '',
+    context.charName ?? '',
+    context.userName ?? '',
+    context.modelName ?? '',
+    context.maxContext === undefined ? '' : String(context.maxContext),
+    context.jailbreakToggle ? '1' : '0',
+  ];
+  appendProseFingerprint(parts, context.persona);
+  appendProseFingerprint(parts, context.mainPrompt);
+  appendProseFingerprint(parts, context.jailbreak);
+  appendProseFingerprint(parts, context.globalNote);
+  const card = native.card ?? {};
+  appendStringField(parts, card.name);
+  appendStringField(parts, card.nickname);
+  appendProseFingerprint(parts, card.first_mes);
+  appendProseFingerprint(parts, card.description);
+  appendProseFingerprint(parts, card.personality);
+  appendProseFingerprint(parts, card.scenario);
+  appendProseFingerprint(parts, card.mes_example);
+  if (Array.isArray(card.alternate_greetings)) {
+    parts.push('AG', String(card.alternate_greetings.length));
+    for (const greeting of card.alternate_greetings) appendProseFingerprint(parts, greeting);
+  }
+  const risuExt =
+    card.extensions &&
+    typeof card.extensions === 'object' &&
+    !Array.isArray(card.extensions) &&
+    (card.extensions as Record<string, unknown>).risuai &&
+    typeof (card.extensions as Record<string, unknown>).risuai === 'object' &&
+    !Array.isArray((card.extensions as Record<string, unknown>).risuai)
+      ? ((card.extensions as Record<string, unknown>).risuai as Record<string, unknown>)
+      : undefined;
+  appendStringField(parts, risuExt?.backgroundHTML);
+  appendStringField(parts, risuExt?.defaultVariables);
+  appendStringField(parts, risuExt?.toggles);
+  parts.push(risuExt?.lowLevelAccess === true ? '1' : '0');
+  if (Array.isArray(card.assets)) {
+    parts.push('CA', String(card.assets.length));
+    for (const entry of card.assets) {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const record = entry as Record<string, unknown>;
+        appendStringField(parts, record.name);
+        appendStringField(parts, record.uri);
+        appendStringField(parts, record.ext);
+      }
+    }
+  }
+  const mod = native.module;
+  if (mod) {
+    parts.push('M');
+    appendStringField(parts, mod.id);
+    appendStringField(parts, mod.name);
+    appendStringField(parts, mod.namespace);
+    appendStringField(parts, mod.backgroundEmbedding);
+    appendStringField(parts, mod.defaultVariables);
+    appendStringField(parts, mod.customModuleToggle);
+    parts.push(mod.lowLevelAccess === true ? '1' : '0');
+  }
+  const scripts = mod ? mod.regex : risuExt?.customScripts;
+  if (Array.isArray(scripts)) {
+    parts.push('R', String(scripts.length));
+    for (const script of scripts) {
+      if (script && typeof script === 'object' && !Array.isArray(script)) {
+        const record = script as Record<string, unknown>;
+        appendStringField(parts, record.type);
+        appendStringField(parts, record.in);
+        appendStringField(parts, record.out);
+        appendStringField(parts, record.flag);
+        parts.push(record.ableFlag ? '1' : '0');
+      }
+    }
+  }
+  const cardLore =
+    card.character_book &&
+    typeof card.character_book === 'object' &&
+    !Array.isArray(card.character_book)
+      ? (card.character_book as Record<string, unknown>).entries
+      : undefined;
+  const lore = mod?.lorebook != null ? mod.lorebook : cardLore;
+  if (Array.isArray(lore)) {
+    parts.push('L', String(lore.length));
+    for (const entry of lore) {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const record = entry as Record<string, unknown>;
+        appendStringField(parts, record.key);
+        appendProseFingerprint(parts, record.content);
+        parts.push(record.enabled === false ? '0' : '1');
+      }
+    }
+  }
+  if (Array.isArray(native.assets)) {
+    parts.push('A', String(native.assets.length));
+    for (const asset of native.assets) {
+      parts.push(asset.name, asset.uri, asset.imageId);
+    }
+  }
+  if (context.modules) {
+    parts.push('CM', String(context.modules.length));
+    for (const item of context.modules) {
+      appendStringField(parts, item.id);
+      appendStringField(parts, item.name);
+      appendStringField(parts, item.namespace);
+      appendStringField(parts, item.backgroundEmbedding);
+      parts.push(
+        String(item.regex?.length ?? 0),
+        String(item.lorebook?.length ?? 0),
+        String(item.assets?.length ?? 0)
+      );
+    }
+  }
+  const urls = context.assetUrls;
+  if (urls) {
+    const keys = Object.keys(urls);
+    parts.push('U', String(keys.length));
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]!;
+      parts.push(k, urls[k]!);
+    }
+  }
+  return parts.join('\0');
+}
+
+function getCompiledNativeRisuRenderContext(
+  input: NativeRisuRenderInput,
+  disableAssets: boolean
+): CompiledNativeRisuRenderContext {
+  const key = compiledRenderContextKey(input, disableAssets);
+  const existing = compiledRenderContextCache.get(key);
+  if (existing) {
+    compiledRenderContextCache.delete(key);
+    compiledRenderContextCache.set(key, existing);
+    return existing;
+  }
+  const normalizedNative = normalizeRisuContentSource(input.native);
+  const resolveAsset = createAssetResolver({
+    native: normalizedNative,
+    context: input.context,
+  });
+  const editDisplayPlan = compileNativeRisuRegexPlan(normalizedNative, 'editdisplay');
+  const displayBackground = nativeRisuDisplayBackground(normalizedNative);
+  const cbs = createNativeRisuCbs(
+    {
+      ...input.context,
+      native: normalizedNative,
+      variables: {},
+      ...(disableAssets ? { disableAssets: true } : {}),
+    },
+    { normalizedNative }
+  );
+  const compiled: CompiledNativeRisuRenderContext = {
+    normalizedNative,
+    resolveAsset,
+    editDisplayPlan,
+    displayBackground,
+    cbs,
+  };
+  if (compiledRenderContextCache.size >= COMPILED_RENDER_CONTEXT_MAX_ENTRIES) {
+    const oldest = compiledRenderContextCache.keys().next().value;
+    if (oldest !== undefined) compiledRenderContextCache.delete(oldest);
+  }
+  compiledRenderContextCache.set(key, compiled);
+  return compiled;
+}
+
 export function renderNativeRisuMessageInWorker(
   input: NativeRisuRenderInput
 ): NativeRisuRenderResult {
   const disableAssets = input.disableAssets === true || input.context.disableAssets === true;
+  const compiled = getCompiledNativeRisuRenderContext(input, disableAssets);
   const issues: string[] = [];
-  const resolveAsset = createAssetResolver(input);
-  let initialText = assets(input.text, resolveAsset, issues, disableAssets);
-  let initialVariables = input.context.variables;
+  let initialText = assets(input.text, compiled.resolveAsset, issues, disableAssets);
+  const variables = { ...input.context.variables };
+  compiled.cbs.rebind({
+    variables,
+    globalVariables: input.context.globalVariables,
+    messages: input.context.messages,
+    messageIndex: input.context.messageIndex,
+    authorNote: input.context.authorNote,
+    triggerId: input.context.triggerId,
+    now: input.context.now,
+    viewport: input.context.viewport,
+    displaying: input.context.displaying,
+    rmVar: input.context.rmVar,
+    firstMessage: input.context.firstMessage,
+  });
+  let cbsIssueCursor = 0;
+  const flushCbsIssues = () => {
+    const cbsIssues = compiled.cbs.issues;
+    while (cbsIssueCursor < cbsIssues.length) issues.push(cbsIssues[cbsIssueCursor++]!);
+  };
   if (input.translation) {
-    const trans = processNativeRisuTextInWorker({
-      ...input,
+    compiled.editTransPlan ??= compileNativeRisuRegexPlan(compiled.normalizedNative, 'edittrans');
+    const trans = processNativeRisuTextWithPlan({
       text: initialText,
       mode: 'edittrans',
+      cbs: compiled.cbs,
+      plan: compiled.editTransPlan,
+      issues,
     });
-    issues.push(...trans.issues);
+    flushCbsIssues();
     initialText = trans.text;
-    initialVariables = trans.variables;
   }
-  const processed = processNativeRisuTextInWorker({
-    ...input,
-    context: { ...input.context, variables: initialVariables },
+  const processed = processNativeRisuTextWithPlan({
     text: initialText,
     mode: 'editdisplay',
+    cbs: compiled.cbs,
+    plan: compiled.editDisplayPlan,
+    issues,
   });
-  issues.push(...processed.issues);
-  const cbs = createNativeRisuCbs({
-    ...input.context,
-    native: input.native,
-    variables: processed.variables,
-    ...(disableAssets ? { disableAssets: true } : {}),
-  });
-  let text = assets(processed.text, resolveAsset, issues, disableAssets);
+  flushCbsIssues();
+  let text = assets(processed.text, compiled.resolveAsset, issues, disableAssets);
   const background = assets(
-    cbs.parse(nativeRisuDisplayBackground(input.native)),
-    resolveAsset,
+    compiled.cbs.parse(compiled.displayBackground),
+    compiled.resolveAsset,
     issues,
     disableAssets
   );
+  flushCbsIssues();
   const styles: string[] = [];
   text = text.replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu, (_tag, css: string) => {
     styles.push(css);
@@ -505,7 +723,7 @@ export function renderNativeRisuMessageInWorker(
       (_token, ordinal: string) => `\n\n<div data-uimori-story-ui="${ordinal}"></div>\n\n`
     );
   }
-  const md = createReadingMarkdown('native');
+  const md = getNativeReadingMarkdown();
   const environment = {};
   const tokens = md.parse(text, environment);
   let html = md.renderer.render(tokens, md.options, environment);
@@ -519,7 +737,7 @@ export function renderNativeRisuMessageInWorker(
   return {
     html,
     css: '',
-    issues: [...new Set([...issues, ...cbs.issues].filter((name) => !assetNames.has(name)))],
+    issues: [...new Set(issues.filter((name) => !assetNames.has(name)))],
   };
 }
 

@@ -50,17 +50,62 @@ export function hasNativeRisuCbsHint(text: string): boolean {
   return NATIVE_RISU_CBS_HINT_RE.test(text);
 }
 
+export type NativeRisuCbsRebindContext = Pick<
+  NativeRisuCbsContext,
+  | 'variables'
+  | 'globalVariables'
+  | 'messages'
+  | 'messageIndex'
+  | 'authorNote'
+  | 'triggerId'
+  | 'now'
+  | 'random'
+  | 'viewport'
+  | 'displaying'
+  | 'rmVar'
+  | 'firstMessage'
+>;
+
+export type CreateNativeRisuCbsOptions = {
+  normalizedNative?: RisuContentSource;
+};
+
 export type NativeRisuCbsEvaluator = ReturnType<typeof createNativeRisuCbs>;
 
-export function createNativeRisuCbs(context: NativeRisuCbsContext) {
-  const issues: string[] = [];
+export function createNativeRisuCbs(
+  context: NativeRisuCbsContext,
+  options?: CreateNativeRisuCbsOptions
+) {
+  let issues: string[] = [];
+  let activeContext = context;
   let evaluator: ReturnType<typeof initializeNativeRisuCbs> | undefined;
   return {
-    issues,
+    get issues(): string[] {
+      return issues;
+    },
+    rebind(next: NativeRisuCbsRebindContext): void {
+      issues = [];
+      activeContext = {
+        ...activeContext,
+        variables: next.variables,
+        globalVariables: next.globalVariables,
+        messages: next.messages,
+        messageIndex: next.messageIndex,
+        authorNote: next.authorNote,
+        triggerId: next.triggerId,
+        now: next.now,
+        random: next.random,
+        viewport: next.viewport,
+        displaying: next.displaying,
+        rmVar: next.rmVar,
+        firstMessage: next.firstMessage,
+      };
+      evaluator?.rebind(activeContext, issues);
+    },
     parse(text: string, role?: 'system' | 'user' | 'assistant', messageIndex?: number): string {
       if (text.length > EXECUTION_INPUT_MAX_CHARS) throw new Error('RISU_NATIVE_TEXT_LIMIT');
       if (!hasNativeRisuCbsHint(text)) return text;
-      evaluator ??= initializeNativeRisuCbs(context, issues);
+      evaluator ??= initializeNativeRisuCbs(activeContext, issues, options?.normalizedNative);
       return evaluator.parse(text, role, messageIndex);
     },
   };
@@ -90,14 +135,28 @@ export function nativeRisuVariableDefaults(
   ]);
 }
 
-function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]) {
-  const { variables } = context;
-  const native = normalizeRisuContentSource(context.native);
+function initializeNativeRisuCbs(
+  initialContext: NativeRisuCbsContext,
+  initialIssues: string[],
+  preNormalizedNative?: RisuContentSource
+) {
+  let context = initialContext;
+  let issues = initialIssues;
+  let variables = context.variables;
+  const native = preNormalizedNative ?? normalizeRisuContentSource(context.native);
   const card = native.card;
   const defaultVariables = nativeRisuSources(native).defaultVariables.text;
   const defaults = nativeRisuVariableDefaults(defaultVariables, context.templateDefaultVariables);
-  const messages = context.messages ?? [];
+  let messages = context.messages ?? [];
   let localLoreRaw: unknown = variables.__uimori_local_lore;
+  const rawModules =
+    context.modules ?? (native.module ? [native.module as unknown as RisuModule] : []);
+  const cachedModules = context.disableAssets
+    ? rawModules.map((mod) => ({ ...mod, assets: [] }))
+    : rawModules;
+  const cachedModuleAssets = context.disableAssets
+    ? []
+    : native.assets.map((asset) => [asset.name, asset.uri]);
   const chat = {
     message: messages,
     note: context.authorNote ?? '',
@@ -163,14 +222,9 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
     },
     getGlobalChatVar: (key) =>
       Object.hasOwn(context.globalVariables ?? {}, key) ? context.globalVariables![key]! : 'null',
-    getModules: () => {
-      const list =
-        context.modules ?? (native.module ? [native.module as unknown as RisuModule] : []);
-      return context.disableAssets ? list.map((mod) => ({ ...mod, assets: [] })) : list;
-    },
+    getModules: () => cachedModules,
     getModuleLorebooks: () => [],
-    getModuleAssets: () =>
-      context.disableAssets ? [] : native.assets.map((asset) => [asset.name, asset.uri]),
+    getModuleAssets: () => cachedModuleAssets,
     getSelectedCharID: () => 0,
     getModelInfo: (id) => ({ id, name: id, provider: 0, format: 0, tokenizer: 0 }),
     callInternalFunction: () => '',
@@ -202,6 +256,19 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
     appVer: 'uimori',
   });
   return {
+    rebind(nextContext: NativeRisuCbsContext, nextIssues: string[]) {
+      context = nextContext;
+      issues = nextIssues;
+      variables = nextContext.variables;
+      messages = nextContext.messages ?? [];
+      localLoreRaw = variables.__uimori_local_lore;
+      chat.message = messages;
+      chat.note = nextContext.authorNote ?? '';
+      chat.localLore = parseLocalLore(localLoreRaw);
+      chat.fmIndex = -1;
+      chat.scriptstate = variables;
+      database.globalChatVariables = nextContext.globalVariables ?? {};
+    },
     parse(text: string, role?: 'system' | 'user' | 'assistant', messageIndex?: number): string {
       if (variables.__uimori_local_lore !== localLoreRaw) {
         localLoreRaw = variables.__uimori_local_lore;
