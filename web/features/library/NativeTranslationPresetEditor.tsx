@@ -4,10 +4,7 @@ import type { PromptValue } from '../../../core/risu-prompt.js';
 import { Badge } from '../../ui/Badge.js';
 import { StudioPanel } from './EditorStudio.js';
 import { NativePresetControlsEditor } from './NativePresetControlsEditor.js';
-
-function updateSectionText(value: string, apply: (trimmedOrRaw: string | undefined) => void) {
-  apply(value.length > 0 ? value : undefined);
-}
+import { withOptionalTextField } from './native-editor-helpers.js';
 
 export function NativeTranslationPresetEditor({
   program,
@@ -26,20 +23,16 @@ export function NativeTranslationPresetEditor({
     key: keyof NativeTranslationProgramV1['constitution'],
     value: string
   ) => {
-    updateSectionText(value, (next) => {
-      const constitution = { ...program.constitution };
-      if (next !== undefined) constitution[key] = next;
-      else delete constitution[key];
-      onChange({ ...program, constitution });
+    onChange({
+      ...program,
+      constitution: withOptionalTextField(program.constitution, key, value),
     });
   };
 
   const setHandoff = (value: string) => {
-    updateSectionText(value, (next) => {
-      const direction = { ...program.direction };
-      if (next !== undefined) direction.handoffMd = next;
-      else delete direction.handoffMd;
-      onChange({ ...program, direction });
+    onChange({
+      ...program,
+      direction: withOptionalTextField(program.direction, 'handoffMd', value),
     });
   };
 

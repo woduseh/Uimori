@@ -50,6 +50,7 @@ import { ColorTokenInput } from './ColorTokenInput.js';
 import { NativeVisualPresetEditor } from './NativeVisualPresetEditor.js';
 import { NativeExpressionAliases, NativeVisualVariants } from './NativeVisualRules.js';
 import { NativeWorkPresentationPreview } from './NativeWorkPresentationPreview.js';
+import { cleanVisualsRecord } from './native-editor-helpers.js';
 import {
   FIGURE_SCALE_LABELS,
   FIGURE_STYLE_LABELS,
@@ -135,22 +136,6 @@ function cleanPresentation(
   };
 }
 
-function cleanVisuals(
-  visuals: NativeVisualDefinition | undefined
-): NativeVisualDefinition | undefined {
-  if (!visuals) return undefined;
-  const out: NativeVisualDefinition = {};
-  if (visuals.guideMd && visuals.guideMd.trim().length > 0) out.guideMd = visuals.guideMd;
-  if (visuals.defaultDensity) out.defaultDensity = visuals.defaultDensity;
-  if (visuals.assets && Object.keys(visuals.assets).length > 0) out.assets = visuals.assets;
-  if (visuals.expressionAliases && Object.keys(visuals.expressionAliases).length > 0) {
-    out.expressionAliases = visuals.expressionAliases;
-  }
-  if (visuals.presets && Object.keys(visuals.presets).length > 0) out.presets = visuals.presets;
-  if (visuals.variants && visuals.variants.length > 0) out.variants = visuals.variants;
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
 export function NativeWorkPresentationEditor({
   work,
   entities = [],
@@ -186,7 +171,7 @@ export function NativeWorkPresentationEditor({
 
   const updateVisuals = (updater: (current: NativeVisualDefinition) => NativeVisualDefinition) => {
     onChangeWork((current) => {
-      const nextVisuals = cleanVisuals(updater(current.visuals ?? {}));
+      const nextVisuals = cleanVisualsRecord(updater(current.visuals ?? {}));
       const next: NativeWork = { ...current };
       if (nextVisuals) next.visuals = nextVisuals;
       else delete next.visuals;
@@ -846,7 +831,7 @@ export function NativeWorkPresentationEditor({
                       const nextVisuals: NativeVisualDefinition = { ...(current.visuals ?? {}) };
                       if (nextGuide) nextVisuals.guideMd = nextGuide;
                       else delete nextVisuals.guideMd;
-                      const cleaned = cleanVisuals(nextVisuals);
+                      const cleaned = cleanVisualsRecord(nextVisuals);
                       const next: NativeWork = { ...current };
                       if (cleaned) next.visuals = cleaned;
                       else delete next.visuals;

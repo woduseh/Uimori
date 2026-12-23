@@ -1383,8 +1383,8 @@ export function StoryUiSurface({
 
   const counters = { button: 0, canvas: 0 };
   return (
-    <StoryUiRenderContext.Provider value={value}>
+    <StoryUiRenderContext value={value}>
       <Fragment>{renderNodeTree(doc.nodes, 'root', value, counters, true)}</Fragment>
-    </StoryUiRenderContext.Provider>
+    </StoryUiRenderContext>
   );
 }

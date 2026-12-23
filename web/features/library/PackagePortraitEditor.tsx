@@ -1,4 +1,5 @@
 import { formatNumber } from '../../lib/format.js';
+import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
 import { UiError } from '../../lib/ui-error.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -246,7 +247,7 @@ export function PackagePortraitEditor({
                 setVisibleCount(50);
               }}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') event.preventDefault();
+                if (event.key === 'Enter' && !isImeCompositionEvent(event)) event.preventDefault();
               }}
               placeholder={'이름 또는 설명'}
             />

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
 import type { AssetDirectoryTree, AssetTreeNode } from '../../../core/asset-tree.js';
 import { formatNumber } from '../../lib/format.js';
+import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
 import { ExpandIcon, FolderIcon, ImagesIcon, SearchIcon } from '../../ui/ui-icons.js';
 
 export const OTHER_FOLDER_ID = '__other__';
@@ -150,7 +151,7 @@ export function AssetDirectoryTreeRail({
             placeholder={'폴더 빠른 찾기'}
             onChange={(event) => onTreeFilterChange(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') event.preventDefault();
+              if (event.key === 'Enter' && !isImeCompositionEvent(event)) event.preventDefault();
             }}
           />
         </div>

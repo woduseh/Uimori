@@ -1,7 +1,7 @@
 import { illustrationEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckIcon, FavoriteIcon, FolderIcon, ResetIcon, SettingsIcon } from '../../ui/ui-icons.js';
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ILLUSTRATION_PRESET_GENERATORS,
   type IllustrationPreset,
@@ -14,6 +14,7 @@ import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
+import { movePickerChoiceFocus } from '../../ui/picker-keyboard.js';
 import {
   ILLUSTRATION_GENERATOR_META,
   type IllustrationPresetGeneratorFilter,
@@ -286,31 +287,6 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
     });
   }
 
-  function moveFocus(event: KeyboardEvent<HTMLElement>) {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    if (event.target instanceof HTMLInputElement && ['Home', 'End'].includes(event.key)) return;
-    const buttons = [
-      ...(choicesRef.current?.querySelectorAll<HTMLButtonElement>(
-        '[data-preset-choice]:not(:disabled)'
-      ) ?? []),
-    ];
-    if (!buttons.length) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? buttons.length - 1
-          : event.key === 'ArrowDown'
-            ? (index + 1) % buttons.length
-            : index <= 0
-              ? buttons.length - 1
-              : index - 1;
-    buttons[next]?.focus();
-  }
-
   const title =
     mode === 'pick'
       ? (props.title ?? '삽화 프리셋 선택')
@@ -370,7 +346,9 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
             <IllustrationPresetSearch
               query={query}
               onQueryChange={setQuery}
-              onSearchKeyDown={moveFocus}
+              onSearchKeyDown={(event) =>
+                movePickerChoiceFocus(event, choicesRef.current, '[data-preset-choice]')
+              }
               count={presets.length}
               generatorCounts={generatorCounts}
               generatorFilter={generatorFilter}
@@ -418,7 +396,13 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
             )}
           </div>
 
-          <div className="illustration-picker-choices" ref={choicesRef} onKeyDown={moveFocus}>
+          <div
+            className="illustration-picker-choices"
+            ref={choicesRef}
+            onKeyDown={(event) =>
+              movePickerChoiceFocus(event, choicesRef.current, '[data-preset-choice]')
+            }
+          >
             {mode === 'pick' && (
               <button
                 type="button"

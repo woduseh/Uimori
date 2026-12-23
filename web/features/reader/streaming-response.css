@@ -12,6 +12,17 @@
   font-size: var(--font-small);
   color: var(--muted);
 }
+.streaming-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.streaming-status > small {
+  font-size: var(--font-small);
+  color: var(--muted);
+}
 .streaming-thought {
   margin-top: 10px;
   color: var(--muted);

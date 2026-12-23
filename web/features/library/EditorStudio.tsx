@@ -56,7 +56,7 @@ export function StudioPanel({
   const studio = useContext(Studio);
   const prefix = studio?.idPrefix ?? '';
   return (
-    <PanelSection.Provider value={section}>
+    <PanelSection value={section}>
       <div
         id={`${prefix}-${section}-panel`}
         role="tabpanel"
@@ -67,7 +67,7 @@ export function StudioPanel({
       >
         {children}
       </div>
-    </PanelSection.Provider>
+    </PanelSection>
   );
 }
 
@@ -190,9 +190,9 @@ export function EditorStudio<K extends string>({
           </div>
         )}
         <div ref={canvas} className="editor-studio-canvas">
-          <StudioItems.Provider value={setItem}>
-            <Studio.Provider value={studio}>{children}</Studio.Provider>
-          </StudioItems.Provider>
+          <StudioItems value={setItem}>
+            <Studio value={studio}>{children}</Studio>
+          </StudioItems>
         </div>
       </div>
     </div>

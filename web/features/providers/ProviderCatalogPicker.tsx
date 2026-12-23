@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import type { ConnectionCatalogState } from './connection-catalog.js';
@@ -79,7 +80,8 @@ export function ProviderCatalogPicker({
                   setLimit(24);
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.preventDefault();
+                  if (event.key === 'Enter' && !isImeCompositionEvent(event))
+                    event.preventDefault();
                 }}
               />
             </label>

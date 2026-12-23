@@ -43,6 +43,7 @@ import {
   normalizeAudioAlias,
   PACKAGE_AUDIO_MIMES,
   PACKAGE_FONT_MIMES,
+  uniqueMediaSlug,
   type PackageAudioMime,
   type PackageFontMime,
 } from '../../core/package-media.js';
@@ -298,13 +299,6 @@ export function decodeHelperBinaryInput(
   return { bytes, ...(dataUriMime ? { dataUriMime } : {}) };
 }
 
-function uniqueSlug(existing: ReadonlySet<string>, candidate: string): string {
-  if (!existing.has(candidate)) return candidate;
-  let suffix = 2;
-  while (existing.has(`${candidate}-${suffix}`)) suffix++;
-  return `${candidate}-${suffix}`;
-}
-
 export function normalizeAssetSlug(
   explicitId: unknown,
   fallbackTitle: string | undefined,
@@ -334,7 +328,7 @@ export function normalizeAssetSlug(
     .toLowerCase()
     .slice(0, 64);
   const base = fromTitle && /^[a-z0-9]/u.test(fromTitle) ? fromTitle : `${fallbackPrefix}-1`;
-  return { id: uniqueSlug(existingIds, base), explicit: false };
+  return { id: uniqueMediaSlug(existingIds, base), explicit: false };
 }
 
 export function normalizeThemeAssetName(

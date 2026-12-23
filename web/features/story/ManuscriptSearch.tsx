@@ -1,7 +1,7 @@
 import { formatNumber } from '../../lib/format.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useAction } from '../../lib/useAction.js';
 import type {
   BulkReplaceApplyResult,
@@ -175,12 +175,18 @@ export function ManuscriptSearchPanel({
   useEffect(() => () => currentRequest.current?.abort(), []);
   const [confirmEmptyReplace, setConfirmEmptyReplace] = useState(false);
   const previewRequestId = useRef(0);
-  const invalidateReplacePreview = () => {
+  const invalidateReplacePreview = useCallback(() => {
     previewRequestId.current += 1;
     setReplacePreview(null);
     setSelectedReplaceIds([]);
     setConfirmEmptyReplace(false);
-  };
+  }, []);
+  const previousQueryRef = useRef(query);
+  useEffect(() => {
+    if (previousQueryRef.current === query) return;
+    previousQueryRef.current = query;
+    invalidateReplacePreview();
+  }, [query, invalidateReplacePreview]);
   const needle = query.trim().normalize('NFC').toLowerCase();
   async function previewBulkReplace() {
     if (!chatId || !query.trim() || applyAction.isRunning()) return;

@@ -37,11 +37,11 @@ const ComposerGrowth = createContext<(grown: boolean) => void>(() => {});
 export function ChatComposer({ className = '', children, ...props }: ComponentProps<'form'>) {
   const [grown, setGrown] = useState(false);
   return (
-    <ComposerGrowth.Provider value={setGrown}>
+    <ComposerGrowth value={setGrown}>
       <form {...props} className={`composer${grown ? ' grown' : ''} ${className}`}>
         {children}
       </form>
-    </ComposerGrowth.Provider>
+    </ComposerGrowth>
   );
 }
 

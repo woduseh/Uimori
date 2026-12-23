@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import { useEffect, useRef, useState } from 'react';
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   VOICE_SEED_CHANNELS,
   type NarrativeEntity,
@@ -62,7 +62,12 @@ function toggleList(list: readonly string[], item: string): string[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
 
+export type EntityVoiceSectionHandle = {
+  saveDirty: () => Promise<boolean>;
+};
+
 export function EntityVoiceSection({
+  ref,
   contentId,
   entityId,
   voiceProfile,
@@ -75,6 +80,7 @@ export function EntityVoiceSection({
   onNotice,
   onDirtyChange,
 }: {
+  ref?: Ref<EntityVoiceSectionHandle>;
   contentId: string;
   entityId: string | null;
   voiceProfile: VoiceProfile;
@@ -105,20 +111,21 @@ export function EntityVoiceSection({
       seeds.length > 0
   );
 
-  async function saveVoiceSeed() {
-    if (!entityId || !editingSeed || seedBusy) return;
+  async function saveVoiceSeed(): Promise<boolean> {
+    if (!editingSeed) return true;
+    if (!entityId || seedBusy) return false;
     if (!editingSeed.textMd.trim()) {
       setSeedError('예문 본문을 입력해 주세요.');
-      return;
+      return false;
     }
     const visibility: VisibilityRule = editingSeed.visibility;
     if (visibility.kind === 'known-by' && visibility.entityIds.length === 0) {
       setSeedError('특정 인물만 볼 수 있게 하려면 최소 1명의 인물을 선택해 주세요.');
-      return;
+      return false;
     }
     if (visibility.kind === 'requires-secret' && !visibility.secretId) {
       setSeedError('비밀 연동 가시성을 사용하려면 연동할 비밀을 선택해 주세요.');
-      return;
+      return false;
     }
     const saveGen = seedGenRef.current;
     const seedId = editingSeed.id;
@@ -138,9 +145,11 @@ export function EntityVoiceSection({
           textMd: editingSeed.textMd,
           priority: editingSeed.priority,
         });
-        if (seedGenRef.current === saveGen) setEditingSeed(null);
+        const clean = seedGenRef.current === saveGen;
+        if (clean) setEditingSeed(null);
         await onMutated(res.contentRevision);
         onNotice('말투 예문을 추가했어요.');
+        return clean;
       } else {
         const res = await callEndpoint(narrativeEndpoints.updateVoiceSeed, {
           id: contentId,
@@ -154,16 +163,23 @@ export function EntityVoiceSection({
           textMd: editingSeed.textMd,
           priority: editingSeed.priority,
         });
-        if (seedGenRef.current === saveGen) setEditingSeed(null);
+        const clean = seedGenRef.current === saveGen;
+        if (clean) setEditingSeed(null);
         await onMutated(res.contentRevision);
         onNotice('말투 예문을 저장했어요.');
+        return clean;
       }
     } catch (caught) {
       setSeedError(toUiMessage(caught, '예문을 저장하지 못했어요.'));
+      return false;
     } finally {
       setSeedBusy(false);
     }
   }
+
+  useImperativeHandle(ref, () => ({
+    saveDirty: () => (editingSeed ? saveVoiceSeed() : Promise.resolve(true)),
+  }));
 
   async function deleteVoiceSeedItem(seedId: string) {
     if (seedBusy) return;
