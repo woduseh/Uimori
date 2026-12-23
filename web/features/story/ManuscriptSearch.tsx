@@ -1,7 +1,7 @@
 import { formatNumber } from '../../lib/format.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useAction } from '../../lib/useAction.js';
 import type {
   BulkReplaceApplyResult,
@@ -15,7 +15,6 @@ import type {
   ManuscriptSearchResult,
   SearchKind,
 } from '../../../core/manuscript-search.js';
-import { diffText, TEXT_DIFF_LIMITS } from '../../../core/text-diff.js';
 import type { Chat } from '../../../core/types.js';
 import type { Library } from '../../../core/product.js';
 import { chatEndpoints, personalWorkspaceEndpoints as endpoints } from '#contracts';
@@ -183,15 +182,6 @@ export function ManuscriptSearchPanel({
     setConfirmEmptyReplace(false);
   };
   const needle = query.trim().normalize('NFC').toLowerCase();
-  const previewDiffs = useMemo(() => {
-    if (!replacePreview) return new Map<string, ReturnType<typeof diffText>>();
-    return new Map(
-      replacePreview.items.map((item) => [
-        item.sourceId,
-        diffText(item.before, item.after, 'prose', { ...TEXT_DIFF_LIMITS, context: 60 }),
-      ])
-    );
-  }, [replacePreview]);
   async function previewBulkReplace() {
     if (!chatId || !query.trim() || applyAction.isRunning()) return;
     applyAction.reset();
@@ -443,7 +433,6 @@ export function ManuscriptSearchPanel({
                     <div className="manuscript-bulk-replace-items">
                       {replacePreview.items.map((item) => {
                         const checked = selectedReplaceIds.includes(item.sourceId);
-                        const diff = previewDiffs.get(item.sourceId);
                         return (
                           <article key={item.sourceId} className="manuscript-bulk-replace-item">
                             <label className="check">
@@ -461,9 +450,9 @@ export function ManuscriptSearchPanel({
                               <strong>{item.sceneLabel}</strong>
                               <span className="muted">{`${formatNumber(item.matchCount)}곳`}</span>
                             </label>
-                            {diff && 'hunks' in diff && diff.hunks.length > 0 && (
+                            {item.hunks.length > 0 && (
                               <div className="manuscript-bulk-replace-diff">
-                                {diff.hunks.slice(0, 4).map((hunk) => (
+                                {item.hunks.slice(0, 4).map((hunk) => (
                                   <ProseHunk
                                     key={`${hunk.beforeOffset}:${hunk.afterOffset}`}
                                     hunk={hunk}

@@ -1,4 +1,5 @@
 import { scanStoryUi } from '#story-ui/scan';
+import type { TextDiffHunk, TextDiffSegment } from './text-diff.js';
 
 export type BulkReplaceKind = 'translation' | 'original';
 
@@ -16,8 +17,7 @@ export type BulkReplacePreviewItem = {
   sceneLabel: string;
   kind: BulkReplaceKind;
   matchCount: number;
-  before: string;
-  after: string;
+  hunks: TextDiffHunk[];
   expectedRevision: number;
   expectedSourceHash: string;
   expectedTextHash?: string;
@@ -218,17 +218,139 @@ export function replaceAllOccurrences(
   return { text: count > 0 ? out : source, count };
 }
 
-export function bulkReplaceExcerpts(
+export type OccurrenceRange = { start: number; end: number };
+
+const DEFAULT_BULK_REPLACE_MAX_HUNKS = 4;
+const DEFAULT_BULK_REPLACE_HUNK_CONTEXT_CHARS = 40;
+const DEFAULT_BULK_REPLACE_MAX_HUNK_SPAN_CHARS = 200;
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+function safeSliceStart(source: string, pos: number, maxPos: number): number {
+  if (pos > 0 && pos < maxPos && isLowSurrogate(source.charCodeAt(pos))) return pos + 1;
+  return pos;
+}
+
+function safeSliceEnd(source: string, pos: number, minPos: number): number {
+  if (pos > minPos && pos < source.length && isHighSurrogate(source.charCodeAt(pos - 1))) {
+    return pos - 1;
+  }
+  return pos;
+}
+
+export function bulkReplaceHunksFromRanges(
+  source: string,
+  ranges: readonly OccurrenceRange[],
+  replace: string,
+  maxHunks = DEFAULT_BULK_REPLACE_MAX_HUNKS,
+  contextChars = DEFAULT_BULK_REPLACE_HUNK_CONTEXT_CHARS,
+  maxHunkSpanChars = DEFAULT_BULK_REPLACE_MAX_HUNK_SPAN_CHARS
+): TextDiffHunk[] {
+  if (maxHunks <= 0 || ranges.length === 0) return [];
+  const context = Math.max(0, contextChars);
+  const changed = ranges.filter(({ start, end }) => source.slice(start, end) !== replace);
+  if (changed.length === 0) return [];
+
+  const groups: OccurrenceRange[][] = [];
+  for (const range of changed) {
+    const current = groups.at(-1);
+    if (current) {
+      const first = current[0]!;
+      const prev = current.at(-1)!;
+      if (range.start - prev.end <= context * 2 && range.end - first.start <= maxHunkSpanChars) {
+        current.push(range);
+        continue;
+      }
+    }
+    if (groups.length >= maxHunks) break;
+    groups.push([range]);
+  }
+
+  const hunks: TextDiffHunk[] = [];
+  let cumulativeDelta = 0;
+  let prevWindowEnd = 0;
+
+  for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
+    const group = groups[groupIndex]!;
+    const first = group[0]!;
+    const last = group.at(-1)!;
+    const nextGroupFirst = groups[groupIndex + 1]?.[0];
+
+    const rawStart = Math.max(prevWindowEnd, first.start - context);
+    const windowStart = safeSliceStart(source, rawStart, first.start);
+
+    let rawEnd = Math.min(source.length, last.end + context);
+    if (nextGroupFirst && nextGroupFirst.start - last.end <= context * 2) {
+      rawEnd = Math.min(rawEnd, Math.floor((last.end + nextGroupFirst.start) / 2));
+    }
+    const windowEnd = safeSliceEnd(source, rawEnd, last.end);
+
+    const segments: TextDiffSegment[] = [];
+    let cursor = windowStart;
+    for (const range of group) {
+      if (range.start > cursor) {
+        segments.push({ op: 'equal', text: source.slice(cursor, range.start) });
+      }
+      const deleted = source.slice(range.start, range.end);
+      if (deleted) segments.push({ op: 'delete', text: deleted });
+      if (replace) segments.push({ op: 'insert', text: replace });
+      cursor = range.end;
+    }
+    if (windowEnd > cursor) {
+      segments.push({ op: 'equal', text: source.slice(cursor, windowEnd) });
+    }
+
+    hunks.push({
+      beforeOffset: windowStart,
+      afterOffset: windowStart + cumulativeDelta,
+      segments,
+    });
+
+    for (const range of group) {
+      cumulativeDelta += replace.length - (range.end - range.start);
+    }
+    prevWindowEnd = windowEnd;
+  }
+
+  return hunks;
+}
+
+export function bulkReplaceHunks(
   source: string,
   find: string,
   replace: string,
   caseSensitive: boolean,
   protectMarkup = false,
+  maxHunks = DEFAULT_BULK_REPLACE_MAX_HUNKS,
+  contextChars = DEFAULT_BULK_REPLACE_HUNK_CONTEXT_CHARS,
+  maxHunkSpanChars = DEFAULT_BULK_REPLACE_MAX_HUNK_SPAN_CHARS
+): TextDiffHunk[] {
+  if (!find || maxHunks <= 0) return [];
+  const ranges = findOccurrenceRanges(source, find, caseSensitive, protectMarkup);
+  return bulkReplaceHunksFromRanges(
+    source,
+    ranges,
+    replace,
+    maxHunks,
+    contextChars,
+    maxHunkSpanChars
+  );
+}
+
+export function bulkReplaceExcerptsFromRanges(
+  source: string,
+  ranges: readonly OccurrenceRange[],
+  replace: string,
   maxExcerpts = 5,
   contextChars = 60
 ): { before: string; after: string }[] {
-  if (!find || maxExcerpts <= 0) return [];
-  const ranges = findOccurrenceRanges(source, find, caseSensitive, protectMarkup);
+  if (maxExcerpts <= 0 || ranges.length === 0) return [];
   return ranges.slice(0, maxExcerpts).map(({ start, end }) => {
     const sliceStart = Math.max(0, start - contextChars);
     const sliceEnd = Math.min(source.length, end + contextChars);
@@ -240,6 +362,20 @@ export function bulkReplaceExcerpts(
       ),
     };
   });
+}
+
+export function bulkReplaceExcerpts(
+  source: string,
+  find: string,
+  replace: string,
+  caseSensitive: boolean,
+  protectMarkup = false,
+  maxExcerpts = 5,
+  contextChars = 60
+): { before: string; after: string }[] {
+  if (!find || maxExcerpts <= 0) return [];
+  const ranges = findOccurrenceRanges(source, find, caseSensitive, protectMarkup);
+  return bulkReplaceExcerptsFromRanges(source, ranges, replace, maxExcerpts, contextChars);
 }
 
 function splitParagraphs(text: string): { text: string; start: number; end: number }[] {
