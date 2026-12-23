@@ -42,6 +42,7 @@ export function initDatabaseReadIndexes(db: DatabaseSync): void {
     ],
     ['illustration_images_job', 'illustration_images(job_id,position)'],
     ['runs_updated_status', 'runs(status,updated_at DESC)'],
+    ['jobs_status_created', 'jobs(status,created_at,id)'],
     ['illustration_jobs_updated_status', 'illustration_jobs(status,updated_at DESC)'],
     [
       'runs_activity_feed_updated',
