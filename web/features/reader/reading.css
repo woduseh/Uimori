@@ -76,6 +76,24 @@
   width: 100%;
   min-width: 0;
 }
+.reading-font-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+.reading-font-title > strong {
+  font-weight: var(--weight-medium);
+}
+.reading-font-title > strong + strong {
+  color: var(--accent-text);
+}
+.reading-font-row .reading-font-preview {
+  grid-column: 1 / -1;
+  padding: 10px 14px;
+  border-inline-start: 2px solid var(--line);
+  background: var(--panel);
+}
 .reading-range-control {
   min-width: 0;
   width: 100%;

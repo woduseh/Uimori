@@ -1,6 +1,6 @@
 import { readerEndpoints, type SceneContextChange } from '#contracts';
 import { storyUiEditableText } from '#story-ui/scan';
-import { Languages } from 'lucide-react';
+import { ChevronDown, Languages } from 'lucide-react';
 import {
   type ComponentProps,
   memo,
@@ -140,6 +140,7 @@ const SceneInfoDialog = deferredPanel<ComponentProps<typeof SceneInfoDialogPanel
 );
 
 type ReaderProps = {
+  focusReading?: boolean;
   source: Source;
   index: number;
   sceneNumber?: number;
@@ -162,6 +163,7 @@ export const SourceReader = memo(function SourceReader(props: ReaderProps) {
 });
 
 const SourceReaderContent = memo(function SourceReaderContent({
+  focusReading,
   source,
   index,
   sceneNumber,
@@ -214,9 +216,12 @@ const SourceReaderContent = memo(function SourceReaderContent({
     [askSelectionHelper, source.hash]
   );
   const interacted = useRef(false);
+  const [requestEditing, setRequestEditing] = useState(false);
+  const [toolsExpanded, setToolsExpanded] = useState(false);
   const onRequestEditing = useCallback(
     (editing: boolean) => {
       if (editing) interacted.current = true;
+      setRequestEditing(editing);
       onEditingChange?.(`${source.id}:request`, editing);
     },
     [onEditingChange, source.id]
@@ -720,9 +725,21 @@ const SourceReaderContent = memo(function SourceReaderContent({
       ),
     [opening, isNativeWork, workDesignEnabled, editor, source.text, workPresentation?.views]
   );
+  const canFoldTools =
+    focusReading &&
+    !standaloneLauncher &&
+    !editor &&
+    !requestEditing &&
+    !unsavedDrafts.original &&
+    !unsavedDrafts.translation &&
+    !translationReady &&
+    !translationLoading &&
+    !pending &&
+    !actionError;
+  const toolsHidden = canFoldTools && !toolsExpanded;
   const frameContent = (
     <>
-      <div slot="request" data-uimori-part="request">
+      <div slot="request" data-uimori-part="request" hidden={toolsHidden}>
         {!opening && Boolean(effectiveRequest || request || requestImages?.length) && (
           <RequestMessage
             runId={source.runId ?? source.id}
@@ -741,7 +758,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
           />
         )}
       </div>
-      <div slot="heading" data-uimori-part="heading">
+      <div slot="heading" data-uimori-part="heading" hidden={toolsHidden}>
         <SceneHeader
           leading={leading}
           badges={badges}
@@ -944,12 +961,28 @@ const SourceReaderContent = memo(function SourceReaderContent({
           onError={onError}
         />
       )}
+      {canFoldTools && (
+        <button
+          type="button"
+          className="ghost focus-scene-toggle"
+          aria-expanded={toolsExpanded}
+          onClick={() => setToolsExpanded((expanded) => !expanded)}
+        >
+          {leading}
+          <span>
+            {!opening && (effectiveRequest || requestImages?.length)
+              ? '요청과 장면 도구'
+              : '장면 도구'}
+          </span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </button>
+      )}
       {standaloneLauncher ? (
         <div className="standalone-launcher-frame">{frameContent}</div>
       ) : (
         <ThemeFrame
           portrait={portrait}
-          requestPersona={effectiveRequest && !opening ? requestPersona : undefined}
+          requestPersona={!toolsHidden && effectiveRequest && !opening ? requestPersona : undefined}
         >
           {frameContent}
         </ThemeFrame>

@@ -1,5 +1,14 @@
 import { narrativeEndpoints } from '#contracts';
-import { type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import {
+  type Ref,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   NARRATIVE_ENTITY_KINDS,
   normalizeEntitySlug,
@@ -14,17 +23,18 @@ import type { PackageImage } from '../../../core/package-images.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
-import { Chip } from '../../ui/Chip.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../ui/SaveButton.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
-import { AddIcon, DeleteIcon, SearchIcon } from '../../ui/ui-icons.js';
+import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
 import { formatEntityKindLabel } from '../story/narrative-labels.js';
 import { EntityAvatar } from './EntityAvatar.js';
-import { EntityProjectionSection, projectionBadges } from './EntityProjectionSection.js';
+import { EntityDirectory } from './EntityDirectory.js';
+import { EntityProjectionSection } from './EntityProjectionSection.js';
 import { EntityVoiceSection, type EntityVoiceSectionHandle } from './EntityVoiceSection.js';
 import { GraphConflictBanner } from './GraphConflictBanner.js';
 import {
@@ -210,8 +220,7 @@ export function EntityDetailPanel({
   onMutated: (contentRevision: number, options?: { deletedEntityId?: string }) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [search, setSearch] = useState('');
-  const [kindFilter, setKindFilter] = useState<'all' | NarrativeEntityKind>('all');
+  const detail = useRef<HTMLDivElement>(null);
   const [selectedId, setSelectedId] = useState<string | '__new__' | null>(
     () => entities[0]?.id ?? null
   );
@@ -238,19 +247,6 @@ export function EntityDetailPanel({
   const canonDetailId = useId();
   const entityNameById = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities]);
   const imagesById = useMemo(() => new Map(images.map((img) => [img.id, img])), [images]);
-  const kindCounts = useMemo(() => {
-    const map = new Map<NarrativeEntityKind, number>();
-    for (const entity of entities) {
-      map.set(entity.kind, (map.get(entity.kind) ?? 0) + 1);
-    }
-    return map;
-  }, [entities]);
-  const presentKinds = useMemo(() => {
-    const builtin = NARRATIVE_ENTITY_KINDS.filter((kind) => (kindCounts.get(kind) ?? 0) > 0);
-    const builtinSet = new Set<string>(NARRATIVE_ENTITY_KINDS);
-    const custom = [...kindCounts.keys()].filter((k) => !builtinSet.has(k)).sort();
-    return [...builtin, ...custom];
-  }, [kindCounts]);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const editGenRef = useRef(0);
@@ -289,17 +285,6 @@ export function EntityDetailPanel({
     }
   }, [entities, selectedId]);
 
-  const filteredEntities = useMemo(() => {
-    const q = search.trim().toLocaleLowerCase();
-    return entities.filter((entity) => {
-      if (kindFilter !== 'all' && entity.kind !== kindFilter) return false;
-      if (!q) return true;
-      return `${entity.name} ${entity.aliases.join(' ')} ${entity.slug}`
-        .toLocaleLowerCase()
-        .includes(q);
-    });
-  }, [entities, kindFilter, search]);
-
   const currentEntity =
     selectedId && selectedId !== '__new__'
       ? (entities.find((e) => e.id === selectedId) ?? null)
@@ -318,6 +303,7 @@ export function EntityDetailPanel({
   function applySelectEntity(entity: NarrativeEntity) {
     editGenRef.current += 1;
     setSelectedId(entity.id);
+    setCustomKindMode(false);
     setDraft(draftFromEntity(entity));
     setBaseEntity(entity);
     setConflict(null);
@@ -339,6 +325,7 @@ export function EntityDetailPanel({
   function applyStartNewEntity() {
     editGenRef.current += 1;
     setSelectedId('__new__');
+    setCustomKindMode(false);
     setDraft(emptyEntityDraft(takenSlugs));
     setBaseEntity(null);
     setConflict(null);
@@ -576,6 +563,14 @@ export function EntityDetailPanel({
     }
   }
 
+  const chooseEntity = useStableHandler(selectEntity);
+  const addEntity = useStableHandler(startNewEntity);
+
+  const showIssue = Boolean(error || conflict);
+  useLayoutEffect(() => {
+    if (selectedId || showIssue) detail.current?.scrollTo({ top: 0 });
+  }, [selectedId, showIssue]);
+
   if (entities.length === 0 && !draft) {
     return (
       <div data-testid="entity-graph-entities">
@@ -600,145 +595,24 @@ export function EntityDetailPanel({
   const hasExtendedProse = Boolean(draft?.sceneBriefMd.trim() || draft?.canonDetailMd.trim());
 
   return (
-    <div className="native-editor-split studio-entity-split" data-testid="entity-graph-entities">
-      <div className="studio-mobile-switcher" aria-label="항목 전환">
-        <select
-          aria-label="편집할 항목 선택"
-          value={selectedId ?? ''}
-          onChange={(event) => {
-            const targetId = event.target.value;
-            if (targetId === '__new__') {
-              startNewEntity();
-              return;
-            }
-            const matched = entities.find((item) => item.id === targetId);
-            if (matched) selectEntity(matched);
-          }}
-        >
-          {selectedId === '__new__' && (
-            <option value="__new__">{draft?.name.trim() || '새 항목 (작성 중)'}</option>
-          )}
-          {entities.map((entity) => (
-            <option key={entity.id} value={entity.id}>
-              {`${entity.name} (${formatEntityKindLabel(entity.kind)})`}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className="secondary"
-          data-testid="entity-mobile-add-button"
-          onClick={startNewEntity}
-        >
-          <AddIcon size={16} aria-hidden="true" />
-          {'새 항목'}
-        </button>
-      </div>
-
-      <div className="native-item-list studio-directory-rail">
-        <div className="native-list-heading">
-          <strong>{'인물과 항목'}</strong>
-          <button
-            type="button"
-            className="secondary"
-            data-testid="entity-add-button"
-            onClick={startNewEntity}
-          >
-            <AddIcon size={16} aria-hidden="true" />
-            {'새 항목'}
-          </button>
-        </div>
-
-        <div className="entity-list-filters">
-          <div className="studio-search-box">
-            <SearchIcon size={14} aria-hidden="true" />
-            <input
-              type="search"
-              aria-label="인물과 항목 검색"
-              placeholder="이름이나 별칭으로 찾기"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-          {presentKinds.length > 1 && (
-            <div className="studio-kind-chips" role="group" aria-label="항목 종류 필터">
-              <Chip aria-pressed={kindFilter === 'all'} onClick={() => setKindFilter('all')}>
-                {`전체 ${formatNumber(entities.length)}`}
-              </Chip>
-              {presentKinds.map((kind) => (
-                <Chip
-                  key={kind}
-                  aria-pressed={kindFilter === kind}
-                  onClick={() => setKindFilter(kind)}
-                >
-                  {`${formatEntityKindLabel(kind)} ${formatNumber(kindCounts.get(kind) ?? 0)}`}
-                </Chip>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {selectedId === '__new__' && (
-          <button
-            type="button"
-            className="studio-entity-row"
-            aria-current="true"
-            onClick={() => {}}
-          >
-            <EntityAvatar
-              name={draft?.name || '새'}
-              kind={draft?.kind ?? 'character'}
-              imagesById={imagesById}
-              size="md"
-            />
-            <span className="studio-entity-row-body">
-              <span className="entity-list-row-top">
-                <strong>{draft?.name.trim() || '새 항목 (작성 중)'}</strong>
-                <small>{draft ? formatEntityKindLabel(draft.kind) : '인물'}</small>
-              </span>
-            </span>
-          </button>
-        )}
-
-        {filteredEntities.map((entity) => {
-          const itemBadges = projectionBadges(entity.projection);
-          return (
-            <button
-              key={entity.id}
-              type="button"
-              className="studio-entity-row"
-              aria-current={selectedId === entity.id ? 'true' : undefined}
-              onClick={() => selectEntity(entity)}
-            >
-              <EntityAvatar entity={entity} imagesById={imagesById} size="md" />
-              <span className="studio-entity-row-body">
-                <span className="entity-list-row-top">
-                  <strong>{entity.name}</strong>
-                  <small>{formatEntityKindLabel(entity.kind)}</small>
-                </span>
-                {(entity.archived ||
-                  itemBadges.hasTranslation ||
-                  itemBadges.hasIllustration ||
-                  itemBadges.hasStoryUi) && (
-                  <span className="entity-list-row-badges">
-                    {entity.archived && <span className="studio-inline-tag">{'보관됨'}</span>}
-                    {itemBadges.hasTranslation && (
-                      <span className="studio-inline-tag">{'번역'}</span>
-                    )}
-                    {itemBadges.hasIllustration && (
-                      <span className="studio-inline-tag">{'삽화'}</span>
-                    )}
-                    {itemBadges.hasStoryUi && <span className="studio-inline-tag">{'에셋'}</span>}
-                  </span>
-                )}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+    <div className="native-editor-split entity-workbench" data-testid="entity-graph-entities">
+      <EntityDirectory
+        entities={entities}
+        imagesById={imagesById}
+        selectedId={selectedId}
+        draftName={draft?.id === null ? draft.name : undefined}
+        draftKind={draft?.id === null ? draft.kind : undefined}
+        onSelect={chooseEntity}
+        onAdd={addEntity}
+        busy={saving || deleting}
+      />
 
       {draft && (
-        <div className="native-item-detail studio-detail-sheet" data-testid="entity-detail-form">
+        <div
+          ref={detail}
+          className="native-item-detail studio-detail-sheet"
+          data-testid="entity-detail-form"
+        >
           {conflict && (
             <GraphConflictBanner
               entries={conflict.conflictingFields.map((field) => ({

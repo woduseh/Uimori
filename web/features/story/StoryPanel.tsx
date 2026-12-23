@@ -23,6 +23,7 @@ type PanelProps = {
   onSaveHandlerChange?: SettingsSaveRegistration;
   active?: boolean;
   hideHeading?: boolean;
+  revealNotes?: number;
   refreshKey?: unknown;
 };
 
@@ -41,6 +42,7 @@ function StoryPanelEditor({
   onSaveHandlerChange,
   active = true,
   hideHeading = false,
+  revealNotes,
   refreshKey,
 }: PanelProps) {
   const queryClient = useQueryClient();
@@ -102,6 +104,7 @@ function StoryPanelEditor({
       <AuthorNotesEditor
         headRevision={headRevision}
         notes={detail?.notes ?? []}
+        revealRequest={active ? revealNotes : undefined}
         revision={detail?.notesRevision ?? 0}
         disabled={!detail}
         onSave={async (command) => {

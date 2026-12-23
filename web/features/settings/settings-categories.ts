@@ -373,7 +373,7 @@ export const chatCategories = [
     icon: MemoryIcon,
     group: '기본',
     aliases: ['노트', '메모리', '로어 컨텍스트'],
-    destinations: loreFields,
+    destinations: [...fields('', 'userNotes'), ...loreFields],
   },
   {
     key: 'images',

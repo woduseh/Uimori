@@ -82,7 +82,13 @@ export type WorkspaceModal =
 export type SidePanelState =
   | { kind: 'closed' }
   | { kind: 'helper'; expanded: boolean; returnToSidecar: boolean }
-  | { kind: 'directing'; section?: DirectingSection; pinSlot?: string; requestSeq?: number }
+  | {
+      kind: 'directing';
+      section?: DirectingSection;
+      pinSlot?: string;
+      requestSeq?: number;
+      notesFromSettings?: string;
+    }
   | { kind: 'options' };
 
 export type SearchModalState =
@@ -173,6 +179,7 @@ export type WorkspaceNavAction =
       type: 'SHOW_SIDE_PANEL';
       tab: SidePanelTab;
       directingSection?: DirectingSection;
+      notesFromSettings?: string;
       pinSlot?: string;
     }
   | { type: 'CLOSE_SIDE_PANEL'; only?: SidePanelTab }
@@ -382,6 +389,9 @@ export function workspaceNavReducer(
                 kind: 'directing',
                 section: action.directingSection ?? 'pinned',
                 ...(action.pinSlot ? { pinSlot: action.pinSlot } : {}),
+                ...(action.notesFromSettings
+                  ? { notesFromSettings: action.notesFromSettings }
+                  : {}),
                 requestSeq: nextSeq,
               }
             : { kind: 'directing' },

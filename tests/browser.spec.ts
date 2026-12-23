@@ -805,8 +805,25 @@ test('scene progress seeks within a long manuscript and lands on its bookmark in
     });
     expect(bookmark.ok(), await bookmark.text()).toBeTruthy();
   }
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 2560, height: 1440 });
   await page.goto(`/?chat=${chat.id}`);
+  const manuscript = page.getByTestId('source').first();
+  await expect(manuscript).toBeVisible();
+  const x = async (node: typeof manuscript) => Math.round((await node.boundingBox())!.x);
+  const manuscriptLeft = await x(manuscript);
+  const composer = page.getByLabel('다음 장면 요청', { exact: true });
+  const inputLeft = await x(composer);
+  const navigator = page.getByRole('navigation', { name: '장면 탐색' });
+  const gap = manuscriptLeft - (await x(navigator));
+  expect(gap).toBeGreaterThan(50);
+  expect(gap).toBeLessThan(120);
+  const board = page.locator('.workspace-header .world-status-chip');
+  await board.click();
+  await expect(page.locator('.app-shell')).toHaveClass(/panel-docked/);
+  await expect.poll(() => x(manuscript)).toBe(manuscriptLeft);
+  expect(await x(composer)).toBe(inputLeft);
+  await board.click();
+  await page.setViewportSize({ width: 1280, height: 800 });
   const progress = page.getByRole('slider', { name: '장면 안에서 이동' });
   const marker = page.getByRole('button', { name: '책갈피 바다의 한낮' });
   await expect(progress).toHaveAttribute('aria-orientation', 'vertical');
@@ -869,6 +886,27 @@ test('scene progress seeks within a long manuscript and lands on its bookmark in
   await marker.click();
   await expect(sceneDialog).toBeHidden();
   await expect(passage).toBeInViewport();
+  const percentage = page.locator('.header-scene-progress');
+  await expect(percentage).toHaveText(/\d+%/);
+  const beforeFocus = (await passage.boundingBox())!.y;
+  await page.getByLabel('채팅 메뉴', { exact: true }).click();
+  await page.getByRole('button', { name: '집중 읽기', exact: true }).click();
+  await expect(page.getByTestId('source-request')).toBeHidden();
+  await expect
+    .poll(async () => Math.abs((await passage.boundingBox())!.y - beforeFocus))
+    .toBeLessThan(15);
+  await expect(percentage).toHaveText(/\d+%/);
+  await openSceneList.click();
+  await expect(sceneDialog).toBeVisible();
+  await progress.press('Home');
+  await progress.press('Enter');
+  await expect(percentage).toHaveText('0%');
+  const tools = page.getByRole('button', { name: /요청과 장면 도구/ });
+  await expect(tools).toBeInViewport();
+  await tools.click();
+  await expect(page.getByTestId('source-request')).toHaveText('등대의 기록');
+  await tools.click();
+  await expect(page.getByTestId('source-request')).toBeHidden();
 });
 
 test('scene navigator bulk replace clears stale preview on query edit and refreshes open reader', async ({
@@ -1216,6 +1254,84 @@ test('desktop Directing Board docks as right side panel with 2 tabs, mobile uses
   );
 
   if (visualReview) await captureThemes(page, info, 'directing-board-mobile');
+});
+
+test('memory settings open the existing note editor and return to the same chat', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await newChat(page, '기억과 메모 이동');
+  await openChatSettings(page);
+  const settings = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+  const search = settings.getByRole('combobox', { name: '설정 검색' });
+  await search.fill('메모');
+  await search.press('Enter');
+  const shortcut = settings.getByRole('button', { name: '사용자 메모와 정정 열기' });
+  await expect(shortcut).toBeFocused();
+  await shortcut.click();
+
+  const board = page.getByTestId('directing-panel');
+  const notes = board.getByTestId('context-notes');
+  await expect(notes.locator('summary')).toBeFocused();
+  await notes.getByRole('button', { name: '메모 추가' }).click();
+  const text = notes.getByRole('textbox', { name: '메모와 정정 내용' });
+  await expect(text).toBeFocused();
+  const memo = '부두의 등대는 자정에 꺼진다.';
+  await text.fill(memo);
+  await board.getByRole('tab', { name: /^현황판/ }).click();
+  await board.getByRole('tab', { name: '작가 노트' }).click();
+  await expect(text).toHaveValue(memo);
+  await notes.getByRole('button', { name: '새 메모 저장' }).click();
+  await expect(notes.getByText(memo, { exact: true })).toBeVisible();
+  await board.getByRole('button', { name: '기억과 메모로 돌아가기' }).click();
+  await expect(shortcut).toBeFocused();
+  await expect(board).toBeHidden();
+
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await expect(shortcut).toBeInViewport();
+  await shortcut.click();
+  await expect(notes.locator('summary')).toBeInViewport();
+  await expect(notes.getByText(memo, { exact: true })).toBeVisible();
+});
+
+test('reading settings preview the registered font and identify its fallback', async ({ page }) => {
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  const id = 'test-gowun';
+  await page.route('**/api/fonts', (route) =>
+    route.fulfill({
+      json: {
+        fonts: [
+          {
+            id,
+            title: '고운바탕',
+            format: 'woff2',
+            mimeType: 'font/woff2',
+            byteLength: 1,
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+        preferences: { revision: 1, appFontId: null, readerFontId: id },
+      },
+    })
+  );
+  await page.route(`**/api/fonts/${id}/file`, (route) =>
+    route.fulfill({ path: 'third_party/theme-assets/GowunBatang-Regular.woff2' })
+  );
+  await page.goto('/');
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '읽기 설정');
+  const reading = page.getByRole('tabpanel', { name: '읽기 설정', exact: true });
+  const preview = reading.getByRole('group', { name: '본문 글꼴 미리보기' });
+  await expect(reading.getByText('고운바탕', { exact: true })).toBeVisible();
+  await expect(preview).toBeInViewport();
+  await expect(preview).toHaveCSS('font-family', /uimori-font-test-gowun/);
+  await reading
+    .getByRole('radiogroup', { name: '본문 글꼴에 없는 글자' })
+    .getByRole('radio', { name: '명조' })
+    .click();
+  await expect(preview).toHaveCSS('font-family', /uimori-font-test-gowun.*Georgia/);
+  await reading.getByRole('slider', { name: '본문 크기' }).press('End');
+  await expect(preview).toHaveCSS('font-size', '28px');
 });
 
 test('settings item search opens a specific row, preserves drafts and respects Korean composition', async ({
@@ -2504,4 +2620,68 @@ test('sidebar search covers the workspace while in-chat search stays local', asy
   await page.getByRole('button', { name: '전체 채팅 검색 닫기' }).click();
   await page.keyboard.press('ControlOrMeta+Shift+f');
   await expect(scope).toHaveValue('chat');
+});
+
+test('mobile writing preserves a long request and keeps scene replacement in reach', async ({
+  page,
+  request,
+}) => {
+  const empty = await postFixtureChat(request, { data: { title: '등대 편집실' } });
+  const transcript = await fixtureTranscript(request, await empty.json());
+  const text =
+    '등대 앞에 도착했다.\n\n' +
+    '모래 위에 편지가 놓여 있었다.\n\n'.repeat(90) +
+    '등대 안으로 들어갔다.';
+  transcript.entries.push({ request: '항구를 걷는다.', text, translation: null });
+  const imported = await request.post('/api/chats/import-transcript', {
+    data: { transcript, idempotencyKey: randomUUID() },
+  });
+  expect(imported.ok(), await imported.text()).toBeTruthy();
+  const { chat } = await imported.json();
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 440 });
+  await page.goto(`/?chat=${chat.id}`);
+  const input = page.getByRole('textbox', { name: '다음 장면 요청' });
+  const draft = '마지막 편지의 주인을 찾아가자.\n'.repeat(30);
+  await input.fill(draft);
+  const expand = page.getByRole('button', { name: '넓게 쓰기' });
+  await expect(expand).toBeVisible();
+  const height = async () => (await input.boundingBox())!.height;
+  const normal = await height();
+  expect(normal).toBeLessThan(140);
+  await input.press('Control+End');
+  await input.press('Shift+ArrowLeft');
+  const caret = () => input.evaluate((node) => (node as HTMLTextAreaElement).selectionStart);
+  const selected = await caret();
+  await expand.click();
+  expect(await height()).toBeGreaterThan(normal + 60);
+  await page.getByRole('button', { name: '입력창 줄이기' }).click();
+  await expect(input).toBeFocused();
+  expect(await caret()).toBe(selected);
+  await expect(input).toHaveValue(draft);
+
+  const scene = page.getByTestId('source');
+  await sourceAction(scene, '원문 수정');
+  await scene.getByRole('button', { name: '찾아 바꾸기', exact: true }).click();
+  const tools = scene.getByTestId('scene-find-replace');
+  const editor = scene.getByRole('textbox', { name: '원문 수정 내용' });
+  const replace = tools.getByLabel('바꿀 표현');
+  await expect(replace).toBeHidden();
+  await tools.getByLabel('찾을 표현').fill('등대');
+  await tools.getByRole('button', { name: '다음 일치 찾기' }).click();
+  await expect(tools.getByRole('status')).toHaveText('1 / 2');
+  expect((await editor.boundingBox())!.height).toBeGreaterThan(220);
+  await tools.getByRole('button', { name: '바꾸기', exact: true }).click();
+  await expect(tools.getByLabel('HTML, CBS, 스토리 UI 보호')).toBeChecked();
+  await expect(tools.getByRole('button', { name: '채팅 전체 일괄 찾아 바꾸기' })).toBeInViewport();
+  await replace.fill('탑');
+  await tools.getByRole('button', { name: '이 장면 모두 바꾸기' }).click();
+  await expect(editor).toHaveValue(text.replaceAll('등대', '탑'));
+  const undo = tools.getByRole('button', { name: '바꾸기 되돌리기' });
+  await expect(undo).toBeInViewport({ ratio: 1 });
+  await undo.click();
+  await expect(editor).toHaveValue(text);
+  await tools.getByRole('button', { name: '접기', exact: true }).click();
+  await expect(replace).toBeHidden();
+  await scene.getByRole('button', { name: '편집 취소' }).click();
+  await expect(input).toHaveValue(draft);
 });

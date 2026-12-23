@@ -929,7 +929,7 @@ ${warnings[1]}`
               <div
                 id="prompt-results"
                 role="tabpanel"
-                aria-labelledby={`prompt-role-tab-${role}`}
+                aria-labelledby="library-tab-prompts"
                 className="library-results"
               >
                 {selectedFolder ? (

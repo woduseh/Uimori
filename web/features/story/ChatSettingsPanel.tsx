@@ -1,4 +1,4 @@
-import { SettingLabel } from '../settings/setting-fields.js';
+import { SettingLabel, settingFields } from '../settings/setting-fields.js';
 import { useQuery } from '@tanstack/react-query';
 import { SettingsSearch } from '../settings/SettingsSearch.js';
 import { hasSettingsSearch } from '../settings/settings-search.js';
@@ -43,7 +43,7 @@ import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import { useSettingsHistory } from '../settings/useSettingsHistory.js';
 import type { StoryState } from './useStory.js';
 import { useComposerDraftText } from './composer-draft.js';
-import { BackIcon, SearchIcon, UndoIcon } from '../../ui/ui-icons.js';
+import { BackIcon, MemoryIcon, SearchIcon, UndoIcon } from '../../ui/ui-icons.js';
 import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
 import './chat-settings.css';
 import '../../ui/settings-layout.css';
@@ -70,12 +70,14 @@ export function ChatSettingsPanel({
   onClose,
   initialSection,
   initialTarget,
+  onOpenUserNotes,
   onGlobalSettings,
 }: {
   state: StoryState;
   onClose: () => void;
   initialSection?: Section;
   initialTarget?: SettingTarget;
+  onOpenUserNotes: () => void;
   onGlobalSettings: (section: 'models' | 'prompts' | 'illustrations') => void;
 }) {
   const draft = useComposerDraftText(state.composerDraft);
@@ -378,6 +380,23 @@ export function ChatSettingsPanel({
             >
               <div className="settings-page-inner">
                 {profileSectionTitle && <SettingsPageHeader title={profileSectionTitle} />}
+                {profileTab === 'story' && detail && (
+                  <button
+                    type="button"
+                    className="secondary chat-user-notes"
+                    data-setting="userNotes"
+                    aria-label={`${settingFields.userNotes[0]} 열기`}
+                    disabled={savingClose || savingPage}
+                    onClick={() => requestClose(onOpenUserNotes)}
+                  >
+                    <MemoryIcon size={20} aria-hidden="true" />
+                    <span className="settings-row-copy">
+                      <strong>{settingFields.userNotes[0]}</strong>
+                      <small>{'디렉팅 보드의 작가 노트에서 이 채팅의 메모를 편집해요.'}</small>
+                    </span>
+                    <ChevronRight size={18} aria-hidden="true" />
+                  </button>
+                )}
                 {detail?.profile && library && (
                   <ProfileEditor
                     profile={detail.profile}

@@ -254,6 +254,7 @@ export function LoreContextPolicyEditor({
   }
   return (
     <section className="lore-context-panel settings-group full" aria-label={'로어 컨텍스트 정책'}>
+      {chatId && <h3>{'다음 장면에 참고할 로어'}</h3>}
       <div className="settings-group-body">
         <div className="lore-context-heading settings-row settings-row-toggle">
           <div className="settings-row-copy">

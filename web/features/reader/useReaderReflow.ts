@@ -8,7 +8,7 @@ import { readerParagraphAt } from './reader-dom.js';
 
 const SCROLL_CAPTURE_DELAY_MS = 150;
 
-function capture(reader: HTMLElement, article?: HTMLElement) {
+export function captureReaderAnchor(reader: HTMLElement, article?: HTMLElement) {
   const location = readerViewport(reader, article);
   if (!location) return null;
   const { source, scrollport, top } = location;
@@ -16,7 +16,13 @@ function capture(reader: HTMLElement, article?: HTMLElement) {
   if (!block) return null;
   const offset = block.getBoundingClientRect().top - scrollport.getBoundingClientRect().top;
   const atEnd = scrollport.scrollHeight - scrollport.clientHeight - scrollport.scrollTop <= 1;
-  return { block, scrollport, offset, atEnd };
+  return () => {
+    if (!block.isConnected || !scrollport.scrollTop || !block.getClientRects().length) return;
+    if (atEnd) scrollport.scrollTop = scrollport.scrollHeight;
+    else
+      scrollport.scrollTop +=
+        block.getBoundingClientRect().top - scrollport.getBoundingClientRect().top - offset;
+  };
 }
 
 export function useReaderReflow(
@@ -29,7 +35,7 @@ export function useReaderReflow(
     const column = content.current;
     if (!active || !node || !column) return;
     let width = column.clientWidth;
-    let position = capture(node);
+    let restore = captureReaderAnchor(node);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pendingArticle: HTMLElement | undefined;
     const clearTimer = () => {
@@ -42,7 +48,10 @@ export function useReaderReflow(
       clearTimer();
       pendingArticle = undefined;
       if (column.clientWidth === width) {
-        position = capture(node, article && node.contains(article) ? article : undefined);
+        restore = captureReaderAnchor(
+          node,
+          article && node.contains(article) ? article : undefined
+        );
       }
     };
     const scrollTargetArticle = (event: Event): { matched: boolean; article?: HTMLElement } => {
@@ -76,13 +85,7 @@ export function useReaderReflow(
       clearTimer();
       pendingArticle = undefined;
       width = column.clientWidth;
-      if (!width || !position) return;
-      const { block, scrollport, offset, atEnd } = position;
-      if (!scrollport.scrollTop || !block.getClientRects().length) return;
-      if (atEnd) scrollport.scrollTop = scrollport.scrollHeight;
-      else
-        scrollport.scrollTop +=
-          block.getBoundingClientRect().top - scrollport.getBoundingClientRect().top - offset;
+      if (width) restore?.();
     });
     resize.observe(column);
     node.addEventListener('scroll', scroll, { passive: true, capture: true });

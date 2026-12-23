@@ -97,7 +97,7 @@ export function OnboardingWelcome({
             </div>
             <p>
               {
-                '새 네이티브 작품을 직접 만들거나, RisuAI 카드(.charx, .png)와 모듈(.risum), 우이모리 백업(.uimori)을 가져와요. Phēmē와 Hermēneía 프롬프트는 기본으로 준비돼 있어요.'
+                '새 작품을 직접 만들거나 RisuAI 카드와 모듈을 가져오세요. 우이모리 백업(.uimori)은 설정 → 데이터 관리에서 복원해요.'
               }
             </p>
             <div className="onboarding-step-actions">
@@ -174,7 +174,7 @@ export function OnboardingWelcome({
           data-testid="open-onboarding-guide"
           onClick={onOpenGuide}
         >
-          {'우이모리 시작 안내서 보기'}
+          {'우이모리 시작 안내'}
           <ForwardIcon size={16} aria-hidden="true" />
         </button>
       </div>

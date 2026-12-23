@@ -1,4 +1,4 @@
-import { formatNumber } from '../../lib/format.js';
+import { formatDate, formatNumber } from '../../lib/format.js';
 import { themeBodyScroll, THEME_BODY_SCROLL_SELECTOR } from '../settings/theme-body-scroll.js';
 import { BookmarkList } from './Bookmarks.js';
 import { SceneProgress } from './SceneProgress.js';
@@ -32,6 +32,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   onLatest,
   compact = false,
   progressEnabled,
+  progressHost,
   onLatestVisibilityChange,
   listOpen,
   onListOpenChange,
@@ -47,6 +48,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   onLatest: () => void;
   compact?: boolean;
   progressEnabled: boolean;
+  progressHost: HTMLSpanElement | null;
   onLatestVisibilityChange?: (visible: boolean) => void;
   listOpen: boolean;
   onListOpenChange: (open: boolean) => void;
@@ -209,6 +211,7 @@ export const SceneNavigator = memo(function SceneNavigator({
       reader={reader}
       layout={compact ? (open ? 'dialog' : 'strip') : 'rail'}
       height={trackHeight}
+      progressHost={progressHost}
       onDone={() => setOpen(false)}
     />
   );
@@ -231,7 +234,20 @@ export const SceneNavigator = memo(function SceneNavigator({
       }}
       className="scene-dialog"
     >
-      {compact && open && progress}
+      {compact && open && (
+        <>
+          <div className="scene-list-context">
+            <strong>{detail.chat.title}</strong>
+            {detail.chat.lastActivityAt && (
+              <small>{`최근 활동 ${formatDate(detail.chat.lastActivityAt)}`}</small>
+            )}
+            {last && last.label !== detail.chat.title && (
+              <small>{`마지막 장면 ${last.label}`}</small>
+            )}
+          </div>
+          {progress}
+        </>
+      )}
       {onTarget && (
         <details onToggle={(event) => setBookmarksOpen(event.currentTarget.open)}>
           <summary>{'책갈피'}</summary>

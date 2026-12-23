@@ -50,6 +50,8 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
     (item) => item.id === fonts.catalog?.preferences.readerFontId
   );
 
+  const activeReaderFont = fonts.readerFamily ? registeredReaderFont : undefined;
+
   async function selectPalette(paletteId: string) {
     if (paletteBusy) return;
     setPaletteBusy(true);
@@ -96,18 +98,23 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
               </select>
             </span>
           </label>
-          <div className="settings-row">
+          <div className="settings-row reading-font-row">
             <span className="settings-row-copy">
-              <SettingLabel name="font" />
-              {registeredReaderFont && (
-                <small>
-                  {`등록 글꼴 ‘${registeredReaderFont.title}’이 먼저 적용돼요. 이 선택은 그 글꼴에 없는 글자에 쓰여요.`}
-                </small>
-              )}
+              <span className="reading-font-title">
+                <SettingLabel name="font" />
+                {activeReaderFont && <strong>{activeReaderFont.title}</strong>}
+              </span>
+              {activeReaderFont ? (
+                <small>{'이 글꼴에 없는 글자에 쓸 보조 글꼴을 골라 주세요.'}</small>
+              ) : registeredReaderFont && themes.disabled ? (
+                <small>{'사용자 테마를 끈 동안에는 등록 글꼴을 적용하지 않아요.'}</small>
+              ) : registeredReaderFont && fonts.runtimeError ? (
+                <small>{'등록 글꼴을 불러오지 못해 선택한 기본 글꼴을 사용해요.'}</small>
+              ) : null}
             </span>
             <span className="settings-row-control">
               <SegmentedControl<'sans' | 'serif'>
-                label={'본문 글꼴'}
+                label={activeReaderFont ? '본문 글꼴에 없는 글자' : '본문 글꼴'}
                 value={font}
                 options={[
                   { value: 'sans', label: '기본 고딕', style: { fontFamily: 'var(--font-sans)' } },
@@ -116,6 +123,15 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
                 onChange={(next) => reading.changeLayout(() => setFont(next))}
               />
             </span>
+            <div
+              className="reading-font-preview prose"
+              role="group"
+              aria-label={'본문 글꼴 미리보기'}
+            >
+              {'해 질 무렵, 등대에 불이 켜졌다.'}
+              <br />
+              {'“오늘은 편지가 왔을까?”'}
+            </div>
           </div>
           <label className="settings-row">
             <span className="settings-row-copy">

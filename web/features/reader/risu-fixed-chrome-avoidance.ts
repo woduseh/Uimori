@@ -42,7 +42,7 @@ export function computeFixedChromeShift({
   viewport: { width: number; height: number };
   chrome: WorkspaceChromeInsets;
   gap?: number;
-  avoidRects?: readonly RectBox[];
+  avoidRects?: readonly (RectBox & { freeLeft?: number })[];
 }): FixedChromeShift {
   if (rect.width <= 0 || rect.height <= 0 || viewport.width <= 0 || viewport.height <= 0) {
     return { dx: 0, dy: 0 };
@@ -100,6 +100,20 @@ export function computeFixedChromeShift({
       for (const avoid of avoidRects) {
         if (avoid.width <= 0 || avoid.height <= 0) continue;
         if (!boxesOverlap(moved, avoid)) continue;
+        // On a phone, moving a small HUD below the tools can cover the first
+        // line of prose. Only use the measured gap in a single header row.
+        if (
+          avoid.freeLeft !== undefined &&
+          avoid.top >= safeTop &&
+          avoid.bottom <= safeBottom &&
+          rect.height <= avoid.height &&
+          avoid.left - avoid.freeLeft >= rect.width + 2 * gap
+        ) {
+          return {
+            dx: Math.floor(avoid.left - gap - rect.right),
+            dy: Math.round(avoid.top + (avoid.height - rect.height) / 2 - rect.top),
+          };
+        }
         const needed = Math.ceil(avoid.bottom + gap - rect.top);
         const clamped = Math.min(needed, maxDown);
         if (clamped > nextDy) nextDy = clamped;
@@ -236,13 +250,29 @@ export function attachRisuFixedChromeAvoidance(
     }
     if (!fixedElements.length) return;
 
-    const avoidRects: RectBox[] = [];
+    const avoidRects: (RectBox & { freeLeft?: number })[] = [];
     if (chrome.top > 0) {
       for (const tool of workspace.querySelectorAll<HTMLElement>('.scene-header-tools')) {
         const b = tool.getBoundingClientRect();
         if (b.width <= 0 || b.height <= 0) continue;
         if (b.bottom <= chrome.top || b.top >= viewport.height - chrome.bottom) continue;
+        const lead = tool.previousElementSibling;
+        let freeLeft: number | undefined;
+        if (
+          viewport.width <= 760 &&
+          fixedElements.length === 1 &&
+          lead?.matches('.scene-header-lead')
+        ) {
+          const bounds = lead.getBoundingClientRect();
+          if (bounds.right <= b.left && bounds.top < b.bottom && bounds.bottom > b.top) {
+            freeLeft = Math.max(
+              bounds.left,
+              ...Array.from(lead.children, (el) => el.getBoundingClientRect().right)
+            );
+          }
+        }
         avoidRects.push({
+          freeLeft,
           top: b.top,
           right: b.right,
           bottom: b.bottom,

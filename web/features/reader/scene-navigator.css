@@ -6,12 +6,29 @@
   min-height: 0;
   min-width: 0;
 }
-.reader-stage.has-scenes > .reader-scrollport {
-  padding-inline: 58px;
+.reader-stage.has-scenes {
+  --scene-gutter: 58px;
+}
+.reader-stage > .reader-scrollport {
+  padding-inline: calc(var(--scene-gutter, 0px) + var(--reader-shift, 0px) * 2)
+    var(--scene-gutter, 0px);
+}
+/* A standalone opening can use a wider column than the normal reading width. */
+.reader-stage:has(.source[data-standalone-launcher="true"]) {
+  --scene-column: max(var(--reading-width), 880px);
 }
 .scene-navigator {
   position: absolute;
-  left: 4px;
+  left: max(
+    4px,
+    50% +
+    var(--reader-shift, 0px) -
+    var(--scene-column, var(--reading-width)) /
+    2 -
+    88px
+  );
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
   top: 50%;
   transform: translateY(-50%);
   z-index: var(--z-float);
@@ -136,6 +153,19 @@
 }
 .app-dialog.scene-dialog {
   --dialog-size: 640px;
+}
+.scene-list-context {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.scene-list-context small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: var(--font-small);
 }
 .scene-search {
   display: flex;

@@ -326,13 +326,91 @@
   min-height: var(--control-h-compact);
   font-size: var(--font-small);
 }
-@media (max-width: 760px) {
+.scene-find-count,
+.scene-replace-toggle {
+  display: none;
+}
+@container scene-editor (max-width: 760px) {
+  .scene-find-replace {
+    gap: 0;
+    max-height: 56cqh;
+    padding: 6px 8px;
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-panel);
+    background: var(--settings-surface-subtle);
+  }
+  .scene-find-replace-inputs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .scene-find-replace:not([data-replacing])
+    :is(
+      .scene-find-replace-inputs > input,
+      .scene-find-replace-options,
+      .scene-find-replace-footer
+    ),
+  .scene-find-replace-status {
+    display: none;
+  }
+  .scene-find-count:not(:empty) {
+    display: block;
+    flex: none;
+    max-width: 29%;
+    font-size: var(--font-small);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .scene-find-step-btn {
+    min-width: var(--control-h);
+    min-height: var(--control-h);
+  }
+  .scene-replace-toggle {
+    display: block;
+    flex: none;
+    padding-inline: 10px;
+    font-size: var(--font-small);
+  }
+  .scene-find-replace-options {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+    gap: 8px;
+    line-height: var(--leading-tight);
+    word-break: keep-all;
+  }
+  .scene-find-replace-footer {
+    position: sticky;
+    bottom: 0;
+    padding-top: 0;
+    border-top: 0;
+    background: var(--settings-surface-subtle);
+  }
   .scene-find-replace-actions {
     margin-inline-start: 0;
     width: 100%;
+    gap: 4px;
   }
   .scene-find-replace-actions > button {
+    min-width: var(--control-h);
     min-height: var(--control-h);
+    padding-inline: 8px;
+  }
+  .scene-find-replace-actions > button:first-child {
+    flex: 1;
+  }
+  .scene-find-replace-actions > .ghost > span {
+    display: none;
+  }
+}
+@container scene-editor (max-height: 440px) {
+  .source-text-editor:has(.scene-find-replace) .scene-editor-page {
+    padding-block: 6px;
+  }
+}
+@container scene-editor (max-width: 379px) {
+  .scene-find-replace-actions > button > span {
+    display: none;
   }
 }
 

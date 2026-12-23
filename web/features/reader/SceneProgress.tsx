@@ -1,5 +1,6 @@
 import { Bookmark, Image } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { useBookmarks } from './Bookmarks.js';
 import {
@@ -79,6 +80,7 @@ export function SceneProgress({
   chatId,
   layout,
   height,
+  progressHost,
   onDone,
 }: {
   reader: RefObject<HTMLDivElement | null>;
@@ -86,6 +88,7 @@ export function SceneProgress({
   chatId: string;
   layout: 'rail' | 'strip' | 'dialog';
   height: number;
+  progressHost: HTMLSpanElement | null;
   onDone: () => void;
 }) {
   const { track, fraction } = useSceneTrack(reader, sourceId);
@@ -152,6 +155,7 @@ export function SceneProgress({
       className={`scene-progress scene-progress-${layout}`}
       style={vertical ? { height } : undefined}
     >
+      {progressHost && createPortal(percent(fraction), progressHost)}
       <div className="scene-progress-track" aria-hidden="true">
         <span
           style={vertical ? { height: `${fraction * 100}%` } : { width: `${fraction * 100}%` }}

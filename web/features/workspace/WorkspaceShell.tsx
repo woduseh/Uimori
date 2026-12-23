@@ -1,4 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
+import type { GalleryLocation } from '../illustration/IllustrationGallery.js';
 import type { DirectingSection } from '../story/DirectingPanel.js';
 import { useQuery } from '@tanstack/react-query';
 import { type ComponentProps, type CSSProperties, useMemo, useRef, useState } from 'react';
@@ -88,6 +89,7 @@ function DirectingPanelHost(
 }
 
 export function WorkspaceShell() {
+  const [galleryLocation, setGalleryLocation] = useState<GalleryLocation | null>(null);
   const { compact, readingLanguage } = usePresentation();
   const { setPanelWidth, desktopSidebarWidth, setSidebarWidth, viewportWidth } = useShellLayout();
   const { focus, setFocus } = useFocusReading();
@@ -252,6 +254,8 @@ export function WorkspaceShell() {
                     actions.dispatch({ type: 'CLEAR_ILLUSTRATION_CHAT_FILTER' })
                   }
                   onNavigateLibraryTab={(tab) => actions.showLibrary(tab)}
+                  returnLocation={galleryLocation}
+                  onLocationChange={setGalleryLocation}
                   onOpenScene={(chatId, target) => actions.selectChat(chatId, target)}
                   headerLeading={navigationControls}
                   headerTrailing={destinationHelperControl}
@@ -335,7 +339,7 @@ export function WorkspaceShell() {
                   }
                   mainAvailable={mainAvailable}
                   chatCount={s.chats.length}
-                  onOpenConnections={actions.openConnectionsSettings}
+                  onOpenConnections={() => actions.openSettingsTab('connections', 'providers')}
                   onOpenModels={actions.openModelSettings}
                   onOpenPromptLibrary={() => actions.showLibrary('prompts')}
                   onOpenIllustrationGallery={() => actions.showLibrary('illustrations')}
@@ -503,6 +507,12 @@ export function WorkspaceShell() {
                     seq: state.sidePanel.requestSeq ?? 0,
                   }
                 : null
+            }
+            onReturnToSettings={
+              state.sidePanel.kind === 'directing' &&
+              state.sidePanel.notesFromSettings === s.selected
+                ? () => actions.openChatSettings('story', 'userNotes')
+                : undefined
             }
             onClose={() => actions.closeSidePanel('directing')}
             onRefreshChat={() => s.refresh(s.selected)}

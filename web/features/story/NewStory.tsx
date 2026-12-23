@@ -39,6 +39,7 @@ import { queryKeys } from '../../lib/query-client.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { isModelSelectable } from '../providers/model-selection.js';
 import { resolvePackageStart, type PackageStartSnapshot } from '../../../core/package-start.js';
+import { ContentIdentity, contentFolderName } from '../library/ContentIdentity.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
 import { ContentPicker } from '../library/ContentPicker.js';
 import type { ContentRole } from '../../../core/risu-content.js';
@@ -615,6 +616,7 @@ export function NewStory({
           <div className="new-story-bot" aria-label={'채팅의 봇'}>
             <ContentAvatar content={activeBot ?? initialBot} />
             <strong>{initialBot.title}</strong>
+            <ContentIdentity content={initialBot} folder={contentFolderName(library, initialBot)} />
           </div>
         ) : (
           <>

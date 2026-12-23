@@ -36,6 +36,37 @@ async function createNativeBotChat(
 
 test.afterEach(resetControls);
 
+test('a small top HUD fits beside mobile scene controls without covering the first line', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: MOBILE_HEIGHT });
+  await createNativeBotChat(page, '모바일 첫 줄', {
+    backgroundHTML:
+      '<style>.corner-marker{position:fixed;top:12px;right:12px;width:44px;height:28px}</style><div class="corner-marker">HUD</div>',
+    firstMes: '<div class="lead-copy">오래된 지도가 길을 가리키고 있었다.</div>',
+  });
+  const marker = page.locator('.corner-marker').first();
+  await expect(marker).toBeVisible();
+  for (const width of [360, 390, MOBILE_WIDTH]) {
+    await page.setViewportSize({ width, height: MOBILE_HEIGHT });
+    await expect
+      .poll(async () => {
+        const box = (await marker.boundingBox())!;
+        const title = (await page.locator('.scene-header-lead .folio').first().boundingBox())!;
+        const tools = (await page.locator('.scene-header-tools').first().boundingBox())!;
+        const prose = (await page.locator('.lead-copy').first().boundingBox())!;
+        const header = (await page.locator('.workspace-header').boundingBox())!;
+        return (
+          box.x >= title.x + title.width &&
+          box.x + box.width <= tools.x &&
+          box.y >= header.y + header.height &&
+          box.y + box.height <= prose.y
+        );
+      })
+      .toBe(true);
+  }
+});
+
 test('mobile fixed bot FAB avoids pending ActivityBar and open bot modal stacks above pending image, spinner, and composer', async ({
   page,
   request,

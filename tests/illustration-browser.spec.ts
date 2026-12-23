@@ -2632,6 +2632,10 @@ test('Illustration Gallery displays generated artwork across chats, opens lightb
   await page.getByTestId('gallery-plate').first().click();
   const lightbox = page.getByTestId('gallery-lightbox');
   await expect(lightbox).toBeVisible();
+  await expect(lightbox.getByTestId('gallery-open-scene')).toBeInViewport();
+  await expect(lightbox.getByText('해상도', { exact: true })).toBeHidden();
+  await lightbox.getByText('생성 정보와 재사용', { exact: true }).click();
+  await expect(lightbox.getByText('해상도', { exact: true })).toBeVisible();
 
   if (visualReview)
     await captureThemes(page, info, 'illustration-gallery-lightbox-desktop', 'light');
@@ -2646,11 +2650,21 @@ test('Illustration Gallery displays generated artwork across chats, opens lightb
   if (visualReview) await captureThemes(page, info, 'illustration-gallery-mobile', 'light');
 
   // Jump back to original scene from lightbox
+  await gallery.getByRole('searchbox', { name: '삽화 검색' }).fill(seeded.chat.title);
+  await page.waitForResponse(
+    (res) => new URL(res.url()).searchParams.get('q') === seeded.chat.title
+  );
   await page.getByTestId('gallery-plate').first().click();
+  await expect(page.getByTestId('gallery-open-scene')).toBeInViewport();
   await page.getByTestId('gallery-open-scene').click();
   await expect(
     page.locator(`[data-testid="source"][data-source-id="${seeded.source.id}"]`)
   ).toBeVisible();
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.getByTestId('sidebar-illustration-gallery').click();
+  await expect(gallery.getByRole('searchbox', { name: '삽화 검색' })).toHaveValue(
+    seeded.chat.title
+  );
 });
 
 test('Illustration Gallery keeps long captions in the body and advances across album pages', async ({

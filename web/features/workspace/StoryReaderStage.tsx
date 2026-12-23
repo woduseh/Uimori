@@ -88,6 +88,7 @@ const runFailed = (status: string) =>
 
 const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
   source,
+  focusReading,
   index,
   sceneNumber,
   jobs,
@@ -113,6 +114,7 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
   onInspect,
 }: {
   source: Source;
+  focusReading: boolean;
   index: number;
   sceneNumber?: number;
   jobs: Job[];
@@ -215,6 +217,7 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
   return (
     <SourceReader
       source={source}
+      focusReading={focusReading}
       index={index}
       sceneNumber={sceneNumber}
       jobs={jobs}
@@ -298,15 +301,21 @@ function SceneNavigatorHost() {
   const { s, sourceEditing } = useStoryContext();
   const { compact, sceneNavigatorEnabled } = usePresentation();
   const { focus } = useFocusReading();
-  const { sceneList, setSceneList, sceneListOpener, updateScenePosition, updateLatestPosition } =
-    useScenePosition();
+  const {
+    sceneList,
+    setSceneList,
+    sceneListOpener,
+    progressHost,
+    updateScenePosition,
+    updateLatestPosition,
+  } = useScenePosition();
   const { openSceneTarget } = useWorkspaceActions();
-  const showSceneNavigator = sceneNavigatorEnabled && !focus;
+  const showSceneNavigator = sceneNavigatorEnabled && (compact || !focus);
   const handleReplaced = useStableHandler(() => {
     if (s.selected) void s.refresh(s.selected);
   });
 
-  if (!s.detail || focus || (!compact && !showSceneNavigator)) return null;
+  if (!s.detail || (!compact && !showSceneNavigator)) return null;
   return (
     <SceneNavigator
       key={s.viewKey}
@@ -323,6 +332,7 @@ function SceneNavigatorHost() {
       onListOpenChange={setSceneList}
       onCurrentLabel={updateScenePosition}
       compactListOpener={sceneListOpener}
+      progressHost={progressHost}
       onReplaced={handleReplaced}
     />
   );
@@ -867,7 +877,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                       mainReady={mainAvailable}
                       botCount={botCount}
                       chatCount={s.chats.length}
-                      onOpenConnections={actions.openConnectionsSettings}
+                      onOpenConnections={() => actions.openSettingsTab('connections', 'providers')}
                       onOpenModels={actions.openModelSettings}
                       onCreateNativeWork={actions.openNewNativeWork}
                       onShowLibrary={() => actions.showLibrary()}
@@ -921,33 +931,34 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
               <SourceReaderEnvContext value={sourceReaderEnv}>
                 <SourceReaderVolatileContext value={sourceReaderVolatile}>
                   <PackagePresentationBatchProvider value={pendingBatchSourceIds}>
-                    {(s.profileAsset ||
-                      (s.sources.length > 0 &&
-                        s.attachmentsReady &&
-                        s.bot &&
-                        contentPortraitUrl(s.bot))) && (
-                      <div
-                        className="story-context"
-                        data-fallback={s.profileAsset ? undefined : true}
-                      >
-                        <ReaderPortraitButton
-                          url={s.profileAsset?.url ?? contentPortraitUrl(s.bot)}
-                          title={s.bot?.title ?? s.profileAsset?.title ?? '등장인물'}
+                    {!(compact && focus) &&
+                      (s.profileAsset ||
+                        (s.sources.length > 0 &&
+                          s.attachmentsReady &&
+                          s.bot &&
+                          contentPortraitUrl(s.bot))) && (
+                        <div
+                          className="story-context"
+                          data-fallback={s.profileAsset ? undefined : true}
                         >
-                          {s.profileAsset ? (
-                            <img
-                              className="profile-asset"
-                              data-testid="profile-asset"
-                              src={s.profileAsset.url}
-                              alt={s.profileAsset.description || s.profileAsset.title}
-                            />
-                          ) : (
-                            <ContentAvatar content={s.bot} fullSize />
-                          )}
-                        </ReaderPortraitButton>
-                        {s.bot && <strong className="reader-bot-name">{s.bot.title}</strong>}
-                      </div>
-                    )}
+                          <ReaderPortraitButton
+                            url={s.profileAsset?.url ?? contentPortraitUrl(s.bot)}
+                            title={s.bot?.title ?? s.profileAsset?.title ?? '등장인물'}
+                          >
+                            {s.profileAsset ? (
+                              <img
+                                className="profile-asset"
+                                data-testid="profile-asset"
+                                src={s.profileAsset.url}
+                                alt={s.profileAsset.description || s.profileAsset.title}
+                              />
+                            ) : (
+                              <ContentAvatar content={s.bot} fullSize />
+                            )}
+                          </ReaderPortraitButton>
+                          {s.bot && <strong className="reader-bot-name">{s.bot.title}</strong>}
+                        </div>
+                      )}
                     {!s.connected &&
                       !s.detail?.reader.activity?.some((item) =>
                         ['queued', 'running'].includes(item.status)
@@ -1009,6 +1020,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                           >
                             <StoryReaderSceneRow
                               source={source}
+                              focusReading={compact && focus}
                               index={index + (s.detail?.reader?.start ?? 0)}
                               sceneNumber={navNumberById.get(source.id)}
                               jobs={jobsBySource.get(source.id) ?? EMPTY_JOBS}
