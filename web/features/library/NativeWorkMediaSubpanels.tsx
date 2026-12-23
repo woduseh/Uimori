@@ -15,18 +15,12 @@ import {
   MAX_WORK_AUDIO_TRACKS,
   MAX_WORK_CUSTOM_CSS_CHARS,
   MAX_WORK_FONTS,
+  uniqueMediaSlug,
 } from '../../../core/package-media.js';
 import { formatNumber } from '../../lib/format.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { AddIcon, DeleteIcon, UploadIcon } from '../../ui/ui-icons.js';
 import { slugifyMediaId } from './package-media-upload.js';
-
-export function uniqueMediaSlug(existing: ReadonlySet<string>, candidate: string): string {
-  if (!existing.has(candidate)) return candidate;
-  let suffix = 2;
-  while (existing.has(`${candidate}-${suffix}`)) suffix++;
-  return `${candidate}-${suffix}`;
-}
 
 export function DraftCommitInput({
   committedValue,

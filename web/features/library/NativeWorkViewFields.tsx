@@ -11,10 +11,11 @@ import {
   type NativeCustomViewProp,
   type NativeCustomViewSlot,
 } from '../../../core/custom-views.js';
+import { uniqueMediaSlug } from '../../../core/package-media.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
-import { DraftCommitInput, uniqueMediaSlug } from './NativeWorkMediaSubpanels.js';
+import { DraftCommitInput } from './NativeWorkMediaSubpanels.js';
 import './native-work-view-fields.css';
 
 export function NativeWorkViewFields({

@@ -28,6 +28,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { FavoriteIcon, ImagesIcon, SearchIcon, UploadIcon } from '../../ui/ui-icons.js';
 import { NativeWorkAssetInspector } from './NativeWorkAssetInspector.js';
+import { cleanVisualsRecord } from './native-editor-helpers.js';
 import { maxPackageImages, uploadPackageImage } from './package-image-upload.js';
 import { VISUAL_ROLE_LABELS } from './visual-labels.js';
 
@@ -49,22 +50,6 @@ function cleanVisualAsset(asset: NativeVisualAsset): NativeVisualAsset {
   if (asset.framing && Object.keys(asset.framing).length > 0) out.framing = asset.framing;
   if (asset.alt && asset.alt.trim().length > 0) out.alt = asset.alt;
   return out;
-}
-
-function cleanVisualsRecord(
-  visuals: NativeVisualDefinition | undefined
-): NativeVisualDefinition | undefined {
-  if (!visuals) return undefined;
-  const out: NativeVisualDefinition = {};
-  if (visuals.guideMd && visuals.guideMd.trim().length > 0) out.guideMd = visuals.guideMd;
-  if (visuals.defaultDensity) out.defaultDensity = visuals.defaultDensity;
-  if (visuals.assets && Object.keys(visuals.assets).length > 0) out.assets = visuals.assets;
-  if (visuals.expressionAliases && Object.keys(visuals.expressionAliases).length > 0) {
-    out.expressionAliases = visuals.expressionAliases;
-  }
-  if (visuals.presets && Object.keys(visuals.presets).length > 0) out.presets = visuals.presets;
-  if (visuals.variants && visuals.variants.length > 0) out.variants = visuals.variants;
-  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export function NativeWorkAssetsPanel({

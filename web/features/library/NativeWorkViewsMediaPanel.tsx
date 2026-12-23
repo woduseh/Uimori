@@ -17,6 +17,7 @@ import {
   buildWorkFontFaceCss,
   MAX_WORK_AUDIO_TRACKS,
   MAX_WORK_FONTS,
+  uniqueMediaSlug,
 } from '../../../core/package-media.js';
 import { inferScriptLanguage } from '../../../core/work-script-types.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -131,13 +132,6 @@ export function onAction(ctx) {
 }
 `;
 
-function uniqueSlug(existing: ReadonlySet<string>, candidate: string): string {
-  if (!existing.has(candidate)) return candidate;
-  let suffix = 2;
-  while (existing.has(`${candidate}-${suffix}`)) suffix++;
-  return `${candidate}-${suffix}`;
-}
-
 function defaultSampleForView(view: NativeCustomViewDefinition): string {
   const attrs = Object.fromEntries(
     (view.props ?? []).map((prop) => {
@@ -229,7 +223,7 @@ export function NativeWorkViewsMediaPanel({
 
   const addCustomView = (template?: NativeCustomViewDefinition) => {
     const usedTags = new Set(views.map((v) => v.tag));
-    const tag = uniqueSlug(usedTags, template?.tag ?? 'custom-card');
+    const tag = uniqueMediaSlug(usedTags, template?.tag ?? 'custom-card');
     const nextView: NativeCustomViewDefinition = template
       ? { ...structuredClone(template), tag }
       : {
@@ -286,7 +280,7 @@ export function NativeWorkViewsMediaPanel({
       for (const file of Array.from(files)) {
         if (fonts.length + added.length >= MAX_WORK_FONTS) break;
         const uploaded = await uploadPackageFontFile(file, controller.signal);
-        const id = uniqueSlug(usedIds, uploaded.suggestedId);
+        const id = uniqueMediaSlug(usedIds, uploaded.suggestedId);
         usedIds.add(id);
         added.push({
           id,
@@ -334,7 +328,7 @@ export function NativeWorkViewsMediaPanel({
       for (const file of Array.from(files)) {
         if (audioTracks.length + added.length >= MAX_WORK_AUDIO_TRACKS) break;
         const uploaded = await uploadPackageAudioFile(file, controller.signal);
-        const id = uniqueSlug(usedIds, uploaded.suggestedId);
+        const id = uniqueMediaSlug(usedIds, uploaded.suggestedId);
         usedIds.add(id);
         added.push({
           id,
@@ -535,7 +529,7 @@ export function NativeWorkViewsMediaPanel({
                             const usedByOthers = new Set(
                               views.filter((_, i) => i !== activeIdx).map((v) => v.tag)
                             );
-                            return uniqueSlug(usedByOthers, cleaned);
+                            return uniqueMediaSlug(usedByOthers, cleaned);
                           }}
                           onCommit={(cleaned) => {
                             updateViewAt(views.indexOf(activeView), (prev) => ({

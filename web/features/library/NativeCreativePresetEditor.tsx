@@ -5,10 +5,7 @@ import { Badge } from '../../ui/Badge.js';
 import { StudioPanel } from './EditorStudio.js';
 import { NativePresetControlsEditor } from './NativePresetControlsEditor.js';
 import { NativeWorkPolicySection } from './NativeWorkPolicySection.js';
-
-function updateSectionText(value: string, apply: (trimmedOrRaw: string | undefined) => void) {
-  apply(value.length > 0 ? value : undefined);
-}
+import { withOptionalTextField } from './native-editor-helpers.js';
 
 export function NativeCreativePresetEditor({
   program,
@@ -24,20 +21,16 @@ export function NativeCreativePresetEditor({
   metadata?: ReactNode;
 }) {
   const setConstitution = (key: keyof NativeCreativeProgramV1['constitution'], value: string) => {
-    updateSectionText(value, (next) => {
-      const constitution = { ...program.constitution };
-      if (next !== undefined) constitution[key] = next;
-      else delete constitution[key];
-      onChange({ ...program, constitution });
+    onChange({
+      ...program,
+      constitution: withOptionalTextField(program.constitution, key, value),
     });
   };
 
   const setDirection = (key: keyof NativeCreativeProgramV1['direction'], value: string) => {
-    updateSectionText(value, (next) => {
-      const direction = { ...program.direction };
-      if (next !== undefined) direction[key] = next;
-      else delete direction[key];
-      onChange({ ...program, direction });
+    onChange({
+      ...program,
+      direction: withOptionalTextField(program.direction, key, value),
     });
   };
 
