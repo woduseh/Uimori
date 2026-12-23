@@ -252,3 +252,54 @@ test('STREAMTRANSLATION a running translation streams into the translation view 
     await peer.close();
   }
 });
+
+test('STREAMRECONNECT halted stream shows reconnect button and resumes live chunks in place', async ({
+  page,
+  request,
+}) => {
+  const { peer, writer, configure } = await streamingPeer('main');
+  try {
+    await configure(request);
+    const chat = await body<Chat>(
+      await postFixtureChat(request, { data: { title: `Reconnect chat ${randomUUID()}` } })
+    );
+    const run = await startRun(request, chat, '다시 연결 테스트 장면을 이어 써 주세요.');
+    let haltAuth = false;
+    await page.route(`**/api/response-streams/main/${run.id}*`, async (route) => {
+      if (haltAuth) {
+        await route.fulfill({
+          status: 403,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'FORBIDDEN', message: 'Forbidden' }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto(`/?chat=${chat.id}`);
+    const pending = page.locator(`[data-testid="pending-run"][data-run-id="${run.id}"]`);
+    const live = await writer;
+    const first = '비 내리는 부두에 등불이 켜졌다.';
+    const second = ' 곧이어 종소리가 멀리 울렸다.';
+    live.write(first);
+    await expect(pending.locator('.streaming-text')).toHaveText(first);
+
+    haltAuth = true;
+    const reconnectButton = pending.getByRole('button', { name: '다시 연결', exact: true });
+    await expect(reconnectButton).toBeVisible();
+    await expect(pending.locator('.streaming-status')).toContainText('실시간 업데이트가 멈췄어요');
+    await expect(pending.locator('.streaming-text')).toHaveText(first);
+
+    haltAuth = false;
+    live.write(second);
+    await reconnectButton.click();
+    await expect(pending.locator('.streaming-text')).toHaveText(first + second);
+    await expect(reconnectButton).toHaveCount(0);
+
+    live.finish();
+    await expect(pending).toHaveCount(0);
+  } finally {
+    await peer.close();
+  }
+});

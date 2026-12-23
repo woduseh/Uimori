@@ -666,19 +666,22 @@ export const SceneProseBody = memo(function SceneProseBody({
             <LoadingState presentation="inline" label={'한국어 번역을 생성하고 있어요…'} />
           </div>
         )}
-        {mode === 'translation' && !validTranslation && translation?.status === 'running' && (
-          <StreamingResponse
-            key={translation.id}
-            taskKind="translation"
-            taskId={translation.id}
-            taskStatus="running"
-            isNativeWork={isNativeWork}
-            imageAliases={imageAliases}
-            botAssetsEnabled={!disableBotAssets}
-            quietUntilText
-            onText={(arrived) => setStreamingTranslationJob(arrived ? translation.id : '')}
-          />
-        )}
+        {mode === 'translation' &&
+          !validTranslation &&
+          translation?.status === 'running' &&
+          translation.executionMode !== 'batch' && (
+            <StreamingResponse
+              key={translation.id}
+              taskKind="translation"
+              taskId={translation.id}
+              taskStatus="running"
+              isNativeWork={isNativeWork}
+              imageAliases={imageAliases}
+              botAssetsEnabled={!disableBotAssets}
+              quietUntilText
+              onText={(arrived) => setStreamingTranslationJob(arrived ? translation.id : '')}
+            />
+          )}
         {translationStreaming ? null : hasPackages && !presentation ? (
           <LoadingState presentation="placeholder" label={'봇 화면을 준비하고 있어요…'} />
         ) : nativeDisplay ? (

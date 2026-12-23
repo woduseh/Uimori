@@ -10,11 +10,16 @@ import {
 
 export class ResponseStreamError extends Error {}
 
+export type ResponseStreamConnectionState = 'connected' | 'reconnecting' | 'halted';
+export type ResponseStreamHaltReason = 'auth' | 'stream_error';
+
 export type ResponseStreamSnapshot = {
   readonly segments: readonly (readonly [string, string])[];
   readonly status: string;
   readonly thought: string;
   readonly disconnected: boolean;
+  readonly connectionState: ResponseStreamConnectionState;
+  readonly haltReason?: ResponseStreamHaltReason;
   readonly loaded: boolean;
 };
 
@@ -22,6 +27,7 @@ export type ResponseStreamStore = {
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => ResponseStreamSnapshot;
   start: () => void;
+  reconnect: () => void;
   setVisible: (visible: boolean) => void;
   dispose: () => void;
 };
@@ -121,6 +127,7 @@ export function createResponseStreamStore(options: {
     status: 'running',
     thought: '',
     disconnected: false,
+    connectionState: 'connected',
     loaded: false,
   };
 
@@ -133,6 +140,7 @@ export function createResponseStreamStore(options: {
   let frame = 0;
   let closed = true;
   let terminal = false;
+  let haltReason: ResponseStreamHaltReason | undefined;
   let polling = false;
   let cursor = 0;
   let failures = 0;
@@ -144,12 +152,16 @@ export function createResponseStreamStore(options: {
     const nextStatus = patch.status ?? snapshot.status;
     const nextThought = patch.thought ?? snapshot.thought;
     const nextDisconnected = patch.disconnected ?? snapshot.disconnected;
+    const nextConnectionState = patch.connectionState ?? snapshot.connectionState;
+    const nextHaltReason = 'haltReason' in patch ? patch.haltReason : snapshot.haltReason;
     const nextLoaded = patch.loaded ?? snapshot.loaded;
     if (
       nextSegments === snapshot.segments &&
       nextStatus === snapshot.status &&
       nextThought === snapshot.thought &&
       nextDisconnected === snapshot.disconnected &&
+      nextConnectionState === snapshot.connectionState &&
+      nextHaltReason === snapshot.haltReason &&
       nextLoaded === snapshot.loaded
     )
       return;
@@ -158,6 +170,8 @@ export function createResponseStreamStore(options: {
       status: nextStatus,
       thought: nextThought,
       disconnected: nextDisconnected,
+      connectionState: nextConnectionState,
+      ...(nextHaltReason ? { haltReason: nextHaltReason } : {}),
       loaded: nextLoaded,
     };
     for (const listener of [...listeners]) listener();
@@ -194,6 +208,7 @@ export function createResponseStreamStore(options: {
       added = true;
     }
     failures = 0;
+    haltReason = undefined;
     const nextThought = page.thought ?? '';
     if (page.status !== 'running' && !page.hasMore) {
       terminal = true;
@@ -204,6 +219,8 @@ export function createResponseStreamStore(options: {
         status: page.status,
         thought: nextThought,
         disconnected: false,
+        connectionState: 'connected',
+        haltReason: undefined,
         loaded: true,
       });
     } else {
@@ -211,6 +228,8 @@ export function createResponseStreamStore(options: {
         status: page.status,
         thought: nextThought,
         disconnected: false,
+        connectionState: 'connected',
+        haltReason: undefined,
       });
       if (added && !settled && !frame) frame = scheduleFrame(() => commitSegments());
     }
@@ -220,12 +239,13 @@ export function createResponseStreamStore(options: {
     while (!terminal && pushed.length && pushed[0].after <= cursor) receive(pushed.shift()!);
   };
 
-  const stop = () => {
+  const stop = (reason: ResponseStreamHaltReason) => {
     terminal = true;
+    haltReason = reason;
     pushed.length = 0;
     cancelTimeout(timer);
     timer = undefined;
-    emit({ disconnected: true });
+    emit({ disconnected: true, connectionState: 'halted', haltReason: reason });
   };
 
   const schedule = (delay: number) => {
@@ -238,7 +258,7 @@ export function createResponseStreamStore(options: {
 
   const retry = () => {
     if (!reading()) return;
-    emit({ disconnected: true });
+    emit({ disconnected: true, connectionState: 'reconnecting', haltReason: undefined });
     schedule(Math.min(10000, 1200 * 2 ** Math.min(failures++, 3)));
   };
 
@@ -271,7 +291,7 @@ export function createResponseStreamStore(options: {
     } catch (error) {
       if (closed) return;
       if (error instanceof ApiError && [401, 403].includes(error.status)) {
-        stop();
+        stop('auth');
         return;
       }
       if (error instanceof ApiError && error.status === 404) {
@@ -282,11 +302,18 @@ export function createResponseStreamStore(options: {
         if (closed || terminal) return;
         if (!isResponseTaskActive(task)) {
           terminal = true;
-          emit({ status: task!, loaded: true });
+          haltReason = undefined;
+          emit({
+            status: task!,
+            disconnected: false,
+            connectionState: 'connected',
+            haltReason: undefined,
+            loaded: true,
+          });
           return;
         }
       } else if (error instanceof ResponseStreamError) {
-        stop();
+        stop('stream_error');
         return;
       }
       retry();
@@ -326,6 +353,7 @@ export function createResponseStreamStore(options: {
     frame = 0;
     closed = false;
     terminal = false;
+    haltReason = undefined;
     polling = false;
     cursor = 0;
     failures = 0;
@@ -334,6 +362,8 @@ export function createResponseStreamStore(options: {
       status: 'running',
       thought: '',
       disconnected: false,
+      connectionState: 'connected',
+      haltReason: undefined,
       loaded: false,
     });
     unwatch = settled
@@ -350,7 +380,7 @@ export function createResponseStreamStore(options: {
             try {
               receivePushed();
             } catch {
-              stop();
+              stop('stream_error');
               return;
             }
             if (terminal || polling) return;
@@ -363,6 +393,41 @@ export function createResponseStreamStore(options: {
           },
         });
     unlisten = listenResume(resume);
+    void poll();
+  };
+
+  const reconnect = () => {
+    if (closed) return;
+    if (terminal && !haltReason) return;
+    const resetStream = haltReason === 'stream_error';
+    const wasDisconnected = snapshot.disconnected || terminal;
+    terminal = false;
+    haltReason = undefined;
+    failures = 0;
+    pushed.length = 0;
+    cancelTimeout(timer);
+    timer = undefined;
+    if (resetStream) {
+      cursor = 0;
+      texts = new Map();
+      offsets = new Map();
+      if (frame) {
+        cancelFrame(frame);
+        frame = 0;
+      }
+      emit({
+        segments: INITIAL_SEGMENTS,
+        disconnected: true,
+        connectionState: 'reconnecting',
+        haltReason: undefined,
+      });
+    } else if (wasDisconnected) {
+      emit({
+        disconnected: true,
+        connectionState: 'reconnecting',
+        haltReason: undefined,
+      });
+    }
     void poll();
   };
 
@@ -382,6 +447,7 @@ export function createResponseStreamStore(options: {
     },
     getSnapshot: () => snapshot,
     start,
+    reconnect,
     setVisible,
     dispose,
   };
