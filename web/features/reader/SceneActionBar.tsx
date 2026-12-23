@@ -153,6 +153,8 @@ export function SceneActionBar({
         </>
       )}
       <BookmarkButton
+        chatId={source.chatId}
+        sourceId={source.id}
         handle={bookmark}
         title={sceneNumber ? `장면 ${formatNumber(sceneNumber)}` : '첫 메시지'}
         disabled={!!editor || !!pending}
