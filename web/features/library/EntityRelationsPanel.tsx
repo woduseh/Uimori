@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import { useEffect, useMemo, useState } from 'react';
+import { type Ref, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import {
   RELATION_DIRECTIONS,
   RELATION_VISIBILITIES,
@@ -14,6 +14,7 @@ import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { Badge } from '../../ui/Badge.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
@@ -77,7 +78,12 @@ function applyRelationFieldToDraft(
   }
 }
 
+export type EntityRelationsPanelHandle = {
+  saveDirty: () => Promise<boolean>;
+};
+
 export function EntityRelationsPanel({
+  ref,
   contentId,
   entities,
   relations,
@@ -86,6 +92,7 @@ export function EntityRelationsPanel({
   onMutated,
   onDirtyChange,
 }: {
+  ref?: Ref<EntityRelationsPanelHandle>;
   contentId: string;
   entities: readonly NarrativeEntity[];
   relations: readonly NarrativeRelation[];
@@ -98,6 +105,9 @@ export function EntityRelationsPanel({
   const [draft, setDraft] = useState<RelationDraft | null>(null);
   const [baseRelation, setBaseRelation] = useState<NarrativeRelation | null>(null);
   const [conflict, setConflict] = useState<RelationConflictState | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<
+    { kind: 'new' } | { kind: 'edit'; relation: NarrativeRelation } | null
+  >(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -126,7 +136,7 @@ export function EntityRelationsPanel({
     [relations, filterEntityId]
   );
 
-  function openNew() {
+  function applyOpenNew() {
     if (activeEntities.length < 2) return;
     setError(null);
     setNotice(null);
@@ -145,7 +155,16 @@ export function EntityRelationsPanel({
     });
   }
 
-  function openEdit(rel: NarrativeRelation) {
+  function openNew() {
+    if (busy || activeEntities.length < 2) return;
+    if (draft !== null) {
+      setPendingSwitch({ kind: 'new' });
+      return;
+    }
+    applyOpenNew();
+  }
+
+  function applyOpenEdit(rel: NarrativeRelation) {
     setError(null);
     setNotice(null);
     setBaseRelation(rel);
@@ -163,15 +182,25 @@ export function EntityRelationsPanel({
     });
   }
 
-  async function saveRelation() {
-    if (!draft || busy) return;
+  function openEdit(rel: NarrativeRelation) {
+    if (busy || draft?.id === rel.id) return;
+    if (draft !== null) {
+      setPendingSwitch({ kind: 'edit', relation: rel });
+      return;
+    }
+    applyOpenEdit(rel);
+  }
+
+  async function saveRelation(): Promise<boolean> {
+    if (!draft) return true;
+    if (busy) return false;
     if (draft.fromEntityId === draft.toEntityId) {
       setError('서로 다른 두 항목을 선택해 주세요.');
-      return;
+      return false;
     }
     if (!draft.relationKind.trim()) {
       setError('관계 이름을 입력해 주세요.');
-      return;
+      return false;
     }
     setBusy(true);
     setError(null);
@@ -198,6 +227,7 @@ export function EntityRelationsPanel({
         setConflict(null);
         await onMutated(res.contentRevision);
         setNotice('관계를 추가했어요.');
+        return true;
       } else {
         const base =
           baseRelation && baseRelation.id === draft.id
@@ -215,7 +245,7 @@ export function EntityRelationsPanel({
           setBaseRelation(null);
           setConflict(null);
           setNotice('변경된 내용이 없어요.');
-          return;
+          return true;
         }
         const res = await callEndpoint(narrativeEndpoints.updateRelation, {
           id: contentId,
@@ -228,6 +258,7 @@ export function EntityRelationsPanel({
         setConflict(null);
         await onMutated(res.contentRevision);
         setNotice('관계를 저장했어요.');
+        return true;
       }
     } catch (caught) {
       const conflictInfo = parseGraphConflictError<NarrativeRelation>(caught, 'relation');
@@ -264,10 +295,15 @@ export function EntityRelationsPanel({
       } else {
         setError(toUiMessage(caught, '관계를 저장하지 못했어요.'));
       }
+      return false;
     } finally {
       setBusy(false);
     }
   }
+
+  useImperativeHandle(ref, () => ({
+    saveDirty: () => (draft ? saveRelation() : Promise.resolve(true)),
+  }));
 
   function handleChooseConflictField(field: string, choice: 'local' | 'server') {
     if (!conflict) return;
@@ -629,6 +665,19 @@ export function EntityRelationsPanel({
           })}
         </div>
       )}
+      <ConfirmDialog
+        open={pendingSwitch !== null}
+        title="저장하지 않은 관계 변경이 있어요"
+        body="다른 관계로 이동하면 지금 입력 중인 내용이 저장되지 않고 사라져요."
+        action="저장하지 않고 이동"
+        onCancel={() => setPendingSwitch(null)}
+        onConfirm={() => {
+          const target = pendingSwitch;
+          setPendingSwitch(null);
+          if (target?.kind === 'edit') applyOpenEdit(target.relation);
+          else if (target?.kind === 'new') applyOpenNew();
+        }}
+      />
     </div>
   );
 }

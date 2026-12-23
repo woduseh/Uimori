@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   NARRATIVE_ENTITY_KINDS,
   normalizeEntitySlug,
@@ -25,7 +25,7 @@ import { AddIcon, DeleteIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { formatEntityKindLabel } from '../story/narrative-labels.js';
 import { EntityAvatar } from './EntityAvatar.js';
 import { EntityProjectionSection, projectionBadges } from './EntityProjectionSection.js';
-import { EntityVoiceSection } from './EntityVoiceSection.js';
+import { EntityVoiceSection, type EntityVoiceSectionHandle } from './EntityVoiceSection.js';
 import { GraphConflictBanner } from './GraphConflictBanner.js';
 import {
   diffEntityPatch,
@@ -187,7 +187,12 @@ function applyEntityFieldToDraft(
   }
 }
 
+export type EntityDetailPanelHandle = {
+  saveDirty: () => Promise<boolean>;
+};
+
 export function EntityDetailPanel({
+  ref,
   contentId,
   entities,
   voiceSeeds,
@@ -196,6 +201,7 @@ export function EntityDetailPanel({
   onMutated,
   onDirtyChange,
 }: {
+  ref?: Ref<EntityDetailPanelHandle>;
   contentId: string;
   entities: readonly NarrativeEntity[];
   voiceSeeds: readonly NarrativeVoiceSeed[];
@@ -248,6 +254,7 @@ export function EntityDetailPanel({
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const editGenRef = useRef(0);
+  const voiceSectionRef = useRef<EntityVoiceSectionHandle>(null);
 
   useEffect(() => {
     onDirtyChange?.(dirty || voiceDirty);
@@ -357,12 +364,13 @@ export function EntityDetailPanel({
     setError(null);
   }
 
-  async function saveEntity() {
-    if (!draft || saving) return;
+  async function saveEntity(): Promise<boolean> {
+    if (!draft) return true;
+    if (saving) return false;
     const trimmedName = draft.name.trim();
     if (!trimmedName) {
       setError('항목 이름을 입력해 주세요.');
-      return;
+      return false;
     }
     const resolvedSlug = draft.slug.trim()
       ? normalizeEntitySlug(draft.slug, 'item')
@@ -393,7 +401,8 @@ export function EntityDetailPanel({
           id: contentId,
           ...candidate,
         });
-        if (editGenRef.current === saveGen) {
+        const clean = editGenRef.current === saveGen;
+        if (clean) {
           setSelectedId(res.entity.id);
           setDraft(draftFromEntity(res.entity));
           setBaseEntity(res.entity);
@@ -406,6 +415,7 @@ export function EntityDetailPanel({
         }
         await onMutated(res.contentRevision);
         setNotice(`${res.entity.name} 항목을 추가했어요.`);
+        return clean;
       } else {
         const base = baseEntity && baseEntity.id === targetId ? baseEntity : currentEntity;
         const diff = base
@@ -419,7 +429,7 @@ export function EntityDetailPanel({
           setConflict(null);
           setDirty(false);
           setNotice('변경된 내용이 없어요.');
-          return;
+          return true;
         }
         const res = await callEndpoint(narrativeEndpoints.updateEntity, {
           id: contentId,
@@ -427,7 +437,8 @@ export function EntityDetailPanel({
           ...diff.patch,
           ...(base ? { expectedUpdatedAt: base.updatedAt, baseFields: diff.baseFields } : {}),
         });
-        if (editGenRef.current === saveGen) {
+        const clean = editGenRef.current === saveGen;
+        if (clean) {
           setDraft(draftFromEntity(res.entity));
           setBaseEntity(res.entity);
           setConflict(null);
@@ -437,6 +448,7 @@ export function EntityDetailPanel({
         }
         await onMutated(res.contentRevision);
         setNotice(`${res.entity.name} 항목을 저장했어요.`);
+        return clean;
       }
     } catch (caught) {
       const conflictInfo = parseGraphConflictError<NarrativeEntity>(caught, 'entity');
@@ -509,10 +521,19 @@ export function EntityDetailPanel({
       } else {
         setError(toUiMessage(caught, '항목을 저장하지 못했어요.'));
       }
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  useImperativeHandle(ref, () => ({
+    saveDirty: async () => {
+      if (dirty && !(await saveEntity())) return false;
+      if (voiceSectionRef.current && !(await voiceSectionRef.current.saveDirty())) return false;
+      return true;
+    },
+  }));
 
   function handleChooseConflictField(field: string, choice: 'local' | 'server') {
     if (!conflict) return;
@@ -974,6 +995,7 @@ export function EntityDetailPanel({
             </details>
 
             <EntityVoiceSection
+              ref={voiceSectionRef}
               key={draft.id ?? '__new__'}
               contentId={contentId}
               entityId={currentEntity?.id ?? null}
