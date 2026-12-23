@@ -1,6 +1,6 @@
 import { narrativeEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type Ref, useMemo, useState } from 'react';
+import { type Ref, type SubmitEvent, useMemo, useState } from 'react';
 import {
   EPISTEMIC_HOLDER_STATES,
   type EpistemicHolderState,
@@ -163,7 +163,7 @@ export function SelectionNarrativePopover({
     };
   }
 
-  async function handleSubmit(event: FormEvent) {
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setError(null);

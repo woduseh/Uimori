@@ -1,6 +1,13 @@
 import { type MaintenanceStatus, personalWorkspaceEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
-import { createContext, type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  type SubmitEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   ApiError,
   callEndpoint,
@@ -24,7 +31,7 @@ type AccessTokenFormProps = {
   busy: boolean;
   submitLabel: string;
   onTokenChange: (value: string) => void;
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
 };
 
 export function AccessTokenForm({
@@ -126,7 +133,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     };
   }, [isRunning, resetSignIn, refetchSession]);
 
-  const submitLogin = async (event: React.FormEvent<HTMLFormElement>) => {
+  const submitLogin = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const wasReauth = reauthRequired;
     setExpiredNotice(false);
@@ -145,7 +152,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
   if (authenticated || everAuthenticated.current) {
     return (
-      <SessionRequiredContext.Provider value={session?.required ?? false}>
+      <SessionRequiredContext value={session?.required ?? false}>
         <div className="session-gate-backdrop" inert={reauthRequired}>
           {children}
         </div>
@@ -172,7 +179,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
             </div>
           </div>
         )}
-      </SessionRequiredContext.Provider>
+      </SessionRequiredContext>
     );
   }
 

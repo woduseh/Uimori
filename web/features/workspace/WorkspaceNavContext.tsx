@@ -2,7 +2,6 @@ import type { SettingTarget } from '../settings/settings-categories.js';
 import { libraryEndpoints } from '#contracts';
 import {
   createContext,
-  type MutableRefObject,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -144,7 +143,7 @@ export type WorkspaceActions = {
   navigationOpener: RefObject<HTMLButtonElement | null>;
   navigationReturnFocus: RefObject<HTMLButtonElement | null>;
   searchOpener: RefObject<HTMLElement | null>;
-  helperNavigationActions: MutableRefObject<HelperNavigationActions | null>;
+  helperNavigationActions: RefObject<HelperNavigationActions | null>;
   newStoryView: RefObject<{ key: number; active: boolean }>;
   modelPickerScope: RefObject<string | null>;
   composerFocusChat: RefObject<string | null>;

@@ -364,9 +364,7 @@ function CodeFieldBridgeProvider({ children }: { children: ReactNode }) {
   const ask = useEditorHelperAsk();
   const field = usePublishedEditorField();
   const bridge = useMemo(() => ({ ask, field }), [ask, field]);
-  return (
-    <CodeFieldEditorContext.Provider value={bridge}>{children}</CodeFieldEditorContext.Provider>
-  );
+  return <CodeFieldEditorContext value={bridge}>{children}</CodeFieldEditorContext>;
 }
 export function ResourceEditorProvider({
   value,
@@ -403,7 +401,7 @@ export function ResourceEditorProvider({
     return () => window.removeEventListener(conflictReviewEvent, review);
   }, [value.session]);
   return (
-    <EditorContextValue.Provider value={value}>
+    <EditorContextValue value={value}>
       <CodeFieldBridgeProvider>
         <div ref={root} className="resource-editor" onFocusCapture={value.activate}>
           {children}
@@ -431,7 +429,7 @@ export function ResourceEditorProvider({
           />
         </div>
       </CodeFieldBridgeProvider>
-    </EditorContextValue.Provider>
+    </EditorContextValue>
   );
 }
 
