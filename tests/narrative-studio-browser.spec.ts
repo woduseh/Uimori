@@ -1625,3 +1625,260 @@ test('NARRUI11 author visual presets, expression aliases and conditional designs
     },
   });
 });
+
+test('NARRUI12 top-bar save and savedVersionBusy respond to narrative graphDirty alone', async ({
+  page,
+  request,
+}) => {
+  const title = `서사 통합 저장 ${Date.now()}`;
+  const { content } = await seedNativeWork(request, title, { withEntitiesAndSecret: true });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+
+  const studio = page.locator('.library-content-editor');
+  const saveButton = studio.getByRole('button', { name: '변경사항 저장', exact: true });
+  const startChatButton = studio.getByRole('button', { name: '채팅 시작', exact: true });
+
+  await selectEditorSection(studio, '인물과 세계');
+  await expect(studio.getByTestId('entity-graph-editor')).toBeVisible();
+  await expect(saveButton).toBeDisabled();
+  await expect(startChatButton).toBeEnabled();
+
+  // Select 서하 and edit only a narrative entity field (main content remains clean)
+  await studio.getByRole('button', { name: /^서하/ }).click();
+  const updatedSummary = '비 오는 밤마다 오래된 서점의 문을 닫고 손님을 기다리는 점주.';
+  await studio.getByRole('textbox', { name: '핵심 요약', exact: true }).fill(updatedSummary);
+
+  await expect(saveButton).toBeEnabled();
+  await expect(startChatButton).toBeDisabled();
+
+  // Verify library item menu actions are also disabled via savedVersionBusy
+  await studio.locator('summary[aria-label="자료 메뉴"]').click();
+  await expect(page.getByRole('button', { name: '설정 후 새 채팅', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '봇 테마', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '자료 백업', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  // Click top-bar save -> persists narrative entity and clears graphDirty
+  await saveButton.click();
+  await expect(saveButton).toBeDisabled();
+  await expect(startChatButton).toBeEnabled();
+
+  const graph = await apiJson<{ entities: { name: string; summaryMd: string }[] }>(
+    request,
+    'GET',
+    `/api/content/${content.id}/narrative-graph`
+  );
+  expect(graph.entities.find((e) => e.name === '서하')?.summaryMd).toBe(updatedSummary);
+});
+
+test('NARRUI13 save-and-leave persists all dirty narrative sub-panels and aborts with failing tab reveal on validation error', async ({
+  page,
+  request,
+}) => {
+  const title = `저장하고 이동 서사 ${Date.now()}`;
+  const { content } = await seedNativeWork(request, title, { withEntitiesAndSecret: true });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+
+  const studio = page.locator('.library-content-editor');
+  await selectEditorSection(studio, '인물과 세계');
+  const graphEditor = studio.getByTestId('entity-graph-editor');
+  await expect(graphEditor).toBeVisible();
+
+  // 1. Open an invalid relation draft (empty relation name), switch away from relations & narrative tab
+  await graphEditor.getByRole('tab', { name: /^관계/ }).click();
+  await graphEditor.getByTestId('relation-add-button').click();
+  await expect(graphEditor.getByTestId('relation-editor')).toBeVisible();
+  await graphEditor.getByRole('tab', { name: /^인물과 항목/ }).click();
+  await selectEditorSection(studio, '기본 정보');
+
+  // Attempt to leave via LibraryPanel -> click 저장하고 이동 -> validation fails, navigation aborts, failing sub-tab revealed
+  await studio.getByRole('button', { name: '서재 목록', exact: true }).click();
+  const libraryLeaveDialog = page.getByRole('alertdialog', {
+    name: '미저장 자료 확인',
+    exact: true,
+  });
+  await expect(libraryLeaveDialog).toBeVisible();
+  await libraryLeaveDialog.getByRole('button', { name: '저장하고 이동', exact: true }).click();
+
+  // Still on editor, dialog stayed open; close dialog with 계속 편집 to inspect revealed failing tab
+  await expect(libraryLeaveDialog).toBeVisible();
+  await libraryLeaveDialog.getByRole('button', { name: '계속 편집', exact: true }).click();
+  await expect(libraryLeaveDialog).toBeHidden();
+  await expect(graphEditor.getByTestId('relation-editor')).toBeVisible();
+  await expect(graphEditor.getByTestId('entity-graph-relations')).toContainText(
+    '관계 이름을 입력해 주세요.'
+  );
+
+  // 2. Fix relation draft AND dirty entity, voice seed, epistemic, and holder simultaneously
+  const relationEditor = graphEditor.getByTestId('relation-editor');
+  await relationEditor.getByRole('textbox', { name: '관계 이름', exact: true }).fill('단골과 점주');
+  await relationEditor
+    .getByRole('textbox', { name: '관계 설명', exact: true })
+    .fill('서점에서 자주 마주치며 조용히 안부를 묻는 사이.');
+
+  await graphEditor.getByRole('tab', { name: /^인물과 항목/ }).click();
+  await graphEditor.getByRole('button', { name: /^서하/ }).click();
+  const updatedEntitySummary = '우산을 빌려주며 동생을 지켜보는 서점 점주.';
+  await graphEditor
+    .getByRole('textbox', { name: '핵심 요약', exact: true })
+    .fill(updatedEntitySummary);
+  await graphEditor.getByTestId('voice-seed-add-button').click();
+  const voiceSeedEditor = graphEditor.getByTestId('voice-seed-editor');
+  const voiceSeedText = '비가 많이 오네요. 우산 두고 가셔도 괜찮아요.';
+  await voiceSeedEditor
+    .getByRole('textbox', { name: '예문 원문', exact: true })
+    .fill(voiceSeedText);
+
+  await graphEditor.getByRole('tab', { name: /^비밀과 인식/ }).click();
+  const updatedRevealCondition = '오래된 사진 뒷면의 날짜를 확인했을 때';
+  await graphEditor
+    .getByRole('textbox', { name: /^공개 조건 \(선택\)/ })
+    .fill(updatedRevealCondition);
+  const yujinHolderCard = graphEditor
+    .getByTestId('epistemic-holder-card')
+    .filter({ hasText: '유진' })
+    .first();
+  await yujinHolderCard.locator('.studio-holder-toggle').click();
+  const updatedPerceived = '서하가 그저 친절한 동네 서점 주인이라고 철석같이 믿는다.';
+  await yujinHolderCard
+    .getByRole('textbox', { name: '인물이 믿는 내용', exact: true })
+    .fill(updatedPerceived);
+
+  // Leave via LibraryPanel -> click 저장하고 이동 -> all 5 drafts persist and navigation completes
+  await studio.getByRole('button', { name: '서재 목록', exact: true }).click();
+  await expect(libraryLeaveDialog).toBeVisible();
+  await libraryLeaveDialog.getByRole('button', { name: '저장하고 이동', exact: true }).click();
+  await expect(libraryLeaveDialog).toBeHidden();
+  await expect(studio).toBeHidden();
+
+  const savedGraph = await apiJson<{
+    entities: { name: string; summaryMd: string }[];
+    voiceSeeds: { textMd: string }[];
+    relations: { relationKind: string; summaryMd: string }[];
+    epistemics: {
+      title: string;
+      revealConditionMd: string;
+      holders: { holderEntityId: string; perceivedMd: string }[];
+    }[];
+  }>(request, 'GET', `/api/content/${content.id}/narrative-graph`);
+  expect(savedGraph.entities.find((e) => e.name === '서하')?.summaryMd).toBe(updatedEntitySummary);
+  expect(savedGraph.voiceSeeds.some((s) => s.textMd === voiceSeedText)).toBe(true);
+  expect(savedGraph.relations.some((r) => r.relationKind === '단골과 점주')).toBe(true);
+  expect(savedGraph.epistemics[0]?.revealConditionMd).toBe(updatedRevealCondition);
+  expect(savedGraph.epistemics[0]?.holders.some((h) => h.perceivedMd === updatedPerceived)).toBe(
+    true
+  );
+
+  // 3. Re-open work, edit narrative entity, and leave via WorkspaceDialogs (편집 중인 자료)
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+  await selectEditorSection(studio, '인물과 세계');
+  await studio.getByRole('button', { name: /^서하/ }).click();
+  const secondEntitySummary = '워크스페이스 이동 직전 저장된 서하의 요약.';
+  await studio.getByRole('textbox', { name: '핵심 요약', exact: true }).fill(secondEntitySummary);
+
+  await page.getByRole('button', { name: '프롬프트', exact: true }).click();
+  const workspaceLeaveDialog = page.getByRole('dialog', { name: '편집 중인 자료', exact: true });
+  await expect(workspaceLeaveDialog).toBeVisible();
+  await workspaceLeaveDialog.getByRole('button', { name: '저장하고 이동', exact: true }).click();
+  await expect(workspaceLeaveDialog).toBeHidden();
+
+  const savedGraphAfterWorkspaceLeave = await apiJson<{
+    entities: { name: string; summaryMd: string }[];
+  }>(request, 'GET', `/api/content/${content.id}/narrative-graph`);
+  expect(savedGraphAfterWorkspaceLeave.entities.find((e) => e.name === '서하')?.summaryMd).toBe(
+    secondEntitySummary
+  );
+});
+
+test('NARRUI14 EntityRelationsPanel prompts confirmation before replacing an active relation draft', async ({
+  page,
+  request,
+}) => {
+  const title = `관계 전환 보호 ${Date.now()}`;
+  const { content, entities } = await seedNativeWork(request, title, {
+    withEntitiesAndSecret: true,
+  });
+  const [seoha, yujin] = entities;
+  await apiJson(request, 'POST', `/api/content/${content.id}/narrative-relations`, {
+    fromEntityId: seoha!.id,
+    toEntityId: yujin!.id,
+    relationKind: '친언니',
+    direction: 'directed',
+    summaryMd: '초기 관계 설명 1',
+    voiceHintMd: '',
+    visibility: 'public',
+    epistemicId: null,
+  });
+  await apiJson(request, 'POST', `/api/content/${content.id}/narrative-relations`, {
+    fromEntityId: yujin!.id,
+    toEntityId: seoha!.id,
+    relationKind: '단골손님',
+    direction: 'directed',
+    summaryMd: '초기 관계 설명 2',
+    voiceHintMd: '',
+    visibility: 'public',
+    epistemicId: null,
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+
+  const studio = page.locator('.library-content-editor');
+  await selectEditorSection(studio, '인물과 세계');
+  const graphEditor = studio.getByTestId('entity-graph-editor');
+  await graphEditor.getByRole('tab', { name: /^관계/ }).click();
+
+  // Open edit on the first relation and modify it
+  const firstCard = graphEditor.getByTestId('relation-card').filter({ hasText: '친언니' }).first();
+  await firstCard.getByRole('button', { name: '편집', exact: true }).click();
+  const relationEditor = graphEditor.getByTestId('relation-editor');
+  await relationEditor
+    .getByRole('textbox', { name: '관계 설명', exact: true })
+    .fill('수정 중인 친언니 설명');
+
+  // Click 관계 추가 -> ConfirmDialog appears -> cancel preserves draft
+  await graphEditor.getByTestId('relation-add-button').click();
+  const confirmDialog = page.getByRole('alertdialog', {
+    name: '저장하지 않은 관계 변경이 있어요',
+    exact: true,
+  });
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(confirmDialog).toBeHidden();
+  await expect(relationEditor.getByRole('textbox', { name: '관계 이름', exact: true })).toHaveValue(
+    '친언니'
+  );
+  await expect(relationEditor.getByRole('textbox', { name: '관계 설명', exact: true })).toHaveValue(
+    '수정 중인 친언니 설명'
+  );
+
+  // Click 편집 on the second relation -> ConfirmDialog appears -> confirm switches to second relation
+  const secondCard = graphEditor
+    .getByTestId('relation-card')
+    .filter({ hasText: '단골손님' })
+    .first();
+  await secondCard.getByRole('button', { name: '편집', exact: true }).click();
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole('button', { name: '저장하지 않고 이동', exact: true }).click();
+  await expect(confirmDialog).toBeHidden();
+  await expect(relationEditor.getByRole('textbox', { name: '관계 이름', exact: true })).toHaveValue(
+    '단골손님'
+  );
+  await expect(relationEditor.getByRole('textbox', { name: '관계 설명', exact: true })).toHaveValue(
+    '초기 관계 설명 2'
+  );
+});

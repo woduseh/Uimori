@@ -1,6 +1,6 @@
 import { narrativeEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { PackageImage } from '../../../core/package-images.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -8,21 +8,30 @@ import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { CastIcon, RelationIcon, SecretIcon } from '../../ui/ui-icons.js';
-import { EntityDetailPanel } from './EntityDetailPanel.js';
-import { EntityEpistemicsPanel } from './EntityEpistemicsPanel.js';
-import { EntityRelationsPanel } from './EntityRelationsPanel.js';
+import { EntityDetailPanel, type EntityDetailPanelHandle } from './EntityDetailPanel.js';
+import {
+  EntityEpistemicsPanel,
+  type EntityEpistemicsPanelHandle,
+} from './EntityEpistemicsPanel.js';
+import { EntityRelationsPanel, type EntityRelationsPanelHandle } from './EntityRelationsPanel.js';
 import './narrative-studio.css';
 import './studio-redesign.css';
 
 type GraphTab = 'entities' | 'relations' | 'epistemics';
 
+export type EntityGraphEditorHandle = {
+  saveAll: () => Promise<boolean>;
+};
+
 export function EntityGraphEditor({
+  ref,
   contentId,
   isNativeWork,
   images,
   onGraphMutated,
   onDirtyChange,
 }: {
+  ref?: Ref<EntityGraphEditorHandle>;
   contentId: string;
   isNativeWork: boolean;
   images: readonly PackageImage[];
@@ -37,12 +46,33 @@ export function EntityGraphEditor({
   const [entitiesDirty, setEntitiesDirty] = useState(false);
   const [relationsDirty, setRelationsDirty] = useState(false);
   const [epistemicsDirty, setEpistemicsDirty] = useState(false);
+  const entitiesRef = useRef<EntityDetailPanelHandle>(null);
+  const relationsRef = useRef<EntityRelationsPanelHandle>(null);
+  const epistemicsRef = useRef<EntityEpistemicsPanelHandle>(null);
 
   const anyDirty = entitiesDirty || relationsDirty || epistemicsDirty;
   useEffect(() => {
     onDirtyChange?.(anyDirty);
     return () => onDirtyChange?.(false);
   }, [anyDirty, onDirtyChange]);
+
+  useImperativeHandle(ref, () => ({
+    saveAll: async () => {
+      if (entitiesRef.current && !(await entitiesRef.current.saveDirty())) {
+        setTab('entities');
+        return false;
+      }
+      if (relationsRef.current && !(await relationsRef.current.saveDirty())) {
+        setTab('relations');
+        return false;
+      }
+      if (epistemicsRef.current && !(await epistemicsRef.current.saveDirty())) {
+        setTab('epistemics');
+        return false;
+      }
+      return true;
+    },
+  }));
 
   const graphQuery = useQuery({
     queryKey: queryKeys.narrativeGraph(contentId),
@@ -113,6 +143,7 @@ export function EntityGraphEditor({
 
       <div hidden={tab !== 'entities'}>
         <EntityDetailPanel
+          ref={entitiesRef}
           contentId={contentId}
           entities={graph.entities}
           voiceSeeds={graph.voiceSeeds}
@@ -124,6 +155,7 @@ export function EntityGraphEditor({
       </div>
       <div hidden={tab !== 'relations'}>
         <EntityRelationsPanel
+          ref={relationsRef}
           contentId={contentId}
           entities={graph.entities}
           relations={graph.relations}
@@ -135,6 +167,7 @@ export function EntityGraphEditor({
       </div>
       <div hidden={tab !== 'epistemics'}>
         <EntityEpistemicsPanel
+          ref={epistemicsRef}
           contentId={contentId}
           isNativeWork={isNativeWork}
           entities={graph.entities}

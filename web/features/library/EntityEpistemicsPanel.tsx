@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   EPISTEMIC_HOLDER_STATES,
   normalizeEntitySlug,
@@ -122,7 +122,12 @@ function draftFromEpistemic(ep: NarrativeEpistemic): EpistemicDraft {
   };
 }
 
+type HolderCardHandle = {
+  saveDirty: () => Promise<boolean>;
+};
+
 function HolderCard({
+  ref,
   entity,
   entityName,
   imagesById,
@@ -134,6 +139,7 @@ function HolderCard({
   onDelete,
   onDirtyChange,
 }: {
+  ref?: Ref<HolderCardHandle>;
   entity?: NarrativeEntity;
   entityName: string;
   imagesById: ReadonlyMap<string, PackageImage>;
@@ -177,6 +183,15 @@ function HolderCard({
       });
     }
   }, [holder, dirty]);
+
+  useImperativeHandle(ref, () => ({
+    saveDirty: async () => {
+      if (!dirty) return true;
+      const saved = await onSave(draft);
+      if (saved) setDirty(false);
+      return saved;
+    },
+  }));
 
   const previewLine =
     draft.perceivedMd.trim() ||
@@ -310,7 +325,12 @@ function HolderCard({
   );
 }
 
+export type EntityEpistemicsPanelHandle = {
+  saveDirty: () => Promise<boolean>;
+};
+
 export function EntityEpistemicsPanel({
+  ref,
   contentId,
   isNativeWork,
   entities,
@@ -319,6 +339,7 @@ export function EntityEpistemicsPanel({
   onMutated,
   onDirtyChange,
 }: {
+  ref?: Ref<EntityEpistemicsPanelHandle>;
   contentId: string;
   isNativeWork: boolean;
   entities: readonly NarrativeEntity[];
@@ -355,6 +376,8 @@ export function EntityEpistemicsPanel({
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const editGenRef = useRef(0);
+  const holderBusyRef = useRef(false);
+  const holderRefs = useRef(new Map<string, HolderCardHandle>());
 
   const handleHolderDirtyChange = useMemo(
     () => (holderEntityId: string, isHolderDirty: boolean) => {
@@ -470,15 +493,16 @@ export function EntityEpistemicsPanel({
     setError(null);
   }
 
-  async function saveEpistemic() {
-    if (!draft || saving) return;
+  async function saveEpistemic(): Promise<boolean> {
+    if (!draft) return true;
+    if (saving) return false;
     if (!draft.title.trim()) {
       setError('비밀 제목을 입력해 주세요.');
-      return;
+      return false;
     }
     if (!draft.truthMd.trim()) {
       setError('진실 원문을 입력해 주세요.');
-      return;
+      return false;
     }
     const resolvedSlug = draft.slug.trim()
       ? normalizeEntitySlug(draft.slug, 'secret')
@@ -506,7 +530,8 @@ export function EntityEpistemicsPanel({
           id: contentId,
           ...candidate,
         });
-        if (editGenRef.current === saveGen) {
+        const clean = editGenRef.current === saveGen;
+        if (clean) {
           setSelectedId(res.epistemic.id);
           setDraft(draftFromEpistemic(res.epistemic));
           setBaseEpistemic(res.epistemic);
@@ -519,6 +544,7 @@ export function EntityEpistemicsPanel({
         }
         await onMutated(res.contentRevision);
         setNotice(`${res.epistemic.title} 비밀을 추가했어요.`);
+        return clean;
       } else {
         const base =
           baseEpistemic && baseEpistemic.id === targetId ? baseEpistemic : currentEpistemic;
@@ -533,7 +559,7 @@ export function EntityEpistemicsPanel({
           setConflict(null);
           setDirty(false);
           setNotice('변경된 내용이 없어요.');
-          return;
+          return true;
         }
         const res = await callEndpoint(narrativeEndpoints.updateEpistemic, {
           id: contentId,
@@ -541,7 +567,8 @@ export function EntityEpistemicsPanel({
           ...diff.patch,
           ...(base ? { expectedUpdatedAt: base.updatedAt, baseFields: diff.baseFields } : {}),
         });
-        if (editGenRef.current === saveGen) {
+        const clean = editGenRef.current === saveGen;
+        if (clean) {
           setDraft(draftFromEpistemic(res.epistemic));
           setBaseEpistemic(res.epistemic);
           setConflict(null);
@@ -551,6 +578,7 @@ export function EntityEpistemicsPanel({
         }
         await onMutated(res.contentRevision);
         setNotice(`${res.epistemic.title} 비밀을 저장했어요.`);
+        return clean;
       }
     } catch (caught) {
       const conflictInfo = parseGraphConflictError<NarrativeEpistemic>(caught, 'epistemic');
@@ -586,6 +614,7 @@ export function EntityEpistemicsPanel({
       } else {
         setError(toUiMessage(caught, '비밀을 저장하지 못했어요.'));
       }
+      return false;
     } finally {
       setSaving(false);
     }
@@ -633,7 +662,8 @@ export function EntityEpistemicsPanel({
   }
 
   async function addHolder(holderEntityId: string) {
-    if (!currentEpistemic || !holderEntityId || holderBusy) return;
+    if (!currentEpistemic || !holderEntityId || holderBusyRef.current) return;
+    holderBusyRef.current = true;
     setHolderBusy(true);
     setError(null);
     try {
@@ -654,12 +684,14 @@ export function EntityEpistemicsPanel({
     } catch (caught) {
       setError(toUiMessage(caught, '인물별 인식을 추가하지 못했어요.'));
     } finally {
+      holderBusyRef.current = false;
       setHolderBusy(false);
     }
   }
 
   async function saveHolder(holderDraft: HolderDraft): Promise<boolean> {
-    if (!currentEpistemic || holderBusy) return false;
+    if (!currentEpistemic || holderBusyRef.current) return false;
+    holderBusyRef.current = true;
     setHolderBusy(true);
     setError(null);
     try {
@@ -680,12 +712,14 @@ export function EntityEpistemicsPanel({
       setError(toUiMessage(caught, '인물별 인식을 저장하지 못했어요.'));
       return false;
     } finally {
+      holderBusyRef.current = false;
       setHolderBusy(false);
     }
   }
 
   async function deleteHolder(holderEntityId: string) {
-    if (!currentEpistemic || holderBusy) return;
+    if (!currentEpistemic || holderBusyRef.current) return;
+    holderBusyRef.current = true;
     setHolderBusy(true);
     setError(null);
     try {
@@ -699,9 +733,21 @@ export function EntityEpistemicsPanel({
     } catch (caught) {
       setError(toUiMessage(caught, '인물별 인식을 제거하지 못했어요.'));
     } finally {
+      holderBusyRef.current = false;
       setHolderBusy(false);
     }
   }
+
+  useImperativeHandle(ref, () => ({
+    saveDirty: async () => {
+      if (dirty && !(await saveEpistemic())) return false;
+      for (const holder of currentEpistemic?.holders ?? []) {
+        const handle = holderRefs.current.get(holder.holderEntityId);
+        if (handle && !(await handle.saveDirty())) return false;
+      }
+      return true;
+    },
+  }));
 
   const showHybridNotice =
     !isNativeWork && epistemics.some((ep) => ep.disclosurePolicy === 'strict');
@@ -1067,6 +1113,10 @@ export function EntityEpistemicsPanel({
                       return (
                         <HolderCard
                           key={holderKey}
+                          ref={(handle) => {
+                            if (handle) holderRefs.current.set(holder.holderEntityId, handle);
+                            else holderRefs.current.delete(holder.holderEntityId);
+                          }}
                           entity={entityById.get(holder.holderEntityId)}
                           entityName={
                             entityNameById.get(holder.holderEntityId) ?? holder.holderEntityId

@@ -26,7 +26,7 @@ import { Dialog } from '../../ui/Dialog.js';
 import { copiedTitle } from '../story/copy-title.js';
 import { EditorChanges, PreviousVersionAction, RestoredVersionNotice } from './EditorChanges.js';
 import { EditorStudio, StudioPanel, useStudioSection } from './EditorStudio.js';
-import { EntityGraphEditor } from './EntityGraphEditor.js';
+import { EntityGraphEditor, type EntityGraphEditorHandle } from './EntityGraphEditor.js';
 import { NativeModuleFields, NativePersonaFields } from './NativeContentFields.js';
 import { NativeWorkFields } from './NativeWorkFields.js';
 import { normalizeNativeWorkControlsForSave } from './native-work-controls-helpers.js';
@@ -339,7 +339,8 @@ export function ContentEditor({
   const primaryRole = selected && !canUseContentAs(selected, category) ? selected.kind : category;
   const recentChat = selected ? recentChats?.[selected.id] : undefined;
   const [placing, setPlacing] = useState(false);
-  const busy = state.saving || placing;
+  const [graphSaving, setGraphSaving] = useState(false);
+  const busy = state.saving || placing || graphSaving;
   const [saved, setSaved] = useState<string | null>(null);
   const [saveWarnings, setSaveWarnings] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -347,6 +348,7 @@ export function ContentEditor({
   const nativeDraftDirty = state.local.unappliedFields.length > 0;
   const [portraitBusy, setPortraitBusy] = useState(false);
   const [graphDirty, setGraphDirty] = useState(false);
+  const graphEditorRef = useRef<EntityGraphEditorHandle>(null);
   const saveVersion = useRef(0);
   useEffect(
     () => () => {
@@ -355,7 +357,8 @@ export function ContentEditor({
     []
   );
   const editorUnavailable = busy || !state.ready;
-  const savedVersionBusy = editorUnavailable || dirty || nativeDraftDirty || portraitBusy;
+  const savedVersionBusy =
+    editorUnavailable || dirty || nativeDraftDirty || portraitBusy || graphDirty;
   useEffect(() => {
     onDirtyChange(dirty || busy || portraitBusy || state.creationPending || graphDirty);
   }, [dirty, busy, portraitBusy, state.creationPending, graphDirty, onDirtyChange]);
@@ -374,56 +377,88 @@ export function ContentEditor({
     setSaved(null);
     setSaveWarnings([]);
     setError(null);
+    const copying = !!copyKind;
+    const hasMainChanges =
+      copying || state.creationPending || !selected || dirty || nativeDraftDirty;
+    const hasGraphChanges = !copying && graphDirty;
+    if (!hasMainChanges && !hasGraphChanges) return !session.snapshot().dirty;
+    let savedTitle = value.title.trim() || selected?.title || '';
+    let shouldReload = false;
     try {
-      const copying = !!copyKind;
-      const copyName = copiedTitle(value.title, RESOURCE_TITLE_MAX_CHARS);
-      const nextModel: ContentEditModel = isNativeWorkContent(value)
-        ? {
-            ...value,
-            title: copying ? copyName : value.title,
-            work: normalizeNativeWorkControlsForSave(value.work),
-          }
-        : isNativePersonaContent(value) || isNativeModuleContent(value)
+      if (hasMainChanges) {
+        const copyName = copiedTitle(value.title, RESOURCE_TITLE_MAX_CHARS);
+        const nextModel: ContentEditModel = isNativeWorkContent(value)
           ? {
               ...value,
               title: copying ? copyName : value.title,
+              work: normalizeNativeWorkControlsForSave(value.work),
             }
-          : {
-              kind: copyKind ?? value.kind,
-              title: copying ? copyName : value.title,
-              description: value.description,
-              text: value.text,
-              loading: value.loading,
-              relatedIds: [],
-              package: copying
-                ? withNativeContentTitle(packageSnapshot(), copyName)
-                : packageSnapshot(),
-            };
-      const result = state.creationPending
-        ? await session.save()
-        : await session.save(nextModel, { copy: copying });
-      const item = result.saved as Content;
-      setSaved(`${item.title} 자료를 저장했어요.`);
-      if (result.creationIntent) {
-        setPlacing(true);
-        try {
-          await onCreated?.(item, result.creationOrganizationRevision ?? null);
-        } catch {
-          setSaveWarnings((warnings) => [
-            ...warnings,
-            `${item.title} 저장됨, 서재의 분류 반영을 확인해 주세요.`,
-          ]);
-        }
-      }
-      void Promise.resolve()
-        .then(reload)
-        .catch(() => {
-          if (saveVersion.current === version)
+          : isNativePersonaContent(value) || isNativeModuleContent(value)
+            ? {
+                ...value,
+                title: copying ? copyName : value.title,
+              }
+            : {
+                kind: copyKind ?? value.kind,
+                title: copying ? copyName : value.title,
+                description: value.description,
+                text: value.text,
+                loading: value.loading,
+                relatedIds: [],
+                package: copying
+                  ? withNativeContentTitle(packageSnapshot(), copyName)
+                  : packageSnapshot(),
+              };
+        const result = state.creationPending
+          ? await session.save()
+          : await session.save(nextModel, { copy: copying });
+        const item = result.saved as Content;
+        savedTitle = item.title;
+        shouldReload = true;
+        if (result.creationIntent) {
+          setPlacing(true);
+          try {
+            await onCreated?.(item, result.creationOrganizationRevision ?? null);
+          } catch {
             setSaveWarnings((warnings) => [
               ...warnings,
-              `${item.title} 저장됨, 서재 목록을 갱신하지 못했어요.`,
+              `${item.title} 저장됨, 서재의 분류 반영을 확인해 주세요.`,
             ]);
-        });
+          }
+        }
+      }
+      if (hasGraphChanges) {
+        setGraphSaving(true);
+        const graphSaved = (await graphEditorRef.current?.saveAll()) ?? true;
+        if (!graphSaved) {
+          selectSection('narrative' as AnyContentSection);
+          if (shouldReload) {
+            void Promise.resolve()
+              .then(reload)
+              .catch(() => {
+                if (saveVersion.current === version)
+                  setSaveWarnings((warnings) => [
+                    ...warnings,
+                    `${savedTitle} 저장됨, 서재 목록을 갱신하지 못했어요.`,
+                  ]);
+              });
+          }
+          return false;
+        }
+        shouldReload = true;
+      }
+      setSaved(`${savedTitle} 자료를 저장했어요.`);
+      if (shouldReload) {
+        void Promise.resolve()
+          .then(reload)
+          .catch(() => {
+            if (saveVersion.current === version)
+              setSaveWarnings((warnings) => [
+                ...warnings,
+                `${savedTitle} 저장됨, 서재 목록을 갱신하지 못했어요.`,
+              ]);
+          });
+      }
       return !session.snapshot().dirty;
     } catch (caught) {
       requestResourceConflictReview(session);
@@ -433,6 +468,7 @@ export function ContentEditor({
       return false;
     } finally {
       setPlacing(false);
+      setGraphSaving(false);
     }
   }
   const saveButton = useRef<HTMLButtonElement>(null);
@@ -578,7 +614,7 @@ export function ContentEditor({
                           (value.persona.documents ?? []).some((doc) => !doc.title.trim())) ||
                         (isNativeModule &&
                           value.module.documents.some((doc) => !doc.title.trim())) ||
-                        (!!selected && !dirty && !nativeDraftDirty)))
+                        (!!selected && !dirty && !nativeDraftDirty && !graphDirty)))
                   }
                   aria-busy={busy}
                   label={
@@ -679,11 +715,7 @@ export function ContentEditor({
                             type="button"
                             key={role}
                             disabled={
-                              editorUnavailable ||
-                              state.creationPending ||
-                              !value.title.trim() ||
-                              nativeDraftDirty ||
-                              portraitBusy
+                              savedVersionBusy || state.creationPending || !value.title.trim()
                             }
                             onClick={() => void saveContent(role)}
                           >
@@ -696,7 +728,7 @@ export function ContentEditor({
                         kind="content"
                         id={selected.id}
                         title={selected.title}
-                        disabled={editorUnavailable || dirty || nativeDraftDirty || portraitBusy}
+                        disabled={savedVersionBusy}
                       />
                     )}
                     {selected && isAnyNative && (
@@ -704,7 +736,7 @@ export function ContentEditor({
                         <ResourceExportButton
                           kind="content"
                           id={selected.id}
-                          disabled={editorUnavailable || dirty || nativeDraftDirty || portraitBusy}
+                          disabled={savedVersionBusy}
                           onError={setExportError}
                         />
                         {isNative && (
@@ -728,7 +760,7 @@ export function ContentEditor({
                         id={selected.id}
                         revision={selected.revision}
                         title={selected.title}
-                        disabled={editorUnavailable || dirty || nativeDraftDirty || portraitBusy}
+                        disabled={savedVersionBusy}
                         onError={setExportError}
                       />
                     )}
@@ -871,6 +903,7 @@ export function ContentEditor({
               {selected && value.kind === 'bot' && (
                 <StudioPanel section="narrative">
                   <EntityGraphEditor
+                    ref={graphEditorRef}
                     contentId={selected.id}
                     isNativeWork={isNative}
                     images={[...contentImages(value)]}
