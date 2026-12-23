@@ -37,6 +37,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   onListOpenChange,
   onCurrentLabel,
   compactListOpener,
+  onReplaced,
 }: {
   detail: ReaderDetail;
   reader: RefObject<HTMLDivElement | null>;
@@ -51,6 +52,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   onListOpenChange: (open: boolean) => void;
   onCurrentLabel?: (label: string) => void;
   compactListOpener?: RefObject<HTMLButtonElement | null>;
+  onReplaced?: () => void;
 }) {
   const entries = detail.reader.navigation;
   const [current, setCurrent] = useState(target || detail.reader.order[0] || '');
@@ -298,6 +300,7 @@ export const SceneNavigator = memo(function SceneNavigator({
             setOpen(false);
             onTarget(target);
           }}
+          onReplaced={onReplaced}
         />
       ) : (
         <>
