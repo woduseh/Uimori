@@ -38,7 +38,7 @@ import {
   ContextPlanError,
   contextSourceRefs,
   contextSourcesMatch,
-  planInputContext,
+  planInputContextWithMeasurement,
   seedContextPlan,
 } from '../story/context-planning.js';
 import { loreSelectionPending } from '../story/lore-selection.js';
@@ -525,9 +525,11 @@ export async function inspectNextRequest(
     snapshot = await prepareNativeRisuRun(snapshot, { preview: true });
     snapshot = await attachWorkScriptProjectContext(store, snapshot);
     snapshot = seedContextPlan(snapshot);
+    let plannedMeasurement: ReturnType<typeof planInputContextWithMeasurement> | undefined;
     if (snapshot.contextPlan && target) {
       try {
-        snapshot = planInputContext(snapshot);
+        plannedMeasurement = planInputContextWithMeasurement(snapshot);
+        snapshot = plannedMeasurement.snapshot;
       } catch (error) {
         if (!(error instanceof ContextPlanError)) throw error;
         snapshot = { ...snapshot, contextPlan: error.plan };
@@ -548,13 +550,16 @@ export async function inspectNextRequest(
         budget.estimator === 'model-local-v1' ? budget.tokenizer : 'openai-o200k';
       result.tokens.tokenizerInfo = tokenizerInfo(result.tokens.tokenizer);
       if (result.tokens.tokenizerInfo.fallback) result.caveats.push('TOKENIZER_FALLBACK');
-      const built = buildMainProviderRequest(snapshot);
-      compilation = built.snapshot.promptCompilation ?? null;
-      const deliveryReceipt = buildDeliveryReceipt(built.snapshot, compilation);
+      const built = plannedMeasurement?.built ?? buildMainProviderRequest(snapshot);
+      const builtSnapshot = plannedMeasurement?.built ? snapshot : built.snapshot;
+      compilation = builtSnapshot.promptCompilation ?? null;
+      const deliveryReceipt = buildDeliveryReceipt(builtSnapshot, compilation);
       if (deliveryReceipt) result.deliveryReceipt = deliveryReceipt;
-      const measured = measureProviderRequest(built.request, target, {
-        codexNative: target.connection.protocol === 'codex-app-server-v1',
-      });
+      const measured =
+        plannedMeasurement?.measured ??
+        measureProviderRequest(built.request, target, {
+          codexNative: target.connection.protocol === 'codex-app-server-v1',
+        });
       const prevPrefixFp = readPreviousWritingPrefixFingerprint(store, chat.id);
       if (prevPrefixFp) {
         const diagnosticBody = isGeminiProtocol(target.connection.protocol)

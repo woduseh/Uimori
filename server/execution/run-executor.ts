@@ -17,9 +17,9 @@ import { runMain, ModelRunError, type MainHooks } from './model-runner.js';
 import {
   ContextPlanError,
   persistedContextSnapshot,
-  measureMainContext,
   planInputContext,
   seedContextPlan,
+  trimSelectedLoreToBudget,
 } from '../story/context-planning.js';
 import { prepareNativeRisuRun, prepareNativeRisuOutput } from '../risu/risu-native-run.js';
 import { createNativeRisuHost } from '../risu/risu-native-host.js';
@@ -397,24 +397,10 @@ export function createRunExecutor({
             executionSnapshot = { ...selection.snapshot, settings: originalSettings };
             delete executionSnapshot.promptCompilation;
             if (executionSnapshot.contextPlan) {
-              let measured = measureMainContext(executionSnapshot);
-              while (
-                measured.estimatedInputTokens > executionSnapshot.contextPlan.budget.inputTokenLimit
-              ) {
-                const entry = executionSnapshot.loreSelection!.entries.findLast(
-                  (item) => item.selected.length
-                );
-                if (!entry) throw new Error('CONTEXT_FIXED_INPUT_TOO_LARGE');
-                const removed = entry.selected.pop()!;
-                entry.omitted.push({ id: removed, reason: 'budget' });
-                if (entry.judgment)
-                  entry.judgment.selectedTokens = selectedLoreReceiptTokens(
-                    executionSnapshot,
-                    entry.key
-                  );
-                delete executionSnapshot.promptCompilation;
-                measured = measureMainContext(executionSnapshot);
-              }
+              const measured = trimSelectedLoreToBudget(
+                executionSnapshot,
+                selectedLoreReceiptTokens
+              );
               executionSnapshot = measured.snapshot;
               executionSnapshot.contextPlan = {
                 ...executionSnapshot.contextPlan!,

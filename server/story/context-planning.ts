@@ -90,21 +90,40 @@ export function seedContextPlan(
     },
   };
 }
+function sameCompactedRefs(a: ContextPlan['compacted'], b: ContextPlan['compacted']): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]!.revision !== b[i]!.revision || a[i]!.hash !== b[i]!.hash) return false;
+  }
+  return true;
+}
+
 export function withContextProjection(
   snapshot: RunSnapshot,
   compacted: ContextPlan['compacted'],
   summary: string | null
 ): RunSnapshot {
   if (!snapshot.contextPlan) throw new Error('CONTEXT_PLAN_REQUIRED');
-  const { promptCompilation, ...base } = snapshot;
-  const pinnedCompilerVersion = base.promptCompilerVersion ?? promptCompilation?.compilerVersion;
   const plan = snapshot.contextPlan;
   const dependencyKey = contextDependencyKey(
     snapshot,
     compacted.length > 0 ? { compactedCount: compacted.length } : undefined
   );
+  const recentSourceRevisions = snapshot.history
+    .slice(compacted.length)
+    .map((source) => source.revision);
+  const unchanged =
+    plan.status === 'ready' &&
+    plan.summary === summary &&
+    plan.dependencyKey === dependencyKey &&
+    sameCompactedRefs(plan.compacted, compacted) &&
+    plan.recentSourceRevisions.length === recentSourceRevisions.length &&
+    plan.recentSourceRevisions.every((rev, index) => rev === recentSourceRevisions[index]);
+  const { promptCompilation, ...base } = snapshot;
+  const pinnedCompilerVersion = base.promptCompilerVersion ?? promptCompilation?.compilerVersion;
   return {
     ...base,
+    ...(unchanged && promptCompilation ? { promptCompilation } : {}),
     ...(pinnedCompilerVersion ? { promptCompilerVersion: pinnedCompilerVersion } : {}),
     contextPlan: {
       ...plan,
@@ -112,26 +131,31 @@ export function withContextProjection(
       status: 'ready',
       compacted: structuredClone(compacted),
       summary,
-      recentSourceRevisions: snapshot.history
-        .slice(compacted.length)
-        .map((source) => source.revision),
+      recentSourceRevisions,
     },
   };
 }
-export function measureMainContext(snapshot: RunSnapshot): {
+
+export type MainContextMeasurement = {
   snapshot: RunSnapshot;
   estimatedInputTokens: number;
-} {
+  built?: ReturnType<typeof buildMainProviderRequest>;
+  measured?: ReturnType<typeof measureProviderRequest>;
+};
+
+function measureMainContextDetailed(snapshot: RunSnapshot): MainContextMeasurement {
   try {
     const built = buildMainProviderRequest(snapshot);
     const target = built.snapshot.profile!.models.main!;
-    let estimatedInputTokens = measureProviderRequest(built.request, target).estimatedInputTokens;
-    if (target.connection.protocol === 'codex-app-server-v1')
-      estimatedInputTokens = Math.max(
-        estimatedInputTokens,
-        measureProviderRequest(built.request, target, { codexNative: true }).estimatedInputTokens
-      );
-    return { snapshot: built.snapshot, estimatedInputTokens };
+    const baseMeasured = measureProviderRequest(built.request, target);
+    let estimatedInputTokens = baseMeasured.estimatedInputTokens;
+    let measured = baseMeasured;
+    if (target.connection.protocol === 'codex-app-server-v1') {
+      const codexMeasured = measureProviderRequest(built.request, target, { codexNative: true });
+      estimatedInputTokens = Math.max(estimatedInputTokens, codexMeasured.estimatedInputTokens);
+      measured = codexMeasured;
+    }
+    return { snapshot: built.snapshot, estimatedInputTokens, built, measured };
   } catch (error) {
     const code =
       error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
@@ -152,49 +176,207 @@ export function measureMainContext(snapshot: RunSnapshot): {
     throw error;
   }
 }
-export function fitFixedLoreContext(snapshot: RunSnapshot): RunSnapshot {
+
+export function measureMainContext(snapshot: RunSnapshot): {
+  snapshot: RunSnapshot;
+  estimatedInputTokens: number;
+} {
+  const result = measureMainContextDetailed(snapshot);
+  return { snapshot: result.snapshot, estimatedInputTokens: result.estimatedInputTokens };
+}
+
+function fitFixedLoreContextWithMeasurement(snapshot: RunSnapshot): {
+  snapshot: RunSnapshot;
+  measurement?: MainContextMeasurement;
+  changed: boolean;
+} {
   const context = snapshot.loreContext,
     limit = snapshot.contextPlan?.budget.inputTokenLimit;
-  if (
-    !context?.entries.length ||
-    !limit ||
-    measureMainContext(snapshot).estimatedInputTokens <= limit * 0.85
-  )
-    return snapshot;
-  let fitted = structuredClone(snapshot);
-  if (fitted.promptCompilation?.compilerVersion && !fitted.promptCompilerVersion) {
-    fitted.promptCompilerVersion = fitted.promptCompilation.compilerVersion;
+  if (!context?.entries.length || !limit) return { snapshot, changed: false };
+  const initial = measureMainContextDetailed(snapshot);
+  if (initial.estimatedInputTokens <= limit * 0.85) {
+    return { snapshot: initial.snapshot, measurement: initial, changed: false };
   }
-  delete fitted.promptCompilation;
-  const lore = fitted.loreContext!,
-    ancestry = fitted.history.map((source) => source.revision);
-  do {
-    let oldest = lore.entries.findIndex((entry) => entry.retention !== 'selection');
-    if (oldest < 0) break;
-    for (let index = oldest + 1; index < lore.entries.length; index++)
-      if (
-        lore.entries[index]!.retention !== 'selection' &&
-        ancestry.indexOf(lore.entries[index]!.lastUsed) <
-          ancestry.indexOf(lore.entries[oldest]!.lastUsed)
-      )
-        oldest = index;
-    lore.entries.splice(oldest, 1);
-    lore.stats.droppedEntries++;
-    lore.stats.retainedEntries = lore.entries.length;
-    lore.stats.retainedChars = lore.entries.reduce((sum, entry) => sum + entry.text.length, 0);
-    lore.stats.retainedTokens = lore.entries.reduce(
-      (sum, entry) => sum + countTextTokens(entry.text),
-      0
-    );
-    if (!lore.stats.reasons.includes('overall-context-budget'))
-      lore.stats.reasons.push('overall-context-budget');
-  } while (lore.entries.length && measureMainContext(fitted).estimatedInputTokens > limit * 0.75);
-  return fitted;
+  const ancestry = snapshot.history.map((source) => source.revision);
+  const droppableOrder = context.entries
+    .map((entry, index) => ({
+      index,
+      droppable: entry.retention !== 'selection',
+      order: ancestry.indexOf(entry.lastUsed),
+    }))
+    .filter((item) => item.droppable)
+    .sort((a, b) => a.order - b.order || a.index - b.index)
+    .map((item) => item.index);
+  if (!droppableOrder.length) {
+    return { snapshot: initial.snapshot, measurement: initial, changed: false };
+  }
+
+  const pinnedCompilerVersion =
+    snapshot.promptCompilerVersion ?? snapshot.promptCompilation?.compilerVersion;
+  const buildDroppedSnapshot = (dropCount: number, withStats: boolean): RunSnapshot => {
+    const dropped = new Set(droppableOrder.slice(0, dropCount));
+    const retainedEntries = context.entries.filter((_, index) => !dropped.has(index));
+    const reasons = context.stats.reasons.includes('overall-context-budget')
+      ? [...context.stats.reasons]
+      : [...context.stats.reasons, 'overall-context-budget'];
+    const stats = withStats
+      ? {
+          ...context.stats,
+          droppedEntries: context.stats.droppedEntries + dropCount,
+          retainedEntries: retainedEntries.length,
+          retainedChars: retainedEntries.reduce((sum, entry) => sum + entry.text.length, 0),
+          retainedTokens: retainedEntries.reduce(
+            (sum, entry) => sum + countTextTokens(entry.text),
+            0
+          ),
+          reasons,
+        }
+      : {
+          ...context.stats,
+          droppedEntries: context.stats.droppedEntries + dropCount,
+          retainedEntries: retainedEntries.length,
+          reasons,
+        };
+    const { promptCompilation: _discarded, ...base } = snapshot;
+    return {
+      ...base,
+      ...(pinnedCompilerVersion ? { promptCompilerVersion: pinnedCompilerVersion } : {}),
+      loreContext: {
+        ...context,
+        entries: structuredClone(retainedEntries),
+        stats,
+      },
+    };
+  };
+
+  let low = 1;
+  let high = droppableOrder.length;
+  let bestDropCount: number | undefined;
+  let bestResult: MainContextMeasurement | undefined;
+  let allDroppedResult: MainContextMeasurement | undefined;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const candidate = buildDroppedSnapshot(mid, false);
+    const measured = measureMainContextDetailed(candidate);
+    if (mid === droppableOrder.length) allDroppedResult = measured;
+    if (measured.estimatedInputTokens <= limit * 0.75) {
+      bestDropCount = mid;
+      bestResult = measured;
+      high = mid - 1;
+    } else {
+      low = mid + 1;
+    }
+  }
+  const finalDropCount = bestDropCount ?? droppableOrder.length;
+  const finalMeasurement =
+    bestResult ??
+    allDroppedResult ??
+    measureMainContextDetailed(buildDroppedSnapshot(finalDropCount, false));
+  const finalLore = finalMeasurement.snapshot.loreContext!;
+  const finalizedSnapshot: RunSnapshot = {
+    ...finalMeasurement.snapshot,
+    loreContext: {
+      ...finalLore,
+      stats: {
+        ...finalLore.stats,
+        retainedChars: finalLore.entries.reduce((sum, entry) => sum + entry.text.length, 0),
+        retainedTokens: finalLore.entries.reduce(
+          (sum, entry) => sum + countTextTokens(entry.text),
+          0
+        ),
+      },
+    },
+  };
+  return {
+    snapshot: finalizedSnapshot,
+    measurement: {
+      ...finalMeasurement,
+      snapshot: finalizedSnapshot,
+    },
+    changed: true,
+  };
 }
-export function planInputContext(snapshot: RunSnapshot): RunSnapshot {
+
+export function fitFixedLoreContext(snapshot: RunSnapshot): RunSnapshot {
+  const result = fitFixedLoreContextWithMeasurement(snapshot);
+  return result.changed ? result.snapshot : snapshot;
+}
+
+export function trimSelectedLoreToBudget(
+  snapshot: RunSnapshot,
+  selectedTokensForEntry: (candidate: RunSnapshot, entryKey: string) => number
+): { snapshot: RunSnapshot; estimatedInputTokens: number } {
+  const limit = snapshot.contextPlan?.budget.inputTokenLimit;
+  const initial = measureMainContextDetailed(snapshot);
+  if (!limit || initial.estimatedInputTokens <= limit) {
+    return { snapshot: initial.snapshot, estimatedInputTokens: initial.estimatedInputTokens };
+  }
+  const entries = snapshot.loreSelection?.entries ?? [];
+  const totalSelected = entries.reduce((sum, item) => sum + item.selected.length, 0);
+  if (totalSelected === 0) throw new Error('CONTEXT_FIXED_INPUT_TOO_LARGE');
+
+  const pinnedCompilerVersion =
+    snapshot.promptCompilerVersion ?? snapshot.promptCompilation?.compilerVersion;
+  const buildTrimmedSnapshot = (dropCount: number): RunSnapshot => {
+    const nextEntries = entries.map((item) => ({
+      ...item,
+      selected: [...item.selected],
+      omitted: [...item.omitted],
+      ...(item.judgment ? { judgment: { ...item.judgment } } : {}),
+    }));
+    const touchedKeys = new Set<string>();
+    let remaining = dropCount;
+    for (let i = nextEntries.length - 1; i >= 0 && remaining > 0; i--) {
+      const entry = nextEntries[i]!;
+      while (entry.selected.length > 0 && remaining > 0) {
+        const removed = entry.selected.pop()!;
+        entry.omitted.push({ id: removed, reason: 'budget' });
+        touchedKeys.add(entry.key);
+        remaining--;
+      }
+    }
+    const { promptCompilation: _discarded, ...base } = snapshot;
+    const candidate: RunSnapshot = {
+      ...base,
+      ...(pinnedCompilerVersion ? { promptCompilerVersion: pinnedCompilerVersion } : {}),
+      loreSelection: {
+        ...snapshot.loreSelection!,
+        entries: nextEntries,
+      },
+    };
+    for (const entry of candidate.loreSelection!.entries) {
+      if (entry.judgment && touchedKeys.has(entry.key)) {
+        entry.judgment.selectedTokens = selectedTokensForEntry(candidate, entry.key);
+      }
+    }
+    return candidate;
+  };
+
+  let low = 1;
+  let high = totalSelected;
+  let best: MainContextMeasurement | undefined;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const measured = measureMainContextDetailed(buildTrimmedSnapshot(mid));
+    if (measured.estimatedInputTokens <= limit) {
+      best = measured;
+      high = mid - 1;
+    } else {
+      low = mid + 1;
+    }
+  }
+  if (!best) throw new Error('CONTEXT_FIXED_INPUT_TOO_LARGE');
+  return { snapshot: best.snapshot, estimatedInputTokens: best.estimatedInputTokens };
+}
+
+export function planInputContextWithMeasurement(snapshot: RunSnapshot): {
+  snapshot: RunSnapshot;
+  built?: ReturnType<typeof buildMainProviderRequest>;
+  measured?: ReturnType<typeof measureProviderRequest>;
+} {
   const plan = snapshot.contextPlan;
   const target = snapshot.profile?.models.main;
-  if (!plan || !target) return snapshot;
+  if (!plan || !target) return { snapshot };
   validateContextBudget(plan.budget);
   if (JSON.stringify(plan.budget) !== JSON.stringify(contextBudgetForModel(target))) {
     throw new ContextPlanError('CONTEXT_BUDGET_MISMATCH', {
@@ -215,19 +397,28 @@ export function planInputContext(snapshot: RunSnapshot): RunSnapshot {
       });
     }
   }
-  const fitted = fitFixedLoreContext(snapshot);
+  const fullProjected = withContextProjection(snapshot, [], null);
+  const { snapshot: fitted, measurement: fittedMeasurement } =
+    fitFixedLoreContextWithMeasurement(fullProjected);
   const limit = plan.budget.inputTokenLimit;
   const fullCandidate = withContextProjection(fitted, [], null);
-  const fullMeasured = measureMainContext(fullCandidate);
+  const fullMeasured =
+    fittedMeasurement && fullCandidate.promptCompilation === fitted.promptCompilation
+      ? { ...fittedMeasurement, snapshot: fullCandidate }
+      : measureMainContextDetailed(fullCandidate);
   if (fullMeasured.estimatedInputTokens <= limit) {
     return {
-      ...fullMeasured.snapshot,
-      contextPlan: {
-        ...fullMeasured.snapshot.contextPlan!,
-        status: 'ready',
-        estimatedInputTokens: fullMeasured.estimatedInputTokens,
-        error: null,
+      snapshot: {
+        ...fullMeasured.snapshot,
+        contextPlan: {
+          ...fullMeasured.snapshot.contextPlan!,
+          status: 'ready',
+          estimatedInputTokens: fullMeasured.estimatedInputTokens,
+          error: null,
+        },
       },
+      built: fullMeasured.built,
+      measured: fullMeasured.measured,
     };
   }
   const allRefs = contextSourceRefs(fitted);
@@ -242,7 +433,7 @@ export function planInputContext(snapshot: RunSnapshot): RunSnapshot {
     });
   }
   const emptyCandidate = withContextProjection(fitted, allRefs, null);
-  const emptyMeasured = measureMainContext(emptyCandidate);
+  const emptyMeasured = measureMainContextDetailed(emptyCandidate);
   if (emptyMeasured.estimatedInputTokens > limit) {
     throw new ContextPlanError('CONTEXT_FIXED_INPUT_TOO_LARGE', {
       ...emptyCandidate.contextPlan!,
@@ -253,29 +444,35 @@ export function planInputContext(snapshot: RunSnapshot): RunSnapshot {
       error: 'CONTEXT_FIXED_INPUT_TOO_LARGE',
     });
   }
-  let bestSnapshot = emptyMeasured.snapshot;
-  let bestTokens = emptyMeasured.estimatedInputTokens;
+  let bestMeasurement = emptyMeasured;
   let low = 1;
   let high = allRefs.length - 1;
   while (low <= high) {
     const mid = (low + high) >> 1;
     const candidate = withContextProjection(fitted, allRefs.slice(0, mid), null);
-    const measured = measureMainContext(candidate);
+    const measured = measureMainContextDetailed(candidate);
     if (measured.estimatedInputTokens <= limit) {
-      bestSnapshot = measured.snapshot;
-      bestTokens = measured.estimatedInputTokens;
+      bestMeasurement = measured;
       high = mid - 1;
     } else {
       low = mid + 1;
     }
   }
   return {
-    ...bestSnapshot,
-    contextPlan: {
-      ...bestSnapshot.contextPlan!,
-      status: 'ready',
-      estimatedInputTokens: bestTokens,
-      error: null,
+    snapshot: {
+      ...bestMeasurement.snapshot,
+      contextPlan: {
+        ...bestMeasurement.snapshot.contextPlan!,
+        status: 'ready',
+        estimatedInputTokens: bestMeasurement.estimatedInputTokens,
+        error: null,
+      },
     },
+    built: bestMeasurement.built,
+    measured: bestMeasurement.measured,
   };
+}
+
+export function planInputContext(snapshot: RunSnapshot): RunSnapshot {
+  return planInputContextWithMeasurement(snapshot).snapshot;
 }
