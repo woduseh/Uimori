@@ -700,7 +700,7 @@ test('Work prose design (stationery/polaroid), native lightbox, reader explicit 
   await expect(inlineCut).toHaveAttribute('data-has-focal', 'true');
   await expect(inlineCut.locator('.inline-beat-cut-img')).toHaveCSS('object-fit', 'cover');
 
-  // 2. Click polaroid figure -> opens native <dialog> lightbox and closes cleanly.
+  // 2. Click polaroid figure -> opens native <dialog> lightbox, ignores aborted backdrop drags, and closes cleanly.
   await polaroidFigure.getByTestId('native-figure-trigger').click();
   const lightbox = page.locator('dialog[data-testid="visual-lightbox"][open]');
   await expect(lightbox).toBeVisible();
@@ -708,6 +708,17 @@ test('Work prose design (stationery/polaroid), native lightbox, reader explicit 
     'src',
     `/api/package-image-blobs/${cgCamellia.hash}`
   );
+  const shellBox = (await lightbox.locator('.visual-lightbox-shell').boundingBox())!;
+  await page.mouse.move(4, 4);
+  await page.mouse.down();
+  await page.mouse.move(shellBox.x + shellBox.width / 2, shellBox.y + shellBox.height / 2);
+  await page.mouse.up();
+  await expect(lightbox).toBeVisible();
+  await page.mouse.click(4, 4);
+  await expect(lightbox).toHaveCount(0);
+
+  await polaroidFigure.getByTestId('native-figure-trigger').click();
+  await expect(lightbox).toBeVisible();
   await lightbox.getByTestId('visual-lightbox-close').click();
   await expect(lightbox).toHaveCount(0);
 

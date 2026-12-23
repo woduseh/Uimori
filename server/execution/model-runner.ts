@@ -445,7 +445,9 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
     }
     const { input } = built;
     let { request } = built;
+    let requestMutated = false;
     if (hooks.prepareRequest) {
+      requestMutated = true;
       try {
         request = await hooks.prepareRequest(request, usage);
       } catch (error) {
@@ -461,8 +463,10 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       authorized.protocol !== 'codex-app-server-v1'
     ) {
       if (!terminalSubmit) {
+        requestMutated = true;
         request = { ...request, toolChoice: 'none' };
       } else if (request.stable.tools.length > 1) {
+        requestMutated = true;
         const guidance =
           'This is the last call. Finish with story.submit alone or plain final text, using the material already available.';
         request =
@@ -486,6 +490,21 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
                 };
       }
     }
+    const reusableInitialTokens =
+      !requestMutated &&
+      mainCalls === 0 &&
+      results.length === 0 &&
+      completedToolHistory.length === 0 &&
+      opaqueState === undefined &&
+      authorized.protocol !== 'codex-app-server-v1' &&
+      fixed.promptCompilation !== undefined &&
+      fixed.contextPlan?.status === 'ready' &&
+      typeof fixed.contextPlan.estimatedInputTokens === 'number' &&
+      Number.isFinite(fixed.contextPlan.estimatedInputTokens) &&
+      request.contextBudget !== undefined &&
+      JSON.stringify(fixed.contextPlan.budget) === JSON.stringify(request.contextBudget)
+        ? fixed.contextPlan.estimatedInputTokens
+        : undefined;
     await hooks.onInput(structuredClone(input));
     let attemptId: string | undefined;
     let streamedAttemptText = '';
@@ -521,7 +540,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         const tokenizeStarted = performance.now();
         const estimatedInputTokens =
           !wire.requestContext && request.contextBudget
-            ? estimateContextTokens(wire.body, request.contextBudget)
+            ? (reusableInitialTokens ?? estimateContextTokens(wire.body, request.contextBudget))
             : 0;
         const split =
           !wire.requestContext && request.contextBudget

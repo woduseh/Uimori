@@ -930,6 +930,63 @@ test('scene navigator bulk replace clears stale preview on query edit and refres
   );
 });
 
+test('bookmark button persists across reload and reverts when deleted from bookmark list', async ({
+  page,
+  request,
+}) => {
+  const empty = await postFixtureChat(request, { data: { title: '책갈피 상태 동기화' } });
+  const transcript = await fixtureTranscript(request, await empty.json());
+  transcript.entries.push({
+    request: '첫 요청',
+    text: '창밖으로 빗방울이 떨어졌다.',
+    translation: null,
+  });
+  const imported = await request.post('/api/chats/import-transcript', {
+    data: { transcript, idempotencyKey: randomUUID() },
+  });
+  expect(imported.ok(), await imported.text()).toBeTruthy();
+  const { chat } = await imported.json();
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await page.goto(`/?chat=${chat.id}`);
+  const scene = page.getByTestId('source').first();
+  await expect(scene).toContainText('창밖으로 빗방울이 떨어졌다.');
+
+  await scene.getByRole('button', { name: '책갈피 추가', exact: true }).click();
+  await expect(
+    scene.getByRole('button', { name: '책갈피 추가됨, 메모 편집', exact: true })
+  ).toBeVisible();
+
+  await page.reload();
+  const reloadedScene = page.getByTestId('source').first();
+  const editTrigger = reloadedScene.getByRole('button', {
+    name: '책갈피 추가됨, 메모 편집',
+    exact: true,
+  });
+  await expect(editTrigger).toBeVisible();
+  await editTrigger.click();
+  const editDialog = page.getByRole('dialog', { name: '책갈피 편집' });
+  await expect(editDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(editDialog).toBeHidden();
+
+  await page.getByRole('button', { name: '장면 목록 열기' }).click();
+  const sceneDialog = page.getByRole('dialog', { name: '장면 목록' });
+  await expect(sceneDialog).toBeVisible();
+  await sceneDialog.locator('details > summary', { hasText: '책갈피' }).click();
+  await sceneDialog.getByRole('button', { name: /책갈피 삭제/ }).click();
+  const confirmDialog = page.getByRole('alertdialog');
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole('button', { name: '삭제', exact: true }).click();
+  await expect(confirmDialog).toBeHidden();
+
+  await page.keyboard.press('Escape');
+  await expect(sceneDialog).toBeHidden();
+  await expect(
+    reloadedScene.getByRole('button', { name: '책갈피 추가', exact: true })
+  ).toBeVisible();
+});
+
 test('earlier scenes keep direct original/translation toggle controls in the scene header', async ({
   page,
   request,

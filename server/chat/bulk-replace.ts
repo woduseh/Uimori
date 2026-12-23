@@ -6,10 +6,13 @@ import { registerEndpoint } from '../endpoint.js';
 import {
   type BulkReplaceApplyItem,
   type BulkReplaceApplyResult,
-  bulkReplaceExcerpts,
+  bulkReplaceExcerptsFromRanges,
+  bulkReplaceHunksFromRanges,
   type BulkReplaceKind,
   type BulkReplacePreviewItem,
   type BulkReplacePreviewResult,
+  findOccurrenceRanges,
+  type OccurrenceRange,
   replaceAllOccurrences,
 } from '../../core/bulk-replace.js';
 import { displayTranslationJob } from '../../core/translation-display.js';
@@ -36,11 +39,19 @@ function parseKind(value: unknown): BulkReplaceKind {
   throw new HttpError(400, 'Invalid bulk replace target kind');
 }
 
-export function previewChatBulkReplace(
-  store: Store,
-  chatId: string,
-  value: unknown
-): BulkReplacePreviewResult {
+type ScannedBulkReplaceScene = {
+  sourceId: string;
+  sceneNumber: number;
+  sceneLabel: string;
+  kind: BulkReplaceKind;
+  text: string;
+  ranges: OccurrenceRange[];
+  expectedRevision: number;
+  expectedSourceHash: string;
+  expectedTextHash?: string;
+};
+
+function scanChatBulkReplace(store: Store, chatId: string, value: unknown) {
   const body = record(value);
   fields(body, ['find', 'replace', 'kind', 'caseSensitive', 'protectMarkup']);
   const find = text(body.find, 'find text', MAX_FIND_CHARS);
@@ -52,7 +63,7 @@ export function previewChatBulkReplace(
   const chat = store.chat(chatId);
   const history = store.history(chat.headRevision);
   const titles = sceneTitles(store, chatId);
-  const items: BulkReplacePreviewItem[] = [];
+  const scenes: ScannedBulkReplaceScene[] = [];
   let totalMatches = 0;
 
   for (const [index, entry] of history.entries()) {
@@ -60,23 +71,16 @@ export function previewChatBulkReplace(
     const sceneNumber = index + 1;
     const sceneLabel = titles.get(source.id) || `장면 ${sceneNumber}`;
     if (kind === 'original') {
-      const replaced = replaceAllOccurrences(
-        source.text,
-        find,
-        replace,
-        caseSensitive,
-        protectMarkup
-      );
-      if (replaced.count === 0) continue;
-      totalMatches += replaced.count;
-      items.push({
+      const ranges = findOccurrenceRanges(source.text, find, caseSensitive, protectMarkup);
+      if (ranges.length === 0) continue;
+      totalMatches += ranges.length;
+      scenes.push({
         sourceId: source.id,
         sceneNumber,
         sceneLabel,
         kind: 'original',
-        matchCount: replaced.count,
-        before: source.text,
-        after: replaced.text,
+        text: source.text,
+        ranges,
         expectedRevision: source.editRevision ?? 0,
         expectedSourceHash: source.hash,
       });
@@ -84,17 +88,16 @@ export function previewChatBulkReplace(
       const latest = latestTranslation(store, source.id);
       const shown = latest ? displayTranslationJob(source, latest)?.result?.text : undefined;
       if (typeof shown !== 'string' || !shown) continue;
-      const replaced = replaceAllOccurrences(shown, find, replace, caseSensitive, protectMarkup);
-      if (replaced.count === 0) continue;
-      totalMatches += replaced.count;
-      items.push({
+      const ranges = findOccurrenceRanges(shown, find, caseSensitive, protectMarkup);
+      if (ranges.length === 0) continue;
+      totalMatches += ranges.length;
+      scenes.push({
         sourceId: source.id,
         sceneNumber,
         sceneLabel,
         kind: 'translation',
-        matchCount: replaced.count,
-        before: shown,
-        after: replaced.text,
+        text: shown,
+        ranges,
         expectedRevision: latest?.revision ?? 0,
         expectedSourceHash: source.hash,
         expectedTextHash: sha256(shown),
@@ -102,29 +105,56 @@ export function previewChatBulkReplace(
     }
   }
 
-  return { find, replace, kind, caseSensitive, protectMarkup, totalMatches, items };
+  return {
+    find,
+    replace,
+    kind,
+    caseSensitive,
+    protectMarkup,
+    headRevision: chat.headRevision,
+    totalMatches,
+    scenes,
+  };
+}
+
+export function previewChatBulkReplace(
+  store: Store,
+  chatId: string,
+  value: unknown
+): BulkReplacePreviewResult {
+  const scanned = scanChatBulkReplace(store, chatId, value);
+  const items: BulkReplacePreviewItem[] = scanned.scenes.map(
+    ({ text: sceneText, ranges, ...rest }) => ({
+      ...rest,
+      matchCount: ranges.length,
+      hunks: bulkReplaceHunksFromRanges(sceneText, ranges, scanned.replace),
+    })
+  );
+  return {
+    find: scanned.find,
+    replace: scanned.replace,
+    kind: scanned.kind,
+    caseSensitive: scanned.caseSensitive,
+    protectMarkup: scanned.protectMarkup,
+    totalMatches: scanned.totalMatches,
+    items,
+  };
 }
 
 export function previewChatBulkReplaceCompact(store: Store, chatId: string, value: unknown) {
-  const full = previewChatBulkReplace(store, chatId, value);
-  const headRevision = store.chat(chatId).headRevision;
+  const scanned = scanChatBulkReplace(store, chatId, value);
   return {
-    find: full.find,
-    replace: full.replace,
-    kind: full.kind,
-    caseSensitive: full.caseSensitive,
-    protectMarkup: full.protectMarkup,
-    headRevision,
-    totalMatches: full.totalMatches,
-    items: full.items.map(({ before, after: _after, ...rest }) => ({
+    find: scanned.find,
+    replace: scanned.replace,
+    kind: scanned.kind,
+    caseSensitive: scanned.caseSensitive,
+    protectMarkup: scanned.protectMarkup,
+    headRevision: scanned.headRevision,
+    totalMatches: scanned.totalMatches,
+    items: scanned.scenes.map(({ text: sceneText, ranges, ...rest }) => ({
       ...rest,
-      excerpts: bulkReplaceExcerpts(
-        before,
-        full.find,
-        full.replace,
-        full.caseSensitive,
-        full.protectMarkup !== false
-      ),
+      matchCount: ranges.length,
+      excerpts: bulkReplaceExcerptsFromRanges(sceneText, ranges, scanned.replace),
     })),
   };
 }

@@ -6,10 +6,14 @@ import type { RunSnapshot, Source } from '../../core/types.js';
 import { captureLogicalHistory } from '../library/prompt-snapshot.js';
 import type { Store } from '../store.js';
 
+export type NativeMessageChangesStore = Pick<Store, 'db' | 'stmt'> & {
+  sourceOriginal(id: string): Pick<Source, 'runId'>;
+};
+
 export function captureNativeMessageChanges(
-  store: Store,
+  store: NativeMessageChangesStore,
   snapshot: RunSnapshot,
-  source: Source
+  source: Pick<Source, 'id' | 'hash' | 'text' | 'runId'>
 ): MessageChanges | undefined {
   const execution = snapshot.nativeRisuExecution;
   if (!execution?.output) return undefined;

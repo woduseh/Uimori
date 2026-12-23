@@ -10,6 +10,7 @@ import {
   pruneUnreferencedIllustrationResearch,
   releaseCompletedIllustrationInputs,
   releaseCompletedJobInputs,
+  releaseCompletedRunInputs,
 } from '../server/execution/execution-retention.js';
 import { PACKAGE_PRESENTATION_RENDERER_VERSION } from '../server/library/package-presentation.js';
 import { PresentationDiskCache } from '../server/library/package-presentation-routes.js';
@@ -712,4 +713,62 @@ test('pruneUnreferencedIllustrationResearch caps ended-only research blobs while
       .prepare('SELECT 1 FROM app_metadata WHERE key=?')
       .get(`illustration-research:${activeHash}`)
   ).toBeDefined();
+});
+
+test('releaseCompletedRunInputs and pruneExpiredExecutionInputs idempotently compact unsettled completed snapshots', () => {
+  const store = createStore();
+  const chat = createFixtureChat(store, 'snapshot-compaction');
+  const first = completedSource(store, chat.id, 'First scene prose.');
+  const second = completedSource(store, chat.id, 'Second scene prose.');
+
+  const firstRunId = first.runId!;
+  const secondRunId = second.runId!;
+  const savedFirst = JSON.parse(
+    String(store.db.prepare('SELECT snapshot FROM runs WHERE id=?').get(firstRunId)!.snapshot)
+  ) as RunSnapshot;
+  const savedSecond = JSON.parse(
+    String(store.db.prepare('SELECT snapshot FROM runs WHERE id=?').get(secondRunId)!.snapshot)
+  ) as RunSnapshot;
+
+  // Simulate legacy unsettled snapshots carrying heavy history and logicalHistory payloads.
+  const heavyUnsettledFirst: RunSnapshot = {
+    ...savedFirst,
+    settled: undefined,
+    history: [{ revision: first.id, text: 'X'.repeat(8000), contentHash: first.hash }],
+    logicalHistory: [{ id: `source:${first.id}`, role: 'assistant', text: 'X'.repeat(8000) }],
+  };
+  const heavyUnsettledSecond: RunSnapshot = {
+    ...savedSecond,
+    settled: undefined,
+    history: [{ revision: first.id, text: first.text, contentHash: first.hash }],
+    logicalHistory: [{ id: `source:${first.id}`, role: 'assistant', text: first.text }],
+  };
+  store.db
+    .prepare('UPDATE runs SET snapshot=? WHERE id=?')
+    .run(JSON.stringify(heavyUnsettledFirst), firstRunId);
+  store.db
+    .prepare('UPDATE runs SET snapshot=? WHERE id=?')
+    .run(JSON.stringify(heavyUnsettledSecond), secondRunId);
+
+  // releaseCompletedRunInputs compacts the targeted run only.
+  releaseCompletedRunInputs(store.db, firstRunId);
+  const compactedFirst = JSON.parse(
+    String(store.db.prepare('SELECT snapshot FROM runs WHERE id=?').get(firstRunId)!.snapshot)
+  ) as RunSnapshot;
+  expect(compactedFirst.settled).toBe(true);
+  expect(compactedFirst.history).toEqual([]);
+  expect(compactedFirst.logicalHistory).toBeUndefined();
+
+  // pruneExpiredExecutionInputs compacts remaining unsettled completed runs and is idempotent.
+  const firstPrune = pruneExpiredExecutionInputs(store.db);
+  expect(firstPrune.runs).toBeGreaterThanOrEqual(1);
+  const compactedSecond = JSON.parse(
+    String(store.db.prepare('SELECT snapshot FROM runs WHERE id=?').get(secondRunId)!.snapshot)
+  ) as RunSnapshot;
+  expect(compactedSecond.settled).toBe(true);
+  expect(compactedSecond.history).toEqual([]);
+  expect(compactedSecond.logicalHistory).toBeUndefined();
+
+  const secondPrune = pruneExpiredExecutionInputs(store.db);
+  expect(secondPrune.runs).toBe(0);
 });
