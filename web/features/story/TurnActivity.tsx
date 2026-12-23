@@ -142,12 +142,16 @@ function TurnActivityContent({
         (entries.some((current) => current.id === item.id) ||
           illustrations.some((current) => current.id === item.id))
     );
-  const elapsed = connected && running && timing ? elapsedLabel(timing.startedAt, now) : '';
+  const elapsed = running && timing ? elapsedLabel(timing.startedAt, now) : '';
   const uncertain = !connected && running;
   const hasIssue = attention(run.status) || entries.some((item) => attention(item.status));
   const tone = uncertain ? 'uncertain' : hasIssue ? 'issue' : running ? 'running' : 'done';
   const quiet = tone === 'done' && !!source;
-  const text = uncertain ? '연결을 다시 확인하고 있어요…' : summary || '후속 작업 완료';
+  const text = uncertain
+    ? summary
+      ? `${summary} (상태를 주기적으로 확인 중)`
+      : '상태를 주기적으로 확인하고 있어요…'
+    : summary || '후속 작업 완료';
   if (authored && !entries.length) {
     const head = (
       <>

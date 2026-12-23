@@ -5,13 +5,15 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { parseStoryUi } from '#story-ui';
 import Fastify from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { CHAT_TRANSCRIPT_FORMAT, CHAT_TRANSCRIPT_VERSION } from '../core/chat-transcript.js';
 import type { ResponseChunk, ResponseStreamPage } from '../core/response-stream.js';
 import { executeProvider } from '../core/transport.js';
-import type { ChatDetail, Job, Run } from '../core/types.js';
+import type { ChatDetail, Job, ReaderRun, Run } from '../core/types.js';
 import { createApp, type App } from '../server/app.js';
 import { initResponseStreamsSchema } from '../server/db/schema-ddl.js';
 import {
@@ -20,6 +22,13 @@ import {
   responseStreamRoutes,
 } from '../server/execution/response-stream.js';
 import { normalizeStoryUiOutput } from '../server/story/story-ui.js';
+import {
+  createResponseStreamStore,
+  type ResponseStreamStoreDeps,
+} from '../web/features/reader/response-stream-store.js';
+import { ResponseDisplay } from '../web/features/reader/StreamingResponse.js';
+import { TurnActivity } from '../web/features/story/TurnActivity.js';
+import { ApiError } from '../web/lib/api.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { type CapturedRequest, loopbackProvider, sse } from './fixtures/loopback-provider.js';
 
@@ -895,5 +904,300 @@ describe('end-to-end Story UI translation and main streams through createApp', (
         parseStoryUi(source).filter((part) => part.kind === 'ui')
       );
     });
+  });
+});
+
+describe('client response stream store connection states and recovery', () => {
+  function createTestHarness(readPage: NonNullable<ResponseStreamStoreDeps['readPage']>) {
+    const scheduled: { delay: number; callback: () => void; cancelled: boolean }[] = [];
+    const frames: { callback: () => void; cancelled: boolean }[] = [];
+    const deps: ResponseStreamStoreDeps = {
+      readPage,
+      watchPush: () => () => {},
+      isPushed: () => false,
+      isHidden: () => false,
+      scheduleFrame: (callback) => {
+        const entry = { callback, cancelled: false };
+        frames.push(entry);
+        return frames.length;
+      },
+      cancelFrame: (handle) => {
+        const entry = frames[handle - 1];
+        if (entry) entry.cancelled = true;
+      },
+      setTimeout: (callback, delay) => {
+        const entry = { delay, callback, cancelled: false };
+        scheduled.push(entry);
+        return entry as unknown as ReturnType<typeof setTimeout>;
+      },
+      clearTimeout: (handle) => {
+        const entry = handle as unknown as { cancelled: boolean } | undefined;
+        if (entry) entry.cancelled = true;
+      },
+      listenResume: () => () => {},
+    };
+    const store = createResponseStreamStore({
+      taskKind: 'main',
+      taskId: 'run-1',
+      settled: false,
+      deps,
+    });
+    const flushMicrotasks = async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    };
+    const flushFrames = () => {
+      for (const entry of frames.splice(0)) {
+        if (!entry.cancelled) entry.callback();
+      }
+    };
+    const runNextTimer = async () => {
+      const next = scheduled.find((item) => !item.cancelled);
+      expect(next).toBeDefined();
+      scheduled.splice(scheduled.indexOf(next!), 1);
+      next!.callback();
+      await flushMicrotasks();
+    };
+    return { store, scheduled, flushMicrotasks, flushFrames, runNextTimer };
+  }
+
+  test('transient HTTP 5xx and network errors emit reconnecting with exponential backoff and recover automatically', async () => {
+    let calls = 0;
+    const harness = createTestHarness(async (_kind, _id, after) => {
+      calls++;
+      if (calls === 1) throw new ApiError('Bad gateway', 502, 'BAD_GATEWAY');
+      if (calls === 2) throw new TypeError('Failed to fetch');
+      return {
+        taskKind: 'main',
+        taskId: 'run-1',
+        status: 'running',
+        cursor: after + 1,
+        hasMore: false,
+        chunks: [{ seq: 1, attemptId: 'a1', segment: 0, offset: 2, text: '복구' }],
+      };
+    });
+
+    harness.store.start();
+    await harness.flushMicrotasks();
+    expect(harness.store.getSnapshot()).toMatchObject({
+      disconnected: true,
+      connectionState: 'reconnecting',
+    });
+    expect(harness.store.getSnapshot().haltReason).toBeUndefined();
+    expect(harness.scheduled.at(-1)?.delay).toBe(1200);
+
+    await harness.runNextTimer();
+    expect(harness.store.getSnapshot()).toMatchObject({
+      disconnected: true,
+      connectionState: 'reconnecting',
+    });
+    expect(harness.scheduled.at(-1)?.delay).toBe(2400);
+
+    await harness.runNextTimer();
+    harness.flushFrames();
+    expect(harness.store.getSnapshot()).toMatchObject({
+      disconnected: false,
+      connectionState: 'connected',
+      segments: [['0:a1', '복구']],
+    });
+    expect(harness.store.getSnapshot().haltReason).toBeUndefined();
+    harness.store.dispose();
+  });
+
+  test('HTTP 401/403 halts polling with auth reason and reconnect() preserves cursor/segments and resumes', async () => {
+    const requestedAfter: number[] = [];
+    let failAuth = false;
+    const harness = createTestHarness(async (_kind, _id, after) => {
+      requestedAfter.push(after);
+      if (requestedAfter.length === 1) {
+        return {
+          taskKind: 'main',
+          taskId: 'run-1',
+          status: 'running',
+          cursor: 1,
+          hasMore: false,
+          chunks: [{ seq: 1, attemptId: 'a1', segment: 0, offset: 2, text: '앞문' }],
+        };
+      }
+      if (failAuth) {
+        throw new ApiError('Auth required', 401, 'UNAUTHORIZED');
+      }
+      return {
+        taskKind: 'main',
+        taskId: 'run-1',
+        status: 'completed',
+        cursor: 2,
+        hasMore: false,
+        chunks: [{ seq: 2, attemptId: 'a1', segment: 0, offset: 4, text: '뒷문' }],
+      };
+    });
+
+    harness.store.start();
+    await harness.flushMicrotasks();
+    harness.flushFrames();
+    expect(harness.store.getSnapshot().segments).toEqual([['0:a1', '앞문']]);
+
+    failAuth = true;
+    await harness.runNextTimer();
+    expect(harness.store.getSnapshot()).toMatchObject({
+      disconnected: true,
+      connectionState: 'halted',
+      haltReason: 'auth',
+      segments: [['0:a1', '앞문']],
+    });
+    expect(harness.scheduled.filter((item) => !item.cancelled)).toHaveLength(0);
+
+    failAuth = false;
+    harness.store.reconnect();
+    await harness.flushMicrotasks();
+    expect(requestedAfter).toEqual([0, 1, 1]);
+    expect(harness.store.getSnapshot()).toMatchObject({
+      disconnected: false,
+      connectionState: 'connected',
+      status: 'completed',
+      loaded: true,
+      segments: [['0:a1', '앞문뒷문']],
+    });
+    expect(harness.store.getSnapshot().haltReason).toBeUndefined();
+
+    // Calling reconnect() after natural completion is a no-op
+    harness.store.reconnect();
+    await harness.flushMicrotasks();
+    expect(requestedAfter).toEqual([0, 1, 1]);
+    harness.store.dispose();
+  });
+
+  test('ResponseStreamError halts polling with stream_error and reconnect() resets cursor, texts, and offsets', async () => {
+    const requestedAfter: number[] = [];
+    let phase: 'initial' | 'corrupt' | 'recovered' = 'initial';
+    const harness = createTestHarness(async (_kind, _id, after) => {
+      requestedAfter.push(after);
+      if (phase === 'initial') {
+        return {
+          taskKind: 'main',
+          taskId: 'run-1',
+          status: 'running',
+          cursor: 1,
+          hasMore: false,
+          chunks: [{ seq: 1, attemptId: 'a1', segment: 0, offset: 2, text: '첫줄' }],
+        };
+      }
+      if (phase === 'corrupt') {
+        return {
+          taskKind: 'main',
+          taskId: 'run-1',
+          status: 'running',
+          cursor: 2,
+          hasMore: false,
+          chunks: [{ seq: 2, attemptId: 'a1', segment: 0, offset: 99, text: '깨짐' }],
+        };
+      }
+      return {
+        taskKind: 'main',
+        taskId: 'run-1',
+        status: 'completed',
+        cursor: 2,
+        hasMore: false,
+        chunks: [
+          { seq: 1, attemptId: 'a1', segment: 0, offset: 2, text: '첫줄' },
+          { seq: 2, attemptId: 'a1', segment: 0, offset: 4, text: '둘줄' },
+        ],
+      };
+    });
+
+    harness.store.start();
+    await harness.flushMicrotasks();
+    harness.flushFrames();
+    expect(harness.store.getSnapshot().segments).toEqual([['0:a1', '첫줄']]);
+
+    phase = 'corrupt';
+    await harness.runNextTimer();
+    expect(harness.store.getSnapshot()).toMatchObject({
+      disconnected: true,
+      connectionState: 'halted',
+      haltReason: 'stream_error',
+    });
+
+    phase = 'recovered';
+    harness.store.reconnect();
+    await harness.flushMicrotasks();
+    expect(requestedAfter).toEqual([0, 1, 0]);
+    expect(harness.store.getSnapshot()).toMatchObject({
+      disconnected: false,
+      connectionState: 'connected',
+      status: 'completed',
+      loaded: true,
+      segments: [['0:a1', '첫줄둘줄']],
+    });
+    expect(harness.store.getSnapshot().haltReason).toBeUndefined();
+    harness.store.dispose();
+  });
+
+  test('ResponseDisplay renders Korean async wait copy without mounting StreamingResponse for active batch runs', () => {
+    const scheduledHtml = renderToStaticMarkup(
+      createElement(ResponseDisplay, {
+        mode: 'stream',
+        taskKind: 'main',
+        taskId: 'run-batch-1',
+        taskStatus: 'running',
+        executionMode: 'batch',
+        executionProtocol: 'anthropic-messages-v1',
+      })
+    );
+    expect(scheduledHtml).toContain('예약 생성');
+    expect(scheduledHtml).toContain('화면을 나가도 괜찮아요');
+    expect(scheduledHtml).not.toContain('Batch');
+    expect(scheduledHtml).not.toContain('streaming-response');
+
+    const deferredHtml = renderToStaticMarkup(
+      createElement(ResponseDisplay, {
+        mode: 'stream',
+        taskKind: 'main',
+        taskId: 'run-deferred-1',
+        taskStatus: 'queued',
+        executionMode: 'batch',
+        executionProtocol: 'vertex-gemini-v1',
+      })
+    );
+    expect(deferredHtml).toContain('지연 응답');
+    expect(deferredHtml).toContain('화면을 나가도 괜찮아요');
+    expect(deferredHtml).not.toContain('Deferred');
+  });
+
+  test('TurnActivity preserves elapsed time and active phase summary when SSE disconnects', () => {
+    const startedAt = new Date(Date.now() - 45_000).toISOString();
+    const run = {
+      id: 'run-1',
+      chatId: 'chat-1',
+      status: 'running',
+      phase: 'lore',
+      request: '계속 써 주세요',
+      createdAt: startedAt,
+    } as unknown as ReaderRun;
+    const html = renderToStaticMarkup(
+      createElement(TurnActivity, {
+        run,
+        jobs: [],
+        activities: [
+          {
+            id: 'run-1',
+            kind: 'main',
+            status: 'running',
+            startedAt,
+            createdAt: startedAt,
+            updatedAt: startedAt,
+            finishedAt: null,
+            sourceRevision: null,
+            generation: 1,
+          },
+        ],
+        connected: false,
+        revision: 1,
+        refresh: async () => {},
+        onError: () => {},
+      })
+    );
+    expect(html).toContain('로어를 고르는 중');
+    expect(html).toContain('상태를 주기적으로 확인 중');
+    expect(html).toMatch(/<small>[^<]+<\/small>/u);
   });
 });

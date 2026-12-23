@@ -18,11 +18,13 @@ import {
   type ReadingImageAliases,
   type UnresolvedImagePolicy,
 } from '../../../core/reading-markdown.js';
+import type { ModelExecutionMode, ProviderProtocol } from '../../../core/product.js';
 import type { ResponseTaskKind } from '../../../core/response-stream.js';
 import { createResponseStreamStore, isResponseTaskActive } from './response-stream-store.js';
 import { HelperMessageProse } from '../helper/HelperMessageProse.js';
 import { LegacyStoryUi, StoryUi } from './LazyStoryUi.js';
 import { LoadingState } from '../../ui/LoadingState.js';
+import { RunningIcon } from '../../ui/ui-icons.js';
 import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
 import { PlainProse, Prose } from './Prose.js';
 import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
@@ -235,6 +237,8 @@ type ResponseProps = {
   taskKind: ResponseTaskKind;
   taskId: string;
   taskStatus?: string;
+  executionMode?: ModelExecutionMode;
+  executionProtocol?: ProviderProtocol;
   visible?: boolean;
   storyUiStyle?: StoryStyle;
   isNativeWork?: boolean;
@@ -242,7 +246,30 @@ type ResponseProps = {
   botAssetsEnabled?: boolean;
 };
 
-export function ResponseDisplay({ mode, ...props }: ResponseProps & { mode: ResponseDisplayMode }) {
+export function ResponseDisplay({
+  mode,
+  executionMode,
+  executionProtocol,
+  ...props
+}: ResponseProps & { mode: ResponseDisplayMode }) {
+  if (executionMode === 'batch' && isResponseTaskActive(props.taskStatus)) {
+    const isDeferred = executionProtocol === 'vertex-gemini-v1';
+    return (
+      <div
+        className="loading-state loading-state-placeholder"
+        data-async-mode={isDeferred ? 'deferred' : 'scheduled'}
+      >
+        <div role="status">
+          <RunningIcon size={20} className="activity-spinner" aria-hidden="true" />
+          <p>
+            {isDeferred
+              ? '지연 응답으로 생성하고 있어요. 실시간 표시 없이 완료되면 저장되며, 화면을 나가도 괜찮아요.'
+              : '예약 생성으로 처리하고 있어요. 실시간 표시 없이 완료되면 저장되며, 화면을 나가도 괜찮아요.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
   if (mode === 'stream') return <StreamingResponse {...props} />;
   if (isResponseTaskActive(props.taskStatus))
     return <LoadingState presentation="placeholder" label={'응답을 기다리고 있어요…'} />;
@@ -308,7 +335,8 @@ export function StreamingResponse({
     segments: parts,
     status,
     thought,
-    disconnected,
+    connectionState,
+    haltReason,
     loaded,
   } = useSyncExternalStore(store.subscribe, store.getSnapshot);
 
@@ -336,12 +364,29 @@ export function StreamingResponse({
   if (!hasText) {
     if (quietUntilText) return null;
     if (thinking) return thinking;
-    if (disconnected)
+    if (connectionState === 'halted')
+      return (
+        <div className="streaming-status" role="status">
+          <small>
+            {haltReason === 'auth'
+              ? settled
+                ? '인증 확인이 필요해 일부 응답을 불러오지 못했어요.'
+                : '인증 확인이 필요해 실시간 업데이트가 멈췄어요.'
+              : settled
+                ? '일부 응답을 불러오다 연결이 멈췄어요.'
+                : '연결 오류로 실시간 업데이트가 멈췄어요.'}
+          </small>
+          <button type="button" className="secondary" onClick={() => store.reconnect()}>
+            {'다시 연결'}
+          </button>
+        </div>
+      );
+    if (connectionState === 'reconnecting')
       return (
         <small role="status">
           {settled
-            ? '일부 응답을 불러오지 못했어요. 연결을 확인해 주세요.'
-            : '응답을 불러오지 못했어요. 연결을 확인해 주세요.'}
+            ? '일부 응답 연결을 다시 확인하고 있어요…'
+            : '연결이 잠시 끊겨 자동으로 다시 연결하고 있어요…'}
         </small>
       );
     if (!loaded)
@@ -368,8 +413,19 @@ export function StreamingResponse({
       aria-label={settled ? '일부 응답' : '생성 중인 응답'}
       data-status={status}
     >
-      {disconnected ? (
-        <small>{'연결 확인 중, 받은 내용은 유지해요'}</small>
+      {connectionState === 'halted' ? (
+        <div className="streaming-status" role="status">
+          <small>
+            {haltReason === 'auth'
+              ? '인증 확인이 필요해 실시간 업데이트가 멈췄어요. 받은 내용은 유지해요.'
+              : '실시간 업데이트가 멈췄어요. 받은 내용은 유지해요.'}
+          </small>
+          <button type="button" className="secondary" onClick={() => store.reconnect()}>
+            {'다시 연결'}
+          </button>
+        </div>
+      ) : connectionState === 'reconnecting' ? (
+        <small role="status">{'연결을 다시 확인하고 있어요. 받은 내용은 유지해요.'}</small>
       ) : (
         (settled || (status !== 'running' && status !== 'completed')) && (
           <small>{'받은 응답 일부'}</small>

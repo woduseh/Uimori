@@ -1127,6 +1127,8 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                               taskKind="main"
                               taskId={run.id}
                               taskStatus={run.status}
+                              executionMode={run.executionMode}
+                              executionProtocol={run.executionProtocol}
                             />
                             {runFailed(run.status) && (
                               <RetryFailure
