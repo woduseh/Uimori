@@ -5,6 +5,8 @@ import { nativeRisuBackground, type RisuContentSource } from '../core/risu-nativ
 import { defaultProfile } from '../core/product.js';
 import type { RunSnapshot } from '../core/types.js';
 import { nativeRisuContext } from '../server/risu/risu-native-context.js';
+import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
+import { nativePrompt } from './fixtures/native-prompt.js';
 import {
   createNativeRisuCbs,
   createNativeRisuCbsSession,
@@ -176,6 +178,66 @@ test('native CBS preserves shared variable writes across fields and native butto
   expect(result.fields.two).toContain('risu-trigger="go"');
   expect(result.variables.route).toBe('2');
 });
+test('omitted CBS values clear overrides while explicit empty strings and read-only writes stay distinct', async () => {
+  const card = native({
+    card: { extensions: { risuai: { defaultVariables: 'x=card\nx=second' } } },
+  });
+  const context = {
+    templateDefaultVariables: 'x=preset\ny=fallback',
+    variables: { x: 'old', y: 'old', keep: 'yes' },
+  };
+  const result = await evaluateNativeRisuFields({
+    native: card,
+    context,
+    fields: {
+      missing: '{{setvar::missing}}|{{getvar::missing}}',
+      reset: '{{setvar::x}}{{setvar::y}}{{getvar::x}}|{{getvar::y}}',
+      empty: '{{setvar::x::}}[{{getvar::x}}]',
+      conditional: '{{setdefaultvar::x}}{{setdefaultvar::keep}}{{getvar::x}}|{{getvar::keep}}',
+    },
+  });
+  expect(result.fields).toEqual({
+    missing: '|null',
+    reset: 'card|fallback',
+    empty: '[]',
+    conditional: 'card|yes',
+  });
+  expect(result.variables).toStrictEqual({ keep: 'yes' });
+  const readOnly = createNativeRisuCbs({ native: card, ...context, rmVar: true });
+  expect(readOnly.parse('{{setvar::x}}{{getvar::x}}')).toBe('old');
+});
+
+test('a preset sees removals made during input instead of reapplying saved overrides', async () => {
+  const prepared = await prepareNativeRisuRun({
+    chatId: 'reset',
+    parentRevision: null,
+    settingsRevision: 1,
+    settings: { maxCalls: 1 },
+    request: '{{setvar::x}}{{setvar::y}}{{getvar::x}}|{{getvar::y}}',
+    resources: [],
+    history: [],
+    profile: {
+      ...defaultProfile('reset'),
+      models: {},
+      variableState: { revision: 1, values: { x: 'old', y: 'old', keep: 'yes' } },
+      promptPresets: {
+        main: {
+          id: 'reset-preset',
+          revision: 1,
+          title: 'Reset',
+          role: 'main',
+          program: nativePrompt('{{getvar::x}}|{{getvar::y}}', {
+            templateDefaultVariables: 'y=fallback',
+          }),
+        },
+      },
+    },
+  });
+  expect(prepared.nativeRisuExecution?.request).toBe('null|fallback');
+  expect(prepared.nativeRisuPresetProgram?.fields['block:0:text']).toBe('null|fallback');
+  expect(prepared.nativeRisuExecution?.variables).toStrictEqual({ keep: 'yes' });
+});
+
 test('explicit preset field roles override the indexed conversation role', async () => {
   const result = await evaluateNativeRisuFields({
     native: native(),
@@ -215,6 +277,8 @@ test('CBS sessions propagate variable writes while each call uses its latest con
       'null|next|2|Next'
     );
     expect(context.variables).toEqual({ score: '3' });
+    expect(await session.evaluate('{{setvar::score}}|{{getvar::score}}', context)).toBe('|null');
+    expect(context.variables).toStrictEqual({});
   } finally {
     await session.close();
   }
@@ -236,11 +300,12 @@ test.each(['closed', 'cancelled'] as const)(
   async (state) => {
     const controller = new AbortController();
     const session = createNativeRisuCbsSession(controller.signal);
-    const context = { native: native(), variables: {} };
+    const context = { native: native(), variables: { score: '3' } };
     try {
-      await expect(session.evaluate('{{cbr::40000000}}x', context)).rejects.toThrow(
-        'RISU_CBS_OUTPUT_LIMIT'
-      );
+      await expect(
+        session.evaluate('{{setvar::score}}{{cbr::40000000}}x', context)
+      ).rejects.toThrow('RISU_CBS_OUTPUT_LIMIT');
+      expect(context.variables).toEqual({ score: '3' });
       if (state === 'closed') await session.close();
       else controller.abort();
       await expect(session.evaluate('{{char}}', context)).rejects.toThrow(

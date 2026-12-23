@@ -401,10 +401,10 @@ function selectByRisuKeyword(
       ? Math.max(book.token_budget, policy.judgment.maxSelectedTokens)
       : policy.judgment.maxSelectedTokens;
   const maxEntries = Math.max(policy.maxRetainedEntries, 64);
-  const variables = {
-    ...target.snapshot.profile?.variableState?.values,
-    ...target.snapshot.nativeRisuExecution?.variables,
-  };
+  const variables =
+    target.snapshot.nativeRisuExecution?.variables ??
+    target.snapshot.profile?.variableState?.values ??
+    {};
   const activation = activateLore(
     {
       entries,
