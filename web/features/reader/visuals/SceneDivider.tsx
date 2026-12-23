@@ -4,6 +4,11 @@ import type {
   NativeVisualAssetFraming,
   NativeVisualAtmosphere,
 } from '../../../../core/native-work.js';
+import {
+  isAnimatedAtmosphere,
+  useVisualAtmospherePaused,
+} from '../../../lib/visual-atmosphere-motion.js';
+import { AtmosphereMotionToggle } from '../../../ui/AtmosphereMotionToggle.js';
 import { ExpandIcon, HideIcon, ImagesIcon } from '../../../ui/ui-icons.js';
 import { VisualLightbox } from './VisualLightbox.js';
 import { framingObjectPosition, isSafeVisualImageUrl } from './visual-state.js';
@@ -25,11 +30,14 @@ export const SceneDivider = memo(function SceneDivider({
   framing?: NativeVisualAssetFraming;
   embeddedImgClassName?: string;
 }) {
+  const [atmospherePaused, , toggleAtmospherePaused] = useVisualAtmospherePaused();
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [failed, setFailed] = useState(false);
 
   if (!isSafeVisualImageUrl(src)) return null;
+
+  const hasAnimatedAtmosphere = isAnimatedAtmosphere(atmosphere);
 
   const imgClass = ['scene-divider-img', embeddedImgClassName].filter(Boolean).join(' ');
   const imgStyle: CSSProperties = {
@@ -83,20 +91,31 @@ export const SceneDivider = memo(function SceneDivider({
                 <span
                   className="scene-stage-atmosphere"
                   data-atmosphere={atmosphere}
+                  data-atmosphere-paused={atmospherePaused ? 'true' : undefined}
                   aria-hidden="true"
                 />
                 {caption && <span className="scene-divider-caption">{caption}</span>}
               </button>
             )}
-            <button
-              type="button"
-              className="native-figure-collapse-btn"
-              aria-label={'배경 접기'}
-              title={'배경 접기'}
-              onClick={() => setCollapsed(true)}
-            >
-              <HideIcon size={14} aria-hidden="true" />
-            </button>
+            <div className="scene-divider-actions">
+              {hasAnimatedAtmosphere && !failed && (
+                <AtmosphereMotionToggle
+                  paused={atmospherePaused}
+                  onToggle={toggleAtmospherePaused}
+                  className="scene-divider-motion-btn"
+                  testId="scene-divider-motion-toggle"
+                />
+              )}
+              <button
+                type="button"
+                className="native-figure-collapse-btn"
+                aria-label={'배경 접기'}
+                title={'배경 접기'}
+                onClick={() => setCollapsed(true)}
+              >
+                <HideIcon size={14} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
       </div>

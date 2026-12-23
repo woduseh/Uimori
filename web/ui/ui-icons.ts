@@ -36,6 +36,8 @@ export {
   Palette as IllustrationIcon,
   Braces as CodeIcon,
   History as HistoryIcon,
+  Pause as PauseIcon,
+  Play as PlayIcon,
   Square as StopIcon,
   Save as SaveIcon,
   Trash2 as DeleteIcon,

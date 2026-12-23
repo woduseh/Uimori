@@ -4,6 +4,7 @@ import { createEmptyNativeWork } from '../core/native-work.js';
 import { NATIVE_WORK_FORMAT, type Content } from '../core/product.js';
 import type { Chat } from '../core/types.js';
 import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
+import { selectEditorSection } from './ui-navigation.js';
 
 async function apiJson<T>(
   request: APIRequestContext,
@@ -1145,5 +1146,210 @@ test('InlineBeatCut preserves full portrait and landscape aspect ratios with obj
   await expect(lightbox).toBeVisible();
   await lightbox.getByTestId('visual-lightbox-close').click();
   await expect(lightbox).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});
+
+test('Shared persistent atmosphere motion pause control works across docked stage, inline divider, studio preview, openings panel, and reading settings', async ({
+  page,
+  request,
+}) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  const bgRain = await uploadSvgPng(
+    request,
+    backdropSvg('#1d2b44', '#101828', '#7ba4d9', '비 오는 서점')
+  );
+  const actorSmile = await uploadSvgPng(
+    request,
+    cutoutSvg('#2e334b', '#d8e0f2', '#5a7cc6', 'smile')
+  );
+
+  const work = createEmptyNativeWork('roleplay');
+  work.premiseMd = '비 오는 저녁의 서점 장면.';
+  work.worldMd = '구도심 서점.';
+  work.presentation = {
+    reader: {
+      stage: {
+        aspect: '16:9',
+        framing: 'knee',
+        atmosphere: 'rain',
+      },
+    },
+  };
+  work.images = [
+    {
+      id: 'bg_rain',
+      title: '비 오는 서점',
+      description: '비가 내리는 서점 창가',
+      blobHash: bgRain.hash,
+      mime: bgRain.mime,
+      allowedUse: 'inline',
+    },
+    {
+      id: 'seoha_smile',
+      title: '서하',
+      description: '서하 미소',
+      blobHash: actorSmile.hash,
+      mime: actorSmile.mime,
+      allowedUse: 'inline',
+    },
+  ];
+
+  const workTitle = `빗줄기 일시정지 테스트 ${Date.now()}`;
+  const { created, entityIds } = await startNativeChat(request, work, workTitle, [
+    { slug: 'seoha', name: '서하', summaryMd: '서점 주인' },
+  ]);
+
+  const latestWorkRes = await apiJson<Content & { work: ReturnType<typeof createEmptyNativeWork> }>(
+    request,
+    'GET',
+    `/api/content/${created.id}`
+  );
+  const updatedWork = structuredClone(latestWorkRes.work);
+  updatedWork.openings = [
+    {
+      id: 'op-rain',
+      title: '빗소리 오프닝',
+      textMd: '유리창 밖으로 빗줄기가 길게 흘러내렸다.\n\n{{img::bg_rain}}\n\n서점 안은 조용했다.',
+      visualPresetId: 'rain_opening',
+    },
+  ];
+  updatedWork.visuals = {
+    defaultDensity: 'vn',
+    assets: {
+      bg_rain: { role: 'background', aliases: ['bg_rain'], alt: '비 오는 서점' },
+      seoha_smile: {
+        role: 'cutout',
+        entityId: entityIds.seoha,
+        expression: 'smile',
+        aliases: ['seoha/smile'],
+        alt: '서하 미소',
+      },
+    },
+    presets: {
+      rain_opening: {
+        mode: 'stage',
+        backdropImageId: 'bg_rain',
+        actors: [{ entityId: entityIds.seoha!, imageId: 'seoha_smile' }],
+        focusEntityId: entityIds.seoha,
+        atmosphere: 'rain',
+      },
+    },
+  };
+  await apiJson(request, 'PUT', `/api/content/${created.id}`, {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: latestWorkRes.title,
+    description: latestWorkRes.description,
+    expectedRevision: latestWorkRes.revision,
+    work: updatedWork,
+  });
+
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await createAndOpenChat(request, page, created.id, 'op-rain', '빗줄기 세션');
+
+  // 1. Docked SceneStage renders rain motion toggle and pauses/resumes via keyboard/click.
+  const stage = page.locator('.scene-stage-dock .scene-stage');
+  await expect(stage).toBeVisible();
+  const stageAtmosphere = stage.locator('.scene-stage-atmosphere');
+  const stageToggle = stage.getByTestId('scene-stage-motion-toggle');
+  await expect(stageToggle).toBeVisible();
+  await expect(stageToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(stageToggle).toHaveAccessibleName('움직임 일시정지');
+  await expect(stageAtmosphere).toHaveCSS('animation-play-state', 'running');
+
+  await stageToggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(stageToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(stageToggle).toHaveAccessibleName('움직임 재생');
+  await expect(stageAtmosphere).toHaveAttribute('data-atmosphere-paused', 'true');
+  await expect(stageAtmosphere).toHaveCSS('animation-play-state', 'paused');
+
+  // 2. Reload preserves paused state from localStorage.
+  await page.reload();
+  await expect(stage).toBeVisible();
+  await expect(stageToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(stageToggle).toHaveAccessibleName('움직임 재생');
+  await expect(stageAtmosphere).toHaveAttribute('data-atmosphere-paused', 'true');
+  await expect(stageAtmosphere).toHaveCSS('animation-play-state', 'paused');
+
+  // 3. Inline SceneDivider inherits paused state and toggles back to running.
+  await stage.getByTestId('scene-stage-inline-switch').click();
+  const divider = page.getByTestId('scene-divider-banner').first();
+  await expect(divider).toBeVisible();
+  const dividerAtmosphere = divider.locator('.scene-stage-atmosphere');
+  const dividerToggle = divider.getByTestId('scene-divider-motion-toggle');
+  await expect(dividerToggle).toBeVisible();
+  await expect(dividerToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(dividerToggle).toHaveAccessibleName('움직임 재생');
+  await expect(dividerAtmosphere).toHaveAttribute('data-atmosphere-paused', 'true');
+  await expect(dividerAtmosphere).toHaveCSS('animation-play-state', 'paused');
+
+  await dividerToggle.click();
+  await expect(dividerToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(dividerToggle).toHaveAccessibleName('움직임 일시정지');
+  await expect(dividerAtmosphere).toHaveCSS('animation-play-state', 'running');
+
+  // 4. ReadingSettingsContent switch stays synchronized with visual surfaces.
+  await page.locator('.chat-menu > summary').click();
+  await page.locator('.chat-menu').getByRole('button', { name: '읽기 설정' }).click();
+  const settingsDialog = page.locator('dialog[open]').last();
+  await expect(settingsDialog).toBeVisible();
+  const motionSwitch = settingsDialog.getByTestId('reading-atmosphere-motion-paused-toggle');
+  await expect(motionSwitch).toBeVisible();
+  await expect(motionSwitch).not.toBeChecked();
+  await motionSwitch.click();
+  await expect(motionSwitch).toBeChecked();
+  await page.keyboard.press('Escape');
+
+  await expect(dividerToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(dividerAtmosphere).toHaveAttribute('data-atmosphere-paused', 'true');
+  await expect(dividerAtmosphere).toHaveCSS('animation-play-state', 'paused');
+
+  // 5. Library Studio: NativeWorkPresentationPreview + embedded SceneStage in NativeWorkOpeningsPanel.
+  await page.getByRole('button', { name: '서재', exact: true }).click();
+  const library = page.getByTestId('library-panel');
+  await expect(library).toBeVisible();
+  await library.getByLabel('서재 검색', { exact: true }).fill(workTitle);
+  await library.locator('.library-open-content', { hasText: workTitle }).first().click();
+
+  const studio = page.locator('.editor-studio');
+  await expect(studio).toBeVisible();
+
+  await selectEditorSection(studio, '표현과 UI');
+  const previewStage = studio.getByTestId('presentation-preview-stage');
+  await expect(previewStage).toBeVisible();
+  const previewAtmosphere = previewStage.locator('.scene-stage-atmosphere');
+  const previewToggle = previewStage.getByTestId('presentation-preview-motion-toggle');
+  await expect(previewToggle).toBeVisible();
+  await expect(previewToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(previewAtmosphere).toHaveCSS('animation-play-state', 'paused');
+
+  await previewToggle.click();
+  await expect(previewToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(previewAtmosphere).toHaveCSS('animation-play-state', 'running');
+
+  // Static atmosphere preset hides the motion pause button.
+  await studio.getByLabel('무대 분위기', { exact: true }).selectOption('clear');
+  await expect(previewStage.getByTestId('presentation-preview-motion-toggle')).toHaveCount(0);
+
+  // Embedded SceneStage in NativeWorkOpeningsPanel exposes the toggle for rain preset.
+  await selectEditorSection(studio, '첫 장면');
+  const openingPreview = studio.getByTestId('opening-visual-preset-preview');
+  await expect(openingPreview).toBeVisible();
+  const embeddedStage = openingPreview.getByTestId('story-ui-stage');
+  const embeddedToggle = embeddedStage.getByTestId('scene-stage-motion-toggle');
+  const embeddedAtmosphere = embeddedStage.locator('.scene-stage-atmosphere');
+  await expect(embeddedToggle).toBeVisible();
+  await expect(embeddedToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(embeddedAtmosphere).toHaveCSS('animation-play-state', 'running');
+
+  await embeddedToggle.click();
+  await expect(embeddedToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(embeddedAtmosphere).toHaveAttribute('data-atmosphere-paused', 'true');
+  await expect(embeddedAtmosphere).toHaveCSS('animation-play-state', 'paused');
+
   expect(pageErrors).toEqual([]);
 });

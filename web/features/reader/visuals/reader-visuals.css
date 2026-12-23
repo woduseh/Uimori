@@ -389,6 +389,10 @@
   animation: uimori-stage-rain 0.9s linear infinite;
 }
 
+.scene-stage-atmosphere[data-atmosphere="rain"][data-atmosphere-paused="true"] {
+  animation-play-state: paused;
+}
+
 .scene-stage-atmosphere[data-atmosphere="blackout"] {
   background: radial-gradient(
     ellipse at 50% 42%,
@@ -464,6 +468,11 @@
 .scene-stage-ctrl-btn[data-active="true"] {
   background: rgba(255, 255, 255, 0.22);
   font-weight: var(--weight-semibold);
+}
+
+.scene-stage-ctrl-btn:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 @media (hover: hover) {
@@ -1110,6 +1119,68 @@
   font-size: var(--font-small);
   font-weight: var(--weight-medium);
   text-align: left;
+}
+
+.scene-divider-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: var(--z-raised);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scene-divider-actions .native-figure-collapse-btn {
+  position: relative;
+  top: auto;
+  right: auto;
+}
+
+.scene-divider-motion-btn {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: var(--control-h-mini);
+  padding: 0 8px;
+  border: var(--hairline) solid rgba(255, 255, 255, 0.22);
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: #f6f3ec;
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.scene-divider-motion-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-below);
+  border-radius: var(--radius-small);
+  background: rgba(18, 20, 28, 0.68);
+  backdrop-filter: blur(6px);
+}
+
+.scene-divider-motion-btn[data-active="true"]::before {
+  background: rgba(18, 20, 28, 0.84);
+}
+
+.scene-divider-motion-btn:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .scene-divider-motion-btn:hover::before {
+    background: rgba(18, 20, 28, 0.8);
+  }
 }
 
 /* =========================================================================

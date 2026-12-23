@@ -122,7 +122,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       destinations: [
         { label: '기본 보기', target: 'basicView' },
         ...fields('기본 보기', 'palette', 'font', 'fontSize', 'width', 'pageSize', 'navigator'),
-        ...fields('화면 연출', 'visual', 'scale', 'workDesign'),
+        ...fields('화면 연출', 'visual', 'scale', 'workDesign', 'atmosphereMotionPaused'),
         ...fields('응답 표시', 'response', 'language', 'collapse'),
         ...fields('읽기 스타일', 'style', 'emphasis', 'line', 'paragraph'),
         { label: '대사와 생각', target: 'dialogueAndThought' },

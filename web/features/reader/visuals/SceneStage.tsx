@@ -6,6 +6,11 @@ import type {
   NativeVisualAssetFraming,
   NativeVisualAtmosphere,
 } from '../../../../core/native-work.js';
+import {
+  isAnimatedAtmosphere,
+  useVisualAtmospherePaused,
+} from '../../../lib/visual-atmosphere-motion.js';
+import { AtmosphereMotionToggle } from '../../../ui/AtmosphereMotionToggle.js';
 import { DropdownIcon, ImagesIcon, UpIcon } from '../../../ui/ui-icons.js';
 import { framingImageScale, framingObjectPosition, isSafeVisualImageUrl } from './visual-state.js';
 
@@ -65,6 +70,7 @@ export const SceneStage = memo(function SceneStage({
   className?: string;
   style?: CSSProperties;
 }) {
+  const [atmospherePaused, , toggleAtmospherePaused] = useVisualAtmospherePaused();
   const safeBackdrop = backdrop && isSafeVisualImageUrl(backdrop.url) ? backdrop : undefined;
   const safeActors = actors.filter((actor) => isSafeVisualImageUrl(actor.url)).slice(0, 3);
   const [failedUrls, setFailedUrls] = useState<Record<string, boolean>>({});
@@ -139,8 +145,10 @@ export const SceneStage = memo(function SceneStage({
   }
 
   const hasValidFocus = focus !== undefined && safeActors[focus] !== undefined;
+  const hasAnimatedAtmosphere = isAnimatedAtmosphere(atmosphere);
   const hasDockControls =
     mode === 'dock' && Boolean(onSizeChange || onCollapsedChange || onSwitchToInline);
+  const hasStageControls = hasDockControls || hasAnimatedAtmosphere;
 
   const stageCanvas = (
     <div
@@ -153,13 +161,17 @@ export const SceneStage = memo(function SceneStage({
       data-size={size}
       data-actor-count={safeActors.length}
       data-has-backdrop={safeBackdrop && !failedUrls[safeBackdrop.url] ? 'true' : undefined}
-      data-has-controls={hasDockControls ? 'true' : undefined}
+      data-has-controls={hasStageControls ? 'true' : undefined}
       data-testid={mode === 'dock' ? 'scene-stage' : 'story-ui-stage'}
       style={style}
     >
-      {hasDockControls && (
-        <div className="scene-stage-controls" role="toolbar" aria-label={'무대 크기와 표시'}>
-          {onSizeChange && (
+      {hasStageControls && (
+        <div
+          className="scene-stage-controls"
+          role="toolbar"
+          aria-label={hasDockControls ? '무대 크기와 표시' : '배경 움직임 제어'}
+        >
+          {hasDockControls && onSizeChange && (
             <div className="scene-stage-size-group" role="radiogroup" aria-label={'무대 크기'}>
               {STAGE_SIZE_OPTIONS.map((opt) => (
                 <button
@@ -178,7 +190,15 @@ export const SceneStage = memo(function SceneStage({
               ))}
             </div>
           )}
-          {onSwitchToInline && (
+          {hasAnimatedAtmosphere && (
+            <AtmosphereMotionToggle
+              paused={atmospherePaused}
+              onToggle={toggleAtmospherePaused}
+              className="scene-stage-ctrl-btn scene-stage-motion-btn"
+              testId="scene-stage-motion-toggle"
+            />
+          )}
+          {hasDockControls && onSwitchToInline && (
             <button
               type="button"
               className="scene-stage-ctrl-btn"
@@ -189,7 +209,7 @@ export const SceneStage = memo(function SceneStage({
               {'본문형'}
             </button>
           )}
-          {onCollapsedChange && (
+          {hasDockControls && onCollapsedChange && (
             <button
               type="button"
               className="scene-stage-ctrl-btn"
@@ -262,7 +282,12 @@ export const SceneStage = memo(function SceneStage({
           })}
         </div>
 
-        <div className="scene-stage-atmosphere" data-atmosphere={atmosphere} aria-hidden="true" />
+        <div
+          className="scene-stage-atmosphere"
+          data-atmosphere={atmosphere}
+          data-atmosphere-paused={atmospherePaused ? 'true' : undefined}
+          aria-hidden="true"
+        />
 
         {(stageCaption || focusedLabel) && (
           <div className="scene-stage-footer">

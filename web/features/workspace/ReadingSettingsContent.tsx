@@ -9,6 +9,7 @@ import { Switch } from '../../ui/BooleanControls.js';
 import { paletteText } from '../library/builtin-labels.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
+import { useVisualAtmospherePaused } from '../../lib/visual-atmosphere-motion.js';
 import { ReadabilitySettings } from '../reader/ReadabilitySettings.js';
 import type { ReaderVisualDensityChoice } from '../reader/visuals/visual-state.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
@@ -42,6 +43,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
     setWorkDesignEnabled,
     reading,
   } = usePresentation();
+  const [atmospherePaused, setAtmospherePaused] = useVisualAtmospherePaused();
   const themes = useThemes();
   const [paletteBusy, setPaletteBusy] = useState(false);
   const [paletteError, setPaletteError] = useState<string | null>(null);
@@ -249,6 +251,20 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
                 data-testid="reading-work-design-toggle"
                 checked={workDesignEnabled}
                 onChange={(event) => setWorkDesignEnabled(event.target.checked)}
+              />
+            </span>
+          </label>
+          <label className="settings-row settings-row-toggle">
+            <span className="settings-row-copy">
+              <SettingLabel name="atmosphereMotionPaused" />
+              <small>{'비 내리는 배경 같은 무대 움직임을 멈춘 상태로 유지해요.'}</small>
+            </span>
+            <span className="settings-row-control">
+              <Switch
+                aria-label={'배경 움직임 정지'}
+                data-testid="reading-atmosphere-motion-paused-toggle"
+                checked={atmospherePaused}
+                onChange={(event) => setAtmospherePaused(event.target.checked)}
               />
             </span>
           </label>

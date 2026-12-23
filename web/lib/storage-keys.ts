@@ -84,6 +84,7 @@ export const storageKeys = {
   workDesignEnabled: exact('uimori:work-design', local, 'setting'),
   visualStageSize: exact('uimori:visual-stage-size', local, 'setting'),
   visualStageCollapsed: exact('uimori:visual-stage-collapsed', local, 'setting'),
+  visualAtmospherePaused: exact('uimori:visual-atmosphere-paused', local, 'setting'),
   firstMessageFont: exact('uimori:first-message-font', local, 'setting'),
   changeReviewLayout: exact('uimori:change-review-layout', local, 'setting'),
   shortcuts: exact('uimori:shortcuts', local, 'setting'),

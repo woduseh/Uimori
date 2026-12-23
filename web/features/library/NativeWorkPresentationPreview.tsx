@@ -14,6 +14,11 @@ import { packageImageBlobUrl, packageImageThumbnailUrl } from '../../../core/pac
 import { getBuiltinTheme } from '../../../core/builtin-themes.js';
 import { DEFAULT_PALETTE_COLORS } from '../../../core/theme-palettes.js';
 import { isSafeThemeColor, themeWrapsBody } from '../../../core/themes.js';
+import {
+  isAnimatedAtmosphere,
+  useVisualAtmospherePaused,
+} from '../../lib/visual-atmosphere-motion.js';
+import { AtmosphereMotionToggle } from '../../ui/AtmosphereMotionToggle.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { MoonIcon, SunIcon } from '../../ui/ui-icons.js';
 import { resolveWorkProseAttributes } from '../reader/visuals/visual-state.js';
@@ -141,6 +146,7 @@ export function NativeWorkPresentationPreview({
   previewMode: 'light' | 'dark';
   onChangeMode: (nextMode: 'light' | 'dark') => void;
 }) {
+  const [atmospherePaused, , toggleAtmospherePaused] = useVisualAtmospherePaused();
   const reader = work.presentation?.reader;
   const visuals = work.visuals;
 
@@ -162,6 +168,7 @@ export function NativeWorkPresentationPreview({
   const effectiveStageAspect: NativeStageAspect = stageStyle?.aspect ?? '16:9';
   const effectiveStageFraming: NativeStageFraming = stageStyle?.framing ?? 'knee';
   const effectiveStageAtmosphere: NativeVisualAtmosphere = stageStyle?.atmosphere ?? 'clear';
+  const hasAnimatedStageAtmosphere = isAnimatedAtmosphere(effectiveStageAtmosphere);
 
   const workProseAttributes = useMemo(
     () => resolveWorkProseAttributes(proseStyle, true),
@@ -305,8 +312,23 @@ export function NativeWorkPresentationPreview({
               data-aspect={effectiveStageAspect}
               data-framing={effectiveStageFraming}
               data-atmosphere={effectiveStageAtmosphere}
+              data-has-controls={hasAnimatedStageAtmosphere ? 'true' : undefined}
               data-testid="presentation-preview-stage"
             >
+              {hasAnimatedStageAtmosphere && (
+                <div
+                  className="scene-stage-controls"
+                  role="toolbar"
+                  aria-label={'배경 움직임 제어'}
+                >
+                  <AtmosphereMotionToggle
+                    paused={atmospherePaused}
+                    onToggle={toggleAtmospherePaused}
+                    className="scene-stage-ctrl-btn scene-stage-motion-btn"
+                    testId="presentation-preview-motion-toggle"
+                  />
+                </div>
+              )}
               <div className="scene-stage-viewport">
                 {sampleMedia.backdropUrl ? (
                   <img
@@ -352,6 +374,7 @@ export function NativeWorkPresentationPreview({
                 <div
                   className="scene-stage-atmosphere"
                   data-atmosphere={effectiveStageAtmosphere}
+                  data-atmosphere-paused={atmospherePaused ? 'true' : undefined}
                   aria-hidden="true"
                 />
                 <div className="scene-stage-footer">
