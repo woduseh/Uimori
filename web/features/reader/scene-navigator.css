@@ -69,10 +69,18 @@
       background-color var(--motion-fast) var(--motion-ease-out);
   }
 }
+.scene-mark-branch .scene-tick {
+  width: 18px;
+  height: 2px;
+  background: var(--accent-line);
+}
 .scene-mark[aria-current] .scene-tick {
   width: 26px;
   background: var(--accent);
   height: var(--hairline);
+}
+.scene-mark-branch[aria-current] .scene-tick {
+  height: 2px;
 }
 .scene-mark:focus-visible .scene-tick {
   width: 26px;
@@ -148,6 +156,37 @@
 .scene-search + .ui-segmented {
   margin-top: 8px;
 }
+.scene-list-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.scene-branch-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-dense);
+  padding: 4px 10px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  box-shadow: none;
+}
+.scene-branch-filter[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-text);
+}
+@media (hover: hover) {
+  .scene-branch-filter:hover:not([aria-pressed="true"]) {
+    background: var(--hover);
+    color: var(--text);
+  }
+}
 .scene-list {
   padding: 0;
   list-style: none;
@@ -156,10 +195,19 @@
 .scene-list li {
   margin: 4px 0;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 4px;
 }
-.scene-list button {
+.scene-list-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.scene-list .scene-list-select {
   position: relative;
+  flex: 1;
+  min-width: 0;
   width: 100%;
   display: flex;
   gap: 12px;
@@ -171,9 +219,77 @@
   border: var(--hairline) solid transparent;
   box-shadow: none;
 }
-.scene-list > li > button:first-child {
-  flex: 1;
+.scene-list-branch {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+}
+.scene-list-branch-badge {
+  font-size: var(--font-small);
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding: 0 4px;
+}
+.scene-list-branch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h-inline);
+  min-width: var(--control-h-inline);
+  min-height: var(--control-h-inline);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+.scene-list-branch-btn:disabled {
+  opacity: var(--opacity-disabled);
+}
+@media (hover: hover) {
+  .scene-list-branch-btn:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--text);
+  }
+}
+.scene-list-continuations {
+  display: flex;
+  align-items: center;
+  padding-left: 32px;
+  padding-bottom: 4px;
+}
+.scene-list-restore-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-mini);
+  padding: 4px 10px;
+  font-size: var(--font-small);
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+.action-menu.scene-list-restore-menu > summary {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
   min-width: 0;
+  min-height: var(--control-h-mini);
+  padding: 4px 10px;
+  color: var(--accent-text);
+  font-size: var(--font-small);
+}
+.scene-list-restore-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
 }
 .scene-list .scene-title-edit {
   flex: 0 0 auto;
@@ -198,18 +314,18 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.scene-list button small {
+.scene-list .scene-list-select small {
   flex-shrink: 0;
   color: var(--muted);
   white-space: nowrap;
 }
-.scene-list button[aria-current],
-.scene-list button[aria-current]:hover:not(:disabled) {
+.scene-list .scene-list-select[aria-current],
+.scene-list .scene-list-select[aria-current]:hover:not(:disabled) {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent-line) 50%, transparent);
   font-weight: var(--weight-semibold);
 }
-.scene-list button[aria-current]::before {
+.scene-list .scene-list-select[aria-current]::before {
   content: "";
   position: absolute;
   left: 0;
@@ -220,7 +336,7 @@
   background: var(--accent);
 }
 @media (hover: hover) {
-  .scene-list button:hover:not([aria-current]) {
+  .scene-list .scene-list-select:hover:not([aria-current]) {
     background: var(--hover);
     border-color: transparent;
   }

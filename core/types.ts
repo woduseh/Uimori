@@ -349,6 +349,13 @@ export type ReaderNavigationItem = {
   sourceHash?: string;
 };
 
+export type SceneBranchHiddenChild = {
+  childId: string;
+  headRevision: string;
+  label: string;
+  createdAt: string;
+};
+
 export type SceneBranchInfo = {
   index: number;
   total: number;
@@ -360,6 +367,7 @@ export type SceneBranchInfo = {
   hiddenChildCount?: number;
   latestChildHeadRevision?: string;
   latestChildId?: string;
+  hiddenChildren?: SceneBranchHiddenChild[];
 };
 
 export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {

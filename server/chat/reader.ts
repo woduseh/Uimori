@@ -876,25 +876,54 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       );
     })
     .map((run) => run.id);
+  let cachedTitles: Map<string, string> | null = null;
+  const getSceneTitles = () => {
+    if (!cachedTitles) cachedTitles = sceneTitles(store, id);
+    return cachedTitles;
+  };
+  function formatSceneRequestLabel(raw: string, fallback: string): string {
+    const request = raw.replace(/\s+/gu, ' ').trim();
+    if (!request) return fallback;
+    const characters = Array.from(request.slice(0, 202));
+    return characters.length > 100 ? `${characters.slice(0, 99).join('')}…` : request;
+  }
+  function labelForHiddenChild(sourceId: string, position: number): string {
+    const customTitle = getSceneTitles().get(sourceId);
+    if (customTitle) return customTitle;
+    const source = byId.get(sourceId);
+    if (!source) return `전개 ${position}`;
+    if (source.is_opening) return '첫 메시지';
+    let runRequest = source.runId ? (requestRows.get(source.runId)?.request ?? null) : null;
+    if (
+      runRequest === null &&
+      source.runId &&
+      !source.request_text &&
+      !source.source_request_text
+    ) {
+      const row = store.db.prepare('SELECT request FROM runs WHERE id=?').get(source.runId) as
+        | { request: string | null }
+        | undefined;
+      runRequest = row?.request ?? null;
+    }
+    return formatSceneRequestLabel(
+      String(source.request_text ?? runRequest ?? source.source_request_text ?? ''),
+      `전개 ${position}`
+    );
+  }
   function buildNavigation() {
     let sceneNumber = 0;
-    const titles = sceneTitles(store, id);
+    const titles = getSceneTitles();
     return chain.map((sourceId) => {
       const source = byId.get(sourceId)!;
       const run = source.runId ? requestRows.get(source.runId) : undefined;
-      const request = String(
-        source.request_text ?? run?.request ?? source.source_request_text ?? ''
-      )
-        .replace(/\s+/gu, ' ')
-        .trim();
-      const characters = Array.from(request.slice(0, 202));
       const opening = Boolean(source.is_opening || run?.opening);
       if (!opening) sceneNumber++;
       const label = opening
         ? '첫 메시지'
-        : characters.length > 100
-          ? `${characters.slice(0, 99).join('')}…`
-          : request || `장면 ${sceneNumber}`;
+        : formatSceneRequestLabel(
+            String(source.request_text ?? run?.request ?? source.source_request_text ?? ''),
+            `장면 ${sceneNumber}`
+          );
       const row = byId.get(sourceId);
       return {
         id: sourceId,
@@ -1049,7 +1078,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         chat.settings,
         chain
       ),
-      branchTree: computeSceneBranchTree(rows, chain),
+      branchTree: computeSceneBranchTree(rows, chain, { labelForSource: labelForHiddenChild }),
       pendingRunIds,
       activity,
       responseActivity,

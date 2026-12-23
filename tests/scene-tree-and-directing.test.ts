@@ -154,6 +154,100 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
     });
   });
 
+  test('computeSceneBranchTree populates hiddenChildren on rewound heads while preserving backward-compatible fields', () => {
+    const rows = [
+      { id: 's1', parentRevision: null, createdAt: '2026-01-01T00:00:01Z' },
+      { id: 's2a', parentRevision: 's1', createdAt: '2026-01-01T00:00:02Z' },
+      { id: 's3a', parentRevision: 's2a', createdAt: '2026-01-01T00:00:03Z' },
+      { id: 's2b', parentRevision: 's1', createdAt: '2026-01-01T00:00:04Z' },
+    ];
+    const labels: Record<string, string> = {
+      s2a: '등대로 향하는 길',
+      s2b: '주점으로 들어가는 길',
+    };
+    const tree = computeSceneBranchTree(rows, ['s1'], {
+      labelForSource: (id) => labels[id] ?? id,
+    });
+    expect(tree.s1).toEqual({
+      index: 1,
+      total: 1,
+      prevHeadRevision: null,
+      nextHeadRevision: null,
+      prevSiblingId: null,
+      nextSiblingId: null,
+      branchLeafRevision: 's2b',
+      hiddenChildCount: 2,
+      latestChildHeadRevision: 's2b',
+      latestChildId: 's2b',
+      hiddenChildren: [
+        {
+          childId: 's2a',
+          headRevision: 's3a',
+          label: '등대로 향하는 길',
+          createdAt: '2026-01-01T00:00:02Z',
+        },
+        {
+          childId: 's2b',
+          headRevision: 's2b',
+          label: '주점으로 들어가는 길',
+          createdAt: '2026-01-01T00:00:04Z',
+        },
+      ],
+    });
+
+    const fallbackTree = computeSceneBranchTree(rows, ['s1']);
+    expect(fallbackTree.s1?.hiddenChildren?.map((child) => child.label)).toEqual([
+      '전개 1',
+      '전개 2',
+    ]);
+  });
+
+  test('readerDetail populates hiddenChildren labels for multiple rewound continuations', () => {
+    const store = createStore();
+    try {
+      const chat = createFixtureChat(store, '다중 이전 전개 테스트');
+      const s1 = completedSource(store, chat.id, '장면 1: 갈림길 앞.');
+      const s2A = completedSource(store, chat.id, '장면 2A: 등대 길.');
+      const s3A = completedSource(store, chat.id, '장면 3A: 등대 꼭대기.');
+
+      rewindChatBranch(store, chat.id, {
+        toSourceId: s1.id,
+        expectedHeadRevision: s3A.id,
+      });
+      const s2B = completedSource(store, chat.id, '장면 2B: 주점 길.');
+      rewindChatBranch(store, chat.id, {
+        toSourceId: s1.id,
+        expectedHeadRevision: s2B.id,
+      });
+
+      store.db.prepare('UPDATE sources SET request_text=NULL WHERE id=?').run(s2A.id);
+      store.db.prepare('UPDATE runs SET request=? WHERE id=?').run('등대 쪽으로 가자', s2A.runId);
+      store.db
+        .prepare('UPDATE sources SET request_text=? WHERE id=?')
+        .run('따뜻한 주점으로 가자', s2B.id);
+
+      const detail = readerDetail(store, chat.id, {});
+      const info = detail.reader.branchTree?.[s1.id];
+      expect(info?.hiddenChildCount).toBe(2);
+      expect(info?.latestChildId).toBe(s2B.id);
+      expect(info?.latestChildHeadRevision).toBe(s2B.id);
+      expect(info?.hiddenChildren).toEqual([
+        expect.objectContaining({
+          childId: s2A.id,
+          headRevision: s3A.id,
+          label: '등대 쪽으로 가자',
+        }),
+        expect.objectContaining({
+          childId: s2B.id,
+          headRevision: s2B.id,
+          label: '따뜻한 주점으로 가자',
+        }),
+      ]);
+    } finally {
+      store.close();
+    }
+  });
+
   test('Wave 6: captures checkpoints on normal completion, enforces ancestor continuity, isolates branch runs, and deletes full subtrees', async () => {
     const store = createStore();
     try {

@@ -312,6 +312,8 @@ function SceneNavigatorHost() {
       target={s.readSource}
       onTarget={openSceneTarget}
       onSelect={s.chooseSource}
+      onSelectBranch={s.selectBranch}
+      branchDisabled={sourceEditing || s.reuseBlocked}
       onLatest={s.chooseLatest}
       compact={compact}
       progressEnabled={showSceneNavigator && !sourceEditing}

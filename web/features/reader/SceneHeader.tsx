@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import type { ReaderRun, SceneBranchInfo } from '../../../core/types.js';
 import { formatNumber } from '../../lib/format.js';
-import { ExpandIcon, PreviousIcon, ResetIcon } from '../../ui/ui-icons.js';
+import { DropdownIcon, ExpandIcon, PreviousIcon, ResetIcon } from '../../ui/ui-icons.js';
+import { ActionMenu } from '../../ui/ActionMenu.js';
 import { ContextSummaryStatus } from '../story/ContextSummaryStatus.js';
 import type { ReaderMode } from './scene-text-draft.js';
 import { SceneRepresentationControl } from './SceneRepresentationControl.js';
@@ -94,25 +95,84 @@ export function SceneHeader({
           </button>
         </div>
       )}
-      {latest && branchInfo?.latestChildHeadRevision && onSelectBranch && (
-        <button
-          type="button"
-          className="ghost scene-branch-restore"
-          data-testid="scene-branch-restore"
-          disabled={editorOpen || !!pending || retryDisabled}
-          onClick={() => {
-            void onAction('branch', () =>
-              onSelectBranch(
-                branchInfo.latestChildHeadRevision!,
-                branchInfo.latestChildId ?? undefined
-              )
+      {latest &&
+        branchInfo &&
+        onSelectBranch &&
+        (() => {
+          const hiddenChildren = branchInfo.hiddenChildren ?? [];
+          const hiddenCount =
+            branchInfo.hiddenChildCount ??
+            (hiddenChildren.length || (branchInfo.latestChildHeadRevision ? 1 : 0));
+          const restoreDisabled = editorOpen || !!pending || retryDisabled;
+          if (hiddenCount > 1 && hiddenChildren.length > 1) {
+            if (restoreDisabled) {
+              return (
+                <button
+                  type="button"
+                  className="ghost scene-branch-restore"
+                  data-testid="scene-branch-restore-picker"
+                  disabled
+                >
+                  <ResetIcon size={14} aria-hidden="true" />
+                  <span>{`이전 전개 선택 (${formatNumber(hiddenCount)})`}</span>
+                  <DropdownIcon size={14} aria-hidden="true" />
+                </button>
+              );
+            }
+            return (
+              <ActionMenu
+                label={`이전 전개 선택 (${formatNumber(hiddenCount)})`}
+                className="scene-branch-restore-menu"
+                summary={
+                  <span className="scene-branch-restore" data-testid="scene-branch-restore-picker">
+                    <ResetIcon size={14} aria-hidden="true" />
+                    <span>{`이전 전개 선택 (${formatNumber(hiddenCount)})`}</span>
+                    <DropdownIcon size={14} aria-hidden="true" />
+                  </span>
+                }
+              >
+                {hiddenChildren.map((child, idx) => (
+                  <button
+                    key={child.childId}
+                    type="button"
+                    className="scene-branch-restore-option"
+                    disabled={restoreDisabled}
+                    onClick={() => {
+                      void onAction('branch', () =>
+                        onSelectBranch(child.headRevision, child.childId)
+                      );
+                    }}
+                  >
+                    <span className="scene-branch-restore-option-label">{child.label}</span>
+                    {idx === hiddenChildren.length - 1 && (
+                      <small className="scene-branch-restore-option-tag">{'최근'}</small>
+                    )}
+                  </button>
+                ))}
+              </ActionMenu>
             );
-          }}
-        >
-          <ResetIcon size={14} aria-hidden="true" />
-          <span>{'원래 전개로 돌아가기'}</span>
-        </button>
-      )}
+          }
+          if (!branchInfo.latestChildHeadRevision) return null;
+          return (
+            <button
+              type="button"
+              className="ghost scene-branch-restore"
+              data-testid="scene-branch-restore"
+              disabled={restoreDisabled}
+              onClick={() => {
+                void onAction('branch', () =>
+                  onSelectBranch(
+                    branchInfo.latestChildHeadRevision!,
+                    branchInfo.latestChildId ?? undefined
+                  )
+                );
+              }}
+            >
+              <ResetIcon size={14} aria-hidden="true" />
+              <span>{'원래 전개로 돌아가기'}</span>
+            </button>
+          );
+        })()}
       <SceneRepresentationControl
         control={representationControl}
         onSelectTranslation={onViewTranslation}

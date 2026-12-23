@@ -117,7 +117,10 @@ export function indexSceneTree(rows: SceneTreeRow[]) {
 
 export function computeSceneBranchTree(
   rows: SceneTreeRow[],
-  activeChain: string[]
+  activeChain: string[],
+  options?: {
+    labelForSource?: (sourceId: string, position: number) => string;
+  }
 ): Record<string, SceneBranchInfo> {
   if (!rows.length || !activeChain.length) return {};
 
@@ -148,6 +151,12 @@ export function computeSceneBranchTree(
             hiddenChildCount: hiddenKids.length,
             latestChildHeadRevision: latestLeaf(hiddenKids[hiddenKids.length - 1]!.id),
             latestChildId: hiddenKids[hiddenKids.length - 1]!.id,
+            hiddenChildren: hiddenKids.map((child, idx) => ({
+              childId: child.id,
+              headRevision: latestLeaf(child.id),
+              label: options?.labelForSource?.(child.id, idx + 1) ?? `전개 ${idx + 1}`,
+              createdAt: child.createdAt,
+            })),
           }
         : {}),
     };
