@@ -164,7 +164,7 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
         {onOpenGuide && (
           <div className="settings-row">
             <div className="settings-row-copy">
-              <strong>{'RisuAI 빠른 시작 안내'}</strong>
+              <strong>{'우이모리 시작 안내'}</strong>
             </div>
             <div className="settings-row-control">
               <button

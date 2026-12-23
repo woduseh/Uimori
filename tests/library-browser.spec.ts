@@ -252,6 +252,7 @@ test('LIBUI03 prompts have independent folders and unsaved edits survive a cance
   await page.goto('/');
   await navigationAction(page, '프롬프트');
   const panel = page.getByTestId('prompt-library');
+  await expect(panel.getByRole('tabpanel', { name: '프롬프트', exact: true })).toBeVisible();
   await expect(page.getByTestId('library-panel')).toHaveCount(0);
   const folder = await createFolder(page, panel, `${prefix} Presets`);
   await chooseFolder(panel, '전체');
@@ -436,6 +437,7 @@ test('LIBCLONE03 accepted content clone opens its saved copy when placement and 
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     const panel = page.getByTestId('library-panel');
+    await revealListOptions(panel);
     await panel.getByRole('radio', { name: '목록', exact: true }).click();
     await expect(
       panel
@@ -1406,4 +1408,97 @@ test('Native work chat attachments preserve titles without index shift and compo
 
   await moreBtn.click();
   await expect(moduleMenuBtn).toContainText('모듈 1개');
+});
+
+test('LIBUI09 matching titles stay distinct across the library, mobile folders and new chat', async ({
+  page,
+  request,
+}) => {
+  const title = `LIBUI09 ${Date.now()}`;
+  const card = await createContent(request, title);
+  const response = await request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title,
+      format: 'native-work-v1',
+      work: createEmptyNativeWork('novel'),
+      description: card.description,
+    },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  const work = (await response.json()) as Content;
+  const folderName = `작업 중인 장편 ${title}`;
+  const archive = `가져온 캐릭터 카드 ${title}`;
+  for (const [name, item] of [
+    [folderName, work],
+    [archive, card],
+  ] as const) {
+    const created = await request.post('/api/library/folders', {
+      data: { category: 'bot', title: name },
+    });
+    expect(created.ok()).toBe(true);
+    const folder = ((await created.json()) as LibraryOrganization).folders.find(
+      (entry) => entry.title === name
+    )!;
+    const moved = await request.post('/api/library/organization/move', {
+      data: {
+        items: [{ kind: 'content', id: item.id }],
+        category: 'bot',
+        folderId: folder.id,
+      },
+    });
+    expect(moved.ok()).toBe(true);
+  }
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 1440 });
+  await page.goto('/');
+  const panel = page.getByTestId('library-panel');
+  const search = panel.getByRole('searchbox', { name: '서재 검색' });
+  await search.fill(title);
+  const heading = panel.getByRole('heading', { name: '서재', exact: true });
+  expect(Math.abs((await heading.boundingBox())!.x - (await search.boundingBox())!.x)).toBeLessThan(
+    2
+  );
+  const item = (id: string) => panel.locator(`[data-library-item-id="${id}"]`);
+  await expect(item(work.id).locator('.library-open-content')).toHaveAccessibleDescription(
+    `작품 ${folderName}`
+  );
+  await expect(item(card.id).locator('.library-start-chat')).toHaveAccessibleDescription(
+    `Risu 카드 ${archive}`
+  );
+
+  for (const width of [360, 384, MOBILE_WIDTH]) {
+    await page.setViewportSize({ width, height: 891 });
+    await expect(
+      panel
+        .getByRole('button', { name: '새 작품', exact: true })
+        .getByText('새 작품', { exact: true })
+    ).toBeVisible();
+    await expect(panel.getByLabel('자료 정렬')).toBeHidden();
+    await expect(heading).toBeVisible();
+    expect(await panel.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(
+      1
+    );
+  }
+  await panel.getByRole('button', { name: '폴더 찾기', exact: true }).click();
+  const folders = page.getByRole('dialog', { name: '폴더 찾기' });
+  const field = folders.getByRole('searchbox');
+  await field.fill(folderName);
+  await field.press('ArrowDown');
+  await expect(folders.getByRole('button', { name: folderName })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(folders).toBeHidden();
+  await expect(item(work.id)).toBeVisible();
+  await expect(item(card.id)).toHaveCount(0);
+
+  await page.getByRole('button', { name: '탐색 메뉴', exact: true }).click();
+  await page.getByRole('button', { name: '새 채팅', exact: true }).click();
+  const trigger = page.getByRole('button', { name: '시작할 봇', exact: true });
+  await trigger.click();
+  const picker = page.getByRole('dialog', { name: '시작할 봇', exact: true });
+  await picker.getByRole('searchbox').fill(title);
+  await expect(
+    picker.getByRole('button', { name: `${title} Risu 카드 ${archive}`, exact: true })
+  ).toBeVisible();
+  await picker.getByRole('button', { name: `${title} 작품 ${folderName}`, exact: true }).click();
+  await expect(trigger).toHaveAccessibleDescription(`${title} 작품 ${folderName}`);
 });

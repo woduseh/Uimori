@@ -26,6 +26,7 @@
   margin-inline: auto;
 }
 .destination-header {
+  --destination-gutter: calc((100% - var(--page-w)) / 2 + 24px);
   position: sticky;
   top: 0;
   z-index: var(--z-menu);
@@ -36,8 +37,9 @@
   gap: 12px;
   min-height: calc(var(--header-h) + env(safe-area-inset-top));
   margin: 0 -24px 16px;
-  padding: max(6px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 6px
-    max(24px, env(safe-area-inset-left));
+  padding: max(6px, env(safe-area-inset-top))
+    max(24px, env(safe-area-inset-right), var(--destination-gutter)) 6px
+    max(24px, env(safe-area-inset-left), var(--destination-gutter));
   border-bottom: var(--hairline) solid var(--line);
   background: transparent;
   container: destination-header / inline-size;

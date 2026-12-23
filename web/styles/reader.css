@@ -480,6 +480,37 @@
       --reader-inline-pad: 20px;
       padding: 24px var(--reader-inline-pad) 56px;
     }
+    .focus-reading .reader {
+      padding-top: 10px;
+    }
+    .focus-reading .source .theme-frame > :is([slot="request"], [slot="heading"])[hidden] {
+      display: none;
+    }
+    .focus-scene-toggle {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      gap: 8px;
+      margin-bottom: 8px;
+      padding-inline: 0;
+      font-size: var(--font-small);
+      color: var(--muted);
+    }
+    .focus-scene-toggle .folio {
+      margin-right: auto;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .focus-scene-toggle > :not(.folio) {
+      flex: none;
+    }
+    .focus-scene-toggle[aria-expanded="true"] svg {
+      transform: rotate(180deg);
+    }
+    .focus-reading .source .scene-header {
+      opacity: 1;
+    }
     .reader > .reader-pages:first-child {
       margin-top: 0;
     }

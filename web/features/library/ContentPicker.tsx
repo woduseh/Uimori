@@ -5,6 +5,7 @@ import { CheckIcon, DropdownIcon, SearchIcon } from '../../ui/ui-icons.js';
 import type { ContentRole } from '../../../core/risu-content.js';
 import { libraryCategory, libraryFolderOf } from '../../../core/library-organization.js';
 import { canUseContentAs, type Content, type Library } from '../../../core/product.js';
+import { ContentIdentity, contentFolderName, descriptionPreview } from './ContentIdentity.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { movePickerChoiceFocus } from '../../ui/picker-keyboard.js';
@@ -113,7 +114,14 @@ export function ContentPicker({
             </small>
           )}
         </span>
-        {content.description && <small>{content.description}</small>}
+        {content.kind === 'bot' && (
+          <ContentIdentity content={content} folder={contentFolderName(library, content)} />
+        )}
+        {content.description &&
+          (content.kind !== 'bot' ||
+            (needle && !content.title.toLocaleLowerCase().includes(needle))) && (
+            <small>{descriptionPreview(content.description)}</small>
+          )}
       </span>
       {reference(content) === value ? <CheckIcon size={18} aria-hidden="true" /> : null}
     </button>
@@ -127,7 +135,7 @@ export function ContentPicker({
         type="button"
         className="secondary content-picker-trigger"
         aria-label={label}
-        aria-describedby={describedBy}
+        aria-describedby={current ? [id, describedBy].filter(Boolean).join(' ') : describedBy}
         aria-haspopup="dialog"
         aria-expanded={open}
         disabled={disabled}
@@ -140,9 +148,14 @@ export function ContentPicker({
         }}
       >
         {current && <ContentAvatar content={current} />}
-        <span className="content-picker-current" title={current?.title}>
-          {current?.title ??
-            (value ? '선택한 자료 확인 필요' : allowNone ? noneLabel : '자료 선택')}
+        <span className="content-picker-copy" id={id}>
+          <span className="content-picker-current" title={current?.title}>
+            {current?.title ??
+              (value ? '선택한 자료 확인 필요' : allowNone ? noneLabel : '자료 선택')}
+          </span>
+          {current?.kind === 'bot' && (
+            <ContentIdentity content={current} folder={contentFolderName(library, current)} />
+          )}
         </span>
         <DropdownIcon size={16} />
       </button>

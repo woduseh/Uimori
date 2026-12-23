@@ -5,10 +5,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
+import { captureReaderAnchor } from '../reader/useReaderReflow.js';
 import { useStoryLibrary } from './StoryContext.js';
 
 export type FocusReadingValue = {
@@ -19,8 +21,19 @@ export type FocusReadingValue = {
 const FocusReadingContext = createContext<FocusReadingValue | null>(null);
 
 export function FocusReadingProvider({ children }: { children: ReactNode }) {
-  const [focus, setFocus] = useState(false);
-  const value = useMemo<FocusReadingValue>(() => ({ focus, setFocus }), [focus]);
+  const [focus, setReading] = useState(false);
+  const restore = useRef<(() => void) | null>(null);
+  // Folding the request can move the prose without resizing the column.
+  const setFocus = useCallback((next: boolean) => {
+    const reader = document.querySelector<HTMLElement>('[data-reader-scrollport]');
+    restore.current = reader?.scrollTop ? captureReaderAnchor(reader) : null;
+    setReading(next);
+  }, []);
+  useLayoutEffect(() => {
+    restore.current?.();
+    restore.current = null;
+  });
+  const value = useMemo<FocusReadingValue>(() => ({ focus, setFocus }), [focus, setFocus]);
   return <FocusReadingContext value={value}>{children}</FocusReadingContext>;
 }
 
@@ -31,6 +44,8 @@ export function useFocusReading(): FocusReadingValue {
 }
 
 export type ScenePositionValue = {
+  progressHost: HTMLSpanElement | null;
+  setProgressHost: (host: HTMLSpanElement | null) => void;
   sceneList: boolean;
   setSceneList: (open: boolean) => void;
   sceneListOpener: RefObject<HTMLButtonElement | null>;
@@ -45,6 +60,7 @@ const ScenePositionContext = createContext<ScenePositionValue | null>(null);
 export function ScenePositionProvider({ children }: { children: ReactNode }) {
   const { viewKey } = useStoryLibrary();
   const { focus } = useFocusReading();
+  const [progressHost, setProgressHost] = useState<HTMLSpanElement | null>(null);
   const [sceneList, setSceneList] = useState(false);
   const sceneListOpener = useRef<HTMLButtonElement>(null);
   const [scenePosition, setScenePosition] = useState<{ scope: string; label: string } | null>(null);
@@ -72,6 +88,8 @@ export function ScenePositionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ScenePositionValue>(
     () => ({
+      progressHost,
+      setProgressHost,
       sceneList,
       setSceneList,
       sceneListOpener,
@@ -80,7 +98,14 @@ export function ScenePositionProvider({ children }: { children: ReactNode }) {
       latestPosition,
       updateLatestPosition,
     }),
-    [sceneList, scenePosition, updateScenePosition, latestPosition, updateLatestPosition]
+    [
+      progressHost,
+      sceneList,
+      scenePosition,
+      updateScenePosition,
+      latestPosition,
+      updateLatestPosition,
+    ]
   );
 
   return <ScenePositionContext value={value}>{children}</ScenePositionContext>;

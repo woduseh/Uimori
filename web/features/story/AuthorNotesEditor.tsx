@@ -48,6 +48,7 @@ export function AuthorNotesEditor({
   onDirtyChange,
   onSaveHandlerChange,
   disabled = false,
+  revealRequest,
 }: {
   headRevision: string | null;
   notes: AuthorNote[];
@@ -58,7 +59,21 @@ export function AuthorNotesEditor({
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   disabled?: boolean;
+  revealRequest?: number;
 }) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const panel = disclosure.current;
+    if (!panel || revealRequest === undefined) return;
+    panel.open = true;
+    const frame = requestAnimationFrame(() => {
+      const summary = panel.querySelector('summary');
+      summary?.focus({ preventScroll: true });
+      summary?.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealRequest]);
   const [draft, setDraft] = useState<NoteDraft | null>(null);
   const [retiring, setRetiring] = useState<NoteDraft | null>(null);
   const [conflictOpen, setConflictOpen] = useState(false);
@@ -98,6 +113,7 @@ export function AuthorNotesEditor({
   });
   function begin(note?: AuthorNote) {
     setDraft(fromNote(note));
+    requestAnimationFrame(() => editor.current?.focus());
     setRetiring(null);
     saveAction.reset();
     setMessage(null);
@@ -162,7 +178,11 @@ export function AuthorNotesEditor({
     return draft ? save(draft) : true;
   });
   return (
-    <details className="settings-disclosure-panel context-notes" data-testid="context-notes">
+    <details
+      ref={disclosure}
+      className="settings-disclosure-panel context-notes"
+      data-testid="context-notes"
+    >
       <summary>
         <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
         <span>
@@ -179,6 +199,12 @@ export function AuthorNotesEditor({
           </p>
         )}
         <TransientNotice content={message} />
+        {!editing && (
+          <button type="button" className="secondary" disabled={disabled} onClick={() => begin()}>
+            <AddIcon size={18} aria-hidden="true" />
+            {'메모 추가'}
+          </button>
+        )}
         {notes.length > 0 && (
           <ul className="story-records">
             {notes.map((note) => (
@@ -219,12 +245,6 @@ export function AuthorNotesEditor({
             ))}
           </ul>
         )}
-        {!editing && (
-          <button type="button" className="secondary" disabled={disabled} onClick={() => begin()}>
-            <AddIcon size={18} aria-hidden="true" />
-            {'메모 추가'}
-          </button>
-        )}
         {conflict && (
           <div className="context-conflict" role="alert">
             <p>{'저장된 메모나 대상 장면이 바뀌었어요. 위의 최신 메모를 확인해 주세요.'}</p>
@@ -249,6 +269,7 @@ export function AuthorNotesEditor({
             <label className="full">
               {'메모와 정정 내용'}
               <textarea
+                ref={editor}
                 required
                 maxLength={32000}
                 value={draft.text}

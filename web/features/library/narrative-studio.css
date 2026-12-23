@@ -393,20 +393,6 @@
   gap: inherit;
 }
 
-.library-card-title-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.library-card-title-row > strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .native-controls-header {
   display: flex;
   flex-wrap: wrap;

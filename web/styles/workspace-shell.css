@@ -102,6 +102,11 @@
     display: flex;
     flex-direction: column;
   }
+  /* Use the spare margin before shifting the manuscript for a docked panel.
+     Percentages resolve against the same workspace for the stage and composer. */
+  .app-shell.panel-docked > .story-workspace {
+    --reader-shift: clamp(0px, (100% - var(--reading-width) - 216px) / 2, var(--panel-w) / 2);
+  }
   .workspace-header {
     position: relative;
     isolation: isolate;
@@ -160,12 +165,13 @@
     }
   }
   .header-title-caret {
-    display: inline-block;
-    vertical-align: -2px;
+    flex: none;
     margin-left: 4px;
     color: var(--muted);
   }
   .header-title h1 {
+    display: flex;
+    align-items: center;
     font-size: var(--font-heading);
     line-height: var(--leading-normal);
     margin: 0;
@@ -174,6 +180,11 @@
     text-overflow: ellipsis;
     overflow: hidden;
     letter-spacing: -0.2px;
+  }
+  .header-title h1 > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .header-title small {
     display: block;
@@ -190,6 +201,18 @@
   .header-scene-position {
     flex: none;
     font-variant-numeric: tabular-nums;
+  }
+  .header-scene-progress {
+    flex: none;
+    padding-inline-start: 6px;
+    border-inline-start: var(--hairline) solid var(--line);
+    line-height: var(--leading-tight);
+    color: var(--accent-text);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+  .header-scene-progress:empty {
+    display: none;
   }
   .header-chat-context {
     min-width: 0;
@@ -228,6 +251,7 @@
   }
   .composer-dock {
     position: relative;
+    left: var(--reader-shift, 0px);
     padding: 8px 24px max(14px, env(safe-area-inset-bottom));
     flex-shrink: 0;
     background: transparent;

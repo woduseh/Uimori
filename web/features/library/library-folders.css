@@ -38,3 +38,40 @@
     margin-top: 12px;
   }
 }
+.library-folder-bar
+  > .scroll-strip:not([data-overflow-start], [data-overflow-end])
+  + .library-folder-picker-trigger {
+  display: none;
+}
+.library-folder-picker-trigger {
+  flex: none;
+}
+.library-folder-picker .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.library-folder-options {
+  overflow-y: auto;
+  max-height: 50dvh;
+}
+.library-folder-options > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--control-h);
+  width: 100%;
+  text-align: start;
+}
+.library-folder-options > button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.library-folder-options > button > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.library-folder-options > button > small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

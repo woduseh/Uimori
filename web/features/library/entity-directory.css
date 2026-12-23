@@ -1,0 +1,179 @@
+.entity-graph-editor:has(> :not([hidden]) > .entity-workbench) {
+  container: entity-editor / inline-size;
+  max-width: 1380px;
+  margin-inline: auto;
+}
+
+.entity-directory {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px 12px 0 0;
+}
+
+.entity-directory .native-list-heading,
+.entity-directory .entity-list-filters {
+  margin: 0 4px 12px 0;
+}
+
+.entity-directory .entity-list-filters,
+.entity-picker-dialog .entity-list-filters {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.entity-graph-editor .entity-results {
+  display: flex;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: var(--row-h);
+  padding: 0 4px 4px 0;
+  border: 0;
+  scrollbar-width: thin;
+}
+
+.entity-results > .studio-entity-row[aria-current="true"] {
+  box-shadow: inset 3px 0 var(--accent-text);
+}
+
+.entity-results > .studio-entity-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.entity-results .entity-list-row-top > small {
+  max-width: 45%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.entity-results > p {
+  margin: 12px 0;
+  font-size: var(--font-small);
+}
+
+.entity-directory-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  justify-content: start;
+}
+
+.entity-directory-trigger > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.entity-directory-trigger > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.entity-picker-dialog > .dialog-body {
+  display: flex;
+  flex-direction: column;
+  padding-block: 12px;
+}
+
+.entity-picker-dialog .entity-results {
+  height: min(52dvh, 520px);
+}
+
+/* Bound both panes to the space left by the actual editor header and notices. */
+@media (min-width: 761px) {
+  .editor-studio-canvas:has(
+      [data-studio-section="narrative"]:not([hidden])
+        .entity-graph-editor
+        > :not([hidden])
+        > .entity-workbench
+    )
+    :is(.editor-grid, .editor-fields, [data-studio-section="narrative"]) {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .entity-graph-editor:has(> :not([hidden]) > .entity-workbench) {
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+    padding-bottom: 16px;
+  }
+
+  .entity-graph-editor > :has(> .entity-workbench) {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .native-editor-split.entity-workbench {
+    --native-rail-w: clamp(200px, 24cqw, 328px);
+    min-height: 0;
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .entity-workbench > .native-item-detail {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    background: var(--panel);
+    padding: 0 clamp(16px, 2cqw, 32px) 28px;
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-panel);
+  }
+
+  .entity-workbench > .native-item-detail > * {
+    flex-shrink: 0;
+  }
+
+  .entity-workbench .entity-detail-header {
+    padding-top: 16px;
+  }
+
+  .entity-workbench .entity-detail-header-inputs > input:first-child {
+    font-size: var(--font-heading);
+    font-weight: var(--weight-medium);
+  }
+}
+
+@media (min-height: 600px) {
+  @container entity-editor (min-width: 761px) {
+    .entity-workbench > .native-item-detail {
+      scroll-padding-top: 124px;
+    }
+    .entity-workbench .entity-detail-header {
+      position: sticky;
+      top: 0;
+      z-index: var(--z-sticky);
+      background: var(--panel);
+    }
+  }
+}
+
+/* A docked helper can also leave too little room for a second column. */
+@container entity-editor (max-width: 760px) {
+  .native-editor-split.entity-workbench {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 12px;
+    min-height: 0;
+  }
+
+  .entity-workbench > .studio-mobile-switcher {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .entity-workbench > .entity-directory {
+    display: none;
+  }
+
+  .entity-workbench .entity-detail-header-inputs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

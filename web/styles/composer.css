@@ -22,6 +22,9 @@
       "text text text"
       "more . send";
   }
+  .composer > .composer-size-toggle {
+    display: none;
+  }
   .composer > .quick-controls {
     grid-area: more;
   }
@@ -199,14 +202,48 @@
       padding: 10px 6px;
       font-size: var(--font-input-mobile);
       min-height: var(--control-h);
-      max-height: min(240px, calc(var(--app-height, 100dvh) * 0.38));
+      max-height: min(calc(4lh + 18px), calc(var(--app-height, 100dvh) * 0.28));
     }
     .composer.grown textarea {
       padding: 12px 12px 6px;
     }
+    .composer.grown > .composer-size-toggle {
+      grid-column: 2;
+      grid-row: -2 / -1;
+      justify-self: center;
+      min-width: var(--control-h);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding-inline: 6px;
+      white-space: nowrap;
+      font-size: var(--font-small);
+      color: var(--muted);
+    }
+    .composer:has(.draft-request-images) {
+      --draft-preview-height: 96px;
+    }
+    .composer.grown:has(> .composer-size-toggle[aria-expanded="true"]) > textarea {
+      /* Keep room for the header, send controls and a preview of the manuscript. */
+      --expanded-height: max(
+        var(--control-h),
+        min(
+          calc(var(--app-height, 100dvh) * 0.54),
+          calc(var(--app-height, 100dvh) - 180px - var(--draft-preview-height, 0px))
+        )
+      );
+      min-height: var(--expanded-height);
+      max-height: var(--expanded-height);
+    }
     .composer-status {
       font-size: var(--font-small);
       margin-top: 4px;
+    }
+  }
+  @media (max-width: 379px) {
+    .composer-size-toggle span {
+      display: none;
     }
   }
 }

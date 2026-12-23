@@ -1,7 +1,7 @@
 import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ComponentProps, useMemo, useState } from 'react';
+import { type ComponentProps, type RefObject, useMemo, useState } from 'react';
 import { chatSettingsEndpoints, libraryEndpoints, narrativeEndpoints } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
@@ -34,6 +34,8 @@ import {
   DisplayIcon,
   DownIcon,
   EditIcon,
+  FocusEnterIcon,
+  FocusExitIcon,
   HistoryIcon,
   IllustrationIcon,
   ImageAddIcon,
@@ -64,6 +66,29 @@ function DraftComposerInput({
   ...props
 }: Omit<ComponentProps<typeof ComposerInput>, 'value'> & { draft: ComposerDraft }) {
   return <ComposerInput {...props} value={useComposerDraftText(draft)} />;
+}
+
+function ComposerSizeToggle({ input }: { input: RefObject<HTMLTextAreaElement | null> }) {
+  const [expanded, setExpanded] = useState(false);
+  const Icon = expanded ? FocusExitIcon : FocusEnterIcon;
+  const label = expanded ? '입력창 줄이기' : '넓게 쓰기';
+  return (
+    <button
+      type="button"
+      className="ghost composer-size-toggle"
+      aria-label={label}
+      aria-expanded={expanded}
+      aria-controls="request"
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => {
+        setExpanded(!expanded);
+        input.current?.focus({ preventScroll: true });
+      }}
+    >
+      <Icon size={16} aria-hidden="true" />
+      <span>{label}</span>
+    </button>
+  );
 }
 
 export function StoryComposerDock() {
@@ -724,6 +749,7 @@ export function StoryComposerDock() {
               />
             )}
         </div>
+        {compact && !draftEmpty && <ComposerSizeToggle key={s.viewKey} input={s.input} />}
         {s.active && !s.hasPendingRequest ? (
           <div className="send-actions">
             {!draftEmpty && !s.queuedRequest && (

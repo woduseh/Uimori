@@ -18,6 +18,7 @@ import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
+  BackIcon,
   CardsIcon,
   CloseIcon,
   LedgerIcon,
@@ -62,6 +63,7 @@ export function DirectingPanel({
   dockedPinSlot = null,
   onDockedPinSlotChange,
   requestedSection,
+  onReturnToSettings,
   onClose,
   onRefreshChat,
   beginStoryUiAdmission,
@@ -92,6 +94,7 @@ export function DirectingPanel({
   dockedPinSlot?: string | null;
   onDockedPinSlotChange?: (slot: string | null) => void;
   requestedSection?: { section: DirectingSection; pinSlot?: string; seq: number } | null;
+  onReturnToSettings?: () => void;
   onClose: () => void;
   onRefreshChat?: () => Promise<void>;
   beginStoryUiAdmission?: () => (run: RunReceipt) => void;
@@ -440,9 +443,10 @@ export function DirectingPanel({
           </div>
         )}
 
-        {section === 'notes' && (
+        {(section === 'notes' || storyNotesDirty) && (
           <div
             className="directing-section directing-notes-section"
+            hidden={section !== 'notes'}
             role="tabpanel"
             aria-label={'작가 노트'}
           >
@@ -531,6 +535,7 @@ export function DirectingPanel({
               profileRevision={profileRevision}
               refreshKey={refreshKey}
               active={open && section === 'notes'}
+              revealNotes={onReturnToSettings ? requestedSection?.seq : undefined}
               hideHeading
               onDirtyChange={setStoryNotesDirty}
               onChanged={() => {
@@ -538,6 +543,20 @@ export function DirectingPanel({
               }}
               onError={setNoteError}
             />
+            {onReturnToSettings && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={storyNotesDirty || noteSaving}
+                onClick={() => {
+                  onClose();
+                  onReturnToSettings();
+                }}
+              >
+                <BackIcon size={16} aria-hidden="true" />
+                {'기억과 메모로 돌아가기'}
+              </button>
+            )}
           </div>
         )}
       </div>

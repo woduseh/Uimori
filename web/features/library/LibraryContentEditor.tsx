@@ -522,10 +522,10 @@ export function ContentEditor({
                 <h2 className="editor-title-field">
                   <input
                     ref={titleField}
-                    aria-label={`${contentLabelKeys[value.kind]} 이름`}
+                    aria-label={isNative ? '작품 제목' : `${contentLabelKeys[value.kind]} 이름`}
                     aria-invalid={titleError || undefined}
                     aria-describedby={titleError ? titleErrorId : undefined}
-                    placeholder={`새 ${contentLabelKeys[kind]}`}
+                    placeholder={isNative ? '새 작품' : `새 ${contentLabelKeys[kind]}`}
                     maxLength={200}
                     disabled={editorUnavailable}
                     value={value.title}

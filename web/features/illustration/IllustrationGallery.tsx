@@ -5,7 +5,15 @@ import {
   useQuery,
 } from '@tanstack/react-query';
 import { UserPlus } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { chatEndpoints, illustrationEndpoints } from '#contracts';
 import type {
   IllustrationGalleryItem,
@@ -130,7 +138,21 @@ function GalleryFilter({
   );
 }
 
+export type GalleryLocation = {
+  chatId: string;
+  albums: boolean;
+  sceneOrder: boolean;
+  filtersOpen: boolean;
+  botId: string;
+  generator: string;
+  presetId: string;
+  queryText: string;
+  scrollTop: number;
+};
+
 export function IllustrationGallery({
+  returnLocation,
+  onLocationChange,
   initialChatId = null,
   onClearInitialChat,
   onNavigateLibraryTab,
@@ -138,6 +160,8 @@ export function IllustrationGallery({
   headerLeading,
   headerTrailing,
 }: {
+  returnLocation: GalleryLocation | null;
+  onLocationChange: (location: GalleryLocation | null) => void;
   initialChatId?: string | null;
   onClearInitialChat?: () => void;
   onNavigateLibraryTab: (tab: LibraryTab) => void;
@@ -145,16 +169,18 @@ export function IllustrationGallery({
   headerLeading?: ReactNode;
   headerTrailing?: ReactNode;
 }) {
-  const [chatId, setChatId] = useState(initialChatId ?? '');
-  const [albums, setAlbums] = useState(false);
-  const [sceneOrder, setSceneOrder] = useState(true);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  // A chat-specific entry point takes precedence over returning from an illustration.
+  const resume = initialChatId ? null : returnLocation;
+  const [chatId, setChatId] = useState(initialChatId ?? resume?.chatId ?? '');
+  const [albums, setAlbums] = useState(resume?.albums ?? false);
+  const [sceneOrder, setSceneOrder] = useState(resume?.sceneOrder ?? true);
+  const [filtersOpen, setFiltersOpen] = useState(resume?.filtersOpen ?? false);
   const view = chatId ? (sceneOrder ? 'scenes' : 'recent') : albums ? 'albums' : 'recent';
-  const [botId, setBotId] = useState('');
-  const [generator, setGenerator] = useState('');
-  const [presetId, setPresetId] = useState('');
-  const [queryText, setQueryText] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [botId, setBotId] = useState(resume?.botId ?? '');
+  const [generator, setGenerator] = useState(resume?.generator ?? '');
+  const [presetId, setPresetId] = useState(resume?.presetId ?? '');
+  const [queryText, setQueryText] = useState(resume?.queryText ?? '');
+  const [debouncedQuery, setDebouncedQuery] = useState(resume?.queryText.trim() ?? '');
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -403,6 +429,17 @@ export function IllustrationGallery({
         evictChatReaderCache(target.chatId);
       }
       setSelectedImageId(null);
+      onLocationChange({
+        chatId,
+        albums,
+        sceneOrder,
+        filtersOpen,
+        botId,
+        generator,
+        presetId,
+        queryText,
+        scrollTop: galleryHead.current?.closest('.destination-scroll')?.scrollTop ?? 0,
+      });
       onOpenScene(target.chatId, {
         chatId: target.chatId,
         sourceId: target.sourceId,
@@ -483,6 +520,13 @@ export function IllustrationGallery({
   const selectedChat = visibleChats.find((chat) => chat.id === chatId);
   const filterCount = [botId, generator, presetId].filter(Boolean).length;
   const galleryHead = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!returnLocation || loading) return;
+    const scrollport = galleryHead.current?.closest('.destination-scroll');
+    if (scrollport && resume) scrollport.scrollTop = resume.scrollTop;
+    onLocationChange(null);
+  }, [loading, onLocationChange, resume, returnLocation]);
 
   function openAlbum(id: string) {
     setSceneOrder(true);
@@ -702,6 +746,9 @@ export function IllustrationGallery({
                           loading="lazy"
                           decoding="async"
                         />
+                        {!item.albumSize && item.cutSize > 1 && (
+                          <span className="gallery-versions">{`같은 컷 ${formatNumber(item.cutSize)}점`}</span>
+                        )}
                       </div>
                       <div className="gallery-plate-caption">
                         <span className="gallery-plate-title">{heading}</span>
@@ -801,28 +848,22 @@ export function IllustrationGallery({
                 </div>
               </div>
 
-              <dl className="gallery-lightbox-specs">
-                <div>
-                  <dt>{'생성기'}</dt>
-                  <dd>{generatorLabel(selectedItem.generator)}</dd>
-                </div>
-                {selectedItem.presetTitle && (
-                  <div>
-                    <dt>{'화풍 프리셋'}</dt>
-                    <dd>{selectedItem.presetTitle}</dd>
-                  </div>
-                )}
-                <div>
-                  <dt>{'해상도'}</dt>
-                  <dd>{`${formatNumber(selectedItem.width)} × ${formatNumber(selectedItem.height)}`}</dd>
-                </div>
-                {selectedItem.seed !== null && (
-                  <div>
-                    <dt>{'시드'}</dt>
-                    <dd>{String(selectedItem.seed)}</dd>
-                  </div>
-                )}
-              </dl>
+              <button
+                type="button"
+                className="primary gallery-open-scene"
+                data-testid="gallery-open-scene"
+                disabled={openingScene}
+                onClick={() => void openOriginalScene(selectedItem)}
+              >
+                <LibraryIcon size={16} aria-hidden="true" />
+                <span>
+                  {openingScene
+                    ? '장면으로 이동 중…'
+                    : selectedItem.branchHeadRevision
+                      ? '갈림길 전환 후 원문 장면 열기'
+                      : '원문 장면 열기'}
+                </span>
+              </button>
 
               {selectedItem.focus && selectedItem.focus !== selectedItem.sceneTitle && (
                 <p className="gallery-lightbox-caption">{selectedItem.focus}</p>
@@ -833,125 +874,143 @@ export function IllustrationGallery({
                   <p className="gallery-lightbox-caption">{selectedItem.caption}</p>
                 )}
 
-              {selectedItem.prompt && (
-                <details className="gallery-lightbox-prompt">
-                  <summary>{'생성 프롬프트 보기'}</summary>
-                  <pre>{selectedItem.prompt}</pre>
-                </details>
-              )}
-
-              <div className="gallery-lightbox-actions">
-                <button
-                  type="button"
-                  data-testid="gallery-open-scene"
-                  disabled={openingScene}
-                  onClick={() => void openOriginalScene(selectedItem)}
-                >
-                  <LibraryIcon size={16} aria-hidden="true" />
-                  <span>{openingScene ? '장면으로 이동 중…' : '원문 장면 열기'}</span>
-                </button>
-
-                <div className="gallery-promote-row">
-                  <select
-                    aria-label={'레퍼런스 역할'}
-                    value={promoteRole}
-                    onChange={(event) =>
-                      setPromoteRole(event.target.value as IllustrationReferenceRole)
-                    }
-                  >
-                    {(Object.keys(REFERENCE_ROLE_LABELS) as IllustrationReferenceRole[]).map(
-                      (role) => (
-                        <option key={role} value={role}>
-                          {REFERENCE_ROLE_LABELS[role]}
-                        </option>
-                      )
+              <details className="gallery-tools">
+                <summary>{'생성 정보와 재사용'}</summary>
+                <div className="gallery-tool-fields">
+                  <dl className="gallery-lightbox-specs">
+                    <div>
+                      <dt>{'생성기'}</dt>
+                      <dd>{generatorLabel(selectedItem.generator)}</dd>
+                    </div>
+                    {selectedItem.presetTitle && (
+                      <div>
+                        <dt>{'화풍 프리셋'}</dt>
+                        <dd>{selectedItem.presetTitle}</dd>
+                      </div>
                     )}
-                  </select>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={promoting}
-                    onClick={() => void promoteSelected(selectedItem)}
-                  >
-                    <UserPlus size={16} aria-hidden="true" />
-                    <span>{promoting ? '등록 중…' : '레퍼런스로 승격'}</span>
-                  </button>
-                </div>
+                    <div>
+                      <dt>{'해상도'}</dt>
+                      <dd>{`${formatNumber(selectedItem.width)} × ${formatNumber(selectedItem.height)}`}</dd>
+                    </div>
+                    {selectedItem.seed !== null && (
+                      <div>
+                        <dt>{'시드'}</dt>
+                        <dd>{String(selectedItem.seed)}</dd>
+                      </div>
+                    )}
+                  </dl>
 
-                {presetCatalog && presetCatalog.presets.length > 0 && (
-                  <div className="gallery-promote-row">
-                    <select
-                      aria-label={'미리보기를 등록할 화풍 프리셋'}
-                      value={effectivePreviewPreset?.id ?? ''}
-                      disabled={assigningPreview}
-                      onChange={(event) => setPreviewPresetId(event.target.value)}
-                    >
-                      {presetSelectGroups.map((group) => (
-                        <optgroup key={group.key} label={group.label}>
-                          {group.presets.map((preset) => (
-                            <option key={preset.id} value={preset.id}>
-                              {`${illustrationPresetTitle(preset)} (${ILLUSTRATION_GENERATOR_META[preset.generator].shortLabel})`}
+                  {selectedItem.prompt && (
+                    <details className="gallery-lightbox-prompt">
+                      <summary>{'생성 프롬프트 보기'}</summary>
+                      <pre>{selectedItem.prompt}</pre>
+                    </details>
+                  )}
+
+                  <div className="gallery-lightbox-actions">
+                    <div className="gallery-promote-row">
+                      <select
+                        aria-label={'레퍼런스 역할'}
+                        value={promoteRole}
+                        onChange={(event) =>
+                          setPromoteRole(event.target.value as IllustrationReferenceRole)
+                        }
+                      >
+                        {(Object.keys(REFERENCE_ROLE_LABELS) as IllustrationReferenceRole[]).map(
+                          (role) => (
+                            <option key={role} value={role}>
+                              {REFERENCE_ROLE_LABELS[role]}
                             </option>
+                          )
+                        )}
+                      </select>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={promoting}
+                        onClick={() => void promoteSelected(selectedItem)}
+                      >
+                        <UserPlus size={16} aria-hidden="true" />
+                        <span>{promoting ? '등록 중…' : '레퍼런스로 승격'}</span>
+                      </button>
+                    </div>
+
+                    {presetCatalog && presetCatalog.presets.length > 0 && (
+                      <div className="gallery-promote-row">
+                        <select
+                          aria-label={'미리보기를 등록할 화풍 프리셋'}
+                          value={effectivePreviewPreset?.id ?? ''}
+                          disabled={assigningPreview}
+                          onChange={(event) => setPreviewPresetId(event.target.value)}
+                        >
+                          {presetSelectGroups.map((group) => (
+                            <optgroup key={group.key} label={group.label}>
+                              {group.presets.map((preset) => (
+                                <option key={preset.id} value={preset.id}>
+                                  {`${illustrationPresetTitle(preset)} (${ILLUSTRATION_GENERATOR_META[preset.generator].shortLabel})`}
+                                </option>
+                              ))}
+                            </optgroup>
                           ))}
-                        </optgroup>
-                      ))}
-                    </select>
+                        </select>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={
+                            assigningPreview || !effectivePreviewPreset || isCurrentPresetPreview
+                          }
+                          onClick={() => void assignPresetPreview(selectedItem)}
+                        >
+                          {isCurrentPresetPreview ? (
+                            <CheckIcon size={16} aria-hidden="true" />
+                          ) : (
+                            <ImagesIcon size={16} aria-hidden="true" />
+                          )}
+                          <span>
+                            {assigningPreview
+                              ? '등록 중…'
+                              : isCurrentPresetPreview
+                                ? '미리보기 사용 중'
+                                : '프리셋 미리보기'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="gallery-secondary-actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={extracting}
+                        onClick={() => void extractPresetPrompt(selectedItem)}
+                      >
+                        <HelperIcon size={16} aria-hidden="true" />
+                        <span>{'화풍 프롬프트 복사'}</span>
+                      </button>
+                      <a
+                        className="button secondary"
+                        href={selectedItem.url}
+                        download={`uimori-illustration-${selectedItem.imageId.slice(0, 8)}.${downloadExtension(selectedItem.mimeType)}`}
+                      >
+                        <DownloadIcon size={16} aria-hidden="true" />
+                        <span>{'원본 다운로드'}</span>
+                      </a>
+                    </div>
+
                     <button
                       type="button"
-                      className="secondary"
-                      disabled={
-                        assigningPreview || !effectivePreviewPreset || isCurrentPresetPreview
-                      }
-                      onClick={() => void assignPresetPreview(selectedItem)}
+                      className="ghost danger gallery-delete-btn"
+                      onClick={() => {
+                        setActionError(null);
+                        setConfirmDelete(selectedItem);
+                      }}
                     >
-                      {isCurrentPresetPreview ? (
-                        <CheckIcon size={16} aria-hidden="true" />
-                      ) : (
-                        <ImagesIcon size={16} aria-hidden="true" />
-                      )}
-                      <span>
-                        {assigningPreview
-                          ? '등록 중…'
-                          : isCurrentPresetPreview
-                            ? '미리보기 사용 중'
-                            : '프리셋 미리보기'}
-                      </span>
+                      <DeleteIcon size={16} aria-hidden="true" />
+                      <span>{'삽화 삭제'}</span>
                     </button>
                   </div>
-                )}
-
-                <div className="gallery-secondary-actions">
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={extracting}
-                    onClick={() => void extractPresetPrompt(selectedItem)}
-                  >
-                    <HelperIcon size={16} aria-hidden="true" />
-                    <span>{'화풍 프롬프트 복사'}</span>
-                  </button>
-                  <a
-                    className="button secondary"
-                    href={selectedItem.url}
-                    download={`uimori-illustration-${selectedItem.imageId.slice(0, 8)}.${downloadExtension(selectedItem.mimeType)}`}
-                  >
-                    <DownloadIcon size={16} aria-hidden="true" />
-                    <span>{'원본 다운로드'}</span>
-                  </a>
                 </div>
-
-                <button
-                  type="button"
-                  className="ghost danger gallery-delete-btn"
-                  onClick={() => {
-                    setActionError(null);
-                    setConfirmDelete(selectedItem);
-                  }}
-                >
-                  <DeleteIcon size={16} aria-hidden="true" />
-                  <span>{'삽화 삭제'}</span>
-                </button>
-              </div>
+              </details>
             </aside>
           </div>
         )}

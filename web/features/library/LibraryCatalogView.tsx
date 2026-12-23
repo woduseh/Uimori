@@ -1,13 +1,9 @@
 import { deletionEndpoints } from '#contracts';
-import type { Dispatch, RefObject, SetStateAction } from 'react';
+import { useId, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { LibraryFolder, LibraryItemKey } from '../../../core/library-organization.js';
-import {
-  canUseContentAs,
-  isNativeWorkContent,
-  type Content,
-  type Library,
-} from '../../../core/product.js';
-import { Badge } from '../../ui/Badge.js';
+import { canUseContentAs, type Content, type Library } from '../../../core/product.js';
+import { useCompactLayout } from '../../ui/useCompactLayout.js';
+import { ContentIdentity, descriptionPreview } from './ContentIdentity.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { contentPortraitUrl } from './content-portrait.js';
 import { formatNumber } from '../../lib/format.js';
@@ -177,6 +173,8 @@ export function LibraryCatalogView({
   onNewStory?: () => void;
   onOpenGuide?: () => void;
 }) {
+  const compact = useCompactLayout();
+  const catalogId = useId();
   function toggleSelection(id: string) {
     onSelectedIdsChange((current) =>
       current.includes(id) ? current.filter((value) => value !== id) : [...current, id]
@@ -280,12 +278,23 @@ export function LibraryCatalogView({
   }
 
   function renderItem(item: Content) {
+    const portrait = contentPortraitUrl(item);
+    const folderLabel =
+      searching && folder === 'all'
+        ? (folders.find((entry) => entry.id === folderOf(item.id))?.title ?? '미분류')
+        : undefined;
+    const identityId = item.kind === 'bot' || folderLabel ? `${catalogId}-${item.id}` : undefined;
+    const showIntro =
+      view === 'list' ||
+      !portrait ||
+      item.kind !== 'bot' ||
+      (searching && !item.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
     return (
       <article
         className={view === 'cards' ? 'library-card library-portrait-card' : 'library-list-item'}
         key={item.id}
         data-library-item-id={item.id}
-        data-has-portrait={item.kind === 'module' ? undefined : !!contentPortraitUrl(item)}
+        data-has-portrait={item.kind === 'module' ? undefined : !!portrait}
         data-selected={selecting && selectedIds.includes(item.id) ? 'true' : undefined}
         data-selecting={selecting ? 'true' : undefined}
         {...itemDrag.item(item.id)}
@@ -295,6 +304,7 @@ export function LibraryCatalogView({
             <span className="sr-only">{`${item.title} 선택`}</span>
             <SelectionCheckbox
               aria-label={`${item.title} 선택`}
+              aria-describedby={identityId}
               checked={selectedIds.includes(item.id)}
               onChange={(event) =>
                 onSelectedIdsChange((current) =>
@@ -309,27 +319,17 @@ export function LibraryCatalogView({
         <button
           type="button"
           className="library-open-content"
-          aria-label={`${item.title} ${String(selecting ? 'select' : 'edit') === 'select' ? '선택' : '편집'}`}
+          aria-label={`${item.title} ${selecting ? '선택' : '편집'}`}
+          aria-describedby={identityId}
           aria-pressed={selecting ? selectedIds.includes(item.id) : undefined}
           onClick={() => (selecting ? toggleSelection(item.id) : void onOpenContent(item))}
           disabled={loading}
         >
-          <ContentAvatar content={item} className="library-item-avatar" />
+          <ContentAvatar content={item} className="library-item-avatar" cover={view === 'cards'} />
           <span className="library-item-copy">
-            {isNativeWorkContent(item) ? (
-              <span className="library-card-title-row">
-                <strong title={item.title}>{item.title}</strong>
-                <Badge tone="outline">{'작품'}</Badge>
-              </span>
-            ) : (
-              <strong title={item.title}>{item.title}</strong>
-            )}
-            {item.description && <span>{item.description}</span>}
-            {searching && folder === 'all' && (
-              <small className="library-result-folder">
-                {folders.find((entry) => entry.id === folderOf(item.id))?.title ?? '미분류'}
-              </small>
-            )}
+            <strong title={item.title}>{item.title}</strong>
+            <ContentIdentity content={item} folder={folderLabel} id={identityId} />
+            {showIntro && item.description && <span>{descriptionPreview(item.description)}</span>}
           </span>
         </button>
         {!selecting &&
@@ -341,6 +341,7 @@ export function LibraryCatalogView({
               className="secondary library-start-chat"
               disabled={loading}
               aria-label={`${item.title} 새 채팅`}
+              aria-describedby={identityId}
               onClick={() => void onOpenContent(item, 'bot')}
             >
               <NewChatIcon size={20} aria-hidden="true" />
@@ -363,6 +364,45 @@ export function LibraryCatalogView({
     );
   }
 
+  const listControls = (
+    <>
+      <label className="library-sort-field">
+        <SortIcon size={18} aria-hidden="true" />
+        <select
+          aria-label={'자료 정렬'}
+          value={sort}
+          onChange={(event) => onSortChange(event.target.value as LibrarySort)}
+        >
+          <option value="name">{'이름순'}</option>
+          <option value="name-desc">{'이름 역순'}</option>
+          <option value="manual">{'수동 정렬'}</option>
+        </select>
+      </label>
+      <SegmentedControl
+        label={'자료 보기'}
+        className="library-view-buttons"
+        fullWidth={compact}
+        value={view}
+        options={[
+          {
+            value: 'cards',
+            label: '카드',
+            icon: CardsIcon,
+            content: compact ? '카드' : null,
+            tooltip: '카드 보기',
+          },
+          {
+            value: 'list',
+            label: '목록',
+            icon: ListIcon,
+            content: compact ? '목록' : null,
+            tooltip: '목록 보기',
+          },
+        ]}
+        onChange={onViewChange}
+      />
+    </>
+  );
   const selectedFolder = folders.find((item) => item.id === folder);
   const emptyHeading = searching
     ? '찾는 자료가 없어요'
@@ -513,44 +553,14 @@ export function LibraryCatalogView({
                       onChange={(event) => onQueryChange(event.target.value)}
                     />
                   </label>
-                  <label className="library-sort-field">
-                    <SortIcon size={18} aria-hidden="true" />
-                    <select
-                      aria-label={'자료 정렬'}
-                      value={sort}
-                      onChange={(event) => onSortChange(event.target.value as LibrarySort)}
-                    >
-                      <option value="name">{'이름순'}</option>
-                      <option value="name-desc">{'이름 역순'}</option>
-                      <option value="manual">{'수동 정렬'}</option>
-                    </select>
-                  </label>
-                  <SegmentedControl
-                    label={'자료 보기'}
-                    className="library-view-buttons"
-                    value={view}
-                    options={[
-                      {
-                        value: 'cards',
-                        label: '카드',
-                        content: <CardsIcon size={18} aria-hidden="true" />,
-                        tooltip: '카드 보기',
-                      },
-                      {
-                        value: 'list',
-                        label: '목록',
-                        content: <ListIcon size={18} aria-hidden="true" />,
-                        tooltip: '목록 보기',
-                      },
-                    ]}
-                    onChange={onViewChange}
-                  />
+                  {!compact && listControls}
                   <LibraryItemMenu
                     title={'목록 관리'}
                     className="library-list-options"
                     icon={OptionsIcon}
                   >
                     <div className="library-list-options-body">
+                      {compact && listControls}
                       {view === 'cards' && (
                         <div className="library-card-ratio">
                           <span>{'카드 비율'}</span>
@@ -584,7 +594,7 @@ export function LibraryCatalogView({
               )}
             </div>
           )}
-          {!selecting && (
+          {!selecting && !showOnboarding && (
             <LibraryFolderChips
               category={tab}
               organizer={organizer}

@@ -45,7 +45,7 @@ export function NativeWorkControlsPreview({ controls }: { controls: readonly Wor
         <div className="studio-preview-stage">
           {controls.length === 0 ? (
             <p className="entity-helper-text">
-              {'왼쪽에서 옵션을 추가하면 독자에게 보이는 실제 선택 UI가 이곳에 바로 나타나요.'}
+              {'옵션을 추가하면 독자가 선택할 화면을 여기서 미리 볼 수 있어요.'}
             </p>
           ) : (
             <WorkControlFields

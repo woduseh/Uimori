@@ -28,18 +28,21 @@ import { IconButton } from '../../ui/IconButton.js';
 import { ScrollStrip } from '../../ui/ScrollStrip.js';
 import {
   CheckIcon,
+  DropdownIcon,
   CloseIcon,
   EditIcon,
   ExpandIcon,
   FolderAddIcon,
   ImagesIcon,
   MoreIcon,
+  SearchIcon,
   MoveIcon,
 } from '../../ui/ui-icons.js';
 import { LibraryFolderCover, LibraryFolderCoverDialog } from './LibraryFolderCover.js';
 import { readCollapsedFolders, saveCollapsedFolders } from './library-list-preferences.js';
 import { useAction } from '../../lib/useAction.js';
 import './library-folders.css';
+import { movePickerChoiceFocus } from '../../ui/picker-keyboard.js';
 import { Chip } from '../../ui/Chip.js';
 
 const categoryLabelKeys: Record<LibraryCategory, string> = {
@@ -419,6 +422,87 @@ export function useLibraryItemDrag({
 }
 type LibraryItemDrag = ReturnType<typeof useLibraryItemDrag>;
 
+function FolderPicker({
+  folders,
+  value,
+  onChange,
+  counts,
+  total,
+}: {
+  folders: LibraryFolder[];
+  value: FolderFilter;
+  onChange: (value: FolderFilter) => void;
+  counts: Record<string, number>;
+  total: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const list = useRef<HTMLDivElement>(null);
+  const options = [{ id: 'all', title: '전체' }, ...folders].filter(({ title }) =>
+    title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+  );
+  return (
+    <>
+      <IconButton
+        icon={DropdownIcon}
+        className="library-folder-picker-trigger"
+        label="폴더 찾기"
+        aria-haspopup="dialog"
+        onClick={() => {
+          setQuery('');
+          setOpen(true);
+        }}
+      />
+      <Dialog
+        open={open}
+        title="폴더 찾기"
+        onClose={() => setOpen(false)}
+        sheet
+        className="library-folder-picker"
+      >
+        <label className="library-search-field">
+          <SearchIcon size={18} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="폴더 이름 검색"
+            placeholder="폴더 이름으로 찾기"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => movePickerChoiceFocus(event, list.current, 'button')}
+          />
+        </label>
+        <div
+          className="library-folder-options"
+          ref={list}
+          onKeyDown={(event) => movePickerChoiceFocus(event, list.current, 'button')}
+        >
+          {options.map(({ id, title }) => (
+            <button
+              key={id}
+              type="button"
+              className="ghost"
+              aria-pressed={id === value}
+              onClick={() => {
+                onChange(id);
+                setOpen(false);
+              }}
+            >
+              <span>{title}</span>
+              <small>{formatNumber(id === 'all' ? total : (counts[id] ?? 0))}개</small>
+              {id === value && <CheckIcon size={18} aria-hidden="true" />}
+            </button>
+          ))}
+          {!options.length && (
+            <p className="muted" role="status">
+              일치하는 폴더가 없어요.
+            </p>
+          )}
+        </div>
+      </Dialog>
+    </>
+  );
+}
+
 export function LibraryFolderChips({
   category,
   organizer,
@@ -518,6 +602,15 @@ export function LibraryFolderChips({
           </div>
         ))}
       </ScrollStrip>
+      {!!folders.length && (
+        <FolderPicker
+          folders={folders}
+          value={value}
+          onChange={onChange}
+          counts={counts}
+          total={total}
+        />
+      )}
       <IconButton
         ref={editor.newFolderButton}
         icon={FolderAddIcon}

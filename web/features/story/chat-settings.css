@@ -46,6 +46,18 @@
 .chat-settings-panel .chat-settings-images[hidden] {
   display: none;
 }
+button.chat-user-notes {
+  width: 100%;
+  margin-bottom: 20px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: var(--radius-panel);
+  color: var(--accent);
+  background: var(--settings-surface);
+}
 .chat-illustration-preset-bar {
   display: flex;
   align-items: center;

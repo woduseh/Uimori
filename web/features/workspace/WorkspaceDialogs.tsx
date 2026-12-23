@@ -147,7 +147,7 @@ export function buildPaletteEntries({
     {
       id: 'onboarding-guide',
       group: 'commands',
-      label: 'RisuAI 빠른 시작 안내',
+      label: '우이모리 시작 안내',
       icon: InfoIcon,
       run: onOpenGuide,
     },
@@ -663,6 +663,14 @@ export function WorkspaceDialogs() {
           state={s}
           onClose={actions.closeModal}
           initialSection={modal.section}
+          onOpenUserNotes={() =>
+            actions.dispatch({
+              type: 'SHOW_SIDE_PANEL',
+              tab: 'directing',
+              directingSection: 'notes',
+              notesFromSettings: s.selected,
+            })
+          }
           initialTarget={modal.target}
           onGlobalSettings={actions.openSettingsTab}
         />

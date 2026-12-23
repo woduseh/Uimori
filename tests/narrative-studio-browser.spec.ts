@@ -1,9 +1,15 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import sharp from 'sharp';
+import type { NarrativeGraph } from '../core/narrative-entities.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { NATIVE_WORK_FORMAT, type Content, type Library } from '../core/product.js';
 import type { Chat, ChatDetail } from '../core/types.js';
-import { DESKTOP_WIDTH } from './fixtures/browser-viewports.js';
+import {
+  DESKTOP_HEIGHT,
+  DESKTOP_WIDTH,
+  MOBILE_HEIGHT,
+  MOBILE_WIDTH,
+} from './fixtures/browser-viewports.js';
 import { createLibraryContent, selectEditorSection } from './ui-navigation.js';
 
 async function apiJson<T>(
@@ -1135,10 +1141,14 @@ test('NARRUI08 native work studio editorial redesign: mobile switchers, live pre
   await page.setViewportSize({ width: 390, height: 844 });
   await selectEditorSection(studio, '인물과 세계');
   const graphEditor = studio.getByTestId('entity-graph-editor');
-  const entitySwitcher = graphEditor.getByLabel('편집할 항목 선택', { exact: true });
+  const entitySwitcher = graphEditor.getByRole('button', { name: '편집할 항목 선택', exact: true });
   await expect(entitySwitcher).toBeVisible();
   await expect(graphEditor.getByTestId('entity-mobile-add-button')).toBeVisible();
-  await entitySwitcher.selectOption({ label: '유진 (인물)' });
+  await entitySwitcher.click();
+  const picker = graphEditor.getByRole('dialog', { name: '편집할 항목 선택' });
+  await picker.getByRole('searchbox', { name: '인물과 항목 검색' }).fill('유진');
+  await picker.getByRole('button', { name: /^유진/ }).click();
+  await expect(picker).toBeHidden();
   await expect(graphEditor.getByRole('textbox', { name: '항목 이름', exact: true })).toHaveValue(
     '유진'
   );
@@ -1888,4 +1898,70 @@ test('NARRUI14 EntityRelationsPanel prompts confirmation before replacing an act
   await expect(relationEditor.getByRole('textbox', { name: '관계 설명', exact: true })).toHaveValue(
     '초기 관계 설명 2'
   );
+});
+
+test('NARRUI15 long entity lists keep the editor visible and protect drafts across searchable switches', async ({
+  page,
+  request,
+}) => {
+  const title = `긴 인물 목록 ${Date.now()}`;
+  const { content } = await seedNativeWork(request, title, { withEntitiesAndSecret: true });
+  const path = `/api/content/${content.id}/narrative-graph`;
+  const graph = await apiJson<NarrativeGraph>(request, 'GET', path);
+  // Exercise the layout at library scale without hundreds of independent writes.
+  for (let i = 3; i <= 233; i++) {
+    graph.entities.push({
+      ...graph.entities[0]!,
+      id: `person-${i}`,
+      slug: `traveler-${i}`,
+      name: `여행자 ${i}`,
+      aliases: [`별칭 ${i}`],
+      sortOrder: i,
+    });
+  }
+  await page.route(`**${path}`, (route) => route.fulfill({ json: graph }));
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+  const studio = page.locator('.editor-studio');
+  await selectEditorSection(studio, '인물과 세계');
+  const editor = studio.getByTestId('entity-graph-entities');
+  await expect(studio.getByRole('textbox', { name: '작품 제목', exact: true })).toHaveValue(title);
+  const name = editor.getByRole('textbox', { name: '항목 이름', exact: true });
+  const save = editor.getByRole('button', { name: '항목 저장', exact: true });
+  const search = editor.getByRole('searchbox', { name: '인물과 항목 검색' });
+  const last = editor.getByRole('button', { name: /^여행자 233/ });
+  await editor.getByRole('button', { name: /^여행자 175/ }).click();
+  await expect(name).toHaveValue('여행자 175');
+  await expect(name).toBeInViewport({ ratio: 1 });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('End');
+  await expect(last).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(name).toHaveValue('여행자 233');
+  await page.getByRole('button', { name: '도우미 열기', exact: true }).first().click();
+  await expect(page.locator('#helper-panel')).toBeVisible();
+  await expect(last).toBeInViewport();
+  await expect(name).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: '도우미 닫기', exact: true }).first().click();
+
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  const swap = editor.getByRole('button', { name: '편집할 항목 선택', exact: true });
+  await name.fill('수정 중인 여행자');
+  await swap.click();
+  await search.fill('별칭 175');
+  await search.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  const confirm = page.getByRole('alertdialog', { name: '저장하지 않은 항목 변경이 있어요' });
+  await confirm.getByRole('button', { name: '취소' }).click();
+  await expect(name).toHaveValue('수정 중인 여행자');
+  await swap.click();
+  await search.fill('별칭 175');
+  await editor.getByRole('button', { name: /^여행자 175/ }).click();
+  await confirm.getByRole('button', { name: '저장하지 않고 이동' }).click();
+  await expect(name).toHaveValue('여행자 175');
+  await expect(name).toBeInViewport({ ratio: 1 });
 });

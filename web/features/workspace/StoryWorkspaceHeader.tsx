@@ -67,8 +67,9 @@ export function StoryWorkspaceHeader() {
     setWorkDesignEnabled,
   } = usePresentation();
   const { focus, setFocus } = useFocusReading();
-  const { scenePosition, sceneListOpener, setSceneList } = useScenePosition();
+  const { scenePosition, sceneListOpener, setSceneList, setProgressHost } = useScenePosition();
   const { state, directingVisible, helperOpen } = useWorkspaceNavState();
+  const showSceneList = compact && s.selected && sceneCount > 0;
   const directingTooltipId = useId();
   const actions = useWorkspaceActions();
 
@@ -142,21 +143,26 @@ export function StoryWorkspaceHeader() {
     <header className="workspace-header">
       <MobileNavigationButton />
       <div className="header-title">
-        <h1>
-          {s.detail?.chat.title || 'Uimori'}
-          {compact && !focus && sceneCount > 0 && (
+        <h1 title={currentChat?.title}>
+          <span>{currentChat?.title || 'Uimori'}</span>
+          {showSceneList && (
             <DropdownIcon size={14} aria-hidden="true" className="header-title-caret" />
           )}
         </h1>
-        {!focus && (chatContext || (compact && scenePosition?.scope === s.viewKey)) && (
+        {((!focus && chatContext) || showSceneList) && (
           <small className="header-reading-context">
-            {compact && !focus && scenePosition?.scope === s.viewKey && (
-              <span className="header-scene-position">{scenePosition.label}</span>
+            {showSceneList && (
+              <>
+                {scenePosition?.scope === s.viewKey && (
+                  <span className="header-scene-position">{scenePosition.label}</span>
+                )}
+                <span className="header-scene-progress" ref={setProgressHost} />
+              </>
             )}
-            {chatContext && <span className="header-chat-context">{chatContext}</span>}
+            {!focus && chatContext && <span className="header-chat-context">{chatContext}</span>}
           </small>
         )}
-        {compact && !focus && s.selected && sceneCount > 0 && (
+        {showSceneList && (
           <button
             type="button"
             ref={sceneListOpener}

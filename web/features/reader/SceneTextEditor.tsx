@@ -171,6 +171,7 @@ export function SceneTextEditor({
   const [conflictOpen, setConflictOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
+  const [showReplacement, setShowReplacement] = useState(false);
   const [panel, setPanel] = useState<'reference' | 'versions' | null>(null);
   const [findText, setFindText] = useState('');
   const [replaceText, setReplaceText] = useState('');
@@ -328,11 +329,12 @@ export function SceneTextEditor({
     if (end <= start) return '';
     return draft.text.slice(start, end);
   };
-  const openFindReplace = () => {
+  const openFindReplace = (withReplacement = false) => {
     const picked = selectedSnippet();
     if (picked) setFindText(picked);
     setReplaceStatus(null);
     setActiveMatchIndex(-1);
+    setShowReplacement(withReplacement);
     setReplaceOpen(true);
     queueMicrotask(() => {
       findInput.current?.focus({ preventScroll: true });
@@ -353,6 +355,14 @@ export function SceneTextEditor({
   }, [replaceOpen, draft.text, findText, caseSensitive, protectMarkup]);
   const currentMatchIndex =
     activeMatchIndex >= 0 && activeMatchIndex < matchRanges.length ? activeMatchIndex : -1;
+  const matchCount = formatNumber(matchRanges.length);
+  const findStatus =
+    replaceStatus ??
+    (findText
+      ? currentMatchIndex >= 0
+        ? `${formatNumber(currentMatchIndex + 1)} / ${matchCount}`
+        : `${matchCount}곳 일치`
+      : '');
   const revealMatchInTextarea = (range: { start: number; end: number }, focusField: boolean) => {
     const field = input.current;
     if (!field) return;
@@ -391,14 +401,14 @@ export function SceneTextEditor({
     persist({ ...draft, text: nextText });
     setLastReplaceUndo({ previousText, replacedText: nextText });
     setActiveMatchIndex(-1);
-    setReplaceStatus(`${formatNumber(count)}곳을 바꿨어요.`);
+    setReplaceStatus(`${formatNumber(count)}곳 변경`);
   };
   const canUndoReplace = !!lastReplaceUndo && draft.text === lastReplaceUndo.replacedText;
   const undoLastReplace = () => {
     if (!canUndoReplace || !lastReplaceUndo) return;
     persist({ ...draft, text: lastReplaceUndo.previousText });
     setLastReplaceUndo(null);
-    setReplaceStatus('직전 일괄 바꾸기를 되돌렸어요.');
+    setReplaceStatus('되돌렸어요');
   };
   const saveDraft = (payload: Draft) =>
     saveAction.run(async () => {
@@ -439,7 +449,7 @@ export function SceneTextEditor({
         if (isSceneFindReplaceShortcut(event)) {
           event.preventDefault();
           event.stopPropagation();
-          openFindReplace();
+          openFindReplace(true);
           return;
         }
         if (event.key !== 'Escape' || isImeCompositionEvent(event)) return;
@@ -565,6 +575,7 @@ export function SceneTextEditor({
           className="scene-find-replace"
           aria-label={'현재 장면 찾아 바꾸기'}
           data-testid="scene-find-replace"
+          data-replacing={showReplacement || undefined}
         >
           <div className="scene-find-replace-inputs">
             <div className="scene-find-input-group">
@@ -572,7 +583,7 @@ export function SceneTextEditor({
                 ref={findInput}
                 type="text"
                 aria-label={'찾을 표현'}
-                placeholder={'찾을 표현 입력'}
+                placeholder={'찾을 표현'}
                 value={findText}
                 disabled={saving}
                 onChange={(event) => {
@@ -587,6 +598,9 @@ export function SceneTextEditor({
                   }
                 }}
               />
+              <span className="muted scene-find-count" role="status">
+                {findStatus}
+              </span>
               <div className="scene-find-stepper" role="group" aria-label={'일치 위치 이동'}>
                 <button
                   type="button"
@@ -609,6 +623,17 @@ export function SceneTextEditor({
                   <ChevronDown size={16} aria-hidden="true" />
                 </button>
               </div>
+              <button
+                type="button"
+                className="secondary scene-replace-toggle"
+                aria-expanded={showReplacement}
+                onClick={() => {
+                  if (input.current) pendingPosition.current = editorPosition(input.current);
+                  setShowReplacement(!showReplacement);
+                }}
+              >
+                {showReplacement ? '접기' : '바꾸기'}
+              </button>
             </div>
             <input
               type="text"
@@ -635,6 +660,7 @@ export function SceneTextEditor({
                 disabled={saving}
                 onChange={(event) => {
                   setProtectMarkup(event.target.checked);
+                  setReplaceStatus(null);
                   setActiveMatchIndex(-1);
                 }}
               />
@@ -646,6 +672,7 @@ export function SceneTextEditor({
                 disabled={saving}
                 onChange={(event) => {
                   setCaseSensitive(event.target.checked);
+                  setReplaceStatus(null);
                   setActiveMatchIndex(-1);
                 }}
               />
@@ -654,14 +681,7 @@ export function SceneTextEditor({
           </div>
           <div className="scene-find-replace-footer">
             <span className="muted scene-find-replace-status" role="status">
-              {replaceStatus ??
-                (findText
-                  ? matchRanges.length > 0
-                    ? currentMatchIndex >= 0
-                      ? `${formatNumber(currentMatchIndex + 1)} / ${formatNumber(matchRanges.length)}곳`
-                      : `${formatNumber(matchRanges.length)}곳 일치`
-                    : '일치하는 표현이 없어요.'
-                  : '')}
+              {findStatus}
             </span>
             <div className="scene-find-replace-actions">
               <button
@@ -670,7 +690,7 @@ export function SceneTextEditor({
                 disabled={saving || !findText || matchRanges.length === 0}
                 onClick={applyFindReplace}
               >
-                {'모두 바꾸기'}
+                {'이 장면 모두 바꾸기'}
               </button>
               {canUndoReplace && (
                 <button
@@ -678,15 +698,17 @@ export function SceneTextEditor({
                   className="secondary"
                   disabled={saving}
                   onClick={undoLastReplace}
+                  aria-label={'바꾸기 되돌리기'}
                 >
-                  <UndoIcon size={14} aria-hidden="true" />
-                  {'바꾸기 되돌리기'}
+                  <UndoIcon size={16} aria-hidden="true" />
+                  <span>{'되돌리기'}</span>
                 </button>
               )}
               {onOpenChatBulkReplace && (
                 <button
                   type="button"
                   className="ghost"
+                  aria-label={'채팅 전체 일괄 찾아 바꾸기'}
                   disabled={saving}
                   onClick={() =>
                     onOpenChatBulkReplace({
@@ -698,7 +720,8 @@ export function SceneTextEditor({
                     })
                   }
                 >
-                  {'채팅 전체 일괄 찾아 바꾸기'}
+                  {'채팅 전체'}
+                  <span>{' 일괄 찾아 바꾸기'}</span>
                 </button>
               )}
             </div>

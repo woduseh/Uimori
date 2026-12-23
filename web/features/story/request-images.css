@@ -55,6 +55,14 @@
 .composer.grown:has(.draft-request-images) {
   grid-template-areas: "images images images" "chips chips chips" "text text text" "more . send";
 }
+@media (max-width: 760px) {
+  .composer .draft-request-images {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 10px;
+    scrollbar-width: thin;
+  }
+}
 @media (max-width: 600px) {
   .request-image .request-image-remove {
     top: -8px;
