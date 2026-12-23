@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Dialog } from '../../ui/Dialog.js';
 import { SearchIcon } from '../../ui/ui-icons.js';
+import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
 import { isApplePlatform } from '../../lib/shortcut-bindings.js';
 import { useShortcutBindings, useShortcutsEnabled } from '../../lib/shortcuts.js';
 import { shortcutKeyLabel, type ShortcutAction } from '../../lib/shortcut-bindings.js';
@@ -165,7 +166,7 @@ export function CommandPalette({
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || composing || event.keyCode === 229) return;
+            if (isImeCompositionEvent(event, composing)) return;
             const last = options.length - 1;
             const next =
               event.key === 'ArrowDown'

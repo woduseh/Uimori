@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type Ref } from 'react';
+import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
 import { SearchIcon } from '../../ui/ui-icons.js';
 import { searchSettings, hasSettingsSearch } from './settings-search.js';
 import type { SettingsEntry } from './settings-categories.js';
@@ -57,7 +58,7 @@ export function SettingsSearch<Key extends string>({
             composing.current = false;
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
+            if (isImeCompositionEvent(event, composing.current)) return;
             if (event.key === 'Escape' && value) {
               event.preventDefault();
               event.stopPropagation();

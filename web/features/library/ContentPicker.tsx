@@ -1,11 +1,13 @@
 import { formatNumber } from '../../lib/format.js';
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
+import { useId, useRef, useState } from 'react';
 import { CheckIcon, DropdownIcon, SearchIcon } from '../../ui/ui-icons.js';
 import type { ContentRole } from '../../../core/risu-content.js';
 import { libraryCategory, libraryFolderOf } from '../../../core/library-organization.js';
 import { canUseContentAs, type Content, type Library } from '../../../core/product.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { Dialog } from '../../ui/Dialog.js';
+import { movePickerChoiceFocus } from '../../ui/picker-keyboard.js';
 import './content-picker.css';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { EmptyState } from '../../ui/EmptyState.js';
@@ -90,30 +92,6 @@ export function ContentPicker({
     : activeFolder !== 'all'
       ? '이 폴더에 연결할 자료가 없어요.'
       : `연결할 ${roleTitleKeys[role]} 자료가 없어요.`;
-  function moveFocus(event: KeyboardEvent<HTMLElement>) {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    if (event.target instanceof HTMLInputElement && ['Home', 'End'].includes(event.key)) return;
-    const choices = [
-      ...(list.current?.querySelectorAll<HTMLButtonElement>(
-        '[data-content-choice]:not(:disabled)'
-      ) ?? []),
-    ];
-    if (!choices.length) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const index = choices.indexOf(document.activeElement as HTMLButtonElement);
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? choices.length - 1
-          : event.key === 'ArrowDown'
-            ? (index + 1) % choices.length
-            : index < 0
-              ? choices.length - 1
-              : (index - 1 + choices.length) % choices.length;
-    choices[next].focus();
-  }
   const renderChoice = (content: Content, pinned = false) => (
     <button
       key={reference(content)}
@@ -200,16 +178,16 @@ export function ContentPicker({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
+                  if (isImeCompositionEvent(event)) return;
                   if (event.key === 'Enter') {
                     event.preventDefault();
                     event.stopPropagation();
-                    if (!event.nativeEvent.isComposing)
-                      list.current
-                        ?.querySelector<HTMLButtonElement>('[data-content-choice]')
-                        ?.focus();
+                    list.current
+                      ?.querySelector<HTMLButtonElement>('[data-content-choice]:not(:disabled)')
+                      ?.focus();
                     return;
                   }
-                  moveFocus(event);
+                  movePickerChoiceFocus(event, list.current, '[data-content-choice]');
                 }}
               />
             </span>
@@ -239,7 +217,11 @@ export function ContentPicker({
               {`자료 ${formatNumber(Number(candidates.length))}개`}
             </p>
           )}
-        <div className="content-picker-results" ref={list} onKeyDown={moveFocus}>
+        <div
+          className="content-picker-results"
+          ref={list}
+          onKeyDown={(event) => movePickerChoiceFocus(event, list.current, '[data-content-choice]')}
+        >
           {allowNone && (
             <button
               type="button"

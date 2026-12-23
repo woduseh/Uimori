@@ -1,4 +1,5 @@
 import { useEffect, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { isImeCompositionEvent } from '../lib/keyboard-submit.js';
 
 const FOCUSABLE_SELECTOR =
   'button,a[href],input,textarea,select,summary,[tabindex]:not([tabindex="-1"])';
@@ -24,11 +25,6 @@ function releaseBackgroundInert(nodes: HTMLElement[]) {
       inertLocks.set(node, count);
     }
   }
-}
-
-function isImeKeyEvent(event: KeyboardEvent | globalThis.KeyboardEvent): boolean {
-  const native = 'nativeEvent' in event ? event.nativeEvent : event;
-  return native.isComposing || event.keyCode === 229;
 }
 
 function panelControls(container: HTMLElement) {
@@ -118,7 +114,7 @@ export function SidePanelHost({
   useEffect(() => {
     if (!open || !escapeCloses || !globalEscape) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || isImeKeyEvent(event)) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || isImeCompositionEvent(event)) return;
       if (document.querySelector('dialog[open]')) return;
       if (
         ignoreEscapeInDetails &&
@@ -136,7 +132,7 @@ export function SidePanelHost({
   const resolvedRole = role !== undefined ? role : modal ? 'dialog' : 'region';
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
-    if (event.key === 'Escape' && escapeCloses && !isImeKeyEvent(event)) {
+    if (event.key === 'Escape' && escapeCloses && !isImeCompositionEvent(event)) {
       if (
         ignoreEscapeInDetails &&
         event.target instanceof Element &&

@@ -1,3 +1,4 @@
+import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { SHEET_MEDIA } from '../../ui/ActionMenu.js';
 import {
@@ -95,6 +96,7 @@ export function ComposerMore({
           setOpen(false);
       }}
       onKeyDown={(event) => {
+        if (isImeCompositionEvent(event)) return;
         if ((event.target as HTMLElement).closest('dialog[open]')) return;
         if (event.key === 'Escape' && open) {
           event.preventDefault();

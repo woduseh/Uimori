@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AcpConfigChoice, AcpConfigOption, AcpStatus } from '../../../core/acp.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { EmptyState } from '../../ui/EmptyState.js';
+import { movePickerChoiceFocus } from '../../ui/picker-keyboard.js';
 import { CheckIcon, SearchIcon, SettingsIcon } from '../../ui/ui-icons.js';
 import {
   HELPER_DESCRIPTION,
@@ -66,31 +67,6 @@ export function HelperModelPicker({
     };
   }, [currentConfigOptions, status.configOptions, needle]);
 
-  function moveFocus(event: KeyboardEvent<HTMLElement>) {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    if (event.target instanceof HTMLInputElement && ['Home', 'End'].includes(event.key)) return;
-    const buttons = [
-      ...(choicesRef.current?.querySelectorAll<HTMLButtonElement>(
-        '[data-helper-model-choice]:not(:disabled)'
-      ) ?? []),
-    ];
-    if (!buttons.length) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? buttons.length - 1
-          : event.key === 'ArrowDown'
-            ? (index + 1) % buttons.length
-            : index <= 0
-              ? buttons.length - 1
-              : index - 1;
-    buttons[next]?.focus();
-  }
-
   function renderChoice(choice: AcpConfigChoice) {
     const isCurrent = choice.value === selectedModelId;
     const note = helperModelNote(choice);
@@ -144,11 +120,19 @@ export function HelperModelPicker({
           placeholder={'모델 검색'}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={moveFocus}
+          onKeyDown={(event) =>
+            movePickerChoiceFocus(event, choicesRef.current, '[data-helper-model-choice]')
+          }
         />
       </label>
 
-      <div className="helper-picker-body" ref={choicesRef} onKeyDown={moveFocus}>
+      <div
+        className="helper-picker-body"
+        ref={choicesRef}
+        onKeyDown={(event) =>
+          movePickerChoiceFocus(event, choicesRef.current, '[data-helper-model-choice]')
+        }
+      >
         {showEmpty ? (
           <EmptyState
             title={'검색 결과가 없어요.'}
