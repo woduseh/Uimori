@@ -246,6 +246,27 @@ export const updateWorkControlsInput = z.strictObject({
 });
 export type UpdateWorkControls = z.infer<typeof updateWorkControlsInput>;
 
+const textDiffSegment = z.strictObject({
+  op: z.enum(['equal', 'insert', 'delete']),
+  text: z.string(),
+});
+const textDiffHunk = z.strictObject({
+  beforeOffset: z.int().min(0),
+  afterOffset: z.int().min(0),
+  segments: z.array(textDiffSegment),
+});
+const bulkReplacePreviewItem = z.strictObject({
+  sourceId: z.string(),
+  sceneNumber: z.int().positive(),
+  sceneLabel: z.string(),
+  kind: z.enum(['translation', 'original']),
+  matchCount: z.int().positive(),
+  hunks: z.array(textDiffHunk),
+  expectedRevision: z.int().min(0),
+  expectedSourceHash: z.string(),
+  expectedTextHash: z.string().optional(),
+});
+
 export const chatOperations = {
   readBotDefaults: defineOperation('chat.readBotDefaults', z.strictObject(botTarget), botDefaults),
   updateBotDefaults: defineOperation('chat.updateBotDefaults', updateBotDefaultsInput, botDefaults),
@@ -301,7 +322,10 @@ export const chatOperations = {
   previewBulkReplace: defineOperation(
     'chat.previewBulkReplace',
     z.looseObject(chatTarget),
-    z.looseObject({ totalMatches: z.int() })
+    z.looseObject({
+      totalMatches: z.int().min(0),
+      items: z.array(bulkReplacePreviewItem),
+    })
   ),
   applyBulkReplace: defineOperation(
     'chat.applyBulkReplace',

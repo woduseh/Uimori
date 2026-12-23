@@ -153,21 +153,34 @@ function BookmarkEditor({
   );
 }
 
+function upsertBookmark(items: Bookmark[] | undefined, value: Bookmark): Bookmark[] {
+  const existing = items ?? [];
+  return existing.some((item) => item.id === value.id)
+    ? existing.map((item) => (item.id === value.id ? value : item))
+    : [...existing, value];
+}
+
 export function BookmarkButton({
+  chatId,
+  sourceId,
   capture,
   title,
   disabled,
   handle,
 }: {
+  chatId: string;
+  sourceId: string;
   capture: () => { target: ReaderTarget; quote: string } | null;
   title: string;
   disabled?: boolean;
   handle?: Ref<{ add: () => void }>;
 }) {
   const queryClient = useQueryClient();
-  const [saved, setSaved] = useState<Bookmark | null>(null);
+  const { data: bookmarks } = useBookmarks(chatId);
+  const saved = bookmarks?.findLast((item) => item.target.sourceId === sourceId) ?? null;
   const [notice, setNotice] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editingItem = editingId ? (bookmarks?.find((item) => item.id === editingId) ?? null) : null;
   const addAction = useAction();
   const { busy, error } = addAction;
   const pending = useRef<{
@@ -183,7 +196,7 @@ export function BookmarkButton({
   async function add(forceNew = false) {
     if (disabled || addAction.isRunning()) return;
     if (!forceNew && saved) {
-      setEditing(true);
+      setEditingId(saved.id);
       return;
     }
     if (!pending.current || forceNew) {
@@ -199,7 +212,9 @@ export function BookmarkButton({
         ...current,
         chatId: current.target.chatId,
       });
-      setSaved(created);
+      queryClient.setQueryData<Bookmark[]>(queryKeys.bookmarks(current.target.chatId), (old) =>
+        upsertBookmark(old, created)
+      );
       pending.current = null;
       void queryClient.invalidateQueries({ queryKey: queryKeys.bookmarks(current.target.chatId) });
       setNotice('책갈피를 추가했어요.');
@@ -231,17 +246,20 @@ export function BookmarkButton({
           {error}
         </span>
       )}
-      {saved && editing && (
+      {editingItem && (
         <BookmarkEditor
-          item={saved}
+          key={editingItem.id}
+          item={editingItem}
           onSaved={(value) => {
-            setSaved(value);
+            queryClient.setQueryData<Bookmark[]>(queryKeys.bookmarks(value.target.chatId), (old) =>
+              upsertBookmark(old, value)
+            );
             void queryClient.invalidateQueries({
               queryKey: queryKeys.bookmarks(value.target.chatId),
             });
-            setEditing(false);
+            setEditingId(null);
           }}
-          onClose={() => setEditing(false)}
+          onClose={() => setEditingId(null)}
         />
       )}
     </>

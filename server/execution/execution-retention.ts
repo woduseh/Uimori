@@ -1,5 +1,12 @@
+import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
+import type { RunSnapshot, Source } from '../../core/types.js';
+import {
+  captureNativeMessageChanges,
+  type NativeMessageChangesStore,
+} from '../chat/native-message-changes.js';
 import { pruneSourceEdits } from '../chat/text-retention.js';
-import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { HttpError } from '../request-validation.js';
+import { settleSnapshot } from './execution-snapshot.js';
 
 export const ENDED_EXECUTION_RETENTION_DAYS = 7;
 export const MAX_ENDED_ILLUSTRATION_RESEARCH_BYTES = 4 * 1024 * 1024;
@@ -45,8 +52,95 @@ const illustrationSupersededPredicate = (alias: string) => `
   )`;
 
 const ATTEMPT_BODY_PENDING = `(COALESCE(json_extract(request,'$.detailsOmitted'),0)!=1 OR (response IS NOT NULL AND COALESCE(json_extract(response,'$.detailsOmitted'),0)!=1))`;
+const UNSETTLED_COMPLETED_SNAPSHOT_PREDICATE = `
+  status = 'completed'
+  AND json_valid(snapshot)
+  AND (
+    (NOT (snapshot GLOB '*"settled":true*') AND COALESCE(json_extract(snapshot, '$.settled'), 0) != 1)
+    OR (snapshot GLOB '*"nativeRisuExecution"*' AND json_type(snapshot, '$.nativeRisuExecution') IS NOT NULL)
+    OR (snapshot GLOB '*"logicalHistory"*' AND json_type(snapshot, '$.logicalHistory') IS NOT NULL)
+    OR (snapshot GLOB '*"history"*' AND json_type(snapshot, '$.history') = 'array' AND json_array_length(snapshot, '$.history') > 0)
+  )`;
 const JOB_INPUT_REMOVED_KEYS = `'$.initial','$.inputs','$.toolEvents','$.failureDiagnostic','$.judgmentRecovery','$.partialContinuation','$.translationPrompt','$.translationModelSnapshot'`;
 const ILLUSTRATION_INPUT_REMOVED_KEYS = `'$.research','$.characterProfiles','$.sceneAppearanceNotes'`;
+
+function createRetentionStoreAdapter(db: DatabaseSync): NativeMessageChangesStore {
+  const statements = new Map<string, StatementSync>();
+  const stmt = (sql: string): StatementSync => {
+    let cached = statements.get(sql);
+    if (!cached) {
+      cached = db.prepare(sql);
+      statements.set(sql, cached);
+    }
+    return cached;
+  };
+  return {
+    db,
+    stmt,
+    sourceOriginal(id: string): Pick<Source, 'runId'> {
+      const row = stmt('SELECT run_id AS runId FROM sources WHERE id=?').get(id) as
+        | { runId: string | null }
+        | undefined;
+      if (!row) throw new HttpError(404, 'Source not found');
+      return row;
+    },
+  };
+}
+
+function compactCompletedRunSnapshots(db: DatabaseSync, runId?: string): number {
+  const rows = (
+    runId !== undefined
+      ? db
+          .prepare(
+            `SELECT id, snapshot FROM runs
+             WHERE id = ? AND ${UNSETTLED_COMPLETED_SNAPSHOT_PREDICATE}`
+          )
+          .all(runId)
+      : db
+          .prepare(
+            `SELECT id, snapshot FROM runs
+             WHERE ${UNSETTLED_COMPLETED_SNAPSHOT_PREDICATE}
+             ORDER BY created_at ASC, rowid ASC`
+          )
+          .all()
+  ) as { id: string; snapshot: string }[];
+  if (!rows.length) return 0;
+
+  const adapter = createRetentionStoreAdapter(db);
+  const sourceByRunStmt = adapter.stmt(
+    'SELECT id, run_id AS runId, text, hash FROM sources WHERE run_id=? LIMIT 1'
+  );
+  const updateSnapshotStmt = adapter.stmt('UPDATE runs SET snapshot=? WHERE id=?');
+  let compactedCount = 0;
+
+  for (const row of rows) {
+    let snapshot: RunSnapshot;
+    try {
+      snapshot = JSON.parse(row.snapshot) as RunSnapshot;
+    } catch {
+      continue;
+    }
+    let messageChanges = snapshot.messageChanges;
+    if (!messageChanges && snapshot.nativeRisuExecution?.output) {
+      const source = sourceByRunStmt.get(row.id) as
+        | Pick<Source, 'id' | 'runId' | 'text' | 'hash'>
+        | undefined;
+      if (source) {
+        try {
+          messageChanges = captureNativeMessageChanges(adapter, snapshot, source);
+        } catch {
+          continue;
+        }
+      }
+    }
+    const settled = settleSnapshot(snapshot);
+    const compacted: RunSnapshot = messageChanges ? { ...settled, messageChanges } : settled;
+    updateSnapshotStmt.run(JSON.stringify(compacted), row.id);
+    compactedCount += 1;
+  }
+
+  return compactedCount;
+}
 
 function stripAttemptBodiesWhere(
   db: DatabaseSync,
@@ -89,6 +183,7 @@ export function releaseAttemptById(db: DatabaseSync, attemptId: string): number 
 }
 
 export function releaseCompletedRunInputs(db: DatabaseSync, runId: string): void {
+  compactCompletedRunSnapshots(db, runId);
   db.prepare('DELETE FROM model_inputs WHERE run_id=?').run(runId);
   db.prepare('DELETE FROM tool_events WHERE run_id=?').run(runId);
   db.prepare('UPDATE provider_batches SET result=NULL WHERE run_id=?').run(runId);
@@ -264,6 +359,7 @@ export function pruneExpiredExecutionInputs(
       runs = endedRunIds.length;
   }
 
+  runs += compactCompletedRunSnapshots(db);
   attempts += stripAttemptBodiesWhere(
     db,
     "run_id IN (SELECT id FROM runs WHERE status='completed')"

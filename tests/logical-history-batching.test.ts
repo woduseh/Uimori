@@ -4,6 +4,7 @@ import type { RequestImage } from '../core/request-images.js';
 import type { RunSnapshot } from '../core/types.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
 import { measureSql } from '../server/db/sql-metrics.js';
+import { pruneExpiredExecutionInputs } from '../server/execution/execution-retention.js';
 import { captureLogicalHistory } from '../server/library/prompt-snapshot.js';
 import { HttpError } from '../server/request-validation.js';
 import type { Store } from '../server/store.js';
@@ -582,5 +583,54 @@ describe('captureLogicalHistory SQLite batching and parity', () => {
     expect(() =>
       captureLogicalHistory(store, snapshotForHistory([{ revision: source.id, text: source.text }]))
     ).toThrow('PROMPT_HISTORY_REQUEST_MISSING');
+  });
+
+  test('compacting legacy nativeRisuExecution.output snapshots preserves exact PromptHistoryMessage parity', () => {
+    const store = createTestStore();
+    const chat = createFixtureChat(store, 'Legacy native compaction parity');
+    const { source: first } = commitSceneWithSnapshot(store, chat.id, 'Turn 1', 'First prose.');
+    const { source: second } = commitSceneWithSnapshot(store, chat.id, 'Turn 2', 'Second prose.', {
+      settled: undefined,
+      history: [{ revision: first.id, text: first.text, contentHash: first.hash }],
+      logicalHistory: [
+        { id: `request:${first.id}`, role: 'user', text: 'Turn 1' },
+        { id: `source:${first.id}`, role: 'assistant', text: first.text },
+      ],
+      nativeRisuExecution: {
+        fields: {},
+        request: 'Turn 2',
+        requestPresent: true,
+        messages: [],
+        output: {
+          messages: [
+            { id: `request:${first.id}`, role: 'user', data: 'Turn 1' },
+            { id: `source:${first.id}`, role: 'char', data: 'Rewritten first prose.' },
+            { id: 'current-input', role: 'user', data: 'Turn 2' },
+            { id: 'current-output', role: 'char', data: 'Second prose.' },
+          ],
+          variables: {},
+        },
+      } as unknown as RunSnapshot['nativeRisuExecution'],
+    });
+
+    const history = store.history(store.chat(chat.id).headRevision);
+    const beforeCompact = captureLogicalHistory(store, snapshotForHistory(history));
+    expect(beforeCompact.map((m) => m.text)).toEqual([
+      'Turn 1',
+      'Rewritten first prose.',
+      'Turn 2',
+      'Second prose.',
+    ]);
+
+    pruneExpiredExecutionInputs(store.db);
+    const compactedRow = JSON.parse(
+      String(store.db.prepare('SELECT snapshot FROM runs WHERE id=?').get(second.runId!)!.snapshot)
+    ) as RunSnapshot;
+    expect(compactedRow.settled).toBe(true);
+    expect(compactedRow.nativeRisuExecution).toBeUndefined();
+    expect(compactedRow.messageChanges).toBeDefined();
+
+    const afterCompact = captureLogicalHistory(store, snapshotForHistory(history));
+    expect(afterCompact).toEqual(beforeCompact);
   });
 });

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
+import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
 import { defaultProfile, type ModelSnapshot } from '../core/product.js';
 import { executeTool } from '../core/provider.js';
 import type { RunSnapshot } from '../core/types.js';
@@ -8,7 +9,9 @@ import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import {
   ContextPlanError,
   planInputContext,
+  planInputContextWithMeasurement,
   seedContextPlan,
+  withContextProjection,
 } from '../server/story/context-planning.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 
@@ -157,5 +160,64 @@ describe('synchronous $0 sliding-window planInputContext', () => {
     expect(thrown).toBeInstanceOf(ContextPlanError);
     expect((thrown as ContextPlanError).code).toBe('CONTEXT_FIXED_INPUT_TOO_LARGE');
     expect((thrown as ContextPlanError).plan.status).toBe('failed');
+  });
+
+  test('preserves promptCompilation on unchanged projection and reuses measurement in planInputContextWithMeasurement', async () => {
+    const snap = await makeSnapshot({
+      inputTokenLimit: 32_768,
+      scenes: ['첫 장면입니다.', '둘째 장면입니다.'],
+    });
+    const withLore: RunSnapshot = {
+      ...snap,
+      loreContext: {
+        version: 1,
+        policy: { ...DEFAULT_LORE_CONTEXT },
+        canonHash: sha('canon'),
+        dependencies: [],
+        entries: [
+          {
+            id: 'lore-1',
+            revision: 1,
+            hash: sha('항구 설정'),
+            title: '항구',
+            start: 0,
+            end: 5,
+            text: '항구 설정',
+            origin: {
+              sourceRevision: 's-1',
+              sourceHash: sha('첫 장면입니다.'),
+              runId: 'r-1',
+              callId: 'c-1',
+            },
+            lastUsed: 's-1',
+          },
+        ],
+        stats: {
+          droppedEntries: 0,
+          retainedEntries: 1,
+          retainedChars: 5,
+          retainedTokens: 3,
+          appendedChars: 0,
+          reasons: [],
+        },
+      },
+    };
+    const planned = planInputContextWithMeasurement(withLore);
+    expect(planned.built).toBeDefined();
+    expect(planned.measured).toBeDefined();
+    expect(planned.snapshot.promptCompilation).toBeDefined();
+    expect(planned.measured!.estimatedInputTokens).toBe(
+      planned.snapshot.contextPlan!.estimatedInputTokens
+    );
+
+    const sameProjection = withContextProjection(planned.snapshot, [], null);
+    expect(sameProjection.promptCompilation).toBe(planned.snapshot.promptCompilation);
+
+    const changedProjection = withContextProjection(
+      planned.snapshot,
+      [{ revision: 's-1', hash: sha('첫 장면입니다.') }],
+      null
+    );
+    expect(changedProjection.promptCompilation).toBeUndefined();
   });
 });

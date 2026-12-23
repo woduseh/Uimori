@@ -38,9 +38,14 @@ export const VisualLightbox = memo(function VisualLightbox({
       className="visual-lightbox-dialog"
       data-testid="visual-lightbox"
       aria-label={caption || alt || '이미지 확대 보기'}
-      onClose={onClose}
-      onMouseDown={(event) => {
-        if (event.target === dialogRef.current) onClose();
+      onCancel={(event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        onClose();
+      }}
+      onClose={(event) => {
+        event.stopPropagation();
+        onClose();
       }}
     >
       <div className="visual-lightbox-shell">
