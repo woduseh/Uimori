@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { isImeCompositionEvent } from '../lib/keyboard-submit.js';
 import {
   createClickSwallower,
   hideManualPopover,
@@ -308,6 +309,7 @@ export function ActionMenu({
       className={`action-menu${resolvedPlacement === 'top' ? ' action-menu-up' : ''}${align === 'start' ? ' action-menu-start' : ''} ${className}`}
       onToggle={(event) => setOpen(event.currentTarget.open)}
       onKeyDown={(event) => {
+        if (isImeCompositionEvent(event)) return;
         if (event.key !== 'Escape') {
           moveBetweenItems(event);
           return;

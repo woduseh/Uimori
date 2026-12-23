@@ -12,6 +12,7 @@ import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
 import { draftValue } from '../../lib/draft-recovery.js';
 import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { formatNumber } from '../../lib/format.js';
+import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
 import { useShortcut } from '../../lib/shortcuts.js';
 import {
   removePersistentDraft,
@@ -441,8 +442,7 @@ export function SceneTextEditor({
           openFindReplace();
           return;
         }
-        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229)
-          return;
+        if (event.key !== 'Escape' || isImeCompositionEvent(event)) return;
         event.preventDefault();
         event.stopPropagation();
         if (replaceOpen) {
@@ -581,7 +581,7 @@ export function SceneTextEditor({
                   setReplaceStatus(null);
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  if (event.key === 'Enter' && !isImeCompositionEvent(event)) {
                     event.preventDefault();
                     stepMatch(event.shiftKey ? -1 : 1, false);
                   }
@@ -621,7 +621,7 @@ export function SceneTextEditor({
                 setReplaceStatus(null);
               }}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                if (event.key === 'Enter' && !isImeCompositionEvent(event)) {
                   event.preventDefault();
                   applyFindReplace();
                 }

@@ -1,4 +1,5 @@
 import { useEffectEvent, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { BackIcon } from '../../ui/ui-icons.js';
 import '../../ui/settings-layout.css';
@@ -80,7 +81,7 @@ export function SettingsDetail({
       tabIndex={-1}
       aria-label={location.join(' / ')}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing)
+        if (event.key !== 'Escape' || event.defaultPrevented || isImeCompositionEvent(event))
           return;
         const target = event.target as Element;
         if (target.closest('dialog[open]') !== event.currentTarget.closest('dialog[open]')) return;

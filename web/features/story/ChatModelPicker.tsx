@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
 import type { Library } from '../../../core/product.js';
 import { Dialog } from '../../ui/Dialog.js';
+import { movePickerChoiceFocus } from '../../ui/picker-keyboard.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 
@@ -62,30 +62,6 @@ export function ChatModelPicker({
     !!currentId && (!current || !isModelSelectable(current, library.models, library.connections));
   const inherited = library.models.find((model) => model.id === defaultModelId);
   const locked = disabled || pending || loading;
-  function moveFocus(event: KeyboardEvent<HTMLElement>) {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    if (event.target instanceof HTMLInputElement && ['Home', 'End'].includes(event.key)) return;
-    const buttons = [
-      ...(choicesRef.current?.querySelectorAll<HTMLButtonElement>(
-        '[data-model-choice]:not(:disabled)'
-      ) ?? []),
-    ];
-    if (!buttons.length) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? buttons.length - 1
-          : event.key === 'ArrowDown'
-            ? (index + 1) % buttons.length
-            : index <= 0
-              ? buttons.length - 1
-              : index - 1;
-    buttons[next].focus();
-  }
   return (
     <Dialog
       open={open}
@@ -121,10 +97,18 @@ export function ChatModelPicker({
           placeholder={'모델 검색'}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={moveFocus}
+          onKeyDown={(event) =>
+            movePickerChoiceFocus(event, choicesRef.current, '[data-model-choice]')
+          }
         />
       </label>
-      <div className="chat-model-picker-choices" ref={choicesRef} onKeyDown={moveFocus}>
+      <div
+        className="chat-model-picker-choices"
+        ref={choicesRef}
+        onKeyDown={(event) =>
+          movePickerChoiceFocus(event, choicesRef.current, '[data-model-choice]')
+        }
+      >
         <button
           type="button"
           className="secondary chat-model-picker-choice"

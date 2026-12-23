@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
 import { Dialog } from '../../ui/Dialog.js';
 
 import './illustration-appearance.css';
@@ -43,7 +44,7 @@ export function ImageChoiceDialog({
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') event.preventDefault();
+          if (event.key === 'Enter' && !isImeCompositionEvent(event)) event.preventDefault();
         }}
       />
       <div className="appearance-image-choices">

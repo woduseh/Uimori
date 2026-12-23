@@ -44,11 +44,18 @@ export function isEnterKey(event: Pick<KeyboardSubmitEvent, 'key' | 'code' | 'ke
   );
 }
 
-export function isImeCompositionEvent(
-  event: Pick<KeyboardSubmitEvent, 'key' | 'keyCode' | 'isComposing'>,
-  composing = false
-): boolean {
-  return composing || event.isComposing || event.keyCode === 229 || event.key === 'Process';
+export type ImeKeyboardEvent = {
+  key: string;
+  keyCode: number;
+  isComposing?: boolean;
+  nativeEvent?: { isComposing?: boolean };
+};
+
+export function isImeCompositionEvent(event: ImeKeyboardEvent, composing = false): boolean {
+  const isComposing = Boolean(
+    event.nativeEvent ? event.nativeEvent.isComposing : event.isComposing
+  );
+  return composing || isComposing || event.keyCode === 229 || event.key === 'Process';
 }
 
 export type SubmitKeyIntent = 'none' | 'modifier' | 'enter';

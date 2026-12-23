@@ -1,4 +1,5 @@
 import { formatNumber } from '../../lib/format.js';
+import { isImeCompositionEvent } from '../../lib/keyboard-submit.js';
 import { ImageMetadataFields } from './ImageMetadataFields.js';
 import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActionMenu } from '../../ui/ActionMenu.js';
@@ -470,7 +471,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                 resetStageScroll();
               }}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') event.preventDefault();
+                if (event.key === 'Enter' && !isImeCompositionEvent(event)) event.preventDefault();
               }}
             />
           </span>
