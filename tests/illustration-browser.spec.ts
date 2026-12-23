@@ -2897,3 +2897,219 @@ test('Mobile collapsed illustration bar keeps expand toggle inside viewport with
   await page.keyboard.press('Enter');
   await expect(collapseButton).toBeFocused();
 });
+
+test('Illustration supplement auto-expands for active, failed, cancelled, and unmapped fallback cuts, stays closed when settled, and opens on expand-all', async ({
+  page,
+  request,
+}) => {
+  await settings(request, {
+    generator: 'fixture',
+    automatic: false,
+    maxPerSource: 4,
+    maxAutoRetries: 0,
+  });
+  const { chat, source } = await seed(request);
+  const edited = await request.put(`/api/sources/${source.id}/text`, {
+    data: {
+      text: [
+        '첫 번째 문단에서 등불이 강물 위에 비쳤다.',
+        '두 번째 문단에서 작은 배가 안개를 가르고 다가왔다.',
+        '세 번째 문단에서 두 사람은 나루터에 발을 디뎠다.',
+      ].join('\n\n'),
+      expectedRevision: 0,
+    },
+  });
+  expect(edited.ok(), await edited.text()).toBe(true);
+
+  await planIllustrations(request, chat.id, source.id, 2);
+  await expect.poll(() => completedRenders(request, chat.id)).toBe(2);
+
+  type SupplementScenario =
+    | 'settled'
+    | 'queued'
+    | 'running'
+    | 'failed'
+    | 'cancelled'
+    | 'needsMapping'
+    | 'mappingActive';
+  let scenario: SupplementScenario = 'settled';
+
+  await page.route('**/api/chats/*/reader?*', async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const body = (await response.json()) as {
+      illustrations?: Illustration[];
+      sources?: Array<{ id: string; hash: string }>;
+    };
+    const items = body.illustrations ?? [];
+    const fallbackItem = items.find((item) => item.task === 'render' && !item.display?.hero);
+    if (fallbackItem) {
+      if (fallbackItem.target) {
+        fallbackItem.target = {
+          ...fallbackItem.target,
+          endAnchor: 'unmatched-anchor',
+          endExcerpt: undefined,
+        };
+      }
+      if (fallbackItem.display) {
+        fallbackItem.display = {
+          ...fallbackItem.display,
+          translation: undefined,
+          pinned: undefined,
+        };
+      }
+      if (scenario === 'queued') {
+        fallbackItem.status = 'queued';
+        fallbackItem.images = [];
+      } else if (scenario === 'running') {
+        fallbackItem.status = 'running';
+        fallbackItem.diagnostic = undefined;
+        fallbackItem.images = [];
+      } else if (scenario === 'failed') {
+        fallbackItem.status = 'failed';
+        fallbackItem.error = 'FIXTURE_FAILURE';
+        fallbackItem.images = [];
+      } else if (scenario === 'cancelled') {
+        fallbackItem.status = 'cancelled';
+        fallbackItem.error = 'ILLUSTRATION_CANCELLED';
+        fallbackItem.images = [];
+      } else if (scenario === 'mappingActive') {
+        items.push({
+          ...fallbackItem,
+          id: 'placement-active-job',
+          task: 'placement',
+          status: 'running',
+          images: [],
+          target: undefined,
+          display: undefined,
+        });
+      }
+    }
+    await route.fulfill({ response, json: body });
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const scene = page.locator(`[data-testid="source"][data-source-id="${source.id}"]`);
+  const supplement = scene.getByTestId('illustration-supplement');
+  const summary = supplement.locator('> summary');
+  const supplementCard = supplement.getByTestId('illustration').first();
+
+  // 1. Settled completed fallback cut stays closed by default with plain summary.
+  scenario = 'settled';
+  await page.goto(`/?chat=${chat.id}`);
+  await expect(supplement).toBeVisible();
+  await expect(supplement).not.toHaveAttribute('open', '');
+  await expect(summary).toHaveText('본문 밖 삽화 1컷');
+  await expect(supplementCard).toBeHidden();
+
+  // 2. Clicking '모두 펼치기' opens a closed supplement disclosure and shows fallback cards.
+  await scene.getByRole('button', { name: '모두 접기', exact: true }).click();
+  await expect(scene.getByRole('button', { name: '모두 펼치기', exact: true })).toBeVisible();
+  await expect(supplement).not.toHaveAttribute('open', '');
+  await scene.getByRole('button', { name: '모두 펼치기', exact: true }).click();
+  await expect(supplement).toHaveAttribute('open', '');
+  await expect(supplementCard).toBeVisible();
+
+  // 3. Queued, running, failed, and cancelled fallback cuts auto-expand and keep summary cues when manually collapsed.
+  const statusCases: Array<{
+    mode: SupplementScenario;
+    summaryText: string;
+    role: 'status' | 'alert';
+    cardText: string;
+  }> = [
+    {
+      mode: 'queued',
+      summaryText: '본문 밖 삽화 1컷, 생성 중',
+      role: 'status',
+      cardText: '그릴 차례를 기다리고 있어요.',
+    },
+    {
+      mode: 'running',
+      summaryText: '본문 밖 삽화 1컷, 생성 중',
+      role: 'status',
+      cardText: '이 순간을 그리고 있어요.',
+    },
+    {
+      mode: 'failed',
+      summaryText: '본문 밖 삽화 1컷, 확인할 작업 있음',
+      role: 'alert',
+      cardText: '모의 실패예요.',
+    },
+    {
+      mode: 'cancelled',
+      summaryText: '본문 밖 삽화 1컷, 확인할 작업 있음',
+      role: 'alert',
+      cardText: '삽화 생성을 취소했어요.',
+    },
+  ];
+
+  for (const item of statusCases) {
+    scenario = item.mode;
+    await page.reload();
+    await expect(supplement).toHaveAttribute('open', '');
+    await expect(summary).toHaveText(item.summaryText);
+    await expect(supplementCard.getByRole(item.role)).toHaveText(item.cardText);
+
+    // Manually collapsing an auto-expanded supplement keeps it closed with the cue visible.
+    await summary.click();
+    await expect(supplement).not.toHaveAttribute('open', '');
+    await expect(summary).toHaveText(item.summaryText);
+    await expect(supplementCard).toBeHidden();
+  }
+
+  // 4. Manually closing while settled, then receiving a new failed fallback cut via live refresh re-opens it.
+  scenario = 'settled';
+  await page.reload();
+  await expect(supplement).not.toHaveAttribute('open', '');
+  await summary.click();
+  await expect(supplement).toHaveAttribute('open', '');
+  await summary.click();
+  await expect(supplement).not.toHaveAttribute('open', '');
+
+  scenario = 'failed';
+  const liveFailed = await request.post(`/api/sources/${source.id}/illustrations`, {
+    data: { fixture: { failures: 1 } },
+  });
+  expect(liveFailed.ok(), await liveFailed.text()).toBe(true);
+  await expect(supplement).toHaveAttribute('open', '');
+  await expect(summary).toHaveText(/확인할 작업 있음/u);
+  await expect(supplement.getByRole('alert').first()).toHaveText('모의 실패예요.');
+  await expect(supplement.getByRole('button', { name: /다시 요청/u }).first()).toBeVisible();
+
+  // 5. Translation mode unmapped fallback cuts auto-expand and expose IllustrationPlacementButton.
+  const latestSource = (await detail(request, chat.id)).sources.find(
+    (item) => item.id === source.id
+  )!;
+  const translated = await request.put(`/api/sources/${source.id}/translation`, {
+    data: {
+      text: [
+        '첫 번째 번역 문단에서 등불이 강물 위에 비쳤다.',
+        '두 번째 번역 문단에서 작은 배가 안개를 가르고 다가왔다.',
+        '세 번째 번역 문단에서 두 사람은 나루터에 발을 디뎠다.',
+      ].join('\n\n'),
+      expectedRevision: 0,
+      expectedSourceHash: latestSource.hash,
+    },
+  });
+  expect(translated.ok(), await translated.text()).toBe(true);
+
+  scenario = 'needsMapping';
+  await page.reload();
+  await expect(supplement).toHaveAttribute('open', '');
+  await expect(summary).toHaveText(/번역 위치 연결 필요/u);
+  await expect(
+    supplement.getByRole('button', { name: '번역 위치 다시 연결', exact: true })
+  ).toBeVisible();
+  await expect(supplementCard).toBeVisible();
+  await summary.click();
+  await expect(supplement).not.toHaveAttribute('open', '');
+  await expect(summary).toHaveText(/번역 위치 연결 필요/u);
+
+  scenario = 'mappingActive';
+  await page.reload();
+  await expect(supplement).toHaveAttribute('open', '');
+  await expect(summary).toHaveText(/번역 위치 연결 중/u);
+  await expect(
+    supplement.getByRole('button', { name: '번역 위치 연결 중…', exact: true })
+  ).toBeVisible();
+});
