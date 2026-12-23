@@ -23,24 +23,68 @@ export function readingScrollport(element: HTMLElement | null): HTMLElement | nu
 
 export function readerViewport(reader: HTMLElement, article?: HTMLElement) {
   const outer = reader.getBoundingClientRect();
-  const scenes = article
-    ? [article]
-    : [...reader.querySelectorAll<HTMLElement>('[data-source-id][data-representation]')];
-  const source =
-    scenes.find((item) => {
-      const body = themeBodyScroll(item);
-      const rect = (body ?? item).getBoundingClientRect();
-      return rect.bottom > outer.top + 12 && (!body || rect.top < outer.bottom);
-    }) ?? (article && article.getBoundingClientRect().bottom > outer.top ? article : undefined);
-  if (!source) return null;
-  const scrollport = themeBodyScroll(source) ?? reader;
-  const viewport = scrollport.getBoundingClientRect();
-  const clippedBody =
-    article &&
-    scrollport !== reader &&
-    (viewport.bottom <= outer.top || viewport.top >= outer.bottom);
-  const top = (clippedBody ? viewport.top : Math.max(outer.top, viewport.top)) + 12;
-  return { source, scrollport, top };
+  const threshold = outer.top + 12;
+  if (article) {
+    const body = themeBodyScroll(article);
+    const rect = (body ?? article).getBoundingClientRect();
+    const matched = rect.bottom > threshold && (!body || rect.top < outer.bottom);
+    if (!matched) {
+      const articleBottom = body ? article.getBoundingClientRect().bottom : rect.bottom;
+      if (articleBottom <= outer.top) return null;
+    }
+    const scrollport = body ?? reader;
+    const viewport = body ? rect : outer;
+    const clippedBody =
+      scrollport !== reader && (viewport.bottom <= outer.top || viewport.top >= outer.bottom);
+    const top = (clippedBody ? viewport.top : Math.max(outer.top, viewport.top)) + 12;
+    return { source: article, scrollport, top };
+  }
+
+  const scenes = reader.querySelectorAll<HTMLElement>('[data-source-id][data-representation]');
+  if (!scenes.length) return null;
+
+  let low = 0;
+  let high = scenes.length;
+  let fallback = false;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const item = scenes[mid];
+    if (item.offsetParent === null) {
+      fallback = true;
+      break;
+    }
+    if (item.getBoundingClientRect().bottom <= threshold) low = mid + 1;
+    else high = mid;
+  }
+
+  if (!fallback) {
+    const candidate = scenes[low];
+    if (!candidate) return null;
+    const body = themeBodyScroll(candidate);
+    if (!body) {
+      return { source: candidate, scrollport: reader, top: outer.top + 12 };
+    }
+    const viewport = body.getBoundingClientRect();
+    if (viewport.bottom > threshold && viewport.top < outer.bottom) {
+      return {
+        source: candidate,
+        scrollport: body,
+        top: Math.max(outer.top, viewport.top) + 12,
+      };
+    }
+    fallback = true;
+  }
+
+  for (const item of scenes) {
+    const body = themeBodyScroll(item);
+    const rect = (body ?? item).getBoundingClientRect();
+    if (rect.bottom > threshold && (!body || rect.top < outer.bottom)) {
+      const scrollport = body ?? reader;
+      const viewport = body ? rect : outer;
+      return { source: item, scrollport, top: Math.max(outer.top, viewport.top) + 12 };
+    }
+  }
+  return null;
 }
 
 export function readerLocation(reader: HTMLElement, article?: HTMLElement) {

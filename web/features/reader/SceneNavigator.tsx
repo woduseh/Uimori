@@ -23,6 +23,27 @@ import { SceneTitleEditor } from './SceneTitleEditor.js';
 import './scene-navigator.css';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 
+function findFirstVisibleSource(
+  sources: ArrayLike<HTMLElement>,
+  top: number
+): HTMLElement | undefined {
+  let low = 0;
+  let high = sources.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const item = sources[mid];
+    if (item.offsetParent === null) {
+      for (let i = 0; i < sources.length; i++) {
+        if (sources[i].getBoundingClientRect().bottom > top) return sources[i];
+      }
+      return undefined;
+    }
+    if (item.getBoundingClientRect().bottom <= top) low = mid + 1;
+    else high = mid;
+  }
+  return sources[low];
+}
+
 export const SceneNavigator = memo(function SceneNavigator({
   detail,
   reader,
@@ -77,8 +98,9 @@ export const SceneNavigator = memo(function SceneNavigator({
     const update = () => {
       frame = 0;
       const distance = node.scrollHeight - node.clientHeight - node.scrollTop;
-      const sources = [...node.querySelectorAll<HTMLElement>('[data-testid="source"]')];
-      const lastBody = themeBodyScroll(sources.at(-1) ?? null);
+      const sources = node.querySelectorAll<HTMLElement>('[data-testid="source"]');
+      const lastSource = sources.length ? sources[sources.length - 1] : undefined;
+      const lastBody = themeBodyScroll(lastSource ?? null);
       const bodyDistance = lastBody
         ? lastBody.scrollHeight - lastBody.clientHeight - lastBody.scrollTop
         : 0;
@@ -93,9 +115,8 @@ export const SceneNavigator = memo(function SceneNavigator({
         activeBody && body && body.bottom > viewport.top && body.top < viewport.bottom
           ? activeBody.closest<HTMLElement>('[data-source-id]')
           : distance <= 2
-            ? sources.at(-1)
-            : (sources.find((source) => source.getBoundingClientRect().bottom > top) ??
-              sources.at(-1));
+            ? lastSource
+            : (findFirstVisibleSource(sources, top) ?? lastSource);
       if (visible?.dataset.sourceId) setCurrent(visible.dataset.sourceId);
     };
     const schedule = () => {
