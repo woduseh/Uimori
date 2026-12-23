@@ -39,6 +39,13 @@
 //     `string`, `regexString.split('/').pop()` is narrowed by the `if(regexFlag)` guard upstream
 //     already has, and the `act?.inject?.lore` filter at :627 is written as a type predicate.
 //     No @ts-nocheck: this file type-checks under `strict`.
+//   - Per-call precomputation pass: chat messages and recursive lore bodies are normalized once
+//     (raw, lowercased + CBS-comment-stripped, space-stripped, and lazy space-split word Set for
+//     `fullWordMatching`), entry decorators and plain search keys are parsed/normalized once per
+//     entry (re-parsed only when `mode:'child'` promotes an entry with its parent's content),
+//     activated entry indices are tracked in a typed boolean array, and regex key parsing,
+//     `deps.isSafeRegex` validation, and `new RegExp` compilation are hoisted out of the message loop
+//     and cached per call by `(pattern, flags)` without mutating the query keys array.
 //
 // Upstream behaviour worth stating explicitly, because it is surprising and is kept as-is:
 //   - `keepActivateAfterMatch` / `dontActivateAfterMatch` (:252-253) are declared outside both loops
@@ -75,7 +82,11 @@
 //     which query short-circuits first, and therefore the match log behind `matchedBy`, can differ.
 
 import { pickHashRand, safeStructuredClone } from './cbs-support.js';
-import { type LoreDecoratorRole, interpretLoreDecorators } from './lorebook.js';
+import {
+  type LoreDecoratorRole,
+  type LoreDecorators,
+  interpretLoreDecorators,
+} from './lorebook.js';
 import type { loreBook } from './types.js';
 
 /* ------------------------------------------------------------------------------------------------ *
@@ -252,9 +263,142 @@ export type LoreActivationResult = {
  * src/ts/process/lorebook.svelte.ts - loadLoreBookV3Prompt
  * ------------------------------------------------------------------------------------------------ */
 
-type SearchQuery = { keys: string[]; negative: boolean; all?: boolean };
-type ScanEntry = { source: string; data: string };
 type ForceState = 'none' | 'activate' | 'deactivate';
+
+type NormalizedText = {
+  raw: string;
+  normalized: string;
+  noSpaces: string;
+  wordSet: Set<string> | null;
+};
+
+type CompiledRegexStep =
+  | { kind: 'abort' }
+  | { kind: 'skip' }
+  | { kind: 'regex'; regex: RegExp };
+
+type PreparedSearchQuery = {
+  negative: boolean;
+  all: boolean;
+  rawKeys: string[];
+  lowerKeys: string[];
+  noSpaceKeys: string[];
+  regexSteps: (CompiledRegexStep | undefined)[] | null;
+};
+
+type PreparedEntry = {
+  sourceContent: string;
+  body: string;
+  decorators: LoreDecorators;
+  pos: string;
+  depth: number;
+  role: LoreDecoratorRole;
+  scanDepth: number;
+  priority: number;
+  inject: LoreInject | null;
+  fullWordMatching: boolean;
+  itemRecursive: 'global' | true | false;
+  dontSearchWhenRecursive: boolean;
+  staticDeactivated: boolean;
+  explicitForceState: ForceState;
+  searchQueries: PreparedSearchQuery[];
+};
+
+const CBS_SLASH_COMMENT_RE = /\{\{\/\/(.+?)\}\}/g;
+const CBS_COMMENT_RE = /\{\{comment:(.+?)\}\}/g;
+const SPACE_RE = / /g;
+
+const MATCH_NONE = 0;
+const MATCH_MESSAGE = 1;
+const MATCH_RECURSIVE = 2;
+
+function createNormalizedText(raw: string): NormalizedText {
+  const normalized = raw
+    .toLocaleLowerCase()
+    .replace(CBS_SLASH_COMMENT_RE, '')
+    .replace(CBS_COMMENT_RE, '');
+  return {
+    raw,
+    normalized,
+    noSpaces: normalized.replace(SPACE_RE, ''),
+    wordSet: null,
+  };
+}
+
+function getWordSet(entry: NormalizedText): Set<string> {
+  if (entry.wordSet === null) {
+    entry.wordSet = new Set(entry.normalized.split(' '));
+  }
+  return entry.wordSet;
+}
+
+/**
+ * Computes the exact start index of `Array.prototype.slice(len - searchDepth, len)` without
+ * allocating a copy, preserving NaN, negative, and out-of-range `searchDepth` semantics.
+ */
+function resolveSliceStart(len: number, searchDepth: number): number {
+  const raw = len - searchDepth;
+  if (Number.isNaN(raw)) {
+    return 0;
+  }
+  const intStart = Math.trunc(raw);
+  if (intStart < 0) {
+    return Math.max(len + intStart, 0);
+  }
+  return Math.min(intStart, len);
+}
+
+function prepareSearchQuery(
+  keys: string[],
+  negative: boolean,
+  all: boolean,
+  useRegex: boolean,
+  fullWordMatching: boolean
+): PreparedSearchQuery {
+  const rawKeys: string[] = [];
+  for (const key of keys) {
+    const trimmed = key.trim();
+    if (trimmed.length > 0) {
+      rawKeys.push(trimmed);
+    }
+  }
+  if (useRegex) {
+    return {
+      negative,
+      all,
+      rawKeys,
+      lowerKeys: [],
+      noSpaceKeys: [],
+      regexSteps: null,
+    };
+  }
+  if (fullWordMatching) {
+    const lowerKeys: string[] = new Array(rawKeys.length);
+    for (let i = 0; i < rawKeys.length; i++) {
+      lowerKeys[i] = rawKeys[i]!.toLocaleLowerCase();
+    }
+    return {
+      negative,
+      all,
+      rawKeys,
+      lowerKeys,
+      noSpaceKeys: [],
+      regexSteps: null,
+    };
+  }
+  const noSpaceKeys: string[] = new Array(rawKeys.length);
+  for (let i = 0; i < rawKeys.length; i++) {
+    noSpaceKeys[i] = rawKeys[i]!.toLocaleLowerCase().replace(SPACE_RE, '');
+  }
+  return {
+    negative,
+    all,
+    rawKeys,
+    lowerKeys: [],
+    noSpaceKeys,
+    regexSteps: null,
+  };
+}
 
 /** `fullLore[i].id ?? pickHashRand(5555, fullLore[i].content).toString()` (lorebook.svelte.ts:328). */
 function loreVarId(entry: loreBook): string {
@@ -281,131 +425,305 @@ export function activateLore(
   const recursiveScanning = input.settings.recursiveScanning;
   const fmIndex = input.fmIndex ?? -1;
 
-  const recursivePrompt: ScanEntry[] = [];
-  // :94-98 - upstream also carries each match's `prompt` and matched key; only `source` is used here.
-  const matchLog: { source: string }[] = [];
+  // Pre-normalize each chat message once up front.
+  const normalizedMessages: NormalizedText[] = new Array(currentChat.length);
+  for (let i = 0; i < currentChat.length; i++) {
+    normalizedMessages[i] = createNormalizedText(currentChat[i]!.data);
+  }
+  const recursivePrompt: NormalizedText[] = [];
+
+  // Per-call caches for regex safety checks and compiled RegExp objects.
+  const safeRegexCache = new Map<string, boolean>();
+  const compiledRegexCache = new Map<string, RegExp | null>();
+
+  const compileRegexStep = (regexString: string): CompiledRegexStep => {
+    if (!regexString.startsWith('/')) {
+      return { kind: 'abort' };
+    }
+    const regexFlag = regexString.split('/').pop();
+    if (!regexFlag) {
+      return { kind: 'skip' };
+    }
+    const pattern = regexString.replace(`/${regexFlag}`, '');
+    if (deps.isSafeRegex) {
+      let safe = safeRegexCache.get(pattern);
+      if (safe === undefined) {
+        safe = deps.isSafeRegex(pattern);
+        safeRegexCache.set(pattern, safe);
+      }
+      if (!safe) {
+        return { kind: 'skip' };
+      }
+    }
+    const cacheKey = `${regexFlag}\0${pattern}`;
+    let compiled = compiledRegexCache.get(cacheKey);
+    if (compiled === undefined) {
+      try {
+        compiled = new RegExp(pattern, regexFlag);
+      } catch (_error) {
+        compiled = null;
+      }
+      compiledRegexCache.set(cacheKey, compiled);
+    }
+    if (compiled === null) {
+      return { kind: 'abort' };
+    }
+    return { kind: 'regex', regex: compiled };
+  };
 
   // :100-230
   const searchMatch = (
-    messages: LoreActivationMessage[],
-    arg: {
-      keys: string[];
-      searchDepth: number;
-      regex: boolean;
-      fullWordMatching: boolean;
-      all?: boolean;
-      dontSearchWhenRecursive: boolean;
-    }
-  ): boolean => {
-    const sliced = messages.slice(messages.length - arg.searchDepth, messages.length);
-    const newKeys: string[] = [];
-    for (const key of arg.keys) {
-      const trimmed = key.trim();
-      if (trimmed.length > 0) {
-        newKeys.push(trimmed);
-      }
-    }
-    arg.keys = newKeys;
-    let mList: ScanEntry[] = sliced
-      .map((msg, i) => {
-        if (msg.role === 'user') {
-          return { source: `message ${i} by user`, data: msg.data };
-        }
-        return { source: `message ${i} by char`, data: msg.data };
-      })
-      .concat(
-        // Recursive lore is appended AFTER the depth-limited slice, so the scan depth never bounds it.
-        arg.dontSearchWhenRecursive
-          ? []
-          : recursivePrompt.map((msg) => {
-              return { source: `lorebook ${msg.source}`, data: msg.data };
-            })
-      );
+    query: PreparedSearchQuery,
+    searchDepth: number,
+    useRegex: boolean,
+    fullWordMatching: boolean,
+    dontSearchWhenRecursive: boolean
+  ): 0 | 1 | 2 => {
+    const msgEnd = normalizedMessages.length;
+    const startIndex = resolveSliceStart(msgEnd, searchDepth);
+    const recEnd = dontSearchWhenRecursive ? 0 : recursivePrompt.length;
 
-    // :145-172 - regex keys are tested against the raw text, before the lowercasing below.
-    if (arg.regex) {
-      for (const mText of mList) {
-        for (const regexString of arg.keys) {
-          if (!regexString.startsWith('/')) {
-            return false;
+    // :145-172 - regex keys are tested against the raw text, before lowercasing.
+    if (useRegex) {
+      if (startIndex >= msgEnd && recEnd === 0) {
+        return MATCH_NONE;
+      }
+      const keyCount = query.rawKeys.length;
+      if (keyCount === 0) {
+        return MATCH_NONE;
+      }
+      const steps =
+        query.regexSteps ??
+        (query.regexSteps = new Array<CompiledRegexStep | undefined>(keyCount));
+
+      for (let m = startIndex; m < msgEnd; m++) {
+        const raw = normalizedMessages[m]!.raw;
+        for (let k = 0; k < keyCount; k++) {
+          let step = steps[k];
+          if (step === undefined) {
+            step = compileRegexStep(query.rawKeys[k]!);
+            steps[k] = step;
           }
-          const regexFlag = regexString.split('/').pop();
-          if (regexFlag) {
-            arg.keys[0] = regexString.replace(`/${regexFlag}`, '');
-            if (deps.isSafeRegex && !deps.isSafeRegex(arg.keys[0])) {
-              continue;
-            }
-            try {
-              const regex = new RegExp(arg.keys[0], regexFlag);
-              const d = regex.test(mText.data);
-              if (d) {
-                matchLog.push({ source: mText.source });
-                return true;
-              }
-            } catch (_error) {
-              return false;
-            }
+          if (step.kind === 'abort') {
+            return MATCH_NONE;
+          }
+          if (step.kind === 'skip') {
+            continue;
+          }
+          step.regex.lastIndex = 0;
+          if (step.regex.test(raw)) {
+            return MATCH_MESSAGE;
           }
         }
       }
-      return false;
+      for (let r = 0; r < recEnd; r++) {
+        const raw = recursivePrompt[r]!.raw;
+        for (let k = 0; k < keyCount; k++) {
+          let step = steps[k];
+          if (step === undefined) {
+            step = compileRegexStep(query.rawKeys[k]!);
+            steps[k] = step;
+          }
+          if (step.kind === 'abort') {
+            return MATCH_NONE;
+          }
+          if (step.kind === 'skip') {
+            continue;
+          }
+          step.regex.lastIndex = 0;
+          if (step.regex.test(raw)) {
+            return MATCH_RECURSIVE;
+          }
+        }
+      }
+      return MATCH_NONE;
     }
 
-    // :174-180 - both sides are lowercased, and CBS comment tags are removed before matching.
-    mList = mList.map((m) => {
-      return {
-        source: m.source,
-        data: m.data
-          .toLocaleLowerCase()
-          .replace(/\{\{\/\/(.+?)\}\}/g, '')
-          .replace(/\{\{comment:(.+?)\}\}/g, ''),
+    // :174-224 - both sides are lowercased, and CBS comment tags are removed before matching.
+    const allMode = query.all;
+    if (fullWordMatching) {
+      const keys = query.lowerKeys;
+      const keyCount = keys.length;
+      if (keyCount === 0) {
+        return allMode ? MATCH_MESSAGE : MATCH_NONE;
+      }
+      let matchedRecursive = false;
+      for (let m = startIndex; m < msgEnd; m++) {
+        const words = getWordSet(normalizedMessages[m]!);
+        for (let k = 0; k < keyCount; k++) {
+          if (words.has(keys[k]!)) {
+            if (!allMode) {
+              return MATCH_MESSAGE;
+            }
+          } else if (allMode) {
+            return MATCH_NONE;
+          }
+        }
+      }
+      for (let r = 0; r < recEnd; r++) {
+        const words = getWordSet(recursivePrompt[r]!);
+        for (let k = 0; k < keyCount; k++) {
+          if (words.has(keys[k]!)) {
+            matchedRecursive = true;
+            if (!allMode) {
+              return MATCH_RECURSIVE;
+            }
+          } else if (allMode) {
+            return MATCH_NONE;
+          }
+        }
+      }
+      return allMode ? (matchedRecursive ? MATCH_RECURSIVE : MATCH_MESSAGE) : MATCH_NONE;
+    }
+
+    const keys = query.noSpaceKeys;
+    const keyCount = keys.length;
+    if (keyCount === 0) {
+      return allMode ? MATCH_MESSAGE : MATCH_NONE;
+    }
+    let matchedRecursive = false;
+    for (let m = startIndex; m < msgEnd; m++) {
+      const noSpaces = normalizedMessages[m]!.noSpaces;
+      for (let k = 0; k < keyCount; k++) {
+        if (noSpaces.includes(keys[k]!)) {
+          if (!allMode) {
+            return MATCH_MESSAGE;
+          }
+        } else if (allMode) {
+          return MATCH_NONE;
+        }
+      }
+    }
+    for (let r = 0; r < recEnd; r++) {
+      const noSpaces = recursivePrompt[r]!.noSpaces;
+      for (let k = 0; k < keyCount; k++) {
+        if (noSpaces.includes(keys[k]!)) {
+          matchedRecursive = true;
+          if (!allMode) {
+            return MATCH_RECURSIVE;
+          }
+        } else if (allMode) {
+          return MATCH_NONE;
+        }
+      }
+    }
+    return allMode ? (matchedRecursive ? MATCH_RECURSIVE : MATCH_MESSAGE) : MATCH_NONE;
+  };
+
+  const prepareEntry = (entry: loreBook): PreparedEntry => {
+    // :300-515 - the decorator switch, read back from ./lorebook.js.
+    const interpreted = interpretLoreDecorators(entry.content);
+    const decorators = interpreted.decorators;
+
+    let pos = '';
+    if (decorators.position !== null) {
+      pos = decorators.position;
+    } else if (decorators.reverse_depth !== null) {
+      pos = 'reverse_depth';
+    } else if (decorators.depth !== null) {
+      pos = 'depth';
+    }
+    const depth = decorators.depth ?? decorators.reverse_depth ?? 0;
+
+    const staticDeactivated =
+      (decorators.activate_only_after !== null && chatLength < decorators.activate_only_after) ||
+      (decorators.activate_only_every !== null && chatLength % decorators.activate_only_every !== 0) ||
+      (decorators.is_greeting !== null && fmIndex + 1 !== decorators.is_greeting);
+
+    const role: LoreDecoratorRole = decorators.role ?? 'system';
+    const scanDepth = decorators.scan_depth !== null ? decorators.scan_depth : loreDepth;
+
+    let inject: LoreInject | null = null;
+    if (
+      decorators.inject_lore !== null ||
+      decorators.inject_at !== null ||
+      decorators.inject_replace !== null ||
+      decorators.inject_prepend !== null
+    ) {
+      inject = {
+        operation:
+          decorators.inject_replace !== null
+            ? 'replace'
+            : decorators.inject_prepend !== null
+              ? 'prepend'
+              : 'append',
+        location: decorators.inject_lore ?? decorators.inject_at ?? '',
+        param: decorators.inject_replace ?? decorators.inject_prepend ?? '',
+        lore: decorators.inject_lore !== null,
       };
-    });
-
-    const allMode = arg.all ?? false;
-    let allModeMatched = true;
-
-    // :185-224
-    for (const m of mList) {
-      let mText = m.data;
-      if (arg.fullWordMatching) {
-        // Full-word matching splits on a single space only, so punctuation stays attached to the word.
-        const splited = mText.split(' ');
-        for (const key of arg.keys) {
-          if (splited.includes(key.toLocaleLowerCase())) {
-            matchLog.push({ source: m.source });
-            if (!allMode) {
-              return true;
-            }
-          } else if (allMode) {
-            allModeMatched = false;
-          }
-        }
-      } else {
-        // Partial matching removes every space from both the text and the key before `includes`.
-        mText = mText.replace(/ /g, '');
-        for (const key of arg.keys) {
-          const realKey = key.toLocaleLowerCase().replace(/ /g, '');
-          if (mText.includes(realKey)) {
-            matchLog.push({ source: m.source });
-            if (!allMode) {
-              return true;
-            }
-          } else if (allMode) {
-            allModeMatched = false;
-          }
-        }
-      }
     }
-    if (allMode && allModeMatched) {
-      return true;
+
+    const priority = decorators.priority !== null ? decorators.priority : entry.insertorder;
+
+    let fullWordMatching = fullWordMatchingSetting;
+    if (decorators.match_full_word) {
+      fullWordMatching = true;
+    } else if (decorators.match_partial_word) {
+      fullWordMatching = false;
     }
-    return false;
+
+    let explicitForceState: ForceState = 'none';
+    if (decorators.activate) {
+      explicitForceState = 'activate';
+    } else if (decorators.dont_activate) {
+      explicitForceState = 'deactivate';
+    }
+
+    let itemRecursive: 'global' | true | false = 'global';
+    if (decorators.unrecursive) {
+      itemRecursive = false;
+    } else if (decorators.recursive) {
+      itemRecursive = true;
+    }
+
+    const dontSearchWhenRecursive = decorators.no_recursive_search;
+    const useRegex = entry.useRegex ?? false;
+
+    // :439-460,522-532 - grouped by kind, followed by the entry's own key and secondkey.
+    const searchQueries: PreparedSearchQuery[] = [];
+    for (const keys of decorators.additional_keys) {
+      searchQueries.push(prepareSearchQuery(keys, false, false, useRegex, fullWordMatching));
+    }
+    for (const keys of decorators.exclude_keys) {
+      searchQueries.push(prepareSearchQuery(keys, true, false, useRegex, fullWordMatching));
+    }
+    for (const keys of decorators.exclude_keys_all) {
+      searchQueries.push(prepareSearchQuery(keys, true, true, useRegex, fullWordMatching));
+    }
+    if (entry.key) {
+      searchQueries.push(
+        prepareSearchQuery(entry.key.split(','), false, false, useRegex, fullWordMatching)
+      );
+    }
+    if (entry.secondkey && entry.selective) {
+      searchQueries.push(
+        prepareSearchQuery(entry.secondkey.split(','), false, false, useRegex, fullWordMatching)
+      );
+    }
+
+    return {
+      sourceContent: entry.content,
+      body: interpreted.body,
+      decorators,
+      pos,
+      depth,
+      role,
+      scanDepth,
+      priority,
+      inject,
+      fullWordMatching,
+      itemRecursive,
+      dontSearchWhenRecursive,
+      staticDeactivated,
+      explicitForceState,
+      searchQueries,
+    };
   };
 
   let matching = true;
   const actives: ActivatedLore[] = [];
-  const activatedIndexes: number[] = [];
+  const activatedFlags = new Uint8Array(fullLore.length);
+  const preparedEntries: (PreparedEntry | undefined)[] = new Array(fullLore.length);
   const variableWrites: LoreVariableWrite[] = [];
   const omittedReason = new Map<number, OmittedLore['reason']>();
   // :252-253 - declared outside both loops and never reset. See the header.
@@ -415,10 +733,11 @@ export function activateLore(
   while (matching) {
     matching = false;
     for (let i = 0; i < fullLore.length; i++) {
-      if (activatedIndexes.includes(i)) {
+      if (activatedFlags[i]) {
         continue;
       }
-      if (!fullLore[i].alwaysActive && !fullLore[i].key) {
+      const entry = fullLore[i]!;
+      if (!entry.alwaysActive && !entry.key) {
         // :260-262 - checked before the decorators, so `@@activate` cannot save a keyless entry.
         omittedReason.set(i, 'inactive');
         continue;
@@ -429,30 +748,21 @@ export function activateLore(
         activated = false;
         reason ??= why;
       };
-      let pos = '';
-      let inject: LoreInject | null = null;
-      let depth = 0;
-      let scanDepth = loreDepth;
-      const order = fullLore[i].insertorder;
-      let priority = fullLore[i].insertorder;
+      const order = entry.insertorder;
       let forceState: ForceState = 'none';
-      let role: LoreDecoratorRole = 'system';
-      const searchQueries: SearchQuery[] = [];
-      let fullWordMatching = fullWordMatchingSetting;
-      let dontSearchWhenRecursive = false;
       let childPromoted = false;
 
       // :285-298 - a child takes the content of the first earlier entry sharing its id, but only while
       // that parent is still inactive. `undefined === undefined` is true, so an id-less child adopts
       // the first id-less entry before it.
-      if (fullLore[i].mode === 'child') {
+      if (entry.mode === 'child') {
         activated = false;
         for (let j = 0; j < i; j++) {
-          if (fullLore[j].id === fullLore[i].id) {
-            if (!activatedIndexes.includes(j)) {
-              fullLore[i].comment = fullLore[j].comment;
-              fullLore[i].content = fullLore[j].content;
-              fullLore[i].alwaysActive = true;
+          if (fullLore[j]!.id === entry.id) {
+            if (!activatedFlags[j]) {
+              entry.comment = fullLore[j]!.comment;
+              entry.content = fullLore[j]!.content;
+              entry.alwaysActive = true;
               activated = true;
               childPromoted = true;
             }
@@ -460,39 +770,22 @@ export function activateLore(
           }
         }
       }
-      let itemRecursive: 'global' | true | false = 'global';
 
-      // :300-515 - the decorator switch, read back from ./lorebook.js. Each block below cites the
-      // upstream case it stands for; the readback formulas are the ones LoreDecorators documents.
-      const interpreted = interpretLoreDecorators(fullLore[i].content);
-      const content = interpreted.body;
-      const decorators = interpreted.decorators;
-
-      // :302-305,347-356,384-390 - `@@end`, `@@depth`, `@@reverse_depth` and `@@position` all write
-      // `pos`, and the first three also write `depth`.
-      if (decorators.position !== null) {
-        pos = decorators.position;
-      } else if (decorators.reverse_depth !== null) {
-        pos = 'reverse_depth';
-      } else if (decorators.depth !== null) {
-        pos = 'depth';
+      let prepared = preparedEntries[i];
+      if (!prepared || (childPromoted && prepared.sourceContent !== entry.content)) {
+        prepared = prepareEntry(entry);
+        preparedEntries[i] = prepared;
       }
-      depth = decorators.depth ?? decorators.reverse_depth ?? 0;
 
-      // :307-316
-      if (decorators.activate_only_after !== null && chatLength < decorators.activate_only_after) {
-        deactivate('decorator');
-      }
-      // :317-326 - `@@activate_only_every 0` gives `chatLength % 0 === NaN`, which is never 0.
-      if (
-        decorators.activate_only_every !== null &&
-        chatLength % decorators.activate_only_every !== 0
-      ) {
+      const content = prepared.body;
+      const decorators = prepared.decorators;
+
+      if (prepared.staticDeactivated) {
         deactivate('decorator');
       }
       // :327-336
       if (decorators.keep_activate_after_match) {
-        const vara = deps.getChatVar(`__internal_ka_${loreVarId(fullLore[i])}`);
+        const vara = deps.getChatVar(`__internal_ka_${loreVarId(entry)}`);
         if (vara === 'true') {
           forceState = 'activate';
         } else {
@@ -501,125 +794,47 @@ export function activateLore(
       }
       // :337-346
       if (decorators.dont_activate_after_match) {
-        const vara = deps.getChatVar(`__internal_da_${loreVarId(fullLore[i])}`);
+        const vara = deps.getChatVar(`__internal_da_${loreVarId(entry)}`);
         if (vara === 'true') {
           forceState = 'deactivate';
         } else {
           dontActivateAfterMatch = true;
         }
       }
-      // :363-369
-      if (decorators.role !== null) {
-        role = decorators.role;
-      }
-      // :370-373 - a NaN argument is stored, exactly as upstream. See the header.
-      if (decorators.scan_depth !== null) {
-        scanDepth = decorators.scan_depth;
-      }
-      // :374-383
-      if (decorators.is_greeting !== null && fmIndex + 1 !== decorators.is_greeting) {
-        deactivate('decorator');
-      }
-      // :391-434 - one `inject` object built from whichever of the four decorators appeared.
-      if (
-        decorators.inject_lore !== null ||
-        decorators.inject_at !== null ||
-        decorators.inject_replace !== null ||
-        decorators.inject_prepend !== null
-      ) {
-        inject = {
-          operation:
-            decorators.inject_replace !== null
-              ? 'replace'
-              : decorators.inject_prepend !== null
-                ? 'prepend'
-                : 'append',
-          location: decorators.inject_lore ?? decorators.inject_at ?? '',
-          param: decorators.inject_replace ?? decorators.inject_prepend ?? '',
-          lore: decorators.inject_lore !== null,
-        };
-      }
-      // :435-437,494-497 - `@@ignore_on_max_context` is `priority = -1000`; the last write wins.
-      if (decorators.priority !== null) {
-        priority = decorators.priority;
-      }
-      // :439-460 - grouped by kind here; see "Known divergences" in the header.
-      for (const keys of decorators.additional_keys) {
-        searchQueries.push({ keys, negative: false });
-      }
-      for (const keys of decorators.exclude_keys) {
-        searchQueries.push({ keys, negative: true });
-      }
-      for (const keys of decorators.exclude_keys_all) {
-        searchQueries.push({ keys, negative: true, all: true });
-      }
-      // :461-468
-      if (decorators.match_full_word) {
-        fullWordMatching = true;
-      } else if (decorators.match_partial_word) {
-        fullWordMatching = false;
-      }
       // :473-480
-      if (decorators.activate) {
-        forceState = 'activate';
-      } else if (decorators.dont_activate) {
-        forceState = 'deactivate';
+      if (prepared.explicitForceState !== 'none') {
+        forceState = prepared.explicitForceState;
       }
       // :488-493 - one roll per entry per pass. A NaN argument never deactivates, because every
       // comparison with NaN is false.
       if (decorators.probability !== null && deps.random() * 100 > decorators.probability) {
         deactivate('probability');
       }
-      // :499-506
-      if (decorators.unrecursive) {
-        itemRecursive = false;
-      } else if (decorators.recursive) {
-        itemRecursive = true;
-      }
-      // :507-510
-      if (decorators.no_recursive_search) {
-        dontSearchWhenRecursive = true;
-      }
 
       let matchedRecursively = false;
-      if (!activated || forceState !== 'none' || fullLore[i].alwaysActive) {
+      if (!activated || forceState !== 'none' || entry.alwaysActive) {
         //if the lore is not activated or force activated, skip the search
       } else {
-        // :522-532 - the entry's own keys come after the decorator queries.
-        searchQueries.push({
-          keys: fullLore[i].key.split(','),
-          negative: false,
-        });
-
-        if (fullLore[i].secondkey && fullLore[i].selective) {
-          searchQueries.push({
-            keys: fullLore[i].secondkey.split(','),
-            negative: false,
-          });
-        }
-
+        const useRegex = entry.useRegex ?? false;
         // :534-555 - every query must pass; the first failure stops the search.
-        for (const query of searchQueries) {
-          const logged = matchLog.length;
-          const result = searchMatch(currentChat, {
-            keys: query.keys,
-            searchDepth: scanDepth,
-            regex: fullLore[i].useRegex ?? false,
-            fullWordMatching: fullWordMatching,
-            all: query.all,
-            dontSearchWhenRecursive: dontSearchWhenRecursive,
-          });
+        for (const query of prepared.searchQueries) {
+          const result = searchMatch(
+            query,
+            prepared.scanDepth,
+            useRegex,
+            prepared.fullWordMatching,
+            prepared.dontSearchWhenRecursive
+          );
           if (query.negative) {
-            if (result) {
+            if (result !== MATCH_NONE) {
               deactivate('inactive');
               break;
             }
           } else {
-            if (result) {
-              // Uimori addition: remember whether this positive query matched recursive lore.
-              matchedRecursively ||= matchLog
-                .slice(logged)
-                .some((entry) => entry.source.startsWith('lorebook '));
+            if (result !== MATCH_NONE) {
+              if (result === MATCH_RECURSIVE) {
+                matchedRecursively = true;
+              }
             } else {
               deactivate('inactive');
               break;
@@ -641,21 +856,21 @@ export function activateLore(
         actives.push({
           index: i,
           body: content,
-          position: pos,
-          depth: depth,
-          role: role,
+          position: prepared.pos,
+          depth: prepared.depth,
+          role: prepared.role,
           order: order,
           // Count tokens against the CBS-evaluated text (e.g. {{#if}}, {{getglobalvar}})
           // so cutoff reflects what actually reaches the context, not the unevaluated source.
           // runVar is left false (matching the output path in index.svelte.ts), so this
           // evaluation has no side effects like setvar.
           tokens: deps.estimateTokens(parseCbs(content)),
-          priority: priority,
-          source: fullLore[i].comment || `lorebook ${i}`,
-          inject: inject ?? null,
+          priority: prepared.priority,
+          source: entry.comment || `lorebook ${i}`,
+          inject: prepared.inject,
           matchedBy: childPromoted
             ? 'child'
-            : fullLore[i].alwaysActive
+            : entry.alwaysActive
               ? 'constant'
               : forceState === 'activate'
                 ? 'forced'
@@ -663,17 +878,17 @@ export function activateLore(
                   ? 'recursive'
                   : 'key',
         });
-        activatedIndexes.push(i);
+        activatedFlags[i] = 1;
         omittedReason.delete(i);
 
         // :583-588 - both flags are sticky across entries and passes. See the header.
         if (keepActivateAfterMatch) {
-          const write = { key: `__internal_ka_${loreVarId(fullLore[i])}`, value: 'true' };
+          const write = { key: `__internal_ka_${loreVarId(entry)}`, value: 'true' };
           variableWrites.push(write);
           deps.setChatVar?.(write.key, write.value);
         }
         if (dontActivateAfterMatch) {
-          const write = { key: `__internal_da_${loreVarId(fullLore[i])}`, value: 'true' };
+          const write = { key: `__internal_da_${loreVarId(entry)}`, value: 'true' };
           variableWrites.push(write);
           deps.setChatVar?.(write.key, write.value);
         }
@@ -681,16 +896,13 @@ export function activateLore(
         // :591-603 - an activated entry's body becomes searchable text for every later search, in this
         // pass and the next, and asks for another pass.
         let recursive = recursiveScanning;
-        if (itemRecursive !== 'global') {
-          recursive = itemRecursive;
+        if (prepared.itemRecursive !== 'global') {
+          recursive = prepared.itemRecursive;
         }
 
         if (recursive) {
           matching = true;
-          recursivePrompt.push({
-            data: content,
-            source: fullLore[i].comment || `lorebook ${i}`,
-          });
+          recursivePrompt.push(createNormalizedText(content));
         }
       } else {
         omittedReason.set(i, reason ?? 'inactive');
