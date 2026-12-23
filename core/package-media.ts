@@ -32,6 +32,13 @@ export function normalizeAudioAlias(value: string): string {
   return value.trim().normalize('NFKC').toLowerCase();
 }
 
+export function uniqueMediaSlug(existing: ReadonlySet<string>, candidate: string): string {
+  if (!existing.has(candidate)) return candidate;
+  let suffix = 2;
+  while (existing.has(`${candidate}-${suffix}`)) suffix++;
+  return `${candidate}-${suffix}`;
+}
+
 export type PackageMediaBlobSummary = {
   id: string;
   revision: 1;

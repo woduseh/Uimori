@@ -18,16 +18,10 @@ import { EmptyState } from '../../ui/EmptyState.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { AddIcon, DeleteIcon, PromptIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { VISIBILITY_KIND_LABELS } from '../story/narrative-labels.js';
+import { nextDocumentId } from './native-editor-helpers.js';
 
 function toggleId(list: readonly string[], id: string): string[] {
   return list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
-}
-
-function nextDocumentId(existing: readonly NativeWorkDocument[]): string {
-  const taken = new Set(existing.map((doc) => doc.id));
-  let index = existing.length + 1;
-  while (taken.has(`doc_${index}`)) index++;
-  return `doc_${index}`;
 }
 
 const MODE_OPTIONS: readonly { value: NativeDocumentMode; label: string }[] = [

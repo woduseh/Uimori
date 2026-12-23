@@ -30,14 +30,8 @@ import {
   UploadIcon,
 } from '../../ui/ui-icons.js';
 import { ContentAvatar } from './ContentAvatar.js';
+import { nextDocumentId } from './native-editor-helpers.js';
 import { maxPackageImages, uploadPackageImage } from './package-image-upload.js';
-
-function nextContentDocumentId(existing: readonly NativeContentDocument[]): string {
-  const taken = new Set(existing.map((doc) => doc.id));
-  let index = existing.length + 1;
-  while (taken.has(`doc_${index}`)) index++;
-  return `doc_${index}`;
-}
 
 const DOCUMENT_MODE_OPTIONS: readonly { value: NativeContentDocumentMode; label: string }[] = [
   { value: 'always', label: '항상 포함' },
@@ -228,7 +222,7 @@ export function NativeContentDocumentsEditor({
 
   function addDocument() {
     if (disabled || documents.length >= NATIVE_CONTENT_MAX_DOCUMENTS) return;
-    const id = nextContentDocumentId(documents);
+    const id = nextDocumentId(documents);
     const created: NativeContentDocument = {
       id,
       title: `문서 ${documents.length + 1}`,
