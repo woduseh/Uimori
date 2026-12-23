@@ -266,267 +266,279 @@ export function DirectingPanel({
       globalEscape
       onClose={onClose}
     >
-      {tabs ? (
-        tabs(onClose)
-      ) : (
-        <header className="directing-panel-header">
-          <h2>{'디렉팅 보드'}</h2>
-          <IconButton
-            ref={closeButton}
-            label={'디렉팅 보드 닫기'}
-            icon={CloseIcon}
-            onClick={onClose}
-          />
-        </header>
-      )}
-      <div className="directing-panel-body">
-        <SegmentedTabs
-          label={'디렉팅 항목'}
-          value={section}
-          fullWidth
-          size="compact"
-          tabs={[
-            {
-              value: 'pinned',
-              label: `현황판${board.pins.length ? ` (${board.pins.length})` : ''}`,
-              icon: CardsIcon,
-            },
-            ...(hasWorkControls
-              ? [{ value: 'work' as const, label: '작품', icon: OptionsIcon }]
-              : []),
-            {
-              value: 'narrative',
-              label: `서사 상태${activeNarrativeCount ? ` (${activeNarrativeCount})` : ''}`,
-              icon: LedgerIcon,
-            },
-            { value: 'notes', label: '작가 노트', icon: MemoryIcon },
-          ]}
-          onChange={(next) => {
-            userPickedSection.current = true;
-            setSection(next);
-          }}
-        />
-
-        {section === 'pinned' && (
-          <div className="directing-section" role="tabpanel" aria-label={'현황판'}>
-            <div
-              className={matchedStyle ? 'story-board-body story-ui-tokens' : 'story-board-body'}
-              data-story-ui-style={matchedStyle}
-              data-story-board-custom={boardCss ? boardId : undefined}
-            >
-              {boardCss && <style>{boardCss}</style>}
-              {board.pins.length > 1 && (
-                <StoryBoardSlots
-                  items={board.pins.map((item) => ({
-                    id: item.slot,
-                    label: extractStoryPinHeader(item, translated).title,
-                  }))}
-                  selectedId={pin?.slot ?? board.pins[0]!.slot}
-                  onSelect={setSelectedPinSlot}
-                />
-              )}
-              {pin && onDockedPinSlotChange && (storyUiEnabled || dockedPinSlot === pin.slot) && (
-                <div className="directing-pin-toolbar">
-                  <button
-                    type="button"
-                    className={dockedPinSlot === pin.slot ? 'secondary' : 'ghost'}
-                    data-testid="pin-dock-toggle"
-                    aria-pressed={dockedPinSlot === pin.slot}
-                    onClick={() =>
-                      onDockedPinSlotChange(dockedPinSlot === pin.slot ? null : pin.slot)
-                    }
-                  >
-                    <PinIcon size={14} aria-hidden="true" />
-                    {dockedPinSlot === pin.slot ? '상단 고정 해제' : '상단에 축약 고정'}
-                  </button>
-                </div>
-              )}
-              {segment && pin ? (
-                <StoryUi
-                  key={`${pin.sourceId ?? 'starter'}:${pin.slot}:${segment.id}:${segment.markup}`}
-                  segment={segment}
-                  originalDoc={pin.original.doc}
-                  chatId={chatId}
-                  sourceId={pin.sourceId ?? undefined}
-                  sourceHash={
-                    pin.sourceId && headRevision && pin.sourceId === headRevision
-                      ? (headSourceHash ?? undefined)
-                      : undefined
-                  }
-                  latest={Boolean(pin.sourceId && headRevision && pin.sourceId === headRevision)}
-                  storyUiEnabled={storyUiEnabled}
-                  runActive={runActive}
-                  hasWorkControls={hasWorkControls}
-                  actionBlockId={pin.original.id}
-                  disableBotAssets={!botAssetsEnabled}
-                  refresh={onRefreshChat}
-                  beginAdmission={beginStoryUiAdmission}
-                  style={storyUiStyle}
-                  readComposerDraft={readComposerDraft}
-                  onApplyComposerPrefill={onApplyComposerPrefill}
-                  onOpenDirectingPanel={onOpenDirectingPanel}
-                  actionNote={
-                    pin.starter
-                      ? '시작 현황판은 읽기 전용이에요.'
-                      : !storyUiEnabled
-                        ? '이 채팅에서 이야기 UI가 꺼져 있어요.'
-                        : pin.sourceId && headRevision && pin.sourceId === headRevision
-                          ? undefined
-                          : '선택은 최신 장면에서 바로 실행할 수 있어요.'
-                  }
-                />
-              ) : board.loading || board.error ? (
-                <LoadingState loading={board.loading} error={board.error} />
-              ) : (
-                <div className="directing-empty">
-                  <p>{'고정된 이야기 UI 현황판이 아직 없어요.'}</p>
-                  <p className="muted">
-                    {'이야기 중 현황판 블록이 고정되면 이곳에 최신 상태가 모여요.'}
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {hasWorkControls && workSession && (
-          <div
-            className="directing-section"
-            role="tabpanel"
-            aria-label={'작품'}
-            hidden={section !== 'work'}
-          >
-            <WorkControlsTab
-              open={open}
-              chatId={chatId}
-              headRevision={headRevision}
-              workSession={workSession}
-              runActive={runActive}
-              onDirtyChange={setWorkDirty}
-            />
-          </div>
-        )}
-
-        {section === 'narrative' && (
-          <div className="directing-section" role="tabpanel" aria-label={'서사 상태'}>
-            <NarrativeStateTab
-              chatId={chatId}
-              botId={botId}
-              headRevision={headRevision}
-              state={ledgerState}
-              headWriteback={ledgerQuery.data?.headWriteback ?? null}
-              loading={ledgerQuery.isPending}
-              error={
-                ledgerQuery.error
-                  ? toUiMessage(ledgerQuery.error, '서사 상태를 불러오지 못했어요.')
-                  : null
-              }
-              onRetry={() => void ledgerQuery.refetch()}
-            />
-          </div>
-        )}
-
-        {section === 'notes' && (
-          <div
-            className="directing-section directing-notes-section"
-            role="tabpanel"
-            aria-label={'작가 노트'}
-          >
-            {noteConflict && (
-              <NoticeBanner
-                tone="info"
-                label={'작가 노트 외부 변경'}
-                actions={
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={noteSaving}
-                    onClick={() => {
-                      setNoteDraft(authorNote);
-                      setNoteConflict(false);
-                      setNoteError(null);
-                    }}
-                  >
-                    {'최신 노트 불러오기'}
-                  </button>
-                }
-              >
+      {(requestClose) => (
+        <>
+          {tabs ? (
+            tabs(requestClose)
+          ) : (
+            <header className="directing-panel-header">
+              <h2>{'디렉팅 보드'}</h2>
+              <IconButton
+                ref={closeButton}
+                label={'디렉팅 보드 닫기'}
+                icon={CloseIcon}
+                onClick={requestClose}
+              />
+            </header>
+          )}
+          <div className="directing-panel-body">
+            <SegmentedTabs
+              label={'디렉팅 항목'}
+              value={section}
+              fullWidth
+              size="compact"
+              tabs={[
                 {
-                  '편집하는 동안 다른 곳에서 작가 노트가 바뀌었어요. 저장하면 지금 내용으로 덮어써요.'
-                }
-              </NoticeBanner>
-            )}
-            {noteError && <NoticeBanner tone="error">{noteError}</NoticeBanner>}
-            <TransientNotice content={noteNotice} />
-
-            <div className="directing-notes-head">
-              <h3>{'작가 노트'}</h3>
-              <p className="directing-notes-hint">
-                {'이 채팅 전체에 적용할 문체와 전개 지침을 적어요. RisuAI 작가 노트와 호환돼요.'}
-              </p>
-            </div>
-
-            <textarea
-              ref={noteTextareaRef}
-              className="directing-notes-editor"
-              rows={10}
-              aria-label={'채팅 작가 노트'}
-              placeholder={'이 채팅 전체에 적용할 문체 지침, 전개 방향, 금기 사항을 적어 두세요.'}
-              maxLength={CHAT_AUTHOR_NOTE_MAX_CHARS}
-              value={noteDraft}
-              disabled={noteSaving || profileRevision === undefined}
-              onChange={(event) => setNoteDraft(event.target.value)}
-              {...noteSubmit}
+                  value: 'pinned',
+                  label: `현황판${board.pins.length ? ` (${board.pins.length})` : ''}`,
+                  icon: CardsIcon,
+                },
+                ...(hasWorkControls
+                  ? [{ value: 'work' as const, label: '작품', icon: OptionsIcon }]
+                  : []),
+                {
+                  value: 'narrative',
+                  label: `서사 상태${activeNarrativeCount ? ` (${activeNarrativeCount})` : ''}`,
+                  icon: LedgerIcon,
+                },
+                { value: 'notes', label: '작가 노트', icon: MemoryIcon },
+              ]}
+              onChange={(next) => {
+                userPickedSection.current = true;
+                setSection(next);
+              }}
             />
 
-            <div className="directing-notes-footer">
-              <span className="directing-notes-meta">
-                {noteDraft.length > 0
-                  ? `${formatNumber(noteDraft.length)}자, Ctrl+Enter로 저장`
-                  : 'Ctrl+Enter로 저장'}
-              </span>
-              <div className="directing-notes-actions">
-                {noteDirty && (
-                  <button
-                    type="button"
-                    className="ghost"
-                    disabled={noteSaving}
-                    onClick={() => {
-                      setNoteDraft(authorNote);
-                      setNoteConflict(false);
-                      setNoteError(null);
-                    }}
-                  >
-                    {'취소'}
-                  </button>
-                )}
-                <SaveButton
-                  type="button"
-                  label={'저장'}
-                  disabled={!noteDirty || noteSaving || profileRevision === undefined}
-                  aria-busy={noteSaving}
-                  onClick={() => void saveAuthorNote()}
+            {section === 'pinned' && (
+              <div className="directing-section" role="tabpanel" aria-label={'현황판'}>
+                <div
+                  className={matchedStyle ? 'story-board-body story-ui-tokens' : 'story-board-body'}
+                  data-story-ui-style={matchedStyle}
+                  data-story-board-custom={boardCss ? boardId : undefined}
+                >
+                  {boardCss && <style>{boardCss}</style>}
+                  {board.pins.length > 1 && (
+                    <StoryBoardSlots
+                      items={board.pins.map((item) => ({
+                        id: item.slot,
+                        label: extractStoryPinHeader(item, translated).title,
+                      }))}
+                      selectedId={pin?.slot ?? board.pins[0]!.slot}
+                      onSelect={setSelectedPinSlot}
+                    />
+                  )}
+                  {pin &&
+                    onDockedPinSlotChange &&
+                    (storyUiEnabled || dockedPinSlot === pin.slot) && (
+                      <div className="directing-pin-toolbar">
+                        <button
+                          type="button"
+                          className={dockedPinSlot === pin.slot ? 'secondary' : 'ghost'}
+                          data-testid="pin-dock-toggle"
+                          aria-pressed={dockedPinSlot === pin.slot}
+                          onClick={() =>
+                            onDockedPinSlotChange(dockedPinSlot === pin.slot ? null : pin.slot)
+                          }
+                        >
+                          <PinIcon size={14} aria-hidden="true" />
+                          {dockedPinSlot === pin.slot ? '상단 고정 해제' : '상단에 축약 고정'}
+                        </button>
+                      </div>
+                    )}
+                  {segment && pin ? (
+                    <StoryUi
+                      key={`${pin.sourceId ?? 'starter'}:${pin.slot}:${segment.id}:${segment.markup}`}
+                      segment={segment}
+                      originalDoc={pin.original.doc}
+                      chatId={chatId}
+                      sourceId={pin.sourceId ?? undefined}
+                      sourceHash={
+                        pin.sourceId && headRevision && pin.sourceId === headRevision
+                          ? (headSourceHash ?? undefined)
+                          : undefined
+                      }
+                      latest={Boolean(
+                        pin.sourceId && headRevision && pin.sourceId === headRevision
+                      )}
+                      storyUiEnabled={storyUiEnabled}
+                      runActive={runActive}
+                      hasWorkControls={hasWorkControls}
+                      actionBlockId={pin.original.id}
+                      disableBotAssets={!botAssetsEnabled}
+                      refresh={onRefreshChat}
+                      beginAdmission={beginStoryUiAdmission}
+                      style={storyUiStyle}
+                      readComposerDraft={readComposerDraft}
+                      onApplyComposerPrefill={onApplyComposerPrefill}
+                      onOpenDirectingPanel={onOpenDirectingPanel}
+                      actionNote={
+                        pin.starter
+                          ? '시작 현황판은 읽기 전용이에요.'
+                          : !storyUiEnabled
+                            ? '이 채팅에서 이야기 UI가 꺼져 있어요.'
+                            : pin.sourceId && headRevision && pin.sourceId === headRevision
+                              ? undefined
+                              : '선택은 최신 장면에서 바로 실행할 수 있어요.'
+                      }
+                    />
+                  ) : board.loading || board.error ? (
+                    <LoadingState loading={board.loading} error={board.error} />
+                  ) : (
+                    <div className="directing-empty">
+                      <p>{'고정된 이야기 UI 현황판이 아직 없어요.'}</p>
+                      <p className="muted">
+                        {'이야기 중 현황판 블록이 고정되면 이곳에 최신 상태가 모여요.'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {hasWorkControls && workSession && (
+              <div
+                className="directing-section"
+                role="tabpanel"
+                aria-label={'작품'}
+                hidden={section !== 'work'}
+              >
+                <WorkControlsTab
+                  open={open}
+                  chatId={chatId}
+                  headRevision={headRevision}
+                  workSession={workSession}
+                  runActive={runActive}
+                  onDirtyChange={setWorkDirty}
                 />
               </div>
-            </div>
+            )}
 
-            <StoryPanel
-              chatId={chatId}
-              headRevision={headRevision}
-              settingsRevision={settingsRevision}
-              profileRevision={profileRevision}
-              refreshKey={refreshKey}
-              active={open && section === 'notes'}
-              hideHeading
-              onDirtyChange={setStoryNotesDirty}
-              onChanged={() => {
-                void onRefreshChat?.();
-              }}
-              onError={setNoteError}
-            />
+            {section === 'narrative' && (
+              <div className="directing-section" role="tabpanel" aria-label={'서사 상태'}>
+                <NarrativeStateTab
+                  chatId={chatId}
+                  botId={botId}
+                  headRevision={headRevision}
+                  state={ledgerState}
+                  headWriteback={ledgerQuery.data?.headWriteback ?? null}
+                  loading={ledgerQuery.isPending}
+                  error={
+                    ledgerQuery.error
+                      ? toUiMessage(ledgerQuery.error, '서사 상태를 불러오지 못했어요.')
+                      : null
+                  }
+                  onRetry={() => void ledgerQuery.refetch()}
+                />
+              </div>
+            )}
+
+            {section === 'notes' && (
+              <div
+                className="directing-section directing-notes-section"
+                role="tabpanel"
+                aria-label={'작가 노트'}
+              >
+                {noteConflict && (
+                  <NoticeBanner
+                    tone="info"
+                    label={'작가 노트 외부 변경'}
+                    actions={
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={noteSaving}
+                        onClick={() => {
+                          setNoteDraft(authorNote);
+                          setNoteConflict(false);
+                          setNoteError(null);
+                        }}
+                      >
+                        {'최신 노트 불러오기'}
+                      </button>
+                    }
+                  >
+                    {
+                      '편집하는 동안 다른 곳에서 작가 노트가 바뀌었어요. 저장하면 지금 내용으로 덮어써요.'
+                    }
+                  </NoticeBanner>
+                )}
+                {noteError && <NoticeBanner tone="error">{noteError}</NoticeBanner>}
+                <TransientNotice content={noteNotice} />
+
+                <div className="directing-notes-head">
+                  <h3>{'작가 노트'}</h3>
+                  <p className="directing-notes-hint">
+                    {
+                      '이 채팅 전체에 적용할 문체와 전개 지침을 적어요. RisuAI 작가 노트와 호환돼요.'
+                    }
+                  </p>
+                </div>
+
+                <textarea
+                  ref={noteTextareaRef}
+                  className="directing-notes-editor"
+                  rows={10}
+                  aria-label={'채팅 작가 노트'}
+                  placeholder={
+                    '이 채팅 전체에 적용할 문체 지침, 전개 방향, 금기 사항을 적어 두세요.'
+                  }
+                  maxLength={CHAT_AUTHOR_NOTE_MAX_CHARS}
+                  value={noteDraft}
+                  disabled={noteSaving || profileRevision === undefined}
+                  onChange={(event) => setNoteDraft(event.target.value)}
+                  {...noteSubmit}
+                />
+
+                <div className="directing-notes-footer">
+                  <span className="directing-notes-meta">
+                    {noteDraft.length > 0
+                      ? `${formatNumber(noteDraft.length)}자, Ctrl+Enter로 저장`
+                      : 'Ctrl+Enter로 저장'}
+                  </span>
+                  <div className="directing-notes-actions">
+                    {noteDirty && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={noteSaving}
+                        onClick={() => {
+                          setNoteDraft(authorNote);
+                          setNoteConflict(false);
+                          setNoteError(null);
+                        }}
+                      >
+                        {'취소'}
+                      </button>
+                    )}
+                    <SaveButton
+                      type="button"
+                      label={'저장'}
+                      disabled={!noteDirty || noteSaving || profileRevision === undefined}
+                      aria-busy={noteSaving}
+                      onClick={() => void saveAuthorNote()}
+                    />
+                  </div>
+                </div>
+
+                <StoryPanel
+                  chatId={chatId}
+                  headRevision={headRevision}
+                  settingsRevision={settingsRevision}
+                  profileRevision={profileRevision}
+                  refreshKey={refreshKey}
+                  active={open && section === 'notes'}
+                  hideHeading
+                  onDirtyChange={setStoryNotesDirty}
+                  onChanged={() => {
+                    void onRefreshChat?.();
+                  }}
+                  onError={setNoteError}
+                />
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
     </SidePanelHost>
   );
 }

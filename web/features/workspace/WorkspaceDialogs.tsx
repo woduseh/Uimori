@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useContext, useRef } from 'react';
 import { libraryCategory } from '../../../core/library-organization.js';
 import type { WorkspaceResourceRef } from './workspace-nav-reducer.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -15,6 +15,7 @@ import { Dialog } from '../../ui/Dialog.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { useHistoryLayer } from '../../ui/useHistoryLayer.js';
 import { SessionRequiredContext } from './SessionGate.js';
 import {
   chatSettingsEntries,
@@ -340,6 +341,27 @@ export function WorkspaceDialogs() {
   const sessionRequired = useContext(SessionRequiredContext);
 
   const { modal, pendingNavigation, search, paletteOpen, moduleToUse } = state;
+  const navigatingFromDrawer = useRef(false);
+  const closeSearchHistory = useHistoryLayer({
+    active: search.open,
+    stateKey: 'uimoriSearch',
+    onClose: () => actions.dispatch({ type: 'CLOSE_SEARCH' }),
+  });
+  const closeNavigationHistory = useHistoryLayer({
+    active: modal.kind === 'navigation',
+    stateKey: 'uimoriNavigation',
+    onClose: () => {
+      if (!navigatingFromDrawer.current) {
+        actions.navigationReturnFocus.current = actions.navigationOpener.current;
+      }
+      navigatingFromDrawer.current = false;
+      actions.closeNavigationDrawer();
+    },
+  });
+  const navigateFromDrawer = (proceed: () => void) => {
+    navigatingFromDrawer.current = true;
+    closeNavigationHistory(proceed);
+  };
   const pendingOpen = pendingNavigation.status !== 'idle';
   const discardingNavigation = pendingNavigation.status === 'working';
   const navigationDiscardError =
@@ -501,7 +523,7 @@ export function WorkspaceDialogs() {
         open={search.open}
         title={'전체 채팅 검색'}
         page
-        onClose={() => actions.dispatch({ type: 'CLOSE_SEARCH' })}
+        onClose={() => closeSearchHistory()}
         onAfterClose={() => {
           const opener = actions.searchOpener.current;
           actions.searchOpener.current = null;
@@ -529,14 +551,8 @@ export function WorkspaceDialogs() {
             autoFocus={search.keyboardQuery !== null && !search.bulkReplace}
             chats={s.chats}
             library={s.library}
-            onChat={(id) => {
-              actions.dispatch({ type: 'CLOSE_SEARCH' });
-              actions.selectChat(id);
-            }}
-            onNavigate={(target) => {
-              actions.dispatch({ type: 'CLOSE_SEARCH' });
-              actions.openSceneTarget(target);
-            }}
+            onChat={(id) => closeSearchHistory(() => actions.selectChat(id))}
+            onNavigate={(target) => closeSearchHistory(() => actions.openSceneTarget(target))}
             onReplaced={() => {
               if (s.selected) void s.refresh(s.selected);
             }}
@@ -546,10 +562,7 @@ export function WorkspaceDialogs() {
       <Dialog
         open={modal.kind === 'navigation'}
         title={'탐색'}
-        onClose={() => {
-          actions.navigationReturnFocus.current = actions.navigationOpener.current;
-          actions.closeModal();
-        }}
+        onClose={() => closeNavigationHistory()}
         onAfterClose={() => {
           const target = actions.navigationReturnFocus.current;
           actions.navigationReturnFocus.current = null;
@@ -572,7 +585,9 @@ export function WorkspaceDialogs() {
           ) : undefined
         }
       >
-        {modal.kind === 'navigation' && <WorkspaceNavigation quickActions={false} />}
+        {modal.kind === 'navigation' && (
+          <WorkspaceNavigation quickActions={false} onNavigate={navigateFromDrawer} />
+        )}
       </Dialog>
       <Dialog
         open={modal.kind === 'new'}

@@ -24,9 +24,11 @@ export function MobileNavigationButton() {
 export function WorkspaceNavigation({
   quickActions,
   collapsed = false,
+  onNavigate,
 }: {
   quickActions: boolean;
   collapsed?: boolean;
+  onNavigate?: (proceed: () => void) => void;
 }) {
   const { compact } = usePresentation();
   const {
@@ -63,11 +65,20 @@ export function WorkspaceNavigation({
       selected={selected}
       destination={destination}
       libraryTab={state.library.tab}
-      onSelect={actions.selectChat}
+      onSelect={
+        onNavigate
+          ? (id, target) => onNavigate(() => actions.selectChat(id, target))
+          : actions.selectChat
+      }
       onNew={actions.newStory}
       onConfigureNew={actions.configureNewStory}
       onImportChat={actions.importChat}
-      onLibrary={actions.showLibrary}
+      onLibrary={
+        onNavigate
+          ? (...args: Parameters<typeof actions.showLibrary>) =>
+              onNavigate(() => actions.showLibrary(...args))
+          : actions.showLibrary
+      }
       onChatsChanged={loadChats}
       onCopyChat={copyChat}
       copyingChats={copyingChats}
@@ -83,7 +94,9 @@ export function WorkspaceNavigation({
           ? setHelperNavigationHost
           : undefined
       }
-      onChatWorkspace={actions.openChatWorkspace}
+      onChatWorkspace={
+        onNavigate ? () => onNavigate(() => actions.openChatWorkspace()) : actions.openChatWorkspace
+      }
       onToggleHelper={actions.openHelperWorkspace}
       tasks={tasks}
     />

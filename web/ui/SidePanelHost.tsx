@@ -1,4 +1,5 @@
 import { useEffect, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useHistoryLayer } from './useHistoryLayer.js';
 
 const FOCUSABLE_SELECTOR =
   'button,a[href],input,textarea,select,summary,[tabindex]:not([tabindex="-1"])';
@@ -74,7 +75,7 @@ export type SidePanelHostProps = {
   globalEscape?: boolean;
   ignoreEscapeInDetails?: boolean;
   onClose: () => void;
-  children: ReactNode;
+  children: ReactNode | ((close: () => void) => ReactNode);
 };
 
 export function SidePanelHost({
@@ -93,6 +94,13 @@ export function SidePanelHost({
   onClose,
   children,
 }: SidePanelHostProps) {
+  const requestClose = useHistoryLayer({
+    active: open && modal,
+    stateKey: 'uimoriSidePanel',
+    reuse: true,
+    onClose,
+  });
+
   useEffect(() => {
     if (!open || !modal) return;
     const panel = document.getElementById(id);
@@ -127,11 +135,11 @@ export function SidePanelHost({
       )
         return;
       event.preventDefault();
-      onClose();
+      requestClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, escapeCloses, globalEscape, ignoreEscapeInDetails, onClose]);
+  }, [open, escapeCloses, globalEscape, ignoreEscapeInDetails, requestClose]);
 
   const resolvedRole = role !== undefined ? role : modal ? 'dialog' : 'region';
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -144,7 +152,7 @@ export function SidePanelHost({
       )
         return;
       event.preventDefault();
-      onClose();
+      requestClose();
       return;
     }
     if (event.key === 'Tab' && modal && open) {
@@ -152,10 +160,38 @@ export function SidePanelHost({
     }
   };
 
+  const content = typeof children === 'function' ? children(() => requestClose()) : children;
+  const scrim =
+    open && modal ? (
+      <div className="side-panel-scrim" aria-hidden="true" onClick={() => requestClose()} />
+    ) : null;
+
   if (as === 'div') {
     return (
-      <div
-        ref={ref as Ref<HTMLDivElement>}
+      <>
+        {scrim}
+        <div
+          ref={ref as Ref<HTMLDivElement>}
+          id={id}
+          className={className}
+          data-testid={testId}
+          hidden={!open}
+          role={resolvedRole || undefined}
+          aria-modal={modal && open ? true : undefined}
+          aria-label={label}
+          onKeyDown={handleKeyDown}
+        >
+          {content}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {scrim}
+      <aside
+        ref={ref as Ref<HTMLElement>}
         id={id}
         className={className}
         data-testid={testId}
@@ -165,24 +201,8 @@ export function SidePanelHost({
         aria-label={label}
         onKeyDown={handleKeyDown}
       >
-        {children}
-      </div>
-    );
-  }
-
-  return (
-    <aside
-      ref={ref as Ref<HTMLElement>}
-      id={id}
-      className={className}
-      data-testid={testId}
-      hidden={!open}
-      role={resolvedRole || undefined}
-      aria-modal={modal && open ? true : undefined}
-      aria-label={label}
-      onKeyDown={handleKeyDown}
-    >
-      {children}
-    </aside>
+        {content}
+      </aside>
+    </>
   );
 }

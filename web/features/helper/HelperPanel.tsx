@@ -894,515 +894,521 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       escapeCloses={!expanded}
       onClose={closePanel}
     >
-      {tabs?.(closePanel)}
-      <header className="helper-header">
-        {expanded && <MobileNavigationButton />}
-        <h2 className="sr-only">
-          {expanded ? '도우미' : panelScope.kind === 'chat' ? '채팅 도우미' : '서재 도우미'}
-        </h2>
+      {(requestClose) => (
+        <>
+          {tabs?.(requestClose)}
+          <header className="helper-header">
+            {expanded && <MobileNavigationButton />}
+            <h2 className="sr-only">
+              {expanded ? '도우미' : panelScope.kind === 'chat' ? '채팅 도우미' : '서재 도우미'}
+            </h2>
 
-        <span className="helper-session-title">
-          {detail?.session.title ?? activeSession?.title ?? '새 도우미 대화'}
-        </span>
+            <span className="helper-session-title">
+              {detail?.session.title ?? activeSession?.title ?? '새 도우미 대화'}
+            </span>
 
-        <div className="helper-session-picker">
-          <select
-            className="single-line-select"
-            aria-label={'도우미 대화 선택'}
-            value={selectedSessionId ?? ''}
-            disabled={sessionsQuery.isPending || switchingDisabled}
-            onChange={(event) => {
-              const id = event.target.value;
-              const match = sessions.find((item) => item.id === id);
-              if (match) handleSelectSession(match);
-            }}
-          >
-            <button type="button">
-              <span>
-                {activeSession
-                  ? activeSession.running
-                    ? `${activeSession.title} (진행 중)`
-                    : activeSession.title
-                  : '새 대화'}
-              </span>
-            </button>
-            {!selectedSessionId && <option value="">{'새 대화'}</option>}
-            {sessions.map((item) => (
-              <option key={item.id} value={item.id}>
-                {`${item.title}${item.running ? ' (진행 중)' : ''}`}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <IconButton
-          icon={AddIcon}
-          label={'새 도우미 대화'}
-          disabled={switchingDisabled}
-          onClick={() => handleStartNewDraft()}
-        />
-
-        <ActionMenu label={'도우미 대화 메뉴'}>
-          {activeSession && (
-            <button
-              type="button"
-              onClick={() => {
-                setRenamingSession(activeSession);
-                setRenameTitle(activeSession.title);
-              }}
-            >
-              <EditIcon size={16} aria-hidden="true" />
-              {'대화 이름 바꾸기'}
-            </button>
-          )}
-          <button type="button" onClick={() => actions.openSettingsTab('agent-permissions')}>
-            <SettingsIcon size={16} aria-hidden="true" />
-            {'에이전트와 구독 설정'}
-          </button>
-          {activeSession && (
-            <button
-              type="button"
-              className="danger"
-              onClick={() => setDeletingSession(activeSession)}
-            >
-              <DeleteIcon size={16} aria-hidden="true" />
-              {'대화 삭제'}
-            </button>
-          )}
-        </ActionMenu>
-
-        {(!compact || expanded) && (
-          <IconButton
-            label={expanded ? (returnLabel ?? '이전 화면으로') : '도우미 크게 보기'}
-            icon={!expanded ? Maximize2 : returnToSidecar ? Minimize2 : CloseIcon}
-            onClick={() => {
-              if (expanded && !returnToSidecar) closePanel();
-              else actions.toggleHelperExpanded();
-            }}
-          />
-        )}
-
-        {!expanded && !tabs && (
-          <IconButton icon={CloseIcon} label={'도우미 닫기'} onClick={closePanel} />
-        )}
-      </header>
-
-      {navigationHost &&
-        createPortal(
-          <AcpSidebarList
-            sessions={sessions}
-            currentId={selectedSessionId}
-            searchRequest={nav.state.helper.searchRequest}
-            onSelect={handleSelectSession}
-            onRename={(session) => {
-              setRenamingSession(session);
-              setRenameTitle(session.title);
-            }}
-            onDelete={(session) => setDeletingSession(session)}
-          />,
-          navigationHost
-        )}
-
-      <div className="helper-messages-stage">
-        <div
-          ref={scrollerRef}
-          className="helper-messages"
-          tabIndex={-1}
-          onScroll={bottomFollow.onScroll}
-        >
-          <div ref={contentRef} className="acp-messages-inner">
-            {((statusQuery.isError && !acpStatus) ||
-              (sessionsQuery.isError && !sessionsQuery.data)) && (
-              <NoticeBanner tone="error">
-                {'도우미 연결 상태와 대화 목록을 확인하지 못했어요. '}
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() => {
-                    if (statusQuery.isError) void statusQuery.refetch();
-                    if (sessionsQuery.isError) void sessionsQuery.refetch();
-                  }}
-                >
-                  {'다시 불러오기'}
-                </button>
-              </NoticeBanner>
-            )}
-
-            {stream.disconnected && selectedSessionId && !acpBlocked && (
-              <NoticeBanner tone="info">
-                {'실시간 연결이 잠시 끊겼어요. 자동으로 다시 연결하고 있어요.'}
-              </NoticeBanner>
-            )}
-
-            {actionError && <NoticeBanner tone="error">{actionError}</NoticeBanner>}
-
-            {selectedSessionId && connectionIssue}
-
-            {selectedSessionId && stream.loading && !detail && (
-              <LoadingState
-                presentation="placeholder"
-                loading
-                error={null}
-                label={'도우미 대화를 불러오는 중이에요…'}
-              />
-            )}
-
-            {selectedSessionId && stream.error && !detail && (
-              <NoticeBanner tone="error">
-                {stream.error}{' '}
-                <button type="button" className="link-button" onClick={stream.refresh}>
-                  {'다시 불러오기'}
-                </button>
-              </NoticeBanner>
-            )}
-
-            {messages.length > 0 ? (
-              <AcpMessageList
-                key={selectedSessionId ?? 'empty'}
-                messages={messages}
-                running={running}
-                pendingPermissions={pendingPermissions}
-                onRespondPermission={handleRespondPermission}
-              />
-            ) : (
-              !stream.loading &&
-              (!selectedSessionId || !acpBlocked) && (
-                <div className="helper-thread-empty">
-                  <div className="helper-start">
-                    <h3 className="helper-start-scope">
-                      <HelperIcon size={20} aria-hidden="true" />
-                      <span>{currentScopeLabel}</span>
-                    </h3>
-
-                    {!selectedSessionId && connectionIssue}
-                    {!acpBlocked && !draft && !editorSuggestions.length && (
-                      <ul className="helper-start-list">
-                        {starters.map(([Icon, label, prompt]) => (
-                          <li key={label}>
-                            <button
-                              type="button"
-                              className="ghost"
-                              title={prompt}
-                              disabled={switchingDisabled || running}
-                              onClick={() => {
-                                setDraft(prompt);
-                                textareaRef.current?.focus();
-                              }}
-                            >
-                              <Icon size={18} aria-hidden="true" />
-                              {label}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </div>
-              )
-            )}
-          </div>
-        </div>
-        {messages.length > 0 && (
-          <button
-            ref={jumpBottomRef}
-            type="button"
-            className={`helper-jump-bottom${awayFromBottom ? ' is-visible' : ''}${running ? ' is-running' : ''}`}
-            aria-label={running ? '진행 중인 맨 아래로 이동' : '맨 아래로 이동'}
-            aria-hidden={!awayFromBottom}
-            tabIndex={awayFromBottom ? 0 : -1}
-            onClick={() => followBottom('smooth')}
-          >
-            {running ? (
-              <RunningIcon size={14} className="acp-spin" aria-hidden="true" />
-            ) : (
-              <DownIcon size={14} aria-hidden="true" />
-            )}
-            <span>{running ? '진행 중, 아래로' : '맨 아래로'}</span>
-          </button>
-        )}
-      </div>
-
-      <div className="helper-composer">
-        {(attachedEditor || effectiveLiveEditor || attachedSelection || images.length > 0) && (
-          <div className="acp-handoff-strip">
-            {attachedEditor && (
-              <div className="acp-handoff-chip">
-                <span>
-                  {attachedEditor.focus
-                    ? `${attachedEditor.payload.title}: ${editorHelperSubject(attachedEditor.focus)}`
-                    : `편집 자료: ${attachedEditor.payload.title}`}
-                </span>
-                {attachedEditor.payload.source === 'unsaved' && <small>{'미저장'}</small>}
-                <IconButton
-                  icon={CloseIcon}
-                  size={14}
-                  label={'편집 자료 첨부 해제'}
-                  onClick={() => {
-                    setAttachedEditor(null);
-                    actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' });
-                  }}
-                />
-              </div>
-            )}
-            {!attachedEditor && effectiveLiveEditor && (
-              <div className="acp-handoff-chip">
-                <span>{formatOpenEditorLabel(effectiveLiveEditor)}</span>
-                {effectiveLiveEditor.dirty && <small>{'미저장'}</small>}
-                <IconButton
-                  icon={CloseIcon}
-                  size={14}
-                  label={'열린 자료 컨텍스트 제외'}
-                  onClick={() => setDismissedEditorKey(effectiveLiveEditor.editorKey)}
-                />
-              </div>
-            )}
-            {attachedSelection && (
-              <div className="acp-handoff-chip">
-                <span>{`선택한 원문 (${attachedSelection.text.length}자)`}</span>
-                <IconButton
-                  icon={CloseIcon}
-                  size={14}
-                  label={'선택 원문 해제'}
-                  onClick={() => setAttachedSelection(null)}
-                />
-              </div>
-            )}
-            {editorSuggestions.length > 0 && (
-              <div className="acp-suggestion-row">
-                {editorSuggestions.map((suggestion) => (
-                  <button
-                    key={suggestion}
-                    type="button"
-                    className="acp-suggestion-chip"
-                    disabled={running || switchingDisabled || acpBlocked}
-                    onClick={() => void handleSend(suggestion, { preserveDraft: true })}
-                  >
-                    {suggestion}
-                  </button>
-                ))}
-              </div>
-            )}
-            {images.length > 0 && (
-              <div className="acp-composer-images" aria-label={'첨부된 이미지'}>
-                {images.map((image, index) => (
-                  <div key={`${image.name ?? 'image'}-${index}`} className="acp-composer-image">
-                    <img
-                      src={`data:${image.mimeType};base64,${image.data}`}
-                      alt={image.name ?? `첨부 이미지 ${index + 1}`}
-                    />
-                    <button
-                      type="button"
-                      className="acp-composer-image-remove"
-                      aria-label={'첨부 이미지 제거'}
-                      onClick={() =>
-                        setImages((current) =>
-                          current.filter((_, itemIndex) => itemIndex !== index)
-                        )
-                      }
-                    >
-                      <CloseIcon size={12} aria-hidden="true" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="composer-surface acp-composer-box">
-          <ComposerInput
-            inputRef={textareaRef}
-            className="acp-composer-input"
-            value={draft}
-            disabled={acpBlocked}
-            placeholder={'도우미에게 요청…'}
-            aria-label={'도우미 요청 입력'}
-            enterSend={enterSend}
-            resetKey={`${scopeKey}:${selectedSessionId ?? 'new'}`}
-            onSend={(value) => void handleSend(value)}
-            onChange={(event) => setDraft(event.target.value)}
-            onPaste={handlePaste}
-          />
-          <div className="acp-composer-bar">
-            <div className="acp-composer-controls">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                multiple
-                hidden
-                onChange={handleFileChange}
-              />
-              <IconButton
-                icon={ImageAddIcon}
-                label={'이미지 첨부'}
-                size={18}
-                disabled={acpBlocked || images.length >= ACP_MAX_IMAGES_PER_MESSAGE}
-                onClick={() => fileInputRef.current?.click()}
-              />
-
-              {session && acpStatus && (
-                <button
-                  type="button"
-                  className="acp-model-trigger is-harness-agy"
-                  aria-label={`도우미 모델 선택: ${HELPER_LABEL} ${selectedModelLabel}`}
-                  aria-haspopup="dialog"
-                  aria-expanded={modelPickerOpen}
-                  disabled={running || switchingDisabled}
-                  onClick={() => setModelPickerOpen(true)}
-                >
-                  <span className="helper-harness-badge is-harness-agy">{HELPER_SHORT_LABEL}</span>
-                  <span className="acp-model-trigger-name">{selectedModelLabel}</span>
-                  <DropdownIcon size={14} aria-hidden="true" />
-                </button>
-              )}
-
-              {thoughtOption && thoughtOption.options.length > 0 && (
-                <select
-                  className="single-line-select acp-config-select acp-config-thought"
-                  aria-label={'사고 수준 선택'}
-                  value={selectedThoughtValue}
-                  disabled={running || switchingDisabled || acpBlocked}
-                  onChange={(event) => void changeConfig({ thoughtLevel: event.target.value })}
-                >
-                  <button type="button">
-                    <span>
-                      {formatAcpThoughtLabel(
-                        selectedThoughtValue,
-                        thoughtOption.options.find(
-                          (choice) => choice.value === selectedThoughtValue
-                        )?.name
-                      )}
-                    </span>
-                  </button>
-                  {thoughtOption.options.map((choice) => (
-                    <option key={choice.value} value={choice.value}>
-                      {formatAcpThoughtLabel(choice.value, choice.name)}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {usage && usage.size > 0 && (
-                <div
-                  className={`acp-usage-meter${usageRatio >= 0.8 ? ' is-high' : ''}`}
-                  title={`컨텍스트 사용량 ${usage.used.toLocaleString('ko-KR')} / ${usage.size.toLocaleString('ko-KR')}`}
-                >
-                  <span className="acp-usage-label">
-                    {`${formatCompactTokens(usage.used)} / ${formatCompactTokens(usage.size)}`}
+            <div className="helper-session-picker">
+              <select
+                className="single-line-select"
+                aria-label={'도우미 대화 선택'}
+                value={selectedSessionId ?? ''}
+                disabled={sessionsQuery.isPending || switchingDisabled}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  const match = sessions.find((item) => item.id === id);
+                  if (match) handleSelectSession(match);
+                }}
+              >
+                <button type="button">
+                  <span>
+                    {activeSession
+                      ? activeSession.running
+                        ? `${activeSession.title} (진행 중)`
+                        : activeSession.title
+                      : '새 대화'}
                   </span>
-                  <span
-                    className="acp-usage-track"
-                    role="progressbar"
-                    aria-label={'컨텍스트 사용량'}
-                    aria-valuenow={Math.round(usageRatio * 100)}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                  >
-                    <span
-                      className="acp-usage-fill"
-                      style={{ width: `${Math.round(usageRatio * 100)}%` }}
-                    />
-                  </span>
-                </div>
-              )}
+                </button>
+                {!selectedSessionId && <option value="">{'새 대화'}</option>}
+                {sessions.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {`${item.title}${item.running ? ' (진행 중)' : ''}`}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {running ? (
-              <button
-                type="button"
-                aria-label={'응답 중단'}
-                title={'응답 중단'}
-                className="send-button"
-                onClick={() => void handleCancel()}
-              >
-                <StopIcon size={18} aria-hidden="true" />
+            <IconButton
+              icon={AddIcon}
+              label={'새 도우미 대화'}
+              disabled={switchingDisabled}
+              onClick={() => handleStartNewDraft()}
+            />
+
+            <ActionMenu label={'도우미 대화 메뉴'}>
+              {activeSession && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenamingSession(activeSession);
+                    setRenameTitle(activeSession.title);
+                  }}
+                >
+                  <EditIcon size={16} aria-hidden="true" />
+                  {'대화 이름 바꾸기'}
+                </button>
+              )}
+              <button type="button" onClick={() => actions.openSettingsTab('agent-permissions')}>
+                <SettingsIcon size={16} aria-hidden="true" />
+                {'에이전트와 구독 설정'}
               </button>
-            ) : (
+              {activeSession && (
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={() => setDeletingSession(activeSession)}
+                >
+                  <DeleteIcon size={16} aria-hidden="true" />
+                  {'대화 삭제'}
+                </button>
+              )}
+            </ActionMenu>
+
+            {(!compact || expanded) && (
+              <IconButton
+                label={expanded ? (returnLabel ?? '이전 화면으로') : '도우미 크게 보기'}
+                icon={!expanded ? Maximize2 : returnToSidecar ? Minimize2 : CloseIcon}
+                onClick={() => {
+                  if (expanded && !returnToSidecar) closePanel();
+                  else actions.toggleHelperExpanded();
+                }}
+              />
+            )}
+
+            {!expanded && !tabs && (
+              <IconButton icon={CloseIcon} label={'도우미 닫기'} onClick={requestClose} />
+            )}
+          </header>
+
+          {navigationHost &&
+            createPortal(
+              <AcpSidebarList
+                sessions={sessions}
+                currentId={selectedSessionId}
+                searchRequest={nav.state.helper.searchRequest}
+                onSelect={handleSelectSession}
+                onRename={(session) => {
+                  setRenamingSession(session);
+                  setRenameTitle(session.title);
+                }}
+                onDelete={(session) => setDeletingSession(session)}
+              />,
+              navigationHost
+            )}
+
+          <div className="helper-messages-stage">
+            <div
+              ref={scrollerRef}
+              className="helper-messages"
+              tabIndex={-1}
+              onScroll={bottomFollow.onScroll}
+            >
+              <div ref={contentRef} className="acp-messages-inner">
+                {((statusQuery.isError && !acpStatus) ||
+                  (sessionsQuery.isError && !sessionsQuery.data)) && (
+                  <NoticeBanner tone="error">
+                    {'도우미 연결 상태와 대화 목록을 확인하지 못했어요. '}
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => {
+                        if (statusQuery.isError) void statusQuery.refetch();
+                        if (sessionsQuery.isError) void sessionsQuery.refetch();
+                      }}
+                    >
+                      {'다시 불러오기'}
+                    </button>
+                  </NoticeBanner>
+                )}
+
+                {stream.disconnected && selectedSessionId && !acpBlocked && (
+                  <NoticeBanner tone="info">
+                    {'실시간 연결이 잠시 끊겼어요. 자동으로 다시 연결하고 있어요.'}
+                  </NoticeBanner>
+                )}
+
+                {actionError && <NoticeBanner tone="error">{actionError}</NoticeBanner>}
+
+                {selectedSessionId && connectionIssue}
+
+                {selectedSessionId && stream.loading && !detail && (
+                  <LoadingState
+                    presentation="placeholder"
+                    loading
+                    error={null}
+                    label={'도우미 대화를 불러오는 중이에요…'}
+                  />
+                )}
+
+                {selectedSessionId && stream.error && !detail && (
+                  <NoticeBanner tone="error">
+                    {stream.error}{' '}
+                    <button type="button" className="link-button" onClick={stream.refresh}>
+                      {'다시 불러오기'}
+                    </button>
+                  </NoticeBanner>
+                )}
+
+                {messages.length > 0 ? (
+                  <AcpMessageList
+                    key={selectedSessionId ?? 'empty'}
+                    messages={messages}
+                    running={running}
+                    pendingPermissions={pendingPermissions}
+                    onRespondPermission={handleRespondPermission}
+                  />
+                ) : (
+                  !stream.loading &&
+                  (!selectedSessionId || !acpBlocked) && (
+                    <div className="helper-thread-empty">
+                      <div className="helper-start">
+                        <h3 className="helper-start-scope">
+                          <HelperIcon size={20} aria-hidden="true" />
+                          <span>{currentScopeLabel}</span>
+                        </h3>
+
+                        {!selectedSessionId && connectionIssue}
+                        {!acpBlocked && !draft && !editorSuggestions.length && (
+                          <ul className="helper-start-list">
+                            {starters.map(([Icon, label, prompt]) => (
+                              <li key={label}>
+                                <button
+                                  type="button"
+                                  className="ghost"
+                                  title={prompt}
+                                  disabled={switchingDisabled || running}
+                                  onClick={() => {
+                                    setDraft(prompt);
+                                    textareaRef.current?.focus();
+                                  }}
+                                >
+                                  <Icon size={18} aria-hidden="true" />
+                                  {label}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+            {messages.length > 0 && (
               <button
+                ref={jumpBottomRef}
                 type="button"
-                aria-label={'요청 보내기'}
-                title={`보내기 (${sendKeyLabel(enterSend)})`}
-                className="send-button"
-                disabled={!canSend}
-                onClick={() => void handleSend()}
+                className={`helper-jump-bottom${awayFromBottom ? ' is-visible' : ''}${running ? ' is-running' : ''}`}
+                aria-label={running ? '진행 중인 맨 아래로 이동' : '맨 아래로 이동'}
+                aria-hidden={!awayFromBottom}
+                tabIndex={awayFromBottom ? 0 : -1}
+                onClick={() => followBottom('smooth')}
               >
-                <SendIcon size={20} aria-hidden="true" />
+                {running ? (
+                  <RunningIcon size={14} className="acp-spin" aria-hidden="true" />
+                ) : (
+                  <DownIcon size={14} aria-hidden="true" />
+                )}
+                <span>{running ? '진행 중, 아래로' : '맨 아래로'}</span>
               </button>
             )}
           </div>
-        </div>
-      </div>
 
-      {session && acpStatus && (
-        <HelperModelPicker
-          open={modelPickerOpen}
-          scopeKey={`${scopeKey}:${selectedSessionId ?? 'new'}`}
-          status={acpStatus}
-          currentConfigOptions={configOptions}
-          selectedModelId={selectedModelValue}
-          disabled={running || switchingDisabled}
-          onSelectModel={(modelId) => void changeConfig({ modelId })}
-          onOpenSettings={() => actions.openSettingsTab('agent-permissions')}
-          onClose={() => setModelPickerOpen(false)}
-        />
-      )}
+          <div className="helper-composer">
+            {(attachedEditor || effectiveLiveEditor || attachedSelection || images.length > 0) && (
+              <div className="acp-handoff-strip">
+                {attachedEditor && (
+                  <div className="acp-handoff-chip">
+                    <span>
+                      {attachedEditor.focus
+                        ? `${attachedEditor.payload.title}: ${editorHelperSubject(attachedEditor.focus)}`
+                        : `편집 자료: ${attachedEditor.payload.title}`}
+                    </span>
+                    {attachedEditor.payload.source === 'unsaved' && <small>{'미저장'}</small>}
+                    <IconButton
+                      icon={CloseIcon}
+                      size={14}
+                      label={'편집 자료 첨부 해제'}
+                      onClick={() => {
+                        setAttachedEditor(null);
+                        actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' });
+                      }}
+                    />
+                  </div>
+                )}
+                {!attachedEditor && effectiveLiveEditor && (
+                  <div className="acp-handoff-chip">
+                    <span>{formatOpenEditorLabel(effectiveLiveEditor)}</span>
+                    {effectiveLiveEditor.dirty && <small>{'미저장'}</small>}
+                    <IconButton
+                      icon={CloseIcon}
+                      size={14}
+                      label={'열린 자료 컨텍스트 제외'}
+                      onClick={() => setDismissedEditorKey(effectiveLiveEditor.editorKey)}
+                    />
+                  </div>
+                )}
+                {attachedSelection && (
+                  <div className="acp-handoff-chip">
+                    <span>{`선택한 원문 (${attachedSelection.text.length}자)`}</span>
+                    <IconButton
+                      icon={CloseIcon}
+                      size={14}
+                      label={'선택 원문 해제'}
+                      onClick={() => setAttachedSelection(null)}
+                    />
+                  </div>
+                )}
+                {editorSuggestions.length > 0 && (
+                  <div className="acp-suggestion-row">
+                    {editorSuggestions.map((suggestion) => (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        className="acp-suggestion-chip"
+                        disabled={running || switchingDisabled || acpBlocked}
+                        onClick={() => void handleSend(suggestion, { preserveDraft: true })}
+                      >
+                        {suggestion}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {images.length > 0 && (
+                  <div className="acp-composer-images" aria-label={'첨부된 이미지'}>
+                    {images.map((image, index) => (
+                      <div key={`${image.name ?? 'image'}-${index}`} className="acp-composer-image">
+                        <img
+                          src={`data:${image.mimeType};base64,${image.data}`}
+                          alt={image.name ?? `첨부 이미지 ${index + 1}`}
+                        />
+                        <button
+                          type="button"
+                          className="acp-composer-image-remove"
+                          aria-label={'첨부 이미지 제거'}
+                          onClick={() =>
+                            setImages((current) =>
+                              current.filter((_, itemIndex) => itemIndex !== index)
+                            )
+                          }
+                        >
+                          <CloseIcon size={12} aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
-      <Dialog
-        open={renamingSession !== null}
-        title={'도우미 대화 이름 바꾸기'}
-        onClose={() => {
-          if (!mutatingSession) setRenamingSession(null);
-        }}
-      >
-        <form
-          className="acp-rename-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleRenameSubmit();
-          }}
-        >
-          <input
-            type="text"
-            value={renameTitle}
-            maxLength={200}
-            autoFocus
-            aria-label={'새 대화 이름'}
-            onChange={(event) => setRenameTitle(event.target.value)}
-          />
-          <div className="form-actions">
-            <button
-              type="button"
-              className="secondary"
-              disabled={mutatingSession}
-              onClick={() => setRenamingSession(null)}
-            >
-              {'취소'}
-            </button>
-            <button
-              type="submit"
-              className="primary"
-              disabled={mutatingSession || !renameTitle.trim()}
-            >
-              {'저장'}
-            </button>
+            <div className="composer-surface acp-composer-box">
+              <ComposerInput
+                inputRef={textareaRef}
+                className="acp-composer-input"
+                value={draft}
+                disabled={acpBlocked}
+                placeholder={'도우미에게 요청…'}
+                aria-label={'도우미 요청 입력'}
+                enterSend={enterSend}
+                resetKey={`${scopeKey}:${selectedSessionId ?? 'new'}`}
+                onSend={(value) => void handleSend(value)}
+                onChange={(event) => setDraft(event.target.value)}
+                onPaste={handlePaste}
+              />
+              <div className="acp-composer-bar">
+                <div className="acp-composer-controls">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    multiple
+                    hidden
+                    onChange={handleFileChange}
+                  />
+                  <IconButton
+                    icon={ImageAddIcon}
+                    label={'이미지 첨부'}
+                    size={18}
+                    disabled={acpBlocked || images.length >= ACP_MAX_IMAGES_PER_MESSAGE}
+                    onClick={() => fileInputRef.current?.click()}
+                  />
+
+                  {session && acpStatus && (
+                    <button
+                      type="button"
+                      className="acp-model-trigger is-harness-agy"
+                      aria-label={`도우미 모델 선택: ${HELPER_LABEL} ${selectedModelLabel}`}
+                      aria-haspopup="dialog"
+                      aria-expanded={modelPickerOpen}
+                      disabled={running || switchingDisabled}
+                      onClick={() => setModelPickerOpen(true)}
+                    >
+                      <span className="helper-harness-badge is-harness-agy">
+                        {HELPER_SHORT_LABEL}
+                      </span>
+                      <span className="acp-model-trigger-name">{selectedModelLabel}</span>
+                      <DropdownIcon size={14} aria-hidden="true" />
+                    </button>
+                  )}
+
+                  {thoughtOption && thoughtOption.options.length > 0 && (
+                    <select
+                      className="single-line-select acp-config-select acp-config-thought"
+                      aria-label={'사고 수준 선택'}
+                      value={selectedThoughtValue}
+                      disabled={running || switchingDisabled || acpBlocked}
+                      onChange={(event) => void changeConfig({ thoughtLevel: event.target.value })}
+                    >
+                      <button type="button">
+                        <span>
+                          {formatAcpThoughtLabel(
+                            selectedThoughtValue,
+                            thoughtOption.options.find(
+                              (choice) => choice.value === selectedThoughtValue
+                            )?.name
+                          )}
+                        </span>
+                      </button>
+                      {thoughtOption.options.map((choice) => (
+                        <option key={choice.value} value={choice.value}>
+                          {formatAcpThoughtLabel(choice.value, choice.name)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {usage && usage.size > 0 && (
+                    <div
+                      className={`acp-usage-meter${usageRatio >= 0.8 ? ' is-high' : ''}`}
+                      title={`컨텍스트 사용량 ${usage.used.toLocaleString('ko-KR')} / ${usage.size.toLocaleString('ko-KR')}`}
+                    >
+                      <span className="acp-usage-label">
+                        {`${formatCompactTokens(usage.used)} / ${formatCompactTokens(usage.size)}`}
+                      </span>
+                      <span
+                        className="acp-usage-track"
+                        role="progressbar"
+                        aria-label={'컨텍스트 사용량'}
+                        aria-valuenow={Math.round(usageRatio * 100)}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <span
+                          className="acp-usage-fill"
+                          style={{ width: `${Math.round(usageRatio * 100)}%` }}
+                        />
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {running ? (
+                  <button
+                    type="button"
+                    aria-label={'응답 중단'}
+                    title={'응답 중단'}
+                    className="send-button"
+                    onClick={() => void handleCancel()}
+                  >
+                    <StopIcon size={18} aria-hidden="true" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={'요청 보내기'}
+                    title={`보내기 (${sendKeyLabel(enterSend)})`}
+                    className="send-button"
+                    disabled={!canSend}
+                    onClick={() => void handleSend()}
+                  >
+                    <SendIcon size={20} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
-        </form>
-      </Dialog>
 
-      <ConfirmDialog
-        open={deletingSession !== null}
-        title={'도우미 대화 삭제'}
-        body={
-          deletingSession
-            ? `‘${deletingSession.title}’ 대화를 삭제할까요? 삭제한 대화는 되돌릴 수 없어요.`
-            : ''
-        }
-        action={'삭제'}
-        busy={mutatingSession}
-        onCancel={() => setDeletingSession(null)}
-        onConfirm={() => void handleDeleteConfirm()}
-      />
+          {session && acpStatus && (
+            <HelperModelPicker
+              open={modelPickerOpen}
+              scopeKey={`${scopeKey}:${selectedSessionId ?? 'new'}`}
+              status={acpStatus}
+              currentConfigOptions={configOptions}
+              selectedModelId={selectedModelValue}
+              disabled={running || switchingDisabled}
+              onSelectModel={(modelId) => void changeConfig({ modelId })}
+              onOpenSettings={() => actions.openSettingsTab('agent-permissions')}
+              onClose={() => setModelPickerOpen(false)}
+            />
+          )}
+
+          <Dialog
+            open={renamingSession !== null}
+            title={'도우미 대화 이름 바꾸기'}
+            onClose={() => {
+              if (!mutatingSession) setRenamingSession(null);
+            }}
+          >
+            <form
+              className="acp-rename-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleRenameSubmit();
+              }}
+            >
+              <input
+                type="text"
+                value={renameTitle}
+                maxLength={200}
+                autoFocus
+                aria-label={'새 대화 이름'}
+                onChange={(event) => setRenameTitle(event.target.value)}
+              />
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={mutatingSession}
+                  onClick={() => setRenamingSession(null)}
+                >
+                  {'취소'}
+                </button>
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={mutatingSession || !renameTitle.trim()}
+                >
+                  {'저장'}
+                </button>
+              </div>
+            </form>
+          </Dialog>
+
+          <ConfirmDialog
+            open={deletingSession !== null}
+            title={'도우미 대화 삭제'}
+            body={
+              deletingSession
+                ? `‘${deletingSession.title}’ 대화를 삭제할까요? 삭제한 대화는 되돌릴 수 없어요.`
+                : ''
+            }
+            action={'삭제'}
+            busy={mutatingSession}
+            onCancel={() => setDeletingSession(null)}
+            onConfirm={() => void handleDeleteConfirm()}
+          />
+        </>
+      )}
     </SidePanelHost>
   );
 });

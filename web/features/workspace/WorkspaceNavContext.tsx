@@ -321,7 +321,10 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     return () => cancelAnimationFrame(frame);
   }, [state.modal.kind]);
 
-  useEffect(() => subscribeAppHistory(() => dispatch({ type: 'HISTORY_POP' })), []);
+  const onHistoryPop = useEffectEvent(() =>
+    dispatch({ type: 'HISTORY_POP', closeSidePanel: panelModal })
+  );
+  useEffect(() => subscribeAppHistory(onHistoryPop), []);
 
   const openedChat = s.destination === 'story' ? s.detail?.chat.id : undefined;
   useEffect(() => {

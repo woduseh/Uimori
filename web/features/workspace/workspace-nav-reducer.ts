@@ -142,7 +142,7 @@ export type WorkspaceNavState = {
 
 export type WorkspaceNavAction =
   | { type: 'CLOSE_MODAL' }
-  | { type: 'HISTORY_POP' }
+  | { type: 'HISTORY_POP'; closeSidePanel?: boolean }
   | { type: 'OPEN_NAVIGATION' }
   | { type: 'CLOSE_NAVIGATION' }
   | {
@@ -285,8 +285,25 @@ export function workspaceNavReducer(
 ): WorkspaceNavState {
   switch (action.type) {
     case 'CLOSE_MODAL':
-    case 'HISTORY_POP':
       return state.modal.kind === 'none' ? state : { ...state, modal: { kind: 'none' } };
+
+    case 'HISTORY_POP': {
+      const closeModal = state.modal.kind !== 'none';
+      const closeSearch = state.search.open;
+      const isModalSidePanel =
+        action.closeSidePanel !== false &&
+        state.sidePanel.kind !== 'closed' &&
+        !(state.sidePanel.kind === 'helper' && state.sidePanel.expanded);
+      if (!closeModal && !closeSearch && !isModalSidePanel) return state;
+      const closingHelper = isModalSidePanel && state.sidePanel.kind === 'helper';
+      return {
+        ...state,
+        ...(closeModal ? { modal: { kind: 'none' } } : {}),
+        ...(closeSearch ? { search: { open: false } } : {}),
+        ...(isModalSidePanel ? { sidePanel: { kind: 'closed' } } : {}),
+        ...(closingHelper ? { helper: { ...state.helper, scope: null } } : {}),
+      };
+    }
 
     case 'OPEN_NAVIGATION':
       return { ...state, modal: { kind: 'navigation' } };

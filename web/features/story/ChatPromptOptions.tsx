@@ -63,33 +63,37 @@ export function ChatPromptOptions(props: Props) {
       label={'창작 옵션 패널'}
       onClose={props.onClose}
     >
-      {props.tabs ? (
-        props.tabs(props.onClose)
-      ) : (
-        <header className="chat-options-header">
-          <h2>{'창작 옵션'}</h2>
-          <IconButton
-            ref={closeButton}
-            label={'창작 옵션 닫기'}
-            icon={CloseIcon}
-            onClick={props.onClose}
-          />
-        </header>
+      {(requestClose) => (
+        <>
+          {props.tabs ? (
+            props.tabs(requestClose)
+          ) : (
+            <header className="chat-options-header">
+              <h2>{'창작 옵션'}</h2>
+              <IconButton
+                ref={closeButton}
+                label={'창작 옵션 닫기'}
+                icon={CloseIcon}
+                onClick={requestClose}
+              />
+            </header>
+          )}
+          {contexts.map((chatId) => (
+            <ChatScopeEditor
+              key={chatId}
+              chatId={chatId}
+              visible={chatId === props.chatId}
+              active={props.open && chatId === props.chatId}
+              isNativeWork={chatId === props.chatId ? props.isNativeWork : undefined}
+              disabled={props.disabled}
+              workspaceRevision={props.workspace?.revision}
+              promptRevision={chatId === props.chatId ? props.promptRevision : undefined}
+              onDirtyChange={reportDirty}
+              onBusyChange={reportBusy}
+            />
+          ))}
+        </>
       )}
-      {contexts.map((chatId) => (
-        <ChatScopeEditor
-          key={chatId}
-          chatId={chatId}
-          visible={chatId === props.chatId}
-          active={props.open && chatId === props.chatId}
-          isNativeWork={chatId === props.chatId ? props.isNativeWork : undefined}
-          disabled={props.disabled}
-          workspaceRevision={props.workspace?.revision}
-          promptRevision={chatId === props.chatId ? props.promptRevision : undefined}
-          onDirtyChange={reportDirty}
-          onBusyChange={reportBusy}
-        />
-      ))}
     </SidePanelHost>
   );
 }

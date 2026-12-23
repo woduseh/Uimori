@@ -4,6 +4,22 @@
 .app-shell.focus-reading.panel-docked {
   grid-template-columns: minmax(0, 1fr) var(--panel-w);
 }
+.side-panel-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-panel) - 1);
+  background: var(--shade);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .side-panel-scrim {
+    transition: opacity var(--motion-overlay) var(--motion-ease-out);
+  }
+  @starting-style {
+    .side-panel-scrim {
+      opacity: 0;
+    }
+  }
+}
 .panel-overlay > :is(.helper-panel, .chat-prompt-options, .directing-panel) {
   position: fixed;
   inset: 0 0 0 auto;
