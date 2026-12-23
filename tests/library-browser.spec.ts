@@ -1083,7 +1083,7 @@ test('Helper panel creates AGY conversations with picked model and thought level
 
   await expect(session).toHaveValue('old-session');
   await expect(input).toBeEnabled();
-  await expect(modelTrigger).toContainText('AGY');
+  await expect(modelTrigger).not.toContainText('AGY');
   await expect(modelTrigger).toContainText('model-A');
 
   await helper.getByRole('button', { name: '새 도우미 대화' }).click();
@@ -1126,9 +1126,9 @@ test('Helper panel creates AGY conversations with picked model and thought level
   await expect(thought).toHaveValue('xhigh');
 });
 
-test('Helper model picker marks AGY-routed Claude models and searches secondary models', async ({
+test('Helper model picker searches primary and secondary models without legacy AGY badges', async ({
   page,
-}) => {
+}, info) => {
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   const agyConfig = [
     {
@@ -1191,7 +1191,7 @@ test('Helper model picker marks AGY-routed Claude models and searches secondary 
   const modelTrigger = helper.locator('.acp-model-trigger');
   const thought = helper.getByLabel('사고 수준 선택');
 
-  await expect(modelTrigger).toContainText('AGY');
+  await expect(modelTrigger).not.toContainText('AGY');
   await expect(modelTrigger).toContainText('Gemini 4 Neon');
   await expect(thought).toHaveValue('high');
 
@@ -1199,11 +1199,13 @@ test('Helper model picker marks AGY-routed Claude models and searches secondary 
   const picker = page.getByRole('dialog', { name: '도우미 모델 선택' });
   await expect(picker).toBeVisible();
   const agyGroup = picker.getByRole('region', { name: 'Antigravity' });
-  await expect(agyGroup.getByText('AGY 경유').first()).toBeVisible();
-  await expect(agyGroup.getByText('Antigravity 구독 할당량으로 실행').first()).toBeVisible();
+  await expect(agyGroup.getByText('AGY', { exact: true })).toHaveCount(0);
+  await expect(agyGroup.getByText('AGY 경유')).toHaveCount(0);
+  await expect(agyGroup.getByText('Antigravity 구독 할당량으로 실행')).toHaveCount(0);
+  if (visualReview) await captureThemes(picker, info, 'helper-model-picker-clean');
 
   await agyGroup.getByRole('button', { name: /Orchestrator \(Neon\)/ }).click();
-  await expect(modelTrigger).toContainText('AGY');
+  await expect(modelTrigger).not.toContainText('AGY');
   await expect(modelTrigger).toContainText('Orchestrator (Neon)');
   await expect(thought).toHaveCount(0);
 

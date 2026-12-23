@@ -1,12 +1,6 @@
-import type {
-  AcpConfigChoice,
-  AcpConfigOption,
-  AcpConnectionState,
-  AcpStatus,
-} from '../../../core/acp.js';
+import type { AcpConfigOption, AcpConnectionState, AcpStatus } from '../../../core/acp.js';
 
 export const HELPER_LABEL = 'Antigravity';
-export const HELPER_SHORT_LABEL = 'AGY';
 export const HELPER_DESCRIPTION = 'Google 구독, 이미지 작업실 지원';
 
 export function isHelperReady(status?: Pick<AcpStatus, 'state'> | null): boolean {
@@ -29,17 +23,6 @@ export function helperStateLabel(state: AcpConnectionState): string {
 
 export function helperModelOption(configOptions: ReadonlyArray<AcpConfigOption>) {
   return configOptions.find((item) => item.id === 'model' || item.category === 'model');
-}
-
-export function isAgyHostedClaudeModel(choice: AcpConfigChoice): boolean {
-  return /claude/iu.test(choice.value) || /claude/iu.test(choice.name);
-}
-
-export function helperModelNote(choice: AcpConfigChoice): string | undefined {
-  if (isAgyHostedClaudeModel(choice)) {
-    return 'Antigravity 구독 할당량으로 실행';
-  }
-  return choice.description;
 }
 
 export function helperConnectionProblem(status: Pick<AcpStatus, 'state' | 'error'>) {

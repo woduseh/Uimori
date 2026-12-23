@@ -82,12 +82,7 @@ import {
   selectedAcpSession,
 } from './acp-session-storage.js';
 import { editorHelperSubject, editorHelperSuggestions } from './editor-helper.js';
-import {
-  HELPER_LABEL,
-  HELPER_SHORT_LABEL,
-  helperConnectionProblem,
-  helperModelOption,
-} from './harness.js';
+import { helperConnectionProblem, helperModelOption } from './harness.js';
 import { HelperModelPicker } from './HelperModelPicker.js';
 import { useAcpSessionStream } from './useAcpSessionStream.js';
 import './helper.css';
@@ -1245,14 +1240,13 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
               {session && acpStatus && (
                 <button
                   type="button"
-                  className="acp-model-trigger is-harness-agy"
-                  aria-label={`도우미 모델 선택: ${HELPER_LABEL} ${selectedModelLabel}`}
+                  className="acp-model-trigger"
+                  aria-label={`도우미 모델 선택: ${selectedModelLabel}`}
                   aria-haspopup="dialog"
                   aria-expanded={modelPickerOpen}
                   disabled={running || switchingDisabled}
                   onClick={() => setModelPickerOpen(true)}
                 >
-                  <span className="helper-harness-badge is-harness-agy">{HELPER_SHORT_LABEL}</span>
                   <span className="acp-model-trigger-name">{selectedModelLabel}</span>
                   <DropdownIcon size={14} aria-hidden="true" />
                 </button>
