@@ -354,4 +354,173 @@ describe('activity feed ordered indexes and batched acknowledgement reads', () =
     expect(actual.items.length).toBeGreaterThan(0);
     expect(actual.running).toEqual([{ chatId: chatC, kind: 'main', count: 1 }]);
   });
+
+  test('EXPLAIN QUERY PLAN uses jobs_status_created for active-status and queued-job queries with no jobs SCAN or temp B-tree sort', () => {
+    const store = createTempStore();
+    const explain = (sql: string) =>
+      (
+        store.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{
+          id: number;
+          parent: number;
+          detail: string;
+        }>
+      ).map((row) => row.detail);
+
+    const chatActivitiesDetails = explain(`WITH active AS (
+      SELECT chat_id AS chatId,'main' AS kind FROM runs
+        WHERE status IN ('queued','running')
+      UNION ALL
+      SELECT j.chat_id,j.kind FROM jobs j JOIN sources s ON s.id=j.source_revision
+        WHERE j.kind!='status' AND j.status IN ('queued','running')
+        AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)
+      UNION ALL
+      SELECT j.chat_id,'illustration' FROM illustration_jobs j JOIN sources s ON s.id=j.source_revision
+        WHERE j.status IN ('queued','running')
+        AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)
+    ) SELECT chatId,kind,COUNT(*) AS count FROM active GROUP BY chatId,kind ORDER BY chatId,kind`);
+    expect(
+      chatActivitiesDetails.some(
+        (d) => d.includes('SEARCH') && /USING (?:COVERING )?INDEX jobs_status_created/u.test(d)
+      )
+    ).toBe(true);
+    expect(chatActivitiesDetails.some((d) => /\bSCAN\s+(?:jobs|j)\b/u.test(d))).toBe(false);
+    expect(chatActivitiesDetails.some((d) => d.includes('USE TEMP B-TREE FOR ORDER BY'))).toBe(
+      false
+    );
+
+    const queuedDetails = explain(
+      "SELECT id FROM jobs WHERE status='queued' AND kind!='status' ORDER BY created_at,id"
+    );
+    expect(
+      queuedDetails.some(
+        (d) => d.includes('SEARCH') && /USING (?:COVERING )?INDEX jobs_status_created/u.test(d)
+      )
+    ).toBe(true);
+    expect(queuedDetails.some((d) => /\bSCAN\b/u.test(d))).toBe(false);
+    expect(queuedDetails.some((d) => d.includes('USE TEMP B-TREE FOR ORDER BY'))).toBe(false);
+
+    const recoverDetails = explain(
+      "SELECT id,source_revision,kind,status FROM jobs WHERE status IN ('queued','running')"
+    );
+    expect(
+      recoverDetails.some(
+        (d) => d.includes('SEARCH') && /USING (?:COVERING )?INDEX jobs_status_created/u.test(d)
+      )
+    ).toBe(true);
+    expect(recoverDetails.some((d) => /\bSCAN\b/u.test(d))).toBe(false);
+    expect(recoverDetails.some((d) => d.includes('USE TEMP B-TREE FOR ORDER BY'))).toBe(false);
+
+    const workActiveDetails = explain(
+      "SELECT 1 FROM jobs WHERE status IN ('queued','running') LIMIT 1"
+    );
+    expect(
+      workActiveDetails.some(
+        (d) => d.includes('SEARCH') && /USING (?:COVERING )?INDEX jobs_status_created/u.test(d)
+      )
+    ).toBe(true);
+    expect(workActiveDetails.some((d) => /\bSCAN\b/u.test(d))).toBe(false);
+    expect(workActiveDetails.some((d) => d.includes('USE TEMP B-TREE FOR ORDER BY'))).toBe(false);
+  });
+
+  test('chatActivities and queuedJobs return identical results and ordering with and without jobs_status_created', () => {
+    const store = createTempStore();
+    const baseMs = Date.parse('2026-01-01T00:00:00.000Z');
+    const ts = (offsetSec: number) => new Date(baseMs + offsetSec * 1000).toISOString();
+
+    const chatA = createFixtureChat(store, '작업 채팅 A').id;
+    const chatB = createFixtureChat(store, '작업 채팅 B').id;
+
+    const insertRun = store.db.prepare(
+      `INSERT INTO runs(id, chat_id, status, request, snapshot, request_key, command, source_revision, created_at, updated_at)
+       VALUES(?, ?, 'completed', '{}', '{}', ?, '{}', ?, ?, ?)`
+    );
+    const insertSource = store.db.prepare(
+      `INSERT INTO sources(id, chat_id, run_id, parent_revision, text, hash, created_at)
+       VALUES(?, ?, ?, NULL, ?, ?, ?)`
+    );
+    const insertJob = store.db.prepare(
+      `INSERT INTO jobs(id, chat_id, source_revision, source_hash, kind, status, generation, input, created_at, updated_at, revision)
+       VALUES(?, ?, ?, ?, ?, ?, 1, '{}', ?, ?, ?)`
+    );
+
+    const hashA = sha256Hex('원문 A');
+    const hashBOrig = sha256Hex('원문 B');
+    const hashBEdited = sha256Hex('원문 B 편집');
+
+    store.transaction(() => {
+      insertRun.run('run-a', chatA, 'rk-a', 'src-a', ts(1), ts(1));
+      insertSource.run('src-a', chatA, 'run-a', '원문 A', hashA, ts(1));
+      insertRun.run('run-b', chatB, 'rk-b', 'src-b', ts(2), ts(2));
+      insertSource.run('src-b', chatB, 'run-b', '원문 B', hashBOrig, ts(2));
+      store.db
+        .prepare(
+          'INSERT INTO source_edits(source_id, revision, text, hash, created_at) VALUES(?, 1, ?, ?, ?)'
+        )
+        .run('src-b', '원문 B 편집', hashBEdited, ts(3));
+
+      // Completed and failed jobs that should be skipped.
+      insertJob.run('j-done-1', chatA, 'src-a', hashA, 'translation', 'completed', ts(5), ts(5), 1);
+      insertJob.run('j-fail-1', chatA, 'src-a', hashA, 'translation', 'failed', ts(6), ts(6), 2);
+
+      // Queued jobs with out-of-order insertion and tied created_at to verify (created_at, id) ordering.
+      insertJob.run('j-q-late', chatA, 'src-a', hashA, 'translation', 'queued', ts(30), ts(30), 3);
+      insertJob.run(
+        'j-q-tie-b',
+        chatB,
+        'src-b',
+        hashBEdited,
+        'translation',
+        'queued',
+        ts(20),
+        ts(20),
+        4
+      );
+      insertJob.run('j-q-tie-a', chatA, 'src-a', hashA, 'translation', 'queued', ts(20), ts(20), 5);
+      // Status job should be excluded from both chatActivities and queuedJobs.
+      insertJob.run('j-q-status', chatA, 'src-a', hashA, 'status', 'queued', ts(10), ts(10), 6);
+      // Stale-hash queued job should appear in queuedJobs but not chatActivities.
+      insertJob.run(
+        'j-q-stale',
+        chatB,
+        'src-b',
+        hashBOrig,
+        'translation',
+        'queued',
+        ts(15),
+        ts(15),
+        7
+      );
+      // Running job should appear in chatActivities but not queuedJobs.
+      insertJob.run(
+        'j-run-1',
+        chatB,
+        'src-b',
+        hashBEdited,
+        'translation',
+        'running',
+        ts(12),
+        ts(12),
+        8
+      );
+    });
+
+    const indexedActivities = chatActivities(store);
+    const indexedQueued = store.queuedJobs();
+
+    expect(indexedQueued).toEqual(['j-q-stale', 'j-q-tie-a', 'j-q-tie-b', 'j-q-late']);
+    expect(indexedActivities).toEqual(
+      [
+        { chatId: chatA, kind: 'translation', count: 2 },
+        { chatId: chatB, kind: 'translation', count: 2 },
+      ].sort((a, b) => a.chatId.localeCompare(b.chatId))
+    );
+
+    store.db.exec('DROP INDEX jobs_status_created');
+
+    const unindexedActivities = chatActivities(store);
+    const unindexedQueued = store.queuedJobs();
+
+    expect(indexedActivities).toEqual(unindexedActivities);
+    expect(indexedQueued).toEqual(unindexedQueued);
+  });
 });
