@@ -23,6 +23,7 @@ import {
   storyUiImageName,
 } from '#story-ui/scan';
 import { compileReadingMarkdown } from '../../../core/reading-markdown.js';
+import { attachShadowA11y, parseShadowTabSpec, SHADOW_FOCUS_VISIBLE_CSS } from './shadow-a11y.js';
 import { getConstructableSheet, mountSanitizedShadowFragment } from './shadow-sanitizer.js';
 import { NativeFigure } from './visuals/NativeFigure.js';
 import './visuals/reader-visuals.css';
@@ -202,7 +203,18 @@ img, svg {
   padding: 1rem 1.2rem;
   max-width: min(36rem, 92vw);
 }
-`;
+${SHADOW_FOCUS_VISIBLE_CSS}`;
+
+const CANVAS_A11Y_TRIGGER_SELECTOR = [
+  '[data-action]:not(form)',
+  '[data-roll]',
+  '[data-prefill]',
+  '[data-panel]',
+  '[data-state]',
+  '[data-ui-open-modal]',
+  '[data-ui-close-modal]',
+  '[data-ui-tab]',
+].join(',');
 
 function collectCanvasFormInputs(form: HTMLFormElement): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -305,6 +317,16 @@ function StoryUiCanvas({ node, canvasIndex }: { node: StoryUiCanvasNode; canvasI
       el.setAttribute('data-uimori-cid', cid);
     }
 
+    const shadowA11y = attachShadowA11y(root, {
+      idPrefix: `canvas-${canvasIndex}`,
+      triggerSelector: CANVAS_A11Y_TRIGGER_SELECTOR,
+      onCloseModal: (modalId, modal) => {
+        modal.removeAttribute('open');
+        modal.setAttribute('hidden', '');
+        shadowA11y.restoreFocusForModal(modalId);
+      },
+    });
+
     const dispatchTrigger = (triggerEl: Element, extraForm?: Record<string, unknown>) => {
       const attrs = readCanvasElementAttrs(triggerEl);
       const cid = triggerEl.getAttribute('data-uimori-cid') ?? `canvas-${canvasIndex}-act-0`;
@@ -382,43 +404,62 @@ function StoryUiCanvas({ node, canvasIndex }: { node: StoryUiCanvasNode; canvasI
       // Zero-latency local tabs inside Canvas
       const tabBtn = target.closest('[data-ui-tab]');
       if (tabBtn) {
-        const tabId = tabBtn.getAttribute('data-ui-tab');
-        const group = tabBtn.getAttribute('data-ui-tab-group') ?? '';
+        const { group, tabId } = parseShadowTabSpec(tabBtn, 'data-ui-tab');
         const scope = tabBtn.closest('[data-ui-tabs]') ?? root;
         for (const btn of Array.from(scope.querySelectorAll('[data-ui-tab]'))) {
-          if ((btn.getAttribute('data-ui-tab-group') ?? '') !== group) continue;
-          const active = btn.getAttribute('data-ui-tab') === tabId;
+          const parsed = parseShadowTabSpec(btn, 'data-ui-tab');
+          if (parsed.group !== group) continue;
+          const active = parsed.tabId === tabId;
           btn.setAttribute('aria-selected', String(active));
           btn.setAttribute('data-active', active ? 'true' : 'false');
         }
         for (const panel of Array.from(scope.querySelectorAll('[data-ui-tab-panel]'))) {
-          if ((panel.getAttribute('data-ui-tab-group') ?? '') !== group) continue;
-          const match = panel.getAttribute('data-ui-tab-panel') === tabId;
+          const parsed = parseShadowTabSpec(panel, 'data-ui-tab-panel');
+          if (parsed.group !== group) continue;
+          const match = parsed.tabId === tabId;
           if (match) panel.removeAttribute('hidden');
           else panel.setAttribute('hidden', '');
         }
+        shadowA11y.refresh();
         return;
       }
 
       // Zero-latency local modal open/close inside Canvas
       const openModalBtn = target.closest('[data-ui-open-modal]');
       if (openModalBtn) {
-        const modalId = openModalBtn.getAttribute('data-ui-open-modal');
+        const modalId = openModalBtn.getAttribute('data-ui-open-modal')?.trim() ?? '';
         const modal = modalId
           ? root.querySelector(`[data-ui-modal="${CSS.escape(modalId)}"]`)
           : null;
         if (modal instanceof HTMLDialogElement) {
           if (!modal.open) modal.showModal();
         } else if (modal) {
+          if (openModalBtn instanceof HTMLElement) {
+            shadowA11y.recordModalOpener(modalId, openModalBtn);
+          }
           modal.setAttribute('open', '');
+          modal.removeAttribute('hidden');
+          shadowA11y.refresh();
+          if (modal instanceof HTMLElement) {
+            shadowA11y.focusOpenedModal(modal);
+          }
         }
         return;
       }
       const closeModalBtn = target.closest('[data-ui-close-modal]');
       if (closeModalBtn) {
-        const modal = closeModalBtn.closest('[data-ui-modal]');
-        if (modal instanceof HTMLDialogElement) modal.close();
-        else modal?.removeAttribute('open');
+        const explicitId = closeModalBtn.getAttribute('data-ui-close-modal')?.trim() ?? '';
+        const modal = explicitId
+          ? root.querySelector(`[data-ui-modal="${CSS.escape(explicitId)}"]`)
+          : closeModalBtn.closest('[data-ui-modal]');
+        if (modal instanceof HTMLDialogElement) {
+          modal.close();
+        } else if (modal) {
+          const modalId = modal.getAttribute('data-ui-modal')?.trim() || explicitId;
+          modal.removeAttribute('open');
+          modal.setAttribute('hidden', '');
+          if (modalId) shadowA11y.restoreFocusForModal(modalId);
+        }
         return;
       }
 
@@ -441,6 +482,7 @@ function StoryUiCanvas({ node, canvasIndex }: { node: StoryUiCanvasNode; canvasI
     root.addEventListener('click', handleClick);
     root.addEventListener('submit', handleSubmit);
     return () => {
+      shadowA11y.destroy();
       root.removeEventListener('click', handleClick);
       root.removeEventListener('submit', handleSubmit);
     };

@@ -8,6 +8,12 @@ import {
 } from '../../../core/custom-views.js';
 import { sanitizeWorkCss } from '../../../core/package-media.js';
 import {
+  attachShadowA11y,
+  parseShadowTabSpec,
+  SHADOW_FOCUS_VISIBLE_CSS,
+  type ShadowA11yController,
+} from './shadow-a11y.js';
+import {
   getConstructableSheet,
   mountSanitizedShadowFragment,
   SUPPORTS_ADOPTED_SHEETS,
@@ -141,7 +147,7 @@ dialog[data-ui-modal] {
   background: rgba(10, 12, 18, 0.48);
   overscroll-behavior: contain;
 }
-`;
+${SHADOW_FOCUS_VISIBLE_CSS}`;
 
 const ACTION_ATTR_SELECTOR = [
   '[data-ui-script]',
@@ -223,14 +229,15 @@ function uiEffectsToClientActions(effects: readonly WorkScriptUiEffect[]): {
 function applyShadowUiState(
   root: HTMLElement,
   activeTabs: ReadonlyMap<string, string>,
-  openModals: ReadonlySet<string>
+  openModals: ReadonlySet<string>,
+  shadowA11y?: ShadowA11yController | null,
+  manageFocus = false
 ): void {
   for (const [group, activeTabId] of activeTabs.entries()) {
     const panels = root.querySelectorAll<HTMLElement>('[data-ui-tab-panel]');
     for (const panel of Array.from(panels)) {
-      const panelGroup = panel.getAttribute('data-ui-tab-group') || 'default';
+      const { group: panelGroup, tabId: panelId } = parseShadowTabSpec(panel, 'data-ui-tab-panel');
       if (panelGroup !== group) continue;
-      const panelId = panel.getAttribute('data-ui-tab-panel') || '';
       if (panelId === activeTabId) {
         panel.removeAttribute('hidden');
       } else {
@@ -239,13 +246,7 @@ function applyShadowUiState(
     }
     const triggers = root.querySelectorAll<HTMLElement>('[data-ui-tab]');
     for (const trigger of Array.from(triggers)) {
-      const rawSpec = trigger.getAttribute('data-ui-tab') || '';
-      const explicitGroup = trigger.getAttribute('data-ui-tab-group')?.trim();
-      const colon = rawSpec.indexOf(':');
-      const triggerGroup =
-        explicitGroup || (colon > 0 ? rawSpec.slice(0, colon).trim() : 'default');
-      const triggerTab =
-        !explicitGroup && colon > 0 ? rawSpec.slice(colon + 1).trim() : rawSpec.trim();
+      const { group: triggerGroup, tabId: triggerTab } = parseShadowTabSpec(trigger, 'data-ui-tab');
       if (triggerGroup !== group) continue;
       const selected = triggerTab === activeTabId;
       trigger.setAttribute('aria-selected', selected ? 'true' : 'false');
@@ -254,6 +255,8 @@ function applyShadowUiState(
   }
 
   const modals = root.querySelectorAll<HTMLElement>('[data-ui-modal]');
+  const openedNonDialogModals: HTMLElement[] = [];
+  const closedNonDialogModalIds: string[] = [];
   let anyOpen = false;
   for (const modal of Array.from(modals)) {
     const id = modal.getAttribute('data-ui-modal') || '';
@@ -274,15 +277,30 @@ function applyShadowUiState(
           modal.removeAttribute('open');
         }
       }
-    } else if (shouldOpen) {
-      modal.setAttribute('open', '');
-      modal.removeAttribute('hidden');
     } else {
-      modal.removeAttribute('open');
-      modal.setAttribute('hidden', '');
+      const wasOpen = modal.hasAttribute('open') && !modal.hasAttribute('hidden');
+      if (shouldOpen) {
+        modal.setAttribute('open', '');
+        modal.removeAttribute('hidden');
+        if (!wasOpen) openedNonDialogModals.push(modal);
+      } else {
+        modal.removeAttribute('open');
+        modal.setAttribute('hidden', '');
+        if (wasOpen) closedNonDialogModalIds.push(id);
+      }
     }
   }
   root.toggleAttribute('data-modal-open', anyOpen);
+  shadowA11y?.refresh();
+
+  if (manageFocus && shadowA11y) {
+    for (const modal of openedNonDialogModals) {
+      shadowA11y.focusOpenedModal(modal);
+    }
+    for (const modalId of closedNonDialogModalIds) {
+      shadowA11y.restoreFocusForModal(modalId);
+    }
+  }
 }
 
 const ShadowHostBody = memo(function ShadowHostBody({
@@ -320,6 +338,7 @@ const ShadowHostBody = memo(function ShadowHostBody({
   const contentRootRef = useRef<HTMLDivElement | null>(null);
   const fallbackStyleRef = useRef<HTMLStyleElement | null>(null);
   const stageDraggableRef = useRef<StageDraggableController | null>(null);
+  const shadowA11yRef = useRef<ShadowA11yController | null>(null);
   const activeTabsRef = useRef<Map<string, string>>(new Map());
   const openModalsRef = useRef<Set<string>>(new Set());
   const prevInteractiveRef = useRef(interactive);
@@ -469,7 +488,13 @@ const ShadowHostBody = memo(function ShadowHostBody({
       }
 
       if (uiUpdated && contentRootRef.current) {
-        applyShadowUiState(contentRootRef.current, activeTabsRef.current, openModalsRef.current);
+        applyShadowUiState(
+          contentRootRef.current,
+          activeTabsRef.current,
+          openModalsRef.current,
+          shadowA11yRef.current,
+          true
+        );
       }
 
       if (scriptCalls.length > 0) {
@@ -499,7 +524,9 @@ const ShadowHostBody = memo(function ShadowHostBody({
                 applyShadowUiState(
                   contentRootRef.current,
                   activeTabsRef.current,
-                  openModalsRef.current
+                  openModalsRef.current,
+                  shadowA11yRef.current,
+                  true
                 );
               }
               if (converted.notices.length > 0) {
@@ -681,6 +708,13 @@ const ShadowHostBody = memo(function ShadowHostBody({
           ) {
             event.preventDefault();
           }
+          if (target instanceof HTMLElement) {
+            for (const act of flattenClientActions(parsed)) {
+              if (act.type === 'openModal' && !act.modalId.includes(':')) {
+                shadowA11yRef.current?.recordModalOpener(act.modalId, target);
+              }
+            }
+          }
           void executeRef.current(parsed, { dataset: readElementDatasetMap(target) });
           return;
         }
@@ -742,6 +776,14 @@ const ShadowHostBody = memo(function ShadowHostBody({
     const draggableController =
       view.placement === 'stage' ? attachStageDraggables(root, host, view.tag) : null;
     stageDraggableRef.current = draggableController;
+    const a11yController = attachShadowA11y(root, {
+      idPrefix: `cv-${view.tag}`,
+      triggerSelector: ACTION_ATTR_SELECTOR,
+      onCloseModal: (modalId) => {
+        void executeRef.current([{ type: 'closeModal', ...(modalId ? { modalId } : {}) }]);
+      },
+    });
+    shadowA11yRef.current = a11yController;
 
     root.addEventListener('pointerover', handlePointerOver);
     root.addEventListener('pointerleave', handlePointerLeave);
@@ -752,6 +794,10 @@ const ShadowHostBody = memo(function ShadowHostBody({
     root.addEventListener('change', handleChange);
     root.addEventListener('submit', handleSubmit);
     return () => {
+      a11yController.destroy();
+      if (shadowA11yRef.current === a11yController) {
+        shadowA11yRef.current = null;
+      }
       draggableController?.destroy();
       if (stageDraggableRef.current === draggableController) {
         stageDraggableRef.current = null;
@@ -777,7 +823,13 @@ const ShadowHostBody = memo(function ShadowHostBody({
         if (cmd.tag && cmd.tag !== view.tag) return;
         if (cmd.modalId) openModalsRef.current.delete(cmd.modalId);
         else openModalsRef.current.clear();
-        applyShadowUiState(root, activeTabsRef.current, openModalsRef.current);
+        applyShadowUiState(
+          root,
+          activeTabsRef.current,
+          openModalsRef.current,
+          shadowA11yRef.current,
+          true
+        );
         return;
       }
       if (cmd.tag !== view.tag) return;
@@ -792,7 +844,13 @@ const ShadowHostBody = memo(function ShadowHostBody({
         if (openModalsRef.current.has(targetModalId)) openModalsRef.current.delete(targetModalId);
         else openModalsRef.current.add(targetModalId);
       }
-      applyShadowUiState(root, activeTabsRef.current, openModalsRef.current);
+      applyShadowUiState(
+        root,
+        activeTabsRef.current,
+        openModalsRef.current,
+        shadowA11yRef.current,
+        true
+      );
     });
   }, [view.placement, view.tag, chatId]);
 
@@ -813,7 +871,13 @@ const ShadowHostBody = memo(function ShadowHostBody({
       }
     }
     if (changed) {
-      applyShadowUiState(root, activeTabsRef.current, openModalsRef.current);
+      applyShadowUiState(
+        root,
+        activeTabsRef.current,
+        openModalsRef.current,
+        shadowA11yRef.current,
+        true
+      );
     }
   }, [interactive, view.placement]);
 
@@ -853,7 +917,13 @@ const ShadowHostBody = memo(function ShadowHostBody({
     const root = contentRootRef.current;
     if (!root) return;
     mountSanitizedShadowFragment(root, html, disableBotAssets);
-    applyShadowUiState(root, activeTabsRef.current, openModalsRef.current);
+    applyShadowUiState(
+      root,
+      activeTabsRef.current,
+      openModalsRef.current,
+      shadowA11yRef.current,
+      false
+    );
     stageDraggableRef.current?.refresh();
   }, [html, disableBotAssets]);
 

@@ -302,9 +302,13 @@ export function renderOpening(ctx: RenderOpeningContext) {
   await reloadedStage.locator('.keychain-fab').click();
   const reopenedDock = reloadedStage.locator('dialog[data-ui-modal="drawer"]');
   await expect(reopenedDock).toContainText('행운의 부적', { timeout: 10_000 });
-  await reopenedDock.getByRole('button', { name: '상태' }).click();
+  await reopenedDock.getByRole('tab', { name: '상태' }).click();
   await expect(reopenedDock).toContainText('보유 열쇠: 309');
   await expect(reopenedDock).toContainText('하드 모드: ON');
+  await reopenedDock.getByRole('tab', { name: '상태' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(reopenedDock.getByRole('tab', { name: '소지품' })).toBeFocused();
+  await expect(reopenedDock).toContainText('행운의 부적');
   await reopenedDock.getByRole('button', { name: '닫기' }).click();
 
   // 7. Studio Scripts tab validates TS syntax & displays detected hook badges

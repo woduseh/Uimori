@@ -323,7 +323,7 @@ test('handles Layer 1 interactive Tabs, Details, Field, and Layer 2 Canvas Shado
   expect(xssFlag).toBe(false);
   await expect(canvasHost.getByText('SECTOR RADAR')).toBeVisible();
   await expect(canvasHost.getByText('Alpha Active')).toBeVisible();
-  await canvasHost.getByRole('button', { name: 'Beta' }).click();
+  await canvasHost.getByRole('tab', { name: 'Beta' }).click();
   await expect(canvasHost.getByText('Beta Active')).toBeVisible();
   await expect(canvasHost.getByText('Alpha Active')).toBeHidden();
   await canvasHost.getByRole('button', { name: '스캔 실행' }).click();
@@ -1191,4 +1191,125 @@ test('mobile settings index and theme favorites find layouts without applying th
   await expect(button('편지지 테마 적용')).toBeVisible();
   expect(await page.locator('html').getAttribute('data-uimori-theme')).toBe(currentTheme);
   expect(requests).toEqual([]);
+});
+
+test('StoryUiCanvas Shadow DOM supports keyboard triggers, tab arrow navigation, non-dialog modal Escape focus restoration, and zero-specificity :focus-visible', async ({
+  page,
+}) => {
+  const source = `<story-ui>
+  <Frame title="키보드 접근성 점검" kind="system">
+    <Canvas>
+      <style>
+        .panel { padding: 14px; display: grid; gap: 10px; }
+        .tabs { display: flex; gap: 8px; }
+        .chip { padding: 6px 10px; border: 1px solid currentColor; border-radius: 6px; display: inline-block; }
+        .custom-ring:focus-visible { outline: 3px dashed rgb(220, 38, 38); outline-offset: 4px; }
+        .modal-card { padding: 12px; border: 1px solid currentColor; border-radius: 8px; background: Canvas; }
+      </style>
+      <div class="panel">
+        <div class="tabs">
+          <div class="chip" data-ui-tab="deck:one" aria-selected="true">첫째 탭</div>
+          <div class="chip" data-ui-tab="deck:two">둘째 탭</div>
+          <div class="chip" data-ui-tab="deck:three">셋째 탭</div>
+        </div>
+        <div data-ui-tab-group="deck" data-ui-tab-panel="one">첫째 내용</div>
+        <div data-ui-tab-group="deck" data-ui-tab-panel="two" hidden>둘째 내용</div>
+        <div data-ui-tab-group="deck" data-ui-tab-panel="three" hidden>셋째 내용</div>
+        <div>
+          <span class="chip" data-action="inspect-div">비네이티브 액션</span>
+          <span class="chip custom-ring" data-ui-open-modal="sheet">모달 열기</span>
+          <button type="button" data-action="inspect-native">네이티브 버튼</button>
+        </div>
+        <div class="modal-card" data-ui-modal="sheet" hidden>
+          <p>안내 모달 본문</p>
+          <button type="button" data-ui-close-modal="sheet">모달 닫기</button>
+        </div>
+      </div>
+    </Canvas>
+  </Frame>
+</story-ui>`;
+  await page.goto(origin);
+  await page.evaluate(async (value) => {
+    const path = '/tests/fixtures/story-ui.tsx';
+    await (await import(path)).mountGallery(document.getElementById('mount'), [value]);
+  }, source);
+
+  const canvasHost = page.locator('.story-ui-canvas-host');
+  await expect(canvasHost).toBeVisible();
+
+  // 1. ARIA roles, roving tabindex, and deterministic controls/labelledby wiring
+  const tablist = canvasHost.getByRole('tablist', { name: '탭 목록' });
+  await expect(tablist).toBeVisible();
+  const tab1 = canvasHost.getByRole('tab', { name: '첫째 탭' });
+  const tab2 = canvasHost.getByRole('tab', { name: '둘째 탭' });
+  const tab3 = canvasHost.getByRole('tab', { name: '셋째 탭' });
+  await expect(tab1).toHaveAttribute('aria-selected', 'true');
+  await expect(tab1).toHaveAttribute('tabindex', '0');
+  await expect(tab2).toHaveAttribute('tabindex', '-1');
+  await expect(tab3).toHaveAttribute('tabindex', '-1');
+
+  const panel1Id = await tab1.getAttribute('aria-controls');
+  const tab1Id = await tab1.getAttribute('id');
+  expect(panel1Id).toBeTruthy();
+  expect(tab1Id).toBeTruthy();
+  await expect(canvasHost.getByRole('tabpanel')).toHaveAttribute('id', panel1Id!);
+  await expect(canvasHost.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tab1Id!);
+
+  // 2. Keyboard ArrowRight / End / Home navigation moves focus and switches panels
+  await tab1.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tab2).toBeFocused();
+  await expect(tab2).toHaveAttribute('aria-selected', 'true');
+  await expect(tab2).toHaveAttribute('tabindex', '0');
+  await expect(tab1).toHaveAttribute('tabindex', '-1');
+  await expect(canvasHost.getByText('둘째 내용')).toBeVisible();
+  await expect(canvasHost.getByText('첫째 내용')).toBeHidden();
+
+  await page.keyboard.press('End');
+  await expect(tab3).toBeFocused();
+  await expect(canvasHost.getByText('셋째 내용')).toBeVisible();
+
+  await page.keyboard.press('Home');
+  await expect(tab1).toBeFocused();
+  await expect(canvasHost.getByText('첫째 내용')).toBeVisible();
+
+  // 3. Zero-specificity :where(:focus-visible) ring appears on keyboard focus and yields to author CSS
+  const nonNativeTrigger = canvasHost.getByRole('button', { name: '비네이티브 액션' });
+  await expect(nonNativeTrigger).toHaveAttribute('tabindex', '0');
+  await page.keyboard.press('Tab');
+  await expect(nonNativeTrigger).toBeFocused();
+  const defaultOutline = await nonNativeTrigger.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { style: cs.outlineStyle, width: cs.outlineWidth };
+  });
+  expect(defaultOutline.style).toBe('solid');
+  expect(defaultOutline.width).toBe('2px');
+
+  // Space activates non-native trigger once
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('status')).toContainText('이 장면에서 분기한 뒤 선택할 수 있어요.');
+
+  // Tab to author-styled modal opener and verify author :focus-visible overrides zero-specificity base rule
+  const modalOpener = canvasHost.getByRole('button', { name: '모달 열기' });
+  await page.keyboard.press('Tab');
+  await expect(modalOpener).toBeFocused();
+  const customOutline = await modalOpener.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { style: cs.outlineStyle, width: cs.outlineWidth, color: cs.outlineColor };
+  });
+  expect(customOutline.style).toBe('dashed');
+  expect(customOutline.width).toBe('3px');
+  expect(customOutline.color).toBe('rgb(220, 38, 38)');
+
+  // 4. Enter opens non-dialog modal, exposes role="dialog" + aria-modal="true", moves focus inside, and Escape restores focus
+  await page.keyboard.press('Enter');
+  const modal = canvasHost.getByRole('dialog');
+  await expect(modal).toBeVisible();
+  await expect(modal).toHaveAttribute('aria-modal', 'true');
+  const closeBtn = modal.getByRole('button', { name: '모달 닫기' });
+  await expect(closeBtn).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(modalOpener).toBeFocused();
 });
