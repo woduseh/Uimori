@@ -16,6 +16,14 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
 
+## Screenshots
+
+![Manuscript reader and Directing Board](docs/images/reader-directing.png)
+
+| Native Work Studio (Entity Graph) | Opening Gallery & New Chat | Mobile Reader |
+| :---: | :---: | :---: |
+| ![Native Work Studio](docs/images/native-studio.png) | ![Opening Gallery](docs/images/opening-gallery.png) | <img src="docs/images/mobile-reader.png" alt="Mobile manuscript reader" width="220" /> |
+
 ## Quick start (Windows)
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.

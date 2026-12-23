@@ -2,6 +2,7 @@ import { CHAT_AUTHOR_NOTE_MAX_CHARS, chatEndpoints, narrativeEndpoints } from '#
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { StoryUiStyleSetting } from '#story-ui/scan';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReaderTarget } from '../../../core/reader-target.js';
 import type { RunReceipt } from '../../../core/types.js';
 import type { WorkSession } from '../../../core/work-fields.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -46,6 +47,7 @@ export function DirectingPanel({
   botId,
   headRevision,
   headSourceHash,
+  sceneCount,
   board,
   storyUiStyle,
   storyUiEnabled = true,
@@ -66,6 +68,7 @@ export function DirectingPanel({
   readComposerDraft,
   onApplyComposerPrefill,
   onOpenDirectingPanel,
+  onOpenSceneTarget,
 }: {
   open: boolean;
   modal?: boolean;
@@ -74,6 +77,7 @@ export function DirectingPanel({
   botId?: string;
   headRevision: string | null;
   headSourceHash?: string | null;
+  sceneCount?: number;
   board: ReturnType<typeof useStoryBoard>;
   storyUiStyle?: StoryUiStyleSetting;
   storyUiEnabled?: boolean;
@@ -94,6 +98,7 @@ export function DirectingPanel({
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
   onOpenDirectingPanel?: (panel: DirectingSection, pinSlot?: string) => void;
+  onOpenSceneTarget?: (target: ReaderTarget) => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const hasWorkControls = Boolean(workSession?.fields.length);
@@ -413,6 +418,7 @@ export function DirectingPanel({
               chatId={chatId}
               botId={botId}
               headRevision={headRevision}
+              sceneCount={sceneCount}
               state={ledgerState}
               headWriteback={ledgerQuery.data?.headWriteback ?? null}
               loading={ledgerQuery.isPending}
@@ -422,6 +428,14 @@ export function DirectingPanel({
                   : null
               }
               onRetry={() => void ledgerQuery.refetch()}
+              onOpenSceneTarget={
+                onOpenSceneTarget
+                  ? (target) => {
+                      onOpenSceneTarget(target);
+                      if (modal) onClose();
+                    }
+                  : undefined
+              }
             />
           </div>
         )}

@@ -1,7 +1,5 @@
 # Tailscale로 개인 서버 접속하기
 
-이미 구성된 Oracle 인스턴스의 주소는 [https://uimori.taila7874d.ts.net/](https://uimori.taila7874d.ts.net/)예요. 기본 HTTPS 포트 443을 사용하므로 주소에 포트 번호를 붙이지 않아요. 앱 업데이트는 `npm run release:oracle` (`scripts/release-oracle.mjs`)을 사용해요. 아래는 최초 구성과 일반 운영 안내예요.
-
 [개인 서버 안내](SELF-HOST.md)의 인증·프로바이더·저장 조건을 유지하고, 호스트의 Tailscale이 HTTPS를 처리하는 배포 방법이에요. Docker와 Tailscale이 설치되고 같은 tailnet에 연결된 Linux 서버를 전제로 해요.
 
 `compose.tailscale.yaml`은 기본 `compose.yaml`과 합치지 않고 단독으로 사용해요. 앱은 호스트의 `127.0.0.1:4310`에서만 접근할 수 있고 DB는 고정 프로젝트 `uimori`의 `data` named volume에 보관해요. 자동 백업과 마이그레이션 사전 백업은 별도의 `backups` volume을 사용해요. Nginx나 별도 TLS 파일은 필요하지 않아요. 기존 서비스가 443을 사용하면 다른 허용 포트인 8443으로 구분할 수 있어요.
@@ -55,7 +53,7 @@ Tailscale 기기 이름은 `sudo tailscale set --hostname=<새이름>`으로 바
 1. 앱을 정지하고 현재 데이터와 환경 설정을 백업해요. 같은 앱 이미지와 데이터 volume을 유지해요.
 2. 기존 포트의 설정을 해당 `serve` 또는 `funnel` 명령에 원래 flags와 `off`를 붙여 제거하고, 기기 이름을 변경해 새 DNS 이름을 확인해요. 예를 들어 기존 백그라운드 Funnel 8443은 `sudo tailscale funnel --bg --https=8443 off`로 해제해요. 다른 서비스의 설정은 유지해요.
 3. 서버 `.env.self-host`의 `UIMORI_PUBLIC_ORIGIN`을 새 주소로 바꾸고, 같은 Compose 파일로 `up -d --no-build app`을 실행해요. 새 이름·포트로 기존 공개 범위에 맞는 Serve 또는 Funnel을 설정해요.
-4. Oracle 배포 설정의 `expectedOrigin`도 같은 origin으로 맞춰요. 접근 토큰과 다른 설정은 유지해요.
+4. 별도 배포 러너나 상태 점검 설정에 예상 origin(`expectedOrigin` 등)을 기록해 두었다면 같은 주소로 맞춰요. 접근 토큰과 다른 설정은 유지해요.
 5. 인증서, 로그인, 기본 API, 앱 health와 데이터 보존을 확인해요. DNS·인증서 준비 중 발생한 실패와 이후 성공은 구분해서 기록해요. 실패하면 저장해 둔 이전 이름·라우팅·환경 설정으로 복구해요.
 
 도메인을 바꾸면 브라우저 origin도 달라져요. 새 주소에서 기존 접속 토큰으로 다시 로그인하고 즐겨찾기를 갱신해요. 예전 origin의 브라우저 초안·저장 정보는 자동으로 새 주소에 옮겨지지 않으므로 전환 전에 필요한 입력을 저장해요. [Funnel 해제·백그라운드 실행 안내](https://tailscale.com/docs/reference/tailscale-cli/funnel)

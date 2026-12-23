@@ -96,6 +96,7 @@ export type WorkspaceActions = {
   selectChat: (id: string, target?: ReaderTarget) => void;
   openSceneTarget: (target: ReaderTarget) => void;
   showLibrary: (tab?: LibraryTab, illustrationChatFilter?: string | null) => void;
+  openNewNativeWork: () => void;
   newStory: (bot?: Content, persona?: Content, modules?: Content[], quickStart?: boolean) => void;
   configureNewStory: (bot: Content) => void;
   useContent: (content: Content, role: ContentRole) => void;
@@ -462,6 +463,17 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     } else go();
   };
 
+  const openNewNativeWorkImpl = () => {
+    helperResultNavigation.current++;
+    const go = () => {
+      dispatch({ type: 'OPEN_NEW_NATIVE_WORK' });
+      s.showLibrary();
+    };
+    if (state.library.dirty && s.destination === 'library' && state.library.tab === 'prompts') {
+      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go, closeModal: true });
+    } else go();
+  };
+
   const openResourceDestination = async (navigation: number, target: WorkspaceResourceRef) => {
     if (target.kind === 'content') {
       const content = (await callEndpoint(libraryEndpoints.readContent, {
@@ -564,6 +576,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     selectImpl(target.chatId, target)
   );
   const showLibrary = useStableHandler(showLibraryImpl);
+  const openNewNativeWork = useStableHandler(openNewNativeWorkImpl);
   const newStory = useStableHandler(newStoryImpl);
   const configureNewStory = useStableHandler((bot: Content) =>
     newStoryImpl(bot, undefined, undefined, false)
@@ -744,6 +757,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       selectChat,
       openSceneTarget,
       showLibrary,
+      openNewNativeWork,
       newStory,
       configureNewStory,
       useContent,
@@ -830,6 +844,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       selectChat,
       openSceneTarget,
       showLibrary,
+      openNewNativeWork,
       newStory,
       configureNewStory,
       useContent,

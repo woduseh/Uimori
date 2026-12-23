@@ -85,6 +85,8 @@ export function LibraryPanel({
   listRequest = 0,
   initialContentId,
   onInitialContentHandled,
+  initialCreateWork,
+  onInitialCreateWorkHandled,
   onTabChange,
   onDirtyChange,
   onEditingChange,
@@ -113,6 +115,8 @@ export function LibraryPanel({
   listRequest?: number;
   initialContentId?: string | null;
   onInitialContentHandled?: (id: string) => void;
+  initialCreateWork?: boolean;
+  onInitialCreateWorkHandled?: () => void;
   onTabChange?: (tab: PrimaryLibraryTab) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onEditingChange?: (editing: boolean) => void;
@@ -268,6 +272,11 @@ export function LibraryPanel({
     if (item) openInitialContent(item, initialContentId);
     else onInitialContentHandled?.(initialContentId);
   }, [initialContentId, library, onInitialContentHandled]);
+  useEffect(() => {
+    if (!initialCreateWork) return;
+    setCreatingWork(true);
+    onInitialCreateWorkHandled?.();
+  }, [initialCreateWork, onInitialCreateWorkHandled]);
   useEffect(() => {
     if (externalList.current === listRequest) return;
     externalList.current = listRequest;

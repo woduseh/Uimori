@@ -13,6 +13,14 @@
 >
 > 장면 탐색기·책갈피·서사 그래프 저장 동기화와 한글 IME 조합 보호를 정리하고, 지연/예약 생성 안내·스트림 재연결·경량 조회/미리보기 최적화를 반영했어요. [v0.71.4 릴리스 노트](docs/releases/v0.71.4.md) · [업데이트 안내](docs/UPDATES.md)
 
+## 화면 미리보기
+
+![원고지 리더와 디렉팅 보드](docs/images/reader-directing.png)
+
+| 네이티브 작품 스튜디오 (인물과 세계) | 오프닝 갤러리와 새 채팅 | 모바일 리더 |
+| :---: | :---: | :---: |
+| ![네이티브 작품 스튜디오](docs/images/native-studio.png) | ![오프닝 갤러리](docs/images/opening-gallery.png) | <img src="docs/images/mobile-reader.png" alt="모바일 원고지 리더" width="220" /> |
+
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.

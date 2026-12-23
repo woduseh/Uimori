@@ -310,7 +310,8 @@ export async function prepareNativeArchive(
       invalid();
     const manifest = raw as NativeArchiveManifest;
     const rawMedia = manifest.media ?? [];
-    validatePreparedNativeTransfer(manifest.resources);
+    const initialResources = validatePreparedNativeTransfer(manifest.resources);
+    manifest.resources = initialResources.file;
     if (
       (kind === 'chat') !== !!manifest.backup ||
       members.size !== manifest.images.length + rawMedia.length + 1
@@ -601,12 +602,24 @@ export async function prepareNativeArchive(
         maxBytes: NATIVE_ARCHIVE_MAX_BYTES,
       });
     const checked = validatePreparedNativeTransfer(manifest.resources);
+    manifest.resources = checked.file;
+    const warnings = [...initialResources.warnings];
+    const seenWarnings = new Set(
+      warnings.map((warning) => `${warning.code}\0${warning.key}\0${warning.message}`)
+    );
+    for (const warning of checked.warnings) {
+      const signature = `${warning.code}\0${warning.key}\0${warning.message}`;
+      if (!seenWarnings.has(signature)) {
+        seenWarnings.add(signature);
+        warnings.push(warning);
+      }
+    }
     const images = [...blobs.values()];
     const stagedMedia = [...mediaBlobs.values()];
     const preview: NativeTransferPrepare = {
       digest: bundleDigest(manifest),
       entries: checked.entries,
-      warnings: checked.warnings,
+      warnings,
       summary: {
         contents: manifest.resources.contents.length,
         prompts: manifest.resources.prompts.length,
