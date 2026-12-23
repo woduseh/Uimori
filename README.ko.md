@@ -9,9 +9,9 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.71.4` · DB 스키마 31**
+> **현재 버전 `v0.71.5` · DB 스키마 31**
 >
-> 장면 탐색기·책갈피·서사 그래프 저장 동기화와 한글 IME 조합 보호를 정리하고, 지연/예약 생성 안내·스트림 재연결·경량 조회/미리보기 최적화를 반영했어요. [v0.71.4 릴리스 노트](docs/releases/v0.71.4.md) · [업데이트 안내](docs/UPDATES.md)
+> 구버전 `.uimori` 백업의 폐기 필드 자동 호환, 네이티브 작품 중심 온보딩·시작 안내서 개편, 디렉팅 보드 무과금 ‘지난 이야기’ 요약 카드, 공개 문서 정리 및 README 화면 미리보기를 반영했어요. [v0.71.4 릴리스 노트](docs/releases/v0.71.4.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 화면 미리보기
 
@@ -25,11 +25,11 @@
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.71.4` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.71.5` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.71.4 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.71.5 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
