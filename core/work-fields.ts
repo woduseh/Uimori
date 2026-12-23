@@ -1,4 +1,5 @@
 import { canonicalJson } from './canonical-json.js';
+import { assertPlainRecord, isPlainRecord } from './plain-record.js';
 import type { Json } from './transport.js';
 import { ValidationError } from './validation-error.js';
 
@@ -113,31 +114,6 @@ function fail(code: WorkErrorCode, reason: string): never {
   throw new ValidationError(400, code, reason);
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(
-    value &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      [Object.prototype, null].includes(Object.getPrototypeOf(value)) &&
-      Reflect.ownKeys(value).every((key) => typeof key === 'string')
-  );
-}
-
-function plainObject(
-  value: unknown,
-  allowed: readonly string[],
-  code: WorkErrorCode,
-  reason: string
-): Record<string, unknown> {
-  if (
-    !isPlainRecord(value) ||
-    Reflect.ownKeys(value).some((key) => typeof key !== 'string' || !allowed.includes(key))
-  ) {
-    fail(code, reason);
-  }
-  return value;
-}
-
 function validId(value: unknown, code: WorkErrorCode, reason: string): string {
   if (typeof value !== 'string' || !SAFE_ID_PATTERN.test(value) || FORBIDDEN_IDS.has(value)) {
     fail(code, reason);
@@ -194,7 +170,13 @@ function validateWorkChoices(
   }
   const seen = new Set<string>();
   return value.map((item) => {
-    const raw = plainObject(item, ['id', 'label', 'intent'], code, `${reasonPrefix}_OPTION_FIELDS`);
+    const raw = assertPlainRecord(
+      item,
+      ['id', 'label', 'intent'],
+      400,
+      code,
+      `${reasonPrefix}_OPTION_FIELDS`
+    );
     const id = validId(raw.id, code, `${reasonPrefix}_OPTION_ID`);
     if (seen.has(id)) fail(code, `${reasonPrefix}_OPTION_DUPLICATE`);
     seen.add(id);
@@ -240,9 +222,10 @@ export function validateWorkFields(
       text: ['placeholder', 'default', 'multiline', 'maxLength'],
       number: ['min', 'max', 'step', 'default', 'unit', 'intent'],
     };
-    const raw = plainObject(
+    const raw = assertPlainRecord(
       item,
       [...baseAllowed, ...typeAllowed[type]],
+      400,
       code,
       'WORK_FIELD_FIELDS'
     );
@@ -579,7 +562,13 @@ export function validateWorkSession(
   options: { errorCode?: WorkErrorCode } = {}
 ): WorkSession {
   const code = options.errorCode ?? 'INVALID_REQUEST';
-  const raw = plainObject(value, ['fields', 'initialValues'], code, 'WORK_SESSION_FIELDS');
+  const raw = assertPlainRecord(
+    value,
+    ['fields', 'initialValues'],
+    400,
+    code,
+    'WORK_SESSION_FIELDS'
+  );
   const fields = validateWorkFields(raw.fields, { errorCode: code });
   if (fields.length === 0) fail(code, 'WORK_SESSION_EMPTY_FIELDS');
   const initialValues = normalizeWorkValues(fields, raw.initialValues, { errorCode: code });

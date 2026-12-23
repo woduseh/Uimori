@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { argv, stderr, stdin } from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { asRecord } from '../../core/plain-record.ts';
 
 const ALLOWED_EXACT = new Set(['search_web']);
 const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif']);
@@ -25,12 +26,6 @@ type ParsedPreToolPayload = {
   conversationId: string;
   rootConversationId: string;
 };
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
 
 function parsePayload(payload: unknown): ParsedPreToolPayload {
   const record = asRecord(payload);

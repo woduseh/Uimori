@@ -1,3 +1,4 @@
+import { canonicalJsonOmitUndefined } from './canonical-json.js';
 import type { EpistemicMode } from './creative-policy.js';
 import type {
   DisclosurePolicy,
@@ -166,15 +167,6 @@ const POLICY_RANK: Readonly<Record<DisclosurePolicy, number>> = {
   hint_only: 1,
   dramatic_irony: 0,
 };
-
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, v]) => v !== undefined)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
-}
 
 export function strictestEpistemicPolicy(
   scopeMode: EpistemicMode,
@@ -394,8 +386,8 @@ export function evaluateNarrativeVisibility(
   // Sort surface-only disclosures strictly by their visible content (NEVER secret id/slug)
   // so withheld secret ordering/identifiers cannot leak via array order.
   surfaceOnlyDisclosures.sort((a, b) => {
-    const ka = canonicalJson(a.holderSurfaces);
-    const kb = canonicalJson(b.holderSurfaces);
+    const ka = canonicalJsonOmitUndefined(a.holderSurfaces);
+    const kb = canonicalJsonOmitUndefined(b.holderSurfaces);
     return ka < kb ? -1 : ka > kb ? 1 : 0;
   });
 
@@ -541,7 +533,7 @@ export function evaluateNarrativeVisibility(
 
   const sortedDurableTruthVisibleIds = [...durableTruthVisibleEpistemicIds].sort();
   const policyKey = sha256Hex(
-    canonicalJson({
+    canonicalJsonOmitUndefined({
       audience: effectiveScope.audience,
       narration: effectiveScope.narration,
       epistemicMode: effectiveScope.epistemicMode,
@@ -551,7 +543,7 @@ export function evaluateNarrativeVisibility(
   );
 
   const visibilityKey = sha256Hex(
-    canonicalJson({
+    canonicalJsonOmitUndefined({
       audience: effectiveScope.audience,
       narration: effectiveScope.narration,
       epistemicMode: effectiveScope.epistemicMode,

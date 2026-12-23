@@ -22,6 +22,7 @@ import {
   type PackageAudioMime,
   type PackageFontMime,
 } from './package-media.js';
+import { assertPlainRecord } from './plain-record.js';
 import { RISU_ASSET_MAX } from './risu-limits.js';
 import {
   isBuiltinThemeId,
@@ -380,22 +381,6 @@ function fail(reason: string): never {
   throw new ValidationError(400, 'NATIVE_WORK_INVALID', reason);
 }
 
-function plainObject(
-  value: unknown,
-  allowed: readonly string[],
-  reason: string
-): Record<string, unknown> {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
-    Reflect.ownKeys(value).some((key) => typeof key !== 'string' || !allowed.includes(key))
-  )
-    fail(reason);
-  return value as Record<string, unknown>;
-}
-
 export function isValidNativeWorkId(value: string): boolean {
   return SAFE_ID_PATTERN.test(value) && !FORBIDDEN_IDS.has(value);
 }
@@ -427,9 +412,11 @@ function uniqueTagList(value: unknown, max: number, reason: string, maxLength = 
 }
 
 export function validateNativeOpeningCard(value: unknown): NativeOpeningCard {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     ['routeId', 'language', 'group', 'coverImageId', 'summary', 'tags', 'recommended'],
+    400,
+    'NATIVE_WORK_INVALID',
     'NATIVE_WORK_OPENING_CARD_FIELDS'
   );
   const card: NativeOpeningCard = {};
@@ -490,9 +477,11 @@ export function validateNativeOpeningCard(value: unknown): NativeOpeningCard {
 }
 
 export function validateNativeOpeningStaging(value: unknown): NativeOpeningStaging {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     ['focalEntityId', 'presentIds', 'absentIds', 'locationId', 'situationTags', 'activeThreadIds'],
+    400,
+    'NATIVE_WORK_INVALID',
     'NATIVE_WORK_OPENING_STAGING_FIELDS'
   );
   const staging: NativeOpeningStaging = {};
@@ -528,9 +517,11 @@ export function validateNativeOpeningStaging(value: unknown): NativeOpeningStagi
 }
 
 export function validateNativeWorkPolicyInheritance(value: unknown): NativeWorkPolicyInheritance {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     ['perspective', 'authorship', 'form', 'context'],
+    400,
+    'NATIVE_WORK_INVALID',
     'NATIVE_WORK_POLICY_INHERITANCE_FIELDS'
   );
   const out: NativeWorkPolicyInheritance = {};
@@ -544,9 +535,11 @@ export function validateNativeWorkPolicyInheritance(value: unknown): NativeWorkP
 }
 
 export function validateNativeProseStyle(value: unknown): NativeProseStyle | undefined {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     ['surface', 'typeface', 'frame', 'dialogue', 'divider', 'dropCap'],
+    400,
+    'NATIVE_WORK_INVALID',
     'NATIVE_WORK_PRESENTATION_PROSE_FIELDS'
   );
   const out: NativeProseStyle = {};
@@ -590,9 +583,11 @@ export function validateNativeProseStyle(value: unknown): NativeProseStyle | und
 }
 
 export function validateNativeStageStyle(value: unknown): NativeStageStyle | undefined {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     ['aspect', 'framing', 'atmosphere'],
+    400,
+    'NATIVE_WORK_INVALID',
     'NATIVE_WORK_PRESENTATION_STAGE_FIELDS'
   );
   const out: NativeStageStyle = {};
@@ -618,9 +613,11 @@ export function validateNativeStageStyle(value: unknown): NativeStageStyle | und
 }
 
 export function validateNativeFigureStyle(value: unknown): NativeFigureStyle | undefined {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     ['style', 'defaultScale'],
+    400,
+    'NATIVE_WORK_INVALID',
     'NATIVE_WORK_PRESENTATION_FIGURE_FIELDS'
   );
   const out: NativeFigureStyle = {};
@@ -643,9 +640,11 @@ export function validateNativeReaderPresentation(
   value: unknown,
   colorPath = 'presentation.reader.colors'
 ): NativeReaderPresentation | undefined {
-  const rawReader = plainObject(
+  const rawReader = assertPlainRecord(
     value,
     ['baseThemeId', 'colors', 'prose', 'stage', 'figure'],
+    400,
+    'NATIVE_WORK_INVALID',
     'NATIVE_WORK_PRESENTATION_READER_FIELDS'
   );
   const reader: NativeReaderPresentation = {};
@@ -686,7 +685,7 @@ export function validateNativeReaderPresentation(
 }
 
 function validateVisualAsset(value: unknown): NativeVisualAsset {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     [
       'role',
@@ -702,6 +701,8 @@ function validateVisualAsset(value: unknown): NativeVisualAsset {
       'framing',
       'alt',
     ],
+    400,
+    'NATIVE_WORK_INVALID',
     'NATIVE_WORK_VISUAL_ASSET_FIELDS'
   );
   if (typeof raw.role !== 'string' || !VISUAL_ROLE_SET.has(raw.role)) {
@@ -761,9 +762,11 @@ function validateVisualAsset(value: unknown): NativeVisualAsset {
     }
   }
   if (raw.framing !== undefined) {
-    const rawFraming = plainObject(
+    const rawFraming = assertPlainRecord(
       raw.framing,
       ['focalX', 'focalY', 'scale'],
+      400,
+      'NATIVE_WORK_INVALID',
       'NATIVE_WORK_VISUAL_ASSET_FRAMING'
     );
     const framing: NativeVisualAssetFraming = {};
@@ -812,9 +815,11 @@ function validateVisualAsset(value: unknown): NativeVisualAsset {
 }
 
 function validateVisualPreset(value: unknown, imageIds: ReadonlySet<string>): NativeVisualPreset {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     ['mode', 'backdropImageId', 'actors', 'focusEntityId', 'focusIndex', 'atmosphere'],
+    400,
+    'NATIVE_WORK_INVALID',
     'NATIVE_WORK_VISUAL_PRESET_FIELDS'
   );
   const out: NativeVisualPreset = {};
@@ -834,7 +839,13 @@ function validateVisualPreset(value: unknown, imageIds: ReadonlySet<string>): Na
       fail('NATIVE_WORK_VISUAL_PRESET_ACTORS');
     }
     const actors: NativeVisualPresetActor[] = raw.actors.map((entry) => {
-      const item = plainObject(entry, ['entityId', 'imageId'], 'NATIVE_WORK_VISUAL_PRESET_ACTOR');
+      const item = assertPlainRecord(
+        entry,
+        ['entityId', 'imageId'],
+        400,
+        'NATIVE_WORK_INVALID',
+        'NATIVE_WORK_VISUAL_PRESET_ACTOR'
+      );
       const imageId = validId(item.imageId, 'NATIVE_WORK_VISUAL_PRESET_ACTOR_IMAGE_ID');
       if (!imageIds.has(imageId)) fail('NATIVE_WORK_VISUAL_PRESET_IMAGE_REFERENCE');
       const entityId =
@@ -876,9 +887,11 @@ export function validateNativeVisualDefinition(
   value: unknown,
   imageIds: ReadonlySet<string>
 ): NativeVisualDefinition | undefined {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     ['guideMd', 'defaultDensity', 'assets', 'expressionAliases', 'presets', 'variants'],
+    400,
+    'NATIVE_WORK_INVALID',
     'NATIVE_WORK_VISUALS_FIELDS'
   );
   const out: NativeVisualDefinition = {};
@@ -976,12 +989,20 @@ export function validateNativeVisualDefinition(
       fail('NATIVE_WORK_VISUALS_VARIANTS');
     }
     const variants: NativeVisualVariant[] = raw.variants.map((item, idx) => {
-      const v = plainObject(
+      const v = assertPlainRecord(
         item,
         ['when', 'reader', 'defaultDensity'],
+        400,
+        'NATIVE_WORK_INVALID',
         'NATIVE_WORK_VISUALS_VARIANT_FIELDS'
       );
-      const whenRaw = plainObject(v.when, ['field', 'equals'], 'NATIVE_WORK_VISUALS_VARIANT_WHEN');
+      const whenRaw = assertPlainRecord(
+        v.when,
+        ['field', 'equals'],
+        400,
+        'NATIVE_WORK_INVALID',
+        'NATIVE_WORK_VISUALS_VARIANT_WHEN'
+      );
       const field = validId(whenRaw.field, 'NATIVE_WORK_VISUALS_VARIANT_FIELD');
       if (typeof whenRaw.equals !== 'string') fail('NATIVE_WORK_VISUALS_VARIANT_EQUALS');
       const equals = whenRaw.equals.trim();
@@ -1009,16 +1030,24 @@ export function validateNativeVisualDefinition(
 }
 
 export function validateNativeWorkPresentation(value: unknown): NativeWorkPresentation | undefined {
-  const raw = plainObject(value, ['reader', 'css'], 'NATIVE_WORK_PRESENTATION_FIELDS');
+  const raw = assertPlainRecord(
+    value,
+    ['reader', 'css'],
+    400,
+    'NATIVE_WORK_INVALID',
+    'NATIVE_WORK_PRESENTATION_FIELDS'
+  );
   const out: NativeWorkPresentation = {};
   if (raw.reader !== undefined) {
     const reader = validateNativeReaderPresentation(raw.reader);
     if (reader) out.reader = reader;
   }
   if (raw.css !== undefined) {
-    const rawCss = plainObject(
+    const rawCss = assertPlainRecord(
       raw.css,
       ['readerCss', 'viewCss'],
+      400,
+      'NATIVE_WORK_INVALID',
       'NATIVE_WORK_PRESENTATION_CSS_FIELDS'
     );
     const css: NativeWorkCssPresentation = {};
@@ -1046,9 +1075,11 @@ export function validateNativeWorkFonts(value: unknown): NativeWorkFont[] | unde
   if (!Array.isArray(value) || value.length > MAX_WORK_FONTS) fail('NATIVE_WORK_FONTS_LIST');
   const seenIds = new Set<string>();
   const fonts: NativeWorkFont[] = value.map((item) => {
-    const f = plainObject(
+    const f = assertPlainRecord(
       item,
       ['id', 'family', 'title', 'blobHash', 'mime', 'weight', 'style', 'display'],
+      400,
+      'NATIVE_WORK_INVALID',
       'NATIVE_WORK_FONT_FIELDS'
     );
     const id = validId(f.id, 'NATIVE_WORK_FONT_ID');
@@ -1095,7 +1126,13 @@ export function validateNativeWorkFonts(value: unknown): NativeWorkFont[] | unde
 }
 
 export function validateNativeWorkAudio(value: unknown): NativeWorkAudioDefinition | undefined {
-  const raw = plainObject(value, ['guideMd', 'tracks', 'themes'], 'NATIVE_WORK_AUDIO_FIELDS');
+  const raw = assertPlainRecord(
+    value,
+    ['guideMd', 'tracks', 'themes'],
+    400,
+    'NATIVE_WORK_INVALID',
+    'NATIVE_WORK_AUDIO_FIELDS'
+  );
   const out: NativeWorkAudioDefinition = {};
   if (raw.guideMd !== undefined) {
     if (typeof raw.guideMd !== 'string' || raw.guideMd.length > MAX_WORK_AUDIO_GUIDE_CHARS) {
@@ -1109,7 +1146,7 @@ export function validateNativeWorkAudio(value: unknown): NativeWorkAudioDefiniti
       fail('NATIVE_WORK_AUDIO_TRACKS_LIST');
     }
     const tracks: NativeWorkAudioTrack[] = raw.tracks.map((item) => {
-      const t = plainObject(
+      const t = assertPlainRecord(
         item,
         [
           'id',
@@ -1123,6 +1160,8 @@ export function validateNativeWorkAudio(value: unknown): NativeWorkAudioDefiniti
           'aliases',
           'tags',
         ],
+        400,
+        'NATIVE_WORK_INVALID',
         'NATIVE_WORK_AUDIO_TRACK_FIELDS'
       );
       const id = validId(t.id, 'NATIVE_WORK_AUDIO_TRACK_ID');
@@ -1199,9 +1238,11 @@ export function validateNativeWorkAudio(value: unknown): NativeWorkAudioDefiniti
     }
     const themes: Record<string, NativeWorkAudioTheme> = {};
     for (const key of themeIdSet) {
-      const th = plainObject(
+      const th = assertPlainRecord(
         (raw.themes as Record<string, unknown>)[key],
         ['label', 'trackIds', 'crossfadeMs'],
+        400,
+        'NATIVE_WORK_INVALID',
         'NATIVE_WORK_AUDIO_THEME_FIELDS'
       );
       if (typeof th.label !== 'string' || !th.label.trim() || th.label.trim().length > 120) {
@@ -1433,7 +1474,7 @@ export function findRestrictedVisualGuideBlobHashes(
 }
 
 export function validateNativeWork(value: unknown): NativeWork {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     [
       'premiseMd',
@@ -1459,6 +1500,8 @@ export function validateNativeWork(value: unknown): NativeWork {
       'translationInstructionsMd',
       'extraTranslationTerms',
     ],
+    400,
+    'NATIVE_WORK_INVALID',
     'NATIVE_WORK_FIELDS'
   );
   if (typeof raw.premiseMd !== 'string' || raw.premiseMd.length > SOURCE_TEXT_MAX_CHARS)
@@ -1477,9 +1520,11 @@ export function validateNativeWork(value: unknown): NativeWork {
   const openingIds = new Set<string>();
   const routeLanguages = new Set<string>();
   const openings: NativeOpening[] = raw.openings.map((item) => {
-    const o = plainObject(
+    const o = assertPlainRecord(
       item,
       ['id', 'title', 'textMd', 'staging', 'card', 'visualPresetId', 'hidden'],
+      400,
+      'NATIVE_WORK_INVALID',
       'NATIVE_WORK_OPENING_FIELDS'
     );
     const id = validId(o.id, 'NATIVE_WORK_OPENING_ID');
@@ -1528,9 +1573,11 @@ export function validateNativeWork(value: unknown): NativeWork {
     }
     const documentIds = new Set<string>();
     const validatedDocs: NativeWorkDocument[] = raw.documents.map((item) => {
-      const d = plainObject(
+      const d = assertPlainRecord(
         item,
         ['id', 'title', 'summary', 'tags', 'entityIds', 'visibility', 'mode', 'textMd'],
+        400,
+        'NATIVE_WORK_INVALID',
         'NATIVE_WORK_DOCUMENT_FIELDS'
       );
       const id = validId(d.id, 'NATIVE_WORK_DOCUMENT_ID');

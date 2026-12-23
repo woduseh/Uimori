@@ -4,6 +4,7 @@ import {
   type IllustrationAppearanceProfile,
 } from './illustration-profiles.js';
 import type { PackageImage } from './package-images.js';
+import { isPlainRecord } from './plain-record.js';
 import type { RisuLoreProjection } from './risu-content.js';
 import {
   hasTranslationGuideContent,
@@ -35,13 +36,7 @@ const LORE_ACTIVATION_MODES = new Set<string>(['model', 'discoverable', 'risu-ke
 export type NativeContentErrorCode = 'NATIVE_PERSONA_INVALID' | 'NATIVE_MODULE_INVALID';
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(
-    value &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      [Object.prototype, null].includes(Object.getPrototypeOf(value)) &&
-      Reflect.ownKeys(value).every((key) => typeof key === 'string')
-  );
+  return isPlainRecord(value);
 }
 
 export function assertAllowedObjectKeys(
@@ -50,7 +45,7 @@ export function assertAllowedObjectKeys(
   label: string,
   errorCode: NativeContentErrorCode
 ): Record<string, unknown> {
-  if (!isPlainObject(value)) {
+  if (!isPlainRecord(value)) {
     throw new ValidationError(400, errorCode, `${label} must be a plain object.`);
   }
   for (const key of Reflect.ownKeys(value)) {

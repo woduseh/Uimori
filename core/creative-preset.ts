@@ -1,3 +1,4 @@
+import { canonicalJsonOmitUndefined } from './canonical-json.js';
 import type { CreativePolicy } from './creative-policy.js';
 import {
   createEmptyNativeCreativeProgram,
@@ -21,6 +22,7 @@ import {
   type NativeTranslationProgramV1,
   type PromptProgram,
 } from './native-creative-program.js';
+import { asRecord } from './plain-record.js';
 import { nativeRisuTriggers } from './risu-native.js';
 import {
   PROMPT_COMPILER_VERSION,
@@ -84,22 +86,7 @@ export type WritingEngineDecision =
       reason: LegacyRisuFallbackReason;
     };
 
-export function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  const record = value as Record<string, unknown>;
-  const entries = Object.keys(record)
-    .sort()
-    .filter((key) => record[key] !== undefined)
-    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`);
-  return `{${entries.join(',')}}`;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
+export { canonicalJsonOmitUndefined as canonicalJson };
 
 export function classifyCreativePreset(authored: MainWritingProgram): CreativePreset {
   if (isNativeCreativeProgram(authored)) {

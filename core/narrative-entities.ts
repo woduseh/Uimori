@@ -3,6 +3,7 @@ import {
   normalizeIllustrationCropRect,
   type IllustrationCropRect,
 } from './illustration-compiler.js';
+import { assertPlainRecord } from './plain-record.js';
 import { ValidationError } from './validation-error.js';
 
 export const NARRATIVE_ENTITY_KINDS = [
@@ -200,22 +201,6 @@ function fail(reason: string): never {
   throw new ValidationError(400, 'NARRATIVE_GRAPH_INVALID', reason);
 }
 
-function plainObject(
-  value: unknown,
-  allowed: readonly string[],
-  reason: string
-): Record<string, unknown> {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
-    Reflect.ownKeys(value).some((key) => typeof key !== 'string' || !allowed.includes(key))
-  )
-    fail(reason);
-  return value as Record<string, unknown>;
-}
-
 export function validateNarrativeId(value: unknown, reason = 'NARRATIVE_ID'): string {
   if (typeof value !== 'string' || !NARRATIVE_ID_PATTERN.test(value) || FORBIDDEN_IDS.has(value))
     fail(reason);
@@ -317,9 +302,11 @@ export function validateNarrativeIdList(value: unknown, max: number, reason: str
 }
 
 export function validateVoiceProfile(value: unknown): VoiceProfile {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     ['baselineMd', 'interiorityMd', 'addressFormsMd', 'avoidanceMd'],
+    400,
+    'NARRATIVE_GRAPH_INVALID',
     'NARRATIVE_VOICE_PROFILE_FIELDS'
   );
   const out: VoiceProfile = {};
@@ -351,17 +338,21 @@ export function validateVoiceProfile(value: unknown): VoiceProfile {
 }
 
 export function validateEntityProjectionConfig(value: unknown): EntityProjectionConfig {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     ['translation', 'illustration', 'storyUi'],
+    400,
+    'NARRATIVE_GRAPH_INVALID',
     'NARRATIVE_PROJECTION_FIELDS'
   );
   const out: EntityProjectionConfig = {};
 
   if (raw.translation !== undefined) {
-    const tr = plainObject(
+    const tr = assertPlainRecord(
       raw.translation,
       ['sourceTerm', 'targetTerm', 'note', 'registerMd'],
+      400,
+      'NARRATIVE_GRAPH_INVALID',
       'NARRATIVE_PROJECTION_TRANSLATION'
     );
     const next: EntityTranslationProjection = {};
@@ -377,9 +368,11 @@ export function validateEntityProjectionConfig(value: unknown): EntityProjection
   }
 
   if (raw.illustration !== undefined) {
-    const ill = plainObject(
+    const ill = assertPlainRecord(
       raw.illustration,
       ['appearanceMd', 'gender', 'referenceImageId', 'outfits', 'activeOutfitId'],
+      400,
+      'NARRATIVE_GRAPH_INVALID',
       'NARRATIVE_PROJECTION_ILLUSTRATION'
     );
     const next: EntityIllustrationProjection = {};
@@ -399,9 +392,11 @@ export function validateEntityProjectionConfig(value: unknown): EntityProjection
         fail('NARRATIVE_PROJECTION_OUTFITS');
       const outfitIds = new Set<string>();
       outfits = ill.outfits.map((item) => {
-        const o = plainObject(
+        const o = assertPlainRecord(
           item,
           ['id', 'name', 'promptMd', 'referenceImageId', 'referenceCrop'],
+          400,
+          'NARRATIVE_GRAPH_INVALID',
           'NARRATIVE_PROJECTION_OUTFIT'
         );
         const id = validateNarrativeId(o.id, 'NARRATIVE_PROJECTION_OUTFIT_ID');
@@ -444,14 +439,26 @@ export function validateEntityProjectionConfig(value: unknown): EntityProjection
   }
 
   if (raw.storyUi !== undefined) {
-    const ui = plainObject(raw.storyUi, ['assetAliases'], 'NARRATIVE_PROJECTION_STORY_UI');
+    const ui = assertPlainRecord(
+      raw.storyUi,
+      ['assetAliases'],
+      400,
+      'NARRATIVE_GRAPH_INVALID',
+      'NARRATIVE_PROJECTION_STORY_UI'
+    );
     const next: EntityStoryUiProjection = {};
     if (ui.assetAliases !== undefined) {
       if (!Array.isArray(ui.assetAliases) || ui.assetAliases.length > NARRATIVE_MAX_ASSET_ALIASES)
         fail('NARRATIVE_PROJECTION_ASSET_ALIASES');
       const seenAliases = new Set<string>();
       next.assetAliases = ui.assetAliases.map((item) => {
-        const a = plainObject(item, ['alias', 'imageId'], 'NARRATIVE_PROJECTION_ASSET_ALIAS');
+        const a = assertPlainRecord(
+          item,
+          ['alias', 'imageId'],
+          400,
+          'NARRATIVE_GRAPH_INVALID',
+          'NARRATIVE_PROJECTION_ASSET_ALIAS'
+        );
         const alias = validateText(
           a.alias,
           120,
@@ -701,19 +708,43 @@ export function validateVisibilityRule(value: unknown): VisibilityRule {
   const raw = value as Record<string, unknown>;
   switch (raw.kind) {
     case 'public':
-      plainObject(raw, ['kind'], 'NARRATIVE_VISIBILITY_PUBLIC');
+      assertPlainRecord(
+        raw,
+        ['kind'],
+        400,
+        'NARRATIVE_GRAPH_INVALID',
+        'NARRATIVE_VISIBILITY_PUBLIC'
+      );
       return { kind: 'public' };
     case 'author-only':
-      plainObject(raw, ['kind'], 'NARRATIVE_VISIBILITY_AUTHOR_ONLY');
+      assertPlainRecord(
+        raw,
+        ['kind'],
+        400,
+        'NARRATIVE_GRAPH_INVALID',
+        'NARRATIVE_VISIBILITY_AUTHOR_ONLY'
+      );
       return { kind: 'author-only' };
     case 'known-by':
-      plainObject(raw, ['kind', 'entityIds'], 'NARRATIVE_VISIBILITY_KNOWN_BY');
+      assertPlainRecord(
+        raw,
+        ['kind', 'entityIds'],
+        400,
+        'NARRATIVE_GRAPH_INVALID',
+        'NARRATIVE_VISIBILITY_KNOWN_BY'
+      );
       return {
         kind: 'known-by',
         entityIds: validateNarrativeIdList(raw.entityIds, 100, 'NARRATIVE_VISIBILITY_ENTITY_IDS'),
       };
     case 'requires-secret':
-      plainObject(raw, ['kind', 'secretId'], 'NARRATIVE_VISIBILITY_REQUIRES_SECRET');
+      assertPlainRecord(
+        raw,
+        ['kind', 'secretId'],
+        400,
+        'NARRATIVE_GRAPH_INVALID',
+        'NARRATIVE_VISIBILITY_REQUIRES_SECRET'
+      );
       return {
         kind: 'requires-secret',
         secretId: validateNarrativeId(raw.secretId, 'NARRATIVE_VISIBILITY_SECRET_ID'),
@@ -724,9 +755,11 @@ export function validateVisibilityRule(value: unknown): VisibilityRule {
 }
 
 export function validatePortableNarrativeGraph(value: unknown): PortableNarrativeGraph {
-  const raw = plainObject(
+  const raw = assertPlainRecord(
     value,
     ['entities', 'relations', 'voiceSeeds', 'epistemics'],
+    400,
+    'NARRATIVE_GRAPH_INVALID',
     'NARRATIVE_PORTABLE_GRAPH_FIELDS'
   );
   if (!Array.isArray(raw.entities) || raw.entities.length > NARRATIVE_MAX_ENTITIES)
@@ -741,7 +774,7 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
   const entityIds = new Set<string>();
   const entitySlugs = new Set<string>();
   const entities: PortableNarrativeEntity[] = raw.entities.map((item) => {
-    const e = plainObject(
+    const e = assertPlainRecord(
       item,
       [
         'id',
@@ -757,6 +790,8 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
         'sortOrder',
         'archived',
       ],
+      400,
+      'NARRATIVE_GRAPH_INVALID',
       'NARRATIVE_PORTABLE_ENTITY_FIELDS'
     );
     const id = validateNarrativeId(e.id, 'NARRATIVE_ENTITY_ID');
@@ -783,7 +818,7 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
   const epistemicIds = new Set<string>();
   const epistemicSlugs = new Set<string>();
   const epistemics: PortableNarrativeEpistemic[] = raw.epistemics.map((item) => {
-    const ep = plainObject(
+    const ep = assertPlainRecord(
       item,
       [
         'id',
@@ -796,6 +831,8 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
         'defaultRevealed',
         'holders',
       ],
+      400,
+      'NARRATIVE_GRAPH_INVALID',
       'NARRATIVE_PORTABLE_EPISTEMIC_FIELDS'
     );
     const id = validateNarrativeId(ep.id, 'NARRATIVE_EPISTEMIC_ID');
@@ -818,7 +855,7 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
       fail('NARRATIVE_EPISTEMIC_HOLDERS_LIMIT');
     const holderIds = new Set<string>();
     const holders: PortableNarrativeEpistemicHolder[] = ep.holders.map((hItem) => {
-      const h = plainObject(
+      const h = assertPlainRecord(
         hItem,
         [
           'holderEntityId',
@@ -828,6 +865,8 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
           'coverStoryMd',
           'permittedCluesMd',
         ],
+        400,
+        'NARRATIVE_GRAPH_INVALID',
         'NARRATIVE_PORTABLE_HOLDER_FIELDS'
       );
       const holderEntityId = validateNarrativeId(h.holderEntityId, 'NARRATIVE_HOLDER_ENTITY_ID');
@@ -848,7 +887,7 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
 
   const relationIds = new Set<string>();
   const relations: PortableNarrativeRelation[] = raw.relations.map((item) => {
-    const r = plainObject(
+    const r = assertPlainRecord(
       item,
       [
         'id',
@@ -861,6 +900,8 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
         'visibility',
         'epistemicId',
       ],
+      400,
+      'NARRATIVE_GRAPH_INVALID',
       'NARRATIVE_PORTABLE_RELATION_FIELDS'
     );
     const id = validateNarrativeId(r.id, 'NARRATIVE_RELATION_ID');
@@ -885,7 +926,7 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
 
   const voiceSeedIds = new Set<string>();
   const voiceSeeds: PortableNarrativeVoiceSeed[] = raw.voiceSeeds.map((item) => {
-    const s = plainObject(
+    const s = assertPlainRecord(
       item,
       [
         'id',
@@ -899,6 +940,8 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
         'textMd',
         'priority',
       ],
+      400,
+      'NARRATIVE_GRAPH_INVALID',
       'NARRATIVE_PORTABLE_VOICE_SEED_FIELDS'
     );
     const id = validateNarrativeId(s.id, 'NARRATIVE_VOICE_SEED_ID');

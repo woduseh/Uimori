@@ -1,3 +1,4 @@
+import { isPlainRecord } from './plain-record.js';
 import type { PromptControl, PromptValue } from './risu-prompt.js';
 import { ValidationError } from './validation-error.js';
 import type {
@@ -64,16 +65,6 @@ const SLOTS = new Set<string>(['response-style', 'reader-preference']);
 
 function failPresetControl(detail: string): never {
   throw new ValidationError(400, 'NATIVE_CREATIVE_PROGRAM_INVALID', detail);
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(
-    value &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      [Object.prototype, null].includes(Object.getPrototypeOf(value)) &&
-      Reflect.ownKeys(value).every((key) => typeof key === 'string')
-  );
 }
 
 function assertPlainObject(
