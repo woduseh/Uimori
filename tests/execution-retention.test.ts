@@ -10,6 +10,7 @@ import {
   pruneUnreferencedIllustrationResearch,
   releaseCompletedIllustrationInputs,
   releaseCompletedJobInputs,
+  releaseCompletedRunInputs,
 } from '../server/execution/execution-retention.js';
 import { PACKAGE_PRESENTATION_RENDERER_VERSION } from '../server/library/package-presentation.js';
 import { PresentationDiskCache } from '../server/library/package-presentation-routes.js';
@@ -712,4 +713,81 @@ test('pruneUnreferencedIllustrationResearch caps ended-only research blobs while
       .prepare('SELECT 1 FROM app_metadata WHERE key=?')
       .get(`illustration-research:${activeHash}`)
   ).toBeDefined();
+});
+
+test('releaseCompletedRunInputs and pruneExpiredExecutionInputs idempotently compact unsettled completed snapshots while preserving messageChanges and receipts', () => {
+  const store = createStore();
+  const chat = createFixtureChat(store, 'snapshot-compaction');
+  const first = completedSource(store, chat.id, 'First scene.');
+  const second = completedSource(store, chat.id, 'Second scene.');
+
+  const firstSaved = store.run(first.runId).snapshot;
+  store.db.prepare('UPDATE runs SET snapshot=? WHERE id=?').run(
+    JSON.stringify({
+      ...firstSaved,
+      settled: undefined,
+      history: [{ revision: 'old-rev', text: 'B'.repeat(4000) }],
+      logicalHistory: [{ id: 'source:old-rev', role: 'assistant', text: 'B'.repeat(4000) }],
+      messageChanges: { removed: ['request:old-rev'], updated: [] },
+      narrativeReceipt: { compilerVersion: 2, authorizedSecretIds: [] },
+    }),
+    first.runId
+  );
+
+  const secondSaved = store.run(second.runId).snapshot;
+  store.db.prepare('UPDATE runs SET snapshot=? WHERE id=?').run(
+    JSON.stringify({
+      ...secondSaved,
+      settled: undefined,
+      history: [{ revision: first.id, text: first.text }],
+      logicalHistory: [
+        { id: `request:${first.id}`, role: 'user', text: 'Req' },
+        { id: `source:${first.id}`, role: 'assistant', text: first.text },
+      ],
+      nativeRisuExecution: {
+        fields: {},
+        request: secondSaved.request,
+        requestPresent: true,
+        messages: [],
+        output: {
+          messages: [
+            { id: `request:${first.id}`, role: 'user', data: 'Updated first req' },
+            { id: `source:${first.id}`, role: 'char', data: first.text },
+            { id: 'current-input', role: 'user', data: secondSaved.request },
+            { id: 'current-output', role: 'char', data: second.text },
+          ],
+          variables: {},
+        },
+      },
+    }),
+    second.runId
+  );
+
+  releaseCompletedRunInputs(store.db, first.runId);
+  const firstAfter = store.run(first.runId).snapshot;
+  expect(firstAfter.settled).toBe(true);
+  expect(firstAfter.history).toEqual([]);
+  expect(firstAfter.logicalHistory).toBeUndefined();
+  expect(firstAfter.messageChanges).toEqual({ removed: ['request:old-rev'], updated: [] });
+  expect(firstAfter.narrativeReceipt).toEqual({ compilerVersion: 2, authorizedSecretIds: [] });
+
+  const report1 = pruneExpiredExecutionInputs(store.db);
+  expect(report1.runs).toBe(1);
+  const secondAfter = store.run(second.runId).snapshot;
+  expect(secondAfter.settled).toBe(true);
+  expect(secondAfter.history).toEqual([]);
+  expect(secondAfter.logicalHistory).toBeUndefined();
+  expect(secondAfter.nativeRisuExecution).toBeUndefined();
+  expect(secondAfter.messageChanges?.updated).toEqual([
+    expect.objectContaining({
+      message: expect.objectContaining({
+        id: `request:${first.id}`,
+        text: 'Updated first req',
+      }),
+    }),
+  ]);
+
+  // Running again is a no-op
+  const report2 = pruneExpiredExecutionInputs(store.db);
+  expect(report2.runs).toBe(0);
 });

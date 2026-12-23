@@ -59,10 +59,7 @@ type BatchSourceRow = Pick<Source, 'id' | 'chatId' | 'runId' | 'text' | 'hash'> 
   requestImagesJson: string | null;
   messageChangesJson: string | null;
   nativeRisuAuthoredJson: string | null;
-  nativeRisuOutputJson: string | null;
-  ownerHistoryJson: string | null;
-  ownerLogicalHistoryJson: string | null;
-  nativeRisuMessagesJson: string | null;
+  legacyNativeSnapshotJson: string | null;
 };
 
 type BatchEditRow = {
@@ -81,20 +78,22 @@ const BATCH_SOURCES_WITH_RUNS_SQL = `SELECT
   s.is_opening AS isOpening,
   r.id AS ownerRunId,
   r.request AS runRequest,
-  json_extract(r.snapshot, '$.packageStart.mode') AS startMode,
-  json_extract(r.snapshot, '$.requestImages') AS requestImagesJson,
-  json_extract(r.snapshot, '$.messageChanges') AS messageChangesJson,
-  json_extract(r.snapshot, '$.nativeRisuAuthored') AS nativeRisuAuthoredJson,
-  json_extract(r.snapshot, '$.nativeRisuExecution.output') AS nativeRisuOutputJson,
-  CASE WHEN json_extract(r.snapshot, '$.nativeRisuExecution.output') IS NOT NULL
-    THEN json_extract(r.snapshot, '$.history')
-  END AS ownerHistoryJson,
-  CASE WHEN json_extract(r.snapshot, '$.nativeRisuExecution.output') IS NOT NULL
-    THEN json_extract(r.snapshot, '$.logicalHistory')
-  END AS ownerLogicalHistoryJson,
-  CASE WHEN json_extract(r.snapshot, '$.nativeRisuExecution.output') IS NOT NULL
-    THEN json_extract(r.snapshot, '$.nativeRisuExecution.messages')
-  END AS nativeRisuMessagesJson
+  CASE WHEN r.snapshot GLOB '*"packageStart"*'
+    THEN json_extract(r.snapshot, '$.packageStart.mode')
+  END AS startMode,
+  CASE WHEN r.snapshot GLOB '*"requestImages"*'
+    THEN json_extract(r.snapshot, '$.requestImages')
+  END AS requestImagesJson,
+  CASE WHEN r.snapshot GLOB '*"messageChanges"*'
+    THEN json_extract(r.snapshot, '$.messageChanges')
+  END AS messageChangesJson,
+  CASE WHEN r.snapshot GLOB '*"nativeRisuAuthored"*'
+    THEN json_extract(r.snapshot, '$.nativeRisuAuthored')
+  END AS nativeRisuAuthoredJson,
+  CASE WHEN r.snapshot GLOB '*"nativeRisuExecution"*'
+    AND COALESCE(json_type(r.snapshot, '$.nativeRisuExecution.output'), 'null') != 'null'
+    THEN r.snapshot
+  END AS legacyNativeSnapshotJson
 FROM sources s
 LEFT JOIN runs r ON r.id = s.run_id
 WHERE s.id IN (SELECT value FROM json_each(?))`;
@@ -120,7 +119,7 @@ function parseJsonColumn<T>(raw: string | null): T | undefined {
 }
 
 export function captureManuscriptHistory(
-  store: Store,
+  store: Pick<Store, 'stmt'>,
   entries: RunSnapshot['history']
 ): PromptHistoryMessage[] {
   if (!entries.length) return [];
@@ -150,7 +149,7 @@ export function captureManuscriptHistory(
     }
   }
 
-  const parsedOwnerHistoryById = new Map<string, RunSnapshot['history']>();
+  const parsedLegacySnapshotsById = new Map<string, RunSnapshot>();
   const missingOriginalIds = new Set<string>();
   for (const entry of entries) {
     const source = sourcesById.get(entry.revision);
@@ -158,12 +157,13 @@ export function captureManuscriptHistory(
       !source ||
       source.runId === null ||
       source.ownerRunId === null ||
-      source.nativeRisuOutputJson === null ||
-      parsedOwnerHistoryById.has(source.id)
+      source.legacyNativeSnapshotJson === null ||
+      parsedLegacySnapshotsById.has(source.id)
     )
       continue;
-    const ownerHistory = parseJsonColumn<RunSnapshot['history']>(source.ownerHistoryJson) ?? [];
-    parsedOwnerHistoryById.set(source.id, ownerHistory);
+    const legacySnapshot = JSON.parse(source.legacyNativeSnapshotJson) as RunSnapshot;
+    parsedLegacySnapshotsById.set(source.id, legacySnapshot);
+    const ownerHistory = legacySnapshot.history ?? [];
     for (const item of ownerHistory) {
       if (item.contentHash == null && !sourcesById.has(item.revision)) {
         missingOriginalIds.add(item.revision);
@@ -226,9 +226,8 @@ export function captureManuscriptHistory(
     const native = parseJsonColumn<RunSnapshot['nativeRisuAuthored']>(
       source.nativeRisuAuthoredJson
     );
-    const output = parseJsonColumn<NonNullable<RunSnapshot['nativeRisuExecution']>['output']>(
-      source.nativeRisuOutputJson
-    );
+    const legacySnapshot = parsedLegacySnapshotsById.get(source.id);
+    const output = legacySnapshot?.nativeRisuExecution?.output;
     if (native)
       native.messages.forEach((message, index) => {
         if (message.role === 'char') sourceMessages.add(`native:${entry.revision}:${index}`);
@@ -236,7 +235,7 @@ export function captureManuscriptHistory(
     else sourceMessages.add(`source:${entry.revision}`);
     if (output) {
       const prior = new Map(accumulated.map((message) => [message.id, message]));
-      const ownerHistory = parsedOwnerHistoryById.get(source.id) ?? [];
+      const ownerHistory = legacySnapshot?.history ?? [];
       const capturedHashes = new Map(
         ownerHistory.map((item) => {
           const hash =
@@ -247,16 +246,13 @@ export function captureManuscriptHistory(
           return [item.revision, hash] as const;
         })
       );
-      const ownerLogicalHistory = parseJsonColumn<RunSnapshot['logicalHistory']>(
-        source.ownerLogicalHistoryJson
-      );
+      const ownerLogicalHistory = legacySnapshot?.logicalHistory;
       const capturedMessages = new Map(
         ownerLogicalHistory?.map((message) => [message.id, message.text]) ??
-          (
-            parseJsonColumn<NonNullable<RunSnapshot['nativeRisuExecution']>['messages']>(
-              source.nativeRisuMessagesJson
-            ) ?? []
-          ).map((message) => [message.id, message.data])
+          (legacySnapshot?.nativeRisuExecution?.messages ?? []).map((message) => [
+            message.id,
+            message.data,
+          ])
       );
       return [
         ...accumulated.filter((message) => message.sourceKind === 'authored-start'),
@@ -338,7 +334,10 @@ export function captureManuscriptHistory(
   }, []);
 }
 
-export function captureLogicalHistory(store: Store, snapshot: RunSnapshot): PromptHistoryMessage[] {
+export function captureLogicalHistory(
+  store: Pick<Store, 'stmt'>,
+  snapshot: RunSnapshot
+): PromptHistoryMessage[] {
   const entries = snapshot.history;
   const folded = captureManuscriptHistory(store, entries);
   const controls = new Map(entries.map((entry) => [entry.revision, entry.sceneContext]));

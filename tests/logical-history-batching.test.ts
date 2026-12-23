@@ -4,6 +4,10 @@ import type { RequestImage } from '../core/request-images.js';
 import type { RunSnapshot } from '../core/types.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
 import { measureSql } from '../server/db/sql-metrics.js';
+import {
+  pruneExpiredExecutionInputs,
+  releaseCompletedRunInputs,
+} from '../server/execution/execution-retention.js';
 import { captureLogicalHistory } from '../server/library/prompt-snapshot.js';
 import { HttpError } from '../server/request-validation.js';
 import type { Store } from '../server/store.js';
@@ -582,5 +586,178 @@ describe('captureLogicalHistory SQLite batching and parity', () => {
     expect(() =>
       captureLogicalHistory(store, snapshotForHistory([{ revision: source.id, text: source.text }]))
     ).toThrow('PROMPT_HISTORY_REQUEST_MISSING');
+  });
+
+  test('guards optional json_extract calls and compacts unsettled completed snapshots to avoid quadratic extraction', () => {
+    const store = createTestStore();
+    const chat = createFixtureChat(store, 'Compacted native Risu scaling');
+    const img = sampleImage('compact-img');
+    const sceneProse = 'Scene narrative body '.repeat(60);
+
+    // 1. Unsettled authored-start completed run with receipts
+    const { run: authoredRun } = commitSceneWithSnapshot(
+      store,
+      chat.id,
+      'Authored start request',
+      `Opening: ${sceneProse}`,
+      {
+        settled: undefined,
+        packageStart: {
+          mode: 'authored',
+          packageId: 'pkg-compact',
+          packageRevision: 1,
+          startId: 'start-compact',
+        } as RunSnapshot['packageStart'],
+        narrativeReceipt: {
+          compilerVersion: 2,
+          authorizedSecretIds: [],
+        } as unknown as RunSnapshot['narrativeReceipt'],
+        visualReceipt: {
+          version: 1,
+          initial: {},
+          beats: [],
+          initialOutfitByEntity: {},
+          activeOutfitByEntity: {},
+        } as unknown as RunSnapshot['visualReceipt'],
+        history: [{ revision: 'synthetic-prior', text: sceneProse }],
+      }
+    );
+
+    // 2. Unsettled standard run with requestImages and nativeRisuAuthored
+    const { run: authoredNativeRun, source: authoredNativeSource } = commitSceneWithSnapshot(
+      store,
+      chat.id,
+      'Authored native turn',
+      `Authored native prose: ${sceneProse}`,
+      {
+        settled: undefined,
+        requestImages: [img],
+        nativeRisuAuthored: {
+          version: 1,
+          action: 'button',
+          greeting: false,
+          messages: [
+            { role: 'user', data: 'Button prompt', requestImageIndexes: [0] },
+            { role: 'char', data: 'Ignored' },
+          ],
+        } as unknown as RunSnapshot['nativeRisuAuthored'],
+        history: store.history(store.chat(chat.id).headRevision),
+      }
+    );
+
+    // 3. 18 unsettled legacy Native Risu runs with O(k) history, logicalHistory, and nativeRisuExecution.output
+    for (let i = 0; i < 18; i++) {
+      const currentHistory = store.history(store.chat(chat.id).headRevision);
+      const priorMessages = captureLogicalHistory(store, snapshotForHistory(currentHistory));
+      const priorNativeMessages = priorMessages
+        .filter((message) => message.sourceKind !== 'authored-start')
+        .map((message) => ({
+          id: message.id,
+          role: message.role === 'user' ? ('user' as const) : ('char' as const),
+          data: message.text,
+        }));
+      const outputMessages = [
+        ...priorNativeMessages.map((message) =>
+          i === 5 && message.id === `native:${authoredNativeSource.id}:0`
+            ? { ...message, data: 'Button prompt (rewritten by native output)' }
+            : message
+        ),
+        { id: 'current-input', role: 'user' as const, data: `Native turn ${i}` },
+        { id: 'current-output', role: 'char' as const, data: `Native prose ${i}: ${sceneProse}` },
+      ];
+      commitSceneWithSnapshot(
+        store,
+        chat.id,
+        `Native turn ${i}`,
+        `Native prose ${i}: ${sceneProse}`,
+        {
+          settled: undefined,
+          history: currentHistory,
+          logicalHistory: priorMessages,
+          nativeRisuExecution: {
+            fields: {},
+            request: `Native turn ${i}`,
+            requestPresent: true,
+            messages: priorNativeMessages,
+            output: {
+              messages: outputMessages,
+              variables: {},
+            },
+          } as RunSnapshot['nativeRisuExecution'],
+        }
+      );
+    }
+
+    const fullHistory = store.history(store.chat(chat.id).headRevision);
+    const beforeMessages = captureLogicalHistory(store, snapshotForHistory(fullHistory));
+    const storedBytesBefore = (
+      store.db
+        .prepare('SELECT SUM(length(snapshot)) AS total FROM runs WHERE chat_id=?')
+        .get(chat.id) as { total: number }
+    ).total;
+
+    // Compact a single unsettled completed run via releaseCompletedRunInputs
+    releaseCompletedRunInputs(store.db, authoredRun.id);
+    const compactedAuthored = store.run(authoredRun.id).snapshot;
+    expect(compactedAuthored.settled).toBe(true);
+    expect(compactedAuthored.history).toEqual([]);
+    expect(compactedAuthored.packageStart?.mode).toBe('authored');
+    expect(compactedAuthored.narrativeReceipt).toBeDefined();
+    expect(compactedAuthored.visualReceipt).toBeDefined();
+
+    // Compact all remaining unsettled completed runs via pruneExpiredExecutionInputs
+    const firstSweep = pruneExpiredExecutionInputs(store.db);
+    expect(firstSweep.runs).toBeGreaterThanOrEqual(19);
+
+    // Idempotent: second sweep performs zero rewrites
+    const secondSweep = pruneExpiredExecutionInputs(store.db);
+    expect(secondSweep.runs).toBe(0);
+
+    // Preserves requestImages and nativeRisuAuthored on compacted runs
+    const compactedNativeAuthored = store.run(authoredNativeRun.id).snapshot;
+    expect(compactedNativeAuthored.settled).toBe(true);
+    expect(compactedNativeAuthored.requestImages).toEqual([img]);
+    expect(compactedNativeAuthored.nativeRisuAuthored?.messages).toHaveLength(2);
+
+    // Stored snapshot size shrinks dramatically (no O(k) history/logicalHistory/nativeRisuExecution)
+    const storedBytesAfter = (
+      store.db
+        .prepare('SELECT SUM(length(snapshot)) AS total FROM runs WHERE chat_id=?')
+        .get(chat.id) as { total: number }
+    ).total;
+    expect(storedBytesAfter).toBeLessThan(storedBytesBefore / 5);
+
+    // Inspect primary SQL and verify guarded json_extract + zero legacy snapshot extraction + exact parity
+    const executedSql: string[] = [];
+    const origStmt = store.stmt.bind(store);
+    const stmtSpy = vi.spyOn(store, 'stmt').mockImplementation((sql: string) => {
+      executedSql.push(sql);
+      return origStmt(sql);
+    });
+    const usage = { statements: 0, elapsedMs: 0 };
+    const afterMessages = measureSql(usage, () =>
+      captureLogicalHistory(store, snapshotForHistory(fullHistory))
+    );
+    stmtSpy.mockRestore();
+
+    expect(afterMessages).toEqual(beforeMessages);
+    expect(usage.statements).toBeLessThanOrEqual(2);
+
+    const primarySql = executedSql.find((sql) => sql.includes('FROM sources s'));
+    expect(primarySql).toBeDefined();
+    // Every optional json_extract in the primary query must be guarded by a CASE WHEN substring check
+    expect(primarySql).not.toMatch(/,\s*json_extract\(r\.snapshot,/);
+    expect(primarySql).not.toContain(
+      "CASE WHEN json_extract(r.snapshot, '$.nativeRisuExecution.output') IS NOT NULL"
+    );
+
+    // Verify all compacted rows return null for legacyNativeSnapshotJson (no quadratic extraction)
+    const primaryRows = origStmt(primarySql!).all(
+      JSON.stringify(fullHistory.map((entry) => entry.revision))
+    ) as { legacyNativeSnapshotJson?: string | null }[];
+    expect(primaryRows).toHaveLength(fullHistory.length);
+    for (const row of primaryRows) {
+      expect(row.legacyNativeSnapshotJson ?? null).toBeNull();
+    }
   });
 });
