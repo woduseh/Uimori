@@ -191,9 +191,13 @@ describe('Antigravity quota and credits parsing', () => {
     expect(authErr.quota).toBeNull();
   });
 
-  test('GET /api/acp/status caches quota and POST /api/acp/quota/refresh forces fresh read', async () => {
+  test('GET /api/acp/status skips quota, ?quota=1 refreshes in background, and POST /api/acp/quota/refresh forces fresh read', async () => {
     const dir = makeTempDir('uimori-acp-quota-route-');
     let calls = 0;
+    let releaseFirstQuota!: () => void;
+    const firstQuotaGate = new Promise<void>((resolve) => {
+      releaseFirstQuota = resolve;
+    });
     const app = await createApp({
       dbPath: join(dir, 'app.sqlite'),
       buildId: 'test-build',
@@ -203,6 +207,8 @@ describe('Antigravity quota and credits parsing', () => {
         args: ['-e', 'setInterval(() => {}, 1000)'],
         quotaProbe: async () => {
           calls += 1;
+          const currentCall = calls;
+          if (currentCall === 1) await firstQuotaGate;
           return {
             authRequired: false,
             quota: {
@@ -215,13 +221,13 @@ describe('Antigravity quota and credits parsing', () => {
                       id: 'gemini-5h',
                       name: 'Five Hour Limit Remaining',
                       window: '5h',
-                      remainingFraction: calls === 1 ? 0.9 : 0.75,
+                      remainingFraction: currentCall === 1 ? 0.9 : 0.75,
                       resetTime: '2026-12-08T23:34:58.000Z',
                     },
                   ],
                 },
               ],
-              credits: { remaining: calls === 1 ? 10 : 25 },
+              credits: { remaining: currentCall === 1 ? 10 : 25 },
               checkedAt: new Date().toISOString(),
             },
           };
@@ -230,25 +236,50 @@ describe('Antigravity quota and credits parsing', () => {
     });
     apps.push(app);
 
-    const first = (await app.inject({ method: 'GET', url: '/api/acp/status' })).json() as AcpStatus;
-    expect(first.quota?.groups[0]?.buckets[0]?.remainingFraction).toBe(0.9);
-    expect(first.quota?.credits).toEqual({ remaining: 10 });
-    expect(calls).toBe(1);
+    const invalidated = vi.spyOn(app.store, 'invalidated');
+    try {
+      // Helper panel status read never triggers or waits on quota probes.
+      const helperStatus = (
+        await app.inject({ method: 'GET', url: '/api/acp/status' })
+      ).json() as AcpStatus;
+      expect(helperStatus.state).toBe('idle');
+      expect(helperStatus.quota).toBeNull();
+      expect(helperStatus.quotaPending).toBeUndefined();
+      expect(calls).toBe(0);
 
-    // Second GET within 30s TTL hits cache.
-    const cached = (
-      await app.inject({ method: 'GET', url: '/api/acp/status' })
-    ).json() as AcpStatus;
-    expect(cached.quota?.credits).toEqual({ remaining: 10 });
-    expect(calls).toBe(1);
+      // Settings status read (?quota=1) returns immediately with quotaPending while probing in background.
+      const pending = (
+        await app.inject({ method: 'GET', url: '/api/acp/status?quota=1' })
+      ).json() as AcpStatus;
+      expect(pending.quota).toBeNull();
+      expect(pending.quotaPending).toBe(true);
+      expect(calls).toBe(1);
 
-    // Explicit refresh bypasses cache.
-    const refreshed = (
-      await app.inject({ method: 'POST', url: '/api/acp/quota/refresh', payload: {} })
-    ).json() as AcpStatus;
-    expect(refreshed.quota?.groups[0]?.buckets[0]?.remainingFraction).toBe(0.75);
-    expect(refreshed.quota?.credits).toEqual({ remaining: 25 });
-    expect(calls).toBe(2);
+      releaseFirstQuota();
+      await vi.waitFor(() => {
+        expect(invalidated).toHaveBeenCalledWith('acp-status');
+      });
+
+      // Subsequent GET within 30s TTL hits cache immediately.
+      const cached = (
+        await app.inject({ method: 'GET', url: '/api/acp/status?quota=1' })
+      ).json() as AcpStatus;
+      expect(cached.quota?.groups[0]?.buckets[0]?.remainingFraction).toBe(0.9);
+      expect(cached.quota?.credits).toEqual({ remaining: 10 });
+      expect(cached.quotaPending).toBeUndefined();
+      expect(calls).toBe(1);
+
+      // Explicit refresh waits and bypasses cache.
+      const refreshed = (
+        await app.inject({ method: 'POST', url: '/api/acp/quota/refresh', payload: {} })
+      ).json() as AcpStatus;
+      expect(refreshed.quota?.groups[0]?.buckets[0]?.remainingFraction).toBe(0.75);
+      expect(refreshed.quota?.credits).toEqual({ remaining: 25 });
+      expect(refreshed.quotaPending).toBeUndefined();
+      expect(calls).toBe(2);
+    } finally {
+      invalidated.mockRestore();
+    }
   });
 });
 

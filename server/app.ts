@@ -845,6 +845,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       stopRetentionCleanup = () => clearInterval(timer);
     }
     if (!forcedClosed && !options.testMode) backups.listen();
+    if (!forcedClosed && !options.testMode) acp.warmUp();
     if (!forcedClosed) pushService?.listen();
     if (!forcedClosed) manuscriptSearch.listen();
     runtime.resume();

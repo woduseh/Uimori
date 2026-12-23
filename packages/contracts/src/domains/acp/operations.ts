@@ -71,6 +71,8 @@ export const acpStatusSchema = z.strictObject({
   loginCommand: z.string(),
   customInstructions: z.string(),
   quota: acpQuotaSnapshotSchema.nullable().optional(),
+  modelsPending: z.boolean().optional(),
+  quotaPending: z.boolean().optional(),
   error: z.string().nullable(),
 });
 
@@ -232,7 +234,13 @@ export const updateAcpInstructionsInput = z.strictObject({
 });
 
 export const acpOperations = {
-  readStatus: defineOperation('acp.readStatus', z.strictObject({}), acpStatusSchema),
+  readStatus: defineOperation(
+    'acp.readStatus',
+    z.strictObject({
+      quota: z.enum(['1', '0']).optional(),
+    }),
+    acpStatusSchema
+  ),
   refreshQuota: defineOperation('acp.refreshQuota', z.strictObject({}), acpStatusSchema),
   reconnect: defineOperation('acp.reconnect', z.strictObject({}), acpStatusSchema),
   updateInstructions: defineOperation(

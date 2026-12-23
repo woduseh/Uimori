@@ -150,10 +150,11 @@ export function AgentPermissionSettings({
   );
 
   const acpQuery = useQuery({
-    queryKey: queryKeys.acpStatus,
+    queryKey: queryKeys.acpStatusQuota,
     queryFn: ({ signal }) =>
-      callEndpoint(acpEndpoints.readStatus, {}, signal) as Promise<AcpStatus>,
+      callEndpoint(acpEndpoints.readStatus, { quota: '1' }, signal) as Promise<AcpStatus>,
     enabled: active,
+    placeholderData: () => queryClient.getQueryData<AcpStatus>(queryKeys.acpStatus),
   });
   const cliUpdateQuery = useQuery<AgentCliUpdateStatus>({
     queryKey: queryKeys.agentCliUpdates,
@@ -192,6 +193,7 @@ export function AgentPermissionSettings({
     try {
       const next = (await callEndpoint(acpEndpoints.reconnect, {})) as AcpStatus;
       queryClient.setQueryData(queryKeys.acpStatus, next);
+      queryClient.setQueryData(queryKeys.acpStatusQuota, next);
     } catch (cause) {
       setReconnectError(toUiMessage(cause, 'Antigravity 연결을 다시 확인하지 못했어요.'));
     } finally {
@@ -206,6 +208,7 @@ export function AgentPermissionSettings({
     try {
       const next = (await callEndpoint(acpEndpoints.refreshQuota, {})) as AcpStatus;
       queryClient.setQueryData(queryKeys.acpStatus, next);
+      queryClient.setQueryData(queryKeys.acpStatusQuota, next);
     } catch (cause) {
       setReconnectError(toUiMessage(cause, 'Antigravity 할당량을 새로고침하지 못했어요.'));
     } finally {
@@ -272,7 +275,7 @@ export function AgentPermissionSettings({
       const savedResult = (await callEndpoint(acpEndpoints.updateInstructions, {
         instructions: shownInstructions,
       })) as { instructions: string };
-      queryClient.setQueryData<AcpStatus>(queryKeys.acpStatus, (current) =>
+      queryClient.setQueriesData<AcpStatus>({ queryKey: queryKeys.acpStatus }, (current) =>
         current ? { ...current, customInstructions: savedResult.instructions } : current
       );
       setInstructionsDraft(null);
@@ -463,6 +466,10 @@ export function AgentPermissionSettings({
                           </div>
                         ))}
                       </div>
+                    ) : acpStatus.quotaPending ? (
+                      <p className="quota-meter-unavailable muted">
+                        {'할당량 정보를 불러오는 중이에요…'}
+                      </p>
                     ) : (
                       <p className="quota-meter-unavailable muted">
                         {'할당량 정보가 제공되지 않아요.'}

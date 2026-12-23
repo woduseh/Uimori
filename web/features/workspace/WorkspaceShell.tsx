@@ -145,6 +145,8 @@ export function WorkspaceShell() {
       icon={HelperIcon}
       aria-expanded={helperOpen}
       aria-controls="helper-panel"
+      onPointerEnter={() => HelperPanel.preload()}
+      onFocus={() => HelperPanel.preload()}
       onClick={() => (helperOpen ? actions.closeHelper() : actions.showSidePanel('helper'))}
     />
   );

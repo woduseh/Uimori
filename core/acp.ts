@@ -89,6 +89,8 @@ export type AcpStatus = {
   loginCommand: string;
   customInstructions: string;
   quota?: AcpQuotaSnapshot | null;
+  modelsPending?: boolean;
+  quotaPending?: boolean;
   error: string | null;
 };
 
