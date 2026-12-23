@@ -36,6 +36,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { subscribeAppHistory } from '../../lib/app-history.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { refValue } from '../library/content-ref.js';
+import { packageResolveKey, type ResolvedPackages } from './package-resolve.js';
 import { clearParkedQueue, type QueuedHandoff, useQueuedSend } from './useQueuedSend.js';
 import { evictChatReaderCache, useReaderLoader } from './useReaderLoader.js';
 import { useStoryDraft } from './useStoryDraft.js';
@@ -815,7 +816,10 @@ export function useStory() {
         : promptWorkspace?.main,
     [queries.pinnedPromptId, queries.pinnedPrompt, promptWorkspace?.main]
   );
-  async function quickChange(kind: 'combination' | 'persona' | 'module' | 'model', value: string) {
+  async function quickChange(
+    kind: 'combination' | 'persona' | 'module' | 'module-remove' | 'model',
+    value: string
+  ) {
     if (
       !detail?.profile ||
       detail.chat.id !== selected ||
@@ -912,14 +916,48 @@ export function useStory() {
         const existing = profile.packageAttachments ?? [];
         if (existing.some((item) => item.id === module.id && item.role === 'module'))
           throw new UiError('이미 연결한 모듈이에요. 채팅 설정에서 확인해 주세요.');
+        const nextAttachments = [
+          ...existing,
+          { id: module.id, revision: module.revision, role: 'module' as const },
+        ];
+        const resolved = (await callEndpoint(libraryEndpoints.resolvePackages, {
+          attachments: nextAttachments,
+        })) as ResolvedPackages;
+        if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return false;
         await callEndpoint(chatEndpoints.updateProfile, {
           chatId,
           expectedRevision: profile.revision,
-          packageAttachments: [
-            ...existing,
-            { id: module.id, revision: module.revision, role: 'module' },
-          ],
+          packageAttachments: nextAttachments,
         });
+        appQueryClient.setQueryData(
+          queryKeys.packageResolve(packageResolveKey(chatId, nextAttachments)),
+          resolved
+        );
+        completion = `“${module.title}” 모듈을 이 채팅에 추가했어요.`;
+      } else if (kind === 'module-remove') {
+        const existing = profile.packageAttachments ?? [];
+        const removed = existing.find((item) => item.id === value && item.role === 'module');
+        if (!removed) return true;
+        const nextAttachments = existing.filter(
+          (item) => !(item.id === value && item.role === 'module')
+        );
+        const resolved = (await callEndpoint(libraryEndpoints.resolvePackages, {
+          attachments: nextAttachments,
+        })) as ResolvedPackages;
+        if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return false;
+        await callEndpoint(chatEndpoints.updateProfile, {
+          chatId,
+          expectedRevision: profile.revision,
+          packageAttachments: nextAttachments,
+        });
+        appQueryClient.setQueryData(
+          queryKeys.packageResolve(packageResolveKey(chatId, nextAttachments)),
+          resolved
+        );
+        const title = library.contents.find((item) => item.id === value)?.title;
+        completion = title
+          ? `“${title}” 모듈을 이 채팅에서 해제했어요.`
+          : '모듈을 이 채팅에서 해제했어요.';
       } else {
         const persona = allContents.find(
           (item) => canUseContentAs(item, 'persona') && refValue(item) === value

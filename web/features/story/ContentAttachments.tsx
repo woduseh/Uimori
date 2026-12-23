@@ -11,7 +11,7 @@ import {
   type Content,
   type Library,
 } from '../../../core/product.js';
-import type { AttachmentPackage, ContentAttachment } from '../../../core/risu-content.js';
+import type { ContentAttachment } from '../../../core/risu-content.js';
 import {
   hasTranslationGuideContent,
   readNativeTranslationGuide,
@@ -22,15 +22,14 @@ import { ContentPicker } from '../library/ContentPicker.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { CloseIcon, LoreIcon, TranslateIcon } from '../../ui/ui-icons.js';
+import {
+  findAttachmentPackage,
+  packageResolveKey,
+  type ResolvedPackages,
+} from './package-resolve.js';
+
 const keyOf = (ref: ContentAttachment) => `${ref.id}@${ref.revision}:${ref.role}`;
 const refValue = (ref: { id: string; revision: number }) => `${ref.id}@${ref.revision}`;
-type ResolvedPackages = {
-  attachments: ContentAttachment[];
-  packages: AttachmentPackage[];
-  required: ContentAttachment[];
-};
-const requestKey = (chatId: string, attachments: ContentAttachment[]) =>
-  `${chatId}/${JSON.stringify(attachments)}`;
 
 export function ContentAttachments({
   profile,
@@ -47,7 +46,7 @@ export function ContentAttachments({
 }) {
   const queryClient = useQueryClient();
   const attachments = profile.packageAttachments ?? [],
-    viewKey = requestKey(profile.chatId, attachments);
+    viewKey = packageResolveKey(profile.chatId, attachments);
   const [changeError, setChangeError] = useState<string | null>(null);
   const latest = useRef({ profile, onChange, onError, viewKey, library });
   latest.current = { profile, onChange, onError, viewKey, library };
@@ -97,7 +96,7 @@ export function ContentAttachments({
       })) as ResolvedPackages;
       if (version.current !== request || latest.current.viewKey !== initialKey) return;
       const current = latest.current.profile;
-      const key = requestKey(current.chatId, next);
+      const key = packageResolveKey(current.chatId, next);
       queryClient.setQueryData(queryKeys.packageResolve(key), value);
       latest.current.onChange({
         ...current,
@@ -155,13 +154,16 @@ export function ContentAttachments({
       />
     );
   }
-  const entries = shown.map((ref, index) => ({ ref, pkg: current?.packages[index] }));
+  const entries = shown.map((ref) => ({
+    ref,
+    pkg: findAttachmentPackage(current?.packages, ref),
+  }));
   function renderAttachment({ ref, pkg }: (typeof entries)[number]) {
     const scope = keyOf(ref),
       automatic = required.has(scope),
-      title = pkg?.title ?? '사용 중인 자료',
       fixedBot = ref.role === 'bot',
       libraryItem = library.contents.find((candidate) => candidate.id === ref.id),
+      title = pkg?.title ?? libraryItem?.title ?? '사용 중인 자료',
       content: Content | undefined =
         libraryItem ??
         (pkg?.nativeRisu

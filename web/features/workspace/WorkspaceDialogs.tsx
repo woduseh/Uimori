@@ -45,6 +45,7 @@ import type { StoryState } from '../story/useStory.js';
 import {
   AppSettingsPanel,
   ChatModelPicker,
+  ChatModulePicker,
   ChatSettingsPanel,
   CommandPalette,
   IllustrationPresetPicker,
@@ -76,6 +77,7 @@ export function buildPaletteEntries({
   onOpenChatSettings,
   onOpenReadingSettings,
   onOpenTasks,
+  onOpenModulePicker,
   onOpenIllustrationPresetPicker,
   onToggleFocus,
   onToggleSidebar,
@@ -106,6 +108,7 @@ export function buildPaletteEntries({
   ) => void;
   onOpenReadingSettings: () => void;
   onOpenTasks: () => void;
+  onOpenModulePicker: () => void;
   onOpenIllustrationPresetPicker: () => void;
   onToggleFocus: () => void;
   onToggleSidebar?: () => void;
@@ -185,6 +188,13 @@ export function buildPaletteEntries({
             label: '읽기 설정',
             icon: ReadingFontIcon,
             run: onOpenReadingSettings,
+          },
+          {
+            id: 'chat-modules',
+            group: 'commands' as const,
+            label: '이 채팅의 모듈',
+            icon: ModuleIcon,
+            run: onOpenModulePicker,
           },
           {
             id: 'illustration-preset',
@@ -364,6 +374,7 @@ export function WorkspaceDialogs() {
       onOpenChatSettings: actions.openChatSettings,
       onOpenReadingSettings: actions.openReadingSettings,
       onOpenTasks: actions.openTasks,
+      onOpenModulePicker: actions.openModulePicker,
       onOpenIllustrationPresetPicker: actions.openIllustrationPresetPicker,
       onToggleFocus: focus ? () => setFocus(false) : actions.startFocusReading,
       onToggleSidebar: actions.toggleSidebar,
@@ -675,6 +686,26 @@ export function WorkspaceDialogs() {
           }}
           onClose={actions.closeModal}
           onManage={actions.openConnectionsSettings}
+        />
+      )}
+      {modal.kind === 'modules' && s.library && s.detail?.profile && (
+        <ChatModulePicker
+          key={s.viewKey}
+          open
+          scopeKey={s.viewKey}
+          profile={s.detail.profile}
+          library={s.library}
+          disabled={s.profileDirty || optionsDirty || optionsBusy || s.hasPendingRequest}
+          pending={s.quickBusy}
+          error={s.error}
+          onToggle={(module, nextActive) => {
+            void s.quickChange(
+              nextActive ? 'module' : 'module-remove',
+              nextActive ? refValue(module) : module.id
+            );
+          }}
+          onClose={actions.closeModal}
+          onOpenSettings={() => actions.openChatSettings('characters')}
         />
       )}
       {modal.kind === 'illustration-preset' && (

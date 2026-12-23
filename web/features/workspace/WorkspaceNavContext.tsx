@@ -110,6 +110,7 @@ export type WorkspaceActions = {
   openNewStoryModelSettings: () => void;
   openOnboardingGuide: () => void;
   openModelPicker: () => void;
+  openModulePicker: () => void;
   openIllustrationPresetPicker: () => void;
   openReadingSettings: () => void;
   startFocusReading: () => void;
@@ -591,6 +592,10 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     s.setError(null);
     dispatch({ type: 'OPEN_MODEL_PICKER' });
   });
+  const openModulePicker = useStableHandler(() => {
+    s.setError(null);
+    dispatch({ type: 'OPEN_MODULE_PICKER' });
+  });
   const openIllustrationPresetPicker = useStableHandler(() => {
     s.setError(null);
     dispatch({ type: 'OPEN_ILLUSTRATION_PRESET_PICKER' });
@@ -778,6 +783,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'OPEN_SETTINGS', tab: 'models', fromNewStory: true }),
       openOnboardingGuide: () => dispatch({ type: 'OPEN_GUIDE' }),
       openModelPicker,
+      openModulePicker,
       openIllustrationPresetPicker,
       openReadingSettings: () => dispatch({ type: 'OPEN_READING_SETTINGS' }),
       startFocusReading: () => {
@@ -850,6 +856,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       useContent,
       openAppSettings,
       openModelPicker,
+      openModulePicker,
       openIllustrationPresetPicker,
       openChatTool,
       setFocus,
