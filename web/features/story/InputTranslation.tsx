@@ -6,8 +6,10 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import {
   hideManualPopover,
   isPopoverBackdropClick,
+  observeOutsideDismiss,
   showManualPopover,
   supportsPopover,
+  type OutsideDismissController,
 } from '../../ui/popover.js';
 import './input-translation.css';
 import '../../ui/activity-status.css';
@@ -31,6 +33,7 @@ export function InputTranslationControls({
   const languageMenu = useRef<HTMLDetailsElement>(null);
   const languageTrigger = useRef<HTMLElement>(null);
   const languagePanel = useRef<HTMLDivElement>(null);
+  const outsideDismissRef = useRef<OutsideDismissController | null>(null);
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
   useLayoutEffect(() => {
     const panelEl = languagePanel.current;
@@ -45,18 +48,40 @@ export function InputTranslationControls({
     }
   }, [disabled]);
   useEffect(() => {
-    if (!languageMenuOpen) return;
-    const outside = (event: PointerEvent) => {
-      const menu = languageMenu.current;
-      if (isPopoverBackdropClick(event, languagePanel.current)) {
+    const controller = observeOutsideDismiss({
+      isOpen: () => Boolean(languageMenu.current?.open),
+      isOutside: (event) => {
+        const menu = languageMenu.current;
+        if (!menu) return false;
+        return (
+          isPopoverBackdropClick(event, languagePanel.current) ||
+          event.target === menu ||
+          !(event.target instanceof Node && menu.contains(event.target))
+        );
+      },
+      onDismiss: () => {
+        const menu = languageMenu.current;
         if (menu) menu.open = false;
-        return;
-      }
-      if (menu && !menu.contains(event.target as Node)) menu.open = false;
+      },
+      onAbort: () => {
+        const menu = languageMenu.current;
+        if (menu && !menu.contains(document.activeElement)) {
+          languageTrigger.current?.focus({ preventScroll: true });
+        }
+      },
+      shouldSwallowClick: (event) => isPopoverBackdropClick(event, languagePanel.current),
+      getGuardedDialog: (event) => {
+        const enclosingDialog =
+          languageMenu.current?.closest<HTMLDialogElement>('dialog:modal') ?? null;
+        return enclosingDialog && event.target === enclosingDialog ? enclosingDialog : null;
+      },
+    });
+    outsideDismissRef.current = controller;
+    return () => {
+      controller.dispose();
+      if (outsideDismissRef.current === controller) outsideDismissRef.current = null;
     };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [languageMenuOpen]);
+  }, []);
   const current =
     INPUT_TRANSLATION_LANGUAGES.find((language) => language.code === translation.language) ??
     INPUT_TRANSLATION_LANGUAGES[0];
@@ -121,6 +146,7 @@ export function InputTranslationControls({
           setLanguageMenuOpen(event.currentTarget.open);
         }}
         onBlur={(event) => {
+          if (outsideDismissRef.current?.isPointerActive()) return;
           if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
         }}
         onKeyDown={(event) => {

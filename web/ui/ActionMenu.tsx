@@ -8,11 +8,12 @@ import {
 } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
-  createClickSwallower,
   hideManualPopover,
   isPopoverBackdropClick,
+  observeOutsideDismiss,
   showManualPopover,
   supportsPopover,
+  type OutsideDismissController,
 } from './popover.js';
 import { MoreIcon } from './ui-icons.js';
 import './ui-controls.css';
@@ -25,7 +26,7 @@ function closeActionMenu(node: HTMLDetailsElement, bodyEl: HTMLElement | null) {
 }
 
 function isOutsideMenu(
-  event: PointerEvent,
+  event: PointerEvent | MouseEvent,
   node: HTMLDetailsElement,
   bodyEl: HTMLElement | null
 ): boolean {
@@ -54,6 +55,7 @@ export function ActionMenu({
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const outsideDismissRef = useRef<OutsideDismissController | null>(null);
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(
     () =>
@@ -172,29 +174,32 @@ export function ActionMenu({
   useEffect(() => {
     // https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task (2026-11-20):
     // a change to the details open attribute fires toggle later, from a queued element task.
-    const clickSwallower = createClickSwallower();
-    const dismiss = (event: PointerEvent) => {
-      clickSwallower.disarm();
-      const node = ref.current;
-      if (
-        !node?.open ||
-        node.querySelector('dialog[open]') ||
-        !isOutsideMenu(event, node, bodyRef.current)
-      )
-        return;
-      const enclosingDialog = node.closest<HTMLDialogElement>('dialog:modal');
-      const hitDialogBackdrop = !!enclosingDialog && event.target === enclosingDialog;
-      closeActionMenu(node, bodyRef.current);
-      if (sheetRef.current || hitDialogBackdrop) {
-        event.preventDefault();
-        event.stopPropagation();
-        clickSwallower.arm(hitDialogBackdrop ? enclosingDialog : null);
-      }
-    };
-    document.addEventListener('pointerdown', dismiss, true);
+    const controller = observeOutsideDismiss({
+      isOpen: () => Boolean(ref.current?.open && !ref.current.querySelector('dialog[open]')),
+      isOutside: (event) => {
+        const node = ref.current;
+        return Boolean(node && isOutsideMenu(event, node, bodyRef.current));
+      },
+      onDismiss: () => {
+        const node = ref.current;
+        if (node) closeActionMenu(node, bodyRef.current);
+      },
+      onAbort: () => {
+        const node = ref.current;
+        if (node && !node.contains(document.activeElement)) {
+          node.querySelector<HTMLElement>(':scope > summary')?.focus({ preventScroll: true });
+        }
+      },
+      shouldSwallowClick: () => sheetRef.current,
+      getGuardedDialog: (event) => {
+        const enclosingDialog = ref.current?.closest<HTMLDialogElement>('dialog:modal') ?? null;
+        return enclosingDialog && event.target === enclosingDialog ? enclosingDialog : null;
+      },
+    });
+    outsideDismissRef.current = controller;
     return () => {
-      clickSwallower.disarm();
-      document.removeEventListener('pointerdown', dismiss, true);
+      controller.dispose();
+      if (outsideDismissRef.current === controller) outsideDismissRef.current = null;
     };
   }, []);
   useEffect(() => {
@@ -321,6 +326,7 @@ export function ActionMenu({
         event.currentTarget.querySelector('summary')?.focus();
       }}
       onBlur={(event) => {
+        if (outsideDismissRef.current?.isPointerActive()) return;
         if (
           event.relatedTarget instanceof Node &&
           !event.currentTarget.contains(event.relatedTarget) &&

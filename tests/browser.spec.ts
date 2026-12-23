@@ -2362,3 +2362,123 @@ test('sidebar search covers the workspace while in-chat search stays local', asy
   await page.keyboard.press('ControlOrMeta+Shift+f');
   await expect(scope).toHaveValue('chat');
 });
+
+test('ActionMenu and ComposerMore satisfy pointer cancellation on desktop, mobile sheet, and inside modal dialogs', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await newChat(page, '포인터 취소 검증');
+
+  // 1. Desktop ActionMenu: press outside -> drag inside -> release keeps menu open;
+  //    press inside -> drag outside -> release keeps menu open;
+  //    press + release outside closes menu.
+  const chatMenu = page.locator('.chat-menu');
+  const chatMenuSummary = chatMenu.locator(':scope > summary');
+  const chatMenuBody = chatMenu.locator(':scope > .action-menu-body');
+  await chatMenuSummary.click();
+  await expect(chatMenu).toHaveAttribute('open', '');
+  await expect(chatMenuBody).toBeVisible();
+
+  const bodyBox = (await chatMenuBody.boundingBox())!;
+  const outsideX = Math.max(12, bodyBox.x - 40);
+  const outsideY = bodyBox.y + 20;
+  const insideX = bodyBox.x + bodyBox.width / 2;
+  const insideY = bodyBox.y + bodyBox.height / 2;
+
+  await page.mouse.move(outsideX, outsideY);
+  await page.mouse.down();
+  await expect(chatMenu).toHaveAttribute('open', '');
+  await page.mouse.move(insideX, insideY);
+  await page.mouse.up();
+  await expect(chatMenu).toHaveAttribute('open', '');
+
+  await page.mouse.move(insideX, insideY);
+  await page.mouse.down();
+  await page.mouse.move(outsideX, outsideY);
+  await page.mouse.up();
+  await expect(chatMenu).toHaveAttribute('open', '');
+
+  await page.mouse.click(outsideX, outsideY);
+  await expect(chatMenu).not.toHaveAttribute('open', '');
+
+  // 2. Desktop ComposerMore: press outside focusable control (textarea) -> drag onto panel -> release stays open.
+  const composerTrigger = page.locator('button[data-composer-more]');
+  const composerPanel = page.locator('.composer-more-panel');
+  const composerInput = page.getByLabel('다음 장면 요청', { exact: true });
+  await composerTrigger.click();
+  await expect(composerPanel).toBeVisible();
+
+  const panelBox = (await composerPanel.boundingBox())!;
+  const inputBox = (await composerInput.boundingBox())!;
+  await page.mouse.move(inputBox.x + inputBox.width / 2, inputBox.y + inputBox.height / 2);
+  await page.mouse.down();
+  await expect(composerPanel).toBeVisible();
+  await page.mouse.move(panelBox.x + panelBox.width / 2, panelBox.y + panelBox.height / 2);
+  await page.mouse.up();
+  await expect(composerPanel).toBeVisible();
+
+  await page.mouse.click(inputBox.x + inputBox.width / 2, inputBox.y + inputBox.height / 2);
+  await expect(composerPanel).toBeHidden();
+
+  // 3. Mobile sheet ActionMenu: press backdrop -> drag onto sheet -> release stays open;
+  //    tap backdrop closes menu without triggering underlying header button.
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await chatMenuSummary.click();
+  await expect(chatMenu).toHaveAttribute('open', '');
+  await expect(chatMenuBody).toBeVisible();
+
+  const mobileBodyBox = (await chatMenuBody.boundingBox())!;
+  const headerButton = page.locator('.workspace-header button:visible').first();
+  const headerButtonBox = (await headerButton.boundingBox())!;
+  await headerButton.evaluate((element) => {
+    const target = element as HTMLElement & { dataset: DOMStringMap };
+    target.dataset.backdropClickThrough = '0';
+    element.addEventListener(
+      'click',
+      () => {
+        target.dataset.backdropClickThrough = '1';
+      },
+      { once: true }
+    );
+  });
+
+  await page.mouse.move(
+    headerButtonBox.x + headerButtonBox.width / 2,
+    headerButtonBox.y + headerButtonBox.height / 2
+  );
+  await page.mouse.down();
+  await expect(chatMenu).toHaveAttribute('open', '');
+  await page.mouse.move(
+    mobileBodyBox.x + mobileBodyBox.width / 2,
+    mobileBodyBox.y + mobileBodyBox.height / 2
+  );
+  await page.mouse.up();
+  await expect(chatMenu).toHaveAttribute('open', '');
+
+  await page.mouse.click(
+    headerButtonBox.x + headerButtonBox.width / 2,
+    headerButtonBox.y + headerButtonBox.height / 2
+  );
+  await expect(chatMenu).not.toHaveAttribute('open', '');
+  expect(await headerButton.getAttribute('data-backdrop-click-through')).toBe('0');
+
+  // 4. Mobile ComposerMore: press outside -> drag onto panel -> release stays open; Escape closes and restores focus.
+  await composerTrigger.click();
+  await expect(composerPanel).toBeVisible();
+  const mobilePanelBox = (await composerPanel.boundingBox())!;
+  await page.mouse.move(
+    headerButtonBox.x + headerButtonBox.width / 2,
+    headerButtonBox.y + headerButtonBox.height / 2
+  );
+  await page.mouse.down();
+  await expect(composerPanel).toBeVisible();
+  await page.mouse.move(
+    mobilePanelBox.x + mobilePanelBox.width / 2,
+    mobilePanelBox.y + mobilePanelBox.height / 2
+  );
+  await page.mouse.up();
+  await expect(composerPanel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(composerPanel).toBeHidden();
+  await expect(composerTrigger).toBeFocused();
+});

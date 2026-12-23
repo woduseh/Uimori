@@ -1,11 +1,12 @@
 import { Switch } from '../../ui/BooleanControls.js';
 import { SHEET_MEDIA } from '../../ui/ActionMenu.js';
 import {
-  createClickSwallower,
   hideManualPopover,
   isPopoverBackdropClick,
+  observeOutsideDismiss,
   showManualPopover,
   supportsPopover,
+  type OutsideDismissController,
 } from '../../ui/popover.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Ellipsis, X } from 'lucide-react';
@@ -37,14 +38,48 @@ export function ComposerMore({
   children,
 }: Props & { children?: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
   const root = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null),
     panel = useRef<HTMLDivElement>(null),
     choice = useRef<HTMLInputElement>(null);
-  const clickSwallower = useRef<ReturnType<typeof createClickSwallower> | null>(null);
-  if (!clickSwallower.current) clickSwallower.current = createClickSwallower();
+  const outsideDismissRef = useRef<OutsideDismissController | null>(null);
   const id = useId();
-  useEffect(() => () => clickSwallower.current?.disarm(), []);
+  useEffect(() => {
+    const controller = observeOutsideDismiss({
+      isOpen: () =>
+        openRef.current && Boolean(root.current && !root.current.querySelector('dialog[open]')),
+      isOutside: (event) => {
+        const node = root.current;
+        if (!node) return false;
+        return (
+          isPopoverBackdropClick(event, panel.current) ||
+          event.target === node ||
+          !(event.target instanceof Node && node.contains(event.target))
+        );
+      },
+      onDismiss: () => setOpen(false),
+      onAbort: () => {
+        const node = root.current;
+        if (node && !node.contains(document.activeElement)) {
+          trigger.current?.focus({ preventScroll: true });
+        }
+      },
+      shouldSwallowClick: (event) =>
+        isPopoverBackdropClick(event, panel.current) ||
+        (typeof matchMedia === 'function' && matchMedia(SHEET_MEDIA).matches),
+      getGuardedDialog: (event) => {
+        const enclosingDialog = root.current?.closest<HTMLDialogElement>('dialog:modal') ?? null;
+        return enclosingDialog && event.target === enclosingDialog ? enclosingDialog : null;
+      },
+    });
+    outsideDismissRef.current = controller;
+    return () => {
+      controller.dispose();
+      if (outsideDismissRef.current === controller) outsideDismissRef.current = null;
+    };
+  }, []);
   useLayoutEffect(() => {
     const panelEl = panel.current;
     if (!open || !panelEl) return;
@@ -59,26 +94,6 @@ export function ComposerMore({
       ) ?? []),
     ].find((node) => !node.matches(':disabled') && node.checkVisibility());
     (first ?? choice.current)?.focus();
-    const outside = (event: PointerEvent) => {
-      clickSwallower.current?.disarm();
-      const node = root.current;
-      if (!node || node.querySelector('dialog[open]')) return;
-      const hitBackdrop = isPopoverBackdropClick(event, panel.current);
-      const hitOutside =
-        hitBackdrop ||
-        event.target === node ||
-        !(event.target instanceof Node && node.contains(event.target));
-      if (!hitOutside) return;
-      setOpen(false);
-      const isSheet = typeof matchMedia === 'function' && matchMedia(SHEET_MEDIA).matches;
-      if (hitBackdrop || isSheet) {
-        event.preventDefault();
-        event.stopPropagation();
-        clickSwallower.current?.arm();
-      }
-    };
-    document.addEventListener('pointerdown', outside, true);
-    return () => document.removeEventListener('pointerdown', outside, true);
   }, [open]);
   useEffect(() => {
     if (disabled) setOpen(false);
@@ -88,6 +103,7 @@ export function ComposerMore({
       className="composer-more"
       ref={root}
       onBlur={(event) => {
+        if (outsideDismissRef.current?.isPointerActive()) return;
         if (
           !event.currentTarget.contains(event.relatedTarget) &&
           !event.currentTarget.querySelector('dialog[open]')

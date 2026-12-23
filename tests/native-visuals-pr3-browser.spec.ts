@@ -1139,9 +1139,27 @@ test('InlineBeatCut preserves full portrait and landscape aspect ratios with obj
   });
   expect(Math.abs(wideMetrics.renderedRatio - wideMetrics.naturalRatio)).toBeLessThan(0.03);
 
-  // Clicking inline cut still opens native <dialog> lightbox.
+  // Clicking inline cut still opens native <dialog> lightbox and supports pointer cancellation.
   await portraitCut.getByTestId('inline-beat-cut-trigger').click();
   const lightbox = page.locator('dialog[data-testid="visual-lightbox"][open]');
+  await expect(lightbox).toBeVisible();
+  const lightboxBox = (await lightbox.boundingBox())!;
+  const backdropX = Math.max(8, lightboxBox.x / 2);
+  const backdropY = Math.max(8, lightboxBox.y / 2);
+  const imageBox = (await lightbox.locator('img').boundingBox())!;
+  // Press on backdrop -> drag onto image -> release must keep lightbox open.
+  await page.mouse.move(backdropX, backdropY);
+  await page.mouse.down();
+  await expect(lightbox).toBeVisible();
+  await page.mouse.move(imageBox.x + imageBox.width / 2, imageBox.y + imageBox.height / 2);
+  await page.mouse.up();
+  await expect(lightbox).toBeVisible();
+  // Press and release on backdrop closes lightbox via native <dialog closedby="any">.
+  await page.mouse.click(backdropX, backdropY);
+  await expect(lightbox).toHaveCount(0);
+
+  // Reopen and verify explicit close button still works.
+  await portraitCut.getByTestId('inline-beat-cut-trigger').click();
   await expect(lightbox).toBeVisible();
   await lightbox.getByTestId('visual-lightbox-close').click();
   await expect(lightbox).toHaveCount(0);
