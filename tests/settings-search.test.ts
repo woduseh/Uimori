@@ -57,6 +57,8 @@ describe('settings search', () => {
     expect(searchSettings(chat, 'ㅈㄱㄴㅌ')[0]?.target).toBe('note');
     expect(searchSettings(chat, '작노')[0]?.target).toBe('note');
     expect(searchSettings(chat, '캐시')[0]?.target).toBe('cache');
+    expect(searchSettings(chat, '모듈')[0]?.key).toBe('characters');
+    expect(searchSettings(chat, 'ㅁㄷ').some((item) => item.key === 'characters')).toBe(true);
   });
   test('uses the same order and destinations for the sidebar, mobile strip and command palette', () => {
     expect(getSettingsCategories(false).map(({ key }) => key)).toEqual([

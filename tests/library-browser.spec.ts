@@ -4,6 +4,7 @@ import { test, expect, type APIRequestContext, type Page, type Locator } from '@
 import type { ChatOptionState } from '../core/chat-options.js';
 import type { AcpSession, AcpStatus } from '../core/acp.js';
 import type { Content, Library, PromptPreset } from '../core/product.js';
+import { createEmptyNativeModule } from '../core/native-module.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { type LibraryOrganization, type LibraryFolder } from '../core/library-organization.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -1295,4 +1296,112 @@ test('LIBROLES native work menus and the all-items picker offer only usable role
   await expect(picker.getByText(title, { exact: true })).toHaveCount(0);
   await picker.getByText(legacy.title, { exact: true }).click();
   await expect(persona).toContainText(legacy.title);
+});
+
+test('Native work chat attachments preserve titles without index shift and composer module picker toggles per-chat modules', async ({
+  page,
+  request,
+}, info) => {
+  const prefix = `CHATMOD ${Date.now()}`;
+  const requiredModRes = await request.post('/api/content', {
+    data: {
+      kind: 'module',
+      title: `${prefix} 필수 모듈`,
+      description: '봇에 기본 포함된 모듈',
+      format: 'native-module-v1',
+      module: createEmptyNativeModule(),
+    },
+  });
+  expect(requiredModRes.ok()).toBe(true);
+  const requiredMod = (await requiredModRes.json()) as Content;
+
+  const extraModRes = await request.post('/api/content', {
+    data: {
+      kind: 'module',
+      title: `${prefix} 채팅 전용 모듈`,
+      description: '특정 채팅에만 추가하는 모듈',
+      format: 'native-module-v1',
+      module: createEmptyNativeModule(),
+    },
+  });
+  expect(extraModRes.ok()).toBe(true);
+  const extraMod = (await extraModRes.json()) as Content;
+
+  const work = createEmptyNativeWork('novel');
+  work.modules = [{ id: requiredMod.id, revision: requiredMod.revision }];
+  const botRes = await request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title: `${prefix} 네이티브 작품`,
+      description: '네이티브 테스트 작품',
+      format: 'native-work-v1',
+      work,
+    },
+  });
+  expect(botRes.ok()).toBe(true);
+  const bot = (await botRes.json()) as Content;
+
+  const chatRes = await request.post('/api/chats', {
+    data: {
+      title: bot.title,
+      botId: bot.id,
+    },
+  });
+  expect(chatRes.ok()).toBe(true);
+  const chat = (await chatRes.json()) as { id: string };
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+
+  // 1. Open composer more menu and toggle per-chat module in ChatModulePicker.
+  const moreBtn = page.locator('button[data-composer-more]');
+  await moreBtn.click();
+  const moduleMenuBtn = page.getByTestId('composer-menu-modules');
+  await expect(moduleMenuBtn).toContainText('모듈 1개');
+  await moduleMenuBtn.click();
+
+  const picker = page.getByRole('dialog', { name: '이 채팅의 모듈', exact: true });
+  await expect(picker).toBeVisible();
+  const requiredBtn = picker.getByRole('button', { name: new RegExp(requiredMod.title) });
+  await expect(requiredBtn).toBeDisabled();
+  await expect(requiredBtn).toContainText('봇 포함');
+
+  const extraBtn = picker.getByRole('button', { name: new RegExp(extraMod.title) });
+  await expect(extraBtn).toHaveAttribute('aria-pressed', 'false');
+  await extraBtn.click();
+  await expect(extraBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(extraBtn).toContainText('추가됨');
+
+  if (visualReview) await captureThemes(picker, info, 'chat-module-picker-active');
+
+  // 2. Jump directly from picker footer to Chat Settings -> 사용 자료 and verify no index shift.
+  await picker.getByRole('button', { name: '사용 자료에서 자세히 보기', exact: true }).click();
+  const settingsDialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+  await expect(settingsDialog).toBeVisible();
+  const attachmentsSection = settingsDialog.getByRole('region', { name: '사용 중인 자료' });
+  await expect(attachmentsSection.locator('.package-attachment-fixed-bot h3')).toHaveText(
+    bot.title
+  );
+  await expect(attachmentsSection.getByText('사용 중인 자료')).toHaveCount(0);
+  await expect(
+    attachmentsSection.locator('article').filter({ hasText: '필수 모듈 (자동 포함)' })
+  ).toContainText(requiredMod.title);
+  await expect(
+    attachmentsSection.locator('article').filter({ hasText: '추가 모듈' })
+  ).toContainText(extraMod.title);
+  await settingsDialog.getByRole('button', { name: '채팅 설정 닫기', exact: true }).click();
+  await expect(settingsDialog).toBeHidden();
+
+  // 3. Re-open composer menu, confirm count updated to 2, then remove extra module cleanly.
+  await moreBtn.click();
+  await expect(moduleMenuBtn).toContainText('모듈 2개');
+  await moduleMenuBtn.click();
+  await expect(picker).toBeVisible();
+  await extraBtn.click();
+  await expect(extraBtn).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+
+  await moreBtn.click();
+  await expect(moduleMenuBtn).toContainText('모듈 1개');
 });

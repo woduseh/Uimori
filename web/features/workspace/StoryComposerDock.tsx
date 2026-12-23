@@ -2,12 +2,14 @@ import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ComponentProps, useMemo, useState } from 'react';
-import { chatSettingsEndpoints, narrativeEndpoints } from '#contracts';
+import { chatSettingsEndpoints, libraryEndpoints, narrativeEndpoints } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { ChatTurnFrameState, TurnDirection } from '../../../core/narrative-ledger.js';
 import { hasNonEmptyTurnDirection } from '../../../core/narrative-ledger-validation.js';
+import { contentModuleRefs } from '../../../core/product.js';
 import { matchingPromptCombination } from '../../../core/prompt-combinations.js';
+import { formatNumber } from '../../lib/format.js';
 import { ActivityStatus } from './ActivityStatus.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -25,6 +27,7 @@ import { IconButton } from '../../ui/IconButton.js';
 import { InputTranslationControls, InputTranslationFeedback } from '../story/InputTranslation.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../story/NextRequestStatus.js';
+import { packageResolveKey, type ResolvedPackages } from '../story/package-resolve.js';
 import { DraftRequestImages } from '../story/RequestImages.js';
 import {
   CloseIcon,
@@ -36,6 +39,7 @@ import {
   ImageAddIcon,
   LoreIcon,
   ModelIcon,
+  ModuleIcon,
   OptionsIcon,
   QueueEndIcon,
   RefreshIcon,
@@ -45,6 +49,7 @@ import {
 import {
   ChatContextDialog,
   ChatModelPicker,
+  ChatModulePicker,
   ChatPromptOptions,
   IllustrationPresetPicker,
   RequestPreviewDialog,
@@ -181,6 +186,33 @@ export function StoryComposerDock() {
       ...state.fixedValues,
     });
   }, [optionsQuery.data, creativePresets]);
+
+  const attachments = s.detail?.profile?.packageAttachments ?? [];
+  const packageResolveViewKey =
+    s.detail?.profile && s.selected ? packageResolveKey(s.selected, attachments) : '';
+  const packageResolveQuery = useQuery<ResolvedPackages>({
+    queryKey: queryKeys.packageResolve(packageResolveViewKey),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        libraryEndpoints.resolvePackages,
+        { attachments },
+        signal
+      ) as Promise<ResolvedPackages>,
+    enabled: Boolean(packageResolveViewKey && attachments.length > 0),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+  const activeModuleCount = useMemo(() => {
+    const ids = new Set<string>();
+    const resolved = packageResolveQuery.data?.attachments ?? attachments;
+    for (const ref of resolved) {
+      if (ref.role === 'module') ids.add(ref.id);
+    }
+    if (!packageResolveQuery.data && s.bot) {
+      for (const mod of contentModuleRefs(s.bot)) ids.add(mod.id);
+    }
+    return ids.size;
+  }, [packageResolveQuery.data, attachments, s.bot]);
 
   return (
     <div className="composer-dock">
@@ -578,6 +610,33 @@ export function StoryComposerDock() {
                       }}
                     />
                   </div>
+                )}
+                {s.library && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    data-closes-composer-menu
+                    data-testid="composer-menu-modules"
+                    disabled={
+                      s.quickBusy ||
+                      optionsBusy ||
+                      optionsDirty ||
+                      s.profileDirty ||
+                      !s.detail?.profile ||
+                      !s.attachmentsReady ||
+                      s.hasPendingRequest
+                    }
+                    onPointerEnter={() => ChatModulePicker.preload()}
+                    onFocus={() => ChatModulePicker.preload()}
+                    onClick={actions.openModulePicker}
+                  >
+                    <ModuleIcon size={18} aria-hidden="true" />
+                    <span>
+                      {activeModuleCount > 0
+                        ? `모듈 ${formatNumber(activeModuleCount)}개`
+                        : '모듈 선택'}
+                    </span>
+                  </button>
                 )}
                 {hasCreativeOptions && (
                   <button
