@@ -31,6 +31,7 @@ import { callEndpoint } from '../../lib/api.js';
 import { type LibraryWriteInput, type LibraryWrite } from '../library/LibraryFolders.js';
 import {
   AppSettingsPanel,
+  HelperPanel,
   IllustrationGallery,
   LibraryPanel,
   ManuscriptSearchPanel,
@@ -434,6 +435,8 @@ export const BotNavigation = memo(function BotNavigation(
       icon={Sparkles}
       aria-current={props.helperExpanded ? 'page' : undefined}
       className={props.helperExpanded ? 'selected' : ''}
+      onPointerEnter={() => HelperPanel.preload()}
+      onFocus={() => HelperPanel.preload()}
       onClick={props.onToggleHelper}
     />
   );

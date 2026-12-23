@@ -137,6 +137,7 @@ export const queryKeys = {
   sceneDeletionImpact: (chatId: string, sourceId: string) =>
     ['scene-deletion-impact', chatId, sourceId] as const,
   acpStatus: ['acp-status'] as const,
+  acpStatusQuota: ['acp-status', 'quota'] as const,
   acpSessionsPrefix: ['acp-sessions'] as const,
   acpSessions: (scopeKey: string) => ['acp-sessions', scopeKey] as const,
   record: (path: string, revision: number | string) => ['record', path, revision] as const,

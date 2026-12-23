@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { acpThoughtOption, type AcpStatus } from '../core/acp.js';
 import {
   extractAgyAccountTier,
@@ -81,26 +81,49 @@ test('extractAgyAccountTier reads both legacy string and Antigravity 1.5 object 
   ).toBe('Google AI Ultra');
 });
 
-test('status() populates Antigravity models before any session exists and clamps idle thought updates', async () => {
+test('status() returns immediately while probing Antigravity models in background and clamps idle thought updates', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'uimori-agy-models-'));
   const probed = parseAgyModelsOutput(SAMPLE_AGY_MODELS_STDOUT);
   let authRequired = false;
+  let calls = 0;
+  let releaseFirstProbe!: () => void;
+  const firstProbeGate = new Promise<void>((resolve) => {
+    releaseFirstProbe = resolve;
+  });
   const app = await createApp({
     dbPath: join(dir, 'app.sqlite'),
     buildId: 'agy-models-test',
     testMode: true,
     acp: {
       executable: process.execPath,
-      modelsProbe: async () =>
-        authRequired
+      modelsProbe: async () => {
+        calls += 1;
+        if (calls === 1) await firstProbeGate;
+        return authRequired
           ? { authRequired: true, configOptions: [] }
-          : { authRequired: false, configOptions: probed },
+          : { authRequired: false, configOptions: probed };
+      },
     },
   });
+  const invalidated = vi.spyOn(app.store, 'invalidated');
   try {
+    // First GET /api/acp/status must not block on slow agy models probe.
+    const initial = (await app.inject('/api/acp/status')).json() as AcpStatus;
+    expect(initial.state).toBe('idle');
+    expect(initial.configOptions).toEqual([]);
+    expect(initial.modelsPending).toBe(true);
+    expect(calls).toBe(1);
+
+    releaseFirstProbe();
+    await vi.waitFor(() => {
+      expect(invalidated).toHaveBeenCalledWith('acp-status');
+    });
+
     const status = (await app.inject('/api/acp/status')).json() as AcpStatus;
     expect(status.state).toBe('idle');
+    expect(status.modelsPending).toBeUndefined();
     expect(status.configOptions.find((item) => item.id === 'model')?.options).toHaveLength(4);
+    expect(calls).toBe(1);
 
     // Insert an idle agy session directly to verify idle updateSession thought clamping
     const now = new Date().toISOString();
@@ -151,6 +174,43 @@ test('status() populates Antigravity models before any session exists and clamps
     expect(signedOut.state).toBe('login_required');
     expect(signedOut.configOptions).toEqual([]);
   } finally {
+    invalidated.mockRestore();
+    await app.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('failed or empty background modelsProbe observes retry cooldown instead of looping SSE invalidations', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'uimori-agy-models-cooldown-'));
+  let calls = 0;
+  const app = await createApp({
+    dbPath: join(dir, 'app.sqlite'),
+    buildId: 'agy-models-cooldown-test',
+    testMode: true,
+    acp: {
+      executable: process.execPath,
+      modelsProbe: async () => {
+        calls += 1;
+        return { authRequired: false, configOptions: [] };
+      },
+    },
+  });
+  const invalidated = vi.spyOn(app.store, 'invalidated');
+  try {
+    const first = (await app.inject('/api/acp/status')).json() as AcpStatus;
+    expect(first.modelsPending).toBe(true);
+    await vi.waitFor(() => {
+      expect(invalidated).toHaveBeenCalledWith('acp-status');
+    });
+    expect(calls).toBe(1);
+
+    // Follow-up GET triggered by SSE does not immediately re-probe during cooldown.
+    const second = (await app.inject('/api/acp/status')).json() as AcpStatus;
+    expect(second.modelsPending).toBeUndefined();
+    expect(second.configOptions).toEqual([]);
+    expect(calls).toBe(1);
+  } finally {
+    invalidated.mockRestore();
     await app.close();
     rmSync(dir, { recursive: true, force: true });
   }

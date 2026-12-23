@@ -285,7 +285,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     queryFn: ({ signal }) =>
       callEndpoint(acpEndpoints.readStatus, {}, signal) as Promise<AcpStatus>,
     enabled: open,
-    staleTime: 15_000,
+    staleTime: 60_000,
   });
 
   const sessionsQuery = useQuery({
@@ -780,6 +780,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     try {
       const next = await callEndpoint(acpEndpoints.reconnect, {});
       queryClient.setQueryData(queryKeys.acpStatus, next);
+      queryClient.setQueryData(queryKeys.acpStatusQuota, next);
       if (selectedSessionId) stream.refresh();
     } catch (cause) {
       setActionError(toUiMessage(cause, '도우미 연결을 다시 확인하지 못했어요.'));

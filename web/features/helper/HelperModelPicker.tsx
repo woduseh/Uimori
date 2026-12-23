@@ -185,7 +185,9 @@ export function HelperModelPicker({
               </div>
             ) : totalCount === 0 ? (
               <p className="helper-picker-empty-group muted">
-                {'표시할 모델 목록을 불러오지 못했어요.'}
+                {status.modelsPending
+                  ? '모델 목록을 불러오는 중이에요…'
+                  : '표시할 모델 목록을 불러오지 못했어요.'}
               </p>
             ) : (
               <div className="helper-picker-list">

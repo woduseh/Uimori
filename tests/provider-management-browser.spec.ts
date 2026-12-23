@@ -1369,7 +1369,9 @@ test('ACP quota, AI credits, NovelAI subscription, and CLI auto-update controls 
 
     error: null,
   });
-  await page.route('**/api/acp/status', async (route) => {
+  await page.route('**/api/acp/status*', async (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('quota')).toBe('1');
     await route.fulfill({
       json: {
         ...acpStatus(),

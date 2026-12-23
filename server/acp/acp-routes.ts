@@ -15,7 +15,9 @@ export function acpRoutes(
   runtime: AcpRuntime,
   authenticated?: (cookie?: string) => boolean
 ): void {
-  registerEndpoint(app, acpEndpoints.readStatus, acpOperations.readStatus, () => runtime.status());
+  registerEndpoint(app, acpEndpoints.readStatus, acpOperations.readStatus, ({ quota }) =>
+    runtime.status({ includeQuota: quota === '1' })
+  );
   registerEndpoint(app, acpEndpoints.refreshQuota, acpOperations.refreshQuota, () =>
     runtime.refreshQuota()
   );

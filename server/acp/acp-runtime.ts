@@ -69,6 +69,8 @@ const CONTEXT_HEADER_END = '[/UIMORI_CONTEXT]';
 const ACP_CUSTOM_INSTRUCTIONS_KEY = 'acp:custom-instructions';
 const ACP_QUOTA_CACHE_MS = 30_000;
 const ACP_MODELS_CACHE_MS = 10 * 60 * 1000;
+const ACP_MODELS_RETRY_MS = 30_000;
+const ACP_VERSION_RETRY_MS = 30_000;
 
 export const UIMORI_ACP_SYSTEM_PROMPT = [
   'Uimori의 창작·편집 도우미입니다. 기본 응답은 자연스러운 한국어이며, 사용자의 의도와 작품의 결에 맞춰 자유롭게 접근하세요.',
@@ -241,9 +243,12 @@ export class AcpRuntime {
   private quotaAt = 0;
   private quotaPromise: Promise<void> | null = null;
   private modelsAt = 0;
+  private modelsRetryAt = 0;
   private modelsPromise: Promise<void> | null = null;
   private lastError: string | null = null;
   private probedVersion = false;
+  private versionRetryAt = 0;
+  private versionPromise: Promise<void> | null = null;
   private pendingExecutableRefresh = false;
   private closePromise: Promise<void> | null = null;
 
@@ -283,8 +288,10 @@ export class AcpRuntime {
   async applyUpdatedExecutable(): Promise<'applied' | 'pending-restart'> {
     this.probedVersion = false;
     this.version = null;
+    this.versionRetryAt = 0;
     this.quotaAt = 0;
     this.modelsAt = 0;
+    this.modelsRetryAt = 0;
     this.configOptions = [];
     if (this.hasActiveAgyTurns()) {
       this.pendingExecutableRefresh = true;
@@ -292,7 +299,24 @@ export class AcpRuntime {
     }
     this.pendingExecutableRefresh = false;
     await this.shutdownProcess('idle');
+    this.warmUp();
     return 'applied';
+  }
+
+  warmUp(): void {
+    if (this.closed) return;
+    const resolved = resolveAcpExecutable(this.currentExecutable());
+    if (!resolved.found && !this.proc?.alive) {
+      this.state = 'missing';
+      return;
+    }
+    if (this.state === 'missing' && resolved.found) {
+      this.state = 'idle';
+    }
+    if (this.state === 'idle') {
+      void this.probeVersionIfNeeded({ notify: true });
+    }
+    void this.probeModelsIfNeeded({ notify: true });
   }
 
   private maybeFlushPendingExecutableRefresh(): void {
@@ -506,32 +530,55 @@ export class AcpRuntime {
     }
   }
 
-  private async probeVersionIfNeeded(): Promise<void> {
-    if (this.probedVersion || this.version || this.customArgs || this.testMode) return;
-    this.probedVersion = true;
+  private async probeVersionIfNeeded(options?: { notify?: boolean }): Promise<void> {
+    if (this.closed || this.version || this.customArgs || this.testMode) return;
+    if (this.probedVersion && Date.now() < this.versionRetryAt) return;
+    if (this.versionPromise) {
+      await this.versionPromise;
+      return;
+    }
     const resolved = resolveAcpExecutable(this.currentExecutable());
     if (!resolved.found) {
       this.state = 'missing';
       return;
     }
-    try {
-      const { stdout } = await execFileAsync(resolved.command, ['--version'], {
-        timeout: 4_000,
-        windowsHide: true,
-        shell: resolved.useShell,
-      });
-      const text = stdout.trim();
-      if (text) this.version = text.split(/\r?\n/u)[0]!.trim();
-    } catch {
-      // Non-fatal; version will also be reported by initialize.
-    }
+    this.probedVersion = true;
+    const notify = options?.notify === true;
+    let shouldNotify = false;
+    this.versionPromise = (async () => {
+      try {
+        const { stdout } = await execFileAsync(resolved.command, ['--version'], {
+          timeout: 4_000,
+          windowsHide: true,
+          shell: resolved.useShell,
+          signal: this.closeController.signal,
+        });
+        if (this.closed) return;
+        const text = stdout.trim();
+        if (text) {
+          this.version = text.split(/\r?\n/u)[0]!.trim();
+          this.versionRetryAt = 0;
+          shouldNotify = notify;
+        } else {
+          this.versionRetryAt = Date.now() + ACP_VERSION_RETRY_MS;
+        }
+      } catch {
+        // Non-fatal; version will also be reported by initialize.
+        this.versionRetryAt = Date.now() + ACP_VERSION_RETRY_MS;
+      }
+    })().finally(() => {
+      this.versionPromise = null;
+      if (shouldNotify && !this.closed) this.store.invalidated('acp-status');
+    });
+    await this.versionPromise;
   }
 
-  private async probeQuotaIfNeeded(force = false): Promise<void> {
+  private async probeQuotaIfNeeded(options?: { force?: boolean; notify?: boolean }): Promise<void> {
     if (this.closed) return;
     if (!this.quotaProbeFn && (this.customArgs || this.testMode)) return;
     const activeState = this.proc?.alive ? 'running' : this.state;
     if (activeState !== 'idle' && activeState !== 'running') return;
+    const force = options?.force === true;
     if (!force && this.quotaAt > 0 && Date.now() - this.quotaAt < ACP_QUOTA_CACHE_MS) return;
     if (this.quotaPromise) {
       await this.quotaPromise;
@@ -542,6 +589,8 @@ export class AcpRuntime {
       ? (cmd: string, paths: AcpPaths) => this.quotaProbeFn!(cmd, paths)
       : (cmd: string, paths: AcpPaths) =>
           probeAcpQuota(cmd, paths, { signal: this.closeController.signal });
+    const notify = options?.notify === true;
+    let shouldNotify = false;
     this.quotaPromise = (async () => {
       try {
         const result = await runner(executable, this.paths);
@@ -556,25 +605,36 @@ export class AcpRuntime {
         this.quotaAt = Date.now();
       } catch {
         this.quotaAt = Date.now();
+      } finally {
+        shouldNotify = notify && !this.closed;
       }
     })().finally(() => {
       this.quotaPromise = null;
+      if (shouldNotify && !this.closed) this.store.invalidated('acp-status');
     });
     await this.quotaPromise;
   }
 
-  private async probeModelsIfNeeded(force = false): Promise<void> {
+  private async probeModelsIfNeeded(options?: {
+    force?: boolean;
+    notify?: boolean;
+  }): Promise<void> {
     if (this.closed) return;
     if (!this.modelsProbeFn && (this.customArgs || this.testMode)) return;
     const activeState = this.proc?.alive ? 'running' : this.state;
     if (activeState !== 'idle' && activeState !== 'running') return;
-    if (
-      !force &&
-      this.configOptions.length > 0 &&
-      this.modelsAt > 0 &&
-      Date.now() - this.modelsAt < ACP_MODELS_CACHE_MS
-    ) {
-      return;
+    const force = options?.force === true;
+    if (!force) {
+      if (
+        this.configOptions.length > 0 &&
+        this.modelsAt > 0 &&
+        Date.now() - this.modelsAt < ACP_MODELS_CACHE_MS
+      ) {
+        return;
+      }
+      if (this.configOptions.length === 0 && Date.now() < this.modelsRetryAt) {
+        return;
+      }
     }
     if (this.modelsPromise) {
       await this.modelsPromise;
@@ -585,6 +645,8 @@ export class AcpRuntime {
       ? (cmd: string, paths: AcpPaths) => this.modelsProbeFn!(cmd, paths)
       : (cmd: string, paths: AcpPaths) =>
           probeAgyModels(cmd, paths, { signal: this.closeController.signal });
+    const notify = options?.notify === true;
+    let shouldNotify = false;
     this.modelsPromise = (async () => {
       try {
         const result = await runner(executable, this.paths);
@@ -592,6 +654,7 @@ export class AcpRuntime {
         if (result.authRequired) {
           this.configOptions = [];
           this.modelsAt = Date.now();
+          this.modelsRetryAt = 0;
           if (!this.proc?.alive) this.state = 'login_required';
           return;
         }
@@ -600,17 +663,28 @@ export class AcpRuntime {
             ? mergeAgyConfigOptions(result.configOptions, this.configOptions)
             : result.configOptions;
           this.modelsAt = Date.now();
+          this.modelsRetryAt = 0;
+        } else {
+          this.modelsRetryAt = Date.now() + ACP_MODELS_RETRY_MS;
         }
       } catch {
         // Non-fatal; session/new and session/load also populate live configOptions.
+        this.modelsRetryAt = Date.now() + ACP_MODELS_RETRY_MS;
+      } finally {
+        shouldNotify = notify && !this.closed;
       }
     })().finally(() => {
       this.modelsPromise = null;
+      if (shouldNotify && !this.closed) this.store.invalidated('acp-status');
     });
     await this.modelsPromise;
   }
 
-  async status(options?: { forceQuota?: boolean }): Promise<AcpStatus> {
+  async status(options?: {
+    includeQuota?: boolean;
+    wait?: boolean;
+    forceQuota?: boolean;
+  }): Promise<AcpStatus> {
     const executable = this.currentExecutable();
     const resolved = resolveAcpExecutable(executable);
     if (!resolved.found && !this.proc?.alive) {
@@ -618,13 +692,26 @@ export class AcpRuntime {
     } else if (this.state === 'missing' && resolved.found) {
       this.state = 'idle';
     }
-    if (this.state === 'idle') {
-      await this.probeVersionIfNeeded();
+    const force = options?.forceQuota === true;
+    const wait = options?.wait === true || force;
+    const includeQuota = options?.includeQuota === true || force;
+    if (wait) {
+      if (this.state === 'idle') {
+        await this.probeVersionIfNeeded();
+      }
+      await Promise.all([
+        includeQuota ? this.probeQuotaIfNeeded({ force }) : Promise.resolve(),
+        this.probeModelsIfNeeded({ force }),
+      ]);
+    } else {
+      if (this.state === 'idle') {
+        void this.probeVersionIfNeeded({ notify: true });
+      }
+      void this.probeModelsIfNeeded({ notify: true });
+      if (includeQuota) {
+        void this.probeQuotaIfNeeded({ notify: true });
+      }
     }
-    await Promise.all([
-      this.probeQuotaIfNeeded(options?.forceQuota === true),
-      this.probeModelsIfNeeded(options?.forceQuota === true),
-    ]);
     const effectiveState = this.proc?.alive ? 'running' : this.state;
     const agyReady = effectiveState === 'idle' || effectiveState === 'running';
     if (!agyReady && !this.proc?.alive) {
@@ -641,13 +728,16 @@ export class AcpRuntime {
       loginCommand: formatAcpLoginCommand(this.paths, executable),
       customInstructions: this.readCustomInstructions(),
       quota: agyReady ? this.quota : null,
+      ...(agyReady && this.modelsPromise ? { modelsPending: true } : {}),
+      ...(agyReady && includeQuota && this.quotaPromise ? { quotaPending: true } : {}),
       error: this.lastError,
     };
   }
 
   async refreshQuota(): Promise<AcpStatus> {
     this.quotaAt = 0;
-    return this.status({ forceQuota: true });
+    this.modelsRetryAt = 0;
+    return this.status({ forceQuota: true, includeQuota: true, wait: true });
   }
 
   readCustomInstructions(): string {
@@ -684,8 +774,10 @@ export class AcpRuntime {
     this.lastError = null;
     this.probedVersion = false;
     this.version = null;
+    this.versionRetryAt = 0;
     this.quotaAt = 0;
     this.modelsAt = 0;
+    this.modelsRetryAt = 0;
     this.configOptions = [];
     await this.shutdownProcess('idle');
     const resolved = resolveAcpExecutable(this.currentExecutable());
@@ -710,7 +802,7 @@ export class AcpRuntime {
       this.lastError = message;
       this.state = isAcpAuthError(message) ? 'login_required' : 'error';
     }
-    return this.status({ forceQuota: true });
+    return this.status({ forceQuota: true, includeQuota: true, wait: true });
   }
 
   private async ensureProcess(): Promise<AcpProcess> {
@@ -1852,6 +1944,7 @@ export class AcpRuntime {
     this.closeController.abort();
     this.failRunningTurns('서버가 종료되어 도우미 요청이 중단됐어요.');
     await Promise.allSettled([
+      this.versionPromise,
       this.quotaPromise,
       this.modelsPromise,
       this.startPromise,
