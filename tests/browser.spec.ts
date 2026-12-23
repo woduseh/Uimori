@@ -844,6 +844,65 @@ test('scene progress seeks within a long manuscript and lands on its bookmark in
   await expect(passage).toBeInViewport();
 });
 
+test('scene navigator bulk replace clears stale preview on query edit and refreshes open reader', async ({
+  page,
+  request,
+}) => {
+  const empty = await postFixtureChat(request, { data: { title: '장면 목록 일괄 바꾸기' } });
+  const transcript = await fixtureTranscript(request, await empty.json());
+  transcript.entries.push(
+    { request: '', text: '은빛 등불이 항구에 켜졌다.', translation: null },
+    { request: '다음 장면', text: '멀리서 은빛 등불이 흔들렸다.', translation: null }
+  );
+  const imported = await request.post('/api/chats/import-transcript', {
+    data: { transcript, idempotencyKey: randomUUID() },
+  });
+  expect(imported.ok(), await imported.text()).toBeTruthy();
+  const { chat } = await imported.json();
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await page.goto(`/?chat=${chat.id}`);
+  await expect(page.getByTestId('source-text').first()).toContainText('은빛 등불이 항구에 켜졌다.');
+  await expect(page.getByTestId('source-text').nth(1)).toContainText(
+    '멀리서 은빛 등불이 흔들렸다.'
+  );
+
+  await page.getByRole('button', { name: '장면 목록 열기' }).click();
+  const dialog = page.getByRole('dialog', { name: '장면 목록' });
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByRole('radio', { name: '본문', exact: true }).click();
+  const searchInput = dialog.getByRole('searchbox', { name: '장면 검색어', exact: true });
+  await searchInput.fill('은빛 등불');
+
+  await dialog.locator('.manuscript-bulk-replace > summary').click();
+  await dialog.getByLabel('바꿀 표현', { exact: true }).fill('붉은 등불');
+  await dialog.getByLabel('바꿀 대상', { exact: true }).selectOption('original');
+  await dialog.getByRole('button', { name: '바꾸기 미리보기', exact: true }).click();
+
+  const preview = dialog.locator('.manuscript-bulk-replace-preview');
+  await expect(preview).toBeVisible();
+  await expect(preview).toContainText('2개 장면, 총 2곳 일치');
+  const applyButton = preview.getByRole('button', { name: '선택 장면 적용 (2개)', exact: true });
+  await expect(applyButton).toBeEnabled();
+
+  await searchInput.fill('은빛');
+  await expect(preview).toBeHidden();
+
+  await searchInput.fill('은빛 등불');
+  await dialog.getByRole('button', { name: '바꾸기 미리보기', exact: true }).click();
+  await expect(preview).toBeVisible();
+  await applyButton.click();
+  await expect(dialog).toContainText('2개 장면에서 2곳을 바꿨어요.');
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId('source-text').first()).toContainText('붉은 등불이 항구에 켜졌다.');
+  await expect(page.getByTestId('source-text').nth(1)).toContainText(
+    '멀리서 붉은 등불이 흔들렸다.'
+  );
+});
+
 test('earlier scenes keep direct original/translation toggle controls in the scene header', async ({
   page,
   request,

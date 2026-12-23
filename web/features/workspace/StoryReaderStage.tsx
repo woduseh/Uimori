@@ -302,6 +302,9 @@ function SceneNavigatorHost() {
     useScenePosition();
   const { openSceneTarget } = useWorkspaceActions();
   const showSceneNavigator = sceneNavigatorEnabled && !focus;
+  const handleReplaced = useStableHandler(() => {
+    if (s.selected) void s.refresh(s.selected);
+  });
 
   if (!s.detail || focus || (!compact && !showSceneNavigator)) return null;
   return (
@@ -320,6 +323,7 @@ function SceneNavigatorHost() {
       onListOpenChange={setSceneList}
       onCurrentLabel={updateScenePosition}
       compactListOpener={sceneListOpener}
+      onReplaced={handleReplaced}
     />
   );
 }
