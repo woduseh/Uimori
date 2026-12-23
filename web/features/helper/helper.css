@@ -1086,33 +1086,7 @@
   padding: 0 20px 0 8px;
 }
 
-/* Harness identity badges and status dots */
-.helper-harness-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  padding: 2px 6px;
-  border-radius: var(--radius-small);
-  border: var(--hairline) solid var(--line);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 0.85em;
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-tight);
-  letter-spacing: 0.01em;
-}
-
-.helper-harness-badge.is-harness-agy {
-  background: var(--info-bg);
-  border-color: var(--info-line);
-  color: var(--info);
-}
-
-.helper-harness-badge.is-subtle {
-  font-weight: var(--weight-medium);
-}
-
+/* Status dots */
 .helper-status-dot {
   width: 6px;
   height: 6px;
@@ -1139,7 +1113,7 @@
   min-width: 0;
   height: var(--control-h-dense);
   min-height: var(--control-h-dense);
-  padding: 0 6px;
+  padding: 0 8px 0 10px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
   background: var(--settings-surface-subtle);

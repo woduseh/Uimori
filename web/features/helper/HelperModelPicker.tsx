@@ -7,11 +7,8 @@ import { CheckIcon, SearchIcon, SettingsIcon } from '../../ui/ui-icons.js';
 import {
   HELPER_DESCRIPTION,
   HELPER_LABEL,
-  HELPER_SHORT_LABEL,
-  helperModelNote,
   helperModelOption,
   helperStateLabel,
-  isAgyHostedClaudeModel,
   isHelperReady,
 } from './harness.js';
 
@@ -56,7 +53,7 @@ export function HelperModelPicker({
     const allChoices = helperModelOption(configOptions)?.options ?? [];
     const filtered = allChoices.filter((choice) => {
       if (!needle) return true;
-      const note = helperModelNote(choice) ?? '';
+      const note = choice.description ?? '';
       const searchable = [choice.name, choice.value, note].join(' ').toLocaleLowerCase();
       return searchable.includes(needle);
     });
@@ -69,8 +66,7 @@ export function HelperModelPicker({
 
   function renderChoice(choice: AcpConfigChoice) {
     const isCurrent = choice.value === selectedModelId;
-    const note = helperModelNote(choice);
-    const agyClaude = isAgyHostedClaudeModel(choice);
+    const note = choice.description;
     return (
       <button
         key={choice.value}
@@ -87,9 +83,6 @@ export function HelperModelPicker({
         <span className="helper-picker-choice-copy">
           <span className="helper-picker-choice-title">
             <strong>{choice.name}</strong>
-            {agyClaude && (
-              <span className="helper-harness-badge is-harness-agy is-subtle">{'AGY 경유'}</span>
-            )}
           </span>
           {note && <small className="muted">{note}</small>}
         </span>
@@ -146,7 +139,6 @@ export function HelperModelPicker({
           <section className="helper-picker-group" aria-label={HELPER_LABEL}>
             <header className="helper-picker-group-head">
               <div className="helper-picker-group-title">
-                <span className="helper-harness-badge is-harness-agy">{HELPER_SHORT_LABEL}</span>
                 <h3>{HELPER_LABEL}</h3>
                 {status.accountTier && (
                   <span className="helper-picker-tier">{status.accountTier}</span>
