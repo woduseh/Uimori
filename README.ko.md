@@ -9,9 +9,9 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.71.6` · DB 스키마 31**
+> **현재 버전 `v0.71.7` · DB 스키마 31**
 >
-> RisuAI 자료에서 `{{setvar::x}}`로 값을 지운 뒤 변수 태그가 그대로 보이거나 메시지 전송이 중단되던 문제를 고쳤어요. [v0.71.6 릴리스 노트](docs/releases/v0.71.6.md) · [업데이트 안내](docs/UPDATES.md)
+> 도우미 패널을 열 때 발생하던 선딜레이를 없애고, 입력창 메뉴에서 채팅별 모듈을 바로 붙이거나 뗄 수 있게 개선했어요. 네이티브 작품 채팅의 `사용 자료` 표시 밀림도 함께 고쳤어요. [v0.71.7 릴리스 노트](docs/releases/v0.71.7.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 화면 미리보기
 
@@ -25,11 +25,11 @@
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.71.6` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.71.7` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.71.6 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.71.7 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
