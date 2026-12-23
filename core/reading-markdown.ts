@@ -856,19 +856,56 @@ export function compileReadingMarkdown(
 
 const fenceOpening = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
 const fenceClosing = /^ {0,3}(`{3,}|~{3,})[\t ]*$/u;
-export function splitCompletedParagraphBlocks(text: string): {
-  blocks: string[];
-  pending: string;
-} {
-  let fence: string | undefined;
-  let storyUi = false;
-  let blockStart = 0;
-  let boundary = 0;
-  let offset = 0;
-  const blocks: string[] = [];
-  for (const line of text.split(/(?<=\n)/u)) {
-    offset += line.length;
-    const content = line.replace(/\r?\n$/u, '');
+
+export type ParagraphBlockCursor = {
+  readonly text: string;
+  readonly blocks: readonly string[];
+  readonly pending: string;
+  readonly scannedEnd: number;
+  readonly blockStart: number;
+  readonly boundary: number;
+  readonly fence: string | undefined;
+  readonly storyUi: boolean;
+};
+
+export function createParagraphBlockCursor(): ParagraphBlockCursor {
+  return {
+    text: '',
+    blocks: [],
+    pending: '',
+    scannedEnd: 0,
+    blockStart: 0,
+    boundary: 0,
+    fence: undefined,
+    storyUi: false,
+  };
+}
+
+export function advanceParagraphBlockCursor(
+  previous: ParagraphBlockCursor | null,
+  text: string
+): ParagraphBlockCursor {
+  if (previous && previous.text === text) return previous;
+  const canReuse =
+    previous !== null &&
+    previous.scannedEnd > 0 &&
+    text.length >= previous.text.length &&
+    text.slice(0, previous.text.length) === previous.text;
+  let fence = canReuse ? previous.fence : undefined;
+  let storyUi = canReuse ? previous.storyUi : false;
+  let blockStart = canReuse ? previous.blockStart : 0;
+  let boundary = canReuse ? previous.boundary : 0;
+  let pos = canReuse ? previous.scannedEnd : 0;
+  let newBlocks: string[] | null = null;
+
+  while (pos < text.length) {
+    const nl = text.indexOf('\n', pos);
+    if (nl < 0) break;
+    const offset = nl + 1;
+    const contentEnd = nl > pos && text.charCodeAt(nl - 1) === 13 ? nl - 1 : nl;
+    const content = text.slice(pos, contentEnd);
+    pos = offset;
+
     if (fence) {
       const closing = content.match(fenceClosing)?.[1];
       if (closing?.[0] === fence[0] && closing.length >= fence.length) fence = undefined;
@@ -879,23 +916,54 @@ export function splitCompletedParagraphBlocks(text: string): {
       fence = opening[1];
       continue;
     }
-    const contentWithoutInlineCode = content.replace(/(`+)[^\r\n]*?\1/gu, '');
-    const opened = Math.max(
-      contentWithoutInlineCode.lastIndexOf('<story-ui'),
-      contentWithoutInlineCode.lastIndexOf('<a2ui>')
-    );
-    const closed = Math.max(
-      contentWithoutInlineCode.lastIndexOf('</story-ui>'),
-      contentWithoutInlineCode.lastIndexOf('</a2ui>')
-    );
-    if (opened > closed) storyUi = true;
-    else if (closed >= 0) storyUi = false;
-    if (!storyUi && line.endsWith('\n') && !content.trim()) {
+    if (content.includes('<')) {
+      const contentWithoutInlineCode = content.includes('`')
+        ? content.replace(/(`+)[^\r\n]*?\1/gu, '')
+        : content;
+      const opened = Math.max(
+        contentWithoutInlineCode.lastIndexOf('<story-ui'),
+        contentWithoutInlineCode.lastIndexOf('<a2ui>')
+      );
+      const closed = Math.max(
+        contentWithoutInlineCode.lastIndexOf('</story-ui>'),
+        contentWithoutInlineCode.lastIndexOf('</a2ui>')
+      );
+      if (opened > closed) storyUi = true;
+      else if (closed >= 0) storyUi = false;
+    }
+    if (!storyUi && !content.trim()) {
       const chunk = text.slice(blockStart, offset);
-      if (chunk.trim()) blocks.push(chunk);
+      if (chunk.trim()) {
+        if (!newBlocks) newBlocks = [];
+        newBlocks.push(chunk);
+      }
       blockStart = offset;
       boundary = offset;
     }
   }
-  return { blocks, pending: text.slice(boundary) };
+
+  const blocks = canReuse
+    ? newBlocks
+      ? [...previous.blocks, ...newBlocks]
+      : previous.blocks
+    : (newBlocks ?? []);
+
+  return {
+    text,
+    blocks,
+    pending: text.slice(boundary),
+    scannedEnd: pos,
+    blockStart,
+    boundary,
+    fence,
+    storyUi,
+  };
+}
+
+export function splitCompletedParagraphBlocks(text: string): {
+  blocks: string[];
+  pending: string;
+} {
+  const result = advanceParagraphBlockCursor(null, text);
+  return { blocks: result.blocks as string[], pending: result.pending };
 }

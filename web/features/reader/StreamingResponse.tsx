@@ -14,7 +14,6 @@ import {
   stripIncompleteStreamingMediaTail,
 } from '../../../core/native-media.js';
 import {
-  splitCompletedParagraphBlocks,
   type ReadingImageAliases,
   type UnresolvedImagePolicy,
 } from '../../../core/reading-markdown.js';
@@ -24,6 +23,7 @@ import { HelperMessageProse } from '../helper/HelperMessageProse.js';
 import { LegacyStoryUi, StoryUi } from './LazyStoryUi.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
+import { useParagraphBlocks } from '../../lib/useParagraphBlocks.js';
 import { PlainProse, Prose } from './Prose.js';
 import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
 import { useOptionalPresentation } from '../workspace/PresentationContext.js';
@@ -90,6 +90,7 @@ const StreamingProse = memo(function StreamingProse({
 }) {
   const disableBotAssets = !botAssetsEnabled;
   const effectiveAliases = disableBotAssets ? undefined : imageAliases;
+  const { blocks, pending } = useParagraphBlocks(text, !finished);
   if (finished) {
     return text ? (
       <Prose
@@ -100,7 +101,6 @@ const StreamingProse = memo(function StreamingProse({
       />
     ) : null;
   }
-  const { blocks, pending } = splitCompletedParagraphBlocks(text);
   return (
     <>
       {blocks.map((block, index) => (
@@ -129,8 +129,8 @@ const StreamingHelperText = memo(function StreamingHelperText({
   text: string;
   finished: boolean;
 }) {
+  const { blocks, pending } = useParagraphBlocks(text, !finished);
   if (finished) return text ? <HelperMessageProse text={text} /> : null;
-  const { blocks, pending } = splitCompletedParagraphBlocks(text);
   const last = pending.includes('<story-ui')
     ? scanStoryUi(pending, { streaming: true }).at(-1)
     : undefined;
@@ -213,7 +213,16 @@ export const StreamingStoryText = memo(function StreamingStoryText({
 });
 
 const THOUGHT_TAIL_CHARS = 600;
+const THOUGHT_TAIL_WINDOW_CHARS = THOUGHT_TAIL_CHARS * 4;
 export function thoughtTail(thought: string) {
+  if (thought.length > THOUGHT_TAIL_WINDOW_CHARS) {
+    const windowed = thought.slice(-THOUGHT_TAIL_WINDOW_CHARS).replaceAll('**', '').trim();
+    if (windowed.length > THOUGHT_TAIL_CHARS) {
+      const tail = windowed.slice(-THOUGHT_TAIL_CHARS);
+      const start = tail.search(/\s/u);
+      return '…' + tail.slice(start < 0 ? 0 : start).trimStart();
+    }
+  }
   const plain = thought.replaceAll('**', '').trim();
   if (plain.length <= THOUGHT_TAIL_CHARS) return plain;
   const tail = plain.slice(-THOUGHT_TAIL_CHARS);

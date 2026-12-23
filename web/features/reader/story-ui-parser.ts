@@ -1,10 +1,11 @@
 import { useMemo, useRef } from 'react';
 import {
+  advanceStoryUiScanCursor,
   hasStoryUiMarkup,
   scanStoryUi,
   type ScanStoryUiOptions,
+  type StoryUiScanCursor,
   type StoryUiSegment,
-  untaggedStoryUiSegments,
 } from '#story-ui/scan';
 
 export const hasStoryUi = hasStoryUiMarkup;
@@ -44,11 +45,12 @@ export function reconcileStoryUiSegments(
 }
 
 export function useStoryUiSegments(text: string, streaming = false): StoryUiSegment[] {
+  const cursorRef = useRef<StoryUiScanCursor | null>(null);
   const previousRef = useRef<StoryUiSegment[] | null>(null);
   return useMemo(() => {
-    const next = hasStoryUi(text)
-      ? scanStoryUi(text, { streaming })
-      : (untaggedStoryUiSegments(text) ?? []);
+    const nextCursor = advanceStoryUiScanCursor(cursorRef.current, text, { streaming });
+    cursorRef.current = nextCursor;
+    const next = nextCursor.segments as StoryUiSegment[];
     const reconciled = reconcileStoryUiSegments(previousRef.current, next) ?? next;
     previousRef.current = reconciled;
     return reconciled;

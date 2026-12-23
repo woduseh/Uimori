@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy } from 'lucide-react';
-import { splitCompletedParagraphBlocks } from '../../../core/reading-markdown.js';
+import { useParagraphBlocks } from '../../lib/useParagraphBlocks.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { PlainProse, Prose } from '../reader/Prose.js';
@@ -118,7 +118,7 @@ export const StreamingHelperMessageProse = memo(function StreamingHelperMessageP
 }: {
   text: string;
 }) {
-  const { blocks, pending } = splitCompletedParagraphBlocks(text);
+  const { blocks, pending } = useParagraphBlocks(text);
   const last = hasStoryUiMarkup(pending)
     ? scanStoryUi(pending, { streaming: true }).at(-1)
     : undefined;
