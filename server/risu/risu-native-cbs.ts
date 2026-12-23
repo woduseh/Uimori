@@ -84,10 +84,11 @@ export function nativeRisuVariableDefaults(
   defaultVariables: string,
   templateDefaultVariables?: string
 ) {
-  return Object.fromEntries([
-    ...parseKeyValue(templateDefaultVariables),
-    ...parseKeyValue(defaultVariables),
-  ]);
+  // Risu uses the first matching declaration, looking in the card before the preset.
+  const defaults: Record<string, string> = Object.create(null);
+  for (const source of [defaultVariables, templateDefaultVariables])
+    for (const [key, value] of parseKeyValue(source)) defaults[key] ??= value;
+  return defaults;
 }
 
 function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]) {
@@ -153,7 +154,13 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
         : Object.hasOwn(defaults, key)
           ? defaults[key]!
           : 'null',
-    setChatVar: (key, value) => {
+    setChatVar: (key, value: string | undefined) => {
+      // The snapshot passes args[1] verbatim. An omitted argument clears the override,
+      // whereas a trailing "::" explicitly stores an empty string.
+      if (value === undefined) {
+        delete variables[key];
+        return;
+      }
       Object.defineProperty(variables, key, {
         value,
         writable: true,
@@ -339,6 +346,9 @@ export function createNativeRisuCbsSession(signal?: AbortSignal) {
       evaluating = true;
       try {
         const result = await current.run({ text, context });
+        // The worker returns the full state. Apply removals only after a successful evaluation.
+        for (const key of Object.keys(context.variables))
+          if (!Object.hasOwn(result.variables, key)) delete context.variables[key];
         for (const [key, value] of Object.entries(result.variables))
           Object.defineProperty(context.variables, key, {
             value,

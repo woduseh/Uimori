@@ -7,7 +7,6 @@ import {
 import { validateRisuPrompt, type RisuPrompt } from '../../core/risu-prompt.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
-import { resolveTemplateVariableContext } from '../../core/template-variables.js';
 import type { RisuContentSource } from '../../core/risu-native.js';
 import { nativeRisuContext, nativeRisuPromptContext } from './risu-native-context.js';
 import { evaluateNativeRisuFields } from './risu-native-cbs.js';
@@ -81,10 +80,7 @@ export async function prepareNativeRisuPreset(snapshot: RunSnapshot): Promise<Ru
       )
     ),
     context: {
-      variables: {
-        ...resolveTemplateVariableContext(snapshot.profile).variables,
-        ...base?.variables,
-      },
+      variables: base?.variables ?? identity.variables ?? {},
       globalVariables: base?.globalVariables ?? {},
       messages:
         snapshot.nativeRisuExecution?.messages ??

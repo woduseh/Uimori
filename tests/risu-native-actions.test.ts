@@ -13,12 +13,17 @@ import { captureLogicalHistory } from '../server/library/prompt-snapshot.js';
 import { applyNativeRisuAction, nativeSourceSnapshot } from '../server/risu/risu-native-actions.js';
 import { disposeNativeRisuChatSessions } from '../server/risu/risu-native-lua-session.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
-import { completedSource, createTestStore } from './fixtures/story.js';
+import { completedSource, createTestStore, reopenTestStore } from './fixtures/story.js';
 import { nativeContent } from './fixtures/native-content.js';
 
 const script = `
 onButtonClick = async(function(id, name)
   setChatVar(id, "seen", getChatLength(id))
+  if name == "reset" then
+    cbs("{{setvar::seen}}{{setvar::empty::}}")
+    setChatVar(id, "viaLua", getChatVar(id, "seen"))
+    setChatVar(id, "viaCbs", cbs("{{getvar::seen}}"))
+  end
   if name == "edit" then setChat(id, 1, "Revised") end
   if name == "append" then addChat(id, "char", "Added") end
   if name == "delete" then removeChat(id, 0) removeChat(id, 0) end
@@ -120,6 +125,17 @@ test('a restored Risu scene serves its illustration and accepts an action only o
     source.text,
     'Added',
   ]);
+});
+
+test('Lua sees omitted CBS values as unset and the removal survives reopening the chat', async () => {
+  const { store, id, add, command } = fixture();
+  add('A quiet room');
+  await command('variables')();
+  expect(readChatVariables(store, id).values.seen).toBe('2');
+  await command('reset')();
+  const saved = readChatVariables(reopenTestStore(store), id).values;
+  expect(saved).not.toHaveProperty('seen');
+  expect(saved).toMatchObject({ empty: '', viaLua: 'null', viaCbs: 'null' });
 });
 
 test('an action changing only variables preserves the whole branch when a scene is excluded', async () => {

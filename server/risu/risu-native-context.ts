@@ -241,9 +241,13 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
       snapshot.profile?.authorNote ||
       (typeof presetAuthorNote === 'string' ? presetAuthorNote : ''),
     chatAuthorNote: snapshot.profile?.authorNote ?? '',
+    ...(typeof presetSource?.templateDefaultVariables === 'string'
+      ? { templateDefaultVariables: presetSource.templateDefaultVariables }
+      : {}),
+    // Execution holds a full snapshot. Merging the pre-turn values would resurrect cleared keys.
     variables: {
-      ...resolveTemplateVariableContext(snapshot.profile).variables,
-      ...snapshot.nativeRisuExecution?.variables,
+      ...(snapshot.nativeRisuExecution?.variables ??
+        resolveTemplateVariableContext(snapshot.profile).variables),
     },
     messages: nativeRisuMessages(snapshot),
     assetUrls,
