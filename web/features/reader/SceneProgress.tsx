@@ -185,9 +185,6 @@ export function SceneProgress({
               setHover(Math.max(0, Math.min(1, amount)));
             }}
             onPointerLeave={() => setHover(null)}
-            onClick={() => {
-              if (!vertical) onDone();
-            }}
           />
           {groups.map(({ center, marks }) => (
             <div
