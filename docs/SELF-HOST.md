@@ -2,7 +2,7 @@
 
 [시작하기](../README.ko.md) · [프로바이더](PROVIDERS.md)
 
-> 현재 개발 버전의 Linux/Docker 실행 안내예요. 기존 설치의 수동 업데이트와 복구 절차는 [업데이트 안내](UPDATES.md)를 확인해요.
+> Linux/Docker 개인 서버 실행 안내예요. 기존 설치의 수동 업데이트와 복구 절차는 [업데이트 안내](UPDATES.md)를 확인해요.
 
 한 사람이 PC와 휴대폰에서 같은 작업실을 사용하는 구성이에요. Linux 서버의 Docker Compose가 **Nginx HTTPS → Uimori 단일 프로세스 → 영구 SQLite**를 실행해요. 접속 토큰을 아는 기기는 같은 자료·채팅에 접근해요. 사용자별 계정·권한 분리는 없어요.
 

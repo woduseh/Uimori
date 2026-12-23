@@ -96,6 +96,7 @@ export type PendingNavigationState =
 export type LibraryOpenIntent =
   | { kind: 'content'; id: string }
   | { kind: 'prompt'; id: string }
+  | { kind: 'new-work' }
   | null;
 
 export type LibraryNavState = {
@@ -193,7 +194,8 @@ export type WorkspaceNavAction =
   | { type: 'CLEAR_ILLUSTRATION_CHAT_FILTER' }
   | { type: 'OPEN_LIBRARY_CONTENT'; tab: LibraryTab; contentId: string }
   | { type: 'OPEN_LIBRARY_PROMPT'; presetId: string | null }
-  | { type: 'CONSUME_LIBRARY_INTENT'; kind: 'content' | 'prompt'; id?: string }
+  | { type: 'OPEN_NEW_NATIVE_WORK' }
+  | { type: 'CONSUME_LIBRARY_INTENT'; kind: 'content' | 'prompt' | 'new-work'; id?: string }
   | { type: 'SET_LIBRARY_DIRTY'; dirty: boolean }
   | { type: 'SET_LIBRARY_EDITOR_OPEN'; open: boolean }
   | { type: 'SET_RESOURCE_ANCHOR'; anchor: ResourceAnchor }
@@ -553,10 +555,24 @@ export function workspaceNavReducer(
         },
       };
 
+    case 'OPEN_NEW_NATIVE_WORK':
+      return {
+        ...state,
+        modal: { kind: 'none' },
+        sidePanel: collapseExpandedHelper(state.sidePanel),
+        library: {
+          ...state.library,
+          tab: 'bot',
+          openIntent: { kind: 'new-work' },
+        },
+      };
+
     case 'CONSUME_LIBRARY_INTENT': {
       const current = state.library.openIntent;
       if (!current || current.kind !== action.kind) return state;
-      if (action.id !== undefined && current.id !== action.id) return state;
+      if (action.id !== undefined && ('id' in current ? current.id !== action.id : true)) {
+        return state;
+      }
       return {
         ...state,
         library: { ...state.library, openIntent: null },

@@ -394,6 +394,7 @@ export function LibraryCatalogView({
           chatCount={chatCount ?? 0}
           onOpenConnections={onOpenConnections}
           onOpenModels={onOpenModels}
+          onCreateNativeWork={onOpenNewWork}
           onShowLibrary={() => {}}
           onImportRisu={onRequestImport}
           onOpenPromptLibrary={onOpenPromptLibrary}

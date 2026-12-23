@@ -8,6 +8,7 @@ export function OnboardingWelcome({
   chatCount,
   onOpenConnections,
   onOpenModels,
+  onCreateNativeWork,
   onShowLibrary,
   onImportRisu,
   onOpenPromptLibrary,
@@ -20,6 +21,7 @@ export function OnboardingWelcome({
   chatCount: number;
   onOpenConnections: () => void;
   onOpenModels: () => void;
+  onCreateNativeWork?: () => void;
   onShowLibrary: () => void;
   onImportRisu?: () => void;
   onOpenPromptLibrary: () => void;
@@ -29,7 +31,7 @@ export function OnboardingWelcome({
   return (
     <div className="onboarding-board" data-testid="onboarding-board">
       <div className="onboarding-hero">
-        <h2>{'RisuAI 자료로 첫 이야기 시작하기'}</h2>
+        <h2>{'첫 이야기 시작하기'}</h2>
       </div>
 
       <ol className="onboarding-steps">
@@ -85,24 +87,36 @@ export function OnboardingWelcome({
           </span>
           <div className="onboarding-step-body">
             <div className="onboarding-step-head">
-              <strong>{'카드와 프리셋 가져오기'}</strong>
+              <strong>{'작품 만들기 또는 자료 가져오기'}</strong>
               {botCount > 0 && (
                 <span className="onboarding-step-status">
                   <CheckIcon size={14} aria-hidden="true" />
-                  {`봇 ${botCount}개 등록됨`}
+                  {`작품 및 봇 ${botCount}개 등록됨`}
                 </span>
               )}
             </div>
             <p>
               {
-                '카드(.charx, .png)와 모듈(.risum)은 서재에서, 프리셋(.risup)은 프롬프트에서 가져와요.'
+                '새 네이티브 작품을 직접 만들거나, RisuAI 카드(.charx, .png)와 모듈(.risum), 우이모리 백업(.uimori)을 가져와요. Phēmē와 Hermēneía 프롬프트는 기본으로 준비돼 있어요.'
               }
             </p>
             <div className="onboarding-step-actions">
-              {onImportRisu ? (
+              {onCreateNativeWork && (
                 <button
                   type="button"
                   className={mainReady && botCount === 0 ? 'primary' : 'secondary'}
+                  data-testid="onboarding-create-work"
+                  onClick={onCreateNativeWork}
+                >
+                  {'새 작품 만들기'}
+                </button>
+              )}
+              {onImportRisu ? (
+                <button
+                  type="button"
+                  className={
+                    !onCreateNativeWork && mainReady && botCount === 0 ? 'primary' : 'secondary'
+                  }
                   onClick={onImportRisu}
                 >
                   {'Risu 파일 가져오기'}
@@ -110,7 +124,9 @@ export function OnboardingWelcome({
               ) : (
                 <button
                   type="button"
-                  className={mainReady && botCount === 0 ? 'primary' : 'secondary'}
+                  className={
+                    !onCreateNativeWork && mainReady && botCount === 0 ? 'primary' : 'secondary'
+                  }
                   onClick={onShowLibrary}
                 >
                   {'서재 열기'}
@@ -137,7 +153,7 @@ export function OnboardingWelcome({
                 </span>
               )}
             </div>
-            <p>{'봇을 고르고 원하는 장면을 적어 보세요.'}</p>
+            <p>{'작품이나 봇을 고르고 원하는 장면을 적어 보세요.'}</p>
             <div className="onboarding-step-actions">
               <button
                 type="button"
@@ -158,7 +174,7 @@ export function OnboardingWelcome({
           data-testid="open-onboarding-guide"
           onClick={onOpenGuide}
         >
-          {'RisuAI 이주 안내서 보기'}
+          {'우이모리 시작 안내서 보기'}
           <ForwardIcon size={16} aria-hidden="true" />
         </button>
       </div>

@@ -1,5 +1,6 @@
-import { narrativeEndpoints } from '#contracts';
+import { narrativeEndpoints, personalWorkspaceEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bookmark as BookmarkIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   EPISTEMIC_HOLDER_STATES,
@@ -11,8 +12,10 @@ import type {
   ReplayedNarrativeState,
   ReplayedThread,
 } from '../../../core/narrative-ledger.js';
+import type { ReaderTarget } from '../../../core/reader-target.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Badge } from '../../ui/Badge.js';
 import { Switch } from '../../ui/BooleanControls.js';
@@ -34,15 +37,18 @@ export function NarrativeStateTab({
   chatId,
   botId,
   headRevision,
+  sceneCount,
   state,
   headWriteback,
   loading,
   error,
   onRetry,
+  onOpenSceneTarget,
 }: {
   chatId: string;
   botId?: string;
   headRevision: string | null;
+  sceneCount?: number;
   state: ReplayedNarrativeState | null;
   headWriteback?: {
     sourceId: string;
@@ -55,6 +61,7 @@ export function NarrativeStateTab({
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  onOpenSceneTarget?: (target: ReaderTarget) => void;
 }) {
   const queryClient = useQueryClient();
   const graphQuery = useQuery({
@@ -99,6 +106,12 @@ export function NarrativeStateTab({
   const frameQuery = useQuery({
     queryKey: queryKeys.narrativeFrame(chatId),
     queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readTurnFrame, { chatId }, signal),
+    enabled: Boolean(chatId),
+  });
+  const bookmarksQuery = useQuery({
+    queryKey: queryKeys.bookmarks(chatId),
+    queryFn: ({ signal }) =>
+      callEndpoint(personalWorkspaceEndpoints.listBookmarks, { chatId }, signal),
     enabled: Boolean(chatId),
   });
   const activeTimeAnchor =
@@ -335,6 +348,18 @@ export function NarrativeStateTab({
   const locationName = state?.currentLocationId
     ? entityNameById.get(state.currentLocationId)
     : undefined;
+  const bookmarks = bookmarksQuery.data ?? [];
+  const recentFacts = state ? state.facts.slice(-3).reverse() : [];
+  const recapThreads = state ? state.openThreads.slice(0, 3) : [];
+  const recentEpistemics = changedEpistemics.slice(-3).reverse();
+  const recentBookmarks = bookmarks.slice(-3).reverse();
+  const hasRecap =
+    recentFacts.length > 0 ||
+    recapThreads.length > 0 ||
+    recentEpistemics.length > 0 ||
+    recentBookmarks.length > 0 ||
+    Boolean(locationName) ||
+    Boolean(activeTimeAnchor);
 
   const isEmpty =
     !state ||
@@ -369,6 +394,81 @@ export function NarrativeStateTab({
           {'기록'}
         </button>
       </div>
+
+      {hasRecap && (
+        <details className="narrative-recap-card" data-testid="narrative-recap-card" open>
+          <summary className="narrative-recap-summary">
+            <span className="narrative-recap-title">{'지난 이야기'}</span>
+            <span className="narrative-recap-badges">
+              {typeof sceneCount === 'number' && sceneCount > 0 && (
+                <Badge tone="neutral">{`${formatNumber(sceneCount)}장면`}</Badge>
+              )}
+              {activeTimeAnchor && <Badge tone="info">{'회상 시점'}</Badge>}
+            </span>
+          </summary>
+          <div className="narrative-recap-body">
+            {recentFacts.length > 0 && (
+              <div className="narrative-recap-group">
+                <span className="narrative-recap-label">{'최근 사건'}</span>
+                <ul className="narrative-recap-list">
+                  {recentFacts.map((fact) => (
+                    <li key={fact.claimId}>{fact.textMd}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {recapThreads.length > 0 && (
+              <div className="narrative-recap-group">
+                <span className="narrative-recap-label">{'열린 떡밥'}</span>
+                <ul className="narrative-recap-list">
+                  {recapThreads.map((thread) => (
+                    <li key={thread.claimId}>
+                      <strong>{thread.title}</strong>
+                      {thread.summaryMd ? ` — ${thread.summaryMd}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {recentEpistemics.length > 0 && (
+              <div className="narrative-recap-group">
+                <span className="narrative-recap-label">{'인물 인식 변화'}</span>
+                <ul className="narrative-recap-list">
+                  {recentEpistemics.map((holder) => (
+                    <li key={`${holder.epistemicId}:${holder.holderEntityId}`}>
+                      <span>
+                        {`${entityNameById.get(holder.holderEntityId) ?? holder.holderEntityId}: ${epistemicTitleById.get(holder.epistemicId) ?? holder.epistemicId}`}
+                      </span>{' '}
+                      <Badge tone={holder.state === 'knows' ? 'accent' : 'outline'}>
+                        {HOLDER_STATE_LABELS[holder.state]}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {recentBookmarks.length > 0 && (
+              <div className="narrative-recap-group">
+                <span className="narrative-recap-label">{'저장한 책갈피'}</span>
+                <div className="narrative-recap-bookmarks">
+                  {recentBookmarks.map((bookmark) => (
+                    <button
+                      key={bookmark.id}
+                      type="button"
+                      className="narrative-recap-bookmark"
+                      disabled={!onOpenSceneTarget}
+                      onClick={() => onOpenSceneTarget?.(bookmark.target)}
+                    >
+                      <BookmarkIcon size={14} aria-hidden="true" />
+                      <span>{bookmark.title}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </details>
+      )}
 
       {actionError && <NoticeBanner tone="error">{actionError}</NoticeBanner>}
       <TransientNotice content={notice} />

@@ -135,6 +135,138 @@ export function validateNativeTransfer(value: unknown): ValidatedNativeTransfer 
 export function validatePreparedNativeTransfer(value: unknown): ValidatedPreparedNativeTransfer {
   return validateTransfer<PreparedNativeTransferFile>(value, true);
 }
+const LEGACY_STAGE_VIEW_PLACEMENTS = new Set(['dock', 'pin', 'overlay']);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return (
+    Boolean(value) &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value))
+  );
+}
+
+function normalizeLegacyNativeWorkForTransfer(
+  rawWork: unknown,
+  entryKey: string
+): {
+  workInput: unknown;
+  warnings: NativeTransferPrepare['warnings'];
+  migratedLegacyPlacementToStage: boolean;
+  hadNativeV7Field: boolean;
+} {
+  if (!isPlainRecord(rawWork)) {
+    return {
+      workInput: rawWork,
+      warnings: [],
+      migratedLegacyPlacementToStage: false,
+      hadNativeV7Field: false,
+    };
+  }
+  const cloned = structuredClone(rawWork) as Record<string, unknown>;
+  const warnings: NativeTransferPrepare['warnings'] = [];
+  let migratedLegacyPlacementToStage = false;
+  let hadNativeV7Field = false;
+
+  if (Object.hasOwn(cloned, 'startSetup')) {
+    delete cloned.startSetup;
+    warnings.push({
+      code: 'NATIVE_WORK_LEGACY_START_SETUP_DROPPED',
+      key: entryKey,
+      message: '구버전 시작 마법사(startSetup) 설정은 현재 작품 옵션 체계로 대체되어 제외했어요.',
+    });
+  }
+
+  if (isPlainRecord(cloned.presentation) && Object.hasOwn(cloned.presentation, 'storyUi')) {
+    delete cloned.presentation.storyUi;
+    if (Object.keys(cloned.presentation).length === 0) {
+      delete cloned.presentation;
+    }
+    warnings.push({
+      code: 'NATIVE_WORK_LEGACY_STORY_UI_DROPPED',
+      key: entryKey,
+      message: '네이티브 작품의 구버전 Story UI 설정(presentation.storyUi)은 제외했어요.',
+    });
+  }
+
+  if (isPlainRecord(cloned.audio) && isPlainRecord(cloned.audio.themes)) {
+    let droppedAudioFields = false;
+    for (const theme of Object.values(cloned.audio.themes)) {
+      if (!isPlainRecord(theme)) continue;
+      if (Object.hasOwn(theme, 'dailyFirstTrack')) {
+        delete theme.dailyFirstTrack;
+        droppedAudioFields = true;
+      }
+      if (Object.hasOwn(theme, 'followUpThemeIds')) {
+        delete theme.followUpThemeIds;
+        droppedAudioFields = true;
+      }
+    }
+    if (droppedAudioFields) {
+      warnings.push({
+        code: 'NATIVE_WORK_LEGACY_AUDIO_THEME_FIELDS_DROPPED',
+        key: entryKey,
+        message: '구버전 오디오 테마의 폐기된 재생 규칙을 정리했어요.',
+      });
+    }
+  }
+
+  if (Array.isArray(cloned.views)) {
+    const droppedTemplateTags: string[] = [];
+    const migratedPlacementTags: string[] = [];
+    for (const rawView of cloned.views) {
+      if (!isPlainRecord(rawView)) continue;
+      const tagLabel = typeof rawView.tag === 'string' && rawView.tag ? rawView.tag : 'view';
+      const hadTemplateMarkup =
+        typeof rawView.htmlTemplate === 'string' && rawView.htmlTemplate.trim().length > 0;
+      const wasTemplateMode = rawView.renderMode === 'template';
+      if (Object.hasOwn(rawView, 'htmlTemplate')) delete rawView.htmlTemplate;
+      if (Object.hasOwn(rawView, 'renderMode')) delete rawView.renderMode;
+      if (hadTemplateMarkup || wasTemplateMode) {
+        droppedTemplateTags.push(tagLabel);
+      }
+      if (Object.hasOwn(rawView, 'pinSlot')) delete rawView.pinSlot;
+      if (Object.hasOwn(rawView, 'dock')) delete rawView.dock;
+
+      if (rawView.placement === 'stage' || rawView.frameless !== undefined) {
+        hadNativeV7Field = true;
+      } else if (
+        typeof rawView.placement === 'string' &&
+        LEGACY_STAGE_VIEW_PLACEMENTS.has(rawView.placement)
+      ) {
+        if (rawView.placement === 'dock') {
+          hadNativeV7Field = true;
+        } else {
+          migratedLegacyPlacementToStage = true;
+        }
+        migratedPlacementTags.push(`${tagLabel}(${rawView.placement})`);
+        rawView.placement = 'stage';
+      }
+    }
+    if (droppedTemplateTags.length > 0) {
+      warnings.push({
+        code: 'NATIVE_WORK_LEGACY_HTML_TEMPLATE_DROPPED',
+        key: entryKey,
+        message: `구버전 Mustache 템플릿 뷰(${droppedTemplateTags.join(', ')})의 htmlTemplate 본문은 제외하고 뷰 정의만 가져왔어요. 필요하면 QuickJS renderView 스크립트로 옮겨 사용할 수 있어요.`,
+      });
+    }
+    if (migratedPlacementTags.length > 0) {
+      warnings.push({
+        code: 'NATIVE_WORK_LEGACY_VIEW_PLACEMENT_MIGRATED',
+        key: entryKey,
+        message: `구버전 커스텀 뷰 배치(${migratedPlacementTags.join(', ')})를 상시 스테이지(stage) 배치로 변환했어요.`,
+      });
+    }
+  }
+
+  return {
+    workInput: cloned,
+    warnings,
+    migratedLegacyPlacementToStage,
+    hadNativeV7Field,
+  };
+}
+
 function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferFile>(
   value: unknown,
   preparedImages: boolean
@@ -168,6 +300,8 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   const roots = list(raw.roots, 1000);
   if (!roots.length) fail('ROOTS');
   const images = list(raw.images, RISU_AGGREGATE_IMAGES_MAX);
+  const warnings: NativeTransferPrepare['warnings'] = [];
+  const normalizedNativeWorks = new Map<string, ReturnType<typeof validateNativeWork>>();
   for (const entry of contents) {
     object(
       entry,
@@ -201,9 +335,10 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       const modules = list(entry.modules, 100);
       modules.forEach(identity);
       unique(modules);
+      const legacyNormalized = normalizeLegacyNativeWorkForTransfer(source.work, entry.key);
       let work: ReturnType<typeof validateNativeWork> | undefined;
       try {
-        work = validateNativeWork(source.work);
+        work = validateNativeWork(legacyNormalized.workInput);
       } catch {
         fail('CONTENT');
       }
@@ -211,7 +346,14 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
         fail('FORMAT');
       }
       if ((work!.modules?.length ?? 0) !== modules.length) fail('MODULE_BINDINGS');
-      if (usesNativeWorkV7Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V7) {
+      const hasV7WithoutMigratedStage =
+        legacyNormalized.hadNativeV7Field ||
+        (work!.scripts !== undefined && work!.scripts.modules.length > 0) ||
+        work!.openings.some((opening) => opening.hidden === true);
+      const requiresV7 = legacyNormalized.migratedLegacyPlacementToStage
+        ? hasV7WithoutMigratedStage
+        : usesNativeWorkV7Fields(work!);
+      if (requiresV7 && raw.version < NATIVE_TRANSFER_VERSION_V7) {
         fail('FORMAT');
       }
       if (usesNativeWorkV6Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V6) {
@@ -223,6 +365,10 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       if (usesNativeWorkV4Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V4) {
         fail('FORMAT');
       }
+      if (legacyNormalized.warnings.length > 0) {
+        warnings.push(...legacyNormalized.warnings);
+      }
+      normalizedNativeWorks.set(entry.key, work!);
       contentImageIds = new Set(work!.images.map((img) => img.id));
     } else if (rawFormat === NATIVE_PERSONA_FORMAT) {
       if (raw.version < NATIVE_TRANSFER_VERSION_V8) fail('FORMAT');
@@ -334,7 +480,6 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       }
     }
   }
-  const warnings: NativeTransferPrepare['warnings'] = [];
   let combinationCount = 0;
   for (const entry of prompts) {
     object(entry, ['key', 'source', 'combinations', 'origin']);
@@ -587,6 +732,15 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
     fail('MEDIA_REFERENCES');
   }
   const file = structuredClone(raw) as T;
+  for (const entry of file.contents) {
+    const normalizedWork = normalizedNativeWorks.get(entry.key);
+    if (normalizedWork && isNativeWorkContent(entry.source)) {
+      entry.source.work = normalizedWork;
+      if (usesNativeWorkV7Fields(normalizedWork) && file.version < NATIVE_TRANSFER_VERSION_V7) {
+        file.version = NATIVE_TRANSFER_VERSION_V7;
+      }
+    }
+  }
   for (const entry of file.prompts) {
     if (!isNativePromptProgram(entry.source.program)) {
       delete (entry.source.program as Record<string, unknown>).collaboration;

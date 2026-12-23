@@ -151,6 +151,7 @@ export function WorkspaceShell() {
 
   const promptToEdit = library.openIntent?.kind === 'prompt' ? library.openIntent.id : null;
   const contentToOpen = library.openIntent?.kind === 'content' ? library.openIntent.id : null;
+  const openNewWork = library.openIntent?.kind === 'new-work';
   const readComposerDraft = useStableHandler(() => s.composerDraft.read());
   const onApplyComposerPrefill = useStableHandler((mode: 'insert' | 'replace', text: string) => {
     const next = applyComposerPrefillText(s.composerDraft.read(), mode, text);
@@ -321,6 +322,10 @@ export function WorkspaceShell() {
                   onInitialContentHandled={(id) =>
                     actions.dispatch({ type: 'CONSUME_LIBRARY_INTENT', kind: 'content', id })
                   }
+                  initialCreateWork={openNewWork}
+                  onInitialCreateWorkHandled={() =>
+                    actions.dispatch({ type: 'CONSUME_LIBRARY_INTENT', kind: 'new-work' })
+                  }
                   onTabChange={(tab) => actions.dispatch({ type: 'SET_LIBRARY_TAB', tab })}
                   onDirtyChange={(dirty) => actions.dispatch({ type: 'SET_LIBRARY_DIRTY', dirty })}
                   onEditingChange={(open) =>
@@ -477,6 +482,7 @@ export function WorkspaceShell() {
             botId={s.detail.chat.botId}
             headRevision={s.detail.chat.headRevision}
             headSourceHash={s.detail.reader.headSourceHash}
+            sceneCount={s.detail.reader.total ?? s.sources.length}
             storyUiStyle={s.detail.chat.settings.storyUiStyle}
             storyUiEnabled={Boolean(s.detail.chat.settings.storyUi)}
             translated={readingLanguage === 'translation'}
@@ -502,6 +508,7 @@ export function WorkspaceShell() {
             readComposerDraft={readComposerDraft}
             onApplyComposerPrefill={onApplyComposerPrefill}
             onOpenDirectingPanel={onOpenDirectingPanel}
+            onOpenSceneTarget={actions.openSceneTarget}
           />
         )}
         {helperWorkspaceOpen && <AppUpdateBanner floating />}
@@ -533,6 +540,7 @@ export function WorkspaceShell() {
             onClose={() => actions.dispatch({ type: 'CLOSE_GUIDE' })}
             onOpenConnections={actions.openConnectionsSettings}
             onOpenModels={actions.openModelSettings}
+            onCreateNativeWork={actions.openNewNativeWork}
             onShowLibrary={() => actions.showLibrary()}
             onOpenPromptLibrary={() => actions.showLibrary('prompts')}
           />

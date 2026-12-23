@@ -596,7 +596,11 @@ test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and b
     .getByRole('textbox', { name: '내용', exact: true })
     .fill('지하실 문 너머에 오래된 상자가 있다.');
   await addForm.getByRole('button', { name: '기록 저장', exact: true }).click();
-  await expect(stateTab.getByText('잠긴 지하실 문')).toBeVisible();
+  await expect(stateTab.getByTestId('ledger-thread-item')).toContainText('잠긴 지하실 문');
+  await expect(stateTab.getByTestId('narrative-recap-card')).toContainText('잠긴 지하실 문');
+  await expect(stateTab.getByTestId('narrative-recap-card')).toContainText(
+    '서하가 유진에게 지하실 열쇠를 건넸다.'
+  );
 
   const threadCard = stateTab.getByTestId('ledger-thread-item').first();
   await threadCard.getByRole('button', { name: '해결', exact: true }).click();
@@ -661,7 +665,10 @@ test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and b
   });
   await page.reload();
   await openDirectingNarrative();
-  await expect(stateTab.getByText('두 번째 장면 전용 사건')).toBeVisible();
+  await expect(stateTab.getByTestId('ledger-fact-item')).toContainText('두 번째 장면 전용 사건');
+  await expect(stateTab.getByTestId('narrative-recap-card')).toContainText(
+    '두 번째 장면 전용 사건'
+  );
 
   await apiJson(request, 'POST', `/api/chats/${chat.id}/branch/rewind`, {
     toSourceId: firstSource.id,

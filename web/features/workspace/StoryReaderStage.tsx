@@ -869,6 +869,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                       chatCount={s.chats.length}
                       onOpenConnections={actions.openConnectionsSettings}
                       onOpenModels={actions.openModelSettings}
+                      onCreateNativeWork={actions.openNewNativeWork}
                       onShowLibrary={() => actions.showLibrary()}
                       onOpenPromptLibrary={() => actions.showLibrary('prompts')}
                       onNewStory={() => actions.newStory()}
@@ -901,7 +902,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                             data-testid="open-onboarding-guide"
                             onClick={actions.openOnboardingGuide}
                           >
-                            {'RisuAI 빠른 시작 안내'}
+                            {'우이모리 시작 안내'}
                           </button>
                         </div>
                       </>
