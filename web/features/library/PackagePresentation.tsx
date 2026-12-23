@@ -132,7 +132,7 @@ function seedPresentationEntry(
 }
 
 const PackagePresentationBatchContext = createContext<ReadonlySet<string>>(EMPTY_PENDING_SOURCES);
-export const PackagePresentationBatchProvider = PackagePresentationBatchContext.Provider;
+export const PackagePresentationBatchProvider = PackagePresentationBatchContext;
 
 /**
  * Coordinates page-level batch presentation loading for all `hasPackages` scenes on a reader page.
