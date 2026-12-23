@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import type { PinnedIllustrationPlacement } from '../../../core/illustration-storyboard.js';
 import { illustrationEndpoints } from '#contracts';
@@ -20,6 +20,33 @@ const collapseKey = storageKeys.illustrationCollapsed;
 function savedCollapse(id: string): boolean | undefined {
   const value = readOptionalStorage('local', collapseKey(id));
   return value === null ? undefined : value === 'true';
+}
+
+export function describeFallbackSupplement(
+  fallback: readonly Pick<Cut, 'job'>[],
+  {
+    needsMapping,
+    placementActive,
+  }: {
+    needsMapping: boolean;
+    placementActive: boolean;
+  }
+) {
+  const hasActive = fallback.some((cut) => illustrationActive(cut.job));
+  const hasIssue = fallback.some(
+    (cut) => cut.job.status !== 'completed' && !illustrationActive(cut.job)
+  );
+  const needsAttention = hasActive || hasIssue || needsMapping;
+  const cues: string[] = [];
+  if (hasActive) cues.push('생성 중');
+  if (hasIssue) cues.push('확인할 작업 있음');
+  if (needsMapping) {
+    cues.push(placementActive ? '번역 위치 연결 중' : '번역 위치 연결 필요');
+  }
+  const summary = cues.length
+    ? `본문 밖 삽화 ${fallback.length}컷, ${cues.join(', ')}`
+    : `본문 밖 삽화 ${fallback.length}컷`;
+  return { hasActive, hasIssue, needsMapping, needsAttention, summary };
 }
 
 export function useIllustrationLayout({
@@ -68,6 +95,10 @@ export function useIllustrationLayout({
     [pinScopeKey]
   );
   const [pinBusy, setPinBusy] = useState(false);
+  const [supplementState, setSupplementState] = useState<{
+    scope: string;
+    open: boolean;
+  } | null>(null);
   const items = useMemo(
     () => illustrations.filter((item) => item.sourceRevision === sourceId),
     [illustrations, sourceId]
@@ -381,6 +412,29 @@ export function useIllustrationLayout({
     [cuts, after, placedViaPlainExcerpt, renderCut]
   );
   const fallback = cuts.filter((cut) => cut !== hero && !isPlaced(cut));
+  const fallbackNeedsMapping = fallback.some(needsMapping);
+  const supplement = describeFallbackSupplement(fallback, {
+    needsMapping: fallbackNeedsMapping,
+    placementActive,
+  });
+  const supplementOverride = supplementState?.scope === pinScopeKey ? supplementState.open : null;
+  const supplementOpen = supplementOverride ?? supplement.needsAttention;
+  const prevFallbackAttentionRef = useRef({
+    scope: pinScopeKey,
+    needsAttention: supplement.needsAttention,
+  });
+  useEffect(() => {
+    const prev = prevFallbackAttentionRef.current;
+    prevFallbackAttentionRef.current = {
+      scope: pinScopeKey,
+      needsAttention: supplement.needsAttention,
+    };
+    if (prev.scope === pinScopeKey && !prev.needsAttention && supplement.needsAttention) {
+      setSupplementState((current) =>
+        current?.scope === pinScopeKey && !current.open ? null : current
+      );
+    }
+  }, [pinScopeKey, supplement.needsAttention]);
   const lastPlacement = items.findLast((item) => item.task === 'placement');
   const tasks = items.filter(
     (item) =>
@@ -430,6 +484,9 @@ export function useIllustrationLayout({
                     ...Object.fromEntries(cuts.map((cut) => [cut.key, value])),
                   }));
                   for (const cut of cuts) persistCollapse(cut.key, value);
+                  if (!value && fallback.length > 0) {
+                    setSupplementState({ scope: pinScopeKey, open: true });
+                  }
                 }}
               >
                 {allCollapsed ? '모두 펼치기' : '모두 접기'}
@@ -454,11 +511,18 @@ export function useIllustrationLayout({
     inline,
     inlineByKey,
     footer: fallback.length ? (
-      <details className="illustration-supplement" data-testid="illustration-supplement">
-        <summary>
-          {`본문 밖 삽화 ${fallback.length}컷${String(fallback.some((cut) => ['failed', 'interrupted'].includes(cut.job.status))) === 'true' ? ', 확인할 작업 있음' : ''}`}
-        </summary>
-        {fallback.some(needsMapping) && (
+      <details
+        className="illustration-supplement"
+        data-testid="illustration-supplement"
+        open={supplementOpen}
+        onToggle={(event) => {
+          const nextOpen = event.currentTarget.open;
+          if (nextOpen === supplementOpen) return;
+          setSupplementState({ scope: pinScopeKey, open: nextOpen });
+        }}
+      >
+        <summary>{supplement.summary}</summary>
+        {fallbackNeedsMapping && (
           <IllustrationPlacementButton
             sourceId={sourceId}
             sourceHash={sourceHash}
