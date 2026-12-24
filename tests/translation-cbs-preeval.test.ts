@@ -22,7 +22,7 @@ import { Store } from '../server/store.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { createTestStore } from './fixtures/story.js';
 
-function createNativeBotChat(
+async function createNativeBotChat(
   store: Store,
   options: {
     firstMes: string;
@@ -79,7 +79,7 @@ function createNativeBotChat(
   }
   const refreshed = store.chat(chat.id);
   const profile = store.product.profile(chat.id);
-  const started = createPackageStart(store, chat.id, {
+  const started = await createPackageStart(store, chat.id, {
     packageId: bot.id,
     packageRevision: bot.revision,
     startId: 'start-0',
@@ -160,7 +160,7 @@ describe('translation CBS pre-evaluation', () => {
       '{{img::mira_smile}} DISPLAY_TOKEN',
     ].join('\n');
 
-    const { chat, openingSource } = createNativeBotChat(store, {
+    const { chat, openingSource } = await createNativeBotChat(store, {
       firstMes,
       toggles: 'route=Route=select=Off,Route A,Route B',
       defaultVariables: 'mood=calm',
@@ -224,7 +224,7 @@ describe('translation CBS pre-evaluation', () => {
       },
     });
 
-    const { chat, openingSource } = createNativeBotChat(store, {
+    const { chat, openingSource } = await createNativeBotChat(store, {
       firstMes:
         '{{#when::toggle::branch}}ACTIVE_ONLY{{/when}}{{#when::not::toggle::branch}}INACTIVE_HIDDEN{{/when}}',
       toggles: 'branch=Branch=bool',
@@ -251,7 +251,7 @@ describe('translation CBS pre-evaluation', () => {
 
   test('keeps isfirstmsg true when retranslating opening after later turns and false on later scenes', async () => {
     const store = createTestStore();
-    const { chat, openingSource } = createNativeBotChat(store, {
+    const { chat, openingSource } = await createNativeBotChat(store, {
       firstMes:
         '{{#when::{{isfirstmsg}}}}OPENING_TRUE{{/when}}{{#when::not::{{isfirstmsg}}}}OPENING_FALSE{{/when}}',
     });
@@ -271,14 +271,14 @@ describe('translation CBS pre-evaluation', () => {
 
   test('safely evaluates CBS for a source outside the current chat head branch', async () => {
     const store = createTestStore();
-    const { chat, bot, openingSource } = createNativeBotChat(store, {
+    const { chat, bot, openingSource } = await createNativeBotChat(store, {
       firstMes: '{{#when::mood::vis::calm}}FIRST_BRANCH{{/when}}',
       altGreeting: 'Second opening branch',
       defaultVariables: 'mood=calm',
     });
     const refreshed = store.chat(chat.id);
     const profile = store.product.profile(chat.id);
-    createPackageStart(store, chat.id, {
+    await createPackageStart(store, chat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,
       startId: 'start-1',
@@ -309,7 +309,7 @@ describe('translation CBS pre-evaluation', () => {
       '</story-ui>',
     ].join('\n');
 
-    const { chat, openingSource } = createNativeBotChat(store, {
+    const { chat, openingSource } = await createNativeBotChat(store, {
       firstMes,
       toggles: 'show=Show=bool',
       storyUi: true,
@@ -341,7 +341,7 @@ describe('translation CBS pre-evaluation', () => {
   test('falls back to original source text when CBS pre-evaluation yields only whitespace', async () => {
     const store = createTestStore();
     const firstMes = '{{#when::toggle::show}}Visible only when enabled{{/when}}';
-    const { openingSource } = createNativeBotChat(store, {
+    const { openingSource } = await createNativeBotChat(store, {
       firstMes,
       toggles: 'show=Show=bool',
     });
@@ -353,7 +353,7 @@ describe('translation CBS pre-evaluation', () => {
 
   test('sets imagePolicyRelevant based on evaluated text rather than inactive branches', async () => {
     const store = createTestStore();
-    const { openingSource } = createNativeBotChat(store, {
+    const { openingSource } = await createNativeBotChat(store, {
       firstMes: '{{#when::toggle::art}}{{img::hidden_pic}}{{/when}}Plain visible narration only.',
       toggles: 'art=Art=bool',
     });
@@ -366,7 +366,7 @@ describe('translation CBS pre-evaluation', () => {
   test('matches JEV verbatimMatch against CBS-evaluated source text while preserving original sourceHash wire validation', async () => {
     const store = createTestStore();
     const firstMes = '{{#when::toggle::flag}}Hidden branch{{/when}}Visible English passage.';
-    const { openingSource } = createNativeBotChat(store, {
+    const { openingSource } = await createNativeBotChat(store, {
       firstMes,
       toggles: 'flag=Flag=bool',
     });

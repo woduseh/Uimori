@@ -18,7 +18,7 @@ import { ValidationError } from '../../core/validation-error.js';
 import { asAppError, validationAppError } from '../app-errors.js';
 import type { Store } from '../store.js';
 import { HttpError, fields, number, record, text } from '../request-validation.js';
-import { createNativeRisuCbs } from './risu-native-cbs.js';
+import { openingCbsBlocks, resolveOpeningCbs } from './risu-opening-cbs.js';
 import { executeRisuNative } from './risu-native-runtime.js';
 import { renderNativeRisuMessage } from './risu-native-render.js';
 import { readDisplayViewport } from '../display-viewport.js';
@@ -88,18 +88,13 @@ async function renderStart(
     let storyUiSource = start;
     if (start.includes('<story-ui')) {
       const storyAssetUrls = indexRisuAssetUrls([{ pkg, native }]);
-      let cbs: ReturnType<typeof createNativeRisuCbs> | undefined;
+      const blocks = openingCbsBlocks(start);
       storyUiSource = compileStoryUiBlocks(start, {
         resolveImage: (assetName) =>
           storyAssetUrls.get(assetName.trim().toLowerCase()) ?? undefined,
-        resolveCbs: (value) => {
-          cbs ??= createNativeRisuCbs({
-            ...context,
-            variables: { ...variables },
-            messageIndex: -1,
-          });
-          return cbs.parse(value, 'assistant');
-        },
+        resolvedMarkup: blocks.length
+          ? await resolveOpeningCbs(blocks, context, signal)
+          : undefined,
       }).text;
     }
     const masked = maskStoryUiForRisuDisplay(storyUiSource);

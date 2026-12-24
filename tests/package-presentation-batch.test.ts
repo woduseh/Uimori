@@ -47,7 +47,7 @@ function countDiskCacheFiles(dbPath: string): number {
   }
 }
 
-function createRisuBotChat(
+async function createRisuBotChat(
   app: App,
   options: {
     id: string;
@@ -92,7 +92,7 @@ function createRisuBotChat(
     package: pkg,
   });
   const chat = app.store.createChat(`Chat ${options.id}`, { botId: bot.id });
-  const started = createPackageStart(app.store, chat.id, {
+  const started = await createPackageStart(app.store, chat.id, {
     packageId: bot.id,
     packageRevision: bot.revision,
     startId: (bot as import('../core/product.js').LegacyRisuContent).package!.starts![0]!.id,
@@ -238,7 +238,7 @@ describe('Batch presentation endpoint and viewport dependency tracking', () => {
     const { app } = await createTestApp();
 
     // 1. Viewport-independent card ('none'): 1280 -> 1279 produces 0 new disk cache files and matches ETag.
-    const staticChat = createRisuBotChat(app, {
+    const staticChat = await createRisuBotChat(app, {
       id: 'static-card',
       firstMes: 'Plain story prose for {{char}}.',
     });
@@ -266,7 +266,7 @@ describe('Batch presentation endpoint and viewport dependency tracking', () => {
     expect(r304.statusCode).toBe(304);
 
     // 2. Mobile-only card ('mobile'): reuses cache within desktop (>760), re-renders when crossing <=760.
-    const mobileChat = createRisuBotChat(app, {
+    const mobileChat = await createRisuBotChat(app, {
       id: 'mobile-card',
       firstMes: 'Layout={{metadata::mobile}}',
     });
@@ -302,7 +302,7 @@ describe('Batch presentation endpoint and viewport dependency tracking', () => {
     expect(countDiskCacheFiles(app.store.path)).toBe(filesAfterMobilePhone);
 
     // 3. Exact viewport card ('exact'): 1280 -> 1279 re-renders with exact width.
-    const exactChat = createRisuBotChat(app, {
+    const exactChat = await createRisuBotChat(app, {
       id: 'exact-card',
       firstMes: 'Width={{screenwidth}}',
     });
@@ -328,7 +328,7 @@ describe('Batch presentation endpoint and viewport dependency tracking', () => {
 
   test('batches 30 scenes in one POST with minimal SQLite statements, reuses cache on 1px resize, and matches single-scene GET', async () => {
     const { app } = await createTestApp();
-    const { chat, sourceIds } = createRisuBotChat(app, {
+    const { chat, sourceIds } = await createRisuBotChat(app, {
       id: 'thirty-scene-bot',
       firstMes: 'Rendered prose for {{char}}.',
       sceneCount: 30,
@@ -396,7 +396,7 @@ describe('Batch presentation endpoint and viewport dependency tracking', () => {
 
   test('marks volatile presentations in batch as Cache-Control: no-store without writing disk cache', async () => {
     const { app } = await createTestApp();
-    const { chat, sourceIds } = createRisuBotChat(app, {
+    const { chat, sourceIds } = await createRisuBotChat(app, {
       id: 'volatile-batch-bot',
       firstMes: 'Clock={{unixtime}}',
       sceneCount: 3,
@@ -418,7 +418,7 @@ describe('Batch presentation endpoint and viewport dependency tracking', () => {
 
   test('propagates viewport dependency from Lua editDisplay calling cbs()', async () => {
     const { app } = await createTestApp();
-    const { chat, sourceIds } = createRisuBotChat(app, {
+    const { chat, sourceIds } = await createRisuBotChat(app, {
       id: 'lua-viewport-bot',
       firstMes: 'Base text',
       luaCode: `
@@ -457,7 +457,7 @@ describe('Batch presentation endpoint and viewport dependency tracking', () => {
 
   test('isolates missing sources and per-scene Lua render failures without breaking other scenes in a batch', async () => {
     const { app } = await createTestApp();
-    const { chat, sourceIds } = createRisuBotChat(app, {
+    const { chat, sourceIds } = await createRisuBotChat(app, {
       id: 'partial-failure-bot',
       firstMes: 'Base text',
       luaCode: `

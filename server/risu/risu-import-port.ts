@@ -2,7 +2,10 @@ import type { ApplyRisuInput } from '#contracts/operations';
 import type { NativeTransferReceipt } from '../../core/native-transfer.js';
 import { AppError } from '../app-errors.js';
 import { readCharacterCard } from './character-card-file.js';
-import { createPackageStartInTransaction } from '../library/package-start.js';
+import {
+  createPackageStartInTransaction,
+  preparePackageOpeningCbs,
+} from '../library/package-start.js';
 import { persistRisuBundle, prepareRisuBundle } from '../library/resource-bundle.js';
 import {
   deletePreparedRisuImport,
@@ -22,7 +25,7 @@ export async function prepareRisuCard(
   store: Store,
   readStaged: (id: string) => Buffer,
   digest: string,
-  { source, kind, preparedId, allowPartial }: RisuCardInput
+  { source, kind, preparedId, allowPartial, createChat }: RisuCardInput
 ) {
   const staged =
     preparedId === undefined
@@ -43,8 +46,16 @@ export async function prepareRisuCard(
     : await normalizeTransferImages(
         analyzed.file as import('../../core/native-transfer.js').NativeTransferFile
       );
+  const prepared = prepareRisuBundle(file, staged?.images);
+  const bot =
+    createChat !== false && preview.kind === 'bot'
+      ? prepared.bundle.checked.file.contents.find((item) => item.key === 'bot')?.source
+      : undefined;
   return {
-    ...prepareRisuBundle(file, staged?.images),
+    ...prepared,
+    cbs: bot
+      ? await preparePackageOpeningCbs(store, bot, 'start-0', { incoming: true })
+      : undefined,
     manifest,
     preview,
     uploadId: staged
@@ -81,14 +92,19 @@ export function persistRisuCard(
       (start) => start.id === 'start-0' && start.mode === 'authored' && start.text.trim()
     );
   if (first)
-    createPackageStartInTransaction(store, chat.id, {
-      packageId: content.id,
-      packageRevision: content.revision,
-      startId: first.id,
-      expectedSettingsRevision: chat.settingsRevision,
-      expectedProfileRevision: store.product.profile(chat.id).revision,
-      idempotencyKey: `risu-start:${key}`,
-    });
+    createPackageStartInTransaction(
+      store,
+      chat.id,
+      {
+        packageId: content.id,
+        packageRevision: content.revision,
+        startId: first.id,
+        expectedSettingsRevision: chat.settingsRevision,
+        expectedProfileRevision: store.product.profile(chat.id).revision,
+        idempotencyKey: `risu-start:${key}`,
+      },
+      { cbs: prepared.cbs }
+    );
   return { receipt, chat: store.chat(chat.id) };
 }
 

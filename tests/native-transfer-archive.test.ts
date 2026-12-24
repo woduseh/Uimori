@@ -311,7 +311,7 @@ test('a restored authored opening reads, numbers, exports and searches like the 
     package: pkg,
   }) as Content;
   const chat = createFixtureChat(source, 'Authored opening', { botId: content.id });
-  createPackageStart(source, chat.id, {
+  await createPackageStart(source, chat.id, {
     packageId: content.id,
     packageRevision: content.revision,
     startId: 'start-0',

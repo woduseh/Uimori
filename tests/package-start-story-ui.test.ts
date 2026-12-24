@@ -2,8 +2,20 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { parseStoryUi } from '#story-ui';
+import { createEmptyNativeWork } from '../core/native-work.js';
+import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
+import { createChatAsync } from '../server/chat/chat-creation.js';
+import { ChatOptionsStore } from '../server/chat/chat-options.js';
+import {
+  chatGenerationDefaults,
+  saveChatGenerationDefaults,
+} from '../server/chat/chat-generation-defaults.js';
+import { readChatVariables, writeChatVariables } from '../server/chat/chat-variables.js';
+import { createHelperChat } from '../server/helper/helper-chat-lifecycle-tools.js';
+import { applyRisuImport, prepareRisuImport } from '../server/risu/risu-import.js';
+import * as openingCbs from '../server/risu/risu-opening-cbs.js';
 import { createApp, type App } from '../server/app.js';
 import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
 import { isAuthoredOpening } from '../server/chat/authored-opening.js';
@@ -20,6 +32,7 @@ const apps: App[] = [];
 const dirs: string[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const app of apps.splice(0)) await app.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -50,6 +63,7 @@ async function createStoryUiBot(
     firstMes: string;
     altGreeting?: string;
     defaultVariables?: string;
+    toggles?: string;
     withQuoteRegex?: boolean;
   }
 ) {
@@ -95,6 +109,7 @@ async function createStoryUiBot(
       ],
     }
   );
+  if (options.toggles) pkg.nativeRisu!.module = { customModuleToggle: options.toggles };
   pkg.nativeRisu!.assets = [
     {
       name: 'mira_smile',
@@ -151,6 +166,187 @@ describe('resolveStoryUiCbsInBlock', () => {
 });
 
 describe('packageStart Story UI compilation and runtime integration', () => {
+  const shared = `<story-ui><Frame title="{{setvar::n::4}}count"><Text>{{getvar::n}}</Text></Frame></story-ui>
+
+<story-ui><Text>{{addvar::n::3}}next={{getvar::n}} role={{role}} {{char}}</Text></story-ui>`;
+
+  function openingImport(idempotencyKey: string) {
+    const source = {
+      name: 'worker.json',
+      base64: Buffer.from(
+        JSON.stringify({ name: 'Harbor', description: 'Test', first_mes: shared })
+      ).toString('base64'),
+    };
+    return {
+      source,
+      digest: prepareRisuImport({ source }).digest,
+      allowPartial: true,
+      idempotencyKey,
+    };
+  }
+
+  test('import and helper creation evaluate all Story UI blocks in one isolated worker before writing', async () => {
+    const { store } = await createTestApp();
+    saveChatGenerationDefaults(store, { ...chatGenerationDefaults(store.db), storyUi: true });
+    const command = openingImport('import-worker');
+    const resolve = openingCbs.resolveOpeningCbs;
+    const worker = vi.spyOn(openingCbs, 'resolveOpeningCbs').mockImplementation((...args) => {
+      expect(store.db.isTransaction).toBe(false);
+      expect(args[0]).toHaveLength(2);
+      return resolve(...args);
+    });
+    const imported = await applyRisuImport(store, command);
+    const chat = imported.chat!;
+    const helper = await createHelperChat(
+      store,
+      'helper-worker',
+      { botId: chat.botId },
+      { mcp: true }
+    );
+    for (const id of [chat.id, String(helper.result.chatId)]) {
+      const stored = store.source(store.chat(id).headRevision!);
+      const blocks = parseStoryUi(stored.text).filter((p) => p.kind === 'ui');
+      expect(blocks[0]?.markup).toContain('<Text>4</Text>');
+      expect(blocks[1]?.markup).toContain('next=7 role=char Harbor');
+      expect(readChatVariables(store, id).values).toEqual({});
+    }
+    expect((await applyRisuImport(store, command)).receipt.created).toBe(false);
+    expect(worker).toHaveBeenCalledTimes(2);
+  });
+
+  test('a stale opening leaves the one-off toggle available for the next attempt', async () => {
+    const app = await createTestApp();
+    const { store } = app;
+    const { bot } = await createStoryUiBot(app, {
+      firstMes:
+        '<story-ui><Text>{{getvar::gold}} / {{getglobalvar::toggle_route}}</Text></story-ui>',
+      toggles: 'route=Route=select=Off,Route A,Route B',
+    });
+    const chat = store.createChat('Race', { botId: bot.id, storyUi: true });
+    const options = new ChatOptionsStore(store);
+    const { binding, revision } = options.get(chat.id);
+    options.stage(
+      chat.id,
+      {
+        operationId: 'route',
+        expectedRevision: revision,
+        binding,
+        values: { route: '2' },
+      },
+      'stage-route'
+    );
+    const command = {
+      packageId: bot.id,
+      packageRevision: bot.revision,
+      startId: 'start-0',
+      expectedSettingsRevision: chat.settingsRevision,
+      expectedProfileRevision: store.product.profile(chat.id).revision,
+      idempotencyKey: 'race-worker',
+    };
+    const worker = vi.spyOn(openingCbs, 'resolveOpeningCbs');
+    const pending = createPackageStart(store, chat.id, command);
+    expect(store.db.isTransaction).toBe(false);
+    expect(options.get(chat.id).pending).toHaveLength(1);
+    writeChatVariables(store, chat.id, {
+      expectedRevision: 0,
+      expectedSourceHash: null,
+      idempotencyKey: 'variable-race',
+      values: { gold: '42' },
+    });
+    await expect(pending).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+    expect(options.get(chat.id).pending).toHaveLength(1);
+    expect(store.chat(chat.id).headRevision).toBeNull();
+    expect(store.db.prepare('SELECT 1 FROM runs WHERE chat_id=?').get(chat.id)).toBeUndefined();
+    const result = await createPackageStart(store, chat.id, command);
+    const block = parseStoryUi(store.source(result.run.sourceRevision!).text).find(
+      (p) => p.kind === 'ui'
+    );
+    expect(block?.markup).toContain('42 / 2');
+    expect(options.get(chat.id).pending).toHaveLength(0);
+    expect((await createPackageStart(store, chat.id, command)).created).toBe(false);
+    expect(worker).toHaveBeenCalledTimes(2);
+  });
+
+  test('a failed worker leaves imports retryable and preview cancellation reaches the worker', async () => {
+    const app = await createTestApp();
+    const { store } = app;
+    saveChatGenerationDefaults(store, { ...chatGenerationDefaults(store.db), storyUi: true });
+    const command = openingImport('worker-timeout');
+    const worker = vi
+      .spyOn(openingCbs, 'resolveOpeningCbs')
+      .mockRejectedValueOnce(new Error('RISU_NATIVE_TIMEOUT'));
+    const before = store.chats();
+    const contents = () =>
+      store.db.prepare("SELECT count(*) AS n FROM versions WHERE kind='content'").get()?.n;
+    const count = contents();
+    await expect(applyRisuImport(store, command)).rejects.toMatchObject({
+      code: 'RISU_NATIVE_TIMEOUT',
+    });
+    expect(store.chats()).toEqual(before);
+    expect(contents()).toBe(count);
+    const { chat } = await applyRisuImport(store, command);
+    expect(chat?.headRevision).toBeTruthy();
+
+    const controller = new AbortController();
+    const pending = nativeRisuStartPreview(
+      store,
+      chat!.botId!,
+      { revision: 1, startId: 'start-0' },
+      controller.signal
+    );
+    controller.abort();
+    await expect(pending).rejects.toThrow('CANCELLED');
+    expect(worker.mock.calls.at(-1)?.[2]).toBe(controller.signal);
+  });
+
+  test('new Native Work openings only use the CBS worker with Risu attachments', async () => {
+    const { store } = await createTestApp();
+    const bot = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'Harbor',
+      description: '',
+      work: {
+        ...createEmptyNativeWork(),
+        openings: [
+          {
+            id: 'intro',
+            title: 'Intro',
+            textMd: '<story-ui><Text>{{user}} / {{getvar::n}}</Text></story-ui>',
+          },
+        ],
+      },
+    });
+    const module = store.product.content({
+      kind: 'module',
+      title: 'HUD',
+      description: '',
+      text: '',
+      loading: 'pinned',
+      relatedIds: [],
+      package: nativeContent({ name: 'HUD' }, {}, 'module'),
+    });
+    const worker = vi.spyOn(openingCbs, 'resolveOpeningCbs');
+    for (const mixed of [false, true]) {
+      const { chat } = await createChatAsync(store, {
+        title: 'Start',
+        botId: bot.id,
+        nativeStart: {
+          packageRevision: bot.revision,
+          startId: 'intro',
+          idempotencyKey: 'start-' + mixed,
+          storyUi: true,
+          modules: mixed ? [{ id: module.id, revision: module.revision }] : [],
+        },
+      });
+      const block = parseStoryUi(store.source(chat.headRevision!).text).find(
+        (p) => p.kind === 'ui'
+      );
+      expect(block?.markup).toContain(mixed ? 'User / null' : '{{user}} / {{getvar::n}}');
+      expect(worker).toHaveBeenCalledTimes(Number(mixed));
+    }
+  });
+
   const richOpening = `"어서 와, {{user}}!" {{char}}가 웃었다.
 
 <story-ui pin="status">
@@ -195,7 +391,7 @@ describe('packageStart Story UI compilation and runtime integration', () => {
     const updatedChat = app.store.chat(chat.id);
     const profile = app.store.product.profile(chat.id);
 
-    const started = createPackageStart(app.store, chat.id, {
+    const started = await createPackageStart(app.store, chat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,
       startId: 'start-0',
@@ -277,7 +473,7 @@ describe('packageStart Story UI compilation and runtime integration', () => {
     // Replacing the authored opening via PackageStart still works and compiles the alternate greeting.
     expect(canChangePackageStart(app.store, chat.id)).toBe(true);
     const latestChat = app.store.chat(chat.id);
-    const replaced = createPackageStart(app.store, chat.id, {
+    const replaced = await createPackageStart(app.store, chat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,
       startId: 'start-1',
@@ -296,7 +492,7 @@ describe('packageStart Story UI compilation and runtime integration', () => {
     }
 
     // Switch back to start-0 and trigger Event("roll", {sides: 20, count: 1}).
-    const restoredFirst = createPackageStart(app.store, chat.id, {
+    const restoredFirst = await createPackageStart(app.store, chat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,
       startId: 'start-0',
@@ -337,7 +533,7 @@ describe('packageStart Story UI compilation and runtime integration', () => {
     const chat = app.store.createChat('Story UI 비활성 테스트', { botId: bot.id });
     expect(chat.settings.storyUi).toBe(false);
     const profile = app.store.product.profile(chat.id);
-    const started = createPackageStart(app.store, chat.id, {
+    const started = await createPackageStart(app.store, chat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,
       startId: 'start-0',

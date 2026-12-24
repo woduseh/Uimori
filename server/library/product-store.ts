@@ -1452,7 +1452,7 @@ export class ProductStore {
         return cached;
       }
     }
-    const built = this.buildSnapshot(chatId, requiredRole);
+    const built = this.buildSnapshot(this.profile(chatId), requiredRole);
     if (key !== null) {
       this.snapshotCache.set(key, built);
       if (this.snapshotCache.size > SNAPSHOT_CACHE_LIMIT)
@@ -1467,11 +1467,19 @@ export class ProductStore {
   ): ProfileSnapshot {
     return structuredClone(this.snapshotReadOnly(chatId, requiredRole, headRevision));
   }
-  private buildSnapshot(
-    chatId: string,
-    requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main'
+  openingProfile(
+    attachments: NonNullable<ChatProfile['packageAttachments']>,
+    incoming?: RisuContent
   ): ProfileSnapshot {
-    const { optionAdjustments: _notices, ...p } = this.profile(chatId);
+    const profile = { ...defaultProfile('opening'), packageAttachments: attachments };
+    return this.buildSnapshot(profile, 'main', incoming);
+  }
+  private buildSnapshot(
+    saved: ChatProfile,
+    requiredRole: 'main' | 'translation' | 'image' | 'inspect',
+    incoming?: RisuContent
+  ): ProfileSnapshot {
+    const { optionAdjustments: _notices, ...p } = saved;
     const workspace = (() => {
       if (requiredRole !== 'main' && requiredRole !== 'inspect')
         return chatPromptWorkspace(this.store, { mainModel: p.pinned?.mainModel });
@@ -1524,14 +1532,14 @@ export class ProductStore {
       ...p,
       routes,
       models,
-      ...resolvePackageProfile(this, p),
+      ...(incoming ? { packages: [incoming] } : resolvePackageProfile(this, p)),
       ...frozen,
       ...(contextModel ? { contextModel } : {}),
       ...(contextRef && !contextModel ? { contextModelUnavailable: true as const } : {}),
       ...(scriptModel ? { scriptModel } : {}),
       ...(scriptRef && !scriptModel ? { scriptModelUnavailable: true as const } : {}),
     };
-    if (profile.packages)
+    if (!incoming && profile.packages)
       profile.packages = profile.packages.map((pkg) => this.projectCachedPackage(pkg));
     for (const preset of Object.values(profile.promptPresets ?? {}))
       if (!isNativePromptProgram(preset.program) && preset.program.nativeRisuPreset)

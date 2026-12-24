@@ -223,7 +223,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
     });
 
     // Scene 1: secret is locked
-    const start = createPackageStart(app.store, chat.id, {
+    const start = await createPackageStart(app.store, chat.id, {
       packageId: work.id,
       packageRevision: work.revision,
       startId: 'op-1',
@@ -781,7 +781,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
       storyUi: false,
       botAssets: true,
     });
-    const start = createPackageStart(app.store, chat.id, {
+    const start = await createPackageStart(app.store, chat.id, {
       packageId: work.id,
       packageRevision: work.revision,
       startId: 'op-1',
@@ -1143,7 +1143,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
       storyUi: false,
       botAssets: true,
     });
-    const start = createPackageStart(app.store, chat.id, {
+    const start = await createPackageStart(app.store, chat.id, {
       packageId: work.id,
       packageRevision: work.revision,
       startId: 'op-school',

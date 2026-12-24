@@ -651,7 +651,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
 
     // Authored start from NativeOpening
     expect(canChangePackageStart(store, chat.id)).toBe(true);
-    const started = createPackageStart(store, chat.id, {
+    const started = await createPackageStart(store, chat.id, {
       packageId: work.id,
       packageRevision: latestWork.revision,
       startId: 'opening-fog',

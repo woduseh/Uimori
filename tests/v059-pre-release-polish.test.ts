@@ -469,7 +469,7 @@ describe('v0.59.0 pre-release polish regressions', () => {
     ).toEqual(expectedDefaults);
   });
 
-  test('P1-4: SSE bridge invalidates workControls on all run terminal/start events and source.updated, and clearing opening allows clean root update', () => {
+  test('P1-4: SSE bridge invalidates workControls on all run terminal/start events and source.updated, and clearing opening allows clean root update', async () => {
     const qc = new QueryClient();
     const invalidated: string[] = [];
     const origInvalidate = qc.invalidateQueries.bind(qc);
@@ -552,7 +552,7 @@ describe('v0.59.0 pre-release polish regressions', () => {
       },
     });
     const openingSource = store.source(chat.headRevision!);
-    createPackageStart(store, chat.id, {
+    await createPackageStart(store, chat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,
       startId: null,

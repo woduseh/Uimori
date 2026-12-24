@@ -370,7 +370,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     ) as NativeWorkContent;
 
     const chat = store.createChat('원본 도입 채팅', { botId: updatedWork.id });
-    const started = createPackageStart(store, chat.id, {
+    const started = await createPackageStart(store, chat.id, {
       packageId: updatedWork.id,
       packageRevision: updatedWork.revision,
       startId: 'opening-bruno-pov',

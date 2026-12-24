@@ -687,7 +687,7 @@ describe('MCP, preview allowedUse enforcement, and package-start integration', (
     // 4. Package start picker replacement on empty chat and existing authored opening
     const chat = createFixtureChat(store, '갤러리 교체 테스트', { botId: latest.id });
     const profile = store.product.profile(chat.id);
-    const applied = createPackageStart(store, chat.id, {
+    const applied = await createPackageStart(store, chat.id, {
       packageId: latest.id,
       packageRevision: patchedDefault.revision,
       startId: 'ep01_ko',
@@ -699,7 +699,7 @@ describe('MCP, preview allowedUse enforcement, and package-start integration', (
     const source1 = store.source(applied.run.sourceRevision!);
     expect(source1.text).toContain('아침 햇살이 스며든다');
 
-    const replaced = createPackageStart(store, chat.id, {
+    const replaced = await createPackageStart(store, chat.id, {
       packageId: latest.id,
       packageRevision: patchedDefault.revision,
       startId: 'ep01_en',

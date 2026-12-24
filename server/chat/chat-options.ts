@@ -233,7 +233,7 @@ export class ChatOptionsStore {
     });
   }
 
-  freeze(profile: ProfileSnapshot, runId?: string): void {
+  freeze(profile: ProfileSnapshot, pendingMode: 'ignore' | 'preview' | 'consume' = 'ignore'): void {
     const preset = profile.promptPresets?.main,
       ref = profile.prompts?.main;
     if (!preset || !ref) return;
@@ -252,7 +252,7 @@ export class ChatOptionsStore {
     );
     const oneoffValues: OptionValues = {},
       pendingIds: string[] = [];
-    if (runId)
+    if (pendingMode !== 'ignore')
       for (const pending of state.pending) {
         if (pending.binding.owner !== state.binding.owner)
           throw new AppError(409, 'CHAT_OPTIONS_PENDING_STALE');
@@ -261,7 +261,8 @@ export class ChatOptionsStore {
           throw new AppError(409, 'CHAT_OPTIONS_PENDING_STALE');
         Object.assign(oneoffValues, compat.values);
         pendingIds.push(pending.id);
-        this.store.db.prepare('DELETE FROM chat_option_pending WHERE id=?').run(pending.id);
+        if (pendingMode === 'consume')
+          this.store.db.prepare('DELETE FROM chat_option_pending WHERE id=?').run(pending.id);
       }
     const values = resolveControlValues(controls, {
       ...globalValues,
@@ -279,7 +280,7 @@ export class ChatOptionsStore {
     };
     profile.promptControls ??= {};
     profile.promptControls[`${ref.id}@${ref.revision}`] = { values, combinations: [] };
-    if (pendingIds.length) this.bump(profile.chatId);
+    if (pendingMode === 'consume' && pendingIds.length) this.bump(profile.chatId);
   }
 }
 
