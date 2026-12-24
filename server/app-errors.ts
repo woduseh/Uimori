@@ -63,6 +63,7 @@ const transcriptErrorCodes = [
 function coreErrorCode(error: unknown): PlainAppErrorCode | undefined {
   if (error instanceof NativeTransferError)
     return error.code === 'NATIVE_TRANSFER_FORMAT' ||
+      error.code === 'NATIVE_TRANSFER_UNSUPPORTED_VERSION' ||
       error.code === 'NATIVE_TRANSFER_MODULE_BINDINGS'
       ? error.code
       : 'NATIVE_TRANSFER_FILE_INVALID';

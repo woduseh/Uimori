@@ -16,14 +16,7 @@ import {
 } from './content-model.js';
 import { validateNativeModule } from './native-module.js';
 import { validateNativePersona } from './native-persona.js';
-import {
-  usesNativeWorkV4Fields,
-  usesNativeWorkV5Fields,
-  usesNativeWorkV6Fields,
-  usesNativeWorkV7Fields,
-  usesNativeWorkV9Fields,
-  validateNativeWork,
-} from './native-work.js';
+import { validateNativeWork } from './native-work.js';
 import { collectProjectionImageIds, validatePortableNarrativeGraph } from './narrative-entities.js';
 import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
 import { IDENTITY_PATTERN } from './identity.js';
@@ -46,19 +39,21 @@ import {
 import { matchesPromptCombination } from './prompt-combinations.js';
 import {
   NATIVE_TRANSFER_FORMAT,
+  NATIVE_TRANSFER_MAX_VERSION,
+  NATIVE_TRANSFER_MIN_VERSION,
   NATIVE_TRANSFER_VERSION,
   NATIVE_TRANSFER_VERSION_V2,
   NATIVE_TRANSFER_VERSION_V3,
-  NATIVE_TRANSFER_VERSION_V4,
-  NATIVE_TRANSFER_VERSION_V5,
   NATIVE_TRANSFER_VERSION_V6,
-  NATIVE_TRANSFER_VERSION_V7,
   NATIVE_TRANSFER_VERSION_V8,
-  NATIVE_TRANSFER_VERSION_V9,
   type NativeTransferFile,
   type NativeTransferMedia,
   type NativeTransferPrepare,
 } from './native-transfer.js';
+import {
+  inspectNativeWorkTransferRequirements,
+  inspectTransferRequirements,
+} from './native-transfer-requirements.js';
 
 export class NativeTransferError extends Error {
   readonly statusCode = 400;
@@ -280,19 +275,21 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
     'images',
     'media',
   ]);
+  if (raw.format !== NATIVE_TRANSFER_FORMAT) fail('FORMAT');
   if (
-    raw.format !== NATIVE_TRANSFER_FORMAT ||
-    (raw.version !== NATIVE_TRANSFER_VERSION &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V2 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V3 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V4 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V5 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V6 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V7 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V8 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V9)
-  )
+    typeof raw.version === 'number' &&
+    Number.isSafeInteger(raw.version) &&
+    raw.version > NATIVE_TRANSFER_MAX_VERSION
+  ) {
+    fail('UNSUPPORTED_VERSION');
+  }
+  if (
+    typeof raw.version !== 'number' ||
+    !Number.isSafeInteger(raw.version) ||
+    raw.version < NATIVE_TRANSFER_MIN_VERSION
+  ) {
     fail('FORMAT');
+  }
   if (raw.media !== undefined && raw.version < NATIVE_TRANSFER_VERSION_V6) fail('FORMAT');
   const contents = list(raw.contents, 1000),
     prompts = list(raw.prompts, 1000);
@@ -342,27 +339,12 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       } catch {
         fail('CONTENT');
       }
-      if (usesNativeWorkV9Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V9) {
-        fail('FORMAT');
-      }
       if ((work!.modules?.length ?? 0) !== modules.length) fail('MODULE_BINDINGS');
-      const hasV7WithoutMigratedStage =
-        legacyNormalized.hadNativeV7Field ||
-        (work!.scripts !== undefined && work!.scripts.modules.length > 0) ||
-        work!.openings.some((opening) => opening.hidden === true);
-      const requiresV7 = legacyNormalized.migratedLegacyPlacementToStage
-        ? hasV7WithoutMigratedStage
-        : usesNativeWorkV7Fields(work!);
-      if (requiresV7 && raw.version < NATIVE_TRANSFER_VERSION_V7) {
-        fail('FORMAT');
-      }
-      if (usesNativeWorkV6Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V6) {
-        fail('FORMAT');
-      }
-      if (usesNativeWorkV5Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V5) {
-        fail('FORMAT');
-      }
-      if (usesNativeWorkV4Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V4) {
+      const workReq = inspectNativeWorkTransferRequirements(work!, {
+        migratedLegacyPlacementToStage: legacyNormalized.migratedLegacyPlacementToStage,
+        hadNativeV7Field: legacyNormalized.hadNativeV7Field,
+      });
+      if (raw.version < workReq.minimumVersion) {
         fail('FORMAT');
       }
       if (legacyNormalized.warnings.length > 0) {
@@ -736,10 +718,11 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
     const normalizedWork = normalizedNativeWorks.get(entry.key);
     if (normalizedWork && isNativeWorkContent(entry.source)) {
       entry.source.work = normalizedWork;
-      if (usesNativeWorkV7Fields(normalizedWork) && file.version < NATIVE_TRANSFER_VERSION_V7) {
-        file.version = NATIVE_TRANSFER_VERSION_V7;
-      }
     }
+  }
+  const normalizedMinVersion = inspectTransferRequirements(file).minimumVersion;
+  if (file.version < normalizedMinVersion) {
+    file.version = normalizedMinVersion;
   }
   for (const entry of file.prompts) {
     if (!isNativePromptProgram(entry.source.program)) {

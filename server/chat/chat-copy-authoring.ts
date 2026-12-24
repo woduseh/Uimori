@@ -6,14 +6,8 @@ import { AppError } from '../app-errors.js';
 export function captureChatAuthoring(store: Store, chatId: string): ChatCopyAuthoring {
   return {
     options: new ChatOptionsStore(store).get(chatId, 'preserve').fixedValues,
-    lore: [],
   };
 }
-
-export function remapChatAuthoring(
-  _authoring: ChatCopyAuthoring,
-  _resources: ReadonlyMap<string, string>
-): void {}
 
 export function restoreChatAuthoring(
   store: Store,

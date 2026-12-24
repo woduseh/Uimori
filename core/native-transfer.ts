@@ -11,6 +11,8 @@ import type { PackageImage } from './package-images.js';
 import type { PackageMediaKind, PackageMediaMime } from './package-media.js';
 
 export const NATIVE_TRANSFER_FORMAT = 'uimori-native-transfer';
+export const NATIVE_ARCHIVE_FORMAT = 'uimori-archive';
+export const NATIVE_ARCHIVE_VERSION = 1;
 export const NATIVE_TRANSFER_VERSION = 1;
 export const NATIVE_TRANSFER_VERSION_V2 = 2;
 export const NATIVE_TRANSFER_VERSION_V3 = 3;
@@ -20,6 +22,20 @@ export const NATIVE_TRANSFER_VERSION_V6 = 6;
 export const NATIVE_TRANSFER_VERSION_V7 = 7;
 export const NATIVE_TRANSFER_VERSION_V8 = 8;
 export const NATIVE_TRANSFER_VERSION_V9 = 9;
+export const NATIVE_TRANSFER_MIN_VERSION = NATIVE_TRANSFER_VERSION;
+export const NATIVE_TRANSFER_MAX_VERSION = NATIVE_TRANSFER_VERSION_V9;
+export const NATIVE_TRANSFER_SUPPORTED_VERSIONS = [
+  NATIVE_TRANSFER_VERSION,
+  NATIVE_TRANSFER_VERSION_V2,
+  NATIVE_TRANSFER_VERSION_V3,
+  NATIVE_TRANSFER_VERSION_V4,
+  NATIVE_TRANSFER_VERSION_V5,
+  NATIVE_TRANSFER_VERSION_V6,
+  NATIVE_TRANSFER_VERSION_V7,
+  NATIVE_TRANSFER_VERSION_V8,
+  NATIVE_TRANSFER_VERSION_V9,
+] as const;
+export type NativeTransferVersion = (typeof NATIVE_TRANSFER_SUPPORTED_VERSIONS)[number];
 export { NATIVE_TRANSFER_MAX_BYTES } from '#contracts';
 export type NativeTransferKind = 'content' | 'prompt-preset';
 export type NativeTransferRef = { kind: NativeTransferKind; key: string };
@@ -64,16 +80,7 @@ export type NativeTransferMedia = {
 };
 export type NativeTransferFile = {
   format: typeof NATIVE_TRANSFER_FORMAT;
-  version:
-    | typeof NATIVE_TRANSFER_VERSION
-    | typeof NATIVE_TRANSFER_VERSION_V2
-    | typeof NATIVE_TRANSFER_VERSION_V3
-    | typeof NATIVE_TRANSFER_VERSION_V4
-    | typeof NATIVE_TRANSFER_VERSION_V5
-    | typeof NATIVE_TRANSFER_VERSION_V6
-    | typeof NATIVE_TRANSFER_VERSION_V7
-    | typeof NATIVE_TRANSFER_VERSION_V8
-    | typeof NATIVE_TRANSFER_VERSION_V9;
+  version: NativeTransferVersion;
   roots: NativeTransferRef[];
   contents: NativeTransferContent[];
   prompts: NativeTransferPrompt[];

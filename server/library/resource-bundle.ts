@@ -10,35 +10,20 @@ import {
   isNativePersonaContent,
   isNativeWorkContent,
 } from '../../core/content-model.js';
-import {
-  remapNativeWorkEntityIds,
-  usesNativeWorkV4Fields,
-  usesNativeWorkV5Fields,
-  usesNativeWorkV6Fields,
-  usesNativeWorkV7Fields,
-  usesNativeWorkV9Fields,
-} from '../../core/native-work.js';
+import { remapNativeWorkEntityIds } from '../../core/native-work.js';
 import type {
   PackageAudioMime,
   PackageFontMime,
   PackageMediaKind,
 } from '../../core/package-media.js';
 import { remapPortableNarrativeGraphIds } from '../../core/narrative-entities.js';
-import { isNativePromptProgram } from '../../core/creative-preset.js';
 import {
   NATIVE_TRANSFER_FORMAT,
   NATIVE_TRANSFER_VERSION,
-  NATIVE_TRANSFER_VERSION_V2,
-  NATIVE_TRANSFER_VERSION_V3,
-  NATIVE_TRANSFER_VERSION_V4,
-  NATIVE_TRANSFER_VERSION_V5,
-  NATIVE_TRANSFER_VERSION_V6,
-  NATIVE_TRANSFER_VERSION_V7,
-  NATIVE_TRANSFER_VERSION_V8,
-  NATIVE_TRANSFER_VERSION_V9,
   type NativeTransferPrepare,
   type NativeTransferReceipt,
 } from '../../core/native-transfer.js';
+import { inspectTransferRequirements } from '../../core/native-transfer-requirements.js';
 import {
   exportPortableNarrativeGraph,
   importNarrativeGraphInTransaction,
@@ -160,45 +145,6 @@ export function captureResourceBundle(
       file.roots.push({ kind: item.kind, key });
     }
   }
-  const needsV9 = file.contents.some(
-    (entry) => isNativeWorkContent(entry.source) && usesNativeWorkV9Fields(entry.source.work)
-  );
-  const needsV8 = file.contents.some(
-    (entry) => isNativePersonaContent(entry.source) || isNativeModuleContent(entry.source)
-  );
-  const needsV7 = file.contents.some(
-    (entry) => isNativeWorkContent(entry.source) && usesNativeWorkV7Fields(entry.source.work)
-  );
-  const needsV6 = file.contents.some(
-    (entry) => isNativeWorkContent(entry.source) && usesNativeWorkV6Fields(entry.source.work)
-  );
-  const needsV5 = file.contents.some(
-    (entry) => isNativeWorkContent(entry.source) && usesNativeWorkV5Fields(entry.source.work)
-  );
-  const needsV4 = file.contents.some(
-    (entry) => isNativeWorkContent(entry.source) && usesNativeWorkV4Fields(entry.source.work)
-  );
-  const needsV3 = file.prompts.some((entry) => isNativePromptProgram(entry.source.program));
-  const needsV2 = file.contents.some(
-    (entry) => isNativeWorkContent(entry.source) || entry.narrativeGraph !== undefined
-  );
-  file.version = needsV9
-    ? NATIVE_TRANSFER_VERSION_V9
-    : needsV8
-      ? NATIVE_TRANSFER_VERSION_V8
-      : needsV7
-        ? NATIVE_TRANSFER_VERSION_V7
-        : needsV6
-          ? NATIVE_TRANSFER_VERSION_V6
-          : needsV5
-            ? NATIVE_TRANSFER_VERSION_V5
-            : needsV4
-              ? NATIVE_TRANSFER_VERSION_V4
-              : needsV3
-                ? NATIVE_TRANSFER_VERSION_V3
-                : needsV2
-                  ? NATIVE_TRANSFER_VERSION_V2
-                  : NATIVE_TRANSFER_VERSION;
   const blobExists = store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?');
   const mediaRowStmt = store.db.prepare('SELECT kind, mime FROM media_blobs WHERE hash=?');
   const hashes = new Set<string>();
@@ -331,9 +277,6 @@ export function captureResourceBundle(
       ?.mime as PreparedNativeTransferFile['images'][number]['mime'],
   }));
   if (mediaHashes.size > 0) {
-    if (file.version < NATIVE_TRANSFER_VERSION_V6) {
-      file.version = NATIVE_TRANSFER_VERSION_V6;
-    }
     file.media = [...mediaHashes].map((hash) => {
       const row = mediaRowStmt.get(hash) as { kind: PackageMediaKind; mime: string } | undefined;
       if (!row) throw new AppError(400, 'NATIVE_TRANSFER_FILE_INVALID');
@@ -346,6 +289,7 @@ export function captureResourceBundle(
       };
     });
   }
+  file.version = inspectTransferRequirements(file).minimumVersion;
   validatePreparedNativeTransfer(file);
   return file;
 }

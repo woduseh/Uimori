@@ -1,5 +1,4 @@
 import { readImportReceipt, saveImportReceipt } from '../library/import-operations.js';
-import { remapChatAuthoring } from './chat-copy-authoring.js';
 import {
   checkedPortableIllustrationReferences,
   remapIllustrationPackageReferences,
@@ -23,10 +22,7 @@ import {
   validatePortableWorkControlsState,
   validatePortableWorkState,
 } from './chat-copy.js';
-import {
-  NATIVE_TRANSFER_VERSION_V4,
-  NATIVE_TRANSFER_VERSION_V5,
-} from '../../core/native-transfer.js';
+import { inspectTransferRequirements } from '../../core/native-transfer-requirements.js';
 import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
 import {
   mapLedgerPayloadTexts,
@@ -221,12 +217,19 @@ function remapRestoredResources(
   }));
   const prompt = prompts.get(copy.state.profile.pinned?.mainPromptPresetId ?? '');
   copy.state.profile.pinned = prompt ? { mainPromptPresetId: prompt } : undefined;
-  if (copy.state.authoring) remapChatAuthoring(copy.state.authoring, contents);
 }
 
 function checkedBackup(value: unknown, binary = false): ChatBackup {
   const body = record(value);
   fields(body, ['format', 'version', 'createdAt', 'title', 'resources', 'chats', 'notices']);
+  if (
+    body.format === CHAT_BACKUP_FORMAT &&
+    typeof body.version === 'number' &&
+    Number.isSafeInteger(body.version) &&
+    body.version > CHAT_BACKUP_VERSION
+  ) {
+    throw new AppError(400, 'NATIVE_TRANSFER_UNSUPPORTED_VERSION');
+  }
   if (
     body.format !== CHAT_BACKUP_FORMAT ||
     body.version !== CHAT_BACKUP_VERSION ||
@@ -332,19 +335,10 @@ export function exportChatBackupArchive(store: Store, chatId: string) {
   const prompt = copy.state.profile.pinned?.mainPromptPresetId;
   if (prompt) selected.set(`prompt:${prompt}`, { kind: 'prompt-preset', id: prompt });
   const resources = captureResourceBundle(store, [...selected.values()], 'preserve');
-  const hasWorkControlsState = Boolean(
-    copy.state.workSession ||
-      copy.state.rootWorkControls ||
-      copy.state.messages?.some((message) => message.workControls !== undefined)
-  );
-  const hasNativeVisualState = Boolean(
-    copy.state.messages?.some((message) => message.nativeOpening?.visualPresetId !== undefined)
-  );
-  if (hasNativeVisualState && resources.version < NATIVE_TRANSFER_VERSION_V5) {
-    resources.version = NATIVE_TRANSFER_VERSION_V5;
-  } else if (hasWorkControlsState && resources.version < NATIVE_TRANSFER_VERSION_V4) {
-    resources.version = NATIVE_TRANSFER_VERSION_V4;
-  }
+  resources.version = inspectTransferRequirements({
+    ...resources,
+    chatCopies: [copy],
+  }).minimumVersion;
   return exportNativeArchive(store, resources, {
     format: CHAT_BACKUP_FORMAT,
     version: CHAT_BACKUP_VERSION,

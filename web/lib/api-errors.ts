@@ -75,6 +75,8 @@ export const appErrorMessages = {
   BACKUP_RUNNING: '이미 백업을 만들고 있어요.',
   NATIVE_TRANSFER_FORMAT:
     '지원하지 않는 자료 파일 형식이나 버전이에요. Uimori의 자료 파일 내보내기로 만든 파일을 선택해 주세요.',
+  NATIVE_TRANSFER_UNSUPPORTED_VERSION:
+    '이 백업 파일은 더 최신 버전의 Uimori에서 만들어졌어요. Uimori를 업데이트한 뒤 다시 가져와 주세요.',
   NATIVE_TRANSFER_MODULE_BINDINGS:
     '연결된 모듈 정보가 맞지 않아요. 필요한 모듈을 포함해 자료 파일을 다시 내보내 주세요.',
   NATIVE_TRANSFER_FILE_INVALID: '자료 백업 파일을 읽을 수 없어요. 파일을 확인해 주세요.',
