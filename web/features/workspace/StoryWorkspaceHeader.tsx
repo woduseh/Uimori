@@ -1,4 +1,5 @@
 import { chatEndpoints } from '#contracts';
+import { Compass } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import type { NativeFigureScale } from '../../../core/native-work.js';
 import { resolveChatBranchFamily } from '../../../core/chat-branch-family.js';
@@ -431,6 +432,20 @@ export function StoryWorkspaceHeader() {
                   <button type="button" className="secondary" onClick={actions.startFocusReading}>
                     <FocusEnterIcon size={18} aria-hidden="true" />
                     {'집중 읽기'}
+                  </button>
+                )}
+                {s.detail?.reader.risuOnboarding && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    data-testid="chat-menu-risu-onboarding"
+                    onClick={(event) => {
+                      actions.fromChatMenu(event);
+                      actions.openChatTool('onboarding');
+                    }}
+                  >
+                    <Compass size={18} aria-hidden="true" />
+                    {'캐릭터 온보딩'}
                   </button>
                 )}
                 {s.detail && (

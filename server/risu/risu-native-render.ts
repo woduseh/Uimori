@@ -171,8 +171,19 @@ export function createAssetResolver(
 
 const DISABLED_ASSET_SENTINEL = '__uimori_disabled_asset__';
 const DISABLED_ASSET_MARKER = '<span data-uimori-asset-removed="1" hidden></span>';
-const DISABLED_ASSET_BG_DECL_RE =
-  /background(?:-image)?\s*:\s*[^;{}]*url\(\s*['"]?(?:__uimori_disabled_asset__|\/api\/package-image-blobs\/[^)'"]*)['"]?\s*\)[^;{}]*;?/giu;
+const DISABLED_ASSET_CSS_PROPS = new Set([
+  'background',
+  'background-image',
+  'mask',
+  'mask-image',
+  '-webkit-mask',
+  '-webkit-mask-image',
+  'border-image',
+  'border-image-source',
+  'list-style',
+  'list-style-image',
+  'content',
+]);
 const DISABLED_ASSET_IMG_TAG_RE = /<img\b[^>]*>/giu;
 const DISABLED_ASSET_AUDIO_TAG_RE = /<audio\b[^>]*>[\s\S]*?<\/audio\s*>/giu;
 const DISABLED_ASSET_VIDEO_TAG_RE = /<video\b[^>]*>[\s\S]*?<\/video\s*>/giu;
@@ -180,6 +191,209 @@ const EMPTY_WRAPPER_PASS_RE =
   /<(p|figure|div|span|center|table|thead|tbody|tr|td)\b(?![^>]*\bclass\s*=\s*['"][^'"]*\brisu-chat(?:-text)?\b)(?![^>]*\bdata-uimori-story-ui\b)(?![^>]*\bdata-risu-message-index\b)(?![^>]*\brisu-(?:btn|trigger|form)\b)[^>]*>\s*(?:<span data-uimori-asset-removed="1" hidden><\/span>\s*)+<\/\1\s*>/giu;
 const EMPTY_BG_WRAPPER_RE =
   /<(div|figure|span|section)\b[^>]*\bdata-uimori-asset-removed="bg"[^>]*>\s*<\/\1\s*>/giu;
+
+function decodeCssIdentEscapes(raw: string): string {
+  return raw.replace(
+    /\\(?:([0-9a-f]{1,6})(?:\r\n|[\t\n\f\r ])?|([^\n\r\f]))/giu,
+    (_m, hex: string | undefined, ch: string | undefined) => {
+      if (ch !== undefined) return ch;
+      const code = Number.parseInt(hex!, 16);
+      if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return '\uFFFD';
+      return String.fromCodePoint(code);
+    }
+  );
+}
+
+function skipCssCommentOrString(css: string, index: number): number {
+  const ch = css[index];
+  if (ch === '/' && css[index + 1] === '*') {
+    const end = css.indexOf('*/', index + 2);
+    return end === -1 ? css.length : end + 2;
+  }
+  if (ch === '"' || ch === "'") {
+    let i = index + 1;
+    while (i < css.length) {
+      if (css[i] === '\\') {
+        i += 2;
+        continue;
+      }
+      if (css[i] === ch) return i + 1;
+      i++;
+    }
+    return css.length;
+  }
+  return -1;
+}
+
+function consumeCssIdent(css: string, start: number): number {
+  let i = start;
+  while (i < css.length) {
+    const ch = css[i]!;
+    if (ch === '\\') {
+      if (i + 1 >= css.length) break;
+      const next = css[i + 1]!;
+      if (next === '\n' || next === '\r' || next === '\f') break;
+      if (/[0-9a-f]/iu.test(next)) {
+        let j = i + 1;
+        while (j < css.length && j - (i + 1) < 6 && /[0-9a-f]/iu.test(css[j]!)) j++;
+        if (css[j] === '\r' && css[j + 1] === '\n') j += 2;
+        else if (
+          css[j] === ' ' ||
+          css[j] === '\t' ||
+          css[j] === '\n' ||
+          css[j] === '\r' ||
+          css[j] === '\f'
+        )
+          j++;
+        i = j;
+        continue;
+      }
+      i += 2;
+      continue;
+    }
+    if (/[a-zA-Z0-9_-]/u.test(ch) || ch.charCodeAt(0) >= 0x80) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+function cssValueReferencesDisabledAsset(value: string): boolean {
+  let i = 0;
+  while (i < value.length) {
+    const skipped = skipCssCommentOrString(value, i);
+    if (skipped !== -1) {
+      i = skipped;
+      continue;
+    }
+    const identEnd = consumeCssIdent(value, i);
+    if (identEnd > i && value[identEnd] === '(') {
+      const fnName = decodeCssIdentEscapes(value.slice(i, identEnd)).trim().toLowerCase();
+      if (fnName === 'url' || fnName === 'image-set' || fnName === '-webkit-image-set') {
+        let depth = 1;
+        let j = identEnd + 1;
+        const isBareUrl = fnName === 'url';
+        while (j < value.length && depth > 0) {
+          if (value[j] === '/' && value[j + 1] === '*') {
+            const commentEnd = value.indexOf('*/', j + 2);
+            j = commentEnd === -1 ? value.length : commentEnd + 2;
+            continue;
+          }
+          if (value[j] === '\\') {
+            j += 2;
+            continue;
+          }
+          if (value[j] === '"' || value[j] === "'") {
+            const quote = value[j];
+            if (!isBareUrl || value.slice(identEnd + 1, j).trim() === '') {
+              j++;
+              while (j < value.length) {
+                if (value[j] === '\\') {
+                  j += 2;
+                  continue;
+                }
+                if (value[j] === quote) {
+                  j++;
+                  break;
+                }
+                j++;
+              }
+              continue;
+            }
+          }
+          if (value[j] === '(') depth++;
+          else if (value[j] === ')') depth--;
+          j++;
+        }
+        const args = decodeCssIdentEscapes(
+          value.slice(identEnd + 1, Math.max(identEnd + 1, j - 1))
+        );
+        if (args.includes(DISABLED_ASSET_SENTINEL) || /\/api\/package-image-blobs\//iu.test(args)) {
+          return true;
+        }
+        i = j;
+        continue;
+      }
+      // Enter other functions (e.g. var(), cross-fade()) so nested url() calls are still scanned
+      i = identEnd + 1;
+      continue;
+    }
+    i = identEnd > i ? identEnd : i + 1;
+  }
+  return false;
+}
+
+function stripDisabledAssetCss(css: string): { css: string; removed: boolean } {
+  if (!css.includes(DISABLED_ASSET_SENTINEL) && !/\/api\/package-image-blobs\//iu.test(css)) {
+    return { css, removed: false };
+  }
+  let out = '';
+  let removed = false;
+  let segmentStart = 0;
+  let parenDepth = 0;
+  let i = 0;
+  const flushDecl = (end: number, includeTerminator: string) => {
+    const raw = css.slice(segmentStart, end);
+    // Find first top-level ':' outside comments/strings
+    let colonIdx = -1;
+    let k = 0;
+    while (k < raw.length) {
+      const skipped = skipCssCommentOrString(raw, k);
+      if (skipped !== -1) {
+        k = skipped;
+        continue;
+      }
+      if (raw[k] === ':') {
+        colonIdx = k;
+        break;
+      }
+      k++;
+    }
+    if (colonIdx !== -1) {
+      const prop = decodeCssIdentEscapes(raw.slice(0, colonIdx).replace(/\/\*[\s\S]*?\*\//gu, ''))
+        .trim()
+        .toLowerCase();
+      const val = raw.slice(colonIdx + 1);
+      if (DISABLED_ASSET_CSS_PROPS.has(prop) && cssValueReferencesDisabledAsset(val)) {
+        removed = true;
+        if (includeTerminator === '}') out += '}';
+        return;
+      }
+    }
+    out += raw + includeTerminator;
+  };
+  while (i < css.length) {
+    const skipped = skipCssCommentOrString(css, i);
+    if (skipped !== -1) {
+      i = skipped;
+      continue;
+    }
+    const ch = css[i];
+    if (ch === '\\') {
+      i += 2;
+      continue;
+    }
+    if (ch === '(') {
+      parenDepth++;
+    } else if (ch === ')' && parenDepth > 0) {
+      parenDepth--;
+    } else if (parenDepth === 0 && (ch === '{' || ch === ';' || ch === '}')) {
+      if (ch === '{') {
+        out += css.slice(segmentStart, i + 1);
+      } else {
+        flushDecl(i, ch);
+      }
+      segmentStart = i + 1;
+    }
+    i++;
+  }
+  if (segmentStart < css.length) {
+    flushDecl(css.length, '');
+  }
+  return { css: out, removed };
+}
 
 function isDisabledMediaSrc(tag: string): boolean {
   const srcMatch = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(tag);
@@ -204,24 +418,29 @@ export function stripDisabledAssetHtml(html: string): string {
       isDisabledMediaSrc(tag) ? DISABLED_ASSET_MARKER : tag
     )
     .replace(/<([a-z][a-z0-9-]*)\b([^>]*)>/giu, (openTag, tagName: string, attrs: string) => {
-      if (!/\bstyle\s*=/iu.test(attrs) || !DISABLED_ASSET_BG_DECL_RE.test(attrs)) return openTag;
-      DISABLED_ASSET_BG_DECL_RE.lastIndex = 0;
+      if (!/\bstyle\s*=/iu.test(attrs)) return openTag;
+      let removedAny = false;
       const cleanedAttrs = attrs.replace(
         /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/iu,
         (_styleAttr, dq: string | undefined, sq: string | undefined) => {
           const quote = dq !== undefined ? '"' : "'";
-          const value = (dq ?? sq ?? '').replace(DISABLED_ASSET_BG_DECL_RE, '').trim();
+          const stripped = stripDisabledAssetCss(dq ?? sq ?? '');
+          if (!stripped.removed) return _styleAttr;
+          removedAny = true;
+          const value = stripped.css.trim();
           return value ? `style=${quote}${value}${quote}` : '';
         }
       );
+      if (!removedAny) return openTag;
       const marked = /\bdata-uimori-asset-removed=/iu.test(cleanedAttrs)
         ? cleanedAttrs
         : `${cleanedAttrs} data-uimori-asset-removed="bg"`;
       return `<${tagName}${marked}>`;
     })
-    .replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu, (block, css: string) =>
-      block.replace(css, css.replace(DISABLED_ASSET_BG_DECL_RE, ''))
-    )
+    .replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu, (block, css: string) => {
+      const stripped = stripDisabledAssetCss(css);
+      return stripped.removed ? block.replace(css, stripped.css) : block;
+    })
     .replaceAll(DISABLED_ASSET_SENTINEL, '');
   for (let pass = 0; pass < 4; pass++) {
     const next = out
@@ -536,6 +755,56 @@ export function renderNativeRisuMessage(
   return runNativeRisuWorker(
     new URL('./risu-native-render.js', import.meta.url),
     'renderNativeRisuMessageInWorker',
+    input,
+    input.timeoutMs,
+    signal
+  );
+}
+
+/**
+ * Renders Risu character onboarding HTML (modal body or custom floating button) in an isolated
+ * worker following RisuAI's `parseOnboardingHTML` pipeline:
+ * 1) asset tags (`{{img::...}}`, `{{raw::...}}`, ...),
+ * 2) read-only CBS evaluation with live chat variables,
+ * 3) second-pass asset tags (for asset macros produced inside `{{#when}}` etc.),
+ * 4) disabled-asset cleanup when `botAssets` is turned off.
+ * Unlike chat messages, onboarding HTML is NOT run through markdown-it so creator HTML/CSS stays intact.
+ */
+export function renderNativeRisuOnboardingHtmlInWorker(
+  input: NativeRisuRenderInput
+): NativeRisuRenderResult {
+  const disableAssets = input.disableAssets === true || input.context.disableAssets === true;
+  const issues: string[] = [];
+  const resolveAsset = createAssetResolver(input);
+  const initialText = assets(input.text, resolveAsset, issues, disableAssets);
+  const cbs = createNativeRisuCbs({
+    ...input.context,
+    native: input.native,
+    variables: { ...input.context.variables },
+    rmVar: true,
+    displaying: true,
+    firstMessage: true,
+    messageIndex: -1,
+    ...(disableAssets ? { disableAssets: true } : {}),
+  });
+  const evaluated = cbs.parse(initialText, 'assistant', -1);
+  let html = assets(evaluated, resolveAsset, issues, disableAssets);
+  if (disableAssets) html = stripDisabledAssetHtml(html);
+  if (html.length > 4_000_000) throw new Error('RISU_NATIVE_TEXT_LIMIT');
+  return {
+    html,
+    css: '',
+    issues: [...new Set([...issues, ...cbs.issues].filter((name) => !assetNames.has(name)))],
+  };
+}
+
+export function renderNativeRisuOnboardingHtml(
+  input: NativeRisuRenderInput,
+  signal?: AbortSignal
+): Promise<NativeRisuRenderResult> {
+  return runNativeRisuWorker(
+    new URL('./risu-native-render.js', import.meta.url),
+    'renderNativeRisuOnboardingHtmlInWorker',
     input,
     input.timeoutMs,
     signal

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { authoredOpeningSql } from './authored-opening.js';
 import { canChangePackageStart } from '../library/package-start.js';
+import { resolveChatRisuOnboarding } from '../risu/risu-onboarding.js';
 import { fields, HttpError, record } from '../request-validation.js';
 import { validateTranslationArtifact } from '../execution/translation-artifacts.js';
 import type { Store } from '../store.js';
@@ -1006,6 +1007,9 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     }
   }
   const reusePresentation = since !== null && workPresentationHash === query.workPresentationHash;
+  const risuOnboarding = nativeWorkState.nativeWork
+    ? null
+    : (resolveChatRisuOnboarding(store, id, { chat, profile })?.reader ?? null);
   return {
     chat,
     runs,
@@ -1034,6 +1038,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     ...(assetsChanged ? { assets: store.product.assets(id, true) } : {}),
     reader: {
       canChangePackageStart: canChangePackageStart(store, id, { chat, profile, chain }),
+      ...(risuOnboarding ? { risuOnboarding } : {}),
       ...(nativeWorkState.isNativeWorkOnly ? { isNativeWork: true } : {}),
       ...(hasNarrativeGraphFlag ? { hasNarrativeGraph: true } : {}),
       ...(workPresentationHash ? { workPresentationHash } : {}),

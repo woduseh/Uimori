@@ -31,4 +31,14 @@ export const risuEndpoints = {
     method: 'POST',
     path: '/chats/:id/risu-interactions/:interactionId',
   }),
+  renderOnboarding: defineEndpoint<typeof risuOperations.renderOnboarding>()({
+    operation: 'risu.onboarding.render',
+    method: 'POST',
+    path: '/chats/:chatId/risu-onboarding/render',
+  }),
+  applyOnboarding: defineEndpoint<typeof risuOperations.applyOnboarding>()({
+    operation: 'risu.onboarding.apply',
+    method: 'POST',
+    path: '/chats/:chatId/risu-onboarding/apply',
+  }),
 };

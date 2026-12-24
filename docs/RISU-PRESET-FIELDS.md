@@ -23,7 +23,7 @@
 | `type` | 필드 | 동작 |
 | --- | --- | --- |
 | `plain`, `jailbreak`, `cot` | `text`, `role`, `type2` | `text`를 `role`(`system`, `user`, `assistant`; `bot`은 `assistant`, 기본 `system`) 메시지로 넣어요. `type2: "globalNote"`가 지정된 블록(`plain`·`jailbreak`·`cot`)은 카드의 `post_history_instructions`가 있으면 그 글로 바꾸고(채팅의 `excludedAssetGuidanceIds`로 제외된 경우 건너뜀), 그 안의 `{{original}}`을 블록 원래 글로 채워요. |
-| `chatML` | `text` | `<|im_start|>역할` 구간마다 메시지 하나를 만들어요. 역할은 `system`, `user`, `assistant`(`bot`·`char`는 `assistant`로 변환)를 지원하며, 역할 뒤 `<|im_sep|>`·공백·개행을 허용하고 끝의 `<|im_end|>`와 `<Thoughts>...</Thoughts>`를 제거해요. |
+| `chatML` | `text` | `<|im_start|>역할` 구간마다 메시지 하나를 만들어요. 역할은 `system`, `user`, `assistant`(`bot`·`char`는 `assistant`로 변환)를 지원하며, 역할 뒤 `<|im_sep|>`·공백·개행을 허용하고 끝의 `<|im_end|>`와 중첩 균형을 맞춘 `<Thoughts>...</Thoughts>` 블록을 제거해요. |
 | `chat` | `rangeStart`, `rangeEnd` | 예시 대화와 대화 기록의 일부를 넣어요. 음수는 끝에서부터 세고, `rangeEnd`가 `"end"`이거나 없으면 끝까지예요. `rangeStart: -1000`은 전체예요. `from > to`이거나 `rangeEnd`가 유효하지 않으면 `PROMPT_REVERSED_HISTORY` 오류로 실패해요. 프롬프트 프리픽스 캐시 안정화가 켜져 있고 활성 `chat` 블록 두 개가 `0..-2`와 `-2..end`로 나뉜 경우 `-1` 경계(`0..-1`·`-1..end`)로 정규화해요. |
 | `cache` | `depth`, `role` | 앞서 만든 메시지 중 마지막 `depth`개(1~4)에 캐시 지점을 둬요. `role`이 `system`·`user`·`assistant`면 그 역할의 메시지만 세요. |
 | `persona`, `description`, `authornote` | `innerFormat`, `role2`, `defaultText` | 페르소나, 캐릭터 설명, 작가 노트를 넣어요. `innerFormat`의 `{{slot}}`을 내용으로 바꾸고 `role2` 역할로 보내요. 작가 노트가 비어 있으면 `authornote`의 `defaultText`를 써요. |

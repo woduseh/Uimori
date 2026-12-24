@@ -39,6 +39,7 @@ import {
 } from '../reader/visuals/visual-state.js';
 import '../reader/visuals/reader-visuals.css';
 import { ReaderLoadingState } from '../reader/ReaderLoadingState.js';
+import { RisuOnboardingBanner, RisuOnboardingFloatingButton } from '../reader/RisuOnboarding.js';
 import { ReaderPages } from '../reader/ReaderPages.js';
 import { RequestMessage } from '../story/RequestMessage.js';
 import { RetryFailure } from '../story/RetryFailure.js';
@@ -926,6 +927,17 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
         ) : null}
         <PinnedBoardDockHost />
         <VisualStageDockHost />
+        {activeChatId &&
+        !sourceEditing &&
+        !(compact && focus) &&
+        s.detail?.reader.risuOnboarding?.floatingButton ? (
+          <RisuOnboardingFloatingButton
+            chatId={activeChatId}
+            onboarding={s.detail.reader.risuOnboarding}
+            refreshKey={`${s.detail.chat.settingsRevision}:${s.detail.reader.cursor}:${effectiveBotAssetsEnabled ? 1 : 0}`}
+            onOpen={() => actions.openChatTool('onboarding')}
+          />
+        ) : null}
         <div
           ref={s.reader}
           className="reader-scrollport"
@@ -1048,6 +1060,12 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                           {'연결을 다시 확인하는 중이에요.'}
                         </p>
                       )}
+                    {s.detail.reader.risuOnboarding?.pending && (
+                      <RisuOnboardingBanner
+                        onboarding={s.detail.reader.risuOnboarding}
+                        onOpen={() => actions.openChatTool('onboarding')}
+                      />
+                    )}
                     {!s.sources.length && !s.visibleRuns.length && !s.active && (
                       <div className="first-scene">
                         {s.bot && contentPortraitUrl(s.bot) && (

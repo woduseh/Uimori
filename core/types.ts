@@ -11,6 +11,7 @@ export type Settings = {
   promptCacheOptimizePrompt?: boolean;
   promptCacheIsolateDynamicLore?: boolean;
   workScriptAuxEnabled?: boolean;
+  risuOnboardingDone?: boolean;
 };
 export type Chat = {
   id: string;
@@ -375,6 +376,7 @@ export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {
     branchTree?: Record<string, SceneBranchInfo>;
     headSourceHash?: string | null;
     canChangePackageStart?: boolean;
+    risuOnboarding?: import('./risu-onboarding.js').ReaderRisuOnboarding;
     isNativeWork?: boolean;
     hasNarrativeGraph?: boolean;
     workPresentation?: import('./native-work.js').ReaderWorkPresentation;

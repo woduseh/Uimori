@@ -73,6 +73,46 @@ export function nativeRisuPackages(snapshot: RunSnapshot) {
   });
 }
 
+export function resolveRisuGreetingSelection(
+  snapshot: RunSnapshot,
+  card: Record<string, unknown> | undefined
+): { fmIndex: number; activeGreeting?: string } {
+  const firstMes = typeof card?.first_mes === 'string' ? card.first_mes : '';
+  const alternateGreetings = Array.isArray(card?.alternate_greetings)
+    ? card.alternate_greetings.map((entry) => (typeof entry === 'string' ? entry : ''))
+    : [];
+  const startId = snapshot.packageStart?.startId;
+  if (typeof startId === 'string') {
+    const match = /^start-(\d+)$/u.exec(startId);
+    if (match) {
+      const ordinal = Number(match[1]);
+      if (Number.isSafeInteger(ordinal)) {
+        const fmIndex = ordinal === 0 ? -1 : ordinal - 1;
+        return {
+          fmIndex,
+          activeGreeting: fmIndex < 0 ? firstMes : (alternateGreetings[fmIndex] ?? ''),
+        };
+      }
+    }
+  }
+  const opening = snapshot.logicalHistory
+    ? projectVisibleLogicalHistory(snapshot, snapshot.logicalHistory).find(
+        (entry) => entry.sourceKind === 'authored-start'
+      )
+    : undefined;
+  if (opening) {
+    if (opening.text === firstMes) {
+      return { fmIndex: -1, activeGreeting: opening.text };
+    }
+    const altIdx = alternateGreetings.indexOf(opening.text);
+    return {
+      fmIndex: altIdx >= 0 ? altIdx : -1,
+      activeGreeting: opening.text,
+    };
+  }
+  return { fmIndex: -1 };
+}
+
 export function nativeRisuMessages(snapshot: RunSnapshot): NativeRisuMessage[] {
   return snapshot.logicalHistory
     ? projectVisibleLogicalHistory(snapshot, snapshot.logicalHistory)
@@ -212,6 +252,7 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
   const modules = entries.flatMap((entry) =>
     entry.native.module ? [entry.native.module as unknown as RisuModule] : []
   );
+  const greetingSelection = resolveRisuGreetingSelection(snapshot, base.card);
   return {
     native,
     modules,
@@ -221,6 +262,10 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
       ...loreSources.filter((_, index) => index !== botIndex),
     ],
     ...nativeRisuPromptContext(snapshot),
+    fmIndex: greetingSelection.fmIndex,
+    ...(greetingSelection.activeGreeting !== undefined
+      ? { activeGreeting: greetingSelection.activeGreeting }
+      : {}),
     ...(mainModel
       ? {
           tokenizerProfile: resolveTokenizerProfile(mainModel),

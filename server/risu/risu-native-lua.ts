@@ -105,17 +105,31 @@ local function __copy(value, seen)
   for key, item in pairs(value) do result[key] = __copy(item, seen) end
   return result
 end
-function getChat(id, index) return __copy(__chat()[__index(index)] or __json.null) end
+local function __exposeMessage(message)
+  if message == nil or message == __json.null then return nil end
+  local out = {role=message.role, data=message.data}
+  if message.id ~= nil then
+    out.id = message.id
+    out.chatId = message.id
+  end
+  if message.time ~= nil then out.time = message.time end
+  return out
+end
+function getChat(id, index) return __exposeMessage(__chat()[__index(index)]) end
 function getChatMain(id, index) return __snapshot.encode(__encode(getChat(id, index), {})) end
-function getChatData(id, index) local chat = getChat(id, index); return chat and chat.data or '' end
-function getChatRole(id, index) local chat = getChat(id, index); return chat and chat.role or '' end
+function getChatData(id, index) local chat = __chat()[__index(index)]; return chat and chat.data or '' end
+function getChatRole(id, index) local chat = __chat()[__index(index)]; return chat and chat.role or '' end
 function getChatLength(id) return #__chat() end
-function getFullChat(id) return __copy(__chat()) end
-function getFullChatMain(id) return __snapshot.encode(__chat()) end
+function getFullChat(id)
+  local chat, result = __chat(), {}
+  for i = 1, #chat do result[i] = __exposeMessage(chat[i]) end
+  return result
+end
+function getFullChatMain(id) return __snapshot.encode(__encode(getFullChat(id), {})) end
 function getRecentChats(id, count)
   local chat, result = __chat(), {}
   for i = math.max(1, #chat - math.max(0, math.floor(count or 0)) + 1), #chat do
-    result[#result + 1] = __copy(chat[i])
+    result[#result + 1] = __exposeMessage(chat[i])
   end
   return result
 end
@@ -157,10 +171,25 @@ function cutChat(id, first, last)
 end
 function setFullChat(id, value)
   __writeChat()
+  local priorById = {}
+  for _, prev in ipairs(__chat()) do
+    if type(prev.id) == 'string' and prev.id ~= '' then priorById[prev.id] = prev end
+  end
+  local seenIds = {}
   local result = __json.array({})
   for _, message in ipairs(value) do
     if type(message) ~= 'table' or type(message.data) ~= 'string' or (message.role ~= 'char' and message.role ~= 'user') then error('RISU_NATIVE_CHAT_VALUE', 0) end
-    result[#result + 1] = {role=message.role, data=message.data, id=message.id}
+    local candidateId = type(message.id) == 'string' and message.id or (type(message.chatId) == 'string' and message.chatId or nil)
+    local resolvedId, prior = nil, nil
+    if candidateId ~= nil and candidateId ~= '' and not seenIds[candidateId] then
+      seenIds[candidateId] = true
+      resolvedId = candidateId
+      prior = priorById[candidateId]
+    end
+    local entry = {role=message.role, data=message.data}
+    if resolvedId ~= nil then entry.id = resolvedId end
+    if prior ~= nil and type(prior.time) == 'number' then entry.time = prior.time end
+    result[#result + 1] = entry
   end
   __messages = result
 end
@@ -173,13 +202,20 @@ end
 function getCharacterLastMessage(id)
   local chat = __chat()
   for i = #chat, 1, -1 do if chat[i].role == 'char' then return chat[i].data end end
+  if __input.activeGreeting ~= nil then return __input.activeGreeting end
   return __input.firstMessage
 end
 function getName(id) return __input.charName end
 function getPersonaName(id) return __input.userName end
 function getAuthorsNote(id) return __input.chatAuthorNote end
 function getDescription(id) return __input.description end
-function getCharacterFirstMessage(id) return __input.firstMessage end
+function getCharacterFirstMessage(id, index)
+  if index == nil or index == -1 then return __input.firstMessage end
+  if type(index) ~= 'number' or index ~= index or index < 0 then return '' end
+  local alt = __input.alternateGreetings
+  if type(alt) ~= 'table' then return '' end
+  return alt[math.floor(index) + 1] or ''
+end
 function getBackgroundEmbedding(id) return __input.backgroundHTML end
 function reloadDisplay(id) __effects.reloadDisplay = true end
 function reloadChat(id) __effects.reloadDisplay = true end
@@ -191,12 +227,14 @@ local function __notify(kind, message)
 end
 function alertNormal(id, message) __notify('normal', message) end
 function alertError(id, message) __notify('error', message) end
-local function __interact(method, value)
+local function __interact(method, value, defaultValue)
   if __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_DISPLAY_INTERACTION_DENIED', 0) end
-  local result = __decode(__host(method, {value=__encode(value, {})}))
+  local payload = {value=__encode(value, {})}
+  if defaultValue ~= nil then payload.defaultValue = __encode(defaultValue, {}) end
+  local result = __decode(__host(method, payload))
   return {await=function() return result end}
 end
-function alertInput(id, value) return __interact('alertInput', value) end
+function alertInput(id, value, defaultValue) return __interact('alertInput', value, defaultValue) end
 function alertSelect(id, value) return __interact('alertSelect', value) end
 function alertConfirm(id, value) return __interact('alertConfirm', value) end
 -- Let Lua 5.4 mix the seed and sample bounded integers. Taking the high bits

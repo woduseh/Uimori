@@ -77,6 +77,8 @@ export interface NativeRisuExecutionInput {
   mainPrompt?: string;
   jailbreak?: string;
   jailbreakToggle?: boolean;
+  fmIndex?: number;
+  activeGreeting?: string;
   now?: number;
 }
 export interface NativeRisuExecutionResult {
@@ -628,6 +630,20 @@ async function executeNativeRisuInvocation(
   }
   const card = record(input.native.card.data ?? input.native.card);
   const risu = record(record(card.extensions).risuai);
+  const firstMessage = text(card.first_mes);
+  const alternateGreetings = Array.isArray(card.alternate_greetings)
+    ? card.alternate_greetings.map(text)
+    : [];
+  const fmIndex =
+    typeof input.fmIndex === 'number' && Number.isFinite(input.fmIndex)
+      ? Math.trunc(input.fmIndex)
+      : -1;
+  const activeGreeting =
+    input.activeGreeting !== undefined
+      ? input.activeGreeting
+      : fmIndex >= 0
+        ? (alternateGreetings[fmIndex] ?? '')
+        : firstMessage;
   let readableLore: Record<string, unknown>[] | undefined;
   const allReadableLore = () => {
     const base = (readableLore ??= input.loreSources
@@ -666,7 +682,9 @@ async function executeNativeRisuInvocation(
         persona: input.persona ?? '',
         chatAuthorNote: input.chatAuthorNote ?? '',
         description: text(card.description),
-        firstMessage: text(card.first_mes),
+        firstMessage,
+        alternateGreetings,
+        activeGreeting,
         backgroundHTML: text(risu.backgroundHTML),
         characterImage: input.native.assets[0]?.name ?? '',
         personaImage: '',

@@ -33,6 +33,7 @@
       "specs": [
         { "file": "tests/risu-import-browser.spec.ts" },
         { "file": "tests/risu-fixed-overlay-browser.spec.ts" },
+        { "file": "tests/risu-onboarding-browser.spec.ts" },
         {
           "file": "tests/risu-native-samples-browser.spec.ts",
           "launch": {

@@ -191,10 +191,16 @@ export function executionRoutes(
     chatEndpoints.updateSettings,
     chatOperations.updateSettings,
     ({ chatId, expectedSettingsRevision, ...settingsBody }) => {
+      const existing = store.chat(chatId);
+      const mergedSettings =
+        settingsBody.risuOnboardingDone === undefined &&
+        existing.settings.risuOnboardingDone !== undefined
+          ? { ...settingsBody, risuOnboardingDone: existing.settings.risuOnboardingDone }
+          : settingsBody;
       const chat = store.settings(
         chatId,
         expectedSettingsRevision,
-        normalizeChatSettings(settingsBody)
+        normalizeChatSettings(mergedSettings)
       );
       publish(chat.id);
       return chat;
