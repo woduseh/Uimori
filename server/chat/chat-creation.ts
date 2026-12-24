@@ -1,4 +1,5 @@
 import { newChatPersona } from '../../core/bot-defaults.js';
+import { mapJsonStrings } from '../../core/portable-media-refs.js';
 import { isNativeWorkContent, type ContentRef } from '../../core/product.js';
 import type { Chat } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -20,6 +21,7 @@ import { runWorkScriptRenderOpening } from '../work-scripts/work-script-runtime.
 import { chatTitle, fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { chatGenerationDefaults } from './chat-generation-defaults.js';
+import { independentTextMedia } from './chat-media.js';
 import {
   ROOT_SCENE_CHECKPOINT_ID,
   writeSceneCheckpointWorkControlsInTransaction,
@@ -81,9 +83,13 @@ function parsePersona(body: Record<string, unknown>) {
   return persona;
 }
 
-function initialWorkValues(controls: WorkSession['fields'], values: unknown) {
+function initialWorkValues(store: Store, controls: WorkSession['fields'], values: unknown) {
   try {
-    return normalizeWorkValues(controls, values, { errorCode: 'INVALID_REQUEST' });
+    const promoted =
+      values !== undefined
+        ? mapJsonStrings(values, (text) => independentTextMedia(store, text))
+        : values;
+    return normalizeWorkValues(controls, promoted, { errorCode: 'INVALID_REQUEST' });
   } catch (error) {
     if (error instanceof ValidationError) throw validationAppError(error);
     throw error;
@@ -184,7 +190,7 @@ export function createChat(
     if (bot.work.controls?.length) {
       workSession = {
         fields: structuredClone(bot.work.controls),
-        initialValues: initialWorkValues(bot.work.controls, nativeStart.values),
+        initialValues: initialWorkValues(store, bot.work.controls, nativeStart.values),
       };
     } else if (nativeStart.values !== undefined) {
       const provided = record(nativeStart.values);
@@ -269,7 +275,7 @@ export async function prepareChatOpening(store: Store, value: unknown) {
       ? store.product.stored('content', selected.id).title?.trim() || 'User'
       : 'User';
     const controls = bot.work.controls?.length
-      ? initialWorkValues(bot.work.controls, start.values)
+      ? initialWorkValues(store, bot.work.controls, start.values)
       : null;
     rendered = await runWorkScriptRenderOpening(store, {
       content: bot,

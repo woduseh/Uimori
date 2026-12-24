@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { isNativeWorkContent } from '../../core/content-model.js';
+import { mapJsonStrings } from '../../core/portable-media-refs.js';
 import { defaultWorkValues, type WorkValues } from '../../core/work-fields.js';
 import {
   reduceWorkStateMutations,
@@ -9,6 +10,7 @@ import {
   type WorkStateMutationOp,
 } from '../../core/work-state-actions.js';
 import { propagateBranchStateInTransaction } from '../chat/propagate-work-state.js';
+import { independentTextMedia } from '../chat/chat-media.js';
 import { isSourceAuthoredOpening } from '../chat/authored-opening.js';
 import { readEnabledSceneRequests } from '../chat/scene-context.js';
 import { recentScriptTurns } from './work-script-context.js';
@@ -322,11 +324,12 @@ export async function runPostCommitWorkScript(
       }
 
       // Apply control/outfit ops on top of hookResult.nextState (validated for size & key count).
+      const promoteText = (text: string) => independentTextMedia(store, text);
       const reduced = reduceWorkStateMutations({
-        ops,
+        ops: mapJsonStrings(ops, promoteText),
         fields,
         baseControls,
-        baseState: hookResult.nextState,
+        baseState: mapJsonStrings(hookResult.nextState, promoteText),
         rollDie: (sides) => randomInt(1, sides + 1),
         ...(outfitEntityById.size > 0
           ? {

@@ -266,6 +266,15 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   value: unknown,
   preparedImages: boolean
 ): Omit<ValidatedNativeTransfer, 'file'> & { file: T } {
+  if (
+    isPlainRecord(value) &&
+    value.format === NATIVE_TRANSFER_FORMAT &&
+    typeof value.version === 'number' &&
+    Number.isSafeInteger(value.version) &&
+    value.version > NATIVE_TRANSFER_MAX_VERSION
+  ) {
+    fail('UNSUPPORTED_VERSION');
+  }
   const raw = object(value, [
     'format',
     'version',
@@ -277,16 +286,10 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   ]);
   if (raw.format !== NATIVE_TRANSFER_FORMAT) fail('FORMAT');
   if (
-    typeof raw.version === 'number' &&
-    Number.isSafeInteger(raw.version) &&
-    raw.version > NATIVE_TRANSFER_MAX_VERSION
-  ) {
-    fail('UNSUPPORTED_VERSION');
-  }
-  if (
     typeof raw.version !== 'number' ||
     !Number.isSafeInteger(raw.version) ||
-    raw.version < NATIVE_TRANSFER_MIN_VERSION
+    raw.version < NATIVE_TRANSFER_MIN_VERSION ||
+    raw.version > NATIVE_TRANSFER_MAX_VERSION
   ) {
     fail('FORMAT');
   }

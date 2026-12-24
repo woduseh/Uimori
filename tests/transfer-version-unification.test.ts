@@ -186,12 +186,13 @@ describe('transfer format version unification & future-version diagnostics', () 
   });
 
   test('future transfer, archive, and chat backup versions fail with NATIVE_TRANSFER_UNSUPPORTED_VERSION', async () => {
-    // 1. Future .uimori transfer JSON version (> 9)
+    // 1. Future .uimori transfer JSON version (> 9), even with unknown future top-level fields
     let caught: unknown;
     try {
       validateNativeTransfer({
         format: NATIVE_TRANSFER_FORMAT,
         version: NATIVE_TRANSFER_MAX_VERSION + 1,
+        futureExtensions: { nextGen: true },
         roots: [],
         contents: [],
         prompts: [],

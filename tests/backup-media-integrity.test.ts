@@ -7,9 +7,16 @@ import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { MAX_WORK_AUDIO_GUIDE_CHARS } from '../core/package-media.js';
 import { sha256Hex } from '../core/sha256.js';
+import { WORK_STATE_MAX_JSON_BYTES } from '../core/work-state-actions.js';
+import { createApp, type App } from '../server/app.js';
 import { exportChatBackupArchive, importPreparedChatBackup } from '../server/chat/chat-backup.js';
 import { createChatAsync } from '../server/chat/chat-creation.js';
-import { ROOT_SCENE_CHECKPOINT_ID, writeSceneCheckpointRow } from '../server/chat/scene-tree.js';
+import {
+  readSceneCheckpoint,
+  ROOT_SCENE_CHECKPOINT_ID,
+  writeSceneCheckpointRow,
+} from '../server/chat/scene-tree.js';
+import { updateChatWorkControls } from '../server/chat/work-controls.js';
 import { blobFilePath, blobStoreDir } from '../server/db/blob-store.js';
 import { readImage, storeImage } from '../server/illustration/image-storage.js';
 import {
@@ -32,8 +39,10 @@ import { Store } from '../server/store.js';
 
 const directories: string[] = [];
 const stores: Store[] = [];
+const apps: App[] = [];
 
-afterEach(() => {
+afterEach(async () => {
+  for (const app of apps.splice(0)) await app.close();
   for (const store of stores.splice(0)) store.close();
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -316,5 +325,193 @@ describe('backup media completeness, SHA-256 integrity, and self-healing import'
 
     expect(() => store.product.validateContentDryRun(payload)).toThrow(/NATIVE_WORK_AUDIO/u);
     expect(() => store.product.content(payload)).toThrow(/NATIVE_WORK_AUDIO/u);
+  });
+
+  test('workControls promotes /api/assets/... at save time and preserves bundled images across chat archive restore', async () => {
+    const { store: src } = createStore();
+    const { bytes, hash } = tinyPng();
+    storeImage(src.db, { hash, mime: 'image/png', bytes });
+
+    const work = createEmptyNativeWork();
+    work.controls = [{ id: 'banner', type: 'text', label: '배너 URL', maxLength: 300 }];
+    const bot = src.product.content({
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      title: '옵션 이미지 테스트',
+      description: '',
+      work,
+    });
+    const { chat } = await createChatAsync(src, { title: '옵션 채팅', botId: bot.id });
+    src.db
+      .prepare('INSERT INTO assets(id,chat_id,body,hash) VALUES(?,?,?,?)')
+      .run('a', chat.id, '{}', hash);
+
+    const updated = updateChatWorkControls(src, chat.id, {
+      expectedHeadRevision: chat.headRevision,
+      expectedRevision: 0,
+      values: { banner: '/api/assets/a' },
+    });
+    expect(updated.values.banner).toBe(`/api/package-image-blobs/${hash}`);
+
+    const zip = await collectStream(exportChatBackupArchive(src, chat.id));
+    const members = readNativeArchive(zip.length, (offset, len) =>
+      zip.subarray(offset, offset + len)
+    );
+    expect(members.has(`images/${hash}.bin`)).toBe(true);
+
+    const { store: dst } = createStore();
+    const uploadId = randomBytes(16).toString('hex');
+    const uploadsDir = uploadDirectory(dst.path);
+    mkdirSync(uploadsDir, { recursive: true });
+    writeFileSync(join(uploadsDir, `${uploadId}.bin`), zip);
+    const preparedSummary = await prepareNativeArchive(dst, uploadId, 'chat');
+    const prepared = readPreparedArchive(
+      dst,
+      preparedSummary.preparedId,
+      preparedSummary.digest,
+      'chat'
+    );
+    const imported = importPreparedChatBackup(dst, prepared, `import-ctrl-${randomUUID()}`);
+    expect(imported.created).toBe(true);
+    const restoredCp = readSceneCheckpoint(dst, imported.chat.id, ROOT_SCENE_CHECKPOINT_ID);
+    const restoredUrl = String(restoredCp?.workControls?.banner ?? '');
+    const m = /^\/api\/package-image-blobs\/([a-f0-9]{64})$/u.exec(restoredUrl);
+    expect(m).not.toBeNull();
+    expect(readImage(dst.db, m![1]!).bytes.byteLength).toBeGreaterThan(0);
+  });
+
+  test('near-2MiB workState with /api/assets/... is rejected on write instead of silently losing the image on export', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-near-limit-state-'));
+    directories.push(dir);
+    const app = await createApp({
+      dbPath: join(dir, 'app.sqlite'),
+      buildId: 'test-near-limit',
+      testMode: true,
+    });
+    apps.push(app);
+
+    const { bytes, hash } = tinyPng();
+    storeImage(app.store.db, { hash, mime: 'image/png', bytes });
+    const bot = app.store.product.content({
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      title: '용량 경계 테스트',
+      description: '',
+      work: createEmptyNativeWork(),
+    });
+    const { chat } = await createChatAsync(app.store, { title: '경계 채팅', botId: bot.id });
+    app.store.db
+      .prepare('INSERT INTO assets(id,chat_id,body,hash) VALUES(?,?,?,?)')
+      .run('a', chat.id, '{}', hash);
+
+    // Seed 3 chunks totaling just under 2 MiB (leaving ~50 bytes free — fits /api/assets/a raw, overflows after promotion)
+    const chunkSize = 699_000;
+    for (let i = 0; i < 3; i++) {
+      const seed = await app.inject({
+        method: 'POST',
+        url: `/api/chats/${chat.id}/work-state-actions`,
+        payload: {
+          operations: [{ type: 'setState', key: `pad${i}`, value: 'x'.repeat(chunkSize) }],
+        },
+      });
+      expect(seed.statusCode).toBe(200);
+    }
+    const existingLen = Buffer.byteLength(
+      JSON.stringify(readSceneCheckpoint(app.store, chat.id, ROOT_SCENE_CHECKPOINT_ID)?.workState),
+      'utf8'
+    );
+    const fillerLen = WORK_STATE_MAX_JSON_BYTES - existingLen - 35;
+    expect(fillerLen).toBeGreaterThan(0);
+    const fill = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/work-state-actions`,
+      payload: {
+        operations: [{ type: 'setState', key: 'fill', value: 'y'.repeat(fillerLen) }],
+      },
+    });
+    expect(fill.statusCode).toBe(200);
+
+    // Adding `/api/assets/a` would fit unpromoted (~23 bytes), but exceeds 2 MiB once promoted to `/api/package-image-blobs/<64-hex>` (~97 bytes)
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/work-state-actions`,
+      payload: {
+        operations: [{ type: 'setState', key: 'img', value: '/api/assets/a' }],
+      },
+    });
+    expect(res.statusCode).toBe(400);
+
+    // Even if a pre-existing legacy DB row somehow overflows after promotion, export fails loudly rather than dropping the image
+    const nearFull = readSceneCheckpoint(app.store, chat.id, ROOT_SCENE_CHECKPOINT_ID)!.workState!;
+    writeSceneCheckpointRow(app.store, chat.id, ROOT_SCENE_CHECKPOINT_ID, {
+      workState: { ...nearFull, img: '/api/assets/a' },
+      workStateRevision: 10,
+      capturedAt: new Date().toISOString(),
+    });
+    expect(() => exportChatBackupArchive(app.store, chat.id)).toThrow(/CHAT_BACKUP_INVALID/u);
+  });
+
+  test('16-level nested array accepted by live setState round-trips cleanly through chat archive export and restore, while 17-level is rejected', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-depth-parity-'));
+    directories.push(dir);
+    const app = await createApp({
+      dbPath: join(dir, 'app.sqlite'),
+      buildId: 'test-depth-parity',
+      testMode: true,
+    });
+    apps.push(app);
+
+    const bot = app.store.product.content({
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      title: '중첩 깊이 일치 테스트',
+      description: '',
+      work: createEmptyNativeWork(),
+    });
+    const { chat } = await createChatAsync(app.store, { title: '깊이 채팅', botId: bot.id });
+
+    const makeNestedArray = (levels: number): unknown => {
+      let node: unknown = 'leaf';
+      for (let i = 0; i < levels; i++) node = [node];
+      return node;
+    };
+
+    // 17 levels -> rejected by live API
+    const tooDeep = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/work-state-actions`,
+      payload: {
+        operations: [{ type: 'setState', key: 'deep', value: makeNestedArray(17) }],
+      },
+    });
+    expect(tooDeep.statusCode).toBe(400);
+
+    // 16 levels -> accepted by live API AND must restore cleanly via prepareNativeArchive + importPreparedChatBackup
+    const exact16 = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/work-state-actions`,
+      payload: {
+        operations: [{ type: 'setState', key: 'deep', value: makeNestedArray(16) }],
+      },
+    });
+    expect(exact16.statusCode).toBe(200);
+
+    const zip = await collectStream(exportChatBackupArchive(app.store, chat.id));
+    const { store: dst } = createStore();
+    const uploadId = randomBytes(16).toString('hex');
+    const uploadsDir = uploadDirectory(dst.path);
+    mkdirSync(uploadsDir, { recursive: true });
+    writeFileSync(join(uploadsDir, `${uploadId}.bin`), zip);
+    const preparedSummary = await prepareNativeArchive(dst, uploadId, 'chat');
+    const prepared = readPreparedArchive(
+      dst,
+      preparedSummary.preparedId,
+      preparedSummary.digest,
+      'chat'
+    );
+    const imported = importPreparedChatBackup(dst, prepared, `import-depth16-${randomUUID()}`);
+    expect(imported.created).toBe(true);
+    const restoredCp = readSceneCheckpoint(dst, imported.chat.id, ROOT_SCENE_CHECKPOINT_ID);
+    expect(restoredCp?.workState?.deep).toEqual(makeNestedArray(16));
   });
 });

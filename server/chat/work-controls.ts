@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { chatEndpoints, type ChatWorkControls, type UpdateWorkControls } from '#contracts';
 import { chatOperations } from '#contracts/operations';
+import { mapJsonStrings } from '../../core/portable-media-refs.js';
 import { sha256Hex } from '../../core/sha256.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -13,6 +14,7 @@ import {
   type WorkValues,
 } from '../../core/work-fields.js';
 import { AppError, validationAppError } from '../app-errors.js';
+import { independentTextMedia } from './chat-media.js';
 import { registerEndpoint } from '../endpoint.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import type { Store } from '../store.js';
@@ -125,7 +127,10 @@ export function updateChatWorkControls(
 
     let normalized: WorkValues;
     try {
-      normalized = normalizeWorkValues(workSession.fields, input.values, {
+      const promotedValues = mapJsonStrings(input.values, (text) =>
+        independentTextMedia(store, text)
+      );
+      normalized = normalizeWorkValues(workSession.fields, promotedValues, {
         errorCode: 'INVALID_REQUEST',
       });
     } catch (error) {

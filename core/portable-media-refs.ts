@@ -130,6 +130,9 @@ export function collectChatCopyOptionalBlobHashes(copy: ChatCopy): {
   if (copy.state.rootWorkControls !== undefined) {
     collectPackageBlobHashes(copy.state.rootWorkControls, addImage, addMedia);
   }
+  if (copy.state.workSession?.initialValues !== undefined) {
+    collectPackageBlobHashes(copy.state.workSession.initialValues, addImage, addMedia);
+  }
   for (const entry of copy.transcript.entries) {
     collectPackageBlobHashes(entry.text, () => {}, addMedia);
     if (entry.translation) collectPackageBlobHashes(entry.translation, () => {}, addMedia);
