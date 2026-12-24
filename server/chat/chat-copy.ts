@@ -42,11 +42,7 @@ import {
 } from '../../core/narrative-ledger.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { mapJsonStrings } from '../../core/portable-media-refs.js';
-import {
-  isValidWorkStateValue,
-  WORK_STATE_MAX_JSON_BYTES,
-  WORK_STATE_MAX_KEYS,
-} from '../../core/work-state-actions.js';
+import { assertValidWorkState } from '../../core/work-state-actions.js';
 import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { exportChatTranscript, importChatTranscript } from './chat-transcript.js';
@@ -191,6 +187,9 @@ export function captureChatCopy(
     rootCp?.workState !== undefined
       ? mapJsonStrings(structuredClone(rootCp.workState), promoteText)
       : undefined;
+  const workSession = profile.workSession
+    ? mapJsonStrings(structuredClone(profile.workSession), promoteText)
+    : undefined;
   return {
     transcript,
     state: {
@@ -204,7 +203,7 @@ export function captureChatCopy(
         chatId,
         history.map((source) => source.revision)
       ),
-      ...(profile.workSession ? { workSession: structuredClone(profile.workSession) } : {}),
+      ...(workSession ? { workSession } : {}),
       ...(rootWorkControls !== undefined ? { rootWorkControls } : {}),
       ...(rootWorkState !== undefined ? { rootWorkState } : {}),
       variables,
@@ -243,33 +242,13 @@ export function checkedCopyProfile(value: unknown) {
   return profile;
 }
 
-const FORBIDDEN_WORK_STATE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
 export function validatePortableWorkState(value: unknown): Record<string, unknown> | undefined {
   if (value === undefined) return undefined;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  try {
+    return structuredClone(assertValidWorkState(value, { errorCode: 'CHAT_BACKUP_INVALID' }));
+  } catch {
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
   }
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) {
-    throw new AppError(400, 'CHAT_BACKUP_INVALID');
-  }
-  const topKeys = Object.getOwnPropertyNames(value);
-  for (const key of topKeys) {
-    if (
-      FORBIDDEN_WORK_STATE_KEYS.has(key) ||
-      !isValidWorkStateValue((value as Record<string, unknown>)[key], 0)
-    ) {
-      throw new AppError(400, 'CHAT_BACKUP_INVALID');
-    }
-  }
-  if (
-    topKeys.length > WORK_STATE_MAX_KEYS ||
-    Buffer.byteLength(JSON.stringify(value), 'utf8') > WORK_STATE_MAX_JSON_BYTES
-  ) {
-    throw new AppError(400, 'CHAT_BACKUP_INVALID');
-  }
-  return structuredClone(value as Record<string, unknown>);
 }
 
 function portableReplay(raw: unknown, session?: WorkSession): ScriptReplay {

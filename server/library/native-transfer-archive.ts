@@ -26,6 +26,7 @@ import { mapLedgerPayloadTexts } from '../../core/narrative-ledger.js';
 import {
   collectChatCopyOptionalBlobHashes,
   mapJsonStrings,
+  mapNativeWorkPortableTexts,
 } from '../../core/portable-media-refs.js';
 import { sha256Hex } from '../../core/sha256.js';
 import {
@@ -533,25 +534,10 @@ export async function prepareNativeArchive(
           doc.textMd = rewriteResourceBlobUrl(doc.textMd);
         }
       } else if (isNativeWorkContent(entry.source)) {
-        entry.source.work.premiseMd = rewriteResourceBlobUrl(entry.source.work.premiseMd);
-        entry.source.work.worldMd = rewriteResourceBlobUrl(entry.source.work.worldMd);
-        for (const opening of entry.source.work.openings) {
-          opening.textMd = rewriteResourceBlobUrl(opening.textMd);
-        }
-        if (entry.source.work.visuals?.guideMd !== undefined) {
-          entry.source.work.visuals.guideMd = rewriteResourceBlobUrl(
-            entry.source.work.visuals.guideMd
-          );
-        }
-        if (entry.source.work.audio?.guideMd !== undefined) {
-          entry.source.work.audio.guideMd = rewriteResourceBlobUrl(entry.source.work.audio.guideMd);
-        }
-        if (entry.source.work.documents?.length) {
-          entry.source.work.documents = entry.source.work.documents.map((doc) => ({
-            ...doc,
-            textMd: rewriteResourceBlobUrl(doc.textMd),
-          }));
-        }
+        entry.source.work = mapNativeWorkPortableTexts(
+          entry.source.work,
+          rewriteResourceBlobUrl
+        ).work;
         if (entry.source.work.views?.length) {
           entry.source.work.views = entry.source.work.views.map((view) => ({
             ...view,
@@ -622,14 +608,8 @@ export async function prepareNativeArchive(
             rewriteOptionalBlob
           );
         }
-        if (copy.state.workSession?.initialValues !== undefined) {
-          copy.state.workSession = {
-            ...copy.state.workSession,
-            initialValues: mapJsonStrings(
-              copy.state.workSession.initialValues,
-              rewriteOptionalBlob
-            ),
-          };
+        if (copy.state.workSession !== undefined) {
+          copy.state.workSession = mapJsonStrings(copy.state.workSession, rewriteOptionalBlob);
         }
         if (Array.isArray(copy.state.narrativeLedger) && copy.state.narrativeLedger.length) {
           copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({

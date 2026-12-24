@@ -484,6 +484,9 @@ export async function importChatBackup(
     if (copy.state.rootWorkControls !== undefined) {
       copy.state.rootWorkControls = mapJsonStrings(copy.state.rootWorkControls, rewriteBlobUrl);
     }
+    if (copy.state.workSession !== undefined) {
+      copy.state.workSession = mapJsonStrings(copy.state.workSession, rewriteBlobUrl);
+    }
     if (copy.state.narrativeLedger?.length)
       copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({
         ...ev,
