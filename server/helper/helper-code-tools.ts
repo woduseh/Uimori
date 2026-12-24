@@ -1,5 +1,6 @@
 import type { HelperReadFit } from './helper-read-fit.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
+import { formatJsonPointer } from '../../core/json-pointer.js';
 import { isNativePromptProgram } from '../../core/creative-preset.js';
 import {
   isLegacyRisuContent,
@@ -157,7 +158,7 @@ export async function diagnoseCode(
             code: inspected.code,
             message: inspected.message,
             path: inspected.moduleId
-              ? `/work/scripts/modules/${inspected.moduleId}`
+              ? formatJsonPointer('work', 'scripts', 'modules', inspected.moduleId)
               : '/work/scripts',
           });
         } else {
@@ -170,7 +171,7 @@ export async function diagnoseCode(
               code: 'SCRIPT_NO_HOOKS_EXPORTED',
               message:
                 'No recognized hook exported (expected any of onAction, onTurnCommitted, renderView, projectContext, renderOpening).',
-              path: `/work/scripts/modules/${inspected.bundle.entry}`,
+              path: formatJsonPointer('work', 'scripts', 'modules', inspected.bundle.entry),
             });
           }
         }
@@ -182,7 +183,7 @@ export async function diagnoseCode(
             severity: 'warning',
             code: 'VIEW_SCRIPT_RENDER_MISSING',
             message: `Custom view "${view.tag}" requires work.scripts to export renderView.`,
-            path: `/work/views/${view.tag}`,
+            path: formatJsonPointer('work', 'views', view.tag),
           });
         }
       }

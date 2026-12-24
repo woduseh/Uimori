@@ -53,6 +53,7 @@ import {
   stripGraphOverlay,
 } from './unified-work-document.js';
 import { ValidationError } from '../../core/validation-error.js';
+import { decodeJsonPointerSegment, encodeJsonPointerSegment } from '../../core/json-pointer.js';
 import { splitsSurrogatePair, textPageEnd } from '../../core/text-pages.js';
 import type { AcpEditorPayload } from '../../core/acp.js';
 import type { Store } from '../store.js';
@@ -271,7 +272,7 @@ const type = (value: unknown): string =>
       : typeof value === 'object'
         ? 'object'
         : typeof value;
-const encode = (part: string) => part.replaceAll('~', '~0').replaceAll('/', '~1');
+const encode = encodeJsonPointerSegment;
 const joined = (path: string, part: string) => `${path}/${encode(part)}`;
 function parts(path: unknown): string[] {
   if (path === '') return [];
@@ -283,7 +284,7 @@ function parts(path: unknown): string[] {
     .map((part) => {
       if (/~(?![01])/u.test(part))
         throw new HttpError(400, 'path must be a JSON Pointer that starts with /');
-      return part.replaceAll('~1', '/').replaceAll('~0', '~');
+      return decodeJsonPointerSegment(part);
     });
   if (
     segments.length > MAX_PATH_SEGMENTS ||

@@ -2,6 +2,9 @@ import type { CustomViewPlacement } from './custom-views.js';
 import type { Json } from './transport.js';
 import { ValidationError } from './validation-error.js';
 
+export const WORK_SCRIPT_HOST_API_VERSION = 'host-v1' as const;
+export type WorkScriptHostApiVersion = typeof WORK_SCRIPT_HOST_API_VERSION;
+
 export const NATIVE_WORK_SCRIPT_LANGUAGES = ['js', 'ts'] as const;
 export type NativeWorkScriptLanguage = (typeof NATIVE_WORK_SCRIPT_LANGUAGES)[number];
 
@@ -93,6 +96,7 @@ export type WorkScriptOpeningSummary = {
 };
 
 export type WorkScriptMeta = {
+  hostApi?: WorkScriptHostApiVersion;
   chatId?: string;
   sourceId?: string | null;
   canChangeOpening: boolean;
@@ -467,6 +471,8 @@ export interface OpeningSummary {
 }
 
 export interface WorkMeta {
+  /** Host runtime API contract identifier (currently \`'host-v1'\`). */
+  readonly hostApi: 'host-v1';
   chatId?: string;
   sourceId?: string | null;
   /** True only at Turn 0 (empty chat or authored opening before the first user turn). */
