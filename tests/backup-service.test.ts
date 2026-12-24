@@ -317,4 +317,26 @@ test('fresh workspaces default to daily 03:00 KST with 2 retained backups withou
     retain: 7,
     nextRunAt: null,
   });
+
+  // Upgraded pre-1.0 workspaces that never saved scheduled-backup-settings keep the legacy
+  // off/retain-7 fallback and never auto-run or prune pre-existing manual backups.
+  const { store: upgradedStore, service: upgraded } = fixture();
+  upgradedStore.db.prepare("DELETE FROM app_metadata WHERE key='scheduled-backup-settings'").run();
+  for (let i = 0; i < 4; i++) {
+    upgraded.start(false);
+    await upgraded.settle();
+  }
+  expect(await upgraded.list()).toHaveLength(4);
+  upgraded.listen(bootTime);
+  await upgraded.settle();
+  expect(upgraded.settings()).toMatchObject({
+    enabled: false,
+    hour: 3,
+    minute: 0,
+    retain: 7,
+    nextRunAt: null,
+  });
+  upgraded.tick(new Date('2026-12-24T18:00:01Z'));
+  await upgraded.settle();
+  expect(await upgraded.list()).toHaveLength(4);
 });
