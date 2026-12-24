@@ -50,7 +50,12 @@ import {
   type ValidatedPreparedNativeTransfer,
 } from '../../core/native-transfer-validation.js';
 import { readFileSync } from 'node:fs';
-import { storeImage, storeImageMetadata } from '../illustration/image-storage.js';
+import {
+  collectPackageBlobHashes,
+  mapNativeWorkPortableTexts,
+} from '../../core/portable-media-refs.js';
+import { sha256Hex } from '../../core/sha256.js';
+import { storeImage } from '../illustration/image-storage.js';
 import { validateImageBlob, putValidatedImageBlob } from '../illustration/package-images.js';
 import {
   storeMediaBlob,
@@ -199,16 +204,15 @@ export function captureResourceBundle(
   const hashes = new Set<string>();
   const mediaHashes = new Set<string>();
   const addBlobUrls = (value: unknown) => {
-    const raw = typeof value === 'string' ? value : JSON.stringify(value);
-    if (!raw) return;
-    for (const match of raw.matchAll(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu)) {
-      const hash = match[1]!;
-      if (blobExists.get(hash)) hashes.add(hash);
-    }
-    for (const match of raw.matchAll(/\/api\/package-media-blobs\/([a-f0-9]{64})/gu)) {
-      const hash = match[1]!;
-      if (mediaRowStmt.get(hash)) mediaHashes.add(hash);
-    }
+    collectPackageBlobHashes(
+      value,
+      (hash) => {
+        if (blobExists.get(hash)) hashes.add(hash);
+      },
+      (hash) => {
+        if (mediaRowStmt.get(hash)) mediaHashes.add(hash);
+      }
+    );
   };
   for (const entry of file.contents) {
     const imgs = contentImages(entry.source);
@@ -232,36 +236,11 @@ export function captureResourceBundle(
         });
       }
     } else if (isNativeWorkContent(entry.source)) {
-      entry.source.work.premiseMd = independentTextMedia(store, entry.source.work.premiseMd);
-      entry.source.work.worldMd = independentTextMedia(store, entry.source.work.worldMd);
-      entry.source.work.openings = entry.source.work.openings.map((opening) => ({
-        ...opening,
-        textMd: independentTextMedia(store, opening.textMd),
-      }));
-      addBlobUrls(entry.source.work.premiseMd);
-      addBlobUrls(entry.source.work.worldMd);
-      for (const opening of entry.source.work.openings) addBlobUrls(opening.textMd);
-      if (entry.source.work.documents?.length) {
-        entry.source.work.documents = entry.source.work.documents.map((doc) => {
-          const promotedText = independentTextMedia(store, doc.textMd);
-          addBlobUrls(promotedText);
-          return { ...doc, textMd: promotedText };
-        });
-      }
-      if (entry.source.work.visuals?.guideMd !== undefined) {
-        entry.source.work.visuals.guideMd = independentTextMedia(
-          store,
-          entry.source.work.visuals.guideMd
-        );
-        addBlobUrls(entry.source.work.visuals.guideMd);
-      }
-      if (entry.source.work.audio?.guideMd !== undefined) {
-        entry.source.work.audio.guideMd = independentTextMedia(
-          store,
-          entry.source.work.audio.guideMd
-        );
-        addBlobUrls(entry.source.work.audio.guideMd);
-      }
+      entry.source.work = mapNativeWorkPortableTexts(entry.source.work, (value) => {
+        const promoted = independentTextMedia(store, value);
+        addBlobUrls(promoted);
+        return promoted;
+      }).work;
       for (const font of entry.source.work.fonts ?? []) {
         mediaHashes.add(font.blobHash);
       }
@@ -572,18 +551,21 @@ export type PreparedBundleMedia = {
 };
 
 function persistStagedImages(store: Store, images: PreparedBundleImage[]) {
-  const exists = store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?');
   for (const image of images) {
-    if (exists.get(image.hash)) {
-      if (image.generationMeta) storeImageMetadata(store.db, image.hash, image.generationMeta);
-      continue;
+    const bytes = readFileSync(image.path);
+    if (sha256Hex(bytes) !== image.hash) {
+      throw new AppError(400, 'NATIVE_TRANSFER_FILE_INVALID');
     }
-    storeImage(store.db, {
-      hash: image.hash,
-      mime: image.mime,
-      bytes: readFileSync(image.path),
-      ...(image.generationMeta ? { generationMeta: image.generationMeta } : {}),
-    });
+    storeImage(
+      store.db,
+      {
+        hash: image.hash,
+        mime: image.mime,
+        bytes,
+        ...(image.generationMeta ? { generationMeta: image.generationMeta } : {}),
+      },
+      { repairCorrupt: true }
+    );
   }
 }
 
@@ -593,7 +575,7 @@ function persistStagedMedia(store: Store, media: PreparedBundleMedia[]) {
     if (validated.hash !== item.hash) {
       throw new AppError(400, 'NATIVE_TRANSFER_FILE_INVALID');
     }
-    storeMediaBlob(store.db, validated);
+    storeMediaBlob(store.db, validated, { repairCorrupt: true });
   }
 }
 

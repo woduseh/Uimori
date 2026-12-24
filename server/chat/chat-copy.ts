@@ -41,6 +41,7 @@ import {
   validateLedgerStatus,
 } from '../../core/narrative-ledger.js';
 import { sha256Hex } from '../../core/sha256.js';
+import { mapJsonStrings } from '../../core/portable-media-refs.js';
 import { WORK_STATE_MAX_JSON_BYTES, WORK_STATE_MAX_KEYS } from '../../core/work-state-actions.js';
 import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
@@ -177,8 +178,23 @@ export function captureChatCopy(
     })
     .sort((a, b) => a.atSceneIndex - b.atSceneIndex);
   const rootCp = getCheckpoint(ROOT_SCENE_CHECKPOINT_ID);
-  const rootWorkControls = rootCp?.workControls;
-  const rootWorkState = rootCp?.workState;
+  const promoteText = (text: string) => independentTextMedia(store, text);
+  const rootWorkControls =
+    rootCp?.workControls !== undefined ? structuredClone(rootCp.workControls) : undefined;
+  const rootWorkState =
+    rootCp?.workState !== undefined
+      ? (() => {
+          const cloned = structuredClone(rootCp.workState);
+          const promoted = mapJsonStrings(cloned, promoteText);
+          if (
+            promoted !== cloned &&
+            Buffer.byteLength(JSON.stringify(promoted), 'utf8') > WORK_STATE_MAX_JSON_BYTES
+          ) {
+            return cloned;
+          }
+          return promoted;
+        })()
+      : undefined;
   return {
     transcript,
     state: {
@@ -193,10 +209,8 @@ export function captureChatCopy(
         history.map((source) => source.revision)
       ),
       ...(profile.workSession ? { workSession: structuredClone(profile.workSession) } : {}),
-      ...(rootWorkControls !== undefined
-        ? { rootWorkControls: structuredClone(rootWorkControls) }
-        : {}),
-      ...(rootWorkState !== undefined ? { rootWorkState: structuredClone(rootWorkState) } : {}),
+      ...(rootWorkControls !== undefined ? { rootWorkControls } : {}),
+      ...(rootWorkState !== undefined ? { rootWorkState } : {}),
       variables,
       checkpoints,
       messages,

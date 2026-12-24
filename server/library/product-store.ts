@@ -2,6 +2,7 @@ import { inferUsageKind, usageOnlyWire, usageOnlyResult } from '../providers/usa
 import type { UsageKind } from '#contracts';
 import { compareConnectionDisplayOrder, compareModelDisplayOrder } from '../../core/model-order.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
+import { mapNativeWorkPortableTexts } from '../../core/portable-media-refs.js';
 import { storeImage, type StoredImage } from '../illustration/image-storage.js';
 import { readExternalBlob } from '../db/blob-store.js';
 import { queueImageCleanup } from '../db/unused-data.js';
@@ -396,37 +397,10 @@ export class ProductStore {
     if (isNativeWorkContent(result)) {
       try {
         const validated = prevalidated ? result.work : validateNativeWork(result.work);
-        let mediaChanged = false;
-        const promote = (value: string) => {
-          const next = independentTextMedia(this.store, value);
-          if (next !== value) mediaChanged = true;
-          return next;
-        };
-        const promotedVisuals =
-          validated.visuals?.guideMd !== undefined
-            ? {
-                ...validated.visuals,
-                guideMd: promote(validated.visuals.guideMd),
-              }
-            : validated.visuals;
-        const promoted: NativeWork = {
-          ...validated,
-          premiseMd: promote(validated.premiseMd),
-          worldMd: promote(validated.worldMd),
-          openings: validated.openings.map((opening) => ({
-            ...opening,
-            textMd: promote(opening.textMd),
-          })),
-          ...(validated.documents
-            ? {
-                documents: validated.documents.map((doc) => ({
-                  ...doc,
-                  textMd: promote(doc.textMd),
-                })),
-              }
-            : {}),
-          ...(promotedVisuals ? { visuals: promotedVisuals } : {}),
-        };
+        const { work: promoted, changed: mediaChanged } = mapNativeWorkPortableTexts(
+          validated,
+          (value) => independentTextMedia(this.store, value)
+        );
         result.work = mediaChanged ? validateNativeWork(promoted) : promoted;
       } catch (error) {
         if (error instanceof ValidationError) throw validationAppError(error);

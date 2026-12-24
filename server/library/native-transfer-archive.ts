@@ -23,8 +23,15 @@ import {
   isNativeWorkContent,
 } from '../../core/content-model.js';
 import { mapLedgerPayloadTexts } from '../../core/narrative-ledger.js';
+import {
+  collectChatCopyOptionalBlobHashes,
+  mapJsonStrings,
+} from '../../core/portable-media-refs.js';
 import { sha256Hex } from '../../core/sha256.js';
-import type { NativeTransferPrepare } from '../../core/native-transfer.js';
+import {
+  NATIVE_TRANSFER_VERSION_V6,
+  type NativeTransferPrepare,
+} from '../../core/native-transfer.js';
 import {
   validatePreparedNativeTransfer,
   type PreparedNativeTransferFile,
@@ -132,7 +139,8 @@ export function exportNativeArchive(
   validatePreparedNativeTransfer(resources);
   const hashes = new Set(resources.images.map((image) => image.hash));
   const mediaHashes = new Set((resources.media ?? []).map((item) => item.hash));
-  const ledgerBlobHashes = new Set<string>();
+  const optionalImageHashes = new Set<string>();
+  const optionalMediaHashes = new Set<string>();
   for (const copy of backup?.chats ?? []) {
     for (const entry of copy.transcript.entries)
       for (const image of entry.requestImages ?? []) {
@@ -159,20 +167,23 @@ export function exportNativeArchive(
       for (const value of [entry.text, entry.translation ?? ''])
         for (const match of value.matchAll(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu))
           hashes.add(match[1]);
-    for (const ev of copy.state.narrativeLedger ?? []) {
-      const serialized = JSON.stringify(ev.payload);
-      for (const match of serialized.matchAll(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu)) {
-        ledgerBlobHashes.add(match[1]);
-      }
-    }
+    const optionalRefs = collectChatCopyOptionalBlobHashes(copy);
+    for (const hash of optionalRefs.imageHashes) optionalImageHashes.add(hash);
+    for (const hash of optionalRefs.mediaHashes) optionalMediaHashes.add(hash);
   }
   if (hashes.size > RISU_AGGREGATE_IMAGES_MAX) invalid();
   const db = new DatabaseSync(store.path, { readOnly: true });
   try {
     db.exec('BEGIN');
     const query = db.prepare('SELECT mime,bytes,byte_length FROM image_blobs WHERE hash=?');
-    for (const hash of ledgerBlobHashes) {
+    for (const hash of optionalImageHashes) {
       if (query.get(hash)) hashes.add(hash);
+    }
+    const mediaQuery = db.prepare(
+      'SELECT kind,mime,bytes,byte_length FROM media_blobs WHERE hash=?'
+    );
+    for (const hash of optionalMediaHashes) {
+      if (mediaQuery.get(hash)) mediaHashes.add(hash);
     }
     if (hashes.size > RISU_AGGREGATE_IMAGES_MAX || mediaHashes.size > 1000) invalid();
     const images = [...hashes].map((hash) => {
@@ -184,9 +195,6 @@ export function exportNativeArchive(
       if (byteLength === null) invalid();
       return { hash, mime: row!.mime as BinaryImage['mime'], bytes: byteLength! };
     });
-    const mediaQuery = db.prepare(
-      'SELECT kind,mime,bytes,byte_length FROM media_blobs WHERE hash=?'
-    );
     const media = [...mediaHashes].map((hash) => {
       const row = mediaQuery.get(hash) as
         | {
@@ -225,11 +233,23 @@ export function exportNativeArchive(
       { name: 'manifest.json', read: () => metadata },
       ...images.map((image) => ({
         name: imagePath(image.hash),
-        read: () => readImage(db, image.hash).bytes,
+        read: () => {
+          const bytes = readImage(db, image.hash).bytes;
+          if (bytes.byteLength !== image.bytes || sha256Hex(bytes) !== image.hash) {
+            throw new AppError(500, 'NATIVE_TRANSFER_BLOB_CORRUPT');
+          }
+          return bytes;
+        },
       })),
       ...media.map((item) => ({
         name: mediaPath(item.hash),
-        read: () => readMediaBlob(db, item.hash).bytes,
+        read: () => {
+          const bytes = readMediaBlob(db, item.hash).bytes;
+          if (bytes.byteLength !== item.bytes || sha256Hex(bytes) !== item.hash) {
+            throw new AppError(500, 'NATIVE_TRANSFER_BLOB_CORRUPT');
+          }
+          return bytes;
+        },
       })),
     ];
     const stream = nativeArchiveStream(entries);
@@ -441,7 +461,7 @@ export async function prepareNativeArchive(
     }
     const resourceMediaList = manifest.resources.media ?? [];
     if (
-      mediaBlobs.size !== resourceMediaList.length ||
+      (kind === 'resources' && mediaBlobs.size !== resourceMediaList.length) ||
       resourceMediaList.some((item) => {
         const found = mediaBlobs.get(item.hash);
         return !found || found.kind !== item.kind || found.mime !== item.mime;
@@ -552,6 +572,15 @@ export async function prepareNativeArchive(
             const image = converted.get(hash);
             return image ? `/api/package-image-blobs/${image.hash}` : url;
           });
+        if (copy.state.rootWorkState !== undefined) {
+          copy.state.rootWorkState = mapJsonStrings(copy.state.rootWorkState, rewriteOptionalBlob);
+        }
+        if (copy.state.rootWorkControls !== undefined) {
+          copy.state.rootWorkControls = mapJsonStrings(
+            copy.state.rootWorkControls,
+            rewriteOptionalBlob
+          );
+        }
         if (Array.isArray(copy.state.narrativeLedger) && copy.state.narrativeLedger.length) {
           copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({
             ...ev,
@@ -590,6 +619,18 @@ export async function prepareNativeArchive(
     manifest.images = [...blobs.values()].map(({ path: _path, ...image }) => image);
     if (mediaBlobs.size > 0) {
       manifest.media = [...mediaBlobs.values()].map(({ path: _path, ...item }) => item);
+      if (kind === 'chat') {
+        manifest.resources.media = [...mediaBlobs.values()].map((item) => ({
+          id: item.hash,
+          revision: 1 as const,
+          hash: item.hash,
+          kind: item.kind,
+          mime: item.mime,
+        }));
+        if (manifest.resources.version < NATIVE_TRANSFER_VERSION_V6) {
+          manifest.resources.version = NATIVE_TRANSFER_VERSION_V6;
+        }
+      }
     } else {
       delete manifest.media;
     }

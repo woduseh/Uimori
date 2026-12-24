@@ -78,6 +78,8 @@ export const appErrorMessages = {
   NATIVE_TRANSFER_MODULE_BINDINGS:
     '연결된 모듈 정보가 맞지 않아요. 필요한 모듈을 포함해 자료 파일을 다시 내보내 주세요.',
   NATIVE_TRANSFER_FILE_INVALID: '자료 백업 파일을 읽을 수 없어요. 파일을 확인해 주세요.',
+  NATIVE_TRANSFER_BLOB_CORRUPT:
+    '저장된 이미지나 미디어 파일의 무결성이 손상되어 백업을 만들 수 없어요. 원본 자료를 다시 가져오거나 백업에서 복구해 주세요.',
   NATIVE_TRANSFER_EXPORT_TOO_LARGE: (p) =>
     `자료 백업은 ${p.maxBytes ?? ''}까지 내보낼 수 있어요. 내보낼 자료를 나누어 선택해 주세요.`,
   NATIVE_TRANSFER_IMPORT_TOO_LARGE: (p) =>
