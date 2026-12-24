@@ -1,0 +1,74 @@
+name: Release Browser Verification
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly Monday 03:00 KST (Sunday 18:00 UTC)
+    - cron: "0 18 * * 0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-verify-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  browser-domains:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: chat-library
+            args: "chat library"
+          - label: narrative-1
+            args: "narrative --shard 1/2"
+          - label: narrative-2
+            args: "narrative --shard 2/2"
+          - label: extensions
+            args: "providers illustration story-ui risu push"
+          - label: self-host
+            args: "self-host"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Resolve or install Chromium
+        run: |
+          if [ -x /usr/bin/google-chrome ]; then
+            echo "Using preinstalled /usr/bin/google-chrome ($(/usr/bin/google-chrome --version))"
+            echo "UIMORI_BROWSER_PATH=/usr/bin/google-chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps --no-shell chromium
+            node --input-type=module -e "import { appendFileSync } from 'node:fs'; import { chromium } from '@playwright/test'; appendFileSync(process.env.GITHUB_ENV, 'UIMORI_BROWSER_PATH=' + chromium.executablePath() + '\n');"
+          fi
+      - name: Run Playwright domain suite (${{ matrix.label }})
+        run: npm run verify -- ${{ matrix.args }}
+      - uses: actions/upload-artifact@v7
+        if: failure() || cancelled()
+        with:
+          name: release-verify-diagnostics-${{ matrix.label }}
+          path: output/playwright/
+          overwrite: true
+          retention-days: 7
+
+  release-verify:
+    needs: [browser-domains]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all browser domain suites passed
+        run: |
+          if [ "${{ needs.browser-domains.result }}" != "success" ]; then
+            echo "Release browser verification failed: browser-domains=${{ needs.browser-domains.result }}"
+            exit 1
+          fi
