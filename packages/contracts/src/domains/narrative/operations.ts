@@ -5,7 +5,6 @@ import {
   isSafeThemeColor,
   THEME_COLOR_KEYS,
 } from '../appearance/theme-vocabulary.js';
-import { SOURCE_TEXT_MAX_CHARS } from '../limits.js';
 import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
 
@@ -19,102 +18,13 @@ const safeId = z
     (v) => v !== '__proto__' && v !== 'constructor' && v !== 'prototype',
     'Forbidden identifier'
   );
-const routeId = z
-  .string()
-  .regex(/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$/u, 'Invalid route identifier')
-  .refine(
-    (v) => v !== '__proto__' && v !== 'constructor' && v !== 'prototype',
-    'Forbidden identifier'
-  );
-const languageTag = z
-  .string()
-  .max(16)
-  .regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u, 'Invalid language tag');
-const cardTag = nonBlank(40).transform((v) => v.trim());
 const claimIdSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,99}$/u, 'Invalid claim identifier');
 const slug = z
   .string()
   .regex(/^[a-z0-9][a-z0-9_-]{0,99}$/u, 'Slug must be lowercase ASCII alphanumeric, _ or -');
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/u);
 const tag = nonBlank(80).transform((v) => v.trim());
-
-export const creativePolicySchema = z.strictObject({
-  mode: z.enum(['roleplay', 'novel']),
-  frame: z.enum(['character', 'ensemble']),
-  authorship: z.strictObject({
-    userCharacter: z.enum(['reserved', 'shared']),
-    actionOutcome: z.enum(['attempt', 'established']),
-    responseUnit: z.enum(['exchange', 'manuscript']),
-  }),
-  perspective: z.strictObject({
-    person: z.enum(['auto', 'first', 'second', 'third']),
-    distance: z.enum(['auto', 'limited', 'deep', 'objective', 'omniscient']),
-    focalEntityId: safeId.optional(),
-    focalCharacterName: nonBlank(200).optional(),
-    unreliableNarrator: z.boolean(),
-  }),
-  form: z.enum(['prose', 'epistolary', 'other']),
-  context: z.strictObject({
-    voice: z.enum(['situational', 'compact', 'off']),
-    epistemicMode: z.enum(['strict', 'hint_only', 'dramatic_irony']),
-    preloadActiveCast: z.boolean(),
-  }),
-});
-
-export const packageImageSchema = z.strictObject({
-  id: safeId,
-  title: nonBlank(200),
-  description: z.string().max(2000),
-  blobHash: sha256,
-  mime: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/avif', 'image/gif']),
-  allowedUse: z.enum(['profile', 'inline', 'both']),
-});
-
-export const nativeOpeningStagingSchema = z.strictObject({
-  focalEntityId: safeId.optional(),
-  presentIds: z.array(safeId).max(100).optional(),
-  absentIds: z.array(safeId).max(100).optional(),
-  locationId: safeId.optional(),
-  situationTags: z.array(tag).max(50).optional(),
-  activeThreadIds: z.array(safeId).max(100).optional(),
-});
-
-export const nativeOpeningCardSchema = z.strictObject({
-  routeId: routeId.optional(),
-  language: languageTag.optional(),
-  group: nonBlank(80)
-    .transform((v) => v.trim())
-    .optional(),
-  coverImageId: safeId.optional(),
-  summary: nonBlank(500)
-    .transform((v) => v.trim())
-    .optional(),
-  tags: z
-    .array(cardTag)
-    .max(8)
-    .refine((list) => new Set(list).size === list.length, { message: 'Duplicate card tags' })
-    .optional(),
-  recommended: z.boolean().optional(),
-});
-
-export const nativeOpeningSchema = z.strictObject({
-  id: safeId,
-  title: nonBlank(200),
-  textMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
-  staging: nativeOpeningStagingSchema.optional(),
-  card: nativeOpeningCardSchema.optional(),
-  visualPresetId: safeId.optional(),
-  hidden: z.boolean().optional(),
-});
-
-export const nativeWorkPolicyInheritanceSchema = z.strictObject({
-  perspective: z.boolean().optional(),
-  authorship: z.boolean().optional(),
-  form: z.boolean().optional(),
-  context: z.boolean().optional(),
-});
 
 export const workChoiceSchema = z.strictObject({
   id: safeId,
@@ -275,113 +185,13 @@ export const nativeVisualRoleSchema = z.enum([
   'illustration',
 ]);
 
-export const nativeVisualUseSchema = z.enum(['ambient', 'cue', 'explicit', 'hidden']);
-
 export const nativeVisualAssetFramingSchema = z.strictObject({
   focalX: z.number().min(0).max(1).optional(),
   focalY: z.number().min(0).max(1).optional(),
   scale: z.number().min(0.25).max(4).optional(),
 });
 
-const visualAliasItemSchema = nonBlank(120).transform((v) => v.trim());
-const visualTagItemSchema = nonBlank(80).transform((v) => v.trim());
-const expressionAliasKeySchema = nonBlank(80)
-  .transform((v) => v.trim())
-  .refine(
-    (v) => v !== '__proto__' && v !== 'constructor' && v !== 'prototype',
-    'Forbidden identifier'
-  );
-
-export const nativeVisualAssetSchema = z.strictObject({
-  role: nativeVisualRoleSchema,
-  entityId: safeId.optional(),
-  locationId: safeId.optional(),
-  outfitId: safeId.optional(),
-  expression: nonBlank(80)
-    .transform((v) => v.trim())
-    .optional(),
-  event: nonBlank(120)
-    .transform((v) => v.trim())
-    .optional(),
-  aliases: z
-    .array(visualAliasItemSchema)
-    .max(32)
-    .refine((list) => new Set(list).size === list.length, { message: 'Duplicate asset aliases' })
-    .optional(),
-  tags: z
-    .array(visualTagItemSchema)
-    .max(32)
-    .refine((list) => new Set(list).size === list.length, { message: 'Duplicate asset tags' })
-    .optional(),
-  use: nativeVisualUseSchema.optional(),
-  visibility: visibilityRuleSchema.optional(),
-  framing: nativeVisualAssetFramingSchema.optional(),
-  alt: nonBlank(300)
-    .transform((v) => v.trim())
-    .optional(),
-});
-
-export const nativeVisualPresetActorSchema = z.strictObject({
-  entityId: safeId.optional(),
-  imageId: safeId,
-});
-
-export const nativeVisualPresetSchema = z.strictObject({
-  mode: z.enum(['stage', 'portrait', 'figure', 'none']).optional(),
-  backdropImageId: safeId.optional(),
-  actors: z.array(nativeVisualPresetActorSchema).max(8).optional(),
-  focusEntityId: safeId.optional(),
-  focusIndex: z.int().min(0).max(7).optional(),
-  atmosphere: nativeVisualAtmosphereSchema.optional(),
-});
-
-export const nativeVisualVariantSchema = z.strictObject({
-  when: z.strictObject({
-    field: safeId,
-    equals: nonBlank(200).transform((v) => v.trim()),
-  }),
-  reader: nativeReaderPresentationSchema.optional(),
-  defaultDensity: nativeVisualDensitySchema.optional(),
-});
-
-export const nativeVisualDefinitionSchema = z.strictObject({
-  guideMd: z.string().max(12_000).optional(),
-  defaultDensity: nativeVisualDensitySchema.optional(),
-  assets: z
-    .record(safeId, nativeVisualAssetSchema)
-    .refine((assets) => Object.keys(assets).length <= 12_288, 'Too many visual assets')
-    .optional(),
-  expressionAliases: z
-    .record(
-      expressionAliasKeySchema,
-      z
-        .array(visualTagItemSchema)
-        .max(32)
-        .refine((list) => new Set(list).size === list.length, {
-          message: 'Duplicate expression aliases',
-        })
-    )
-    .refine((groups) => Object.keys(groups).length <= 100, 'Too many expression alias groups')
-    .optional(),
-  presets: z
-    .record(safeId, nativeVisualPresetSchema)
-    .refine((presets) => Object.keys(presets).length <= 200, 'Too many visual presets')
-    .optional(),
-  variants: z.array(nativeVisualVariantSchema).max(32).optional(),
-});
-
-export const nativeWorkPresentationSchema = z.strictObject({
-  reader: nativeReaderPresentationSchema.optional(),
-});
-
-export const NATIVE_WORK_MAX_IMAGES = 12_288;
 export const NARRATIVE_MAX_ASSET_ALIASES = 250;
-
-export const translationGuideTermSchema = z.strictObject({
-  source: nonBlank(300),
-  target: nonBlank(300),
-  note: z.string().max(2000).optional(),
-});
 
 const cropRectSchema = z
   .strictObject({
@@ -393,29 +203,6 @@ const cropRectSchema = z
   .refine((rect) => rect.x + rect.w <= 1.0001 && rect.y + rect.h <= 1.0001, {
     message: 'Crop rectangle exceeds image bounds',
   });
-
-export const nativeWorkDocumentSchema = z.strictObject({
-  id: safeId,
-  title: nonBlank(200).transform((v) => v.trim()),
-  summary: nonBlank(500)
-    .transform((v) => v.trim())
-    .optional(),
-  tags: z
-    .array(tag)
-    .max(50)
-    .refine((list) => new Set(list).size === list.length, { message: 'Duplicate document tags' })
-    .optional(),
-  entityIds: z
-    .array(safeId)
-    .max(100)
-    .refine((list) => new Set(list).size === list.length, {
-      message: 'Duplicate document entityIds',
-    })
-    .optional(),
-  visibility: visibilityRuleSchema.optional(),
-  mode: z.enum(['canon', 'on-demand']).optional(),
-  textMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
-});
 
 const customCategorySlug = z
   .string()

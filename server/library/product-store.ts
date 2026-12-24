@@ -384,7 +384,8 @@ export class ProductStore {
     value: ProductKindValue<K>,
     id?: string,
     expected?: number,
-    createId?: string
+    createId?: string,
+    priorOverride?: ProductKindMap[K]
   ): ProductKindMap[K] {
     if (
       createId &&
@@ -396,7 +397,7 @@ export class ProductStore {
           .get(createId, createId, createId))
     )
       throw new HttpError(409, 'New library identity already exists');
-    const prior = id ? this.editable(kind, id, expected) : null;
+    const prior = id ? (priorOverride ?? this.editable(kind, id, expected)) : null;
     const result: Row & ContentRef = {
       ...value,
       id: id ?? createId ?? randomUUID(),

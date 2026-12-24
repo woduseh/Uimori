@@ -75,10 +75,6 @@ import {
 } from '../library/theme-assets.js';
 import { readTheme } from '../library/themes.js';
 import { deleteUpload, readUpload } from '../library/uploads.js';
-import {
-  buildWorkUndoPayload,
-  pushResourceUndoSnapshotInTransaction,
-} from '../library/work-undo.js';
 import { number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import {
@@ -1712,6 +1708,75 @@ function renameEntityProjectionImageInTransaction(
   }
 }
 
+function applyPackageImageMetadataUpdate(
+  images: PackageImage[],
+  raw: Record<string, unknown>,
+  scopeLabel: 'work' | 'content'
+): { imageId: string; nextId: string } {
+  const imageId = text(raw.imageId, 'image ID', 200);
+  const idx = images.findIndex((img) => img.id === imageId);
+  if (idx < 0) {
+    throw new HelperToolError(404, 'IMAGE_NOT_FOUND_IN_CONTENT', `Image ${imageId} not found.`);
+  }
+  const current = images[idx]!;
+  let nextId = current.id;
+  if (raw.newImageId !== undefined) {
+    const usedByOthers = new Set(images.filter((_, i) => i !== idx).map((img) => img.id));
+    const { id: candidate } = normalizeAssetSlug(raw.newImageId, undefined, 'image', usedByOthers);
+    if (usedByOthers.has(candidate)) {
+      throw new HelperToolError(
+        409,
+        'INVALID_ARGUMENTS',
+        `Image ID ${candidate} already exists in this ${scopeLabel}.`
+      );
+    }
+    nextId = candidate;
+  }
+
+  const allowedUse =
+    raw.allowedUse !== undefined
+      ? (() => {
+          if (
+            raw.allowedUse !== 'profile' &&
+            raw.allowedUse !== 'inline' &&
+            raw.allowedUse !== 'both'
+          ) {
+            throw new HelperToolError(
+              400,
+              'INVALID_ARGUMENTS',
+              'allowedUse must be profile, inline, or both.'
+            );
+          }
+          return raw.allowedUse;
+        })()
+      : current.allowedUse;
+
+  images[idx] = {
+    ...current,
+    id: nextId,
+    ...(raw.title !== undefined ? { title: text(raw.title, 'image title', 200) } : {}),
+    ...(raw.description !== undefined
+      ? { description: text(raw.description, 'image description', 2000, true) }
+      : {}),
+    allowedUse,
+  };
+
+  return { imageId, nextId };
+}
+
+function applyImageRenamesToNarrativeGraphInTransaction(
+  store: Store,
+  contentId: string,
+  renames: readonly { from: string; to: string }[]
+): PortableNarrativeGraph | null | undefined {
+  if (renames.length === 0) return undefined;
+  const previousGraph = exportPortableNarrativeGraph(store.db, contentId) ?? null;
+  for (const rename of renames) {
+    renameEntityProjectionImageInTransaction(store, contentId, rename.from, rename.to);
+  }
+  return previousGraph;
+}
+
 export function updateNativeWorkImageMetadataInTransaction(
   store: Store,
   content: NativeWorkContent,
@@ -1733,58 +1798,7 @@ export function updateNativeWorkImageMetadataInTransaction(
   const renames: { from: string; to: string }[] = [];
 
   for (const raw of rawUpdates) {
-    const imageId = text(raw.imageId, 'image ID', 200);
-    const idx = images.findIndex((img) => img.id === imageId);
-    if (idx < 0) {
-      throw new HelperToolError(404, 'IMAGE_NOT_FOUND_IN_CONTENT', `Image ${imageId} not found.`);
-    }
-    const current = images[idx]!;
-    let nextId = current.id;
-    if (raw.newImageId !== undefined) {
-      const usedByOthers = new Set(images.filter((_, i) => i !== idx).map((img) => img.id));
-      const { id: candidate } = normalizeAssetSlug(
-        raw.newImageId,
-        undefined,
-        'image',
-        usedByOthers
-      );
-      if (usedByOthers.has(candidate)) {
-        throw new HelperToolError(
-          409,
-          'INVALID_ARGUMENTS',
-          `Image ID ${candidate} already exists in this work.`
-        );
-      }
-      nextId = candidate;
-    }
-
-    const allowedUse =
-      raw.allowedUse !== undefined
-        ? (() => {
-            if (
-              raw.allowedUse !== 'profile' &&
-              raw.allowedUse !== 'inline' &&
-              raw.allowedUse !== 'both'
-            ) {
-              throw new HelperToolError(
-                400,
-                'INVALID_ARGUMENTS',
-                'allowedUse must be profile, inline, or both.'
-              );
-            }
-            return raw.allowedUse;
-          })()
-        : current.allowedUse;
-
-    images[idx] = {
-      ...current,
-      id: nextId,
-      ...(raw.title !== undefined ? { title: text(raw.title, 'image title', 200) } : {}),
-      ...(raw.description !== undefined
-        ? { description: text(raw.description, 'image description', 2000, true) }
-        : {}),
-      allowedUse,
-    };
+    const { imageId, nextId } = applyPackageImageMetadataUpdate(images, raw, 'work');
 
     if (nextId !== imageId) {
       renames.push({ from: imageId, to: nextId });
@@ -1846,11 +1860,7 @@ export function updateNativeWorkImageMetadataInTransaction(
     }
   }
 
-  const previousGraph =
-    renames.length > 0 ? (exportPortableNarrativeGraph(store.db, content.id) ?? null) : undefined;
-  for (const rename of renames) {
-    renameEntityProjectionImageInTransaction(store, content.id, rename.from, rename.to);
-  }
+  const previousGraph = applyImageRenamesToNarrativeGraphInTransaction(store, content.id, renames);
 
   const nextVisuals =
     visualAssetsTouched || visualPresetsTouched || model.work.visuals
@@ -1900,62 +1910,13 @@ export function updateNativeContentImageMetadataInTransaction(
   let appearanceProfiles = inner.appearanceProfiles
     ? structuredClone(inner.appearanceProfiles)
     : undefined;
+  const renames: { from: string; to: string }[] = [];
 
   for (const raw of rawUpdates) {
-    const imageId = text(raw.imageId, 'image ID', 200);
-    const idx = images.findIndex((img) => img.id === imageId);
-    if (idx < 0) {
-      throw new HelperToolError(404, 'IMAGE_NOT_FOUND_IN_CONTENT', `Image ${imageId} not found.`);
-    }
-    const current = images[idx]!;
-    let nextId = current.id;
-    if (raw.newImageId !== undefined) {
-      const usedByOthers = new Set(images.filter((_, i) => i !== idx).map((img) => img.id));
-      const { id: candidate } = normalizeAssetSlug(
-        raw.newImageId,
-        undefined,
-        'image',
-        usedByOthers
-      );
-      if (usedByOthers.has(candidate)) {
-        throw new HelperToolError(
-          409,
-          'INVALID_ARGUMENTS',
-          `Image ID ${candidate} already exists in this content.`
-        );
-      }
-      nextId = candidate;
-    }
-
-    const allowedUse =
-      raw.allowedUse !== undefined
-        ? (() => {
-            if (
-              raw.allowedUse !== 'profile' &&
-              raw.allowedUse !== 'inline' &&
-              raw.allowedUse !== 'both'
-            ) {
-              throw new HelperToolError(
-                400,
-                'INVALID_ARGUMENTS',
-                'allowedUse must be profile, inline, or both.'
-              );
-            }
-            return raw.allowedUse;
-          })()
-        : current.allowedUse;
-
-    images[idx] = {
-      ...current,
-      id: nextId,
-      ...(raw.title !== undefined ? { title: text(raw.title, 'image title', 200) } : {}),
-      ...(raw.description !== undefined
-        ? { description: text(raw.description, 'image description', 2000, true) }
-        : {}),
-      allowedUse,
-    };
+    const { imageId, nextId } = applyPackageImageMetadataUpdate(images, raw, 'content');
 
     if (nextId !== imageId) {
+      renames.push({ from: imageId, to: nextId });
       if (portraitImageId === imageId) portraitImageId = nextId;
       if (appearanceProfiles) {
         appearanceProfiles = appearanceProfiles.map((profile) => ({
@@ -1981,6 +1942,8 @@ export function updateNativeContentImageMetadataInTransaction(
     }
   }
 
+  const previousGraph = applyImageRenamesToNarrativeGraphInTransaction(store, content.id, renames);
+
   if (isNativePersonaContent(model)) {
     model.persona = {
       ...model.persona,
@@ -1997,12 +1960,16 @@ export function updateNativeContentImageMetadataInTransaction(
     };
   }
 
-  return saveResource(store, {
-    kind: 'content',
-    id: content.id,
-    expectedRevision,
-    model,
-  });
+  return saveResource(
+    store,
+    {
+      kind: 'content',
+      id: content.id,
+      expectedRevision,
+      model,
+    },
+    previousGraph !== undefined ? { previousGraphOverride: previousGraph } : undefined
+  );
 }
 
 const AUDIO_ATTRIBUTE = /data-ui-(?:bgm|(?:hover-|focus-)?sfx)\s*=\s*(["'])([^"'$\\\r\n]+)\1/giu;
@@ -2785,7 +2752,16 @@ export function saveContentWithUnifiedGraph(
     }
 
     if (existing) {
-      replaceNarrativeGraphInTransaction(store, existing.id, validatedGraph);
+      replaceNarrativeGraphInTransaction(store, existing.id, validatedGraph, {
+        priorGraph: previousGraph,
+      });
+      const nextGraphOrNull =
+        validatedGraph.entities.length > 0 ||
+        validatedGraph.relations.length > 0 ||
+        validatedGraph.voiceSeeds.length > 0 ||
+        validatedGraph.epistemics.length > 0
+          ? validatedGraph
+          : null;
       const savedResult = saveResource(
         store,
         {
@@ -2794,7 +2770,7 @@ export function saveContentWithUnifiedGraph(
           expectedRevision: existing.revision,
           model: validatedModel,
         },
-        { previousGraphOverride: previousGraph }
+        { previousGraphOverride: previousGraph, currentGraphOverride: nextGraphOrNull }
       );
       return {
         ...savedResult,
@@ -2813,10 +2789,9 @@ export function saveContentWithUnifiedGraph(
       true,
       createId
     ) as LibraryContent;
-    replaceNarrativeGraphInTransaction(store, createdContent.id, validatedGraph);
-    // Record baseline undo awareness isn't needed on initial revision 1 creation, matching saveResource
-    void buildWorkUndoPayload;
-    void pushResourceUndoSnapshotInTransaction;
+    replaceNarrativeGraphInTransaction(store, createdContent.id, validatedGraph, {
+      priorGraph: null,
+    });
     return {
       saved: createdContent,
       created: true,

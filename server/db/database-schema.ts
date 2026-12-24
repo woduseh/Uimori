@@ -175,40 +175,43 @@ function migrateV30ToV31(db: DatabaseSync): void {
       'UPDATE chat_turn_frame SET defaults_json = ? WHERE chat_id = ?'
     );
     for (const row of rows) {
+      let parsed: Record<string, unknown>;
       try {
-        const parsed = JSON.parse(row.defaultsJson) as Record<string, unknown>;
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
-        let changed = false;
-        if ('autoExtract' in parsed) {
-          delete parsed.autoExtract;
-          changed = true;
-        }
-        if (
-          parsed.sceneOverrides &&
-          typeof parsed.sceneOverrides === 'object' &&
-          !Array.isArray(parsed.sceneOverrides)
-        ) {
-          const overrides = parsed.sceneOverrides as Record<string, unknown>;
-          for (const [sourceId, ov] of Object.entries(overrides)) {
-            if (
-              ov &&
-              typeof ov === 'object' &&
-              !Array.isArray(ov) &&
-              (ov as { kind?: unknown }).kind === 'restricted'
-            ) {
-              delete overrides[sourceId];
-              changed = true;
-            }
-          }
-          if (Object.keys(overrides).length === 0) {
-            delete parsed.sceneOverrides;
+        const candidate = JSON.parse(row.defaultsJson);
+        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue;
+        parsed = candidate as Record<string, unknown>;
+      } catch {
+        // Leave non-JSON row untouched.
+        continue;
+      }
+      let changed = false;
+      if ('autoExtract' in parsed) {
+        delete parsed.autoExtract;
+        changed = true;
+      }
+      if (
+        parsed.sceneOverrides &&
+        typeof parsed.sceneOverrides === 'object' &&
+        !Array.isArray(parsed.sceneOverrides)
+      ) {
+        const overrides = parsed.sceneOverrides as Record<string, unknown>;
+        for (const [sourceId, ov] of Object.entries(overrides)) {
+          if (
+            ov &&
+            typeof ov === 'object' &&
+            !Array.isArray(ov) &&
+            (ov as { kind?: unknown }).kind === 'restricted'
+          ) {
+            delete overrides[sourceId];
             changed = true;
           }
         }
-        if (changed) updateFrame.run(JSON.stringify(parsed), row.chatId);
-      } catch {
-        // Leave non-JSON row untouched.
+        if (Object.keys(overrides).length === 0) {
+          delete parsed.sceneOverrides;
+          changed = true;
+        }
       }
+      if (changed) updateFrame.run(JSON.stringify(parsed), row.chatId);
     }
   }
 
