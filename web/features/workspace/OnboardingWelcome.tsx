@@ -1,3 +1,5 @@
+import { BookOpen } from 'lucide-react';
+import { useState } from 'react';
 import { CheckIcon, ForwardIcon } from '../../ui/ui-icons.js';
 import './onboarding.css';
 
@@ -9,6 +11,7 @@ export function OnboardingWelcome({
   onOpenConnections,
   onOpenModels,
   onCreateNativeWork,
+  onInstallStarterWork,
   onShowLibrary,
   onImportRisu,
   onOpenPromptLibrary,
@@ -22,17 +25,62 @@ export function OnboardingWelcome({
   onOpenConnections: () => void;
   onOpenModels: () => void;
   onCreateNativeWork?: () => void;
+  onInstallStarterWork?: () => Promise<void> | void;
   onShowLibrary: () => void;
   onImportRisu?: () => void;
   onOpenPromptLibrary: () => void;
   onNewStory: () => void;
   onOpenGuide: () => void;
 }) {
+  const [installingStarter, setInstallingStarter] = useState(false);
+
+  async function handleInstallStarter() {
+    if (!onInstallStarterWork || installingStarter) return;
+    setInstallingStarter(true);
+    try {
+      await onInstallStarterWork();
+    } finally {
+      setInstallingStarter(false);
+    }
+  }
+
   return (
     <div className="onboarding-board" data-testid="onboarding-board">
       <div className="onboarding-hero">
         <h2>{'첫 이야기 시작하기'}</h2>
       </div>
+
+      {onInstallStarterWork && (
+        <section
+          className="onboarding-starter-card"
+          data-testid="onboarding-starter-card"
+          aria-label={'체험 작품 바로 열기'}
+        >
+          <div className="onboarding-starter-copy">
+            <span className="onboarding-starter-eyebrow">
+              <BookOpen size={14} aria-hidden="true" />
+              {'API 키 없이 먼저 둘러보기'}
+            </span>
+            <strong>{'셜록 홈즈: 베이커가의 기록'}</strong>
+            <p>
+              {
+                '퍼블릭 도메인 원작으로 만든 공식 체험 작품이에요. 모델을 연결하기 전에도 원고지 리더, 서사 상태, 책갈피, 오프닝 갤러리를 바로 열어 볼 수 있어요.'
+              }
+            </p>
+          </div>
+          <div className="onboarding-starter-actions">
+            <button
+              type="button"
+              className="secondary"
+              data-testid="onboarding-install-starter-work"
+              disabled={installingStarter}
+              onClick={() => void handleInstallStarter()}
+            >
+              {installingStarter ? '체험 작품 여는 중…' : '체험 작품 열기'}
+            </button>
+          </div>
+        </section>
+      )}
 
       <ol className="onboarding-steps">
         <li className="onboarding-step">

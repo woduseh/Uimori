@@ -107,6 +107,7 @@ export function LibraryCatalogView({
   onUseContent,
   onOpenConnections,
   onOpenModels,
+  onInstallStarterWork,
   onOpenPromptLibrary,
   onOpenIllustrationGallery,
   onNewStory,
@@ -168,6 +169,7 @@ export function LibraryCatalogView({
   onUseContent?: (content: Content, role: PrimaryLibraryTab) => void;
   onOpenConnections?: () => void;
   onOpenModels?: () => void;
+  onInstallStarterWork?: () => Promise<void> | void;
   onOpenPromptLibrary?: () => void;
   onOpenIllustrationGallery?: () => void;
   onNewStory?: () => void;
@@ -435,6 +437,7 @@ export function LibraryCatalogView({
           onOpenConnections={onOpenConnections}
           onOpenModels={onOpenModels}
           onCreateNativeWork={onOpenNewWork}
+          onInstallStarterWork={onInstallStarterWork}
           onShowLibrary={() => {}}
           onImportRisu={onRequestImport}
           onOpenPromptLibrary={onOpenPromptLibrary}

@@ -47,6 +47,7 @@ import {
   type VertexCredentialStore,
 } from '../providers/vertex-credentials.js';
 import type { CodexRuntimeService } from '../providers/codex-runtime.js';
+import { builtinStarterWorks, installStarterWork } from './builtin-starter-works.js';
 import { libraryDeletionRoutes } from './library-deletion.js';
 
 export function productRoutes(
@@ -212,6 +213,19 @@ export function productRoutes(
     libraryEndpoints.updateContent,
     libraryOperations.updateContent,
     ({ id, ...body }) => product.content(body, id)
+  );
+  registerEndpoint(app, libraryEndpoints.listStarterWorks, libraryOperations.listStarterWorks, () =>
+    builtinStarterWorks()
+  );
+  registerEndpoint(
+    app,
+    libraryEndpoints.installStarterWork,
+    libraryOperations.installStarterWork,
+    async ({ id, openChat }) => {
+      const result = await installStarterWork(store, id, { openChat });
+      if (result.chat) options.publish(result.chat.id);
+      return result;
+    }
   );
   registerEndpoint(
     app,

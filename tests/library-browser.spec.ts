@@ -1502,3 +1502,35 @@ test('LIBUI09 matching titles stay distinct across the library, mobile folders a
   await picker.getByRole('button', { name: `${title} 작품 ${folderName}`, exact: true }).click();
   await expect(trigger).toHaveAccessibleDescription(`${title} 작품 ${folderName}`);
 });
+
+test('installs opt-in Sherlock Holmes starter work without API keys and opens reader with directing state', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const catalogResponse = await page.request.get('/api/starter-works');
+  expect(catalogResponse.ok()).toBe(true);
+  const catalog = (await catalogResponse.json()) as { id: string; title: string }[];
+  expect(catalog.some((entry) => entry.id === 'sherlock-holmes')).toBe(true);
+
+  await page.goto('/');
+  const directStarterButton = page.getByTestId('onboarding-install-starter-work');
+  const guideTrigger = page.getByTestId('open-onboarding-guide');
+  await expect(guideTrigger).toBeVisible();
+  if (await directStarterButton.isVisible()) {
+    await directStarterButton.click();
+  } else {
+    await guideTrigger.click();
+    const guideDialog = page.getByTestId('onboarding-guide');
+    await expect(guideDialog).toBeVisible();
+    await guideDialog.getByRole('button', { name: '체험 작품 열기', exact: true }).click();
+  }
+
+  await expect(page.getByText('로리스턴 가든 3번지의 빈 집', { exact: false })).toBeVisible();
+  await page.getByTestId('directing-panel-button').click();
+  const directingPanel = page.getByTestId('directing-panel');
+  await expect(directingPanel).toBeVisible();
+  await directingPanel.getByRole('tab', { name: /서사 상태/u }).click();
+  const recap = directingPanel.getByTestId('narrative-recap-card');
+  await expect(recap).toBeVisible();
+  await expect(recap).toContainText('주인 모를 결혼반지의 출처');
+});

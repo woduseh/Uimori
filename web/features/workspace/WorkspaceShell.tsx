@@ -342,6 +342,7 @@ export function WorkspaceShell() {
                   chatCount={s.chats.length}
                   onOpenConnections={() => actions.openSettingsTab('connections', 'providers')}
                   onOpenModels={actions.openModelSettings}
+                  onInstallStarterWork={() => actions.installStarterWork()}
                   onOpenPromptLibrary={() => actions.showLibrary('prompts')}
                   onOpenIllustrationGallery={() => actions.showLibrary('illustrations')}
                   onNewStory={() => actions.newStory()}
@@ -565,6 +566,7 @@ export function WorkspaceShell() {
             onOpenConnections={actions.openConnectionsSettings}
             onOpenModels={actions.openModelSettings}
             onCreateNativeWork={actions.openNewNativeWork}
+            onInstallStarterWork={() => actions.installStarterWork()}
             onShowLibrary={() => actions.showLibrary()}
             onOpenPromptLibrary={() => actions.showLibrary('prompts')}
           />

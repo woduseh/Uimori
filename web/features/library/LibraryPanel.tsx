@@ -98,6 +98,7 @@ export function LibraryPanel({
   chatCount,
   onOpenConnections,
   onOpenModels,
+  onInstallStarterWork,
   onOpenPromptLibrary,
   onOpenIllustrationGallery,
   onNewStory,
@@ -128,6 +129,7 @@ export function LibraryPanel({
   chatCount?: number;
   onOpenConnections?: () => void;
   onOpenModels?: () => void;
+  onInstallStarterWork?: () => Promise<void> | void;
   onOpenPromptLibrary?: () => void;
   onOpenIllustrationGallery?: () => void;
   onNewStory?: () => void;
@@ -691,6 +693,7 @@ ${warnings[1]}`
           onUseContent={onUseContent}
           onOpenConnections={onOpenConnections}
           onOpenModels={onOpenModels}
+          onInstallStarterWork={onInstallStarterWork}
           onOpenPromptLibrary={onOpenPromptLibrary}
           onOpenIllustrationGallery={onOpenIllustrationGallery}
           onNewStory={onNewStory}

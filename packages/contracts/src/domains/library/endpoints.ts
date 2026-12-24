@@ -104,4 +104,15 @@ export const libraryEndpoints = {
     method: 'POST',
     path: '/chats/:id/presentations/batch',
   }),
+  listStarterWorks: defineEndpoint<typeof operations.listStarterWorks>()({
+    operation: 'library.listStarterWorks',
+    method: 'GET',
+    path: '/starter-works',
+  }),
+  installStarterWork: defineEndpoint<typeof operations.installStarterWork>()({
+    operation: 'library.installStarterWork',
+    method: 'POST',
+    path: '/starter-works/:id/install',
+    invalidates: ['library'],
+  }),
 };
