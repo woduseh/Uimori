@@ -97,6 +97,7 @@ export type WorkspaceActions = {
   openSceneTarget: (target: ReaderTarget) => void;
   showLibrary: (tab?: LibraryTab, illustrationChatFilter?: string | null) => void;
   openNewNativeWork: () => void;
+  installStarterWork: (id?: string) => Promise<void>;
   newStory: (bot?: Content, persona?: Content, modules?: Content[], quickStart?: boolean) => void;
   configureNewStory: (bot: Content) => void;
   useContent: (content: Content, role: ContentRole) => void;
@@ -475,6 +476,28 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     } else go();
   };
 
+  const starterWorkInstalling = useRef(false);
+  const installStarterWorkImpl = async (id = 'sherlock-holmes') => {
+    if (starterWorkInstalling.current) return;
+    starterWorkInstalling.current = true;
+    try {
+      const installed = await callEndpoint(libraryEndpoints.installStarterWork, {
+        id,
+        openChat: true,
+      });
+      await Promise.all([s.loadLibrary(), s.loadChats()]);
+      if (installed.chat) {
+        selectImpl(installed.chat.id);
+      } else {
+        showLibraryImpl('bot');
+      }
+    } catch (error) {
+      s.setError(toUiMessage(error, '체험 작품을 열지 못했어요.'));
+    } finally {
+      starterWorkInstalling.current = false;
+    }
+  };
+
   const openResourceDestination = async (navigation: number, target: WorkspaceResourceRef) => {
     if (target.kind === 'content') {
       const content = (await callEndpoint(libraryEndpoints.readContent, {
@@ -578,6 +601,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   );
   const showLibrary = useStableHandler(showLibraryImpl);
   const openNewNativeWork = useStableHandler(openNewNativeWorkImpl);
+  const installStarterWork = useStableHandler(installStarterWorkImpl);
   const newStory = useStableHandler(newStoryImpl);
   const configureNewStory = useStableHandler((bot: Content) =>
     newStoryImpl(bot, undefined, undefined, false)
@@ -763,6 +787,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       openSceneTarget,
       showLibrary,
       openNewNativeWork,
+      installStarterWork,
       newStory,
       configureNewStory,
       useContent,
@@ -851,6 +876,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       openSceneTarget,
       showLibrary,
       openNewNativeWork,
+      installStarterWork,
       newStory,
       configureNewStory,
       useContent,

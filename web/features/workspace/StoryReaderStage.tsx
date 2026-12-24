@@ -973,6 +973,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                       onOpenConnections={() => actions.openSettingsTab('connections', 'providers')}
                       onOpenModels={actions.openModelSettings}
                       onCreateNativeWork={actions.openNewNativeWork}
+                      onInstallStarterWork={() => actions.installStarterWork()}
                       onShowLibrary={() => actions.showLibrary()}
                       onOpenPromptLibrary={() => actions.showLibrary('prompts')}
                       onNewStory={() => actions.newStory()}

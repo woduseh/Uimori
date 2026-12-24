@@ -8,6 +8,7 @@ export function OnboardingGuideDialog({
   onOpenConnections,
   onOpenModels,
   onCreateNativeWork,
+  onInstallStarterWork,
   onShowLibrary,
   onOpenPromptLibrary,
 }: {
@@ -16,6 +17,7 @@ export function OnboardingGuideDialog({
   onOpenConnections: () => void;
   onOpenModels: () => void;
   onCreateNativeWork?: () => void;
+  onInstallStarterWork?: () => Promise<void> | void;
   onShowLibrary: () => void;
   onOpenPromptLibrary: () => void;
 }) {
@@ -49,6 +51,11 @@ export function OnboardingGuideDialog({
             {onCreateNativeWork && (
               <button type="button" onClick={() => jump(onCreateNativeWork)}>
                 {'새 네이티브 작품'}
+              </button>
+            )}
+            {onInstallStarterWork && (
+              <button type="button" onClick={() => jump(() => void onInstallStarterWork())}>
+                {'체험 작품 열기'}
               </button>
             )}
             <button type="button" onClick={() => jump(onShowLibrary)}>

@@ -48,6 +48,7 @@ Notes:
 
 ### First steps
 
+- **Try without an API key (optional)**: Click **체험 작품 열기** on the welcome screen or inside **우이모리 시작 안내** to install the built-in public-domain starter work (*Sherlock Holmes: Baker Street Chronicles*) with a ready-to-read demo chat, narrative graph, ledger recap, and opening gallery.
 1. **Create a chat**: In **Library → Bot**, create or choose a bot and select **New chat as bot**. You can also pick a bot in the left navigation and select **New chat**.
    - A bot is required, and you can switch a chat's owning bot later in chat settings.
    - Persona, prompt and creative preset are optional.

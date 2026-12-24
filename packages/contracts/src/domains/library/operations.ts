@@ -35,6 +35,14 @@ export const libraryPlacement = z.strictObject({
   folderId: z.string().nullable(),
 });
 export type LibraryPlacement = z.infer<typeof libraryPlacement>;
+export const starterWorkSummary = z.strictObject({
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
+  sourceNotice: z.string(),
+  tags: z.array(z.string()),
+});
+export type StarterWorkSummary = z.infer<typeof starterWorkSummary>;
 export const libraryOrganization = z.strictObject({
   revision,
   folders: z.array(libraryFolder),
@@ -372,6 +380,31 @@ export const libraryOperations = {
           })
         )
         .optional(),
+    })
+  ),
+  listStarterWorks: defineOperation(
+    'library.listStarterWorks',
+    z.strictObject({}),
+    z.array(starterWorkSummary)
+  ),
+  installStarterWork: defineOperation(
+    'library.installStarterWork',
+    z.strictObject({
+      id,
+      openChat: z.boolean().optional(),
+    }),
+    z.strictObject({
+      work: z.strictObject({
+        id: z.string(),
+        revision,
+        title: z.string(),
+      }),
+      chat: z
+        .strictObject({
+          id: z.string(),
+          title: z.string(),
+        })
+        .nullable(),
     })
   ),
 };
