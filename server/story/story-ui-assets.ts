@@ -32,7 +32,9 @@ import { filterReadingImageAliases, isSafeReadingImageUrl } from '../../core/rea
 import type { Chat, RunSnapshot } from '../../core/types.js';
 import { resolvePackageModules } from '../library/package-features.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
-import { createNativeRisuCbs } from '../risu/risu-native-cbs.js';
+import { AppError } from '../app-errors.js';
+import { openingCbsBlocks, resolveOpeningCbs } from '../risu/risu-opening-cbs.js';
+import { withRisuFailureCode } from '../risu/risu-failure-code.js';
 import {
   indexRisuAssetUrls,
   nativeRisuContext,
@@ -539,44 +541,70 @@ export function storyUiAssetResolver(getSnapshot: () => RunSnapshot) {
   };
 }
 
-function storyUiOpeningCbsResolver(snapshot: RunSnapshot): ((value: string) => string) | undefined {
-  if (isNativeWorkOnlySnapshot(snapshot)) return undefined;
-  let evaluate: ((value: string) => string) | undefined;
-  return (value: string) => {
-    if (!evaluate) {
-      const native = nativeRisuContext(snapshot);
-      if (native) {
-        const cbs = createNativeRisuCbs({
-          ...native,
-          variables: { ...native.variables },
-          messageIndex: -1,
-        });
-        evaluate = (input) => cbs.parse(input, 'assistant');
-      } else if (snapshot.profile) {
-        const identity = packageIdentityFromProfile(snapshot.profile);
-        const vars = identity.variables ?? {};
-        evaluate = (input) =>
-          input
-            .replace(/\{\{\s*user\s*\}\}|<user>/giu, () => identity.user.name)
-            .replace(/\{\{\s*(?:char|bot)\s*\}\}|<(?:char|bot)>/giu, () => identity.bot.name)
-            .replace(/\{\{\s*getvar::([^{}]+?)\s*\}\}/giu, (raw, key: string) => {
-              const trimmed = key.trim();
-              return Object.hasOwn(vars, trimmed) ? vars[trimmed]! : raw;
-            });
-      } else {
-        evaluate = (input) => input;
-      }
-    }
-    return evaluate(value);
+export type PreparedOpeningCbs = {
+  text: string;
+  variableRevision: number;
+  optionsRevision: number;
+  markup: ReadonlyMap<number, string>;
+};
+
+export async function prepareOpeningCbs(
+  text: string,
+  snapshotForOpening: () => RunSnapshot
+): Promise<PreparedOpeningCbs | undefined> {
+  const blocks = openingCbsBlocks(text);
+  if (!blocks.length) return;
+  const snapshot = snapshotForOpening();
+  if (isNativeWorkOnlySnapshot(snapshot)) return;
+  const context = nativeRisuContext(snapshot);
+  if (!context) return;
+  const markup = await withRisuFailureCode(() => resolveOpeningCbs(blocks, context), 'action');
+  return {
+    text,
+    variableRevision: snapshot.profile?.variableState?.revision ?? 0,
+    optionsRevision: snapshot.profile?.chatOptions?.revision ?? 0,
+    markup,
   };
 }
 
-export function compileAuthoredOpeningStoryUi(text: string, snapshot: RunSnapshot): string {
+function identityResolver(snapshot: RunSnapshot) {
+  if (!snapshot.profile) return;
+  const identity = packageIdentityFromProfile(snapshot.profile);
+  const vars = identity.variables ?? {};
+  return (input: string) =>
+    input
+      .replace(/\{\{\s*user\s*\}\}|<user>/giu, () => identity.user.name)
+      .replace(/\{\{\s*(?:char|bot)\s*\}\}|<(?:char|bot)>/giu, () => identity.bot.name)
+      .replace(/\{\{\s*getvar::([^{}]+?)\s*\}\}/giu, (raw, key: string) => {
+        const trimmed = key.trim();
+        return Object.hasOwn(vars, trimmed) ? vars[trimmed]! : raw;
+      });
+}
+
+export function compileAuthoredOpeningStoryUi(
+  text: string,
+  snapshot: RunSnapshot,
+  prepared?: PreparedOpeningCbs
+): string {
   if (!text.includes('<story-ui')) return text;
+  let resolveCbs: ((value: string) => string) | undefined;
+  if (prepared) {
+    // Variables and one-off options are versioned separately from the profile and settings.
+    if (
+      text !== prepared.text ||
+      prepared.variableRevision !== (snapshot.profile?.variableState?.revision ?? 0) ||
+      prepared.optionsRevision !== (snapshot.profile?.chatOptions?.revision ?? 0)
+    )
+      throw new AppError(409, 'REVISION_CONFLICT');
+  } else if (!isNativeWorkOnlySnapshot(snapshot) && openingCbsBlocks(text).length) {
+    if (nativeRisuContext(snapshot)) throw new AppError(409, 'REVISION_CONFLICT');
+    resolveCbs = identityResolver(snapshot);
+  }
   return compileStoryUiBlocks(text, {
     resolveImage: storyUiAssetResolver(() => snapshot),
     isImageUrlAllowed: storyUiImageUrlGuard(() => snapshot),
-    resolveCbs: storyUiOpeningCbsResolver(snapshot),
+    resolvedMarkup: prepared?.markup,
+    resolveCbs,
   }).text;
 }
 

@@ -631,7 +631,7 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
 
     // Chat backup round-trip preserves opening visualPresetId and sets archive resources version 5
     const v5Chat = sourceStore.createChat('v5 chat', { botId: updatedV5.id });
-    createPackageStart(sourceStore, v5Chat.id, {
+    await createPackageStart(sourceStore, v5Chat.id, {
       packageId: updatedV5.id,
       packageRevision: updatedV5.revision,
       startId: 'op-v5',
@@ -1206,7 +1206,7 @@ describe('PR 1.3: Bug fixes — case-folding compression, direct blob URL leak c
     ) as NativeWorkContent;
 
     const leakChat = app.store.createChat('Leak Check Chat', { botId: updated.id });
-    const started = createPackageStart(app.store, leakChat.id, {
+    const started = await createPackageStart(app.store, leakChat.id, {
       packageId: updated.id,
       packageRevision: updated.revision,
       startId: 'op-1',

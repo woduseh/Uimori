@@ -990,7 +990,7 @@ describe('PR 2.1: selectVisualScene, projectWriterVisualPalette, compileSceneVis
 });
 
 describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search, and storyUi=false support', () => {
-  test('Zone 1~2 serialization, static contract, and static tools are 0-byte identical across cast/location/outfit/secret changes across all 3 Semantic IR compilers & all 4 providers', () => {
+  test('Zone 1~2 serialization, static contract, and static tools are 0-byte identical across cast/location/outfit/secret changes across all 3 Semantic IR compilers & all 4 providers', async () => {
     const store = createTestStore();
     const { work, entities, secret } = createRichVisualWork(store);
     const chat = store.createChat('Cache Invariance Chat', { botId: work.id });
@@ -1002,7 +1002,7 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
     });
 
     // Establish an opening scene so transcript history exists for fingerprint comparison
-    const openingStart = createPackageStart(store, chat.id, {
+    const openingStart = await createPackageStart(store, chat.id, {
       packageId: work.id,
       packageRevision: work.revision,
       startId: 'op-clubroom',
@@ -1323,7 +1323,7 @@ describe('PR 2.3: Semantic assets.search, secret/flashback visibility gates, and
       botAssets: true,
     });
 
-    const start = createPackageStart(store, chat.id, {
+    const start = await createPackageStart(store, chat.id, {
       packageId: work.id,
       packageRevision: work.revision,
       startId: 'op-clubroom',
@@ -1511,7 +1511,7 @@ describe('PR 2.3: Semantic assets.search, secret/flashback visibility gates, and
     });
 
     // Opening without preset whose prose puts Hinano in Sleep (must NOT fall back to School!)
-    const start = createPackageStart(store, chat.id, {
+    const start = await createPackageStart(store, chat.id, {
       packageId: work.id,
       packageRevision: work.revision,
       startId: 'op-hinano-pajama-prose',

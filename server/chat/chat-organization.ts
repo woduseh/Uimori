@@ -117,7 +117,7 @@ export class ChatOrganizationStore {
   ) {
     if (selection.botId === undefined) throw new HttpError(400, 'A chat requires an owning bot');
     const botId = text(selection.botId, 'bot ID', 100);
-    const bot = this.bot(botId);
+    const packageAttachments = this.initialAttachments(botId, selection);
     this.store.db
       .prepare('INSERT INTO chat_organization VALUES(?,?,1,?)')
       .run(chatId, botId, this.firstPosition(botId));
@@ -125,8 +125,23 @@ export class ChatOrganizationStore {
     const profile = {
       ...defaultProfile(chatId),
       loreContext,
+      packageAttachments,
       ...(selection.workSession ? { workSession: structuredClone(selection.workSession) } : {}),
     };
+    this.store.db
+      .prepare('INSERT INTO profiles VALUES(?,?)')
+      .run(
+        chatId,
+        JSON.stringify(
+          Object.fromEntries(Object.entries(profile).filter(([key]) => key !== 'routes'))
+        )
+      );
+  }
+  initialAttachments(
+    botId: string,
+    selection: { persona?: ContentRef | null; modules?: ContentRef[] }
+  ) {
+    const bot = this.bot(botId);
     const personaRef = newChatPersona(
       this.defaults(botId).persona,
       selection.persona === undefined ? undefined : this.optionalPersona(selection.persona)
@@ -152,15 +167,7 @@ export class ChatOrganizationStore {
     if (moduleAttachments.length > 0) {
       resolvePackageModules(this.store.product, packageAttachments, { latest: true });
     }
-    profile.packageAttachments = packageAttachments;
-    this.store.db
-      .prepare('INSERT INTO profiles VALUES(?,?)')
-      .run(
-        chatId,
-        JSON.stringify(
-          Object.fromEntries(Object.entries(profile).filter(([key]) => key !== 'routes'))
-        )
-      );
+    return packageAttachments;
   }
   copy(originalId: string, newId: string) {
     const original = this.metadata(originalId);

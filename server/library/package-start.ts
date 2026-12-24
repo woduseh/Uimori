@@ -5,7 +5,7 @@ import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { renderNativeOpeningTemplate } from '../../core/opening-template.js';
-import type { ChatProfile } from '../../core/product.js';
+import type { ChatProfile, Content, ContentRef } from '../../core/product.js';
 import type { Run, RunSnapshot } from '../../core/types.js';
 import {
   resolvePackageStart,
@@ -14,7 +14,8 @@ import {
   type PackageStartRef,
   type PackageStartSnapshot,
 } from '../../core/package-start.js';
-import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
+import { chatGenerationDefaults, resolveRunSettings } from '../chat/chat-generation-defaults.js';
+import { ChatOptionsStore } from '../chat/chat-options.js';
 import { chatVariableProfile } from '../chat/chat-variable-context.js';
 import {
   resolveEffectiveSceneCheckpoint,
@@ -25,7 +26,11 @@ import {
   writeSceneCheckpointWorkStateInTransaction,
 } from '../chat/scene-tree.js';
 import { runWorkScriptRenderOpening } from '../work-scripts/work-script-runtime.js';
-import { compileAuthoredOpeningStoryUi } from '../story/story-ui-assets.js';
+import {
+  compileAuthoredOpeningStoryUi,
+  prepareOpeningCbs,
+  type PreparedOpeningCbs,
+} from '../story/story-ui-assets.js';
 import { resolveNarrativeContext } from '../story/narrative-context.js';
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
@@ -36,6 +41,69 @@ export type RenderedNativeOpeningPayload = {
   statePatch?: Record<string, unknown>;
   bgm?: string | null;
 };
+
+export type PreparedOpening = {
+  rendered?: RenderedNativeOpeningPayload;
+  cbs?: PreparedOpeningCbs;
+};
+
+type OpeningTarget =
+  | { chatId: string }
+  | { incoming: true }
+  | { persona?: ContentRef | null; modules?: ContentRef[]; storyUi?: boolean };
+
+// Prepare from read-only inputs. In particular, importing a card must not create
+// blobs or a temporary chat just to evaluate its first message.
+export function preparePackageOpeningCbs(
+  store: Store,
+  content: Content,
+  startId: string,
+  target: OpeningTarget,
+  rendered?: RenderedNativeOpeningPayload
+) {
+  const text =
+    rendered?.textMd ??
+    (isLegacyRisuContent(content)
+      ? content.package?.starts?.find((o) => o.id === startId)?.text
+      : undefined);
+  if (!text?.includes('<story-ui')) return;
+  const settings =
+    'chatId' in target
+      ? resolveRunSettings(store.db, store.chat(target.chatId).settings)
+      : chatGenerationDefaults(store.db);
+  const enabled = 'storyUi' in target ? (target.storyUi ?? settings.storyUi) : settings.storyUi;
+  if (!enabled) return;
+
+  return prepareOpeningCbs(text, () => {
+    const profile = openingProfile(store, content, target);
+    const now = Date.now();
+    return {
+      chatId: profile.chatId,
+      parentRevision: null,
+      settingsRevision: 1,
+      settings,
+      profile,
+      request: '',
+      resources: [],
+      history: [],
+      executionClock: { iso: new Date(now).toISOString(), unix: Math.floor(now / 1000) },
+    };
+  });
+}
+
+function openingProfile(store: Store, content: Content, target: OpeningTarget) {
+  if ('chatId' in target) {
+    const profile = chatVariableProfile(store, target.chatId);
+    new ChatOptionsStore(store).freeze(profile, 'preview');
+    return profile;
+  }
+  if ('incoming' in target) {
+    if (!isLegacyRisuContent(content)) throw new AppError(400, 'RISU_IMPORT_INVALID_FILE');
+    const pkg = content.package;
+    return store.product.openingProfile([{ id: pkg.id, revision: pkg.revision, role: 'bot' }], pkg);
+  }
+  return store.product.openingProfile(store.organization.initialAttachments(content.id, target));
+}
 
 function resolveChatPersonaName(store: Store, chatId: string, profile?: ChatProfile): string {
   const effectiveProfile = profile ?? store.product.profile(chatId);
@@ -275,51 +343,30 @@ export function createPackageStart<T extends { startId: string }>(
   store: Store,
   chatId: string,
   value: T,
-  queue?: PackageStartCancellation,
-  renderedOpening?: RenderedNativeOpeningPayload
-): { run: Run; created: boolean };
+  queue?: PackageStartCancellation
+): Promise<{ run: Run; created: boolean }>;
 export function createPackageStart(
   store: Store,
   chatId: string,
   value: unknown,
-  queue?: PackageStartCancellation,
-  renderedOpening?: RenderedNativeOpeningPayload
-): { run: Run | null; created: boolean };
-export function createPackageStart(
-  store: Store,
-  chatId: string,
-  value: unknown,
-  queue?: PackageStartCancellation,
-  renderedOpening?: RenderedNativeOpeningPayload
-): { run: Run | null; created: boolean } {
-  const command = validatePackageStartCommand(value);
-  if (command.startId === null) return clearPackageStart(store, chatId, command, queue);
-  const start = { ...command, startId: command.startId };
-  const result = store.transaction(() =>
-    createPackageStartInTransaction(store, chatId, start, renderedOpening)
-  );
-  if (result.created && result.run.status === 'completed' && start.expectedRevision)
-    queue?.abortStaleSceneJobs(start.expectedRevision);
-  return result;
-}
-
-/**
- * Async wrapper around `createPackageStart` that runs `renderOpening` (for scripted Native Works)
- * outside the SQLite transaction before committing the Turn-0 opening atomically.
- */
-export async function applyNativePackageStart(
+  queue?: PackageStartCancellation
+): Promise<{ run: Run | null; created: boolean }>;
+export async function createPackageStart(
   store: Store,
   chatId: string,
   value: unknown,
   queue?: PackageStartCancellation
 ): Promise<{ run: Run | null; created: boolean }> {
   const command = validatePackageStartCommand(value);
-  if (command.startId === null) {
-    return clearPackageStart(store, chatId, command, queue);
-  }
+  if (command.startId === null) return clearPackageStart(store, chatId, command, queue);
+  const start = { ...command, startId: command.startId };
+  const prior = store.db
+    .prepare('SELECT 1 FROM runs WHERE chat_id=? AND request_key=?')
+    .get(chatId, command.idempotencyKey);
+  if (prior) return store.transaction(() => createPackageStartInTransaction(store, chatId, start));
+  const content = store.product.stored('content', command.packageId, command.packageRevision);
   let renderedOpening: RenderedNativeOpeningPayload | undefined;
   try {
-    const content = store.product.stored('content', command.packageId, command.packageRevision);
     if (isNativeWorkContent(content)) {
       const opening = content.work.openings.find((item) => item.id === command.startId);
       if (opening) {
@@ -330,7 +377,7 @@ export async function applyNativePackageStart(
         const workState = resolveWorkStateAtRevision(store, chatId, sourceRef).values;
         const userName = resolveChatPersonaName(store, chatId, profile);
         const allowBotAssets = botAssetsEnabled(resolveRunSettings(store.db, chat.settings));
-        const rendered = await runWorkScriptRenderOpening(store, {
+        renderedOpening = await runWorkScriptRenderOpening(store, {
           content,
           opening,
           mode: 'apply',
@@ -340,17 +387,24 @@ export async function applyNativePackageStart(
           workState,
           allowBotAssets,
         });
-        renderedOpening = {
-          textMd: rendered.textMd,
-          ...(rendered.statePatch ? { statePatch: rendered.statePatch } : {}),
-          ...(rendered.bgm !== undefined ? { bgm: rendered.bgm } : {}),
-        };
       }
     }
   } catch {
-    // Let createPackageStart perform authoritative validation/error reporting inside transaction.
+    // The transaction validates the requested revision and handles the template fallback.
   }
-  return createPackageStart(store, chatId, command, queue, renderedOpening);
+  const cbs = await preparePackageOpeningCbs(
+    store,
+    content,
+    command.startId,
+    { chatId },
+    renderedOpening
+  );
+  const result = store.transaction(() =>
+    createPackageStartInTransaction(store, chatId, start, { rendered: renderedOpening, cbs })
+  );
+  if (result.created && result.run.status === 'completed' && start.expectedRevision)
+    queue?.abortStaleSceneJobs(start.expectedRevision);
+  return result;
 }
 
 export async function previewNativeWorkOpening(
@@ -428,7 +482,7 @@ export function createPackageStartInTransaction(
   store: Store,
   chatId: string,
   command: PackageStartCommand & { startId: string },
-  renderedOpening?: RenderedNativeOpeningPayload
+  { rendered: renderedOpening, cbs }: PreparedOpening = {}
 ) {
   const ref: PackageStartRef = {
     packageId: command.packageId,
@@ -552,7 +606,7 @@ export function createPackageStartInTransaction(
     if (resolved) openingSnapshot = { ...openingSnapshot, narrative: resolved.narrative };
   }
   const committedText = openingSnapshot.settings.storyUi
-    ? compileAuthoredOpeningStoryUi(openingText, openingSnapshot)
+    ? compileAuthoredOpeningStoryUi(openingText, openingSnapshot, cbs)
     : openingText;
   const committedSource = store.completeRunInTransaction(result.run.id, committedText, {
     modelCalls: 0,

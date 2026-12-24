@@ -6,14 +6,15 @@ import {
   defaultWorkValues,
   normalizeWorkValues,
   type WorkSession,
-  type WorkValues,
 } from '../../core/work-fields.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { canonicalPayloadHash } from '../json-hash.js';
 import { readImportReceipt, saveImportReceipt } from '../library/import-operations.js';
 import {
   createPackageStartInTransaction,
+  preparePackageOpeningCbs,
   type RenderedNativeOpeningPayload,
+  type PreparedOpening,
 } from '../library/package-start.js';
 import { runWorkScriptRenderOpening } from '../work-scripts/work-script-runtime.js';
 import { chatTitle, fields, HttpError, number, record, text } from '../request-validation.js';
@@ -66,15 +67,7 @@ function parseNativeStart(value: unknown): ParsedNativeStart {
   };
 }
 
-export function createChat(
-  store: Store,
-  value: unknown,
-  renderedOpening?: RenderedNativeOpeningPayload
-): { chat: Chat; autoTitle: boolean; created: boolean } {
-  const body = record(value);
-  fields(body, ['title', 'botId', 'autoTitle', 'titleLocale', 'persona', 'nativeStart']);
-  if (body.autoTitle !== undefined && typeof body.autoTitle !== 'boolean')
-    throw new HttpError(400, 'Invalid automatic title choice');
+function parsePersona(body: Record<string, unknown>) {
   let persona: ContentRef | null | undefined;
   if (body.persona === null) persona = null;
   else if (body.persona !== undefined) {
@@ -85,6 +78,28 @@ export function createChat(
       revision: number(ref.revision, 'persona revision'),
     };
   }
+  return persona;
+}
+
+function initialWorkValues(controls: WorkSession['fields'], values: unknown) {
+  try {
+    return normalizeWorkValues(controls, values, { errorCode: 'INVALID_REQUEST' });
+  } catch (error) {
+    if (error instanceof ValidationError) throw validationAppError(error);
+    throw error;
+  }
+}
+
+export function createChat(
+  store: Store,
+  value: unknown,
+  prepared?: PreparedOpening
+): { chat: Chat; autoTitle: boolean; created: boolean } {
+  const body = record(value);
+  fields(body, ['title', 'botId', 'autoTitle', 'titleLocale', 'persona', 'nativeStart']);
+  if (body.autoTitle !== undefined && typeof body.autoTitle !== 'boolean')
+    throw new HttpError(400, 'Invalid automatic title choice');
+  const persona = parsePersona(body);
   const botId = body.botId === undefined ? undefined : text(body.botId, 'bot ID', 100);
   const title = chatTitle(body.title);
   const autoTitle = body.autoTitle === true;
@@ -167,18 +182,9 @@ export function createChat(
 
     let workSession: WorkSession | undefined;
     if (bot.work.controls?.length) {
-      let initialValues: WorkValues;
-      try {
-        initialValues = normalizeWorkValues(bot.work.controls, nativeStart.values, {
-          errorCode: 'INVALID_REQUEST',
-        });
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw error;
-      }
       workSession = {
         fields: structuredClone(bot.work.controls),
-        initialValues,
+        initialValues: initialWorkValues(bot.work.controls, nativeStart.values),
       };
     } else if (nativeStart.values !== undefined) {
       const provided = record(nativeStart.values);
@@ -217,7 +223,7 @@ export function createChat(
           expectedProfileRevision: store.product.profile(chat.id).revision,
           idempotencyKey: `native-create-start:${nativeStart.idempotencyKey}`,
         },
-        renderedOpening
+        prepared
       );
     }
 
@@ -231,8 +237,7 @@ export function createChat(
 }
 
 /**
- * Async wrapper for `createChat` that pre-executes a scripted Native Work's `renderOpening`
- * hook outside the SQLite transaction when `nativeStart` selects an opening.
+ * Run opening scripts and Story UI CBS before the SQLite write transaction.
  */
 export async function createChatAsync(
   store: Store,
@@ -241,58 +246,51 @@ export async function createChatAsync(
   return createChat(store, value, await prepareChatOpening(store, value));
 }
 
-export async function prepareChatOpening(
-  store: Store,
-  value: unknown
-): Promise<RenderedNativeOpeningPayload | undefined> {
-  let renderedOpening: RenderedNativeOpeningPayload | undefined;
-  try {
-    const body = record(value);
-    if (body.nativeStart !== undefined && typeof body.botId === 'string' && body.botId.trim()) {
-      const nativeStart = parseNativeStart(body.nativeStart);
-      if (nativeStart.startId !== null) {
-        const bot = store.product.available('content', body.botId.trim());
-        if (isNativeWorkContent(bot) && bot.work.scripts?.modules.length) {
-          const opening = bot.work.openings.find((o) => o.id === nativeStart.startId);
-          if (opening) {
-            let userName = 'User';
-            const selected =
-              body.persona === undefined
-                ? newChatPersona(store.organization.defaults(bot.id).persona)
-                : body.persona;
-            if (selected && typeof selected === 'object' && !Array.isArray(selected)) {
-              const p = selected as { id?: unknown; revision?: unknown };
-              if (typeof p.id === 'string' && typeof p.revision === 'number') {
-                try {
-                  userName = store.product.stored('content', p.id).title?.trim() || 'User';
-                } catch {}
-              }
-            }
-            const controls = bot.work.controls?.length
-              ? normalizeWorkValues(bot.work.controls, nativeStart.values, {
-                  errorCode: 'INVALID_REQUEST',
-                })
-              : null;
-            const rendered = await runWorkScriptRenderOpening(store, {
-              content: bot,
-              opening,
-              mode: 'apply',
-              userName,
-              workControls: controls,
-              workState: {},
-              allowBotAssets: chatGenerationDefaults(store.db).botAssets,
-            });
-            renderedOpening = {
-              textMd: rendered.textMd,
-              ...(rendered.statePatch ? { statePatch: rendered.statePatch } : {}),
-              ...(rendered.bgm !== undefined ? { bgm: rendered.bgm } : {}),
-            };
-          }
-        }
-      }
-    }
-  } catch {
-    // Let createChat handle authoritative validation errors inside transaction.
+export async function prepareChatOpening(store: Store, value: unknown) {
+  const body = record(value);
+  if (body.nativeStart === undefined || typeof body.botId !== 'string') return;
+  const start = parseNativeStart(body.nativeStart);
+  if (
+    !start.startId ||
+    store.db
+      .prepare('SELECT 1 FROM import_operations WHERE key=?')
+      .get(`chat:create-native:${start.idempotencyKey}`)
+  )
+    return;
+  const bot = store.product.available('content', body.botId.trim());
+  if (!isNativeWorkContent(bot) || bot.revision !== start.packageRevision) return;
+  const opening = bot.work.openings.find((o) => o.id === start.startId);
+  if (!opening) return;
+  const persona = parsePersona(body);
+  let rendered: RenderedNativeOpeningPayload | undefined;
+  if (bot.work.scripts?.modules.length || opening.textMd.includes('<story-ui')) {
+    const selected = newChatPersona(store.organization.defaults(bot.id).persona, persona);
+    const userName = selected
+      ? store.product.stored('content', selected.id).title?.trim() || 'User'
+      : 'User';
+    const controls = bot.work.controls?.length
+      ? initialWorkValues(bot.work.controls, start.values)
+      : null;
+    rendered = await runWorkScriptRenderOpening(store, {
+      content: bot,
+      opening,
+      mode: 'apply',
+      userName,
+      workControls: controls,
+      workState: {},
+      allowBotAssets: chatGenerationDefaults(store.db).botAssets,
+    });
   }
-  return renderedOpening;
+  const cbs = await preparePackageOpeningCbs(
+    store,
+    bot,
+    start.startId,
+    {
+      persona,
+      modules: start.modules,
+      storyUi: start.storyUi,
+    },
+    rendered
+  );
+  return { rendered, cbs };
 }

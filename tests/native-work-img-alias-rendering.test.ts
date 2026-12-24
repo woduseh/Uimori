@@ -393,7 +393,7 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
 
     const chat = app.store.createChat('히나노 네이티브 채팅', { botId: work.id });
     const profile = app.store.product.profile(chat.id);
-    const started = createPackageStart(app.store, chat.id, {
+    const started = await createPackageStart(app.store, chat.id, {
       packageId: work.id,
       packageRevision: work.revision,
       startId: 'op-sugar-camellia',
@@ -666,7 +666,7 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
     app.store.settings(chat.id, chat.settingsRevision, { ...chat.settings, storyUi: true });
     const updatedChat = app.store.chat(chat.id);
 
-    const started = createPackageStart(app.store, chat.id, {
+    const started = await createPackageStart(app.store, chat.id, {
       packageId: work.id,
       packageRevision: work.revision,
       startId: 'op-story-ui',
@@ -810,7 +810,7 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
       botId: bot.id,
       persona: { id: persona.id, revision: persona.revision },
     });
-    const started = createPackageStart(app.store, chat.id, {
+    const started = await createPackageStart(app.store, chat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,
       startId: 'start-0',

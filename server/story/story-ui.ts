@@ -275,6 +275,7 @@ export function compileStoryUiBlocks(
     isImageUrlAllowed?: IsImageUrlAllowed;
     previousText?: string;
     resolveCbs?: (value: string) => string;
+    resolvedMarkup?: ReadonlyMap<number, string>;
   } = {}
 ): { text: string; failures: string[] } {
   const isImageUrlAllowed = options.isImageUrlAllowed;
@@ -299,9 +300,11 @@ export function compileStoryUiBlocks(
         return raw;
       }
 
-      let markup = options.resolveCbs
-        ? resolveStoryUiCbsInBlock(uiSeg.markup, options.resolveCbs)
-        : uiSeg.markup;
+      let markup =
+        options.resolvedMarkup?.get(segment.start) ??
+        (options.resolveCbs
+          ? resolveStoryUiCbsInBlock(uiSeg.markup, options.resolveCbs)
+          : uiSeg.markup);
       if (isImageUrlAllowed) {
         markup = sanitizeStoryUiMarkupImageUrls(markup, isImageUrlAllowed).markup;
       }

@@ -99,7 +99,7 @@ async function createPanelChat(app: App) {
     package: pkg,
   });
   const chat = app.store.createChat('TVoN Clock Test', { botId: bot.id });
-  const started = createPackageStart(app.store, chat.id, {
+  const started = await createPackageStart(app.store, chat.id, {
     packageId: bot.id,
     packageRevision: bot.revision,
     startId: (bot as import('../core/product.js').LegacyRisuContent).package!.starts![0]!.id,

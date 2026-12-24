@@ -148,7 +148,7 @@ test('manuscript search keeps reader anchors before and after indexing, includin
 });
 
 describe('reader batching and preloaded context threading', () => {
-  test('canChangePackageStart matches prior behavior in O(1) without calling SourceStore.history', () => {
+  test('canChangePackageStart matches prior behavior in O(1) without calling SourceStore.history', async () => {
     const store = createTestStore();
     const bot = createBotWithStart(store, 'bot-starts');
     const startId = (bot as import('../core/product.js').LegacyRisuContent).package!.starts![0]!.id;
@@ -169,7 +169,7 @@ describe('reader batching and preloaded context threading', () => {
     // 1-scene authored opening
     const authoredChat = createFixtureChat(store, 'Authored opening', { botId: bot.id });
     const authoredProfile = store.product.profile(authoredChat.id, authoredChat);
-    createPackageStart(store, authoredChat.id, {
+    await createPackageStart(store, authoredChat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,
       startId,

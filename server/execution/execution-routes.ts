@@ -15,7 +15,7 @@ import { AppError } from '../app-errors.js';
 import { createChatAsync } from '../chat/chat-creation.js';
 import type { ChatTitleService } from '../chat/chat-title.js';
 import { composerRunSnapshot } from '../chat/composer-run.js';
-import { applyNativePackageStart } from '../library/package-start.js';
+import { createPackageStart } from '../library/package-start.js';
 import { runPostCommitWorkScript } from '../work-scripts/work-script-turn-runner.js';
 import { attemptRejection, readerActivities, readerDetail, readerRuns } from '../chat/reader.js';
 import {
@@ -106,7 +106,7 @@ export function executionRoutes(
     readerEndpoints.applyPackageStart,
     readerOperations.applyPackageStart,
     async ({ chatId, ...body }) => {
-      const result = await applyNativePackageStart(store, chatId, body, queue);
+      const result = await createPackageStart(store, chatId, body, queue);
       if (result.created) {
         publish(chatId);
         if (result.run?.status === 'queued') queue.startRun(result.run.id);

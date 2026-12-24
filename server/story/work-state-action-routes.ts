@@ -29,7 +29,7 @@ import {
 import { registerEndpoint } from '../endpoint.js';
 import type { TaskQueuePort } from '../execution/task-runtime.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
-import { applyNativePackageStart, canChangePackageStart } from '../library/package-start.js';
+import { createPackageStart, canChangePackageStart } from '../library/package-start.js';
 import {
   compileAndInspectWorkScripts,
   runWorkScriptActionHook,
@@ -336,7 +336,7 @@ async function executeTurnZeroOpeningSwitch(
     return { startId: null, sourceId: null };
   }
 
-  const applied = await applyNativePackageStart(
+  const applied = await createPackageStart(
     store,
     chatId,
     {

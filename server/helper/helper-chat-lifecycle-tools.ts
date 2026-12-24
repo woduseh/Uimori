@@ -9,7 +9,10 @@ import {
 import type { Run } from '../../core/types.js';
 import { createChat, prepareChatOpening } from '../chat/chat-creation.js';
 import { assertChatIdleForDeletion, deleteChat } from '../chat/chat-deletion.js';
-import { createPackageStart } from '../library/package-start.js';
+import {
+  createPackageStartInTransaction,
+  preparePackageOpeningCbs,
+} from '../library/package-start.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -93,23 +96,32 @@ export async function createHelperChat(
     ...persona(store, args.persona),
     ...(nativeStart ? { nativeStart } : {}),
   };
-  const rendered = nativeStart ? await prepareChatOpening(store, input) : undefined;
+  const prepared = nativeStart ? await prepareChatOpening(store, input) : undefined;
+  const cbs =
+    !nativeStart && startId
+      ? await preparePackageOpeningCbs(store, owner, startId, { persona: input.persona })
+      : undefined;
   const commit = options?.commit ?? ((apply: () => CreatedHelperChat) => store.transaction(apply));
   return commit(() => {
-    const { chat, autoTitle } = createChat(store, input, rendered);
+    const { chat, autoTitle } = createChat(store, input, prepared);
     let run: Run | null = null;
     if (nativeStart && chat.headRevision) {
       const runId = store.sourceMetadata(chat.headRevision).runId;
       if (runId) run = store.run(runId);
     } else if (!nativeStart && startId) {
-      run = createPackageStart(store, chat.id, {
-        packageId: owner.id,
-        packageRevision: owner.revision,
-        startId,
-        expectedSettingsRevision: chat.settingsRevision,
-        expectedProfileRevision: store.product.profile(chat.id).revision,
-        idempotencyKey,
-      }).run;
+      run = createPackageStartInTransaction(
+        store,
+        chat.id,
+        {
+          packageId: owner.id,
+          packageRevision: owner.revision,
+          startId,
+          expectedSettingsRevision: chat.settingsRevision,
+          expectedProfileRevision: store.product.profile(chat.id).revision,
+          idempotencyKey,
+        },
+        { cbs }
+      ).run;
     }
     const created = store.chat(chat.id);
     const profile = store.product.profile(chat.id);

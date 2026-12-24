@@ -135,7 +135,7 @@ export function freezeReservationSnapshot(
   }
 
   if (reserved && base.profile) {
-    new ChatOptionsStore(store).freeze(base.profile, options.runId);
+    new ChatOptionsStore(store).freeze(base.profile, 'consume');
   }
   if (base.profile && !translationPreview) {
     base = { ...base, profile: resolveRunVariableProfile(store, base, base.profile) };
