@@ -8,6 +8,7 @@ import { fields, number, text } from '../request-validation.js';
 import { KNOWLEDGE_ITEM_TOKENS } from '../../core/provider.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { excerptScene, ILLUSTRATION_EXCERPT_TOKENS } from '../../core/illustration.js';
+import { encodeJsonPointerSegment } from '../../core/json-pointer.js';
 import { nativeRisuLore, nativeRisuSources } from '../../core/risu-native.js';
 
 const paging = {
@@ -195,7 +196,7 @@ export function illustrationResearch(
         });
       } else if (value && typeof value === 'object') {
         for (const [key, child] of Object.entries(value))
-          walk(id, child, `${path}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`);
+          walk(id, child, `${path}/${encodeJsonPointerSegment(key)}`);
       }
     };
     for (const document of documents) {

@@ -52,6 +52,7 @@ import {
   NATIVE_WORK_SCRIPT_MAX_RENDER_VIEW_CHARS,
   NATIVE_WORK_SCRIPT_MAX_RENDER_VIEW_CSS_CHARS,
   NATIVE_WORK_SCRIPT_TIMEOUTS_MS,
+  WORK_SCRIPT_HOST_API_VERSION,
   type NativeWorkScripts,
   type ReaderWorkScriptBundle,
   type WorkScriptAudioSummary,
@@ -343,6 +344,7 @@ export function buildWorkScriptRuntimeContext(
       openings,
     },
     meta: {
+      hostApi: WORK_SCRIPT_HOST_API_VERSION,
       ...(params.chatId ? { chatId: params.chatId } : {}),
       ...(params.sourceId !== undefined ? { sourceId: params.sourceId } : {}),
       canChangeOpening: Boolean(params.canChangeOpening),
@@ -737,6 +739,13 @@ function mergeEnvelopeMutations(
         if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
         if (v === undefined || v === null) delete nextState[k];
         else nextState[k] = structuredClone(v);
+      }
+    }
+    if (Array.isArray(envelope.returnDeletedStateKeys)) {
+      for (const k of envelope.returnDeletedStateKeys) {
+        if (typeof k !== 'string') continue;
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+        delete nextState[k];
       }
     }
     if (r.controls && typeof r.controls === 'object' && !Array.isArray(r.controls)) {

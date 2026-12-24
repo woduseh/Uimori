@@ -10,6 +10,7 @@ import {
   NATIVE_WORK_SCRIPT_HOOK_NAMES,
   NATIVE_WORK_SCRIPT_MAX_LOG_LINE_CHARS,
   NATIVE_WORK_SCRIPT_MAX_LOGS,
+  WORK_SCRIPT_HOST_API_VERSION,
   type CompiledWorkScriptModule,
   type WorkScriptAuxRequest,
   type WorkScriptEngineAdapter,
@@ -174,7 +175,7 @@ export async function __run(payloadJson) {
 
   const ctx = {
     work: Object.freeze(payload.work ?? { id: '', title: '', openingIds: [], openings: [] }),
-    meta: Object.freeze(payload.meta ?? {
+    meta: Object.freeze({
       canChangeOpening: false,
       openingId: null,
       openingTitle: null,
@@ -183,6 +184,8 @@ export async function __run(payloadJson) {
       turnNumber: 0,
       bgm: null,
       openings: [],
+      ...(payload.meta && typeof payload.meta === 'object' ? payload.meta : {}),
+      hostApi: ${JSON.stringify(WORK_SCRIPT_HOST_API_VERSION)},
     }),
     controls,
     state,
@@ -427,10 +430,26 @@ export async function __run(payloadJson) {
   }
 
   const returnValue = await fn(ctx);
+  const returnDeletedStateKeys = [];
+  if (
+    returnValue &&
+    typeof returnValue === 'object' &&
+    !Array.isArray(returnValue) &&
+    returnValue.state &&
+    typeof returnValue.state === 'object' &&
+    !Array.isArray(returnValue.state)
+  ) {
+    for (const [k, v] of Object.entries(returnValue.state)) {
+      if (v === undefined && !__FORBIDDEN.has(k)) {
+        returnDeletedStateKeys.push(k);
+      }
+    }
+  }
 
   return JSON.stringify({
     hasHook: true,
     returnValue: returnValue === undefined ? null : returnValue,
+    ...(returnDeletedStateKeys.length > 0 ? { returnDeletedStateKeys } : {}),
     finalState: state,
     controlOps,
     outfitOps,
@@ -473,6 +492,7 @@ export function __inspect() {
 export type WorkScriptBootstrapEnvelope = {
   hasHook: boolean;
   returnValue?: unknown;
+  returnDeletedStateKeys?: string[];
   finalState?: Record<string, unknown>;
   controlOps?: {
     type: 'setControl' | 'toggleControl';

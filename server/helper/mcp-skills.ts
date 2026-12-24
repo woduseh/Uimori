@@ -1,7 +1,29 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION } from '../../core/chat-backup.js';
+import {
+  NATIVE_MODULE_FORMAT,
+  NATIVE_PERSONA_FORMAT,
+  NATIVE_WORK_FORMAT,
+} from '../../core/content-model.js';
+import {
+  NATIVE_ARCHIVE_FORMAT,
+  NATIVE_ARCHIVE_VERSION,
+  NATIVE_TRANSFER_FORMAT,
+  NATIVE_TRANSFER_MAX_VERSION,
+  NATIVE_TRANSFER_MIN_VERSION,
+} from '../../core/native-transfer.js';
+import {
+  NATIVE_WORK_SCRIPT_HOOK_NAMES,
+  NATIVE_WORK_SCRIPT_LANGUAGES,
+  WORK_SCRIPT_HOST_API_VERSION,
+} from '../../core/work-script-types.js';
 import { appGuideText } from '../app-guides.js';
+import { APP_VERSION } from '../app-version.js';
+import { DATABASE_SCHEMA_VERSION } from '../db/database-schema.js';
+
+export const MCP_CAPABILITIES_URI = 'uimori://capabilities';
 
 const DIRECTORY = fileURLToPath(new URL('../../docs/skills/', import.meta.url));
 const GUIDE_LINK = /\]\(\.\.\/\.\.\/([A-Z0-9-]+)\.md(#[^)\s]*)?\)/gu;
@@ -85,17 +107,72 @@ export function getMcpSkill(uri: string) {
   return skill ? entry(skill) : undefined;
 }
 
-export const listMcpResources = () =>
-  skills().flatMap((skill) =>
+let cachedCapabilities: { text: string; size: number } | undefined;
+function capabilitiesResource(): { text: string; size: number } {
+  if (!cachedCapabilities) {
+    const text = `${JSON.stringify(
+      {
+        appVersion: APP_VERSION,
+        database: {
+          schemaVersion: DATABASE_SCHEMA_VERSION,
+        },
+        formats: {
+          nativeWork: NATIVE_WORK_FORMAT,
+          nativePersona: NATIVE_PERSONA_FORMAT,
+          nativeModule: NATIVE_MODULE_FORMAT,
+          nativeTransfer: {
+            format: NATIVE_TRANSFER_FORMAT,
+            minVersion: NATIVE_TRANSFER_MIN_VERSION,
+            maxVersion: NATIVE_TRANSFER_MAX_VERSION,
+          },
+          nativeArchive: {
+            format: NATIVE_ARCHIVE_FORMAT,
+            version: NATIVE_ARCHIVE_VERSION,
+          },
+          chatBackup: {
+            format: CHAT_BACKUP_FORMAT,
+            version: CHAT_BACKUP_VERSION,
+          },
+        },
+        workScript: {
+          hostApi: WORK_SCRIPT_HOST_API_VERSION,
+          hooks: [...NATIVE_WORK_SCRIPT_HOOK_NAMES],
+          languages: [...NATIVE_WORK_SCRIPT_LANGUAGES],
+        },
+      },
+      null,
+      2
+    )}\n`;
+    cachedCapabilities = { text, size: Buffer.byteLength(text, 'utf8') };
+  }
+  return cachedCapabilities;
+}
+
+export const listMcpResources = () => [
+  {
+    uri: MCP_CAPABILITIES_URI,
+    name: 'capabilities',
+    mimeType: 'application/json',
+    size: capabilitiesResource().size,
+  },
+  ...skills().flatMap((skill) =>
     skill.files.map(({ uri, size }) => ({
       uri,
       name: uri.slice('skill://'.length),
       mimeType: 'text/markdown',
       size,
     }))
-  );
+  ),
+];
 
 export function readMcpResource(uri: string) {
+  if (uri === MCP_CAPABILITIES_URI) {
+    return {
+      uri: MCP_CAPABILITIES_URI,
+      mimeType: 'application/json',
+      text: capabilitiesResource().text,
+    };
+  }
   const file = skills()
     .flatMap((skill) => skill.files)
     .find((candidate) => candidate.uri === uri);

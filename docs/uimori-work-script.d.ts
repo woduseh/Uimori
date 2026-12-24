@@ -34,6 +34,8 @@ export interface OpeningSummary {
 }
 
 export interface WorkMeta {
+  /** Host runtime API contract identifier (currently `'host-v1'`). */
+  readonly hostApi: 'host-v1';
   chatId?: string;
   sourceId?: string | null;
   /** True only at Turn 0 (empty chat or authored opening before the first user turn). */

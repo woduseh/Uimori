@@ -12,14 +12,15 @@ import {
   mountSanitizedShadowFragment,
   SUPPORTS_ADOPTED_SHEETS,
 } from './shadow-sanitizer.js';
-import type {
-  ReaderWorkScriptBundle,
-  ScriptRenderViewPayload,
-  WorkScriptAudioSummary,
-  WorkScriptEntitySummary,
-  WorkScriptImageEntry,
-  WorkScriptOpeningSummary,
-  WorkScriptUiEffect,
+import {
+  WORK_SCRIPT_HOST_API_VERSION,
+  type ReaderWorkScriptBundle,
+  type ScriptRenderViewPayload,
+  type WorkScriptAudioSummary,
+  type WorkScriptEntitySummary,
+  type WorkScriptImageEntry,
+  type WorkScriptOpeningSummary,
+  type WorkScriptUiEffect,
 } from '../../../core/work-script-types.js';
 import {
   parseDeclarativeElementActions,
@@ -934,6 +935,7 @@ export const CustomViewSurface = memo(function CustomViewSurface({
       state: workState ?? {},
       controls: workControls ?? {},
       meta: {
+        hostApi: WORK_SCRIPT_HOST_API_VERSION,
         ...(chatId ? { chatId } : {}),
         canChangeOpening: Boolean(viewMeta?.canChangeOpening),
         openingId: viewMeta?.openingId ?? null,
