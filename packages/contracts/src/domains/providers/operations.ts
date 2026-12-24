@@ -210,7 +210,11 @@ export const providerOperations = {
   deleteJevKey: defineOperation('providers.deleteJevKey', expected, jevProviderStatus),
   updateJevSettings: defineOperation(
     'providers.updateJevSettings',
-    z.strictObject({ expectedRevision: revision, images: z.boolean(), longContext: z.boolean() }),
+    z.strictObject({
+      expectedRevision: revision.optional(),
+      images: z.boolean(),
+      longContext: z.boolean(),
+    }),
     jevProviderStatus
   ),
   startJevTest: defineOperation(

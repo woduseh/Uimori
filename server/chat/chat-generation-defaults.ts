@@ -59,7 +59,8 @@ export function saveChatGenerationDefaults(
 ): ChatGenerationDefaults {
   return store.transaction(() => {
     const previous = chatGenerationDefaults(store.db);
-    if (previous.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+    if (expectedRevision !== undefined && previous.revision !== expectedRevision)
+      throw new AppError(409, 'REVISION_CONFLICT');
     const refusalFallbackModel =
       values.refusalFallbackModel === undefined
         ? previous.refusalFallbackModel

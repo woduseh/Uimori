@@ -155,4 +155,14 @@ export const personalWorkspaceEndpoints = {
     cache: 'no-store',
     admission: 'always',
   }),
+  readUserPreferences: defineEndpoint<typeof operations.readUserPreferences>()({
+    operation: 'personal-workspace.readUserPreferences',
+    method: 'GET',
+    path: '/user-preferences',
+  }),
+  updateUserPreferences: defineEndpoint<typeof operations.updateUserPreferences>()({
+    operation: 'personal-workspace.updateUserPreferences',
+    method: 'PUT',
+    path: '/user-preferences',
+  }),
 };

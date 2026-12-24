@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { mainJudgmentThreshold } from '../../core/main-judgment-settings.js';
 import {
   DEFAULT_JUDGMENT_SELECTION,
-  OFFICIAL_JUDGMENT_MODELS,
   MAX_JUDGMENT_PRICES,
   TYPESAFE_JUDGMENT_MODEL,
   isJudgmentConnection,
@@ -136,11 +135,7 @@ function readJudgmentSelection(value: unknown): JudgmentSelection {
   fields(input, ['provider', 'connectionId', 'modelId', 'images']);
   const connectionId = text(input.connectionId, 'judgment connection ID', 100);
   const modelId = text(input.modelId, 'judgment model ID', 200).trim();
-  if (
-    (provider === 'openai' || provider === 'gemini') &&
-    modelId !== OFFICIAL_JUDGMENT_MODELS[provider]
-  )
-    throw new HttpError(400, 'JUDGMENT_MODEL_INVALID');
+  if (!modelId) throw new HttpError(400, 'JUDGMENT_MODEL_INVALID');
   if (typeof input.images !== 'boolean') throw new HttpError(400, 'JUDGMENT_IMAGES_INVALID');
   return { provider, connectionId, modelId, images: input.images };
 }
@@ -168,15 +163,17 @@ export function validateJudgmentPriceTarget(value: unknown): JudgmentPriceTarget
     };
   }
   fields(input, ['provider', 'modelId']);
-  const modelId =
-    provider === 'typesafe'
-      ? TYPESAFE_JUDGMENT_MODEL
-      : provider === 'openai' || provider === 'gemini'
-        ? OFFICIAL_JUDGMENT_MODELS[provider]
-        : undefined;
-  if (!modelId) throw new HttpError(400, 'JUDGMENT_PROVIDER_INVALID');
-  if (input.modelId !== modelId) throw new HttpError(400, 'JUDGMENT_MODEL_INVALID');
-  return { provider: provider as JudgmentPriceTarget['provider'], modelId };
+  if (provider === 'typesafe') {
+    if (input.modelId !== TYPESAFE_JUDGMENT_MODEL)
+      throw new HttpError(400, 'JUDGMENT_MODEL_INVALID');
+    return { provider, modelId: TYPESAFE_JUDGMENT_MODEL };
+  }
+  if (provider === 'openai' || provider === 'gemini') {
+    const modelId = text(input.modelId, 'judgment model ID', 200).trim();
+    if (!modelId) throw new HttpError(400, 'JUDGMENT_MODEL_INVALID');
+    return { provider, modelId };
+  }
+  throw new HttpError(400, 'JUDGMENT_PROVIDER_INVALID');
 }
 function validateJudgmentPrices(value: unknown): JudgmentPriceEntry[] {
   if (value === undefined) return [];
@@ -231,11 +228,20 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
   }
   if (b.mainJudgmentEnabled !== undefined && typeof b.mainJudgmentEnabled !== 'boolean')
     throw new HttpError(400, 'MAIN_JUDGMENT_ENABLED_INVALID');
+  let checkedMainThreshold: number;
+  try {
+    checkedMainThreshold = mainJudgmentThreshold(b.mainJudgmentThreshold);
+  } catch (error) {
+    throw new HttpError(
+      400,
+      error instanceof Error ? error.message : 'MAIN_JUDGMENT_THRESHOLD_INVALID'
+    );
+  }
   const judgment = readJudgmentSettings(b.judgment, b.judgmentPricing);
   return {
     judgment: judgment.selection,
     judgmentPricing: judgment.prices,
-    mainJudgmentThreshold: mainJudgmentThreshold(b.mainJudgmentThreshold),
+    mainJudgmentThreshold: checkedMainThreshold,
     ...(b.mainJudgmentEnabled !== undefined
       ? { mainJudgmentEnabled: b.mainJudgmentEnabled as boolean }
       : {}),
@@ -608,7 +614,8 @@ function clearLegacyIllustrationPromptModels(store: Store): void {
 export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace): ModelWorkspace {
   return store.transaction(() => {
     const prior = promptWorkspace(store);
-    assertRevision(prior.revision, input.expectedRevision);
+    if (input.expectedRevision !== undefined)
+      assertRevision(prior.revision, input.expectedRevision);
     const priorIllustrationPrompt =
       prior.illustrationPromptModel !== undefined
         ? prior.illustrationPromptModel
@@ -639,7 +646,8 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
         ? (input.scriptModel ?? null)
         : (prior.scriptModel ?? null),
       modelRoutes: input.routes,
-      translationPolicy: input.translationPolicy,
+      translationPolicy:
+        input.translationPolicy !== undefined ? input.translationPolicy : prior.translationPolicy,
       ...(Object.hasOwn(input, 'mainJudgmentThreshold')
         ? { mainJudgmentThreshold: input.mainJudgmentThreshold }
         : {}),

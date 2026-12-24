@@ -71,7 +71,7 @@ export function jevProviderRoutes(
     ({ expectedRevision, images, longContext }) =>
       store.transaction(() => {
         const previous = jevSettings(store.db);
-        assertRevision(previous.revision, expectedRevision);
+        if (expectedRevision !== undefined) assertRevision(previous.revision, expectedRevision);
         store.db
           .prepare(
             'INSERT INTO app_metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'

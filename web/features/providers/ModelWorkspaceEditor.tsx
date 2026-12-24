@@ -134,7 +134,9 @@ export function ModelWorkspaceEditor({
     );
   const conflict = !!workspace && workspace.revision > draft.revision;
   const judgment = draft.judgment ?? DEFAULT_JUDGMENT_SELECTION;
-  const priceTarget = judgmentPriceTarget(judgment);
+  const priceTarget = judgmentPriceTarget(
+    judgment.provider === 'typesafe' ? judgment : { ...judgment, modelId: judgment.modelId.trim() }
+  );
   const priceKey = judgmentPriceKey(priceTarget);
   const judgmentPrices = judgmentPricesPayload(draft, priceKey);
   const compatible =
@@ -192,10 +194,14 @@ export function ModelWorkspaceEditor({
     const ok = await workspaceAction.run(
       async () => {
         setMessage(null);
+        const trimmedJudgment: JudgmentSelection =
+          judgment.provider === 'typesafe'
+            ? judgment
+            : { ...judgment, modelId: judgment.modelId.trim() };
         const accepted = await callEndpoint(promptEndpoints.updateModelWorkspace, {
           expectedRevision: draft.revision,
           routes: draft.routes,
-          judgment,
+          judgment: trimmedJudgment,
           judgmentPricing: judgmentPrices ?? [],
           mainJudgmentEnabled: draft.mainJudgmentEnabled === true,
           mainJudgmentThreshold: draft.mainJudgmentThreshold,
@@ -767,17 +773,34 @@ export function ModelWorkspaceEditor({
                 <div className="settings-row">
                   <div className="settings-row-copy">
                     <label htmlFor={`${id}-judgment-model`}>{'모델 ID'}</label>
+                    {(judgment.provider === 'openai' || judgment.provider === 'gemini') && (
+                      <small>{'기본 모델 외 새 디시전 모델 ID도 직접 입력할 수 있어요.'}</small>
+                    )}
                   </div>
                   <div className="settings-row-control">
                     <input
                       id={`${id}-judgment-model`}
                       value={judgment.modelId}
-                      readOnly={!compatible}
                       maxLength={200}
+                      placeholder={
+                        judgment.provider === 'openai' || judgment.provider === 'gemini'
+                          ? `예: ${OFFICIAL_JUDGMENT_MODELS[judgment.provider]}`
+                          : '판단 모델 ID'
+                      }
+                      list={
+                        judgment.provider === 'openai' || judgment.provider === 'gemini'
+                          ? `${id}-judgment-model-suggestions`
+                          : undefined
+                      }
                       onChange={(event) =>
                         changeJudgment({ ...judgment, modelId: event.target.value })
                       }
                     />
+                    {(judgment.provider === 'openai' || judgment.provider === 'gemini') && (
+                      <datalist id={`${id}-judgment-model-suggestions`}>
+                        <option value={OFFICIAL_JUDGMENT_MODELS[judgment.provider]} />
+                      </datalist>
+                    )}
                   </div>
                 </div>
                 <div className="settings-row settings-row-toggle">

@@ -10,7 +10,10 @@ export function readPresentationSetting(key: string): string | null {
   return readOptionalStorage('local', key);
 }
 
+export const PRESENTATION_SYNC_EVENT = 'uimori:presentation-sync';
+
 let reportWriteFailure: (() => void) | undefined;
+const writeObservers = new Set<(key: string, value: string) => void>();
 
 export function watchPresentationWriteFailure(listener: () => void) {
   reportWriteFailure = listener;
@@ -19,8 +22,26 @@ export function watchPresentationWriteFailure(listener: () => void) {
   };
 }
 
+export function registerPresentationWriteObserver(observer: (key: string, value: string) => void) {
+  writeObservers.add(observer);
+  return () => {
+    writeObservers.delete(observer);
+  };
+}
+
+export function emitPresentationSync(keys: readonly string[]) {
+  if (!keys.length || typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<readonly string[]>(PRESENTATION_SYNC_EVENT, { detail: keys })
+  );
+}
+
 export function writePresentationSetting(key: string, value: string) {
-  if (!writeOptionalStorage('local', key, value)) reportWriteFailure?.();
+  if (!writeOptionalStorage('local', key, value)) {
+    reportWriteFailure?.();
+    return;
+  }
+  for (const observer of writeObservers) observer(key, value);
 }
 
 export function usePresentationSetting<T>(
@@ -53,8 +74,16 @@ export function usePresentationSetting<T>(
         if (event.storageArea === localStorage) accept();
       } catch {}
     };
+    const synced = (event: Event) => {
+      const keys = (event as CustomEvent<readonly string[]>).detail;
+      if (Array.isArray(keys) && keys.includes(key)) accept();
+    };
     window.addEventListener('storage', changed);
-    return () => window.removeEventListener('storage', changed);
+    window.addEventListener(PRESENTATION_SYNC_EVENT, synced);
+    return () => {
+      window.removeEventListener('storage', changed);
+      window.removeEventListener(PRESENTATION_SYNC_EVENT, synced);
+    };
   }, [key, follow]);
   return [value, setValue];
 }

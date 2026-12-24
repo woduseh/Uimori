@@ -15,7 +15,7 @@ export const autoTranslationDefaults = z.strictObject({
 export type AutoTranslationDefaults = z.infer<typeof autoTranslationDefaults>;
 
 export const saveAutoTranslationDefaultsInput = z.strictObject({
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
   autoTranslate: z.boolean(),
   translationLanguage: translationLanguage.optional(),
   refusalFallbackModel: modelRefSchema.nullable().optional(),

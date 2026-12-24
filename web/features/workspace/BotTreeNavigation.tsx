@@ -48,6 +48,8 @@ import { contentPortraitUrl } from '../library/content-portrait.js';
 import './bot-tree-navigation.css';
 import { readOptionalJson, writeOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
+import { PRESENTATION_SYNC_EVENT } from '../../lib/presentation-settings.js';
+import { queueUserPreferencePatch } from './user-preferences-sync.js';
 import { useAction } from '../../lib/useAction.js';
 
 type View = {
@@ -262,8 +264,30 @@ export const BotNavigation = memo(function BotNavigation(
         },
       }));
   }, [selected, owner, ownerFolder]);
+  const syncedTreeRef = useRef({ sort: view.sort, order: JSON.stringify(view.order) });
+  useEffect(() => {
+    const onSynced = (event: Event) => {
+      const keys = (event as CustomEvent<readonly string[]>).detail;
+      if (!Array.isArray(keys) || !keys.includes(storageKey)) return;
+      const next = readView();
+      const nextOrderJson = JSON.stringify(next.order);
+      syncedTreeRef.current = { sort: next.sort, order: nextOrderJson };
+      setView((current) =>
+        current.sort === next.sort && JSON.stringify(current.order) === nextOrderJson
+          ? current
+          : { ...current, sort: next.sort, order: next.order }
+      );
+    };
+    window.addEventListener(PRESENTATION_SYNC_EVENT, onSynced);
+    return () => window.removeEventListener(PRESENTATION_SYNC_EVENT, onSynced);
+  }, []);
   useEffect(() => {
     writeOptionalStorage('local', storageKey, JSON.stringify(view));
+    const orderJson = JSON.stringify(view.order);
+    if (syncedTreeRef.current.sort !== view.sort || syncedTreeRef.current.order !== orderJson) {
+      syncedTreeRef.current = { sort: view.sort, order: orderJson };
+      queueUserPreferencePatch({ botTreeSort: view.sort, botTreeOrder: view.order });
+    }
   }, [view]);
   const toggle = (key: string) =>
     setView((current) => ({ ...current, open: { ...current.open, [key]: !current.open[key] } }));

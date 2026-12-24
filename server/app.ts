@@ -21,6 +21,7 @@ import { BackupService, backupRoutes } from './db/backup-service.js';
 import { pruneOrphanBackupTempFiles } from './db/database-backup.js';
 import { chatEventResume, createChatEventStreams } from './chat/chat-event-stream.js';
 import { chatGenerationDefaultRoutes } from './chat/chat-generation-defaults.js';
+import { generationPolicyRoutes } from './chat/generation-policy.js';
 import { chatOptionRoutes } from './chat/chat-options.js';
 import { ChatTitleService } from './chat/chat-title.js';
 import { chatVariableRoutes } from './chat/chat-variable-routes.js';
@@ -109,6 +110,7 @@ import { themeRoutes } from './library/themes.js';
 import { flushPendingImageCleanup, PendingImageCleanup } from './db/unused-data.js';
 import { pruneUploads, uploadRoutes } from './library/uploads.js';
 import { createUpdateCheckService, type UpdateCheckService } from './update-check.js';
+import { userPreferenceRoutes } from './user-preferences.js';
 import { usageRoutes } from './providers/usage-report.js';
 
 export type AppOptions = {
@@ -617,6 +619,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   agentPermissionRoutes(app, store, Boolean(mcp));
   autoTranslationDefaultRoutes(app, store);
   chatGenerationDefaultRoutes(app, store);
+  generationPolicyRoutes(app, store, publishAll);
+  userPreferenceRoutes(app, store);
   storyUiRoutes(app, store, {
     publish,
     execute: (runId) => runtime.startRun(runId),

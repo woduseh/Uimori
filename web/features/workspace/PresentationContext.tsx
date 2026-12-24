@@ -36,6 +36,7 @@ import { subscribeVisualViewport, syncRootViewportMetrics } from '../../lib/visu
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import { useReadingPreferences } from '../reader/useReadingPreferences.js';
 import { useTestMode } from '../../lib/useTestMode.js';
+import { useUserPreferencesSync } from './user-preferences-sync.js';
 
 export const READING_WIDTHS = [640, 720, 880];
 export const READER_PAGE_SIZES = [5, 15, 30] as const;
@@ -96,6 +97,7 @@ const PresentationContext = createContext<PresentationState | null>(null);
 const ShellLayoutContext = createContext<ShellLayoutState | null>(null);
 
 export function PresentationProvider({ children }: { children: ReactNode }) {
+  useUserPreferencesSync();
   const testMode = useTestMode();
   const compact = useCompactLayout();
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);

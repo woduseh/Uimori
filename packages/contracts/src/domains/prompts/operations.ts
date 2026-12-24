@@ -62,9 +62,9 @@ export type MovePromptCombination = z.infer<typeof movePromptCombinationInput>;
 
 const optionalModel = modelRef.nullable().optional();
 export const updateModelWorkspaceInput = z.strictObject({
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
   routes: z.strictObject({ main: modelRef.nullable(), translation: modelRef.nullable() }),
-  translationPolicy: z.unknown(),
+  translationPolicy: z.unknown().optional(),
   mainJudgmentEnabled: z.boolean().optional(),
   mainJudgmentThreshold: z.unknown().optional(),
   judgment: z.unknown().optional(),
@@ -92,7 +92,7 @@ export const loreContextDefaults = z.strictObject({
   }),
 });
 export const updateLoreContextDefaultsInput = z.strictObject({
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
   enabled: z.unknown().optional(),
   tokenEstimator: z.unknown().optional(),
   maxRetainedTokens: z.unknown().optional(),

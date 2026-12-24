@@ -35,6 +35,50 @@ const orderMessage = { message: 'Usage start date is after the end date', path: 
 
 export const usagePeriod = z.strictObject(usageRange).refine(ordered, orderMessage);
 export type UsagePeriod = z.infer<typeof usagePeriod>;
+export const readabilityPreference = z.strictObject({
+  emphasis: z.enum(['off', 'subtle', 'strong']),
+  dialogueBreaks: z.boolean(),
+  thoughtBreaks: z.boolean(),
+  lineHeight: z.union([z.literal(1.6), z.literal(1.9), z.literal(2.2)]).nullable(),
+  paragraphSpacing: z
+    .union([z.literal(0.5), z.literal(1), z.literal(1.5), z.literal(2)])
+    .nullable(),
+  quoteRoles: z.strictObject({
+    double: z.enum(['dialogue', 'thought', 'quote', 'off']),
+    curlyDouble: z.enum(['dialogue', 'thought', 'quote', 'off']),
+    single: z.enum(['dialogue', 'thought', 'quote', 'off']),
+    curlySingle: z.enum(['dialogue', 'thought', 'quote', 'off']),
+    corner: z.enum(['dialogue', 'thought', 'quote', 'off']),
+    doubleCorner: z.enum(['dialogue', 'thought', 'quote', 'off']),
+  }),
+});
+export type ReadabilityPreference = z.infer<typeof readabilityPreference>;
+
+const userPreferencesFields = {
+  readability: readabilityPreference.optional(),
+  readingLanguage: z.enum(['translation', 'original']).optional(),
+  responseDisplay: z.enum(['stream', 'complete']).optional(),
+  illustrationsCollapsed: z.boolean().optional(),
+  visualDensity: z.enum(['work', 'off', 'subtle', 'expressive', 'vn']).optional(),
+  visualScale: z.enum(['sm', 'md', 'lg']).nullable().optional(),
+  workDesignEnabled: z.boolean().optional(),
+  favoriteThemes: z.array(nonBlank(160)).max(64).optional(),
+  botTreeSort: z.enum(['recent', 'manual']).optional(),
+  botTreeOrder: z.array(nonBlank(160)).max(512).optional(),
+};
+
+export const userPreferences = z.strictObject({
+  revision,
+  ...userPreferencesFields,
+});
+export type UserPreferences = z.infer<typeof userPreferences>;
+
+export const updateUserPreferencesInput = z.strictObject({
+  expectedRevision: revision.optional(),
+  ...userPreferencesFields,
+});
+export type UpdateUserPreferences = z.infer<typeof updateUserPreferencesInput>;
+
 export const updateStatusReport = z.strictObject({
   enabled: z.boolean(),
   status: z.enum(['disabled', 'up-to-date', 'update-available', 'error']),
@@ -434,5 +478,15 @@ export const personalWorkspaceOperations = {
     'personal-workspace.checkUpdateStatus',
     z.strictObject({}),
     updateStatusReport
+  ),
+  readUserPreferences: defineOperation(
+    'personal-workspace.readUserPreferences',
+    z.strictObject({}),
+    userPreferences
+  ),
+  updateUserPreferences: defineOperation(
+    'personal-workspace.updateUserPreferences',
+    updateUserPreferencesInput,
+    userPreferences
   ),
 };
