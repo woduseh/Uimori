@@ -13,20 +13,9 @@
   padding-inline: calc(var(--scene-gutter, 0px) + var(--reader-shift, 0px) * 2)
     var(--scene-gutter, 0px);
 }
-/* A standalone opening can use a wider column than the normal reading width. */
-.reader-stage:has(.source[data-standalone-launcher="true"]) {
-  --scene-column: max(var(--reading-width), 880px);
-}
 .scene-navigator {
   position: absolute;
-  left: max(
-    4px,
-    50% +
-    var(--reader-shift, 0px) -
-    var(--scene-column, var(--reading-width)) /
-    2 -
-    88px
-  );
+  left: 4px;
   border-radius: var(--radius-panel);
   background: color-mix(in srgb, var(--surface) 70%, transparent);
   top: 50%;

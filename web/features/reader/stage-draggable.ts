@@ -55,25 +55,42 @@ function measureElementBounds(
   const flush = el.hasAttribute('data-ui-drag-flush');
   const insetX = flush ? 0 : isCompact ? 12 : 16;
   const insetY = isCompact ? 12 : 14;
-  let leftClearance = 0;
+  const stageRect = stage.getBoundingClientRect();
+  const rect = el.getBoundingClientRect();
+  const fabWidth = Math.max(24, Math.round(rect.width || el.offsetWidth || 44));
+  const fabHeight = Math.max(24, Math.round(rect.height || el.offsetHeight || 44));
+  let leftAvoidance: DockSafeBounds['leftAvoidance'];
   if (!isCompact && stage.classList.contains('has-scenes')) {
     const nav = stage.querySelector<HTMLElement>('.scene-navigator');
-    leftClearance = nav ? nav.offsetLeft + nav.offsetWidth : 58;
+    if (nav) {
+      const navRect = nav.getBoundingClientRect();
+      const navLeft = navRect.left - stageRect.left;
+      const navRight = navRect.right - stageRect.left;
+      const navTop = navRect.top - stageRect.top;
+      const navBottom = navRect.bottom - stageRect.top;
+      if (navRect.width > 0 && navRect.height > 0 && navLeft < fabWidth + insetX * 2) {
+        leftAvoidance = {
+          minLeft: Math.ceil(navRight) + Math.max(8, insetX),
+          top: Math.floor(navTop),
+          bottom: Math.ceil(navBottom),
+        };
+      }
+    }
   }
   let topClearance = 0;
   const audioDock = stage.querySelector<HTMLElement>('.work-audio-dock');
   if (audioDock && audioDock.offsetHeight > 0) {
     topClearance = audioDock.offsetTop + audioDock.offsetHeight;
   }
-  const rect = el.getBoundingClientRect();
   return computeDockSafeBounds({
     stageWidth: stage.clientWidth,
     stageHeight: stage.clientHeight,
-    fabWidth: Math.max(24, Math.round(rect.width || el.offsetWidth || 44)),
-    fabHeight: Math.max(24, Math.round(rect.height || el.offsetHeight || 44)),
+    fabWidth,
+    fabHeight,
     insetX,
     insetY,
-    leftClearance,
+    leftClearance: 0,
+    leftAvoidance,
     topClearance,
   });
 }
@@ -118,6 +135,8 @@ export function attachStageDraggables(
   let suppressClickUntil = 0;
   let resizeFrame = 0;
   let resizeObserver: ResizeObserver | null = null;
+  let mutationObserver: MutationObserver | null = null;
+  let observedStage: HTMLElement | null = null;
   let liveRegion: HTMLDivElement | null = null;
   let announceTimer: number | null = null;
   const snapTimers = new WeakMap<HTMLElement, number>();
@@ -183,15 +202,39 @@ export function attachStageDraggables(
     });
   };
 
-  const bindObserver = () => {
+  const bindResizeTargets = (stage: HTMLElement) => {
     if (typeof ResizeObserver !== 'function') return;
     resizeObserver?.disconnect();
-    const stage = getStage();
-    if (!stage) return;
     resizeObserver = new ResizeObserver(scheduleSync);
     resizeObserver.observe(stage);
     const audioDock = stage.querySelector<HTMLElement>('.work-audio-dock');
     if (audioDock) resizeObserver.observe(audioDock);
+    const nav = stage.querySelector<HTMLElement>('.scene-navigator');
+    if (nav) resizeObserver.observe(nav);
+  };
+
+  const bindObserver = () => {
+    const stage = getStage();
+    if (!stage) {
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      observedStage = null;
+      return;
+    }
+    bindResizeTargets(stage);
+    if (typeof MutationObserver === 'function' && observedStage !== stage) {
+      mutationObserver?.disconnect();
+      observedStage = stage;
+      mutationObserver = new MutationObserver(() => {
+        bindResizeTargets(stage);
+        scheduleSync();
+      });
+      mutationObserver.observe(stage, {
+        childList: true,
+        attributes: true,
+        attributeFilter: ['class'],
+      });
+    }
   };
 
   const animateSnapTo = (el: HTMLElement, anchor: StageDragAnchor, bounds: DockSafeBounds) => {
@@ -413,6 +456,8 @@ export function attachStageDraggables(
       if (announceTimer !== null) window.clearTimeout(announceTimer);
       detachWindowPointerListeners();
       resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      observedStage = null;
       mq?.removeEventListener('change', onViewportChange);
       root.removeEventListener('pointerdown', handlePointerDown);
       root.removeEventListener('lostpointercapture', handlePointerCancel);

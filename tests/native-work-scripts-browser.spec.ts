@@ -590,6 +590,57 @@ export function renderView(ctx: RenderViewContext) {
   await page.keyboard.press('Escape');
   await expect(sealDialog).not.toHaveAttribute('open', '');
 
+  // 1b. Desktop wide viewport with .scene-navigator visible:
+  // top-left drag reaches the far-left edge (symmetric with right), while middle-left clears .scene-navigator
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const sceneNav = page.getByRole('navigation', { name: '장면 탐색' });
+  await expect(sceneNav).toBeVisible();
+  const stageBoxWide = (await page.locator('.reader-stage').boundingBox())!;
+  const navBoxWide = (await sceneNav.boundingBox())!;
+  expect(Math.round(navBoxWide.x - stageBoxWide.x)).toBeLessThanOrEqual(8);
+
+  const orbBoxWide = (await sealOrb.boundingBox())!;
+  await page.mouse.move(orbBoxWide.x + orbBoxWide.width / 2, orbBoxWide.y + orbBoxWide.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(stageBoxWide.x + 24, stageBoxWide.y + 24, { steps: 10 });
+  await page.mouse.up();
+  await expect(sealOrb).toHaveAttribute('data-edge', 'left');
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const host = document.querySelector<HTMLElement>('[data-custom-view="barrier-stage"]');
+        const orb = host?.shadowRoot?.querySelector<HTMLElement>('.seal-orb');
+        const stage = document.querySelector<HTMLElement>('.reader-stage');
+        if (!orb || !stage) return null;
+        const o = orb.getBoundingClientRect();
+        const s = stage.getBoundingClientRect();
+        return { left: Math.round(o.left - s.left), top: Math.round(o.top - s.top) };
+      })
+    )
+    .toEqual({ left: 16, top: 14 });
+
+  // Dragging into the vertical middle on the left edge politely clears .scene-navigator
+  const orbAfterTopLeft = (await sealOrb.boundingBox())!;
+  await page.mouse.move(
+    orbAfterTopLeft.x + orbAfterTopLeft.width / 2,
+    orbAfterTopLeft.y + orbAfterTopLeft.height / 2
+  );
+  await page.mouse.down();
+  await page.mouse.move(stageBoxWide.x + 24, navBoxWide.y + navBoxWide.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await expect(sealOrb).toHaveAttribute('data-edge', 'left');
+  await expect
+    .poll(async () => Math.round((await sealOrb.boundingBox())!.x))
+    .toBeGreaterThanOrEqual(Math.floor(navBoxWide.x + navBoxWide.width));
+
+  // Reset desktop drag before mobile assertions (wait past post-drag click suppression)
+  await page.waitForTimeout(300);
+  await sealOrb.click();
+  await expect(sealDialog).toHaveAttribute('open', '');
+  await sealDialog.getByRole('button', { name: '위치 초기화' }).click();
+  await sealDialog.getByRole('button', { name: '인장 닫기' }).click();
+  await expect(sealOrb).toHaveAttribute('data-edge', 'right');
+
   // 2. Mobile: position: fixed stage FAB stays trapped inside .reader-stage ABOVE 8-line expanding composer
   await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
   await expect(sealOrb).toBeVisible();

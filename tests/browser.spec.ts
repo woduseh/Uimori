@@ -814,10 +814,13 @@ test('scene progress seeks within a long manuscript and lands on its bookmark in
   const manuscriptLeft = await x(manuscript);
   const composer = page.getByLabel('다음 장면 요청', { exact: true });
   const inputLeft = await x(composer);
+  const stage = page.locator('.reader-stage');
+  const stageLeft = await x(stage);
   const navigator = page.getByRole('navigation', { name: '장면 탐색' });
-  const gap = manuscriptLeft - (await x(navigator));
-  expect(gap).toBeGreaterThan(50);
-  expect(gap).toBeLessThan(120);
+  const navBox = (await navigator.boundingBox())!;
+  expect(Math.round(navBox.x) - stageLeft).toBeGreaterThanOrEqual(0);
+  expect(Math.round(navBox.x) - stageLeft).toBeLessThanOrEqual(8);
+  expect(navBox.x + navBox.width).toBeLessThan(manuscriptLeft);
   const board = page.locator('.workspace-header .world-status-chip');
   await board.click();
   await expect(page.locator('.app-shell')).toHaveClass(/panel-docked/);
