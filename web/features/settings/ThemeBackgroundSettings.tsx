@@ -116,7 +116,9 @@ export function ThemeBackgroundSettings({
     <section className="theme-dimension" aria-labelledby="theme-background-heading">
       <div className="theme-dimension-heading">
         <div>
-          <h3 id="theme-background-heading">{'본문 바깥 배경'}</h3>
+          <h3 id="theme-background-heading" data-setting="background">
+            {'본문 바깥 배경'}
+          </h3>
           <small role="status">{dirty && '미저장 변경'}</small>
         </div>
         {target.scope !== 'global' && (

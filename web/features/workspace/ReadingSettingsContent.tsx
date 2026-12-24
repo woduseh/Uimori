@@ -1,7 +1,9 @@
 import { SettingLabel } from '../settings/setting-fields.js';
+import type { SettingTarget } from '../settings/settings-categories.js';
 import { appearanceEndpoints } from '#contracts';
 import { useState } from 'react';
 import { THEME_PALETTE_ID } from '../../../core/theme-palettes.js';
+import { resolvePaletteId } from '../../../core/themes.js';
 import type { NativeFigureScale } from '../../../core/native-work.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -15,7 +17,13 @@ import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { useThemes } from '../settings/ThemeContext.js';
 import { usePresentation } from './PresentationContext.js';
 
-export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => void }) {
+export function ReadingSettingsContent({
+  onStartFocus,
+  onOpenThemes,
+}: {
+  onStartFocus?: () => void;
+  onOpenThemes?: (target?: SettingTarget) => void;
+}) {
   const {
     fonts,
     font,
@@ -46,6 +54,21 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
   const [paletteBusy, setPaletteBusy] = useState(false);
   const [paletteError, setPaletteError] = useState<string | null>(null);
   const selectedPaletteId = themes.catalog.preferences.defaultPaletteId ?? THEME_PALETTE_ID;
+  const activePaletteId = resolvePaletteId(themes.catalog, themes.scope);
+  const activePaletteOverride = activePaletteId !== selectedPaletteId;
+  const activePaletteSource =
+    themes.scope.chatId && themes.catalog.preferences.chatPalettes?.[themes.scope.chatId]
+      ? '현재 채팅'
+      : themes.scope.botId && themes.catalog.preferences.botPalettes?.[themes.scope.botId]
+        ? '현재 봇'
+        : null;
+  const activePaletteTitle =
+    activePaletteId === THEME_PALETTE_ID
+      ? '테마 기본 색상'
+      : (() => {
+          const found = themes.catalog.palettes.find((item) => item.id === activePaletteId);
+          return found ? paletteText(found).title : '개별 색상 팔레트';
+        })();
   const registeredReaderFont = fonts.catalog?.fonts.find(
     (item) => item.id === fonts.catalog?.preferences.readerFontId
   );
@@ -81,6 +104,20 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
           <label className="settings-row">
             <span className="settings-row-copy">
               <SettingLabel name="palette" />
+              {activePaletteOverride && activePaletteSource && (
+                <small role="status">
+                  {`${activePaletteSource}에 ‘${activePaletteTitle}’ 팔레트가 따로 지정되어 우선 적용 중이에요. `}
+                  {onOpenThemes && (
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => onOpenThemes('palette')}
+                    >
+                      {'테마와 색상에서 변경'}
+                    </button>
+                  )}
+                </small>
+              )}
             </span>
             <span className="settings-row-control">
               <select
@@ -105,11 +142,35 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
                 {activeReaderFont && <strong>{activeReaderFont.title}</strong>}
               </span>
               {activeReaderFont ? (
-                <small>{'이 글꼴에 없는 글자에 쓸 보조 글꼴을 골라 주세요.'}</small>
+                <small>
+                  {'이 글꼴에 없는 글자에 쓸 보조 글꼴을 골라 주세요.'}
+                  {onOpenThemes && (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        className="link-button"
+                        onClick={() => onOpenThemes('fonts')}
+                      >
+                        {'글꼴 관리'}
+                      </button>
+                    </>
+                  )}
+                </small>
               ) : registeredReaderFont && themes.disabled ? (
                 <small>{'사용자 테마를 끈 동안에는 등록 글꼴을 적용하지 않아요.'}</small>
               ) : registeredReaderFont && fonts.runtimeError ? (
                 <small>{'등록 글꼴을 불러오지 못해 선택한 기본 글꼴을 사용해요.'}</small>
+              ) : onOpenThemes ? (
+                <small>
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => onOpenThemes('fonts')}
+                  >
+                    {'글꼴 등록과 관리'}
+                  </button>
+                </small>
               ) : null}
             </span>
             <span className="settings-row-control">

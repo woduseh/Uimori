@@ -554,7 +554,7 @@ export function DirectingPanel({
                 }}
               >
                 <BackIcon size={16} aria-hidden="true" />
-                {'기억과 메모로 돌아가기'}
+                {'로어 컨텍스트로 돌아가기'}
               </button>
             )}
           </div>

@@ -74,7 +74,11 @@ async function savedOrDeleted<T>(read: Promise<T>): Promise<T | null> {
   }
 }
 
-export type ProviderDetailRequest = { kind: 'model'; id: string } | { kind: 'providers' };
+export type ProviderDetailRequest =
+  | { kind: 'model'; id: string }
+  | { kind: 'new-model' }
+  | { kind: 'providers' }
+  | { kind: 'connections' };
 const detailScreens: ProviderScreen[] = ['providers', 'connection', 'model', 'jev'];
 
 export function ConnectionEditor({
@@ -602,6 +606,14 @@ export function ConnectionEditor({
     onDetailRequestHandled?.();
     if (request.kind === 'providers') {
       newConnection();
+      return;
+    }
+    if (request.kind === 'new-model') {
+      newModel();
+      return;
+    }
+    if (request.kind === 'connections') {
+      navigate('connections');
       return;
     }
     const target = library.models.find((item) => item.id === request.id);

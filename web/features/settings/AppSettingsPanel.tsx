@@ -9,7 +9,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
 import { BackIcon, ListIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
-import { isNativeWorkContent } from '../../../core/product.js';
+import { isNativeWorkContent, type PromptRole } from '../../../core/product.js';
 import { contentFolderName } from '../library/ContentIdentity.js';
 import {
   discardActiveEditor,
@@ -29,7 +29,9 @@ import {
   settingsEntries,
   SETTINGS_GROUP_LABELS,
   type SettingTarget,
+  type SettingsGroup,
 } from './settings-categories.js';
+import type { ThemeSubTab } from './ThemeSettings.js';
 import { readSettingsLocation, rememberSettingsLocation } from './settings-location.js';
 import {
   AboutSettingsTab,
@@ -91,6 +93,29 @@ const wideSettingsSections = new Set([
   'usage',
   'diagnostics',
 ]);
+
+function providerDetailForTarget(target?: SettingTarget): ProviderDetailRequest | null {
+  if (target === 'providers') return { kind: 'providers' };
+  if (target === 'addModel') return { kind: 'new-model' };
+  if (target === 'apiKeys') return { kind: 'connections' };
+  return null;
+}
+
+function promptRoleForTarget(target?: SettingTarget): PromptRole | null {
+  if (target === 'mainPrompt') return 'main';
+  if (target === 'translationPrompt') return 'translation';
+  return null;
+}
+
+function themeSubTabForTarget(key: string, target?: SettingTarget): ThemeSubTab | null {
+  if (key !== 'themes') return null;
+  if (target === 'palette') return 'palette';
+  if (target === 'storyUiTheme') return 'storyUi';
+  if (target === 'fonts') return 'fonts';
+  if (target === 'background') return 'background';
+  if (target === 'layout' || target === 'themeManage') return 'layout';
+  return null;
+}
 
 export function AppSettingsPanel({
   initialTab,
@@ -155,9 +180,24 @@ export function AppSettingsPanel({
     setDetail(true);
     setVisited((previous) => (previous.includes('themes') ? previous : [...previous, 'themes']));
   }, [themeTarget]);
-  const [providerDetail, setProviderDetail] = useState<ProviderDetailRequest | null>(
-    initialTarget === 'providers' ? { kind: 'providers' } : null
+  const requestSeq = useRef(0);
+  const [providerDetail, setProviderDetail] = useState<ProviderDetailRequest | null>(() =>
+    providerDetailForTarget(initialTarget)
   );
+  const [promptRoleRequest, setPromptRoleRequest] = useState<{
+    role: PromptRole;
+    seq: number;
+  } | null>(() => {
+    const role = promptRoleForTarget(initialTarget);
+    return role ? { role, seq: 0 } : null;
+  });
+  const [themeTabRequest, setThemeTabRequest] = useState<{
+    tab: ThemeSubTab;
+    seq: number;
+  } | null>(() => {
+    const tab = themeSubTabForTarget(startTab, initialTarget);
+    return tab ? { tab, seq: 0 } : null;
+  });
   const [shortcutDetail, setShortcutDetail] = useState(initialTarget === 'editShortcuts');
   const [search, setSearch] = useState('');
   const compact = useCompactLayout();
@@ -175,15 +215,17 @@ export function AppSettingsPanel({
   const [savingClose, setSavingClose] = useState(false);
   const saveGroup = useSettingsSaveGroup(appSaveSections);
   const [discardError, setDiscardError] = useState<string | null>(null);
-  const dirty =
-    connectionDirty ||
-    archiveDirty ||
-    modelDirty ||
-    promptDirty ||
-    loreDirty ||
-    agentPermissionsDirty ||
-    illustrationDirty ||
-    themeDirty;
+  const dirtyByKey: Partial<Record<string, boolean>> = {
+    connections: connectionDirty,
+    models: modelDirty,
+    prompts: promptDirty,
+    lore: loreDirty,
+    'agent-permissions': agentPermissionsDirty,
+    illustrations: illustrationDirty,
+    themes: themeDirty,
+    data: archiveDirty,
+  };
+  const dirty = Object.values(dirtyByKey).some(Boolean);
   const root = useRef<HTMLElement>(null);
   const [drillDown, setDrillDown] = useState(false);
   useEffect(() => {
@@ -287,7 +329,12 @@ export function AppSettingsPanel({
     const moveFocusToPanel = !detail || fromSearch;
     rememberPosition();
     setShortcutDetail(target === 'editShortcuts');
-    if (target === 'providers') setProviderDetail({ kind: 'providers' });
+    const nextProvider = providerDetailForTarget(target);
+    if (nextProvider) setProviderDetail(nextProvider);
+    const nextPromptRole = promptRoleForTarget(target);
+    if (nextPromptRole) setPromptRoleRequest({ role: nextPromptRole, seq: ++requestSeq.current });
+    const nextThemeTab = themeSubTabForTarget(key, target);
+    if (nextThemeTab) setThemeTabRequest({ tab: nextThemeTab, seq: ++requestSeq.current });
     revealSetting(target);
     setActive(key);
     setDetail(true);
@@ -334,12 +381,16 @@ export function AppSettingsPanel({
             }}
           />
         ) : compact ? (
-          <IconButton
-            label={'설정 전체 항목'}
-            icon={ListIcon}
+          <button
+            type="button"
+            className="secondary settings-mobile-all-button"
+            aria-label={'설정 전체 항목'}
             aria-controls={`${id}-navigation`}
             onClick={() => backToList()}
-          />
+          >
+            <ListIcon size={18} aria-hidden="true" />
+            <span>{'전체'}</span>
+          </button>
         ) : undefined
       }
       headerActions={
@@ -423,36 +474,94 @@ export function AppSettingsPanel({
                 [next]?.focus();
             }}
           >
-            {settingsCategories.map(({ key, label, icon: Icon, group }, index) => (
-              <Fragment key={key}>
-                {settingsCategories[index - 1]?.group !== group && (
-                  <span className="settings-navigation-group" aria-hidden="true">
-                    {SETTINGS_GROUP_LABELS[group]}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  role={compact ? undefined : 'tab'}
-                  id={`${id}-${key}-tab`}
-                  aria-controls={`${id}-${key}-panel`}
-                  aria-label={
-                    key === 'about' && hasUnseenUpdate ? `${label} (새 릴리스 있음)` : label
-                  }
-                  aria-selected={compact ? undefined : active === key}
-                  aria-current={compact && active === key ? 'page' : undefined}
-                  tabIndex={compact || active === key ? 0 : -1}
-                  onMouseEnter={() => preloadSettingsTab(key)}
-                  onFocus={() => preloadSettingsTab(key)}
-                  onClick={() => select(key)}
-                >
-                  <Icon size={18} aria-hidden="true" />
-                  <span>{label}</span>
-                  {key === 'about' && hasUnseenUpdate && (
-                    <span className="settings-nav-update-dot" aria-hidden="true" />
-                  )}
-                </button>
-              </Fragment>
-            ))}
+            {compact
+              ? (['display', 'models', 'creation', 'system'] as SettingsGroup[]).map((group) => {
+                  const groupItems = settingsCategories.filter((item) => item.group === group);
+                  if (!groupItems.length) return null;
+                  return (
+                    <div
+                      key={group}
+                      className="settings-navigation-group-block"
+                      role="group"
+                      aria-labelledby={`${id}-group-${group}`}
+                    >
+                      <span id={`${id}-group-${group}`} className="settings-navigation-group">
+                        {SETTINGS_GROUP_LABELS[group]}
+                      </span>
+                      {groupItems.map(({ key, label, icon: Icon }) => {
+                        const isDirty = Boolean(dirtyByKey[key]);
+                        const hasUpdate = key === 'about' && hasUnseenUpdate;
+                        const ariaSuffix = [
+                          isDirty ? '저장하지 않은 변경 있음' : '',
+                          hasUpdate ? '새 릴리스 있음' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(', ');
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            id={`${id}-${key}-tab`}
+                            aria-controls={`${id}-${key}-panel`}
+                            aria-label={ariaSuffix ? `${label} (${ariaSuffix})` : label}
+                            aria-current={active === key ? 'page' : undefined}
+                            tabIndex={0}
+                            onMouseEnter={() => preloadSettingsTab(key)}
+                            onFocus={() => preloadSettingsTab(key)}
+                            onClick={() => select(key)}
+                          >
+                            <Icon size={18} aria-hidden="true" />
+                            <span>{label}</span>
+                            {isDirty && (
+                              <span className="settings-nav-dirty-dot" aria-hidden="true" />
+                            )}
+                            {hasUpdate && (
+                              <span className="settings-nav-update-dot" aria-hidden="true" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })
+              : settingsCategories.map(({ key, label, icon: Icon, group }, index) => {
+                  const isDirty = Boolean(dirtyByKey[key]);
+                  const hasUpdate = key === 'about' && hasUnseenUpdate;
+                  const ariaSuffix = [
+                    isDirty ? '저장하지 않은 변경 있음' : '',
+                    hasUpdate ? '새 릴리스 있음' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(', ');
+                  return (
+                    <Fragment key={key}>
+                      {settingsCategories[index - 1]?.group !== group && (
+                        <span className="settings-navigation-group" role="presentation">
+                          {SETTINGS_GROUP_LABELS[group]}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        role="tab"
+                        id={`${id}-${key}-tab`}
+                        aria-controls={`${id}-${key}-panel`}
+                        aria-label={ariaSuffix ? `${label} (${ariaSuffix})` : label}
+                        aria-selected={active === key}
+                        tabIndex={active === key ? 0 : -1}
+                        onMouseEnter={() => preloadSettingsTab(key)}
+                        onFocus={() => preloadSettingsTab(key)}
+                        onClick={() => select(key)}
+                      >
+                        <Icon size={18} aria-hidden="true" />
+                        <span>{label}</span>
+                        {isDirty && <span className="settings-nav-dirty-dot" aria-hidden="true" />}
+                        {hasUpdate && (
+                          <span className="settings-nav-update-dot" aria-hidden="true" />
+                        )}
+                      </button>
+                    </Fragment>
+                  );
+                })}
           </div>
         </div>
         <div className="settings-pages" hidden={!showingDetail}>
@@ -476,6 +585,7 @@ export function AppSettingsPanel({
                     {key === 'themes' && (
                       <ThemeSettingsTab
                         themeTarget={themeTarget}
+                        tabRequest={themeTabRequest}
                         bots={themeBots}
                         active={active === 'themes' && showingDetail}
                         onDirtyChange={setThemeDirty}
@@ -509,7 +619,11 @@ export function AppSettingsPanel({
                         onError={state.setError}
                       />
                     )}
-                    {key === 'reading' && <ReadingSettingsTab />}
+                    {key === 'reading' && (
+                      <ReadingSettingsTab
+                        onOpenThemes={(target) => select('themes', false, target)}
+                      />
+                    )}
                     {key === 'generation' && <GenerationSettingsTab />}
                     {key === 'usage' && (
                       <UsageSettingsTab
@@ -526,6 +640,7 @@ export function AppSettingsPanel({
                         onDirtyChange={setModelDirty}
                         onSaveHandlerChange={saveGroup.registrations.model}
                         onManage={() => select('connections')}
+                        onOpenGeneration={() => select('generation')}
                         onEditModel={(modelId) => {
                           setProviderDetail({ kind: 'model', id: modelId });
                           select('connections');
@@ -540,6 +655,7 @@ export function AppSettingsPanel({
                         onSaveHandlerChange={saveGroup.registrations.prompt}
                         onEditPrompt={onEditPrompt}
                         navigationDisabled={dirty}
+                        roleRequest={promptRoleRequest}
                       />
                     )}
                     {key === 'connections' && (

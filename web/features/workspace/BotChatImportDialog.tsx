@@ -54,7 +54,7 @@ export function BotChatImportDialog({
         }
         if (transcript.packageAttachments.some((item) => item.role !== 'bot' && item.id === bot.id))
           throw new UiError(
-            '이 파일은 선택한 봇을 다른 역할의 자료로도 사용해요. 역할을 유지하려면 데이터 관리의 개별 채팅 가져오기를 이용해 주세요.'
+            '이 파일은 선택한 봇을 다른 역할의 자료로도 사용해요. 역할을 유지하려면 백업과 복원의 개별 채팅 가져오기를 이용해 주세요.'
           );
         transcript = validateChatTranscript({
           ...transcript,
@@ -155,7 +155,7 @@ export function BotChatImportDialog({
           type="button"
           className="ghost"
           disabled={busy || !!selection}
-          title={'데이터 관리에서 채팅 백업 복원'}
+          title={'백업과 복원에서 채팅 백업 복원'}
           onClick={onOpenBackups}
         >
           {'채팅 백업 복원'}

@@ -22,7 +22,6 @@ import {
 } from '../../../core/judgment-settings.js';
 import { promptEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
-import { MAX_TRANSLATION_PREVIOUS_SCENE_TOKENS } from '../../../core/translation-settings.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { useModelSelection } from './model-selection.js';
 import { EditIcon, RefreshIcon, SettingsIcon } from '../../ui/ui-icons.js';
@@ -75,12 +74,14 @@ export function ModelWorkspaceEditor({
   onSaveHandlerChange,
   onManage,
   onEditModel,
+  onOpenGeneration,
 }: {
   library: Library;
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   onManage: () => void;
   onEditModel: (id: string) => void;
+  onOpenGeneration?: () => void;
 }) {
   const { workspace, error, refresh } = usePromptWorkspace();
   const id = useId();
@@ -151,42 +152,11 @@ export function ModelWorkspaceEditor({
     judgment.provider === 'typesafe'
       ? undefined
       : judgmentConnections.find((connection) => connection.id === judgment.connectionId);
-  const previousSceneTokens = draft.translationPolicy.previousSceneTokens;
-  const invalidPreviousSceneTokens =
-    previousSceneTokens !== undefined &&
-    (!Number.isInteger(previousSceneTokens) ||
-      previousSceneTokens < 0 ||
-      previousSceneTokens > MAX_TRANSLATION_PREVIOUS_SCENE_TOKENS);
-  const retryProviderRefusal =
-    draft.translationPolicy.retryProviderRefusal ??
-    draft.translationPolicy.judgment.enabled !== false;
-  const translationJudgmentEnabled = draft.translationPolicy.judgment.enabled !== false;
-  const invalidMainThreshold =
-    !Number.isFinite(draft.mainJudgmentThreshold) ||
-    (draft.mainJudgmentThreshold ?? 0.9) <= 0.5 ||
-    (draft.mainJudgmentThreshold ?? 0.9) > 1;
-  const invalidTranslationThreshold =
-    !Number.isFinite(draft.translationPolicy.judgment.threshold) ||
-    draft.translationPolicy.judgment.threshold <= 0.5 ||
-    draft.translationPolicy.judgment.threshold > 1;
-  const invalidMaxCalls =
-    !Number.isInteger(draft.translationPolicy.maxCalls) ||
-    draft.translationPolicy.maxCalls < 2 ||
-    draft.translationPolicy.maxCalls > 64;
-  const invalidRetries =
-    !Number.isInteger(draft.translationPolicy.maxRetries) ||
-    draft.translationPolicy.maxRetries < 0 ||
-    draft.translationPolicy.maxRetries > 5;
   const invalid =
-    invalidPreviousSceneTokens ||
     judgmentPrices === null ||
     (judgmentEdited &&
       judgment.provider !== 'typesafe' &&
-      (!judgmentConnection || !judgment.modelId.trim())) ||
-    invalidMainThreshold ||
-    invalidRetries ||
-    invalidMaxCalls ||
-    invalidTranslationThreshold;
+      (!judgmentConnection || !judgment.modelId.trim()));
   async function save() {
     if (!draft || workspaceAction.isRunning() || invalid) return false;
     if (!dirty) return true;
@@ -203,14 +173,11 @@ export function ModelWorkspaceEditor({
           routes: draft.routes,
           judgment: trimmedJudgment,
           judgmentPricing: judgmentPrices ?? [],
-          mainJudgmentEnabled: draft.mainJudgmentEnabled === true,
-          mainJudgmentThreshold: draft.mainJudgmentThreshold,
           titleModel: draft.titleModel ?? null,
           helperModel: draft.helperModel ?? null,
           illustrationPromptModel: draft.illustrationPromptModel ?? null,
           contextModel: draft.contextModel ?? null,
           scriptModel: draft.scriptModel ?? null,
-          translationPolicy: draft.translationPolicy,
         });
         setDraft(editable(accepted as ModelWorkspace));
         setJudgmentEdited(false);
@@ -321,8 +288,6 @@ export function ModelWorkspaceEditor({
     );
   };
   const judgmentProviderName = compatible ? '호환 API' : judgmentProviderNames[judgment.provider];
-  const enabledJudgments =
-    Number(draft.mainJudgmentEnabled === true) + Number(translationJudgmentEnabled);
   return (
     <section aria-label={'역할별 모델 설정'} className="settings-section model-workspace-settings">
       <fieldset disabled={busy} className="control-grid model-workspace-controls">
@@ -380,293 +345,6 @@ export function ModelWorkspaceEditor({
             )}
           </div>
         </fieldset>
-        <details className="settings-disclosure-panel full model-secondary-settings task-behavior-settings">
-          <summary>
-            <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
-            <span>{'작업 동작'}</span>
-            <span className="settings-disclosure-summary-meta">
-              <span>
-                {`번역 호출 한도 ${
-                  Number.isFinite(draft.translationPolicy.maxCalls)
-                    ? draft.translationPolicy.maxCalls
-                    : '확인 필요'
-                }회`}
-              </span>
-              <span>{`거절 감지 ${enabledJudgments}/2`}</span>
-            </span>
-          </summary>
-          <div className="settings-group-body task-behavior-settings-body">
-            <section aria-labelledby="translation-task-heading" className="settings-subblock">
-              <p id="translation-task-heading" className="settings-subblock-title">
-                {'번역 작업'}
-              </p>
-              <label className="settings-row">
-                <span className="settings-row-copy">
-                  <SettingLabel name="translationContext" />
-                </span>
-                <span className="settings-row-control">
-                  <select
-                    aria-label={'번역 참고 범위'}
-                    value={draft.translationPolicy.contextMode ?? 'full'}
-                    onChange={(event) =>
-                      change({
-                        ...draft,
-                        translationPolicy: {
-                          ...draft.translationPolicy,
-                          contextMode: event.target.value as 'full' | 'source-only',
-                        },
-                      })
-                    }
-                  >
-                    <option value="full">{'관련 자료 포함'}</option>
-                    <option value="source-only">{'본문과 번역 지침만'}</option>
-                  </select>
-                </span>
-              </label>
-              {(draft.translationPolicy.contextMode !== 'source-only' ||
-                invalidPreviousSceneTokens) && (
-                <div className="settings-row">
-                  <div className="settings-row-copy">
-                    <label
-                      htmlFor="translation-previous-scene-tokens"
-                      data-setting="previousTokens"
-                    >
-                      {settingFields.previousTokens[0]}
-                    </label>
-                  </div>
-                  <div className="settings-row-control">
-                    <input
-                      id="translation-previous-scene-tokens"
-                      aria-invalid={invalidPreviousSceneTokens}
-                      type="number"
-                      min={0}
-                      max={MAX_TRANSLATION_PREVIOUS_SCENE_TOKENS}
-                      step={1}
-                      value={previousSceneTokens ?? ''}
-                      placeholder={'제한 없음'}
-                      onChange={(event) =>
-                        change({
-                          ...draft,
-                          translationPolicy: {
-                            ...draft.translationPolicy,
-                            previousSceneTokens:
-                              event.target.value === '' ? undefined : event.target.valueAsNumber,
-                          },
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-              )}
-              <div className="settings-row">
-                <div className="settings-row-copy">
-                  <label htmlFor="translation-call-limit" data-setting="translationLimit">
-                    {settingFields.translationLimit[0]}
-                  </label>
-                  <small>{'2~64회'}</small>
-                </div>
-                <div className="settings-row-control">
-                  <input
-                    id="translation-call-limit"
-                    aria-label={'번역 작업 호출 한도'}
-                    aria-invalid={invalidMaxCalls || undefined}
-                    type="number"
-                    min={2}
-                    max={64}
-                    step={1}
-                    value={
-                      Number.isFinite(draft.translationPolicy.maxCalls)
-                        ? draft.translationPolicy.maxCalls
-                        : ''
-                    }
-                    onChange={(event) =>
-                      change({
-                        ...draft,
-                        translationPolicy: {
-                          ...draft.translationPolicy,
-                          maxCalls: event.target.valueAsNumber,
-                        },
-                      })
-                    }
-                  />
-                </div>
-              </div>
-            </section>
-            <section aria-labelledby="refusal-settings-heading" className="settings-subblock">
-              <p id="refusal-settings-heading" className="settings-subblock-title">
-                {'거절 감지'}
-              </p>
-              <section aria-label={'본문 거절 감지'} className="refusal-role">
-                <div className="settings-row settings-row-toggle">
-                  <div className="settings-row-copy">
-                    <SettingLabel name="mainRefusal" />
-                  </div>
-                  <div className="settings-row-control">
-                    <Switch
-                      aria-label={'본문 거절 감지 사용'}
-                      checked={draft.mainJudgmentEnabled === true}
-                      onChange={(event) =>
-                        change({ ...draft, mainJudgmentEnabled: event.target.checked })
-                      }
-                    />
-                  </div>
-                </div>
-                {(draft.mainJudgmentEnabled === true || invalidMainThreshold) && (
-                  <div className="settings-row">
-                    <div className="settings-row-copy">
-                      <label htmlFor="main-refusal-threshold">{'거절 확신 기준'}</label>
-                      <small>{'0.51~1.00'}</small>
-                    </div>
-                    <div className="settings-row-control">
-                      <input
-                        id="main-refusal-threshold"
-                        aria-label={'본문 거절 확신 기준'}
-                        aria-invalid={invalidMainThreshold || undefined}
-                        type="number"
-                        min="0.51"
-                        max="1"
-                        step="0.01"
-                        value={
-                          Number.isFinite(draft.mainJudgmentThreshold)
-                            ? draft.mainJudgmentThreshold
-                            : ''
-                        }
-                        onChange={(event) =>
-                          change({ ...draft, mainJudgmentThreshold: event.target.valueAsNumber })
-                        }
-                      />
-                    </div>
-                  </div>
-                )}
-              </section>
-              <section aria-label={'번역 거절 감지'} className="refusal-role">
-                <div className="settings-row settings-row-toggle">
-                  <div className="settings-row-copy">
-                    <SettingLabel name="translationRefusal" />
-                  </div>
-                  <div className="settings-row-control">
-                    <Switch
-                      aria-label={'번역 거절 감지 사용'}
-                      checked={translationJudgmentEnabled}
-                      onChange={(event) =>
-                        change({
-                          ...draft,
-                          translationPolicy: {
-                            ...draft.translationPolicy,
-                            retryProviderRefusal,
-                            judgment: {
-                              ...draft.translationPolicy.judgment,
-                              enabled: event.target.checked,
-                            },
-                          },
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-                {(translationJudgmentEnabled || invalidTranslationThreshold) && (
-                  <div className="settings-row">
-                    <div className="settings-row-copy">
-                      <label htmlFor="translation-refusal-threshold">{'거절 확신 기준'}</label>
-                      <small>{'0.51~1.00'}</small>
-                    </div>
-                    <div className="settings-row-control">
-                      <input
-                        id="translation-refusal-threshold"
-                        aria-label={'번역 거절 확신 기준'}
-                        aria-invalid={invalidTranslationThreshold || undefined}
-                        type="number"
-                        min="0.51"
-                        max="1"
-                        step="0.01"
-                        value={
-                          Number.isFinite(draft.translationPolicy.judgment.threshold)
-                            ? draft.translationPolicy.judgment.threshold
-                            : ''
-                        }
-                        onChange={(event) =>
-                          change({
-                            ...draft,
-                            translationPolicy: {
-                              ...draft.translationPolicy,
-                              judgment: {
-                                ...draft.translationPolicy.judgment,
-                                threshold: event.target.valueAsNumber,
-                              },
-                            },
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-                )}
-                <div className="settings-row settings-row-toggle">
-                  <div className="settings-row-copy">
-                    <label
-                      htmlFor="translation-provider-refusal-retry"
-                      data-setting="providerRetry"
-                    >
-                      {settingFields.providerRetry[0]}
-                    </label>
-                  </div>
-                  <div className="settings-row-control">
-                    <Switch
-                      id="translation-provider-refusal-retry"
-                      checked={retryProviderRefusal}
-                      onChange={(event) =>
-                        change({
-                          ...draft,
-                          translationPolicy: {
-                            ...draft.translationPolicy,
-                            retryProviderRefusal: event.target.checked,
-                          },
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-                {(translationJudgmentEnabled || retryProviderRefusal || invalidRetries) && (
-                  <div className="settings-row">
-                    <div className="settings-row-copy">
-                      <label
-                        htmlFor="translation-refusal-retries"
-                        data-setting="translationRetries"
-                      >
-                        {settingFields.translationRetries[0]}
-                      </label>
-                      <small>{'0~5회'}</small>
-                    </div>
-                    <div className="settings-row-control">
-                      <input
-                        id="translation-refusal-retries"
-                        aria-label={'번역 자동 재요청 횟수'}
-                        aria-invalid={invalidRetries || undefined}
-                        type="number"
-                        min={0}
-                        max={5}
-                        step={1}
-                        value={
-                          Number.isFinite(draft.translationPolicy.maxRetries)
-                            ? draft.translationPolicy.maxRetries
-                            : ''
-                        }
-                        onChange={(event) =>
-                          change({
-                            ...draft,
-                            translationPolicy: {
-                              ...draft.translationPolicy,
-                              maxRetries: event.target.valueAsNumber,
-                            },
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-                )}
-              </section>
-            </section>
-          </div>
-        </details>
         <details className="settings-disclosure-panel full model-secondary-settings">
           <summary>
             <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
@@ -834,6 +512,15 @@ export function ModelWorkspaceEditor({
             />
           </div>
         </details>
+        {onOpenGeneration && (
+          <p className="muted full model-policy-crosslink">
+            {'번역 참고 범위, 호출 한도, 거절 감지와 재시도 기준은 '}
+            <button type="button" className="link-button" onClick={onOpenGeneration}>
+              {'생성 기본값'}
+            </button>
+            {'에서 함께 관리해요.'}
+          </p>
+        )}
         <div
           className={`form-actions settings-save-actions settings-sticky-bar full${!dirty && !conflict ? ' is-clean' : ''}`}
         >

@@ -465,6 +465,7 @@ test('DirectingPanel applies storyUi.boardCss immediately and ThemeSettings sepa
   const storyUiGrid = page.getByLabel('저장된 이야기 UI 테마', { exact: true });
   await expect(layoutGrid).toBeVisible();
   await expect(layoutGrid.getByText('관제실 전용 UI')).toHaveCount(0);
+  await page.getByRole('tab', { name: '이야기 UI', exact: true }).click();
   await expect(storyUiGrid.getByText('관제실 전용 UI', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: '현재 봇에 적용하기', exact: true }).click();
@@ -535,10 +536,12 @@ test('sidebar bot menu opens bot-scoped ThemeSettings and supports switching bot
   await expect(
     dialog.getByText('현재 열린 화면이 아니라 ‘베타 봇’ 봇의 채팅에 적용돼요.', { exact: true })
   ).toBeVisible();
-  await expect(dialog.getByText('작업실 전체에 적용돼요.', { exact: true })).toBeVisible();
   await expect(
     dialog.getByRole('heading', { name: '선택한 봇 테마로 예문 보기', exact: true })
   ).toBeVisible();
+  await dialog.getByRole('tab', { name: '글꼴', exact: true }).click();
+  await expect(dialog.getByText('작업실 전체에 적용돼요.', { exact: true })).toBeVisible();
+  await dialog.getByRole('tab', { name: '레이아웃', exact: true }).click();
 
   const cinematicButton = dialog.getByRole('button', { name: '시네마틱 테마 적용', exact: true });
   await cinematicButton.click();
@@ -858,6 +861,7 @@ test('Story UI-only theme editor collapses app colors, keeps dark modern inputs 
 
   const dialog = page.getByRole('dialog', { name: '설정', exact: true });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole('tab', { name: '이야기 UI', exact: true }).click();
   await dialog.getByRole('button', { name: '심야 모던 카드 편집', exact: true }).click();
 
   const appColorsDetails = dialog.locator('details.theme-code', {

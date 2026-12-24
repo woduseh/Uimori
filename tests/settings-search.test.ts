@@ -46,9 +46,16 @@ describe('settings search', () => {
       ['폰트 크기', '본문 크기'],
       ['스트리밍', '응답 표시 방식'],
       ['거절 재시도', '거절되면 자동으로 다시 생성'],
-      ['다크모드', '화면 테마'],
-      ['ＡＰＩ키', '프로바이더와 모델'],
-      ['aPi-Key', '프로바이더와 모델'],
+      ['다크모드', '화면 모드'],
+      ['화면 테마', '화면 모드'],
+      ['모델 추가', '모델 추가'],
+      ['글꼴 추가', '글꼴 등록과 관리'],
+      ['배경 이미지', '본문 바깥 배경'],
+      ['번역 프롬프트', '번역 프롬프트'],
+      ['삽화 프리셋', '삽화 프리셋'],
+      ['ＡＰＩ키', 'API 키와 연결'],
+      ['aPi-Key', 'API 키와 연결'],
+      ['데이터 관리', '백업과 복원'],
       ['ㅂㅁㅋㄱ', '본문 크기'],
       ['ㄱㅆㅋㄱ', '본문 크기'],
       ['프로바이더 추가', '프로바이더 추가'],
@@ -56,6 +63,7 @@ describe('settings search', () => {
       expect(searchSettings(app, query)[0]?.label, query).toBe(expected);
     expect(searchSettings(chat, 'ㅈㄱㄴㅌ')[0]?.target).toBe('note');
     expect(searchSettings(chat, '작노')[0]?.target).toBe('note');
+    expect(searchSettings(chat, '기억과 메모')[0]?.key).toBe('story');
     expect(searchSettings(chat, '캐시')[0]?.target).toBe('cache');
     expect(searchSettings(chat, '모듈')[0]?.key).toBe('characters');
     expect(searchSettings(chat, 'ㅁㄷ').some((item) => item.key === 'characters')).toBe(true);
@@ -67,14 +75,14 @@ describe('settings search', () => {
       'themes',
       'connections',
       'models',
+      'agent-permissions',
       'prompts',
       'generation',
       'lore',
-      'agent-permissions',
       'illustrations',
       'usage',
-      'diagnostics',
       'data',
+      'diagnostics',
       'about',
     ]);
     for (const [query, key, path] of [
@@ -83,9 +91,17 @@ describe('settings search', () => {
       ['스트리밍', 'reading', '읽기 설정 › 응답 표시'],
       ['이야기 UI 스타일', 'generation', '생성 기본값 › 새 채팅'],
       ['자동 제목 언어', 'generation', '생성 기본값 › 생성과 표시'],
-      ['번역 결과 언어', 'generation', '생성 기본값 › 자동 번역'],
+      ['번역 결과 언어', 'generation', '생성 기본값 › 번역 정책'],
+      ['번역 참고 범위', 'generation', '생성 기본값 › 번역 정책'],
+      ['본문 거절 감지', 'generation', '생성 기본값 › 거절 처리'],
       ['중간 거절', 'generation', '생성 기본값 › 거절 처리'],
       ['동적 위치 로어 꼬리 격리', 'generation', '생성 기본값 › 프롬프트 캐시'],
+      ['모델 추가', 'connections', '프로바이더와 모델'],
+      ['API 키', 'connections', '프로바이더와 모델'],
+      ['글꼴 추가', 'themes', '테마와 색상'],
+      ['배경 이미지', 'themes', '테마와 색상'],
+      ['번역 프롬프트', 'prompts', '기본 프롬프트'],
+      ['삽화 프리셋', 'illustrations', '삽화'],
     ])
       expect(searchSettings(app, query)[0], query).toMatchObject({ key, path });
     expect(searchSettings(chat, '이야기 UI 스타일')[0]).toMatchObject({

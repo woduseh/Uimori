@@ -94,7 +94,7 @@ export const DiagnosticsSettingsTab = deferredPanel<ComponentProps<typeof System
 );
 
 export const DataSettingsTab = deferredPanel<ComponentProps<typeof ArchivePanelComponent>>(
-  '데이터 관리',
+  '백업과 복원',
   async () => ({ default: (await import('./ArchivePanel.js')).ArchivePanel })
 );
 

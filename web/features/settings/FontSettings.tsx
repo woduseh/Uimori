@@ -110,7 +110,9 @@ export function FontSettings({
   return (
     <section className="font-settings" aria-label={'글꼴'}>
       <div className="font-settings-heading">
-        <h3 id={`${id}-heading`}>{'글꼴'}</h3>
+        <h3 id={`${id}-heading`} data-setting="fonts">
+          {'글꼴'}
+        </h3>
         {globalOnlyNote && <small>{'작업실 전체에 적용돼요.'}</small>}
       </div>
       <TransientNotice content={notice} />
