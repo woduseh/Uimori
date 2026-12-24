@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, test } from 'vitest';
+import { SOURCE_TEXT_MAX_CHARS } from '../core/content-limits.js';
 import {
   NATIVE_PERSONA_FORMAT,
   NATIVE_WORK_FORMAT,
@@ -339,5 +340,39 @@ describe('v1 backend cleanup regressions', () => {
         },
       })
     ).toThrow(/REVISION_CONFLICT/u);
+  });
+
+  test('validateContentDryRun matches save when media URL promotion expands premiseMd past SOURCE_TEXT_MAX_CHARS', async () => {
+    const store = memoryStore();
+    const { hash } = seedTinyImage(store);
+    const ownerWork = store.product.content({
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      title: '자산 소유 작품',
+      description: '',
+      work: createEmptyNativeWork(),
+    });
+    const { chat } = await createChatAsync(store, {
+      title: '자산 소유 채팅',
+      botId: ownerWork.id,
+    });
+    store.db
+      .prepare('INSERT INTO assets(id,chat_id,body,hash) VALUES(?,?,?,?)')
+      .run('a', chat.id, '{}', hash);
+
+    const work = createEmptyNativeWork();
+    work.premiseMd = `/api/assets/a ${'x'.repeat(SOURCE_TEXT_MAX_CHARS - '/api/assets/a '.length)}`;
+    expect(work.premiseMd.length).toBe(SOURCE_TEXT_MAX_CHARS);
+
+    const payload = {
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      title: '길이 초과 사전검증 테스트',
+      description: '',
+      work,
+    };
+
+    expect(() => store.product.validateContentDryRun(payload)).toThrow(/NATIVE_WORK_PREMISE/u);
+    expect(() => store.product.content(payload)).toThrow(/NATIVE_WORK_PREMISE/u);
   });
 });
