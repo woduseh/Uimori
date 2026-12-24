@@ -64,7 +64,7 @@
 
 ## 개인 Linux 서버에서 사용
 
-[개인 서버 배포 안내](docs/SELF-HOST.md)에 Docker Compose와 Nginx HTTPS 구성이 있고, [Tailscale 배포 안내](docs/TAILSCALE-DEPLOY.md)로 Serve/Funnel을 쓸 수도 있어요. 도메인·인증서·접속 토큰을 설정하면 PC와 휴대폰에서 같은 작업실에 접속할 수 있어요. SQLite DB는 영구 volume에 저장해요.
+[개인 서버 배포 안내](docs/SELF-HOST.md)에 Docker Compose + Nginx HTTPS 구성과 기존 리버스 프록시(Caddy·Traefik·Cloudflare Tunnel 등)용 GHCR 공식 이미지 구성(`compose.proxy.yaml`), 그리고 [Tailscale 배포 안내](docs/TAILSCALE-DEPLOY.md)가 있어요. 도메인·인증서·접속 토큰을 설정하면 PC와 휴대폰에서 같은 작업실에 접속할 수 있어요. SQLite DB는 영구 volume에 저장해요.
 
 ## 버전 확인과 업데이트
 
