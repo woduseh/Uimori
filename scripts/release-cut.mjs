@@ -117,18 +117,43 @@ function parseDirtyPaths(porcelainOutput) {
   return lines.map((line) => line.slice(3).replaceAll('\\', '/'));
 }
 
-function updateReadmeVersionRefs(relPath, prevVersion, nextVersion, schemaVersion) {
-  const prevTag = `v${prevVersion}`;
+export const SEMVER_RELEASE_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
+export function isPrereleaseVersion(version) {
+  return version.includes('-');
+}
+
+const README_TAG_PATTERN = 'v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?';
+
+export function rewriteReadmeVersionRefs(content, nextVersion, schemaVersion) {
   const nextTag = `v${nextVersion}`;
-  const content = readUtf8(relPath);
-  const updated = content
-    .replaceAll(`**현재 버전 \`${prevTag}\``, `**현재 버전 \`${nextTag}\``)
-    .replaceAll(`**Current version \`${prevTag}\``, `**Current version \`${nextTag}\``)
+  return content
+    .replace(
+      new RegExp(`\\*\\*현재 버전 \`${README_TAG_PATTERN}\``, 'gu'),
+      `**현재 버전 \`${nextTag}\``
+    )
+    .replace(
+      new RegExp(`\\*\\*Current version \`${README_TAG_PATTERN}\``, 'gu'),
+      `**Current version \`${nextTag}\``
+    )
     .replace(/· DB 스키마 \d+/gu, `· DB 스키마 ${schemaVersion}`)
     .replace(/· DB schema \d+/gu, `· DB schema ${schemaVersion}`)
-    .replaceAll(`\`${prevTag}\` 릴리스가 공개됐는지`, `\`${nextTag}\` 릴리스가 공개됐는지`)
-    .replaceAll(`\`${prevTag}\` release is published`, `\`${nextTag}\` release is published`)
-    .replaceAll(`git clone --branch ${prevTag} `, `git clone --branch ${nextTag} `);
+    .replace(
+      new RegExp(`\`${README_TAG_PATTERN}\` 릴리스가 공개됐는지`, 'gu'),
+      `\`${nextTag}\` 릴리스가 공개됐는지`
+    )
+    .replace(
+      new RegExp(`\`${README_TAG_PATTERN}\` release is published`, 'gu'),
+      `\`${nextTag}\` release is published`
+    )
+    .replace(
+      new RegExp(`git clone --branch ${README_TAG_PATTERN} `, 'gu'),
+      `git clone --branch ${nextTag} `
+    );
+}
+
+function updateReadmeVersionRefs(relPath, nextVersion, schemaVersion) {
+  const content = readUtf8(relPath);
+  const updated = rewriteReadmeVersionRefs(content, nextVersion, schemaVersion);
   if (updated !== content) {
     writeUtf8(relPath, updated);
   }
@@ -473,10 +498,11 @@ export function runReleaseChecks(checks, execute, { headSha, nextTag }) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  if (!/^\d+\.\d+\.\d+$/u.test(options.version)) {
-    throw new Error('Specify --version X.Y.Z (semver)');
+  if (!SEMVER_RELEASE_RE.test(options.version)) {
+    throw new Error('Specify --version X.Y.Z or X.Y.Z-rc.N (semver)');
   }
   const nextVersion = options.version;
+  const isPrerelease = isPrereleaseVersion(nextVersion);
   const nextTag = `v${nextVersion}`;
   const pkg = JSON.parse(readUtf8('package.json'));
   const prevVersion = pkg.version;
@@ -600,8 +626,10 @@ async function main() {
 
     updateJsonVersion('package.json', nextVersion);
     updateJsonVersion('package-lock.json', nextVersion);
-    updateReadmeVersionRefs('README.ko.md', prevVersion, nextVersion, schemaVersion);
-    updateReadmeVersionRefs('README.md', prevVersion, nextVersion, schemaVersion);
+    if (!isPrerelease) {
+      updateReadmeVersionRefs('README.ko.md', nextVersion, schemaVersion);
+      updateReadmeVersionRefs('README.md', nextVersion, schemaVersion);
+    }
   }
 
   if (!isResume) {
@@ -644,6 +672,7 @@ async function main() {
       'create',
       nextTag,
       '--verify-tag',
+      ...(isPrerelease ? ['--prerelease'] : []),
       '--title',
       nextTag,
       '--notes-file',

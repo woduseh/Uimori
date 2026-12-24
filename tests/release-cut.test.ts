@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   detectCommittedRelease,
+  isPrereleaseVersion,
   mergeRelease,
+  rewriteReadmeVersionRefs,
+  SEMVER_RELEASE_RE,
   verifyReleaseTarget,
   verifyResumedMerge,
   waitForMainQuality,
@@ -197,5 +200,23 @@ describe('release cut', () => {
     expect(() =>
       waitForMainQuality('merged', { run: () => responses.shift(), log: () => {} })
     ).toThrow(/Quality/u);
+  });
+
+  it('supports semver prerelease tags and advances README version refs cleanly from prior stable tags', () => {
+    expect(SEMVER_RELEASE_RE.test('1.0.0')).toBe(true);
+    expect(SEMVER_RELEASE_RE.test('1.0.0-rc.1')).toBe(true);
+    expect(SEMVER_RELEASE_RE.test('1.0.0-')).toBe(false);
+    expect(isPrereleaseVersion('1.0.0-rc.1')).toBe(true);
+    expect(isPrereleaseVersion('1.0.0')).toBe(false);
+
+    const sample = [
+      '> **현재 버전 `v0.73.1` · DB 스키마 30**',
+      '1. `v0.73.1` 릴리스가 공개됐는지 확인해요.',
+      'git clone --branch v0.73.1 --single-branch https://github.com/woduseh/Uimori.git',
+    ].join('\n');
+    const updated = rewriteReadmeVersionRefs(sample, '1.0.0', 31);
+    expect(updated).toContain('**현재 버전 `v1.0.0` · DB 스키마 31**');
+    expect(updated).toContain('`v1.0.0` 릴리스가 공개됐는지');
+    expect(updated).toContain('git clone --branch v1.0.0 ');
   });
 });
