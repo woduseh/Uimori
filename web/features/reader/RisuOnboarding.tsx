@@ -254,7 +254,7 @@ export function RisuOnboardingModal({
   const isHtmlMode = onboarding.mode === 'html';
   const isFullCustom = isHtmlMode && onboarding.fullCustomHTML;
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(open);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -265,6 +265,7 @@ export function RisuOnboardingModal({
 
   const resolvedVarsRef = useRef(resolvedVars);
   resolvedVarsRef.current = resolvedVars;
+  const dirtyHtmlVarsRef = useRef<Record<string, string>>({});
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const disabledRef = useRef(disabled);
@@ -321,6 +322,7 @@ export function RisuOnboardingModal({
     if (!open) return;
     const controller = new AbortController();
     const seq = ++requestSeq.current;
+    dirtyHtmlVarsRef.current = {};
     setLoading(true);
     setError(null);
     setShowRequiredErrors(false);
@@ -369,12 +371,26 @@ export function RisuOnboardingModal({
     if (busyRef.current || disabledRef.current) return;
     setBusy(true);
     setError(null);
+    requestSeq.current += 1;
+    const dirtySnapshot =
+      isHtmlMode && action === 'done' ? { ...dirtyHtmlVarsRef.current } : undefined;
+    const mergedSet: Record<string, string> | undefined =
+      dirtySnapshot || setVars ? { ...dirtySnapshot, ...setVars } : undefined;
     try {
       await callEndpoint(risuEndpoints.applyOnboarding, {
         chatId,
         action,
-        ...(setVars && Object.keys(setVars).length > 0 ? { set: setVars } : {}),
+        ...(mergedSet && Object.keys(mergedSet).length > 0 ? { set: mergedSet } : {}),
       });
+      if (action === 'skip') {
+        dirtyHtmlVarsRef.current = {};
+      } else if (mergedSet) {
+        for (const [key, value] of Object.entries(mergedSet)) {
+          if (dirtyHtmlVarsRef.current[key] === value) {
+            delete dirtyHtmlVarsRef.current[key];
+          }
+        }
+      }
       await notifyAfterChange();
       onClose();
     } catch (caught) {
@@ -384,11 +400,15 @@ export function RisuOnboardingModal({
     }
   };
 
-  const commitHtmlVariable = async (varName: string, value: string): Promise<void> => {
-    if (disabledRef.current) return;
+  const commitHtmlVariables = async (
+    vars: Record<string, string>,
+    options: { renderModal: boolean } = { renderModal: true }
+  ): Promise<void> => {
+    if (disabledRef.current || Object.keys(vars).length === 0) return;
     const seq = ++requestSeq.current;
     const savedScrollTop = bodyRef.current?.scrollTop ?? 0;
-    const nextResolved = { ...resolvedVarsRef.current, [varName]: value };
+    const nextResolved = { ...resolvedVarsRef.current, ...vars };
+    resolvedVarsRef.current = nextResolved;
     setResolvedVars(nextResolved);
     if (shadowRef.current) {
       syncBoundElements(shadowRef.current, nextResolved, false);
@@ -398,19 +418,26 @@ export function RisuOnboardingModal({
       const res = await callEndpoint(risuEndpoints.applyOnboarding, {
         chatId,
         action: 'set-vars',
-        set: { [varName]: value },
-        renderModal: true,
+        set: vars,
+        renderModal: options.renderModal,
         ...readViewportDimensions(),
       });
+      for (const [key, value] of Object.entries(vars)) {
+        if (dirtyHtmlVarsRef.current[key] === value) {
+          delete dirtyHtmlVarsRef.current[key];
+        }
+      }
       if (seq !== requestSeq.current) return;
       setResolvedVars(res.resolved);
-      if (res.html !== undefined) {
+      if (options.renderModal && res.html !== undefined) {
         setRenderedHtml(res.html);
       }
       void notifyAfterChange();
-      requestAnimationFrame(() => {
-        if (bodyRef.current) bodyRef.current.scrollTop = savedScrollTop;
-      });
+      if (options.renderModal) {
+        requestAnimationFrame(() => {
+          if (bodyRef.current) bodyRef.current.scrollTop = savedScrollTop;
+        });
+      }
     } catch (caught) {
       if (seq !== requestSeq.current) return;
       setError(toUiMessage(caught, '변수를 저장하지 못했어요.'));
@@ -419,10 +446,10 @@ export function RisuOnboardingModal({
 
   const actionHandlersRef = useRef({
     runAction,
-    commitHtmlVariable,
+    commitHtmlVariables,
     onClose,
   });
-  actionHandlersRef.current = { runAction, commitHtmlVariable, onClose };
+  actionHandlersRef.current = { runAction, commitHtmlVariables, onClose };
 
   const sanitizedHtml = useMemo(
     () => (isHtmlMode && renderedHtml ? sanitizeRisuOnboardingHtml(renderedHtml) : ''),
@@ -445,7 +472,7 @@ export function RisuOnboardingModal({
     setHasCustomCloseAction(
       Boolean(
         container.querySelector(
-          `[${RISU_ONBOARDING_ACTION_ATTR}="done"], [${RISU_ONBOARDING_ACTION_ATTR}="skip"], [${RISU_ONBOARDING_ACTION_ATTR}="close"]`
+          `[${RISU_ONBOARDING_ACTION_ATTR}="done" i], [${RISU_ONBOARDING_ACTION_ATTR}="skip" i], [${RISU_ONBOARDING_ACTION_ATTR}="close" i]`
         )
       )
     );
@@ -500,9 +527,9 @@ export function RisuOnboardingModal({
         }
         if (action === 'close') {
           event.preventDefault();
-          if (pendingSet) {
-            const [[k, v]] = Object.entries(pendingSet);
-            void actionHandlersRef.current.commitHtmlVariable(k!, v!);
+          const flushVars = { ...dirtyHtmlVarsRef.current, ...pendingSet };
+          if (Object.keys(flushVars).length > 0) {
+            void actionHandlersRef.current.commitHtmlVariables(flushVars, { renderModal: false });
           }
           actionHandlersRef.current.onClose();
           return;
@@ -510,14 +537,14 @@ export function RisuOnboardingModal({
       }
 
       if (pendingSet) {
-        const [[k, v]] = Object.entries(pendingSet);
-        void actionHandlersRef.current.commitHtmlVariable(k!, v!);
+        void actionHandlersRef.current.commitHtmlVariables(pendingSet, { renderModal: true });
       }
     };
 
     const handleInput = (event: Event) => {
       const parsed = readControlValue(event.target as Element);
       if (!parsed) return;
+      dirtyHtmlVarsRef.current[parsed.varName] = parsed.value;
       const nextResolved = { ...resolvedVarsRef.current, [parsed.varName]: parsed.value };
       resolvedVarsRef.current = nextResolved;
       setResolvedVars(nextResolved);
@@ -525,9 +552,14 @@ export function RisuOnboardingModal({
     };
 
     const handleChange = (event: Event) => {
+      if (busyRef.current) return;
       const parsed = readControlValue(event.target as Element);
       if (!parsed) return;
-      void actionHandlersRef.current.commitHtmlVariable(parsed.varName, parsed.value);
+      dirtyHtmlVarsRef.current[parsed.varName] = parsed.value;
+      void actionHandlersRef.current.commitHtmlVariables(
+        { [parsed.varName]: parsed.value },
+        { renderModal: true }
+      );
     };
 
     container.addEventListener('click', handleClick);
@@ -588,17 +620,44 @@ export function RisuOnboardingModal({
       )}
 
       <div ref={bodyRef} className="risu-onboarding-body">
-        {isFullCustom && !hasCustomCloseAction && (
-          <button
-            type="button"
-            className="risu-onboarding-floating-close"
-            aria-label={`${title} 닫기`}
-            disabled={busy}
-            onClick={onClose}
-          >
-            <CloseIcon size={18} aria-hidden="true" />
-          </button>
-        )}
+        {isFullCustom &&
+          !loading &&
+          !hasCustomCloseAction &&
+          (Boolean(renderedHtml) || Boolean(error)) && (
+            <div
+              className="risu-onboarding-fallback-actions"
+              data-testid="risu-onboarding-fallback-actions"
+            >
+              <button
+                type="button"
+                className="secondary"
+                data-testid="risu-onboarding-fallback-skip"
+                disabled={busy || disabled}
+                onClick={() => void runAction('skip')}
+              >
+                {'건너뛰기'}
+              </button>
+              <button
+                type="button"
+                className="primary"
+                data-testid="risu-onboarding-fallback-done"
+                disabled={busy || disabled}
+                onClick={() => void runAction('done')}
+              >
+                {'완료'}
+              </button>
+              <button
+                type="button"
+                className="ghost icon-button risu-onboarding-fallback-close"
+                data-testid="risu-onboarding-fallback-close"
+                aria-label={`${title} 닫기`}
+                disabled={busy}
+                onClick={onClose}
+              >
+                <CloseIcon size={16} aria-hidden="true" />
+              </button>
+            </div>
+          )}
 
         {error && (
           <p className="risu-onboarding-status" role="alert">

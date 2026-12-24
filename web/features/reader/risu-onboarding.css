@@ -200,31 +200,32 @@
   position: relative;
 }
 
-.risu-onboarding-floating-close {
+.risu-onboarding-fallback-actions {
   position: fixed;
-  inset-block-start: 12px;
-  inset-inline-end: 12px;
+  inset-block-end: 16px;
+  inset-inline-end: 16px;
   z-index: var(--z-float);
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: var(--control-h-compact);
-  height: var(--control-h-compact);
+  gap: 8px;
+  padding: 8px;
   border: var(--hairline) solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-panel);
   background: var(--panel);
   color: var(--text);
   box-shadow: var(--shadow-float);
-  cursor: pointer;
 }
 
-.risu-onboarding-floating-close:hover {
-  background: var(--hover);
+.risu-onboarding-fallback-actions > button:not(.risu-onboarding-fallback-close) {
+  min-height: var(--control-h-dense);
+  padding: 4px 12px;
+  font-size: var(--font-small);
 }
 
-.risu-onboarding-floating-close:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: 2px;
+.risu-onboarding-fallback-close {
+  flex: none;
+  min-height: var(--control-h-dense);
+  width: var(--control-h-dense);
 }
 
 .risu-onboarding-desc {

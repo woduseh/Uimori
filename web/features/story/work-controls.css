@@ -126,6 +126,94 @@
   color: var(--muted);
 }
 
+/* Turn-0 Authored Opening Work Controls Banner */
+.work-start-banner-wrap {
+  display: flex;
+  justify-content: center;
+  margin-block: 8px 16px;
+}
+
+.work-start-banner {
+  width: 100%;
+  max-width: var(--reading-width);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px 12px 16px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+}
+
+.work-start-banner-icon {
+  flex: none;
+  color: var(--accent-text);
+}
+
+.work-start-banner-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.work-start-banner-title {
+  font-size: var(--font-body);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  color: var(--text);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.work-start-banner-desc {
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+  color: var(--muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.work-start-banner-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.work-start-banner-open {
+  min-height: var(--control-h-dense);
+  padding: 4px 12px;
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
+.work-start-banner-dismiss {
+  flex: none;
+  min-height: var(--control-h-dense);
+  width: var(--control-h-dense);
+}
+
+@media (max-width: 600px) {
+  .work-start-banner {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .work-start-banner-icon {
+    margin-top: 2px;
+  }
+
+  .work-start-banner-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
 /* Blank-Start Reader Host Summary Card */
 .work-start-summary-card {
   display: grid;

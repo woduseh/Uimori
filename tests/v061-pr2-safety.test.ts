@@ -925,4 +925,45 @@ describe('v0.61 PR 2 — Part 4: Zero-cost post-turn revealAuthorization confirm
     expect(fakeStorage.getItem(keyB)).toBe('["sec:h2"]');
     expect(fakeStorage.getItem(keyC)).toBeNull();
   });
+
+  test('storageKeys.dismissedWorkControlsBanner is cleaned up by forgetChatStorage and forgetMissingChats', () => {
+    const store = new Map<string, string>();
+    const fakeStorage = {
+      get length() {
+        return store.size;
+      },
+      key(i: number) {
+        return [...store.keys()][i] ?? null;
+      },
+      getItem(k: string) {
+        return store.get(k) ?? null;
+      },
+      setItem(k: string, v: string) {
+        store.set(k, v);
+      },
+      removeItem(k: string) {
+        store.delete(k);
+      },
+      clear() {
+        store.clear();
+      },
+    };
+    vi.stubGlobal('localStorage', fakeStorage);
+    vi.stubGlobal('sessionStorage', fakeStorage);
+
+    const keyA = storageKeys.dismissedWorkControlsBanner('chat-a');
+    const keyB = storageKeys.dismissedWorkControlsBanner('chat-b');
+    const keyC = storageKeys.dismissedWorkControlsBanner('chat-c');
+    fakeStorage.setItem(keyA, '1');
+    fakeStorage.setItem(keyB, '1');
+    fakeStorage.setItem(keyC, '1');
+
+    forgetChatStorage('chat-a');
+    expect(fakeStorage.getItem(keyA)).toBeNull();
+    expect(fakeStorage.getItem(keyB)).toBe('1');
+
+    forgetMissingChats(new Set(['chat-b']));
+    expect(fakeStorage.getItem(keyB)).toBe('1');
+    expect(fakeStorage.getItem(keyC)).toBeNull();
+  });
 });

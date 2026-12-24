@@ -313,3 +313,162 @@ test('Native Work blank-start summary card, DirectingPanel work tab, WorkStartSu
     })
     .toEqual({ count: 6, secondOptId: 'warm_v2' });
 });
+
+test('Native Work Turn-0 authored opening shows dismissible work controls banner, hides on Turn 1, and skips frameless launchers', async ({
+  page,
+  request,
+}) => {
+  const suffix = Date.now();
+  const proseWork = createEmptyNativeWork('novel');
+  proseWork.premiseMd = '안개 낀 항구에서 시작되는 추리 소설.';
+  proseWork.worldMd = '1890년대 항구 도시.';
+  proseWork.openings = [
+    {
+      id: 'opening-harbor',
+      title: '안개 낀 부두의 전보',
+      textMd: '가스등 불빛 아래로 짙은 안개가 밀려들었다. 부두 끝에서 급한 발걸음 소리가 들려왔다.',
+    },
+  ];
+  proseWork.defaultOpeningId = 'opening-harbor';
+  proseWork.controls = [
+    {
+      id: 'pace',
+      type: 'select',
+      label: '수사 전개 분위기',
+      default: 'classic',
+      options: [
+        { id: 'classic', label: '고전 회고록', intent: '차분한 관찰 위주로 전개한다.' },
+        { id: 'urgent', label: '긴박한 추적', intent: '속도감 있게 단서를 쫓는다.' },
+      ],
+    },
+    {
+      id: 'fog',
+      type: 'boolean',
+      label: '런던 해무 강조',
+      default: true,
+      intent: '짙은 안개와 가스등 묘사를 강조한다.',
+    },
+  ];
+
+  const createdProse = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: `경량 오프닝 배너 테스트 ${suffix}`,
+    description: '0턴 작품 설정 배너 E2E 검증용',
+    work: proseWork,
+  });
+
+  // 1. Authored opening chat at Turn 0 shows banner and opens DirectingPanel work tab
+  const chatA = await apiJson<{ id: string }>(request, 'POST', '/api/chats', {
+    title: `배너 채팅 A ${suffix}`,
+    botId: createdProse.id,
+    nativeStart: {
+      packageRevision: createdProse.revision,
+      startId: 'opening-harbor',
+      idempotencyKey: `banner-chat-a-${suffix}`,
+    },
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chatA.id}`);
+
+  const banner = page.getByTestId('work-controls-turn0-banner');
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText('시작 전에 작품 설정을 조정할 수 있어요');
+  await expect(banner).toContainText('수사 전개 분위기, 런던 해무 강조');
+
+  // Mobile layout check while Turn-0 banner is visible
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await expect(banner).toBeVisible();
+  const mobileOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  );
+  expect(mobileOverflow).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await banner.getByTestId('work-controls-banner-open').click();
+  const workTab = page.getByTestId('directing-panel').getByTestId('work-controls-tab');
+  await expect(workTab).toBeVisible();
+
+  await workTab.getByTestId('work-field-pace-option-urgent').click();
+  await workTab.getByTestId('work-controls-apply').click();
+  await expect(banner).toContainText('이번 세계의 작품 설정');
+  await expect(banner).toContainText('수사 전개 분위기: 긴박한 추적');
+
+  // Dismissing hides banner and persists across reload
+  await banner.getByTestId('work-controls-banner-dismiss').click();
+  await expect(banner).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  await expect(page.getByTestId('work-controls-turn0-banner')).toHaveCount(0);
+
+  // 2. Fresh chat hides banner automatically once Turn 1 is generated
+  const chatB = await apiJson<{ id: string }>(request, 'POST', '/api/chats', {
+    title: `배너 채팅 B ${suffix}`,
+    botId: createdProse.id,
+    nativeStart: {
+      packageRevision: createdProse.revision,
+      startId: 'opening-harbor',
+      idempotencyKey: `banner-chat-b-${suffix}`,
+    },
+  });
+  await page.goto(`/?chat=${chatB.id}`);
+  await expect(page.getByTestId('work-controls-turn0-banner')).toBeVisible();
+  await sendPromptAndWait(page, request, '부두 끝으로 걸어가 전보의 발신인을 확인한다.');
+  await expect(page.getByTestId('source')).toHaveCount(2);
+  await expect(page.getByTestId('work-controls-turn0-banner')).toHaveCount(0);
+
+  // 3. Frameless Turn-0 launcher work does NOT show redundant Turn-0 controls banner
+  const launcherWork = createEmptyNativeWork('roleplay');
+  launcherWork.premiseMd = '전용 0턴 런처 작품.';
+  launcherWork.worldMd = '런처 테스트.';
+  launcherWork.views = [
+    {
+      tag: 'boot-launcher',
+      title: '시작 런처',
+      placement: 'block',
+      frameless: true,
+      includeInPrompt: false,
+    },
+  ];
+  launcherWork.scripts = {
+    entry: 'main.js',
+    modules: [
+      {
+        id: 'main.js',
+        language: 'js',
+        source:
+          'export function renderView() { return { html: "<div class=\\"launcher\\">전용 런처</div>" }; }',
+      },
+    ],
+  };
+  launcherWork.openings = [
+    {
+      id: 'opening-launcher',
+      title: '전용 런처',
+      textMd: '<ui:boot-launcher />',
+    },
+  ];
+  launcherWork.defaultOpeningId = 'opening-launcher';
+  launcherWork.controls = proseWork.controls;
+
+  const createdLauncher = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: `프레임리스 런처 배너 제외 테스트 ${suffix}`,
+    description: '전용 런처 0턴 배너 제외 검증용',
+    work: launcherWork,
+  });
+  const chatC = await apiJson<{ id: string }>(request, 'POST', '/api/chats', {
+    title: `런처 채팅 ${suffix}`,
+    botId: createdLauncher.id,
+    nativeStart: {
+      packageRevision: createdLauncher.revision,
+      startId: 'opening-launcher',
+      idempotencyKey: `banner-chat-c-${suffix}`,
+    },
+  });
+  await page.goto(`/?chat=${chatC.id}`);
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  await expect(page.getByTestId('work-controls-turn0-banner')).toHaveCount(0);
+});
