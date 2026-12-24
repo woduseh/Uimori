@@ -67,7 +67,7 @@ Uimori's in-app helper runs on **Antigravity (`agy acp`)**, while **Codex (ChatG
 
 ## Personal Linux server
 
-The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx HTTPS setup (or [Tailscale Serve/Funnel](docs/TAILSCALE-DEPLOY.md)). With a domain, certificate and access token configured, you can reach the same workspace from your PC and phone. The SQLite database is stored in a persistent volume.
+The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose with Nginx HTTPS, a GHCR multi-arch image setup (`compose.proxy.yaml`) for existing reverse proxies (Caddy, Traefik, Cloudflare Tunnel), and [Tailscale Serve/Funnel](docs/TAILSCALE-DEPLOY.md). With a domain, certificate and access token configured, you can reach the same workspace from your PC and phone. The SQLite database is stored in a persistent volume.
 
 ## Versions and updates
 

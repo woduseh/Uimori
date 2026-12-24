@@ -1,0 +1,216 @@
+name: Release Container Image
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      push_image:
+        description: Push built multi-arch image to GHCR (disabled by default for dry-run verification)
+        type: boolean
+        default: false
+      tag:
+        description: Explicit tag name when pushing manually (e.g. v0.73.1)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-image-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/woduseh/uimori
+
+jobs:
+  build-and-smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' || inputs.push_image == true
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build native ${{ matrix.platform }} image for smoke verification
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: uimori:smoke-${{ matrix.arch }}
+          build-args: |
+            UIMORI_REVISION=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/woduseh/Uimori
+            org.opencontainers.image.url=https://github.com/woduseh/Uimori
+            org.opencontainers.image.licenses=AGPL-3.0-only
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=uimori-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=uimori-${{ matrix.arch }}
+
+      - name: Smoke-test native runtime dependencies (sharp, tiktoken, wasmoon, third_party)
+        run: |
+          docker run --rm --entrypoint node uimori:smoke-${{ matrix.arch }} --input-type=module -e '
+            import { existsSync } from "node:fs";
+            import sharp from "sharp";
+            import { encoding_for_model } from "tiktoken";
+            import { LuaFactory } from "wasmoon";
+
+            for (const requiredPath of [
+              "/app/dist/server/index.js",
+              "/app/dist/web/index.html",
+              "/app/third_party/theme-assets",
+              "/app/LICENSE",
+              "/app/THIRD_PARTY_NOTICES.md",
+            ]) {
+              if (!existsSync(requiredPath)) {
+                throw new Error(`Missing runtime artifact: ${requiredPath}`);
+              }
+            }
+
+            const webp = await sharp({
+              create: { width: 2, height: 2, channels: 4, background: { r: 12, g: 34, b: 56, alpha: 1 } },
+            })
+              .webp()
+              .toBuffer();
+            if (webp.length < 16) throw new Error("sharp WebP conversion produced empty buffer");
+
+            const enc = encoding_for_model("gpt-4o");
+            const tokens = enc.encode("Uimori container smoke test");
+            enc.free();
+            if (!tokens.length) throw new Error("tiktoken produced zero tokens");
+
+            const factory = new LuaFactory();
+            const lua = await factory.createEngine();
+            try {
+              const result = await lua.doString("return 6 * 7");
+              if (result !== 42) throw new Error(`wasmoon returned unexpected result: ${result}`);
+            } finally {
+              lua.global.close();
+            }
+
+            console.log(JSON.stringify({ ok: true, arch: process.arch, node: process.version, webpBytes: webp.length, tokenCount: tokens.length }));
+          '
+
+      - name: Push ${{ matrix.arch }} image by digest
+        id: push
+        if: github.event_name == 'push' || inputs.push_image == true
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ matrix.platform }}
+          push: true
+          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            UIMORI_REVISION=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/woduseh/Uimori
+            org.opencontainers.image.url=https://github.com/woduseh/Uimori
+            org.opencontainers.image.licenses=AGPL-3.0-only
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=uimori-${{ matrix.arch }}
+
+      - name: Export pushed digest
+        if: github.event_name == 'push' || inputs.push_image == true
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.push.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+
+      - name: Upload digest artifact
+        if: github.event_name == 'push' || inputs.push_image == true
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge-manifest:
+    needs: [build-and-smoke]
+    if: github.event_name == 'push' || inputs.push_image == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download pushed digests
+        uses: actions/download-artifact@v7
+        with:
+          path: /tmp/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute release tags and publish multi-arch manifest
+        run: |
+          set -euo pipefail
+          raw_tag="${{ github.event_name == 'push' && github.ref_name || inputs.tag }}"
+          if [ -z "$raw_tag" ]; then
+            raw_tag="sha-${GITHUB_SHA::12}"
+          fi
+          clean_tag="${raw_tag#v}"
+          tags=("${IMAGE_NAME}:${raw_tag}")
+          if [ "$clean_tag" != "$raw_tag" ]; then
+            tags+=("${IMAGE_NAME}:${clean_tag}")
+          fi
+
+          # Stable semver tags (vX.Y.Z without prerelease suffix) also advance minor/major/latest tags.
+          if [[ "$clean_tag" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            major="${BASH_REMATCH[1]}"
+            minor="${BASH_REMATCH[2]}"
+            tags+=("${IMAGE_NAME}:${major}.${minor}" "${IMAGE_NAME}:latest")
+            if [ "$major" -ge 1 ]; then
+              tags+=("${IMAGE_NAME}:${major}")
+            fi
+          fi
+
+          sources=()
+          for file in /tmp/digests/*; do
+            digest="$(basename "$file")"
+            sources+=("${IMAGE_NAME}@sha256:${digest}")
+          done
+
+          cmd=(docker buildx imagetools create)
+          for t in "${tags[@]}"; do
+            cmd+=(-t "$t")
+          done
+          cmd+=("${sources[@]}")
+          echo "Running: ${cmd[*]}"
+          "${cmd[@]}"
+          docker buildx imagetools inspect "${IMAGE_NAME}:${raw_tag}"

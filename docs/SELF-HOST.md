@@ -6,7 +6,7 @@
 
 한 사람이 PC와 휴대폰에서 같은 작업실을 사용하는 구성이에요. Linux 서버의 Docker Compose가 **Nginx HTTPS → Uimori 단일 프로세스 → 영구 SQLite**를 실행해요. 접속 토큰을 아는 기기는 같은 자료·채팅에 접근해요. 사용자별 계정·권한 분리는 없어요.
 
-호스트에 Tailscale이 있다면 [Tailscale 배포 안내](TAILSCALE-DEPLOY.md)의 별도 Compose로 Serve 또는 Funnel을 사용할 수도 있어요. Funnel은 휴대폰의 Tailscale 연결 없이 접속할 수 있는 공개 HTTPS 경로예요.
+호스트에 Tailscale이 있다면 [Tailscale 배포 안내](TAILSCALE-DEPLOY.md)의 별도 Compose로 Serve 또는 Funnel을 사용할 수도 있어요. Funnel은 휴대폰의 Tailscale 연결 없이 접속할 수 있는 공개 HTTPS 경로예요. 이미 Caddy·Traefik·Nginx Proxy Manager·Cloudflare Tunnel 같은 리버스 프록시를 운영 중이라면 [기존 리버스 프록시 구성](#기존-리버스-프록시와-ghcr-공식-이미지)으로 소스 빌드 없이 공식 이미지를 바로 띄울 수 있어요.
 
 ## 준비와 실행
 
@@ -108,6 +108,32 @@ curl -sS -X POST https://story.example.com/api/maintenance \
 기본 [Nginx 설정](../deploy/nginx.conf)의 프록시 요청 본문 한도는 **513 MiB**예요. 앱 서버 자체는 staged 업로드(`/api/uploads`)를 **1 GiB**, 이미지 포함 `.uimori` 아카이브를 **2 GiB**(메타데이터 **128 MiB**), native transfer JSON과 채팅 백업 JSON을 **256 MiB**까지 받아요. 또한 base64 방식 Risu 파일의 **64 MiB** 제한, 원문·번역 직접 저장의 HTTP 본문 **8 MiB** 제한 등 route별 검사를 계속 적용해요. 프록시 한도를 높여도 이 route별 제한은 바뀌지 않아요. [Nginx 본문 크기 제한](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size)
 
 다른 리버스 프록시를 사용한다면 동일한 조건을 유지해요. 호스트에서 앱을 직접 실행할 때는 Node `>=26.13.0 <27`, 빌드 산출물, 영구 `UIMORI_DB` 경로를 준비하고 `UIMORI_HOST=127.0.0.1`로 프록시만 접근하게 할 수 있어요. `/uimori` 같은 하위 경로 배포는 지원하지 않아요.
+
+## 기존 리버스 프록시와 GHCR 공식 이미지
+
+릴리스 태그가 발행되면 GitHub Container Registry에 `linux/amd64`·`linux/arm64` 멀티아키텍처 이미지(`ghcr.io/woduseh/uimori`)가 자동으로 게시돼요. 이미 Caddy, Traefik, Nginx Proxy Manager, Cloudflare Tunnel 같은 리버스 프록시가 HTTPS를 처리하고 있다면 [compose.proxy.yaml](../compose.proxy.yaml)로 소스 빌드 없이 바로 실행할 수 있어요.
+
+```sh
+cp deploy/proxy.env.example .env.self-host
+chmod 600 .env.self-host
+# .env.self-host에 UIMORI_PUBLIC_ORIGIN과 UIMORI_ACCESS_TOKEN을 채운 뒤 실행해요.
+docker compose --env-file .env.self-host -f compose.proxy.yaml pull
+docker compose --env-file .env.self-host -f compose.proxy.yaml up -d
+```
+
+- `compose.proxy.yaml`은 호스트의 `127.0.0.1:4310`에만 바인딩해 평문 포트가 외부에 노출되지 않도록 지켜요.
+- 프록시에서는 반드시 **원본 `Host`와 `Origin` 헤더를 그대로 전달**하고, SSE 스트리밍이 끊기지 않도록 **응답 버퍼링 해제**와 장시간 읽기 타임아웃(3600초 권장)을 설정해요.
+- 대용량 `.uimori` 아카이브(기본 Nginx 기준 513 MiB)를 업로드하려면 프록시 본문 한도도 맞춰 주세요. 특히 Cloudflare Tunnel 무료 구간처럼 외부 프록시 자체에 100 MiB 요청 제한이 있는 환경에서는 대용량 아카이브 업로드가 제한될 수 있어요.
+
+Caddy 예시:
+
+```caddyfile
+story.example.com {
+    reverse_proxy 127.0.0.1:4310 {
+        flush_interval -1
+    }
+}
+```
 
 ## 첫 접속 확인
 

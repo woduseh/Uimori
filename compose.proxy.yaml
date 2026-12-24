@@ -1,0 +1,63 @@
+name: uimori
+
+# Use this file when an existing reverse proxy (Caddy, Traefik, Nginx Proxy Manager,
+# Cloudflare Tunnel, etc.) terminates HTTPS in front of Uimori.
+# Keep the loopback binding (127.0.0.1) so unencrypted traffic is never exposed externally.
+services:
+  app:
+    # Pull the official multi-arch image from GHCR, or pin an exact release tag (e.g. :v1.0.0).
+    image: ${UIMORI_IMAGE:-ghcr.io/woduseh/uimori:latest}
+    # A single process owns this SQLite database and its background workers.
+    scale: 1
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file: .env.self-host
+    environment:
+      NODE_ENV: production
+      UIMORI_HOST: 0.0.0.0
+      UIMORI_PORT: "4310"
+      UIMORI_DB: /data/uimori.sqlite
+      UIMORI_BACKUP_DIR: /backups
+      UIMORI_PUBLIC_ORIGIN: ${UIMORI_PUBLIC_ORIGIN:?Set the exact HTTPS origin in .env.self-host}
+      UIMORI_ACCESS_TOKEN: ${UIMORI_ACCESS_TOKEN:?Set a random access token of at least 32 characters}
+    ports:
+      - "127.0.0.1:${UIMORI_LISTEN_PORT:-4310}:4310"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - data:/data
+      - backups:/backups
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - --input-type=module
+        - -e
+        - >-
+          const {get} = await import('node:http');
+          setTimeout(() => process.exit(1), 3000);
+          get('http://127.0.0.1:4310/api/session',
+          {headers: {Host: new URL(process.env.UIMORI_PUBLIC_ORIGIN).host}}, response => {
+          let body = ''; response.setEncoding('utf8');
+          response.on('data', chunk => body += chunk);
+          response.on('end', () => { try {
+          const session = JSON.parse(body);
+          process.exit(response.statusCode === 200 && session.required === true && session.authenticated === false ? 0 : 1);
+          } catch { process.exit(1); } });
+          }).on('error', () => process.exit(1));
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  backups:
+    name: ${UIMORI_BACKUP_VOLUME:-uimori_backups}
+  data:
+    name: ${UIMORI_DATA_VOLUME:-uimori_data}
