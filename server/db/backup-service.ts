@@ -59,10 +59,10 @@ const PRE_MIGRATION_BACKUP =
 const PRE_MIGRATION_RETAIN = 1;
 const defaults: BackupSettings = {
   revision: 0,
-  enabled: false,
+  enabled: true,
   hour: 3,
   minute: 0,
-  retain: 7,
+  retain: 2,
   nextRunAt: null,
 };
 type SavedState = Pick<BackupStatus, 'status' | 'lastSuccess' | 'error' | 'warning'>;
@@ -174,12 +174,19 @@ export class BackupService {
       )
       .run(key, JSON.stringify(value));
   }
-  settings(): BackupSettings {
-    return this.load<BackupSettings>(SETTINGS) ?? { ...defaults };
+  settings(now = new Date()): BackupSettings {
+    const saved = this.load<BackupSettings>(SETTINGS);
+    if (saved) return saved;
+    return {
+      ...defaults,
+      nextRunAt: defaults.enabled ? nextBackupAt(now, defaults.hour, defaults.minute) : null,
+    };
   }
   update({ enabled, hour, minute, retain }: UpdateBackupSettings): BackupSettings {
-    const current = this.settings();
-    const changedSchedule = !current.enabled || current.hour !== hour || current.minute !== minute;
+    const saved = this.load<BackupSettings>(SETTINGS);
+    const current = saved ?? defaults;
+    const changedSchedule =
+      !saved || !current.enabled || current.hour !== hour || current.minute !== minute;
     const next: BackupSettings = {
       revision: current.revision + 1,
       enabled,
@@ -394,7 +401,13 @@ export class BackupService {
     )
       this.start(true, now);
   }
-  listen() {
+  listen(now = new Date()) {
+    if (!this.load<BackupSettings>(SETTINGS) && defaults.enabled) {
+      this.save(SETTINGS, {
+        ...defaults,
+        nextRunAt: nextBackupAt(now, defaults.hour, defaults.minute),
+      });
+    }
     this.timer = setInterval(() => {
       try {
         this.tick();
@@ -405,7 +418,7 @@ export class BackupService {
     }, 60_000);
     this.timer.unref();
     try {
-      this.tick();
+      this.tick(now);
     } catch {
       this.state.error = 'BACKUP_SCHEDULE_FAILED';
       this.state.status = 'failed';

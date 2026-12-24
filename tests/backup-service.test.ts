@@ -62,7 +62,8 @@ test('consistent snapshot restores saved prose, blobs and settings without start
   store.db
     .prepare('INSERT INTO app_metadata VALUES(?,?)')
     .run('synthetic-private-setting', 'retained');
-  expect(service.settings()).toMatchObject({ enabled: false, retain: 7, hour: 3 });
+  expect(service.settings()).toMatchObject({ enabled: true, retain: 2, hour: 3, minute: 0 });
+  expect(service.settings().nextRunAt).toBeTruthy();
   service.start();
   expect(() => service.start()).toThrow('BACKUP_RUNNING');
   await service.settle();
@@ -279,4 +280,41 @@ test('maintenance counts an admitted backup until its asynchronous work settles'
     { timeout: 5000, interval: 10 }
   );
   expect((await app.inject('/api/backups')).json().status).toBe('failed');
+});
+
+test('fresh workspaces default to daily 03:00 KST with 2 retained backups without immediate boot backup, while preserving saved preferences', async () => {
+  const { service: fresh } = fixture();
+  const bootTime = new Date('2026-12-24T02:00:00Z');
+  fresh.listen(bootTime);
+  await fresh.settle();
+  expect(await fresh.list()).toHaveLength(0);
+  expect(fresh.settings()).toMatchObject({
+    enabled: true,
+    hour: 3,
+    minute: 0,
+    retain: 2,
+    nextRunAt: '2026-12-24T18:00:00.000Z',
+  });
+
+  // Once the scheduled slot passes, tick triggers automatic backup and enforces retain=2.
+  fresh.tick(new Date('2026-12-24T18:00:01Z'));
+  await fresh.settle();
+  fresh.tick(new Date('2026-12-25T18:00:01Z'));
+  await fresh.settle();
+  fresh.tick(new Date('2026-12-26T18:00:01Z'));
+  await fresh.settle();
+  expect(await fresh.list()).toHaveLength(2);
+
+  // Existing workspaces with an explicit saved preference keep their own setting on listen().
+  const { service: existing } = fixture();
+  existing.update({ enabled: false, hour: 4, minute: 30, retain: 7 });
+  existing.listen(bootTime);
+  await existing.settle();
+  expect(existing.settings()).toMatchObject({
+    enabled: false,
+    hour: 4,
+    minute: 30,
+    retain: 7,
+    nextRunAt: null,
+  });
 });

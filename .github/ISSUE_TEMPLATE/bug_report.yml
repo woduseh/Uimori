@@ -1,0 +1,64 @@
+name: 버그 리포트 (Bug Report)
+description: 동작 오류, 깨진 화면, 가져오기·백업 문제를 제보해요.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        API 키, 접속 토큰, 개인 원고나 실제 DB 파일은 첨부하지 말아 주세요.
+  - type: input
+    id: version
+    attributes:
+      label: Uimori 버전 및 DB 스키마
+      description: 설정 → 앱 정보에서 확인할 수 있어요.
+      placeholder: 예) v0.73.1 / 스키마 31
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: 실행 환경
+      options:
+        - Docker Compose (Nginx HTTPS)
+        - Docker Compose (Tailscale)
+        - Docker Compose (별도 리버스 프록시)
+        - 로컬 Windows (Node)
+        - 로컬 Linux / macOS (Node)
+        - 기타
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: 브라우저 및 기기
+      placeholder: 예) Windows Chrome 134 / Android Chrome PWA
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 문제 현상 및 재현 순서
+      description: 어떤 작업을 할 때 어떤 오류가 발생했는지 구체적으로 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 동작
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: 오류 메시지 또는 서버 로그 (선택)
+      description: 민감한 값(토큰·키·개인 도메인)은 가리고 붙여 넣어 주세요.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 확인 사항
+      options:
+        - label: API 키, 접속 토큰, 개인 원고가 포함되지 않았음을 확인했어요.
+          required: true
