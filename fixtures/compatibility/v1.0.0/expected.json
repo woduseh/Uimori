@@ -1,0 +1,31 @@
+{
+  "baselineVersion": "1.0.0",
+  "schemaVersion": 31,
+  "nativeWork": {
+    "title": "등대항의 사라진 항해 일지",
+    "moduleTitle": "등대항 공통 규칙 모듈",
+    "personaTitle": "기록관 에드워드",
+    "transferVersion": 9,
+    "scriptHooks": ["onAction", "renderView", "projectContext", "renderOpening"],
+    "entitySlugs": ["keeper-arthur", "north-lighthouse"],
+    "epistemicSlugs": ["hidden-logbook"],
+    "imageSha256": "c5009f1a5d4da674a32287ebdc5b81b35899db3cb73a72c6bf5e3df084de47c1",
+    "fontSha256": "37abaa02c0e0046974e30cd4612e926fb31d231221040cae691d684912e5028f"
+  },
+  "risuCard": {
+    "title": "시계탑의 기록자",
+    "transferVersion": 1
+  },
+  "chat": {
+    "title": "등대항 조사 기록",
+    "sceneCount": 3,
+    "scene1Text": "아서는 랜턴을 낮추며 낮게 중얼거렸다. \"바다가 삼킨 기록은 묻지 않는 법일세.\"",
+    "scene2Text": "회상 속 항만청 창구에서 받은 황동 열쇠에는 숫자 1891이 새겨져 있었다.",
+    "scene1Title": "등대지기의 경고",
+    "bookmarkLabel": "중요 증언",
+    "ledgerClaimId": "claim-arthur-warning",
+    "rootWorkStateClues": 1,
+    "scene1WorkStateClues": 2,
+    "scene2ReadScopeMode": "flashback"
+  }
+}
