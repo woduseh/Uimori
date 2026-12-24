@@ -125,19 +125,24 @@ export type WorkClientUiAction =
 
 const SAFE_KEY_RE = /^[A-Za-z0-9_.-]{1,100}$/u;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+export const WORK_STATE_MAX_VALUE_DEPTH = 16;
 
 function failAction(reason: string): never {
   throw new ValidationError(400, 'INVALID_REQUEST', reason);
 }
 
-function isJsonVal(val: unknown, depth = 0): val is Json {
-  if (depth > 16) return false;
+export function isValidWorkStateValue(val: unknown, depth = 0): val is Json {
+  if (depth > WORK_STATE_MAX_VALUE_DEPTH) return false;
   if (val === null || typeof val === 'string' || typeof val === 'boolean') return true;
   if (typeof val === 'number') return Number.isFinite(val);
-  if (Array.isArray(val)) return val.every((v) => isJsonVal(v, depth + 1));
+  if (Array.isArray(val)) return val.every((v) => isValidWorkStateValue(v, depth + 1));
   if (val !== null && typeof val === 'object') {
-    return Object.entries(val as Record<string, unknown>).every(
-      ([k, v]) => !FORBIDDEN_KEYS.has(k) && isJsonVal(v, depth + 1)
+    const proto = Object.getPrototypeOf(val);
+    if (proto !== Object.prototype && proto !== null) return false;
+    return Object.getOwnPropertyNames(val).every(
+      (k) =>
+        !FORBIDDEN_KEYS.has(k) &&
+        isValidWorkStateValue((val as Record<string, unknown>)[k], depth + 1)
     );
   }
   return false;
@@ -189,7 +194,7 @@ export function validateWorkStateMutationOps(raw: unknown): WorkStateMutationOp[
         return { type: 'toggleControl', fieldId: assertSafeKey(op.fieldId, 'CONTROL') };
       case 'setState': {
         const key = assertSafeKey(op.key, 'STATE');
-        if (!isJsonVal(op.value)) failAction('STATE_VALUE_INVALID');
+        if (!isValidWorkStateValue(op.value)) failAction('STATE_VALUE_INVALID');
         return { type: 'setState', key, value: op.value };
       }
       case 'patchState': {
@@ -201,7 +206,7 @@ export function validateWorkStateMutationOps(raw: unknown): WorkStateMutationOp[
         const patch: Record<string, Json> = {};
         for (const [k, v] of entries) {
           const safeK = assertSafeKey(k, 'STATE');
-          if (!isJsonVal(v)) failAction('STATE_VALUE_INVALID');
+          if (!isValidWorkStateValue(v)) failAction('STATE_VALUE_INVALID');
           patch[safeK] = v;
         }
         return { type: 'patchState', patch };
@@ -227,7 +232,7 @@ export function validateWorkStateMutationOps(raw: unknown): WorkStateMutationOp[
         return { type: 'toggleState', key: assertSafeKey(op.key, 'STATE') };
       case 'appendState': {
         const key = assertSafeKey(op.key, 'STATE');
-        if (!isJsonVal(op.item)) failAction('APPEND_STATE_ITEM_INVALID');
+        if (!isValidWorkStateValue(op.item, 1)) failAction('APPEND_STATE_ITEM_INVALID');
         let maxLength: number | undefined;
         if (op.maxLength !== undefined) {
           const n = Number(op.maxLength);
@@ -274,7 +279,7 @@ export function validateWorkStateMutationOps(raw: unknown): WorkStateMutationOp[
           if (trimmed !== '$value' && (!SAFE_KEY_RE.test(trimmed) || FORBIDDEN_KEYS.has(trimmed))) {
             failAction('REMOVE_STATE_MATCH_KEY_INVALID');
           }
-          if (!isJsonVal(op.matchValue)) failAction('REMOVE_STATE_MATCH_VALUE_INVALID');
+          if (!isValidWorkStateValue(op.matchValue)) failAction('REMOVE_STATE_MATCH_VALUE_INVALID');
           matchKey = trimmed;
           matchValue = op.matchValue;
         }
@@ -689,7 +694,7 @@ export function parseDeclarativeElementActions(
     if (dataset.uiPayload?.trim()) {
       try {
         const parsed = JSON.parse(dataset.uiPayload) as unknown;
-        if (isJsonVal(parsed)) payload = parsed;
+        if (isValidWorkStateValue(parsed)) payload = parsed;
       } catch {
         payload = dataset.uiPayload;
       }

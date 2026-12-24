@@ -42,7 +42,11 @@ import {
 } from '../../core/narrative-ledger.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { mapJsonStrings } from '../../core/portable-media-refs.js';
-import { WORK_STATE_MAX_JSON_BYTES, WORK_STATE_MAX_KEYS } from '../../core/work-state-actions.js';
+import {
+  isValidWorkStateValue,
+  WORK_STATE_MAX_JSON_BYTES,
+  WORK_STATE_MAX_KEYS,
+} from '../../core/work-state-actions.js';
 import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { exportChatTranscript, importChatTranscript } from './chat-transcript.js';
@@ -180,20 +184,12 @@ export function captureChatCopy(
   const rootCp = getCheckpoint(ROOT_SCENE_CHECKPOINT_ID);
   const promoteText = (text: string) => independentTextMedia(store, text);
   const rootWorkControls =
-    rootCp?.workControls !== undefined ? structuredClone(rootCp.workControls) : undefined;
+    rootCp?.workControls !== undefined
+      ? mapJsonStrings(structuredClone(rootCp.workControls), promoteText)
+      : undefined;
   const rootWorkState =
     rootCp?.workState !== undefined
-      ? (() => {
-          const cloned = structuredClone(rootCp.workState);
-          const promoted = mapJsonStrings(cloned, promoteText);
-          if (
-            promoted !== cloned &&
-            Buffer.byteLength(JSON.stringify(promoted), 'utf8') > WORK_STATE_MAX_JSON_BYTES
-          ) {
-            return cloned;
-          }
-          return promoted;
-        })()
+      ? mapJsonStrings(structuredClone(rootCp.workState), promoteText)
       : undefined;
   return {
     transcript,
@@ -251,26 +247,22 @@ const FORBIDDEN_WORK_STATE_KEYS = new Set(['__proto__', 'constructor', 'prototyp
 
 export function validatePortableWorkState(value: unknown): Record<string, unknown> | undefined {
   if (value === undefined) return undefined;
-  const checkJson = (node: unknown, depth: number): boolean => {
-    if (depth > 16) return false;
-    if (node === null || typeof node === 'string' || typeof node === 'boolean') return true;
-    if (typeof node === 'number') return Number.isFinite(node);
-    if (Array.isArray(node)) return node.every((item) => checkJson(item, depth + 1));
-    if (typeof node === 'object') {
-      const proto = Object.getPrototypeOf(node);
-      if (proto !== Object.prototype && proto !== null) return false;
-      for (const key of Object.getOwnPropertyNames(node)) {
-        if (FORBIDDEN_WORK_STATE_KEYS.has(key)) return false;
-        if (!checkJson((node as Record<string, unknown>)[key], depth + 1)) return false;
-      }
-      return true;
-    }
-    return false;
-  };
-  if (!value || typeof value !== 'object' || Array.isArray(value) || !checkJson(value, 0)) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
   }
-  const topKeys = Object.keys(value as Record<string, unknown>);
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new AppError(400, 'CHAT_BACKUP_INVALID');
+  }
+  const topKeys = Object.getOwnPropertyNames(value);
+  for (const key of topKeys) {
+    if (
+      FORBIDDEN_WORK_STATE_KEYS.has(key) ||
+      !isValidWorkStateValue((value as Record<string, unknown>)[key], 0)
+    ) {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+  }
   if (
     topKeys.length > WORK_STATE_MAX_KEYS ||
     Buffer.byteLength(JSON.stringify(value), 'utf8') > WORK_STATE_MAX_JSON_BYTES

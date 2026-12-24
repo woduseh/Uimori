@@ -144,6 +144,15 @@ export function exportNativeArchive(
   const optionalImageHashes = new Set<string>();
   const optionalMediaHashes = new Set<string>();
   for (const copy of backup?.chats ?? []) {
+    validatePortableWorkControlsState(copy.state as Record<string, unknown>);
+    if (copy.state.rootWorkState !== undefined) {
+      validatePortableWorkState(copy.state.rootWorkState);
+    }
+    for (const message of copy.state.messages ?? []) {
+      if (message.workState !== undefined) {
+        validatePortableWorkState(message.workState);
+      }
+    }
     for (const entry of copy.transcript.entries)
       for (const image of entry.requestImages ?? []) {
         hashes.add(image.hash);
@@ -334,7 +343,6 @@ export async function prepareNativeArchive(
       invalid();
     }
     const raw = record(value);
-    fields(raw, ['format', 'version', 'kind', 'resources', 'images', 'media', 'backup']);
     if (
       raw.format === NATIVE_ARCHIVE_FORMAT &&
       typeof raw.version === 'number' &&
@@ -343,6 +351,7 @@ export async function prepareNativeArchive(
     ) {
       throw new AppError(400, 'NATIVE_TRANSFER_UNSUPPORTED_VERSION');
     }
+    fields(raw, ['format', 'version', 'kind', 'resources', 'images', 'media', 'backup']);
     if (
       raw.format !== NATIVE_ARCHIVE_FORMAT ||
       raw.version !== NATIVE_ARCHIVE_VERSION ||
@@ -363,7 +372,6 @@ export async function prepareNativeArchive(
       invalid();
     if (manifest.backup) {
       const backup = record(manifest.backup);
-      fields(backup, ['format', 'version', 'createdAt', 'title', 'chats', 'notices']);
       if (
         backup.format === CHAT_BACKUP_FORMAT &&
         typeof backup.version === 'number' &&
@@ -372,6 +380,7 @@ export async function prepareNativeArchive(
       ) {
         throw new AppError(400, 'NATIVE_TRANSFER_UNSUPPORTED_VERSION');
       }
+      fields(backup, ['format', 'version', 'createdAt', 'title', 'chats', 'notices']);
       if (
         backup.format !== CHAT_BACKUP_FORMAT ||
         backup.version !== CHAT_BACKUP_VERSION ||
@@ -612,6 +621,15 @@ export async function prepareNativeArchive(
             copy.state.rootWorkControls,
             rewriteOptionalBlob
           );
+        }
+        if (copy.state.workSession?.initialValues !== undefined) {
+          copy.state.workSession = {
+            ...copy.state.workSession,
+            initialValues: mapJsonStrings(
+              copy.state.workSession.initialValues,
+              rewriteOptionalBlob
+            ),
+          };
         }
         if (Array.isArray(copy.state.narrativeLedger) && copy.state.narrativeLedger.length) {
           copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({

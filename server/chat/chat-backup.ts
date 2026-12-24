@@ -221,7 +221,6 @@ function remapRestoredResources(
 
 function checkedBackup(value: unknown, binary = false): ChatBackup {
   const body = record(value);
-  fields(body, ['format', 'version', 'createdAt', 'title', 'resources', 'chats', 'notices']);
   if (
     body.format === CHAT_BACKUP_FORMAT &&
     typeof body.version === 'number' &&
@@ -230,6 +229,7 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
   ) {
     throw new AppError(400, 'NATIVE_TRANSFER_UNSUPPORTED_VERSION');
   }
+  fields(body, ['format', 'version', 'createdAt', 'title', 'resources', 'chats', 'notices']);
   if (
     body.format !== CHAT_BACKUP_FORMAT ||
     body.version !== CHAT_BACKUP_VERSION ||

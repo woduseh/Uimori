@@ -339,7 +339,7 @@ describe('v1.0.0 permanent compatibility fixtures', () => {
       EXPECTED.nativeWork.fontSha256
     );
 
-    // Re-export imported Native Work and verify it still produces a valid v9 archive
+    // Re-export imported Native Work and re-import into a second empty workspace
     const reBundle = captureResourceBundle(
       dst,
       [{ kind: 'content', id: importedWork!.id }],
@@ -347,9 +347,25 @@ describe('v1.0.0 permanent compatibility fixtures', () => {
     );
     expect(reBundle.version).toBe(EXPECTED.nativeWork.transferVersion);
     const reZip = await collectStream(exportNativeArchive(dst, reBundle));
-    expect(reZip.byteLength).toBeGreaterThan(0);
+    const { store: dst2 } = createEmptyStore();
+    const rePrepared = await prepareNativeArchive(
+      dst2,
+      stageArchiveUpload(dst2, reZip),
+      'resources'
+    );
+    const reReceipt = applyNativeArchive(dst2, {
+      preparedId: rePrepared.preparedId,
+      digest: rePrepared.digest,
+      idempotencyKey: `compat-native-reimport-${randomUUID()}`,
+    });
+    expect(reReceipt.created).toBe(true);
+    expect(
+      dst2.product
+        .all('content')
+        .some((item) => isNativeWorkContent(item) && item.title === EXPECTED.nativeWork.title)
+    ).toBe(true);
 
-    // 2. Legacy Risu v1 bundle
+    // 2. Legacy Risu v1 bundle (import + re-export + re-import into a fresh workspace)
     const { store: risuDst } = createEmptyStore();
     const risuZipBytes = readFileSync(join(FIXTURE_DIR, 'risu-card-bundle.uimori'));
     const risuPrepared = await prepareNativeArchive(
@@ -363,8 +379,32 @@ describe('v1.0.0 permanent compatibility fixtures', () => {
       idempotencyKey: `compat-risu-${randomUUID()}`,
     });
     expect(risuReceipt.created).toBe(true);
+    const importedRisu = risuDst.product
+      .all('content')
+      .find((item) => isLegacyRisuContent(item) && item.title === EXPECTED.risuCard.title);
+    expect(importedRisu).toBeDefined();
+
+    const reRisuBundle = captureResourceBundle(
+      risuDst,
+      [{ kind: 'content', id: importedRisu!.id }],
+      'preserve'
+    );
+    expect(reRisuBundle.version).toBe(EXPECTED.risuCard.transferVersion);
+    const reRisuZip = await collectStream(exportNativeArchive(risuDst, reRisuBundle));
+    const { store: risuDst2 } = createEmptyStore();
+    const reRisuPrepared = await prepareNativeArchive(
+      risuDst2,
+      stageArchiveUpload(risuDst2, reRisuZip),
+      'resources'
+    );
+    const reRisuReceipt = applyNativeArchive(risuDst2, {
+      preparedId: reRisuPrepared.preparedId,
+      digest: reRisuPrepared.digest,
+      idempotencyKey: `compat-risu-reimport-${randomUUID()}`,
+    });
+    expect(reRisuReceipt.created).toBe(true);
     expect(
-      risuDst.product
+      risuDst2.product
         .all('content')
         .some((item) => isLegacyRisuContent(item) && item.title === EXPECTED.risuCard.title)
     ).toBe(true);

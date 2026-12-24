@@ -10,7 +10,6 @@ import {
 } from '../../core/narrative-ledger.js';
 import type { NativeOpeningStaging } from '../../core/native-work.js';
 import { mapJsonStrings } from '../../core/portable-media-refs.js';
-import { WORK_STATE_MAX_JSON_BYTES } from '../../core/work-state-actions.js';
 import type { SourceHistoryItem } from '../../core/source-history.js';
 import type { NativeRisuAuthored } from '../../core/risu-native-execution.js';
 import type { RunSnapshot } from '../../core/types.js';
@@ -261,17 +260,6 @@ export function captureCopiedMessages(
   });
 }
 
-function promoteBoundedWorkState(
-  state: Record<string, unknown>,
-  transform: (text: string) => string
-): Record<string, unknown> {
-  const promoted = mapJsonStrings(state, transform);
-  if (promoted === state) return state;
-  return Buffer.byteLength(JSON.stringify(promoted), 'utf8') <= WORK_STATE_MAX_JSON_BYTES
-    ? promoted
-    : state;
-}
-
 export function mapCopiedMessageTexts(
   messages: CopiedMessageState[],
   transform: (text: string) => string
@@ -280,24 +268,14 @@ export function mapCopiedMessageTexts(
     for (const item of state.changes?.updated ?? [])
       item.message.text = transform(item.message.text);
     for (const message of state.authored?.messages ?? []) message.data = transform(message.data);
+    if (state.workControls !== undefined) {
+      state.workControls = mapJsonStrings(state.workControls, transform);
+    }
     if (state.workState !== undefined) {
-      state.workState = promoteBoundedWorkState(state.workState, transform);
+      state.workState = mapJsonStrings(state.workState, transform);
     }
     if (state.scriptReplay !== undefined) {
-      state.scriptReplay = {
-        ...state.scriptReplay,
-        ...(state.scriptReplay.baseWorkState
-          ? { baseWorkState: promoteBoundedWorkState(state.scriptReplay.baseWorkState, transform) }
-          : {}),
-        ...(state.scriptReplay.appliedWorkState
-          ? {
-              appliedWorkState: promoteBoundedWorkState(
-                state.scriptReplay.appliedWorkState,
-                transform
-              ),
-            }
-          : {}),
-      };
+      state.scriptReplay = mapJsonStrings(state.scriptReplay, transform);
     }
   }
 }

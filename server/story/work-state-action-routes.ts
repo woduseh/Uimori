@@ -5,6 +5,7 @@ import { storyOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
 import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
 import { filterGalleryOpenings, pickRandomOpeningId } from '../../core/opening-gallery.js';
+import { mapJsonStrings } from '../../core/portable-media-refs.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { defaultWorkValues, type WorkValues } from '../../core/work-fields.js';
 import { validateNativeWorkScripts } from '../../core/work-script-types.js';
@@ -17,6 +18,7 @@ import {
 } from '../../core/work-state-actions.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { isSourceAuthoredOpening } from '../chat/authored-opening.js';
+import { independentTextMedia } from '../chat/chat-media.js';
 import {
   assertNoActiveRuns,
   readSceneCheckpoint,
@@ -175,8 +177,9 @@ export function applyChatWorkStateAction(
 
     let reduced: ReturnType<typeof reduceWorkStateMutations>;
     try {
+      const promoteText = (text: string) => independentTextMedia(store, text);
       reduced = reduceWorkStateMutations({
-        ops,
+        ops: mapJsonStrings(ops, promoteText),
         fields,
         baseControls,
         baseState,
@@ -546,11 +549,12 @@ export async function executeChatWorkScriptAction(
 
     let reduced: ReturnType<typeof reduceWorkStateMutations>;
     try {
+      const promoteText = (text: string) => independentTextMedia(store, text);
       reduced = reduceWorkStateMutations({
-        ops,
+        ops: mapJsonStrings(ops, promoteText),
         fields,
         baseControls: baseControls ?? liveControls,
-        baseState: hookRes.nextState,
+        baseState: mapJsonStrings(hookRes.nextState, promoteText),
         rollDie: (sides) => randomInt(1, sides + 1),
         ...(outfitEntityById.size > 0
           ? {
