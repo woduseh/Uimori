@@ -1427,5 +1427,27 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
       xRatio: 0.4,
       yRatio: 0.5,
     });
+
+    // Left-edge avoidance only dodges the vertical band occupied by .scene-navigator
+    const desktopBounds = computeDockSafeBounds({
+      stageWidth: 1800,
+      stageHeight: 900,
+      fabWidth: 50,
+      fabHeight: 50,
+      insetX: 16,
+      insetY: 14,
+      leftClearance: 0,
+      leftAvoidance: { minLeft: 70, top: 320, bottom: 580 },
+      topClearance: 0,
+    });
+    expect(clampDockCoords(0, 14, desktopBounds)).toEqual({ left: 16, top: 14 });
+    expect(clampDockCoords(0, 820, desktopBounds)).toEqual({ left: 16, top: 820 });
+    expect(clampDockCoords(0, 420, desktopBounds)).toEqual({ left: 70, top: 420 });
+    const topLeftAnchor = snapStageDragAnchor(0, 14, desktopBounds, 'edge');
+    expect(topLeftAnchor).toEqual({ mode: 'edge', edge: 'left', xRatio: 0, yRatio: 0 });
+    expect(resolveStageDragCoords(topLeftAnchor, desktopBounds)).toEqual({ left: 16, top: 14 });
+    const midLeftAnchor = snapStageDragAnchor(0, 420, desktopBounds, 'edge');
+    expect(midLeftAnchor.edge).toBe('left');
+    expect(resolveStageDragCoords(midLeftAnchor, desktopBounds)).toEqual({ left: 70, top: 420 });
   });
 });

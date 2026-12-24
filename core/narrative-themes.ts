@@ -3,7 +3,7 @@ import { BUILTIN_PALETTES } from './theme-palettes.js';
 import { builtinThemeAsset } from './builtin-theme-assets.js';
 
 const commonApp = `
-.story-workspace { container: narrative-workspace / inline-size; background: var(--bg); --reader-column: calc(var(--reading-width) + 340px); --scene-column: calc(var(--reading-width) + 340px); }
+.story-workspace { container: narrative-workspace / inline-size; background: var(--bg); --reader-column: calc(var(--reading-width) + 340px); }
 .reader-stage > [data-uimori-part="gallery"] { display: none; }
 .reader:has([data-uimori-part="scene-portraits"]) > .story-context { display: none; }
 .reader-scrollport { background: var(--bg); container: narrative-reader / size; }
@@ -112,7 +112,7 @@ export const letterTheme: ThemeDefinition = {
   appCss:
     commonApp +
     `
-.story-workspace { --reader-column: calc(var(--reading-width) + 96px); --scene-column: calc(var(--reading-width) + 96px); }
+.story-workspace { --reader-column: calc(var(--reading-width) + 96px); }
 .reader { width: min(100%, calc(var(--reading-width) + 96px)); }
 @container narrative-workspace (min-width: 851px) { .reader [data-uimori-body-scroll] { max-height: clamp(220px, calc(100dvh - 630px - var(--control-h) - 12px), 520px); } }
 /* The request is a ruled note clipped above the letter. */

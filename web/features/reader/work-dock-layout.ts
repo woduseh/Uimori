@@ -19,19 +19,40 @@ export type StageDragAnchor = {
 
 type StoredStageDrags = Partial<Record<DockViewportMode, Record<string, StageDragAnchor>>>;
 
+export type DockLeftAvoidance = {
+  minLeft: number;
+  top: number;
+  bottom: number;
+};
+
 export type DockSafeBounds = {
   minLeft: number;
   maxLeft: number;
   minTop: number;
   maxTop: number;
+  fabHeight?: number;
+  leftAvoidance?: DockLeftAvoidance;
 };
 
 export const DOCK_DRAG_THRESHOLD_PX = 6;
 export const DOCK_KEYBOARD_STEP_RATIO = 0.1;
+const LEFT_AVOIDANCE_VERTICAL_PAD_PX = 8;
 
 function clamp(value: number, min: number, max: number): number {
   if (max <= min) return min;
   return Math.min(max, Math.max(min, value));
+}
+
+function effectiveMinLeft(top: number, bounds: DockSafeBounds): number {
+  const avoidance = bounds.leftAvoidance;
+  if (!avoidance) return bounds.minLeft;
+  const fabHeight = Math.max(0, bounds.fabHeight ?? 0);
+  const fabBottom = top + fabHeight;
+  const overlapsVertically =
+    fabBottom > avoidance.top - LEFT_AVOIDANCE_VERTICAL_PAD_PX &&
+    top < avoidance.bottom + LEFT_AVOIDANCE_VERTICAL_PAD_PX;
+  if (!overlapsVertically) return bounds.minLeft;
+  return clamp(avoidance.minLeft, bounds.minLeft, bounds.maxLeft);
 }
 
 export function computeDockSafeBounds(params: {
@@ -42,6 +63,7 @@ export function computeDockSafeBounds(params: {
   insetX: number;
   insetY: number;
   leftClearance?: number;
+  leftAvoidance?: DockLeftAvoidance;
   topClearance?: number;
 }): DockSafeBounds {
   const insetX = Math.max(0, params.insetX);
@@ -50,6 +72,24 @@ export function computeDockSafeBounds(params: {
   const minTop = Math.max(insetY, Math.ceil(params.topClearance ?? 0) + insetY);
   const maxLeft = Math.max(minLeft, Math.floor(params.stageWidth - params.fabWidth - insetX));
   const maxTop = Math.max(minTop, Math.floor(params.stageHeight - params.fabHeight - insetY));
+  if (
+    params.leftAvoidance &&
+    params.leftAvoidance.minLeft > minLeft &&
+    params.leftAvoidance.bottom > params.leftAvoidance.top
+  ) {
+    return {
+      minLeft,
+      maxLeft,
+      minTop,
+      maxTop,
+      fabHeight: Math.max(0, params.fabHeight),
+      leftAvoidance: {
+        minLeft: Math.min(maxLeft, Math.ceil(params.leftAvoidance.minLeft)),
+        top: params.leftAvoidance.top,
+        bottom: params.leftAvoidance.bottom,
+      },
+    };
+  }
   return { minLeft, maxLeft, minTop, maxTop };
 }
 
@@ -58,9 +98,11 @@ export function clampDockCoords(
   top: number,
   bounds: DockSafeBounds
 ): { left: number; top: number } {
+  const clampedTop = Math.round(clamp(top, bounds.minTop, bounds.maxTop));
+  const minLeft = effectiveMinLeft(clampedTop, bounds);
   return {
-    left: Math.round(clamp(left, bounds.minLeft, bounds.maxLeft)),
-    top: Math.round(clamp(top, bounds.minTop, bounds.maxTop)),
+    left: Math.round(clamp(left, minLeft, bounds.maxLeft)),
+    top: clampedTop,
   };
 }
 
@@ -95,13 +137,15 @@ export function resolveStageDragCoords(
 ): { left: number; top: number } {
   const spanX = bounds.maxLeft - bounds.minLeft;
   const spanY = bounds.maxTop - bounds.minTop;
-  const left =
+  const top = Math.round(bounds.minTop + clamp(anchor.yRatio, 0, 1) * spanY);
+  const minLeft = effectiveMinLeft(top, bounds);
+  const rawLeft =
     anchor.mode === 'free'
       ? Math.round(bounds.minLeft + clamp(anchor.xRatio, 0, 1) * spanX)
       : anchor.edge === 'left'
-        ? bounds.minLeft
+        ? minLeft
         : bounds.maxLeft;
-  const top = Math.round(bounds.minTop + clamp(anchor.yRatio, 0, 1) * spanY);
+  const left = Math.round(clamp(rawLeft, minLeft, bounds.maxLeft));
   return { left, top };
 }
 
