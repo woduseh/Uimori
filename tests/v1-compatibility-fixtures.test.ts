@@ -123,7 +123,7 @@ describe('v1.0.0 permanent compatibility fixtures', () => {
     const sqliteInput = join(tempDir, 'v1-workspace.sqlite');
     writeFileSync(
       sqliteInput,
-      gunzipSync(readFileSync(join(FIXTURE_DIR, 'workspace-backup.sqlite.gz')))
+      gunzipSync(readFileSync(join(FIXTURE_DIR, 'workspace-backup.db.gz')))
     );
 
     const restoredDir = join(tempDir, 'restored');
