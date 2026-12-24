@@ -29,6 +29,8 @@ import {
 } from '../../core/portable-media-refs.js';
 import { sha256Hex } from '../../core/sha256.js';
 import {
+  NATIVE_ARCHIVE_FORMAT,
+  NATIVE_ARCHIVE_VERSION,
   NATIVE_TRANSFER_VERSION_V6,
   type NativeTransferPrepare,
 } from '../../core/native-transfer.js';
@@ -215,8 +217,8 @@ export function exportNativeArchive(
       };
     });
     const manifest: NativeArchiveManifest = {
-      format: 'uimori-archive',
-      version: 1,
+      format: NATIVE_ARCHIVE_FORMAT,
+      version: NATIVE_ARCHIVE_VERSION,
       kind: backup ? 'chat' : 'resources',
       resources,
       images,
@@ -320,8 +322,16 @@ export async function prepareNativeArchive(
     const raw = record(value);
     fields(raw, ['format', 'version', 'kind', 'resources', 'images', 'media', 'backup']);
     if (
-      raw.format !== 'uimori-archive' ||
-      raw.version !== 1 ||
+      raw.format === NATIVE_ARCHIVE_FORMAT &&
+      typeof raw.version === 'number' &&
+      Number.isSafeInteger(raw.version) &&
+      raw.version > NATIVE_ARCHIVE_VERSION
+    ) {
+      throw new AppError(400, 'NATIVE_TRANSFER_UNSUPPORTED_VERSION');
+    }
+    if (
+      raw.format !== NATIVE_ARCHIVE_FORMAT ||
+      raw.version !== NATIVE_ARCHIVE_VERSION ||
       raw.kind !== kind ||
       !Array.isArray(raw.images) ||
       raw.images.length > RISU_AGGREGATE_IMAGES_MAX ||
@@ -340,6 +350,14 @@ export async function prepareNativeArchive(
     if (manifest.backup) {
       const backup = record(manifest.backup);
       fields(backup, ['format', 'version', 'createdAt', 'title', 'chats', 'notices']);
+      if (
+        backup.format === CHAT_BACKUP_FORMAT &&
+        typeof backup.version === 'number' &&
+        Number.isSafeInteger(backup.version) &&
+        backup.version > CHAT_BACKUP_VERSION
+      ) {
+        throw new AppError(400, 'NATIVE_TRANSFER_UNSUPPORTED_VERSION');
+      }
       if (
         backup.format !== CHAT_BACKUP_FORMAT ||
         backup.version !== CHAT_BACKUP_VERSION ||
