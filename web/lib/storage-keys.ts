@@ -124,6 +124,9 @@ export const storageKeys = {
     (chatId: string, sourceId: string) => joined(chatId, sourceId),
     { cap: 100 }
   ),
+  dismissedWorkControlsBanner: keyed('uimori:dismissed-work-controls-banner:', local, 'chat', one, {
+    cap: 200,
+  }),
   illustrationCollapsed: keyed('uimori:illustration-collapsed:', local, 'illustration', one, {
     cap: 500,
   }),
@@ -267,6 +270,8 @@ function chatOf(key: string): string | undefined {
     const sep = rest.indexOf(':');
     return sep > 0 ? rest.slice(0, sep) : rest || undefined;
   }
+  if (key.startsWith(storageKeys.dismissedWorkControlsBanner.prefix))
+    return key.slice(storageKeys.dismissedWorkControlsBanner.prefix.length);
   if (key.startsWith(storageKeys.draft.prefix)) return key.slice(storageKeys.draft.prefix.length);
   if (key.startsWith(storageKeys.queuedRequest.prefix))
     return key.slice(storageKeys.queuedRequest.prefix.length);

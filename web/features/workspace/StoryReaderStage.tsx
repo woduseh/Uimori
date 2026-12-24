@@ -51,12 +51,15 @@ import { ResponseDisplay } from '../reader/StreamingResponse.js';
 import { ThemeBackground } from '../settings/ThemeBackground.js';
 import { THEME_BODY_SCROLL_SELECTOR } from '../settings/theme-body-scroll.js';
 import { TurnActivity } from '../story/TurnActivity.js';
-import { WorkStartSummaryCard } from '../story/WorkStartSummaryCard.js';
+import { WorkStartControlsBanner, WorkStartSummaryCard } from '../story/WorkStartSummaryCard.js';
 import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { applyComposerPrefillText } from '../story/composer-draft.js';
 import type { StoryState } from '../story/useStory.js';
-import type { CustomViewMetaContext } from '../../../core/custom-views.js';
+import {
+  extractStandaloneCustomViewTag,
+  type CustomViewMetaContext,
+} from '../../../core/custom-views.js';
 import type { WorkScriptUiEffect } from '../../../core/work-script-types.js';
 import type {
   CustomViewScriptRuntimeEnv,
@@ -861,6 +864,31 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     () => resolveWorkProseAttributes(resolvedWorkPresentation?.prose, workDesignEnabled),
     [resolvedWorkPresentation?.prose, workDesignEnabled]
   );
+  const firstSourceIsFramelessLauncher = useMemo(
+    () =>
+      Boolean(
+        firstSource &&
+          extractStandaloneCustomViewTag(firstSource.text, activeWorkPresentation?.views) !== null
+      ),
+    [firstSource, activeWorkPresentation?.views]
+  );
+  const hasPendingOrFailedTurn = useMemo(
+    () => s.conversation.some((entry) => entry.kind === 'pending'),
+    [s.conversation]
+  );
+  const showWorkControlsTurn0Banner = Boolean(
+    activeChatId &&
+      !sourceEditing &&
+      !(compact && focus) &&
+      s.detail?.reader.isNativeWork &&
+      s.detail.profile?.workSession?.fields.length &&
+      hasAuthoredOpening &&
+      (customViewMeta?.turnNumber ?? 0) === 0 &&
+      !s.active &&
+      !s.hasPendingRequest &&
+      !hasPendingOrFailedTurn &&
+      !firstSourceIsFramelessLauncher
+  );
 
   return (
     <VisualStageProvider
@@ -1067,6 +1095,15 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                         onOpen={() => actions.openChatTool('onboarding')}
                       />
                     )}
+                    {showWorkControlsTurn0Banner &&
+                      activeChatId &&
+                      s.detail.profile?.workSession && (
+                        <WorkStartControlsBanner
+                          chatId={activeChatId}
+                          workSession={s.detail.profile.workSession}
+                          onEditWorkControls={() => actions.showSidePanel('directing', 'work')}
+                        />
+                      )}
                     {!s.sources.length && !s.visibleRuns.length && !s.active && (
                       <div className="first-scene">
                         {s.bot && contentPortraitUrl(s.bot) && (

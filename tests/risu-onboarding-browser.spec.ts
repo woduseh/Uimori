@@ -345,3 +345,96 @@ end)`,
     .toBe('에린');
   await expect(surface).toContainText('현재=에린');
 });
+
+test('fullCustomHTML without custom close action exposes fallback Done/Skip/Close bar and flushes dirty inputs on Done', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+
+  // 1. fullCustomHTML card that omits risu-onboarding-action -> fallback bar appears and flushes dirty input on Done
+  const fallbackChat = await startRisuBotChat(page, '온보딩 폴백 바 테스트', {
+    first_mes: '영웅={{getvar::hero}}',
+    extensions: {
+      risuai: {
+        onboarding: {
+          enabled: true,
+          mode: 'html',
+          title: '폴백 커스텀 설정',
+          fullCustomHTML: true,
+          html: `<div class="panel">
+            <label>영웅 이름 <input type="text" risu-change-var-name="hero" placeholder="이름 입력" /></label>
+          </div>`,
+        },
+      },
+    },
+  });
+
+  const banner = page.getByTestId('risu-onboarding-banner');
+  await expect(banner).toBeVisible();
+  await banner.click();
+
+  const dialog = page.getByTestId('risu-onboarding-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveClass(/is-full-custom/);
+  await expect(dialog.getByTestId('risu-onboarding-fallback-actions')).toBeVisible();
+
+  const heroInput = dialog
+    .getByTestId('risu-onboarding-html-host')
+    .locator('input[risu-change-var-name="hero"]');
+  await heroInput.click();
+  await heroInput.fill('카엘');
+
+  // Click fallback Done directly without manually blurring input first
+  await dialog.getByTestId('risu-onboarding-fallback-done').click();
+  await expect(dialog).toBeHidden();
+  await expect(banner).toBeHidden();
+
+  await expect
+    .poll(async () => {
+      const res = await page.request.get(`/api/chats/${fallbackChat.id}/variables`);
+      const body = (await res.json()) as { values: Record<string, string> };
+      return body.values;
+    })
+    .toEqual({ hero: '카엘' });
+  await expect(page.locator('.risu-message-surface').first()).toContainText('영웅=카엘');
+
+  // 2. Non-focusable <div risu-onboarding-action="done"> clicked while input is focused (no blur/change fired)
+  const divDoneChat = await startRisuBotChat(page, '온보딩 입력 직후 완료 테스트', {
+    first_mes: '좌우명={{getvar::motto}}',
+    extensions: {
+      risuai: {
+        onboarding: {
+          enabled: true,
+          mode: 'html',
+          title: '즉시 완료 설정',
+          fullCustomHTML: true,
+          html: `<div class="panel">
+            <input type="text" risu-change-var-name="motto" placeholder="좌우명" />
+            <div class="done-div" risu-onboarding-action="done">바로 시작</div>
+          </div>`,
+        },
+      },
+    },
+  });
+
+  await page.getByTestId('risu-onboarding-banner').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId('risu-onboarding-fallback-actions')).toHaveCount(0);
+
+  const host = dialog.getByTestId('risu-onboarding-html-host');
+  const mottoInput = host.locator('input[risu-change-var-name="motto"]');
+  await mottoInput.click();
+  await mottoInput.fill('안개를 뚫고');
+  await host.locator('.done-div').click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId('risu-onboarding-banner')).toBeHidden();
+
+  await expect
+    .poll(async () => {
+      const res = await page.request.get(`/api/chats/${divDoneChat.id}/variables`);
+      const body = (await res.json()) as { values: Record<string, string> };
+      return body.values;
+    })
+    .toEqual({ motto: '안개를 뚫고' });
+  await expect(page.locator('.risu-message-surface').first()).toContainText('좌우명=안개를 뚫고');
+});
