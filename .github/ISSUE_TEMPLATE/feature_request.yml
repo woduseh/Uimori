@@ -1,0 +1,23 @@
+name: 기능 제안 (Feature Request)
+description: 새로운 기능이나 사용성 개선 아이디어를 제안해요.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 어떤 상황에서 불편하거나 아쉽나요?
+      description: 실제 집필·읽기·작품 제작·운영 흐름에서 겪은 맥락을 알려 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 바라는 동작 또는 제안
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 대안이나 참고 사례 (선택)
+    validations:
+      required: false

@@ -100,7 +100,8 @@
 | --- | --- |
 | [프로바이더](docs/PROVIDERS.md) | Vertex(Interactions·Deferred)·Google AI Studio Gemini, Responses·Chat 호환, Anthropic 실시간·Batch, Vercel, DeepSeek, Codex 프로바이더와 합성 시험 |
 | [개인 서버 배포](docs/SELF-HOST.md) · [Tailscale 배포](docs/TAILSCALE-DEPLOY.md) | Docker Compose, Nginx HTTPS·Tailscale Serve/Funnel, 로그인, 영구 데이터, 에이전트 CLI와 업데이트 |
-| [자동 백업](docs/AUTOMATIC-BACKUPS.md) · [데이터 형식](docs/DATA-MIGRATIONS.md) · [업데이트 안내](docs/UPDATES.md) | 한국 시간 일일 스냅샷, 검증된 `backup:restore`, 스키마 업그레이드, 수동 업데이트와 롤백 |
+| [자동 백업](docs/AUTOMATIC-BACKUPS.md) · [데이터 형식](docs/DATA-MIGRATIONS.md) · [호환성 정책](docs/COMPATIBILITY.md) · [업데이트 안내](docs/UPDATES.md) | 한국 시간 일일 스냅샷, 검증된 `backup:restore`, 1.x 호환 원칙, 스키마 업그레이드, 수동 업데이트와 롤백 |
+| [보안 정책](SECURITY.md) · [변경 이력](CHANGELOG.md) | 인증·API 키·샌드박스 보안 경계, 취약점 제보 절차, 주요 마일스톤 요약 |
 | [문제 확인과 실행 상세](docs/DIAGNOSTICS.md) | 작업 상태·오류·남아 있는 실행 입력, 복구 동작과 서버 지연·SQL 진단 |
 
 ### 개발
@@ -115,7 +116,7 @@
 
 - 기본 DB는 `.local/uimori.sqlite`예요.
 - 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 31) DB는 바로 열고, 기존 스키마 30 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 31로 업그레이드해요. 스키마 29 이하 구형 DB는 변경하지 않고 거절하므로 이전 작업실은 먼저 `v0.67.0`을 거쳐 업그레이드해요. 전체 작업실 복원(`npm run backup:restore`)은 스키마 30~31 백업을 지원하고, 개별 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 구형 DB 백업은 당시 앱 버전과 함께 보관해요.
-- **설정 → 데이터 관리 → 백업과 복원**에서 SQLite 백업을 저장하고, 전체 작업실 복원은 `npm run backup:restore`([복원 절차](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기))로 사본을 검증해 준비해요. 개별 자료와 채팅은 새 사본으로 가져올 수 있어요. [백업·격리 DB 사용법](docs/USAGE.md)
+- **설정 → 백업과 복원**에서 SQLite 백업을 저장하고, 전체 작업실 복원은 `npm run backup:restore`([복원 절차](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기))로 사본을 검증해 준비해요. 개별 자료와 채팅은 새 사본으로 가져올 수 있어요. [백업·격리 DB 사용법](docs/USAGE.md)
 - 테스트용 개발 DB를 초기화하려면 서버를 종료한 뒤 `npm run reset:dev`를 실행해요.
 
 **접속**

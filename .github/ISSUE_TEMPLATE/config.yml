@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 보안 취약점 비공개 제보 (Security Advisory)
+    url: https://github.com/woduseh/Uimori/security/advisories/new
+    about: 보안 관련 문제는 공개 이슈 대신 비공개 제보 창구를 사용해 주세요.

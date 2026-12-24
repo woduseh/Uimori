@@ -103,7 +103,8 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 | --- | --- |
 | [Providers](docs/PROVIDERS.md) | Vertex (Interactions & Deferred) and Google AI Studio Gemini, Responses/Chat-compatible APIs, Anthropic realtime and Batch, Vercel, DeepSeek, Codex and synthetic tests |
 | [Self-hosting](docs/SELF-HOST.md) · [Tailscale deploy](docs/TAILSCALE-DEPLOY.md) | Docker Compose, Nginx HTTPS or Tailscale Serve/Funnel, sign-in, persistent data, agent CLIs and updates |
-| [Automatic backups](docs/AUTOMATIC-BACKUPS.md) · [Data migrations](docs/DATA-MIGRATIONS.md) · [Updates](docs/UPDATES.md) | Daily KST snapshots, verified `backup:restore`, schema upgrades, manual updates and rollback |
+| [Automatic backups](docs/AUTOMATIC-BACKUPS.md) · [Data migrations](docs/DATA-MIGRATIONS.md) · [Compatibility](docs/COMPATIBILITY.md) · [Updates](docs/UPDATES.md) | Daily KST snapshots, verified `backup:restore`, 1.x compatibility guarantees, schema upgrades, manual updates and rollback |
+| [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md) | Authentication, API key storage, sandbox boundaries, vulnerability reporting, and milestone summary |
 | [Diagnostics and run details](docs/DIAGNOSTICS.md) | Task status, errors, retained run inputs, recovery behavior and server latency/SQL diagnostics |
 
 ### Development
@@ -118,7 +119,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 
 - The default database is `.local/uimori.sqlite`.
 - Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 31) directly, and automatically upgrades schema 30 databases to schema 31 after creating a `VACUUM INTO` pre-migration backup; schema 29 and older databases are rejected without changes (upgrade older workspaces through `v0.67.0` first). Full SQLite workspace restores (`npm run backup:restore`) accept schema 30–31 backups, while portable `.uimori` and `.chat.uimori` imports remain compatible with files exported by v0.18.0 or later; keep older DB backups together with the app version that created them.
-- Save a SQLite backup from **Settings → Data management → Backup and restore**, and prepare verified full-workspace restores with `npm run backup:restore` ([restore guide](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)). Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
+- Save a SQLite backup from **Settings → Backup and restore**, and prepare verified full-workspace restores with `npm run backup:restore` ([restore guide](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)). Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 
 **Access**
