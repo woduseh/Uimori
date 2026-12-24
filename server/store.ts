@@ -106,6 +106,7 @@ export class Store {
   private pendingChanges: Set<string | null> | null = null;
   private pendingBlobUnlinks: Set<string> | null = null;
   private blobUnlinkHoldCount = 0;
+  private activeBackupReads = 0;
   private readonly deferredBlobUnlinks = new Set<string>();
   private pendingImageCleanup = false;
   private readonly statements = new Map<string, StatementSync>();
@@ -394,6 +395,18 @@ export class Store {
     } else {
       deleteExternalBlobs(this.db, hashes);
     }
+  }
+  activeBackupReadCount(): number {
+    return this.activeBackupReads;
+  }
+  beginBackupRead(): () => void {
+    this.activeBackupReads += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.activeBackupReads = Math.max(0, this.activeBackupReads - 1);
+    };
   }
   holdBlobUnlinks(): () => void {
     this.blobUnlinkHoldCount += 1;

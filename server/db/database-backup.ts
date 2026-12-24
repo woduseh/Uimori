@@ -71,6 +71,7 @@ export async function createDatabaseSnapshot(store: Store, path: string) {
 }
 
 export async function databaseBackupStream(store: Store) {
+  const releaseBackupRead = store.beginBackupRead();
   const prior = onDemandLocks.get(store) ?? Promise.resolve();
   let releaseLock!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -88,6 +89,7 @@ export async function databaseBackupStream(store: Store) {
     await hydrateDatabaseBlobsAsync(path, databaseBlobDirs(store.path));
   } catch (error) {
     await unlink(path).catch(() => {});
+    releaseBackupRead();
     throw error;
   } finally {
     releaseBlobHold();
@@ -95,8 +97,11 @@ export async function databaseBackupStream(store: Store) {
     if (onDemandLocks.get(store) === gate) onDemandLocks.delete(store);
   }
   const stream = createReadStream(path);
-  stream.once('close', () => {
+  const cleanup = () => {
+    releaseBackupRead();
     void unlink(path).catch(() => {});
-  });
+  };
+  stream.once('close', cleanup);
+  stream.once('error', releaseBackupRead);
   return stream;
 }
