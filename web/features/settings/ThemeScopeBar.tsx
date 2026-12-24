@@ -3,7 +3,7 @@ import type { Theme, ThemePreferences } from '../../../core/themes.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { themeText } from '../library/builtin-labels.js';
 
-export type ThemeBotOption = { id: string; title: string };
+export type ThemeBotOption = { id: string; title: string; isWork?: boolean; folder?: string };
 
 export function hasBotThemeOverride(preferences: ThemePreferences, botId: string): boolean {
   return Boolean(
@@ -54,9 +54,17 @@ export function ThemeScopeBar({
   disabled: boolean;
 }) {
   const showingOtherBot = editingOtherBot && !previewing && Boolean(editingBot);
+  const duplicateTitles = new Set<string>();
+  const seenTitles = new Set<string>();
+  for (const bot of availableBots) {
+    if (seenTitles.has(bot.title)) duplicateTitles.add(bot.title);
+    else seenTitles.add(bot.title);
+  }
 
   function botOptionLabel(bot: ThemeBotOption) {
     const tags: string[] = [];
+    if (bot.isWork !== undefined) tags.push(bot.isWork ? '작품' : 'Risu 카드');
+    if (duplicateTitles.has(bot.title) && bot.folder) tags.push(bot.folder);
     if (bot.id === activeBotId) tags.push('현재 채팅');
     if (hasBotThemeOverride(preferences, bot.id)) tags.push('지정됨');
     return tags.length ? `${bot.title} (${tags.join(', ')})` : bot.title;

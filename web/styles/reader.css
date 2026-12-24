@@ -480,8 +480,13 @@
       --reader-inline-pad: 20px;
       padding: 24px var(--reader-inline-pad) 56px;
     }
+    .focus-reading .reader-scrollport {
+      scroll-padding-top: calc(56px + env(safe-area-inset-top) + 12px);
+      scroll-padding-bottom: calc(56px + env(safe-area-inset-bottom) + 12px);
+    }
     .focus-reading .reader {
-      padding-top: 10px;
+      padding-top: calc(56px + env(safe-area-inset-top) + 16px);
+      padding-bottom: calc(56px + env(safe-area-inset-bottom) + 28px);
     }
     .focus-reading .source .theme-frame > :is([slot="request"], [slot="heading"])[hidden] {
       display: none;
@@ -495,6 +500,9 @@
       padding-inline: 0;
       font-size: var(--font-small);
       color: var(--muted);
+    }
+    .focus-scene-toggle[aria-expanded="true"] {
+      justify-content: flex-end;
     }
     .focus-scene-toggle .folio {
       margin-right: auto;

@@ -1,5 +1,14 @@
 import { narrativeEndpoints } from '#contracts';
-import { type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import {
+  type Ref,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   EPISTEMIC_HOLDER_STATES,
   normalizeEntitySlug,
@@ -21,9 +30,13 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import { AddIcon, DeleteIcon, ExpandIcon } from '../../ui/ui-icons.js';
 import { DISCLOSURE_POLICY_LABELS, HOLDER_STATE_LABELS } from '../story/narrative-labels.js';
 import { EntityAvatar } from './EntityAvatar.js';
+import type { GraphMutationOptions } from './EntityGraphEditor.js';
+import { EntityPicker } from './EntityPicker.js';
+import { EpistemicDirectory } from './EpistemicDirectory.js';
 import { GraphConflictBanner } from './GraphConflictBanner.js';
 import {
   diffEpistemicPatch,
@@ -345,9 +358,10 @@ export function EntityEpistemicsPanel({
   entities: readonly NarrativeEntity[];
   epistemics: readonly NarrativeEpistemic[];
   images?: readonly PackageImage[];
-  onMutated: (contentRevision: number, options?: { deletedEpistemicId?: string }) => Promise<void>;
+  onMutated: (contentRevision: number, options?: GraphMutationOptions) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const detail = useRef<HTMLDivElement>(null);
   const truthId = useId();
   const [selectedId, setSelectedId] = useState<string | '__new__' | null>(
     () => epistemics[0]?.id ?? null
@@ -542,7 +556,12 @@ export function EntityEpistemicsPanel({
           setBaseEpistemic(res.epistemic);
           setDraft((cur) => (cur ? { ...cur, id: res.epistemic.id } : cur));
         }
-        await onMutated(res.contentRevision);
+        await onMutated(res.contentRevision, {
+          patchGraph: (graph) => ({
+            ...graph,
+            epistemics: [...graph.epistemics, res.epistemic],
+          }),
+        });
         setNotice(`${res.epistemic.title} 비밀을 추가했어요.`);
         return clean;
       } else {
@@ -576,7 +595,14 @@ export function EntityEpistemicsPanel({
         } else {
           setBaseEpistemic(res.epistemic);
         }
-        await onMutated(res.contentRevision);
+        await onMutated(res.contentRevision, {
+          patchGraph: (graph) => ({
+            ...graph,
+            epistemics: graph.epistemics.map((item) =>
+              item.id === res.epistemic.id ? res.epistemic : item
+            ),
+          }),
+        });
         setNotice(`${res.epistemic.title} 비밀을 저장했어요.`);
         return clean;
       }
@@ -752,6 +778,13 @@ export function EntityEpistemicsPanel({
   const showHybridNotice =
     !isNativeWork && epistemics.some((ep) => ep.disclosurePolicy === 'strict');
 
+  const chooseEpistemic = useStableHandler(selectEpistemic);
+  const addEpistemic = useStableHandler(startNew);
+  const showIssue = Boolean(error || conflict);
+  useLayoutEffect(() => {
+    if (selectedId || showIssue) detail.current?.scrollTo({ top: 0 });
+  }, [selectedId, showIssue]);
+
   if (epistemics.length === 0 && !draft) {
     return (
       <div data-testid="entity-graph-epistemics">
@@ -774,7 +807,7 @@ export function EntityEpistemicsPanel({
   }
 
   return (
-    <div data-testid="entity-graph-epistemics">
+    <div className="entity-epistemics-shell" data-testid="entity-graph-epistemics">
       {showHybridNotice && (
         <NoticeBanner tone="info" className="native-editor-notice">
           {
@@ -783,96 +816,22 @@ export function EntityEpistemicsPanel({
         </NoticeBanner>
       )}
 
-      <div className="native-editor-split studio-entity-split">
-        <div className="studio-mobile-switcher" aria-label="비밀 전환">
-          <select
-            aria-label="편집할 비밀 선택"
-            value={selectedId ?? ''}
-            onChange={(event) => {
-              const targetId = event.target.value;
-              if (targetId === '__new__') {
-                startNew();
-                return;
-              }
-              const matched = epistemics.find((item) => item.id === targetId);
-              if (matched) selectEpistemic(matched);
-            }}
-          >
-            {selectedId === '__new__' && (
-              <option value="__new__">{draft?.title.trim() || '새 비밀 (작성 중)'}</option>
-            )}
-            {epistemics.map((ep) => (
-              <option key={ep.id} value={ep.id}>
-                {`${ep.title} (${DISCLOSURE_POLICY_LABELS[ep.disclosurePolicy]})`}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="secondary"
-            data-testid="epistemic-mobile-add-button"
-            onClick={startNew}
-          >
-            <AddIcon size={16} aria-hidden="true" />
-            {'비밀 추가'}
-          </button>
-        </div>
-
-        <div className="native-item-list studio-directory-rail">
-          <div className="native-list-heading">
-            <strong>{'비밀과 인식'}</strong>
-            <button
-              type="button"
-              className="secondary"
-              data-testid="epistemic-add-button"
-              onClick={startNew}
-            >
-              <AddIcon size={16} aria-hidden="true" />
-              {'비밀 추가'}
-            </button>
-          </div>
-
-          {selectedId === '__new__' && (
-            <button
-              type="button"
-              className="studio-epistemic-row"
-              aria-current="true"
-              onClick={() => {}}
-            >
-              <span className="entity-list-row-top">
-                <strong>{draft?.title.trim() || '새 비밀 (작성 중)'}</strong>
-                <small>{draft ? DISCLOSURE_POLICY_LABELS[draft.disclosurePolicy] : ''}</small>
-              </span>
-            </button>
-          )}
-
-          {epistemics.map((ep) => {
-            const subject = ep.subjectEntityId ? entityById.get(ep.subjectEntityId) : undefined;
-            return (
-              <button
-                key={ep.id}
-                type="button"
-                className="studio-epistemic-row"
-                aria-current={selectedId === ep.id ? 'true' : undefined}
-                onClick={() => selectEpistemic(ep)}
-              >
-                {subject && <EntityAvatar entity={subject} imagesById={imagesById} size="sm" />}
-                <span className="studio-entity-row-body">
-                  <span className="entity-list-row-top">
-                    <strong>{ep.title}</strong>
-                    <Badge tone={ep.disclosurePolicy === 'strict' ? 'warning' : 'outline'}>
-                      {DISCLOSURE_POLICY_LABELS[ep.disclosurePolicy]}
-                    </Badge>
-                  </span>
-                  <small className="studio-tabular-meta">{`인식 ${formatNumber(ep.holders.length)}명`}</small>
-                </span>
-              </button>
-            );
-          })}
-        </div>
+      <div className="native-editor-split entity-workbench">
+        <EpistemicDirectory
+          epistemics={epistemics}
+          entityById={entityById}
+          imagesById={imagesById}
+          selectedId={selectedId}
+          draftTitle={draft?.id === null ? draft.title : undefined}
+          draftPolicy={draft?.id === null ? draft.disclosurePolicy : undefined}
+          onSelect={chooseEpistemic}
+          onAdd={addEpistemic}
+          busy={saving}
+        />
 
         {draft && (
           <div
+            ref={detail}
             className="native-item-detail studio-detail-sheet"
             data-testid="epistemic-detail-form"
           >
@@ -927,20 +886,17 @@ export function EntityEpistemicsPanel({
                       }));
                     }}
                   />
-                  <select
-                    aria-label="대상 항목"
+                  <EntityPicker
+                    entities={activeEntities}
+                    imagesById={imagesById}
+                    label="대상 항목"
                     value={draft.subjectEntityId}
-                    onChange={(event) =>
-                      patchDraft((current) => ({ ...current, subjectEntityId: event.target.value }))
+                    emptyOption={{ value: '', label: '대상 항목 없음' }}
+                    disabled={saving}
+                    onChange={(subjectEntityId) =>
+                      patchDraft((current) => ({ ...current, subjectEntityId }))
                     }
-                  >
-                    <option value="">{'대상 항목 없음'}</option>
-                    {activeEntities.map((entity) => (
-                      <option key={entity.id} value={entity.id}>
-                        {entity.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
                 <div className="entity-detail-header-actions">
                   <SaveButton
@@ -1074,18 +1030,15 @@ export function EntityEpistemicsPanel({
                   </div>
                   {availableHolders.length > 0 && (
                     <div className="entity-holders-add">
-                      <select
-                        aria-label="인식 추가할 인물"
+                      <EntityPicker
+                        entities={availableHolders}
+                        imagesById={imagesById}
+                        label="인식 추가할 인물"
+                        placeholder="인물 선택…"
                         value={addHolderId}
-                        onChange={(event) => setAddHolderId(event.target.value)}
-                      >
-                        <option value="">{'인물 선택…'}</option>
-                        {availableHolders.map((entity) => (
-                          <option key={entity.id} value={entity.id}>
-                            {entity.name}
-                          </option>
-                        ))}
-                      </select>
+                        disabled={holderBusy}
+                        onChange={setAddHolderId}
+                      />
                       <button
                         type="button"
                         className="secondary"

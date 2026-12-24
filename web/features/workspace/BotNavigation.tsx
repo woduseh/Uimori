@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { DragEvent, HTMLAttributes, MouseEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { chatEndpoints, libraryEndpoints } from '#contracts';
-import type { Content, Library } from '../../../core/product.js';
+import { isNativeWorkContent, type Content, type Library } from '../../../core/product.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
 import type { Chat } from '../../../core/types.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
@@ -68,6 +68,9 @@ export function BotBranch(
     onToggle: () => void;
     headingDrag?: HTMLAttributes<HTMLDivElement>;
     activities: ReturnType<typeof chatActivitySummaries>;
+    duplicateTitle?: boolean;
+    folderName?: string;
+    chatFilter?: string;
   }
 ) {
   const {
@@ -86,6 +89,9 @@ export function BotBranch(
     onToggle,
     headingDrag,
     activities,
+    duplicateTitle = false,
+    folderName,
+    chatFilter = '',
   } = props;
   const queryClient = useQueryClient();
   const [searching, setSearching] = useState(false);
@@ -102,9 +108,23 @@ export function BotBranch(
   currentBot.current = botId;
   const epoch = useRef(0);
   const bot = library?.contents.find((content) => content.id === botId);
-  const scoped = chats
+  const allScoped = chats
     .filter((chat) => chat.botId === botId)
     .sort((a, b) => (a.sortPosition ?? 0) - (b.sortPosition ?? 0));
+  const filterNeedle = chatFilter.trim().toLocaleLowerCase();
+  const botTitleMatches =
+    Boolean(filterNeedle) &&
+    `${bot?.title ?? ''} ${folderName ?? ''}`.toLocaleLowerCase().includes(filterNeedle);
+  const scoped =
+    filterNeedle && !botTitleMatches
+      ? allScoped.filter((chat) => chat.title.toLocaleLowerCase().includes(filterNeedle))
+      : allScoped;
+  const isWork = bot ? isNativeWorkContent(bot) : false;
+  const kindLabel = isWork ? '작품' : 'Risu 카드';
+  const showKindBadge = Boolean(bot && (isWork || duplicateTitle));
+  const botTooltip = bot
+    ? `${bot.title} (${kindLabel}${folderName ? `, ${folderName}` : ''})`
+    : undefined;
 
   const prevBotId = useRef(botId);
   useEffect(() => {
@@ -219,7 +239,7 @@ export function BotBranch(
     return scoped.slice(visibleCount).find((chat) => chat.id !== dragChat.current?.id)?.id ?? null;
   }
 
-  const initial = scoped.slice(0, visibleCount);
+  const initial = filterNeedle ? scoped : scoped.slice(0, visibleCount);
   const selectedItem =
     destination === 'story' ? scoped.find((chat) => chat.id === selected) : undefined;
   const shown =
@@ -246,11 +266,16 @@ export function BotBranch(
           aria-label={`${bot?.title ?? '봇'} 채팅 목록`}
           aria-expanded={expanded}
           onClick={onToggle}
-          title={bot?.title}
+          title={botTooltip}
         >
           <ExpandIcon size={12} className={expanded ? 'expanded' : ''} />
           {bot && <ContentAvatar content={bot} className="bot-choice-avatar" />}
           <strong>{bot?.title ?? '봇'}</strong>
+          {showKindBadge && (
+            <span className="bot-branch-kind" data-tone={isWork ? 'accent' : 'outline'}>
+              {isWork ? '작품' : 'Risu'}
+            </span>
+          )}
         </button>
         <div className="bot-branch-actions">
           <ActionMenu label={`${bot?.title ?? '봇'} 관리`}>
@@ -409,7 +434,7 @@ export function BotBranch(
                     </div>
                   );
                 })}
-                {scoped.length > visibleCount && (
+                {!filterNeedle && scoped.length > visibleCount && (
                   <button
                     type="button"
                     className="bot-chat-more"

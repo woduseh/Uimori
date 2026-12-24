@@ -968,9 +968,9 @@ const SourceReaderContent = memo(function SourceReaderContent({
           aria-expanded={toolsExpanded}
           onClick={() => setToolsExpanded((expanded) => !expanded)}
         >
-          {leading}
+          {!toolsExpanded && leading}
           <span>
-            {!opening && (effectiveRequest || requestImages?.length)
+            {!opening && (effectiveRequest || request || requestImages?.length)
               ? '요청과 장면 도구'
               : '장면 도구'}
           </span>
@@ -983,6 +983,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
         <ThemeFrame
           portrait={portrait}
           requestPersona={!toolsHidden && effectiveRequest && !opening ? requestPersona : undefined}
+          toolsHidden={toolsHidden}
         >
           {frameContent}
         </ThemeFrame>

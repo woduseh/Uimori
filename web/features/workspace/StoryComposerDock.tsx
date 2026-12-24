@@ -1,7 +1,7 @@
 import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ComponentProps, type RefObject, useMemo, useState } from 'react';
+import { type ComponentProps, type RefObject, useEffect, useMemo, useState } from 'react';
 import { chatSettingsEndpoints, libraryEndpoints, narrativeEndpoints } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
@@ -13,7 +13,12 @@ import { formatNumber } from '../../lib/format.js';
 import { ActivityStatus } from './ActivityStatus.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { ChatComposer, ComposerInput, sendKeyLabel } from '../story/ChatComposer.js';
+import {
+  ChatComposer,
+  ComposerInput,
+  sendKeyLabel,
+  useComposerGrown,
+} from '../story/ChatComposer.js';
 import {
   type ComposerDraft,
   useComposerDraftEmpty,
@@ -69,7 +74,11 @@ function DraftComposerInput({
 }
 
 function ComposerSizeToggle({ input }: { input: RefObject<HTMLTextAreaElement | null> }) {
+  const grown = useComposerGrown();
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!grown && expanded) setExpanded(false);
+  }, [grown, expanded]);
   const Icon = expanded ? FocusExitIcon : FocusEnterIcon;
   const label = expanded ? '입력창 줄이기' : '넓게 쓰기';
   return (

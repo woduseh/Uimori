@@ -34,6 +34,7 @@ import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
 import { formatEntityKindLabel } from '../story/narrative-labels.js';
 import { EntityAvatar } from './EntityAvatar.js';
 import { EntityDirectory } from './EntityDirectory.js';
+import type { GraphMutationOptions } from './EntityGraphEditor.js';
 import { EntityProjectionSection } from './EntityProjectionSection.js';
 import { EntityVoiceSection, type EntityVoiceSectionHandle } from './EntityVoiceSection.js';
 import { GraphConflictBanner } from './GraphConflictBanner.js';
@@ -217,7 +218,7 @@ export function EntityDetailPanel({
   voiceSeeds: readonly NarrativeVoiceSeed[];
   epistemics: readonly NarrativeEpistemic[];
   images: readonly PackageImage[];
-  onMutated: (contentRevision: number, options?: { deletedEntityId?: string }) => Promise<void>;
+  onMutated: (contentRevision: number, options?: GraphMutationOptions) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const detail = useRef<HTMLDivElement>(null);
@@ -400,7 +401,12 @@ export function EntityDetailPanel({
           setBaseEntity(res.entity);
           setDraft((cur) => (cur ? { ...cur, id: res.entity.id } : cur));
         }
-        await onMutated(res.contentRevision);
+        await onMutated(res.contentRevision, {
+          patchGraph: (graph) => ({
+            ...graph,
+            entities: [...graph.entities, res.entity],
+          }),
+        });
         setNotice(`${res.entity.name} 항목을 추가했어요.`);
         return clean;
       } else {
@@ -433,7 +439,12 @@ export function EntityDetailPanel({
         } else {
           setBaseEntity(res.entity);
         }
-        await onMutated(res.contentRevision);
+        await onMutated(res.contentRevision, {
+          patchGraph: (graph) => ({
+            ...graph,
+            entities: graph.entities.map((item) => (item.id === res.entity.id ? res.entity : item)),
+          }),
+        });
         setNotice(`${res.entity.name} 항목을 저장했어요.`);
         return clean;
       }

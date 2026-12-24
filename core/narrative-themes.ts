@@ -3,7 +3,7 @@ import { BUILTIN_PALETTES } from './theme-palettes.js';
 import { builtinThemeAsset } from './builtin-theme-assets.js';
 
 const commonApp = `
-.story-workspace { container: narrative-workspace / inline-size; background: var(--bg); }
+.story-workspace { container: narrative-workspace / inline-size; background: var(--bg); --reader-column: calc(var(--reading-width) + 340px); --scene-column: calc(var(--reading-width) + 340px); }
 .reader-stage > [data-uimori-part="gallery"] { display: none; }
 .reader:has([data-uimori-part="scene-portraits"]) > .story-context { display: none; }
 .reader-scrollport { background: var(--bg); container: narrative-reader / size; }
@@ -78,6 +78,7 @@ const commonTemplate = `
   .request-persona { order: -1; align-self: flex-end; padding-top: 0; }
 }
 :host([data-has-request-persona="false"]) .request-persona { display: none; }
+:host([data-tools-hidden="true"]) :is(.request-row, .heading, .letterhead) { display: none; }
 :host([data-has-portrait="false"]) .portrait, :host-context(.focus-reading) .portrait { display: none; }
 :host([data-has-portrait="false"]) .manuscript, :host-context(.focus-reading) .manuscript { display: block; }
 `;
@@ -111,6 +112,7 @@ export const letterTheme: ThemeDefinition = {
   appCss:
     commonApp +
     `
+.story-workspace { --reader-column: calc(var(--reading-width) + 96px); --scene-column: calc(var(--reading-width) + 96px); }
 .reader { width: min(100%, calc(var(--reading-width) + 96px)); }
 @container narrative-workspace (min-width: 851px) { .reader [data-uimori-body-scroll] { max-height: clamp(220px, calc(100dvh - 630px - var(--control-h) - 12px), 520px); } }
 /* The request is a ruled note clipped above the letter. */

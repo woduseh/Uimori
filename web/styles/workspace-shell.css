@@ -105,7 +105,13 @@
   /* Use the spare margin before shifting the manuscript for a docked panel.
      Percentages resolve against the same workspace for the stage and composer. */
   .app-shell.panel-docked > .story-workspace {
-    --reader-shift: clamp(0px, (100% - var(--reading-width) - 216px) / 2, var(--panel-w) / 2);
+    --reader-shift: clamp(
+      0px,
+      (100% - var(--reader-column, var(--reading-width)) - 216px) /
+      2,
+      var(--panel-w) /
+      2
+    );
   }
   .workspace-header {
     position: relative;
@@ -377,6 +383,55 @@
     }
     .composer-dock:has(.composer[hidden]) {
       padding: 0;
+    }
+    .focus-reading > .story-workspace > .workspace-header {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: var(--z-composer);
+      transition:
+        transform var(--motion-fast) var(--motion-ease-out),
+        opacity var(--motion-fast) var(--motion-ease-out),
+        border-color var(--motion-fast) var(--motion-ease-out);
+    }
+    .focus-reading > .story-workspace > .workspace-header::before {
+      background-color: color-mix(in srgb, var(--bg) 90%, transparent);
+      backdrop-filter: blur(12px);
+    }
+    .focus-reading > .story-workspace > .composer-dock:has(.resume-writing) {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      isolation: isolate;
+      z-index: var(--z-composer);
+      transition:
+        transform var(--motion-fast) var(--motion-ease-out),
+        opacity var(--motion-fast) var(--motion-ease-out);
+    }
+    .focus-reading > .story-workspace > .composer-dock:has(.resume-writing)::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: var(--z-below);
+      background-color: color-mix(in srgb, var(--bg) 88%, transparent);
+      backdrop-filter: blur(10px);
+      pointer-events: none;
+    }
+    .focus-reading
+      > .story-workspace[data-focus-chrome-hidden="true"]
+      > .workspace-header:not(:focus-within):not(:has(details[open])) {
+      transform: translateY(-100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .focus-reading
+      > .story-workspace[data-focus-chrome-hidden="true"]
+      > .composer-dock:has(.resume-writing):not(:focus-within) {
+      transform: translateY(100%);
+      opacity: 0;
+      pointer-events: none;
     }
   }
 }

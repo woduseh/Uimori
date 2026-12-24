@@ -6,7 +6,7 @@
 }
 
 .reader-stage.has-scenes > .pinned-board-dock {
-  padding-inline: 58px;
+  padding-inline: calc(58px + var(--reader-shift, 0px) * 2) 58px;
 }
 
 .pinned-board-dock-inner {

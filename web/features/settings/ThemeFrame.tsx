@@ -58,11 +58,13 @@ export function ThemeFrame({
   children,
   portrait,
   requestPersona,
+  toolsHidden = false,
   theme: themeOverride,
 }: {
   children: ReactNode;
   portrait?: ReactNode;
   requestPersona?: ReactNode;
+  toolsHidden?: boolean;
   theme?: Theme;
 }) {
   const bodyLabel = '장면 본문';
@@ -133,6 +135,7 @@ export function ThemeFrame({
         data-uimori-part="scene-frame"
         data-has-portrait={hasPortrait && !!portrait ? 'true' : 'false'}
         data-has-request-persona={hasRequestPersona && !!requestPersona ? 'true' : 'false'}
+        data-tools-hidden={toolsHidden ? 'true' : undefined}
       >
         {hasPortrait && portrait && (
           <div slot="portrait" data-uimori-part="scene-portraits">
