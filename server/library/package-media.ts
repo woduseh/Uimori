@@ -208,18 +208,38 @@ export function validateTransferMediaBlob(value: unknown): NativeTransferMedia &
   };
 }
 
-export function storeMediaBlob(db: DatabaseSync, media: StoredPackageMedia): void {
-  const existing = db.prepare('SELECT kind, mime FROM media_blobs WHERE hash=?').get(media.hash) as
-    | { kind: string; mime: string }
-    | undefined;
+export function storeMediaBlob(
+  db: DatabaseSync,
+  media: StoredPackageMedia,
+  options: { repairCorrupt?: boolean } = {}
+): void {
+  const existing = db
+    .prepare('SELECT kind, mime, bytes FROM media_blobs WHERE hash=?')
+    .get(media.hash) as { kind: string; mime: string; bytes: Uint8Array | null } | undefined;
   if (existing) {
     if (existing.kind !== media.kind || existing.mime !== media.mime) {
       throw new HttpError(409, 'Package media hash conflict');
     }
+    if (options.repairCorrupt) {
+      const storedBytes = readExternalBlob(db, media.hash, existing.bytes);
+      const corrupt =
+        !storedBytes || createHash('sha256').update(storedBytes).digest('hex') !== media.hash;
+      if (corrupt) {
+        const externalized = writeExternalBlob(db, media.hash, media.bytes, { overwrite: true });
+        db.prepare('UPDATE media_blobs SET bytes=?, byte_length=? WHERE hash=?').run(
+          externalized ? null : media.bytes,
+          media.bytes.length,
+          media.hash
+        );
+      }
+      return;
+    }
     writeExternalBlob(db, media.hash, media.bytes);
     return;
   }
-  const externalized = writeExternalBlob(db, media.hash, media.bytes);
+  const externalized = writeExternalBlob(db, media.hash, media.bytes, {
+    overwrite: options.repairCorrupt,
+  });
   db.prepare(
     'INSERT INTO media_blobs(hash,kind,mime,bytes,byte_length,created_at) VALUES(?,?,?,?,?,?)'
   ).run(

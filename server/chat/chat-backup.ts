@@ -36,6 +36,7 @@ import {
   validateNarrativeReadScope,
 } from '../../core/narrative-ledger.js';
 import type { NativeOpeningStaging } from '../../core/native-work.js';
+import { mapJsonStrings } from '../../core/portable-media-refs.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import {
@@ -483,6 +484,12 @@ export async function importChatBackup(
     });
     const postHashes = copy.transcript.entries.map((entry) => sha256Hex(entry.text));
     if (copy.state.messages) mapCopiedMessageTexts(copy.state.messages, rewriteBlobUrl);
+    if (copy.state.rootWorkState !== undefined) {
+      copy.state.rootWorkState = mapJsonStrings(copy.state.rootWorkState, rewriteBlobUrl);
+    }
+    if (copy.state.rootWorkControls !== undefined) {
+      copy.state.rootWorkControls = mapJsonStrings(copy.state.rootWorkControls, rewriteBlobUrl);
+    }
     if (copy.state.narrativeLedger?.length)
       copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({
         ...ev,

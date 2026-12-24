@@ -50,9 +50,14 @@ export function blobFilePath(blobDir: string, hash: string): string {
   return join(blobDir, 'sha256', hash.slice(0, 2), hash);
 }
 
-export function writeBlobToDir(blobDir: string, hash: string, bytes: Uint8Array): void {
+export function writeBlobToDir(
+  blobDir: string,
+  hash: string,
+  bytes: Uint8Array,
+  options: { overwrite?: boolean } = {}
+): void {
   const target = blobFilePath(blobDir, hash);
-  if (existsSync(target)) {
+  if (!options.overwrite && existsSync(target)) {
     try {
       if (statSync(target).size === bytes.byteLength) return;
     } catch {}
@@ -64,7 +69,7 @@ export function writeBlobToDir(blobDir: string, hash: string, bytes: Uint8Array)
     try {
       renameSync(tmp, target);
     } catch (error) {
-      if (existsSync(target) && statSync(target).size === bytes.byteLength) {
+      if (!options.overwrite && existsSync(target) && statSync(target).size === bytes.byteLength) {
         rmSync(tmp, { force: true });
         return;
       }
@@ -76,10 +81,15 @@ export function writeBlobToDir(blobDir: string, hash: string, bytes: Uint8Array)
   }
 }
 
-export function writeExternalBlob(db: DatabaseSync, hash: string, bytes: Uint8Array): boolean {
+export function writeExternalBlob(
+  db: DatabaseSync,
+  hash: string,
+  bytes: Uint8Array,
+  options: { overwrite?: boolean } = {}
+): boolean {
   const dbPath = resolveDatabasePath(db);
   if (!dbPath) return false;
-  writeBlobToDir(blobStoreDir(dbPath), hash, bytes);
+  writeBlobToDir(blobStoreDir(dbPath), hash, bytes, options);
   return true;
 }
 

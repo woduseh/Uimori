@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { PackageImage } from '../../core/package-images.js';
+import { sha256Hex } from '../../core/sha256.js';
 import { AppError } from '../app-errors.js';
 import { readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
 import type { ImageMetadataReport } from './image-metadata.js';
@@ -46,8 +47,36 @@ export function storedImageMetadataHashes(
   return new Set(rows.map((row) => row.hash));
 }
 
-export function storeImage(db: DatabaseSync, image: StoredImage): void {
-  const externalized = writeExternalBlob(db, image.hash, image.bytes);
+export function storeImage(
+  db: DatabaseSync,
+  image: StoredImage,
+  options: { repairCorrupt?: boolean } = {}
+): void {
+  if (options.repairCorrupt) {
+    const existing = db.prepare('SELECT bytes FROM image_blobs WHERE hash=?').get(image.hash) as
+      | { bytes: Uint8Array | null }
+      | undefined;
+    if (existing) {
+      const storedBytes = readExternalBlob(db, image.hash, existing.bytes);
+      const corrupt = !storedBytes || sha256Hex(storedBytes) !== image.hash;
+      if (corrupt) {
+        const externalized = writeExternalBlob(db, image.hash, image.bytes, { overwrite: true });
+        db.prepare('UPDATE image_blobs SET mime=?,bytes=?,byte_length=? WHERE hash=?').run(
+          image.mime,
+          externalized ? null : image.bytes,
+          image.bytes.byteLength,
+          image.hash
+        );
+      }
+      if (image.generationMeta) {
+        storeImageMetadata(db, image.hash, image.generationMeta);
+      }
+      return;
+    }
+  }
+  const externalized = writeExternalBlob(db, image.hash, image.bytes, {
+    overwrite: options.repairCorrupt,
+  });
   db.prepare(
     'INSERT INTO image_blobs(hash,mime,bytes,byte_length) VALUES(?,?,?,?) ON CONFLICT(hash) DO NOTHING'
   ).run(image.hash, image.mime, externalized ? null : image.bytes, image.bytes.byteLength);
