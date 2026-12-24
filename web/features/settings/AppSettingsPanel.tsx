@@ -9,6 +9,8 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
 import { BackIcon, ListIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
+import { isNativeWorkContent } from '../../../core/product.js';
+import { contentFolderName } from '../library/ContentIdentity.js';
 import {
   discardActiveEditor,
   ResourceEditorLeaveWarning,
@@ -135,9 +137,16 @@ export function AppSettingsPanel({
   const [visited, setVisited] = useState([startTab]);
   const themeBots = useMemo(
     () =>
-      state.library?.contents
-        .filter((content) => content.kind === 'bot')
-        .map(({ id: botId, title }) => ({ id: botId, title })),
+      state.library
+        ? state.library.contents
+            .filter((content) => content.kind === 'bot')
+            .map((content) => ({
+              id: content.id,
+              title: content.title,
+              isWork: isNativeWorkContent(content),
+              folder: contentFolderName(state.library!, content),
+            }))
+        : undefined,
     [state.library]
   );
   useEffect(() => {

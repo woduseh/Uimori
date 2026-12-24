@@ -63,9 +63,12 @@ export function AuthorNotesEditor({
 }) {
   const disclosure = useRef<HTMLDetailsElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
+  const lastHandledReveal = useRef<number | undefined>(undefined);
   useEffect(() => {
     const panel = disclosure.current;
-    if (!panel || revealRequest === undefined) return;
+    if (!panel || revealRequest === undefined || revealRequest === lastHandledReveal.current)
+      return;
+    lastHandledReveal.current = revealRequest;
     panel.open = true;
     const frame = requestAnimationFrame(() => {
       const summary = panel.querySelector('summary');

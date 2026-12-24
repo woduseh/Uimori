@@ -107,9 +107,9 @@ export function useReadingPreferences(
     root.style.setProperty(
       '--reading-font-family',
       readerFamily
-        ? `${readerFamily}, ${font === 'serif' ? 'Georgia, "Batang", "Noto Serif CJK KR", serif' : defaultAppFont}`
+        ? `${readerFamily}, ${font === 'serif' ? 'var(--font-serif)' : defaultAppFont}`
         : font === 'serif'
-          ? 'Georgia, "Batang", "Noto Serif CJK KR", serif'
+          ? 'var(--font-serif)'
           : defaultAppFont
     );
     root.style.setProperty('--reading', `${fontSize}px`);

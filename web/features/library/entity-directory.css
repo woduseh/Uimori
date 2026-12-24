@@ -1,7 +1,70 @@
-.entity-graph-editor:has(> :not([hidden]) > .entity-workbench) {
+.entity-graph-editor:has(> :not([hidden]) .entity-workbench) {
   container: entity-editor / inline-size;
   max-width: 1380px;
   margin-inline: auto;
+}
+
+.entity-epistemics-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.entity-epistemics-shell > .entity-workbench {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.entity-picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding-inline: 10px;
+}
+
+.entity-picker-trigger > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entity-picker-trigger > svg:last-child {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.native-picker-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.native-picker-field > span {
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+}
+
+.studio-relations-filter > .entity-picker-trigger {
+  width: auto;
+  min-width: 180px;
+  max-width: 280px;
+}
+
+.entity-holders-add > .entity-picker-trigger {
+  width: auto;
+  min-width: 160px;
+  max-width: 240px;
 }
 
 .entity-directory {
@@ -32,11 +95,12 @@
   scrollbar-width: thin;
 }
 
-.entity-results > .studio-entity-row[aria-current="true"] {
+.entity-results > :is(.studio-entity-row, .studio-epistemic-row)[aria-current="true"],
+.entity-results > :is(.studio-entity-row, .studio-epistemic-row)[aria-pressed="true"] {
   box-shadow: inset 3px 0 var(--accent-text);
 }
 
-.entity-results > .studio-entity-row:focus-visible {
+.entity-results > :is(.studio-entity-row, .studio-epistemic-row):focus-visible {
   outline-offset: -2px;
 }
 
@@ -87,20 +151,20 @@
       [data-studio-section="narrative"]:not([hidden])
         .entity-graph-editor
         > :not([hidden])
-        > .entity-workbench
+        .entity-workbench
     )
     :is(.editor-grid, .editor-fields, [data-studio-section="narrative"]) {
     flex: 1 1 0;
     min-height: 0;
   }
 
-  .entity-graph-editor:has(> :not([hidden]) > .entity-workbench) {
+  .entity-graph-editor:has(> :not([hidden]) .entity-workbench) {
     grid-template-rows: auto minmax(0, 1fr);
     height: 100%;
     padding-bottom: 16px;
   }
 
-  .entity-graph-editor > :has(> .entity-workbench) {
+  .entity-graph-editor > :has(.entity-workbench) {
     min-width: 0;
     min-height: 0;
   }

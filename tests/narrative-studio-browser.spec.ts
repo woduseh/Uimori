@@ -337,7 +337,10 @@ test('NARRUI02 entity graph CRUD syncs revisions without 409 conflicts and prese
     graphEditor.getByText(/공개 항목 설명에 엄격 비공개 비밀과 겹치는 표현이 있어요/)
   ).toHaveCount(0);
 
-  await graphEditor.getByLabel('인식 추가할 인물', { exact: true }).selectOption({ label: '유진' });
+  await graphEditor.getByRole('button', { name: '인식 추가할 인물', exact: true }).click();
+  const holderPicker = graphEditor.getByRole('dialog', { name: '인식 추가할 인물' });
+  await holderPicker.getByRole('button', { name: /^유진/ }).click();
+  await expect(holderPicker).toBeHidden();
   await graphEditor.getByTestId('epistemic-holder-add-button').click();
   const holderCard = graphEditor.getByTestId('epistemic-holder-card').first();
   await expect(holderCard).toBeVisible();
@@ -1154,8 +1157,17 @@ test('NARRUI08 native work studio editorial redesign: mobile switchers, live pre
   );
 
   await graphEditor.getByRole('tab', { name: /^비밀과 인식/ }).click();
-  await expect(graphEditor.getByLabel('편집할 비밀 선택', { exact: true })).toBeVisible();
+  const epistemicSwitcher = graphEditor.getByRole('button', {
+    name: '편집할 비밀 선택',
+    exact: true,
+  });
+  await expect(epistemicSwitcher).toBeVisible();
   await expect(graphEditor.getByTestId('epistemic-mobile-add-button')).toBeVisible();
+  await epistemicSwitcher.click();
+  const epistemicPicker = graphEditor.getByRole('dialog', { name: '편집할 비밀 선택' });
+  await expect(epistemicPicker).toBeVisible();
+  await epistemicPicker.getByRole('button', { name: '편집할 비밀 선택 닫기', exact: true }).click();
+  await expect(epistemicPicker).toBeHidden();
 
   await selectEditorSection(studio, '첫 장면');
   const openingSwitcher = studio.getByLabel('편집할 첫 장면 선택', { exact: true });
@@ -1964,4 +1976,43 @@ test('NARRUI15 long entity lists keep the editor visible and protect drafts acro
   await confirm.getByRole('button', { name: '저장하지 않고 이동' }).click();
   await expect(name).toHaveValue('여행자 175');
   await expect(name).toBeInViewport({ ratio: 1 });
+});
+
+test('NARRUI16 epistemics directory and relation pickers stay usable with helper panel open at 1152px', async ({
+  page,
+  request,
+}) => {
+  const title = `비밀과 관계 스케일 ${Date.now()}`;
+  const { content } = await seedNativeWork(request, title, { withEntitiesAndSecret: true });
+
+  await page.setViewportSize({ width: 1152, height: 800 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+
+  const studio = page.locator('.editor-studio');
+  await selectEditorSection(studio, '인물과 세계');
+  const graphEditor = studio.getByTestId('entity-graph-editor');
+
+  await graphEditor.getByRole('tab', { name: /^비밀과 인식/ }).click();
+  await page.getByRole('button', { name: '도우미 열기', exact: true }).first().click();
+  await expect(page.locator('#helper-panel')).toBeVisible();
+
+  const formBox = (await graphEditor.getByTestId('epistemic-detail-form').boundingBox())!;
+  expect(formBox.width).toBeGreaterThan(340);
+
+  await graphEditor.getByRole('tab', { name: /^관계/ }).click();
+  await graphEditor.getByTestId('relation-add-button').click();
+  const relEditor = graphEditor.getByTestId('relation-editor');
+  await relEditor.getByRole('button', { name: '주체 항목', exact: true }).click();
+  const fromDialog = relEditor.getByRole('dialog', { name: '주체 항목' });
+  await fromDialog.getByRole('searchbox', { name: '주체 항목 검색' }).fill('유진');
+  await fromDialog.getByRole('button', { name: /^유진/ }).click();
+  await expect(fromDialog).toBeHidden();
+  await expect(relEditor.getByRole('button', { name: '주체 항목', exact: true })).toContainText(
+    '유진'
+  );
+  await page.getByRole('button', { name: '도우미 닫기', exact: true }).first().click();
+  expect(content.id).toBeTruthy();
 });

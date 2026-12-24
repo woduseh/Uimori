@@ -496,6 +496,23 @@
   white-space: nowrap;
   font-size: var(--font-small);
 }
+.bot-branch-kind {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-small);
+  font-size: var(--font-small);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+.bot-branch-kind[data-tone="accent"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.bot-branch-kind[data-tone="outline"] {
+  border: var(--hairline) solid var(--line);
+  color: var(--muted);
+}
 .bot-branch-toggle svg {
   flex-shrink: 0;
 }

@@ -14,6 +14,7 @@ import {
   MOBILE_WIDTH,
 } from './fixtures/browser-viewports.js';
 import { fixtureTranscript, postFixtureChat } from './fixtures/chat.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
 import { splitSourceBlocks } from '../core/source-blocks.js';
 import { control, resetControls, startNativeBot } from './fixtures/browser-test.js';
 import { captureThemes, visualReview } from './fixtures/visual-review.js';
@@ -2684,4 +2685,139 @@ test('mobile writing preserves a long request and keeps scene replacement in rea
   await expect(replace).toBeHidden();
   await scene.getByRole('button', { name: '편집 취소' }).click();
   await expect(input).toHaveValue(draft);
+});
+
+test('classic-frame built-in theme keeps scene navigator clear at 4K and mobile focus reading auto-hides chrome', async ({
+  page,
+  request,
+}) => {
+  const empty = await postFixtureChat(request, { data: { title: '클래식 프레임 집중 읽기' } });
+  const transcript = await fixtureTranscript(request, await empty.json());
+  const paragraphs = Array.from(
+    { length: 45 },
+    (_, i) => `제${i + 1}문단. 등대 불빛이 항구 안개 사이로 길게 퍼졌다.`
+  );
+  transcript.entries.push(
+    { request: '', text: '첫 장면이 조용히 시작됐다.', translation: null },
+    { request: '등대 안으로 들어간다.', text: paragraphs.join('\n\n'), translation: null }
+  );
+  const imported = await request.post('/api/chats/import-transcript', {
+    data: { transcript, idempotencyKey: randomUUID() },
+  });
+  expect(imported.ok(), await imported.text()).toBeTruthy();
+  const { chat } = await imported.json();
+
+  const bind = await request.post('/api/themes/selection', {
+    data: {
+      dimension: 'theme',
+      scope: 'chat',
+      targetId: chat.id,
+      themeId: 'builtin:classic-frame',
+    },
+  });
+  expect(bind.ok(), await bind.text()).toBeTruthy();
+
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.goto(`/?chat=${chat.id}`);
+  const reader = page.locator('.reader');
+  const navigator = page.getByRole('navigation', { name: '장면 탐색' });
+  await expect(reader).toBeVisible();
+  await expect(navigator).toBeVisible();
+  const readerBox = (await reader.boundingBox())!;
+  const navBox = (await navigator.boundingBox())!;
+  expect(navBox.x + navBox.width).toBeLessThan(readerBox.x);
+
+  const board = page.locator('.workspace-header .world-status-chip');
+  await board.click();
+  await expect(page.locator('.app-shell')).toHaveClass(/panel-docked/);
+  const dockedReaderBox = (await reader.boundingBox())!;
+  const dockedNavBox = (await navigator.boundingBox())!;
+  expect(dockedNavBox.x + dockedNavBox.width).toBeLessThan(dockedReaderBox.x);
+  await board.click();
+  await expect(page.locator('.app-shell')).not.toHaveClass(/panel-docked/);
+
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await page.getByLabel('채팅 메뉴', { exact: true }).click();
+  await page.getByRole('button', { name: '집중 읽기', exact: true }).click();
+  const workspace = page.locator('.story-workspace');
+  const activeScroller = page.locator('[data-uimori-body-scroll][slot="body"]').last();
+  await expect(page.locator('.app-shell')).toHaveClass(/focus-reading/);
+  await expect(activeScroller).toBeVisible();
+
+  await activeScroller.evaluate((el) => {
+    const maxTop = el.scrollHeight - el.clientHeight;
+    el.scrollTop = Math.round(maxTop * 0.45);
+    el.dispatchEvent(new Event('scroll'));
+  });
+  await expect(workspace).toHaveAttribute('data-focus-chrome-hidden', 'true');
+
+  await activeScroller.evaluate((el) => {
+    const maxTop = el.scrollHeight - el.clientHeight;
+    el.scrollTop = Math.round(maxTop * 0.25);
+    el.dispatchEvent(new Event('scroll'));
+  });
+  await expect(workspace).not.toHaveAttribute('data-focus-chrome-hidden', 'true');
+
+  const toggle = page.locator('.focus-scene-toggle').last();
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle).toHaveText('요청과 장면 도구');
+});
+
+test('sidebar distinguishes duplicate-title native works and Risu cards and filters the bot tree', async ({
+  page,
+  request,
+}) => {
+  const sharedTitle = `같은 제목 테스트 ${Date.now()}`;
+  const risu = await request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title: sharedTitle,
+      description: 'Risu card body',
+      text: '안녕',
+      loading: 'pinned',
+      relatedIds: [],
+    },
+  });
+  expect(risu.ok(), await risu.text()).toBeTruthy();
+
+  const nativeWork = createEmptyNativeWork('novel');
+  nativeWork.premiseMd = '네이티브 작품 본문';
+  const work = await request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      format: 'native-work-v1',
+      title: sharedTitle,
+      description: nativeWork.premiseMd,
+      work: nativeWork,
+    },
+  });
+  expect(work.ok(), await work.text()).toBeTruthy();
+
+  for (let i = 0; i < 4; i++) {
+    const extra = await request.post('/api/content', {
+      data: {
+        kind: 'bot',
+        title: `기타 봇 ${i + 1}`,
+        description: 'extra',
+        text: 'hello',
+        loading: 'pinned',
+        relatedIds: [],
+      },
+    });
+    expect(extra.ok(), await extra.text()).toBeTruthy();
+  }
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await page.goto('/');
+  const sidebar = page.locator('.sidebar');
+  const filter = sidebar.getByRole('searchbox', { name: '봇과 채팅 빠르게 찾기' });
+  await expect(filter).toBeVisible();
+  await filter.fill(sharedTitle);
+
+  const matchingRows = sidebar.locator('.bot-branch-toggle');
+  await expect(matchingRows).toHaveCount(2);
+  await expect(sidebar.locator('.bot-branch-kind', { hasText: '작품' })).toHaveCount(1);
+  await expect(sidebar.locator('.bot-branch-kind', { hasText: 'Risu' })).toHaveCount(1);
 });

@@ -129,6 +129,36 @@
   margin-bottom: 4px;
   min-width: 0;
 }
+.bot-tree-filter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 0 6px;
+}
+.bot-tree-filter > svg {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.bot-tree-filter > input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-h-dense);
+  padding: 4px 8px 4px 28px;
+  font-size: var(--font-small);
+  background: var(--surface);
+  border-color: transparent;
+}
+.bot-tree-filter > input:focus-visible {
+  border-color: var(--accent-line);
+  background: var(--panel);
+}
+.bot-tree-filter-empty {
+  margin: 12px 6px;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
 .bot-tree-toolbar > select.bot-tree-sort {
   flex: 0 1 auto;
   min-width: 0;

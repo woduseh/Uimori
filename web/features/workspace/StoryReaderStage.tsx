@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, ListRestart } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { chatEndpoints, storyEndpoints } from '#contracts';
 import type { DirectingSection } from '../story/DirectingPanel.js';
 import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
@@ -48,6 +48,7 @@ import { useReaderReflow } from '../reader/useReaderReflow.js';
 import { SourceReader } from '../reader/SourceReader.js';
 import { ResponseDisplay } from '../reader/StreamingResponse.js';
 import { ThemeBackground } from '../settings/ThemeBackground.js';
+import { THEME_BODY_SCROLL_SELECTOR } from '../settings/theme-body-scroll.js';
 import { TurnActivity } from '../story/TurnActivity.js';
 import { WorkStartSummaryCard } from '../story/WorkStartSummaryCard.js';
 import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
@@ -393,6 +394,86 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   const onOpenDirectingPanel = useStableHandler((panel: DirectingSection, pinSlot?: string) =>
     actions.showSidePanel('directing', panel, pinSlot)
   );
+  const focusScrollState = useRef<{
+    target: HTMLElement | null;
+    lastTop: number;
+    delta: number;
+    hidden: boolean;
+  }>({ target: null, lastTop: 0, delta: 0, hidden: false });
+  const setFocusChromeHidden = useStableHandler((hidden: boolean) => {
+    const workspace = s.reader.current?.closest('.story-workspace');
+    focusScrollState.current.hidden = hidden;
+    if (!workspace) return;
+    if (hidden) workspace.setAttribute('data-focus-chrome-hidden', 'true');
+    else workspace.removeAttribute('data-focus-chrome-hidden');
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset auto-hide state when view, mode, or edit state changes.
+  useEffect(() => {
+    focusScrollState.current = {
+      target: s.reader.current,
+      lastTop: s.reader.current?.scrollTop ?? 0,
+      delta: 0,
+      hidden: false,
+    };
+    setFocusChromeHidden(false);
+    return () => setFocusChromeHidden(false);
+  }, [focus, compact, sourceEditing, s.viewKey, setFocusChromeHidden]);
+  useEffect(() => {
+    if (!compact || !focus || sourceEditing) return;
+    const node = s.reader.current;
+    if (!node) return;
+    const onFocusScroll = (event: Event) => {
+      const target = event.target;
+      if (
+        !(target instanceof HTMLElement) ||
+        (target !== node && !target.matches(THEME_BODY_SCROLL_SELECTOR))
+      ) {
+        return;
+      }
+      const maxTop = Math.max(0, target.scrollHeight - target.clientHeight);
+      if (maxTop <= 48) return;
+      const top = Math.max(0, Math.min(target.scrollTop, maxTop));
+      const state = focusScrollState.current;
+      if (state.target !== target) {
+        state.target = target;
+        state.lastTop = top;
+        state.delta = 0;
+        if (top > 56 && maxTop - top > 24) setFocusChromeHidden(true);
+        return;
+      }
+      const diff = top - state.lastTop;
+      state.lastTop = top;
+      if (top <= 24 || maxTop - top <= 24) {
+        state.delta = 0;
+        if (state.hidden) setFocusChromeHidden(false);
+        return;
+      }
+      if (diff === 0) return;
+      if ((diff > 0 && state.delta < 0) || (diff < 0 && state.delta > 0)) state.delta = 0;
+      state.delta += diff;
+      if (!state.hidden && state.delta >= 40 && top > 56) {
+        state.delta = 0;
+        setFocusChromeHidden(true);
+      } else if (state.hidden && state.delta <= -18) {
+        state.delta = 0;
+        setFocusChromeHidden(false);
+      }
+    };
+    const onClick = (event: MouseEvent) => {
+      if (!focusScrollState.current.hidden) return;
+      if (window.getSelection()?.toString()) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('button, a, input, textarea, select, summary, [role="button"]')) return;
+      focusScrollState.current.delta = 0;
+      setFocusChromeHidden(false);
+    };
+    node.addEventListener('scroll', onFocusScroll, { passive: true, capture: true });
+    node.addEventListener('click', onClick);
+    return () => {
+      node.removeEventListener('scroll', onFocusScroll, true);
+      node.removeEventListener('click', onClick);
+    };
+  }, [compact, focus, sourceEditing, s.reader, setFocusChromeHidden]);
 
   const activeWorkPresentation = s.detail?.reader.workPresentation;
   const activeChatId = s.detail?.chat.id;

@@ -1,6 +1,7 @@
 import { narrativeEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import type { NarrativeGraph } from '../../../core/narrative-entities.js';
 import type { PackageImage } from '../../../core/package-images.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -18,6 +19,12 @@ import './narrative-studio.css';
 import './studio-redesign.css';
 
 type GraphTab = 'entities' | 'relations' | 'epistemics';
+
+export type GraphMutationOptions = {
+  deletedEntityId?: string;
+  deletedEpistemicId?: string;
+  patchGraph?: (current: NarrativeGraph) => NarrativeGraph;
+};
 
 export type EntityGraphEditorHandle = {
   saveAll: () => Promise<boolean>;
@@ -83,10 +90,16 @@ export function EntityGraphEditor({
 
   async function handleMutated(
     contentRevision: number,
-    options?: { deletedEntityId?: string; deletedEpistemicId?: string }
+    options?: GraphMutationOptions
   ): Promise<void> {
     await onGraphMutated(contentRevision, options);
-    await queryClient.invalidateQueries({ queryKey: queryKeys.narrativeGraph(contentId) });
+    if (options?.patchGraph) {
+      queryClient.setQueryData<NarrativeGraph>(queryKeys.narrativeGraph(contentId), (current) =>
+        current ? options.patchGraph!(current) : current
+      );
+    } else {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.narrativeGraph(contentId) });
+    }
   }
 
   if (graphQuery.isPending) {

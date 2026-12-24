@@ -343,6 +343,9 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
+  .scene-find-input-group {
+    gap: 6px;
+  }
   .scene-find-replace:not([data-replacing])
     :is(
       .scene-find-replace-inputs > input,

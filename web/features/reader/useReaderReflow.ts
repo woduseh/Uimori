@@ -8,17 +8,25 @@ import { readerParagraphAt } from './reader-dom.js';
 
 const SCROLL_CAPTURE_DELAY_MS = 150;
 
-export function captureReaderAnchor(reader: HTMLElement, article?: HTMLElement) {
+export function captureReaderAnchor(
+  reader: HTMLElement,
+  article?: HTMLElement,
+  options?: { viewportRelative?: boolean }
+) {
   const location = readerViewport(reader, article);
   if (!location) return null;
   const { source, scrollport, top } = location;
   const block = readerParagraphAt(source, top) ?? firstReadingBlock(source, top);
   if (!block) return null;
-  const offset = block.getBoundingClientRect().top - scrollport.getBoundingClientRect().top;
+  const viewportRelative = options?.viewportRelative === true && scrollport === reader;
+  const offset = viewportRelative
+    ? block.getBoundingClientRect().top
+    : block.getBoundingClientRect().top - scrollport.getBoundingClientRect().top;
   const atEnd = scrollport.scrollHeight - scrollport.clientHeight - scrollport.scrollTop <= 1;
   return () => {
     if (!block.isConnected || !scrollport.scrollTop || !block.getClientRects().length) return;
     if (atEnd) scrollport.scrollTop = scrollport.scrollHeight;
+    else if (viewportRelative) scrollport.scrollTop += block.getBoundingClientRect().top - offset;
     else
       scrollport.scrollTop +=
         block.getBoundingClientRect().top - scrollport.getBoundingClientRect().top - offset;

@@ -24,6 +24,8 @@ import {
   RELATION_VISIBILITY_LABELS,
 } from '../story/narrative-labels.js';
 import { EntityAvatar } from './EntityAvatar.js';
+import type { GraphMutationOptions } from './EntityGraphEditor.js';
+import { EntityPicker } from './EntityPicker.js';
 import { GraphConflictBanner } from './GraphConflictBanner.js';
 import {
   diffRelationPatch,
@@ -98,7 +100,7 @@ export function EntityRelationsPanel({
   relations: readonly NarrativeRelation[];
   epistemics: readonly NarrativeEpistemic[];
   images?: readonly PackageImage[];
-  onMutated: (contentRevision: number) => Promise<void>;
+  onMutated: (contentRevision: number, options?: GraphMutationOptions) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [filterEntityId, setFilterEntityId] = useState('all');
@@ -225,7 +227,12 @@ export function EntityRelationsPanel({
         setDraft(null);
         setBaseRelation(null);
         setConflict(null);
-        await onMutated(res.contentRevision);
+        await onMutated(res.contentRevision, {
+          patchGraph: (graph) => ({
+            ...graph,
+            relations: [...graph.relations, res.relation],
+          }),
+        });
         setNotice('관계를 추가했어요.');
         return true;
       } else {
@@ -256,7 +263,14 @@ export function EntityRelationsPanel({
         setDraft(null);
         setBaseRelation(null);
         setConflict(null);
-        await onMutated(res.contentRevision);
+        await onMutated(res.contentRevision, {
+          patchGraph: (graph) => ({
+            ...graph,
+            relations: graph.relations.map((item) =>
+              item.id === res.relation.id ? res.relation : item
+            ),
+          }),
+        });
         setNotice('관계를 저장했어요.');
         return true;
       }
@@ -343,7 +357,12 @@ export function EntityRelationsPanel({
         relationId,
       });
       if (draft?.id === relationId) setDraft(null);
-      await onMutated(res.contentRevision);
+      await onMutated(res.contentRevision, {
+        patchGraph: (graph) => ({
+          ...graph,
+          relations: graph.relations.filter((item) => item.id !== relationId),
+        }),
+      });
       setNotice('관계를 삭제했어요.');
     } catch (caught) {
       setError(toUiMessage(caught, '관계를 삭제하지 못했어요.'));
@@ -366,18 +385,14 @@ export function EntityRelationsPanel({
     <div className="studio-relations-body" data-testid="entity-graph-relations">
       <div className="entity-relations-toolbar studio-relations-toolbar">
         <div className="studio-relations-filter">
-          <select
-            aria-label="인물별 관계 필터"
+          <EntityPicker
+            entities={activeEntities}
+            imagesById={imagesById}
+            label="인물별 관계 필터"
             value={filterEntityId}
-            onChange={(event) => setFilterEntityId(event.target.value)}
-          >
-            <option value="all">{'전체 관계'}</option>
-            {activeEntities.map((entity) => (
-              <option key={entity.id} value={entity.id}>
-                {entity.name}
-              </option>
-            ))}
-          </select>
+            emptyOption={{ value: 'all', label: '전체 관계' }}
+            onChange={setFilterEntityId}
+          />
           <span className="studio-tabular-count">{`${formatNumber(visibleRelations.length)}개`}</span>
         </div>
         <button
@@ -424,36 +439,30 @@ export function EntityRelationsPanel({
           disabled={busy}
         >
           <div className="native-work-grid-2">
-            <label>
+            <div className="native-picker-field">
               <span>{'주체 항목'}</span>
-              <select
+              <EntityPicker
+                entities={activeEntities}
+                imagesById={imagesById}
+                label="주체 항목"
                 value={draft.fromEntityId}
-                onChange={(event) =>
-                  setDraft((cur) => (cur ? { ...cur, fromEntityId: event.target.value } : cur))
+                disabled={busy}
+                onChange={(fromEntityId) =>
+                  setDraft((cur) => (cur ? { ...cur, fromEntityId } : cur))
                 }
-              >
-                {activeEntities.map((entity) => (
-                  <option key={entity.id} value={entity.id}>
-                    {entity.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
+              />
+            </div>
+            <div className="native-picker-field">
               <span>{'대상 항목'}</span>
-              <select
+              <EntityPicker
+                entities={activeEntities}
+                imagesById={imagesById}
+                label="대상 항목"
                 value={draft.toEntityId}
-                onChange={(event) =>
-                  setDraft((cur) => (cur ? { ...cur, toEntityId: event.target.value } : cur))
-                }
-              >
-                {activeEntities.map((entity) => (
-                  <option key={entity.id} value={entity.id}>
-                    {entity.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                disabled={busy}
+                onChange={(toEntityId) => setDraft((cur) => (cur ? { ...cur, toEntityId } : cur))}
+              />
+            </div>
             <label>
               <span>{'관계 이름'}</span>
               <input

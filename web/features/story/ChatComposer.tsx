@@ -33,15 +33,22 @@ export function sendKeyLabel(enterSend: boolean) {
 }
 
 const ComposerGrowth = createContext<(grown: boolean) => void>(() => {});
+const ComposerGrownState = createContext(false);
+
+export function useComposerGrown(): boolean {
+  return useContext(ComposerGrownState);
+}
 
 export function ChatComposer({ className = '', children, ...props }: ComponentProps<'form'>) {
   const [grown, setGrown] = useState(false);
   return (
-    <ComposerGrowth value={setGrown}>
-      <form {...props} className={`composer${grown ? ' grown' : ''} ${className}`}>
-        {children}
-      </form>
-    </ComposerGrowth>
+    <ComposerGrownState value={grown}>
+      <ComposerGrowth value={setGrown}>
+        <form {...props} className={`composer${grown ? ' grown' : ''} ${className}`}>
+          {children}
+        </form>
+      </ComposerGrowth>
+    </ComposerGrownState>
   );
 }
 
