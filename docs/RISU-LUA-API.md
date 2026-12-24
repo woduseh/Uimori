@@ -29,7 +29,7 @@ Uimori가 Risu 카드와 모듈의 Lua 트리거(`triggerlua` 효과)에 제공�
 
 ## 대화 메시지
 
-메시지는 `{role, data}` 표예요. `role`은 `"user"` 또는 `"char"`예요. 위치 `index`는 0부터 세고, 음수는 끝에서부터 세요.
+메시지는 `{role, data}` 표예요(저장 메시지에는 `id`와 Risu 호환 `chatId` 별칭, 필요 시 `time`도 함께 노출돼요). `role`은 `"user"` 또는 `"char"`예요. 위치 `index`는 0부터 세고, 음수는 끝에서부터 세요.
 
 | 함수 | 설명 |
 | --- | --- |
@@ -41,14 +41,14 @@ Uimori가 Risu 카드와 모듈의 Lua 트리거(`triggerlua` 효과)에 제공�
 | `getRecentChats(id, count)` | 마지막 `count`개 메시지 사본. |
 | `getChatMain(id, index)`, `getFullChatMain(id)`, `getRecentChatsMain(id, count)` | 위 함수들의 결과를 JSON 문자열로 돌려줘요. |
 | `getUserLastMessage(id)` | 마지막 사용자 메시지 글, 없으면 `""`. |
-| `getCharacterLastMessage(id)` | 마지막 캐릭터 메시지 글, 없으면 첫 메시지. |
+| `getCharacterLastMessage(id)` | 마지막 캐릭터 메시지 글, 없으면 현재 채팅이 선택한 첫 메시지(`first_mes` 또는 대체 첫 메시지). |
 | `setChat(id, index, value)` | 그 위치의 글을 바꿔요. |
 | `setChatRole(id, index, role)` | 역할을 바꿔요. `"user"`가 아니면 `"char"`가 돼요. |
 | `addChat(id, role, value)` | 끝에 메시지를 더해요. |
 | `insertChat(id, index, role, value)` | 그 위치에 메시지를 끼워 넣어요. |
 | `removeChat(id, index)` | 그 위치의 메시지를 지워요. |
 | `cutChat(id, start, end)` | `start`부터 `end` 앞까지만 남겨요. |
-| `setFullChat(id, value)` | 대화 전체를 `{role, data}` 배열로 바꿔요. 형식이 틀리면 실패해요. |
+| `setFullChat(id, value)` | 대화 전체를 `{role, data}` 배열로 바꿔요(`id` 또는 `chatId`가 일치하는 기존 메시지의 식별·시각 메타데이터를 보존하며 중복 `chatId`는 별칭하지 않아요). 형식이 틀리면 실패해요. |
 | `setFullChatMain(id, json)` | JSON 문자열로 `setFullChat`을 해요. |
 
 표시 콜백(`editDisplay`)에서는 대화를 바꾸는 함수가 실패해요.
@@ -73,7 +73,7 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | --- | --- |
 | `getName(id)` | 캐릭터 이름. |
 | `getDescription(id)` | 카드 설명 원문. |
-| `getCharacterFirstMessage(id)` | 카드의 첫 메시지 원문. |
+| `getCharacterFirstMessage(id, index?)` | 카드의 첫 메시지 원문(`index` 생략 또는 `-1`은 `first_mes`, `0` 이상은 `alternate_greetings[index]`, 범위 밖은 `""`). |
 | `getBackgroundEmbedding(id)` | 카드의 배경 HTML. 모듈 배경은 포함하지 않아요. |
 | `getPersonaName(id)` | 사용자 페르소나 이름. |
 | `getPersonaDescription(id)` | 페르소나 설명을 CBS로 평가한 결과. |
@@ -88,7 +88,7 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | 함수 | 설명 |
 | --- | --- |
 | `alertNormal(id, message)`, `alertError(id, message)` | 알림을 띄워요. |
-| `alertInput(id, value)` | 글 입력 창. `:await()`가 입력한 문자열을 돌려줘요. |
+| `alertInput(id, value, defaultValue?)` | 글 입력 창(`defaultValue`로 초기 입력값 지정 가능). `:await()`가 입력한 문자열을 돌려줘요. |
 | `alertSelect(id, value)` | 선택 창. `value`는 문자열 배열이고 `:await()`가 고른 항목의 0-기반 인덱스 문자열(`"0"`, `"1"`, …; 취소 시 `""`)을 돌려줘요. |
 | `alertConfirm(id, value)` | 예/아니요 창. `:await()`가 불리언을 돌려줘요. |
 

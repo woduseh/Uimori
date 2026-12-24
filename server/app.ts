@@ -90,6 +90,7 @@ import {
 import { risuExportRoutes } from './risu/risu-export.js';
 import { risuImportRoutes } from './risu/risu-import.js';
 import { nativeInteractionRoutes } from './risu/risu-native-interactions.js';
+import { risuOnboardingRoutes } from './risu/risu-onboarding.js';
 import { disposeAllNativeRisuSessions } from './risu/risu-native-runtime.js';
 import { disposeIdleNativeRisuWorkers } from './risu/risu-native-worker.js';
 import { risuPresetImportRoutes } from './risu/risu-preset-import.js';
@@ -614,6 +615,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   uploadRoutes(app, store.path);
   risuImportRoutes(app, store);
   nativeInteractionRoutes(app, store);
+  risuOnboardingRoutes(app, store, publish);
   risuPresetImportRoutes(app, store);
   risuExportRoutes(app, store);
   agentPermissionRoutes(app, store, Boolean(mcp));

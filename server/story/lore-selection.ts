@@ -35,6 +35,7 @@ import {
 } from '../../third_party/risuai/cad8595a/lore-activation.js';
 import type { loreBook } from '../../third_party/risuai/cad8595a/types.js';
 import { nativeRisuReadableLore } from '../risu/risu-native-lore.js';
+import { resolveRisuGreetingSelection } from '../risu/risu-native-context.js';
 
 export type LoreSelectionTarget = {
   snapshot: RunSnapshot;
@@ -405,10 +406,15 @@ function selectByRisuKeyword(
     target.snapshot.nativeRisuExecution?.variables ??
     target.snapshot.profile?.variableState?.values ??
     {};
+  const greetingSelection = resolveRisuGreetingSelection(
+    target.snapshot,
+    target.package.nativeRisu?.card
+  );
   const activation = activateLore(
     {
       entries,
       messages,
+      fmIndex: greetingSelection.fmIndex,
       settings: {
         scanDepth,
         tokenBudget,

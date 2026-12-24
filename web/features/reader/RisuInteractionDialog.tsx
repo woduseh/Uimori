@@ -57,11 +57,11 @@ export function RisuInteractionDialog({
 
   useEffect(() => {
     if (!item?.id) return;
-    setValue('');
+    setValue(item.kind === 'input' ? (item.defaultValue ?? '') : '');
     if (item.kind === 'input') {
       inputRef.current?.focus({ preventScroll: true });
     }
-  }, [item?.id, item?.kind]);
+  }, [item?.id, item?.kind, item?.defaultValue]);
 
   const answer = async (answerValue: string | boolean) => {
     if (!item) return;

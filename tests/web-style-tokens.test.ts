@@ -382,3 +382,15 @@ test('CSS token scanner inspects rules nested inside @layer blocks and split sty
     ['.app-dialog[open]', 'transform', 'translateY(8px)', true],
   ]);
 });
+
+test('feature and UI CSS files do not reopen app-wide cascade layers outside web/styles', () => {
+  const misplaced = styleFiles('web').filter((file) => {
+    if (file === 'web/style.css' || file.startsWith('web/styles/')) return false;
+    const css = readFileSync(join(root, file), 'utf8');
+    return /@layer\s+(?:tokens|base|shell|components)\b/u.test(css);
+  });
+  expect(
+    misplaced,
+    'Only web/style.css and web/styles/*.css may use the app-wide @layer tokens|base|shell|components layers; otherwise Vite bundle order can invert the cascade.'
+  ).toEqual([]);
+});

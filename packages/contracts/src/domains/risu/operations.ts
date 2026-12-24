@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
 import type { NativeTransferReceipt } from '../import-receipt.js';
+import { CHAT_VARIABLE_LIMITS } from '../chat-settings/limits.js';
 import { nonBlank } from '../text.js';
 
 const risuImportKind = z.enum(['bot', 'persona', 'module']);
@@ -75,9 +76,62 @@ export const risuNativeInteraction = z.strictObject({
   runId: z.string(),
   kind: z.enum(['input', 'select', 'confirm']),
   prompt: z.string(),
+  defaultValue: z.string().optional(),
   choices: z.array(z.string()).optional(),
 });
 export type RisuNativeInteraction = z.infer<typeof risuNativeInteraction>;
+
+const unsafeVarKeys = new Set(['__proto__', 'constructor', 'prototype']);
+const onboardingVarSet = z
+  .custom<Record<string, string>>(
+    (input) =>
+      typeof input === 'object' &&
+      input !== null &&
+      !Array.isArray(input) &&
+      !Object.keys(input).some((key) => unsafeVarKeys.has(key)),
+    'Expected a plain variable object without reserved keys'
+  )
+  .pipe(z.record(nonBlank(1000), z.string().max(CHAT_VARIABLE_LIMITS.maxValueChars)));
+
+export const renderRisuOnboardingInput = z.strictObject({
+  chatId: nonBlank(120),
+  target: z.enum(['modal', 'floating-button']),
+  viewportWidth: z.number().finite().positive().max(16384).optional(),
+  viewportHeight: z.number().finite().positive().max(16384).optional(),
+});
+export type RenderRisuOnboardingInput = z.output<typeof renderRisuOnboardingInput>;
+
+export const renderRisuOnboardingOutput = z.strictObject({
+  html: z.string(),
+  issues: z.array(z.string()),
+  variables: z.record(z.string(), z.string()),
+  defaults: z.record(z.string(), z.string()),
+  resolved: z.record(z.string(), z.string()),
+  variableRevision: z.int().nonnegative(),
+  done: z.boolean(),
+});
+export type RenderRisuOnboardingOutput = z.infer<typeof renderRisuOnboardingOutput>;
+
+export const applyRisuOnboardingInput = z.strictObject({
+  chatId: nonBlank(120),
+  action: z.enum(['set-vars', 'done', 'skip']),
+  set: onboardingVarSet.optional(),
+  renderModal: z.boolean().optional(),
+  viewportWidth: z.number().finite().positive().max(16384).optional(),
+  viewportHeight: z.number().finite().positive().max(16384).optional(),
+});
+export type ApplyRisuOnboardingInput = z.output<typeof applyRisuOnboardingInput>;
+
+export const applyRisuOnboardingOutput = z.strictObject({
+  done: z.boolean(),
+  variables: z.record(z.string(), z.string()),
+  defaults: z.record(z.string(), z.string()),
+  resolved: z.record(z.string(), z.string()),
+  variableRevision: z.int().nonnegative(),
+  html: z.string().optional(),
+  issues: z.array(z.string()).optional(),
+});
+export type ApplyRisuOnboardingOutput = z.infer<typeof applyRisuOnboardingOutput>;
 
 export const risuOperations = {
   discard: defineOperation(
@@ -100,5 +154,15 @@ export const risuOperations = {
       answer: z.unknown(),
     }),
     z.strictObject({ accepted: z.literal(true) })
+  ),
+  renderOnboarding: defineOperation(
+    'risu.onboarding.render',
+    renderRisuOnboardingInput,
+    renderRisuOnboardingOutput
+  ),
+  applyOnboarding: defineOperation(
+    'risu.onboarding.apply',
+    applyRisuOnboardingInput,
+    applyRisuOnboardingOutput
   ),
 };

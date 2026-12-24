@@ -43,7 +43,7 @@ export type HelperHandoff =
       focus: EditorFocus;
     };
 
-export type ChatToolKind = 'lore' | 'export' | 'preview';
+export type ChatToolKind = 'lore' | 'export' | 'preview' | 'onboarding';
 export type LibraryTab = 'bot' | 'persona' | 'module' | 'prompts' | 'illustrations';
 
 export type NewStoryModal = {

@@ -162,6 +162,10 @@ export function normalizeChatSettings(value: unknown): Settings {
     throw Object.assign(new Error('Invalid dynamic lore isolation setting'), { statusCode: 400 });
   if (input.workScriptAuxEnabled !== undefined && typeof input.workScriptAuxEnabled !== 'boolean')
     throw Object.assign(new Error('Invalid work script aux setting'), { statusCode: 400 });
+  if (input.risuOnboardingDone !== undefined && typeof input.risuOnboardingDone !== 'boolean')
+    throw Object.assign(new Error('Invalid Risu onboarding completion setting'), {
+      statusCode: 400,
+    });
   return {
     maxCalls: input.maxCalls!,
     ...(input.autoTranslate !== undefined ? { autoTranslate: input.autoTranslate } : {}),
@@ -186,6 +190,9 @@ export function normalizeChatSettings(value: unknown): Settings {
       : {}),
     ...(input.workScriptAuxEnabled !== undefined
       ? { workScriptAuxEnabled: input.workScriptAuxEnabled }
+      : {}),
+    ...(input.risuOnboardingDone !== undefined
+      ? { risuOnboardingDone: input.risuOnboardingDone }
       : {}),
   };
 }

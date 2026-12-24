@@ -70,6 +70,7 @@ export const updateChatSettingsInput = z.strictObject({
   promptCacheOptimizePrompt: z.unknown().optional(),
   promptCacheIsolateDynamicLore: z.unknown().optional(),
   workScriptAuxEnabled: z.unknown().optional(),
+  risuOnboardingDone: z.unknown().optional(),
 });
 
 const chatDetail = z.looseObject({

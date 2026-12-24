@@ -40,17 +40,11 @@
 //     already has, and the `act?.inject?.lore` filter at :627 is written as a type predicate.
 //     No @ts-nocheck: this file type-checks under `strict`.
 //
-// Upstream behaviour worth stating explicitly, because it is surprising and is kept as-is:
-//   - `keepActivateAfterMatch` / `dontActivateAfterMatch` (:252-253) are declared outside both loops
-//     and never reset per entry. So once ONE entry carries `@@keep_activate_after_match` whose variable
-//     is not yet 'true', EVERY entry activated after it - in that pass and every later pass - also gets
-//     a `__internal_ka_<its own id>` write. Same for `@@dont_activate_after_match` and `__internal_da_`.
-//     This is reproduced, not fixed.
-//   - A regex key keeps its leading slash in the compiled pattern (:151-155). For `/foo/i`,
-//     `regexFlag` is `i` and `regexString.replace('/i','')` strips the LAST `/i`, leaving `/foo`, which
-//     is then compiled as `new RegExp('/foo','i')`. A regex key therefore matches text containing the
-//     literal `/foo`. A key with no flags (`/foo/`) yields an empty `regexFlag`, which the `if(regexFlag)`
-//     guard rejects, so it never matches anything.
+// Upstream behaviour worth stating explicitly:
+//   - RisuAI PR #1552 (b19b693d) fixed `keepActivateAfterMatch` / `dontActivateAfterMatch` so both
+//     flags are scoped per entry inside the loop instead of leaking across subsequent entries.
+//   - RisuAI PR #1532 (979dbc9d) fixed regex keys so `/pattern/flags` (including empty flags `/foo/`)
+//     strips both delimiters without mutating `arg.keys[0]`, and resets `lastIndex = 0` per message.
 //   - Entry case sensitivity is not read here. `loreBook.extentions.risu_case_sensitive` appears nowhere
 //     in `loadLoreBookV3Prompt`; the plain search lowercases both sides unconditionally (:177-179,190,208)
 //     and the regex search is case-sensitive unless the key's own `i` flag says otherwise (:155-156).
@@ -322,29 +316,30 @@ export function activateLore(
             })
       );
 
-    // :145-172 - regex keys are tested against the raw text, before the lowercasing below.
+    // :145-172 (updated with upstream PR #1532) - regex keys are tested against the raw text, before lowercasing.
     if (arg.regex) {
+      const regexes: RegExp[] = [];
+      for (const regexString of arg.keys) {
+        const parsed = /^\/([\s\S]*)\/([dgimsuvy]*)$/u.exec(regexString);
+        if (!parsed) {
+          return false;
+        }
+        const [, pattern, flags] = parsed;
+        if (deps.isSafeRegex && !deps.isSafeRegex(pattern)) {
+          continue;
+        }
+        try {
+          regexes.push(new RegExp(pattern, flags));
+        } catch (_error) {
+          return false;
+        }
+      }
       for (const mText of mList) {
-        for (const regexString of arg.keys) {
-          if (!regexString.startsWith('/')) {
-            return false;
-          }
-          const regexFlag = regexString.split('/').pop();
-          if (regexFlag) {
-            arg.keys[0] = regexString.replace(`/${regexFlag}`, '');
-            if (deps.isSafeRegex && !deps.isSafeRegex(arg.keys[0])) {
-              continue;
-            }
-            try {
-              const regex = new RegExp(arg.keys[0], regexFlag);
-              const d = regex.test(mText.data);
-              if (d) {
-                matchLog.push({ source: mText.source });
-                return true;
-              }
-            } catch (_error) {
-              return false;
-            }
+        for (const regex of regexes) {
+          regex.lastIndex = 0;
+          if (regex.test(mText.data)) {
+            matchLog.push({ source: mText.source });
+            return true;
           }
         }
       }
@@ -408,9 +403,6 @@ export function activateLore(
   const activatedIndexes: number[] = [];
   const variableWrites: LoreVariableWrite[] = [];
   const omittedReason = new Map<number, OmittedLore['reason']>();
-  // :252-253 - declared outside both loops and never reset. See the header.
-  let keepActivateAfterMatch = false;
-  let dontActivateAfterMatch = false;
 
   while (matching) {
     matching = false;
@@ -440,6 +432,9 @@ export function activateLore(
       const searchQueries: SearchQuery[] = [];
       let fullWordMatching = fullWordMatchingSetting;
       let dontSearchWhenRecursive = false;
+      // Scoped per entry (upstream PR #1552).
+      let keepActivateAfterMatch = false;
+      let dontActivateAfterMatch = false;
       let childPromoted = false;
 
       // :285-298 - a child takes the content of the first earlier entry sharing its id, but only while
@@ -666,7 +661,7 @@ export function activateLore(
         activatedIndexes.push(i);
         omittedReason.delete(i);
 
-        // :583-588 - both flags are sticky across entries and passes. See the header.
+        // :583-588 (scoped per entry per upstream PR #1552)
         if (keepActivateAfterMatch) {
           const write = { key: `__internal_ka_${loreVarId(fullLore[i])}`, value: 'true' };
           variableWrites.push(write);
