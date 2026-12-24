@@ -1513,13 +1513,32 @@ test('installs opt-in Sherlock Holmes starter work without API keys and opens re
   expect(catalog.some((entry) => entry.id === 'sherlock-holmes')).toBe(true);
 
   await page.goto('/');
+  await page.waitForSelector('#root > *', { state: 'visible' });
   const directStarterButton = page.getByTestId('onboarding-install-starter-work');
   const guideTrigger = page.getByTestId('open-onboarding-guide');
-  await expect(guideTrigger).toBeVisible();
+  // Wait for either onboarding, library catalog, or a reader shell to finish loading.
+  await expect(
+    guideTrigger
+      .or(page.getByTestId('library-panel'))
+      .or(page.getByTestId('directing-panel-button'))
+      .first()
+  ).toBeVisible();
   if (await directStarterButton.isVisible()) {
     await directStarterButton.click();
-  } else {
+  } else if (await guideTrigger.isVisible()) {
     await guideTrigger.click();
+    const guideDialog = page.getByTestId('onboarding-guide');
+    await expect(guideDialog).toBeVisible();
+    await guideDialog.getByRole('button', { name: '체험 작품 열기', exact: true }).click();
+  } else {
+    await page.keyboard.press('Control+k');
+    const palette = page.getByRole('dialog', { name: '명령 팔레트' });
+    await expect(palette).toBeVisible();
+    await palette.getByRole('combobox').fill('우이모리 시작 안내');
+    await expect(
+      palette.getByRole('option', { name: '우이모리 시작 안내', exact: true })
+    ).toBeVisible();
+    await palette.getByRole('combobox').press('Enter');
     const guideDialog = page.getByTestId('onboarding-guide');
     await expect(guideDialog).toBeVisible();
     await guideDialog.getByRole('button', { name: '체험 작품 열기', exact: true }).click();

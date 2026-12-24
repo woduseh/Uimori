@@ -57,12 +57,14 @@ const ID = /^backup-\d{8}T\d{9}Z-[0-9a-f-]{36}$/;
 const PRE_MIGRATION_BACKUP =
   /^.+\.pre-v\d+-from-v\d+-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)-[0-9a-f]{8}\.sqlite$/u;
 const PRE_MIGRATION_RETAIN = 1;
-const defaults: BackupSettings = {
+// Legacy fallback for existing workspaces upgraded without a saved scheduled-backup-settings row.
+// Truly fresh workspaces receive enabled=true (03:00 KST, retain=2) from initializeDatabaseSchema().
+const legacyDefaults: BackupSettings = {
   revision: 0,
-  enabled: true,
+  enabled: false,
   hour: 3,
   minute: 0,
-  retain: 2,
+  retain: 7,
   nextRunAt: null,
 };
 type SavedState = Pick<BackupStatus, 'status' | 'lastSuccess' | 'error' | 'warning'>;
@@ -176,17 +178,24 @@ export class BackupService {
   }
   settings(now = new Date()): BackupSettings {
     const saved = this.load<BackupSettings>(SETTINGS);
-    if (saved) return saved;
-    return {
-      ...defaults,
-      nextRunAt: defaults.enabled ? nextBackupAt(now, defaults.hour, defaults.minute) : null,
-    };
+    if (!saved) return legacyDefaults;
+    if (saved.enabled && saved.nextRunAt === null) {
+      return {
+        ...saved,
+        nextRunAt: nextBackupAt(now, saved.hour, saved.minute),
+      };
+    }
+    return saved;
   }
   update({ enabled, hour, minute, retain }: UpdateBackupSettings): BackupSettings {
     const saved = this.load<BackupSettings>(SETTINGS);
-    const current = saved ?? defaults;
+    const current = saved ?? legacyDefaults;
     const changedSchedule =
-      !saved || !current.enabled || current.hour !== hour || current.minute !== minute;
+      !saved ||
+      !current.enabled ||
+      current.nextRunAt === null ||
+      current.hour !== hour ||
+      current.minute !== minute;
     const next: BackupSettings = {
       revision: current.revision + 1,
       enabled,
@@ -402,10 +411,11 @@ export class BackupService {
       this.start(true, now);
   }
   listen(now = new Date()) {
-    if (!this.load<BackupSettings>(SETTINGS) && defaults.enabled) {
+    const saved = this.load<BackupSettings>(SETTINGS);
+    if (saved && saved.enabled && saved.nextRunAt === null) {
       this.save(SETTINGS, {
-        ...defaults,
-        nextRunAt: nextBackupAt(now, defaults.hour, defaults.minute),
+        ...saved,
+        nextRunAt: nextBackupAt(now, saved.hour, saved.minute),
       });
     }
     this.timer = setInterval(() => {

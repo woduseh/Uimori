@@ -299,6 +299,19 @@ export function initializeDatabaseSchema(
       'usage-coverage-since',
       new Date().toISOString()
     );
+    // Fresh workspaces start with automatic daily backups enabled (03:00 KST, retain 2).
+    // Existing upgraded DBs without this key retain BackupService's legacy off/retain-7 fallback.
+    db.prepare('INSERT OR IGNORE INTO app_metadata VALUES(?,?)').run(
+      'scheduled-backup-settings',
+      JSON.stringify({
+        revision: 0,
+        enabled: true,
+        hour: 3,
+        minute: 0,
+        retain: 2,
+        nextRunAt: null,
+      })
+    );
     initManuscriptSearch(db);
     initDatabaseReadIndexes(db);
     db.exec(`PRAGMA user_version=${DATABASE_SCHEMA_VERSION}; COMMIT`);

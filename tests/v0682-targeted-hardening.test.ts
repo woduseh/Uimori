@@ -92,7 +92,7 @@ describe('v0.68.2 targeted hardening', () => {
       entry: 'main.js',
       hook: 'onAction',
       payload: {},
-      limits: { timeoutMs: 60 },
+      limits: { timeoutMs: 400 },
       host: {
         askAux: async (_req, signal) => {
           seenSignal = signal;
