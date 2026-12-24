@@ -83,13 +83,21 @@ function parsePersona(body: Record<string, unknown>) {
   return persona;
 }
 
+function promoteControlFields(
+  store: Store,
+  controls: WorkSession['fields']
+): WorkSession['fields'] {
+  return mapJsonStrings(structuredClone(controls), (value) => independentTextMedia(store, value));
+}
+
 function initialWorkValues(store: Store, controls: WorkSession['fields'], values: unknown) {
   try {
+    const promotedFields = promoteControlFields(store, controls);
     const promoted =
       values !== undefined
-        ? mapJsonStrings(values, (text) => independentTextMedia(store, text))
+        ? mapJsonStrings(values, (value) => independentTextMedia(store, value))
         : values;
-    return normalizeWorkValues(controls, promoted, { errorCode: 'INVALID_REQUEST' });
+    return normalizeWorkValues(promotedFields, promoted, { errorCode: 'INVALID_REQUEST' });
   } catch (error) {
     if (error instanceof ValidationError) throw validationAppError(error);
     throw error;
@@ -116,9 +124,10 @@ export function createChat(
       if (botId !== undefined) {
         const bot = store.product.available('content', botId);
         if (isNativeWorkContent(bot) && bot.work.controls?.length) {
+          const promotedFields = promoteControlFields(store, bot.work.controls);
           workSession = {
-            fields: structuredClone(bot.work.controls),
-            initialValues: defaultWorkValues(bot.work.controls),
+            fields: promotedFields,
+            initialValues: defaultWorkValues(promotedFields),
           };
         }
       }
@@ -188,9 +197,10 @@ export function createChat(
 
     let workSession: WorkSession | undefined;
     if (bot.work.controls?.length) {
+      const promotedFields = promoteControlFields(store, bot.work.controls);
       workSession = {
-        fields: structuredClone(bot.work.controls),
-        initialValues: initialWorkValues(store, bot.work.controls, nativeStart.values),
+        fields: promotedFields,
+        initialValues: initialWorkValues(store, promotedFields, nativeStart.values),
       };
     } else if (nativeStart.values !== undefined) {
       const provided = record(nativeStart.values);

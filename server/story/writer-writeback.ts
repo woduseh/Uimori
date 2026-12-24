@@ -14,6 +14,9 @@ import {
   type VisibilityScope,
 } from '../../core/narrative-visibility.js';
 import type { RunSnapshot } from '../../core/types.js';
+import { mapJsonStrings } from '../../core/portable-media-refs.js';
+import { ValidationError } from '../../core/validation-error.js';
+import { assertValidWorkState } from '../../core/work-state-actions.js';
 import {
   defaultWorkValues,
   normalizeWorkValues,
@@ -21,7 +24,8 @@ import {
   type WorkValues,
 } from '../../core/work-fields.js';
 import type { WriterWritebackSubmission } from '../../core/writer-writeback.js';
-import { AppError } from '../app-errors.js';
+import { AppError, validationAppError } from '../app-errors.js';
+import { independentTextMedia } from '../chat/chat-media.js';
 import {
   assertNoActiveRuns,
   indexSceneTree,
@@ -693,7 +697,9 @@ export function applyWriterWritebackInTransaction(
     const patched = coerceControlPatch(
       profile.workSession.fields,
       baseControls,
-      submission.sceneState.workControls
+      mapJsonStrings(submission.sceneState.workControls, (value) =>
+        independentTextMedia(store, value)
+      )
     );
     if (patched.changed) {
       previousWorkControls = parentCp?.workControls ? structuredClone(parentCp.workControls) : null;
@@ -816,6 +822,15 @@ export function applyWriterWritebackInTransaction(
     }
 
     if (stateTouched) {
+      const promotedState = mapJsonStrings(nextState, (value) =>
+        independentTextMedia(store, value)
+      );
+      try {
+        assertValidWorkState(promotedState);
+      } catch (error) {
+        if (error instanceof ValidationError) throw validationAppError(error);
+        throw error;
+      }
       previousWorkState =
         Object.keys(inheritedState.values).length > 0 || inheritedState.revision > 0
           ? structuredClone(inheritedState.values)
@@ -825,7 +840,7 @@ export function applyWriterWritebackInTransaction(
         store,
         chatId,
         sourceId,
-        nextState,
+        promotedState,
         inheritedState.revision + 1
       );
     }

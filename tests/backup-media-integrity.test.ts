@@ -514,4 +514,165 @@ describe('backup media completeness, SHA-256 integrity, and self-healing import'
     const restoredCp = readSceneCheckpoint(dst, imported.chat.id, ROOT_SCENE_CHECKPOINT_ID);
     expect(restoredCp?.workState?.deep).toEqual(makeNestedArray(16));
   });
+
+  test('work.controls default asset URL promotes on save and survives chat creation + option override + chat archive restore', async () => {
+    const { store: src } = createStore();
+    const { bytes, hash } = tinyPng();
+    storeImage(src.db, { hash, mime: 'image/png', bytes });
+
+    const seedWork = src.product.content({
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      title: '자산 시드',
+      description: '',
+      work: createEmptyNativeWork(),
+    });
+    const { chat: assetChat } = await createChatAsync(src, {
+      title: '자산 채팅',
+      botId: seedWork.id,
+    });
+    src.db
+      .prepare('INSERT INTO assets(id,chat_id,body,hash) VALUES(?,?,?,?)')
+      .run('a', assetChat.id, '{}', hash);
+
+    const work = createEmptyNativeWork();
+    work.controls = [
+      {
+        id: 'banner',
+        type: 'text',
+        label: '배너 기본값',
+        default: '/api/assets/a',
+        maxLength: 300,
+      },
+    ];
+    const bot = src.product.content({
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      title: '옵션 기본값 이미지 작품',
+      description: '',
+      work,
+    });
+    // ProductStore promotes work.controls[].default on save
+    expect(
+      bot.format === NATIVE_WORK_FORMAT && bot.work.controls?.[0]?.type === 'text'
+        ? bot.work.controls[0].default
+        : null
+    ).toBe(`/api/package-image-blobs/${hash}`);
+
+    // Create chat and override banner option -> initialValues still holds the default image URL!
+    const { chat } = await createChatAsync(src, { title: '옵션 기본값 채팅', botId: bot.id });
+    updateChatWorkControls(src, chat.id, {
+      expectedHeadRevision: chat.headRevision,
+      expectedRevision: 0,
+      values: { banner: '다른 값으로 변경' },
+    });
+
+    const zip = await collectStream(exportChatBackupArchive(src, chat.id));
+    const members = readNativeArchive(zip.length, (offset, len) =>
+      zip.subarray(offset, offset + len)
+    );
+    expect(members.has(`images/${hash}.bin`)).toBe(true);
+
+    const { store: dst } = createStore();
+    const uploadId = randomBytes(16).toString('hex');
+    const uploadsDir = uploadDirectory(dst.path);
+    mkdirSync(uploadsDir, { recursive: true });
+    writeFileSync(join(uploadsDir, `${uploadId}.bin`), zip);
+    const preparedSummary = await prepareNativeArchive(dst, uploadId, 'chat');
+    const prepared = readPreparedArchive(
+      dst,
+      preparedSummary.preparedId,
+      preparedSummary.digest,
+      'chat'
+    );
+    const imported = importPreparedChatBackup(dst, prepared, `import-default-${randomUUID()}`);
+    expect(imported.created).toBe(true);
+    const restoredProfile = dst.product.profile(imported.chat.id);
+    const initialBanner = String(restoredProfile.workSession?.initialValues.banner ?? '');
+    const m = /^\/api\/package-image-blobs\/([a-f0-9]{64})$/u.exec(initialBanner);
+    expect(m).not.toBeNull();
+    expect(readImage(dst.db, m![1]!).bytes.byteLength).toBeGreaterThan(0);
+  });
+
+  test('POST /work-script-actions enforces the same 16-level nesting depth bound as backup restore (rejecting 17-level setState and 16-level appendState)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-script-depth-parity-'));
+    directories.push(dir);
+    const app = await createApp({
+      dbPath: join(dir, 'app.sqlite'),
+      buildId: 'test-script-depth-parity',
+      testMode: true,
+    });
+    apps.push(app);
+
+    const work = createEmptyNativeWork();
+    work.scripts = {
+      entry: 'main.js',
+      modules: [
+        {
+          id: 'main.js',
+          source: `
+            function nest(n) {
+              let node = 'leaf';
+              for (let i = 0; i < n; i++) node = [node];
+              return node;
+            }
+            export function onAction(ctx) {
+              if (ctx.action.name === 'set17') ctx.setState('deep', nest(17));
+              else if (ctx.action.name === 'append16') ctx.appendState('arr', nest(16));
+              else if (ctx.action.name === 'set16') ctx.setState('deep', nest(16));
+              return {};
+            }
+          `,
+        },
+      ],
+    };
+    const bot = app.store.product.content({
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      title: '스크립트 중첩 깊이 테스트',
+      description: '',
+      work,
+    });
+    const { chat } = await createChatAsync(app.store, {
+      title: '스크립트 깊이 채팅',
+      botId: bot.id,
+    });
+
+    const set17 = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/work-script-actions`,
+      payload: { action: 'set17' },
+    });
+    expect(set17.statusCode).toBe(400);
+
+    const append16 = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/work-script-actions`,
+      payload: { action: 'append16' },
+    });
+    expect(append16.statusCode).toBe(400);
+
+    const set16 = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/work-script-actions`,
+      payload: { action: 'set16' },
+    });
+    expect(set16.statusCode).toBe(200);
+
+    const zip = await collectStream(exportChatBackupArchive(app.store, chat.id));
+    const { store: dst } = createStore();
+    const uploadId = randomBytes(16).toString('hex');
+    const uploadsDir = uploadDirectory(dst.path);
+    mkdirSync(uploadsDir, { recursive: true });
+    writeFileSync(join(uploadsDir, `${uploadId}.bin`), zip);
+    const preparedSummary = await prepareNativeArchive(dst, uploadId, 'chat');
+    const prepared = readPreparedArchive(
+      dst,
+      preparedSummary.preparedId,
+      preparedSummary.digest,
+      'chat'
+    );
+    const imported = importPreparedChatBackup(dst, prepared, `import-script-16-${randomUUID()}`);
+    expect(imported.created).toBe(true);
+  });
 });

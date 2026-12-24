@@ -5,8 +5,11 @@ import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { renderNativeOpeningTemplate } from '../../core/opening-template.js';
+import { mapJsonStrings } from '../../core/portable-media-refs.js';
 import type { ChatProfile, Content, ContentRef } from '../../core/product.js';
 import type { Run, RunSnapshot } from '../../core/types.js';
+import { ValidationError } from '../../core/validation-error.js';
+import { assertValidWorkState } from '../../core/work-state-actions.js';
 import {
   resolvePackageStart,
   validatePackageStartRef,
@@ -15,6 +18,7 @@ import {
   type PackageStartSnapshot,
 } from '../../core/package-start.js';
 import { chatGenerationDefaults, resolveRunSettings } from '../chat/chat-generation-defaults.js';
+import { independentTextMedia } from '../chat/chat-media.js';
 import { ChatOptionsStore } from '../chat/chat-options.js';
 import { chatVariableProfile } from '../chat/chat-variable-context.js';
 import {
@@ -33,7 +37,7 @@ import {
 } from '../story/story-ui-assets.js';
 import { resolveNarrativeContext } from '../story/narrative-context.js';
 import type { Store } from '../store.js';
-import { AppError } from '../app-errors.js';
+import { AppError, validationAppError } from '../app-errors.js';
 import type { TaskQueuePort } from '../execution/task-runtime.js';
 
 export type RenderedNativeOpeningPayload = {
@@ -644,11 +648,20 @@ export function createPackageStartInTransaction(
       }
     }
     if (touched) {
+      const promotedState = mapJsonStrings(nextState, (value) =>
+        independentTextMedia(store, value)
+      );
+      try {
+        assertValidWorkState(promotedState);
+      } catch (error) {
+        if (error instanceof ValidationError) throw validationAppError(error);
+        throw error;
+      }
       writeSceneCheckpointWorkStateInTransaction(
         store,
         chatId,
         committedSource.id,
-        nextState,
+        promotedState,
         inherited.revision + 1
       );
     }

@@ -89,6 +89,13 @@ export function mapNativeWorkPortableTexts(
           return guideMd === work.audio.guideMd ? work.audio : { ...work.audio, guideMd };
         })()
       : work.audio;
+  const controls = work.controls
+    ? work.controls.map((field) => {
+        if (field.type !== 'text' || field.default === undefined) return field;
+        const nextDefault = apply(field.default);
+        return nextDefault === field.default ? field : { ...field, default: nextDefault };
+      })
+    : undefined;
 
   if (!changed) return { work, changed: false };
   return {
@@ -101,6 +108,7 @@ export function mapNativeWorkPortableTexts(
       ...(documents !== undefined ? { documents } : {}),
       ...(visuals !== undefined ? { visuals } : {}),
       ...(audio !== undefined ? { audio } : {}),
+      ...(controls !== undefined ? { controls } : {}),
     },
   };
 }
@@ -130,8 +138,8 @@ export function collectChatCopyOptionalBlobHashes(copy: ChatCopy): {
   if (copy.state.rootWorkControls !== undefined) {
     collectPackageBlobHashes(copy.state.rootWorkControls, addImage, addMedia);
   }
-  if (copy.state.workSession?.initialValues !== undefined) {
-    collectPackageBlobHashes(copy.state.workSession.initialValues, addImage, addMedia);
+  if (copy.state.workSession !== undefined) {
+    collectPackageBlobHashes(copy.state.workSession, addImage, addMedia);
   }
   for (const entry of copy.transcript.entries) {
     collectPackageBlobHashes(entry.text, () => {}, addMedia);

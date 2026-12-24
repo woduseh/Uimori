@@ -4,9 +4,8 @@ import { isNativeWorkContent } from '../../core/content-model.js';
 import { mapJsonStrings } from '../../core/portable-media-refs.js';
 import { defaultWorkValues, type WorkValues } from '../../core/work-fields.js';
 import {
+  assertValidWorkState,
   reduceWorkStateMutations,
-  WORK_STATE_MAX_JSON_BYTES,
-  WORK_STATE_MAX_KEYS,
   type WorkStateMutationOp,
 } from '../../core/work-state-actions.js';
 import { propagateBranchStateInTransaction } from '../chat/propagate-work-state.js';
@@ -375,12 +374,7 @@ export async function runPostCommitWorkScript(
           : { merged: reduced.nextControls, applied: reduced.nextControls };
       const nextControls = controls.merged;
       for (const state of new Set([nextState, appliedState])) {
-        if (Object.keys(state).length > WORK_STATE_MAX_KEYS) {
-          throw new Error('WORK_STATE_TOO_MANY_KEYS');
-        }
-        if (Buffer.byteLength(JSON.stringify(state)) > WORK_STATE_MAX_JSON_BYTES) {
-          throw new Error('WORK_STATE_TOO_LARGE');
-        }
+        assertValidWorkState(state);
       }
       const stateChanged = !isDeepStrictEqual(nextState, prevEffectiveState);
       const controlsChanged =

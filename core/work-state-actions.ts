@@ -148,6 +148,40 @@ export function isValidWorkStateValue(val: unknown, depth = 0): val is Json {
   return false;
 }
 
+export function assertValidWorkState(
+  value: unknown,
+  options: { errorCode?: 'INVALID_REQUEST' | 'CHAT_BACKUP_INVALID' } = {}
+): Record<string, unknown> {
+  const code = options.errorCode ?? 'INVALID_REQUEST';
+  const fail = (reason: string): never => {
+    throw new ValidationError(400, code, reason);
+  };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    fail('WORK_STATE_OBJECT');
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    fail('WORK_STATE_OBJECT');
+  }
+  const topKeys = Object.getOwnPropertyNames(value);
+  if (topKeys.length > WORK_STATE_MAX_KEYS) {
+    fail('WORK_STATE_TOO_MANY_KEYS');
+  }
+  for (const key of topKeys) {
+    if (
+      FORBIDDEN_KEYS.has(key) ||
+      !isValidWorkStateValue((value as Record<string, unknown>)[key], 0)
+    ) {
+      fail('STATE_VALUE_INVALID');
+    }
+  }
+  const serializedBytes = new TextEncoder().encode(JSON.stringify(value)).byteLength;
+  if (serializedBytes > WORK_STATE_MAX_JSON_BYTES) {
+    fail('WORK_STATE_TOO_LARGE');
+  }
+  return value as Record<string, unknown>;
+}
+
 function assertSafeKey(raw: unknown, label: string): string {
   if (typeof raw !== 'string') failAction(`${label}_KEY_TYPE`);
   const trimmed = raw.trim();
@@ -612,10 +646,7 @@ export function reduceWorkStateMutations(params: {
     }
   }
 
-  const serializedBytes = new TextEncoder().encode(JSON.stringify(nextState)).byteLength;
-  if (serializedBytes > WORK_STATE_MAX_JSON_BYTES) {
-    failAction('WORK_STATE_TOO_LARGE');
-  }
+  assertValidWorkState(nextState);
 
   const changedControls = Boolean(
     controlsTouched && workingControls && !jsonDeepEqual(workingControls, baseControls)

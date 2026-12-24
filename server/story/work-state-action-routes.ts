@@ -10,10 +10,9 @@ import { ValidationError } from '../../core/validation-error.js';
 import { defaultWorkValues, type WorkValues } from '../../core/work-fields.js';
 import { validateNativeWorkScripts } from '../../core/work-script-types.js';
 import {
+  assertValidWorkState,
   reduceWorkStateMutations,
   validateWorkStateMutationOps,
-  WORK_STATE_MAX_JSON_BYTES,
-  WORK_STATE_MAX_KEYS,
   type WorkStateMutationOp,
 } from '../../core/work-state-actions.js';
 import { AppError, validationAppError } from '../app-errors.js';
@@ -496,9 +495,12 @@ export async function executeChatWorkScriptAction(
       !currentProfile.workSession?.fields.length &&
       content.work.controls?.length
     ) {
+      const promotedFields = mapJsonStrings(structuredClone(content.work.controls), (value) =>
+        independentTextMedia(store, value)
+      );
       store.product.setProfileWorkSessionInTransaction(input.chatId, {
-        fields: structuredClone(content.work.controls),
-        initialValues: defaultWorkValues(content.work.controls),
+        fields: promotedFields,
+        initialValues: defaultWorkValues(promotedFields),
       });
       currentProfile = store.product.profile(input.chatId, writable);
     }
@@ -584,14 +586,11 @@ export async function executeChatWorkScriptAction(
         'reject'
       ).merged;
     }
-    if (Object.keys(reduced.nextState).length > WORK_STATE_MAX_KEYS) {
-      throw validationAppError(
-        new ValidationError(400, 'INVALID_REQUEST', 'WORK_STATE_TOO_MANY_KEYS')
-      );
-    }
-    const serializedBytes = new TextEncoder().encode(JSON.stringify(reduced.nextState)).byteLength;
-    if (serializedBytes > WORK_STATE_MAX_JSON_BYTES) {
-      throw validationAppError(new ValidationError(400, 'INVALID_REQUEST', 'WORK_STATE_TOO_LARGE'));
+    try {
+      assertValidWorkState(reduced.nextState);
+    } catch (error) {
+      if (error instanceof ValidationError) throw validationAppError(error);
+      throw error;
     }
 
     const changedControls = Boolean(
