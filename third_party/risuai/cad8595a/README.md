@@ -9,9 +9,8 @@
 ## 경계
 
 - 이 디렉터리의 코드는 Uimori의 `core/`·`server/`·`web/`를 import하지 않아요. Risu가 전역 상태(`DBState`, `getDatabase()`)에 접근하던 자리는 인터페이스로 바꾸고, 그 구현은 Uimori 쪽 어댑터가 넘겨요.
-- 파일 해독·로어 어댑터는 `server/risu/`, 키워드 로어 활성 연결은 `server/story/lore-selection.ts`, 원본 CBS 실행 연결은 `server/risu/risu-native-cbs.ts`에서 이 코드를 사용해요. 검사(`tests/`)에서도 직접 호출해요.
-- Risu 원본 콘텐츠 실행에 이 스냅샷을 사용해요. 서버 저장·분기·이야기 기억·모델 연결은 Uimori가 소유해요.
-- 화면 폭·높이 CBS는 어댑터가 넘긴 선택적 `getViewport()`로 읽어요. 표시 요청에 브라우저 값이 없으면 미지원으로 보고하며 스냅샷이 직접 DOM에 접근하지 않아요.
+- 파일 해독·로어 어댑터는 `server/risu/`, 키워드 로어 활성 연결은 `server/story/lore-selection.ts`에서 이 코드를 사용해요.
+- CBS 실행은 `server/risu/risu-native-cbs.ts`에서 [RapidCBS](../../rapidcbs/README.md)에 맡겨요. 이 스냅샷에는 기본 변수와 로어 처리에 쓰는 함수, 정적 진단과 도움말에 쓰는 [함수 목록](cbs-catalog.json)을 남겼어요. 목록의 원본 경로와 라이선스는 [SNAPSHOT.json](SNAPSHOT.json)에 있어요.
 
 ## 갱신
 

@@ -1,9 +1,19 @@
-import { createRisuCbs } from '../../third_party/risuai/cad8595a/cbs-parser.js';
-import { registerCBS, type CBSRegisterArg } from '../../third_party/risuai/cad8595a/cbs.js';
+/// <reference lib="es2024.string" />
+
+import { existsSync, readFileSync } from 'node:fs';
+import {
+  initPanpkaRcbs,
+  rcbsChatParser,
+  type RCBSHost,
+  type RCBSArgs,
+} from '../../third_party/rapidcbs/index.js';
+import functionCatalog from '../../third_party/risuai/cad8595a/cbs-catalog.json' with {
+  type: 'json',
+};
 import type { CbsFunctionCatalog } from '../../core/cbs-analysis.js';
 import { EXECUTION_INPUT_MAX_CHARS } from '../../core/content-limits.js';
-import { parseKeyValue, type Database } from '../../third_party/risuai/cad8595a/cbs-support.js';
-import type { character, RisuModule } from '../../third_party/risuai/cad8595a/types.js';
+import { parseKeyValue } from '../../third_party/risuai/cad8595a/cbs-support.js';
+import type { RisuModule } from '../../third_party/risuai/cad8595a/types.js';
 import {
   nativeRisuLore,
   nativeRisuSources,
@@ -91,151 +101,236 @@ export function nativeRisuVariableDefaults(
   return defaults;
 }
 
-function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]) {
-  const { variables } = context;
+type RenderArgs = RCBSArgs & {
+  context: NativeRisuCbsContext;
+  index: number;
+  role: string;
+  values: ReturnType<typeof hostValues>;
+  localLore: Record<string, unknown>[];
+  writes: Map<string, string | undefined>;
+  unsupported: (name: string) => string;
+};
+
+function hostValues(context: NativeRisuCbsContext) {
   const native = normalizeRisuContentSource(context.native);
-  const card = native.card;
-  const defaultVariables = nativeRisuSources(native).defaultVariables.text;
-  const defaults = nativeRisuVariableDefaults(defaultVariables, context.templateDefaultVariables);
-  const messages = context.messages ?? [];
-  let localLoreRaw: unknown = variables.__uimori_local_lore;
-  const chat = {
-    message: messages,
-    note: context.authorNote ?? '',
-    name: 'main',
-    localLore: parseLocalLore(localLoreRaw),
-    fmIndex: -1,
-    id: native.sourceHash,
-    scriptstate: variables,
+  const { card } = native;
+  const model = context.modelName ?? 'uimori';
+  const defaults = nativeRisuVariableDefaults(
+    nativeRisuSources(native).defaultVariables.text,
+    context.templateDefaultVariables
+  );
+  const modules =
+    context.modules ?? (native.module ? [native.module as unknown as RisuModule] : []);
+  return {
+    defaults,
+    modules,
+    assets: context.disableAssets ? [] : native.assets,
+    // Uimori has already joined the attached modules' lore in card order.
+    lore: nativeRisuLore(native),
+    messages: context.messages ?? [],
+    text: {
+      userName: context.userName ?? 'User',
+      persona: context.persona ?? '',
+      charName: string(card.nickname) || (context.charName ?? string(card.name)),
+      charId: native.sourceHash,
+      personality: string(card.personality),
+      description: string(card.description),
+      scenario: string(card.scenario),
+      exampleMsg: string(card.mes_example),
+      chatId: native.sourceHash,
+      authorNote: context.authorNote ?? '',
+      greeting: string(card.first_mes),
+      greetingIndex: '-1',
+      mainPrompt: context.mainPrompt ?? '',
+      jailbreak: context.jailbreak ?? '',
+      globalNote: context.globalNote ?? '',
+      triggerId: context.triggerId ?? 'null',
+      version: 'uimori',
+      platform: 'node',
+      hostLanguage: 'ko',
+      maxContext: String(context.maxContext ?? 0),
+      modelFullName: model,
+      modelShortName: model,
+      modelInternalId: model,
+      mainModel: model,
+      auxModel: model,
+      modelFormat: '0',
+      modelProvider: '0',
+      modelTokenizer: '0',
+    },
   };
-  const chara = {
-    type: 'character',
-    name: context.charName ?? string(card.name),
-    nickname: string(card.nickname),
-    desc: string(card.description),
-    personality: string(card.personality),
-    scenario: string(card.scenario),
-    exampleMessage: string(card.mes_example),
-    firstMessage: string(card.first_mes),
-    alternateGreetings: Array.isArray(card.alternate_greetings) ? card.alternate_greetings : [],
-    chats: [chat],
-    chatPage: 0,
-    chaId: native.sourceHash,
-    globalLore: nativeRisuLore(native),
-    emotionImages: [],
-    additionalAssets: context.disableAssets
-      ? []
-      : native.assets.map((asset) => [asset.name, asset.uri, asset.uri.split('.').pop() ?? 'png']),
-    prebuiltAssetCommand: false,
-    prebuiltAssetExclude: [],
-    defaultVariables,
-  } as unknown as character;
-  const database: Database = {
-    characters: [chara],
-    mainPrompt: context.mainPrompt ?? '',
-    jailbreak: context.jailbreak ?? '',
-    globalNote: context.globalNote ?? '',
-    jailbreakToggle: context.jailbreakToggle ?? false,
-    maxContext: context.maxContext ?? 0,
-    aiModel: context.modelName ?? 'uimori',
-    subModel: context.modelName ?? 'uimori',
-    language: 'ko',
-    globalChatVariables: context.globalVariables ?? {},
-    templateDefaultVariables: context.templateDefaultVariables ?? '',
+}
+
+const host: RCBSHost<RenderArgs> = {
+  getText(key, { context, role, values, unsupported }) {
+    switch (key) {
+      case 'currentRole':
+      case 'defaultRole':
+        return role;
+      case 'browserLanguage':
+        return unsupported('browserlanguage');
+      case 'screenWidth':
+      case 'screenHeight':
+        recordNativeRisuViewportDependency('exact');
+        if (!context.viewport) return unsupported(key.toLowerCase());
+        return String(key === 'screenWidth' ? context.viewport.width : context.viewport.height);
+      default:
+        return values.text[key];
+    }
+  },
+  getBool(key, { context, values, index }) {
+    switch (key) {
+      case 'isGreeting':
+        return context.firstMessage ?? (index === -1 || !values.messages.length);
+      case 'jailbreakOn':
+        return context.jailbreakToggle ?? false;
+      case 'canPrefill':
+        return values.text.mainModel.startsWith('claude');
+      case 'isMobile':
+        recordNativeRisuViewportDependency('mobile');
+        return Boolean(context.viewport && context.viewport.width <= 760);
+      case 'isGroup':
+      case 'isCharGroup':
+        return false;
+    }
+  },
+  getListLen(key, { values, localLore }) {
+    switch (key) {
+      case 'messages':
+      case 'messageTexts':
+      case 'messageRoles':
+        return values.messages.length;
+      case 'assets':
+        return values.assets.length;
+      case 'charLorebooks':
+        return values.lore.length;
+      case 'chatLorebooks':
+        return localLore.length;
+      case 'moduleLorebooks':
+      case 'emotions':
+      case 'displays':
+        return 0;
+    }
+  },
+  getListItem(key, at, { values, localLore }) {
+    switch (key) {
+      case 'messages':
+        return JSON.stringify(values.messages[at]);
+      case 'messageTexts':
+        return values.messages[at]?.data;
+      case 'messageRoles':
+        return values.messages[at]?.role;
+      case 'assets':
+        return values.assets[at]?.name;
+      case 'charLorebooks':
+        return JSON.stringify(values.lore[at]);
+      case 'chatLorebooks':
+        return JSON.stringify(localLore[at]);
+      default:
+        return undefined;
+    }
+  },
+  getChatVar(key, { context: { variables }, values, writes }) {
+    if (writes.has(key)) return writes.get(key) ?? values.defaults[key] ?? 'null';
+    return Object.hasOwn(variables, key) ? variables[key] : (values.defaults[key] ?? 'null');
+  },
+  setChatVar(key, value, { writes }) {
+    writes.set(key, value);
+  },
+  getGlobalVar(key, { context: { globalVariables } }) {
+    return globalVariables && Object.hasOwn(globalVariables, key) ? globalVariables[key] : 'null';
+  },
+  getCurrIndex: ({ index }) => (index < 0 ? undefined : index),
+  getLastMsg(role, end, { values }) {
+    for (let i = Math.min(end, values.messages.length) - 1; i >= 0; i--)
+      if (values.messages[i].role === role) return i;
+    return undefined;
+  },
+  getMsgTime(at, { values }) {
+    return values.messages[at] ? null : undefined;
+  },
+  isModuleEnabled(name, { values }) {
+    return values.modules.some((mod) => mod.namespace === name);
+  },
+  getModuleAssetLen(name, { context, values }) {
+    return context.disableAssets
+      ? 0
+      : values.modules.find((mod) => mod.namespace === name)?.assets?.length;
+  },
+  getModuleAsset(name, at, { context, values }) {
+    if (context.disableAssets) return undefined;
+    return values.modules.find((mod) => mod.namespace === name)?.assets?.[at]?.[0];
+  },
+  now({ context }) {
+    recordNativeRisuEntropy();
+    return context.now ?? 0;
+  },
+  random({ context }) {
+    recordNativeRisuEntropy();
+    return (context.random ?? Math.random)();
+  },
+};
+
+// The pooled worker owns one SDK instance. Only the call arguments carry chat state.
+const sourceWasm = new URL('../../third_party/rapidcbs/rcbs.wasm', import.meta.url);
+const wasm = existsSync(sourceWasm)
+  ? sourceWasm
+  : new URL('../../../third_party/rapidcbs/rcbs.wasm', import.meta.url);
+await initPanpkaRcbs(readFileSync(wasm), host);
+
+function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]) {
+  const values = hostValues(context);
+  const { variables } = context;
+  let localLoreRaw = variables.__uimori_local_lore;
+  let localLore = parseLocalLore(localLoreRaw);
+  const unsupported = (name: string) => {
+    if (!issues.includes(name)) issues.push(name);
+    return '';
   };
-  let deadline = 0;
-  const cbs = createRisuCbs({
-    getDatabase: () => database,
-    getUserName: () => context.userName ?? 'User',
-    getPersonaPrompt: () => context.persona ?? '',
-    getChatVar: (key) =>
-      Object.hasOwn(variables, key)
-        ? variables[key]!
-        : Object.hasOwn(defaults, key)
-          ? defaults[key]!
-          : 'null',
-    setChatVar: (key, value: string | undefined) => {
-      // The snapshot passes args[1] verbatim. An omitted argument clears the override,
-      // whereas a trailing "::" explicitly stores an empty string.
-      if (value === undefined) {
-        delete variables[key];
-        return;
-      }
-      Object.defineProperty(variables, key, {
-        value,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
-    },
-    getGlobalChatVar: (key) =>
-      Object.hasOwn(context.globalVariables ?? {}, key) ? context.globalVariables![key]! : 'null',
-    getModules: () => {
-      const list =
-        context.modules ?? (native.module ? [native.module as unknown as RisuModule] : []);
-      return context.disableAssets ? list.map((mod) => ({ ...mod, assets: [] })) : list;
-    },
-    getModuleLorebooks: () => [],
-    getModuleAssets: () =>
-      context.disableAssets ? [] : native.assets.map((asset) => [asset.name, asset.uri]),
-    getSelectedCharID: () => 0,
-    getModelInfo: (id) => ({ id, name: id, provider: 0, format: 0, tokenizer: 0 }),
-    callInternalFunction: () => '',
-    getTriggerId: () => context.triggerId ?? 'null',
-    now: () => {
-      recordNativeRisuEntropy();
-      return context.now ?? 0;
-    },
-    random: () => {
-      recordNativeRisuEntropy();
-      return (context.random ?? Math.random)();
-    },
-    getViewport: () => {
-      recordNativeRisuViewportDependency('exact');
-      return context.viewport;
-    },
-    findCharacterbyId: (id) => (id === native.sourceHash ? chara : null),
-    unsupportedNames: new Set(),
-    maxOutputChars: EXECUTION_INPUT_MAX_CHARS,
-    checkBudget: () => {
-      if (Date.now() > deadline) throw new Error('RISU_NATIVE_CBS_TIMEOUT');
-    },
-    isTauri: false,
-    isNodeServer: true,
-    isMobile: () => {
-      recordNativeRisuViewportDependency('mobile');
-      return Boolean(context.viewport && context.viewport.width <= 760);
-    },
-    appVer: 'uimori',
-  });
   return {
     parse(text: string, role?: 'system' | 'user' | 'assistant', messageIndex?: number): string {
       if (variables.__uimori_local_lore !== localLoreRaw) {
         localLoreRaw = variables.__uimori_local_lore;
-        chat.localLore = parseLocalLore(localLoreRaw);
+        localLore = parseLocalLore(localLoreRaw);
       }
-      const chatID = messageIndex ?? context.messageIndex ?? messages.length - 1;
-      deadline = Date.now() + 3_000;
-      const result = cbs.parse(stripRisuComments(text), {
-        chatID,
-        chara,
-        db: database,
-        runVar: true,
-        rmVar: context.rmVar ?? false,
-        visualize: context.displaying ?? false,
-        var: {},
-        cbsConditions: {
-          firstmsg: context.firstMessage ?? (chatID === -1 || !messages.length),
-          chatRole: role
-            ? role === 'assistant'
-              ? 'char'
-              : role
-            : (messages[chatID]?.role ?? 'char'),
-        },
-      });
-      if (result.error) throw new Error(result.error);
-      for (const name of result.unsupported) if (!issues.includes(name)) issues.push(name);
-      return result.text;
+      const index = messageIndex ?? context.messageIndex ?? values.messages.length - 1;
+      // The SDK may flush writes even on failure. Only commit after checking the final output.
+      const writes = new Map<string, string | undefined>();
+      let result: string;
+      try {
+        result = rcbsChatParser<RenderArgs>(stripRisuComments(text), {
+          context,
+          values,
+          index,
+          localLore,
+          writes,
+          unsupported,
+          role: role === 'assistant' ? 'char' : (role ?? values.messages[index]?.role ?? 'char'),
+          // Legacy #when executes writes in both branches, even when only one is visible.
+          compat: 'compat',
+          runVar: true,
+          rmVar: context.rmVar,
+          visualize: context.displaying,
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('RCBS: alloc budget'))
+          throw new Error('RISU_CBS_OUTPUT_LIMIT', { cause: error });
+        if (error instanceof Error && error.message.startsWith('RCBS: depth budget'))
+          throw new Error('RISU_CBS_DEPTH_LIMIT', { cause: error });
+        throw error;
+      }
+      if (result.length > EXECUTION_INPUT_MAX_CHARS) throw new Error('RISU_CBS_OUTPUT_LIMIT');
+      for (const [key, value] of writes) {
+        if (value === undefined) delete variables[key];
+        else
+          Object.defineProperty(variables, key, {
+            value,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+      }
+      return result;
     },
   };
 }
@@ -375,33 +470,7 @@ export function createNativeRisuCbsSession(signal?: AbortSignal) {
   };
 }
 
-let functionCatalog: CbsFunctionCatalog | undefined;
-
 export function nativeRisuCbsFunctionCatalog(): CbsFunctionCatalog {
-  if (functionCatalog) return functionCatalog;
-  const functions = new Map<string, CbsFunctionCatalog['functions'][number]>();
-  const registerFunction: CBSRegisterArg['registerFunction'] = (entry) => {
-    functions.delete(entry.name);
-    functions.set(entry.name, {
-      name: entry.name,
-      aliases: entry.alias.filter((alias) => alias !== entry.name),
-      description: entry.description,
-      ...(entry.deprecated
-        ? {
-            deprecated: {
-              message: entry.deprecated.message,
-              ...(entry.deprecated.replacement
-                ? { replacement: entry.deprecated.replacement }
-                : {}),
-            },
-          }
-        : {}),
-      ...(entry.internalOnly ? { internal: true } : {}),
-      ...(entry.callback === 'doc_only' ? { documentationOnly: true } : {}),
-    });
-  };
-  registerCBS({ registerFunction } as CBSRegisterArg);
-  functionCatalog = { functions: [...functions.values()] };
   return functionCatalog;
 }
 

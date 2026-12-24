@@ -1,4 +1,6 @@
 * text=auto eol=lf
 *.png binary
+*.wasm binary
+*.tar.gz binary
 # Pinned tokenizer hashes include original line endings and license whitespace.
 third_party/tokenizers/** -text -whitespace

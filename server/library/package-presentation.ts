@@ -39,7 +39,7 @@ export type PackagePresentationSource = {
   translation?: { text: string; sourceRevision: string; sourceHash: string };
 };
 const PRESENTATION_RENDER_TIMEOUT_MS = 10_000;
-export const PACKAGE_PRESENTATION_RENDERER_VERSION = 12;
+export const PACKAGE_PRESENTATION_RENDERER_VERSION = 13;
 export type NativeRisuRenderSession = ReturnType<
   typeof createNativeRisuWorkerSession<NativeRisuRenderInput, NativeRisuRenderResult>
 >;

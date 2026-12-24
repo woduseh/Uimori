@@ -2,10 +2,12 @@
 
 Uimori 소스는 **GNU Affero General Public License v3 (`AGPL-3.0-only`)**를 따릅니다. 라이선스 전문은 [LICENSE](LICENSE)에 있으며, 대응 소스는 [github.com/woduseh/Uimori](https://github.com/woduseh/Uimori)에서 제공합니다. 함께 포함된 제3자 오픈소스 구성 요소에는 각 원저작권과 라이선스가 적용됩니다.
 
-## RisuAI와 RPack
+## RisuAI, RPack과 RapidCBS
 
 - **[RisuAI](https://github.com/kwaroran/RisuAI)** (`GPL-3.0-only`, rev `cad8595a`) — Copyright Kwaroran and RisuAI contributors. AGPL-3.0 13조에 따라 결합하며, 원문 라이선스와 변경 목록은 [third_party/risuai/cad8595a/LICENSE](third_party/risuai/cad8595a/LICENSE)와 [SNAPSHOT.json](third_party/risuai/cad8595a/SNAPSHOT.json)에 있습니다.
 - **[RPack](https://github.com/kwaroran/RisuAI/tree/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/rpack)** (`AGPL-3.0`, rev `cad8595a`) — Copyright (c) 2026 Kwaroran. 해독 치환표(`rpack.ts`)를 포함하며 원본 고지는 [third_party/risuai/cad8595a/rpack](third_party/risuai/cad8595a/rpack)에 보존합니다.
+
+- **[RapidCBS](https://github.com/panpka/rapidcbs/tree/af13cade6676e02870afba423f372972e1126a61)** (`GPL-3.0-or-later`, rev `af13cade`) — panpka 및 기여자. Risu CBS 호환 평가에 사용해요. [라이선스](third_party/rapidcbs/LICENSE.txt), [해당 버전의 소스](third_party/rapidcbs/source.tar.gz), [빌드 방법](third_party/rapidcbs/README.md)을 함께 제공합니다.
 
 ## 런타임과 푸시
 
