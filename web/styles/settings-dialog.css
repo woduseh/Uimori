@@ -197,13 +197,29 @@
   .settings-navigation svg {
     flex-shrink: 0;
   }
-  .settings-nav-update-dot {
+  .settings-nav-update-dot,
+  .settings-nav-dirty-dot {
     margin-left: auto;
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--accent);
     flex-shrink: 0;
+  }
+  .settings-nav-update-dot {
+    background: var(--accent);
+  }
+  .settings-nav-dirty-dot {
+    background: var(--warn, var(--accent));
+  }
+  .settings-mobile-all-button {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--control-h);
+    padding: 0 10px;
+    font-size: var(--font-small);
+    font-weight: var(--weight-medium);
   }
   @media (prefers-reduced-motion: no-preference) {
     .settings-navigation-list > button,
@@ -289,14 +305,20 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 4px 6px;
     }
-    .settings-navigation-list > .settings-navigation-group {
+    .settings-navigation-group-block {
+      display: contents;
+    }
+    .settings-navigation-list .settings-navigation-group {
       grid-column: 1 / -1;
       padding: 12px 6px 2px;
     }
+    .settings-navigation-list
+      > .settings-navigation-group-block:first-child
+      .settings-navigation-group,
     .settings-navigation-list > .settings-navigation-group:first-child {
       padding-top: 0;
     }
-    .settings-navigation-list > button,
+    .settings-navigation-list button,
     .settings-search-results > button {
       min-height: var(--row-h);
       width: 100%;
@@ -307,7 +329,7 @@
       border-bottom: var(--hairline) solid var(--line);
       border-radius: 0;
     }
-    .settings-navigation-list > button {
+    .settings-navigation-list button {
       margin: 0;
       padding: 8px 10px;
       gap: 8px;

@@ -291,7 +291,7 @@ export function resolveMainRunDiagnostic({
             : rawError.startsWith('PROMPT_')
               ? { scope: 'chat', section: 'prompts', label: '생성 설정' }
               : rawError.startsWith('CONTEXT_')
-                ? { scope: 'chat', section: 'story', label: '기억과 메모' }
+                ? { scope: 'chat', section: 'story', label: '로어 컨텍스트' }
                 : null,
     };
   }

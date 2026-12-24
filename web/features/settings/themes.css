@@ -1,3 +1,7 @@
+.theme-dimension[hidden],
+.theme-advanced[hidden] {
+  display: none;
+}
 .theme-settings,
 .theme-settings-controls {
   container-type: inline-size;

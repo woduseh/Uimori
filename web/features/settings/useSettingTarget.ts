@@ -4,7 +4,7 @@ import type { SettingTarget } from './settings-categories.js';
 
 export function settingDetail(target?: SettingTarget) {
   if (target === 'editShortcuts') return 'shortcuts';
-  if (target === 'providers') return 'providers';
+  if (target === 'providers' || target === 'addModel' || target === 'apiKeys') return 'providers';
   return undefined;
 }
 

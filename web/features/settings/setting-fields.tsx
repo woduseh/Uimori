@@ -4,6 +4,7 @@ export const settingFields = {
   providerRetry: ['프로바이더가 거절하면 재시도', '번역 거절 재시도'],
   translationRetries: ['자동 재시도 횟수', '번역 자동 재요청 횟수'],
   theme: [
+    '화면 모드',
     '화면 테마',
     '다크 모드',
     '라이트 모드',
@@ -58,7 +59,7 @@ export const settingFields = {
   quotes: ['표기별 스타일', '따옴표'],
   install: ['앱 설치', 'PWA'],
   push: ['작업 완료 알림', '푸시 알림', '알림 옵션'],
-  layout: ['레이아웃', '배경 이미지', '봇 테마'],
+  layout: ['레이아웃', '봇 테마'],
   themeManage: ['테마 관리', '테마 파일'],
   main: ['본문 모델', '원문 모델', '창작 모델', '작문 모델'],
   translation: ['번역 모델'],

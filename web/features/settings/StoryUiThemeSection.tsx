@@ -143,7 +143,9 @@ export function StoryUiThemeSection({
     <section className="theme-dimension" aria-labelledby="story-ui-default-heading">
       <div className="theme-dimension-heading">
         <div>
-          <h3 id="story-ui-default-heading">{'이야기 UI 테마'}</h3>
+          <h3 id="story-ui-default-heading" data-setting="storyUiTheme">
+            {'이야기 UI 테마'}
+          </h3>
           {selectedBot ? (
             <small>
               {`${selectedBot.title}, ${

@@ -49,6 +49,7 @@ export function PromptWorkspaceEditor({
   onSaveHandlerChange,
   onEditPrompt,
   navigationDisabled = false,
+  roleRequest,
 }: {
   library: Library;
   reload?: () => Promise<void>;
@@ -56,9 +57,13 @@ export function PromptWorkspaceEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onEditPrompt?: (presetId?: string) => void;
   navigationDisabled?: boolean;
+  roleRequest?: { role: PromptRole; seq: number } | null;
 }) {
   const presetId = useId();
-  const [role, setRole] = useState<PromptRole>('main');
+  const [role, setRole] = useState<PromptRole>(() => roleRequest?.role ?? 'main');
+  useEffect(() => {
+    if (roleRequest) setRole(roleRequest.role);
+  }, [roleRequest]);
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -217,7 +222,9 @@ export function PromptWorkspaceEditor({
             <div className="settings-group-body">
               <div className="settings-row">
                 <label className="settings-row-copy" htmlFor={presetId}>
-                  <strong>
+                  <strong
+                    data-setting={role === 'translation' ? 'translationPrompt' : 'mainPrompt'}
+                  >
                     {role === 'translation' ? '적용 중인 번역 프롬프트' : '적용 중인 창작 프롬프트'}
                   </strong>
                   <small>

@@ -1284,7 +1284,7 @@ test('memory settings open the existing note editor and return to the same chat'
   await expect(text).toHaveValue(memo);
   await notes.getByRole('button', { name: '새 메모 저장' }).click();
   await expect(notes.getByText(memo, { exact: true })).toBeVisible();
-  await board.getByRole('button', { name: '기억과 메모로 돌아가기' }).click();
+  await board.getByRole('button', { name: '로어 컨텍스트로 돌아가기' }).click();
   await expect(shortcut).toBeFocused();
   await expect(board).toBeHidden();
 
@@ -1364,7 +1364,7 @@ test('settings item search opens a specific row, preserves drafts and respects K
   await search.fill('번역 참고 범위');
   await search.press('Enter');
   await expect(
-    app.locator('details[open] .settings-row:focus [data-setting="translationContext"]')
+    app.locator('.settings-row:focus [data-setting="translationContext"]')
   ).toBeInViewport();
   await app.getByRole('button', { name: '설정 닫기', exact: true }).click();
   await expect(app).toHaveCount(0);
@@ -1497,7 +1497,7 @@ test('app settings separate reading and generation and keep search targets in th
   await expect(generation.getByRole('heading', { level: 3 })).toHaveText([
     '새 채팅',
     '생성과 표시',
-    '자동 번역',
+    '번역 정책',
     '거절 처리',
     '프롬프트 캐시',
   ]);
@@ -1699,8 +1699,8 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
 
   if (visualReview) await captureThemes(page, info, 'settings-strip-mobile', 'light');
 
-  await selectSettingsSection(page, '데이터 관리');
-  const dataTab = appStrip.getByRole('tab', { name: '데이터 관리', exact: true });
+  await selectSettingsSection(page, '백업과 복원');
+  const dataTab = appStrip.getByRole('tab', { name: '백업과 복원', exact: true });
   await expect(dataTab).toHaveAttribute('aria-selected', 'true');
   const dataBox = await dataTab.boundingBox();
   expect(dataBox).not.toBeNull();
@@ -1719,7 +1719,7 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
   await expect(appDialog).toBeVisible();
   const reopenedDataTab = appDialog
     .getByRole('tablist', { name: '설정 영역 선택', exact: true })
-    .getByRole('tab', { name: '데이터 관리', exact: true });
+    .getByRole('tab', { name: '백업과 복원', exact: true });
   await expect(reopenedDataTab).toHaveAttribute('aria-selected', 'true');
   await expect
     .poll(async () => {
@@ -1755,7 +1755,7 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
   await expect(chatStrip.getByRole('tab')).toHaveText([
     '사용 자료',
     '생성 설정',
-    '기억과 메모',
+    '로어 컨텍스트',
     '이미지',
     '채팅 변수',
   ]);
@@ -2820,4 +2820,57 @@ test('sidebar distinguishes duplicate-title native works and Risu cards and filt
   await expect(matchingRows).toHaveCount(2);
   await expect(sidebar.locator('.bot-branch-kind', { hasText: '작품' })).toHaveCount(1);
   await expect(sidebar.locator('.bot-branch-kind', { hasText: 'Risu' })).toHaveCount(1);
+});
+
+test('settings search reaches all restored destinations, theme sub-tabs switch cleanly, and unified generation policy saves', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await page.goto('/');
+  await navigationAction(page, '설정');
+
+  const app = page.getByRole('dialog', { name: '설정', exact: true });
+  const search = app.getByRole('combobox', { name: '설정 검색', exact: true });
+
+  await search.fill('글꼴 추가');
+  await search.press('Enter');
+  await expect(app.getByRole('tab', { name: '글꼴', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+  await expect(app.locator('[data-setting="fonts"]')).toBeVisible();
+  await expect(app.locator('#theme-layout-heading')).toBeHidden();
+
+  await search.fill('배경 이미지');
+  await search.press('Enter');
+  await expect(app.getByRole('tab', { name: '배경', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+  await expect(app.locator('[data-setting="background"]')).toBeVisible();
+
+  await search.fill('번역 프롬프트');
+  await search.press('Enter');
+  await expect(app.locator('[data-setting="translationPrompt"]')).toBeVisible();
+
+  await search.fill('삽화 프리셋');
+  await search.press('Enter');
+  await expect(app.locator('[data-setting="illustrationPresets"]')).toBeVisible();
+
+  await search.fill('API 키');
+  await search.press('Enter');
+  await expect(app.getByRole('tab', { name: /^프로바이더/, exact: false }).first()).toBeVisible();
+
+  await search.fill('모델 추가');
+  await search.press('Enter');
+  await expect(app.getByRole('textbox', { name: '모델 프리셋 이름' })).toBeVisible();
+  await app.getByRole('button', { name: '목록으로' }).first().click();
+
+  await selectSettingsSection(page, '생성 기본값');
+  const transContext = app.getByRole('combobox', { name: '번역 참고 범위', exact: true });
+  await expect(transContext).toBeVisible();
+  await transContext.selectOption('source-only');
+  await expect(transContext).toHaveValue('source-only');
+  await transContext.selectOption('full');
+  await expect(transContext).toHaveValue('full');
 });

@@ -26,6 +26,7 @@ import { ActionMenu } from '../../ui/ActionMenu.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
   AddIcon,
@@ -63,25 +64,32 @@ function paletteTitle(palette?: Parameters<typeof paletteText>[0]) {
   return palette ? paletteText(palette).title : '';
 }
 
+export type ThemeSubTab = 'layout' | 'palette' | 'storyUi' | 'fonts' | 'background';
+
 export function ThemeSettings({
   onDirtyChange,
   onSaveHandlerChange,
   active = true,
   themeTarget,
+  tabRequest,
   bots,
 }: {
   onDirtyChange?: (value: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   active?: boolean;
   themeTarget?: BotThemeTarget;
+  tabRequest?: { tab: ThemeSubTab; seq: number } | null;
   bots?: ThemeBotOption[];
 }) {
   const id = useId();
   const state = useThemes();
+  const [subTab, setSubTab] = useState<ThemeSubTab>(() =>
+    themeTarget?.focus === 'storyUi' ? 'storyUi' : (tabRequest?.tab ?? 'layout')
+  );
   const [favorites, setFavorites] = useFavoriteThemes();
   const availableBots = useMemo(() => {
     const byId = new Map<string, ThemeBotOption>();
-    for (const bot of bots ?? []) byId.set(bot.id, { id: bot.id, title: bot.title });
+    for (const bot of bots ?? []) byId.set(bot.id, { ...bot });
     if (themeTarget && !byId.has(themeTarget.botId)) {
       byId.set(themeTarget.botId, { id: themeTarget.botId, title: themeTarget.title });
     }
@@ -167,10 +175,15 @@ export function ThemeSettings({
     if (!active) setPreview(null);
   }, [active, setPreview]);
   useEffect(() => {
+    if (!tabRequest) return;
+    setSubTab(tabRequest.tab);
+  }, [tabRequest]);
+  useEffect(() => {
     if (!themeTarget) return;
     setScope('bot');
     setSelectedBotId(themeTarget.botId);
     if (themeTarget.focus === 'storyUi') {
+      setSubTab('storyUi');
       const frame = requestAnimationFrame(() =>
         document.getElementById('story-ui-default-heading')?.scrollIntoView({ block: 'start' })
       );
@@ -319,6 +332,7 @@ export function ThemeSettings({
       setError('현재 편집을 저장하거나 취소한 뒤 다른 테마를 열어 주세요.');
       return false;
     }
+    setSubTab('layout');
     if (management.current) management.current.open = true;
     const model = theme ? structuredClone(localizedDefinition(theme)) : emptyTheme('새 테마');
     if (storyOnly) model.storyUi = { baseStyle: 'default', css: '' };
@@ -487,10 +501,11 @@ export function ThemeSettings({
       ),
     onDelete: setDeleting,
   };
+  const showPreview = subTab !== 'fonts';
   return (
     <section
       ref={root}
-      className={`theme-settings${previewBeside ? ' theme-settings-beside' : ''}`}
+      className={`theme-settings${previewBeside && showPreview ? ' theme-settings-beside' : ''}`}
       aria-label={'테마와 색상'}
     >
       <div className="theme-settings-controls">
@@ -536,7 +551,25 @@ export function ThemeSettings({
           editingOtherBot={editingOtherBot}
           disabled={busy || backgroundDirty || paletteDirty}
         />
-        <section className="theme-dimension" aria-labelledby="theme-layout-heading">
+        <SegmentedTabs<ThemeSubTab>
+          label={'테마와 색상 분류'}
+          size="compact"
+          scroll
+          value={subTab}
+          tabs={[
+            { value: 'layout', label: '레이아웃' },
+            { value: 'palette', label: '색상' },
+            { value: 'storyUi', label: '이야기 UI' },
+            { value: 'fonts', label: '글꼴' },
+            { value: 'background', label: '배경' },
+          ]}
+          onChange={setSubTab}
+        />
+        <section
+          className="theme-dimension"
+          aria-labelledby="theme-layout-heading"
+          hidden={subTab !== 'layout'}
+        >
           <div className="theme-dimension-heading">
             <div>
               <h3 id="theme-layout-heading" data-setting="layout">
@@ -594,7 +627,11 @@ export function ThemeSettings({
             )}
           />
         </section>
-        <section className="theme-dimension" aria-labelledby="theme-palette-heading">
+        <section
+          className="theme-dimension"
+          aria-labelledby="theme-palette-heading"
+          hidden={subTab !== 'palette'}
+        >
           <div className="theme-dimension-heading">
             <div>
               <h3 id="theme-palette-heading" data-setting="palette">
@@ -743,34 +780,40 @@ export function ThemeSettings({
           </div>
           <PaletteEditor library={paletteLibrary} disabled={busy || backgroundDirty || dirty} />
         </section>
-        <StoryUiThemeSection
-          themes={storyUiThemes}
-          mode={mode}
-          selectedBot={editingBot}
-          selectedStoryUiId={selectedStoryUiId}
-          hasScopeBot={Boolean(state.scope.botId)}
-          hasAnyBot={availableBots.length > 0}
-          actions={cardActions}
-          onSelectBotScope={() => {
-            if (state.scope.botId) setSelectedBotId(state.scope.botId);
-            else if (!effectiveBotId && availableBots[0]) setSelectedBotId(availableBots[0].id);
-            setScope('bot');
-          }}
-          onChooseStoryUi={chooseStoryUi}
-        />
-        <FontSettings
-          onDirtyChange={setFontDirty}
-          onSaveHandlerChange={registerFontSave}
-          globalOnlyNote={effectiveScope !== 'global'}
-        />
-        <ThemeBackgroundSettings
-          key={target.scope === 'global' ? 'global' : `${target.scope}:${target.targetId}`}
-          target={target}
-          disabled={busy || paletteDirty}
-          onDirtyChange={setBackgroundDirty}
-          onSaveHandlerChange={registerBackgroundSave}
-        />
-        <details className="theme-advanced" ref={management}>
+        <div hidden={subTab !== 'storyUi'}>
+          <StoryUiThemeSection
+            themes={storyUiThemes}
+            mode={mode}
+            selectedBot={editingBot}
+            selectedStoryUiId={selectedStoryUiId}
+            hasScopeBot={Boolean(state.scope.botId)}
+            hasAnyBot={availableBots.length > 0}
+            actions={cardActions}
+            onSelectBotScope={() => {
+              if (state.scope.botId) setSelectedBotId(state.scope.botId);
+              else if (!effectiveBotId && availableBots[0]) setSelectedBotId(availableBots[0].id);
+              setScope('bot');
+            }}
+            onChooseStoryUi={chooseStoryUi}
+          />
+        </div>
+        <div hidden={subTab !== 'fonts'}>
+          <FontSettings
+            onDirtyChange={setFontDirty}
+            onSaveHandlerChange={registerFontSave}
+            globalOnlyNote={effectiveScope !== 'global'}
+          />
+        </div>
+        <div hidden={subTab !== 'background'}>
+          <ThemeBackgroundSettings
+            key={target.scope === 'global' ? 'global' : `${target.scope}:${target.targetId}`}
+            target={target}
+            disabled={busy || paletteDirty}
+            onDirtyChange={setBackgroundDirty}
+            onSaveHandlerChange={registerBackgroundSave}
+          />
+        </div>
+        <details className="theme-advanced" ref={management} hidden={subTab !== 'layout'}>
           <SettingLabel name="themeManage" as="summary" />
           <section className="theme-library-tools">
             <div className="theme-library-actions">
@@ -892,12 +935,14 @@ export function ThemeSettings({
           </p>
         )}
       </div>
-      <ThemeSamplePreview
-        headingId={`${id}-preview`}
-        title={sampleTitle}
-        beside={previewBeside}
-        isolatedTheme={isolatedSampleTheme}
-      />
+      {showPreview && (
+        <ThemeSamplePreview
+          headingId={`${id}-preview`}
+          title={sampleTitle}
+          beside={previewBeside}
+          isolatedTheme={isolatedSampleTheme}
+        />
+      )}
       <Dialog
         open={!!deleting}
         title={'테마 삭제'}

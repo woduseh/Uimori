@@ -108,7 +108,7 @@ export function GeneralSettingsTab({
             </span>
             <span className="settings-row-control">
               <SegmentedControl<'system' | 'dark' | 'light'>
-                label={'앱 화면 테마'}
+                label={'앱 화면 모드'}
                 value={theme}
                 options={[
                   { value: 'system', label: '시스템', icon: SystemThemeIcon },

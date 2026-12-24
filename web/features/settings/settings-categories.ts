@@ -2,24 +2,24 @@ import type { LucideIcon } from 'lucide-react';
 import {
   ActivityIcon,
   AgentIcon,
+  BotIcon,
+  CodeIcon,
   ConnectionIcon,
   DataIcon,
   IllustrationIcon,
+  ImagesIcon,
   InfoIcon,
   LoreIcon,
+  MemoryIcon,
   ModelIcon,
+  OptionsIcon,
   PromptIcon,
-  SettingsIcon,
   ReadingFontIcon,
+  SettingsIcon,
   ThemeIcon,
   UsageIcon,
-  BotIcon,
-  OptionsIcon,
-  MemoryIcon,
-  ImagesIcon,
-  CodeIcon,
 } from '../../ui/ui-icons.js';
-import { settingFields, type SettingName } from './setting-fields.js';
+import { type SettingName, settingFields } from './setting-fields.js';
 
 export type SettingTarget =
   | SettingName
@@ -27,10 +27,19 @@ export type SettingTarget =
   | 'basicView'
   | 'dialogueAndThought'
   | 'generationDisplay'
+  | 'translationPolicy'
   | 'refusalHandling'
   | 'services'
   | 'session'
   | 'providers'
+  | 'addModel'
+  | 'apiKeys'
+  | 'mainPrompt'
+  | 'translationPrompt'
+  | 'storyUiTheme'
+  | 'fonts'
+  | 'background'
+  | 'illustrationPresets'
   | 'editShortcuts';
 type Destination = {
   label: string;
@@ -61,7 +70,7 @@ export function settingsEntries<Key extends string>(
       ...item,
       key,
       icon,
-      path: group ? label + ' › ' + group : label,
+      path: group ? `${label} › ${group}` : label,
     })),
   ]);
 }
@@ -86,13 +95,13 @@ const loreFields = [
   ),
 ];
 
-export type SettingsGroup = 'display' | 'generation' | 'tools' | 'system';
+export type SettingsGroup = 'display' | 'models' | 'creation' | 'system';
 type SettingsCategory = Category & { group: SettingsGroup };
 
 export const SETTINGS_GROUP_LABELS: Record<SettingsGroup, string> = {
   display: '화면과 읽기',
-  generation: '창작과 모델',
-  tools: '에이전트와 도구',
+  models: '모델과 에이전트',
+  creation: '창작 기본값',
   system: '시스템',
 };
 
@@ -135,93 +144,63 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       icon: ThemeIcon,
       group: 'display',
       aliases: ['배경', '글꼴', '폰트', '이야기 UI', '봇별 테마', 'CSS', 'HTML'],
-      destinations: fields('', 'layout', 'palette', 'themeManage'),
+      destinations: [
+        ...fields('', 'layout', 'palette'),
+        {
+          label: '이야기 UI 테마',
+          aliases: ['스토리 UI 테마'],
+          target: 'storyUiTheme',
+        },
+        {
+          label: '글꼴 등록과 관리',
+          aliases: ['글꼴 추가', '폰트 추가', '폰트 등록', '사용자 글꼴', '커스텀 폰트'],
+          target: 'fonts',
+        },
+        {
+          label: '본문 바깥 배경',
+          aliases: ['배경 이미지', '배경 화면', '배경 사진'],
+          target: 'background',
+        },
+        ...fields('', 'themeManage'),
+      ],
     },
     {
       key: 'connections',
       label: '프로바이더와 모델',
       icon: ConnectionIcon,
-      group: 'generation',
-      aliases: [
-        'API 키',
-        'API Key',
-        'API 연결',
-        'API 주소',
-        '모델 프리셋',
-        '사고 강도',
-        '추론 강도',
-        'Reasoning Effort',
-        '생성 옵션',
-      ],
+      group: 'models',
+      aliases: ['모델 프리셋', '사고 강도', '추론 강도', 'Reasoning Effort', '생성 옵션'],
       destinations: [
+        {
+          label: '모델 추가',
+          aliases: ['새 모델 프리셋', '모델 등록'],
+          target: 'addModel',
+        },
         { label: '프로바이더 추가', aliases: ['새 프로바이더 입력'], target: 'providers' },
+        {
+          label: 'API 키와 연결',
+          aliases: ['API 키', 'API Key', 'API 연결', 'API 주소', '프로바이더 목록'],
+          target: 'apiKeys',
+        },
       ],
     },
     {
       key: 'models',
       label: '역할별 모델',
       icon: ModelIcon,
-      group: 'generation',
+      group: 'models',
       aliases: ['모델 선택', '프로바이더 선택'],
       destinations: [
         ...fields('핵심 작업', 'main', 'translation'),
         ...fields('보조 작업', 'helper', 'illustrationPrompt', 'context', 'title', 'script'),
-        ...fields(
-          '작업 동작',
-          'translationContext',
-          'previousTokens',
-          'translationLimit',
-          'mainRefusal',
-          'translationRefusal',
-          'providerRetry',
-          'translationRetries'
-        ),
         ...fields('', 'judge'),
       ],
-    },
-    {
-      key: 'prompts',
-      label: '기본 프롬프트',
-      icon: PromptIcon,
-      group: 'generation',
-      aliases: [
-        '프롬프트 프리셋',
-        '현재 프롬프트',
-        '기본 옵션',
-        '옵션 프리셋',
-        '창작 프롬프트',
-        '번역 프롬프트',
-      ],
-    },
-    {
-      key: 'generation',
-      label: '생성 기본값',
-      icon: OptionsIcon,
-      group: 'generation',
-      aliases: ['새 채팅 기본값'],
-      destinations: [
-        ...fields('새 채팅', 'mainLimit', 'storyUi', 'storyStyle'),
-        { label: '생성과 표시', target: 'generationDisplay' },
-        ...fields('생성과 표시', 'assets', 'titleLanguage'),
-        ...fields('자동 번역', 'autoTranslate', 'translationLanguage', 'translationFallback'),
-        { label: '거절 처리', target: 'refusalHandling' },
-        ...fields('거절 처리', 'retry', 'retries', 'fallback', 'partial'),
-        ...fields('프롬프트 캐시', 'cache', 'isolateLore'),
-      ],
-    },
-    {
-      key: 'lore',
-      label: '로어 컨텍스트',
-      icon: LoreIcon,
-      group: 'generation',
-      aliases: ['로어 기본값', '로어북'],
-      destinations: loreFields,
     },
     {
       key: 'agent-permissions',
       label: '에이전트와 구독',
       icon: AgentIcon,
-      group: 'tools',
+      group: 'models',
       aliases: [
         'Antigravity',
         'ACP',
@@ -245,12 +224,64 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       ],
     },
     {
+      key: 'prompts',
+      label: '기본 프롬프트',
+      icon: PromptIcon,
+      group: 'creation',
+      aliases: ['프롬프트 프리셋', '현재 프롬프트', '기본 옵션', '옵션 프리셋'],
+      destinations: [
+        { label: '창작 프롬프트', aliases: ['본문 프롬프트'], target: 'mainPrompt' },
+        { label: '번역 프롬프트', target: 'translationPrompt' },
+      ],
+    },
+    {
+      key: 'generation',
+      label: '생성 기본값',
+      icon: OptionsIcon,
+      group: 'creation',
+      aliases: ['새 채팅 기본값', '작업 동작'],
+      destinations: [
+        ...fields('새 채팅', 'mainLimit', 'storyUi', 'storyStyle'),
+        { label: '생성과 표시', target: 'generationDisplay' },
+        ...fields('생성과 표시', 'assets', 'titleLanguage'),
+        { label: '번역 정책', aliases: ['자동 번역', '번역 작업'], target: 'translationPolicy' },
+        ...fields(
+          '번역 정책',
+          'autoTranslate',
+          'translationLanguage',
+          'translationContext',
+          'previousTokens',
+          'translationLimit',
+          'translationRefusal',
+          'providerRetry',
+          'translationRetries',
+          'translationFallback'
+        ),
+        { label: '거절 처리', target: 'refusalHandling' },
+        ...fields('거절 처리', 'mainRefusal', 'retry', 'retries', 'fallback', 'partial'),
+        ...fields('프롬프트 캐시', 'cache', 'isolateLore'),
+      ],
+    },
+    {
+      key: 'lore',
+      label: '로어 컨텍스트',
+      icon: LoreIcon,
+      group: 'creation',
+      aliases: ['로어 기본값', '로어북'],
+      destinations: loreFields,
+    },
+    {
       key: 'illustrations',
       label: '삽화',
       icon: IllustrationIcon,
-      group: 'tools',
+      group: 'creation',
       aliases: ['이미지 생성', '장면 분할 보조 모델'],
       destinations: [
+        {
+          label: '삽화 프리셋',
+          aliases: ['이미지 프리셋', '프리셋 관리'],
+          target: 'illustrationPresets',
+        },
         ...fields('생성 환경', 'autoImage'),
         ...fields('', 'codexImage', 'comfy', 'novel'),
         ...fields('Codex', 'refine', 'references'),
@@ -266,29 +297,27 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       aliases: ['비용', '요금', '토큰', '호출 기록', 'CSV 내보내기'],
     },
     {
+      key: 'data',
+      label: '백업과 복원',
+      icon: DataIcon,
+      group: 'system',
+      aliases: ['데이터 관리', '백업', '복원'],
+      destinations: fields(
+        '',
+        'backup',
+        'restore',
+        'scheduled',
+        'backupTime',
+        'retain',
+        'importBackup'
+      ),
+    },
+    {
       key: 'diagnostics',
       label: '서버 진단',
       icon: ActivityIcon,
       group: 'system',
       aliases: ['서버 지연', 'SQLite', '쿼리', '메트릭', '응답 시간', '라우트 성능'],
-    },
-    {
-      key: 'data',
-      label: '데이터 관리',
-      icon: DataIcon,
-      group: 'system',
-      destinations: [
-        { label: '백업과 복원' },
-        ...fields(
-          '백업과 복원',
-          'backup',
-          'restore',
-          'scheduled',
-          'backupTime',
-          'retain',
-          'importBackup'
-        ),
-      ],
     },
     {
       key: 'about',
@@ -369,10 +398,10 @@ export const chatCategories = [
   },
   {
     key: 'story',
-    label: '기억과 메모',
+    label: '로어 컨텍스트',
     icon: MemoryIcon,
     group: '기본',
-    aliases: ['노트', '메모리', '로어 컨텍스트'],
+    aliases: ['기억과 메모', '노트', '메모리', '로어북'],
     destinations: [...fields('', 'userNotes'), ...loreFields],
   },
   {

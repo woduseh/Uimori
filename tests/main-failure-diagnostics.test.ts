@@ -142,7 +142,7 @@ describe('resolveMainRunDiagnostic and resolveActivityDiagnostic', () => {
     ).toMatchObject({
       code: 'CONTEXT_WINDOW_EXCEEDED',
       summary: expect.stringContaining('컨텍스트 창'),
-      settingsTarget: { scope: 'chat', section: 'story', label: '기억과 메모' },
+      settingsTarget: { scope: 'chat', section: 'story', label: '로어 컨텍스트' },
     });
     expect(
       resolveMainRunDiagnostic({ status: 'failed', error: 'CONTEXT_SUMMARY_MODEL_DISABLED' })
@@ -204,7 +204,7 @@ describe('resolveMainRunDiagnostic and resolveActivityDiagnostic', () => {
 describe('RetryFailure', () => {
   test('renders specific Korean causes and target-labeled settings buttons for actionable errors', () => {
     const actionableCases = [
-      { error: 'CONTEXT_WINDOW_EXCEEDED', copy: '컨텍스트 창', buttonLabel: '기억과 메모' },
+      { error: 'CONTEXT_WINDOW_EXCEEDED', copy: '컨텍스트 창', buttonLabel: '로어 컨텍스트' },
       { error: 'MODEL_REQUIRED:main', copy: '본문', buttonLabel: '역할별 모델' },
       {
         error: 'CONNECTION_NOT_AUTHORIZED',
@@ -271,7 +271,7 @@ describe('RetryFailure', () => {
       expect(html, error).not.toContain('역할별 모델');
       expect(html, error).not.toContain('프로바이더 설정');
       expect(html, error).not.toContain('생성 설정');
-      expect(html, error).not.toContain('기억과 메모');
+      expect(html, error).not.toContain('로어 컨텍스트');
     }
   });
 

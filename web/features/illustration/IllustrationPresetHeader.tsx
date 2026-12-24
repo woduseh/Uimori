@@ -57,7 +57,7 @@ export function IllustrationPresetHeader({
     <>
       <div className="illustration-preset-heading">
         <div className="illustration-preset-heading-title">
-          <h3>{'프리셋'}</h3>
+          <h3 data-setting="illustrationPresets">{'프리셋'}</h3>
           <span className="illustration-preset-count">{presetsCount}</span>
         </div>
         <div className="illustration-preset-list-actions">

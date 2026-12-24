@@ -97,7 +97,7 @@ export function OnboardingWelcome({
             </div>
             <p>
               {
-                '새 작품을 직접 만들거나 RisuAI 카드와 모듈을 가져오세요. 우이모리 백업(.uimori)은 설정 → 데이터 관리에서 복원해요.'
+                '새 작품을 직접 만들거나 RisuAI 카드와 모듈을 가져오세요. 우이모리 백업(.uimori)은 설정 → 백업과 복원에서 복원해요.'
               }
             </p>
             <div className="onboarding-step-actions">

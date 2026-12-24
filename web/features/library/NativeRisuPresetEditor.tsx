@@ -579,7 +579,7 @@ export function NativeRisuPresetEditor({
               )}
               {entry.type === 'memory' && (
                 <p className="muted">
-                  {'이 블록은 실행하지 않아요. 기억은 채팅의 기억과 메모 설정에서 관리해요.'}
+                  {'이 블록은 실행하지 않아요. 기억은 채팅의 로어 컨텍스트 설정에서 관리해요.'}
                 </p>
               )}
               <details className="native-advanced">
