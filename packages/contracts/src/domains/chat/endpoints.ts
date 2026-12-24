@@ -74,6 +74,16 @@ export const chatEndpoints = {
     method: 'PUT',
     path: '/chat-generation-defaults',
   }),
+  readGenerationPolicy: defineEndpoint<typeof operations.readGenerationPolicy>()({
+    operation: 'chat.readGenerationPolicy',
+    method: 'GET',
+    path: '/generation-policy',
+  }),
+  updateGenerationPolicy: defineEndpoint<typeof operations.updateGenerationPolicy>()({
+    operation: 'chat.updateGenerationPolicy',
+    method: 'PUT',
+    path: '/generation-policy',
+  }),
   uploadAsset: defineEndpoint<typeof operations.uploadAsset>()({
     operation: 'chat.uploadAsset',
     method: 'POST',

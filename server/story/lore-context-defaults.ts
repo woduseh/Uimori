@@ -28,7 +28,7 @@ export function updateLoreContextDefaults(
 ): LoreContextDefaults {
   return store.transaction(() => {
     const prior = loreContextDefaults(store);
-    assertRevision(prior.revision, expectedRevision);
+    if (expectedRevision !== undefined) assertRevision(prior.revision, expectedRevision);
     let policy: LoreContextPolicy;
     try {
       policy = validateLoreContextPolicy(policyValue);

@@ -62,11 +62,14 @@ export function validJudgmentTarget(target: JudgmentTarget): boolean {
     );
   if (target.provider === 'openai')
     return (
-      target.modelId === 'gpt-6-luna' && target.endpoint === 'https://api.openai.com/v1/decisions'
+      target.modelId.trim() === target.modelId &&
+      target.modelId.length <= 200 &&
+      target.endpoint === 'https://api.openai.com/v1/decisions'
     );
   if (target.provider === 'gemini')
     return (
-      target.modelId === 'gemini-decision-1' &&
+      target.modelId.trim() === target.modelId &&
+      target.modelId.length <= 200 &&
       target.endpoint === 'https://generativelanguage.googleapis.com/v1beta/decisions'
     );
   if (target.provider !== 'openai-compatible' && target.provider !== 'typesafe-compatible')

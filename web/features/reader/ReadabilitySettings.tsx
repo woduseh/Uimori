@@ -5,6 +5,8 @@ import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import {
   DEFAULT_READABILITY,
   QUOTE_PAIRS,
+  type ReadabilityLineHeight,
+  type ReadabilityParagraphSpacing,
   type ReadabilitySettings as ReadingStyle,
   type QuoteRole,
 } from './reading-preferences.js';
@@ -91,7 +93,9 @@ export function ReadabilitySettings({
                   onChange({
                     ...value,
                     lineHeight:
-                      event.target.value === 'default' ? null : Number(event.target.value),
+                      event.target.value === 'default'
+                        ? null
+                        : (Number(event.target.value) as ReadabilityLineHeight),
                   })
                 }
               >
@@ -110,7 +114,9 @@ export function ReadabilitySettings({
                   onChange({
                     ...value,
                     paragraphSpacing:
-                      event.target.value === 'default' ? null : Number(event.target.value),
+                      event.target.value === 'default'
+                        ? null
+                        : (Number(event.target.value) as ReadabilityParagraphSpacing),
                   })
                 }
               >

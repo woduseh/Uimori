@@ -87,6 +87,8 @@ export const queryKeys = {
   mcpStatus: ['mcp-status'] as const,
   autoTranslationDefaults: ['auto-translation-defaults'] as const,
   chatGenerationDefaults: ['chat-generation-defaults'] as const,
+  generationPolicy: ['generation-policy'] as const,
+  userPreferences: ['user-preferences'] as const,
   loreContextDefaults: ['lore-context-defaults'] as const,
   backups: ['backups'] as const,
   push: (clientId: string) => ['push', clientId] as const,
@@ -378,6 +380,7 @@ export function attachSseInvalidationBridge(
     }
     if (promptWorkspaceFrame(signal)) {
       invalidate(queryKeys.promptWorkspace);
+      invalidate(queryKeys.generationPolicy);
       invalidate(queryKeys.library);
       throttled.schedule(queryKeys.requestPreviewPrefix);
       throttled.schedule(queryKeys.chatOptionsPrefix);
@@ -395,6 +398,8 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.botDefaultsPrefix);
       invalidate(queryKeys.chatGenerationDefaults);
       invalidate(queryKeys.autoTranslationDefaults);
+      invalidate(queryKeys.generationPolicy);
+      invalidate(queryKeys.userPreferences);
       invalidate(queryKeys.loreContextDefaults);
       invalidate(queryKeys.storyBoardPinsPrefix);
       throttled.schedule(queryKeys.requestPreviewPrefix);

@@ -10,12 +10,14 @@ export const QUOTE_PAIRS = [
 
 export type QuotePairId = (typeof QUOTE_PAIRS)[number]['id'];
 export type QuoteRole = 'dialogue' | 'thought' | 'quote' | 'off';
+export type ReadabilityLineHeight = 1.6 | 1.9 | 2.2;
+export type ReadabilityParagraphSpacing = 0.5 | 1 | 1.5 | 2;
 export type ReadabilitySettings = {
   emphasis: 'off' | 'subtle' | 'strong';
   dialogueBreaks: boolean;
   thoughtBreaks: boolean;
-  lineHeight: number | null;
-  paragraphSpacing: number | null;
+  lineHeight: ReadabilityLineHeight | null;
+  paragraphSpacing: ReadabilityParagraphSpacing | null;
   quoteRoles: Record<QuotePairId, QuoteRole>;
 };
 
@@ -39,14 +41,16 @@ export const READABILITY_STORAGE_KEY = storageKeys.readability;
 
 export function normalizeReadability(value: unknown): ReadabilitySettings {
   const input = value && typeof value === 'object' ? (value as Partial<ReadabilitySettings>) : {};
-  const choice = (number: unknown, values: readonly number[]) =>
-    typeof number === 'number' && values.includes(number) ? number : null;
+  const choice = <const T extends number>(number: unknown, values: readonly T[]): T | null =>
+    typeof number === 'number' && (values as readonly number[]).includes(number)
+      ? (number as T)
+      : null;
   return {
     emphasis: input.emphasis === 'subtle' || input.emphasis === 'strong' ? input.emphasis : 'off',
     dialogueBreaks: input.dialogueBreaks === true,
     thoughtBreaks: input.thoughtBreaks === true,
-    lineHeight: choice(input.lineHeight, [1.6, 1.9, 2.2]),
-    paragraphSpacing: choice(input.paragraphSpacing, [0.5, 1, 1.5, 2]),
+    lineHeight: choice(input.lineHeight, [1.6, 1.9, 2.2] as const),
+    paragraphSpacing: choice(input.paragraphSpacing, [0.5, 1, 1.5, 2] as const),
     quoteRoles: Object.fromEntries(
       QUOTE_PAIRS.map(({ id }) => {
         const role = input.quoteRoles?.[id];

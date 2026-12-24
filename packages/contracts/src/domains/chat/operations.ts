@@ -3,6 +3,8 @@ import { defineOperation } from '../../endpoint.js';
 import { workSessionSchema, workValuesSchema } from '../narrative/operations.js';
 import { modelRefSchema } from '../prompts/operations.js';
 import { storyUiStyles } from '../story-ui-styles.js';
+import { autoTranslationDefaults } from '../translation/operations.js';
+import { WRITTEN_LANGUAGES } from '../translation/written-language.js';
 import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
 import {
@@ -181,9 +183,57 @@ export const updateChatGenerationDefaultsInput = z.strictObject({
   botAssets: botAssets.optional(),
   promptCacheOptimizePrompt: promptCacheOptimizePrompt.optional(),
   promptCacheIsolateDynamicLore: promptCacheIsolateDynamicLore.optional(),
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
 });
 export type UpdateChatGenerationDefaults = z.infer<typeof updateChatGenerationDefaultsInput>;
+
+const translationLanguage = z.enum(WRITTEN_LANGUAGES).nullable();
+
+export const generationPolicy = z.strictObject({
+  chat: chatGenerationDefaults,
+  translation: autoTranslationDefaults,
+  workspaceRevision: revision,
+  translationPolicy: z.unknown(),
+  mainJudgmentEnabled: z.boolean(),
+  mainJudgmentThreshold: z.number(),
+});
+export type GenerationPolicy = z.infer<typeof generationPolicy>;
+
+export const updateGenerationPolicyInput = z.strictObject({
+  expectedRevisions: z
+    .strictObject({
+      chat: revision.optional(),
+      translation: revision.optional(),
+      workspace: revision.optional(),
+    })
+    .optional(),
+  chat: z
+    .strictObject({
+      maxCalls: generationValues.maxCalls.optional(),
+      storyUi: generationValues.storyUi.optional(),
+      storyUiStyle: generationValues.storyUiStyle.optional(),
+      titleLanguage: titleLanguage.optional(),
+      autoRefusalRetryEnabled: generationValues.autoRefusalRetryEnabled.optional(),
+      autoRefusalMaxRetries: generationValues.autoRefusalMaxRetries.optional(),
+      partialRefusalPolicy: partialRefusalPolicy.optional(),
+      refusalFallbackModel: refusalFallbackModel.optional(),
+      botAssets: botAssets.optional(),
+      promptCacheOptimizePrompt: promptCacheOptimizePrompt.optional(),
+      promptCacheIsolateDynamicLore: promptCacheIsolateDynamicLore.optional(),
+    })
+    .optional(),
+  translation: z
+    .strictObject({
+      autoTranslate: z.boolean().optional(),
+      translationLanguage: translationLanguage.optional(),
+      refusalFallbackModel: modelRefSchema.nullable().optional(),
+    })
+    .optional(),
+  translationPolicy: z.unknown().optional(),
+  mainJudgmentEnabled: z.boolean().optional(),
+  mainJudgmentThreshold: z.unknown().optional(),
+});
+export type UpdateGenerationPolicy = z.infer<typeof updateGenerationPolicyInput>;
 
 const assetText = (max: number) => z.string().max(max);
 const assetDetails = {
@@ -301,6 +351,16 @@ export const chatOperations = {
     'chat.updateGenerationDefaults',
     updateChatGenerationDefaultsInput,
     chatGenerationDefaults
+  ),
+  readGenerationPolicy: defineOperation(
+    'chat.readGenerationPolicy',
+    z.strictObject({}),
+    generationPolicy
+  ),
+  updateGenerationPolicy: defineOperation(
+    'chat.updateGenerationPolicy',
+    updateGenerationPolicyInput,
+    generationPolicy
   ),
   uploadAsset: defineOperation('chat.uploadAsset', uploadChatAssetInput, asset),
   updateAsset: defineOperation('chat.updateAsset', updateChatAssetInput, asset),
