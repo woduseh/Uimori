@@ -552,6 +552,25 @@ export function validateAndNormalizeUnifiedWorkOverlay(
   }
 
   // 1. Validate entities & build slug/id resolution map
+  // Build post-patch image ID set once across all content formats (work, persona, module, legacy),
+  // guarding against malformed pre-validation image lists so step 6 reports structured validation errors.
+  const candidateOwner: LibraryContent = {
+    ...(owner as object),
+    ...(nextModel as object),
+  } as LibraryContent;
+  const rawCandidateImages: unknown = contentImages(candidateOwner);
+  const validImageIds = new Set(
+    Array.isArray(rawCandidateImages)
+      ? rawCandidateImages
+          .filter(
+            (img): img is { id: string } =>
+              Boolean(img) &&
+              typeof img === 'object' &&
+              typeof (img as { id?: unknown }).id === 'string'
+          )
+          .map((img) => img.id)
+      : []
+  );
   const entitySlugs = new Set<string>();
   const entityIds = new Set<string>();
   const slugToEntityId = new Map<string, string>();
@@ -613,10 +632,6 @@ export function validateAndNormalizeUnifiedWorkOverlay(
     slugToEntityId.set(validated.slug, id);
 
     // Check referenced package images against the post-patch model images
-    const candidateOwner: LibraryContent = isNativeWorkContent(nextModel as Content)
-      ? ({ ...(owner as object), ...(nextModel as object) } as LibraryContent)
-      : owner;
-    const validImageIds = new Set(contentImages(candidateOwner).map((img) => img.id));
     for (const imgId of collectProjectionImageIds(validated.projection)) {
       if (!validImageIds.has(imgId)) {
         throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
@@ -983,7 +998,14 @@ export function commitUnifiedWorkPatch(
       true
     );
 
-    replaceNarrativeGraphInTransaction(store, id, validatedGraph);
+    replaceNarrativeGraphInTransaction(store, id, validatedGraph, { priorGraph: previousGraph });
+    const nextGraphOrNull =
+      validatedGraph.entities.length > 0 ||
+      validatedGraph.relations.length > 0 ||
+      validatedGraph.voiceSeeds.length > 0 ||
+      validatedGraph.epistemics.length > 0
+        ? validatedGraph
+        : null;
 
     const bodyActuallyChanged =
       bodyTouched || JSON.stringify(validatedModel) !== JSON.stringify(originalModel);
@@ -996,7 +1018,7 @@ export function commitUnifiedWorkPatch(
           expectedRevision: current.revision,
           model: validatedModel,
         },
-        { previousGraphOverride: previousGraph }
+        { previousGraphOverride: previousGraph, currentGraphOverride: nextGraphOrNull }
       ).saved;
       return { revision: saved.revision };
     }

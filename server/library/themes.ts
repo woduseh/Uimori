@@ -239,14 +239,16 @@ export function savePalette(
   if (id && isPaletteId(id))
     throw new HelperToolError(400, 'PALETTE_BUILTIN_READONLY', 'Save a copy without an ID.');
   const saved = store.transaction(() => {
-    if (id) store.product.editable('palette', id, expectedRevision);
+    const prior = id ? store.product.writable('palette', id) : undefined;
+    if (prior && expectedRevision !== undefined && prior.revision !== expectedRevision)
+      throw new AppError(409, 'REVISION_CONFLICT');
     let model: ReturnType<typeof validatePalette>;
     try {
       model = validatePalette(value);
     } catch (error) {
       throw asAppError(error);
     }
-    return store.product.saveInTransaction('palette', model, id, expectedRevision);
+    return store.product.saveInTransaction('palette', model, id, prior?.revision, undefined, prior);
   });
   store.invalidated('themes');
   return saved;

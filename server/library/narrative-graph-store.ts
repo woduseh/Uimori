@@ -754,10 +754,14 @@ export function importNarrativeGraphInTransaction(
 export function replaceNarrativeGraphInTransaction(
   store: Store,
   contentId: string,
-  targetGraph: PortableNarrativeGraph | null | undefined
+  targetGraph: PortableNarrativeGraph | null | undefined,
+  options?: { priorGraph?: PortableNarrativeGraph | null }
 ): void {
   if (!store.db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
-  const priorGraph = exportPortableNarrativeGraph(store.db, contentId);
+  const priorGraph =
+    options && 'priorGraph' in options
+      ? options.priorGraph
+      : exportPortableNarrativeGraph(store.db, contentId);
   store.db.prepare('DELETE FROM narrative_epistemic_holders WHERE content_id=?').run(contentId);
   store.db.prepare('DELETE FROM narrative_relations WHERE content_id=?').run(contentId);
   store.db.prepare('DELETE FROM narrative_voice_seeds WHERE content_id=?').run(contentId);
@@ -775,21 +779,22 @@ export function replaceNarrativeGraphInTransaction(
   if (priorGraph) {
     const nextEntityIds = new Set((targetGraph?.entities ?? []).map((e) => e.id));
     const nextEpistemicIds = new Set((targetGraph?.epistemics ?? []).map((e) => e.id));
-    const now = new Date().toISOString();
+    const removedEntityIds = new Set<string>();
     for (const prevEntity of priorGraph.entities) {
-      if (!nextEntityIds.has(prevEntity.id)) {
-        pruneTurnFramesForContentInTransaction(store, contentId, { entityId: prevEntity.id }, now);
-      }
+      if (!nextEntityIds.has(prevEntity.id)) removedEntityIds.add(prevEntity.id);
     }
+    const removedEpistemicIds = new Set<string>();
     for (const prevEpistemic of priorGraph.epistemics) {
-      if (!nextEpistemicIds.has(prevEpistemic.id)) {
-        pruneTurnFramesForContentInTransaction(
-          store,
-          contentId,
-          { epistemicId: prevEpistemic.id },
-          now
-        );
-      }
+      if (!nextEpistemicIds.has(prevEpistemic.id)) removedEpistemicIds.add(prevEpistemic.id);
+    }
+    if (removedEntityIds.size > 0 || removedEpistemicIds.size > 0) {
+      const now = new Date().toISOString();
+      pruneTurnFramesForContentInTransaction(
+        store,
+        contentId,
+        { entityIds: removedEntityIds, epistemicIds: removedEpistemicIds },
+        now
+      );
     }
     queueRemovedImageHashes(store, [JSON.stringify(priorGraph)]);
   }
@@ -1058,9 +1063,20 @@ export function updateEntity(
 function pruneTurnFramesForContentInTransaction(
   store: Store,
   contentId: string,
-  removed: { entityId?: string; epistemicId?: string },
+  removed: {
+    entityId?: string;
+    epistemicId?: string;
+    entityIds?: ReadonlySet<string>;
+    epistemicIds?: ReadonlySet<string>;
+  },
   now: string
 ): void {
+  const removedEntityIds =
+    removed.entityIds ?? (removed.entityId ? new Set([removed.entityId]) : new Set<string>());
+  const removedEpistemicIds =
+    removed.epistemicIds ??
+    (removed.epistemicId ? new Set([removed.epistemicId]) : new Set<string>());
+  if (removedEntityIds.size === 0 && removedEpistemicIds.size === 0) return;
   const rows = store.db
     .prepare(
       `SELECT f.chat_id, f.head_source_id, f.defaults_json, f.direction_json
@@ -1082,7 +1098,11 @@ function pruneTurnFramesForContentInTransaction(
     let changed = false;
     const defaults = parseJsonObject<ChatNarrativeDefaults>(row.defaults_json, {});
     let nextDefaults: ChatNarrativeDefaults = defaults;
-    if (removed.entityId && defaults.defaultPerspective?.focalEntityId === removed.entityId) {
+    if (
+      removedEntityIds.size > 0 &&
+      defaults.defaultPerspective?.focalEntityId &&
+      removedEntityIds.has(defaults.defaultPerspective.focalEntityId)
+    ) {
       const { focalEntityId: _removedFocal, ...restPerspective } = defaults.defaultPerspective;
       const { defaultPerspective: _oldPerspective, ...restDefaults } = defaults;
       nextDefaults =
@@ -1100,24 +1120,27 @@ function pruneTurnFramesForContentInTransaction(
     if (nextDirection) {
       let dirChanged = false;
       const updated: TurnDirection = { ...nextDirection };
-      if (removed.entityId) {
-        if (updated.includeIds?.includes(removed.entityId)) {
-          const filtered = updated.includeIds.filter((id) => id !== removed.entityId);
+      if (removedEntityIds.size > 0) {
+        if (updated.includeIds?.some((id) => removedEntityIds.has(id))) {
+          const filtered = updated.includeIds.filter((id) => !removedEntityIds.has(id));
           if (filtered.length > 0) updated.includeIds = filtered;
           else delete updated.includeIds;
           dirChanged = true;
         }
-        if (updated.excludeIds?.includes(removed.entityId)) {
-          const filtered = updated.excludeIds.filter((id) => id !== removed.entityId);
+        if (updated.excludeIds?.some((id) => removedEntityIds.has(id))) {
+          const filtered = updated.excludeIds.filter((id) => !removedEntityIds.has(id));
           if (filtered.length > 0) updated.excludeIds = filtered;
           else delete updated.excludeIds;
           dirChanged = true;
         }
-        if (updated.locationId === removed.entityId) {
+        if (updated.locationId && removedEntityIds.has(updated.locationId)) {
           delete updated.locationId;
           dirChanged = true;
         }
-        if (updated.perspective?.focalEntityId === removed.entityId) {
+        if (
+          updated.perspective?.focalEntityId &&
+          removedEntityIds.has(updated.perspective.focalEntityId)
+        ) {
           const { focalEntityId: _removedFocal, ...restPerspective } = updated.perspective;
           if (Object.keys(restPerspective).length > 0) updated.perspective = restPerspective;
           else delete updated.perspective;
@@ -1127,9 +1150,9 @@ function pruneTurnFramesForContentInTransaction(
           let authChanged = false;
           const nextAuths = [];
           for (const auth of updated.revealAuthorizations) {
-            if (auth.intendedRecipients?.includes(removed.entityId)) {
+            if (auth.intendedRecipients?.some((id) => removedEntityIds.has(id))) {
               authChanged = true;
-              const remaining = auth.intendedRecipients.filter((id) => id !== removed.entityId);
+              const remaining = auth.intendedRecipients.filter((id) => !removedEntityIds.has(id));
               // Drop reveal authorization if its sole intended recipient was deleted so reveal scope never widens.
               if (remaining.length > 0) {
                 nextAuths.push({ ...auth, intendedRecipients: remaining });
@@ -1145,9 +1168,9 @@ function pruneTurnFramesForContentInTransaction(
           }
         }
       }
-      if (removed.epistemicId && updated.revealAuthorizations?.length) {
+      if (removedEpistemicIds.size > 0 && updated.revealAuthorizations?.length) {
         const filtered = updated.revealAuthorizations.filter(
-          (auth) => auth.secretId !== removed.epistemicId
+          (auth) => !removedEpistemicIds.has(auth.secretId)
         );
         if (filtered.length !== updated.revealAuthorizations.length) {
           if (filtered.length > 0) updated.revealAuthorizations = filtered;

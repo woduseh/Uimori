@@ -158,6 +158,7 @@ export function saveResource(
     restoreCheckpoint?: boolean;
     skipUndo?: boolean;
     previousGraphOverride?: PortableNarrativeGraph | null;
+    currentGraphOverride?: PortableNarrativeGraph | null;
   }
 ) {
   return store.transaction(() => {
@@ -221,7 +222,11 @@ export function saveResource(
               : (store.product.promptPreset(input, id ?? undefined) as SavedResource);
     if (previous && id && !internal?.skipUndo) {
       const currentGraph =
-        edit.kind === 'content' ? (exportPortableNarrativeGraph(store.db, id) ?? null) : null;
+        edit.kind === 'content'
+          ? internal?.currentGraphOverride !== undefined
+            ? internal.currentGraphOverride
+            : (exportPortableNarrativeGraph(store.db, id) ?? null)
+          : null;
       if (internal?.popUndo) {
         popResourceUndoSnapshotInTransaction(
           store,

@@ -178,7 +178,7 @@ const themeOperations = {
   ),
   updatePalette: defineOperation(
     'appearance.updatePalette',
-    z.strictObject({ id: resourceId, model: z.unknown(), expectedRevision: revision }),
+    z.strictObject({ id: resourceId, model: z.unknown(), expectedRevision: revision.optional() }),
     savedPalette
   ),
   deletePalette: defineOperation(
