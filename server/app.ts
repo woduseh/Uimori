@@ -250,6 +250,7 @@ export async function createApp(options: AppOptions): Promise<App> {
         pruneUnreachableResponseChunks(store.db);
         pruneExpiredSessions?.();
       });
+      store.db.exec('PRAGMA analysis_limit=400; PRAGMA optimize;');
       initialRetentionDone = true;
     } catch (error) {
       reportUnexpectedFailure('retention-sweep', error);
@@ -825,7 +826,11 @@ export async function createApp(options: AppOptions): Promise<App> {
   });
   maintenanceRoutes(app, store, {
     forcedClosed,
-    activeWork: () => runtime.activeWorkCount() + acp.activeTurnCount() + Number(backups.isActive),
+    activeWork: () =>
+      runtime.activeWorkCount() +
+      acp.activeTurnCount() +
+      Number(backups.isActive) +
+      store.activeBackupReadCount(),
     onOpen: () =>
       queueMicrotask(() => {
         try {
@@ -843,7 +848,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     if (!forcedClosed && !options.testMode) {
       const timer = setInterval(
         () => {
-          if (!runtime.activeWorkCount()) runRetentionSweep();
+          if (!runtime.activeWorkCount() && !store.activeBackupReadCount()) runRetentionSweep();
         },
         6 * 60 * 60 * 1000
       );

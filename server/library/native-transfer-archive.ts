@@ -174,14 +174,18 @@ export function exportNativeArchive(
     for (const hash of optionalRefs.mediaHashes) optionalMediaHashes.add(hash);
   }
   if (hashes.size > RISU_AGGREGATE_IMAGES_MAX) invalid();
-  const db = new DatabaseSync(store.path, { readOnly: true });
+  const releaseBackupRead = store.beginBackupRead();
+  const releaseBlobHold = store.holdBlobUnlinks();
+  let db: DatabaseSync | undefined;
   try {
-    db.exec('BEGIN');
-    const query = db.prepare('SELECT mime,bytes,byte_length FROM image_blobs WHERE hash=?');
+    db = new DatabaseSync(store.path, { readOnly: true });
+    const readerDb = db;
+    readerDb.exec('BEGIN');
+    const query = readerDb.prepare('SELECT mime,bytes,byte_length FROM image_blobs WHERE hash=?');
     for (const hash of optionalImageHashes) {
       if (query.get(hash)) hashes.add(hash);
     }
-    const mediaQuery = db.prepare(
+    const mediaQuery = readerDb.prepare(
       'SELECT kind,mime,bytes,byte_length FROM media_blobs WHERE hash=?'
     );
     for (const hash of optionalMediaHashes) {
@@ -193,7 +197,7 @@ export function exportNativeArchive(
         | { mime: string; bytes: Uint8Array | null; byte_length: number | null }
         | undefined;
       if (!row) invalid();
-      const byteLength = readExternalBlobSize(db, hash, row!.bytes, row!.byte_length);
+      const byteLength = readExternalBlobSize(readerDb, hash, row!.bytes, row!.byte_length);
       if (byteLength === null) invalid();
       return { hash, mime: row!.mime as BinaryImage['mime'], bytes: byteLength! };
     });
@@ -207,7 +211,7 @@ export function exportNativeArchive(
           }
         | undefined;
       if (!row) invalid();
-      const byteLength = readExternalBlobSize(db, hash, row!.bytes, row!.byte_length);
+      const byteLength = readExternalBlobSize(readerDb, hash, row!.bytes, row!.byte_length);
       if (byteLength === null) invalid();
       return {
         hash,
@@ -236,7 +240,7 @@ export function exportNativeArchive(
       ...images.map((image) => ({
         name: imagePath(image.hash),
         read: () => {
-          const bytes = readImage(db, image.hash).bytes;
+          const bytes = readImage(readerDb, image.hash).bytes;
           if (bytes.byteLength !== image.bytes || sha256Hex(bytes) !== image.hash) {
             throw new AppError(500, 'NATIVE_TRANSFER_BLOB_CORRUPT');
           }
@@ -246,7 +250,7 @@ export function exportNativeArchive(
       ...media.map((item) => ({
         name: mediaPath(item.hash),
         read: () => {
-          const bytes = readMediaBlob(db, item.hash).bytes;
+          const bytes = readMediaBlob(readerDb, item.hash).bytes;
           if (bytes.byteLength !== item.bytes || sha256Hex(bytes) !== item.hash) {
             throw new AppError(500, 'NATIVE_TRANSFER_BLOB_CORRUPT');
           }
@@ -259,7 +263,12 @@ export function exportNativeArchive(
     const close = () => {
       if (!closed) {
         closed = true;
-        db.close();
+        try {
+          readerDb.close();
+        } finally {
+          releaseBlobHold();
+          releaseBackupRead();
+        }
       }
     };
     stream.once('close', close);
@@ -267,7 +276,12 @@ export function exportNativeArchive(
     stream.once('error', close);
     return stream;
   } catch (error) {
-    db.close();
+    try {
+      db?.close();
+    } finally {
+      releaseBlobHold();
+      releaseBackupRead();
+    }
     throw error;
   }
 }

@@ -132,11 +132,25 @@ function errorCode(error: unknown): BackupStatusCode {
 export class BackupService {
   readonly directory: string;
   private active: Promise<void> | null = null;
+  private readonly activeDownloads = new Map<string, number>();
   private timer?: ReturnType<typeof setInterval>;
   private closed = false;
   private state: SavedState;
   get isActive(): boolean {
     return this.active !== null;
+  }
+  private pinDownload(id: string): () => void {
+    this.activeDownloads.set(id, (this.activeDownloads.get(id) ?? 0) + 1);
+    const releaseBackupRead = this.store.beginBackupRead();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const remaining = (this.activeDownloads.get(id) ?? 1) - 1;
+      if (remaining <= 0) this.activeDownloads.delete(id);
+      else this.activeDownloads.set(id, remaining);
+      releaseBackupRead();
+    };
   }
   private readonly store: Store;
   private readonly buildId: string;
@@ -255,49 +269,64 @@ export class BackupService {
     };
   }
   async download(id: string) {
-    const manifest = ID.test(id) && (await this.list()).find((entry) => entry.id === id);
-    if (!manifest) throw new HttpError(404, 'Backup not found');
-    const sqlitePath = join(this.directory, id, 'uimori.sqlite');
-    if ((await verifySnapshot(sqlitePath)).sha256 !== manifest.sha256)
-      throw new Error('BACKUP_INTEGRITY_FAILED');
-    let needsHydration = false;
-    let needsMarker = false;
-    let estimatedBytes = 0n;
-    const probe = new DatabaseSync(sqlitePath, { readOnly: true });
+    if (!ID.test(id)) throw new HttpError(404, 'Backup not found');
+    const releaseDownload = this.pinDownload(id);
     try {
-      needsHydration = collectExternalizedHashes(probe).length > 0;
-      needsMarker = !hasWorkspaceBackupMarker(probe);
-      if (needsHydration || needsMarker) {
-        const sqliteInfo = await lstat(sqlitePath);
-        estimatedBytes = BigInt(sqliteInfo.size) + estimateExternalizedBlobBytes(probe);
+      const manifest = (await this.list()).find((entry) => entry.id === id);
+      if (!manifest) throw new HttpError(404, 'Backup not found');
+      const sqlitePath = join(this.directory, id, 'uimori.sqlite');
+      if ((await verifySnapshot(sqlitePath)).sha256 !== manifest.sha256)
+        throw new Error('BACKUP_INTEGRITY_FAILED');
+      let needsHydration = false;
+      let needsMarker = false;
+      let estimatedBytes = 0n;
+      const probe = new DatabaseSync(sqlitePath, { readOnly: true });
+      try {
+        needsHydration = collectExternalizedHashes(probe).length > 0;
+        needsMarker = !hasWorkspaceBackupMarker(probe);
+        if (needsHydration || needsMarker) {
+          const sqliteInfo = await lstat(sqlitePath);
+          estimatedBytes = BigInt(sqliteInfo.size) + estimateExternalizedBlobBytes(probe);
+        }
+      } finally {
+        probe.close();
       }
-    } finally {
-      probe.close();
-    }
-    if (!needsHydration && !needsMarker) return createReadStream(sqlitePath);
-    await assertBackupDiskSpace(this.directory, estimatedBytes);
-    const hydratedPath = join(this.directory, `.download-${id}-${randomUUID()}.sqlite`);
-    const releaseBlobHold = this.store.holdBlobUnlinks();
-    try {
-      await copyFile(sqlitePath, hydratedPath);
-      await chmod(hydratedPath, 0o600);
-      if (needsMarker) markWorkspaceBackupFile(hydratedPath);
-      if (needsHydration)
-        await hydrateDatabaseBlobsAsync(hydratedPath, [
-          join(this.directory, 'blobs'),
-          ...databaseBlobDirs(this.store.path),
-        ]);
+      if (!needsHydration && !needsMarker) {
+        const stream = createReadStream(sqlitePath);
+        stream.once('close', releaseDownload);
+        stream.once('error', releaseDownload);
+        return stream;
+      }
+      await assertBackupDiskSpace(this.directory, estimatedBytes);
+      const hydratedPath = join(this.directory, `.download-${id}-${randomUUID()}.sqlite`);
+      const releaseBlobHold = this.store.holdBlobUnlinks();
+      try {
+        await copyFile(sqlitePath, hydratedPath);
+        await chmod(hydratedPath, 0o600);
+        if (needsMarker) markWorkspaceBackupFile(hydratedPath);
+        if (needsHydration)
+          await hydrateDatabaseBlobsAsync(hydratedPath, [
+            join(this.directory, 'blobs'),
+            ...databaseBlobDirs(this.store.path),
+          ]);
+      } catch (error) {
+        await unlink(hydratedPath).catch(() => {});
+        throw error;
+      } finally {
+        releaseBlobHold();
+      }
+      const stream = createReadStream(hydratedPath);
+      const cleanup = () => {
+        releaseDownload();
+        void unlink(hydratedPath).catch(() => {});
+      };
+      stream.once('close', cleanup);
+      stream.once('error', releaseDownload);
+      return stream;
     } catch (error) {
-      await unlink(hydratedPath).catch(() => {});
+      releaseDownload();
       throw error;
-    } finally {
-      releaseBlobHold();
     }
-    const stream = createReadStream(hydratedPath);
-    stream.once('close', () => {
-      void unlink(hydratedPath).catch(() => {});
-    });
-    return stream;
   }
   start(scheduled = false, now = new Date()): void {
     if (this.closed || !this.canRun()) throw new AppError(503, 'BACKUP_UNAVAILABLE');
@@ -366,7 +395,9 @@ export class BackupService {
         const allBackups = await this.list();
         const retainCount = this.settings().retain;
         for (const older of allBackups.slice(retainCount)) {
-          if (older.id !== id) await rm(join(this.directory, older.id), { recursive: true });
+          if (older.id !== id && !this.activeDownloads.has(older.id)) {
+            await rm(join(this.directory, older.id), { recursive: true });
+          }
         }
         const remaining = await readdir(this.directory, { withFileTypes: true });
         await pruneBackupBlobPool(
