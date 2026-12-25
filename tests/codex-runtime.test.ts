@@ -12,6 +12,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
+  CODEX_HELPER_CONFIG,
+  CODEX_ILLUSTRATION_CONFIG,
+  CODEX_ILLUSTRATION_TEXT_CONFIG,
+  CODEX_RUNTIME_CONFIG,
   CodexRuntime,
   codexEnvironment,
   codexExecutable,
@@ -416,7 +420,7 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
     expect(env.HOME).toBe(resolve(dir, 'home'));
   });
   it('checks the required protocol version before starting or authorizing work', async () => {
-    const { runtime, records } = setup('normal', { UIMORI_CODEX_FIXTURE_VERSION: '0.152.0' });
+    const { runtime, records } = setup('normal', { UIMORI_CODEX_FIXTURE_VERSION: '0.179.9' });
     expect(await runtime.status()).toMatchObject({
       available: false,
       error: 'CODEX_VERSION_UNSUPPORTED',
@@ -522,12 +526,16 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
       sandbox: 'read-only',
       config: {
         web_search: 'cached',
-        'features.code_mode': true,
-        'code_mode.excluded_tool_namespaces': ['functions'],
+        'agents.enabled': false,
+        'skills.bundled.enabled': false,
+        'skills.include_instructions': false,
+        'features.code_mode.enabled': true,
+        'features.code_mode.excluded_tool_namespaces': ['functions'],
         'features.shell_tool': false,
-        'features.js_repl': false,
+        'features.hooks': false,
         'features.apps': false,
-        'features.request_permissions': false,
+        'features.skip_host_skill_discovery': true,
+        'features.request_permissions_tool': false,
       },
     });
     expect(records().find((row) => row.method === 'turn/start').params).toMatchObject({
@@ -841,7 +849,7 @@ it('illustration text requests disable native search and code in both the descri
   expect(wires[0].body).toMatchObject({ builtinTools: { codeMode: false, webSearch: 'disabled' } });
   expect(records().find((row) => row.method === 'thread/start').params.config).toMatchObject({
     web_search: 'disabled',
-    'features.code_mode': false,
+    'features.code_mode.enabled': false,
     'features.image_generation': false,
   });
 });
@@ -1055,13 +1063,64 @@ describe('explicit reusable sessions', () => {
     ).toBe('completed');
     const start = records().find((row) => row.method === 'thread/start')?.params;
     expect(start?.config).toMatchObject({
+      'agents.enabled': false,
+      'skills.bundled.enabled': false,
+      'skills.include_instructions': false,
       'features.plugins': false,
       'features.remote_plugin': false,
       'features.plugin_sharing': false,
       'features.tool_suggest': false,
       'features.memories': false,
       'features.goals': false,
+      'features.hooks': false,
+      'features.skip_host_skill_discovery': true,
     });
+  });
+
+  it('passes --forced-login-method chatgpt and avoids removed Codex 0.180+ config overrides', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-codex-args-'));
+    roots.push(dir);
+    const argsLog = join(dir, 'args.jsonl');
+    const { runtime } = setup('normal', { UIMORI_CODEX_FIXTURE_ARGS_LOG: argsLog });
+    expect((await runtime.status()).available).toBe(true);
+    const launches = readFileSync(argsLog, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as string[]);
+    expect(launches).toHaveLength(1);
+    const launchArgs = launches[0];
+    const loginIdx = launchArgs.indexOf('--forced-login-method');
+    expect(loginIdx).toBeGreaterThan(-1);
+    expect(launchArgs[loginIdx + 1]).toBe('chatgpt');
+
+    const removedLegacyKeys = [
+      'forced_login_method',
+      'code_mode.excluded_tool_namespaces',
+      'features.code_mode',
+      'features.skills',
+      'features.js_repl',
+      'features.search_tool',
+      'features.collab',
+      'features.codex_hooks',
+      'features.memory_tool',
+      'features.request_permissions',
+      'features.multi_agent',
+    ];
+    for (const cfg of [
+      CODEX_RUNTIME_CONFIG,
+      CODEX_HELPER_CONFIG,
+      CODEX_ILLUSTRATION_TEXT_CONFIG,
+      CODEX_ILLUSTRATION_CONFIG,
+    ]) {
+      for (const key of removedLegacyKeys) {
+        expect(cfg).not.toHaveProperty(key);
+      }
+      expect(cfg).toHaveProperty('features.code_mode.enabled');
+      expect(cfg).toHaveProperty('features.code_mode.excluded_tool_namespaces', ['functions']);
+    }
+    expect(CODEX_ILLUSTRATION_TEXT_CONFIG['features.code_mode.enabled']).toBe(false);
+    expect(CODEX_ILLUSTRATION_CONFIG['features.code_mode.enabled']).toBe(false);
   });
 
   it('rejects oversized assembled context before creating session state or spawning a process', async () => {

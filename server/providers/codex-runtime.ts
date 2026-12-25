@@ -58,6 +58,7 @@ import {
   contractError,
   emptyCodexUsage,
   isRecord,
+  isSupportedCodexVersion,
   parseCredits,
   parseRateLimits,
   type SessionState,
@@ -69,6 +70,7 @@ import {
 import { type CodexTurnHost, executeCodexTurn } from './codex-turn.js';
 
 export {
+  CODEX_HELPER_CONFIG,
   CODEX_ILLUSTRATION_CONFIG,
   CODEX_ILLUSTRATION_TEXT_CONFIG,
   CODEX_RUNTIME_CONFIG,
@@ -233,7 +235,10 @@ export class CodexRuntime implements CodexRuntimeService {
           return contractError('CODEX_NOT_INSTALLED');
         }
         const match = /^codex-cli (\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(version);
-        if (!match || (Number(match[1]) === 0 && Number(match[2]) < 153))
+        if (
+          !match ||
+          !isSupportedCodexVersion(Number(match[1]), Number(match[2]), Number(match[3]))
+        )
           return contractError('CODEX_VERSION_UNSUPPORTED');
         this.versionValue = `${match[1]}.${match[2]}.${match[3]}`;
         this.scheduleSessionPrune();
@@ -257,6 +262,8 @@ export class CodexRuntime implements CodexRuntimeService {
       'app-server',
       '--listen',
       'stdio://',
+      '--forced-login-method',
+      'chatgpt',
       ...Object.entries(config).flatMap(([key, value]) => [
         '-c',
         `${key}=${JSON.stringify(value)}`,

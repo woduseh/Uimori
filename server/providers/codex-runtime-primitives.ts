@@ -355,6 +355,14 @@ export function codexEnvironment(
   };
 }
 
+export const CODEX_MIN_VERSION = { major: 0, minor: 180, patch: 0 } as const;
+
+export function isSupportedCodexVersion(major: number, minor: number, patch = 0): boolean {
+  if (major !== CODEX_MIN_VERSION.major) return major > CODEX_MIN_VERSION.major;
+  if (minor !== CODEX_MIN_VERSION.minor) return minor > CODEX_MIN_VERSION.minor;
+  return patch >= CODEX_MIN_VERSION.patch;
+}
+
 export const CODEX_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 export const CODEX_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const CODEX_ARTIFACT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -364,7 +372,6 @@ export const CODEX_SESSION_DIR_MAX_BYTES = 32 * 1024 * 1024;
 export const CODEX_ARTIFACT_DIR_MAX_BYTES = 32 * 1024 * 1024;
 
 export const CODEX_RUNTIME_CONFIG = {
-  forced_login_method: 'chatgpt',
   cli_auth_credentials_store: 'file',
   approval_policy: 'never',
   approvals_reviewer: 'user',
@@ -374,6 +381,9 @@ export const CODEX_RUNTIME_CONFIG = {
   check_for_update_on_startup: false,
   'analytics.enabled': false,
   'apps._default.enabled': false,
+  'agents.enabled': false,
+  'skills.bundled.enabled': false,
+  'skills.include_instructions': false,
   'features.apps': false,
   'features.plugins': false,
   'features.remote_plugin': false,
@@ -381,24 +391,18 @@ export const CODEX_RUNTIME_CONFIG = {
   'features.tool_suggest': false,
   'features.memories': false,
   'features.goals': false,
+  'features.hooks': false,
   'features.shell_tool': false,
   'features.unified_exec': false,
-  'features.code_mode': CODEX_BUILTIN_TOOLS.codeMode,
-  'code_mode.excluded_tool_namespaces': ['functions'],
+  'features.code_mode.enabled': CODEX_BUILTIN_TOOLS.codeMode,
+  'features.code_mode.excluded_tool_namespaces': ['functions'],
   'features.code_mode_only': false,
-  'features.js_repl': false,
   'features.view_image': false,
   'features.browser_use': false,
   'features.computer_use': false,
-  'features.multi_agent': false,
   'features.multi_agent_v2': false,
-  'features.collab': false,
-  'features.codex_hooks': false,
-  'features.memory_tool': false,
-  'features.skills': false,
-  'features.search_tool': false,
+  'features.skip_host_skill_discovery': true,
   'features.workspace_dependencies': false,
-  'features.request_permissions': false,
   'features.request_permissions_tool': false,
   'features.unbounded_connection_retries': false,
   'features.image_generation': false,
@@ -409,7 +413,7 @@ export const CODEX_HELPER_CONFIG = { ...CODEX_RUNTIME_CONFIG, web_search: 'live'
 export const CODEX_ILLUSTRATION_TEXT_CONFIG = {
   ...CODEX_RUNTIME_CONFIG,
   web_search: 'disabled',
-  'features.code_mode': false,
+  'features.code_mode.enabled': false,
 } as const;
 
 export const CODEX_ILLUSTRATION_CONFIG = {

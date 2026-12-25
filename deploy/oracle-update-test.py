@@ -131,16 +131,16 @@ class Host(m.Runner):
 
 class CodexVersionTests(unittest.TestCase):
     def test_exact_codex_version_is_pinned_without_network(self):
-        self.assertEqual(m.resolve_codex_version("0.157.1"), "0.157.1")
+        self.assertEqual(m.resolve_codex_version("0.180.0"), "0.180.0")
         self.assertEqual(m.resolve_codex_version(""), "")
         with self.assertRaises(RuntimeError):
-            m.resolve_codex_version("0.152.9")
+            m.resolve_codex_version("0.179.9")
         with self.assertRaises(RuntimeError):
             m.resolve_codex_version("next")
 
     def test_latest_resolves_to_exact_stable_version(self):
-        with mock.patch.object(m, "latest_codex_version", return_value="0.157.1") as latest:
-            self.assertEqual(m.resolve_codex_version("latest"), "0.157.1")
+        with mock.patch.object(m, "latest_codex_version", return_value="0.180.0") as latest:
+            self.assertEqual(m.resolve_codex_version("latest"), "0.180.0")
             latest.assert_called_once_with()
 
     def test_missing_registry_version_is_rejected(self):
