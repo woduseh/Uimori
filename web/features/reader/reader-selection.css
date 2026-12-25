@@ -52,6 +52,7 @@
 }
 .reader-revision-popover {
   display: grid;
+  grid-auto-rows: max-content;
   gap: 10px;
   width: min(480px, calc(100vw - 32px));
   max-height: calc(var(--app-height, 100dvh) - 32px);

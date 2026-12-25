@@ -253,6 +253,7 @@
 }
 .scene-find-replace {
   display: grid;
+  grid-auto-rows: max-content;
   gap: 10px;
   max-height: 46cqh;
   overflow: auto;

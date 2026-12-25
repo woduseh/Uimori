@@ -11,6 +11,7 @@
   background: var(--board-paper);
   font-family: var(--board-font);
   display: grid;
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 12px;
   min-height: 0;

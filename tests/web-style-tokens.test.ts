@@ -383,6 +383,19 @@ test('CSS token scanner inspects rules nested inside @layer blocks and split sty
   ]);
 });
 
+test('scrollable CSS grids without explicit grid-template-rows declare grid-auto-rows', () => {
+  expect(
+    violations((item) => {
+      if (item.property !== 'display' || item.value !== 'grid') return false;
+      const overflow = item.rule.get('overflow-y') ?? item.rule.get('overflow') ?? '';
+      if (!/\b(?:auto|scroll)\b/u.test(overflow)) return false;
+      if (item.rule.has('grid-template-rows')) return false;
+      return !item.rule.has('grid-auto-rows');
+    }),
+    'Add grid-auto-rows: max-content on scrollable grid containers so implicit tracks never collapse to child min-height (e.g. button --row-h/--control-h) and overlap when constrained by a definite height.'
+  ).toEqual([]);
+});
+
 test('feature and UI CSS files do not reopen app-wide cascade layers outside web/styles', () => {
   const misplaced = styleFiles('web').filter((file) => {
     if (file === 'web/style.css' || file.startsWith('web/styles/')) return false;

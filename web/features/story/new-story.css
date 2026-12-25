@@ -50,6 +50,7 @@
 }
 .new-story-fields {
   display: grid;
+  grid-auto-rows: max-content;
   gap: 16px;
   padding: 20px 24px;
   overflow: auto;

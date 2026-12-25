@@ -1410,6 +1410,128 @@ test('Native work chat attachments preserve titles without index shift and compo
   await expect(moduleMenuBtn).toContainText('모듈 1개');
 });
 
+test('ChatModulePicker keeps multi-line choice cards unclipped and non-overlapping when scrolling many modules', async ({
+  page,
+  request,
+}, info) => {
+  const prefix = `MODSCROLL ${Date.now()}`;
+  const createdIds: string[] = [];
+  const createModule = async (index: number) => {
+    const res = await request.post('/api/content', {
+      data: {
+        kind: 'module',
+        title: `${prefix} 장문 설명 모듈 ${String(index).padStart(2, '0')} — 캠퍼스 로어와 관계 규칙`,
+        description:
+          '여러 줄에 걸쳐 표시되는 긴 모듈 설명입니다. 스크롤이 생길 만큼 모듈이 많아져도 카드 테두리가 납작하게 눌리거나 아래 카드의 제목과 겹치지 않아야 합니다.',
+        format: 'native-module-v1',
+        module: createEmptyNativeModule(),
+      },
+    });
+    expect(res.ok(), await res.text()).toBe(true);
+    const mod = (await res.json()) as Content;
+    createdIds.push(mod.id);
+    return mod;
+  };
+
+  try {
+    const modules = await Promise.all(
+      Array.from({ length: 12 }, (_, idx) => createModule(idx + 1))
+    );
+    const work = createEmptyNativeWork('novel');
+    work.modules = [{ id: modules[0]!.id, revision: modules[0]!.revision }];
+    const botRes = await request.post('/api/content', {
+      data: {
+        kind: 'bot',
+        title: `${prefix} 스크롤 테스트 작품`,
+        description: '모듈 피커 스크롤 검증용 작품',
+        format: 'native-work-v1',
+        work,
+      },
+    });
+    expect(botRes.ok(), await botRes.text()).toBe(true);
+    const bot = (await botRes.json()) as Content;
+    createdIds.push(bot.id);
+
+    const chatRes = await request.post('/api/chats', {
+      data: { title: bot.title, botId: bot.id },
+    });
+    expect(chatRes.ok(), await chatRes.text()).toBe(true);
+    const chat = (await chatRes.json()) as { id: string };
+
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: 1440 });
+    await page.goto(`/?chat=${chat.id}`);
+
+    await page.locator('button[data-composer-more]').click();
+    await page.getByTestId('composer-menu-modules').click();
+
+    const picker = page.getByRole('dialog', { name: '이 채팅의 모듈', exact: true });
+    await expect(picker).toBeVisible();
+    await expect(picker.locator('[data-module-choice]').first()).toBeVisible();
+
+    const assertChoicesNotSquished = async () => {
+      const metrics = await picker.locator('.chat-module-picker-choices').evaluate((container) => {
+        const buttons = [...container.querySelectorAll<HTMLButtonElement>('[data-module-choice]')];
+        const rows = buttons.map((button) => {
+          const rect = button.getBoundingClientRect();
+          const lead = button.querySelector<HTMLElement>('.chat-module-picker-lead');
+          const leadRect = lead ? lead.getBoundingClientRect() : rect;
+          return {
+            top: rect.top,
+            bottom: rect.bottom,
+            height: rect.height,
+            leadTop: leadRect.top,
+            leadBottom: leadRect.bottom,
+          };
+        });
+        return {
+          clientHeight: container.clientHeight,
+          scrollHeight: container.scrollHeight,
+          count: rows.length,
+          rows,
+        };
+      });
+
+      expect(metrics.count).toBeGreaterThanOrEqual(12);
+      expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+      for (let i = 0; i < metrics.rows.length; i++) {
+        const row = metrics.rows[i]!;
+        expect(
+          row.leadTop,
+          `row ${i} content overflows above button border`
+        ).toBeGreaterThanOrEqual(row.top - 0.5);
+        expect(
+          row.leadBottom,
+          `row ${i} content overflows below button border`
+        ).toBeLessThanOrEqual(row.bottom + 0.5);
+        if (i > 0) {
+          const prev = metrics.rows[i - 1]!;
+          expect(row.top, `row ${i} overlaps previous row ${i - 1}`).toBeGreaterThanOrEqual(
+            prev.bottom - 0.5
+          );
+        }
+      }
+    };
+
+    // Tall desktop viewport: 50dvh exceeds dialog-body available height, forcing flex shrink on the grid.
+    await assertChoicesNotSquished();
+    if (visualReview) await captureThemes(picker, info, 'chat-module-picker-overflow');
+
+    // Short viewport: dialog-body shrinks tighter while search/footer stay intact and rows never squish.
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: 560 });
+    await assertChoicesNotSquished();
+    const searchBox = await picker.getByRole('searchbox', { name: '모듈 검색' }).boundingBox();
+    const footerBox = await picker
+      .getByRole('button', { name: '사용 자료에서 자세히 보기', exact: true })
+      .boundingBox();
+    expect(searchBox!.height).toBeGreaterThanOrEqual(40);
+    expect(footerBox!.height).toBeGreaterThanOrEqual(40);
+  } finally {
+    for (const id of createdIds.reverse()) {
+      await request.delete(`/api/content/${id}`);
+    }
+  }
+});
+
 test('LIBUI09 matching titles stay distinct across the library, mobile folders and new chat', async ({
   page,
   request,
