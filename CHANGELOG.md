@@ -4,8 +4,8 @@
 
 ## 주요 마일스톤
 
-- **`v1.0.0-rc.1` – `v1.0.0-rc.2`** ([v1.0.0-rc.1](docs/releases/v1.0.0-rc.1.md) · [v1.0.0-rc.2](docs/releases/v1.0.0-rc.2.md))
-  - `1.x` 호환성·보안 정책 수립 및 신규 작업실 일일 자동 백업 기본 활성화, `.uimori`/`.chat.uimori` 블롭 SHA-256 스트리밍 검증·자가 복구 가져오기와 영구 `v1.0.0` 호환성 픽스처·1,000장면 복원 검증, Work Script `host-v1` 계약 고정 및 `uimori://capabilities` MCP 리소스, 퍼블릭 도메인 체험 작품 《셜록 홈즈: 베이커가의 기록》과 0턴 작품 옵션 배너·Risu HTML 온보딩 보강, RapidCBS(`compat` 모드) 전환 및 구 JS CBS 평가기 은퇴, GHCR 멀티아키텍처(`amd64`/`arm64`) 이미지와 `compose.proxy.yaml` 리버스 프록시 프리셋.
+- **`v1.0.0`** ([v1.0.0](docs/releases/v1.0.0.md) · [v1.0.0-rc.1](docs/releases/v1.0.0-rc.1.md) · [v1.0.0-rc.2](docs/releases/v1.0.0-rc.2.md))
+  - `1.x` 호환성·보안 정책 수립 및 신규 작업실 일일 자동 백업 기본 활성화, `.uimori`/`.chat.uimori` 블롭 SHA-256 스트리밍 검증·자가 복구 가져오기와 영구 `v1.0.0` 호환성 픽스처·1,000장면 복원 검증, Work Script `host-v1` 계약 고정 및 `uimori://capabilities` MCP 리소스, 퍼블릭 도메인 체험 작품 《셜록 홈즈: 베이커가의 기록》과 0턴 작품 옵션 배너·Risu HTML 온보딩 보강, RapidCBS(`compat` 모드) 전환 및 구 JS CBS 평가기 은퇴, GHCR 멀티아키텍처(`amd64`/`arm64`) 공식 이미지와 `compose.proxy.yaml` 리버스 프록시 프리셋.
 - **`v0.73.0` – `v0.73.1`** ([v0.73.0](docs/releases/v0.73.0.md) · [v0.73.1](docs/releases/v0.73.1.md))
   - 설정 화면 4개 묶음 재구조화(`백업과 복원`·`로어 컨텍스트`·`화면 모드` 용어 통일), 테마와 색상 5탭 분리, PC↔모바일 워크스페이스 선호 동기화, Gemini·OpenAI 커스텀 디시전 모델명 지원, 서사 스튜디오 2패널 워크벤치 및 모바일 집중 읽기 자동 숨김.
 - **`v0.72.0`** ([v0.72.0](docs/releases/v0.72.0.md))
