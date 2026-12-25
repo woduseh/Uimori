@@ -74,16 +74,16 @@ def update_environment(text, image, volume):
     return "\n".join(lines + ["UIMORI_IMAGE=" + image, "UIMORI_DATA_VOLUME=" + volume]) + "\n"
 
 
-CODEX_MINIMUM_VERSION = (0, 153, 0)
+CODEX_MINIMUM_VERSION = (0, 180, 0)
 CODEX_VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
 
 def validate_codex_version(value):
     if not isinstance(value, str) or not value:
-        raise RuntimeError("Codex version must be a supported stable version (>= 0.153.0)")
+        raise RuntimeError("Codex version must be a supported stable version (>= 0.180.0)")
     match = CODEX_VERSION_RE.fullmatch(value)
     if not match or tuple(map(int, match.groups())) < CODEX_MINIMUM_VERSION:
-        raise RuntimeError("Codex version must be a supported stable version (>= 0.153.0)")
+        raise RuntimeError("Codex version must be a supported stable version (>= 0.180.0)")
     return value
 
 

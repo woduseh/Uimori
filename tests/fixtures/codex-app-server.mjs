@@ -4,9 +4,15 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 if (process.argv.includes('--version')) {
   process.stdout.write(
-    'codex-cli ' + (process.env.UIMORI_CODEX_FIXTURE_VERSION ?? '0.153.0') + '\n'
+    'codex-cli ' + (process.env.UIMORI_CODEX_FIXTURE_VERSION ?? '0.180.0') + '\n'
   );
   process.exit(0);
+}
+if (process.env.UIMORI_CODEX_FIXTURE_ARGS_LOG) {
+  appendFileSync(
+    process.env.UIMORI_CODEX_FIXTURE_ARGS_LOG,
+    JSON.stringify(process.argv.slice(2)) + '\n'
+  );
 }
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\n');
 const mode = process.env.UIMORI_CODEX_FIXTURE_MODE ?? 'normal';

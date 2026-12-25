@@ -20,7 +20,7 @@ import { promisify } from 'node:util';
 import type { AgentCliToolUpdateStatus, AgentCliUpdateStatus } from '#contracts';
 import { providerFetch } from '../core/provider-fetch.js';
 import { resolveAcpExecutable } from './acp/acp-process.js';
-import { codexExecutable } from './providers/codex-runtime-primitives.js';
+import { codexExecutable, isSupportedCodexVersion } from './providers/codex-runtime-primitives.js';
 import type { Store } from './store.js';
 import { compareSemver } from './update-check.js';
 
@@ -148,7 +148,8 @@ export function validateCodexVersion(value: unknown): string | null {
   if (!match) return null;
   const major = Number(match[1]);
   const minor = Number(match[2]);
-  if (major === 0 && minor < 153) return null;
+  const patch = Number(match[3]);
+  if (!isSupportedCodexVersion(major, minor, patch)) return null;
   return trimmed;
 }
 

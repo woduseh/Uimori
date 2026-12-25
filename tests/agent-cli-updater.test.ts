@@ -291,8 +291,8 @@ describe('AgentCliUpdateService', () => {
     expect(agyManifestPlatform('win32', 'x64')).toBeNull();
     expect(validateAgyVersion('1.5.26')).toBe('1.5.26');
     expect(validateAgyVersion('bad')).toBeNull();
-    expect(validateCodexVersion('0.174.0')).toBe('0.174.0');
-    expect(validateCodexVersion('0.152.9')).toBeNull();
+    expect(validateCodexVersion('0.180.0')).toBe('0.180.0');
+    expect(validateCodexVersion('0.179.9')).toBeNull();
   });
 
   test('downloads, SHA-512 verifies, and atomically switches agy and codex binaries', async () => {
@@ -335,7 +335,7 @@ describe('AgentCliUpdateService', () => {
           return new Response(agyBinaryContent, { status: 200 });
         }
         if (href.includes('@openai%2fcodex/latest')) {
-          return new Response(JSON.stringify({ version: '0.180.0' }), {
+          return new Response(JSON.stringify({ version: '0.181.0' }), {
             status: 200,
             headers: { 'content-type': 'application/json' },
           });
@@ -344,7 +344,7 @@ describe('AgentCliUpdateService', () => {
       },
       probeVersion: async (tool, executable) => {
         if (tool === 'agy') return executable.includes('1.6.0') ? '1.6.0' : '1.5.26';
-        return executable.includes('0.180.0') ? '0.180.0' : '0.174.0';
+        return executable.includes('0.181.0') ? '0.181.0' : '0.180.0';
       },
       installCodexIntoDir: async (stagingDir, version) => {
         const binDir = join(stagingDir, 'bin');
@@ -368,7 +368,7 @@ describe('AgentCliUpdateService', () => {
 
     expect(result.tools.codex.state).toBe('pending-restart');
     expect(result.tools.codex.source).toBe('managed');
-    expect(result.tools.codex.currentVersion).toBe('0.180.0');
+    expect(result.tools.codex.currentVersion).toBe('0.181.0');
     expect(codexApply).toHaveBeenCalledTimes(1);
 
     const resolvedAgy = service.resolveExecutable('agy');
