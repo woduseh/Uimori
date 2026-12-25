@@ -38,6 +38,7 @@
 .change-review-status {
   flex: 1;
   display: grid;
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 12px;
   min-height: 0;
@@ -144,6 +145,7 @@ button.change-review-rail-item[aria-current="true"]:hover:not(:disabled) {
   min-width: 0;
   min-height: 0;
   display: grid;
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 32px;
   padding: 20px 28px 32px;

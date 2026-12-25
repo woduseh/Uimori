@@ -28,8 +28,8 @@
         .chat-menu-quick-tile,
         .sidebar-footer-btn
       ):not(:disabled):not(.illustration-picker-choice):not(.chat-model-picker-choice):not(
-        :is(.action-menu-body, .action-menu-group, .composer-menu-group) > button
-      ):active {
+        .chat-module-picker-choice
+      ):not(:is(.action-menu-body, .action-menu-group, .composer-menu-group) > button):active {
       transform: scale(0.98);
     }
     @supports (interpolate-size: allow-keywords) {

@@ -159,6 +159,8 @@
 }
 .manuscript-bulk-replace-items {
   display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
   gap: 8px;
   max-height: 280px;
   overflow: auto;

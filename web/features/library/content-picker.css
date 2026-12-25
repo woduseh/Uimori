@@ -131,9 +131,11 @@
 .package-portrait-choices {
   display: grid;
   grid-auto-rows: max-content;
+  align-content: start;
   gap: 6px;
-  max-height: 50vh;
+  max-height: 50dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   min-height: var(--control-h);
 }
 .content-picker-choice {

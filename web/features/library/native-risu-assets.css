@@ -146,6 +146,7 @@
 }
 .native-tree-list {
   display: grid;
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 2px;
   padding: 8px;

@@ -130,6 +130,7 @@
 .asset-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-auto-rows: max-content;
   gap: 12px;
   max-height: 300px;
   overflow: auto;
