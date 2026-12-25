@@ -14,8 +14,10 @@ const MARKDOWN_LINK_REF = /(?<!!)\[[^\]]+\]\(([^)\s]+)(?:\s+"[^"]*")?\)/gu;
 function collectVerifiedDocs(): string[] {
   const docs: string[] = [
     join(root, 'AGENTS.md'),
+    join(root, 'CHANGELOG.md'),
     join(root, 'README.md'),
     join(root, 'README.ko.md'),
+    join(root, 'SECURITY.md'),
     join(root, 'THIRD_PARTY_NOTICES.md'),
   ].filter((file) => existsSync(file));
   const docsRoot = join(root, 'docs');

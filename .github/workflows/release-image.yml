@@ -75,17 +75,20 @@ jobs:
           cache-from: type=gha,scope=uimori-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=uimori-${{ matrix.arch }}
 
-      - name: Smoke-test native runtime dependencies (sharp, tiktoken, wasmoon, third_party)
+      - name: Smoke-test native runtime dependencies (sharp, tiktoken, wasmoon, rapidcbs, third_party)
         run: |
           docker run --rm --entrypoint node uimori:smoke-${{ matrix.arch }} --input-type=module -e '
             import { existsSync } from "node:fs";
             import sharp from "sharp";
             import { encoding_for_model } from "tiktoken";
             import { LuaFactory } from "wasmoon";
+            import { createNativeRisuCbs } from "./dist/server/risu/risu-native-cbs.js";
 
             for (const requiredPath of [
               "/app/dist/server/index.js",
               "/app/dist/web/index.html",
+              "/app/third_party/rapidcbs/rcbs.wasm",
+              "/app/third_party/rapidcbs/source.tar.gz",
               "/app/third_party/theme-assets",
               "/app/LICENSE",
               "/app/THIRD_PARTY_NOTICES.md",
@@ -116,7 +119,17 @@ jobs:
               lua.global.close();
             }
 
-            console.log(JSON.stringify({ ok: true, arch: process.arch, node: process.version, webpBytes: webp.length, tokenCount: tokens.length }));
+            const cbsVars = {};
+            const cbs = createNativeRisuCbs({
+              native: { version: 1, sourceHash: "0".repeat(64), card: { name: "Smoke" }, assets: [] },
+              variables: cbsVars,
+            });
+            const cbsOut = cbs.parse("{{#when::1}}ok{{setvar::route::A}}{{:else}}no{{setvar::route::B}}{{/when}}/{{getvar::route}}");
+            if (cbsOut !== "ok/B" || cbsVars.route !== "B") {
+              throw new Error(`RapidCBS compat smoke returned unexpected result: ${cbsOut}`);
+            }
+
+            console.log(JSON.stringify({ ok: true, arch: process.arch, node: process.version, webpBytes: webp.length, tokenCount: tokens.length, cbsOut }));
           '
 
       - name: Push ${{ matrix.arch }} image by digest

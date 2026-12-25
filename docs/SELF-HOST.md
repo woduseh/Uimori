@@ -10,7 +10,7 @@
 
 ## 준비와 실행
 
-서버에 Docker Engine과 Compose 플러그인, 이 저장소의 코드가 필요해요. 설치는 사용 중인 배포판의 [Docker 공식 안내](https://docs.docker.com/engine/install/)를 따르세요. 호스트에 Node.js를 따로 설치할 필요는 없어요. [Dockerfile](../Dockerfile)은 Debian 기반 `node:26.13.0-bookworm-slim`을 사용하고 Node `>=26.13.0 <27`를 검사해요. 빌드 단계에서 `npm ci`와 빌드를 수행하고 실행 이미지에는 production 의존성, `dist`, 라이선스·토크나이저·테마 자산과 필요한 런타임 도구를 복사·설치해요. [Node 공식 이미지](https://github.com/nodejs/docker-node/blob/main/README.md), [Docker 다단계 빌드](https://docs.docker.com/build/building/multi-stage/)
+서버에 Docker Engine과 Compose 플러그인, 이 저장소의 코드가 필요해요. 설치는 사용 중인 배포판의 [Docker 공식 안내](https://docs.docker.com/engine/install/)를 따르세요. 호스트에 Node.js를 따로 설치할 필요는 없어요. [Dockerfile](../Dockerfile)은 Debian 기반 `node:26.13.0-bookworm-slim`을 사용하고 Node `>=26.13.0 <27`를 검사해요. 빌드 단계에서 `npm ci`와 빌드를 수행하고 실행 이미지에는 production 의존성, `dist`, 라이선스·RapidCBS(Wasm 및 대응 소스)·토크나이저·테마 자산과 필요한 런타임 도구를 복사·설치해요. [Node 공식 이미지](https://github.com/nodejs/docker-node/blob/main/README.md), [Docker 다단계 빌드](https://docs.docker.com/build/building/multi-stage/)
 
 1. 사용할 호스트 이름이 서버를 가리키도록 DNS를 설정하고, 그 이름에 유효하며 PC·휴대폰이 신뢰하는 TLS 인증서를 준비해요. 예시는 `story.example.com`이에요. 서버 방화벽·공유기에서는 HTTPS 포트만 열어요. 기본 번들은 HTTP 80 포트를 열거나 인증서를 발급하지 않아요.
 2. 서버의 전용 디렉터리에 `fullchain.pem`, `privkey.pem`을 둬요. 예시는 `/srv/uimori/tls`예요. Nginx가 이 디렉터리를 읽기 전용으로 마운트해요. 파일이 바깥 경로를 가리키는 심볼릭 링크이면 컨테이너에서 읽지 못하므로 두 파일과 링크 대상이 마운트 안에 있어야 해요. 인증서는 접속할 도메인과 일치해야 해요. [Nginx TLS 설정](https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_certificate)
@@ -90,7 +90,7 @@ curl -sS -X POST https://story.example.com/api/maintenance \
   -b "$COOKIE" -d '{"status":"closed","reason":"update"}'
 ```
 
-닫힌 상태에서는 읽기·로그인·검색·유지보수 제어와 진행 중인 작업의 **취소**를 허용하고, 새로운 일반 쓰기는 `503 MAINTENANCE_CLOSED`로 거절해요. 이미 승인된 실행은 계속 끝나고 결과를 저장하며, 그 결과가 만든 후속 작업은 큐에 남고 새 외부 호출로 시작하지 않아요. 닫힌 상태는 DB에 남으므로 재시작해도 유지돼요. `activeWork`에는 실행 중인 본문·번역·삽화 작업, 활성 도우미 턴, 실행 중 백업, 그리고 진행 중인 HTTP 쓰기 요청(클라이언트가 전송 도중 연결을 끊으면 자동 해제)이 포함되며, `activeWork`가 0이 된 것을 확인한 뒤 앱을 정지해요.
+닫힌 상태에서는 읽기·로그인·검색·유지보수 제어와 진행 중인 작업의 **취소**를 허용하고, 새로운 일반 쓰기는 `503 MAINTENANCE_CLOSED`로 거절해요. 이미 승인된 실행은 계속 끝나고 결과를 저장하며, 그 결과가 만든 후속 작업은 큐에 남고 새 외부 호출로 시작하지 않아요. 닫힌 상태는 DB에 남으므로 재시작해도 유지돼요. `activeWork`에는 실행 중인 본문·번역·삽화 작업, 활성 도우미 턴, 실행 중 백업·아카이브 스트리밍 다운로드, 그리고 진행 중인 HTTP 쓰기 요청(클라이언트가 전송 도중 연결을 끊으면 자동 해제)이 포함되며, `activeWork`가 0이 된 것을 확인한 뒤 앱을 정지해요.
 
 `UIMORI_MAINTENANCE=1`로 시작하면 **후보 검증 부팅**이에요. 현재 DB 형식의 호환성을 검사하고 읽기를 제공하되 작업 복구·worker를 시작하지 않으며, 이 모드는 API로 열 수 없어요(`409 MAINTENANCE_BOOT`). 빈 DB 초기화 등은 가능하므로 읽기 전용 모드가 아니며, 반드시 복사한 data로 검사해요.
 

@@ -18,6 +18,7 @@ Uimori is designed as a **single-user personal self-hosted workspace**, not a mu
   - **Treat full SQLite workspace backups (`uimori.sqlite` and server backup folders) as secrets**: they contain your manuscripts, images, and provider API keys. Portable resource (`.uimori`) and chat (`.chat.uimori`) exports never include API keys or session credentials.
 - **Content & Script Isolation**:
   - Native Work scripts execute inside a QuickJS-NG WebAssembly sandbox with memory/stack/timeout caps and no host filesystem or network access ([docs/NATIVE-WORK-SCRIPTS.md](docs/NATIVE-WORK-SCRIPTS.md)).
+  - Legacy Risu Lua triggers and CBS templates execute inside isolated server worker threads via WebAssembly runtimes (**Wasmoon** for Lua and **RapidCBS** for CBS) with per-call timeout, allocation/depth, and output-size limits rather than host JavaScript `eval` ([docs/RISU-RUNTIME-INTEROP.md](docs/RISU-RUNTIME-INTEROP.md)).
   - Custom views, Story UI, and Risu HTML/CSS are sanitized and isolated inside Shadow DOM; arbitrary `<script>`, `<iframe>`, external HTTP requests, and remote asset auto-downloads are blocked.
 
 ## Reporting a Vulnerability
