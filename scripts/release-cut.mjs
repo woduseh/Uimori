@@ -87,7 +87,12 @@ function updateJsonVersion(relPath, version) {
 }
 
 const SCHEMA_SYNC_DOCS = ['docs/DATA-MIGRATIONS.md', 'docs/UPDATES.md'];
-const PRE_EDITABLE_RELEASE_DOCS = ['README.ko.md', 'README.md', ...SCHEMA_SYNC_DOCS];
+const PRE_EDITABLE_RELEASE_DOCS = [
+  'README.ko.md',
+  'README.md',
+  'CHANGELOG.md',
+  ...SCHEMA_SYNC_DOCS,
+];
 
 function readDatabaseSchemaVersion() {
   const content = readUtf8('server/db/database-schema.ts');

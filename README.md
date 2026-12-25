@@ -11,7 +11,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 > **Current version `v0.73.1` · DB schema 31**
 >
-> Keep the selected character in view as you scroll through a large cast, distinguish Native Works from Risu cards when starting a chat, and get more room to read and edit long scenes on your phone. See the [v0.72.0 release notes](docs/releases/v0.72.0.md) and [update guide](docs/UPDATES.md).
+> Backed by `1.x` workspace, archive, and script compatibility guarantees, streaming SHA-256 blob verification, an opt-in public-domain starter work, RapidCBS-powered Risu CBS evaluation, and official multi-arch GHCR container images. See the [compatibility policy](docs/COMPATIBILITY.md), [changelog](CHANGELOG.md), and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -137,6 +137,6 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose with Nginx HTT
 ## License
 
 - Uimori's project source is provided under [AGPL-3.0-only](LICENSE).
-- See the [third-party notices](THIRD_PARTY_NOTICES.md) for the original terms and copyrights of third-party components, including RPack.
+- See the [third-party notices](THIRD_PARTY_NOTICES.md) for the original terms and copyrights of third-party components, including RPack and RapidCBS.
 - Rights to your own resources, chats and generated output follow their respective terms; the app's source license does not apply to them automatically.
 - When serving the app to others or distributing a modified version, follow the [corresponding-source guide for the running build](docs/SELF-HOST.md#라이선스와-대응-소스).

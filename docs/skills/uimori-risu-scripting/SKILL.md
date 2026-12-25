@@ -11,6 +11,7 @@ Uimori runs legacy Risu scripting natively — CBS (`{{...}}`), Lua triggers (`t
 
 - **Native vs. Risu**: Native Works (`native-work-v1`) use QuickJS-NG scripts (`/work/scripts`), custom views (`/work/views`), Narrative Graphs, and Turn Frames instead of CBS/Lua/Risu regex (see `uimori-native-works`).
 - **Hybrid pairing**: Pairing a legacy Risu card or module with a Native Creative Preset or Native Work runs that card/module's CBS, regex, `triggerlua`, and `editRequest` normally. Pure native pairings (Native Work + Native Persona + Native Module) skip the Risu scripting pipeline altogether.
+- **CBS engine**: Server workers evaluate CBS with **RapidCBS** in `compat` mode (`#when` evaluates both branches in order to preserve legacy variable writes while rendering only the chosen branch, and failed evaluations discard pending writes).
 
 ## Tools and workflows
 
