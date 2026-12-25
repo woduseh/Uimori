@@ -45,6 +45,7 @@ import {
   mergeVoiceProfileConflict,
   parseGraphConflictError,
   resolveEntityConflictVoiceProfile,
+  upsertGraphItem,
   type EntityPatchCandidate,
   type EntityPatchFieldKey,
 } from './graph-edit-diff.js';
@@ -404,7 +405,7 @@ export function EntityDetailPanel({
         await onMutated(res.contentRevision, {
           patchGraph: (graph) => ({
             ...graph,
-            entities: [...graph.entities, res.entity],
+            entities: upsertGraphItem(graph.entities, res.entity),
           }),
         });
         setNotice(`${res.entity.name} 항목을 추가했어요.`);
@@ -442,7 +443,7 @@ export function EntityDetailPanel({
         await onMutated(res.contentRevision, {
           patchGraph: (graph) => ({
             ...graph,
-            entities: graph.entities.map((item) => (item.id === res.entity.id ? res.entity : item)),
+            entities: upsertGraphItem(graph.entities, res.entity),
           }),
         });
         setNotice(`${res.entity.name} 항목을 저장했어요.`);

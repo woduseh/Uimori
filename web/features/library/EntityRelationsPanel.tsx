@@ -32,6 +32,7 @@ import {
   formatRelationFieldValue,
   parseGraphConflictError,
   RELATION_FIELD_LABELS,
+  upsertGraphItem,
   type RelationPatchCandidate,
   type RelationPatchFieldKey,
 } from './graph-edit-diff.js';
@@ -230,7 +231,7 @@ export function EntityRelationsPanel({
         await onMutated(res.contentRevision, {
           patchGraph: (graph) => ({
             ...graph,
-            relations: [...graph.relations, res.relation],
+            relations: upsertGraphItem(graph.relations, res.relation),
           }),
         });
         setNotice('관계를 추가했어요.');
@@ -266,9 +267,7 @@ export function EntityRelationsPanel({
         await onMutated(res.contentRevision, {
           patchGraph: (graph) => ({
             ...graph,
-            relations: graph.relations.map((item) =>
-              item.id === res.relation.id ? res.relation : item
-            ),
+            relations: upsertGraphItem(graph.relations, res.relation),
           }),
         });
         setNotice('관계를 저장했어요.');

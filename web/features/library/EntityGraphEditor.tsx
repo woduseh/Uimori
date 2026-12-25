@@ -92,13 +92,17 @@ export function EntityGraphEditor({
     contentRevision: number,
     options?: GraphMutationOptions
   ): Promise<void> {
+    const graphKey = queryKeys.narrativeGraph(contentId);
+    if (options?.patchGraph) {
+      await queryClient.cancelQueries({ queryKey: graphKey });
+    }
     await onGraphMutated(contentRevision, options);
     if (options?.patchGraph) {
-      queryClient.setQueryData<NarrativeGraph>(queryKeys.narrativeGraph(contentId), (current) =>
+      queryClient.setQueryData<NarrativeGraph>(graphKey, (current) =>
         current ? options.patchGraph!(current) : current
       );
     } else {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.narrativeGraph(contentId) });
+      await queryClient.invalidateQueries({ queryKey: graphKey });
     }
   }
 

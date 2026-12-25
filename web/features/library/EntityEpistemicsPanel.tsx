@@ -43,6 +43,7 @@ import {
   EPISTEMIC_FIELD_LABELS,
   formatEpistemicFieldValue,
   parseGraphConflictError,
+  upsertGraphItem,
   type EpistemicPatchCandidate,
   type EpistemicPatchFieldKey,
 } from './graph-edit-diff.js';
@@ -559,7 +560,7 @@ export function EntityEpistemicsPanel({
         await onMutated(res.contentRevision, {
           patchGraph: (graph) => ({
             ...graph,
-            epistemics: [...graph.epistemics, res.epistemic],
+            epistemics: upsertGraphItem(graph.epistemics, res.epistemic),
           }),
         });
         setNotice(`${res.epistemic.title} 비밀을 추가했어요.`);
@@ -598,9 +599,7 @@ export function EntityEpistemicsPanel({
         await onMutated(res.contentRevision, {
           patchGraph: (graph) => ({
             ...graph,
-            epistemics: graph.epistemics.map((item) =>
-              item.id === res.epistemic.id ? res.epistemic : item
-            ),
+            epistemics: upsertGraphItem(graph.epistemics, res.epistemic),
           }),
         });
         setNotice(`${res.epistemic.title} 비밀을 저장했어요.`);

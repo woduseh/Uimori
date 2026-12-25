@@ -376,3 +376,9 @@ export function formatEpistemicFieldValue(
   if (typeof value === 'string') return value.trim() ? value : '(비어 있음)';
   return value == null ? '(없음)' : String(value);
 }
+
+export function upsertGraphItem<T extends { id: string }>(items: readonly T[], next: T): T[] {
+  const index = items.findIndex((item) => item.id === next.id);
+  if (index === -1) return [...items, next];
+  return items.map((item, i) => (i === index ? next : item));
+}

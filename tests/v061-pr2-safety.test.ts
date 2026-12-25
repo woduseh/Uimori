@@ -35,6 +35,7 @@ import {
   diffEpistemicPatch,
   diffRelationPatch,
   parseGraphConflictError,
+  upsertGraphItem,
 } from '../web/features/library/graph-edit-diff.js';
 import {
   deriveRevealConfirmationItems,
@@ -965,5 +966,22 @@ describe('v0.61 PR 2 — Part 4: Zero-cost post-turn revealAuthorization confirm
     forgetMissingChats(new Set(['chat-b']));
     expect(fakeStorage.getItem(keyB)).toBe('1');
     expect(fakeStorage.getItem(keyC)).toBeNull();
+  });
+
+  test('upsertGraphItem appends new items and replaces existing items in place without duplicating ids', () => {
+    const initial = [
+      { id: 'ent-1', name: '서하', rev: 1 },
+      { id: 'ent-2', name: '유진', rev: 1 },
+    ];
+    expect(upsertGraphItem(initial, { id: 'ent-3', name: '도윤', rev: 1 })).toEqual([
+      { id: 'ent-1', name: '서하', rev: 1 },
+      { id: 'ent-2', name: '유진', rev: 1 },
+      { id: 'ent-3', name: '도윤', rev: 1 },
+    ]);
+    // Simulates an SSE/background refetch arriving before patchGraph runs after createEntity
+    expect(upsertGraphItem(initial, { id: 'ent-2', name: '유진 (최신)', rev: 2 })).toEqual([
+      { id: 'ent-1', name: '서하', rev: 1 },
+      { id: 'ent-2', name: '유진 (최신)', rev: 2 },
+    ]);
   });
 });
