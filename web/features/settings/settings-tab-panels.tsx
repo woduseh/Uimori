@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react';
 import { ReadingSettingsContent } from '../workspace/deferred-panels.js';
 import { deferredPanel } from '../../ui/deferredPanel.js';
 import type { IllustrationSettingsEditor as IllustrationSettingsEditorPanel } from '../illustration/IllustrationSettingsEditor.js';
+import type { BgmSettingsEditor as BgmSettingsEditorPanel } from '../bgm/BgmSettingsEditor.js';
 import type { PromptWorkspaceEditor as PromptWorkspaceEditorPanel } from '../library/PromptWorkspaceEditor.js';
 import type { ModelWorkspaceEditor as ModelWorkspaceEditorPanel } from '../providers/ModelWorkspaceEditor.js';
 import type { ConnectionEditor as ConnectionEditorPanel } from '../providers/ProviderManagement.js';
@@ -81,6 +82,13 @@ export const IllustrationSettingsTab = deferredPanel<
     .IllustrationSettingsEditor,
 }));
 
+export const BgmSettingsTab = deferredPanel<ComponentProps<typeof BgmSettingsEditorPanel>>(
+  '자동 BGM',
+  async () => ({
+    default: (await import('../bgm/BgmSettingsEditor.js')).BgmSettingsEditor,
+  })
+);
+
 export const UsageSettingsTab = deferredPanel<ComponentProps<typeof UsagePanelComponent>>(
   '사용량',
   async () => ({ default: (await import('../providers/UsagePanel.js')).UsagePanel })
@@ -114,6 +122,7 @@ const tabPreloaders: Record<string, () => void> = {
   lore: () => LoreSettingsTab.preload(),
   'agent-permissions': () => AgentPermissionSettingsTab.preload(),
   illustrations: () => IllustrationSettingsTab.preload(),
+  bgm: () => BgmSettingsTab.preload(),
   usage: () => UsageSettingsTab.preload(),
   diagnostics: () => DiagnosticsSettingsTab.preload(),
   data: () => DataSettingsTab.preload(),

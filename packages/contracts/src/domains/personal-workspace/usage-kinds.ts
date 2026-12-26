@@ -12,6 +12,7 @@ export const USAGE_KINDS = [
   'status',
   'script',
   'title',
+  'bgm',
   'connection-test',
   'unclassified',
 ] as const;

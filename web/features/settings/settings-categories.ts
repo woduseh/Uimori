@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   ActivityIcon,
   AgentIcon,
+  BgmIcon,
   BotIcon,
   CodeIcon,
   ConnectionIcon,
@@ -192,7 +193,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       aliases: ['모델 선택', '프로바이더 선택'],
       destinations: [
         ...fields('핵심 작업', 'main', 'translation'),
-        ...fields('보조 작업', 'helper', 'illustrationPrompt', 'context', 'title', 'script'),
+        ...fields('보조 작업', 'helper', 'illustrationPrompt', 'context', 'title', 'bgm', 'script'),
         ...fields('', 'judge'),
       ],
     },
@@ -287,6 +288,25 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
         ...fields('Codex', 'refine', 'references'),
         ...fields('ComfyUI', 'comfyUrl'),
         ...fields('NovelAI', 'naiToken', 'qualityTags', 'characterRef'),
+      ],
+    },
+    {
+      key: 'bgm',
+      label: '자동 BGM',
+      icon: BgmIcon,
+      group: 'creation',
+      aliases: ['배경음악', '음악', 'YouTube', 'YT Music', 'Jamendo', 'OST', '사운드트랙'],
+      destinations: [
+        ...fields(
+          '재생과 선곡',
+          'bgmAuto',
+          'bgmProvider',
+          'bgmVocal',
+          'bgmMinTurns',
+          'bgmPreferWork'
+        ),
+        ...fields('음원 제공자 키', 'bgmJamendoKey', 'bgmYoutubeKey'),
+        ...fields('', 'bgmBlocked'),
       ],
     },
     {

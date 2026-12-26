@@ -17,6 +17,10 @@ import { agentRuntimeRoutes } from './helper/agent-runtime-routes.js';
 import { asAppError, errorWire } from './app-errors.js';
 import { APP_VERSION } from './app-version.js';
 import { autoTranslationDefaultRoutes } from './execution/auto-translation-defaults.js';
+import type { BgmFetch, BgmProviderSearchFn } from './bgm/bgm-providers.js';
+import { bgmRoutes } from './bgm/bgm-routes.js';
+import { ChatBgmService } from './bgm/bgm-service.js';
+import { CredentialStore } from './providers/credentials.js';
 import { BackupService, backupRoutes } from './db/backup-service.js';
 import { pruneOrphanBackupTempFiles } from './db/database-backup.js';
 import { chatEventResume, createChatEventStreams } from './chat/chat-event-stream.js';
@@ -136,6 +140,8 @@ export type AppOptions = {
   maintenance?: boolean;
   updateCheck?: boolean;
   updateCheckService?: UpdateCheckService;
+  bgmFetch?: BgmFetch;
+  bgmSearchProvider?: BgmProviderSearchFn;
   onRoute?: (route: RouteOptions) => void;
 };
 export type App = FastifyInstance & { store: Store; controls: Controls };
@@ -233,6 +239,7 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   let acp!: AcpRuntime;
   let titles!: ChatTitleService;
+  let bgm!: ChatBgmService;
   let connectionTests!: ReturnType<typeof createConnectionTestRunner>;
   let pushService: PushService | undefined;
   let backups!: BackupService;
@@ -267,6 +274,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     runtime.pumpJobs();
     runtime.pumpIllustrations();
     titles.afterSource(id, !runtime.admitted());
+    bgm.afterSource(id, sourceId);
     presentationRuntime.precompute(sourceId);
   };
 
@@ -351,8 +359,20 @@ export async function createApp(options: AppOptions): Promise<App> {
     track: (work) => runtime.track(work),
     publish,
   });
+  const bgmCredentials = new CredentialStore(store.db);
+  bgm = new ChatBgmService(store, {
+    credentials: bgmCredentials,
+    resolveCredential,
+    executeCodex,
+    signal: runtime.signal,
+    track: (work) => runtime.track(work),
+    publish,
+    fetchImpl: options.bgmFetch,
+    searchProvider: options.bgmSearchProvider,
+  });
   const chatDeleted = (chatId: string) => {
     titles.cancel(chatId);
+    bgm.cancel(chatId);
     chatEvents.closeChat(chatId, { kind: 'chat.deleted', chatId });
     acp?.handleChatDeleted(chatId);
   };
@@ -589,6 +609,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   narrativeLedgerRoutes(app, store, publish);
   sceneDeletionRoutes(app, store, (chatId) => {
     titles.cancel(chatId);
+    bgm.cancel(chatId);
     publish(chatId);
   });
   packageImageRoutes(app, store);
@@ -621,6 +642,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   risuExportRoutes(app, store);
   agentPermissionRoutes(app, store, Boolean(mcp));
   autoTranslationDefaultRoutes(app, store);
+  bgmRoutes(app, store, { credentials: bgmCredentials, service: bgm, fetchImpl: options.bgmFetch });
   chatGenerationDefaultRoutes(app, store);
   generationPolicyRoutes(app, store, publishAll);
   userPreferenceRoutes(app, store);

@@ -251,6 +251,14 @@ export type AppErrorParams = {
   WORK_CONTROLS_UNAVAILABLE: undefined;
   NATIVE_WORK_REQUIRED: undefined;
   NATIVE_WORK_SCRIPTS_REQUIRED: undefined;
+  BGM_MODEL_UNSET: undefined;
+  BGM_MODEL_DISABLED: undefined;
+  BGM_PROVIDER_KEY_MISSING: undefined;
+  BGM_NO_SCENE: undefined;
+  BGM_CANDIDATE_NOT_FOUND: undefined;
+  BGM_JAMENDO_KEY_MISSING: undefined;
+  BGM_TRACK_NOT_FOUND: undefined;
+  BGM_STREAM_UNAVAILABLE: undefined;
 };
 
 export type AppErrorCode = keyof AppErrorParams;
@@ -506,6 +514,14 @@ const takesParams = {
   WORK_CONTROLS_UNAVAILABLE: false,
   NATIVE_WORK_REQUIRED: false,
   NATIVE_WORK_SCRIPTS_REQUIRED: false,
+  BGM_MODEL_UNSET: false,
+  BGM_MODEL_DISABLED: false,
+  BGM_PROVIDER_KEY_MISSING: false,
+  BGM_NO_SCENE: false,
+  BGM_CANDIDATE_NOT_FOUND: false,
+  BGM_JAMENDO_KEY_MISSING: false,
+  BGM_TRACK_NOT_FOUND: false,
+  BGM_STREAM_UNAVAILABLE: false,
 } satisfies { [C in AppErrorCode]: AppErrorParams[C] extends undefined ? false : true };
 
 export const isAppErrorCode = (value: unknown): value is AppErrorCode =>

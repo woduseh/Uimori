@@ -348,6 +348,17 @@ export const appErrorMessages = {
   WORK_CONTROLS_UNAVAILABLE: '이 채팅에는 작품 설정이 없어요.',
   NATIVE_WORK_REQUIRED: '네이티브 작품에서만 사용할 수 있는 기능이에요.',
   NATIVE_WORK_SCRIPTS_REQUIRED: '이 네이티브 작품에는 실행할 스크립트가 없어요.',
+  BGM_MODEL_UNSET:
+    'BGM 선별 모델이 지정되지 않았어요. 설정 → 역할별 모델에서 모델을 선택해 주세요.',
+  BGM_MODEL_DISABLED:
+    '선택한 BGM 선별 모델이 비활성 상태예요. 프로바이더와 모델 설정을 확인해 주세요.',
+  BGM_PROVIDER_KEY_MISSING:
+    '등록된 음원 제공자 키가 없어요. 설정 → 자동 BGM에서 Jamendo 또는 YouTube 키를 등록해 주세요.',
+  BGM_NO_SCENE: '아직 선곡에 참고할 장면이 없어요. 대화를 한 차례 나눈 뒤 다시 시도해 주세요.',
+  BGM_CANDIDATE_NOT_FOUND: '선택한 BGM 후보를 찾지 못했어요.',
+  BGM_JAMENDO_KEY_MISSING: 'Jamendo Client ID가 등록되지 않았어요.',
+  BGM_TRACK_NOT_FOUND: '요청한 음원 트랙을 찾을 수 없어요.',
+  BGM_STREAM_UNAVAILABLE: '음원 스트림을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.',
 } satisfies Record<AppErrorCode, ErrorMessageEntry>;
 
 const themeFields: Record<string, string> = {

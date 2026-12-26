@@ -266,6 +266,7 @@ test('web/ keeps only entry files at the root and places all modules under ui/, 
     'Place feature modules inside a domain directory under web/features/<domain>/ rather than directly in web/features/.'
   ).toEqual([]);
   expect(featureDirs).toEqual([
+    'bgm',
     'helper',
     'illustration',
     'library',

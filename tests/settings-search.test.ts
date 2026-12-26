@@ -80,6 +80,7 @@ describe('settings search', () => {
       'generation',
       'lore',
       'illustrations',
+      'bgm',
       'usage',
       'data',
       'diagnostics',
@@ -102,6 +103,8 @@ describe('settings search', () => {
       ['배경 이미지', 'themes', '테마와 색상'],
       ['번역 프롬프트', 'prompts', '기본 프롬프트'],
       ['삽화 프리셋', 'illustrations', '삽화'],
+      ['장면 자동 BGM 사용', 'bgm', '자동 BGM › 재생과 선곡'],
+      ['Jamendo Client ID', 'bgm', '자동 BGM › 음원 제공자 키'],
     ])
       expect(searchSettings(app, query)[0], query).toMatchObject({ key, path });
     expect(searchSettings(chat, '이야기 UI 스타일')[0]).toMatchObject({
