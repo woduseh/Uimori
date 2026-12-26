@@ -82,8 +82,6 @@ export const queryKeys = {
   activityFeed: ['activity-feed'] as const,
   illustrationPresets: ['illustration-presets'] as const,
   illustrationSettings: ['illustration-settings'] as const,
-  bgmSettings: ['bgm-settings'] as const,
-  chatBgm: (chatId: string) => ['chat-bgm', chatId] as const,
   novelaiSubscription: ['novelai-subscription'] as const,
   agentPermissions: ['agent-permissions'] as const,
   mcpStatus: ['mcp-status'] as const,
@@ -403,7 +401,6 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.generationPolicy);
       invalidate(queryKeys.userPreferences);
       invalidate(queryKeys.loreContextDefaults);
-      invalidate(queryKeys.bgmSettings);
       invalidate(queryKeys.storyBoardPinsPrefix);
       throttled.schedule(queryKeys.requestPreviewPrefix);
     }
@@ -430,7 +427,6 @@ export function attachSseInvalidationBridge(
       }
       if (signal.kind === 'chat.variables.changed')
         invalidate(queryKeys.chatVariables(signal.chatId));
-      if (signal.kind === 'chat.bgm.updated') invalidate(queryKeys.chatBgm(signal.chatId));
       if (signal.kind === 'illustration-references.updated')
         invalidate(queryKeys.illustrationReferences(signal.chatId));
       if (

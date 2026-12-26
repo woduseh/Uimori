@@ -29,8 +29,6 @@ export function inferUsageKind(
       return 'image';
     case 'title':
       return 'title';
-    case 'bgm':
-      return 'bgm';
     case 'script':
       return 'script';
     case 'status':

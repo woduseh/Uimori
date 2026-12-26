@@ -114,7 +114,6 @@ export type ModelWorkspace = {
   mainJudgmentThreshold?: number;
   mainJudgmentEnabled?: boolean;
   titleModel?: ModelRef | null;
-  bgmModel?: ModelRef | null;
   helperModel?: ModelRef | null;
   illustrationPromptModel?: ModelRef | null;
   contextModel?: ModelRef | null;
@@ -129,7 +128,6 @@ export type PromptWorkspace = {
   mainJudgmentThreshold?: number;
   mainJudgmentEnabled?: boolean;
   titleModel?: ModelRef | null;
-  bgmModel?: ModelRef | null;
   helperModel?: ModelRef | null;
   illustrationPromptModel?: ModelRef | null;
   contextModel?: ModelRef | null;
@@ -151,7 +149,6 @@ export const MODEL_ROLES = [
   'helper',
   'illustrationPrompt',
   'title',
-  'bgm',
   'illustration',
 ] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
@@ -171,8 +168,6 @@ export function workspaceModelRef(
       return workspace.scriptModel ?? null;
     case 'title':
       return workspace.titleModel ?? null;
-    case 'bgm':
-      return workspace.bgmModel ?? null;
     default:
       return workspace.modelRoutes[role];
   }

@@ -36,7 +36,6 @@ import { readSettingsLocation, rememberSettingsLocation } from './settings-locat
 import {
   AboutSettingsTab,
   AgentPermissionSettingsTab,
-  BgmSettingsTab,
   ConnectionSettingsTab,
   DataSettingsTab,
   DiagnosticsSettingsTab,
@@ -65,7 +64,6 @@ const appSaveSections = [
   'lore',
   'agentPermissions',
   'illustration',
-  'bgm',
   'themes',
 ] as const;
 
@@ -210,7 +208,6 @@ export function AppSettingsPanel({
   const [archiveDirty, setArchiveDirty] = useState(false);
   const [themeDirty, setThemeDirty] = useState(false);
   const [illustrationDirty, setIllustrationDirty] = useState(false);
-  const [bgmDirty, setBgmDirty] = useState(false);
   const [loreDirty, setLoreDirty] = useState(false);
   const [agentPermissionsDirty, setAgentPermissionsDirty] = useState(false);
   const [discard, setDiscard] = useState(false);
@@ -225,7 +222,6 @@ export function AppSettingsPanel({
     lore: loreDirty,
     'agent-permissions': agentPermissionsDirty,
     illustrations: illustrationDirty,
-    bgm: bgmDirty,
     themes: themeDirty,
     data: archiveDirty,
   };
@@ -712,14 +708,6 @@ export function AppSettingsPanel({
                         onOpenAgents={() => select('agent-permissions')}
                       />
                     )}
-                    {key === 'bgm' && (
-                      <BgmSettingsTab
-                        library={state.library ?? undefined}
-                        onDirtyChange={setBgmDirty}
-                        onSaveHandlerChange={saveGroup.registrations.bgm}
-                        onOpenModels={() => select('models')}
-                      />
-                    )}
                     {key === 'data' && (
                       <DataSettingsTab
                         expanded
@@ -775,7 +763,6 @@ export function AppSettingsPanel({
                 lore: loreDirty,
                 agentPermissions: agentPermissionsDirty,
                 illustration: illustrationDirty,
-                bgm: bgmDirty,
                 themes: themeDirty,
               }))
             )

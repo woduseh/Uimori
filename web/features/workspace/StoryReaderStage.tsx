@@ -67,7 +67,6 @@ import type {
   WorkScriptActionCallResult,
 } from '../reader/CustomViewSurface.js';
 import { WorkAudioPlayer } from '../reader/WorkAudioPlayer.js';
-import { SceneBgmPlayer } from '../bgm/SceneBgmPlayer.js';
 import { WorkCustomStyleMount } from '../reader/WorkCustomStyleMount.js';
 import { WorkStageLayer } from '../reader/WorkStageLayer.js';
 import {
@@ -929,17 +928,6 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                   ? null
                   : undefined
             }
-          />
-        ) : null}
-        {activeChatId && !sourceEditing ? (
-          <SceneBgmPlayer
-            chatId={activeChatId}
-            hasScenes={s.sources.length > 0}
-            hasWorkAudio={Boolean(
-              s.detail?.reader.isNativeWork &&
-                effectiveBotAssetsEnabled &&
-                activeWorkPresentation?.audio?.tracks?.length
-            )}
           />
         ) : null}
         {activeChatId &&
