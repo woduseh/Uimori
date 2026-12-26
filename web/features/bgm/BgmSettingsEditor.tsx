@@ -175,7 +175,11 @@ export function BgmSettingsEditor({
   };
 
   return (
-    <div className="settings-stack" data-testid="bgm-settings">
+    <section
+      className="settings-section bgm-settings-section"
+      aria-label="자동 BGM 설정"
+      data-testid="bgm-settings"
+    >
       {(!bgmModelRef || !anyProviderConfigured) && (
         <NoticeBanner tone="info" compact>
           <div>
@@ -196,29 +200,34 @@ export function BgmSettingsEditor({
       )}
 
       {bgmModelRef && (
-        <div className="settings-row">
-          <div className="settings-row-copy">
-            <span>{'현재 BGM 선별 모델'}</span>
-            <small>
-              {bgmModelPreset
-                ? `${bgmModelPreset.title} (${bgmModelPreset.modelId})`
-                : '선택한 모델을 찾을 수 없어요. 역할별 모델에서 다시 지정해 주세요.'}
-            </small>
-          </div>
-          {onOpenModels && (
-            <div className="settings-row-control">
-              <button type="button" className="secondary" onClick={onOpenModels}>
-                {'모델 변경'}
-              </button>
+        <fieldset className="settings-group full">
+          <legend>{'선별 모델'}</legend>
+          <div className="settings-group-body">
+            <div className="settings-row settings-row-toggle">
+              <div className="settings-row-copy">
+                <span>{'현재 BGM 선별 모델'}</span>
+                <small>
+                  {bgmModelPreset
+                    ? `${bgmModelPreset.title} (${bgmModelPreset.modelId})`
+                    : '선택한 모델을 찾을 수 없어요. 역할별 모델에서 다시 지정해 주세요.'}
+                </small>
+              </div>
+              {onOpenModels && (
+                <div className="settings-row-control">
+                  <button type="button" className="secondary bgm-nowrap-btn" onClick={onOpenModels}>
+                    {'모델 변경'}
+                  </button>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </div>
+        </fieldset>
       )}
 
       <fieldset className="settings-group full">
         <legend>{'재생과 선곡'}</legend>
         <div className="settings-group-body">
-          <div className="settings-row" data-setting="bgmAuto">
+          <div className="settings-row settings-row-toggle" data-setting="bgmAuto">
             <div className="settings-row-copy">
               <SettingLabel name="bgmAuto" as="span" />
               <small>
@@ -307,7 +316,7 @@ export function BgmSettingsEditor({
             </div>
           </div>
 
-          <div className="settings-row" data-setting="bgmPreferWork">
+          <div className="settings-row settings-row-toggle" data-setting="bgmPreferWork">
             <div className="settings-row-copy">
               <SettingLabel name="bgmPreferWork" as="span" />
               <small>
@@ -325,7 +334,13 @@ export function BgmSettingsEditor({
         </div>
       </fieldset>
 
-      <div className="settings-save-bar">
+      <div className="bgm-settings-actions">
+        <TransientNotice content={message} />
+        {saveAction.error && (
+          <span className="error" role="alert">
+            {saveAction.error}
+          </span>
+        )}
         <SaveButton
           type="button"
           disabled={!dirty || saveAction.busy}
@@ -334,12 +349,6 @@ export function BgmSettingsEditor({
           text="설정 저장"
           onClick={() => void save()}
         />
-        {saveAction.error && (
-          <span className="error" role="alert">
-            {saveAction.error}
-          </span>
-        )}
-        <TransientNotice content={message} />
       </div>
 
       <fieldset className="settings-group full">
@@ -475,6 +484,6 @@ export function BgmSettingsEditor({
           )}
         </div>
       </fieldset>
-    </div>
+    </section>
   );
 }
