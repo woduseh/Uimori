@@ -231,11 +231,42 @@
   color: var(--muted);
 }
 
+.bgm-settings-section {
+  display: grid;
+  gap: 20px;
+  min-inline-size: 0;
+}
+
+.bgm-settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bgm-nowrap-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .bgm-credential-control {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  width: 100%;
+}
+
+.bgm-credential-control input {
+  flex: 1 1 180px;
+  width: auto;
+  min-inline-size: 0;
+}
+
+.bgm-credential-control button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .bgm-blocked-list {
