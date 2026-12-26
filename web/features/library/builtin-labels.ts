@@ -91,6 +91,7 @@ const usageKindKeys: Record<UsageKind, string> = {
   status: '상태 작업',
   script: '카드 스크립트',
   title: '제목',
+  bgm: '자동 BGM',
   'connection-test': '연결 테스트',
   unclassified: '용도 미분류',
 };

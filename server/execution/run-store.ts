@@ -302,7 +302,7 @@ export class RunStore {
           (
             this.store
               .stmt(
-                "SELECT count(*) AS count FROM attempts WHERE run_id=? AND job_id IS NULL AND role!='title'"
+                "SELECT count(*) AS count FROM attempts WHERE run_id=? AND job_id IS NULL AND role NOT IN ('title','bgm')"
               )
               .get(id) as Row | undefined
           )?.count ?? 0
@@ -348,7 +348,7 @@ export class RunStore {
     if (rows.some((row) => !row.usage)) {
       for (const row of this.store
         .stmt(
-          "SELECT a.run_id, count(*) AS count FROM attempts a JOIN runs r ON r.id=a.run_id WHERE r.chat_id=? AND r.usage IS NULL AND a.job_id IS NULL AND a.role!='title' GROUP BY a.run_id"
+          "SELECT a.run_id, count(*) AS count FROM attempts a JOIN runs r ON r.id=a.run_id WHERE r.chat_id=? AND r.usage IS NULL AND a.job_id IS NULL AND a.role NOT IN ('title','bgm') GROUP BY a.run_id"
         )
         .all(chatId) as Row[]) {
         unsettledCallsByRun.set(String(row.run_id), Number(row.count));

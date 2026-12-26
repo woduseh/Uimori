@@ -9,6 +9,7 @@ const globalRoleSettings: Record<string, string> = {
   main: 'global.mainModel',
   translation: 'global.translationModel',
   title: 'global.titleModel',
+  bgm: 'global.bgmModel',
   helper: 'global.helperModel',
   illustrationPrompt: 'global.illustrationPromptModel',
   context: 'global.contextModel',

@@ -52,6 +52,10 @@ export function deleteLibraryItem(
         workspace.titleModel = null;
         changed = true;
       }
+      if (workspace.bgmModel && store.product.isHidden('model', workspace.bgmModel.id)) {
+        workspace.bgmModel = null;
+        changed = true;
+      }
       for (const role of ['main', 'translation'] as const) {
         const selected = workspace.modelRoutes[role];
         if (selected && store.product.isHidden('model', selected.id)) {

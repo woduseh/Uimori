@@ -28,6 +28,7 @@ export function managementImpact(
   const globalRoles = Object.entries({
     ...workspace.modelRoutes,
     title: workspaceModelRef(workspace, 'title'),
+    bgm: workspaceModelRef(workspace, 'bgm'),
     helper: workspaceModelRef(workspace, 'helper'),
     illustrationPrompt: workspaceModelRef(workspace, 'illustrationPrompt'),
     context: workspaceModelRef(workspace, 'context'),

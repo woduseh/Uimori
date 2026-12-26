@@ -77,6 +77,7 @@ const modelRoles = [
   'context',
   'script',
   'title',
+  'bgm',
 ] as const;
 const promptPresetSettings = ['global.mainPromptPreset', 'global.translationPromptPreset'];
 const autoTranslationSettings = ['global.autoTranslate', 'global.translationLanguage'];

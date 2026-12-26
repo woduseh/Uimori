@@ -67,6 +67,7 @@ export const settingFields = {
   illustrationPrompt: ['삽화 프롬프트 모델'],
   context: ['도구 결과 정리 모델', '컨텍스트 보조 모델'],
   title: ['채팅 제목 모델'],
+  bgm: ['BGM 선별 모델', '자동 BGM 모델', '음악 선곡 모델'],
   script: ['확장 호출 모델', 'Lua 스크립트 모델'],
   translationContext: ['번역 참고 범위'],
   translationLimit: ['번역 작업 호출 한도', '번역 호출 한도'],
@@ -118,6 +119,14 @@ export const settingFields = {
   imagePreset: ['삽화 프리셋', '프리셋 변경'],
   imageManage: ['이미지 관리', '사진 업로드', '에셋 관리'],
   imageRef: ['삽화 참고', '참조 이미지', '참고 이미지', '인물 외형', '복장'],
+  bgmAuto: ['장면 자동 BGM 사용', '자동 BGM', '배경음악 자동 재생'],
+  bgmProvider: ['기본 음원 제공자', 'Jamendo', 'YouTube', '유튜브 음악'],
+  bgmVocal: ['보컬 허용 정책', '연주곡 위주', '인스트루멘탈'],
+  bgmMinTurns: ['자동 전환 최소 턴 간격', '곡 전환 간격'],
+  bgmPreferWork: ['작품 내장 BGM 우선', '작품 오디오 우선'],
+  bgmJamendoKey: ['Jamendo Client ID', '자멘도 키', 'Jamendo API'],
+  bgmYoutubeKey: ['YouTube Data API 키', '유튜브 API 키', 'YT API'],
+  bgmBlocked: ['제외한 BGM 목록', '차단한 곡', 'BGM 차단'],
 } as const;
 
 export type SettingName = keyof typeof settingFields;

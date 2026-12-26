@@ -87,4 +87,5 @@ export {
   MessageSquareQuote as VoiceIcon,
   ScrollText as LedgerIcon,
   Feather as WorkIcon,
+  Music as BgmIcon,
 } from 'lucide-react';

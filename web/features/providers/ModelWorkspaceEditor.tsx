@@ -107,6 +107,7 @@ export function ModelWorkspaceEditor({
               judgment: workspace.judgment ?? DEFAULT_JUDGMENT_SELECTION,
               judgmentPricing: workspace.judgmentPricing ?? [],
               titleModel: workspace.titleModel ?? null,
+              bgmModel: workspace.bgmModel ?? null,
               helperModel: workspace.helperModel ?? null,
               illustrationPromptModel: workspace.illustrationPromptModel ?? null,
               contextModel: workspace.contextModel ?? null,
@@ -174,6 +175,7 @@ export function ModelWorkspaceEditor({
           judgment: trimmedJudgment,
           judgmentPricing: judgmentPrices ?? [],
           titleModel: draft.titleModel ?? null,
+          bgmModel: draft.bgmModel ?? null,
           helperModel: draft.helperModel ?? null,
           illustrationPromptModel: draft.illustrationPromptModel ?? null,
           contextModel: draft.contextModel ?? null,
@@ -336,6 +338,12 @@ export function ModelWorkspaceEditor({
             )}
             {selector('title', draft.titleModel ?? null, (ref) =>
               change({ ...draft, titleModel: ref })
+            )}
+            {selector(
+              'bgm',
+              draft.bgmModel ?? null,
+              (ref) => change({ ...draft, bgmModel: ref }),
+              '현재 채팅 장면에 어울리는 BGM 탐색과 선별용'
             )}
             {selector(
               'script',

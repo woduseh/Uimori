@@ -10,6 +10,8 @@ export type * from './domains/translation/operations.js';
 export * from './domains/appearance/theme-vocabulary.js';
 export * from './domains/appearance/endpoints.js';
 export type * from './domains/appearance/operations.js';
+export * from './domains/bgm/endpoints.js';
+export type * from './domains/bgm/operations.js';
 export * from './domains/personal-workspace/usage-kinds.js';
 export * from './domains/personal-workspace/bookmark-limits.js';
 export * from './domains/personal-workspace/endpoints.js';
