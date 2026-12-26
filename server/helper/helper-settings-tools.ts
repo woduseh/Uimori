@@ -90,10 +90,12 @@ const settings = [
   'chat.storyUi',
   'chat.storyUiStyle',
   'chat.botAssets',
+  'chat.webSearch',
   'newChat.maxCalls',
   'newChat.storyUi',
   'newChat.storyUiStyle',
   'newChat.botAssets',
+  'newChat.webSearch',
   'newChat.titleLanguage',
   'newChat.autoRefusalRetryEnabled',
   'newChat.autoRefusalMaxRetries',
@@ -141,6 +143,8 @@ function settingValue(store: Store, setting: string, chatId?: string): SettingVa
   if (setting === 'chat.storyUiStyle') return store.chat(chatId).settings.storyUiStyle ?? 'auto';
   if (setting === 'chat.botAssets')
     return store.chat(chatId).settings.botAssets ?? chatGenerationDefaults(store.db).botAssets;
+  if (setting === 'chat.webSearch')
+    return store.chat(chatId).settings.webSearch ?? chatGenerationDefaults(store.db).webSearch;
   const profile = store.product.profile(chatId);
   return setting === 'chat.mainModel'
     ? (profile.pinned?.mainModel?.id ?? null)
@@ -310,13 +314,14 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
       `chat.maxCalls must be an integer from 1 to ${MAX_MAIN_MODEL_CALLS}.`
     );
   const key = setting.slice('chat.'.length) as keyof Settings;
-  const value = key === 'botAssets' && args.value === null ? undefined : args.value;
+  const inheritable = key === 'botAssets' || key === 'webSearch';
+  const value = inheritable && args.value === null ? undefined : args.value;
   const next = normalizeChatSettings({ ...chat.settings, [key]: value });
   const updated = store.settings(chatId, expectedRevision, next);
   return {
     setting,
     revision: updated.settingsRevision,
-    value: key === 'botAssets' ? (updated.settings.botAssets ?? null) : updated.settings[key],
+    value: inheritable ? (updated.settings[key] ?? null) : updated.settings[key],
   };
 }
 
@@ -514,6 +519,7 @@ export function readHelperSettings(store: Store, value: unknown, chatId?: string
       },
       effective: {
         botAssets: chat.settings.botAssets ?? result.newChat.botAssets,
+        webSearch: chat.settings.webSearch ?? result.newChat.webSearch,
         models: Object.fromEntries(
           modelRoles.map((role) => [
             role,
@@ -538,6 +544,7 @@ export function readHelperSettings(store: Store, value: unknown, chatId?: string
       },
       maxCalls: chat.settings.maxCalls,
       botAssets: chat.settings.botAssets ?? null,
+      webSearch: chat.settings.webSearch ?? null,
       storyUi: chat.settings.storyUi ?? false,
       storyUiStyle: chat.settings.storyUiStyle ?? 'auto',
     },

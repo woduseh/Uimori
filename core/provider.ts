@@ -1,6 +1,11 @@
 import { sha256Hex } from './sha256.js';
 import { sceneInContext } from './scene-context.js';
-import { botAssetsEnabled, promptCacheOptimizePromptEnabled } from './chat-settings.js';
+import {
+  botAssetsEnabled,
+  promptCacheOptimizePromptEnabled,
+  webSearchEnabled,
+} from './chat-settings.js';
+import { resolveMainWebSearchTarget } from './helper-web-search.js';
 import { BOT_ASSETS_DISABLED_CONTRACT } from './bot-assets.js';
 import {
   collectInlineBotAssets,
@@ -17,6 +22,7 @@ import {
   KNOWLEDGE_READ_MAX_CHARS,
   KNOWLEDGE_SKILL_TOOLS,
   searchNativeVisualAssets,
+  WEB_SEARCH_TOOL_NAME,
   type NativeVisualSearchResultItem,
 } from './read-tools.js';
 import { readAccess, type ReadFamily, type ReadScope } from './read-access.js';
@@ -432,6 +438,11 @@ export function buildMainInput(
       }
       input.contract +=
         '\nUse assets.search to find exact existing image names or tags before emitting images.';
+    }
+    if (webSearchEnabled(snapshot.settings) && resolveMainWebSearchTarget(snapshot.profile)) {
+      if (!input.tools.includes(WEB_SEARCH_TOOL_NAME)) {
+        input.tools = [...input.tools, WEB_SEARCH_TOOL_NAME];
+      }
     }
   }
   const stable = promptCacheOptimizePromptEnabled(snapshot.settings);

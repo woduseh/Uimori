@@ -7,6 +7,7 @@ export type Settings = {
   autoRefusalMaxRetries?: number;
   partialRefusalPolicy?: import('./chat-settings.js').PartialRefusalPolicy;
   botAssets?: boolean;
+  webSearch?: boolean;
   excludedAssetGuidanceIds?: string[];
   promptCacheOptimizePrompt?: boolean;
   promptCacheIsolateDynamicLore?: boolean;

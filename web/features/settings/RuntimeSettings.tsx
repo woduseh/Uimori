@@ -231,6 +231,32 @@ export function SettingsEditor({
                   />
                 </span>
               </div>
+              <div className="settings-row">
+                <span className="settings-row-copy">
+                  <SettingLabel name="webSearch" />
+                  <small>
+                    {generationDefaults !== null
+                      ? `전체 기본값: ${generationDefaults.webSearch ? '켜짐' : '꺼짐'} (장면에 도움이 될 때 모델이 사실 확인, 현실 고증, 원작 정보를 자유롭게 검색)`
+                      : '장면에 도움이 될 때 모델이 사실 확인, 현실 고증, 원작 정보를 자유롭게 검색해요.'}
+                  </small>
+                </span>
+                <span className="settings-row-control">
+                  <SegmentedControl<'inherit' | 'on' | 'off'>
+                    label={'웹 검색'}
+                    value={
+                      value.webSearch === undefined ? 'inherit' : value.webSearch ? 'on' : 'off'
+                    }
+                    options={[
+                      { value: 'inherit', label: '기본값' },
+                      { value: 'on', label: '켜기' },
+                      { value: 'off', label: '끄기' },
+                    ]}
+                    onChange={(choice) =>
+                      update('webSearch', choice === 'inherit' ? undefined : choice === 'on')
+                    }
+                  />
+                </span>
+              </div>
               <label className="settings-row settings-row-toggle">
                 <span className="settings-row-copy">
                   <SettingLabel name="storyUi" />

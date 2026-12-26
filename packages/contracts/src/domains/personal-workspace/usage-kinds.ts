@@ -1,5 +1,6 @@
 export const USAGE_KINDS = [
   'writing',
+  'web-search',
   'translation',
   'input-translation',
   'story-guide',

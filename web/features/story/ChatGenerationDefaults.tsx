@@ -303,6 +303,25 @@ export function ChatGenerationDefaults() {
             />
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
+                <SettingLabel name="webSearch" />
+                <small>
+                  {
+                    '장면 작성에 도움이 될 때 본문 모델이 사실 확인, 현실 고증, 원작 세부 정보를 자유롭게 검색해요.'
+                  }
+                </small>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'웹 검색'}
+                  checked={defaults.webSearch}
+                  onChange={(event) =>
+                    void savePatch({ chat: { webSearch: event.target.checked } })
+                  }
+                />
+              </span>
+            </label>
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
                 <SettingLabel name="storyUi" />
               </span>
               <span className="settings-row-control">

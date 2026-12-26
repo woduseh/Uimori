@@ -241,6 +241,8 @@ export type ProfileSnapshot = ChatProfile & {
   chatOptions?: import('./chat-options.js').ChatOptionResolution;
   contextModel?: ModelSnapshot;
   contextModelUnavailable?: true;
+  helperModel?: ModelSnapshot;
+  helperModelUnavailable?: true;
   scriptModel?: ModelSnapshot;
   scriptModelUnavailable?: true;
   prompts?: Partial<Record<PromptRole, ContentRef | null>>;

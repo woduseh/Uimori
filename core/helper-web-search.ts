@@ -1,5 +1,7 @@
-import type { ProviderProtocol } from './product.js';
+import type { ModelSnapshot, ProfileSnapshot, ProviderProtocol } from './product.js';
 import type { Json, ProviderRequest } from './transport.js';
+
+export const WEB_SEARCH_TOOL_NAME = 'web.search';
 
 export type ProviderWebSearch = {
   performed: boolean;
@@ -8,7 +10,10 @@ export type ProviderWebSearch = {
 };
 
 export function webSearchAllowed(request: Pick<ProviderRequest, 'role' | 'input'>): boolean {
-  return request.role === 'helper';
+  return (
+    request.role === 'helper' ||
+    (request.role === 'main' && request.input?.controls?.purpose === 'web-search')
+  );
 }
 
 export function webSearchSources(citations: Json[]): ProviderWebSearch['sources'] {
@@ -37,12 +42,13 @@ export function webSearchSources(citations: Json[]): ProviderWebSearch['sources'
   });
 }
 
+const GEMINI_SEARCH_MODEL_RE = /^gemini-[234](?:\.[0-9]+)?-[a-z0-9.-]+$/iu;
+
 export function helperWebSearchCapability(protocol: ProviderProtocol, modelId = '') {
-  // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/grounding/grounding-with-google-search (2026-12-08):
-  // Gemini API / Interactions API cannot combine google_search with custom function declarations in one request.
+  const normalizedGeminiId = modelId.replace(/^models\//u, '');
   if (
     (protocol === 'google-gemini-v1' || protocol === 'vertex-gemini-v1') &&
-    /^gemini-4-[a-z0-9-]+$/u.test(modelId)
+    (!normalizedGeminiId || GEMINI_SEARCH_MODEL_RE.test(normalizedGeminiId))
   )
     return { supported: true, mode: 'separate' as const };
   if (protocol === 'codex-app-server-v1') return { supported: true, mode: 'live' as const };
@@ -53,6 +59,18 @@ export function helperWebSearchCapability(protocol: ProviderProtocol, modelId = 
     mode: 'unavailable' as const,
     reason: 'This adapter does not support web search together with Uimori tools.',
   };
+}
+
+export function resolveMainWebSearchTarget(
+  profile?: Pick<ProfileSnapshot, 'models' | 'helperModel' | 'contextModel'>
+): ModelSnapshot | undefined {
+  for (const candidate of [profile?.models?.main, profile?.helperModel, profile?.contextModel]) {
+    if (!candidate || candidate.enabled === false || !candidate.connection.enabled) continue;
+    if (helperWebSearchCapability(candidate.connection.protocol, candidate.modelId).supported) {
+      return candidate;
+    }
+  }
+  return undefined;
 }
 
 export function webCitationLinks(citations: Json[]): string {

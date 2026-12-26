@@ -1347,6 +1347,16 @@ export class ProductStore {
           throw error;
       }
     }
+    const helperRef = workspaceModelRef(workspace, 'helper');
+    let helperModel: ModelSnapshot | undefined;
+    if (helperRef) {
+      try {
+        helperModel = this.modelSnapshot(helperRef.id, undefined, false);
+      } catch (error) {
+        if (!(error instanceof HttpError) || ![403, 404, 409].includes(error.statusCode))
+          throw error;
+      }
+    }
     const scriptRef = workspaceModelRef(workspace, 'script');
     let scriptModel: ModelSnapshot | undefined;
     if (scriptRef) {
@@ -1365,6 +1375,8 @@ export class ProductStore {
       ...frozen,
       ...(contextModel ? { contextModel } : {}),
       ...(contextRef && !contextModel ? { contextModelUnavailable: true as const } : {}),
+      ...(helperModel ? { helperModel } : {}),
+      ...(helperRef && !helperModel ? { helperModelUnavailable: true as const } : {}),
       ...(scriptModel ? { scriptModel } : {}),
       ...(scriptRef && !scriptModel ? { scriptModelUnavailable: true as const } : {}),
     };

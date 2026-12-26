@@ -8,7 +8,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 import { useState, type ReactNode } from 'react';
 import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
-import type { Job, ReaderRun, Run, Source } from '../../../core/types.js';
+import type { Job, ReaderRun, Run, Source, ToolEvent } from '../../../core/types.js';
+import { WEB_SEARCH_TOOL_NAME } from '../../../core/helper-web-search.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import type { Illustration, IllustrationUsageReport } from '../../../core/illustration.js';
 import { callEndpoint, labels } from '../../lib/api.js';
@@ -59,6 +60,91 @@ function RunNumbers({ run }: { run: ReaderRun }) {
     tokens('출력', usage?.outputTokens),
   ].filter(Boolean);
   return items.length ? <span className="scene-inspector-numbers">{items}</span> : null;
+}
+
+type WebSearchSourceItem = { url: string; title: string };
+
+function safeExternalUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  try {
+    const parsed = new URL(raw);
+    if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+function extractWebSearchItems(events: readonly ToolEvent[]) {
+  return events
+    .filter((event) => event.name === WEB_SEARCH_TOOL_NAME && !event.denied)
+    .flatMap((event) => {
+      const result =
+        event.result && typeof event.result === 'object' && !Array.isArray(event.result)
+          ? (event.result as Record<string, unknown>)
+          : {};
+      const query =
+        typeof result.query === 'string' && result.query.trim()
+          ? result.query.trim()
+          : typeof event.args.query === 'string' && event.args.query.trim()
+            ? event.args.query.trim()
+            : '';
+      if (!query) return [];
+      const rawSources = Array.isArray(result.sources) ? result.sources : [];
+      const seen = new Set<string>();
+      const sources: WebSearchSourceItem[] = [];
+      for (const item of rawSources) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const entry = item as Record<string, unknown>;
+        const href = safeExternalUrl(entry.url);
+        if (!href || seen.has(href)) continue;
+        seen.add(href);
+        const title =
+          typeof entry.title === 'string' && entry.title.trim()
+            ? entry.title.trim()
+            : new URL(href).hostname;
+        sources.push({ url: href, title });
+      }
+      const error = typeof result.error === 'string' && result.error.trim() ? result.error : null;
+      return [{ callId: event.callId, query, sources, error }];
+    });
+}
+
+function SceneWebSearchActivity({ events }: { events: readonly ToolEvent[] }) {
+  const items = extractWebSearchItems(events);
+  if (!items.length) return null;
+  return (
+    <div className="scene-web-search" data-testid="scene-web-search">
+      <p className="scene-web-search-heading">{`웹 검색 ${formatNumber(items.length)}회`}</p>
+      <ul className="scene-web-search-list" aria-label={'웹 검색 내역'}>
+        {items.map((item) => (
+          <li key={item.callId} className="scene-web-search-item">
+            <span className="scene-web-search-query">{item.query}</span>
+            {item.error && <span className="scene-web-search-note">{'검색 건너뜀'}</span>}
+            {item.sources.length > 0 && (
+              <span className="scene-web-search-sources">
+                {item.sources.map((source) => (
+                  <a
+                    key={source.url}
+                    href={source.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    referrerPolicy="no-referrer"
+                    className="scene-web-search-source"
+                    title={source.url}
+                  >
+                    {source.title}
+                  </a>
+                ))}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function LinkedJob({
@@ -442,6 +528,9 @@ export function SceneInspector({
               loreDetails={loreDetails}
               onLoreToggle={setLoreOpen}
             />
+          )}
+          {record.value?.toolEvents && record.value.toolEvents.length > 0 && (
+            <SceneWebSearchActivity events={record.value.toolEvents} />
           )}
         </section>
       )}

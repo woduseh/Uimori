@@ -32,6 +32,7 @@ export type ChatGenerationDefaults = {
   partialRefusalPolicy: PartialRefusalPolicy;
   refusalFallbackModel: ModelRef | null;
   botAssets: boolean;
+  webSearch: boolean;
   promptCacheOptimizePrompt: boolean;
   promptCacheIsolateDynamicLore: boolean;
 };
@@ -47,12 +48,17 @@ export const DEFAULT_CHAT_GENERATION_DEFAULTS: Readonly<ChatGenerationDefaults> 
   partialRefusalPolicy: 'retry',
   refusalFallbackModel: null,
   botAssets: true,
+  webSearch: true,
   promptCacheOptimizePrompt: true,
   promptCacheIsolateDynamicLore: true,
 };
 
 export function botAssetsEnabled(settings?: Pick<Settings, 'botAssets'>): boolean {
   return settings?.botAssets !== false;
+}
+
+export function webSearchEnabled(settings?: Pick<Settings, 'webSearch'>): boolean {
+  return settings?.webSearch !== false;
 }
 
 export function promptCacheOptimizePromptEnabled(
@@ -145,6 +151,8 @@ export function normalizeChatSettings(value: unknown): Settings {
     throw Object.assign(new Error('Invalid partial refusal policy'), { statusCode: 400 });
   if (input.botAssets !== undefined && typeof input.botAssets !== 'boolean')
     throw Object.assign(new Error('Invalid bot assets setting'), { statusCode: 400 });
+  if (input.webSearch !== undefined && typeof input.webSearch !== 'boolean')
+    throw Object.assign(new Error('Invalid web search setting'), { statusCode: 400 });
   const excludedAssetGuidanceIds = normalizeExcludedAssetGuidanceIds(
     input.excludedAssetGuidanceIds
   );
@@ -181,6 +189,7 @@ export function normalizeChatSettings(value: unknown): Settings {
       ? { partialRefusalPolicy: input.partialRefusalPolicy }
       : {}),
     ...(input.botAssets !== undefined ? { botAssets: input.botAssets } : {}),
+    ...(input.webSearch !== undefined ? { webSearch: input.webSearch } : {}),
     ...(excludedAssetGuidanceIds ? { excludedAssetGuidanceIds } : {}),
     ...(input.promptCacheOptimizePrompt !== undefined
       ? { promptCacheOptimizePrompt: input.promptCacheOptimizePrompt }

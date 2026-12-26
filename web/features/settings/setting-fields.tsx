@@ -24,6 +24,7 @@ export const settingFields = {
   mainLimit: ['본문 모델 호출 한도', '최대 호출 횟수', '본문 호출 한도'],
   storyUi: ['이야기 UI', '스토리 UI', 'Story UI'],
   storyStyle: ['이야기 UI 스타일', '스토리 UI 스타일', 'Story UI 스타일'],
+  webSearch: ['웹 검색', '실시간 검색', '인터넷 검색', '고증 검색', 'web.search'],
   assets: ['봇 에셋 사용', '에셋 끄기', '이미지 숨김', '봇 애셋'],
   titleLanguage: ['자동 제목 언어', '채팅 제목 언어'],
   retry: [

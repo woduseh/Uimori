@@ -2,6 +2,7 @@ import type { PrefixDiff } from './prefix-fingerprint.js';
 
 export const TRACE_CALL_KINDS = [
   'writing',
+  'web-search',
   'refusal-judgment',
   'lore-selection',
   'content-precheck',
@@ -101,6 +102,7 @@ const judgmentKinds: Record<string, TraceCallKind> = {
 
 const usageKinds: Record<string, TraceCallKind> = {
   writing: 'writing',
+  'web-search': 'web-search',
   'story-guide': 'story-guide',
   advisor: 'advisor',
   summary: 'summary',
