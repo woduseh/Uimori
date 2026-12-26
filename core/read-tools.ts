@@ -1,4 +1,5 @@
 import { botAssetsEnabled } from './chat-settings.js';
+import { WEB_SEARCH_TOOL_NAME } from './helper-web-search.js';
 import {
   buildNativeVisualCatalog,
   expressionSearchTermsForCatalog,
@@ -133,6 +134,34 @@ export const KNOWLEDGE_SKILL_TOOLS: ProviderTool[] = [
 ];
 
 export const ASSET_SEARCH_TOOL_NAME = 'assets.search';
+export { WEB_SEARCH_TOOL_NAME };
+export const WEB_SEARCH_QUERY_MAX_CHARS = 400;
+export const WEB_SEARCH_CONTEXT_MAX_CHARS = 400;
+
+export const WEB_SEARCH_TOOL: ProviderTool = {
+  name: WEB_SEARCH_TOOL_NAME,
+  description:
+    'Search the live web for factual details, real-world background, canon/reference specifics, or current information when helpful for the scene. Query in whichever language yields the best sources.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: {
+        type: 'string',
+        minLength: 1,
+        maxLength: WEB_SEARCH_QUERY_MAX_CHARS,
+        description: 'Search query in the most effective language for finding reliable sources.',
+      },
+      context: {
+        type: 'string',
+        maxLength: WEB_SEARCH_CONTEXT_MAX_CHARS,
+        description:
+          'Optional brief disambiguation or focus (e.g. work title, era, or exact detail needed).',
+      },
+    },
+    required: ['query'],
+    additionalProperties: false,
+  },
+};
 
 export const ASSET_SEARCH_TOOL: ProviderTool = {
   name: ASSET_SEARCH_TOOL_NAME,
@@ -418,4 +447,5 @@ export const MAIN_READ_TOOLS: ProviderTool[] = [
   ...KNOWLEDGE_SKILL_TOOLS,
   ...STORY_READ_TOOLS,
   ASSET_SEARCH_TOOL,
+  WEB_SEARCH_TOOL,
 ];

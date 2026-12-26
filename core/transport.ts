@@ -144,6 +144,7 @@ export type ProviderResult = {
   faults?: ProviderCallFault[];
 };
 export type WireRecord = {
+  webSearch?: true;
   requestReceipt?: import('./scene-usage.js').ContextReceipt;
   requestContext?: import('./scene-usage.js').RequestContext;
   requestLore?: import('./request-lore.js').RequestLore;
@@ -262,6 +263,13 @@ async function dispatchProvider(
       reject('INVALID_WEB_SEARCH');
     const capability = helperWebSearchCapability(connectionValue.protocol, requestValue.modelId);
     if (!capability.supported) reject('WEB_SEARCH_UNSUPPORTED');
+    const onWire = options.onWire;
+    if (onWire) {
+      options = {
+        ...options,
+        onWire: (wire, resumeAttemptId) => onWire({ ...wire, webSearch: true }, resumeAttemptId),
+      };
+    }
   }
   if (
     requestValue.providerOptions !== undefined &&

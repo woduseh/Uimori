@@ -241,7 +241,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       group: 'creation',
       aliases: ['새 채팅 기본값', '작업 동작'],
       destinations: [
-        ...fields('새 채팅', 'mainLimit', 'storyUi', 'storyStyle'),
+        ...fields('새 채팅', 'mainLimit', 'webSearch', 'storyUi', 'storyStyle'),
         { label: '생성과 표시', target: 'generationDisplay' },
         ...fields('생성과 표시', 'assets', 'titleLanguage'),
         { label: '번역 정책', aliases: ['자동 번역', '번역 작업'], target: 'translationPolicy' },
@@ -378,6 +378,7 @@ export const chatCategories = [
       ...fields(
         '표시와 자동 번역',
         'autoTranslate',
+        'webSearch',
         'storyUi',
         'storyStyle',
         'assets',

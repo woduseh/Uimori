@@ -672,7 +672,9 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
     expect(afterAllRead.request.stable.tools.map((t) => t.name)).toEqual([
       'knowledge.search',
       'knowledge.read',
+      'web.search',
     ]);
+    expect(afterAllRead.request.stable.tools).toEqual(runA.request.stable.tools);
     expect(afterAllRead.request.stable.contract).toContain(CATALOG_READ_GUIDANCE);
     expect(afterAllRead.request.stable.contract).toBe(runA.request.stable.contract);
   });

@@ -66,6 +66,7 @@ export const updateChatSettingsInput = z.strictObject({
   autoRefusalMaxRetries: z.unknown().optional(),
   partialRefusalPolicy: z.unknown().optional(),
   botAssets: z.unknown().optional(),
+  webSearch: z.unknown().optional(),
   excludedAssetGuidanceIds: z.unknown().optional(),
   promptCacheOptimizePrompt: z.unknown().optional(),
   promptCacheIsolateDynamicLore: z.unknown().optional(),
@@ -163,6 +164,7 @@ export const chatGenerationDefaults = z.strictObject({
   partialRefusalPolicy: z.enum(['retry', 'hold', 'accept']),
   refusalFallbackModel: modelRefSchema.nullable(),
   botAssets: z.boolean(),
+  webSearch: z.boolean(),
   promptCacheOptimizePrompt: z.boolean(),
   promptCacheIsolateDynamicLore: z.boolean(),
 });
@@ -172,6 +174,7 @@ const {
   titleLanguage,
   partialRefusalPolicy,
   botAssets,
+  webSearch,
   promptCacheOptimizePrompt,
   promptCacheIsolateDynamicLore,
   ...generationValues
@@ -182,6 +185,7 @@ export const updateChatGenerationDefaultsInput = z.strictObject({
   partialRefusalPolicy: partialRefusalPolicy.optional(),
   refusalFallbackModel: refusalFallbackModel.optional(),
   botAssets: botAssets.optional(),
+  webSearch: webSearch.optional(),
   promptCacheOptimizePrompt: promptCacheOptimizePrompt.optional(),
   promptCacheIsolateDynamicLore: promptCacheIsolateDynamicLore.optional(),
   expectedRevision: revision.optional(),
@@ -219,6 +223,7 @@ export const updateGenerationPolicyInput = z.strictObject({
       partialRefusalPolicy: partialRefusalPolicy.optional(),
       refusalFallbackModel: refusalFallbackModel.optional(),
       botAssets: botAssets.optional(),
+      webSearch: webSearch.optional(),
       promptCacheOptimizePrompt: promptCacheOptimizePrompt.optional(),
       promptCacheIsolateDynamicLore: promptCacheIsolateDynamicLore.optional(),
     })

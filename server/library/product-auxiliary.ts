@@ -75,7 +75,7 @@ import {
 import { RisuPromptError } from '../../core/risu-prompt.js';
 import type { AuxiliaryFailureDiagnostic } from '../../core/auxiliary-diagnostic.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
-import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
+import { MAIN_READ_TOOLS, WEB_SEARCH_TOOL_NAME } from '../../core/read-tools.js';
 import { judgeTranslationRefusal } from '../execution/translation-judgment.js';
 import {
   createStoryUiMarkerStreamFilter,
@@ -214,7 +214,7 @@ const safeError = (error: unknown) => {
   return 'AUXILIARY_EXECUTION_FAILED';
 };
 export const TRANSLATION_READ_TOOLS: ProviderTool[] = [
-  ...MAIN_READ_TOOLS,
+  ...MAIN_READ_TOOLS.filter((tool) => tool.name !== WEB_SEARCH_TOOL_NAME),
   {
     name: 'translation.search',
     description:

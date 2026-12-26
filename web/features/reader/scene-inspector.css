@@ -178,6 +178,60 @@
 .scene-inspector-raw-toggle {
   margin-inline-start: auto;
 }
+.scene-web-search {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.scene-web-search-heading {
+  margin: 0;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+.scene-web-search-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-inline: 0;
+  list-style: none;
+}
+.scene-web-search-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.scene-web-search-query {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.scene-web-search-note {
+  color: var(--muted);
+}
+.scene-web-search-sources {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.scene-web-search-source {
+  display: inline-block;
+  max-width: 240px;
+  padding: 2px 8px;
+  border: var(--hairline) solid var(--line);
+  border-radius: 999px;
+  color: var(--accent-text);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scene-web-search-source:hover,
+.scene-web-search-source:focus-visible {
+  border-color: var(--accent-text);
+  text-decoration: underline;
+}
 button.scene-inspector-raw-toggle[aria-pressed="true"],
 button.scene-inspector-raw-toggle[aria-pressed="true"]:hover:not(:disabled) {
   background: var(--accent-soft);

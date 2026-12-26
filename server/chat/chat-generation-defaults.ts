@@ -27,6 +27,7 @@ export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults
       : DEFAULT_CHAT_GENERATION_DEFAULTS.partialRefusalPolicy,
     refusalFallbackModel: stored.refusalFallbackModel ?? null,
     botAssets: stored.botAssets !== false,
+    webSearch: stored.webSearch !== false,
     promptCacheOptimizePrompt: stored.promptCacheOptimizePrompt !== false,
     promptCacheIsolateDynamicLore: stored.promptCacheIsolateDynamicLore !== false,
   };
@@ -36,6 +37,7 @@ export function resolveRunSettings(db: DatabaseSync | undefined, settings: Setti
   if (
     !db ||
     (settings.botAssets !== undefined &&
+      settings.webSearch !== undefined &&
       settings.promptCacheOptimizePrompt !== undefined &&
       settings.promptCacheIsolateDynamicLore !== undefined)
   )
@@ -43,6 +45,7 @@ export function resolveRunSettings(db: DatabaseSync | undefined, settings: Setti
   const defaults = chatGenerationDefaults(db);
   const next: Settings = { ...settings };
   if (next.botAssets === undefined && defaults.botAssets === false) next.botAssets = false;
+  if (next.webSearch === undefined && defaults.webSearch === false) next.webSearch = false;
   if (next.promptCacheOptimizePrompt === undefined && defaults.promptCacheOptimizePrompt === false)
     next.promptCacheOptimizePrompt = false;
   if (
@@ -77,6 +80,7 @@ export function saveChatGenerationDefaults(
       partialRefusalPolicy: values.partialRefusalPolicy ?? previous.partialRefusalPolicy,
       refusalFallbackModel,
       botAssets: values.botAssets ?? previous.botAssets,
+      webSearch: values.webSearch ?? previous.webSearch,
       promptCacheOptimizePrompt:
         values.promptCacheOptimizePrompt ?? previous.promptCacheOptimizePrompt,
       promptCacheIsolateDynamicLore:

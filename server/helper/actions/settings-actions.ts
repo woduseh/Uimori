@@ -154,7 +154,7 @@ const settingsManageSchema = z.strictObject({
     .max(100)
     .optional()
     .describe(
-      'Update key, e.g. global.mainModel, chat.maxCalls, newChat.storyUi. Set chat.botAssets to true, false, or null to inherit newChat.botAssets. Read chat.effective.botAssets for the resolved value.'
+      'Update key, e.g. global.mainModel, chat.maxCalls, newChat.storyUi, newChat.webSearch. Set chat.botAssets or chat.webSearch to true, false, or null to inherit newChat defaults. Read chat.effective for resolved values.'
     ),
   value: z.unknown().optional(),
   updates: z

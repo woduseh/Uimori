@@ -4,6 +4,7 @@ import type { PrefixDiff, PrefixDiffReason } from '../../../core/prefix-fingerpr
 import type { TraceCallKind, TraceCostGroup, TraceCostTotal } from '../../../core/task-trace.js';
 const _ko_taskTrace_kind: Record<string, string> = {
   writing: '본문',
+  'web-search': '웹 검색',
   'refusal-judgment': '거절 판정',
   'lore-selection': '로어 선별',
   'content-precheck': '사전 점검',

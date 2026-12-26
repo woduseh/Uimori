@@ -15,6 +15,7 @@ export function inferUsageKind(
     return 'judgment';
   if (wire.agentId) return 'advisor';
   if (wire.nativeScript) return 'script';
+  if (wire.webSearch && wire.role !== 'helper') return 'web-search';
   switch (wire.role) {
     case 'main':
       return 'writing';
@@ -47,6 +48,7 @@ export function usageOnlyWire(wire: Partial<WireRecord>): Partial<WireRecord> {
     pricingStartedAt: wire.pricingStartedAt,
     executionMode: wire.executionMode,
     diagnosticRetention: 'safe-code-v1',
+    ...(wire.webSearch ? { webSearch: true } : {}),
     ...(wire.judgment ? { judgment: { kind: wire.judgment.kind } } : {}),
     ...(pricing ? { pricingSnapshot: { ...pricing, sourceUrl: undefined, notes: [] } } : {}),
   } as Partial<WireRecord>;

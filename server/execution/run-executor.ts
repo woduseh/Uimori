@@ -41,6 +41,7 @@ import { judgmentRuntime, assertJudgmentRuntimeWire } from './judgment-runtime.j
 import { judgeMainRefusal, mainJudgmentInput, validateMainJudgmentWire } from './main-judgment.js';
 import { JevCredentialStore } from './jev-credentials.js';
 import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
+import { resolveMainWebSearchTarget } from '../../core/helper-web-search.js';
 import { supportsBatchExecution } from '../../core/product.js';
 import { SEMANTIC_PROMPT_IR_VERSION } from '../../core/semantic-prompt-ir.js';
 import {
@@ -266,7 +267,9 @@ export function createRunExecutor({
             const target =
               wire.role === 'context'
                 ? run.snapshot.profile?.contextModel
-                : run.snapshot.profile?.models.main;
+                : wire.webSearch
+                  ? resolveMainWebSearchTarget(run.snapshot.profile)
+                  : run.snapshot.profile?.models.main;
             if (target) store.product.authorize(target.connection);
             return store.product.startAttempt(run.chatId, id, null, wire);
           },

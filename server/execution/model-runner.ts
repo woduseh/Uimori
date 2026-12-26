@@ -9,11 +9,17 @@ import type { CodexAgentExecutionOptions } from '../providers/codex-runtime.js';
 import { toolCorrectionOutcome, toolResultChars } from '../../core/tool-outcome.js';
 import { estimateContextTokens, MIN_INPUT_TOKEN_LIMIT } from '../../core/context-budget.js';
 import { tokenizerInfo } from '../../core/text-tokens.js';
+import { WEB_SEARCH_TOOL_NAME } from '../../core/read-tools.js';
 import {
   executeTool,
   KNOWLEDGE_READ_TOKENS,
   KNOWLEDGE_READ_MAX_TOKENS,
 } from '../../core/provider.js';
+import {
+  precheckMainWebSearchAction,
+  runMainWebSearchSubcall,
+  type MainWebSearchResult,
+} from './main-web-search.js';
 import { executeFixtureMain, type FixtureGeneration } from '../../core/fixture-provider.js';
 import { isGeminiProtocol, type Connection } from '../../core/product.js';
 import { formatProviderErrorCode } from '../../core/provider-fetch.js';
@@ -315,19 +321,72 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       };
     }
     opaqueState = result.opaqueState;
+    const offeredNames = offered.map((tool) => tool.name);
+    type PendingCallEntry = {
+      action: { callId: string; name: string; args: Record<string, unknown> };
+      saved: ToolEvent | undefined;
+      started: number;
+      promise: Promise<ToolEvent>;
+    };
+    const sharedWebSearches = new Map<string, Promise<MainWebSearchResult>>();
+    const entries: PendingCallEntry[] = [];
     for (const call of result.toolCalls) {
       if (signal.aborted) return fail('CANCELLED');
       const action = { callId: call.id, name: call.name, args: call.arguments };
       const saved = takeReplay(call.id, call.name);
       const started = performance.now();
       if (!saved) await hooks.onToolStart?.(action);
-      const event: ToolEvent =
-        saved ??
-        (await executeMainTool(
+      if (saved) {
+        entries.push({ action, saved, started, promise: Promise.resolve(saved) });
+        continue;
+      }
+      if (call.name === WEB_SEARCH_TOOL_NAME) {
+        const checked = precheckMainWebSearchAction(fixed, action, offeredNames);
+        if (!checked.ok) {
+          entries.push({
+            action,
+            saved: undefined,
+            started,
+            promise: Promise.resolve(checked.event),
+          });
+          continue;
+        }
+        const { parsed } = checked;
+        let inFlight = sharedWebSearches.get(parsed.dedupKey);
+        if (!inFlight) {
+          inFlight = runMainWebSearchSubcall(fixed, parsed, hooks, usage, signal);
+          sharedWebSearches.set(parsed.dedupKey, inFlight);
+        }
+        const normalizedArgs = {
+          query: parsed.query,
+          ...(parsed.context ? { context: parsed.context } : {}),
+        };
+        entries.push({
           action,
-          offered.map((tool) => tool.name),
-          signal
-        ));
+          saved: undefined,
+          started,
+          promise: inFlight.then((searchResult) => ({
+            callId: action.callId,
+            name: WEB_SEARCH_TOOL_NAME,
+            args: normalizedArgs,
+            denied: false,
+            result: structuredClone(searchResult),
+          })),
+        });
+        continue;
+      }
+      entries.push({
+        action,
+        saved: undefined,
+        started,
+        promise: executeMainTool(action, offeredNames, signal),
+      });
+    }
+    const resolvedEvents = await Promise.all(entries.map((entry) => entry.promise));
+    for (let i = 0; i < entries.length; i++) {
+      const { saved, started } = entries[i]!;
+      const event = resolvedEvents[i]!;
+      if (signal.aborted) return fail('CANCELLED');
       const originalResultChars = toolResultChars(event.result);
       readHeadroomTokens = Math.max(0, readHeadroomTokens - readTokens(event));
       results.push(event);

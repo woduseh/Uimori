@@ -79,6 +79,7 @@ export const tokenizerLabel = (id: TokenizerProfileId): string => tokenizerLabel
 
 const usageKindKeys: Record<UsageKind, string> = {
   writing: '본문 작성',
+  'web-search': '웹 검색',
   translation: '번역',
   'input-translation': '입력 번역',
   'story-guide': '원작 참고',
