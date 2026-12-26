@@ -1,7 +1,6 @@
 import { risuPresetEndpoints } from './domains/risuPreset/endpoints.js';
 import { risuEndpoints } from './domains/risu/endpoints.js';
 import { appearanceEndpoints } from './domains/appearance/endpoints.js';
-import { bgmEndpoints } from './domains/bgm/endpoints.js';
 import { chatEndpoints } from './domains/chat/endpoints.js';
 import { chatSettingsEndpoints } from './domains/chat-settings/endpoints.js';
 import { deletionEndpoints } from './domains/deletion/endpoints.js';
@@ -23,7 +22,6 @@ export const allEndpoints = {
   risuPreset: risuPresetEndpoints,
   risu: risuEndpoints,
   appearance: appearanceEndpoints,
-  bgm: bgmEndpoints,
   chat: chatEndpoints,
   'chat-settings': chatSettingsEndpoints,
   deletion: deletionEndpoints,

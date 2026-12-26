@@ -209,7 +209,6 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
     'judgmentPricing',
     'modelRoutes',
     'titleModel',
-    'bgmModel',
     'helperModel',
     'illustrationPromptModel',
     'contextModel',
@@ -248,7 +247,6 @@ export function validatePromptWorkspace(value: unknown): PromptWorkspace {
       : {}),
     revision: number(b.revision, 'prompt workspace revision'),
     titleModel: validateTitleModel(b.titleModel ?? null),
-    bgmModel: validateTitleModel(b.bgmModel ?? null),
     helperModel: validateTitleModel(b.helperModel ?? null),
     ...(Object.hasOwn(b, 'illustrationPromptModel') && b.illustrationPromptModel !== undefined
       ? { illustrationPromptModel: validateTitleModel(b.illustrationPromptModel) }
@@ -270,7 +268,6 @@ export function defaultPromptWorkspace(): PromptWorkspace {
     mainJudgmentEnabled: false,
     revision: 1,
     titleModel: null,
-    bgmModel: null,
     helperModel: null,
     contextModel: null,
     scriptModel: null,
@@ -476,7 +473,11 @@ export function legacyIllustrationPromptModel(
 }
 
 export function promptWorkspace(store: Store): PromptWorkspace {
-  const saved = savedWorkspace(store);
+  const { bgmModel: _retiredBgmModel, ...saved } = savedWorkspace(store) as ReturnType<
+    typeof savedWorkspace
+  > & {
+    bgmModel?: unknown;
+  };
   const judgment = readJudgmentSettings(saved.judgment, saved.judgmentPricing);
   const hasExplicitIllustrationPrompt =
     Object.hasOwn(saved, 'illustrationPromptModel') && saved.illustrationPromptModel !== undefined;
@@ -487,7 +488,6 @@ export function promptWorkspace(store: Store): PromptWorkspace {
     main: resolveSelection(store, saved.main, 'main'),
     translation: resolveSelection(store, saved.translation, 'translation'),
     titleModel: validateTitleModel(saved.titleModel ?? null),
-    bgmModel: validateTitleModel(saved.bgmModel ?? null),
     helperModel: validateTitleModel(saved.helperModel ?? null),
     ...(hasExplicitIllustrationPrompt
       ? { illustrationPromptModel: validateTitleModel(saved.illustrationPromptModel ?? null) }
@@ -579,7 +579,6 @@ export function modelWorkspace(store: Store): ModelWorkspace {
     mainJudgmentThreshold: mainJudgmentThreshold(current.mainJudgmentThreshold),
     revision: current.revision,
     titleModel: workspaceModelRef(current, 'title'),
-    bgmModel: workspaceModelRef(current, 'bgm'),
     helperModel: workspaceModelRef(current, 'helper'),
     illustrationPromptModel: resolvedIllustrationPrompt,
     contextModel: workspaceModelRef(current, 'context'),
@@ -640,9 +639,6 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
       titleModel: Object.hasOwn(input, 'titleModel')
         ? (input.titleModel ?? null)
         : (prior.titleModel ?? null),
-      bgmModel: Object.hasOwn(input, 'bgmModel')
-        ? (input.bgmModel ?? null)
-        : (prior.bgmModel ?? null),
       helperModel: Object.hasOwn(input, 'helperModel')
         ? (input.helperModel ?? null)
         : (prior.helperModel ?? null),
@@ -667,7 +663,6 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
     for (const role of Object.keys(emptyModelRoutes()) as (keyof ModelWorkspace['routes'])[])
       assertModelSelection(store.product, next.modelRoutes[role], prior.modelRoutes[role]);
     assertModelSelection(store.product, next.titleModel ?? null, prior.titleModel ?? null);
-    assertModelSelection(store.product, next.bgmModel ?? null, prior.bgmModel ?? null);
     assertModelSelection(store.product, next.helperModel ?? null, prior.helperModel ?? null);
     if (keepIllustrationPrompt) {
       assertModelSelection(

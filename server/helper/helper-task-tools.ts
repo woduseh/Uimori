@@ -91,9 +91,7 @@ function projectedUsage(aggregate: Row): NonNullable<TaskView['usage']> {
 
 function attemptUsage(store: Store, column: 'run_id' | 'job_id', id: string) {
   const aggregate = store.db
-    .prepare(
-      `SELECT ${ATTEMPT_TOTALS} FROM attempts WHERE ${column}=? AND role NOT IN ('title','bgm')`
-    )
+    .prepare(`SELECT ${ATTEMPT_TOTALS} FROM attempts WHERE ${column}=? AND role!='title'`)
     .get(id) as Row;
   return projectedUsage(aggregate);
 }
