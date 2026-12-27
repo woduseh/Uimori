@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
+import type { EntityProjectionPatch } from '#contracts/operations';
 import {
   contentImages,
   isNativeWorkContent,
@@ -169,13 +170,16 @@ function mergePartialProjectionInput(existing: EntityProjectionConfig, incoming:
       continue;
     }
     const prevSection = merged[section];
-    if (isPlainRecord(nextSection) && isPlainRecord(prevSection)) {
-      const subMerged: Record<string, unknown> = { ...prevSection };
+    if (isPlainRecord(nextSection)) {
+      const subMerged: Record<string, unknown> = isPlainRecord(prevSection)
+        ? { ...prevSection }
+        : {};
       for (const [subKey, subVal] of Object.entries(nextSection)) {
         if (subVal === null || subVal === undefined) delete subMerged[subKey];
         else subMerged[subKey] = subVal;
       }
-      merged[section] = subMerged;
+      if (Object.keys(subMerged).length) merged[section] = subMerged;
+      else delete merged[section];
     } else {
       merged[section] = nextSection;
     }
@@ -902,7 +906,8 @@ export function createEntity(store: Store, contentId: string, input: CreateEntit
   });
 }
 
-export type UpdateEntityInput = Partial<CreateEntityInput> & {
+export type UpdateEntityInput = Partial<Omit<CreateEntityInput, 'projection'>> & {
+  projection?: EntityProjectionPatch;
   expectedUpdatedAt?: string;
   baseFields?: Partial<CreateEntityInput>;
 };

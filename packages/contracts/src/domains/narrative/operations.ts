@@ -264,6 +264,18 @@ export const entityProjectionConfigSchema = z.strictObject({
     .optional(),
 });
 
+// Omission preserves the existing ID. Only an update can explicitly unset it.
+const entityProjectionPatchSchema = entityProjectionConfigSchema.extend({
+  illustration: entityProjectionConfigSchema.shape.illustration
+    .unwrap()
+    .extend({
+      referenceImageId: safeId.nullish(),
+      activeOutfitId: safeId.nullish(),
+    })
+    .optional(),
+});
+export type EntityProjectionPatch = z.infer<typeof entityProjectionPatchSchema>;
+
 export const narrativeEntityOutput = z.strictObject({
   contentId: z.string(),
   id: z.string(),
@@ -385,7 +397,7 @@ const updateEntityInput = z.strictObject({
   sceneBriefMd: z.string().max(32_000).optional(),
   canonDetailMd: z.string().max(200_000).optional(),
   voiceProfile: voiceProfileSchema.optional(),
-  projection: entityProjectionConfigSchema.optional(),
+  projection: entityProjectionPatchSchema.optional(),
   sortOrder: z.int().optional(),
   archived: z.boolean().optional(),
   expectedUpdatedAt: z.string().max(64).optional(),

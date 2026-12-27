@@ -25,6 +25,7 @@ Uimori Native Work(`format: "native-work-v1"`)는 짧은 의미 태그(`<ui:tag>
 ```
 
 - **모듈 상한**: 최대 64개 모듈, 모듈당 최대 2,000,000자, 작품 합계 최대 4,000,000자.
+- 스크립트에 `/api/package-image-blobs/<해시>` 주소를 그대로 적으면 해당 이미지를 `.uimori`에 함께 담아요. 가져올 때 이미지가 변환되면 모듈 소스의 주소도 갱신해요. 실행 중 문자열을 조합해서 만드는 주소는 내보낼 때 찾을 수 없어요.
 - **공개 호스트 계약 (`host-v1`) 및 상태 검증**: 서버와 브라우저 워커의 모든 훅 컨텍스트는 `ctx.meta.hostApi === "host-v1"`을 노출해요. `workState`는 선언형 액션·스크립트 훅·오프닝 `statePatch`·라이트백·백업 복원 전 경로에서 동일한 규칙(최대 중첩 깊이 16단계)으로 검증하며, 훅 반환값의 `state`나 오프닝 `statePatch`에서 `{ key: undefined }`를 지정하면 해당 최상위 상태 키를 삭제해요.
 - **Erasable TypeScript**: 서버가 Node 26 내장 `module.stripTypeScriptTypes()`로 타입을 제거해 ES2023 JS로 컴파일하고 브라우저 Web Worker에도 스트립된 JS를 전달해요 (`enum` 등 비소거 문법은 구조화된 오류로 안내).
 - **5개 표준 훅**:

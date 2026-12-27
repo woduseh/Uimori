@@ -17,8 +17,14 @@ import { uploadDirectory } from '../server/library/uploads.js';
 import { putImageBlob } from '../server/illustration/package-images.js';
 import { processImage } from '../server/illustration/image-processing.js';
 import { readImage } from '../server/illustration/image-storage.js';
-import { prepareNativeArchive } from '../server/library/native-transfer-archive.js';
-import { bundleDigest } from '../server/library/resource-bundle.js';
+import {
+  applyNativeArchive,
+  exportNativeArchive,
+  prepareNativeArchive,
+} from '../server/library/native-transfer-archive.js';
+import { bundleDigest, captureResourceBundle } from '../server/library/resource-bundle.js';
+import { queueImageCleanup } from '../server/db/unused-data.js';
+import { planUnusedData } from '../server/db/unused-data-scan.js';
 import type { ChatCopy } from '../core/chat-backup.js';
 import { readNativeArchive } from '../server/library/native-transfer-archive-codec.js';
 import {
@@ -757,6 +763,58 @@ test('concurrent copies of the same chat backup return one committed result', as
   expect(first.chat.id).toBe(second.chat.id);
   expect(store.chats()).toHaveLength(2);
   expect((await importChatBackup(store, body)).created).toBe(false);
+});
+
+test('script-only package URLs survive image conversion, collection and re-export', async () => {
+  const source = createTestStore();
+  const original = putImageBlob(source.product, {
+    mime: 'image/png',
+    base64: png.toString('base64'),
+  });
+  const converted = await processImage(png);
+  expect(original.hash).not.toBe(converted.hash);
+  const scripts = (hash: string) => ({
+    entry: 'main.js',
+    modules: [
+      { id: 'main.js', source: "export { images } from './images.ts';" },
+      {
+        id: 'images.ts',
+        language: 'ts' as const,
+        source: [
+          `const src = "/api/package-image-blobs/${hash}";`,
+          `export const images = [src, '/api/package-image-blobs/${hash}?w=320'];`,
+          `// /api/package-image-blobs/${'0'.repeat(64)} /api/assets/leave-this-alone`,
+        ].join('\n'),
+      },
+    ],
+  });
+  const bot = source.product.content({
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: 'Script-only image',
+    description: '',
+    work: { ...createEmptyNativeWork(), scripts: scripts(original.hash) },
+  });
+  const bundle = (store: Store, id: string) =>
+    captureResourceBundle(store, [{ kind: 'content', id }], 'library');
+  const exported = bundle(source, bot.id);
+  expect(exported.images.map((i) => i.hash)).toEqual([original.hash]);
+  const archive = await bytes(exportNativeArchive(source, exported));
+  const target = createTestStore();
+  const prepared = await prepareNativeArchive(target, upload(target, archive), 'resources');
+  const receipt = applyNativeArchive(target, {
+    preparedId: prepared.preparedId,
+    digest: prepared.digest,
+    idempotencyKey: 'script-url',
+  });
+  const saved = target.product.stored('content', receipt.items[0]!.id);
+  if (!isNativeWorkContent(saved)) throw new Error('expected native work');
+  expect(saved.work.images).toEqual([]);
+  expect(saved.work.scripts).toEqual(scripts(converted.hash));
+  queueImageCleanup(target.db, [converted.hash]);
+  expect(planUnusedData(target.db).images).not.toContain(converted.hash);
+  expect(readImage(target.db, converted.hash).bytes).toEqual(converted.bytes);
+  expect(bundle(target, saved.id).images.map((i) => i.hash)).toEqual([converted.hash]);
 });
 
 test('NativeWork + narrative graph .uimori archive round-trips and supports duplicate import with remapped image hashes and graph UUIDs', async () => {

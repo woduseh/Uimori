@@ -2173,3 +2173,85 @@ test('NARRUI16 epistemics directory and relation pickers stay usable with helper
   await page.getByRole('button', { name: '도우미 닫기', exact: true }).first().click();
   expect(content.id).toBeTruthy();
 });
+
+test('NARRUI17 clearing illustration selections survives save and reopening the studio', async ({
+  page,
+  request,
+}) => {
+  const title = `삽화 연결 해제 ${Date.now()}`;
+  const blob = await uploadStudioTestPng(
+    request,
+    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="blue"/></svg>'
+  );
+  const work = createEmptyNativeWork();
+  work.images = [
+    {
+      id: 'portrait',
+      title: '서하',
+      description: '',
+      blobHash: blob.hash,
+      mime: blob.mime,
+      allowedUse: 'both',
+    },
+  ];
+  const bot = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title,
+    description: '',
+    work,
+  });
+  await apiJson(request, 'POST', `/api/content/${bot.id}/narrative-entities`, {
+    slug: 'seoha',
+    kind: 'character',
+    name: '서하',
+    projection: {
+      illustration: {
+        appearanceMd: '검은 머리',
+        referenceImageId: 'portrait',
+        activeOutfitId: 'coat',
+        outfits: [{ id: 'coat', name: '외투', promptMd: 'coat', referenceImageId: 'portrait' }],
+      },
+    },
+  });
+  const studio = page.locator('.library-content-editor');
+  const graph = studio.getByTestId('entity-graph-editor');
+  const reference = graph.getByRole('combobox', { name: '참고 이미지', exact: true });
+  const save = async () => {
+    const response = page.waitForResponse(
+      (res) =>
+        res.request().method() === 'PATCH' &&
+        res.url().includes(`/api/content/${bot.id}/narrative-entities/`)
+    );
+    await graph.getByRole('button', { name: '항목 저장', exact: true }).click();
+    expect((await response).status()).toBe(200);
+  };
+  const open = async () => {
+    await page.goto('/');
+    const library = page.getByTestId('library-panel');
+    await library.getByLabel('서재 검색', { exact: true }).fill(title);
+    await library.locator('.library-open-content', { hasText: title }).first().click();
+    await selectEditorSection(studio, '인물과 세계');
+    await expect(graph.getByRole('textbox', { name: '항목 이름', exact: true })).toHaveValue(
+      '서하'
+    );
+    await expect(reference).toBeVisible();
+  };
+  await open();
+  await expect(reference).toHaveValue('portrait');
+  await reference.selectOption('');
+  await graph.getByRole('button', { name: '기본 의상', exact: true }).click();
+  await save();
+  await open();
+  await expect(reference).toHaveValue('');
+  await expect(graph.getByRole('combobox', { name: '의상 참고 이미지' })).toHaveValue('portrait');
+  await graph.getByRole('button', { name: '기본으로 지정' }).click();
+  await graph
+    .locator('.entity-subcard', { hasText: '기본 의상' })
+    .getByRole('button', { name: '제거' })
+    .click();
+  await save();
+  await open();
+  await expect(graph.getByPlaceholder('의상 묘사')).toHaveCount(0);
+  await expect(reference.getByRole('option', { name: '서하' })).toHaveCount(1);
+});

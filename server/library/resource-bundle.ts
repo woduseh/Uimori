@@ -199,6 +199,7 @@ export function captureResourceBundle(
       if (entry.source.work.presentation?.css) {
         addBlobUrls(entry.source.work.presentation.css);
       }
+      for (const mod of entry.source.work.scripts?.modules ?? []) addBlobUrls(mod.source);
     }
     if (entry.narrativeGraph) {
       for (const entity of entry.narrativeGraph.entities) {
