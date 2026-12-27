@@ -99,9 +99,8 @@ export class ChatOptionsStore {
     values: OptionValues;
     definitions: PromptControl[];
   } {
-    this.store.chat(chatId);
-    const row = this.store.db
-      .prepare('SELECT * FROM chat_prompt_options WHERE chat_id=?')
+    const row = this.store
+      .stmt('SELECT revision, body FROM chat_prompt_options WHERE chat_id=?')
       .get(chatId) as Row | undefined;
     return row
       ? { revision: Number(row.revision), ...JSON.parse(String(row.body)) }
@@ -128,8 +127,8 @@ export class ChatOptionsStore {
   }
   private pending(chatId: string): PendingChatOptions[] {
     return (
-      this.store.db
-        .prepare('SELECT body FROM chat_option_pending WHERE chat_id=? ORDER BY rowid')
+      this.store
+        .stmt('SELECT body FROM chat_option_pending WHERE chat_id=? ORDER BY rowid')
         .all(chatId) as Row[]
     ).map((row) => JSON.parse(String(row.body)) as PendingChatOptions);
   }

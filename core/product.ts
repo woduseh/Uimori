@@ -81,6 +81,7 @@ export type ContentKind = 'bot' | 'persona' | 'module';
 export type ContentRef = { id: string; revision: number };
 export type ModelRef = { id: string };
 export type Content = import('./content-model.js').LibraryContent;
+export type { ContentListItem } from './content-model.js';
 export type PromptCombinationOwner =
   | { kind: 'preset'; id: string }
   | { kind: 'workspace'; role: PromptRole };

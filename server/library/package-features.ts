@@ -6,10 +6,12 @@ import { HttpError } from '../request-validation.js';
 import {
   validateContentAttachment,
   type AttachmentPackage,
+  type AttachmentSummary,
   type ContentAttachment,
   type RisuContent,
 } from '../../core/risu-content.js';
 import {
+  contentExplicitTranslationGuide,
   isLegacyRisuContent,
   isNativeModuleContent,
   isNativePersonaContent,
@@ -17,6 +19,10 @@ import {
   projectContentAttachmentPackage,
   type NativeWorkContent,
 } from '../../core/content-model.js';
+import {
+  hasTranslationGuideContent,
+  readNativeTranslationGuide,
+} from '../../core/translation-guide.js';
 import type { PackageModuleRef } from '../../core/package-features.js';
 import type { PackageImage } from '../../core/package-images.js';
 import type { ChatProfile, Content, ProfileSnapshot } from '../../core/product.js';
@@ -98,7 +104,12 @@ export function resolvePackageModules(
     graphRoots,
     options
   );
-  return { attachments: [...nativeAttachments, ...attachments], packages, nativeWork };
+  return {
+    attachments: [...nativeAttachments, ...attachments],
+    packages,
+    nativeWork,
+    contentById: loaded,
+  };
 }
 
 export function assertContentModuleReferences(
@@ -149,17 +160,51 @@ export function resolvePackageProfile(
   };
 }
 
+function attachmentSummary(pkg: AttachmentPackage, content: Content): AttachmentSummary {
+  const guide = pkg.nativeRisu
+    ? readNativeTranslationGuide(pkg.nativeRisu)
+    : contentExplicitTranslationGuide(content);
+  const portrait = pkg.images?.find(
+    (image) => image.id === pkg.portraitImageId && image.allowedUse !== 'inline'
+  );
+  const summary: AttachmentSummary = {
+    id: pkg.id,
+    revision: pkg.revision,
+    title: pkg.title,
+    description: pkg.description,
+    lore: pkg.lore.map(({ id, title, loading }) => ({ id, title, loading })),
+  };
+  if (portrait)
+    summary.coverImage = {
+      url: `/api/package-image-blobs/${portrait.blobHash}`,
+      title: portrait.title,
+    };
+  if (guide && hasTranslationGuideContent(guide)) {
+    const chars = Array.from(guide.instructions.trim());
+    summary.guide = {
+      instructions: chars.length > 200 ? chars.slice(0, 200).join('') + '…' : chars.join(''),
+      termCount: guide.terms.length,
+    };
+  }
+  return summary;
+}
+
 export function packageFeatureRoutes(app: FastifyInstance, store: Store) {
   registerEndpoint(
     app,
     libraryEndpoints.resolvePackages,
     libraryOperations.resolvePackages,
-    ({ attachments }) => {
+    ({ attachments, view }) => {
       const roots = attachments.map(validateContentAttachment);
       const resolved = resolvePackageModules(store.product, roots, { latest: true });
       return {
         attachments: resolved.attachments,
-        packages: resolved.packages,
+        packages:
+          view === 'summary'
+            ? resolved.packages.map((pkg) =>
+                attachmentSummary(pkg, resolved.contentById.get(pkg.id)!)
+              )
+            : resolved.packages,
         required: resolved.attachments.filter(
           (ref) => !roots.some((root) => root.id === ref.id && root.role === ref.role)
         ),

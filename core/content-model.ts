@@ -129,15 +129,26 @@ export function isLegacyRisuContent(value: unknown): boolean {
   );
 }
 
+// A linked Risu card may still be in use after it has been hidden from the library.
+export type ContentListItem =
+  | LibraryContent
+  | (Pick<
+      LegacyRisuContent,
+      'id' | 'revision' | 'kind' | 'format' | 'title' | 'description' | 'coverImage'
+    > & {
+      hasPackage: true;
+      package?: undefined;
+    });
+
 // Library placement never changes attachment roles. Summaries omit the Risu package body.
-export function canUseContentAs(content: LibraryContent, role: ContentRole): boolean {
+export function canUseContentAs(content: ContentListItem, role: ContentRole): boolean {
   return isLegacyRisuContent(content)
     ? Boolean(content.package || content.hasPackage)
     : content.kind === role;
 }
 
 export type ContentImageSource =
-  | LibraryContent
+  | ContentListItem
   | Omit<LegacyRisuContent, 'id' | 'revision' | 'coverImage' | 'hasPackage'>
   | Omit<NativeWorkContent, 'id' | 'revision' | 'coverImage' | 'hasPackage'>
   | Omit<NativePersonaContent, 'id' | 'revision' | 'coverImage' | 'hasPackage'>

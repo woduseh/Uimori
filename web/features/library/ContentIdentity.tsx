@@ -1,9 +1,9 @@
-import { isNativeWorkContent, type Content, type Library } from '../../../core/product.js';
+import { isNativeWorkContent, type ContentListItem, type Library } from '../../../core/product.js';
 import { libraryFolderOf } from '../../../core/library-organization.js';
 import { Badge } from '../../ui/Badge.js';
 import './content-picker.css';
 
-export function contentFolderName(library: Library, content: Content) {
+export function contentFolderName(library: Library, content: ContentListItem) {
   const id = libraryFolderOf(library, { kind: 'content', id: content.id });
   return library.organization?.folders.find((item) => item.id === id)?.title ?? '미분류';
 }
@@ -13,7 +13,7 @@ export function ContentIdentity({
   folder,
   id,
 }: {
-  content: Content;
+  content: ContentListItem;
   folder?: string;
   id?: string;
 }) {

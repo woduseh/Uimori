@@ -2,8 +2,8 @@ import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ComponentProps, type RefObject, useEffect, useMemo, useState } from 'react';
-import { chatSettingsEndpoints, libraryEndpoints, narrativeEndpoints } from '#contracts';
-import type { ChatOptionState } from '../../../core/chat-options.js';
+import { narrativeEndpoints } from '#contracts';
+import { useChatOptions } from '../story/useChatOptions.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { ChatTurnFrameState, TurnDirection } from '../../../core/narrative-ledger.js';
 import { hasNonEmptyTurnDirection } from '../../../core/narrative-ledger-validation.js';
@@ -32,7 +32,7 @@ import { IconButton } from '../../ui/IconButton.js';
 import { InputTranslationControls, InputTranslationFeedback } from '../story/InputTranslation.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../story/NextRequestStatus.js';
-import { packageResolveKey, type ResolvedPackages } from '../story/package-resolve.js';
+import { attachmentQuery, packageResolveKey } from '../story/package-resolve.js';
 import { DraftRequestImages } from '../story/RequestImages.js';
 import {
   CloseIcon,
@@ -202,38 +202,27 @@ export function StoryComposerDock() {
   }
 
   const pinned = s.detail?.profile?.pinned;
-  const optionsQuery = useQuery<ChatOptionState>({
-    queryKey: queryKeys.chatOptions(s.selected),
-    queryFn: ({ signal }) =>
-      callEndpoint(
-        chatSettingsEndpoints.readOptions,
-        { chatId: s.selected },
-        signal
-      ) as Promise<ChatOptionState>,
-    enabled: Boolean(s.selected && creativePresets.length > 0),
-  });
+  const options = useChatOptions(
+    s.selected,
+    !focus || creativePresets.length > 0,
+    s.detail && s.detail.chat.id === s.selected
+      ? `${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.profile?.revision ?? ''}:${s.active?.id ?? ''}`
+      : null
+  ).data;
   const activeCreativePreset = useMemo(() => {
-    const state = optionsQuery.data;
-    if (!state || !creativePresets.length) return null;
-    return matchingPromptCombination(creativePresets, state.program, {
-      ...state.globalValues,
-      ...state.fixedValues,
+    if (!options || !creativePresets.length) return null;
+    return matchingPromptCombination(creativePresets, options.program, {
+      ...options.globalValues,
+      ...options.fixedValues,
     });
-  }, [optionsQuery.data, creativePresets]);
+  }, [options, creativePresets]);
 
   const attachments = s.detail?.profile?.packageAttachments ?? [];
   const packageResolveViewKey =
     s.detail?.profile && s.selected ? packageResolveKey(s.selected, attachments) : '';
-  const packageResolveQuery = useQuery<ResolvedPackages>({
-    queryKey: queryKeys.packageResolve(packageResolveViewKey),
-    queryFn: ({ signal }) =>
-      callEndpoint(
-        libraryEndpoints.resolvePackages,
-        { attachments },
-        signal
-      ) as Promise<ResolvedPackages>,
+  const packageResolveQuery = useQuery({
+    ...attachmentQuery(packageResolveViewKey, attachments),
     enabled: Boolean(packageResolveViewKey && attachments.length > 0),
-    staleTime: Number.POSITIVE_INFINITY,
   });
 
   const activeModuleCount = useMemo(() => {
@@ -283,12 +272,7 @@ export function StoryComposerDock() {
         {!focus && (
           <NextRequestStatus
             key={`next-request:${s.selected}`}
-            chatId={s.selected}
-            refreshKey={
-              s.detail
-                ? `${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.profile?.revision ?? ''}:${s.active?.id ?? ''}`
-                : null
-            }
+            pendingOptions={Boolean(options?.pending.length)}
             compact={compact}
             activePresetTitle={activeCreativePreset?.title ?? null}
             onOpenOptions={() =>

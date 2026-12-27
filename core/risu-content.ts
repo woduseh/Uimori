@@ -41,6 +41,14 @@ export type RisuContent = {
 export type AttachmentPackage = Omit<RisuContent, 'nativeRisu'> & {
   nativeRisu?: RisuContentSource;
 };
+export type AttachmentSummary = Pick<
+  AttachmentPackage,
+  'id' | 'revision' | 'title' | 'description'
+> & {
+  lore: Pick<RisuLoreProjection, 'id' | 'title' | 'loading'>[];
+  coverImage?: { url: string; title: string };
+  guide?: { instructions: string; termCount: number };
+};
 export type LegacyRisuPackage = RisuContent;
 export const invalidRisuContent = (reason: string, itemId?: string) =>
   new ValidationError(400, 'RISU_CONTENT_INVALID', `${reason}${itemId ? ` (${itemId})` : ''}`);

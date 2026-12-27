@@ -1,22 +1,11 @@
-import { libraryEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { useEffect, useRef, useState } from 'react';
-import {
-  contentExplicitTranslationGuide,
-  type ChatProfile,
-  type Content,
-  type Library,
-} from '../../../core/product.js';
+import type { ChatProfile, ContentListItem, Library } from '../../../core/product.js';
 import type { ContentAttachment } from '../../../core/risu-content.js';
-import {
-  hasTranslationGuideContent,
-  readNativeTranslationGuide,
-} from '../../../core/translation-guide.js';
-import { callEndpoint } from '../../lib/api.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
 import { ContentPicker } from '../library/ContentPicker.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -25,7 +14,8 @@ import { CloseIcon, LoreIcon, TranslateIcon } from '../../ui/ui-icons.js';
 import {
   findAttachmentPackage,
   packageResolveKey,
-  type ResolvedPackages,
+  attachmentQuery,
+  readAttachmentSummaries,
 } from './package-resolve.js';
 
 const keyOf = (ref: ContentAttachment) => `${ref.id}@${ref.revision}:${ref.role}`;
@@ -64,16 +54,7 @@ export function ContentAttachments({
     []
   );
 
-  const resolveQuery = useQuery<ResolvedPackages>({
-    queryKey: queryKeys.packageResolve(viewKey),
-    queryFn: ({ signal }) =>
-      callEndpoint(
-        libraryEndpoints.resolvePackages,
-        { attachments },
-        signal
-      ) as Promise<ResolvedPackages>,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+  const resolveQuery = useQuery(attachmentQuery(viewKey, attachments));
   const readError = resolveQuery.error
     ? `필수 모듈을 확인할 수 없어요. 자료가 누락됐거나 의존 관계가 충돌하는지 확인해 주세요. (${toUiMessage(resolveQuery.error)})`
     : null;
@@ -91,9 +72,7 @@ export function ContentAttachments({
     setChanging(true);
     setChangeError(null);
     try {
-      const value = (await callEndpoint(libraryEndpoints.resolvePackages, {
-        attachments: next,
-      })) as ResolvedPackages;
+      const value = await readAttachmentSummaries(next);
       if (version.current !== request || latest.current.viewKey !== initialKey) return;
       const current = latest.current.profile;
       const key = packageResolveKey(current.chatId, next);
@@ -124,7 +103,7 @@ export function ContentAttachments({
   const current = resolveQuery.data ?? null;
   const shown = current?.attachments ?? attachments,
     required = new Set(current?.required.map(keyOf) ?? []);
-  function personaPicker(selectedContent?: Content) {
+  function personaPicker(selectedContent?: ContentListItem) {
     return (
       <ContentPicker
         library={library}
@@ -164,33 +143,24 @@ export function ContentAttachments({
       fixedBot = ref.role === 'bot',
       libraryItem = library.contents.find((candidate) => candidate.id === ref.id),
       title = pkg?.title ?? libraryItem?.title ?? '사용 중인 자료',
-      content: Content | undefined =
+      content: ContentListItem | undefined =
         libraryItem ??
-        (pkg?.nativeRisu
+        (pkg
           ? {
               id: pkg.id,
               revision: pkg.revision,
               kind: ref.role,
               title: pkg.title,
               description: pkg.description,
-              text: '',
-              loading: 'pinned',
-              relatedIds: [],
-              package: { ...pkg, nativeRisu: pkg.nativeRisu },
+              hasPackage: true,
+              coverImage: pkg.coverImage,
             }
           : undefined),
       loreCount = `로어 ${pkg ? formatNumber(pkg.lore.length) : '…'}개`,
-      guide = pkg?.nativeRisu
-        ? readNativeTranslationGuide(pkg.nativeRisu)
-        : libraryItem &&
-            (('persona' in libraryItem && Boolean(libraryItem.persona)) ||
-              ('module' in libraryItem && Boolean(libraryItem.module)))
-          ? contentExplicitTranslationGuide(libraryItem)
-          : null,
-      hasGuide = !!guide && hasTranslationGuideContent(guide),
+      guide = pkg?.guide,
       guideSummary = guide
-        ? guide.terms.length > 0
-          ? `번역 지침, 용어 ${formatNumber(guide.terms.length)}개`
+        ? guide.termCount > 0
+          ? `번역 지침, 용어 ${formatNumber(guide.termCount)}개`
           : '번역 지침'
         : '';
     return (
@@ -243,25 +213,18 @@ export function ContentAttachments({
             </div>
           </details>
         )}
-        {hasGuide && guide && (
+        {guide && (
           <details className="chat-composition-lore">
             <summary aria-label={`${title}: ${guideSummary} 확인`}>
               <TranslateIcon size={16} aria-hidden="true" />
               {guideSummary}
             </summary>
             <div className="chat-composition-lore-list">
-              {guide.instructions.trim() && (
-                <p>
-                  {(() => {
-                    const chars = Array.from(guide.instructions.trim());
-                    return chars.length > 200 ? `${chars.slice(0, 200).join('')}…` : chars.join('');
-                  })()}
-                </p>
-              )}
-              {guide.terms.length > 0 && (
+              {guide.instructions && <p>{guide.instructions}</p>}
+              {guide.termCount > 0 && (
                 <p className="ui-meta-row">
                   <strong>{'표기 목록'}</strong>
-                  <span>{`${formatNumber(guide.terms.length)}개 병합 적용`}</span>
+                  <span>{`${formatNumber(guide.termCount)}개 병합 적용`}</span>
                 </p>
               )}
             </div>

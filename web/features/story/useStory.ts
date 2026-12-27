@@ -36,7 +36,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { subscribeAppHistory } from '../../lib/app-history.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { refValue } from '../library/content-ref.js';
-import { packageResolveKey, type ResolvedPackages } from './package-resolve.js';
+import { packageResolveKey, readAttachmentSummaries } from './package-resolve.js';
 import { clearParkedQueue, type QueuedHandoff, useQueuedSend } from './useQueuedSend.js';
 import { evictChatReaderCache, useReaderLoader } from './useReaderLoader.js';
 import { useStoryDraft } from './useStoryDraft.js';
@@ -920,9 +920,7 @@ export function useStory() {
           ...existing,
           { id: module.id, revision: module.revision, role: 'module' as const },
         ];
-        const resolved = (await callEndpoint(libraryEndpoints.resolvePackages, {
-          attachments: nextAttachments,
-        })) as ResolvedPackages;
+        const resolved = await readAttachmentSummaries(nextAttachments);
         if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return false;
         await callEndpoint(chatEndpoints.updateProfile, {
           chatId,
@@ -941,9 +939,7 @@ export function useStory() {
         const nextAttachments = existing.filter(
           (item) => !(item.id === value && item.role === 'module')
         );
-        const resolved = (await callEndpoint(libraryEndpoints.resolvePackages, {
-          attachments: nextAttachments,
-        })) as ResolvedPackages;
+        const resolved = await readAttachmentSummaries(nextAttachments);
         if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return false;
         await callEndpoint(chatEndpoints.updateProfile, {
           chatId,

@@ -33,9 +33,10 @@ export function currentChatTranslationGuide(
   store: Store,
   chatId: string
 ): BotTranslationGuide | null {
-  const botId = store.chat(chatId).botId;
+  const chat = store.chat(chatId);
+  const botId = chat.botId;
   const bot = store.product.stored('content', botId);
-  const profile = store.profiles.get(chatId);
+  const profile = store.profiles.get(chatId, chat);
   const rawAttachments = profile.packageAttachments ?? [];
   const visibleCtx = resolveVisibleContextForChat(store, chatId, 'translator');
   const projectedEntityGuide = visibleCtx
@@ -71,7 +72,7 @@ export function currentChatTranslationGuide(
     }
     for (const attachment of resolved.attachments) {
       if (attachment.role === 'bot' && attachment.id === bot.id) continue;
-      const attachedContent = store.product.stored('content', attachment.id, attachment.revision);
+      const attachedContent = resolved.contentById.get(attachment.id)!;
       const guide = readExplicitGuideForContent(attachedContent);
       entries.push({
         role: attachment.role,
@@ -92,7 +93,7 @@ export function currentChatTranslationGuide(
     : [{ id: bot.id, revision: bot.revision, role: 'bot' as const }, ...rawAttachments];
   const resolved = resolvePackageModules(store.product, roots, { latest: true });
   const entries: TranslationGuideEntry[] = resolved.attachments.flatMap((attachment) => {
-    const attachedContent = store.product.stored('content', attachment.id, attachment.revision);
+    const attachedContent = resolved.contentById.get(attachment.id)!;
     const explicitContentGuide = readExplicitGuideForContent(attachedContent);
     const guide =
       attachment.role === 'bot' &&

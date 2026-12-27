@@ -18,7 +18,8 @@ import {
   type PromptControl,
   type PromptValue,
 } from '../../../core/risu-prompt.js';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useChatOptions } from './useChatOptions.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatOptionConflict, ChatOptionState } from '../../../core/chat-options.js';
 import { chatSettingsEndpoints as endpoints, type EndpointInput } from '#contracts';
@@ -95,16 +96,7 @@ export function ChatOptionSettings(props: Props) {
   const current = useRef({ base, draft, dirty });
   current.current = { base, draft, dirty };
 
-  const optionsQuery = useQuery<ChatOptionState>({
-    queryKey: queryKeys.chatOptions(props.chatId),
-    queryFn: ({ signal }) =>
-      callEndpoint(
-        endpoints.readOptions,
-        { chatId: props.chatId },
-        signal
-      ) as Promise<ChatOptionState>,
-    enabled: props.active && !props.disabled,
-  });
+  const optionsQuery = useChatOptions(props.chatId, props.active && !props.disabled);
   const loading = optionsQuery.isPending || (optionsQuery.isFetching && !base);
   const readError = optionsQuery.error ? toUiMessage(optionsQuery.error) : null;
 
