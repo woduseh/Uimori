@@ -218,34 +218,55 @@ export function useLiveStreamDown(): boolean {
   );
 }
 
-function createKeyThrottler(delayMs: number, run: (queryKey: readonly unknown[]) => void) {
-  const entries = new Map<
-    string,
-    { lastAt: number; timer?: ReturnType<typeof setTimeout>; queryKey: readonly unknown[] }
-  >();
-  return {
-    schedule(queryKey: readonly unknown[]) {
-      const id = JSON.stringify(queryKey);
+function createInvalidationQueue(
+  coalesceMs: number,
+  spacingMs: number,
+  dispatch: (key: readonly unknown[]) => void
+) {
+  const pending = new Map<string, readonly unknown[]>();
+  let burstTimer: ReturnType<typeof setTimeout> | undefined;
+  const cooldowns = new Map<string, { nextAt: number; timer?: ReturnType<typeof setTimeout> }>();
+
+  function flush() {
+    burstTimer = undefined;
+    const keys = [...pending.values()];
+    pending.clear();
+    for (const key of keys) dispatch(key);
+  }
+
+  function enqueue(key: readonly unknown[], spaced: boolean) {
+    const id = JSON.stringify(key);
+    // The queued fetch will see every change up to dispatch. Only a change
+    // arriving after that boundary can require a trailing read.
+    if (pending.has(id)) return;
+    const slot = cooldowns.get(id);
+    if (spaced || slot) {
       const now = Date.now();
-      const entry = entries.get(id) ?? { lastAt: Number.NEGATIVE_INFINITY, queryKey };
-      entry.queryKey = queryKey;
-      entries.set(id, entry);
-      if (entry.timer) return;
-      const wait = entry.lastAt + delayMs - now;
-      if (wait <= 0) {
-        entry.lastAt = now;
-        run(queryKey);
+      if (spaced && slot && slot.nextAt > now) {
+        slot.timer ??= setTimeout(() => enqueue(key, false), slot.nextAt - now);
         return;
       }
-      entry.timer = setTimeout(() => {
-        entry.timer = undefined;
-        entry.lastAt = Date.now();
-        run(entry.queryKey);
-      }, wait);
-    },
+      // An immediate storage notification also covers a waiting SSE refresh.
+      clearTimeout(slot?.timer);
+      cooldowns.set(id, { nextAt: now + spacingMs });
+    }
+    if (coalesceMs <= 0) {
+      dispatch(key);
+      return;
+    }
+    pending.set(id, key);
+    burstTimer ??= setTimeout(flush, coalesceMs);
+  }
+
+  return {
+    invalidate: (key: readonly unknown[]) => enqueue(key, false),
+    throttle: (key: readonly unknown[]) => enqueue(key, true),
     clear() {
-      for (const entry of entries.values()) clearTimeout(entry.timer);
-      entries.clear();
+      clearTimeout(burstTimer);
+      burstTimer = undefined;
+      pending.clear();
+      for (const slot of cooldowns.values()) clearTimeout(slot.timer);
+      cooldowns.clear();
     },
   };
 }
@@ -267,8 +288,6 @@ export function attachSseInvalidationBridge(
   const coalesceMs = env.coalesceMs ?? (env.spacingMs === 0 ? 0 : DEFAULT_SSE_COALESCE_MS);
   const refetchType = () => (env.hidden() ? ('none' as const) : ('active' as const));
   let disposed = false;
-  const pendingBurst = new Map<string, readonly unknown[]>();
-  let burstTimer: ReturnType<typeof setTimeout> | undefined;
   const trailingPending = new Map<string, readonly unknown[]>();
 
   const invalidateNow = (queryKey: readonly unknown[], exact = false) => {
@@ -287,33 +306,11 @@ export function attachSseInvalidationBridge(
     );
   };
 
-  const clearBurst = () => {
-    if (burstTimer !== undefined) {
-      clearTimeout(burstTimer);
-      burstTimer = undefined;
-    }
-    pendingBurst.clear();
-  };
-
-  const flushBurst = () => {
-    burstTimer = undefined;
-    if (disposed || pendingBurst.size === 0) return;
-    const keys = [...pendingBurst.values()];
-    pendingBurst.clear();
-    for (const queryKey of keys) invalidateNow(queryKey);
-  };
-
-  const invalidate = (queryKey: readonly unknown[]) => {
-    if (disposed) return;
-    if (coalesceMs <= 0) {
-      invalidateNow(queryKey);
-      return;
-    }
-    pendingBurst.set(JSON.stringify(queryKey), queryKey);
-    if (burstTimer === undefined) {
-      burstTimer = setTimeout(flushBurst, coalesceMs);
-    }
-  };
+  const { invalidate, throttle, clear } = createInvalidationQueue(
+    coalesceMs,
+    env.spacingMs ?? helperRefreshSpacing,
+    invalidateNow
+  );
 
   const unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
     if (disposed) return;
@@ -332,8 +329,6 @@ export function attachSseInvalidationBridge(
     }
   });
 
-  const throttled = createKeyThrottler(env.spacingMs ?? helperRefreshSpacing, invalidate);
-
   const handleSignal = (signal: LiveSignal) => {
     if (signal === 'visible') {
       if (env.stream.state() !== 'open') {
@@ -342,7 +337,7 @@ export function attachSseInvalidationBridge(
       return;
     }
     if (signal === 'resync') {
-      clearBurst();
+      clear();
       for (const query of queryClient.getQueryCache().getAll()) {
         if (query.state.fetchStatus === 'fetching') {
           trailingPending.set(query.queryHash, query.queryKey);
@@ -360,7 +355,7 @@ export function attachSseInvalidationBridge(
       if (chatListFrame(signal) || (signal.event === 'chats' && chatTitleKind.test(signal.kind)))
         invalidate(queryKeys.illustrationGalleryPrefix);
       if (signal.event === 'chats' && chatTitleKind.test(signal.kind))
-        throttled.schedule(queryKeys.acpSessionsPrefix);
+        throttle(queryKeys.acpSessionsPrefix);
     }
     if (resourceFrame(signal)) {
       invalidate(queryKeys.library);
@@ -369,22 +364,22 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.promptPresetPrefix);
       invalidate(queryKeys.archivedContentsPrefix);
       invalidate(queryKeys.storyBoardPinsPrefix);
-      throttled.schedule(queryKeys.requestPreviewPrefix);
-      throttled.schedule(queryKeys.chatOptionsPrefix);
-      throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
+      throttle(queryKeys.requestPreviewPrefix);
+      throttle(queryKeys.chatOptionsPrefix);
+      throttle(queryKeys.assetGuidanceTargetsPrefix);
     }
     if (modelsFrame(signal)) {
       invalidate(queryKeys.promptWorkspace);
       invalidate(queryKeys.library);
-      throttled.schedule(queryKeys.requestPreviewPrefix);
+      throttle(queryKeys.requestPreviewPrefix);
     }
     if (promptWorkspaceFrame(signal)) {
       invalidate(queryKeys.promptWorkspace);
       invalidate(queryKeys.generationPolicy);
       invalidate(queryKeys.library);
-      throttled.schedule(queryKeys.requestPreviewPrefix);
-      throttled.schedule(queryKeys.chatOptionsPrefix);
-      throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
+      throttle(queryKeys.requestPreviewPrefix);
+      throttle(queryKeys.chatOptionsPrefix);
+      throttle(queryKeys.assetGuidanceTargetsPrefix);
     }
     if (presentationFrame('themes')(signal)) invalidate(queryKeys.themes);
     if (presentationFrame('fonts')(signal)) invalidate(queryKeys.fonts);
@@ -402,7 +397,7 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.userPreferences);
       invalidate(queryKeys.loreContextDefaults);
       invalidate(queryKeys.storyBoardPinsPrefix);
-      throttled.schedule(queryKeys.requestPreviewPrefix);
+      throttle(queryKeys.requestPreviewPrefix);
     }
     if (acpStatusFrame(signal)) invalidate(queryKeys.acpStatus);
     if (cliRuntimeFrame(signal)) {
@@ -412,9 +407,9 @@ export function attachSseInvalidationBridge(
     }
     if (agentPermissionsFrame(signal)) invalidate(queryKeys.agentPermissions);
     if (usageFrame(signal)) invalidate(queryKeys.usagePrefix);
-    if (mcpAuditFrame(signal)) throttled.schedule(queryKeys.mcpStatus);
+    if (mcpAuditFrame(signal)) throttle(queryKeys.mcpStatus);
     if (activityFrame(signal)) invalidate(queryKeys.activityFeed);
-    if (acpSessionsFrame(signal)) throttled.schedule(queryKeys.acpSessionsPrefix);
+    if (acpSessionsFrame(signal)) throttle(queryKeys.acpSessionsPrefix);
     if (signal.event === 'chats' && signal.chatId) {
       if (signal.kind.startsWith('context.')) {
         invalidate(queryKeys.workStatePrefix(signal.chatId));
@@ -445,12 +440,12 @@ export function attachSseInvalidationBridge(
       if (signal.kind === 'work-controls.updated') {
         invalidate(queryKeys.workControls(signal.chatId));
         invalidate(queryKeys.workStatePrefix(signal.chatId));
-        throttled.schedule(queryKeys.requestPreviewPrefix);
+        throttle(queryKeys.requestPreviewPrefix);
       }
       if (signal.kind === 'narrative.frame.updated') {
         invalidate(queryKeys.narrativeFrame(signal.chatId));
         invalidate(queryKeys.narrativeEyesPrefix(signal.chatId));
-        throttled.schedule(queryKeys.requestPreviewPrefix);
+        throttle(queryKeys.requestPreviewPrefix);
       }
       if (
         signal.kind === 'narrative.ledger.updated' ||
@@ -465,7 +460,7 @@ export function attachSseInvalidationBridge(
         invalidate(queryKeys.narrativeSourceEventsPrefix(signal.chatId));
         invalidate(queryKeys.narrativeEyesPrefix(signal.chatId));
         if (signal.kind === 'narrative.ledger.updated' || signal.kind === 'profile.updated') {
-          throttled.schedule(queryKeys.requestPreviewPrefix);
+          throttle(queryKeys.requestPreviewPrefix);
         }
       }
       if (
@@ -514,7 +509,7 @@ export function attachSseInvalidationBridge(
     invalidate(queryKeys.narrativeGraphPrefix);
     invalidate(queryKeys.narrativeEyesAllPrefix);
     invalidate(queryKeys.storyBoardPinsPrefix);
-    throttled.schedule(queryKeys.requestPreviewPrefix);
+    throttle(queryKeys.requestPreviewPrefix);
   };
 
   env.target.addEventListener('storage', onStorage);
@@ -522,10 +517,9 @@ export function attachSseInvalidationBridge(
 
   return () => {
     disposed = true;
-    clearBurst();
+    clear();
     trailingPending.clear();
     unsubscribeCache();
-    throttled.clear();
     unsubscribe();
     env.target.removeEventListener('storage', onStorage);
     env.target.removeEventListener('uimori-resource-saved', onResourceSaved);
