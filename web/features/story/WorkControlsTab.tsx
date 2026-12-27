@@ -1,4 +1,5 @@
 import { chatEndpoints } from '#contracts';
+import { workControlsQuery } from './work-controls-query.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -36,8 +37,7 @@ export function WorkControlsTab({
 }) {
   const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: queryKeys.workControls(chatId),
-    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readWorkControls, { chatId }, signal),
+    ...workControlsQuery(chatId),
     enabled: open && Boolean(chatId && workSession.fields.length),
   });
 
@@ -172,9 +172,7 @@ export function WorkControlsTab({
       <div className="work-controls-tab-head">
         <h3>{'작품 설정'}</h3>
         <p className="work-controls-tab-hint">
-          {
-            '지금 장면 이후부터 반영할 서사 방향이에요. 분기를 바꾸거나 되감으면 그 시점의 설정으로 돌아가요.'
-          }
+          {'다음 장면부터 적용돼요. 분기를 바꾸거나 되감으면 그때의 설정으로 돌아가요.'}
         </p>
       </div>
 
@@ -225,7 +223,7 @@ export function WorkControlsTab({
       {effectiveRunActive && (
         <div data-testid="work-controls-run-active-notice">
           <NoticeBanner tone="info" label={'응답 생성 중 안내'}>
-            {'응답 생성이 끝난 뒤 적용할 수 있어요. 작성 중인 내용은 그대로 유지돼요.'}
+            {'응답 생성이 끝나면 적용할 수 있어요.'}
           </NoticeBanner>
         </div>
       )}

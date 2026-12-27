@@ -644,11 +644,18 @@ const SourceReaderContent = memo(function SourceReaderContent({
 
   const leading = (
     <span className="folio">
-      {opening
-        ? packageStart
-          ? `첫 메시지: ${packageStart.title}`
-          : '첫 메시지'
-        : `장면 ${formatNumber(sceneNumber ?? index + 1)}`}
+      {opening ? (
+        packageStart?.title ? (
+          <>
+            <span className="sr-only">첫 메시지 </span>
+            {packageStart.title}
+          </>
+        ) : (
+          '첫 메시지'
+        )
+      ) : (
+        `장면 ${formatNumber(sceneNumber ?? index + 1)}`
+      )}
     </span>
   );
   const unsavedDrafts = useMemo(() => {

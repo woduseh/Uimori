@@ -1,9 +1,5 @@
-import {
-  chatEndpoints,
-  illustrationEndpoints,
-  narrativeEndpoints,
-  readerEndpoints,
-} from '#contracts';
+import { illustrationEndpoints, narrativeEndpoints, readerEndpoints } from '#contracts';
+import { workControlsQuery } from '../story/work-controls-query.js';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 import { useState, type ReactNode } from 'react';
@@ -422,10 +418,8 @@ export function SceneInspector({
   const narrativeReceipt = runQuery.data?.snapshot.narrativeReceipt;
   const runReadScope = runQuery.data?.snapshot.readScope;
   const runWorkDirection = runQuery.data?.snapshot.workDirection;
-  const workControlsQuery = useQuery({
-    queryKey: queryKeys.workControls(run.chatId),
-    queryFn: ({ signal }) =>
-      callEndpoint(chatEndpoints.readWorkControls, { chatId: run.chatId }, signal),
+  const controls = useQuery({
+    ...workControlsQuery(run.chatId),
     enabled: Boolean(runWorkDirection),
     staleTime: 60_000,
   });
@@ -543,7 +537,7 @@ export function SceneInspector({
           receipt={narrativeReceipt}
           readScope={runReadScope}
           workDirection={runWorkDirection}
-          workSession={workControlsQuery.data?.workSession ?? undefined}
+          workSession={controls.data?.workSession ?? undefined}
           frame={turnFrameQuery.data}
           frameLoaded={turnFrameQuery.isSuccess && Boolean(turnFrameQuery.data)}
           frameError={

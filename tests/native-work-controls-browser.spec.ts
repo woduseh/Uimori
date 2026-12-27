@@ -155,12 +155,13 @@ test('Native Work blank-start summary card, DirectingPanel work tab, WorkStartSu
   const summaryCard = page.getByTestId('work-start-summary-card');
   await expect(summaryCard).toBeVisible();
   await expect(summaryCard).toContainText('이번 세계의 시작 조건');
-  await expect(summaryCard).toContainText('기본 설정으로 시작했어요');
+  await expect(summaryCard.getByRole('definition')).toHaveCount(0);
   await expect(page.getByTestId('source')).toHaveCount(0);
 
   // 2. WorkStartSummaryCard '설정 바꾸기' shortcut opens DirectingPanel directly on the '작품' tab
   const workTrigger = summaryCard.getByTestId('work-start-summary-edit');
-  await expect(workTrigger).toBeVisible();
+  await expect(workTrigger).toHaveText('설정 바꾸기');
+  expect((await workTrigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await workTrigger.click();
   const directingPanel = page.getByTestId('directing-panel');
   await expect(directingPanel).toBeVisible();
@@ -369,31 +370,49 @@ test('Native Work Turn-0 authored opening shows dismissible work controls banner
     },
   });
 
+  let controlReads = 0;
+  page.on('request', (req) => {
+    if (req.method() === 'GET' && req.url().endsWith(`/chats/${chatA.id}/work-controls`))
+      controlReads++;
+  });
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   await page.goto(`/?chat=${chatA.id}`);
 
   const banner = page.getByTestId('work-controls-turn0-banner');
   await expect(banner).toBeVisible();
-  await expect(banner).toContainText('시작 전에 작품 설정을 조정할 수 있어요');
-  await expect(banner).toContainText('수사 전개 분위기, 런던 해무 강조');
+  const openSettings = banner.getByRole('button', { name: '작품 설정 열기' });
+  await expect(openSettings).toHaveAccessibleDescription('수사 전개 분위기 외 1개');
+  await expect(openSettings.getByTitle('수사 전개 분위기, 런던 해무 강조')).toBeVisible();
 
   // Mobile layout check while Turn-0 banner is visible
   await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
   await expect(banner).toBeVisible();
+  expect((await banner.boundingBox())!.height).toBeLessThan(72);
+  for (const button of [openSettings, banner.getByTestId('work-controls-banner-dismiss')]) {
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
   const mobileOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth
   );
   expect(mobileOverflow).toBeLessThanOrEqual(1);
 
-  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
-  await banner.getByTestId('work-controls-banner-open').click();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await openSettings.click();
   const workTab = page.getByTestId('directing-panel').getByTestId('work-controls-tab');
   await expect(workTab).toBeVisible();
+  const tabs = page.getByRole('tablist', { name: '디렉팅 항목' }).getByRole('tab');
+  await expect(tabs).toHaveCount(4);
+  expect(
+    await tabs.evaluateAll((buttons) =>
+      buttons.every((button) => button.scrollWidth <= button.clientWidth + 1)
+    )
+  ).toBe(true);
+  expect(controlReads).toBe(1);
 
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   await workTab.getByTestId('work-field-pace-option-urgent').click();
   await workTab.getByTestId('work-controls-apply').click();
-  await expect(banner).toContainText('이번 세계의 작품 설정');
-  await expect(banner).toContainText('수사 전개 분위기: 긴박한 추적');
+  await expect(openSettings).toHaveAccessibleDescription('수사 전개 분위기: 긴박한 추적');
 
   // Dismissing hides banner and persists across reload
   await banner.getByTestId('work-controls-banner-dismiss').click();
