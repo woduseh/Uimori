@@ -79,6 +79,7 @@ import { OnboardingWelcome } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryBoardContext } from './StoryBoardContext.js';
+import { useReaderSceneIndex } from './useReaderSceneIndex.js';
 import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions } from './WorkspaceNavContext.js';
 import { EmptyState } from '../../ui/EmptyState.js';
@@ -550,65 +551,9 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     }
   );
 
-  const jobsBySource = useMemo(() => {
-    const map = new Map<string, Job[]>();
-    for (const job of s.detail?.jobs ?? EMPTY_JOBS) {
-      const list = map.get(job.sourceRevision);
-      if (list) list.push(job);
-      else map.set(job.sourceRevision, [job]);
-    }
-    return map;
-  }, [s.detail?.jobs]);
-
-  const illustrationsBySource = useMemo(() => {
-    const map = new Map<string, Illustration[]>();
-    for (const item of s.detail?.illustrations ?? EMPTY_ILLUSTRATIONS) {
-      const list = map.get(item.sourceRevision);
-      if (list) list.push(item);
-      else map.set(item.sourceRevision, [item]);
-    }
-    return map;
-  }, [s.detail?.illustrations]);
-
-  const runsById = useMemo(() => {
-    const map = new Map<string, ReaderRun>();
-    for (const run of s.detail?.runs ?? []) map.set(run.id, run);
-    return map;
-  }, [s.detail?.runs]);
-
-  const navNumberById = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const item of s.detail?.reader.navigation ?? []) map.set(item.id, item.number);
-    return map;
-  }, [s.detail?.reader.navigation]);
-
-  const activitiesBySource = useMemo(() => {
-    const map = new Map<string, ReaderActivity[]>();
-    const all = s.detail?.reader.responseActivity;
-    if (!all?.length) return map;
-    const mainByRunId = new Map<string, ReaderActivity[]>();
-    for (const item of all) {
-      if (item.kind === 'main') {
-        const list = mainByRunId.get(item.id);
-        if (list) list.push(item);
-        else mainByRunId.set(item.id, [item]);
-      } else if (item.sourceRevision) {
-        const list = map.get(item.sourceRevision);
-        if (list) list.push(item);
-        else map.set(item.sourceRevision, [item]);
-      }
-    }
-    if (mainByRunId.size > 0) {
-      for (const source of s.sources) {
-        if (!source.runId) continue;
-        const mainItems = mainByRunId.get(source.runId);
-        if (!mainItems) continue;
-        const existing = map.get(source.id);
-        map.set(source.id, existing ? [...mainItems, ...existing] : mainItems);
-      }
-    }
-    return map;
-  }, [s.detail?.reader.responseActivity, s.sources]);
+  const sceneIndex = useReaderSceneIndex(s.detail, s.sources);
+  const { jobsBySource, illustrationsBySource, runsById, navNumberById, activitiesBySource } =
+    sceneIndex;
 
   const [emptyStartPickerOpen, setEmptyStartPickerOpen] = useState(false);
   const emptyStartSelection = useMemo<PackageStartSelection | undefined>(() => {

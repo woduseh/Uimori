@@ -6,6 +6,7 @@ import { readerDetail } from '../server/chat/reader.js';
 import { cancelIllustration, removeIllustration } from '../server/illustration/illustrations.js';
 import { restoreReaderBlockText } from '../web/features/reader/reader-blocks.js';
 import { mergeReaderPage } from '../web/features/story/reader-page-cache.js';
+import { groupReaderScenes } from '../web/features/workspace/useReaderSceneIndex.js';
 import { fixtureSettings, reserveIllustration } from './fixtures/illustration.js';
 import { readerOperations } from '#contracts/operations';
 import { measureSql } from '../server/db/sql-metrics.js';
@@ -159,6 +160,60 @@ test('manuscript search keeps reader anchors before and after indexing, includin
 });
 
 describe('reader batching and preloaded context threading', () => {
+  test('an illustration refresh leaves every list and run of an earlier scene intact', () => {
+    const store = createTestStore();
+    const chat = createFixtureChat(store, 'Illustrated story');
+    const first = commitScene(store, chat.id, 'At the pier', 'The ferry departed.').source;
+    store.editTranslation(first.id, {
+      expectedRevision: 0,
+      expectedSourceHash: first.hash,
+      text: '배가 떠났다.',
+    });
+    const last = commitScene(store, chat.id, 'Night', 'The lantern flickered.').source;
+    const read = (query: Record<string, string> = {}) =>
+      restoreReaderBlockText(
+        readerOperations.readReader.output.parse(readerDetail(store, chat.id, query))
+      );
+    const before = read();
+    const prior = groupReaderScenes(
+      before.sources,
+      before.jobs,
+      before.illustrations,
+      before.reader.responseActivity
+    );
+    const cut = reserveIllustration(store, store.source(last.id), 'manual', {
+      settings: fixtureSettings(),
+      testMode: true,
+    });
+    const cursor = String(before.reader.cursor);
+    const next = mergeReaderPage(
+      before,
+      read({
+        since: cursor,
+        known: before.reader.order.join(','),
+        navigationCursor: cursor,
+        illustrationDelta: '1',
+      })
+    );
+    const groups = groupReaderScenes(
+      next.sources,
+      next.jobs,
+      next.illustrations,
+      next.reader.responseActivity,
+      prior
+    );
+    expect(next.runs.find((run) => run.id === first.runId)).toBe(
+      before.runs.find((run) => run.id === first.runId)
+    );
+    expect(prior.jobsBySource.get(first.id)).toHaveLength(1);
+    expect(groups.jobsBySource.get(first.id)).toBe(prior.jobsBySource.get(first.id));
+    expect(prior.activitiesBySource.get(first.id)?.[0]?.kind).toBe('main');
+    expect(groups.activitiesBySource.get(first.id)).toBe(prior.activitiesBySource.get(first.id));
+    expect(groups.activitiesBySource.get(last.id)).not.toBe(prior.activitiesBySource.get(last.id));
+    expect(groups.illustrationsBySource.get(last.id)?.[0]?.id).toBe(cut.id);
+    expect(prior.illustrationsBySource.has(last.id)).toBe(false);
+  });
+
   test('illustration deltas preserve cached prose and translations, including removal of the last cut', () => {
     const store = createTestStore();
     const chat = createFixtureChat(store, 'Reading');

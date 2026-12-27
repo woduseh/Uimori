@@ -1,3 +1,4 @@
+import { replaceEqualDeep } from '@tanstack/react-query';
 import type { SceneContext } from '../../../core/scene-context.js';
 import type { ReaderDetail, Source } from '../../../core/types.js';
 
@@ -36,9 +37,23 @@ export function mergeReaderPage(cached: ReaderDetail | null, update: ReaderDetai
   }
   return {
     ...update,
-    reader: navigationUnchanged
-      ? { ...update.reader, navigation: cached.reader.navigation }
-      : update.reader,
+    // The server sends fresh metadata alongside every illustration update. Preserve
+    // unchanged rows without traversing manuscript text, jobs or image payloads.
+    runs: replaceEqualDeep(cached.runs, update.runs),
+    profile: replaceEqualDeep(cached.profile, update.profile),
+    reader: {
+      ...update.reader,
+      navigation: navigationUnchanged ? cached.reader.navigation : update.reader.navigation,
+      branchTree: replaceEqualDeep(cached.reader.branchTree, update.reader.branchTree),
+      responseActivity: replaceEqualDeep(
+        cached.reader.responseActivity,
+        update.reader.responseActivity
+      ),
+      presentationRevisions: replaceEqualDeep(
+        cached.reader.presentationRevisions,
+        update.reader.presentationRevisions
+      ),
+    },
     assets: update.assets ?? cached.assets ?? [],
     sources: reuseList(cached.sources, order.map((id) => available.get(id)!).filter(Boolean)),
     jobs: mergeRows(cached.jobs, update.jobs, changed),
