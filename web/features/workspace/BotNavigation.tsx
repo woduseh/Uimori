@@ -3,7 +3,7 @@ import type { DragEvent, HTMLAttributes, MouseEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { chatEndpoints, libraryEndpoints } from '#contracts';
 import { isNativeWorkContent, type Content, type Library } from '../../../core/product.js';
-import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { ReaderNavigationTarget } from '../reader/reader-navigation.js';
 import type { Chat } from '../../../core/types.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -37,7 +37,7 @@ export type Props = {
   chats: Chat[];
   selected: string;
   destination: 'story' | 'library';
-  onSelect: (id: string, target?: ReaderTarget) => void;
+  onSelect: (id: string, target?: ReaderNavigationTarget) => void;
   onNew: (bot: Content) => void;
   onConfigureNew?: (bot: Content) => void;
   onImportChat?: (bot: Content) => void;

@@ -19,7 +19,7 @@ import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { EditorFocus } from '../../../core/editor-focus.js';
 import type { Content } from '../../../core/product.js';
 import type { NotificationIntent } from '../../../core/push.js';
-import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { ReaderNavigationTarget } from '../reader/reader-navigation.js';
 import type { ContentRole } from '../../../core/risu-content.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -93,8 +93,8 @@ export type WorkspaceNavDerived = {
 
 export type WorkspaceActions = {
   dispatch: (action: WorkspaceNavAction) => void;
-  selectChat: (id: string, target?: ReaderTarget) => void;
-  openSceneTarget: (target: ReaderTarget) => void;
+  selectChat: (id: string, target?: ReaderNavigationTarget) => void;
+  openSceneTarget: (target: ReaderNavigationTarget) => void;
   showLibrary: (tab?: LibraryTab, illustrationChatFilter?: string | null) => void;
   openNewNativeWork: () => void;
   installStarterWork: (id?: string) => Promise<void>;
@@ -429,7 +429,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const selectImpl = (id: string, target?: ReaderTarget) => {
+  const selectImpl = (id: string, target?: ReaderNavigationTarget) => {
     helperResultNavigation.current++;
     const go = () => {
       dispatch({ type: 'SELECT_STORY_CHAT' });
@@ -596,7 +596,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const selectChat = useStableHandler(selectImpl);
-  const openSceneTarget = useStableHandler((target: ReaderTarget) =>
+  const openSceneTarget = useStableHandler((target: ReaderNavigationTarget) =>
     selectImpl(target.chatId, target)
   );
   const showLibrary = useStableHandler(showLibraryImpl);

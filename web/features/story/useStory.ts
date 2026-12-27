@@ -52,6 +52,7 @@ import {
 import {
   type ReaderNavigation,
   type ReaderNavigationAction,
+  type ReaderNavigationTarget,
   transitionReaderNavigation,
 } from '../reader/reader-navigation.js';
 import { readPersistentDraft, storageKeys } from '../../lib/storage-keys.js';
@@ -163,7 +164,7 @@ export function useStory() {
     updateError(caughtError(cause, fallback));
   }, []);
   const [notice, setNotice] = useState<string | null>(null);
-  const [readerTarget, setReaderTarget] = useState<ReaderTarget | null>(() =>
+  const [readerTarget, setReaderTarget] = useState<ReaderNavigationTarget | null>(() =>
     semanticReaderTarget(location.search)
   );
   const submissions = usePendingActions();
@@ -411,7 +412,7 @@ export function useStory() {
       }
     };
   };
-  function openReaderTarget(target: ReaderTarget, replace = false) {
+  function openReaderTarget(target: ReaderNavigationTarget, replace = false) {
     loader.explicitReadingIntent.current = replace
       ? null
       : { chatId: target.chatId, sourceId: target.sourceId };

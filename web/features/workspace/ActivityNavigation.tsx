@@ -12,7 +12,7 @@ import { navigationTimeLabel } from '../../lib/navigation-time.js';
 import type { ActivityFeed, ActivityFeedItem } from '../../../core/activity-feed.js';
 import type { Chat } from '../../../core/types.js';
 import type { Library } from '../../../core/product.js';
-import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { ReaderNavigationTarget } from '../reader/reader-navigation.js';
 import { ChatActionMenu, ChatTitleDialog } from '../story/ChatActionMenu.js';
 import {
   RECENT_CHAT_WINDOW_DAYS,
@@ -30,13 +30,12 @@ type Props = {
   selected: string;
   feed: ActivityFeed;
   error: string | null;
-  onSelect: (id: string, target?: ReaderTarget) => void;
+  onSelect: (id: string, target?: ReaderNavigationTarget) => void;
   onCopyChat?: (chatId: string) => void;
   copyingChats?: string[];
   onChatsChanged: () => Promise<void>;
   onError: (error: string | null) => void;
   onAcknowledge: (items: ActivityFeedItem[]) => void;
-  onInspect: (item: ActivityFeedItem) => void;
   onRetry: () => void;
 };
 export function ActivityNavigation({
@@ -51,7 +50,6 @@ export function ActivityNavigation({
   onChatsChanged,
   onError,
   onAcknowledge,
-  onInspect,
   onRetry,
 }: Props) {
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
@@ -103,17 +101,23 @@ export function ActivityNavigation({
   const title = (chat: Chat) => chat.title || '이름 없는 채팅';
   const botName = (chat: Chat) => bots.get(chat.botId)?.title ?? '봇';
   const openItem = (chatId: string, item: ActivityFeedItem) => {
-    onInspect(item);
-    onSelect(
+    if (!item.sourceId) return onSelect(chatId);
+    const target: ReaderNavigationTarget = {
       chatId,
-      item.sourceId
-        ? {
-            chatId,
-            sourceId: item.sourceId,
-            representation: item.representation,
-          }
-        : undefined
-    );
+      sourceId: item.sourceId,
+      representation: item.representation,
+    };
+    if (item.status === 'completed' && item.canAcknowledge) {
+      // The mobile drawer unmounts before the selected scene appears.
+      // Keep the one-shot acknowledgement with that navigation.
+      let seen = false;
+      target.onVisible = () => {
+        if (seen) return;
+        seen = true;
+        onAcknowledge([item]);
+      };
+    }
+    onSelect(chatId, target);
   };
   return (
     <nav className="activity-navigation" aria-label={'채팅 활동'}>
