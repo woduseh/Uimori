@@ -33,12 +33,13 @@
   }
   .composer textarea {
     grid-area: text;
+    field-sizing: content;
     width: 100%;
     padding: 12px 8px;
     border: 0;
     resize: none;
     min-height: var(--control-h);
-    max-height: min(440px, 45dvh);
+    max-height: min(440px, calc(var(--app-height, 100dvh) * 0.45));
     border-radius: 0;
     background: transparent;
     font-size: var(--font-body);
@@ -191,8 +192,13 @@
     .composer-context > .next-request-status {
       order: 1;
       flex: none;
-      margin-left: auto;
-      margin-bottom: 6px;
+      margin: 0 0 6px auto;
+    }
+    .next-request-status .next-request-item {
+      min-height: var(--control-h);
+      padding-inline: 8px;
+      text-decoration: none;
+      white-space: nowrap;
     }
     .composer,
     .composer-surface {

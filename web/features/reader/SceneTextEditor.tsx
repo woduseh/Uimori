@@ -28,6 +28,7 @@ import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
+import { caretTop } from '../../ui/textarea-position.js';
 import { sceneConflictReview } from './scene-conflict.js';
 import {
   CloseIcon,
@@ -55,21 +56,6 @@ export { hasUnsavedSceneTextDraft, readSceneTextDraft, translationEditRevision, 
 
 function readDraft(key: string, fallback: Draft): Draft {
   return parseSceneTextDraft(draftValue(key)) ?? fallback;
-}
-
-// Textarea offsets are UTF-16 indices, so measure wrapping at the actual editing width.
-function caretTop(field: HTMLTextAreaElement, start: number) {
-  const style = getComputedStyle(field);
-  if (!start) return Number.parseFloat(style.paddingTop);
-  const measure = field.cloneNode(false) as HTMLTextAreaElement;
-  measure.removeAttribute('id');
-  measure.style.cssText = 'position:absolute; visibility:hidden; height:0; min-height:0';
-  measure.style.width = style.width;
-  measure.value = field.value.slice(0, start);
-  field.after(measure);
-  const top = measure.scrollHeight;
-  measure.remove();
-  return top - Number.parseFloat(style.lineHeight) - Number.parseFloat(style.paddingBottom);
 }
 
 function revealOffset(field: HTMLTextAreaElement, start: number) {

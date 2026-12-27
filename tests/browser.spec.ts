@@ -15,6 +15,7 @@ import {
 } from './fixtures/browser-viewports.js';
 import { fixtureTranscript, postFixtureChat } from './fixtures/chat.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
+import type { ChatOptionState } from '../core/chat-options.js';
 import { activityAcknowledgementKey } from '../core/activity-feed.js';
 import { splitSourceBlocks } from '../core/source-blocks.js';
 import { control, resetControls, startNativeBot } from './fixtures/browser-test.js';
@@ -2737,6 +2738,77 @@ test('sidebar search covers the workspace while in-chat search stays local', asy
   await page.getByRole('button', { name: '전체 채팅 검색 닫기' }).click();
   await page.keyboard.press('ControlOrMeta+Shift+f');
   await expect(scope).toHaveValue('chat');
+});
+
+test('mobile writing keeps the selected line visible through keyboard resize, collapse and reload', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await newChat(page, '등대에서 온 편지');
+  const input = page.getByRole('textbox', { name: '다음 장면 요청' });
+  const draft = Array.from({ length: 60 }, (_, n) => `${n + 1}번째 편지`).join('\n');
+  await input.fill(draft);
+  await page.getByRole('button', { name: '넓게 쓰기' }).click();
+  await input.press('Control+End');
+  await input.press('ArrowUp');
+  await input.press('Shift+ArrowLeft');
+  const selection = () =>
+    input.evaluate((node: HTMLTextAreaElement) => {
+      const style = getComputedStyle(node);
+      const lineHeight = Number.parseFloat(style.lineHeight);
+      // The fixture has short, non-wrapping lines.
+      const line = node.value.slice(0, node.selectionStart).split('\n').length - 1;
+      const y = line * lineHeight + Number.parseFloat(style.paddingTop) - node.scrollTop;
+      return {
+        start: node.selectionStart,
+        end: node.selectionEnd,
+        visible: y >= -1 && y + lineHeight <= node.clientHeight + 1,
+      };
+    });
+  const selected = await selection();
+  expect(selected.visible).toBe(true);
+  expect(selected.end - selected.start).toBe(1);
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 405 });
+  await expect.poll(selection).toEqual(selected);
+  await page.getByRole('button', { name: '입력창 줄이기' }).click();
+  await expect(input).toBeFocused();
+  await expect.poll(selection).toEqual(selected);
+  await page.reload();
+  await expect(input).toHaveValue(draft);
+  await expect.poll(selection).toEqual(selected);
+  await input.fill('편지를 건넨다.');
+  await expect(page.getByRole('button', { name: '넓게 쓰기' })).toBeHidden();
+});
+
+test('mobile writing shows the number of staged options and opens their values in one tap', async ({
+  page,
+  request,
+}) => {
+  const chat = await postFixtureChat(request, { data: { title: '다음 장면의 옵션' } });
+  const { id } = (await chat.json()) as Chat;
+  const path = `/api/chats/${id}/options`;
+  const { revision, binding, globalValues } = (await (
+    await request.get(path)
+  ).json()) as ChatOptionState;
+  const values = Object.fromEntries(Object.entries(globalValues).slice(0, 2));
+  const staged = await request.post(`${path}/oneoff`, {
+    data: { operationId: randomUUID(), expectedRevision: revision, binding, values },
+  });
+  expect(staged.ok(), await staged.text()).toBe(true);
+  await page.setViewportSize({ width: 320, height: 405 });
+  await page.goto(`/?chat=${id}`);
+  const input = page.getByRole('textbox', { name: '다음 장면 요청' });
+  await input.fill('바다 쪽으로 걸어간다.');
+  const review = page.getByRole('button', { name: '1회 옵션 2개' });
+  await review.click();
+  const reservation = page.getByRole('region', { name: '1회 옵션 예약' });
+  await expect(reservation).toBeInViewport({ ratio: 1 });
+  await expect(reservation.locator('dt')).toHaveCount(2);
+  await reservation.getByRole('button', { name: '예약 취소' }).click();
+  await expect(reservation).toBeHidden();
+  await page.getByRole('button', { name: '창작 옵션 닫기' }).click();
+  await expect(review).toBeHidden();
+  await expect(input).toHaveValue('바다 쪽으로 걸어간다.');
 });
 
 test('mobile writing preserves a long request and keeps scene replacement in reach', async ({
