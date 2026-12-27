@@ -83,6 +83,47 @@ async function moveItems(
   await expect(dialog).toBeHidden();
 }
 
+test('composer reads options once before a slow reader and refreshes on a profile change', async ({
+  page,
+  request,
+}) => {
+  const bot = await createContent(request, `Options on entry ${Date.now()}`);
+  const chat = await (
+    await request.post('/api/chats', {
+      data: { title: '늦게 도착한 원고', botId: bot.id },
+    })
+  ).json();
+  const chatPath = `/api/chats/${chat.id}`;
+  const profile = await (await request.get(`${chatPath}/profile`)).json();
+  let reads = 0;
+  page.on('request', (req) => {
+    if (req.method() === 'GET' && new URL(req.url()).pathname === `${chatPath}/options`) reads++;
+  });
+  const firstOptions = page.waitForResponse(`**${chatPath}/options`);
+  await page.route(
+    `**${chatPath}/reader*`,
+    async (route) => {
+      const response = await route.fetch();
+      await (await firstOptions).finished();
+      await route.fulfill({ response });
+    },
+    { times: 1 }
+  );
+  const attachments = page.waitForResponse('**/api/packages/resolve');
+  await page.goto(`/?chat=${chat.id}`);
+  await expect(page.getByText('첫 장면을 들려주세요.', { exact: true })).toBeVisible();
+  await (await attachments).finished();
+  expect(reads).toBe(1);
+
+  const nextOptions = page.waitForResponse(`**${chatPath}/options`);
+  const saved = await request.put(`${chatPath}/profile`, {
+    data: { expectedRevision: profile.revision, authorNote: '달빛 아래서 시작한다.' },
+  });
+  expect(saved.ok()).toBe(true);
+  expect((await nextOptions).ok()).toBe(true);
+  expect(reads).toBe(2);
+});
+
 test('LIBUI01 library folders move and classify without changing revisions or owned chats', async ({
   page,
   request,
