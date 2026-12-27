@@ -817,6 +817,7 @@ export async function runWorkScriptProjectContext(
   }
 ): Promise<{
   ok: boolean;
+  scriptStateOwner?: 'script' | 'writer';
   briefingMd?: string;
   hintsMd?: string;
   suppressDefaultWorkState?: boolean;
@@ -828,7 +829,11 @@ export async function runWorkScriptProjectContext(
 
   const inspected = await compileAndInspectWorkScripts(scripts);
   if (!inspected.ok) return { ok: false, error: inspected.message, logs: inspected.logs };
-  if (!inspected.hooks.includes('projectContext')) return { ok: true, logs: [] };
+  const commits = inspected.hooks.includes('onTurnCommitted');
+  if (!inspected.hooks.includes('projectContext')) {
+    return { ok: true, ...(commits ? { scriptStateOwner: 'script' } : {}), logs: [] };
+  }
+  const scriptStateOwner = commits ? 'script' : 'writer';
 
   const runtimeCtx = buildWorkScriptRuntimeContext(store, {
     content: params.content,
@@ -861,7 +866,7 @@ export async function runWorkScriptProjectContext(
   });
 
   if (!outcome.ok) {
-    return { ok: false, error: outcome.message, logs: outcome.logs };
+    return { ok: false, error: outcome.message, scriptStateOwner, logs: outcome.logs };
   }
   const ret = outcome.result?.returnValue;
   if (typeof ret === 'string') {
@@ -871,6 +876,7 @@ export async function runWorkScriptProjectContext(
       ...(trimmed
         ? { briefingMd: trimmed.slice(0, NATIVE_WORK_SCRIPT_MAX_PROJECT_CONTEXT_CHARS) }
         : {}),
+      scriptStateOwner,
       logs: outcome.logs,
     };
   }
@@ -888,10 +894,11 @@ export async function runWorkScriptProjectContext(
       ...(briefingMd ? { briefingMd } : {}),
       ...(hintsMd ? { hintsMd } : {}),
       ...(suppressDefaultWorkState ? { suppressDefaultWorkState: true } : {}),
+      scriptStateOwner,
       logs: outcome.logs,
     };
   }
-  return { ok: true, logs: outcome.logs };
+  return { ok: true, scriptStateOwner, logs: outcome.logs };
 }
 
 export async function runWorkScriptRenderOpening(

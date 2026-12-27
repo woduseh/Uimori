@@ -3,10 +3,10 @@ import { FACT_TYPES, type FactType } from './narrative-ledger-validation.js';
 import type { Json } from './transport.js';
 
 export const STORY_WRITEBACK_GUIDANCE =
-  'When this scene establishes lasting narrative changes (new or updated facts, shifts in who knows or suspects a secret, opened or resolved plot threads, or location/outfit/BGM/control updates), record them concisely in story.submit optional writeback using entity or secret slugs/names; omit writeback when unchanged.';
+  'Use the optional story.submit writeback only for lasting changes established in this scene. Use slugs or names for references.';
 
 export const STREAM_WRITEBACK_GUIDANCE =
-  'When this scene establishes lasting narrative changes, you may append one trailing <narrative_writeback>{...}</narrative_writeback> JSON block after the finished prose (stripped before display; omit when unchanged). Keys (use entity/secret slugs or names): facts:[{op?:"assert"|"supersede"|"retract",claimId?,factType?,textMd,subject?,entities?,location?,visibility?:"public"|"known-by",knownBy?}], epistemics:[{secret,holder,state:"knows"|"believes"|"suspects"|"unaware",perceivedMd?}], threads:[{op?:"open"|"update"|"resolve"|"retract",claimId?,title?,summaryMd?,resolutionMd?,entities?,visibility?,knownBy?}], sceneState:{location?,outfits?:[{entity,outfit}],bgm?,controls?:[{key,value}],state?:[{key,valueJson}],appendState?:[{key,itemJson,maxLength?,dedupeBy?}]}.';
+  'Only for lasting changes established in this scene, append one trailing <narrative_writeback>{...}</narrative_writeback> JSON block after the prose. Omit unchanged fields.';
 
 export type WriterFactWriteback = {
   op: 'assert' | 'supersede' | 'retract';
@@ -82,7 +82,7 @@ export const WRITER_WRITEBACK_LIMITS = {
   maxAppendArrayLength: 5_000,
 } as const;
 
-export const WRITER_WRITEBACK_SCHEMA: Json = {
+export const WRITER_WRITEBACK_SCHEMA = {
   type: 'object',
   description:
     'Optional structured narrative ledger & scene state updates established in this scene. Applied atomically on the cached turn context without an extra extraction pass.',
@@ -320,7 +320,36 @@ export const WRITER_WRITEBACK_SCHEMA: Json = {
     },
   },
   additionalProperties: false,
+} satisfies Json;
+
+const { sceneState, ...ledgerFields } = WRITER_WRITEBACK_SCHEMA.properties;
+export type WriterSceneField = keyof typeof sceneState.properties;
+const SCENE_HINTS: Record<WriterSceneField, string> = {
+  location: 'location?',
+  outfits: 'outfits?:[{entity,outfit}]',
+  bgm: 'bgm?',
+  controls: 'controls?:[{key,value}]',
+  state: 'state?:[{key,valueJson}]',
+  appendState: 'appendState?:[{key,itemJson,maxLength?,dedupeBy?}]',
 };
+const LEDGER_HINT =
+  'Use slugs or names. facts:[{op?:"assert"|"supersede"|"retract",claimId?,factType?,textMd,subject?,entities?,location?,visibility?:"public"|"known-by",knownBy?}], epistemics:[{secret,holder,state:"knows"|"believes"|"suspects"|"unaware",perceivedMd?}], threads:[{op?:"open"|"update"|"resolve"|"retract",claimId?,title?,summaryMd?,resolutionMd?,entities?,visibility?,knownBy?}]';
+
+// Keep the stream example and structured submission schema on exactly the same fields.
+export function writerWritebackContract(ledger: boolean, fields: readonly WriterSceneField[]) {
+  if (!ledger && !fields.length) return undefined;
+  const properties: Record<string, Json> = ledger ? { ...ledgerFields } : {};
+  const keys = ledger ? [LEDGER_HINT] : [];
+  if (fields.length) {
+    properties.sceneState = {
+      ...sceneState,
+      properties: Object.fromEntries(fields.map((key) => [key, sceneState.properties[key]])),
+    };
+    keys.push('sceneState:{' + fields.map((key) => SCENE_HINTS[key]).join(',') + '}');
+  }
+  const schema: Json = { ...WRITER_WRITEBACK_SCHEMA, properties };
+  return { schema, stream: STREAM_WRITEBACK_GUIDANCE + ' ' + keys.join(', ') + '.' };
+}
 
 function cleanStr(value: unknown, maxLen: number): string | undefined {
   if (typeof value !== 'string') return undefined;

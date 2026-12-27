@@ -1,3 +1,6 @@
+import { attachWorkScriptProjectContext } from '../server/work-scripts/work-script-context.js';
+import { createFixtureChat } from './fixtures/chat.js';
+import type { NativeWork } from '../core/native-work.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -256,7 +259,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
     expect(reqRes.results[0]?.revision).toBe('s2');
   });
 
-  test('Semantic IR keeps stable.tools and stable.contract byte-for-byte invariant from Turn 1 across compaction', async () => {
+  function createWriterStore() {
     const store = createStore();
     const conn = store.product.connection({
       title: 'Cache Conn',
@@ -280,6 +283,124 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
       translationPolicy: mw.translationPolicy,
     });
 
+    return store;
+  }
+
+  test('offers only the writeback fields supported by this work in both stream and tool modes', async () => {
+    const store = createWriterStore();
+    async function requestFor(work?: NativeWork, graph = false) {
+      const botId = work
+        ? store.product.content({
+            kind: 'bot',
+            format: NATIVE_WORK_FORMAT,
+            title: '서점 이야기',
+            description: '',
+            work,
+          }).id
+        : undefined;
+      if (graph && botId)
+        createEntity(store, botId, {
+          kind: 'character',
+          slug: 'hero',
+          name: '서하',
+          summaryMd: '서점 주인',
+        });
+      const chat = createFixtureChat(store, '기록 검증', { botId });
+      const profile = store.profiles.snapshot(chat.id, 'main', null);
+      const snapshot = freezeReservationSnapshot(
+        store,
+        {
+          profile,
+          chatId: chat.id,
+          parentRevision: null,
+          settingsRevision: chat.settingsRevision,
+          settings: chat.settings,
+          request: '서점에 도착한다.',
+          history: [],
+          resources: store.profiles.resources(chat.id, profile),
+        },
+        {
+          purpose: 'preview-main',
+          executionClock: () => ({ iso: '2026-12-17T09:00:00.000Z', unix: 1797498000 }),
+        }
+      );
+      const projected = await attachWorkScriptProjectContext(
+        store,
+        await prepareNativeRisuRun(snapshot, { preview: true })
+      );
+      const ready = compileSnapshotPrompt(projected);
+      expect(ready.promptCompilation?.compilerVersion).toBe('uimori-semantic-ir-1');
+      const stream = buildMainProviderRequest(ready).request.stable;
+      const terminal = buildMainProviderRequest({
+        ...ready,
+        promptCompilation: { ...ready.promptCompilation!, execution: { storySubmission: true } },
+      }).request.stable;
+      const submit = terminal.tools.find((tool) => tool.name === 'story.submit');
+      expect(submit).toBeDefined();
+      expect(submit?.inputSchema).toHaveProperty('required', ['content']);
+      if (ready.narrative) {
+        // Neither a new cast nor a transient ledger count should invalidate the prefix.
+        const later = {
+          ...ready,
+          narrative: {
+            ...ready.narrative,
+            factCount: 7,
+            openThreadCount: 2,
+            activeCastSummary: [],
+            scriptContextMd: '변경된 상태',
+          },
+        };
+        expect(buildMainProviderRequest(later).request.stable).toEqual(stream);
+      }
+      return { stream: stream.contract, terminal, submit };
+    }
+    const controls: NativeWork['controls'] = [
+      { id: 'lamp', label: '등불', type: 'boolean', default: false, intent: '켜진 등불' },
+    ];
+    const script = (source: string) => ({ modules: [{ id: 'main.js', source }] });
+    const commits = script('export function onTurnCommitted() { return {state:{key:1}} }');
+    for (const { stream, terminal } of [
+      await requestFor(),
+      await requestFor(createEmptyNativeWork()),
+      await requestFor({ ...createEmptyNativeWork(), controls, scripts: commits }),
+    ]) {
+      expect(stream).not.toContain('narrative_writeback');
+      expect(JSON.stringify(terminal)).not.toMatch(/writeback/iu);
+    }
+    const plainControls = await requestFor({ ...createEmptyNativeWork(), controls });
+    expect(plainControls.stream).toContain('sceneState:{controls?:');
+    expect(plainControls.stream).not.toContain('facts:[');
+    expect(plainControls.submit?.inputSchema).toHaveProperty(
+      'properties.writeback.properties.sceneState.properties.controls'
+    );
+    expect(plainControls.submit?.inputSchema).not.toHaveProperty(
+      'properties.writeback.properties.facts'
+    );
+    const both = await requestFor({ ...createEmptyNativeWork(), controls, scripts: commits }, true);
+    expect(both.stream).toContain('facts:[');
+    expect(both.stream).toContain('sceneState:{location?}');
+    expect(both.stream).not.toContain('controls?:');
+    expect(both.stream).not.toContain('valueJson');
+    expect(both.submit?.inputSchema).toHaveProperty('properties.writeback.properties.threads');
+    expect(both.submit?.inputSchema).not.toHaveProperty(
+      'properties.writeback.properties.sceneState.properties.controls'
+    );
+    expect(both.submit?.inputSchema).not.toHaveProperty(
+      'properties.writeback.properties.sceneState.properties.state'
+    );
+    const delegated = await requestFor({
+      ...createEmptyNativeWork(),
+      scripts: script('export function projectContext() { return "기록" }'),
+    });
+    expect(delegated.stream).toContain('state?:');
+    expect(delegated.submit?.inputSchema).toHaveProperty(
+      'properties.writeback.properties.sceneState.properties.appendState'
+    );
+    expect(delegated.stream).not.toContain('facts:[');
+  });
+
+  test('Semantic IR keeps stable.tools and stable.contract byte-for-byte invariant from Turn 1 across compaction', async () => {
+    const store = createWriterStore();
     const work = createEmptyNativeWork();
     work.premiseMd = '등대지기 이야기';
     const bot = store.product.content({
