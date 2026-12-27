@@ -1041,7 +1041,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     })),
     illustrations: illustrationsForSources(store, illustrationSourceIds),
     profile,
-    ...(assetsChanged ? { assets: store.product.assets(id, true) } : {}),
+    ...(assetsChanged ? { assets: store.assets.list(id, true) } : {}),
     reader: {
       canChangePackageStart: canChangePackageStart(store, id, { chat, profile, chain }),
       ...(risuOnboarding ? { risuOnboarding } : {}),

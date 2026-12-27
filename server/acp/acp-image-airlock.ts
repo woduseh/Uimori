@@ -435,7 +435,7 @@ export async function saveAcpImageToUimori(
         ...(processed.generationMeta ? { generationMeta: processed.generationMeta } : {}),
       });
       const caption = input.title?.trim() || '나노바나나 레퍼런스';
-      const asset = store.product.reuseIllustrationAsset(input.chatId, {
+      const asset = store.assets.reuseIllustration(input.chatId, {
         hash: processed.hash,
         mime: processed.mime,
         caption,

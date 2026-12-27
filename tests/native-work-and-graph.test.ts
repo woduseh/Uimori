@@ -1151,7 +1151,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     }) as NativeWorkContent;
     const sourceChat = store.createChat('에셋 원본 채팅', { botId: chatBot.id });
     const assetHash = seedPngBlob(store, 'chat-asset-survives');
-    const chatAsset = store.product.reuseIllustrationAsset(sourceChat.id, {
+    const chatAsset = store.assets.reuseIllustration(sourceChat.id, {
       hash: assetHash,
       mime: 'image/png',
       caption: '부두 삽화',

@@ -418,7 +418,7 @@ test('chat copies and backups preserve character appearances and remap only thei
     { id: intermediate.id, revision: intermediate.revision },
   ]);
   const chat = createFixtureChat(source, 'Character references', { botId: original.id });
-  const local = source.product.createAsset(chat.id, {
+  const local = source.assets.create(chat.id, {
     title: '채팅 초상',
     mime: 'image/png',
     base64: png.toString('base64'),
@@ -452,7 +452,7 @@ test('chat copies and backups preserve character appearances and remap only thei
   expect(localSaved.characterProfiles[0].referenceRef).not.toBe(local.id);
   expect(localSaved.characterProfiles[1].referenceRef).toBe(packageRef);
   expect(localSaved.characterProfiles[3].referenceRef).toBe(descendantRef);
-  expect(source.product.assets(localCopy.id)).toHaveLength(1);
+  expect(source.assets.list(localCopy.id)).toHaveLength(1);
 
   const archive = await bytes(exportChatBackupArchive(source, chat.id));
   const target = createTestStore();
@@ -485,7 +485,7 @@ test('chat copies and backups preserve character appearances and remap only thei
     const importedDescendantId = importedIntermediate.package.modules![0].id;
     expect(importedDescendantId).not.toBe(descendant.id);
     const importedDescendantRef = `package:${importedDescendantId}:module:asset-0`;
-    const assets = owner.product.assets(result.id);
+    const assets = owner.assets.list(result.id);
     expect(assets).toHaveLength(1);
     expect(assets[0].title).toBe('채팅 초상');
     expect(saved.characterProfiles).toEqual([

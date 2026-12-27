@@ -356,7 +356,7 @@ export function illustrationReferenceCandidates(store: Store, chatId: string): A
     chatId,
     ...resolvePackageProfile(store.product, store.product.profile(chatId)),
   };
-  return [...store.product.assets(chatId), ...packageImages(profile)];
+  return [...store.assets.list(chatId), ...packageImages(profile)];
 }
 
 // Chat slots need the owner-qualified ref. Short image IDs can collide across attached packages.
@@ -644,7 +644,7 @@ export function promoteIllustrationToReference(
     if (!imageRow) throw new AppError(404, 'ILLUSTRATION_TARGET_UNAVAILABLE');
     const body = (parse(imageRow.body) ?? {}) as Record<string, unknown>;
     const caption = typeof body.caption === 'string' ? body.caption : '';
-    const asset = store.product.reuseIllustrationAsset(chatId, {
+    const asset = store.assets.reuseIllustration(chatId, {
       hash: imageRow.hash,
       mime: imageRow.mime,
       caption,
@@ -772,7 +772,7 @@ export function loadIllustrationReference(
       const { mime, bytes } = readImage(store.db, hash);
       return { mime, bytes };
     }
-    const { asset, bytes } = store.product.asset(reference.ref);
+    const { asset, bytes } = store.assets.get(reference.ref);
     if (asset.hash !== reference.hash) return undefined;
     return { mime: asset.mime, bytes };
   } catch {

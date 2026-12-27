@@ -58,7 +58,7 @@ export async function promptModel(
 }
 
 export function referenceAsset(store: Store, chatId: string, title: string) {
-  return store.product.createAsset(chatId, {
+  return store.assets.create(chatId, {
     title,
     mime: 'image/png',
     base64: PNG_BASE64,

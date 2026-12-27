@@ -1,8 +1,6 @@
 import { compareConnectionDisplayOrder, compareModelDisplayOrder } from '../../core/model-order.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { mapNativeWorkPortableTexts } from '../../core/portable-media-refs.js';
-import { storeImage, type StoredImage } from '../illustration/image-storage.js';
-import { readExternalBlob } from '../db/blob-store.js';
 import { queueImageCleanup } from '../db/unused-data.js';
 import { buildVersionMetadata } from '../db/version-summary.js';
 import { saveConnection } from '../providers/provider-connections.js';
@@ -40,7 +38,7 @@ import { generationFromModel } from '../../core/model-capabilities.js';
 import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
 import { randomUUID, createHash } from 'node:crypto';
 import type { Store } from '../store.js';
-import type { ChatAssetDetails, UpdateChatProfile } from '#contracts';
+import type { UpdateChatProfile } from '#contracts';
 import { modelRefSchema } from '#contracts/operations';
 import type { IllustrationPreset } from '../../core/illustration-presets.js';
 import type { Palette } from '../../core/theme-palettes.js';
@@ -60,7 +58,6 @@ import {
   type Connection,
   type ModelPreset,
   type Library,
-  type Asset,
 } from '../../core/product.js';
 import type { RunSnapshot, Resource } from '../../core/types.js';
 import {
@@ -116,7 +113,6 @@ import { independentTextMedia } from '../chat/chat-media.js';
 import { pruneEntityProjectionImagesInTransaction } from './narrative-graph-store.js';
 import { validateNativeWork, type NativeWork } from '../../core/native-work.js';
 import { assertPackageImageReferences } from '../illustration/package-image-references.js';
-import { decodeImage } from '../illustration/package-images.js';
 import { assertPackageMediaReferences } from './package-media.js';
 import { validateLoreContextPolicy } from '../../core/lore-context.js';
 import type { WorkSession } from '../../core/work-fields.js';
@@ -1478,99 +1474,6 @@ export class ProductStore {
       throw new AppError(403, 'PROVIDER_CONNECTION_UNAVAILABLE');
     return structuredClone(connection);
   }
-  assets(chatId?: string, includeHidden = false): Asset[] {
-    const visible = includeHidden
-      ? ''
-      : " AND NOT EXISTS (SELECT 1 FROM library_hidden WHERE kind='asset' AND id=assets.id)";
-    return (
-      (chatId
-        ? this.db.prepare(`SELECT body FROM assets WHERE chat_id=?${visible}`).all(chatId)
-        : this.db.prepare(`SELECT body FROM assets WHERE 1=1${visible}`).all()) as Row[]
-    ).map((r) => parse(r.body));
-  }
-  asset(id: string) {
-    const r = this.db
-      .prepare(
-        'SELECT a.body,a.hash,i.bytes FROM assets a JOIN image_blobs i ON i.hash=a.hash WHERE a.id=?'
-      )
-      .get(id) as Row | undefined;
-    if (!r) throw new AppError(404, 'IMAGE_NOT_FOUND');
-    const bytes = readExternalBlob(this.db, String(r.hash), r.bytes as Uint8Array | null);
-    if (!bytes) throw new AppError(404, 'IMAGE_NOT_FOUND');
-    return { asset: parse(r.body) as Asset, bytes };
-  }
-  createAsset(
-    chatId: string,
-    {
-      mime,
-      base64,
-      generationMeta,
-      ...details
-    }: ChatAssetDetails & {
-      mime: string;
-      base64: string;
-      generationMeta?: StoredImage['generationMeta'];
-    }
-  ) {
-    this.store.writableChat(chatId);
-    const image = decodeImage(mime, base64);
-    return this.insertAsset(chatId, image.mime, image.hash, details, {
-      ...image,
-      ...(generationMeta ? { generationMeta } : {}),
-    });
-  }
-  writableAsset(chatId: string, assetId: string): Asset {
-    this.store.writableChat(chatId);
-    const row = this.db
-      .prepare('SELECT body FROM assets WHERE id=? AND chat_id=?')
-      .get(assetId, chatId) as Row | undefined;
-    if (!row || this.isHidden('asset', assetId)) throw new AppError(409, 'REVISION_CONFLICT');
-    return parse(row.body) as Asset;
-  }
-
-  reuseIllustrationAsset(chatId: string, image: { hash: string; mime: string; caption: string }) {
-    const row = this.db
-      .prepare(`SELECT body FROM assets a WHERE chat_id=? AND hash=?
-      AND NOT EXISTS (SELECT 1 FROM library_hidden WHERE kind='asset' AND id=a.id)
-      ORDER BY rowid LIMIT 1`)
-      .get(chatId, image.hash);
-    if (row) return parse(row.body) as Asset;
-    const caption = image.caption.trim();
-    const asset = this.insertAsset(chatId, image.mime, image.hash, {
-      title: caption.slice(0, 200).replace(/[\uD800-\uDBFF]$/u, '') || '삽화',
-      description: caption.slice(0, 2000).replace(/[\uD800-\uDBFF]$/u, ''),
-      actor: '',
-      outfit: '',
-      location: '',
-      allowedUse: 'profile',
-    });
-    this.store.event(chatId, 'asset.created', asset.id);
-    return asset;
-  }
-
-  private insertAsset(
-    chatId: string,
-    mime: string,
-    hash: string,
-    details: ChatAssetDetails,
-    upload?: StoredImage
-  ) {
-    const id = randomUUID();
-    const result: Asset = {
-      id,
-      chatId,
-      revision: 1,
-      ...details,
-      mime,
-      hash,
-      url: `/api/assets/${id}`,
-    };
-    if (upload) storeImage(this.db, upload);
-    this.db
-      .prepare('INSERT INTO assets VALUES(?,?,?,?)')
-      .run(id, chatId, json(result), result.hash);
-    return result;
-  }
   library(): Library & { connections: Connection[] };
   library(summary: boolean): Library;
   library(summary = false): Library {
@@ -1608,7 +1511,7 @@ export class ProductStore {
           }))
         : connections,
       models,
-      assets: summary ? [] : this.assets(),
+      assets: summary ? [] : this.store.assets.list(),
     };
   }
 }

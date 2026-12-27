@@ -400,7 +400,7 @@ describe('illustration preset preview images', () => {
         JSON.stringify({ width: 640, height: 480, caption: '노을 항구' }),
         now
       );
-    const chatRefAsset = created.store.product.reuseIllustrationAsset(chat.id, {
+    const chatRefAsset = created.store.assets.reuseIllustration(chat.id, {
       hash: refWebp.hash,
       mime: 'image/webp',
       caption: '레퍼런스 샘플',

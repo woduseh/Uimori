@@ -459,7 +459,7 @@ describe('illustration runner through the Codex image turn', () => {
 test('one separate Codex planning call prepares every cut and passes each prompt unchanged to image generation', async () => {
   const store = createTestStore();
   const { chat, source } = chatWithSource(store);
-  const reference = store.product.createAsset(chat.id, {
+  const reference = store.assets.create(chat.id, {
     title: 'Mira character reference',
     mime: 'image/png',
     base64: PNG_BASE64,

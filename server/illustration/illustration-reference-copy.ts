@@ -29,8 +29,8 @@ export function captureIllustrationReferences(
       ...(item.outfits?.flatMap((slot) => (slot.referenceRef ? [slot.referenceRef] : [])) ?? []),
     ]),
   ]);
-  const images = store.product
-    .assets(chatId)
+  const images = store.assets
+    .list(chatId)
     .filter((item) => used.has(item.id))
     .map((item) => ({
       ref: item.id,
@@ -143,7 +143,7 @@ export function restoreIllustrationReferences(
       ? readBinary?.(image.base64).toString('base64')
       : image.base64;
     if (!base64) throw new AppError(400, 'CHAT_BACKUP_INVALID');
-    const created = store.product.createAsset(chatId, { ...asset, base64 });
+    const created = store.assets.create(chatId, { ...asset, base64 });
     remap.set(ref, created.id);
   }
   updateIllustrationReferences(
