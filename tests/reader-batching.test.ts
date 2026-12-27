@@ -206,6 +206,7 @@ describe('reader batching and preloaded context threading', () => {
       before.runs.find((run) => run.id === first.runId)
     );
     expect(prior.jobsBySource.get(first.id)).toHaveLength(1);
+    expect(groups.jobsBySource).toBe(prior.jobsBySource);
     expect(groups.jobsBySource.get(first.id)).toBe(prior.jobsBySource.get(first.id));
     expect(prior.activitiesBySource.get(first.id)?.[0]?.kind).toBe('main');
     expect(groups.activitiesBySource.get(first.id)).toBe(prior.activitiesBySource.get(first.id));

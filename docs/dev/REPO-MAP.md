@@ -37,6 +37,7 @@
 | 도우미로 작품 편집 | `server/helper/unified-work-document.ts`, `server/helper/helper-asset-tools.ts`, `server/library/work-undo.ts` | `tests/v2-unified-work-and-undo.test.ts`, `tests/agent-tool-contract.test.ts` |
 
 - **채팅·실행·스트림·재시도**: `server/execution/run-executor.ts`, `server/execution/main-request.ts`, `server/chat/`, `web/features/story/useStory.ts`
+- **리더**: `web/features/workspace/StoryReaderStage.tsx`에서 화면을 조립한다. 인접 장면 갱신과 재시도 표시는 `StoryReaderConversation.tsx`와 `useReaderSceneIndex.ts`, 작품 상태와 스크립트는 `useStoryReaderRuntime.tsx`, 페이지 응답 병합은 `web/features/story/reader-page-cache.ts`에서 확인한다.
 - 원고 문단과 검색 위치는 `core/source-blocks.ts`에서 정한다. `server/chat/manuscript-search-worker.ts`는 소스에서도 직접 실행하므로 상대 경로로 가져오는 런타임 모듈은 `.ts`로 적는다. 배포 빌드에서 `tsconfig.server.json`이 `.js`로 바꾼다. 색인 전후 위치는 `tests/reader-batching.test.ts`에서 검사한다.
 - **프로바이더·배치·Deferred·Codex**: `core/vertex-protocol.ts`, `core/vertex-decoder.ts`, `core/anthropic-protocol.ts`, `server/providers/provider-runtime.ts`, `server/providers/provider-batch.ts`, `server/providers/codex-runtime.ts`, `web/features/providers/ProviderManagement.tsx`
 - **Risu 네이티브·내보내기/가져오기**: `server/risu/risu-native-runtime.ts`, `server/risu/risu-native-lua-session.ts`, `server/risu/risu-export.ts`, `server/risu/risu-import.ts`, `web/features/reader/story-ui-catalog.tsx`

@@ -17,12 +17,18 @@ function append<T>(groups: Map<string, T[]>, id: string, item: T) {
 // A single changed scene should not give every other memoized row a new list.
 function reuseGroups<T>(previous: Map<string, T[]> | undefined, next: Map<string, T[]>) {
   if (!previous) return next;
+  let unchanged = previous.size === next.size;
   for (const [id, list] of next) {
     const old = previous.get(id);
     if (old && old.length === list.length && list.every((value, index) => value === old[index]))
       next.set(id, old);
+    else unchanged = false;
   }
-  return next;
+  return unchanged ? previous : next;
+}
+
+export function presentationRefreshKey(revision: string | undefined, botAssetsEnabled: boolean) {
+  return `${revision ?? ''}:${botAssetsEnabled ? 1 : 0}`;
 }
 
 export function groupReaderScenes(
