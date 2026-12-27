@@ -1,6 +1,6 @@
 import { sceneInContext } from '../../core/scene-context.js';
 import { visibleStoryHistory } from '../../core/narrative-visibility.js';
-import { createIndexedEntityCatalogFilter } from '../../core/entity-projection.js';
+import { createIndexedEntityCatalogFilter } from '../../core/entity-index.js';
 import { resolveWorkVisualPresentation } from '../../core/native-visual-scene.js';
 import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
 import {

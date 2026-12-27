@@ -108,6 +108,9 @@
   align-items: center;
   gap: 4px 6px;
 }
+.request-preview-semantic-chips > .ui-badge {
+  white-space: normal;
+}
 .request-preview-semantic-meta {
   margin: 0;
   display: grid;

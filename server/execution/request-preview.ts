@@ -211,18 +211,17 @@ function buildDeliveryReceipt(
       indexedCount,
       discoverableCount,
     };
-    if (entityResources.length > 0 || preloadedCount > 0) {
+    if (entityResources.length > 0 || preloadedCount > 0 || indexedCount > 0) {
+      const parts = [`목록 ${indexedCount}건`, `이번 장면 참고 ${preloadedCount}건`];
+      if (discoverableCount) parts.push(`상세 조회 가능 ${discoverableCount}건`);
       entries.push({
         key: 'cast',
         label: '인물과 설정 자료',
         setting: nar.effectivePolicy.context.preloadActiveCast
-          ? '등장인물 자동 선적재'
-          : '직접 지정만 선적재',
+          ? '관련 인물과 설정 자동 선택'
+          : '직접 지정한 항목만',
         status: discoverableCount > 0 ? 'discoverable' : 'applied',
-        detail:
-          discoverableCount > 0
-            ? `활성 캐스트 ${preloadedCount}명 선적재 · 상세 설정 ${discoverableCount}건은 필요시 도구로 조회 가능`
-            : `활성 캐스트 ${preloadedCount}명 선적재`,
+        detail: parts.join(' · '),
       });
     }
   }

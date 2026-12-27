@@ -495,17 +495,11 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
     const started = performance.now();
     const cast = selectActiveCast(visible, {
       request: '김민수가 문을 열고 들어왔다.',
-      history: [
-        {
-          revision: 's1',
-          text: visible.history[0]!.kind === 'verbatim' ? visible.history[0]!.text : '',
-        },
-      ],
     });
     const elapsedMs = performance.now() - started;
 
-    expect(cast.cast.find((c) => c.entityId === 'e-minsu')?.role).toBe('present');
-    expect(cast.cast.find((c) => c.entityId === 'e-seoha')?.role).toBe('present');
+    expect(cast.cast.find((c) => c.entityId === 'e-minsu')?.role).toBe('reference');
+    expect(cast.cast.find((c) => c.entityId === 'e-seoha')?.role).toBe('reference');
     expect(elapsedMs).toBeLessThan(150);
   });
 

@@ -13,7 +13,8 @@ import { buildCodexNativeRequest, buildCodexTurn } from '../core/codex-protocol.
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { defaultCreativePolicy, type CreativePolicy } from '../core/creative-policy.js';
 import type { NativeCreativeProgramV1 } from '../core/creative-preset.js';
-import { renderCanonEntityIndex, renderNarrativeTurnFrame } from '../core/entity-projection.js';
+import { buildCanonEntityIndex } from '../core/entity-index.js';
+import { renderNarrativeTurnFrame } from '../core/entity-projection.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
@@ -23,7 +24,6 @@ import { encodeResponses } from '../core/openai-protocol.js';
 import { buildMainInput, executeTool, roleResources } from '../core/provider.js';
 import { isSemanticProviderPrompt } from '../core/provider-prompt.js';
 import { SEMANTIC_DYNAMIC_HOST_CONTEXT_ID } from '../core/semantic-prompt-ir.js';
-import { sha256Hex } from '../core/sha256.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
 import { createApp } from '../server/app.js';
@@ -803,18 +803,12 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
 
     // Turning off inference keeps the focus while omitting incidental characters.
     const focalOnly = selectActiveCast(vis, {
-      history: extraChars.map((c, idx) => ({
-        revision: `s-${idx}`,
-        text: `${c.name}가 걸어왔다.`,
-        contentHash: sha256Hex(`${c.name}가 걸어왔다.`),
-      })),
       request: '등대 앞에서 대화한다.',
       autoInfer: false,
     });
     expect(focalOnly.cast.map((item) => item.entityId)).toEqual([alice.id]);
     const manualOnlyCast = selectActiveCast(vis, {
       request: '이어 간다.',
-      history: [],
       openingStaging: {
         presentIds: [bruno.id],
         absentIds: [extraChars[0]!.id],
@@ -1301,27 +1295,19 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       },
       []
     );
-    const indexMd = renderCanonEntityIndex(visAuto);
+    const indexMd = buildCanonEntityIndex(visAuto).markdown;
     expect(indexMd).not.toMatch(/있어요|두었어요|판단하세요/u);
     expect(indexMd).not.toContain(`entity:${work.id}:`);
 
-    const gazeText = '서하가 도윤을 바라보며 조용히 고개를 끄덕였다.';
     const castAuto = selectActiveCast(visAuto, {
-      history: [{ revision: 's-gaze', text: gazeText, contentHash: sha256Hex(gazeText) }],
       request: '서하가 도윤을 바라보며 고개를 끄덕인다.',
     });
-    // Korean accusative co-presence ('도윤을 바라보며') detects present, while mental-only ('도윤을 떠올리며') does NOT cause FP!
-    expect(castAuto.cast.some((e) => e.entityId === companion.id && e.role === 'present')).toBe(
-      true
-    );
-    const mentalText = '서하는 홀로 창밖을 보며 도윤을 떠올렸다.';
     const mentalOnlyCast = selectActiveCast(visAuto, {
-      history: [{ revision: 's-mental', text: mentalText, contentHash: sha256Hex(mentalText) }],
       request: '서하는 홀로 도윤을 떠올리며 편지를 계속 적는다.',
     });
-    expect(
-      mentalOnlyCast.cast.some((e) => e.entityId === companion.id && e.role === 'present')
-    ).toBe(false);
+    for (const refs of [castAuto, mentalOnlyCast]) {
+      expect(refs.cast.find((e) => e.entityId === companion.id)?.role).toBe('reference');
+    }
 
     const autoPolicy = defaultCreativePolicy('novel');
     autoPolicy.perspective = { person: 'auto', distance: 'auto', unreliableNarrator: false };

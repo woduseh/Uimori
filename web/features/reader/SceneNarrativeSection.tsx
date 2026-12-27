@@ -26,9 +26,9 @@ import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { HistoryIcon } from '../../ui/ui-icons.js';
 import {
-  CAST_ROLE_LABELS,
   DISCLOSURE_POLICY_LABELS,
   HOLDER_STATE_LABELS,
+  formatCastReference,
   formatLedgerEventOpLabel,
   formatPerspectiveSummary,
   hasTurnFrameHeadChanged,
@@ -332,11 +332,14 @@ export function SceneNarrativeSection({
           )}
           {receipt?.cast && receipt.cast.length > 0 && (
             <div>
-              <dt>{'등장 인물'}</dt>
+              <dt>{'참고한 인물과 설정'}</dt>
               <dd className="scene-narrative-cast-chips">
                 {receipt.cast.map((entry) => (
-                  <Badge key={entry.entityId} tone="outline">
-                    {`${entityNameById.get(entry.entityId) ?? entry.entityId} (${CAST_ROLE_LABELS[entry.role]}, T${entry.tiers.join('+')})`}
+                  <Badge key={entry.entityId} tone={entry.role === 'focal' ? 'accent' : 'outline'}>
+                    {formatCastReference(
+                      entityNameById.get(entry.entityId) ?? entry.entityId,
+                      entry.role
+                    )}
                   </Badge>
                 ))}
               </dd>

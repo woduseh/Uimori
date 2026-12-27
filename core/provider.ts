@@ -35,7 +35,7 @@ import {
 import type { ModelInput, Resource, RunSnapshot, ToolEvent } from './types.js';
 import { executeStoryRead, STORY_READ_NAMES } from './story-context.js';
 import { visibleStoryHistory } from './narrative-visibility.js';
-import { createIndexedEntityCatalogFilter } from './entity-projection.js';
+import { createIndexedEntityCatalogFilter } from './entity-index.js';
 import { validateSourceHistory } from './source-history.js';
 import { projectStoryUiText } from '#story-ui';
 import {

@@ -334,7 +334,6 @@ export function captureRunVisualReceipt(
     const castResult = selectActiveCast(visible, {
       openingStaging,
       request: '',
-      history: [],
       work: nativeWork.work,
       autoInfer: true,
     });
@@ -343,7 +342,6 @@ export function captureRunVisualReceipt(
       visuals: nativeWork.work.visuals,
       entities: visible.entities,
       cast: castResult.cast,
-      candidates: castResult.candidates,
       activeLocationId: castResult.activeLocationId,
       openingPresetId,
       openingStaging,

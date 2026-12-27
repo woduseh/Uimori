@@ -1,4 +1,3 @@
-import type { CastRole } from '../../../core/cast-selection.js';
 import type {
   CreativeMode,
   PerspectiveDistance,
@@ -17,6 +16,7 @@ import type {
 } from '../../../core/narrative-entities.js';
 import type {
   FactType,
+  NarrativeCastReceiptEntry,
   NarrativeLedgerEvent,
   PerspectiveOverride,
 } from '../../../core/narrative-ledger.js';
@@ -87,7 +87,8 @@ export const FACT_TYPE_LABELS: Record<FactType, string> = {
   world: '세계',
 };
 
-export const CAST_ROLE_LABELS: Record<CastRole, string> = {
+const CAST_ROLE_LABELS: Record<NarrativeCastReceiptEntry['role'], string | null> = {
+  reference: null,
   focal: '초점',
   present: '함께 있음',
   remote: '원격',
@@ -95,6 +96,11 @@ export const CAST_ROLE_LABELS: Record<CastRole, string> = {
   absent: '부재',
   background: '배경',
 };
+
+export function formatCastReference(name: string, role: NarrativeCastReceiptEntry['role']): string {
+  const label = CAST_ROLE_LABELS[role];
+  return label ? `${name} (${label})` : name;
+}
 
 export const CREATIVE_MODE_LABELS: Record<CreativeMode, string> = {
   novel: '소설',

@@ -21,6 +21,10 @@ import {
 } from '../server/chat/chat-variables.js';
 import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import { resolveFlashbackReadScope } from '../server/execution/flashback-scope.js';
+import {
+  resolveNarrativeContext,
+  resolveReaderPresentationNarrative,
+} from '../server/story/narrative-context.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
 import { readRunSnapshot, readStoredRunSnapshot } from '../server/execution/run-projections.js';
 import { retryRun } from '../server/execution/run-retry.js';
@@ -279,6 +283,24 @@ function seedFlashbackLetterWorld(store: Store) {
 
 describe('Uimori v0.58.2 surgical bug fixes', () => {
   describe('Bug 1: Flashback readScope preserved and remapped on chat copy AND backup export/restore', () => {
+    test('writer and reader references use the flashback prefix even if the input carries the entire later branch', () => {
+      const store = makeStore();
+      const { s1, s2, s3 } = seedFlashbackLetterWorld(store);
+      const frozen = readRunSnapshot(store, s3.runId!);
+      const input = { ...frozen, history: store.history(s2.id) };
+      expect(JSON.stringify(input.history)).toContain('SCENE2_FUTURE_SPOILER');
+      const writer = resolveNarrativeContext(store, input, { consumeDirection: false })!.narrative;
+      const reader = resolveReaderPresentationNarrative(store, input)!;
+      for (const view of [writer, reader]) {
+        expect(view.visibleHistory.map((item) => item.sourceId)).toEqual([s1.id]);
+        expect(view.timeAnchor?.sourceId).toBe(s1.id);
+        expect(JSON.stringify(view)).not.toMatch(
+          /SCENE2_FUTURE_SPOILER|S2_FUTURE_HAND_BANDAGE_882|FATHER_INTERCEPTED_LETTERS_SPOILER_991/u
+        );
+      }
+      expect(input.history).toHaveLength(2);
+    });
+
     test('Sia repro: chat copy (forkChat), JSON backup, and .uimori archive all preserve flashback readScope across translation, illustration, and retry without leaking Scene 2', async () => {
       const store = makeStore();
       const { work, chat, s1, s2, s3 } = seedFlashbackLetterWorld(store);
@@ -1111,10 +1133,32 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
       // Active participants Yujin & Seoha -> 서점 (neither default 찻집 nor off-screen 해변!)
       const castYs = selectActiveCast(visible, {
         request: '서하가 유진에게 책을 건넸다.',
-        history: store.history(fx.s1.id),
         work: fx.work.work,
       });
       expect(castYs.activeLocationId).toBe(fx.bookshop.id);
+
+      // The request can name a character explicitly staged elsewhere without
+      // moving the opening or silently turning that character into a participant.
+      for (const absentIds of [[], [fx.minjae.id]]) {
+        const staged = selectActiveCast(visible, {
+          openingStaging: { presentIds: [fx.yujin.id], absentIds },
+          request: '민재는 여기 없다.',
+          work: fx.work.work,
+        });
+        expect(staged.activeLocationId).toBe(fx.bookshop.id);
+        expect(staged.cast.find((entry) => entry.entityId === fx.minjae.id)?.role).toBe(
+          absentIds.length ? 'absent' : 'reference'
+        );
+      }
+      expect(
+        selectActiveCast(
+          { ...visible, history: [] },
+          {
+            openingStaging: { absentIds: [fx.minjae.id] },
+            request: '민재 이야기가 나왔다.',
+          }
+        ).activeLocationId
+      ).toBe(fx.teahouse.id);
 
       // Explicit scene-wide location update (no entityIds/subjectEntityId) DOES update auto POV scene location!
       store.narrativeLedger.appendEvent(fx.chat.id, {

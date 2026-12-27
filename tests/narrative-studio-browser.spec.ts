@@ -293,7 +293,7 @@ test('work settings save only explicit choices and can return to prompt defaults
     '기본 시점 인칭',
     '기본 초점 인물',
     '신뢰할 수 없는 서술자',
-    '활성 등장인물 자동 선적재',
+    '관련 인물과 설정 자동 선택',
   ];
   for (const name of choices) await expect(field(name)).toHaveValue('');
   await field('구도').selectOption('ensemble');
@@ -306,7 +306,7 @@ test('work settings save only explicit choices and can return to prompt defaults
   await expect(field('기본 초점 인물')).toHaveValue('');
   await field('기본 초점 인물').selectOption(entities[1]!.id);
   await field('신뢰할 수 없는 서술자').selectOption('off');
-  await field('활성 등장인물 자동 선적재').selectOption('off');
+  await field('관련 인물과 설정 자동 선택').selectOption('off');
   expect(await save()).toHaveProperty('work.policy', {
     frame: 'ensemble',
     context: { epistemicMode: 'strict', preloadActiveCast: false },
@@ -555,6 +555,15 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
       policy: { perspective: { person: 'third', distance: 'limited', focalEntityId: yujin!.id } },
     },
   });
+  const archiveName = '안개가걷히는날에만문을여는북쪽항만등대관리소부설고문서보관실'.repeat(2);
+  await apiJson(request, 'POST', `/api/content/${content.id}/narrative-entities`, {
+    slug: 'archive',
+    kind: 'location',
+    name: archiveName,
+    aliases: ['보관실'],
+    summaryMd: '등대의 오래된 기록을 보존한다.',
+  });
+  const prompt = '유진이 서하에게 전화를 걸어 보관실 이야기를 꺼낸다.';
   const chat = await apiJson<Chat>(request, 'POST', '/api/chats', {
     title: `${title} 채팅`,
     botId: content.id,
@@ -610,7 +619,7 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
     await setChatMainRoute(previewModel.id);
     await page.reload();
 
-    await page.getByLabel('다음 장면 요청').fill('유진이 젖은 우산을 접고 서점 문을 연다.');
+    await page.getByLabel('다음 장면 요청').fill(prompt);
     await page.getByLabel('입력창 더보기', { exact: true }).click();
     await page.getByRole('button', { name: '다음 요청 미리보기', exact: true }).click();
     const previewDialog = page.getByRole('dialog', { name: '다음 요청 미리보기', exact: true });
@@ -620,6 +629,12 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
     await expect(semanticCard).toContainText('Turn Frame과 캐시 경계');
     await expect(semanticCard).toContainText('Semantic IR');
     await expect(semanticCard).toContainText('3인칭 제한');
+    await expect(semanticCard).toContainText('참고한 인물과 설정');
+    await expect(semanticCard.getByText('서하', { exact: true })).toBeVisible();
+    await expect(semanticCard).not.toContainText('서하 (원격)');
+    const archive = semanticCard.getByText(archiveName, { exact: true });
+    await expect(archive).toBeVisible();
+    expect(await archive.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await expect(semanticCard).toContainText('비공개 비밀 1건 차단');
     await expect(semanticCard).toContainText('캐시 앵커');
     await expect(previewDialog).not.toContainText('지하실 열쇠를 숨겼다');
@@ -632,7 +647,7 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
       },
     });
     await page.reload();
-    await page.getByLabel('다음 장면 요청').fill('유진이 젖은 우산을 접고 서점 문을 연다.');
+    await page.getByLabel('다음 장면 요청').fill(prompt);
 
     await page.getByLabel('입력창 더보기', { exact: true }).click();
     await page.getByRole('button', { name: '다음 요청 미리보기', exact: true }).click();
@@ -645,7 +660,7 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
   }
   await page.reload();
 
-  await sendPromptAndWait(page, request, '유진이 젖은 우산을 접고 서점 문을 연다.');
+  await sendPromptAndWait(page, request, prompt);
   const afterSendFrame = await apiJson<{ directionActiveForHead: boolean }>(
     request,
     'GET',
@@ -669,6 +684,14 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
   await expect(sceneNarrative).toBeVisible();
   await expect(sceneNarrative).toContainText('이 장면의 상태 변화');
   await expect(sceneNarrative).toContainText('3인칭 제한, 유진');
+  await expect(sceneNarrative).toContainText('참고한 인물과 설정');
+  await expect(sceneNarrative.getByText('서하', { exact: true })).toBeVisible();
+  await expect(sceneNarrative).not.toContainText('서하 (원격)');
+  const savedArchive = sceneNarrative.getByText(archiveName, { exact: true });
+  await expect(savedArchive).toBeVisible();
+  expect(await savedArchive.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+    1
+  );
   await expect(sceneNarrative).toContainText('이번 장면 공개 허용 1건');
 
   const visibilityControl = sceneNarrative.getByTestId('scene-visibility-control');

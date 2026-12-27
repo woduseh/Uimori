@@ -1,4 +1,3 @@
-import type { CastRole } from './cast-selection.js';
 import type { ContextBudget } from './context-budget.js';
 import type { TurnFrameTelemetry } from './entity-projection.js';
 import type { CreativeMode, CreativePolicy, EpistemicMode } from './creative-policy.js';
@@ -84,7 +83,11 @@ export type RequestPreviewNarrative = {
   epistemicMode?: EpistemicMode;
   withheldSecretCount?: number;
   cast?: readonly NarrativeCastReceiptEntry[];
-  activeCast?: readonly { entityId: string; name: string; role: CastRole }[];
+  activeCast?: readonly {
+    entityId: string;
+    name: string;
+    role: NarrativeCastReceiptEntry['role'];
+  }[];
   factCount?: number;
   openThreadCount?: number;
   hybridStrictUnverified?: boolean;

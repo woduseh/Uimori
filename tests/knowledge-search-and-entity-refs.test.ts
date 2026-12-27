@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { defaultCreativePolicy } from '../core/creative-policy.js';
+import { buildCanonEntityIndex, buildEntityResourceAliases } from '../core/entity-index.js';
+import { selectActiveCast } from '../core/cast-selection.js';
+import { selectVoicesForCast } from '../core/voice-selection.js';
 import {
-  buildCanonEntityIndex,
-  buildEntityResourceAliases,
   projectVisibleEntityResources,
+  renderNarrativeTurnFrame,
 } from '../core/entity-projection.js';
 import type { VisibleEntity, VisibleNarrativeContext } from '../core/narrative-visibility.js';
 import { executeTool, KNOWLEDGE_SEARCH_TOKENS } from '../core/provider.js';
@@ -77,7 +79,6 @@ function makeSnapshot(
             policyKey: 'p1',
             effectivePolicy: defaultCreativePolicy('novel'),
             cast: [],
-            candidates: [],
             canonEntityIndexMd: '',
             turnFrameMd: '',
             visibleResources: resources,
@@ -290,7 +291,102 @@ describe('knowledge.search payload slimming while preserving KNOWLEDGE_SEARCH_TO
 });
 
 describe('<entity_index> short entity:<slug> references', () => {
-  test('emits entity:<slug> in both static-sheet and adaptive Tier-0 modes, omits blank slugs, and resolves directly in knowledge.read', () => {
+  test('a name-only entry has a readable public key without exposing private voice notes', () => {
+    const entity = makeEntity({
+      id: 'uuid-pilot',
+      slug: 'pilot',
+      name: '항해사',
+      voiceProfile: { interiorityMd: 'NEVER_INDEX_INTERIOR' },
+    });
+    const visible = makeVisible([entity]);
+    expect(buildCanonEntityIndex(visible).markdown).toContain('entity:pilot');
+    const resources = projectVisibleEntityResources(visible, 'work-1', 'chat-test', 1);
+    const snap = makeSnapshot(resources, buildEntityResourceAliases(visible.entities, 'work-1'));
+    const read = executeTool(snap, {
+      callId: 'name-only',
+      name: 'knowledge.read',
+      args: { ids: ['entity:pilot'] },
+    });
+    expect(read.denied).toBe(false);
+    expect(JSON.stringify(read.result)).toContain('항해사');
+    expect(JSON.stringify(read.result)).not.toContain('NEVER_INDEX_INTERIOR');
+  });
+
+  test('oversized reference sets leave resolvable keys and only public voice material in lookup', () => {
+    const entities = Array.from({ length: 24 }, (_, i) =>
+      makeEntity({
+        id: 'id-' + i,
+        slug: 'crew-' + i,
+        name: '항해사' + i,
+        summaryMd: `CREW_SUMMARY_${i}`,
+        sceneBriefMd:
+          `CREW_BRIEF_${i}: ` + '빛바랜 해도 위의 섬과 등대 위치를 대조한다. '.repeat(68),
+        voiceProfile: { baselineMd: `VOICE_${i}`, interiorityMd: 'NEVER_INDEX_INTERIOR' },
+      })
+    );
+    const visible = makeVisible(entities);
+    const baseline = {
+      id: 'public',
+      entityId: 'id-23',
+      title: '인사',
+      textMd: 'BASELINE_EXAMPLE',
+      channel: 'dialogue',
+      partnerIds: [],
+      situationTags: [],
+      intentTags: [],
+      priority: 1,
+    };
+    visible.voiceSeeds = [
+      { ...baseline, publicBaseline: true },
+      { ...baseline, id: 'restricted', textMd: 'REVEAL_ONLY_EXAMPLE' },
+      { ...baseline, id: 'thought', channel: 'interior', textMd: 'PRIVATE_THOUGHT' },
+    ];
+    const policy = defaultCreativePolicy('novel');
+    const request = entities.map((e) => e.name).join(', ');
+    const canon = buildCanonEntityIndex(visible);
+    expect(canon.staticSheetEntityIds).toHaveLength(0);
+    const cast = selectActiveCast(visible, { request });
+    const voices = selectVoicesForCast(visible, cast.cast, { policy, request });
+    const frame = renderNarrativeTurnFrame(visible, cast, voices, policy, 'work-1', {
+      canon,
+      request,
+    });
+    expect(frame.turnFrameMd).toContain('CREW_BRIEF_0:');
+    expect(frame.turnFrameMd).not.toContain('CREW_BRIEF_23:');
+    expect(frame.turnFrameMd).toContain('`entity:crew-23`');
+    expect(frame.loadedResourceIds).not.toContain('entity:work-1:id-23');
+    expect(frame.telemetry.sections.activeCast.tokens).toBeLessThanOrEqual(12_000);
+    const read = (
+      uncachedVoice: 'off' | 'compact' | 'situational',
+      audience: 'writer' | 'reader' = 'writer'
+    ) => {
+      const resources = projectVisibleEntityResources(
+        { ...visible, scope: { ...visible.scope, audience } },
+        'work-1',
+        'chat-test',
+        1,
+        { uncachedVoice }
+      );
+      const snap = makeSnapshot(resources, buildEntityResourceAliases(entities, 'work-1'));
+      return JSON.stringify(
+        executeTool(snap, {
+          callId: 'overflow',
+          name: 'knowledge.read',
+          args: { ids: ['entity:crew-23'] },
+        }).result
+      );
+    };
+    const full = read('situational');
+    expect(full).toContain('CREW_BRIEF_23:');
+    expect(full).toContain('VOICE_23');
+    expect(full).toContain('BASELINE_EXAMPLE');
+    expect(full).not.toMatch(/NEVER_INDEX_INTERIOR|REVEAL_ONLY_EXAMPLE|PRIVATE_THOUGHT/u);
+    expect(read('compact')).not.toContain('BASELINE_EXAMPLE');
+    expect(read('off')).not.toContain('VOICE_23');
+    expect(read('situational', 'reader')).not.toContain('VOICE_23');
+  });
+
+  test('emits entity:<slug> in full and abbreviated indexes, omits blank slugs, and resolves directly in knowledge.read', () => {
     const kazusa = makeEntity({
       id: 'uuid-kazusa',
       slug: 'kyouyama-kazusa',
@@ -309,14 +405,14 @@ describe('<entity_index> short entity:<slug> references', () => {
       summaryMd: '슬러그가 비어 있는 테스트 장소.',
     });
 
-    // 1. Static-sheet mode (small cast <= 8,000 tokens)
+    // 1. Static-sheet mode (small cast <= 16,000 tokens)
     const staticBuilt = buildCanonEntityIndex(makeVisible([kazusa, noSlug]));
     expect(staticBuilt.markdown).toContain('[인물 · entity:kyouyama-kazusa]');
     expect(staticBuilt.markdown).toContain('[장소]: 슬러그가 비어 있는 테스트 장소.');
     expect(staticBuilt.markdown).not.toContain('uuid-noslug');
     expect(staticBuilt.markdown).not.toContain('uuid-kazusa');
 
-    // 2. Adaptive Tier-0 mode (large cast > 8,000 tokens -> falls back from static-sheet)
+    // 2. Abbreviated index (large cast > 16,000 tokens)
     const largeCast: VisibleEntity[] = [
       kazusa,
       noSlug,
@@ -327,7 +423,7 @@ describe('<entity_index> short entity:<slug> references', () => {
           kind: 'character',
           name: `Student ${i}`,
           summaryMd: `Summary for student ${i} at Trinity Academy.`,
-          sceneBriefMd: `Detailed scene brief for student ${i}. `.repeat(12),
+          sceneBriefMd: `Detailed scene brief for student ${i}. `.repeat(24),
         })
       ),
     ];

@@ -139,7 +139,7 @@ const policyFields: Record<string, string> = {
   form: '형식',
   'context/voice': '말투 예문 공급',
   'context/epistemicMode': '인식 경계',
-  'context/preloadActiveCast': '활성 등장인물 자동 선적재',
+  'context/preloadActiveCast': '관련 인물과 설정 자동 선택',
   'perspective/person': '기본 시점 인칭',
   'perspective/distance': '기본 시점 거리',
   'perspective/focalEntityId': '기본 초점 인물',

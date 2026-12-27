@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { ROLE_CAPS, selectActiveCast } from '../core/cast-selection.js';
+import { selectActiveCast } from '../core/cast-selection.js';
 import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
 import {
   contextBudgetForModel,
@@ -19,7 +19,7 @@ import {
   MAX_CANON_ENTITY_INDEX_TOKENS,
   MAX_CANON_INDEX_ALIASES,
   selectCanonIndexAliases,
-} from '../core/entity-projection.js';
+} from '../core/entity-index.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
 import { executeTool } from '../core/provider.js';
@@ -96,7 +96,7 @@ function makeMcpCtx(store: Store): AgentActionContext {
 }
 
 describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked story.search & 450K Budget', () => {
-  test('450K default input budget, 24K auto summary ceiling, 16-present ensemble cap, and adaptive full-summary <entity_index>', () => {
+  test('450K default input budget, 24K auto summary ceiling, one reference list for ensemble turns, and adaptive full-summary <entity_index>', () => {
     expect(DEFAULT_INPUT_TOKEN_LIMIT).toBe(450_000);
     expect(MAX_INPUT_TOKEN_LIMIT).toBe(1_000_000);
     expect(
@@ -113,7 +113,6 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
       }).inputTokenLimit
     ).toBe(900_000);
 
-    expect(ROLE_CAPS.present).toBe(16);
     expect(MAX_VOICE_TOKENS).toBe(10_000);
     expect(MAX_CANON_ENTITY_INDEX_TOKENS).toBe(16_000);
 
@@ -194,29 +193,29 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
 
     // Full aliases remain active for auto-casting even though <entity_index> renders only 1
     const aliasCastResult = selectActiveCast(vis, {
-      history: [],
       request: '별칭C_40이 창문 밖을 바라봤다.',
       autoInfer: true,
     });
     expect(aliasCastResult.cast.some((c) => c.entityId === characters[39]!.id)).toBe(true);
 
-    // Ensemble scene with 12 speaking/acting characters keeps all 12 in present cast (no 6-person hard drop)
-    const sceneProse = characters
-      .slice(0, 12)
-      .map((c) => `${c.name}는 고개를 끄덕이며 말했다.`)
-      .join(' ');
+    // One list preserves the first 24 unique names in request order, even across the old role limits.
+    const named = [...characters].reverse();
     const castResult = selectActiveCast(vis, {
-      history: [{ revision: 's1', text: sceneProse }],
-      request: characters
-        .slice(0, 12)
-        .map((c) => `${c.name}가 말했다.`)
-        .join(' '),
-      autoInfer: true,
+      request: named.map((c) => `${c.name}는 고개를 끄덕이며 말했다.`).join(' '),
     });
-    const presentOrFocal = castResult.cast.filter(
-      (c) => c.role === 'focal' || c.role === 'present'
+    expect(castResult.cast.map((entry) => entry.entityId)).toEqual(
+      named.slice(0, 24).map((c) => c.id)
     );
-    expect(presentOrFocal.length).toBeGreaterThanOrEqual(12);
+    expect(castResult.cast.every((entry) => entry.role === 'reference')).toBe(true);
+    const staged = selectActiveCast(vis, {
+      request: named.map((c) => c.name).join(', '),
+      openingStaging: { presentIds: [characters[0]!.id], absentIds: [characters[1]!.id] },
+    });
+    expect(staged.cast.slice(0, 2)).toMatchObject([
+      { entityId: characters[0]!.id, role: 'present' },
+      { entityId: characters[1]!.id, role: 'absent' },
+    ]);
+    expect(staged.cast).toHaveLength(24);
   });
 
   test('Korean particle stemming, partial-term BM25 ranking, requestText matching, and best-cluster excerpting in story.search', () => {
