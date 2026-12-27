@@ -10,6 +10,7 @@ import type { InputSuggestionSettings, InputSuggestionStats } from '#contracts';
 import type { Chat } from '../core/types.js';
 import type { ModelWorkspace } from '../core/product.js';
 import { postFixtureChat } from './fixtures/chat.js';
+import { control } from './fixtures/browser-test.js';
 import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
 import { preservePromptWorkspace } from './fixtures/prompt-workspace.js';
 import { visualReview } from './fixtures/visual-review.js';
@@ -241,6 +242,58 @@ test('automatic suggestion follows a new completed local turn once, never an old
   expect(attempts).toEqual(['auto']);
   expect(calls).toHaveLength(1);
   await another.close();
+});
+
+test('manual requests preempt the timer, queued turns and navigating away never trigger extra calls', async ({
+  page,
+  request,
+}) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const { calls, chat } = await setup(page, request, 'auto');
+  const triggers: string[] = [];
+  page.on('request', (item) => {
+    if (item.url().endsWith('/input-suggestion')) triggers.push(item.postDataJSON().trigger);
+  });
+  await send(page, '첫 번째 편지.', 1);
+  await manual(page).click();
+  await expect(accept(page)).toBeVisible();
+  await field(page).press('Control+Enter');
+  await expect(field(page)).toHaveValue('');
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  await field(page).press('Escape');
+  await page.clock.fastForward(4000);
+  expect(triggers).toEqual(['manual']);
+
+  await control(request, 'hold', { barrier: 'run' });
+  try {
+    await field(page).fill('두 번째 편지.');
+    await page.getByRole('button', { name: '원문 생성', exact: true }).click();
+    await expect(field(page)).toHaveValue('');
+    await field(page).fill('예약한 세 번째 편지.');
+    await page.getByRole('button', { name: '다음 요청으로 예약' }).click();
+    await expect(page.getByRole('group', { name: '예약한 다음 요청' })).toBeVisible();
+    await field(page).fill('직접 적는 네 번째 편지.');
+  } finally {
+    await control(request, 'release', { barrier: 'run' });
+  }
+  await expect(page.getByTestId('source')).toHaveCount(3);
+  await page.clock.fastForward(4000);
+  await expect(field(page)).toHaveValue('직접 적는 네 번째 편지.');
+  await expect(manual(page)).toHaveCount(0);
+  const other = await body<Chat>(
+    await request.post('/api/chats', {
+      data: { botId: chat.botId, title: '기다리는 동안 옮겨 갈 채팅' },
+    })
+  );
+  await send(page, '직접 적는 네 번째 편지.', 4);
+  await expect(manual(page)).toBeVisible();
+  await page.getByTestId('bot-navigation').getByText(other.title, { exact: true }).click();
+  await expect(page.getByRole('heading', { name: other.title, exact: true })).toBeVisible();
+  await page.clock.fastForward(4000);
+  await expect(field(page)).toHaveValue('');
+  expect(triggers).toEqual(['manual']);
+  expect(calls).toHaveLength(1);
 });
 
 test('typing during a request aborts it and a late response never overwrites or revives the draft', async ({
