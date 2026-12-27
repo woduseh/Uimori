@@ -244,6 +244,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
         ...fields('새 채팅', 'mainLimit', 'webSearch', 'storyUi', 'storyStyle'),
         { label: '생성과 표시', target: 'generationDisplay' },
         ...fields('생성과 표시', 'assets', 'titleLanguage'),
+        ...fields('', 'inputSuggestion'),
         { label: '번역 정책', aliases: ['자동 번역', '번역 작업'], target: 'translationPolicy' },
         ...fields(
           '번역 정책',

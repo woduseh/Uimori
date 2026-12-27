@@ -10,6 +10,7 @@ import type { Store } from '../store.js';
 import { promptWorkspace, savePromptWorkspace } from './prompt-workspace.js';
 import { recordPromptWorkspaceUpdate } from './prompt-workspace-events.js';
 import { clearChatRefusalFallbackIfHidden } from '../chat/chat-generation-defaults.js';
+import { clearHiddenSuggestionModel } from '../chat/input-suggestion-settings.js';
 import { clearTranslationRefusalFallbackIfHidden } from '../execution/auto-translation-defaults.js';
 
 export type LibraryKind =
@@ -65,6 +66,7 @@ export function deleteLibraryItem(
         recordPromptWorkspaceUpdate(store.db);
       }
       clearChatRefusalFallbackIfHidden(store);
+      clearHiddenSuggestionModel(store);
       clearTranslationRefusalFallbackIfHidden(store);
     }
     if (kind === 'content') {

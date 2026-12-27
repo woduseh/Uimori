@@ -10,6 +10,7 @@ import {
 } from '../limits.js';
 import { turnDirectionSchema } from '../narrative/operations.js';
 import {
+  INPUT_SUGGESTION_MAX_CHARS,
   INPUT_TRANSLATION_LANGUAGE_CODES,
   REQUEST_IMAGE_DIMENSION_MAX,
   REQUEST_IMAGE_MAX_COUNT,
@@ -126,6 +127,18 @@ export const selectionRevisionInput = z.discriminatedUnion('target', [
 export type SelectionRevisionInput = z.infer<typeof selectionRevisionInput>;
 export const selectionRevisionResult = z.strictObject({ text: z.string() });
 export type SelectionRevisionResult = z.infer<typeof selectionRevisionResult>;
+
+const suggestInput = z.strictObject({
+  chatId: id,
+  sourceId: id,
+  sourceHash: hash,
+  contextRevision: revision,
+  frameRevision: revision,
+  settingsRevision: revision,
+  suggestionRevision: revision,
+  trigger: z.enum(['manual', 'auto']),
+});
+export type SuggestInput = z.infer<typeof suggestInput>;
 
 export const inputTranslationInput = z.strictObject({
   chatId: id,
@@ -365,6 +378,16 @@ export const readerOperations = {
     'reader.reviseSelection',
     selectionRevisionInput,
     selectionRevisionResult
+  ),
+  suggestInput: defineOperation(
+    'reader.suggestInput',
+    suggestInput,
+    z.strictObject({
+      suggestion: z
+        .string()
+        .refine((s) => [...s].length <= INPUT_SUGGESTION_MAX_CHARS)
+        .nullable(),
+    })
   ),
   translateInput: defineOperation(
     'reader.translateInput',

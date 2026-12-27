@@ -21,6 +21,8 @@ export function inferUsageKind(
       return 'writing';
     case 'translation':
       return 'translation';
+    case 'inputSuggestion':
+      return 'input-suggestion';
     case 'context':
       return 'summary';
     case 'helper':

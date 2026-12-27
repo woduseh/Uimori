@@ -30,6 +30,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useModelSelection } from '../providers/model-selection.js';
 import { StoryUiStyleSelect } from '../reader/StoryUiStyleSelect.js';
+import { InputSuggestionSettingsPanel } from './InputSuggestionSettingsPanel.js';
 import { MainCallLimitField } from '../settings/MainCallLimitField.js';
 import { SettingLabel, settingFields } from '../settings/setting-fields.js';
 import type { SettingTarget } from '../settings/settings-categories.js';
@@ -375,6 +376,10 @@ export function ChatGenerationDefaults() {
                 <option value="story">{'원고 주 언어 따라가기'}</option>
               </select>
             </label>
+          </GenerationGroup>
+
+          <GenerationGroup title="다음 입력 제안" target="inputSuggestion">
+            <InputSuggestionSettingsPanel models={selectableModels} />
           </GenerationGroup>
 
           <GenerationGroup title="번역 정책" target="translationPolicy">

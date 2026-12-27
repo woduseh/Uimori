@@ -16,6 +16,7 @@ export const TRACE_CALL_KINDS = [
   'illustration',
   'illustration-judgment',
   'input-translation',
+  'input-suggestion',
   'judgment',
   'helper',
   'helper-artifact',
@@ -110,6 +111,7 @@ const usageKinds: Record<string, TraceCallKind> = {
   title: 'chat-title',
   translation: 'scene-translation',
   'input-translation': 'input-translation',
+  'input-suggestion': 'input-suggestion',
   helper: 'helper',
   'helper-artifact': 'helper-artifact',
   status: 'legacy-status',
@@ -119,6 +121,7 @@ const usageKinds: Record<string, TraceCallKind> = {
 const modelRoles: Record<string, TraceCallKind> = {
   main: 'writing',
   translation: 'scene-translation',
+  inputSuggestion: 'input-suggestion',
   context: 'summary',
   title: 'chat-title',
   illustration: 'illustration',
@@ -173,6 +176,7 @@ export type TraceCostGroup = 'writing' | 'translation' | 'image' | 'title' | 'ot
 
 export function traceCostGroup(call: Pick<TraceCall, 'kind' | 'owner'>): TraceCostGroup {
   if (call.kind === 'chat-title') return 'title';
+  if (call.kind === 'input-suggestion') return 'other';
   if (call.owner === 'run') return 'writing';
   if (call.kind === 'scene-translation' || call.kind === 'translation-judgment')
     return 'translation';

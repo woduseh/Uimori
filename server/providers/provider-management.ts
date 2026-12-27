@@ -1,4 +1,5 @@
 import { promptWorkspace } from '../library/prompt-workspace.js';
+import { inputSuggestionSettings } from '../chat/input-suggestion-settings.js';
 import { workspaceModelRef, type ModelRef } from '../../core/product.js';
 import type { ProductStore } from '../library/product-store.js';
 
@@ -28,6 +29,7 @@ export function managementImpact(
   const globalRoles = Object.entries({
     ...workspace.modelRoutes,
     title: workspaceModelRef(workspace, 'title'),
+    inputSuggestion: inputSuggestionSettings(store.db).model,
     helper: workspaceModelRef(workspace, 'helper'),
     illustrationPrompt: workspaceModelRef(workspace, 'illustrationPrompt'),
     context: workspaceModelRef(workspace, 'context'),

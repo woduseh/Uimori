@@ -82,6 +82,7 @@ const usageKindKeys: Record<UsageKind, string> = {
   'web-search': '웹 검색',
   translation: '번역',
   'input-translation': '입력 번역',
+  'input-suggestion': '다음 입력 제안',
   'story-guide': '원작 참고',
   summary: '컨텍스트 요약',
   advisor: '협업 조언',

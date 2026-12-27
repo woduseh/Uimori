@@ -409,6 +409,8 @@ export function useStory() {
     library,
     libraryError,
     composerDraft: draft.composerDraft,
+    viewEpoch: view.epoch,
+    acceptInputSuggestion: draft.acceptInputSuggestion,
     draftImages: draft.draftImages,
     imagesDecoding: draft.imagesDecoding,
     addDraftImages: draft.addDraftImages,

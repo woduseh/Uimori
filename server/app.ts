@@ -46,6 +46,8 @@ import { cancelIllustration, illustrationJob } from './illustration/illustration
 import { illustrationProfileExtractorRoutes } from './illustration/illustration-profile-extractor.js';
 import { startImportStagingCleanup } from './library/import-staging-cleanup.js';
 import { inputTranslationRoutes } from './execution/input-translation.js';
+import { inputSuggestionSettingsRoutes } from './chat/input-suggestion-settings.js';
+import { inputSuggestionRoutes } from './execution/input-suggestion.js';
 import { translationGuideGeneratorRoutes } from './execution/translation-guide-generator.js';
 import { bulkReplaceRoutes } from './chat/bulk-replace.js';
 import { jevProviderRoutes } from './execution/jev-provider.js';
@@ -548,6 +550,13 @@ export async function createApp(options: AppOptions): Promise<App> {
   themeAssetRoutes(app, store);
   fontRoutes(app, store);
   illustrationPresetRoutes(app, store);
+  inputSuggestionSettingsRoutes(app, store);
+  inputSuggestionRoutes(app, store, {
+    signal: runtime.signal,
+    resolveCredential,
+    executeCodex,
+    track: (work) => runtime.track(work),
+  });
   inputTranslationRoutes(app, store, {
     signal: runtime.signal,
     resolveCredential,
