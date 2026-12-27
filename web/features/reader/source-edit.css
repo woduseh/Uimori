@@ -425,6 +425,20 @@
   width: 100%;
   resize: vertical;
 }
+@media (max-width: 460px) {
+  .source-retry-dialog .form-actions > button > svg {
+    display: none;
+  }
+  .source-retry-dialog .form-actions > button {
+    min-width: var(--control-h);
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 370px) {
+  .source-retry-dialog .form-actions:has(> button:nth-child(3)) > button:first-child {
+    display: none;
+  }
+}
 .app-dialog.source-info-dialog {
   min-width: 0;
   --dialog-size: 620px;

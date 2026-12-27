@@ -13,18 +13,14 @@ import {
   useState,
 } from 'react';
 import { extractStandaloneCustomViewTag } from '../../../core/custom-views.js';
-import type { Illustration, IllustrationDirectingMode } from '../../../core/illustration.js';
+import type { Illustration } from '../../../core/illustration.js';
 import type { ReaderNavigationTarget } from './reader-navigation.js';
 import { visibleTranslationJob } from '../../../core/translation-display.js';
 import type { Job, ReaderRun, SceneBranchInfo, Source } from '../../../core/types.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
-import {
-  readOptionalStorage,
-  removeOptionalStorage,
-  writeOptionalStorage,
-} from '../../lib/optional-storage.js';
+import { removeOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
 import { usePackagePresentation } from '../library/PackagePresentation.js';
 import type { PackageStartSelection } from '../library/PackageStartPicker.js';
 import { retainReaderNavigation } from './reader-navigation-scroll.js';
@@ -45,7 +41,10 @@ import type {
   SceneRewriteDialog as SceneRewriteDialogPanel,
 } from './SceneDialogs.js';
 import { SceneHeader, type SceneHeaderSlots } from './SceneHeader.js';
-import type { SceneIllustrationDialogProps } from './SceneIllustrationDialog.js';
+import type {
+  SceneIllustrationDialogProps,
+  SceneIllustrationDraft,
+} from './SceneIllustrationDialog.js';
 import { SceneLedgerStrip } from './SceneLedgerStrip.js';
 import { SceneProseBody } from './SceneProseBody.js';
 import type { SceneTextEditor } from './SceneTextEditor.js';
@@ -114,7 +113,7 @@ const SceneIllustrationDialog = deferredPanel<SceneIllustrationDialogProps>(
       open={props.open}
       className="illustration-request-dialog"
       onClose={() => {
-        if (props.pending !== 'illustrate') props.onClose();
+        if (props.pending !== 'illustrate') props.onClose(props.initialDraft);
       }}
       title={'삽화 생성'}
     >
@@ -494,14 +493,9 @@ const SourceReaderContent = memo(function SourceReaderContent({
 
   const [illustrationDialog, setIllustrationDialog] = useState(false);
   const [retryDialog, setRetryDialog] = useState(false);
-  const [rewriteText, setRewriteText] = useState('');
-  const [rewriteNotKept, setRewriteNotKept] = useState(false);
   const rewriteKey = storageKeys.requestEdit(source.runId ?? source.id);
-  const openRewrite = () => {
-    setRewriteText(readOptionalStorage('session', rewriteKey) ?? effectiveRequest);
-    setRetryDialog(true);
-  };
-  const rewrite = (rewriteMode: 'replace' | 'copy') =>
+  const openRewrite = () => setRetryDialog(true);
+  const rewrite = (rewriteMode: 'replace' | 'copy', rewriteText: string) =>
     void action('retry', async () => {
       const accepted = onCheckRequest
         ? await onCheckRequest()
@@ -510,12 +504,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
       removeOptionalStorage('session', rewriteKey);
       setRetryDialog(false);
     });
-  const [illustrationCount, setIllustrationCount] = useState(1);
-  const [illustrationDirection, setIllustrationDirection] = useState('');
-  const [illustrationDirectingMode, setIllustrationDirectingMode] = useState<
-    '' | IllustrationDirectingMode
-  >('');
-  const [illustrationPresetId, setIllustrationPresetId] = useState('');
+  const [illustrationDraft, setIllustrationDraft] = useState<SceneIllustrationDraft>();
   const illustrationRequestKey = useRef('');
   const previousHash = useRef(source.hash);
   const hasDisplayTranslationRef = useRef(!!displayTranslation?.result);
@@ -857,17 +846,12 @@ const SourceReaderContent = memo(function SourceReaderContent({
             open={retryDialog}
             pending={pending}
             requestImages={requestImages}
-            rewriteText={rewriteText}
+            initialRequest={effectiveRequest}
             rewriteKey={rewriteKey}
-            rewriteNotKept={rewriteNotKept}
             actionError={actionError}
             onCheckRequest={onCheckRequest}
             retryCanReplace={retryCanReplace}
             retryDisabled={retryDisabled}
-            onChangeText={(value, notKept) => {
-              setRewriteText(value);
-              setRewriteNotKept(notKept);
-            }}
             onRewrite={rewrite}
             onClose={() => setRetryDialog(false)}
           />
@@ -878,19 +862,15 @@ const SourceReaderContent = memo(function SourceReaderContent({
             pending={pending}
             source={source}
             illustrations={illustrations}
-            count={illustrationCount}
-            direction={illustrationDirection}
-            directingMode={illustrationDirectingMode}
-            presetId={illustrationPresetId}
+            initialDraft={illustrationDraft}
             actionError={actionError}
             requestKey={illustrationRequestKey}
-            onChangeCount={setIllustrationCount}
-            onChangeDirection={setIllustrationDirection}
-            onChangeDirectingMode={setIllustrationDirectingMode}
-            onChangePresetId={setIllustrationPresetId}
             onAction={action}
             onRefresh={refresh}
-            onClose={() => setIllustrationDialog(false)}
+            onClose={(draft) => {
+              setIllustrationDraft(draft);
+              setIllustrationDialog(false);
+            }}
           />
         )}
         {detailsOpen && (

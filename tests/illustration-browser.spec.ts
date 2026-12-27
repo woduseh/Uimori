@@ -2846,7 +2846,7 @@ test('Manual illustration dialog aligns max cut options with maxPerSource and re
 
   dialog = await openDialog();
   await expect(dialog.getByLabel('최대 컷 수').locator('option')).toHaveCount(10);
-  await expect(dialog.getByText('현재 2컷이 있어 최대 10컷까지 추가할 수 있어요.')).toBeVisible();
+  await expect(dialog.getByText('12컷 중 2컷 사용, 10컷 남음')).toBeVisible();
   if (visualReview) {
     await page.screenshot({ path: info.outputPath('manual-illustration-remaining-slots.png') });
   }
@@ -2855,7 +2855,7 @@ test('Manual illustration dialog aligns max cut options with maxPerSource and re
   await settings(request, { generator: 'fixture', automatic: false, maxPerSource: 2 });
   await page.reload();
   dialog = await openDialog();
-  await expect(dialog.getByText('이 장면의 삽화 상한(2컷)에 도달했어요.')).toBeVisible();
+  await expect(dialog.getByText('장면당 2컷을 모두 썼어요.')).toBeVisible();
   await expect(dialog.getByLabel('최대 컷 수')).toBeDisabled();
   await expect(dialog.getByRole('button', { name: '삽화 만들기', exact: true })).toBeDisabled();
 });
