@@ -143,6 +143,11 @@
 .app-dialog.scene-dialog {
   --dialog-size: 640px;
 }
+.scene-language-toggle {
+  gap: 6px;
+  padding-inline: 10px;
+  white-space: nowrap;
+}
 .scene-list-context {
   display: grid;
   gap: 2px;

@@ -1,6 +1,7 @@
 import { illustrationEndpoints } from '#contracts';
 import { useState } from 'react';
 import type { Illustration, IllustrationImage } from '../../../core/illustration.js';
+import { packageImageBlobUrl, packageImageThumbnailUrl } from '../../../core/package-images.js';
 import { callEndpoint } from '../../lib/api.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
@@ -174,6 +175,7 @@ export function IllustrationFigure({ image, focus }: { image: IllustrationImage;
         >
           <img
             src={image.url}
+            data-thumbnail-src={packageImageThumbnailUrl(packageImageBlobUrl(image.hash))}
             alt={caption || '장면 삽화'}
             width={image.width}
             height={image.height}

@@ -3,10 +3,14 @@ import { themeBodyScroll } from '../settings/theme-body-scroll.js';
 const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowDown', 'ArrowUp', ' ']);
 const EDITABLE = 'input,textarea,select,[contenteditable]';
 
-type SceneEntry = {
-  node: HTMLElement;
+type SceneInteraction = {
   onInteract: () => void;
-  onVisibilityChange?: (visible: boolean) => void;
+  onVisibilityChange: (visible: boolean) => void;
+  toggleTranslation: () => void;
+};
+
+type SceneEntry = SceneInteraction & {
+  node: HTMLElement;
   visible: boolean;
 };
 
@@ -29,7 +33,7 @@ function getOrCreateHub(scrollport: HTMLElement): ScrollportHub {
         const entry = entries.get(record.target as HTMLElement);
         if (entry) {
           entry.visible = record.isIntersecting;
-          entry.onVisibilityChange?.(record.isIntersecting);
+          entry.onVisibilityChange(record.isIntersecting);
         }
       }
     },
@@ -98,11 +102,10 @@ function getOrCreateHub(scrollport: HTMLElement): ScrollportHub {
 export function registerSceneInteraction(
   scrollport: HTMLElement,
   node: HTMLElement,
-  onInteract: () => void,
-  onVisibilityChange?: (visible: boolean) => void
+  handlers: SceneInteraction
 ): () => void {
   const hub = getOrCreateHub(scrollport);
-  const entry: SceneEntry = { node, onInteract, onVisibilityChange, visible: false };
+  const entry: SceneEntry = { node, ...handlers, visible: false };
   hub.entries.set(node, entry);
   hub.observer.observe(node);
   return () => {
@@ -110,4 +113,10 @@ export function registerSceneInteraction(
     hub.entries.delete(node);
     if (hub.entries.size === 0) hub.teardown();
   };
+}
+
+export function toggleSceneTranslation(scrollport: HTMLElement | null, sourceId: string) {
+  if (!scrollport) return;
+  const source = document.getElementById('source-' + sourceId);
+  if (source) hubs.get(scrollport)?.entries.get(source)?.toggleTranslation();
 }

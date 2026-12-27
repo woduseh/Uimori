@@ -49,3 +49,14 @@ test('coincident and edge markers stay reachable without overlapping hit targets
       expect(groups[i].center - groups[i - 1].center).toBeGreaterThanOrEqual(24);
   }
 });
+
+test('mobile stops leave room for full touch targets at both ends of the slider', () => {
+  const stops = [0, 0.1, 0.4, 0.55, 0.7, 1].map((fraction, index) => ({
+    id: String(index),
+    label: '삽화',
+    fraction,
+  }));
+  const groups = groupSceneStops(stops, 240, 44);
+  expect(groups.map(({ center }) => center)).toEqual([22, 96, 168, 218]);
+  expect(groups.flatMap(({ marks }) => marks)).toEqual(stops);
+});

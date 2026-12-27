@@ -13,16 +13,20 @@ export type SceneStop = {
   id: string;
   label: string;
   fraction: number;
-  image?: HTMLImageElement;
+  thumbnail?: string;
+  illustrationNumber?: number;
   bookmark?: Bookmark;
 };
 
-export function groupSceneStops(stops: SceneStop[], length: number) {
+export function groupSceneStops(stops: SceneStop[], length: number, size = 24) {
   const groups: { center: number; marks: SceneStop[] }[] = [];
   for (const stop of stops) {
-    const center = Math.max(12, Math.min(length - 12, Math.round(stop.fraction * length)));
+    const center = Math.max(
+      size / 2,
+      Math.min(length - size / 2, Math.round(stop.fraction * length))
+    );
     const previous = groups.at(-1);
-    if (previous && center - previous.center < 24) previous.marks.push(stop);
+    if (previous && center - previous.center < size) previous.marks.push(stop);
     else groups.push({ center, marks: [stop] });
   }
   return groups;
@@ -72,15 +76,18 @@ export function sceneStops(track: SceneTrack, bookmarks: Bookmark[]): SceneStop[
       bookmark,
     });
   }
+  let illustrationNumber = 0;
   for (const cut of source.querySelectorAll<HTMLElement>('[data-illustration-id]')) {
     if (!cut.getClientRects().length) continue;
     const image = cut.querySelector<HTMLImageElement>('.illustration-preview-trigger img');
     if (!image && !cut.classList.contains('is-collapsed')) continue;
     result.push({
       id: 'image-' + cut.dataset.illustrationId,
+      illustrationNumber: ++illustrationNumber,
       label: image?.alt || cut.querySelector('.illustration-title')?.textContent || '삽화',
       fraction: trackFraction(track, origin + cut.getBoundingClientRect().top - 12),
-      image: image ?? undefined,
+      // Reuse a loaded cut, but never fetch its full-size original for a navigation preview.
+      thumbnail: image?.naturalWidth ? image.currentSrc : image?.dataset.thumbnailSrc,
     });
   }
   return result.sort((a, b) => a.fraction - b.fraction);

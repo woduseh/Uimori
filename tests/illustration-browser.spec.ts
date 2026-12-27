@@ -12,7 +12,7 @@ import type {
   IllustrationReferences,
   IllustrationSettings,
 } from '../core/illustration.js';
-import { fixtureBotInput, postFixtureChat } from './fixtures/chat.js';
+import { fixtureBotInput, fixtureTranscript, postFixtureChat } from './fixtures/chat.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { captureThemes, visualReview } from './fixtures/visual-review.js';
 import {
@@ -122,12 +122,13 @@ async function planIllustrations(
   request: APIRequestContext,
   chatId: string,
   sourceId: string,
-  maxTargets: number
+  maxTargets: number,
+  fixture?: { delayMs: number }
 ) {
   const updatedDetail = await detail(request, chatId);
   const currentSource = updatedDetail.sources.find((item) => item.id === sourceId)!;
   const planResp = await request.post(`/api/sources/${sourceId}/illustrations`, {
-    data: { expectedSourceHash: currentSource.hash, maxTargets },
+    data: { expectedSourceHash: currentSource.hash, maxTargets, fixture },
   });
   expect(planResp.ok(), await planResp.text()).toBe(true);
 }
@@ -462,10 +463,89 @@ for (const width of [360]) {
   });
 }
 
-test('live inline illustrations keep the visible translated paragraph in place', async ({
+test('scene list switches saved translations in place and follows a subsequent scroll', async ({
   page,
   request,
 }) => {
+  const empty = await postFixtureChat(request, { data: { title: '등대의 일지' } });
+  const transcript = await fixtureTranscript(request, await empty.json());
+  transcript.entries.push(
+    { request: '', text: '항구에 닿았다.', translation: null },
+    {
+      request: '등대의 일지를 펼친다.',
+      text: Array.from({ length: 56 }, (_, i) => `Page ${i}. The boat arrived.`).join('\n\n'),
+      translation: Array.from(
+        { length: 73 },
+        (_, i) => `기록 ${i}. ${'안개 속 어선이 부두로 천천히 들어왔다. '.repeat(14)}`
+      ).join('\n\n'),
+    },
+    { request: '책을 덮는다.', text: '종이 조각이 떨어졌다.', translation: null }
+  );
+  const imported = await request.post('/api/chats/import-transcript', {
+    data: { transcript, idempotencyKey: crypto.randomUUID() },
+  });
+  expect(imported.ok(), await imported.text()).toBeTruthy();
+  const { chat } = await imported.json();
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && /\/api\/(sources|jobs)\//u.test(req.url()))
+      writes.push(req.url());
+  });
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await page.goto(`/?chat=${chat.id}`);
+  const scene = page.getByTestId('source').nth(1);
+  const paragraph = scene.locator('p').filter({ hasText: /^기록 30\./u });
+  await expect(paragraph).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const opener = page.getByRole('button', { name: '장면 목록 열기' });
+  const list = page.getByRole('dialog', { name: '장면 목록', exact: true });
+  const switcher = list.getByRole('button', { name: '읽던 위치에서 원문과 번역 전환' });
+  const toggle = async (next: 'translation' | 'original') => {
+    await opener.click();
+    await expect(switcher).toBeVisible();
+    await switcher.click();
+    await expect(list).toBeHidden();
+    await expect(opener).toBeFocused();
+    await expect(scene).toHaveAttribute('data-representation', next);
+  };
+  const position = () => paragraph.evaluate((node) => node.getBoundingClientRect().top);
+  await opener.click();
+  await expect(list).toBeVisible();
+  await expect(switcher).toHaveCount(0);
+  await list.getByRole('button', { name: /^1번째 장면,/u }).click();
+  await expect(opener).toBeFocused();
+  // The next scene can already peek below a short opening. Wait for the
+  // requested scene to reach the top before scrolling into the passage.
+  await expect
+    .poll(() =>
+      scene.evaluate((node) => {
+        const reader = node.closest<HTMLElement>('[data-reader-scrollport]')!;
+        return Math.abs(node.getBoundingClientRect().top - reader.getBoundingClientRect().top);
+      })
+    )
+    .toBeLessThan(2);
+  await paragraph.evaluate((node) => {
+    node.scrollIntoView({ block: 'start', behavior: 'instant' });
+    const reader = node.closest<HTMLElement>('[data-reader-scrollport]')!;
+    reader.scrollTop += node.getBoundingClientRect().height / 2;
+  });
+  await expect(paragraph).toBeInViewport();
+  const before = await position();
+  await toggle('original');
+  await expect(scene.getByText(/^Page 23\./u)).toBeInViewport();
+  await toggle('translation');
+  await expect(paragraph).toBeInViewport();
+  expect(Math.abs((await position()) - before)).toBeLessThan(2);
+  await toggle('original');
+  await scene
+    .getByText(/^Page 45\./u)
+    .evaluate((line) => line.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await toggle('translation');
+  await expect(scene.getByText(/^기록 59\./u)).toBeInViewport();
+  expect(writes).toEqual([]);
+});
+
+async function openTranslatedPassage(page: Page, request: APIRequestContext) {
   await settings(request, { generator: 'fixture', automatic: false, maxPerSource: 9 });
   const title = '삽화가 도착하는 동안 읽기';
   const { chat, source } = await seed(request, {
@@ -511,6 +591,37 @@ test('live inline illustrations keep the visible translated paragraph in place',
     .filter({ hasText: /^기록 25\./u });
   await expect(paragraph).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  return { chat, source, paragraph };
+}
+
+test('in-progress cuts and the expanded job status keep the same paragraph on screen', async ({
+  page,
+  request,
+}) => {
+  const { chat, source, paragraph } = await openTranslatedPassage(page, request);
+  const trigger = page.getByTestId('turn-activity').locator('.turn-activity-trigger');
+  await trigger.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await paragraph.scrollIntoViewIfNeeded();
+  await expect(paragraph).toBeInViewport();
+  const position = () => paragraph.evaluate((node) => node.getBoundingClientRect().top);
+  const before = await position();
+  // Exercise both the first in-flight update and the final transition to quiet
+  // status. Without a delay the local fixture can finish in a single refresh.
+  await planIllustrations(request, chat.id, source.id, 9, { delayMs: 180 });
+  await expect(page.locator(byStatus('running')).first()).toBeVisible();
+  expect(Math.abs((await position()) - before)).toBeLessThan(2);
+  await expect(page.locator(byStatus('completed'))).toHaveCount(9);
+  await expect(trigger.locator('.sr-only')).toContainText('작업 현황');
+  await expect(paragraph).toBeInViewport();
+  expect(Math.abs((await position()) - before)).toBeLessThan(2);
+});
+
+test('live inline illustrations keep the visible translated paragraph in place', async ({
+  page,
+  request,
+}) => {
+  const { chat, source, paragraph } = await openTranslatedPassage(page, request);
   // Let the initial reader position settle before simulating a mid-page read.
   await paragraph.scrollIntoViewIfNeeded();
   await expect(paragraph).toBeInViewport();
@@ -520,6 +631,24 @@ test('live inline illustrations keep the visible translated paragraph in place',
   await expect(page.locator(`[data-placement="inline"] ${byStatus('completed')}`)).toHaveCount(8);
   await expect(paragraph).toBeInViewport();
   expect(Math.abs((await position()) - before)).toBeLessThan(2);
+
+  const previews: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/api/package-image-blobs/')) previews.push(req.url());
+  });
+  await page.getByRole('button', { name: '장면 목록 열기' }).click();
+  const list = page.getByRole('dialog', { name: '장면 목록', exact: true });
+  const group = list.locator('.scene-progress-stop summary').first();
+  await expect(group).toBeVisible();
+  expect((await group.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  expect(previews).toEqual([]);
+  await group.click();
+  const second = list.getByRole('button', { name: /^2번째 삽화,/u });
+  await expect(second.locator('img')).toBeVisible();
+  await expect(second.locator('small')).toHaveText(/^\d+%$/u);
+  await second.click();
+  await expect(list).toBeHidden();
+  await expect(page.getByTestId('illustration').nth(1)).toBeInViewport();
 });
 
 test('ILUI04 storyboard places a hero and inline cuts, folds persist, and planning never blocks the next chat', async ({

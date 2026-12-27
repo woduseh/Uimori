@@ -3,6 +3,7 @@ import { visibleTranslationJob } from '../../../core/translation-display.js';
 import type { Job, Source } from '../../../core/types.js';
 import { writeOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import { registerSceneInteraction } from './reader-interaction-hub.js';
 import type { ReaderNavigationTarget } from './reader-navigation.js';
 import { deriveSceneRepresentation } from './scene-representation.js';
@@ -32,6 +33,10 @@ export function useSceneReading({
 }) {
   const container = useRef<HTMLElement>(null);
   const restoreAnchor = useRef<AnchorPosition | undefined>(undefined);
+  const beforeSwitch = useRef<AnchorPosition | undefined>(undefined);
+  const returnPoint = useRef<{ anchor: AnchorPosition; index: number; top: number } | undefined>(
+    undefined
+  );
   const [mode, setMode] = useState<ReaderMode>(() =>
     initialMode(source.id, !!visibleTranslationJob(source, jobs)?.result)
   );
@@ -100,21 +105,41 @@ export function useSceneReading({
   useEffect(() => {
     if (translationActive) interacted.current = false;
   }, [translationActive]);
+  const switchMode = (next: ReaderMode) => {
+    setTranslationReady(false);
+    if (next === mode) return;
+    const here = currentAnchor(container.current);
+    const back = returnPoint.current;
+    // Mapping between unequal paragraph counts is lossy. For an immediate
+    // round trip reuse the exact anchor, unless the reader moved meanwhile.
+    restoreAnchor.current =
+      here && back && here.index === back.index && Math.abs(here.top - back.top) < 1
+        ? back.anchor
+        : here;
+    beforeSwitch.current = here;
+    setMode(next);
+    writeOptionalStorage('session', storageKeys.readerMode(source.id), next);
+  };
+  // The navigator switches saved text in place. Never route this shortcut
+  // through the header action, which can also start a new translation.
+  const toggleTranslation = useStableHandler(() => {
+    if (representation.validTranslation && !editor && !requestEditing)
+      switchMode(mode === 'original' ? 'translation' : 'original');
+  });
   useEffect(() => {
     const node = container.current;
     const scrollport = node?.closest<HTMLElement>('[data-reader-scrollport]');
     if (!node || !scrollport) return;
-    return registerSceneInteraction(
-      scrollport,
-      node,
-      () => {
+    return registerSceneInteraction(scrollport, node, {
+      onInteract() {
         interacted.current = true;
       },
-      (visible) => {
+      onVisibilityChange(visible) {
         sceneVisible.current = visible;
-      }
-    );
-  }, []);
+      },
+      toggleTranslation,
+    });
+  }, [toggleTranslation]);
   useLayoutEffect(() => {
     if (appliedTarget.current === readerTarget) return;
     appliedTarget.current = readerTarget;
@@ -140,17 +165,12 @@ export function useSceneReading({
   useLayoutEffect(() => {
     const previous = restoreAnchor.current;
     restoreAnchor.current = undefined;
-    if (!previous) return;
-    restoreScrollAnchor(container.current, previous);
+    const restored = previous && restoreScrollAnchor(container.current, previous);
+    const from = beforeSwitch.current;
+    beforeSwitch.current = undefined;
+    returnPoint.current = from && restored && { anchor: from, ...restored };
   }, [mode, source.hash, displayTranslation?.translationLayout?.textHash]);
 
-  const switchMode = (next: ReaderMode) => {
-    setTranslationReady(false);
-    if (next === mode) return;
-    restoreAnchor.current = currentAnchor(container.current);
-    setMode(next);
-    writeOptionalStorage('session', storageKeys.readerMode(source.id), next);
-  };
   return {
     container,
     mode,
