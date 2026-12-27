@@ -10,7 +10,7 @@ import {
   MOBILE_HEIGHT,
   MOBILE_WIDTH,
 } from './fixtures/browser-viewports.js';
-import { createLibraryContent, selectEditorSection } from './ui-navigation.js';
+import { createLibraryContent, editorChanges, selectEditorSection } from './ui-navigation.js';
 
 async function apiJson<T>(
   request: APIRequestContext,
@@ -266,6 +266,52 @@ test('studio opens with one body and graph read, then checks the saved version o
   await expect(studio).toBeVisible();
   await expect.poll(() => reads.filter((path) => path !== graphPath)).toEqual([resourcePath]);
 });
+
+for (const viewport of [
+  { width: 1280, height: 690 },
+  { width: 390, height: 844 },
+]) {
+  test(`studio returns to the edited passage after checking another section at ${viewport.width}px`, async ({
+    page,
+    request,
+  }) => {
+    const title = `등대지기의 수첩 ${Date.now()}`;
+    await seedNativeWork(request, title);
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    const library = page.getByTestId('library-panel');
+    await library.getByLabel('서재 검색', { exact: true }).fill(title);
+    await library.locator('.library-open-content', { hasText: title }).first().click();
+    const studio = page.locator('.editor-studio');
+    const canvas = studio.locator('.editor-studio-canvas');
+    const scrollTop = () => canvas.evaluate((el) => el.scrollTop);
+    await selectEditorSection(studio, '참고 문서');
+    await studio.getByTestId('native-document-add-empty').click();
+    const documents = studio.getByTestId('native-work-documents-panel');
+    const body = documents.getByLabel('본문 (Markdown)', { exact: true });
+    const draft = '새벽마다 먼바다에 파란 불빛이 떠올랐다.\n'.repeat(80);
+    await body.fill(draft);
+    await body.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const before = await scrollTop();
+    expect(before).toBeGreaterThan(100);
+
+    await selectEditorSection(studio, '첫 장면');
+    expect(await scrollTop()).toBe(0);
+    await selectEditorSection(studio, '참고 문서');
+    expect(Math.abs((await scrollTop()) - before)).toBeLessThanOrEqual(1);
+    await expect(body).toHaveValue(draft);
+    await expect(body).toBeInViewport();
+
+    // Jumping to the newly added document from the change review starts at its heading.
+    await selectEditorSection(studio, '첫 장면');
+    await editorChanges(studio).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /위치로 이동$/u })
+      .click();
+    await expect(documents.getByRole('textbox', { name: '제목', exact: true })).toBeInViewport();
+  });
+}
 
 test('NARRUI02 entity graph CRUD syncs revisions without 409 conflicts and preserves unsaved prose drafts', async ({
   page,

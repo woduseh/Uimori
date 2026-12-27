@@ -112,7 +112,8 @@ export function EditorStudio<K extends string>({
   const compact = useCompactLayout();
   const canvas = useRef<HTMLDivElement>(null);
   const shown = useRef(value);
-  const focusTab = useRef<K | null>(null);
+  const positions = useRef(new Map<K, number>());
+  const selection = useRef<{ section: K; focusTab: boolean } | null>(null);
   const [items, setItems] = useState<Record<string, EditorLocationItem>>({});
   const setItem = useCallback((section: string, item: EditorLocationItem | null) => {
     setItems((current) => {
@@ -136,13 +137,24 @@ export function EditorStudio<K extends string>({
       [value, item, unsaved]
     )
   );
+  function selectSection(section: K, focusTab = false) {
+    // Hiding the old panel can clamp the shared canvas to the next panel's height.
+    if (section !== value) {
+      positions.current.set(value, canvas.current?.scrollTop ?? 0);
+      selection.current = { section, focusTab };
+    }
+    onSelect(section);
+  }
   useLayoutEffect(() => {
     if (shown.current === value) return;
     shown.current = value;
-    canvas.current?.scrollTo({ top: 0 });
-    if (focusTab.current !== value) return;
-    focusTab.current = null;
-    document.getElementById(`${idPrefix}-${value}-tab`)?.focus();
+    // Only navigation from the section controls should restore a previous position.
+    // Validation and change review have their own destinations.
+    const visit = selection.current?.section === value ? selection.current : null;
+    selection.current = null;
+    const top = visit ? (positions.current.get(value) ?? 0) : 0;
+    canvas.current?.scrollTo({ top, behavior: 'instant' });
+    if (visit?.focusTab) document.getElementById(`${idPrefix}-${value}-tab`)?.focus();
   }, [value, idPrefix]);
   const sections = placed.map((section) =>
     changed.some((item) => item.id === section.id) ? { ...section, changed: true } : section
@@ -162,7 +174,7 @@ export function EditorStudio<K extends string>({
           rail={rail}
           more={more}
           value={value}
-          onSelect={onSelect}
+          onSelect={selectSection}
           idPrefix={idPrefix}
         />
       )}
@@ -173,7 +185,7 @@ export function EditorStudio<K extends string>({
               label={label}
               items={rail}
               value={value}
-              onSelect={onSelect}
+              onSelect={selectSection}
               compact={false}
               orientation="vertical"
               idPrefix={idPrefix}
@@ -182,10 +194,7 @@ export function EditorStudio<K extends string>({
               sections={more}
               value={value}
               idPrefix={idPrefix}
-              onSelect={(id) => {
-                focusTab.current = id;
-                onSelect(id);
-              }}
+              onSelect={(id) => selectSection(id, true)}
             />
           </div>
         )}
