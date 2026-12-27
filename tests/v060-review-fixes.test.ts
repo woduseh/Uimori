@@ -1250,12 +1250,12 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
         parentRevision: s2.id,
         settingsRevision: app.store.chat(chat.id).settingsRevision,
         settings: app.store.chat(chat.id).settings,
-        request: '히나노에게 다음 대화를 이어간다',
+        request: '히나노가 웃으며 대화를 이어간다',
         history: app.store.history(s2.id),
         resources: [],
         profile: app.store.profiles.snapshotReadOnly(chat.id, 'inspect', s2.id),
       },
-      { consumeDirection: false, inlineDirection: { includeIds: [hinano.id] } }
+      { consumeDirection: false }
     );
     expect(nextTurnCtx?.narrative.visualScene?.activeOutfitByEntity?.[hinano.id]).toBe('school');
     expect(nextTurnCtx?.narrative.turnFrameMd).toContain('Hinano_School_default');

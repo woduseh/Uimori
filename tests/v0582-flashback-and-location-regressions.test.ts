@@ -94,6 +94,32 @@ function recordCompletedTranslation(
   return id;
 }
 
+function setWorkFocus(store: Store, workId: string, focalEntityId?: string) {
+  const { revision, work, kind, format, title, description } = store.product.stored(
+    'content',
+    workId
+  ) as NativeWorkContent;
+  return store.product.content(
+    {
+      expectedRevision: revision,
+      kind,
+      format,
+      title,
+      description,
+      work: {
+        ...work,
+        policy: {
+          ...work.policy,
+          perspective: focalEntityId
+            ? { person: 'third', distance: 'limited', focalEntityId }
+            : { person: 'auto', distance: 'auto' },
+        },
+      },
+    },
+    workId
+  ) as NativeWorkContent;
+}
+
 function seedFlashbackLetterWorld(store: Store) {
   const work = store.product.content({
     format: NATIVE_WORK_FORMAT,
@@ -138,12 +164,8 @@ function seedFlashbackLetterWorld(store: Store) {
     perceivedMd: '서하가 답장을 보내지 않았다고 믿는다.',
   });
 
-  const chat = store.createChat('편지 회상 채팅', { botId: work.id });
-  store.narrativeLedger.updateFrame(chat.id, {
-    defaults: {
-      defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: yujin.id },
-    },
-  });
+  const focusedWork = setWorkFocus(store, work.id, yujin.id);
+  const chat = store.createChat('편지 회상 채팅', { botId: focusedWork.id });
 
   // Scene 1: Yujin does NOT know letter fate.
   store.transaction(() => {
@@ -252,7 +274,7 @@ function seedFlashbackLetterWorld(store: Store) {
     { modelCalls: 1, inputTokens: 100, outputTokens: 50, costUsd: 0 }
   );
 
-  return { work, yujin, seoha, secret, chat, s1, s2, s3 };
+  return { work: focusedWork, yujin, seoha, secret, chat, s1, s2, s3 };
 }
 
 describe('Uimori v0.58.2 surgical bug fixes', () => {
@@ -944,21 +966,18 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
       expect(visibleAuto.entityLocations[fx.minjae.id]).toBe(fx.beach.id);
 
       // 2. Fixed Yujin POV: also stays at 서점!
-      store.narrativeLedger.updateFrame(fx.chat.id, {
-        defaults: {
-          defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: fx.yujin.id },
-        },
-      });
+      setWorkFocus(store, fx.work.id, fx.yujin.id);
       const fixedSnap = runFreeze(store, fx.chat.id, '서하가 유진에게 책을 건넸다.');
+      expect(fixedSnap.narrative?.effectivePolicy.perspective.focalEntityId).toBe(fx.yujin.id);
       expect(fixedSnap.narrative?.activeLocationId).toBe(fx.bookshop.id);
       expect(fixedSnap.narrative?.turnFrameMd).toContain('현재 장소: 서점');
       expect(fixedSnap.narrative?.turnFrameMd).not.toContain('현재 장소: 해변');
 
       // 3. Switch back to automatic POV; terse input ("계속") & remote/mentioned Minjae MUST still stay at 서점!
-      store.narrativeLedger.updateFrame(fx.chat.id, {
-        defaults: { defaultPerspective: { person: 'auto', distance: 'auto', focalEntityId: null } },
-      });
-      expect(runFreeze(store, fx.chat.id, '계속').narrative?.activeLocationId).toBe(fx.bookshop.id);
+      setWorkFocus(store, fx.work.id);
+      const terseSnap = runFreeze(store, fx.chat.id, '계속');
+      expect(terseSnap.narrative?.effectivePolicy.perspective.focalEntityId).toBeUndefined();
+      expect(terseSnap.narrative?.activeLocationId).toBe(fx.bookshop.id);
       expect(
         runFreeze(store, fx.chat.id, '유진이 서하에게 민재 이야기를 꺼냈다.').narrative
           ?.activeLocationId

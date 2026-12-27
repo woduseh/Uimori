@@ -538,7 +538,6 @@ describe('v0.61 PR 3 — Unified CreativePolicy Renderer', () => {
       } as never,
       narrative: {
         effectivePolicy: novelPolicy,
-        hasAuthoritativePerspective: true,
         isNativeWork: true,
         hasStrictEpistemics: false,
         isVerifiedPhemeRisu: false,

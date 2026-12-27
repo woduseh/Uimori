@@ -49,6 +49,7 @@ import { prepareStoredRisuImport } from '../server/risu/risu-import-prepared.js'
 import { saveImportReceipt } from '../server/library/import-operations.js';
 import { startImportStagingCleanup } from '../server/library/import-staging-cleanup.js';
 import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
+import { resolveVisibleContextForChat } from '../server/story/narrative-context.js';
 import {
   frozenIllustrationReferences,
   illustrationReferences,
@@ -412,6 +413,85 @@ test('a restored authored opening reads, numbers, exports and searches like the 
     restoredOpening(once).nativeRisuAuthored
   );
   expect(await reading(twice.store, twice.chatId)).toEqual(original);
+});
+
+test('old chat backups and copies omit restricted scenes without exposing their text or activating retired defaults', async () => {
+  const source = createTestStore();
+  const chat = createFixtureChat(source, '옛 설정이 있는 채팅');
+  const first = completedSource(source, chat.id, '숨겨 둔 원문');
+  const second = completedSource(source, chat.id, '공개 장면');
+  const legacy = legacyChatBackupFixture(source, chat.id);
+  const copy = legacy.chats[0]!;
+  Object.assign(copy.state, {
+    narrativeDefaults: {
+      defaultPerspective: { person: 'first' },
+      creativeOverrides: { mode: 'novel' },
+      autoExtract: true,
+      sceneOverrides: { [second.id]: { kind: 'omitted' } },
+    },
+    narrativeSceneOverrides: [
+      {
+        atSceneIndex: 0,
+        override: { kind: 'restricted', visibleText: '이전 대체문', sourceHash: first.hash },
+      },
+    ],
+  });
+  const { resources, ...backup } = legacy;
+  const archive = await bytes(exportNativeArchive(source, resources, backup));
+  const target = createTestStore();
+  const preview = await prepareNativeArchive(target, upload(target, archive), 'chat');
+  const restored = importChatBackupArchiveRequest(target, {
+    preparedId: preview.preparedId,
+    digest: preview.digest,
+    idempotencyKey: 'legacy-scenes-archive',
+  }).chat;
+  const jsonChat = (
+    await importChatBackup(target, { backup: legacy, idempotencyKey: 'legacy-scenes-json' })
+  ).chat;
+  const local = restoreChatCopy(source, copy, 'legacy-scenes-copy');
+  for (const [store, result] of [
+    [source, local],
+    [target, restored],
+    [target, jsonChat],
+  ] as const) {
+    const [hidden, publicScene] = store.history(result.headRevision);
+    expect(hidden.revision).not.toBe(first.id);
+    expect(hidden.text).toBe(first.text);
+    expect(publicScene.text).toBe(second.text);
+    expect(store.narrativeLedger.readFrame(result.id).defaults).toEqual({
+      sceneOverrides: { [hidden.revision]: { kind: 'omitted' } },
+    });
+    const visible = resolveVisibleContextForChat(store, result.id, 'reader')!.visible.history;
+    expect(visible[0]).toEqual({ kind: 'omitted', sourceId: hidden.revision });
+    expect(JSON.stringify(visible)).toContain(second.text);
+    const exported = captureChatCopy(store, result.id);
+    expect(exported.state).not.toHaveProperty('narrativeDefaults');
+    expect(exported.state.narrativeSceneOverrides).toEqual([
+      { atSceneIndex: 0, override: { kind: 'omitted' } },
+    ]);
+  }
+});
+
+test('invalid portable hiding rules reject the entire restore even when the backup includes retired defaults', async () => {
+  const source = createTestStore();
+  const chat = createFixtureChat(source, '장면 숨김 검증');
+  completedSource(source, chat.id);
+  const target = createTestStore();
+  const hidden = { atSceneIndex: 0, override: { kind: 'omitted' } };
+  for (const rules of [[hidden, hidden], [{ atSceneIndex: 0, override: { kind: 'unknown' } }]]) {
+    const backup = legacyChatBackupFixture(source, chat.id);
+    Object.assign(backup.chats[0]!.state, {
+      narrativeDefaults: { autoExtract: false },
+      narrativeSceneOverrides: rules,
+    });
+    await expect(
+      importChatBackup(target, { backup, idempotencyKey: 'bad-rules' })
+    ).rejects.toMatchObject({
+      code: 'CHAT_BACKUP_INVALID',
+    });
+    expect(target.chats()).toHaveLength(0);
+    expect(target.product.all('content')).toHaveLength(0);
+  }
 });
 
 test('chat copies and backups preserve character appearances and remap only their owned images', async () => {

@@ -1,3 +1,4 @@
+import { setWorkFocus } from './fixtures/native-policy.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -538,13 +539,13 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
       )
     ).toBe('absent');
 
-    // 5. Explicit author includeIds survives absent wording without locking absent
-    const authorIncRes = selectActiveCast(visibleNoFocal, {
-      request: '서하가 떠난 뒤의 오랜 공백을 묘사해 줘.',
-      direction: { includeIds: [fx.seoha.id] },
+    const staged = selectActiveCast(visibleNoFocal, {
+      request: '다음 장면을 이어 간다.',
+      openingStaging: { presentIds: [fx.seoha.id] },
+      latestIsAuthoredOpening: true,
       history: [],
     });
-    expect(roleOf(authorIncRes, fx.seoha.id)).toBe('present');
+    expect(roleOf(staged, fx.seoha.id)).toBe('present');
 
     // 6. Temporal precedence: current-input action overrides openingStaging.absentIds!
     const openOverrideRes = selectActiveCast(visibleNoFocal, {
@@ -813,11 +814,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
 
     const chat = store.createChat('대규모 작품 테스트', { botId: fx.work.id });
     configureWriter(store, chat.id, 'pheme-novel');
-    store.narrativeLedger.updateFrame(chat.id, {
-      defaults: {
-        defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: fx.yujin.id },
-      },
-    });
+    setWorkFocus(store, fx.work.id, fx.yujin.id);
     const s1 = completedSource(store, chat.id, '유진과 서하가 찻집에서 마주 앉았다.');
 
     // Add 100 unrelated Minjae routine facts PLUS 1 crucial ring fact referencing Yujin!
@@ -1007,11 +1004,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     const fx = seedCastSandbox(store);
     const chat = store.createChat('네이티브 직결 컴파일', { botId: fx.work.id });
     configureWriter(store, chat.id, 'default');
-    store.narrativeLedger.updateFrame(chat.id, {
-      defaults: {
-        defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: fx.yujin.id },
-      },
-    });
+    setWorkFocus(store, fx.work.id, fx.yujin.id);
     completedSource(store, chat.id, '유진은 부두 찻집 창가에 앉아 비를 바라보았다.');
 
     const current = store.chat(chat.id);
@@ -1159,7 +1152,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     }
   );
 
-  test('Dual POV override (Lia L4) on Phēmē V6.1.1 & HYBRID_STRICT_UNVERIFIED caveat on legacy preset fallback', async () => {
+  test('Preset POV by name on Phēmē V6.1.1 & HYBRID_STRICT_UNVERIFIED caveat on legacy preset fallback', async () => {
     const store = makeStore();
     const hybridChat = createFixtureChat(store, '하이브리드 시점 테스트');
     const yujin = createEntity(store, hybridChat.botId, {
@@ -1178,20 +1171,12 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     }).epistemic;
     upsertEpistemicHolder(store, hybridChat.botId, secret.id, yujin.id, { state: 'unaware' });
 
-    store.narrativeLedger.updateFrame(hybridChat.id, {
-      defaults: {
-        defaultPerspective: { person: 'third', distance: 'deep', focalEntityId: yujin.id },
-      },
-    });
-
-    // 1. Canonical Native Phēmē preset with conflicting defaultPolicy.perspective (first-person focused on '다른인물'):
-    //    focalEntityId authoritatively wins during Semantic IR compilation!
     configureWriter(
       store,
       hybridChat.id,
       'pheme-novel',
       {},
-      { person: 'first', distance: 'limited', focalCharacterName: '다른인물' }
+      { person: 'third', distance: 'deep', focalCharacterName: yujin.name }
     );
     const cur = store.chat(hybridChat.id);
     const curProfile = store.profiles.snapshot(hybridChat.id, 'inspect', cur.headRevision);
@@ -1226,7 +1211,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     const preview = await previewNextRequest(store, hybridChat.id, '유진이 문을 열었다.');
     expect(preview.caveats).toContain('HYBRID_STRICT_UNVERIFIED');
     expect(preview.narrative?.hybridStrictUnverified).toBe(true);
-    expect(preview.narrative?.povLabel).toContain('유진');
+    expect(preview.narrative?.povLabel).not.toContain('유진');
 
     // 3. Verifier #4b [P1]: Direct non-CBS compileNativePresetToSemanticIr with BOTH authoritative POV
     //    AND form='epistolary' emits BOTH Selected POV and Epistolary supplements!
@@ -1277,7 +1262,6 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
           factCount: 0,
           openThreadCount: 0,
           hasStrictEpistemics: false,
-          hasAuthoritativePerspective: true,
         },
       },
       program: phemeNovel.program,
@@ -1785,16 +1769,6 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       { person: 'third', distance: 'omniscient', unreliableNarrator: false }
     );
 
-    // Also set conflicting responseUnit='exchange' in novel mode!
-    store.narrativeLedger.updateFrame(chat.id, {
-      defaults: {
-        creativeOverrides: {
-          mode: 'novel',
-          authorship: { responseUnit: 'exchange' },
-        },
-      },
-    });
-
     const profile = store.profiles.snapshot(chat.id, 'inspect', chat.headRevision);
     let snap = freezeReservationSnapshot(
       store,
@@ -1813,8 +1787,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     // #10: NativeWork's own perspective (auto) overrides preset's omniscient defaultPolicy.perspective
     expect(snap.narrative!.effectivePolicy.perspective.distance).toBe('auto');
     expect(isNativeCreativeProgram(resolveEffectiveMainPreset(snap)!.program)).toBe(true);
-    // #11: Canonical editable NativeCreativeProgramV1 honors creativeOverrides.authorship.responseUnit directly
-    expect(snap.narrative!.effectivePolicy.authorship.responseUnit).toBe('exchange');
+    expect(snap.narrative!.effectivePolicy.authorship.responseUnit).toBe('manuscript');
 
     if (nativeRisuPending(snap) || nativeRisuPresetPending(snap)) {
       snap = await prepareNativeRisuRun(snap, { preview: true });
@@ -1824,7 +1797,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     expect(wireText).not.toContain('Omniscient');
     expect(wireText).not.toContain('전지적');
 
-    // #11 (pure NativeWork without Risu preset): responseUnit='exchange' is reflected in <active_response_controls>
+    // The fallback program, too, selects its own response unit.
     configureWriter(store, chat.id, 'default');
     const profileDefault = store.profiles.snapshot(chat.id, 'inspect', chat.headRevision);
     const snapDefault = freezeReservationSnapshot(
@@ -1844,11 +1817,11 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       },
       { purpose: 'preview-main', executionClock: FIXED_CLOCK }
     );
-    expect(snapDefault.narrative!.effectivePolicy.authorship.responseUnit).toBe('exchange');
+    expect(snapDefault.narrative!.effectivePolicy.authorship.responseUnit).toBe('manuscript');
     const defaultWire = JSON.stringify(
       buildMainProviderRequest(compileSnapshotPrompt(snapDefault)).request
     );
-    expect(defaultWire).toContain('Response Unit — Exchange');
+    expect(defaultWire).toContain('Response Unit — Manuscript');
     expect(fx.work.id).toBeTruthy();
   });
 

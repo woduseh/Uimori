@@ -136,7 +136,11 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
 
     // 1. Updating next-turn direction MUST NOT invalidate already-committed scenes.
     store.narrativeLedger.updateFrame(chat.id, {
-      direction: { locationId: cafe.id, includeIds: [hero.id] },
+      direction: {
+        revealAuthorizations: [
+          { secretId: secret.id, scope: 'next-generation', intendedRecipients: [hero.id] },
+        ],
+      },
     });
     const revAfterDirection = readerDetail(store, chat.id, {}).reader.presentationRevisions;
     expect(revAfterDirection[s1.id]).toBe(rev0[s1.id]);

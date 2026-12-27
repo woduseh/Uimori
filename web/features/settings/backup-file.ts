@@ -1,3 +1,5 @@
+import { legacyWorkPolicyWarning } from '../../../core/native-work-policy-compat.js';
+import { isNativeWorkContent } from '../../../core/content-model.js';
 import { UiError } from '../../lib/ui-error.js';
 import { parseJsonInput, readJsonFile } from '../../lib/json-input.js';
 import {
@@ -88,4 +90,15 @@ export async function inspectBackupFile(file: File): Promise<BackupFileContents>
   if (format === CHAT_BACKUP_FORMAT)
     return { kind: 'chat', archive: false, backup: value as ChatBackup };
   return invalid();
+}
+
+// JSON chat backups are inspected locally. Avoid uploading the entire resource
+// bundle twice just to display the same policy notice as an archive preview.
+export function chatBackupPolicyWarning(backup: ChatBackup): string | undefined {
+  if (!Array.isArray(backup.resources?.contents)) return;
+  for (const entry of backup.resources.contents) {
+    if (!isNativeWorkContent(entry?.source)) continue;
+    const message = legacyWorkPolicyWarning(entry.source.work);
+    if (message) return message;
+  }
 }

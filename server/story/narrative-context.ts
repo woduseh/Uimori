@@ -5,11 +5,7 @@ import {
   isNativeWorkContent,
   type LibraryContent,
 } from '../../core/content-model.js';
-import {
-  defaultCreativePolicy,
-  type CreativePolicy,
-  resolveCreativePolicy,
-} from '../../core/creative-policy.js';
+import { type CreativePolicy, resolveCreativePolicy } from '../../core/creative-policy.js';
 import { canonicalJson, isNativeCreativeProgram } from '../../core/creative-preset.js';
 import {
   buildCanonEntityIndex,
@@ -27,7 +23,6 @@ import {
   mergeTurnDirections,
   replayNarrativeLedger,
   validateTurnDirection,
-  type ChatNarrativeDefaults,
   type ChatTurnFrameState,
   type FactType,
   type NarrativeReceipt,
@@ -38,6 +33,7 @@ import {
 } from '../../core/narrative-ledger.js';
 import {
   evaluateNarrativeVisibility,
+  policyVisibility,
   isVisibilityRuleAllowed,
   type ProjectedScene,
   type SceneVisibilityOverride,
@@ -216,206 +212,58 @@ function findEntityByNameOrAlias(
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-function isNonFocalPerspectiveDistance(
-  distance: CreativePolicy['perspective']['distance'] | undefined
-): boolean {
-  return distance === 'omniscient' || distance === 'objective';
-}
-
-function finalizePerspectiveState(
-  raw: CreativePolicy['perspective'],
-  graph: NarrativeGraph,
-  entitiesById: ReadonlyMap<string, NarrativeGraph['entities'][number]>,
-  explicitlyClearedFocal: boolean
-): {
-  perspective: CreativePolicy['perspective'];
-  narration: VisibilityNarration;
-  override: PerspectiveOverride | undefined;
-} {
-  const next: CreativePolicy['perspective'] = { ...raw };
-  if (next.focalEntityId) {
-    const focalEntity = entitiesById.get(next.focalEntityId);
-    if (focalEntity) {
-      next.focalCharacterName = focalEntity.name;
-    } else {
-      delete next.focalEntityId;
-    }
-  } else if (next.focalCharacterName && !explicitlyClearedFocal) {
-    const matched = findEntityByNameOrAlias(graph, next.focalCharacterName);
-    if (matched) {
-      next.focalEntityId = matched.id;
-      next.focalCharacterName = matched.name;
-    }
-  }
-  const narration: VisibilityNarration =
-    next.distance === 'omniscient'
-      ? 'omniscient'
-      : next.distance === 'objective'
-        ? 'objective'
-        : 'limited';
-  if (narration === 'omniscient' || narration === 'objective') {
-    delete next.focalEntityId;
-    delete next.focalCharacterName;
-  }
-  const override: PerspectiveOverride | undefined =
-    next.person !== 'auto' ||
-    next.distance !== 'auto' ||
-    next.focalEntityId !== undefined ||
-    next.unreliableNarrator ||
-    explicitlyClearedFocal
-      ? {
-          ...(next.person !== 'auto' ? { person: next.person } : {}),
-          ...(next.distance !== 'auto' ? { distance: next.distance } : {}),
-          ...(next.focalEntityId !== undefined
-            ? { focalEntityId: next.focalEntityId }
-            : explicitlyClearedFocal
-              ? { focalEntityId: null }
-              : {}),
-          ...(next.unreliableNarrator ? { unreliableNarrator: true } : {}),
-        }
-      : undefined;
-  return { perspective: next, narration, override };
-}
-
-function applyPerspectiveOverrideToPolicy(
-  current: CreativePolicy['perspective'],
-  override: PerspectiveOverride | undefined
-): { next: CreativePolicy['perspective']; clearedFocal: boolean } {
-  if (!override) return { next: { ...current }, clearedFocal: false };
-  const next: CreativePolicy['perspective'] = { ...current };
-  let clearedFocal = false;
-  if (override.person !== undefined) next.person = override.person;
-  if (override.distance !== undefined) next.distance = override.distance;
-  if (override.unreliableNarrator !== undefined) {
-    next.unreliableNarrator = override.unreliableNarrator;
-  }
-  if (override.focalEntityId === null) {
-    delete next.focalEntityId;
-    delete next.focalCharacterName;
-    clearedFocal = true;
-  } else if (typeof override.focalEntityId === 'string') {
-    // P0-1: When a focal entity is explicitly requested against an inherited omniscient/objective
-    // distance (and this override did not explicitly specify a non-focal distance), switch to 'limited'.
-    if (override.distance === undefined && isNonFocalPerspectiveDistance(next.distance)) {
-      next.distance = 'limited';
-    }
-    next.focalEntityId = override.focalEntityId;
-    delete next.focalCharacterName;
-  }
-  return { next, clearedFocal };
-}
-
-function resolveEffectivePolicyAndPerspective(params: {
+function resolveEffectivePolicyAndPerspective({
+  bot,
+  snapshot,
+  graph,
+  openingStaging,
+}: {
   bot: LibraryContent;
   snapshot: RunSnapshot;
   graph: NarrativeGraph;
-  defaults: ChatNarrativeDefaults;
-  mergedDirection: TurnDirection | undefined;
   openingStaging: NativeOpeningStaging | null;
-}): {
-  effectivePolicy: CreativePolicy;
-  inheritedPerspective: PerspectiveOverride | undefined;
-  effectivePerspective: PerspectiveOverride | undefined;
-  narration: VisibilityNarration;
-  hasAuthoritativePerspective: boolean;
-} {
-  const { bot, snapshot, graph, defaults, mergedDirection, openingStaging } = params;
-  const basePolicy = resolveCreativePolicy(
+}) {
+  const effectivePolicy = resolveCreativePolicy(
     presetPolicyFromSnapshot(snapshot),
     isNativeWorkContent(bot) ? bot.work.policy : undefined
   );
-
-  // Apply durable chat creative overrides (Sia #2: when mode changes, recompute derived defaults
-  // for frame/userCharacter/actionOutcome/responseUnit before applying explicit field overrides).
-  const overrides = defaults.creativeOverrides;
-  if (overrides) {
-    if (overrides.mode !== undefined && overrides.mode !== basePolicy.mode) {
-      const derived = defaultCreativePolicy(overrides.mode);
-      basePolicy.mode = derived.mode;
-      basePolicy.frame = derived.frame;
-      basePolicy.authorship = { ...derived.authorship };
-    }
-    if (overrides.frame !== undefined) basePolicy.frame = overrides.frame;
-    if (overrides.form !== undefined) basePolicy.form = overrides.form;
-    if (overrides.authorship) {
-      basePolicy.authorship = { ...basePolicy.authorship, ...overrides.authorship };
-    }
-    if (overrides.context) {
-      basePolicy.context = { ...basePolicy.context, ...overrides.context };
-    }
-  }
-
-  const entitiesById = new Map(graph.entities.filter((e) => !e.archived).map((e) => [e.id, e]));
-
-  // Perspective override precedence (Lia L4 + P0-1 sequential layer resolution):
-  // 1. basePolicy.perspective (preset plus explicit work fields)
-  // 2. openingStaging.focalEntityId (Turn 1 / authored opening)
-  //    -> snapshot inheritedPerspective here (work + preset + opening baseline)
-  // 3. defaults.defaultPerspective
-  // 4. mergedDirection.perspective
-  //    -> snapshot effectivePerspective here
-  let nextPerspective: CreativePolicy['perspective'] = { ...basePolicy.perspective };
-  let hasAuthoritativePerspective = false;
-
+  const pov = effectivePolicy.perspective;
   if (openingStaging?.focalEntityId) {
-    if (isNonFocalPerspectiveDistance(nextPerspective.distance)) {
-      nextPerspective.distance = 'limited';
-    }
-    nextPerspective.focalEntityId = openingStaging.focalEntityId;
-    delete nextPerspective.focalCharacterName;
-    hasAuthoritativePerspective = true;
+    if (pov.distance === 'omniscient' || pov.distance === 'objective') pov.distance = 'limited';
+    pov.focalEntityId = openingStaging.focalEntityId;
+    delete pov.focalCharacterName;
   }
 
-  const inheritedFinal = finalizePerspectiveState(nextPerspective, graph, entitiesById, false);
-  const inheritedPerspective = inheritedFinal.override;
-
-  let explicitlyClearedFocal = false;
-  if (defaults.defaultPerspective) {
-    hasAuthoritativePerspective = true;
-    const applied = applyPerspectiveOverrideToPolicy(nextPerspective, defaults.defaultPerspective);
-    nextPerspective = applied.next;
-    if (applied.clearedFocal) explicitlyClearedFocal = true;
-    else if (typeof defaults.defaultPerspective.focalEntityId === 'string') {
-      explicitlyClearedFocal = false;
+  const { narration } = policyVisibility(effectivePolicy);
+  if (narration !== 'limited') {
+    delete pov.focalEntityId;
+    delete pov.focalCharacterName;
+  } else if (pov.focalEntityId) {
+    const focal = graph.entities.find((e) => e.id === pov.focalEntityId && !e.archived);
+    if (focal) pov.focalCharacterName = focal.name;
+    else delete pov.focalEntityId;
+  } else if (pov.focalCharacterName) {
+    const focal = findEntityByNameOrAlias(graph, pov.focalCharacterName);
+    if (focal) {
+      pov.focalEntityId = focal.id;
+      pov.focalCharacterName = focal.name;
     }
   }
-  if (mergedDirection?.perspective) {
-    hasAuthoritativePerspective = true;
-    const applied = applyPerspectiveOverrideToPolicy(nextPerspective, mergedDirection.perspective);
-    nextPerspective = applied.next;
-    if (applied.clearedFocal) explicitlyClearedFocal = true;
-    else if (typeof mergedDirection.perspective.focalEntityId === 'string') {
-      explicitlyClearedFocal = false;
-    }
-  } else if (
-    !defaults.defaultPerspective &&
-    isNativeWorkContent(bot) &&
-    (basePolicy.perspective.person !== 'auto' ||
-      basePolicy.perspective.distance !== 'auto' ||
-      basePolicy.perspective.focalEntityId !== undefined ||
-      basePolicy.perspective.unreliableNarrator)
-  ) {
-    hasAuthoritativePerspective = true;
-  }
 
-  const final = finalizePerspectiveState(
-    nextPerspective,
-    graph,
-    entitiesById,
-    explicitlyClearedFocal
-  );
-  basePolicy.perspective = final.perspective;
-
+  const summary: PerspectiveOverride = {
+    ...(pov.person !== 'auto' ? { person: pov.person } : {}),
+    ...(pov.distance !== 'auto' ? { distance: pov.distance } : {}),
+    ...(pov.focalEntityId ? { focalEntityId: pov.focalEntityId } : {}),
+    ...(pov.unreliableNarrator ? { unreliableNarrator: true } : {}),
+  };
   return {
-    effectivePolicy: basePolicy,
-    inheritedPerspective,
-    effectivePerspective: final.override,
-    narration: final.narration,
-    hasAuthoritativePerspective,
+    effectivePolicy,
+    narration,
+    effectivePerspective: Object.keys(summary).length ? summary : undefined,
   };
 }
 
-export function enrichTurnFrameWithPerspectives(
+export function enrichTurnFrameWithPerspective(
   store: Store,
   frame: ChatTurnFrameState
 ): ChatTurnFrameState {
@@ -435,22 +283,15 @@ export function enrichTurnFrameWithPerspectives(
     profile,
   };
   const { staging: openingStaging } = resolveOpeningStaging(store, bot, dummySnapshot);
-  const activeDirection =
-    frame.directionActiveForHead && frame.direction ? frame.direction : undefined;
   const resolved = resolveEffectivePolicyAndPerspective({
     bot,
     snapshot: dummySnapshot,
     graph,
-    defaults: frame.defaults,
-    mergedDirection: activeDirection,
     openingStaging,
   });
   return {
     ...frame,
     chatHeadRevision: chat.headRevision,
-    ...(resolved.inheritedPerspective
-      ? { inheritedPerspective: resolved.inheritedPerspective }
-      : {}),
     ...(resolved.effectivePerspective
       ? { effectivePerspective: resolved.effectivePerspective }
       : {}),
@@ -551,20 +392,14 @@ export function resolveNarrativeContext(
     visualPresetId: openingVisualPresetId,
     latestIsAuthoredOpening,
   } = resolveOpeningStaging(store, bot, snapshot);
-  const {
-    effectivePolicy,
-    inheritedPerspective,
-    effectivePerspective,
-    narration,
-    hasAuthoritativePerspective,
-  } = resolveEffectivePolicyAndPerspective({
-    bot,
-    snapshot,
-    graph,
-    defaults: frameResult.defaults,
-    mergedDirection: mergedDirection ?? undefined,
-    openingStaging,
-  });
+  const { effectivePolicy, effectivePerspective, narration } = resolveEffectivePolicyAndPerspective(
+    {
+      bot,
+      snapshot,
+      graph,
+      openingStaging,
+    }
+  );
 
   // 5. Single Visibility Gate (raw graph & truth_md NEVER pass beyond this step!)
   const audience: VisibilityAudience = options.audience ?? 'writer';
@@ -643,10 +478,8 @@ export function resolveNarrativeContext(
     isNative ? bot.work.defaultLocationId : undefined
   );
 
-  // 6. 6-Role Auto-Cast (strictly over VisibleNarrativeContext — Sia #1 & P1-4a: explicit
-  // author includeIds/excludeIds/location/focal still apply when preloadActiveCast === false!)
+  // 6. Select references only from visible entities.
   const castResult = selectActiveCast(visible, {
-    direction: mergedDirection,
     openingStaging,
     request: snapshot.request,
     history: snapshot.history,
@@ -659,7 +492,6 @@ export function resolveNarrativeContext(
   const voices = selectVoicesForCast(visible, castResult.cast, {
     policy: effectivePolicy,
     request: snapshot.request,
-    direction: mergedDirection,
     openingStaging,
   });
 
@@ -783,10 +615,7 @@ export function resolveNarrativeContext(
     isNative &&
     openingVisualPresetId &&
     (snapshot.history.length === 0 ||
-      (snapshot.history.length === 1 &&
-        latestIsAuthoredOpening &&
-        mergedDirection?.locationId === undefined &&
-        !openingLocationChanged))
+      (snapshot.history.length === 1 && latestIsAuthoredOpening && !openingLocationChanged))
       ? openingVisualPresetId
       : null;
 
@@ -804,7 +633,6 @@ export function resolveNarrativeContext(
           previousScene: previousVisualReceipt,
           ...(Object.keys(stateOutfitByEntity).length > 0 ? { stateOutfitByEntity } : {}),
           recentHistoryTexts: recentVisibleHistoryTexts,
-          direction: mergedDirection,
           defaultLocationId: bot.work.defaultLocationId,
         })
       : undefined;
@@ -1026,14 +854,12 @@ export function resolveNarrativeContext(
     ...(selectedVisualScene ? { visualScene: toFrozenVisualScene(selectedVisualScene) } : {}),
     inlineBotAssets: projectedAssets.inlineAssets,
     povLabel,
-    ...(inheritedPerspective ? { inheritedPerspective } : {}),
     activeCastSummary,
     ...(visibleDisclosureSummary.length > 0 ? { visibleDisclosureSummary } : {}),
     ...(surfaceOnlyDisclosureCount > 0 ? { surfaceOnlyDisclosureCount } : {}),
     factCount: visible.facts.length,
     openThreadCount: visible.openThreads.length,
     hasStrictEpistemics,
-    hasAuthoritativePerspective,
     ...(readScope ? { readScope } : {}),
     ...(activeTimeAnchor ? { timeAnchor: activeTimeAnchor } : {}),
     ...(flashbackSceneNumber !== undefined ? { flashbackSceneNumber } : {}),
@@ -1218,15 +1044,12 @@ export function resolveReaderPresentationNarrative(
     visualPresetId: openingVisualPresetId,
     latestIsAuthoredOpening,
   } = resolveOpeningStaging(store, bot, snapshotForResolution);
-  const { effectivePolicy, narration, hasAuthoritativePerspective } =
-    resolveEffectivePolicyAndPerspective({
-      bot,
-      snapshot: snapshotForResolution,
-      graph,
-      defaults: peeked.defaults,
-      mergedDirection,
-      openingStaging,
-    });
+  const { effectivePolicy, narration } = resolveEffectivePolicyAndPerspective({
+    bot,
+    snapshot: snapshotForResolution,
+    graph,
+    openingStaging,
+  });
 
   const activeTimeAnchor = isFlashback
     ? (mergedDirection?.timeAnchor ??
@@ -1299,7 +1122,6 @@ export function resolveReaderPresentationNarrative(
 
   if (needsVisualSelection) {
     const castResult = selectActiveCast(visible, {
-      direction: mergedDirection,
       openingStaging,
       request: snapshot.request,
       history: effectiveHistory,
@@ -1339,10 +1161,7 @@ export function resolveReaderPresentationNarrative(
     const applyOpeningPresetId =
       openingVisualPresetId &&
       (effectiveHistory.length === 0 ||
-        (effectiveHistory.length === 1 &&
-          latestIsAuthoredOpening &&
-          mergedDirection?.locationId === undefined &&
-          !openingLocationChanged))
+        (effectiveHistory.length === 1 && latestIsAuthoredOpening && !openingLocationChanged))
         ? openingVisualPresetId
         : null;
 
@@ -1358,7 +1177,6 @@ export function resolveReaderPresentationNarrative(
       previousScene: previousVisualReceipt,
       ...(Object.keys(stateOutfitByEntity).length > 0 ? { stateOutfitByEntity } : {}),
       recentHistoryTexts: recentVisibleHistoryTexts,
-      direction: mergedDirection,
       defaultLocationId: bot.work.defaultLocationId,
     });
   }
@@ -1393,7 +1211,6 @@ export function resolveReaderPresentationNarrative(
     hasStrictEpistemics: graph.epistemics.some(
       (epistemic) => !epistemic.defaultRevealed && epistemic.disclosurePolicy === 'strict'
     ),
-    hasAuthoritativePerspective,
     ...(readScope ? { readScope } : {}),
     ...(activeTimeAnchor ? { timeAnchor: activeTimeAnchor } : {}),
   };
@@ -1463,8 +1280,6 @@ export function resolveVisibleContextForChat(
       bot,
       snapshot: dummySnapshot,
       graph,
-      defaults: peeked.defaults,
-      mergedDirection: peeked.activeDirection ?? undefined,
       openingStaging,
     });
     narration = resolved.narration;
@@ -1638,16 +1453,12 @@ export function inspectNarrativeEyes(
   };
 
   const peeked = store.narrativeLedger.peekTurnFrame(chat.id, chat.headRevision);
-  const effectiveDirection =
-    mode === 'flashback' ? undefined : (peeked.activeDirection ?? undefined);
   const replayed = replayForSnapshot(store, bot, graph, snapshot);
   const { staging: openingStaging } = resolveOpeningStaging(store, bot, snapshot);
   const { effectivePolicy } = resolveEffectivePolicyAndPerspective({
     bot,
     snapshot,
     graph,
-    defaults: peeked.defaults,
-    mergedDirection: effectiveDirection,
     openingStaging,
   });
 
@@ -1783,7 +1594,7 @@ export function inspectNarrativeEyes(
         role: 'present',
         confidence: 'medium',
         selectedTiers: [0, 1],
-        evidence: [{ kind: 'author-include', detail: 'active-relation-partner' }],
+        evidence: [{ kind: 'one-hop-relation', detail: 'active-relation-partner' }],
       })
     ),
   ];
@@ -1798,7 +1609,6 @@ export function inspectNarrativeEyes(
       },
     },
     request: '',
-    direction: effectiveDirection,
     openingStaging,
   });
   const focalVoice = voices.find((voice) => voice.entityId === entity.id);

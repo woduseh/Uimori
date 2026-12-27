@@ -1,3 +1,4 @@
+import { setWorkFocus } from './fixtures/native-policy.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -462,12 +463,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
 
     const chat = store.createChat('회상 테스트 채팅', { botId: work.id });
 
-    // Fix focal POV to 유진 so strict epistemic gating applies to her perspective.
-    store.narrativeLedger.updateFrame(chat.id, {
-      defaults: {
-        defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: yujin.id },
-      },
-    });
+    setWorkFocus(store, work.id, yujin.id);
 
     // Scene 1: peaceful day before secret is revealed + day-1 variable checkpoint.
     store.transaction(() => {

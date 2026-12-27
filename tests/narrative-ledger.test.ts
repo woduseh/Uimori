@@ -7,7 +7,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import {
-  canonicalTurnDirection,
+  mergeTurnDirections,
+  validateChatNarrativeDefaults,
   replayNarrativeLedger,
   validateLedgerPayload,
   validateTurnDirection,
@@ -384,10 +385,15 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     ]);
     expect(state.appliedEventCount).toBe(6);
 
-    // Validators reject overlapping includeIds/excludeIds and invalid scopes/payload kinds
-    expect(() => validateTurnDirection({ includeIds: ['a'], excludeIds: ['a'] })).toThrow(
-      /TURN_DIRECTION_INCLUDE_EXCLUDE_OVERLAP/
-    );
+    // Only imported data may use retired authoring fields.
+    for (const key of ['includeIds', 'excludeIds', 'locationId', 'perspective', 'situationTags']) {
+      expect(() => validateTurnDirection({ [key]: [] })).toThrow(/TURN_DIRECTION_FIELDS/);
+    }
+    for (const key of ['defaultPerspective', 'creativeOverrides']) {
+      expect(() => validateChatNarrativeDefaults({ [key]: {} })).toThrow(
+        /NARRATIVE_DEFAULTS_FIELDS/
+      );
+    }
     expect(() =>
       validateTurnDirection({
         revealAuthorizations: [{ secretId: 'sec-1', scope: 'permanent' }],
@@ -396,9 +402,37 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(() =>
       validateLedgerPayload('fact', 'assert', { kind: 'thread', title: 'x', summaryMd: 'y' })
     ).toThrow(/LEDGER_FACT_FIELDS|LEDGER_PAYLOAD_KIND_MISMATCH/);
-    expect(
-      canonicalTurnDirection({ includeIds: ['b', 'a', 'b'], situationTags: ['z', 'a'] })
-    ).toEqual({ includeIds: ['a', 'b'], situationTags: ['a', 'z'] });
+  });
+
+  test('direction canonicalization keeps the byte order of surviving fields and resolves clears independently', () => {
+    const grant = (secretId: string, intendedRecipients?: string[]) => ({
+      secretId,
+      ...(intendedRecipients ? { intendedRecipients } : {}),
+      scope: 'next-generation' as const,
+    });
+    const timeAnchor = { sourceId: 'sceneA', sourceHash: 'a'.repeat(64) };
+    const staged = validateTurnDirection({
+      timeAnchor: { ...timeAnchor, sourceHash: timeAnchor.sourceHash.toUpperCase() },
+      revealAuthorizations: [
+        grant('s2', ['z']),
+        grant('s1', ['b', 'b']),
+        grant('s2'),
+        grant('s1', ['a']),
+      ],
+    });
+    const revealAuthorizations = [grant('s1', ['a', 'b']), grant('s2')];
+    expect(JSON.stringify(staged)).toBe(JSON.stringify({ revealAuthorizations, timeAnchor }));
+    expect(mergeTurnDirections(staged, {})).toEqual(staged);
+    expect(mergeTurnDirections(staged, { timeAnchor: null })).toEqual({ revealAuthorizations });
+    expect(mergeTurnDirections(staged, { revealAuthorizations: [] })).toEqual({ timeAnchor });
+    expect(mergeTurnDirections(staged, { revealAuthorizations: [], timeAnchor: null })).toBeNull();
+    // Do not persist a combined recipient list that would fail on the next read.
+    const recipients = Array.from({ length: 50 }, (_, i) => 'r' + i);
+    expect(() =>
+      validateTurnDirection({
+        revealAuthorizations: [grant('s1', recipients), grant('s1', ['r50'])],
+      })
+    ).toThrow(/TURN_DIRECTION_REVEAL_RECIPIENTS/);
   });
 
   test('2. branch isolation: switching and rewinding branches has zero cross-branch leakage', () => {
@@ -568,9 +602,9 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
       payload: { kind: 'fact', factType: 'event', textMd: 'D만의 사건' },
     });
 
-    // Stage direction on B to ensure deleting B clears head-bound direction if anchored there, while preserving defaults
+    // Hiding A is durable across deletes elsewhere in the branch.
     store.narrativeLedger.updateFrame(chat.id, {
-      defaults: { defaultPerspective: { person: 'third', distance: 'limited' } },
+      defaults: { sceneOverrides: { [sA.id]: { kind: 'omitted' } } },
     });
 
     const digestC1Before = store.narrativeLedger.readReplayedState(chat.id, sC1.id).state.digest;
@@ -645,7 +679,9 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(afterEdit.state.facts.find((f) => f.claimId === 'b-claim')?.textMd).toBe('C1 후속 상태');
 
     // Stage direction on G1 (leaf), then delete G1 with scope='only' -> direction cleared, defaults kept, leaf events cascaded
-    store.narrativeLedger.updateFrame(chat.id, { direction: { includeIds: [mira.id] } });
+    store.narrativeLedger.updateFrame(chat.id, {
+      direction: { timeAnchor: { sourceId: sA.id, sourceHash: sA.hash } },
+    });
     const leafImpact = sceneDeletionImpact(store, chat.id, sG1.id);
     await deleteScenes(store, chat.id, sG1.id, {
       ...leafImpact.request,
@@ -659,10 +695,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     ).toEqual({ n: 0 });
     const frameAfterLeafDelete = store.narrativeLedger.readFrame(chat.id);
     expect(frameAfterLeafDelete.direction).toBeNull();
-    expect(frameAfterLeafDelete.defaults.defaultPerspective).toEqual({
-      person: 'third',
-      distance: 'limited',
-    });
+    expect(frameAfterLeafDelete.defaults.sceneOverrides).toEqual({ [sA.id]: { kind: 'omitted' } });
 
     // Delete A with scope='following' -> cascades remaining subtree (A, C2, D) cleanly
     const followingImpact = sceneDeletionImpact(store, chat.id, sA.id);
@@ -682,7 +715,25 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
 
   test('4. Lia L3: head-bound 1-shot TurnDirection, preview peek+staleness, atomic consumption, zero truth_md in receipts, and retry/fork-retry policies', async () => {
     const store = makeStore();
-    const { chat, mira, ren, lighthouse, secret } = seedNativeWorkWithGraph(store);
+    const { chat, work, mira, ren, secret } = seedNativeWorkWithGraph(store);
+    const setFocus = (focalEntityId: string) => {
+      const current = store.product.stored('content', work.id) as NativeWorkContent;
+      store.product.content(
+        {
+          kind: current.kind,
+          format: current.format,
+          title: current.title,
+          description: current.description,
+          expectedRevision: current.revision,
+          work: {
+            ...current.work,
+            policy: { perspective: { person: 'third', distance: 'deep', focalEntityId } },
+          },
+        },
+        current.id
+      );
+    };
+    setFocus(mira.id);
     configureMainModelForPreview(store, chat.id);
 
     const s0 = completedSource(store, chat.id, '장면 0');
@@ -690,17 +741,11 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
 
     // Stage durable defaults + volatile 1-shot direction with revealAuthorizations at head S1
     const staged = store.narrativeLedger.updateFrame(chat.id, {
-      defaults: {
-        defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: mira.id },
-      },
+      defaults: { sceneOverrides: { [s0.id]: { kind: 'omitted' } } },
       direction: {
-        includeIds: [ren.id, mira.id],
-        locationId: lighthouse.id,
-        perspective: { distance: 'deep' },
         revealAuthorizations: [
           { secretId: secret.id, intendedRecipients: [ren.id], scope: 'next-generation' },
         ],
-        situationTags: ['tense'],
       },
     });
     expect(staged.directionActiveForHead).toBe(true);
@@ -734,7 +779,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     rewindChatBranch(store, chat.id, { toSourceId: s0.id, expectedHeadRevision: s1.id });
     const frameAtS0 = store.narrativeLedger.readFrame(chat.id);
     expect(frameAtS0.directionActiveForHead).toBe(false);
-    expect(frameAtS0.defaults.defaultPerspective?.focalEntityId).toBe(mira.id);
+    expect(frameAtS0.defaults).toEqual(staged.defaults);
 
     const runOnS0 = queued(store, chat.id, 'S0에서 실행');
     expect(runOnS0.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
@@ -751,9 +796,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(store.narrativeLedger.readFrame(chat.id).direction).toBeNull();
     expect(runOnS1.snapshot.turnDirection).toBeUndefined();
     expect(runOnS1.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([secret.id]);
-    expect(runOnS1.snapshot.narrativeReceipt?.consumedDirection?.includeIds).toEqual(
-      [mira.id, ren.id].sort()
-    );
+    expect(runOnS1.snapshot.narrativeReceipt?.consumedDirection).toEqual(staged.direction);
     // ZERO truth_md in narrativeReceipt! (While queued, mira knows the secret and authorized it
     // for this turn, so only the live writer turnFrameMd carries it; settled/ended snapshots strip it.)
     expect(JSON.stringify(runOnS1.snapshot.narrativeReceipt)).not.toContain(CANARY_TRUTH);
@@ -771,22 +814,20 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     const retriedInPlace = store.retryRun(failedRun.id, 'retry-inplace-1').run;
     expect(retriedInPlace.chatId).toBe(chat.id);
     expect(retriedInPlace.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([secret.id]);
-    expect(retriedInPlace.snapshot.narrativeReceipt?.consumedDirection?.situationTags).toEqual([
-      'tense',
-    ]);
+    expect(retriedInPlace.snapshot.narrativeReceipt?.consumedDirection).toEqual(staged.direction);
 
     // Completed retried run -> settleSnapshot preserves narrativeReceipt; next run at S2 has empty authorizedSecretIds
     // First test: if author stages a brand-new direction at parentRevision before retrying failed run, new direction wins over old consumedDirection
     store.startRun(retriedInPlace.id);
     const failedRun2 = store.finishRun(retriedInPlace.id, 'failed', 'synthetic failure 2');
     store.narrativeLedger.updateFrame(chat.id, {
-      direction: { includeIds: [mira.id], situationTags: ['calm'] },
+      direction: { timeAnchor: { sourceId: s1.id, sourceHash: s1.hash } },
     });
     const retriedWithFreshStaged = store.retryRun(failedRun2.id, 'retry-fresh-staged').run;
     expect(retriedWithFreshStaged.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
-    expect(
-      retriedWithFreshStaged.snapshot.narrativeReceipt?.consumedDirection?.situationTags
-    ).toEqual(['calm']);
+    expect(retriedWithFreshStaged.snapshot.narrativeReceipt?.consumedDirection).toEqual({
+      timeAnchor: { sourceId: s1.id, sourceHash: s1.hash },
+    });
     store.startRun(retriedWithFreshStaged.id);
     store.finishRun(retriedWithFreshStaged.id, 'cancelled', 'cancel fresh');
 
@@ -819,7 +860,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(replaceRetry.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([secret.id]);
     store.finishRun(replaceRetry.id, 'cancelled', 'cancel replace');
 
-    // mode='copy' fork-retry preserves non-reveal fields AND STRIPS revealAuthorizations!
+    // A copied retry never inherits an authorization to reveal the secret.
     const copyRetry = store.retryRun(
       settledRun.id,
       'retry-copy-s2',
@@ -829,15 +870,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     ).run;
     expect(copyRetry.chatId).not.toBe(chat.id);
     expect(copyRetry.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
-    expect(
-      copyRetry.snapshot.narrativeReceipt?.consumedDirection?.revealAuthorizations
-    ).toBeUndefined();
-    expect(copyRetry.snapshot.narrativeReceipt?.consumedDirection?.includeIds).toEqual(
-      [mira.id, ren.id].sort()
-    );
-    expect(copyRetry.snapshot.narrativeReceipt?.consumedDirection?.situationTags).toEqual([
-      'tense',
-    ]);
+    expect(copyRetry.snapshot.narrativeReceipt?.consumedDirection).toBeUndefined();
 
     // Next turn on S2 sees empty authorizedSecretIds (1-shot already consumed)
     expect(store.chat(chat.id).headRevision).toBe(s2.id);
@@ -847,16 +880,57 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     store.finishRun(runOnS2.id, 'cancelled', 'cancel s2');
 
     // Unaware focal entity (ren) has ZERO truth_md even inside the live queued runs.snapshot!
-    store.narrativeLedger.updateFrame(chat.id, {
-      defaults: {
-        defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: ren.id },
-      },
-    });
+    setFocus(ren.id);
     const unawareRun = queued(store, chat.id, '렌 시점 실행');
     const rawUnawareSnapshot = store.db
       .prepare('SELECT snapshot FROM runs WHERE id=?')
       .get(unawareRun.id) as { snapshot: string };
     expect(rawUnawareSnapshot.snapshot).not.toContain(CANARY_TRUTH);
+  });
+
+  test('a grant staged during a flashback stays on its old branch and narrows as recipients disappear', () => {
+    const store = makeStore();
+    const { work, chat, mira, ren, lighthouse, secret } = seedNativeWorkWithGraph(store);
+    const past = completedSource(store, chat.id, '지난밤');
+    const present = completedSource(store, chat.id, '다음 날');
+    const timeAnchor = { sourceId: past.id, sourceHash: past.hash };
+    store.narrativeLedger.updateFrame(chat.id, { direction: { timeAnchor } });
+    const run = queued(store, chat.id, '지난밤에 생긴 일');
+    store.startRun(run.id);
+    const grant = { secretId: secret.id, scope: 'next-generation' };
+    const staged = store.narrativeLedger.updateFrame(chat.id, {
+      direction: {
+        timeAnchor,
+        revealAuthorizations: [{ ...grant, intendedRecipients: [mira.id, ren.id] }],
+      },
+    });
+    const flashback = store.completeRun(run.id, '안개가 내렸다.', {
+      modelCalls: 0,
+      inputTokens: null,
+      outputTokens: null,
+      costUsd: null,
+    });
+    const frame = () => store.narrativeLedger.readFrame(chat.id);
+    const defaults = { sceneOverrides: { [flashback.id]: { kind: 'omitted' } } };
+    expect(frame()).toMatchObject({
+      revision: staged.revision + 1,
+      direction: staged.direction,
+      defaults,
+      headSourceId: present.id,
+      directionActiveForHead: false,
+    });
+
+    deleteEntity(store, work.id, lighthouse.id);
+    expect(frame().revision).toBe(staged.revision + 1);
+    deleteEntity(store, work.id, ren.id);
+    expect(frame().direction).toEqual({
+      timeAnchor,
+      revealAuthorizations: [{ ...grant, intendedRecipients: [mira.id] }],
+    });
+    deleteEntity(store, work.id, mira.id);
+    expect(frame().direction).toEqual({ timeAnchor });
+    expect(frame().defaults).toEqual(defaults);
+    expect(frame().revision).toBe(staged.revision + 3);
   });
 
   test('5. Lia R3: conditional commandIdentity preserves legacy byte-identity and protects 1-shot retries from spurious 409', async () => {
@@ -877,9 +951,10 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect('narrativeDefaults' in legacyCopy.state).toBe(false);
 
     // Native chat admission & idempotency checks
-    const { chat, mira, ren } = seedNativeWorkWithGraph(store);
+    const { chat, mira, ren, secret } = seedNativeWorkWithGraph(store);
+    const grant = { secretId: secret.id, scope: 'next-generation' as const };
     const staged = store.narrativeLedger.updateFrame(chat.id, {
-      direction: { includeIds: [mira.id] },
+      direction: { revealAuthorizations: [grant] },
     });
 
     const createCmd = (overrides: Record<string, unknown> = {}) => {
@@ -890,7 +965,9 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
         expectedSettingsRevision: current.settingsRevision,
         idempotencyKey: 'key-frame-1',
         expectedNarrativeFrameRevision: staged.revision,
-        turnDirection: { situationTags: ['night'] },
+        turnDirection: {
+          revealAuthorizations: [{ ...grant, intendedRecipients: [mira.id, ren.id, mira.id] }],
+        },
         ...overrides,
       };
     };
@@ -915,9 +992,30 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(retryExact.created).toBe(false);
     expect(retryExact.run.id).toBe(first.run.id);
 
+    // Changing array order or splitting one grant must still find that same paid run.
+    const retryReordered = store.createRun(
+      chat.id,
+      createCmd({
+        turnDirection: {
+          revealAuthorizations: [
+            { ...grant, intendedRecipients: [ren.id] },
+            { ...grant, intendedRecipients: [mira.id] },
+          ],
+        },
+      }),
+      mkSnapshot
+    );
+    expect(retryReordered).toMatchObject({ created: false, run: { id: first.run.id } });
+
     // Same idempotencyKey with different turnDirection -> 409
     expect(() =>
-      store.createRun(chat.id, createCmd({ turnDirection: { includeIds: [ren.id] } }), mkSnapshot)
+      store.createRun(
+        chat.id,
+        createCmd({
+          turnDirection: { revealAuthorizations: [{ ...grant, intendedRecipients: [ren.id] }] },
+        }),
+        mkSnapshot
+      )
     ).toThrow(/Idempotency key reused with different command/);
 
     // Same idempotencyKey with different expectedNarrativeFrameRevision -> 409
@@ -952,9 +1050,17 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     // Record durable defaults + volatile direction (direction must NOT be copied/exported!)
     store.narrativeLedger.updateFrame(chat.id, {
       defaults: {
-        defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: mira.id },
+        sceneOverrides: {
+          [sA.id]: { kind: 'omitted' },
+          [sC.id]: { kind: 'omitted' },
+          [sD.id]: { kind: 'omitted' },
+        },
       },
-      direction: { includeIds: [ren.id] },
+      direction: {
+        revealAuthorizations: [
+          { secretId: secret.id, intendedRecipients: [ren.id], scope: 'next-generation' },
+        ],
+      },
     });
 
     const rootEv = store.narrativeLedger.appendEvent(chat.id, {
@@ -1064,7 +1170,10 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(forkedState.state.epistemicStates[secret.id]?.[ren.id]?.state).toBe('knows');
     expect(forkedState.state.orphanReferences).toEqual([]);
     const forkedFrame = store.narrativeLedger.readFrame(forked.id);
-    expect(forkedFrame.defaults.defaultPerspective?.focalEntityId).toBe(mira.id);
+    const forkedHistory = store.history(forked.headRevision);
+    expect(forkedFrame.defaults.sceneOverrides).toEqual({
+      [forkedHistory[0]!.revision]: { kind: 'omitted' },
+    });
     expect(forkedFrame.direction).toBeNull();
 
     // Edit sA on original chat before backup to confirm staleness round-trips
@@ -1088,7 +1197,11 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(importedSecret.id).not.toBe(secret.id);
 
     const restoredFrame = archiveTarget.narrativeLedger.readFrame(restoredArchive.chat.id);
-    expect(restoredFrame.defaults.defaultPerspective?.focalEntityId).toBe(importedMira.id);
+    const restoredHistory = archiveTarget.history(restoredArchive.chat.headRevision);
+    expect(restoredFrame.defaults.sceneOverrides).toEqual({
+      [restoredHistory[0]!.revision]: { kind: 'omitted' },
+      [restoredHistory[2]!.revision]: { kind: 'omitted' },
+    });
     expect(restoredFrame.direction).toBeNull();
 
     const restoredReplay = archiveTarget.narrativeLedger.readReplayedState(restoredArchive.chat.id);
@@ -1112,6 +1225,11 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
 
     // (c) JSON backup round-trip + invalid narrativeLedger rejection (400 CHAT_BACKUP_INVALID)
     const jsonCopy = captureChatCopy(store, chat.id);
+    expect(jsonCopy.state.narrativeSceneOverrides).toEqual([
+      { atSceneIndex: 0, override: { kind: 'omitted' } },
+      { atSceneIndex: 2, override: { kind: 'omitted' } },
+    ]);
+    expect(jsonCopy.state).not.toHaveProperty('narrativeDefaults');
     const resources = captureResourceBundle(store, [{ kind: 'content', id: work.id }], 'preserve');
     const jsonBackup: ChatBackup = {
       format: CHAT_BACKUP_FORMAT,
@@ -1222,9 +1340,8 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
       method: 'PUT',
       url: `/api/chats/${chat.id}/narrative-frame`,
       payload: {
-        defaults: { defaultPerspective: { person: 'first', focalEntityId: mira.id } },
+        defaults: { sceneOverrides: { [s1.id]: { kind: 'omitted' } } },
         direction: {
-          includeIds: [mira.id],
           revealAuthorizations: [{ secretId: secret.id, scope: 'next-generation' }],
         },
       },
@@ -1232,6 +1349,19 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(putFrameRes.statusCode, putFrameRes.body).toBe(200);
     expect(putFrameRes.json().directionActiveForHead).toBe(true);
 
+    for (const payload of [
+      { defaults: { defaultPerspective: { person: 'first' } } },
+      { defaults: { creativeOverrides: { mode: 'novel' } } },
+      { direction: { includeIds: [mira.id] } },
+      { direction: { perspective: { distance: 'deep' } } },
+    ]) {
+      const rejected = await app.inject({
+        method: 'PUT',
+        url: `/api/chats/${chat.id}/narrative-frame`,
+        payload,
+      });
+      expect(rejected.statusCode, rejected.body).toBe(400);
+    }
     const badEmptyRecipientsRes = await app.inject({
       method: 'PUT',
       url: `/api/chats/${chat.id}/narrative-frame`,
@@ -1263,8 +1393,9 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
       idempotencyKey: 'http-run-frame-1',
       expectedNarrativeFrameRevision: frameBeforeRun.revision,
       turnDirection: {
-        includeIds: [mira.id],
-        revealAuthorizations: [{ secretId: secret.id, scope: 'next-generation' as const }],
+        revealAuthorizations: [
+          { secretId: secret.id, intendedRecipients: [mira.id], scope: 'next-generation' as const },
+        ],
       },
     };
     const runRes1 = await app.inject({
@@ -1291,7 +1422,9 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
       url: `/api/runs/${createdRunId}/cancel`,
     });
     expect(cancelRes.statusCode).toBe(200);
-    store.narrativeLedger.updateFrame(chat.id, { direction: { includeIds: [mira.id] } });
+    store.narrativeLedger.updateFrame(chat.id, {
+      direction: { timeAnchor: { sourceId: s1.id, sourceHash: s1.hash } },
+    });
     const staleRunRes = await app.inject({
       method: 'POST',
       url: `/api/chats/${chat.id}/runs`,
@@ -1307,7 +1440,15 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
         ...runBody,
         idempotencyKey: 'http-run-bad-entity',
         expectedNarrativeFrameRevision: store.narrativeLedger.readFrameRevision(chat.id),
-        turnDirection: { includeIds: ['missing-entity-id'] },
+        turnDirection: {
+          revealAuthorizations: [
+            {
+              secretId: secret.id,
+              intendedRecipients: ['missing-entity-id'],
+              scope: 'next-generation',
+            },
+          ],
+        },
       },
     });
     expect(badEntityRunRes.statusCode).toBe(404);
@@ -1369,16 +1510,17 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
       action: 'frame_update',
       chatId: chat.id,
       direction: null,
-      defaults: { defaultPerspective: { person: 'third', distance: 'omniscient' } },
+      defaults: { sceneOverrides: { [s1.id]: { kind: 'omitted' } } },
     });
     expect(mcpFrame.isError, JSON.stringify(mcpFrame.body)).toBe(false);
     expect(mcpFrame.body.direction).toBeNull();
-    expect(mcpFrame.body.defaults.defaultPerspective.distance).toBe('omniscient');
+    expect(mcpFrame.body.defaults).toEqual({ sceneOverrides: { [s1.id]: { kind: 'omitted' } } });
+    expect(mcpFrame.body).not.toHaveProperty('inheritedPerspective');
 
     const mcpRead = await callMcp({ action: 'ledger_read', chatId: chat.id, limit: 10 });
     expect(mcpRead.isError, JSON.stringify(mcpRead.body)).toBe(false);
     expect(mcpRead.body.state.resolvedThreads).toHaveLength(1);
-    expect(mcpRead.body.frame.defaults.defaultPerspective.distance).toBe('omniscient');
+    expect(mcpRead.body.frame.defaults).toEqual(mcpFrame.body.defaults);
 
     const mcpSourceRead = await callMcp({
       action: 'ledger_read',
@@ -1585,32 +1727,41 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     ).rejects.toMatchObject({ statusCode: 400, code: 'CHAT_BACKUP_INVALID' });
 
     // (5) Retry & fork-retry survive entity deletion by pruning dead entity/epistemic refs (never 404 or broadening scoped reveals)
+    const timeAnchor = { sourceId: s1.id, sourceHash: store.sourceMetadata(s1.id).hash };
     store.narrativeLedger.updateFrame(chat.id, {
       direction: {
-        includeIds: [mira.id, ren.id],
-        locationId: lighthouse.id,
-        perspective: { distance: 'deep', focalEntityId: ren.id },
+        timeAnchor,
         revealAuthorizations: [
           { secretId: secret.id, intendedRecipients: [ren.id], scope: 'next-generation' },
         ],
-        situationTags: ['storm'],
       },
     });
     const runWithRen = queued(store, chat.id, '렌과 함께 진행');
     store.startRun(runWithRen.id);
     const failedWithRen = store.finishRun(runWithRen.id, 'failed', 'transient error');
 
+    // Simulate a receipt captured before retirement of the cast and POV slots.
+    store.db
+      .prepare(
+        "UPDATE runs SET snapshot=json_set(snapshot, '$.narrativeReceipt.consumedDirection', json(?)) WHERE id=?"
+      )
+      .run(
+        JSON.stringify({
+          ...failedWithRen.snapshot.narrativeReceipt!.consumedDirection,
+          includeIds: [mira.id, ren.id],
+          locationId: lighthouse.id,
+          perspective: { distance: 'deep', focalEntityId: ren.id },
+          situationTags: ['storm'],
+        }),
+        failedWithRen.id
+      );
     // Delete ren and lighthouse from the narrative graph
     deleteEntity(store, work.id, ren.id);
     deleteEntity(store, work.id, lighthouse.id);
 
     // In-place retry prunes dead refs & drops scoped reveal whose sole recipient (ren) was deleted
     const retriedAfterDelete = store.retryRun(failedWithRen.id, 'retry-after-entity-delete').run;
-    expect(retriedAfterDelete.snapshot.narrativeReceipt?.consumedDirection).toEqual({
-      includeIds: [mira.id],
-      perspective: { distance: 'deep' },
-      situationTags: ['storm'],
-    });
+    expect(retriedAfterDelete.snapshot.narrativeReceipt?.consumedDirection).toEqual({ timeAnchor });
     expect(retriedAfterDelete.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
 
     // Complete run and test fork-retry (mode='copy') when an earlier run had deleted refs
@@ -1630,9 +1781,10 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     ).run;
     expect(forkRetryAfterDelete.chatId).not.toBe(chat.id);
     expect(forkRetryAfterDelete.snapshot.narrativeReceipt?.consumedDirection).toEqual({
-      includeIds: [mira.id],
-      perspective: { distance: 'deep' },
-      situationTags: ['storm'],
+      timeAnchor: {
+        sourceId: forkRetryAfterDelete.parentRevision,
+        sourceHash: timeAnchor.sourceHash,
+      },
     });
     expect(forkRetryAfterDelete.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
   });
@@ -1815,9 +1967,10 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
       })
     ).toThrow(/TURN_DIRECTION_REVEAL_RECIPIENTS_EMPTY/);
 
+    const timeAnchor = { sourceId: sA.id, sourceHash: sA.hash };
     store.narrativeLedger.updateFrame(chat.id, {
       direction: {
-        includeIds: [mira.id],
+        timeAnchor,
         revealAuthorizations: [{ secretId: secret.id, scope: 'next-generation' }],
       },
     });
@@ -1843,7 +1996,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     ).run;
     expect(clearedRun.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
     expect(clearedRun.snapshot.narrativeReceipt?.consumedDirection).toEqual({
-      includeIds: [mira.id],
+      timeAnchor,
     });
     // Same idempotencyKey with {} vs { revealAuthorizations: [] } must fail 409 (distinct commandIdentity)
     expect(() =>
@@ -1900,9 +2053,8 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     // (P1 #3) Edited-request mode='replace' retry strips revealAuthorizations while keeping non-reveal fields; same-request keeps reveals
     store.narrativeLedger.updateFrame(chat.id, {
       direction: {
-        includeIds: [mira.id],
+        timeAnchor,
         revealAuthorizations: [{ secretId: secret.id, scope: 'next-generation' }],
-        situationTags: ['confrontation'],
       },
     });
     const origRun = queued(store, chat.id, '원래 요청');
@@ -1923,8 +2075,7 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     ).run;
     expect(editedReplace.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
     expect(editedReplace.snapshot.narrativeReceipt?.consumedDirection).toEqual({
-      includeIds: [mira.id],
-      situationTags: ['confrontation'],
+      timeAnchor,
     });
     store.finishRun(editedReplace.id, 'cancelled', 'cleanup');
 

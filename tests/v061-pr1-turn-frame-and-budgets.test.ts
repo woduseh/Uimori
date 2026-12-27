@@ -89,6 +89,7 @@ import {
   readNarrativeGraph,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
+import { createPackageStart } from '../server/library/package-start.js';
 import { TRANSLATION_READ_TOOLS } from '../server/library/product-auxiliary.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import {
@@ -376,17 +377,38 @@ describe('v0.61 PR 1 — Axis 2 Turn Frame scoping & telemetry', () => {
       observableBehaviorMd: '봉투 이야기가 나오면 급히 스케치북을 덮는다.',
     });
 
+    const staging = {
+      focalEntityId: focal.id,
+      presentIds: [focal.id, presentA.id, presentB.id],
+      locationId: room309.id,
+    };
+    const opening = {
+      id: 'club',
+      title: '309호',
+      textMd: '309호 동아리방에서 서하, 유진, 민재가 둘러앉았다.',
+      staging,
+    };
+    const staged = store.product.content(
+      {
+        expectedRevision: store.product.stored('content', work.id).revision,
+        kind: work.kind,
+        format: work.format,
+        title: work.title,
+        description: work.description,
+        work: { ...work.work, openings: [opening] },
+      },
+      work.id
+    );
     const chat = store.createChat('309호 장면 테스트', { botId: work.id });
-    const s1 = completedSource(store, chat.id, '309호 동아리방에서 서하, 유진, 민재가 둘러앉았다.');
-    store.narrativeLedger.updateFrame(chat.id, {
-      defaults: {
-        defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: focal.id },
-      },
-      direction: {
-        includeIds: [presentA.id, presentB.id],
-        locationId: room309.id,
-      },
+    const started = await createPackageStart(store, chat.id, {
+      packageId: work.id,
+      packageRevision: staged.revision,
+      startId: opening.id,
+      expectedSettingsRevision: chat.settingsRevision,
+      expectedProfileRevision: store.profiles.get(chat.id).revision,
+      idempotencyKey: 'club-opening',
     });
+    const s1 = store.source(started.run.sourceRevision!);
 
     const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
     const requestText = '서하는 유진과 민재에게 하나의 안부를 잠시 언급하며 마감표를 펼쳤다.';
@@ -458,7 +480,8 @@ describe('v0.61 PR 1 — Axis 2 Turn Frame scoping & telemetry', () => {
       },
     };
     const omniCast = selectActiveCast(omniVisible, {
-      direction: { includeIds: [focal.id, presentA.id, presentB.id], locationId: room309.id },
+      openingStaging: staging,
+      latestIsAuthoredOpening: true,
       request: requestText,
       history: store.history(s1.id),
       work: work.work,

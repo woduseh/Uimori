@@ -4,13 +4,16 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 
 ## 현재 버전
 
-- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **33**, 형식 표시는 `uimori-personal-v1`이에요.
+- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **34**, 형식 표시는 `uimori-personal-v1`이에요.
 - **초기화 및 호환성 거절 원칙**:
-  - 데이터가 없는 빈 DB는 스키마 33으로 새로 초기화해요.
-  - 기존 스키마 30~32 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v33-from-v32-*.sqlite` 등, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 33으로 안전하게 마이그레이션해요.
+  - 데이터가 없는 빈 DB는 스키마 34로 새로 초기화해요.
+  - 기존 스키마 30~33 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v34-from-v32-*.sqlite` 등, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 34로 안전하게 마이그레이션해요.
   - 스키마 29 이하 또는 미래 버전 스키마, 다른 형식의 파일은 DB를 변경하기 전에 명시적으로 열기를 거절해요.
   - 호환되지 않는 DB 파일을 자동으로 초기화하거나 덮어쓰지 않아요.
 - **채팅 중심의 단일 소유권 모델**: 채팅이 원문 머리(head)와 실행 상태의 유일한 소유자예요. 채팅 내부의 장면 갈림길(`head_revision` 전환·비파괴 되감기)과 자료를 복사한 독립 채팅 분기를 모두 지원해요.
+- **v33 → v34 채팅별 장면 설정**
+  - 장면 숨김과 다음 집필에 지정한 회상 기준점·비밀 공개 허용은 유지해요. 구형 대체문(`restricted`)이 있으면 원문이 모델에 노출되지 않도록 해당 장면을 문맥에서 제외해요(`omitted`).
+  - 예전 채팅별 집필 설정(`defaultPerspective`, `creativeOverrides`)과 일회성 시점·등장인물·장소·상황 태그 설정은 더 이상 적용하지 않아요. 원고와 서사 원장, 과거 요청과 실행 기록은 그대로 보존해요.
 - **v32 → v33 네이티브 작품의 집필 설정**
   - 역할극·소설과 서술권은 선택한 프롬프트가 결정해요. 작품에서 프리셋을 따르던 항목과 기존 집필 방식의 기본값은 비워 두고, 그 밖의 구도·시점·형식·맥락 설정만 `work.policy`에 옮겨요.
   - 작품의 수정 번호와 이미 확정된 모델 요청은 그대로 유지해요. 되돌리기 이력과 체크포인트의 압축 원본은 다시 쓰지 않고, 해당 저장본을 열 때 같은 기준으로 변환해요.
@@ -19,7 +22,7 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
   - 이관할 때는 압축을 풀어 기존 바이트와 일치하는지 확인해요. 최대 25단계와 각 단계의 서사 그래프, 별도로 만든 체크포인트는 유지해요.
 - **v30 → v31 정리 및 단순화**:
   - 인앱 도우미 세션을 `agy` 단독 구조로 단순화해 `acp_sessions.harness` 열을 제거하고, `narrative_ledger_events.origin` 제약을 `('author','mcp','reanchored','writer')`로 좁혀 은퇴한 `'handover'`·`'extracted'` 값을 정리해요.
-  - `chats.settings`의 구 `storyUiStyle` 장르 별칭(예: `'blue-archive'` → `'modern'`)과 `versions(kind='theme')`의 `$.storyUi.baseStyle` 구 별칭을 정본 스타일로 정규화하고, `prompt_workspace`·`profiles`·`provider_settings`·`chat_turn_frame`의 은퇴 JSON 필드, `app_metadata`의 완료된 일회성 마이그레이션 마커 및 구 `translation-progress:%` 키를 일괄 정리해요.
+  - `chats.settings`의 구 `storyUiStyle` 장르 별칭(예: `'blue-archive'` → `'modern'`)과 `versions(kind='theme')`의 `$.storyUi.baseStyle` 구 별칭을 정본 스타일로 정규화하고, `prompt_workspace`·`profiles`·`provider_settings`의 은퇴 JSON 필드, `app_metadata`의 완료된 일회성 마이그레이션 마커 및 구 `translation-progress:%` 키를 일괄 정리해요.
 - **v29 → v30 정리 및 표현력 확장**:
   - 서사 그래프·Writeback·도구 조회 체계로 대체된 1세대 보조 테이블 8개(`attachment_blobs`, `acp_session_messages`, `chat_story_guides`, `context_checkpoints`, `context_heads`, `context_commands`, `context_jobs`, `context_job_attempts`)와 `scene_checkpoints.contextCheckpointId`를 정리하고, 대화 문맥 한도 관리를 무과금 슬라이딩 윈도우(`planInputContext`) + 도구 조회(`story.read`)로 단순화해요.
   - 인앱 도우미 세션을 `acp_sessions.harness = 'agy'` 단일 제약으로 정렬하고, 서사 원장 상태를 `status = 'confirmed'` 단일 확정 모델로 통합하며, `narrative_entities.kind`와 `narrative_voice_seeds.channel` SQLite `CHECK` 제약을 자유 슬러그(`length(trim(...)) > 0`)로 개방해요.
@@ -80,7 +83,7 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 
 ## 복구와 자료 교환
 
-- **지원하는 백업 범위**: 전체 작업실 SQLite 복구(`npm run backup:restore`)는 현재 앱이 지원하는 스키마 30~33 백업을 대상으로 해요(스키마 29 이하 DB 백업은 `v0.67.0` 등 호환 앱 버전을 거쳐 업그레이드하세요). 개별 자료(`.uimori` v1~v9)와 독립 채팅 백업(`.chat.uimori`) 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 자동 백업 스냅샷의 `manifest.json`에 있는 `appVersion`과 `schema`로 백업 버전을 확인할 수 있어요.
+- **지원하는 백업 범위**: 전체 작업실 SQLite 복구(`npm run backup:restore`)는 현재 앱이 지원하는 스키마 30~34 백업을 대상으로 해요(스키마 29 이하 DB 백업은 `v0.67.0` 등 호환 앱 버전을 거쳐 업그레이드하세요). 개별 자료(`.uimori` v1~v9)와 독립 채팅 백업(`.chat.uimori`) 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 자동 백업 스냅샷의 `manifest.json`에 있는 `appVersion`과 `schema`로 백업 버전을 확인할 수 있어요.
 
 - **최신 자료와 수정 번호 기준**: 항상 현재 자료와 최신 수정 번호가 복구와 교환의 기준이 돼요. 일반 자료 저장에서 최근 저장본은 최대 25단계(`resource_undo_entries`)까지 되돌리기에 사용되며, 서사 그래프가 붙은 네이티브 작품과 하이브리드 봇은 본문과 서사 그래프를 통합 스냅샷(`WorkUndoEnvelope`)으로 함께 원자적으로 되돌려요. 다만 모든 과거 저장본이나 실행 입력을 영구적으로 재현하지는 않아요.
 - **전체 작업실 복구**는 [새 폴더에 복원하는 절차](AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)를 따르세요. 이전 백업도 미완료 요청의 자동 재전송을 막도록 사본을 준비해요. 서버에 보관된 [자동·수동 백업](AUTOMATIC-BACKUPS.md)을 직접 옮길 때는 스냅샷 폴더와 같은 상위 경로의 `blobs/`도 함께 복사하세요. 원문과 API 키가 들어 있으니 개인 저장소에 안전하게 보관하세요. 외부 Codex 로그인 디렉터리와 Antigravity 홈 디렉터리(`/data/acp-home`)는 DB 백업 범위에 포함되지 않아요.

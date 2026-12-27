@@ -781,7 +781,7 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
       args: (fx) => ({
         action: 'frame_update',
         chatId: fx.chatId,
-        defaults: { defaultPerspective: { person: 'third', distance: 'limited' } },
+        defaults: { sceneOverrides: { [fx.sceneId]: { kind: 'omitted' } } },
       }),
     },
     work_controls_read: {

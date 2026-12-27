@@ -1,5 +1,4 @@
 import type { CastSelection } from './cast-selection.js';
-import type { TurnDirection } from './narrative-ledger.js';
 import { extractNativeMediaTokens } from './native-media.js';
 import {
   isDefaultExpressionTerm,
@@ -146,7 +145,6 @@ export type SelectVisualSceneInput = {
   recentHistoryTexts?: readonly string[];
   /** Optional text of the scene itself (e.g. an authored opening without a visualPresetId) to infer initial outfits before entity defaults. */
   selfTextOutfitHint?: string;
-  direction?: TurnDirection | null;
   defaultLocationId?: string;
   maxStageActors?: number;
 };
@@ -351,7 +349,6 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
     stateOutfitByEntity,
     recentHistoryTexts = [],
     selfTextOutfitHint,
-    direction,
     defaultLocationId,
   } = input;
   const maxStageActors = Math.max(
@@ -359,7 +356,6 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
     Math.min(NATIVE_VISUAL_MAX_STAGE_ACTORS, input.maxStageActors ?? NATIVE_VISUAL_MAX_STAGE_ACTORS)
   );
   const entitiesById = new Map(entities.map((entity) => [entity.id, entity]));
-  const excludedIds = new Set(direction?.excludeIds ?? []);
 
   // 1. Check opening / explicit preset first
   let preset: NativeVisualPreset | undefined;
@@ -375,7 +371,6 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
   const physicalMembers = cast
     .filter((entry) => {
       if (entry.role !== 'focal' && entry.role !== 'present') return false;
-      if (excludedIds.has(entry.entityId)) return false;
       const entity = entitiesById.get(entry.entityId);
       if (entity && entity.kind !== 'character') return false;
       return true;
@@ -384,10 +379,9 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
       if (a.role !== b.role) return a.role === 'focal' ? -1 : 1;
       return confidenceRank[b.confidence] - confidenceRank[a.confidence];
     });
-  const remoteMembers = cast.filter(
-    (entry) => entry.role === 'remote' && !excludedIds.has(entry.entityId)
-  );
-  const remoteCastIds = remoteMembers.map((entry) => entry.entityId);
+  const remoteCastIds = cast
+    .filter((entry) => entry.role === 'remote')
+    .map((entry) => entry.entityId);
 
   // 3. Track activeOutfitByEntity:
   //    previousScene.beats (chronologically most recent) > current preset actor outfits >
@@ -401,7 +395,7 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
   // 3a-0. Branch-persisted `workState.outfits` (explicit writer writeback / 0-LLM state action)
   if (stateOutfitByEntity) {
     for (const [entityId, outfitId] of Object.entries(stateOutfitByEntity)) {
-      if (excludedIds.has(entityId) || Object.hasOwn(activeOutfitByEntity, entityId)) continue;
+      if (Object.hasOwn(activeOutfitByEntity, entityId)) continue;
       if (hasVisibleStandingForOutfit(catalog, entityId, outfitId, { allowExplicit: true })) {
         activeOutfitByEntity[entityId] = outfitId;
       }
@@ -429,7 +423,6 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
       const item = catalog.itemsById.get(presetActor.imageId);
       if (!item) continue;
       const entityId = presetActor.entityId ?? item.entityId;
-      if (entityId && excludedIds.has(entityId)) continue;
       if (entityId && item.outfitId && !Object.hasOwn(activeOutfitByEntity, entityId)) {
         activeOutfitByEntity[entityId] = item.outfitId;
         presetOutfitEntities.add(entityId);
@@ -578,13 +571,11 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
   }
 
   // 5. Resolve active location & backdrop
-  const locationCleared = direction?.locationId === null;
-  const activeLocationId = locationCleared
-    ? undefined
-    : (explicitActiveLocationId ??
-      openingStaging?.locationId ??
-      previousScene?.initial.locationId ??
-      defaultLocationId);
+  const activeLocationId =
+    explicitActiveLocationId ??
+    openingStaging?.locationId ??
+    previousScene?.initial.locationId ??
+    defaultLocationId;
   const locationEntity = activeLocationId ? entitiesById.get(activeLocationId) : undefined;
 
   const locationBackgroundItems = activeLocationId
@@ -651,7 +642,6 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
       let item = catalog.itemsById.get(spec.imageId);
       if (!item) continue;
       const entityId = spec.entityId ?? item.entityId;
-      if (entityId && excludedIds.has(entityId)) continue;
       const entity = entityId ? entitiesById.get(entityId) : undefined;
       if (entityId && beatSupersededEntities.has(entityId)) {
         const latestOutfit = activeOutfitByEntity[entityId];
@@ -771,9 +761,7 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
 
   // 9. Select allowed contextual CGs (visibility-gated already via `catalog`, excludes `hidden` & `explicit`)
   const situationTags = new Set<string>(
-    [...(openingStaging?.situationTags ?? []), ...(direction?.situationTags ?? [])]
-      .map(normalizeVisualToken)
-      .filter(Boolean)
+    (openingStaging?.situationTags ?? []).map(normalizeVisualToken).filter(Boolean)
   );
   const scoredCgs: { item: NativeVisualCatalogItem; score: number }[] = [];
   for (const item of catalog.items) {

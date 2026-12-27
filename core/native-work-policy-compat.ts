@@ -66,3 +66,10 @@ export function normalizeLegacyWorkPolicy(value: unknown): unknown {
   }
   return Object.keys(policy).length ? { ...work, policy } : work;
 }
+
+export function legacyWorkPolicyWarning(work: unknown): string | undefined {
+  if (!work || typeof work !== 'object' || Object.hasOwn(work, 'policy')) return;
+  if (Object.hasOwn(work, 'defaultPolicy') || Object.hasOwn(work, 'policyInheritance')) {
+    return '집필 방식과 서술권은 선택한 프롬프트를 따라요. 이전 기본값과 다른 작품 설정만 옮기니 구도와 시점을 확인해 주세요.';
+  }
+}

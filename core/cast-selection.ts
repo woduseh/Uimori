@@ -1,4 +1,3 @@
-import type { TurnDirection } from './narrative-ledger.js';
 import type { VisibleEntity, VisibleNarrativeContext } from './narrative-visibility.js';
 import type { NativeOpeningStaging, NativeWork } from './native-work.js';
 import type { RunSnapshot } from './types.js';
@@ -15,8 +14,6 @@ export type CastRole = (typeof CAST_ROLES)[number];
 
 export type CastEvidenceKind =
   | 'author-focal'
-  | 'author-include'
-  | 'author-exclude'
   | 'opening-staging'
   | 'current-input-active'
   | 'current-input-remote'
@@ -54,13 +51,12 @@ export type EntityMentionMatch = {
 };
 
 export type SelectActiveCastOptions = {
-  direction?: TurnDirection | null;
   openingStaging?: NativeOpeningStaging | null;
   request: string;
   history: RunSnapshot['history'];
   latestIsAuthoredOpening?: boolean;
   work?: Pick<NativeWork, 'protagonistIds' | 'defaultCastIds' | 'defaultLocationId'>;
-  /** When false, skip automatic cast/location inference while still honoring explicit author direction & focal entity. */
+  /** A fixed focal entity still applies when automatic cast and location inference is off. */
   autoInfer?: boolean;
 };
 
@@ -485,15 +481,7 @@ export function selectActiveCast(
   const characterEntities = visible.entities.filter((entity) => entity.kind === 'character');
   const locationEntities = visible.entities.filter((entity) => entity.kind === 'location');
 
-  type DraftEntry = {
-    entityId: string;
-    role: CastRole;
-    confidence: 'high' | 'medium' | 'low';
-    evidence: { kind: CastEvidenceKind; detail: string }[];
-    excluded: boolean;
-    lockedAbsent: boolean;
-    manual: boolean;
-  };
+  type DraftEntry = Omit<CastSelection, 'selectedTiers'>;
 
   const drafts = new Map<string, DraftEntry>();
   const ensureDraft = (entityId: string): DraftEntry | undefined => {
@@ -505,9 +493,6 @@ export function selectActiveCast(
         role: 'background',
         confidence: 'low',
         evidence: [],
-        excluded: false,
-        lockedAbsent: false,
-        manual: false,
       };
       drafts.set(entityId, entry);
     }
@@ -519,22 +504,12 @@ export function selectActiveCast(
     role: CastRole,
     confidence: 'high' | 'medium' | 'low',
     kind: CastEvidenceKind,
-    detail: string,
-    opts: { force?: boolean; lockAbsent?: boolean; manual?: boolean } = {}
+    detail: string
   ) => {
     const entry = ensureDraft(entityId);
-    if (!entry) return;
-    if (entry.excluded && !opts.force) return;
-    if (entry.lockedAbsent && role !== 'focal' && !opts.force) return;
-    if (opts.manual) entry.manual = true;
+    if (!entry || entry.role === 'absent') return;
     entry.evidence.push({ kind, detail });
-    if (opts.lockAbsent) {
-      entry.role = 'absent';
-      entry.confidence = confidence;
-      entry.lockedAbsent = true;
-      return;
-    }
-    if (opts.force || ROLE_ORDER[role] < ROLE_ORDER[entry.role]) {
+    if (role === 'absent' || ROLE_ORDER[role] < ROLE_ORDER[entry.role]) {
       entry.role = role;
       entry.confidence = confidence;
     } else if (role === entry.role) {
@@ -543,7 +518,6 @@ export function selectActiveCast(
     }
   };
 
-  const direction = options.direction ?? null;
   const autoInfer = options.autoInfer !== false;
   const openingStaging =
     autoInfer &&
@@ -555,40 +529,9 @@ export function selectActiveCast(
 
   let activeLocationId: string | undefined;
 
-  // Priority 1: Explicit author TurnDirection & active focal entity (ALWAYS honored, even when autoInfer=false)
-  if (direction?.excludeIds?.length) {
-    for (const id of direction.excludeIds) {
-      const entry = ensureDraft(id);
-      if (!entry) continue;
-      entry.excluded = true;
-      entry.lockedAbsent = true;
-      entry.manual = true;
-      entry.role = 'absent';
-      entry.confidence = 'high';
-      entry.evidence.push({ kind: 'author-exclude', detail: '이번 턴 제외 지정' });
-    }
-  }
-  if (visible.scope.focalEntityId && entitiesById.has(visible.scope.focalEntityId)) {
-    const focalFromDirection =
-      direction?.perspective?.focalEntityId === visible.scope.focalEntityId;
-    promote(
-      visible.scope.focalEntityId,
-      'focal',
-      'high',
-      focalFromDirection ? 'author-focal' : 'opening-staging',
-      focalFromDirection ? '시점 초점 인물 지정' : '활성 시점 초점 인물',
-      { force: true, manual: true }
-    );
-  }
-  if (direction?.includeIds?.length) {
-    for (const id of direction.includeIds) {
-      const entry = drafts.get(id);
-      if (entry?.role === 'focal') continue;
-      promote(id, 'present', 'high', 'author-include', '이번 턴 등장 지정', { manual: true });
-    }
-  }
-  if (typeof direction?.locationId === 'string' && entitiesById.has(direction.locationId)) {
-    activeLocationId = direction.locationId;
+  // Priority 1: The visibility gate has already resolved the effective POV.
+  if (visible.scope.focalEntityId) {
+    promote(visible.scope.focalEntityId, 'focal', 'high', 'author-focal', '활성 시점 초점 인물');
   }
 
   const inputRoles = new Map<string, { role: MentionClassification; detail: string }>();
@@ -628,18 +571,9 @@ export function selectActiveCast(
     }
 
     for (const [entityId, hit] of inputRoles) {
-      const existing = drafts.get(entityId);
-      if (existing?.role === 'focal' || existing?.excluded) continue;
-      // If author explicitly included this entity in TurnDirection, keep author inclusion (do not lock absent).
-      const authorIncluded = Boolean(direction?.includeIds?.includes(entityId));
+      if (drafts.get(entityId)?.role === 'focal') continue;
       if (hit.role === 'absent') {
-        if (authorIncluded) {
-          existing?.evidence.push({ kind: 'current-input-absent', detail: hit.detail });
-        } else {
-          promote(entityId, 'absent', 'high', 'current-input-absent', hit.detail, {
-            lockAbsent: true,
-          });
-        }
+        promote(entityId, 'absent', 'high', 'current-input-absent', hit.detail);
       } else if (hit.role === 'remote') {
         promote(entityId, 'remote', 'high', 'current-input-remote', hit.detail);
       } else if (hit.role === 'present') {
@@ -660,11 +594,8 @@ export function selectActiveCast(
       if (openingStaging.absentIds?.length) {
         for (const id of openingStaging.absentIds) {
           if (drafts.get(id)?.role === 'focal') continue;
-          if (direction?.includeIds?.includes(id)) continue;
           if (hasDefinitiveInputRole(id)) continue;
-          promote(id, 'absent', 'high', 'opening-staging', '도입 장면 부재 설정', {
-            lockAbsent: true,
-          });
+          promote(id, 'absent', 'high', 'opening-staging', '도입 장면 부재 설정');
         }
       }
       if (openingStaging.presentIds?.length) {
@@ -708,7 +639,7 @@ export function selectActiveCast(
           const existing = drafts.get(entityId);
           // Never overwrite an explicit current-input classification (e.g. "서하에게 전화를 걸었다" -> remote)
           if (inputRoles.has(entityId)) continue;
-          if (existing?.role === 'focal' || existing?.lockedAbsent || existing?.excluded) continue;
+          if (existing?.role === 'focal') continue;
           promote(
             entityId,
             'present',
@@ -727,19 +658,16 @@ export function selectActiveCast(
       } else {
         // Automatic / omniscient / objective POV (no fixed focalEntityId):
         // Only apply a character-scoped location fact to the scene if it involves a character
-        // actively participating in THIS scene (present/focal, or non-excluded recent-scene cast
+        // actively participating in THIS scene (present/focal, or recent-scene cast
         // on terse inputs) — NEVER an off-screen character's solo travel!
         const activeParticipantIds = new Set<string>(
           [...drafts.values()]
-            .filter(
-              (d) => !d.excluded && !d.lockedAbsent && (d.role === 'focal' || d.role === 'present')
-            )
+            .filter((d) => d.role === 'focal' || d.role === 'present')
             .map((d) => d.entityId)
         );
         if (activeParticipantIds.size === 0) {
           for (const id of recentSceneActiveIds) {
-            const draft = drafts.get(id);
-            if (!draft?.excluded && !draft?.lockedAbsent) activeParticipantIds.add(id);
+            if (drafts.get(id)?.role !== 'absent') activeParticipantIds.add(id);
           }
         }
         let resolvedLedgerLocation: string | undefined;
@@ -804,7 +732,6 @@ export function selectActiveCast(
       options.request.trim().length > 0 &&
       graphemeCount(options.request.trim()) <= 16 &&
       inputRoles.size === 0 &&
-      !direction?.includeIds?.length &&
       !openingStaging?.presentIds?.length;
 
     if (options.history.length === 0 && !hasAnyActiveCast && !isTerseAmbiguousInput) {
@@ -819,8 +746,7 @@ export function selectActiveCast(
     }
   }
 
-  // Enforce role caps deterministically: explicit manual staging always survives first;
-  // role caps trim auto-inferred entries before touching manual author selections (Sia §2-3).
+  // The single focal entity has its own cap and always sorts first.
   const counts: Record<CastRole, number> = {
     focal: 0,
     present: 0,
@@ -834,7 +760,6 @@ export function selectActiveCast(
     .filter((d) => d.role !== 'background')
     .sort((a, b) => {
       if (ROLE_ORDER[a.role] !== ROLE_ORDER[b.role]) return ROLE_ORDER[a.role] - ROLE_ORDER[b.role];
-      if (a.manual !== b.manual) return a.manual ? -1 : 1;
       if (confidenceRank[b.confidence] !== confidenceRank[a.confidence])
         return confidenceRank[b.confidence] - confidenceRank[a.confidence];
       const ea = entitiesById.get(a.entityId)!;
@@ -845,10 +770,10 @@ export function selectActiveCast(
   const cast: CastSelection[] = [];
   for (const entry of allEntries) {
     let role = entry.role;
-    if (!entry.manual && counts[role] >= ROLE_CAPS[role]) {
+    if (counts[role] >= ROLE_CAPS[role]) {
       role = role === 'present' || role === 'remote' ? 'mentioned' : 'background';
     }
-    if (role === 'background' || (!entry.manual && counts[role] >= ROLE_CAPS[role])) continue;
+    if (role === 'background' || counts[role] >= ROLE_CAPS[role]) continue;
     counts[role]++;
     cast.push({
       entityId: entry.entityId,
@@ -993,8 +918,7 @@ export function selectActiveCast(
       const entity = entitiesById.get(item.entityId);
       if (!entity || entity.kind !== 'character') continue;
       if (seenCandidates.has(item.entityId)) continue;
-      const draft = drafts.get(item.entityId);
-      if (draft?.excluded || draft?.lockedAbsent) continue;
+      if (drafts.get(item.entityId)?.role === 'absent') continue;
       seenCandidates.add(item.entityId);
       candidates.push({
         entityId: item.entityId,

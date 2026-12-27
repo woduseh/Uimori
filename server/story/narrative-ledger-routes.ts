@@ -3,7 +3,7 @@ import { narrativeEndpoints as endpoints } from '#contracts';
 import { narrativeOperations as operations } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
 import type { Store } from '../store.js';
-import { enrichTurnFrameWithPerspectives, inspectNarrativeEyes } from './narrative-context.js';
+import { enrichTurnFrameWithPerspective, inspectNarrativeEyes } from './narrative-context.js';
 import { undoWriterWriteback } from './writer-writeback.js';
 
 export function narrativeLedgerRoutes(
@@ -55,7 +55,7 @@ export function narrativeLedgerRoutes(
     }
   );
   registerEndpoint(app, endpoints.readTurnFrame, operations.readTurnFrame, ({ chatId }) =>
-    enrichTurnFrameWithPerspectives(store, store.narrativeLedger.readFrame(chatId))
+    enrichTurnFrameWithPerspective(store, store.narrativeLedger.readFrame(chatId))
   );
   registerEndpoint(
     app,
@@ -64,7 +64,7 @@ export function narrativeLedgerRoutes(
     ({ chatId, ...patch }) => {
       const frame = store.narrativeLedger.updateFrame(chatId, patch);
       publish(chatId);
-      return enrichTurnFrameWithPerspectives(store, frame);
+      return enrichTurnFrameWithPerspective(store, frame);
     }
   );
   registerEndpoint(

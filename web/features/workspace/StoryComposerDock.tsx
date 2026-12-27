@@ -5,8 +5,8 @@ import { type ComponentProps, type RefObject, useEffect, useMemo, useState } fro
 import { narrativeEndpoints } from '#contracts';
 import { useChatOptions } from '../story/useChatOptions.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
-import type { ChatTurnFrameState, TurnDirection } from '../../../core/narrative-ledger.js';
-import { hasNonEmptyTurnDirection } from '../../../core/narrative-ledger-validation.js';
+import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
+import { mergeTurnDirections } from '../../../core/narrative-ledger-validation.js';
 import { contentModuleRefs } from '../../../core/product.js';
 import { matchingPromptCombination } from '../../../core/prompt-combinations.js';
 import { formatNumber } from '../../lib/format.js';
@@ -157,10 +157,8 @@ export function StoryComposerDock() {
     const chatId = s.detail.chat.id;
     setClearingFlashback(true);
     const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState> => {
-      const currentDir: TurnDirection =
-        latest.directionActiveForHead && latest.direction ? { ...latest.direction } : {};
-      delete currentDir.timeAnchor;
-      const nextDirection = hasNonEmptyTurnDirection(currentDir) ? currentDir : null;
+      const current = latest.directionActiveForHead ? latest.direction : null;
+      const nextDirection = mergeTurnDirections(current, { timeAnchor: null });
       return (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
         chatId,
         direction: nextDirection,

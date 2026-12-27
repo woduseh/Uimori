@@ -1,3 +1,4 @@
+import { setWorkFocus } from './fixtures/native-policy.js';
 import { attachWorkScriptProjectContext } from '../server/work-scripts/work-script-context.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import type { NativeWork } from '../core/native-work.js';
@@ -910,11 +911,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
     upsertEpistemicHolder(store, bot.id, ironySecret.id, focal.id, { state: 'unaware' });
 
     const chat = store.createChat('보안 채팅', { botId: bot.id });
-    store.narrativeLedger.updateFrame(chat.id, {
-      defaults: {
-        defaultPerspective: { distance: 'limited', focalEntityId: focal.id },
-      },
-    });
+    setWorkFocus(store, bot.id, focal.id);
     const s0 = store.transaction(() =>
       store.sources.createStandaloneInTransaction(chat.id, { text: '도입 장면', isOpening: true })
     );

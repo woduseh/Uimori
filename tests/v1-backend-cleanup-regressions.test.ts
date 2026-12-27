@@ -249,23 +249,17 @@ describe('v1 backend cleanup regressions', () => {
     });
 
     const { chat } = await createChatAsync(store, { title: '프레임 테스트', botId: work.id });
-    const now = new Date().toISOString();
-    store.db
-      .prepare(
-        `INSERT INTO chat_turn_frame(chat_id,head_source_id,defaults_json,direction_json,revision,updated_at)
-         VALUES(?,NULL,?,?,1,?)`
-      )
-      .run(
-        chat.id,
-        JSON.stringify({ defaultPerspective: { focalEntityId: e1.id } }),
-        JSON.stringify({
-          scope: 'next-generation',
-          includeIds: [e1.id, e2.id],
-          excludeIds: [e3.id],
-          revealAuthorizations: [{ secretId: s1.id, intendedRecipients: [eKeep.id] }],
-        }),
-        now
-      );
+    store.narrativeLedger.updateFrame(chat.id, {
+      direction: {
+        revealAuthorizations: [
+          {
+            secretId: s1.id,
+            intendedRecipients: [e1.id, e2.id, e3.id, eKeep.id],
+            scope: 'next-generation',
+          },
+        ],
+      },
+    });
 
     store.transaction(() => {
       replaceNarrativeGraphInTransaction(store, work.id, {

@@ -18,7 +18,6 @@ import {
   checkedCopyProfile,
   restoreChatCopy,
   validatePortableNarrativeLedger,
-  validatePortableNarrativeSceneOverrides,
   validatePortableWorkControlsState,
   validatePortableWorkState,
 } from './chat-copy.js';
@@ -27,8 +26,6 @@ import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
 import {
   mapLedgerPayloadTexts,
   remapLedgerPayloadIds,
-  remapNarrativeDefaultsIds,
-  validateChatNarrativeDefaults,
   validateNarrativeReadScope,
 } from '../../core/narrative-ledger.js';
 import type { NativeOpeningStaging } from '../../core/native-work.js';
@@ -180,12 +177,6 @@ function remapRestoredResources(
           remapOutfits(message.scriptReplay?.baseWorkState);
           remapOutfits(message.scriptReplay?.appliedWorkState);
         }
-        if (copy.state.narrativeDefaults) {
-          copy.state.narrativeDefaults = remapNarrativeDefaultsIds(
-            copy.state.narrativeDefaults,
-            entityIdMap
-          );
-        }
         if (copy.state.narrativeLedger?.length) {
           copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({
             ...ev,
@@ -247,19 +238,6 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
     delete state.storyGuide;
     delete state.storyGuideCards;
     delete state.storyGuidePolicyHash;
-    if (state.narrativeDefaults !== undefined) {
-      try {
-        validateChatNarrativeDefaults(state.narrativeDefaults);
-      } catch {
-        throw new AppError(400, 'CHAT_BACKUP_INVALID');
-      }
-    }
-    if (state.narrativeSceneOverrides !== undefined) {
-      validatePortableNarrativeSceneOverrides(
-        state.narrativeSceneOverrides,
-        transcript.entries.length
-      );
-    }
     if (state.narrativeLedger !== undefined) {
       validatePortableNarrativeLedger(state.narrativeLedger, transcript.entries.length);
     }

@@ -62,7 +62,6 @@ export type ChatCopyState = {
   bookmarks?: import('./reading-state.js').PortableBookmark[];
   authoring?: ChatCopyAuthoring;
   narrativeLedger?: PortableNarrativeLedgerEvent[];
-  narrativeDefaults?: import('./narrative-ledger.js').ChatNarrativeDefaults;
   narrativeSceneOverrides?: PortableNarrativeSceneOverride[];
   illustrationReferences?: {
     references: import('./illustration.js').IllustrationReference[];
