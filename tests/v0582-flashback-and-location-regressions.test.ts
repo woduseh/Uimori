@@ -101,7 +101,7 @@ function seedFlashbackLetterWorld(store: Store) {
     title: '편지의 행방',
     description: '회상 격리 테스트 작품',
     work: {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       premiseMd: '유진은 아버지가 편지를 가로챘다는 사실을 처음에는 모른다.',
       worldMd: '항구 마을과 서점.',
     },
@@ -619,7 +619,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
         kind: 'bot',
         title: '선행 씬 재앵커 테스트',
         description: '중간 앵커 삭제 테스트',
-        work: createEmptyNativeWork('novel'),
+        work: createEmptyNativeWork(),
       }) as NativeWorkContent;
       const chat = store.createChat('중간 앵커 채팅', { botId: work.id });
 
@@ -800,7 +800,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
         title: '서점과 해변',
         description: '자동 시점 장소 분리 테스트 작품',
         work: {
-          ...createEmptyNativeWork('novel'),
+          ...createEmptyNativeWork(),
           premiseMd: '유진과 서하는 서점에서 책을 고르고, 민재는 혼자 해변으로 갔다.',
         },
       }) as NativeWorkContent;
@@ -851,10 +851,8 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
           work: {
             ...latestWork.work,
             defaultLocationId: bookshop.id,
-            defaultPolicy: {
-              ...latestWork.work.defaultPolicy,
+            policy: {
               perspective: {
-                ...latestWork.work.defaultPolicy.perspective,
                 person: 'auto',
                 distance: 'auto',
               },

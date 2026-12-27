@@ -393,7 +393,7 @@ export function saveHelperResource(store: Store, args: Record<string, unknown>) 
     );
   }
   if (kind === 'content') {
-    const normalizedRawModel = normalizeNativeContentForSave(
+    const { model: normalizedRawModel, ...notice } = normalizeNativeContentForSave(
       saveArgs.model as Record<string, unknown> | undefined
     );
     const { cleanModel, graphInput } = extractGraphInputFromSaveArgs(
@@ -431,16 +431,20 @@ export function saveHelperResource(store: Store, args: Record<string, unknown>) 
       });
       return {
         ...summary(savedWithGraph),
+        ...notice,
         narrativeGraph: savedWithGraph.graphCounts,
       };
     }
-    return summary(
-      saveResource(store, {
-        ...input,
-        id: input.id ?? null,
-        model: input.model as ResourceModel,
-      })
-    );
+    return {
+      ...summary(
+        saveResource(store, {
+          ...input,
+          id: input.id ?? null,
+          model: input.model as ResourceModel,
+        })
+      ),
+      ...notice,
+    };
   }
   const input = parseInput(resourceEditorOperations.saveResource.input, saveArgs);
   return summary(

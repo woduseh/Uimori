@@ -17,10 +17,8 @@ export function remapNativeWorkEntityIds(
   next.defaultCastIds = mapList(next.defaultCastIds);
   next.protagonistIds = mapList(next.protagonistIds);
   if (next.defaultLocationId !== undefined) next.defaultLocationId = mapId(next.defaultLocationId);
-  if (next.defaultPolicy.perspective.focalEntityId !== undefined) {
-    next.defaultPolicy.perspective.focalEntityId = mapId(
-      next.defaultPolicy.perspective.focalEntityId
-    );
+  if (next.policy?.perspective?.focalEntityId !== undefined) {
+    next.policy.perspective.focalEntityId = mapId(next.policy.perspective.focalEntityId);
   }
   next.openings = next.openings.map((opening) => {
     if (!opening.staging) return opening;
@@ -94,8 +92,10 @@ export function pruneNativeWorkEntityId(
     delete next.defaultLocationId;
     changed = true;
   }
-  if (next.defaultPolicy.perspective.focalEntityId === entityId) {
-    delete next.defaultPolicy.perspective.focalEntityId;
+  if (next.policy?.perspective?.focalEntityId === entityId) {
+    delete next.policy.perspective.focalEntityId;
+    if (!Object.keys(next.policy.perspective).length) delete next.policy.perspective;
+    if (!Object.keys(next.policy).length) delete next.policy;
     changed = true;
   }
   for (const { staging } of next.openings) {

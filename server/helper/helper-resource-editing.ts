@@ -29,6 +29,7 @@ import {
   isNativeWorkContent,
 } from '../../core/content-model.js';
 import type { Content } from '../../core/product.js';
+import { normalizeLegacyWorkPolicy } from '../../core/native-work-policy-compat.js';
 import {
   exportPortableNarrativeGraph,
   hasNarrativeGraph,
@@ -51,6 +52,7 @@ import {
   pathTouchesUnifiedGraph,
   resolveArrayIndex,
   stripGraphOverlay,
+  WORK_POLICY_NOTICE,
 } from './unified-work-document.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { decodeJsonPointerSegment, encodeJsonPointerSegment } from '../../core/json-pointer.js';
@@ -686,8 +688,7 @@ export function readHelperModel(
       ? [
           '/work/premiseMd',
           '/work/worldMd',
-          '/work/defaultPolicy',
-          '/work/policyInheritance',
+          '/work/policy',
           '/work/openings',
           '/work/defaultOpeningId',
           '/work/documents',
@@ -1284,6 +1285,7 @@ export function patchHelperResource(
     }
   });
   const changedPaths: string[] = [];
+  const receipt: { id: string; warnings?: string[] } = { id };
   const matches: { changeIndex: number; path: string; normalization: HelperTextNormalization }[] =
     [];
   const explicitValues = new Map<string, number>();
@@ -1304,6 +1306,26 @@ export function patchHelperResource(
         explicitValues.set(segments[1], changeIndex);
       if (isProtectedPatchPath(model, kind, segments, change.op, change.value))
         throw new HttpError(400, 'This path is protected and cannot be patched');
+      if (
+        isNativeWork &&
+        segments[0] === 'work' &&
+        (segments[1] === 'defaultPolicy' || segments[1] === 'policyInheritance')
+      ) {
+        receipt.warnings = [WORK_POLICY_NOTICE];
+        if (segments[1] === 'defaultPolicy') {
+          // A leaf edit is explicit. Reconstructing a complete old policy here
+          // would also erase unrelated overrides that equal the old defaults.
+          if (change.op === 'set' && allowedValue(change.value)) {
+            if (segments[2] === 'mode' || segments[2] === 'authorship') continue;
+            if (segments.length === 2) {
+              const normalized = normalizeLegacyWorkPolicy({ defaultPolicy: change.value });
+              change.value = (normalized as JsonObject).policy ?? {};
+            }
+          }
+          segments[1] = 'policy';
+          change.path = segments.reduce(joined, '');
+        }
+      }
       if (
         kind === 'content' &&
         segments[0] === 'package' &&
@@ -1552,6 +1574,16 @@ export function patchHelperResource(
       patchFailure(changeIndex, input, error);
     }
   }
+  if (isNativeWork && isNativeWorkContent(model)) {
+    try {
+      // Apply inheritance to the completed batch, independent of patch order.
+      model.work = normalizeLegacyWorkPolicy(model.work) as typeof model.work;
+      if (object(model.work.policy) && !Object.keys(model.work.policy).length)
+        delete model.work.policy;
+    } catch (error) {
+      validationFailure(error);
+    }
+  }
   const resetKeys: string[] = [];
   let reconciledValues: { removedKeys: string[]; resetKeys: string[] } | undefined;
   if (kind === 'prompt-preset') {
@@ -1624,7 +1656,7 @@ export function patchHelperResource(
       );
     if (!changedPaths.length || (!bodyChanged && !graphChanged)) {
       return {
-        id,
+        ...receipt,
         revision: effectiveRevision,
         ...(options.dryRun ? { dryRun: true, valid: true } : {}),
         changedPaths: [],
@@ -1646,7 +1678,7 @@ export function patchHelperResource(
         options.dryRun === true
       );
       return {
-        id,
+        ...receipt,
         revision: committed.revision,
         ...(committed.dryRun ? { dryRun: true, valid: true } : {}),
         changedPaths: [...new Set(changedPaths)],
@@ -1665,7 +1697,7 @@ export function patchHelperResource(
 
   if (!changedPaths.length || isDeepStrictEqual(original, model))
     return {
-      id,
+      ...receipt,
       revision: effectiveRevision,
       ...(options.dryRun ? { dryRun: true, valid: true } : {}),
       changedPaths: [],
@@ -1684,7 +1716,7 @@ export function patchHelperResource(
       throw error;
     }
     return {
-      id,
+      ...receipt,
       revision: effectiveRevision,
       dryRun: true,
       valid: true,
@@ -1706,7 +1738,7 @@ export function patchHelperResource(
     throw error;
   }
   return {
-    id,
+    ...receipt,
     revision: saved.revision,
     changedPaths: [...new Set(changedPaths)],
     ...(matches.length ? { matches } : {}),

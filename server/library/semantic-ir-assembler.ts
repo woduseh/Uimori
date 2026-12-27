@@ -200,6 +200,7 @@ export type AssembleSemanticPromptZonesParams = {
 };
 
 export function appendNativeWorkCanonBlocks(params: {
+  frame: import('../../core/creative-policy.js').CreativeFrame;
   snapshot: RunSnapshot;
   canon: SemanticBlock[];
   usedSlots: Set<string>;
@@ -210,8 +211,7 @@ export function appendNativeWorkCanonBlocks(params: {
   if (!nativeWork) return { emittedNativeCanon: false };
 
   let emittedNativeCanon = false;
-  const effectiveFrame =
-    snapshot.narrative?.effectivePolicy.frame ?? nativeWork.work.defaultPolicy.frame;
+  const effectiveFrame = params.frame;
   if (nativeWork.work.premiseMd.trim().length > 0) {
     usedSlots.add('description');
     emittedNativeCanon = true;

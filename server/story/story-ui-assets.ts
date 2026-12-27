@@ -1,3 +1,4 @@
+import { resolveCreativePolicy } from '../../core/creative-policy.js';
 import { selectActiveCast } from '../../core/cast-selection.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import {
@@ -163,11 +164,12 @@ export function projectNativeWorkVisualCatalog(
     events
   );
   const audience = options.audience ?? (options.chatId ? 'reader' : 'translator');
-  const focalEntityId = work.work.defaultPolicy.perspective.focalEntityId;
+  const policy = resolveCreativePolicy(undefined, work.work.policy);
+  const focalEntityId = policy.perspective.focalEntityId;
   const narration =
-    work.work.defaultPolicy.perspective.distance === 'omniscient'
+    policy.perspective.distance === 'omniscient'
       ? 'omniscient'
-      : work.work.defaultPolicy.perspective.distance === 'objective'
+      : policy.perspective.distance === 'objective'
         ? 'objective'
         : 'limited';
   const visible = evaluateNarrativeVisibility(
@@ -177,7 +179,7 @@ export function projectNativeWorkVisualCatalog(
       ...(focalEntityId ? { focalEntityId } : {}),
       audience,
       narration,
-      epistemicMode: work.work.defaultPolicy.context.epistemicMode,
+      epistemicMode: policy.context.epistemicMode,
       authorizedSecretIds: [],
       branchHead: options.throughSourceId ?? null,
     },
@@ -303,11 +305,12 @@ export function captureRunVisualReceipt(
       [],
       store.narrativeLedger ? store.narrativeLedger.listAncestryEvents(source.chatId, null) : []
     );
-    const focalEntityId = nativeWork.work.defaultPolicy.perspective.focalEntityId;
+    const policy = resolveCreativePolicy(undefined, nativeWork.work.policy);
+    const focalEntityId = policy.perspective.focalEntityId;
     const narration =
-      nativeWork.work.defaultPolicy.perspective.distance === 'omniscient'
+      policy.perspective.distance === 'omniscient'
         ? 'omniscient'
-        : nativeWork.work.defaultPolicy.perspective.distance === 'objective'
+        : policy.perspective.distance === 'objective'
           ? 'objective'
           : 'limited';
     const visible = evaluateNarrativeVisibility(
@@ -317,7 +320,7 @@ export function captureRunVisualReceipt(
         ...(focalEntityId ? { focalEntityId } : {}),
         audience: 'reader',
         narration,
-        epistemicMode: nativeWork.work.defaultPolicy.context.epistemicMode,
+        epistemicMode: policy.context.epistemicMode,
         authorizedSecretIds: [],
         branchHead: null,
       },

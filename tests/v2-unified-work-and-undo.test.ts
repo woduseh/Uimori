@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, test } from 'vitest';
+import Fastify from 'fastify';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
+import { defaultCreativePolicy } from '../core/creative-policy.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import { Store } from '../server/store.js';
+import { checkEndpointOutputs } from '../server/endpoint.js';
+import { resourceRoutes } from '../server/library/resource-routes.js';
 import {
   createEntity,
   createEpistemic,
@@ -15,6 +19,7 @@ import {
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
 import { saveResource, undoResource } from '../server/library/resource-service.js';
+import { saveHelperResource } from '../server/helper/helper-resource-tools.js';
 import {
   patchHelperResource,
   readHelperResource,
@@ -69,6 +74,162 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+describe('native work policy at the authoring boundary', () => {
+  test.each(['roleplay', 'novel'] as const)(
+    'HTTP resource save accepts a complete %s work from older authors without pinning generated defaults',
+    async (mode) => {
+      const store = createTestStore();
+      const app = Fastify();
+      checkEndpointOutputs(app);
+      resourceRoutes(app, store, () => {});
+      // Freeze the defaults supplied by v1.2 and Uikobo independently of current prompt defaults.
+      const defaultPolicy = {
+        mode,
+        frame: mode === 'novel' ? 'ensemble' : 'character',
+        authorship:
+          mode === 'novel'
+            ? { userCharacter: 'shared', actionOutcome: 'established', responseUnit: 'manuscript' }
+            : { userCharacter: 'reserved', actionOutcome: 'attempt', responseUnit: 'exchange' },
+        perspective: { person: 'auto', distance: 'auto', unreliableNarrator: false },
+        form: 'prose',
+        context: { voice: 'situational', epistemicMode: 'dramatic_irony', preloadActiveCast: true },
+      };
+      const model = {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: '안개 낀 서점',
+        description: '',
+        work: { ...createEmptyNativeWork(), defaultPolicy },
+      };
+      const save = async (payload: Record<string, unknown>) => {
+        const response = await app.inject({
+          method: 'POST',
+          url: '/api/resources/save',
+          payload: { kind: 'content', ...payload },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json<{ saved: NativeWorkContent }>().saved;
+      };
+      try {
+        const created = await save({ model });
+        expect(created.work).toEqual(createEmptyNativeWork());
+        defaultPolicy.context.epistemicMode = 'strict';
+        defaultPolicy.perspective.distance = 'deep';
+        defaultPolicy.form = 'epistolary';
+        const updated = await save({
+          id: created.id,
+          expectedRevision: created.revision,
+          model: { ...model, work: { ...model.work, policyInheritance: { form: true } } },
+        });
+        expect(updated.work).toEqual({
+          ...createEmptyNativeWork(),
+          policy: { context: { epistemicMode: 'strict' }, perspective: { distance: 'deep' } },
+        });
+        expect(updated.revision).toBe(created.revision + 1);
+      } finally {
+        await app.close();
+      }
+    }
+  );
+
+  test('MCP save and patch normalize legacy work settings before resolving graph references and committing undo', () => {
+    const store = createTestStore();
+    const defaultPolicy = defaultCreativePolicy('roleplay');
+    defaultPolicy.perspective.focalEntityId = 'yujin';
+    defaultPolicy.frame = 'ensemble';
+    const created = saveHelperResource(store, {
+      kind: 'content',
+      model: {
+        format: NATIVE_WORK_FORMAT,
+        title: '시간 여행',
+        work: { defaultPolicy },
+        entities: [{ slug: 'yujin', kind: 'character', name: '유진' }],
+      },
+    });
+    const { id, revision } = created;
+    const current = () => store.product.stored('content', id) as NativeWorkContent;
+    const focalEntityId = readNarrativeGraph(store.db, id).entities[0]!.id;
+    const initial = { frame: 'ensemble', perspective: { focalEntityId } };
+    expect(created).toMatchObject({ warnings: [expect.stringContaining('/work/policy')] });
+    expect(current().work.policy).toEqual(initial);
+
+    const retiredOnly = patchHelperResource(store, 'content', id, revision, [
+      { op: 'set', path: '/work/defaultPolicy/mode', value: 'novel' },
+      { op: 'set', path: '/defaultPolicy/authorship/userCharacter', value: 'shared' },
+    ]);
+    expect(retiredOnly).toMatchObject({
+      revision,
+      changedPaths: [],
+      warnings: [expect.stringContaining('/work/policy')],
+    });
+    expect(current().revision).toBe(revision);
+
+    const changes = [
+      { op: 'set', path: '/policyInheritance/authorship', value: true },
+      { op: 'set', path: '/work/defaultPolicy', value: defaultPolicy },
+      { op: 'set', path: '/work/policy/context/preloadActiveCast', value: false },
+      { op: 'set', path: '/defaultPolicy/context/voice', value: 'off' },
+      { op: 'set', path: '/entities/yujin/summaryMd', value: '시계를 고친다.' },
+    ];
+    expect(
+      patchHelperResource(store, 'content', id, revision, changes, { dryRun: true })
+    ).toMatchObject({
+      dryRun: true,
+      valid: true,
+      revision,
+    });
+    expect(current().work.policy).toEqual(initial);
+    patchHelperResource(store, 'content', id, revision, changes);
+    expect(current().work).toEqual({
+      ...createEmptyNativeWork(),
+      policy: {
+        perspective: { focalEntityId },
+        context: { preloadActiveCast: false, voice: 'off' },
+      },
+    });
+    expect(current().revision).toBe(revision + 1);
+    undoResource(store, 'content', id);
+    expect(current().work.policy).toEqual(initial);
+    expect(readNarrativeGraph(store.db, id).entities[0]!.summaryMd).toBe('');
+  });
+
+  test('old leaf edits preserve explicit defaults and cannot smuggle mode into the work policy', () => {
+    const store = createTestStore();
+    const { id } = saveHelperResource(store, {
+      kind: 'content',
+      model: { format: NATIVE_WORK_FORMAT, title: '우체국' },
+    });
+    const current = () => store.product.stored('content', id) as NativeWorkContent;
+    const set = (path: string, value: unknown) => ({ op: 'set', path, value });
+    patchHelperResource(store, 'content', id, undefined, [
+      set('/policy/frame', 'ensemble'),
+      set('/policy/perspective/unreliableNarrator', false),
+      set('/policy/context/preloadActiveCast', true),
+    ]);
+    const { revision } = patchHelperResource(store, 'content', id, undefined, [
+      set('/work/defaultPolicy/context/voice', 'compact'),
+    ]);
+    expect(current().work.policy).toEqual({
+      frame: 'ensemble',
+      perspective: { unreliableNarrator: false },
+      context: { preloadActiveCast: true, voice: 'compact' },
+    });
+    expect(() =>
+      patchHelperResource(store, 'content', id, revision, [set('/work/policy/mode', 'roleplay')])
+    ).toThrow();
+    expect(() =>
+      patchHelperResource(store, 'content', id, revision, [
+        set('/work/policyInheritance', { context: 'true' }),
+      ])
+    ).toThrow();
+    expect(current().revision).toBe(revision);
+    patchHelperResource(store, 'content', id, revision, [
+      set('/work/defaultPolicy', defaultCreativePolicy('novel')),
+    ]);
+    expect(current().work).toEqual(createEmptyNativeWork());
+  });
+});
+
 describe('v2 unified Work document, partial subfield preservation, atomic Undo, bounded graph_read, and free-form documents', () => {
   test('Sia repro #1: partial voiceProfile / projection / holder patch preserves omitted subfields, and Undo restores graph + work body atomically', () => {
     const store = createTestStore();
@@ -78,7 +239,7 @@ describe('v2 unified Work document, partial subfield preservation, atomic Undo, 
       title: '시아 재현 작품',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         worldMd: '세계관 A',
       },
     }) as NativeWorkContent;
@@ -171,7 +332,7 @@ describe('v2 unified Work document, partial subfield preservation, atomic Undo, 
       title: '여름 기차역',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         premiseMd: '유진은 주인공의 여동생이다.',
         openings: [
           {
@@ -305,7 +466,7 @@ describe('v2 unified Work document, partial subfield preservation, atomic Undo, 
       kind: 'bot',
       title: '대규모 비밀 그래프 테스트',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     }) as NativeWorkContent;
 
     const yujin = createEntity(store, work.id, {
@@ -400,7 +561,7 @@ describe('v2 unified Work document, partial subfield preservation, atomic Undo, 
       title: '자유 문서 테스트 작품',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         premiseMd: '기억이 계절마다 전승되는 섬의 이야기.',
         documents: [
           {
@@ -454,7 +615,7 @@ describe('v2 unified Work document, partial subfield preservation, atomic Undo, 
       kind: 'bot',
       title: '키 보존 및 드라이런 검증 작품',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     }) as NativeWorkContent;
 
     const alice = createEntity(store, work.id, {

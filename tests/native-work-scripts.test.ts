@@ -83,7 +83,7 @@ function createNativeWorkInStore(
   title: string,
   mutate?: (work: NativeWork) => void
 ): NativeWorkContent {
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '만화경 309호의 오후.';
   work.worldMd = '낡은 별관 3층의 동아리실.';
   work.openings = [
@@ -1336,12 +1336,12 @@ describe('Native Work Script Hooks, Turn-0 preservation, Cache immutability, Bra
     expect(validated[1]?.frameless).toBe(true);
 
     // placement="stage" and frameless trigger v7 archive format and stage stays out of writer prompt guide by default
-    const stageOnlyWork = createEmptyNativeWork('roleplay');
+    const stageOnlyWork = createEmptyNativeWork();
     stageOnlyWork.views = [validated[0]!];
     expect(usesNativeWorkV7Fields(stageOnlyWork)).toBe(true);
     expect(renderNativeWorkCustomViewsGuide(stageOnlyWork.views)).toBe('');
 
-    const framelessOnlyWork = createEmptyNativeWork('roleplay');
+    const framelessOnlyWork = createEmptyNativeWork();
     framelessOnlyWork.views = [validated[1]!];
     expect(usesNativeWorkV7Fields(framelessOnlyWork)).toBe(true);
 

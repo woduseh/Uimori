@@ -1,4 +1,6 @@
+import { isNativeWorkContent } from '../../core/content-model.js';
 import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
+import { normalizeLegacyWorkPolicy } from '../../core/native-work-policy-compat.js';
 import type { ResourceKind, ResourceModel } from '../../core/resource-editing.js';
 import type { Store } from '../store.js';
 import { collectRemainingCheckpointDecodedModels } from '../db/resource-checkpoint-storage.js';
@@ -33,6 +35,15 @@ export function buildWorkUndoPayload(
   };
 }
 
+// Normalize only the decoded copy. Older undo frames can depend on its exact
+// original bytes as a compression dictionary; checkpoints use the same envelope.
+function restoredModel(model: unknown): ResourceModel {
+  if (isNativeWorkContent(model)) {
+    model.work = normalizeLegacyWorkPolicy(model.work) as typeof model.work;
+  }
+  return model as ResourceModel;
+}
+
 export function extractLatestUndoSnapshot(raw: unknown): ExtractedUndoSnapshot | null {
   const parsed = parseUndoModel(raw);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
@@ -44,7 +55,7 @@ export function extractLatestUndoSnapshot(raw: unknown): ExtractedUndoSnapshot |
     !Array.isArray(record.model)
   ) {
     return {
-      model: record.model as ResourceModel,
+      model: restoredModel(record.model),
       hasGraphSnapshot: true,
       narrativeGraph:
         record.narrativeGraph &&
@@ -54,7 +65,7 @@ export function extractLatestUndoSnapshot(raw: unknown): ExtractedUndoSnapshot |
           : null,
     };
   }
-  return { model: parsed as ResourceModel, hasGraphSnapshot: false, narrativeGraph: null };
+  return { model: restoredModel(parsed), hasGraphSnapshot: false, narrativeGraph: null };
 }
 
 export function cleanupDroppedUndoPayloadsInTransaction(

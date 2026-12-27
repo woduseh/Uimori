@@ -65,7 +65,7 @@ const HASH_B = 'b'.repeat(64);
 const HASH_C = 'c'.repeat(64);
 
 function sampleWorkWithGallery(): NativeWork {
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '302호의 아침과 방과 후 일상.';
   work.worldMd = '조용한 도심의 작은 아파트.';
   work.images = [
@@ -183,7 +183,7 @@ describe('NativeOpeningCard and defaultOpeningId validation', () => {
     expect(resolveDefaultNativeOpeningId(blankDefault)).toBeNull();
 
     // Empty card object is normalized away cleanly so v2/v3 compatibility is preserved
-    const plain = createEmptyNativeWork('novel');
+    const plain = createEmptyNativeWork();
     plain.openings = [{ id: 'op-1', title: '프롤로그', textMd: '시작.', card: {} }];
     const normalized = validateNativeWork(plain);
     expect(normalized.openings[0]!.card).toBeUndefined();
@@ -311,7 +311,7 @@ describe('NativeOpeningCard and defaultOpeningId validation', () => {
   });
 
   test('supports up to 200 openings with card metadata cleanly', () => {
-    const work = createEmptyNativeWork('novel');
+    const work = createEmptyNativeWork();
     work.openings = Array.from({ length: 200 }, (_, i) => ({
       id: `op-${i}`,
       title: `장면 ${i + 1}`,
@@ -438,7 +438,7 @@ describe('.uimori v4 archive transfer round-trip and backward compatibility', ()
     });
 
     // Plain Native Work without card or defaultOpeningId -> v2
-    const plainWork = createEmptyNativeWork('novel');
+    const plainWork = createEmptyNativeWork();
     plainWork.premiseMd = '일반 작품.';
     plainWork.openings = [{ id: 'op-1', title: '시작', textMd: '첫 문장.' }];
     const plainContent = source.product.content({
@@ -559,7 +559,7 @@ describe('.uimori v4 archive transfer round-trip and backward compatibility', ()
     expect(reexported.version).toBe(NATIVE_TRANSFER_VERSION_V4);
 
     // Work with ONLY defaultOpeningId: null also uses v4
-    const nullDefaultWork = createEmptyNativeWork('roleplay');
+    const nullDefaultWork = createEmptyNativeWork();
     nullDefaultWork.defaultOpeningId = null;
     const nullContent = target.product.content({
       format: NATIVE_WORK_FORMAT,
@@ -749,7 +749,7 @@ describe('NativeOpening.hidden launcher filtering, fallback, and v7 archive supp
     expect(() => validateNativeWork(badHidden)).toThrow('NATIVE_WORK_OPENING_HIDDEN');
 
     // Without hidden: true (only hidden: false normalized away), work stays below v7
-    const nonHidden = createEmptyNativeWork('roleplay');
+    const nonHidden = createEmptyNativeWork();
     nonHidden.openings = [{ id: 'op-1', title: '도입', textMd: '시작', hidden: false }];
     const normalized = validateNativeWork(nonHidden);
     expect(normalized.openings[0]!.hidden).toBeUndefined();
@@ -820,7 +820,7 @@ describe('NativeOpening.hidden launcher filtering, fallback, and v7 archive supp
       base64: processed.bytes.toString('base64'),
     });
 
-    const work = createEmptyNativeWork('roleplay');
+    const work = createEmptyNativeWork();
     work.premiseMd = '만화경 런처 테스트.';
     work.images = [
       {

@@ -18,7 +18,7 @@ function workInput(store: Store) {
   const bytes = Buffer.from('reader-image');
   const blobHash = sha256Hex(bytes);
   storeImage(store.db, { hash: blobHash, mime: 'image/png', bytes });
-  const work = createEmptyNativeWork('novel');
+  const work = createEmptyNativeWork();
   work.images = [
     {
       id: 'map',
@@ -90,7 +90,7 @@ test('an incremental reader reuses only matching presentation data and clears re
     {
       ...input,
       expectedRevision: store.product.stored('content', bot.id).revision,
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     },
     bot.id
   );
@@ -114,7 +114,7 @@ test('rewinding past a reveal replaces cached aliases and script images together
     truthMd: '항구의 낡은 지도',
   });
   const work = input.work;
-  work.defaultPolicy.perspective.focalEntityId = entity.id;
+  work.policy = { perspective: { focalEntityId: entity.id } };
   work.defaultCastIds = [entity.id];
   work.protagonistIds = [entity.id];
   work.visuals = {

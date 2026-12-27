@@ -141,6 +141,10 @@ describe('v1.0.0 permanent compatibility fixtures', () => {
         isNativeWorkContent(item) && item.title === EXPECTED.nativeWork.title
     );
     expect(workContent).toBeDefined();
+    // This work stored only the auto-filled v1.0.0 novel defaults.
+    expect(workContent!.work).not.toHaveProperty('defaultPolicy');
+    expect(workContent!.work).not.toHaveProperty('policyInheritance');
+    expect(workContent!.work).not.toHaveProperty('policy');
     expect(
       contents.some(
         (item) => isNativeModuleContent(item) && item.title === EXPECTED.nativeWork.moduleTitle

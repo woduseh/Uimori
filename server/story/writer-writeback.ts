@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { isNativeWorkContent, type LibraryContent } from '../../core/content-model.js';
-import { defaultCreativePolicy } from '../../core/creative-policy.js';
+import { resolveCreativePolicy } from '../../core/creative-policy.js';
 import type { NarrativeEntity, NarrativeEpistemic } from '../../core/narrative-entities.js';
 import type {
   NarrativeLedgerPayload,
@@ -256,7 +256,7 @@ export function applyWriterWritebackInTransaction(
     const snapPolicy = options.runSnapshot?.narrative?.effectivePolicy;
     const basePolicy =
       snapPolicy ??
-      (isNativeWorkContent(bot) ? bot.work.defaultPolicy : defaultCreativePolicy('novel'));
+      resolveCreativePolicy(undefined, isNativeWorkContent(bot) ? bot.work.policy : undefined);
     const rawDistance =
       snapPolicy?.perspective.distance ??
       frameDefaults.defaultPerspective?.distance ??

@@ -90,7 +90,7 @@ function seedNativeWorkWithGraph(store: Store) {
     title: '안개 등대의 기록',
     description: '서사 원장 테스트 작품',
     work: {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       premiseMd: '안개 낀 항구에서 비밀이 풀린다.',
       worldMd: '등대와 부두 마을.',
     },

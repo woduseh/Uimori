@@ -1004,11 +1004,13 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
       expect(workRead.readyPaths).toEqual(
         expect.arrayContaining([
           '/work/modules',
-          '/work/policyInheritance',
+          '/work/policy',
           '/work/defaultLocationId',
           '/work/portraitImageId',
         ])
       );
+      expect(workRead.readyPaths).not.toContain('/work/defaultPolicy');
+      expect(workRead.readyPaths).not.toContain('/work/policyInheritance');
       const pureWorkFresh = sourceStore.product.stored('content', pureWork.id);
       const workPatched = patchSingleResource(sourceStore, {
         kind: 'content',

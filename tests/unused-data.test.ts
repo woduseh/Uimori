@@ -303,7 +303,7 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
       title: 'Live Native Work',
       description: 'Live desc',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'img-live',
@@ -331,7 +331,7 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
       kind: 'bot',
       title: 'Hidden Referenced Work',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     });
     createEntity(store, hiddenRefWork.id, {
       slug: 'kept-hero',
@@ -351,7 +351,7 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
       title: 'Hidden Unreferenced Work',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'img-drop',

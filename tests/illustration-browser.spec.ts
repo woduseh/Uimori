@@ -554,7 +554,7 @@ async function openTranslatedPassage(page: Page, request: APIRequestContext) {
       format: NATIVE_WORK_FORMAT,
       title,
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     },
     title,
     key: 'reading-position',

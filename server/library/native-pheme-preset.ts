@@ -1,4 +1,8 @@
-import { renderCreativePolicyDirectives, type CreativePolicy } from '../../core/creative-policy.js';
+import {
+  resolveCreativePolicy,
+  renderCreativePolicyDirectives,
+  type CreativePolicy,
+} from '../../core/creative-policy.js';
 import {
   canonicalJson,
   validateNativeCreativeProgram,
@@ -49,7 +53,9 @@ export function compileNativePresetToSemanticIr(params: {
 }): PromptCompilation {
   const { snapshot, packages, input } = params;
   const program = validateNativeCreativeProgram(params.program);
-  const effectivePolicy = snapshot.narrative?.effectivePolicy ?? program.defaultPolicy;
+  const effectivePolicy =
+    snapshot.narrative?.effectivePolicy ??
+    resolveCreativePolicy(program.defaultPolicy, snapshot.profile?.nativeWork?.work.policy);
 
   const declaredControls = promptControls(program);
   const declaredIds = new Set(declaredControls.map((control) => control.id));
@@ -143,7 +149,13 @@ export function compileNativePresetToSemanticIr(params: {
   }
 
   if (snapshot.profile?.nativeWork) {
-    appendNativeWorkCanonBlocks({ snapshot, canon, usedSlots, recordTrace });
+    appendNativeWorkCanonBlocks({
+      snapshot,
+      canon,
+      usedSlots,
+      recordTrace,
+      frame: effectivePolicy.frame,
+    });
   } else if (slots.description.trim().length > 0) {
     usedSlots.add('description');
     const wrapped = isOocMode

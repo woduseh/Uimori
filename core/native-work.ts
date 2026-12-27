@@ -1,6 +1,5 @@
 import {
   type NativeVisualDefinition,
-  type NativeWorkPolicyInheritance,
   NATIVE_DOCUMENT_MODES,
   type NativeWorkDocument,
   type NativeWork,
@@ -17,11 +16,7 @@ import {
   choice,
   workVisibility,
 } from './native-work-validation.js';
-import {
-  defaultCreativePolicy,
-  validateCreativePolicy,
-  type CreativeMode,
-} from './creative-policy.js';
+import { validateNativeWorkPolicy } from './creative-policy.js';
 import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
 import { validateNativeCustomViews } from './custom-views.js';
 import { validatePackageModules, type PackageModuleRef } from './package-features.js';
@@ -82,22 +77,6 @@ export const validateNativeVisualDefinition: (
   value: unknown,
   imageIds: ReadonlySet<string>
 ) => NativeVisualDefinition | undefined = validateVisuals;
-
-export function validateNativeWorkPolicyInheritance(value: unknown): NativeWorkPolicyInheritance {
-  const raw = plainObject(
-    value,
-    ['perspective', 'authorship', 'form', 'context'],
-    'NATIVE_WORK_POLICY_INHERITANCE_FIELDS'
-  );
-  const out: NativeWorkPolicyInheritance = {};
-  for (const key of ['perspective', 'authorship', 'form', 'context'] as const) {
-    if (raw[key] !== undefined) {
-      if (typeof raw[key] !== 'boolean') fail('NATIVE_WORK_POLICY_INHERITANCE_VALUE');
-      out[key] = raw[key];
-    }
-  }
-  return out;
-}
 
 function validateDocuments(value: unknown): NativeWorkDocument[] | undefined {
   if (!Array.isArray(value) || value.length > NATIVE_WORK_MAX_DOCUMENTS) {
@@ -162,8 +141,7 @@ export function validateNativeWork(value: unknown): NativeWork {
     [
       'premiseMd',
       'worldMd',
-      'defaultPolicy',
-      'policyInheritance',
+      'policy',
       'openings',
       'defaultOpeningId',
       'documents',
@@ -190,11 +168,7 @@ export function validateNativeWork(value: unknown): NativeWork {
   if (typeof raw.worldMd !== 'string' || raw.worldMd.length > SOURCE_TEXT_MAX_CHARS)
     fail('NATIVE_WORK_WORLD');
 
-  const defaultPolicy = validateCreativePolicy(raw.defaultPolicy);
-  const policyInheritance =
-    raw.policyInheritance !== undefined
-      ? validateNativeWorkPolicyInheritance(raw.policyInheritance)
-      : undefined;
+  const policy = raw.policy === undefined ? undefined : validateNativeWorkPolicy(raw.policy);
   const { openings, defaultOpeningId } = validateWorkOpenings(raw.openings, raw.defaultOpeningId);
   const documents = raw.documents !== undefined ? validateDocuments(raw.documents) : undefined;
 
@@ -267,10 +241,7 @@ export function validateNativeWork(value: unknown): NativeWork {
   return {
     premiseMd: raw.premiseMd,
     worldMd: raw.worldMd,
-    defaultPolicy,
-    ...(policyInheritance && Object.keys(policyInheritance).length > 0
-      ? { policyInheritance }
-      : {}),
+    ...(policy ? { policy } : {}),
     openings,
     ...(defaultOpeningId !== undefined ? { defaultOpeningId } : {}),
     ...(documents ? { documents } : {}),
@@ -292,11 +263,10 @@ export function validateNativeWork(value: unknown): NativeWork {
   };
 }
 
-export function createEmptyNativeWork(mode: CreativeMode = 'novel'): NativeWork {
+export function createEmptyNativeWork(): NativeWork {
   return {
     premiseMd: '',
     worldMd: '',
-    defaultPolicy: defaultCreativePolicy(mode),
     openings: [],
     defaultCastIds: [],
     protagonistIds: [],

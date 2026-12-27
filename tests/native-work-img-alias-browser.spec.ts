@@ -55,7 +55,7 @@ test('Native Work {{img::...}} tags render as real images in opening preview and
   const profileOnly = await uploadSamplePng(request, 40, 40, 40);
 
   const title = `히나노 이미지 렌더 ${Date.now()}`;
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '302호의 오후 일상.';
   work.worldMd = '조용한 주택가 아파트.';
   work.openings = [

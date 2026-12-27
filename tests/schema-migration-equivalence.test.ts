@@ -2,8 +2,11 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, test } from 'vitest';
+import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
+import { defaultCreativePolicy } from '../core/creative-policy.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
 import { DATABASE_SCHEMA_VERSION, databaseSchemaVersion } from '../server/db/database-schema.js';
 import { Store } from '../server/store.js';
 
@@ -130,6 +133,97 @@ function normalizedSchema(db: DatabaseSync) {
     }));
   return { tables, indexes, triggers, views };
 }
+
+test.each([30, 31, 32])(
+  'schema %i upgrades work settings once without pinning generated defaults or rewriting frozen requests',
+  (version) => {
+    const path = databasePath();
+    const seed = new Store(path);
+    const work = { ...createEmptyNativeWork(), premiseMd: '기록 그대로\n  한 줄 더' };
+    const changed = {
+      frame: 'ensemble',
+      form: 'epistolary',
+      perspective: { person: 'second', focalEntityId: 'reader' },
+      context: { epistemicMode: 'strict', preloadActiveCast: false },
+    } as const;
+    const rp = defaultCreativePolicy('roleplay');
+    const custom = {
+      ...rp,
+      ...changed,
+      perspective: { ...rp.perspective, ...changed.perspective },
+      context: { ...rp.context, ...changed.context },
+    };
+    const model = (id: string, fields: object) => ({
+      id,
+      revision: 17,
+      title: id,
+      description: '',
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      work: { ...work, ...fields },
+    });
+    const legacy = model('custom', { defaultPolicy: custom });
+    const frozen = {
+      profile: { nativeWork: legacy },
+      narrative: { effectivePolicy: custom },
+      promptCompilation: { messages: [{ text: '  original contract\n' }] },
+    };
+    try {
+      const insert = seed.db.prepare(
+        "INSERT INTO versions(kind,id,revision,body) VALUES('content',?,17,?)"
+      );
+      for (const row of [
+        model('novel', { defaultPolicy: defaultCreativePolicy('novel') }),
+        model('rp', { defaultPolicy: rp }),
+        legacy,
+        model('inherit', {
+          defaultPolicy: custom,
+          policyInheritance: { authorship: true, context: true },
+        }),
+      ])
+        insert.run(row.id, JSON.stringify(row));
+      seed.db
+        .prepare(
+          "INSERT INTO chats(id,title,settings_revision,settings,created_at) VALUES('c','c',1,'{}',?)"
+        )
+        .run(AT);
+      seed.db
+        .prepare(`INSERT INTO runs(id,chat_id,status,request,snapshot,request_key,command,created_at,updated_at)
+          VALUES('r','c','queued','scene',?,'key','{}',?,?)`)
+        .run(JSON.stringify(frozen), AT, AT);
+      seed.db.exec(`PRAGMA user_version=${version}`);
+    } finally {
+      seed.close();
+    }
+
+    const migrated = open(path);
+    const customModel = model('custom', { policy: changed });
+    for (const id of ['rp', 'novel'])
+      expect(migrated.product.stored('content', id)).toEqual(model(id, {}));
+    expect(migrated.product.stored('content', 'custom')).toEqual(customModel);
+    expect(migrated.product.stored('content', 'inherit')).toEqual(
+      model('inherit', { policy: { perspective: changed.perspective, form: changed.form } })
+    );
+    const run = migrated.db.prepare("SELECT status,snapshot FROM runs WHERE id='r'").get()!;
+    expect(run.status).toBe('queued');
+    expect(JSON.parse(String(run.snapshot))).toEqual({
+      ...frozen,
+      profile: { nativeWork: customModel },
+    });
+    expect(normalizedSchema(migrated.db)).toEqual(normalizedSchema(open(databasePath()).db));
+    const backups = preMigrationBackups(path, version);
+    expect(backups).toHaveLength(1);
+    const backup = new DatabaseSync(join(dirname(path), backups[0]!), { readOnly: true });
+    try {
+      expect(databaseSchemaVersion(backup)).toBe(version);
+      expect(
+        backup.prepare("SELECT body FROM versions WHERE kind='content' AND id='custom'").get()?.body
+      ).toBe(JSON.stringify(legacy));
+    } finally {
+      backup.close();
+    }
+  }
+);
 
 test('schema 30 -> current migration creates VACUUM INTO backup, drops acp_sessions.harness, narrows ledger origin, normalizes v1 Story UI styles, strips retired JSON fields, prunes old app_metadata markers, and matches fresh schema', () => {
   const path = databasePath();

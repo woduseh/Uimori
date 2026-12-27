@@ -160,7 +160,7 @@ describe('v0.61 review fixes — prompt flattening, Phēmē guard, Turn Frame, t
       format: NATIVE_WORK_FORMAT,
       title: '이미지 가드 테스트 작품',
       description: '설명',
-      work: createEmptyNativeWork('roleplay'),
+      work: createEmptyNativeWork(),
     });
     const chat = store.createChat('이미지 가드 채팅', { botId: work.id });
     const s1 = completedSource(store, chat.id, '부두에 빗방울이 떨어졌다.');
@@ -258,7 +258,7 @@ describe('v0.61 review fixes — prompt flattening, Phēmē guard, Turn Frame, t
       format: NATIVE_WORK_FORMAT,
       title: '래퍼 가드 테스트 작품',
       description: '설명',
-      work: createEmptyNativeWork('roleplay'),
+      work: createEmptyNativeWork(),
     });
     const chat = store.createChat('래퍼 가드 채팅', { botId: work.id });
 
@@ -968,7 +968,7 @@ end)
       format: NATIVE_WORK_FORMAT,
       title: '28엔티티 요약 보존 작품',
       description: '대규모 작품',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     });
 
     const locTail = '전쟁 이후 정문은 영구 폐쇄됐다.';

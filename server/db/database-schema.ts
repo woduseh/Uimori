@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import { NATIVE_WORK_FORMAT } from '../../core/content-model.js';
+import { normalizeLegacyWorkPolicy } from '../../core/native-work-policy-compat.js';
 import { initManuscriptSearch } from '../chat/search-schema.js';
 import { pruneThemeAssets } from '../library/theme-assets.js';
 import { databaseBlobDirs, hydrateDatabaseBlobs } from './blob-store.js';
@@ -10,7 +12,7 @@ import { createCanonicalSchema } from './schema-ddl.js';
 import { migrateWorkHistory } from './undo-history.js';
 import { markWorkspaceBackupFile } from './workspace-backup.js';
 
-export const DATABASE_SCHEMA_VERSION = 32;
+export const DATABASE_SCHEMA_VERSION = 33;
 export const MIN_SUPPORTED_SCHEMA_VERSION = 30;
 const FORMAT = 'uimori-personal-v1';
 
@@ -257,6 +259,38 @@ function migrateV30ToV31(db: DatabaseSync): void {
   `);
 }
 
+function migrateV32ToV33(db: DatabaseSync): void {
+  // Only fetch the small policy pair. A work can contain megabytes of assets, and
+  // unfinished runs can retain a separate copy with an already compiled prompt.
+  for (const [table, column, root, filter] of [
+    ['versions', 'body', '$', "kind='content'"],
+    ['runs', 'snapshot', '$.profile.nativeWork', `snapshot GLOB '*"nativeWork"*'`],
+  ] as const) {
+    const rows = db
+      .prepare(
+        `SELECT rowid, json_extract(${column}, '${root}.work.defaultPolicy',
+                 '${root}.work.policyInheritance') AS pair
+         FROM ${table} WHERE ${filter} AND json_valid(${column})
+           AND json_extract(${column}, '${root}.format') = ?
+           AND json_type(${column}, '${root}.work.defaultPolicy') = 'object'`
+      )
+      .all(NATIVE_WORK_FORMAT);
+    const patch = db.prepare(
+      `UPDATE ${table} SET ${column} = json_patch(${column}, ?) WHERE rowid = ?`
+    );
+    for (const { rowid, pair } of rows) {
+      const [defaultPolicy, policyInheritance] = JSON.parse(String(pair));
+      const normalized = normalizeLegacyWorkPolicy({
+        defaultPolicy,
+        ...(policyInheritance != null ? { policyInheritance } : {}),
+      });
+      const work = { defaultPolicy: null, policyInheritance: null, ...(normalized as object) };
+      const change = table === 'runs' ? { profile: { nativeWork: { work } } } : { work };
+      patch.run(JSON.stringify(change), rowid);
+    }
+  }
+}
+
 export class DatabaseSchemaError extends Error {
   readonly code: string;
   readonly version: number;
@@ -307,6 +341,7 @@ export function initializeDatabaseSchema(
       db.exec('BEGIN IMMEDIATE');
       if (previous <= 30) migrateV30ToV31(db);
       if (previous <= 31) migrateWorkHistory(db);
+      if (previous <= 32) migrateV32ToV33(db);
       initDatabaseReadIndexes(db);
       cleanupRetiredBgmState(db);
       pruneThemeAssets(db, 'abandoned');

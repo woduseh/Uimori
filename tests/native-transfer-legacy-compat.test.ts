@@ -1,3 +1,4 @@
+import { defaultCreativePolicy, resolveCreativePolicy } from '../core/creative-policy.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -227,6 +228,67 @@ function buildLegacyV0660Transfer(wavBytes: Buffer, prepared: boolean) {
     },
   };
 }
+
+test.each(['novel', 'roleplay'] as const)(
+  'old %s defaults disappear field-by-field, leaving only deliberate work settings',
+  (mode) => {
+    const legacy = buildLegacyV0631Transfer(false);
+    const saved = defaultCreativePolicy(mode);
+    const convert = (extra: object = {}) => {
+      const source = legacy.contents[0]!.source;
+      const file = {
+        ...legacy,
+        contents: [
+          {
+            ...legacy.contents[0],
+            source: {
+              ...source,
+              work: { ...createEmptyNativeWork(), defaultPolicy: saved, ...extra },
+            },
+          },
+        ],
+      };
+      const checked = validateNativeTransfer(file);
+      const restored = checked.file.contents[0]!.source;
+      if (!isNativeWorkContent(restored)) throw new Error('expected native work');
+      expect(checked.warnings.map((w) => w.code)).toEqual(['NATIVE_WORK_POLICY_MIGRATED']);
+      expect(validateNativeTransfer(checked.file).warnings).toEqual([]);
+      return restored.work;
+    };
+    expect(convert()).toEqual(createEmptyNativeWork());
+    saved.context.epistemicMode = 'strict';
+    expect(convert().policy).toEqual({ context: { epistemicMode: 'strict' } });
+    saved.frame = mode === 'novel' ? 'character' : 'ensemble';
+    saved.context.preloadActiveCast = false;
+    saved.perspective.focalEntityId = 'focus';
+    saved.perspective.person = 'third';
+    saved.form = 'epistolary';
+    const { policy } = convert();
+    expect(policy).toEqual({
+      frame: saved.frame,
+      form: saved.form,
+      perspective: { focalEntityId: 'focus', person: 'third' },
+      context: { epistemicMode: 'strict', preloadActiveCast: false },
+    });
+    expect(
+      convert({
+        policyInheritance: { authorship: true, perspective: true, form: true, context: true },
+      })
+    ).toEqual(createEmptyNativeWork());
+    for (const next of ['novel', 'roleplay'] as const) {
+      const preset = defaultCreativePolicy(next);
+      preset.context.voice = 'off';
+      preset.perspective.distance = 'omniscient';
+      expect(resolveCreativePolicy(preset, policy)).toMatchObject({
+        mode: next,
+        authorship: preset.authorship,
+        frame: saved.frame,
+        perspective: { distance: 'limited', focalEntityId: 'focus' },
+        context: { epistemicMode: 'strict', voice: 'off' },
+      });
+    }
+  }
+);
 
 test('imports v0.63.1 legacy native work transfer (htmlTemplate, pin placement, pinSlot, presentation.storyUi) across JSON and .uimori archive', async () => {
   const legacyJson = buildLegacyV0631Transfer(false);

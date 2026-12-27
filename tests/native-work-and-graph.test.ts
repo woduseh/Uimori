@@ -90,7 +90,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
         title: '안개 낀 항구',
         description: '엔티티 없는 1급 네이티브 작품',
         work: {
-          ...createEmptyNativeWork('novel'),
+          ...createEmptyNativeWork(),
           premiseMd: '바다 안개가 항구를 삼킨 밤.',
           worldMd: '등대는 석유로만 불을 밝힌다.',
           openings: [
@@ -181,7 +181,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     const badFormat = await app.inject({
       method: 'POST',
       url: '/api/content',
-      payload: { format: 'unknown-v9', title: 'Bad', work: createEmptyNativeWork('novel') },
+      payload: { format: 'unknown-v9', title: 'Bad', work: createEmptyNativeWork() },
     });
     expect(badFormat.statusCode).toBe(400);
     const badWork = await app.inject({
@@ -191,7 +191,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
         format: NATIVE_WORK_FORMAT,
         kind: 'bot',
         title: 'Bad Work',
-        work: { ...createEmptyNativeWork('novel'), portraitImageId: 'nonexistent-img' },
+        work: { ...createEmptyNativeWork(), portraitImageId: 'nonexistent-img' },
       },
     });
     expect(badWork.statusCode).toBe(400);
@@ -226,7 +226,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       title: '서사 그래프 작품',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'hero-img',
@@ -244,7 +244,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       kind: 'bot',
       title: '다른 작품',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     });
     const foreignEntity = createEntity(store, otherWork.id, {
       slug: 'foreign',
@@ -336,10 +336,8 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
           ...currentWork.work,
           defaultCastIds: [e1.id, e2.id],
           protagonistIds: [e1.id, e2.id],
-          defaultPolicy: {
-            ...currentWork.work.defaultPolicy,
+          policy: {
             perspective: {
-              ...currentWork.work.defaultPolicy.perspective,
               focalEntityId: e2.id,
             },
           },
@@ -483,7 +481,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     if (isNativeWorkContent(prunedWork)) {
       expect(prunedWork.work.defaultCastIds).toEqual([e1.id]);
       expect(prunedWork.work.protagonistIds).toEqual([e1.id]);
-      expect(prunedWork.work.defaultPolicy.perspective.focalEntityId).toBeUndefined();
+      expect(prunedWork.work.policy?.perspective?.focalEntityId).toBeUndefined();
       expect(prunedWork.work.openings[0]!.staging).toEqual({ presentIds: [e1.id] });
     }
 
@@ -506,7 +504,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       kind: 'bot',
       title: 'Plain Native Work',
       description: '',
-      work: { ...createEmptyNativeWork('novel'), premiseMd: 'v1' },
+      work: { ...createEmptyNativeWork(), premiseMd: 'v1' },
     }) as NativeWorkContent;
     const savedPlain = saveResource(store, {
       kind: 'content',
@@ -605,7 +603,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       title: '항구의 기록',
       description: '네이티브 챗 테스트',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         premiseMd: '안개 낀 항구의 이야기',
         worldMd: '등대가 하나 있다.',
         openings: [
@@ -689,7 +687,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
         title: 'Hijacked Native',
         description: '',
         expectedRevision: legacyModule.revision,
-        work: createEmptyNativeWork('novel'),
+        work: createEmptyNativeWork(),
       },
     });
     expect(convertModuleRes.statusCode).toBe(400);
@@ -703,7 +701,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       title: 'Protected Native Work',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'img-keep',
@@ -1147,7 +1145,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       kind: 'bot',
       title: 'Asset Source Bot',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     }) as NativeWorkContent;
     const sourceChat = store.createChat('에셋 원본 채팅', { botId: chatBot.id });
     const assetHash = seedPngBlob(store, 'chat-asset-survives');
@@ -1165,7 +1163,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       title: 'Media Work',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         premiseMd: `전제 ![img](${assetUrl})`,
         worldMd: `세계 ![img](${assetUrl})`,
         openings: [{ id: 'open-1', title: '첫 장면', textMd: `도입 ![img](${assetUrl})` }],
@@ -1212,7 +1210,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       title: 'SECRET_HIDDEN_AIRLOCK_WORK',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'secret-port',
@@ -1254,7 +1252,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
 
     // 1. Work-level translation instructions & extra terms round-trip via API + validateNativeWork + bundle
     const translationWorkPayload = {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       premiseMd: '항구의 밤',
       worldMd: '고전 판타지 항구 도시',
       translationInstructionsMd:
@@ -1488,7 +1486,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       allowedUse: 'both' as const,
     }));
     const bigWorkPayload = {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       images: manyImages,
       portraitImageId: 'img-1',
     };

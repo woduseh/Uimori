@@ -70,7 +70,7 @@ async function makeApp() {
 }
 
 function makeNativeWork(store: Store, title: string): NativeWorkContent {
-  const work = createEmptyNativeWork('novel');
+  const work = createEmptyNativeWork();
   work.premiseMd = '안개 항구에서 펼쳐지는 인물 중심 서사.';
   work.worldMd = '오래된 항구 서점과 구도심.';
   return store.product.content({

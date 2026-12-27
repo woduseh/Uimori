@@ -32,7 +32,7 @@ import { completedSource, createTestStore } from './fixtures/story.js';
 import { createTestDirectory } from './fixtures/test-directory.js';
 
 async function fixture(store: Store) {
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.openings = [{ id: 'dock', title: '부두', textMd: '배가 들어온다.' }];
   work.controls = [
     { id: 'sail', label: '출항', type: 'boolean', intent: '출항한다.', default: false },

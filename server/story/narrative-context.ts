@@ -8,7 +8,7 @@ import {
 import {
   defaultCreativePolicy,
   type CreativePolicy,
-  type ResponseUnitPolicy,
+  resolveCreativePolicy,
 } from '../../core/creative-policy.js';
 import { canonicalJson, isNativeCreativeProgram } from '../../core/creative-preset.js';
 import {
@@ -92,7 +92,7 @@ function runValidated<T>(fn: () => T): T {
 function presetPolicyFromSnapshot(snapshot: RunSnapshot): CreativePolicy | undefined {
   const preset = snapshot.profile?.promptPresets?.main;
   if (!preset || !isNativeCreativeProgram(preset.program)) return undefined;
-  return structuredClone(preset.program.defaultPolicy);
+  return preset.program.defaultPolicy;
 }
 
 function resolveOpeningStaging(
@@ -318,33 +318,12 @@ function resolveEffectivePolicyAndPerspective(params: {
   effectivePerspective: PerspectiveOverride | undefined;
   narration: VisibilityNarration;
   hasAuthoritativePerspective: boolean;
-  responseUnitNormalized?: { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy };
 } {
   const { bot, snapshot, graph, defaults, mergedDirection, openingStaging } = params;
-  const presetPolicy = presetPolicyFromSnapshot(snapshot);
-  const basePolicy: CreativePolicy = (() => {
-    if (!isNativeWorkContent(bot)) {
-      return structuredClone(presetPolicy ?? defaultCreativePolicy('novel'));
-    }
-    const workPolicy = structuredClone(bot.work.defaultPolicy);
-    const inherit = bot.work.policyInheritance;
-    if (!inherit || !presetPolicy) return workPolicy;
-    if (inherit.authorship) {
-      workPolicy.mode = presetPolicy.mode;
-      workPolicy.frame = presetPolicy.frame;
-      workPolicy.authorship = structuredClone(presetPolicy.authorship);
-    }
-    if (inherit.perspective) {
-      workPolicy.perspective = structuredClone(presetPolicy.perspective);
-    }
-    if (inherit.form) {
-      workPolicy.form = presetPolicy.form;
-    }
-    if (inherit.context) {
-      workPolicy.context = structuredClone(presetPolicy.context);
-    }
-    return workPolicy;
-  })();
+  const basePolicy = resolveCreativePolicy(
+    presetPolicyFromSnapshot(snapshot),
+    isNativeWorkContent(bot) ? bot.work.policy : undefined
+  );
 
   // Apply durable chat creative overrides (Sia #2: when mode changes, recompute derived defaults
   // for frame/userCharacter/actionOutcome/responseUnit before applying explicit field overrides).
@@ -366,14 +345,10 @@ function resolveEffectivePolicyAndPerspective(params: {
     }
   }
 
-  const responseUnitNormalized:
-    | { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy }
-    | undefined = undefined;
-
   const entitiesById = new Map(graph.entities.filter((e) => !e.archived).map((e) => [e.id, e]));
 
   // Perspective override precedence (Lia L4 + P0-1 sequential layer resolution):
-  // 1. basePolicy.perspective (NativeWork defaultPolicy or Phēmē toggles)
+  // 1. basePolicy.perspective (preset plus explicit work fields)
   // 2. openingStaging.focalEntityId (Turn 1 / authored opening)
   //    -> snapshot inheritedPerspective here (work + preset + opening baseline)
   // 3. defaults.defaultPerspective
@@ -437,7 +412,6 @@ function resolveEffectivePolicyAndPerspective(params: {
     effectivePerspective: final.override,
     narration: final.narration,
     hasAuthoritativePerspective,
-    ...(responseUnitNormalized ? { responseUnitNormalized } : {}),
   };
 }
 
@@ -583,7 +557,6 @@ export function resolveNarrativeContext(
     effectivePerspective,
     narration,
     hasAuthoritativePerspective,
-    responseUnitNormalized,
   } = resolveEffectivePolicyAndPerspective({
     bot,
     snapshot,
@@ -1054,7 +1027,6 @@ export function resolveNarrativeContext(
     inlineBotAssets: projectedAssets.inlineAssets,
     povLabel,
     ...(inheritedPerspective ? { inheritedPerspective } : {}),
-    ...(responseUnitNormalized ? { responseUnitNormalized } : {}),
     activeCastSummary,
     ...(visibleDisclosureSummary.length > 0 ? { visibleDisclosureSummary } : {}),
     ...(surfaceOnlyDisclosureCount > 0 ? { surfaceOnlyDisclosureCount } : {}),

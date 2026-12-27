@@ -41,12 +41,12 @@ import {
   projectNativeRisuPresetProgram,
 } from '../risu/risu-native-preset.js';
 import {
+  createEmptyNativeCreativeProgram,
   isNativePromptProgram,
   resolveWritingEngine,
   type MainWritingProgram,
 } from '../../core/creative-preset.js';
 import { compileNativePresetToSemanticIr } from './native-pheme-preset.js';
-import { compileNativeWorkToSemanticIr } from './native-work-compiler.js';
 import { PROMPT_COMPILER_VERSION } from '../../core/risu-prompt.js';
 import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
 
@@ -458,11 +458,6 @@ export function compileSnapshotPrompt(
 ): RunSnapshot {
   if (snapshot.contextPlan?.status === 'pending') return snapshot;
   const effectiveMain = !program ? resolveEffectiveMainPreset(snapshot) : undefined;
-  const authored: MainWritingProgram =
-    program ??
-    effectiveMain?.program ??
-    snapshot.profile?.promptPresets?.main?.program ??
-    createDefaultRisuPrompt(DEFAULT_MAIN_PROMPT);
   const packages = compiledPackages(snapshot, 'main');
   const input = buildMainInput(snapshot, [], packages);
   const effectiveOptions =
@@ -471,6 +466,12 @@ export function compileSnapshotPrompt(
       : snapshot.promptCompilerVersion !== undefined
         ? { ...options, compilerVersion: snapshot.promptCompilerVersion }
         : options;
+  const authored: MainWritingProgram =
+    program ??
+    effectiveMain?.program ??
+    (snapshot.profile?.nativeWork && effectiveOptions.compilerVersion !== PROMPT_COMPILER_VERSION
+      ? createEmptyNativeCreativeProgram()
+      : createDefaultRisuPrompt(DEFAULT_MAIN_PROMPT));
   const decision = resolveWritingEngine(authored, effectiveOptions);
   const stampCompilerVersion = (
     next: RunSnapshot,
@@ -520,22 +521,6 @@ export function compileSnapshotPrompt(
     throw new Error('NATIVE_CREATIVE_PROGRAM_REQUIRES_SEMANTIC_IR');
   }
   const selected = projectNativeRisuPresetProgram(snapshot, authored);
-  const useNativeWorkSemanticIr =
-    Boolean(snapshot.profile?.nativeWork) &&
-    !program &&
-    !snapshot.profile?.promptPresets?.main &&
-    effectiveOptions.compilerVersion !== PROMPT_COMPILER_VERSION;
-  if (useNativeWorkSemanticIr) {
-    const semanticInput = snapshot.narrative?.canonEntityIndexMd.trim()
-      ? buildMainInput(snapshot, [], packages, { excludeIndexedEntityCatalog: true })
-      : input;
-    const promptCompilation = compileNativeWorkToSemanticIr({
-      snapshot,
-      packages,
-      input: semanticInput,
-    });
-    return stampCompilerVersion(snapshot, promptCompilation);
-  }
   const context = contextFromPackages(snapshot, packages, input);
   const promptCompilation = compileRisuPrompt(selected, {
     ...context,

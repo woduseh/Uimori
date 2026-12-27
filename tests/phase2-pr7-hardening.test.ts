@@ -101,18 +101,15 @@ function makeNativeWork(
   store: Store,
   options: {
     title?: string;
-    mode?: 'novel' | 'roleplay';
-    responseUnit?: 'manuscript' | 'exchange';
     openings?: NativeWorkContent['work']['openings'];
     preloadActiveCast?: boolean;
   } = {}
 ) {
-  const work = createEmptyNativeWork(options.mode ?? 'novel');
+  const work = createEmptyNativeWork();
   work.premiseMd = '안개 낀 항구 도시에서 벌어지는 미스터리.';
   work.worldMd = '항구에는 밤마다 종소리가 울린다.';
-  if (options.responseUnit) work.defaultPolicy.authorship.responseUnit = options.responseUnit;
   if (options.preloadActiveCast !== undefined) {
-    work.defaultPolicy.context.preloadActiveCast = options.preloadActiveCast;
+    work.policy = { context: { preloadActiveCast: options.preloadActiveCast } };
   }
   if (options.openings) work.openings = options.openings;
   return store.product.content({
@@ -523,7 +520,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
 
   test('Sia P1-1: POST /api/prompts/preview uses unified EffectiveMainPreset on Novel NativeWork + RP Phēmē without receipt mismatch', async () => {
     const { app, store } = await makeApp();
-    const work = makeNativeWork(store, { title: '소설 작품 + RP 프리셋', mode: 'novel' });
+    const work = makeNativeWork(store, { title: '소설 작품 + RP 프리셋' });
     const chat = store.createChat('소설+RP 프리뷰', { botId: work.id });
     const rpPreset = installPhemePreset(store, chat.id, 'pheme');
 
@@ -737,12 +734,10 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     expect(runRes.json().code).toBe('REVISION_CONFLICT');
   });
 
-  test('Sia P1-4: preloadActiveCast=false honors manual staging & prioritizes manual over auto caps; already-known secret emits sharing cue; preview reports responseUnitNormalized', async () => {
+  test('Sia P1-4: preloadActiveCast=false honors manual staging & prioritizes manual over auto caps; already-known secret emits sharing cue; preview reports prompt mode', async () => {
     const { store } = makeStore();
     const work = makeNativeWork(store, {
       title: '수동 연출과 공유 허가',
-      mode: 'novel',
-      responseUnit: 'exchange',
       preloadActiveCast: false,
     });
     const alice = createEntity(store, work.id, {
@@ -849,11 +844,11 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     expect(turnFrame.turnFrameMd).toContain('브루노');
     expect(turnFrame.turnFrameMd).toContain('털어놓거나 밝힐 수 있음');
 
-    // (c) Canonical editable Native Phēmē honors novel+exchange directly without responseUnitNormalized coercion
-    const chat = store.createChat('응답 단위 정규화 테스트', { botId: work.id });
+    const chat = store.createChat('응답 단위 확인', { botId: work.id });
+    attachFixtureMainModel(store, chat.id);
     installPhemePreset(store, chat.id, 'pheme-novel');
     const preview = await previewNextRequest(store, chat.id, '장면을 이어간다.');
-    expect(preview.narrative?.responseUnitNormalized).toBeUndefined();
+    expect(preview.semantic?.creativePolicy?.authorship.responseUnit).toBe('manuscript');
   });
 
   test('Sia P1-5 & Nia P1-2: Scene deletion prunes sceneOverrides; deleteEntity & deleteEpistemic prune chat_turn_frame; backup preserves stale vs fresh sourceHash & visibleText blobs', async () => {
@@ -1142,11 +1137,11 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
 
   test('Nia P2-2 & P2-3: Novel compiler omits RP player-decision rule, helper patch blocks /format & /work/images, Codex semantic developerInstructions drops orderedMessages', async () => {
     const { store } = makeStore();
-    const work = makeNativeWork(store, { title: '소설 순수 컴파일러', mode: 'novel' });
+    const work = makeNativeWork(store, { title: '소설 순수 컴파일러' });
     const chat = store.createChat('소설 순수 모드', { botId: work.id });
     attachFixtureMainModel(store, chat.id);
 
-    // No main preset pinned -> compileNativeWorkToSemanticIr
+    // No main preset pinned uses the default native program
     let snap = freezeReservationSnapshot(
       store,
       {

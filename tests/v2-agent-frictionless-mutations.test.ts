@@ -92,7 +92,7 @@ describe('v2 frictionless agent mutations with optional CAS protection', () => {
       kind: 'bot',
       title: '무제약 편집 테스트',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     }) as NativeWorkContent;
     const chat = store.createChat('원고 편집방', { botId: work.id });
     const ctx = makeCtx(store, chat.id);
@@ -177,7 +177,7 @@ describe('v2 frictionless agent mutations with optional CAS protection', () => {
       kind: 'bot',
       title: '설정 테스트 작품',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     }) as NativeWorkContent;
 
     const presetProgram = createEmptyNativeCreativeProgram('novel');
@@ -313,7 +313,7 @@ describe('v2 frictionless agent mutations with optional CAS protection', () => {
         kind: 'bot',
         title: '수정된 복제 작품',
         description: '설명 추가',
-        work: createEmptyNativeWork('novel'),
+        work: createEmptyNativeWork(),
       },
     });
     const undone = (await invokeMulti(resourceSaveTool, ctx, {

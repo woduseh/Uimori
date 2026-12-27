@@ -37,7 +37,7 @@ async function seedNativeWork(
   title: string,
   options?: { withEntitiesAndSecret?: boolean }
 ) {
-  const work = createEmptyNativeWork('novel');
+  const work = createEmptyNativeWork();
   work.premiseMd = '비 오는 밤, 오래된 구도심 서점에서 이야기가 시작된다.';
   work.worldMd = '안개가 잦은 항구 도시의 낡은 서점가.';
   const content = await apiJson<Content>(request, 'POST', '/api/content', {
@@ -169,6 +169,7 @@ test('NARRUI01 streamlined native work creator builds a zero-entity native-work-
   await library.getByRole('button', { name: '새 작품', exact: true }).click();
   const creatorDialog = page.getByRole('dialog', { name: '새 작품', exact: true });
   await expect(creatorDialog).toBeVisible();
+  await expect(creatorDialog.getByRole('radiogroup', { name: '집필 방식' })).toHaveCount(0);
   const disclosure = creatorDialog.locator('details.native-creator-disclosure');
   await expect(disclosure).not.toHaveAttribute('open', '');
 
@@ -209,6 +210,9 @@ test('NARRUI01 streamlined native work creator builds a zero-entity native-work-
   expect(created.format).toBe(NATIVE_WORK_FORMAT);
   expect('work' in created).toBe(true);
   expect('package' in created).toBe(false);
+  expect(created).not.toHaveProperty('work.policy');
+  expect(created).not.toHaveProperty('work.defaultPolicy');
+  expect(created).not.toHaveProperty('work.policyInheritance');
 
   await studio.getByLabel('자료 메뉴', { exact: true }).click();
   const exportNoticeBtn = studio.getByRole('button', {
@@ -230,6 +234,64 @@ test('NARRUI01 streamlined native work creator builds a zero-entity native-work-
   await page.goto(`/?chat=${chat.id}`);
   await expect(page.getByTestId('turn-frame-bar')).toHaveCount(0);
   await expect(page.getByTestId('composer-flashback-banner')).toHaveCount(0);
+});
+
+test('work settings save only explicit choices and can return to prompt defaults', async ({
+  page,
+  request,
+}) => {
+  const title = `작품별 시점 ${Date.now()}`;
+  const { content, entities } = await seedNativeWork(request, title, {
+    withEntitiesAndSecret: true,
+  });
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+  const studio = page.locator('.editor-studio');
+  const settings = studio.getByRole('region', { name: '작품별 집필 설정' });
+  const field = (name: string) => settings.getByRole('combobox', { name, exact: true });
+  const save = async () => {
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith('/api/resources/save') && r.request().method() === 'POST'
+    );
+    await studio.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+    expect((await saved).ok()).toBe(true);
+    return apiJson<Content>(request, 'GET', `/api/content/${content.id}`);
+  };
+
+  await settings.getByText('시점, 형식, 말투').click();
+  await expect(studio.getByRole('radiogroup', { name: '집필 방식' })).toHaveCount(0);
+  await expect(field('유저 캐릭터 서술권')).toHaveCount(0);
+  await expect(field('기본 초점 인물')).toBeVisible();
+  const choices = [
+    '구도',
+    '인식 경계',
+    '기본 시점 인칭',
+    '기본 초점 인물',
+    '신뢰할 수 없는 서술자',
+    '활성 등장인물 자동 선적재',
+  ];
+  for (const name of choices) await expect(field(name)).toHaveValue('');
+  await field('구도').selectOption('ensemble');
+  await field('인식 경계').selectOption('strict');
+  await field('기본 시점 인칭').selectOption('third');
+  await field('기본 초점 인물').selectOption(entities[0]!.id);
+  await field('기본 시점 거리').selectOption('objective');
+  await expect(field('기본 초점 인물')).toHaveCount(0);
+  await field('기본 시점 거리').selectOption('');
+  await expect(field('기본 초점 인물')).toHaveValue('');
+  await field('기본 초점 인물').selectOption(entities[1]!.id);
+  await field('신뢰할 수 없는 서술자').selectOption('off');
+  await field('활성 등장인물 자동 선적재').selectOption('off');
+  expect(await save()).toHaveProperty('work.policy', {
+    frame: 'ensemble',
+    context: { epistemicMode: 'strict', preloadActiveCast: false },
+    perspective: { person: 'third', focalEntityId: entities[1]!.id, unreliableNarrator: false },
+  });
+  for (const name of choices) await field(name).selectOption({ label: '프리셋 따르기' });
+  expect(await save()).not.toHaveProperty('work.policy');
 });
 
 test('studio opens with one body and graph read, then checks the saved version on a warm reopen', async ({
@@ -850,6 +912,20 @@ test('NARRUI06 canonical native creative and translation preset Studio editors a
 
   const customTitle = `내 네이티브 프리셋 ${Date.now()}`;
   await editor.getByLabel('프롬프트 이름', { exact: true }).fill(customTitle);
+  await editor.getByRole('tab', { name: '집필 방식', exact: true }).click();
+  const policy = editor.getByRole('region', { name: '프리셋 기본 집필 방식' });
+  await policy.getByText('시점과 서술권 세부 설정').click();
+  const authorship = policy.getByLabel('유저 캐릭터 서술권');
+  const unit = policy.getByLabel('응답 단위');
+  await policy.getByLabel('기본 시점 인칭').selectOption('first');
+  await policy.getByRole('radio', { name: '역할극' }).click();
+  await expect(authorship).toHaveValue('reserved');
+  await expect(unit).toHaveValue('exchange');
+  await policy.getByRole('radio', { name: '소설' }).click();
+  await expect(authorship).toHaveValue('shared');
+  await expect(unit).toHaveValue('manuscript');
+  await expect(policy.getByLabel('기본 시점 인칭')).toHaveValue('first');
+  await expect(policy.getByRole('option', { name: '프리셋 따르기' })).toHaveCount(0);
   await editor.getByRole('tab', { name: '문체와 연출', exact: true }).click();
   await editor
     .getByRole('textbox', { name: '문체와 리듬', exact: true })
@@ -1097,7 +1173,7 @@ test('NARRUI08 native work studio editorial redesign: mobile switchers, live pre
   request,
 }) => {
   const title = `원고 데스크 검증 ${Date.now()}`;
-  const work = createEmptyNativeWork('novel');
+  const work = createEmptyNativeWork();
   work.premiseMd = '안개 항구에서 펼쳐지는 조용한 기록.';
   work.worldMd = '비 내리는 항구 도시의 서점.';
   work.openings = [
@@ -1293,7 +1369,7 @@ test('NARRUI09 studio native visuals editor: prose/stage/figure live preview, as
     '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#4f3b47"/><circle cx="300" cy="190" r="88" fill="#f4d7a4"/></svg>'
   );
 
-  const work = createEmptyNativeWork('novel');
+  const work = createEmptyNativeWork();
   work.premiseMd = '비 오는 밤, 오래된 서점에서 펼쳐지는 비주얼 연출 검증.';
   work.worldMd = '항구 도시의 작은 헌책방.';
   work.images = [
@@ -1644,7 +1720,7 @@ test('NARRUI11 author visual presets, expression aliases and conditional designs
     request,
     '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#88aacc"/></svg>'
   );
-  const work = createEmptyNativeWork('novel');
+  const work = createEmptyNativeWork();
   work.premiseMd = '비가 내리는 저녁, 서점 문이 열렸다.';
   work.worldMd = '항구 도시';
   work.images = [

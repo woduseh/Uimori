@@ -59,7 +59,7 @@ test('Native Opening Gallery supports multilingual route switching, group filter
   const galleryTitle = `갤러리 테스트 작품 ${suffix}`;
   const fallbackTitle = `일반 선택기 작품 ${suffix}`;
 
-  const galleryWork = createEmptyNativeWork('roleplay');
+  const galleryWork = createEmptyNativeWork();
   galleryWork.premiseMd = '302호의 아침과 방과 후 이야기.';
   galleryWork.worldMd = '주택가 언덕의 작은 아파트.';
   galleryWork.images = [
@@ -251,7 +251,7 @@ test('Native Opening Gallery supports multilingual route switching, group filter
     work: { ...refreshedGallery.work, openings: stagedOpenings },
   });
 
-  const fallbackWork = createEmptyNativeWork('novel');
+  const fallbackWork = createEmptyNativeWork();
   fallbackWork.premiseMd = '카드 메타데이터가 없는 기존 작품.';
   fallbackWork.openings = [
     { id: 'plain-1', title: '프롤로그 A', textMd: '첫 번째 도입.' },
@@ -453,7 +453,7 @@ test('OpeningGallery and Studio openings switch portrait covers to top-aligned c
   const landscapeCover = await uploadSamplePng(request, 128, 168, 210, 320, 180);
   const title = `세로 표지 감지 작품 ${Date.now()}`;
 
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '세로 전신 표지와 가로 배경 표지를 함께 검증해요.';
   work.images = [
     {
@@ -577,7 +577,7 @@ test('Native openings[].hidden hides launcher episodes from NewStory and Opening
   const launcherTitle = `런처 숨김 테스트 ${suffix}`;
   const allHiddenTitle = `전체 숨김 폴백 테스트 ${suffix}`;
 
-  const launcherWork = createEmptyNativeWork('roleplay');
+  const launcherWork = createEmptyNativeWork();
   launcherWork.premiseMd = '전용 0턴 철문 런처가 있는 작품.';
   launcherWork.openings = [
     {
@@ -639,7 +639,7 @@ test('Native openings[].hidden hides launcher episodes from NewStory and Opening
     work: launcherWork,
   });
 
-  const allHiddenWork = createEmptyNativeWork('roleplay');
+  const allHiddenWork = createEmptyNativeWork();
   allHiddenWork.premiseMd = '모든 오프닝이 숨김인 예외 폴백 작품.';
   allHiddenWork.openings = [
     { id: 'h1', title: '숨김 A', textMd: '숨김 A 본문.', hidden: true },

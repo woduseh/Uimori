@@ -61,6 +61,15 @@ export type CreativePolicy = {
   };
 };
 
+// Absence inherits each individual field, including booleans. A work cannot
+// reserve the user's character or choose the response unit for a prompt.
+export type NativeWorkPolicy = {
+  frame?: CreativeFrame;
+  form?: LiteraryForm;
+  perspective?: Partial<CreativePolicy['perspective']>;
+  context?: Partial<CreativePolicy['context']>;
+};
+
 export const DEFAULT_CREATIVE_CONTEXT_POLICY: Readonly<CreativePolicy['context']> = Object.freeze({
   voice: 'situational',
   epistemicMode: 'dramatic_irony',
@@ -154,6 +163,33 @@ export function defaultCreativePolicy(mode: CreativeMode): CreativePolicy {
     },
     form: 'prose',
     context: { ...DEFAULT_CREATIVE_CONTEXT_POLICY },
+  };
+}
+
+export function resolveCreativePolicy(
+  preset: CreativePolicy = defaultCreativePolicy('novel'),
+  policy?: NativeWorkPolicy
+): CreativePolicy {
+  const pov = policy?.perspective;
+  const perspective = { ...preset.perspective, ...pov };
+  if (pov?.focalEntityId || pov?.focalCharacterName) {
+    // An explicitly chosen focus supersedes a preset's name or non-focal distance.
+    if (!pov.focalEntityId) delete perspective.focalEntityId;
+    if (!pov.focalCharacterName) delete perspective.focalCharacterName;
+    if (
+      !pov.distance &&
+      (perspective.distance === 'omniscient' || perspective.distance === 'objective')
+    ) {
+      perspective.distance = 'limited';
+    }
+  }
+  return {
+    mode: preset.mode,
+    authorship: { ...preset.authorship },
+    frame: policy?.frame ?? preset.frame,
+    form: policy?.form ?? preset.form,
+    perspective,
+    context: { ...preset.context, ...policy?.context },
   };
 }
 
@@ -253,6 +289,41 @@ export function validateCreativePolicy(value: unknown): CreativePolicy {
       preloadActiveCast: rawContext.preloadActiveCast,
     },
   };
+}
+
+// Reuse the complete policy validator (including trimming and ID checks)
+// without materializing defaults for fields the author didn't specify.
+export function validateNativeWorkPolicy(value: unknown): NativeWorkPolicy | undefined {
+  const raw = assertAllowedObject(
+    value,
+    ['frame', 'form', 'perspective', 'context'],
+    'work.policy'
+  );
+  const base = defaultCreativePolicy('novel');
+  const perspective =
+    raw.perspective === undefined
+      ? {}
+      : assertAllowedObject(raw.perspective, PERSPECTIVE_KEYS, 'perspective');
+  const context =
+    raw.context === undefined ? {} : assertAllowedObject(raw.context, CONTEXT_KEYS, 'context');
+  const checked = validateCreativePolicy({
+    ...base,
+    ...raw,
+    perspective: { ...base.perspective, ...perspective },
+    context: { ...base.context, ...context },
+  });
+  const policy: NativeWorkPolicy = {};
+  if (raw.frame !== undefined) policy.frame = checked.frame;
+  if (raw.form !== undefined) policy.form = checked.form;
+  const selectedPerspective = Object.entries(checked.perspective).filter(([key]) =>
+    Object.hasOwn(perspective, key)
+  );
+  const selectedContext = Object.entries(checked.context).filter(([key]) =>
+    Object.hasOwn(context, key)
+  );
+  if (selectedPerspective.length) policy.perspective = Object.fromEntries(selectedPerspective);
+  if (selectedContext.length) policy.context = Object.fromEntries(selectedContext);
+  return Object.keys(policy).length ? policy : undefined;
 }
 
 /**

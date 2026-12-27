@@ -67,7 +67,7 @@ test('QuickJS-NG Web Worker renderView, explicit frameless launcher, persistent 
   const suffix = Date.now();
   const workTitle = `309호 철문 런처 E2E ${suffix}`;
 
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '만화경 309호 동아리실의 철문 앞에서 시작하는 이야기.';
   work.worldMd = '별관 3층 309호.';
   work.controls = [
@@ -356,7 +356,7 @@ test('stage layer traps custom floating UI inside reader-stage, opens Top Layer 
   const suffix = Date.now();
   const workTitle = `결계 인장 스테이지 검증 ${suffix}`;
 
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '환상향 결계 인장 스테이지 레이어 테스트.';
   work.worldMd = '하쿠레이 신사.';
   work.openings = [
@@ -777,7 +777,7 @@ test('custom view authoring keeps prompt defaults, explicit frames, enum values 
   request,
 }) => {
   const title = `커스텀 뷰 편집 ${Date.now()}`;
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.openings = [{ id: 'start', title: '시작', textMd: '<ui:launch />' }];
   work.views = [
     { tag: 'panel', title: '정보', placement: 'stage' },

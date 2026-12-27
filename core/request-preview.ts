@@ -1,12 +1,7 @@
 import type { CastRole } from './cast-selection.js';
 import type { ContextBudget } from './context-budget.js';
 import type { TurnFrameTelemetry } from './entity-projection.js';
-import type {
-  CreativeMode,
-  CreativePolicy,
-  EpistemicMode,
-  ResponseUnitPolicy,
-} from './creative-policy.js';
+import type { CreativeMode, CreativePolicy, EpistemicMode } from './creative-policy.js';
 import type {
   NarrativeCastReceiptEntry,
   NarrativeTimeAnchor,
@@ -93,7 +88,6 @@ export type RequestPreviewNarrative = {
   factCount?: number;
   openThreadCount?: number;
   hybridStrictUnverified?: boolean;
-  responseUnitNormalized?: { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy };
   readScopeMode?: 'present' | 'flashback';
   timeAnchor?: NarrativeTimeAnchor;
   flashbackSceneNumber?: number;

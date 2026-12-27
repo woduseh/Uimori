@@ -22,6 +22,7 @@ import {
   isNativePersonaContent,
   isNativeWorkContent,
 } from '../../core/content-model.js';
+import { resolveCreativePolicy } from '../../core/creative-policy.js';
 import { mapLedgerPayloadTexts } from '../../core/narrative-ledger.js';
 import {
   collectChatCopyOptionalBlobHashes,
@@ -234,7 +235,26 @@ export function exportNativeArchive(
       format: NATIVE_ARCHIVE_FORMAT,
       version: NATIVE_ARCHIVE_VERSION,
       kind: backup ? 'chat' : 'resources',
-      resources,
+      resources: {
+        ...resources,
+        // Uikobo's existing archive reader dereferences defaultPolicy. Keep that
+        // projection local to the wire format. An empty policy also marks new exports.
+        contents: resources.contents.map((entry) => {
+          if (!isNativeWorkContent(entry.source)) return entry;
+          const { work } = entry.source;
+          return {
+            ...entry,
+            source: {
+              ...entry.source,
+              work: {
+                ...work,
+                policy: work.policy ?? {},
+                defaultPolicy: resolveCreativePolicy(undefined, work.policy),
+              },
+            },
+          };
+        }),
+      },
       images,
       ...(media.length > 0 ? { media } : {}),
       ...(backup ? { backup } : {}),

@@ -84,7 +84,7 @@ const topFields: Record<string, string> = {
   '/description': '설명',
   '/work/premiseMd': '작품의 출발점',
   '/work/worldMd': '세계관',
-  '/work/defaultPolicy': '집필 정책 기본값',
+  '/work/policy': '작품별 집필 설정',
   '/work/defaultOpeningId': '기본 첫 장면',
   '/work/documents': '참고 문서',
   '/work/controls': '작품 옵션',
@@ -93,7 +93,6 @@ const topFields: Record<string, string> = {
   '/work/presentation/css': '작품 전용 CSS',
   '/work/portraitImageId': '대표 이미지',
   '/work/modules': '연결 모듈',
-  '/work/policyInheritance': '집필 정책 상속',
   '/work/defaultCastIds': '기본 등장 인물',
   '/work/protagonistIds': '주연 인물',
   '/work/defaultLocationId': '기본 장소',
@@ -130,6 +129,22 @@ const topFields: Record<string, string> = {
   '/package/nativeRisu/card/description': '카드 설명',
   '/package/nativeRisu/module/description': '모듈 설명',
   '/package/nativeRisu/card/first_mes': '기본 첫 메시지',
+};
+const policyFields: Record<string, string> = {
+  mode: '집필 방식',
+  'authorship/userCharacter': '유저 캐릭터 서술권',
+  'authorship/actionOutcome': '행동 결과 판정',
+  'authorship/responseUnit': '응답 단위',
+  frame: '구도',
+  form: '형식',
+  'context/voice': '말투 예문 공급',
+  'context/epistemicMode': '인식 경계',
+  'context/preloadActiveCast': '활성 등장인물 자동 선적재',
+  'perspective/person': '기본 시점 인칭',
+  'perspective/distance': '기본 시점 거리',
+  'perspective/focalEntityId': '기본 초점 인물',
+  'perspective/focalCharacterName': '기본 초점 인물 이름',
+  'perspective/unreliableNarrator': '신뢰할 수 없는 서술자',
 };
 const badges: Partial<Record<EditorChangeKind, string>> = {
   added: '추가됨',
@@ -187,7 +202,8 @@ export function changeLabel(change: EditorFieldChange): LabelPart[] {
     }
     return parts;
   }
-  const known = topFields[change.path];
+  const policyField = /^\/(?:work\/policy|program\/defaultPolicy)\/(.+)$/u.exec(change.path);
+  const known = policyField ? policyFields[policyField[1]!] : topFields[change.path];
   if (known) return [{ text: known }];
   const relative = change.path.replace(NATIVE_PREFIX, '').split('/').filter(Boolean);
   return [{ text: relative.join('/') || '/', identifier: true }];

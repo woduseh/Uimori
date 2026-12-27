@@ -66,9 +66,13 @@ export const UNIFIED_GRAPH_ROOT_KEYS = new Set([
   'epistemics',
 ]);
 
+export const WORK_POLICY_NOTICE =
+  '작품의 집필 방식과 서술권은 활성 프롬프트를 따라요. 작품 고유 설정은 /work/policy에 지정하세요.';
+
 const NATIVE_WORK_SHORTHAND_ROOTS = new Set([
   'premiseMd',
   'worldMd',
+  'policy',
   'defaultPolicy',
   'policyInheritance',
   'openings',
@@ -377,6 +381,9 @@ const AUTO_VIVIFY_CONTAINER_PATHS: ReadonlyArray<readonly string[]> = [
   ['work', 'audio', 'themes'],
   ['work', 'scripts'],
   ['work', 'scripts', 'aux'],
+  ['work', 'policy'],
+  ['work', 'policy', 'perspective'],
+  ['work', 'policy', 'context'],
   ['work', 'policyInheritance'],
   ['persona', 'translationGuide'],
   ['module', 'translationGuide'],

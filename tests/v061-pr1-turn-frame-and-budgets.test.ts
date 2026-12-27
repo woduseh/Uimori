@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { selectActiveCast } from '../core/cast-selection.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { DEFAULT_INPUT_TOKEN_LIMIT } from '../core/context-budget.js';
-import { defaultCreativePolicy } from '../core/creative-policy.js';
+import { resolveCreativePolicy } from '../core/creative-policy.js';
 import {
   buildCanonEntityIndex,
   MAX_CANON_ENTITY_INDEX_TOKENS,
@@ -158,8 +158,7 @@ function makeNativeWork(
   const work = createEmptyNativeWork();
   work.premiseMd = `${title} 전제.`;
   work.worldMd = `${title} 세계관.`;
-  work.defaultPolicy = {
-    ...defaultCreativePolicy('novel'),
+  work.policy = {
     perspective: { person: 'third', distance: 'limited', unreliableNarrator: false },
     context: { voice: 'situational', epistemicMode: 'strict', preloadActiveCast: true },
   };
@@ -451,7 +450,7 @@ describe('v0.61 PR 1 — Axis 2 Turn Frame scoping & telemetry', () => {
       store.history(s1.id)
     );
     const omniPolicy = {
-      ...work.work.defaultPolicy,
+      ...resolveCreativePolicy(undefined, work.work.policy),
       perspective: {
         person: 'third' as const,
         distance: 'omniscient' as const,

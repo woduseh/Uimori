@@ -747,6 +747,7 @@ describe('PR 3 — Native Custom Views, Work Media (CSS/Fonts/Audio) & Zero-LLM 
     // Verify Semantic IR Zone 2 canon block emission for custom views & audio
     const canon: any[] = [];
     appendNativeWorkCanonBlocks({
+      frame: 'ensemble',
       snapshot: {
         chatId: chat.id,
         parentRevision: s2A.id,

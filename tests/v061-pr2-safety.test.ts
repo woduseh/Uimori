@@ -86,7 +86,7 @@ function seedWorkAndChat(store: Store) {
     title: '안개 등대의 기록',
     description: 'PR 2 안전성 회귀 테스트 작품',
     work: {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       premiseMd: '초기 전제 v1',
     },
   }) as NativeWorkContent;

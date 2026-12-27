@@ -98,7 +98,7 @@ test('db_query authorizer allows live agent views and blocks secrets, DDL, write
     kind: 'bot',
     title: 'Native Harbor',
     description: 'Pure prose world',
-    work: { ...createEmptyNativeWork('novel'), premiseMd: 'Foggy coast premise' },
+    work: { ...createEmptyNativeWork(), premiseMd: 'Foggy coast premise' },
   });
   const e1 = createEntity(store, nativeWork.id, {
     slug: 'serin',
@@ -151,7 +151,7 @@ test('db_query authorizer allows live agent views and blocks secrets, DDL, write
     kind: 'bot',
     title: 'Hidden Work',
     description: '',
-    work: createEmptyNativeWork('novel'),
+    work: createEmptyNativeWork(),
   });
   createEntity(store, hiddenWork.id, {
     slug: 'ghost',

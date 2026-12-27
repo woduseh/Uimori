@@ -1,3 +1,4 @@
+import { createEmptyNativeCreativeProgram } from '../core/creative-preset.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,7 +56,6 @@ import { putImageBlob } from '../server/illustration/package-images.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import { createEntity, createEpistemic } from '../server/library/narrative-graph-store.js';
 import { compileNativePresetToSemanticIr } from '../server/library/native-pheme-preset.js';
-import { compileNativeWorkToSemanticIr } from '../server/library/native-work-compiler.js';
 import { buildPackagePresentation } from '../server/library/package-presentation.js';
 import { createPackageStart } from '../server/library/package-start.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
@@ -215,7 +215,7 @@ function createRichVisualWork(store: ReturnType<typeof createTestStore>) {
     title: '만화경 통합 비주얼 테스트',
     description: 'PR 2 Stage & Prompt Fixture',
     work: {
-      ...createEmptyNativeWork('roleplay'),
+      ...createEmptyNativeWork(),
       premiseMd: '동아리방 309호의 유쾌한 오후.',
       worldMd: '현대 한국 대학 만화동아리.',
       portraitImageId: 'work_cover',
@@ -404,8 +404,7 @@ function createRichVisualWork(store: ReturnType<typeof createTestStore>) {
         ...baseWork.work,
         defaultLocationId: locClub.id,
         defaultCastIds: [hana.id],
-        defaultPolicy: {
-          ...baseWork.work.defaultPolicy,
+        policy: {
           perspective: {
             person: 'third',
             distance: 'limited',
@@ -1108,7 +1107,8 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
       {
         name: 'native-work',
         compile: (snapshot: RunSnapshot) =>
-          compileNativeWorkToSemanticIr({
+          compileNativePresetToSemanticIr({
+            program: createEmptyNativeCreativeProgram(),
             snapshot,
             packages: [],
             input: buildMainInput(snapshot, [], [], { excludeIndexedEntityCatalog: true }),
@@ -1295,7 +1295,12 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
     expect(frozen.narrative!.turnFrameMd).not.toContain('## 장면 그림 · 선택 사항');
     const input = buildMainInput(frozen);
     expect(input.tools).not.toContain(ASSET_SEARCH_TOOL_NAME);
-    const comp = compileNativeWorkToSemanticIr({ snapshot: frozen, packages: [], input });
+    const comp = compileNativePresetToSemanticIr({
+      program: createEmptyNativeCreativeProgram(),
+      snapshot: frozen,
+      packages: [],
+      input,
+    });
     expect(comp.messages.some((m) => m.id === 'semantic.canon.visual-guide')).toBe(false);
     expect(comp.messages.some((m) => m.id === SEMANTIC_STATIC_HOST_CONTEXT_ID)).toBe(false);
 
@@ -1646,7 +1651,7 @@ describe('PR 2.4: Variants (workSession -> resolvedReaderPresentation) & Package
       title: 'World Simulator Variants',
       description: 'Tests workSession variants evaluation',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         premiseMd: '무한한 세계 시뮬레이터.',
         worldMd: '장르에 따라 화면 질감이 달라진다.',
         images: [

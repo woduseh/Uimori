@@ -36,7 +36,7 @@ for (const [mode, execute] of [
       title: 'Test Work',
       description: '',
       work: {
-        ...createEmptyNativeWork('roleplay'),
+        ...createEmptyNativeWork(),
         openings: [{ id: 'intro', title: 'First', textMd: 'template' }],
         scripts: {
           entry: 'main.js',

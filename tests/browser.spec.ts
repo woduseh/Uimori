@@ -2970,7 +2970,7 @@ test('sidebar distinguishes duplicate-title native works and Risu cards and filt
   });
   expect(risu.ok(), await risu.text()).toBeTruthy();
 
-  const nativeWork = createEmptyNativeWork('novel');
+  const nativeWork = createEmptyNativeWork();
   nativeWork.premiseMd = '네이티브 작품 본문';
   const work = await request.post('/api/content', {
     data: {
