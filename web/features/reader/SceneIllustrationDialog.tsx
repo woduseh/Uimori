@@ -1,7 +1,7 @@
 import { illustrationEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { SlidersHorizontal } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   Illustration,
   IllustrationDirectingMode,
@@ -27,24 +27,31 @@ import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { IllustrationPresetPicker } from '../workspace/deferred-panels.js';
 import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
 
+export type SceneIllustrationDraft = {
+  count: number;
+  direction: string;
+  directingMode: '' | IllustrationDirectingMode;
+  presetId: string;
+};
+
+const emptyDraft: SceneIllustrationDraft = {
+  count: 1,
+  direction: '',
+  directingMode: '',
+  presetId: '',
+};
+
 export type SceneIllustrationDialogProps = {
   open: boolean;
   pending: string;
   source: Source;
   illustrations?: readonly Illustration[];
-  count: number;
-  direction: string;
-  directingMode: '' | IllustrationDirectingMode;
-  presetId: string;
+  initialDraft?: SceneIllustrationDraft;
   actionError: string | null;
   requestKey: { current: string };
-  onChangeCount: (value: number) => void;
-  onChangeDirection: (value: string) => void;
-  onChangeDirectingMode: (value: '' | IllustrationDirectingMode) => void;
-  onChangePresetId: (value: string) => void;
   onAction: (name: string, operation: () => Promise<unknown>) => Promise<void>;
   onRefresh: () => Promise<void>;
-  onClose: () => void;
+  onClose: (draft?: SceneIllustrationDraft) => void;
 };
 
 export function SceneIllustrationDialog({
@@ -52,21 +59,28 @@ export function SceneIllustrationDialog({
   pending,
   source,
   illustrations = [],
-  count,
-  direction,
-  directingMode,
-  presetId,
+  initialDraft,
   actionError,
   requestKey,
-  onChangeCount,
-  onChangeDirection,
-  onChangeDirectingMode,
-  onChangePresetId,
   onAction,
   onRefresh,
   onClose,
 }: SceneIllustrationDialogProps) {
   const { botId } = useSourceReaderEnv();
+  const [draft, setDraft] = useState(initialDraft ?? emptyDraft);
+  const { count, directingMode, presetId } = draft;
+  const directionInput = useRef<HTMLTextAreaElement>(null);
+  const readDirection = () => directionInput.current?.value ?? draft.direction;
+  const close = () => onClose({ ...draft, direction: readDirection() });
+  // Closing and reopening keeps the same request. Only a change to its
+  // contents, a new source revision or a successful submission starts another.
+  const updateDraft = useCallback(
+    (change: Partial<SceneIllustrationDraft>) => {
+      setDraft((previous) => ({ ...previous, ...change }));
+      requestKey.current = crypto.randomUUID();
+    },
+    [requestKey]
+  );
   const [pickerOpen, setPickerOpen] = useState(false);
   useEffect(() => {
     if (!open) setPickerOpen(false);
@@ -101,12 +115,8 @@ export function SceneIllustrationDialog({
   const selectableMax = Math.max(1, remainingSlots);
   const effectiveCount = Math.min(Math.max(1, count), selectableMax);
   useEffect(() => {
-    if (!open || !settingsReady) return;
-    if (count > selectableMax) {
-      onChangeCount(selectableMax);
-      requestKey.current = crypto.randomUUID();
-    }
-  }, [open, settingsReady, count, selectableMax, onChangeCount, requestKey]);
+    if (open && settingsReady && count > selectableMax) updateDraft({ count: selectableMax });
+  }, [open, settingsReady, count, selectableMax, updateDraft]);
   const catalog = presetsQuery.data;
   const presetGroups = illustrationPresetSelectGroups(catalog);
   const presetScope = { chatId: source.chatId, botId };
@@ -114,11 +124,8 @@ export function SceneIllustrationDialog({
   const selectedPresetValid =
     !presetId || !catalog || catalog.presets.some((item) => item.id === presetId);
   useEffect(() => {
-    if (!selectedPresetValid) {
-      onChangePresetId('');
-      requestKey.current = crypto.randomUUID();
-    }
-  }, [selectedPresetValid, onChangePresetId, requestKey]);
+    if (!selectedPresetValid) updateDraft({ presetId: '' });
+  }, [selectedPresetValid, updateDraft]);
   const effectivePresetId = selectedPresetValid ? presetId : '';
   const missingEffective = !!catalog && !effective?.preset && !effectivePresetId;
   const currentDefaultLabel = effective?.preset
@@ -133,7 +140,7 @@ export function SceneIllustrationDialog({
         open={open}
         className="illustration-request-dialog"
         onClose={() => {
-          if (pending !== 'illustrate') onClose();
+          if (pending !== 'illustrate') close();
         }}
         title={'삽화 생성'}
       >
@@ -144,10 +151,7 @@ export function SceneIllustrationDialog({
               aria-label={'이번 삽화 화풍 프리셋'}
               value={effectivePresetId}
               disabled={pending === 'illustrate'}
-              onChange={(event) => {
-                onChangePresetId(event.target.value);
-                requestKey.current = crypto.randomUUID();
-              }}
+              onChange={(event) => updateDraft({ presetId: event.target.value })}
             >
               <option value="">{currentDefaultLabel}</option>
               {presetGroups.map((group) => (
@@ -176,7 +180,7 @@ export function SceneIllustrationDialog({
           </div>
           {missingEffective && (
             <p className="illustration-preset-missing-note">
-              {'적용된 기본 프리셋이 없어요. 이번 생성에 쓸 프리셋을 골라 주세요.'}
+              {'적용된 기본 프리셋이 없어요. 이번 화풍을 골라 주세요.'}
             </p>
           )}
         </div>
@@ -186,10 +190,7 @@ export function SceneIllustrationDialog({
             aria-label={'최대 컷 수'}
             value={effectiveCount}
             disabled={pending === 'illustrate' || limitReached}
-            onChange={(event) => {
-              onChangeCount(Number(event.target.value));
-              requestKey.current = crypto.randomUUID();
-            }}
+            onChange={(event) => updateDraft({ count: Number(event.target.value) })}
           >
             {Array.from({ length: selectableMax }, (_, index) => (
               <option key={index + 1} value={index + 1}>
@@ -199,13 +200,13 @@ export function SceneIllustrationDialog({
           </select>
           {limitReached ? (
             <p className="illustration-preset-missing-note">
-              {`이 장면의 삽화 상한(${maxPerSource}컷)에 도달했어요. 설정 → 삽화에서 장면당 최대 삽화 수를 늘릴 수 있어요.`}
+              {`장면당 ${maxPerSource}컷을 모두 썼어요. 설정 → 삽화에서 상한을 늘려 주세요.`}
             </p>
           ) : (
             settingsReady &&
             usedSlots > 0 && (
               <p className="illustration-cut-limit-note">
-                {`현재 ${usedSlots}컷이 있어 최대 ${remainingSlots}컷까지 추가할 수 있어요. (장면당 상한 ${maxPerSource}컷)`}
+                {`${maxPerSource}컷 중 ${usedSlots}컷 사용, ${remainingSlots}컷 남음`}
               </p>
             )
           )}
@@ -216,10 +217,9 @@ export function SceneIllustrationDialog({
             aria-label={'이번 삽화 연출 모드'}
             value={directingMode}
             disabled={pending === 'illustrate'}
-            onChange={(event) => {
-              onChangeDirectingMode(event.target.value as '' | IllustrationDirectingMode);
-              requestKey.current = crypto.randomUUID();
-            }}
+            onChange={(event) =>
+              updateDraft({ directingMode: event.target.value as '' | IllustrationDirectingMode })
+            }
           >
             <option value="">{'프리셋 기본값'}</option>
             <option value="standard">{'표준 (Standard)'}</option>
@@ -231,12 +231,12 @@ export function SceneIllustrationDialog({
         <label>
           {'이번 삽화 연출 (선택)'}
           <textarea
+            ref={directionInput}
             rows={3}
             maxLength={8000}
-            value={direction}
+            defaultValue={draft.direction}
             disabled={pending === 'illustrate'}
-            onChange={(event) => {
-              onChangeDirection(event.target.value);
+            onChange={() => {
               requestKey.current = crypto.randomUUID();
             }}
           />
@@ -251,7 +251,7 @@ export function SceneIllustrationDialog({
             type="button"
             className="secondary"
             disabled={pending === 'illustrate'}
-            onClick={onClose}
+            onClick={close}
           >
             {'닫기'}
           </button>
@@ -265,16 +265,13 @@ export function SceneIllustrationDialog({
                   id: source.id,
                   expectedSourceHash: source.hash,
                   maxTargets: effectiveCount,
-                  direction: direction.trim() || undefined,
+                  direction: readDirection().trim() || undefined,
                   ...(directingMode ? { directingMode } : {}),
                   ...(effectivePresetId ? { presetId: effectivePresetId } : {}),
                   idempotencyKey: requestKey.current,
                 });
-                onClose();
-                onChangeDirection('');
-                onChangeDirectingMode('');
-                onChangePresetId('');
                 requestKey.current = '';
+                onClose({ ...emptyDraft, count });
                 await onRefresh();
               })
             }
@@ -290,10 +287,7 @@ export function SceneIllustrationDialog({
           title={'이번 삽화 화풍 프리셋 선택'}
           scope={presetScope}
           selectedPresetId={effectivePresetId}
-          onPick={(nextId) => {
-            onChangePresetId(nextId);
-            requestKey.current = crypto.randomUUID();
-          }}
+          onPick={(nextId) => updateDraft({ presetId: nextId })}
           onClose={() => setPickerOpen(false)}
         />
       )}

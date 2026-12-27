@@ -1,46 +1,48 @@
 import { GitFork } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { RequestImage } from '../../../core/request-images.js';
 import type { Job, Source } from '../../../core/types.js';
-import { writeOptionalStorage } from '../../lib/optional-storage.js';
-import { deferredPanel } from '../../ui/deferredPanel.js';
+import { readOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
 import { StoredRequestImages } from '../story/RequestImages.js';
-import type { SceneIllustrationDialogProps } from './SceneIllustrationDialog.js';
 import { JobCard } from './SceneJobWidgets.js';
 
 export function SceneRewriteDialog({
   open,
   pending,
   requestImages,
-  rewriteText,
+  initialRequest,
   rewriteKey,
-  rewriteNotKept,
   actionError,
   onCheckRequest,
   retryCanReplace,
   retryDisabled,
-  onChangeText,
   onRewrite,
   onClose,
 }: {
   open: boolean;
   pending: string;
   requestImages?: RequestImage[];
-  rewriteText: string;
+  initialRequest: string;
   rewriteKey: string;
-  rewriteNotKept: boolean;
   actionError: string | null;
   onCheckRequest?: () => Promise<boolean>;
   retryCanReplace: boolean;
   retryDisabled?: boolean;
-  onChangeText: (value: string, notKept: boolean) => void;
-  onRewrite: (mode: 'replace' | 'copy') => void;
+  onRewrite: (mode: 'replace' | 'copy', text: string) => void;
   onClose: () => void;
 }) {
+  const [initialText] = useState(
+    () => readOptionalStorage('session', rewriteKey) ?? initialRequest
+  );
+  const [blank, setBlank] = useState(() => !initialText.trim());
+  const [rewriteNotKept, setRewriteNotKept] = useState(false);
   const rewriteInput = useRef<HTMLTextAreaElement>(null);
+  const disabled = !!pending || retryDisabled || (blank && !requestImages?.length);
+  const submit = (mode: 'replace' | 'copy') =>
+    onRewrite(mode, rewriteInput.current?.value ?? initialText);
   useEffect(() => {
     if (open) rewriteInput.current?.focus({ preventScroll: true });
   }, [open]);
@@ -56,19 +58,17 @@ export function SceneRewriteDialog({
     >
       <StoredRequestImages images={requestImages} />
       <label>
-        {'생성에 사용할 요청'}
+        {'다시 쓸 요청'}
         <textarea
           ref={rewriteInput}
-          aria-label={'다시 쓸 요청'}
           rows={6}
           maxLength={REQUEST_TEXT_MAX_CHARS}
-          value={rewriteText}
+          defaultValue={initialText}
           disabled={!!pending || !!onCheckRequest}
           onChange={(event) => {
-            onChangeText(
-              event.target.value,
-              !writeOptionalStorage('session', rewriteKey, event.target.value)
-            );
+            const text = event.target.value;
+            setBlank(!text.trim());
+            setRewriteNotKept(!writeOptionalStorage('session', rewriteKey, text));
           }}
         />
       </label>
@@ -81,7 +81,7 @@ export function SceneRewriteDialog({
             type="button"
             className="primary"
             disabled={!!pending}
-            onClick={() => onRewrite('copy')}
+            onClick={() => submit('copy')}
           >
             {'이전 요청 확인'}
           </button>
@@ -90,10 +90,8 @@ export function SceneRewriteDialog({
             <button
               type="button"
               className={retryCanReplace ? 'secondary' : 'primary'}
-              disabled={
-                !!pending || retryDisabled || (!rewriteText.trim() && !requestImages?.length)
-              }
-              onClick={() => onRewrite('copy')}
+              disabled={disabled}
+              onClick={() => submit('copy')}
             >
               <GitFork size={18} aria-hidden="true" />
               {'새 채팅에서 다시 요청'}
@@ -101,13 +99,8 @@ export function SceneRewriteDialog({
             <button
               type="button"
               className={retryCanReplace ? 'primary' : 'secondary'}
-              disabled={
-                !!pending ||
-                retryDisabled ||
-                !retryCanReplace ||
-                (!rewriteText.trim() && !requestImages?.length)
-              }
-              onClick={() => onRewrite('replace')}
+              disabled={disabled || !retryCanReplace}
+              onClick={() => submit('replace')}
             >
               <RefreshIcon size={18} aria-hidden="true" />
               {'다시 쓰기'}
@@ -127,31 +120,6 @@ export function SceneRewriteDialog({
       )}
     </Dialog>
   );
-}
-
-const DeferredSceneIllustrationDialog = deferredPanel<SceneIllustrationDialogProps>(
-  '삽화 생성',
-  async () => ({
-    default: (await import('./SceneIllustrationDialog.js')).SceneIllustrationDialog,
-  }),
-  (content, props) =>
-    props.open ? (
-      <Dialog
-        open
-        className="illustration-request-dialog"
-        onClose={() => {
-          if (props.pending !== 'illustrate') props.onClose();
-        }}
-        title={'삽화 생성'}
-      >
-        {content}
-      </Dialog>
-    ) : null
-);
-
-export function SceneIllustrationDialog(props: SceneIllustrationDialogProps) {
-  if (!props.open) return null;
-  return <DeferredSceneIllustrationDialog {...props} />;
 }
 
 export function SceneInfoDialog({

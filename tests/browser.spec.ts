@@ -374,6 +374,46 @@ test('a scene excluded from the model stays readable after reload and can be inc
   expect(after.sources.map(({ id, hash }) => [id, hash])).toEqual([[before.id, before.hash]]);
 });
 
+test('rewrite keeps the scene draft across dismissal and reload and submits the latest text once', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  const chat = await newChat(page, '편지를 다시 쓰기');
+  await send(page, '창가에 놓인 편지를 읽는다.');
+  const scene = page.getByTestId('source').last();
+  await expect(scene).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: '다시 쓰기', exact: true });
+  const field = dialog.getByRole('textbox', { name: '다시 쓸 요청' });
+  const submitted: Request[] = [];
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname;
+    if (
+      req.method() === 'POST' &&
+      (path === `/api/chats/${chat.id}/runs` || /^\/api\/runs\/[^/]+\/retry$/.test(path))
+    )
+      submitted.push(req);
+  });
+  await scene.getByLabel('다시 쓰기', { exact: true }).click();
+  await expect(field).toHaveValue('창가에 놓인 편지를 읽는다.');
+  await field.clear();
+  const replace = dialog.getByRole('button', { name: '다시 쓰기', exact: true });
+  await expect(replace).toBeDisabled();
+  const draft = '편지를 접어 주머니에 넣고, 저녁 햇살 아래로 걸어간다.';
+  await field.fill(draft);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await scene.getByLabel('다시 쓰기', { exact: true }).click();
+  await expect(field).toHaveValue(draft);
+  expect(submitted).toHaveLength(0);
+  const finalText = draft + ' 처음으로 뒤를 돌아본다.';
+  await field.fill(finalText);
+  await replace.click();
+  await expect(dialog).toBeHidden();
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0].postDataJSON()).toMatchObject({ request: finalText, mode: 'replace' });
+});
+
 test('draft recovery preserves long scene edits across two tabs and a save', async ({
   page,
   context,
