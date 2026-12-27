@@ -7,7 +7,7 @@ import { canUseContentAs, type Content } from '../core/product.js';
 import { CONTENT_ROLES } from '../core/risu-content.js';
 import { createChat } from '../server/chat/chat-creation.js';
 import { executeAcpMcpTool, executeMcpTool } from '../server/helper/mcp-tools.js';
-import { attachableContent } from '../server/library/product-store.js';
+import { attachableContent } from '../server/library/package-features.js';
 import { queryKeys } from '../web/lib/query-client.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { connectStoreQueries } from './fixtures/query-bridge.js';

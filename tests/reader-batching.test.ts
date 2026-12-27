@@ -12,11 +12,15 @@ import { measureSql } from '../server/db/sql-metrics.js';
 import { canChangePackageStart, createPackageStart } from '../server/library/package-start.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
-import { nativeContent } from './fixtures/native-content.js';
-import { createTestStore, queued } from './fixtures/story.js';
+import { asLegacyContent, nativeContent } from './fixtures/native-content.js';
+import { createTestStore, queued, reopenTestStore } from './fixtures/story.js';
 
-function recordSql<T>(store: Store, fn: () => T): { result: T; queries: string[] } {
+function recordSql<T>(
+  store: Store,
+  fn: () => T
+): { result: T; queries: string[]; contentReads: unknown[] } {
   const queries: string[] = [];
+  const contentReads: unknown[] = [];
   const originalPrepare = store.db.prepare.bind(store.db);
 
   const dbSpy = vi.spyOn(store.db, 'prepare').mockImplementation((sql: string) => {
@@ -30,6 +34,8 @@ function recordSql<T>(store: Store, fn: () => T): { result: T; queries: string[]
         ) {
           return (...args: unknown[]) => {
             queries.push(sql);
+            if (args[0] === 'content' && sql.includes('SELECT body FROM versions'))
+              contentReads.push(args[1]);
             return value.apply(target, args);
           };
         }
@@ -41,7 +47,7 @@ function recordSql<T>(store: Store, fn: () => T): { result: T; queries: string[]
   try {
     const usage = { statements: 0, elapsedMs: 0 };
     const result = measureSql(usage, fn);
-    return { result, queries };
+    return { result, queries, contentReads };
   } finally {
     dbSpy.mockRestore();
   }
@@ -293,6 +299,53 @@ describe('reader batching and preloaded context threading', () => {
     expect(preloadedRun.queries).toHaveLength(0);
 
     expect(historySpy).not.toHaveBeenCalled();
+  });
+
+  test('a cold model snapshot reads each attached body once and keeps the cached copy private', () => {
+    const store = createTestStore();
+    const bot = createBotWithStart(store, 'bot-snapshot');
+    const modules = [createExtraPackage(store, 'rain'), createExtraPackage(store, 'night')];
+    const chat = createFixtureChat(store, 'Model snapshot', { botId: bot.id });
+    const initial = store.product.profile(chat.id, chat);
+    store.product.updateProfile(chat.id, {
+      expectedRevision: initial.revision,
+      packageAttachments: [
+        ...(initial.packageAttachments ?? []),
+        ...modules.map((mod) => ({ id: mod.id, revision: mod.revision, role: 'module' as const })),
+      ],
+    });
+
+    const { result, queries, contentReads } = recordSql(store, () =>
+      store.product.snapshot(chat.id, 'inspect')
+    );
+    expect(result.packages?.map((pkg) => pkg.id)).toEqual([
+      bot.id,
+      ...modules.map((mod) => mod.id),
+    ]);
+    expect(contentReads).toEqual([bot.id, ...modules.map((mod) => mod.id)]);
+    expect(queries.filter((sql) => sql.includes('FROM chats'))).toHaveLength(1);
+
+    result.packages![0]!.title = 'local edit';
+    const cached = recordSql(store, () => store.product.snapshot(chat.id, 'inspect'));
+    expect(cached.result.packages?.[0]?.title).toBe(bot.title);
+    expect(cached.queries.some((sql) => sql.includes('FROM versions'))).toBe(false);
+  });
+
+  test('expanded Risu rows keep their stored copy while the model uses the original card', () => {
+    const initial = createTestStore();
+    const bot = asLegacyContent(createBotWithStart(initial, 'old-card'));
+    const chat = createFixtureChat(initial, 'Expanded card', { botId: bot.id });
+    const expanded = { ...bot, package: { ...bot.package, body: 'old projection' } };
+    initial.db
+      .prepare("UPDATE versions SET body=? WHERE kind='content' AND id=?")
+      .run(JSON.stringify(expanded), bot.id);
+    const store = reopenTestStore(initial);
+    const snapshot = store.product.snapshot(chat.id, 'inspect');
+    expect(snapshot.packages?.[0]?.body).toBe('Synthetic test bot');
+    expect(store.product.stored('content', bot.id)).toEqual(expanded);
+    expect(store.transaction(() => store.product.snapshotContent(bot.id))).toMatchObject({
+      package: { body: 'Synthetic test bot' },
+    });
   });
 
   test('ProductStore.profile executes one versions query regardless of packageAttachments count', () => {

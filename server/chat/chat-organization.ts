@@ -15,8 +15,7 @@ import { newChatPersona, type BotDefaults } from '../../core/bot-defaults.js';
 import type { WorkSession } from '../../core/work-fields.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
-import { resolvePackageModules } from '../library/package-features.js';
-import { attachableContent } from '../library/product-store.js';
+import { attachableContent, resolvePackageModules } from '../library/package-features.js';
 
 export type ChatOrganization = {
   botId: string;

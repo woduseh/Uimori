@@ -31,7 +31,7 @@ import { sceneTitle, setSceneTitle } from '../chat/scene-titles.js';
 import { inspectNextRequest } from '../execution/request-preview.js';
 import { fields, HttpError, isSha256Hex, number, record, text } from '../request-validation.js';
 import { AppError, HelperToolError } from '../app-errors.js';
-import { attachableContent } from '../library/product-store.js';
+import { attachableContent } from '../library/package-features.js';
 import type { Store } from '../store.js';
 
 const MESSAGE_OPENING_CHARS = 160;

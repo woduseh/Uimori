@@ -76,13 +76,12 @@ import { assertModelSelection } from '../providers/provider-selection.js';
 import {
   assertLegacyRisuPackage,
   validateLegacyRisuPackage,
-  type AttachmentPackage,
-  type ContentAttachment,
   type RisuContent,
 } from '../../core/risu-content.js';
 import { compileContentAttachment } from '../../core/package-runtime.js';
 import {
   assertContentModuleReferences,
+  attachableContent,
   assertPackageReferences,
   resolvePackageModules,
   resolvePackageProfile,
@@ -166,7 +165,6 @@ function compactContentForStorage(content: Content): Record<string, unknown> {
 }
 
 function hydrateStoredContent(raw: Row): Content {
-  if (!raw || typeof raw !== 'object' || !raw.__compactRisu) return raw as Content;
   const { __compactRisu: _compact, ...rest } = raw;
   const pkg = rest.package as RisuContent | undefined;
   if (!pkg?.nativeRisu) return rest as Content;
@@ -183,7 +181,6 @@ export class ProductStore {
   private readonly snapshotCache = new Map<string, ProfileSnapshot>();
   private readonly nativeRisuCache = new Map<string, boolean>();
   private readonly projectedContentCache = new Map<string, Content>();
-  private readonly projectedPackageCache = new Map<string, AttachmentPackage>();
   private cachedSnapshotEpoch = -1;
   constructor(store: Store) {
     this.store = store;
@@ -199,44 +196,25 @@ export class ProductStore {
   }
   private parseVersionRow<K extends ProductKind>(kind: K, body: string): ProductKindMap[K] {
     if (kind !== 'content') return parse(body) as ProductKindMap[K];
+    return this.parseContent(body) as ProductKindMap[K];
+  }
+  private parseContent(body: string, forSnapshot = false): Content {
     const parsed = parse(body) as Row;
-    if (!parsed || typeof parsed !== 'object' || !parsed.__compactRisu) {
-      return parsed as ProductKindMap[K];
-    }
-    if (this.db.isTransaction) {
-      return hydrateStoredContent(parsed) as ProductKindMap[K];
-    }
-    this.currentEpoch();
+    // Older backups can contain expanded fields alongside nativeRisu. At execution
+    // time the original card remains authoritative, as for compact rows.
+    if (!parsed?.__compactRisu && !(forSnapshot && parsed?.package?.nativeRisu))
+      return parsed as Content;
+    if (this.db.isTransaction) return hydrateStoredContent(parsed);
     const cacheKey = `${String(parsed.id)}:${String(parsed.revision)}`;
     const cached = this.projectedContentCache.get(cacheKey);
-    if (cached) return structuredClone(cached) as ProductKindMap[K];
+    if (cached) return structuredClone(cached);
     const hydrated = hydrateStoredContent(parsed);
     if (this.projectedContentCache.size >= PROJECTED_CONTENT_CACHE_LIMIT) {
       const oldest = this.projectedContentCache.keys().next().value;
       if (oldest !== undefined) this.projectedContentCache.delete(oldest);
     }
     this.projectedContentCache.set(cacheKey, hydrated);
-    return structuredClone(hydrated) as ProductKindMap[K];
-  }
-  private projectCachedPackage(pkg: AttachmentPackage): AttachmentPackage {
-    if (!pkg.nativeRisu) return structuredClone(pkg);
-    const risuPkg = pkg as RisuContent;
-    if (this.db.isTransaction) {
-      const kind = this.stored('content', risuPkg.id, risuPkg.revision).kind;
-      return projectNativeRisuPackage(risuPkg, kind).pkg;
-    }
-    this.currentEpoch();
-    const cacheKey = `${risuPkg.id}:${risuPkg.revision}`;
-    const cached = this.projectedPackageCache.get(cacheKey);
-    if (cached) return structuredClone(cached);
-    const kind = this.stored('content', risuPkg.id, risuPkg.revision).kind;
-    const projected = projectNativeRisuPackage(risuPkg, kind).pkg;
-    if (this.projectedPackageCache.size >= PROJECTED_CONTENT_CACHE_LIMIT) {
-      const oldest = this.projectedPackageCache.keys().next().value;
-      if (oldest !== undefined) this.projectedPackageCache.delete(oldest);
-    }
-    this.projectedPackageCache.set(cacheKey, projected);
-    return structuredClone(projected);
+    return structuredClone(hydrated);
   }
   get db() {
     return this.store.db;
@@ -338,15 +316,20 @@ export class ProductStore {
         throw new HttpError(404, 'Setting not found');
       return parseProviderSetting(kind, row.body);
     }
-    const r = (
+    return this.parseVersionRow(kind, this.versionBody(kind, id, revision));
+  }
+  snapshotContent(id: string, revision?: number): Content {
+    return this.parseContent(this.versionBody('content', id, revision), true);
+  }
+  private versionBody(kind: ProductKind, id: string, revision?: number): string {
+    const row =
       revision === undefined
-        ? this.db.prepare('SELECT body FROM versions WHERE kind=? AND id=?').get(kind, id)
-        : this.db
-            .prepare('SELECT body FROM versions WHERE kind=? AND id=? AND revision=?')
-            .get(kind, id, revision)
-    ) as Row | undefined;
-    if (!r) throw new HttpError(404, `${kind} revision not found`);
-    return this.parseVersionRow(kind, r.body);
+        ? this.store.stmt('SELECT body FROM versions WHERE kind=? AND id=?').get(kind, id)
+        : this.store
+            .stmt('SELECT body FROM versions WHERE kind=? AND id=? AND revision=?')
+            .get(kind, id, revision);
+    if (!row) throw new HttpError(404, `${kind} revision not found`);
+    return row.body as string;
   }
   editable<K extends ProductKind>(kind: K, id: string, expected?: number): ProductKindMap[K] {
     const current = this.writable(kind, id);
@@ -1254,10 +1237,12 @@ export class ProductStore {
   snapshotReadOnly(
     chatId: string,
     requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main',
-    headRevision: string | null = this.store.chat(chatId).headRevision
+    headRevision?: string | null
   ): ProfileSnapshot {
     const epoch = this.currentEpoch();
-    const key = epoch >= 0 ? `${chatId}\0${requiredRole}\0${headRevision ?? ''}` : null;
+    const chat = headRevision === undefined ? this.store.chat(chatId) : undefined;
+    const key =
+      epoch >= 0 ? `${chatId}\0${requiredRole}\0${headRevision ?? chat?.headRevision ?? ''}` : null;
     if (key !== null) {
       const cached = this.snapshotCache.get(key);
       if (cached) {
@@ -1266,7 +1251,7 @@ export class ProductStore {
         return cached;
       }
     }
-    const built = this.buildSnapshot(this.profile(chatId), requiredRole);
+    const built = this.buildSnapshot(this.profile(chatId, chat), requiredRole);
     if (key !== null) {
       this.snapshotCache.set(key, built);
       if (this.snapshotCache.size > SNAPSHOT_CACHE_LIMIT)
@@ -1277,7 +1262,7 @@ export class ProductStore {
   snapshot(
     chatId: string,
     requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main',
-    headRevision: string | null = this.store.chat(chatId).headRevision
+    headRevision?: string | null
   ): ProfileSnapshot {
     return structuredClone(this.snapshotReadOnly(chatId, requiredRole, headRevision));
   }
@@ -1356,7 +1341,9 @@ export class ProductStore {
       ...p,
       routes,
       models,
-      ...(incoming ? { packages: [incoming] } : resolvePackageProfile(this, p)),
+      ...(incoming
+        ? { packages: [incoming] }
+        : resolvePackageProfile(this, p, { forSnapshot: true })),
       ...frozen,
       ...(contextModel ? { contextModel } : {}),
       ...(contextRef && !contextModel ? { contextModelUnavailable: true as const } : {}),
@@ -1365,8 +1352,6 @@ export class ProductStore {
       ...(scriptModel ? { scriptModel } : {}),
       ...(scriptRef && !scriptModel ? { scriptModelUnavailable: true as const } : {}),
     };
-    if (!incoming && profile.packages)
-      profile.packages = profile.packages.map((pkg) => this.projectCachedPackage(pkg));
     for (const preset of Object.values(profile.promptPresets ?? {}))
       if (!isNativePromptProgram(preset.program) && preset.program.nativeRisuPreset)
         stripDeprecatedRisuPresetFields(preset.program.nativeRisuPreset.preset);
@@ -1476,30 +1461,4 @@ function currentProfile(product: ProductStore, saved: ChatProfile): ChatProfile 
     }
   }
   return result;
-}
-export function attachableContent(
-  product: ProductStore,
-  ref: Pick<ContentAttachment, 'id' | 'role'>,
-  held: readonly ContentAttachment[]
-): Content {
-  const kept = held.some((h) => h.id === ref.id && h.role === ref.role);
-  const content = product.reference(kept ? 'preserve' : 'library', 'content', ref.id);
-  if (isNativeWorkContent(content)) {
-    if (ref.role !== 'bot') throw new HttpError(400, 'Native work can only attach as bot');
-    return content;
-  }
-  if (isNativePersonaContent(content)) {
-    if (ref.role !== 'persona') {
-      throw new HttpError(400, 'Native persona can only attach as persona');
-    }
-    return content;
-  }
-  if (isNativeModuleContent(content)) {
-    if (ref.role !== 'module') {
-      throw new HttpError(400, 'Native module can only attach as module');
-    }
-    return content;
-  }
-  if (!content.package) throw new HttpError(400, 'Content is not a package');
-  return content;
 }
