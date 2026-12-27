@@ -20,13 +20,11 @@ import {
 } from '../request-validation.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
-import { translationPolicy } from '../../core/translation-settings.js';
 import {
   currentModelRoutes,
   promptWorkspace,
   chatPromptWorkspace,
   freezeCurrentPrompts,
-  validateCurrentPrompt,
   validateCombinationOwner,
 } from './prompt-workspace.js';
 import {
@@ -39,7 +37,6 @@ import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
 import { randomUUID, createHash } from 'node:crypto';
 import type { Store } from '../store.js';
 import type { UpdateChatProfile } from '#contracts';
-import { modelRefSchema } from '#contracts/operations';
 import type { IllustrationPreset } from '../../core/illustration-presets.js';
 import type { Palette } from '../../core/theme-palettes.js';
 import type { Theme } from '../../core/themes.js';
@@ -59,13 +56,12 @@ import {
   type ModelPreset,
   type Library,
 } from '../../core/product.js';
-import type { RunSnapshot, Resource } from '../../core/types.js';
+import type { Resource } from '../../core/types.js';
 import {
   isProviderSetting,
   SAVED_MODEL_INPUT_KEYS,
   modelPricing,
   validateModelGeneration,
-  validateModelSnapshot,
 } from '../providers/provider-archive.js';
 
 import { isNativePromptProgram, validateMainWritingProgram } from '../../core/creative-preset.js';
@@ -117,7 +113,6 @@ import { assertPackageMediaReferences } from './package-media.js';
 import { validateLoreContextPolicy } from '../../core/lore-context.js';
 import type { WorkSession } from '../../core/work-fields.js';
 import { AppError, validationAppError } from '../app-errors.js';
-import { parseInput } from '../endpoint.js';
 import { ValidationError } from '../../core/validation-error.js';
 
 export type ProductKindMap = {
@@ -1376,75 +1371,6 @@ export class ProductStore {
       if (!isNativePromptProgram(preset.program) && preset.program.nativeRisuPreset)
         stripDeprecatedRisuPresetFields(preset.program.nativeRisuPreset.preset);
     return profile;
-  }
-  resolveJobPrompt(snapshot: RunSnapshot, input: unknown): RunSnapshot {
-    const resolved = structuredClone(snapshot);
-    if (
-      input &&
-      typeof input === 'object' &&
-      !Array.isArray(input) &&
-      Object.hasOwn(input, 'translationGuide')
-    )
-      resolved.translationGuide = structuredClone(
-        (input as { translationGuide: RunSnapshot['translationGuide'] }).translationGuide
-      );
-    for (const role of ['translation'] as const) {
-      const key = `${role}ModelSelection`;
-      if (
-        input &&
-        typeof input === 'object' &&
-        Object.hasOwn(input, `${role}ModelSnapshot`) &&
-        !Object.hasOwn(input, key)
-      )
-        throw new HttpError(400, `${role} model snapshot requires selection`);
-      if (!input || typeof input !== 'object' || Array.isArray(input) || !Object.hasOwn(input, key))
-        continue;
-      const selected = record(input)[key];
-      resolved.profile ??= { ...defaultProfile(resolved.chatId), models: {} };
-      if (selected === null) {
-        if (record(input)[`${role}ModelSnapshot`] != null)
-          throw new HttpError(400, `${role} model snapshot requires selection`);
-        delete resolved.profile.models[role];
-        resolved.profile.routes[role] = null;
-      } else {
-        const reference = parseInput(modelRefSchema, selected);
-        const model = validateModelSnapshot(record(input)[`${role}ModelSnapshot`]);
-        if (model.id !== reference.id) throw new HttpError(400, `${role} model snapshot mismatch`);
-        resolved.profile.models[role] = model;
-        resolved.profile.routes[role] = reference;
-      }
-    }
-    if (
-      input &&
-      typeof input === 'object' &&
-      !Array.isArray(input) &&
-      Object.hasOwn(input, 'translationPrompt')
-    ) {
-      const data = record(input);
-      const current = validateCurrentPrompt(data.translationPrompt, 'translation');
-      const revision = number(data.promptWorkspaceRevision, 'prompt workspace revision');
-      const preset = {
-        ...current,
-        id: 'current-translation',
-        revision,
-        role: 'translation' as const,
-      };
-      resolved.profile ??= { ...defaultProfile(resolved.chatId), models: {} };
-      resolved.profile.prompts = {
-        ...resolved.profile.prompts,
-        translation: { id: preset.id, revision },
-      };
-      resolved.profile.promptPresets = { ...resolved.profile.promptPresets, translation: preset };
-      resolved.profile.promptControls = {
-        ...resolved.profile.promptControls,
-        [`${preset.id}@${revision}`]: { values: current.values, combinations: [] },
-      };
-      if (data.translationPolicy) {
-        const policy = translationPolicy(data.translationPolicy);
-        resolved.settings.maxCalls = policy.maxCalls;
-      }
-    }
-    return resolved;
   }
   resources(chatId: string, p: ProfileSnapshot): Resource[] {
     return [

@@ -1,9 +1,14 @@
+import { modelRefSchema } from '#contracts/operations';
+import { defaultProfile } from '../../core/product.js';
+import { translationPolicy } from '../../core/translation-settings.js';
+import { validateCurrentPrompt } from '../library/prompt-workspace.js';
+import { validateModelSnapshot } from '../providers/provider-archive.js';
 import { executionSnapshot } from './execution-snapshot.js';
 import { translationSnapshot } from '../../core/translation-context.js';
 import type { Run, RunReceipt, RunSnapshot, Source } from '../../core/types.js';
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
-import { prefersMinimal } from '../endpoint.js';
-import { HttpError } from '../request-validation.js';
+import { parseInput, prefersMinimal } from '../endpoint.js';
+import { HttpError, number, record } from '../request-validation.js';
 import type { Store } from '../store.js';
 
 export function readRunStatus(store: Pick<Store, 'db'>, id: string): Run['status'] {
@@ -113,5 +118,58 @@ function resolveTranslationSelectionFromStored(
       };
     }
   }
-  return store.product.resolveJobPrompt(translationSnapshot(snapshot, 'source-only'), input);
+  return resolveJobPrompt(translationSnapshot(snapshot, 'source-only'), input);
+}
+
+export function resolveJobPrompt(snapshot: RunSnapshot, input: unknown): RunSnapshot {
+  const resolved = structuredClone(snapshot);
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return resolved;
+  const data = record(input);
+  if (Object.hasOwn(data, 'translationGuide'))
+    resolved.translationGuide = structuredClone(data.translationGuide);
+
+  if (Object.hasOwn(data, 'translationModelSelection')) {
+    resolved.profile ??= { ...defaultProfile(resolved.chatId), models: {} };
+    if (data.translationModelSelection === null) {
+      if (data.translationModelSnapshot != null)
+        throw new HttpError(400, 'translation model snapshot requires selection');
+      delete resolved.profile.models.translation;
+      resolved.profile.routes.translation = null;
+    } else {
+      const reference = parseInput(modelRefSchema, data.translationModelSelection);
+      const model = validateModelSnapshot(data.translationModelSnapshot);
+      if (model.id !== reference.id)
+        throw new HttpError(400, 'translation model snapshot mismatch');
+      resolved.profile.models.translation = model;
+      resolved.profile.routes.translation = reference;
+    }
+  } else if (Object.hasOwn(data, 'translationModelSnapshot')) {
+    throw new HttpError(400, 'translation model snapshot requires selection');
+  }
+
+  if (Object.hasOwn(data, 'translationPrompt')) {
+    const current = validateCurrentPrompt(data.translationPrompt, 'translation');
+    const revision = number(data.promptWorkspaceRevision, 'prompt workspace revision');
+    const preset = {
+      ...current,
+      id: 'current-translation',
+      revision,
+      role: 'translation' as const,
+    };
+    resolved.profile ??= { ...defaultProfile(resolved.chatId), models: {} };
+    resolved.profile.prompts = {
+      ...resolved.profile.prompts,
+      translation: { id: preset.id, revision },
+    };
+    resolved.profile.promptPresets = { ...resolved.profile.promptPresets, translation: preset };
+    resolved.profile.promptControls = {
+      ...resolved.profile.promptControls,
+      [`${preset.id}@${revision}`]: { values: current.values, combinations: [] },
+    };
+    if (data.translationPolicy) {
+      const policy = translationPolicy(data.translationPolicy);
+      resolved.settings.maxCalls = policy.maxCalls;
+    }
+  }
+  return resolved;
 }

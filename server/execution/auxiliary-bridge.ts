@@ -7,6 +7,7 @@ import { translationPolicy, type TranslationPolicy } from '../../core/translatio
 import type { Store } from '../store.js';
 import { HttpError } from '../request-validation.js';
 import {
+  resolveJobPrompt,
   readSourceRunSnapshot,
   readSourceStoredSnapshot,
   readSourceTranslationSelection,
@@ -40,7 +41,7 @@ export function auxiliaryBridge(
       const snapshot =
         policy?.contextMode === 'source-only'
           ? readSourceTranslationSelection(store, source, job.input)
-          : store.product.resolveJobPrompt(readSourceRunSnapshot(store, source), job.input);
+          : resolveJobPrompt(readSourceRunSnapshot(store, source), job.input);
       const recovery = translationRecovery(job.input, source.hash);
       const translationCbsContext = !recovery
         ? buildTranslationNativeCbsContext(store, source, readSourceStoredSnapshot(store, source))
