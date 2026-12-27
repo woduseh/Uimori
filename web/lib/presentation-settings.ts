@@ -10,6 +10,14 @@ export function readPresentationSetting(key: string): string | null {
   return readOptionalStorage('local', key);
 }
 
+export function readReadingLanguage() {
+  return readPresentationChoice(
+    storageKeys.readingLanguage,
+    ['translation', 'original'] as const,
+    'translation'
+  );
+}
+
 export const PRESENTATION_SYNC_EVENT = 'uimori:presentation-sync';
 
 let reportWriteFailure: (() => void) | undefined;

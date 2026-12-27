@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { visibleTranslationJob } from '../../../core/translation-display.js';
 import type { Job, Source } from '../../../core/types.js';
 import { writeOptionalStorage } from '../../lib/optional-storage.js';
+import { readReadingLanguage } from '../../lib/presentation-settings.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { readerViewport } from '../settings/theme-body-scroll.js';
@@ -40,7 +41,7 @@ export function useSceneReading({
   const returnPoint = useRef<{ anchor: AnchorPosition; index: number; top: number } | undefined>(
     undefined
   );
-  const readingLanguage = useOptionalPresentation()?.readingLanguage ?? 'translation';
+  const readingLanguage = useOptionalPresentation()?.readingLanguage ?? readReadingLanguage();
   const [mode, setMode] = useState<ReaderMode>(() =>
     initialMode(source.id, !!visibleTranslationJob(source, jobs)?.result, readingLanguage)
   );

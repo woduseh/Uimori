@@ -111,6 +111,7 @@ export const storageKeys = {
   lastWorkspace: exact('uimori:last-workspace', local, 'setting'),
   activitySections: exact('uimori:activity-sections:v1', local, 'setting'),
   botTree: exact('uimori.bot-tree.v1', local, 'setting'),
+  pendingPreferences: exact('uimori:pending-preferences', local, 'browser'),
   readingClient: exact('uimori:reading-client', local, 'browser'),
   storageRecency: exact('uimori:storage-recency:v1', local, 'browser'),
   libraryChanged: exact('uimori:library-change', local, 'signal'),

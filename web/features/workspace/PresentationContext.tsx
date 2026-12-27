@@ -14,6 +14,7 @@ import {
   readFontSize,
   readPresentationChoice,
   readPresentationSetting,
+  readReadingLanguage,
   usePresentationSetting,
   writePresentationSetting,
 } from '../../lib/presentation-settings.js';
@@ -37,7 +38,7 @@ import { subscribeVisualViewport, syncRootViewportMetrics } from '../../lib/visu
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import { useReadingPreferences } from '../reader/useReadingPreferences.js';
 import { useTestMode } from '../../lib/useTestMode.js';
-import { useUserPreferencesSync } from './user-preferences-sync.js';
+import { PreferenceSyncContext, useUserPreferencesSync } from './user-preferences-sync.js';
 
 export const READING_WIDTHS = [640, 720, 880];
 export const READER_PAGE_SIZES = [5, 15, 30] as const;
@@ -98,7 +99,6 @@ const PresentationContext = createContext<PresentationState | null>(null);
 const ShellLayoutContext = createContext<ShellLayoutState | null>(null);
 
 export function PresentationProvider({ children }: { children: ReactNode }) {
-  useUserPreferencesSync();
   const testMode = useTestMode();
   const compact = useCompactLayout();
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
@@ -160,12 +160,7 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
   );
   const [readingLanguage, setReadingLanguage] = usePresentationSetting<ReaderMode>(
     storageKeys.readingLanguage,
-    () =>
-      readPresentationChoice(
-        storageKeys.readingLanguage,
-        ['translation', 'original'],
-        'translation'
-      )
+    readReadingLanguage
   );
   const [illustrationsCollapsed, setIllustrationsCollapsed] = usePresentationSetting(
     storageKeys.illustrationsCollapsed,
@@ -224,6 +219,8 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
     ...fonts,
     explicitFont,
   });
+  // Subscribe to the presentation keys before applying a cached server response.
+  const preferenceSync = useUserPreferencesSync();
   const desktopSidebarWidth = Math.min(
     sidebarWidth ||
       (viewportWidth >=
@@ -359,7 +356,9 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
   return (
     <PresentationContext value={presentationValue}>
       <ShellLayoutContext value={shellLayoutValue}>
-        <ReadingPreferencesContext value={reading.settings}>{children}</ReadingPreferencesContext>
+        <PreferenceSyncContext value={preferenceSync}>
+          <ReadingPreferencesContext value={reading.settings}>{children}</ReadingPreferencesContext>
+        </PreferenceSyncContext>
       </ShellLayoutContext>
     </PresentationContext>
   );

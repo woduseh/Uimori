@@ -1,290 +1,266 @@
 import {
-  personalWorkspaceEndpoints,
-  type UpdateUserPreferences,
+  personalWorkspaceEndpoints as endpoints,
   type UserPreferences,
+  type UpdateUserPreferences,
 } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
-import type { NativeFigureScale } from '../../../core/native-work.js';
-import { callEndpoint } from '../../lib/api.js';
-import { tryParseJson } from '../../lib/json.js';
-import {
-  readOptionalJson,
-  readOptionalStorage,
-  removeOptionalStorage,
-  writeOptionalStorage,
-} from '../../lib/optional-storage.js';
-import {
-  emitPresentationSync,
-  registerPresentationWriteObserver,
-} from '../../lib/presentation-settings.js';
+import { createContext, useEffect, useMemo, useState } from 'react';
+import { ApiError, callEndpoint } from '../../lib/api.js';
+import { registerPresentationWriteObserver } from '../../lib/presentation-settings.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { storageKeys } from '../../lib/storage-keys.js';
-import { normalizeReadability, READABILITY_STORAGE_KEY } from '../reader/reading-preferences.js';
 import {
-  type ReaderVisualDensityChoice,
-  VISUAL_DENSITY_CHOICES,
-  VISUAL_SCALE_CHOICES,
-} from '../reader/visuals/visual-state.js';
+  applyRemoteUserPreferences,
+  initialPreferences,
+  pendingPreferences,
+  preferenceForKey,
+  type PreferenceName,
+  readLocalPreferences,
+  rememberPending,
+} from './user-preference-storage.js';
 
-type PreferencePatch = Omit<UpdateUserPreferences, 'expectedRevision'>;
+type Issue = 'read' | 'save' | PreferenceName[] | null;
+type Pending = ReturnType<typeof pendingPreferences>;
 
-const SYNC_DEBOUNCE_MS = 250;
+export function createPreferenceSync({
+  save,
+  refresh,
+  cache,
+  report,
+}: {
+  save: (patch: UpdateUserPreferences) => Promise<UserPreferences>;
+  refresh: () => Promise<UserPreferences>;
+  cache: (saved: UserPreferences) => void;
+  report: (issue: Issue) => void;
+}) {
+  let server: UserPreferences | undefined;
+  const initialSnapshot = initialPreferences();
+  let failed: 'read' | 'save' | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let saving = false;
+  let stopped = false;
+  let fallback: Pending | undefined;
+  const editedHere = new Set<PreferenceName>();
 
-let applyingRemote = false;
-let latestServerRevision = 0;
-let pendingPatch: PreferencePatch = {};
-let flushTimer: ReturnType<typeof setTimeout> | undefined;
-let flushInFlight = false;
-let onSyncedCallback: ((next: UserPreferences) => void) | undefined;
-
-function readLocalExplicitSnapshot(): PreferencePatch {
-  const snapshot: PreferencePatch = {};
-
-  const rawReadability = readOptionalStorage('local', READABILITY_STORAGE_KEY);
-  if (rawReadability !== null) {
-    snapshot.readability = normalizeReadability(tryParseJson(rawReadability, null));
+  function pending() {
+    return fallback ?? pendingPreferences();
   }
 
-  const rawLanguage = readOptionalStorage('local', storageKeys.readingLanguage);
-  if (rawLanguage === 'translation' || rawLanguage === 'original') {
-    snapshot.readingLanguage = rawLanguage;
+  function remember(state: Pending) {
+    fallback = rememberPending(state) ? undefined : state;
+    report(failed ?? (state.review.size ? [...state.review] : null));
   }
 
-  const rawResponse = readOptionalStorage('local', storageKeys.responseDisplay);
-  if (rawResponse === 'stream' || rawResponse === 'complete') {
-    snapshot.responseDisplay = rawResponse;
+  function schedule() {
+    if (!server || saving || failed || stopped) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => void flush(), 250);
   }
 
-  const rawIllustrations = readOptionalStorage('local', storageKeys.illustrationsCollapsed);
-  if (rawIllustrations === 'true' || rawIllustrations === 'false') {
-    snapshot.illustrationsCollapsed = rawIllustrations === 'true';
-  }
-
-  const rawDensity = readOptionalStorage('local', storageKeys.visualDensity);
-  if (rawDensity && (VISUAL_DENSITY_CHOICES as readonly string[]).includes(rawDensity)) {
-    snapshot.visualDensity = rawDensity as ReaderVisualDensityChoice;
-  }
-
-  const rawScale = readOptionalStorage('local', storageKeys.visualScale);
-  if (rawScale && (VISUAL_SCALE_CHOICES as readonly string[]).includes(rawScale)) {
-    snapshot.visualScale = rawScale as NativeFigureScale;
-  }
-
-  const rawWorkDesign = readOptionalStorage('local', storageKeys.workDesignEnabled);
-  if (rawWorkDesign === 'true' || rawWorkDesign === 'false') {
-    snapshot.workDesignEnabled = rawWorkDesign === 'true';
-  }
-
-  const rawFavorites = readOptionalStorage('local', storageKeys.favoriteThemes);
-  if (rawFavorites !== null) {
-    const parsed = tryParseJson(rawFavorites, null);
-    if (Array.isArray(parsed)) {
-      snapshot.favoriteThemes = parsed
-        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-        .slice(0, 64);
+  function changed(...names: PreferenceName[]) {
+    const state = pending();
+    if (!state.fields.size) state.revision = server?.revision ?? null;
+    for (const name of names) {
+      state.review.delete(name);
+      state.fields.add(name);
+      editedHere.add(name);
     }
+    remember(state);
+    schedule();
   }
 
-  const botTree = readOptionalJson('local', storageKeys.botTree, null) as {
-    sort?: unknown;
-    order?: unknown;
-  } | null;
-  if (botTree && typeof botTree === 'object') {
-    if (botTree.sort === 'manual' || botTree.sort === 'recent') {
-      snapshot.botTreeSort = botTree.sort;
-    }
-    if (Array.isArray(botTree.order) && botTree.order.length > 0) {
-      snapshot.botTreeOrder = botTree.order
-        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-        .slice(0, 512);
-    }
-  }
-
-  return snapshot;
-}
-
-function patchFromStorageWrite(key: string, value: string): PreferencePatch | null {
-  switch (key) {
-    case READABILITY_STORAGE_KEY:
-      return { readability: normalizeReadability(tryParseJson(value, null)) };
-    case storageKeys.readingLanguage:
-      return value === 'translation' || value === 'original' ? { readingLanguage: value } : null;
-    case storageKeys.responseDisplay:
-      return value === 'stream' || value === 'complete' ? { responseDisplay: value } : null;
-    case storageKeys.illustrationsCollapsed:
-      return value === 'true' || value === 'false'
-        ? { illustrationsCollapsed: value === 'true' }
-        : null;
-    case storageKeys.visualDensity:
-      return (VISUAL_DENSITY_CHOICES as readonly string[]).includes(value)
-        ? { visualDensity: value as ReaderVisualDensityChoice }
-        : null;
-    case storageKeys.visualScale:
-      return (VISUAL_SCALE_CHOICES as readonly string[]).includes(value)
-        ? { visualScale: value as NativeFigureScale }
-        : null;
-    case storageKeys.workDesignEnabled:
-      return value === 'true' || value === 'false' ? { workDesignEnabled: value === 'true' } : null;
-    case storageKeys.favoriteThemes: {
-      const parsed = tryParseJson(value, null);
-      if (!Array.isArray(parsed)) return null;
-      return {
-        favoriteThemes: parsed
-          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-          .slice(0, 64),
-      };
-    }
-    default:
-      return null;
-  }
-}
-
-async function flushPendingPreferences() {
-  if (flushInFlight) return;
-  const keys = Object.keys(pendingPatch);
-  if (!keys.length) return;
-  const payload: PreferencePatch =
-    latestServerRevision === 0 ? { ...readLocalExplicitSnapshot(), ...pendingPatch } : pendingPatch;
-  pendingPatch = {};
-  flushInFlight = true;
-  try {
-    const saved = await callEndpoint(personalWorkspaceEndpoints.updateUserPreferences, payload);
-    latestServerRevision = Math.max(latestServerRevision, saved.revision);
-    onSyncedCallback?.(saved);
-  } catch {
-    // Keep local preference changes even when offline or unauthenticated.
-  } finally {
-    flushInFlight = false;
-    if (Object.keys(pendingPatch).length > 0) {
-      scheduleFlush();
-    }
-  }
-}
-
-function scheduleFlush() {
-  if (flushTimer !== undefined) clearTimeout(flushTimer);
-  flushTimer = setTimeout(() => {
-    flushTimer = undefined;
-    void flushPendingPreferences();
-  }, SYNC_DEBOUNCE_MS);
-}
-
-export function queueUserPreferencePatch(patch: PreferencePatch) {
-  if (applyingRemote || Object.keys(patch).length === 0) return;
-  pendingPatch = { ...pendingPatch, ...patch };
-  scheduleFlush();
-}
-
-function writeIfDifferent(key: string, serialized: string, changed: string[]) {
-  if (readOptionalStorage('local', key) === serialized) return;
-  if (writeOptionalStorage('local', key, serialized)) changed.push(key);
-}
-
-export function applyRemoteUserPreferences(prefs: UserPreferences) {
-  if (prefs.revision <= 0) return;
-  latestServerRevision = Math.max(latestServerRevision, prefs.revision);
-  const changed: string[] = [];
-  applyingRemote = true;
-  try {
-    if (prefs.readability !== undefined) {
-      writeIfDifferent(
-        READABILITY_STORAGE_KEY,
-        JSON.stringify(normalizeReadability(prefs.readability)),
-        changed
-      );
-    }
-    if (prefs.readingLanguage !== undefined) {
-      writeIfDifferent(storageKeys.readingLanguage, prefs.readingLanguage, changed);
-    }
-    if (prefs.responseDisplay !== undefined) {
-      writeIfDifferent(storageKeys.responseDisplay, prefs.responseDisplay, changed);
-    }
-    if (prefs.illustrationsCollapsed !== undefined) {
-      writeIfDifferent(
-        storageKeys.illustrationsCollapsed,
-        String(prefs.illustrationsCollapsed),
-        changed
-      );
-    }
-    if (prefs.visualDensity !== undefined) {
-      writeIfDifferent(storageKeys.visualDensity, prefs.visualDensity, changed);
-    }
-    if (prefs.visualScale !== undefined) {
-      if (prefs.visualScale === null) {
-        if (readOptionalStorage('local', storageKeys.visualScale) !== null) {
-          removeOptionalStorage('local', storageKeys.visualScale);
-          changed.push(storageKeys.visualScale);
+  function receive(next: UserPreferences) {
+    if (stopped || (server && next.revision < server.revision)) return;
+    const first = !server;
+    const recovering = failed !== null;
+    const wasEmpty = !server?.revision;
+    server = next;
+    const state = pending();
+    const { fields, revision, review } = state;
+    if (failed === 'read') failed = null;
+    if (next.revision > 0) {
+      const local = readLocalPreferences();
+      // Never silently erase hand-curated lists that predate workspace sync.
+      if (wasEmpty) {
+        for (const name of ['favoriteThemes', 'botTreeOrder'] as const) {
+          if (next[name] === undefined && local[name]?.length && !fields.has(name))
+            review.add(name);
         }
-      } else {
-        writeIfDifferent(storageKeys.visualScale, prefs.visualScale, changed);
       }
+      if (!saving) {
+        for (const name of [...fields, ...review]) {
+          if (
+            local[name] === undefined ||
+            JSON.stringify(local[name]) === JSON.stringify(next[name])
+          ) {
+            fields.delete(name);
+            review.delete(name);
+            editedHere.delete(name);
+          } else if ((first || recovering) && !editedHere.has(name) && revision !== next.revision) {
+            fields.delete(name);
+            review.add(name);
+          }
+        }
+      }
+      if (!fields.size) failed = null;
+      applyRemoteUserPreferences(next, new Set([...fields, ...review]));
     }
-    if (prefs.workDesignEnabled !== undefined) {
-      writeIfDifferent(storageKeys.workDesignEnabled, String(prefs.workDesignEnabled), changed);
-    }
-    if (prefs.favoriteThemes !== undefined) {
-      writeIfDifferent(storageKeys.favoriteThemes, JSON.stringify(prefs.favoriteThemes), changed);
-    }
-    if (prefs.botTreeSort !== undefined || prefs.botTreeOrder !== undefined) {
-      const current = readOptionalJson('local', storageKeys.botTree, null) as Record<
-        string,
-        unknown
-      > | null;
-      const base = current && typeof current === 'object' ? { ...current } : {};
-      const nextSort = prefs.botTreeSort ?? (base.sort === 'manual' ? 'manual' : 'recent');
-      const nextOrder =
-        prefs.botTreeOrder ??
-        (Array.isArray(base.order)
-          ? base.order.filter((item): item is string => typeof item === 'string')
-          : []);
-      const nextRaw = JSON.stringify({
-        open: base.open && typeof base.open === 'object' ? base.open : {},
-        mode: base.mode === 'activity' ? 'activity' : 'bots',
-        sort: nextSort,
-        order: nextOrder,
-      });
-      writeIfDifferent(storageKeys.botTree, nextRaw, changed);
-    }
-    if (changed.length > 0) emitPresentationSync(changed);
-  } finally {
-    applyingRemote = false;
+    remember(state);
+    if (
+      (first || recovering) &&
+      (fields.size || (!next.revision && Object.keys(initialSnapshot).length))
+    )
+      schedule();
   }
+
+  async function flush() {
+    if (stopped || saving || failed || !server) return;
+    const initial = server.revision === 0;
+    const local = readLocalPreferences();
+    const fields = [...pending().fields].filter((name) => local[name] !== undefined);
+    const edits = Object.fromEntries(fields.map((name) => [name, local[name]]));
+    const patch = initial ? { ...initialSnapshot, ...edits } : edits;
+    if (!Object.keys(patch).length) return;
+    saving = true;
+    try {
+      // Only the one-time migration needs a revision guard. A losing client
+      // must retry its actual edits, never its old snapshot.
+      const saved = await save(initial ? { ...patch, expectedRevision: 0 } : patch);
+      if (stopped) return;
+      const current = readLocalPreferences();
+      const state = pending();
+      for (const name of fields) {
+        if (JSON.stringify(current[name]) === JSON.stringify(local[name])) {
+          state.fields.delete(name);
+          editedHere.delete(name);
+        }
+      }
+      state.revision = saved.revision;
+      remember(state);
+      if (saved.revision >= server.revision) cache(saved);
+      receive(saved.revision >= server.revision ? saved : server);
+    } catch (error) {
+      if (stopped) return;
+      if (initial && error instanceof ApiError && error.status === 409) {
+        await reload();
+        if (!stopped && !server.revision) readFailed();
+      } else {
+        editedHere.clear();
+        failed = 'save';
+        report(failed);
+      }
+    } finally {
+      saving = false;
+      if (pending().fields.size) schedule();
+    }
+  }
+
+  async function reload() {
+    try {
+      receive(await refresh());
+    } catch {
+      if (!stopped) readFailed();
+    }
+  }
+
+  async function retry() {
+    if (saving) return;
+    await reload();
+    if (!stopped && failed !== 'read') {
+      clearTimeout(timer);
+      failed = null;
+      await flush();
+    }
+  }
+
+  function resolveReview(keepLocal: boolean) {
+    if (!server) return;
+    const state = pending();
+    if (keepLocal) changed(...state.review);
+    else {
+      state.review.clear();
+      remember(state);
+      applyRemoteUserPreferences(server, state.fields);
+    }
+  }
+
+  function readFailed() {
+    failed = 'read';
+    report(failed);
+  }
+
+  function connect() {
+    stopped = false;
+    const unsubscribe = registerPresentationWriteObserver((key) => {
+      const name = preferenceForKey(key);
+      if (name) changed(name);
+    });
+    const online = () => {
+      if (failed) void retry();
+    };
+    const stored = (event: StorageEvent) => {
+      if (event.key !== storageKeys.pendingPreferences) return;
+      const state = pending();
+      if (!state.fields.size && failed === 'save') failed = null;
+      report(failed ?? (state.review.size ? [...state.review] : null));
+    };
+    window.addEventListener('online', online);
+    window.addEventListener('storage', stored);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      unsubscribe();
+      window.removeEventListener('online', online);
+      window.removeEventListener('storage', stored);
+    };
+  }
+
+  return { receive, changed, retry, resolveReview, connect, readFailed };
 }
+
+const queryKey = queryKeys.userPreferences;
+const read = (signal: AbortSignal) =>
+  callEndpoint(
+    endpoints.readUserPreferences,
+    {},
+    AbortSignal.any([signal, AbortSignal.timeout(10000)])
+  );
 
 export function useUserPreferencesSync() {
-  const queryClient = useQueryClient();
-  const appliedRevisionRef = useRef(0);
+  const client = useQueryClient();
+  const [issue, setIssue] = useState<Issue>(null);
+  const [sync] = useState(() =>
+    createPreferenceSync({
+      save: (input) =>
+        callEndpoint(endpoints.updateUserPreferences, input, AbortSignal.timeout(10000)),
+      refresh: () =>
+        client.fetchQuery({
+          queryKey,
+          queryFn: ({ signal }) => read(signal),
+          staleTime: 0,
+          retry: false,
+        }),
+      cache: (saved) => client.setQueryData(queryKey, saved),
+      report: setIssue,
+    })
+  );
   const query = useQuery({
-    queryKey: queryKeys.userPreferences,
-    queryFn: ({ signal }) =>
-      callEndpoint(personalWorkspaceEndpoints.readUserPreferences, {}, signal),
+    queryKey,
+    queryFn: ({ signal }) => read(signal),
     retry: false,
     staleTime: 60_000,
   });
-
+  useEffect(() => sync.connect(), [sync]);
   useEffect(() => {
-    onSyncedCallback = (saved) => {
-      appliedRevisionRef.current = Math.max(appliedRevisionRef.current, saved.revision);
-      queryClient.setQueryData(queryKeys.userPreferences, saved);
-    };
-    return () => {
-      onSyncedCallback = undefined;
-    };
-  }, [queryClient]);
-
-  useEffect(() => {
-    if (!query.data || query.data.revision <= 0) return;
-    if (query.data.revision > appliedRevisionRef.current) {
-      appliedRevisionRef.current = query.data.revision;
-      applyRemoteUserPreferences(query.data);
-    }
-  }, [query.data]);
-
-  useEffect(() => {
-    return registerPresentationWriteObserver((key, value) => {
-      const patch = patchFromStorageWrite(key, value);
-      if (patch) queueUserPreferencePatch(patch);
-    });
-  }, []);
+    if (query.data) sync.receive(query.data);
+    else if (query.isError) sync.readFailed();
+  }, [query.data, query.isError, sync]);
+  return useMemo(
+    () => ({ issue, changed: sync.changed, retry: sync.retry, resolveReview: sync.resolveReview }),
+    [issue, sync]
+  );
 }
+
+export const PreferenceSyncContext = createContext<ReturnType<
+  typeof useUserPreferencesSync
+> | null>(null);

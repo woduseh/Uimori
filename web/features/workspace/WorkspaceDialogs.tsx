@@ -55,6 +55,7 @@ import {
   TasksPanel,
 } from './deferred-panels.js';
 import { usePresentation, useShellLayout } from './PresentationContext.js';
+import { PreferenceSyncNotice } from './PreferenceSyncNotice.js';
 import { useFocusReading } from './SceneNavContext.js';
 import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
@@ -763,6 +764,7 @@ export function WorkspaceDialogs() {
         sheet
         className="reading-settings-dialog"
       >
+        {modal.kind === 'reading' && <PreferenceSyncNotice />}
         {modal.kind === 'reading' && (
           <ReadingSettingsContent
             onStartFocus={() => {

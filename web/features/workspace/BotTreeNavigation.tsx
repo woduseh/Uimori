@@ -1,7 +1,16 @@
 import { formatNumber } from '../../lib/format.js';
 
 import { LoadingState } from '../../ui/LoadingState.js';
-import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import {
+  memo,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from 'react';
 import { Inbox, MessageCircle, PanelLeftClose, PanelLeftOpen, Sparkles } from 'lucide-react';
 import { canUseContentAs, type Content } from '../../../core/product.js';
 import {
@@ -49,7 +58,8 @@ import './bot-tree-navigation.css';
 import { readOptionalJson, writeOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { PRESENTATION_SYNC_EVENT } from '../../lib/presentation-settings.js';
-import { queueUserPreferencePatch } from './user-preferences-sync.js';
+import { PreferenceSyncContext } from './user-preferences-sync.js';
+import type { PreferenceName } from './user-preference-storage.js';
 import { useAction } from '../../lib/useAction.js';
 
 type View = {
@@ -246,11 +256,10 @@ export const BotNavigation = memo(function BotNavigation(
         },
       }));
   }, [selected, owner, ownerFolder]);
+  const changed = useContext(PreferenceSyncContext)?.changed;
   const syncedTreeRef = useRef({ sort: view.sort, order: JSON.stringify(view.order) });
   useEffect(() => {
-    const onSynced = (event: Event) => {
-      const keys = (event as CustomEvent<readonly string[]>).detail;
-      if (!Array.isArray(keys) || !keys.includes(storageKey)) return;
+    const apply = () => {
       const next = readView();
       const nextOrderJson = JSON.stringify(next.order);
       syncedTreeRef.current = { sort: next.sort, order: nextOrderJson };
@@ -260,17 +269,28 @@ export const BotNavigation = memo(function BotNavigation(
           : { ...current, sort: next.sort, order: next.order }
       );
     };
+    const onSynced = (event: Event) => {
+      if ((event as CustomEvent<readonly string[]>).detail?.includes(storageKey)) apply();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === storageKey) apply();
+    };
     window.addEventListener(PRESENTATION_SYNC_EVENT, onSynced);
-    return () => window.removeEventListener(PRESENTATION_SYNC_EVENT, onSynced);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(PRESENTATION_SYNC_EVENT, onSynced);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
   useEffect(() => {
-    writeOptionalStorage('local', storageKey, JSON.stringify(view));
+    const stored = writeOptionalStorage('local', storageKey, JSON.stringify(view));
     const orderJson = JSON.stringify(view.order);
-    if (syncedTreeRef.current.sort !== view.sort || syncedTreeRef.current.order !== orderJson) {
-      syncedTreeRef.current = { sort: view.sort, order: orderJson };
-      queueUserPreferencePatch({ botTreeSort: view.sort, botTreeOrder: view.order });
-    }
-  }, [view]);
+    const changes: PreferenceName[] = [];
+    if (syncedTreeRef.current.sort !== view.sort) changes.push('botTreeSort');
+    if (syncedTreeRef.current.order !== orderJson) changes.push('botTreeOrder');
+    syncedTreeRef.current = { sort: view.sort, order: orderJson };
+    if (stored && changes.length) changed?.(...changes);
+  }, [view, changed]);
   const toggle = (key: string) =>
     setView((current) => ({ ...current, open: { ...current.open, [key]: !current.open[key] } }));
   const recent = (bot: Content) => chatsByBot.get(bot.id)?.latest.lastActivityAt ?? '';
