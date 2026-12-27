@@ -161,14 +161,8 @@ function normalizeLegacyNativeWorkForTransfer(
   }
   const cloned = structuredClone(rawWork) as Record<string, unknown>;
   const warnings: NativeTransferPrepare['warnings'] = [];
-  // Current archives include a compatibility projection for older workshop readers.
-  // Only the sparse policy is authoritative when it is present.
   const message = legacyWorkPolicyWarning(cloned);
   if (message) warnings.push({ code: 'NATIVE_WORK_POLICY_MIGRATED', key: entryKey, message });
-  if (Object.hasOwn(cloned, 'policy')) {
-    delete cloned.defaultPolicy;
-    delete cloned.policyInheritance;
-  }
   let migratedLegacyPlacementToStage = false;
   let hadNativeV7Field = false;
 

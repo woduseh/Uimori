@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
-import { defaultCreativePolicy } from '../core/creative-policy.js';
+import { defaultCreativePolicy, resolveCreativePolicy } from '../core/creative-policy.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import { Store } from '../server/store.js';
@@ -126,6 +126,79 @@ describe('native work policy at the authoring boundary', () => {
           policy: { context: { epistemicMode: 'strict' }, perspective: { distance: 'deep' } },
         });
         expect(updated.revision).toBe(created.revision + 1);
+      } finally {
+        await app.close();
+      }
+    }
+  );
+
+  test.each(['http', 'mcp'])(
+    '%s full saves keep explicit fields through an old workshop round trip',
+    async (via) => {
+      const store = createTestStore();
+      const app = Fastify();
+      checkEndpointOutputs(app);
+      resourceRoutes(app, store, () => {});
+      const policy = {
+        frame: 'ensemble',
+        form: 'prose',
+        perspective: { person: 'third', distance: 'auto', unreliableNarrator: false },
+        context: { voice: 'situational', epistemicMode: 'strict', preloadActiveCast: true },
+      } as const;
+      const save = async (work: Record<string, unknown>, prior?: NativeWorkContent) => {
+        const payload = {
+          kind: 'content',
+          ...(prior ? { id: prior.id, expectedRevision: prior.revision } : {}),
+          model: {
+            format: NATIVE_WORK_FORMAT,
+            kind: 'bot',
+            title: '북쪽 창가',
+            description: '',
+            work: { ...createEmptyNativeWork(), ...work },
+          },
+        };
+        if (via === 'mcp') {
+          const { id } = saveHelperResource(store, payload);
+          return store.product.stored('content', id) as NativeWorkContent;
+        }
+        const response = await app.inject({ method: 'POST', url: '/api/resources/save', payload });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json<{ saved: NativeWorkContent }>().saved;
+      };
+      try {
+        // The archive carries both fields. A workshop reader unaware of policy
+        // sends only the compatibility projection back with its text edits.
+        const defaultPolicy = resolveCreativePolicy(undefined, policy);
+        const created = await save({ policy, defaultPolicy });
+        expect(created.work.policy).toEqual(policy);
+        expect(created.work).not.toHaveProperty('defaultPolicy');
+        const updated = await save({ defaultPolicy, worldMd: '낡은 책장이 있는 방.' }, created);
+        expect(updated.work.policy).toEqual(policy);
+        expect(updated.work.worldMd).toBe('낡은 책장이 있는 방.');
+
+        // There is no such proof for a new work. Resetting a field or
+        // selecting inheritance in an old editor also clears that override.
+        expect((await save({ defaultPolicy })).work.policy).toEqual({
+          perspective: { person: 'third' },
+          context: { epistemicMode: 'strict' },
+        });
+        const edited = await save(
+          {
+            defaultPolicy: {
+              ...defaultPolicy,
+              perspective: { ...defaultPolicy.perspective, person: 'auto' },
+            },
+            policyInheritance: { context: true },
+          },
+          updated
+        );
+        expect(edited.work.policy).toEqual({
+          frame: 'ensemble',
+          form: 'prose',
+          perspective: { distance: 'auto', unreliableNarrator: false },
+        });
+        const cleared = await save({ policy: {}, defaultPolicy }, edited);
+        expect(cleared.work.policy).toBeUndefined();
       } finally {
         await app.close();
       }

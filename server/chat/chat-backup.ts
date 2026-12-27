@@ -9,7 +9,6 @@ import type { Store } from '../store.js';
 import {
   CHAT_BACKUP_FORMAT,
   CHAT_BACKUP_VERSION,
-  type ChatBackup,
   type ChatBackupImport,
   type ChatCopy,
 } from '../../core/chat-backup.js';
@@ -35,8 +34,9 @@ import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import {
   captureResourceBundle,
   type ImportedGraphIdMaps,
+  importPreparedResourceBundle,
   importResourceBundle,
-  inspectBundle,
+  prepareBundle,
   bundleDigest,
 } from '../library/resource-bundle.js';
 import { convertTransferImages } from '../library/transfer-images.js';
@@ -45,8 +45,8 @@ import { validateChatTranscript } from '../../core/chat-transcript.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { fields, record } from '../request-validation.js';
 import { readFileSync } from 'node:fs';
-import { importPreparedResourceBundle } from '../library/resource-bundle.js';
 import {
+  type ArchiveBackup,
   exportNativeArchive,
   readPreparedArchive,
   deletePreparedArchive,
@@ -210,7 +210,7 @@ function remapRestoredResources(
   copy.state.profile.pinned = prompt ? { mainPromptPresetId: prompt } : undefined;
 }
 
-function checkedBackup(value: unknown, binary = false): ChatBackup {
+function checkedBackup(value: unknown) {
   const body = record(value);
   if (
     body.format === CHAT_BACKUP_FORMAT &&
@@ -228,10 +228,10 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
     !body.chats.length
   )
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
-  for (const raw of body.chats) {
+  const chats = body.chats.map((raw) => {
     const copy = record(raw);
     const transcript = validateChatTranscript(copy.transcript);
-    const state = record(copy.state);
+    const state = { ...record(copy.state) };
     checkedCopyProfile(state.profile);
     if (state.illustrationReferences !== undefined)
       checkedPortableIllustrationReferences(state.illustrationReferences);
@@ -298,9 +298,9 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
     state.checkpoints.forEach((checkpoint) => {
       if (checkpoint !== null) validateChatVariableState(checkpoint);
     });
-  }
-  if (!binary) inspectBundle(body.resources);
-  return body as ChatBackup;
+    return { ...copy, state };
+  });
+  return { ...body, chats } as ArchiveBackup & { resources?: unknown };
 }
 
 export function exportChatBackupArchive(store: Store, chatId: string) {
@@ -332,9 +332,9 @@ export function importPreparedChatBackup(
   idempotencyKey: string
 ): ChatBackupImport {
   const file = prepared.manifest.resources;
-  const original = checkedBackup({ ...prepared.manifest.backup, resources: file }, true);
+  const original = checkedBackup(prepared.manifest.backup);
   const key = `chat:${idempotencyKey}`,
-    digest = bundleDigest(prepared.manifest);
+    digest = bundleDigest({ ...prepared.manifest, backup: original });
   const binary = new Map(prepared.images.map((image) => [`archive:${image.hash}`, image]));
   return store.transaction(() => {
     const prior = readImportReceipt<{ chatIds: string[]; sources: number }>(store, key, digest);
@@ -433,7 +433,11 @@ export async function importChatBackup(
   };
   const prior = previous();
   if (prior) return prior;
-  const convertedResources = await convertTransferImages(original.resources);
+  // Chat receipts identify the original wire resources. Only the resource import
+  // uses the normalized file, including any policies migrated during validation.
+  const convertedResources = await convertTransferImages(
+    prepareBundle(original.resources).checked.file
+  );
   const file = convertedResources.file;
   const copies: ChatCopy[] = [];
   for (const originalCopy of original.chats) {

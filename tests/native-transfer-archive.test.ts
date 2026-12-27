@@ -33,6 +33,7 @@ import {
   importChatBackup,
 } from '../server/chat/chat-backup.js';
 import { isNativeWorkContent, NATIVE_WORK_FORMAT } from '../core/content-model.js';
+import { defaultCreativePolicy } from '../core/creative-policy.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import {
   createEntity,
@@ -46,7 +47,7 @@ import { exportChatTranscript, importChatTranscript } from '../server/chat/chat-
 import { restoreIllustrations } from '../server/illustration/illustration-copy.js';
 import type { Content } from '../core/product.js';
 import { prepareStoredRisuImport } from '../server/risu/risu-import-prepared.js';
-import { saveImportReceipt } from '../server/library/import-operations.js';
+import { readImportReceipt, saveImportReceipt } from '../server/library/import-operations.js';
 import { startImportStagingCleanup } from '../server/library/import-staging-cleanup.js';
 import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
 import { resolveVisibleContextForChat } from '../server/story/narrative-context.js';
@@ -688,6 +689,61 @@ test('an explicit v1 JSON backup still restores without a JSON output endpoint',
   ]);
   expect((await importChatBackup(target, command)).created).toBe(false);
   expect(target.chats()).toHaveLength(1);
+});
+
+test('legacy JSON restores a native work with sparse policy while retaining the original chat receipt', async () => {
+  const source = createTestStore();
+  const owner = source.product.content({
+    kind: 'bot',
+    format: NATIVE_WORK_FORMAT,
+    title: 'Legacy novel',
+    description: '',
+    work: createEmptyNativeWork(),
+  });
+  const chat = createFixtureChat(source, 'Legacy chat', { botId: owner.id });
+  completedSource(source, chat.id, 'Original manuscript.');
+  const backup = legacyChatBackupFixture(source, chat.id);
+  const entry = backup.resources.contents[0]!.source;
+  if (!isNativeWorkContent(entry)) throw new Error('expected native work');
+  const defaultPolicy = defaultCreativePolicy('novel');
+  defaultPolicy.context.epistemicMode = 'strict';
+  Object.assign(entry.work, { defaultPolicy, policyInheritance: { form: true } });
+  const digest = bundleDigest(backup);
+  // Historical chat receipts discarded retired guides before hashing, but kept the wire policy.
+  Object.assign(backup.chats[0]!.state, {
+    storyGuide: 'Retired',
+    storyGuideCards: [],
+    storyGuidePolicyHash: 'old',
+  });
+  const target = createTestStore();
+  const command = { backup, idempotencyKey: 'legacy-native-policy' };
+  const received = JSON.parse(JSON.stringify(command)) as typeof command;
+  const original = structuredClone(received);
+  const restored = await importChatBackup(target, received);
+  expect(received).toStrictEqual(original);
+  expect(restored.created).toBe(true);
+  expect(target.history(restored.chat.headRevision)[0].text).toBe('Original manuscript.');
+  const botId = target.profiles
+    .get(restored.chat.id)
+    .packageAttachments!.find((ref) => ref.role === 'bot')!.id;
+  const saved = target.product.stored('content', botId);
+  if (!isNativeWorkContent(saved)) throw new Error('expected restored native work');
+  expect(saved.work).toEqual({
+    ...createEmptyNativeWork(),
+    policy: { context: { epistemicMode: 'strict' } },
+  });
+  expect(readImportReceipt(target, 'chat:legacy-native-policy', digest)).toEqual({
+    chatIds: [restored.chat.id],
+    sources: 1,
+  });
+  const retry = await importChatBackup(target, command);
+  expect(retry.created).toBe(false);
+  expect(retry.chat.id).toBe(restored.chat.id);
+  expect(target.chats()).toHaveLength(1);
+  expect(target.product.all('content')).toHaveLength(1);
+  // This changes only the wire data, not the resulting sparse policy.
+  defaultPolicy.authorship.userCharacter = 'reserved';
+  await expect(importChatBackup(target, command)).rejects.toMatchObject({ statusCode: 409 });
 });
 
 test('a chat backup carries the deleted library items its chat holds and restores them live', async () => {

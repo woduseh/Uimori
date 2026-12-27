@@ -6,24 +6,29 @@ import {
 } from './creative-policy.js';
 import { fail, plainObject } from './native-work-validation.js';
 
-function changedFields<T extends object>(saved: T, initial: T): Partial<T> | undefined {
+// A full save from an older editor cannot express that an unchanged default
+// was deliberately pinned in the new editor. Only an update has that evidence.
+function changedFields<T extends object>(
+  saved: T,
+  initial: NoInfer<T>,
+  previous?: Partial<NoInfer<T>>
+): Partial<T> | undefined {
   const changed: Partial<T> = {};
   for (const key of Object.keys(saved) as (keyof T)[]) {
-    if (saved[key] !== initial[key]) changed[key] = saved[key];
+    if (saved[key] !== initial[key] || saved[key] === previous?.[key]) changed[key] = saved[key];
   }
   return Object.keys(changed).length ? changed : undefined;
 }
 
 // Old editors filled in *every* field from the selected mode. Comparing to
 // the active prompt instead would pin those generated values on the next switch.
-function fromModeDefaults(raw: unknown): NativeWorkPolicy {
+function fromModeDefaults(raw: unknown, previous?: NativeWorkPolicy): NativeWorkPolicy {
   const saved = validateCreativePolicy(raw);
   const initial = defaultCreativePolicy(saved.mode);
-  const perspective = changedFields(saved.perspective, initial.perspective);
-  const context = changedFields(saved.context, initial.context);
+  const perspective = changedFields(saved.perspective, initial.perspective, previous?.perspective);
+  const context = changedFields(saved.context, initial.context, previous?.context);
   return {
-    ...(saved.frame !== initial.frame ? { frame: saved.frame } : {}),
-    ...(saved.form !== initial.form ? { form: saved.form } : {}),
+    ...changedFields({ frame: saved.frame, form: saved.form }, initial, previous),
     ...(perspective ? { perspective } : {}),
     ...(context ? { context } : {}),
   };
@@ -32,7 +37,7 @@ function fromModeDefaults(raw: unknown): NativeWorkPolicy {
 const groups = ['authorship', 'perspective', 'form', 'context'] as const;
 
 /** Shared by stored data, portable archives and authoring inputs, never by generation. */
-export function normalizeLegacyWorkPolicy(value: unknown): unknown {
+export function normalizeLegacyWorkPolicy(value: unknown, previous?: NativeWorkPolicy): unknown {
   if (
     !value ||
     typeof value !== 'object' ||
@@ -46,12 +51,13 @@ export function normalizeLegacyWorkPolicy(value: unknown): unknown {
     policy: current,
     ...work
   } = value as Record<string, unknown>;
+  // New archives also carry a complete policy for older workshop readers.
+  // Trust the sparse value, including {}, wherever that envelope arrives.
+  if (current !== undefined && defaultPolicy !== undefined) return { ...work, policy: current };
   const policy =
     defaultPolicy !== undefined
-      ? fromModeDefaults(defaultPolicy)
-      : current === undefined
-        ? {}
-        : (validateNativeWorkPolicy(current) ?? {});
+      ? fromModeDefaults(defaultPolicy, previous)
+      : (validateNativeWorkPolicy(current === undefined ? {} : current) ?? {});
   if (policyInheritance !== undefined) {
     const inherited = plainObject(
       policyInheritance,

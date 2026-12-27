@@ -392,23 +392,17 @@ export function saveHelperResource(store: Store, args: Record<string, unknown>) 
       'narrativeGraph is only supported when saving kind=content.'
     );
   }
+  const input = parseInput(resourceEditorOperations.saveResource.input, saveArgs);
   if (kind === 'content') {
-    const { model: normalizedRawModel, ...notice } = normalizeNativeContentForSave(
-      saveArgs.model as Record<string, unknown> | undefined
+    const existing = input.id ? store.product.available('content', input.id) : undefined;
+    const { model, ...notice } = normalizeNativeContentForSave(
+      input.model,
+      isNativeWorkContent(existing) ? existing.work.policy : undefined
     );
-    const { cleanModel, graphInput } = extractGraphInputFromSaveArgs(
-      normalizedRawModel ?? {},
-      narrativeGraph
-    );
-    const saveArgsWithCleanModel = {
-      ...saveArgs,
-      ...(normalizedRawModel !== undefined ? { model: cleanModel } : {}),
-    };
-    const input = parseInput(resourceEditorOperations.saveResource.input, saveArgsWithCleanModel);
-    if (input.id) {
-      const existing = store.product.available('content', input.id);
+    const { cleanModel, graphInput } = extractGraphInputFromSaveArgs(model, narrativeGraph);
+    if (existing) {
       const before = hasStoredContentAssets(existing);
-      const after = hasStoredContentAssets(input.model);
+      const after = hasStoredContentAssets(cleanModel);
       if (
         (before.images > 0 && after.images === 0) ||
         (before.fonts > 0 && after.fonts === 0) ||
@@ -440,13 +434,12 @@ export function saveHelperResource(store: Store, args: Record<string, unknown>) 
         saveResource(store, {
           ...input,
           id: input.id ?? null,
-          model: input.model as ResourceModel,
+          model: cleanModel as ResourceModel,
         })
       ),
       ...notice,
     };
   }
-  const input = parseInput(resourceEditorOperations.saveResource.input, saveArgs);
   return summary(
     saveResource(store, {
       ...input,

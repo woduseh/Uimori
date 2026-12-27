@@ -57,21 +57,31 @@ type NativeInput =
   | Omit<NativePersonaContent, 'id' | 'revision'>
   | Omit<NativeModuleContent, 'id' | 'revision'>;
 
-function prepareNative(b: Record<string, unknown>): NativeInput {
+function prepareNative(b: Record<string, unknown>, store: Store, id?: string): NativeInput {
   const common = ['format', 'kind', 'title', 'description', 'expectedRevision'];
   const labels = () => ({
     title: text(b.title, 'title', 200),
     description: text(b.description ?? '', 'description', 4000, true),
   });
   switch (b.format) {
-    case NATIVE_WORK_FORMAT:
+    case NATIVE_WORK_FORMAT: {
       fields(b, [...common, 'work']);
+      const previous =
+        id && b.work && typeof b.work === 'object' && Object.hasOwn(b.work, 'defaultPolicy')
+          ? store.product.stored('content', id)
+          : undefined;
       return {
         format: b.format,
         kind: choice(b.kind ?? 'bot', ['bot'], 'content kind'),
-        work: validateNativeWork(normalizeLegacyWorkPolicy(b.work)),
+        work: validateNativeWork(
+          normalizeLegacyWorkPolicy(
+            b.work,
+            isNativeWorkContent(previous) ? previous.work.policy : undefined
+          )
+        ),
         ...labels(),
       };
+    }
     case NATIVE_PERSONA_FORMAT:
       fields(b, [...common, 'persona']);
       return {
@@ -102,7 +112,11 @@ export function prepareContentInput(
   const b = record(value);
   const expected = id ? number(b.expectedRevision, 'revision') : undefined;
   if (b.format !== undefined) {
-    return { body: validateNative(() => prepareNative(b)), expected, prevalidatedNative: true };
+    return {
+      body: validateNative(() => prepareNative(b, store, id)),
+      expected,
+      prevalidatedNative: true,
+    };
   }
   fields(b, [
     'kind',
