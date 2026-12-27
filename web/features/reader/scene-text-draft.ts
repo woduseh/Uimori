@@ -1,3 +1,4 @@
+import { storyUiEditableText } from '#story-ui/scan';
 import type { Job, Source } from '../../../core/types.js';
 import { tryParseJson } from '../../lib/json.js';
 import { draftValue } from '../../lib/draft-recovery.js';
@@ -46,5 +47,6 @@ export function hasUnsavedSceneTextDraft(
   savedText: string
 ): boolean {
   const saved = readSceneTextDraft(sourceId, role);
-  return saved !== null && saved.text !== savedText;
+  // Most scenes have no local draft. Decode embedded Story UI only for a real comparison.
+  return saved !== null && saved.text !== storyUiEditableText(savedText);
 }

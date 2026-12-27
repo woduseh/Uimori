@@ -1,5 +1,4 @@
 import { readerEndpoints, type SceneContextChange } from '#contracts';
-import { storyUiEditableText } from '#story-ui/scan';
 import { ChevronDown, Languages } from 'lucide-react';
 import {
   type ComponentProps,
@@ -15,26 +14,22 @@ import {
 import { extractStandaloneCustomViewTag } from '../../../core/custom-views.js';
 import type { Illustration } from '../../../core/illustration.js';
 import type { ReaderNavigationTarget } from './reader-navigation.js';
-import { visibleTranslationJob } from '../../../core/translation-display.js';
 import type { Job, ReaderRun, SceneBranchInfo, Source } from '../../../core/types.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
-import { removeOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
+import { removeOptionalStorage } from '../../lib/optional-storage.js';
 import { usePackagePresentation } from '../library/PackagePresentation.js';
 import type { PackageStartSelection } from '../library/PackageStartPicker.js';
-import { retainReaderNavigation } from './reader-navigation-scroll.js';
 import { RequestMessage } from '../story/RequestMessage.js';
 import type { RisuInteractionDialog as RisuInteractionDialogPanel } from './RisuInteractionDialog.js';
 import { storageKeys } from '../../lib/storage-keys.js';
-import { themeBodyScroll } from '../settings/theme-body-scroll.js';
 import { ThemeFrame } from '../settings/ThemeFrame.js';
 import { deferredPanel } from '../../ui/deferredPanel.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { useTransientNotice } from '../../ui/TransientNotice.js';
 import { UiError } from '../../lib/ui-error.js';
 import type { SelectionRevisionTarget } from './useSelectionRevision.js';
-import { registerSceneInteraction } from './reader-interaction-hub.js';
 import { SceneActionBar } from './SceneActionBar.js';
 import type {
   SceneInfoDialog as SceneInfoDialogPanel,
@@ -48,18 +43,8 @@ import type {
 import { SceneLedgerStrip } from './SceneLedgerStrip.js';
 import { SceneProseBody } from './SceneProseBody.js';
 import type { SceneTextEditor } from './SceneTextEditor.js';
-import { hasUnsavedSceneTextDraft, type ReaderMode } from './scene-text-draft.js';
-import { deriveSceneRepresentation } from './scene-representation.js';
-import {
-  type AnchorPosition,
-  type EditorOrigin,
-  buildRevisionTarget,
-  currentAnchor,
-  deriveSceneJobs,
-  initialMode,
-  restoreScrollAnchor,
-  selectionInside,
-} from './source-reader-dom.js';
+import { useSceneReading } from './useSceneReading.js';
+import { buildRevisionTarget, currentAnchor, deriveSceneJobs } from './source-reader-dom.js';
 import { useOptionalPresentation } from '../workspace/PresentationContext.js';
 import { useSourceReaderEnv, useSourceReaderVolatile } from './SourceReaderEnvContext.js';
 import { createNativeRisuAction } from './useNativeRisuAction.js';
@@ -213,17 +198,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
         : undefined,
     [askSelectionHelper, source.hash]
   );
-  const interacted = useRef(false);
-  const [requestEditing, setRequestEditing] = useState(false);
   const [toolsExpanded, setToolsExpanded] = useState(false);
-  const onRequestEditing = useCallback(
-    (editing: boolean) => {
-      if (editing) interacted.current = true;
-      setRequestEditing(editing);
-      onEditingChange?.(`${source.id}:request`, editing);
-    },
-    [onEditingChange, source.id]
-  );
   const mounted = useRef(true);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -234,24 +209,30 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const refresh = useCallback(async () => {
     if (mounted.current) await refreshSource();
   }, [refreshSource]);
-  const container = useRef<HTMLElement>(null);
-  const restoreAnchor = useRef<AnchorPosition | undefined>(undefined);
-  const [mode, setMode] = useState<ReaderMode>(() =>
-    initialMode(source.id, !!visibleTranslationJob(source, jobs)?.result)
-  );
   const [pending, setPending] = useState('');
-  const representation = deriveSceneRepresentation({
+  const {
+    container,
+    mode,
+    representation,
+    editorSession,
+    requestEditing,
+    onRequestEditing,
+    switchMode,
+    translationReady,
+    restoreAnchor,
+  } = useSceneReading({
     source,
     jobs,
-    mode,
+    readerTarget,
     translationRequestPending: pending === 'translation',
+    onEditingChange,
   });
+  const { editing, editor, openEditor, closeEditor, unsavedDrafts } = editorSession;
   const {
     translation,
     displayTranslation,
     validTranslation,
     translationOutdated,
-    translationActive,
     translationLoading,
     canRetranslate,
   } = representation;
@@ -274,159 +255,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
       }),
     [source, nativeActionMeta, refresh, onError, onNativeNotice]
   );
-
-  useEffect(() => {
-    const node = container.current;
-    const onVisible = readerTarget?.onVisible;
-    if (!node || !onVisible || readerTarget.representation !== mode) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      observer.disconnect();
-      onVisible();
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [mode, readerTarget]);
-
-  const appliedTarget = useRef<ReaderNavigationTarget | undefined>(undefined);
-  const targetTranslationAvailable = !!displayTranslation?.result;
-  const translationPreviouslyAvailable = useRef(targetTranslationAvailable);
-  const [translationReady, setTranslationReady] = useState(false);
-  const sceneVisible = useRef(false);
-  const [editing, setEditing] = useState<{ role: ReaderMode; start: number } | null>(null);
-  const editor = editing?.role ?? null;
-  const [draftCheckVersion, setDraftCheckVersion] = useState(0);
-
-  useEffect(() => {
-    const justCompleted = !translationPreviouslyAvailable.current && targetTranslationAvailable;
-    translationPreviouslyAvailable.current = targetTranslationAvailable;
-    if (!justCompleted || readerTarget?.sourceId === source.id) return;
-    try {
-      if (sessionStorage.getItem(storageKeys.readerMode(source.id))) return;
-      if (localStorage.getItem(storageKeys.readingLanguage) === 'original') return;
-    } catch {
-      return;
-    }
-    const node = container.current;
-    if (sceneVisible.current && (interacted.current || editor || (node && selectionInside(node)))) {
-      setTranslationReady(true);
-      return;
-    }
-    restoreAnchor.current = currentAnchor(container.current);
-    setMode('translation');
-  }, [readerTarget?.sourceId, source.id, targetTranslationAvailable, editor]);
-  useEffect(() => {
-    if (translationActive) interacted.current = false;
-  }, [translationActive]);
-  useEffect(() => {
-    const node = container.current;
-    const scrollport = node?.closest<HTMLElement>('[data-reader-scrollport]');
-    if (!node || !scrollport) return;
-    return registerSceneInteraction(
-      scrollport,
-      node,
-      () => {
-        interacted.current = true;
-      },
-      (visible) => {
-        sceneVisible.current = visible;
-      }
-    );
-  }, []);
-  useLayoutEffect(() => {
-    if (appliedTarget.current === readerTarget) return;
-    appliedTarget.current = readerTarget;
-    if (readerTarget?.sourceId === source.id)
-      setMode(
-        readerTarget.representation === 'translation' && targetTranslationAvailable
-          ? 'translation'
-          : 'original'
-      );
-  }, [readerTarget, source.id, targetTranslationAvailable]);
-  useEffect(() => {
-    if (editor) interacted.current = true;
-  }, [editor]);
-
-  const editorOrigin = useRef<EditorOrigin | undefined>(undefined);
-  const restoreEditor = useRef(false);
-  useLayoutEffect(() => () => onEditingChange?.(source.id, false), [onEditingChange, source.id]);
-  useLayoutEffect(() => {
-    if (editor || !restoreEditor.current) return;
-    restoreEditor.current = false;
-    const origin = editorOrigin.current;
-    editorOrigin.current = undefined;
-    if (!origin) return;
-    const { button, scrollport, offset } = origin;
-    if (!scrollport.isConnected) return;
-    if (!button.isConnected) {
-      container.current
-        ?.querySelector<HTMLElement>('.source-reading-content')
-        ?.focus({ preventScroll: true });
-      return;
-    }
-    let focused = false;
-    return retainReaderNavigation(
-      scrollport,
-      {
-        kind: 'source',
-        element: button,
-        ...(origin.body?.isConnected ? { bodyTop: origin.bodyTop } : {}),
-        offset: Math.max(
-          0,
-          Math.min(offset, scrollport.clientHeight - button.getBoundingClientRect().height - 8)
-        ),
-      },
-      () => button.isConnected && scrollport.isConnected,
-      () => {
-        if (!focused) button.focus({ preventScroll: true });
-        focused = true;
-      }
-    );
-  }, [editor]);
-
-  const openEditor = (role: ReaderMode, button: HTMLButtonElement) => {
-    const menu = button.closest<HTMLDetailsElement>('.action-menu');
-    const origin = menu?.querySelector('summary') ?? button;
-    const scrollport = origin.closest<HTMLElement>('[data-reader-scrollport]');
-    const body = themeBodyScroll(container.current);
-    editorOrigin.current = scrollport
-      ? {
-          button: origin,
-          scrollport,
-          offset: origin.getBoundingClientRect().top - scrollport.getBoundingClientRect().top,
-          ...(body ? { body, bodyTop: body.scrollTop } : {}),
-        }
-      : undefined;
-    if (menu) menu.open = false;
-    onEditingChange?.(source.id, true);
-    const position = currentAnchor(container.current);
-    const text = role === 'original' ? source.text : (displayTranslation?.result?.text ?? '');
-    const ranges =
-      role === 'original' ? source.blocks : displayTranslation?.translationLayout?.blocks;
-    const matchedRangeIndex =
-      role === mode && position?.anchors.length === 1 && ranges?.length
-        ? ranges.findIndex((range) => range.anchor === position.anchors[0])
-        : -1;
-    const index =
-      position && ranges?.length
-        ? matchedRangeIndex >= 0
-          ? matchedRangeIndex
-          : role === mode && position.count === ranges.length
-            ? position.index
-            : Math.round(position.indexRatio * (ranges.length - 1))
-        : 0;
-    const offset = ranges?.[index]?.start ?? 0;
-    setEditing({
-      role,
-      start: storyUiEditableText(text.slice(0, offset)).replace(/\r\n/g, '\n').length,
-    });
-  };
-  const closeEditor = () => {
-    restoreEditor.current = true;
-    onEditingChange?.(source.id, false);
-    setEditing(null);
-    setDraftCheckVersion((value) => value + 1);
-  };
 
   const context = source.sceneContext;
   const sceneEnabled = context?.sceneEnabled !== false;
@@ -507,31 +335,13 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const [illustrationDraft, setIllustrationDraft] = useState<SceneIllustrationDraft>();
   const illustrationRequestKey = useRef('');
   const previousHash = useRef(source.hash);
-  const hasDisplayTranslationRef = useRef(!!displayTranslation?.result);
-  hasDisplayTranslationRef.current = !!displayTranslation?.result;
   useLayoutEffect(() => {
     if (previousHash.current !== source.hash) {
       previousHash.current = source.hash;
       if (illustrationRequestKey.current) illustrationRequestKey.current = crypto.randomUUID();
-      if (!hasDisplayTranslationRef.current) setMode('original');
     }
   }, [source.hash]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Restore the captured scroll anchor after a reader mode or source hash change.
-  useLayoutEffect(() => {
-    const previous = restoreAnchor.current;
-    restoreAnchor.current = undefined;
-    if (!previous) return;
-    restoreScrollAnchor(container.current, previous);
-  }, [mode, source.hash, displayTranslation?.translationLayout?.textHash]);
-
-  const switchMode = (next: ReaderMode) => {
-    setTranslationReady(false);
-    if (next === mode) return;
-    restoreAnchor.current = currentAnchor(container.current);
-    setMode(next);
-    writeOptionalStorage('session', storageKeys.readerMode(source.id), next);
-  };
   const action = async (name: string, operation: () => Promise<unknown>) => {
     if (requestPending.current) return;
     requestPending.current = true;
@@ -640,19 +450,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
       )}
     </span>
   );
-  const unsavedDrafts = useMemo(() => {
-    void draftCheckVersion;
-    if (editor) return { original: false, translation: false };
-    return {
-      original: hasUnsavedSceneTextDraft(source.id, 'original', storyUiEditableText(source.text)),
-      translation: hasUnsavedSceneTextDraft(
-        source.id,
-        'translation',
-        storyUiEditableText(displayTranslation?.result?.text ?? '')
-      ),
-    };
-  }, [draftCheckVersion, editor, source.id, source.text, displayTranslation?.result?.text]);
-
   const badges = (
     <>
       {!sceneEnabled && <Badge className="scene-badge">{'컨텍스트에서 제외됨'}</Badge>}

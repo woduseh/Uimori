@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { encodeStoryUi } from '#story-ui/scan';
 import {
   forgetChatStorage,
   forgetMissingChats,
@@ -127,6 +128,23 @@ describe('persistent draft storage', () => {
 
     forgetChatStorage('chat-session-only');
     expect(session.getItem(blockedKey)).toBeNull();
+  });
+
+  it('compares a scene draft with editable Story UI, excluding its embedded image map', () => {
+    const markup = '<story-ui><Card title="상태">강가</Card></story-ui>';
+    const saved = encodeStoryUi(markup, { hero: '/api/assets/hero_1' });
+    for (const role of ['original', 'translation'] as const) {
+      const key = storageKeys.textDraft('story-scene', role);
+      expect(hasUnsavedSceneTextDraft('story-scene', role, saved)).toBe(false);
+      writePersistentDraft(
+        key,
+        JSON.stringify({ text: markup, expectedRevision: 2, expectedSourceHash: 's' })
+      );
+      expect(hasUnsavedSceneTextDraft('story-scene', role, saved)).toBe(false);
+      expect(hasUnsavedSceneTextDraft('story-scene', role, saved.replace('강가', '다리'))).toBe(
+        true
+      );
+    }
   });
 
   it('cleans up persisted chat and scene text drafts when a chat is forgotten', () => {

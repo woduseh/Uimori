@@ -1,7 +1,5 @@
 import {
-  displayTranslationJob,
-  latestStaleTranslation,
-  latestTranslation,
+  resolveSceneTranslations,
   visibleTranslationJob,
 } from '../../../core/translation-display.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
@@ -58,13 +56,10 @@ export function deriveSceneRepresentation(input: {
   translationRequestPending: boolean;
 }): SceneRepresentationState {
   const { source, jobs, mode, translationRequestPending } = input;
-  const translation = latestTranslation(source, jobs);
-  const currentDisplayTranslation = displayTranslationJob(source, translation);
-  const staleTranslation = latestStaleTranslation(source, jobs);
+  const { translation, staleTranslation, displayTranslation, translationOutdated } =
+    resolveSceneTranslations(source, jobs);
   const translationActive = !!translation && ACTIVE_JOB_STATUSES.has(translation.status);
   const translationRetryable = !!translation && RETRYABLE_JOB_STATUSES.has(translation.status);
-  const displayTranslation = visibleTranslationJob(source, jobs);
-  const translationOutdated = !currentDisplayTranslation && !!displayTranslation;
   const validTranslation =
     displayTranslation?.result?.sourceRevision === source.id ? displayTranslation.result : null;
   const translationLoading = translationRequestPending || translationActive;

@@ -64,6 +64,39 @@ function makeTranslationJob(overrides: Partial<Job> = {}): Job {
 }
 
 describe('visibleTranslationJob and outdated translation editing', () => {
+  test('the first tied retry retains its previous translation over an older original', () => {
+    const source = makeSource();
+    const stale = makeTranslationJob({ revision: 9 });
+    const retry = makeTranslationJob({
+      id: 'retry',
+      status: 'running',
+      sourceHash: source.hash,
+      revision: 4,
+      result: undefined,
+      previousResult: {
+        jobId: 'previous',
+        revision: 3,
+        result: {
+          sourceRevision: source.id,
+          sourceHash: source.hash,
+          text: '직전 번역',
+          mock: false,
+        },
+      },
+    });
+    const jobs = Object.freeze([stale, retry, { ...retry, id: 'tie', previousResult: undefined }]);
+    const state = deriveSceneRepresentation({
+      source,
+      jobs,
+      mode: 'translation',
+      translationRequestPending: false,
+    });
+    expect(state.translation?.id).toBe('retry');
+    expect(state.displayTranslation?.id).toBe('previous');
+    expect(state.validTranslation?.text).toBe('직전 번역');
+    expect(state.translationOutdated).toBe(false);
+  });
+
   test('visibleTranslationJob returns current translation first, suppresses stale during active job, and falls back to stale otherwise', () => {
     const source = makeSource();
     const staleJob = makeTranslationJob();
