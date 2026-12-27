@@ -1,5 +1,13 @@
 import type { EndpointInput, readerEndpoints } from '#contracts';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
 import { paragraphPosition, type ReaderTarget } from '../../../core/reader-target.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
@@ -57,7 +65,7 @@ function currentReaderPageSize(): number {
   return readPresentationChoice(storageKeys.readerPageSize, READER_PAGE_SIZES, 5);
 }
 
-function readerCacheKey(chatId: string, sourceId: string, limit = currentReaderPageSize()) {
+function readerCacheKey(chatId: string, sourceId: string, limit: number) {
   return limit === 5 ? `${chatId}:${sourceId}` : `${chatId}:${sourceId}:l${limit}`;
 }
 
@@ -204,23 +212,25 @@ export function useReaderLoader({
   const cancelNavigationScroll = useRef<(() => void) | null>(null);
   const cancelAdjacentPrefetch = useRef<(() => void) | null>(null);
   const latestIntent = useRef<{ epoch: number; source: string } | null>(null);
-  const readerQuery = useRef({ chat: '', source: '', key: '', epoch: 0 });
   const readerCache = useRef<{ key: string; detail: ReaderDetail } | null>(null);
   const readerSync = useRef<ReturnType<typeof createReaderSync> | null>(null);
   const explicitReadingIntent = useRef<{ chatId: string; sourceId: string } | null>(null);
 
-  const savedPosition = readReadingPosition(storageKeys.readingPosition(selected));
-  readerQuery.current = {
-    chat: selected,
-    epoch: view.epoch,
-    source:
-      !selected && !readSource
-        ? ''
-        : (savedPosition?.target === readSource ? savedPosition?.source : readSource) ||
-          savedPosition?.source ||
-          '',
-    key: readerCacheKey(selected, readSource, pageSize),
-  };
+  // The query belongs to one navigation. Long-lived stream and command callbacks
+  // read its current page size without reopening the stream or rereading storage.
+  const pageQuery = useMemo(() => {
+    const { chat, source, epoch } = view;
+    const saved = chat ? readReadingPosition(storageKeys.readingPosition(chat)) : null;
+    return {
+      chat,
+      epoch,
+      limit: pageSize,
+      source: (saved?.target === source ? saved.source : source) || saved?.source || '',
+      key: readerCacheKey(chat, source, pageSize),
+    };
+  }, [view, pageSize]);
+  const readerQuery = useRef(pageQuery);
+  readerQuery.current = pageQuery;
 
   const showDetail = useCallback(
     (key: string, page: ReaderDetail | null) => {
@@ -233,25 +243,12 @@ export function useReaderLoader({
     [navigation]
   );
 
-  const restoreCachedDetail = useCallback(() => {
-    const { chat, source, key } = readerQuery.current;
-    const page = readerPages.find({ chatId: chat, source, limit: pageSize });
-    if (page) {
-      showDetail(key, page.detail);
-      return true;
-    }
-    readerCache.current = null;
-    setDetail((current) => retainReaderDetailOnCacheMiss(current, chat));
-    setReaderStatus({ status: 'idle' });
-    return false;
-  }, [pageSize, showDetail]);
-
   const publishDetail = useCallback(
     (key: string, detail: ReaderDetail) => {
-      readerPages.store(detail, pageSize);
+      readerPages.store(detail, readerQuery.current.limit);
       showDetail(key, detail);
     },
-    [pageSize, showDetail]
+    [showDetail]
   );
 
   const updateCurrentDetail = useCallback(
@@ -286,7 +283,7 @@ export function useReaderLoader({
   );
 
   const refresh = useCallback(
-    async (id: string, incremental = false) => {
+    async (id: string, incremental = false, prefetched?: Promise<ReaderDetail>) => {
       if (
         navigation.current.chat !== id ||
         readerQuery.current.chat !== id ||
@@ -300,6 +297,7 @@ export function useReaderLoader({
       const version = ++refreshVersion.current;
       const epoch = navigation.current.epoch;
       const query = readerQuery.current;
+      const { limit } = query;
       const applicable = () => {
         if (
           navigation.current.chat !== id ||
@@ -320,7 +318,7 @@ export function useReaderLoader({
         const readerInput: EndpointInput<typeof readerEndpoints.readReader> = {
           chatId: id,
           source: cached?.reader?.order[0] || query.source,
-          ...(pageSize !== 5 ? { limit: pageSize } : {}),
+          ...(limit !== 5 ? { limit } : {}),
           ...(incremental && cached?.reader
             ? {
                 since: cached.reader.cursor,
@@ -334,13 +332,16 @@ export function useReaderLoader({
         let value: ReaderDetail;
         let replacementSource: string | undefined;
         try {
-          value = await readReaderPage(readerInput, cached);
+          // A failed speculative read must not cost the foreground its normal attempt.
+          const ready = prefetched && (await prefetched.catch(() => null));
+          if (prefetched && !applicable()) return;
+          value = ready ?? (await readReaderPage(readerInput, cached));
         } catch (error) {
           if (!applicable()) return;
           if (!cached || !(error instanceof ApiError) || error.status !== 404) throw error;
           const rebasedInput: EndpointInput<typeof readerEndpoints.readReader> = {
             chatId: id,
-            ...(pageSize !== 5 ? { limit: pageSize } : {}),
+            ...(limit !== 5 ? { limit } : {}),
           };
           value = await readReaderPage(rebasedInput);
           if (!applicable()) return;
@@ -359,7 +360,7 @@ export function useReaderLoader({
             evictChatReaderCache(id);
             restoredView.current = '';
             clearReadingPosition(storageKeys.readingPosition(id));
-            cacheKey = readerCacheKey(id, replacementSource, pageSize);
+            cacheKey = readerCacheKey(id, replacementSource, limit);
             readerQuery.current = { ...query, source: replacementSource, key: cacheKey };
             navigate({ kind: 'rebase-source', source: replacementSource });
             const url = new URL(location.href);
@@ -411,11 +412,10 @@ export function useReaderLoader({
         throw error;
       }
     },
-    [navigate, navigation, pageSize, publishDetail, setChats, setNotice]
+    [navigate, navigation, publishDetail, setChats, setNotice]
   );
 
   useEffect(() => {
-    restoreCachedDetail();
     readingSourceStore.write('');
     setError(null);
     setNotice(null);
@@ -495,8 +495,6 @@ export function useReaderLoader({
     });
     return () => {
       alive = false;
-      cancelAdjacentPrefetch.current?.();
-      cancelAdjacentPrefetch.current = null;
       sync.dispose();
       if (readerSync.current === sync) readerSync.current = null;
       document.removeEventListener('visibilitychange', visibility);
@@ -506,7 +504,6 @@ export function useReaderLoader({
   }, [
     selected,
     refresh,
-    restoreCachedDetail,
     loadChats,
     setError,
     setCaughtError,
@@ -520,32 +517,41 @@ export function useReaderLoader({
     readerSync.current?.setActive(destination === 'story' && !document.hidden);
   }, [destination]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Address changes and committed navigation intents reload the query held by refresh's stable refs.
   useEffect(() => {
     let alive = true;
-    const epoch = view.epoch;
-    if (selected && destination === 'story') {
+    const { epoch, chat, source, key, limit } = pageQuery;
+    if (readerCache.current?.key !== key) {
+      const page = readerPages.find({ chatId: chat, source, limit });
+      if (page) showDetail(key, page.detail);
+      else {
+        readerCache.current = null;
+        setDetail((current) => retainReaderDetailOnCacheMiss(current, chat));
+        setReaderStatus({ status: 'idle' });
+      }
+    }
+    if (chat && destination === 'story') {
       restoredView.current = '';
-      const warmHit = readerCache.current?.key === readerQuery.current.key || restoreCachedDetail();
       if (document.hidden) {
         readerSync.current?.request(0, true);
-        return;
+      } else {
+        const warmHit = readerCache.current?.key === key;
+        const pending = warmHit
+          ? undefined
+          : readerPages.takePrefetch({ chatId: chat, source, limit });
+        const load = refresh(chat, warmHit, pending);
+        readerSync.current?.track(load);
+        void load.catch((e) => {
+          if (alive && navigation.current.epoch === epoch && readerCache.current?.key === key)
+            setError(e);
+        });
       }
-      const load = refresh(selected, warmHit);
-      readerSync.current?.track(load);
-      void load.catch((e) => {
-        if (
-          alive &&
-          navigation.current.epoch === epoch &&
-          readerCache.current?.key === readerQuery.current.key
-        )
-          setError(e);
-      });
     }
     return () => {
       alive = false;
+      cancelAdjacentPrefetch.current?.();
+      cancelAdjacentPrefetch.current = null;
     };
-  }, [selected, readSource, destination, view.epoch, refresh, restoreCachedDetail]);
+  }, [pageQuery, destination, showDetail, refresh, navigation, setError]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Leaving this navigation scope releases its resize observer, even before new content mounts.
   useLayoutEffect(

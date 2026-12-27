@@ -76,7 +76,12 @@ function contains(page: Page, { chatId, source, limit }: PageRequest) {
 
 export function createReaderPageCache() {
   const pages = new Set<Page>();
-  const pending = new Set<PageRequest>();
+  const pending = new Set<PageRequest & { loading: Promise<ReaderDetail> }>();
+  function pendingRequest({ chatId, source, limit }: PageRequest) {
+    for (const request of pending)
+      if (request.chatId === chatId && request.source === source && request.limit === limit)
+        return request;
+  }
   function touch(page: Page) {
     pages.delete(page);
     pages.add(page);
@@ -115,23 +120,26 @@ export function createReaderPageCache() {
     touch(next);
   }
 
-  async function prefetch({ ...request }: PageRequest, load: () => Promise<ReaderDetail>) {
+  async function prefetch(request: PageRequest, load: () => Promise<ReaderDetail>) {
     const cached = find(request);
     if (cached && Date.now() - cached.cachedAt < PREFETCH_FRESH_MS) return;
-    for (const active of pending)
-      if (
-        active.chatId === request.chatId &&
-        active.source === request.source &&
-        active.limit === request.limit
-      )
-        return;
-    pending.add(request);
+    if (pendingRequest(request)) return;
+    const active = { ...request, loading: load() };
+    pending.add(active);
     try {
-      const detail = await load();
-      if (pending.has(request)) publish(detail, request.limit, true);
+      const detail = await active.loading;
+      if (pending.has(active)) publish(detail, active.limit, true);
     } finally {
-      pending.delete(request);
+      pending.delete(active);
     }
+  }
+
+  // A click following pointer entry takes ownership of that read. Only the foreground
+  // navigation may publish the result, after checking the current chat and epoch.
+  function takePrefetch(request: PageRequest) {
+    const active = pendingRequest(request);
+    if (active) pending.delete(active);
+    return active?.loading;
   }
 
   return {
@@ -139,6 +147,7 @@ export function createReaderPageCache() {
     store: (detail: ReaderDetail, limit: number) => publish(detail, limit, false),
     evict,
     prefetch,
+    takePrefetch,
   };
 }
 

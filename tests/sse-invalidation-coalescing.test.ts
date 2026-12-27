@@ -115,6 +115,7 @@ describe('SSE invalidation coalescing and CLI/ACP isolation', () => {
   });
 
   test('narrative turn burst causes 0 aborted refetches and coalesces duplicate query invalidations per burst', async () => {
+    vi.useFakeTimers();
     const harness = createBridgeHarness({ coalesceMs: 25, spacingMs: 100 });
     const chatId = 'chat-turn-burst-1';
     const fetches = new Map<string, number>();
@@ -162,13 +163,10 @@ describe('SSE invalidation coalescing and CLI/ACP isolation', () => {
       ];
       for (const frame of burst) harness.emit(frame);
 
-      await vi.waitFor(() => {
-        for (const [name] of trackedKeys) {
-          expect(fetches.get(name)).toBe(1);
-        }
-      });
-
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await vi.advanceTimersByTimeAsync(25);
+      for (const [name] of trackedKeys) expect(fetches.get(name)).toBe(1);
+      // Include the spacing timer, its coalescing window and the response itself.
+      await vi.advanceTimersByTimeAsync(150);
       expect(aborts).toBe(0);
       for (const [name] of trackedKeys) {
         expect(fetches.get(name), `expected exactly 1 refetch for ${name}`).toBe(1);
@@ -347,6 +345,7 @@ describe('SSE invalidation coalescing and CLI/ACP isolation', () => {
   });
 
   test('same-tab resource save coalesces uimori-resource-saved with SSE resources while second tab still refreshes via SSE or storage', async () => {
+    vi.useFakeTimers();
     const tab1 = createBridgeHarness({ coalesceMs: 30, spacingMs: 100 });
     const tab2 = createBridgeHarness({ coalesceMs: 30, spacingMs: 100 });
 
@@ -397,14 +396,12 @@ describe('SSE invalidation coalescing and CLI/ACP isolation', () => {
         Object.assign(new Event('storage'), { key: libraryChangedKey })
       );
 
-      await vi.waitFor(() => {
-        for (const [name] of keys) {
-          expect(tab1Fetches.get(name)).toBe(1);
-          expect(tab2Fetches.get(name)).toBe(1);
-        }
-      });
-
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await vi.advanceTimersByTimeAsync(30);
+      for (const [name] of keys) {
+        expect(tab1Fetches.get(name)).toBe(1);
+        expect(tab2Fetches.get(name)).toBe(1);
+      }
+      await vi.advanceTimersByTimeAsync(100);
       for (const [name] of keys) {
         expect(tab1Fetches.get(name), `tab1 ${name} should refetch once`).toBe(1);
         expect(tab2Fetches.get(name), `tab2 ${name} should refetch once`).toBe(1);
@@ -415,6 +412,75 @@ describe('SSE invalidation coalescing and CLI/ACP isolation', () => {
       tab2.cleanup();
     }
   });
+
+  test('preview reads coalesce until dispatch, then retain a later change once', async () => {
+    vi.useFakeTimers();
+    const harness = createBridgeHarness({ coalesceMs: 30, spacingMs: 100 });
+    const start = Date.now();
+    const reads: number[] = [];
+    const { unsubscribe } = createObservedQuery(
+      harness.qc,
+      queryKeys.requestPreview('main'),
+      async () => reads.push(Date.now() - start),
+      0
+    );
+    const resources = () => harness.emit({ event: 'invalidate', name: 'resources' });
+    try {
+      resources();
+      await vi.advanceTimersByTimeAsync(29);
+      resources();
+      expect(reads).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(reads).toEqual([30]);
+
+      // A real second edit, after dispatch, must still get a trailing read.
+      resources();
+      await vi.advanceTimersByTimeAsync(99);
+      resources();
+      expect(reads).toEqual([30]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(reads).toEqual([30, 130]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(reads).toEqual([30, 130]);
+    } finally {
+      unsubscribe();
+      harness.cleanup();
+    }
+  });
+
+  test.each(['storage', 'resync'] as const)(
+    '%s supersedes a waiting preview read',
+    async (source) => {
+      vi.useFakeTimers();
+      const harness = createBridgeHarness({ coalesceMs: 30, spacingMs: 100 });
+      let reads = 0;
+      const { unsubscribe } = createObservedQuery(
+        harness.qc,
+        queryKeys.requestPreview('main'),
+        async () => ++reads,
+        0
+      );
+      try {
+        harness.emit({ event: 'invalidate', name: 'resources' });
+        await vi.advanceTimersByTimeAsync(30);
+        expect(reads).toBe(1);
+        harness.emit({ event: 'invalidate', name: 'resources' });
+        if (source === 'storage') {
+          harness.dispatchTarget(
+            'storage',
+            Object.assign(new Event('storage'), { key: libraryChangedKey })
+          );
+        } else harness.emit('resync');
+        await vi.advanceTimersByTimeAsync(30);
+        expect(reads).toBe(2);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(reads).toBe(2);
+      } finally {
+        unsubscribe();
+        harness.cleanup();
+      }
+    }
+  );
 
   test('live-frames matchers distinguish settings, resources, acp-status, and cli-runtime', () => {
     expect(settingsFrame({ event: 'invalidate', name: 'settings' })).toBe(true);
