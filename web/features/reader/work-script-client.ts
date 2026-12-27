@@ -163,23 +163,8 @@ export function buildRenderViewCacheKey(
   payload: ScriptRenderViewPayload,
   disableBotAssets: boolean
 ): string {
-  const raw = JSON.stringify([
-    bundleDigest,
-    disableBotAssets ? 1 : 0,
-    payload.tag,
-    payload.placement,
-    payload.props,
-    payload.slots,
-    payload.state,
-    payload.controls,
-    payload.meta,
-    payload.imageAliases,
-    payload.images,
-    payload.entities,
-    payload.sceneText ?? '',
-    payload.recentScenes ?? [],
-  ]);
-  return hashKeyString(raw);
+  // renderView can read every part of the payload, including work and audio metadata.
+  return hashKeyString(JSON.stringify([bundleDigest, disableBotAssets, payload]));
 }
 
 export function readCachedWorkViewRender(

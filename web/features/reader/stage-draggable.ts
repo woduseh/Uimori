@@ -221,8 +221,9 @@ export function attachStageDraggables(
       observedStage = null;
       return;
     }
+    if (observedStage === stage) return;
     bindResizeTargets(stage);
-    if (typeof MutationObserver === 'function' && observedStage !== stage) {
+    if (typeof MutationObserver === 'function') {
       mutationObserver?.disconnect();
       observedStage = stage;
       mutationObserver = new MutationObserver(() => {
@@ -432,8 +433,6 @@ export function attachStageDraggables(
   root.addEventListener('lostpointercapture', handlePointerCancel);
   root.addEventListener('click', handleClickCapture, true);
   root.addEventListener('keydown', handleKeyDown);
-
-  bindObserver();
 
   return {
     refresh() {
