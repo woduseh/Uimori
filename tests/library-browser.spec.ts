@@ -124,6 +124,75 @@ test('composer reads options once before a slow reader and refreshes on a profil
   expect(reads).toBe(2);
 });
 
+for (const view of ['cards', 'list'] as const) {
+  test(`library ${view} resume the latest chat without opening the editor or starting a new chat`, async ({
+    page,
+    request,
+  }) => {
+    const prefix = `이어가기 ${view} ${Date.now()}`;
+    const bot = await createContent(request, `${prefix} 항구`);
+    const other = await createContent(request, `${prefix} 산책`);
+    const add = async (title: string) => {
+      const response = await request.post('/api/chats', { data: { title, botId: bot.id } });
+      expect(response.ok()).toBe(true);
+      return response.json() as Promise<{ id: string; title: string }>;
+    };
+    await add('봄의 기록');
+    const latest = await add('다시 돌아온 여름과 바다를 건너는 마지막 배의 이야기');
+    await page.setViewportSize({ width: view === 'cards' ? 360 : DESKTOP_WIDTH, height: 870 });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === '/api/chats',
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    await page.goto('/');
+    const panel = page.getByTestId('library-panel');
+    await panel.getByLabel('서재 검색', { exact: true }).fill(prefix);
+    if (view === 'list') await panel.getByRole('radio', { name: '목록', exact: true }).click();
+    const card = panel.locator(`[data-library-item-id="${bot.id}"]`);
+    const resume = card.getByRole('button', {
+      name: `${bot.title} 최근 채팅 이어가기, ${latest.title}`,
+      exact: true,
+    });
+    const start = card.getByRole('button', { name: `${bot.title} 새 채팅`, exact: true });
+    await expect(start).toBeVisible();
+    const before = await start.boundingBox();
+    release();
+    await expect(resume).toBeVisible();
+    expect(await start.boundingBox()).toEqual(before);
+    await expect(
+      panel.locator(`[data-library-item-id="${other.id}"] .library-resume-chat`)
+    ).toHaveCount(0);
+    if (view === 'cards') {
+      await revealListOptions(panel);
+      await panel.getByRole('button', { name: '선택', exact: true }).click();
+      await expect(card.locator('.library-chat-actions')).toHaveCount(0);
+      await panel.getByRole('button', { name: '완료', exact: true }).click();
+    }
+    const unexpected: string[] = [];
+    page.on('request', (req) => {
+      const path = new URL(req.url()).pathname;
+      if (
+        (path === '/api/chats' && req.method() === 'POST') ||
+        path === `/api/content/${bot.id}` ||
+        path === `/api/resources/content/${bot.id}`
+      )
+        unexpected.push(path);
+    });
+    await resume.click();
+    await page.waitForURL((url) => url.searchParams.get('chat') === latest.id);
+    await expect(page.getByText('첫 장면을 들려주세요.', { exact: true })).toBeVisible();
+    expect(unexpected).toEqual([]);
+  });
+}
+
 test('LIBUI01 library folders move and classify without changing revisions or owned chats', async ({
   page,
   request,
@@ -1657,6 +1726,9 @@ test('LIBUI09 matching titles stay distinct across the library, mobile folders a
     ).toBeVisible();
     await expect(panel.getByLabel('자료 정렬')).toBeHidden();
     await expect(heading).toBeVisible();
+    expect(
+      await heading.evaluate((node) => node.scrollWidth - node.clientWidth)
+    ).toBeLessThanOrEqual(1);
     expect(await panel.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(
       1
     );

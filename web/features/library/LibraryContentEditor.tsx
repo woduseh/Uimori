@@ -1,3 +1,4 @@
+import type { ChatsByBot } from '../story/chat-activity-summaries.js';
 import { deletionEndpoints } from '#contracts';
 import { narrativeGraphQuery } from './narrative-graph-query.js';
 import { useQuery } from '@tanstack/react-query';
@@ -184,7 +185,7 @@ export function ContentEditor({
   onUse,
   onConfigureChat,
   onBotTheme,
-  recentChats,
+  chatsByBot,
   onContinueChat,
   onDuplicate,
   onMove,
@@ -207,7 +208,7 @@ export function ContentEditor({
   onUse: (content: Content, role: PrimaryLibraryTab) => void;
   onConfigureChat?: (bot: Content) => void;
   onBotTheme?: (bot: Content) => void;
-  recentChats?: Record<string, string>;
+  chatsByBot?: ChatsByBot;
   onContinueChat?: (chatId: string) => void;
   onDuplicate: (content: Content) => void;
   onMove: (content: Content) => void;
@@ -342,7 +343,7 @@ export function ContentEditor({
     : null;
   const { category, folder } = placement(selected);
   const primaryRole = selected && !canUseContentAs(selected, category) ? selected.kind : category;
-  const recentChat = selected ? recentChats?.[selected.id] : undefined;
+  const recentChat = selected ? chatsByBot?.get(selected.id)?.latest : undefined;
   const [placing, setPlacing] = useState(false);
   const [graphSaving, setGraphSaving] = useState(false);
   const busy = state.saving || placing || graphSaving;
@@ -693,7 +694,8 @@ export function ContentEditor({
                         <button
                           type="button"
                           disabled={savedVersionBusy}
-                          onClick={() => onContinueChat(recentChat)}
+                          title={recentChat.title}
+                          onClick={() => onContinueChat(recentChat.id)}
                         >
                           <HistoryIcon size={18} aria-hidden="true" />
                           {'최근 채팅 이어가기'}

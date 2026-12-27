@@ -100,7 +100,7 @@ export function WorkspaceShell() {
     setOptionsDirty,
     optionsBusy,
     setOptionsBusy,
-    recentChatByContent,
+    chatsByBot,
     mainAvailable,
     sceneDeletion,
     closeSceneDeletion,
@@ -321,7 +321,7 @@ export function WorkspaceShell() {
                   onConfigureStartStory={actions.configureNewStory}
                   onBotTheme={actions.openBotThemeSettings}
                   onUseContent={actions.useContent}
-                  recentChatByContent={recentChatByContent}
+                  chatsByBot={s.chatsLoaded ? chatsByBot : undefined}
                   onContinueChat={actions.selectChat}
                   initialTab={library.tab}
                   listRequest={library.listRequest}

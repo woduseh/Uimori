@@ -63,7 +63,8 @@ function openFromMenu(event: MouseEvent<HTMLButtonElement>, run: () => void) {
 
 export function BotBranch(
   props: Props & {
-    botId: string;
+    bot: Content;
+    botChats: readonly Chat[];
     expanded: boolean;
     onToggle: () => void;
     headingDrag?: HTMLAttributes<HTMLDivElement>;
@@ -84,7 +85,8 @@ export function BotBranch(
     onChatsChanged,
     onError,
     tasks,
-    botId,
+    bot,
+    botChats: allScoped,
     expanded,
     onToggle,
     headingDrag,
@@ -104,27 +106,22 @@ export function BotBranch(
   const [dropBeforeId, setDropBeforeId] = useState<string | null | undefined>(undefined);
   const dragChat = useRef<Chat | null>(null);
 
+  const botId = bot.id;
   const currentBot = useRef(botId);
   currentBot.current = botId;
   const epoch = useRef(0);
-  const bot = library?.contents.find((content) => content.id === botId);
-  const allScoped = chats
-    .filter((chat) => chat.botId === botId)
-    .sort((a, b) => (a.sortPosition ?? 0) - (b.sortPosition ?? 0));
   const filterNeedle = chatFilter.trim().toLocaleLowerCase();
   const botTitleMatches =
     Boolean(filterNeedle) &&
-    `${bot?.title ?? ''} ${folderName ?? ''}`.toLocaleLowerCase().includes(filterNeedle);
+    `${bot.title} ${folderName ?? ''}`.toLocaleLowerCase().includes(filterNeedle);
   const scoped =
     filterNeedle && !botTitleMatches
       ? allScoped.filter((chat) => chat.title.toLocaleLowerCase().includes(filterNeedle))
       : allScoped;
-  const isWork = bot ? isNativeWorkContent(bot) : false;
+  const isWork = isNativeWorkContent(bot);
   const kindLabel = isWork ? '작품' : 'Risu 카드';
-  const showKindBadge = Boolean(bot && (isWork || duplicateTitle));
-  const botTooltip = bot
-    ? `${bot.title} (${kindLabel}${folderName ? `, ${folderName}` : ''})`
-    : undefined;
+  const showKindBadge = isWork || duplicateTitle;
+  const botTooltip = `${bot.title} (${kindLabel}${folderName ? `, ${folderName}` : ''})`;
 
   const prevBotId = useRef(botId);
   useEffect(() => {
@@ -160,7 +157,6 @@ export function BotBranch(
   }
 
   async function start(configure = false) {
-    if (!bot) return;
     const owner = bot.id;
     const version = epoch.current;
     await navAction.run(
@@ -263,14 +259,14 @@ export function BotBranch(
         <button
           type="button"
           className="bot-branch-toggle"
-          aria-label={`${bot?.title ?? '봇'} 채팅 목록`}
+          aria-label={`${bot.title} 채팅 목록`}
           aria-expanded={expanded}
           onClick={onToggle}
           title={botTooltip}
         >
           <ExpandIcon size={12} className={expanded ? 'expanded' : ''} />
-          {bot && <ContentAvatar content={bot} className="bot-choice-avatar" />}
-          <strong>{bot?.title ?? '봇'}</strong>
+          <ContentAvatar content={bot} className="bot-choice-avatar" />
+          <strong>{bot.title}</strong>
           {showKindBadge && (
             <span className="bot-branch-kind" data-tone={isWork ? 'accent' : 'outline'}>
               {isWork ? '작품' : 'Risu'}
@@ -278,7 +274,7 @@ export function BotBranch(
           )}
         </button>
         <div className="bot-branch-actions">
-          <ActionMenu label={`${bot?.title ?? '봇'} 관리`}>
+          <ActionMenu label={`${bot.title} 관리`}>
             <div className="action-menu-group">
               <button
                 type="button"
@@ -291,7 +287,7 @@ export function BotBranch(
                 <SearchIcon size={18} aria-hidden="true" />
                 {'채팅 검색'}
               </button>
-              {bot && props.onConfigureNew && (
+              {props.onConfigureNew && (
                 <button
                   type="button"
                   disabled={busy}
@@ -301,7 +297,7 @@ export function BotBranch(
                   {'설정 후 새 채팅'}
                 </button>
               )}
-              {bot && props.onImportChat && (
+              {props.onImportChat && (
                 <button
                   type="button"
                   onClick={(event) => openFromMenu(event, () => props.onImportChat?.(bot))}
@@ -312,7 +308,7 @@ export function BotBranch(
               )}
             </div>
             <div className="action-menu-group">
-              {bot && library && (
+              {library && (
                 <button
                   type="button"
                   onClick={(event) => openFromMenu(event, () => setEditingDefaults(true))}
@@ -321,7 +317,7 @@ export function BotBranch(
                   {'기본 페르소나'}
                 </button>
               )}
-              {bot?.kind === 'bot' && props.onBotTheme && (
+              {bot.kind === 'bot' && props.onBotTheme && (
                 <button
                   type="button"
                   onClick={(event) => openFromMenu(event, () => props.onBotTheme?.(bot))}
@@ -344,7 +340,7 @@ export function BotBranch(
             </div>
           </ActionMenu>
           <IconButton
-            label={`${bot?.title ?? '봇'} 새 채팅`}
+            label={`${bot.title} 새 채팅`}
             icon={AddIcon}
             disabled={busy}
             onClick={() => void start()}
@@ -353,7 +349,7 @@ export function BotBranch(
       </div>
       {expanded && (
         <div className="bot-branch-chats">
-          <nav aria-label={`${bot?.title ?? '봇'}의 채팅 목록`}>
+          <nav aria-label={`${bot.title}의 채팅 목록`}>
             <section
               className={`bot-folder bot-folder-unfiled ${dropBeforeId === null ? 'drop-folder' : ''}`}
               onDragOver={(event) => over(event, firstHiddenId())}
@@ -458,7 +454,7 @@ export function BotBranch(
           {error}
         </p>
       )}
-      {editingDefaults && bot && library && (
+      {editingDefaults && library && (
         <BotDefaultPersona bot={bot} library={library} onClose={() => setEditingDefaults(false)} />
       )}
       <Dialog

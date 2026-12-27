@@ -1,3 +1,4 @@
+import type { ChatsByBot } from '../story/chat-activity-summaries.js';
 import { narrativeGraphQuery } from './narrative-graph-query.js';
 import { libraryEndpoints, resourceEditorEndpoints } from '#contracts';
 import { useQueryClient } from '@tanstack/react-query';
@@ -91,7 +92,7 @@ export function LibraryPanel({
   onTabChange,
   onDirtyChange,
   onEditingChange,
-  recentChatByContent,
+  chatsByBot,
   onContinueChat,
   headerLeading,
   headerTrailing,
@@ -122,7 +123,7 @@ export function LibraryPanel({
   onTabChange?: (tab: PrimaryLibraryTab) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onEditingChange?: (editing: boolean) => void;
-  recentChatByContent?: Record<string, string>;
+  chatsByBot?: ChatsByBot;
   onContinueChat?: (chatId: string) => void;
   headerLeading?: ReactNode;
   headerTrailing?: ReactNode;
@@ -504,7 +505,7 @@ ${warnings[1]}`
                 <>
                   <button
                     type="button"
-                    className="secondary"
+                    className="secondary library-new-bot"
                     title="Risu 카드(.charx) 형식의 새 봇 만들기"
                     onClick={openNew}
                   >
@@ -645,7 +646,7 @@ ${warnings[1]}`
           onUse={applyRole}
           onConfigureChat={onConfigureStartStory}
           onBotTheme={onBotTheme}
-          recentChats={recentChatByContent}
+          chatsByBot={chatsByBot}
           onContinueChat={onContinueChat}
           onDuplicate={(item) => void openContent(item, 'clone')}
           onMove={(item) => setMoving([{ kind: 'content', id: item.id }])}
@@ -695,6 +696,8 @@ ${warnings[1]}`
           chatCount={chatCount}
           onNavigateTab={(next) => navigate(next)}
           onOpenContent={openContent}
+          chatsByBot={chatsByBot}
+          onContinueChat={onContinueChat}
           onOpenNew={openNew}
           onOpenNewWork={tab === 'bot' ? () => setCreatingWork(true) : undefined}
           onStartMove={setMoving}

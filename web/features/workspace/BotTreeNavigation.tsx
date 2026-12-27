@@ -38,7 +38,7 @@ import {
   NewStory,
   PromptLibrary,
 } from './deferred-panels.js';
-import { chatActivitySummaries } from '../story/chat-activity-summaries.js';
+import { chatActivitySummaries, type ChatsByBot } from '../story/chat-activity-summaries.js';
 import { useActivityFeed } from './useActivityFeed.js';
 import { ActivityNavigation } from './ActivityNavigation.js';
 import { NavigationModeTabs } from './NavigationModeTabs.js';
@@ -109,6 +109,7 @@ export function NavigationQuickActions({
 }
 export const BotNavigation = memo(function BotNavigation(
   props: Props & {
+    chatsByBot: ChatsByBot;
     onLibraryChanged: () => Promise<void>;
     libraryError?: string | null;
     onSearch: () => void;
@@ -129,6 +130,7 @@ export const BotNavigation = memo(function BotNavigation(
   const {
     library,
     chats,
+    chatsByBot,
     selected,
     destination,
     onLibrary,
@@ -197,21 +199,10 @@ export const BotNavigation = memo(function BotNavigation(
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
   const [dropSide, setDropSide] = useState<'before' | 'after' | 'inside'>('inside');
-  const latest = useMemo(() => {
-    const result = new Map<string, string>();
-    for (const chat of chats)
-      result.set(
-        chat.botId,
-        (chat.lastActivityAt ?? '') > (result.get(chat.botId) ?? '')
-          ? chat.lastActivityAt!
-          : (result.get(chat.botId) ?? '')
-      );
-    return result;
-  }, [chats]);
   const bots =
     library?.contents.filter(
       (bot) =>
-        latest.has(bot.id) ||
+        chatsByBot.has(bot.id) ||
         (canUseContentAs(bot, 'bot') && libraryCategory(library, bot) === 'bot')
     ) ?? [];
   const folders =
@@ -226,15 +217,6 @@ export const BotNavigation = memo(function BotNavigation(
     return new Set([...counts.entries()].filter(([, n]) => n > 1).map(([name]) => name));
   }, [bots]);
   const filterNeedle = treeFilter.trim().toLocaleLowerCase();
-  const chatsByBot = useMemo(() => {
-    const map = new Map<string, typeof chats>();
-    for (const chat of chats) {
-      const list = map.get(chat.botId);
-      if (list) list.push(chat);
-      else map.set(chat.botId, [chat]);
-    }
-    return map;
-  }, [chats]);
   const folderOf = (bot: Content) => {
     const id = library ? libraryFolderOf(library, { kind: 'content', id: bot.id }) : null;
     return folders.some((folder) => folder.id === id) ? id : null;
@@ -244,7 +226,7 @@ export const BotNavigation = memo(function BotNavigation(
     const fId = folderOf(bot);
     const fName = fId ? (folderNameById.get(fId) ?? '') : '';
     if (`${bot.title} ${fName}`.toLocaleLowerCase().includes(filterNeedle)) return true;
-    return (chatsByBot.get(bot.id) ?? []).some((chat) =>
+    return (chatsByBot.get(bot.id)?.ordered ?? []).some((chat) =>
       chat.title.toLocaleLowerCase().includes(filterNeedle)
     );
   };
@@ -291,7 +273,7 @@ export const BotNavigation = memo(function BotNavigation(
   }, [view]);
   const toggle = (key: string) =>
     setView((current) => ({ ...current, open: { ...current.open, [key]: !current.open[key] } }));
-  const recent = (bot: Content) => latest.get(bot.id) ?? '';
+  const recent = (bot: Content) => chatsByBot.get(bot.id)?.latest.lastActivityAt ?? '';
   type Entry = { key: string; title: string; at: string; bot?: Content; folder?: LibraryFolder };
   const sort = (entries: Entry[]) =>
     entries.sort((a, b) => {
@@ -457,7 +439,8 @@ export const BotNavigation = memo(function BotNavigation(
         key={entry.key}
         {...props}
         activities={activities}
-        botId={bot.id}
+        bot={bot}
+        botChats={chatsByBot.get(bot.id)?.ordered ?? []}
         duplicateTitle={duplicateBotTitles.has(bot.title)}
         folderName={fId ? folderNameById.get(fId) : undefined}
         chatFilter={filterNeedle ? treeFilter : ''}
