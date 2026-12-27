@@ -3177,12 +3177,15 @@ test('sidebar distinguishes duplicate-title native works and Risu cards and filt
   await expect(drawer).toBeVisible();
 
   // Reopen and collapse via toolbar toggle button.
+  const totalBots = await drawer.locator('.bot-branch-toggle').count();
+  expect(totalBots).toBeGreaterThanOrEqual(6);
   await drawerToggle.click();
   await expect(drawerFilter).toBeVisible();
   await drawerFilter.fill(sharedTitle);
+  await expect(drawer.locator('.bot-branch-toggle')).toHaveCount(2);
   await drawerToggle.click();
   await expect(drawerFilter).toBeHidden();
-  await expect(drawer.locator('.bot-branch-toggle')).toHaveCount(6);
+  await expect(drawer.locator('.bot-branch-toggle')).toHaveCount(totalBots);
 
   // Helper tab keeps its conversation search collapsed until header search toggles it.
   await drawer.getByRole('tab', { name: '도우미', exact: true }).click();
