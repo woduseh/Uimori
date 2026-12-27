@@ -1,11 +1,13 @@
 import { compareConnectionDisplayOrder, compareModelDisplayOrder } from '../../core/model-order.js';
-import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
-import { mapNativeWorkPortableTexts } from '../../core/portable-media-refs.js';
+import {
+  assertContentFormat,
+  finalizeContentRecord,
+  prepareContentInput,
+} from './content-input.js';
 import { queueImageCleanup } from '../db/unused-data.js';
 import { buildVersionMetadata } from '../db/version-summary.js';
 import { saveConnection } from '../providers/provider-connections.js';
 import { recordContentProfileEvents } from '../content-profile-events.js';
-import { assertRisuContentSource } from '../../core/risu-native.js';
 import { projectNativeRisuPackage } from '../risu/risu-native-projection.js';
 import {
   HttpError,
@@ -27,7 +29,7 @@ import {
 } from '../../core/prompt-combinations.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Store } from '../store.js';
 import type { IllustrationPreset } from '../../core/illustration-presets.js';
 import type { Palette } from '../../core/theme-palettes.js';
@@ -58,39 +60,18 @@ import {
   validateEditableRisuPrompt,
 } from '../../core/risu-prompt.js';
 
-import {
-  assertLegacyRisuPackage,
-  validateLegacyRisuPackage,
-  type RisuContent,
-} from '../../core/risu-content.js';
-import {
-  assertContentModuleReferences,
-  assertPackageReferences,
-  resolvePackageModules,
-} from './package-features.js';
+import type { RisuContent } from '../../core/risu-content.js';
+import { resolvePackageModules } from './package-features.js';
 import {
   contentImages,
-  contentModuleRefs,
   isAnyNativeContent,
   isLegacyRisuContent,
   isNativeModuleContent,
   isNativePersonaContent,
   isNativeWorkContent,
-  NATIVE_MODULE_FORMAT,
-  NATIVE_PERSONA_FORMAT,
-  NATIVE_WORK_FORMAT,
   type LegacyRisuContent,
-  type NativeModuleContent,
-  type NativePersonaContent,
-  type NativeWorkContent,
 } from '../../core/content-model.js';
-import { validateNativeModule, type NativeModule } from '../../core/native-module.js';
-import { validateNativePersona, type NativePersona } from '../../core/native-persona.js';
-import { independentTextMedia } from '../chat/chat-media.js';
 import { pruneEntityProjectionImagesInTransaction } from './narrative-graph-store.js';
-import { validateNativeWork, type NativeWork } from '../../core/native-work.js';
-import { assertPackageImageReferences } from '../illustration/package-image-references.js';
-import { assertPackageMediaReferences } from './package-media.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { ValidationError } from '../../core/validation-error.js';
 
@@ -312,120 +293,6 @@ export class ProductStore {
     });
     return saved;
   }
-  private finalizeContentRecord(
-    result: Row & ContentRef,
-    priorContent: Content | null,
-    prevalidated = false
-  ): void {
-    if (priorContent && priorContent.format !== result.format) {
-      const formatErr =
-        priorContent.format === NATIVE_PERSONA_FORMAT || result.format === NATIVE_PERSONA_FORMAT
-          ? 'NATIVE_PERSONA_INVALID'
-          : priorContent.format === NATIVE_MODULE_FORMAT || result.format === NATIVE_MODULE_FORMAT
-            ? 'NATIVE_MODULE_INVALID'
-            : 'NATIVE_WORK_INVALID';
-      throw new AppError(400, formatErr);
-    }
-    if (isNativeWorkContent(result)) {
-      try {
-        const validated = prevalidated ? result.work : validateNativeWork(result.work);
-        const { work: promoted, changed: mediaChanged } = mapNativeWorkPortableTexts(
-          validated,
-          (value) => independentTextMedia(this.store, value)
-        );
-        result.work = mediaChanged ? validateNativeWork(promoted) : promoted;
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw error;
-      }
-      assertPackageImageReferences(this.db, result.work.images);
-      assertPackageMediaReferences(this.db, result.work);
-      if (result.work.modules?.length) {
-        const keptModuleIds = priorContent
-          ? new Set(contentModuleRefs(priorContent).map((m) => m.id))
-          : undefined;
-        assertContentModuleReferences(this, [], result.work.modules, keptModuleIds);
-      }
-    } else if (isNativePersonaContent(result)) {
-      try {
-        const validated = prevalidated ? result.persona : validateNativePersona(result.persona);
-        let mediaChanged = false;
-        const promote = (value: string) => {
-          const next = independentTextMedia(this.store, value);
-          if (next !== value) mediaChanged = true;
-          return next;
-        };
-        const promoted: NativePersona = {
-          ...validated,
-          profileMd: promote(validated.profileMd),
-          ...(validated.documents
-            ? {
-                documents: validated.documents.map((doc) => ({
-                  ...doc,
-                  textMd: promote(doc.textMd),
-                })),
-              }
-            : {}),
-        };
-        result.persona = mediaChanged ? validateNativePersona(promoted) : promoted;
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw error;
-      }
-      const keptModuleIds = priorContent
-        ? new Set(contentModuleRefs(priorContent).map((m) => m.id))
-        : undefined;
-      assertContentModuleReferences(
-        this,
-        result.persona.images,
-        result.persona.modules,
-        keptModuleIds
-      );
-    } else if (isNativeModuleContent(result)) {
-      try {
-        const validated = prevalidated ? result.module : validateNativeModule(result.module);
-        let mediaChanged = false;
-        const promote = (value: string) => {
-          const next = independentTextMedia(this.store, value);
-          if (next !== value) mediaChanged = true;
-          return next;
-        };
-        const promoted: NativeModule = {
-          ...validated,
-          documents: validated.documents.map((doc) => ({
-            ...doc,
-            textMd: promote(doc.textMd),
-          })),
-        };
-        result.module = mediaChanged ? validateNativeModule(promoted) : promoted;
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw error;
-      }
-      const keptModuleIds = priorContent
-        ? new Set(contentModuleRefs(priorContent).map((m) => m.id))
-        : undefined;
-      assertContentModuleReferences(
-        this,
-        result.module.images,
-        result.module.modules,
-        keptModuleIds
-      );
-    } else if (result.package) {
-      result.package = validateLegacyRisuPackage({
-        ...result.package,
-        id: result.id,
-        revision: result.revision,
-        title: result.title,
-        description: result.description,
-        body: result.text,
-      });
-      const keptModuleIds = priorContent
-        ? new Set(contentModuleRefs(priorContent).map((m) => m.id))
-        : undefined;
-      assertPackageReferences(this, result.package, keptModuleIds);
-    }
-  }
   saveInTransaction<K extends ProductKind>(
     kind: K,
     value: ProductKindValue<K>,
@@ -452,7 +319,7 @@ export class ProductStore {
       revision: (prior?.revision ?? 0) + 1,
     };
     if (kind === 'content') {
-      this.finalizeContentRecord(result, prior as Content | null, prevalidatedContent);
+      finalizeContentRecord(this, result as Content, prior as Content | null, prevalidatedContent);
     }
     if (isProviderSetting(kind))
       this.db
@@ -531,191 +398,26 @@ export class ProductStore {
     }
     return result as ProductKindMap[K];
   }
-  private prepareContentInput(
-    value: unknown,
-    id?: string,
-    createId?: string
-  ): {
-    body: ProductKindValue<'content'>;
-    expected: number | undefined;
-    prevalidatedNative: boolean;
-  } {
-    const b = { ...record(value) };
-    const expected = id ? number(b.expectedRevision, 'revision') : undefined;
-    if (b.format !== undefined) {
-      if (b.format === NATIVE_WORK_FORMAT) {
-        fields(b, ['format', 'kind', 'title', 'description', 'work', 'expectedRevision']);
-        const kind = choice(b.kind ?? 'bot', ['bot'], 'content kind');
-        let work: NativeWork;
-        try {
-          work = validateNativeWork(b.work);
-        } catch (error) {
-          if (error instanceof ValidationError) throw validationAppError(error);
-          throw error;
-        }
-        const body: Omit<NativeWorkContent, 'id' | 'revision'> = {
-          format: NATIVE_WORK_FORMAT,
-          kind,
-          title: text(b.title, 'title', 200),
-          description: text(b.description ?? '', 'description', 4000, true),
-          work,
-        };
-        return { body, expected, prevalidatedNative: true };
-      }
-      if (b.format === NATIVE_PERSONA_FORMAT) {
-        fields(b, ['format', 'kind', 'title', 'description', 'persona', 'expectedRevision']);
-        const kind = choice(b.kind ?? 'persona', ['persona'], 'content kind');
-        let persona: NativePersona;
-        try {
-          persona = validateNativePersona(b.persona);
-        } catch (error) {
-          if (error instanceof ValidationError) throw validationAppError(error);
-          throw error;
-        }
-        const body: Omit<NativePersonaContent, 'id' | 'revision'> = {
-          format: NATIVE_PERSONA_FORMAT,
-          kind,
-          title: text(b.title, 'title', 200),
-          description: text(b.description ?? '', 'description', 4000, true),
-          persona,
-        };
-        return { body, expected, prevalidatedNative: true };
-      }
-      if (b.format === NATIVE_MODULE_FORMAT) {
-        fields(b, ['format', 'kind', 'title', 'description', 'module', 'expectedRevision']);
-        const kind = choice(b.kind ?? 'module', ['module'], 'content kind');
-        let mod: NativeModule;
-        try {
-          mod = validateNativeModule(b.module);
-        } catch (error) {
-          if (error instanceof ValidationError) throw validationAppError(error);
-          throw error;
-        }
-        const body: Omit<NativeModuleContent, 'id' | 'revision'> = {
-          format: NATIVE_MODULE_FORMAT,
-          kind,
-          title: text(b.title, 'title', 200),
-          description: text(b.description ?? '', 'description', 4000, true),
-          module: mod,
-        };
-        return { body, expected, prevalidatedNative: true };
-      }
-      throw new HttpError(400, 'Unsupported content format');
-    }
-    fields(b, [
-      'kind',
-      'title',
-      'description',
-      'text',
-      'loading',
-      'relatedIds',
-      'expectedRevision',
-      'package',
-    ]);
-    if (!Array.isArray(b.relatedIds) || b.relatedIds.length > 100)
-      throw new HttpError(400, 'Invalid related IDs');
-    if (
-      id &&
-      b.kind !== 'bot' &&
-      !b.package &&
-      this.db.prepare('SELECT 1 FROM chat_organization WHERE bot_id=? LIMIT 1').get(id)
-    )
-      throw new HttpError(400, 'A chat owner must remain available as a bot or package');
-    const kind = choice(b.kind, ['bot', 'persona', 'module'], 'content kind');
-    if (!id && b.package === undefined && kind === 'persona') {
-      const title = text(b.title, 'title', 200);
-      const description = text(b.description, 'description', 4000, true);
-      const profileMd = text(b.text, 'text', SOURCE_TEXT_MAX_CHARS, true);
-      choice(b.loading, ['pinned', 'discoverable'], 'loading');
-      for (const x of b.relatedIds) text(x, 'related ID', 100);
-      const body: Omit<NativePersonaContent, 'id' | 'revision'> = {
-        format: NATIVE_PERSONA_FORMAT,
-        kind: 'persona',
-        title,
-        description,
-        persona: validateNativePersona({ version: 1, profileMd, images: [] }),
-      };
-      return { body, expected: undefined, prevalidatedNative: true };
-    }
-    let packageInput = b.package;
-    if (packageInput === undefined) {
-      const card = {
-        name: text(b.title, 'title', 200),
-        description: text(b.text, 'text', SOURCE_TEXT_MAX_CHARS, true),
-        creator_notes: text(b.description, 'description', 4000, true),
-        first_mes: '',
-        character_book: { entries: [] },
-        extensions: { risuai: {} },
-      };
-      packageInput = {
-        version: 2,
-        id: createId ?? id ?? randomUUID(),
-        revision: 1,
-        title: card.name,
-        description: card.creator_notes,
-        body: card.description,
-        lore: [],
-        nativeRisu: {
-          version: 1,
-          card,
-          assets: [],
-          sourceHash: createHash('sha256').update(JSON.stringify(card)).digest('hex'),
-        },
-      };
-    }
-    if (packageInput && record(packageInput).nativeRisu) {
-      const raw = record(packageInput);
-      try {
-        assertRisuContentSource(raw.nativeRisu);
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw new HttpError(
-          400,
-          error instanceof Error ? error.message : 'PACKAGE_NATIVE_RISU_INVALID'
-        );
-      }
-      const { imageHandoff: _old, loreFolders: _folders, ...rest } = raw;
-      packageInput = rest;
-    }
-    assertLegacyRisuPackage(packageInput);
-    const pkg = projectNativeRisuPackage(packageInput, kind).pkg;
-    const body = {
-      kind,
-      title: text(pkg.title, 'title', 200),
-      description: text(pkg.description, 'description', 4000, true),
-      text: text(pkg.body ?? '', 'text', SOURCE_TEXT_MAX_CHARS, !!b.package),
-      loading: choice(b.loading, ['pinned', 'discoverable'], 'loading'),
-      relatedIds: [...new Set(b.relatedIds.map((x: unknown) => text(x, 'related ID', 100)))],
-      package: pkg,
-    };
-    return { body: body as ProductKindValue<'content'>, expected, prevalidatedNative: false };
-  }
   validateContentDryRun(value: unknown, id?: string): void {
     const raw = record(value);
     const expected = id ? number(raw.expectedRevision, 'revision') : undefined;
     const prior = id ? this.editable('content', id, expected) : null;
-    if (prior) {
-      const nextFormat = typeof raw.format === 'string' ? raw.format : undefined;
-      if (nextFormat !== prior.format) {
-        const formatErr =
-          prior.format === NATIVE_PERSONA_FORMAT || nextFormat === NATIVE_PERSONA_FORMAT
-            ? 'NATIVE_PERSONA_INVALID'
-            : prior.format === NATIVE_MODULE_FORMAT || nextFormat === NATIVE_MODULE_FORMAT
-              ? 'NATIVE_MODULE_INVALID'
-              : 'NATIVE_WORK_INVALID';
-        throw new AppError(400, formatErr);
-      }
-    }
-    const { body, prevalidatedNative } = this.prepareContentInput(value, id);
+    assertContentFormat(prior, typeof raw.format === 'string' ? raw.format : undefined);
+    const { body, prevalidatedNative } = prepareContentInput(this.store, value, id);
     const candidate: Row & ContentRef = {
       ...body,
       id: id ?? randomUUID(),
       revision: (prior?.revision ?? 0) + 1,
     };
-    this.finalizeContentRecord(candidate, prior as Content | null, prevalidatedNative);
+    finalizeContentRecord(this, candidate as Content, prior, prevalidatedNative);
   }
   content(value: unknown, id?: string, inTransaction = false, createId?: string) {
-    const { body, expected, prevalidatedNative } = this.prepareContentInput(value, id, createId);
+    const { body, expected, prevalidatedNative } = prepareContentInput(
+      this.store,
+      value,
+      id,
+      createId
+    );
     const save = () =>
       this.saveInTransaction(
         'content',
@@ -967,10 +669,8 @@ export class ProductStore {
       const target = group.findIndex((item) => item.id === targetId);
       if (target < 0) throw new HttpError(400, 'Move target outside the list');
       group.splice(target + (position === 'after' ? 1 : 0), 0, moving!);
-      const update = this.db.prepare(
-        kind === 'model'
-          ? "UPDATE provider_settings SET body=json_set(body, '$.displayOrder', ?) WHERE kind=? AND id=?"
-          : "UPDATE provider_settings SET body=json_set(body, '$.displayOrder', ?) WHERE kind=? AND id=?"
+      const update = this.store.stmt(
+        "UPDATE provider_settings SET body=json_set(body, '$.displayOrder', ?) WHERE kind=? AND id=?"
       );
       group.forEach((item, order) => {
         if (item.displayOrder !== order) update.run(order, kind, item.id);
