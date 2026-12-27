@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
+import { NATIVE_TRANSFER_SUPPORTED_VERSIONS } from '../core/native-transfer.js';
+import { getSettingsCategories } from '../web/features/settings/settings-categories.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -104,6 +106,10 @@ test('all README, AGENTS, docs/*.md, docs/dev/*.md and SKILL.md file paths, npm 
 
   const docFiles = collectVerifiedDocs();
   expect(docFiles.length).toBeGreaterThanOrEqual(45);
+  const productGuides = docFiles.filter((file) => dirname(file) === join(root, 'docs'));
+  const modelSettings = getSettingsCategories(true).filter(
+    ({ key }) => key === 'models' || key === 'generation'
+  );
 
   const problems: string[] = [];
   for (const filePath of docFiles) {
@@ -126,6 +132,7 @@ test('all README, AGENTS, docs/*.md, docs/dev/*.md and SKILL.md file paths, npm 
     }
 
     const prose = stripFencedCodeBlocks(raw).replace(/`[^`\n]+`/gu, '');
+    const linkedFiles = new Set<string>();
     for (const match of prose.matchAll(MARKDOWN_LINK_REF)) {
       const href = match[1]!;
       if (/^(?:https?:|mailto:|skill:)/iu.test(href)) continue;
@@ -133,6 +140,7 @@ test('all README, AGENTS, docs/*.md, docs/dev/*.md and SKILL.md file paths, npm 
       const targetPart = (hashIndex === -1 ? href : href.slice(0, hashIndex)).split('?')[0]!;
       const rawAnchor = hashIndex === -1 ? undefined : href.slice(hashIndex + 1);
       const targetPath = targetPart ? resolve(dirname(filePath), targetPart) : filePath;
+      linkedFiles.add(targetPath);
 
       if (!existsSync(targetPath)) {
         problems.push(`${relDoc}: broken link target ${href}`);
@@ -146,9 +154,35 @@ test('all README, AGENTS, docs/*.md, docs/dev/*.md and SKILL.md file paths, npm 
         }
       }
     }
+
+    if (relDoc === 'README.md' || relDoc === 'README.ko.md') {
+      for (const guide of productGuides) {
+        if (!linkedFiles.has(guide)) {
+          problems.push(`${relDoc}: missing guide link to ${relative(root, guide)}`);
+        }
+      }
+    }
+
+    // Search aliases such as 작업 동작 can outlive the visible section they used to name.
+    for (const [, page, section] of prose.matchAll(/\*\*설정 → ([^*\n]+?) → ([^*\n]+?)\*\*/gu)) {
+      const category = modelSettings.find(({ label }) => label === page);
+      if (!category) continue;
+      const first = section!.split(' → ')[0];
+      if (!category.destinations?.some(({ group, label }) => (group || label) === first)) {
+        problems.push(`${relDoc}: unknown settings path ${page} → ${section}`);
+      }
+    }
   }
 
   expect(problems, `Broken references in repository docs:\n${problems.join('\n')}`).toEqual([]);
+});
+
+test('the transfer guide documents each supported payload version', () => {
+  const guide = readFileSync(join(root, 'docs', 'NATIVE-TRANSFER.md'), 'utf8');
+  const versions = Array.from(guide.matchAll(/^\s*- \*\*v(\d+)\*\*/gmu), (match) =>
+    Number(match[1])
+  );
+  expect(versions).toEqual(NATIVE_TRANSFER_SUPPORTED_VERSIONS);
 });
 
 test('repository docs stay aligned with current schema version and db_query views', () => {
@@ -173,6 +207,7 @@ test('repository docs stay aligned with current schema version and db_query view
   expect(migrationsDoc).toContain(`스키마 ${minSchemaVersion}~${schemaVersion}`);
   const updatesDoc = readFileSync(join(root, 'docs', 'UPDATES.md'), 'utf8');
   expect(updatesDoc).toContain(`스키마 **${schemaVersion}**`);
+  expect(updatesDoc).toContain(`| ${minSchemaVersion}~${schemaVersion} | 현재 버전 |`);
   const tailscaleDoc = readFileSync(join(root, 'docs', 'TAILSCALE-DEPLOY.md'), 'utf8');
   expect(tailscaleDoc).toContain(`스키마 ${schemaVersion}`);
   expect(tailscaleDoc).toContain(`스키마 ${minSchemaVersion}`);

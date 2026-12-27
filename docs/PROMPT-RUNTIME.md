@@ -23,7 +23,7 @@ Uimori는 두 가지 프롬프트 프로그램과 실행 파이프라인을 함�
 - **Risu 훅 안전 호환**:
   - 순수 `triggerlua`(`onStart`, `onInput`, `onOutput`, `onButtonClick`, `editDisplay`, `editInput`, `editOutput`)가 포함된 Risu 카드·모듈은 네이티브 창작 프리셋과 함께 **Semantic Prompt IR (`uimori-semantic-ir-1`)** 경로로 바로 실행돼요.
   - 요청 메시지를 직접 변형하는 `editRequest`/`request` 훅이 포함된 Risu 카드·모듈이 감지되면 실행 직전(`prepareNativeRisuRequest`)에 Semantic IR을 인메모리 논리 메시지 배열로 안전하게 평탄화해 훅을 통과시켜요. 이때 `turnDirectives`를 `immutableTranscript` 직후(`turnContext`와 `currentInput` 모두 앞)에 정렬하고, 원본 semantic 메타·파트 정보와 프로바이더별 안전 로워링(Anthropic `<story_opening/>` 가드 및 mid-system 폴딩, Gemini 4 `system_input` 유지)을 함께 보존해요(미리보기에서는 실제 실행 시 적용됨을 `NATIVE_EDIT_REQUEST_DEFERRED`로 안내해요).
-- **교환 규격**: 네이티브 창작·번역 프리셋은 모두 `.risup` 내보내기를 지원하지 않으며 [독립 자료 교환](NATIVE-TRANSFER.md)(`.uimori` v3+, 네이티브 페르소나·모듈과 함께 묶으면 v8)으로 무손실 교환해요. 자세한 서사·연출 동작은 [네이티브 작품과 서사 엔진](NARRATIVE.md)과 [기본 제공 프롬프트](BUILTIN-PROMPTS.md)를 참고해요.
+- **교환 규격**: 네이티브 창작·번역 프리셋은 모두 `.risup` 내보내기를 지원하지 않으며 [독립 자료 교환](NATIVE-TRANSFER.md)(`.uimori` v3 이상, 네이티브 페르소나·모듈 포함 시 최소 v8, 연결 모듈이 있는 네이티브 작품 포함 시 v9)으로 무손실 교환해요. 자세한 서사·연출 동작은 [네이티브 작품과 서사 엔진](NARRATIVE.md)과 [기본 제공 프롬프트](BUILTIN-PROMPTS.md)를 참고해요.
 
 ## 레거시 Risu 프롬프트 저장과 편집
 
@@ -39,7 +39,11 @@ RISUP 가져오기는 프롬프트 관련 필드만 선택해요. API 키·연�
 
 채팅 옵션은 프리셋에 더해 연결 모듈의 `customModuleToggle`과 카드의 `extensions.risuai.toggles`를 합쳐 계산해요. 이 합산은 원본 프리셋을 수정하지 않아요. 같은 키의 호환되는 정의는 한 값을 공유하고, 타입이나 선택값 구성이 다르면 충돌을 알려요. 한글·점 등 원래 키를 CBS의 `toggle_<원래 키>`로 전달하며 객체 예약키는 충돌 없는 호스트 ID로 표시해요. 카드·모듈 값도 채팅 고정·다음 요청의 정의 해시와 예약 트랜잭션으로 보호해요. 모델·연결·샘플링 선택은 토글 원본으로 덮어쓰지 않아요.
 
-일반적인 지속 조건은 **메모·정정**에 적어요. **채팅 설정 → 생성 설정 → 모델과 프롬프트**의 **작가 노트**는 현재 채팅에만 저장하고 본문용 Risu `authornote` 슬롯과 `{{authornote}}` CBS에 같은 값으로 제공해요. 비워 두면 프리셋의 `authornote` 기본값이 기존처럼 사용돼요. 이 값은 구조화된 사용자 메모·정정과 별개이며, 번역 프롬프트에는 채팅별 작가 노트를 주입하지 않아요. 독립 채팅 복사와 개인 채팅 백업에서는 이어 쓰기 설정으로 함께 보존해요.
+**디렉팅 보드 → 작가 노트** 또는 **채팅 설정 → 생성 설정 → 모델과 프롬프트**에서 적은 작가 노트는 해당 채팅의 집필 지침이에요. 한 장면에만 쓸 지시라면 다음 요청 전에 지워 주세요.
+
+- 네이티브 창작 프롬프트에서는 비어 있지 않은 노트를 `<authors_note>`로 감싸 장면 문맥(`turnFrame`)에 넣어요.
+- Risu 프롬프트에서는 `authornote` 슬롯과 `{{authornote}}` CBS에 제공해요. 비워 두면 프리셋의 기본값을 사용해요.
+- 채팅의 작가 노트는 번역 프롬프트에 넣지 않아요. 독립 채팅 사본과 채팅 백업에는 보존해요. 특정 장면부터 적용할 사실과 정정은 [메모·정정](USAGE.md#이야기-기억과-컨텍스트메모)에 적어요.
 
 기본 제공 Phēmē·Hermēneía는 네이티브 정본 형식으로 제공돼요. [기본 제공 프롬프트](BUILTIN-PROMPTS.md)를 참고해요.
 
