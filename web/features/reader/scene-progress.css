@@ -71,6 +71,7 @@
 }
 .scene-progress .scene-progress-stop {
   position: absolute;
+  --scene-stop-size: var(--control-h-inline);
 }
 .scene-progress-stop > button,
 .scene-progress-stop > .action-menu > summary {
@@ -78,18 +79,36 @@
   border: 0;
   color: var(--muted);
   background: transparent;
-  min-width: var(--control-h-inline);
-  min-height: var(--control-h-inline);
-  height: var(--control-h-inline);
-  width: var(--control-h-inline);
+  min-width: var(--scene-stop-size);
+  min-height: var(--scene-stop-size);
+  height: var(--scene-stop-size);
+  width: var(--scene-stop-size);
   display: grid;
   place-items: center;
 }
-.scene-progress-stop > .action-menu > summary {
+.scene-progress-count {
+  display: grid;
+  place-items: center;
+  width: var(--control-h-inline);
+  height: var(--control-h-inline);
   font-size: var(--font-small);
   color: var(--accent-text);
   background: var(--accent-soft);
   border-radius: 50%;
+}
+.scene-progress-stop .action-menu-body button {
+  padding-block: 4px;
+  min-width: 0;
+}
+.scene-progress-stop .action-menu-body button img {
+  flex: none;
+  border-radius: var(--radius-small);
+  object-fit: cover;
+}
+.scene-progress-stop .action-menu-body button small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
 }
 .scene-progress-stop .action-menu-body button span {
   overflow: hidden;
@@ -149,20 +168,22 @@
   }
 }
 .scene-progress-dialog {
-  height: 68px;
+  /* Keep the slider and scene list still as bookmarks arrive. */
+  height: 90px;
   margin: 0 12px 8px;
 }
 .scene-progress-dialog input[type="range"] {
-  top: 10px;
+  top: 32px;
   height: var(--control-h);
 }
 .scene-progress-dialog .scene-progress-track {
-  top: 30px;
+  top: 52px;
   height: 3px;
 }
 .scene-progress-dialog .scene-progress-stop {
-  top: 0;
-  margin-left: -12px;
+  --scene-stop-size: var(--control-h);
+  top: -12px;
+  margin-left: calc(var(--scene-stop-size) * -0.5);
   background: var(--panel);
 }
 .scene-progress-dialog .scene-progress-preview {

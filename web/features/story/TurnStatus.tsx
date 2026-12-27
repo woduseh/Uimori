@@ -20,6 +20,26 @@ export const statusGlyph = {
   uncertain: UncertainIcon,
 } as const;
 
+export function TurnStatusLabel({
+  quiet,
+  className,
+  children,
+}: {
+  quiet: boolean;
+  className: string;
+  children: ReactNode;
+}) {
+  const labelClass = quiet ? 'sr-only' : className;
+  // Chromium suppresses scroll anchoring when an existing node switches to
+  // or from absolute positioning (.sr-only). Replace just the label so a
+  // change in job status above the viewport can't move the manuscript.
+  return (
+    <span key={labelClass} className={labelClass}>
+      {children}
+    </span>
+  );
+}
+
 type Props = {
   tone: StatusTone;
   text: string;
@@ -76,9 +96,9 @@ export function TurnStatus({
           <span className={`turn-status turn-status-${tone}`} aria-hidden="true">
             <Glyph size={16} className={tone === 'running' ? 'activity-spinner' : undefined} />
           </span>
-          <span className={quiet ? 'sr-only' : 'turn-activity-text'}>
+          <TurnStatusLabel quiet={quiet} className="turn-activity-text">
             {quiet ? `작업 현황: ${text}` : text}
-          </span>
+          </TurnStatusLabel>
           {elapsed && <small>{elapsed}</small>}
           <DropdownIcon size={14} aria-hidden="true" className="turn-activity-chevron" />
         </span>

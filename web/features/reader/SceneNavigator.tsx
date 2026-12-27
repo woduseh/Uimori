@@ -1,4 +1,7 @@
+import { ArrowLeftRight } from 'lucide-react';
+import { visibleTranslationJob } from '../../../core/translation-display.js';
 import { formatDate, formatNumber } from '../../lib/format.js';
+import { toggleSceneTranslation } from './reader-interaction-hub.js';
 import { themeBodyScroll, THEME_BODY_SCROLL_SELECTOR } from '../settings/theme-body-scroll.js';
 import { BookmarkList } from './Bookmarks.js';
 import { SceneProgress } from './SceneProgress.js';
@@ -159,6 +162,8 @@ export const SceneNavigator = memo(function SceneNavigator({
     if (listOpen) resetListToCurrent();
   }, [listOpen]);
   const active = entries[index];
+  const activeSource = open && detail.sources.find((source) => source.id === active?.id);
+  const canSwitch = activeSource && !!visibleTranslationJob(activeSource, detail.jobs)?.result;
   const last = entries.at(-1);
   const canGoLatest = awayFromBottom || last?.id !== detail.reader.order.at(-1);
   useEffect(() => {
@@ -226,6 +231,23 @@ export const SceneNavigator = memo(function SceneNavigator({
     <Dialog
       open={open}
       title={'장면 목록'}
+      headerActions={
+        canSwitch && (
+          <button
+            type="button"
+            className="secondary scene-language-toggle"
+            aria-label="읽던 위치에서 원문과 번역 전환"
+            onClick={() => {
+              toggleSceneTranslation(reader.current, active.id);
+              setOpen(false);
+            }}
+          >
+            원문
+            <ArrowLeftRight size={16} aria-hidden="true" />
+            번역
+          </button>
+        )
+      }
       onClose={() => setOpen(false)}
       onAfterClose={() => {
         (compact ? compactListOpener?.current : railListOpener.current)?.focus({
@@ -267,11 +289,7 @@ export const SceneNavigator = memo(function SceneNavigator({
           type="search"
           form={searchTarget === 'manuscript' ? searchFormId : undefined}
           aria-label={'장면 검색어'}
-          placeholder={
-            searchTarget === 'scenes'
-              ? '장면 번호, 이름 또는 요청으로 찾기'
-              : '본문, 번역, 요청으로 찾기'
-          }
+          placeholder={searchTarget === 'scenes' ? '장면 번호, 이름, 요청' : '본문, 번역, 요청'}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);

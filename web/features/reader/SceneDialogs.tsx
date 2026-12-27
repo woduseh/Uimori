@@ -73,7 +73,12 @@ export function SceneRewriteDialog({
         />
       </label>
       <div className="form-actions">
-        <button type="button" className="secondary" disabled={!!pending} onClick={onClose}>
+        <button
+          type="button"
+          className={onCheckRequest ? 'secondary' : 'secondary rewrite-optional-close'}
+          disabled={!!pending}
+          onClick={onClose}
+        >
           {'닫기'}
         </button>
         {onCheckRequest ? (

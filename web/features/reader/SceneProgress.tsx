@@ -1,5 +1,5 @@
 import { Bookmark, Image } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { useBookmarks } from './Bookmarks.js';
@@ -17,7 +17,8 @@ import './scene-progress.css';
 function useSceneTrack(reader: RefObject<HTMLDivElement | null>, sourceId: string) {
   const [track, setTrack] = useState<SceneTrack | null>(null);
   const [fraction, setFraction] = useState(0);
-  useEffect(() => {
+  // Mount the track before the scene dialog paints so its controls stay in place.
+  useLayoutEffect(() => {
     const node = reader.current;
     const source = document.getElementById('source-' + sourceId);
     if (!node || !source || !node.contains(source)) return;
@@ -109,7 +110,10 @@ export function SceneProgress({
     resize.observe(node);
     return () => resize.disconnect();
   }, [measureWidth]);
-  const groups = useMemo(() => groupSceneStops(stops, height || width), [stops, height, width]);
+  const groups = useMemo(
+    () => groupSceneStops(stops, height || width, layout === 'dialog' ? 44 : 24),
+    [stops, height, width, layout]
+  );
   if (!track) return null;
   const vertical = layout === 'rail';
   const position = (f: number) => (vertical ? { top: `${f * 100}%` } : { left: `${f * 100}%` });
@@ -131,7 +135,11 @@ export function SceneProgress({
     <button
       type="button"
       key={mark.id}
-      aria-label={mark.bookmark ? mark.label : `삽화 ${percent(mark.fraction)}`}
+      aria-label={
+        mark.bookmark
+          ? mark.label
+          : `${mark.illustrationNumber}번째 삽화, ${percent(mark.fraction)}, ${mark.label}`
+      }
       onPointerEnter={() => setHover(mark)}
       onPointerLeave={() => setHover(null)}
       onFocus={() => setHover(mark)}
@@ -143,10 +151,17 @@ export function SceneProgress({
     >
       {mark.bookmark ? (
         <Bookmark size={12} aria-hidden="true" />
+      ) : grouped && mark.thumbnail ? (
+        <img src={mark.thumbnail} alt="" width={40} height={40} loading="lazy" decoding="async" />
       ) : (
         <Image size={12} aria-hidden="true" />
       )}
-      {grouped && <span>{mark.label}</span>}
+      {grouped && (
+        <>
+          <span>{mark.label}</span>
+          <small>{percent(mark.fraction)}</small>
+        </>
+      )}
     </button>
   );
   return (
@@ -201,7 +216,7 @@ export function SceneProgress({
               ) : (
                 <ActionMenu
                   label={`가까운 위치 ${marks.length}개`}
-                  summary={<span>{marks.length}</span>}
+                  summary={<span className="scene-progress-count">{marks.length}</span>}
                   align="start"
                 >
                   {marks.map((mark) => stopButton(mark, true))}
@@ -215,7 +230,7 @@ export function SceneProgress({
             style={vertical ? position(preview) : undefined}
           >
             <strong>{percent(preview)}</strong>
-            {vertical && stop?.image && <img src={stop.image.src} alt="" />}
+            {vertical && stop?.thumbnail && <img src={stop.thumbnail} alt="" />}
             {line && <span>{line}</span>}
           </span>
         </>

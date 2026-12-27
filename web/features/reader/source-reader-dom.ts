@@ -12,6 +12,7 @@ export type AnchorPosition = {
   indexRatio: number;
   scrollRatio: number;
   top: number;
+  height: number;
   scrollport: HTMLElement;
   count: number;
 };
@@ -63,18 +64,20 @@ export function currentAnchor(container: HTMLElement | null): AnchorPosition | u
       return rect.bottom > viewport.top && rect.top < viewport.bottom;
     });
     const nearest = elements[index];
+    const bounds = nearest?.getBoundingClientRect();
     const scrollRatio =
       containerRect.height > 1
         ? Math.min(1, Math.max(0, (viewport.top - containerRect.top) / containerRect.height))
         : 0;
-    return nearest
+    return bounds
       ? {
           anchors: nearest.dataset.blockAnchor!.split(' '),
           index,
           indexRatio: elements.length > 1 ? index / (elements.length - 1) : 0,
           scrollRatio,
           count: elements.length,
-          top: nearest.getBoundingClientRect().top,
+          top: bounds.top,
+          height: bounds.height,
           scrollport: outer,
         }
       : {
@@ -84,6 +87,7 @@ export function currentAnchor(container: HTMLElement | null): AnchorPosition | u
           scrollRatio,
           count: elements.length,
           top: viewport.top,
+          height: 0,
           scrollport: outer,
         };
   }
@@ -95,14 +99,16 @@ export function currentAnchor(container: HTMLElement | null): AnchorPosition | u
       ? scrollport.scrollTop / (scrollport.scrollHeight - scrollport.clientHeight)
       : 0;
   const index = location?.block ? elements.indexOf(location.block) : -1;
-  return location?.block
+  const bounds = location?.block?.getBoundingClientRect();
+  return location?.block && bounds
     ? {
         anchors: location.block.dataset.blockAnchor!.split(' '),
         index,
         indexRatio: elements.length > 1 && index >= 0 ? index / (elements.length - 1) : scrollRatio,
         scrollRatio,
         count: elements.length,
-        top: location.block.getBoundingClientRect().top,
+        top: bounds.top,
+        height: bounds.height,
         scrollport,
       }
     : undefined;
@@ -125,7 +131,17 @@ export function restoreScrollAnchor(container: HTMLElement | null, previous: Anc
           ]
         : undefined);
   if (target) {
-    previous.scrollport.scrollTop += target.getBoundingClientRect().top - previous.top;
+    const bounds = target.getBoundingClientRect();
+    const top = previous.scrollport.getBoundingClientRect().top;
+    const clipped = top - previous.top;
+    // A fixed pixel offset can skip the whole paragraph when the other
+    // language is much shorter. Keep the same share of that paragraph in view.
+    const targetTop =
+      clipped >= bounds.height && previous.height > 0
+        ? top - bounds.height * Math.min(1, clipped / previous.height)
+        : previous.top;
+    previous.scrollport.scrollTop += bounds.top - targetTop;
+    return { index: elements.indexOf(target), top: targetTop };
   } else if (container && previous.scrollRatio > 0) {
     const rect = container.getBoundingClientRect();
     const viewport = previous.scrollport.getBoundingClientRect();

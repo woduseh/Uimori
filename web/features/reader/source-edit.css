@@ -435,7 +435,7 @@
   }
 }
 @media (max-width: 370px) {
-  .source-retry-dialog .form-actions:has(> button:nth-child(3)) > button:first-child {
+  .source-retry-dialog .rewrite-optional-close {
     display: none;
   }
 }

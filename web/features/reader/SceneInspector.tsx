@@ -25,7 +25,7 @@ import { SceneReceipt } from './SceneUsage.js';
 import { AuxiliaryError, JobActions, jobPayloadRecord, jobTitle } from './SceneJobWidgets.js';
 import { PartialResponse, StreamingResponse } from './StreamingResponse.js';
 import { CopyTextButton, TaskStatusBadge, taskStatusTone } from '../story/TaskHistory.js';
-import { statusGlyph } from '../story/TurnStatus.js';
+import { statusGlyph, TurnStatusLabel } from '../story/TurnStatus.js';
 import {
   IllustrationPhases,
   IllustrationUsageReportView,
@@ -171,11 +171,11 @@ function LinkedJob({
           className={tone === 'running' ? 'activity-spinner' : undefined}
         />
         <span>{`${String(!!job.result?.mock) === 'true' ? `모의 ${jobTitle(job)}` : `${jobTitle(job)}`}`}</span>
-        <span className={job.status === 'completed' ? 'sr-only' : 'scene-job-state'}>
+        <TurnStatusLabel quiet={job.status === 'completed'} className="scene-job-state">
           {job.kind === 'translation' && job.status === 'running' && job.executionMode === 'batch'
             ? `${asyncExecutionLabel(job.executionProtocol)} 처리 중`
             : (labels[job.status] ?? job.status)}
-        </span>
+        </TurnStatusLabel>
       </span>
       {expanded && (
         <div className="scene-job-detail">
@@ -228,11 +228,11 @@ function LinkedIllustrations({
             ? `삽화 ${formatNumber(Number(progress.completed))}/${formatNumber(Number(progress.total))}`
             : '삽화'}
         </span>
-        <span className={expanded ? 'scene-job-state' : 'sr-only'}>
+        <TurnStatusLabel quiet={!expanded} className="scene-job-state">
           {progress.status === 'partial'
             ? '위치 확인 필요'
             : (labels[progress.status] ?? progress.status)}
-        </span>
+        </TurnStatusLabel>
       </span>
       {expanded && (
         <div className="scene-job-detail">
