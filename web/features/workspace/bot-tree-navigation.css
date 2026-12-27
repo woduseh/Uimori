@@ -156,6 +156,7 @@
 .bot-tree-filter > input:focus-visible {
   border-color: var(--accent-line);
   background: var(--panel);
+  outline-offset: -2px;
 }
 .bot-tree-filter-empty {
   margin: 12px 6px;
@@ -185,7 +186,13 @@
   background: var(--nav-item-hover);
   color: var(--text);
 }
-.bot-tree-toolbar > .bot-tree-folder-add {
+.bot-tree-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.bot-tree-toolbar-btn {
   flex: none;
   width: 32px;
   min-width: 32px;
@@ -195,12 +202,26 @@
   background: transparent;
   color: var(--muted);
 }
+.bot-tree-toolbar-btn.is-open {
+  background: var(--nav-item-hover);
+  color: var(--text);
+}
+.bot-tree-toolbar-btn.is-active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-line) 45%, transparent);
+  color: var(--accent-text);
+}
 @media (hover: hover) {
   .bot-tree-toolbar > select.bot-tree-sort:hover:not(:disabled):not([readonly]),
-  .bot-tree-toolbar > .bot-tree-folder-add:hover:not(:disabled) {
+  .bot-tree-toolbar-btn:hover:not(:disabled) {
     background: var(--nav-item-hover);
     border-color: transparent;
     color: var(--text);
+  }
+  .bot-tree-toolbar-btn.is-active:hover:not(:disabled) {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent-line) 65%, transparent);
+    color: var(--accent-text);
   }
 }
 @media (max-width: 1023px), (hover: none), (pointer: coarse) {
@@ -208,7 +229,7 @@
     min-height: var(--control-h);
     height: var(--control-h);
   }
-  .bot-tree-toolbar > .bot-tree-folder-add {
+  .bot-tree-toolbar-btn {
     width: var(--control-h);
     min-width: var(--control-h);
     height: var(--control-h);

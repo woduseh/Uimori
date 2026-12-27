@@ -14,6 +14,7 @@ export {
   ArrowLeft as BackIcon,
   X as CloseIcon,
   Search as SearchIcon,
+  ListFilter as FilterIcon,
   Ellipsis as MoreIcon,
   RefreshCw as RefreshIcon,
   Plus as AddIcon,

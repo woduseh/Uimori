@@ -317,6 +317,30 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const [renameTitle, setRenameTitle] = useState('');
   const [deletingSession, setDeletingSession] = useState<AcpSession | null>(null);
   const [mutatingSession, setMutatingSession] = useState(false);
+  const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
+  const [sidebarSearchQuery, setSidebarSearchQuery] = useState('');
+  const [sidebarSearchFocusToken, setSidebarSearchFocusToken] = useState(0);
+  const handledSidebarSearchRequest = useRef(nav.state.helper.searchRequest);
+  const hadNavigationHost = useRef(Boolean(navigationHost));
+
+  useEffect(() => {
+    const req = nav.state.helper.searchRequest;
+    const hostReady = Boolean(navigationHost);
+    const prevHostReady = hadNavigationHost.current;
+    hadNavigationHost.current = hostReady;
+
+    if (!hostReady) return;
+    if (req === handledSidebarSearchRequest.current) return;
+    handledSidebarSearchRequest.current = req;
+
+    if (prevHostReady && (sidebarSearchOpen || Boolean(sidebarSearchQuery))) {
+      setSidebarSearchQuery('');
+      setSidebarSearchOpen(false);
+      return;
+    }
+    setSidebarSearchOpen(true);
+    setSidebarSearchFocusToken((count) => count + 1);
+  }, [nav.state.helper.searchRequest, navigationHost, sidebarSearchOpen, sidebarSearchQuery]);
 
   const handledHandoffEpoch = useRef(0);
   const lastScopeKey = useRef(scopeKey);
@@ -988,7 +1012,14 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           <AcpSidebarList
             sessions={sessions}
             currentId={selectedSessionId}
-            searchRequest={nav.state.helper.searchRequest}
+            searchOpen={sidebarSearchOpen}
+            searchQuery={sidebarSearchQuery}
+            searchFocusToken={sidebarSearchFocusToken}
+            onSearchQueryChange={setSidebarSearchQuery}
+            onCloseSearch={() => {
+              setSidebarSearchQuery('');
+              setSidebarSearchOpen(false);
+            }}
             onSelect={handleSelectSession}
             onRename={(session) => {
               setRenamingSession(session);
