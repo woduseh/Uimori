@@ -261,7 +261,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
               if (current.status !== 'running' || signal.aborted) throw new Error('Job cancelled');
               const connection = store.product.stored('connection', wire.connectionId);
               store.product.authorize(connection);
-              return store.product.resumeAttempt(resumeAttemptId, { kind: 'job', id }, wire);
+              return store.attempts.resume(resumeAttemptId, { kind: 'job', id }, wire);
             }
             if (wire.judgment) {
               assertJudgmentRuntimeWire(wire, judgment);
@@ -280,14 +280,14 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
             }
             const current = store.job(id);
             if (current.status !== 'running' || signal.aborted) throw new Error('Job cancelled');
-            return store.product.startAttempt(chatId, null, id, wire);
+            return store.attempts.start(chatId, null, id, wire);
           },
           onAttemptFinish: (attempt, result) => {
             if (stoppingSignal.aborted && hasBatchAttempt(store, attempt)) return;
-            store.product.finishAttempt(attempt, result);
+            store.attempts.finish(attempt, result);
           },
           onScriptedInput: (input) => {
-            store.product.mockAttempt(chatId, null, id, 'translation', input);
+            store.attempts.mock(chatId, null, id, 'translation', input);
           },
           onToolStart: (_id, event, generation) =>
             startToolDiagnostic(
@@ -334,8 +334,8 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
         generateCodexImage: (connection, request, execution) =>
           generateCodexImage(connection, request, execution, sessionKey),
         authorize: (connection) => store.product.authorize(connection),
-        onAttemptStart: (wire) => store.product.startAttempt(chatId, null, null, wire),
-        onAttemptFinish: (attemptId, result) => store.product.finishAttempt(attemptId, result),
+        onAttemptStart: (wire) => store.attempts.start(chatId, null, null, wire),
+        onAttemptFinish: (attemptId, result) => store.attempts.finish(attemptId, result),
         onProgress: () => deps.publish(chatId),
         cancellationStatus: 'interrupted',
         allowFixture: options.testMode === true,

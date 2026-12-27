@@ -1450,7 +1450,7 @@ describe('End-to-end Vertex Deferred for main runs, translation jobs, pricing, a
       anthropicConn
     )!;
 
-    const vertexMismatchId = app.store.product.startAttempt(null, null, null, {
+    const vertexMismatchId = app.store.attempts.start(null, null, null, {
       connectionId: vertexConn.id,
       protocol: 'vertex-gemini-v1',
       role: 'main',
@@ -1464,7 +1464,7 @@ describe('End-to-end Vertex Deferred for main runs, translation jobs, pricing, a
       executionMode: 'batch',
       pricingSnapshot: vertexPricing,
     });
-    app.store.product.finishAttempt(vertexMismatchId, {
+    app.store.attempts.finish(vertexMismatchId, {
       status: 'completed',
       text: 'ok',
       toolCalls: [],
@@ -1492,7 +1492,7 @@ describe('End-to-end Vertex Deferred for main runs, translation jobs, pricing, a
       'SERVICE_TIER_MISMATCH'
     );
 
-    const anthropicBatchId = app.store.product.startAttempt(null, null, null, {
+    const anthropicBatchId = app.store.attempts.start(null, null, null, {
       connectionId: anthropicConn.id,
       protocol: 'anthropic-messages-v1',
       role: 'main',
@@ -1506,7 +1506,7 @@ describe('End-to-end Vertex Deferred for main runs, translation jobs, pricing, a
       executionMode: 'batch',
       pricingSnapshot: anthropicPricing,
     });
-    app.store.product.finishAttempt(anthropicBatchId, {
+    app.store.attempts.finish(anthropicBatchId, {
       status: 'completed',
       text: 'ok',
       toolCalls: [],

@@ -1551,8 +1551,8 @@ test('a placement that ends unjudged keeps its paid attempt in the scene and cha
     .mockImplementation(placementAnswers);
   const { options } = hooks(store, {
     resolveJevCredential: jevKey,
-    onAttemptStart: (wire) => store.product.startAttempt(chat.id, null, null, wire),
-    onAttemptFinish: (id, result) => store.product.finishAttempt(id, result),
+    onAttemptStart: (wire) => store.attempts.start(chat.id, null, null, wire),
+    onAttemptFinish: (id, result) => store.attempts.finish(id, result),
   });
   expect(await runIllustrationJob(store, placement.id, 'worker', options)).toMatchObject({
     status: 'failed',

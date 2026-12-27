@@ -179,13 +179,13 @@ export function translationGuideGeneratorRoutes(
             timeoutMs,
             beforeTurn: authorize,
             onWire: (wire) => {
-              attemptId = store.product.startAttempt(null, null, null, wire, {
+              attemptId = store.attempts.start(null, null, null, wire, {
                 kind: 'translation',
                 retainContent: false,
               });
             },
           });
-          if (attemptId) store.product.finishAttempt(attemptId, result);
+          if (attemptId) store.attempts.finish(attemptId, result);
           finished = true;
           if (timeout.aborted) throw new HttpError(504, 'Translation guide generation timed out');
           if (signal.aborted) throw new HttpError(408, 'Translation guide generation cancelled');
@@ -195,7 +195,7 @@ export function translationGuideGeneratorRoutes(
           return { guide: sanitizeGeneratedGuide(result.text) };
         } catch (error) {
           if (attemptId && !finished) {
-            store.product.finishAttempt(attemptId, uncertainAttemptResult(signal.aborted));
+            store.attempts.finish(attemptId, uncertainAttemptResult(signal.aborted));
           }
           throw error;
         }

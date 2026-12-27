@@ -274,7 +274,7 @@ export function createConnectionTestRunner(
               try {
                 authorize();
                 journal.sent(id);
-                attemptId = store.product.startAttempt(null, null, null, wire, {
+                attemptId = store.attempts.start(null, null, null, wire, {
                   kind: 'connection-test',
                   retainContent: false,
                 });
@@ -346,10 +346,7 @@ export function createConnectionTestRunner(
           });
         } finally {
           if (attemptId)
-            store.product.finishAttempt(
-              attemptId,
-              result ?? uncertainAttemptResult(signal.aborted)
-            );
+            store.attempts.finish(attemptId, result ?? uncertainAttemptResult(signal.aborted));
         }
       })();
       options.track(done);

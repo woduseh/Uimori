@@ -1133,10 +1133,10 @@ describe('prefix fingerprint, latency X-Ray, retention, and /api/diagnostics/met
     const src1 = completedSource(store, chat.id, 'First scene');
     const src2 = completedSource(store, chat.id, 'Second scene');
 
-    const att1 = store.product.startAttempt(chat.id, src1.runId, null, wires[0]!);
-    store.product.finishAttempt(att1, res1);
-    const att2 = store.product.startAttempt(chat.id, src2.runId, null, wires[1]!);
-    store.product.finishAttempt(att2, res2);
+    const att1 = store.attempts.start(chat.id, src1.runId, null, wires[0]!);
+    store.attempts.finish(att1, res1);
+    const att2 = store.attempts.start(chat.id, src2.runId, null, wires[1]!);
+    store.attempts.finish(att2, res2);
 
     store.db
       .prepare(
@@ -1250,8 +1250,8 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
       signal: new AbortController().signal,
       resolveCredential: () => 'test-key',
       authorize: (conn) => store.product.authorize(conn),
-      onAttemptStart: (wire) => store.product.startAttempt(chat.id, null, null, wire),
-      onAttemptFinish: (id, result) => store.product.finishAttempt(id, result),
+      onAttemptStart: (wire) => store.attempts.start(chat.id, null, null, wire),
+      onAttemptFinish: (id, result) => store.attempts.finish(id, result),
     });
     return { store, chat, bridge, makeHooks };
   }

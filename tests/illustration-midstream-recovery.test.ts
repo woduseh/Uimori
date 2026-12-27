@@ -131,12 +131,12 @@ function runnerHooks(store: ReturnType<typeof createTestStore>) {
     signal: new AbortController().signal,
     authorize: (connection: any) => connection,
     onAttemptStart: (wire: any) =>
-      store.product.startAttempt(null, null, null, {
+      store.attempts.start(null, null, null, {
         ...wire,
         role: 'illustration',
       }),
     onAttemptFinish: (id: string, result: any) => {
-      store.product.finishAttempt(id, result);
+      store.attempts.finish(id, result);
     },
     resolveNovelAIToken: () => 'pst-synthetic',
     resolveJevCredential: () => 'ts-jev-synthetic',

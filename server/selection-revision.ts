@@ -113,13 +113,13 @@ export function selectionRevisionRoutes(app: FastifyInstance, store: Store, opti
             beforeTurn: authorize,
             onWire: (wire) => {
               authorize();
-              attemptId = store.product.startAttempt(source.chatId, null, null, wire, {
+              attemptId = store.attempts.start(source.chatId, null, null, wire, {
                 kind: 'helper',
                 retainContent: false,
               });
             },
           });
-          if (attemptId) store.product.finishAttempt(attemptId, result);
+          if (attemptId) store.attempts.finish(attemptId, result);
           finished = true;
           authorize();
           if (result.status === 'refused' || result.refusal)
@@ -131,7 +131,7 @@ export function selectionRevisionRoutes(app: FastifyInstance, store: Store, opti
           return { text: result.text };
         } catch (error) {
           if (attemptId && !finished)
-            store.product.finishAttempt(attemptId, uncertainAttemptResult(signal.aborted));
+            store.attempts.finish(attemptId, uncertainAttemptResult(signal.aborted));
           throw error;
         }
       })();

@@ -177,7 +177,7 @@ export function createNativeRisuHost(
             },
           };
           validateNativeScriptAttempt(snapshot, attributed);
-          attemptId = store.product.startAttempt(snapshot.chatId, runId, null, attributed);
+          attemptId = store.attempts.start(snapshot.chatId, runId, null, attributed);
           usage.modelCalls++;
         },
       });
@@ -185,7 +185,7 @@ export function createNativeRisuHost(
       if (attemptId) {
         usage.inputTokens = usage.outputTokens = usage.costUsd = null;
         await finishUncertainAttempt(
-          (id, result) => store.product.finishAttempt(id, result),
+          (id, result) => store.attempts.finish(id, result),
           attemptId,
           signal.aborted
         );
@@ -196,7 +196,7 @@ export function createNativeRisuHost(
       for (const key of ['inputTokens', 'outputTokens', 'costUsd'] as const)
         usage[key] =
           usage[key] === null || result.usage[key] === null ? null : usage[key] + result.usage[key];
-      store.product.finishAttempt(attemptId, { ...result, opaqueState: null });
+      store.attempts.finish(attemptId, { ...result, opaqueState: null });
     }
     signal.throwIfAborted();
     return {

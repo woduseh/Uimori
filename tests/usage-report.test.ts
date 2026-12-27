@@ -79,8 +79,8 @@ function add(
   output = result(),
   at: string | null = '2026-09-26T15:30:00.000Z'
 ) {
-  const id = store.product.startAttempt(chatId, null, null, input);
-  store.product.finishAttempt(id, output);
+  const id = store.attempts.start(chatId, null, null, input);
+  store.attempts.finish(id, output);
   store.db.prepare('UPDATE attempts SET started_at=? WHERE id=?').run(at, id);
   return id;
 }
@@ -100,7 +100,7 @@ test('reported values win over frozen estimates; partial, unknown, zero, failed 
   add(store, chat.id, wire(), result(0));
   add(store, chat.id, wire(), result(9), '2026-09-27T15:00:00.000Z');
   add(store, chat.id, wire(), result(2), null);
-  const mock = store.product.mockAttempt(chat.id, null, null, 'main', { fixture: true });
+  const mock = store.attempts.mock(chat.id, null, null, 'main', { fixture: true });
   store.db
     .prepare('UPDATE attempts SET started_at=?,cost_usd=1000 WHERE id=?')
     .run('2026-09-26T16:00:00Z', mock);
@@ -131,7 +131,7 @@ test('reported values win over frozen estimates; partial, unknown, zero, failed 
   expect(() => readHelperUsage(store, { ...query, breakdown: 'invalid' })).toThrow(
     'Invalid usage breakdown'
   );
-  store.product.finishAttempt(reported, result(99));
+  store.attempts.finish(reported, result(99));
   expect(usageReport(store, query)).toEqual(report);
   for (const range of [
     { from: '2026-02-30', to: '2026-09-27' },
@@ -173,7 +173,7 @@ test('deleting a conversation keeps numerical usage but removes all payloads and
 test('ephemeral input translation and a late detached completion never persist draft text or restore deleted prose', () => {
   const store = createTestStore();
   const chat = createFixtureChat(store, 'Ephemeral');
-  const id = store.product.startAttempt(chat.id, null, null, wire(), {
+  const id = store.attempts.start(chat.id, null, null, wire(), {
     kind: 'input-translation',
     retainContent: false,
   });
@@ -181,7 +181,7 @@ test('ephemeral input translation and a late detached completion never persist d
     JSON.stringify(store.db.prepare('SELECT * FROM attempts WHERE id=?').get(id))
   ).not.toContain('PRIVATE_CANARY');
   detachAttemptUsage(store.db, [id]);
-  store.product.finishAttempt(id, result(0.02));
+  store.attempts.finish(id, result(0.02));
   const row = store.db.prepare('SELECT * FROM attempts WHERE id=?').get(id)!;
   expect(row).toMatchObject({
     status: 'completed',
@@ -206,11 +206,11 @@ test('ephemeral attempts retain a safe failure code, but deletion prevents late 
     text: 'PRIVATE_OUTPUT',
     error: { code: 'HTTP_429' },
   };
-  const live = store.product.startAttempt(chat.id, null, null, wire(), {
+  const live = store.attempts.start(chat.id, null, null, wire(), {
     kind: 'input-translation',
     retainContent: false,
   });
-  store.product.finishAttempt(live, failure);
+  store.attempts.finish(live, failure);
   const row = store.db.prepare('SELECT * FROM attempts WHERE id=?').get(live)!;
   expect(row).toMatchObject({ error: 'HTTP_429', request: '{}', raw_usage: null });
   expect(JSON.parse(String(row.response))).toMatchObject({
@@ -219,12 +219,12 @@ test('ephemeral attempts retain a safe failure code, but deletion prevents late 
   });
   expect(JSON.stringify(row)).not.toContain('PRIVATE_OUTPUT');
   expect(JSON.stringify(row)).not.toContain('PRIVATE_CANARY');
-  const late = store.product.startAttempt(chat.id, null, null, wire(), {
+  const late = store.attempts.start(chat.id, null, null, wire(), {
     kind: 'input-translation',
     retainContent: false,
   });
   detachAttemptUsage(store.db, [late]);
-  store.product.finishAttempt(late, failure);
+  store.attempts.finish(late, failure);
   const detached = store.db.prepare('SELECT * FROM attempts WHERE id=?').get(late)!;
   expect(detached).toMatchObject({ chat_id: null, error: null, request: '{}' });
   expect(JSON.parse(String(detached.response))).not.toHaveProperty('error');

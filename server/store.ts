@@ -32,6 +32,7 @@ import { initMaintenance } from './db/maintenance.js';
 import { consumeWorkspaceBackup } from './db/workspace-backup.js';
 import { instrumentDatabase } from './db/sql-metrics.js';
 import type { SynchronousResult } from './db/synchronous-transaction.js';
+import { AttemptStore } from './execution/attempt-store.js';
 import { JobStore } from './execution/job-store.js';
 import { type RunCommand, RunStore } from './execution/run-store.js';
 import { recoverIllustrations } from './illustration/illustrations.js';
@@ -97,6 +98,7 @@ export class Store {
   readonly sources: SourceStore;
   readonly runs: RunStore;
   readonly jobs: JobStore;
+  readonly attempts: AttemptStore;
   private readonly ownership: DatabaseSync;
   private changeListener?: (chatId: string | null) => void;
   onTurnEffects?: (chatId: string, effects: { notice?: string; sfx: string[] }) => void;
@@ -149,6 +151,7 @@ export class Store {
       this.sources = new SourceStore(this);
       this.runs = new RunStore(this);
       this.jobs = new JobStore(this);
+      this.attempts = new AttemptStore(this);
       initializeDatabaseSchema(this.db, undefined, this.path);
       initializePromptWorkspaceReferences(this);
       initializeActivityFeed(this);
@@ -820,7 +823,7 @@ export class Store {
       sources: this.sources.listForChat(id),
       jobs: this.jobs.listForChat(id),
       profile: this.product.profile(id),
-      attempts: this.product.attempts(id),
+      attempts: this.attempts.list(id),
       assets: this.product.assets(id, true),
     };
   }

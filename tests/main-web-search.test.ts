@@ -485,10 +485,10 @@ describe('main web.search runtime subcall execution, parallel dedup, accounting,
       },
       onAttemptStart: (wire) => {
         wires.push(wire);
-        return store.product.startAttempt(chat.id, runRecord.id, null, wire);
+        return store.attempts.start(chat.id, runRecord.id, null, wire);
       },
       onAttemptFinish: (attemptId, res) => {
-        store.product.finishAttempt(attemptId, res);
+        store.attempts.finish(attemptId, res);
       },
     };
 
