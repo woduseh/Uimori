@@ -281,6 +281,8 @@ try {
     UIMORI_TEST_MODE: '',
     UIMORI_CODEX_ENABLED: '0',
     UIMORI_CODEX_EXECUTABLE: undefined,
+    // Real HTTP mode warms up the helper. Keep it off the operator's installed CLI.
+    UIMORI_AGY_EXECUTABLE: path.join(runtime, 'missing-agy'),
     UIMORI_PUBLIC_ORIGIN: proxy.origin,
     UIMORI_ACCESS_TOKEN: randomBytes(32).toString('hex'),
     UIMORI_PROVIDER_FIXTURE_URL: providerFixture.url,

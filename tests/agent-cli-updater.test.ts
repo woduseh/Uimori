@@ -1,3 +1,4 @@
+import { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,12 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { AgentCliUpdateStatus } from '#contracts';
 import type { AcpStatus } from '../core/acp.js';
-import { parseAcpCreditsJson, parseAcpUsageJson, probeAcpQuota } from '../server/acp/acp-quota.js';
+import {
+  parseAcpCreditsJson,
+  parseAcpUsageJson,
+  probeAcpQuota,
+  runNonInteractiveAgy,
+} from '../server/acp/acp-quota.js';
 import { resolveAcpPaths } from '../server/acp/acp-environment.js';
 import {
   AgentCliUpdateService,
@@ -132,6 +138,34 @@ describe('Antigravity quota and credits parsing', () => {
       )
     ).toBeNull();
   });
+
+  test.each(['abort', 'timeout'])(
+    'an agy probe releases its working directory before resolving on %s',
+    async (trigger) => {
+      const kill = vi.spyOn(ChildProcess.prototype, 'kill');
+      const controller = new AbortController();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const pending = runNonInteractiveAgy(process.execPath, ['--version'], {
+          cwd: makeTempDir('uimori-probe-'),
+          env: process.env,
+          useShell: false,
+          timeoutMs: 100,
+          signal: controller.signal,
+        });
+        if (trigger === 'abort') controller.abort();
+        else vi.advanceTimersByTime(100);
+        const child = kill.mock.contexts[0] as ChildProcess;
+        const closed = vi.fn();
+        child.once('close', closed);
+        expect((await pending).code).toBeNull();
+        expect(closed).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+        kill.mockRestore();
+      }
+    }
+  );
 
   test('probeAcpQuota combines usage and credits and detects auth errors', async () => {
     const dir = makeTempDir('uimori-acp-quota-');

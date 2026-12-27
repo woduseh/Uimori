@@ -5,6 +5,7 @@ import { isAcpAuthError, resolveAcpExecutable } from './acp-process.js';
 
 const DEFAULT_QUOTA_TIMEOUT_MS = 10_000;
 const MAX_OUTPUT_BYTES = 512 * 1024;
+const PROBE_CLOSE_GRACE_MS = 1_000;
 
 export type AcpQuotaProbeResult = {
   authRequired: boolean;
@@ -135,6 +136,7 @@ export function runNonInteractiveAgy(
     let stdout = '';
     let stderr = '';
     let settled = false;
+    let cancelled = false;
     const child = spawn(command, args, {
       cwd: options.cwd,
       env: options.env,
@@ -142,30 +144,34 @@ export function runNonInteractiveAgy(
       shell: options.useShell,
       windowsHide: true,
     });
-    const killChild = () => {
+    const killChild = (signal: NodeJS.Signals) => {
       try {
-        child.kill('SIGTERM');
+        child.kill(signal);
       } catch {
-        // ignore
+        // The child may already be exiting.
       }
     };
     const finish = (code: number | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      options.signal?.removeEventListener('abort', onAbort);
-      resolveRun({ code, stdout, stderr });
+      options.signal?.removeEventListener('abort', cancel);
+      resolveRun({ code: cancelled ? null : code, stdout, stderr });
     };
-    const onAbort = () => {
-      killChild();
-      finish(null);
+    const cancel = () => {
+      if (cancelled || settled) return;
+      cancelled = true;
+      clearTimeout(timer);
+      // A kill request can return while Windows still holds the working directory.
+      // Wait for close, bounding both termination and any inherited output pipes.
+      timer = setTimeout(() => {
+        timer = setTimeout(() => finish(null), PROBE_CLOSE_GRACE_MS).unref();
+        killChild('SIGKILL');
+      }, PROBE_CLOSE_GRACE_MS).unref();
+      killChild('SIGTERM');
     };
-    options.signal?.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(() => {
-      killChild();
-      finish(null);
-    }, options.timeoutMs);
-    timer.unref();
+    options.signal?.addEventListener('abort', cancel, { once: true });
+    let timer = setTimeout(cancel, options.timeoutMs).unref();
 
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
@@ -179,9 +185,9 @@ export function runNonInteractiveAgy(
     });
     child.on('error', (err) => {
       stderr = `${stderr}\n${err.message}`.trim();
-      finish(null);
+      if (child.pid === undefined) finish(null);
     });
-    child.on('exit', (code) => finish(code));
+    child.once('close', finish);
   });
 }
 

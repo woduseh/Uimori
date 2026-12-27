@@ -25,6 +25,7 @@ async function boot(
     options.directory ?? (await mkdtemp(join(await realpath(tmpdir()), 'uimori-maintenance-')));
   const app = await createApp({
     dbPath: join(directory, 'story.sqlite'),
+    acp: { executable: join(directory, 'missing-agy') },
     buildId: 'maintenance-test',
     testMode: options.testMode,
     ...(options.maintenance ? { maintenance: true } : {}),

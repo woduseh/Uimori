@@ -33,6 +33,7 @@ async function fixture(remote = true, webRoot?: string) {
   owned.push(item);
   item.app = await createApp({
     dbPath: join(item.directory, 'test.sqlite'),
+    acp: { executable: join(item.directory, 'missing-agy') },
     buildId: 'network-synthetic',
     ...(webRoot ? { webRoot } : {}),
     ...(remote ? { publicOrigin, accessToken } : {}),
