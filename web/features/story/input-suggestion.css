@@ -1,0 +1,59 @@
+.composer:has(> .input-suggestion-actions) {
+  grid-template-areas: "chips chips chips" "text text text" "more accept send";
+}
+.composer textarea[data-suggestion] {
+  padding: 10px 12px;
+  align-self: stretch;
+  field-sizing: fixed;
+  overflow: hidden;
+}
+.input-suggestion-preview {
+  grid-area: text;
+  pointer-events: none;
+  user-select: none;
+  align-self: start;
+  min-width: 0;
+  margin: 10px 12px;
+  font-size: var(--font-body);
+  line-height: var(--leading-relaxed);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  color: var(--muted);
+  opacity: 0.87;
+}
+@media (max-width: 760px) {
+  .input-suggestion-preview {
+    font-size: var(--font-input-mobile);
+  }
+}
+@media (max-height: 500px) {
+  .input-suggestion-preview {
+    -webkit-line-clamp: 2;
+  }
+}
+.input-suggestion-actions {
+  grid-area: accept;
+  align-self: center;
+  justify-self: end;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+.input-suggestion-actions > button.secondary {
+  min-height: var(--control-h-compact);
+  padding: 6px 10px;
+  font-size: var(--font-small);
+}
+.input-suggestion-actions kbd {
+  margin-inline-start: 4px;
+  font: inherit;
+  color: var(--muted);
+}
+.composer .input-suggestion-request {
+  color: var(--muted);
+  flex-shrink: 0;
+}

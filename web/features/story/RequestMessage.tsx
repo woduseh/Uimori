@@ -21,6 +21,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  MessageSquarePlus,
   Pencil,
   RefreshCw,
   Save,
@@ -36,6 +37,12 @@ import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
 import { requestEditDraft, type RequestDraft } from './request-edit-draft.js';
 import { useAction } from '../../lib/useAction.js';
+import type { InputStyleExamples as StyleExamplesPanel } from './InputStyleExamples.js';
+
+const InputStyleExamples = deferredPanel<ComponentProps<typeof StyleExamplesPanel>>(
+  '내 말투 예시로 추가',
+  async () => ({ default: (await import('./InputStyleExamples.js')).InputStyleExamples })
+);
 
 const RequestConflictDialog = deferredPanel<ComponentProps<typeof ConflictPanel>>(
   '요청 수정 충돌',
@@ -87,6 +94,7 @@ export function RequestMessage({
   const sceneEnabled = context?.sceneEnabled !== false;
   const shownRequest = displayText ?? request;
   const [revealed, setRevealed] = useState(false);
+  const [styleRequest, setStyleRequest] = useState<string | null>(null);
   const [draft, setDraft] = useState<RequestDraft | null>(null);
   const editing = draft !== null;
   const conflict = !!scene && draft !== null && draft.expectedRevision !== (context?.revision ?? 0);
@@ -399,6 +407,18 @@ export function RequestMessage({
                     <Pencil size={18} aria-hidden="true" />
                     {'요청 수정'}
                   </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={!request.trim()}
+                    onClick={(event) => {
+                      const menu = event.currentTarget.closest('details');
+                      if (menu) menu.open = false;
+                      setStyleRequest(request);
+                    }}
+                  >
+                    <MessageSquarePlus size={18} aria-hidden="true" />내 말투 예시로 추가
+                  </button>
                 </div>
                 <div className="action-menu-group">
                   <button
@@ -437,6 +457,9 @@ export function RequestMessage({
             </p>
           )}
         </>
+      )}
+      {styleRequest !== null && (
+        <InputStyleExamples request={styleRequest} onClose={() => setStyleRequest(null)} />
       )}
       {submitAction.error && !conflictOpen && (
         <p className="error" role="alert">

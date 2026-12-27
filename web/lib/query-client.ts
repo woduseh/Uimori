@@ -89,6 +89,8 @@ export const queryKeys = {
   chatGenerationDefaults: ['chat-generation-defaults'] as const,
   generationPolicy: ['generation-policy'] as const,
   userPreferences: ['user-preferences'] as const,
+  inputSuggestionSettings: ['input-suggestion-settings'] as const,
+  inputSuggestionStats: ['input-suggestion-stats'] as const,
   loreContextDefaults: ['lore-context-defaults'] as const,
   backups: ['backups'] as const,
   push: (clientId: string) => ['push', clientId] as const,
@@ -395,6 +397,7 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.autoTranslationDefaults);
       invalidate(queryKeys.generationPolicy);
       invalidate(queryKeys.userPreferences);
+      invalidate(queryKeys.inputSuggestionSettings);
       invalidate(queryKeys.loreContextDefaults);
       invalidate(queryKeys.storyBoardPinsPrefix);
       throttle(queryKeys.requestPreviewPrefix);

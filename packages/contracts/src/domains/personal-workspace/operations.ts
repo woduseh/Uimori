@@ -4,6 +4,7 @@ import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
 import { BOOKMARK_NOTE_MAX_CHARS, BOOKMARK_TITLE_MAX_CHARS } from './bookmark-limits.js';
 import { USAGE_KINDS } from './usage-kinds.js';
+import { INPUT_STYLE_EXAMPLES_MAX_CHARS } from '../reader/limits.js';
 
 const calendarDate = z
   .string()
@@ -53,6 +54,29 @@ export const readabilityPreference = z.strictObject({
   }),
 });
 export type ReadabilityPreference = z.infer<typeof readabilityPreference>;
+
+const suggestionFields = {
+  mode: z.enum(['off', 'manual', 'auto']),
+  model: z.strictObject({ id: nonBlank(100) }).nullable(),
+  examples: z
+    .array(nonBlank(INPUT_STYLE_EXAMPLES_MAX_CHARS))
+    .refine((items) => items.join('').length <= INPUT_STYLE_EXAMPLES_MAX_CHARS),
+};
+export const inputSuggestionSettings = z.strictObject({ revision, ...suggestionFields });
+export type InputSuggestionSettings = z.infer<typeof inputSuggestionSettings>;
+const updateInputSuggestionSettings = z.strictObject({
+  expectedRevision: revision.optional(),
+  ...suggestionFields,
+});
+export type UpdateInputSuggestionSettings = z.infer<typeof updateInputSuggestionSettings>;
+export const inputSuggestionStats = z.strictObject({
+  shown: revision,
+  sent: revision,
+  edited: revision,
+  dismissed: revision,
+  discarded: revision,
+});
+export type InputSuggestionStats = z.infer<typeof inputSuggestionStats>;
 
 const userPreferencesFields = {
   readability: readabilityPreference.optional(),
@@ -478,6 +502,26 @@ export const personalWorkspaceOperations = {
     'personal-workspace.checkUpdateStatus',
     z.strictObject({}),
     updateStatusReport
+  ),
+  readInputSuggestionSettings: defineOperation(
+    'personal-workspace.readInputSuggestionSettings',
+    z.strictObject({}),
+    inputSuggestionSettings
+  ),
+  updateInputSuggestionSettings: defineOperation(
+    'personal-workspace.updateInputSuggestionSettings',
+    updateInputSuggestionSettings,
+    inputSuggestionSettings
+  ),
+  readInputSuggestionStats: defineOperation(
+    'personal-workspace.readInputSuggestionStats',
+    z.strictObject({}),
+    inputSuggestionStats
+  ),
+  recordInputSuggestionEvent: defineOperation(
+    'personal-workspace.recordInputSuggestionEvent',
+    z.strictObject({ event: inputSuggestionStats.keyof() }),
+    inputSuggestionStats
   ),
   readUserPreferences: defineOperation(
     'personal-workspace.readUserPreferences',

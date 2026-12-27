@@ -1,4 +1,7 @@
 import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
+import { Check, Sparkles } from 'lucide-react';
+import { useInputSuggestion } from '../story/useInputSuggestion.js';
+import '../story/input-suggestion.css';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ComponentProps, type RefObject, useEffect, useMemo, useState } from 'react';
@@ -143,6 +146,16 @@ export function StoryComposerDock() {
     frameQuery.data?.directionActiveForHead && frameQuery.data.direction?.timeAnchor
       ? frameQuery.data.direction.timeAnchor
       : null;
+  const suggestion = useInputSuggestion(
+    s,
+    frameQuery.data,
+    sourceEditing ||
+      compactComposer ||
+      optionsDirty ||
+      optionsBusy ||
+      optionsOpen ||
+      clearingFlashback
+  );
   const flashbackLabel = useMemo(() => {
     if (!activeTimeAnchor) return null;
     const nav = s.detail?.reader.navigation ?? [];
@@ -492,6 +505,9 @@ export function StoryComposerDock() {
           maxLength={REQUEST_TEXT_MAX_CHARS}
           enterSend={enterSend}
           resetKey={s.viewKey}
+          {...suggestion.inputHandlers}
+          data-suggestion={suggestion.text ? 'true' : undefined}
+          aria-describedby={suggestion.text ? 'input-suggestion-hint' : undefined}
           onSelect={s.rememberCursor}
           onChange={(event) => s.editDraft(event.target.value)}
           onSend={(currentValue) => {
@@ -500,8 +516,19 @@ export function StoryComposerDock() {
             }
             void actions.submitRequest();
           }}
-          placeholder={compact ? '요청…' : `다음 장면 요청… (${sendKeyLabel(enterSend)} 보내기)`}
+          placeholder={
+            suggestion.text
+              ? ''
+              : compact
+                ? '요청…'
+                : `다음 장면 요청… (${sendKeyLabel(enterSend)} 보내기)`
+          }
         />
+        {suggestion.text && (
+          <span aria-hidden="true" className="input-suggestion-preview">
+            {suggestion.text}
+          </span>
+        )}
         <div className="quick-controls">
           <ComposerMore
             key={s.viewKey}
@@ -715,6 +742,17 @@ export function StoryComposerDock() {
               />
             )}
           </ComposerMore>
+          {suggestion.available && !suggestion.text && (
+            <IconButton
+              icon={suggestion.busy ? CloseIcon : Sparkles}
+              size={18}
+              className="ghost input-suggestion-request"
+              label={suggestion.busy ? '다음 입력 제안 중단' : '다음 입력 제안 받기'}
+              title={suggestion.busy ? '제안 중단' : '다음 입력 제안 받기 (모델 1회 호출)'}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={suggestion.busy ? suggestion.dismiss : suggestion.request}
+            />
+          )}
           {s.inputTranslation.busy && (
             <InputTranslationControls
               translation={s.inputTranslation}
@@ -737,6 +775,32 @@ export function StoryComposerDock() {
               />
             )}
         </div>
+        {suggestion.text && (
+          <div className="input-suggestion-actions" role="group" aria-label="다음 입력 제안">
+            <span className="sr-only" id="input-suggestion-hint" role="status">
+              {`다음 입력 제안, ${suggestion.text}. Tab으로 채택하거나 Esc로 닫으세요.`}
+            </span>
+            <button
+              className="secondary"
+              type="button"
+              aria-label="제안 채택"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={suggestion.accept}
+            >
+              <Check size={16} aria-hidden="true" />
+              채택
+              {!compact && <kbd>Tab</kbd>}
+            </button>
+            <IconButton
+              icon={CloseIcon}
+              size={16}
+              className="ghost"
+              label="제안 닫기"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={suggestion.dismiss}
+            />
+          </div>
+        )}
         {compact && !draftEmpty && <ComposerSizeToggle key={s.viewKey} input={s.input} />}
         {s.active && !s.hasPendingRequest ? (
           <div className="send-actions">
@@ -791,6 +855,11 @@ export function StoryComposerDock() {
           </button>
         )}
       </ChatComposer>
+      {(suggestion.busy || suggestion.note) && (
+        <p className="composer-status" role="status">
+          {suggestion.busy ? '다음 입력을 생각하고 있어요…' : suggestion.note}
+        </p>
+      )}
       {!sourceEditing && (
         <InputTranslationFeedback
           translation={s.inputTranslation}

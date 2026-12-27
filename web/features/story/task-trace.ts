@@ -18,6 +18,7 @@ const _ko_taskTrace_kind: Record<string, string> = {
   illustration: '삽화',
   'illustration-judgment': '삽화 판정',
   'input-translation': '입력 번역',
+  'input-suggestion': '다음 입력 제안',
   judgment: '판정',
   helper: '도우미',
   'helper-artifact': '도우미 산출물',

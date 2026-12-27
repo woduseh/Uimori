@@ -23,6 +23,7 @@ import { storageKeys } from '../../lib/storage-keys.js';
 import { revealTextareaCaret } from '../../ui/textarea-position.js';
 import { readDraftCursor, writeViewCache } from './story-storage.js';
 import { useInputTranslation } from './useInputTranslation.js';
+import { recordSuggestionEvent } from './input-suggestion-settings.js';
 
 export function useStoryDraft({
   selected,
@@ -48,6 +49,7 @@ export function useStoryDraft({
   const currentDraftKey = useRef(draftKey);
   currentDraftKey.current = draftKey;
   const requestDraft = useRef<RequestDraft>({ images: [], revision: 0 });
+  const acceptedSuggestion = useRef<{ key: string; text: string } | null>(null);
   const editRevisions = useRef(new Map<string, number>());
   const nextEditRevision = useCallback((key: string) => {
     const next = (editRevisions.current.get(key) ?? 0) + 1;
@@ -62,6 +64,7 @@ export function useStoryDraft({
   loreResetDraftRef.current = loreResetDraft;
 
   useLayoutEffect(() => {
+    acceptedSuggestion.current = null;
     const text = readRequestText(draftKey);
     const images = readDraftImages(draftKey);
     const existingRevision = editRevisions.current.get(draftKey) ?? 0;
@@ -98,12 +101,42 @@ export function useStoryDraft({
   const editDraft = useCallback(
     (value: string) => {
       if (composerDraft.read() === value) return;
+      if (!value) acceptedSuggestion.current = null;
       requestDraft.current.revision = nextEditRevision(draftKey);
       scheduleRequestTextWrite(draftKey, value);
       composerDraft.write(value);
     },
     [draftKey, composerDraft, nextEditRevision]
   );
+
+  function acceptInputSuggestion(text: string): boolean {
+    const field = input.current;
+    if (
+      !text ||
+      !field ||
+      field.value ||
+      composerDraft.read() ||
+      decoding.current ||
+      requestDraft.current.images.length ||
+      currentDraftKey.current !== draftKey ||
+      navigation.current.epoch !== viewEpoch ||
+      navigation.current.destination !== 'story' ||
+      submitLocks.current.has(selected) ||
+      hasPendingCommand(selected)
+    )
+      return false;
+    acceptedSuggestion.current = { key: draftKey, text };
+    editDraft(text);
+    field.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      if (input.current !== field || currentDraftKey.current !== draftKey || field.value !== text)
+        return;
+      field.setSelectionRange(text.length, text.length);
+      revealTextareaCaret(field);
+      rememberCursor();
+    });
+    return true;
+  }
 
   function editImages(images: DraftImage[]) {
     requestDraft.current = { images, revision: nextEditRevision(draftKey) };
@@ -202,6 +235,11 @@ export function useStoryDraft({
 
   const clearAcceptedDraft = useCallback(
     (sentKey: string, sentText: string, sentRevision: number | null) => {
+      const accepted = acceptedSuggestion.current;
+      if (accepted?.key === sentKey) {
+        acceptedSuggestion.current = null;
+        recordSuggestionEvent(accepted.text === sentText ? 'sent' : 'edited');
+      }
       const active = currentDraftKey.current === sentKey;
       const keyRevision = editRevisions.current.get(sentKey);
       const sameDraft =
@@ -239,6 +277,7 @@ export function useStoryDraft({
     editDraft,
     editLoreContextReset,
     inputTranslation,
+    acceptInputSuggestion,
     clearAcceptedDraft,
   };
 }

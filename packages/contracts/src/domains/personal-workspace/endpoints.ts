@@ -155,6 +155,28 @@ export const personalWorkspaceEndpoints = {
     cache: 'no-store',
     admission: 'always',
   }),
+  readInputSuggestionSettings: defineEndpoint<typeof operations.readInputSuggestionSettings>()({
+    operation: 'personal-workspace.readInputSuggestionSettings',
+    method: 'GET',
+    path: '/input-suggestions/settings',
+    cache: 'no-store',
+  }),
+  updateInputSuggestionSettings: defineEndpoint<typeof operations.updateInputSuggestionSettings>()({
+    operation: 'personal-workspace.updateInputSuggestionSettings',
+    method: 'PUT',
+    path: '/input-suggestions/settings',
+  }),
+  readInputSuggestionStats: defineEndpoint<typeof operations.readInputSuggestionStats>()({
+    operation: 'personal-workspace.readInputSuggestionStats',
+    method: 'GET',
+    path: '/input-suggestions/stats',
+    cache: 'no-store',
+  }),
+  recordInputSuggestionEvent: defineEndpoint<typeof operations.recordInputSuggestionEvent>()({
+    operation: 'personal-workspace.recordInputSuggestionEvent',
+    method: 'POST',
+    path: '/input-suggestions/stats',
+  }),
   readUserPreferences: defineEndpoint<typeof operations.readUserPreferences>()({
     operation: 'personal-workspace.readUserPreferences',
     method: 'GET',

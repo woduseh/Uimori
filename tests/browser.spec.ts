@@ -1736,6 +1736,7 @@ test('app settings separate reading and generation and keep search targets in th
   await expect(generation.getByRole('heading', { level: 3 })).toHaveText([
     '새 채팅',
     '생성과 표시',
+    '다음 입력 제안',
     '번역 정책',
     '거절 처리',
     '프롬프트 캐시',

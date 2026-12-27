@@ -128,10 +128,10 @@ export class SourceStore {
 
     return { chatId: headRow.chatId, chainFromHead };
   }
-  history(head: string | null): RunSnapshot['history'] {
+  history(head: string | null, recentLimit?: number): RunSnapshot['history'] {
     if (!head) return [];
     const { chainFromHead } = this.walkAncestryChain(head);
-    const orderedIds = chainFromHead.slice().reverse();
+    const orderedIds = chainFromHead.slice(0, recentLimit).reverse();
     const rows = this.store
       .stmt(`SELECT s.id,
         s.chat_id AS chatId,

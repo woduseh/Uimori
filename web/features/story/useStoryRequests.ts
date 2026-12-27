@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { readerEndpoints } from '#contracts';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { readerEndpoints, type InputSuggestionSettings } from '#contracts';
 import {
   canReuseRun as isRunReusable,
   parsePendingCommand,
@@ -96,6 +96,31 @@ export function useStoryRequests(
   const cancellations = usePendingActions();
   const partialAccepts = usePendingActions();
   const pendingDraftRevisions = useRef(new Map<string, number>());
+  // Only the tab that actually sent a new request may schedule a paid suggestion.
+  // Never rebuild this marker from reader history, command replay or a cached page.
+  const suggestionTarget = useRef<{
+    runId: string;
+    epoch: number;
+    revision: number;
+    draftRevision: number;
+  } | null>(null);
+  useEffect(() => {
+    const pause = () => {
+      if (document.hidden) suggestionTarget.current = null;
+    };
+    document.addEventListener('visibilitychange', pause);
+    return () => document.removeEventListener('visibilitychange', pause);
+  }, []);
+  const takeSuggestionTarget = useStableHandler((runId: string, revision: number) => {
+    const target = suggestionTarget.current;
+    if (!target || target.runId !== runId) return false;
+    suggestionTarget.current = null;
+    return (
+      target.epoch === navigation.current.epoch &&
+      target.revision === revision &&
+      target.draftRevision === draft.requestDraft.current.revision
+    );
+  });
   const [requestActivities, setRequestActivities] = useState<Record<string, RequestActivity>>({});
   const visibleRuns = useMemo(
     () => detail?.runs.filter((run) => !run.supersededBy) ?? [],
@@ -186,6 +211,10 @@ export function useStoryRequests(
       return false;
     }
     if (!chat || !submissions.acquire(sentView)) return false;
+    suggestionTarget.current = null;
+    const suggestionSettings = appQueryClient.getQueryData<InputSuggestionSettings>(
+      queryKeys.inputSuggestionSettings
+    );
     try {
       const payload = { ...plan.payload };
       const sentTranslationId =
@@ -294,6 +323,21 @@ export function useStoryRequests(
           pendingDraftRevisions.current.delete(idempotencyKey);
           draft.clearAcceptedDraft(sentKey, payload.request, matchedRevision);
         }
+        if (
+          (plan.flow === 'composer' || plan.flow === 'queued-handoff') &&
+          suggestionSettings?.mode === 'auto' &&
+          navigation.current.epoch === sentEpoch &&
+          admitted.chatId === chat.id &&
+          !document.hidden &&
+          !draft.composerDraft.read()
+        ) {
+          suggestionTarget.current = {
+            runId: admitted.id,
+            epoch: sentEpoch,
+            revision: suggestionSettings.revision,
+            draftRevision: draft.requestDraft.current.revision,
+          };
+        }
         if (loader.currentView.current === sentView) setNotice(resolved.notice);
         switchToChatId = resolved.switchToChatId;
       } catch (error) {
@@ -370,6 +414,7 @@ export function useStoryRequests(
 
   async function acceptPartialRun(runId: string): Promise<boolean> {
     if (!partialAccepts.acquire(runId)) return false;
+    suggestionTarget.current = null;
     const chatId = selected;
     const epoch = navigation.current.epoch;
     setError(null);
@@ -392,6 +437,7 @@ export function useStoryRequests(
 
   async function cancelActive() {
     if (!active || !cancellations.acquire(active.id)) return;
+    suggestionTarget.current = null;
     const runId = active.id;
     const chatId = selected;
     const epoch = navigation.current.epoch;
@@ -463,6 +509,7 @@ export function useStoryRequests(
 
   return {
     requestActivity,
+    takeSuggestionTarget,
     requestImagePreviews,
     active,
     cancelling: !!active && cancellations.pending.includes(active.id),

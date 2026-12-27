@@ -144,6 +144,7 @@ export type TaskModelRole = TaskRole;
 export const MODEL_ROLES = [
   'main',
   'translation',
+  'inputSuggestion',
   'image',
   'script',
   'context',
@@ -153,7 +154,7 @@ export const MODEL_ROLES = [
   'illustration',
 ] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
-export type WorkspaceModelRole = Exclude<ModelRole, 'illustration' | 'image'>;
+export type WorkspaceModelRole = Exclude<ModelRole, 'illustration' | 'image' | 'inputSuggestion'>;
 export function workspaceModelRef(
   workspace: PromptWorkspace,
   role: WorkspaceModelRole

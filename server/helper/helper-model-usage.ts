@@ -27,12 +27,17 @@ export function modelInUse(store: Store, modelId: string): string | null {
     settings.comfyui.promptModel,
     settings.novelai.promptModel,
   ].some((ref) => ref?.id === modelId);
-  const roles = impact.globalRoles.map((role) => globalRoleSettings[role] ?? role);
+  const roles = impact.globalRoles
+    .filter((role) => role !== 'inputSuggestion')
+    .map((role) => globalRoleSettings[role] ?? role);
   const parts = [
     ...(roles.length
       ? [`it is chosen for ${roles.join(', ')}; change that with settings_manage action=update`]
       : []),
-    ...(!roles.length && impact.profileCount
+    ...(impact.globalRoles.includes('inputSuggestion')
+      ? ['the next input suggestion settings use it; change that in the app settings']
+      : []),
+    ...(!impact.globalRoles.length && impact.profileCount
       ? [
           `chats use it as their pinned model: ${impact.profiles
             .slice(0, 5)

@@ -3,6 +3,7 @@ export const USAGE_KINDS = [
   'web-search',
   'translation',
   'input-translation',
+  'input-suggestion',
   'story-guide',
   'summary',
   'advisor',
