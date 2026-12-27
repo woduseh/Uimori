@@ -11,6 +11,7 @@ import type { Chat, ChatDetail, Run } from '../core/types.js';
 import { fixtureTranscript, postFixtureChat } from './fixtures/chat.js';
 import { loopbackProvider, sse } from './fixtures/loopback-provider.js';
 import { preservePromptWorkspace } from './fixtures/prompt-workspace.js';
+import { navigationAction, selectSettingsSection, visibleNavigation } from './ui-navigation.js';
 
 preservePromptWorkspace();
 
@@ -140,6 +141,86 @@ const settle = (page: Page) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
       )
   );
+
+test('the reader stream follows chat changes, not page size, and ignores a late page from the previous chat', async ({
+  page,
+  request,
+}) => {
+  const first = await body<Chat>(
+    await postFixtureChat(request, { data: { title: '첫 번째 원고' } })
+  );
+  const second = await body<Chat>(
+    await request.post('/api/chats', { data: { title: '두 번째 원고', botId: first.botId } })
+  );
+  const streams: string[] = [];
+  const secondPath = `/api/chats/${second.id}/reader`;
+  let secondPageReads = 0;
+  page.on('request', (item) => {
+    const url = new URL(item.url());
+    const id = url.searchParams.get('chat');
+    if (url.pathname === '/api/events' && id) streams.push(id);
+    if (url.pathname === secondPath && !url.searchParams.has('since')) secondPageReads++;
+  });
+  const path = `/api/chats/${first.id}/reader`;
+  const opened = page.waitForResponse(`**${path}*`);
+  await page.goto(`/?chat=${first.id}`);
+  await (await opened).finished();
+  const input = page.getByLabel('다음 장면 요청');
+  await input.fill('첫 원고 초안');
+  await expect.poll(() => streams).toEqual([first.id]);
+
+  let release!: () => void;
+  const barrier = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const resized = (url: URL) => url.pathname === path && url.searchParams.get('limit') === '15';
+  // Keep the pointer prefetch in flight through the click.
+  const switched = page.waitForResponse((item) => {
+    const url = new URL(item.url());
+    return url.pathname === '/api/events' && url.searchParams.get('chat') === second.id;
+  });
+  await page.route(
+    (url) => resized(url) || url.pathname === secondPath,
+    async (route) => {
+      const response = await route.fetch();
+      await (resized(new URL(route.request().url())) ? barrier : switched);
+      await route.fulfill({ response });
+    }
+  );
+  try {
+    const requested = page.waitForRequest((item) => resized(new URL(item.url())));
+    await navigationAction(page, '설정');
+    await selectSettingsSection(page, '읽기 설정');
+    await page
+      .getByRole('radiogroup', { name: '한 페이지 장면 수' })
+      .getByRole('radio', { name: '15장면' })
+      .click();
+    await requested;
+    await page.keyboard.press('Escape');
+    await expect(input).toHaveValue('첫 원고 초안');
+    const secondOpened = page.waitForResponse(`**${secondPath}*`);
+    const nav = await visibleNavigation(page);
+    await nav.getByRole('button', { name: second.title, exact: true }).click();
+    await (await secondOpened).finished();
+    await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+    await input.fill('두 번째 초안');
+    const delivered = page.waitForResponse((item) => resized(new URL(item.url())));
+    release();
+    await (await delivered).finished();
+    await settle(page);
+    await expect(input).toHaveValue('두 번째 초안');
+    await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+    expect(streams).toEqual([first.id, second.id]);
+    expect(secondPageReads).toBe(1);
+    await (await visibleNavigation(page))
+      .getByRole('button', { name: first.title, exact: true })
+      .click();
+    await expect(input).toHaveValue('첫 원고 초안');
+    await expect.poll(() => streams).toEqual([first.id, second.id, first.id]);
+  } finally {
+    release();
+  }
+});
 
 test('STREAMLIVE hiding the tab pauses main stream reads and resuming continues from its cursor', async ({
   page,

@@ -106,6 +106,7 @@ test('removing a chat invalidates even its first prefetch and allows the same ke
   const { load, resolve } = delayedPage();
   const delayed = cache.prefetch(request, load);
   cache.evict((id) => id === 'chat');
+  expect(cache.takePrefetch(request)).toBeUndefined();
   const next = page(1);
   await cache.prefetch(request, async () => next);
   resolve(page(7));
@@ -124,6 +125,24 @@ test('fresh pages skip duplicate prefetches, while distinct chats and page sizes
   cache.store(page(2, { id: 'other' }), 5);
   cache.store(page(3), 15);
   expect(cache.find(lookup('a'))?.detail.reader.cursor).toBe(1);
+});
+
+test('opening the exact pending page takes the read and prevents late background publication', async () => {
+  const cache = createReaderPageCache();
+  const { load, resolve } = delayedPage();
+  const request = lookup('a');
+  const background = cache.prefetch(request, load);
+  for (const other of [lookup('a', 'other'), lookup('b'), lookup('a', 'chat', 15)])
+    expect(cache.takePrefetch(other)).toBeUndefined();
+
+  const opened = cache.takePrefetch(request);
+  expect(cache.takePrefetch(request)).toBeUndefined();
+  const next = page(1);
+  resolve(next);
+  await background;
+  expect(await opened).toBe(next);
+  // If the user already changed chats, the abandoned read stays out of the cache.
+  expect(cache.find(request)).toBeNull();
 });
 
 test('the least recently visited page is removed when the cache reaches capacity', () => {

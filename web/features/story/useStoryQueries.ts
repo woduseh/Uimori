@@ -140,13 +140,19 @@ export function useStoryQueries({
       ? pinnedPromptQuery.data
       : null;
 
+  // The library changes much less often than the reader. Reuse one exact revision
+  // lookup across missing-content queries, attachment readiness and quick picks.
+  const libraryByRef = useMemo(
+    () => library?.contents && new Map(library.contents.map((item) => [refValue(item), item])),
+    [library?.contents]
+  );
   const missingIds = useMemo(() => {
-    if (!detail?.profile || !library) return [];
+    if (!detail?.profile || !libraryByRef) return [];
     return (detail.profile.packageAttachments ?? [])
-      .filter((ref) => !library.contents.some((item) => refValue(item) === refValue(ref)))
+      .filter((ref) => !libraryByRef.has(refValue(ref)))
       .map((ref) => ref.id)
       .sort();
-  }, [detail?.profile, library]);
+  }, [detail?.profile, libraryByRef]);
 
   const archivedContentsQuery = useQuery({
     queryKey: queryKeys.archivedContents(missingIds),
@@ -163,6 +169,9 @@ export function useStoryQueries({
   const archivedContents = missingIds.length
     ? (archivedContentsQuery.data ?? EMPTY_CONTENTS)
     : EMPTY_CONTENTS;
+  function contentByRef(value: string) {
+    return libraryByRef?.get(value) ?? archivedContents.find((item) => refValue(item) === value);
+  }
 
   return {
     chats,
@@ -175,6 +184,7 @@ export function useStoryQueries({
     retryLibrary,
     pinnedPrompt,
     pinnedPromptId,
-    archivedContents,
+    libraryByRef,
+    contentByRef,
   };
 }
