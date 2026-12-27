@@ -2,6 +2,8 @@ import type { RequestLore } from '../../../core/request-lore.js';
 import { formatNumber } from '../../lib/format.js';
 import './lore-context.css';
 
+export const partialLoreNote = '스크립트나 프롬프트가 바꾼 로어는 포함 여부가 불확실해요.';
+
 const viaLabels = {
   pinned: '고정 자료',
   selected: '자동 선택',

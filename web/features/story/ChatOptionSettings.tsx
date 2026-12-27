@@ -246,9 +246,7 @@ export function ChatOptionSettings(props: Props) {
       <div className="chat-options-body chat-specific-options">
         {legacyPresetWithNativeWork && (
           <p className="muted" data-testid="chat-options-legacy-preset-notice">
-            {
-              '일반 .risup 프리셋을 사용 중이어서 네이티브 작품의 집필 정책 상속과 자동 투영이 제한돼요.'
-            }
+            {'Risu 프리셋에서는 작품의 집필 설정이 일부만 반영돼요.'}
           </p>
         )}
         <fieldset className="chat-options-fields" disabled={disabled}>
@@ -426,14 +424,7 @@ function SelectiveValues({
   } catch {
     return <NoticeBanner tone="error">{'옵션 표시 조건을 확인하지 못했어요.'}</NoticeBanner>;
   }
-  if (definitions.length === 0)
-    return (
-      <p className="muted">
-        {isNativeCreativeProgram(program)
-          ? '이 네이티브 프리셋에는 선언형 창작 옵션이 없어요. 시점과 서사 상태는 디렉팅 보드에서 바로 점검하고 조정할 수 있어요.'
-          : '현재 프롬프트에 조정할 옵션이 없어요.'}
-      </p>
-    );
+  if (!definitions.length) return <p className="muted">이 프롬프트에 조정할 옵션이 없어요.</p>;
   const words = getScopeWords()[mode];
   const groups = new Map<string, PromptControl[]>();
   for (const control of definitions) {

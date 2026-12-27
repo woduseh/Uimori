@@ -255,6 +255,7 @@
   min-width: 0;
 }
 .native-preset-controls-section {
+  container: preset-options / inline-size;
   display: grid;
   gap: 12px;
   min-width: 0;
@@ -279,6 +280,16 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+@container preset-options (max-width: 600px) {
+  .native-preset-controls-add-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .native-preset-controls-add-bar > button {
+    min-height: var(--control-h);
+  }
 }
 .native-preset-control-list {
   display: grid;
@@ -310,6 +321,13 @@
   align-items: center;
   gap: 6px 10px;
   min-width: 0;
+  word-break: keep-all;
+}
+@container preset-options (max-width: 360px) {
+  .native-preset-control-summary {
+    padding-inline: 8px;
+    gap: 4px;
+  }
 }
 .native-preset-control-meta {
   font-size: var(--font-small);

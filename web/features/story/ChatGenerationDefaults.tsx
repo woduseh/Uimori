@@ -304,11 +304,7 @@ export function ChatGenerationDefaults() {
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
                 <SettingLabel name="webSearch" />
-                <small>
-                  {
-                    '장면 작성에 도움이 될 때 본문 모델이 사실 확인, 현실 고증, 원작 세부 정보를 자유롭게 검색해요.'
-                  }
-                </small>
+                <small>{'고증이 필요할 때 본문 모델이 웹을 검색해요.'}</small>
               </span>
               <span className="settings-row-control">
                 <Switch
@@ -742,9 +738,7 @@ export function ChatGenerationDefaults() {
               <span className="settings-row-copy">
                 <SettingLabel name="cache" />
                 <small>
-                  {
-                    '대화 구간 정규화(0..-1), 카탈로그 순서 고정, 도구 목록 유지로 연속 턴 캐시를 지켜요.'
-                  }
+                  {'대화 형식을 통일하고 자료와 도구 순서를 고정해 캐시 재사용을 도와요.'}
                 </small>
               </span>
               <span className="settings-row-control">
@@ -761,9 +755,7 @@ export function ChatGenerationDefaults() {
               <span className="settings-row-copy">
                 <SettingLabel name="isolateLore" />
                 <small>
-                  {
-                    'depth 로어와 CBS 동적 로어를 대화 끝부분으로 모아 앞쪽 정적 프리픽스 캐시 깨짐을 줄여요.'
-                  }
+                  {'depth 로어와 CBS 동적 로어를 대화 끝에 모아 앞부분의 변경을 줄여요.'}
                 </small>
               </span>
               <span className="settings-row-control">

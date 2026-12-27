@@ -17,7 +17,6 @@ import {
 import type { WorkChoice } from '../../../core/work-fields.js';
 import { formatNumber } from '../../lib/format.js';
 import { Badge } from '../../ui/Badge.js';
-import { EmptyState } from '../../ui/EmptyState.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { ToggleRow } from '../../ui/ToggleRow.js';
 import { AddIcon, DeleteIcon, DownIcon, ResetIcon, UpIcon } from '../../ui/ui-icons.js';
@@ -265,12 +264,6 @@ export function NativePresetControlsEditor<
 
   return (
     <div className="native-preset-controls-editor" data-testid="native-preset-controls-editor">
-      <p className="entity-helper-text">
-        {
-          '선언형 창작 옵션은 매 턴 동적 지시 영역(Zone 5)에만 반영되어 프리픽스 캐시를 깨뜨리지 않고, 기본 프롬프트, 옵션 프리셋, 채팅별 옵션과 그대로 연동돼요.'
-        }
-      </p>
-
       {controls.length > 0 && (
         <section
           className="native-preset-controls-section"
@@ -278,12 +271,7 @@ export function NativePresetControlsEditor<
           aria-label={'프리셋 기본 선택값'}
         >
           <div className="native-preset-controls-head">
-            <div>
-              <h3>{'프리셋 기본 선택값'}</h3>
-              <p className="entity-helper-text">
-                {'이 프리셋을 적용했을 때 기본으로 켜질 언어, 문체, 장르, 분량 등을 미리 지정해요.'}
-              </p>
-            </div>
+            <h3>{'프리셋 기본 선택값'}</h3>
             <button
               type="button"
               className="secondary"
@@ -306,11 +294,11 @@ export function NativePresetControlsEditor<
       <section
         className="native-preset-controls-section"
         data-testid="native-preset-controls-schema"
-        aria-label={'선언형 옵션 정의'}
+        aria-label={'옵션 추가'}
       >
         <div className="native-preset-controls-head">
           <div className="native-preset-controls-title-row">
-            <h3>{'선언형 옵션 정의'}</h3>
+            <h3>{'옵션 추가'}</h3>
             <Badge tone="neutral">
               {`${formatNumber(controls.length)} / ${formatNumber(NATIVE_PRESET_CONTROLS_MAX)}`}
             </Badge>
@@ -332,13 +320,7 @@ export function NativePresetControlsEditor<
           </div>
         </div>
 
-        {controls.length === 0 ? (
-          <EmptyState align="start" title={'아직 선언형 옵션이 없어요.'}>
-            {
-              '언어, 문체, 장르, 분량 같은 선택지를 추가하면 워크스페이스 옵션, 저장 옵션 조합, 채팅별 옵션 패널에서 바로 조절할 수 있어요.'
-            }
-          </EmptyState>
-        ) : (
+        {controls.length > 0 && (
           <div className="native-preset-control-list">
             {controls.map((control, index) => {
               const isOpen = expandedIds.has(control.id);

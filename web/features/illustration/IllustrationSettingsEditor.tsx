@@ -506,7 +506,7 @@ function IllustrationEnvironmentEditor({
               </label>
               <small id={splitModelDescription}>
                 {
-                  '스토리보드가 필터나 출력 한도로 중단돼 문단만 이어 고를 때 쓰는 경량 모델이에요. 비우면 삽화 프롬프트 모델을 저강도(LOW)로 사용하며, 실제 그림 프롬프트는 항상 삽화 프롬프트 모델이 작성해요.'
+                  '스토리보드가 중단됐을 때 남은 문단만 골라요. 비우면 삽화 프롬프트 모델을 저강도(LOW)로 써요.'
                 }
               </small>
             </span>

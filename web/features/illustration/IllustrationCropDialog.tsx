@@ -212,7 +212,7 @@ export function IllustrationCropDialog({
       <p className="illustration-crop-summary">
         {draft
           ? `선택 영역: 가로 ${Math.round(draft.w * 100)}% × 세로 ${Math.round(draft.h * 100)}% (원본 파일은 유지되며 전송 시에만 잘려요.)`
-          : '원본 전체를 사용해요. 이미지 위를 드래그하거나 위 프리셋으로 얼굴이나 의상 영역만 지정할 수 있어요.'}
+          : '원본 전체를 사용해요. 드래그하거나 프리셋으로 범위를 좁혀요.'}
       </p>
       <div className="form-actions">
         {draft && (

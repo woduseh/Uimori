@@ -51,9 +51,6 @@ export function NativeTranslationPresetEditor({
                   ? `Hermēneía ${program.origin.edition} 기반`
                   : `Uimori ${program.origin.edition}`}
               </Badge>
-              <span className="entity-helper-text">
-                {'CBS 없이 직접 컴파일되며 시스템 지침 캐시 경계가 자동으로 유지돼요.'}
-              </span>
             </div>
           )}
           <div className="native-form-stack">
@@ -62,7 +59,7 @@ export function NativeTranslationPresetEditor({
               <textarea
                 className="native-preset-textarea"
                 rows={5}
-                placeholder="번역가가 원문을 대하는 기본 태도와 시선을 적어 보세요."
+                placeholder="번역가의 역할과 관점"
                 value={program.constitution.welcomeMd ?? ''}
                 onChange={(event) => setConstitution('welcomeMd', event.target.value)}
               />
@@ -72,17 +69,12 @@ export function NativeTranslationPresetEditor({
               <textarea
                 className="native-preset-textarea native-preset-textarea-tall"
                 rows={10}
-                placeholder="정확성과 자연스러움의 균형, 인물 목소리 보존, 시점과 거리감 유지 기준을 적어 보세요."
+                placeholder="원문의 시점, 인물별 말투, 의역 기준"
                 value={program.constitution.principlesMd ?? ''}
                 onChange={(event) => setConstitution('principlesMd', event.target.value)}
               />
             </label>
           </div>
-          <p className="entity-helper-text">
-            {
-              '네이티브 번역 프리셋은 .risup 무손실 내보내기를 지원하지 않아요. .uimori 자료 파일로 내보내면 그대로 보존돼요.'
-            }
-          </p>
         </div>
       </StudioPanel>
 
@@ -94,7 +86,7 @@ export function NativeTranslationPresetEditor({
               <textarea
                 className="native-preset-textarea native-preset-textarea-tall"
                 rows={10}
-                placeholder="어순, 리듬, 조사 선택, 번역투 회피, 대사와 지문 다듬기 기준을 적어 보세요."
+                placeholder="어순, 조사, 대사와 지문의 리듬"
                 value={program.constitution.proseCraftMd ?? ''}
                 onChange={(event) => setConstitution('proseCraftMd', event.target.value)}
               />
@@ -104,7 +96,7 @@ export function NativeTranslationPresetEditor({
               <textarea
                 className="native-preset-textarea"
                 rows={8}
-                placeholder="마크다운, HTML, 코드 블록, 에셋 태그 보존 규칙과 번역문 단독 출력 계약을 적어 보세요."
+                placeholder="출력 형식, 마크다운과 에셋 태그 보존 규칙"
                 value={program.constitution.contractMd ?? ''}
                 onChange={(event) => setConstitution('contractMd', event.target.value)}
               />
@@ -114,7 +106,7 @@ export function NativeTranslationPresetEditor({
               <textarea
                 className="native-preset-textarea"
                 rows={5}
-                placeholder="원문과 참조 문맥 바로 앞에 붙는 실행 요청 문구예요."
+                placeholder="원문과 참조 문맥 앞에 붙는 요청문"
                 value={program.direction.handoffMd ?? ''}
                 onChange={(event) => setHandoff(event.target.value)}
               />

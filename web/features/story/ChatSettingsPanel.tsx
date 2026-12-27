@@ -392,9 +392,7 @@ export function ChatSettingsPanel({
                     <MemoryIcon size={20} aria-hidden="true" />
                     <span className="settings-row-copy">
                       <strong>{settingFields.userNotes[0]}</strong>
-                      <small>
-                        {'디렉팅 보드에서 이 채팅의 작가 노트와 사용자 메모를 함께 관리해요.'}
-                      </small>
+                      <small>{'디렉팅 보드의 작가 노트로 이동해요.'}</small>
                     </span>
                     <ChevronRight size={18} aria-hidden="true" />
                   </button>

@@ -284,11 +284,7 @@ export function NativeWorkPresentationEditor({
         <section className="studio-presentation-section" aria-label="리더 기본 표현">
           <div className="studio-section-head">
             <h3>{variant ? '조건별 리더 표현' : '리더 기본 표현'}</h3>
-            <p className="entity-helper-text">
-              {
-                '채팅이나 봇에 별도 테마를 지정하지 않았을 때 기본으로 적용되는 내장 레이아웃, 화면 연출 밀도, 색상이에요. 사용자 설정이 항상 우선해요.'
-              }
-            </p>
+            <p className="entity-helper-text">{'채팅이나 봇에 따로 지정한 테마가 우선해요.'}</p>
           </div>
 
           <label>
@@ -351,9 +347,7 @@ export function NativeWorkPresentationEditor({
               }}
             />
             <span className="entity-helper-text">
-              {
-                '작품의 기본 비주얼 표현 방식을 정해요. 독자는 읽기 화면에서 재생성 없이 언제든 모드를 바꿀 수 있어요.'
-              }
+              {'읽는 중에도 다시 생성할 필요 없이 바꿀 수 있어요.'}
             </span>
           </div>
 

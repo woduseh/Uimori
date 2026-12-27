@@ -141,7 +141,6 @@ export function NativeWorkCreator({
               required
               maxLength={200}
               disabled={busy}
-              placeholder="작품 제목을 입력하세요"
               value={title}
               onChange={(event) => setTitle(event.target.value)}
             />
@@ -168,7 +167,7 @@ export function NativeWorkCreator({
               id={premiseId}
               rows={3}
               disabled={busy}
-              placeholder="이야기가 시작되는 상황이나 중심 갈등을 자유롭게 적어 보세요."
+              placeholder="시작 상황이나 중심 갈등"
               value={premiseMd}
               onChange={(event) => setPremiseMd(event.target.value)}
             />
@@ -183,7 +182,7 @@ export function NativeWorkCreator({
                   id={worldId}
                   rows={3}
                   disabled={busy}
-                  placeholder="배경, 분위기, 규칙 등 작품 전체의 전제를 적어 보세요."
+                  placeholder="배경, 분위기, 세계의 규칙"
                   value={worldMd}
                   onChange={(event) => setWorldMd(event.target.value)}
                 />
@@ -194,7 +193,7 @@ export function NativeWorkCreator({
                   id={openingTextId}
                   rows={4}
                   disabled={busy}
-                  placeholder="비워 두면 첫 장면 없이 바로 입력으로 시작할 수 있어요."
+                  placeholder="비워 두면 자유 시작"
                   value={openingText}
                   onChange={(event) => setOpeningText(event.target.value)}
                 />
@@ -215,10 +214,11 @@ export function NativeWorkCreator({
             </div>
           </details>
 
-          <p className="native-creator-footnote">
-            {mainPromptTitle ? `기본 창작 프롬프트: ${mainPromptTitle}. ` : ''}
-            {'인물과 세계, 관계, 비밀은 작품을 만든 뒤 필요할 때 언제든 추가할 수 있어요.'}
-          </p>
+          {mainPromptTitle && (
+            <p className="native-creator-footnote">
+              기본 창작 프롬프트 <strong>{mainPromptTitle}</strong>
+            </p>
+          )}
 
           <div className="native-creator-actions">
             <button type="button" className="secondary" disabled={busy} onClick={requestClose}>
