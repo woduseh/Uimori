@@ -2,11 +2,12 @@ import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
 import type { ResourceKind, ResourceModel } from '../../core/resource-editing.js';
 import type { Store } from '../store.js';
 import { collectRemainingCheckpointDecodedModels } from '../db/resource-checkpoint-storage.js';
-import { decodeUndoModel, encodeUndoModel, parseUndoModel } from '../db/undo-codec.js';
+import { decodeUndoModel, parseUndoModel } from '../db/undo-codec.js';
+import { appendUndo, readUndoRows, removeUndoTop, type StoredUndo } from '../db/undo-history.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { pruneThemeAssets, themeAssetHashes } from './theme-assets.js';
 
-export const RESOURCE_UNDO_STACK_LIMIT = 25;
+export { RESOURCE_UNDO_STACK_LIMIT } from '../db/undo-history.js';
 export const WORK_UNDO_VERSION = 2;
 
 export type WorkUndoEnvelope = {
@@ -100,9 +101,9 @@ export function cleanupDroppedUndoPayloadsInTransaction(
   if (!candidates.size) return;
   if (id) {
     const history = store.db.prepare(
-      'SELECT model FROM resource_undo_entries WHERE kind=? AND id=?'
+      'SELECT seq,model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC'
     );
-    for (const row of history.iterate(kind, id)) {
+    for (const row of readUndoRows(history.iterate(kind, id))) {
       keep(decodeUndoModel(row.model) ?? '');
       if (!candidates.size) return;
     }
@@ -123,61 +124,8 @@ export function pushResourceUndoSnapshotInTransaction(
   activeReferences: unknown[]
 ): void {
   if (!store.db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
-  const topExisting = store.db
-    .prepare(
-      'SELECT saved_revision FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT 1'
-    )
-    .get(kind, id) as { saved_revision: number } | undefined;
-  const staleDroppedPayloads: unknown[] = [];
-  if (topExisting && Number(topExisting.saved_revision) !== savedRevision - 1) {
-    const staleRows = store.db
-      .prepare('SELECT model FROM resource_undo_entries WHERE kind=? AND id=?')
-      .all(kind, id) as { model: string }[];
-    for (const row of staleRows) {
-      const parsed = parseUndoModel(row.model);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        staleDroppedPayloads.push(parsed);
-      }
-    }
-    store.db.prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=?').run(kind, id);
-  }
-  const nextSeqRow = store.db
-    .prepare(
-      'SELECT COALESCE(MAX(seq),0)+1 AS next_seq FROM resource_undo_entries WHERE kind=? AND id=?'
-    )
-    .get(kind, id) as { next_seq: number };
-  store.db
-    .prepare(
-      'INSERT INTO resource_undo_entries(kind,id,seq,saved_revision,model) VALUES(?,?,?,?,?)'
-    )
-    .run(
-      kind,
-      id,
-      Number(nextSeqRow.next_seq),
-      savedRevision,
-      encodeUndoModel(JSON.stringify(payload))
-    );
-  const overflow = store.db
-    .prepare(
-      'SELECT seq,model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT -1 OFFSET ?'
-    )
-    .all(kind, id, RESOURCE_UNDO_STACK_LIMIT) as { seq: number; model: string }[];
-  const droppedPayloads: unknown[] = [...staleDroppedPayloads];
-  if (overflow.length) {
-    const del = store.db.prepare(
-      'DELETE FROM resource_undo_entries WHERE kind=? AND id=? AND seq=?'
-    );
-    for (const row of overflow) {
-      const parsed = parseUndoModel(row.model);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        droppedPayloads.push(parsed);
-      }
-      del.run(kind, id, row.seq);
-    }
-  }
-  if (droppedPayloads.length) {
-    cleanupDroppedUndoPayloadsInTransaction(store, kind, id, droppedPayloads, activeReferences);
-  }
+  const dropped = appendUndo(store.db, kind, id, savedRevision, payload);
+  cleanupDroppedUndoPayloadsInTransaction(store, kind, id, dropped, activeReferences);
 }
 
 export function popResourceUndoSnapshotInTransaction(
@@ -186,35 +134,17 @@ export function popResourceUndoSnapshotInTransaction(
   id: string,
   savedRevision: number,
   activeReferences: unknown[],
-  discardedCurrentPayload?: unknown
+  discardedCurrentPayload: unknown,
+  top: { row: StoredUndo; snapshot: ExtractedUndoSnapshot }
 ): void {
   if (!store.db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
-  const topTwo = store.db
-    .prepare(
-      'SELECT seq,model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT 2'
-    )
-    .all(kind, id) as { seq: number; model: string }[];
-  const droppedPayloads: unknown[] = [];
-  if (
-    discardedCurrentPayload &&
-    typeof discardedCurrentPayload === 'object' &&
-    !Array.isArray(discardedCurrentPayload)
-  ) {
-    droppedPayloads.push(discardedCurrentPayload);
-  }
-  if (topTwo[0]) {
-    const parsed = parseUndoModel(topTwo[0].model);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      droppedPayloads.push(parsed);
-    }
-    store.db
-      .prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=? AND seq=?')
-      .run(kind, id, topTwo[0].seq);
-  }
-  if (topTwo[1]) {
-    store.db
-      .prepare('UPDATE resource_undo_entries SET saved_revision=? WHERE kind=? AND id=? AND seq=?')
-      .run(savedRevision, kind, id, topTwo[1].seq);
-  }
-  cleanupDroppedUndoPayloadsInTransaction(store, kind, id, droppedPayloads, activeReferences);
+  removeUndoTop(store.db, kind, id, savedRevision, top.row);
+  const { snapshot } = top;
+  cleanupDroppedUndoPayloadsInTransaction(
+    store,
+    kind,
+    id,
+    [discardedCurrentPayload, snapshot.hasGraphSnapshot ? snapshot : snapshot.model],
+    activeReferences
+  );
 }

@@ -1,3 +1,4 @@
+import { readUndoTop } from '../db/undo-history.js';
 import { createHash } from 'node:crypto';
 import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import {
@@ -154,7 +155,7 @@ export function saveResource(
     idempotencyKey?: string;
   },
   internal?: {
-    popUndo?: boolean;
+    popUndo?: ReturnType<typeof readPreviousSnapshotRow>;
     restoreCheckpoint?: boolean;
     skipUndo?: boolean;
     previousGraphOverride?: PortableNarrativeGraph | null;
@@ -234,7 +235,8 @@ export function saveResource(
           id,
           saved.revision,
           [saved, currentGraph],
-          editableResource(edit.kind, previous)
+          editableResource(edit.kind, previous),
+          internal.popUndo
         );
       } else {
         const undoPayload =
@@ -315,14 +317,10 @@ export function cloneResource(store: Store, request: CloneResource) {
 }
 
 function readPreviousSnapshotRow(store: Store, kind: ResourceKind, id: string) {
-  const row = store.db
-    .prepare(
-      'SELECT saved_revision,model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT 1'
-    )
-    .get(kind, id) as { saved_revision: number; model: string } | undefined;
+  const row = readUndoTop(store.db, kind, id);
   const snapshot = row ? extractLatestUndoSnapshot(row.model) : null;
   if (!row || !snapshot) throw new AppError(404, 'RESOURCE_UNDO_UNAVAILABLE');
-  return { savedRevision: Number(row.saved_revision), snapshot };
+  return { savedRevision: row.savedRevision, row, snapshot };
 }
 
 export function readPreviousResource(store: Store, kind: ResourceKind, id: string) {
@@ -336,7 +334,8 @@ export function undoResource(store: Store, kind: ResourceKind, id: string, revis
     if (revision !== undefined) {
       assertRevision(current.revision, revision);
     }
-    const { savedRevision, snapshot } = readPreviousSnapshotRow(store, kind, id);
+    const top = readPreviousSnapshotRow(store, kind, id);
+    const { savedRevision, snapshot } = top;
     if (savedRevision !== current.revision) throw new AppError(409, 'REVISION_CONFLICT');
     if (kind === 'content' && snapshot.hasGraphSnapshot) {
       replaceNarrativeGraphInTransaction(store, id, snapshot.narrativeGraph);
@@ -344,7 +343,7 @@ export function undoResource(store: Store, kind: ResourceKind, id: string, revis
     const result = saveResource(
       store,
       { kind, id, expectedRevision: current.revision, model: snapshot.model },
-      { popUndo: true }
+      { popUndo: top }
     );
     if (kind === 'content' && !snapshot.hasGraphSnapshot && hasNarrativeGraph(store.db, id)) {
       return { ...result, graphNotUndone: true };

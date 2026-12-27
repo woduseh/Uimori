@@ -225,7 +225,7 @@ test('schema-ddl.ts defines every CREATE TABLE exactly once', () => {
   expect(names.filter((name) => name === 'response_stream_sequence')).toHaveLength(1);
 });
 
-test('reopening a v31 database cleans up retired experimental BGM fields without losing attempts', () => {
+test('reopening a current database cleans up retired experimental BGM fields without losing attempts', () => {
   const path = file();
   const initial = new Store(path);
   initial.db

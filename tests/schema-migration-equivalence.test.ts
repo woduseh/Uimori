@@ -131,7 +131,7 @@ function normalizedSchema(db: DatabaseSync) {
   return { tables, indexes, triggers, views };
 }
 
-test('schema 30 -> 31 migration creates VACUUM INTO backup, drops acp_sessions.harness, narrows ledger origin, normalizes v1 Story UI styles, strips retired JSON fields, prunes old app_metadata markers, and matches fresh v31 schema', () => {
+test('schema 30 -> current migration creates VACUUM INTO backup, drops acp_sessions.harness, narrows ledger origin, normalizes v1 Story UI styles, strips retired JSON fields, prunes old app_metadata markers, and matches fresh schema', () => {
   const path = databasePath();
   const seed = new Store(path);
   const openingText = 'Opening scene from v30';
@@ -418,7 +418,7 @@ test('schema 30 -> 31 migration creates VACUUM INTO backup, drops acp_sessions.h
   expect(remainingMeta).not.toContain('migration:native-persona-and-module:v1');
   expect(remainingMeta.some((k) => k.startsWith('translation-progress:'))).toBe(false);
 
-  // 7. Full schema object equivalence against a freshly initialized v31 database
+  // 7. Full schema object equivalence against a freshly initialized database
   const fresh = open(databasePath());
   expect(normalizedSchema(migrated.db)).toEqual(normalizedSchema(fresh.db));
 });

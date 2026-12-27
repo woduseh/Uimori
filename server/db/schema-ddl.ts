@@ -246,6 +246,8 @@ export function initWorkspaceAuxiliarySchema(db: DatabaseSync): void {
 }
 
 export function initResourceUndoSchema(db: DatabaseSync): void {
+  // Retain the original TEXT affinity. SQLite stores binary work history as
+  // BLOBs in the same column alongside short JSON and legacy gzip strings.
   db.exec(`
     CREATE TABLE IF NOT EXISTS resource_undo_entries (
       kind TEXT NOT NULL,
