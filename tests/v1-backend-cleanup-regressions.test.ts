@@ -15,10 +15,8 @@ import { createEmptyNativeWork } from '../core/native-work.js';
 import { createChatAsync } from '../server/chat/chat-creation.js';
 import { initializeDatabaseSchema } from '../server/db/database-schema.js';
 import { createCanonicalSchema } from '../server/db/schema-ddl.js';
-import {
-  saveContentWithUnifiedGraph,
-  updateNativeContentImageMetadataInTransaction,
-} from '../server/helper/helper-asset-tools.js';
+import { saveContentWithUnifiedGraph } from '../server/helper/helper-content-save.js';
+import { updateNativeContentImageMetadataInTransaction } from '../server/helper/helper-image-metadata.js';
 import { saveHelperPalette } from '../server/helper/helper-presentation-tools.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import {

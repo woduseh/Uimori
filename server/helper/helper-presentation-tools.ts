@@ -19,7 +19,7 @@ import {
 } from '../library/themes.js';
 import { fields, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
-import { decodeHelperBinaryInput } from './helper-asset-tools.js';
+import { decodeHelperBinaryInput } from './helper-asset-input.js';
 
 export function listFonts(store: Store, value: unknown = {}) {
   fields(record(value), []);
