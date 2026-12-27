@@ -50,12 +50,13 @@ function deferred<T>() {
 }
 const sessions: ResourceEditorSession[] = [];
 const disk = new Map<string, RecoveryBuffer<unknown>>();
-function editor(targetId: string | null = 'one') {
+function editor(targetId: string | null = 'one', initialRevision?: number) {
   const session = new ResourceEditorSession({
     editorKey: targetId ? `content:${targetId}` : 'new:content:bot',
     kind: 'content',
     targetId,
     initialModel: model,
+    initialRevision,
   });
   sessions.push(session);
   return session;
@@ -264,6 +265,41 @@ test('an untitled resource is named in Korean in the helper capture', async () =
   expect(session.captureForHelper()?.title).toBe('기본 프롬프트');
   session.setModel({ ...untitledModel, text: 'Edited' });
   expect(session.captureForHelper()?.title).toBe('기본 프롬프트');
+});
+
+test('a freshly loaded baseline still recovers an older draft and checks later server edits', async () => {
+  const draft = { ...model, title: '남겨 둔 원고' };
+  disk.set('content:one', {
+    token: 'draft-1',
+    revision: 1,
+    model: draft,
+    rawFields: { source: '아직 적용하지 않은 원문' },
+  });
+  const session = editor('one', 2);
+  await session.open();
+  expect(api).not.toHaveBeenCalled();
+  expect(session.snapshot()).toMatchObject({
+    document: { baseRevision: 2, baseModel: model },
+    local: { model: draft, rawFields: { source: '아직 적용하지 않은 원문' } },
+    dirty: true,
+    conflict: true,
+  });
+  api.mockResolvedValue(saved({ ...model, title: '도우미가 저장한 제목' }, 3));
+  await session.refresh();
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(session.snapshot()).toMatchObject({
+    local: { model: draft },
+    dirty: true,
+    conflict: true,
+  });
+  await session.discard();
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(session.snapshot()).toMatchObject({
+    document: { baseRevision: 3 },
+    local: { model: { title: '도우미가 저장한 제목' } },
+    dirty: false,
+    conflict: false,
+  });
 });
 
 test('closing during initial recovery loading never deletes the unread buffer', async () => {

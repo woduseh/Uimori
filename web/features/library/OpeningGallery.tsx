@@ -1,4 +1,4 @@
-import { narrativeEndpoints } from '#contracts';
+import { narrativeGraphQuery } from './narrative-graph-query.js';
 import { useQuery } from '@tanstack/react-query';
 import { Shuffle } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -17,8 +17,6 @@ import {
   visiblePickerOpenings,
 } from '../../../core/opening-gallery.js';
 import { isLegacyRisuContent, isNativeWorkContent, type Content } from '../../../core/product.js';
-import { callEndpoint } from '../../lib/api.js';
-import { queryKeys } from '../../lib/query-client.js';
 import { Badge } from '../../ui/Badge.js';
 import { Chip } from '../../ui/Chip.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
@@ -174,8 +172,7 @@ export function OpeningGallery({
   );
 
   const graphQuery = useQuery({
-    queryKey: queryKeys.narrativeGraph(content.id),
-    queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readGraph, { id: content.id }, signal),
+    ...narrativeGraphQuery(content.id),
     enabled: isGallery && hasStagingEntities,
     staleTime: 60_000,
   });

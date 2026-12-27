@@ -1,3 +1,4 @@
+import { narrativeGraphQuery } from './narrative-graph-query.js';
 import { libraryEndpoints, resourceEditorEndpoints } from '#contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -153,7 +154,11 @@ export function LibraryPanel({
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [moving, setMoving] = useState<LibraryItemKey[] | null>(null);
-  const [editing, setEditing] = useState<{ kind: ContentKind; item: Content | null } | null>(null);
+  const [editing, setEditing] = useState<{
+    kind: ContentKind;
+    item: Content | null;
+    fresh?: boolean;
+  } | null>(null);
   const [creatingWork, setCreatingWork] = useState(false);
   const [loading, setLoading] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
@@ -361,13 +366,23 @@ export function LibraryPanel({
     const request = ++opening.current;
     setLoading(true);
     try {
-      const full =
+      const key = queryKeys.contentRevision(item.id, item.revision);
+      const cached = action === 'edit' ? queryClient.getQueryData<Content>(key) : undefined;
+      const needsBody =
+        !cached &&
         action !== 'clone' &&
         (library?.contentBodiesOmitted ||
           (item.hasPackage && !item.package) ||
-          (isNativeWorkContent(item) && !item.work))
-          ? await queryClient.fetchQuery({
-              queryKey: queryKeys.contentRevision(item.id, item.revision),
+          (isNativeWorkContent(item) && !item.work));
+      if (action === 'edit' && item.kind === 'bot')
+        void queryClient.prefetchQuery(narrativeGraphQuery(item.id));
+      // Render a cached revision immediately and let the session revalidate it. On
+      // a cold open this request itself supplies the authoritative editor baseline.
+      const full =
+        cached ??
+        (needsBody
+          ? await queryClient.fetchQuery<Content>({
+              queryKey: key,
               queryFn: ({ signal }) =>
                 callEndpoint(
                   libraryEndpoints.readContent,
@@ -376,14 +391,14 @@ export function LibraryPanel({
                 ) as Promise<Content>,
               staleTime: 5 * 60_000,
             })
-          : item;
+          : item);
       if (
         request !== opening.current ||
         !latestLibrary.current?.contents.some((current) => current.id === item.id)
       )
         return;
       if (action === 'edit') {
-        setEditing({ kind: full.kind, item: full });
+        setEditing({ kind: full.kind, item: full, fresh: needsBody });
       } else if (action === 'clone') {
         const result = await callEndpoint(resourceEditorEndpoints.cloneResource, {
           kind: 'content',
@@ -612,6 +627,7 @@ ${warnings[1]}`
           reload={reload}
           onError={onError}
           initial={editing.item}
+          fresh={editing.fresh}
           kind={editing.kind}
           onClose={() => navigate(tab, true)}
           onDeleted={() => switchTab(tab, true)}

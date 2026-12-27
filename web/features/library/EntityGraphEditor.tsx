@@ -1,9 +1,8 @@
-import { narrativeEndpoints } from '#contracts';
+import { narrativeGraphQuery } from './narrative-graph-query.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { NarrativeGraph } from '../../../core/narrative-entities.js';
 import type { PackageImage } from '../../../core/package-images.js';
-import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -81,10 +80,7 @@ export function EntityGraphEditor({
     },
   }));
 
-  const graphQuery = useQuery({
-    queryKey: queryKeys.narrativeGraph(contentId),
-    queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readGraph, { id: contentId }, signal),
-  });
+  const graphQuery = useQuery(narrativeGraphQuery(contentId));
 
   const graph = graphQuery.data;
 
@@ -99,7 +95,7 @@ export function EntityGraphEditor({
     await onGraphMutated(contentRevision, options);
     if (options?.patchGraph) {
       queryClient.setQueryData<NarrativeGraph>(graphKey, (current) =>
-        current ? options.patchGraph!(current) : current
+        current ? { ...options.patchGraph!(current), contentRevision } : current
       );
     } else {
       await queryClient.invalidateQueries({ queryKey: graphKey });

@@ -61,6 +61,15 @@ function editorTabScope(): string {
   }
 }
 
+type EditorOptions = {
+  editorKey: string;
+  kind: ResourceKind;
+  targetId: string | null;
+  initialModel: ResourceModel;
+  /** Only for a model fetched for this opening, never for a cached preview. */
+  initialRevision?: number;
+};
+
 export class ResourceEditorSession {
   private state: EditorState;
   private readonly listeners = new Set<() => void>();
@@ -83,18 +92,8 @@ export class ResourceEditorSession {
   get lastUndoGraphNotUndone() {
     return this._lastUndoGraphNotUndone;
   }
-  readonly options: {
-    editorKey: string;
-    kind: ResourceKind;
-    targetId: string | null;
-    initialModel: ResourceModel;
-  };
-  constructor(options: {
-    editorKey: string;
-    kind: ResourceKind;
-    targetId: string | null;
-    initialModel: ResourceModel;
-  }) {
+  readonly options: EditorOptions;
+  constructor(options: EditorOptions) {
     this.options = options;
     this.state = {
       document: {
@@ -157,7 +156,8 @@ export class ResourceEditorSession {
     const load = ++this.loadVersion;
     this.opening = (async () => {
       try {
-        const saved = this.options.targetId ? await this.readTarget() : null;
+        const { targetId, initialRevision } = this.options;
+        const saved = targetId && initialRevision === undefined ? await this.readTarget() : null;
         if (this.disposed || load !== this.loadVersion) return;
         let recovered: RecoveryBuffer<ResourceModel> | undefined;
         let recoveryFailed = false;
@@ -185,8 +185,8 @@ export class ResourceEditorSession {
         if (this.disposed || load !== this.loadVersion) return;
         this.adopt(
           saved ? editableResource(this.options.kind, saved) : this.options.initialModel,
-          this.options.targetId,
-          saved?.revision ?? null
+          targetId,
+          saved?.revision ?? initialRevision ?? null
         );
         if (recovered?.token) {
           this.recoveryTokens.set(this.editorKey, recovered.token);

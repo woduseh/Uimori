@@ -1,4 +1,5 @@
-import { deletionEndpoints, narrativeEndpoints } from '#contracts';
+import { deletionEndpoints } from '#contracts';
+import { narrativeGraphQuery } from './narrative-graph-query.js';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
@@ -18,9 +19,7 @@ import {
 } from '../../../core/product.js';
 import { type ContentEditModel, editableResource } from '../../../core/resource-editing.js';
 import { validateRisuContent } from '../../../core/risu-content.js';
-import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { queryKeys } from '../../lib/query-client.js';
 import type { EditorReveal } from '../../ui/code-field-reveal.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { copiedTitle } from '../story/copy-title.js';
@@ -175,6 +174,7 @@ export function ContentEditor({
   reload,
   onError,
   initial,
+  fresh,
   kind,
   onClose,
   onDeleted,
@@ -197,6 +197,7 @@ export function ContentEditor({
   reload: () => Promise<void>;
   onError: (error: string | null) => void;
   initial: Content | null;
+  fresh?: boolean;
   kind: ContentKind;
   onClose: () => void;
   onDeleted: () => void;
@@ -222,6 +223,7 @@ export function ContentEditor({
         editorKey: initial ? `content:${initial.id}` : `new:content:${kind}`,
         kind: 'content',
         targetId: initial?.id ?? null,
+        initialRevision: fresh ? initial?.revision : undefined,
         initialModel: initial ? editableResource('content', initial) : freshContent(kind),
       })
   );
@@ -240,17 +242,20 @@ export function ContentEditor({
     [risuValue, value.kind]
   );
   const graphQuery = useQuery({
-    queryKey: queryKeys.narrativeGraph(document.targetId ?? ''),
-    queryFn: ({ signal }) =>
-      callEndpoint(narrativeEndpoints.readGraph, { id: document.targetId! }, signal),
+    ...narrativeGraphQuery(document.targetId ?? ''),
     enabled: Boolean(document.targetId && value.kind === 'bot'),
   });
   const refetchGraph = graphQuery.refetch;
+  const graphRevision = graphQuery.data?.contentRevision;
   useEffect(() => {
-    if (document.targetId && value.kind === 'bot' && document.baseRevision !== null) {
-      void refetchGraph();
-    }
-  }, [document.targetId, document.baseRevision, value.kind, refetchGraph]);
+    if (
+      value.kind === 'bot' &&
+      graphRevision !== undefined &&
+      document.baseRevision !== null &&
+      graphRevision < document.baseRevision
+    )
+      void refetchGraph({ cancelRefetch: false });
+  }, [graphRevision, document.baseRevision, value.kind, refetchGraph]);
   const narrativeEntities = graphQuery.data?.entities ?? [];
   const narrativeEpistemics = graphQuery.data?.epistemics ?? [];
   const narrativeCount =

@@ -227,15 +227,21 @@ export class ProductStore {
   isHidden(kind: HiddenKind, id: string): boolean {
     return !!this.db.prepare('SELECT 1 FROM library_hidden WHERE kind=? AND id=?').get(kind, id);
   }
-  isLive(kind: ProductKind, id: string): boolean {
+  private liveRevision(kind: ProductKind, id: string): number | undefined {
     const table = isProviderSetting(kind) ? 'provider_settings' : 'versions';
-    return (
-      !this.isHidden(kind, id) &&
-      !!this.db.prepare(`SELECT 1 FROM ${table} WHERE kind=? AND id=?`).get(kind, id)
-    );
+    const row = this.store
+      .stmt(`SELECT v.revision FROM ${table} v WHERE v.kind=? AND v.id=?
+      AND NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id)`)
+      .get(kind, id);
+    return row ? Number(row.revision) : undefined;
   }
-  assertAvailable(kind: ProductKind, id: string) {
-    if (!this.isLive(kind, id)) throw new AppError(404, 'LIBRARY_ITEM_DELETED');
+  isLive(kind: ProductKind, id: string): boolean {
+    return this.liveRevision(kind, id) !== undefined;
+  }
+  assertAvailable(kind: ProductKind, id: string): number {
+    const revision = this.liveRevision(kind, id);
+    if (revision === undefined) throw new AppError(404, 'LIBRARY_ITEM_DELETED');
+    return revision;
   }
   available<K extends ProductKind>(kind: K, id: string): ProductKindMap[K] {
     this.assertAvailable(kind, id);
