@@ -10,7 +10,10 @@
 - **읽기 전용 SQL 집계**: `db_query`(18개 작가용 읽기 전용 뷰: 비활성 장면 갈림길 `active_branch`·`parent_revision`을 포함하는 `agent_messages`, 비밀·인식·원장·턴 프레임·장면 체크포인트를 아우르는 `agent_narrative_*` / `agent_turn_frames` / `agent_scene_checkpoints` 등)로 작품·대화 트리·서사 그래프·원장·체크포인트·모델 사용량 통계를 직접 조회·집계할 수 있어요.
 - **저장된 장면 편집·장면 트리(DAG) 분기 제어·다장면 집필**: 현재 채팅의 저장된 장면(활성 갈래 또는 `includeBranches: true` 전체 분기 트리)에서 문구를 검색(`story_edit` `search`)하고, 단일·복수 장면을 수정(`patch`, `patch_many`, 비활성 분기 장면 포함)하거나 유료 모델 호출 없이 새 장면을 직접 추가해요(`append`, 다장면 일괄 추가 `append_many` 최대 128개, 중간 장면 끼워넣기 `insert_between`, 장면 분할 `split`, 대안 판본 비교·채택 `takes`·`take_adopt`, 장면 트리 조회 `branch_tree`, 갈래 전환 `branch_switch`, 되감기 `rewind`, 확인 게이트 기반 장면 병합 `merge`·장면 삭제 `delete`). 원문과 번역문을 동시에 갱신하거나 이전 원문 버전으로 복원(`restore`)할 수 있으며, 일괄 치환 `bulk_replace_preview`·`bulk_replace_apply`(`protectMarkup` 지원)도 제공해요.
 - **컨텍스트 노트·서사 원장·작품 상태·$0 시야 점검**: `context_notes`의 `read`(`atSourceId` 비활성 분기 기준 조회 지원)/`notes_write`(`expectedRevision` 선택 인수, `atRevision: null` 루트 노트 및 비활성 분기 장면 고정 지원)로 메모·정정을 관리하고, `ledger_read`(`atSourceId` 분기 누적 재생 지원)/`ledger_write`/`writeback_undo`(집필 모델 자동 Writeback 1클릭 되돌리기)/`frame_update`로 서사 원장과 연출을 다뤄요. `frame_update`에서는 `defaults.sceneOverrides`로 장면을 숨기고 `direction.timeAnchor`와 `direction.revealAuthorizations`로 다음 집필 한 번의 회상 기준과 비밀 공개 허용을 지정해요. 또한 `work_controls_read`/`work_controls_update`(부분 병합 지원)와 `work_state_read`/`work_state_apply`(무과금 상태 변이 적용), `$0` 인물 시야 점검 `narrative_eyes`(엔티티 ID·슬러그·이름·별칭 및 `atSourceId` 비활성 분기 지원)도 지원해요.
-- **원샷 작품·그래프·뷰 생성과 에셋·테마 파이프라인 완전 개방**: `resource_save`(`action: "save"`, `kind: "content"`) 단 한 번으로 네이티브 작품 본문(`/work`) + 초기 서사 그래프(`entities`·`relations`·`voiceSeeds`·`epistemics` 또는 `narrativeGraph`, 사용자 정의 소문자 슬러그 `kind`·`channel` 포함) + 커스텀 뷰(`work.views`)를 슬러그 자동 해석과 함께 원자적으로 생성·저장할 수 있어요. 또한 `resource_save`의 `asset_upload`·단일 리비전 일괄 업로드 `asset_upload_batch`(`items[]` 최대 64개, 리비전 +1·단일 `undo` 스냅샷)·`asset_delete`(`pruneUnused: true` 미참조 에셋 정리 포함)와 `image_metadata`(네이티브 작품·페르소나·모듈 `newImageId` 슬러그 개명 및 투영 연쇄 갱신 포함)로 브라우저 수동 업로드 없이도 콘텐츠 이미지(`work-image`: 4개 콘텐츠 형식 전체 지원), 네이티브 작품 오디오(`work-audio`: BGM·SFX 및 `themeId` 테마 풀 자동 연결), 웹폰트(`work-font`), 테마 에셋(`theme-asset`)을 로컬 파일 경로(`filePath`), `uploadId`, 또는 `base64`/데이터 URI로 직접 등록·정리하고, `settings_manage`(`presentation_save`, `kind: "font"`, `base64`/`uploadId`)로 작업실 글꼴도 바로 등록할 수 있어요. `resource_patch`와 `resource_read`는 네이티브 작품의 `/entities/<slug>/...`, `/relations/<id>/...`, `/voiceSeeds/<id>/...`, `/epistemics/<slug>/...`, `/openings/<id>/...`, `/documents/<id>/...`, `/views/<tag>/...`, `/scripts/...`(`/scripts/modules/<id>/...`), `/presentation/css/...`, `/audio`(`guideMd`·`themes`)와 네이티브 페르소나(`/persona/*`)·네이티브 모듈(`/module/*`)의 단축 루트·키 컬렉션 경로(`/documents/<id>`, `/images/<id>`, `/appearanceProfiles/<id>`), 그리고 기존 미디어 항목의 순서 재배치(`op: "move"` 또는 바이너리 식별자를 보존하는 전체 배열 `op: "set"`)와 비바이너리 하위 메타 필드(`/images/<id>/description`, `/fonts/<id>/family`, `/audio/tracks/<id>/volume`, `/audio/themes/...` 등; 바이너리 신규 추가·교체·삭제는 `resource_save`의 `asset_upload`/`asset_upload_batch`/`asset_delete` 전용)와 `dryRun: true`, 본문·그래프 통합 25단계 `resource_save` `undo`, 대규모 편집 전·후 일괄 복원용 명명 체크포인트(`resource_save` `action: "checkpoint"`, `checkpointAction: "create" | "list" | "restore" | "delete"`, 리소스당 최대 10개)를 지원해요.
+- **작품과 서사 그래프 저장**은 `resource_save`(`action: "save"`, `kind: "content"`)로 처리해요. 작품 본문(`model.work`)과 커스텀 뷰(`work.views`), 인물·관계·말투·비밀을 한 번에 저장할 수 있어요. 그래프는 `narrativeGraph` 또는 `model` 안의 `entities`·`relations`·`voiceSeeds`·`epistemics`로 보내요. 슬러그로 연결할 수 있고 `kind`와 `channel`에는 직접 정한 소문자 슬러그도 쓸 수 있어요.
+- **부분 편집**에는 `resource_read`와 `resource_patch`를 써요. 예를 들어 `/entities/<slug>`·`/relations/<id>`·`/voiceSeeds/<id>`·`/epistemics/<slug>`는 그래프, `/openings/<id>`·`/documents/<id>`·`/views/<tag>`·`/scripts/modules/<id>`·`/presentation/css`는 작품 경로예요. 페르소나와 모듈에서도 `/documents/<id>`·`/images/<id>`·`/appearanceProfiles/<id>` 같은 단축 경로를 지원해요. `dryRun: true`로 변경을 미리 검증할 수 있어요.
+- **에셋**은 [파일 등록과 교체](#에셋-등록과-교체)에서 파일을 보낼 방법을 고르세요. 기존 항목의 순서나 설명은 `resource_patch`로 바꿀 수 있어요.
+- **되돌리기**는 `resource_save`의 `undo`로 본문과 그래프를 함께 최대 25단계까지 복원해요. 여러 단계를 한 번에 복구하려면 `action: "checkpoint"`로 자료당 최대 10개의 이름 있는 저장본을 관리해요(`checkpointAction`의 `create`·`list`·`restore`·`delete`).
 - **설정·진단과 작업 제어**: 역할별 모델과 프롬프트, 자동 번역과 번역 결과 언어, 새 채팅 기본값(거절 뒤 자동 다시 생성, 자동 제목 언어 `newChat.titleLanguage`, `newChat.botAssets`, 로어 컨텍스트 포함), 채팅별 모델·프롬프트 고정, 호출 한도·`chat.botAssets`·이야기 UI 설정을 확인·변경하고(`settings_manage` `read`/`update`, 여러 설정을 한 번에 저장하거나 하나도 저장하지 않음), 서재 자료·프롬프트·테마·삽화 프리셋·이미지 목록을 확인해요(`resource_read` `action: "list"`, `kind: "content" | "prompt-preset" | "theme" | "illustration-preset" | "image"`). 실행 중이거나 완료된 작업의 상태를 진단하고(`task_control` `inspect`), 취소(`cancel`)하거나 재시도(`retry`)하며, 날짜별 사용량을 집계해요(`settings_manage` `usage_read`, 기본 최근 30일 KST·`groupBy` 지원).
   - `settings_manage`에서 `chatId`와 `action: "read"`를 보내면 `chat.botAssets`는 이 채팅에 지정한 값이고 `chat.effective.botAssets`는 실제 적용값이에요. `chat.botAssets`가 `null`이면 `newChat.botAssets`를 따라요. `action: "update"`에서 `setting: "chat.botAssets"`와 함께 `value: true` 또는 `false`를 보내 고정하고, `value: null`로 고정을 해제해요.
 - **다음 요청 미리보기와 장면별 로어 확인**: 실제로 보내지 않고 다음 집필 요청을 조립해서, 쓰일 모델·프롬프트·페르소나, 예상 입력 토큰과 한도, 들어갈 로어, 빠진 프롬프트 블록과 이유, 조립된 메시지 본문을 보여줘요(`chat_manage` `preview`). 이미 저장된 장면을 쓸 때 작가 모델이 실제로 받은 로어 항목도 확인해요(`story_edit` `lore`). "왜 이 설정을 무시했지?" 같은 질문에 추측 대신 근거로 답할 수 있어요.
@@ -18,7 +21,7 @@
 - **채팅 변수 확인·수정**: `{{getvar::이름}}`이나 스크립트가 쓰는 Risu 변수의 현재 값, 봇·페르소나·모듈·프롬프트 프리셋의 기본값, 이 채팅에서 바꾼 값인지를 보여주고(`context_notes` `variables_read`), 요청한 변수만 바꾸거나 기본값으로 되돌려요(`variables_update`). 채팅의 요청이 대기 중이거나 실행 중일 때는 바꾸지 않아요.
 - **채팅 설정 정리**: 창작 옵션을 이 채팅의 고정값으로 저장하거나 일부 옵션만 고정·해제하고(`settings_manage` `options_fix`), 장면에 이름을 붙이고(`story_edit` `title`), 저장된 모델의 온도·최대 출력·추론 수준·프롬프트 캐시(`cacheMode`/`cacheTtl`, `cacheMode`를 끄거나 비우면 미지정 `cacheTtl` 자동 해제) 같은 생성 설정을 바꿔요(`settings_manage` `model_parameters_read`/`model_parameters_update`). 모델 생성 설정은 그 모델을 쓰는 모든 채팅에 적용되고, 연결 정보·자격 증명·단가는 그대로 둬요.
 - **모델 등록과 삭제**: 이미 있는 연결에 새 모델을 등록하고(`settings_manage` `model_register`), 쓰지 않는 모델을 지워요(`model_delete`). 전역 역할, 채팅 고정 `mainModel`, 또는 삽화 설정 모델(`codex.model`, `illustrationPromptModel`, `storyboardFallbackModel`, 레거시 `promptModel`)로 지정된 모델은 지우지 않고 어디서 쓰는지 알려 줘요(반면 본문·번역 거절 시 대체 모델 `refusalFallbackModel` 지정은 모델 삭제 시 자동으로 해제돼요). 연결, 자격 증명, 엔드포인트는 설정 화면에서만 바꿀 수 있어요.
-- **채팅 구성과 정리**: 채팅에 첨부한 페르소나와 모듈, 로어 컨텍스트, Risu 작가 노트를 확인하고 바꿔요(`chat_manage` `profile_read`/`profile_update`). 장면을 작가 모델에게서 숨기거나 그 장면의 요청문을 끄고 고치고(`story_edit` `context_toggle`), 책갈피를 추가·수정·삭제하고(`chat_manage` `bookmark`), 봇별 채팅 순서·고정과 새 채팅의 기본 페르소나를 정리해요(`chat_manage` `organize`). 서재 폴더와 삽화 프리셋 폴더(`illustration-preset`)를 만들고 이름·순서를 바꾸거나 없애고 항목을 옮겨요(`resource_save` `organize`). 폴더를 없애면 안의 항목은 미분류로 옮겨지고 지워지지 않아요.
+- **채팅 구성과 정리**: 채팅에 첨부한 페르소나와 모듈, 로어 컨텍스트, 작가 노트를 확인하고 바꿔요(`chat_manage` `profile_read`/`profile_update`). 장면을 작가 모델에게서 숨기거나 그 장면의 요청문을 끄고 고치고(`story_edit` `context_toggle`), 책갈피를 추가·수정·삭제하고(`chat_manage` `bookmark`), 봇별 채팅 순서·고정과 새 채팅의 기본 페르소나를 정리해요(`chat_manage` `organize`). 서재 폴더와 삽화 프리셋 폴더(`illustration-preset`)를 만들고 이름·순서를 바꾸거나 없애고 항목을 옮겨요(`resource_save` `organize`). 폴더를 없애면 안의 항목은 미분류로 옮겨지고 지워지지 않아요.
 - **새 채팅 만들기와 채팅 삭제**: 새 채팅 화면처럼 봇을 골라 새 채팅을 만들어요(`chat_manage` `create`). 페르소나를 정하지 않으면 봇의 기본 페르소나로, 첫 메시지를 정하지 않으면 봇의 첫 메시지로 시작하고, 첫 메시지 없이 빈 채팅으로 만들 수도 있어요. 이름을 정하지 않으면 봇 이름으로 만들고 이야기가 시작되면 제목 모델이 이름을 다시 붙여요. 만든 채팅으로 화면을 자동으로 옮기지는 않아요. 채팅 목록에서 새로 만든 채팅을 열어 이어갈 수 있어요. 채팅 삭제(`chat_manage` `delete`)는 채팅 목록의 삭제와 같아서 되돌릴 수 없으므로 확인 카드로 물어요. 이 대화가 속한 채팅은 대화와 진행 중인 작업까지 지워지므로 도우미가 지우지 않아요.
 - **옵션 프리셋**: 창작·번역 프롬프트의 옵션 프리셋을 보고(`settings_manage` `combinations_list`), 지금 값이나 정한 값을 새 프리셋으로 저장하고(`combination_save`), 이름과 값을 고치고(`combination_update`), 프롬프트 설정의 기본값으로 적용하고(`combination_apply`), 지워요(`combination_delete`, 확인 카드). 한 채팅에만 적용할 때는 입력창 메뉴처럼 그 값을 채팅 고정값으로 저장해요(`options_fix`).
 - **Risu 및 네이티브 자료 코드 확인**: 레거시 Risu 봇·페르소나·모듈·프롬프트 프리셋의 CBS, Lua 트리거, 구조화 트리거, 정규식, 로어 키를 실행하지 않고 검사하며, 네이티브 페르소나(`native-persona-v1`), 네이티브 모듈(`native-module-v1`), 네이티브 창작·번역 프리셋도 오류 없이 점검할 수 있어요(`code_check` `diagnose`). 네이티브 작품에서는 QuickJS-NG 스크립트(Erasable TypeScript 제거·구문·표준 훅 export·`views`와 `renderView` 정합성, 하위 디렉터리 모듈 `lib/main.js` 등도 `resource_read`·`resource_patch` 호환 RFC 6901 JSON Pointer `lib~1main.js`로 정규화)를 진단하고(`diagnose`), 오프닝(`openingId`/`greeting`)이나 커스텀 뷰(`viewTag`)의 실제 렌더링 결과를 미리 볼 수 있어요(`preview`). 문법 오류, 없는 이미지 이름, 컴파일되지 않는 정규식, Uimori가 지원하지 않거나 무시하는 로어 지시문·Lua 함수·트리거 효과·프리셋 블록을 필드 경로와 줄·칸 위치로 알려 주고, 첫 메시지를 저장 전 수정안이나 다른 토글 값으로 렌더링해 볼 수 있어요(`preview`). 이 확인은 아무것도 저장하지 않고 모델도 부르지 않아요. 도우미는 [Risu Lua 트리거 API](RISU-LUA-API.md), [실행 순서](RISU-RUNTIME-INTEROP.md), [프리셋 필드](RISU-PRESET-FIELDS.md), [네이티브 작품 스크립트 엔진](NATIVE-WORK-SCRIPTS.md)과 CBS 함수 목록(`CBS-REFERENCE`)을 읽고 Uimori가 지원하는 범위 안에서 코드를 고쳐요.
@@ -32,6 +35,24 @@
   - `stage`: 기존 봇·패키지 이미지(`package-image`), 장면 삽화 컷(`illustration-cut`), 삽화 레퍼런스(`illustration-reference`), 서재 폴더 표지(`folder-cover`), 삽화 프리셋 대표 이미지(`illustration-preset-preview`)를 현재 세션의 에어락 파일 경로로 내보내 편집 참고 이미지로 전달해요.
   - `preview`: 생성·편집한 이미지를 별도 슬롯에 저장하지 않고 도우미 대화에 인라인으로 미리 보여줘요.
   - `save`: 완성된 이미지를 봇·패키지 이미지(초상화 지정 및 의미 있는 새 슬러그 `imageId` 생성 가능), 채팅 삽화 레퍼런스, 장면 삽화 컷(신규 등록 또는 같은 장면 비활성 `render` 잡 `replaceJobId` 교체, `expectedSourceHash` 필수), 서재 폴더 표지, 삽화 프리셋 대표 이미지(`illustration-preset-preview`), 사용자 테마 에셋(`theme-asset`, `themeId`·`assetName` 지정 가능)에 등록하거나 교체해요(`expectedRevision`은 모두 선택 인수). 외부 `/api/mcp`에는 노출되지 않아요.
+
+## 에셋 등록과 교체
+
+`resource_save`에 파일 한 개는 `action: "asset_upload"`, 여러 개는 `action: "asset_upload_batch"`와 `items` 1~64개를 보내요. 일괄 등록은 한 트랜잭션으로 처리하며, 같은 자료에 첨부하는 파일은 한 번의 저장으로 묶어요.
+
+**파일마다 아래 입력을 하나만 보내세요.**
+
+| 입력 | 사용 조건 |
+| --- | --- |
+| `filePath` | **우이모리 서버**에서 읽을 수 있는 일반 파일 경로예요. Docker에서는 컨테이너 안의 경로를 써요. [파일 조건](HELPER-ATTACHMENTS.md#서재-이미지-조회와-보안) |
+| `uploadId` | 우이모리에 로그인한 클라이언트가 `POST /api/uploads`에 `application/octet-stream`으로 파일을 먼저 전송하고, 응답의 `uploadId`를 사용해요. 등록이 성공하면 임시 파일을 정리해요. |
+| `base64` | 파일 바이트를 Base64 문자열이나 `data:…;base64,…` 형태로 직접 전달해요. |
+
+[우이베니](https://github.com/woduseh/Uibeni/blob/main/README.ko.md)로 내보낸 `items[].abs_path`는 그 경로에서 서버도 파일을 읽을 수 있을 때만 `filePath`로 써요. PC에만 있는 이미지를 원격 서버로 보낼 때는 `uploadId`나 `base64`를 사용하세요.
+
+- 콘텐츠 이미지에는 `assetKind: "work-image"`와 `contentId`를 보내요. 기존 이미지를 교체하려면 같은 `assetId`를 사용해요. 네이티브 작품의 오디오(`work-audio`)는 `themeId`로 BGM 테마에 연결할 수 있고, 내장 글꼴은 `work-font`로 지정해요.
+- 테마 자료에는 `assetKind: "theme-asset"`, `themeId`, `assetName`을 써요. 작업실 공통 글꼴은 `settings_manage`(`action: "presentation_save"`, `kind: "font"`, `base64` 또는 `uploadId`)로 등록해요.
+- 파일 삭제에는 `asset_delete`, 이미지 이름과 용도 변경에는 `image_metadata`를 사용해요. 네이티브 작품·페르소나·모듈의 `newImageId`는 연결된 참조도 함께 바꿔요. `resource_patch`에서는 파일 ID를 보존하며 순서를 바꾸거나 `/images/<id>/description`, `/fonts/<id>/family`, `/audio/tracks/<id>/volume`, `/audio/themes` 등의 메타데이터를 편집해요.
 
 ## 안전장치와 확인
 
@@ -70,42 +91,30 @@
 
 ### Tool behavior and scope
 
-Behavior the descriptions leave out:
-
 - The in-app helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): 13 common tools are exposed over external `/api/mcp`, and Antigravity connects via native HTTP MCP to `/api/acp/mcp` (per-boot bearer token + `X-Uimori-Acp-Bridge`) with 14 tools (adding `image_studio` for Nano Banana `stage`/`preview`/`save`). Over external `/api/mcp`, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete`, and the 6 paid story/illustration actions (`task_control`: `scene_request`, `scene_translate`, `retry`; `illustration_manage`: `generate`, `cut_redraw`, `cut_revise`) require `mcpAllowPaidGeneration` (**설정 → 에이전트와 구독**), while `settings_manage`(`vertex_compare`), legacy Risu paid `startId` on `chat_manage`(`create`), external HTTPS font `url` downloads, browser unsaved editor drafts (`source="editor"`), and live reader selections (`source="selection"`) stay blocked. In-app helper sessions additionally reserve each turn before asynchronous resume to prevent concurrent overlapping turns, and can invoke all 7 paid generation actions, delete actions behind real-time confirmation cards, unsaved editor reads, same-turn selection reads, and `image_studio`.
 - A library-scoped helper can still reach chat operations by passing `chatId`.
-- Tasks find scenes with `story_edit` (`read`/`search`), which read the live chat and number only the visible scenes, so one task never sees two numberings of the same story.
+- Use `story_edit` (`read` or `search`) for live scenes. Use the source ID when editing. See [Search and partial reads](#search-and-partial-reads) for the difference between the reader’s numbering and the count of enabled scenes.
 - Each ACP turn prepends a `[UIMORI_CONTEXT]` header with the current scope (`chat` or `library`), chat metadata/revisions/latest scene guards (when in a chat), any reader selection guards, and open editor metadata (`editorKind`, `editorContentKind`, `editorSource`, `editorTargetId`, `editorRevision`, focus location). Unsaved editor drafts are read via `resource_read(source="editor")`.
 
 ### Stored content images
-
-Behavior the descriptions leave out:
 
 - There is no separate cap on how many images a task or a call may read. The context and transport budgets are the limit.
 - `resource_read` (`kind: "image"`, `action: "read"`) converts images to WebP (`mode: "thumbnail"` default max 512px, or `mode: "full"` max 2048px, ≤2 MiB) and returns MCP `image` content blocks to Antigravity and external MCP clients.
 - Uimori does not pre-refuse models as text-only before reading an image; whether an image block is accepted depends on the connected runner or MCP client.
 
-Outside these operations:
-
-- Images in an unsaved editor draft, the image versions an older chat still pins, and attachments on a helper message ([도우미 첨부](HELPER-ATTACHMENTS.md)). `resource_read` (`kind: "image"`, `action: "list"`/`"read"`) uses the current saved library content.
+- `resource_read` (`kind: "image"`) reads current saved library images. Unsaved editor images, versions pinned by older chats and [helper attachments](HELPER-ATTACHMENTS.md) have separate scopes.
 
 ### Illustration appearance profiles
 
-Outside these operations:
-
-- The shared default profiles of a bot or persona. They are library data, saved through `resource_patch` at `source.appearanceProfilesPath`. `illustration_manage` (`profiles_save`: supporting `gender`, 5-part `outfits`, `activeOutfitId`, and `referenceCrop`) never writes library defaults: editing an inherited profile stores a chat-local override. [인물 외형과 참고 이미지](ILLUSTRATIONS.md#인물-외형과-참고-이미지) describes how a chat inherits and restores the defaults.
+- `illustration_manage` (`profiles_save`) edits the chat override. For shared library defaults, use `source.appearanceProfilesPath` on Risu content, `/appearanceProfiles` on a native persona or module, and `/entities/<slug>/projection/illustration` on a Native Work. See [인물 외형과 참고 이미지](ILLUSTRATIONS.md#인물-외형과-참고-이미지).
 
 ### Work with generated illustrations
 
-Outside these operations:
-
-- Generators, queueing, limits and how the Reader shows illustrations. See [장면 삽화 생성](ILLUSTRATIONS.md).
+- Use `illustration_manage` to inspect a saved cut (`cut_read`) or its image (`image_read`). Generating a cut (`generate`), redrawing it (`cut_redraw`) or revising a failed cut (`cut_revise`) can make paid requests. See [장면 삽화 생성](ILLUSTRATIONS.md).
 
 ### Conversation history and task results
 
-Behavior the response types leave out:
-
-- An outcome confirms a commit that happened, not the target's current state. For `task_control` (`scene_request`, `scene_translate`) it confirms that the work was queued, not that it finished.
+- A successful edit reports what was saved at that time. For `task_control` (`scene_request`, `scene_translate`), a successful response confirms queueing. Use `inspect` to check completion.
 - Antigravity replays messages through `session/load`. Deleting an in-app conversation removes its session association in Uimori; CLI files have separate retention policies.
 - Context usage reported in the ACP composer (`used / size`) comes from the ACP runner when available.
 
@@ -117,8 +126,6 @@ Behavior the response types leave out:
 
 ### Search and partial reads
 
-Behavior the descriptions leave out:
-
 - Lookup reads raw authored fields. It does not execute native CBS or Lua and does not infer facts from scripts.
 - Library and lore lookup uses `db_query` over `agent_resources` (`json_extract`/`json_each` on `document`: `card`/`module` for legacy Risu content, `{ format: "native-work-v1", work }` for Native Works, `{ format: "native-persona-v1", persona }` for Native Personas, `{ format: "native-module-v1", module }` for Native Modules, `program`/`values` for prompt presets); `resource_read` reads exact JSON Pointer paths (`path`, `paths`, or batch `items[]`) with `offset`/`limit` and `textOffset`/`textLimit` paging.
 - In `agent_resources`, `category` holds the kind for a bot, persona, or module, and `main` or `translation` for a prompt preset (whose `kind` is `prompt`).
@@ -126,31 +133,23 @@ Behavior the descriptions leave out:
 - `chat_manage(read)` and `story_edit(branch_tree)` keep this enabled-scene count in `sceneNumber`. Use `readerNumber` for the reader's table of contents. It starts at 0 for an opening, counts excluded scenes, and is null outside the inspected branch. Use the source ID to edit a scene.
 - When splitting a scene, `parts[0].requestText` edits the request used for context while keeping the original input. Set it to null to restore the original. A scene with a saved run retains its original opening status. Standalone scenes and newly added parts accept `isOpening`.
 
-Outside these operations:
-
 - The editor target. [자료 편집과 저장 흐름](EDITING.md#자료-편집과-저장-흐름) describes how a saved reference or an unsaved draft is captured at admission, and the target is context, not a permission boundary ([도우미 작업과 대화](USAGE.md#도우미-작업과-대화)). The prompt library card action **도우미에게 묻기** sets a saved reference for the next request without changing the scope of the library conversation; opening a prompt editor, leaving the prompt library or clearing the target removes it.
 - Reader selections. **도우미에게 물어보기** embeds up to 32,000 UTF-16 units inline in `[UIMORI_CONTEXT]`. Longer selections report `selectionTruncated` and expose the remainder via `resource_read(source="selection", textOffset=...)` **only during that originating turn** (not persisted across later turns; blocked over external `/api/mcp`).
 
 ### Editing saved scenes
 
-Behavior the descriptions leave out:
-
 - Saving an original normalizes any `<story-ui>` Story UI blocks (and pins `{{img::...}}` assets into a `uimori-ui` v2 fence when present) before storage, so the stored text may differ from the submitted text when a `<story-ui>` block resolves images. The receipt's `expectedTextHash` is the hash of the stored text. `story_edit` (`restore`) passes stored text through unchanged.
 - `story_edit` (`read`) returns stored text before any CBS display transformation as well as before HTML rendering.
 - A regex `story_edit` (`search`) ignores zero-width matches.
-- A whole-chat `story_edit` (`search`) reads only scenes the selected chat owns. `excludedScenes` counts the rest of its ancestry: scenes owned by another chat, and disabled scenes unless `includeDisabled` is set.
+- `story_edit` (`search`) searches the current branch by default. Pass `includeBranches: true` to search all branches of this chat and see `activeBranch` on results. Disabled scenes are skipped unless `includeDisabled: true`. A forked chat owns its own copies. When paging, use `nextSearch` to keep the search hash and filters together.
 - Translation reads use the same completed-result projection as the Reader, so an earlier completed translation stays readable while a new attempt is pending. The identity of that displayed result is distinct from the latest revision, which is what a save conflict checks.
-
-Outside these operations:
 
 - Saving a `translation` together with an original edit keeps that reviewed translation current. It does not make arbitrary original edits semantically safe for translation reuse.
 - Older text that a task still pins is not exposed as an editing archive.
-- Automatic retranslation, scene titles and persistent writing options.
+- `story_edit` (`patch`, `patch_many`, `restore`) can rerun the Native Work’s `onTurnCommitted` hook when the original changes. Auxiliary calls are disabled for those edits. Use `title` for scene titles, `task_control` for retranslation and `settings_manage` for persistent writing options.
 - Unsaved Reader drafts. Scene tools neither read them nor track them across tabs, and when a helper edit changes the saved base of a draft, the existing conflict UI keeps the draft and asks for reconciliation. See [도우미 본문 편집](EDITING.md#도우미-본문-편집).
 
 ### Read-only SQL
-
-Behavior the descriptions leave out:
 
 - A query that names `sqlite_master`, `sqlite_schema` or a `PRAGMA` returns the view schema instead of an authorization error; the underlying tables stay unreadable.
 - `agent_messages.request` is the edited request text (`scene_context.request_text`), the scene's run request (`runs.request`), or the standalone scene request (`sources.request_text`), and is NULL when the request is disabled for that scene. It does not reproduce what native scripts later projected from that request.
@@ -160,10 +159,13 @@ Behavior the descriptions leave out:
 
 ### Discovering and executing app operations
 
-Behavior the descriptions leave out:
-
 - An explicit `chatId` runs that one call against the named chat and leaves the conversation's default scope unchanged. Actions that read or mutate story scenes, ancestry, or reference context read live chat state directly in transactions. A call without `chatId` resolves against the calling ACP session's `activeChatId`.
-- For legacy Risu content, `resource_read` addresses bot, persona and module fields by the full JSON Pointer editing path that resource operations take, such as `/package/nativeRisu/module/lorebook/0/key` (discoverable via `source` and `readyPaths` in the resource overview; relative paths like `/module/lorebook/0/key` are not rewritten and return 404). For Native Works (`native-work-v1`), unified Work paths automatically normalize 22 shorthand roots (`/premiseMd`, `/worldMd`, `/openings`, `/documents`, `/controls`, `/presentation`, `/visuals`, `/views`, `/scripts`, `/images`, `/fonts`, `/audio`, `/modules`, etc.) to `/work/<root>`, and directly address Narrative Graph and media records via stable ID/slug/tag paths (`/entities/<slug>`, `/relations/<id>`, `/voiceSeeds/<id>`, `/epistemics/<slug>`, `/epistemics/<slug>/holders/<entity>`, `/entities/<slug>/projection/illustration/outfits/<id>`, `/work/{openings,documents,controls,images,fonts,modules}/<id>`, `/work/views/<tag>`, `/work/scripts/modules/<id>`, `/work/audio/tracks/<id>`, `/assets/<name>` for `resource_read` on `kind="theme"`, and `/program/controls/<id>` for Native Creative Presets; note that `resource_patch` edits non-binary metadata subfields such as `/images/<id>/description`, `/fonts/<id>/family`, `/audio/tracks/<id>/volume`, `/audio/themes/...`, while binary asset addition/replacement/deletion uses `resource_save` `asset_upload`/`asset_upload_batch`/`asset_delete`). Native Personas (`native-persona-v1`) normalize 8 shorthand roots (`/profileMd`, `/documents`, `/loreActivationMode`, `/portraitImageId`, `/images`, `/appearanceProfiles`, `/translationGuide`, `/modules`) to `/persona/*`, and Native Modules (`native-module-v1`) normalize 7 shorthand roots (`/documents`, `/loreActivationMode`, `/portraitImageId`, `/images`, `/appearanceProfiles`, `/translationGuide`, `/modules`) to `/module/*`, both supporting keyed collection paths (`/documents/<id>`, `/images/<id>`, `/appearanceProfiles/<id>`). `resource_save(action="save", kind="content")` can create or update the Native Work body, initial/updated `narrativeGraph` (or top-level `entities`/`relations`/`voiceSeeds`/`epistemics` on `model`), and `work.views` in one atomic SQLite transaction, while `resource_save(action="asset_upload"|"asset_upload_batch"|"asset_delete")` manages `work-image` (all 4 content formats), `work-audio` (Native Work), `work-font` (Native Work), and `theme-asset` binaries from local `filePath`, `uploadId`, or `base64`/data URI (up to 64 items per batch), and `resource_save(action="image_metadata")` supports `newImageId` renames on Native Works, Native Personas, and Native Modules. Search kind `prompt` in `agent_resources` corresponds to editing kind `prompt-preset`. `resource_read(action="list")` supports paged discovery for `content`, `prompt-preset`, `theme`, `illustration-preset`, and `image`.
+- Use `resource_read(action="list")` for `content`, `prompt-preset`, `theme`, `illustration-preset` and `image`. The `agent_resources` view uses `prompt` for `prompt-preset`.
+- For Risu content, follow `source` and `readyPaths` and use full JSON Pointers such as `/package/nativeRisu/module/lorebook/0/key`. Omitting `/package/nativeRisu` can produce a 404.
+- Native Works accept shorthand such as `/premiseMd`, `/policy`, `/modules` and `/scripts` under `/work`. Use `/work/policy` for explicit work settings. Mode and authorship come from `/program/defaultPolicy` on the active writing preset. For graph items use `/entities/<slug>`, `/relations/<id>`, `/voiceSeeds/<id>`, `/epistemics/<slug>/holders/<entity>` or `/entities/<slug>/projection/illustration/outfits/<id>`. When updating an existing entity with `entity_manage` (`entity_upsert`), set `projection.illustration.referenceImageId` or `activeOutfitId` to `null` to clear that selection. Omitted IDs retain their values.
+- Keyed paths include `/work/openings/<id>`, `/work/views/<tag>`, `/work/scripts/modules/<id>`, `/work/audio/tracks/<id>`, `/assets/<name>` on a theme and `/program/controls/<id>` on a native preset. Native personas and modules resolve `/documents`, `/loreActivationMode`, `/portraitImageId`, `/images`, `/appearanceProfiles`, `/translationGuide` and `/modules` under `/persona` or `/module`. Only personas accept `/profileMd`.
+- `resource_save(action="save", kind="content")` can commit a Native Work, its views and its graph together. Pass `narrativeGraph` or put `entities`, `relations`, `voiceSeeds` and `epistemics` on `model`. Use `resource_patch` for metadata, `image_metadata` for image ID changes and `asset_upload`, `asset_upload_batch` or `asset_delete` for files.
+- Uploads take exactly one source per item. `filePath` resolves on the Uimori host, inside the container for Docker. If a file is only on the client, use `uploadId` from `POST /api/uploads` or supply `base64`. Batch uploads take 1–64 items. [에셋 등록과 교체](#에셋-등록과-교체)
 - In array paths, `0`, `1`, `2` and other canonical non-negative integers always select zero-based positions. For stable addressing, use the returned `idPath` when available. A numeric ID or an ambiguous key can leave only the indexed `path` available. Refresh that path after reordering. Entities and secrets accept a unique slug or ID, and appearance profiles use their IDs. Display names do not identify those records.
 - A prompt-preset overview carries the native Risu name as `nativeName`. A name longer than 200 UTF-16 units appears as `nativeNamePreview` with its length and exact read path instead.
 - For legacy Risu editing lists, a `target` is the item's indexed path at the revision that was read; it is not a persistent ID, and array positions do not identify entries across revisions (unlike the stable ID/slug paths of unified Native Work documents).
@@ -172,29 +174,23 @@ Behavior the descriptions leave out:
 - `resource_save` (`image_metadata`) targets the content that owns the image. `prompt-workspace` always targets `current`, whatever `id` the call passes.
 - The `nextRead` of a `HELPER_READ_TOO_LARGE` result names the direct domain tool (`resource_read`, `story_edit`, `db_query`, etc.) with reduced `limit`/`textLimit` arguments within that action's own maximum, so the model can invoke it unchanged in the next round. A read with no paging argument (for example `context_notes` `read` or a `settings_manage` read) gets no `nextRead`; narrow it with `sections` or a more specific call instead.
 
-Outside these operations:
-
-- Complete models. Bounded pages and compact receipts apply to helper reads and results only; UI, backup and export views keep returning complete models.
-- Replacing protected root keys or prototype-pollution keys with `resource_patch`. Structured objects and `replaceAll` text replacements are supported on allowed paths.
-- Infinite history of library resources. Up to 25 previous saves are retained per resource in the undo stack, and cloned presets are not kept synchronized; see [도우미를 통한 본문과 자료 편집](EDITING.md#도우미를-통한-본문과-자료-편집).
-- Independent-scene generation and editing. There is no artifact generation, editing, or read operation. A different story direction uses in-chat scene branches or `chat_manage` (`fork`) and then normal chat writing, which `task_control` (`scene_request`) can send. Forking does not start generation.
-- Sending a recovered request automatically after a reload.
+- Read limits apply to helper results. Backups and exports retain the complete model.
+- `resource_patch` accepts structured values and `replaceAll` text replacements on editable paths. Protected root and prototype keys are excluded.
+- Each resource retains up to 25 previous saves. A cloned preset changes independently from the original. See [자료 편집과 저장](EDITING.md#도우미를-통한-본문과-자료-편집).
+- To explore another direction, branch inside the chat or create an independent copy with `chat_manage` (`fork`). Forking does not start generation. Send a new request separately with `task_control` (`scene_request`).
+- Reloading restores pending input for review without sending it automatically.
 
 ### Activity and task limits
 
-What the recorded states mean:
-
-- Story/background run call limits (`chat.maxCalls`, inspected via `task_control`) are observable host boundaries on model requests and tool callbacks. They are not a money cap and do not apply to in-app helper turns.
+- `chat.maxCalls` limits writing-model calls in one run. It includes the requests made after tool results. [Web search](GENERATION.md#집필-중-웹-검색) and auxiliary model calls are accounted for separately. The limit does not cap the cost of the scene or apply to in-app helper turns.
 - Activity records explain execution, not model reasoning or the quality of an answer.
 
 ### Authored notes
 
 - `context_notes` `read` returns `notes`, `notesRevision`, and `headRevision` (optionally evaluated at `atSourceId` on any branch).
-- **Risu 작가 노트** is not an event log or proof of what a character knows. [이야기 기억과 컨텍스트·메모](USAGE.md#이야기-기억과-컨텍스트메모) separates it from **메모·정정**.
+- **작가 노트** steers writing in both native and Risu prompts. It persists until changed or cleared. [이야기 기억과 컨텍스트·메모](USAGE.md#이야기-기억과-컨텍스트메모) separates it from **메모·정정**.
 
 ### Risu code checks
-
-Behavior the descriptions leave out:
 
 - The checks read the saved revision. Unsaved editor input is not checked; save it first.
 - Each check covers the one resource it names. A bot's attached modules, the chat's prompt preset and chat variables can add regex scripts, triggers, toggles or values that the check does not see.
@@ -206,16 +202,12 @@ Behavior the descriptions leave out:
 ### App guides
 
 - `CBS-REFERENCE` is built from the CBS function list of the running evaluator when the guides are first read after the app starts, so it matches the version that evaluates the code.
-- The guides are Korean prose with English identifiers. Search (`guide_read` with `query`, optionally scoped to a single document with `name`) matches by section, falls back to partial-term matches, and notes when an empty or partial result may simply need Korean wording or browsing the guide list.
+- Most guides use Korean UI labels. Search (`guide_read` with `query`, optionally scoped to a single document with `name`) matches by section, falls back to partial-term matches, and notes when an empty or partial result may simply need Korean wording or browsing the guide list.
 
 ### Web search and model pricing
 
-Behavior the descriptions leave out:
-
 - The in-app helper uses the selected runner’s built-in web search when available. Lack of a performed search or verified source must not be presented as grounded evidence.
 - `settings_manage` (`usage_read`) aggregates recorded attempts by date (defaulting to the last 30 days inclusive in KST when `from`/`to` are omitted, with `groupBy: days | models | kinds | all`); pass explicit date ranges (`from`/`to`) or verify the target timezone when summarizing a specific day or "today's cost".
-
-Outside these operations:
 
 - Search-tool fees can be absent from token-rate estimates. See [추가 집계 규칙과 단가 소급 적용](USAGE-REPORT.md#추가-집계-규칙과-단가-소급-적용).
 
@@ -224,13 +216,9 @@ Outside these operations:
 - A chat whose run is already queued or running returns `SCENE_REQUEST_BUSY` before the conflict checks, so the helper reports it instead of sending the request again.
 - With `helperConfirmPaidGeneration` on, both operations first wait for the owner's [confirmation](#confirmation-before-deletion-or-paid-generation).
 
-Outside these operations:
-
 - Reference images and lore-selection reset are composer-only.
 
 ### Next request preview, scene lore and chat variables
-
-Behavior the descriptions leave out:
 
 - In a `chat_manage` (`preview`) list, lore, excluded prompt blocks and compiler warnings appear on the first page only.
 - Image parts of a previewed message appear as `[image]` placeholders.
@@ -239,25 +227,25 @@ Behavior the descriptions leave out:
 
 ### Fixed options, scene names and model parameters
 
-Outside these operations:
-
 - Connections, credentials, execution mode and service tier stay outside `settings_manage` (`model_parameters_update`).
 
 ### Settings, diagnostics and task control
 
-Behavior the descriptions leave out:
-
 - After `settings_manage` (`update`) commits, the helper invalidates the shared `settings` stream so open browser tabs refresh immediately.
 - `task_control` (`list`, `inspect`, `cancel`, `retry`) operates on `run`, `job`, and `illustration` tasks.
-
-Outside these operations:
-
 - Unsaved settings and editor drafts keep their existing conflict behavior.
 - What the recorded attempt and tool diagnostics cover, how long they are kept and what stays unknown for older tasks is documented in [문제 확인과 실행 상세](DIAGNOSTICS.md#진단-기록과-해석).
 
 ### Illustration presets
 
-`resource_read` (`kind: "illustration-preset"`, `action: "list"`/`"guide"`) inspects presets along with their `folders`, per-preset `folderId`, and `previewImageHash` (plus `preferences.presetPreviews` and `preferences.revision`), while reading, patching, cloning, saving, undoing and deleting a preset go through `resource_read`, `resource_patch` and `resource_save` (`clone` included) with `kind: "illustration-preset"` under their revision and receipt contract. Illustration preset folders are organized through `resource_save` (`action: "organize"`, `body.category: "illustration-preset"`, using `items[].kind: "illustration-preset"` for `move`; deleting a folder moves its presets back to root without deleting them). Representative preview thumbnails are inspected via `resource_read` (`kind: "image"`, `presetId`) and updated or cleared via `settings_manage` (`action: "illustration_preset_preview"`, accepting one of `contentId`+`imageId`/`portrait: true`, `chatId`+`imageId` or standalone cut `imageId`, `chatId`+`ref`, existing 64-hex `imageHash`, `base64` upload/data URI, or `imageHash: null` to clear; optional `expectedRevision` enforces CAS against `preferences.revision` and replacing/clearing schedules cleanup for unreferenced blobs). Inside the app, `image_studio` also accepts `sourceKind`/`targetKind: "illustration-preset-preview"` (`presetId`, optional `expectedRevision`) to stage or save Nano Banana images directly as preset thumbnails. A helper save neither selects a preset nor generates an image. [Illustrations](ILLUSTRATIONS.md#삽화-프리셋) documents what a preset holds, what stays outside it, when an edit takes effect, selection priority and portability.
+- Use `resource_read` with `kind: "illustration-preset"` and `action: "list"` or `"guide"` to inspect presets, `folders`, `folderId`, `previewImageHash`, `preferences.presetPreviews` and `preferences.revision`.
+- Read, patch, save, clone, undo or delete a preset through `resource_read`, `resource_patch` and `resource_save` with the same `kind`. Supply `expectedRevision` to check for conflicts. Saving a preset leaves the selection unchanged and does not generate an image.
+- Organize folders with `resource_save`, `action: "organize"` and `body.category: "illustration-preset"`. For `move`, set `items[].kind` to `"illustration-preset"`. Deleting a folder returns its presets to the root.
+- Inspect a thumbnail with `resource_read` (`kind: "image"`, `presetId`). To replace it, use `settings_manage` (`action: "illustration_preset_preview"`) with `presetId` and one source. Choose a content image (`contentId` and `imageId` or `portrait: true`), a chat image (`chatId` and `imageId` or `ref`), a standalone cut (`imageId`), a 64-hex `imageHash` or a `base64` upload or data URI.
+- Set `imageHash: null` to clear the thumbnail. For thumbnail changes, `expectedRevision` checks `preferences.revision`. Replacing or clearing a thumbnail schedules cleanup of unreferenced blobs.
+- Inside the app, `image_studio` can stage or save Nano Banana images as preset thumbnails. Use `"illustration-preset-preview"` for `sourceKind` or `targetKind` with `presetId` and optional `expectedRevision`.
+
+See [Illustrations](ILLUSTRATIONS.md#삽화-프리셋) for preset contents, selection priority, when edits take effect and how to transfer presets.
 
 ### Token budgets and read limits
 

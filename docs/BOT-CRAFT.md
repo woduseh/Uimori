@@ -28,7 +28,8 @@
 영어·일본어 원문 생성 후 한국어 번역으로 읽는 경우, 원문에 격식과 호칭이 암묵적이면 번역 단계에서 어조가 무너져요.
 
 - **원문 설계**: 캐릭터의 기본 격식(존댓말/반말), 상대별 호칭(`성+씨`, `이름`, `애칭`, `직함`), 말투 전환 조건(사적인 자리·감정 누설·분노 등)을 카드나 로어에 명시해요.
-- **우이모리 번역 지침 저장 경로 및 병합**:
+- **우이모리 번역 지침 저장 경로와 병합**
+  - 네이티브 작품(`native-work-v1`)은 `/work/translationInstructionsMd`와 `/work/extraTranslationTerms`에 작품 공통 지침과 용어를 저장해요. 인물별 표기와 말투는 `/entities/<slug>/projection/translation`에서 편집해요. [자료별 저장 위치](TRANSLATION-GUIDES.md#저장-위치-risu-카드모듈-및-네이티브-자료)
   - `.charx` 카드(레거시 Risu 봇·페르소나·모듈): `content.package.nativeRisu.card.extensions.uimori.translationGuide`
   - 독립 `.risum` 모듈: `content.package.nativeRisu.module.extensions.uimori.translationGuide`
   - 네이티브 페르소나(`native-persona-v1`)·네이티브 모듈(`native-module-v1`): `content.persona.translationGuide` / `content.module.translationGuide` (JSON Pointer `/persona/translationGuide` · `/module/translationGuide`)
@@ -37,10 +38,11 @@
   - `instructions` (≤20,000자): 관계·상황별 말투(존비어), 호칭과 지칭 구분, 특수 어미·사투리·입버릇, 대조 예시를 자연어 문장으로 적어요.
   - `terms` (≤500개, 각 `source`/`target` ≤300자, `note` ≤2,000자): 번역 모델이 흔들리기 쉬운 고유명사·인명·고유 용어 등을 등록해요(예: `Seo-yeon` → `서연`, `Rose` → `로즈` / `note: "인물 이름일 때만. 꽃은 장미."`). 번역 지침은 단순 문자열 치환이 아니라 번역 모델에 전달되는 컨텍스트예요.
 
-## 4. 우이모리 전용 확장 및 RisuAI 최신 런타임 기준
+## 4. 삽화 프로필과 Risu 실행 규칙
 
 - **삽화 캐릭터 프로필 (`extensions.uimori.illustrationProfiles` · 네이티브 `appearanceProfiles`)**: 최대 256명, `{ id, name, gender?, appearance, outfits?, activeOutfitId?, referenceImageId?, referenceCrop? }` 구조를 지원해요. 네이티브 페르소나(`native-persona-v1`)·네이티브 모듈(`native-module-v1`)은 같은 스키마를 `persona.appearanceProfiles` / `module.appearanceProfiles`에 직접 보관해요. `appearance`에는 머리색·눈색·체형·고유 특징 같은 불변 신체 태그를 적고, `outfits`는 최대 50개(이름 ≤200자, 설명 ≤8,000자; AI 자동 추출은 16개 상한)의 5부위 구조화 의상 슬롯(`parts: { head, top, bottom, legs, feet }`)과 활성 의상(`activeOutfitId`)으로 분리하며, `referenceCrop`으로 레퍼런스 이미지 영역을 지정해 일관성을 유지해요. 카드·모듈의 프로필 배열을 `resource_patch`로 직접 저장할 때는 각 의상 슬롯에 비어 있지 않은 고유 `id`를 명시해야 하며, `outfit-<8hex>` ID 자동 부여는 채팅별 오버라이드(`illustration_manage` `profiles_save` 또는 UI) 저장 시 적용돼요.
-- **RisuAI 최신 핵심 파서 기준 확인 포인트**:
+- **네이티브 작품의 삽화**는 인물마다 `projection.illustration`에 `appearanceMd`, `referenceImageId`, `outfits` 등을 저장해요. [인물 외형과 참고 이미지](ILLUSTRATIONS.md#인물-외형과-참고-이미지)
+- **우이모리에서 Risu 카드를 실행할 때**는 [CBS·Lua·정규식의 실행 순서](RISU-RUNTIME-INTEROP.md)를 확인해요. 서버의 CBS 평가기는 RapidCBS의 `compat` 모드를 사용해요.
   - **로어 데코레이터**: `@@depth`, `@@reverse_depth`, `@@end`, `@@role`, `@@activate`, `@@dont_activate`는 본문 맨 앞 연속 `@@` 줄에만 둬요. 본문 중간의 `@@` 줄은 일반 텍스트로 남아요.
   - **정규식 (`editinput`·`editoutput`·`editprocess`·`edittrans`·`editdisplay`)**: `<order N>` 내림차순으로 실행되고 치환 뒤 CBS가 다시 평가돼요. `@@move_top`·`@@move_bottom` 이동 명령을 지원하며 `<script>`·`<iframe>`·`<link>` 등 위험 태그가 차단되고 에셋 태그(`{{img::...}}`)는 패키지 로컬 에셋만 해석해요.
   - **HTML/CSS & Shadow DOM**: 지속 `<style>`은 모듈의 `backgroundEmbedding`(카드는 `backgroundHTML`)에 두고, 동적 UI는 정규식 `editdisplay` 한 줄 HTML + `risu-btn` / `risu-trigger` / `<form risu-form>` / `<input type="checkbox">` 조합으로 만들어요. 플로팅 단말이나 토글 UI를 배치할 때 작업공간 안전 여백 변수(`--uimori-chrome-top`·`bottom`·`right`·`left`, fallback 포함; 예: `top: calc(var(--uimori-chrome-top, 56px) + 12px); right: calc(var(--uimori-chrome-right, 0px) + 16px);`)를 쓰면 상단 배너·하단 작업 상태·도킹 패널과 겹치지 않고 RisuAI에서도 그대로 호환돼요.

@@ -311,7 +311,7 @@ footer { margin-top: 16px; }
 ## 도우미와 에이전트 도구 안내
 
 - **조회·편집·저장**: 내장 도우미와 MCP 에이전트는 `resource_read`(`kind: "theme"`, `action: "guide" | "list" | "read"`)로 테마 가이드·목록·상세를 조회하고, `resource_patch` 및 `resource_save`(`kind: "theme"`, `action: "save" | "clone" | "undo" | "delete"`)로 편집·저장·복제·되돌리기·삭제해요. `expectedRevision`은 선택 인수예요(명시하면 `409 REVISION_CONFLICT` 동시 수정 보호 적용). 기본 테마는 `clone`으로 복제해 새 ID로 편집해요.
-- **자료 파일(이미지·글꼴)**: `resource_save`(`action: "asset_upload" | "asset_upload_batch" | "asset_delete"`, `assetKind: "theme-asset"`, `themeId`·`assetName`, `filePath`·`uploadId`·`base64`) 또는 인앱 `image_studio`(`action: "save"`, `targetKind: "theme-asset"`)로 테마 에셋을 직접 등록·정리해요.
+- 이미지와 글꼴은 `resource_save`의 `asset_upload`·`asset_upload_batch`로 등록해요. `assetKind: "theme-asset"`, `themeId`, `assetName`을 지정하고 [서버에서 읽는 `filePath` 또는 `uploadId`·`base64`](HELPER-TOOLS.md#에셋-등록과-교체) 중 하나를 보내세요. 등록한 파일을 정리할 때는 `asset_delete`를 사용해요. 인앱 `image_studio`의 `save`도 `targetKind: "theme-asset"`을 지원해요.
 - **팔레트와 작업실 글꼴**: `settings_manage`(`action: "presentation_list" | "presentation_save" | "presentation_delete"`, `kind: "palette" | "font"`)로 관리해요. 공개 HTTPS 폰트 `url` 다운로드는 인앱 도우미 전용이며 외부 MCP에서는 차단돼요(파일과 이름만 저장하며 출처·라이선스 메타데이터는 따로 저장하지 않아요).
 - **적용**: 저장과 적용은 별개예요. `settings_manage`(`action: "theme_select"`, `dimension: "theme" | "palette" | "storyUi"`)로 앱·봇·채팅 범위의 레이아웃·팔레트·이야기 UI 테마를 적용하고, `settings_manage`(`action: "presentation_save"`, `kind: "font"`)로 작업실 전체의 앱·본문 글꼴을 지정해요.
 - **보안 경계**: 테마 JSON이나 내보내기 파일에는 인증 키나 자격 증명을 넣지 않아요.

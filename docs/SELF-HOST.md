@@ -74,7 +74,7 @@ docker compose --env-file .env.self-host exec proxy nginx -t
 docker compose --env-file .env.self-host restart proxy
 ```
 
-데이터를 유지하려면 `down`에 `-v`를 붙이지 마세요. Compose 프로젝트 이름은 기본 `uimori`로 고정돼요. 이미지 태그와 호환되는 `UIMORI_DATA_VOLUME`을 함께 지정해요. 현재 앱은 **빈 DB, 스키마 34, 스키마 30~33(자동 사전 백업 후 스키마 34로 업그레이드)**을 열며 스키마 29 이하 구형 DB는 변경 없이 거절해요. 이전 릴리스에서 업데이트하기 전 [데이터 형식](DATA-MIGRATIONS.md#현재-버전)을 확인해요. 기존 자료는 같은 volume에서 유지하고, 의도적으로 처음부터 시작할 때만 별도의 빈 volume을 지정해요. 업데이트 전 백업과 실행 이미지 정보를 함께 보관해요. 앱 자체의 Update 버튼과 무인 앱 자동 업데이트는 제공하지 않아요(단, `agy`·`codex` 에이전트 CLI 바이너리는 아래 **CLI 자동 업데이트**로 별도 관리할 수 있어요). [수동 업데이트와 복구](UPDATES.md#수동-릴리스-업데이트)에서 앱과 DB를 함께 되돌리는 절차를 확인해요. Oracle 운영에는 `npm run release:oracle` (`scripts/release-oracle.mjs`)을 사용해요.
+데이터를 유지하려면 `down`에 `-v`를 붙이지 마세요. Compose 프로젝트 이름은 기본 `uimori`로 고정돼요. 이미지 태그와 호환되는 `UIMORI_DATA_VOLUME`을 함께 지정해요. 현재 앱은 **빈 DB, 스키마 34, 스키마 30~33(자동 사전 백업 후 스키마 34로 업그레이드)**을 열며 스키마 29 이하 구형 DB는 변경 없이 거절해요. 이전 작업실은 [구형 DB 이관 경로](UPDATES.md#구형-db-이관-경로)를 확인해요. 기존 자료는 같은 volume에서 유지하고, 의도적으로 처음부터 시작할 때만 별도의 빈 volume을 지정해요. 업데이트 전 백업과 실행 이미지 정보를 함께 보관해요. 앱 자체의 Update 버튼과 무인 앱 자동 업데이트는 제공하지 않아요(단, `agy`·`codex` 에이전트 CLI 바이너리는 아래 **CLI 자동 업데이트**로 별도 관리할 수 있어요). [수동 업데이트와 복구](UPDATES.md#수동-릴리스-업데이트)에서 앱과 DB를 함께 되돌리는 절차를 확인해요. Oracle 운영에는 `npm run release:oracle` (`scripts/release-oracle.mjs`)을 사용해요.
 
 프로그램과 Docker 서비스가 정상적으로 재시작되면 `restart: unless-stopped`가 앱과 프록시를 다시 시작해요. 서버 중지로 끊긴 모델 작업은 자동 재호출하지 않아요. 브라우저만 닫았다면 서버의 생성 작업은 계속 진행되고, 다시 로그인해 저장된 진행 상태와 결과를 볼 수 있어요.
 
@@ -92,7 +92,7 @@ curl -sS -X POST https://story.example.com/api/maintenance \
 
 닫힌 상태에서는 읽기·로그인·검색·유지보수 제어와 진행 중인 작업의 **취소**를 허용하고, 새로운 일반 쓰기는 `503 MAINTENANCE_CLOSED`로 거절해요. 이미 승인된 실행은 계속 끝나고 결과를 저장하며, 그 결과가 만든 후속 작업은 큐에 남고 새 외부 호출로 시작하지 않아요. 닫힌 상태는 DB에 남으므로 재시작해도 유지돼요. `activeWork`에는 실행 중인 본문·번역·삽화 작업, 활성 도우미 턴, 실행 중 백업·아카이브 스트리밍 다운로드, 그리고 진행 중인 HTTP 쓰기 요청(클라이언트가 전송 도중 연결을 끊으면 자동 해제)이 포함되며, `activeWork`가 0이 된 것을 확인한 뒤 앱을 정지해요.
 
-`UIMORI_MAINTENANCE=1`로 시작하면 **후보 검증 부팅**이에요. 현재 DB 형식의 호환성을 검사하고 읽기를 제공하되 작업 복구·worker를 시작하지 않으며, 이 모드는 API로 열 수 없어요(`409 MAINTENANCE_BOOT`). 빈 DB 초기화 등은 가능하므로 읽기 전용 모드가 아니며, 반드시 복사한 data로 검사해요.
+`UIMORI_MAINTENANCE=1`로 시작하면 **후보 검증 부팅**이에요. 현재 DB 형식의 호환성을 검사하고 읽기를 제공하되 작업 복구·worker를 시작하지 않으며, 이 모드는 API로 열 수 없어요(`409 MAINTENANCE_BOOT`). DB 초기화나 이관이 실행될 수 있고 이관 직전 자동 백업은 생략하므로, 반드시 데이터 볼륨의 별도 사본으로 검사해요.
 
 앱의 **설정 → 백업과 복원**에서 SQLite 백업을 다운로드해 별도로 보관할 수 있어요. 전체 작업실을 복원할 때는 `npm run backup:restore`([새 폴더에 전체 작업실 복원하기](AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기))로 사본을 검증하고 대기 중이던 생성 재실행을 막은 뒤 `UIMORI_DB`에 연결해요. 복원할 백업의 형식이 사용할 앱에서 지원되는지 [데이터 형식](DATA-MIGRATIONS.md#현재-버전)을 확인해요. 구버전 앱으로 돌아갈 때는 갱신된 DB가 아니라 그 앱에 맞는 업데이트 전 백업을 사용해요. 백업·컨테이너 전환은 [수동 업데이트와 복구](UPDATES.md#수동-릴리스-업데이트)를 봐요. 실행 중 DB 파일 하나만 복사하면 WAL의 변경분을 놓칠 수 있어요.
 
@@ -111,7 +111,9 @@ curl -sS -X POST https://story.example.com/api/maintenance \
 
 ## 기존 리버스 프록시와 GHCR 공식 이미지
 
-릴리스 태그가 발행되면 GitHub Container Registry에 `linux/amd64`·`linux/arm64` 멀티아키텍처 이미지(`ghcr.io/woduseh/uimori`)가 자동으로 게시돼요. 이미 Caddy, Traefik, Nginx Proxy Manager, Cloudflare Tunnel 같은 리버스 프록시가 HTTPS를 처리하고 있다면 [compose.proxy.yaml](../compose.proxy.yaml)로 소스 빌드 없이 바로 실행할 수 있어요.
+이미 HTTPS를 처리하는 리버스 프록시가 있다면 [compose.proxy.yaml](../compose.proxy.yaml)로 공식 이미지(`ghcr.io/woduseh/uimori`)를 실행할 수 있어요. Git 태그가 생긴 뒤 [Release Container Image](https://github.com/woduseh/Uimori/actions/workflows/release-image.yml)에서 `linux/amd64`·`linux/arm64` 이미지를 검증하고 게시해요. `latest`는 정식 릴리스만 따라가요. 버전을 고정할 때는 해당 태그의 게시가 끝났는지 확인한 뒤 `UIMORI_IMAGE`에 지정해요.
+
+아래 예제는 처음 설치할 때 사용해요. 기존 서버는 `.env.self-host`를 유지하고 [업데이트 안내](UPDATES.md)를 따라 주세요.
 
 ```sh
 cp deploy/proxy.env.example .env.self-host
@@ -121,7 +123,7 @@ docker compose --env-file .env.self-host -f compose.proxy.yaml pull
 docker compose --env-file .env.self-host -f compose.proxy.yaml up -d
 ```
 
-- `compose.proxy.yaml`은 호스트의 `127.0.0.1:4310`에만 바인딩해 평문 포트가 외부에 노출되지 않도록 지켜요.
+- `compose.proxy.yaml`은 호스트의 루프백 주소에만 바인딩해요. 기본값은 `127.0.0.1:4310`이고 `UIMORI_LISTEN_PORT`를 바꾸면 프록시의 전달 포트도 맞춰 주세요.
 - 프록시에서는 반드시 **원본 `Host`와 `Origin` 헤더를 그대로 전달**하고, SSE 스트리밍이 끊기지 않도록 **응답 버퍼링 해제**와 장시간 읽기 타임아웃(3600초 권장)을 설정해요.
 - 대용량 `.uimori` 아카이브(기본 Nginx 기준 513 MiB)를 업로드하려면 프록시 본문 한도도 맞춰 주세요. 특히 Cloudflare Tunnel 무료 구간처럼 외부 프록시 자체에 100 MiB 요청 제한이 있는 환경에서는 대용량 아카이브 업로드가 제한될 수 있어요.
 
@@ -137,7 +139,7 @@ story.example.com {
 
 ## 첫 접속 확인
 
-`app`의 healthy 상태와 `proxy` 실행을 확인한 뒤 사용할 기기에서 HTTPS 접속·로그인·저장을 확인해요. 내부 healthcheck는 TLS를 검사하지 않으므로 인증서와 공개 주소는 브라우저에서 확인해요. 추가 검사는 설치 환경과 문제가 있는 동작에 맞춰 선택해요.
+`app`이 healthy 상태인지 확인해요. 기본 Compose에서는 `proxy` 컨테이너가 실행 중인지, 다른 구성에서는 직접 준비한 프록시나 Tailscale이 연결됐는지 살펴봐요. 사용할 기기에서 HTTPS 접속·로그인·저장을 확인해요. 내부 healthcheck는 TLS를 검사하지 않으므로 인증서와 공개 주소는 브라우저에서 확인해요. 추가 검사는 설치 환경과 문제가 있는 동작에 맞춰 선택해요.
 
 ## Codex 구독 연결
 
@@ -145,10 +147,14 @@ story.example.com {
 
 ## Antigravity ACP 도우미 연결
 
-인앱 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)로 연결해요. Docker 빌드 시 `.env.self-host`에 `UIMORI_AGY_VERSION=latest` 등 비어 있지 않은 값을 지정하면 공식 설치 스크립트로 최신 `agy` CLI가 이미지에 포함돼요(값을 바꾸면 Docker 빌드 캐시와 이미지 라벨을 갱신해요). 최초 1회 컨테이너 안에서 아래 명령으로 로그인하면 OAuth 자격증명과 세션이 `/data/acp-home` 볼륨에 영구 보관돼요.
+인앱 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)로 연결해요. 기본 Compose와 Tailscale 구성에서는 `.env.self-host`에 `UIMORI_AGY_VERSION=latest`를 넣고 앱을 다시 빌드해요. 값이 비어 있지 않으면 공식 설치 스크립트로 최신 `agy` CLI를 포함해요. 특정 버전을 고정하는 옵션은 아니에요.
+
+GHCR 공식 이미지에는 `agy`와 [Codex CLI](CODEX.md#개인-서버-및-docker-환경-구성)가 들어 있지 않아요. `compose.proxy.yaml`에는 빌드 단계가 없으므로 CLI를 미리 포함하려면 직접 빌드한 이미지를 `UIMORI_IMAGE`로 지정해요.
+
+아래는 기본 Compose에서 처음 로그인하는 명령이에요. Tailscale이나 기존 프록시를 쓰면 `exec` 앞에 각각 `-f compose.tailscale.yaml`이나 `-f compose.proxy.yaml`을 추가해요. OAuth 자격증명과 세션은 데이터 볼륨의 `/data/acp-home`에 남아요.
 
 ```sh
-docker exec -it -e HOME=/data/acp-home uimori-app-1 agy acp --login --gemini-dir /data/acp-home/.gemini --app-data-dir antigravity-cli
+docker compose --env-file .env.self-host exec -e HOME=/data/acp-home app agy acp --login --gemini-dir /data/acp-home/.gemini --app-data-dir antigravity-cli
 ```
 
 로그인 상태, 재연결, **Antigravity 구독 할당량·남은 AI 크레딧**, **NovelAI 구독 잔여량** 조회, 그리고 **CLI 자동 업데이트**(`agy`·`codex` 12시간 주기 확인·유휴 시 `<data>/cli-tools/` 자동 반영, `UIMORI_CLI_AUTO_UPDATE=0`으로 서버 비활성화 가능)는 모두 앱의 **설정 → 에이전트와 구독**에서 확인할 수 있어요.

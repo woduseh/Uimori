@@ -51,4 +51,4 @@
 - `PresensePenalty`, `formatingOrder`, `moduleIntergration`, `seperateParameters`처럼 철자가 이상한 Risu 키 이름은 원래 철자 그대로예요. Uimori는 이 필드들을 가져오지 않아요.
 - 알 수 없는 블록 필드는 그대로 보관하지만 실행에는 쓰지 않아요.
 - 가져오지 않은 모델 설정이 필요하면 원본 `.risup` 파일을 따로 보관해요.
-- 기본 제공 Phēmē RP·소설과 Hermēneía는 네이티브 정본 프리셋(`NativeCreativeProgramV1`·`NativeTranslationProgramV1`)으로 제공되며, 이미 서재에 저장된 `.risup` 프리셋은 원본 그대로 `legacy-risu` 경로에서 실행돼요(스키마 29 이하 구형 작업실의 구형 Phēmē·Hermēneía `.risup` 프리셋을 네이티브 정본으로 자동 전환하려면 `v0.67.0`을 경유해 업그레이드하세요; [기본 제공 프롬프트](BUILTIN-PROMPTS.md)).
+- [기본 제공 Phēmē RP·소설과 Hermēneía](BUILTIN-PROMPTS.md)는 네이티브 프리셋이에요. 가져온 `.risup` 프리셋은 Risu 실행 경로로 사용해요.

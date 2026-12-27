@@ -45,7 +45,7 @@ Uimori 서버에서 공식 Codex CLI의 App Server를 실행하고 개인 ChatGP
 
 ## 개인 서버 및 Docker 환경 구성
 
-Docker Compose 환경에서는 `.env.self-host` 파일에 환경변수를 추가하고 앱 이미지를 다시 빌드해요 (기본 배포 이미지는 용량 최적화를 위해 Codex CLI를 포함하지 않아요).
+기본 Compose와 [Tailscale 구성](TAILSCALE-DEPLOY.md)에서는 `.env.self-host`에 빌드용 버전과 실행 시 활성화 옵션을 지정하고 앱 이미지를 다시 빌드해요. Tailscale을 쓰면 아래 명령의 `build`와 `up` 앞에 각각 `-f compose.tailscale.yaml`을 추가해요. [기존 프록시 구성](SELF-HOST.md#기존-리버스-프록시와-ghcr-공식-이미지)은 이미지를 가져와서 실행해요. 공식 이미지에 Codex CLI가 포함되어 있지 않으므로 미리 넣으려면 직접 빌드한 이미지를 `UIMORI_IMAGE`로 지정하세요.
 
 ```dotenv
 UIMORI_CODEX_VERSION=latest
