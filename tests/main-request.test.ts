@@ -575,7 +575,7 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
         settings: work.settings,
       }),
       history: () => [],
-      product: {
+      profiles: {
         snapshot: () => structuredClone(work.profile),
         resources: () => structuredClone(work.resources),
       },

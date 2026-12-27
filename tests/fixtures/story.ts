@@ -26,7 +26,7 @@ function openTestStore(path: string) {
 
 export function queued(store: Store, chatId: string, request = 'Requested scene') {
   const chat = store.chat(chatId),
-    profile = store.product.snapshot(chatId);
+    profile = store.profiles.snapshot(chatId);
   return store.createRun(
     chatId,
     {
@@ -42,7 +42,7 @@ export function queued(store: Store, chatId: string, request = 'Requested scene'
       settings: current.settings,
       request,
       history: store.history(current.headRevision),
-      resources: store.product.resources(chatId, profile),
+      resources: store.profiles.resources(chatId, profile),
       profile,
     })
   ).run;

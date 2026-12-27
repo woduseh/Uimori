@@ -31,7 +31,7 @@ import { sceneTitle, setSceneTitle } from '../chat/scene-titles.js';
 import { inspectNextRequest } from '../execution/request-preview.js';
 import { fields, HttpError, isSha256Hex, number, record, text } from '../request-validation.js';
 import { AppError, HelperToolError } from '../app-errors.js';
-import { attachableContent } from '../library/product-store.js';
+import { attachableContent } from '../library/package-features.js';
 import type { Store } from '../store.js';
 
 const MESSAGE_OPENING_CHARS = 160;
@@ -408,7 +408,7 @@ function attachmentView(store: Store, ref: ContentAttachment) {
 
 export function readChatProfile(store: Store, chatId: string, value: unknown = {}) {
   fields(record(value), []);
-  const profile = store.product.profile(chatId);
+  const profile = store.profiles.get(chatId);
   const attached = profile.packageAttachments ?? [];
   const persona = attached.find((ref) => ref.role === 'persona');
   const bot = attached.find((ref) => ref.role === 'bot');
@@ -454,7 +454,7 @@ export function updateChatProfile(store: Store, chatId: string, args: Record<str
   );
   if (!requested.length) throw new HttpError(400, 'Pass at least one change');
   return store.transaction(() => {
-    const prior = store.product.profile(chatId);
+    const prior = store.profiles.get(chatId);
     const expectedRevision = explicitExpected ?? prior.revision;
     if (prior.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
     const current = prior.packageAttachments ?? [];
@@ -492,7 +492,7 @@ export function updateChatProfile(store: Store, chatId: string, args: Record<str
       ...(args.loreContext !== undefined ? { loreContext: args.loreContext } : {}),
       ...(args.authorNote !== undefined ? { authorNote: args.authorNote } : {}),
     });
-    const saved = store.product.updateProfile(chatId, change);
+    const saved = store.profiles.update(chatId, change);
     const attachmentsChanged = !isDeepStrictEqual(
       keys(prior.packageAttachments),
       keys(saved.packageAttachments)

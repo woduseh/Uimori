@@ -1191,7 +1191,7 @@ end
           history: [],
           resources: [],
           profile: {
-            ...store.product.snapshot(chat.id),
+            ...store.profiles.snapshot(chat.id),
             models: {},
           },
         },

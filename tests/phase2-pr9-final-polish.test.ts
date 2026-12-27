@@ -170,7 +170,7 @@ describe('PR 9 — Polish #1/#2 & Cache Hygiene', () => {
 
     const chat = store.createChat('대규모 색인 테스트', { botId: work.id });
     const s1 = completedSource(store, chat.id, '항구에 안개가 깔렸다.');
-    const profile = store.product.snapshot(chat.id, 'main', s1.id);
+    const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
     let snap = freezeReservationSnapshot(
       store,
       {
@@ -180,7 +180,7 @@ describe('PR 9 — Polish #1/#2 & Cache Hygiene', () => {
         settings: chat.settings,
         request: '항구 풍경을 살핀다.',
         history: store.history(s1.id),
-        resources: store.product.resources(chat.id, profile),
+        resources: store.profiles.resources(chat.id, profile),
         profile,
       },
       {
@@ -256,7 +256,7 @@ describe('PR 9 — Polish #1/#2 & Cache Hygiene', () => {
 
     const chat = store.createChat('38인 동아리 테스트', { botId: work.id });
     const s1 = completedSource(store, chat.id, '동아리방 문이 열렸다.');
-    const profile = store.product.snapshot(chat.id, 'main', s1.id);
+    const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
     let snap = freezeReservationSnapshot(
       store,
       {
@@ -266,7 +266,7 @@ describe('PR 9 — Polish #1/#2 & Cache Hygiene', () => {
         settings: chat.settings,
         request: '동아리방을 둘러본다.',
         history: store.history(s1.id),
-        resources: store.product.resources(chat.id, profile),
+        resources: store.profiles.resources(chat.id, profile),
         profile,
       },
       {

@@ -104,7 +104,7 @@ export class RunStore {
       throw new AppError(409, 'REVISION_CONFLICT');
     if (
       command.expectedProfileRevision !== undefined &&
-      this.store.product.profile(chatId).revision !== command.expectedProfileRevision
+      this.store.profiles.get(chatId).revision !== command.expectedProfileRevision
     )
       throw new AppError(409, 'REVISION_CONFLICT');
     if (

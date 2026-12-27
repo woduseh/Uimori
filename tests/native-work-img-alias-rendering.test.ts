@@ -392,7 +392,7 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
     const { work, hashes } = await createHinanoStyleNativeWork(app);
 
     const chat = app.store.createChat('히나노 네이티브 채팅', { botId: work.id });
-    const profile = app.store.product.profile(chat.id);
+    const profile = app.store.profiles.get(chat.id);
     const started = await createPackageStart(app.store, chat.id, {
       packageId: work.id,
       packageRevision: work.revision,
@@ -489,12 +489,12 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
       settingsRevision: latestChat.settingsRevision,
       settings: latestChat.settings,
       request: '히나노에게 말을 건다.',
-      resources: app.store.product.resources(
+      resources: app.store.profiles.resources(
         chat.id,
-        app.store.product.snapshot(chat.id, 'inspect')
+        app.store.profiles.snapshot(chat.id, 'inspect')
       ),
       history: app.store.history(openingSource.id),
-      profile: app.store.product.snapshot(chat.id, 'inspect', openingSource.id),
+      profile: app.store.profiles.snapshot(chat.id, 'inspect', openingSource.id),
     };
     const turnRun = app.store.transaction(
       () =>
@@ -671,7 +671,7 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
       packageRevision: work.revision,
       startId: 'op-story-ui',
       expectedSettingsRevision: updatedChat.settingsRevision,
-      expectedProfileRevision: app.store.product.profile(chat.id).revision,
+      expectedProfileRevision: app.store.profiles.get(chat.id).revision,
       idempotencyKey: 'native-sui-open-1',
     });
     const source = app.store.source(started.run.sourceRevision!);
@@ -815,7 +815,7 @@ describe('Native Work {{img::...}} presentation, openings, scenes, translations,
       packageRevision: bot.revision,
       startId: 'start-0',
       expectedSettingsRevision: chat.settingsRevision,
-      expectedProfileRevision: app.store.product.profile(chat.id).revision,
+      expectedProfileRevision: app.store.profiles.get(chat.id).revision,
       idempotencyKey: 'legacy-parity-start-0',
     });
     const source = app.store.source(started.run.sourceRevision!);

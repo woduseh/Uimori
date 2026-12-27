@@ -445,7 +445,7 @@ describe('Story UI v2 — No ?regex DSL or implicit chat-variable sync on Native
           request: '첫 장면',
           history: [],
           resources: [],
-          profile: store.product.snapshot(chat.id),
+          profile: store.profiles.snapshot(chat.id),
         })
       )
     );
@@ -501,7 +501,7 @@ describe('Story UI v2 — No ?regex DSL or implicit chat-variable sync on Native
           request: '시작',
           history: [],
           resources: [],
-          profile: store.product.snapshot(nativeChat.id),
+          profile: store.profiles.snapshot(nativeChat.id),
         })
       )
     );
@@ -557,7 +557,7 @@ describe('Story UI v2 — No ?regex DSL or implicit chat-variable sync on Native
           request: '시작',
           history: [],
           resources: [],
-          profile: store.product.snapshot(legacyChat.id),
+          profile: store.profiles.snapshot(legacyChat.id),
         })
       )
     );
@@ -701,7 +701,7 @@ describe('.uimori v4 transfer round-trip and MCP editing', () => {
         request: '확인',
         history: [],
         resources: [],
-        profile: store.product.snapshot(chat.id),
+        profile: store.profiles.snapshot(chat.id),
       },
       {
         purpose: 'preview-main',

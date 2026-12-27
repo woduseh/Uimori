@@ -103,7 +103,7 @@ function commitScene(
   extraSnapshot: Partial<RunSnapshot> = {}
 ) {
   const chat = store.chat(chatId);
-  const frozen = store.product.snapshot(chatId);
+  const frozen = store.profiles.snapshot(chatId);
   const { run } = store.createRun(
     chatId,
     {
@@ -466,7 +466,7 @@ describe('O(1) checkpoint inheritance and batched chat copy/restore', () => {
       work,
     });
     const chat = store.createChat('장편 이야기', { botId: bot.id });
-    const frozen = store.product.snapshot(chat.id);
+    const frozen = store.profiles.snapshot(chat.id);
     const sceneCount = 250;
     let head: string | null = null;
     const expectedIds: string[] = [];

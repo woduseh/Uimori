@@ -11,7 +11,10 @@ import { createApp } from '../server/app.js';
 import { compileTranslationPrompt, translationInput } from '../core/auxiliary.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import type { BotTranslationGuide } from '../core/translation-guide.js';
-import { readSourceTranslationSelection } from '../server/execution/run-projections.js';
+import {
+  resolveJobPrompt,
+  readSourceTranslationSelection,
+} from '../server/execution/run-projections.js';
 import { sourceTimeContext } from '../server/library/product-auxiliary.js';
 import { promptWorkspace } from '../server/library/prompt-workspace.js';
 import { fixtureBotInput } from './fixtures/chat.js';
@@ -161,7 +164,7 @@ test('provider archives, model snapshots and legacy run snapshots carrying retir
   expect(validatedLegacySnapshot).not.toHaveProperty('evaluationTools');
 
   const latestChat = store.chat(chat.id);
-  const baseProfile = store.product.snapshot(latestChat.id, 'inspect');
+  const baseProfile = store.profiles.snapshot(latestChat.id, 'inspect');
   const baseRunSnapshot = {
     chatId: latestChat.id,
     parentRevision: latestChat.headRevision,
@@ -336,10 +339,9 @@ test('legacy BotTranslationGuide snapshots without sources remain compatible dur
     instructions: '기존 저장 지침',
     terms: [{ source: 'Mira', target: '미라' }],
   };
-  const resolved = store.product.resolveJobPrompt(
-    readSourceTranslationSelection(store, source, {}),
-    { translationGuide: legacyGuide }
-  );
+  const resolved = resolveJobPrompt(readSourceTranslationSelection(store, source, {}), {
+    translationGuide: legacyGuide,
+  });
   const input = translationInput(
     source,
     sourceTimeContext(resolved, 'translation'),

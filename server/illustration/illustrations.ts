@@ -475,7 +475,7 @@ function frozenInput(
   const attached =
     generator === 'fixture'
       ? undefined
-      : resolvePackageProfile(store.product, store.product.profile(source.chatId));
+      : resolvePackageProfile(store.product, store.profiles.get(source.chatId));
   let packagesHash: string | undefined;
   if (attached?.packages?.length) {
     const payload = JSON.stringify({
@@ -1473,7 +1473,7 @@ export function retryIllustration(store: Store, id: string): Illustration {
       const attached =
         job.input.generator === 'fixture'
           ? undefined
-          : resolvePackageProfile(store.product, store.product.profile(source.chatId));
+          : resolvePackageProfile(store.product, store.profiles.get(source.chatId));
       let packagesHash: string | undefined;
       if (attached?.packages?.length) {
         const payload = JSON.stringify({

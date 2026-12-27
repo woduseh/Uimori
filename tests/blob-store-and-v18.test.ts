@@ -461,8 +461,8 @@ describe('Wave 2: external blob store, schema v18, row undo, and Risu single-sou
 
     // canChangePackageStart works against compact single-source bot
     const chat = store.createChat('Start check', { botId: created.id });
-    const priorProfile = store.product.profile(chat.id);
-    store.product.updateProfile(chat.id, {
+    const priorProfile = store.profiles.get(chat.id);
+    store.profiles.update(chat.id, {
       ...priorProfile,
       packageAttachments: [{ id: created.id, revision: created.revision, role: 'bot' }],
       expectedRevision: priorProfile.revision,

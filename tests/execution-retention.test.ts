@@ -44,7 +44,7 @@ function makeSnapshot(store: Store, chat: Chat, request: string): RunSnapshot {
     request,
     history: store.history(chat.headRevision),
     resources: [],
-    profile: store.product.snapshot(chat.id),
+    profile: store.profiles.snapshot(chat.id),
   };
 }
 

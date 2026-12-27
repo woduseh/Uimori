@@ -171,8 +171,8 @@ function configureMainModelForPreview(store: Store, chatId: string) {
     presetId: preset.id,
     expectedRevision: promptWorkspace(store).revision,
   });
-  const profile = store.product.profile(chatId);
-  updateTestProfile(store.product, chatId, {
+  const profile = store.profiles.get(chatId);
+  updateTestProfile(store, chatId, {
     expectedRevision: profile.revision,
     routes: { main: { id: model.id }, translation: null },
   });

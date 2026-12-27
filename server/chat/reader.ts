@@ -432,7 +432,7 @@ function chatHasPresentationCapability(
 ): boolean {
   if (hints?.hasNativeWork || hints?.hasNarrativeGraph) return true;
   if (chat.botId && hasNarrativeGraph(store.db, chat.botId)) return true;
-  if (store.product.hasNativeRisuAttachments(chatId, profile)) return true;
+  if (store.profiles.hasNativeRisuAttachments(chatId, profile)) return true;
   const attachmentIds = (profile.packageAttachments ?? []).map((item) => item.id);
   if (!attachmentIds.length) return false;
   return Boolean(
@@ -459,7 +459,7 @@ export function readerRuns(
   let resolvedChatHasPackages = options?.chatHasPackages;
   const chatNeedsPresentation = () => {
     if (resolvedChatHasPackages === undefined) {
-      const profile = options?.profile ?? store.product.profile(id, resolvedChat);
+      const profile = options?.profile ?? store.profiles.get(id, resolvedChat);
       resolvedChatHasPackages = chatHasPresentationCapability(store, id, resolvedChat, profile);
     }
     return resolvedChatHasPackages;
@@ -849,7 +849,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       : Infinity;
   const chainSet = new Set(chain);
   const pageIds = new Set(order);
-  const profile = store.product.profile(id, chat);
+  const profile = store.profiles.get(id, chat);
   const nativeWorkState = resolveChatNativeWorkState(store, id, chat, profile);
   const hasNarrativeGraphFlag =
     Boolean(nativeWorkState.nativeWork) ||

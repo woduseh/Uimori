@@ -122,8 +122,7 @@ export function listIllustrationHelperImages(store: Store, chatId: string, value
   const args = record(value);
   fields(args, ['query', 'offset', 'limit']);
   const { offset, limit, terms } = imagePage(args);
-  const packages =
-    resolvePackageProfile(store.product, store.product.profile(chatId)).packages ?? [];
+  const packages = resolvePackageProfile(store.product, store.profiles.get(chatId)).packages ?? [];
   const all = illustrationReferenceCandidates(store, chatId).map((asset) =>
     referenceMetadata(asset, packages)
   );
@@ -168,8 +167,7 @@ export async function readIllustrationHelperImage(
     (candidate) => candidate.id === ref
   );
   if (!asset) throw new HelperToolError(404, 'ILLUSTRATION_REFERENCE_NOT_FOUND');
-  const packages =
-    resolvePackageProfile(store.product, store.product.profile(chatId)).packages ?? [];
+  const packages = resolvePackageProfile(store.product, store.profiles.get(chatId)).packages ?? [];
   return prepareHelperImage(
     store,
     asset.hash,

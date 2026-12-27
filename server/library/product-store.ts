@@ -1,12 +1,13 @@
 import { compareConnectionDisplayOrder, compareModelDisplayOrder } from '../../core/model-order.js';
-import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
-import { mapNativeWorkPortableTexts } from '../../core/portable-media-refs.js';
+import {
+  assertContentFormat,
+  finalizeContentRecord,
+  prepareContentInput,
+} from './content-input.js';
 import { queueImageCleanup } from '../db/unused-data.js';
 import { buildVersionMetadata } from '../db/version-summary.js';
 import { saveConnection } from '../providers/provider-connections.js';
 import { recordContentProfileEvents } from '../content-profile-events.js';
-import { assertRisuContentSource } from '../../core/risu-native.js';
-import { stripDeprecatedRisuPresetFields } from '../../core/risu-deprecated-fields.js';
 import { projectNativeRisuPackage } from '../risu/risu-native-projection.js';
 import {
   HttpError,
@@ -20,15 +21,7 @@ import {
 } from '../request-validation.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
-import { translationPolicy } from '../../core/translation-settings.js';
-import {
-  currentModelRoutes,
-  promptWorkspace,
-  chatPromptWorkspace,
-  freezeCurrentPrompts,
-  validateCurrentPrompt,
-  validateCombinationOwner,
-} from './prompt-workspace.js';
+import { promptWorkspace, validateCombinationOwner } from './prompt-workspace.js';
 import {
   combinationOwner,
   comparePromptCombinationDisplayOrder,
@@ -36,16 +29,12 @@ import {
 } from '../../core/prompt-combinations.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Store } from '../store.js';
-import type { UpdateChatProfile } from '#contracts';
-import { modelRefSchema } from '#contracts/operations';
 import type { IllustrationPreset } from '../../core/illustration-presets.js';
 import type { Palette } from '../../core/theme-palettes.js';
 import type { Theme } from '../../core/themes.js';
 import {
-  defaultProfile,
-  workspaceModelRef,
   VERTEX_GEMINI_DEFAULT_TIMEOUT_MS,
   isGeminiProtocol,
   type Content,
@@ -53,71 +42,37 @@ import {
   type ModelSnapshot,
   type PromptPreset,
   type SavedPromptCombination,
-  type ChatProfile,
-  type ProfileSnapshot,
   type Connection,
   type ModelPreset,
   type Library,
 } from '../../core/product.js';
-import type { RunSnapshot, Resource } from '../../core/types.js';
 import {
   isProviderSetting,
   SAVED_MODEL_INPUT_KEYS,
   modelPricing,
   validateModelGeneration,
-  validateModelSnapshot,
 } from '../providers/provider-archive.js';
 
-import { isNativePromptProgram, validateMainWritingProgram } from '../../core/creative-preset.js';
+import { validateMainWritingProgram } from '../../core/creative-preset.js';
 import {
   promptControls,
   resolveEditablePromptValues,
   validateEditableRisuPrompt,
 } from '../../core/risu-prompt.js';
 
-import { assertModelSelection } from '../providers/provider-selection.js';
-
-import {
-  assertLegacyRisuPackage,
-  validateLegacyRisuPackage,
-  type AttachmentPackage,
-  type ContentAttachment,
-  type RisuContent,
-} from '../../core/risu-content.js';
-import { compileContentAttachment } from '../../core/package-runtime.js';
-import {
-  assertContentModuleReferences,
-  assertPackageReferences,
-  resolvePackageModules,
-  resolvePackageProfile,
-} from './package-features.js';
+import type { RisuContent } from '../../core/risu-content.js';
+import { resolvePackageModules } from './package-features.js';
 import {
   contentImages,
-  contentModuleRefs,
   isAnyNativeContent,
   isLegacyRisuContent,
   isNativeModuleContent,
   isNativePersonaContent,
   isNativeWorkContent,
-  NATIVE_MODULE_FORMAT,
-  NATIVE_PERSONA_FORMAT,
-  NATIVE_WORK_FORMAT,
   type LegacyRisuContent,
-  type NativeModuleContent,
-  type NativePersonaContent,
-  type NativeWorkContent,
 } from '../../core/content-model.js';
-import { validateNativeModule, type NativeModule } from '../../core/native-module.js';
-import { validateNativePersona, type NativePersona } from '../../core/native-persona.js';
-import { independentTextMedia } from '../chat/chat-media.js';
 import { pruneEntityProjectionImagesInTransaction } from './narrative-graph-store.js';
-import { validateNativeWork, type NativeWork } from '../../core/native-work.js';
-import { assertPackageImageReferences } from '../illustration/package-image-references.js';
-import { assertPackageMediaReferences } from './package-media.js';
-import { validateLoreContextPolicy } from '../../core/lore-context.js';
-import type { WorkSession } from '../../core/work-fields.js';
 import { AppError, validationAppError } from '../app-errors.js';
-import { parseInput } from '../endpoint.js';
 import { ValidationError } from '../../core/validation-error.js';
 
 export type ProductKindMap = {
@@ -141,10 +96,6 @@ function parseProviderSetting<K extends ProductKind>(_kind: K, body: string): Pr
   return parse(body) as ProductKindMap[K];
 }
 export type ReferenceSource = 'library' | 'preserve';
-export type ProfileChange = Omit<UpdateChatProfile, 'chatId'>;
-
-const SNAPSHOT_CACHE_LIMIT = 32;
-const NATIVE_RISU_CACHE_LIMIT = 128;
 const PROJECTED_CONTENT_CACHE_LIMIT = 256;
 
 function compactContentForStorage(content: Content): Record<string, unknown> {
@@ -171,7 +122,6 @@ function compactContentForStorage(content: Content): Record<string, unknown> {
 }
 
 function hydrateStoredContent(raw: Row): Content {
-  if (!raw || typeof raw !== 'object' || !raw.__compactRisu) return raw as Content;
   const { __compactRisu: _compact, ...rest } = raw;
   const pkg = rest.package as RisuContent | undefined;
   if (!pkg?.nativeRisu) return rest as Content;
@@ -185,63 +135,31 @@ function hydrateStoredContent(raw: Row): Content {
 
 export class ProductStore {
   readonly store: Store;
-  private readonly snapshotCache = new Map<string, ProfileSnapshot>();
-  private readonly nativeRisuCache = new Map<string, boolean>();
   private readonly projectedContentCache = new Map<string, Content>();
-  private readonly projectedPackageCache = new Map<string, AttachmentPackage>();
-  private cachedSnapshotEpoch = -1;
   constructor(store: Store) {
     this.store = store;
   }
-  private currentEpoch(): number {
-    const epoch = this.store.snapshotEpoch();
-    if (epoch !== this.cachedSnapshotEpoch) {
-      this.snapshotCache.clear();
-      this.nativeRisuCache.clear();
-      this.cachedSnapshotEpoch = epoch;
-    }
-    return epoch;
-  }
   private parseVersionRow<K extends ProductKind>(kind: K, body: string): ProductKindMap[K] {
     if (kind !== 'content') return parse(body) as ProductKindMap[K];
+    return this.parseContent(body) as ProductKindMap[K];
+  }
+  private parseContent(body: string, forSnapshot = false): Content {
     const parsed = parse(body) as Row;
-    if (!parsed || typeof parsed !== 'object' || !parsed.__compactRisu) {
-      return parsed as ProductKindMap[K];
-    }
-    if (this.db.isTransaction) {
-      return hydrateStoredContent(parsed) as ProductKindMap[K];
-    }
-    this.currentEpoch();
+    // Older backups can contain expanded fields alongside nativeRisu. At execution
+    // time the original card remains authoritative, as for compact rows.
+    if (!parsed?.__compactRisu && !(forSnapshot && parsed?.package?.nativeRisu))
+      return parsed as Content;
+    if (this.db.isTransaction) return hydrateStoredContent(parsed);
     const cacheKey = `${String(parsed.id)}:${String(parsed.revision)}`;
     const cached = this.projectedContentCache.get(cacheKey);
-    if (cached) return structuredClone(cached) as ProductKindMap[K];
+    if (cached) return structuredClone(cached);
     const hydrated = hydrateStoredContent(parsed);
     if (this.projectedContentCache.size >= PROJECTED_CONTENT_CACHE_LIMIT) {
       const oldest = this.projectedContentCache.keys().next().value;
       if (oldest !== undefined) this.projectedContentCache.delete(oldest);
     }
     this.projectedContentCache.set(cacheKey, hydrated);
-    return structuredClone(hydrated) as ProductKindMap[K];
-  }
-  private projectCachedPackage(pkg: AttachmentPackage): AttachmentPackage {
-    if (!pkg.nativeRisu) return structuredClone(pkg);
-    const risuPkg = pkg as RisuContent;
-    if (this.db.isTransaction) {
-      const kind = this.stored('content', risuPkg.id, risuPkg.revision).kind;
-      return projectNativeRisuPackage(risuPkg, kind).pkg;
-    }
-    this.currentEpoch();
-    const cacheKey = `${risuPkg.id}:${risuPkg.revision}`;
-    const cached = this.projectedPackageCache.get(cacheKey);
-    if (cached) return structuredClone(cached);
-    const kind = this.stored('content', risuPkg.id, risuPkg.revision).kind;
-    const projected = projectNativeRisuPackage(risuPkg, kind).pkg;
-    if (this.projectedPackageCache.size >= PROJECTED_CONTENT_CACHE_LIMIT) {
-      const oldest = this.projectedPackageCache.keys().next().value;
-      if (oldest !== undefined) this.projectedPackageCache.delete(oldest);
-    }
-    this.projectedPackageCache.set(cacheKey, projected);
-    return structuredClone(projected);
+    return structuredClone(hydrated);
   }
   get db() {
     return this.store.db;
@@ -343,15 +261,20 @@ export class ProductStore {
         throw new HttpError(404, 'Setting not found');
       return parseProviderSetting(kind, row.body);
     }
-    const r = (
+    return this.parseVersionRow(kind, this.versionBody(kind, id, revision));
+  }
+  snapshotContent(id: string, revision?: number): Content {
+    return this.parseContent(this.versionBody('content', id, revision), true);
+  }
+  private versionBody(kind: ProductKind, id: string, revision?: number): string {
+    const row =
       revision === undefined
-        ? this.db.prepare('SELECT body FROM versions WHERE kind=? AND id=?').get(kind, id)
-        : this.db
-            .prepare('SELECT body FROM versions WHERE kind=? AND id=? AND revision=?')
-            .get(kind, id, revision)
-    ) as Row | undefined;
-    if (!r) throw new HttpError(404, `${kind} revision not found`);
-    return this.parseVersionRow(kind, r.body);
+        ? this.store.stmt('SELECT body FROM versions WHERE kind=? AND id=?').get(kind, id)
+        : this.store
+            .stmt('SELECT body FROM versions WHERE kind=? AND id=? AND revision=?')
+            .get(kind, id, revision);
+    if (!row) throw new HttpError(404, `${kind} revision not found`);
+    return row.body as string;
   }
   editable<K extends ProductKind>(kind: K, id: string, expected?: number): ProductKindMap[K] {
     const current = this.writable(kind, id);
@@ -369,120 +292,6 @@ export class ProductStore {
       saved = this.saveInTransaction(kind, value, id, expected);
     });
     return saved;
-  }
-  private finalizeContentRecord(
-    result: Row & ContentRef,
-    priorContent: Content | null,
-    prevalidated = false
-  ): void {
-    if (priorContent && priorContent.format !== result.format) {
-      const formatErr =
-        priorContent.format === NATIVE_PERSONA_FORMAT || result.format === NATIVE_PERSONA_FORMAT
-          ? 'NATIVE_PERSONA_INVALID'
-          : priorContent.format === NATIVE_MODULE_FORMAT || result.format === NATIVE_MODULE_FORMAT
-            ? 'NATIVE_MODULE_INVALID'
-            : 'NATIVE_WORK_INVALID';
-      throw new AppError(400, formatErr);
-    }
-    if (isNativeWorkContent(result)) {
-      try {
-        const validated = prevalidated ? result.work : validateNativeWork(result.work);
-        const { work: promoted, changed: mediaChanged } = mapNativeWorkPortableTexts(
-          validated,
-          (value) => independentTextMedia(this.store, value)
-        );
-        result.work = mediaChanged ? validateNativeWork(promoted) : promoted;
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw error;
-      }
-      assertPackageImageReferences(this.db, result.work.images);
-      assertPackageMediaReferences(this.db, result.work);
-      if (result.work.modules?.length) {
-        const keptModuleIds = priorContent
-          ? new Set(contentModuleRefs(priorContent).map((m) => m.id))
-          : undefined;
-        assertContentModuleReferences(this, [], result.work.modules, keptModuleIds);
-      }
-    } else if (isNativePersonaContent(result)) {
-      try {
-        const validated = prevalidated ? result.persona : validateNativePersona(result.persona);
-        let mediaChanged = false;
-        const promote = (value: string) => {
-          const next = independentTextMedia(this.store, value);
-          if (next !== value) mediaChanged = true;
-          return next;
-        };
-        const promoted: NativePersona = {
-          ...validated,
-          profileMd: promote(validated.profileMd),
-          ...(validated.documents
-            ? {
-                documents: validated.documents.map((doc) => ({
-                  ...doc,
-                  textMd: promote(doc.textMd),
-                })),
-              }
-            : {}),
-        };
-        result.persona = mediaChanged ? validateNativePersona(promoted) : promoted;
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw error;
-      }
-      const keptModuleIds = priorContent
-        ? new Set(contentModuleRefs(priorContent).map((m) => m.id))
-        : undefined;
-      assertContentModuleReferences(
-        this,
-        result.persona.images,
-        result.persona.modules,
-        keptModuleIds
-      );
-    } else if (isNativeModuleContent(result)) {
-      try {
-        const validated = prevalidated ? result.module : validateNativeModule(result.module);
-        let mediaChanged = false;
-        const promote = (value: string) => {
-          const next = independentTextMedia(this.store, value);
-          if (next !== value) mediaChanged = true;
-          return next;
-        };
-        const promoted: NativeModule = {
-          ...validated,
-          documents: validated.documents.map((doc) => ({
-            ...doc,
-            textMd: promote(doc.textMd),
-          })),
-        };
-        result.module = mediaChanged ? validateNativeModule(promoted) : promoted;
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw error;
-      }
-      const keptModuleIds = priorContent
-        ? new Set(contentModuleRefs(priorContent).map((m) => m.id))
-        : undefined;
-      assertContentModuleReferences(
-        this,
-        result.module.images,
-        result.module.modules,
-        keptModuleIds
-      );
-    } else if (result.package) {
-      result.package = validateLegacyRisuPackage({
-        ...result.package,
-        id: result.id,
-        revision: result.revision,
-        title: result.title,
-        description: result.description,
-        body: result.text,
-      });
-      const keptModuleIds = priorContent
-        ? new Set(contentModuleRefs(priorContent).map((m) => m.id))
-        : undefined;
-      assertPackageReferences(this, result.package, keptModuleIds);
-    }
   }
   saveInTransaction<K extends ProductKind>(
     kind: K,
@@ -510,7 +319,7 @@ export class ProductStore {
       revision: (prior?.revision ?? 0) + 1,
     };
     if (kind === 'content') {
-      this.finalizeContentRecord(result, prior as Content | null, prevalidatedContent);
+      finalizeContentRecord(this, result as Content, prior as Content | null, prevalidatedContent);
     }
     if (isProviderSetting(kind))
       this.db
@@ -589,191 +398,26 @@ export class ProductStore {
     }
     return result as ProductKindMap[K];
   }
-  private prepareContentInput(
-    value: unknown,
-    id?: string,
-    createId?: string
-  ): {
-    body: ProductKindValue<'content'>;
-    expected: number | undefined;
-    prevalidatedNative: boolean;
-  } {
-    const b = { ...record(value) };
-    const expected = id ? number(b.expectedRevision, 'revision') : undefined;
-    if (b.format !== undefined) {
-      if (b.format === NATIVE_WORK_FORMAT) {
-        fields(b, ['format', 'kind', 'title', 'description', 'work', 'expectedRevision']);
-        const kind = choice(b.kind ?? 'bot', ['bot'], 'content kind');
-        let work: NativeWork;
-        try {
-          work = validateNativeWork(b.work);
-        } catch (error) {
-          if (error instanceof ValidationError) throw validationAppError(error);
-          throw error;
-        }
-        const body: Omit<NativeWorkContent, 'id' | 'revision'> = {
-          format: NATIVE_WORK_FORMAT,
-          kind,
-          title: text(b.title, 'title', 200),
-          description: text(b.description ?? '', 'description', 4000, true),
-          work,
-        };
-        return { body, expected, prevalidatedNative: true };
-      }
-      if (b.format === NATIVE_PERSONA_FORMAT) {
-        fields(b, ['format', 'kind', 'title', 'description', 'persona', 'expectedRevision']);
-        const kind = choice(b.kind ?? 'persona', ['persona'], 'content kind');
-        let persona: NativePersona;
-        try {
-          persona = validateNativePersona(b.persona);
-        } catch (error) {
-          if (error instanceof ValidationError) throw validationAppError(error);
-          throw error;
-        }
-        const body: Omit<NativePersonaContent, 'id' | 'revision'> = {
-          format: NATIVE_PERSONA_FORMAT,
-          kind,
-          title: text(b.title, 'title', 200),
-          description: text(b.description ?? '', 'description', 4000, true),
-          persona,
-        };
-        return { body, expected, prevalidatedNative: true };
-      }
-      if (b.format === NATIVE_MODULE_FORMAT) {
-        fields(b, ['format', 'kind', 'title', 'description', 'module', 'expectedRevision']);
-        const kind = choice(b.kind ?? 'module', ['module'], 'content kind');
-        let mod: NativeModule;
-        try {
-          mod = validateNativeModule(b.module);
-        } catch (error) {
-          if (error instanceof ValidationError) throw validationAppError(error);
-          throw error;
-        }
-        const body: Omit<NativeModuleContent, 'id' | 'revision'> = {
-          format: NATIVE_MODULE_FORMAT,
-          kind,
-          title: text(b.title, 'title', 200),
-          description: text(b.description ?? '', 'description', 4000, true),
-          module: mod,
-        };
-        return { body, expected, prevalidatedNative: true };
-      }
-      throw new HttpError(400, 'Unsupported content format');
-    }
-    fields(b, [
-      'kind',
-      'title',
-      'description',
-      'text',
-      'loading',
-      'relatedIds',
-      'expectedRevision',
-      'package',
-    ]);
-    if (!Array.isArray(b.relatedIds) || b.relatedIds.length > 100)
-      throw new HttpError(400, 'Invalid related IDs');
-    if (
-      id &&
-      b.kind !== 'bot' &&
-      !b.package &&
-      this.db.prepare('SELECT 1 FROM chat_organization WHERE bot_id=? LIMIT 1').get(id)
-    )
-      throw new HttpError(400, 'A chat owner must remain available as a bot or package');
-    const kind = choice(b.kind, ['bot', 'persona', 'module'], 'content kind');
-    if (!id && b.package === undefined && kind === 'persona') {
-      const title = text(b.title, 'title', 200);
-      const description = text(b.description, 'description', 4000, true);
-      const profileMd = text(b.text, 'text', SOURCE_TEXT_MAX_CHARS, true);
-      choice(b.loading, ['pinned', 'discoverable'], 'loading');
-      for (const x of b.relatedIds) text(x, 'related ID', 100);
-      const body: Omit<NativePersonaContent, 'id' | 'revision'> = {
-        format: NATIVE_PERSONA_FORMAT,
-        kind: 'persona',
-        title,
-        description,
-        persona: validateNativePersona({ version: 1, profileMd, images: [] }),
-      };
-      return { body, expected: undefined, prevalidatedNative: true };
-    }
-    let packageInput = b.package;
-    if (packageInput === undefined) {
-      const card = {
-        name: text(b.title, 'title', 200),
-        description: text(b.text, 'text', SOURCE_TEXT_MAX_CHARS, true),
-        creator_notes: text(b.description, 'description', 4000, true),
-        first_mes: '',
-        character_book: { entries: [] },
-        extensions: { risuai: {} },
-      };
-      packageInput = {
-        version: 2,
-        id: createId ?? id ?? randomUUID(),
-        revision: 1,
-        title: card.name,
-        description: card.creator_notes,
-        body: card.description,
-        lore: [],
-        nativeRisu: {
-          version: 1,
-          card,
-          assets: [],
-          sourceHash: createHash('sha256').update(JSON.stringify(card)).digest('hex'),
-        },
-      };
-    }
-    if (packageInput && record(packageInput).nativeRisu) {
-      const raw = record(packageInput);
-      try {
-        assertRisuContentSource(raw.nativeRisu);
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw new HttpError(
-          400,
-          error instanceof Error ? error.message : 'PACKAGE_NATIVE_RISU_INVALID'
-        );
-      }
-      const { imageHandoff: _old, loreFolders: _folders, ...rest } = raw;
-      packageInput = rest;
-    }
-    assertLegacyRisuPackage(packageInput);
-    const pkg = projectNativeRisuPackage(packageInput, kind).pkg;
-    const body = {
-      kind,
-      title: text(pkg.title, 'title', 200),
-      description: text(pkg.description, 'description', 4000, true),
-      text: text(pkg.body ?? '', 'text', SOURCE_TEXT_MAX_CHARS, !!b.package),
-      loading: choice(b.loading, ['pinned', 'discoverable'], 'loading'),
-      relatedIds: [...new Set(b.relatedIds.map((x: unknown) => text(x, 'related ID', 100)))],
-      package: pkg,
-    };
-    return { body: body as ProductKindValue<'content'>, expected, prevalidatedNative: false };
-  }
   validateContentDryRun(value: unknown, id?: string): void {
     const raw = record(value);
     const expected = id ? number(raw.expectedRevision, 'revision') : undefined;
     const prior = id ? this.editable('content', id, expected) : null;
-    if (prior) {
-      const nextFormat = typeof raw.format === 'string' ? raw.format : undefined;
-      if (nextFormat !== prior.format) {
-        const formatErr =
-          prior.format === NATIVE_PERSONA_FORMAT || nextFormat === NATIVE_PERSONA_FORMAT
-            ? 'NATIVE_PERSONA_INVALID'
-            : prior.format === NATIVE_MODULE_FORMAT || nextFormat === NATIVE_MODULE_FORMAT
-              ? 'NATIVE_MODULE_INVALID'
-              : 'NATIVE_WORK_INVALID';
-        throw new AppError(400, formatErr);
-      }
-    }
-    const { body, prevalidatedNative } = this.prepareContentInput(value, id);
+    assertContentFormat(prior, typeof raw.format === 'string' ? raw.format : undefined);
+    const { body, prevalidatedNative } = prepareContentInput(this.store, value, id);
     const candidate: Row & ContentRef = {
       ...body,
       id: id ?? randomUUID(),
       revision: (prior?.revision ?? 0) + 1,
     };
-    this.finalizeContentRecord(candidate, prior as Content | null, prevalidatedNative);
+    finalizeContentRecord(this, candidate as Content, prior, prevalidatedNative);
   }
   content(value: unknown, id?: string, inTransaction = false, createId?: string) {
-    const { body, expected, prevalidatedNative } = this.prepareContentInput(value, id, createId);
+    const { body, expected, prevalidatedNative } = prepareContentInput(
+      this.store,
+      value,
+      id,
+      createId
+    );
     const save = () =>
       this.saveInTransaction(
         'content',
@@ -1025,10 +669,8 @@ export class ProductStore {
       const target = group.findIndex((item) => item.id === targetId);
       if (target < 0) throw new HttpError(400, 'Move target outside the list');
       group.splice(target + (position === 'after' ? 1 : 0), 0, moving!);
-      const update = this.db.prepare(
-        kind === 'model'
-          ? "UPDATE provider_settings SET body=json_set(body, '$.displayOrder', ?) WHERE kind=? AND id=?"
-          : "UPDATE provider_settings SET body=json_set(body, '$.displayOrder', ?) WHERE kind=? AND id=?"
+      const update = this.store.stmt(
+        "UPDATE provider_settings SET body=json_set(body, '$.displayOrder', ?) WHERE kind=? AND id=?"
       );
       group.forEach((item, order) => {
         if (item.displayOrder !== order) update.run(order, kind, item.id);
@@ -1077,390 +719,6 @@ export class ProductStore {
         });
       throw error;
     }
-  }
-  profile(chatId: string, chat?: ReturnType<Store['chat']>): ChatProfile {
-    if (!chat) this.store.chat(chatId);
-    const r = this.db.prepare('SELECT body FROM profiles WHERE chat_id=?').get(chatId) as
-      | Row
-      | undefined;
-    return currentProfile(this, r ? parse(r.body) : defaultProfile(chatId));
-  }
-  updateProfile(
-    chatId: string,
-    change: ProfileChange,
-    held?: Pick<ChatProfile, 'pinned' | 'packageAttachments'>
-  ): ChatProfile {
-    return this.store.transaction(() => {
-      this.store.writableChat(chatId);
-      const prior = this.profile(chatId);
-      if (prior.revision !== change.expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
-      let requestedLore: ReturnType<typeof validateLoreContextPolicy> | undefined;
-      try {
-        requestedLore =
-          change.loreContext === undefined
-            ? undefined
-            : validateLoreContextPolicy(change.loreContext);
-      } catch {
-        throw new HttpError(400, 'Invalid lore context policy');
-      }
-      const pinned = change.pinned ?? prior.pinned;
-      const authorNote = change.authorNote ?? prior.authorNote ?? '';
-      const baseline = held ?? prior;
-      const prompt = pinned?.mainPromptPresetId;
-      if (prompt && prompt !== prior.pinned?.mainPromptPresetId) {
-        const preset = this.reference(
-          prompt === baseline.pinned?.mainPromptPresetId ? 'preserve' : 'library',
-          'prompt-preset',
-          prompt
-        );
-        if (preset.role !== 'main') throw new AppError(400, 'PINNED_PROMPT_NOT_MAIN');
-      }
-      if (pinned?.mainModel?.id !== baseline.pinned?.mainModel?.id)
-        assertModelSelection(this, pinned?.mainModel ?? null);
-      const kept = baseline.packageAttachments ?? [];
-      const packageAttachments =
-        change.packageAttachments === undefined
-          ? prior.packageAttachments
-          : change.packageAttachments.map((r) => {
-              attachableContent(this, r, kept);
-              return { ...r, ...currentRef(this, 'content', r) };
-            });
-      resolvePackageModules(this, packageAttachments ?? [], {
-        latest: true,
-      });
-      this.store.organization.assertBotAttachments(chatId, packageAttachments);
-      const result: ChatProfile = {
-        ...((requestedLore ?? prior.loreContext)
-          ? { loreContext: requestedLore ?? prior.loreContext }
-          : {}),
-        ...(prior.workSession ? { workSession: prior.workSession } : {}),
-        chatId,
-        revision: prior.revision + 1,
-        ...(pinned && Object.keys(pinned).length ? { pinned } : {}),
-        ...(authorNote ? { authorNote } : {}),
-        routes: {
-          ...promptWorkspace(this.store).modelRoutes,
-          ...(pinned?.mainModel ? { main: structuredClone(pinned.mainModel) } : {}),
-        },
-        ...(packageAttachments !== undefined ? { packageAttachments } : {}),
-      };
-      this.db
-        .prepare(
-          'INSERT INTO profiles VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET body=excluded.body'
-        )
-        .run(
-          chatId,
-          json(Object.fromEntries(Object.entries(result).filter(([key]) => key !== 'routes')))
-        );
-      this.store.event(chatId, 'profile.updated', chatId);
-      return result;
-    });
-  }
-  setProfileWorkSessionInTransaction(chatId: string, workSession: WorkSession): void {
-    this.store.assertInTransaction();
-    const row = this.db.prepare('SELECT body FROM profiles WHERE chat_id=?').get(chatId) as
-      | Row
-      | undefined;
-    const raw: Record<string, unknown> = row
-      ? parse(row.body)
-      : Object.fromEntries(
-          Object.entries(defaultProfile(chatId)).filter(([key]) => key !== 'routes')
-        );
-    raw.workSession = structuredClone(workSession);
-    this.db
-      .prepare(
-        'INSERT INTO profiles VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET body=excluded.body'
-      )
-      .run(chatId, json(raw));
-  }
-  hasNativeRisuAttachments(chatId: string, profile?: ChatProfile): boolean {
-    const epoch = this.currentEpoch();
-    if (epoch >= 0) {
-      const cached = this.nativeRisuCache.get(chatId);
-      if (cached !== undefined) {
-        this.nativeRisuCache.delete(chatId);
-        this.nativeRisuCache.set(chatId, cached);
-        return cached;
-      }
-    }
-    let result = false;
-    try {
-      const p = profile ?? this.profile(chatId);
-      const attachmentIds = (p.packageAttachments ?? []).map((item) => item.id);
-      if (
-        attachmentIds.length > 0 &&
-        this.db
-          .prepare(
-            `SELECT 1 FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
-             AND json_type(body,'$.package.nativeRisu') IS NOT NULL LIMIT 1`
-          )
-          .get(JSON.stringify(attachmentIds))
-      ) {
-        result = true;
-      } else {
-        const ws = promptWorkspace(this.store);
-        if (
-          (!isNativePromptProgram(ws.main.program) && ws.main.program.nativeRisuPreset) ||
-          (!isNativePromptProgram(ws.translation.program) &&
-            ws.translation.program.nativeRisuPreset)
-        ) {
-          result = true;
-        } else {
-          const presetIds = new Set<string>();
-          if (p.pinned?.mainPromptPresetId) presetIds.add(p.pinned.mainPromptPresetId);
-          if (ws.main.presetId) presetIds.add(ws.main.presetId);
-          if (ws.translation.presetId) presetIds.add(ws.translation.presetId);
-          if (
-            presetIds.size > 0 &&
-            this.db
-              .prepare(
-                `SELECT 1 FROM versions WHERE kind='prompt-preset' AND id IN (SELECT value FROM json_each(?))
-                 AND json_type(body,'$.program.nativeRisuPreset') IS NOT NULL LIMIT 1`
-              )
-              .get(JSON.stringify([...presetIds]))
-          ) {
-            result = true;
-          } else if (attachmentIds.length > 0) {
-            const hasRelated = this.db
-              .prepare(
-                `SELECT 1 FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
-                 AND (
-                   COALESCE(json_array_length(body,'$.relatedIds'),0) > 0 OR
-                   COALESCE(json_array_length(body,'$.work.modules'),0) > 0 OR
-                   COALESCE(json_array_length(body,'$.persona.modules'),0) > 0 OR
-                   COALESCE(json_array_length(body,'$.module.modules'),0) > 0
-                 ) LIMIT 1`
-              )
-              .get(JSON.stringify(attachmentIds));
-            if (hasRelated) {
-              const snap = this.snapshotReadOnly(chatId, 'inspect');
-              result =
-                !!snap.packages?.some((pkg) => pkg.nativeRisu) ||
-                Object.values(snap.promptPresets ?? {}).some(
-                  (preset) =>
-                    preset &&
-                    !isNativePromptProgram(preset.program) &&
-                    preset.program.nativeRisuPreset
-                );
-            }
-          }
-        }
-      }
-    } catch {
-      return true;
-    }
-    if (epoch >= 0) {
-      this.nativeRisuCache.set(chatId, result);
-      if (this.nativeRisuCache.size > NATIVE_RISU_CACHE_LIMIT)
-        this.nativeRisuCache.delete(this.nativeRisuCache.keys().next().value!);
-    }
-    return result;
-  }
-  snapshotReadOnly(
-    chatId: string,
-    requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main',
-    headRevision: string | null = this.store.chat(chatId).headRevision
-  ): ProfileSnapshot {
-    const epoch = this.currentEpoch();
-    const key = epoch >= 0 ? `${chatId}\0${requiredRole}\0${headRevision ?? ''}` : null;
-    if (key !== null) {
-      const cached = this.snapshotCache.get(key);
-      if (cached) {
-        this.snapshotCache.delete(key);
-        this.snapshotCache.set(key, cached);
-        return cached;
-      }
-    }
-    const built = this.buildSnapshot(this.profile(chatId), requiredRole);
-    if (key !== null) {
-      this.snapshotCache.set(key, built);
-      if (this.snapshotCache.size > SNAPSHOT_CACHE_LIMIT)
-        this.snapshotCache.delete(this.snapshotCache.keys().next().value!);
-    }
-    return built;
-  }
-  snapshot(
-    chatId: string,
-    requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main',
-    headRevision: string | null = this.store.chat(chatId).headRevision
-  ): ProfileSnapshot {
-    return structuredClone(this.snapshotReadOnly(chatId, requiredRole, headRevision));
-  }
-  openingProfile(
-    attachments: NonNullable<ChatProfile['packageAttachments']>,
-    incoming?: RisuContent
-  ): ProfileSnapshot {
-    const profile = { ...defaultProfile('opening'), packageAttachments: attachments };
-    return this.buildSnapshot(profile, 'main', incoming);
-  }
-  private buildSnapshot(
-    saved: ChatProfile,
-    requiredRole: 'main' | 'translation' | 'image' | 'inspect',
-    incoming?: RisuContent
-  ): ProfileSnapshot {
-    const { optionAdjustments: _notices, ...p } = saved;
-    const workspace = (() => {
-      if (requiredRole !== 'main' && requiredRole !== 'inspect')
-        return chatPromptWorkspace(this.store, { mainModel: p.pinned?.mainModel });
-      try {
-        return chatPromptWorkspace(this.store, p.pinned);
-      } catch (error) {
-        if (
-          requiredRole !== 'inspect' ||
-          !(error instanceof AppError) ||
-          error.code !== 'PINNED_PROMPT_UNAVAILABLE'
-        )
-          throw error;
-        return chatPromptWorkspace(this.store, { mainModel: p.pinned?.mainModel });
-      }
-    })();
-    const models: ProfileSnapshot['models'] = {};
-    const routes = { ...p.routes };
-    for (const role of ['main', 'translation'] as const) {
-      const r = workspaceModelRef(workspace, role);
-      if (!r) continue;
-      try {
-        models[role] = this.modelSnapshot(r.id, role, requiredRole !== 'inspect');
-      } catch (error) {
-        if (role === requiredRole) throw error;
-        routes[role] = null;
-      }
-    }
-    const frozen = freezeCurrentPrompts(workspace);
-    const contextRef = workspaceModelRef(workspace, 'context');
-    let contextModel: ModelSnapshot | undefined;
-    if (contextRef) {
-      try {
-        contextModel = this.modelSnapshot(contextRef.id, undefined, false);
-      } catch (error) {
-        if (!(error instanceof HttpError) || ![403, 404, 409].includes(error.statusCode))
-          throw error;
-      }
-    }
-    const helperRef = workspaceModelRef(workspace, 'helper');
-    let helperModel: ModelSnapshot | undefined;
-    if (helperRef) {
-      try {
-        helperModel = this.modelSnapshot(helperRef.id, undefined, false);
-      } catch (error) {
-        if (!(error instanceof HttpError) || ![403, 404, 409].includes(error.statusCode))
-          throw error;
-      }
-    }
-    const scriptRef = workspaceModelRef(workspace, 'script');
-    let scriptModel: ModelSnapshot | undefined;
-    if (scriptRef) {
-      try {
-        scriptModel = this.modelSnapshot(scriptRef.id, undefined, false);
-      } catch (error) {
-        if (!(error instanceof HttpError) || ![403, 404, 409].includes(error.statusCode))
-          throw error;
-      }
-    }
-    const profile: ProfileSnapshot = {
-      ...p,
-      routes,
-      models,
-      ...(incoming ? { packages: [incoming] } : resolvePackageProfile(this, p)),
-      ...frozen,
-      ...(contextModel ? { contextModel } : {}),
-      ...(contextRef && !contextModel ? { contextModelUnavailable: true as const } : {}),
-      ...(helperModel ? { helperModel } : {}),
-      ...(helperRef && !helperModel ? { helperModelUnavailable: true as const } : {}),
-      ...(scriptModel ? { scriptModel } : {}),
-      ...(scriptRef && !scriptModel ? { scriptModelUnavailable: true as const } : {}),
-    };
-    if (!incoming && profile.packages)
-      profile.packages = profile.packages.map((pkg) => this.projectCachedPackage(pkg));
-    for (const preset of Object.values(profile.promptPresets ?? {}))
-      if (!isNativePromptProgram(preset.program) && preset.program.nativeRisuPreset)
-        stripDeprecatedRisuPresetFields(preset.program.nativeRisuPreset.preset);
-    return profile;
-  }
-  resolveJobPrompt(snapshot: RunSnapshot, input: unknown): RunSnapshot {
-    const resolved = structuredClone(snapshot);
-    if (
-      input &&
-      typeof input === 'object' &&
-      !Array.isArray(input) &&
-      Object.hasOwn(input, 'translationGuide')
-    )
-      resolved.translationGuide = structuredClone(
-        (input as { translationGuide: RunSnapshot['translationGuide'] }).translationGuide
-      );
-    for (const role of ['translation'] as const) {
-      const key = `${role}ModelSelection`;
-      if (
-        input &&
-        typeof input === 'object' &&
-        Object.hasOwn(input, `${role}ModelSnapshot`) &&
-        !Object.hasOwn(input, key)
-      )
-        throw new HttpError(400, `${role} model snapshot requires selection`);
-      if (!input || typeof input !== 'object' || Array.isArray(input) || !Object.hasOwn(input, key))
-        continue;
-      const selected = record(input)[key];
-      resolved.profile ??= { ...defaultProfile(resolved.chatId), models: {} };
-      if (selected === null) {
-        if (record(input)[`${role}ModelSnapshot`] != null)
-          throw new HttpError(400, `${role} model snapshot requires selection`);
-        delete resolved.profile.models[role];
-        resolved.profile.routes[role] = null;
-      } else {
-        const reference = parseInput(modelRefSchema, selected);
-        const model = validateModelSnapshot(record(input)[`${role}ModelSnapshot`]);
-        if (model.id !== reference.id) throw new HttpError(400, `${role} model snapshot mismatch`);
-        resolved.profile.models[role] = model;
-        resolved.profile.routes[role] = reference;
-      }
-    }
-    if (
-      input &&
-      typeof input === 'object' &&
-      !Array.isArray(input) &&
-      Object.hasOwn(input, 'translationPrompt')
-    ) {
-      const data = record(input);
-      const current = validateCurrentPrompt(data.translationPrompt, 'translation');
-      const revision = number(data.promptWorkspaceRevision, 'prompt workspace revision');
-      const preset = {
-        ...current,
-        id: 'current-translation',
-        revision,
-        role: 'translation' as const,
-      };
-      resolved.profile ??= { ...defaultProfile(resolved.chatId), models: {} };
-      resolved.profile.prompts = {
-        ...resolved.profile.prompts,
-        translation: { id: preset.id, revision },
-      };
-      resolved.profile.promptPresets = { ...resolved.profile.promptPresets, translation: preset };
-      resolved.profile.promptControls = {
-        ...resolved.profile.promptControls,
-        [`${preset.id}@${revision}`]: { values: current.values, combinations: [] },
-      };
-      if (data.translationPolicy) {
-        const policy = translationPolicy(data.translationPolicy);
-        resolved.settings.maxCalls = policy.maxCalls;
-      }
-    }
-    return resolved;
-  }
-  resources(chatId: string, p: ProfileSnapshot): Resource[] {
-    return [
-      ...(p.packageAttachments ?? []).flatMap((ref) => {
-        if (p.nativeWork && p.nativeWork.id === ref.id && p.nativeWork.revision === ref.revision) {
-          return [];
-        }
-        const pkg = p.packages!.find(
-          (item) => item.id === ref.id && item.revision === ref.revision
-        )!;
-        const compiled = compileContentAttachment(pkg, ref, {
-          chatId,
-        });
-        return compiled.resources;
-      }),
-    ];
   }
   authorize(connection: Connection) {
     const current = this.stored('connection', connection.id);
@@ -1514,66 +772,4 @@ export class ProductStore {
       assets: summary ? [] : this.store.assets.list(),
     };
   }
-}
-
-function currentRef(product: ProductStore, kind: string, reference: ContentRef): ContentRef {
-  const current = product.db
-    .prepare('SELECT id,revision FROM versions WHERE kind=? AND id=?')
-    .get(kind, reference.id) as ContentRef | undefined;
-  if (!current) throw new HttpError(404, `${kind} revision not found`);
-  return { id: current.id, revision: current.revision };
-}
-function currentProfile(product: ProductStore, saved: ChatProfile): ChatProfile {
-  const result = {
-    ...saved,
-    routes: {
-      ...currentModelRoutes(product.store),
-      ...(saved.pinned?.mainModel ? { main: structuredClone(saved.pinned.mainModel) } : {}),
-    },
-  };
-  if (saved.packageAttachments) {
-    if (saved.packageAttachments.length === 0) {
-      result.packageAttachments = [];
-    } else {
-      const ids = [...new Set(saved.packageAttachments.map((r) => r.id))];
-      const rows = product.db
-        .prepare(
-          "SELECT id, revision FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))"
-        )
-        .all(JSON.stringify(ids)) as ContentRef[];
-      const byId = new Map(rows.map((row) => [row.id, row]));
-      result.packageAttachments = saved.packageAttachments.map((r) => {
-        const current = byId.get(r.id);
-        if (!current) throw new HttpError(404, 'content revision not found');
-        return { ...r, id: current.id, revision: current.revision };
-      });
-    }
-  }
-  return result;
-}
-export function attachableContent(
-  product: ProductStore,
-  ref: Pick<ContentAttachment, 'id' | 'role'>,
-  held: readonly ContentAttachment[]
-): Content {
-  const kept = held.some((h) => h.id === ref.id && h.role === ref.role);
-  const content = product.reference(kept ? 'preserve' : 'library', 'content', ref.id);
-  if (isNativeWorkContent(content)) {
-    if (ref.role !== 'bot') throw new HttpError(400, 'Native work can only attach as bot');
-    return content;
-  }
-  if (isNativePersonaContent(content)) {
-    if (ref.role !== 'persona') {
-      throw new HttpError(400, 'Native persona can only attach as persona');
-    }
-    return content;
-  }
-  if (isNativeModuleContent(content)) {
-    if (ref.role !== 'module') {
-      throw new HttpError(400, 'Native module can only attach as module');
-    }
-    return content;
-  }
-  if (!content.package) throw new HttpError(400, 'Content is not a package');
-  return content;
 }

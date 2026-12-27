@@ -396,7 +396,7 @@ export async function inspectNextRequest(
 ): Promise<NextRequestInspection> {
   let compilation: PromptCompilation | null = null;
   const chat = store.chat(chatId);
-  const profile = store.product.snapshot(chat.id, 'main', chat.headRevision);
+  const profile = store.profiles.snapshot(chat.id, 'main', chat.headRevision);
   const workspace = promptWorkspace(store);
   const target = profile.models.main;
   const notesRevision = store.story.notes.revision(chat.id);
@@ -471,7 +471,7 @@ export async function inspectNextRequest(
     request,
     ...(requestImages.length ? { requestImages: previewImages(requestImages) } : {}),
     history: store.history(chat.headRevision),
-    resources: store.product.resources(chat.id, profile),
+    resources: store.profiles.resources(chat.id, profile),
     profile,
     ...(loreContextReset ? { loreContextReset: true } : {}),
   };
@@ -671,7 +671,7 @@ export async function inspectNextRequest(
   let stale =
     current.headRevision !== chat.headRevision ||
     current.settingsRevision !== chat.settingsRevision ||
-    store.product.profile(chat.id).revision !== profile.revision ||
+    store.profiles.get(chat.id).revision !== profile.revision ||
     promptWorkspace(store).revision !== workspace.revision ||
     store.story.notes.revision(chat.id) !== notesRevision ||
     (readSceneCheckpoint(store, chat.id, current.headRevision ?? ROOT_SCENE_CHECKPOINT_ID, {

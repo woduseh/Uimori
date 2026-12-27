@@ -7,7 +7,7 @@ import { canUseContentAs, type Content } from '../core/product.js';
 import { CONTENT_ROLES } from '../core/risu-content.js';
 import { createChat } from '../server/chat/chat-creation.js';
 import { executeAcpMcpTool, executeMcpTool } from '../server/helper/mcp-tools.js';
-import { attachableContent } from '../server/library/product-store.js';
+import { attachableContent } from '../server/library/package-features.js';
 import { queryKeys } from '../web/lib/query-client.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { connectStoreQueries } from './fixtures/query-bridge.js';
@@ -77,7 +77,7 @@ test('native start accepts a Risu card in the module slot and rejects a native p
     });
   expect(() => start(persona)).toThrow();
   const { chat } = start(card);
-  expect(store.product.profile(chat.id).packageAttachments).toMatchObject([
+  expect(store.profiles.get(chat.id).packageAttachments).toMatchObject([
     { role: 'bot', id: work.id },
     { role: 'module', id: card.id },
   ]);
@@ -132,12 +132,12 @@ for (const [name, execute] of [
     await call({ ...create, botId: mod.id }, true);
     await call({ ...create, persona: work.id }, true);
     const { chatId } = await call(create);
-    expect(store.product.profile(chatId).packageAttachments).toMatchObject([
+    expect(store.profiles.get(chatId).packageAttachments).toMatchObject([
       { role: 'bot', id: other.id },
       { role: 'persona', id: card.id },
     ]);
     const explicit = await call({ ...create, persona: card.id });
-    expect(store.product.profile(explicit.chatId).packageAttachments).toMatchObject([
+    expect(store.profiles.get(explicit.chatId).packageAttachments).toMatchObject([
       { role: 'bot', id: other.id },
       { role: 'persona', id: card.id },
     ]);

@@ -302,7 +302,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
     const chat = store.createChat('캐시 불변성 테스트', { botId: bot.id });
 
     const buildForState = async (headRev: string | null, compacted = false) => {
-      const profile = store.product.snapshot(chat.id, 'main', headRev);
+      const profile = store.profiles.snapshot(chat.id, 'main', headRev);
       let snap = freezeReservationSnapshot(
         store,
         {
@@ -312,7 +312,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
           settings: store.chat(chat.id).settings,
           request: '다음 장면을 이어간다.',
           history: store.history(headRev),
-          resources: store.product.resources(chat.id, profile),
+          resources: store.profiles.resources(chat.id, profile),
           profile,
         },
         {
@@ -548,7 +548,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
         },
       },
       (c) => {
-        const prof = store.product.snapshot(chat.id, 'main', c.headRevision);
+        const prof = store.profiles.snapshot(chat.id, 'main', c.headRevision);
         return {
           chatId: chat.id,
           parentRevision: c.headRevision,
@@ -556,7 +556,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
           settings: c.settings,
           request: '지하 서고를 조사한다.',
           history: store.history(c.headRevision),
-          resources: store.product.resources(chat.id, prof),
+          resources: store.profiles.resources(chat.id, prof),
           profile: prof,
         };
       }
@@ -720,7 +720,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
       work: emptyWork,
     });
     const emptyChat = store.createChat('빈 세계관 채팅', { botId: emptyBot.id });
-    const emptyProf = store.product.snapshot(emptyChat.id, 'main', null);
+    const emptyProf = store.profiles.snapshot(emptyChat.id, 'main', null);
     let emptySnap = freezeReservationSnapshot(
       store,
       {
@@ -730,7 +730,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
         settings: store.chat(emptyChat.id).settings,
         request: '시작한다.',
         history: [],
-        resources: store.product.resources(emptyChat.id, emptyProf),
+        resources: store.profiles.resources(emptyChat.id, emptyProf),
         profile: emptyProf,
       },
       {
@@ -886,7 +886,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
         request: '항구를 살핀다.',
       },
       (c) => {
-        const prof = store.product.snapshot(chat.id, 'main', c.headRevision);
+        const prof = store.profiles.snapshot(chat.id, 'main', c.headRevision);
         return {
           chatId: chat.id,
           parentRevision: c.headRevision,
@@ -894,7 +894,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
           settings: c.settings,
           request: '항구를 살핀다.',
           history: store.history(c.headRevision),
-          resources: store.product.resources(chat.id, prof),
+          resources: store.profiles.resources(chat.id, prof),
           profile: prof,
         };
       }
@@ -948,7 +948,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
     expect(replayed.state.openThreads.some((t) => t.claimId === 'thread.villain_plot')).toBe(true);
 
     // Persisted workState (`bgm`, `outfits`) appears in next turn's `<turn_frame>` `## 현재 장면 상태`!
-    const nextProf = store.product.snapshot(chat.id, 'main', committed.id);
+    const nextProf = store.profiles.snapshot(chat.id, 'main', committed.id);
     const nextSnap = freezeReservationSnapshot(
       store,
       {
@@ -958,7 +958,7 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
         settings: store.chat(chat.id).settings,
         request: '계속 나아간다.',
         history: store.history(committed.id),
-        resources: store.product.resources(chat.id, nextProf),
+        resources: store.profiles.resources(chat.id, nextProf),
         profile: nextProf,
       },
       {

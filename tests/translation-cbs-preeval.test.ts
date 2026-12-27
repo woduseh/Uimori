@@ -78,7 +78,7 @@ async function createNativeBotChat(
     });
   }
   const refreshed = store.chat(chat.id);
-  const profile = store.product.profile(chat.id);
+  const profile = store.profiles.get(chat.id);
   const started = await createPackageStart(store, chat.id, {
     packageId: bot.id,
     packageRevision: bot.revision,
@@ -93,7 +93,7 @@ async function createNativeBotChat(
 
 function appendNormalScene(store: Store, chatId: string, request: string, text: string) {
   const chat = store.chat(chatId);
-  const profile = store.product.snapshot(chatId, 'inspect', chat.headRevision);
+  const profile = store.profiles.snapshot(chatId, 'inspect', chat.headRevision);
   const run = store.createRun(
     chatId,
     {
@@ -277,7 +277,7 @@ describe('translation CBS pre-evaluation', () => {
       defaultVariables: 'mood=calm',
     });
     const refreshed = store.chat(chat.id);
-    const profile = store.product.profile(chat.id);
+    const profile = store.profiles.get(chat.id);
     await createPackageStart(store, chat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,

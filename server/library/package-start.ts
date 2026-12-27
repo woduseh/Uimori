@@ -104,13 +104,16 @@ function openingProfile(store: Store, content: Content, target: OpeningTarget) {
   if ('incoming' in target) {
     if (!isLegacyRisuContent(content)) throw new AppError(400, 'RISU_IMPORT_INVALID_FILE');
     const pkg = content.package;
-    return store.product.openingProfile([{ id: pkg.id, revision: pkg.revision, role: 'bot' }], pkg);
+    return store.profiles.openingProfile(
+      [{ id: pkg.id, revision: pkg.revision, role: 'bot' }],
+      pkg
+    );
   }
-  return store.product.openingProfile(store.organization.initialAttachments(content.id, target));
+  return store.profiles.openingProfile(store.organization.initialAttachments(content.id, target));
 }
 
 function resolveChatPersonaName(store: Store, chatId: string, profile?: ChatProfile): string {
-  const effectiveProfile = profile ?? store.product.profile(chatId);
+  const effectiveProfile = profile ?? store.profiles.get(chatId);
   const personaAttachment = effectiveProfile?.packageAttachments?.find(
     (item) => item.role === 'persona'
   );
@@ -138,7 +141,7 @@ function preserveTurnZeroStateToRootInTransaction(
   fromRevision: string | undefined
 ): void {
   if (!fromRevision) return;
-  const profile = store.product.profile(chatId);
+  const profile = store.profiles.get(chatId);
   const { checkpoint: fromCp } = resolveEffectiveSceneCheckpoint(store, chatId, fromRevision);
   const rootCp = resolveEffectiveSceneCheckpoint(store, chatId, null).checkpoint;
 
@@ -239,7 +242,7 @@ export function canChangePackageStart(
     }
   }
   if (chat.headRevision && preloaded?.chain && preloaded.chain.length > 1) return false;
-  const profile = preloaded?.profile ?? store.product.profile(chatId, chat);
+  const profile = preloaded?.profile ?? store.profiles.get(chatId, chat);
   const botAttachment = profile?.packageAttachments?.find(
     (item) => item.role === 'bot' && item.id === chat.botId
   );
@@ -375,7 +378,7 @@ export async function createPackageStart(
       const opening = content.work.openings.find((item) => item.id === command.startId);
       if (opening) {
         const chat = store.chat(chatId);
-        const profile = store.product.profile(chatId, chat);
+        const profile = store.profiles.get(chatId, chat);
         const sourceRef = command.expectedRevision ?? chat.headRevision;
         const workControls = resolveWorkControlsAtRevision(store, chatId, sourceRef, { profile });
         const workState = resolveWorkStateAtRevision(store, chatId, sourceRef).values;
@@ -446,7 +449,7 @@ export async function previewNativeWorkOpening(
   if (input.chatId) {
     try {
       const chat = store.chat(input.chatId);
-      const profile = store.product.profile(input.chatId, chat);
+      const profile = store.profiles.get(input.chatId, chat);
       if (controls === undefined) {
         controls =
           resolveWorkControlsAtRevision(store, input.chatId, chat.headRevision, { profile }) ??
@@ -583,7 +586,7 @@ export function createPackageStartInTransaction(
       settingsRevision: chat.settingsRevision,
       settings: resolveRunSettings(store.db, chat.settings),
       request,
-      resources: store.product.resources(chatId, profile),
+      resources: store.profiles.resources(chatId, profile),
       history: [],
       profile,
       packageStart: selected,

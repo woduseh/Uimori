@@ -75,7 +75,7 @@ function resolveChatOpeningMeta(
 
 function resolveChatPersonaTitle(store: Store, chatId: string): string {
   try {
-    const profile = store.product.profile(chatId);
+    const profile = store.profiles.get(chatId);
     const personaRef = profile.packageAttachments?.find((a) => a.role === 'persona');
     if (!personaRef) return 'User';
     return (
@@ -122,7 +122,7 @@ export async function runPostCommitWorkScript(
 
   let bot: ReturnType<Store['product']['stored']>;
   try {
-    const profile = store.product.profile(params.chatId, chat);
+    const profile = store.profiles.get(params.chatId, chat);
     const botAtt = profile.packageAttachments?.find((a) => a.role === 'bot' && a.id === chat.botId);
     bot = store.product.stored('content', chat.botId, botAtt?.revision);
   } catch {
@@ -142,7 +142,7 @@ export async function runPostCommitWorkScript(
     }
   } catch {}
 
-  const profile = store.product.profile(params.chatId, chat);
+  const profile = store.profiles.get(params.chatId, chat);
   const existingCp = readSceneCheckpoint(store, params.chatId, params.sourceId);
 
   // Determine pre-hook base state/controls so edits replay cleanly without double-counting.
@@ -283,17 +283,17 @@ export async function runPostCommitWorkScript(
   try {
     persisted = store.transaction(() => {
       if (!stillCurrent()) return { changed: false };
-      let currentProfile = store.product.profile(params.chatId);
+      let currentProfile = store.profiles.get(params.chatId);
       if (
         hookResult.controlOps.length > 0 &&
         !currentProfile.workSession?.fields.length &&
         bot.work.controls?.length
       ) {
-        store.product.setProfileWorkSessionInTransaction(params.chatId, {
+        store.profiles.setWorkSessionInTransaction(params.chatId, {
           fields: structuredClone(bot.work.controls),
           initialValues: defaultWorkValues(bot.work.controls),
         });
-        currentProfile = store.product.profile(params.chatId);
+        currentProfile = store.profiles.get(params.chatId);
       }
 
       const fields = currentProfile.workSession?.fields ?? [];

@@ -134,8 +134,8 @@ describe('Execution retention and legacy chat backup import', () => {
     const store = new Store(tempDbPath('backup-legacy.sqlite'));
     try {
       const chat = createFixtureChat(store, 'Legacy Backup Compat');
-      const profile = store.product.profile(chat.id);
-      store.product.updateProfile(chat.id, {
+      const profile = store.profiles.get(chat.id);
+      store.profiles.update(chat.id, {
         expectedRevision: profile.revision,
         authorNote: '작가 노트 보존 확인',
       });
@@ -197,7 +197,7 @@ describe('Execution retention and legacy chat backup import', () => {
       });
       expect(imported.created).toBe(true);
       expect(imported.chats).toHaveLength(1);
-      const restoredProfile = store.product.profile(imported.chats[0]!.id);
+      const restoredProfile = store.profiles.get(imported.chats[0]!.id);
       expect(restoredProfile.authorNote).toBe('작가 노트 보존 확인');
       expect(restoredProfile).not.toHaveProperty('image');
       expect(restoredProfile).not.toHaveProperty('imageTranslation');

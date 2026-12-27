@@ -416,8 +416,8 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
         botId: work.id,
         persona: { id: persona.id, revision: persona.revision },
       });
-      const initialProfile = store.product.profile(chat.id);
-      store.product.updateProfile(chat.id, {
+      const initialProfile = store.profiles.get(chat.id);
+      store.profiles.update(chat.id, {
         expectedRevision: initialProfile.revision,
         packageAttachments: [
           ...(initialProfile.packageAttachments ?? []),
@@ -426,8 +426,8 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
       });
 
       // Pure NativeWork + NativePersona + NativeModule triggers ZERO Risu runtime
-      expect(store.product.hasNativeRisuAttachments(chat.id)).toBe(false);
-      const profileSnapshot = store.product.snapshotReadOnly(chat.id, 'inspect');
+      expect(store.profiles.hasNativeRisuAttachments(chat.id)).toBe(false);
+      const profileSnapshot = store.profiles.snapshotReadOnly(chat.id, 'inspect');
       const runSnap: RunSnapshot = {
         chatId: chat.id,
         parentRevision: null,
@@ -469,7 +469,7 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
         ),
       });
       const legacyChat = store.createChat('교차 포맷 봇 세션', { botId: legacyBot.id });
-      const legacySnap = store.product.snapshotReadOnly(legacyChat.id, 'inspect');
+      const legacySnap = store.profiles.snapshotReadOnly(legacyChat.id, 'inspect');
       expect(legacySnap.packageAttachments?.map((a) => a.id)).toEqual([
         legacyBot.id,
         storyUiModule.id,
@@ -506,8 +506,8 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
         botId: work.id,
         persona: { id: aranyaPersona.id, revision: aranyaPersona.revision },
       });
-      expect(store.product.hasNativeRisuAttachments(hybridChat.id)).toBe(true);
-      const hybridProfileSnap = store.product.snapshotReadOnly(hybridChat.id, 'inspect');
+      expect(store.profiles.hasNativeRisuAttachments(hybridChat.id)).toBe(true);
+      const hybridProfileSnap = store.profiles.snapshotReadOnly(hybridChat.id, 'inspect');
       expect(
         isNativeWorkOnlySnapshot({
           ...runSnap,
@@ -883,7 +883,7 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
         },
       });
       const pureChat = sourceStore.createChat('순수 채팅', { botId: pureWork.id });
-      expect(sourceStore.product.hasNativeRisuAttachments(pureChat.id)).toBe(false);
+      expect(sourceStore.profiles.hasNativeRisuAttachments(pureChat.id)).toBe(false);
 
       const work = sourceStore.product.content({
         format: NATIVE_WORK_FORMAT,
@@ -900,9 +900,9 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
       expect(isNativeWorkContent(work) && usesNativeWorkV9Fields(work.work)).toBe(true);
 
       const chat = sourceStore.createChat('모듈 연결 채팅', { botId: work.id });
-      expect(sourceStore.product.hasNativeRisuAttachments(chat.id)).toBe(true);
+      expect(sourceStore.profiles.hasNativeRisuAttachments(chat.id)).toBe(true);
 
-      const snapshot = sourceStore.product.snapshotReadOnly(chat.id, 'inspect');
+      const snapshot = sourceStore.profiles.snapshotReadOnly(chat.id, 'inspect');
       expect(snapshot.packageAttachments?.map((ref) => ref.id)).toEqual([
         work.id,
         nativeParent.id,

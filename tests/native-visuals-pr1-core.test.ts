@@ -636,7 +636,7 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
       packageRevision: updatedV5.revision,
       startId: 'op-v5',
       expectedSettingsRevision: v5Chat.settingsRevision,
-      expectedProfileRevision: sourceStore.product.profile(v5Chat.id).revision,
+      expectedProfileRevision: sourceStore.profiles.get(v5Chat.id).revision,
       idempotencyKey: 'start-v5-chat',
     });
     const backupBytes = await streamToBuffer(exportChatBackupArchive(sourceStore, v5Chat.id));
@@ -1211,7 +1211,7 @@ describe('PR 1.3: Bug fixes — case-folding compression, direct blob URL leak c
       packageRevision: updated.revision,
       startId: 'op-1',
       expectedSettingsRevision: leakChat.settingsRevision,
-      expectedProfileRevision: app.store.product.profile(leakChat.id).revision,
+      expectedProfileRevision: app.store.profiles.get(leakChat.id).revision,
       idempotencyKey: 'leak-check-start-1',
     });
     const headSource = app.store.source(started.run.sourceRevision!);

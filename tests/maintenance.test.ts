@@ -200,7 +200,7 @@ test('forced maintenance boot leaves queued auxiliary recovery untouched', async
 test('a persisted closed gate holds recovered Batch execution until reopening', async () => {
   const { app, directory } = await boot({ testMode: true });
   const chat = createFixtureChat(app.store, 'Batch recovery');
-  const profile = app.store.product.snapshot(chat.id);
+  const profile = app.store.profiles.snapshot(chat.id);
   const run = app.store.createRun(
     chat.id,
     {
@@ -216,7 +216,7 @@ test('a persisted closed gate holds recovered Batch execution until reopening', 
       settings: chat.settings,
       request: 'Resume the scene',
       history: [],
-      resources: app.store.product.resources(chat.id, profile),
+      resources: app.store.profiles.resources(chat.id, profile),
       profile,
     })
   ).run;

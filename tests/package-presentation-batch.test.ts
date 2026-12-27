@@ -97,12 +97,12 @@ async function createRisuBotChat(
     packageRevision: bot.revision,
     startId: (bot as import('../core/product.js').LegacyRisuContent).package!.starts![0]!.id,
     expectedSettingsRevision: chat.settingsRevision,
-    expectedProfileRevision: app.store.product.profile(chat.id).revision,
+    expectedProfileRevision: app.store.profiles.get(chat.id).revision,
     idempotencyKey: `start-${options.id}`,
   });
   const sourceIds: string[] = [started.run.sourceRevision!];
   const openingRun = app.store.run(started.run.id);
-  const profileSnapshot = app.store.product.snapshot(chat.id, 'inspect', sourceIds[0]!);
+  const profileSnapshot = app.store.profiles.snapshot(chat.id, 'inspect', sourceIds[0]!);
   const totalScenes = options.sceneCount ?? 1;
   let parentRevision = sourceIds[0]!;
   for (let i = 1; i < totalScenes; i++) {

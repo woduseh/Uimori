@@ -23,7 +23,7 @@ function commitSceneWithSnapshot(
   snapshotPatch?: Partial<RunSnapshot>
 ) {
   const chat = store.chat(chatId);
-  const profile = store.product.snapshot(chatId);
+  const profile = store.profiles.snapshot(chatId);
   const run = store.createRun(
     chatId,
     {
@@ -39,7 +39,7 @@ function commitSceneWithSnapshot(
       settings: current.settings,
       request,
       history: store.history(current.headRevision),
-      resources: store.product.resources(chatId, profile),
+      resources: store.profiles.resources(chatId, profile),
       profile,
     })
   ).run;

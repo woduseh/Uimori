@@ -642,7 +642,7 @@ describe('HTTP settings & live presentation toggle integration for botAssets', (
     const chat = createdChat.json() as Chat;
     expect(chat.settings.botAssets).toBeUndefined();
 
-    const profile = app.store.product.profile(chat.id);
+    const profile = app.store.profiles.get(chat.id);
     const started = await createPackageStart(app.store, chat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,

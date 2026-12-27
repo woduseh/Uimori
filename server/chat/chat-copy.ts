@@ -79,7 +79,7 @@ export function captureChatCopy(
   if (head && store.sourceMetadata(head).chatId !== chatId)
     throw new HttpError(400, 'Source outside chat');
   const history = store.history(head);
-  const profile = store.product.profile(chatId);
+  const profile = store.profiles.get(chatId);
   const sourceIds = history.map((item) => item.revision);
   const sourcesById = new Map(store.sourcesBatch(sourceIds).map((source) => [source.id, source]));
   const rawCheckpoints = readChatSceneCheckpointsRaw(store, chatId);
@@ -537,8 +537,8 @@ function restoreCopiedState(
   if (copy.state.checkpoints.length !== history.length)
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
   const variables = validateChatVariableState(copy.state.variables);
-  const profile = store.product.profile(chatId);
-  store.product.updateProfile(
+  const profile = store.profiles.get(chatId);
+  store.profiles.update(
     chatId,
     {
       ...copied,
@@ -553,7 +553,7 @@ function restoreCopiedState(
   let previousWorkControls: WorkValues | undefined;
   let rootWorkControls: WorkValues | undefined;
   if (workControlsState) {
-    store.product.setProfileWorkSessionInTransaction(chatId, workControlsState.workSession);
+    store.profiles.setWorkSessionInTransaction(chatId, workControlsState.workSession);
     rootWorkControls =
       workControlsState.rootWorkControls ?? workControlsState.workSession.initialValues;
     previousWorkControls = rootWorkControls;

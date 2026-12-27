@@ -135,7 +135,7 @@ export class ChatOptionsStore {
   }
 
   get(chatId: string, source: ReferenceSource = 'library'): ChatOptionState {
-    const profile = this.store.product.profile(chatId);
+    const profile = this.store.profiles.get(chatId);
     const workspace = chatPromptWorkspace(this.store, profile.pinned, source),
       controls = effectiveRisuControls(
         resolvePackageProfile(this.store.product, profile),

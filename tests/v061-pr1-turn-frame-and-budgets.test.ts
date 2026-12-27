@@ -389,7 +389,7 @@ describe('v0.61 PR 1 — Axis 2 Turn Frame scoping & telemetry', () => {
       },
     });
 
-    const profile = store.product.snapshot(chat.id, 'main', s1.id);
+    const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
     const requestText = '서하는 유진과 민재에게 하나의 안부를 잠시 언급하며 마감표를 펼쳤다.';
     const snap = freezeReservationSnapshot(
       store,
@@ -400,7 +400,7 @@ describe('v0.61 PR 1 — Axis 2 Turn Frame scoping & telemetry', () => {
         settings: chat.settings,
         request: requestText,
         history: store.history(s1.id),
-        resources: store.product.resources(chat.id, profile),
+        resources: store.profiles.resources(chat.id, profile),
         profile,
       },
       { purpose: 'preview-main', executionClock: FIXED_CLOCK }
@@ -643,7 +643,7 @@ describe('v0.61 PR 1 — Axis 2 Turn Frame scoping & telemetry', () => {
 
     const chat = store.createChat('비주얼 밀도 테스트', { botId: work.id });
     const s1 = completedSource(store, chat.id, '서하가 교실 창가에 서 있었다.');
-    const profile = store.product.snapshot(chat.id, 'main', s1.id);
+    const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
 
     // Case A: defaultDensity === 'off' -> ZERO <work_visual_guide>, ZERO visual palette!
     let snapOff = freezeReservationSnapshot(
@@ -655,7 +655,7 @@ describe('v0.61 PR 1 — Axis 2 Turn Frame scoping & telemetry', () => {
         settings: { ...chat.settings, botAssets: true },
         request: '서하가 창문을 연다.',
         history: store.history(s1.id),
-        resources: store.product.resources(chat.id, profile),
+        resources: store.profiles.resources(chat.id, profile),
         profile,
         workDirection: { values: { visual_mode: 'text-only' }, digest: sha256Hex('text-only') },
       },
@@ -685,7 +685,7 @@ describe('v0.61 PR 1 — Axis 2 Turn Frame scoping & telemetry', () => {
         settings: { ...chat.settings, botAssets: true },
         request: '서하가 창문을 연다.',
         history: store.history(s1.id),
-        resources: store.product.resources(chat.id, profile),
+        resources: store.profiles.resources(chat.id, profile),
         profile,
         workDirection: {
           values: { visual_mode: 'illustrated' },
@@ -917,7 +917,7 @@ describe('v0.61 PR 1 — 1M Era Token & Context Budgets (P0~P2)', () => {
 
     const chat = store.createChat('233인 캐시 테스트', { botId: work.id });
     const s1 = completedSource(store, chat.id, '학원 광장에 종이 울렸다.');
-    const profile = store.product.snapshot(chat.id, 'main', s1.id);
+    const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
     let snap = freezeReservationSnapshot(
       store,
       {
@@ -927,7 +927,7 @@ describe('v0.61 PR 1 — 1M Era Token & Context Budgets (P0~P2)', () => {
         settings: chat.settings,
         request: '광장을 둘러본다.',
         history: store.history(s1.id),
-        resources: store.product.resources(chat.id, profile),
+        resources: store.profiles.resources(chat.id, profile),
         profile,
       },
       { purpose: 'preview-main', executionClock: FIXED_CLOCK }

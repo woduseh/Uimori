@@ -269,7 +269,7 @@ test('explicit persona imports preserve cards without creating a chat', async ()
 
   const bot = createNativeContent(store);
   const chat = store.createChat('Persona snapshot', { botId: bot.id });
-  const profile = store.product.snapshot(chat.id);
+  const profile = store.profiles.snapshot(chat.id);
   profile.packages = [saved.package];
   profile.packageAttachments = [
     { id: saved.package.id, revision: saved.package.revision, role: 'persona' },

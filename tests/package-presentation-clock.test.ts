@@ -104,7 +104,7 @@ async function createPanelChat(app: App) {
     packageRevision: bot.revision,
     startId: (bot as import('../core/product.js').LegacyRisuContent).package!.starts![0]!.id,
     expectedSettingsRevision: chat.settingsRevision,
-    expectedProfileRevision: app.store.product.profile(chat.id).revision,
+    expectedProfileRevision: app.store.profiles.get(chat.id).revision,
     idempotencyKey: 'tvon-clock-start',
   });
   const source = app.store.source(started.run.sourceRevision!);

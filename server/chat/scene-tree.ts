@@ -363,7 +363,7 @@ export function resolveWorkControlsAtRevision(
     onCorrupt?: CorruptCheckpointPolicy;
   } = {}
 ): WorkValues | null {
-  const profile = options.profile ?? store.product.profile(chatId);
+  const profile = options.profile ?? store.profiles.get(chatId);
   const workSession = profile.workSession;
   if (!workSession?.fields.length) return null;
 
@@ -513,7 +513,7 @@ export function captureSceneCheckpointInTransaction(
     existing?.workControls === undefined && options.inheritWorkControlsFrom !== undefined;
   const needsInheritedState =
     existing?.workState === undefined && options.inheritWorkControlsFrom !== undefined;
-  const profile = needsInheritedControlsBase ? store.product.profile(chatId) : undefined;
+  const profile = needsInheritedControlsBase ? store.profiles.get(chatId) : undefined;
   const hasWorkSession = Boolean(profile?.workSession?.fields.length);
   const needsInheritedControls = needsInheritedControlsBase && hasWorkSession;
   let inheritedCheckpoint: Partial<SceneStateCheckpoint> | undefined;

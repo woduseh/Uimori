@@ -240,7 +240,7 @@ describe('packageStart Story UI compilation and runtime integration', () => {
       packageRevision: bot.revision,
       startId: 'start-0',
       expectedSettingsRevision: chat.settingsRevision,
-      expectedProfileRevision: store.product.profile(chat.id).revision,
+      expectedProfileRevision: store.profiles.get(chat.id).revision,
       idempotencyKey: 'race-worker',
     };
     const worker = vi.spyOn(openingCbs, 'resolveOpeningCbs');
@@ -389,7 +389,7 @@ describe('packageStart Story UI compilation and runtime integration', () => {
     });
     app.store.settings(chat.id, chat.settingsRevision, { ...chat.settings, storyUi: true });
     const updatedChat = app.store.chat(chat.id);
-    const profile = app.store.product.profile(chat.id);
+    const profile = app.store.profiles.get(chat.id);
 
     const started = await createPackageStart(app.store, chat.id, {
       packageId: bot.id,
@@ -480,7 +480,7 @@ describe('packageStart Story UI compilation and runtime integration', () => {
       expectedRevision: openingSource.id,
       expectedSourceHash: openingSource.hash,
       expectedSettingsRevision: latestChat.settingsRevision,
-      expectedProfileRevision: app.store.product.profile(chat.id).revision,
+      expectedProfileRevision: app.store.profiles.get(chat.id).revision,
       idempotencyKey: 'opening-sui-start-1',
     });
     expect(replaced.created).toBe(true);
@@ -499,7 +499,7 @@ describe('packageStart Story UI compilation and runtime integration', () => {
       expectedRevision: altSource.id,
       expectedSourceHash: altSource.hash,
       expectedSettingsRevision: app.store.chat(chat.id).settingsRevision,
-      expectedProfileRevision: app.store.product.profile(chat.id).revision,
+      expectedProfileRevision: app.store.profiles.get(chat.id).revision,
       idempotencyKey: 'opening-sui-back-to-0',
     });
     const firstAgain = app.store.source(restoredFirst.run.sourceRevision!);
@@ -532,7 +532,7 @@ describe('packageStart Story UI compilation and runtime integration', () => {
     const { bot } = await createStoryUiBot(app, { firstMes: richOpening });
     const chat = app.store.createChat('Story UI 비활성 테스트', { botId: bot.id });
     expect(chat.settings.storyUi).toBe(false);
-    const profile = app.store.product.profile(chat.id);
+    const profile = app.store.profiles.get(chat.id);
     const started = await createPackageStart(app.store, chat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,

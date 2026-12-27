@@ -46,7 +46,7 @@ describe('file SQLite HTTP runtime', () => {
     const options = await api(url, `/api/chats/${chat.id}/options`);
     const queued = {
       ...command(chat),
-      expectedProfileRevision: app.store.product.profile(chat.id).revision,
+      expectedProfileRevision: app.store.profiles.get(chat.id).revision,
       expectedQueueOptions: {
         optionsRevision: options.revision,
         workspaceRevision: options.workspaceRevision,
@@ -321,7 +321,7 @@ describe('file SQLite HTTP runtime', () => {
       request: command(chat).request,
       history: [],
       resources: [],
-      profile: app.store.product.snapshot(current.id),
+      profile: app.store.profiles.snapshot(current.id),
     }));
     expect(app.store.startRun(active.id)).toBe(true);
     await expect(
@@ -368,7 +368,10 @@ describe('file SQLite HTTP runtime', () => {
       { expectedSettingsRevision: 1, ...chat.settings },
       'PATCH'
     );
-    const resourceRows = app.store.product.resources(chat.id, app.store.product.snapshot(chat.id));
+    const resourceRows = app.store.profiles.resources(
+      chat.id,
+      app.store.profiles.snapshot(chat.id)
+    );
     expect(resourceRows).toHaveLength(3);
     const run = await api<Run>(url, `/api/chats/${chat.id}/runs`, command(configured));
     await completed(url, run.id);

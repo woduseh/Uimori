@@ -9,7 +9,7 @@ import { scheduleIllustrationPlacement } from '../illustration/illustrations.js'
 import { HttpError } from '../request-validation.js';
 import type { Job, Source, Store } from '../store.js';
 import { releaseCompletedJobInputs } from './execution-retention.js';
-import { readSourceRunSnapshot } from './run-projections.js';
+import { resolveJobPrompt, readSourceRunSnapshot } from './run-projections.js';
 import { validateTranslationArtifact } from './translation-artifacts.js';
 import { recoverableBatchJob } from '../providers/provider-batch.js';
 import type { ToolEvent } from '../../core/types.js';
@@ -437,10 +437,7 @@ export class JobStore {
         this.store.event(current.chatId, 'job.queued', row.id);
         continue;
       }
-      const snapshot = this.store.product.resolveJobPrompt(
-        readSourceRunSnapshot(this.store, source),
-        current.input
-      );
+      const snapshot = resolveJobPrompt(readSourceRunSnapshot(this.store, source), current.input);
       const hasJudgmentRecovery =
         !!current.input && typeof current.input === 'object' && 'judgmentRecovery' in current.input;
       const live =

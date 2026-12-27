@@ -152,8 +152,8 @@ function configureWriter(
       expectedRevision: promptWorkspace(store).revision,
     });
   }
-  const profile = store.product.profile(chatId);
-  updateTestProfile(store.product, chatId, {
+  const profile = store.profiles.get(chatId);
+  updateTestProfile(store, chatId, {
     expectedRevision: profile.revision,
     routes: {
       main: { id: model.id },
@@ -848,7 +848,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     });
 
     const cur = store.chat(chat.id);
-    const curProfile = store.product.snapshot(chat.id, 'inspect', cur.headRevision);
+    const curProfile = store.profiles.snapshot(chat.id, 'inspect', cur.headRevision);
     let snap = freezeReservationSnapshot(
       store,
       {
@@ -858,7 +858,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
         settings: cur.settings,
         request: '서하가 웃었다.',
         history: store.history(cur.headRevision),
-        resources: store.product.resources(chat.id, curProfile),
+        resources: store.profiles.resources(chat.id, curProfile),
         profile: curProfile,
       },
       { purpose: 'preview-main', executionClock: FIXED_CLOCK }
@@ -1012,7 +1012,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     completedSource(store, chat.id, '유진은 부두 찻집 창가에 앉아 비를 바라보았다.');
 
     const current = store.chat(chat.id);
-    const currentProfile = store.product.snapshot(chat.id, 'inspect', current.headRevision);
+    const currentProfile = store.profiles.snapshot(chat.id, 'inspect', current.headRevision);
     const frozen = freezeReservationSnapshot(
       store,
       {
@@ -1022,7 +1022,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
         settings: current.settings,
         request: '민재가 문을 열고 들어오자 유진이 고개를 들었다.',
         history: store.history(current.headRevision),
-        resources: store.product.resources(chat.id, currentProfile),
+        resources: store.profiles.resources(chat.id, currentProfile),
         profile: currentProfile,
       },
       { purpose: 'preview-main', executionClock: FIXED_CLOCK }
@@ -1189,7 +1189,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       }
 
       const cur = store.chat(chat.id);
-      const curProfile = store.product.snapshot(chat.id, 'inspect', cur.headRevision);
+      const curProfile = store.profiles.snapshot(chat.id, 'inspect', cur.headRevision);
       let snap = freezeReservationSnapshot(
         store,
         {
@@ -1199,7 +1199,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
           settings: cur.settings,
           request: '장면을 이어가 주세요.',
           history: [],
-          resources: store.product.resources(chat.id, curProfile),
+          resources: store.profiles.resources(chat.id, curProfile),
           profile: curProfile,
         },
         { purpose: 'preview-main', executionClock: FIXED_CLOCK }
@@ -1273,7 +1273,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       { person: 'first', distance: 'limited', focalCharacterName: '다른인물' }
     );
     const cur = store.chat(hybridChat.id);
-    const curProfile = store.product.snapshot(hybridChat.id, 'inspect', cur.headRevision);
+    const curProfile = store.profiles.snapshot(hybridChat.id, 'inspect', cur.headRevision);
     let phemeSnap = freezeReservationSnapshot(
       store,
       {
@@ -1283,7 +1283,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
         settings: cur.settings,
         request: '유진이 주변을 살폈다.',
         history: store.history(cur.headRevision),
-        resources: store.product.resources(hybridChat.id, curProfile),
+        resources: store.profiles.resources(hybridChat.id, curProfile),
         profile: curProfile,
       },
       { purpose: 'preview-main', executionClock: FIXED_CLOCK }
@@ -1560,7 +1560,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
 
     // 3. Story UI & inline bot assets
     const cur = store.chat(chat.id);
-    const curProfile = store.product.snapshot(chat.id, 'inspect', cur.headRevision);
+    const curProfile = store.profiles.snapshot(chat.id, 'inspect', cur.headRevision);
     const frozenEnabled = freezeReservationSnapshot(
       store,
       {
@@ -1570,7 +1570,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
         settings: { ...cur.settings, botAssets: true },
         request: '장면 진행',
         history: store.history(cur.headRevision),
-        resources: store.product.resources(chat.id, curProfile),
+        resources: store.profiles.resources(chat.id, curProfile),
         profile: curProfile,
       },
       { purpose: 'preview-main', executionClock: FIXED_CLOCK }
@@ -1600,7 +1600,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
         settings: { ...cur.settings, botAssets: false },
         request: '장면 진행',
         history: store.history(cur.headRevision),
-        resources: store.product.resources(chat.id, curProfile),
+        resources: store.profiles.resources(chat.id, curProfile),
         profile: curProfile,
       },
       { purpose: 'preview-main', executionClock: FIXED_CLOCK }
@@ -1874,7 +1874,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       },
     });
 
-    const profile = store.product.snapshot(chat.id, 'inspect', chat.headRevision);
+    const profile = store.profiles.snapshot(chat.id, 'inspect', chat.headRevision);
     let snap = freezeReservationSnapshot(
       store,
       {
@@ -1884,7 +1884,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
         settings: chat.settings,
         request: '항구 끝자락을 바라본다.',
         history: store.history(chat.headRevision),
-        resources: store.product.resources(chat.id, profile),
+        resources: store.profiles.resources(chat.id, profile),
         profile,
       },
       { purpose: 'preview-main', executionClock: FIXED_CLOCK }
@@ -1905,7 +1905,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
 
     // #11 (pure NativeWork without Risu preset): responseUnit='exchange' is reflected in <active_response_controls>
     configureWriter(store, chat.id, 'default');
-    const profileDefault = store.product.snapshot(chat.id, 'inspect', chat.headRevision);
+    const profileDefault = store.profiles.snapshot(chat.id, 'inspect', chat.headRevision);
     const snapDefault = freezeReservationSnapshot(
       store,
       {
@@ -1915,7 +1915,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
         settings: chat.settings,
         request: '짧게 대화를 주고받는다.',
         history: store.history(chat.headRevision),
-        resources: store.product.resources(chat.id, profileDefault),
+        resources: store.profiles.resources(chat.id, profileDefault),
         profile: {
           ...profileDefault,
           promptPresets: { ...profileDefault.promptPresets, main: undefined },

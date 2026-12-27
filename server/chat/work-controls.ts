@@ -71,7 +71,7 @@ export function resolveRunWorkDirection(
 
 export function readChatWorkControls(store: Store, chatId: string): ChatWorkControls {
   const chat = store.chat(chatId);
-  const profile = store.product.profile(chatId, chat);
+  const profile = store.profiles.get(chatId, chat);
   const targetKey = chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID;
   const checkpoint = readSceneCheckpoint(store, chatId, targetKey, { onCorrupt: 'report' });
   const activeRun = Boolean(
@@ -112,7 +112,7 @@ export function updateChatWorkControls(
       throw new AppError(409, 'REVISION_CONFLICT');
     }
 
-    const profile = store.product.profile(chatId, chat);
+    const profile = store.profiles.get(chatId, chat);
     const workSession = profile.workSession;
     if (!workSession?.fields.length) {
       throw new AppError(400, 'WORK_CONTROLS_UNAVAILABLE');

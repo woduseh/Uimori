@@ -354,7 +354,7 @@ export function illustrationReferenceCandidates(store: Store, chatId: string): A
   store.chat(chatId);
   const profile = {
     chatId,
-    ...resolvePackageProfile(store.product, store.product.profile(chatId)),
+    ...resolvePackageProfile(store.product, store.profiles.get(chatId)),
   };
   return [...store.assets.list(chatId), ...packageImages(profile)];
 }

@@ -203,7 +203,7 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
     });
     const work = makeNativeWork(store, { title: '네이티브 프리셋 작품' });
     const chat = store.createChat('네이티브 프리셋 테스트', { botId: work.id });
-    const profile = store.product.snapshot(chat.id, 'main', null);
+    const profile = store.profiles.snapshot(chat.id, 'main', null);
     const snapshot = store.transaction(() =>
       freezeReservationSnapshot(
         store,
@@ -214,7 +214,7 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
           settings: chat.settings,
           request: '서점 문을 열고 들어선다.',
           history: [],
-          resources: store.product.resources(chat.id, profile),
+          resources: store.profiles.resources(chat.id, profile),
           profile,
         },
         { purpose: 'run', runId: 'run-native-edit' }
@@ -276,7 +276,7 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
       policyInheritance: { authorship: true, perspective: true, form: true, context: true },
     });
     const chatA = store.createChat('상속 채팅', { botId: inheritingWork.id });
-    const profileA = store.product.snapshot(chatA.id, 'main', null);
+    const profileA = store.profiles.snapshot(chatA.id, 'main', null);
     const snapA = store.transaction(() =>
       freezeReservationSnapshot(
         store,
@@ -287,7 +287,7 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
           settings: chatA.settings,
           request: '편지를 써 내려간다.',
           history: [],
-          resources: store.product.resources(chatA.id, profileA),
+          resources: store.profiles.resources(chatA.id, profileA),
           profile: profileA,
         },
         { purpose: 'run', runId: 'run-inherit' }
@@ -308,7 +308,7 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
       mode: 'novel',
     });
     const chatB = store.createChat('직접 지정 채팅', { botId: explicitWork.id });
-    const profileB = store.product.snapshot(chatB.id, 'main', null);
+    const profileB = store.profiles.snapshot(chatB.id, 'main', null);
     const snapB = store.transaction(() =>
       freezeReservationSnapshot(
         store,
@@ -319,7 +319,7 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
           settings: chatB.settings,
           request: '항구를 바라본다.',
           history: [],
-          resources: store.product.resources(chatB.id, profileB),
+          resources: store.profiles.resources(chatB.id, profileB),
           profile: profileB,
         },
         { purpose: 'run', runId: 'run-explicit' }
@@ -663,7 +663,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     });
 
     // Reserve Scene 3 (Flashback) via real run creation transaction!
-    const fbProfile = store.product.snapshot(chat.id, 'main', s2.id);
+    const fbProfile = store.profiles.snapshot(chat.id, 'main', s2.id);
     const { run: fbRun } = store.transaction(() =>
       store.createRunInTransaction(
         chat.id,
@@ -681,7 +681,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
           settings: current.settings,
           request: '회상: 첫 장면 직후 서하와 나눈 대화.',
           history: store.history(s2.id),
-          resources: store.product.resources(chat.id, fbProfile),
+          resources: store.profiles.resources(chat.id, fbProfile),
           profile: fbProfile,
         })
       )
@@ -769,7 +769,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     expect(frameAfterCommit.defaults.sceneOverrides?.[s3.id]).toEqual({ kind: 'omitted' });
 
     // === 3. Scene 4 (Present-Day) retains Scene 2 knowledge & does NOT back-contaminate from Scene 3 ===
-    const p4Profile = store.product.snapshot(chat.id, 'main', s3.id);
+    const p4Profile = store.profiles.snapshot(chat.id, 'main', s3.id);
     const snap4 = store.transaction(() =>
       freezeReservationSnapshot(
         store,
@@ -780,7 +780,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
           settings: chat.settings,
           request: '현재로 돌아와 서하를 마주한다.',
           history: store.history(s3.id),
-          resources: store.product.resources(chat.id, p4Profile),
+          resources: store.profiles.resources(chat.id, p4Profile),
           profile: p4Profile,
         },
         { purpose: 'run', runId: 'run-present-4' }
@@ -825,7 +825,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     ).toThrow(/NARRATIVE_TIME_ANCHOR_STALE/);
 
     // Inline stale anchor during reservation also fails closed with 409 (NEVER silently falls back to present!).
-    const staleProfile = store.product.snapshot(chat.id, 'main', s3.id);
+    const staleProfile = store.profiles.snapshot(chat.id, 'main', s3.id);
     expect(() =>
       store.transaction(() =>
         freezeReservationSnapshot(
@@ -837,7 +837,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
             settings: chat.settings,
             request: '오래된 해시로 회상 시도',
             history: store.history(s3.id),
-            resources: store.product.resources(chat.id, staleProfile),
+            resources: store.profiles.resources(chat.id, staleProfile),
             profile: staleProfile,
             turnDirection: { timeAnchor: { sourceId: s1.id, sourceHash: oldS1Hash } },
           },
@@ -1109,7 +1109,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     store.narrativeLedger.updateFrame(chat.id, {
       direction: { timeAnchor: { sourceId: s1.id, sourceHash: s1.hash } },
     });
-    const profileBeforeFlashback = store.product.snapshot(chat.id, 'main', s2.id);
+    const profileBeforeFlashback = store.profiles.snapshot(chat.id, 'main', s2.id);
     const { run: fbRun } = store.transaction(() =>
       store.createRun(
         chat.id,
@@ -1127,7 +1127,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
           settings: current.settings,
           request: '회상: 사고 이전의 오후를 떠올린다.',
           history: store.history(s2.id),
-          resources: store.product.resources(chat.id, profileBeforeFlashback),
+          resources: store.profiles.resources(chat.id, profileBeforeFlashback),
           profile: profileBeforeFlashback,
         })
       )
@@ -1201,7 +1201,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     store.narrativeLedger.updateFrame(chat.id, {
       direction: { timeAnchor: { sourceId: s1.id, sourceHash: s1.hash } },
     });
-    const fbProfile = store.product.snapshot(chat.id, 'main', s2.id);
+    const fbProfile = store.profiles.snapshot(chat.id, 'main', s2.id);
     const { run: fbRun } = store.transaction(() =>
       store.createRun(
         chat.id,
@@ -1219,7 +1219,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
           settings: current.settings,
           request: '회상 원본 요청',
           history: store.history(s2.id),
-          resources: store.product.resources(chat.id, fbProfile),
+          resources: store.profiles.resources(chat.id, fbProfile),
           profile: fbProfile,
         })
       )
@@ -1299,7 +1299,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     store.narrativeLedger.updateFrame(chat.id, {
       direction: { timeAnchor: { sourceId: s1.id, sourceHash: s1.hash } },
     });
-    const fbProfile = store.product.snapshot(chat.id, 'main', s2.id);
+    const fbProfile = store.profiles.snapshot(chat.id, 'main', s2.id);
     const { run: fbRun } = store.transaction(() =>
       store.createRun(
         chat.id,
@@ -1317,7 +1317,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
           settings: current.settings,
           request: '회상 번역 대상 요청',
           history: store.history(s2.id),
-          resources: store.product.resources(chat.id, fbProfile),
+          resources: store.profiles.resources(chat.id, fbProfile),
           profile: fbProfile,
         })
       )
@@ -1439,7 +1439,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
       },
     });
     const posChat = store.createChat('위치 지정 로어 채팅', { botId: positionedBot.id });
-    const posProfile = store.product.snapshot(posChat.id, 'main', null);
+    const posProfile = store.profiles.snapshot(posChat.id, 'main', null);
     expect(posProfile.packages?.[0]?.lore[0]?.nativeRisuPosition).toBeDefined();
     const posCompiled = compileSnapshotPrompt({
       chatId: posChat.id,
@@ -1448,7 +1448,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
       settings: posChat.settings,
       request: '항구 풍경을 묘사해 줘.',
       history: [],
-      resources: store.product.resources(posChat.id, posProfile),
+      resources: store.profiles.resources(posChat.id, posProfile),
       profile: posProfile,
     });
     expect(posCompiled.promptCompilation?.compilerVersion).toBe('uimori-semantic-ir-1');
@@ -1496,7 +1496,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
       },
     });
     const hookChat = store.createChat('훅 호환 실행 채팅', { botId: hookBot.id });
-    const hookProfile = store.product.snapshot(hookChat.id, 'main', null);
+    const hookProfile = store.profiles.snapshot(hookChat.id, 'main', null);
     const hookFrozen = store.transaction(() =>
       freezeReservationSnapshot(
         store,
@@ -1507,7 +1507,7 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
           settings: hookChat.settings,
           request: '첫 장면 요청',
           history: [],
-          resources: store.product.resources(hookChat.id, hookProfile),
+          resources: store.profiles.resources(hookChat.id, hookProfile),
           profile: hookProfile,
         },
         { purpose: 'run', runId: 'run-hook-compatible' }

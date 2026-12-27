@@ -109,7 +109,7 @@ function admitTestRun(
       idempotencyKey: command.idempotencyKey,
     },
     (currentChat) => {
-      const profile = app.store.product.snapshotReadOnly(
+      const profile = app.store.profiles.snapshotReadOnly(
         chatId,
         'inspect',
         currentChat.headRevision
@@ -123,7 +123,7 @@ function admitTestRun(
           settings: currentChat.settings,
           request: command.request,
           history: app.store.history(currentChat.headRevision),
-          resources: app.store.product.resources(chatId, profile),
+          resources: app.store.profiles.resources(chatId, profile),
           profile,
           ...(command.turnDirection ? { turnDirection: command.turnDirection } : {}),
         },
@@ -228,7 +228,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
       packageRevision: work.revision,
       startId: 'op-1',
       expectedSettingsRevision: app.store.chat(chat.id).settingsRevision,
-      expectedProfileRevision: app.store.product.profile(chat.id).revision,
+      expectedProfileRevision: app.store.profiles.get(chat.id).revision,
       idempotencyKey: 'fb-start-1',
     });
     const scene1 = app.store.source(start.run.sourceRevision!);
@@ -786,7 +786,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
       packageRevision: work.revision,
       startId: 'op-1',
       expectedSettingsRevision: app.store.chat(chat.id).settingsRevision,
-      expectedProfileRevision: app.store.product.profile(chat.id).revision,
+      expectedProfileRevision: app.store.profiles.get(chat.id).revision,
       idempotencyKey: 'rev-start-1',
     });
     const s1 = app.store.source(start.run.sourceRevision!);
@@ -946,7 +946,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
         request: '안녕',
         history: [],
         resources: [],
-        profile: app.store.product.snapshotReadOnly(chat.id, 'inspect', null),
+        profile: app.store.profiles.snapshotReadOnly(chat.id, 'inspect', null),
       },
       {
         purpose: 'preview-main',
@@ -990,7 +990,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
         request: '안녕',
         history: [],
         resources: [],
-        profile: app.store.product.snapshotReadOnly(chat.id, 'inspect', null),
+        profile: app.store.profiles.snapshotReadOnly(chat.id, 'inspect', null),
       },
       { consumeDirection: false }
     );
@@ -1148,7 +1148,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
       packageRevision: work.revision,
       startId: 'op-school',
       expectedSettingsRevision: app.store.chat(chat.id).settingsRevision,
-      expectedProfileRevision: app.store.product.profile(chat.id).revision,
+      expectedProfileRevision: app.store.profiles.get(chat.id).revision,
       idempotencyKey: 'outfit-start-1',
     });
     const s1 = app.store.source(start.run.sourceRevision!);
@@ -1257,7 +1257,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
         request: '히나노에게 다음 대화를 이어간다',
         history: app.store.history(s2.id),
         resources: [],
-        profile: app.store.product.snapshotReadOnly(chat.id, 'inspect', s2.id),
+        profile: app.store.profiles.snapshotReadOnly(chat.id, 'inspect', s2.id),
       },
       { consumeDirection: false, inlineDirection: { includeIds: [hinano.id] } }
     );
@@ -1435,8 +1435,8 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
     });
 
     const chat = app.store.createChat('Native + Module Chat', { botId: work.id });
-    const prof = app.store.product.profile(chat.id);
-    app.store.product.updateProfile(chat.id, {
+    const prof = app.store.profiles.get(chat.id);
+    app.store.profiles.update(chat.id, {
       expectedRevision: prof.revision,
       packageAttachments: [
         ...(prof.packageAttachments ?? []),
@@ -1458,7 +1458,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
         request: '장비를 찾아본다',
         history: [],
         resources: [],
-        profile: app.store.product.snapshotReadOnly(chat.id, 'inspect', null),
+        profile: app.store.profiles.snapshotReadOnly(chat.id, 'inspect', null),
       },
       {
         purpose: 'preview-main',

@@ -14,7 +14,7 @@ import type { Store } from '../store.js';
 export function chatVariableProfile(
   store: Store,
   chatId: string,
-  profile = store.product.snapshot(chatId, 'main', store.chat(chatId).headRevision)
+  profile = store.profiles.snapshot(chatId, 'main', store.chat(chatId).headRevision)
 ): ProfileSnapshot {
   const state = readChatVariables(store, chatId);
   const result = { ...profile };

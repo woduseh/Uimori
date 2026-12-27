@@ -39,7 +39,7 @@ function createStore(): Store {
 
 function appendScene(store: Store, chatId: string, requestText: string, sceneText: string) {
   const chat = store.chat(chatId);
-  const profile = store.product.snapshot(chatId, 'main', chat.headRevision);
+  const profile = store.profiles.snapshot(chatId, 'main', chat.headRevision);
   const varState = readChatVariables(store, chatId);
   if (varState.revision > 0) profile.variableState = varState;
   const created = store.createRun(
@@ -57,7 +57,7 @@ function appendScene(store: Store, chatId: string, requestText: string, sceneTex
       settings: current.settings,
       request: requestText,
       history: store.history(chat.headRevision),
-      resources: store.product.resources(chatId, profile),
+      resources: store.profiles.resources(chatId, profile),
       profile,
     })
   );
@@ -76,7 +76,7 @@ function replaceHeadScene(store: Store, chatId: string, requestText: string, sce
   if (!chat.headRevision) throw new Error('No head scene to replace');
   const headSource = store.source(chat.headRevision);
   const parentRevision = headSource.parentRevision;
-  const baseProfile = store.product.snapshot(chatId, 'main', parentRevision);
+  const baseProfile = store.profiles.snapshot(chatId, 'main', parentRevision);
   const resolvedProfile = resolveRunVariableProfile(
     store,
     {
@@ -104,7 +104,7 @@ function replaceHeadScene(store: Store, chatId: string, requestText: string, sce
       settings: current.settings,
       request: requestText,
       history: store.history(parentRevision),
-      resources: store.product.resources(chatId, resolvedProfile),
+      resources: store.profiles.resources(chatId, resolvedProfile),
       profile: resolvedProfile,
       replacement: {
         sourceRevision: headSource.id,

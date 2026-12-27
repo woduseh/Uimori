@@ -280,7 +280,7 @@ export function storyUiRoutes(
             storyUiAction: action,
           },
           (current) => {
-            const profile = store.product.snapshot(chatId);
+            const profile = store.profiles.snapshot(chatId);
             const snapshot: RunSnapshot = {
               chatId,
               parentRevision: current.headRevision,
@@ -289,7 +289,7 @@ export function storyUiRoutes(
               request: prompt,
               storyUiAction: receipt,
               history: store.history(current.headRevision),
-              resources: store.product.resources(chatId, profile),
+              resources: store.profiles.resources(chatId, profile),
               ...(profile ? { profile } : {}),
             };
             options.requireRequestModel(snapshot);

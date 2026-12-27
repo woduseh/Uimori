@@ -642,7 +642,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
 
     const latestWork = store.product.stored('content', work.id);
     const chat = store.createChat('네이티브 채팅', { botId: work.id });
-    const profile = store.product.snapshot(chat.id, 'inspect');
+    const profile = store.profiles.snapshot(chat.id, 'inspect');
     expect(profile.nativeWork?.id).toBe(work.id);
     expect(profile.packages).toEqual([]);
     expect(packageImages(profile)).toHaveLength(1);
@@ -656,7 +656,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
       packageRevision: latestWork.revision,
       startId: 'opening-fog',
       expectedSettingsRevision: chat.settingsRevision,
-      expectedProfileRevision: store.product.profile(chat.id).revision,
+      expectedProfileRevision: store.profiles.get(chat.id).revision,
       idempotencyKey: 'native-open-1',
     });
     expect(started.run.status).toBe('completed');

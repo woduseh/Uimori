@@ -204,7 +204,7 @@ function runAndCommitScene(
   const chat = store.chat(chatId);
   const effectiveParent =
     options.parentRevision !== undefined ? options.parentRevision : chat.headRevision;
-  const profile = store.product.snapshot(chatId, 'main', effectiveParent);
+  const profile = store.profiles.snapshot(chatId, 'main', effectiveParent);
   const runId = randomUUID();
   const baseSnapshot: RunSnapshot = {
     chatId,
@@ -216,7 +216,7 @@ function runAndCommitScene(
     settings: chat.settings,
     request,
     history: store.history(effectiveParent),
-    resources: store.product.resources(chatId, profile),
+    resources: store.profiles.resources(chatId, profile),
     profile,
   };
   const { run } = store.createRun(
@@ -483,15 +483,15 @@ describe('Atomic createChat, workSession freeze & Trap #2 preservation', () => {
     ]);
     expect(frozenAfterEdit.values.genre).toEqual({ customText: '심야 골목 판타지' });
 
-    // 7. Trap #2: ProductStore.updateProfile (authorNote) preserves workSession, and updateChatProfileInput rejects workSession
-    const profileBefore = store.product.profile(first.chat.id);
-    const updatedProfile = store.product.updateProfile(first.chat.id, {
+    // 7. Trap #2: ChatProfileStore.update (authorNote) preserves workSession, and updateChatProfileInput rejects workSession
+    const profileBefore = store.profiles.get(first.chat.id);
+    const updatedProfile = store.profiles.update(first.chat.id, {
       expectedRevision: profileBefore.revision,
       authorNote: '작가 노트 저장 후에도 workSession 보존',
     });
     expect(updatedProfile.authorNote).toBe('작가 노트 저장 후에도 workSession 보존');
     expect(updatedProfile.workSession).toEqual(profileBefore.workSession);
-    expect(store.product.profile(first.chat.id).workSession).toEqual(profileBefore.workSession);
+    expect(store.profiles.get(first.chat.id).workSession).toEqual(profileBefore.workSession);
 
     expect(
       updateChatProfileInput.safeParse({
@@ -533,7 +533,7 @@ describe('Scene checkpoint lifecycle, CAS, Trap #1 & #3, branch/rewind/flashback
     expect(s1.run.snapshot.workDirection?.values.genre).toBe('urban-fantasy');
     expect(s1.run.snapshot.workDirection?.digest).toBe(
       computeWorkDirectionDigest(
-        store.product.profile(chat.id).workSession!.fields,
+        store.profiles.get(chat.id).workSession!.fields,
         s1.frozenBeforeComplete.workDirection!.values
       )
     );
@@ -607,7 +607,7 @@ describe('Scene checkpoint lifecycle, CAS, Trap #1 & #3, branch/rewind/flashback
         request: '진행 중 요청',
         history: store.history(currentChat.headRevision),
         resources: [],
-        profile: store.product.snapshot(chat.id),
+        profile: store.profiles.snapshot(chat.id),
       })
     ).run;
     const activeState = readChatWorkControls(store, chat.id);
@@ -649,7 +649,7 @@ describe('Scene checkpoint lifecycle, CAS, Trap #1 & #3, branch/rewind/flashback
         request: '삭제된 앵커 회상',
         history: store.history(flashbackRun.source.id),
         resources: [],
-        profile: store.product.snapshot(chat.id),
+        profile: store.profiles.snapshot(chat.id),
         readScope: {
           mode: 'flashback',
           writeParentRevision: flashbackRun.source.id,

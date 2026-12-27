@@ -236,7 +236,7 @@ export function createChat(
           packageRevision: bot.revision,
           startId: nativeStart.startId,
           expectedSettingsRevision: chat.settingsRevision,
-          expectedProfileRevision: store.product.profile(chat.id).revision,
+          expectedProfileRevision: store.profiles.get(chat.id).revision,
           idempotencyKey: `native-create-start:${nativeStart.idempotencyKey}`,
         },
         prepared

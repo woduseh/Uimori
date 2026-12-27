@@ -9,7 +9,7 @@ export function composerRunSnapshot(
   request: string,
   requestImages: readonly RequestImage[] = []
 ): RunSnapshot {
-  const profile = store.product.snapshot(chat.id);
+  const profile = store.profiles.snapshot(chat.id);
   return {
     chatId: chat.id,
     parentRevision: chat.headRevision,
@@ -18,7 +18,7 @@ export function composerRunSnapshot(
     request,
     ...(requestImages.length ? { requestImages: [...requestImages] } : {}),
     history: store.history(chat.headRevision),
-    resources: store.product.resources(chat.id, profile),
+    resources: store.profiles.resources(chat.id, profile),
     ...(profile ? { profile } : {}),
   };
 }

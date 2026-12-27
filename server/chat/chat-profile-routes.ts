@@ -10,14 +10,14 @@ export function chatProfileRoutes(
   publish: (chatId: string) => void
 ) {
   registerEndpoint(app, chatEndpoints.readProfile, chatOperations.readProfile, ({ chatId }) =>
-    store.product.profile(chatId)
+    store.profiles.get(chatId)
   );
   registerEndpoint(
     app,
     chatEndpoints.updateProfile,
     chatOperations.updateProfile,
     ({ chatId, ...change }) => {
-      const profile = store.product.updateProfile(chatId, change);
+      const profile = store.profiles.update(chatId, change);
       publish(profile.chatId);
       return profile;
     }
