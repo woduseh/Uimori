@@ -249,6 +249,25 @@ export function ChatOptionSettings(props: Props) {
             {'Risu 프리셋에서는 작품의 집필 설정이 일부만 반영돼요.'}
           </p>
         )}
+        {displayState.pending.map((item) => (
+          <section key={item.id} aria-label={'1회 옵션 예약'} className="chat-option-record">
+            <header>
+              <h3>{'1회 옵션 예약'}</h3>
+              <button
+                type="button"
+                disabled={blocked}
+                onClick={() => submit({ kind: 'cancel', pendingId: item.id })}
+              >
+                {'예약 취소'}
+              </button>
+            </header>
+            <OptionValues
+              values={item.values}
+              fieldLabel={fieldLabel}
+              controls={displayState.controls ?? promptControls(displayState.program)}
+            />
+          </section>
+        ))}
         <fieldset className="chat-options-fields" disabled={disabled}>
           <div className="chat-options-scope-switch">
             <SegmentedControl<OptionScope>
@@ -302,28 +321,6 @@ export function ChatOptionSettings(props: Props) {
             submit({ kind: 'fixed', values: {} });
           }}
         />
-        {displayState.pending.length > 0 && (
-          <section aria-label={'1회 옵션 예약'} className="chat-options-pending">
-            <h3>{'1회 옵션 예약'}</h3>
-            {displayState.pending.map((item) => (
-              <div key={item.id} className="chat-option-record">
-                <strong>{'1회 옵션'}</strong>
-                <OptionValues
-                  values={item.values}
-                  fieldLabel={fieldLabel}
-                  controls={displayState.controls ?? promptControls(displayState.program)}
-                />
-                <button
-                  type="button"
-                  disabled={blocked}
-                  onClick={() => submit({ kind: 'cancel', pendingId: item.id })}
-                >
-                  {'예약 취소'}
-                </button>
-              </div>
-            ))}
-          </section>
-        )}
         {displayState.conflicts.map((item) => (
           <NoticeBanner tone="error" key={item}>
             {conflictMessages[item]}

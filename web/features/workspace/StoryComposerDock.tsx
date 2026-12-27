@@ -272,9 +272,8 @@ export function StoryComposerDock() {
         {!focus && (
           <NextRequestStatus
             key={`next-request:${s.selected}`}
-            pendingOptions={Boolean(options?.pending.length)}
-            compact={compact}
-            activePresetTitle={activeCreativePreset?.title ?? null}
+            pending={options?.pending}
+            activePresetTitle={compact ? null : activeCreativePreset?.title}
             onOpenOptions={() =>
               optionsOpen ? actions.closeSidePanel() : actions.showSidePanel('options')
             }

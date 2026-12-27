@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useLayoutEffect,
   useRef,
@@ -15,6 +16,7 @@ import {
   type ViewportWindowLike,
 } from '../../lib/visual-viewport.js';
 import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
+import { revealTextareaCaret } from '../../ui/textarea-position.js';
 import { MOBILE_VIEWPORT_MAX_WIDTH } from '../../ui/window-viewport.js';
 
 export function computeComposerMaxHeight(win?: ViewportWindowLike | null): number {
@@ -52,6 +54,28 @@ export function ChatComposer({ className = '', children, ...props }: ComponentPr
   );
 }
 
+function wraps(node: HTMLTextAreaElement) {
+  const style = getComputedStyle(node);
+  const single = Math.max(
+    Number.parseFloat(style.minHeight),
+    Number.parseFloat(style.lineHeight) +
+      Number.parseFloat(style.paddingTop) +
+      Number.parseFloat(style.paddingBottom)
+  );
+  return node.scrollHeight > single + 1;
+}
+
+function needsOwnRow(node: HTMLTextAreaElement, form: Element) {
+  if (!node.value) return false;
+  if (node.value.includes('\n') || wraps(node)) return true;
+  if (!form.classList.contains('grown')) return false;
+  // Only a single visual line in the wide row might fit between the buttons.
+  form.classList.remove('grown');
+  const grown = wraps(node);
+  form.classList.add('grown');
+  return grown;
+}
+
 type InputProps = Omit<ComponentProps<'textarea'>, 'ref' | 'rows'> & {
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   enterSend: boolean;
@@ -86,48 +110,45 @@ export function ComposerInput({
     onCompositionEnd,
     onBlur,
   });
-  const resizeRef = useRef<() => void>(() => {});
-  resizeRef.current = () => {
+  const resize = useCallback(() => {
     const node = ref.current;
     if (!node) return;
     const form = node.closest('form.composer');
-    const wasGrown = form?.classList.contains('grown');
-    if (wasGrown) form?.classList.remove('grown');
-    node.style.height = 'auto';
-    const style = getComputedStyle(node);
-    const single = Math.max(
-      Number.parseFloat(style.minHeight),
-      Number.parseFloat(style.lineHeight) +
-        Number.parseFloat(style.paddingTop) +
-        Number.parseFloat(style.paddingBottom)
-    );
-    const grown = !!value && (String(value).includes('\n') || node.scrollHeight > single + 1);
-    if (wasGrown) form?.classList.add('grown');
-    setGrown(grown);
-    const maxHeight = computeComposerMaxHeight(node.ownerDocument?.defaultView);
+    const autoSize = form && CSS.supports('field-sizing', 'content');
+    if (!autoSize) node.style.height = 'auto';
+    if (form) setGrown(needsOwnRow(node, form));
+    if (autoSize) return;
+    const maxHeight = computeComposerMaxHeight(node.ownerDocument.defaultView);
     node.style.height = `${Math.min(node.scrollHeight, maxHeight)}px`;
-  };
+  }, [ref, setGrown]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Re-measure textarea height whenever value changes.
-  useLayoutEffect(() => {
-    resizeRef.current();
-  }, [value]);
+  useLayoutEffect(resize, [resize, value]);
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
-    const win = node.ownerDocument?.defaultView;
-    let previousWidth = node.getBoundingClientRect().width;
-    let previousViewport = getVisualViewportBounds(win);
+    let previousSize = node.getBoundingClientRect();
     const observer = new ResizeObserver(() => {
-      const width = node.getBoundingClientRect().width;
-      if (width === previousWidth) return;
-      previousWidth = width;
-      resizeRef.current();
+      const size = node.getBoundingClientRect();
+      const narrower = size.width < previousSize.width;
+      const shorter = size.height < previousSize.height;
+      if (size.width !== previousSize.width) resize();
+      previousSize = size;
+      if ((narrower || shorter) && node === node.ownerDocument.activeElement) {
+        revealTextareaCaret(node);
+      }
     });
     observer.observe(node);
+    return () => observer.disconnect();
+  }, [ref, resize]);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || (node.closest('form.composer') && CSS.supports('field-sizing', 'content'))) return;
+    const win = node.ownerDocument.defaultView;
+    let previousViewport = getVisualViewportBounds(win);
     let frame = 0;
     const scheduleResize = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => resizeRef.current());
+      frame = requestAnimationFrame(resize);
     };
     const unsubscribeViewport = subscribeVisualViewport(
       () => {
@@ -142,9 +163,8 @@ export function ComposerInput({
     );
     return () => {
       cancelAnimationFrame(frame);
-      observer.disconnect();
       unsubscribeViewport();
     };
-  }, [ref]);
+  }, [ref, resize]);
   return <textarea {...props} ref={ref} rows={1} value={value} {...submitHandlers} />;
 }

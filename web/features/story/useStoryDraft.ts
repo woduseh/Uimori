@@ -20,6 +20,7 @@ import {
   writeOptionalStorage,
 } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
+import { revealTextareaCaret } from '../../ui/textarea-position.js';
 import { readDraftCursor, writeViewCache } from './story-storage.js';
 import { useInputTranslation } from './useInputTranslation.js';
 
@@ -73,8 +74,11 @@ export function useStoryDraft({
     setLoreResetDraft(readOptionalStorage('session', storageKeys.loreReset(draftKey)) === 'true');
     const cursor = readDraftCursor(storageKeys.draftCursor(draftKey));
     const frame = requestAnimationFrame(() => {
-      if (cursor && currentDraftKey.current === draftKey)
-        input.current?.setSelectionRange(cursor.start, cursor.end);
+      const field = input.current;
+      if (cursor && field && currentDraftKey.current === draftKey) {
+        field.setSelectionRange(cursor.start, cursor.end);
+        revealTextareaCaret(field);
+      }
     });
     return () => {
       cancelAnimationFrame(frame);

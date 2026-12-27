@@ -1,57 +1,31 @@
-import { OptionsIcon } from '../../ui/ui-icons.js';
-import { ActionMenu } from '../../ui/ActionMenu.js';
+import type { PendingChatOptions } from '../../../core/chat-options.js';
 import { formatNumber } from '../../lib/format.js';
+import { OptionsIcon } from '../../ui/ui-icons.js';
 
 export function NextRequestStatus({
-  pendingOptions,
-  compact,
+  pending = [],
   activePresetTitle,
   onOpenOptions,
 }: {
-  pendingOptions: boolean;
-  compact: boolean;
+  pending?: PendingChatOptions[];
   activePresetTitle?: string | null;
   onOpenOptions: () => void;
 }) {
-  const desktopPreset = !compact && activePresetTitle ? activePresetTitle : null;
-  const count = (pendingOptions ? 1 : 0) + (desktopPreset ? 1 : 0);
-  if (!count) return null;
-
-  if (compact)
-    return (
-      <div className="next-request-status">
-        <ActionMenu
-          className="next-request-menu"
-          placement="top"
-          label={`다음 요청에 적용할 상태 ${formatNumber(count)}개`}
-          summary={
-            <span className="next-request-summary">{`다음 요청 ${formatNumber(count)}`}</span>
-          }
-        >
-          <div className="action-menu-group">
-            {pendingOptions && (
-              <button type="button" onClick={onOpenOptions}>
-                <OptionsIcon size={18} aria-hidden="true" />
-                {'1회 옵션 예약'}
-              </button>
-            )}
-          </div>
-        </ActionMenu>
-      </div>
-    );
+  const count = pending.reduce((sum, item) => sum + Object.keys(item.values).length, 0);
+  if (!count && !activePresetTitle) return null;
   return (
     <div
       className="composer-status next-request-status"
       role="group"
       aria-label={'다음 요청에 적용'}
     >
-      {pendingOptions && (
+      {count > 0 && (
         <button type="button" className="link-button next-request-item" onClick={onOpenOptions}>
           <OptionsIcon size={14} aria-hidden="true" />
-          {'1회 옵션 예약'}
+          {`1회 옵션 ${formatNumber(count)}개`}
         </button>
       )}
-      {desktopPreset && (
+      {activePresetTitle && (
         <button
           type="button"
           className="link-button next-request-item"
@@ -59,7 +33,7 @@ export function NextRequestStatus({
           onClick={onOpenOptions}
         >
           <OptionsIcon size={14} aria-hidden="true" />
-          {desktopPreset}
+          {activePresetTitle}
         </button>
       )}
     </div>

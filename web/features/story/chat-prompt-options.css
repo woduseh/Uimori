@@ -156,16 +156,20 @@
 .chat-option-record {
   display: grid;
   gap: 6px;
-  padding: 12px 0;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
   border-bottom: var(--hairline) solid var(--line);
   overflow-wrap: anywhere;
 }
-.chat-option-record p,
+.chat-option-record > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chat-option-record h3,
 .chat-option-record dl {
   margin: 0;
-}
-.chat-option-record button {
-  justify-self: start;
 }
 .chat-option-values > div {
   display: grid;
@@ -181,10 +185,6 @@
   flex: 1;
   padding: 16px;
   overscroll-behavior: contain;
-}
-.chat-options-body h3 {
-  margin-bottom: 12px;
-  overflow-wrap: anywhere;
 }
 .chat-options-fields {
   border: 0;
