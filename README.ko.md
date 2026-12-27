@@ -9,9 +9,9 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v1.2.0` · DB 스키마 34**
+> **현재 버전 `v1.3.0` · DB 스키마 34**
 >
-> 서재의 **이어가기**로 최근 채팅을 열고, 장면 목록에서 읽던 위치를 유지한 채 원문과 번역을 오갈 수 있어요. 스키마 30이나 31에서 업데이트하면 첫 실행 때 작업실을 자동으로 백업한 뒤 편집 이력을 다시 압축해요. [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md) · [업데이트 안내](docs/UPDATES.md)
+> 같은 작품과 채팅에서 **Phēmē RP**와 **Phēmē 소설**을 바꿔 다음 장면부터 집필 방식을 전환할 수 있어요. 스키마 30~33은 첫 실행 때 사전 백업 후 자동으로 이관해요. 업데이트 후 첫 집필 전에 창작 프롬프트와 작품의 인식 경계를 확인해 주세요. [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 화면 미리보기
 
@@ -25,11 +25,11 @@
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v1.2.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v1.3.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v1.2.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v1.3.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
