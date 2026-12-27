@@ -1,37 +1,46 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { AcpSessionSummary } from '../../../core/acp.js';
 import { navigationTimeLabel } from '../../lib/navigation-time.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
-import { DeleteIcon, EditIcon, RunningIcon, SearchIcon } from '../../ui/ui-icons.js';
+import { CloseIcon, DeleteIcon, EditIcon, FilterIcon, RunningIcon } from '../../ui/ui-icons.js';
 
 export function AcpSidebarList({
   sessions,
   currentId,
-  searchRequest,
+  searchOpen,
+  searchQuery,
+  searchFocusToken,
+  onSearchQueryChange,
+  onCloseSearch,
   onSelect,
   onRename,
   onDelete,
 }: {
   sessions: AcpSessionSummary[];
   currentId: string | null;
-  searchRequest: number;
+  searchOpen: boolean;
+  searchQuery: string;
+  searchFocusToken: number;
+  onSearchQueryChange: (value: string) => void;
+  onCloseSearch: () => void;
   onSelect: (session: AcpSessionSummary) => void;
   onRename: (session: AcpSessionSummary) => void;
   onDelete: (session: AcpSessionSummary) => void;
 }) {
-  const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
-  const handledRequest = useRef(0);
+  const handledFocus = useRef(searchFocusToken);
 
   useEffect(() => {
-    if (!searchRequest || searchRequest === handledRequest.current) return;
-    handledRequest.current = searchRequest;
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, [searchRequest]);
+    if (!searchOpen) return;
+    if (searchFocusToken && searchFocusToken !== handledFocus.current) {
+      handledFocus.current = searchFocusToken;
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+  }, [searchOpen, searchFocusToken]);
 
   const filtered = useMemo(() => {
-    const term = query.trim().toLowerCase();
+    const term = searchQuery.trim().toLowerCase();
     return sessions.filter((item) => {
       if (!term) return true;
       return (
@@ -39,25 +48,46 @@ export function AcpSidebarList({
         (item.chatTitle?.toLowerCase().includes(term) ?? false)
       );
     });
-  }, [sessions, query]);
+  }, [sessions, searchQuery]);
+
+  const showSearch = searchOpen || Boolean(searchQuery);
 
   return (
     <div className="acp-sidebar-nav">
-      <div className="acp-sidebar-search">
-        <SearchIcon size={14} aria-hidden="true" />
-        <input
-          ref={inputRef}
-          type="search"
-          value={query}
-          placeholder={'대화 검색'}
-          aria-label={'도우미 대화 검색'}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </div>
+      {showSearch && (
+        <div className="acp-sidebar-search">
+          <FilterIcon size={14} aria-hidden="true" />
+          <input
+            ref={inputRef}
+            type="search"
+            value={searchQuery}
+            placeholder={'대화 검색'}
+            aria-label={'도우미 대화 검색'}
+            onChange={(event) => onSearchQueryChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (searchQuery) onSearchQueryChange('');
+              else onCloseSearch();
+            }}
+          />
+          {!searchQuery && (
+            <button
+              type="button"
+              className="acp-sidebar-search-close"
+              aria-label={'대화 검색 닫기'}
+              onClick={onCloseSearch}
+            >
+              <CloseIcon size={14} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
       <div className="acp-sidebar-list" role="list" aria-label={'도우미 대화 목록'}>
         {filtered.length === 0 ? (
           <p className="acp-sidebar-empty">
-            {query.trim() ? '일치하는 대화가 없어요.' : '아직 시작한 대화가 없어요.'}
+            {searchQuery.trim() ? '일치하는 대화가 없어요.' : '아직 시작한 대화가 없어요.'}
           </p>
         ) : (
           filtered.map((session) => {

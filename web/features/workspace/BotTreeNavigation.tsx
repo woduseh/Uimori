@@ -26,6 +26,7 @@ import { IconButton } from '../../ui/IconButton.js';
 import {
   AddIcon,
   ExpandIcon,
+  FilterIcon,
   FolderAddIcon,
   LibraryIcon,
   PromptIcon,
@@ -198,6 +199,18 @@ export const BotNavigation = memo(function BotNavigation(
   const [editing, setEditing] = useState<LibraryFolder | 'new' | null>(null);
   const [title, setTitle] = useState('');
   const [treeFilter, setTreeFilter] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterInputId = useId();
+  const filterInputRef = useRef<HTMLInputElement>(null);
+  const filterToggleRef = useRef<HTMLButtonElement>(null);
+  const prevFilterOpen = useRef(false);
+  useEffect(() => {
+    if (filterOpen && !prevFilterOpen.current) {
+      filterInputRef.current?.focus();
+      filterInputRef.current?.select();
+    }
+    prevFilterOpen.current = filterOpen;
+  }, [filterOpen]);
   const [coverFolderId, setCoverFolderId] = useState<string | null>(null);
   const [removingFolder, setRemovingFolder] = useState<LibraryFolder | null>(null);
   const folderAction = useAction({
@@ -738,26 +751,59 @@ export const BotNavigation = memo(function BotNavigation(
                   <option value="recent">{'최근 채팅 활동순'}</option>
                   <option value="manual">{'수동 정렬'}</option>
                 </select>
-                <IconButton
-                  className="bot-tree-folder-add"
-                  icon={FolderAddIcon}
-                  size={16}
-                  label={'새 봇 폴더'}
-                  onClick={() => {
-                    setTitle('');
-                    setEditing('new');
-                  }}
-                />
+                <div className="bot-tree-toolbar-actions">
+                  {(bots.length >= 6 || chats.length >= 12 || treeFilter || filterOpen) && (
+                    <IconButton
+                      ref={filterToggleRef}
+                      className={`bot-tree-toolbar-btn bot-tree-filter-toggle${filterOpen || treeFilter ? ' is-open' : ''}${filterNeedle ? ' is-active' : ''}`}
+                      icon={FilterIcon}
+                      size={16}
+                      label={filterOpen || treeFilter ? '목록 필터 닫기' : '목록 필터'}
+                      aria-expanded={filterOpen || Boolean(treeFilter)}
+                      aria-controls={filterOpen || treeFilter ? filterInputId : undefined}
+                      onClick={() => {
+                        if (filterOpen || treeFilter) {
+                          setTreeFilter('');
+                          setFilterOpen(false);
+                        } else {
+                          setFilterOpen(true);
+                        }
+                      }}
+                    />
+                  )}
+                  <IconButton
+                    className="bot-tree-toolbar-btn bot-tree-folder-add"
+                    icon={FolderAddIcon}
+                    size={16}
+                    label={'새 봇 폴더'}
+                    onClick={() => {
+                      setTitle('');
+                      setEditing('new');
+                    }}
+                  />
+                </div>
               </div>
-              {(bots.length >= 6 || chats.length >= 12 || treeFilter) && (
-                <label className="bot-tree-filter">
-                  <SearchIcon size={14} aria-hidden="true" />
+              {(filterOpen || Boolean(treeFilter)) && (
+                <label className="bot-tree-filter" id={filterInputId}>
+                  <FilterIcon size={14} aria-hidden="true" />
                   <input
+                    ref={filterInputRef}
                     type="search"
                     aria-label={'봇과 채팅 빠르게 찾기'}
                     placeholder={'봇이나 채팅 이름 필터'}
                     value={treeFilter}
                     onChange={(event) => setTreeFilter(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Escape') return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (treeFilter) {
+                        setTreeFilter('');
+                      } else {
+                        setFilterOpen(false);
+                        requestAnimationFrame(() => filterToggleRef.current?.focus());
+                      }
+                    }}
                   />
                 </label>
               )}

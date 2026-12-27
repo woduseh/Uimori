@@ -3138,7 +3138,14 @@ test('sidebar distinguishes duplicate-title native works and Risu cards and filt
 
   const sidebar = page.locator('.sidebar');
   const filter = sidebar.getByRole('searchbox', { name: '봇과 채팅 빠르게 찾기' });
+  const filterToggle = sidebar.getByRole('button', { name: /^목록 필터/ });
+  await expect(filter).toBeHidden();
+  await expect(filterToggle).toHaveAttribute('aria-expanded', 'false');
+
+  await filterToggle.click();
   await expect(filter).toBeVisible();
+  await expect(filter).toBeFocused();
+  await expect(filterToggle).toHaveAttribute('aria-expanded', 'true');
   await expectFilterIconCentered(sidebar);
   await filter.fill(sharedTitle);
 
@@ -3152,7 +3159,58 @@ test('sidebar distinguishes duplicate-title native works and Risu cards and filt
     .getByRole('button', { name: /^탐색 메뉴/ })
     .first()
     .click();
-  await expectFilterIconCentered(page.locator('.navigation-dialog'));
+  const drawer = page.locator('.navigation-dialog');
+  const drawerFilter = drawer.getByRole('searchbox', { name: '봇과 채팅 빠르게 찾기' });
+  const drawerToggle = drawer.getByRole('button', { name: /^목록 필터/ });
+  await expect(drawerFilter).toBeHidden();
+  await drawerToggle.click();
+  await expect(drawerFilter).toBeVisible();
+  await expect(drawerFilter).toBeFocused();
+  await expectFilterIconCentered(drawer);
+  // First Escape clears the query; second closes only the filter bar without dismissing the drawer.
+  await drawerFilter.fill(sharedTitle);
+  await page.keyboard.press('Escape');
+  await expect(drawerFilter).toHaveValue('');
+  await expect(drawerFilter).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawerFilter).toBeHidden();
+  await expect(drawer).toBeVisible();
+
+  // Reopen and collapse via toolbar toggle button.
+  const totalBots = await drawer.locator('.bot-branch-toggle').count();
+  expect(totalBots).toBeGreaterThanOrEqual(6);
+  await drawerToggle.click();
+  await expect(drawerFilter).toBeVisible();
+  await drawerFilter.fill(sharedTitle);
+  await expect(drawer.locator('.bot-branch-toggle')).toHaveCount(2);
+  await drawerToggle.click();
+  await expect(drawerFilter).toBeHidden();
+  await expect(drawer.locator('.bot-branch-toggle')).toHaveCount(totalBots);
+
+  // Helper tab keeps its conversation search collapsed until header search toggles it.
+  await drawer.getByRole('tab', { name: '도우미', exact: true }).click();
+  await page
+    .getByRole('button', { name: /^탐색 메뉴/ })
+    .first()
+    .click();
+  const helperSearch = drawer.getByRole('searchbox', { name: '도우미 대화 검색' });
+  const helperSearchToggle = drawer.getByRole('button', { name: '대화 검색', exact: true });
+  await expect(drawer.locator('.acp-sidebar-nav')).toBeVisible();
+  await expect(helperSearch).toBeHidden();
+  await helperSearchToggle.click();
+  await expect(helperSearch).toBeVisible();
+  await expect(helperSearch).toBeFocused();
+  await helperSearch.fill('확인');
+  await page.keyboard.press('Escape');
+  await expect(helperSearch).toHaveValue('');
+  await expect(helperSearch).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(helperSearch).toBeHidden();
+  await expect(drawer).toBeVisible();
+  await helperSearchToggle.click();
+  await expect(helperSearch).toBeVisible();
+  await helperSearchToggle.click();
+  await expect(helperSearch).toBeHidden();
 });
 
 test('settings search reaches all restored destinations, theme sub-tabs switch cleanly, and unified generation policy saves', async ({
