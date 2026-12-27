@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { FastifyInstance } from 'fastify';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { formatCastReference } from '../web/features/story/narrative-labels.js';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
@@ -757,7 +758,7 @@ describe('v0.61 PR 2 — Part 4: Zero-cost post-turn revealAuthorization confirm
     expect(previewHtml).not.toContain(CANARY_TRUTH);
   });
 
-  test('saved receipts render new references and old remote roles without tier codes', () => {
+  test('saved receipts retain mentions and render retired roles as plain names without tier codes', () => {
     const store = makeStore();
     const { work, chat, seoha, yujin, lighthouse } = seedWorkAndChat(store);
     const client = new QueryClient();
@@ -779,9 +780,9 @@ describe('v0.61 PR 2 — Part 4: Zero-cost post-turn revealAuthorization confirm
             cast: [
               {
                 entityId: seoha.id,
-                role: 'remote',
+                role: 'mentioned',
                 tiers: [0, 1],
-                reasons: ['current-input-remote'],
+                reasons: ['current-input-mentioned'],
               },
               { entityId: yujin.id, role: 'focal', reasons: ['author-focal'] },
               { entityId: lighthouse.id, role: 'reference', reasons: ['request'] },
@@ -791,7 +792,8 @@ describe('v0.61 PR 2 — Part 4: Zero-cost post-turn revealAuthorization confirm
       )
     );
     client.clear();
-    expect(savedHtml).toContain('서하 (원격)');
+    expect(savedHtml).toContain('서하 (언급)');
+    expect(formatCastReference('서하', 'remote')).toBe('서하');
     expect(savedHtml).toContain('유진 (초점)');
     expect(savedHtml).toContain('참고한 인물과 설정');
     expect(savedHtml).toContain('안개 등대');
@@ -825,7 +827,7 @@ describe('v0.61 PR 2 — Part 4: Zero-cost post-turn revealAuthorization confirm
     ] as const;
     expect(choices(references)).toEqual(choices([]));
     expect(choices(references).sort()).toEqual([seoha.id, yujin.id].sort());
-    for (const role of ['present', 'focal', 'remote'] as const) {
+    for (const role of ['present', 'focal'] as const) {
       const withParticipant = [...references, { entityId: seoha.id, role }];
       expect(choices(withParticipant)).toEqual([seoha.id]);
       expect(choices(withParticipant, [yujin.id])).toEqual([yujin.id]);

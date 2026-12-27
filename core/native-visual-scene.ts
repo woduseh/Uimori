@@ -1,4 +1,4 @@
-import type { NarrativeCastReceiptEntry } from './narrative-ledger.js';
+import type { CastSelection } from './cast-selection.js';
 import { extractNativeMediaTokens } from './native-media.js';
 import {
   isDefaultExpressionTerm,
@@ -116,14 +116,9 @@ export type FrozenVisualScene = {
   initial: SceneVisualInitialState;
   activeOutfitByEntity: Record<string, string>;
   physicalCastIds: string[];
-  remoteCastIds: string[];
 };
 
-export type SelectedVisualScene = {
-  initial: SceneVisualInitialState;
-  activeOutfitByEntity: Record<string, string>;
-  physicalCastIds: string[];
-  remoteCastIds: string[];
+export type SelectedVisualScene = FrozenVisualScene & {
   /** Optional writer cues from the request, never frozen as stage actors. */
   referenceActors?: SceneVisualStageActor[];
   contextCgs: NativeVisualCatalogItem[];
@@ -136,7 +131,7 @@ export type SelectVisualSceneInput = {
   catalog: NativeVisualCatalog;
   visuals?: NativeVisualDefinition;
   entities?: readonly NativeVisualEntityLike[];
-  cast?: readonly (Pick<NarrativeCastReceiptEntry, 'entityId' | 'role'> & { reason?: string })[];
+  cast?: readonly CastSelection[];
   activeLocationId?: string;
   openingPresetId?: string | null;
   openingStaging?: NativeOpeningStaging | null;
@@ -381,9 +376,6 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
       entry.reason === 'request' &&
       entitiesById.get(entry.entityId)?.kind === 'character'
   );
-  const remoteCastIds = cast
-    .filter((entry) => entry.role === 'remote')
-    .map((entry) => entry.entityId);
 
   // 3. Track activeOutfitByEntity:
   //    previousScene.beats (chronologically most recent) > current preset actor outfits >
@@ -498,7 +490,6 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
   // 3d. Automatic outfit selection for remaining character entities (strictly auto-eligible only: excludes `explicit` & `hidden`!)
   const candidateEntityIds = new Set<string>([
     ...physicalMembers.map((member) => member.entityId),
-    ...remoteCastIds,
     ...entities.filter((e) => e.kind === 'character').map((e) => e.id),
   ]);
   for (const entityId of candidateEntityIds) {
@@ -564,7 +555,6 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
       },
       activeOutfitByEntity,
       physicalCastIds: [],
-      remoteCastIds,
       contextCgs: [],
       locationBackdrops: [],
       presetApplied: true,
@@ -811,7 +801,6 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
     },
     activeOutfitByEntity,
     physicalCastIds,
-    remoteCastIds,
     ...(referenceActors.length ? { referenceActors } : {}),
     contextCgs,
     locationBackdrops,
@@ -1251,7 +1240,6 @@ export function toFrozenVisualScene(scene: SelectedVisualScene): FrozenVisualSce
     initial: structuredClone(scene.initial),
     activeOutfitByEntity: { ...scene.activeOutfitByEntity },
     physicalCastIds: [...scene.physicalCastIds],
-    remoteCastIds: [...scene.remoteCastIds],
   };
 }
 

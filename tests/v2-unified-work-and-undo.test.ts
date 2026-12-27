@@ -299,6 +299,25 @@ describe('native work policy at the authoring boundary', () => {
     patchHelperResource(store, 'content', id, revision, [
       set('/work/defaultPolicy', defaultCreativePolicy('novel')),
     ]);
+    // A full old-editor payload preserves unchanged pins, but a changed
+    // non-default (compact -> situational) returns to prompt inheritance.
+    expect(current().work.policy).toEqual({
+      frame: 'ensemble',
+      perspective: { unreliableNarrator: false },
+      context: { preloadActiveCast: true },
+    });
+    patchHelperResource(store, 'content', id, undefined, [
+      set('/policy', { frame: 'character', perspective: { person: 'auto' } }),
+      set('/defaultPolicy', defaultCreativePolicy('roleplay')),
+    ]);
+    expect(current().work.policy).toEqual({
+      frame: 'character',
+      perspective: { person: 'auto' },
+    });
+    patchHelperResource(store, 'content', id, undefined, [
+      set('/work/defaultPolicy', defaultCreativePolicy('roleplay')),
+      set('/work/policyInheritance', { authorship: true, perspective: true }),
+    ]);
     expect(current().work).toEqual(createEmptyNativeWork());
   });
 });

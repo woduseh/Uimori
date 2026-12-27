@@ -412,6 +412,84 @@ function seedCastSandbox(store: Store) {
 }
 
 describe('Scene references and visibility-scoped voice', () => {
+  test.each([false, true])(
+    'opening requests and unnamed fallback casts keep their voices without widening observation (large = %s)',
+    (large) => {
+      const store = makeStore();
+      const fx = seedCastSandbox(store);
+      if (large) {
+        createEntity(store, fx.work.id, {
+          slug: 'islands',
+          name: '군도',
+          kind: 'location',
+          sceneBriefMd: '해협과 섬, 암초. '.repeat(2400),
+        });
+      }
+      upsertEpistemicHolder(store, fx.work.id, fx.secret.id, fx.seoha.id, {
+        state: 'knows',
+        observableBehaviorMd: 'OFFSTAGE_OBSERVATION',
+      });
+      const chat = store.createChat('목소리의 범위', { botId: fx.work.id });
+      const profile = store.profiles.snapshot(chat.id, 'main', null);
+      const base = {
+        chatId: chat.id,
+        parentRevision: null,
+        settingsRevision: chat.settingsRevision,
+        settings: chat.settings,
+        history: [],
+        resources: [],
+        profile,
+      };
+      const requested = resolveNarrativeContext(
+        store,
+        {
+          ...base,
+          request: '서하에게 전화를 건다.',
+          packageStart: {
+            mode: 'authored',
+            packageId: fx.work.id,
+            packageRevision: fx.work.revision,
+            startId: 'open-1',
+            title: '비 오는 찻집',
+            text: '유진과 민재가 자리에 앉았다.',
+            staging: { focalEntityId: fx.yujin.id, presentIds: [fx.yujin.id, fx.minjae.id] },
+          },
+        },
+        { consumeDirection: false }
+      )!.narrative;
+      expect(requested.cast).toContainEqual({
+        entityId: fx.seoha.id,
+        role: 'reference',
+        reason: 'request',
+      });
+      expect(requested.canonEntityIndexMd.includes(fx.seoha.voiceProfile.baselineMd!)).toBe(!large);
+      expect(requested.turnFrameMd.includes(fx.seoha.voiceProfile.baselineMd!)).toBe(large);
+      expect(requested.turnFrameMd).toContain(fx.seohaRemoteSeed.textMd);
+      expect(requested.turnFrameMd).not.toContain('OFFSTAGE_OBSERVATION');
+      expect(requested.turnFrameMd).not.toContain(fx.seohaGatedSeed.textMd);
+      expect(requested.turnFrameMd).not.toContain(fx.secret.truthMd);
+
+      const native = profile.nativeWork!;
+      profile.nativeWork = {
+        ...native,
+        work: {
+          ...native.work,
+          policy: { ...native.work.policy, perspective: { distance: 'omniscient' } },
+        },
+      };
+      const fallback = resolveNarrativeContext(
+        store,
+        { ...base, request: '왔어?' },
+        { consumeDirection: false }
+      )!.narrative;
+      expect(fallback.cast.map((entry) => entry.reason)).toEqual(['work-default', 'work-default']);
+      expect(fallback.canonEntityIndexMd).toBe(requested.canonEntityIndexMd);
+      expect(fallback.turnFrameMd.includes(fx.yujin.voiceProfile.baselineMd!)).toBe(large);
+      expect(fallback.turnFrameMd).toContain(fx.yujin.voiceProfile.interiorityMd!);
+      expect(fallback.turnFrameMd).toContain(fx.seohaRemoteSeed.textMd);
+    }
+  );
+
   test('authored absence excludes a named character from stage and voice', () => {
     const store = makeStore();
     const fx = seedCastSandbox(store);

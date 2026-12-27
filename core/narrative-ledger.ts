@@ -152,7 +152,7 @@ export type ChatTurnFrameState = {
 export type NarrativeCastReceiptEntry = {
   entityId: string;
   /** Historical receipts also recorded inferred roles and the sheet tiers they used. */
-  role: CastRole | 'remote' | 'mentioned' | 'background';
+  role: CastRole | 'mentioned' | 'background';
   tiers?: readonly number[];
   reasons: readonly string[];
 };

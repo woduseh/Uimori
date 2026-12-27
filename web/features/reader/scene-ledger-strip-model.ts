@@ -54,12 +54,6 @@ export function koreanObjectParticle(word: string): string {
   return final ? '을' : '를';
 }
 
-const ACTIVE_CAST_ROLES = new Set<NarrativeCastReceiptEntry['role']>([
-  'focal',
-  'present',
-  'remote',
-]);
-
 export function deriveRevealConfirmationItems({
   sourceId,
   revealAuthorizations,
@@ -100,7 +94,9 @@ export function deriveRevealConfirmationItems({
   // keep the manual picker open to all characters for unscoped grants.
   const activeCharacters = (cast ?? []).flatMap(({ entityId, role }) => {
     const entity = entityById.get(entityId);
-    return ACTIVE_CAST_ROLES.has(role) && entity?.kind === 'character' && !entity.archived
+    return (role === 'focal' || role === 'present') &&
+      entity?.kind === 'character' &&
+      !entity.archived
       ? [entityId]
       : [];
   });

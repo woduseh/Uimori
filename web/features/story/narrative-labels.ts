@@ -16,7 +16,6 @@ import type {
 } from '../../../core/narrative-entities.js';
 import type {
   FactType,
-  NarrativeCastReceiptEntry,
   NarrativeLedgerEvent,
   PerspectiveOverride,
 } from '../../../core/narrative-ledger.js';
@@ -87,18 +86,17 @@ export const FACT_TYPE_LABELS: Record<FactType, string> = {
   world: '세계',
 };
 
-const CAST_ROLE_LABELS: Record<NarrativeCastReceiptEntry['role'], string | null> = {
-  reference: null,
-  focal: '초점',
-  present: '함께 있음',
-  remote: '원격',
-  mentioned: '언급',
-  absent: '부재',
-  background: '배경',
-};
+const CAST_ROLE_LABELS = new Map([
+  ['focal', '초점'],
+  ['present', '함께 있음'],
+  ['mentioned', '언급'],
+  ['absent', '부재'],
+  ['background', '배경'],
+]);
 
-export function formatCastReference(name: string, role: NarrativeCastReceiptEntry['role']): string {
-  const label = CAST_ROLE_LABELS[role];
+// References and unfamiliar roles from saved receipts show the name alone.
+export function formatCastReference(name: string, role: string): string {
+  const label = CAST_ROLE_LABELS.get(role);
   return label ? `${name} (${label})` : name;
 }
 
