@@ -1,3 +1,4 @@
+import type { ChatsByBot } from '../story/chat-activity-summaries.js';
 import { deletionEndpoints } from '#contracts';
 import { useId, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { LibraryFolder, LibraryItemKey } from '../../../core/library-organization.js';
@@ -16,6 +17,7 @@ import {
   CopyIcon,
   DownIcon,
   EditIcon,
+  HistoryIcon,
   ListIcon,
   MoveIcon,
   NewChatIcon,
@@ -93,6 +95,8 @@ export function LibraryCatalogView({
   chatCount,
   onNavigateTab,
   onOpenContent,
+  chatsByBot,
+  onContinueChat,
   onOpenNew,
   onOpenNewWork,
   onStartMove,
@@ -151,6 +155,8 @@ export function LibraryCatalogView({
   mainAvailable?: boolean;
   chatCount?: number;
   onNavigateTab: (next: PrimaryLibraryTab) => void;
+  chatsByBot?: ChatsByBot;
+  onContinueChat?: (chatId: string) => void;
   onOpenContent: (
     item: Content,
     action?: 'edit' | 'clone' | 'configure-chat' | PrimaryLibraryTab
@@ -280,6 +286,7 @@ export function LibraryCatalogView({
   }
 
   function renderItem(item: Content) {
+    const recent = chatsByBot?.get(item.id)?.latest;
     const portrait = contentPortraitUrl(item);
     const folderLabel =
       searching && folder === 'all'
@@ -338,17 +345,40 @@ export function LibraryCatalogView({
           tab === 'bot' &&
           canUseContentAs(item, 'bot') &&
           (onUseContent || onStartStory) && (
-            <button
-              type="button"
-              className="secondary library-start-chat"
-              disabled={loading}
-              aria-label={`${item.title} 새 채팅`}
-              aria-describedby={identityId}
-              onClick={() => void onOpenContent(item, 'bot')}
+            <div
+              className="library-chat-actions"
+              data-start-only={!onContinueChat || (chatsByBot && !recent) || undefined}
             >
-              <NewChatIcon size={20} aria-hidden="true" />
-              <span>{'새 채팅'}</span>
-            </button>
+              {recent && onContinueChat && (
+                <button
+                  type="button"
+                  className="secondary library-resume-chat"
+                  disabled={loading}
+                  aria-label={`${item.title} 최근 채팅 이어가기, ${recent.title}`}
+                  aria-describedby={identityId}
+                  title={`‘${recent.title}’ 이어가기`}
+                  onClick={() => onContinueChat(recent.id)}
+                >
+                  <HistoryIcon size={18} aria-hidden="true" />
+                  <span className="library-resume-copy">
+                    <span>이어가기</span>
+                    <small>{recent.title}</small>
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="secondary library-start-chat"
+                title="새 채팅"
+                disabled={loading}
+                aria-label={`${item.title} 새 채팅`}
+                aria-describedby={identityId}
+                onClick={() => void onOpenContent(item, 'bot')}
+              >
+                <NewChatIcon size={20} aria-hidden="true" />
+                <span>{'새 채팅'}</span>
+              </button>
+            </div>
           )}
         {!selecting && itemMenu(item)}
       </article>
@@ -551,7 +581,7 @@ export function LibraryCatalogView({
                     <input
                       type="search"
                       aria-label={'서재 검색'}
-                      placeholder={'이름이나 설명으로 찾기'}
+                      placeholder={'이름 또는 설명'}
                       value={query}
                       onChange={(event) => onQueryChange(event.target.value)}
                     />

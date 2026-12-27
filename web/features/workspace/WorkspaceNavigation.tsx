@@ -31,6 +31,7 @@ export function WorkspaceNavigation({
   const { compact } = usePresentation();
   const {
     chats,
+    chatsByBot,
     library,
     libraryError,
     selected,
@@ -60,6 +61,7 @@ export function WorkspaceNavigation({
       onToggleCollapse={actions.toggleSidebar}
       library={library}
       chats={chats}
+      chatsByBot={chatsByBot}
       selected={selected}
       destination={destination}
       libraryTab={state.library.tab}

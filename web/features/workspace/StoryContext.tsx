@@ -1,3 +1,4 @@
+import { indexChatsByBot, type ChatsByBot } from '../story/chat-activity-summaries.js';
 import {
   createContext,
   type ReactNode,
@@ -54,7 +55,7 @@ type StoryWorkspaceContextValue = {
   promptAvailable: boolean;
   hasCreativeOptions: boolean;
   creativePresets: SavedPromptCombination[];
-  recentChatByContent: Record<string, string>;
+  chatsByBot: ChatsByBot;
   mainAvailable: boolean;
   imageSupport: boolean | null;
   modelCheckReady: boolean;
@@ -89,6 +90,7 @@ type StoryLibraryContextValue = Pick<
   | 'retryLibrary'
   | 'setError'
 > & {
+  chatsByBot: ChatsByBot;
   copyingChats: string[];
 };
 
@@ -275,21 +277,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     [s.library?.promptCombinations, currentPrompt]
   );
 
-  const recentChatByContent = useMemo(() => {
-    const map: Record<string, string> = {};
-    const recentActivity: Record<string, string> = {};
-    for (const chat of s.chats) {
-      if (
-        chat.botId &&
-        chat.lastActivityAt &&
-        (!recentActivity[chat.botId] || chat.lastActivityAt > recentActivity[chat.botId])
-      ) {
-        recentActivity[chat.botId] = chat.lastActivityAt;
-        map[chat.botId] = chat.id;
-      }
-    }
-    return map;
-  }, [s.chats]);
+  const chatsByBot = useMemo(() => indexChatsByBot(s.chats), [s.chats]);
 
   const copyingChats = useMemo(() => s.forking.map((key) => key.split(':')[0]), [s.forking]);
 
@@ -366,7 +354,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     promptAvailable,
     hasCreativeOptions,
     creativePresets,
-    recentChatByContent,
+    chatsByBot,
     mainAvailable,
     imageSupport,
     modelCheckReady,
@@ -400,6 +388,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       loadChats: s.loadChats,
       retryLibrary: s.retryLibrary,
       setError: s.setError,
+      chatsByBot,
       copyingChats,
     }),
     [
@@ -414,6 +403,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       s.loadChats,
       s.retryLibrary,
       s.setError,
+      chatsByBot,
       copyingChats,
     ]
   );
