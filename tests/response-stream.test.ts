@@ -665,6 +665,7 @@ describe('end-to-end Story UI translation and main streams through createApp', (
     directory = await mkdtemp(join(tmpdir(), 'uimori-streamed-text-'));
     app = await createApp({
       dbPath: join(directory, 'story.sqlite'),
+      acp: { executable: join(directory, 'missing-agy') },
       instanceId: randomUUID(),
       buildId: 'streamed-text-reaches-reader',
     });

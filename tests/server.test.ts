@@ -14,6 +14,7 @@ async function setup(testMode = true) {
   onTestFinished(remove);
   const app = await createApp({
     dbPath: join(directory, 'story.sqlite'),
+    acp: { executable: join(directory, 'missing-agy') },
     instanceId: randomUUID(),
     buildId: 'unit-integration',
     testMode,

@@ -360,6 +360,7 @@ test('public HTTP routes reuse authenticated sessions and maintenance; private k
   directories.push(directory);
   const app = await createApp({
     dbPath: join(directory, 'app.sqlite'),
+    acp: { executable: join(directory, 'missing-agy') },
     buildId: 'synthetic-push',
     accessToken,
     publicOrigin: origin,

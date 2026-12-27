@@ -41,6 +41,7 @@ async function createTestApp(options: { withMcp?: boolean } = {}) {
   directories.push(dir);
   const created = await createApp({
     dbPath: join(dir, 'app.sqlite'),
+    acp: { executable: join(dir, 'missing-agy') },
     buildId: 'synthetic-pr2',
     accessToken,
     publicOrigin: origin,

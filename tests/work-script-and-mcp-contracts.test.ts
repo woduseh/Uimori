@@ -409,6 +409,7 @@ describe('MCP JSON Pointer encoding & capabilities resource', () => {
     const mcpToken = 'synthetic-mcp-token-for-cap-tests-000000';
     const created = await createApp({
       dbPath: join(dir, 'app.sqlite'),
+      acp: { executable: join(dir, 'missing-agy') },
       buildId: 'synthetic-cap',
       accessToken: 'synthetic-access-token-for-cap-tests-000',
       publicOrigin: `https://${host}`,
