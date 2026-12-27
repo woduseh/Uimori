@@ -9,7 +9,11 @@ import { ContentAvatar } from '../library/ContentAvatar.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { PinnedChats } from './PinnedChats.js';
 import { navigationTimeLabel } from '../../lib/navigation-time.js';
-import type { ActivityFeed, ActivityFeedItem } from '../../../core/activity-feed.js';
+import {
+  activityRepresentation,
+  type ActivityFeed,
+  type ActivityFeedItem,
+} from '../../../core/activity-feed.js';
 import type { Chat } from '../../../core/types.js';
 import type { Library } from '../../../core/product.js';
 import type { ReaderNavigationTarget } from '../reader/reader-navigation.js';
@@ -105,7 +109,7 @@ export function ActivityNavigation({
     const target: ReaderNavigationTarget = {
       chatId,
       sourceId: item.sourceId,
-      representation: item.representation,
+      representation: activityRepresentation(item.kind, item.status),
     };
     if (item.status === 'completed' && item.canAcknowledge) {
       // The mobile drawer unmounts before the selected scene appears.

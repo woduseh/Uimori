@@ -21,7 +21,7 @@ import type {
 } from '../../../core/illustration-gallery.js';
 import type { IllustrationPresetCatalog } from '../../../core/illustration-presets.js';
 import type { IllustrationReferenceRole } from '../../../core/illustration.js';
-import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { ReaderDestination } from '../../../core/reader-target.js';
 import {
   packageImageBlobUrl,
   packageImageThumbnailUrl,
@@ -165,7 +165,7 @@ export function IllustrationGallery({
   initialChatId?: string | null;
   onClearInitialChat?: () => void;
   onNavigateLibraryTab: (tab: LibraryTab) => void;
-  onOpenScene: (chatId: string, target: ReaderTarget) => void;
+  onOpenScene: (chatId: string, target: ReaderDestination) => void;
   headerLeading?: ReactNode;
   headerTrailing?: ReactNode;
 }) {
@@ -416,7 +416,7 @@ export function IllustrationGallery({
     }
   }
 
-  async function openOriginalScene(target: IllustrationGalleryItem) {
+  async function openScene(target: IllustrationGalleryItem) {
     if (openingScene) return;
     setOpeningScene(true);
     setError(null);
@@ -440,13 +440,9 @@ export function IllustrationGallery({
         queryText,
         scrollTop: galleryHead.current?.closest('.destination-scroll')?.scrollTop ?? 0,
       });
-      onOpenScene(target.chatId, {
-        chatId: target.chatId,
-        sourceId: target.sourceId,
-        representation: 'original',
-      });
+      onOpenScene(target.chatId, { chatId: target.chatId, sourceId: target.sourceId });
     } catch (caught) {
-      setError(toUiMessage(caught, '원문 장면의 갈림길로 전환하지 못했어요.'));
+      setError(toUiMessage(caught, '해당 장면의 갈림길로 전환하지 못했어요.'));
     } finally {
       setOpeningScene(false);
     }
@@ -853,15 +849,15 @@ export function IllustrationGallery({
                 className="primary gallery-open-scene"
                 data-testid="gallery-open-scene"
                 disabled={openingScene}
-                onClick={() => void openOriginalScene(selectedItem)}
+                onClick={() => void openScene(selectedItem)}
               >
                 <LibraryIcon size={16} aria-hidden="true" />
                 <span>
                   {openingScene
                     ? '장면으로 이동 중…'
                     : selectedItem.branchHeadRevision
-                      ? '갈림길 전환 후 원문 장면 열기'
-                      : '원문 장면 열기'}
+                      ? '갈림길 전환 후 장면 열기'
+                      : '장면 열기'}
                 </span>
               </button>
 

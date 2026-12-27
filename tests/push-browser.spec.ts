@@ -1,4 +1,6 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import type { ReaderDestination } from '../core/reader-target.js';
+import { fixtureTranscript, postFixtureChat } from './fixtures/chat.js';
 import { createReadingChat } from './fixtures/personal-workspace.js';
 import { visualReview } from './fixtures/visual-review.js';
 import { navigationAction, selectSettingsSection, sourceAction } from './ui-navigation.js';
@@ -161,6 +163,55 @@ test('PWUI06 push consent is explicit, preferences are acknowledged before chang
   expect(subscribeCalls).toBe(1);
 });
 
+async function openNotification(page: Page, target: ReaderDestination) {
+  await page.evaluate(async (payload) => {
+    const registration = await navigator.serviceWorker.ready;
+    navigator.serviceWorker.dispatchEvent(
+      new MessageEvent('message', {
+        source: registration.active,
+        data: { type: 'uimori:notification-open', payload },
+      })
+    );
+  }, target);
+}
+
+for (const representation of ['original', 'translation'] as const) {
+  test(`legacy worker ${representation} link shows the translation when it arrives after navigation`, async ({
+    page,
+    request,
+  }) => {
+    const empty = await postFixtureChat(request, { data: { title: '본문 완료 알림' } });
+    const transcript = await fixtureTranscript(request, await empty.json());
+    transcript.entries.push({ request: '', text: 'A lantern.', translation: null });
+    const imported = await request.post('/api/chats/import-transcript', {
+      data: { transcript, idempotencyKey: crypto.randomUUID() },
+    });
+    expect(imported.ok(), await imported.text()).toBeTruthy();
+    const { chat } = await imported.json();
+    if (representation === 'translation')
+      await page.addInitScript(() => localStorage.setItem('uimori:reading-language', 'original'));
+    await page.goto('/');
+    await openNotification(page, { chatId: chat.id, sourceId: chat.headRevision, representation });
+    const scene = page.getByTestId('source');
+    await expect(scene).toHaveAttribute('data-representation', 'original');
+    const explicit = representation === 'translation' ? 'translation' : null;
+    expect(new URL(page.url()).searchParams.get('mode')).toBe(explicit);
+    expect(
+      await page.evaluate((id) => sessionStorage.getItem('reader-mode:' + id), chat.headRevision)
+    ).toBe(explicit);
+    const translated = await request.put(`/api/sources/${chat.headRevision}/translation`, {
+      data: {
+        text: '등불 하나.',
+        expectedRevision: 0,
+        expectedSourceHash: await scene.getAttribute('data-content-hash'),
+      },
+    });
+    expect(translated.ok(), await translated.text()).toBeTruthy();
+    await expect(scene).toHaveAttribute('data-representation', 'translation');
+    await expect(scene.getByTestId('translation-text')).toContainText('등불 하나.');
+  });
+}
+
 test('PWUI07 a worker notification focuses a semantic scene without reloading; an open manuscript editor defers the navigation', async ({
   page,
   request,
@@ -189,22 +240,11 @@ test('PWUI07 a worker notification focuses a semantic scene without reloading; a
     Reflect.set(window, 'notificationDocumentIdentity', crypto.randomUUID());
     return Reflect.get(window, 'notificationDocumentIdentity');
   });
-  await page.evaluate(
-    async (target) => {
-      const registration = await navigator.serviceWorker.ready;
-      navigator.serviceWorker.dispatchEvent(
-        new MessageEvent('message', {
-          source: registration.active,
-          data: { type: 'uimori:notification-open', payload: target },
-        })
-      );
-    },
-    {
-      chatId: next.chat.id,
-      sourceId: nextScene.id,
-      representation: 'translation',
-    }
-  );
+  await openNotification(page, {
+    chatId: next.chat.id,
+    sourceId: nextScene.id,
+    representation: 'translation',
+  });
   const banner = page.getByRole('status', { name: '알림의 장면 이동', exact: true });
   await expect(banner).toBeVisible();
   await expect(banner.getByRole('button', { name: '알림으로 이동', exact: true })).toBeDisabled();
@@ -232,22 +272,11 @@ test('PWUI07 a worker notification focuses a semantic scene without reloading; a
   const bookmarkEditor = page.getByRole('dialog', { name: '책갈피 편집', exact: true });
   await bookmarkEditor.getByLabel('책갈피 메모').fill('알림으로 이동해도 남아야 하는 메모');
   const bookmarkUrl = page.url();
-  await page.evaluate(
-    async (target) => {
-      const registration = await navigator.serviceWorker.ready;
-      navigator.serviceWorker.dispatchEvent(
-        new MessageEvent('message', {
-          source: registration.active,
-          data: { type: 'uimori:notification-open', payload: target },
-        })
-      );
-    },
-    {
-      chatId: first.chat.id,
-      sourceId: firstScene.id,
-      representation: 'original',
-    }
-  );
+  await openNotification(page, {
+    chatId: first.chat.id,
+    sourceId: firstScene.id,
+    representation: 'original',
+  });
   expect(page.url()).toBe(bookmarkUrl);
   await expect(bookmarkEditor.getByLabel('책갈피 메모')).toHaveValue(
     '알림으로 이동해도 남아야 하는 메모'
@@ -257,6 +286,11 @@ test('PWUI07 a worker notification focuses a semantic scene without reloading; a
   await expect(bookmarkEditor).not.toBeVisible();
   await banner.getByRole('button', { name: '알림으로 이동', exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get('chat')).toBe(first.chat.id);
+  expect(new URL(page.url()).searchParams.has('mode')).toBe(false);
+  await expect(page.locator(`[data-source-id="${firstScene.id}"]`)).toHaveAttribute(
+    'data-representation',
+    'original'
+  );
   const savedBookmarks = await (await request.get(`/api/chats/${next.chat.id}/bookmarks`)).json();
   expect(savedBookmarks[0].note).toBe('알림으로 이동해도 남아야 하는 메모');
 });

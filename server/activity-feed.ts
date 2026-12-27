@@ -4,6 +4,7 @@ import { HttpError } from './request-validation.js';
 import { chatActivities } from './chat/chat-activity.js';
 import {
   activityAcknowledgementKey,
+  activityRepresentation,
   normalizeActivityAcknowledgementKey,
   type ActivityFeed,
   type ActivityFeedItem,
@@ -123,8 +124,7 @@ export function activityFeed(store: Store): ActivityFeed {
       status: row.status,
       at: row.at,
       sourceId: row.sourceId,
-      representation:
-        row.kind === 'translation' && success(row.status) ? 'translation' : 'original',
+      representation: activityRepresentation(row.kind, row.status) ?? 'original',
       actionable: !success(row.status),
       canAcknowledge: true,
     });

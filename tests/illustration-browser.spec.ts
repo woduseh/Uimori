@@ -2797,12 +2797,21 @@ test('SUBBLOCK-AND-PIN places multiple cuts inside blank-line-free HTML blocks a
     ]);
 });
 
-test('Illustration Gallery displays generated artwork across chats, opens lightbox, and jumps to original scene', async ({
+test('Illustration Gallery displays generated artwork across chats and opens the scene in the preferred view', async ({
   page,
   request,
 }, info) => {
   await settings(request, { generator: 'fixture', maxPerSource: 4 });
   const seeded = await seed(request);
+
+  const translated = await request.put(`/api/sources/${seeded.source.id}/translation`, {
+    data: {
+      expectedRevision: 0,
+      expectedSourceHash: seeded.source.hash,
+      text: '등불이 고요한 강을 비췄다.',
+    },
+  });
+  expect(translated.ok(), await translated.text()).toBeTruthy();
 
   const req1 = await request.post(`/api/sources/${seeded.source.id}/illustrations`, {
     data: {
@@ -2846,7 +2855,7 @@ test('Illustration Gallery displays generated artwork across chats, opens lightb
 
   if (visualReview) await captureThemes(page, info, 'illustration-gallery-mobile', 'light');
 
-  // Jump back to original scene from lightbox
+  // Jump back to the translated scene from the lightbox.
   await gallery.getByRole('searchbox', { name: '삽화 검색' }).fill(seeded.chat.title);
   await page.waitForResponse(
     (res) => new URL(res.url()).searchParams.get('q') === seeded.chat.title
@@ -2854,9 +2863,13 @@ test('Illustration Gallery displays generated artwork across chats, opens lightb
   await page.getByTestId('gallery-plate').first().click();
   await expect(page.getByTestId('gallery-open-scene')).toBeInViewport();
   await page.getByTestId('gallery-open-scene').click();
-  await expect(
-    page.locator(`[data-testid="source"][data-source-id="${seeded.source.id}"]`)
-  ).toBeVisible();
+  const scene = page.locator(`[data-testid="source"][data-source-id="${seeded.source.id}"]`);
+  await expect(scene).toBeVisible();
+  await expect(scene).toHaveAttribute('data-representation', 'translation');
+  expect(new URL(page.url()).searchParams.has('mode')).toBe(false);
+  expect(
+    await page.evaluate((id) => sessionStorage.getItem('reader-mode:' + id), seeded.source.id)
+  ).toBeNull();
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   await page.getByTestId('sidebar-illustration-gallery').click();
   await expect(gallery.getByRole('searchbox', { name: '삽화 검색' })).toHaveValue(

@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
-import { paragraphPosition, type ReaderTarget } from '../../../core/reader-target.js';
+import { paragraphPosition } from '../../../core/reader-target.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { Chat, ReaderDetail } from '../../../core/types.js';
 import { ApiError } from '../../lib/api.js';
@@ -114,7 +114,12 @@ function scheduleIdlePrefetch(work: () => void): () => void {
   return () => window.clearTimeout(timer);
 }
 
-function changedParagraphPosition(detail: ReaderDetail, target: ReaderTarget, paragraph: number) {
+function changedParagraphPosition(
+  detail: ReaderDetail,
+  target: ReaderNavigationTarget,
+  paragraph: number
+) {
+  if (!target.representation) return null;
   const source = detail.sources.find((item) => item.id === target.sourceId);
   if (!source) return null;
   if (target.representation === 'original')

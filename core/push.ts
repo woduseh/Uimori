@@ -1,4 +1,4 @@
-import type { ReaderTarget } from './reader-target.js';
+import type { ReaderDestination } from './reader-target.js';
 
 export type PushPreferences = {
   main: boolean;
@@ -43,7 +43,7 @@ export type PushEnvelope = {
   representation: 'original' | 'translation';
   title?: string;
 };
-export type NotificationIntent = { chatId: string; target?: ReaderTarget };
+export type NotificationIntent = { chatId: string; target?: ReaderDestination };
 export function notificationIntent(value: unknown): NotificationIntent | null {
   if (!value || typeof value !== 'object') return null;
   const body = value as Record<string, unknown>;
@@ -56,7 +56,8 @@ export function notificationIntent(value: unknown): NotificationIntent | null {
     target: {
       chatId: body.chatId,
       sourceId: body.sourceId,
-      representation: body.representation === 'translation' ? 'translation' : 'original',
+      // Older workers post 'original' for any notification without a translation.
+      ...(body.representation === 'translation' ? { representation: 'translation' } : {}),
     },
   };
 }

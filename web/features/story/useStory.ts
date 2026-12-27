@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { SceneDeletionResult } from '#contracts';
 import { readerConversation } from '../../../core/reader-conversation.js';
-import {
-  readerTargetFromUrl,
-  readerTargetUrl,
-  type ReaderTarget,
-} from '../../../core/reader-target.js';
+import { readerTargetFromUrl, readerTargetUrl } from '../../../core/reader-target.js';
 import type { SceneContext } from '../../../core/scene-context.js';
 import { applySceneContext } from './reader-page-cache.js';
 import type { RunReceipt, Source } from '../../../core/types.js';
@@ -46,7 +42,7 @@ export type StorySession = {
 };
 
 const lastWorkspaceKey = storageKeys.lastWorkspace;
-function semanticReaderTarget(search: string): ReaderTarget | null {
+function semanticReaderTarget(search: string): ReaderNavigationTarget | null {
   const params = new URLSearchParams(search);
   return ['mode', 'anchor', 'contentHash', 'position'].some((key) => params.has(key))
     ? readerTargetFromUrl(search)
@@ -322,7 +318,12 @@ export function useStory() {
     loader.savePosition();
     draft.rememberCursor();
     setReaderTarget({ ...target });
-    writeOptionalStorage('session', storageKeys.readerMode(target.sourceId), target.representation);
+    if (target.representation)
+      writeOptionalStorage(
+        'session',
+        storageKeys.readerMode(target.sourceId),
+        target.representation
+      );
     if (replace) history.replaceState(null, '', readerTargetUrl(target));
     else history.pushState(null, '', readerTargetUrl(target));
     navigate({

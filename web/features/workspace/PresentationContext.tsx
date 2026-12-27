@@ -23,6 +23,7 @@ import {
   VISUAL_SCALE_CHOICES,
 } from '../reader/visuals/visual-state.js';
 import { ReadingPreferencesContext } from '../reader/ReadingPreferencesContext.js';
+import type { ReaderMode } from '../reader/scene-text-draft.js';
 import {
   MIN_CENTER_WIDTH,
   preferredReaderWidth,
@@ -57,8 +58,8 @@ export type PresentationState = {
   setReaderPageSize: (value: ReaderPageSize) => void;
   enterSend: boolean;
   setEnterSend: (value: boolean) => void;
-  readingLanguage: string;
-  setReadingLanguage: (value: string) => void;
+  readingLanguage: ReaderMode;
+  setReadingLanguage: (value: ReaderMode) => void;
   illustrationsCollapsed: boolean;
   setIllustrationsCollapsed: (value: boolean) => void;
   visualDensity: ReaderVisualDensityChoice;
@@ -157,7 +158,7 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
     storageKeys.enterSend,
     () => readPresentationChoice(storageKeys.enterSend, ['true', 'false'], 'false') === 'true'
   );
-  const [readingLanguage, setReadingLanguage] = usePresentationSetting<string>(
+  const [readingLanguage, setReadingLanguage] = usePresentationSetting<ReaderMode>(
     storageKeys.readingLanguage,
     () =>
       readPresentationChoice(
