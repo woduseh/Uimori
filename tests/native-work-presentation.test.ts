@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -176,9 +176,13 @@ describe('NativeWork.presentation validation, schema & bundle boundary', () => {
     }
   });
 
-  test('core/native-work.ts never statically imports #story-ui (bundle-size boundary)', () => {
-    const source = readFileSync(join(ROOT, 'core', 'native-work.ts'), 'utf8');
-    expect(source).not.toMatch(/from\s+['"]#story-ui['"]/u);
+  test('native work modules never statically import #story-ui (bundle-size boundary)', () => {
+    const core = join(ROOT, 'core');
+    const files = readdirSync(core).filter((name) => /^native-work(?:-.*)?\.ts$/u.test(name));
+    expect(files).toContain('native-work.ts');
+    for (const name of files) {
+      expect(readFileSync(join(core, name), 'utf8'), name).not.toMatch(/from\s+['"]#story-ui['"]/u);
+    }
   });
 });
 
