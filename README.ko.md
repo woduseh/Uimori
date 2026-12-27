@@ -9,9 +9,9 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v1.3.1` · DB 스키마 34**
+> **현재 버전 `v1.3.2` · DB 스키마 34**
 >
-> 작업실 복원 순서와 작품 스크립트가 유료 모델을 호출할 수 있는 조건을 도움말에 반영했어요. v1.3.0 사용자는 별도 이관이 필요 없어요. 이전 버전에서 업데이트한다면 [DB 이관 경로](docs/UPDATES.md#구형-db-이관-경로)를 먼저 확인하고 첫 집필 전에 창작 프롬프트와 작품의 인식 경계를 살펴보세요. [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md) · [업데이트 안내](docs/UPDATES.md)
+> 본문·삽화 알림이나 갤러리에서 장면을 열 때 원문으로 고정되던 문제를 고쳤어요. [원고의 기본 보기](docs/READING.md#장면-메뉴와-번역-조작)를 바꾸면 열어 둔 채팅에도 바로 적용돼요. v1.3.0과 v1.3.1에서는 별도 이관이 필요 없어요. 이전 버전에서 업데이트한다면 [DB 이관 경로](docs/UPDATES.md#구형-db-이관-경로)를 먼저 확인하고 첫 집필 전에 창작 프롬프트와 작품의 인식 경계를 살펴보세요. [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 화면 미리보기
 
@@ -25,11 +25,11 @@
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v1.3.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v1.3.2` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v1.3.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v1.3.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
