@@ -59,7 +59,7 @@ export function saveIllustrationReferenceAssignments(
           chatId,
           text(item.imageId, 'image ID', 100)
         );
-        const asset = store.product.reuseIllustrationAsset(chatId, image);
+        const asset = store.assets.reuseIllustration(chatId, image);
         ref = asset.id;
         titles.set(ref, asset.title);
       } else {

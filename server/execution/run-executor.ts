@@ -199,7 +199,7 @@ export function createRunExecutor({
           onInput: (input) => {
             store.input(id, input);
             if (run.snapshot.profile && !run.snapshot.profile.models.main)
-              store.product.mockAttempt(run.chatId, id, null, 'main', input);
+              store.attempts.mock(run.chatId, id, null, 'main', input);
           },
           onToolStart: (event) =>
             startToolDiagnostic(
@@ -243,7 +243,7 @@ export function createRunExecutor({
               )
                 throw new Error('Invalid Batch attempt recovery');
               store.product.authorize(target.connection);
-              return store.product.resumeAttempt(resumeAttemptId, { kind: 'run', id }, wire);
+              return store.attempts.resume(resumeAttemptId, { kind: 'run', id }, wire);
             }
             if (wire.judgment) {
               assertJudgmentRuntimeWire(wire, judgment);
@@ -251,7 +251,7 @@ export function createRunExecutor({
               if (wire.judgment.kind === 'main-refusal') {
                 if (!current.mainJudgment) throw new Error('Missing main judgment input');
                 validateMainJudgmentWire(current.mainJudgment, wire);
-                return store.product.startAttempt(run.chatId, id, null, wire);
+                return store.attempts.start(run.chatId, id, null, wire);
               }
               const judgmentRequest = readJudgmentRequest(wire);
               if (
@@ -262,7 +262,7 @@ export function createRunExecutor({
                 !loreSelectionAttemptInputHashes(current).includes(wire.judgment.inputHash)
               )
                 throw new Error('Invalid judgment attempt');
-              return store.product.startAttempt(run.chatId, id, null, wire);
+              return store.attempts.start(run.chatId, id, null, wire);
             }
             const target =
               wire.role === 'context'
@@ -271,11 +271,11 @@ export function createRunExecutor({
                   ? resolveMainWebSearchTarget(run.snapshot.profile)
                   : run.snapshot.profile?.models.main;
             if (target) store.product.authorize(target.connection);
-            return store.product.startAttempt(run.chatId, id, null, wire);
+            return store.attempts.start(run.chatId, id, null, wire);
           },
           onAttemptFinish: (attempt, result) => {
             if (signal.aborted && hasBatchAttempt(store, attempt)) return;
-            store.product.finishAttempt(attempt, result);
+            store.attempts.finish(attempt, result);
           },
         };
         const assertCurrent = () => {

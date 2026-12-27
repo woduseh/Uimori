@@ -210,7 +210,7 @@ describe('v0.68.2 targeted hardening', () => {
     expect(keyBase).not.toBe(keyEntityChanged);
   });
 
-  test('product.attempts parses request and response fields accurately', () => {
+  test('AttemptStore.list parses request and response fields accurately', () => {
     const { store } = setupStore();
     const chat = createFixtureChat(store, 'Attempts Parse Chat');
     const now = new Date().toISOString();
@@ -244,7 +244,7 @@ describe('v0.68.2 targeted hardening', () => {
         now
       );
 
-    const [attempt] = store.product.attempts(chat.id);
+    const [attempt] = store.attempts.list(chat.id);
     expect(attempt?.estimatedCost).toBe(0.0123);
     expect(attempt?.pricingSnapshot).toEqual({ inputPerMillion: 1 });
     expect(attempt?.pricingStartedAt).toBe(now);

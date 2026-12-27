@@ -20,6 +20,7 @@
 - **서버 진입·라우트·오류**: `server/index.ts`, `server/app.ts`, `server/app-errors.ts`
 - **SQLite 스키마·마이그레이션·백업**: `server/db/schema-ddl.ts`(정본 DDL), `server/db/database-schema.ts`(`DATABASE_SCHEMA_VERSION`·마이그레이션), `server/store.ts`, `server/db/backup-service.ts`, `server/db/restore-backup.ts`, `server/db/blob-store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`)
 - **서재·리소스·보조 작업**: `server/library/product-store.ts`, `server/library/product-auxiliary.ts`, `web/features/library/PromptLibrary.tsx`
+- **채팅 이미지와 실행 기록**: `server/chat/chat-asset-store.ts`는 채팅에 올린 이미지와 삽화 재사용을 맡는다. `server/execution/attempt-store.ts`는 모델 호출 기록, 배치 재개, 사용량만 보존하는 경우의 정산을 맡는다.
 - **설정·검색**은 `web/features/settings/settings-categories.ts`에서 앱·채팅 항목을 찾고 `web/features/settings/settings-search.ts`, `web/features/workspace/CommandPalette.tsx`에서 검색과 이동을 확인한다. `tests/settings-search.test.ts`와 `npm run verify -- chat --grep "settings item search|app settings separate" --visual`로 초성·IME·초안 보존·모바일 이동을 확인한다.
 - **작품 작성과 실행**은 아래 표에서 증상별로 따라간다.
 

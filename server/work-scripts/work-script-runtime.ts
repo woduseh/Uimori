@@ -564,7 +564,7 @@ export function createWorkScriptAuxBridge(
           store.product.authorize(connection);
         },
         onWire: (wire) => {
-          attemptId = store.product.startAttempt(
+          attemptId = store.attempts.start(
             params.chatId,
             params.runId ?? null,
             null,
@@ -584,12 +584,12 @@ export function createWorkScriptAuxBridge(
         },
       });
       if (attemptId) {
-        store.product.finishAttempt(attemptId, result);
+        store.attempts.finish(attemptId, result);
         releaseAttemptById(store.db, attemptId);
       }
     } catch (error) {
       if (attemptId && !result) {
-        store.product.finishAttempt(attemptId, uncertainAttemptResult(controller.signal.aborted));
+        store.attempts.finish(attemptId, uncertainAttemptResult(controller.signal.aborted));
         releaseAttemptById(store.db, attemptId);
       }
       const message = error instanceof Error ? error.message : String(error);

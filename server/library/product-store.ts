@@ -1,10 +1,6 @@
-import { inferUsageKind, usageOnlyWire, usageOnlyResult } from '../providers/usage-accounting.js';
-import type { UsageKind } from '#contracts';
 import { compareConnectionDisplayOrder, compareModelDisplayOrder } from '../../core/model-order.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { mapNativeWorkPortableTexts } from '../../core/portable-media-refs.js';
-import { storeImage, type StoredImage } from '../illustration/image-storage.js';
-import { readExternalBlob } from '../db/blob-store.js';
 import { queueImageCleanup } from '../db/unused-data.js';
 import { buildVersionMetadata } from '../db/version-summary.js';
 import { saveConnection } from '../providers/provider-connections.js';
@@ -24,8 +20,6 @@ import {
 } from '../request-validation.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
-import { estimateCost } from '../../core/pricing-estimate.js';
-import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { translationPolicy } from '../../core/translation-settings.js';
 import {
   currentModelRoutes,
@@ -44,7 +38,7 @@ import { generationFromModel } from '../../core/model-capabilities.js';
 import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
 import { randomUUID, createHash } from 'node:crypto';
 import type { Store } from '../store.js';
-import type { ChatAssetDetails, UpdateChatProfile } from '#contracts';
+import type { UpdateChatProfile } from '#contracts';
 import { modelRefSchema } from '#contracts/operations';
 import type { IllustrationPreset } from '../../core/illustration-presets.js';
 import type { Palette } from '../../core/theme-palettes.js';
@@ -64,11 +58,8 @@ import {
   type Connection,
   type ModelPreset,
   type Library,
-  type Asset,
-  type Attempt,
 } from '../../core/product.js';
 import type { RunSnapshot, Resource } from '../../core/types.js';
-import type { ProviderResult, WireRecord } from '../../core/transport.js';
 import {
   isProviderSetting,
   SAVED_MODEL_INPUT_KEYS,
@@ -122,7 +113,6 @@ import { independentTextMedia } from '../chat/chat-media.js';
 import { pruneEntityProjectionImagesInTransaction } from './narrative-graph-store.js';
 import { validateNativeWork, type NativeWork } from '../../core/native-work.js';
 import { assertPackageImageReferences } from '../illustration/package-image-references.js';
-import { decodeImage } from '../illustration/package-images.js';
 import { assertPackageMediaReferences } from './package-media.js';
 import { validateLoreContextPolicy } from '../../core/lore-context.js';
 import type { WorkSession } from '../../core/work-fields.js';
@@ -1484,392 +1474,6 @@ export class ProductStore {
       throw new AppError(403, 'PROVIDER_CONNECTION_UNAVAILABLE');
     return structuredClone(connection);
   }
-  startAttempt(
-    chatId: string | null,
-    runId: string | null,
-    jobId: string | null,
-    request: WireRecord,
-    accounting?: { kind?: UsageKind; retainContent?: boolean }
-  ) {
-    const id = randomUUID();
-    const numericOnly = accounting?.retainContent === false;
-    const safe = numericOnly ? usageOnlyWire(request) : structuredClone(request);
-    if (
-      safe.body &&
-      typeof safe.body === 'object' &&
-      !Array.isArray(safe.body) &&
-      'opaqueState' in safe.body
-    )
-      safe.body.opaqueState = '[provider continuation withheld]';
-    this.db
-      .prepare(
-        "INSERT INTO attempts(id,chat_id,run_id,job_id,role,connection_id,model_id,status,request,started_at,usage_kind,usage_detached) VALUES(?,?,?,?,?,?,?,'running',?,?,?,?)"
-      )
-      .run(
-        id,
-        chatId,
-        runId,
-        jobId,
-        request.role,
-        request.connectionId,
-        request.modelId,
-        json(safe),
-        new Date().toISOString(),
-        accounting?.kind ?? inferUsageKind(request),
-        numericOnly ? 1 : 0
-      );
-    return id;
-  }
-  resumeAttempt(id: string, owner: { kind: 'run' | 'job'; id: string }, request: WireRecord) {
-    const row = this.db
-      .prepare('SELECT run_id,job_id,role,connection_id,model_id,request FROM attempts WHERE id=?')
-      .get(id) as Row | undefined;
-    const ownerColumn = owner.kind === 'run' ? 'run_id' : 'job_id';
-    const batch = this.db
-      .prepare(
-        `SELECT 1 FROM provider_batches WHERE attempt_id=? AND owner_kind=? AND ${ownerColumn}=?`
-      )
-      .get(id, owner.kind, owner.id);
-    const previous = row ? parse(row.request) : null;
-    const rowOwnerId = owner.kind === 'run' ? row?.run_id : row?.job_id;
-    if (
-      !row ||
-      !batch ||
-      rowOwnerId !== owner.id ||
-      row.role !== request.role ||
-      row.connection_id !== request.connectionId ||
-      row.model_id !== request.modelId ||
-      previous?.protocol !== request.protocol ||
-      previous?.bodySha256 !== request.bodySha256 ||
-      previous?.stablePrefixSha256 !== request.stablePrefixSha256 ||
-      previous?.executionMode !== 'batch'
-    )
-      throw new HttpError(409, 'Batch attempt recovery mismatch');
-    return id;
-  }
-  finishAttempt(id: string, result: ProviderResult) {
-    try {
-      this.writeFinishedAttempt(id, result);
-    } catch (error) {
-      const failureLabel = reportUnexpectedFailure('attempt-finish', error);
-      try {
-        this.writeFinishedAttemptFallback(id, result, failureLabel);
-      } catch (fallbackError) {
-        reportUnexpectedFailure('attempt-finish', fallbackError);
-      }
-      throw error;
-    }
-  }
-  private estimateAttemptCost(requestText: unknown, usage: ProviderResult['usage']) {
-    const request = parse(requestText);
-    const anthropicBatch =
-      request?.executionMode === 'batch' && request?.protocol === 'anthropic-messages-v1';
-    const rawUsage = usage.raw;
-    const reportedTier =
-      rawUsage !== null &&
-      typeof rawUsage === 'object' &&
-      !Array.isArray(rawUsage) &&
-      typeof rawUsage.service_tier === 'string'
-        ? rawUsage.service_tier
-        : undefined;
-    const snapshotTier = request?.pricingSnapshot?.serviceTier;
-    const actualTier =
-      anthropicBatch && snapshotTier === 'batch'
-        ? 'batch'
-        : anthropicBatch && reportedTier === 'batch' && snapshotTier !== 'batch'
-          ? 'standard'
-          : reportedTier;
-    let estimatedCost = estimateCost(request?.pricingSnapshot, usage, actualTier);
-    if (
-      anthropicBatch &&
-      request?.pricingSnapshot?.serviceTier !== 'batch' &&
-      estimatedCost.status !== 'unavailable'
-    )
-      estimatedCost = {
-        ...estimatedCost,
-        usd: estimatedCost.usd === null ? null : estimatedCost.usd * 0.5,
-        subtotalUsd: estimatedCost.subtotalUsd * 0.5,
-        lines: estimatedCost.lines.map((line) => ({
-          ...line,
-          rate: line.rate === null ? null : line.rate * 0.5,
-          usd: line.usd === null ? null : line.usd * 0.5,
-        })),
-        notes: [...estimatedCost.notes, 'ANTHROPIC_BATCH_50_PERCENT'],
-      };
-    return { request, estimatedCost };
-  }
-  private writeFinishedAttemptFallback(id: string, result: ProviderResult, failureLabel: string) {
-    const number = (value: unknown) =>
-      typeof value === 'number' && Number.isFinite(value) ? value : null;
-    const status = typeof result?.status === 'string' ? result.status : 'error';
-    let row: Row | undefined;
-    try {
-      row = this.db.prepare('SELECT request,usage_detached FROM attempts WHERE id=?').get(id) as
-        | Row
-        | undefined;
-    } catch {
-      row = undefined;
-    }
-    let request: Row | null = null;
-    let estimatedCost: ReturnType<typeof estimateCost> | undefined;
-    try {
-      request = row ? parse(row.request) : null;
-      if (result?.usage && typeof result.usage === 'object') {
-        estimatedCost = this.estimateAttemptCost(row?.request, result.usage).estimatedCost;
-      }
-    } catch {
-      estimatedCost = undefined;
-    }
-    const rawCode = result?.error?.code;
-    const safeCode =
-      typeof rawCode === 'string' && /^[A-Z][A-Z0-9_]{1,95}$/u.test(rawCode) ? rawCode : null;
-    const errorCode =
-      row?.usage_detached && request?.diagnosticRetention !== 'safe-code-v1' ? null : safeCode;
-    const rawPriceRevision = result?.usage?.priceRevision;
-    const priceRevision =
-      !row?.usage_detached && typeof rawPriceRevision === 'string' && rawPriceRevision.length <= 128
-        ? rawPriceRevision
-        : null;
-    const finishedAt = new Date().toISOString();
-    let responseJson: string;
-    try {
-      responseJson = json({
-        status,
-        ...(estimatedCost ? { estimatedCost } : {}),
-        executionDiagnostic: { finishedAt, failureLabel },
-      });
-    } catch {
-      responseJson = json({
-        status,
-        executionDiagnostic: { finishedAt, failureLabel },
-      });
-    }
-    this.db
-      .prepare(
-        `UPDATE attempts SET status=?,input_tokens=?,output_tokens=?,cost_usd=?,price_revision=?,error=?,
-          estimated_usd=?,estimated_subtotal_usd=?,estimate_status=?,response=?,
-          request=CASE WHEN usage_detached=1 AND json_type(request,'$.judgment.kind')='text' THEN json_object('judgment',json_object('kind',json_extract(request,'$.judgment.kind'))) WHEN usage_detached=1 AND json_extract(request,'$.executionMode')='batch' THEN json_object('executionMode','batch') WHEN usage_detached=1 THEN '{}' ELSE request END
-          WHERE id=? AND status='running'`
-      )
-      .run(
-        status,
-        number(result?.usage?.inputTokens),
-        number(result?.usage?.outputTokens),
-        number(result?.usage?.costUsd),
-        priceRevision,
-        errorCode,
-        estimatedCost ? number(estimatedCost.usd) : null,
-        estimatedCost ? number(estimatedCost.subtotalUsd) : null,
-        estimatedCost?.status ?? null,
-        responseJson,
-        id
-      );
-  }
-  private writeFinishedAttempt(id: string, result: ProviderResult) {
-    const row = this.db
-      .prepare('SELECT request,usage_detached,started_at FROM attempts WHERE id=?')
-      .get(id) as Row | undefined;
-    const { request, estimatedCost } = this.estimateAttemptCost(row?.request, result.usage);
-    const finishedAt = new Date().toISOString();
-    const elapsedMs = Date.parse(finishedAt) - Date.parse(String(row?.started_at));
-    const { timing, faults, ...reported } = result;
-    const executionDiagnostic = {
-      finishedAt,
-      elapsedMs: Number.isFinite(elapsedMs) && elapsedMs >= 0 ? elapsedMs : null,
-      ...(faults?.length ? { faults } : {}),
-      ...Object.fromEntries(
-        (
-          [
-            'firstByteMs',
-            'firstTextMs',
-            'firstThoughtMs',
-            'streamMs',
-            'requestBytes',
-            'responseBytes',
-          ] as const
-        ).flatMap((key) => {
-          const value = timing?.[key];
-          return typeof value === 'number' && Number.isFinite(value) && value >= 0
-            ? [[key, value]]
-            : [];
-        })
-      ),
-    };
-    const safeDetachedError =
-      request?.diagnosticRetention === 'safe-code-v1' &&
-      typeof result.error?.code === 'string' &&
-      /^[A-Z][A-Z0-9_]{1,95}$/u.test(result.error.code)
-        ? result.error.code
-        : null;
-    const safe = {
-      ...structuredClone(reported),
-      estimatedCost,
-      opaqueState: result.opaqueState === null ? null : '[provider continuation withheld]',
-      executionDiagnostic,
-    };
-    this.db
-      .prepare(
-        "UPDATE attempts SET status=?,response=?,input_tokens=?,output_tokens=?,cost_usd=?,raw_usage=?,price_revision=?,error=?,estimated_usd=?,estimated_subtotal_usd=?,estimate_status=?,request=CASE WHEN usage_detached=1 AND json_type(request,'$.judgment.kind')='text' THEN json_object('judgment',json_object('kind',json_extract(request,'$.judgment.kind'))) WHEN usage_detached=1 AND json_extract(request,'$.executionMode')='batch' THEN json_object('executionMode','batch') WHEN usage_detached=1 THEN '{}' ELSE request END WHERE id=? AND status='running'"
-      )
-      .run(
-        result.status,
-        json(
-          row?.usage_detached
-            ? {
-                ...usageOnlyResult(result, estimatedCost),
-                ...(safeDetachedError ? { error: { code: safeDetachedError } } : {}),
-                executionDiagnostic,
-              }
-            : safe
-        ),
-        result.usage.inputTokens,
-        result.usage.outputTokens,
-        result.usage.costUsd,
-        row?.usage_detached ? null : json(result.usage.raw),
-        row?.usage_detached ? null : result.usage.priceRevision,
-        row?.usage_detached ? safeDetachedError : (result.error?.code ?? null),
-        estimatedCost.usd,
-        estimatedCost.subtotalUsd,
-        estimatedCost.status,
-        id
-      );
-  }
-  mockAttempt(
-    chatId: string,
-    runId: string | null,
-    jobId: string | null,
-    role: string,
-    input: unknown
-  ) {
-    const id = randomUUID();
-    this.db
-      .prepare(
-        "INSERT INTO attempts(id,chat_id,run_id,job_id,role,connection_id,model_id,status,request,is_synthetic) VALUES(?,?,?,?,?,'local-scripted','deterministic-fixture','mock',?,1)"
-      )
-      .run(id, chatId, runId, jobId, role, json({ mock: true, input }));
-    return id;
-  }
-  attempts(chatId: string): Attempt[] {
-    return (
-      this.db.prepare('SELECT * FROM attempts WHERE chat_id=? ORDER BY rowid').all(chatId) as Row[]
-    ).map((r) => {
-      const request = parse(r.request);
-      const response = parse(r.response);
-      return {
-        id: r.id,
-        runId: r.run_id,
-        jobId: r.job_id,
-        role: r.role,
-        connectionId: r.connection_id,
-        modelId: r.model_id,
-        status: r.status,
-        inputTokens: r.input_tokens,
-        outputTokens: r.output_tokens,
-        costUsd: r.cost_usd,
-        estimatedCost: response?.estimatedCost,
-        pricingSnapshot: request?.pricingSnapshot,
-        pricingStartedAt: request?.pricingStartedAt,
-        rawUsage: parse(r.raw_usage),
-        priceRevision: r.price_revision,
-        error: r.error,
-        request,
-        response,
-      };
-    });
-  }
-  assets(chatId?: string, includeHidden = false): Asset[] {
-    const visible = includeHidden
-      ? ''
-      : " AND NOT EXISTS (SELECT 1 FROM library_hidden WHERE kind='asset' AND id=assets.id)";
-    return (
-      (chatId
-        ? this.db.prepare(`SELECT body FROM assets WHERE chat_id=?${visible}`).all(chatId)
-        : this.db.prepare(`SELECT body FROM assets WHERE 1=1${visible}`).all()) as Row[]
-    ).map((r) => parse(r.body));
-  }
-  asset(id: string) {
-    const r = this.db
-      .prepare(
-        'SELECT a.body,a.hash,i.bytes FROM assets a JOIN image_blobs i ON i.hash=a.hash WHERE a.id=?'
-      )
-      .get(id) as Row | undefined;
-    if (!r) throw new AppError(404, 'IMAGE_NOT_FOUND');
-    const bytes = readExternalBlob(this.db, String(r.hash), r.bytes as Uint8Array | null);
-    if (!bytes) throw new AppError(404, 'IMAGE_NOT_FOUND');
-    return { asset: parse(r.body) as Asset, bytes };
-  }
-  createAsset(
-    chatId: string,
-    {
-      mime,
-      base64,
-      generationMeta,
-      ...details
-    }: ChatAssetDetails & {
-      mime: string;
-      base64: string;
-      generationMeta?: StoredImage['generationMeta'];
-    }
-  ) {
-    this.store.writableChat(chatId);
-    const image = decodeImage(mime, base64);
-    return this.insertAsset(chatId, image.mime, image.hash, details, {
-      ...image,
-      ...(generationMeta ? { generationMeta } : {}),
-    });
-  }
-  writableAsset(chatId: string, assetId: string): Asset {
-    this.store.writableChat(chatId);
-    const row = this.db
-      .prepare('SELECT body FROM assets WHERE id=? AND chat_id=?')
-      .get(assetId, chatId) as Row | undefined;
-    if (!row || this.isHidden('asset', assetId)) throw new AppError(409, 'REVISION_CONFLICT');
-    return parse(row.body) as Asset;
-  }
-
-  reuseIllustrationAsset(chatId: string, image: { hash: string; mime: string; caption: string }) {
-    const row = this.db
-      .prepare(`SELECT body FROM assets a WHERE chat_id=? AND hash=?
-      AND NOT EXISTS (SELECT 1 FROM library_hidden WHERE kind='asset' AND id=a.id)
-      ORDER BY rowid LIMIT 1`)
-      .get(chatId, image.hash);
-    if (row) return parse(row.body) as Asset;
-    const caption = image.caption.trim();
-    const asset = this.insertAsset(chatId, image.mime, image.hash, {
-      title: caption.slice(0, 200).replace(/[\uD800-\uDBFF]$/u, '') || '삽화',
-      description: caption.slice(0, 2000).replace(/[\uD800-\uDBFF]$/u, ''),
-      actor: '',
-      outfit: '',
-      location: '',
-      allowedUse: 'profile',
-    });
-    this.store.event(chatId, 'asset.created', asset.id);
-    return asset;
-  }
-
-  private insertAsset(
-    chatId: string,
-    mime: string,
-    hash: string,
-    details: ChatAssetDetails,
-    upload?: StoredImage
-  ) {
-    const id = randomUUID();
-    const result: Asset = {
-      id,
-      chatId,
-      revision: 1,
-      ...details,
-      mime,
-      hash,
-      url: `/api/assets/${id}`,
-    };
-    if (upload) storeImage(this.db, upload);
-    this.db
-      .prepare('INSERT INTO assets VALUES(?,?,?,?)')
-      .run(id, chatId, json(result), result.hash);
-    return result;
-  }
   library(): Library & { connections: Connection[] };
   library(summary: boolean): Library;
   library(summary = false): Library {
@@ -1907,7 +1511,7 @@ export class ProductStore {
           }))
         : connections,
       models,
-      assets: summary ? [] : this.assets(),
+      assets: summary ? [] : this.store.assets.list(),
     };
   }
 }

@@ -133,11 +133,11 @@ export async function suggestSceneTitle(
         beforeTurn: authorize,
         onWire: (wire) => {
           authorize();
-          attemptId = store.product.startAttempt(source.chatId, source.runId, null, wire);
+          attemptId = store.attempts.start(source.chatId, source.runId, null, wire);
         },
       });
       if (attemptId) {
-        store.product.finishAttempt(attemptId, result);
+        store.attempts.finish(attemptId, result);
         releaseAttemptById(store.db, attemptId);
       }
       const firstLine = result.text
@@ -155,7 +155,7 @@ export async function suggestSceneTitle(
     } catch (error) {
       if (attemptId && !result) {
         try {
-          store.product.finishAttempt(attemptId, {
+          store.attempts.finish(attemptId, {
             status: 'error',
             text: '',
             toolCalls: [],

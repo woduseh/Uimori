@@ -250,13 +250,13 @@ export function illustrationProfileExtractorRoutes(
             timeoutMs,
             beforeTurn: authorize,
             onWire: (wire) => {
-              attemptId = store.product.startAttempt(chatId, null, null, wire, {
+              attemptId = store.attempts.start(chatId, null, null, wire, {
                 kind: 'script',
                 retainContent: false,
               });
             },
           });
-          if (attemptId) store.product.finishAttempt(attemptId, result);
+          if (attemptId) store.attempts.finish(attemptId, result);
           finished = true;
           if (timeout.aborted) throw new HttpError(504, 'Profile extraction timed out');
           if (signal.aborted) throw new HttpError(408, 'Profile extraction cancelled');
@@ -275,7 +275,7 @@ export function illustrationProfileExtractorRoutes(
           return { profiles: sanitizeExtractedIllustrationProfiles(result.text) };
         } catch (error) {
           if (attemptId && !finished) {
-            store.product.finishAttempt(attemptId, uncertainAttemptResult(signal.aborted));
+            store.attempts.finish(attemptId, uncertainAttemptResult(signal.aborted));
           }
           throw error;
         }

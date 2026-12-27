@@ -101,13 +101,13 @@ export function inputTranslationRoutes(app: FastifyInstance, store: Store, optio
             timeoutMs,
             beforeTurn: authorize,
             onWire: (wire) => {
-              attemptId = store.product.startAttempt(chatId, null, null, wire, {
+              attemptId = store.attempts.start(chatId, null, null, wire, {
                 kind: 'input-translation',
                 retainContent: false,
               });
             },
           });
-          if (attemptId) store.product.finishAttempt(attemptId, result);
+          if (attemptId) store.attempts.finish(attemptId, result);
           finished = true;
           if (timeout.aborted) throw new AppError(504, 'INPUT_TRANSLATION_TIMEOUT');
           if (signal.aborted) throw new AppError(408, 'INPUT_TRANSLATION_CANCELLED');
@@ -122,7 +122,7 @@ export function inputTranslationRoutes(app: FastifyInstance, store: Store, optio
           return { text: result.text, targetLanguage: language.code };
         } catch (error) {
           if (attemptId && !finished)
-            store.product.finishAttempt(attemptId, uncertainAttemptResult(signal.aborted));
+            store.attempts.finish(attemptId, uncertainAttemptResult(signal.aborted));
           throw error;
         }
       })();

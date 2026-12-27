@@ -581,8 +581,8 @@ test('faults are stored with the attempt as execution diagnostics and survive bo
       String(store.db.prepare('SELECT response FROM attempts WHERE id=?').get(id)!.response)
     );
 
-  const id = store.product.startAttempt(chat.id, null, null, wire);
-  store.product.finishAttempt(id, result);
+  const id = store.attempts.start(chat.id, null, null, wire);
+  store.attempts.finish(id, result);
 
   expect(stored(id)).not.toHaveProperty('faults');
   expect(stored(id).executionDiagnostic.faults).toEqual(result.faults);

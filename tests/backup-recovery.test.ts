@@ -170,7 +170,7 @@ test('an in-flight Batch is resumable only on the original, never on a snapshot 
   for (const kind of ['run', 'job'] as const) {
     const runId = kind === 'run' ? run.id : null;
     const jobId = kind === 'job' ? job.id : null;
-    const id = app.store.product.startAttempt(chat.id, runId, jobId, {
+    const id = app.store.attempts.start(chat.id, runId, jobId, {
       connectionId: 'batch',
       protocol: 'anthropic-messages-v1',
       role: kind === 'run' ? 'main' : 'translation',

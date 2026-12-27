@@ -221,7 +221,7 @@ test('a persisted closed gate holds recovered Batch execution until reopening', 
     })
   ).run;
   app.store.startRun(run.id);
-  const attempt = app.store.product.startAttempt(chat.id, run.id, null, {
+  const attempt = app.store.attempts.start(chat.id, run.id, null, {
     connectionId: 'anthropic',
     protocol: 'anthropic-messages-v1',
     role: 'main',

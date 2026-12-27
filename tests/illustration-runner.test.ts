@@ -459,7 +459,7 @@ describe('illustration runner through the Codex image turn', () => {
 test('one separate Codex planning call prepares every cut and passes each prompt unchanged to image generation', async () => {
   const store = createTestStore();
   const { chat, source } = chatWithSource(store);
-  const reference = store.product.createAsset(chat.id, {
+  const reference = store.assets.create(chat.id, {
     title: 'Mira character reference',
     mime: 'image/png',
     base64: PNG_BASE64,
@@ -1551,8 +1551,8 @@ test('a placement that ends unjudged keeps its paid attempt in the scene and cha
     .mockImplementation(placementAnswers);
   const { options } = hooks(store, {
     resolveJevCredential: jevKey,
-    onAttemptStart: (wire) => store.product.startAttempt(chat.id, null, null, wire),
-    onAttemptFinish: (id, result) => store.product.finishAttempt(id, result),
+    onAttemptStart: (wire) => store.attempts.start(chat.id, null, null, wire),
+    onAttemptFinish: (id, result) => store.attempts.finish(id, result),
   });
   expect(await runIllustrationJob(store, placement.id, 'worker', options)).toMatchObject({
     status: 'failed',

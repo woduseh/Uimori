@@ -369,14 +369,14 @@ test('MCP explains a failed run and refuses paid generation or control actions',
     bodySha256: 'synthetic',
     stablePrefixSha256: 'synthetic',
   };
-  store.product.startAttempt(
+  store.attempts.start(
     chat.id,
     run.id,
     null,
     { ...wire, modelId: model.modelId },
     { kind: 'writing' }
   );
-  store.product.startAttempt(
+  store.attempts.start(
     chat.id,
     run.id,
     null,

@@ -239,7 +239,7 @@ test('completion never reserves translation; manual save and demand remain free'
   expect(manual.result?.text).toBe('  Authored text  ');
   expect(store.requestTranslation(s.id).id).toBe(manual.id);
   expect(store.queuedJobs().includes(manual.id)).toBe(false);
-  expect(store.product.attempts(s.chatId)).toHaveLength(0);
+  expect(store.attempts.list(s.chatId)).toHaveLength(0);
 });
 test('CAS manual edit fences a late owned job while preserving prior execution evidence', () => {
   const store = createTestStore();
@@ -349,9 +349,9 @@ test('valid generated translation caches with zero further attempts; identity co
     }
   );
   expect(store.job(job.id).status).toBe('completed');
-  const count = store.product.attempts(s.chatId).length;
+  const count = store.attempts.list(s.chatId).length;
   expect(store.requestTranslation(s.id)).toMatchObject({ id: job.id, status: 'completed' });
-  expect(store.product.attempts(s.chatId)).toHaveLength(count);
+  expect(store.attempts.list(s.chatId)).toHaveLength(count);
   store.db
     .prepare(
       "UPDATE job_results SET result=json_set(result,'$.sourceHash','corrupt') WHERE job_id=?"

@@ -96,14 +96,14 @@ test('pruneExpiredExecutionInputs strips superseded and expired ended runs while
   const refusedRun = createRunFor(store, chat, 'First request', 'req-refused');
   store.startRun(refusedRun.id);
   store.input(refusedRun.id, { step: 1, prompt: 'LARGE_INPUT'.repeat(500) } as never);
-  const refusedAttempt = store.product.startAttempt(chat.id, refusedRun.id, null, wire('main'));
-  store.product.finishAttempt(refusedAttempt, finishedResult('refused', ''));
+  const refusedAttempt = store.attempts.start(chat.id, refusedRun.id, null, wire('main'));
+  store.attempts.finish(refusedAttempt, finishedResult('refused', ''));
   store.finishRun(refusedRun.id, 'refused', 'MAIN_RESPONSE_REFUSED', 'Refused partial');
 
   const retryRun = store.retryRun(refusedRun.id, 'req-retry').run;
   store.startRun(retryRun.id);
   store.input(retryRun.id, { step: 1, prompt: 'ACTIVE_PROMPT' } as never);
-  const activeAttempt = store.product.startAttempt(
+  const activeAttempt = store.attempts.start(
     chat.id,
     retryRun.id,
     null,
@@ -114,46 +114,46 @@ test('pruneExpiredExecutionInputs strips superseded and expired ended runs while
   const recentFailed = createRunFor(store, otherChat, 'Recent failure', 'req-recent-fail');
   store.startRun(recentFailed.id);
   store.input(recentFailed.id, { step: 1, prompt: 'RECENT_FAIL_INPUT' } as never);
-  const recentFailAttempt = store.product.startAttempt(
+  const recentFailAttempt = store.attempts.start(
     otherChat.id,
     recentFailed.id,
     null,
     wire('main', 'RECENT_FAIL_BODY')
   );
-  store.product.finishAttempt(recentFailAttempt, finishedResult('error', ''));
+  store.attempts.finish(recentFailAttempt, finishedResult('error', ''));
   store.finishRun(recentFailed.id, 'failed', 'HTTP_503');
 
   const oldChat = createFixtureChat(store, 'old-failed');
   const oldFailed = createRunFor(store, oldChat, 'Old failure', 'req-old-fail');
   store.startRun(oldFailed.id);
   store.input(oldFailed.id, { step: 1, prompt: 'OLD_FAIL_INPUT' } as never);
-  const oldFailAttempt = store.product.startAttempt(
+  const oldFailAttempt = store.attempts.start(
     oldChat.id,
     oldFailed.id,
     null,
     wire('main', 'OLD_FAIL_BODY')
   );
-  store.product.finishAttempt(oldFailAttempt, finishedResult('error', ''));
+  store.attempts.finish(oldFailAttempt, finishedResult('error', ''));
   store.finishRun(oldFailed.id, 'failed', 'HTTP_503');
   const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString();
   store.db.prepare('UPDATE runs SET updated_at=? WHERE id=?').run(tenDaysAgo, oldFailed.id);
 
   const doneChat = createFixtureChat(store, 'completed-late');
   const doneSource = completedSource(store, doneChat.id, 'Saved literary scene.');
-  const lateTitleAttempt = store.product.startAttempt(
+  const lateTitleAttempt = store.attempts.start(
     doneChat.id,
     doneSource.runId,
     null,
     wire('title', 'TITLE_BODY')
   );
-  store.product.finishAttempt(lateTitleAttempt, finishedResult('completed', 'Generated Title'));
-  const unlinkedAttempt = store.product.startAttempt(
+  store.attempts.finish(lateTitleAttempt, finishedResult('completed', 'Generated Title'));
+  const unlinkedAttempt = store.attempts.start(
     doneChat.id,
     null,
     null,
     wire('image', 'UNLINKED_BODY')
   );
-  store.product.finishAttempt(unlinkedAttempt, finishedResult('completed', 'Image Plan'));
+  store.attempts.finish(unlinkedAttempt, finishedResult('completed', 'Image Plan'));
 
   const report = pruneExpiredExecutionInputs(store.db);
   expect(report.runs).toBeGreaterThanOrEqual(2);
@@ -249,13 +249,8 @@ test('releaseCompletedJobInputs, releaseCompletedIllustrationInputs, and expired
     )
   ).toEqual({ text: '번역된 원고입니다.' });
 
-  const illusAttempt = store.product.startAttempt(
-    chat.id,
-    null,
-    null,
-    wire('illustration', 'ILLUS_REQ')
-  );
-  store.product.finishAttempt(illusAttempt, finishedResult('completed', 'cut plan'));
+  const illusAttempt = store.attempts.start(chat.id, null, null, wire('illustration', 'ILLUS_REQ'));
+  store.attempts.finish(illusAttempt, finishedResult('completed', 'cut plan'));
   const illusId = randomUUID();
   store.db
     .prepare(
@@ -288,13 +283,13 @@ test('releaseCompletedJobInputs, releaseCompletedIllustrationInputs, and expired
     ).detailsOmitted
   ).toBe(true);
 
-  const recentIllusAttempt = store.product.startAttempt(
+  const recentIllusAttempt = store.attempts.start(
     chat.id,
     null,
     null,
     wire('illustration', 'KEEP_ME')
   );
-  store.product.finishAttempt(recentIllusAttempt, finishedResult('error', ''));
+  store.attempts.finish(recentIllusAttempt, finishedResult('error', ''));
   const recentIllusId = randomUUID();
   store.db
     .prepare(
@@ -485,8 +480,8 @@ test('pruneExpiredExecutionInputs prunes superseded and non-retryable failed ill
   insMeta.run(`illustration-research:${retryableHash}`, JSON.stringify({ packages: ['ret'] }));
 
   const makeAttempt = (payload: string, errorCode: string) => {
-    const id = store.product.startAttempt(chat.id, null, null, wire('illustration', payload));
-    store.product.finishAttempt(id, {
+    const id = store.attempts.start(chat.id, null, null, wire('illustration', payload));
+    store.attempts.finish(id, {
       status: 'error',
       text: '',
       toolCalls: [],

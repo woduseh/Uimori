@@ -334,7 +334,7 @@ describe('chat transcript export and import', () => {
       );
       expect(references.map((item) => item.role)).toEqual(['bot', 'persona']);
       expect(references[0].id).toBe(references[1].id);
-      expect(owner.product.attempts(copied.id)).toEqual([]);
+      expect(owner.attempts.list(copied.id)).toEqual([]);
     }
   });
 

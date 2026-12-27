@@ -165,11 +165,11 @@ export class ChatTitleService {
         onWire: (wire) => {
           authorize();
           if (attempt) throw new ProviderContractError('TITLE_DUPLICATE_SEND');
-          attempt = this.store.product.startAttempt(chatId, runId, null, wire);
+          attempt = this.store.attempts.start(chatId, runId, null, wire);
         },
       });
       if (attempt) {
-        this.store.product.finishAttempt(attempt, result);
+        this.store.attempts.finish(attempt, result);
         releaseAttemptById(this.store.db, attempt);
       }
       const title = result.text.trim().replace(/\s+/gu, ' ').slice(0, 200);
@@ -184,7 +184,7 @@ export class ChatTitleService {
     } catch (error) {
       try {
         if (attempt && !result) {
-          this.store.product.finishAttempt(attempt, {
+          this.store.attempts.finish(attempt, {
             status: 'error',
             text: '',
             toolCalls: [],

@@ -103,7 +103,7 @@ function start(store: Store, chatId: string) {
 }
 function complete(store: Store, chatId: string) {
   const run = start(store, chatId);
-  const id = store.product.startAttempt(chatId, run.id, null, {
+  const id = store.attempts.start(chatId, run.id, null, {
     connectionId: 'synthetic-provider',
     modelId: 'synthetic-model',
     role: 'main',
@@ -115,7 +115,7 @@ function complete(store: Store, chatId: string) {
     bodySha256: 'synthetic',
     stablePrefixSha256: 'synthetic',
   });
-  store.product.finishAttempt(id, {
+  store.attempts.finish(id, {
     status: 'completed',
     text: 'SECRET_PROSE_CANARY',
     toolCalls: [],
@@ -449,7 +449,7 @@ test('automatic translation reserves with the source, delays notification and se
   await f.service.tick();
   expect(f.delivered).toEqual([]);
   const owned = f.store.claimJob(job!.id, 'auto-translation-test', {})!;
-  const attempt = f.store.product.startAttempt(chat.id, null, job!.id, {
+  const attempt = f.store.attempts.start(chat.id, null, job!.id, {
     connectionId: 'synthetic-provider',
     modelId: 'synthetic-model',
     role: 'translation',
@@ -461,7 +461,7 @@ test('automatic translation reserves with the source, delays notification and se
     bodySha256: 'synthetic',
     stablePrefixSha256: 'synthetic',
   });
-  f.store.product.finishAttempt(attempt, {
+  f.store.attempts.finish(attempt, {
     status: 'completed',
     text: '한국어 번역문',
     toolCalls: [],
