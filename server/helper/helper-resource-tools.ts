@@ -21,6 +21,7 @@ import {
   updateNativeRisuImages,
 } from '../../core/risu-native-assets.js';
 import {
+  isAnyNativeContent,
   isLegacyRisuContent,
   isNativeModuleContent,
   isNativePersonaContent,
@@ -44,26 +45,12 @@ import { deleteLibraryItem } from '../library/library-deletion.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { fields, number, text } from '../request-validation.js';
 import {
-  commitHelperAssetUpload,
-  commitHelperAssetUploadBatch,
-  deleteOrPruneHelperAsset,
   extractGraphInputFromSaveArgs,
-  normalizeNativeWorkModelForSave,
-  prepareHelperAssetUpload,
-  prepareHelperAssetUploadBatch,
+  normalizeNativeContentForSave,
   saveContentWithUnifiedGraph,
-  updateNativeContentImageMetadataInTransaction,
-  updateNativeWorkImageMetadataInTransaction,
-} from './helper-asset-tools.js';
+} from './helper-content-save.js';
+import { updateNativeContentImageMetadataInTransaction } from './helper-image-metadata.js';
 import { patchHelperResource, readHelperResource } from './helper-resource-editing.js';
-
-export {
-  commitHelperAssetUpload,
-  commitHelperAssetUploadBatch,
-  deleteOrPruneHelperAsset,
-  prepareHelperAssetUpload,
-  prepareHelperAssetUploadBatch,
-};
 
 const RESOURCE_KINDS = [
   'content',
@@ -286,17 +273,7 @@ export function updateImageMetadata(store: Store, args: Record<string, unknown>)
       }
       return item as Record<string, unknown>;
     });
-    if (isNativeWorkContent(content)) {
-      return summary(
-        updateNativeWorkImageMetadataInTransaction(
-          store,
-          content,
-          expectedRevision,
-          rawObjectUpdates
-        )
-      );
-    }
-    if (isNativePersonaContent(content) || isNativeModuleContent(content)) {
+    if (isAnyNativeContent(content)) {
       return summary(
         updateNativeContentImageMetadataInTransaction(
           store,
@@ -416,7 +393,7 @@ export function saveHelperResource(store: Store, args: Record<string, unknown>) 
     );
   }
   if (kind === 'content') {
-    const normalizedRawModel = normalizeNativeWorkModelForSave(
+    const normalizedRawModel = normalizeNativeContentForSave(
       saveArgs.model as Record<string, unknown> | undefined
     );
     const { cleanModel, graphInput } = extractGraphInputFromSaveArgs(

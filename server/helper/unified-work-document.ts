@@ -524,7 +524,7 @@ function promoteText(store: Store, value: unknown, fallback = ''): unknown {
 
 export function validateAndNormalizeUnifiedWorkOverlay(
   store: Store,
-  owner: LibraryContent,
+  owner: LibraryContent | null,
   cleanModel: ContentEditModel,
   rawGraph: PortableNarrativeGraph,
   removedEntityIds: ReadonlySet<string>,
@@ -554,11 +554,8 @@ export function validateAndNormalizeUnifiedWorkOverlay(
   // 1. Validate entities & build slug/id resolution map
   // Build post-patch image ID set once across all content formats (work, persona, module, legacy),
   // guarding against malformed pre-validation image lists so step 6 reports structured validation errors.
-  const candidateOwner: LibraryContent = {
-    ...(owner as object),
-    ...(nextModel as object),
-  } as LibraryContent;
-  const rawCandidateImages: unknown = contentImages(candidateOwner);
+  const candidate = owner ? ({ ...owner, ...nextModel } as LibraryContent) : nextModel;
+  const rawCandidateImages: unknown = contentImages(candidate);
   const validImageIds = new Set(
     Array.isArray(rawCandidateImages)
       ? rawCandidateImages

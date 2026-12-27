@@ -29,12 +29,12 @@ import type { RunSnapshot } from '../core/types.js';
 import { executeDbQuery } from '../server/db/db-query.js';
 import { currentChatTranslationGuide } from '../server/execution/translation-guide.js';
 import { diagnoseCode } from '../server/helper/helper-code-tools.js';
+import { commitHelperAssetUploads } from '../server/helper/helper-asset-tools.js';
+import { prepareHelperAssetUpload } from '../server/helper/helper-asset-input.js';
+import { deleteOrPruneHelperAsset } from '../server/helper/helper-asset-removal.js';
 import {
   cloneHelperResource,
-  commitHelperAssetUpload,
-  deleteOrPruneHelperAsset,
   patchSingleResource,
-  prepareHelperAssetUpload,
   readSingleResource,
   saveHelperResource,
   undoHelperResource,
@@ -286,8 +286,9 @@ describe('NativePersonaContent & NativeModuleContent independence', () => {
         title: '소아 사복',
         base64: ONE_PIXEL_PNG_BASE64,
       });
-      const uploaded = commitHelperAssetUpload(store, prepared) as { imageId: string };
-      expect(uploaded.imageId).toBe('soah-alt');
+      expect(commitHelperAssetUploads(store, [prepared]).items[0]).toMatchObject({
+        imageId: 'soah-alt',
+      });
 
       updateImageMetadata(store, {
         contentId: savedPersona.id,

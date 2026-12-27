@@ -10,7 +10,7 @@ import {
   withNativeWorkAudioTracks,
   type NativeWorkAudioTrack,
 } from '../core/native-work.js';
-import { deleteOrPruneHelperAsset } from '../server/helper/helper-asset-tools.js';
+import { deleteOrPruneHelperAsset } from '../server/helper/helper-asset-removal.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
 import { storeMediaBlob, validatePackageMediaBytes } from '../server/library/package-media.js';
 import { buildWorkAudioSummary } from '../server/work-scripts/work-script-runtime.js';

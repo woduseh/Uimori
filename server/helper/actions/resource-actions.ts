@@ -12,22 +12,23 @@ import { listHelperImages, readHelperImage } from '../helper-image-tools.js';
 import { patchHelperResources } from '../helper-resource-batch.js';
 import { readHelperEditor, readHelperTextPage } from '../helper-resource-editing.js';
 import { readHelperResources } from '../helper-resource-inspection.js';
-import { HELPER_ASSET_KINDS } from '../helper-asset-tools.js';
+import {
+  HELPER_ASSET_KINDS,
+  prepareHelperAssetUpload,
+  prepareHelperAssetUploadBatch,
+} from '../helper-asset-input.js';
+import { commitHelperAssetUploads } from '../helper-asset-tools.js';
+import { deleteOrPruneHelperAsset } from '../helper-asset-removal.js';
 import {
   checkpointHelperResource,
   cloneHelperResource,
-  commitHelperAssetUpload,
-  commitHelperAssetUploadBatch,
   deleteHelperResource,
-  deleteOrPruneHelperAsset,
   illustrationPresetGuide,
   listContents,
   listIllustrationPresets,
   listPromptPresets,
   listThemes,
   patchSingleResource,
-  prepareHelperAssetUpload,
-  prepareHelperAssetUploadBatch,
   readSingleResource,
   saveHelperResource,
   themeGuide,
@@ -500,8 +501,11 @@ export const resourceSaveTool: MultiActionToolDef<
       handler: async (args, ctx, rawArgs) => {
         const prepared = await prepareHelperAssetUpload(ctx.store, omitAction(args), ctx.signal);
         ctx.signal.throwIfAborted();
-        const result = runResourceMutation(ctx, 'resource_save', rawArgs, () =>
-          commitHelperAssetUpload(ctx.store, prepared)
+        const result = runResourceMutation(
+          ctx,
+          'resource_save',
+          rawArgs,
+          () => commitHelperAssetUploads(ctx.store, [prepared]).items[0]!
         );
         if (prepared.assetKind === 'theme-asset') {
           ctx.effects.emitEvent?.('theme.updated', { presentation: true });
@@ -519,9 +523,9 @@ export const resourceSaveTool: MultiActionToolDef<
         );
         ctx.signal.throwIfAborted();
         const result = runResourceMutation(ctx, 'resource_save', rawArgs, () =>
-          commitHelperAssetUploadBatch(ctx.store, preparedBatch)
+          commitHelperAssetUploads(ctx.store, preparedBatch)
         );
-        if (preparedBatch.hasThemeAsset) {
+        if (preparedBatch.some((item) => item.assetKind === 'theme-asset')) {
           ctx.effects.emitEvent?.('theme.updated', { presentation: true });
         }
         return result;
