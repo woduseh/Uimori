@@ -241,7 +241,7 @@ export function NativeWorkFields({
                 id={descId}
                 type="text"
                 maxLength={500}
-                placeholder="서재 목록에 표시할 짧은 소개를 적어 보세요."
+                placeholder="서재에 표시할 짧은 소개"
                 value={value.description}
                 onChange={(event) =>
                   onChange((current) => ({ ...current, description: event.target.value }))
@@ -262,7 +262,7 @@ export function NativeWorkFields({
                 id={premiseId}
                 className="studio-prose-area"
                 rows={6}
-                placeholder="이야기가 시작되는 상황, 중심 갈등, 분위기를 자유롭게 적어 보세요."
+                placeholder="시작 상황이나 중심 갈등"
                 value={work.premiseMd}
                 onChange={(event) =>
                   updateWork((current) => ({ ...current, premiseMd: event.target.value }))
@@ -283,7 +283,7 @@ export function NativeWorkFields({
                 id={worldId}
                 className="studio-prose-area studio-prose-area-tall"
                 rows={8}
-                placeholder="배경, 시대상, 규칙 등 작품 전체의 전제를 자유로운 글로 정리해 보세요."
+                placeholder="배경, 시대상, 세계의 규칙"
                 value={work.worldMd}
                 onChange={(event) =>
                   updateWork((current) => ({ ...current, worldMd: event.target.value }))

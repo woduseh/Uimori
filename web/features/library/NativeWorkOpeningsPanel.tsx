@@ -368,9 +368,7 @@ export function NativeWorkOpeningsPanel({
               </button>
             }
           >
-            {
-              '첫 장면 없이도 바로 입력으로 이야기를 시작할 수 있어요. 원하는 오프닝을 여러 개 등록해 둘 수도 있어요.'
-            }
+            {'비워 두면 자유 시작으로 열려요.'}
           </EmptyState>
         </div>
       ) : (
@@ -528,7 +526,7 @@ export function NativeWorkOpeningsPanel({
 
               <ToggleRow
                 label="새 채팅 목록에서 숨김"
-                description="켜면 새 채팅 모달과 첫 장면 갤러리에 표시하지 않아요. 전용 런처나 스크립트(selectOpening)에서는 그대로 호출할 수 있어요."
+                description="갤러리에서도 숨겨요. 런처와 스크립트에서는 계속 사용할 수 있어요."
                 checked={Boolean(selectedOpening.hidden)}
                 onChange={(checked) =>
                   updateOpening(selectedOpening.id, (current) => {
@@ -565,7 +563,7 @@ export function NativeWorkOpeningsPanel({
                     id={openingBodyId}
                     className="native-main-text studio-prose-area"
                     value={selectedOpening.textMd}
-                    placeholder="이야기의 첫 장면을 자유롭게 작성해 보세요."
+                    placeholder="첫 장면에 표시할 본문"
                     onChange={(event) =>
                       updateOpening(selectedOpening.id, (current) => ({
                         ...current,

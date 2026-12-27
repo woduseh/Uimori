@@ -79,6 +79,17 @@
   border-top: var(--hairline) solid var(--line);
 }
 
+@media (max-width: 359px) {
+  .native-creator-actions {
+    gap: 6px;
+  }
+
+  .native-creator-actions > button {
+    min-width: var(--control-h);
+    padding-inline: 8px;
+  }
+}
+
 .native-work-policy-card {
   display: grid;
   gap: 14px;

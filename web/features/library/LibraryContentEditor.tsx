@@ -943,14 +943,10 @@ export function ContentEditor({
           headerTitle="Risu 호환 내보내기 안내"
           onClose={() => setRisuExportNoticeOpen(false)}
         >
-          <p>
-            {
-              '네이티브 작품은 자료 백업(.uimori)으로 인물, 관계, 비밀 인식, 말투 예문까지 손실 없이 백업하고 복원할 수 있어요.'
-            }
-          </p>
+          <p>{'인물, 관계, 비밀 인식과 말투 예문은 자료 백업(.uimori)에 함께 저장돼요.'}</p>
           <p className="muted">
             {
-              'Risu 카드(.charx) 형식은 방향성 관계, 인물별 비밀 인식, 분기별 서사 상태를 표현할 수 없어 직접 내보내기를 지원하지 않아요.'
+              'Risu 카드(.charx)는 관계의 방향과 인물별 비밀 인식, 분기별 서사 상태를 담을 수 없어 내보내지 못해요.'
             }
           </p>
         </Dialog>

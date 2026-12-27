@@ -21,7 +21,7 @@ import {
 } from '../story/ContextBreakdown.js';
 import { ContextSummaryStatus } from '../story/ContextSummaryStatus.js';
 import { endpointRecord, queryKeys, type RecordSource } from '../../lib/query-client.js';
-import { RequestLoreEntries } from '../story/RequestLoreEntries.js';
+import { partialLoreNote, RequestLoreEntries } from '../story/RequestLoreEntries.js';
 import { DropdownIcon } from '../../ui/ui-icons.js';
 import './scene-usage.css';
 
@@ -328,11 +328,7 @@ export function SceneReceipt({
       {lore && loreOpen && (
         <div id={`${id}-lore`} className="scene-receipt-lore-detail">
           {lore.entries.length > 0 && <RequestLoreEntries entries={lore.entries} />}
-          {lore.status === 'partial' && (
-            <p>
-              {'스크립트나 프롬프트에서 변형된 자료는 포함 여부를 정확히 확인하지 못할 수 있어요.'}
-            </p>
-          )}
+          {lore.status === 'partial' && <p>{partialLoreNote}</p>}
           {loreDetails}
         </div>
       )}

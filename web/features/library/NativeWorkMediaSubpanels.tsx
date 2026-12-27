@@ -90,11 +90,7 @@ export function NativeWorkCssSubpanel({
             {`${formatNumber(work.presentation?.css?.readerCss?.length ?? 0)} / ${formatNumber(MAX_WORK_CUSTOM_CSS_CHARS)}`}
           </span>
         </div>
-        <p className="entity-helper-text">
-          {
-            '리더 본문 영역([data-work-reader-stage]) 내부로 자동 스코핑되어 우이모리 상단바와 사이드바를 침범하지 않아요. 내장 웹폰트나 커스텀 본문 장식을 자유롭게 적용할 수 있어요.'
-          }
-        </p>
+        <p className="entity-helper-text">{'본문 영역([data-work-reader-stage])에만 적용돼요.'}</p>
         <textarea
           id={readerCssId}
           className="studio-prose-area"
@@ -217,9 +213,7 @@ export function NativeWorkFontsSubpanel({
 
       {fonts.length === 0 ? (
         <EmptyState title="내장된 웹폰트가 없어요">
-          {
-            '작품 전용 서체를 업로드하면 .uimori 파일에 함께 휴대되며 작품 CSS와 커스텀 뷰에서 font-family로 바로 사용할 수 있어요.'
-          }
+          {'서체는 .uimori에 포함돼요. 작품 CSS와 커스텀 뷰에서 font-family로 지정해요.'}
         </EmptyState>
       ) : (
         <div className="studio-prose-block">

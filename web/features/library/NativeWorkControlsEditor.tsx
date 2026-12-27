@@ -10,7 +10,6 @@ import {
   type WorkField,
 } from '../../../core/work-fields.js';
 import { formatNumber } from '../../lib/format.js';
-import { EmptyState } from '../../ui/EmptyState.js';
 import { ToggleRow } from '../../ui/ToggleRow.js';
 import { AddIcon, DeleteIcon, DownIcon, ExpandIcon, UpIcon } from '../../ui/ui-icons.js';
 import { cleanOptionalText, rawOptionalText } from './native-work-controls-helpers.js';
@@ -187,16 +186,12 @@ export function NativeWorkControlsEditor({
         <div className="native-controls-header studio-controls-header">
           <div>
             <div className="studio-assets-title-row">
-              <h3>{'작품 옵션 정의'}</h3>
+              <h3>{'작품 옵션'}</h3>
               <span className="studio-tabular-count">
                 {`${formatNumber(controls.length)} / ${formatNumber(WORK_FIELDS_MAX)}`}
               </span>
             </div>
-            <p className="muted">
-              {
-                '선언형 옵션을 정의하면 디렉팅 보드 작품 탭과 커스텀 뷰, 스크립트에서 함께 사용해요.'
-              }
-            </p>
+            <p className="muted">{'디렉팅 보드의 작품 탭, 커스텀 뷰와 스크립트에서 함께 써요.'}</p>
           </div>
           <div className="studio-controls-add-group" role="group" aria-label="옵션 형식 추가">
             {(['select', 'boolean', 'multi', 'number', 'text'] as const).map((type) => (
@@ -215,13 +210,7 @@ export function NativeWorkControlsEditor({
           </div>
         </div>
 
-        {controls.length === 0 ? (
-          <EmptyState title="선언된 작품 옵션이 없어요">
-            {
-              '장르, 분위기, 특별한 규칙 같은 선택지를 추가해 독자가 이야기 방향을 고를 수 있게 해 보세요.'
-            }
-          </EmptyState>
-        ) : (
+        {controls.length > 0 && (
           <div className="native-controls-list">
             {controls.map((field, index) => {
               const controlKey = controlKeysRef.current[index]!;

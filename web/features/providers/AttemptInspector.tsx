@@ -6,7 +6,7 @@ import type { RequestLore } from '../../../core/request-lore.js';
 import type { TracePrefixXray } from '../../../core/task-trace.js';
 import { providerCacheUsage } from '../../../core/provider-cache-usage.js';
 import { formatUsd, pricingRateLabels, pricingNote, serviceTierLabel } from './pricing-display.js';
-import { RequestLoreEntries } from '../story/RequestLoreEntries.js';
+import { partialLoreNote, RequestLoreEntries } from '../story/RequestLoreEntries.js';
 import { CopyTextButton } from '../story/TaskHistory.js';
 import {
   formatByteSize,
@@ -202,11 +202,7 @@ export function RequestLoreView({
                 : '포함을 확인한 로어가 없어요.'}
             </p>
           )}
-          {lore.status === 'partial' && (
-            <p className="muted">
-              {'스크립트나 프롬프트에서 변형된 자료는 포함 여부를 정확히 확인하지 못할 수 있어요.'}
-            </p>
-          )}
+          {lore.status === 'partial' && <p className="muted">{partialLoreNote}</p>}
           {uncertain.length > 0 && (
             <details>
               <summary>{`포함 여부 미확인: ${formatNumber(Number(uncertain.length))}건`}</summary>

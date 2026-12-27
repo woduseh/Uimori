@@ -26,9 +26,6 @@ export function NativeWorkControlsPreview({ controls }: { controls: readonly Wor
         <div className="studio-preview-card-head">
           <div className="studio-preview-card-title">
             <span className="studio-preview-kicker">{'실시간 미리보기'}</span>
-            <span className="studio-preview-sub">
-              {'저장 데이터를 바꾸지 않고 직접 조작해 볼 수 있어요.'}
-            </span>
           </div>
           {controls.length > 0 && (
             <button
@@ -45,7 +42,7 @@ export function NativeWorkControlsPreview({ controls }: { controls: readonly Wor
         <div className="studio-preview-stage">
           {controls.length === 0 ? (
             <p className="entity-helper-text">
-              {'옵션을 추가하면 독자가 선택할 화면을 여기서 미리 볼 수 있어요.'}
+              {'장르나 분위기처럼 독자가 고를 항목을 추가해 보세요.'}
             </p>
           ) : (
             <WorkControlFields
