@@ -3121,15 +3121,38 @@ test('sidebar distinguishes duplicate-title native works and Risu cards and filt
 
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
   await page.goto('/');
+  const expectFilterIconCentered = async (root: ReturnType<Page['locator']>) => {
+    const field = root.locator('.bot-tree-filter');
+    const icon = field.locator('> svg');
+    const input = field.locator('> input');
+    await expect(icon).toBeVisible();
+    await expect(input).toBeVisible();
+    const [iconBox, inputBox] = await Promise.all([icon.boundingBox(), input.boundingBox()]);
+    expect(iconBox).not.toBeNull();
+    expect(inputBox).not.toBeNull();
+    const iconCenterY = iconBox!.y + iconBox!.height / 2;
+    const inputCenterY = inputBox!.y + inputBox!.height / 2;
+    expect(Math.abs(iconCenterY - inputCenterY)).toBeLessThanOrEqual(1.5);
+    expect(iconBox!.x).toBeGreaterThanOrEqual(inputBox!.x + 8);
+  };
+
   const sidebar = page.locator('.sidebar');
   const filter = sidebar.getByRole('searchbox', { name: '봇과 채팅 빠르게 찾기' });
   await expect(filter).toBeVisible();
+  await expectFilterIconCentered(sidebar);
   await filter.fill(sharedTitle);
 
   const matchingRows = sidebar.locator('.bot-branch-toggle');
   await expect(matchingRows).toHaveCount(2);
   await expect(sidebar.locator('.bot-branch-kind', { hasText: '작품' })).toHaveCount(1);
   await expect(sidebar.locator('.bot-branch-kind', { hasText: 'Risu' })).toHaveCount(1);
+
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await page
+    .getByRole('button', { name: /^탐색 메뉴/ })
+    .first()
+    .click();
+  await expectFilterIconCentered(page.locator('.navigation-dialog'));
 });
 
 test('settings search reaches all restored destinations, theme sub-tabs switch cleanly, and unified generation policy saves', async ({
