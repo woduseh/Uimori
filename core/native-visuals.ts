@@ -5,15 +5,15 @@ import {
 } from './narrative-entities.js';
 import type { VisibleDisclosure, VisibleEntity, VisibilityScope } from './narrative-visibility.js';
 import { isVisibilityRuleAllowed } from './visibility-rule.js';
-import {
-  collectRestrictedVisualBlobHashes,
-  type NativeVisualAsset,
-  type NativeVisualAssetFraming,
-  type NativeVisualDefinition,
-  type NativeVisualDensity,
-  type NativeVisualRole,
-  type NativeVisualUse,
-  type NativeWork,
+import { inspectVisualGuide, visualAssetForImage } from './native-work-visuals.js';
+import type {
+  NativeVisualAsset,
+  NativeVisualAssetFraming,
+  NativeVisualDefinition,
+  NativeVisualDensity,
+  NativeVisualRole,
+  NativeVisualUse,
+  NativeWork,
 } from './native-work.js';
 import type { PackageImage } from './package-images.js';
 
@@ -36,18 +36,13 @@ export function hasNativeWorkVisualAssets(
 ): boolean {
   return work.images.some((image) => {
     if (image.allowedUse === 'profile') return false;
-    const assetMeta =
-      work.visuals?.assets && Object.hasOwn(work.visuals.assets, image.id)
-        ? work.visuals.assets[image.id]
-        : undefined;
+    const assetMeta = visualAssetForImage(work.visuals, image.id);
     if (assetMeta?.use === 'hidden') return false;
     if (assetMeta?.visibility?.kind === 'author-only') return false;
     if (work.portraitImageId && image.id === work.portraitImageId && !assetMeta) return false;
     return true;
   });
 }
-
-const GUIDE_PACKAGE_BLOB_URL_RE = /\/api\/package-image-blobs\/([a-f0-9]{64})/giu;
 
 export function renderNativeWorkVisualGuide(
   work: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'>,
@@ -56,17 +51,9 @@ export function renderNativeWorkVisualGuide(
   const effectiveDensity = options.effectiveDensity ?? work.visuals?.defaultDensity;
   if (effectiveDensity === 'off') return undefined;
   const hasAssets = hasNativeWorkVisualAssets(work);
-  let guideMd = work.visuals?.guideMd?.trim();
-  if (guideMd) {
-    const restricted = collectRestrictedVisualBlobHashes(work.images, work.visuals);
-    if (restricted.size > 0) {
-      guideMd = guideMd
-        .replace(GUIDE_PACKAGE_BLOB_URL_RE, (full, hash: string) =>
-          restricted.has(hash.toLowerCase()) ? '' : full
-        )
-        .trim();
-    }
-  }
+  const guideMd = work.visuals?.guideMd
+    ? inspectVisualGuide(work.visuals.guideMd, work.images, work.visuals).text.trim()
+    : '';
   if (!hasAssets && !guideMd) return undefined;
   const contract = hasAssets
     ? `${NATIVE_VISUAL_WRITER_CONTRACT} ${NATIVE_VISUAL_SEARCH_TOOL_CONTRACT}`
@@ -850,10 +837,7 @@ export function buildNativeVisualCatalog(input: NativeVisualCatalogInput): Nativ
     const url = `/api/package-image-blobs/${image.blobHash}`;
     if (!SAFE_PACKAGE_BLOB_URL_RE.test(url)) continue;
 
-    const assetMeta =
-      visuals?.assets && Object.hasOwn(visuals.assets, image.id)
-        ? visuals.assets[image.id]
-        : undefined;
+    const assetMeta = visualAssetForImage(visuals, image.id);
 
     if (audience !== 'studio') {
       // 1. Profile-only exclusion
