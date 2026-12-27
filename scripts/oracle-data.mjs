@@ -60,7 +60,10 @@ function verifyAssets(db, directory) {
   return count;
 }
 
-export function inspectData(directory, { integrity = false, idle = true, columns = false } = {}) {
+export function inspectData(
+  directory,
+  { integrity = false, idle = true, columns = false, checkSpace = false } = {}
+) {
   const file = join(directory, database);
   if (!lstatSync(file).isFile()) throw new Error('Expected a regular workspace database');
   const db = new DatabaseSync(file, { readOnly: true });
@@ -116,7 +119,7 @@ export function inspectData(directory, { integrity = false, idle = true, columns
       result.verifiedAssets = verifyAssets(db, realpathSync(directory));
       result.integrity = 'ok';
     }
-    return result;
+    return checkSpace ? { ...result, skipCompaction: compactionPlan(db).skip } : result;
   } finally {
     db.close();
   }
@@ -263,10 +266,28 @@ function contentIdentity(db) {
   });
 }
 
-export function compactDatabase(
-  directory,
-  { minFreeRatio = 0.2, minFreeBytes = 64 * 1024 * 1024, swapDeadlineMs = 15 * 60_000 } = {}
-) {
+// The runner can avoid a restart for small upgrades. Recheck on the stopped
+// database after checkpointing the WAL before doing any work on disk.
+function compactionPlan(db, { minFreeRatio = 0.2, minFreeBytes = 64 * 1024 * 1024 } = {}) {
+  const pragma = (name) => Number(Object.values(db.prepare(`PRAGMA ${name}`).get())[0]);
+  const pageSize = pragma('page_size');
+  const pages = pragma('page_count');
+  const free = pragma('freelist_count');
+  const measured = {
+    beforeBytes: pages * pageSize,
+    freeBytes: free * pageSize,
+    freeRatio: pages ? Math.round((free / pages) * 1000) / 1000 : 0,
+  };
+  const skip =
+    measured.freeRatio < minFreeRatio || measured.freeBytes < minFreeBytes
+      ? { compacted: false, reason: 'below-threshold', ...measured }
+      : null;
+  return { measured, skip };
+}
+
+/** @param {{ minFreeRatio?: number; minFreeBytes?: number; swapDeadlineMs?: number }} [options] */
+export function compactDatabase(directory, options = {}) {
+  const { swapDeadlineMs = 15 * 60_000 } = options;
   const file = join(directory, database);
   const copy = `${file}.compact`;
   const started = Date.now();
@@ -275,17 +296,9 @@ export function compactDatabase(
   let identity;
   try {
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    const pragma = (name) => Number(Object.values(db.prepare(`PRAGMA ${name}`).get())[0]);
-    const pageSize = pragma('page_size');
-    const pages = pragma('page_count');
-    const free = pragma('freelist_count');
-    measured = {
-      beforeBytes: pages * pageSize,
-      freeBytes: free * pageSize,
-      freeRatio: pages ? Math.round((free / pages) * 1000) / 1000 : 0,
-    };
-    if (measured.freeRatio < minFreeRatio || measured.freeBytes < minFreeBytes)
-      return { compacted: false, reason: 'below-threshold', ...measured };
+    const plan = compactionPlan(db, options);
+    if (plan.skip) return plan.skip;
+    measured = plan.measured;
     const disk = statfsSync(directory);
     if (
       Number(disk.bavail) * Number(disk.bsize) <
@@ -357,7 +370,7 @@ export function dataMaintenance(directory, closeOwner) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [command, source = '/data', destination = '/backup'] = process.argv.slice(2);
   const actions = {
-    inspect: () => inspectData(source),
+    inspect: () => inspectData(source, { checkSpace: true }),
     audit: () => inspectData(source, { integrity: true, idle: false }),
     backup: () => copyStoppedData(source, destination),
     restore: () => restoreData(source, destination),

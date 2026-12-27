@@ -310,9 +310,9 @@ class Runner:
         return json.loads(self.docker("run", "--rm", "--network", "none", "--read-only", "--user", "0", "--tmpfs", "/tmp", *mounts, image or self.old_image, "node", "/runner/oracle-data.mjs", action, *paths,
             timeout=1800 if action == "compact" else 120))
 
-    def compact(self, volume):
+    def compact(self, volume, image=None):
         try:
-            self.summary["compaction"] = self.data("compact", volume)
+            self.summary["compaction"] = self.data("compact", volume, image=image)
         except Exception as error:
             self.summary["compaction"] = {"status": "WARN", "error": str(error)}
         self.persist()
@@ -397,7 +397,14 @@ class Runner:
     def assert_closed_data(self, volume, image):
         if self.data("maintenance", volume, image=image).get("status") != "closed":
             raise RuntimeError("Writes are open on the candidate; its data is not restored")
-        self.data("inspect", volume, image=image)
+        return self.data("inspect", volume, image=image)
+
+    def check_candidate(self):
+        self.wait_healthy(self.image, self.volume_name)
+        state = self.assert_closed_data(self.volume_name, self.image)
+        if state["schema"] != self.summary["freshProbe"]["database"]["schema"]:
+            raise RuntimeError("Running database schema differs from the candidate image")
+        return state
 
     def ensure_deps_image(self):
         dockerfile = self.candidate / "Dockerfile"
@@ -593,7 +600,8 @@ class Runner:
         with self.stage("stop-and-backup"):
             self.stopped = True
             self.compose("stop", "app")
-            self.data("inspect", self.old_volume)
+            stopped = self.data("inspect", self.old_volume)
+            upgrading = not self.args.fresh and stopped["schema"] < self.summary["freshProbe"]["database"]["schema"]
             backup = self.private / "data"
             backup.mkdir(mode=0o700)
             self.summary["backup"] = self.data("backup", self.old_volume, ("bind", str(backup)))
@@ -608,7 +616,8 @@ class Runner:
                 self.data("close-maintenance", self.volume_name, image=self.image)
             else:
                 self.volume_name = self.old_volume
-                self.compact(self.old_volume)
+                if not upgrading:
+                    self.compact(self.old_volume)
             self.summary["volume"] = self.volume_name
         with self.stage("switch"):
             self.checked_out = True
@@ -621,8 +630,17 @@ class Runner:
             self.candidate_started = True
             self.compose("up", "-d", "--no-build", "--remove-orphans", "app")
         with self.stage("health"):
-            self.wait_healthy(self.image, self.volume_name)
-            self.assert_closed_data(self.volume_name, self.image)
+            state = self.check_candidate()
+            # Only the normal candidate boot migrates the live DB, under the
+            # existing rollback guard. Reclaim pages it released before reopening.
+            if upgrading:
+                if state["skipCompaction"] is not None:
+                    self.summary["compaction"] = state["skipCompaction"]
+                else:
+                    self.compose("stop", "app")
+                    self.compact(self.volume_name, image=self.image)
+                    self.compose("start", "app")
+                    self.check_candidate()
             self.summary["database"] = self.data("audit", self.volume_name, image=self.image)
         with self.stage("https-smoke"):
             self.summary["smoke"] = self.control("smoke", self.image)

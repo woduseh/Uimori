@@ -14,7 +14,7 @@ spec.loader.exec_module(m)
 
 
 class Host(m.Runner):
-    def __init__(self, base, *, fault=None, fresh=False, check_only=False, image=None, codex_version="", agy_version=""):
+    def __init__(self, base, *, fault=None, fresh=False, check_only=False, image=None, codex_version="", agy_version="", upgrade=False):
         app, release = base / "app", base / "release"
         app.mkdir(); release.mkdir()
         (app / ".env.self-host").write_text("UIMORI_PUBLIC_ORIGIN=https://example.test\nUIMORI_IMAGE=sha256:old\nUIMORI_DATA_VOLUME=old\n")
@@ -28,6 +28,9 @@ class Host(m.Runner):
         self.agy_version = agy_version
         self.live_image = "sha256:old"
         self.live_volume = "old"
+        self.schema = 31
+        self.target_schema = 32 if upgrade else 31
+        self.skip_compaction = None
         self.closed = False
         self.reason = None
         self.head = "c" * 40
@@ -63,6 +66,10 @@ class Host(m.Runner):
             self.live_image = values["UIMORI_IMAGE"]
             self.live_volume = values["UIMORI_DATA_VOLUME"]
             if self.fault == "switch": raise RuntimeError("injected switch failure")
+            if self.fault != "schema": self.schema = self.target_schema
+        if args[0] == "start":
+            assert self.closed and self.live_image == "sha256:new"
+            if self.fault == "restart": raise RuntimeError("injected restart failure")
         return ""
 
     def docker(self, *args, **kwargs):
@@ -93,7 +100,8 @@ class Host(m.Runner):
     def probe(self, volume=None):
         self.events.append(("probe", bool(volume)))
         if volume and self.fault == "compatibility": raise RuntimeError("incompatible schema")
-        return {"status": "PASS", "identity": {"distHash": "d" * 64}, "database": {"columns": {}}}
+        return {"status": "PASS", "identity": {"distHash": "d" * 64},
+            "database": {"columns": {}, "schema": self.target_schema}}
 
     def data(self, action, volume, target=None, **kwargs):
         self.events.append(("data", action))
@@ -102,11 +110,15 @@ class Host(m.Runner):
             (self.private / "data" / "uimori.sqlite").write_text("synthetic stopped backup")
             return {"integrity": "ok"}
         if action == "compact":
+            assert self.closed
+            if self.target_schema == 32: assert kwargs.get("image") == "sha256:new"
             if self.fault == "compact": raise RuntimeError("compaction failed")
             return {"compacted": True}
         if action == "maintenance": return {"status": "closed" if self.closed else "open", "reason": self.reason}
         if action == "close-maintenance": self.closed = True; self.reason = self.owner
-        if action == "inspect" and self.fault == "active-work": raise RuntimeError("Active work")
+        if action == "inspect":
+            if self.fault == "active-work": raise RuntimeError("Active work")
+            return {"schema": self.schema, "skipCompaction": self.skip_compaction if self.candidate_started else None}
         if action == "audit": return {"integrity": "ok"}
         return {}
 
@@ -126,6 +138,8 @@ class Host(m.Runner):
     def wait_healthy(self, image, volume):
         self.events.append(("healthy", image))
         if self.fault == "health" and image == "sha256:new": raise RuntimeError("unhealthy candidate")
+        if self.fault == "open-candidate": self.closed = False
+        if self.fault == "busy-candidate": self.fault = "active-work"
         assert self.live_image == image and self.live_volume == volume
 
 
@@ -345,6 +359,54 @@ class OracleTransitions(unittest.TestCase):
             self.assertEqual(host.summary["compaction"], {"status": "WARN", "error": "compaction failed"})
             self.assertEqual(host.live_image, "sha256:new")
 
+    def test_upgrade_reclaims_pages_only_after_migration_with_writes_closed(self):
+        for fault in (None, "compact"):
+            with self.subTest(fault=fault), self.host(upgrade=True, fault=fault) as host:
+                host.execute()
+                self.assertEqual(host.events.count(("data", "compact")), 1)
+                self.assertLess(host.events.index(("data", "backup")), host.events.index(("compose", "up")))
+                checks = [("healthy", "sha256:new"), ("data", "maintenance"), ("data", "inspect")]
+                self.assertEqual(host.events[host.events.index(("compose", "up")):], [
+                    ("compose", "up"), *checks,
+                    ("compose", "stop"), ("data", "compact"), ("compose", "start"), *checks,
+                    ("data", "audit"), ("control", "smoke"), ("control", "open"), ("control", "status"),
+                ])
+                self.assertEqual(host.summary["writes"], "OPEN")
+                self.assertEqual(host.summary["rollback"], "NOT_NEEDED")
+                if fault:
+                    self.assertEqual(host.summary["compaction"]["status"], "WARN")
+                else:
+                    self.assertEqual(host.summary["compaction"], {"compacted": True})
+
+    def test_small_upgrade_skips_second_stop_and_restart(self):
+        with self.host(upgrade=True) as host:
+            host.skip_compaction = {"compacted": False, "reason": "below-threshold", "freeBytes": 4096}
+            host.execute()
+            self.assertEqual(host.summary["compaction"], host.skip_compaction)
+            self.assertEqual(host.events.count(("compose", "stop")), 1)
+            self.assertNotIn(("data", "compact"), host.events)
+            self.assertNotIn(("compose", "start"), host.events)
+            self.assertEqual(host.summary["writes"], "OPEN")
+
+    def test_wrong_schema_or_failed_restart_restores_verified_backup(self):
+        for fault in ("schema", "restart"):
+            with self.subTest(fault=fault), self.host(upgrade=True, fault=fault) as host:
+                self.fail_and_rollback(host)
+                self.assertEqual(host.events.count(("data", "compact")), 1 if fault == "restart" else 0)
+                self.assertNotIn(("control", "smoke"), host.events)
+                self.assertLess(host.events.index(("data", "restore")), host.events.index(("control", "open")))
+                self.assertEqual(host.live_image, "sha256:old")
+                self.assertEqual(host.summary["rollback"], "PASS")
+
+    def test_upgrade_never_stops_an_open_or_busy_candidate_for_compaction(self):
+        for fault in ("open-candidate", "busy-candidate"):
+            with self.subTest(fault=fault), self.host(upgrade=True, fault=fault) as host:
+                with self.assertRaises(RuntimeError): host.execute()
+                with self.assertRaises(RuntimeError): host.rollback()
+                self.assertEqual(host.events.count(("compose", "stop")), 1)  # Old image only.
+                self.assertNotIn(("data", "compact"), host.events)
+                self.assertNotIn(("data", "restore"), host.events)
+
     def test_check_only_never_closes_stops_or_changes_application(self):
         with self.host(check_only=True, codex_version="1.0.0", agy_version="1.5.24") as host:
             environment = host.env.read_bytes()
@@ -423,11 +485,12 @@ class OracleTransitions(unittest.TestCase):
             self.assertNotIn(("data", "restore"), host.events)
 
     def test_unconfirmed_reopen_never_restores_database(self):
-        with self.host(fault="reopen") as host:
-            self.fail_and_rollback(host)
-            self.assertEqual(host.summary["rollback"], "REFUSED_AFTER_REOPEN")
-            self.assertEqual(host.live_image, "sha256:new")
-            self.assertNotIn(("data", "restore"), host.events)
+        for upgrade in (False, True):
+            with self.subTest(upgrade=upgrade), self.host(fault="reopen", upgrade=upgrade) as host:
+                self.fail_and_rollback(host)
+                self.assertEqual(host.summary["rollback"], "REFUSED_AFTER_REOPEN")
+                self.assertEqual(host.live_image, "sha256:new")
+                self.assertNotIn(("data", "restore"), host.events)
 
     def test_busy_drain_restores_admission_without_cancelling_or_stopping(self):
         original = m.time.sleep

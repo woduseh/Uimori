@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readlinkSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -16,9 +17,22 @@ import { afterEach, expect, test } from 'vitest';
 import { sha256Hex } from '../core/sha256.js';
 import { Store } from '../server/store.js';
 import { blobFilePath, blobStoreDir } from '../server/db/blob-store.js';
+import { DATABASE_SCHEMA_VERSION } from '../server/db/database-schema.js';
 import { storeImage } from '../server/illustration/image-storage.js';
+import {
+  createResourceCheckpoint,
+  restoreResourceCheckpoint,
+} from '../server/library/resource-checkpoints.js';
+import { saveResource, undoResource } from '../server/library/resource-service.js';
+import { fixtureBotInput } from './fixtures/chat.js';
 import { chatWithSource } from './fixtures/story.js';
-import { copyStoppedData, inspectData, restoreData } from '../scripts/oracle-data.mjs';
+import {
+  compactDatabase,
+  copyStoppedData,
+  dataMaintenance,
+  inspectData,
+  restoreData,
+} from '../scripts/oracle-data.mjs';
 
 const tempDirs: string[] = [];
 
@@ -68,6 +82,64 @@ function workspace(directory: string, title: string) {
     store.close();
   }
 }
+
+test('compaction reclaims free pages while preserving the closed gate, undo and checkpoints', () => {
+  const root = mkdtempSync(join(tmpdir(), 'uimori-oracle-compact-'));
+  tempDirs.push(root);
+  const { file, chat, source, blob, bytes } = workspace(root, 'Compaction');
+  const id = chat.botId;
+  const store = new Store(file);
+  let checkpointId: string;
+  try {
+    for (const title of ['First', 'Second']) {
+      const model = fixtureBotInput(title, title.repeat(1500));
+      saveResource(store, { kind: 'content', id, model });
+    }
+    checkpointId = createResourceCheckpoint(store, 'content', id).checkpoint.id;
+    // Simulate the free pages left by a migration without depending on a particular schema.
+    store.db.exec(`
+      CREATE TABLE reclaimed(bytes BLOB);
+      INSERT INTO reclaimed VALUES(zeroblob(1024 * 1024));
+      DROP TABLE reclaimed;
+    `);
+    const preview = inspectData(root, { checkSpace: true });
+    expect(preview).toMatchObject({
+      skipCompaction: { compacted: false, reason: 'below-threshold' },
+    });
+  } finally {
+    store.close();
+  }
+  const closed = dataMaintenance(root, 'oracle:compaction');
+  const before = statSync(file).size;
+  const skipped = compactDatabase(root);
+  expect(skipped).toMatchObject({ compacted: false, reason: 'below-threshold' });
+  expect(skipped.freeBytes).toBeGreaterThan(0);
+  expect(compactDatabase(root, { minFreeRatio: 0, minFreeBytes: 0 })).toMatchObject({
+    compacted: true,
+    beforeBytes: before,
+  });
+  expect(statSync(file).size).toBeLessThan(before);
+  expect(dataMaintenance(root)).toEqual(closed);
+  expect(inspectData(root, { integrity: true })).toMatchObject({
+    integrity: 'ok',
+    schema: DATABASE_SCHEMA_VERSION,
+  });
+  const reopened = new Store(file);
+  try {
+    expect(reopened.source(source.id).text).toBe(source.text);
+    expect(readFileSync(blob)).toEqual(bytes);
+    expect(undoResource(reopened, 'content', id).saved).toMatchObject({
+      title: 'First',
+      text: 'First'.repeat(1500),
+    });
+    expect(restoreResourceCheckpoint(reopened, 'content', id, checkpointId).saved).toMatchObject({
+      title: 'Second',
+      text: 'Second'.repeat(1500),
+    });
+  } finally {
+    reopened.close();
+  }
+});
 
 test.each(['missing', 'same-size corruption'])(
   'restore rejects %s before replacing the current database or files',
