@@ -3,7 +3,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 // Node runs this worker directly from TypeScript in development.
 import { ByteBoundedCache } from '../byte-bounded-cache.ts';
-import { parseUndoModel } from './undo-codec.ts';
+import { parseUndoModel, UndoFrame } from './undo-codec.ts';
+import { readUndoRows } from './undo-history.ts';
 
 type Node = { kind: string; id: string; revision?: number; body: unknown };
 export type UnusedDataPlan = { hidden: { kind: string; id: string }[]; images: string[] };
@@ -58,8 +59,9 @@ export class UndoReferenceCache {
     this.knownIds = current;
   }
 
-  scan(model: string, visit: ReferenceVisitor) {
-    const key = createHash('sha256').update(model).digest('hex');
+  scan(model: string | UndoFrame, visit: ReferenceVisitor) {
+    const key =
+      model instanceof UndoFrame ? model.key : createHash('sha256').update(model).digest('hex');
     const cached = this.entries.get(key);
     if (cached !== undefined) {
       const [ids, hashes, illustrations] = JSON.parse(cached) as string[][];
@@ -134,7 +136,7 @@ export function planUnusedData(db: DatabaseSync, cache?: UndoReferenceCache): Un
     'SELECT saved_revision FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT 1'
   );
   const selectUndoForResource = db.prepare(
-    'SELECT model FROM resource_undo_entries WHERE kind=? AND id=?'
+    'SELECT seq,model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC'
   );
   const selectEntityData = hasTable('narrative_entities')
     ? db.prepare(
@@ -212,7 +214,8 @@ export function planUnusedData(db: DatabaseSync, cache?: UndoReferenceCache): Un
   const scan = (value: unknown) => scanReferences(value, visit);
   cache?.begin(nodes.keys());
   const scanUndo = (model: unknown) => {
-    if (cache && typeof model === 'string') cache.scan(model, visit);
+    if (cache && (typeof model === 'string' || model instanceof UndoFrame))
+      cache.scan(model, visit);
     else scan(parseUndoModel(model));
   };
   for (const key of ['theme-preferences', 'illustration-preset-preferences'] as const) {
@@ -329,7 +332,7 @@ export function planUnusedData(db: DatabaseSync, cache?: UndoReferenceCache): Un
         ? (selectTopUndoRevision.get(node.kind, node.id) as { saved_revision?: number } | undefined)
         : undefined;
     if (node.revision === undefined || Number(topUndo?.saved_revision) === node.revision) {
-      for (const row of selectUndoForResource.iterate(node.kind, node.id)) {
+      for (const row of readUndoRows(selectUndoForResource.iterate(node.kind, node.id))) {
         scanUndo(row.model);
       }
     }

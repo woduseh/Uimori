@@ -7,9 +7,10 @@ import { pruneThemeAssets } from '../library/theme-assets.js';
 import { databaseBlobDirs, hydrateDatabaseBlobs } from './blob-store.js';
 import { initDatabaseReadIndexes } from './database-performance.js';
 import { createCanonicalSchema } from './schema-ddl.js';
+import { migrateWorkHistory } from './undo-history.js';
 import { markWorkspaceBackupFile } from './workspace-backup.js';
 
-export const DATABASE_SCHEMA_VERSION = 31;
+export const DATABASE_SCHEMA_VERSION = 32;
 export const MIN_SUPPORTED_SCHEMA_VERSION = 30;
 const FORMAT = 'uimori-personal-v1';
 
@@ -305,6 +306,7 @@ export function initializeDatabaseSchema(
     try {
       db.exec('BEGIN IMMEDIATE');
       if (previous <= 30) migrateV30ToV31(db);
+      if (previous <= 31) migrateWorkHistory(db);
       initDatabaseReadIndexes(db);
       cleanupRetiredBgmState(db);
       pruneThemeAssets(db, 'abandoned');
