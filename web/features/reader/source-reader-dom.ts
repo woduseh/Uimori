@@ -33,22 +33,18 @@ export const translationPlaceholderMessages: Partial<Record<Job['status'] | 'ref
   partial: '한국어 번역이 일부만 생성됐어요.',
 };
 
-export function preferredMode(hasTranslation: boolean): ReaderMode {
-  if (!hasTranslation) return 'original';
-  return readOptionalStorage('local', storageKeys.readingLanguage) === 'original'
-    ? 'original'
-    : 'translation';
+export function savedMode(sourceId: string): ReaderMode | undefined {
+  const saved = readOptionalStorage('session', storageKeys.readerMode(sourceId));
+  return saved === 'original' || saved === 'translation' ? saved : undefined;
 }
 
-export function initialMode(sourceId: string, hasTranslation: boolean): ReaderMode {
+export function initialMode(
+  sourceId: string,
+  hasTranslation: boolean,
+  readingLanguage: ReaderMode
+): ReaderMode {
   if (!hasTranslation) return 'original';
-  try {
-    const saved = sessionStorage.getItem(storageKeys.readerMode(sourceId));
-    if (saved === 'original' || saved === 'translation') return saved;
-  } catch {
-    return 'translation';
-  }
-  return preferredMode(true);
+  return savedMode(sourceId) ?? readingLanguage;
 }
 
 export function currentAnchor(container: HTMLElement | null): AnchorPosition | undefined {

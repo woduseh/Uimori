@@ -29,7 +29,6 @@ export function enqueueTerminalNotification(
   let target: Target | undefined;
   let prefix: string;
   let kind: PushEnvelope['kind'];
-  let representation: 'original' | 'translation' = family === 'job' ? 'translation' : 'original';
   if (family === 'run') {
     prefix = 'run';
     kind = status === 'completed' ? 'main-completed' : 'task-failed';
@@ -62,7 +61,6 @@ export function enqueueTerminalNotification(
           : status === 'interrupted'
             ? 'auto-translation-interrupted'
             : 'auto-translation-failed';
-      if (status !== 'completed') representation = 'original';
     }
   } else {
     prefix = 'illustration';
@@ -76,6 +74,8 @@ export function enqueueTerminalNotification(
       .get(entityId, chatId) as Target | undefined;
   }
   if (!target || target.status !== status || (status === 'completed' && !target.eligible)) return;
+  const representation =
+    kind === 'translation-completed' || kind === 'request-translated' ? 'translation' : 'original';
   const eventKey =
     family === 'job' && target.auto_run_id
       ? `run:${target.auto_run_id}:translation-${status}`

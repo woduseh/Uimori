@@ -9,6 +9,11 @@ export type ReaderTarget = {
   highlightQuery?: string;
 };
 
+// Scene links can follow the reader's preference. Saved passages always name a rendition.
+export type ReaderDestination = Omit<ReaderTarget, 'representation'> & {
+  representation?: ReaderTarget['representation'];
+};
+
 export function paragraphPosition(
   text: string,
   blocks: readonly { anchor: string; start: number; end: number }[],
@@ -32,12 +37,12 @@ export function paragraphPosition(
   };
 }
 
-export function readerTargetUrl(target: ReaderTarget): string {
+export function readerTargetUrl(target: ReaderDestination): string {
   const params = new URLSearchParams({
     chat: target.chatId,
     source: target.sourceId,
-    mode: target.representation,
   });
+  if (target.representation) params.set('mode', target.representation);
   if (target.blockAnchor) params.set('anchor', target.blockAnchor);
   if (target.contentHash) params.set('contentHash', target.contentHash);
   if (target.offsetRatio !== undefined) params.set('position', String(target.offsetRatio));
@@ -45,15 +50,16 @@ export function readerTargetUrl(target: ReaderTarget): string {
   return `?${params}`;
 }
 
-export function readerTargetFromUrl(search: string): ReaderTarget | null {
+export function readerTargetFromUrl(search: string): ReaderDestination | null {
   const params = new URLSearchParams(search);
   const chatId = params.get('chat'),
     sourceId = params.get('source');
   if (!chatId || !sourceId) return null;
+  const mode = params.get('mode');
   return {
     chatId,
     sourceId,
-    representation: params.get('mode') === 'translation' ? 'translation' : 'original',
+    ...(mode === 'original' || mode === 'translation' ? { representation: mode } : {}),
     ...(params.has('position') &&
     Number.isFinite(Number(params.get('position'))) &&
     Number(params.get('position')) >= 0 &&

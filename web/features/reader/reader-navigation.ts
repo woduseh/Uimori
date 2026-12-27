@@ -1,8 +1,8 @@
-import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { ReaderDestination } from '../../../core/reader-target.js';
 
 // Only a live navigation can confirm a view. URLs, bookmarks and history
 // restore the same passage without replaying that side effect.
-export type ReaderNavigationTarget = ReaderTarget & { onVisible?: () => void };
+export type ReaderNavigationTarget = ReaderDestination & { onVisible?: () => void };
 
 export type ReaderView = Readonly<{
   chat: string;

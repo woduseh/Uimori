@@ -2,6 +2,7 @@ import { illustrationEndpoints, readerEndpoints } from '#contracts';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck } from 'lucide-react';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { activityRepresentation } from '../../../core/activity-feed.js';
 import type { IllustrationDetail } from '../../../core/illustration.js';
 import {
   canAcceptPartialRunAtHead,
@@ -346,7 +347,7 @@ export function ActivityNotifications({
                         summaryErrorDetail: item.summary?.errorDetail,
                       })
                     : null;
-                const representation = item.kind === 'translation' ? 'translation' : undefined;
+                const representation = activityRepresentation(item.kind, item.status);
                 const showProviderSnippet =
                   !isInspected &&
                   Boolean(inlineDiagnostic?.providerDetail) &&
@@ -884,7 +885,7 @@ function NotificationDetail({
     value: durationLabel ? `${startedLabel} (${durationLabel})` : startedLabel,
   });
 
-  const representation = kind === 'translation' ? 'translation' : undefined;
+  const representation = activityRepresentation(kind, status);
 
   const canCancel =
     (result.kind === 'illustration' && illustrationActive(result.data)) ||

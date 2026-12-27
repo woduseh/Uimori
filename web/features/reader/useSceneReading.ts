@@ -4,6 +4,8 @@ import type { Job, Source } from '../../../core/types.js';
 import { writeOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
+import { readerViewport } from '../settings/theme-body-scroll.js';
+import { useOptionalPresentation } from '../workspace/PresentationContext.js';
 import { registerSceneInteraction } from './reader-interaction-hub.js';
 import type { ReaderNavigationTarget } from './reader-navigation.js';
 import { deriveSceneRepresentation } from './scene-representation.js';
@@ -13,6 +15,7 @@ import {
   currentAnchor,
   initialMode,
   restoreScrollAnchor,
+  savedMode,
   selectionInside,
 } from './source-reader-dom.js';
 import type { SourceReaderEnv } from './SourceReaderEnvContext.js';
@@ -37,8 +40,9 @@ export function useSceneReading({
   const returnPoint = useRef<{ anchor: AnchorPosition; index: number; top: number } | undefined>(
     undefined
   );
+  const readingLanguage = useOptionalPresentation()?.readingLanguage ?? 'translation';
   const [mode, setMode] = useState<ReaderMode>(() =>
-    initialMode(source.id, !!visibleTranslationJob(source, jobs)?.result)
+    initialMode(source.id, !!visibleTranslationJob(source, jobs)?.result, readingLanguage)
   );
 
   const representation = useMemo(
@@ -65,10 +69,12 @@ export function useSceneReading({
     [onEditingChange, source.id]
   );
 
+  const requestedMode =
+    readerTarget?.sourceId === source.id ? readerTarget.representation : undefined;
   useEffect(() => {
     const node = container.current;
     const onVisible = readerTarget?.onVisible;
-    if (!node || !onVisible || readerTarget.representation !== mode) return;
+    if (!node || !onVisible || (requestedMode && requestedMode !== mode)) return;
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
       observer.disconnect();
@@ -76,7 +82,7 @@ export function useSceneReading({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [mode, readerTarget]);
+  }, [mode, readerTarget, requestedMode]);
 
   const appliedTarget = useRef<ReaderNavigationTarget | undefined>(undefined);
   const targetTranslationAvailable = !!displayTranslation?.result;
@@ -84,24 +90,53 @@ export function useSceneReading({
   const [translationReady, setTranslationReady] = useState(false);
   const sceneVisible = useRef(false);
 
+  const previousLanguage = useRef(readingLanguage);
+  useLayoutEffect(() => {
+    if (editor || requestEditing || previousLanguage.current === readingLanguage) return;
+    previousLanguage.current = readingLanguage;
+    if (requestedMode || savedMode(source.id)) return;
+    setTranslationReady(false);
+    if (!targetTranslationAvailable || mode === readingLanguage) return;
+    // All scenes can change height together. Only the current passage owns the scroll position.
+    const node = container.current;
+    const reader = node?.closest<HTMLElement>('[data-reader-scrollport]');
+    if (sceneVisible.current && reader && readerViewport(reader)?.source === node)
+      restoreAnchor.current = currentAnchor(node);
+    setMode(readingLanguage);
+  }, [
+    readingLanguage,
+    editor,
+    requestEditing,
+    requestedMode,
+    source.id,
+    targetTranslationAvailable,
+    mode,
+  ]);
+
   useEffect(() => {
     const justCompleted = !translationPreviouslyAvailable.current && targetTranslationAvailable;
     translationPreviouslyAvailable.current = targetTranslationAvailable;
-    if (!justCompleted || readerTarget?.sourceId === source.id) return;
-    try {
-      if (sessionStorage.getItem(storageKeys.readerMode(source.id))) return;
-      if (localStorage.getItem(storageKeys.readingLanguage) === 'original') return;
-    } catch {
+    if (!justCompleted || requestedMode || readingLanguage === 'original' || savedMode(source.id))
       return;
-    }
     const node = container.current;
-    if (sceneVisible.current && (interacted.current || editor || (node && selectionInside(node)))) {
+    if (
+      editor ||
+      requestEditing ||
+      (sceneVisible.current && (interacted.current || (node && selectionInside(node))))
+    ) {
       setTranslationReady(true);
       return;
     }
-    restoreAnchor.current = currentAnchor(container.current);
+    if (sceneVisible.current) restoreAnchor.current = currentAnchor(node);
     setMode('translation');
-  }, [readerTarget?.sourceId, source.id, targetTranslationAvailable, editor]);
+  }, [
+    requestedMode,
+    readingLanguage,
+    source.id,
+    targetTranslationAvailable,
+    editor,
+    requestEditing,
+  ]);
   useEffect(() => {
     if (translationActive) interacted.current = false;
   }, [translationActive]);
@@ -141,15 +176,12 @@ export function useSceneReading({
     });
   }, [toggleTranslation]);
   useLayoutEffect(() => {
-    if (appliedTarget.current === readerTarget) return;
+    if (appliedTarget.current === readerTarget || editor || requestEditing) return;
+    // A completion notification may arrive before the reader cache refreshes.
+    if (requestedMode === 'translation' && !targetTranslationAvailable) return;
     appliedTarget.current = readerTarget;
-    if (readerTarget?.sourceId === source.id)
-      setMode(
-        readerTarget.representation === 'translation' && targetTranslationAvailable
-          ? 'translation'
-          : 'original'
-      );
-  }, [readerTarget, source.id, targetTranslationAvailable]);
+    if (requestedMode) setMode(requestedMode);
+  }, [readerTarget, requestedMode, targetTranslationAvailable, editor, requestEditing]);
   useEffect(() => {
     if (editor) interacted.current = true;
   }, [editor]);

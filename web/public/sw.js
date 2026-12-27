@@ -30,10 +30,16 @@ const notificationCatalog = {
 const identifier = (value) => typeof value === 'string' && value.length > 0 && value.length <= 120;
 function targetOf(value) {
   if (!value || typeof value !== 'object' || !identifier(value.chatId)) return null;
+  // v1 outbox rows include a mode even for failures. Notifications already
+  // shown by a previous worker only carry the target, without the event kind.
+  const translated =
+    value.kind === undefined
+      ? value.representation === 'translation'
+      : value.kind === 'translation-completed' || value.kind === 'request-translated';
   return {
     chatId: value.chatId,
     sourceId: identifier(value.sourceId) ? value.sourceId : null,
-    representation: value.representation === 'translation' ? 'translation' : 'original',
+    ...(translated ? { representation: 'translation' } : {}),
   };
 }
 self.addEventListener('push', (event) => {
@@ -73,7 +79,7 @@ self.addEventListener('notificationclick', (event) => {
     url.searchParams.set('chat', target.chatId);
     if (target.sourceId) {
       url.searchParams.set('source', target.sourceId);
-      url.searchParams.set('mode', target.representation);
+      if (target.representation) url.searchParams.set('mode', target.representation);
     }
   }
   event.waitUntil(

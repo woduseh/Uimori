@@ -1,4 +1,4 @@
-import { SettingLabel } from '../settings/setting-fields.js';
+import { settingFields, SettingLabel } from '../settings/setting-fields.js';
 import type { SettingTarget } from '../settings/settings-categories.js';
 import { appearanceEndpoints } from '#contracts';
 import { useState } from 'react';
@@ -356,10 +356,11 @@ export function ReadingSettingsContent({
           <div className="settings-row">
             <span className="settings-row-copy">
               <SettingLabel name="language" />
+              <small>{'열어 둔 채팅에도 적용돼요. 이 탭에서 장면별로 고른 보기는 유지해요.'}</small>
             </span>
             <span className="settings-row-control">
               <SegmentedControl<'translation' | 'original'>
-                label={'새 원고의 기본 보기'}
+                label={settingFields.language[0]}
                 value={readingLanguage}
                 options={[
                   { value: 'translation', label: '한국어 번역' },

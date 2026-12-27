@@ -7,10 +7,15 @@ export type ActivityFeedItem = {
   status: string;
   at: string;
   sourceId: string | null;
+  // Kept for older clients. Only a completed translation requests a specific view.
   representation: 'original' | 'translation';
   actionable: boolean;
   canAcknowledge: boolean;
 };
+
+export function activityRepresentation(kind: string, status: string) {
+  return kind === 'translation' && status === 'completed' ? 'translation' : undefined;
+}
 
 export type ActivityFeed = {
   items: ActivityFeedItem[];
