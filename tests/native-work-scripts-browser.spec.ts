@@ -166,6 +166,7 @@ export function renderView(ctx: RenderViewContext) {
           </div>
           <section data-ui-tab-group="key" data-ui-tab-panel="items">
             <ul class="item-list">\${itemsHtml}</ul>
+            <textarea name="scratch" rows="2" aria-label="열쇠 메모">\${ctx.escapeHtml(roomKey)}</textarea>
             <button type="button" data-ui-script="addCharm">부적 추가 (0토큰)</button>
           </section>
           <section data-ui-tab-group="key" data-ui-tab-panel="status" hidden>
@@ -271,10 +272,29 @@ export function renderOpening(ctx: RenderOpeningContext) {
     await page.screenshot({ path: test.info().outputPath('native-dock-drawer.png') });
 
   // 4. 0-LLM script onAction inside persistent stage modal updates state + FAB badge live without closing modal
-  await dockDialog.getByRole('button', { name: '부적 추가 (0토큰)' }).click();
+  await dockDialog.getByRole('button', { name: '상태' }).click();
+  await dockDialog.getByRole('button', { name: '소지품' }).click();
+  const note = dockDialog.getByRole('textbox', { name: '열쇠 메모' });
+  const draft = '열쇠 찾는 중\n'.repeat(8);
+  await note.fill(draft);
+  const scrollTop = await note.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    return el.scrollTop;
+  });
+  expect(scrollTop).toBeGreaterThan(0);
+  const addCharm = dockDialog.getByRole('button', { name: '부적 추가 (0토큰)' });
+  await addCharm.click();
   await expect(dockDialog).toContainText('행운의 부적');
   const keychainFab = stageHost.locator('.keychain-fab');
   await expect(keychainFab).toContainText('1');
+  // Refreshing a badge and the inventory leaves the live drawer and its local input intact.
+  expect(await note.inputValue()).toBe(draft);
+  expect(await note.evaluate((el) => el.scrollTop)).toBe(scrollTop);
+  await expect(addCharm).toBeFocused();
+  await expect(dockDialog.getByRole('button', { name: '소지품' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
 
   // Close dialog, then trigger Turn-0 opening switch from launcher
   await dockDialog.getByRole('button', { name: '닫기' }).click();
@@ -287,6 +307,10 @@ export function renderOpening(ctx: RenderOpeningContext) {
   await expect(reader).toContainText('[하드] 철문이 열리고 동아리실 안쪽이 드러났다. (열쇠:309)', {
     timeout: 10_000,
   });
+  // A new default supplied by the work takes precedence over a draft for the old room.
+  await keychainFab.click();
+  await expect(note).toHaveValue('309');
+  await dockDialog.getByRole('button', { name: '닫기' }).click();
 
   // Zero paid LLM runs were created during all 0-LLM interactions & opening switch!
   expect(runRequests).toEqual([]);

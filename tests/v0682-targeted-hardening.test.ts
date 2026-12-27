@@ -158,7 +158,7 @@ describe('v0.68.2 targeted hardening', () => {
     expect(cp?.scriptReceipt?.error).toContain('WORK_STATE_TOO_MANY_KEYS');
   });
 
-  test('buildRenderViewCacheKey distinguishes equal-length imageAliases, images, and entities', () => {
+  test('renderView cache keys include work and audio metadata as well as image and entity contents', () => {
     const base: ScriptRenderViewPayload = {
       tag: 'Panel',
       placement: 'inline',
@@ -208,6 +208,19 @@ describe('v0.68.2 targeted hardening', () => {
     expect(keyBase).not.toBe(keyAliasChanged);
     expect(keyBase).not.toBe(keyImageChanged);
     expect(keyBase).not.toBe(keyEntityChanged);
+    expect(keyBase).not.toBe(
+      buildRenderViewCacheKey('digest-1', { ...base, work: { ...base.work, title: 'Book' } }, false)
+    );
+    expect(keyBase).not.toBe(
+      buildRenderViewCacheKey(
+        'digest-1',
+        {
+          ...base,
+          audio: { tracks: [{ id: 'intro', kind: 'bgm', title: 'Intro' }], themes: {} },
+        },
+        false
+      )
+    );
   });
 
   test('AttemptStore.list parses request and response fields accurately', () => {

@@ -66,17 +66,22 @@ function expandImageTokensInCss(
   return cssText.replace(IMAGE_ALIAS_TOKEN_RE, (full) => resolveImageUrl(full) ?? '');
 }
 
-/**
- * Parses HTML/SVG via inert `<template>` and walks the live DOM tree with an explicit
- * tag + attribute allowlist before mounting via `replaceChildren(tpl.content)`.
- * Shared by Native Work Custom Views and Story UI `<Canvas>` to enforce one single
- * security boundary without string re-serialization (prevents mXSS).
- */
 export function mountSanitizedShadowFragment(
   root: HTMLElement,
   html: string,
   options: boolean | ShadowSanitizeOptions = false
 ): void {
+  root.replaceChildren(sanitizeShadowFragment(html, options));
+}
+
+/**
+ * Native views and Story UI Canvas share the same inert template and allowlist.
+ * Mount only these nodes, without serializing the sanitized fragment back into HTML.
+ */
+export function sanitizeShadowFragment(
+  html: string,
+  options: boolean | ShadowSanitizeOptions = false
+): DocumentFragment {
   const opts: ShadowSanitizeOptions =
     typeof options === 'boolean' ? { disableBotAssets: options } : options;
   const disableBotAssets = opts.disableBotAssets === true;
@@ -227,5 +232,5 @@ export function mountSanitizedShadowFragment(
   };
 
   sanitizeNode(tpl.content);
-  root.replaceChildren(tpl.content);
+  return tpl.content;
 }

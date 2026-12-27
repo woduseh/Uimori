@@ -1,0 +1,91 @@
+:host {
+  display: block;
+  container-type: inline-size;
+  box-sizing: border-box;
+  margin: 0.75rem 0;
+  color: var(--_cv-ink);
+  font-family: inherit;
+  line-height: var(--leading-normal);
+  --_cv-paper: var(--paper, var(--panel, #faf8f4));
+  --_cv-surface: var(--surface, #efeae0);
+  --_cv-ink: var(--ink, var(--text, #1e222d));
+  --_cv-muted: var(--muted, #585960);
+  --_cv-border: var(--border, var(--line, #d5cec2));
+  --_cv-accent: var(--accent, #273046);
+  --_cv-accent-ink: var(--accent-ink, #fbf3e4);
+}
+:host([data-inline="true"]) {
+  display: inline-block;
+  container-type: normal;
+  margin: 0 0.15rem;
+  vertical-align: middle;
+}
+:host([data-placement="stage"]) {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  pointer-events: none;
+  container-type: inline-size;
+  color-scheme: inherit;
+}
+:host([data-placement="stage"]) [data-cv-root] {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+:host([data-placement="stage"]) [data-ui-draggable] {
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+:host([data-placement="stage"]) [data-ui-draggable][data-dragging="true"] {
+  cursor: grabbing;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: var(--opacity-disabled);
+}
+img,
+svg,
+video {
+  max-width: 100%;
+}
+[hidden],
+[data-ui-tab-panel][hidden],
+[data-ui-modal]:not([open]):not(dialog) {
+  display: none !important;
+}
+dialog[data-ui-modal] {
+  pointer-events: auto;
+}
+:where(dialog[data-ui-modal]) {
+  border: 1px solid var(--_cv-border);
+  border-radius: var(--radius-panel);
+  background: var(--_cv-paper);
+  color: var(--_cv-ink);
+  padding: 1rem 1.2rem;
+  max-width: min(36rem, 92vw);
+  overscroll-behavior: contain;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.22);
+}
+:where(dialog[data-ui-modal])::backdrop {
+  background: rgba(10, 12, 18, 0.48);
+  overscroll-behavior: contain;
+}
