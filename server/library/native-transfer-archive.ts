@@ -573,6 +573,11 @@ export async function prepareNativeArchive(
             workCss.viewCss = rewriteResourceBlobUrl(workCss.viewCss);
           }
         }
+        // Restrict source rewriting to packaged images during archive conversion.
+        // Ordinary saves must leave workspace URL literals in code untouched.
+        for (const mod of entry.source.work.scripts?.modules ?? []) {
+          mod.source = rewriteResourceBlobUrl(mod.source);
+        }
       }
       if (entry.narrativeGraph) {
         entry.narrativeGraph = JSON.parse(

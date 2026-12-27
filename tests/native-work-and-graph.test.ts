@@ -45,6 +45,7 @@ import type { Store } from '../server/store.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { asLegacyContent, nativeContent } from './fixtures/native-content.js';
 import { createTestStore } from './fixtures/story.js';
+import { diffEntityPatch } from '../web/features/library/graph-edit-diff.js';
 
 const cleanupDirs: string[] = [];
 const apps: FastifyInstance[] = [];
@@ -215,6 +216,125 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     expect(() =>
       resolvePackageModules(store.product, [{ id: created.id, revision: 2, role: 'module' }])
     ).toThrow('Required module is not a package');
+  });
+
+  function createIllustratedHero(store: Store) {
+    const image = {
+      id: 'ref',
+      title: 'Portrait',
+      description: '',
+      blobHash: seedPngBlob(store, 'ref'),
+      mime: 'image/png' as const,
+      allowedUse: 'both' as const,
+    };
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'References',
+      description: '',
+      work: { ...createEmptyNativeWork(), images: [image] },
+    });
+    const outfit = {
+      id: 'coat',
+      name: 'Coat',
+      promptMd: 'Wool',
+      referenceImageId: image.id,
+      referenceCrop: { x: 0, y: 0, w: 0.5, h: 0.5 },
+    };
+    const hero = createEntity(store, work.id, {
+      slug: 'hero',
+      name: 'Hero',
+      kind: 'character',
+      projection: {
+        translation: { targetTerm: '주인공' },
+        illustration: {
+          appearanceMd: 'Brown hair',
+          referenceImageId: image.id,
+          activeOutfitId: outfit.id,
+          outfits: [outfit],
+        },
+      },
+    }).entity;
+    return { work, hero, image, outfit };
+  }
+
+  test('entity PATCH clears only explicit illustration IDs and preserves other data and conflict checks', async () => {
+    const { app, store } = await createTestApp();
+    const { work, hero, image, outfit } = createIllustratedHero(store);
+    const url = `/api/content/${work.id}/narrative-entities/${hero.id}`;
+    const patch = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'PATCH', url, payload });
+    const clearImage = { projection: { illustration: { referenceImageId: null } } };
+    const first = await patch(clearImage);
+    expect(first.statusCode, first.body).toBe(200);
+    const retained = { appearanceMd: 'Brown hair', activeOutfitId: outfit.id, outfits: [outfit] };
+    expect(first.json().entity.projection).toEqual({
+      translation: hero.projection.translation,
+      illustration: retained,
+    });
+    const current = readNarrativeGraph(store.db, work.id).entities[0]!;
+    const next = {
+      ...hero.projection,
+      illustration: { appearanceMd: 'Brown hair', outfits: [outfit] },
+    };
+    const diff = diffEntityPatch(current, { ...current, projection: next });
+    expect(diff.patch.projection?.illustration).toEqual({
+      ...next.illustration,
+      activeOutfitId: null,
+    });
+    expect(diff.baseFields.projection).toEqual(current.projection);
+    expect(next.illustration).not.toHaveProperty('activeOutfitId');
+    const stale = await patch({
+      ...diff.patch,
+      expectedUpdatedAt: hero.updatedAt,
+      baseFields: { projection: hero.projection },
+    });
+    expect(stale.statusCode).toBe(409);
+    const saved = await patch({
+      ...diff.patch,
+      expectedUpdatedAt: current.updatedAt,
+      baseFields: diff.baseFields,
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().entity.projection).toEqual(next);
+    expect(store.product.stored('content', work.id)).toMatchObject({ work: { images: [image] } });
+    expect(
+      (await patch({ projection: { illustration: { activeOutfitId: 'missing' } } })).statusCode
+    ).toBe(400);
+    expect(
+      (await patch({ projection: { illustration: { referenceImageId: 'missing' } } })).statusCode
+    ).toBe(400);
+    expect((await patch({ baseFields: clearImage })).statusCode).toBe(400);
+    expect(entityProjectionConfigSchema.safeParse(clearImage.projection).success).toBe(false);
+    const create = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-entities`,
+      payload: { slug: 'other', name: 'Other', kind: 'character', ...clearImage },
+    });
+    expect(create.statusCode).toBe(400);
+  });
+
+  test('clearing the last image and outfit is safe to repeat', () => {
+    const store = createTestStore();
+    const { work, hero: base } = createIllustratedHero(store);
+    const { patch } = diffEntityPatch(base, { ...base, projection: {} });
+    expect(patch.projection).toEqual({
+      illustration: { referenceImageId: null, activeOutfitId: null, outfits: [] },
+    });
+    const saved = updateEntity(store, work.id, base.id, patch).entity;
+    expect(saved.projection.illustration?.outfits ?? []).toEqual([]);
+    expect(saved.projection.illustration?.referenceImageId).toBeUndefined();
+    expect(saved.projection.illustration?.activeOutfitId).toBeUndefined();
+    const empty = createEntity(store, work.id, {
+      slug: 'extra',
+      name: 'Extra',
+      kind: 'character',
+    }).entity;
+    const clear = {
+      projection: { illustration: { referenceImageId: null, activeOutfitId: null } },
+    };
+    expect(updateEntity(store, work.id, empty.id, clear).entity.projection).toEqual({});
+    expect(updateEntity(store, work.id, empty.id, clear).entity.projection).toEqual({});
   });
 
   test('full HTTP CRUD for entities, relations, voice seeds, epistemics, holders bumps versions.revision and performs fail-closed unlinking', async () => {

@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import type { EntityProjectionPatch } from '#contracts/operations';
 import {
   DISCLOSURE_POLICIES,
   EPISTEMIC_HOLDER_STATES,
@@ -84,7 +85,11 @@ const entityManageSchema = z.strictObject({
   sceneBriefMd: z.string().max(32_000).optional(),
   canonDetailMd: z.string().max(200_000).optional(),
   voiceProfile: openObject.optional(),
-  projection: openObject.optional(),
+  projection: openObject
+    .optional()
+    .describe(
+      'On update, omit fields to preserve them. Set illustration.referenceImageId or illustration.activeOutfitId to null to clear it.'
+    ),
   sortOrder: z.int().optional(),
   archived: z.boolean().optional(),
   fromEntityId: itemId.optional(),
@@ -508,7 +513,7 @@ export const entityManageTool: MultiActionToolDef<
                   ? { voiceProfile: args.voiceProfile as VoiceProfile }
                   : {}),
                 ...(args.projection !== undefined
-                  ? { projection: args.projection as EntityProjectionConfig }
+                  ? { projection: args.projection as EntityProjectionPatch }
                   : {}),
                 ...(args.sortOrder !== undefined ? { sortOrder: args.sortOrder } : {}),
                 ...(args.archived !== undefined ? { archived: args.archived } : {}),

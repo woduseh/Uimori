@@ -1,3 +1,4 @@
+import type { EntityProjectionPatch } from '#contracts';
 import type {
   DisclosurePolicy,
   EntityProjectionConfig,
@@ -50,6 +51,10 @@ export type EntityPatchCandidate = {
 
 export type EntityPatchFieldKey = keyof EntityPatchCandidate;
 
+type EntityPatch = Partial<Omit<EntityPatchCandidate, 'projection'>> & {
+  projection?: EntityProjectionPatch;
+};
+
 const ENTITY_DIFF_KEYS: readonly EntityPatchFieldKey[] = [
   'slug',
   'kind',
@@ -67,11 +72,11 @@ export function diffEntityPatch(
   base: NarrativeEntity,
   candidate: EntityPatchCandidate
 ): {
-  patch: Partial<EntityPatchCandidate>;
+  patch: EntityPatch;
   baseFields: Partial<EntityPatchCandidate>;
   dirtyKeys: EntityPatchFieldKey[];
 } {
-  const patch: Partial<EntityPatchCandidate> = {};
+  const patch: EntityPatch = {};
   const baseFields: Partial<EntityPatchCandidate> = {};
   const dirtyKeys: EntityPatchFieldKey[] = [];
   for (const key of ENTITY_DIFF_KEYS) {
@@ -82,6 +87,19 @@ export function diffEntityPatch(
       (baseFields as Record<string, unknown>)[key] = baseVal;
       dirtyKeys.push(key);
     }
+  }
+  // The draft omits cleared selections. Encode them only on the wire and
+  // keep the original projection intact for conflict detection.
+  const prior = base.projection.illustration;
+  if (prior && patch.projection) {
+    const illustration: NonNullable<EntityProjectionPatch['illustration']> = {
+      ...patch.projection.illustration,
+    };
+    if (prior.referenceImageId && !illustration.referenceImageId)
+      illustration.referenceImageId = null;
+    if (prior.activeOutfitId && !illustration.activeOutfitId) illustration.activeOutfitId = null;
+    if (prior.outfits?.length && !illustration.outfits) illustration.outfits = [];
+    patch.projection = { ...patch.projection, illustration };
   }
   return { patch, baseFields, dirtyKeys };
 }
