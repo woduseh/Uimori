@@ -6,11 +6,7 @@ import { failureLabel } from '../../core/failure-label.js';
 import { canRecoverMainJudgment } from '../../core/main-judgment-recovery.js';
 import { canAcceptPartialRun } from '../../core/partial-run-recovery.js';
 import { mainJudgmentThreshold } from '../../core/main-judgment-settings.js';
-import {
-  canonicalTurnDirection,
-  validateTurnDirection,
-  type TurnDirection,
-} from '../../core/narrative-ledger.js';
+import { validateTurnDirection, type TurnDirection } from '../../core/narrative-ledger.js';
 import type { PackageStartRef } from '../../core/package-start.js';
 import { ValidationError } from '../../core/validation-error.js';
 import type { RunPayload } from '../../core/story-submission-machine.js';
@@ -114,13 +110,7 @@ export class RunStore {
     )
       throw new AppError(409, 'REVISION_CONFLICT');
     if (command.turnDirection !== undefined) {
-      let validated: TurnDirection;
-      try {
-        validated = validateTurnDirection(command.turnDirection);
-      } catch (error) {
-        if (error instanceof ValidationError) throw validationAppError(error);
-        throw error;
-      }
+      const validated = this.normalizeTurnDirection(command.turnDirection);
       if (!command.retryOf) {
         this.store.narrativeLedger.assertTurnDirectionRefs(chat.botId, validated);
       }
@@ -144,7 +134,7 @@ export class RunStore {
   }
   private normalizeTurnDirection(direction: TurnDirection): TurnDirection {
     try {
-      return canonicalTurnDirection(validateTurnDirection(direction));
+      return validateTurnDirection(direction);
     } catch (error) {
       if (error instanceof ValidationError) throw validationAppError(error);
       throw error;

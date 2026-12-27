@@ -1090,6 +1090,12 @@ end)
     // End-to-end narrative-context pipeline (freezeReservationSnapshot) passes fullySummarizedIds into Turn Frame!
     const chat = store.createChat('28엔티티 풀파이프라인 채팅', { botId: work.id });
     const s1 = completedSource(store, chat.id, '광장에 도착했다.');
+    store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: s1.id,
+      kind: 'fact',
+      op: 'assert',
+      payload: { kind: 'fact', factType: 'location', locationId: loc.id, textMd: '광장 도착' },
+    });
     const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
     const frozen = store.transaction(() =>
       freezeReservationSnapshot(
@@ -1103,7 +1109,6 @@ end)
           history: store.history(s1.id),
           resources: store.profiles.resources(chat.id, profile),
           profile,
-          turnDirection: { locationId: loc.id },
         },
         { purpose: 'run', runId: 'run-28-entities-full-summary' }
       )

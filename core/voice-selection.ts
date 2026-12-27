@@ -1,7 +1,6 @@
 import type { CastSelection } from './cast-selection.js';
 import type { CreativePolicy } from './creative-policy.js';
 import type { VoiceProfile, VoiceSeedChannel } from './narrative-entities.js';
-import type { TurnDirection } from './narrative-ledger.js';
 import type { VisibleNarrativeContext, VisibleVoiceSeed } from './narrative-visibility.js';
 import type { NativeOpeningStaging } from './native-work.js';
 import { countTextTokens } from './text-tokens.js';
@@ -20,7 +19,6 @@ export type SelectedEntityVoice = {
 export type SelectVoicesOptions = {
   policy: CreativePolicy;
   request: string;
-  direction?: TurnDirection | null;
   openingStaging?: NativeOpeningStaging | null;
   maxVoiceTokens?: number;
 };
@@ -72,10 +70,7 @@ export function selectVoicesForCast(
   const activeCastIds = new Set(eligibleCast.map((entry) => entry.entityId));
   const normalizedRequest = normalizeTag(options.request);
   const activeSituationTags = new Set<string>(
-    [
-      ...(options.direction?.situationTags ?? []).map(normalizeTag),
-      ...(options.openingStaging?.situationTags ?? []).map(normalizeTag),
-    ].filter(Boolean)
+    (options.openingStaging?.situationTags ?? []).map(normalizeTag).filter(Boolean)
   );
 
   const maxTokens = options.maxVoiceTokens ?? MAX_VOICE_TOKENS;

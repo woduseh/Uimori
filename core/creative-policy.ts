@@ -47,7 +47,7 @@ export type CreativePolicy = {
   perspective: {
     person: PerspectivePerson;
     distance: PerspectiveDistance;
-    /** Opaque entity ID (used by NativeWork / TurnDirection). */
+    /** Opaque entity ID resolved against the current work. */
     focalEntityId?: string;
     /** Free-text focus character name from Phēmē `pheme_focus_character` when active. */
     focalCharacterName?: string;

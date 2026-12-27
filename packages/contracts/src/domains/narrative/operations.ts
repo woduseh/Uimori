@@ -590,31 +590,9 @@ export const perspectiveOverrideSchema = z.strictObject({
   unreliableNarrator: z.boolean().optional(),
 });
 
-export const partialCreativePolicyOverridesSchema = z.strictObject({
-  mode: z.enum(['roleplay', 'novel']).optional(),
-  frame: z.enum(['character', 'ensemble']).optional(),
-  authorship: z
-    .strictObject({
-      userCharacter: z.enum(['reserved', 'shared']).optional(),
-      actionOutcome: z.enum(['attempt', 'established']).optional(),
-      responseUnit: z.enum(['exchange', 'manuscript']).optional(),
-    })
-    .optional(),
-  form: z.enum(['prose', 'epistolary', 'other']).optional(),
-  context: z
-    .strictObject({
-      voice: z.enum(['situational', 'compact', 'off']).optional(),
-      epistemicMode: z.enum(['strict', 'hint_only', 'dramatic_irony']).optional(),
-      preloadActiveCast: z.boolean().optional(),
-    })
-    .optional(),
-});
-
 export const sceneVisibilityOverrideSchema = z.strictObject({ kind: z.literal('omitted') });
 
 export const chatNarrativeDefaultsSchema = z.strictObject({
-  defaultPerspective: perspectiveOverrideSchema.optional(),
-  creativeOverrides: partialCreativePolicyOverridesSchema.optional(),
   sceneOverrides: z.record(safeId, sceneVisibilityOverrideSchema).optional(),
 });
 
@@ -630,12 +608,7 @@ export const narrativeTimeAnchorSchema = z.strictObject({
 });
 
 export const turnDirectionSchema = z.strictObject({
-  includeIds: z.array(safeId).max(100).optional(),
-  excludeIds: z.array(safeId).max(100).optional(),
-  locationId: safeId.nullable().optional(),
-  perspective: perspectiveOverrideSchema.optional(),
   revealAuthorizations: z.array(revealAuthorizationSchema).max(50).optional(),
-  situationTags: z.array(tag).max(30).optional(),
   timeAnchor: narrativeTimeAnchorSchema.nullable().optional(),
 });
 
@@ -646,7 +619,6 @@ export const chatTurnFrameOutput = z.strictObject({
   defaults: chatNarrativeDefaultsSchema,
   direction: turnDirectionSchema.nullable(),
   directionActiveForHead: z.boolean(),
-  inheritedPerspective: perspectiveOverrideSchema.optional(),
   effectivePerspective: perspectiveOverrideSchema.optional(),
   revision: z.int().nonnegative(),
   updatedAt: z.string().nullable(),

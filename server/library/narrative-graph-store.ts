@@ -41,11 +41,7 @@ import {
   type VoiceProfile,
   type VoiceSeedChannel,
 } from '../../core/narrative-entities.js';
-import {
-  hasNonEmptyTurnDirection,
-  type ChatNarrativeDefaults,
-  type TurnDirection,
-} from '../../core/narrative-ledger.js';
+import { pruneTurnDirectionRefs, type TurnDirection } from '../../core/narrative-ledger.js';
 import { editableResource } from '../../core/resource-editing.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { AppError, validationAppError } from '../app-errors.js';
@@ -1068,142 +1064,41 @@ export function updateEntity(
 function pruneTurnFramesForContentInTransaction(
   store: Store,
   contentId: string,
-  removed: {
-    entityId?: string;
-    epistemicId?: string;
-    entityIds?: ReadonlySet<string>;
-    epistemicIds?: ReadonlySet<string>;
-  },
+  removed: { entityIds?: ReadonlySet<string>; epistemicIds?: ReadonlySet<string> },
   now: string
 ): void {
-  const removedEntityIds =
-    removed.entityIds ?? (removed.entityId ? new Set([removed.entityId]) : new Set<string>());
-  const removedEpistemicIds =
-    removed.epistemicIds ??
-    (removed.epistemicId ? new Set([removed.epistemicId]) : new Set<string>());
-  if (removedEntityIds.size === 0 && removedEpistemicIds.size === 0) return;
   const rows = store.db
     .prepare(
-      `SELECT f.chat_id, f.head_source_id, f.defaults_json, f.direction_json
+      `SELECT f.chat_id, f.head_source_id, f.direction_json
        FROM chat_turn_frame f
        JOIN chat_organization co ON co.chat_id = f.chat_id
-       WHERE co.bot_id = ?`
+       WHERE co.bot_id = ? AND f.direction_json IS NOT NULL`
     )
     .all(contentId) as {
     chat_id: string;
     head_source_id: string | null;
-    defaults_json: string;
-    direction_json: string | null;
+    direction_json: string;
   }[];
   if (!rows.length) return;
   const updateFrame = store.db.prepare(
-    'UPDATE chat_turn_frame SET head_source_id=?, defaults_json=?, direction_json=?, revision=revision+1, updated_at=? WHERE chat_id=?'
+    'UPDATE chat_turn_frame SET head_source_id=?, direction_json=?, revision=revision+1, updated_at=? WHERE chat_id=?'
   );
   for (const row of rows) {
-    let changed = false;
-    const defaults = parseJsonObject<ChatNarrativeDefaults>(row.defaults_json, {});
-    let nextDefaults: ChatNarrativeDefaults = defaults;
-    if (
-      removedEntityIds.size > 0 &&
-      defaults.defaultPerspective?.focalEntityId &&
-      removedEntityIds.has(defaults.defaultPerspective.focalEntityId)
-    ) {
-      const { focalEntityId: _removedFocal, ...restPerspective } = defaults.defaultPerspective;
-      const { defaultPerspective: _oldPerspective, ...restDefaults } = defaults;
-      nextDefaults =
-        Object.keys(restPerspective).length > 0
-          ? { ...restDefaults, defaultPerspective: restPerspective }
-          : restDefaults;
-      changed = true;
-    }
-
-    let nextHeadSourceId = row.head_source_id;
-    let nextDirection: TurnDirection | null = row.direction_json
-      ? parseJsonObject<TurnDirection | null>(row.direction_json, null)
-      : null;
-
-    if (nextDirection) {
-      let dirChanged = false;
-      const updated: TurnDirection = { ...nextDirection };
-      if (removedEntityIds.size > 0) {
-        if (updated.includeIds?.some((id) => removedEntityIds.has(id))) {
-          const filtered = updated.includeIds.filter((id) => !removedEntityIds.has(id));
-          if (filtered.length > 0) updated.includeIds = filtered;
-          else delete updated.includeIds;
-          dirChanged = true;
-        }
-        if (updated.excludeIds?.some((id) => removedEntityIds.has(id))) {
-          const filtered = updated.excludeIds.filter((id) => !removedEntityIds.has(id));
-          if (filtered.length > 0) updated.excludeIds = filtered;
-          else delete updated.excludeIds;
-          dirChanged = true;
-        }
-        if (updated.locationId && removedEntityIds.has(updated.locationId)) {
-          delete updated.locationId;
-          dirChanged = true;
-        }
-        if (
-          updated.perspective?.focalEntityId &&
-          removedEntityIds.has(updated.perspective.focalEntityId)
-        ) {
-          const { focalEntityId: _removedFocal, ...restPerspective } = updated.perspective;
-          if (Object.keys(restPerspective).length > 0) updated.perspective = restPerspective;
-          else delete updated.perspective;
-          dirChanged = true;
-        }
-        if (updated.revealAuthorizations?.length) {
-          let authChanged = false;
-          const nextAuths = [];
-          for (const auth of updated.revealAuthorizations) {
-            if (auth.intendedRecipients?.some((id) => removedEntityIds.has(id))) {
-              authChanged = true;
-              const remaining = auth.intendedRecipients.filter((id) => !removedEntityIds.has(id));
-              // Drop reveal authorization if its sole intended recipient was deleted so reveal scope never widens.
-              if (remaining.length > 0) {
-                nextAuths.push({ ...auth, intendedRecipients: remaining });
-              }
-            } else {
-              nextAuths.push(auth);
-            }
-          }
-          if (authChanged) {
-            if (nextAuths.length > 0) updated.revealAuthorizations = nextAuths;
-            else delete updated.revealAuthorizations;
-            dirChanged = true;
-          }
-        }
-      }
-      if (removedEpistemicIds.size > 0 && updated.revealAuthorizations?.length) {
-        const filtered = updated.revealAuthorizations.filter(
-          (auth) => !removedEpistemicIds.has(auth.secretId)
-        );
-        if (filtered.length !== updated.revealAuthorizations.length) {
-          if (filtered.length > 0) updated.revealAuthorizations = filtered;
-          else delete updated.revealAuthorizations;
-          dirChanged = true;
-        }
-      }
-      if (dirChanged) {
-        changed = true;
-        if (hasNonEmptyTurnDirection(updated)) {
-          nextDirection = updated;
-        } else {
-          nextDirection = null;
-          nextHeadSourceId = null;
-        }
-      }
-    }
-
-    if (changed) {
-      updateFrame.run(
-        nextHeadSourceId,
-        JSON.stringify(nextDefaults),
-        nextDirection ? JSON.stringify(nextDirection) : null,
-        now,
-        row.chat_id
-      );
-      store.event(row.chat_id, 'narrative.frame.updated', row.chat_id);
-    }
+    const direction = parseJsonObject<TurnDirection | null>(row.direction_json, null);
+    if (!direction?.revealAuthorizations?.length) continue;
+    const next = pruneTurnDirectionRefs(
+      direction,
+      (id) => !removed.entityIds?.has(id),
+      (id) => !removed.epistemicIds?.has(id)
+    );
+    if (isDeepStrictEqual(direction, next)) continue;
+    updateFrame.run(
+      next ? row.head_source_id : null,
+      next ? JSON.stringify(next) : null,
+      now,
+      row.chat_id
+    );
+    store.event(row.chat_id, 'narrative.frame.updated', row.chat_id);
   }
 }
 
@@ -1290,7 +1185,12 @@ export function deleteEntity(store: Store, contentId: string, entityId: string) 
       .prepare('DELETE FROM narrative_entities WHERE content_id=? AND id=?')
       .run(contentId, entityId);
 
-    pruneTurnFramesForContentInTransaction(store, contentId, { entityId }, now);
+    pruneTurnFramesForContentInTransaction(
+      store,
+      contentId,
+      { entityIds: new Set([entityId]) },
+      now
+    );
 
     let contentRevision: number;
     if (isNativeWorkContent(owner)) {
@@ -1962,7 +1862,12 @@ export function deleteEpistemic(store: Store, contentId: string, epistemicId: st
     store.db
       .prepare('DELETE FROM narrative_epistemics WHERE content_id=? AND id=?')
       .run(contentId, epistemicId);
-    pruneTurnFramesForContentInTransaction(store, contentId, { epistemicId }, now);
+    pruneTurnFramesForContentInTransaction(
+      store,
+      contentId,
+      { epistemicIds: new Set([epistemicId]) },
+      now
+    );
     const owner = store.product.available('content', contentId);
     let contentRevision: number;
     if (isNativeWorkContent(owner)) {

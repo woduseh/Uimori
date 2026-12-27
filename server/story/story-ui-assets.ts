@@ -10,6 +10,7 @@ import { projectVisibleStoryUiAssets } from '../../core/entity-projection.js';
 import { replayNarrativeLedger } from '../../core/narrative-ledger.js';
 import {
   evaluateNarrativeVisibility,
+  policyVisibility,
   type VisibilityAudience,
 } from '../../core/narrative-visibility.js';
 import { extractNativeMediaTokens } from '../../core/native-media.js';
@@ -165,21 +166,12 @@ export function projectNativeWorkVisualCatalog(
   );
   const audience = options.audience ?? (options.chatId ? 'reader' : 'translator');
   const policy = resolveCreativePolicy(undefined, work.work.policy);
-  const focalEntityId = policy.perspective.focalEntityId;
-  const narration =
-    policy.perspective.distance === 'omniscient'
-      ? 'omniscient'
-      : policy.perspective.distance === 'objective'
-        ? 'objective'
-        : 'limited';
   const visible = evaluateNarrativeVisibility(
     graph,
     replayed,
     {
-      ...(focalEntityId ? { focalEntityId } : {}),
+      ...policyVisibility(policy),
       audience,
-      narration,
-      epistemicMode: policy.context.epistemicMode,
       authorizedSecretIds: [],
       branchHead: options.throughSourceId ?? null,
     },
@@ -306,21 +298,12 @@ export function captureRunVisualReceipt(
       store.narrativeLedger ? store.narrativeLedger.listAncestryEvents(source.chatId, null) : []
     );
     const policy = resolveCreativePolicy(undefined, nativeWork.work.policy);
-    const focalEntityId = policy.perspective.focalEntityId;
-    const narration =
-      policy.perspective.distance === 'omniscient'
-        ? 'omniscient'
-        : policy.perspective.distance === 'objective'
-          ? 'objective'
-          : 'limited';
     const visible = evaluateNarrativeVisibility(
       graph,
       replayed,
       {
-        ...(focalEntityId ? { focalEntityId } : {}),
+        ...policyVisibility(policy),
         audience: 'reader',
-        narration,
-        epistemicMode: policy.context.epistemicMode,
         authorizedSecretIds: [],
         branchHead: null,
       },

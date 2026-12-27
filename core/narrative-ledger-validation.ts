@@ -1,27 +1,4 @@
 import {
-  ACTION_OUTCOME_POLICIES,
-  CREATIVE_FRAMES,
-  CREATIVE_MODES,
-  EPISTEMIC_MODES,
-  LITERARY_FORMS,
-  PERSPECTIVE_DISTANCES,
-  PERSPECTIVE_PERSONS,
-  RESPONSE_UNIT_POLICIES,
-  USER_CHARACTER_AUTHORSHIPS,
-  VOICE_CONTEXT_MODES,
-  type ActionOutcomePolicy,
-  type CreativeFrame,
-  type CreativeMode,
-  type CreativePolicy,
-  type EpistemicMode,
-  type LiteraryForm,
-  type PerspectiveDistance,
-  type PerspectivePerson,
-  type ResponseUnitPolicy,
-  type UserCharacterAuthorship,
-  type VoiceContextMode,
-} from './creative-policy.js';
-import {
   EPISTEMIC_HOLDER_STATES,
   NARRATIVE_ID_PATTERN,
   validateVisibilityRule,
@@ -34,9 +11,6 @@ import type {
   FactLedgerPayload,
   NarrativeLedgerPayload,
   NarrativeReadScope,
-  NarrativeTimeAnchor,
-  PartialCreativePolicyOverrides,
-  PerspectiveOverride,
   RelationshipFactDetails,
   RevealAuthorization,
   ThreadLedgerPayload,
@@ -77,17 +51,6 @@ const STATUS_SET = new Set<string>(NARRATIVE_LEDGER_STATUSES);
 const ORIGIN_SET = new Set<string>(NARRATIVE_LEDGER_ORIGINS);
 const FACT_TYPE_SET = new Set<string>(FACT_TYPES);
 const HOLDER_STATE_SET = new Set<string>(EPISTEMIC_HOLDER_STATES);
-
-const MODE_SET = new Set<string>(CREATIVE_MODES);
-const FRAME_SET = new Set<string>(CREATIVE_FRAMES);
-const USER_CHARACTER_SET = new Set<string>(USER_CHARACTER_AUTHORSHIPS);
-const ACTION_OUTCOME_SET = new Set<string>(ACTION_OUTCOME_POLICIES);
-const RESPONSE_UNIT_SET = new Set<string>(RESPONSE_UNIT_POLICIES);
-const PERSON_SET = new Set<string>(PERSPECTIVE_PERSONS);
-const DISTANCE_SET = new Set<string>(PERSPECTIVE_DISTANCES);
-const FORM_SET = new Set<string>(LITERARY_FORMS);
-const VOICE_MODE_SET = new Set<string>(VOICE_CONTEXT_MODES);
-const EPISTEMIC_MODE_SET = new Set<string>(EPISTEMIC_MODES);
 
 function failLedger(reason: string): never {
   throw new ValidationError(400, 'NARRATIVE_LEDGER_INVALID', reason);
@@ -135,25 +98,6 @@ function assertText(
   return value;
 }
 
-function assertDedupIdList(
-  value: unknown,
-  max: number,
-  fail: (reason: string) => never,
-  reason: string
-): string[] {
-  if (!Array.isArray(value) || value.length > max) fail(reason);
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const item of value) {
-    const id = assertSafeId(item, fail, reason);
-    if (!seen.has(id)) {
-      seen.add(id);
-      out.push(id);
-    }
-  }
-  return out;
-}
-
 function assertUniqueIdList(
   value: unknown,
   max: number,
@@ -168,27 +112,6 @@ function assertUniqueIdList(
     if (seen.has(id)) fail(`${reason}:duplicate`);
     seen.add(id);
     out.push(id);
-  }
-  return out;
-}
-
-function assertDedupTagList(
-  value: unknown,
-  max: number,
-  fail: (reason: string) => never,
-  reason: string
-): string[] {
-  if (!Array.isArray(value) || value.length > max) fail(reason);
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const item of value) {
-    if (typeof item !== 'string') fail(reason);
-    const trimmed = item.trim();
-    if (!trimmed || trimmed.length > 80) fail(reason);
-    if (!seen.has(trimmed)) {
-      seen.add(trimmed);
-      out.push(trimmed);
-    }
   }
   return out;
 }
@@ -377,230 +300,47 @@ export function validateLedgerPayload(
   return out;
 }
 
-export function validatePerspectiveOverride(value: unknown): PerspectiveOverride {
-  const raw = assertPlainObject(
-    value,
-    ['person', 'distance', 'focalEntityId', 'unreliableNarrator'],
-    failFrame,
-    'PERSPECTIVE_OVERRIDE_FIELDS'
-  );
-  const out: PerspectiveOverride = {};
-  if (raw.person !== undefined) {
-    out.person = assertEnum<PerspectivePerson>(
-      raw.person,
-      PERSON_SET,
-      failFrame,
-      'PERSPECTIVE_PERSON'
-    );
-  }
-  if (raw.distance !== undefined) {
-    out.distance = assertEnum<PerspectiveDistance>(
-      raw.distance,
-      DISTANCE_SET,
-      failFrame,
-      'PERSPECTIVE_DISTANCE'
-    );
-  }
-  if (raw.focalEntityId !== undefined) {
-    out.focalEntityId =
-      raw.focalEntityId === null
-        ? null
-        : assertSafeId(raw.focalEntityId, failFrame, 'PERSPECTIVE_FOCAL_ENTITY_ID');
-  }
-  if (raw.unreliableNarrator !== undefined) {
-    if (typeof raw.unreliableNarrator !== 'boolean') {
-      failFrame('PERSPECTIVE_UNRELIABLE_NARRATOR');
-    }
-    out.unreliableNarrator = raw.unreliableNarrator;
-  }
-  return out;
-}
-
-function validatePartialCreativeOverrides(value: unknown): PartialCreativePolicyOverrides {
-  const raw = assertPlainObject(
-    value,
-    ['mode', 'frame', 'authorship', 'form', 'context'],
-    failFrame,
-    'CREATIVE_OVERRIDES_FIELDS'
-  );
-  const out: PartialCreativePolicyOverrides = {};
-  if (raw.mode !== undefined) {
-    out.mode = assertEnum<CreativeMode>(raw.mode, MODE_SET, failFrame, 'CREATIVE_OVERRIDES_MODE');
-  }
-  if (raw.frame !== undefined) {
-    out.frame = assertEnum<CreativeFrame>(
-      raw.frame,
-      FRAME_SET,
-      failFrame,
-      'CREATIVE_OVERRIDES_FRAME'
-    );
-  }
-  if (raw.form !== undefined) {
-    out.form = assertEnum<LiteraryForm>(raw.form, FORM_SET, failFrame, 'CREATIVE_OVERRIDES_FORM');
-  }
-  if (raw.authorship !== undefined) {
-    const rawAuth = assertPlainObject(
-      raw.authorship,
-      ['userCharacter', 'actionOutcome', 'responseUnit'],
-      failFrame,
-      'CREATIVE_OVERRIDES_AUTHORSHIP'
-    );
-    const authorship: Partial<CreativePolicy['authorship']> = {};
-    if (rawAuth.userCharacter !== undefined) {
-      authorship.userCharacter = assertEnum<UserCharacterAuthorship>(
-        rawAuth.userCharacter,
-        USER_CHARACTER_SET,
-        failFrame,
-        'CREATIVE_OVERRIDES_USER_CHARACTER'
-      );
-    }
-    if (rawAuth.actionOutcome !== undefined) {
-      authorship.actionOutcome = assertEnum<ActionOutcomePolicy>(
-        rawAuth.actionOutcome,
-        ACTION_OUTCOME_SET,
-        failFrame,
-        'CREATIVE_OVERRIDES_ACTION_OUTCOME'
-      );
-    }
-    if (rawAuth.responseUnit !== undefined) {
-      authorship.responseUnit = assertEnum<ResponseUnitPolicy>(
-        rawAuth.responseUnit,
-        RESPONSE_UNIT_SET,
-        failFrame,
-        'CREATIVE_OVERRIDES_RESPONSE_UNIT'
-      );
-    }
-    if (Object.keys(authorship).length) out.authorship = authorship;
-  }
-  if (raw.context !== undefined) {
-    const rawCtx = assertPlainObject(
-      raw.context,
-      ['voice', 'epistemicMode', 'preloadActiveCast'],
-      failFrame,
-      'CREATIVE_OVERRIDES_CONTEXT'
-    );
-    const context: Partial<CreativePolicy['context']> = {};
-    if (rawCtx.voice !== undefined) {
-      context.voice = assertEnum<VoiceContextMode>(
-        rawCtx.voice,
-        VOICE_MODE_SET,
-        failFrame,
-        'CREATIVE_OVERRIDES_VOICE'
-      );
-    }
-    if (rawCtx.epistemicMode !== undefined) {
-      context.epistemicMode = assertEnum<EpistemicMode>(
-        rawCtx.epistemicMode,
-        EPISTEMIC_MODE_SET,
-        failFrame,
-        'CREATIVE_OVERRIDES_EPISTEMIC_MODE'
-      );
-    }
-    if (rawCtx.preloadActiveCast !== undefined) {
-      if (typeof rawCtx.preloadActiveCast !== 'boolean') {
-        failFrame('CREATIVE_OVERRIDES_PRELOAD_ACTIVE_CAST');
-      }
-      context.preloadActiveCast = rawCtx.preloadActiveCast;
-    }
-    if (Object.keys(context).length) out.context = context;
-  }
-  return out;
-}
-
 export function validateChatNarrativeDefaults(value: unknown): ChatNarrativeDefaults {
-  const raw = assertPlainObject(
-    value,
-    ['defaultPerspective', 'creativeOverrides', 'sceneOverrides'],
-    failFrame,
-    'NARRATIVE_DEFAULTS_FIELDS'
-  );
-  const out: ChatNarrativeDefaults = {};
-  if (raw.defaultPerspective !== undefined) {
-    const perspective = validatePerspectiveOverride(raw.defaultPerspective);
-    if (Object.keys(perspective).length) out.defaultPerspective = perspective;
+  const raw = assertPlainObject(value, ['sceneOverrides'], failFrame, 'NARRATIVE_DEFAULTS_FIELDS');
+  if (raw.sceneOverrides === undefined) return {};
+  if (
+    !raw.sceneOverrides ||
+    typeof raw.sceneOverrides !== 'object' ||
+    Array.isArray(raw.sceneOverrides)
+  ) {
+    failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDES');
   }
-  if (raw.creativeOverrides !== undefined) {
-    const overrides = validatePartialCreativeOverrides(raw.creativeOverrides);
-    if (Object.keys(overrides).length) out.creativeOverrides = overrides;
+  const entries = Object.entries(raw.sceneOverrides);
+  if (entries.length > 500) failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDES_LIMIT');
+  const sceneOverrides: NonNullable<ChatNarrativeDefaults['sceneOverrides']> = {};
+  for (const [sourceId, rule] of entries) {
+    const safeId = assertSafeId(sourceId, failFrame, 'NARRATIVE_DEFAULTS_SCENE_OVERRIDE_ID');
+    const { kind } = assertPlainObject(
+      rule,
+      ['kind'],
+      failFrame,
+      'NARRATIVE_DEFAULTS_SCENE_OVERRIDE_FIELDS'
+    );
+    if (kind !== 'omitted') failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDE_KIND');
+    sceneOverrides[safeId] = { kind };
   }
-  if (raw.sceneOverrides !== undefined) {
-    if (
-      !raw.sceneOverrides ||
-      typeof raw.sceneOverrides !== 'object' ||
-      Array.isArray(raw.sceneOverrides)
-    ) {
-      failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDES');
-    }
-    const entries = Object.entries(raw.sceneOverrides as Record<string, unknown>);
-    if (entries.length > 500) failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDES_LIMIT');
-    const validated: NonNullable<ChatNarrativeDefaults['sceneOverrides']> = {};
-    for (const [sourceId, rawRule] of entries) {
-      const safeSourceId = assertSafeId(
-        sourceId,
-        failFrame,
-        'NARRATIVE_DEFAULTS_SCENE_OVERRIDE_ID'
-      );
-      if (!rawRule || typeof rawRule !== 'object' || Array.isArray(rawRule)) {
-        failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDE');
-      }
-      const ruleObj = rawRule as Record<string, unknown>;
-      if (ruleObj.kind === 'omitted') {
-        assertPlainObject(ruleObj, ['kind'], failFrame, 'NARRATIVE_DEFAULTS_SCENE_OVERRIDE_FIELDS');
-        validated[safeSourceId] = { kind: 'omitted' };
-      } else {
-        failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDE_KIND');
-      }
-    }
-    if (Object.keys(validated).length) out.sceneOverrides = validated;
-  }
-  return out;
+  return entries.length ? { sceneOverrides } : {};
 }
 
+/** Command identity requires stable order and distinguishes explicit clears ([] / null) from omission. */
 export function validateTurnDirection(value: unknown): TurnDirection {
   const raw = assertPlainObject(
     value,
-    [
-      'includeIds',
-      'excludeIds',
-      'locationId',
-      'perspective',
-      'revealAuthorizations',
-      'situationTags',
-      'timeAnchor',
-    ],
+    ['revealAuthorizations', 'timeAnchor'],
     failFrame,
     'TURN_DIRECTION_FIELDS'
   );
   const out: TurnDirection = {};
-  if (raw.includeIds !== undefined) {
-    const ids = assertDedupIdList(raw.includeIds, 100, failFrame, 'TURN_DIRECTION_INCLUDE_IDS');
-    if (ids.length) out.includeIds = ids;
-  }
-  if (raw.excludeIds !== undefined) {
-    const ids = assertDedupIdList(raw.excludeIds, 100, failFrame, 'TURN_DIRECTION_EXCLUDE_IDS');
-    if (ids.length) out.excludeIds = ids;
-  }
-  if (out.includeIds && out.excludeIds) {
-    const excluded = new Set(out.excludeIds);
-    for (const id of out.includeIds) {
-      if (excluded.has(id)) failFrame('TURN_DIRECTION_INCLUDE_EXCLUDE_OVERLAP');
-    }
-  }
-  if (raw.locationId !== undefined) {
-    out.locationId =
-      raw.locationId === null
-        ? null
-        : assertSafeId(raw.locationId, failFrame, 'TURN_DIRECTION_LOCATION_ID');
-  }
-  if (raw.perspective !== undefined) {
-    const perspective = validatePerspectiveOverride(raw.perspective);
-    if (Object.keys(perspective).length) out.perspective = perspective;
-  }
   if (raw.revealAuthorizations !== undefined) {
     if (!Array.isArray(raw.revealAuthorizations) || raw.revealAuthorizations.length > 50) {
       failFrame('TURN_DIRECTION_REVEAL_AUTHORIZATIONS');
     }
-    const bySecret = new Map<string, RevealAuthorization>();
+    const authorizations: RevealAuthorization[] = [];
     for (const item of raw.revealAuthorizations) {
       const r = assertPlainObject(
         item,
@@ -610,45 +350,18 @@ export function validateTurnDirection(value: unknown): TurnDirection {
       );
       if (r.scope !== 'next-generation') failFrame('TURN_DIRECTION_REVEAL_SCOPE');
       const secretId = assertSafeId(r.secretId, failFrame, 'TURN_DIRECTION_REVEAL_SECRET_ID');
-      let intendedRecipients: string[] | undefined;
+      const auth: RevealAuthorization = { secretId, scope: r.scope };
       if (r.intendedRecipients !== undefined) {
-        intendedRecipients = assertDedupIdList(
-          r.intendedRecipients,
-          50,
-          failFrame,
-          'TURN_DIRECTION_REVEAL_RECIPIENTS'
-        );
-        if (intendedRecipients.length === 0) {
-          failFrame('TURN_DIRECTION_REVEAL_RECIPIENTS_EMPTY');
+        if (!Array.isArray(r.intendedRecipients) || r.intendedRecipients.length > 50) {
+          failFrame('TURN_DIRECTION_REVEAL_RECIPIENTS');
         }
+        auth.intendedRecipients = r.intendedRecipients.map((id) =>
+          assertSafeId(id, failFrame, 'TURN_DIRECTION_REVEAL_RECIPIENTS')
+        );
       }
-      const prev = bySecret.get(secretId);
-      if (!prev) {
-        bySecret.set(secretId, {
-          secretId,
-          ...(intendedRecipients ? { intendedRecipients } : {}),
-          scope: 'next-generation',
-        });
-      } else if (!prev.intendedRecipients || !intendedRecipients) {
-        bySecret.set(secretId, { secretId, scope: 'next-generation' });
-      } else {
-        bySecret.set(secretId, {
-          secretId,
-          intendedRecipients: [...new Set([...prev.intendedRecipients, ...intendedRecipients])],
-          scope: 'next-generation',
-        });
-      }
+      authorizations.push(auth);
     }
-    out.revealAuthorizations = [...bySecret.values()];
-  }
-  if (raw.situationTags !== undefined) {
-    const tags = assertDedupTagList(
-      raw.situationTags,
-      30,
-      failFrame,
-      'TURN_DIRECTION_SITUATION_TAGS'
-    );
-    if (tags.length) out.situationTags = tags;
+    out.revealAuthorizations = canonicalReveals(authorizations);
   }
   if (raw.timeAnchor !== undefined) {
     if (raw.timeAnchor === null) {
@@ -695,187 +408,70 @@ export function validateNarrativeReadScope(value: unknown): NarrativeReadScope {
   };
 }
 
-export function canonicalTurnDirection(direction: TurnDirection): TurnDirection {
-  const out: TurnDirection = {};
-  if (direction.includeIds?.length) {
-    out.includeIds = [...new Set(direction.includeIds)].sort();
-  }
-  if (direction.excludeIds?.length) {
-    out.excludeIds = [...new Set(direction.excludeIds)].sort();
-  }
-  if (direction.locationId !== undefined) {
-    out.locationId = direction.locationId;
-  }
-  if (direction.perspective && Object.keys(direction.perspective).length) {
-    const p: PerspectiveOverride = {};
-    if (direction.perspective.person !== undefined) p.person = direction.perspective.person;
-    if (direction.perspective.distance !== undefined) p.distance = direction.perspective.distance;
-    if (direction.perspective.focalEntityId !== undefined) {
-      p.focalEntityId = direction.perspective.focalEntityId;
+function canonicalReveals(authorizations: readonly RevealAuthorization[]): RevealAuthorization[] {
+  // An omitted recipient list authorizes everyone. An empty one must never mean that.
+  const bySecret = new Map<string, Set<string> | null>();
+  for (const { secretId, intendedRecipients } of authorizations) {
+    if (!intendedRecipients) {
+      bySecret.set(secretId, null);
+      continue;
     }
-    if (direction.perspective.unreliableNarrator !== undefined) {
-      p.unreliableNarrator = direction.perspective.unreliableNarrator;
-    }
-    if (Object.keys(p).length) out.perspective = p;
+    if (!intendedRecipients.length) failFrame('TURN_DIRECTION_REVEAL_RECIPIENTS_EMPTY');
+    const previous = bySecret.get(secretId);
+    if (previous === null) continue;
+    const recipients = previous ?? new Set<string>();
+    for (const id of intendedRecipients) recipients.add(id);
+    bySecret.set(secretId, recipients);
   }
-  if (direction.revealAuthorizations !== undefined) {
-    if (direction.revealAuthorizations.length === 0) {
-      out.revealAuthorizations = [];
-    } else {
-      const bySecret = new Map<string, RevealAuthorization>();
-      for (const auth of direction.revealAuthorizations) {
-        const recipients = auth.intendedRecipients?.length
-          ? [...new Set(auth.intendedRecipients)].sort()
-          : undefined;
-        const prev = bySecret.get(auth.secretId);
-        if (!prev) {
-          bySecret.set(auth.secretId, {
-            secretId: auth.secretId,
-            ...(recipients ? { intendedRecipients: recipients } : {}),
-            scope: 'next-generation',
-          });
-        } else if (!prev.intendedRecipients || !recipients) {
-          bySecret.set(auth.secretId, { secretId: auth.secretId, scope: 'next-generation' });
-        } else {
-          bySecret.set(auth.secretId, {
-            secretId: auth.secretId,
-            intendedRecipients: [...new Set([...prev.intendedRecipients, ...recipients])].sort(),
-            scope: 'next-generation',
-          });
-        }
-      }
-      out.revealAuthorizations = [...bySecret.values()].sort((a, b) =>
-        a.secretId < b.secretId ? -1 : a.secretId > b.secretId ? 1 : 0
-      );
-    }
-  }
-  if (direction.situationTags?.length) {
-    out.situationTags = [...new Set(direction.situationTags)].sort();
-  }
-  if (direction.timeAnchor !== undefined) {
-    out.timeAnchor =
-      direction.timeAnchor === null
-        ? null
-        : {
-            sourceId: direction.timeAnchor.sourceId,
-            sourceHash: direction.timeAnchor.sourceHash.toLowerCase(),
-          };
-  }
-  return out;
+  return [...bySecret.keys()].sort().map((secretId) => {
+    const recipients = bySecret.get(secretId);
+    // A merged grant must itself pass the same validation when the frame is read back.
+    if (recipients && recipients.size > 50) failFrame('TURN_DIRECTION_REVEAL_RECIPIENTS');
+    return {
+      secretId,
+      ...(recipients ? { intendedRecipients: [...recipients].sort() } : {}),
+      scope: 'next-generation',
+    };
+  });
 }
 
-export function hasNonEmptyTurnDirection(direction: TurnDirection | null | undefined): boolean {
-  if (!direction) return false;
-  return Boolean(
-    direction.includeIds?.length ||
-      direction.excludeIds?.length ||
-      direction.locationId !== undefined ||
-      (direction.perspective && Object.keys(direction.perspective).length > 0) ||
-      direction.revealAuthorizations?.length ||
-      direction.situationTags?.length ||
-      (direction.timeAnchor !== undefined && direction.timeAnchor !== null)
-  );
-}
-
-export function hasNonEmptyNarrativeDefaults(
-  defaults: ChatNarrativeDefaults | null | undefined
-): boolean {
-  if (!defaults) return false;
-  return Boolean(
-    (defaults.defaultPerspective && Object.keys(defaults.defaultPerspective).length > 0) ||
-      (defaults.creativeOverrides && Object.keys(defaults.creativeOverrides).length > 0) ||
-      (defaults.sceneOverrides && Object.keys(defaults.sceneOverrides).length > 0)
-  );
-}
-
-function withoutEmptyTurnDirectionSentinels(direction: TurnDirection): TurnDirection {
-  let next = direction;
-  if (next.revealAuthorizations && next.revealAuthorizations.length === 0) {
-    const { revealAuthorizations: _empty, ...rest } = next;
-    next = rest;
-  }
-  if (next.timeAnchor === null) {
-    const { timeAnchor: _cleared, ...rest } = next;
-    next = rest;
-  }
-  return next;
-}
-
+/** Resolve clears once. Stored frames and receipts carry only active instructions. */
 export function mergeTurnDirections(
   saved: TurnDirection | null | undefined,
-  inline: TurnDirection | null | undefined
+  inline?: TurnDirection | null
 ): TurnDirection | null {
-  const hasSaved = hasNonEmptyTurnDirection(saved);
-  const hasInline =
-    hasNonEmptyTurnDirection(inline) ||
-    inline?.revealAuthorizations !== undefined ||
-    inline?.timeAnchor === null;
-  if (!hasSaved && !hasInline) return null;
-  if (!hasSaved) {
-    const cleaned = withoutEmptyTurnDirectionSentinels(canonicalTurnDirection(inline!));
-    return hasNonEmptyTurnDirection(cleaned) ? cleaned : null;
-  }
-  if (!hasInline) {
-    const cleaned = withoutEmptyTurnDirectionSentinels(canonicalTurnDirection(saved!));
-    return hasNonEmptyTurnDirection(cleaned) ? cleaned : null;
-  }
-
-  const s = saved!;
-  const i = inline!;
-  let includeIds = i.includeIds !== undefined ? i.includeIds : s.includeIds;
-  let excludeIds = i.excludeIds !== undefined ? i.excludeIds : s.excludeIds;
-  if (i.includeIds !== undefined && i.excludeIds === undefined && excludeIds?.length) {
-    const inc = new Set(i.includeIds);
-    excludeIds = excludeIds.filter((id) => !inc.has(id));
-  } else if (i.excludeIds !== undefined && i.includeIds === undefined && includeIds?.length) {
-    const exc = new Set(i.excludeIds);
-    includeIds = includeIds.filter((id) => !exc.has(id));
-  }
-  const revealAuthorizations =
-    i.revealAuthorizations !== undefined ? i.revealAuthorizations : s.revealAuthorizations;
-  const timeAnchor: NarrativeTimeAnchor | null | undefined =
-    i.timeAnchor !== undefined ? i.timeAnchor : s.timeAnchor;
-  const merged: TurnDirection = {
-    ...(includeIds?.length ? { includeIds } : {}),
-    ...(excludeIds?.length ? { excludeIds } : {}),
-    ...(i.locationId !== undefined
-      ? { locationId: i.locationId }
-      : s.locationId !== undefined
-        ? { locationId: s.locationId }
-        : {}),
-    ...(s.perspective || i.perspective
-      ? { perspective: { ...s.perspective, ...i.perspective } }
-      : {}),
+  const revealAuthorizations = inline?.revealAuthorizations ?? saved?.revealAuthorizations;
+  const timeAnchor = inline?.timeAnchor === undefined ? saved?.timeAnchor : inline.timeAnchor;
+  if (!revealAuthorizations?.length && !timeAnchor) return null;
+  return {
     ...(revealAuthorizations?.length ? { revealAuthorizations } : {}),
-    ...(i.situationTags !== undefined
-      ? { situationTags: i.situationTags }
-      : s.situationTags !== undefined
-        ? { situationTags: s.situationTags }
-        : {}),
-    ...(timeAnchor !== undefined && timeAnchor !== null ? { timeAnchor } : {}),
+    ...(timeAnchor ? { timeAnchor } : {}),
   };
-  const canonical = withoutEmptyTurnDirectionSentinels(canonicalTurnDirection(merged));
-  return hasNonEmptyTurnDirection(canonical) ? canonical : null;
 }
 
 export function stripRevealAuthorizations(
   direction: TurnDirection | null | undefined
 ): TurnDirection | undefined {
-  if (!direction) return undefined;
-  const { revealAuthorizations: _stripped, ...rest } = direction;
-  const canonical = canonicalTurnDirection(rest);
-  return hasNonEmptyTurnDirection(canonical) ? canonical : undefined;
+  return mergeTurnDirections(direction, { revealAuthorizations: [] }) ?? undefined;
 }
 
-export function resolveEffectivePerspective(
-  defaults: ChatNarrativeDefaults | null | undefined,
-  direction: TurnDirection | null | undefined
-): PerspectiveOverride | undefined {
-  const base = defaults?.defaultPerspective;
-  const override = direction?.perspective;
-  if (!base && !override) return undefined;
-  const merged: PerspectiveOverride = { ...base, ...override };
-  return Object.keys(merged).length ? merged : undefined;
+export function pruneTurnDirectionRefs(
+  direction: TurnDirection,
+  hasEntity: (id: string) => boolean,
+  hasEpistemic: (id: string) => boolean
+): TurnDirection | null {
+  const kept: RevealAuthorization[] = [];
+  for (const auth of direction.revealAuthorizations ?? []) {
+    if (!hasEpistemic(auth.secretId)) continue;
+    if (!auth.intendedRecipients) {
+      kept.push(auth);
+      continue;
+    }
+    // Dropping the last recipient revokes the grant instead of broadcasting the secret.
+    const intendedRecipients = auth.intendedRecipients.filter(hasEntity);
+    if (intendedRecipients.length) kept.push({ ...auth, intendedRecipients });
+  }
+  return mergeTurnDirections({ revealAuthorizations: kept, timeAnchor: direction.timeAnchor });
 }
 
 function remapVisibilityRule(
@@ -992,77 +588,6 @@ export function remapLedgerPayloadIds(
       : {}),
     ...(payload.visibility !== undefined
       ? { visibility: remapVisibilityRule(payload.visibility, entityIdMap, epistemicIdMap) }
-      : {}),
-  };
-}
-
-export function remapNarrativeDefaultsIds(
-  defaults: ChatNarrativeDefaults,
-  entityIdMap: ReadonlyMap<string, string>
-): ChatNarrativeDefaults {
-  if (!defaults.defaultPerspective?.focalEntityId) return defaults;
-  return {
-    ...defaults,
-    defaultPerspective: {
-      ...defaults.defaultPerspective,
-      focalEntityId:
-        entityIdMap.get(defaults.defaultPerspective.focalEntityId) ??
-        defaults.defaultPerspective.focalEntityId,
-    },
-  };
-}
-
-export function remapTurnDirectionIds(
-  direction: TurnDirection,
-  entityIdMap: ReadonlyMap<string, string>,
-  epistemicIdMap: ReadonlyMap<string, string>
-): TurnDirection {
-  return {
-    ...direction,
-    ...(direction.includeIds !== undefined
-      ? { includeIds: direction.includeIds.map((id) => entityIdMap.get(id) ?? id) }
-      : {}),
-    ...(direction.excludeIds !== undefined
-      ? { excludeIds: direction.excludeIds.map((id) => entityIdMap.get(id) ?? id) }
-      : {}),
-    ...(direction.locationId !== undefined
-      ? {
-          locationId:
-            direction.locationId === null
-              ? null
-              : (entityIdMap.get(direction.locationId) ?? direction.locationId),
-        }
-      : {}),
-    ...(direction.perspective
-      ? {
-          perspective: {
-            ...direction.perspective,
-            ...(direction.perspective.focalEntityId !== undefined
-              ? {
-                  focalEntityId:
-                    direction.perspective.focalEntityId === null
-                      ? null
-                      : (entityIdMap.get(direction.perspective.focalEntityId) ??
-                        direction.perspective.focalEntityId),
-                }
-              : {}),
-          },
-        }
-      : {}),
-    ...(direction.revealAuthorizations !== undefined
-      ? {
-          revealAuthorizations: direction.revealAuthorizations.map((auth) => ({
-            ...auth,
-            secretId: epistemicIdMap.get(auth.secretId) ?? auth.secretId,
-            ...(auth.intendedRecipients !== undefined
-              ? {
-                  intendedRecipients: auth.intendedRecipients.map(
-                    (id) => entityIdMap.get(id) ?? id
-                  ),
-                }
-              : {}),
-          })),
-        }
       : {}),
   };
 }

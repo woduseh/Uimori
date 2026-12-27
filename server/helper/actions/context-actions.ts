@@ -6,7 +6,7 @@ import {
   type NarrativeLedgerKind,
 } from '../../../core/narrative-ledger.js';
 import {
-  enrichTurnFrameWithPerspectives,
+  enrichTurnFrameWithPerspective,
   inspectNarrativeEyes,
 } from '../../story/narrative-context.js';
 import {
@@ -126,11 +126,17 @@ const contextNotesSchema = z.strictObject({
   payload: openObject
     .optional()
     .describe('Structured fact, epistemic, or thread payload for ledger_write.'),
-  defaults: openObject.optional().describe('Durable per-chat narrative defaults for frame_update.'),
+  defaults: openObject
+    .optional()
+    .describe(
+      'Set sceneOverrides by source ID to {kind:"omitted"} to hide scenes. An empty defaults object clears them.'
+    ),
   direction: openObject
     .nullable()
     .optional()
-    .describe('Head-bound 1-shot turn direction for frame_update (null clears staged direction).'),
+    .describe(
+      'Head-bound next generation only. Set timeAnchor for a flashback or revealAuthorizations for temporary secret access. Null clears both.'
+    ),
 });
 
 export const contextNotesTool: MultiActionToolDef<
@@ -254,7 +260,7 @@ export const contextNotesTool: MultiActionToolDef<
           args.atSourceId !== undefined
             ? ctx.store.narrativeLedger.readReplayedState(targetChat, args.atSourceId)
             : ctx.store.narrativeLedger.readReplayedState(targetChat);
-        const frame = enrichTurnFrameWithPerspectives(
+        const frame = enrichTurnFrameWithPerspective(
           ctx.store,
           ctx.store.narrativeLedger.readFrame(targetChat)
         );
@@ -394,7 +400,7 @@ export const contextNotesTool: MultiActionToolDef<
           );
         }
         const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-          enrichTurnFrameWithPerspectives(
+          enrichTurnFrameWithPerspective(
             ctx.store,
             ctx.store.narrativeLedger.updateFrame(targetChat, {
               ...(args.defaults !== undefined ? { defaults: args.defaults } : {}),

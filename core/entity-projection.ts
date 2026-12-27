@@ -15,7 +15,6 @@ import type {
   FactType,
   NarrativeReadScope,
   NarrativeTimeAnchor,
-  PerspectiveOverride,
   ReplayedFact,
 } from './narrative-ledger.js';
 import type {
@@ -116,7 +115,6 @@ export type FrozenNarrativeInput = {
   visualScene?: FrozenVisualScene;
   inlineBotAssets: readonly InlineBotAssetEntry[];
   povLabel: string;
-  inheritedPerspective?: PerspectiveOverride;
   activeCastSummary: readonly { entityId: string; name: string; role: CastRole }[];
   /** Writer-visible known/dramatic-irony disclosure titles only (ZERO truthMd, revealConditionMd, or withheld secret metadata). */
   visibleDisclosureSummary?: readonly {
@@ -127,7 +125,6 @@ export type FrozenNarrativeInput = {
   factCount: number;
   openThreadCount: number;
   hasStrictEpistemics: boolean;
-  hasAuthoritativePerspective: boolean;
   readScope?: NarrativeReadScope;
   timeAnchor?: NarrativeTimeAnchor;
   flashbackSceneNumber?: number;

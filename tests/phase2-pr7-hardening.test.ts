@@ -1,3 +1,4 @@
+import { setWorkFocus } from './fixtures/native-policy.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -211,7 +212,7 @@ function samplePngBuffer(): Buffer {
 }
 
 describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization', () => {
-  test('P0-1: Hybrid Risu + omniscient Phēmē focal switch auto-switches distance to limited on server, HTTP API, and UI helper', async () => {
+  test('P0-1: switching a hybrid Risu preset changes the effective POV and strict visibility', async () => {
     const { app, store } = await makeApp();
     const bot = store.product.content(fixtureBotInput('하이브리드 봇', '항구 봇 설명'));
     const alice = createEntity(store, bot.id, {
@@ -245,29 +246,31 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       { person: 'third', distance: 'omniscient', unreliableNarrator: false }
     );
 
-    // Before focal switch: GET /narrative-frame reports inheritedPerspective & effectivePerspective as omniscient
     const initialRes = await app.inject({
       method: 'GET',
       url: `/api/chats/${chat.id}/narrative-frame`,
     });
     expect(initialRes.statusCode).toBe(200);
     const initialFrame = initialRes.json();
-    expect(initialFrame.inheritedPerspective?.distance).toBe('omniscient');
+    expect(initialFrame).not.toHaveProperty('inheritedPerspective');
     expect(initialFrame.effectivePerspective?.distance).toBe('omniscient');
 
-    // Server auto-switches even if caller sends ONLY focalEntityId (without explicit distance)!
-    const patchRes = await app.inject({
+    const retired = await app.inject({
       method: 'PUT',
       url: `/api/chats/${chat.id}/narrative-frame`,
-      payload: {
-        direction: { perspective: { focalEntityId: bruno.id } },
-        expectedFrameRevision: initialFrame.revision,
-        expectedHeadRevision: initialFrame.chatHeadRevision,
-      },
+      payload: { direction: { perspective: { focalEntityId: bruno.id } } },
     });
-    expect(patchRes.statusCode).toBe(200);
-    const updatedFrame = patchRes.json();
-    expect(updatedFrame.inheritedPerspective?.distance).toBe('omniscient');
+    expect(retired.statusCode).toBe(400);
+    installPhemePreset(
+      store,
+      chat.id,
+      'pheme-novel',
+      {},
+      { person: 'third', distance: 'limited', focalCharacterName: bruno.name }
+    );
+    const updatedFrame = (
+      await app.inject({ method: 'GET', url: `/api/chats/${chat.id}/narrative-frame` })
+    ).json();
     expect(updatedFrame.effectivePerspective?.distance).toBe('limited');
     expect(updatedFrame.effectivePerspective?.focalEntityId).toBe(bruno.id);
 
@@ -295,14 +298,16 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       'CANARY_P01_HYBRID_OMNI_SECRET_NEVER_LEAK'
     );
 
-    // Explicit omniscient distance in the same update stays omniscient and strips focalEntityId
+    installPhemePreset(
+      store,
+      chat.id,
+      'pheme-novel',
+      {},
+      { distance: 'omniscient', focalCharacterName: bruno.name }
+    );
     const explicitOmni = await app.inject({
-      method: 'PUT',
+      method: 'GET',
       url: `/api/chats/${chat.id}/narrative-frame`,
-      payload: {
-        direction: { perspective: { distance: 'omniscient', focalEntityId: bruno.id } },
-        expectedFrameRevision: updatedFrame.revision,
-      },
     });
     expect(explicitOmni.statusCode).toBe(200);
     expect(explicitOmni.json().effectivePerspective?.distance).toBe('omniscient');
@@ -649,12 +654,14 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
   test('Sia P1-3: Turn Frame & Run endpoints + MCP enforce expectedFrameRevision (allowing 0) and expectedHeadRevision with 409', async () => {
     const { app, store } = await makeApp();
     const work = makeNativeWork(store, { title: '동시성 409 가드' });
-    const hero = createEntity(store, work.id, {
-      slug: 'hero',
-      kind: 'character',
-      name: '서하',
-      summaryMd: '주인공',
-    }).entity;
+    const secret = createEpistemic(store, work.id, {
+      slug: 'reveal',
+      title: '항구',
+      truthMd: '밀수선',
+    }).epistemic;
+    const direction = {
+      revealAuthorizations: [{ secretId: secret.id, scope: 'next-generation' as const }],
+    };
     const chat = store.createChat('CAS 가드 테스트', { botId: work.id });
 
     // 1. Fresh chat has frame revision 0; PUT with expectedFrameRevision: 0 succeeds -> revision 1
@@ -662,7 +669,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       method: 'PUT',
       url: `/api/chats/${chat.id}/narrative-frame`,
       payload: {
-        direction: { includeIds: [hero.id] },
+        direction,
         expectedFrameRevision: 0,
         expectedHeadRevision: null,
       },
@@ -675,7 +682,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       method: 'PUT',
       url: `/api/chats/${chat.id}/narrative-frame`,
       payload: {
-        direction: { excludeIds: [hero.id] },
+        direction: null,
         expectedFrameRevision: 0,
         expectedHeadRevision: null,
       },
@@ -689,7 +696,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       method: 'PUT',
       url: `/api/chats/${chat.id}/narrative-frame`,
       payload: {
-        direction: { includeIds: [hero.id] },
+        direction,
         expectedFrameRevision: 1,
         expectedHeadRevision: null,
       },
@@ -703,7 +710,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       {
         action: 'frame_update',
         chatId: chat.id,
-        direction: { includeIds: [hero.id] },
+        direction,
         expectedFrameRevision: 0,
       },
       {
@@ -718,7 +725,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
 
     // 5. POST /api/chats/:chatId/runs accepts expectedNarrativeFrameRevision: 0 on fresh chat and rejects with 409 on mismatch
     const chat2 = store.createChat('Run 0 리비전 테스트', { botId: work.id });
-    store.narrativeLedger.updateFrame(chat2.id, { direction: { includeIds: [hero.id] } }); // revision -> 1
+    store.narrativeLedger.updateFrame(chat2.id, { direction }); // revision -> 1
     const runRes = await app.inject({
       method: 'POST',
       url: `/api/chats/${chat2.id}/runs`,
@@ -734,7 +741,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     expect(runRes.json().code).toBe('REVISION_CONFLICT');
   });
 
-  test('Sia P1-4: preloadActiveCast=false honors manual staging & prioritizes manual over auto caps; already-known secret emits sharing cue; preview reports prompt mode', async () => {
+  test('Sia P1-4: preloadActiveCast=false keeps focus and opening staging selects the cast when enabled; already-known secret emits sharing cue; preview reports prompt mode', async () => {
     const { store } = makeStore();
     const work = makeNativeWork(store, {
       title: '수동 연출과 공유 허가',
@@ -794,14 +801,8 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       []
     );
 
-    // (a) autoInfer: false still includes manual focal, includeIds, and locationId while skipping auto-inferred extras!
-    const manualOnlyCast = selectActiveCast(vis, {
-      direction: {
-        includeIds: [bruno.id],
-        excludeIds: [extraChars[0]!.id],
-        locationId: harbor.id,
-        perspective: { focalEntityId: alice.id },
-      },
+    // Turning off inference keeps the focus while omitting incidental characters.
+    const focalOnly = selectActiveCast(vis, {
       history: extraChars.map((c, idx) => ({
         revision: `s-${idx}`,
         text: `${c.name}가 걸어왔다.`,
@@ -810,24 +811,20 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       request: '등대 앞에서 대화한다.',
       autoInfer: false,
     });
-    expect(manualOnlyCast.cast.some((e) => e.entityId === alice.id && e.role === 'focal')).toBe(
-      true
-    );
+    expect(focalOnly.cast.map((item) => item.entityId)).toEqual([alice.id]);
+    const manualOnlyCast = selectActiveCast(vis, {
+      request: '이어 간다.',
+      history: [],
+      openingStaging: {
+        presentIds: [bruno.id],
+        absentIds: [extraChars[0]!.id],
+        locationId: harbor.id,
+      },
+    });
     expect(manualOnlyCast.cast.some((e) => e.entityId === bruno.id && e.role === 'present')).toBe(
       true
     );
     expect(manualOnlyCast.activeLocationId).toBe(harbor.id);
-    expect(manualOnlyCast.cast.some((e) => e.entityId === extraChars[1]!.id)).toBe(false);
-
-    // Manual includeIds survive ROLE_CAPS ahead of auto-inferred present characters!
-    const cappedText = extraChars.map((c) => `${c.name}가 고개를 끄덕였다.`).join(' ');
-    const cappedCast = selectActiveCast(vis, {
-      direction: { includeIds: [bruno.id] },
-      history: [{ revision: 's-cap', text: cappedText, contentHash: sha256Hex(cappedText) }],
-      request: extraChars.map((c) => `${c.name}가 말했다.`).join(' '),
-      autoInfer: true,
-    });
-    expect(cappedCast.cast.some((e) => e.entityId === bruno.id && e.role === 'present')).toBe(true);
 
     // (b) Already-known secret + revealAuthorizations with intendedRecipients emits calm optional sharing cue!
     const limitedPolicy = defaultCreativePolicy('novel');
@@ -887,16 +884,12 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
 
     store.narrativeLedger.updateFrame(chat.id, {
       defaults: {
-        defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: alice.id },
         sceneOverrides: {
           [s1.id]: { kind: 'omitted' },
           [s2.id]: { kind: 'omitted' },
         },
       },
       direction: {
-        includeIds: [alice.id, bruno.id],
-        locationId: harbor.id,
-        perspective: { focalEntityId: alice.id },
         revealAuthorizations: [
           { secretId: secret.id, intendedRecipients: [alice.id], scope: 'next-generation' },
         ],
@@ -935,9 +928,6 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     // Re-stage direction on current head (s1) then deleteEntity(alice) and deleteEntity(harbor)
     store.narrativeLedger.updateFrame(chat.id, {
       direction: {
-        includeIds: [alice.id, bruno.id],
-        locationId: harbor.id,
-        perspective: { focalEntityId: alice.id },
         revealAuthorizations: [
           { secretId: secret.id, intendedRecipients: [alice.id], scope: 'next-generation' },
         ],
@@ -947,10 +937,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     deleteEntity(store, work.id, harbor.id);
 
     const afterEntityDel = store.narrativeLedger.readFrame(chat.id);
-    expect(afterEntityDel.defaults.defaultPerspective?.focalEntityId).toBeUndefined();
-    expect(afterEntityDel.direction?.includeIds).toEqual([bruno.id]);
-    expect(afterEntityDel.direction?.locationId).toBeUndefined();
-    expect(afterEntityDel.direction?.perspective?.focalEntityId).toBeUndefined();
+    expect(afterEntityDel.defaults.sceneOverrides?.[s1.id]).toEqual({ kind: 'omitted' });
     // Sole intendedRecipient (alice) was deleted -> revealAuthorization dropped so scope NEVER widens!
     expect(afterEntityDel.direction?.revealAuthorizations).toBeUndefined();
 
@@ -958,8 +945,9 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     store.narrativeLedger.updateFrame(chat.id, {
       defaults: afterEntityDel.defaults,
       direction: {
-        includeIds: [bruno.id],
-        revealAuthorizations: [{ secretId: secret.id, scope: 'next-generation' }],
+        revealAuthorizations: [
+          { secretId: secret.id, intendedRecipients: [bruno.id], scope: 'next-generation' },
+        ],
       },
     });
     // deleteEpistemic prunes dangling secretId from direction.revealAuthorizations!
@@ -1319,7 +1307,6 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
 
     const gazeText = '서하가 도윤을 바라보며 조용히 고개를 끄덕였다.';
     const castAuto = selectActiveCast(visAuto, {
-      direction: null,
       history: [{ revision: 's-gaze', text: gazeText, contentHash: sha256Hex(gazeText) }],
       request: '서하가 도윤을 바라보며 고개를 끄덕인다.',
     });
@@ -1329,7 +1316,6 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     );
     const mentalText = '서하는 홀로 창밖을 보며 도윤을 떠올렸다.';
     const mentalOnlyCast = selectActiveCast(visAuto, {
-      direction: null,
       history: [{ revision: 's-mental', text: mentalText, contentHash: sha256Hex(mentalText) }],
       request: '서하는 홀로 도윤을 떠올리며 편지를 계속 적는다.',
     });
@@ -1404,18 +1390,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     }
 
     const chat = store.createChat('아이러니 원장 테스트', { botId: work.id });
-    store.narrativeLedger.updateFrame(chat.id, {
-      defaults: {
-        defaultPerspective: {
-          person: 'third',
-          distance: 'limited',
-          focalEntityId: focal.id,
-        },
-        creativeOverrides: {
-          context: { epistemicMode: 'dramatic_irony' },
-        },
-      },
-    });
+    setWorkFocus(store, work.id, focal.id, { epistemicMode: 'dramatic_irony' });
     const s1 = completedSource(store, chat.id, '브루노와 앨리스가 항구에서 마주쳤다.');
 
     const resolved = resolveNarrativeContext(

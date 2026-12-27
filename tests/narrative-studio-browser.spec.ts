@@ -10,7 +10,13 @@ import {
   MOBILE_HEIGHT,
   MOBILE_WIDTH,
 } from './fixtures/browser-viewports.js';
-import { createLibraryContent, editorChanges, selectEditorSection } from './ui-navigation.js';
+import {
+  createLibraryContent,
+  editorChanges,
+  selectEditorSection,
+  navigationAction,
+  selectSettingsSection,
+} from './ui-navigation.js';
 
 async function apiJson<T>(
   request: APIRequestContext,
@@ -152,6 +158,22 @@ async function sendPromptAndWait(page: Page, request: APIRequestContext, prompt:
     .poll(async () => page.getByTestId('source').count(), { timeout: 15000 })
     .toBeGreaterThan(beforeCount);
 }
+
+test('shows the work policy migration notice before importing frozen work and chat archives', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '백업과 복원');
+  const input = page.getByLabel('백업 파일 선택', { exact: true });
+  for (const file of ['native-work-bundle.uimori', 'native-chat-backup.chat.uimori']) {
+    await input.setInputFiles('fixtures/compatibility/v1.0.0/' + file);
+    const notice = page.getByRole('status', { name: '가져오기 전 확인' });
+    await expect(notice).toContainText('집필 방식과 서술권은 선택한 프롬프트를 따라요.');
+    await page.getByRole('button', { name: '선택 취소', exact: true }).click();
+    await expect(notice).toHaveCount(0);
+  }
+});
 
 test('NARRUI01 streamlined native work creator builds a zero-entity native-work-v1 studio and starts a clean chat', async ({
   page,
@@ -519,7 +541,20 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
   const { content, entities, epistemic } = await seedNativeWork(request, title, {
     withEntitiesAndSecret: true,
   });
-  const [seoha, yujin] = entities;
+  const [, yujin] = entities;
+  const latest = await apiJson<Content>(request, 'GET', `/api/content/${content.id}`);
+  if (latest.format !== NATIVE_WORK_FORMAT) throw new Error('Expected a native work');
+  await apiJson(request, 'PUT', `/api/content/${content.id}`, {
+    format: latest.format,
+    kind: latest.kind,
+    title: latest.title,
+    description: latest.description,
+    expectedRevision: latest.revision,
+    work: {
+      ...latest.work,
+      policy: { perspective: { person: 'third', distance: 'limited', focalEntityId: yujin!.id } },
+    },
+  });
   const chat = await apiJson<Chat>(request, 'POST', '/api/chats', {
     title: `${title} 채팅`,
     botId: content.id,
@@ -529,18 +564,6 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
   await page.goto(`/?chat=${chat.id}`);
   await expect(page.getByTestId('turn-frame-bar')).toHaveCount(0);
   await expect(page.getByTestId('composer-flashback-banner')).toHaveCount(0);
-
-  await apiJson(request, 'PUT', `/api/chats/${chat.id}/narrative-frame`, {
-    direction: {
-      includeIds: [seoha!.id],
-      situationTags: ['긴장', '비 오는 밤'],
-      perspective: {
-        person: 'third',
-        distance: 'limited',
-        focalEntityId: yujin!.id,
-      },
-    },
-  });
 
   // Wire a synthetic Anthropic preset on THIS chat's profile so previewPrompt computes full Semantic IR zones + cache anchors without touching global workspace
   const previewConn = await apiJson<{ id: string }>(request, 'POST', '/api/connections', {
@@ -605,13 +628,6 @@ test('NARRUI03 turn frame API, semantic request preview, one-shot reveal consump
 
     await apiJson(request, 'PUT', `/api/chats/${chat.id}/narrative-frame`, {
       direction: {
-        includeIds: [seoha!.id],
-        situationTags: ['긴장', '비 오는 밤'],
-        perspective: {
-          person: 'third',
-          distance: 'limited',
-          focalEntityId: yujin!.id,
-        },
         revealAuthorizations: [{ secretId: epistemic!.id, scope: 'next-generation' }],
       },
     });

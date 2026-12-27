@@ -7,9 +7,8 @@ import type {
   NarrativeLedgerEvent,
   NarrativeReadScope,
   NarrativeReceipt,
-  TurnDirection,
 } from '../../../core/narrative-ledger.js';
-import { hasNonEmptyTurnDirection } from '../../../core/narrative-ledger-validation.js';
+import { mergeTurnDirections } from '../../../core/narrative-ledger-validation.js';
 import type { Source } from '../../../core/types.js';
 import {
   isWorkSelectCustomValue,
@@ -100,14 +99,13 @@ export function SceneNarrativeSection({
     setNotice(null);
     const originalHeadRevision = frame.chatHeadRevision;
     const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState> => {
-      const currentDir: TurnDirection =
-        latest.directionActiveForHead && latest.direction ? { ...latest.direction } : {};
-      if (currentDir.timeAnchor?.sourceId === source.id) {
-        delete currentDir.timeAnchor;
-      } else {
-        currentDir.timeAnchor = { sourceId: source.id, sourceHash: source.hash };
-      }
-      const nextDirection = hasNonEmptyTurnDirection(currentDir) ? currentDir : null;
+      const current = latest.directionActiveForHead ? latest.direction : null;
+      const nextDirection = mergeTurnDirections(current, {
+        timeAnchor:
+          current?.timeAnchor?.sourceId === source.id
+            ? null
+            : { sourceId: source.id, sourceHash: source.hash },
+      });
       return (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
         chatId,
         direction: nextDirection,

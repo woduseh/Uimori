@@ -143,10 +143,27 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       locationId: string;
       focalEntityId?: string;
       distance: 'limited' | 'omniscient';
-      includeIds: string[];
+      defaultCastIds: string[];
       authorizeSecret?: boolean;
     }) => {
       const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
+      const native = profile.nativeWork!;
+      profile.nativeWork = {
+        ...native,
+        work: {
+          ...native.work,
+          defaultLocationId: opts.locationId,
+          defaultCastIds: opts.defaultCastIds,
+          policy: {
+            ...native.work.policy,
+            perspective: {
+              person: 'third',
+              distance: opts.distance,
+              focalEntityId: opts.focalEntityId,
+            },
+          },
+        },
+      };
       return freezeReservationSnapshot(
         store,
         {
@@ -154,18 +171,14 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
           parentRevision: s1.id,
           settingsRevision: chat.settingsRevision,
           settings: chat.settings,
-          request: '인쇄실 안팎의 공기를 살피며 대화를 이어 간다.',
+          request:
+            opts.defaultCastIds.length > 1
+              ? '서하가 유진과 마주 앉았다. 유진이 서하에게 말을 걸었다.'
+              : '서하가 창가에 서서 말했다.',
           history: store.history(s1.id),
           resources: store.profiles.resources(chat.id, profile),
           profile,
           turnDirection: {
-            locationId: opts.locationId,
-            includeIds: opts.includeIds,
-            perspective: {
-              person: 'third',
-              distance: opts.distance,
-              ...(opts.focalEntityId ? { focalEntityId: opts.focalEntityId } : {}),
-            },
             ...(opts.authorizeSecret
               ? {
                   revealAuthorizations: [
@@ -186,7 +199,7 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       locationId: pressRoom.id,
       focalEntityId: seoha.id,
       distance: 'limited',
-      includeIds: [seoha.id, yujin.id],
+      defaultCastIds: [seoha.id, yujin.id],
       authorizeSecret: false,
     });
 
@@ -194,7 +207,7 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       locationId: pressRoom.id,
       focalEntityId: yujin.id,
       distance: 'limited',
-      includeIds: [seoha.id, yujin.id],
+      defaultCastIds: [seoha.id, yujin.id],
       authorizeSecret: false,
     });
 
@@ -202,14 +215,14 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       locationId: rooftop.id,
       focalEntityId: yujin.id,
       distance: 'limited',
-      includeIds: [seoha.id, yujin.id],
+      defaultCastIds: [seoha.id, yujin.id],
       authorizeSecret: true,
     });
 
     const snapOmniscient = freezeTurn({
       locationId: rooftop.id,
       distance: 'omniscient',
-      includeIds: [seoha.id],
+      defaultCastIds: [seoha.id],
       authorizeSecret: false,
     });
 

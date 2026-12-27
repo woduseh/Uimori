@@ -9,6 +9,8 @@ import { defaultCreativePolicy } from '../core/creative-policy.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { DATABASE_SCHEMA_VERSION, databaseSchemaVersion } from '../server/db/database-schema.js';
 import { Store } from '../server/store.js';
+import { createFixtureChat } from './fixtures/chat.js';
+import { completedSource } from './fixtures/story.js';
 
 const AT = '2026-12-20T00:00:00.000Z';
 
@@ -222,6 +224,81 @@ test.each([30, 31, 32])(
     } finally {
       backup.close();
     }
+  }
+);
+
+test.each([30, 31, 32, 33])(
+  'schema %i keeps scene exclusions, flashbacks and scoped reveals, without modifying prior run receipts',
+  (version) => {
+    const path = databasePath();
+    const seed = new Store(path);
+    const chat = createFixtureChat(seed, '숨긴 장면');
+    const old = createFixtureChat(seed, '은퇴한 연출만 지정');
+    const scene = completedSource(seed, chat.id, '숨긴 원문');
+    const head = completedSource(seed, chat.id, '이후 장면');
+    const oldHead = completedSource(seed, old.id, '다른 채팅');
+    const mask = { kind: 'restricted', visibleText: '대체문', sourceHash: scene.hash };
+    const defaults = {
+      autoExtract: true,
+      defaultPerspective: { person: 'first' },
+      creativeOverrides: { mode: 'novel' },
+    };
+    const retired = {
+      includeIds: ['a'],
+      excludeIds: ['b'],
+      locationId: 'loc',
+      perspective: { distance: 'deep' },
+      situationTags: ['night'],
+    };
+    const retained = {
+      timeAnchor: { sourceId: scene.id, sourceHash: scene.hash },
+      revealAuthorizations: [
+        { secretId: 'secret', intendedRecipients: ['a'], scope: 'next-generation' },
+      ],
+    };
+    const historicalRun = (store: Store) =>
+      store.db
+        .prepare('SELECT command, snapshot, status, usage, request_key FROM runs WHERE id=?')
+        .get(head.runId);
+    const insert = seed.db.prepare(
+      'INSERT INTO chat_turn_frame(chat_id,head_source_id,defaults_json,direction_json,revision,updated_at) VALUES(?,?,?,?,7,?)'
+    );
+    insert.run(
+      chat.id,
+      head.id,
+      JSON.stringify({ ...defaults, sceneOverrides: { [scene.id]: mask } }),
+      JSON.stringify({ ...retired, ...retained }),
+      AT
+    );
+    insert.run(old.id, oldHead.id, JSON.stringify(defaults), JSON.stringify(retired), AT);
+    seed.db
+      .prepare(`UPDATE runs SET command=json_set(command, '$.turnDirection', json(?)),
+       snapshot=json_set(snapshot,'$.narrativeReceipt',json(?)) WHERE id=?`)
+      .run(JSON.stringify(retired), JSON.stringify({ consumedDirection: retired }), head.runId);
+    const original = historicalRun(seed);
+    seed.db.exec(`PRAGMA user_version=${version}`);
+    seed.close();
+
+    const migrated = open(path);
+    expect(preMigrationBackups(path, version)).toHaveLength(1);
+    expect(migrated.narrativeLedger.readFrame(chat.id)).toMatchObject({
+      headSourceId: head.id,
+      revision: 7,
+      updatedAt: AT,
+      directionActiveForHead: true,
+      defaults: { sceneOverrides: { [scene.id]: { kind: 'omitted' } } },
+      direction: retained,
+    });
+    expect(migrated.narrativeLedger.readFrame(old.id)).toMatchObject({
+      headSourceId: null,
+      revision: 7,
+      updatedAt: AT,
+      directionActiveForHead: false,
+      direction: null,
+      defaults: {},
+    });
+    expect(migrated.source(scene.id).text).toBe('숨긴 원문');
+    expect(historicalRun(migrated)).toEqual(original);
   }
 );
 
@@ -482,7 +559,7 @@ test('schema 30 -> current migration creates VACUUM INTO backup, drops acp_sessi
   );
   expect(modelBody).not.toHaveProperty('evaluationTools');
 
-  // 5. chat_turn_frame stripped autoExtract and restricted overrides while preserving omitted
+  // 5. Both legacy hiding modes keep the source text out of context.
   const frame1 = JSON.parse(
     (
       migrated.db
@@ -490,7 +567,9 @@ test('schema 30 -> current migration creates VACUUM INTO backup, drops acp_sessi
         .get() as { defaults_json: string }
     ).defaults_json
   );
-  expect(frame1).toEqual({ sceneOverrides: { 'src-1': { kind: 'omitted' } } });
+  expect(frame1).toEqual({
+    sceneOverrides: { 'src-1': { kind: 'omitted' }, 'src-2': { kind: 'omitted' } },
+  });
   const frame2 = JSON.parse(
     (
       migrated.db
@@ -498,7 +577,7 @@ test('schema 30 -> current migration creates VACUUM INTO backup, drops acp_sessi
         .get() as { defaults_json: string }
     ).defaults_json
   );
-  expect(frame2).toEqual({});
+  expect(frame2).toEqual({ sceneOverrides: { 'src-only-restricted': { kind: 'omitted' } } });
 
   // 6. Completed one-time migration markers & translation-progress keys pruned from app_metadata
   const remainingMeta = (

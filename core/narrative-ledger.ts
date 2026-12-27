@@ -1,12 +1,4 @@
-import type {
-  CreativeFrame,
-  CreativeMode,
-  CreativePolicy,
-  EpistemicMode,
-  LiteraryForm,
-  PerspectiveDistance,
-  PerspectivePerson,
-} from './creative-policy.js';
+import type { EpistemicMode, PerspectiveDistance, PerspectivePerson } from './creative-policy.js';
 import type {
   EpistemicHolderState,
   NarrativeEpistemic,
@@ -106,25 +98,15 @@ export type NarrativeLedgerEvent = {
 export type PerspectiveOverride = {
   person?: PerspectivePerson;
   distance?: PerspectiveDistance;
-  /** null explicitly clears inherited focalEntityId (falls back to auto/omniscient). */
+  /** Older receipts may record an explicitly cleared focal point. */
   focalEntityId?: string | null;
   unreliableNarrator?: boolean;
-};
-
-export type PartialCreativePolicyOverrides = {
-  mode?: CreativeMode;
-  frame?: CreativeFrame;
-  authorship?: Partial<CreativePolicy['authorship']>;
-  form?: LiteraryForm;
-  context?: Partial<CreativePolicy['context']>;
 };
 
 export type SceneVisibilityOverride = { kind: 'omitted' };
 
 /** Durable per-chat defaults in chat_turn_frame.defaults_json (survives branch switch/rewind/delete). */
 export type ChatNarrativeDefaults = {
-  defaultPerspective?: PerspectiveOverride;
-  creativeOverrides?: PartialCreativePolicyOverrides;
   sceneOverrides?: Record<string, SceneVisibilityOverride>;
 };
 
@@ -147,12 +129,7 @@ export type NarrativeReadScope = {
 
 /** Volatile 1-shot directing in chat_turn_frame.direction_json (bound strictly to head_source_id). */
 export type TurnDirection = {
-  includeIds?: string[];
-  excludeIds?: string[];
-  locationId?: string | null;
-  perspective?: PerspectiveOverride;
   revealAuthorizations?: RevealAuthorization[];
-  situationTags?: string[];
   /** Optional flashback anchor pinned to a past scene id + exact hash; null explicitly clears. */
   timeAnchor?: NarrativeTimeAnchor | null;
 };
@@ -167,9 +144,7 @@ export type ChatTurnFrameState = {
   directionActiveForHead: boolean;
   revision: number;
   updatedAt: string | null;
-  /** Perspective inherited from work, preset, and opening before chat defaults / turn direction. */
-  inheritedPerspective?: PerspectiveOverride;
-  /** Fully resolved perspective after work, preset, opening, chat defaults, and active turn direction. */
+  /** Resolved from the active writing prompt, work and opening. Output only. */
   effectivePerspective?: PerspectiveOverride;
 };
 
@@ -275,15 +250,10 @@ export type ReplayedNarrativeState = {
 };
 
 export {
-  canonicalTurnDirection,
-  hasNonEmptyNarrativeDefaults,
-  hasNonEmptyTurnDirection,
   mapLedgerPayloadTexts,
   mergeTurnDirections,
   remapLedgerPayloadIds,
-  remapNarrativeDefaultsIds,
-  remapTurnDirectionIds,
-  resolveEffectivePerspective,
+  pruneTurnDirectionRefs,
   stripRevealAuthorizations,
   validateChatNarrativeDefaults,
   validateClaimId,
@@ -293,7 +263,6 @@ export {
   validateLedgerPayload,
   validateLedgerStatus,
   validateNarrativeReadScope,
-  validatePerspectiveOverride,
   validateTurnDirection,
 } from './narrative-ledger-validation.js';
 

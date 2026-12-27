@@ -16,7 +16,7 @@ import {
 } from './content-model.js';
 import { validateNativeModule } from './native-module.js';
 import { validateNativePersona } from './native-persona.js';
-import { normalizeLegacyWorkPolicy } from './native-work-policy-compat.js';
+import { legacyWorkPolicyWarning, normalizeLegacyWorkPolicy } from './native-work-policy-compat.js';
 import { validateNativeWork } from './native-work.js';
 import { collectProjectionImageIds, validatePortableNarrativeGraph } from './narrative-entities.js';
 import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
@@ -163,16 +163,11 @@ function normalizeLegacyNativeWorkForTransfer(
   const warnings: NativeTransferPrepare['warnings'] = [];
   // Current archives include a compatibility projection for older workshop readers.
   // Only the sparse policy is authoritative when it is present.
+  const message = legacyWorkPolicyWarning(cloned);
+  if (message) warnings.push({ code: 'NATIVE_WORK_POLICY_MIGRATED', key: entryKey, message });
   if (Object.hasOwn(cloned, 'policy')) {
     delete cloned.defaultPolicy;
     delete cloned.policyInheritance;
-  } else if (Object.hasOwn(cloned, 'defaultPolicy') || Object.hasOwn(cloned, 'policyInheritance')) {
-    warnings.push({
-      code: 'NATIVE_WORK_POLICY_MIGRATED',
-      key: entryKey,
-      message:
-        '집필 방식과 서술권은 선택한 프롬프트를 따라요. 이전 기본값과 다른 작품 설정만 옮겼으니 구도와 시점을 확인해 주세요.',
-    });
   }
   let migratedLegacyPlacementToStage = false;
   let hadNativeV7Field = false;

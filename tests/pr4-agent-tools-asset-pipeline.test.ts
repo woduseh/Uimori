@@ -964,7 +964,7 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
     const frameUp = await callMcp(store, 'context_notes', {
       action: 'frame_update',
       chatId: chat.id,
-      direction: { locationId: loc1.id },
+      direction: { revealAuthorizations: [{ secretId: epVis.id, scope: 'next-generation' }] },
     });
     expect(frameUp.isError, JSON.stringify(frameUp.value)).toBe(false);
     store.narrativeLedger.appendEvent(chat.id, {
@@ -1059,9 +1059,7 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
         chatId: chat.id,
         request: '인라인 연출 지시로 다음 장면 집필',
         turnDirection: {
-          includeIds: [e1.id],
-          locationId: loc1.id,
-          situationTags: ['night'],
+          timeAnchor: { sourceId: s1.id, sourceHash: store.source(s1.id).hash },
         },
         readScope: {
           writeParentRevision: s2Active.id,
@@ -1090,9 +1088,7 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
       chatId: chat.id,
       parentRevision: s2Active.id,
       turnDirection: {
-        includeIds: [e1.id],
-        locationId: loc1.id,
-        situationTags: ['night'],
+        timeAnchor: { sourceId: s1.id, sourceHash: store.source(s1.id).hash },
       },
       readScope: {
         writeParentRevision: s2Active.id,
@@ -1412,14 +1408,14 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
         perceivedMd: '2A장에서 옥새 비밀을 의심하게 됨',
       },
     });
-    // Stage 1-shot activeDirection on head s2Active
+    // A one-shot reveal is reserved for the writer, never for the head or historical character inspector.
     await callMcp(store, 'context_notes', {
       action: 'frame_update',
       chatId: chat.id,
-      direction: { situationTags: ['midnight-secret-tag'] },
+      direction: { revealAuthorizations: [{ secretId: origSealId, scope: 'next-generation' }] },
     });
 
-    // At 0-scene root (atSourceId: null), Leon does NOT yet have 2A's suspicion, and Cecilia's flashback eyes do NOT inherit head's 1-shot situationTags
+    // At 0-scene root (atSourceId: null), Leon does NOT yet have 2A's suspicion, and an unstaged situation seed must stay out of both voice previews
     const leonRootEyes = await callMcp(store, 'context_notes', {
       action: 'narrative_eyes',
       chatId: chat.id,
@@ -1445,7 +1441,10 @@ describe('PR 4 — Ergonomic MCP/ACP Agent Tools, Asset/Theme Pipeline & 18 Auth
       ceciliaHeadEyes.value.voicePreview.selectedSeeds.some(
         (s: { id: string }) => s.id === 'vs_night_only'
       )
-    ).toBe(true);
+    ).toBe(false);
+    expect(store.narrativeLedger.readFrame(chat.id).direction?.revealAuthorizations).toEqual([
+      { secretId: origSealId, scope: 'next-generation' },
+    ]);
     expect(
       ceciliaPastEyes.value.voicePreview.selectedSeeds.some(
         (s: { id: string }) => s.id === 'vs_night_only'

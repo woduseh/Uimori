@@ -60,7 +60,7 @@ import { buildPackagePresentation } from '../server/library/package-presentation
 import { createPackageStart } from '../server/library/package-start.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { resolveNarrativeContext } from '../server/story/narrative-context.js';
-import { createTestStore } from './fixtures/story.js';
+import { completedSource, createTestStore } from './fixtures/story.js';
 
 const FIXED_CLOCK = () => ({ iso: '2026-12-17T08:00:00.000Z', unix: 1797494400 });
 
@@ -989,7 +989,7 @@ describe('PR 2.1: selectVisualScene, projectWriterVisualPalette, compileSceneVis
 });
 
 describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search, and storyUi=false support', () => {
-  test('Zone 1~2 serialization, static contract, and static tools are 0-byte identical across cast/location/outfit/secret changes across all 3 Semantic IR compilers & all 4 providers', async () => {
+  test('Zone 1~2 serialization, static contract, and static tools are 0-byte identical across cast, location and secret changes for both native programs and all 4 providers', async () => {
     const store = createTestStore();
     const { work, entities, secret } = createRichVisualWork(store);
     const chat = store.createChat('Cache Invariance Chat', { botId: work.id });
@@ -1000,8 +1000,8 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
       promptCacheOptimizePrompt: true,
     });
 
-    // Establish an opening scene so transcript history exists for fingerprint comparison
-    const openingStart = await createPackageStart(store, chat.id, {
+    // Keep the same transcript across snapshots, beyond the opening's explicit staging.
+    await createPackageStart(store, chat.id, {
       packageId: work.id,
       packageRevision: work.revision,
       startId: 'op-clubroom',
@@ -1009,26 +1009,22 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
       expectedProfileRevision: store.profiles.get(chat.id).revision,
       idempotencyKey: 'cache-inv-start',
     });
-    const openingSourceId = openingStart.run.sourceRevision!;
+    const source = completedSource(store, chat.id, '방과 후 빗소리가 잦아들었다.');
+    const moveTo = (location: typeof entities.locClub) => {
+      store.narrativeLedger.appendEvent(chat.id, {
+        sourceId: source.id,
+        kind: 'fact',
+        op: 'assert',
+        payload: {
+          kind: 'fact',
+          factType: 'location',
+          locationId: location.id,
+          textMd: `일행은 ${location.name}에 도착했다.`,
+        },
+      });
+    };
 
-    const buildTurnSnapshot = (
-      request: string,
-      direction: NonNullable<RunSnapshot['turnDirection']>,
-      revealSecret: boolean
-    ): RunSnapshot => {
-      if (revealSecret) {
-        store.narrativeLedger.appendEvent(chat.id, {
-          sourceId: openingSourceId,
-          kind: 'epistemic',
-          op: 'assert',
-          payload: {
-            kind: 'epistemic',
-            epistemicId: secret.id,
-            holderEntityId: entities.yujin.id,
-            state: 'knows',
-          },
-        });
-      }
+    const buildTurnSnapshot = (request: string): RunSnapshot => {
       const cur = store.chat(chat.id);
       const profile = store.profiles.snapshot(chat.id, 'inspect', cur.headRevision);
       const base: RunSnapshot = {
@@ -1040,7 +1036,6 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
         history: store.history(cur.headRevision),
         resources: store.profiles.resources(chat.id, profile),
         profile,
-        turnDirection: direction,
       };
       return freezeReservationSnapshot(store, base, {
         purpose: 'preview-main',
@@ -1048,44 +1043,33 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
       });
     };
 
-    // State A: Clubroom, Hana present, secret UNREVEALED
-    const snapA = buildTurnSnapshot(
-      '하나에게 말을 건다.',
-      { includeIds: [entities.hana.id], locationId: entities.locClub.id },
-      false
-    );
-    // State B: Rooftop, Cheolmin present, Hana excluded, secret UNREVEALED
-    const snapB = buildTurnSnapshot(
-      '옥상에서 철민과 대화한다.',
-      {
-        includeIds: [entities.cheolmin.id],
-        excludeIds: [entities.hana.id],
-        locationId: entities.locRooftop.id,
+    const snapA = buildTurnSnapshot('하나에게 말을 건다.');
+    moveTo(entities.locRooftop);
+    const snapB = buildTurnSnapshot('철민과 대화한다.');
+    moveTo(entities.locClub);
+    store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: source.id,
+      kind: 'epistemic',
+      op: 'assert',
+      payload: {
+        kind: 'epistemic',
+        epistemicId: secret.id,
+        holderEntityId: entities.yujin.id,
+        state: 'knows',
       },
-      false
-    );
-    // State C: Clubroom, Hinano + 4 others + secret REVEALED!
+    });
     const snapC = buildTurnSnapshot(
-      '동아리방에서 비밀 원고에 대해 이야기한다.',
-      {
-        includeIds: [
-          entities.hana.id,
-          entities.hinano.id,
-          entities.extra1.id,
-          entities.extra2.id,
-          entities.eunha.id,
-        ],
-        locationId: entities.locClub.id,
-      },
-      true
+      '하나가 원고 이야기를 꺼냈다. 히나노가 민수에게 종이를 건넸다. 지아와 은하가 옆에 앉았다.'
     );
 
     // Verify dynamic Zone 5 Turn Frame DOES differ and obeys visibility/stage rules!
     expect(snapA.narrative!.turnFrameMd).toContain('## 장면 그림 · 선택 사항');
     expect(snapA.narrative!.turnFrameMd).toContain('bg_club_day');
+    expect(snapA.narrative!.turnFrameMd).toContain('leehana_maid_');
     expect(snapA.narrative!.turnFrameMd).not.toContain('cg_secret_truth');
     expect(snapA.narrative!.turnFrameMd).not.toContain('cg_hidden_draft');
     expect(snapB.narrative!.turnFrameMd).toContain('bg_rooftop_sunset');
+    expect(snapB.narrative!.turnFrameMd).toContain('parkcheolmin_casual_');
     expect(snapB.narrative!.turnFrameMd).not.toContain('leehana_maid_');
     expect(snapC.narrative!.turnFrameMd).toContain('cg_secret_truth');
     expect(snapC.narrative!.turnFrameMd).not.toContain('cg_hidden_draft');
@@ -1283,15 +1267,18 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
         parentRevision: null,
         settingsRevision: cur.settingsRevision,
         settings: cur.settings,
-        request: '하나에게 인사한다.',
+        request: '동아리방에서 하나에게 말을 건다.',
         history: [],
         resources: store.profiles.resources(chat.id, profile),
         profile,
-        turnDirection: { includeIds: [entities.hana.id], locationId: entities.locClub.id },
       },
       { purpose: 'preview-main', executionClock: FIXED_CLOCK }
     );
 
+    expect(frozen.narrative!.activeLocationId).toBe(entities.locClub.id);
+    expect(frozen.narrative!.cast.some((member) => member.entityId === entities.hana.id)).toBe(
+      true
+    );
     expect(frozen.narrative!.turnFrameMd).not.toContain('## 장면 그림 · 선택 사항');
     const input = buildMainInput(frozen);
     expect(input.tools).not.toContain(ASSET_SEARCH_TOOL_NAME);
@@ -1476,10 +1463,10 @@ describe('PR 2.3: Semantic assets.search, secret/flashback visibility gates, and
     // 3) Flashback anchored at scene1 (BEFORE scene2 revealed the secret!): 0 leaks in Zone 5, assets.search, AND playback!
     const flashbackSnap = makePreview(scene2.id, {
       timeAnchor: { sourceId: scene1.id, sourceHash: scene1.hash },
-      includeIds: [entities.hana.id],
-      locationId: entities.locClub.id,
     });
     expect(flashbackSnap.readScope?.mode).toBe('flashback');
+    expect(flashbackSnap.narrative!.activeLocationId).toBe(entities.locClub.id);
+    expect(flashbackSnap.narrative!.turnFrameMd).toContain('cg_club_snack');
     expect(flashbackSnap.narrative!.turnFrameMd).not.toContain('cg_secret_truth');
     const flashbackSearch = executeTool(
       flashbackSnap,

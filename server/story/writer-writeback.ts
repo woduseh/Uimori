@@ -10,7 +10,7 @@ import type {
 } from '../../core/narrative-ledger.js';
 import {
   evaluateNarrativeVisibility,
-  type VisibilityNarration,
+  policyVisibility,
   type VisibilityScope,
 } from '../../core/narrative-visibility.js';
 import type { RunSnapshot } from '../../core/types.js';
@@ -253,31 +253,9 @@ export function applyWriterWritebackInTransaction(
     const graph = readNarrativeGraph(store.db, chat.botId);
     const beforeLedger = store.narrativeLedger.readReplayedState(chatId, options.parentRevision);
     const frameDefaults = store.narrativeLedger.readFrame(chatId).defaults;
-    const snapPolicy = options.runSnapshot?.narrative?.effectivePolicy;
-    const basePolicy =
-      snapPolicy ??
+    const policy =
+      options.runSnapshot?.narrative?.effectivePolicy ??
       resolveCreativePolicy(undefined, isNativeWorkContent(bot) ? bot.work.policy : undefined);
-    const rawDistance =
-      snapPolicy?.perspective.distance ??
-      frameDefaults.defaultPerspective?.distance ??
-      basePolicy.perspective.distance;
-    const narration: VisibilityNarration =
-      rawDistance === 'omniscient'
-        ? 'omniscient'
-        : rawDistance === 'objective'
-          ? 'objective'
-          : 'limited';
-    const rawFocalId =
-      snapPolicy !== undefined
-        ? snapPolicy.perspective.focalEntityId
-        : frameDefaults.defaultPerspective?.focalEntityId !== undefined
-          ? (frameDefaults.defaultPerspective.focalEntityId ?? undefined)
-          : basePolicy.perspective.focalEntityId;
-    const focalEntityId = narration === 'limited' ? rawFocalId : undefined;
-    const epistemicMode =
-      snapPolicy?.context.epistemicMode ??
-      frameDefaults.creativeOverrides?.context?.epistemicMode ??
-      basePolicy.context.epistemicMode;
     const consumedAuths =
       options.runSnapshot?.narrativeReceipt?.consumedDirection?.revealAuthorizations ??
       options.runSnapshot?.turnDirection?.revealAuthorizations ??
@@ -291,10 +269,8 @@ export function applyWriterWritebackInTransaction(
     }
 
     const scope: VisibilityScope = {
-      ...(focalEntityId ? { focalEntityId } : {}),
+      ...policyVisibility(policy),
       audience: 'writer',
-      narration,
-      epistemicMode,
       authorizedSecretIds,
       ...(Object.keys(authorizedRecipientsBySecret).length > 0
         ? { authorizedRecipientsBySecret }

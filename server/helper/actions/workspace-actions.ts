@@ -98,7 +98,7 @@ const taskControlSchema = z.strictObject({
   expectedSettingsRevision: posInt.optional(),
   turnDirection: openObject
     .optional()
-    .describe('Optional inline 1-shot TurnDirection for scene_request.'),
+    .describe('Optional timeAnchor or revealAuthorizations for this scene_request only.'),
   readScope: openObject
     .optional()
     .describe('Optional flashback/readScope override for scene_request.'),

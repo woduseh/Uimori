@@ -1,4 +1,4 @@
-import type { EpistemicMode } from './creative-policy.js';
+import type { CreativePolicy, EpistemicMode } from './creative-policy.js';
 import type {
   DisclosurePolicy,
   EntityProjectionConfig,
@@ -38,6 +38,18 @@ export type VisibilityScope = {
   branchHead: string | null;
   timeAnchor?: NarrativeTimeAnchor;
 };
+
+export function policyVisibility(
+  policy: CreativePolicy
+): Pick<VisibilityScope, 'narration' | 'epistemicMode' | 'focalEntityId'> {
+  const { distance, focalEntityId } = policy.perspective;
+  const narration = distance === 'omniscient' || distance === 'objective' ? distance : 'limited';
+  return {
+    narration,
+    epistemicMode: policy.context.epistemicMode,
+    ...(narration === 'limited' && focalEntityId ? { focalEntityId } : {}),
+  };
+}
 
 export type SceneVisibilityOverride = { kind: 'verbatim' } | { kind: 'omitted' };
 

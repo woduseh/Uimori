@@ -91,7 +91,6 @@ function makeSnapshot(
             factCount: 0,
             openThreadCount: 0,
             hasStrictEpistemics: false,
-            hasAuthoritativePerspective: false,
           },
         }
       : {}),

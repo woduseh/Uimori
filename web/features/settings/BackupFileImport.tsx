@@ -8,7 +8,7 @@ import type { NativeArchivePrepare } from '../../../core/native-archive.js';
 import type { NativeTransferFile, NativeTransferPrepare } from '../../../core/native-transfer.js';
 import { transferEndpoints } from '#contracts';
 import { apiBinary, callEndpoint, definiteImportFailure } from '../../lib/api.js';
-import { inspectBackupFile } from './backup-file.js';
+import { chatBackupPolicyWarning, inspectBackupFile } from './backup-file.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useAction } from '../../lib/useAction.js';
@@ -21,7 +21,7 @@ type Selection = { key: string } & (
       file?: NativeTransferFile;
       preparedId?: string;
     }
-  | { kind: 'chat'; backup?: ChatBackup; archive?: NativeArchivePrepare }
+  | { kind: 'chat'; backup?: ChatBackup; archive?: NativeArchivePrepare; warning?: string }
 );
 
 export function BackupFileImport({
@@ -34,6 +34,9 @@ export function BackupFileImport({
   disabled?: boolean;
 }) {
   const [selection, setSelection] = useState<Selection | null>(null);
+  const preview = selection?.kind === 'resources' ? selection.preview : selection?.archive;
+  const warnings = new Set(preview?.warnings.map((warning) => warning.message));
+  if (selection?.kind === 'chat' && selection.warning) warnings.add(selection.warning);
   const [database, setDatabase] = useState(false);
   const [phase, setPhase] = useState<'read' | 'restore'>('read');
   const [uncertain, setUncertain] = useState(false);
@@ -107,7 +110,7 @@ export function BackupFileImport({
           throw new UiError(
             '채팅 백업의 제목 또는 본문 목록이 올바르지 않아요. 원본 파일을 확인해 주세요.'
           );
-        setSelection({ kind: 'chat', backup, key });
+        setSelection({ kind: 'chat', backup, key, warning: chatBackupPolicyWarning(backup) });
       }
     });
   }
@@ -219,6 +222,13 @@ export function BackupFileImport({
                   )}개`}
                 </p>
               </>
+            )}
+            {warnings.size > 0 && (
+              <NoticeBanner label="가져오기 전 확인">
+                {[...warnings].map((message) => (
+                  <p key={message}>{message}</p>
+                ))}
+              </NoticeBanner>
             )}
             <div className="archive-import-actions">
               <button type="button" disabled={disabled || busy} onClick={() => void restore()}>

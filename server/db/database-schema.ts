@@ -8,11 +8,12 @@ import { initManuscriptSearch } from '../chat/search-schema.js';
 import { pruneThemeAssets } from '../library/theme-assets.js';
 import { databaseBlobDirs, hydrateDatabaseBlobs } from './blob-store.js';
 import { initDatabaseReadIndexes } from './database-performance.js';
+import { migrateNarrativeFrames } from './narrative-frame-compat.js';
 import { createCanonicalSchema } from './schema-ddl.js';
 import { migrateWorkHistory } from './undo-history.js';
 import { markWorkspaceBackupFile } from './workspace-backup.js';
 
-export const DATABASE_SCHEMA_VERSION = 33;
+export const DATABASE_SCHEMA_VERSION = 34;
 export const MIN_SUPPORTED_SCHEMA_VERSION = 30;
 const FORMAT = 'uimori-personal-v1';
 
@@ -197,55 +198,6 @@ function migrateV30ToV31(db: DatabaseSync): void {
     WHERE kind = 'model' AND json_valid(body) AND json_type(body, '$.evaluationTools') IS NOT NULL;
   `);
 
-  // Strip retired autoExtract and restricted scene overrides from chat_turn_frame.
-  if (hasTable(db, 'chat_turn_frame')) {
-    const rows = db
-      .prepare('SELECT chat_id AS chatId, defaults_json AS defaultsJson FROM chat_turn_frame')
-      .all() as { chatId: string; defaultsJson: string }[];
-    const updateFrame = db.prepare(
-      'UPDATE chat_turn_frame SET defaults_json = ? WHERE chat_id = ?'
-    );
-    for (const row of rows) {
-      let parsed: Record<string, unknown>;
-      try {
-        const candidate = JSON.parse(row.defaultsJson);
-        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue;
-        parsed = candidate as Record<string, unknown>;
-      } catch {
-        // Leave non-JSON row untouched.
-        continue;
-      }
-      let changed = false;
-      if ('autoExtract' in parsed) {
-        delete parsed.autoExtract;
-        changed = true;
-      }
-      if (
-        parsed.sceneOverrides &&
-        typeof parsed.sceneOverrides === 'object' &&
-        !Array.isArray(parsed.sceneOverrides)
-      ) {
-        const overrides = parsed.sceneOverrides as Record<string, unknown>;
-        for (const [sourceId, ov] of Object.entries(overrides)) {
-          if (
-            ov &&
-            typeof ov === 'object' &&
-            !Array.isArray(ov) &&
-            (ov as { kind?: unknown }).kind === 'restricted'
-          ) {
-            delete overrides[sourceId];
-            changed = true;
-          }
-        }
-        if (Object.keys(overrides).length === 0) {
-          delete parsed.sceneOverrides;
-          changed = true;
-        }
-      }
-      if (changed) updateFrame.run(JSON.stringify(parsed), row.chatId);
-    }
-  }
-
   // Prune completed one-time migration markers from app_metadata.
   db.exec(`
     DELETE FROM app_metadata
@@ -342,6 +294,7 @@ export function initializeDatabaseSchema(
       if (previous <= 30) migrateV30ToV31(db);
       if (previous <= 31) migrateWorkHistory(db);
       if (previous <= 32) migrateV32ToV33(db);
+      if (previous <= 33) migrateNarrativeFrames(db);
       initDatabaseReadIndexes(db);
       cleanupRetiredBgmState(db);
       pruneThemeAssets(db, 'abandoned');

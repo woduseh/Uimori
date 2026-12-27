@@ -136,7 +136,8 @@ describe('PR 9 — Polish #1/#2 & Cache Hygiene', () => {
     const castResult = selectActiveCast(visible, {
       request: '서하, 유진, 민재가 한자리에 모였다.',
       history: [],
-      direction: { includeIds: [a.id, b.id, c.id] },
+      openingStaging: { presentIds: [a.id, b.id, c.id] },
+      latestIsAuthoredOpening: true,
       autoInfer: true,
     });
     const voices = selectVoicesForCast(visible, castResult.cast, {

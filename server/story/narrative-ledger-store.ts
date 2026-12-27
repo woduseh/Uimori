@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { isNativeWorkContent } from '../../core/content-model.js';
 import {
-  canonicalTurnDirection,
-  hasNonEmptyTurnDirection,
+  mergeTurnDirections,
+  pruneTurnDirectionRefs,
   mapLedgerPayloadTexts,
   replayNarrativeLedger,
   validateChatNarrativeDefaults,
@@ -21,9 +21,7 @@ import {
   type NarrativeLedgerOrigin,
   type NarrativeLedgerPayload,
   type NarrativeLedgerStatus,
-  type PerspectiveOverride,
   type ReplayedNarrativeState,
-  type RevealAuthorization,
   type SceneVisibilityOverride,
   type TurnDirection,
 } from '../../core/narrative-ledger.js';
@@ -104,18 +102,25 @@ export class NarrativeLedgerStore {
     return this.store.db;
   }
 
-  private assertEntityExists(contentId: string, entityId: string): void {
-    const row = this.db
-      .prepare('SELECT 1 FROM narrative_entities WHERE content_id=? AND id=?')
+  private hasEntity(contentId: string, entityId: string): boolean {
+    return !!this.store
+      .stmt('SELECT 1 FROM narrative_entities WHERE content_id=? AND id=?')
       .get(contentId, entityId);
-    if (!row) throw new AppError(404, 'NARRATIVE_ENTITY_NOT_FOUND');
+  }
+
+  private hasEpistemic(contentId: string, epistemicId: string): boolean {
+    return !!this.store
+      .stmt('SELECT 1 FROM narrative_epistemics WHERE content_id=? AND id=?')
+      .get(contentId, epistemicId);
+  }
+
+  private assertEntityExists(contentId: string, entityId: string): void {
+    if (!this.hasEntity(contentId, entityId)) throw new AppError(404, 'NARRATIVE_ENTITY_NOT_FOUND');
   }
 
   private assertEpistemicExists(contentId: string, epistemicId: string): void {
-    const row = this.db
-      .prepare('SELECT 1 FROM narrative_epistemics WHERE content_id=? AND id=?')
-      .get(contentId, epistemicId);
-    if (!row) throw new AppError(404, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
+    if (!this.hasEpistemic(contentId, epistemicId))
+      throw new AppError(404, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
   }
 
   private assertRelationExists(contentId: string, relationId: string): void {
@@ -156,20 +161,7 @@ export class NarrativeLedgerStore {
     this.assertVisibilityRefs(contentId, payload.visibility);
   }
 
-  assertDefaultsRefs(contentId: string, defaults: ChatNarrativeDefaults): void {
-    const focal = defaults.defaultPerspective?.focalEntityId;
-    if (typeof focal === 'string') this.assertEntityExists(contentId, focal);
-  }
-
   assertTurnDirectionRefs(contentId: string, direction: TurnDirection): void {
-    for (const id of direction.includeIds ?? []) this.assertEntityExists(contentId, id);
-    for (const id of direction.excludeIds ?? []) this.assertEntityExists(contentId, id);
-    if (typeof direction.locationId === 'string') {
-      this.assertEntityExists(contentId, direction.locationId);
-    }
-    if (typeof direction.perspective?.focalEntityId === 'string') {
-      this.assertEntityExists(contentId, direction.perspective.focalEntityId);
-    }
     for (const auth of direction.revealAuthorizations ?? []) {
       this.assertEpistemicExists(contentId, auth.secretId);
       for (const recipient of auth.intendedRecipients ?? []) {
@@ -182,78 +174,14 @@ export class NarrativeLedgerStore {
     contentId: string,
     direction: TurnDirection
   ): TurnDirection | undefined {
-    const checkEntity = this.db.prepare(
-      'SELECT 1 FROM narrative_entities WHERE content_id=? AND id=?'
+    // A retry can carry an older receipt. Select only the surviving fields before admission.
+    return (
+      pruneTurnDirectionRefs(
+        direction,
+        (id) => this.hasEntity(contentId, id),
+        (id) => this.hasEpistemic(contentId, id)
+      ) ?? undefined
     );
-    const checkEpistemic = this.db.prepare(
-      'SELECT 1 FROM narrative_epistemics WHERE content_id=? AND id=?'
-    );
-    const hasEntity = (id: string) => Boolean(checkEntity.get(contentId, id));
-    const hasEpistemic = (id: string) => Boolean(checkEpistemic.get(contentId, id));
-
-    const includeIds = direction.includeIds?.filter(hasEntity);
-    const excludeIds = direction.excludeIds?.filter(hasEntity);
-    const locationId =
-      direction.locationId === undefined
-        ? undefined
-        : direction.locationId === null
-          ? null
-          : hasEntity(direction.locationId)
-            ? direction.locationId
-            : undefined;
-
-    let perspective: PerspectiveOverride | undefined;
-    if (direction.perspective) {
-      const next: PerspectiveOverride = {
-        ...(direction.perspective.person !== undefined
-          ? { person: direction.perspective.person }
-          : {}),
-        ...(direction.perspective.distance !== undefined
-          ? { distance: direction.perspective.distance }
-          : {}),
-        ...(direction.perspective.unreliableNarrator !== undefined
-          ? { unreliableNarrator: direction.perspective.unreliableNarrator }
-          : {}),
-      };
-      if (direction.perspective.focalEntityId === null) {
-        next.focalEntityId = null;
-      } else if (
-        typeof direction.perspective.focalEntityId === 'string' &&
-        hasEntity(direction.perspective.focalEntityId)
-      ) {
-        next.focalEntityId = direction.perspective.focalEntityId;
-      }
-      if (Object.keys(next).length) perspective = next;
-    }
-
-    let revealAuthorizations: RevealAuthorization[] | undefined;
-    if (direction.revealAuthorizations?.length) {
-      const kept: RevealAuthorization[] = [];
-      for (const auth of direction.revealAuthorizations) {
-        if (!hasEpistemic(auth.secretId)) continue;
-        if (auth.intendedRecipients !== undefined) {
-          const validRecipients = auth.intendedRecipients.filter(hasEntity);
-          // Do not broaden a recipient-scoped reveal into an unscoped broadcast if all recipients were deleted.
-          if (!validRecipients.length) continue;
-          kept.push({ ...auth, intendedRecipients: validRecipients });
-        } else {
-          kept.push(auth);
-        }
-      }
-      if (kept.length) revealAuthorizations = kept;
-    }
-
-    const pruned: TurnDirection = {
-      ...(includeIds?.length ? { includeIds } : {}),
-      ...(excludeIds?.length ? { excludeIds } : {}),
-      ...(locationId !== undefined ? { locationId } : {}),
-      ...(perspective ? { perspective } : {}),
-      ...(revealAuthorizations?.length ? { revealAuthorizations } : {}),
-      ...(direction.situationTags?.length ? { situationTags: direction.situationTags } : {}),
-      ...(direction.timeAnchor ? { timeAnchor: direction.timeAnchor } : {}),
-    };
-    const canonical = canonicalTurnDirection(pruned);
-    return hasNonEmptyTurnDirection(canonical) ? canonical : undefined;
   }
 
   private queueRemovedImageHashes(values: readonly unknown[]): void {
@@ -267,46 +195,41 @@ export class NarrativeLedgerStore {
     if (existing.length) scheduleImageCleanup(this.store, existing);
   }
 
-  readFrame(chatId: string): ChatTurnFrameState {
-    const chat = this.store.chat(chatId);
-    const row = this.db
-      .prepare(
+  private loadFrame(chatId: string, headRevision: string | null): ChatTurnFrameState {
+    const row = this.store
+      .stmt(
         'SELECT head_source_id, defaults_json, direction_json, revision, updated_at FROM chat_turn_frame WHERE chat_id=?'
       )
-      .get(chatId) as Row | undefined;
-    if (!row) {
-      return {
-        chatId,
-        headSourceId: null,
-        chatHeadRevision: chat.headRevision,
-        defaults: {},
-        direction: null,
-        directionActiveForHead: false,
-        revision: 0,
-        updatedAt: null,
-      };
-    }
-    const headSourceId =
-      row.head_source_id === null || row.head_source_id === undefined
-        ? null
-        : String(row.head_source_id);
-    const defaults = runValidated(() =>
-      validateChatNarrativeDefaults(JSON.parse(String(row.defaults_json)))
-    );
-    const direction =
-      row.direction_json === null || row.direction_json === undefined
-        ? null
-        : runValidated(() => validateTurnDirection(JSON.parse(String(row.direction_json))));
+      .get(chatId) as
+      | {
+          head_source_id: string | null;
+          defaults_json: string;
+          direction_json: string | null;
+          revision: number;
+          updated_at: string;
+        }
+      | undefined;
+    const headSourceId = row?.head_source_id ?? null;
+    const directionJson = row?.direction_json;
+    const direction = directionJson
+      ? runValidated(() => validateTurnDirection(JSON.parse(directionJson)))
+      : null;
     return {
       chatId,
       headSourceId,
-      chatHeadRevision: chat.headRevision,
-      defaults,
+      chatHeadRevision: headRevision,
+      defaults: row
+        ? runValidated(() => validateChatNarrativeDefaults(JSON.parse(row.defaults_json)))
+        : {},
       direction,
-      directionActiveForHead: direction !== null && headSourceId === chat.headRevision,
-      revision: Number(row.revision),
-      updatedAt: String(row.updated_at),
+      directionActiveForHead: direction !== null && headSourceId === headRevision,
+      revision: row?.revision ?? 0,
+      updatedAt: row?.updated_at ?? null,
     };
+  }
+
+  readFrame(chatId: string): ChatTurnFrameState {
+    return this.loadFrame(chatId, this.store.chat(chatId).headRevision);
   }
 
   readFrameRevision(chatId: string): number {
@@ -320,31 +243,11 @@ export class NarrativeLedgerStore {
     chatId: string,
     headRevision: string | null
   ): { revision: number; defaults: ChatNarrativeDefaults; activeDirection: TurnDirection | null } {
-    const row = this.db
-      .prepare(
-        'SELECT head_source_id, defaults_json, direction_json, revision FROM chat_turn_frame WHERE chat_id=?'
-      )
-      .get(chatId) as Row | undefined;
-    if (!row) {
-      return { revision: 0, defaults: {}, activeDirection: null };
-    }
-    const headSourceId =
-      row.head_source_id === null || row.head_source_id === undefined
-        ? null
-        : String(row.head_source_id);
-    const defaults = runValidated(() =>
-      validateChatNarrativeDefaults(JSON.parse(String(row.defaults_json)))
-    );
-    const activeDirection =
-      row.direction_json !== null &&
-      row.direction_json !== undefined &&
-      headSourceId === headRevision
-        ? runValidated(() => validateTurnDirection(JSON.parse(String(row.direction_json))))
-        : null;
+    const frame = this.loadFrame(chatId, headRevision);
     return {
-      revision: Number(row.revision),
-      defaults,
-      activeDirection,
+      revision: frame.revision,
+      defaults: frame.defaults,
+      activeDirection: frame.directionActiveForHead ? frame.direction : null,
     };
   }
 
@@ -357,60 +260,21 @@ export class NarrativeLedgerStore {
     consumedDirection: TurnDirection | null;
   } {
     this.store.assertInTransaction();
-    const row = this.db
+    const { revision, defaults, activeDirection } = this.peekTurnFrame(chatId, headRevision);
+    if (!activeDirection) return { frameRevision: revision, defaults, consumedDirection: null };
+    this.db
       .prepare(
-        'SELECT head_source_id, defaults_json, direction_json, revision FROM chat_turn_frame WHERE chat_id=?'
+        'UPDATE chat_turn_frame SET head_source_id=NULL, direction_json=NULL, revision=revision+1, updated_at=? WHERE chat_id=?'
       )
-      .get(chatId) as Row | undefined;
-    if (!row) {
-      return { frameRevision: 0, defaults: {}, consumedDirection: null };
-    }
-    const headSourceId =
-      row.head_source_id === null || row.head_source_id === undefined
-        ? null
-        : String(row.head_source_id);
-    const defaults = runValidated(() =>
-      validateChatNarrativeDefaults(JSON.parse(String(row.defaults_json)))
-    );
-    const currentRevision = Number(row.revision);
-    if (
-      row.direction_json !== null &&
-      row.direction_json !== undefined &&
-      headSourceId === headRevision
-    ) {
-      const consumedDirection = runValidated(() =>
-        validateTurnDirection(JSON.parse(String(row.direction_json)))
-      );
-      const now = new Date().toISOString();
-      this.db
-        .prepare(
-          'UPDATE chat_turn_frame SET head_source_id=NULL, direction_json=NULL, revision=revision+1, updated_at=? WHERE chat_id=?'
-        )
-        .run(now, chatId);
-      this.store.event(chatId, 'narrative.frame.updated', chatId);
-      return {
-        frameRevision: currentRevision + 1,
-        defaults,
-        consumedDirection,
-      };
-    }
-    return {
-      frameRevision: currentRevision,
-      defaults,
-      consumedDirection: null,
-    };
+      .run(new Date().toISOString(), chatId);
+    this.store.event(chatId, 'narrative.frame.updated', chatId);
+    return { frameRevision: revision + 1, defaults, consumedDirection: activeDirection };
   }
 
   updateFrame(chatId: string, patch: UpdateTurnFrameInput): ChatTurnFrameState {
     return this.store.transaction(() => {
       const chat = this.store.writableChat(chatId);
-      const existingRow = this.db
-        .prepare(
-          'SELECT head_source_id, defaults_json, direction_json, revision FROM chat_turn_frame WHERE chat_id=?'
-        )
-        .get(chatId) as Row | undefined;
-
-      const currentRevision = existingRow ? Number(existingRow.revision) : 0;
+      const current = this.peekTurnFrame(chatId, chat.headRevision);
       if (
         patch.expectedHeadRevision !== undefined &&
         chat.headRevision !== patch.expectedHeadRevision
@@ -419,67 +283,31 @@ export class NarrativeLedgerStore {
       }
       if (
         patch.expectedFrameRevision !== undefined &&
-        currentRevision !== patch.expectedFrameRevision
+        current.revision !== patch.expectedFrameRevision
       ) {
         throw new AppError(409, 'REVISION_CONFLICT');
       }
 
-      const currentHeadSourceId =
-        existingRow &&
-        existingRow.head_source_id !== null &&
-        existingRow.head_source_id !== undefined
-          ? String(existingRow.head_source_id)
-          : null;
-      const currentDefaults = existingRow
-        ? runValidated(() =>
-            validateChatNarrativeDefaults(JSON.parse(String(existingRow.defaults_json)))
-          )
-        : {};
-      const currentDirection =
-        existingRow &&
-        existingRow.direction_json !== null &&
-        existingRow.direction_json !== undefined
-          ? runValidated(() =>
-              validateTurnDirection(JSON.parse(String(existingRow.direction_json)))
-            )
-          : null;
-
-      let nextDefaults = currentDefaults;
-      if (patch.defaults !== undefined) {
-        nextDefaults = runValidated(() => validateChatNarrativeDefaults(patch.defaults));
-        this.assertDefaultsRefs(chat.botId, nextDefaults);
-      }
-
-      let nextDirection: TurnDirection | null;
+      const nextDefaults =
+        patch.defaults === undefined
+          ? current.defaults
+          : runValidated(() => validateChatNarrativeDefaults(patch.defaults));
+      let nextDirection = current.activeDirection;
       if (patch.direction !== undefined) {
-        if (patch.direction === null) {
-          nextDirection = null;
-        } else {
-          const validated = runValidated(() => validateTurnDirection(patch.direction));
-          this.assertTurnDirectionRefs(chat.botId, validated);
-          let cleaned =
-            validated.revealAuthorizations && validated.revealAuthorizations.length === 0
-              ? (({ revealAuthorizations: _empty, ...rest }) => rest)(validated)
-              : validated;
-          if (cleaned.timeAnchor === null) {
-            const { timeAnchor: _cleared, ...rest } = cleaned;
-            cleaned = rest;
+        nextDirection =
+          patch.direction === null
+            ? null
+            : runValidated(() => mergeTurnDirections(validateTurnDirection(patch.direction)));
+        if (nextDirection) this.assertTurnDirectionRefs(chat.botId, nextDirection);
+        const anchor = nextDirection?.timeAnchor;
+        if (anchor) {
+          const scene = this.store
+            .historyMeta(chat.headRevision)
+            .find((entry) => entry.revision === anchor.sourceId);
+          if (scene?.contentHash !== anchor.sourceHash) {
+            throw new AppError(409, 'NARRATIVE_TIME_ANCHOR_STALE');
           }
-          if (cleaned.timeAnchor) {
-            const history = this.store.historyMeta(chat.headRevision);
-            const anchorScene = history.find(
-              (entry) => entry.revision === cleaned.timeAnchor!.sourceId
-            );
-            if (!anchorScene || anchorScene.contentHash !== cleaned.timeAnchor.sourceHash) {
-              throw new AppError(409, 'NARRATIVE_TIME_ANCHOR_STALE');
-            }
-          }
-          nextDirection = hasNonEmptyTurnDirection(cleaned)
-            ? canonicalTurnDirection(cleaned)
-            : null;
         }
-      } else {
-        nextDirection = currentHeadSourceId === chat.headRevision ? currentDirection : null;
       }
 
       const nextHeadSourceId = nextDirection !== null ? chat.headRevision : null;
@@ -502,11 +330,8 @@ export class NarrativeLedgerStore {
           nextDirection ? JSON.stringify(nextDirection) : null,
           now
         );
-      if (existingRow) {
-        this.queueRemovedImageHashes([existingRow.defaults_json, existingRow.direction_json]);
-      }
       this.store.event(chatId, 'narrative.frame.updated', chatId);
-      return this.readFrame(chatId);
+      return this.loadFrame(chatId, chat.headRevision);
     });
   }
 
@@ -516,40 +341,25 @@ export class NarrativeLedgerStore {
     override: SceneVisibilityOverride
   ): void {
     this.store.assertInTransaction();
-    const existingRow = this.db
-      .prepare(
-        'SELECT head_source_id, defaults_json, direction_json, revision FROM chat_turn_frame WHERE chat_id=?'
-      )
-      .get(chatId) as Row | undefined;
-    const currentDefaults = existingRow
-      ? runValidated(() =>
-          validateChatNarrativeDefaults(JSON.parse(String(existingRow.defaults_json)))
-        )
-      : {};
-    const nextDefaults = runValidated(() =>
+    const row = this.store
+      .stmt('SELECT defaults_json FROM chat_turn_frame WHERE chat_id=?')
+      .get(chatId);
+    const current = row ? (JSON.parse(String(row.defaults_json)) as ChatNarrativeDefaults) : {};
+    const defaults = runValidated(() =>
       validateChatNarrativeDefaults({
-        ...currentDefaults,
-        sceneOverrides: {
-          ...(currentDefaults.sceneOverrides ?? {}),
-          [sourceId]: override,
-        },
+        sceneOverrides: { ...current.sceneOverrides, [sourceId]: override },
       })
     );
-    const now = new Date().toISOString();
-    if (existingRow) {
-      this.db
-        .prepare(
-          'UPDATE chat_turn_frame SET defaults_json=?, revision=revision+1, updated_at=? WHERE chat_id=?'
-        )
-        .run(JSON.stringify(nextDefaults), now, chatId);
-    } else {
-      this.db
-        .prepare(
-          `INSERT INTO chat_turn_frame(chat_id, head_source_id, defaults_json, direction_json, revision, updated_at)
-           VALUES(?, NULL, ?, NULL, 1, ?)`
-        )
-        .run(chatId, JSON.stringify(nextDefaults), now);
-    }
+    // Completing a flashback must not consume a grant staged while it was running.
+    this.store
+      .stmt(
+        `INSERT INTO chat_turn_frame(chat_id, defaults_json, updated_at) VALUES(?, ?, ?)
+       ON CONFLICT(chat_id) DO UPDATE SET
+         defaults_json = excluded.defaults_json,
+         revision = chat_turn_frame.revision + 1,
+         updated_at = excluded.updated_at`
+      )
+      .run(chatId, JSON.stringify(defaults), new Date().toISOString());
     this.store.event(chatId, 'narrative.frame.updated', chatId);
   }
 

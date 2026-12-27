@@ -8,9 +8,12 @@ import { buildCodexNativeRequest } from '../core/codex-protocol.js';
 import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
 import {
   isLegacyRisuContent,
+  isNativeWorkContent,
   NATIVE_WORK_FORMAT,
   type NativeWorkContent,
 } from '../core/content-model.js';
+import type { EpistemicMode } from '../core/creative-policy.js';
+import { isNativeCreativeProgram } from '../core/creative-preset.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import {
   evaluateNarrativeVisibility,
@@ -51,6 +54,7 @@ import {
   createRelation,
   createVoiceSeed,
   readNarrativeGraph,
+  updateEpistemic,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
 import { sourceTimeContext } from '../server/library/product-auxiliary.js';
@@ -102,7 +106,7 @@ function putPng(store: Store, bytes: Buffer): string {
   return hash;
 }
 
-function configureModels(store: Store, chatId: string, usePhemePreset = false) {
+function configureModels(store: Store, chatId: string, phemeFocusName?: string) {
   const connection = store.product.connection({
     title: 'Synthetic Fixture',
     protocol: 'fixture-sse-v1',
@@ -117,12 +121,21 @@ function configureModels(store: Store, chatId: string, usePhemePreset = false) {
     maxOutputTokens: 2048,
     temperature: null,
   }) as ModelPreset;
-  if (usePhemePreset) {
+  if (phemeFocusName) {
     const pheme = builtinPromptTemplate('pheme-novel')!;
+    const program = structuredClone(pheme.program);
+    if (!isNativeCreativeProgram(program)) throw new Error('expected a native writing prompt');
+    program.defaultPolicy.context.epistemicMode = 'strict';
+    program.defaultPolicy.perspective = {
+      person: 'third',
+      distance: 'limited',
+      focalCharacterName: phemeFocusName,
+      unreliableNarrator: false,
+    };
     const preset = store.product.promptPreset({
       title: pheme.title,
       role: 'main',
-      program: pheme.program,
+      program,
       values: pheme.values,
     }) as PromptPreset;
     applyWorkspacePromptPreset(store, {
@@ -186,6 +199,31 @@ type SeededWorld = {
   publicImageHash: string;
 };
 
+function setWorkScene(
+  { store, workId, bookshopId }: Pick<SeededWorld, 'store' | 'workId' | 'bookshopId'>,
+  focalEntityId: string,
+  epistemicMode: EpistemicMode = 'strict'
+) {
+  const latest = store.product.stored('content', workId);
+  if (!isNativeWorkContent(latest)) throw new Error('expected a native work');
+  const { id, revision, ...rest } = latest;
+  store.product.content(
+    {
+      ...rest,
+      expectedRevision: revision,
+      work: {
+        ...latest.work,
+        defaultLocationId: bookshopId,
+        policy: {
+          perspective: { person: 'third', distance: 'limited', focalEntityId },
+          context: { epistemicMode },
+        },
+      },
+    },
+    id
+  );
+}
+
 function seedWorld(variant: SecretVariant, options: { hybridRisu?: boolean } = {}): SeededWorld {
   const { store, dbPath } = makeStore();
   const storedImgHash = putPng(store, TINY_PNG);
@@ -222,7 +260,6 @@ function seedWorld(variant: SecretVariant, options: { hybridRisu?: boolean } = {
         workId
       );
     }
-    configureModels(store, chatId, true);
   } else {
     const work = store.product.content({
       format: NATIVE_WORK_FORMAT,
@@ -233,13 +270,6 @@ function seedWorld(variant: SecretVariant, options: { hybridRisu?: boolean } = {
         ...createEmptyNativeWork(),
         premiseMd: '안개 낀 항구 도시 오르카에서 오래된 약속이 흔들린다.',
         worldMd: '석조 부두와 등대, 그리고 밤마다 울리는 안개 고동.',
-        policy: {
-          context: {
-            voice: 'situational',
-            epistemicMode: 'strict',
-            preloadActiveCast: true,
-          },
-        },
         images: [
           {
             id: 'img-seoha-smile',
@@ -255,7 +285,6 @@ function seedWorld(variant: SecretVariant, options: { hybridRisu?: boolean } = {
     workId = work.id;
     const chat = store.createChat('안개 항구 1화', { botId: workId });
     chatId = chat.id;
-    configureModels(store, chatId, false);
   }
 
   const yujin = createEntity(store, workId, {
@@ -337,22 +366,6 @@ function seedWorld(variant: SecretVariant, options: { hybridRisu?: boolean } = {
     summaryMd: '안개가 자욱한 자갈 해변',
   }).entity;
 
-  if (!options.hybridRisu) {
-    const latest = store.product.stored('content', workId) as NativeWorkContent;
-    const { id: _id, revision, ...rest } = latest;
-    store.product.content(
-      {
-        ...rest,
-        expectedRevision: revision,
-        work: {
-          ...latest.work,
-          defaultLocationId: bookshop.id,
-        },
-      },
-      workId
-    );
-  }
-
   createRelation(store, workId, {
     fromEntityId: yujin.id,
     toEntityId: seoha.id,
@@ -424,21 +437,10 @@ function seedWorld(variant: SecretVariant, options: { hybridRisu?: boolean } = {
     priority: 50,
   }).voiceSeed;
 
-  // Set durable POV to limited third-person Yujin (unaware/believes) under strict epistemic mode
-  store.narrativeLedger.updateFrame(chatId, {
-    defaults: {
-      defaultPerspective: {
-        person: 'third',
-        distance: 'limited',
-        focalEntityId: yujin.id,
-      },
-      creativeOverrides: {
-        context: {
-          epistemicMode: 'strict',
-        },
-      },
-    },
-  });
+  // A hybrid Risu card has no work policy. Exercise the same limited, strict
+  // perspective via its active writing prompt and via the native work itself.
+  if (!options.hybridRisu) setWorkScene({ store, workId, bookshopId: bookshop.id }, yujin.id);
+  configureModels(store, chatId, options.hybridRisu ? yujin.name : undefined);
 
   const scene1 = completedSource(
     store,
@@ -714,6 +716,15 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         const requestText = '유진은 서하에게 차가 맛있다고 말하며 창밖을 보았다.';
         const snapA = await prepareWorldSnapshot(worldA, requestText, overridesA);
         const snapB = await prepareWorldSnapshot(worldB, requestText, overridesB);
+        for (const [snapshot, world] of [
+          [snapA, worldA],
+          [snapB, worldB],
+        ] as const) {
+          expect(snapshot.narrative?.effectivePolicy).toMatchObject({
+            perspective: { person: 'third', distance: 'limited', focalEntityId: world.yujinId },
+            context: { epistemicMode: 'strict' },
+          });
+        }
 
         // 2-5. Wire bodies across Anthropic, Vertex, Responses, Chat (and Codex)
         const reqA = buildMainProviderRequest(snapA).request;
@@ -911,11 +922,6 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       });
       world.store.narrativeLedger.updateFrame(world.chatId, {
         defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.yujinId,
-          },
           sceneOverrides: {
             [world.scene2Id]: { kind: 'omitted' },
           },
@@ -992,36 +998,15 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       assertZeroCanary('6. previewNextRequest', preview);
 
       // Simulate a preview brief generated under Seoha POV (knows secret -> different policyHash)
-      world.store.narrativeLedger.updateFrame(world.chatId, {
-        defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.seohaId,
-          },
-          sceneOverrides: {
-            [world.scene2Id]: { kind: 'omitted' },
-          },
-        },
-      });
+      setWorkScene(world, world.seohaId);
       const seohaSnap = await prepareWorldSnapshot(world, '서하 시점');
       const seohaPolicyHash = seohaSnap.narrativeReceipt!.visibilityKey!;
 
       // Switch back to unaware Yujin POV
-      world.store.narrativeLedger.updateFrame(world.chatId, {
-        defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.yujinId,
-          },
-          sceneOverrides: {
-            [world.scene2Id]: { kind: 'omitted' },
-          },
-        },
-      });
+      setWorkScene(world, world.yujinId);
       const yujinSnap = await prepareWorldSnapshot(world, '유진 시점');
       expect(yujinSnap.narrativeReceipt!.visibilityKey).not.toBe(seohaPolicyHash);
+      expect(JSON.stringify(yujinSnap.narrative)).not.toContain(SCENE2_CANARY);
 
       // 7. Translation guide
       const translationGuide = currentChatTranslationGuide(world.store, world.chatId);
@@ -1342,7 +1327,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         world.store.narrativeLedger.updateFrame(world.chatId, {
           defaults: {
             sceneOverrides: {
-              [world.scene2Id]: { kind: 'restricted', visibleText: 'retired' } as never,
+              [world.scene2Id]: { kind: 'restricted' } as never,
             },
           },
         })
@@ -1350,11 +1335,6 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
 
       world.store.narrativeLedger.updateFrame(world.chatId, {
         defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.yujinId,
-          },
           sceneOverrides: {
             [world.scene2Id]: { kind: 'omitted' },
           },
@@ -1374,21 +1354,10 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
 
     test('hint_only emits permittedCluesMd while withholding truthMd and revealConditionMd', async () => {
       const world = seedWorld(VARIANT_ALPHA);
-      world.store.narrativeLedger.updateFrame(world.chatId, {
-        defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.yujinId,
-          },
-          creativeOverrides: {
-            context: { voice: 'situational', epistemicMode: 'hint_only', preloadActiveCast: true },
-          },
-        },
+      setWorkScene(world, world.yujinId, 'hint_only');
+      updateEpistemic(world.store, world.workId, world.epistemicId, {
+        disclosurePolicy: 'hint_only',
       });
-      world.store.db
-        .prepare("UPDATE narrative_epistemics SET disclosure_policy='hint_only' WHERE id=?")
-        .run(world.epistemicId);
 
       const snap = await prepareWorldSnapshot(world, '유진은 서하에게 차를 권하며 말을 걸었다.');
       const frame = snap.narrative!.turnFrameMd;
@@ -1399,24 +1368,9 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
 
     test('dramatic_irony calmly separates truthMd from focal perception with zero lecturing phrases (#22)', async () => {
       const world = seedWorld(VARIANT_ALPHA);
-      world.store.db
-        .prepare("UPDATE narrative_epistemics SET disclosure_policy='dramatic_irony' WHERE id=?")
-        .run(world.epistemicId);
-      world.store.narrativeLedger.updateFrame(world.chatId, {
-        defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.yujinId,
-          },
-          creativeOverrides: {
-            context: {
-              voice: 'situational',
-              epistemicMode: 'dramatic_irony',
-              preloadActiveCast: true,
-            },
-          },
-        },
+      setWorkScene(world, world.yujinId, 'dramatic_irony');
+      updateEpistemic(world.store, world.workId, world.epistemicId, {
+        disclosurePolicy: 'dramatic_irony',
       });
 
       const snap = await prepareWorldSnapshot(world, '유진은 서하와 마주 앉았다.');
@@ -1492,29 +1446,13 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       expect(contextDependencyKey(legacyFrozen)).toBe(contextDependencyKey(legacySnap));
 
       const world = seedWorld(VARIANT_ALPHA);
-      world.store.narrativeLedger.updateFrame(world.chatId, {
-        defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.seohaId,
-          },
-        },
-      });
+      setWorkScene(world, world.seohaId);
       const snapSeoha = await prepareWorldSnapshot(world, '서하는 유진을 바라보며 긴장했다.');
       expect(snapSeoha.narrative!.turnFrameMd).toContain(VARIANT_ALPHA.truthMd);
       expect(snapSeoha.narrative!.turnFrameMd).toContain(VARIANT_ALPHA.secretRelSummary);
       const keySeoha = contextDependencyKey(snapSeoha);
 
-      world.store.narrativeLedger.updateFrame(world.chatId, {
-        defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.yujinId,
-          },
-        },
-      });
+      setWorkScene(world, world.yujinId);
       const snapYujin = await prepareWorldSnapshot(world, '유진은 서하에게 인사를 건넸다.');
       expect(snapYujin.narrative!.turnFrameMd).not.toContain(VARIANT_ALPHA.truthMd);
       expect(snapYujin.narrative!.turnFrameMd).not.toContain(VARIANT_ALPHA.secretRelSummary);
@@ -1523,15 +1461,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       expect(keyYujin).not.toBe(keySeoha);
 
       // resume-state NEVER re-queries mutable DB!
-      world.store.narrativeLedger.updateFrame(world.chatId, {
-        defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.seohaId,
-          },
-        },
-      });
+      setWorkScene(world, world.seohaId);
       const resumed = freezeReservationSnapshot(world.store, snapYujin, {
         purpose: 'resume-state',
       });
@@ -1619,13 +1549,12 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         work: { ...createEmptyNativeWork(), premiseMd: '전제', worldMd: '세계' },
       }) as NativeWorkContent;
       const chat = store.createChat('오버라이드 원본', { botId: work.id });
-      configureModels(store, chat.id, false);
+      configureModels(store, chat.id);
 
       const s1 = completedSource(store, chat.id, '장면 1: 공개 도입');
       const s2 = completedSource(store, chat.id, '장면 2: SECRET_RESTRICTED_PROSE_7711');
       const s3 = completedSource(store, chat.id, '장면 3: SECRET_OMITTED_PROSE_8822');
 
-      // Set ONLY sceneOverrides (no defaultPerspective / creativeOverrides!)
       store.narrativeLedger.updateFrame(chat.id, {
         defaults: {
           sceneOverrides: {
@@ -1676,7 +1605,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
 
       // 2. JSON backup export + import into fresh Store preserves & remaps sceneOverrides cleanly!
       const jsonCopy = captureChatCopy(store, chat.id);
-      expect(jsonCopy.state.narrativeDefaults).toBeUndefined();
+      expect(jsonCopy.state).not.toHaveProperty('narrativeDefaults');
       expect(jsonCopy.state.narrativeSceneOverrides).toEqual([
         { atSceneIndex: 1, override: { kind: 'omitted' } },
         { atSceneIndex: 2, override: { kind: 'omitted' } },
@@ -1747,11 +1676,6 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       // Omit sPin and test Story UI enabled + action targeting sPin
       world.store.narrativeLedger.updateFrame(world.chatId, {
         defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.yujinId,
-          },
           sceneOverrides: { [sPin.id]: { kind: 'omitted' } },
         },
       });
@@ -1778,7 +1702,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
     test('Peer Review #3 [P0] + #8 [P1]: Risu omitted/restricted authored opening is never restored to nativeRisuExecution or lore-selection, and native-message-changes never corrupts hidden manuscripts', async () => {
       const { store } = makeStore();
       const chat = createFixtureChat(store, 'Risu 가시성 회귀');
-      configureModels(store, chat.id, false);
+      configureModels(store, chat.id);
       const openingCanary = 'CANARY_RISU_AUTHORED_OPENING_4412';
       const restrictedCanary = 'CANARY_RISU_RESTRICTED_SCENE_5512';
 
@@ -1948,17 +1872,17 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         expect(JSON.stringify(readerRead.result)).not.toContain(VARIANT_ALPHA.secretRelSummary);
       }
 
-      world.store.narrativeLedger.updateFrame(world.chatId, {
-        defaults: {
-          creativeOverrides: { context: { epistemicMode: 'dramatic_irony' } },
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.yujinId,
-          },
-        },
+      // Isolate dramatic irony from the earlier one-shot permission preserved by preview.
+      world.store.narrativeLedger.updateFrame(world.chatId, { direction: null });
+      setWorkScene(world, world.yujinId, 'dramatic_irony');
+      updateEpistemic(world.store, world.workId, world.epistemicId, {
+        disclosurePolicy: 'dramatic_irony',
       });
       const ironySnap = await prepareWorldSnapshot(world, '유진이 차를 마신다.');
+      expect(ironySnap.narrativeReceipt?.authorizedSecretIds).toEqual([]);
+      expect(JSON.stringify(roleResources(ironySnap, 'main'))).toContain(
+        VARIANT_ALPHA.secretRelSummary
+      );
       expect(JSON.stringify(roleResources(ironySnap, 'translation'))).not.toContain(
         VARIANT_ALPHA.secretRelSummary
       );
@@ -1983,11 +1907,6 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
 
       world.store.narrativeLedger.updateFrame(world.chatId, {
         defaults: {
-          defaultPerspective: {
-            person: 'third',
-            distance: 'limited',
-            focalEntityId: world.yujinId,
-          },
           sceneOverrides: {
             [sOmitted.id]: { kind: 'omitted' },
             [sRestricted.id]: { kind: 'omitted' },
