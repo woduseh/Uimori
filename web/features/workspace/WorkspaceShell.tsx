@@ -38,6 +38,7 @@ import {
 import { usePresentation, useShellLayout } from './PresentationContext.js';
 import { useFocusReading } from './SceneNavContext.js';
 import { AppUpdateBanner } from './AppUpdateBanner.js';
+import { PreferenceSyncNotice } from './PreferenceSyncNotice.js';
 import { StoryComposerDock } from './StoryComposerDock.js';
 import { StoryReaderStage } from './StoryReaderStage.js';
 import { RisuOnboardingModal } from '../reader/RisuOnboarding.js';
@@ -217,6 +218,7 @@ export function WorkspaceShell() {
         <main ref={workspaceRef} className="story-workspace" hidden={helperWorkspaceOpen}>
           {s.destination === 'story' && <StoryWorkspaceHeader />}
           {!helperWorkspaceOpen && <AppUpdateBanner />}
+          {modal.kind !== 'settings' && modal.kind !== 'reading' && <PreferenceSyncNotice />}
           {pendingNotification && (
             <NoticeBanner
               label={'알림의 장면 이동'}

@@ -19,6 +19,7 @@ import type { ProviderDetailRequest } from '../providers/ProviderManagement.js';
 import type { StoryState } from '../story/useStory.js';
 import type { BotThemeTarget } from '../workspace/workspace-nav-reducer.js';
 import { SessionRequiredContext } from '../workspace/SessionGate.js';
+import { PreferenceSyncNotice } from '../workspace/PreferenceSyncNotice.js';
 import { backFromSettingsDetail, openSettingsDetail } from './SettingsDetail.js';
 import { SettingsPageHeader } from './SettingsPageHeader.js';
 import { SettingsSearch } from './SettingsSearch.js';
@@ -582,6 +583,7 @@ export function AppSettingsPanel({
                 {visited.includes(key) && (
                   <div className={`settings-page-inner${isWide ? ' is-wide' : ''}`}>
                     {key !== 'about' && <SettingsPageHeader title={label} />}
+                    {active === key && <PreferenceSyncNotice />}
                     {key === 'themes' && (
                       <ThemeSettingsTab
                         themeTarget={themeTarget}
