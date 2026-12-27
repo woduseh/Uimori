@@ -12,11 +12,14 @@ import type { LibraryItemKey, LibraryPlacement } from '#contracts';
 export const libraryItemKey = (item: LibraryItemKey) => `${item.kind}:${item.id}`;
 export function placementCategory(
   placement: LibraryPlacement | undefined,
-  content: Content
+  content: Pick<Content, 'kind'>
 ): Content['kind'] {
   return placement && placement.category !== 'prompts' ? placement.category : content.kind;
 }
-export function libraryCategory(library: Library, content: Content): Content['kind'] {
+export function libraryCategory(
+  library: Library,
+  content: Pick<Content, 'id' | 'kind'>
+): Content['kind'] {
   return placementCategory(
     library.organization?.items.find((item) => item.kind === 'content' && item.id === content.id),
     content

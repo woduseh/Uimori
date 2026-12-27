@@ -4,7 +4,7 @@ import { useId, useRef, useState } from 'react';
 import { CheckIcon, DropdownIcon, SearchIcon } from '../../ui/ui-icons.js';
 import type { ContentRole } from '../../../core/risu-content.js';
 import { libraryCategory, libraryFolderOf } from '../../../core/library-organization.js';
-import { canUseContentAs, type Content, type Library } from '../../../core/product.js';
+import { canUseContentAs, type ContentListItem, type Library } from '../../../core/product.js';
 import { ContentIdentity, contentFolderName, descriptionPreview } from './ContentIdentity.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { Dialog } from '../../ui/Dialog.js';
@@ -18,7 +18,7 @@ const roleTitleKeys: Record<ContentRole, string> = {
   persona: '페르소나',
   module: '모듈',
 };
-const reference = (content: Content) => `${content.id}@${content.revision}`;
+const reference = (content: ContentListItem) => `${content.id}@${content.revision}`;
 
 export function ContentPicker({
   library,
@@ -42,7 +42,7 @@ export function ContentPicker({
   disabled?: boolean;
   allowNone?: boolean;
   noneLabel?: string;
-  selectedContent?: Content | null;
+  selectedContent?: ContentListItem | null;
   excludeIds?: string[];
 }) {
   const [open, setOpen] = useState(false),
@@ -93,7 +93,7 @@ export function ContentPicker({
     : activeFolder !== 'all'
       ? '이 폴더에 연결할 자료가 없어요.'
       : `연결할 ${roleTitleKeys[role]} 자료가 없어요.`;
-  const renderChoice = (content: Content, pinned = false) => (
+  const renderChoice = (content: ContentListItem, pinned = false) => (
     <button
       key={reference(content)}
       type="button"

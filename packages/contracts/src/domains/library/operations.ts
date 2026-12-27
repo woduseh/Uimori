@@ -343,7 +343,10 @@ export const libraryOperations = {
   ),
   resolvePackages: defineOperation(
     'library.resolvePackages',
-    z.strictObject({ attachments: z.array(z.unknown()).max(100) }),
+    z.strictObject({
+      attachments: z.array(z.unknown()).max(100),
+      view: z.literal('summary').optional(),
+    }),
     z.strictObject({
       attachments: z.array(contentAttachment),
       packages: z.array(z.looseObject({ id: z.string(), revision })),

@@ -1348,13 +1348,25 @@ test('Native work chat attachments preserve titles without index shift and compo
   request,
 }, info) => {
   const prefix = `CHATMOD ${Date.now()}`;
+  const packageViews: string[] = [];
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname === '/api/packages/resolve')
+      packageViews.push(req.postDataJSON().view);
+  });
   const requiredModRes = await request.post('/api/content', {
     data: {
       kind: 'module',
       title: `${prefix} 필수 모듈`,
       description: '봇에 기본 포함된 모듈',
       format: 'native-module-v1',
-      module: createEmptyNativeModule(),
+      module: {
+        ...createEmptyNativeModule(),
+        documents: [{ id: 'ferry', title: '항해 일지', mode: 'always', textMd: '선원의 기록' }],
+        translationGuide: {
+          instructions: '뱃사람의 말투를 살린다.',
+          terms: [{ source: 'Mira', target: '미라' }],
+        },
+      },
     },
   });
   expect(requiredModRes.ok()).toBe(true);
@@ -1410,6 +1422,7 @@ test('Native work chat attachments preserve titles without index shift and compo
   const requiredBtn = picker.getByRole('button', { name: new RegExp(requiredMod.title) });
   await expect(requiredBtn).toBeDisabled();
   await expect(requiredBtn).toContainText('봇 포함');
+  expect(packageViews).toEqual(['summary']);
 
   const extraBtn = picker.getByRole('button', { name: new RegExp(extraMod.title) });
   await expect(extraBtn).toHaveAttribute('aria-pressed', 'false');
@@ -1434,6 +1447,12 @@ test('Native work chat attachments preserve titles without index shift and compo
   await expect(
     attachmentsSection.locator('article').filter({ hasText: '추가 모듈' })
   ).toContainText(extraMod.title);
+  const linked = attachmentsSection.locator('article').filter({ hasText: requiredMod.title });
+  await linked.locator('summary').filter({ hasText: '로어 1개' }).click();
+  await expect(linked.getByText('항해 일지', { exact: true })).toBeVisible();
+  await linked.locator('summary').filter({ hasText: '번역 지침, 용어 1개' }).click();
+  await expect(linked.getByText('뱃사람의 말투를 살린다.')).toBeVisible();
+  expect(packageViews).toEqual(['summary', 'summary']);
   await settingsDialog.getByRole('button', { name: '채팅 설정 닫기', exact: true }).click();
   await expect(settingsDialog).toBeHidden();
 

@@ -4,7 +4,7 @@ import {
   PACKAGE_IMAGE_THUMBNAIL_WIDTH,
   packageImageThumbnailUrl,
 } from '../../../core/package-images.js';
-import type { Content } from '../../../core/product.js';
+import type { ContentListItem } from '../../../core/product.js';
 import './content-picker.css';
 import { contentPortraitUrl } from './content-portrait.js';
 
@@ -31,7 +31,7 @@ export function ContentAvatar({
   fullSize = false,
   cover = false,
 }: {
-  content?: Content | null;
+  content?: ContentListItem | null;
   title?: string;
   className?: string;
   fullSize?: boolean;

@@ -5,11 +5,11 @@ import {
   isNativeModuleContent,
   isNativePersonaContent,
   isNativeWorkContent,
-  type Content,
+  type ContentListItem,
 } from '../../../core/product.js';
 import type { RisuContent } from '../../../core/risu-content.js';
 
-export function contentPortraitUrl(content?: Content | null): string {
+export function contentPortraitUrl(content?: ContentListItem | null): string {
   if (!content) return '';
   const bodyMissing = isNativeWorkContent(content)
     ? !content.work

@@ -1,4 +1,3 @@
-import { libraryEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -8,9 +7,7 @@ import {
   type Library,
 } from '../../../core/product.js';
 import type { ContentAttachment } from '../../../core/risu-content.js';
-import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { queryKeys } from '../../lib/query-client.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -18,11 +15,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { movePickerChoiceFocus } from '../../ui/picker-keyboard.js';
 import { CheckIcon, SearchIcon, SettingsIcon } from '../../ui/ui-icons.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
-import {
-  findAttachmentPackage,
-  packageResolveKey,
-  type ResolvedPackages,
-} from './package-resolve.js';
+import { findAttachmentPackage, packageResolveKey, attachmentQuery } from './package-resolve.js';
 import './chat-module-picker.css';
 
 type ModuleCandidate = {
@@ -63,17 +56,7 @@ export function ChatModulePicker({
   const attachments = profile.packageAttachments ?? [];
   const viewKey = packageResolveKey(profile.chatId, attachments);
 
-  const resolveQuery = useQuery<ResolvedPackages>({
-    queryKey: queryKeys.packageResolve(viewKey),
-    queryFn: ({ signal }) =>
-      callEndpoint(
-        libraryEndpoints.resolvePackages,
-        { attachments },
-        signal
-      ) as Promise<ResolvedPackages>,
-    enabled: open,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+  const resolveQuery = useQuery({ ...attachmentQuery(viewKey, attachments), enabled: open });
 
   const directModuleIds = useMemo(
     () => new Set(attachments.filter((ref) => ref.role === 'module').map((ref) => ref.id)),
