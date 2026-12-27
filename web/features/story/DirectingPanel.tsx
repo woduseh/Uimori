@@ -386,12 +386,7 @@ export function DirectingPanel({
               ) : board.loading || board.error ? (
                 <LoadingState loading={board.loading} error={board.error} />
               ) : (
-                <div className="directing-empty">
-                  <p>{'고정된 이야기 UI 현황판이 아직 없어요.'}</p>
-                  <p className="muted">
-                    {'이야기 중 현황판 블록이 고정되면 이곳에 최신 상태가 모여요.'}
-                  </p>
-                </div>
+                <p className="directing-empty">{'고정된 현황판이 없어요.'}</p>
               )}
             </div>
           </div>
@@ -477,19 +472,12 @@ export function DirectingPanel({
             {noteError && <NoticeBanner tone="error">{noteError}</NoticeBanner>}
             <TransientNotice content={noteNotice} />
 
-            <div className="directing-notes-head">
-              <h3>{'작가 노트'}</h3>
-              <p className="directing-notes-hint">
-                {'이 채팅 전체에 적용할 문체와 전개 지침을 적어요. RisuAI 작가 노트와 호환돼요.'}
-              </p>
-            </div>
-
             <textarea
               ref={noteTextareaRef}
               className="directing-notes-editor"
               rows={10}
               aria-label={'채팅 작가 노트'}
-              placeholder={'이 채팅 전체에 적용할 문체 지침, 전개 방향, 금기 사항을 적어 두세요.'}
+              placeholder={'이 채팅에 적용할 문체, 전개 방향, 금기 사항'}
               maxLength={CHAT_AUTHOR_NOTE_MAX_CHARS}
               value={noteDraft}
               disabled={noteSaving || profileRevision === undefined}

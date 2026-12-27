@@ -383,6 +383,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                       activeChatId &&
                       s.detail.profile?.workSession && (
                         <WorkStartControlsBanner
+                          key={activeChatId}
                           chatId={activeChatId}
                           workSession={s.detail.profile.workSession}
                           onEditWorkControls={() => actions.showSidePanel('directing', 'work')}

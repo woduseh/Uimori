@@ -22,10 +22,9 @@ import type {
 import { combinationOwner, matchesPromptCombination } from '../../../core/prompt-combinations.js';
 import { imageInputSupported } from '../../../core/provider-image-reference.js';
 import { promptControls } from '../../../core/risu-prompt.js';
-import { chatEndpoints, type SceneDeletionResult } from '#contracts';
+import type { SceneDeletionResult } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
-import { callEndpoint } from '../../lib/api.js';
-import { queryKeys } from '../../lib/query-client.js';
+import { workControlsQuery } from '../story/work-controls-query.js';
 import { ReaderEditingContext } from '../reader/Bookmarks.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { isModelSelectable } from '../providers/model-selection.js';
@@ -161,13 +160,11 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   const hasVisualVariants = Boolean(
     themeWorkPresentation?.visuals?.variants?.length && workSession?.fields.length
   );
-  const workControlsQuery = useQuery({
-    queryKey: queryKeys.workControls(themeChatId ?? ''),
-    queryFn: ({ signal }) =>
-      callEndpoint(chatEndpoints.readWorkControls, { chatId: themeChatId! }, signal),
+  const controls = useQuery({
+    ...workControlsQuery(themeChatId ?? ''),
     enabled: Boolean(themeChatId && hasVisualVariants),
   });
-  const activeWorkValues = workControlsQuery.data?.values ?? workSession?.initialValues;
+  const activeWorkValues = controls.data?.values ?? workSession?.initialValues;
   const resolvedWorkVisuals = useMemo(
     () =>
       themeWorkPresentation

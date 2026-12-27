@@ -354,7 +354,7 @@ export function StoryComposerDock() {
                 ? '고정한 창작 프롬프트를 사용할 수 없어요.'
                 : pinned?.mainModel
                   ? '고정한 본문 모델을 사용할 수 없어요.'
-                  : '사용 가능한 기본 본문 모델을 선택해 주세요.'}
+                  : '본문 모델을 선택해 주세요.'}
             </span>
             <button
               type="button"
@@ -503,9 +503,7 @@ export function StoryComposerDock() {
             }
             void actions.submitRequest();
           }}
-          placeholder={
-            compact ? '요청…' : `다음 장면 요청을 입력하세요… (${sendKeyLabel(enterSend)} 보내기)`
-          }
+          placeholder={compact ? '요청…' : `다음 장면 요청… (${sendKeyLabel(enterSend)} 보내기)`}
         />
         <div className="quick-controls">
           <ComposerMore
