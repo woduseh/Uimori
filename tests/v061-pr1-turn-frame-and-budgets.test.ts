@@ -1,3 +1,11 @@
+import {
+  MAX_TURN_FRAME_DISCLOSURE_TOKENS,
+  MAX_TURN_FRAME_DISCLOSURES,
+  MAX_TURN_FRAME_FACT_TOKENS,
+  MAX_TURN_FRAME_FACTS,
+  MAX_TURN_FRAME_THREAD_TOKENS,
+  MAX_TURN_FRAME_THREADS,
+} from '../core/turn-frame-ledger.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,17 +16,8 @@ import { selectActiveCast } from '../core/cast-selection.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { DEFAULT_INPUT_TOKEN_LIMIT } from '../core/context-budget.js';
 import { resolveCreativePolicy } from '../core/creative-policy.js';
-import {
-  buildCanonEntityIndex,
-  MAX_CANON_ENTITY_INDEX_TOKENS,
-  MAX_TURN_FRAME_DISCLOSURE_TOKENS,
-  MAX_TURN_FRAME_DISCLOSURES,
-  MAX_TURN_FRAME_FACT_TOKENS,
-  MAX_TURN_FRAME_FACTS,
-  MAX_TURN_FRAME_THREAD_TOKENS,
-  MAX_TURN_FRAME_THREADS,
-  renderNarrativeTurnFrame,
-} from '../core/entity-projection.js';
+import { buildCanonEntityIndex, MAX_CANON_ENTITY_INDEX_TOKENS } from '../core/entity-index.js';
+import { renderNarrativeTurnFrame } from '../core/entity-projection.js';
 import { IMAGE_PLACEMENT_INLINE_MAX_CHARS } from '../core/image-names.js';
 import { DEFAULT_JEV_JUDGMENT } from '../core/judgment.js';
 import { KNOWLEDGE_BROWSE_MAX_TOKENS } from '../core/knowledge-browse.js';
@@ -481,9 +480,7 @@ describe('v0.61 PR 1 — Axis 2 Turn Frame scoping & telemetry', () => {
     };
     const omniCast = selectActiveCast(omniVisible, {
       openingStaging: staging,
-      latestIsAuthoredOpening: true,
       request: requestText,
-      history: store.history(s1.id),
       work: work.work,
     });
     const omniVoices = selectVoicesForCast(omniVisible, omniCast.cast, {
@@ -1103,9 +1100,7 @@ describe('v0.61 PR 1 — 1M Era Token & Context Budgets (P0~P2)', () => {
         {
           entityId: 'ent-hinano',
           role: 'focal',
-          confidence: 'high',
-          evidence: [],
-          selectedTiers: [0, 1],
+          reason: 'author-focal',
         },
       ],
       activeLocationId: 'loc-club',

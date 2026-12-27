@@ -7,11 +7,11 @@ import { formatNumber } from '../../lib/format.js';
 import { Badge } from '../../ui/Badge.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import {
-  CAST_ROLE_LABELS,
   CREATIVE_MODE_LABELS,
   DISCLOSURE_POLICY_LABELS,
   SEMANTIC_ZONE_INFO,
   formatAdapterLabel,
+  formatCastReference,
   formatPerspectiveSummary,
   type SemanticZoneKey,
 } from './narrative-labels.js';
@@ -130,22 +130,13 @@ export function RequestPreviewSemanticSection({ preview }: { preview: RequestPre
           </div>
           {narrative?.activeCast && narrative.activeCast.length > 0 && (
             <div>
-              <dt>{'등장 인물'}</dt>
+              <dt>{'참고한 인물과 설정'}</dt>
               <dd className="request-preview-semantic-chips">
-                {narrative.activeCast.map((entry) => {
-                  const receiptCast = narrative.cast?.find((c) => c.entityId === entry.entityId);
-                  const tierSuffix = receiptCast?.tiers.length
-                    ? `, T${receiptCast.tiers.join('+')}`
-                    : '';
-                  return (
-                    <Badge
-                      key={entry.entityId}
-                      tone={entry.role === 'focal' ? 'accent' : 'outline'}
-                    >
-                      {`${entry.name} (${CAST_ROLE_LABELS[entry.role]}${tierSuffix})`}
-                    </Badge>
-                  );
-                })}
+                {narrative.activeCast.map((entry) => (
+                  <Badge key={entry.entityId} tone={entry.role === 'focal' ? 'accent' : 'outline'}>
+                    {formatCastReference(entry.name, entry.role)}
+                  </Badge>
+                ))}
               </dd>
             </div>
           )}

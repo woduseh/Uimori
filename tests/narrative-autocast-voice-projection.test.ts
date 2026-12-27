@@ -18,9 +18,9 @@ import {
   type CreativePolicy,
 } from '../core/creative-policy.js';
 import { isNativeCreativeProgram, type NativeCreativeProgramV1 } from '../core/creative-preset.js';
+import { buildCanonEntityIndex } from '../core/entity-index.js';
 import {
   projectVisibleEntityResources,
-  renderCanonEntityIndex,
   renderNarrativeTurnFrame,
 } from '../core/entity-projection.js';
 import { inheritIllustrationProfiles } from '../core/illustration-profiles.js';
@@ -411,8 +411,8 @@ function seedCastSandbox(store: Store) {
   };
 }
 
-describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voice (§7.2 + Sia #6/#7)', () => {
-  test('6-role disambiguation: absent character excluded from present and gets zero voice seeds', () => {
+describe('Scene references and visibility-scoped voice', () => {
+  test('authored absence excludes a named character from stage and voice', () => {
     const store = makeStore();
     const fx = seedCastSandbox(store);
     const graph = readNarrativeGraph(store.db, fx.work.id);
@@ -433,8 +433,8 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
 
     const req = '유진은 서하가 떠난 자리를 바라보다, 맞은편에 앉은 민재에게 물었다.';
     const castResult = selectActiveCast(visible, {
+      openingStaging: { presentIds: [fx.minjae.id], absentIds: [fx.seoha.id] },
       request: req,
-      history: [],
       work: fx.work.work,
     });
 
@@ -451,14 +451,13 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     expect(voices.some((v) => v.entityId === fx.minjae.id)).toBe(true);
   });
 
-  test('Sia #7 [P1]: physical media objects != remote communication, temporal precedence (current > recent > opening), negated locations, and conservative candidates', () => {
+  test('a name selects one reference without guessing presence, absence, chronology or a communication channel', () => {
     const store = makeStore();
     const fx = seedCastSandbox(store);
     const graph = readNarrativeGraph(store.db, fx.work.id);
-    const replay = replayNarrativeLedger({ epistemics: graph.epistemics }, [], []);
-    const visibleNoFocal = evaluateNarrativeVisibility(
+    const visible = evaluateNarrativeVisibility(
       graph,
-      replay,
+      replayNarrativeLedger(graph, [], []),
       {
         audience: 'writer',
         narration: 'limited',
@@ -468,122 +467,56 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
       },
       []
     );
-    const roleOf = (res: ReturnType<typeof selectActiveCast>, id: string) =>
-      res.cast.find((c) => c.entityId === id)?.role;
-
-    // 1. Physical media objects in co-present scenes -> present (NOT remote!)
-    expect(
-      roleOf(
-        selectActiveCast(visibleNoFocal, {
-          request: '서하가 내 앞에서 편지를 찢었다.',
-          history: [],
-        }),
-        fx.seoha.id
-      )
-    ).toBe('present');
-    expect(
-      roleOf(
-        selectActiveCast(visibleNoFocal, {
-          request: '서하가 편지를 들고 내 맞은편에 앉았다.',
-          history: [],
-        }),
-        fx.seoha.id
-      )
-    ).toBe('present');
-    expect(
-      roleOf(
-        selectActiveCast(visibleNoFocal, { request: '서하가 편지를 읽다 웃었다.', history: [] }),
-        fx.seoha.id
-      )
-    ).toBe('present');
-    expect(
-      roleOf(
-        selectActiveCast(visibleNoFocal, {
-          request: '유진은 맞은편에 앉아 있는 서하에게 편지를 건넸다.',
-          history: [],
-        }),
-        fx.seoha.id
-      )
-    ).toBe('present');
-    expect(
-      roleOf(
-        selectActiveCast(visibleNoFocal, {
-          request: '서하는 내 옆에서 전화기를 들고 웃었다.',
-          history: [],
-        }),
-        fx.seoha.id
-      )
-    ).toBe('present');
-
-    // 2. Actual remote communication -> remote!
-    const callRes = selectActiveCast(visibleNoFocal, {
-      request: '유진은 서하에게 전화를 걸었다.',
-      history: [],
+    for (const request of [
+      '서하가 내 앞에서 편지를 찢었다.',
+      '서하가 편지를 들고 내 맞은편에 앉았다.',
+      '서하가 편지를 읽다 웃었다.',
+      '유진은 맞은편에 앉아 있는 서하에게 편지를 건넸다.',
+      '서하는 내 옆에서 전화기를 들고 웃었다.',
+      '유진은 서하에게 전화를 걸었다.',
+      '유진이 서하의 편지를 건네며 민재에게 물었다.',
+      '서하는 여기 없다.',
+      '서하가 내 앞에 서서 편지와 꽃을 내밀었다.',
+      '서하에게서 편지가 와서 열어 보았다.',
+      '서하가 들어왔다. 잠시 후 서하가 떠났다.',
+      '서하는 아까 떠났다. 잠시 후 서하가 다시 문을 열고 들어왔다.',
+      '서하가 들어왔다. 나는 서하의 코트를 보았다.',
+      '서하가 밖을 내다본다.',
+    ]) {
+      const refs = selectActiveCast(visible, { request });
+      expect(
+        refs.cast.filter((c) => c.entityId === fx.seoha.id),
+        request
+      ).toEqual([{ entityId: fx.seoha.id, role: 'reference', reason: 'request' }]);
+      expect(refs.cast.every((c) => c.role === 'reference')).toBe(true);
+      const frame = renderNarrativeTurnFrame(
+        visible,
+        refs,
+        [],
+        defaultCreativePolicy('novel'),
+        fx.work.id
+      );
+      expect(frame.turnFrameMd).not.toMatch(/함께 있음|원격 소통|부재 인물|함께 있을 가능성/u);
+    }
+    const negative = selectActiveCast(visible, { request: '서하는 서점에 가지 않았다.' });
+    expect(negative.activeLocationId).toBeUndefined();
+    expect(negative.cast).toContainEqual({
+      entityId: fx.bookshop.id,
+      role: 'reference',
+      reason: 'request',
     });
-    expect(roleOf(callRes, fx.yujin.id)).toBe('present');
-    expect(roleOf(callRes, fx.seoha.id)).toBe('remote');
-
-    // 3. Genitive object possession ("서하의 편지를 건네며 민재에게 물었다") -> seoha is mentioned, NOT remote/present!
-    const genitiveRes = selectActiveCast(visibleNoFocal, {
-      request: '유진이 서하의 편지를 건네며 민재에게 물었다.',
-      history: [],
-    });
-    expect(roleOf(genitiveRes, fx.seoha.id)).toBe('mentioned');
-    expect(roleOf(genitiveRes, fx.minjae.id)).toBe('present');
-
-    // 4. Explicit absence ("서하는 여기 없다.") -> absent
-    expect(
-      roleOf(
-        selectActiveCast(visibleNoFocal, { request: '서하는 여기 없다.', history: [] }),
-        fx.seoha.id
-      )
-    ).toBe('absent');
-
-    const staged = selectActiveCast(visibleNoFocal, {
-      request: '다음 장면을 이어 간다.',
-      openingStaging: { presentIds: [fx.seoha.id] },
-      latestIsAuthoredOpening: true,
-      history: [],
-    });
-    expect(roleOf(staged, fx.seoha.id)).toBe('present');
-
-    // 6. Temporal precedence: current-input action overrides openingStaging.absentIds!
-    const openOverrideRes = selectActiveCast(visibleNoFocal, {
-      request: '그날 밤 서하가 문을 열었다.',
+    const authored = selectActiveCast(visible, {
+      request: '서하가 문을 열었다.',
       openingStaging: { absentIds: [fx.seoha.id] },
-      latestIsAuthoredOpening: true,
-      history: [{ revision: 's1', text: '방은 비어 있었다.' }],
     });
-    expect(roleOf(openOverrideRes, fx.seoha.id)).toBe('present');
-
-    // 7. Temporal precedence: current-input remote ("서하에게 전화를 걸었다") overrides prior-scene present!
-    const visibleWithPrior = evaluateNarrativeVisibility(
-      graph,
-      replay,
-      {
-        audience: 'writer',
-        narration: 'limited',
-        epistemicMode: 'strict',
-        authorizedSecretIds: [],
-        branchHead: 's1',
-      },
-      [{ revision: 's1', text: '서하는 옆에 앉았다.' }]
-    );
-    const remoteOverPrior = selectActiveCast(visibleWithPrior, {
-      request: '서하에게 전화를 걸었다.',
-      history: [{ revision: 's1', text: '서하는 옆에 앉았다.' }],
+    expect(authored.cast).toContainEqual({
+      entityId: fx.seoha.id,
+      role: 'absent',
+      reason: 'opening-staging',
     });
-    expect(roleOf(remoteOverPrior, fx.seoha.id)).toBe('remote');
-
-    // 8. Negated location ("서하는 서점에 가지 않았다.") MUST NOT set activeLocationId to bookshop!
-    const negatedLoc = selectActiveCast(visibleNoFocal, {
-      request: '서하는 서점에 가지 않았다.',
-      history: [],
-    });
-    expect(negatedLoc.activeLocationId).not.toBe(fx.bookshop.id);
   });
 
-  test('remote cue prioritizes letter/dialogue seeds and gates secret seeds', () => {
+  test('a direct reference supplies public voice examples and gates secret seeds', () => {
     const store = makeStore();
     const fx = seedCastSandbox(store);
     const graph = readNarrativeGraph(store.db, fx.work.id);
@@ -605,10 +538,9 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     const req = '유진은 서하에게 전화를 걸었다.';
     const castResult = selectActiveCast(visible, {
       request: req,
-      history: [],
       work: fx.work.work,
     });
-    expect(castResult.cast.find((c) => c.entityId === fx.seoha.id)?.role).toBe('remote');
+    expect(castResult.cast.find((c) => c.entityId === fx.seoha.id)?.role).toBe('reference');
 
     const voices = selectVoicesForCast(visible, castResult.cast, {
       policy: resolveCreativePolicy(undefined, fx.work.work.policy),
@@ -654,7 +586,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     expect(matchEntityMentions('유와 김이 함께 지나갔다.', visible.entities)).toEqual([]);
   });
 
-  test('1-hop relation context does NOT auto-summon target to present, and terse ambiguous input emits conservative candidates', () => {
+  test('relations do not summon their partners and short replies use only the most recent visible scene', () => {
     const store = makeStore();
     const fx = seedCastSandbox(store);
     const graph = readNarrativeGraph(store.db, fx.work.id);
@@ -676,7 +608,6 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
 
     const singleCast = selectActiveCast(visible, {
       request: '유진은 조용히 창밖의 비를 바라보았다.',
-      history: [],
       work: fx.work.work,
     });
     expect(singleCast.cast.some((c) => c.entityId === fx.jihoon.id && c.role === 'present')).toBe(
@@ -685,12 +616,20 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
 
     const terseCast = selectActiveCast(visible, {
       request: '왔어?',
-      history: hist,
       work: fx.work.work,
     });
     expect(terseCast.cast.some((c) => c.role === 'present')).toBe(false);
-    expect(terseCast.candidates.length).toBeGreaterThan(0);
-    expect(terseCast.candidates.every((c) => c.confidence === 'low')).toBe(true);
+    expect(terseCast.cast).toContainEqual({
+      entityId: fx.minjae.id,
+      role: 'reference',
+      reason: 'recent-scene',
+    });
+    expect(terseCast.cast.some((c) => c.entityId === fx.jihoon.id)).toBe(false);
+    const hidden = selectActiveCast(
+      { ...visible, history: [{ kind: 'omitted', sourceId: 's1' }] },
+      { request: '왔어?' }
+    );
+    expect(hidden.cast).toEqual([{ entityId: fx.yujin.id, role: 'focal', reason: 'author-focal' }]);
   });
 
   test('Opening staging drives Turn 1 focal/present/absent/locationId/situationTags cleanly', () => {
@@ -716,7 +655,6 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     const castResult = selectActiveCast(visible, {
       openingStaging: staging,
       request: '문을 닫고 털썩 앉는다.',
-      history: [],
       work: fx.work.work,
     });
     expect(castResult.cast.find((c) => c.entityId === fx.yujin.id)?.role).toBe('focal');
@@ -760,7 +698,6 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     const castResult = selectActiveCast(visible, {
       openingStaging: fx.work.work.openings[0]!.staging,
       request: '폭풍이 몰아치는 부두에서 민재에게 말을 건넨다.',
-      history: [],
       work: fx.work.work,
     });
 
@@ -903,7 +840,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
           '왕립 도서관 서쪽 분관의 기록관. 지방 귀족이 올린 청원서를 분류하고 폐기 기한이 지난 장부를 관리한다.',
       });
     }
-    const directIndex = renderCanonEntityIndex(
+    const directIndex = buildCanonEntityIndex(
       evaluateNarrativeVisibility(
         readNarrativeGraph(store.db, fx.work.id),
         replayNarrativeLedger({ epistemics: [] }, [], []),
@@ -917,8 +854,8 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
         },
         []
       )
-    );
-    expect(countTextTokens(directIndex)).toBeLessThanOrEqual(16_050);
+    ).markdown;
+    expect(countTextTokens(directIndex)).toBeLessThanOrEqual(16_000);
     expect(directIndex).toContain('knowledge.search');
   });
 
@@ -969,7 +906,6 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     );
     const castResult = selectActiveCast(visible, {
       request: '유진이 수첩을 펼쳤다.',
-      history,
       work: fx.work.work,
     });
     const rendered = renderNarrativeTurnFrame(
@@ -1249,7 +1185,6 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
           policyKey: 'p',
           effectivePolicy: epistolaryPolicy,
           cast: [],
-          candidates: [],
           canonEntityIndexMd: '',
           turnFrameMd: '',
           loadedResourceIds: [],
@@ -1825,67 +1760,11 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     expect(fx.work.id).toBeTruthy();
   });
 
-  test('Peer Review #14 [P1] + #15 [P1] + #16 [P1]: Auto-Cast distinguishes comitative 편지와, applies chronological last definitive clause, and never resurrects opening focal in objective/unfocused scope', () => {
+  test('objective scope does not restore the opening focus or expose inner monologue', () => {
     const store = makeStore();
     const fx = seedCastSandbox(store);
     const graph = readNarrativeGraph(store.db, fx.work.id);
     const replay = replayNarrativeLedger({ epistemics: graph.epistemics }, [], []);
-    const visibleNoFocal = evaluateNarrativeVisibility(
-      graph,
-      replay,
-      {
-        audience: 'writer',
-        narration: 'limited',
-        epistemicMode: 'strict',
-        authorizedSecretIds: [],
-        branchHead: null,
-      },
-      []
-    );
-    const roleOf = (res: ReturnType<typeof selectActiveCast>, id: string) =>
-      res.cast.find((c) => c.entityId === id)?.role;
-
-    // #14: "편지와 꽃을 내밀었다" (comitative particle 와, NOT remote verb!) -> present (high), NEVER remote!
-    const inFront = selectActiveCast(visibleNoFocal, {
-      request: '서하가 내 앞에 서서 편지와 꽃을 내밀었다.',
-      history: [],
-    });
-    expect(roleOf(inFront, fx.seoha.id)).toBe('present');
-    expect(inFront.cast.find((c) => c.entityId === fx.seoha.id)?.confidence).toBe('high');
-
-    const propOnly = selectActiveCast(visibleNoFocal, {
-      request: '서하가 편지와 선물을 꺼냈다.',
-      history: [],
-    });
-    expect(roleOf(propOnly, fx.seoha.id)).toBe('present');
-
-    // Genuine remote verb ("편지가 와서") still classifies as remote!
-    const remoteLetter = selectActiveCast(visibleNoFocal, {
-      request: '서하에게서 편지가 와서 열어 보았다.',
-      history: [],
-    });
-    expect(roleOf(remoteLetter, fx.seoha.id)).toBe('remote');
-
-    // #15: Later definitive clause wins chronologically within the current turn!
-    const arrivedThenLeft = selectActiveCast(visibleNoFocal, {
-      request: '서하가 들어왔다. 잠시 후 서하가 떠났다.',
-      history: [],
-    });
-    expect(roleOf(arrivedThenLeft, fx.seoha.id)).toBe('absent');
-
-    const leftThenReturned = selectActiveCast(visibleNoFocal, {
-      request: '서하는 아까 떠났다. 잠시 후 서하가 다시 문을 열고 들어왔다.',
-      history: [],
-    });
-    expect(roleOf(leftThenReturned, fx.seoha.id)).toBe('present');
-
-    const activeThenMentioned = selectActiveCast(visibleNoFocal, {
-      request: '서하가 들어왔다. 나는 서하의 코트를 보았다.',
-      history: [],
-    });
-    expect(roleOf(activeThenMentioned, fx.seoha.id)).toBe('present');
-
-    // #16: Objective / unfocused scope MUST NOT resurrect openingStaging.focalEntityId into focal or inner monologue voice!
     const visibleObjective = evaluateNarrativeVisibility(
       graph,
       replay,
@@ -1903,11 +1782,9 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     const objCast = selectActiveCast(visibleObjective, {
       openingStaging: stagingWithFocal,
       request: '찻집 문이 조용히 열렸다.',
-      history: [],
       work: fx.work.work,
     });
     expect(objCast.cast.some((c) => c.role === 'focal')).toBe(false);
-    expect(roleOf(objCast, fx.yujin.id)).not.toBe('focal');
 
     const objVoices = selectVoicesForCast(visibleObjective, objCast.cast, {
       policy: {

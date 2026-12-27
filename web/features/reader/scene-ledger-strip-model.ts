@@ -22,36 +22,7 @@ export type RevealConfirmationStripItem = {
 
 export type SceneLedgerStripItem = RevealConfirmationStripItem;
 
-export function deriveSceneLedgerStripItems({
-  sourceId,
-  revealAuthorizations,
-  cast,
-  entities,
-  epistemics,
-  ledgerEvents,
-  replayedState,
-  dismissedKeys,
-}: {
-  sourceId: string;
-  revealAuthorizations: readonly RevealAuthorization[];
-  cast?: readonly Pick<NarrativeCastReceiptEntry, 'entityId' | 'role'>[];
-  entities: readonly NarrativeEntity[];
-  epistemics: readonly NarrativeEpistemic[];
-  ledgerEvents: readonly NarrativeLedgerEvent[];
-  replayedState: ReplayedNarrativeState | null;
-  dismissedKeys: ReadonlySet<string>;
-}): SceneLedgerStripItem[] {
-  return deriveRevealConfirmationItems({
-    sourceId,
-    revealAuthorizations,
-    cast,
-    entities,
-    epistemics,
-    ledgerEvents,
-    replayedState,
-    dismissedKeys,
-  });
-}
+export { deriveRevealConfirmationItems as deriveSceneLedgerStripItems };
 
 function hasHangulFinalConsonant(word: string): boolean | null {
   const trimmed = word.trim();
@@ -125,21 +96,19 @@ export function deriveRevealConfirmationItems({
     }
   }
 
-  const activeCastCharacterIds: string[] = [];
-  if (cast?.length) {
-    for (const member of cast) {
-      if (!ACTIVE_CAST_ROLES.has(member.role)) continue;
-      const entity = entityById.get(member.entityId);
-      if (entity && !entity.archived && entity.kind === 'character') {
-        if (!activeCastCharacterIds.includes(entity.id)) {
-          activeCastCharacterIds.push(entity.id);
-        }
-      }
-    }
-  }
-  const fallbackCharacterIds = entities
-    .filter((entity) => !entity.archived && entity.kind === 'character')
-    .map((entity) => entity.id);
+  // A reference alone implies no participation. Without a known participant,
+  // keep the manual picker open to all characters for unscoped grants.
+  const activeCharacters = (cast ?? []).flatMap(({ entityId, role }) => {
+    const entity = entityById.get(entityId);
+    return ACTIVE_CAST_ROLES.has(role) && entity?.kind === 'character' && !entity.archived
+      ? [entityId]
+      : [];
+  });
+  const suggestedRecipients = activeCharacters.length
+    ? activeCharacters
+    : entities
+        .filter((entity) => !entity.archived && entity.kind === 'character')
+        .map((entity) => entity.id);
 
   const seenKeys = new Set<string>();
   const items: RevealConfirmationStripItem[] = [];
@@ -148,19 +117,12 @@ export function deriveRevealConfirmationItems({
     const epistemic = epistemicById.get(auth.secretId);
     if (!epistemic || epistemic.defaultRevealed) continue;
 
-    const explicitRecipients = Boolean(auth.intendedRecipients?.length);
-    const candidateHolderIds = explicitRecipients
-      ? auth.intendedRecipients!.filter((id) => {
-          const entity = entityById.get(id);
-          return Boolean(entity && !entity.archived);
-        })
-      : (activeCastCharacterIds.length > 0 ? activeCastCharacterIds : fallbackCharacterIds).filter(
-          (id) => replayedState?.epistemicStates[epistemic.id]?.[id]?.state !== 'knows'
-        );
-
-    for (const holderEntityId of candidateHolderIds) {
+    // An explicit list never falls back, even if all recipients are gone.
+    const explicitRecipients = auth.intendedRecipients !== undefined;
+    const candidates = explicitRecipients ? auth.intendedRecipients : suggestedRecipients;
+    for (const holderEntityId of candidates ?? []) {
       const entity = entityById.get(holderEntityId);
-      if (!entity) continue;
+      if (!entity || entity.archived) continue;
       const key = `${epistemic.id}:${holderEntityId}`;
       if (seenKeys.has(key) || recordedOnScene.has(key) || dismissedKeys.has(key)) continue;
       const existingHolder = replayedState?.epistemicStates[epistemic.id]?.[holderEntityId];

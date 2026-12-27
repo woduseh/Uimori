@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { afterEach, describe, expect, test } from 'vitest';
 import { libraryOperations } from '#contracts/operations';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
-import type { CastSelection } from '../core/cast-selection.js';
+import type { NarrativeCastReceiptEntry } from '../core/narrative-ledger.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { isNativeCreativeProgram } from '../core/creative-preset.js';
 import {
@@ -116,18 +116,8 @@ function putTestImg(
   };
 }
 
-function makeCast(
-  entityId: string,
-  role: CastSelection['role'],
-  confidence: CastSelection['confidence'] = 'high'
-): CastSelection {
-  return {
-    entityId,
-    role,
-    confidence,
-    evidence: [{ kind: 'opening-staging', detail: role }],
-    selectedTiers: [0, 1],
-  };
+function makeCast(entityId: string, role: NarrativeCastReceiptEntry['role']) {
+  return { entityId, role };
 }
 
 const PROVIDERS = [
@@ -725,7 +715,7 @@ function createRichVisualWork(store: ReturnType<typeof createTestStore>) {
 }
 
 describe('PR 2.1: selectVisualScene, projectWriterVisualPalette, compileSceneVisualState', () => {
-  test('strictly separates physical cast (focal/present) from non-physical roles (remote/mentioned/absent/background/candidates) and honors group-chat mode: none', () => {
+  test('strictly separates physical cast (focal/present) from non-physical roles (references and historical roles) and honors group-chat mode: none', () => {
     const store = createTestStore();
     const { work, entities } = createRichVisualWork(store);
     const allEntities: NativeVisualEntityLike[] = [
@@ -783,8 +773,8 @@ describe('PR 2.1: selectVisualScene, projectWriterVisualPalette, compileSceneVis
         makeCast(entities.extra1.id, 'present'),
         makeCast(entities.extra2.id, 'present'),
         makeCast(entities.hinano.id, 'remote'),
+        makeCast(entities.eunha.id, 'mentioned'),
       ],
-      candidates: [makeCast(entities.eunha.id, 'mentioned', 'low')],
       activeLocationId: entities.locClub.id,
     });
     expect(mixedScene.initial.mode).toBe('stage');
@@ -799,7 +789,7 @@ describe('PR 2.1: selectVisualScene, projectWriterVisualPalette, compileSceneVis
     expect(mixedScene.remoteCastIds).toEqual([entities.hinano.id]);
     expect(mixedScene.initial.actors.some((a) => a.entityId === entities.hinano.id)).toBe(false);
 
-    // 3) Only remote/mentioned/absent/background/candidates present -> 0 physical stage actors!
+    // 3) Only references and historical roles present -> 0 physical stage actors!
     const nonPhysicalOnly = selectVisualScene({
       catalog,
       visuals: work.work.visuals,
@@ -809,13 +799,19 @@ describe('PR 2.1: selectVisualScene, projectWriterVisualPalette, compileSceneVis
         makeCast(entities.yujin.id, 'mentioned'),
         makeCast(entities.cheolmin.id, 'absent'),
         makeCast(entities.extra1.id, 'background'),
+        { ...makeCast(entities.hinano.id, 'reference'), reason: 'request' },
       ],
-      candidates: [makeCast(entities.hinano.id, 'present', 'low')],
       activeLocationId: entities.locClub.id,
     });
     expect(nonPhysicalOnly.initial.actors).toEqual([]);
     expect(nonPhysicalOnly.physicalCastIds).toEqual([]);
     expect(nonPhysicalOnly.remoteCastIds).toEqual([entities.hana.id]);
+    expect(nonPhysicalOnly.referenceActors?.map((actor) => actor.entityId)).toEqual([
+      entities.hinano.id,
+    ]);
+    expect(
+      projectWriterVisualPalette(catalog, nonPhysicalOnly, allEntities).toLowerCase()
+    ).toContain('hinano_');
 
     // 4) Opening visualPresetId priority: mode, backdrop, actors, focusEntityId, atmosphere
     const presetScene = selectVisualScene({

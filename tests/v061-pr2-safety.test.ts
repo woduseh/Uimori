@@ -1,7 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { FastifyInstance } from 'fastify';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
@@ -12,6 +15,7 @@ import { readerDetail } from '../server/chat/reader.js';
 import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import { rewindChatBranch, selectChatBranch } from '../server/chat/scene-tree.js';
 import { editSource } from '../server/chat/source-editing.js';
+import { previewNextRequest } from '../server/execution/request-preview.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
 import {
   createEntity,
@@ -42,7 +46,10 @@ import {
   koreanObjectParticle,
   koreanSubjectParticle,
 } from '../web/features/reader/scene-ledger-strip-model.js';
+import { SceneNarrativeSection } from '../web/features/reader/SceneNarrativeSection.js';
+import { RequestPreviewSemanticSection } from '../web/features/story/RequestPreviewSemanticSection.js';
 import { ApiError } from '../web/lib/api.js';
+import { queryKeys } from '../web/lib/query-client.js';
 import { forgetChatStorage, forgetMissingChats, storageKeys } from '../web/lib/storage-keys.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { completedSource, createTestStore } from './fixtures/story.js';
@@ -731,6 +738,102 @@ describe('v0.61 PR 2 — Part 3: Dirty-field PATCH, conflict auto-merge/409, and
 });
 
 describe('v0.61 PR 2 — Part 4: Zero-cost post-turn revealAuthorization confirmation strip', () => {
+  test('request preview counts characters and locations as references without assuming presence', async () => {
+    const store = makeStore();
+    const { chat } = seedWorkAndChat(store);
+    const preview = await previewNextRequest(store, chat.id, '유진과 안개 등대를 조사한다.');
+    const previewHtml = renderToStaticMarkup(
+      createElement(RequestPreviewSemanticSection, { preview })
+    );
+    expect(preview.narrative?.activeCast?.map(({ name, role }) => [name, role])).toEqual([
+      ['유진', 'reference'],
+      ['안개 등대', 'reference'],
+    ]);
+    expect(previewHtml).toContain('관련 인물과 설정 자동 선택');
+    expect(previewHtml).toContain('이번 장면 참고 2건');
+    expect(previewHtml).toContain('참고한 인물과 설정');
+    expect(previewHtml).toContain('안개 등대');
+    expect(previewHtml).not.toMatch(/T\d|undefined|함께 있음/);
+    expect(previewHtml).not.toContain(CANARY_TRUTH);
+  });
+
+  test('saved receipts render new references and old remote roles without tier codes', () => {
+    const store = makeStore();
+    const { work, chat, seoha, yujin, lighthouse } = seedWorkAndChat(store);
+    const client = new QueryClient();
+    client.setQueryData(queryKeys.narrativeGraph(work.id), readNarrativeGraph(store.db, work.id));
+    const savedHtml = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(SceneNarrativeSection, {
+          chatId: chat.id,
+          sourceEvents: [],
+          receipt: {
+            version: 1,
+            contentId: work.id,
+            ledgerDigest: '',
+            ledgerEventCount: 0,
+            frameRevision: 1,
+            authorizedSecretIds: [],
+            cast: [
+              {
+                entityId: seoha.id,
+                role: 'remote',
+                tiers: [0, 1],
+                reasons: ['current-input-remote'],
+              },
+              { entityId: yujin.id, role: 'focal', reasons: ['author-focal'] },
+              { entityId: lighthouse.id, role: 'reference', reasons: ['request'] },
+            ],
+          },
+        })
+      )
+    );
+    client.clear();
+    expect(savedHtml).toContain('서하 (원격)');
+    expect(savedHtml).toContain('유진 (초점)');
+    expect(savedHtml).toContain('참고한 인물과 설정');
+    expect(savedHtml).toContain('안개 등대');
+    expect(savedHtml).not.toMatch(/T\d|undefined|등장 인물/);
+    expect(savedHtml).not.toContain(CANARY_TRUTH);
+  });
+
+  test('references do not establish recipients and an explicit list never falls back to other characters', () => {
+    const store = makeStore();
+    const { work, seoha, yujin, lighthouse, secret } = seedWorkAndChat(store);
+    const graph = readNarrativeGraph(store.db, work.id);
+    const choices = (
+      cast: Parameters<typeof deriveRevealConfirmationItems>[0]['cast'],
+      intendedRecipients?: string[]
+    ) =>
+      deriveRevealConfirmationItems({
+        sourceId: 'scene',
+        revealAuthorizations: [
+          { secretId: secret.id, intendedRecipients, scope: 'next-generation' },
+        ],
+        cast,
+        entities: graph.entities,
+        epistemics: graph.epistemics,
+        ledgerEvents: [],
+        replayedState: null,
+        dismissedKeys: new Set(),
+      }).map((item) => item.holderEntityId);
+    const references = [
+      { entityId: yujin.id, role: 'reference' },
+      { entityId: lighthouse.id, role: 'reference' },
+    ] as const;
+    expect(choices(references)).toEqual(choices([]));
+    expect(choices(references).sort()).toEqual([seoha.id, yujin.id].sort());
+    for (const role of ['present', 'focal', 'remote'] as const) {
+      const withParticipant = [...references, { entityId: seoha.id, role }];
+      expect(choices(withParticipant)).toEqual([seoha.id]);
+      expect(choices(withParticipant, [yujin.id])).toEqual([yujin.id]);
+      expect(choices(withParticipant, ['deleted'])).toEqual([]);
+      expect(choices(withParticipant, [])).toEqual([]);
+    }
+  });
+
   test('readerDetail exposes minimal revealAuthorizations receipt without leaking secret truth_md', () => {
     const store = makeStore();
     const { chat, seoha, yujin, secret } = seedWorkAndChat(store);

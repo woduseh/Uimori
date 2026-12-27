@@ -6,7 +6,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { selectActiveCast } from '../core/cast-selection.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { defaultCreativePolicy } from '../core/creative-policy.js';
-import { buildCanonEntityIndex, renderNarrativeTurnFrame } from '../core/entity-projection.js';
+import { buildCanonEntityIndex } from '../core/entity-index.js';
+import { renderNarrativeTurnFrame } from '../core/entity-projection.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
@@ -135,9 +136,7 @@ describe('PR 9 — Polish #1/#2 & Cache Hygiene', () => {
     const policy = defaultCreativePolicy('novel');
     const castResult = selectActiveCast(visible, {
       request: '서하, 유진, 민재가 한자리에 모였다.',
-      history: [],
       openingStaging: { presentIds: [a.id, b.id, c.id] },
-      latestIsAuthoredOpening: true,
       autoInfer: true,
     });
     const voices = selectVoicesForCast(visible, castResult.cast, {

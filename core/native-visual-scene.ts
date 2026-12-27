@@ -1,4 +1,4 @@
-import type { CastSelection } from './cast-selection.js';
+import type { NarrativeCastReceiptEntry } from './narrative-ledger.js';
 import { extractNativeMediaTokens } from './native-media.js';
 import {
   isDefaultExpressionTerm,
@@ -124,6 +124,8 @@ export type SelectedVisualScene = {
   activeOutfitByEntity: Record<string, string>;
   physicalCastIds: string[];
   remoteCastIds: string[];
+  /** Optional writer cues from the request, never frozen as stage actors. */
+  referenceActors?: SceneVisualStageActor[];
   contextCgs: NativeVisualCatalogItem[];
   locationBackdrops: NativeVisualCatalogItem[];
   presetApplied: boolean;
@@ -134,8 +136,7 @@ export type SelectVisualSceneInput = {
   catalog: NativeVisualCatalog;
   visuals?: NativeVisualDefinition;
   entities?: readonly NativeVisualEntityLike[];
-  cast?: readonly CastSelection[];
-  candidates?: readonly CastSelection[];
+  cast?: readonly (Pick<NarrativeCastReceiptEntry, 'entityId' | 'role'> & { reason?: string })[];
   activeLocationId?: string;
   openingPresetId?: string | null;
   openingStaging?: NativeOpeningStaging | null;
@@ -365,20 +366,21 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
     presetId = openingPresetId;
   }
 
-  // 2. Strictly separate physical stage cast (focal / present) from non-physical roles
-  //    (remote / mentioned / absent / background / candidates).
-  const confidenceRank = { high: 2, medium: 1, low: 0 };
+  // A request can select an illustration cue without putting anyone on stage.
   const physicalMembers = cast
-    .filter((entry) => {
-      if (entry.role !== 'focal' && entry.role !== 'present') return false;
-      const entity = entitiesById.get(entry.entityId);
-      if (entity && entity.kind !== 'character') return false;
-      return true;
-    })
-    .sort((a, b) => {
-      if (a.role !== b.role) return a.role === 'focal' ? -1 : 1;
-      return confidenceRank[b.confidence] - confidenceRank[a.confidence];
-    });
+    .filter(
+      (entry) =>
+        (entry.role === 'focal' || entry.role === 'present') &&
+        (!entitiesById.has(entry.entityId) ||
+          entitiesById.get(entry.entityId)?.kind === 'character')
+    )
+    .sort((a, b) => Number(b.role === 'focal') - Number(a.role === 'focal'));
+  const requestedMembers = cast.filter(
+    (entry) =>
+      entry.role === 'reference' &&
+      entry.reason === 'request' &&
+      entitiesById.get(entry.entityId)?.kind === 'character'
+  );
   const remoteCastIds = cast
     .filter((entry) => entry.role === 'remote')
     .map((entry) => entry.entityId);
@@ -630,6 +632,7 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
 
   // 6. Resolve stage actors (max 3 visual slots; NEVER limits prose cast!)
   const actors: SceneVisualStageActor[] = [];
+  const referenceActors: SceneVisualStageActor[] = [];
   const presetActorEntityIds: string[] = [];
   let focus: number | undefined;
   let focusEntityId: string | undefined;
@@ -682,9 +685,8 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
       }
     }
   } else {
-    // Auto-stage strictly from physical cast (`focal` and `present` ONLY!)
-    for (const member of physicalMembers) {
-      if (actors.length >= maxStageActors) break;
+    for (const member of [...physicalMembers, ...requestedMembers]) {
+      if (actors.length + referenceActors.length >= maxStageActors) break;
       const autoStanding = standingItemsForEntity(catalog, member.entityId, {
         allowExplicit: false,
       });
@@ -720,7 +722,8 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
       );
       if (!chosen) continue;
 
-      actors.push(toStageActor(chosen, entity, member.entityId));
+      const target = member.role === 'reference' ? referenceActors : actors;
+      target.push(toStageActor(chosen, entity, member.entityId));
     }
 
     if (actors.length > 0) {
@@ -758,6 +761,7 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
     ...presetActorEntityIds,
   ]);
   const physicalCastIds = [...physicalCastIdSet];
+  const paletteIds = new Set([...physicalCastIds, ...requestedMembers.map((m) => m.entityId)]);
 
   // 9. Select allowed contextual CGs (visibility-gated already via `catalog`, excludes `hidden` & `explicit`)
   const situationTags = new Set<string>(
@@ -768,13 +772,13 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
     if (item.role !== 'cg') continue;
     if (!isAutoStageEligible(item)) continue;
     if (item.locationId && activeLocationId && item.locationId !== activeLocationId) continue;
-    if (item.entityId && !physicalCastIdSet.has(item.entityId)) {
+    if (item.entityId && !paletteIds.has(item.entityId)) {
       continue;
     }
 
     let score = 0;
     if (item.locationId && activeLocationId && item.locationId === activeLocationId) score += 3;
-    if (item.entityId && physicalCastIdSet.has(item.entityId)) score += 2;
+    if (item.entityId && paletteIds.has(item.entityId)) score += 2;
     if (situationTags.size > 0) {
       const matchesTag =
         item.tags.some((tag) => situationTags.has(normalizeVisualToken(tag))) ||
@@ -808,6 +812,7 @@ export function selectVisualScene(input: SelectVisualSceneInput): SelectedVisual
     activeOutfitByEntity,
     physicalCastIds,
     remoteCastIds,
+    ...(referenceActors.length ? { referenceActors } : {}),
     contextCgs,
     locationBackdrops,
     presetApplied: Boolean(preset),
@@ -934,7 +939,12 @@ export function projectWriterVisualPalette(
 ): string {
   if (options.effectiveDensity === 'off') return '';
   if (catalog.items.length === 0) return '';
-  if (scene.initial.mode === 'none' && scene.contextCgs.length === 0) return '';
+  if (
+    scene.initial.mode === 'none' &&
+    scene.contextCgs.length === 0 &&
+    !scene.referenceActors?.length
+  )
+    return '';
 
   const maxChars = Math.max(120, options.maxChars ?? NATIVE_VISUAL_PALETTE_MAX_CHARS);
   const entitiesById = new Map(entities.map((entity) => [entity.id, entity]));
@@ -951,7 +961,7 @@ export function projectWriterVisualPalette(
     const locLine = buildLocationPaletteLine(scene, maxAltBackdrops);
     if (locLine) lines.push(locLine);
 
-    const visibleActors = scene.initial.actors
+    const visibleActors = [...scene.initial.actors, ...(scene.referenceActors ?? [])]
       .filter((actor) => catalog.itemsById.has(actor.imageId))
       .slice(0, maxActors);
     for (let i = 0; i < visibleActors.length; i++) {

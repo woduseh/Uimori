@@ -24,6 +24,7 @@ const FORM_LABELS: Record<CreativePolicy['form'], string> = {
   epistolary: '서간체',
   other: '기타',
 };
+const PRELOAD_LABEL = '관련 인물과 설정 자동 선택';
 const VOICE_LABELS: Record<CreativePolicy['context']['voice'], string> = {
   situational: '상황별 선택',
   compact: '요약만',
@@ -195,7 +196,7 @@ export function NativeWorkPolicySection({
             onChange={(voice) => updateContext({ voice })}
           />
           <WorkToggle
-            label="활성 등장인물 자동 선적재"
+            label={PRELOAD_LABEL}
             value={context?.preloadActiveCast}
             onChange={(preloadActiveCast) => updateContext({ preloadActiveCast })}
           />
@@ -328,7 +329,7 @@ export function NativePresetPolicySection({
             />
           </label>
           <label className="native-work-switch-row">
-            <span>{'활성 등장인물 자동 선적재'}</span>
+            <span>{PRELOAD_LABEL}</span>
             <Switch
               checked={context.preloadActiveCast}
               onChange={(event) =>

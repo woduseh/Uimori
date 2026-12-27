@@ -82,6 +82,8 @@ export type VisibleRelation = {
 };
 
 export type VisibleVoiceSeed = {
+  /** Only unconditional public examples can be cached across turns. */
+  publicBaseline?: true;
   id: string;
   entityId: string;
   title: string;
@@ -493,6 +495,13 @@ export function evaluateNarrativeVisibility(
       entityId: seed.entityId,
       title: seed.title,
       channel: seed.channel,
+      ...(seed.visibility.kind === 'public' &&
+      seed.channel !== 'interior' &&
+      !seed.partnerIds.length &&
+      !seed.situationTags.length &&
+      !seed.intentTags.length
+        ? { publicBaseline: true as const }
+        : {}),
       partnerIds: [...seed.partnerIds],
       situationTags: [...seed.situationTags],
       intentTags: [...seed.intentTags],
@@ -506,8 +515,7 @@ export function evaluateNarrativeVisibility(
   // - Explicit scene-wide location facts (no subjectEntityId/entityIds) always update currentLocationId.
   // - Entity-scoped location facts update `entityLocations[entityId]`, and only update
   //   `currentLocationId` when `focalEntityId` is explicitly set and referenced.
-  //   (When `focalEntityId` is unset in automatic/omniscient/objective POV, `selectActiveCast`
-  //    resolves active scene participants so off-screen travel NEVER hijacks the scene location.)
+  //   Without a focal character, a shared location requires a fact about the group.
   let currentLocationId: string | undefined =
     defaultLocationId && visibleEntityIds.has(defaultLocationId) ? defaultLocationId : undefined;
   const entityLocations: Record<string, string> = {};

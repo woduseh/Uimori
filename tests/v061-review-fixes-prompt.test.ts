@@ -13,7 +13,8 @@ import {
   resolveWritingEngine,
   type NativeCreativeProgramV1,
 } from '../core/creative-preset.js';
-import { buildCanonEntityIndex, renderNarrativeTurnFrame } from '../core/entity-projection.js';
+import { buildCanonEntityIndex } from '../core/entity-index.js';
+import { renderNarrativeTurnFrame } from '../core/entity-projection.js';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
 import type { NarrativeGraph } from '../core/narrative-entities.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
@@ -877,14 +878,10 @@ end)
           {
             entityId: 'ent-hero',
             role: 'focal',
-            confidence: 'high',
-            selectedTiers: [0, 1],
-            evidence: [{ kind: 'author-focal', detail: '초점' }],
+            reason: 'author-focal',
           },
         ],
-        candidates: [],
         activeLocationId: 'loc-harbor',
-        activeRelationIds: [],
       },
       [],
       defaultCreativePolicy('novel'),
@@ -941,14 +938,10 @@ end)
           {
             entityId: 'ent-hero',
             role: 'focal',
-            confidence: 'high',
-            selectedTiers: [0, 1],
-            evidence: [{ kind: 'author-focal', detail: '초점' }],
+            reason: 'author-focal',
           },
         ],
-        candidates: [],
         activeLocationId: 'loc-harbor',
-        activeRelationIds: [],
       },
       [],
       defaultCreativePolicy('novel'),
@@ -1057,35 +1050,29 @@ end)
         cast: [
           {
             entityId: longMentioned.id,
-            role: 'mentioned',
-            confidence: 'high',
-            selectedTiers: [0],
-            evidence: [{ kind: 'current-input-mention', detail: '언급' }],
+            role: 'reference',
+            reason: 'request',
           },
           {
             entityId: shortMentioned.id,
-            role: 'mentioned',
-            confidence: 'high',
-            selectedTiers: [0],
-            evidence: [{ kind: 'current-input-mention', detail: '언급' }],
+            role: 'reference',
+            reason: 'request',
           },
         ],
-        candidates: [],
         activeLocationId: loc.id,
-        activeRelationIds: [],
       },
       [],
       defaultCreativePolicy('novel'),
       work.id,
-      { fullySummarizedIds: index.fullySummarizedIds }
+      { canon: index }
     );
 
     // Truncated location & mentioned character keep their full summary in Turn Frame!
     expect(rendered.turnFrameMd).toContain(`- 현재 장소: 성채 중앙 광장 — ${locSummary}`);
-    expect(rendered.turnFrameMd).toContain(`- 민서기 (언급): ${longCharSummary}`);
+    expect(rendered.turnFrameMd).toContain(`### 민서기 (참고)\n${longCharSummary}`);
     // Untruncated short summary stays omitted in Turn Frame (already cached in full in <entity_index>)
-    expect(rendered.turnFrameMd).toContain('- 진등대지기 (언급)');
-    expect(rendered.turnFrameMd).not.toContain(`- 진등대지기 (언급): ${shortCharSummary}`);
+    expect(rendered.turnFrameMd).toContain('- 진등대지기 (참고)');
+    expect(rendered.turnFrameMd).not.toContain(shortCharSummary);
 
     // End-to-end narrative-context pipeline (freezeReservationSnapshot) passes fullySummarizedIds into Turn Frame!
     const chat = store.createChat('28엔티티 풀파이프라인 채팅', { botId: work.id });

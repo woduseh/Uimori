@@ -289,6 +289,9 @@ button.scene-inspector-raw-toggle[aria-pressed="true"]:hover:not(:disabled) {
   align-items: center;
   gap: 4px 6px;
 }
+.scene-narrative-cast-chips > .ui-badge {
+  white-space: normal;
+}
 .scene-narrative-event-text {
   margin: 0;
   color: var(--text);

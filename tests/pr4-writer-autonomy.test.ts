@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { defaultCreativePolicy } from '../core/creative-policy.js';
-import {
-  buildCanonEntityIndex,
-  STATIC_CANON_SHEET_BUDGET_TOKENS,
-} from '../core/entity-projection.js';
+import { defaultCreativePolicy, type VoiceContextMode } from '../core/creative-policy.js';
+import { buildCanonEntityIndex, MAX_CANON_ENTITY_INDEX_TOKENS } from '../core/entity-index.js';
 import {
   CODEX_ILLUSTRATION_PROMPT_CONTRACT,
   directingModeContractAddendum,
@@ -11,10 +8,14 @@ import {
   ILLUSTRATION_PROMPT_CONTRACT,
 } from '../core/illustration.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
-import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
+import {
+  evaluateNarrativeVisibility,
+  policyVisibility,
+  type VisibleVoiceSeed,
+} from '../core/narrative-visibility.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { countTextTokens } from '../core/text-tokens.js';
-import { isChannelAllowedForRole, selectVoicesForCast } from '../core/voice-selection.js';
+import { MAX_VOICE_SEEDS_PER_ENTITY, selectVoicesForCast } from '../core/voice-selection.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
 import {
   createEntity,
@@ -135,6 +136,19 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       textMd: 'DYNAMIC_SECRET_SEED: "교정기 바닥 판을 들어 올리면 동판이 있어요."',
       priority: 20,
     }).voiceSeed;
+    // Fill every dynamic slot. The cached, higher-priority public example must
+    // not displace an unlocked example before the turn frame is rendered.
+    const otherSecretSeeds = Array.from(
+      { length: MAX_VOICE_SEEDS_PER_ENTITY - 2 },
+      (_, i) =>
+        createVoiceSeed(store, work.id, {
+          entityId: seoha.id,
+          channel: 'dialogue',
+          visibility: { kind: 'requires-secret', secretId: secret.id },
+          textMd: `UNLOCKED_EXAMPLE_${i}: 교정기 덮개를 열어 보세요.`,
+          priority: i,
+        }).voiceSeed
+    );
 
     const chat = store.createChat('PR4 정적 시트 채팅', { botId: work.id });
     const s1 = completedSource(store, chat.id, '비가 그친 저녁, 인쇄실 등불이 켜졌다.');
@@ -174,7 +188,7 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
           request:
             opts.defaultCastIds.length > 1
               ? '서하가 유진과 마주 앉았다. 유진이 서하에게 말을 걸었다.'
-              : '서하가 창가에 서서 말했다.',
+              : '서하가 밖을 내다본다.',
           history: store.history(s1.id),
           resources: store.profiles.resources(chat.id, profile),
           profile,
@@ -253,6 +267,7 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
     expect(canonA).not.toContain('YUJIN_INTERIOR_DYNAMIC');
     expect(canonA).not.toContain(partnerSeed.textMd);
     expect(canonA).not.toContain(secretSeed.textMd);
+    expect(canonA).not.toContain('UNLOCKED_EXAMPLE_');
     expect(canonA).not.toContain('SECRET_TRUTH_CIPHER');
 
     // 4. Zone 5 <turn_frame> deduplicates static sheets/baseline seeds while preserving POV interiority & dynamic seeds!
@@ -270,18 +285,25 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
     expect(frameUnrevealed).toContain('YUJIN_INTERIOR_DYNAMIC');
     expect(frameUnrevealed).not.toContain('SEOHA_INTERIOR_DYNAMIC');
     expect(frameUnrevealed).not.toContain(secretSeed.textMd); // Unaware Yujin POV withholds strict secret seed!
+    expect(frameUnrevealed).not.toContain('UNLOCKED_EXAMPLE_');
     expect(frameUnrevealed).not.toContain('SECRET_TRUTH_CIPHER');
 
     const frameB = snapLimitedYujinRevealed.narrative!.turnFrameMd;
     expect(frameB).toContain('YUJIN_INTERIOR_DYNAMIC');
     expect(frameB).not.toContain('SEOHA_INTERIOR_DYNAMIC');
     expect(frameB).toContain(secretSeed.textMd); // 1-shot reveal authorization unlocks it!
+    for (const seed of otherSecretSeeds) expect(frameB).toContain(seed.textMd);
 
     const frameC = snapOmniscient.narrative!.turnFrameMd;
+    expect(snapOmniscient.narrative!.cast).toContainEqual({
+      entityId: seoha.id,
+      role: 'reference',
+      reason: 'request',
+    });
     expect(frameC).toContain('SEOHA_INTERIOR_DYNAMIC');
   });
 
-  test('large works exceeding STATIC_CANON_SHEET_BUDGET_TOKENS fall back cleanly to adaptive Tier-0 <entity_index>', () => {
+  test('the same 16k Zone 2 budget admits full sheets above 8k and bounds larger casts with the summary index', () => {
     const store = createTestStore();
     const work = store.product.content({
       kind: 'bot',
@@ -291,13 +313,14 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       work: createEmptyNativeWork(),
     });
 
-    for (let i = 1; i <= 120; i++) {
+    const shipLog = ' 수심과 풍향을 기록했다.'.repeat(45);
+    for (let i = 1; i <= 60; i++) {
       createEntity(store, work.id, {
         slug: `cast_${i}`,
         kind: 'character',
         name: `군상인물${i}`,
         summaryMd: `제${i}함대 소속 항해사로 북방 해류의 풍향과 수심을 기록하며 야간 당직 신호를 담당한다.`,
-        sceneBriefMd: `LARGE_BRIEF_${i}: 육분의와 해도 원통을 옆구리에 끼고 갑판 난간에 서서 등대 불빛을 관측한다.`,
+        sceneBriefMd: `LARGE_BRIEF_${i}: 육분의와 해도 원통을 옆구리에 끼고 갑판 난간에 서서 등대 불빛을 관측한다.${shipLog}`,
         voiceProfile: {
           baselineMd: `LARGE_VOICE_${i}: 바다 사람 특유의 간결하고 절도 있는 보고체와 낮은 호흡을 유지한다.`,
         },
@@ -319,16 +342,28 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       []
     );
 
+    expect(MAX_CANON_ENTITY_INDEX_TOKENS).toBe(16_000);
+    const medium = visible.entities.slice(0, 24);
+    const expanded = buildCanonEntityIndex({ ...visible, entities: medium });
+    const expandedTokens = countTextTokens(expanded.markdown);
+    expect(expandedTokens).toBeGreaterThan(8_000);
+    expect(expandedTokens).toBeLessThanOrEqual(MAX_CANON_ENTITY_INDEX_TOKENS);
+    expect(expanded.staticSheetEntityIds).toEqual(medium.map((entity) => entity.id));
+    expect(expanded.markdown).toContain('LARGE_BRIEF_24');
+    expect(expanded.markdown).toContain('LARGE_VOICE_24');
+
+    const briefs = visible.entities.map((entity) => entity.sceneBriefMd).join('\n');
+    expect(countTextTokens(briefs)).toBeGreaterThan(MAX_CANON_ENTITY_INDEX_TOKENS);
     const built = buildCanonEntityIndex(visible);
-    expect(STATIC_CANON_SHEET_BUDGET_TOKENS).toBe(8_000);
     expect(built.staticSheetEntityIds).toEqual([]);
     expect(built.staticBaselineSeedIds).toEqual([]);
     expect(built.markdown).not.toContain('LARGE_BRIEF_1');
     expect(built.markdown).not.toContain('LARGE_VOICE_1');
-    expect(countTextTokens(built.markdown)).toBeLessThanOrEqual(16_000);
+    expect(built.indexedEntityIds).toHaveLength(visible.entities.length);
+    expect(countTextTokens(built.markdown)).toBeLessThanOrEqual(MAX_CANON_ENTITY_INDEX_TOKENS);
   });
 
-  test('open voice channels allow custom slugs and letter/narration on present/remote cast while strictly gating interior by POV', () => {
+  test('direct references receive open voice channels without implying presence or gaining interiority outside POV', () => {
     const store = createTestStore();
     const work = store.product.content({
       kind: 'bot',
@@ -342,6 +377,7 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       slug: 'focal_mage',
       kind: 'character',
       name: '리나',
+      voiceProfile: { interiorityMd: '리나의 혼잣말' },
       sortOrder: 1,
     }).entity;
     const present = createEntity(store, work.id, {
@@ -350,12 +386,24 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       name: '카일',
       sortOrder: 2,
     }).entity;
-    const remote = createEntity(store, work.id, {
-      slug: 'remote_operator',
+    const reference = createEntity(store, work.id, {
+      slug: 'operator',
       kind: 'character',
       name: '노아',
+      voiceProfile: { baselineMd: '관제탑 어조', interiorityMd: '노아의 혼잣말' },
       sortOrder: 3,
     }).entity;
+    const absent = createEntity(store, work.id, {
+      slug: 'absent_operator',
+      kind: 'character',
+      name: '이안',
+      voiceProfile: { baselineMd: '부재 중인 인물' },
+    }).entity;
+    const focalInteriorSeed = createVoiceSeed(store, work.id, {
+      entityId: focal.id,
+      channel: 'interior',
+      textMd: '리나는 가만히 숨을 세었다.',
+    }).voiceSeed;
 
     const telepathySeed = createVoiceSeed(store, work.id, {
       entityId: present.id,
@@ -378,88 +426,159 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       textMd: '카일은 손끝의 떨림을 애써 감췄다.',
       priority: 20,
     }).voiceSeed;
-    const remoteRadioSeed = createVoiceSeed(store, work.id, {
-      entityId: remote.id,
+    const radioSeed = createVoiceSeed(store, work.id, {
+      entityId: reference.id,
       title: '무전 교신',
       channel: 'radio',
       textMd: '[치직— 관제탑 응답하라, 고도 유지 중.]',
       priority: 15,
     }).voiceSeed;
+    const narrationSeed = createVoiceSeed(store, work.id, {
+      entityId: reference.id,
+      channel: 'narration',
+      textMd: '신호음이 고요한 관제탑을 울렸다.',
+    }).voiceSeed;
+    const referenceInteriorSeed = createVoiceSeed(store, work.id, {
+      entityId: reference.id,
+      channel: 'interior',
+      textMd: '노아는 그들이 무사하기를 빌었다.',
+    }).voiceSeed;
+    createVoiceSeed(store, work.id, {
+      entityId: reference.id,
+      partnerIds: [absent.id],
+      textMd: '이안에게만 건네는 인사',
+      priority: 100,
+    });
 
     const graph = readNarrativeGraph(store.db, work.id);
+    const cast = [
+      { entityId: focal.id, role: 'focal', reason: 'author-focal' },
+      { entityId: present.id, role: 'present', reason: 'opening-staging' },
+      { entityId: reference.id, role: 'reference', reason: 'request' },
+      { entityId: absent.id, role: 'absent', reason: 'opening-staging' },
+    ] as const;
+    const voicesFor = (
+      distance: 'limited' | 'omniscient' | 'objective',
+      mode: VoiceContextMode = 'situational'
+    ) => {
+      const policy = defaultCreativePolicy('novel');
+      policy.perspective = { ...policy.perspective, distance, focalEntityId: focal.id };
+      policy.context.voice = mode;
+      const visible = evaluateNarrativeVisibility(
+        graph,
+        replayNarrativeLedger(graph, [], []),
+        {
+          ...policyVisibility(policy),
+          audience: 'writer',
+          authorizedSecretIds: [],
+          branchHead: null,
+        },
+        []
+      );
+      return selectVoicesForCast(visible, cast, {
+        policy,
+        request: '노아가 보낸 무전과 감응 신호를 확인한다.',
+      });
+    };
+
+    const limited = voicesFor('limited');
+    expect(limited.map((voice) => voice.entityId)).toEqual([focal.id, present.id, reference.id]);
+    expect(limited[0]?.voiceProfile?.interiorityMd).toBe('리나의 혼잣말');
+    expect(limited[0]?.seeds.map((seed) => seed.id)).toEqual([focalInteriorSeed.id]);
+    expect(limited[1]?.seeds.map((seed) => seed.id)).toEqual([
+      telepathySeed.id,
+      presentLetterSeed.id,
+    ]);
+    expect(limited[2]?.voiceProfile).toEqual({ baselineMd: '관제탑 어조' });
+    expect(limited[2]?.seeds.map((seed) => seed.id)).toEqual([radioSeed.id, narrationSeed.id]);
+    const omniscient = voicesFor('omniscient');
+    expect(omniscient[1]?.seeds.map((seed) => seed.id)).toContain(presentInteriorSeed.id);
+    expect(omniscient[2]?.seeds.map((seed) => seed.id)).toContain(referenceInteriorSeed.id);
+    expect(omniscient[2]?.voiceProfile?.interiorityMd).toBe('노아의 혼잣말');
+    expect(
+      voicesFor('objective').some(
+        (voice) =>
+          voice.voiceProfile?.interiorityMd ||
+          voice.seeds.some((seed) => seed.channel === 'interior')
+      )
+    ).toBe(false);
+    expect(voicesFor('limited', 'compact')).toEqual([
+      { entityId: focal.id, voiceProfile: { interiorityMd: '리나의 혼잣말' }, seeds: [] },
+      { entityId: reference.id, voiceProfile: { baselineMd: '관제탑 어조' }, seeds: [] },
+    ]);
+    expect(voicesFor('omniscient', 'off')).toEqual([]);
+  });
+
+  test('voice budgets count only complete uncached samples, with deterministic partner, situation and form precedence', () => {
+    const store = createTestStore();
+    const work = store.product.content({
+      kind: 'bot',
+      format: 'native-work-v1',
+      title: '상황별 목소리',
+      description: '',
+      work: createEmptyNativeWork(),
+    });
+    const a = createEntity(store, work.id, { slug: 'a', kind: 'character', name: '리나' }).entity;
+    const b = createEntity(store, work.id, { slug: 'b', kind: 'character', name: '노아' }).entity;
+    const graph = readNarrativeGraph(store.db, work.id);
+    const policy = defaultCreativePolicy('novel');
+    policy.form = 'epistolary';
     const visible = evaluateNarrativeVisibility(
       graph,
       replayNarrativeLedger(graph, [], []),
       {
-        focalEntityId: focal.id,
+        ...policyVisibility(policy),
         audience: 'writer',
-        narration: 'limited',
-        epistemicMode: 'strict',
         authorizedSecretIds: [],
         branchHead: null,
       },
       []
     );
-
-    const limitedPolicy = defaultCreativePolicy('novel');
-    limitedPolicy.perspective = {
-      ...limitedPolicy.perspective,
-      person: 'third',
-      distance: 'limited',
-      focalEntityId: focal.id,
-    };
-
-    expect(isChannelAllowedForRole('telepathy', 'present', limitedPolicy)).toBe(true);
-    expect(isChannelAllowedForRole('radio', 'remote', limitedPolicy)).toBe(true);
-    expect(isChannelAllowedForRole('interior', 'present', limitedPolicy)).toBe(false);
-
     const cast = [
-      {
-        entityId: focal.id,
-        role: 'focal' as const,
-        confidence: 'high' as const,
-        selectedTiers: [0, 1] as (0 | 1)[],
-        evidence: [],
-      },
-      {
-        entityId: present.id,
-        role: 'present' as const,
-        confidence: 'high' as const,
-        selectedTiers: [0, 1] as (0 | 1)[],
-        evidence: [],
-      },
-      {
-        entityId: remote.id,
-        role: 'remote' as const,
-        confidence: 'high' as const,
-        selectedTiers: [0, 1] as (0 | 1)[],
-        evidence: [],
-      },
+      { entityId: a.id, role: 'reference', reason: 'request' },
+      { entityId: b.id, role: 'reference', reason: 'request' },
+    ] as const;
+    const example = (id: string, patch: Partial<VisibleVoiceSeed> = {}): VisibleVoiceSeed => ({
+      id,
+      entityId: a.id,
+      title: '인사',
+      textMd: '잘 지냈어?',
+      priority: 0,
+      channel: 'dialogue',
+      situationTags: [],
+      intentTags: [],
+      partnerIds: [],
+      ...patch,
+    });
+    const seeds = [
+      example('cached', { publicBaseline: true, priority: 999 }),
+      example('too-long', { textMd: '긴 글'.repeat(200), priority: 900, partnerIds: [b.id] }),
+      example('unrelated', { partnerIds: [b.id], situationTags: ['celebration'], priority: 99 }),
+      example('partner', { partnerIds: [b.id] }),
+      example('storm', { situationTags: ['storm'] }),
+      example('rescue', { intentTags: ['구조'], priority: 1 }),
+      example('letter', { channel: 'letter' }),
+      example('plain-b'),
+      example('plain-a'),
+      example('specific', { entityId: b.id, partnerIds: [a.id], situationTags: ['storm'] }),
     ];
-
-    const limitedVoices = selectVoicesForCast(visible, cast, {
-      policy: limitedPolicy,
-      request: '무전과 감응으로 신호를 주고받는다.',
-    });
-    const presentVoiceLimited = limitedVoices.find((v) => v.entityId === present.id);
-    const remoteVoiceLimited = limitedVoices.find((v) => v.entityId === remote.id);
-    expect(presentVoiceLimited?.seeds.map((s) => s.id)).toContain(telepathySeed.id);
-    expect(presentVoiceLimited?.seeds.map((s) => s.id)).toContain(presentLetterSeed.id);
-    expect(presentVoiceLimited?.seeds.map((s) => s.id)).not.toContain(presentInteriorSeed.id);
-    expect(remoteVoiceLimited?.seeds.map((s) => s.id)).toContain(remoteRadioSeed.id);
-
-    const omniPolicy = defaultCreativePolicy('novel');
-    omniPolicy.perspective = {
-      ...omniPolicy.perspective,
-      person: 'third',
-      distance: 'omniscient',
-    };
-    const omniVoices = selectVoicesForCast(visible, cast, {
-      policy: omniPolicy,
-      request: '모두의 속마음과 통신이 교차한다.',
-    });
-    const presentVoiceOmni = omniVoices.find((v) => v.entityId === present.id);
-    expect(presentVoiceOmni?.seeds.map((s) => s.id)).toContain(presentInteriorSeed.id);
+    const select = (voiceSeeds: VisibleVoiceSeed[], maxVoiceTokens?: number) =>
+      selectVoicesForCast({ ...visible, voiceSeeds }, cast, {
+        policy,
+        request: '노아와 리나가 구조 요청을 보낸다.',
+        openingStaging: { situationTags: ['ＳＴＯＲＭ'] },
+        staticBaselineSeedIds: new Set(['cached']),
+        maxVoiceTokens,
+      }).map((voice) => voice.seeds.map((seed) => seed.id));
+    const cost = countTextTokens('인사\n잘 지냈어?');
+    expect(select([seeds[0]!, example('uncached')], cost)).toEqual([['uncached']]);
+    expect(select(seeds, cost - 1)).toEqual([]);
+    expect(select(seeds, cost)).toEqual([['specific']]);
+    expect(select(seeds, cost * 2)).toEqual([['partner'], ['specific']]);
+    const budget = cost * (MAX_VOICE_SEEDS_PER_ENTITY + 3);
+    const selected = select(seeds, budget);
+    expect(selected).toEqual([['partner', 'rescue', 'storm', 'letter', 'plain-a'], ['specific']]);
+    expect(select(seeds.toReversed(), budget)).toEqual(selected);
   });
 
   test('defaultPromptWorkspace explicitly disables mainJudgment and illustration contracts stay free of self-censorship lecturing', () => {

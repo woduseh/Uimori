@@ -347,7 +347,6 @@ export async function buildPackagePresentation(
             visuals: nativeWork?.visuals,
             entities: snapshot.narrative?.visualEntities,
             cast: snapshot.narrative?.cast,
-            candidates: snapshot.narrative?.candidates,
             activeLocationId: snapshot.narrative?.activeLocationId,
             openingPresetId,
             openingStaging,

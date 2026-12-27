@@ -1,3 +1,4 @@
+import type { CastRole } from './cast-selection.js';
 import type { EpistemicMode, PerspectiveDistance, PerspectivePerson } from './creative-policy.js';
 import type {
   EpistemicHolderState,
@@ -150,8 +151,9 @@ export type ChatTurnFrameState = {
 
 export type NarrativeCastReceiptEntry = {
   entityId: string;
-  role: 'focal' | 'present' | 'remote' | 'mentioned' | 'absent' | 'background';
-  tiers: readonly number[];
+  /** Historical receipts also recorded inferred roles and the sheet tiers they used. */
+  role: CastRole | 'remote' | 'mentioned' | 'background';
+  tiers?: readonly number[];
   reasons: readonly string[];
 };
 
