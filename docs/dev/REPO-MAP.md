@@ -27,17 +27,23 @@
 
 | 작업 | 확인 경로 | 회귀 확인 |
 | --- | --- | --- |
-| 첫 장면과 작품 설정 | `core/native-work.ts`, `core/opening-gallery.ts`, `server/chat/chat-creation.ts` | `tests/native-opening-gallery.test.ts`, `tests/native-work-controls.test.ts` |
+| 작품 형식, 검증과 공개 범위 | `core/native-work.ts`가 공개 진입점이다. 자료형은 `core/native-work-model.ts`, 입력 검증은 `core/native-work-validation.ts`, ID 변환은 `core/native-work-references.ts`, 독자에게 보이는 내용은 `core/native-work-presentation.ts`에서 확인한다. | `tests/native-work-definition.test.ts`, `tests/native-work-presentation.test.ts` |
+| 첫 장면과 작품 설정 | `core/native-work-openings.ts`, `core/opening-gallery.ts`, `server/chat/chat-creation.ts` | `tests/native-opening-gallery.test.ts`, `tests/native-work-controls.test.ts` |
 | 사이드 패널·폼·무대 | `core/custom-views.ts`, `web/features/reader/CustomViewSurface.tsx`, `web/features/reader/WorkStageLayer.tsx`, `web/features/reader/stage-draggable.ts` | `npm run verify -- tests/native-work-scripts-browser.spec.ts --visual`로 런처·메모 제출·모바일 드래그를 확인한다. |
+| 커스텀 화면이 바뀔 때의 입력과 포커스 | `web/features/reader/`에서 워커 결과는 `useCustomViewRender.ts`, 필터는 `shadow-sanitizer.ts`, 화면 갱신은 `custom-view-dom.ts`, 이벤트와 실행은 `custom-view-events.ts`, `custom-view-actions.ts`를 따라간다. | `tests/native-work-scripts-browser.spec.ts`에서 배지 갱신과 폼 기본값 변경을 각각 검사한다. |
 | QuickJS·상태·보조 호출 | `core/work-script-types.ts`, `web/features/reader/work-script-worker.ts`, `server/work-scripts/work-script-runtime.ts`, `server/work-scripts/work-script-turn-runner.ts` | `tests/native-work-scripts.test.ts`, [제작 가이드](../NATIVE-WORK-SCRIPTS.md) |
 | 그래프·원장·공개 범위 | `server/library/narrative-graph-store.ts`, `server/story/narrative-ledger-store.ts`, `core/narrative-visibility.ts`, `server/story/narrative-context.ts` | 비공개 사실만 바꾼 경우와 공개 사실을 바꾼 경우를 `tests/narrative-visibility-noninterference.test.ts`에서 비교한다. |
 | 분기·회상·복원 | `server/execution/flashback-scope.ts`, `server/chat/chat-fork.ts`, `server/risu/risu-native-translation.ts` | `tests/v0582-flashback-and-location-regressions.test.ts`로 복사·백업 복원·기준 장면 삭제 후에도 번역과 재시도에서 미래 장면이 섞이지 않는지 확인한다. |
 | 모델이 받는 요청과 캐시 | `server/library/prompt-snapshot.ts` → `server/execution/main-request.ts` → 프로토콜별 인코더 | `tests/semantic-provider-lowering.test.ts`에서 최종 요청을 비교한다. 실제 과금과 문장 품질은 별도 평가가 필요하다. |
 | 미디어·장면 연출 | `core/native-visuals.ts`, `server/library/package-media.ts`, `web/features/reader/visuals/SceneStage.tsx` | `tests/native-visuals-pr3-browser.spec.ts`, `tests/native-transfer-archive.test.ts` |
-| 도우미로 작품 편집 | `server/helper/unified-work-document.ts`, `server/helper/helper-asset-tools.ts`, `server/library/work-undo.ts` | `tests/v2-unified-work-and-undo.test.ts`, `tests/agent-tool-contract.test.ts` |
+| 도우미로 작품 편집 | `server/helper/unified-work-document.ts`, `server/helper/helper-content-save.ts` | `tests/v2-unified-work-and-undo.test.ts`, `tests/agent-tool-contract.test.ts` |
+| 일괄 업로드와 이미지 참조 | `server/helper/helper-asset-tools.ts`, `server/helper/helper-image-metadata.ts`, `server/helper/helper-asset-removal.ts` | `tests/helper-asset-uploads.test.ts` |
+| 편집 이력과 이미지 정리 | `server/library/work-undo.ts`, `server/db/undo-history.ts`, `server/db/undo-codec.ts`, `server/db/unused-data-scan.ts` | `tests/undo-history.test.ts`, `tests/undo-cleanup.test.ts` |
 
-- **채팅·실행·스트림·재시도**: `server/execution/run-executor.ts`, `server/execution/main-request.ts`, `server/chat/`, `web/features/story/useStory.ts`
+- **채팅·실행·스트림·재시도**: `server/execution/run-executor.ts`, `server/execution/main-request.ts`, `server/chat/`
+- `web/features/story/`의 `useStory.ts`에서 채팅 전환을 조율한다. 요청과 복구는 `useStoryRequests.ts`, 갈림길은 `useStoryBranches.ts`, 빠른 설정은 `useStorySettings.ts`에 있다. 중복 조회는 `useReaderLoader.ts`의 진행 중인 요청과 `web/lib/query-client.ts`의 무효화 큐를 구분해 확인한다.
 - **리더**: `web/features/workspace/StoryReaderStage.tsx`에서 화면을 조립한다. 인접 장면 갱신과 재시도 표시는 `StoryReaderConversation.tsx`와 `useReaderSceneIndex.ts`, 작품 상태와 스크립트는 `useStoryReaderRuntime.tsx`, 페이지 응답 병합은 `web/features/story/reader-page-cache.ts`에서 확인한다.
+- 번역 전환과 편집은 `web/features/reader/useSceneReading.ts`, `web/features/reader/useSceneTextEditing.ts`를 본다. 삽화가 도착할 때 원고가 밀리면 `tests/illustration-browser.spec.ts`에서 진행 중인 작업과 완료 상태를 둘 다 확인한다. 기존 요소가 `position: absolute`로 바뀌면 Chromium의 스크롤 보정이 풀릴 수 있다.
 - 원고 문단과 검색 위치는 `core/source-blocks.ts`에서 정한다. `server/chat/manuscript-search-worker.ts`는 소스에서도 직접 실행하므로 상대 경로로 가져오는 런타임 모듈은 `.ts`로 적는다. 배포 빌드에서 `tsconfig.server.json`이 `.js`로 바꾼다. 색인 전후 위치는 `tests/reader-batching.test.ts`에서 검사한다.
 - **프로바이더·배치·Deferred·Codex**: `core/vertex-protocol.ts`, `core/vertex-decoder.ts`, `core/anthropic-protocol.ts`, `server/providers/provider-runtime.ts`, `server/providers/provider-batch.ts`, `server/providers/codex-runtime.ts`, `web/features/providers/ProviderManagement.tsx`
 - **Risu 네이티브·내보내기/가져오기**: `server/risu/risu-native-runtime.ts`, `server/risu/risu-native-lua-session.ts`, `server/risu/risu-export.ts`, `server/risu/risu-import.ts`, `web/features/reader/story-ui-catalog.tsx`
@@ -67,12 +73,14 @@
 - **공식 Playwright 회귀 (`npm run verify`)**:
   - 등록된 스펙 파일(`tests/<file>.spec.ts` 또는 `tests/<file>.spec.ts:<line>`)이나 도메인·프리셋을 그대로 지정해 실행할 수 있다. 예를 들어 `npm run verify -- tests/browser.spec.ts --grep "settings item search" --visual`로 관련 장면을 한 번에 캡처한다.
   - 경로로 지정한 일반 브라우저 검증은 필요할 때 자동으로 빌드한다. 도메인·프리셋·별도 HTTPS 검증은 기존대로 최신 빌드가 필요하다. `self-host`는 `--grep`으로 좁힌다. 비공개 샘플은 명시적 환경 설정이 필요하다.
+  - `npm run verify -- all`은 로컬 합성 데이터로 일반 브라우저 스펙을 한 워커에서 실행한다. 별도 HTTPS 경로는 `npm run verify -- self-host`로 확인한다.
   - 도메인 이름(`tests/feature-map.json`): `chat`, `library`, `narrative`, `risu`, `providers`, `illustration`, `story-ui`, `push`, `self-host`, 프리셋 `browser-smoke`, 전체 `all`
   - 예: `npm run verify -- providers --grep PMUI11 --visual` (최신 스크린샷은 `output/visual-latest/<name>/`에 수집됨)
 
 ## 4. 운영 DB 조사 및 셸 주의사항
 
 - **비자명한 DB 테이블 경계**: 봇·네이티브 작품·페르소나·모듈·테마·프롬프트 프리셋·삽화 프리셋·팔레트는 `contents`나 `resources` 테이블이 아니라 **`versions`**(`kind`, `subkind`, `body`, `title`, `summary_json`)에 저장된다. 서사 그래프·원장·턴 프레임은 `narrative_entities`, `narrative_relations`, `narrative_voice_seeds`, `narrative_epistemics`, `narrative_epistemic_holders`, `narrative_ledger_events`, `chat_turn_frame` 7개 테이블이며, 실행·원문·미디어·진단 핵심 테이블은 `chats`, `sources`, `runs`, `jobs`, `attempts`, `events`, `tool_events`, `execution_tool_diagnostics`, `provider_batches`, `illustration_jobs`, `acp_sessions`, `image_blobs`, `image_metadata`, `media_blobs`, `scene_checkpoints`다. 정본 DDL은 `server/db/schema-ddl.ts`, 스키마 버전과 자동 마이그레이션 범위는 `server/db/database-schema.ts`를 따른다.
+- 스키마 32부터 `resource_undo_entries.model`에는 짧은 JSON, 기존 gzip 문자열, Zstandard BLOB이 함께 있다. 작품 이력은 `kind`, `id`별로 `seq DESC` 순서로 읽어 `readUndoRows`에 전달한다. 각 저장본을 풀 때 바로 다음에 저장한 원본 바이트가 필요할 수 있다. 용량만 확인할 때는 `SELECT kind, count(*), sum(octet_length(model)) FROM resource_undo_entries GROUP BY kind`를 쓴다.
 - **Oracle 운영 DB 읽기 전용 조사**: `uimori-oracle-sql --overview` 또는 `--schema`(특정 테이블은 `--schema chats,runs,versions`)로 스키마를 확인하고, 여러 조회는 세미콜론으로 묶어 `--stdin`으로 한 번에 실행할 수 있다.
 - **릴리스·배포 비상 판단**: [ORACLE-RELEASE.md](ORACLE-RELEASE.md), `scripts/release-cut.mjs`, `scripts/release-oracle.mjs`.
 - **Windows 셸 팁**: 여러 줄 스크립트는 bash heredoc(`<<'PY'`)이나 PowerShell 이중따옴표 안 `\"` 이스케이프 대신 `@' ... '@ | python3 -` 또는 `@' ... '@ | ps-run --stdin`으로 넘긴다.
