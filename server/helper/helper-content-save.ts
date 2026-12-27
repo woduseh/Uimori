@@ -5,6 +5,7 @@ import {
   NATIVE_WORK_FORMAT,
   type LibraryContent,
 } from '../../core/content-model.js';
+import type { NativeWorkPolicy } from '../../core/creative-policy.js';
 import { normalizeEntitySlug, type PortableNarrativeGraph } from '../../core/narrative-entities.js';
 import { createEmptyNativeModule } from '../../core/native-module.js';
 import { createEmptyNativePersona } from '../../core/native-persona.js';
@@ -27,9 +28,10 @@ import {
   WORK_POLICY_NOTICE,
 } from './unified-work-document.js';
 
-export function normalizeNativeContentForSave(rawModel: Record<string, unknown> | undefined) {
-  if (!rawModel || typeof rawModel !== 'object' || Array.isArray(rawModel))
-    return { model: rawModel };
+export function normalizeNativeContentForSave(
+  rawModel: Record<string, unknown>,
+  previous?: NativeWorkPolicy
+) {
   const format = rawModel.format;
   if (
     format !== NATIVE_WORK_FORMAT &&
@@ -57,7 +59,7 @@ export function normalizeNativeContentForSave(rawModel: Record<string, unknown> 
   if (detail.portraitImageId === null) delete detail.portraitImageId;
   if (key === 'work' && detail.defaultLocationId === null) delete detail.defaultLocationId;
   // Graph saves resolve entity slugs before going through the ordinary content input.
-  const normalized = key === 'work' ? normalizeLegacyWorkPolicy(detail) : detail;
+  const normalized = key === 'work' ? normalizeLegacyWorkPolicy(detail, previous) : detail;
   return {
     model: { kind: key === 'work' ? 'bot' : key, description: '', ...rawModel, [key]: normalized },
     ...(normalized !== detail ? { warnings: [WORK_POLICY_NOTICE] } : {}),
