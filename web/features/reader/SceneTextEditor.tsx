@@ -5,7 +5,10 @@ import { storyUiEditableText } from '#story-ui/scan';
 import { findOccurrenceRanges, replaceAllOccurrences } from '../../../core/bulk-replace.js';
 import { validRevisionRange } from '../../../core/selection-revision.js';
 import { readReaderPage } from './reader-blocks.js';
-import { latestTranslation, visibleTranslationJob } from '../../../core/translation-display.js';
+import {
+  resolveSceneTranslations,
+  visibleTranslationJob,
+} from '../../../core/translation-display.js';
 import type { Job, Source } from '../../../core/types.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
@@ -97,10 +100,13 @@ export function isSceneFindReplaceShortcut(event: {
 }
 
 export function resolveSceneConflictSaved(current: Source, jobs: readonly Job[], role: ReaderMode) {
-  const candidateTranslation = visibleTranslationJob(current, jobs);
+  const { displayTranslation: candidateTranslation, translation } = resolveSceneTranslations(
+    current,
+    jobs
+  );
   const currentTranslation =
     candidateTranslation?.result?.sourceRevision === current.id ? candidateTranslation : undefined;
-  const revisionTranslation = latestTranslation(current, jobs) ?? currentTranslation;
+  const revisionTranslation = translation ?? currentTranslation;
   return {
     latestSavedText:
       role === 'original'

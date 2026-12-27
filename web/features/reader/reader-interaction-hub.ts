@@ -3,13 +3,6 @@ import { themeBodyScroll } from '../settings/theme-body-scroll.js';
 const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowDown', 'ArrowUp', ' ']);
 const EDITABLE = 'input,textarea,select,[contenteditable]';
 
-function selectionInside(node: HTMLElement): boolean {
-  const selection = document.getSelection();
-  if (!selection || selection.isCollapsed || !selection.rangeCount) return false;
-  const range = selection.getRangeAt(0);
-  return node.contains(range.startContainer) || node.contains(range.endContainer);
-}
-
 type SceneEntry = {
   node: HTMLElement;
   onInteract: () => void;
@@ -71,8 +64,11 @@ function getOrCreateHub(scrollport: HTMLElement): ScrollportHub {
   };
 
   const onSelectionChange = () => {
-    for (const entry of entries.values()) {
-      if (selectionInside(entry.node)) entry.onInteract();
+    const selection = document.getSelection();
+    if (!selection || selection.isCollapsed || !selection.rangeCount) return;
+    const range = selection.getRangeAt(0);
+    for (const { node, onInteract } of entries.values()) {
+      if (node.contains(range.startContainer) || node.contains(range.endContainer)) onInteract();
     }
   };
 
