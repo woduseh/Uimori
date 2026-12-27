@@ -85,7 +85,7 @@ function createPresentedWork(
   title = '만화경에 어서 오세요',
   presentation: NativeWorkPresentation | null = samplePresentation()
 ): NativeWorkContent {
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '학교 뒤편 동아리실에서 원고를 마감하며 펼쳐지는 일상.';
   work.worldMd = '매 학기 회지를 발간하는 만화경 동아리.';
   work.openings = [
@@ -118,7 +118,7 @@ function createLegacyRisuBot(store: Store, title = '레거시 리스 봇') {
 
 describe('NativeWork.presentation validation, schema & bundle boundary', () => {
   test('validates presentation.reader via validateNativeWork and omits empty containers', () => {
-    const work = createEmptyNativeWork('roleplay');
+    const work = createEmptyNativeWork();
     work.presentation = samplePresentation();
     const validated = validateNativeWork(work);
     expect(validated.presentation?.reader?.baseThemeId).toBe('builtin:letter');
@@ -126,7 +126,7 @@ describe('NativeWork.presentation validation, schema & bundle boundary', () => {
 
     // Empty sub-objects normalize cleanly to undefined (not triggering v4)
     const emptyPresWork: NativeWork = {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       presentation: {
         reader: { colors: { light: {}, dark: {} } },
       },
@@ -137,7 +137,7 @@ describe('NativeWork.presentation validation, schema & bundle boundary', () => {
   });
 
   test('rejects unsafe colors, invalid reader themes, arbitrary appCss/templateHtml, and removed presentation.storyUi', () => {
-    const base = createEmptyNativeWork('roleplay');
+    const base = createEmptyNativeWork();
     const badCases: unknown[] = [
       // Arbitrary appCss / templateHtml forbidden
       { ...base, presentation: { reader: { appCss: 'body{display:none}' } } },

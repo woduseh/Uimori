@@ -4,6 +4,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { UiError } from '../../lib/ui-error.js';
 import { isNativeWorkContent } from '../../../core/content-model.js';
 import { pruneNativeWorkEntityId, pruneNativeWorkEpistemicId } from '../../../core/native-work.js';
+import { normalizeLegacyWorkPolicy } from '../../../core/native-work-policy-compat.js';
 import {
   editableResource,
   type ResourceKind,
@@ -48,6 +49,13 @@ export type EditorState = {
 };
 
 type PendingCreation = { key: string; copy: boolean; model: ResourceModel };
+
+function recoveredEditorModel(model: ResourceModel): ResourceModel {
+  if (!isNativeWorkContent(model)) return model;
+  const work = normalizeLegacyWorkPolicy(model.work) as typeof model.work;
+  return work === model.work ? model : { ...model, work };
+}
+
 function editorTabScope(): string {
   try {
     const key = storageKeys.editorTabScope;
@@ -191,7 +199,7 @@ export class ResourceEditorSession {
         if (recovered?.token) {
           this.recoveryTokens.set(this.editorKey, recovered.token);
           const local = {
-            model: recovered.model,
+            model: recoveredEditorModel(recovered.model),
             rawFields: recovered.rawFields,
             unappliedFields: [],
           };
@@ -468,6 +476,9 @@ export class ResourceEditorSession {
         model: structuredClone(prepared),
       };
     const creation = this.pendingCreation;
+    // Replay a pending creation byte-for-byte under its original key. Only the
+    // comparison with the recovered draft uses the current editor format.
+    const creationBaseline = creation && recoveredEditorModel(creation.model);
     const document = this.state.document;
     const generation = this.generation;
     const previousKey = this.editorKey;
@@ -500,11 +511,11 @@ export class ResourceEditorSession {
       const changedAfterCreation = !!creation && !result.created && result.saved.revision > 1;
       if (
         generation === this.generation &&
-        (!creation || this.isDirty(this.state.local, creation.model) === false)
+        (!creationBaseline || !this.isDirty(this.state.local, creationBaseline))
       ) {
         this.adopt(savedModel, targetId, result.saved.revision);
       } else {
-        const baseline = changedAfterCreation ? creation!.model : savedModel;
+        const baseline = changedAfterCreation ? creationBaseline! : savedModel;
         const dirty = this.isDirty(this.state.local, baseline);
         this.emit({
           document: {

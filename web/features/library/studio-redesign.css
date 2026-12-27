@@ -327,18 +327,6 @@
   gap: 14px;
 }
 
-.native-work-policy-card.is-compact .native-work-policy-row {
-  display: grid;
-  gap: 6px;
-  justify-content: stretch;
-}
-
-.studio-compact-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-}
-
 .studio-dossier-disclosures {
   display: grid;
   gap: 0;

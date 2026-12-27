@@ -66,7 +66,7 @@ function seedWorkAndChat(store: Store) {
     title: '안개 등대의 기록',
     description: 'v0.61 리뷰 수정 회귀 테스트 작품',
     work: {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       premiseMd: '안개 낀 항구 마을의 등대 미스터리.',
     },
   }) as NativeWorkContent;
@@ -327,7 +327,7 @@ describe('v0.61 review fixes — Graph & Reader', () => {
       kind: 'bot',
       title: '모듈 부착 네이티브 작품',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     }) as NativeWorkContent;
     const baseModulePkg = nativeContent({}, { id: 'mod-legacy-1' }, 'module');
     const risuModule = store.product.content({

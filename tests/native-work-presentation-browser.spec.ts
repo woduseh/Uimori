@@ -64,7 +64,7 @@ test('Native Work presentation: reader colors in light/dark, zero botThemes poll
   </Frame>
 </story-ui>`;
 
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '만화경 동아리실의 계절과 마감 이야기.';
   work.worldMd = '학교 뒤편 별관 2층.';
   work.defaultOpeningId = null;
@@ -216,7 +216,7 @@ test('Native Work custom views (<ui:tag>), WorkAudioPlayer dock, 0-LLM Shadow DO
     }
   );
 
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '만월 저택의 심야 수사록.';
   work.defaultOpeningId = 'op-main';
   work.openings = [

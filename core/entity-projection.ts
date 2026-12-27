@@ -1,6 +1,6 @@
 import type { InlineBotAssetEntry } from './bot-asset-placement.js';
 import type { CastRole, CastSelection, CastSelectionResult } from './cast-selection.js';
-import type { CreativePolicy, ResponseUnitPolicy } from './creative-policy.js';
+import type { CreativePolicy } from './creative-policy.js';
 import type { IllustrationCharacterProfile, IllustrationOutfitSlot } from './illustration.js';
 import {
   ILLUSTRATION_CHARACTER_GENDERS,
@@ -115,7 +115,6 @@ export type FrozenNarrativeInput = {
   inlineBotAssets: readonly InlineBotAssetEntry[];
   povLabel: string;
   inheritedPerspective?: PerspectiveOverride;
-  responseUnitNormalized?: { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy };
   activeCastSummary: readonly { entityId: string; name: string; role: CastRole }[];
   /** Writer-visible known/dramatic-irony disclosure titles only (ZERO truthMd, revealConditionMd, or withheld secret metadata). */
   visibleDisclosureSummary?: readonly {

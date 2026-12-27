@@ -47,7 +47,7 @@ describe('v2 standalone manuscripts and hash-matched translation restoration', (
       kind: 'bot',
       title: '원고 독립 테스트 작품',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     });
 
     const imported = importChatTranscript(
@@ -152,7 +152,7 @@ describe('v2 standalone manuscripts and hash-matched translation restoration', (
       title: '수동 장면 삽입 작품',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         premiseMd: '해안 도시의 기록 보관소 이야기.',
       },
     });
@@ -243,7 +243,7 @@ describe('v2 standalone manuscripts and hash-matched translation restoration', (
       kind: 'bot',
       title: '감사 회귀 작품',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     });
     const anthropicConn = store.product.connection({
       title: 'Anthropic 연결',

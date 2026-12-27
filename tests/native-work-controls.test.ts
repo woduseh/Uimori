@@ -1,3 +1,4 @@
+import { createEmptyNativeCreativeProgram } from '../core/creative-preset.js';
 import Fastify from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -71,7 +72,6 @@ import {
   prepareNativeArchive,
   readPreparedArchive,
 } from '../server/library/native-transfer-archive.js';
-import { compileNativeWorkToSemanticIr } from '../server/library/native-work-compiler.js';
 import {
   bundleDigest,
   captureResourceBundle,
@@ -164,7 +164,7 @@ function sampleControls(): WorkField[] {
 }
 
 function sampleWorldSimWork(options: { withOpening?: boolean } = {}): NativeWork {
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '독자가 고른 세계 시드에서 곧바로 출발하는 샌드박스 세계 시뮬레이터.';
   work.worldMd = '고정된 세계가 아니라 매 세션의 규칙에 따라 호흡하는 열린 무대.';
   work.defaultOpeningId = options.withOpening ? 'ep01' : null;
@@ -1055,9 +1055,10 @@ describe('4-Provider prefix-fingerprint cache invariance & Risu-compat dynamic h
 
     const compilers = [
       {
-        name: 'compileNativeWorkToSemanticIr',
+        name: 'default native program',
         compile: (snapshot: RunSnapshot) =>
-          compileNativeWorkToSemanticIr({
+          compileNativePresetToSemanticIr({
+            program: createEmptyNativeCreativeProgram(),
             snapshot,
             packages: [],
             input: buildMainInput(snapshot),

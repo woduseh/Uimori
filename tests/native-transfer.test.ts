@@ -534,7 +534,7 @@ test('NATIVE13 legacy content with zero entities exports v1 byte-identically, wh
     kind: 'bot',
     title: 'Zero Entity Novel',
     description: 'Pure premise without entities',
-    work: { ...createEmptyNativeWork('novel'), premiseMd: 'An empty shoreline.' },
+    work: { ...createEmptyNativeWork(), premiseMd: 'An empty shoreline.' },
   });
   const zeroBundle = legacyResourceBundleFixture(src, [{ kind: 'content', id: zeroEntityWork.id }]);
   expect(zeroBundle.version).toBe(2);
@@ -559,7 +559,7 @@ test('NATIVE13 legacy content with zero entities exports v1 byte-identically, wh
     title: 'Rich Native Work',
     description: 'With full graph',
     work: {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       premiseMd: `Intro ![img](/api/package-image-blobs/${imgBlob.hash})`,
       worldMd: 'Harbor city',
       images: [
@@ -637,10 +637,8 @@ test('NATIVE13 legacy content with zero entities exports v1 byte-identically, wh
         defaultCastIds: [e1.id, e3.id],
         defaultLocationId: e2.id,
         protagonistIds: [e1.id],
-        defaultPolicy: {
-          ...latestWork.work.defaultPolicy,
+        policy: {
           perspective: {
-            ...latestWork.work.defaultPolicy.perspective,
             focalEntityId: e1.id,
           },
         },
@@ -727,7 +725,7 @@ test('NATIVE13 legacy content with zero entities exports v1 byte-identically, wh
     expect(importedWork.work.defaultCastIds).toEqual([gHero.id, gRival.id]);
     expect(importedWork.work.defaultLocationId).toBe(gHarbor.id);
     expect(importedWork.work.protagonistIds).toEqual([gHero.id]);
-    expect(importedWork.work.defaultPolicy.perspective.focalEntityId).toBe(gHero.id);
+    expect(importedWork.work.policy?.perspective?.focalEntityId).toBe(gHero.id);
     expect(importedWork.work.openings[0]!.staging).toEqual({
       focalEntityId: gHero.id,
       presentIds: [gHero.id, gRival.id],

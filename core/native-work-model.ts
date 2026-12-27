@@ -1,4 +1,4 @@
-import type { CreativePolicy } from './creative-policy.js';
+import type { NativeWorkPolicy } from './creative-policy.js';
 import type { NativeCustomViewDefinition } from './custom-views.js';
 import type { VisibilityRule } from './narrative-entities.js';
 import type { PackageImage } from './package-images.js';
@@ -260,13 +260,6 @@ export type NativeOpening = {
   hidden?: boolean;
 };
 
-export type NativeWorkPolicyInheritance = {
-  perspective?: boolean;
-  authorship?: boolean;
-  form?: boolean;
-  context?: boolean;
-};
-
 export const NATIVE_DOCUMENT_MODES = ['canon', 'on-demand'] as const;
 export type NativeDocumentMode = (typeof NATIVE_DOCUMENT_MODES)[number];
 
@@ -284,8 +277,7 @@ export type NativeWorkDocument = {
 export type NativeWork = {
   premiseMd: string;
   worldMd: string;
-  defaultPolicy: CreativePolicy;
-  policyInheritance?: NativeWorkPolicyInheritance;
+  policy?: NativeWorkPolicy;
   openings: NativeOpening[];
   defaultOpeningId?: string | null;
   documents?: NativeWorkDocument[];

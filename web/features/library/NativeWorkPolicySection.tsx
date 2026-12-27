@@ -1,19 +1,11 @@
 import {
   defaultCreativePolicy,
-  type ActionOutcomePolicy,
-  type CreativeFrame,
   type CreativeMode,
   type CreativePolicy,
   type EpistemicMode,
-  type LiteraryForm,
-  type PerspectiveDistance,
-  type PerspectivePerson,
-  type ResponseUnitPolicy,
-  type UserCharacterAuthorship,
-  type VoiceContextMode,
+  type NativeWorkPolicy,
 } from '../../../core/creative-policy.js';
 import type { NarrativeEntity } from '../../../core/narrative-entities.js';
-import type { NativeWorkPolicyInheritance } from '../../../core/native-work.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import {
@@ -23,316 +15,158 @@ import {
   isNonFocalDistance,
 } from '../story/narrative-labels.js';
 
-const INHERITANCE_ITEMS: readonly {
-  key: keyof NativeWorkPolicyInheritance;
+const FRAME_LABELS: Record<CreativePolicy['frame'], string> = {
+  character: '캐릭터 중심',
+  ensemble: '군상극과 세계관',
+};
+const FORM_LABELS: Record<CreativePolicy['form'], string> = {
+  prose: '산문',
+  epistolary: '서간체',
+  other: '기타',
+};
+const VOICE_LABELS: Record<CreativePolicy['context']['voice'], string> = {
+  situational: '상황별 선택',
+  compact: '요약만',
+  off: '끄기',
+};
+
+function PolicySelect<T extends string>(
+  props: { label: string; options: Record<T, string> } & (
+    | { inherit: true; value: T | undefined; onChange: (value: T | undefined) => void }
+    | { inherit?: false; value: T; onChange: (value: T) => void }
+  )
+) {
+  return (
+    <label>
+      <span>{props.label}</span>
+      <select
+        value={props.value ?? ''}
+        onChange={(event) => {
+          const value = event.target.value;
+          if (props.inherit && !value) props.onChange(undefined);
+          else props.onChange(value as T);
+        }}
+      >
+        {props.inherit && <option value="">{'프리셋 따르기'}</option>}
+        {(Object.keys(props.options) as T[]).map((key) => (
+          <option key={key} value={key}>
+            {props.options[key]}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function WorkToggle({
+  label,
+  value,
+  onChange,
+}: {
   label: string;
-}[] = [
-  { key: 'authorship', label: '집필 방식과 서술권' },
-  { key: 'perspective', label: '시점과 거리' },
-  { key: 'form', label: '글 형식' },
-  { key: 'context', label: '인식 경계와 말투' },
-];
+  value?: boolean;
+  onChange: (value: boolean | undefined) => void;
+}) {
+  return (
+    <PolicySelect
+      inherit
+      label={label}
+      options={{ on: '켜기', off: '끄기' }}
+      value={value === undefined ? undefined : value ? 'on' : 'off'}
+      onChange={(choice) => onChange(choice === undefined ? undefined : choice === 'on')}
+    />
+  );
+}
+
+function definedFields<T extends object>(fields: T): T | undefined {
+  for (const key of Object.keys(fields) as (keyof T)[]) {
+    if (fields[key] === undefined) delete fields[key];
+  }
+  return Object.keys(fields).length ? fields : undefined;
+}
 
 export function NativeWorkPolicySection({
-  policy,
+  policy = {},
   characters,
-  onChangePolicy,
-  policyInheritance,
-  onChangeInheritance,
-  presetMode = false,
-  compact = false,
+  onChange,
 }: {
-  policy: CreativePolicy;
+  policy?: NativeWorkPolicy;
   characters: readonly NarrativeEntity[];
-  onChangePolicy: (updater: (current: CreativePolicy) => CreativePolicy) => void;
-  policyInheritance?: NativeWorkPolicyInheritance;
-  onChangeInheritance?: (
-    updater: (current: NativeWorkPolicyInheritance) => NativeWorkPolicyInheritance
-  ) => void;
-  presetMode?: boolean;
-  compact?: boolean;
+  onChange: (policy: NativeWorkPolicy | undefined) => void;
 }) {
-  const inheritedCount = INHERITANCE_ITEMS.filter(
-    ({ key }) => policyInheritance?.[key] === true
-  ).length;
+  const { perspective, context } = policy;
+  const update = (change: NativeWorkPolicy) => onChange(definedFields({ ...policy, ...change }));
+  const updatePerspective = (change: NativeWorkPolicy['perspective']) =>
+    update({ perspective: definedFields({ ...perspective, ...change }) });
+  const updateContext = (change: NativeWorkPolicy['context']) =>
+    update({ context: definedFields({ ...context, ...change }) });
+
+  const focusId = perspective?.focalEntityId;
+  const focusName = perspective?.focalCharacterName;
+  const focus = focusId ?? (focusName ? `@${focusName}` : '');
 
   return (
-    <section
-      className={`native-work-policy-card${compact ? ' is-compact' : ''}`}
-      aria-label={presetMode ? '프리셋 기본 집필 방식' : '집필 정책 기본값'}
-    >
-      {compact && (
-        <div className="studio-rail-section-head">
-          <h3 className="studio-rail-section-title">{'집필 설정'}</h3>
-        </div>
-      )}
-      <div className="native-work-policy-row">
-        <span>{'집필 방식'}</span>
-        <SegmentedControl
-          label="집필 방식"
-          size="compact"
-          fullWidth={compact}
-          value={policy.mode}
-          options={[
-            { value: 'novel', label: '소설' },
-            { value: 'roleplay', label: '역할극' },
-          ]}
-          onChange={(nextMode: CreativeMode) => {
-            const defaults = defaultCreativePolicy(nextMode);
-            onChangePolicy((current) => ({
-              ...defaults,
-              perspective: current.perspective,
-              form: current.form,
-              context: current.context,
-            }));
-          }}
-        />
+    <section className="native-work-policy-card is-compact" aria-label="작품별 집필 설정">
+      <div className="studio-rail-section-head">
+        <h3 className="studio-rail-section-title">{'작품별 집필 설정'}</h3>
       </div>
-
-      <div className="native-work-policy-row">
-        <span>{'인식 경계'}</span>
-        <SegmentedControl
-          label="인식 경계"
-          size="compact"
-          fullWidth={compact}
-          value={policy.context.epistemicMode}
-          options={[
-            { value: 'strict', label: DISCLOSURE_POLICY_LABELS.strict },
-            { value: 'hint_only', label: DISCLOSURE_POLICY_LABELS.hint_only },
-            { value: 'dramatic_irony', label: DISCLOSURE_POLICY_LABELS.dramatic_irony },
-          ]}
-          onChange={(epistemicMode: EpistemicMode) =>
-            onChangePolicy((current) => ({
-              ...current,
-              context: { ...current.context, epistemicMode },
-            }))
-          }
-        />
-      </div>
-
-      {!presetMode && onChangeInheritance && (
-        <details
-          className="native-advanced studio-disclosure"
-          data-testid="policy-inheritance-section"
-        >
-          <summary>
-            <span>{'활성 프리셋 기본값 따르기'}</span>
-            {inheritedCount > 0 && (
-              <span className="studio-summary-meta">{`${inheritedCount}항목`}</span>
-            )}
-          </summary>
-          <div className="entity-disclosure-body">
-            <p className="entity-helper-text">
-              {
-                '프리셋 따르기를 고른 항목은 현재 적용 중인 창작 프리셋의 기본 정책을 그대로 이어받아요. 일반 .risup 프리셋과 함께 쓸 때는 정책 상속과 자동 반영이 제한돼요.'
-              }
-            </p>
-            {INHERITANCE_ITEMS.map(({ key, label }) => {
-              const inherited = policyInheritance?.[key] === true;
-              return (
-                <div className="native-work-policy-row" key={key}>
-                  <span>{label}</span>
-                  <SegmentedControl<'preset' | 'work'>
-                    label={`${label} 출처`}
-                    size="compact"
-                    fullWidth={compact}
-                    value={inherited ? 'preset' : 'work'}
-                    options={[
-                      { value: 'preset', label: '프리셋 따르기' },
-                      { value: 'work', label: '이 작품에서 지정' },
-                    ]}
-                    onChange={(choice) =>
-                      onChangeInheritance((current) => {
-                        const next = { ...current };
-                        if (choice === 'preset') next[key] = true;
-                        else delete next[key];
-                        return next;
-                      })
-                    }
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </details>
-      )}
-
+      <p className="entity-helper-text">{'채팅의 창작 프롬프트로 역할극과 소설을 전환해요.'}</p>
+      <PolicySelect
+        inherit
+        label="구도"
+        options={FRAME_LABELS}
+        value={policy.frame}
+        onChange={(frame) => update({ frame })}
+      />
+      <PolicySelect
+        inherit
+        label="인식 경계"
+        options={DISCLOSURE_POLICY_LABELS}
+        value={context?.epistemicMode}
+        onChange={(epistemicMode) => updateContext({ epistemicMode })}
+      />
       <details className="native-advanced studio-disclosure">
-        <summary>{'시점과 서술권 세부 설정'}</summary>
+        <summary>{'시점, 형식, 말투'}</summary>
         <div className="entity-disclosure-body">
-          <div className={compact ? 'studio-compact-grid' : 'native-work-grid-2'}>
-            <label>
-              <span>{'구도'}</span>
-              <select
-                value={policy.frame}
-                onChange={(event) =>
-                  onChangePolicy((current) => ({
-                    ...current,
-                    frame: event.target.value as CreativeFrame,
-                  }))
-                }
-              >
-                <option value="character">{'캐릭터 중심'}</option>
-                <option value="ensemble">{'군상극과 세계관'}</option>
-              </select>
-            </label>
-            <label>
-              <span>{'형식'}</span>
-              <select
-                value={policy.form}
-                onChange={(event) =>
-                  onChangePolicy((current) => ({
-                    ...current,
-                    form: event.target.value as LiteraryForm,
-                  }))
-                }
-              >
-                <option value="prose">{'산문'}</option>
-                <option value="epistolary">{'서간체'}</option>
-                <option value="other">{'기타'}</option>
-              </select>
-            </label>
-            <label>
-              <span>{'유저 캐릭터 서술권'}</span>
-              <select
-                value={policy.authorship.userCharacter}
-                onChange={(event) =>
-                  onChangePolicy((current) => ({
-                    ...current,
-                    authorship: {
-                      ...current.authorship,
-                      userCharacter: event.target.value as UserCharacterAuthorship,
-                    },
-                  }))
-                }
-              >
-                <option value="reserved">{'유저 전담'}</option>
-                <option value="shared">{'AI 공동 서술'}</option>
-              </select>
-            </label>
-            <label>
-              <span>{'행동 결과 판정'}</span>
-              <select
-                value={policy.authorship.actionOutcome}
-                onChange={(event) =>
-                  onChangePolicy((current) => ({
-                    ...current,
-                    authorship: {
-                      ...current.authorship,
-                      actionOutcome: event.target.value as ActionOutcomePolicy,
-                    },
-                  }))
-                }
-              >
-                <option value="attempt">{'시도로 판정'}</option>
-                <option value="established">{'입력대로 확정'}</option>
-              </select>
-            </label>
-            <label>
-              <span>{'응답 단위'}</span>
-              <select
-                value={policy.authorship.responseUnit}
-                onChange={(event) =>
-                  onChangePolicy((current) => ({
-                    ...current,
-                    authorship: {
-                      ...current.authorship,
-                      responseUnit: event.target.value as ResponseUnitPolicy,
-                    },
-                  }))
-                }
-              >
-                <option value="exchange">{'상호작용'}</option>
-                <option value="manuscript">{'원고 단위'}</option>
-              </select>
-              {!presetMode &&
-                ((policy.mode === 'novel' && policy.authorship.responseUnit === 'exchange') ||
-                  (policy.mode === 'roleplay' &&
-                    policy.authorship.responseUnit === 'manuscript')) && (
-                  <small className="muted">
-                    {policy.mode === 'novel'
-                      ? '검증된 Phēmē RISUP 프리셋에서는 소설 방식의 응답 단위가 원고 단위로 맞춰질 수 있어요.'
-                      : '검증된 Phēmē RISUP 프리셋에서는 역할극 방식의 응답 단위가 상호작용 단위로 맞춰질 수 있어요.'}
-                  </small>
-                )}
-            </label>
-            <label>
-              <span>{'말투 예문 공급'}</span>
-              <select
-                value={policy.context.voice}
-                onChange={(event) =>
-                  onChangePolicy((current) => ({
-                    ...current,
-                    context: { ...current.context, voice: event.target.value as VoiceContextMode },
-                  }))
-                }
-              >
-                <option value="situational">{'상황별 선택'}</option>
-                <option value="compact">{'요약만'}</option>
-                <option value="off">{'끄기'}</option>
-              </select>
-            </label>
-            <label>
-              <span>{'기본 시점 인칭'}</span>
-              <select
-                value={policy.perspective.person}
-                onChange={(event) =>
-                  onChangePolicy((current) => ({
-                    ...current,
-                    perspective: {
-                      ...current.perspective,
-                      person: event.target.value as PerspectivePerson,
-                    },
-                  }))
-                }
-              >
-                {(['auto', 'first', 'second', 'third'] as const).map((person) => (
-                  <option key={person} value={person}>
-                    {PERSPECTIVE_PERSON_LABELS[person]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>{'기본 시점 거리'}</span>
-              <select
-                value={policy.perspective.distance}
-                onChange={(event) => {
-                  const distance = event.target.value as PerspectiveDistance;
-                  onChangePolicy((current) => {
-                    const nextPerspective = { ...current.perspective, distance };
-                    if (isNonFocalDistance(distance)) delete nextPerspective.focalEntityId;
-                    return { ...current, perspective: nextPerspective };
-                  });
-                }}
-              >
-                {(['auto', 'limited', 'deep', 'objective', 'omniscient'] as const).map(
-                  (distance) => (
-                    <option key={distance} value={distance}>
-                      {PERSPECTIVE_DISTANCE_LABELS[distance]}
-                    </option>
-                  )
-                )}
-              </select>
-            </label>
-          </div>
-
-          {characters.length > 0 && !isNonFocalDistance(policy.perspective.distance) && (
+          <PolicySelect
+            inherit
+            label="기본 시점 인칭"
+            options={PERSPECTIVE_PERSON_LABELS}
+            value={perspective?.person}
+            onChange={(person) => updatePerspective({ person })}
+          />
+          <PolicySelect
+            inherit
+            label="기본 시점 거리"
+            options={PERSPECTIVE_DISTANCE_LABELS}
+            value={perspective?.distance}
+            onChange={(distance) =>
+              updatePerspective({
+                distance,
+                ...(isNonFocalDistance(distance)
+                  ? { focalEntityId: undefined, focalCharacterName: undefined }
+                  : {}),
+              })
+            }
+          />
+          {(characters.length > 0 || focus) && !isNonFocalDistance(perspective?.distance) && (
             <label>
               <span>{'기본 초점 인물'}</span>
               <select
-                value={policy.perspective.focalEntityId ?? ''}
-                onChange={(event) => {
-                  const focalId = event.target.value;
-                  onChangePolicy((current) => {
-                    const nextPerspective = { ...current.perspective };
-                    if (focalId) nextPerspective.focalEntityId = focalId;
-                    else delete nextPerspective.focalEntityId;
-                    return { ...current, perspective: nextPerspective };
-                  });
-                }}
+                value={focus}
+                onChange={(event) =>
+                  updatePerspective({
+                    focalEntityId: event.target.value || undefined,
+                    focalCharacterName: undefined,
+                  })
+                }
               >
-                <option value="">{'자동'}</option>
+                <option value="">{'프리셋 따르기'}</option>
+                {focus && !characters.some((entity) => entity.id === focus) && (
+                  <option value={focus} disabled>
+                    {focusName ?? `${focusId} (해제 가능)`}
+                  </option>
+                )}
                 {characters.map((entity) => (
                   <option key={entity.id} value={entity.id}>
                     {entity.name}
@@ -341,32 +175,167 @@ export function NativeWorkPolicySection({
               </select>
             </label>
           )}
+          <WorkToggle
+            label="신뢰할 수 없는 서술자"
+            value={perspective?.unreliableNarrator}
+            onChange={(unreliableNarrator) => updatePerspective({ unreliableNarrator })}
+          />
+          <PolicySelect
+            inherit
+            label="형식"
+            options={FORM_LABELS}
+            value={policy.form}
+            onChange={(form) => update({ form })}
+          />
+          <PolicySelect
+            inherit
+            label="말투 예문 공급"
+            options={VOICE_LABELS}
+            value={context?.voice}
+            onChange={(voice) => updateContext({ voice })}
+          />
+          <WorkToggle
+            label="활성 등장인물 자동 선적재"
+            value={context?.preloadActiveCast}
+            onChange={(preloadActiveCast) => updateContext({ preloadActiveCast })}
+          />
+        </div>
+      </details>
+    </section>
+  );
+}
 
+export function NativePresetPolicySection({
+  policy,
+  onChange,
+}: {
+  policy: CreativePolicy;
+  onChange: (policy: CreativePolicy) => void;
+}) {
+  const { authorship, perspective, context } = policy;
+  return (
+    <section className="native-work-policy-card" aria-label="프리셋 기본 집필 방식">
+      <div className="native-work-policy-row">
+        <span>{'집필 방식'}</span>
+        <SegmentedControl
+          label="집필 방식"
+          size="compact"
+          value={policy.mode}
+          options={[
+            { value: 'novel', label: '소설' },
+            { value: 'roleplay', label: '역할극' },
+          ]}
+          onChange={(mode: CreativeMode) => {
+            const defaults = defaultCreativePolicy(mode);
+            onChange({ ...policy, mode, frame: defaults.frame, authorship: defaults.authorship });
+          }}
+        />
+      </div>
+      <div className="native-work-policy-row">
+        <span>{'인식 경계'}</span>
+        <SegmentedControl
+          label="인식 경계"
+          size="compact"
+          value={context.epistemicMode}
+          options={[
+            { value: 'strict', label: DISCLOSURE_POLICY_LABELS.strict },
+            { value: 'hint_only', label: DISCLOSURE_POLICY_LABELS.hint_only },
+            { value: 'dramatic_irony', label: DISCLOSURE_POLICY_LABELS.dramatic_irony },
+          ]}
+          onChange={(epistemicMode: EpistemicMode) =>
+            onChange({ ...policy, context: { ...context, epistemicMode } })
+          }
+        />
+      </div>
+      <details className="native-advanced studio-disclosure">
+        <summary>{'시점과 서술권 세부 설정'}</summary>
+        <div className="entity-disclosure-body">
+          <div className="native-work-grid-2">
+            <PolicySelect
+              label="구도"
+              options={FRAME_LABELS}
+              value={policy.frame}
+              onChange={(frame) => onChange({ ...policy, frame })}
+            />
+            <PolicySelect
+              label="형식"
+              options={FORM_LABELS}
+              value={policy.form}
+              onChange={(form) => onChange({ ...policy, form })}
+            />
+            <PolicySelect
+              label="유저 캐릭터 서술권"
+              options={{ reserved: '유저 전담', shared: 'AI 공동 서술' }}
+              value={authorship.userCharacter}
+              onChange={(userCharacter) =>
+                onChange({ ...policy, authorship: { ...authorship, userCharacter } })
+              }
+            />
+            <PolicySelect
+              label="행동 결과 판정"
+              options={{ attempt: '시도로 판정', established: '입력대로 확정' }}
+              value={authorship.actionOutcome}
+              onChange={(actionOutcome) =>
+                onChange({ ...policy, authorship: { ...authorship, actionOutcome } })
+              }
+            />
+            <PolicySelect
+              label="응답 단위"
+              options={{ exchange: '상호작용', manuscript: '원고 단위' }}
+              value={authorship.responseUnit}
+              onChange={(responseUnit) =>
+                onChange({ ...policy, authorship: { ...authorship, responseUnit } })
+              }
+            />
+            <PolicySelect
+              label="말투 예문 공급"
+              options={VOICE_LABELS}
+              value={context.voice}
+              onChange={(voice) => onChange({ ...policy, context: { ...context, voice } })}
+            />
+            <PolicySelect
+              label="기본 시점 인칭"
+              options={PERSPECTIVE_PERSON_LABELS}
+              value={perspective.person}
+              onChange={(person) =>
+                onChange({ ...policy, perspective: { ...perspective, person } })
+              }
+            />
+            <PolicySelect
+              label="기본 시점 거리"
+              options={PERSPECTIVE_DISTANCE_LABELS}
+              value={perspective.distance}
+              onChange={(distance) => {
+                const next = { ...perspective, distance };
+                if (isNonFocalDistance(distance)) {
+                  delete next.focalEntityId;
+                  delete next.focalCharacterName;
+                }
+                onChange({ ...policy, perspective: next });
+              }}
+            />
+          </div>
           <label className="native-work-switch-row">
             <span>{'신뢰할 수 없는 서술자'}</span>
             <Switch
-              checked={policy.perspective.unreliableNarrator}
+              checked={perspective.unreliableNarrator}
               onChange={(event) =>
-                onChangePolicy((current) => ({
-                  ...current,
-                  perspective: {
-                    ...current.perspective,
-                    unreliableNarrator: event.target.checked,
-                  },
-                }))
+                onChange({
+                  ...policy,
+                  perspective: { ...perspective, unreliableNarrator: event.target.checked },
+                })
               }
             />
           </label>
-
           <label className="native-work-switch-row">
             <span>{'활성 등장인물 자동 선적재'}</span>
             <Switch
-              checked={policy.context.preloadActiveCast}
+              checked={context.preloadActiveCast}
               onChange={(event) =>
-                onChangePolicy((current) => ({
-                  ...current,
-                  context: { ...current.context, preloadActiveCast: event.target.checked },
-                }))
+                onChange({
+                  ...policy,
+                  context: { ...context, preloadActiveCast: event.target.checked },
+                })
               }
             />
           </label>

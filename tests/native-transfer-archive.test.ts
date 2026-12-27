@@ -772,7 +772,7 @@ test('NativeWork + narrative graph .uimori archive round-trips and supports dupl
     title: 'Archive Native Work',
     description: 'Portable archive work',
     work: {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       premiseMd: `Premise ![cover](/api/package-image-blobs/${img.hash})`,
       images: [
         {
@@ -809,7 +809,16 @@ test('NativeWork + narrative graph .uimori archive round-trips and supports dupl
       title: current.title,
       description: current.description,
       expectedRevision: current.revision,
-      work: { ...current.work, defaultCastIds: [hero.id], protagonistIds: [hero.id] },
+      work: {
+        ...current.work,
+        policy: {
+          frame: 'ensemble',
+          perspective: { focalEntityId: hero.id, unreliableNarrator: false },
+          context: { preloadActiveCast: true },
+        },
+        defaultCastIds: [hero.id],
+        protagonistIds: [hero.id],
+      },
     },
     work.id
   );
@@ -830,11 +839,17 @@ test('NativeWork + narrative graph .uimori archive round-trips and supports dupl
     resources: { version: number };
   };
   expect(manifest.resources.version).toBe(2);
+  // Older Uikobo readers still dereference this field in manifest.json.
+  expect(manifest.resources).toHaveProperty(
+    'contents.0.source.work.defaultPolicy.perspective.focalEntityId',
+    hero.id
+  );
 
   const target = createTestStore();
   const targetApp = Fastify();
   transferRoutes(targetApp, target, () => {});
   const prep1 = await prepareNativeArchive(target, upload(target, archiveBytes), 'resources');
+  expect(prep1.warnings.map((w) => w.code)).not.toContain('NATIVE_WORK_POLICY_MIGRATED');
   const res1 = await targetApp.inject({
     method: 'POST',
     url: '/api/native-transfers/apply-archive',
@@ -878,6 +893,12 @@ test('NativeWork + narrative graph .uimori archive round-trips and supports dupl
   expect(isNativeWorkContent(w1)).toBe(true);
   if (isNativeWorkContent(w1)) {
     expect(w1.work.defaultCastIds).toEqual([g1.entities[0]!.id]);
+    expect(w1.work).not.toHaveProperty('defaultPolicy');
+    expect(w1.work.policy).toEqual({
+      frame: 'ensemble',
+      perspective: { focalEntityId: g1.entities[0]!.id, unreliableNarrator: false },
+      context: { preloadActiveCast: true },
+    });
     expect(readImage(target.db, w1.work.images[0]!.blobHash).bytes.length).toBeGreaterThan(0);
   }
 });

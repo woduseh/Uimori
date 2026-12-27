@@ -138,7 +138,7 @@ describe('O(1) checkpoint inheritance and batched chat copy/restore', () => {
   test('captureChatCopy -> restoreChatCopy produces byte-equivalent exported backups across rich state', async () => {
     const store = createTestStore();
 
-    const work = createEmptyNativeWork('roleplay');
+    const work = createEmptyNativeWork();
     work.openings = [{ id: 'intro-1', title: '도입', textMd: '항구에 안개가 깔렸다.' }];
     work.controls = [
       { id: 'tension', label: '긴장감', type: 'boolean', intent: '장면 긴장도', default: false },
@@ -354,7 +354,7 @@ describe('O(1) checkpoint inheritance and batched chat copy/restore', () => {
   test('legacy chat without intermediate scene_checkpoints inherits ancestor workControls and workState on commit and branch switch', async () => {
     const store = createTestStore();
 
-    const work = createEmptyNativeWork('roleplay');
+    const work = createEmptyNativeWork();
     work.controls = [
       { id: 'mood', label: '분위기', type: 'boolean', intent: '장면 분위기', default: false },
     ];
@@ -407,7 +407,7 @@ describe('O(1) checkpoint inheritance and batched chat copy/restore', () => {
   test('commits fall back to ancestor workControls and workState when direct parent checkpoint row omits those fields', async () => {
     const store = createTestStore();
 
-    const work = createEmptyNativeWork('roleplay');
+    const work = createEmptyNativeWork();
     work.controls = [
       { id: 'mood', label: '분위기', type: 'boolean', intent: '장면 분위기', default: false },
     ];
@@ -457,7 +457,7 @@ describe('O(1) checkpoint inheritance and batched chat copy/restore', () => {
   test('collectAncestrySourceIds and forkChat stay within bounded query budgets at 250 scenes', () => {
     const store = createTestStore();
 
-    const work = createEmptyNativeWork('roleplay');
+    const work = createEmptyNativeWork();
     const bot = store.product.content({
       kind: 'bot',
       format: NATIVE_WORK_FORMAT,
@@ -534,7 +534,7 @@ describe('O(1) checkpoint inheritance and batched chat copy/restore', () => {
   test('SourceStore.history and historyMeta preserve cycle and missing-source error semantics', () => {
     const store = createTestStore();
 
-    const work = createEmptyNativeWork('roleplay');
+    const work = createEmptyNativeWork();
     const bot = store.product.content({
       kind: 'bot',
       format: NATIVE_WORK_FORMAT,

@@ -124,7 +124,7 @@ test('PR 4: uimori.prefillComposer draft protection, uimori.openPanel, unsupport
   </Frame>
 </story-ui>`;
 
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '별관 동아리실의 조용한 미스터리.';
   work.worldMd = '학교 뒤편 별관.';
   work.controls = [
@@ -150,7 +150,7 @@ test('PR 4: uimori.prefillComposer draft protection, uimori.openPanel, unsupport
   });
 
   // Also create a Native Work WITHOUT controls to verify graceful openPanel("work") notice
-  const noControlsWork = createEmptyNativeWork('roleplay');
+  const noControlsWork = createEmptyNativeWork();
   noControlsWork.premiseMd = '컨트롤 없는 작품.';
   noControlsWork.openings = [
     {

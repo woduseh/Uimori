@@ -9,6 +9,7 @@ import { normalizeEntitySlug, type PortableNarrativeGraph } from '../../core/nar
 import { createEmptyNativeModule } from '../../core/native-module.js';
 import { createEmptyNativePersona } from '../../core/native-persona.js';
 import { createEmptyNativeWork } from '../../core/native-work.js';
+import { normalizeLegacyWorkPolicy } from '../../core/native-work-policy-compat.js';
 import type { ContentEditModel, ResourceModel } from '../../core/resource-editing.js';
 import { AppError, asAppError } from '../app-errors.js';
 import {
@@ -23,17 +24,19 @@ import {
   stripGraphOverlay,
   UNIFIED_GRAPH_ROOT_KEYS,
   validateAndNormalizeUnifiedWorkOverlay,
+  WORK_POLICY_NOTICE,
 } from './unified-work-document.js';
 
 export function normalizeNativeContentForSave(rawModel: Record<string, unknown> | undefined) {
-  if (!rawModel || typeof rawModel !== 'object' || Array.isArray(rawModel)) return rawModel;
+  if (!rawModel || typeof rawModel !== 'object' || Array.isArray(rawModel))
+    return { model: rawModel };
   const format = rawModel.format;
   if (
     format !== NATIVE_WORK_FORMAT &&
     format !== NATIVE_PERSONA_FORMAT &&
     format !== NATIVE_MODULE_FORMAT
   )
-    return rawModel;
+    return { model: rawModel };
   const key =
     format === NATIVE_WORK_FORMAT
       ? 'work'
@@ -53,7 +56,12 @@ export function normalizeNativeContentForSave(rawModel: Record<string, unknown> 
   };
   if (detail.portraitImageId === null) delete detail.portraitImageId;
   if (key === 'work' && detail.defaultLocationId === null) delete detail.defaultLocationId;
-  return { kind: key === 'work' ? 'bot' : key, description: '', ...rawModel, [key]: detail };
+  // Graph saves resolve entity slugs before going through the ordinary content input.
+  const normalized = key === 'work' ? normalizeLegacyWorkPolicy(detail) : detail;
+  return {
+    model: { kind: key === 'work' ? 'bot' : key, description: '', ...rawModel, [key]: normalized },
+    ...(normalized !== detail ? { warnings: [WORK_POLICY_NOTICE] } : {}),
+  };
 }
 
 export function extractGraphInputFromSaveArgs(

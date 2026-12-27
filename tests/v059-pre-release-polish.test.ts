@@ -109,7 +109,7 @@ function createNativeWorkBot(
     images?: NativeWork['images'];
   } = {}
 ): NativeWorkContent {
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '검증용 네이티브 작품.';
   work.worldMd = '안개 낀 항구 도시.';
   work.openings = options.openings ?? [
@@ -359,7 +359,7 @@ describe('v0.59.0 pre-release polish regressions', () => {
     expect(cleanOptionalText('   ')).toBeUndefined();
     expect(cleanOptionalText(undefined)).toBeUndefined();
 
-    const work = createEmptyNativeWork('roleplay');
+    const work = createEmptyNativeWork();
     work.premiseMd = '세계';
     work.controls = [
       {

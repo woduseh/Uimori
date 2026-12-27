@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { defaultCreativePolicy } from '../core/creative-policy.js';
 import {
   createEmptyNativeWork,
   pruneNativeWorkEntityId,
@@ -204,6 +205,63 @@ test('new resources migrate ordered recovery writes to their saved ID without lo
     vi.mocked(writeRecovery).mock.calls[0][1]?.token
   );
 });
+
+test.each([false, true])(
+  'old native drafts upgrade before editing and retry their frozen creation without losing later edits (%s)',
+  async (edited) => {
+    const session = editor(null);
+    const work = { ...createEmptyNativeWork(), premiseMd: '첫 장면 원고' };
+    const defaultPolicy = defaultCreativePolicy('roleplay');
+    defaultPolicy.context.epistemicMode = 'strict';
+    defaultPolicy.perspective.person = 'first';
+    const submitted = {
+      kind: 'bot',
+      format: 'native-work-v1',
+      title: '은빛 서점',
+      description: '',
+      work: { ...work, defaultPolicy, policyInheritance: { perspective: true } },
+    };
+    const current = {
+      ...submitted,
+      work: { ...work, policy: { context: { epistemicMode: 'strict' } } },
+    };
+    const draft = edited ? { ...submitted, title: '수정 중인 은빛 서점' } : submitted;
+    const rawFields: Record<string, string> = edited ? { code: '작성 중인 스크립트' } : {};
+    disk.set('new:content:bot', { token: 'draft', revision: null, model: draft, rawFields });
+    disk.set(
+      'resource-creation:new:content:bot:' + sessionStorage.getItem('uimori:editor-tab-scope'),
+      {
+        token: 'frozen',
+        revision: null,
+        model: { key: 'frozen', copy: false, model: submitted },
+        rawFields: {},
+      }
+    );
+    await session.open();
+    expect(session.snapshot().local.model).toEqual({ ...current, title: draft.title });
+    expect(session.snapshot().local.rawFields).toEqual(rawFields);
+    api.mockResolvedValueOnce({
+      saved: { ...current, id: 'new', revision: 2, title: '서버에서 수정된 제목' },
+      created: false,
+    });
+    await session.save();
+    expect(api).toHaveBeenCalledWith(
+      '/resources/save',
+      expect.objectContaining({ model: submitted, idempotencyKey: 'frozen' })
+    );
+    expect(session.snapshot()).toMatchObject({
+      dirty: edited,
+      conflict: edited,
+      creationPending: false,
+    });
+    if (edited) {
+      expect(session.snapshot().document.baseModel).toEqual(current);
+      expect(session.snapshot().local.rawFields).toEqual(rawFields);
+    } else {
+      expect(session.snapshot().local.model).toMatchObject({ title: '서버에서 수정된 제목' });
+    }
+  }
+);
 
 test('invalid recovered input stays local, waits for explicit save, and blocks helper capture', async () => {
   vi.mocked(readRecovery).mockResolvedValueOnce({
@@ -670,13 +728,15 @@ test.each([400, 429])(
 );
 
 test('syncExternalRevision advances baseRevision and prunes deleted native-work entity refs while preserving unsaved prose', async () => {
-  const baseWork = createEmptyNativeWork('novel');
+  const baseWork = createEmptyNativeWork();
   baseWork.premiseMd = '비 오는 골목 끝의 서점.';
-  baseWork.defaultPolicy.perspective = {
-    person: 'third',
-    distance: 'limited',
-    focalEntityId: 'ent-seoha',
-    unreliableNarrator: false,
+  baseWork.policy = {
+    perspective: {
+      person: 'third',
+      distance: 'limited',
+      focalEntityId: 'ent-seoha',
+      unreliableNarrator: false,
+    },
   };
   baseWork.openings = [
     {
@@ -733,7 +793,11 @@ test('syncExternalRevision advances baseRevision and prunes deleted native-work 
   const localWork = localContent.work;
   expect(localContent.title).toBe('수정 중인 제목');
   expect(localWork.premiseMd).toBe('아직 저장하지 않은 출발점 초안');
-  expect(localWork.defaultPolicy.perspective.focalEntityId).toBeUndefined();
+  expect(localWork.policy?.perspective).toEqual({
+    person: 'third',
+    distance: 'limited',
+    unreliableNarrator: false,
+  });
   expect(localWork.defaultCastIds).toEqual(['ent-yujin']);
   expect(localWork.protagonistIds).toEqual([]);
   expect(localWork.openings[0]?.staging?.presentIds).toEqual(['ent-yujin']);
@@ -752,7 +816,7 @@ test('syncExternalRevision advances baseRevision and prunes deleted native-work 
 
 test('syncExternalRevision advances baseRevision and prunes deleted native-work epistemic refs while preserving unsaved prose', async () => {
   const blobHash = 'a'.repeat(64);
-  const baseWork = createEmptyNativeWork('novel');
+  const baseWork = createEmptyNativeWork();
   baseWork.premiseMd = '성당 지하 서고의 비밀.';
   baseWork.images = [
     {
@@ -828,7 +892,7 @@ test('syncExternalRevision advances baseRevision and prunes deleted native-work 
 });
 
 test('syncExternalRevision preserves conflict and refuses to overwrite when another tab edited the manuscript', async () => {
-  const baseWork = createEmptyNativeWork('novel');
+  const baseWork = createEmptyNativeWork();
   baseWork.premiseMd = '초기 출발점';
   const nativeModel: Extract<ContentEditModel, { format: 'native-work-v1' }> = {
     kind: 'bot',

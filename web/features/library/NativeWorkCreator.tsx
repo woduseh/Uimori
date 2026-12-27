@@ -1,14 +1,12 @@
 import { libraryEndpoints } from '#contracts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { NATIVE_WORK_FORMAT, type Content } from '../../../core/product.js';
-import type { CreativeMode } from '../../../core/creative-policy.js';
 import { createEmptyNativeWork } from '../../../core/native-work.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { usePromptWorkspace } from './usePromptWorkspace.js';
 import './narrative-studio.css';
 
@@ -32,7 +30,6 @@ export function NativeWorkCreator({
   const titleInput = useRef<HTMLInputElement>(null);
 
   const [title, setTitle] = useState('');
-  const [mode, setMode] = useState<CreativeMode>('novel');
   const [premiseMd, setPremiseMd] = useState('');
   const [worldMd, setWorldMd] = useState('');
   const [openingTitle, setOpeningTitle] = useState('첫 장면');
@@ -47,7 +44,6 @@ export function NativeWorkCreator({
 
   function resetForm() {
     setTitle('');
-    setMode('novel');
     setPremiseMd('');
     setWorldMd('');
     setOpeningTitle('첫 장면');
@@ -82,7 +78,7 @@ export function NativeWorkCreator({
     setBusy(true);
     setError(null);
     try {
-      const work = createEmptyNativeWork(mode);
+      const work = createEmptyNativeWork();
       work.premiseMd = premiseMd;
       work.worldMd = worldMd;
       if (openingText.trim()) {
@@ -145,21 +141,6 @@ export function NativeWorkCreator({
               onChange={(event) => setTitle(event.target.value)}
             />
           </label>
-
-          <div className="native-creator-mode-row">
-            <span className="native-creator-mode-label">{'집필 방식'}</span>
-            <SegmentedControl
-              label="집필 방식"
-              size="compact"
-              value={mode}
-              disabled={busy}
-              options={[
-                { value: 'novel', label: '소설' },
-                { value: 'roleplay', label: '역할극' },
-              ]}
-              onChange={setMode}
-            />
-          </div>
 
           <label htmlFor={premiseId}>
             <span>{'작품의 출발점'}</span>

@@ -20,7 +20,7 @@ function fixtures() {
     title: 'Work',
     description: '',
     format: 'native-work-v1',
-    work: createEmptyNativeWork('novel'),
+    work: createEmptyNativeWork(),
   });
   const persona = store.product.content({
     kind: 'persona',

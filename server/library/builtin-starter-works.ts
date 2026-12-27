@@ -32,31 +32,11 @@ export function builtinStarterWorks(): StarterWorkSummary[] {
 }
 
 function createSherlockStarterWork(store: Store) {
-  const work = createEmptyNativeWork('novel');
+  const work = createEmptyNativeWork();
   work.premiseMd =
     '1880년대 런던 베이커가 221B. 자문 탐정 셜록 홈즈와 퇴역 군의관 존 H. 왓슨은 스코틀랜드 야드에서 날아온 전보 한 통을 계기로, 브릭스턴 가의 빈 집에서 벌어진 의문의 사건을 조사하게 된다.';
   work.worldMd =
     '빅토리아 시대 말기의 런던. 가스등과 짙은 황색 안개, 마차 소리가 뒤섞인 거리 한가운데 베이커가 221B의 어지러운 서재가 자리하고 있다.';
-  work.defaultPolicy = {
-    mode: 'novel',
-    frame: 'ensemble',
-    authorship: {
-      userCharacter: 'shared',
-      actionOutcome: 'established',
-      responseUnit: 'manuscript',
-    },
-    perspective: {
-      person: 'auto',
-      distance: 'auto',
-      unreliableNarrator: false,
-    },
-    form: 'prose',
-    context: {
-      voice: 'situational',
-      epistemicMode: 'dramatic_irony',
-      preloadActiveCast: true,
-    },
-  };
   work.openings = [
     {
       id: 'opening-scarlet',

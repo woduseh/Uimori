@@ -314,12 +314,13 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     hasData: (work) =>
       filled(work.premiseMd) ||
       filled(work.worldMd) ||
+      !!work.policy ||
       !!work.portraitImageId ||
       Boolean(work.modules?.length) ||
       filled(work.translationInstructionsMd) ||
       Boolean(work.extraTranslationTerms?.length),
     owns: (path) =>
-      /^\/(title|description)$|^\/work\/(premiseMd|worldMd|defaultPolicy|policyInheritance|portraitImageId|modules|defaultCastIds|protagonistIds|defaultLocationId|translationInstructionsMd|extraTranslationTerms)(\/|$)/u.test(
+      /^\/(title|description)$|^\/work\/(premiseMd|worldMd|policy|portraitImageId|modules|defaultCastIds|protagonistIds|defaultLocationId|translationInstructionsMd|extraTranslationTerms)(\/|$)/u.test(
         path
       ),
     layout: 'canvas',

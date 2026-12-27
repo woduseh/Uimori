@@ -114,7 +114,7 @@ async function createHinanoStyleNativeWork(app: App) {
     title: '후지미야 히나노',
     description: 'Native Work {{img::...}} rendering fixture',
     work: {
-      ...createEmptyNativeWork('roleplay'),
+      ...createEmptyNativeWork(),
       premiseMd: '302호의 일상',
       worldMd: '도쿄의 조용한 주택가',
       openings: [

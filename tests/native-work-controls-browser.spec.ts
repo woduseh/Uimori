@@ -51,7 +51,7 @@ test('Native Work blank-start summary card, DirectingPanel work tab, WorkStartSu
   const suffix = Date.now();
   const simTitle = `월드 시뮬레이터 ${suffix}`;
 
-  const simWork = createEmptyNativeWork('roleplay');
+  const simWork = createEmptyNativeWork();
   simWork.premiseMd = '독자가 고른 규칙과 분위기에서 곧바로 출발하는 샌드박스 세계.';
   simWork.worldMd = '열린 무대.';
   simWork.defaultOpeningId = null;
@@ -320,7 +320,7 @@ test('Native Work Turn-0 authored opening shows dismissible work controls banner
   request,
 }) => {
   const suffix = Date.now();
-  const proseWork = createEmptyNativeWork('novel');
+  const proseWork = createEmptyNativeWork();
   proseWork.premiseMd = '안개 낀 항구에서 시작되는 추리 소설.';
   proseWork.worldMd = '1890년대 항구 도시.';
   proseWork.openings = [
@@ -438,7 +438,7 @@ test('Native Work Turn-0 authored opening shows dismissible work controls banner
   await expect(page.getByTestId('work-controls-turn0-banner')).toHaveCount(0);
 
   // 3. Frameless Turn-0 launcher work does NOT show redundant Turn-0 controls banner
-  const launcherWork = createEmptyNativeWork('roleplay');
+  const launcherWork = createEmptyNativeWork();
   launcherWork.premiseMd = '전용 0턴 런처 작품.';
   launcherWork.worldMd = '런처 테스트.';
   launcherWork.views = [

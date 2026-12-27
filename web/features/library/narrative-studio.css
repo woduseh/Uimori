@@ -28,20 +28,6 @@
   min-height: 88px;
 }
 
-.native-creator-mode-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-}
-
-.native-creator-mode-label {
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
-}
-
 .native-creator-disclosure {
   border-top: var(--hairline) solid var(--line);
   padding-top: 12px;

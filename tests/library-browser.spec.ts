@@ -1389,7 +1389,7 @@ test('LIBROLES native work menus and the all-items picker offer only usable role
       title,
       description: '',
       format: 'native-work-v1',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     },
   });
   expect(result.ok()).toBe(true);
@@ -1453,7 +1453,7 @@ test('Native work chat attachments preserve titles without index shift and compo
   expect(extraModRes.ok()).toBe(true);
   const extraMod = (await extraModRes.json()) as Content;
 
-  const work = createEmptyNativeWork('novel');
+  const work = createEmptyNativeWork();
   work.modules = [{ id: requiredMod.id, revision: requiredMod.revision }];
   const botRes = await request.post('/api/content', {
     data: {
@@ -1566,7 +1566,7 @@ test('ChatModulePicker keeps multi-line choice cards unclipped and non-overlappi
     const modules = await Promise.all(
       Array.from({ length: 12 }, (_, idx) => createModule(idx + 1))
     );
-    const work = createEmptyNativeWork('novel');
+    const work = createEmptyNativeWork();
     work.modules = [{ id: modules[0]!.id, revision: modules[0]!.revision }];
     const botRes = await request.post('/api/content', {
       data: {
@@ -1672,7 +1672,7 @@ test('LIBUI09 matching titles stay distinct across the library, mobile folders a
       kind: 'bot',
       title,
       format: 'native-work-v1',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
       description: card.description,
     },
   });

@@ -9,7 +9,6 @@ import {
   DEFAULT_INPUT_TOKEN_LIMIT,
   MAX_INPUT_TOKEN_LIMIT,
 } from '../core/context-budget.js';
-import { defaultCreativePolicy } from '../core/creative-policy.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import {
   buildCanonEntityIndex,
@@ -283,7 +282,6 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
 
     const work = createEmptyNativeWork();
     work.premiseMd = '등대지기 이야기';
-    work.defaultPolicy = defaultCreativePolicy('novel');
     const bot = store.product.content({
       kind: 'bot',
       title: '불변 캐시 작품',
@@ -749,13 +747,10 @@ describe('PR 2: Writer Auto-Writeback, Session-Invariant Prefix Cache, Ranked st
 
     // 2) Epistemic & Ledger Visibility Non-Interference
     const work = createEmptyNativeWork();
-    work.defaultPolicy = defaultCreativePolicy('novel');
-    work.defaultPolicy.perspective = {
-      ...work.defaultPolicy.perspective,
-      person: 'third',
-      distance: 'limited',
+    work.policy = {
+      perspective: { person: 'third', distance: 'limited' },
+      context: { epistemicMode: 'dramatic_irony' },
     };
-    work.defaultPolicy.context.epistemicMode = 'dramatic_irony';
     const bot = store.product.content({
       kind: 'bot',
       title: '비가시성 보안 테스트',

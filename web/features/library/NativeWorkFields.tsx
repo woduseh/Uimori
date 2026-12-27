@@ -187,7 +187,6 @@ export function NativeWorkFields({
   const worldId = useId();
 
   const work = value.work;
-  const policy = work.defaultPolicy;
   const activeEntities = useMemo(() => entities.filter((e) => !e.archived), [entities]);
   const characters = useMemo(
     () => activeEntities.filter((e) => e.kind === 'character'),
@@ -339,27 +338,15 @@ export function NativeWorkFields({
             </div>
 
             <NativeWorkPolicySection
-              compact
-              policy={policy}
+              policy={work.policy}
               characters={characters}
-              policyInheritance={work.policyInheritance}
-              onChangeInheritance={(updater) =>
+              onChange={(policy) =>
                 updateWork((current) => {
-                  const nextInheritance = updater(current.policyInheritance ?? {});
-                  const next: NativeWork = { ...current };
-                  if (Object.values(nextInheritance).some(Boolean)) {
-                    next.policyInheritance = nextInheritance;
-                  } else {
-                    delete next.policyInheritance;
-                  }
+                  const next = { ...current };
+                  if (policy) next.policy = policy;
+                  else delete next.policy;
                   return next;
                 })
-              }
-              onChangePolicy={(updater) =>
-                updateWork((current) => ({
-                  ...current,
-                  defaultPolicy: updater(current.defaultPolicy),
-                }))
               }
             />
 

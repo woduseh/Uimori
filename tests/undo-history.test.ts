@@ -3,6 +3,9 @@ import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test, vi } from 'vitest';
+import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
+import { defaultCreativePolicy } from '../core/creative-policy.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
 import { editableResource } from '../core/resource-editing.js';
 import {
   DATABASE_SCHEMA_VERSION,
@@ -10,14 +13,19 @@ import {
   initializeDatabaseSchema,
 } from '../server/db/database-schema.js';
 import * as codec from '../server/db/undo-codec.js';
-import { readUndoRows } from '../server/db/undo-history.js';
+import { appendUndo, readUndoRows } from '../server/db/undo-history.js';
 import { planUnusedData, UndoReferenceCache } from '../server/db/unused-data-scan.js';
+import {
+  createResourceCheckpoint,
+  restoreResourceCheckpoint,
+} from '../server/library/resource-checkpoints.js';
 import {
   readPreviousResource,
   saveResource,
   undoResource,
 } from '../server/library/resource-service.js';
 import {
+  buildWorkUndoPayload,
   pushResourceUndoSnapshotInTransaction,
   RESOURCE_UNDO_STACK_LIMIT,
 } from '../server/library/work-undo.js';
@@ -136,6 +144,49 @@ test('v31 migration preserves exact snapshots, gaps, short entries and unrelated
   } finally {
     backup.close();
   }
+});
+
+test('v32 restores old work policies from checkpoints and relative undo frames without rewriting compressed history', () => {
+  let store = createTestStore();
+  const id = 'work';
+  const policy = { context: { voice: 'off' } } as const;
+  const legacy = (title: string) => {
+    const defaultPolicy = defaultCreativePolicy('novel');
+    defaultPolicy.context.voice = policy.context.voice;
+    return {
+      title,
+      description: '',
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      work: { ...createEmptyNativeWork(), premiseMd: prose, defaultPolicy },
+    } as const;
+  };
+  const saved = { ...legacy('checkpoint'), id, revision: 3 };
+  store.db
+    .prepare("INSERT INTO versions(kind,id,revision,body) VALUES('content',?,3,?)")
+    .run(id, JSON.stringify(saved));
+  const { checkpoint } = createResourceCheckpoint(store, 'content', id);
+  appendUndo(store.db, 'content', id, 2, legacy('first'));
+  appendUndo(store.db, 'content', id, 3, buildWorkUndoPayload(legacy('second'), null));
+  const frames = () =>
+    store.db
+      .prepare('SELECT seq, model FROM resource_undo_entries WHERE id=? ORDER BY seq')
+      .all(id);
+  const encoded = frames();
+  expect(read(store.db, id).at(-1)?.model).toMatchObject({ relative: true });
+  store.db.exec('PRAGMA user_version=32');
+  store = reopenTestStore(store);
+  expect(frames()).toEqual(encoded);
+
+  const work = { ...createEmptyNativeWork(), premiseMd: prose, policy };
+  for (const title of ['second', 'first']) {
+    const preview = readPreviousResource(store, 'content', id);
+    expect(preview.model).toEqual({ ...legacy(title), work });
+    const restored = undoResource(store, 'content', id, preview.savedRevision);
+    expect(editableResource('content', restored.saved)).toEqual(preview.model);
+  }
+  const restored = restoreResourceCheckpoint(store, 'content', id, checkpoint.id);
+  expect(editableResource('content', restored.saved)).toEqual({ ...legacy('checkpoint'), work });
 });
 
 test('cleanup reaches an image held only by a relative snapshot and reuses the cached reference scan', () => {

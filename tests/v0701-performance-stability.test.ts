@@ -74,7 +74,7 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
       kind: 'bot',
       title: '캐시 작품',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     }) as NativeWorkContent;
 
     const first = readNarrativeGraph(store.db, work.id);
@@ -108,7 +108,7 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
       kind: 'bot',
       title: '안정 리비전 작품',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     }) as NativeWorkContent;
     const { entity: hero } = createEntity(store, created.id, {
       slug: 'hero',
@@ -232,7 +232,7 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
       kind: 'bot',
       title: '네이티브 작품',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     }) as NativeWorkContent;
     const nativeChat = store.createChat('네이티브 채팅', { botId: nativeBot.id });
     completedSource(store, nativeChat.id, '장면 시작');
@@ -268,7 +268,7 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
       title: '비밀 이미지 작품',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'secret_cg',
@@ -301,10 +301,8 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
         expectedRevision: app.store.product.stored('content', baseWork.id).revision,
         work: {
           ...baseWork.work,
-          defaultPolicy: {
-            ...baseWork.work.defaultPolicy,
+          policy: {
             perspective: {
-              ...baseWork.work.defaultPolicy.perspective,
               focalEntityId: hero.id,
             },
           },
@@ -379,7 +377,7 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
       kind: 'bot',
       title: '핀 없는 작품',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     }) as NativeWorkContent;
     const chat = store.createChat('핀 없음', { botId: work.id });
     completedSource(store, chat.id, '일반 서술 장면입니다.');
@@ -635,7 +633,7 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
       kind: 'bot',
       title: 'ETag 작품',
       description: '',
-      work: createEmptyNativeWork('novel'),
+      work: createEmptyNativeWork(),
     }) as NativeWorkContent;
     createEntity(app.store, work.id, { slug: 'hero', kind: 'character', name: '주인공' });
 

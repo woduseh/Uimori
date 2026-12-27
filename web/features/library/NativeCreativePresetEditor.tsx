@@ -4,7 +4,7 @@ import type { PromptValue } from '../../../core/risu-prompt.js';
 import { Badge } from '../../ui/Badge.js';
 import { StudioPanel } from './EditorStudio.js';
 import { NativePresetControlsEditor } from './NativePresetControlsEditor.js';
-import { NativeWorkPolicySection } from './NativeWorkPolicySection.js';
+import { NativePresetPolicySection } from './NativeWorkPolicySection.js';
 import { withOptionalTextField } from './native-editor-helpers.js';
 
 export function NativeCreativePresetEditor({
@@ -169,17 +169,14 @@ export function NativeCreativePresetEditor({
 
       <StudioPanel section="policy">
         <div className="native-section-body">
-          <p className="entity-helper-text">{'작품에서 ‘프리셋 따르기’를 고른 항목에 적용돼요.'}</p>
-          <NativeWorkPolicySection
-            presetMode
-            policy={program.defaultPolicy}
-            characters={[]}
-            onChangePolicy={(updater) =>
-              onChange({
-                ...program,
-                defaultPolicy: updater(program.defaultPolicy),
-              })
+          <p className="entity-helper-text">
+            {
+              '집필 방식과 서술권은 이 프롬프트에서 정해요. 그 밖의 설정은 작품에서 지정한 값이 우선해요.'
             }
+          </p>
+          <NativePresetPolicySection
+            policy={program.defaultPolicy}
+            onChange={(defaultPolicy) => onChange({ ...program, defaultPolicy })}
           />
         </div>
       </StudioPanel>

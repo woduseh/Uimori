@@ -16,6 +16,7 @@ import type { NativeContentDocument } from '../../core/native-content-document.j
 import { validateNativeModule } from '../../core/native-module.js';
 import { validateNativePersona } from '../../core/native-persona.js';
 import { validateNativeWork } from '../../core/native-work.js';
+import { normalizeLegacyWorkPolicy } from '../../core/native-work-policy-compat.js';
 import { mapNativeWorkPortableTexts } from '../../core/portable-media-refs.js';
 import type { Content } from '../../core/product.js';
 import { assertLegacyRisuPackage, validateLegacyRisuPackage } from '../../core/risu-content.js';
@@ -68,7 +69,7 @@ function prepareNative(b: Record<string, unknown>): NativeInput {
       return {
         format: b.format,
         kind: choice(b.kind ?? 'bot', ['bot'], 'content kind'),
-        work: validateNativeWork(b.work),
+        work: validateNativeWork(normalizeLegacyWorkPolicy(b.work)),
         ...labels(),
       };
     case NATIVE_PERSONA_FORMAT:

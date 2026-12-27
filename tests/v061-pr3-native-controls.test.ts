@@ -1,3 +1,4 @@
+import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,7 +55,6 @@ import { inspectNextRequest, previewNextRequest } from '../server/execution/requ
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import { compileNativePresetToSemanticIr } from '../server/library/native-pheme-preset.js';
-import { compileNativeWorkToSemanticIr } from '../server/library/native-work-compiler.js';
 import {
   applyWorkspacePromptPreset,
   modelWorkspace,
@@ -117,11 +117,8 @@ async function makeApp() {
   return { app, store, dir, model };
 }
 
-function makeNativeWork(
-  store: Store,
-  options: { title?: string; mode?: 'novel' | 'roleplay' } = {}
-) {
-  const work = createEmptyNativeWork(options.mode ?? 'novel');
+function makeNativeWork(store: Store, options: { title?: string } = {}) {
+  const work = createEmptyNativeWork();
   work.premiseMd = '안개 낀 항구 도시의 야간 기록.';
   work.worldMd = '기차역과 낡은 등대가 마주 보는 해안 소도시.';
   return store.product.content({
@@ -315,7 +312,7 @@ describe('v0.61 PR 3 — Declarative Native Preset Controls, Option Bridge & Zon
 
     // chat_prompt_options fixed + one-off overrides work seamlessly on Native preset
     const chatOptions = new ChatOptionsStore(store);
-    const work = makeNativeWork(store, { title: '옵션 연동 작품', mode: 'novel' });
+    const work = makeNativeWork(store, { title: '옵션 연동 작품' });
     const chat = store.createChat('옵션 연동 채팅', { botId: work.id });
     const initialState = chatOptions.get(chat.id);
     expect(initialState.controls?.length).toBe(expectedControlCount);
@@ -380,7 +377,7 @@ describe('v0.61 PR 3 — Declarative Native Preset Controls, Option Bridge & Zon
       role: 'main',
       presetId: preset.id,
     });
-    const work = makeNativeWork(store, { title: '프리픽스 캐시 검증 작품', mode: 'novel' });
+    const work = makeNativeWork(store, { title: '프리픽스 캐시 검증 작품' });
     const chat = store.createChat('캐시 불변 채팅', { botId: work.id });
 
     const chatOptions = new ChatOptionsStore(store);
@@ -516,8 +513,8 @@ describe('v0.61 PR 3 — Unified CreativePolicy Renderer', () => {
     expect(novelText).toContain('**Narrator — Unreliable.**');
     expect(novelText).toContain('**Literary Form — Epistolary.**');
 
-    // Verify both compileNativePresetToSemanticIr and compileNativeWorkToSemanticIr emit the unified clauses
-    const work = createEmptyNativeWork('roleplay');
+    // Verify that the native fallback emits the same policy clauses as a selected preset.
+    const work = createEmptyNativeWork();
     work.premiseMd = '야간 서점의 손님.';
     const dummySnapshot = {
       chatId: 'chat-unified',
@@ -558,11 +555,7 @@ describe('v0.61 PR 3 — Unified CreativePolicy Renderer', () => {
       packages: [],
       input: dummyInput,
     });
-    const fromWork = compileNativeWorkToSemanticIr({
-      snapshot: dummySnapshot as never,
-      packages: [],
-      input: dummyInput,
-    });
+    const fromWork = compileSnapshotPrompt(dummySnapshot as never).promptCompilation!;
     const extractDirectives = (compiled: ReturnType<typeof compileNativePresetToSemanticIr>) =>
       compiled.messages
         .filter((msg) => compiled.layout?.blocks[msg.id]?.turnFrameSlot === 'directives')
@@ -843,7 +836,7 @@ describe('v0.61 PR 3 — Third-Party .risup Isolation', () => {
       values: {},
     }) as PromptPreset;
 
-    const novelWork = makeNativeWork(store, { title: '소설 모드 작품', mode: 'novel' });
+    const novelWork = makeNativeWork(store, { title: '소설 모드 작품' });
     const chat = store.createChat('제3자 프리셋 채팅', { botId: novelWork.id });
     const thirdPartySummary = store.product
       .promptMetadata()

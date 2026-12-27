@@ -202,7 +202,7 @@ test('VN Stage renders sticky backdrop + 3 fixed-slot cutouts, tracks scroll bea
         `${label} 문단 ${idx + 1}. 창밖으로 늦은 오후의 햇빛이 길게 기울어 책상 위의 원고지를 따뜻하게 물들이고 있었다. 바람이 커튼 끝을 가볍게 스치며 지나갔다.`
     ).join('\n\n');
 
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '문예부실과 옥상을 오가는 방과 후 비주얼 노벨.';
   work.worldMd = '별관 2층 문예부실.';
   work.presentation = {
@@ -551,7 +551,7 @@ test('Work prose design (stationery/polaroid), native lightbox, reader explicit 
   );
   const cgCamellia = await uploadSvgPng(request, cgSvg('#f3e3d3', '#b83b5e', 'SUGAR CAMELLIA'));
 
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '설탕 동백꽃과 오후의 편지지.';
   work.worldMd = '302호 햇살 든 거실.';
   work.controls = [
@@ -874,7 +874,7 @@ test('Story UI Stage, Figure, Strip and framed Image render cleanly in both ligh
   const strip2 = await uploadSvgPng(request, cgSvg('#3a5450', '#d8a47f', 'CUT 02'));
   const strip3 = await uploadSvgPng(request, cgSvg('#464266', '#e09f7d', 'CUT 03'));
 
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = 'Story UI 비주얼 카탈로그 쇼케이스.';
   work.worldMd = '황혼역 승강장.';
   work.images = [
@@ -1045,7 +1045,7 @@ test('InlineBeatCut preserves full portrait and landscape aspect ratios with obj
   );
   const widePortrait = await uploadSvgPng(request, cgSvg('#3a5068', '#f2d0a7', 'WIDE CUT'));
 
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '세로 전신 원화 표정 컷과 가로 컷의 자연 비율 보존 테스트.';
   work.presentation = {
     reader: {

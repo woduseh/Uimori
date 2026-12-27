@@ -11,7 +11,6 @@ import {
   NATIVE_WORK_FORMAT,
   type NativeWorkContent,
 } from '../core/content-model.js';
-import { defaultCreativePolicy } from '../core/creative-policy.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import {
   evaluateNarrativeVisibility,
@@ -231,11 +230,10 @@ function seedWorld(variant: SecretVariant, options: { hybridRisu?: boolean } = {
       title: '안개 항구의 밤',
       description: '항구 도시의 서사',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         premiseMd: '안개 낀 항구 도시 오르카에서 오래된 약속이 흔들린다.',
         worldMd: '석조 부두와 등대, 그리고 밤마다 울리는 안개 고동.',
-        defaultPolicy: {
-          ...defaultCreativePolicy('novel'),
+        policy: {
           context: {
             voice: 'situational',
             epistemicMode: 'strict',
@@ -1618,7 +1616,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         kind: 'bot',
         title: '백업 오버라이드 테스트',
         description: '',
-        work: { ...createEmptyNativeWork('novel'), premiseMd: '전제', worldMd: '세계' },
+        work: { ...createEmptyNativeWork(), premiseMd: '전제', worldMd: '세계' },
       }) as NativeWorkContent;
       const chat = store.createChat('오버라이드 원본', { botId: work.id });
       configureModels(store, chat.id, false);

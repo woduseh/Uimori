@@ -121,14 +121,13 @@ function makeNativeWork(
   store: Store,
   options: {
     title?: string;
-    mode?: 'novel' | 'roleplay';
-    policyInheritance?: NativeWorkContent['work']['policyInheritance'];
+    policy?: NativeWorkContent['work']['policy'];
   } = {}
 ) {
-  const work = createEmptyNativeWork(options.mode ?? 'novel');
+  const work = createEmptyNativeWork();
   work.premiseMd = '오래된 항구 서점에서 펼쳐지는 회상과 진실.';
   work.worldMd = '안개 낀 항구 구도심.';
-  if (options.policyInheritance) work.policyInheritance = options.policyInheritance;
+  if (options.policy) work.policy = options.policy;
   return store.product.content({
     format: NATIVE_WORK_FORMAT,
     kind: 'bot',
@@ -242,7 +241,7 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
     expect(() => exportRisuPrompt(savedEdited)).toThrow(/NATIVE_PRESET_RISUP_UNSUPPORTED/);
   });
 
-  test('NativeWork.policyInheritance follows active Native Creative Preset when opted in and preserves work defaults when omitted', () => {
+  test('A work inherits all preset defaults except its explicitly selected fields', () => {
     const store = createTestStore();
     stores.push(store);
 
@@ -269,11 +268,8 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
       presetId: preset.id,
     });
 
-    // Work A opts into inheriting all 4 axes from active preset.
     const inheritingWork = makeNativeWork(store, {
       title: '프리셋 따르기 작품',
-      mode: 'novel',
-      policyInheritance: { authorship: true, perspective: true, form: true, context: true },
     });
     const chatA = store.createChat('상속 채팅', { botId: inheritingWork.id });
     const profileA = store.profiles.snapshot(chatA.id, 'main', null);
@@ -302,10 +298,13 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
     expect(snapA.narrative?.effectivePolicy.form).toBe('epistolary');
     expect(snapA.narrative?.effectivePolicy.context.epistemicMode).toBe('hint_only');
 
-    // Work B omits policyInheritance — keeps its own novel/prose/strict defaults unchanged.
     const explicitWork = makeNativeWork(store, {
       title: '작품 지정 유지 작품',
-      mode: 'novel',
+      policy: {
+        form: 'prose',
+        perspective: { person: 'auto', unreliableNarrator: false },
+        context: { epistemicMode: 'strict' },
+      },
     });
     const chatB = store.createChat('직접 지정 채팅', { botId: explicitWork.id });
     const profileB = store.profiles.snapshot(chatB.id, 'main', null);
@@ -325,10 +324,12 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
         { purpose: 'run', runId: 'run-explicit' }
       )
     );
-    expect(snapB.narrative?.effectivePolicy.mode).toBe('novel');
+    expect(snapB.narrative?.effectivePolicy.mode).toBe('roleplay');
+    expect(snapB.narrative?.effectivePolicy.perspective.distance).toBe('deep');
+    expect(snapB.narrative?.effectivePolicy.perspective.unreliableNarrator).toBe(false);
     expect(snapB.narrative?.effectivePolicy.form).toBe('prose');
     expect(snapB.narrative?.effectivePolicy.perspective.person).toBe('auto');
-    expect(snapB.narrative?.effectivePolicy.context.epistemicMode).toBe('dramatic_irony');
+    expect(snapB.narrative?.effectivePolicy.context.epistemicMode).toBe('strict');
   });
 
   test('.uimori bundle emits v3 for NativeCreativeProgramV1 while keeping non-native bundles on legacy v1/v2', () => {
@@ -387,7 +388,7 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
 describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails & Character Eyes', () => {
   test('Flashback Time Anchor has 0 future leaks across wire, knowledge.*, story.*, CBS variables, Story Guide, and compaction, auto-omits flashback commit from present, fails closed 409 on stale anchor, and remaps on copy-retry', async () => {
     const { app, store } = await makeApp();
-    const work = makeNativeWork(store, { title: '회상 누출 검증 작품', mode: 'novel' });
+    const work = makeNativeWork(store, { title: '회상 누출 검증 작품' });
 
     const seoha = createEntity(store, work.id, {
       slug: 'seoha',
@@ -926,8 +927,8 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
   test('inspectNarrativeEyes counts dramatic-irony secrets unknown to the character in hiddenSecretCount without leaking them into knownFacts', () => {
     const store = createTestStore();
     stores.push(store);
-    const workDef = createEmptyNativeWork('novel');
-    workDef.defaultPolicy.context.epistemicMode = 'dramatic_irony';
+    const workDef = createEmptyNativeWork();
+    workDef.policy = { context: { epistemicMode: 'dramatic_irony' } };
     const work = store.product.content({
       format: NATIVE_WORK_FORMAT,
       kind: 'bot',

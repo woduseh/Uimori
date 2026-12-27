@@ -150,7 +150,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
       title: '레만 비밀 작품',
       description: '오직 비밀 CG만 있는 테스트 작품',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'cg_secret_only',
@@ -184,10 +184,8 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
         expectedRevision: latestRev,
         work: {
           ...initialWork.work,
-          defaultPolicy: {
-            ...initialWork.work.defaultPolicy,
+          policy: {
             perspective: {
-              ...initialWork.work.defaultPolicy.perspective,
               focalEntityId: protagonist.id,
             },
           },
@@ -489,7 +487,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
 
     // 4) visuals.guideMd static validation + renderNativeWorkVisualGuide scrubbing
     const baseWork = {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       images: [
         {
           id: 'pub_bg',
@@ -573,7 +571,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
     const hiddenHash = '5'.repeat(64);
 
     const baseWork = {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       portraitImageId: 'main',
       images: [
         {
@@ -719,7 +717,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
       title: '리비전 갱신 작품',
       description: '비밀 이벤트 삭제 회귀 테스트',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'cg_rev',
@@ -752,10 +750,8 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
         expectedRevision: app.store.product.stored('content', created.id).revision,
         work: {
           ...created.work,
-          defaultPolicy: {
-            ...created.work.defaultPolicy,
+          policy: {
             perspective: {
-              ...created.work.defaultPolicy.perspective,
               focalEntityId: hero.id,
             },
           },
@@ -1030,7 +1026,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
       title: '히나노 복장 테스트',
       description: '복장 상속 및 장면 내 전환 테스트',
       work: {
-        ...createEmptyNativeWork('roleplay'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'Hinano_School_default',
@@ -1332,7 +1328,7 @@ describe('v0.60 pre-release review fixes (P0/P1/P2 regressions)', () => {
       title: '모듈 병합 작품',
       description: '네이티브 + 리수 모듈 검색 테스트',
       work: {
-        ...createEmptyNativeWork('roleplay'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'pub_bg',

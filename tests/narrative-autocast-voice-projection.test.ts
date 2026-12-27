@@ -11,7 +11,11 @@ import {
   NATIVE_WORK_FORMAT,
   type NativeWorkContent,
 } from '../core/content-model.js';
-import { defaultCreativePolicy, type CreativePolicy } from '../core/creative-policy.js';
+import {
+  resolveCreativePolicy,
+  defaultCreativePolicy,
+  type CreativePolicy,
+} from '../core/creative-policy.js';
 import { isNativeCreativeProgram, type NativeCreativeProgramV1 } from '../core/creative-preset.js';
 import {
   projectVisibleEntityResources,
@@ -169,11 +173,10 @@ function seedCastSandbox(store: Store) {
     title: '항구의 네 사람',
     description: '자동 캐스팅 테스트 작품',
     work: {
-      ...createEmptyNativeWork('novel'),
+      ...createEmptyNativeWork(),
       premiseMd: '비 오는 항구 마을에서 네 인물이 엇갈린다.',
       worldMd: '항구 찻집과 오래된 부두, 그리고 등대.',
-      defaultPolicy: {
-        ...defaultCreativePolicy('novel'),
+      policy: {
         context: { voice: 'situational', epistemicMode: 'strict', preloadActiveCast: true },
       },
     },
@@ -440,7 +443,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     expect(roleOf(fx.seoha.id)).toBe('absent');
 
     const voices = selectVoicesForCast(visible, castResult.cast, {
-      policy: fx.work.work.defaultPolicy,
+      policy: resolveCreativePolicy(undefined, fx.work.work.policy),
       request: req,
     });
     expect(voices.some((v) => v.entityId === fx.seoha.id)).toBe(false);
@@ -607,7 +610,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     expect(castResult.cast.find((c) => c.entityId === fx.seoha.id)?.role).toBe('remote');
 
     const voices = selectVoicesForCast(visible, castResult.cast, {
-      policy: fx.work.work.defaultPolicy,
+      policy: resolveCreativePolicy(undefined, fx.work.work.policy),
       request: req,
     });
     const seohaVoice = voices.find((v) => v.entityId === fx.seoha.id);
@@ -761,7 +764,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     });
 
     const voices = selectVoicesForCast(visible, castResult.cast, {
-      policy: fx.work.work.defaultPolicy,
+      policy: resolveCreativePolicy(undefined, fx.work.work.policy),
       request: '폭풍이 몰아치는 부두에서 민재에게 말을 건넨다.',
       openingStaging: fx.work.work.openings[0]!.staging,
       maxVoiceTokens: 400,
@@ -782,7 +785,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
       visible,
       castResult,
       voices,
-      fx.work.work.defaultPolicy,
+      resolveCreativePolicy(undefined, fx.work.work.policy),
       fx.work.id
     );
     expect(turnFrameMd).toContain('<turn_frame>');
@@ -976,7 +979,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
       visible,
       castResult,
       [],
-      fx.work.work.defaultPolicy,
+      resolveCreativePolicy(undefined, fx.work.work.policy),
       fx.work.id
     );
     expect(rendered.hasOmittedLedgerItems).toBe(true);
@@ -1073,170 +1076,88 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     }
   });
 
-  test('Sia #2 [P0]: all 4 mismatched mode/authorship combos + 2 normal controls keep IR creativePolicy AND actual wire directives 100% synchronized', async () => {
-    const cases: Array<{
-      label: string;
-      workMode: 'novel' | 'roleplay';
-      preset: 'pheme-rp' | 'pheme-novel';
-      overrides?: {
-        mode?: 'novel' | 'roleplay';
-        authorship?: {
-          userCharacter?: 'reserved' | 'shared';
-          actionOutcome?: 'attempt' | 'established';
-        };
-      };
-      expectMode: 'novel' | 'roleplay';
-      expectContractAttr: string;
-      forbidContractAttr: string;
-      expectScope: string;
-      expectAuthority: string;
-    }> = [
-      {
-        label: '1. Novel work + Phēmē RP preset -> Novel contract/shared/established',
-        workMode: 'novel',
-        preset: 'pheme-rp',
-        expectMode: 'novel',
-        expectContractAttr: 'mode="novel_writing"',
-        forbidContractAttr: 'mode="roleplay"',
-        expectScope: 'Authorship Scope — Shared',
-        expectAuthority: 'Input Authority — Established Direction',
-      },
-      {
-        label: '2. Roleplay work + Phēmē Novel preset -> Roleplay contract/reserved/attempt',
-        workMode: 'roleplay',
-        preset: 'pheme-novel',
-        expectMode: 'roleplay',
-        expectContractAttr: 'mode="roleplay"',
-        forbidContractAttr: 'mode="novel_writing"',
-        expectScope: 'Authorship Scope — Reserved',
-        expectAuthority: 'Input Authority — Attempt',
-      },
-      {
-        label: '3. Novel work + Phēmē Novel + chat overrides reserved/attempt',
-        workMode: 'novel',
-        preset: 'pheme-novel',
-        overrides: { authorship: { userCharacter: 'reserved', actionOutcome: 'attempt' } },
-        expectMode: 'novel',
-        expectContractAttr: 'mode="novel_writing"',
-        forbidContractAttr: 'mode="roleplay"',
-        expectScope: 'Authorship Scope — Reserved',
-        expectAuthority: 'Input Authority — Attempt',
-      },
-      {
-        label: '4. Roleplay work + Phēmē RP + chat overrides shared/established',
-        workMode: 'roleplay',
-        preset: 'pheme-rp',
-        overrides: { authorship: { userCharacter: 'shared', actionOutcome: 'established' } },
-        expectMode: 'roleplay',
-        expectContractAttr: 'mode="roleplay"',
-        forbidContractAttr: 'mode="novel_writing"',
-        expectScope: 'Authorship Scope — Shared',
-        expectAuthority: 'Input Authority — Established Direction',
-      },
-      {
-        label: '5. Control: Novel work + Phēmē Novel (no override)',
-        workMode: 'novel',
-        preset: 'pheme-novel',
-        expectMode: 'novel',
-        expectContractAttr: 'mode="novel_writing"',
-        forbidContractAttr: 'mode="roleplay"',
-        expectScope: 'Authorship Scope — Shared',
-        expectAuthority: 'Input Authority — Established Direction',
-      },
-      {
-        label: '6. Control: Roleplay work + Phēmē RP (no override)',
-        workMode: 'roleplay',
-        preset: 'pheme-rp',
-        expectMode: 'roleplay',
-        expectContractAttr: 'mode="roleplay"',
-        forbidContractAttr: 'mode="novel_writing"',
-        expectScope: 'Authorship Scope — Reserved',
-        expectAuthority: 'Input Authority — Attempt',
-      },
-      {
-        label:
-          '7. Chat mode switch (Novel work -> chat mode=roleplay recomputes derived reserved/attempt)',
-        workMode: 'novel',
-        preset: 'pheme-novel',
-        overrides: { mode: 'roleplay' },
-        expectMode: 'roleplay',
-        expectContractAttr: 'mode="roleplay"',
-        forbidContractAttr: 'mode="novel_writing"',
-        expectScope: 'Authorship Scope — Reserved',
-        expectAuthority: 'Input Authority — Attempt',
-      },
-    ];
-
-    for (const c of cases) {
+  test.each([false, true])(
+    'switches Phēmē on the same work and chat, explicit work fields = %s',
+    (explicit) => {
       const store = makeStore();
       const work = store.product.content({
         format: NATIVE_WORK_FORMAT,
         kind: 'bot',
-        title: `Policy-${c.workMode}`,
+        title: '항구의 밤',
         description: '',
         work: {
-          ...createEmptyNativeWork(c.workMode),
+          ...createEmptyNativeWork(),
           premiseMd: '항구의 밤 전제',
           worldMd: '항구의 세계',
+          ...(explicit
+            ? {
+                policy: {
+                  frame: 'ensemble' as const,
+                  perspective: { person: 'first' as const, distance: 'deep' as const },
+                  context: { epistemicMode: 'strict' as const },
+                },
+              }
+            : {}),
         },
       }) as NativeWorkContent;
-      const chat = store.createChat(c.label, { botId: work.id });
-      configureWriter(store, chat.id, c.preset);
-      if (c.overrides) {
-        store.narrativeLedger.updateFrame(chat.id, {
-          defaults: { creativeOverrides: c.overrides },
-        });
+      const chat = store.createChat('프롬프트만 전환', { botId: work.id });
+      for (const preset of ['pheme-rp', 'pheme-novel', 'pheme-rp'] as const) {
+        configureWriter(store, chat.id, preset);
+        const current = store.chat(chat.id);
+        const profile = store.profiles.snapshot(chat.id, 'inspect', current.headRevision);
+        const snapshot = freezeReservationSnapshot(
+          store,
+          {
+            chatId: chat.id,
+            parentRevision: current.headRevision,
+            settingsRevision: current.settingsRevision,
+            settings: current.settings,
+            request: '장면을 이어가 주세요.',
+            history: [],
+            resources: store.profiles.resources(chat.id, profile),
+            profile,
+          },
+          { purpose: 'preview-main', executionClock: FIXED_CLOCK }
+        );
+        const { request, snapshot: compiled } = buildMainProviderRequest(snapshot);
+        const rp = preset === 'pheme-rp';
+        const expected = defaultCreativePolicy(rp ? 'roleplay' : 'novel');
+        if (explicit) {
+          expected.frame = 'ensemble';
+          expected.perspective.person = 'first';
+          expected.perspective.distance = 'deep';
+          expected.context.epistemicMode = 'strict';
+        }
+        expect(snapshot.narrative?.effectivePolicy).toEqual(expected);
+        expect(compiled.promptCompilation?.meta?.creativePolicy).toEqual(expected);
+        for (const body of [
+          encodeVertex(request, 'vertex-gemini-v1', { executionMode: 'realtime' }).body,
+          encodeAnthropic({ ...request, modelId: 'claude-sonnet-4-5' }).body,
+        ]) {
+          const wire = JSON.stringify(body).replaceAll(String.raw`\"`, '"');
+          expect(wire).toContain(
+            `<mode_contract family="fiction" mode="${rp ? 'roleplay' : 'novel_writing'}">`
+          );
+          expect(wire).toContain(`<work_premise frame="${expected.frame}"`);
+          const controls = wire.match(
+            /<active_response_controls .*?<\/active_response_controls>/u
+          )?.[0];
+          expect(controls).toContain(
+            rp ? 'Authorship Scope — Reserved' : 'Authorship Scope — Shared'
+          );
+          expect(controls).toContain(
+            rp ? 'Input Authority — Attempt' : 'Input Authority — Established Direction'
+          );
+          expect(controls).toContain(
+            rp ? 'Response Unit — Exchange' : 'Response Unit — Manuscript'
+          );
+          if (explicit) expect(controls).toContain('First-person');
+          expect(wire).toContain('It is yours now, Phēmē.');
+        }
       }
-
-      const cur = store.chat(chat.id);
-      const curProfile = store.profiles.snapshot(chat.id, 'inspect', cur.headRevision);
-      let snap = freezeReservationSnapshot(
-        store,
-        {
-          chatId: chat.id,
-          parentRevision: cur.headRevision,
-          settingsRevision: cur.settingsRevision,
-          settings: cur.settings,
-          request: '장면을 이어가 주세요.',
-          history: [],
-          resources: store.profiles.resources(chat.id, curProfile),
-          profile: curProfile,
-        },
-        { purpose: 'preview-main', executionClock: FIXED_CLOCK }
-      );
-      if (nativeRisuPending(snap) || nativeRisuPresetPending(snap)) {
-        snap = await prepareNativeRisuRun(snap);
-      }
-      snap = compileSnapshotPrompt(snap);
-
-      // 1. Check IR metadata
-      expect(snap.promptCompilation?.meta?.creativePolicy?.mode, c.label).toBe(c.expectMode);
-      // 2. Check ACTUAL compiled wire body (Vertex + Anthropic)
-      const built = buildMainProviderRequest(snap);
-      const gen = { maxOutputTokens: 2048, temperature: null as number | null };
-      const vertexStr = JSON.stringify(
-        encodeVertex(
-          { ...built.request, modelId: 'gemini-4-carbon', generation: gen },
-          'vertex-gemini-v1',
-          { executionMode: 'realtime' }
-        ).body
-      );
-      const compiledText = snap
-        .promptCompilation!.messages.flatMap((m) =>
-          m.content.map((p) => (p.type === 'text' ? p.text : ''))
-        )
-        .join('\n');
-
-      expect(compiledText, c.label).toContain(c.expectContractAttr);
-      expect(compiledText, c.label).not.toContain(c.forbidContractAttr);
-      expect(compiledText, c.label).toContain(c.expectScope);
-      expect(compiledText, c.label).toContain(c.expectAuthority);
-      expect(vertexStr, c.label).toContain(c.expectScope);
-      expect(vertexStr, c.label).toContain(c.expectAuthority);
-      // Preserves Phēmē Block 22 verbatim!
-      expect(compiledText, c.label).toContain('It is yours now, Phēmē.');
+      expect(store.product.stored('content', work.id).revision).toBe(work.revision);
     }
-  });
+  );
 
   test('Dual POV override (Lia L4) on Phēmē V6.1.1 & HYBRID_STRICT_UNVERIFIED caveat on legacy preset fallback', async () => {
     const store = makeStore();
@@ -1617,7 +1538,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       title: 'MCP 테스트 작품',
       description: '설명',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         premiseMd: '전제',
         worldMd: '세계관',
       },
@@ -1847,10 +1768,10 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       title: '자동 시점 테스트 작품',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         premiseMd: '안개 낀 항구 도시의 이야기.',
         worldMd: '항구와 오래된 찻집.',
-        defaultPolicy: defaultCreativePolicy('novel'),
+        policy: { perspective: { distance: 'auto', person: 'auto' } },
       },
     }) as NativeWorkContent;
     const chat = store.createChat('자동 시점 채팅', { botId: workAuto.id });
@@ -2017,7 +1938,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
 
     const objVoices = selectVoicesForCast(visibleObjective, objCast.cast, {
       policy: {
-        ...fx.work.work.defaultPolicy,
+        ...resolveCreativePolicy(undefined, fx.work.work.policy),
         perspective: { person: 'third', distance: 'objective', unreliableNarrator: false },
       },
       request: '찻집 문이 조용히 열렸다.',
@@ -2052,7 +1973,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       title: '네이티브 번역·의상 투영 작품',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         premiseMd: '도시의 밤',
         worldMd: '학원 도시',
         translationInstructionsMd: '작품 공통 지침: 담백한 한국어 문어체를 유지한다.',
@@ -2181,7 +2102,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       title: '0-엔티티 번역 작품',
       description: '',
       work: {
-        ...createEmptyNativeWork('novel'),
+        ...createEmptyNativeWork(),
         translationInstructionsMd: '엔티티 없이도 번역 지침 유지',
         extraTranslationTerms: [{ source: 'Aether', target: '에테르' }],
       },

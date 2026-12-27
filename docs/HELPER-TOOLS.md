@@ -1,5 +1,7 @@
 # 도우미 도구
 
+네이티브 작품의 집필 방식과 서술권은 창작 프리셋의 `/program/defaultPolicy`에서 정해요. 작품에서 유지할 구도·시점·형식·인식 경계 등만 `/work/policy`에 지정하세요. 예를 들어 `resource_patch`로 `/work/policy/context/epistemicMode`를 `strict`로 설정하면 다른 값은 그대로 프롬프트를 따라요. 예전 `/work/defaultPolicy`와 `/work/policyInheritance`도 저장·수정 시 변환하며, 옛 모드·서술권 지정은 적용하지 않아요.
+
 도우미는 Antigravity(ACP)에서 14개 도구(공통 도구 13개 + 나노바나나 `image_studio`)로 채팅과 서재 자료를 조회·수정해요. 삭제는 항상 확인하고, 유료 생성은 **설정 → 에이전트와 구독 → 유료 생성 전에 확인**을 켰을 때 승인 카드를 보여줘요. [도우미 작업과 대화](USAGE.md#도우미-작업과-대화)
 
 ## 도우미가 할 수 있는 일

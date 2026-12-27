@@ -40,7 +40,7 @@ const ZERO_USAGE = {
 };
 
 function createNativeBot(store: Store) {
-  const work = createEmptyNativeWork('roleplay');
+  const work = createEmptyNativeWork();
   work.premiseMd = '별관 동아리실 이야기.';
   work.worldMd = '학교 뒤편 별관.';
   return store.product.content({

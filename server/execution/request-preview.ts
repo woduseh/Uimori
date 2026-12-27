@@ -7,7 +7,7 @@ import {
   promptCacheOptimizePromptEnabled,
 } from '../../core/chat-settings.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
-import type { CreativePolicy } from '../../core/creative-policy.js';
+import { resolveCreativePolicy, type CreativePolicy } from '../../core/creative-policy.js';
 import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
 import { DEFAULT_LORE_CONTEXT } from '../../core/lore-context.js';
 import {
@@ -64,7 +64,9 @@ function buildDeliveryReceipt(
   const policy: CreativePolicy | undefined =
     snapshot.narrative?.effectivePolicy ??
     (compilation && 'meta' in compilation ? compilation.meta?.creativePolicy : undefined) ??
-    snapshot.profile?.nativeWork?.work.defaultPolicy;
+    (snapshot.profile?.nativeWork
+      ? resolveCreativePolicy(undefined, snapshot.profile.nativeWork.work.policy)
+      : undefined);
   if (!compilation && !policy && !snapshot.narrative) return undefined;
 
   const traceById = new Map((compilation?.trace ?? []).map((item) => [item.blockId, item]));
@@ -505,9 +507,6 @@ export async function inspectNextRequest(
           : {}),
         ...(snapshot.narrative ? { factCount: snapshot.narrative.factCount } : {}),
         ...(snapshot.narrative ? { openThreadCount: snapshot.narrative.openThreadCount } : {}),
-        ...(snapshot.narrative?.responseUnitNormalized
-          ? { responseUnitNormalized: snapshot.narrative.responseUnitNormalized }
-          : {}),
         ...(snapshot.readScope ? { readScopeMode: snapshot.readScope.mode } : {}),
         ...(snapshot.narrative?.timeAnchor ? { timeAnchor: snapshot.narrative.timeAnchor } : {}),
         ...(snapshot.narrative?.flashbackSceneNumber !== undefined

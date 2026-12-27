@@ -190,7 +190,7 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
       makeImg('cg_secret', 'Secret CG'),
     ];
     const work: NativeWork = {
-      ...createEmptyNativeWork('roleplay'),
+      ...createEmptyNativeWork(),
       premiseMd: '동아리방의 오후',
       worldMd: '현대 학원',
       images,
@@ -284,7 +284,7 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
     expect(validated.presentation?.reader?.prose?.divider).toBe('camellia');
     expect(validated.visuals?.presets?.opening_club?.backdropImageId).toBe('bg_club_day');
     expect(usesNativeWorkV5Fields(validated)).toBe(true);
-    expect(usesNativeWorkV5Fields(createEmptyNativeWork('roleplay'))).toBe(false);
+    expect(usesNativeWorkV5Fields(createEmptyNativeWork())).toBe(false);
 
     const readerPres = toReaderWorkPresentation(validated.presentation, validated.visuals);
     expect(readerPres?.reader?.prose?.surface).toBe('stationery');
@@ -296,7 +296,7 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
   });
 
   test('rejects invalid enums, limit violations, dangling image/preset refs, and forbidden keys', () => {
-    const base = createEmptyNativeWork('roleplay');
+    const base = createEmptyNativeWork();
     const img = makeImg('img-1');
 
     // guideMd > 12,000 chars
@@ -354,7 +354,7 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
 
   test('prunes and remaps image IDs, entity IDs, and epistemic IDs fail-closed across visuals and openings', () => {
     const work: NativeWork = {
-      ...createEmptyNativeWork('roleplay'),
+      ...createEmptyNativeWork(),
       images: [makeImg('bg-1'), makeImg('actor-1'), makeImg('actor-2')],
       visuals: {
         assets: {
@@ -465,7 +465,7 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
       kind: 'bot',
       title: 'Plain Work',
       description: 'No v5 fields',
-      work: createEmptyNativeWork('roleplay'),
+      work: createEmptyNativeWork(),
     });
     const plainBundle = captureResourceBundle(
       sourceStore,
@@ -481,7 +481,7 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
       title: 'Visual Work v5',
       description: 'Has Native Visuals',
       work: {
-        ...createEmptyNativeWork('roleplay'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'bg_room',
@@ -1117,7 +1117,7 @@ describe('PR 1.3: Bug fixes — case-folding compression, direct blob URL leak c
       title: 'Leak Guard Work',
       description: 'Tests visibility gate end-to-end',
       work: {
-        ...createEmptyNativeWork('roleplay'),
+        ...createEmptyNativeWork(),
         images: [
           {
             id: 'pub_img',
