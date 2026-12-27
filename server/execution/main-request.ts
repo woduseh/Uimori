@@ -33,7 +33,8 @@ import {
 } from '../../core/semantic-prompt-ir.js';
 import {
   STORY_WRITEBACK_GUIDANCE,
-  STREAM_WRITEBACK_GUIDANCE,
+  writerWritebackContract,
+  type WriterSceneField,
   WRITER_WRITEBACK_SCHEMA,
 } from '../../core/writer-writeback.js';
 import {
@@ -55,25 +56,51 @@ import {
 } from '../../core/codex-protocol.js';
 
 export const STORY_SUBMIT_MAX_CHARS = SOURCE_TEXT_MAX_CHARS;
-export const STORY_SUBMIT_TOOL: ProviderTool = {
-  name: 'story.submit',
-  description:
-    'Submit the finished reader-facing fiction in content (no preface, analysis, or commentary), optionally accompanied by structured narrative/state writeback. Call alone to complete the run.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      content: {
-        type: 'string',
-        minLength: 1,
-        maxLength: STORY_SUBMIT_MAX_CHARS,
-        description: 'The finished fiction as the reader should see it.',
+function storySubmitTool(writeback?: Json): ProviderTool {
+  return {
+    name: 'story.submit',
+    description: writeback
+      ? 'Submit the finished reader-facing fiction in content (no preface, analysis, or commentary), optionally accompanied by structured narrative/state writeback. Call alone to complete the run.'
+      : 'Submit the finished reader-facing fiction in content (no preface, analysis, or commentary). Call alone to complete the run.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        content: {
+          type: 'string',
+          minLength: 1,
+          maxLength: STORY_SUBMIT_MAX_CHARS,
+          description: 'The finished fiction as the reader should see it.',
+        },
+        ...(writeback ? { writeback } : {}),
       },
-      writeback: WRITER_WRITEBACK_SCHEMA,
+      required: ['content'],
+      additionalProperties: false,
     },
-    required: ['content'],
-    additionalProperties: false,
-  },
-};
+  };
+}
+
+// Non-semantic Risu programs retain their existing optional submission schema.
+export const STORY_SUBMIT_TOOL = storySubmitTool(WRITER_WRITEBACK_SCHEMA);
+
+function semanticWriteback(snapshot: RunSnapshot) {
+  // Only authored resources and exported hooks can change the stable prefix.
+  // Never branch on this turn's cast, disclosed secrets, ledger counts or state values.
+  const work = snapshot.profile?.nativeWork?.work;
+  const graph = Boolean(snapshot.narrative?.canonEntityIndexMd);
+  const managed = snapshot.narrative?.scriptStateOwner === 'script';
+  const fields: WriterSceneField[] = [];
+  if (graph) fields.push('location');
+  if (work && !managed) {
+    if (graph) fields.push('outfits');
+    if (work.audio?.tracks?.some((track) => track.kind === 'bgm')) fields.push('bgm');
+    if (work.controls?.length || snapshot.profile?.workSession?.fields.length)
+      fields.push('controls');
+    if (snapshot.narrative?.scriptStateOwner === 'writer' || (graph && !work.scripts))
+      fields.push('state', 'appendState');
+  }
+  return writerWritebackContract(graph, fields);
+}
+
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 export function storySubmissionEnabled(snapshot: RunSnapshot): boolean {
   return snapshot.promptCompilation?.execution?.storySubmission === true;
@@ -98,6 +125,7 @@ export function buildMainProviderRequest(
   const input = buildMainInput(fixed, options.results ?? []),
     terminal = storySubmissionEnabled(fixed);
   const readTools = [...input.tools];
+  const writeback = isSemantic ? semanticWriteback(fixed) : undefined;
 
   if (terminal) input.tools = [...input.tools, STORY_SUBMIT_TOOL.name];
   let contract = input.contract;
@@ -118,11 +146,9 @@ export function buildMainProviderRequest(
   if (terminal) {
     contract +=
       '\nSubmit the finished story via story.submit (plain final text also works as fallback).';
-    if (isSemantic) {
-      contract += '\n' + STORY_WRITEBACK_GUIDANCE;
-    }
-  } else if (isSemantic) {
-    contract += '\n' + STREAM_WRITEBACK_GUIDANCE;
+    if (writeback) contract += '\n' + STORY_WRITEBACK_GUIDANCE;
+  } else if (writeback) {
+    contract += '\n' + writeback.stream;
   }
   const knowledge = readTools.includes('knowledge.read');
   if (knowledge) contract += '\n' + CATALOG_READ_GUIDANCE;
@@ -155,7 +181,9 @@ export function buildMainProviderRequest(
         ...MAIN_READ_TOOLS.filter((tool) => input.tools.includes(tool.name)).map((tool) =>
           structuredClone(tool)
         ),
-        ...(terminal ? [structuredClone(STORY_SUBMIT_TOOL)] : []),
+        ...(terminal
+          ? [structuredClone(isSemantic ? storySubmitTool(writeback?.schema) : STORY_SUBMIT_TOOL)]
+          : []),
       ],
     },
     generation: mainGenerationFromModel(target, target.connection.protocol),

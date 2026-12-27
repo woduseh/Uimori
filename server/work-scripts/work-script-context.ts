@@ -97,7 +97,7 @@ export async function attachWorkScriptProjectContext(
     allowBotAssets: botAssetsEnabled(snapshot.settings),
   });
 
-  if (!projected.ok) return snapshot;
+  const { scriptStateOwner } = projected;
 
   const sections: string[] = [];
   if (projected.briefingMd) sections.push(projected.briefingMd);
@@ -113,6 +113,8 @@ export async function attachWorkScriptProjectContext(
   }
 
   if (!scriptContextMd && nextTurnFrameMd === snapshot.narrative.turnFrameMd) {
+    if (scriptStateOwner)
+      return { ...snapshot, narrative: { ...snapshot.narrative, scriptStateOwner } };
     return snapshot;
   }
 
@@ -121,6 +123,7 @@ export async function attachWorkScriptProjectContext(
     narrative: {
       ...snapshot.narrative,
       turnFrameMd: nextTurnFrameMd,
+      ...(scriptStateOwner ? { scriptStateOwner } : {}),
       ...(scriptContextMd ? { scriptContextMd } : {}),
     },
   };
