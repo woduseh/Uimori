@@ -126,65 +126,53 @@ function protectTableCodePipes(line: string): string {
 const rubyPattern =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL represents a protected inline token, which cannot belong to validated ruby.
   /^<ruby>((?:(?:<rb>[^<>\n\u0000]+<\/rb>|[^<>\n\u0000]+)(?:<rp>[^<>\n\u0000]*<\/rp>)?<rt>[^<>\n\u0000]+<\/rt>(?:<rp>[^<>\n\u0000]*<\/rp>)?)+)<\/ruby>/u;
-const INLINE_TAG_NAMES = new Set([
-  'u',
-  'sup',
-  'sub',
-  'mark',
-  'small',
-  'b',
-  'i',
-  's',
-  'em',
-  'strong',
-  'del',
-  'ins',
-  'kbd',
-  'abbr',
-]);
 const safeDetailsTagPattern = /^<(\/)?(details(?:\s+open)?|summary)>/iu;
 const safeInlineSingleTagPattern =
   /^<(\/)?(u|sup|sub|mark|small|b|i|s|em|strong|del|ins|kbd|abbr)>/u;
 
-function matchNestedInlineHtml(rest: string): { raw: string; rendered: string } | null {
-  const open = /^<(u|sup|sub|mark|small|b|i|s|em|strong|del|ins|kbd|abbr)>/u.exec(rest);
-  if (!open) return null;
-  const lineEnd = rest.indexOf('\n');
-  const closePos = rest.indexOf(`</${open[1]!}>`, open[0].length);
-  if (closePos === -1 || (lineEnd !== -1 && closePos > lineEnd)) return null;
-  const stack: string[] = [open[1]!];
+function matchNestedInlineHtml(rest: string): { length: number; rendered: string } | null {
+  const open = safeInlineSingleTagPattern.exec(rest);
+  if (!open || open[1]) return null;
+  const stack = [open[2]!];
   let cursor = open[0].length;
-  let rendered = `<${open[1]!}>`;
+  let rendered = open[0];
+  // Don't search the remaining paragraph for each opening tag. The nesting
+  // limit bounds how many failed attempts can revisit the same text.
   while (cursor < rest.length && stack.length > 0) {
-    const ch = rest[cursor]!;
-    if (ch === '\n') return null;
-    if (ch === '<') {
-      const slice = rest.slice(cursor);
-      const br = /^<br\s*\/?>/u.exec(slice);
-      if (br) {
-        rendered += '<br>';
-        cursor += br[0].length;
-        continue;
-      }
-      const nextTag = safeInlineSingleTagPattern.exec(slice);
-      if (!nextTag || !INLINE_TAG_NAMES.has(nextTag[2]!)) return null;
-      if (nextTag[1]) {
-        if (stack.pop() !== nextTag[2]) return null;
-        rendered += `</${nextTag[2]!}>`;
-      } else {
-        if (stack.length >= 16) return null;
-        stack.push(nextTag[2]!);
-        rendered += `<${nextTag[2]!}>`;
-      }
-      cursor += nextTag[0].length;
+    if (rest[cursor] === '\n') return null;
+    if (rest[cursor] !== '<') {
+      const start = cursor;
+      while (cursor < rest.length && rest[cursor] !== '<' && rest[cursor] !== '\n') cursor++;
+      rendered += escapeHtml(rest.slice(start, cursor));
       continue;
     }
-    rendered += escapeHtml(ch);
-    cursor++;
+    const slice = rest.slice(cursor);
+    const br = /^<br\s*\/?>/u.exec(slice);
+    if (br) {
+      rendered += '<br>';
+      cursor += br[0].length;
+      continue;
+    }
+    const tag = safeInlineSingleTagPattern.exec(slice);
+    if (!tag) return null;
+    if (tag[1]) {
+      if (stack.pop() !== tag[2]) return null;
+    } else {
+      if (stack.length >= 16) return null;
+      stack.push(tag[2]!);
+    }
+    rendered += tag[0];
+    cursor += tag[0].length;
   }
-  if (stack.length !== 0) return null;
-  return { raw: rest.slice(0, cursor), rendered };
+  if (stack.length) return null;
+  // A <br> may span lines. Preserve the first-close-on-this-line rule,
+  // checking only the matched span.
+  const raw = rest.slice(0, cursor);
+  const lineEnd = raw.indexOf('\n');
+  if (lineEnd !== -1 && raw.indexOf(`</${open[2]}>`) > lineEnd) return null;
+  return { length: cursor, rendered };
 }
+
 const escapeHtml = (text: string) =>
   text.replace(
     /[&<>"']/gu,
@@ -230,7 +218,7 @@ function safeInlineHtml(children: Token[]): boolean {
       offset += br[0].length;
       continue;
     }
-    const tag = rest.match(/^<(\/?)(u|sup|sub|mark|small|b|i|s|em|strong|del|ins|kbd|abbr)>/u);
+    const tag = safeInlineSingleTagPattern.exec(rest);
     if (!tag) return false;
     if (tag[1]) {
       if (stack.pop() !== tag[2]) return false;
@@ -387,7 +375,7 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
     return result;
   });
   md.validateLink = (url) => !!safeProseLink(url);
-  const closers = new WeakMap<object, { tag: number; template: number }>();
+  const closers = new WeakMap<object, { tag: number; closingTag: number; template: number }>();
   md.inline.ruler.before('html_inline', 'reading_html', (state, silent) => {
     const readingEnv = state.env as ReadingEnvironment | undefined;
     const inlineView = readingEnv?.inlineCustomViewsByOffset?.get(
@@ -406,12 +394,16 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
     if (!['<', '{', '['].includes(state.src[state.pos])) return false;
     let last = closers.get(state);
     if (!last) {
-      last = { tag: state.src.lastIndexOf('>'), template: state.src.lastIndexOf('}}') };
+      last = {
+        tag: state.src.lastIndexOf('>'),
+        closingTag: state.src.lastIndexOf('</'),
+        template: state.src.lastIndexOf('}}'),
+      };
       closers.set(state, last);
     }
     const rest = state.src.slice(state.pos);
     const ruby = rest.match(rubyPattern);
-    const nested = !ruby ? matchNestedInlineHtml(rest) : null;
+    const nested = !ruby && state.pos < last.closingTag ? matchNestedInlineHtml(rest) : null;
     const br = !ruby && !nested ? rest.match(/^<br\s*\/?>/u) : null;
     const details = !ruby && !nested && !br ? rest.match(safeDetailsTagPattern) : null;
     const raw =
@@ -425,7 +417,7 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
         : null;
     const matchedLen =
       ruby?.[0].length ??
-      nested?.raw.length ??
+      nested?.length ??
       br?.[0].length ??
       details?.[0].length ??
       raw?.[0].length ??
