@@ -8,6 +8,7 @@ import { createEmptyNativeModule } from '../core/native-module.js';
 import { createEmptyNativePersona } from '../core/native-persona.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { listContents } from '../server/helper/helper-resource-tools.js';
+import { readContentNarrativeGraph } from '../server/library/narrative-graph-store.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { createTestStore, reopenTestStore } from './fixtures/story.js';
 
@@ -62,6 +63,20 @@ test('content listings search metadata before pagination, preserving folders and
     expected.filter((item) => item.id === work.id)
   );
   expect(hydrate).not.toHaveBeenCalled();
+});
+
+test('opening a graph only needs the visible owner revision, even if the graph itself is cached', () => {
+  const store = createTestStore();
+  const work = store.product.content({
+    format: NATIVE_WORK_FORMAT,
+    title: '등대',
+    work: createEmptyNativeWork(),
+  });
+  const stored = vi.spyOn(store.product, 'stored');
+  expect(readContentNarrativeGraph(store, work.id).contentRevision).toBe(work.revision);
+  store.db.prepare("INSERT INTO library_hidden(kind,id) VALUES('content',?)").run(work.id);
+  expect(() => readContentNarrativeGraph(store, work.id)).toThrow('LIBRARY_ITEM_DELETED');
+  expect(stored).not.toHaveBeenCalled();
 });
 
 test('module changes notify each dependent chat once across formats, reopens and rollbacks', () => {

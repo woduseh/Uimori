@@ -801,20 +801,20 @@ export function replaceNarrativeGraphInTransaction(
 }
 
 export function readContentNarrativeGraph(store: Store, contentId: string) {
-  const owner = store.product.available('content', contentId);
+  const contentRevision = store.product.assertAvailable('content', contentId);
   return {
     ...readNarrativeGraph(store.db, contentId),
-    contentRevision: owner.revision,
+    contentRevision,
   };
 }
 
 export function readEntity(store: Store, contentId: string, entityId: string) {
-  const owner = store.product.available('content', contentId);
+  const contentRevision = store.product.assertAvailable('content', contentId);
   const row = store.db
     .prepare('SELECT * FROM narrative_entities WHERE content_id=? AND id=?')
     .get(contentId, entityId) as Row | undefined;
   if (!row) throw new AppError(404, 'NARRATIVE_ENTITY_NOT_FOUND');
-  return { contentRevision: owner.revision, entity: mapEntityRow(row) };
+  return { contentRevision, entity: mapEntityRow(row) };
 }
 
 export type CreateEntityInput = {
@@ -1710,10 +1710,10 @@ function readEpistemicWithHolders(
 }
 
 export function readEpistemic(store: Store, contentId: string, epistemicId: string) {
-  const owner = store.product.available('content', contentId);
+  const contentRevision = store.product.assertAvailable('content', contentId);
   const epistemic = readEpistemicWithHolders(store.db, contentId, epistemicId);
   if (!epistemic) throw new AppError(404, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
-  return { contentRevision: owner.revision, epistemic };
+  return { contentRevision, epistemic };
 }
 
 export type CreateEpistemicInput = {

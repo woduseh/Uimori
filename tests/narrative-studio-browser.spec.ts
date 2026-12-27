@@ -232,6 +232,41 @@ test('NARRUI01 streamlined native work creator builds a zero-entity native-work-
   await expect(page.getByTestId('composer-flashback-banner')).toHaveCount(0);
 });
 
+test('studio opens with one body and graph read, then checks the saved version on a warm reopen', async ({
+  page,
+  request,
+}) => {
+  const title = `원고 불러오기 ${Date.now()}`;
+  const { content } = await seedNativeWork(request, title);
+  const bodyPath = `/api/content/${content.id}`;
+  const resourcePath = `/api/resources/content/${content.id}`;
+  const graphPath = `${bodyPath}/narrative-graph`;
+  const reads: string[] = [];
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname;
+    if (req.method() === 'GET' && [bodyPath, resourcePath, graphPath].includes(path))
+      reads.push(path);
+  });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  const card = library.locator('.library-open-content', { hasText: title }).first();
+  await card.click();
+  const studio = page.locator('.editor-studio');
+  const premise = studio.getByRole('textbox', { name: '작품의 출발점', exact: true });
+  await expect(premise).toBeEditable();
+  await selectEditorSection(studio, '인물과 세계');
+  await expect(studio.getByTestId('entity-graph-editor')).toBeVisible();
+  expect(reads.filter((path) => path !== graphPath)).toEqual([bodyPath]);
+  expect(reads.filter((path) => path === graphPath)).toHaveLength(1);
+  await studio.getByRole('button', { name: '서재 목록', exact: true }).click();
+  await expect(card).toBeVisible();
+  reads.length = 0;
+  await card.click();
+  await expect(studio).toBeVisible();
+  await expect.poll(() => reads.filter((path) => path !== graphPath)).toEqual([resourcePath]);
+});
+
 test('NARRUI02 entity graph CRUD syncs revisions without 409 conflicts and preserves unsaved prose drafts', async ({
   page,
   request,
