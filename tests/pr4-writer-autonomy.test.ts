@@ -399,6 +399,12 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       name: '이안',
       voiceProfile: { baselineMd: '부재 중인 인물' },
     }).entity;
+    const threadOnly = createEntity(store, work.id, {
+      slug: 'thread_only',
+      kind: 'character',
+      name: '다온',
+      voiceProfile: { baselineMd: '사건에만 연결된 인물' },
+    }).entity;
     const focalInteriorSeed = createVoiceSeed(store, work.id, {
       entityId: focal.id,
       channel: 'interior',
@@ -456,6 +462,7 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       { entityId: present.id, role: 'present', reason: 'opening-staging' },
       { entityId: reference.id, role: 'reference', reason: 'request' },
       { entityId: absent.id, role: 'absent', reason: 'opening-staging' },
+      { entityId: threadOnly.id, role: 'reference', reason: 'open-thread' },
     ] as const;
     const voicesFor = (
       distance: 'limited' | 'omniscient' | 'objective',

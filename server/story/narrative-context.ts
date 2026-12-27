@@ -1,6 +1,5 @@
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import {
-  sceneParticipants,
   selectActiveCast,
   type CastSelection,
   type CastSelectionResult,
@@ -460,7 +459,7 @@ export function resolveNarrativeContext(
   // Keep turn-dependent voices out of the public prefix, and skip examples already there.
   const canon = buildCanonEntityIndex(visible, { voiceMode: effectivePolicy.context.voice });
   const { markdown: canonEntityIndexMd, indexedEntityIds } = canon;
-  const voices = selectVoicesForCast(visible, sceneParticipants(castResult.cast), {
+  const voices = selectVoicesForCast(visible, castResult.cast, {
     policy: effectivePolicy,
     request: snapshot.request,
     openingStaging,

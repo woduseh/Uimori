@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { afterEach, describe, expect, test } from 'vitest';
 import { libraryOperations } from '#contracts/operations';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
-import type { NarrativeCastReceiptEntry } from '../core/narrative-ledger.js';
+import type { CastSelection } from '../core/cast-selection.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import { isNativeCreativeProgram } from '../core/creative-preset.js';
 import {
@@ -16,6 +16,7 @@ import {
   projectWriterVisualPalette,
   resolveWorkVisualPresentation,
   selectVisualScene,
+  toFrozenVisualScene,
 } from '../core/native-visual-scene.js';
 import {
   buildNativeVisualCatalog,
@@ -116,8 +117,8 @@ function putTestImg(
   };
 }
 
-function makeCast(entityId: string, role: NarrativeCastReceiptEntry['role']) {
-  return { entityId, role };
+function makeCast(entityId: string, role: CastSelection['role']): CastSelection {
+  return { entityId, role, reason: role === 'focal' ? 'author-focal' : 'opening-staging' };
 }
 
 const PROVIDERS = [
@@ -715,7 +716,7 @@ function createRichVisualWork(store: ReturnType<typeof createTestStore>) {
 }
 
 describe('PR 2.1: selectVisualScene, projectWriterVisualPalette, compileSceneVisualState', () => {
-  test('strictly separates physical cast (focal/present) from non-physical roles (references and historical roles) and honors group-chat mode: none', () => {
+  test('separates physical cast from references and absences and honors group-chat mode: none', () => {
     const store = createTestStore();
     const { work, entities } = createRichVisualWork(store);
     const allEntities: NativeVisualEntityLike[] = [
@@ -772,8 +773,8 @@ describe('PR 2.1: selectVisualScene, projectWriterVisualPalette, compileSceneVis
         makeCast(entities.cheolmin.id, 'present'),
         makeCast(entities.extra1.id, 'present'),
         makeCast(entities.extra2.id, 'present'),
-        makeCast(entities.hinano.id, 'remote'),
-        makeCast(entities.eunha.id, 'mentioned'),
+        { entityId: entities.hinano.id, role: 'reference', reason: 'request' },
+        makeCast(entities.eunha.id, 'absent'),
       ],
       activeLocationId: entities.locClub.id,
     });
@@ -786,26 +787,26 @@ describe('PR 2.1: selectVisualScene, projectWriterVisualPalette, compileSceneVis
       entities.cheolmin.id,
     ]);
     expect(mixedScene.physicalCastIds).toHaveLength(5);
-    expect(mixedScene.remoteCastIds).toEqual([entities.hinano.id]);
+    expect(mixedScene).not.toHaveProperty('remoteCastIds');
     expect(mixedScene.initial.actors.some((a) => a.entityId === entities.hinano.id)).toBe(false);
 
-    // 3) Only references and historical roles present -> 0 physical stage actors!
+    // 3) Only the direct request can supply an optional illustration cue.
     const nonPhysicalOnly = selectVisualScene({
       catalog,
       visuals: work.work.visuals,
       entities: allEntities,
       cast: [
-        makeCast(entities.hana.id, 'remote'),
-        makeCast(entities.yujin.id, 'mentioned'),
+        { entityId: entities.hana.id, role: 'reference', reason: 'recent-scene' },
+        { entityId: entities.yujin.id, role: 'reference', reason: 'open-thread' },
         makeCast(entities.cheolmin.id, 'absent'),
-        makeCast(entities.extra1.id, 'background'),
-        { ...makeCast(entities.hinano.id, 'reference'), reason: 'request' },
+        { entityId: entities.extra1.id, role: 'reference', reason: 'work-default' },
+        { entityId: entities.hinano.id, role: 'reference', reason: 'request' },
       ],
       activeLocationId: entities.locClub.id,
     });
     expect(nonPhysicalOnly.initial.actors).toEqual([]);
     expect(nonPhysicalOnly.physicalCastIds).toEqual([]);
-    expect(nonPhysicalOnly.remoteCastIds).toEqual([entities.hana.id]);
+    expect(toFrozenVisualScene(nonPhysicalOnly)).not.toHaveProperty('remoteCastIds');
     expect(nonPhysicalOnly.referenceActors?.map((actor) => actor.entityId)).toEqual([
       entities.hinano.id,
     ]);

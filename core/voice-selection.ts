@@ -40,8 +40,10 @@ export function selectVoicesForCast(
     narration === 'omniscient' || (narration === 'limited' && focalEntityId === id);
   const entities = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const voices = new Map<string, SelectedEntityVoice>();
-  for (const { entityId, role } of cast) {
-    if (role === 'absent') continue;
+  // A requested or default speaker can supply voice without being there
+  // to observe the scene. A thread link alone does not select a speaker.
+  for (const { entityId, role, reason } of cast) {
+    if (role === 'absent' || reason === 'open-thread') continue;
     const entity = entities.get(entityId);
     if (!entity) continue;
     const profile = { ...entity.voiceProfile };

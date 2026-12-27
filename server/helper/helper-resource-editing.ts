@@ -1216,7 +1216,8 @@ export function patchHelperResource(
     );
   const effectiveRevision = current.revision;
   const original = editableResource(kind, current);
-  const isNativeWork = kind === 'content' && isNativeWorkContent(current as Content);
+  const model = structuredClone(original) as ResourceModel;
+  const isNativeWork = kind === 'content' && isNativeWorkContent(model);
   const isNativePersona = kind === 'content' && isNativePersonaContent(current as Content);
   const isNativeModule = kind === 'content' && isNativeModuleContent(current as Content);
   const contentFormat = isNativeWork
@@ -1226,7 +1227,6 @@ export function patchHelperResource(
       : isNativeModule
         ? ('native-module-v1' as const)
         : null;
-  const model = structuredClone(original) as ResourceModel;
   if (kind === 'content' && !contentFormat && !sourceFor(current as Content))
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'This resource has no native source');
   const rawInputChanges = rawChanges as Change[];
@@ -1318,7 +1318,11 @@ export function patchHelperResource(
           if (change.op === 'set' && allowedValue(change.value)) {
             if (segments[2] === 'mode' || segments[2] === 'authorship') continue;
             if (segments.length === 2) {
-              const normalized = normalizeLegacyWorkPolicy({ defaultPolicy: change.value });
+              // Include earlier edits in this batch when preserving unchanged pins.
+              const normalized = normalizeLegacyWorkPolicy(
+                { defaultPolicy: change.value },
+                model.work?.policy
+              );
               change.value = (normalized as JsonObject).policy ?? {};
             }
           }
@@ -1574,7 +1578,7 @@ export function patchHelperResource(
       patchFailure(changeIndex, input, error);
     }
   }
-  if (isNativeWork && isNativeWorkContent(model)) {
+  if (isNativeWork) {
     try {
       // Apply inheritance to the completed batch, independent of patch order.
       model.work = normalizeLegacyWorkPolicy(model.work) as typeof model.work;
