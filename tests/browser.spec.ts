@@ -15,6 +15,7 @@ import {
 } from './fixtures/browser-viewports.js';
 import { fixtureTranscript, postFixtureChat } from './fixtures/chat.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
+import { activityAcknowledgementKey } from '../core/activity-feed.js';
 import { splitSourceBlocks } from '../core/source-blocks.js';
 import { control, resetControls, startNativeBot } from './fixtures/browser-test.js';
 import { captureThemes, visualReview } from './fixtures/visual-review.js';
@@ -86,6 +87,78 @@ async function editSceneRequest(page: Page) {
   await scene.getByLabel('요청 및 컨텍스트 메뉴', { exact: true }).click();
   await scene.getByRole('button', { name: '요청 수정', exact: true }).click();
   return scene.getByRole('textbox', { name: '요청 수정 내용', exact: true });
+}
+
+for (const representation of ['original', 'translation'] as const) {
+  test(`activity navigation confirms just the visible ${representation} even after the drawer closes`, async ({
+    page,
+    request,
+  }) => {
+    const empty = await postFixtureChat(request, { data: { title: '바닷가의 편지' } });
+    const transcript = await fixtureTranscript(request, await empty.json());
+    transcript.entries.push({ request: '', text: 'A letter.', translation: '편지 한 통.' });
+    const imported = await request.post('/api/chats/import-transcript', {
+      data: { transcript, idempotencyKey: randomUUID() },
+    });
+    expect(imported.ok()).toBe(true);
+    const { chat } = await imported.json();
+    const source = (await detail(request, chat.id)).sources[0];
+    const kind = representation === 'original' ? 'main' : 'translation';
+    const key = activityAcknowledgementKey({ kind, id: source.id, generation: 1 });
+    const result = {
+      chatId: chat.id,
+      sourceId: source.id,
+      acknowledgementKey: key,
+      kind,
+      representation,
+      status: 'completed',
+      at: new Date().toISOString(),
+      actionable: false,
+      canAcknowledge: true,
+    };
+    const confirmations: string[][] = [];
+    const path = `/api/chats/${chat.id}/activity-acknowledgements`;
+    page.on('request', (req) => {
+      if (new URL(req.url()).pathname === path && req.method() === 'POST')
+        confirmations.push(req.postDataJSON().keys);
+    });
+    await page.route('**/api/activity-feed', (route) =>
+      route.fulfill({ json: { items: confirmations.length ? [] : [result], running: [] } })
+    );
+    const mobile = representation === 'translation';
+    await page.setViewportSize({
+      width: mobile ? MOBILE_WIDTH : DESKTOP_WIDTH,
+      height: MOBILE_HEIGHT,
+    });
+    await page.goto('/');
+    if (mobile)
+      await page
+        .getByRole('button', { name: /^탐색 메뉴/ })
+        .first()
+        .click();
+    await page.getByRole('tab', { name: /^활동,/ }).click();
+    const link = page.locator('.activity-nav-link').filter({ has: page.locator('.is-success') });
+    await expect(link).toBeVisible();
+    const hidden = await page.addStyleTag({
+      content: '[data-testid="source"] { display: none !important }',
+    });
+    await link.click();
+    const scene = page.getByTestId('source');
+    await expect(scene).toHaveAttribute('data-representation', representation);
+    await expect(scene).not.toBeInViewport();
+    expect(confirmations).toEqual([]);
+    await hidden.evaluate((node) => {
+      node.parentNode?.removeChild(node);
+    });
+    await expect(scene).toBeInViewport();
+    await expect.poll(() => confirmations, { timeout: 4500 }).toEqual([[key]]);
+    await expect.poll(async () => (await request.get(path)).json()).toMatchObject({ keys: [key] });
+    for (const mode of mobile ? ['원문 보기', '번역 보기'] : ['번역 보기', '원문 보기']) {
+      await scene.getByRole('button', { name: mode, exact: true }).click();
+    }
+    await expect(scene).toHaveAttribute('data-representation', representation);
+    expect(confirmations).toEqual([[key]]);
+  });
 }
 
 test('standalone manuscript shows the opening and edits its request without a run', async ({

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { personalWorkspaceEndpoints } from '#contracts';
 import type { ActivityFeed, ActivityFeedItem } from '../../../core/activity-feed.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -15,10 +15,6 @@ function groupByChat(items: ActivityFeedItem[]) {
   return result;
 }
 
-export const activityViewedEvent = 'uimori-activity-result-visible';
-
-type Viewed = { chatId: string; sourceId: string; representation: 'original' | 'translation' };
-
 async function fetchVisibleActivityFeed(signal?: AbortSignal): Promise<ActivityFeed> {
   return (await callEndpoint(
     personalWorkspaceEndpoints.readActivityFeed,
@@ -27,11 +23,9 @@ async function fetchVisibleActivityFeed(signal?: AbortSignal): Promise<ActivityF
   )) as ActivityFeed;
 }
 
-export function useActivityFeed() {
+export function useActivityFeed(onError: (message: string) => void) {
   const queryClient = useQueryClient();
   const streamDown = useLiveStreamDown();
-  const [ackError, setAckError] = useState<string | null>(null);
-  const pendingViews = useRef(new Set<string>());
   const inFlight = useRef(new Set<string>());
 
   const query = useQuery({
@@ -45,8 +39,7 @@ export function useActivityFeed() {
   });
 
   const feed = query.data ?? EMPTY_FEED;
-  const error =
-    ackError ?? (query.error ? toUiMessage(query.error, '활동을 불러오지 못했어요.') : null);
+  const error = query.error ? toUiMessage(query.error, '활동을 불러오지 못했어요.') : null;
 
   const refresh = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.activityFeed });
@@ -91,43 +84,14 @@ export function useActivityFeed() {
               }
             : current
         );
-        setAckError(null);
       } catch (reason) {
-        setAckError(toUiMessage(reason, '확인 상태를 저장하지 못했어요.'));
+        onError(toUiMessage(reason, '확인 상태를 저장하지 못했어요.'));
       } finally {
         for (const item of eligible) inFlight.current.delete(item.acknowledgementKey);
       }
     },
-    [queryClient]
+    [queryClient, onError]
   );
 
-  const handleViewed = useEffectEvent((target: Viewed) => {
-    const matches = feed.items.filter(
-      (item) =>
-        pendingViews.current.has(item.acknowledgementKey) &&
-        item.chatId === target.chatId &&
-        item.sourceId === target.sourceId &&
-        item.representation === target.representation &&
-        item.status === 'completed'
-    );
-    if (matches.length) void acknowledge(matches);
-  });
-
-  useEffect(() => {
-    const visible = (event: Event) => {
-      const target = (event as CustomEvent<Viewed>).detail;
-      if (target) handleViewed(target);
-    };
-    window.addEventListener(activityViewedEvent, visible);
-    return () => {
-      window.removeEventListener(activityViewedEvent, visible);
-    };
-  }, []);
-
-  const inspect = (item: ActivityFeedItem) => {
-    if (item.status !== 'completed' || !item.sourceId) return;
-    pendingViews.current.add(item.acknowledgementKey);
-  };
-
-  return { feed, error, acknowledge, refresh, inspect };
+  return { feed, error, acknowledge, refresh };
 }

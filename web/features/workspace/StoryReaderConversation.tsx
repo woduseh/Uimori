@@ -2,7 +2,7 @@ import { memo, useMemo } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import { canAcceptPartialRunAtHead } from '../../../core/partial-run-recovery.js';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
-import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { ReaderNavigationTarget } from '../reader/reader-navigation.js';
 import type {
   Job,
   ReaderActivity,
@@ -67,7 +67,7 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
   jobs: Job[];
   illustrations: Illustration[];
   activities: ReaderActivity[];
-  readerTarget?: ReaderTarget;
+  readerTarget?: ReaderNavigationTarget;
   branchInfo?: SceneBranchInfo;
   run?: ReaderRun;
   canChangePackageStart: boolean;

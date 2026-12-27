@@ -144,7 +144,7 @@ export const BotNavigation = memo(function BotNavigation(
   } = props;
   const [view, setView] = useState(readView);
   const modePanelId = useId();
-  const activityFeed = useActivityFeed();
+  const activityFeed = useActivityFeed(onError);
   const activities = chatActivitySummaries(activityFeed.feed.running);
   const unreadChats = new Set(activityFeed.feed.items.map((item) => item.chatId)).size;
   const setMode = (mode: View['mode']) => setView((current) => ({ ...current, mode }));
@@ -680,8 +680,7 @@ export const BotNavigation = memo(function BotNavigation(
               copyingChats={props.copyingChats}
               onChatsChanged={props.onChatsChanged}
               onError={props.onError}
-              onAcknowledge={(items) => void activityFeed.acknowledge(items)}
-              onInspect={activityFeed.inspect}
+              onAcknowledge={activityFeed.acknowledge}
               onRetry={() => void activityFeed.refresh()}
             />
           )}

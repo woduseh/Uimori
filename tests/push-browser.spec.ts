@@ -167,6 +167,14 @@ test('PWUI07 a worker notification focuses a semantic scene without reloading; a
 }, info) => {
   const first = await createReadingChat(request, `알림 현재 원고 ${Date.now()}`, 2);
   const next = await createReadingChat(request, `알림 이동 원고 ${Date.now()}`, 2);
+  // Transcript imports can create both scenes in the same millisecond.
+  // Detail rows break timestamp ties by UUID, not by manuscript order.
+  const firstScene = first.detail.sources.find((source) => source.parentRevision === null)!;
+  const nextScene = next.detail.sources.find(
+    (source) => source.id === next.detail.chat.headRevision
+  )!;
+  expect(firstScene.text).toContain('Scene 1.');
+  expect(nextScene.text).toContain('Scene 2.');
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 1000 });
   await page.goto(`/?chat=${first.chat.id}`);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -174,7 +182,7 @@ test('PWUI07 a worker notification focuses a semantic scene without reloading; a
   await sourceAction(scene, '원문 보기');
   await sourceAction(scene, '원문 수정');
   const editor = scene.getByRole('textbox', { name: '원문 수정 내용', exact: true });
-  await expect(editor).toHaveValue(first.detail.sources[0].text);
+  await expect(editor).toHaveValue(firstScene.text);
   await editor.fill('저장하지 않은 원고 초안');
   const before = page.url();
   const initialDocument = await page.evaluate(() => {
@@ -193,7 +201,7 @@ test('PWUI07 a worker notification focuses a semantic scene without reloading; a
     },
     {
       chatId: next.chat.id,
-      sourceId: next.detail.sources[1].id,
+      sourceId: nextScene.id,
       representation: 'translation',
     }
   );
@@ -210,17 +218,15 @@ test('PWUI07 a worker notification focuses a semantic scene without reloading; a
     .getByRole('button', { name: '초안 버리고 닫기', exact: true })
     .click();
   await banner.getByRole('button', { name: '알림으로 이동', exact: true }).click();
-  await expect
-    .poll(() => new URL(page.url()).searchParams.get('source'))
-    .toBe(next.detail.sources[1].id);
-  await expect(page.locator(`[data-source-id="${next.detail.sources[1].id}"]`)).toHaveAttribute(
+  await expect.poll(() => new URL(page.url()).searchParams.get('source')).toBe(nextScene.id);
+  await expect(page.locator(`[data-source-id="${nextScene.id}"]`)).toHaveAttribute(
     'data-representation',
     'translation'
   );
   expect(await page.evaluate(() => Reflect.get(window, 'notificationDocumentIdentity'))).toBe(
     initialDocument
   );
-  const markedScene = page.locator(`[data-source-id="${next.detail.sources[1].id}"]`);
+  const markedScene = page.locator(`[data-source-id="${nextScene.id}"]`);
   await markedScene.getByRole('button', { name: '책갈피 추가', exact: true }).click();
   await markedScene.getByRole('button', { name: '책갈피 추가됨, 메모 편집', exact: true }).click();
   const bookmarkEditor = page.getByRole('dialog', { name: '책갈피 편집', exact: true });
@@ -238,7 +244,7 @@ test('PWUI07 a worker notification focuses a semantic scene without reloading; a
     },
     {
       chatId: first.chat.id,
-      sourceId: first.detail.sources[0].id,
+      sourceId: firstScene.id,
       representation: 'original',
     }
   );

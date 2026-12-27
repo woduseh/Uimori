@@ -13,7 +13,11 @@ import { liveStream } from '../../lib/live-stream.js';
 import { readPresentationChoice } from '../../lib/presentation-settings.js';
 import { readReaderPage } from '../reader/reader-blocks.js';
 import { dispatchWorkAudioCommand } from '../reader/work-audio-events.js';
-import type { ReaderNavigation, ReaderNavigationAction } from '../reader/reader-navigation.js';
+import type {
+  ReaderNavigation,
+  ReaderNavigationAction,
+  ReaderNavigationTarget,
+} from '../reader/reader-navigation.js';
 import {
   type ReaderNavigationPosition,
   retainReaderNavigation,
@@ -148,10 +152,10 @@ export function useReaderLoader({
   view: ReaderNavigation;
   navigation: { current: ReaderNavigation };
   reader: RefObject<HTMLDivElement | null>;
-  readerTarget: ReaderTarget | null;
-  setReaderTarget: React.Dispatch<React.SetStateAction<ReaderTarget | null>>;
+  readerTarget: ReaderNavigationTarget | null;
+  setReaderTarget: React.Dispatch<React.SetStateAction<ReaderNavigationTarget | null>>;
   navigate: (action: ReaderNavigationAction) => void;
-  openTarget: (target: ReaderTarget, replace?: boolean) => void;
+  openTarget: (target: ReaderNavigationTarget, replace?: boolean) => void;
   setChats: (updater: (old: Chat[]) => Chat[]) => void;
   loadChats: () => Promise<void>;
   setError: (value: string | Error | null) => void;

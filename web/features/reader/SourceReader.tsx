@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { extractStandaloneCustomViewTag } from '../../../core/custom-views.js';
 import type { Illustration, IllustrationDirectingMode } from '../../../core/illustration.js';
-import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { ReaderNavigationTarget } from './reader-navigation.js';
 import { visibleTranslationJob } from '../../../core/translation-display.js';
 import type { Job, ReaderRun, SceneBranchInfo, Source } from '../../../core/types.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -37,7 +37,6 @@ import { deferredPanel } from '../../ui/deferredPanel.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { useTransientNotice } from '../../ui/TransientNotice.js';
 import { UiError } from '../../lib/ui-error.js';
-import { activityViewedEvent } from '../workspace/useActivityFeed.js';
 import type { SelectionRevisionTarget } from './useSelectionRevision.js';
 import { registerSceneInteraction } from './reader-interaction-hub.js';
 import { SceneActionBar } from './SceneActionBar.js';
@@ -147,7 +146,7 @@ type ReaderProps = {
   jobs: Job[];
   illustrations?: Illustration[];
   latest?: boolean;
-  readerTarget?: ReaderTarget;
+  readerTarget?: ReaderNavigationTarget;
   branchInfo?: SceneBranchInfo;
   run?: ReaderRun;
   startSelection?: PackageStartSelection;
@@ -278,25 +277,19 @@ const SourceReaderContent = memo(function SourceReaderContent({
   );
 
   useEffect(() => {
-    if (readerTarget?.sourceId === source.id && readerTarget.representation !== mode) return;
     const node = container.current;
-    if (!node || !('IntersectionObserver' in window)) return;
-    let sent = false;
+    const onVisible = readerTarget?.onVisible;
+    if (!node || !onVisible || readerTarget.representation !== mode) return;
     const observer = new IntersectionObserver((entries) => {
-      if (sent || !entries.some((entry) => entry.isIntersecting)) return;
-      sent = true;
-      window.dispatchEvent(
-        new CustomEvent(activityViewedEvent, {
-          detail: { chatId: source.chatId, sourceId: source.id, representation: mode },
-        })
-      );
+      if (!entries.some((entry) => entry.isIntersecting)) return;
       observer.disconnect();
+      onVisible();
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [source.chatId, source.id, mode, readerTarget]);
+  }, [mode, readerTarget]);
 
-  const appliedTarget = useRef<ReaderTarget | undefined>(undefined);
+  const appliedTarget = useRef<ReaderNavigationTarget | undefined>(undefined);
   const targetTranslationAvailable = !!displayTranslation?.result;
   const translationPreviouslyAvailable = useRef(targetTranslationAvailable);
   const [translationReady, setTranslationReady] = useState(false);
