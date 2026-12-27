@@ -237,6 +237,7 @@ export const readReaderInput = z.strictObject({
   since: queryInt(z.int().nonnegative()).optional(),
   known: z.string().max(20_000).optional(),
   navigationCursor: z.string().max(100).optional(),
+  illustrationDelta: z.literal('1').optional(),
   workPresentationHash: hash.optional(),
   limit: queryInt(z.int().min(1).max(50)).optional(),
 });
@@ -291,6 +292,7 @@ const readerDetailOutput = z.looseObject({
     order: z.array(z.string()),
     navigation: z.array(z.looseObject({ id, number: z.int().nonnegative(), label: z.string() })),
     navigationUnchanged: z.boolean(),
+    illustrationSourceIds: z.array(id).optional(),
     workPresentationHash: hash.optional(),
     projection: z.literal(true),
   }),

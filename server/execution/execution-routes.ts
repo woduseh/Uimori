@@ -160,13 +160,10 @@ export function executionRoutes(
     app,
     readerEndpoints.readReader,
     readerOperations.readReader,
-    ({ chatId, source, since, known, navigationCursor, workPresentationHash, limit }) =>
+    ({ chatId, since, limit, ...query }) =>
       readerDetail(store, chatId, {
-        ...(source === undefined ? {} : { source }),
+        ...query,
         ...(since === undefined ? {} : { since: String(since) }),
-        ...(known === undefined ? {} : { known }),
-        ...(navigationCursor === undefined ? {} : { navigationCursor }),
-        ...(workPresentationHash === undefined ? {} : { workPresentationHash }),
         ...(limit === undefined ? {} : { limit: String(limit) }),
       })
   );

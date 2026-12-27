@@ -12,28 +12,30 @@ export function changedReaderSources(
   store: Pick<Store, 'db'>,
   chatId: string,
   events: readonly ReaderEvent[]
-): Set<string> {
-  const changed = new Set<string>();
-  const jobs = new Set<string>();
+) {
+  const sources = new Set<string>();
   const illustrations = new Set<string>();
+  const jobs = new Set<string>();
+  const illustrationJobs = new Set<string>();
   for (const event of events) {
-    if (event.kind === 'illustration-layout.updated') changed.add(event.entityId);
-    if (event.kind.startsWith('source.')) changed.add(event.entityId);
+    if (event.kind === 'illustration-layout.updated') illustrations.add(event.entityId);
+    if (event.kind.startsWith('source.')) sources.add(event.entityId);
     if (event.kind.startsWith('job.')) jobs.add(event.entityId);
-    if (event.kind.startsWith('illustration.')) illustrations.add(event.entityId);
+    if (event.kind.startsWith('illustration.')) illustrationJobs.add(event.entityId);
   }
-  for (const [table, ids] of [
-    ['jobs', jobs],
-    ['illustration_jobs', illustrations],
+  // Translation revision is part of the source. Illustration progress is independent of both.
+  for (const [table, ids, affected] of [
+    ['jobs', jobs, sources],
+    ['illustration_jobs', illustrationJobs, illustrations],
   ] as const) {
     if (!ids.size) continue;
     const rows = store.db
       .prepare(`SELECT source_revision FROM ${table}
         WHERE chat_id=? AND id IN (SELECT value FROM json_each(?))`)
       .all(chatId, JSON.stringify([...ids])) as { source_revision: string }[];
-    for (const row of rows) changed.add(row.source_revision);
+    for (const row of rows) affected.add(row.source_revision);
   }
-  return changed;
+  return { sources, illustrations };
 }
 
 export function readerJobIdsBatch(

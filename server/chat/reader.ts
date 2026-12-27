@@ -669,6 +669,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     'since',
     'known',
     'navigationCursor',
+    'illustrationDelta',
     'workPresentationHash',
     'limit',
   ]);
@@ -735,6 +736,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       ({ kind }) =>
         kind.startsWith('job.') ||
         kind.startsWith('illustration.') ||
+        kind === 'illustration-layout.updated' ||
         [
           'run.delta',
           'run.running',
@@ -745,9 +747,16 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     );
   const changed = changedReaderSources(store, id, events ?? []);
   const known = new Set((query.known ?? '').split(','));
-  const neededSourceIds = order.filter(
-    (sourceId) => !events || !known.has(sourceId) || changed.has(sourceId)
+  const needsSource = (sourceId: string) =>
+    !events || !known.has(sourceId) || changed.sources.has(sourceId);
+  const illustrationSourceIds = order.filter(
+    (sourceId) => needsSource(sourceId) || changed.illustrations.has(sourceId)
   );
+  // Older readers replace illustrations only for scenes included in `sources`.
+  const neededSourceIds =
+    query.illustrationDelta === '1'
+      ? illustrationSourceIds.filter(needsSource)
+      : illustrationSourceIds;
   const sources = store.sourcesBatch(neededSourceIds).map((source) => ({
     ...source,
     sceneContext: sceneContextFromRow(byId.get(source.id)!),
@@ -1030,10 +1039,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
           }
         : {}),
     })),
-    illustrations: illustrationsForSources(
-      store,
-      sources.map((source) => source.id)
-    ),
+    illustrations: illustrationsForSources(store, illustrationSourceIds),
     profile,
     ...(assetsChanged ? { assets: store.product.assets(id, true) } : {}),
     reader: {
@@ -1046,6 +1052,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       ...(!reusePresentation && nativeWorkState.nativeWork ? { imageAliases } : {}),
       navigation: navigationUnchanged ? [] : buildNavigation(),
       navigationUnchanged,
+      illustrationSourceIds,
       presentationRevisions: readerPresentationRevisions(
         store,
         id,
