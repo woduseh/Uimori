@@ -86,6 +86,8 @@
 .reading-block-anchor {
   position: absolute;
   inset-inline: 0;
+  /* These markers follow layout one frame later. Anchor scrolling to the visible prose. */
+  overflow-anchor: none;
   pointer-events: none;
   user-select: none;
 }

@@ -1,5 +1,6 @@
 import { readIllustrationAppearanceProfiles } from '../core/illustration-profiles.js';
-import type { Content } from '../core/product.js';
+import { NATIVE_WORK_FORMAT, type Content, type NativeWorkContent } from '../core/product.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
 import type { PackageImage } from '../core/package-images.js';
 import sharp from 'sharp';
 import { control } from './fixtures/browser-test.js';
@@ -42,7 +43,14 @@ function defaultScene() {
   };
 }
 
-async function seed(request: APIRequestContext, { botInput, title, key, scene } = defaultScene()) {
+type SceneFixture = Omit<ReturnType<typeof defaultScene>, 'botInput'> & {
+  botInput: ReturnType<typeof fixtureBotInput> | Omit<NativeWorkContent, 'id' | 'revision'>;
+};
+
+async function seed(
+  request: APIRequestContext,
+  { botInput, title, key, scene }: SceneFixture = defaultScene()
+) {
   const bot = await request.post('/api/content', { data: botInput });
   expect(bot.ok(), await bot.text()).toBe(true);
   const created = await request.post('/api/chats', {
@@ -453,6 +461,66 @@ for (const width of [360]) {
     expect(await redraw.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   });
 }
+
+test('live inline illustrations keep the visible translated paragraph in place', async ({
+  page,
+  request,
+}) => {
+  await settings(request, { generator: 'fixture', automatic: false, maxPerSource: 9 });
+  const title = '삽화가 도착하는 동안 읽기';
+  const { chat, source } = await seed(request, {
+    botInput: {
+      kind: 'bot',
+      format: NATIVE_WORK_FORMAT,
+      title,
+      description: '',
+      work: createEmptyNativeWork('novel'),
+    },
+    title,
+    key: 'reading-position',
+    scene: '저녁 무렵의 항구를 묘사해 줘.',
+  });
+  const paragraphs = Array.from({ length: 45 }, (_, i) => i + 1);
+  const edited = await request.put(`/api/sources/${source.id}/text`, {
+    data: {
+      text: paragraphs
+        .map(
+          (i) =>
+            `Entry ${i}. A fishing boat approached the pier and a lantern lit up in the distance.`
+        )
+        .join('\n\n'),
+      expectedRevision: 0,
+    },
+  });
+  expect(edited.ok(), await edited.text()).toBeTruthy();
+  const current = (await detail(request, chat.id)).sources.find((item) => item.id === source.id)!;
+  const translated = await request.put(`/api/sources/${source.id}/translation`, {
+    data: {
+      text: paragraphs
+        .map((i) => `기록 ${i}. 어선 한 척이 부두로 다가오고 저 멀리 등불 하나가 켜졌다.`)
+        .join('\n\n'),
+      expectedRevision: 0,
+      expectedSourceHash: current.hash,
+    },
+  });
+  expect(translated.ok(), await translated.text()).toBeTruthy();
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await page.goto(`/?chat=${chat.id}`);
+  const paragraph = page
+    .locator('[data-representation="translation"] p')
+    .filter({ hasText: /^기록 25\./u });
+  await expect(paragraph).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  // Let the initial reader position settle before simulating a mid-page read.
+  await paragraph.scrollIntoViewIfNeeded();
+  await expect(paragraph).toBeInViewport();
+  const position = () => paragraph.evaluate((node) => node.getBoundingClientRect().top);
+  const before = await position();
+  await planIllustrations(request, chat.id, source.id, 9);
+  await expect(page.locator(`[data-placement="inline"] ${byStatus('completed')}`)).toHaveCount(8);
+  await expect(paragraph).toBeInViewport();
+  expect(Math.abs((await position()) - before)).toBeLessThan(2);
+});
 
 test('ILUI04 storyboard places a hero and inline cuts, folds persist, and planning never blocks the next chat', async ({
   page,
