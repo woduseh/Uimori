@@ -374,6 +374,21 @@ describe('PBT: core/cbs-analysis partition, range containment & variable refs', 
 });
 
 describe('PBT: core/reading-markdown offsets, linear-time inline HTML & streaming stability', () => {
+  test('inline formatting escapes text and keeps unmatched tags local to their line', () => {
+    const md = createReadingMarkdown('plain');
+    expect(md.render('<b>첫 & 둘 <i>골목</i><br />셋</b>')).toContain(
+      '<b>첫 &amp; 둘 <i>골목</i><br>셋</b>'
+    );
+    const mismatch = md.render('<b>왼쪽</i><u>오른쪽</u>');
+    expect(mismatch).toContain('&lt;b&gt;');
+    expect(mismatch).toContain('&lt;/i&gt;');
+    expect(mismatch).toContain('<u>오른쪽</u>');
+    expect(md.render('<b>한 줄\n다음 줄</b>')).not.toContain('<b>');
+    const deep = md.render('<b>'.repeat(17) + '끝' + '</b>'.repeat(17));
+    expect(deep).toContain('<b>'.repeat(16) + '끝' + '</b>'.repeat(16));
+    expect(deep.match(/data-reading-literal/gu)).toHaveLength(2);
+  });
+
   test('compileReadingMarkdown always emits valid non-inverted in-bounds prose offsets', () => {
     const pieceArb = fc.constantFrom(
       'a',
