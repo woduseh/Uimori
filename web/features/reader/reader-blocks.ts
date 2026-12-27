@@ -46,7 +46,10 @@ export function restoreReaderBlockText({ sources, ...page }: ReaderPayload): Rea
 }
 
 export async function readReaderPage(
-  input: Omit<EndpointInput<typeof readerEndpoints.readReader>, 'workPresentationHash'>,
+  input: Omit<
+    EndpointInput<typeof readerEndpoints.readReader>,
+    'workPresentationHash' | 'illustrationDelta'
+  >,
   cached?: ReaderDetail | null
 ): Promise<ReaderDetail> {
   const previous =
@@ -55,6 +58,8 @@ export async function readReaderPage(
     await callEndpoint(readerEndpoints.readReader, {
       ...input,
       workPresentationHash: previous?.workPresentationHash,
+      // Only opt in after the server has advertised separate illustration replacement lists.
+      illustrationDelta: previous?.illustrationSourceIds !== undefined ? '1' : undefined,
     })
   );
   if (previous && previous.workPresentationHash === result.reader.workPresentationHash) {

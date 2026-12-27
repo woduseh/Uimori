@@ -7,6 +7,49 @@ const PREFETCH_FRESH_MS = 30_000;
 type Page = { detail: ReaderDetail; limit: number; cachedAt: number };
 type PageRequest = { chatId: string; source: string; limit: number };
 
+function reuseList<T>(previous: T[], next: T[]) {
+  return previous.length === next.length && next.every((item, i) => previous[i] === item)
+    ? previous
+    : next;
+}
+
+/** Each list in the response replaces all rows for the indicated scenes, even on deletion. */
+export function mergeReaderPage(cached: ReaderDetail | null, update: ReaderDetail): ReaderDetail {
+  if (!cached || cached.chat.id !== update.chat.id) return update;
+  const { order, navigationUnchanged, illustrationSourceIds } = update.reader;
+  const visible = new Set(order);
+  const changed = new Set(update.sources.map((source) => source.id));
+  const available = new Map(
+    [...cached.sources, ...update.sources].map((source) => [source.id, source])
+  );
+  function mergeRows<T extends { sourceRevision: string }>(
+    previous: T[],
+    incoming: T[],
+    replaced: Set<string>
+  ) {
+    return reuseList(previous, [
+      ...previous.filter(
+        (row) => visible.has(row.sourceRevision) && !replaced.has(row.sourceRevision)
+      ),
+      ...incoming,
+    ]);
+  }
+  return {
+    ...update,
+    reader: navigationUnchanged
+      ? { ...update.reader, navigation: cached.reader.navigation }
+      : update.reader,
+    assets: update.assets ?? cached.assets ?? [],
+    sources: reuseList(cached.sources, order.map((id) => available.get(id)!).filter(Boolean)),
+    jobs: mergeRows(cached.jobs, update.jobs, changed),
+    illustrations: mergeRows(
+      cached.illustrations ?? [],
+      update.illustrations ?? [],
+      illustrationSourceIds ? new Set(illustrationSourceIds) : changed
+    ),
+  };
+}
+
 function contains(page: Page, { chatId, source, limit }: PageRequest) {
   const { reader, chat } = page.detail;
   return (

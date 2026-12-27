@@ -18,7 +18,7 @@ import {
   type ReaderNavigationPosition,
   retainReaderNavigation,
 } from '../reader/reader-navigation-scroll.js';
-import { createReaderPageCache } from './reader-page-cache.js';
+import { createReaderPageCache, mergeReaderPage } from './reader-page-cache.js';
 import { createTextStore } from './text-store.js';
 import { createReaderSync } from '../reader/reader-sync.js';
 import { storageKeys } from '../../lib/storage-keys.js';
@@ -349,58 +349,7 @@ export function useReaderLoader({
           }
         }
         if (applicable()) {
-          const changed = new Set(value.sources.map((source) => source.id));
-          const available = new Map(
-            [...(cached?.sources ?? []), ...value.sources].map((source) => [source.id, source])
-          );
-          const nextSources = value
-            .reader!.order.map((itemId) => available.get(itemId)!)
-            .filter(Boolean);
-          const stableSources =
-            cached &&
-            nextSources.length === cached.sources.length &&
-            nextSources.every((item, idx) => item === cached.sources[idx])
-              ? cached.sources
-              : nextSources;
-          const orderSet = new Set(value.reader!.order);
-          const nextJobs = [
-            ...(cached?.jobs ?? []).filter(
-              (job) => !changed.has(job.sourceRevision) && orderSet.has(job.sourceRevision)
-            ),
-            ...value.jobs,
-          ];
-          const stableJobs =
-            cached &&
-            nextJobs.length === cached.jobs.length &&
-            nextJobs.every((item, idx) => item === cached.jobs[idx])
-              ? cached.jobs
-              : nextJobs;
-          const cachedIllustrations = cached?.illustrations ?? [];
-          const nextIllustrations = [
-            ...cachedIllustrations.filter(
-              (item) => !changed.has(item.sourceRevision) && orderSet.has(item.sourceRevision)
-            ),
-            ...(value.illustrations ?? []),
-          ];
-          const stableIllustrations =
-            cached?.illustrations &&
-            nextIllustrations.length === cachedIllustrations.length &&
-            nextIllustrations.every((item, idx) => item === cachedIllustrations[idx])
-              ? cached.illustrations
-              : nextIllustrations;
-          const merged: ReaderDetail = {
-            ...value,
-            reader: {
-              ...value.reader,
-              ...(value.reader.navigationUnchanged && cached
-                ? { navigation: cached.reader.navigation }
-                : {}),
-            },
-            assets: value.assets ?? cached?.assets ?? [],
-            sources: stableSources,
-            jobs: stableJobs,
-            illustrations: stableIllustrations,
-          };
+          const merged = mergeReaderPage(cached, value);
           let cacheKey = query.key;
           if (replacementSource !== undefined) {
             evictChatReaderCache(id);

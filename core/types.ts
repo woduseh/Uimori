@@ -370,6 +370,8 @@ export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {
   reader: {
     navigation: ReaderNavigationItem[];
     navigationUnchanged?: boolean;
+    /** Replace these scenes' entire illustration lists, including lists that became empty. */
+    illustrationSourceIds?: string[];
     pendingRunIds?: string[];
     activity?: ReaderActivity[];
     responseActivity?: ReaderActivity[];

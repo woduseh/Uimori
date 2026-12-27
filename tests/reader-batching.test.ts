@@ -3,6 +3,11 @@ import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
 import { describe, expect, test, vi } from 'vitest';
 import type { Content } from '../core/product.js';
 import { readerDetail } from '../server/chat/reader.js';
+import { cancelIllustration, removeIllustration } from '../server/illustration/illustrations.js';
+import { restoreReaderBlockText } from '../web/features/reader/reader-blocks.js';
+import { mergeReaderPage } from '../web/features/story/reader-page-cache.js';
+import { fixtureSettings, reserveIllustration } from './fixtures/illustration.js';
+import { readerOperations } from '#contracts/operations';
 import { measureSql } from '../server/db/sql-metrics.js';
 import { canChangePackageStart, createPackageStart } from '../server/library/package-start.js';
 import { Store } from '../server/store.js';
@@ -148,6 +153,62 @@ test('manuscript search keeps reader anchors before and after indexing, includin
 });
 
 describe('reader batching and preloaded context threading', () => {
+  test('illustration deltas preserve cached prose and translations, including removal of the last cut', () => {
+    const store = createTestStore();
+    const chat = createFixtureChat(store, 'Reading');
+    const { source } = commitScene(store, chat.id, 'At the pier', 'The lantern was still burning.');
+    store.editTranslation(source.id, {
+      expectedRevision: 0,
+      expectedSourceHash: source.hash,
+      text: '등불이 아직 켜져 있었다.',
+    });
+    const read = (query: Record<string, string> = {}) =>
+      restoreReaderBlockText(
+        readerOperations.readReader.output.parse(readerDetail(store, chat.id, query))
+      );
+    const before = read();
+    expect(before.jobs[0]?.result?.text).toBe('등불이 아직 켜져 있었다.');
+    const job = reserveIllustration(store, store.source(source.id), 'manual', {
+      settings: fixtureSettings(),
+      testMode: true,
+    });
+    const cursor = String(before.reader.cursor);
+    const query = { since: cursor, known: source.id, navigationCursor: cursor };
+    const legacy = read(query);
+    expect(legacy.sources).toEqual(before.sources);
+    expect(legacy.jobs).toEqual(before.jobs);
+    const delta = read({ ...query, illustrationDelta: '1' });
+    expect(delta.sources).toEqual([]);
+    expect(delta.jobs).toEqual([]);
+    expect(delta.reader.illustrationSourceIds).toEqual([source.id]);
+    expect(delta.illustrations?.[0]?.id).toBe(job.id);
+    const after = mergeReaderPage(before, delta);
+    expect(after.sources).toBe(before.sources);
+    expect(after.jobs).toBe(before.jobs);
+    expect(after.illustrations).toEqual(legacy.illustrations);
+    cancelIllustration(store, job.id);
+    removeIllustration(store, job.id);
+    const removed = read({ ...query, since: String(after.reader.cursor), illustrationDelta: '1' });
+    expect(removed.reader.illustrationSourceIds).toEqual([source.id]);
+    expect(removed.sources).toEqual([]);
+    expect(mergeReaderPage(after, removed).illustrations).toEqual([]);
+
+    // A concurrent edit or a cache miss still needs the full scene, including its new revision.
+    store.editTranslation(source.id, {
+      expectedRevision: 1,
+      expectedSourceHash: source.hash,
+      text: '등불은 아직 타오르고 있었다.',
+    });
+    const mixed = read({ ...query, illustrationDelta: '1' });
+    expect(mixed.sources).toEqual(read().sources);
+    expect(mixed.jobs).toEqual(read().jobs);
+    expect(mergeReaderPage(after, mixed).jobs[0]?.result?.text).toBe(
+      '등불은 아직 타오르고 있었다.'
+    );
+    const miss = read({ since: String(mixed.reader.cursor), illustrationDelta: '1' });
+    expect(miss.sources).toEqual(mixed.sources);
+  });
+
   test('canChangePackageStart matches prior behavior in O(1) without calling SourceStore.history', async () => {
     const store = createTestStore();
     const bot = createBotWithStart(store, 'bot-starts');
