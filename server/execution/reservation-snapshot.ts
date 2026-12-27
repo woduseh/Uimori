@@ -142,7 +142,7 @@ export function freezeReservationSnapshot(
     if ((reserved || base.profile?.variableState) && base.profile?.packageAttachments?.length)
       base.resources = [
         ...base.resources.filter((resource) => !resource.id.startsWith('package:')),
-        ...store.product
+        ...store.profiles
           .resources(base.chatId, base.profile)
           .filter((resource) => resource.id.startsWith('package:')),
       ];

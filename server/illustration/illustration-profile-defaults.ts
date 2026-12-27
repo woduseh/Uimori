@@ -20,7 +20,7 @@ export function defaultIllustrationProfiles(
   chatId: string,
   throughSourceId?: string | null
 ): IllustrationCharacterProfile[] {
-  const resolved = resolvePackageProfile(store.product, store.product.profile(chatId));
+  const resolved = resolvePackageProfile(store.product, store.profiles.get(chatId));
   const cardProfiles = (resolved.packageAttachments ?? []).flatMap((attachment) => {
     if (attachment.role !== 'bot' && attachment.role !== 'persona' && attachment.role !== 'module')
       return [];

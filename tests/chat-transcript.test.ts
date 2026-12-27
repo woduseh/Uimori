@@ -54,7 +54,7 @@ async function database() {
 }
 function turn(store: Store, chatId: string, request: string, value: string) {
   const chat = store.chat(chatId);
-  const profile = store.product.snapshot(chatId);
+  const profile = store.profiles.snapshot(chatId);
   const run = store.createRun(
     chatId,
     {
@@ -71,7 +71,7 @@ function turn(store: Store, chatId: string, request: string, value: string) {
         settings: current.settings,
         request,
         history: store.history(current.headRevision),
-        resources: store.product.resources(chatId, profile),
+        resources: store.profiles.resources(chatId, profile),
         profile,
       }) satisfies RunSnapshot
   ).run;
@@ -95,8 +95,8 @@ function authoredChat(store: Store) {
     loading: 'pinned',
     relatedIds: [],
   }) as Content;
-  const profile = store.product.profile(chat.id);
-  store.product.updateProfile(chat.id, {
+  const profile = store.profiles.get(chat.id);
+  store.profiles.update(chat.id, {
     expectedRevision: profile.revision,
     packageAttachments: [
       ...profile.packageAttachments!,
@@ -125,8 +125,8 @@ function pinFixedPrompt(store: Store, chatId: string) {
     role: 'main',
     program: nativePrompt('Write', { customPromptTemplateToggle: 'tone=Tone=text' }),
   }) as { id: string; revision: number };
-  const profile = store.product.profile(chatId);
-  store.product.updateProfile(chatId, {
+  const profile = store.profiles.get(chatId);
+  store.profiles.update(chatId, {
     expectedRevision: profile.revision,
     pinned: { mainPromptPresetId: prompt.id },
   });
@@ -294,9 +294,9 @@ describe('chat transcript export and import', () => {
   test('one package keeps its bot and persona roles through transcript, fork and backup', async () => {
     const store = await database();
     const { chat } = authoredChat(store);
-    const profile = store.product.profile(chat.id);
+    const profile = store.profiles.get(chat.id);
     const bot = profile.packageAttachments!.find((item) => item.role === 'bot')!;
-    store.product.updateProfile(chat.id, {
+    store.profiles.update(chat.id, {
       expectedRevision: profile.revision,
       packageAttachments: [...profile.packageAttachments!, { ...bot, role: 'persona' }],
     });
@@ -496,7 +496,7 @@ describe('chat transcript export and import', () => {
     expect(notes.map((note) => [note.text, note.atRevision])).toEqual([
       ['Keep the narrator formal.', history[0].revision],
     ]);
-    const profile = store.product.profile(id);
+    const profile = store.profiles.get(id);
     expect(profile.packageAttachments?.map((item) => item.role)).toEqual(['bot', 'module']);
     expect(
       store.db
@@ -534,8 +534,8 @@ describe('chat transcript export and import', () => {
       maxOutputTokens: 1024,
       temperature: null,
     }) as { id: string; revision: number };
-    const profile = store.product.profile(chat.id);
-    store.product.updateProfile(chat.id, {
+    const profile = store.profiles.get(chat.id);
+    store.profiles.update(chat.id, {
       expectedRevision: profile.revision,
       pinned: { mainModel: { id: model.id } },
     });
@@ -554,7 +554,7 @@ describe('chat transcript export and import', () => {
       fromRevision: second.id,
       idempotencyKey: 'deleted-held-fork',
     });
-    const copied = store.product.profile(fork.id);
+    const copied = store.profiles.get(fork.id);
     expect(copied.packageAttachments!.map(({ id, role }) => ({ id, role }))).toEqual([
       { id: bot.id, role: 'bot' },
       { id: glossary.id, role: 'module' },
@@ -572,11 +572,11 @@ describe('chat transcript export and import', () => {
       fromRevision: second.id,
       idempotencyKey: 'deleted-pinned-prompt-fork',
     });
-    expect(store.product.profile(fork.id).pinned).toEqual({ mainPromptPresetId: prompt.id });
+    expect(store.profiles.get(fork.id).pinned).toEqual({ mainPromptPresetId: prompt.id });
     expect(new ChatOptionsStore(store).get(fork.id, 'preserve').fixedValues).toEqual({
       tone: 'bold',
     });
-    expect(() => store.product.snapshot(fork.id)).toThrow('PINNED_PROMPT_UNAVAILABLE');
+    expect(() => store.profiles.snapshot(fork.id)).toThrow('PINNED_PROMPT_UNAVAILABLE');
   });
 
   test('a restored backup still refuses a pinned prompt that is not a main prompt', async () => {
@@ -587,8 +587,8 @@ describe('chat transcript export and import', () => {
       role: 'main',
       text: 'Write',
     }) as { id: string };
-    const profile = store.product.profile(chat.id);
-    store.product.updateProfile(chat.id, {
+    const profile = store.profiles.get(chat.id);
+    store.profiles.update(chat.id, {
       expectedRevision: profile.revision,
       pinned: { mainPromptPresetId: prompt.id },
     });
@@ -616,10 +616,10 @@ describe('chat transcript export and import', () => {
     }) as Content;
     softDeleteLibraryItem(store, 'content', glossary);
     softDeleteLibraryItem(store, 'content', persona);
-    const profile = store.product.profile(chat.id);
+    const profile = store.profiles.get(chat.id);
     const held = profile.packageAttachments!;
     expect(() =>
-      store.product.updateProfile(chat.id, {
+      store.profiles.update(chat.id, {
         expectedRevision: profile.revision,
         packageAttachments: [
           ...held,
@@ -627,7 +627,7 @@ describe('chat transcript export and import', () => {
         ],
       })
     ).toThrow('LIBRARY_ITEM_DELETED');
-    const saved = store.product.updateProfile(chat.id, {
+    const saved = store.profiles.update(chat.id, {
       expectedRevision: profile.revision,
       authorNote: 'Keep held packages',
       packageAttachments: held,
@@ -651,7 +651,7 @@ describe('chat transcript export and import', () => {
       { id: glossary.id, revision: glossary.revision, role: 'module' },
     ]);
     expect(
-      store.product.profile(imported.chat.id).packageAttachments!.map((item) => item.role)
+      store.profiles.get(imported.chat.id).packageAttachments!.map((item) => item.role)
     ).toEqual(['bot']);
   });
 
@@ -693,7 +693,7 @@ describe('chat transcript export and import', () => {
       { id: 'missing-module', revision: 3, role: 'module' },
     ]);
     expect(
-      store.product.profile(partial.chat.id).packageAttachments!.map((item) => item.role)
+      store.profiles.get(partial.chat.id).packageAttachments!.map((item) => item.role)
     ).toEqual(['bot']);
     expect(
       importChatTranscript(
@@ -840,8 +840,8 @@ test('a backup restores its profile, drops retired image flags and refuses a mal
   const store = await database();
   const chat = createFixtureChat(store, 'Backup profile');
   turn(store, chat.id, 'Request', 'A scene.');
-  const profile = store.product.profile(chat.id);
-  store.product.updateProfile(chat.id, {
+  const profile = store.profiles.get(chat.id);
+  store.profiles.update(chat.id, {
     expectedRevision: profile.revision,
     authorNote: 'Keep the harbor bell.',
   });
@@ -859,11 +859,11 @@ test('a backup restores its profile, drops retired image flags and refuses a mal
     'kept'
   );
   const restored = (await result).chat;
-  expect(destination.product.profile(restored.id)).toMatchObject({
+  expect(destination.profiles.get(restored.id)).toMatchObject({
     authorNote: 'Keep the harbor bell.',
   });
-  expect(destination.product.profile(restored.id)).not.toHaveProperty('image');
-  expect(destination.product.profile(restored.id)).not.toHaveProperty('imageTranslation');
+  expect(destination.profiles.get(restored.id)).not.toHaveProperty('image');
+  expect(destination.profiles.get(restored.id)).not.toHaveProperty('imageTranslation');
   for (const [key, state] of [
     ['wrong-types', { authorNote: 12345 }],
     ['revision', { ...saved, expectedRevision: 999 }],

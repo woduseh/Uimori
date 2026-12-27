@@ -656,7 +656,7 @@ export function applyWriterWritebackInTransaction(
   // 5) workControls & workState (outfits, bgm, custom state)
   let previousWorkControls: WorkValues | null | undefined;
   let previousWorkControlsRevision: number | undefined;
-  let profile = store.product.profile(chatId);
+  let profile = store.profiles.get(chatId);
   if (
     submission.sceneState?.workControls &&
     !profile.workSession?.fields.length &&
@@ -664,11 +664,11 @@ export function applyWriterWritebackInTransaction(
     isNativeWorkContent(bot) &&
     bot.work.controls?.length
   ) {
-    store.product.setProfileWorkSessionInTransaction(chatId, {
+    store.profiles.setWorkSessionInTransaction(chatId, {
       fields: structuredClone(bot.work.controls),
       initialValues: defaultWorkValues(bot.work.controls),
     });
-    profile = store.product.profile(chatId);
+    profile = store.profiles.get(chatId);
   }
   const needsParentControls = Boolean(
     submission.sceneState?.workControls &&

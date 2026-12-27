@@ -673,8 +673,8 @@ describe('documented JEV choice option admission', () => {
         loading: 'discoverable',
         relatedIds: [],
       }) as Content;
-      const { chatId: _id, revision, ...profile } = store.product.profile(chat.id);
-      updateTestProfile(store.product, chat.id, {
+      const { chatId: _id, revision, ...profile } = store.profiles.get(chat.id);
+      updateTestProfile(store, chat.id, {
         ...profile,
         expectedRevision: revision,
         packageAttachments: [
@@ -685,7 +685,7 @@ describe('documented JEV choice option admission', () => {
 
       const queueRun = async (loreContextReset?: boolean) => {
         const current = store.chat(chat.id);
-        const snap = store.product.snapshot(chat.id)!;
+        const snap = store.profiles.snapshot(chat.id)!;
         const created = store.createRun(
           chat.id,
           {
@@ -703,7 +703,7 @@ describe('documented JEV choice option admission', () => {
             settings: c.settings,
             request: 'Continue synthetic scene',
             history: store.history(c.headRevision),
-            resources: store.product.resources(c.id, snap),
+            resources: store.profiles.resources(c.id, snap),
             profile: snap,
           })
         );

@@ -434,7 +434,7 @@ export const contextNotesTool: MultiActionToolDef<
             );
           }
         }
-        const profile = ctx.store.product.profile(targetChat);
+        const profile = ctx.store.profiles.get(targetChat);
         const values = base.workSession
           ? (resolveWorkControlsAtRevision(ctx.store, targetChat, branchRevision, { profile }) ??
             base.values)

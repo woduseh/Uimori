@@ -35,7 +35,7 @@ export function currentChatTranslationGuide(
 ): BotTranslationGuide | null {
   const botId = store.chat(chatId).botId;
   const bot = store.product.stored('content', botId);
-  const profile = store.product.profile(chatId);
+  const profile = store.profiles.get(chatId);
   const rawAttachments = profile.packageAttachments ?? [];
   const visibleCtx = resolveVisibleContextForChat(store, chatId, 'translator');
   const projectedEntityGuide = visibleCtx

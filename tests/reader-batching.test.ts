@@ -223,7 +223,7 @@ describe('reader batching and preloaded context threading', () => {
 
     // 0-scene chat
     const emptyChat = createFixtureChat(store, 'Empty chat', { botId: bot.id });
-    const emptyProfile = store.product.profile(emptyChat.id, emptyChat);
+    const emptyProfile = store.profiles.get(emptyChat.id, emptyChat);
     expect(canChangePackageStart(store, emptyChat.id)).toBe(true);
     expect(
       canChangePackageStart(store, emptyChat.id, {
@@ -235,7 +235,7 @@ describe('reader batching and preloaded context threading', () => {
 
     // 1-scene authored opening
     const authoredChat = createFixtureChat(store, 'Authored opening', { botId: bot.id });
-    const authoredProfile = store.product.profile(authoredChat.id, authoredChat);
+    const authoredProfile = store.profiles.get(authoredChat.id, authoredChat);
     await createPackageStart(store, authoredChat.id, {
       packageId: bot.id,
       packageRevision: bot.revision,
@@ -263,7 +263,7 @@ describe('reader batching and preloaded context threading', () => {
     expect(
       canChangePackageStart(store, nonAuthoredChat.id, {
         chat: refreshedNonAuthored,
-        profile: store.product.profile(nonAuthoredChat.id, refreshedNonAuthored),
+        profile: store.profiles.get(nonAuthoredChat.id, refreshedNonAuthored),
         chain: [refreshedNonAuthored.headRevision!],
       })
     ).toBe(false);
@@ -287,7 +287,7 @@ describe('reader batching and preloaded context threading', () => {
 
     // With preloaded chain.length > 1, skips even the sources JOIN runs query
     const refreshedMulti = store.chat(multiChat.id);
-    const multiProfile = store.product.profile(multiChat.id, refreshedMulti);
+    const multiProfile = store.profiles.get(multiChat.id, refreshedMulti);
     const preloadedRun = recordSql(store, () =>
       canChangePackageStart(store, multiChat.id, {
         chat: refreshedMulti,
@@ -306,8 +306,8 @@ describe('reader batching and preloaded context threading', () => {
     const bot = createBotWithStart(store, 'bot-snapshot');
     const modules = [createExtraPackage(store, 'rain'), createExtraPackage(store, 'night')];
     const chat = createFixtureChat(store, 'Model snapshot', { botId: bot.id });
-    const initial = store.product.profile(chat.id, chat);
-    store.product.updateProfile(chat.id, {
+    const initial = store.profiles.get(chat.id, chat);
+    store.profiles.update(chat.id, {
       expectedRevision: initial.revision,
       packageAttachments: [
         ...(initial.packageAttachments ?? []),
@@ -316,7 +316,7 @@ describe('reader batching and preloaded context threading', () => {
     });
 
     const { result, queries, contentReads } = recordSql(store, () =>
-      store.product.snapshot(chat.id, 'inspect')
+      store.profiles.snapshot(chat.id, 'inspect')
     );
     expect(result.packages?.map((pkg) => pkg.id)).toEqual([
       bot.id,
@@ -326,7 +326,7 @@ describe('reader batching and preloaded context threading', () => {
     expect(queries.filter((sql) => sql.includes('FROM chats'))).toHaveLength(1);
 
     result.packages![0]!.title = 'local edit';
-    const cached = recordSql(store, () => store.product.snapshot(chat.id, 'inspect'));
+    const cached = recordSql(store, () => store.profiles.snapshot(chat.id, 'inspect'));
     expect(cached.result.packages?.[0]?.title).toBe(bot.title);
     expect(cached.queries.some((sql) => sql.includes('FROM versions'))).toBe(false);
   });
@@ -340,7 +340,7 @@ describe('reader batching and preloaded context threading', () => {
       .prepare("UPDATE versions SET body=? WHERE kind='content' AND id=?")
       .run(JSON.stringify(expanded), bot.id);
     const store = reopenTestStore(initial);
-    const snapshot = store.product.snapshot(chat.id, 'inspect');
+    const snapshot = store.profiles.snapshot(chat.id, 'inspect');
     expect(snapshot.packages?.[0]?.body).toBe('Synthetic test bot');
     expect(store.product.stored('content', bot.id)).toEqual(expanded);
     expect(store.transaction(() => store.product.snapshotContent(bot.id))).toMatchObject({
@@ -348,14 +348,14 @@ describe('reader batching and preloaded context threading', () => {
     });
   });
 
-  test('ProductStore.profile executes one versions query regardless of packageAttachments count', () => {
+  test('ChatProfileStore.get executes one versions query regardless of packageAttachments count', () => {
     const store = createTestStore();
     const bot = createBotWithStart(store, 'bot-attach');
     const modules = Array.from({ length: 5 }, (_, i) => createExtraPackage(store, `mod-${i}`));
 
     const chat = createFixtureChat(store, 'Attachments chat', { botId: bot.id });
-    const initial = store.product.profile(chat.id, chat);
-    const updated = store.product.updateProfile(chat.id, {
+    const initial = store.profiles.get(chat.id, chat);
+    const updated = store.profiles.update(chat.id, {
       expectedRevision: initial.revision,
       packageAttachments: [
         ...(initial.packageAttachments ?? []),
@@ -364,9 +364,7 @@ describe('reader batching and preloaded context threading', () => {
     });
     expect(updated.packageAttachments).toHaveLength(6);
 
-    const { result: loaded, queries } = recordSql(store, () =>
-      store.product.profile(chat.id, chat)
-    );
+    const { result: loaded, queries } = recordSql(store, () => store.profiles.get(chat.id, chat));
     expect(loaded.packageAttachments?.map((item) => item.id)).toEqual([
       bot.id,
       ...modules.map((mod) => mod.id),
@@ -386,7 +384,7 @@ describe('reader batching and preloaded context threading', () => {
       }),
       chat.id
     );
-    expect(() => store.product.profile(chat.id, chat)).toThrow('content revision not found');
+    expect(() => store.profiles.get(chat.id, chat)).toThrow('content revision not found');
   });
 
   test('JobStore.batch executes constant SQL statements across multiple failed translation jobs', () => {
@@ -446,8 +444,8 @@ describe('reader batching and preloaded context threading', () => {
     const bot = createBotWithStart(store, 'bot-reader');
     const modules = Array.from({ length: 3 }, (_, i) => createExtraPackage(store, `r-mod-${i}`));
     const chat = createFixtureChat(store, 'Reader detail chat', { botId: bot.id });
-    const initial = store.product.profile(chat.id, chat);
-    store.product.updateProfile(chat.id, {
+    const initial = store.profiles.get(chat.id, chat);
+    store.profiles.update(chat.id, {
       expectedRevision: initial.revision,
       packageAttachments: [
         ...(initial.packageAttachments ?? []),

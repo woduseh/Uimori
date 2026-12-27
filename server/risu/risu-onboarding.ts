@@ -40,7 +40,7 @@ export function resolveChatRisuOnboarding(
   preloaded?: { chat?: Chat; profile?: Pick<ChatProfile, 'packageAttachments'> }
 ): { onboarding: RisuCharacterOnboarding; reader: ReaderRisuOnboarding } | null {
   const chat = preloaded?.chat ?? store.chat(chatId);
-  const profile = preloaded?.profile ?? store.product.profile(chatId, chat);
+  const profile = preloaded?.profile ?? store.profiles.get(chatId, chat);
   const botAttachment = profile?.packageAttachments?.find((item) => item.role === 'bot');
   if (!botAttachment) return null;
   let bot: ReturnType<Store['product']['stored']>;

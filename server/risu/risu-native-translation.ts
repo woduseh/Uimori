@@ -90,7 +90,7 @@ export function buildTranslationNativeCbsContext(
     : stored.parentRevision;
   const baseProfile = settled
     ? stored.profile
-      ? store.product.snapshotReadOnly(source.chatId, 'inspect', snapshotHead)
+      ? store.profiles.snapshotReadOnly(source.chatId, 'inspect', snapshotHead)
       : undefined
     : stored.profile;
   if (!baseProfile) return undefined;
@@ -111,7 +111,7 @@ export function buildTranslationNativeCbsContext(
   try {
     new ChatOptionsStore(store).freeze(profile);
   } catch {}
-  const authorNote = store.product.profile(source.chatId).authorNote;
+  const authorNote = store.profiles.get(source.chatId).authorNote;
   if (authorNote === undefined) delete profile.authorNote;
   else profile.authorNote = authorNote;
   let history: RunSnapshot['history'];

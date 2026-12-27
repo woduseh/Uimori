@@ -22,6 +22,7 @@ import type {
 import { initializeActivityFeed } from './activity-feed.js';
 import { AppError } from './app-errors.js';
 import { ChatAssetStore } from './chat/chat-asset-store.js';
+import { ChatProfileStore } from './chat/chat-profile-store.js';
 import { chatGenerationDefaults } from './chat/chat-generation-defaults.js';
 import { deferredChatTitles } from './chat/chat-title.js';
 import { ChatOrganizationStore } from './chat/chat-organization.js';
@@ -98,6 +99,7 @@ export class Store {
   readonly libraryOrganization: LibraryOrganizationStore;
   readonly sources: SourceStore;
   readonly assets: ChatAssetStore;
+  readonly profiles: ChatProfileStore;
   readonly runs: RunStore;
   readonly jobs: JobStore;
   readonly attempts: AttemptStore;
@@ -152,6 +154,7 @@ export class Store {
       this.libraryOrganization = new LibraryOrganizationStore(this);
       this.sources = new SourceStore(this);
       this.assets = new ChatAssetStore(this);
+      this.profiles = new ChatProfileStore(this);
       this.runs = new RunStore(this);
       this.jobs = new JobStore(this);
       this.attempts = new AttemptStore(this);
@@ -825,7 +828,7 @@ export class Store {
       runs: this.runs.listForChat(id),
       sources: this.sources.listForChat(id),
       jobs: this.jobs.listForChat(id),
-      profile: this.product.profile(id),
+      profile: this.profiles.get(id),
       attempts: this.attempts.list(id),
       assets: this.assets.list(id, true),
     };

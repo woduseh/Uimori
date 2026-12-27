@@ -50,7 +50,7 @@ export function buildStandaloneSourceSnapshot(
 ): RunSnapshot {
   const chat = store.chat(source.chatId);
   const settings = resolveRunSettings(store.db, chat.settings);
-  const profile = store.product.snapshot(source.chatId, 'inspect', source.parentRevision);
+  const profile = store.profiles.snapshot(source.chatId, 'inspect', source.parentRevision);
   return {
     settled: true,
     chatId: source.chatId,
@@ -59,7 +59,7 @@ export function buildStandaloneSourceSnapshot(
     settings,
     request: source.requestText ?? '',
     history: source.parentRevision ? store.history(source.parentRevision) : [],
-    resources: store.product.resources(source.chatId, profile),
+    resources: store.profiles.resources(source.chatId, profile),
     profile,
   };
 }
@@ -106,7 +106,7 @@ function resolveTranslationSelectionFromStored(
       Object.hasOwn(input, 'translationModelSelection') &&
       Object.hasOwn(input, 'translationPrompt')
     ) {
-      const { chatId, revision } = store.product.profile(stored.chatId);
+      const { chatId, revision } = store.profiles.get(stored.chatId);
       snapshot = {
         ...stored,
         profile: { chatId, revision, routes: { main: null, translation: null }, models: {} },
@@ -114,7 +114,7 @@ function resolveTranslationSelectionFromStored(
     } else {
       snapshot = {
         ...stored,
-        profile: store.product.snapshot(stored.chatId, 'inspect', stored.parentRevision),
+        profile: store.profiles.snapshot(stored.chatId, 'inspect', stored.parentRevision),
       };
     }
   }

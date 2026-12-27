@@ -587,7 +587,7 @@ describe('backup media completeness, SHA-256 integrity, and self-healing import'
     );
     const imported = importPreparedChatBackup(dst, prepared, `import-default-${randomUUID()}`);
     expect(imported.created).toBe(true);
-    const restoredProfile = dst.product.profile(imported.chat.id);
+    const restoredProfile = dst.profiles.get(imported.chat.id);
     const initialBanner = String(restoredProfile.workSession?.initialValues.banner ?? '');
     const m = /^\/api\/package-image-blobs\/([a-f0-9]{64})$/u.exec(initialBanner);
     expect(m).not.toBeNull();

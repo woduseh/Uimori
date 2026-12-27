@@ -164,7 +164,7 @@ describe('v0.61 review fixes — prompt flattening, Phēmē guard, Turn Frame, t
     });
     const chat = store.createChat('이미지 가드 채팅', { botId: work.id });
     const s1 = completedSource(store, chat.id, '부두에 빗방울이 떨어졌다.');
-    const profile = store.product.snapshot(chat.id, 'main', s1.id);
+    const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
 
     const baseSnapshot: RunSnapshot = {
       chatId: chat.id,
@@ -174,7 +174,7 @@ describe('v0.61 review fixes — prompt flattening, Phēmē guard, Turn Frame, t
       request: '이 사진 속 부두를 살펴본다.',
       requestImages: [sampleRequestImage],
       history: store.history(s1.id),
-      resources: store.product.resources(chat.id, profile),
+      resources: store.profiles.resources(chat.id, profile),
       profile,
     };
 
@@ -349,7 +349,7 @@ end)
     });
 
     const chat = store.createChat('editRequest 순서/Anthropic 테스트', { botId: editReqBot.id });
-    const profile = store.product.snapshot(chat.id, 'main', null);
+    const profile = store.profiles.snapshot(chat.id, 'main', null);
     const frozen: RunSnapshot = {
       ...store.transaction(() =>
         freezeReservationSnapshot(
@@ -361,7 +361,7 @@ end)
             settings: chat.settings,
             request: '등대 쪽으로 걸어간다.',
             history: [],
-            resources: store.product.resources(chat.id, profile),
+            resources: store.profiles.resources(chat.id, profile),
             profile,
           },
           { purpose: 'run', runId: 'run-editreq-order' }
@@ -466,7 +466,7 @@ end)
       presetId: minPreset.id,
     });
     const blankChat = store.createChat('빈 입력 계속하기 채팅', { botId: editReqBot.id });
-    const blankProfile = store.product.snapshot(blankChat.id, 'main', null);
+    const blankProfile = store.profiles.snapshot(blankChat.id, 'main', null);
     const blankFrozen: RunSnapshot = {
       chatId: blankChat.id,
       parentRevision: null,
@@ -482,7 +482,7 @@ end)
           sourceKind: 'authored-start',
         },
       ],
-      resources: store.product.resources(blankChat.id, blankProfile),
+      resources: store.profiles.resources(blankChat.id, blankProfile),
       profile: blankProfile,
     };
     const blankPrepared = await prepareNativeRisuRun(blankFrozen);
@@ -602,7 +602,7 @@ end)
     });
 
     const chat = store.createChat('관측 메타 보존 채팅', { botId: loreBot.id });
-    const profile = store.product.snapshot(chat.id, 'main', null);
+    const profile = store.profiles.snapshot(chat.id, 'main', null);
     profile.loreContext = { ...DEFAULT_LORE_CONTEXT };
 
     const retainedText = '오래전 무너진 남쪽 방파제에는 소금 결정이 맺혀 있다.';
@@ -625,7 +625,7 @@ end)
             settings: chat.settings,
             request: '은빛열쇠를 꺼내 살펴본다.',
             history: [],
-            resources: store.product.resources(chat.id, profile),
+            resources: store.profiles.resources(chat.id, profile),
             profile,
           },
           { purpose: 'run', runId: 'run-obs-meta' }
@@ -1090,7 +1090,7 @@ end)
     // End-to-end narrative-context pipeline (freezeReservationSnapshot) passes fullySummarizedIds into Turn Frame!
     const chat = store.createChat('28엔티티 풀파이프라인 채팅', { botId: work.id });
     const s1 = completedSource(store, chat.id, '광장에 도착했다.');
-    const profile = store.product.snapshot(chat.id, 'main', s1.id);
+    const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
     const frozen = store.transaction(() =>
       freezeReservationSnapshot(
         store,
@@ -1101,7 +1101,7 @@ end)
           settings: chat.settings,
           request: '민서기와 진등대지기를 떠올리며 주변을 본다.',
           history: store.history(s1.id),
-          resources: store.product.resources(chat.id, profile),
+          resources: store.profiles.resources(chat.id, profile),
           profile,
           turnDirection: { locationId: loc.id },
         },
@@ -1190,7 +1190,7 @@ end)
       'test:fix'
     );
 
-    const profile = store.product.snapshot(chat.id, 'main', null);
+    const profile = store.profiles.snapshot(chat.id, 'main', null);
     expect(
       effectiveRisuControls(profile, program).some(
         (c) => c.id === 'risu-toggle:language' && c.nativeKey === 'language'
@@ -1207,7 +1207,7 @@ end)
           settings: chat.settings,
           request: '인사를 건넨다.',
           history: [],
-          resources: store.product.resources(chat.id, profile),
+          resources: store.profiles.resources(chat.id, profile),
           profile,
         },
         { purpose: 'run', runId: 'run-toggle-collision' }

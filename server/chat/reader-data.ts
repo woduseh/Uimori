@@ -159,7 +159,7 @@ function narrativeLedgerRevisionsBySource(
 }
 
 export function readerPresentationRevisions(
-  store: Pick<Store, 'db' | 'product'>,
+  store: Pick<Store, 'db' | 'profiles'>,
   chatId: string,
   sourceIds: string[],
   profile?: ChatProfile,
@@ -222,7 +222,7 @@ export function readerPresentationRevisions(
 }
 
 function headDependent(
-  store: Pick<Store, 'db' | 'product'>,
+  store: Pick<Store, 'db' | 'profiles'>,
   chatId: string,
   ids: string,
   profile?: ChatProfile
@@ -234,5 +234,5 @@ function headDependent(
       .get(ids)
   )
     return true;
-  return store.product.hasNativeRisuAttachments(chatId, profile);
+  return store.profiles.hasNativeRisuAttachments(chatId, profile);
 }

@@ -150,8 +150,8 @@ function installPhemePreset(
     role: 'main',
     presetId: saved.id,
   });
-  updateTestProfile(store.product, chatId, {
-    expectedRevision: store.product.profile(chatId).revision,
+  updateTestProfile(store, chatId, {
+    expectedRevision: store.profiles.get(chatId).revision,
     pinned: { mainPromptPresetId: saved.id },
   });
   return saved;
@@ -190,15 +190,15 @@ function attachFixtureMainModel(store: Store, chatId: string) {
     maxOutputTokens: 1024,
     temperature: null,
   });
-  const profile = store.product.profile(chatId);
-  updateTestProfile(store.product, chatId, {
+  const profile = store.profiles.get(chatId);
+  updateTestProfile(store, chatId, {
     expectedRevision: profile.revision,
     routes: { main: { id: model.id }, translation: null },
   });
 }
 
 function makeSnapshotProfile(store: Store, chatId: string) {
-  return store.product.snapshot(chatId, 'inspect');
+  return store.profiles.snapshot(chatId, 'inspect');
 }
 
 function emptyReplay(graph: ReturnType<typeof readNarrativeGraph>) {
@@ -284,7 +284,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         settings: store.chat(chat.id).settings,
         request: '브루노가 부두를 살핀다.',
         history: store.history(chat.headRevision),
-        resources: store.product.resources(chat.id, makeSnapshotProfile(store, chat.id)),
+        resources: store.profiles.resources(chat.id, makeSnapshotProfile(store, chat.id)),
         profile: makeSnapshotProfile(store, chat.id),
       },
       { purpose: 'preview-main', executionClock: previewClock }
@@ -375,7 +375,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       packageRevision: updatedWork.revision,
       startId: 'opening-bruno-pov',
       expectedSettingsRevision: chat.settingsRevision,
-      expectedProfileRevision: store.product.profile(chat.id).revision,
+      expectedProfileRevision: store.profiles.get(chat.id).revision,
       idempotencyKey: 'p02-start-1',
     });
     expect(started.run.status).toBe('completed');
@@ -395,7 +395,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         settings: store.chat(forked.id).settings,
         request: '브루노가 주위를 살핀다.',
         history: store.history(forked.headRevision),
-        resources: store.product.resources(forked.id, makeSnapshotProfile(store, forked.id)),
+        resources: store.profiles.resources(forked.id, makeSnapshotProfile(store, forked.id)),
         profile: makeSnapshotProfile(store, forked.id),
       },
       { consumeDirection: false }
@@ -437,7 +437,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         settings: targetJson.chat(restoredJson.chat.id).settings,
         request: '브루노가 부두 끝을 바라본다.',
         history: targetJson.history(restoredJson.chat.headRevision),
-        resources: targetJson.product.resources(
+        resources: targetJson.profiles.resources(
           restoredJson.chat.id,
           makeSnapshotProfile(targetJson, restoredJson.chat.id)
         ),
@@ -472,7 +472,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         settings: targetArchive.chat(restoredArchive.chat.id).settings,
         request: '브루노가 걸음을 옮긴다.',
         history: targetArchive.history(restoredArchive.chat.headRevision),
-        resources: targetArchive.product.resources(
+        resources: targetArchive.profiles.resources(
           restoredArchive.chat.id,
           makeSnapshotProfile(targetArchive, restoredArchive.chat.id)
         ),
@@ -568,7 +568,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         settings: store.chat(chat.id).settings,
         request: '서하가 등불을 켠다.',
         history: store.history(chat.headRevision),
-        resources: store.product.resources(chat.id, makeSnapshotProfile(store, chat.id)),
+        resources: store.profiles.resources(chat.id, makeSnapshotProfile(store, chat.id)),
         profile: makeSnapshotProfile(store, chat.id),
       },
       { purpose: 'preview-main', executionClock: previewClock }
@@ -616,8 +616,8 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       program: minimalProgram,
       values: {},
     });
-    updateTestProfile(store.product, customChat.id, {
-      expectedRevision: store.product.profile(customChat.id).revision,
+    updateTestProfile(store, customChat.id, {
+      expectedRevision: store.profiles.get(customChat.id).revision,
       pinned: { mainPromptPresetId: minimalPreset.id },
     });
 
@@ -630,7 +630,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         settings: store.chat(customChat.id).settings,
         request: '서하에게 말을 건다.',
         history: store.history(customChat.headRevision),
-        resources: store.product.resources(
+        resources: store.profiles.resources(
           customChat.id,
           makeSnapshotProfile(store, customChat.id)
         ),
@@ -1156,7 +1156,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         settings: store.chat(chat.id).settings,
         request: '첫 장을 시작한다.',
         history: store.history(chat.headRevision),
-        resources: store.product.resources(chat.id, makeSnapshotProfile(store, chat.id)),
+        resources: store.profiles.resources(chat.id, makeSnapshotProfile(store, chat.id)),
         profile: makeSnapshotProfile(store, chat.id),
       },
       { purpose: 'preview-main', executionClock: previewClock }
@@ -1262,7 +1262,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         settings: store.chat(chat.id).settings,
         request: '다음 단서를 찾는다.',
         history: store.history(chat.headRevision),
-        resources: store.product.resources(chat.id, makeSnapshotProfile(store, chat.id)),
+        resources: store.profiles.resources(chat.id, makeSnapshotProfile(store, chat.id)),
         profile: makeSnapshotProfile(store, chat.id),
       },
       { purpose: 'preview-main', executionClock: previewClock }
@@ -1432,7 +1432,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         settings: store.chat(chat.id).settings,
         request: '브루노가 앨리스에게 말을 건다.',
         history: store.history(s1.id),
-        resources: store.product.resources(chat.id, makeSnapshotProfile(store, chat.id)),
+        resources: store.profiles.resources(chat.id, makeSnapshotProfile(store, chat.id)),
         profile: makeSnapshotProfile(store, chat.id),
       },
       { consumeDirection: false }
@@ -1490,7 +1490,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         settings: store.chat(chat.id).settings,
         request: '브루노가 부두를 살핀다.',
         history: store.history(s1.id),
-        resources: store.product.resources(chat.id, makeSnapshotProfile(store, chat.id)),
+        resources: store.profiles.resources(chat.id, makeSnapshotProfile(store, chat.id)),
         profile: makeSnapshotProfile(store, chat.id),
       },
       { purpose: 'preview-main', executionClock: previewClock }

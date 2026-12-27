@@ -145,7 +145,7 @@ function settingValue(store: Store, setting: string, chatId?: string): SettingVa
     return store.chat(chatId).settings.botAssets ?? chatGenerationDefaults(store.db).botAssets;
   if (setting === 'chat.webSearch')
     return store.chat(chatId).settings.webSearch ?? chatGenerationDefaults(store.db).webSearch;
-  const profile = store.product.profile(chatId);
+  const profile = store.profiles.get(chatId);
   return setting === 'chat.mainModel'
     ? (profile.pinned?.mainModel?.id ?? null)
     : (profile.pinned?.mainPromptPresetId ?? null);
@@ -168,7 +168,7 @@ function currentSettingGroupRevision(store: Store, setting: string, chatId?: str
   if (setting.startsWith('global.')) return modelWorkspace(store).revision;
   if (!chatId) throw new HelperToolError(403, 'CHAT_SCOPE_REQUIRED');
   if (setting === 'chat.mainModel' || setting === 'chat.mainPromptPreset')
-    return store.product.profile(chatId).revision;
+    return store.profiles.get(chatId).revision;
   return store.chat(chatId).settingsRevision;
 }
 
@@ -281,14 +281,14 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
         `${setting} requires a saved ID string or null.`
       );
     const id = args.value === null ? null : text(args.value, 'selection ID', 100);
-    const profile = store.product.profile(chatId);
+    const profile = store.profiles.get(chatId);
     const pinned = { ...profile.pinned };
     if (setting === 'chat.mainModel') {
       if (id === null) delete pinned.mainModel;
       else pinned.mainModel = { id };
     } else if (id === null) delete pinned.mainPromptPresetId;
     else pinned.mainPromptPresetId = id;
-    const updated = store.product.updateProfile(chatId, {
+    const updated = store.profiles.update(chatId, {
       expectedRevision,
       pinned,
     });
@@ -505,7 +505,7 @@ export function readHelperSettings(store: Store, value: unknown, chatId?: string
   };
   if (!chatId) return result;
   const chat = store.chat(chatId);
-  const profile = store.product.profile(chatId);
+  const profile = store.profiles.get(chatId);
   const effective = chatPromptWorkspace(store, profile.pinned);
   return {
     ...result,

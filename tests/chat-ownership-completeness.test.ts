@@ -94,7 +94,7 @@ test('deleteChat leaves zero orphan chat_id rows and passes PRAGMA foreign_key_c
   const store = createStore();
   const chat = createFixtureChat(store, 'Ownership cleanup chat');
   const profile = {
-    ...store.product.snapshot(chat.id),
+    ...store.profiles.snapshot(chat.id),
     variableState: readChatVariables(store, chat.id),
   };
   const created = store.createRun(
@@ -112,7 +112,7 @@ test('deleteChat leaves zero orphan chat_id rows and passes PRAGMA foreign_key_c
       settings: current.settings,
       request: 'Scene one',
       history: store.history(chat.headRevision),
-      resources: store.product.resources(chat.id, profile),
+      resources: store.profiles.resources(chat.id, profile),
       profile,
     })
   );

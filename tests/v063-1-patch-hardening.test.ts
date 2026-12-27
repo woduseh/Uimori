@@ -493,7 +493,7 @@ describe('v0.63.1 patch hardening', () => {
     );
 
     // Build baseline prefixFingerprint matching a completed previous writing attempt
-    const profile = store.product.snapshot(chat.id, 'main', s1.id);
+    const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
     const snap = await prepareNativeRisuRun(
       freezeReservationSnapshot(
         store,
@@ -504,7 +504,7 @@ describe('v0.63.1 patch hardening', () => {
           settings: chat.settings as any,
           request: '첫 번째 지시',
           history: store.history(s1.id),
-          resources: store.product.resources(chat.id, profile),
+          resources: store.profiles.resources(chat.id, profile),
           profile,
         },
         {

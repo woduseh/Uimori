@@ -216,7 +216,7 @@ export function nativeSourceSnapshot(
   if (source.chatId !== chatId) throw new HttpError(404, 'Source not found');
   own ??= readSourceRunSnapshot(store, source);
   const profile = chatVariableProfile(store, chatId, own.profile);
-  const authorNote = store.product.profile(chatId).authorNote;
+  const authorNote = store.profiles.get(chatId).authorNote;
   if (authorNote === undefined) delete profile.authorNote;
   else profile.authorNote = authorNote;
   const snapshot: RunSnapshot = {
@@ -310,7 +310,7 @@ export async function applyNativeRisuAction(
   };
   check();
   const captured = nativeSourceSnapshot(store, chatId, sourceId);
-  const current = store.product.snapshot(chatId, 'inspect', captured.snapshot.parentRevision);
+  const current = store.profiles.snapshot(chatId, 'inspect', captured.snapshot.parentRevision);
   const profile = captured.snapshot.profile;
   if (profile) {
     profile.routes = { ...profile.routes, ...current.routes };
@@ -344,7 +344,7 @@ export async function applyNativeRisuAction(
         request: '',
         expectedRevision: captured.snapshot.parentRevision,
         expectedSettingsRevision: chat.settingsRevision,
-        expectedProfileRevision: store.product.profile(chatId).revision,
+        expectedProfileRevision: store.profiles.get(chatId).revision,
         idempotencyKey: key,
       },
       () => ({
@@ -528,7 +528,7 @@ export async function applyNativeRisuAction(
           ...(requestImages.length ? { requestImages } : {}),
           history: store.history(head),
           resources: captured.snapshot.profile
-            ? store.product.resources(chatId, captured.snapshot.profile)
+            ? store.profiles.resources(chatId, captured.snapshot.profile)
             : [],
           profile: captured.snapshot.profile,
           nativeRisuAuthored: {

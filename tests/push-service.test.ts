@@ -78,7 +78,7 @@ function enable(f: ReturnType<typeof fixture>) {
 }
 function start(store: Store, chatId: string) {
   const chat = store.chat(chatId),
-    profile = store.product.snapshot(chatId);
+    profile = store.profiles.snapshot(chatId);
   const run = store.createRun(
     chatId,
     {
@@ -95,7 +95,7 @@ function start(store: Store, chatId: string) {
       request: 'Synthetic actual-write request',
       history: store.history(selected.headRevision),
       profile,
-      resources: store.product.resources(chatId, profile),
+      resources: store.profiles.resources(chatId, profile),
     })
   ).run;
   store.startRun(run.id);

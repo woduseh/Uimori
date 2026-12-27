@@ -32,7 +32,7 @@ async function fixture() {
 async function run(store: Store, chatId: string, finish = true) {
   const chat = store.chat(chatId),
     profile = {
-      ...store.product.snapshot(chatId),
+      ...store.profiles.snapshot(chatId),
       variableState: readChatVariables(store, chatId),
     };
   const created = store.createRun(
@@ -50,7 +50,7 @@ async function run(store: Store, chatId: string, finish = true) {
       settings: current.settings,
       request: 'Synthetic',
       history: store.history(chat.headRevision),
-      resources: store.product.resources(chatId, profile),
+      resources: store.profiles.resources(chatId, profile),
       profile,
     })
   );

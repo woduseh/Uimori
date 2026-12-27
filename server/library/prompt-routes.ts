@@ -68,7 +68,7 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
     async (b): Promise<PromptPreview> => {
       const role = b.role;
       const chat = store.chat(b.chatId);
-      const profile = store.product.snapshot(chat.id, role, chat.headRevision) ?? {
+      const profile = store.profiles.snapshot(chat.id, role, chat.headRevision) ?? {
         ...defaultProfile(chat.id),
         models: {},
       };
@@ -124,7 +124,7 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
         settings: resolveRunSettings(store.db, chat.settings),
         request: b.request,
         history: store.history(chat.headRevision),
-        resources: store.product.resources(chat.id, profile),
+        resources: store.profiles.resources(chat.id, profile),
         profile,
         ...(b.role === 'main' && b.loreContextReset ? { loreContextReset: true } : {}),
       };

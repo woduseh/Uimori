@@ -551,7 +551,7 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
       args: (fx) => ({
         action: 'profile_update',
         chatId: fx.chatId,
-        expectedRevision: fx.store.product.profile(fx.chatId).revision,
+        expectedRevision: fx.store.profiles.get(fx.chatId).revision,
         authorNote: 'Keep the fog.',
       }),
     },

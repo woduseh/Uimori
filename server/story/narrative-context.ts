@@ -448,7 +448,7 @@ export function enrichTurnFrameWithPerspectives(
   const chat = store.chat(frame.chatId);
   const bot = store.product.stored('content', chat.botId);
   const history = store.history(chat.headRevision);
-  const profile = store.product.snapshot(chat.id, 'inspect', chat.headRevision);
+  const profile = store.profiles.snapshot(chat.id, 'inspect', chat.headRevision);
   const graph = readNarrativeGraph(store.db, bot.id);
   const dummySnapshot: RunSnapshot = {
     chatId: chat.id,
@@ -1475,7 +1475,7 @@ export function resolveVisibleContextForChat(
   if (audience === 'reader') {
     const peeked = store.narrativeLedger.peekTurnFrame(chatId, head);
     sceneOverrides = peeked.defaults.sceneOverrides;
-    const profile = store.product.snapshot(chatId, 'inspect', head);
+    const profile = store.profiles.snapshot(chatId, 'inspect', head);
     const dummySnapshot: RunSnapshot = {
       chatId,
       parentRevision: head,
@@ -1644,7 +1644,7 @@ export function inspectNarrativeEyes(
     }
   }
 
-  const profile = store.product.snapshot(chat.id, 'inspect', effectiveParentRevision);
+  const profile = store.profiles.snapshot(chat.id, 'inspect', effectiveParentRevision);
   const snapshot: RunSnapshot = {
     chatId: chat.id,
     parentRevision: effectiveParentRevision,

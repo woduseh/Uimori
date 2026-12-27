@@ -65,7 +65,7 @@ export function resolveChatNativeWorkState(
   isNativeWorkOnly: boolean;
 } {
   const resolvedChat = chat ?? store.chat(chatId);
-  const resolvedProfile = profile ?? store.product.profile(chatId);
+  const resolvedProfile = profile ?? store.profiles.get(chatId);
   let nativeWork: NativeWorkContent | null = null;
   const tryLoadNativeWork = (id: string | undefined): NativeWorkContent | null => {
     if (!id) return null;

@@ -1007,7 +1007,7 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
       packageRevision: work.revision,
       startId: 'op-clubroom',
       expectedSettingsRevision: store.chat(chat.id).settingsRevision,
-      expectedProfileRevision: store.product.profile(chat.id).revision,
+      expectedProfileRevision: store.profiles.get(chat.id).revision,
       idempotencyKey: 'cache-inv-start',
     });
     const openingSourceId = openingStart.run.sourceRevision!;
@@ -1031,7 +1031,7 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
         });
       }
       const cur = store.chat(chat.id);
-      const profile = store.product.snapshot(chat.id, 'inspect', cur.headRevision);
+      const profile = store.profiles.snapshot(chat.id, 'inspect', cur.headRevision);
       const base: RunSnapshot = {
         chatId: chat.id,
         parentRevision: cur.headRevision,
@@ -1039,7 +1039,7 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
         settings: cur.settings,
         request,
         history: store.history(cur.headRevision),
-        resources: store.product.resources(chat.id, profile),
+        resources: store.profiles.resources(chat.id, profile),
         profile,
         turnDirection: direction,
       };
@@ -1275,7 +1275,7 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
       botAssets: false,
     });
     const cur = store.chat(chat.id);
-    const profile = store.product.snapshot(chat.id, 'inspect', cur.headRevision);
+    const profile = store.profiles.snapshot(chat.id, 'inspect', cur.headRevision);
     const frozen = freezeReservationSnapshot(
       store,
       {
@@ -1285,7 +1285,7 @@ describe('PR 2.2: Zone 1~2 0-byte prefix cache invariance, static assets.search,
         settings: cur.settings,
         request: '하나에게 인사한다.',
         history: [],
-        resources: store.product.resources(chat.id, profile),
+        resources: store.profiles.resources(chat.id, profile),
         profile,
         turnDirection: { includeIds: [entities.hana.id], locationId: entities.locClub.id },
       },
@@ -1328,7 +1328,7 @@ describe('PR 2.3: Semantic assets.search, secret/flashback visibility gates, and
       packageRevision: work.revision,
       startId: 'op-clubroom',
       expectedSettingsRevision: store.chat(chat.id).settingsRevision,
-      expectedProfileRevision: store.product.profile(chat.id).revision,
+      expectedProfileRevision: store.profiles.get(chat.id).revision,
       idempotencyKey: 'search-start-1',
     });
     const scene1Id = start.run.sourceRevision!;
@@ -1339,7 +1339,7 @@ describe('PR 2.3: Semantic assets.search, secret/flashback visibility gates, and
       direction?: NonNullable<RunSnapshot['turnDirection']>
     ) => {
       const cur = store.chat(chat.id);
-      const profile = store.product.snapshot(chat.id, 'inspect', parentRevision);
+      const profile = store.profiles.snapshot(chat.id, 'inspect', parentRevision);
       return freezeReservationSnapshot(
         store,
         {
@@ -1349,7 +1349,7 @@ describe('PR 2.3: Semantic assets.search, secret/flashback visibility gates, and
           settings: cur.settings,
           request: '장면 진행',
           history: store.history(parentRevision),
-          resources: store.product.resources(chat.id, profile),
+          resources: store.profiles.resources(chat.id, profile),
           profile,
           ...(direction ? { turnDirection: direction } : {}),
         },
@@ -1516,7 +1516,7 @@ describe('PR 2.3: Semantic assets.search, secret/flashback visibility gates, and
       packageRevision: work.revision,
       startId: 'op-hinano-pajama-prose',
       expectedSettingsRevision: store.chat(chat.id).settingsRevision,
-      expectedProfileRevision: store.product.profile(chat.id).revision,
+      expectedProfileRevision: store.profiles.get(chat.id).revision,
       idempotencyKey: 'branch-start-1',
     });
     const openingId = start.run.sourceRevision!;
@@ -1526,7 +1526,7 @@ describe('PR 2.3: Semantic assets.search, secret/flashback visibility gates, and
     expect(openingStoredSnap.visualReceipt?.beats[0]?.imageId).toBe('Hinano_Sleep_curious');
 
     // Branch A (scene-2a): Hinano changes into Homewear (`{{img::Hinano_Home_smile}}`)
-    const profileAtOpen = store.product.snapshot(chat.id, 'inspect', openingId);
+    const profileAtOpen = store.profiles.snapshot(chat.id, 'inspect', openingId);
     const branchARun = store.createRun(
       chat.id,
       {
@@ -1542,7 +1542,7 @@ describe('PR 2.3: Semantic assets.search, secret/flashback visibility gates, and
         settings: c.settings,
         request: '홈웨어로 갈아입었다.',
         history: store.history(openingId),
-        resources: store.product.resources(chat.id, profileAtOpen),
+        resources: store.profiles.resources(chat.id, profileAtOpen),
         profile: profileAtOpen,
       })
     ).run;
@@ -1566,7 +1566,7 @@ describe('PR 2.3: Semantic assets.search, secret/flashback visibility gates, and
         request: '히나노와 거실 테이블에 마주 앉아 따뜻한 차를 마셨다.',
         history: store.history(scene2A.id),
         resources: [],
-        profile: store.product.snapshot(chat.id, 'inspect', scene2A.id),
+        profile: store.profiles.snapshot(chat.id, 'inspect', scene2A.id),
       },
       { consumeDirection: false }
     )!;

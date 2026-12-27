@@ -277,7 +277,7 @@ export function retryRun(
         (!parentRevision || store.sourceMetadata(parentRevision).hash !== action.sourceHash)
       )
         throw new AppError(409, 'STORY_UI_STALE_SOURCE');
-      const baseProfile = store.product.snapshot(chat.id, 'main', parentRevision);
+      const baseProfile = store.profiles.snapshot(chat.id, 'main', parentRevision);
       const profile =
         options.overrideMainModel && options.overrideMainModel.id !== baseProfile.models.main?.id
           ? {
@@ -426,7 +426,7 @@ export function retryRun(
             settings: resolveRunSettings(store.db, current.settings),
             history: store.history(parentRevision),
             profile,
-            resources: store.product.resources(chat.id, profile),
+            resources: store.profiles.resources(chat.id, profile),
           };
           options.validate?.(snapshot);
           return snapshot;

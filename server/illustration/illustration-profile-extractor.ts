@@ -150,7 +150,7 @@ export function illustrationProfileExtractorRoutes(
       if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'script' });
       const model = store.product.modelSnapshot(selected.id, 'script');
 
-      const resolved = resolvePackageProfile(store.product, store.product.profile(chatId));
+      const resolved = resolvePackageProfile(store.product, store.profiles.get(chatId));
       let remainingChars = 120_000;
       const takeChars = (value: string, max: number) => {
         const budget = Math.max(0, Math.min(max, remainingChars));

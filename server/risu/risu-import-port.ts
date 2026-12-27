@@ -100,7 +100,7 @@ export function persistRisuCard(
         packageRevision: content.revision,
         startId: first.id,
         expectedSettingsRevision: chat.settingsRevision,
-        expectedProfileRevision: store.product.profile(chat.id).revision,
+        expectedProfileRevision: store.profiles.get(chat.id).revision,
         idempotencyKey: `risu-start:${key}`,
       },
       { cbs: prepared.cbs }

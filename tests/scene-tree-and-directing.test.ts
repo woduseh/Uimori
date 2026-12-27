@@ -193,7 +193,7 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
 
       // Add a failed run on S2A (Branch A)
       const currentChat = store.chat(chat.id);
-      const currentProfile = store.product.snapshot(chat.id);
+      const currentProfile = store.profiles.snapshot(chat.id);
       const failedRun = store.createRun(
         chat.id,
         {
@@ -210,7 +210,7 @@ describe('Wave 5: Scene Tree and Directing Board prompt injection', () => {
           request: '실패할 2A 후속 요청',
           history: store.history(selected.headRevision),
           profile: currentProfile,
-          resources: store.product.resources(chat.id, currentProfile),
+          resources: store.profiles.resources(chat.id, currentProfile),
         })
       ).run;
       store.startRun(failedRun.id);

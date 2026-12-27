@@ -222,7 +222,7 @@ function seedFlashbackLetterWorld(store: Store) {
   store.narrativeLedger.updateFrame(chat.id, {
     direction: { timeAnchor: { sourceId: s1.id, sourceHash: s1.hash } },
   });
-  const fbProfile = store.product.snapshot(chat.id, 'main', s2.id);
+  const fbProfile = store.profiles.snapshot(chat.id, 'main', s2.id);
   const { run: fbRun } = store.transaction(() =>
     store.createRun(
       chat.id,
@@ -240,7 +240,7 @@ function seedFlashbackLetterWorld(store: Store) {
         settings: current.settings,
         request: '회상: 편지를 기다리던 첫날 오후를 회상한다.',
         history: store.history(s2.id),
-        resources: store.product.resources(chat.id, fbProfile),
+        resources: store.profiles.resources(chat.id, fbProfile),
         profile: fbProfile,
       })
     )
@@ -669,7 +669,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
       store.narrativeLedger.updateFrame(chat.id, {
         direction: { timeAnchor: { sourceId: s1b.id, sourceHash: s1b.hash } },
       });
-      const fbProfile = store.product.snapshot(chat.id, 'main', s2.id);
+      const fbProfile = store.profiles.snapshot(chat.id, 'main', s2.id);
       const { run: fbRun } = store.transaction(() =>
         store.createRun(
           chat.id,
@@ -687,7 +687,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
             settings: current.settings,
             request: '회상: 1b 직후 시점',
             history: store.history(s2.id),
-            resources: store.product.resources(chat.id, fbProfile),
+            resources: store.profiles.resources(chat.id, fbProfile),
             profile: fbProfile,
           })
         )
@@ -891,7 +891,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
 
     function runFreeze(store: Store, chatId: string, request: string) {
       const chat = store.chat(chatId);
-      const profile = store.product.snapshot(chatId, 'main', chat.headRevision);
+      const profile = store.profiles.snapshot(chatId, 'main', chat.headRevision);
       return freezeReservationSnapshot(
         store,
         {
@@ -901,7 +901,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
           settings: chat.settings,
           request,
           history: store.history(chat.headRevision),
-          resources: store.product.resources(chatId, profile),
+          resources: store.profiles.resources(chatId, profile),
           profile,
         },
         {

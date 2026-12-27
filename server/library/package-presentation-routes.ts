@@ -275,7 +275,7 @@ function preparePresentationBatchItems(
   const getSettledProfile = () => {
     if (!settledProfileLoaded) {
       settledProfileLoaded = true;
-      settledProfile = store.product.snapshotReadOnly(chatId, 'inspect', chat.headRevision);
+      settledProfile = store.profiles.snapshotReadOnly(chatId, 'inspect', chat.headRevision);
     }
     return settledProfile;
   };
@@ -299,7 +299,7 @@ function preparePresentationBatchItems(
     if (!nativeShared) {
       const shared = sharedReaderHistory(store, chatId, chat.headRevision);
       const variables = readChatVariables(store, chatId);
-      const authorNote = store.product.profile(chatId).authorNote;
+      const authorNote = store.profiles.get(chatId).authorNote;
       const head = chat.headRevision;
       const headHash = head ? (sourcesById.get(head)?.hash ?? store.source(head).hash) : '';
       const indexedLogicalBySource = new Map<

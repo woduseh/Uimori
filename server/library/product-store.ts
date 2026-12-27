@@ -6,7 +6,6 @@ import { buildVersionMetadata } from '../db/version-summary.js';
 import { saveConnection } from '../providers/provider-connections.js';
 import { recordContentProfileEvents } from '../content-profile-events.js';
 import { assertRisuContentSource } from '../../core/risu-native.js';
-import { stripDeprecatedRisuPresetFields } from '../../core/risu-deprecated-fields.js';
 import { projectNativeRisuPackage } from '../risu/risu-native-projection.js';
 import {
   HttpError,
@@ -20,13 +19,7 @@ import {
 } from '../request-validation.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
-import {
-  currentModelRoutes,
-  promptWorkspace,
-  chatPromptWorkspace,
-  freezeCurrentPrompts,
-  validateCombinationOwner,
-} from './prompt-workspace.js';
+import { promptWorkspace, validateCombinationOwner } from './prompt-workspace.js';
 import {
   combinationOwner,
   comparePromptCombinationDisplayOrder,
@@ -36,13 +29,10 @@ import { generationFromModel } from '../../core/model-capabilities.js';
 import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
 import { randomUUID, createHash } from 'node:crypto';
 import type { Store } from '../store.js';
-import type { UpdateChatProfile } from '#contracts';
 import type { IllustrationPreset } from '../../core/illustration-presets.js';
 import type { Palette } from '../../core/theme-palettes.js';
 import type { Theme } from '../../core/themes.js';
 import {
-  defaultProfile,
-  workspaceModelRef,
   VERTEX_GEMINI_DEFAULT_TIMEOUT_MS,
   isGeminiProtocol,
   type Content,
@@ -50,13 +40,10 @@ import {
   type ModelSnapshot,
   type PromptPreset,
   type SavedPromptCombination,
-  type ChatProfile,
-  type ProfileSnapshot,
   type Connection,
   type ModelPreset,
   type Library,
 } from '../../core/product.js';
-import type { Resource } from '../../core/types.js';
 import {
   isProviderSetting,
   SAVED_MODEL_INPUT_KEYS,
@@ -64,27 +51,22 @@ import {
   validateModelGeneration,
 } from '../providers/provider-archive.js';
 
-import { isNativePromptProgram, validateMainWritingProgram } from '../../core/creative-preset.js';
+import { validateMainWritingProgram } from '../../core/creative-preset.js';
 import {
   promptControls,
   resolveEditablePromptValues,
   validateEditableRisuPrompt,
 } from '../../core/risu-prompt.js';
 
-import { assertModelSelection } from '../providers/provider-selection.js';
-
 import {
   assertLegacyRisuPackage,
   validateLegacyRisuPackage,
   type RisuContent,
 } from '../../core/risu-content.js';
-import { compileContentAttachment } from '../../core/package-runtime.js';
 import {
   assertContentModuleReferences,
-  attachableContent,
   assertPackageReferences,
   resolvePackageModules,
-  resolvePackageProfile,
 } from './package-features.js';
 import {
   contentImages,
@@ -109,8 +91,6 @@ import { pruneEntityProjectionImagesInTransaction } from './narrative-graph-stor
 import { validateNativeWork, type NativeWork } from '../../core/native-work.js';
 import { assertPackageImageReferences } from '../illustration/package-image-references.js';
 import { assertPackageMediaReferences } from './package-media.js';
-import { validateLoreContextPolicy } from '../../core/lore-context.js';
-import type { WorkSession } from '../../core/work-fields.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { ValidationError } from '../../core/validation-error.js';
 
@@ -135,10 +115,6 @@ function parseProviderSetting<K extends ProductKind>(_kind: K, body: string): Pr
   return parse(body) as ProductKindMap[K];
 }
 export type ReferenceSource = 'library' | 'preserve';
-export type ProfileChange = Omit<UpdateChatProfile, 'chatId'>;
-
-const SNAPSHOT_CACHE_LIMIT = 32;
-const NATIVE_RISU_CACHE_LIMIT = 128;
 const PROJECTED_CONTENT_CACHE_LIMIT = 256;
 
 function compactContentForStorage(content: Content): Record<string, unknown> {
@@ -178,21 +154,9 @@ function hydrateStoredContent(raw: Row): Content {
 
 export class ProductStore {
   readonly store: Store;
-  private readonly snapshotCache = new Map<string, ProfileSnapshot>();
-  private readonly nativeRisuCache = new Map<string, boolean>();
   private readonly projectedContentCache = new Map<string, Content>();
-  private cachedSnapshotEpoch = -1;
   constructor(store: Store) {
     this.store = store;
-  }
-  private currentEpoch(): number {
-    const epoch = this.store.snapshotEpoch();
-    if (epoch !== this.cachedSnapshotEpoch) {
-      this.snapshotCache.clear();
-      this.nativeRisuCache.clear();
-      this.cachedSnapshotEpoch = epoch;
-    }
-    return epoch;
   }
   private parseVersionRow<K extends ProductKind>(kind: K, body: string): ProductKindMap[K] {
     if (kind !== 'content') return parse(body) as ProductKindMap[K];
@@ -1056,323 +1020,6 @@ export class ProductStore {
       throw error;
     }
   }
-  profile(chatId: string, chat?: ReturnType<Store['chat']>): ChatProfile {
-    if (!chat) this.store.chat(chatId);
-    const r = this.db.prepare('SELECT body FROM profiles WHERE chat_id=?').get(chatId) as
-      | Row
-      | undefined;
-    return currentProfile(this, r ? parse(r.body) : defaultProfile(chatId));
-  }
-  updateProfile(
-    chatId: string,
-    change: ProfileChange,
-    held?: Pick<ChatProfile, 'pinned' | 'packageAttachments'>
-  ): ChatProfile {
-    return this.store.transaction(() => {
-      this.store.writableChat(chatId);
-      const prior = this.profile(chatId);
-      if (prior.revision !== change.expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
-      let requestedLore: ReturnType<typeof validateLoreContextPolicy> | undefined;
-      try {
-        requestedLore =
-          change.loreContext === undefined
-            ? undefined
-            : validateLoreContextPolicy(change.loreContext);
-      } catch {
-        throw new HttpError(400, 'Invalid lore context policy');
-      }
-      const pinned = change.pinned ?? prior.pinned;
-      const authorNote = change.authorNote ?? prior.authorNote ?? '';
-      const baseline = held ?? prior;
-      const prompt = pinned?.mainPromptPresetId;
-      if (prompt && prompt !== prior.pinned?.mainPromptPresetId) {
-        const preset = this.reference(
-          prompt === baseline.pinned?.mainPromptPresetId ? 'preserve' : 'library',
-          'prompt-preset',
-          prompt
-        );
-        if (preset.role !== 'main') throw new AppError(400, 'PINNED_PROMPT_NOT_MAIN');
-      }
-      if (pinned?.mainModel?.id !== baseline.pinned?.mainModel?.id)
-        assertModelSelection(this, pinned?.mainModel ?? null);
-      const kept = baseline.packageAttachments ?? [];
-      const packageAttachments =
-        change.packageAttachments === undefined
-          ? prior.packageAttachments
-          : change.packageAttachments.map((r) => {
-              attachableContent(this, r, kept);
-              return { ...r, ...currentRef(this, 'content', r) };
-            });
-      resolvePackageModules(this, packageAttachments ?? [], {
-        latest: true,
-      });
-      this.store.organization.assertBotAttachments(chatId, packageAttachments);
-      const result: ChatProfile = {
-        ...((requestedLore ?? prior.loreContext)
-          ? { loreContext: requestedLore ?? prior.loreContext }
-          : {}),
-        ...(prior.workSession ? { workSession: prior.workSession } : {}),
-        chatId,
-        revision: prior.revision + 1,
-        ...(pinned && Object.keys(pinned).length ? { pinned } : {}),
-        ...(authorNote ? { authorNote } : {}),
-        routes: {
-          ...promptWorkspace(this.store).modelRoutes,
-          ...(pinned?.mainModel ? { main: structuredClone(pinned.mainModel) } : {}),
-        },
-        ...(packageAttachments !== undefined ? { packageAttachments } : {}),
-      };
-      this.db
-        .prepare(
-          'INSERT INTO profiles VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET body=excluded.body'
-        )
-        .run(
-          chatId,
-          json(Object.fromEntries(Object.entries(result).filter(([key]) => key !== 'routes')))
-        );
-      this.store.event(chatId, 'profile.updated', chatId);
-      return result;
-    });
-  }
-  setProfileWorkSessionInTransaction(chatId: string, workSession: WorkSession): void {
-    this.store.assertInTransaction();
-    const row = this.db.prepare('SELECT body FROM profiles WHERE chat_id=?').get(chatId) as
-      | Row
-      | undefined;
-    const raw: Record<string, unknown> = row
-      ? parse(row.body)
-      : Object.fromEntries(
-          Object.entries(defaultProfile(chatId)).filter(([key]) => key !== 'routes')
-        );
-    raw.workSession = structuredClone(workSession);
-    this.db
-      .prepare(
-        'INSERT INTO profiles VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET body=excluded.body'
-      )
-      .run(chatId, json(raw));
-  }
-  hasNativeRisuAttachments(chatId: string, profile?: ChatProfile): boolean {
-    const epoch = this.currentEpoch();
-    if (epoch >= 0) {
-      const cached = this.nativeRisuCache.get(chatId);
-      if (cached !== undefined) {
-        this.nativeRisuCache.delete(chatId);
-        this.nativeRisuCache.set(chatId, cached);
-        return cached;
-      }
-    }
-    let result = false;
-    try {
-      const p = profile ?? this.profile(chatId);
-      const attachmentIds = (p.packageAttachments ?? []).map((item) => item.id);
-      if (
-        attachmentIds.length > 0 &&
-        this.db
-          .prepare(
-            `SELECT 1 FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
-             AND json_type(body,'$.package.nativeRisu') IS NOT NULL LIMIT 1`
-          )
-          .get(JSON.stringify(attachmentIds))
-      ) {
-        result = true;
-      } else {
-        const ws = promptWorkspace(this.store);
-        if (
-          (!isNativePromptProgram(ws.main.program) && ws.main.program.nativeRisuPreset) ||
-          (!isNativePromptProgram(ws.translation.program) &&
-            ws.translation.program.nativeRisuPreset)
-        ) {
-          result = true;
-        } else {
-          const presetIds = new Set<string>();
-          if (p.pinned?.mainPromptPresetId) presetIds.add(p.pinned.mainPromptPresetId);
-          if (ws.main.presetId) presetIds.add(ws.main.presetId);
-          if (ws.translation.presetId) presetIds.add(ws.translation.presetId);
-          if (
-            presetIds.size > 0 &&
-            this.db
-              .prepare(
-                `SELECT 1 FROM versions WHERE kind='prompt-preset' AND id IN (SELECT value FROM json_each(?))
-                 AND json_type(body,'$.program.nativeRisuPreset') IS NOT NULL LIMIT 1`
-              )
-              .get(JSON.stringify([...presetIds]))
-          ) {
-            result = true;
-          } else if (attachmentIds.length > 0) {
-            const hasRelated = this.db
-              .prepare(
-                `SELECT 1 FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))
-                 AND (
-                   COALESCE(json_array_length(body,'$.relatedIds'),0) > 0 OR
-                   COALESCE(json_array_length(body,'$.work.modules'),0) > 0 OR
-                   COALESCE(json_array_length(body,'$.persona.modules'),0) > 0 OR
-                   COALESCE(json_array_length(body,'$.module.modules'),0) > 0
-                 ) LIMIT 1`
-              )
-              .get(JSON.stringify(attachmentIds));
-            if (hasRelated) {
-              const snap = this.snapshotReadOnly(chatId, 'inspect');
-              result =
-                !!snap.packages?.some((pkg) => pkg.nativeRisu) ||
-                Object.values(snap.promptPresets ?? {}).some(
-                  (preset) =>
-                    preset &&
-                    !isNativePromptProgram(preset.program) &&
-                    preset.program.nativeRisuPreset
-                );
-            }
-          }
-        }
-      }
-    } catch {
-      return true;
-    }
-    if (epoch >= 0) {
-      this.nativeRisuCache.set(chatId, result);
-      if (this.nativeRisuCache.size > NATIVE_RISU_CACHE_LIMIT)
-        this.nativeRisuCache.delete(this.nativeRisuCache.keys().next().value!);
-    }
-    return result;
-  }
-  snapshotReadOnly(
-    chatId: string,
-    requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main',
-    headRevision?: string | null
-  ): ProfileSnapshot {
-    const epoch = this.currentEpoch();
-    const chat = headRevision === undefined ? this.store.chat(chatId) : undefined;
-    const key =
-      epoch >= 0 ? `${chatId}\0${requiredRole}\0${headRevision ?? chat?.headRevision ?? ''}` : null;
-    if (key !== null) {
-      const cached = this.snapshotCache.get(key);
-      if (cached) {
-        this.snapshotCache.delete(key);
-        this.snapshotCache.set(key, cached);
-        return cached;
-      }
-    }
-    const built = this.buildSnapshot(this.profile(chatId, chat), requiredRole);
-    if (key !== null) {
-      this.snapshotCache.set(key, built);
-      if (this.snapshotCache.size > SNAPSHOT_CACHE_LIMIT)
-        this.snapshotCache.delete(this.snapshotCache.keys().next().value!);
-    }
-    return built;
-  }
-  snapshot(
-    chatId: string,
-    requiredRole: 'main' | 'translation' | 'image' | 'inspect' = 'main',
-    headRevision?: string | null
-  ): ProfileSnapshot {
-    return structuredClone(this.snapshotReadOnly(chatId, requiredRole, headRevision));
-  }
-  openingProfile(
-    attachments: NonNullable<ChatProfile['packageAttachments']>,
-    incoming?: RisuContent
-  ): ProfileSnapshot {
-    const profile = { ...defaultProfile('opening'), packageAttachments: attachments };
-    return this.buildSnapshot(profile, 'main', incoming);
-  }
-  private buildSnapshot(
-    saved: ChatProfile,
-    requiredRole: 'main' | 'translation' | 'image' | 'inspect',
-    incoming?: RisuContent
-  ): ProfileSnapshot {
-    const { optionAdjustments: _notices, ...p } = saved;
-    const workspace = (() => {
-      if (requiredRole !== 'main' && requiredRole !== 'inspect')
-        return chatPromptWorkspace(this.store, { mainModel: p.pinned?.mainModel });
-      try {
-        return chatPromptWorkspace(this.store, p.pinned);
-      } catch (error) {
-        if (
-          requiredRole !== 'inspect' ||
-          !(error instanceof AppError) ||
-          error.code !== 'PINNED_PROMPT_UNAVAILABLE'
-        )
-          throw error;
-        return chatPromptWorkspace(this.store, { mainModel: p.pinned?.mainModel });
-      }
-    })();
-    const models: ProfileSnapshot['models'] = {};
-    const routes = { ...p.routes };
-    for (const role of ['main', 'translation'] as const) {
-      const r = workspaceModelRef(workspace, role);
-      if (!r) continue;
-      try {
-        models[role] = this.modelSnapshot(r.id, role, requiredRole !== 'inspect');
-      } catch (error) {
-        if (role === requiredRole) throw error;
-        routes[role] = null;
-      }
-    }
-    const frozen = freezeCurrentPrompts(workspace);
-    const contextRef = workspaceModelRef(workspace, 'context');
-    let contextModel: ModelSnapshot | undefined;
-    if (contextRef) {
-      try {
-        contextModel = this.modelSnapshot(contextRef.id, undefined, false);
-      } catch (error) {
-        if (!(error instanceof HttpError) || ![403, 404, 409].includes(error.statusCode))
-          throw error;
-      }
-    }
-    const helperRef = workspaceModelRef(workspace, 'helper');
-    let helperModel: ModelSnapshot | undefined;
-    if (helperRef) {
-      try {
-        helperModel = this.modelSnapshot(helperRef.id, undefined, false);
-      } catch (error) {
-        if (!(error instanceof HttpError) || ![403, 404, 409].includes(error.statusCode))
-          throw error;
-      }
-    }
-    const scriptRef = workspaceModelRef(workspace, 'script');
-    let scriptModel: ModelSnapshot | undefined;
-    if (scriptRef) {
-      try {
-        scriptModel = this.modelSnapshot(scriptRef.id, undefined, false);
-      } catch (error) {
-        if (!(error instanceof HttpError) || ![403, 404, 409].includes(error.statusCode))
-          throw error;
-      }
-    }
-    const profile: ProfileSnapshot = {
-      ...p,
-      routes,
-      models,
-      ...(incoming
-        ? { packages: [incoming] }
-        : resolvePackageProfile(this, p, { forSnapshot: true })),
-      ...frozen,
-      ...(contextModel ? { contextModel } : {}),
-      ...(contextRef && !contextModel ? { contextModelUnavailable: true as const } : {}),
-      ...(helperModel ? { helperModel } : {}),
-      ...(helperRef && !helperModel ? { helperModelUnavailable: true as const } : {}),
-      ...(scriptModel ? { scriptModel } : {}),
-      ...(scriptRef && !scriptModel ? { scriptModelUnavailable: true as const } : {}),
-    };
-    for (const preset of Object.values(profile.promptPresets ?? {}))
-      if (!isNativePromptProgram(preset.program) && preset.program.nativeRisuPreset)
-        stripDeprecatedRisuPresetFields(preset.program.nativeRisuPreset.preset);
-    return profile;
-  }
-  resources(chatId: string, p: ProfileSnapshot): Resource[] {
-    return [
-      ...(p.packageAttachments ?? []).flatMap((ref) => {
-        if (p.nativeWork && p.nativeWork.id === ref.id && p.nativeWork.revision === ref.revision) {
-          return [];
-        }
-        const pkg = p.packages!.find(
-          (item) => item.id === ref.id && item.revision === ref.revision
-        )!;
-        const compiled = compileContentAttachment(pkg, ref, {
-          chatId,
-        });
-        return compiled.resources;
-      }),
-    ];
-  }
   authorize(connection: Connection) {
     const current = this.stored('connection', connection.id);
     if (
@@ -1425,40 +1072,4 @@ export class ProductStore {
       assets: summary ? [] : this.store.assets.list(),
     };
   }
-}
-
-function currentRef(product: ProductStore, kind: string, reference: ContentRef): ContentRef {
-  const current = product.db
-    .prepare('SELECT id,revision FROM versions WHERE kind=? AND id=?')
-    .get(kind, reference.id) as ContentRef | undefined;
-  if (!current) throw new HttpError(404, `${kind} revision not found`);
-  return { id: current.id, revision: current.revision };
-}
-function currentProfile(product: ProductStore, saved: ChatProfile): ChatProfile {
-  const result = {
-    ...saved,
-    routes: {
-      ...currentModelRoutes(product.store),
-      ...(saved.pinned?.mainModel ? { main: structuredClone(saved.pinned.mainModel) } : {}),
-    },
-  };
-  if (saved.packageAttachments) {
-    if (saved.packageAttachments.length === 0) {
-      result.packageAttachments = [];
-    } else {
-      const ids = [...new Set(saved.packageAttachments.map((r) => r.id))];
-      const rows = product.db
-        .prepare(
-          "SELECT id, revision FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))"
-        )
-        .all(JSON.stringify(ids)) as ContentRef[];
-      const byId = new Map(rows.map((row) => [row.id, row]));
-      result.packageAttachments = saved.packageAttachments.map((r) => {
-        const current = byId.get(r.id);
-        if (!current) throw new HttpError(404, 'content revision not found');
-        return { ...r, id: current.id, revision: current.revision };
-      });
-    }
-  }
-  return result;
 }

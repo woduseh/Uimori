@@ -47,7 +47,7 @@ export function exportChatTranscript(
   const chat = context?.chat ?? store.chat(chatId);
   const head = throughSource === undefined ? chat.headRevision : throughSource;
   const history = context?.history ?? store.history(head);
-  const profile = context?.profile ?? store.product.profile(chatId);
+  const profile = context?.profile ?? store.profiles.get(chatId);
   const sourcesById =
     context?.sourcesById ??
     new Map(store.sourcesBatch(history.map((item) => item.revision)).map((s) => [s.id, s]));
@@ -192,13 +192,13 @@ export function importChatTranscript(
         0
       );
     }
-    const profile = store.product.profile(chat.id);
-    store.product.updateProfile(
+    const profile = store.profiles.get(chat.id);
+    store.profiles.update(
       chat.id,
       { expectedRevision: profile.revision, packageAttachments: resolved },
       { packageAttachments: resolved }
     );
-    const frozen = store.product.snapshot(chat.id);
+    const frozen = store.profiles.snapshot(chat.id);
     const notesByIndex = new Map<
       number | null,
       { index: number; note: (typeof transcript.notes)[number] }[]

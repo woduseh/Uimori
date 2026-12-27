@@ -117,14 +117,14 @@ export async function createHelperChat(
           packageRevision: owner.revision,
           startId,
           expectedSettingsRevision: chat.settingsRevision,
-          expectedProfileRevision: store.product.profile(chat.id).revision,
+          expectedProfileRevision: store.profiles.get(chat.id).revision,
           idempotencyKey,
         },
         { cbs }
       ).run;
     }
     const created = store.chat(chat.id);
-    const profile = store.product.profile(chat.id);
+    const profile = store.profiles.get(chat.id);
     return {
       result: {
         chatId: created.id,

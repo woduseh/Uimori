@@ -164,7 +164,7 @@ test('provider archives, model snapshots and legacy run snapshots carrying retir
   expect(validatedLegacySnapshot).not.toHaveProperty('evaluationTools');
 
   const latestChat = store.chat(chat.id);
-  const baseProfile = store.product.snapshot(latestChat.id, 'inspect');
+  const baseProfile = store.profiles.snapshot(latestChat.id, 'inspect');
   const baseRunSnapshot = {
     chatId: latestChat.id,
     parentRevision: latestChat.headRevision,

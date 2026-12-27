@@ -334,7 +334,7 @@ test('MCP explains a failed run and refuses paid generation or control actions',
   }) as ModelPreset;
   const chat = createFixtureChat(store, 'Harbor night');
   const profile = {
-    ...store.product.snapshot(chat.id),
+    ...store.profiles.snapshot(chat.id),
     models: { main: store.product.modelSnapshot(model.id) },
   };
   const request = 'Write the storm over the harbor.';
@@ -353,7 +353,7 @@ test('MCP explains a failed run and refuses paid generation or control actions',
       settings: current.settings,
       request,
       history: store.history(current.headRevision),
-      resources: store.product.resources(chat.id, profile),
+      resources: store.profiles.resources(chat.id, profile),
       profile,
     })
   );
@@ -715,8 +715,8 @@ test('a failed run inspected over MCP shows no provider key or MCP token', async
     temperature: null,
   }) as ModelPreset;
   const chat = createFixtureChat(store, 'Leak check');
-  const profile = store.product.profile(chat.id);
-  updateTestProfile(store.product, chat.id, {
+  const profile = store.profiles.get(chat.id);
+  updateTestProfile(store, chat.id, {
     expectedRevision: profile.revision,
     routes: { main: { id: model.id }, translation: null },
   });

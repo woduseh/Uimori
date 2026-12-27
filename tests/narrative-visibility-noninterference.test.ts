@@ -144,8 +144,8 @@ function configureModels(store: Store, chatId: string, usePhemePreset = false) {
       expectedRevision: promptWorkspace(store).revision,
     });
   }
-  const profile = store.product.profile(chatId);
-  updateTestProfile(store.product, chatId, {
+  const profile = store.profiles.get(chatId);
+  updateTestProfile(store, chatId, {
     expectedRevision: profile.revision,
     routes: {
       main: { id: mainModel.id },
@@ -539,7 +539,7 @@ async function prepareWorldSnapshot(
   sceneOverrides?: Record<string, SceneVisibilityOverride>
 ): Promise<RunSnapshot> {
   const chat = world.store.chat(world.chatId);
-  const profile = world.store.product.snapshot(world.chatId, 'inspect', chat.headRevision);
+  const profile = world.store.profiles.snapshot(world.chatId, 'inspect', chat.headRevision);
   const base: RunSnapshot = {
     chatId: world.chatId,
     parentRevision: chat.headRevision,
@@ -547,7 +547,7 @@ async function prepareWorldSnapshot(
     settings: chat.settings,
     request,
     history: world.store.history(chat.headRevision),
-    resources: world.store.product.resources(world.chatId, profile),
+    resources: world.store.profiles.resources(world.chatId, profile),
     profile,
   };
   let frozen = freezeReservationSnapshot(world.store, base, {
@@ -1652,7 +1652,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       });
 
       // Confirm forked chat strictly hides verbatim secret prose through resolveNarrativeContext!
-      const forkedProfile = store.product.snapshot(forked.id, 'inspect', forked.headRevision);
+      const forkedProfile = store.profiles.snapshot(forked.id, 'inspect', forked.headRevision);
       let forkedFrozen = freezeReservationSnapshot(
         store,
         {
@@ -1662,7 +1662,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
           settings: forked.settings,
           request: '이어 써 주세요.',
           history: forkedHistory,
-          resources: store.product.resources(forked.id, forkedProfile),
+          resources: store.profiles.resources(forked.id, forkedProfile),
           profile: forkedProfile,
         },
         { purpose: 'preview-main', executionClock: FIXED_CLOCK }
@@ -1784,7 +1784,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const openingCanary = 'CANARY_RISU_AUTHORED_OPENING_4412';
       const restrictedCanary = 'CANARY_RISU_RESTRICTED_SCENE_5512';
 
-      const openingProfile = store.product.snapshot(chat.id);
+      const openingProfile = store.profiles.snapshot(chat.id);
       const openingRun = store.createRun(
         chat.id,
         {
@@ -1800,7 +1800,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
           settings: current.settings,
           request: '',
           history: [],
-          resources: store.product.resources(chat.id, openingProfile),
+          resources: store.profiles.resources(chat.id, openingProfile),
           profile: openingProfile,
           packageStart: {
             packageId: chat.botId,
@@ -1832,7 +1832,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       });
 
       const head = store.chat(chat.id).headRevision;
-      const profile = store.product.snapshot(chat.id, 'inspect', head);
+      const profile = store.profiles.snapshot(chat.id, 'inspect', head);
       const frozen = freezeReservationSnapshot(
         store,
         {
@@ -1842,7 +1842,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
           settings: store.chat(chat.id).settings,
           request: '유진이 주변을 살핀다.',
           history: store.history(head),
-          resources: store.product.resources(chat.id, profile),
+          resources: store.profiles.resources(chat.id, profile),
           profile,
         },
         { purpose: 'preview-main', executionClock: FIXED_CLOCK }

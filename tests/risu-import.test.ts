@@ -136,7 +136,7 @@ test('retired card fields are excluded while active global notes and source byte
   });
   const content = asLegacyContent(store.product.stored('content', saved.receipt.items[0].id)),
     chat = saved.chat!;
-  const profile = store.product.snapshot(chat.id)!;
+  const profile = store.profiles.snapshot(chat.id)!;
   const compiled = compileSnapshotPrompt({
     chatId: chat.id,
     parentRevision: null,
@@ -146,7 +146,7 @@ test('retired card fields are excluded while active global notes and source byte
     history: [],
     logicalHistory: [],
     profile,
-    resources: store.product.resources(chat.id, profile),
+    resources: store.profiles.resources(chat.id, profile),
   });
   const delivered = JSON.stringify(compiled.promptCompilation!.messages);
   expect(delivered.match(/KEEP_SELECTED_MAIN/gu)).toHaveLength(1);
@@ -318,9 +318,9 @@ test('card imports preserve all lore, trimmed like the Risu decorator reader, an
     expect(bot.package!.lore).toHaveLength(2);
     expect(bot.package!.starts).toHaveLength(2);
     expect(bot.package!.body).toBe('{{char}} explores an imaginary planet.');
-    const resources = store.product.resources(
+    const resources = store.profiles.resources(
       result.chat.id,
-      store.product.snapshot(result.chat.id)!
+      store.profiles.snapshot(result.chat.id)!
     );
     expect(resources.find((item) => item.id.endsWith(':body'))?.text).toBe(
       '{{char}} explores an imaginary planet.'
@@ -339,8 +339,8 @@ test('card imports preserve all lore, trimmed like the Risu decorator reader, an
     ).toBe(true);
     const secondChat = store.createChat('Another chat', { botId: bot.id });
     expect(
-      store.product
-        .resources(secondChat.id, store.product.snapshot(secondChat.id))
+      store.profiles
+        .resources(secondChat.id, store.profiles.snapshot(secondChat.id))
         .find((item) => item.id.endsWith(':lore:lore-1'))?.text
     ).toBe('Earlier travel with {{user}}.');
     expect(store.story.notes.revision(secondChat.id)).toBe(0);

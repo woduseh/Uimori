@@ -148,7 +148,7 @@ function commitScene(store: Store, chatId: string, request: string, text: string
         request,
         history: store.history(current.headRevision),
         resources: [],
-        profile: store.product.snapshot(chatId),
+        profile: store.profiles.snapshot(chatId),
       })
     )
   );
@@ -209,7 +209,7 @@ describe('v0.59.0 pre-release polish regressions', () => {
       request: '테스트',
       history: [],
       resources: [],
-      profile: store.product.snapshot(chat.id),
+      profile: store.profiles.snapshot(chat.id),
     };
     expect(isNativeWorkOnlySnapshot(snapshot)).toBe(true);
 
@@ -425,7 +425,7 @@ describe('v0.59.0 pre-release polish regressions', () => {
     const dir2 = resolveRunWorkDirection(store, {
       chatId: chatId2,
       parentRevision: null,
-      profile: store.product.snapshot(chatId2),
+      profile: store.profiles.snapshot(chatId2),
     });
     expect(dir2?.values).toEqual(expectedDefaults);
 
@@ -559,7 +559,7 @@ describe('v0.59.0 pre-release polish regressions', () => {
       expectedRevision: openingSource.id,
       expectedSourceHash: openingSource.hash,
       expectedSettingsRevision: chat.settingsRevision,
-      expectedProfileRevision: store.product.profile(chat.id).revision,
+      expectedProfileRevision: store.profiles.get(chat.id).revision,
       idempotencyKey: randomUUID(),
     });
     const afterClear = readChatWorkControls(store, chat.id);
@@ -777,7 +777,7 @@ describe('v0.59.0 pre-release polish regressions', () => {
     const direction = resolveRunWorkDirection(store, {
       chatId: chat.id,
       parentRevision: s2.source.id,
-      profile: store.product.snapshot(chat.id),
+      profile: store.profiles.snapshot(chat.id),
       readScope: {
         mode: 'flashback',
         writeParentRevision: s2.source.id,

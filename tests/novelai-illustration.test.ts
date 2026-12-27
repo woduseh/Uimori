@@ -1296,8 +1296,8 @@ describe('NovelAI illustration settings and jobs', () => {
     }) as Content;
 
     const chat = store.createChat('동행 모듈 테스트', { botId: bot.id });
-    const profile = store.product.profile(chat.id);
-    store.product.updateProfile(chat.id, {
+    const profile = store.profiles.get(chat.id);
+    store.profiles.update(chat.id, {
       ...profile,
       packageAttachments: [
         ...(profile.packageAttachments ?? []),

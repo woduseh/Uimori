@@ -63,7 +63,7 @@ export function readChatWorkState(store: Store, chatId: string, sourceId?: strin
   if (targetRevision !== null) {
     assertChatSourceId(store, chatId, targetRevision);
   }
-  const profile = store.product.profile(chatId, chat);
+  const profile = store.profiles.get(chatId, chat);
   const { checkpoint, corruptCheckpointIds } = resolveEffectiveSceneCheckpoint(
     store,
     chatId,
@@ -114,7 +114,7 @@ export function applyChatWorkStateAction(
       throw error;
     }
 
-    let profile = store.product.profile(input.chatId, chat);
+    let profile = store.profiles.get(input.chatId, chat);
     const touchesControls = ops.some(
       (op) => op.type === 'setControl' || op.type === 'toggleControl'
     );
@@ -122,11 +122,11 @@ export function applyChatWorkStateAction(
       try {
         const bot = store.product.stored('content', chat.botId);
         if (isNativeWorkContent(bot) && bot.work.controls?.length) {
-          store.product.setProfileWorkSessionInTransaction(input.chatId, {
+          store.profiles.setWorkSessionInTransaction(input.chatId, {
             fields: structuredClone(bot.work.controls),
             initialValues: defaultWorkValues(bot.work.controls),
           });
-          profile = store.product.profile(input.chatId, chat);
+          profile = store.profiles.get(input.chatId, chat);
         }
       } catch {}
     }
@@ -276,7 +276,7 @@ async function executeTurnZeroOpeningSwitch(
   if (!canChangePackageStart(store, chatId)) {
     throw new AppError(409, 'PACKAGE_START_CONVERSATION_STARTED');
   }
-  const profile = store.product.profile(chatId, chat);
+  const profile = store.profiles.get(chatId, chat);
   const botAttachment = profile.packageAttachments?.find(
     (item) => item.role === 'bot' && item.id === chat.botId
   );
@@ -368,7 +368,7 @@ function resolveChatScriptMeta(
   work: { openings: readonly { id: string; title: string }[] }
 ) {
   const chat = store.chat(chatId);
-  const profile = store.product.profile(chatId, chat);
+  const profile = store.profiles.get(chatId, chat);
   const history = store.historyMeta(targetSourceId);
   const canChangeOpening = canChangePackageStart(store, chatId, {
     chat,
@@ -431,7 +431,7 @@ export async function executeChatWorkScriptAction(
   if (targetSourceId !== null) {
     assertChatSourceId(store, input.chatId, targetSourceId);
   }
-  const profile = store.product.profile(input.chatId, chat);
+  const profile = store.profiles.get(input.chatId, chat);
   const botAtt = profile.packageAttachments?.find(
     (item) => item.role === 'bot' && item.id === chat.botId
   );
@@ -489,7 +489,7 @@ export async function executeChatWorkScriptAction(
     if (writable.headRevision !== chat.headRevision) throw new AppError(409, 'REVISION_CONFLICT');
     if (targetSourceId !== null) assertChatSourceId(store, input.chatId, targetSourceId);
 
-    let currentProfile = store.product.profile(input.chatId, writable);
+    let currentProfile = store.profiles.get(input.chatId, writable);
     if (
       hookRes.controlOps.length > 0 &&
       !currentProfile.workSession?.fields.length &&
@@ -498,11 +498,11 @@ export async function executeChatWorkScriptAction(
       const promotedFields = mapJsonStrings(structuredClone(content.work.controls), (value) =>
         independentTextMedia(store, value)
       );
-      store.product.setProfileWorkSessionInTransaction(input.chatId, {
+      store.profiles.setWorkSessionInTransaction(input.chatId, {
         fields: promotedFields,
         initialValues: defaultWorkValues(promotedFields),
       });
-      currentProfile = store.product.profile(input.chatId, writable);
+      currentProfile = store.profiles.get(input.chatId, writable);
     }
 
     const fields = currentProfile.workSession?.fields ?? [];

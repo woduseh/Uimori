@@ -354,8 +354,8 @@ describe('v0.61 review fixes — Graph & Reader', () => {
     const hybridChat = createFixtureChat(store, '모듈 부착 네이티브 채팅', {
       botId: nativeWork.id,
     });
-    const hybridProf = store.product.profile(hybridChat.id);
-    store.product.updateProfile(hybridChat.id, {
+    const hybridProf = store.profiles.get(hybridChat.id);
+    store.profiles.update(hybridChat.id, {
       expectedRevision: hybridProf.revision,
       packageAttachments: [
         ...(hybridProf.packageAttachments ?? []),

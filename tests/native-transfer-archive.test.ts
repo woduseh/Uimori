@@ -316,7 +316,7 @@ test('a restored authored opening reads, numbers, exports and searches like the 
     packageRevision: content.revision,
     startId: 'start-0',
     expectedSettingsRevision: chat.settingsRevision,
-    expectedProfileRevision: source.product.profile(chat.id).revision,
+    expectedProfileRevision: source.profiles.get(chat.id).revision,
     idempotencyKey: 'authored-opening',
   });
   completedSource(source, chat.id, 'The telescope turned toward the comet.');
@@ -474,8 +474,8 @@ test('chat copies and backups preserve character appearances and remap only thei
     [jsonTarget, jsonChat],
   ] as const) {
     const saved = illustrationReferences(owner, result.id);
-    const importedBot = owner.product
-      .profile(result.id)
+    const importedBot = owner.profiles
+      .get(result.id)
       .packageAttachments!.find((item) => item.role === 'bot')!;
     const importedPackageRef = `package:${importedBot.id}:bot:asset-0`;
     const importedBotContent = asLegacyContent(owner.product.stored('content', importedBot.id));
@@ -580,8 +580,8 @@ test('native archive cancellation releases the shared preparation budget before 
 test('an explicit v1 JSON backup still restores without a JSON output endpoint', async () => {
   const source = createTestStore();
   const chat = createFixtureChat(source, 'Legacy input');
-  const botId = source.product
-    .profile(chat.id)
+  const botId = source.profiles
+    .get(chat.id)
     .packageAttachments!.find((ref) => ref.role === 'bot')!.id;
   const owner = source.product.stored('content', botId);
   const backup = legacyChatBackupWithBot(owner, chat.settings, {
@@ -615,8 +615,8 @@ test('a chat backup carries the deleted library items its chat holds and restore
     loading: 'pinned',
     relatedIds: [],
   }) as Content;
-  const profile = source.product.profile(chat.id);
-  source.product.updateProfile(chat.id, {
+  const profile = source.profiles.get(chat.id);
+  source.profiles.update(chat.id, {
     expectedRevision: profile.revision,
     packageAttachments: [
       ...profile.packageAttachments!,
@@ -638,7 +638,7 @@ test('a chat backup carries the deleted library items its chat holds and restore
     digest: preview.digest,
     idempotencyKey: 'held-items-archive',
   }).chat;
-  const attachments = target.product.profile(restored.id).packageAttachments!;
+  const attachments = target.profiles.get(restored.id).packageAttachments!;
   expect(attachments.map((item) => item.role)).toEqual(['bot', 'module']);
   expect(attachments.every((item) => target.product.isLive('content', item.id))).toBe(true);
   expect(target.product.stored('content', attachments[1].id).title).toBe('Held glossary');
@@ -652,8 +652,8 @@ test('a chat backup carries a deleted pinned prompt and its fixed options and re
     role: 'main',
     program: nativePrompt('Write', { customPromptTemplateToggle: 'tone=Tone=text' }),
   }) as { id: string; revision: number };
-  const profile = source.product.profile(chat.id);
-  source.product.updateProfile(chat.id, {
+  const profile = source.profiles.get(chat.id);
+  source.profiles.update(chat.id, {
     expectedRevision: profile.revision,
     pinned: { mainPromptPresetId: prompt.id },
   });
@@ -679,7 +679,7 @@ test('a chat backup carries a deleted pinned prompt and its fixed options and re
     digest: preview.digest,
     idempotencyKey: 'held-prompt-archive',
   }).chat;
-  const pinned = target.product.profile(restored.id).pinned!.mainPromptPresetId!;
+  const pinned = target.profiles.get(restored.id).pinned!.mainPromptPresetId!;
   expect(target.product.isLive('prompt-preset', pinned)).toBe(true);
   expect(target.product.stored('prompt-preset', pinned).title).toBe('Held pinned prompt');
   expect(new ChatOptionsStore(target).get(restored.id).fixedValues).toEqual({ tone: 'bold' });
@@ -693,8 +693,8 @@ test('a chat archive with a prompt preset in a bot slot is refused whole, a bot 
     role: 'main',
     program: nativePrompt('Write'),
   }) as { id: string };
-  const profile = source.product.profile(chat.id);
-  source.product.updateProfile(chat.id, {
+  const profile = source.profiles.get(chat.id);
+  source.profiles.update(chat.id, {
     expectedRevision: profile.revision,
     pinned: { mainPromptPresetId: prompt.id },
   });
@@ -731,13 +731,13 @@ test('a chat archive with a prompt preset in a bot slot is refused whole, a bot 
     ...botAsPrompt,
     idempotencyKey: 'bot-as-prompt',
   }).chat;
-  expect(target.product.profile(unpinned.id).pinned).toBeUndefined();
+  expect(target.profiles.get(unpinned.id).pinned).toBeUndefined();
 
   const restored = importChatBackupArchiveRequest(target, {
     ...(await prepare()),
     idempotencyKey: 'untouched',
   }).chat;
-  const restoredProfile = target.product.profile(restored.id);
+  const restoredProfile = target.profiles.get(restored.id);
   const pinned = restoredProfile.pinned!.mainPromptPresetId!;
   expect(target.product.stored('prompt-preset', pinned).title).toBe('Pinned prompt');
   const bot = restoredProfile.packageAttachments!.find((ref) => ref.role === 'bot')!;

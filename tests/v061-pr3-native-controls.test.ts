@@ -397,7 +397,7 @@ describe('v0.61 PR 3 — Declarative Native Preset Controls, Option Bridge & Zon
         },
         `req-cache-${fixSeq}`
       );
-      const profile = store.product.snapshot(chat.id, 'main', null);
+      const profile = store.profiles.snapshot(chat.id, 'main', null);
       const snapshot = store.transaction(() =>
         freezeReservationSnapshot(
           store,
@@ -408,7 +408,7 @@ describe('v0.61 PR 3 — Declarative Native Preset Controls, Option Bridge & Zon
             settings: chat.settings,
             request: '항구 등대 앞 돌계단에 발을 디딘다.',
             history: [],
-            resources: store.product.resources(chat.id, profile),
+            resources: store.profiles.resources(chat.id, profile),
             profile,
           },
           { purpose: 'run', runId: `run-cache-${Math.random()}` }
@@ -651,7 +651,7 @@ end)
       },
     });
     const chat = store.createChat('순수 Lua + 네이티브 채팅', { botId: luaBot.id });
-    const profile = store.product.snapshot(chat.id, 'main', null);
+    const profile = store.profiles.snapshot(chat.id, 'main', null);
     const frozen = store.transaction(() =>
       freezeReservationSnapshot(
         store,
@@ -662,7 +662,7 @@ end)
           settings: chat.settings,
           request: '항구로 걸어간다.',
           history: [],
-          resources: store.product.resources(chat.id, profile),
+          resources: store.profiles.resources(chat.id, profile),
           profile,
         },
         { purpose: 'run', runId: 'run-pure-lua-native' }
@@ -763,7 +763,7 @@ end)
       },
     });
     const chat = store.createChat('Lua editRequest 호환 채팅', { botId: editReqLuaBot.id });
-    const profile = store.product.snapshot(chat.id, 'main', null);
+    const profile = store.profiles.snapshot(chat.id, 'main', null);
     const frozen = store.transaction(() =>
       freezeReservationSnapshot(
         store,
@@ -774,7 +774,7 @@ end)
           settings: chat.settings,
           request: '빗속의 역 광장으로 들어간다.',
           history: [],
-          resources: store.product.resources(chat.id, profile),
+          resources: store.profiles.resources(chat.id, profile),
           profile,
         },
         { purpose: 'run', runId: 'run-lua-editreq-native' }

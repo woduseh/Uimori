@@ -90,7 +90,7 @@ export function executionSnapshot(
   const historyHead = resolvedFlashback
     ? resolvedFlashback.readThroughRevision
     : snapshot.parentRevision;
-  const baseProfile = store.product.snapshot(snapshot.chatId, 'inspect', historyHead);
+  const baseProfile = store.profiles.snapshot(snapshot.chatId, 'inspect', historyHead);
   const profile = isFlashback
     ? {
         ...baseProfile,
@@ -102,7 +102,7 @@ export function executionSnapshot(
     ...(resolvedFlashback ? { readScope: resolvedFlashback.readScope } : {}),
     profile,
     history: resolvedFlashback ? resolvedFlashback.history : store.history(historyHead),
-    resources: store.product.resources(snapshot.chatId, profile),
+    resources: store.profiles.resources(snapshot.chatId, profile),
   };
   const story = store.story.prepare(restored);
   const withStory = story ? { ...restored, story } : restored;

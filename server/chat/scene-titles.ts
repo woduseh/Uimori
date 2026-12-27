@@ -76,7 +76,7 @@ export async function suggestSceneTitle(
   try {
     const source = store.source(sourceId);
     const workspace = promptWorkspace(store);
-    const chatMainRef = store.product.profile(source.chatId).pinned?.mainModel;
+    const chatMainRef = store.profiles.get(source.chatId).pinned?.mainModel;
     const ref =
       workspaceModelRef(workspace, 'title') ?? chatMainRef ?? workspaceModelRef(workspace, 'main');
     if (!ref) throw new AppError(400, 'TITLE_MODEL_UNSET');

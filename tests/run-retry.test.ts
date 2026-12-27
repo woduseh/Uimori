@@ -298,8 +298,8 @@ test('successful request repeats with current settings in an independent chat an
     maxOutputTokens: 1024,
     temperature: null,
   });
-  const profile = store.product.profile(chat.id);
-  updateTestProfile(store.product, chat.id, {
+  const profile = store.profiles.get(chat.id);
+  updateTestProfile(store, chat.id, {
     expectedRevision: profile.revision,
     packageAttachments: profile.packageAttachments,
     routes: { ...profile.routes, main: { id: model.id } },

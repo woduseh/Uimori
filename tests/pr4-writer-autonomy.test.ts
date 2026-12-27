@@ -146,7 +146,7 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
       includeIds: string[];
       authorizeSecret?: boolean;
     }) => {
-      const profile = store.product.snapshot(chat.id, 'main', s1.id);
+      const profile = store.profiles.snapshot(chat.id, 'main', s1.id);
       return freezeReservationSnapshot(
         store,
         {
@@ -156,7 +156,7 @@ describe('PR 4: Frontier writer autonomy, static Zone 2 sheets, open voice chann
           settings: chat.settings,
           request: '인쇄실 안팎의 공기를 살피며 대화를 이어 간다.',
           history: store.history(s1.id),
-          resources: store.product.resources(chat.id, profile),
+          resources: store.profiles.resources(chat.id, profile),
           profile,
           turnDirection: {
             locationId: opts.locationId,

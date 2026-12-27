@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { chatOperations } from '#contracts/operations';
 import { parseInput } from '../../server/endpoint.js';
-import type { ProductStore } from '../../server/library/product-store.js';
 import { modelWorkspace, updateModelWorkspace } from '../../server/library/prompt-workspace.js';
 import type { Store } from '../../server/store.js';
 
@@ -17,22 +16,18 @@ export function enableTranslationJudgment(store: Store) {
   });
 }
 
-export function updateTestProfile(
-  product: ProductStore,
-  chatId: string,
-  value: Record<string, unknown>
-) {
+export function updateTestProfile(store: Store, chatId: string, value: Record<string, unknown>) {
   const { routes, ...profile } = value;
   if (routes !== undefined) {
-    const current = modelWorkspace(product.store);
+    const current = modelWorkspace(store);
     if (!isDeepStrictEqual(current.routes, routes))
-      updateModelWorkspace(product.store, {
+      updateModelWorkspace(store, {
         expectedRevision: current.revision,
         routes: routes as never,
         translationPolicy: current.translationPolicy,
       });
   }
-  return product.updateProfile(chatId, profileChange(chatId, profile));
+  return store.profiles.update(chatId, profileChange(chatId, profile));
 }
 
 export function profileChange(chatId: string, value: Record<string, unknown>) {

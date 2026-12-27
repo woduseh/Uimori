@@ -82,7 +82,7 @@ function appendScene(store: Store, chatId: string, text: string) {
         request: '장면 생성',
         history: chat.headRevision ? store.history(chat.headRevision) : [],
         resources: [],
-        profile: store.product.snapshot(chatId),
+        profile: store.profiles.snapshot(chatId),
       })
     );
   });
@@ -455,7 +455,7 @@ describe('PR 4 — Unified Server Action Guards & Reserved Event Hard Block', ()
           request: '진행 중',
           history: store.history(c.headRevision!),
           resources: [],
-          profile: store.product.snapshot(chat.id),
+          profile: store.profiles.snapshot(chat.id),
         })
       );
     });

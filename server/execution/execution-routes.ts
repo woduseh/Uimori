@@ -208,7 +208,7 @@ export function executionRoutes(
     chatEndpoints.listAssetGuidanceTargets,
     chatOperations.listAssetGuidanceTargets,
     ({ chatId }) => {
-      const snapshot = store.product.snapshotReadOnly(chatId, 'inspect');
+      const snapshot = store.profiles.snapshotReadOnly(chatId, 'inspect');
       return { targets: detectBotAssetGuidanceTargets(snapshot.packages ?? []) };
     }
   );

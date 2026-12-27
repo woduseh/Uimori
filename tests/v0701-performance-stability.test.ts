@@ -205,7 +205,7 @@ describe('v0.70.1 performance & micro-loading regressions', () => {
     const chat = createFixtureChat(store, '순수 채팅');
     const source = completedSource(store, chat.id, '안녕하세요.');
     // Simulate a chat whose profile & run only attach a plain native persona (no bot package/work/graph)
-    const profile = store.product.profile(chat.id);
+    const profile = store.profiles.get(chat.id);
     store.db.prepare('UPDATE profiles SET body=? WHERE chat_id=?').run(
       JSON.stringify({
         ...profile,
