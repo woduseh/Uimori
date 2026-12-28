@@ -14,10 +14,10 @@
   align-items: center;
   gap: 8px;
 }
-.tasks-illustration-section {
+.tasks-auxiliary-section {
   margin-top: 24px;
 }
-.tasks-illustration-section > h3 {
+.tasks-auxiliary-section > h3 {
   margin: 0 0 10px;
   font-size: var(--font-small);
   font-weight: var(--weight-semibold);
