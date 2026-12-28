@@ -13,7 +13,13 @@ import {
   useSaveInputSuggestionSettings,
 } from './input-suggestion-settings.js';
 
-export function InputSuggestionSettingsPanel({ models }: { models: ModelPreset[] }) {
+export function InputSuggestionSettingsPanel({
+  models,
+  modelsFailed,
+}: {
+  models: ModelPreset[] | undefined;
+  modelsFailed: boolean;
+}) {
   const query = useInputSuggestionSettings();
   const { save, busy, error } = useSaveInputSuggestionSettings();
   const [editing, setEditing] = useState(false);
@@ -34,7 +40,7 @@ export function InputSuggestionSettingsPanel({ models }: { models: ModelPreset[]
       />
     );
   const selected = settings.model?.id ?? '';
-  const unavailable = !!selected && !models.some((model) => model.id === selected);
+  const unavailable = !!selected && !models?.some((model) => model.id === selected);
   return (
     <>
       <label className="settings-row">
@@ -46,20 +52,26 @@ export function InputSuggestionSettingsPanel({ models }: { models: ModelPreset[]
         </span>
         <select
           aria-label="제안 모델"
-          disabled={busy}
+          disabled={busy || !models}
           value={selected}
           onChange={(event) => {
             const id = event.target.value;
             void save({ ...settings, mode: id ? settings.mode : 'off', model: id ? { id } : null });
           }}
         >
-          <option value="">모델 선택 안 함</option>
-          {unavailable && (
+          {!models ? (
+            <option value={selected}>
+              {modelsFailed ? '목록 불러오기 실패' : '모델 불러오는 중…'}
+            </option>
+          ) : (
+            <option value="">모델 선택 안 함</option>
+          )}
+          {models && unavailable && (
             <option value={selected} disabled>
               사용할 수 없는 모델
             </option>
           )}
-          {models.map((model) => (
+          {models?.map((model) => (
             <option key={model.id} value={model.id}>
               {model.title}
             </option>
@@ -110,7 +122,7 @@ export function InputSuggestionSettingsPanel({ models }: { models: ModelPreset[]
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>제안 사용 기록</strong>
-            <small>{`표시 ${formatNumber(stats.shown)}회, 그대로 전송 ${formatNumber(stats.sent)}회, 수정 후 전송 ${formatNumber(stats.edited)}회, 미채택 ${formatNumber(stats.dismissed)}회, 표시 전 폐기 ${formatNumber(stats.discarded)}회`}</small>
+            <small>{`표시 ${formatNumber(stats.shown)}회, 그대로 전송 ${formatNumber(stats.sent)}회, 수정 후 전송 ${formatNumber(stats.edited)}회, 닫거나 지움 ${formatNumber(stats.dismissed)}회, 표시 전 폐기 ${formatNumber(stats.discarded)}회`}</small>
             <small>횟수만 저장해요. 토큰과 비용은 작업실 사용량에서 확인하세요.</small>
           </div>
         </div>

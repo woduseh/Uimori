@@ -1,4 +1,4 @@
-import { INPUT_SUGGESTION_MAX_CHARS } from '#contracts';
+import { INPUT_SUGGESTION_MAX_CHARS, INPUT_SUGGESTION_MAX_TURNS } from '#contracts';
 import { projectStoryUiText } from '#story-ui';
 import { stripBotAssetTagsForModel } from './bot-assets.js';
 import { contextBudgetForModel } from './context-budget.js';
@@ -28,6 +28,12 @@ export function inputSuggestionRequest(
   source: Source
 ): ProviderRequest | null {
   const generation = lowEffortGenerationFromModel(model, model.connection.protocol);
+  // A writer's stop strings can cut the JSON short. Use provider defaults for
+  // sampling and reasoning mode, keeping the selected billing tier and safety settings.
+  delete generation.stopSequences;
+  generation.temperature = null;
+  delete generation.topP;
+  delete generation.reasoningMode;
   // Reasoning can count against the output cap even for a one-line answer.
   generation.maxOutputTokens = Math.min(2_048, generation.maxOutputTokens);
   if (generation.cacheMode !== undefined) {
@@ -50,7 +56,7 @@ export function inputSuggestionRequest(
     styleBudget -= excerpt.tokens + 4;
   }
   const turns: Turn[] = [];
-  const recent = source.turns.slice(-10).reverse();
+  const recent = source.turns.slice(-INPUT_SUGGESTION_MAX_TURNS).reverse();
   const budget = Math.min(
     STORY_TOKENS,
     room - countTextTokens(JSON.stringify(styleExamples), profile)
@@ -108,7 +114,10 @@ export function readInputSuggestion(
   if (result.status !== 'completed' || result.refusal || result.error || result.toolCalls.length)
     return null;
   try {
-    const parsed = JSON.parse(result.text);
+    // Unwrap only a complete, standalone JSON fence. Never search prose for an object.
+    const text = result.text.trim();
+    const fenced = /^[`]{3}(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n[`]{3}$/iu.exec(text);
+    const parsed = JSON.parse(fenced?.[1] ?? text);
     if (!parsed || typeof parsed.suggestion !== 'string' || Object.keys(parsed).length !== 1)
       return null;
     const value = parsed.suggestion.replace(/\r\n?/gu, '\n').trim();

@@ -1,5 +1,13 @@
-import { readerEndpoints, type SuggestInput } from '#contracts';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { INPUT_SUGGESTION_MAX_TURNS, readerEndpoints, type SuggestInput } from '#contracts';
+import type { UseQueryResult } from '@tanstack/react-query';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from 'react';
 import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -16,7 +24,11 @@ type State = { key: string; busy?: boolean; text?: string; note?: string };
 
 export function useInputSuggestion(
   s: StoryState,
-  frame: ChatTurnFrameState | undefined,
+  {
+    data: frame,
+    refetch: refetchFrame,
+    isError: frameError,
+  }: Pick<UseQueryResult<ChatTurnFrameState>, 'data' | 'refetch' | 'isError'>,
   blocked: boolean
 ) {
   const { data: settings } = useInputSuggestionSettings();
@@ -24,7 +36,7 @@ export function useInputSuggestion(
   const chat = s.detail?.chat;
   const source = s.detail?.sources.find((entry) => entry.id === chat?.headRevision);
   const empty = useSyncExternalStore(s.composerDraft.subscribe, () => !s.composerDraft.read());
-  const ready =
+  const eligible =
     !!settings &&
     settings.mode !== 'off' &&
     !!model &&
@@ -35,10 +47,6 @@ export function useInputSuggestion(
     !!source &&
     source.chatId === chat.id &&
     source.sceneContext?.sceneEnabled !== false &&
-    !!frame &&
-    frame.chatId === chat.id &&
-    !frame.defaults.sceneOverrides?.[source.id] &&
-    !(frame.directionActiveForHead && frame.direction?.timeAnchor) &&
     s.destination === 'story' &&
     !blocked &&
     empty &&
@@ -48,6 +56,25 @@ export function useInputSuggestion(
     !s.draftImages.length &&
     !s.inputTranslation.busy &&
     !s.loreContextReset;
+  // The reader and frame arrive independently after run.completed. Match the head:
+  // the frame revision only advances when a direction or defaults change.
+  const sceneOverrides = frame?.defaults.sceneOverrides;
+  const waitingForFrame =
+    eligible &&
+    !frameError &&
+    (!frame || frame.chatId !== chat.id || frame.chatHeadRevision !== source.id);
+  const ready =
+    eligible &&
+    !!frame &&
+    !frameError &&
+    !waitingForFrame &&
+    sceneOverrides?.[source.id]?.kind !== 'omitted' &&
+    !(frame.directionActiveForHead && frame.direction?.timeAnchor);
+  const waitingHead = waitingForFrame ? source.id : null;
+  useEffect(() => {
+    // Reuse an in-flight read, or refresh a stale cache after a missed live event.
+    if (waitingHead) void refetchFrame({ cancelRefetch: false });
+  }, [waitingHead, refetchFrame]);
   const scope: Omit<SuggestInput, 'trigger'> | null = ready
     ? {
         chatId: chat.id,
@@ -65,7 +92,14 @@ export function useInputSuggestion(
         s.viewEpoch,
         s.detail?.profile?.revision,
         model?.revision,
-        s.sources.slice(-10).map((item) => [item.hash, item.sceneContext?.revision]),
+        s.sources
+          .filter(
+            (item) =>
+              item.sceneContext?.sceneEnabled !== false &&
+              sceneOverrides?.[item.id]?.kind !== 'omitted'
+          )
+          .slice(-INPUT_SUGGESTION_MAX_TURNS)
+          .map((item) => [item.id, item.hash, item.sceneContext?.revision]),
       ])
     : '';
   const [state, setState] = useState<State | null>(null);
@@ -73,6 +107,12 @@ export function useInputSuggestion(
   const pending = useRef<Pending | null>(null);
   const candidate = useRef<Candidate | null>(null);
   const composing = useRef(false);
+  const runId = source?.runId;
+  const submitting = s.submitting.includes(s.viewKey);
+  const takeTarget = s.takeSuggestionTarget;
+  const cancelWaiting = useStableHandler(
+    () => waitingForFrame && !!runId && takeTarget(runId, settings.revision)
+  );
   const current = useStableHandler((expected: string) => {
     const field = s.input.current;
     return (
@@ -144,7 +184,7 @@ export function useInputSuggestion(
 
   // Invalidate immediately, even if the user types and erases a character in one render.
   useLayoutEffect(() => {
-    if (!key) return;
+    if (!key && !waitingHead) return;
     const changed = () => {
       if (document.hidden || s.composerDraft.read()) dismiss();
     };
@@ -155,7 +195,7 @@ export function useInputSuggestion(
         !isImeCompositionEvent(event) &&
         event.target === document.body &&
         !document.querySelector('dialog[open]') &&
-        (candidate.current || pending.current || timer.current !== null)
+        (candidate.current || pending.current || timer.current !== null || cancelWaiting())
       )
         dismiss();
     };
@@ -168,22 +208,30 @@ export function useInputSuggestion(
       document.removeEventListener('keydown', dismissOnEscape);
       dismiss();
     };
-  }, [key, s.composerDraft, dismiss]);
+  }, [key, waitingHead, s.composerDraft, dismiss, cancelWaiting]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: composition belongs to one mounted editor.
   useLayoutEffect(() => {
     composing.current = false;
   }, [s.viewKey]);
 
-  const runId = source?.runId;
-  const submitting = s.submitting.includes(s.viewKey);
-  const takeTarget = s.takeSuggestionTarget;
   useLayoutEffect(() => {
-    if (!runId || submitting || !takeTarget(runId, settings?.revision ?? -1)) return;
+    if (!runId || submitting || waitingForFrame || !takeTarget(runId, settings?.revision ?? -1))
+      return;
     if (settings?.mode !== 'auto' || !current(key) || pending.current || candidate.current) return;
     timer.current = window.setTimeout(() => {
       if (current(key)) void request('auto');
     }, DELAY_MS);
-  }, [key, runId, submitting, settings?.mode, settings?.revision, takeTarget, request, current]);
+  }, [
+    key,
+    runId,
+    submitting,
+    waitingForFrame,
+    settings?.mode,
+    settings?.revision,
+    takeTarget,
+    request,
+    current,
+  ]);
 
   function accept() {
     const item = candidate.current;
@@ -214,6 +262,7 @@ export function useInputSuggestion(
     inputHandlers: {
       onCompositionStart() {
         composing.current = true;
+        cancelWaiting();
         dismiss();
       },
       onCompositionEnd() {
@@ -224,7 +273,7 @@ export function useInputSuggestion(
       },
       onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
         if (event.defaultPrevented || isImeCompositionEvent(event, composing.current)) return;
-        if (event.key === 'Escape' && (displayed || timer.current !== null)) {
+        if (event.key === 'Escape' && (displayed || timer.current !== null || cancelWaiting())) {
           event.preventDefault();
           event.stopPropagation();
           dismiss();

@@ -46,7 +46,8 @@ test.afterEach(async ({ request }) => {
 async function setup(
   page: Page,
   request: APIRequestContext,
-  mode: InputSuggestionSettings['mode']
+  mode: InputSuggestionSettings['mode'],
+  suggestionText = proposal
 ) {
   const calls: string[] = [];
   let scenes = 0;
@@ -58,7 +59,7 @@ async function setup(
       {
         type: 'text_delta',
         delta: suggestion
-          ? JSON.stringify({ suggestion: proposal })
+          ? JSON.stringify({ suggestion: suggestionText })
           : `항구의 우체부가 낡은 편지를 건넸다. 봉투에는 작은 배가 그려져 있었다. (${++scenes})`,
       },
       { type: 'usage', inputTokens: 30, outputTokens: 12, costUsd: 0.001 },
@@ -151,6 +152,7 @@ test('manual ghost never sends, Tab and mobile acceptance create editable drafts
   await manual(page).click();
   await expect(accept(page)).toBeVisible();
   await expect(page.locator('.input-suggestion-preview')).toHaveText(proposal);
+  await expect(page.getByRole('button', { name: '제안 전체 보기' })).toHaveCount(0);
   await expect(field(page)).toHaveValue('');
   expect(JSON.parse(calls[0]!).source.styleExamples).toEqual([
     '그냥 가만히 지켜보기로 했다.\n\n딱 한 번만!',
@@ -190,6 +192,46 @@ test('manual ghost never sends, Tab and mobile acceptance create editable drafts
   expect((await body<InputSuggestionSettings>(await request.get(settingsUrl))).examples).toEqual([
     '짧은 반응!',
   ]);
+});
+
+test('a clipped suggestion can be read in full without accepting, and clearing it counts once', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 360, height: 460 });
+  const long = [
+    '우체부 아저씨, 혹시 이거 누가 맡겼는지 기억나세요?',
+    '보낸 사람 이름도 없고, 주소도 안 적혀 있는데…',
+    '',
+    '미라는 손바닥 위에 봉투를 뒤집어 놓고, 구석에 조그맣게 그려진 배를 가리켰다.',
+    '어렸을 때 아버지랑 같이 탔던 그 배랑 똑같이 생겼어.',
+    '',
+    '잠깐만. 이거 혹시 십 년 전에 부친 편지예요?',
+  ].join('\n');
+  const { calls, before, stats } = await setup(page, request, 'manual', long);
+  await send(page, '편지 한 통이 도착했다.', 1);
+  await manual(page).click();
+  const expand = page.getByRole('button', { name: '제안 전체 보기', exact: true });
+  await expect(expand).toBeInViewport();
+  if (visualReview)
+    await page.screenshot({ path: test.info().outputPath('suggestion-clipped.png') });
+  await expand.click();
+  const dialog = page.getByRole('dialog', { name: '제안 전체 보기' });
+  await expect(dialog.getByText(long)).toBeVisible();
+  await expect(field(page)).toHaveValue('');
+  if (visualReview) await page.screenshot({ path: test.info().outputPath('suggestion-full.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(field(page)).toHaveValue('');
+  await expand.click();
+  await dialog.getByRole('button', { name: '채택' }).click();
+  await expect(field(page)).toHaveValue(long);
+  await expect(field(page)).toBeFocused();
+  await field(page).fill('');
+  await expect.poll(async () => (await stats()).dismissed).toBe(before.dismissed + 1);
+  expect((await stats()).sent).toBe(before.sent);
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  expect(calls).toHaveLength(1);
 });
 
 test('automatic suggestion follows a new completed local turn once, never an old page, IME or a draft', async ({
@@ -242,6 +284,58 @@ test('automatic suggestion follows a new completed local turn once, never an old
   expect(attempts).toEqual(['auto']);
   expect(calls).toHaveLength(1);
   await another.close();
+});
+
+test('a late frame delays one automatic call, and never revives it after IME or Escape', async ({
+  page,
+  request,
+}) => {
+  await page.clock.install();
+  const initialFrame = page.waitForResponse('**/narrative-frame');
+  const { calls, chat } = await setup(page, request, 'auto');
+  await initialFrame;
+  const url = `/api/chats/${chat.id}/narrative-frame`;
+  const attempts: number[] = [];
+  page.on('request', (item) => {
+    if (item.url().endsWith('/input-suggestion')) attempts.push(item.postDataJSON().frameRevision);
+  });
+  for (const [index, action] of ['wait', 'ime', 'escape'].entries()) {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**' + url, async (route) => {
+      await held;
+      // A later invalidation can already have aborted the read at admission.
+      await route.continue().catch((error: Error) => {
+        if (!error.message.includes('Route is already handled')) throw error;
+      });
+    });
+    try {
+      await send(page, `다음 편지를 연다. ${index}`, index + 1);
+      // Advance the actual server revision while the tab still has the preceding frame.
+      if (index === 0) await body(await request.put(url, { data: { direction: null } }));
+      await expect(manual(page)).toHaveCount(0);
+      if (action === 'ime') {
+        await field(page).dispatchEvent('compositionstart', { data: 'ㄷ' });
+        await field(page).dispatchEvent('compositionend', { data: '' });
+      }
+      if (action === 'escape') await field(page).press('Escape');
+      await page.clock.fastForward(3000);
+      expect(attempts).toHaveLength(index === 0 ? 0 : 1);
+    } finally {
+      release();
+      await page.unroute('**' + url);
+    }
+    await expect(manual(page)).toBeVisible();
+    await page.clock.fastForward(3000);
+    if (index === 0) {
+      await expect(accept(page)).toBeVisible();
+      await field(page).press('Escape');
+    }
+    expect(attempts).toEqual([1]);
+  }
+  expect(calls).toHaveLength(1);
 });
 
 test('manual requests preempt the timer, queued turns and navigating away never trigger extra calls', async ({

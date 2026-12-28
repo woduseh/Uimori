@@ -379,7 +379,18 @@ export function ChatGenerationDefaults() {
           </GenerationGroup>
 
           <GenerationGroup title="다음 입력 제안" target="inputSuggestion">
-            <InputSuggestionSettingsPanel models={selectableModels} />
+            <InputSuggestionSettingsPanel
+              models={library ? selectableModels : undefined}
+              modelsFailed={libraryQuery.isError}
+            />
+            {!library && libraryQuery.error && (
+              <LoadingState
+                presentation="inline"
+                errorLabel="제안 모델을 불러오지 못했어요."
+                error={toUiMessage(libraryQuery.error)}
+                onRetry={() => void libraryQuery.refetch()}
+              />
+            )}
           </GenerationGroup>
 
           <GenerationGroup title="번역 정책" target="translationPolicy">

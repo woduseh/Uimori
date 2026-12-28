@@ -101,7 +101,10 @@ export function useStoryDraft({
   const editDraft = useCallback(
     (value: string) => {
       if (composerDraft.read() === value) return;
-      if (!value) acceptedSuggestion.current = null;
+      if (!value && acceptedSuggestion.current?.key === draftKey) {
+        acceptedSuggestion.current = null;
+        recordSuggestionEvent('dismissed');
+      }
       requestDraft.current.revision = nextEditRevision(draftKey);
       scheduleRequestTextWrite(draftKey, value);
       composerDraft.write(value);
@@ -277,6 +280,7 @@ export function useStoryDraft({
     editDraft,
     editLoreContextReset,
     inputTranslation,
+    acceptedSuggestion,
     acceptInputSuggestion,
     clearAcceptedDraft,
   };

@@ -25,7 +25,7 @@ import { providerToolDescription } from './provider-tool-names.js';
 export const CODEX_ENDPOINT = 'codex://local';
 export const CODEX_BUILTIN_TOOLS = { codeMode: true, webSearch: 'cached' } as const;
 export const codexBuiltinTools = (role: ProviderRole, liveSearch = false) =>
-  role === 'illustration'
+  role === 'illustration' || role === 'inputSuggestion'
     ? ({ codeMode: false, webSearch: 'disabled' } as const)
     : role === 'helper' || liveSearch
       ? ({ codeMode: true, webSearch: 'live' } as const)
@@ -312,10 +312,7 @@ function codexMessageInput(request: ProviderRequest, native = false): Json[] {
   return items;
 }
 
-export function buildCodexDescriptor(
-  request: ProviderRequest,
-  built = buildCodexTurn(request)
-): Json {
+export function buildCodexDescriptor(request: ProviderRequest, built = buildCodexTurn(request)) {
   return {
     method: 'turn/start',
     role: request.role,
@@ -331,7 +328,7 @@ export function buildCodexDescriptor(
     ),
     environmentAccess: false,
     ephemeral: true,
-  };
+  } satisfies Json;
 }
 
 export type CodexNativeRequest = {

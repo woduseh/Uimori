@@ -13,11 +13,7 @@ import {
   prepareCodexNative,
 } from '../../core/codex-protocol.js';
 import { assertContextBudget } from '../../core/context-budget.js';
-import {
-  type ProviderWebSearch,
-  webSearchAllowed,
-  webSearchSources,
-} from '../../core/helper-web-search.js';
+import { type ProviderWebSearch, webSearchSources } from '../../core/helper-web-search.js';
 import type { Connection } from '../../core/product.js';
 import { PROVIDER_REQUEST_MAX_BYTES, requestImages } from '../../core/provider-images.js';
 import {
@@ -37,7 +33,7 @@ import {
   CODEX_CACHE_MAX_BYTES,
   CODEX_HELPER_CONFIG,
   CODEX_ILLUSTRATION_CONFIG,
-  CODEX_ILLUSTRATION_TEXT_CONFIG,
+  CODEX_TEXT_ONLY_CONFIG,
   CODEX_LOG_SQLITE_MAX_BYTES,
   CODEX_PRUNE_INTERVAL_MS,
   CODEX_RUNTIME_CONFIG,
@@ -65,6 +61,7 @@ import {
   Slots,
   safeCodexError,
   TEXT_ITEMS,
+  TEXT_ONLY_ITEMS,
   type TurnPlan,
 } from './codex-runtime-primitives.js';
 import { type CodexTurnHost, executeCodexTurn } from './codex-turn.js';
@@ -72,7 +69,7 @@ import { type CodexTurnHost, executeCodexTurn } from './codex-turn.js';
 export {
   CODEX_HELPER_CONFIG,
   CODEX_ILLUSTRATION_CONFIG,
-  CODEX_ILLUSTRATION_TEXT_CONFIG,
+  CODEX_TEXT_ONLY_CONFIG,
   CODEX_RUNTIME_CONFIG,
   type CodexAgentExecutionOptions,
   type CodexAgentRequest,
@@ -532,6 +529,7 @@ export class CodexRuntime implements CodexRuntimeService {
       assertCodexConnection(connection);
       const built = buildCodexTurn(request);
       const descriptor = buildCodexDescriptor(request, built);
+      const textOnly = descriptor.builtinTools.webSearch === 'disabled';
       assertContextBudget(descriptor, request.contextBudget);
       plan = {
         role: request.role,
@@ -551,13 +549,12 @@ export class CodexRuntime implements CodexRuntimeService {
         stablePrefix: built.baseInstructions
           ? JSON.stringify([built.baseInstructions, built.developerInstructions])
           : built.developerInstructions,
-        config:
-          request.role === 'illustration'
-            ? CODEX_ILLUSTRATION_TEXT_CONFIG
-            : request.role === 'helper' || (request.webSearch === true && webSearchAllowed(request))
-              ? CODEX_HELPER_CONFIG
-              : CODEX_RUNTIME_CONFIG,
-        allowedItems: TEXT_ITEMS,
+        config: textOnly
+          ? CODEX_TEXT_ONLY_CONFIG
+          : descriptor.builtinTools.webSearch === 'live'
+            ? CODEX_HELPER_CONFIG
+            : CODEX_RUNTIME_CONFIG,
+        allowedItems: textOnly ? TEXT_ONLY_ITEMS : TEXT_ITEMS,
         ...(request.webSearch
           ? {
               onItem: (item: Record<string, unknown>, method: string) => {
