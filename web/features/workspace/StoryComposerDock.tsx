@@ -12,7 +12,6 @@ import {
 } from '../../../core/illustration-presets.js';
 import { promptControls } from '../../../core/risu-prompt.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
-import { useChatOptions } from '../story/useChatOptions.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
 import { mergeTurnDirections } from '../../../core/narrative-ledger-validation.js';
@@ -119,6 +118,7 @@ export function StoryComposerDock() {
     mainAvailable,
     promptAvailable,
     imageSupport,
+    chatOptions: options,
     hasCreativeOptions,
     creativePresets,
     inputTranslationDisabled,
@@ -219,13 +219,6 @@ export function StoryComposerDock() {
   }
 
   const pinned = s.detail?.profile?.pinned;
-  const options = useChatOptions(
-    s.selected,
-    !focus || creativePresets.length > 0,
-    s.detail && s.detail.chat.id === s.selected
-      ? `${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.profile?.revision ?? ''}:${s.active?.id ?? ''}`
-      : null
-  ).data;
   const activeCreativePreset = useMemo(() => {
     if (!options || !creativePresets.length) return null;
     return matchingPromptCombination(creativePresets, options.program, {

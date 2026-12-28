@@ -1,7 +1,7 @@
 import { narrativeEndpoints, personalWorkspaceEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark as BookmarkIcon } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   EPISTEMIC_HOLDER_STATES,
   type EpistemicHolderState,
@@ -33,6 +33,11 @@ import {
 } from './narrative-labels.js';
 import './narrative-state-tab.css';
 
+export type NarrativeDraftScope = {
+  headRevision: string | null;
+  state: ReplayedNarrativeState;
+};
+
 export function NarrativeStateTab({
   chatId,
   botId,
@@ -44,6 +49,8 @@ export function NarrativeStateTab({
   error,
   onRetry,
   onOpenSceneTarget,
+  onDraftChange,
+  stale,
 }: {
   chatId: string;
   botId?: string;
@@ -62,6 +69,8 @@ export function NarrativeStateTab({
   error: string | null;
   onRetry: () => void;
   onOpenSceneTarget?: (target: ReaderTarget) => void;
+  onDraftChange: (scope: NarrativeDraftScope | null) => void;
+  stale: boolean;
 }) {
   const queryClient = useQueryClient();
   const graphQuery = useQuery({
@@ -99,7 +108,13 @@ export function NarrativeStateTab({
   const [resolvingThreadId, setResolvingThreadId] = useState<string | null>(null);
   const [resolutionText, setResolutionText] = useState('');
 
-  const [busy, setBusy] = useState(false);
+  const editing = adding || !!editingFactId || !!editingEpKey || !!resolvingThreadId;
+  useEffect(() => {
+    onDraftChange(editing && state ? { headRevision, state } : null);
+  }, [editing, headRevision, state, onDraftChange]);
+
+  const [saving, setSaving] = useState(false);
+  const busy = saving || stale;
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -130,7 +145,7 @@ export function NarrativeStateTab({
 
   async function handleUndoWriteback() {
     if (busy || !headWriteback || headWriteback.undoneAt) return;
-    setBusy(true);
+    setSaving(true);
     setActionError(null);
     try {
       const result = await callEndpoint(narrativeEndpoints.undoWriterWriteback, {
@@ -147,13 +162,13 @@ export function NarrativeStateTab({
     } catch (caught) {
       setActionError(toUiMessage(caught, '자동 반영을 되돌리지 못했어요.'));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   }
 
   async function supersedeFact(fact: ReplayedFact) {
     if (busy || !editingFactText.trim()) return;
-    setBusy(true);
+    setSaving(true);
     setActionError(null);
     try {
       await callEndpoint(narrativeEndpoints.appendLedgerEvent, {
@@ -170,6 +185,8 @@ export function NarrativeStateTab({
           ...(fact.subjectEntityId ? { subjectEntityId: fact.subjectEntityId } : {}),
           ...(fact.entityIds.length ? { entityIds: fact.entityIds } : {}),
           ...(fact.locationId ? { locationId: fact.locationId } : {}),
+          ...(fact.relationship ? { relationship: fact.relationship } : {}),
+          ...(fact.evidenceQuote !== undefined ? { evidenceQuote: fact.evidenceQuote } : {}),
           textMd: editingFactText.trim(),
           visibility: fact.visibility,
         },
@@ -180,13 +197,13 @@ export function NarrativeStateTab({
     } catch (caught) {
       setActionError(toUiMessage(caught, '사건을 수정하지 못했어요.'));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   }
 
   async function retractFact(fact: ReplayedFact) {
     if (busy) return;
-    setBusy(true);
+    setSaving(true);
     setActionError(null);
     try {
       await callEndpoint(narrativeEndpoints.appendLedgerEvent, {
@@ -208,13 +225,13 @@ export function NarrativeStateTab({
     } catch (caught) {
       setActionError(toUiMessage(caught, '사건을 철회하지 못했어요.'));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   }
 
   async function updateEpistemicHolder(holder: ReplayedEpistemicHolderState) {
     if (busy) return;
-    setBusy(true);
+    setSaving(true);
     setActionError(null);
     try {
       await callEndpoint(narrativeEndpoints.appendLedgerEvent, {
@@ -239,13 +256,13 @@ export function NarrativeStateTab({
     } catch (caught) {
       setActionError(toUiMessage(caught, '인식 상태를 변경하지 못했어요.'));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   }
 
   async function retractEpistemicHolder(holder: ReplayedEpistemicHolderState) {
     if (busy || !holder.claimId) return;
-    setBusy(true);
+    setSaving(true);
     setActionError(null);
     try {
       await callEndpoint(narrativeEndpoints.appendLedgerEvent, {
@@ -268,13 +285,13 @@ export function NarrativeStateTab({
     } catch (caught) {
       setActionError(toUiMessage(caught, '인식 변화를 철회하지 못했어요.'));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   }
 
   async function resolveThread(thread: ReplayedThread) {
     if (busy) return;
-    setBusy(true);
+    setSaving(true);
     setActionError(null);
     try {
       await callEndpoint(narrativeEndpoints.appendLedgerEvent, {
@@ -301,13 +318,13 @@ export function NarrativeStateTab({
     } catch (caught) {
       setActionError(toUiMessage(caught, '떡밥을 해결하지 못했어요.'));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   }
 
   async function retractThread(thread: ReplayedThread) {
     if (busy) return;
-    setBusy(true);
+    setSaving(true);
     setActionError(null);
     try {
       await callEndpoint(narrativeEndpoints.appendLedgerEvent, {
@@ -329,7 +346,7 @@ export function NarrativeStateTab({
     } catch (caught) {
       setActionError(toUiMessage(caught, '떡밥을 철회하지 못했어요.'));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   }
 
@@ -505,7 +522,9 @@ export function NarrativeStateTab({
             <span>{locationName}</span>
           </span>
         ) : (
-          <span className="muted">{'현재 분기 기준 서사 상태'}</span>
+          <span className="muted">
+            {stale ? '편집을 시작한 장면의 서사 상태' : '현재 분기 기준 서사 상태'}
+          </span>
         )}
         <button
           type="button"
@@ -523,7 +542,7 @@ export function NarrativeStateTab({
         </button>
       </div>
 
-      {hasRecap && (
+      {!stale && hasRecap && (
         <details className="narrative-recap-card" data-testid="narrative-recap-card" open>
           <summary className="narrative-recap-summary">
             <span className="narrative-recap-title">{'지난 이야기'}</span>
@@ -632,7 +651,7 @@ export function NarrativeStateTab({
           locations={locations}
           epistemics={epistemics}
           busy={busy}
-          onBusyChange={setBusy}
+          onBusyChange={setSaving}
           onError={setActionError}
           onCancel={() => setAdding(false)}
           onSaved={async (msg) => {
@@ -866,7 +885,7 @@ export function NarrativeStateTab({
         )
       )}
 
-      {botId && entities.some((e) => e.kind === 'character') && (
+      {!stale && botId && entities.some((e) => e.kind === 'character') && (
         <details
           className="narrative-eyes-disclosure"
           data-testid="directing-narrative-eyes"

@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { ChatOptionState } from '../../../core/chat-options.js';
 import type { SavedPromptCombination } from '../../../core/product.js';
 import {
   resolveWorkVisualPresentation,
@@ -35,6 +36,7 @@ import { TransientNotice } from '../../ui/TransientNotice.js';
 import { useBottomFollow } from '../../ui/useBottomFollow.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { type StoryState, useStory } from '../story/useStory.js';
+import { useChatOptions } from '../story/useChatOptions.js';
 import { usePresentation } from './PresentationContext.js';
 
 type SceneDeletionState = {
@@ -52,6 +54,7 @@ type StoryWorkspaceContextValue = {
   sceneCount: number;
   sceneDeletion: SceneDeletionState | null;
   promptAvailable: boolean;
+  chatOptions: ChatOptionState | undefined;
   hasCreativeOptions: boolean;
   creativePresets: SavedPromptCombination[];
   chatsByBot: ChatsByBot;
@@ -258,7 +261,15 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   const currentPrompt = s.currentPrompt;
   const pinned = s.detail?.profile?.pinned;
   const promptAvailable = !pinned?.mainPromptPresetId || !!currentPrompt;
-  const hasCreativeOptions = !!currentPrompt && promptControls(currentPrompt.program).length > 0;
+  const chatOptions = useChatOptions(
+    s.selected,
+    s.destination === 'story',
+    s.detail && s.detail.chat.id === s.selected
+      ? `${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.profile?.revision ?? ''}:${s.active?.id ?? ''}`
+      : null
+  ).data;
+  const hasCreativeOptions =
+    !!currentPrompt && (chatOptions?.controls ?? promptControls(currentPrompt.program)).length > 0;
   const creativePresets = useMemo(
     () =>
       s.library?.promptCombinations?.filter(
@@ -349,6 +360,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     sceneCount,
     sceneDeletion,
     promptAvailable,
+    chatOptions,
     hasCreativeOptions,
     creativePresets,
     chatsByBot,
