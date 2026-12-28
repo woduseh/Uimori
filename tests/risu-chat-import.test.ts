@@ -1,0 +1,227 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
+import {
+  isRisuChatExportPayload,
+  parseRisuChatExport,
+  RisuChatImportError,
+} from '../core/risu-chat-import.js';
+import { importChatTranscript } from '../server/chat/chat-transcript.js';
+import { readChatVariables } from '../server/chat/chat-variables.js';
+import { Store } from '../server/store.js';
+import { fixtureBotInput } from './fixtures/chat.js';
+
+const tempDirs: string[] = [];
+const stores: Store[] = [];
+
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function createTestStore(): Store {
+  const dir = mkdtempSync(join(tmpdir(), 'uimori-risu-chat-import-'));
+  tempDirs.push(dir);
+  const store = new Store(join(dir, 'app.sqlite'));
+  stores.push(store);
+  return store;
+}
+
+describe('RisuAI chat JSON export parser and transcript import', () => {
+  test('converts single risuChat v2 with opening, user-char turns, consecutive messages, scriptstate ($ prefix), note, and localLore', () => {
+    const payload = {
+      type: 'risuChat',
+      ver: 2,
+      data: {
+        name: '아카데미 1회차',
+        note: '주인공은 2학년 전학생이다.',
+        fmIndex: 0,
+        scriptstate: {
+          $hp: 85,
+          $affection: '42',
+          $unlocked: true,
+        },
+        localLore: [
+          {
+            comment: '학생회실 규칙',
+            key: '학생회, 학생회실',
+            content: '방과 후에만 출입할 수 있다.',
+            alwaysActive: true,
+          },
+        ],
+        message: [
+          { role: 'char', data: '전학생이구나. 반가워!' },
+          { role: 'user', data: '안녕, 잘 부탁해.' },
+          { role: 'char', data: '이쪽이 네 자리야.' },
+          { role: 'char', data: '[상태창: 호감도 +2]' },
+          { role: 'user', data: '고마워.' },
+          { role: 'user', data: '혹시 매점은 어디야?' },
+          { role: 'char', data: '1층 복도 끝으로 가면 있어.' },
+          { role: 'user', data: '아직 응답받지 못한 마지막 입력' },
+        ],
+      },
+    };
+
+    expect(isRisuChatExportPayload(payload)).toBe(true);
+    expect(isRisuChatExportPayload({ format: 'uimori-chat-transcript', version: 2 })).toBe(false);
+
+    const parsed = parseRisuChatExport(payload, {
+      bot: { id: 'bot-1', revision: 1 },
+      fallbackTitle: '기본 제목',
+    });
+    expect(parsed).toHaveLength(1);
+    const chat = parsed[0]!;
+    expect(chat.title).toBe('아카데미 1회차');
+    expect(chat.authorNote).toBe('주인공은 2학년 전학생이다.');
+    expect(chat.stats).toEqual({
+      scenes: 3,
+      variables: 3,
+      localLore: 1,
+      trailingUnansweredInputs: 1,
+      droppedVariables: 0,
+    });
+    expect(chat.transcript.entries).toEqual([
+      {
+        request: '',
+        text: '전학생이구나. 반가워!',
+        translation: null,
+      },
+      {
+        request: '안녕, 잘 부탁해.',
+        text: '이쪽이 네 자리야.\n\n[상태창: 호감도 +2]',
+        translation: null,
+      },
+      {
+        request: '고마워.\n\n혹시 매점은 어디야?',
+        text: '1층 복도 끝으로 가면 있어.',
+        translation: null,
+      },
+    ]);
+    expect(chat.variables.hp).toBe('85');
+    expect(chat.variables.affection).toBe('42');
+    expect(chat.variables.unlocked).toBe('true');
+    expect(JSON.parse(chat.variables.__uimori_local_lore!)).toEqual([
+      {
+        comment: '학생회실 규칙',
+        key: '학생회, 학생회실',
+        content: '방과 후에만 출입할 수 있다.',
+        alwaysActive: true,
+      },
+    ]);
+  });
+
+  test('supports risuAllChats multi-chat exports and rejects unsupported or empty payloads', () => {
+    const allChats = parseRisuChatExport(
+      {
+        type: 'risuAllChats',
+        ver: 1,
+        data: [
+          {
+            name: '',
+            note: '',
+            localLore: [],
+            message: [{ role: 'char', data: '첫 번째 대화 오프닝' }],
+          },
+          {
+            name: '두 번째 분기',
+            note: '분기 메모',
+            localLore: [],
+            message: [
+              { role: 'user', data: '출발하자' },
+              { role: 'char', data: '좋아, 가자.' },
+            ],
+          },
+        ],
+      },
+      { bot: { id: 'bot-1', revision: 1 }, fallbackTitle: '백업 대화' }
+    );
+    expect(allChats.map((c) => c.title)).toEqual(['백업 대화', '두 번째 분기']);
+    expect(allChats[0]!.stats.scenes).toBe(1);
+    expect(allChats[1]!.stats.scenes).toBe(1);
+
+    expect(() =>
+      parseRisuChatExport(
+        { type: 'risuChat', ver: 99, data: { message: [] } },
+        { bot: { id: 'bot-1', revision: 1 } }
+      )
+    ).toThrowError(RisuChatImportError);
+
+    expect(() =>
+      parseRisuChatExport(
+        { type: 'risuChat', ver: 2, data: { message: [], note: '' } },
+        { bot: { id: 'bot-1', revision: 1 } }
+      )
+    ).toThrowError(RisuChatImportError);
+  });
+
+  test('persists imported Risu chat scenes, opening flag, profile authorNote, and chat variables atomically', () => {
+    const store = createTestStore();
+    const bot = store.product.content(fixtureBotInput('테스트 봇'));
+
+    const [converted] = parseRisuChatExport(
+      {
+        type: 'risuChat',
+        ver: 2,
+        data: {
+          name: '이관된 세이브',
+          note: '작가 노트 복원 확인',
+          scriptstate: { $stage: '챕터2', $gold: 350 },
+          localLore: [
+            { comment: '비밀 설정', key: '비밀', content: '숨겨진 진실', alwaysActive: false },
+          ],
+          message: [
+            { role: 'char', data: '오프닝 대사' },
+            { role: 'user', data: '첫 행동' },
+            { role: 'char', data: '첫 응답' },
+          ],
+        },
+      },
+      { bot: { id: bot.id, revision: bot.revision } }
+    );
+
+    const imported = importChatTranscript(
+      store,
+      {
+        transcript: converted!.transcript,
+        authorNote: converted!.authorNote,
+        variables: converted!.variables,
+        idempotencyKey: 'risu-import-key-1',
+      },
+      'library'
+    );
+    expect(imported.created).toBe(true);
+    expect(imported.chat.title).toBe('이관된 세이브');
+
+    const profile = store.profiles.get(imported.chat.id);
+    expect(profile.authorNote).toBe('작가 노트 복원 확인');
+
+    const vars = readChatVariables(store, imported.chat.id);
+    expect(vars.revision).toBe(1);
+    expect(vars.values.stage).toBe('챕터2');
+    expect(vars.values.gold).toBe('350');
+    expect(JSON.parse(vars.values.__uimori_local_lore!)[0]!.comment).toBe('비밀 설정');
+
+    const history = store.history(imported.chat.headRevision);
+    expect(history).toHaveLength(2);
+    expect(history[0]!.text).toBe('오프닝 대사');
+    expect(history[1]!.text).toBe('첫 응답');
+
+    const openingSource = store.source(history[0]!.revision);
+    expect(openingSource.isOpening).toBe(true);
+
+    // Idempotent replay returns existing chat without duplicating scenes
+    const replayed = importChatTranscript(
+      store,
+      {
+        transcript: converted!.transcript,
+        authorNote: converted!.authorNote,
+        variables: converted!.variables,
+        idempotencyKey: 'risu-import-key-1',
+      },
+      'library'
+    );
+    expect(replayed.created).toBe(false);
+    expect(replayed.chat.id).toBe(imported.chat.id);
+  });
+});

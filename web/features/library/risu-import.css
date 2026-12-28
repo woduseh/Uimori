@@ -171,11 +171,84 @@
 .risu-import-result > svg {
   color: var(--accent-text);
 }
+.risu-import-file-dragging {
+  padding: 12px;
+  border: var(--hairline) dashed var(--accent);
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+}
+.risu-import-batch-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.risu-import-batch-item {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--settings-surface);
+}
+.risu-import-batch-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.risu-import-batch-title {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.risu-import-batch-title small {
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+.risu-import-batch-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.risu-import-batch-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h);
+  padding: 6px 10px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+}
+.risu-import-batch-findings {
+  margin: 0;
+  padding-left: 20px;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+.risu-import-batch-findings li + li {
+  margin-top: 4px;
+}
+.risu-import-choice-hint {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--font-small);
+}
 @media (max-width: 600px) {
   .risu-import-counts {
     gap: 20px;
   }
-  .risu-import-file-ready {
+  .risu-import-file-ready,
+  .risu-import-batch-head {
     align-items: flex-start;
+  }
+  .risu-import-batch-head {
+    flex-direction: column;
   }
 }

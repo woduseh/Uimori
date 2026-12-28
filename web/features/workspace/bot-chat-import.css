@@ -45,3 +45,8 @@
 .chat-import-review button {
   justify-self: end;
 }
+.chat-import-thread-picker {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 6px;
+}

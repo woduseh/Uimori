@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
+import { CHAT_AUTHOR_NOTE_MAX_CHARS } from '../chat/limits.js';
 import { nonBlank } from '../text.js';
 
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -90,6 +91,8 @@ const importTranscriptInput = z.strictObject({
     .string()
     .refine((value) => value.trim() !== '', 'Expected a non-blank string')
     .optional(),
+  authorNote: z.string().max(CHAT_AUTHOR_NOTE_MAX_CHARS).optional(),
+  variables: z.record(z.string(), z.string()).optional(),
   idempotencyKey: nonBlank(160),
 });
 export type ImportChatTranscript = z.infer<typeof importTranscriptInput>;

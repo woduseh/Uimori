@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import type { RisuImportApply, RisuImportResult } from '../core/risu-import.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
-import { navigationAction } from './ui-navigation.js';
+import { navigationAction, visibleNavigation } from './ui-navigation.js';
 
 function textChunk(key: string, value: string) {
   const payload = Buffer.concat([Buffer.from(`${key}\0`), Buffer.from(value)]);
@@ -298,4 +298,151 @@ test('RISUFORMATUI01 imports a v3 png with a reviewed preparation', async ({ pag
   expect(
     (await request.get(`/api/package-image-blobs/${content.package.images[0].blobHash}`)).ok()
   ).toBe(true);
+});
+
+test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wired chat and imports risuChat JSON history', async ({
+  page,
+  request,
+}) => {
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const botTitle = `세트봇 ${stamp}`;
+  const moduleTitle = `세트모듈 ${stamp}`;
+  const presetTitle = `세트프리셋 ${stamp}`;
+
+  await page.goto('/');
+  await navigationAction(page, '서재');
+  await page.getByRole('button', { name: '자료 가져오기', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '자료 가져오기', exact: true });
+
+  await dialog.getByLabel('Risu 파일 선택', { exact: true }).setInputFiles([
+    {
+      name: 'bundle-bot.charx',
+      mimeType: 'application/zip',
+      buffer: charx(card(botTitle)),
+    },
+    {
+      name: 'bundle-module.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          type: 'risuModule',
+          module: {
+            name: moduleTitle,
+            description: '상태창 보조 모듈',
+            lorebook: [{ comment: '모듈로어', content: '모듈 규칙', alwaysActive: true }],
+          },
+        })
+      ),
+    },
+    {
+      name: 'bundle-preset.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          name: presetTitle,
+          promptTemplate: [{ type: 'plain', role: 'system', text: 'Keep tone consistent.' }],
+        })
+      ),
+    },
+  ]);
+
+  const batchList = dialog.getByRole('list', { name: '가져올 자료 목록', exact: true });
+  await expect(batchList).toContainText(botTitle);
+  await expect(batchList).toContainText(moduleTitle);
+  await expect(batchList).toContainText(presetTitle);
+  await expect(
+    dialog.getByRole('checkbox', { name: /가져온 구성으로 새 채팅도 바로 만들기/ })
+  ).toBeChecked();
+
+  await dialog.getByRole('button', { name: '세트 가져오고 새 채팅 열기', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByText('A synthetic opening.')).toBeVisible();
+
+  const lib = (await (await request.get('/api/library')).json()) as {
+    contents: { id: string; title: string; kind: string }[];
+    promptPresets: { id: string; title: string }[];
+  };
+  const importedBot = lib.contents.find((item) => item.title === botTitle)!;
+  const importedModule = lib.contents.find((item) => item.title === moduleTitle)!;
+  const importedPreset = lib.promptPresets.find((item) => item.title === presetTitle)!;
+  expect(importedBot).toBeTruthy();
+  expect(importedModule).toBeTruthy();
+  expect(importedPreset).toBeTruthy();
+
+  const chats = (await (await request.get('/api/chats')).json()) as {
+    id: string;
+    title: string;
+  }[];
+  const wiredChat = chats.find((item) => item.title === botTitle)!;
+  expect(wiredChat).toBeTruthy();
+  const profile = (await (await request.get(`/api/chats/${wiredChat.id}/profile`)).json()) as {
+    packageAttachments: { id: string; role: string }[];
+    pinned?: { mainPromptPresetId?: string };
+  };
+  expect(profile.packageAttachments).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: importedBot.id, role: 'bot' }),
+      expect.objectContaining({ id: importedModule.id, role: 'module' }),
+    ])
+  );
+  expect(profile.pinned?.mainPromptPresetId).toBe(importedPreset.id);
+
+  // Import a RisuAI risuChat v2 JSON export onto the imported bot
+  const nav = await visibleNavigation(page);
+  await nav.getByLabel(`${botTitle} 관리`, { exact: true }).click();
+  await nav.getByRole('button', { name: '이 봇으로 본문 가져오기', exact: true }).click();
+  const chatImportDialog = page.getByRole('dialog', {
+    name: '이 봇으로 본문 가져오기',
+    exact: true,
+  });
+  await chatImportDialog.locator('input[type="file"]').setInputFiles({
+    name: 'academy_chat.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        type: 'risuChat',
+        ver: 2,
+        data: {
+          name: `Risu세이브 ${stamp}`,
+          note: '세이브 작가 노트',
+          scriptstate: { $hp: 77 },
+          localLore: [
+            {
+              comment: '세이브로어',
+              key: '세이브',
+              content: '보존된 로컬 로어',
+              alwaysActive: true,
+            },
+          ],
+          message: [
+            { role: 'char', data: '세이브 첫 대사' },
+            { role: 'user', data: '세이브 첫 행동' },
+            { role: 'char', data: '세이브 첫 응답' },
+          ],
+        },
+      })
+    ),
+  });
+  await expect(chatImportDialog).toContainText(`Risu세이브 ${stamp}`);
+  await expect(chatImportDialog).toContainText('채팅 변수 1개');
+  await expect(chatImportDialog).toContainText('로컬 로어 1개');
+  await chatImportDialog.getByRole('button', { name: '새 채팅으로 가져오기', exact: true }).click();
+  await expect(chatImportDialog).toContainText(
+    `‘Risu세이브 ${stamp}’ 채팅을 만들고 대화를 가져왔어요.`
+  );
+
+  const updatedChats = (await (await request.get('/api/chats')).json()) as {
+    id: string;
+    title: string;
+  }[];
+  const migratedChat = updatedChats.find((item) => item.title === `Risu세이브 ${stamp}`)!;
+  expect(migratedChat).toBeTruthy();
+  const migratedProfile = (await (
+    await request.get(`/api/chats/${migratedChat.id}/profile`)
+  ).json()) as { authorNote?: string };
+  expect(migratedProfile.authorNote).toBe('세이브 작가 노트');
+  const migratedVars = (await (
+    await request.get(`/api/chats/${migratedChat.id}/variables`)
+  ).json()) as { values: Record<string, string> };
+  expect(migratedVars.values.hp).toBe('77');
 });
