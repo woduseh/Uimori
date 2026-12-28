@@ -45,7 +45,7 @@
   - `manifest.json`: 자료 메타데이터(`resources`: `uimori-native-transfer` 페이로드) 및 종속 관계 정보
   - `images/<SHA-256>.bin`: 해시 기반 고유 이미지 바이너리
   - `media/<SHA-256>.bin`: 네이티브 작품에 내장된 고유 웹폰트·오디오(BGM·효과음) 바이너리(`v6`)
-- **`uimori-native-transfer` 페이로드 버전**: 내보내는 자료 구성에 따라 `manifest.json` 안의 `resources.version`이 자동으로 선택되며, 가져오기는 v1~v9를 모두 지원해요.
+- **`uimori-native-transfer` 페이로드 버전**: 내보내는 자료 구성에 따라 `manifest.json` 안의 `resources.version`이 자동으로 선택되며, 가져오기는 v1~v10를 모두 지원해요.
   - **v1**: 기존 Risu 기반 봇·페르소나·모듈과 Risu 프롬프트 프리셋(및 옵션 조합) 묶음
   - **v2**: `native-work-v1` 네이티브 작품(작품 단위 번역 지침·추가 용어 포함)과 휴대용 서사 엔티티 그래프(`narrativeGraph`: 인물·장소·관계·말투 예문·인식/비밀과 보유자, 의상 참고 이미지·크롭 투영)를 함께 포함할 때 사용
   - **v3**: `NativeCreativeProgramV1`(`program.kind = "native-semantic"`) 네이티브 창작 프리셋 또는 `NativeTranslationProgramV1`(`program.kind = "native-translation-v1"`) 네이티브 번역 프리셋을 포함할 때 사용 (v1·v2 자료와 함께 묶을 수 있어요)
@@ -54,7 +54,8 @@
   - **v6**: `native-work-v1` 네이티브 작품이 커스텀 뷰 템플릿(`work.views`), 작품 전용 CSS(`presentation.css`), 내장 웹폰트(`work.fonts`), 내장 오디오(`work.audio` 트랙·BGM 테마 풀, 아카이브 `media/<SHA-256>.bin` 동봉)를 포함할 때 사용 (v6 전용 필드가 없는 자료는 v1~v5 하위 버전을 그대로 유지해요)
   - **v7**: `native-work-v1` 네이티브 작품이 QuickJS-NG 스크립트 모듈(`work.scripts`), 상시 스테이지 뷰·프레임리스 배치(`views[].placement = "stage"`, `views[].frameless`), 또는 새 채팅 목록 숨김 오프닝(`openings[].hidden = true`)을 포함할 때 사용 (v7 전용 필드가 없는 자료는 v1~v6 하위 버전을 그대로 유지해요; 상세 규격은 [네이티브 작품 스크립트 엔진](NATIVE-WORK-SCRIPTS.md) 참고)
   - **v8**: CCv3·Risu 래퍼 없이 독립 저장되는 네이티브 페르소나(`native-persona-v1`) 또는 네이티브 모듈(`native-module-v1`)을 포함할 때 사용 (레거시 Risu 카드·모듈과의 교차 모듈 참조를 함께 묶을 수 있으며, v8 자료가 없는 묶음은 v1~v7 하위 버전을 그대로 유지해요)
-  - **v9**: `native-work-v1` 네이티브 작품이 연결 모듈(`work.modules[]`)을 포함할 때 사용 (네이티브·레거시 모듈과 전이 의존 모듈까지 함께 묶고 복원 시 ID를 재매핑하며, `work.modules`가 없는 묶음은 v1~v8 하위 버전을 그대로 유지해요)
+  - **v9**: 네이티브 작품에 연결된 모듈(`work.modules[]`)과 그 의존 자료를 함께 옮겨요.
+  - **v10**: 네이티브 페르소나의 **구분 메모**(`persona.note`)가 들어 있는 묶음에만 필요해요. 메모는 개인적인 내용을 포함할 수 있으니 공유 전에 확인하세요. 메모가 비어 있으면 다른 자료가 요구하는 기존 버전을 사용해요.
 - **효율적인 압축 및 무결성 보호**: 이미 압축되어 있는 이미지 바이너리를 다시 이중 압축하지 않으며, 거대한 base64 JSON 문자열로 조립하지 않아요. 아카이브를 내보내거나 가져올 때 모든 이미지·미디어 블롭의 길이와 SHA-256을 스트리밍으로 검증하며, 진행 중인 백업 다운로드는 유지보수 `activeWork`에 등록돼 전송 도중 외부 블롭 정리와 충돌하지 않아요.
 
 ### 용량 및 에셋 한도

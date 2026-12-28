@@ -60,20 +60,33 @@ export function buildWindowsReadmeText(versionTag) {
     '1. 바로 실행하기',
     '   - 먼저 ZIP 압축을 원하는 폴더에 모두 풀어 주세요 (압축 파일 안에서 바로 실행하지 마세요).',
     '   - [Uimori 실행.cmd]를 더블클릭하면 내장 Node 런타임으로 서버가 켜지고 브라우저(http://127.0.0.1:4310)가 자동으로 열려요.',
+    '   - 도우미를 쓰려면 [설정 → 에이전트와 구독]에서 [도우미 실행기 자동 설치]를 누르고 [Google 계정으로 로그인]을 선택해요.',
+    '     인증 후 표시된 코드나 완료 주소를 10분 안에 붙여넣고 [로그인 완료]를 눌러 주세요.',
     '   - 종료할 때는 열려 있는 검은색 콘솔 창에서 Ctrl+C를 누르면 안전하게 저장 후 종료돼요.',
     '',
     '2. 데이터와 백업 위치',
-    '   - data\\uimori.sqlite       : 원고, 서재, 설정, API 키가 저장되는 데이터베이스',
-    '   - data\\uimori.sqlite.blobs : 첨부 이미지 및 미디어 원본 저장소',
-    '   - backups\\                 : 일일 자동 백업 및 업데이트 직전 스냅샷 백업 폴더',
-    '   * 중요: 업데이트하거나 폴더를 옮길 때 data\\ 와 backups\\ 폴더는 절대 지우지 마세요.',
+    '   - data\\uimori.sqlite에 원고, 서재, 설정, API 키를 저장하고 data\\uimori.sqlite.blobs에 이미지와 미디어를 보관해요.',
+    '   - backups\\에는 자동·수동 백업과 업데이트 직전 스냅샷을 저장해요. 폴더를 옮길 때 data\\와 backups\\를 함께 보관해요.',
+    '   - UIMORI_DB나 UIMORI_BACKUP_DIR로 경로를 바꿀 때는 app\\ 밖의 절대 경로를 사용하고 실행과 업데이트에 같은 값을 지정하세요.',
     '',
     '3. 새 버전으로 업데이트하기',
-    '   - 먼저 실행 중인 우이모리 콘솔 창을 Ctrl+C로 종료해요.',
-    '   - [Uimori 업데이트.cmd]를 더블클릭하면 GitHub Releases에서 최신 버전을 확인하고,',
-    '     업데이트 전 DB 백업을 backups\\ 에 남긴 뒤 data\\ 는 건드리지 않고 app\\ 런타임만 안전하게 교체해요.',
+    '   - [설정 → 백업과 복원]에서 전체 작업실 백업을 별도로 내려받고 실행 중인 우이모리 콘솔 창을 Ctrl+C로 종료해요.',
+    '   - [Uimori 업데이트.cmd]를 더블클릭하면 GitHub Releases의 ZIP과 SHA-256을 대조해요. 검증에 실패하면 중단해요.',
+    '   - 기존 작업실이 있으면 외부 자산까지 합친 pre-update-*.sqlite를 백업 폴더에 남겨요. 충분한 디스크 여유를 확보해 주세요.',
+    '     이 백업은 자동 정리되지 않아요. API 키를 포함하므로 안전하게 보관해요.',
+    '   - data\\와 기존 백업을 유지하고 app\\ 및 맨 위의 실행·업데이트 파일, 안내문, 라이선스를 갱신해요.',
     '',
-    '4. 라이선스 및 대응 소스',
+    '4. 전체 작업실을 새 폴더로 복원하기',
+    '   - 서버를 종료하고 원본을 보관해요. 내려받은 전체 백업을 포터블 폴더에 uimori-backup.sqlite로 두세요.',
+    '     v1.6.1 이상 업데이터가 만든 pre-update-*.sqlite도 사용할 수 있어요. 이전 업데이터의 사본에는 외부 자산이 빠질 수 있어요.',
+    '   - 포터블 폴더에서 PowerShell을 열고 다음 명령을 한 줄씩 실행해요. recovered는 아직 없는 폴더여야 해요.',
+    '     & .\\app\\runtime\\node.exe .\\app\\dist\\server\\db\\restore-backup.js .\\uimori-backup.sqlite .\\recovered',
+    '   - 복원에 성공하면 같은 창에서 다음 두 줄로 사본을 열어 원고와 삽화 등을 확인해요.',
+    "     $env:UIMORI_DB = (Resolve-Path -LiteralPath '.\\recovered\\uimori.sqlite').Path",
+    "     & '.\\Uimori 실행.cmd'",
+    '   - 새 창에서는 경로 설정이 초기화돼요. 사본을 계속 쓸 때는 실행·업데이트 전에 UIMORI_DB를 다시 지정해요.',
+    '',
+    '5. 라이선스 및 대응 소스',
     '   - Uimori는 AGPL-3.0-only 라이선스로 제공돼요 (LICENSE, THIRD_PARTY_NOTICES.md 참고).',
     `   - 이 빌드의 전체 소스는 https://github.com/woduseh/Uimori/releases/tag/${versionTag} 에서 확인할 수 있어요.`,
     '',
@@ -265,6 +278,7 @@ export async function packWindowsPortable(rawOptions = {}) {
     'dist/build-identity.json',
     'deploy/windows/start-portable.ps1',
     'deploy/windows/update-portable.ps1',
+    'deploy/windows/snapshot-portable.mjs',
     'LICENSE',
     'THIRD_PARTY_NOTICES.md',
   ]) {
@@ -315,6 +329,10 @@ export async function packWindowsPortable(rawOptions = {}) {
   writeUtf8WithBomAndCrlf(
     path.join(launcherDir, 'update-portable.ps1'),
     readFileSync(path.join(sourceRoot, 'deploy/windows/update-portable.ps1'), 'utf8')
+  );
+  cpSync(
+    path.join(sourceRoot, 'deploy/windows/snapshot-portable.mjs'),
+    path.join(launcherDir, 'snapshot-portable.mjs')
   );
 
   writeFileSync(path.join(bundleDir, 'Uimori 실행.cmd'), START_CMD, 'utf8');

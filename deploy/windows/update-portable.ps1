@@ -16,10 +16,10 @@ if (-not $Root) {
 }
 $Root = [System.IO.Path]::GetFullPath($Root)
 $AppDir = Join-Path $Root 'app'
-$DataDir = Join-Path $Root 'data'
-$BackupDir = Join-Path $Root 'backups'
-$StagingDir = Join-Path $Root '.update-staging'
-$PrevDir = Join-Path $Root 'app.prev'
+# A failed previous swap may still be the only copy of the old runtime.
+$RunId = [Guid]::NewGuid().ToString('N')
+$StagingDir = Join-Path $Root ".update-staging-$RunId"
+$PrevDir = Join-Path $Root "app.prev-$RunId"
 
 if (-not (Test-Path -LiteralPath (Join-Path $AppDir 'package.json'))) {
   throw "우이모리 포터블 폴더($AppDir)를 찾지 못했어요. 압축을 푼 우이모리 폴더에서 실행해 주세요."
@@ -64,10 +64,16 @@ function Get-Sha256Hex([string]$FilePath) {
   }
 }
 
-if (Test-Path -LiteralPath $StagingDir) {
-  Remove-Item -LiteralPath $StagingDir -Recurse -Force
+function Read-ArchiveChecksum([string]$Path, [string]$ArchiveName) {
+  $raw = [System.IO.File]::ReadAllText($Path).Trim()
+  if ($raw -notmatch '^([a-fA-F0-9]{64})(?:[ \t]+\*?([^\r\n]+))?$' -or
+      ($Matches[2] -and $Matches[2] -ne $ArchiveName)) {
+    throw "업데이트 파일($ArchiveName)의 SHA-256 검증 파일 형식이나 파일명이 올바르지 않아요."
+  }
+  return $Matches[1].ToLowerInvariant()
 }
-New-Item -ItemType Directory -Path $StagingDir -Force | Out-Null
+
+New-Item -ItemType Directory -Path $StagingDir | Out-Null
 
 try {
   $ArchiveFile = ''
@@ -81,10 +87,9 @@ try {
     $ArchiveFile = $ResolvedZip
     $SidecarSha = "$ResolvedZip.sha256"
     if (Test-Path -LiteralPath $SidecarSha) {
-      $RawSha = (Get-Content -LiteralPath $SidecarSha -Raw -Encoding UTF8).Trim()
-      if ($RawSha -match '^([a-fA-F0-9]{64})\b') {
-        $ExpectedSha256 = $Matches[1].ToLowerInvariant()
-      }
+      $ExpectedSha256 = Read-ArchiveChecksum $SidecarSha ([System.IO.Path]::GetFileName($ResolvedZip))
+    } else {
+      Write-Warning '직접 지정한 로컬 ZIP 옆에 .sha256 파일이 없어 SHA-256 검증 없이 진행해요.'
     }
   } else {
     $ApiUrl = if ($Tag) {
@@ -103,24 +108,21 @@ try {
       return
     }
 
-    $ZipAsset = @($Release.assets | Where-Object { $_.name -match '^uimori-.*-win-x64\.zip$' }) | Select-Object -First 1
+    $ZipAsset = @($Release.assets | Where-Object { $_.name -eq "uimori-$ReleaseTag-win-x64.zip" }) | Select-Object -First 1
     if (-not $ZipAsset) {
       throw "릴리스($ReleaseTag)에 Windows 포터블 에셋(win-x64.zip)이 아직 등록되지 않았어요. 잠시 뒤 다시 시도하거나 GitHub Releases 페이지를 확인해 주세요."
     }
     $ShaAsset = @($Release.assets | Where-Object { $_.name -eq "$($ZipAsset.name).sha256" }) | Select-Object -First 1
+    if (-not $ShaAsset) {
+      throw "릴리스($ReleaseTag)에 SHA-256 검증 파일이 아직 없어요. 잠시 뒤 다시 시도해 주세요."
+    }
 
-    $ArchiveFile = Join-Path $StagingDir $ZipAsset.name
+    $ShaFile = Join-Path $StagingDir 'update.zip.sha256'
+    Invoke-WebRequest -Uri $ShaAsset.browser_download_url -Headers $Headers -OutFile $ShaFile -UseBasicParsing
+    $ExpectedSha256 = Read-ArchiveChecksum $ShaFile $ZipAsset.name
+    $ArchiveFile = Join-Path $StagingDir 'update.zip'
     Write-Host "새 버전($ReleaseTag) 다운로드 중: $($ZipAsset.name)..."
     Invoke-WebRequest -Uri $ZipAsset.browser_download_url -Headers $Headers -OutFile $ArchiveFile -UseBasicParsing
-
-    if ($ShaAsset) {
-      $ShaFile = Join-Path $StagingDir $ShaAsset.name
-      Invoke-WebRequest -Uri $ShaAsset.browser_download_url -Headers $Headers -OutFile $ShaFile -UseBasicParsing
-      $RawSha = (Get-Content -LiteralPath $ShaFile -Raw -Encoding UTF8).Trim()
-      if ($RawSha -match '^([a-fA-F0-9]{64})\b') {
-        $ExpectedSha256 = $Matches[1].ToLowerInvariant()
-      }
-    }
   }
 
   if ($ExpectedSha256) {
@@ -152,50 +154,21 @@ try {
   }
   $CandidatePkg = Get-Content -LiteralPath (Join-Path $CandidateApp 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
   $NextVersion = [string]$CandidatePkg.version
-
-  # 2. Create a consistent pre-update SQLite snapshot backup if user DB exists
-  $DbFile = Join-Path $DataDir 'uimori.sqlite'
-  if (Test-Path -LiteralPath $DbFile) {
-    if (-not (Test-Path -LiteralPath $BackupDir)) {
-      New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
-    }
-    $Stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
-    $SnapshotPath = Join-Path $BackupDir "pre-update-v$CurrentVersion-to-v$NextVersion-$Stamp.sqlite"
-    $BundledNode = Join-Path $AppDir 'runtime\node.exe'
-    $SnapshotNode = if (Test-Path -LiteralPath $BundledNode) {
-      $BundledNode
-    } elseif ($env:UIMORI_PORTABLE_SYSTEM_NODE -eq '1') {
-      (Get-Command node -ErrorAction Stop).Source
-    } else {
-      ''
-    }
-
-    if ($SnapshotNode) {
-      Write-Host "업데이트 전 DB 스냅샷 백업 생성 중 ($SnapshotPath)..."
-      $VacuumScript = @'
-const { DatabaseSync } = require('node:sqlite');
-const [dbPath, outPath] = process.argv.slice(2);
-const db = new DatabaseSync(dbPath);
-try {
-  const escaped = "'" + outPath.replace(/'/g, "''") + "'";
-  db.exec('VACUUM INTO ' + escaped);
-} finally {
-  db.close();
-}
-'@
-      $VacuumScript | & $SnapshotNode - $DbFile $SnapshotPath
-      if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $SnapshotPath)) {
-        throw '업데이트 전 DB 스냅샷 백업을 만들지 못해 업데이트를 중단했어요.'
-      }
-    } else {
-      Copy-Item -LiteralPath $DbFile -Destination $SnapshotPath -Force
-    }
+  if ((-not $ZipPath) -and $NextVersion -ne $CleanTagVersion) {
+    throw "릴리스($ReleaseTag)와 내려받은 앱의 버전(v$NextVersion)이 달라요."
   }
 
-  # 3. Atomic app/ swap with rollback on failure (never touches data/ or backups/)
-  if (Test-Path -LiteralPath $PrevDir) {
-    Remove-Item -LiteralPath $PrevDir -Recurse -Force
+  # 2. Use the installed version's own DB and external asset readers before swapping app/.
+  $SnapshotNode = Join-Path $AppDir 'runtime\node.exe'
+  if ((-not (Test-Path -LiteralPath $SnapshotNode)) -and $env:UIMORI_PORTABLE_SYSTEM_NODE -eq '1') {
+    $SnapshotNode = (Get-Command node -ErrorAction Stop).Source
   }
+  & $SnapshotNode (Join-Path $AppDir 'launcher\snapshot-portable.mjs') $CurrentVersion $NextVersion
+  if ($LASTEXITCODE -ne 0) {
+    throw '업데이트 전 작업실 백업을 만들지 못해 업데이트를 중단했어요.'
+  }
+
+  # 3. Swap the runtime and refresh the launchers, leaving user directories alone.
   Move-Item -LiteralPath $AppDir -Destination $PrevDir
   try {
     Move-Item -LiteralPath $CandidateApp -Destination $AppDir
@@ -223,19 +196,7 @@ try {
   Write-Host "우이모리가 v$CurrentVersion 에서 v$NextVersion 버전으로 업데이트됐어요!" -ForegroundColor Green
   Write-Host '기존 원고, 서재, 설정(data/)과 백업(backups/)은 그대로 보존됐어요.'
 } finally {
-  function Get-Sha256Hex([string]$FilePath) {
-  $sha = [System.Security.Cryptography.SHA256]::Create()
-  $stream = [System.IO.File]::OpenRead($FilePath)
-  try {
-    $hashBytes = $sha.ComputeHash($stream)
-    return ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
-  } finally {
-    $stream.Dispose()
-    $sha.Dispose()
-  }
-}
-
-if (Test-Path -LiteralPath $StagingDir) {
+  if (Test-Path -LiteralPath $StagingDir) {
     Remove-Item -LiteralPath $StagingDir -Recurse -Force -ErrorAction SilentlyContinue
   }
 }

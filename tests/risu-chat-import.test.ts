@@ -2,10 +2,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { CHAT_AUTHOR_NOTE_MAX_CHARS, CHAT_VARIABLE_LIMITS } from '#contracts';
+import { CHAT_TRANSCRIPT_LIMITS } from '../core/chat-transcript.js';
+import { validateChatVariableValues } from '../core/chat-variables.js';
 import {
   isRisuChatExportPayload,
   parseRisuChatExport,
   RisuChatImportError,
+  type RisuChatLengthIssue,
 } from '../core/risu-chat-import.js';
 import { importChatTranscript } from '../server/chat/chat-transcript.js';
 import { readChatVariables } from '../server/chat/chat-variables.js';
@@ -79,7 +83,11 @@ describe('RisuAI chat JSON export parser and transcript import', () => {
       variables: 3,
       localLore: 1,
       trailingUnansweredInputs: 1,
+      droppedMessages: 0,
       droppedVariables: 0,
+      droppedLocalLore: 0,
+      shortenedLocalLore: 0,
+      shortenedTitle: false,
     });
     expect(chat.transcript.entries).toEqual([
       {
@@ -109,6 +117,132 @@ describe('RisuAI chat JSON export parser and transcript import', () => {
         alwaysActive: true,
       },
     ]);
+  });
+
+  test('checks the full joined scene and note without clipping, and keeps other conversations available', () => {
+    const bot = { id: 'bot-1', revision: 1 };
+    const request = 'a'.repeat(CHAT_TRANSCRIPT_LIMITS.request);
+    const text = 'b'.repeat(CHAT_TRANSCRIPT_LIMITS.text);
+    const note = 'c'.repeat(CHAT_AUTHOR_NOTE_MAX_CHARS);
+    const user = { role: 'user', data: request };
+    const reply = { role: 'char', data: text };
+    const invalid = [
+      { name: '요청', message: [user, { role: 'user', data: 'x' }, reply] },
+      { name: '본문', message: [reply, { role: 'assistant', data: 'y' }] },
+      { name: '노트', message: [], note: note + 'z' },
+    ];
+    const issues: RisuChatLengthIssue[] = [];
+    for (const data of invalid) {
+      expect(() => parseRisuChatExport({ type: 'risuChat', data }, { bot })).toThrowError(
+        'RISU_CHAT_TOO_LONG'
+      );
+    }
+    const chats = parseRisuChatExport(
+      { type: 'risuAllChats', data: [...invalid, { name: '정상', message: [user, reply], note }] },
+      { bot, onOversizedChat: (issue) => issues.push(issue) }
+    );
+    expect(issues).toEqual([
+      { index: 0, title: '요청', field: 'request', maxChars: request.length, scene: 1 },
+      { index: 1, title: '본문', field: 'text', maxChars: text.length, scene: 1 },
+      { index: 2, title: '노트', field: 'authorNote', maxChars: note.length },
+    ]);
+    expect(chats).toHaveLength(1);
+    expect(chats[0]!.index).toBe(3);
+    expect(chats[0]!.authorNote).toBe(note);
+    expect(chats[0]!.transcript.entries[0]).toEqual({ request, text, translation: null });
+  });
+
+  test('keeps the latest local lore in original order and counts shortened or skipped entries', () => {
+    const localLore = Array.from({ length: 257 }, (_, i) => ({
+      comment: String(i),
+      key: 'key',
+      content: 'content',
+    }));
+    const long = 'a'.repeat(19_999) + '🌸';
+    localLore[256]!.content = long;
+    localLore[255]!.comment = 'a'.repeat(201);
+    localLore[255]!.key = 'a'.repeat(501);
+    const [chat] = parseRisuChatExport(
+      { type: 'risuChat', data: { message: [], localLore } },
+      { bot: { id: 'bot-1', revision: 1 } }
+    );
+    const kept = JSON.parse(chat!.variables.__uimori_local_lore!);
+    expect(chat!.stats).toMatchObject({
+      localLore: 256,
+      droppedLocalLore: 1,
+      shortenedLocalLore: 2,
+    });
+    expect(kept[0].comment).toBe('1');
+    expect(kept[254].comment).toHaveLength(200);
+    expect(kept[254].key).toHaveLength(500);
+    expect(kept[255].content).toBe('a'.repeat(19_999));
+    expect(localLore[256]!.content).toBe(long);
+  });
+
+  test('a full local lore variable keeps complete entries that fit instead of dropping everything', () => {
+    const localLore = Array.from({ length: 110 }, (_, i) => ({
+      comment: String(i),
+      content: 'a'.repeat(20_000),
+    }));
+    const [chat] = parseRisuChatExport(
+      { type: 'risuChat', data: { message: [], localLore } },
+      { bot: { id: 'bot-1', revision: 1 } }
+    );
+    const kept = JSON.parse(chat!.variables.__uimori_local_lore!);
+    expect(chat!.stats).toMatchObject({
+      localLore: 99,
+      droppedLocalLore: 11,
+      shortenedLocalLore: 0,
+    });
+    expect(kept[0].comment).toBe('11');
+    expect(kept[98].comment).toBe('109');
+    expect(validateChatVariableValues(chat!.variables)).toEqual(chat!.variables);
+  });
+
+  test('accounts for unsupported messages, normalized key collisions, reserved names and JSON escapes in storage limits', () => {
+    const quotes = '"'.repeat(CHAT_VARIABLE_LIMITS.maxValueChars);
+    const [chat] = parseRisuChatExport(
+      {
+        type: 'risuChat',
+        data: {
+          message: [
+            { role: 'system', data: 'system' },
+            { role: 'user', data: 'unanswered' },
+          ],
+          name: 'x'.repeat(201),
+          scriptstate: {
+            $var: 'old',
+            var: 'new',
+            $__uimori_local_lore: 'bad',
+            $constructor: 'bad',
+            $__proto__: 'bad',
+            $: 1,
+            empty: null,
+            a: quotes,
+            b: quotes,
+            c: quotes,
+            d: quotes,
+            tooLong: quotes + '!',
+            last: true,
+          },
+        },
+      },
+      { bot: { id: 'bot-1', revision: 1 } }
+    );
+    expect(chat!.stats).toMatchObject({
+      droppedMessages: 1,
+      trailingUnansweredInputs: 1,
+      shortenedTitle: true,
+      droppedVariables: 8,
+      variables: 5,
+    });
+    expect(validateChatVariableValues(chat!.variables)).toEqual({
+      var: 'new',
+      a: quotes,
+      b: quotes,
+      c: quotes,
+      last: 'true',
+    });
   });
 
   test('supports risuAllChats multi-chat exports and rejects unsupported or empty payloads', () => {

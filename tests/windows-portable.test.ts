@@ -1,5 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -9,10 +11,15 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, test } from 'vitest';
+import { blobFilePath, blobStoreDir } from '../server/db/blob-store.js';
+import { DATABASE_SCHEMA_VERSION } from '../server/db/database-schema.js';
+import { restoreBackup } from '../server/db/restore-backup.js';
+import { hasWorkspaceBackupMarker } from '../server/db/workspace-backup.js';
 import {
   packWindowsPortable,
   parseNodeExeSha256,
@@ -35,7 +42,7 @@ function makeTempDir(prefix: string): string {
 
 function createSyntheticRepo(version: string): { repoDir: string; fakeNodeExe: string } {
   const repoDir = makeTempDir('uimori-win-portable-src-');
-  mkdirSync(path.join(repoDir, 'dist/server'), { recursive: true });
+  mkdirSync(path.join(repoDir, 'dist/server/db'), { recursive: true });
   mkdirSync(path.join(repoDir, 'dist/web'), { recursive: true });
   mkdirSync(path.join(repoDir, 'deploy/windows'), { recursive: true });
   mkdirSync(path.join(repoDir, 'third_party/risuai/sub'), { recursive: true });
@@ -43,7 +50,11 @@ function createSyntheticRepo(version: string): { repoDir: string; fakeNodeExe: s
 
   writeFileSync(
     path.join(repoDir, 'package.json'),
-    JSON.stringify({ name: 'uimori', version, engines: { node: '>=26.13.0 <27' } }, null, 2),
+    JSON.stringify(
+      { name: 'uimori', version, type: 'module', engines: { node: '>=26.13.0 <27' } },
+      null,
+      2
+    ),
     'utf8'
   );
   writeFileSync(
@@ -68,16 +79,20 @@ function createSyntheticRepo(version: string): { repoDir: string; fakeNodeExe: s
 
   // Copy real launcher scripts from repo under test
   const realRoot = path.resolve(import.meta.dirname, '..');
-  writeFileSync(
-    path.join(repoDir, 'deploy/windows/start-portable.ps1'),
-    readFileSync(path.join(realRoot, 'deploy/windows/start-portable.ps1'), 'utf8'),
-    'utf8'
-  );
-  writeFileSync(
-    path.join(repoDir, 'deploy/windows/update-portable.ps1'),
-    readFileSync(path.join(realRoot, 'deploy/windows/update-portable.ps1'), 'utf8'),
-    'utf8'
-  );
+  for (const file of ['start-portable.ps1', 'update-portable.ps1', 'snapshot-portable.mjs']) {
+    copyFileSync(
+      path.join(realRoot, 'deploy/windows', file),
+      path.join(repoDir, 'deploy/windows', file)
+    );
+  }
+  // Both helpers are standalone Node modules. Exercise the actual code without a prior build.
+  for (const helper of ['blob-store', 'workspace-backup']) {
+    const source = readFileSync(path.join(realRoot, 'server/db', `${helper}.ts`), 'utf8');
+    writeFileSync(
+      path.join(repoDir, 'dist/server/db', `${helper}.js`),
+      stripTypeScriptTypes(source)
+    );
+  }
 
   // Populate third_party files to verify runtime trimming matches Dockerfile
   writeFileSync(path.join(repoDir, 'third_party/risuai/LICENSE.txt'), 'MIT\n', 'utf8');
@@ -122,6 +137,12 @@ describe('Windows portable packaging and atomic updater', () => {
     expect(existsSync(path.join(packed.bundleDir, 'LICENSE'))).toBe(true);
     expect(existsSync(path.join(packed.bundleDir, 'THIRD_PARTY_NOTICES.md'))).toBe(true);
     expect(existsSync(path.join(packed.bundleDir, 'app/dist/server/index.js'))).toBe(true);
+    expect(existsSync(path.join(packed.bundleDir, 'app/launcher/snapshot-portable.mjs'))).toBe(
+      true
+    );
+    expect(readFileSync(path.join(packed.bundleDir, 'README-WINDOWS.txt'), 'utf8')).toContain(
+      'app\\runtime\\node.exe .\\app\\dist\\server\\db\\restore-backup.js'
+    );
     expect(existsSync(path.join(packed.bundleDir, 'app/package-lock.json'))).toBe(false);
 
     // Trimmed third_party checks matching Dockerfile
@@ -153,6 +174,152 @@ describe('Windows portable packaging and atomic updater', () => {
     expect(existsSync(path.join(trimDir, 'risuai/notes.md'))).toBe(false);
   });
 
+  test('a custom workspace must yield a complete, marked snapshot outside app/ or fail cleanly', async () => {
+    const { repoDir, fakeNodeExe } = createSyntheticRepo('1.6.1');
+    const { bundleDir } = await packWindowsPortable({
+      sourceRoot: repoDir,
+      nodeExe: fakeNodeExe,
+      skipBuild: true,
+      skipNpmCi: true,
+      skipZip: true,
+    });
+    const dbPath = path.join(bundleDir, '개인 원고.sqlite');
+    const backupDir = makeTempDir("원고 백업 '1'-");
+    const bytes = Buffer.from('test asset');
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    const db = new DatabaseSync(dbPath);
+    db.exec(`
+      PRAGMA user_version = ${DATABASE_SCHEMA_VERSION};
+      CREATE TABLE app_metadata(key TEXT PRIMARY KEY, value TEXT);
+      INSERT INTO app_metadata VALUES ('format', 'uimori-personal-v1');
+      CREATE TABLE image_blobs(hash TEXT PRIMARY KEY, bytes BLOB, byte_length INTEGER);
+    `);
+    db.prepare('INSERT INTO image_blobs VALUES (?, NULL, ?)').run(hash, bytes.length);
+    db.close();
+    const run = (overrides: NodeJS.ProcessEnv = {}) =>
+      spawnSync(
+        process.execPath,
+        [path.join(bundleDir, 'app/launcher/snapshot-portable.mjs'), '1.6.1', '1.6.2'],
+        {
+          env: {
+            ...process.env,
+            UIMORI_DB: path.relative(path.join(bundleDir, 'app'), dbPath),
+            UIMORI_BACKUP_DIR: backupDir,
+            ...overrides,
+          },
+          encoding: 'utf8',
+        }
+      );
+    expect(run({ UIMORI_DB: 'unsafe.sqlite' }).status).toBe(1);
+    expect(run({ UIMORI_BACKUP_DIR: 'unsafe' }).status).toBe(1);
+    const missingAsset = run();
+    expect(missingAsset.status).toBe(1);
+    expect(missingAsset.stderr).toContain('Missing or corrupt external blob');
+    expect(readdirSync(backupDir)).toEqual([]);
+    const asset = blobFilePath(blobStoreDir(dbPath), hash);
+    mkdirSync(path.dirname(asset), { recursive: true });
+    writeFileSync(asset, bytes);
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    const files = readdirSync(backupDir);
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatch(/^pre-update-v1\.6\.1-to-v1\.6\.2-.*\.sqlite$/u);
+    const snapshotPath = path.join(backupDir, files[0]!);
+    const copy = new DatabaseSync(snapshotPath, { readOnly: true });
+    const source = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      expect(hasWorkspaceBackupMarker(source)).toBe(false);
+      expect(hasWorkspaceBackupMarker(copy)).toBe(true);
+      expect(source.prepare('SELECT bytes FROM image_blobs').get()!.bytes).toBeNull();
+      expect(copy.prepare('SELECT bytes FROM image_blobs').get()!.bytes).toEqual(
+        new Uint8Array(bytes)
+      );
+    } finally {
+      copy.close();
+      source.close();
+    }
+    rmSync(asset);
+    const restored = await restoreBackup(snapshotPath, path.join(backupDir, 'restored'));
+    expect(restored.schema).toBe(DATABASE_SCHEMA_VERSION);
+  });
+
+  test.runIf(process.platform === 'win32')(
+    'GitHub updates require one valid matching checksum before the archive can be installed',
+    async () => {
+      const { repoDir, fakeNodeExe } = createSyntheticRepo('1.6.1');
+      const { bundleDir } = await packWindowsPortable({
+        sourceRoot: repoDir,
+        outDir: makeTempDir('portable-update-'),
+        nodeExe: fakeNodeExe,
+        skipBuild: true,
+        skipNpmCi: true,
+        skipZip: true,
+      });
+      const next = createSyntheticRepo('1.6.2');
+      const candidate = await packWindowsPortable({
+        sourceRoot: next.repoDir,
+        outDir: makeTempDir('portable-next-'),
+        nodeExe: next.fakeNodeExe,
+        skipBuild: true,
+        skipNpmCi: true,
+      });
+      rmSync(path.join(bundleDir, 'app/runtime/node.exe'));
+      // Stub both network commands, including the local health check, without changing the updater.
+      const probe = `
+$ErrorActionPreference = 'Stop'
+$zipName = [System.IO.Path]::GetFileName($env:TEST_ZIP)
+function Invoke-RestMethod {
+  $assets = @(@{name=$zipName; browser_download_url='archive'})
+  if ($case -ne 'missing') { $assets += @{name="$zipName.sha256"; browser_download_url='hash'} }
+  return @{tag_name='v1.6.2'; assets=$assets}
+}
+function Invoke-WebRequest {
+  param($Uri, $Headers, $OutFile, $TimeoutSec, [switch]$UseBasicParsing)
+  if (-not $OutFile) { return @{StatusCode=503} }
+  if ($Uri -eq 'archive') { Copy-Item -LiteralPath $env:TEST_ZIP -Destination $OutFile; return }
+  $checksum = switch ($case) {
+    'invalid' { 'wrong' }
+    'mismatch' { '0' * 64 }
+    'wrong-name' { "$env:TEST_HASH  different.zip" }
+    'ok' { "$env:TEST_HASH  $zipName" }
+  }
+  [System.IO.File]::WriteAllText($OutFile, $checksum)
+}
+$scriptPath = Join-Path $env:TEST_INSTALL 'app/launcher/update-portable.ps1'
+foreach ($case in 'missing','invalid','mismatch','wrong-name') {
+  try {
+    & $scriptPath -Root $env:TEST_INSTALL
+    throw "Accepted bad checksum: $case"
+  } catch {
+    if ($_.Exception.Message -notmatch 'SHA-256') { throw }
+  }
+}
+$case = 'ok'
+& $scriptPath -Root $env:TEST_INSTALL
+`;
+      const run = spawnSync(
+        'powershell.exe',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', probe],
+        {
+          env: {
+            ...process.env,
+            UIMORI_DB: undefined,
+            UIMORI_BACKUP_DIR: undefined,
+            UIMORI_PORTABLE_SYSTEM_NODE: '1',
+            TEST_INSTALL: bundleDir,
+            TEST_ZIP: candidate.zipPath!,
+            TEST_HASH: candidate.zipSha256!,
+          },
+          encoding: 'utf8',
+        }
+      );
+      expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0);
+      expect(
+        JSON.parse(readFileSync(path.join(bundleDir, 'app/package.json'), 'utf8')).version
+      ).toBe('1.6.2');
+    }
+  );
+
   test.runIf(process.platform === 'win32')(
     'update-portable.ps1 verifies SHA-256, snapshots SQLite DB into backups/, swaps app/, and preserves data/',
     async () => {
@@ -178,6 +345,7 @@ describe('Windows portable packaging and atomic updater', () => {
       mkdirSync(dataDir, { recursive: true });
       const userDbPath = path.join(dataDir, 'uimori.sqlite');
       const db = new DatabaseSync(userDbPath);
+      db.exec('CREATE TABLE app_metadata(key TEXT PRIMARY KEY, value TEXT);');
       db.exec('CREATE TABLE manuscripts (id INTEGER PRIMARY KEY, prose TEXT NOT NULL);');
       db.prepare('INSERT INTO manuscripts (prose) VALUES (?)').run('소중한 창작 원고 1화');
       db.close();
@@ -195,7 +363,11 @@ describe('Windows portable packaging and atomic updater', () => {
 
       // 1. Tampered .sha256 must abort before modifying app/
       const origShaContent = readFileSync(candidate.sha256Path!, 'utf8');
-      writeFileSync(candidate.sha256Path!, `${'0'.repeat(64)}  tampered.zip\n`, 'utf8');
+      writeFileSync(
+        candidate.sha256Path!,
+        `${'0'.repeat(64)}  ${path.basename(candidate.zipPath!)}\n`,
+        'utf8'
+      );
       expect(() =>
         execFileSync(
           'powershell.exe',
@@ -213,6 +385,8 @@ describe('Windows portable packaging and atomic updater', () => {
           {
             env: {
               ...process.env,
+              UIMORI_DB: undefined,
+              UIMORI_BACKUP_DIR: undefined,
               UIMORI_PORTABLE_SYSTEM_NODE: '1',
               UIMORI_SKIP_PORT_CHECK: '1',
             },
@@ -245,6 +419,8 @@ describe('Windows portable packaging and atomic updater', () => {
           encoding: 'utf8',
           env: {
             ...process.env,
+            UIMORI_DB: undefined,
+            UIMORI_BACKUP_DIR: undefined,
             UIMORI_PORTABLE_SYSTEM_NODE: '1',
             UIMORI_SKIP_PORT_CHECK: '1',
             UIMORI_UPDATER_NO_PAUSE: '1',
@@ -257,7 +433,9 @@ describe('Windows portable packaging and atomic updater', () => {
         readFileSync(path.join(koreanInstallDir, 'app/package.json'), 'utf8')
       );
       expect(upgradedPkg.version).toBe('1.6.0');
-      expect(existsSync(path.join(koreanInstallDir, 'app.prev'))).toBe(false);
+      expect(
+        readdirSync(koreanInstallDir).filter((item) => /^(app\.prev|\.update-staging)/u.test(item))
+      ).toEqual([]);
 
       // Verify user DB in data/ survived intact
       const movedUserDbPath = path.join(koreanInstallDir, 'data/uimori.sqlite');

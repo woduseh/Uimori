@@ -1,18 +1,33 @@
-import type { RisuImportKind } from '../../../core/risu-import.js';
+import type { RisuImportKind, RisuImportPreview } from '../../../core/risu-import.js';
 import type { RisuPresetImportPreview, RisuPresetImportResult } from '../../../core/risu-preset.js';
 import { formatNumber } from '../../lib/format.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { CheckIcon } from '../../ui/ui-icons.js';
-import type { BatchImportItem } from './risu-batch-import.js';
+import {
+  type BatchImportItem,
+  type BatchImportResult,
+  batchChatSelection,
+} from './risu-batch-import.js';
 import { importFindingMessage, presetFindingMessage } from './risu-finding-messages.js';
 
 function batchKindLabel(item: BatchImportItem): string {
   if (item.entryKind === 'preset') return '창작 프롬프트';
   if (item.entryKind === 'uimori') return '우이모리 자료';
+  if (item.preview.personaPng) return '페르소나 PNG';
   if (item.preview.kind === 'module') return '모듈';
   if (item.preview.kind === 'persona') return '페르소나';
   return '봇';
+}
+
+export function personaImportHint(preview: RisuImportPreview) {
+  if (preview.personaPng) {
+    return 'RisuAI 페르소나 PNG를 가져와요. 구분 메모는 집필 모델에 보내지 않아요.';
+  }
+  if (preview.nativePersona) {
+    return '우이모리 페르소나로 변환하면 .charx로 다시 내보낼 수 없어요. 원본 카드를 보관하세요.';
+  }
+  return null;
 }
 
 export function RisuPresetReviewSection({
@@ -137,7 +152,7 @@ export function RisuBatchReviewSection({
   onDiscard,
 }: {
   items: BatchImportItem[];
-  result: { importedCount: number; createdChatId: string | null } | null;
+  result: BatchImportResult | null;
   unsupported: boolean;
   allowPartial: boolean;
   createChat: boolean;
@@ -154,14 +169,7 @@ export function RisuBatchReviewSection({
   onOpenChat: () => void;
   onDiscard: () => void;
 }) {
-  const hasBot = items.some((item) => item.entryKind === 'risu' && item.preview.kind === 'bot');
-  const moduleCount = items.filter(
-    (item) => item.entryKind === 'risu' && item.preview.kind === 'module'
-  ).length;
-  const hasPersona = items.some(
-    (item) => item.entryKind === 'risu' && item.preview.kind === 'persona'
-  );
-  const hasPreset = items.some((item) => item.entryKind === 'preset');
+  const selection = batchChatSelection(items);
 
   return (
     <>
@@ -170,19 +178,34 @@ export function RisuBatchReviewSection({
           <li key={item.id} className="risu-import-batch-item">
             <div className="risu-import-batch-head">
               <div className="risu-import-batch-title">
-                <strong>
-                  {item.entryKind === 'uimori' ? item.selection.name : item.preview.title}
-                </strong>
+                <div className="risu-import-batch-name">
+                  <strong>
+                    {item.entryKind === 'uimori' ? item.selection.name : item.preview.title}
+                  </strong>
+                  {selection &&
+                    createChat &&
+                    (selection.includes(item) ? (
+                      <small className="risu-import-batch-linked">{'새 채팅에 연결'}</small>
+                    ) : (
+                      <small>{'서재에만 등록'}</small>
+                    ))}
+                </div>
                 <small>
                   {item.entryKind === 'risu'
-                    ? `${item.fileName}, 로어 ${formatNumber(item.preview.summary.lore)}개, 첫 메시지 ${formatNumber(item.preview.summary.starts)}개, 이미지 ${formatNumber(item.preview.summary.images)}개`
+                    ? item.preview.personaPng
+                      ? item.fileName
+                      : `${item.fileName}, 로어 ${formatNumber(item.preview.summary.lore)}개, 첫 메시지 ${formatNumber(item.preview.summary.starts)}개, 이미지 ${formatNumber(item.preview.summary.images)}개`
                     : item.entryKind === 'preset'
                       ? `${item.fileName}, 블록 ${formatNumber(item.preview.summary.blocks)}개, 토글 ${formatNumber(item.preview.summary.controls)}개, 정규식 ${formatNumber(item.preview.summary.regex)}개`
-                      : `${item.fileName}, 자료 ${formatNumber(item.selection.preview.entries.length)}개`}
+                      : `자료 ${formatNumber(item.selection.preview.entries.length)}개`}
                 </small>
+                {item.entryKind === 'risu' &&
+                  (item.preview.personaPng || item.preview.nativePersona) && (
+                    <small>{personaImportHint(item.preview)}</small>
+                  )}
               </div>
               <div className="risu-import-batch-controls">
-                {item.entryKind === 'risu' ? (
+                {item.entryKind === 'risu' && !item.preview.personaPng ? (
                   <select
                     aria-label={`${item.preview.title} 자료 종류`}
                     value={item.preview.kind}
@@ -249,7 +272,7 @@ export function RisuBatchReviewSection({
           <span>{'위의 미지원 항목을 적용하지 않고 가져오는 데 동의해요.'}</span>
         </label>
       )}
-      {hasBot && !result && (
+      {selection && !result && (
         <label className="risu-import-choice">
           <SelectionCheckbox
             checked={createChat}
@@ -258,15 +281,9 @@ export function RisuBatchReviewSection({
           />
           <span>
             {'가져온 구성으로 새 채팅도 바로 만들기'}
-            {(moduleCount > 0 || hasPersona || hasPreset) && (
+            {createChat && items.some((item) => !selection.includes(item)) && (
               <small className="risu-import-choice-hint">
-                {`함께 가져온 ${[
-                  hasPersona ? '페르소나' : null,
-                  moduleCount > 0 ? `모듈 ${formatNumber(moduleCount)}개` : null,
-                  hasPreset ? '창작 프롬프트' : null,
-                ]
-                  .filter(Boolean)
-                  .join(', ')}를 새 채팅에 자동 장착해요.`}
+                {'Risu 자료 중 첫 봇과 첫 페르소나, 모든 모듈, 마지막 창작 프롬프트를 연결해요.'}
               </small>
             )}
           </span>
@@ -284,9 +301,11 @@ export function RisuBatchReviewSection({
           <CheckIcon size={28} aria-hidden="true" />
           <h3>{`자료 ${formatNumber(result.importedCount)}개를 가져왔어요`}</h3>
           <p role="status">
-            {result.createdChatId
-              ? '함께 가져온 구성을 장착해 새 채팅을 만들었어요.'
-              : '선택한 모든 자료를 서재에 등록했어요.'}
+            {result.profileAttachFailed
+              ? '자료를 등록하고 새 채팅을 만들었지만 자료 연결을 확인하지 못했어요. 채팅 설정에서 페르소나와 모듈, 창작 프롬프트를 확인해 주세요.'
+              : result.createdChatId
+                ? '자료를 서재에 등록하고 선택한 구성으로 새 채팅을 만들었어요.'
+                : '선택한 모든 자료를 서재에 등록했어요.'}
           </p>
           {result.createdChatId && canOpenChat && (
             <button type="button" disabled={busy} onClick={onOpenChat}>
@@ -298,7 +317,7 @@ export function RisuBatchReviewSection({
         <button type="button" disabled={busy || !ready} onClick={onApply}>
           {uncertain
             ? '같은 요청으로 다시 확인'
-            : hasBot && createChat
+            : selection && createChat
               ? '세트 가져오고 새 채팅 열기'
               : `자료 ${formatNumber(items.length)}개 가져오기`}
         </button>

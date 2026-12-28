@@ -7,6 +7,9 @@ import {
   type ChatTranscript,
   type ChatTranscriptEntry,
 } from './chat-transcript.js';
+import { RESOURCE_TITLE_MAX_CHARS } from './content-limits.js';
+import { jsonStringSize, UNSAFE_PROMPT_KEYS } from './prompt-values.js';
+import { textPageEnd } from './text-pages.js';
 
 export type ConvertedRisuChat = {
   index: number;
@@ -19,17 +22,33 @@ export type ConvertedRisuChat = {
     variables: number;
     localLore: number;
     trailingUnansweredInputs: number;
+    droppedMessages: number;
     droppedVariables: number;
+    droppedLocalLore: number;
+    shortenedLocalLore: number;
+    shortenedTitle: boolean;
   };
 };
 
+export type RisuChatLengthIssue = {
+  index: number;
+  title: string;
+  field: 'request' | 'text' | 'authorNote';
+  scene?: number;
+  maxChars: number;
+};
+
 export class RisuChatImportError extends Error {
-  readonly code: 'RISU_CHAT_INVALID_FORMAT' | 'RISU_CHAT_UNSUPPORTED_VERSION' | 'RISU_CHAT_EMPTY';
-  constructor(
-    code: 'RISU_CHAT_INVALID_FORMAT' | 'RISU_CHAT_UNSUPPORTED_VERSION' | 'RISU_CHAT_EMPTY'
-  ) {
+  readonly code:
+    | 'RISU_CHAT_INVALID_FORMAT'
+    | 'RISU_CHAT_UNSUPPORTED_VERSION'
+    | 'RISU_CHAT_EMPTY'
+    | 'RISU_CHAT_TOO_LONG';
+  readonly issue?: RisuChatLengthIssue;
+  constructor(code: RisuChatImportError['code'], issue?: RisuChatLengthIssue) {
     super(code);
     this.code = code;
+    this.issue = issue;
   }
 }
 
@@ -39,11 +58,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 export function isRisuChatExportPayload(value: unknown): boolean {
   return isPlainRecord(value) && (value.type === 'risuChat' || value.type === 'risuAllChats');
-}
-
-function clampJoin(parts: readonly string[], maxChars: number): string {
-  const joined = parts.join('\n\n');
-  return joined.length > maxChars ? joined.slice(0, maxChars) : joined;
 }
 
 function stringifyScriptValue(value: unknown): string | null {
@@ -58,87 +72,91 @@ function stringifyScriptValue(value: unknown): string | null {
   }
 }
 
-function extractVariablesAndLocalLore(rawChat: Record<string, unknown>): {
-  variables: Record<string, string>;
-  variableCount: number;
-  localLoreCount: number;
-  droppedVariables: number;
-} {
-  const variables: Record<string, string> = {};
-  let totalChars = 0;
-  let entryCount = 0;
-  let variableCount = 0;
-  let localLoreCount = 0;
-  let droppedVariables = 0;
+const LOCAL_LORE_KEY = '__uimori_local_lore';
 
-  let serializedLore: string | null = null;
-  if (Array.isArray(rawChat.localLore) && rawChat.localLore.length > 0) {
-    const normalizedLore: {
-      comment: string;
-      key: string;
-      content: string;
-      alwaysActive: boolean;
-    }[] = [];
-    for (const [idx, item] of rawChat.localLore.entries()) {
-      if (!isPlainRecord(item)) continue;
-      const rawComment = typeof item.comment === 'string' ? item.comment.trim() : '';
-      const rawKey = typeof item.key === 'string' ? item.key.trim() : '';
-      const content = typeof item.content === 'string' ? item.content.slice(0, 20_000) : '';
-      if (!rawComment && !rawKey && !content.trim()) continue;
-      normalizedLore.push({
-        comment: (rawComment || rawKey || `로컬 로어 ${idx + 1}`).slice(0, 200),
-        key: rawKey.slice(0, 500),
-        content,
-        alwaysActive: item.alwaysActive === true || item.constant === true,
-      });
-    }
-    const cappedLore = normalizedLore.slice(-256);
-    if (cappedLore.length > 0) {
-      const candidate = JSON.stringify(cappedLore);
-      if (
-        candidate.length <= CHAT_VARIABLE_LIMITS.maxValueChars &&
-        '__uimori_local_lore'.length + candidate.length <= CHAT_VARIABLE_LIMITS.maxTotalChars
-      ) {
-        serializedLore = candidate;
-        localLoreCount = cappedLore.length;
-      }
-    }
+function extractLocalLore(raw: unknown) {
+  const entries = Array.isArray(raw) ? raw : [];
+  const kept: string[] = [];
+  let shortenedLocalLore = 0;
+  let chars = 2; // JSON array brackets
+  // The Risu runtime retains the latest 256. Count escaped JSON as we go so
+  // one oversize array cannot silently erase the entire lorebook.
+  for (let i = entries.length - 1; i >= 0 && kept.length < 256; i--) {
+    const item = entries[i];
+    if (!isPlainRecord(item)) continue;
+    const rawComment = typeof item.comment === 'string' ? item.comment.trim() : '';
+    const rawKey = typeof item.key === 'string' ? item.key.trim() : '';
+    const rawContent = typeof item.content === 'string' ? item.content : '';
+    if (!rawComment && !rawKey && !rawContent.trim()) continue;
+    const label = rawComment || rawKey || `로컬 로어 ${i + 1}`;
+    const comment = label.slice(0, textPageEnd(label, 0, 200));
+    const key = rawKey.slice(0, textPageEnd(rawKey, 0, 500));
+    const content = rawContent.slice(0, textPageEnd(rawContent, 0, 20_000));
+    const entry = JSON.stringify({
+      comment,
+      key,
+      content,
+      alwaysActive: item.alwaysActive === true || item.constant === true,
+    });
+    const added = entry.length + (kept.length ? 1 : 0);
+    if (chars + added > CHAT_VARIABLE_LIMITS.maxValueChars) continue;
+    kept.push(entry);
+    chars += added;
+    if (comment !== label || key !== rawKey || content !== rawContent) shortenedLocalLore++;
   }
 
-  const reservedEntries = serializedLore ? 1 : 0;
-  const reservedChars = serializedLore ? '__uimori_local_lore'.length + serializedLore.length : 0;
+  return {
+    serialized: kept.length ? `[${kept.reverse().join(',')}]` : null,
+    localLore: kept.length,
+    droppedLocalLore: entries.length - kept.length,
+    shortenedLocalLore,
+  };
+}
 
+function extractVariablesAndLocalLore(rawChat: Record<string, unknown>) {
+  const { serialized, ...loreStats } = extractLocalLore(rawChat.localLore);
+  const variables: Record<string, string> = {};
+  // Match inspectRuntimeValue's budget, including quotes, escape sequences
+  // and object punctuation. Reserve room for local lore before script state.
+  const cost = (key: string, value: string) => jsonStringSize(key) + jsonStringSize(value) + 2;
+  let totalChars = 2;
+  let variableCount = 0;
+  let droppedVariables = 0;
+  if (serialized) {
+    variables[LOCAL_LORE_KEY] = serialized;
+    totalChars += cost(LOCAL_LORE_KEY, serialized);
+  }
   if (isPlainRecord(rawChat.scriptstate)) {
     for (const [rawKey, rawValue] of Object.entries(rawChat.scriptstate)) {
-      const serialized = stringifyScriptValue(rawValue);
-      if (serialized === null) continue;
       const key = (rawKey.startsWith('$') ? rawKey.slice(1) : rawKey).trim();
-      if (!key || key === '__uimori_local_lore') continue;
-      const addedChars = key.length + serialized.length;
+      const value = stringifyScriptValue(rawValue);
       if (
-        entryCount + reservedEntries >= CHAT_VARIABLE_LIMITS.maxEntries ||
-        serialized.length > CHAT_VARIABLE_LIMITS.maxValueChars ||
-        totalChars + reservedChars + addedChars > CHAT_VARIABLE_LIMITS.maxTotalChars
+        !key ||
+        key === LOCAL_LORE_KEY ||
+        UNSAFE_PROMPT_KEYS.has(key) ||
+        value === null ||
+        value.length > CHAT_VARIABLE_LIMITS.maxValueChars
       ) {
-        droppedVariables += 1;
+        droppedVariables++;
         continue;
       }
-      if (!Object.hasOwn(variables, key)) {
-        entryCount += 1;
-        variableCount += 1;
-      } else {
-        totalChars -= key.length + variables[key]!.length;
+      const duplicate = Object.hasOwn(variables, key);
+      const nextChars =
+        totalChars + cost(key, value) - (duplicate ? cost(key, variables[key]!) : 0);
+      if (
+        (!duplicate && variableCount + Number(!!serialized) >= CHAT_VARIABLE_LIMITS.maxEntries) ||
+        nextChars > CHAT_VARIABLE_LIMITS.maxTotalChars
+      ) {
+        droppedVariables++;
+        continue;
       }
-      variables[key] = serialized;
-      totalChars += addedChars;
+      if (duplicate) droppedVariables++;
+      else variableCount++;
+      variables[key] = value;
+      totalChars = nextChars;
     }
   }
-
-  if (serializedLore) {
-    variables.__uimori_local_lore = serializedLore;
-  }
-
-  return { variables, variableCount, localLoreCount, droppedVariables };
+  return { variables, stats: { variables: variableCount, droppedVariables, ...loreStats } };
 }
 
 function convertSingleRisuChat(
@@ -156,52 +174,64 @@ function convertSingleRisuChat(
 
   const rawName = typeof rawChat.name === 'string' ? rawChat.name.trim() : '';
   const baseFallback = options.fallbackTitle?.trim() || '가져온 Risu 채팅';
-  const title = (rawName || (index === 0 ? baseFallback : `${baseFallback} ${index + 1}`)).slice(
-    0,
-    200
-  );
-
+  const fullTitle = rawName || (index === 0 ? baseFallback : `${baseFallback} ${index + 1}`);
+  const title = fullTitle.slice(0, textPageEnd(fullTitle, 0, RESOURCE_TITLE_MAX_CHARS));
   const entries: ChatTranscriptEntry[] = [];
-  let pendingRequests: string[] = [];
-
-  for (const rawMsg of rawChat.message) {
-    if (!isPlainRecord(rawMsg)) continue;
-    const role = typeof rawMsg.role === 'string' ? rawMsg.role : '';
-    const data = typeof rawMsg.data === 'string' ? rawMsg.data : '';
-    if (!data.trim()) continue;
-
-    if (role === 'user') {
-      pendingRequests.push(data);
-      continue;
-    }
-    if (role === 'char' || role === 'bot' || role === 'assistant') {
-      if (pendingRequests.length > 0) {
-        entries.push({
-          request: clampJoin(pendingRequests, CHAT_TRANSCRIPT_LIMITS.request),
-          text: clampJoin([data], CHAT_TRANSCRIPT_LIMITS.text),
-          translation: null,
-        });
-        pendingRequests = [];
-      } else if (entries.length === 0) {
-        entries.push({
-          request: '',
-          text: clampJoin([data], CHAT_TRANSCRIPT_LIMITS.text),
-          translation: null,
-        });
-      } else {
-        const last = entries[entries.length - 1]!;
-        last.text = clampJoin([last.text, data], CHAT_TRANSCRIPT_LIMITS.text);
-      }
-    }
+  const authorNote = typeof rawChat.note === 'string' && rawChat.note.trim() ? rawChat.note : '';
+  if (authorNote.length > CHAT_AUTHOR_NOTE_MAX_CHARS) {
+    throw new RisuChatImportError('RISU_CHAT_TOO_LONG', {
+      index,
+      title,
+      field: 'authorNote',
+      maxChars: CHAT_AUTHOR_NOTE_MAX_CHARS,
+    });
   }
 
-  const authorNote =
-    typeof rawChat.note === 'string' && rawChat.note.trim()
-      ? rawChat.note.slice(0, CHAT_AUTHOR_NOTE_MAX_CHARS)
-      : '';
-  const { variables, variableCount, localLoreCount, droppedVariables } =
-    extractVariablesAndLocalLore(rawChat);
+  const pendingRequests: string[] = [];
+  const pendingReplies: string[] = [];
+  let droppedMessages = 0;
+  function finishScene() {
+    if (!pendingReplies.length) return;
+    const scene = {
+      request: pendingRequests.join('\n\n'),
+      text: pendingReplies.join('\n\n'),
+      translation: null,
+    };
+    for (const field of ['request', 'text'] as const) {
+      const maxChars = CHAT_TRANSCRIPT_LIMITS[field];
+      if (scene[field].length > maxChars) {
+        throw new RisuChatImportError('RISU_CHAT_TOO_LONG', {
+          index,
+          title,
+          field,
+          maxChars,
+          scene: entries.length + 1,
+        });
+      }
+    }
+    entries.push(scene);
+    pendingRequests.length = 0;
+    pendingReplies.length = 0;
+  }
 
+  for (const rawMsg of rawChat.message) {
+    if (!isPlainRecord(rawMsg) || typeof rawMsg.data !== 'string' || !rawMsg.data.trim()) {
+      droppedMessages++;
+      continue;
+    }
+    const { role, data } = rawMsg;
+    if (role === 'user') {
+      finishScene();
+      pendingRequests.push(data);
+    } else if (role === 'char' || role === 'bot' || role === 'assistant') {
+      pendingReplies.push(data);
+    } else {
+      droppedMessages++;
+    }
+  }
+  finishScene();
+
+  const { variables, stats } = extractVariablesAndLocalLore(rawChat);
   const transcript = validateChatTranscript({
     format: CHAT_TRANSCRIPT_FORMAT,
     version: CHAT_TRANSCRIPT_VERSION,
@@ -219,11 +249,11 @@ function convertSingleRisuChat(
     authorNote,
     variables,
     stats: {
+      ...stats,
       scenes: entries.length,
-      variables: variableCount,
-      localLore: localLoreCount,
       trailingUnansweredInputs: pendingRequests.length,
-      droppedVariables,
+      droppedMessages,
+      shortenedTitle: title !== fullTitle,
     },
   };
 }
@@ -234,6 +264,7 @@ export function parseRisuChatExport(
     bot: { id: string; revision: number };
     fallbackTitle?: string;
     exportedAt?: string;
+    onOversizedChat?: (issue: RisuChatLengthIssue) => void;
   }
 ): ConvertedRisuChat[] {
   if (!isPlainRecord(value) || (value.type !== 'risuChat' && value.type !== 'risuAllChats')) {
@@ -253,15 +284,24 @@ export function parseRisuChatExport(
 
   const exportedAt = options.exportedAt ?? new Date().toISOString();
   const converted: ConvertedRisuChat[] = [];
+  let firstOversized: RisuChatImportError | undefined;
   for (const [idx, item] of rawChats.entries()) {
     if (!isPlainRecord(item)) throw new RisuChatImportError('RISU_CHAT_INVALID_FORMAT');
-    converted.push(
-      convertSingleRisuChat(item, idx, {
-        bot: options.bot,
-        fallbackTitle: options.fallbackTitle,
-        exportedAt,
-      })
-    );
+    try {
+      converted.push(
+        convertSingleRisuChat(item, idx, {
+          bot: options.bot,
+          fallbackTitle: options.fallbackTitle,
+          exportedAt,
+        })
+      );
+    } catch (err) {
+      // A multi-chat file may contain other complete, importable conversations.
+      if (!(err instanceof RisuChatImportError) || !err.issue || !options.onOversizedChat)
+        throw err;
+      firstOversized ??= err;
+      options.onOversizedChat(err.issue);
+    }
   }
   if (
     converted.every(
@@ -269,6 +309,7 @@ export function parseRisuChatExport(
         chat.stats.scenes === 0 && !chat.authorNote && Object.keys(chat.variables).length === 0
     )
   ) {
+    if (firstOversized) throw firstOversized;
     throw new RisuChatImportError('RISU_CHAT_EMPTY');
   }
   return converted;

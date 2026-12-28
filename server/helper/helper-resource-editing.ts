@@ -717,6 +717,7 @@ export function readHelperModel(
       : isNativePersona
         ? [
             '/persona/profileMd',
+            '/persona/note',
             '/persona/documents',
             '/persona/loreActivationMode',
             '/persona/appearanceProfiles',

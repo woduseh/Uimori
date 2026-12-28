@@ -1,5 +1,11 @@
-import { chatEndpoints, risuEndpoints, risuPresetEndpoints } from '#contracts';
-import type { ChatProfile, PromptPreset } from '../../../core/product.js';
+import {
+  NATIVE_TRANSFER_MAX_BYTES,
+  chatEndpoints,
+  risuEndpoints,
+  risuPresetEndpoints,
+} from '#contracts';
+import { NATIVE_TRANSFER_FORMAT, type NativeTransferFile } from '../../../core/native-transfer.js';
+import type { ChatProfile } from '../../../core/product.js';
 import type { ContentAttachment } from '../../../core/risu-content.js';
 import { isRisuChatExportPayload } from '../../../core/risu-chat-import.js';
 import {
@@ -14,12 +20,14 @@ import {
 import type { RisuPresetImportPreview, RisuPresetImportResult } from '../../../core/risu-preset.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
+import { readJsonFile } from '../../lib/json-input.js';
 import { UiError } from '../../lib/ui-error.js';
 import { readImportSource, readLargeImportSource } from './import-source.js';
 import {
   applyUimoriResourceSelection,
   isUimoriBackupFileName,
   prepareUimoriBackupFile,
+  prepareUimoriJsonFile,
   type UimoriBackupGuidance,
   type UimoriResourceSelection,
 } from './UimoriBackupImport.js';
@@ -87,6 +95,28 @@ export async function prepareUnifiedSingleFile(
     const prepared = await prepareUimoriBackupFile(file, signal);
     if (prepared.kind === 'redirect') return { kind: 'redirect', guidance: prepared.guidance };
     return { kind: 'uimori', selection: prepared.selection };
+  }
+
+  // Legacy Uimori transfers are JSON files. Check the marker so an ordinary
+  // Risu card or preset with this suffix can still use its normal import path.
+  if (/\.uimori\.json$/i.test(file.name)) {
+    if (file.size > NATIVE_TRANSFER_MAX_BYTES)
+      throw new UiError(
+        `JSON 백업은 ${formatNumber(NATIVE_TRANSFER_MAX_BYTES / 1024 / 1024)} MiB 이하 파일을 사용해 주세요.`
+      );
+    const data = await readJsonFile(file);
+    signal.throwIfAborted();
+    if (
+      data &&
+      typeof data === 'object' &&
+      'format' in data &&
+      data.format === NATIVE_TRANSFER_FORMAT
+    ) {
+      return {
+        kind: 'uimori',
+        selection: await prepareUimoriJsonFile(file.name, data as NativeTransferFile, signal),
+      };
+    }
   }
 
   if (PRESET_ONLY_EXT_RE.test(file.name)) {
@@ -168,6 +198,9 @@ export async function prepareUnifiedSingleFile(
     )) as RisuImportPreview;
     return { kind: 'risu', source: nextSource, preview: nextPreview };
   } catch (cardErr) {
+    if ('uploadId' in nextSource) {
+      void callEndpoint(risuEndpoints.discard, { uploadId: nextSource.uploadId }).catch(() => {});
+    }
     if (
       /\.zip$/i.test(file.name) &&
       !('uploadId' in nextSource && nextSource.uploadId) &&
@@ -205,44 +238,49 @@ export async function prepareBatchFiles(
   const items: BatchImportItem[] = [];
   const skippedNotices: string[] = [];
 
-  for (const file of files) {
-    const itemKindHint = /\.risum$/i.test(file.name) ? 'module' : defaultKind;
-    const prepared = await prepareUnifiedSingleFile(file, itemKindHint, signal);
-    if (prepared.kind === 'redirect') {
-      skippedNotices.push(
-        `‘${file.name}’ 파일은 백업 전용 형식이라 제외했어요. 설정의 백업과 복원에서 불러와 주세요.`
-      );
-      continue;
+  try {
+    for (const file of files) {
+      const itemKindHint = /\.risum$/i.test(file.name) ? 'module' : defaultKind;
+      const prepared = await prepareUnifiedSingleFile(file, itemKindHint, signal);
+      if (prepared.kind === 'redirect') {
+        skippedNotices.push(
+          `‘${file.name}’ 파일은 백업 전용 형식이라 제외했어요. 설정의 백업과 복원에서 불러와 주세요.`
+        );
+        continue;
+      }
+      if (prepared.kind === 'uimori') {
+        items.push({
+          id: crypto.randomUUID(),
+          entryKind: 'uimori',
+          fileName: file.name,
+          selection: prepared.selection,
+        });
+      } else if (prepared.kind === 'preset') {
+        items.push({
+          id: crypto.randomUUID(),
+          entryKind: 'preset',
+          fileName: file.name,
+          source: prepared.source,
+          preview: prepared.preview,
+          idempotencyKey: crypto.randomUUID(),
+        });
+      } else {
+        items.push({
+          id: crypto.randomUUID(),
+          entryKind: 'risu',
+          fileName: file.name,
+          source: prepared.source,
+          requestedKind: itemKindHint,
+          preview: prepared.preview,
+          idempotencyKey: crypto.randomUUID(),
+        });
+      }
     }
-    if (prepared.kind === 'uimori') {
-      items.push({
-        id: crypto.randomUUID(),
-        entryKind: 'uimori',
-        fileName: file.name,
-        selection: prepared.selection,
-      });
-    } else if (prepared.kind === 'preset') {
-      items.push({
-        id: crypto.randomUUID(),
-        entryKind: 'preset',
-        fileName: file.name,
-        source: prepared.source,
-        preview: prepared.preview,
-        idempotencyKey: crypto.randomUUID(),
-      });
-    } else {
-      items.push({
-        id: crypto.randomUUID(),
-        entryKind: 'risu',
-        fileName: file.name,
-        source: prepared.source,
-        requestedKind: itemKindHint,
-        preview: prepared.preview,
-        idempotencyKey: crypto.randomUUID(),
-      });
-    }
+    return { items, skippedNotices };
+  } catch (cause) {
+    discardBatchStaging(items);
+    throw cause;
   }
-  return { items, skippedNotices };
 }
 
 export function discardBatchStaging(items: readonly BatchImportItem[]): void {
@@ -271,32 +309,49 @@ export function batchHasUnsupported(items: readonly BatchImportItem[]): boolean 
   });
 }
 
+// Keep the original file order for both the review and the chat, even though
+// we submit its bot last. Only Risu imports participate in automatic attachment.
+export function batchChatSelection(items: readonly BatchImportItem[]) {
+  const bot = items.find((item) => item.entryKind === 'risu' && item.preview.kind === 'bot');
+  if (!bot) return null;
+  const persona = items.find(
+    (item) => item.entryKind === 'risu' && item.preview.kind === 'persona'
+  );
+  const preset = items.findLast((item) => item.entryKind === 'preset');
+  return {
+    bot,
+    includes: (item: BatchImportItem) =>
+      item === bot ||
+      item === persona ||
+      item === preset ||
+      (item.entryKind === 'risu' && item.preview.kind === 'module'),
+  };
+}
+
+export type BatchImportResult = {
+  createdChatId: string | null;
+  profileAttachFailed: boolean;
+  importedCount: number;
+};
+
 export async function applyBatchItems(options: {
   items: BatchImportItem[];
   allowPartial: boolean;
   createChat: boolean;
   onItemApplied: (itemId: string, updated: BatchImportItem) => void;
-}): Promise<{
-  createdChatId: string | null;
-  profileAttachFailed: boolean;
-  importedCount: number;
-  lastPreset: PromptPreset | null;
-}> {
+}): Promise<BatchImportResult> {
   const { items, allowPartial, createChat, onItemApplied } = options;
-  const primaryBotId = createChat
-    ? (items.find((item) => item.entryKind === 'risu' && item.preview.kind === 'bot')?.id ?? null)
-    : null;
+  const selection = createChat ? batchChatSelection(items) : null;
 
   // Apply non-bot attachments and presets first so they exist in store before wiring chat profile.
-  const ordered = [
-    ...items.filter((item) => item.id !== primaryBotId),
-    ...items.filter((item) => item.id === primaryBotId),
-  ];
+  const ordered = selection
+    ? [...items.filter((item) => item !== selection.bot), selection.bot]
+    : items;
 
   const importedModules: { id: string; revision: number }[] = [];
   let importedPersona: { id: string; revision: number } | null = null;
   let importedBot: { id: string; revision: number } | null = null;
-  let lastPreset: PromptPreset | null = null;
+  let mainPromptPresetId: string | undefined;
   let createdChatId: string | null = null;
 
   for (const current of ordered) {
@@ -315,11 +370,11 @@ export async function applyBatchItems(options: {
           idempotencyKey: current.idempotencyKey,
         })) as RisuPresetImportResult);
       if (!current.applied) onItemApplied(current.id, { ...current, applied });
-      lastPreset = applied.preset;
+      if (selection?.includes(current)) mainPromptPresetId = applied.preset.id;
       continue;
     }
 
-    const shouldCreateChat = current.id === primaryBotId && createChat;
+    const shouldCreateChat = current === selection?.bot;
     const applied =
       current.applied ??
       ((await callEndpoint(risuEndpoints.apply, {
@@ -334,12 +389,12 @@ export async function applyBatchItems(options: {
     if (!current.applied) onItemApplied(current.id, { ...current, applied });
 
     const rootItem = applied.receipt.items.find((entry) => entry.root) ?? applied.receipt.items[0];
-    if (rootItem) {
+    if (rootItem && selection?.includes(current)) {
       if (current.preview.kind === 'module') {
         importedModules.push({ id: rootItem.id, revision: rootItem.revision });
-      } else if (current.preview.kind === 'persona' && !importedPersona) {
+      } else if (current.preview.kind === 'persona') {
         importedPersona = { id: rootItem.id, revision: rootItem.revision };
-      } else if (current.id === primaryBotId) {
+      } else if (shouldCreateChat) {
         importedBot = { id: rootItem.id, revision: rootItem.revision };
       }
     }
@@ -351,7 +406,7 @@ export async function applyBatchItems(options: {
   let profileAttachFailed = false;
   if (
     createdChatId &&
-    (importedModules.length > 0 || importedPersona !== null || lastPreset !== null)
+    (importedModules.length > 0 || importedPersona !== null || mainPromptPresetId)
   ) {
     try {
       const profile = (await callEndpoint(chatEndpoints.readProfile, {
@@ -392,11 +447,11 @@ export async function applyBatchItems(options: {
         chatId: createdChatId,
         expectedRevision: profile.revision,
         packageAttachments: nextAttachments,
-        ...(lastPreset
+        ...(mainPromptPresetId
           ? {
               pinned: {
                 ...(profile.pinned ?? {}),
-                mainPromptPresetId: lastPreset.id,
+                mainPromptPresetId,
               },
             }
           : {}),
@@ -410,6 +465,5 @@ export async function applyBatchItems(options: {
     createdChatId,
     profileAttachFailed,
     importedCount: items.length,
-    lastPreset,
   };
 }

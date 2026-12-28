@@ -11,7 +11,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 > **Current version `v1.6.0` · DB schema 34**
 >
-> Uimori adds one-click Windows Antigravity helper (`agy.exe`) auto-install and in-app Google OAuth code login alongside zero-install Windows x64 portable bundles, unified multi-file Risu set dropzone and `.risuChat` history import, welcome-screen and Library bot-menu import shortcuts, and quick role assignment for newly added models. It also includes the rewritten `Hermēneía v2.0.0` literary translation preset (auto-upgrading unmodified `v1.3.0` copies once with undo history preserved), unified translation two-anchor and illustration shared-director cache prefixes, default automatic auxiliary caching, `GPT-6.3 Astra` support, and 85% hysteresis context compaction. Upgrades from v1.3.x through v1.5.6 require no manual migration. If you use an older release, check the [upgrade path](docs/UPDATES.md#구형-db-이관-경로) first. Review your writing preset and the work's secret visibility settings before continuing a story. See the [changelog](CHANGELOG.md), [compatibility policy](docs/COMPATIBILITY.md), and [update guide](docs/UPDATES.md).
+> Import **RisuAI user persona PNGs** directly into the library and review chat length limits and omissions before importing RisuAI chat JSON. **Download a full workspace backup before updating Windows portable installations.** Earlier updaters can omit external images from the pre-update snapshot. [Updates and recovery](docs/UPDATES.md) · [Changelog](CHANGELOG.md) · [Compatibility](docs/COMPATIBILITY.md)
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -32,7 +32,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 1. Download the latest Windows portable archive (`uimori-v1.6.0-win-x64.zip`) from [GitHub Releases](https://github.com/woduseh/Uimori/releases) and extract all files into a folder.
 2. Double-click **`Uimori 실행.cmd`** to start the local server and automatically open [http://127.0.0.1:4310](http://127.0.0.1:4310) in your browser (press `Ctrl+C` in the console window to stop).
-3. To upgrade later, stop the server and double-click **`Uimori 업데이트.cmd`** — it snapshots your SQLite DB into `backups/` and swaps only `app/` while keeping `data/` and `backups/` untouched.
+3. Before upgrading, download a workspace backup under **설정 → 백업과 복원 → 백업 다운로드**. Stop the server and double-click **`Uimori 업데이트.cmd`**. The updater replaces `app/`, launch scripts and bundled documentation while preserving `data/` and existing backups. [Portable updates and recovery](docs/UPDATES.md#수동-릴리스-업데이트)
 
 ### Option 2. Run from source
 
@@ -75,7 +75,7 @@ The interface is Korean-only, while manuscripts, saved translations, prompts, an
 
 ### Run helper agents with personal subscriptions (optional)
 
-Uimori's in-app helper runs on **Antigravity (`agy acp`)**, while **Codex (ChatGPT subscription)** is available as a model and illustration provider. Prepare the server runner(s) you want ([Codex connection guide](docs/CODEX.md), [Antigravity ACP setup](docs/SELF-HOST.md#antigravity-acp-도우미-연결)), then manage logins, subscription quotas, NovelAI illustration status, and CLI auto-updates (`agy`/`codex`) from **Settings → Agents and subscriptions (`설정 → 에이전트와 구독`)**.
+Connect the [Antigravity helper](docs/SELF-HOST.md#antigravity-acp-도우미-연결) under **Settings → Agents and subscriptions (`설정 → 에이전트와 구독`)**. If the CLI is missing, select **도우미 실행기 자동 설치** and then **Google 계정으로 로그인**. You can also connect [Codex (ChatGPT subscription)](docs/CODEX.md) as a model and illustration provider. This page also manages subscription quotas, NovelAI illustration status and CLI auto-updates.
 
 ## Personal Linux server
 
@@ -135,9 +135,9 @@ Use [Uifumi](https://github.com/woduseh/Uifumi) to edit RisuAI cards, modules an
 
 **Database and backups**
 
-- The default database is `.local/uimori.sqlite`.
-- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 34) directly, and automatically upgrades schema 30–33 databases to schema 34 after creating a `VACUUM INTO` pre-migration backup. For schemas 27–29, open a copy in `v0.67.0` first. Schemas 15–26 need `v0.61.0` before `v0.67.0`. See the [upgrade paths](docs/UPDATES.md#구형-db-이관-경로). Full SQLite workspace restores (`npm run backup:restore`) accept schema 30–34 backups, while portable `.uimori` and `.chat.uimori` imports remain compatible with files exported by v0.18.0 or later. Keep older DB backups together with the app version that created them.
-- Save a SQLite backup from **Settings → Backup and restore**, and prepare verified full-workspace restores with `npm run backup:restore` ([restore guide](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)). Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
+- The default database is `data/uimori.sqlite` in the Windows portable package, `.local/uimori.sqlite` when running from source, and `/data/uimori.sqlite` inside Compose containers. If you set `UIMORI_DB`, check that path instead.
+- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 34) directly, and automatically upgrades schema 30–33 databases to schema 34 after creating a `VACUUM INTO` pre-migration backup. For schemas 27–29, open a copy in `v0.67.0` first. Schemas 15–26 need `v0.61.0` before `v0.67.0`. See the [upgrade paths](docs/UPDATES.md#구형-db-이관-경로). Full SQLite workspace restores accept schema 30–34 backups, while portable `.uimori` and `.chat.uimori` imports remain compatible with files exported by v0.18.0 or later. Keep older DB backups together with the app version that created them.
+- Download a SQLite backup under **Settings → Backup and restore**. [Restore to a new folder](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기) using the bundled Node runtime on Windows portable or `npm run backup:restore` on a source install. Individual resources and chats can be imported as new copies in the app. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 
 **Access**

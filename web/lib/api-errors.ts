@@ -188,13 +188,13 @@ export const appErrorMessages = {
   ACP_SESSION_EXPIRED: '이 도우미 대화를 이어서 불러오지 못했어요. 새 대화를 시작해 주세요.',
   ACP_PERMISSION_NOT_FOUND: '이 승인 요청은 이미 처리됐거나 만료됐어요.',
   RISU_IMPORT_INVALID_FILE:
-    'v3 CHARX, JPEG, PNG, JSON 또는 Risu 모듈 파일인지, 파일 구조와 처리 한도가 맞는지 확인해 주세요.',
+    'Risu 캐릭터 카드, 페르소나 PNG 또는 모듈 파일인지 확인해 주세요. 페르소나 PNG에는 이름(200자 이내)과 프로필(200만 자 이내)이 필요하고 메모는 4,000자까지 지원해요.',
   RISU_IMPORT_TOO_LARGE: (p) => `가져올 파일은 ${p.maxBytes ?? ''} 이하여야 해요.`,
   RISU_IMPORT_IMAGES_TOO_LARGE: (p) =>
     `이미지 전체 크기가 ${p.maxBytes ?? ''}를 넘어요. 이미지를 줄인 파일을 선택해 주세요.`,
-  RISU_IMPORT_V3_REQUIRED: 'Character Card v3 파일을 선택해 주세요. v2 카드는 지원하지 않아요.',
+  RISU_IMPORT_V3_REQUIRED: 'Character Card v2 또는 v3 파일을 선택해 주세요.',
   RISU_IMPORT_KIND:
-    '가져올 자료 종류를 확인해 주세요. 모듈 JSON과 프로젝트 ZIP은 모듈로만 가져올 수 있어요.',
+    '가져올 자료 종류를 확인해 주세요. 페르소나 전용 PNG는 페르소나로, 모듈 파일은 모듈로 가져와 주세요.',
   RISU_IMPORT_DRAFT_CHANGED: '확인한 파일이 달라졌어요. 파일을 다시 선택해 주세요.',
   RISU_IMPORT_PARTIAL_REQUIRED:
     '자동 이식할 수 없는 부분을 확인하고 부분 가져오기에 동의해 주세요.',

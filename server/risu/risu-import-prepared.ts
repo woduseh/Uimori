@@ -193,6 +193,11 @@ export async function prepareStoredRisuImport(
     throw new AppError(400, 'RISU_IMPORT_INVALID_FILE');
   if (body.preparedId) {
     const prior = readPreparedRisuImport(dbPath, body.preparedId);
+    if (prior.preview.personaPng) {
+      if (body.kind !== undefined && body.kind !== 'persona')
+        throw new AppError(400, 'RISU_IMPORT_KIND');
+      return prior.preview;
+    }
     if (prior.requestedKind === body.kind) return prior.preview;
     const workspace = pathFor(dbPath, prior.id);
     const release = acquireImportPreparation(signal);

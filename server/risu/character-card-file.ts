@@ -1,5 +1,10 @@
 import { readCardZip } from './risu-card-zip.js';
-import { pngSignature, readCardPath, readCardPngBuffer } from './risu-card-path.js';
+import {
+  pngSignature,
+  readCardPath,
+  readCardPngBuffer,
+  type RisuPersonaPng,
+} from './risu-card-path.js';
 import type { ImportEnvelope } from '../library/import-envelope.js';
 import {
   RISU_IMPORT_MAX_ASSETS,
@@ -32,15 +37,7 @@ export async function readCharacterCardPath(
   if (kind !== undefined && kind !== 'bot' && kind !== 'persona' && kind !== 'module')
     throw new AppError(400, 'RISU_IMPORT_KIND');
   const input = await readCardPath(path, name, workspaceDirectory);
-  const result = finishCharacterCard(
-    input.envelope,
-    kind,
-    input.members,
-    input.document,
-    input.binaryModule,
-    true
-  );
-  return input.png ? { ...result, format: 'character-card-png' as const } : result;
+  return finishCharacterCard(input.envelope, kind, input);
 }
 
 export function readCharacterCard(
@@ -62,11 +59,11 @@ export function readCharacterCard(
     envelope.bytes.subarray(0, pngSignature.length).equals(pngSignature)
   ) {
     const members = new Map<string, () => Buffer>();
-    const document = readCardPngBuffer(envelope.bytes, members);
-    return {
-      ...finishCharacterCard(envelope, kind, members, document, undefined, true),
-      format: 'character-card-png' as const,
-    };
+    return finishCharacterCard(envelope, kind, {
+      members,
+      ...readCardPngBuffer(envelope.bytes, members),
+      png: true,
+    });
   }
   return finishCharacterCard(envelope, kind);
 }
@@ -74,13 +71,24 @@ export function readCharacterCard(
 function finishCharacterCard(
   envelope: ImportEnvelope,
   kind?: RisuImportKind,
-  preparedMembers?: Map<string, () => Buffer>,
-  preparedDocument?: unknown,
-  preparedModule?: { module: Record<string, unknown>; assets: (() => Buffer)[] },
-  requireV3 = false
+  prepared?: {
+    members?: Map<string, () => Buffer>;
+    document?: unknown;
+    binaryModule?: { module: Record<string, unknown>; assets: (() => Buffer)[] };
+    png?: boolean;
+    personaPng?: RisuPersonaPng;
+  }
 ) {
+  const {
+    members: preparedMembers,
+    document: preparedDocument,
+    binaryModule: preparedModule,
+    personaPng,
+  } = prepared ?? {};
   const { name, bytes, sha256: hash } = envelope;
   const source: RisuImportSource | RisuImportStagedSource = envelope.source;
+  if (personaPng && kind !== undefined && kind !== 'persona')
+    throw new AppError(400, 'RISU_IMPORT_KIND');
   if (/\.risum$/iu.test(name) || (bytes[0] === 111 && bytes[1] === 0)) {
     if (kind === 'bot' || kind === 'persona') throw new AppError(400, 'RISU_IMPORT_KIND');
     const moduleData = preparedModule ?? readEmbeddedRisuModule(bytes);
@@ -196,7 +204,7 @@ function finishCharacterCard(
   }
   if (moduleProject) return invalid();
   if (
-    requireV3 &&
+    prepared &&
     outer.spec !== undefined &&
     !['chara_card_v2', 'chara_card_v3'].includes(String(outer.spec))
   )
@@ -258,8 +266,9 @@ function finishCharacterCard(
   return {
     source,
     hash,
-    format,
-    kind: kind ?? 'bot',
+    format: prepared?.png ? ('character-card-png' as const) : format,
+    kind: kind ?? (personaPng ? 'persona' : 'bot'),
+    ...(personaPng ? { personaPng } : {}),
     card,
     nativeCard,
     nativeModule,

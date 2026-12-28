@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { RisuContent } from '../../core/risu-content.js';
+import { NATIVE_PERSONA_FORMAT, validateNativePersona } from '../../core/native-persona.js';
+import { inspectTransferRequirements } from '../../core/native-transfer-requirements.js';
 import {
   NATIVE_TRANSFER_FORMAT,
-  NATIVE_TRANSFER_VERSION,
-  NATIVE_TRANSFER_VERSION_V8,
   type NativeTransferContent,
   type NativeTransferFile,
 } from '../../core/native-transfer.js';
@@ -18,7 +18,7 @@ import { string, type RisuCard, type RisuCardInput } from './risu-import-card.js
 import type { RisuImportFindings } from './risu-import-findings.js';
 
 type TransferInput = {
-  input: Pick<RisuCardInput, 'hash' | 'source' | 'kind'> & { format: RisuImportPreview['format'] };
+  input: RisuCardInput;
   card: RisuCard;
   pkg: RisuContent;
   title: string;
@@ -40,21 +40,29 @@ export function buildRisuTransfer({
   lore,
   findings,
   prepared = false,
-}: {
-  input: Pick<RisuCardInput, 'hash' | 'source' | 'kind'> & {
-    format: RisuImportPreview['format'];
-  };
-  card: RisuCard;
-  pkg: RisuContent;
-  title: string;
+}: TransferInput & {
   images: PreparedNativeTransferFile['images'];
-  lore: RisuImportPreview['lore'];
-  findings: RisuImportFindings;
   prepared?: boolean;
 }): { file: PreparedNativeTransferFile; preview: RisuImportPreview } {
   const { kind } = input;
-  const convertedPersona =
-    kind === 'persona'
+  const personaPng = 'personaPng' in input ? input.personaPng : undefined;
+  // Persona exports carry plain user data. Never interpret their profile as a
+  // character-card program or use the private list note as a prompt description.
+  const convertedPersona = personaPng
+    ? ({
+        format: NATIVE_PERSONA_FORMAT,
+        kind: 'persona' as const,
+        title,
+        description: '',
+        persona: validateNativePersona({
+          version: 1,
+          profileMd: personaPng.personaPrompt,
+          note: personaPng.note,
+          images: pkg.images ?? [],
+          portraitImageId: pkg.portraitImageId,
+        }),
+      } as const)
+    : kind === 'persona'
       ? tryConvertRisuPersonaToNative({
           title,
           description: pkg.description,
@@ -78,17 +86,12 @@ export function buildRisuTransfer({
         relatedIds: [],
         package: pkg,
       };
+  const contents = [{ key: kind, source, modules: [] }];
   const file: PreparedNativeTransferFile = {
     format: NATIVE_TRANSFER_FORMAT,
-    version: convertedPersona ? NATIVE_TRANSFER_VERSION_V8 : NATIVE_TRANSFER_VERSION,
+    version: inspectTransferRequirements({ contents, prompts: [] }).minimumVersion,
     roots: [{ kind: 'content', key: kind }],
-    contents: [
-      {
-        key: kind,
-        source,
-        modules: [],
-      },
-    ],
+    contents,
     prompts: [],
     images,
   };
@@ -106,6 +109,8 @@ export function buildRisuTransfer({
     .digest('hex');
   const preview: RisuImportPreview = {
     kind,
+    ...(personaPng ? { personaPng: true } : {}),
+    ...(convertedPersona ? { nativePersona: true } : {}),
     digest,
     title,
     description: string(card.creator_notes),

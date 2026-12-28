@@ -208,6 +208,16 @@
   color: var(--muted);
   font-size: var(--font-small);
 }
+.risu-import-batch-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.risu-import-batch-name .risu-import-batch-linked {
+  color: var(--accent-text);
+  font-weight: var(--weight-medium);
+}
 .risu-import-batch-controls {
   display: flex;
   align-items: center;

@@ -439,9 +439,12 @@ export const nativePersonaSectionRegistry: readonly StudioSectionDefinition<
     defaultFor: ['persona'],
     hasData: (persona) =>
       filled(persona.profileMd) ||
+      filled(persona.note) ||
       Boolean(persona.portraitImageId) ||
       Boolean(persona.modules?.length),
-    owns: matches(/^\/(title|description)$|^\/persona\/(profileMd|portraitImageId|modules)(\/|$)/u),
+    owns: matches(
+      /^\/(title|description)$|^\/persona\/(profileMd|note|portraitImageId|modules)(\/|$)/u
+    ),
     layout: 'canvas',
   },
   {

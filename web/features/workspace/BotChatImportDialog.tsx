@@ -14,6 +14,7 @@ import {
   parseRisuChatExport,
   RisuChatImportError,
   type ConvertedRisuChat,
+  type RisuChatLengthIssue,
 } from '../../../core/risu-chat-import.js';
 import type { Content } from '../../../core/product.js';
 import { transferEndpoints } from '#contracts';
@@ -23,6 +24,36 @@ import { ContentAvatar } from '../library/ContentAvatar.js';
 import { inspectBackupFile } from '../settings/backup-file.js';
 import { useAction } from '../../lib/useAction.js';
 import './bot-chat-import.css';
+
+function lengthNotice(issue: RisuChatLengthIssue) {
+  const field =
+    issue.field === 'authorNote'
+      ? '작가 노트'
+      : `${formatNumber(issue.scene!)}번째 장면의 ${issue.field === 'text' ? '본문' : '요청문'}`;
+  return `‘${issue.title}’ 대화에서 ${field} 길이가 ${formatNumber(issue.maxChars)}자를 넘어요.`;
+}
+
+function RisuImportChanges({ stats }: { stats: ConvertedRisuChat['stats'] }) {
+  const changes = [
+    stats.shortenedTitle && '긴 대화 제목은 앞부분만 저장해요.',
+    stats.trailingUnansweredInputs &&
+      `아직 응답이 없는 마지막 입력 ${formatNumber(stats.trailingUnansweredInputs)}개는 제외돼요.`,
+    stats.droppedMessages &&
+      `비어 있거나 지원하지 않는 메시지 ${formatNumber(stats.droppedMessages)}개는 제외돼요.`,
+    stats.droppedVariables &&
+      `저장 한도나 이름 중복, 형식 문제로 채팅 변수 ${formatNumber(stats.droppedVariables)}개는 제외돼요.`,
+    stats.droppedLocalLore &&
+      `최근 항목부터 저장 가능한 로어를 담고 로컬 로어 ${formatNumber(stats.droppedLocalLore)}개는 제외해요.`,
+    stats.shortenedLocalLore &&
+      `로컬 로어 ${formatNumber(stats.shortenedLocalLore)}개는 긴 제목, 키워드 또는 본문을 줄여서 저장해요.`,
+  ].filter(Boolean);
+  if (!changes.length) return null;
+  return (
+    <NoticeBanner compact label="가져올 때 달라지는 내용">
+      {changes.join(' ')} 원본 파일은 따로 보관해 주세요.
+    </NoticeBanner>
+  );
+}
 
 export function BotChatImportDialog({
   bot,
@@ -46,6 +77,7 @@ export function BotChatImportDialog({
         kind: 'risu';
         name: string;
         chats: ConvertedRisuChat[];
+        oversized: RisuChatLengthIssue[];
         selectedIndex: number;
         idempotencyKey: string;
       }
@@ -101,13 +133,19 @@ export function BotChatImportDialog({
                 .replace(/_chat$/iu, '')
                 .trim() || `${bot.title} 대화`;
             let chats: ConvertedRisuChat[];
+            const oversized: RisuChatLengthIssue[] = [];
             try {
               chats = parseRisuChatExport(parsed, {
                 bot: { id: bot.id, revision: bot.revision },
                 fallbackTitle,
+                onOversizedChat: (issue) => oversized.push(issue),
               });
             } catch (cause) {
               if (cause instanceof RisuChatImportError) {
+                if (cause.issue)
+                  throw new UiError(
+                    `${lengthNotice(cause.issue)} 내용을 자르지 않고 가져오기를 중단했어요. 원본을 보관하고 사본에서 길이를 조정해 주세요.`
+                  );
                 if (cause.code === 'RISU_CHAT_UNSUPPORTED_VERSION')
                   throw new UiError('지원하지 않는 RisuAI 채팅 내보내기 버전이에요.');
                 if (cause.code === 'RISU_CHAT_EMPTY')
@@ -119,6 +157,7 @@ export function BotChatImportDialog({
               kind: 'risu',
               name: file.name,
               chats,
+              oversized,
               selectedIndex: 0,
               idempotencyKey: crypto.randomUUID(),
             });
@@ -273,6 +312,19 @@ export function BotChatImportDialog({
         )}
         {selection?.kind === 'risu' && activeRisuChat && (
           <div className="chat-import-review">
+            {selection.oversized.length > 0 && (
+              <NoticeBanner compact>
+                <details>
+                  <summary>
+                    {`저장 한도를 넘은 대화 ${formatNumber(selection.oversized.length)}개는 제외했어요.`}
+                  </summary>
+                  {selection.oversized.map((issue) => (
+                    <p key={issue.index}>{lengthNotice(issue)}</p>
+                  ))}
+                  <p>원본을 보관하고 사본에서 길이를 조정해 주세요.</p>
+                </details>
+              </NoticeBanner>
+            )}
             {selection.chats.length > 1 && (
               <label className="chat-import-thread-picker">
                 {`가져올 대화 선택 (${formatNumber(selection.chats.length)}개 중 선택)`}
@@ -315,16 +367,7 @@ export function BotChatImportDialog({
             <p>
               {`RisuAI 채팅 기록의 대화 본문과 작가 노트, 채팅 변수를 “${bot.title}” 봇의 새 채팅으로 가져와요. 파일에 바이트가 포함되지 않는 Risu 인레이 이미지나 요약 벡터는 제외돼요.`}
             </p>
-            {activeRisuChat.stats.trailingUnansweredInputs > 0 && (
-              <small>
-                {`아직 응답이 없는 마지막 입력 ${formatNumber(activeRisuChat.stats.trailingUnansweredInputs)}개는 제외돼요.`}
-              </small>
-            )}
-            {activeRisuChat.stats.droppedVariables > 0 && (
-              <small>
-                {`저장 한도를 넘은 변수 ${formatNumber(activeRisuChat.stats.droppedVariables)}개는 제외됐어요.`}
-              </small>
-            )}
+            <RisuImportChanges stats={activeRisuChat.stats} />
             <button type="button" disabled={busy} onClick={() => void restore()}>
               {busy ? '가져오는 중…' : uncertain ? '같은 요청 확인' : '새 채팅으로 가져오기'}
             </button>

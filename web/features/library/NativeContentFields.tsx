@@ -6,6 +6,7 @@ import {
 } from '../../../core/native-module.js';
 import {
   NATIVE_PERSONA_FORMAT,
+  NATIVE_PERSONA_NOTE_MAX_CHARS,
   pruneNativePersonaImageId,
   type NativePersona,
 } from '../../../core/native-persona.js';
@@ -23,6 +24,7 @@ import { IllustrationAppearanceEditor } from '../illustration/IllustrationAppear
 import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
 import { StudioPanel } from './EditorStudio.js';
 import { LinkedModulesEditor } from './LinkedModulesEditor.js';
+import { withOptionalTextField } from './native-editor-helpers.js';
 import {
   buildNativeDocumentsExcerpt,
   NativeContentDocumentsEditor,
@@ -52,6 +54,7 @@ export function NativePersonaFields({
 }) {
   const descId = useId();
   const profileId = useId();
+  const noteId = useId();
   const persona = value.persona;
 
   const updatePersona = (updater: (current: NativePersona) => NativePersona) => {
@@ -115,6 +118,36 @@ export function NativePersonaFields({
                   updatePersona((current) => ({ ...current, profileMd: event.target.value }))
                 }
               />
+            </div>
+
+            <div className="studio-prose-block studio-prose-divider">
+              <div className="studio-field-head">
+                <label htmlFor={noteId} className="studio-field-label">
+                  {'구분 메모'}
+                </label>
+                <span className="studio-char-count" aria-hidden="true">
+                  {`${formatNumber(persona.note?.length ?? 0)} / ${formatNumber(NATIVE_PERSONA_NOTE_MAX_CHARS)}`}
+                </span>
+              </div>
+              <textarea
+                id={noteId}
+                aria-describedby={`${noteId}-hint`}
+                className="studio-prose-area studio-prose-area-sm"
+                rows={3}
+                maxLength={NATIVE_PERSONA_NOTE_MAX_CHARS}
+                placeholder="동명이인이나 설정이 다른 페르소나를 구분할 단서를 적어 보세요."
+                value={persona.note ?? ''}
+                disabled={disabled}
+                onChange={(event) => {
+                  const note = event.currentTarget.value;
+                  updatePersona((current) => withOptionalTextField(current, 'note', note));
+                }}
+              />
+              <small className="muted" id={`${noteId}-hint`}>
+                {
+                  '집필 모델에는 보내지 않아요. 백업에 포함되며 도우미가 자료를 조회할 때 읽을 수 있어요.'
+                }
+              </small>
             </div>
           </div>
 
