@@ -121,6 +121,7 @@ function themeSubTabForTarget(key: string, target?: SettingTarget): ThemeSubTab 
 export function AppSettingsPanel({
   initialTab,
   initialTarget,
+  initialThemeScope,
   themeTarget,
   state,
   theme,
@@ -135,6 +136,7 @@ export function AppSettingsPanel({
 }: {
   initialTab?: string;
   initialTarget?: SettingTarget;
+  initialThemeScope?: 'global' | 'bot' | 'chat';
   themeTarget?: BotThemeTarget;
   state: StoryState;
   theme: 'system' | 'dark' | 'light';
@@ -194,10 +196,11 @@ export function AppSettingsPanel({
   });
   const [themeTabRequest, setThemeTabRequest] = useState<{
     tab: ThemeSubTab;
+    scope?: 'global' | 'bot' | 'chat';
     seq: number;
   } | null>(() => {
     const tab = themeSubTabForTarget(startTab, initialTarget);
-    return tab ? { tab, seq: 0 } : null;
+    return tab ? { tab, scope: initialThemeScope, seq: 0 } : null;
   });
   const [shortcutDetail, setShortcutDetail] = useState(initialTarget === 'editShortcuts');
   const [search, setSearch] = useState('');
@@ -326,7 +329,12 @@ export function AppSettingsPanel({
       end: input?.selectionEnd ?? null,
     });
   }
-  function select(key: string, fromSearch = false, target?: SettingTarget) {
+  function select(
+    key: string,
+    fromSearch = false,
+    target?: SettingTarget,
+    themeScope?: 'global' | 'bot' | 'chat'
+  ) {
     const moveFocusToPanel = !detail || fromSearch;
     rememberPosition();
     setShortcutDetail(target === 'editShortcuts');
@@ -335,7 +343,8 @@ export function AppSettingsPanel({
     const nextPromptRole = promptRoleForTarget(target);
     if (nextPromptRole) setPromptRoleRequest({ role: nextPromptRole, seq: ++requestSeq.current });
     const nextThemeTab = themeSubTabForTarget(key, target);
-    if (nextThemeTab) setThemeTabRequest({ tab: nextThemeTab, seq: ++requestSeq.current });
+    if (nextThemeTab)
+      setThemeTabRequest({ tab: nextThemeTab, scope: themeScope, seq: ++requestSeq.current });
     revealSetting(target);
     setActive(key);
     setDetail(true);
@@ -623,7 +632,7 @@ export function AppSettingsPanel({
                     )}
                     {key === 'reading' && (
                       <ReadingSettingsTab
-                        onOpenThemes={(target) => select('themes', false, target)}
+                        onOpenThemes={(target, scope) => select('themes', false, target, scope)}
                       />
                     )}
                     {key === 'generation' && <GenerationSettingsTab />}

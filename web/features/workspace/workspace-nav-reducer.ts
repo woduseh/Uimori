@@ -73,6 +73,7 @@ export type WorkspaceModal =
       tab?: string;
       target?: SettingTarget;
       themeTarget?: BotThemeTarget;
+      themeScope?: 'global' | 'bot' | 'chat';
       returnToNew: NewStoryModal | null;
     }
   | { kind: 'reading' }
@@ -175,6 +176,7 @@ export type WorkspaceNavAction =
       tab?: string;
       target?: SettingTarget;
       themeTarget?: BotThemeTarget;
+      themeScope?: 'global' | 'bot' | 'chat';
       fromNewStory?: boolean;
     }
   | { type: 'CLOSE_SETTINGS' }
@@ -363,6 +365,7 @@ export function workspaceNavReducer(
           tab: action.tab,
           target: action.target,
           themeTarget: action.themeTarget,
+          themeScope: action.themeScope,
           returnToNew,
         },
       };

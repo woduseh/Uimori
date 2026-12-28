@@ -1,6 +1,6 @@
 import { chatEndpoints } from '#contracts';
 import { Compass, PinOff } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { type MouseEvent, useId, useMemo, useState } from 'react';
 import type { NativeFigureScale } from '../../../core/native-work.js';
 import { resolveChatBranchFamily } from '../../../core/chat-branch-family.js';
 import '../../ui/tooltip.css';
@@ -51,6 +51,13 @@ import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 import { MobileNavigationButton } from './WorkspaceNavigation.js';
 import './branch-switcher.css';
+
+function closeChatMenu(event: MouseEvent<HTMLButtonElement>, focusSummary = false) {
+  const menu = event.currentTarget.closest<HTMLDetailsElement>('.action-menu');
+  if (!menu) return;
+  menu.open = false;
+  if (focusSummary) menu.querySelector('summary')?.focus();
+}
 
 export function StoryWorkspaceHeader() {
   const {
@@ -366,7 +373,7 @@ export function StoryWorkspaceHeader() {
                     onPointerEnter={() => DirectingPanel.preload()}
                     onFocus={() => DirectingPanel.preload()}
                     onClick={(event) => {
-                      actions.fromChatMenu(event);
+                      closeChatMenu(event);
                       actions.showSidePanel('directing');
                     }}
                   >
@@ -464,7 +471,7 @@ export function StoryWorkspaceHeader() {
                     className="secondary"
                     data-testid="chat-menu-scene-list"
                     onClick={(event) => {
-                      actions.fromChatMenu(event);
+                      closeChatMenu(event, true);
                       setSceneList(true);
                     }}
                   >
@@ -480,7 +487,7 @@ export function StoryWorkspaceHeader() {
                     onPointerEnter={() => IllustrationGallery.preload()}
                     onFocus={() => IllustrationGallery.preload()}
                     onClick={(event) => {
-                      actions.fromChatMenu(event);
+                      closeChatMenu(event);
                       actions.showLibrary('illustrations', s.detail!.chat.id);
                     }}
                   >
@@ -546,8 +553,7 @@ export function StoryWorkspaceHeader() {
                   aria-label={'채팅 백업 받기'}
                   onClick={(event) => {
                     if (hasOtherBranches) {
-                      const menu = event.currentTarget.closest<HTMLDetailsElement>('.action-menu');
-                      if (menu) menu.open = false;
+                      closeChatMenu(event, true);
                       setBranchBackupNoticeOpen(true);
                       return;
                     }
@@ -565,10 +571,7 @@ export function StoryWorkspaceHeader() {
                       type="button"
                       className="secondary"
                       onClick={(event) => {
-                        actions.fromChatMenu(event);
-                        const menu =
-                          event.currentTarget.closest<HTMLDetailsElement>('.action-menu');
-                        if (menu) menu.open = false;
+                        closeChatMenu(event, true);
                         setRenamingChat(true);
                       }}
                     >

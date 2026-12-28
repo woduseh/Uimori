@@ -104,7 +104,11 @@ export type WorkspaceActions = {
   importChat: (bot: Content) => void;
   openChatSettings: (section?: ChatSettingsSection, target?: SettingTarget) => void;
   openAppSettings: () => void;
-  openSettingsTab: (tab?: string, target?: SettingTarget) => void;
+  openSettingsTab: (
+    tab?: string,
+    target?: SettingTarget,
+    themeScope?: 'global' | 'bot' | 'chat'
+  ) => void;
   openBotThemeSettings: (bot: Pick<Content, 'id' | 'title'>) => void;
   openConnectionsSettings: () => void;
   openModelSettings: () => void;
@@ -796,7 +800,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       openChatSettings: (section, target) =>
         dispatch({ type: 'OPEN_CHAT_SETTINGS', section, target }),
       openAppSettings,
-      openSettingsTab: (tab, target) => dispatch({ type: 'OPEN_SETTINGS', tab, target }),
+      openSettingsTab: (tab, target, themeScope) =>
+        dispatch({ type: 'OPEN_SETTINGS', tab, target, themeScope }),
       openBotThemeSettings: (bot) =>
         dispatch({
           type: 'OPEN_SETTINGS',

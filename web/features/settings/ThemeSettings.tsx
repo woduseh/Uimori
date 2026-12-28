@@ -78,7 +78,7 @@ export function ThemeSettings({
   onSaveHandlerChange?: SettingsSaveRegistration;
   active?: boolean;
   themeTarget?: BotThemeTarget;
-  tabRequest?: { tab: ThemeSubTab; seq: number } | null;
+  tabRequest?: { tab: ThemeSubTab; scope?: 'global' | 'bot' | 'chat'; seq: number } | null;
   bots?: ThemeBotOption[];
 }) {
   const id = useId();
@@ -107,7 +107,7 @@ export function ThemeSettings({
       : 'light'
   );
   const [scope, setScope] = useState<'global' | 'bot' | 'chat'>(() =>
-    themeTarget ? 'bot' : 'global'
+    themeTarget ? 'bot' : (tabRequest?.scope ?? 'global')
   );
   const [selectedBotId, setSelectedBotId] = useState(
     () => themeTarget?.botId ?? state.scope.botId ?? availableBots[0]?.id ?? ''
@@ -177,7 +177,13 @@ export function ThemeSettings({
   useEffect(() => {
     if (!tabRequest) return;
     setSubTab(tabRequest.tab);
-  }, [tabRequest]);
+    if (tabRequest.scope) {
+      setScope(tabRequest.scope);
+      if (tabRequest.scope === 'bot' && state.scope.botId) {
+        setSelectedBotId(state.scope.botId);
+      }
+    }
+  }, [tabRequest, state.scope.botId]);
   useEffect(() => {
     if (!themeTarget) return;
     setScope('bot');

@@ -933,9 +933,9 @@ export function WorkspaceDialogs() {
         {modal.kind === 'reading' && <PreferenceSyncNotice />}
         {modal.kind === 'reading' && (
           <ReadingSettingsContent
-            onOpenThemes={(target) => {
+            onOpenThemes={(target, scope) => {
               actions.closeModal();
-              actions.openSettingsTab('themes', target);
+              actions.openSettingsTab('themes', target, scope);
             }}
             onStartFocus={() => {
               actions.startFocusReading();
@@ -951,6 +951,7 @@ export function WorkspaceDialogs() {
           onClose={actions.closeSettings}
           initialTab={modal.tab}
           initialTarget={modal.target}
+          initialThemeScope={modal.themeScope}
           themeTarget={modal.themeTarget}
           state={s}
           theme={theme}

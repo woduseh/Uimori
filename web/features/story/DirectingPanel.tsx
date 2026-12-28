@@ -115,7 +115,7 @@ export function DirectingPanel({
         : 'notes'
   );
   const userPickedSection = useRef(Boolean(requestedSection?.section));
-  const lastHandledRequestSeqRef = useRef<number>(requestedSection?.seq ?? 0);
+  const lastHandledRequestSeqRef = useRef<number>(0);
   const [workDirty, setWorkDirty] = useState(false);
   const [storyNotesDirty, setStoryNotesDirty] = useState(false);
   const [selectedPinSlot, setSelectedPinSlot] = useState(() => requestedSection?.pinSlot ?? '');
@@ -547,7 +547,8 @@ export function DirectingPanel({
               <button
                 type="button"
                 className="secondary"
-                disabled={storyNotesDirty || noteSaving}
+                disabled={noteDirty || storyNotesDirty || noteSaving}
+                title={noteDirty ? '작가 노트를 먼저 저장하거나 취소해 주세요.' : undefined}
                 onClick={() => {
                   onClose();
                   onReturnToSettings();

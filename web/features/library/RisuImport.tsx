@@ -99,6 +99,14 @@ export function RisuImport({
             setBackupGuidance(prepared.guidance);
             return;
           }
+          const previousPreparedId = preview?.preparedId;
+          const previousUploadId = source?.uploadId;
+          if (previousPreparedId || previousUploadId) {
+            void callEndpoint(risuEndpoints.discard, {
+              ...(previousPreparedId ? { preparedId: previousPreparedId } : {}),
+              ...(previousUploadId ? { uploadId: previousUploadId } : {}),
+            }).catch(() => {});
+          }
           setSource(null);
           setPreview(null);
           setAllowPartial(false);
@@ -244,6 +252,7 @@ export function RisuImport({
       } catch (cause) {
         const confirmedFailure = definiteImportFailure(cause, uncertain);
         setUncertain(!confirmedFailure);
+        if (confirmedFailure) setUimoriSelection(null);
         action.fail(toUiMessage(cause));
       }
     });
@@ -297,6 +306,7 @@ export function RisuImport({
     lastOpenRequest.current = openRequest;
     openForRequest();
   }, [openRequest]);
+  useEffect(() => () => preparation.current?.abort(), []);
 
   return (
     <>
@@ -316,7 +326,15 @@ export function RisuImport({
       <Dialog
         open={open}
         title={'자료 가져오기'}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          if (preparing) {
+            preparation.current?.abort();
+            setOpen(false);
+            return;
+          }
+          if (busy) return;
+          setOpen(false);
+        }}
         className="risu-import-dialog"
         wide
       >

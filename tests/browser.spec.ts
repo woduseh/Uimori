@@ -1628,8 +1628,17 @@ test('settings item search opens a specific row, preserves drafts and respects K
   await expect(chat.locator('.settings-row:focus [data-setting="note"]')).toBeInViewport();
   await chat.getByRole('button', { name: '디렉팅 보드에서 편집', exact: true }).click();
   await expect(chat).toHaveCount(0);
-  await expect(page.getByRole('textbox', { name: '채팅 작가 노트', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '생성 설정으로 돌아가기', exact: true }).click();
+  const authorNote = page.getByRole('textbox', { name: '채팅 작가 노트', exact: true });
+  await expect(authorNote).toBeFocused();
+  await authorNote.fill('미저장 초안');
+  const returnToSettings = page.getByRole('button', {
+    name: '생성 설정으로 돌아가기',
+    exact: true,
+  });
+  await expect(returnToSettings).toBeDisabled();
+  await page.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(returnToSettings).toBeEnabled();
+  await returnToSettings.click();
   await expect(chat.locator('.settings-row:focus [data-setting="note"]')).toBeInViewport();
   const webSearchOff = chat
     .getByRole('radiogroup', { name: '웹 검색', exact: true })

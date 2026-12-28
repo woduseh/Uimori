@@ -7,7 +7,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { readImportSource as readSource } from './import-source.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useAction } from '../../lib/useAction.js';
 import type { PromptPreset } from '../../../core/product.js';
 import { RISU_IMPORT_MAX_BYTES, type RisuImportSource } from '../../../core/risu-import.js';
@@ -90,6 +90,17 @@ export function RisuPresetImport({
     if (controlledOpen === undefined) setUncontrolledOpen(next);
     onOpenChange?.(next);
   };
+
+  const wasOpen = useRef(open);
+  const resetOnReopen = useEffectEvent(() => {
+    if (completed && !action.isRunning()) clearImport();
+  });
+  useEffect(() => {
+    const prev = wasOpen.current;
+    wasOpen.current = open;
+    if (open && !prev) resetOnReopen();
+  }, [open]);
+  useEffect(() => () => preparation.current?.abort(), []);
 
   function discardAndClose() {
     if (action.isRunning() || uncertain || completed) return;
@@ -177,6 +188,7 @@ export function RisuPresetImport({
       } catch (cause) {
         const confirmedFailure = definiteImportFailure(cause, uncertain);
         setUncertain(!confirmedFailure);
+        if (confirmedFailure) setUimoriSelection(null);
         action.fail(toUiMessage(cause));
       }
     });
@@ -228,7 +240,15 @@ export function RisuPresetImport({
       <Dialog
         open={open}
         title={'프롬프트 가져오기'}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          if (preparing) {
+            preparation.current?.abort();
+            setOpen(false);
+            return;
+          }
+          if (busy) return;
+          setOpen(false);
+        }}
         className="risu-import-dialog"
         wide
       >
