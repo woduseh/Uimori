@@ -21,6 +21,24 @@ export const acpEndpoints = {
     path: '/acp/reconnect',
     cache: 'no-store',
   }),
+  startLogin: defineEndpoint<typeof operations.startLogin>()({
+    operation: 'acp.startLogin',
+    method: 'POST',
+    path: '/acp/login/start',
+    cache: 'no-store',
+  }),
+  completeLogin: defineEndpoint<typeof operations.completeLogin>()({
+    operation: 'acp.completeLogin',
+    method: 'POST',
+    path: '/acp/login/complete',
+    cache: 'no-store',
+  }),
+  cancelLogin: defineEndpoint<typeof operations.cancelLogin>()({
+    operation: 'acp.cancelLogin',
+    method: 'POST',
+    path: '/acp/login/cancel',
+    cache: 'no-store',
+  }),
   updateInstructions: defineEndpoint<typeof operations.updateInstructions>()({
     operation: 'acp.updateInstructions',
     method: 'PUT',

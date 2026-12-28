@@ -108,6 +108,7 @@ export type LibraryOpenIntent =
   | { kind: 'content'; id: string }
   | { kind: 'prompt'; id: string }
   | { kind: 'new-work' }
+  | { kind: 'import-risu' }
   | null;
 
 export type LibraryReturnChat = {
@@ -223,7 +224,12 @@ export type WorkspaceNavAction =
   | { type: 'CLEAR_LIBRARY_RETURN_CHAT' }
   | { type: 'OPEN_LIBRARY_PROMPT'; presetId: string | null }
   | { type: 'OPEN_NEW_NATIVE_WORK' }
-  | { type: 'CONSUME_LIBRARY_INTENT'; kind: 'content' | 'prompt' | 'new-work'; id?: string }
+  | { type: 'OPEN_RISU_IMPORT' }
+  | {
+      type: 'CONSUME_LIBRARY_INTENT';
+      kind: 'content' | 'prompt' | 'new-work' | 'import-risu';
+      id?: string;
+    }
   | { type: 'SET_LIBRARY_DIRTY'; dirty: boolean }
   | { type: 'SET_LIBRARY_EDITOR_OPEN'; open: boolean }
   | { type: 'SET_RESOURCE_ANCHOR'; anchor: ResourceAnchor }
@@ -635,6 +641,19 @@ export function workspaceNavReducer(
           ...state.library,
           tab: 'bot',
           openIntent: { kind: 'new-work' },
+          returnToChat: null,
+        },
+      };
+
+    case 'OPEN_RISU_IMPORT':
+      return {
+        ...state,
+        modal: { kind: 'none' },
+        sidePanel: collapseExpandedHelper(state.sidePanel),
+        library: {
+          ...state.library,
+          tab: 'bot',
+          openIntent: { kind: 'import-risu' },
           returnToChat: null,
         },
       };

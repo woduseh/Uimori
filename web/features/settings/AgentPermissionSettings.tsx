@@ -22,6 +22,8 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { QuotaMeter } from '../../ui/QuotaMeter.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
 import { AcpLoginCommand } from '../helper/AcpLoginCommand.js';
+import { AcpAutoInstallAction, AcpInteractiveLogin } from '../helper/AcpQuickSetup.js';
+import '../helper/helper.css';
 import { NovelAISubscriptionCard } from '../illustration/NovelAISubscriptionCard.js';
 import { CodexAgentSettings } from '../providers/CodexAgentSettings.js';
 import { type SettingsSaveRegistration, useSettingsSaveHandler } from './useSettingsSaveHandler.js';
@@ -489,10 +491,21 @@ export function AgentPermissionSettings({
 
                 {acpStatus.error && <NoticeBanner tone="error">{acpStatus.error}</NoticeBanner>}
 
+                {acpStatus.state === 'missing' && (
+                  <AcpAutoInstallAction disabled={reconnecting || cliBusyOrRunning} />
+                )}
+
                 {acpStatus.state === 'login_required' ? (
                   <div className="acp-settings-login">
-                    <p>{'서버 터미널에서 로그인한 뒤 다시 연결해 주세요.'}</p>
-                    <AcpLoginCommand command={acpStatus.loginCommand} />
+                    <p>
+                      {
+                        'Google 계정으로 로그인한 뒤 인증 코드나 완료 주소를 붙여넣어 연결해 주세요.'
+                      }
+                    </p>
+                    <AcpInteractiveLogin
+                      loginCommand={acpStatus.loginCommand}
+                      disabled={reconnecting}
+                    />
                   </div>
                 ) : (
                   <footer className="agent-card-footer">

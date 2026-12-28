@@ -116,6 +116,7 @@ export function agyManifestPlatform(
   if (!normalizedArch) return null;
   if (platform === 'linux') return `linux_${normalizedArch}`;
   if (platform === 'darwin') return `darwin_${normalizedArch}`;
+  if (platform === 'win32') return `windows_${normalizedArch}`;
   return null;
 }
 
@@ -779,7 +780,10 @@ export class AgentCliUpdateService {
     mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
     try {
       const isTarGz = /\.tar\.gz(?:$|\?)/iu.test(downloadUrl);
-      const payloadPath = join(stagingDir, isTarGz ? 'agy.tar.gz' : 'agy');
+      const payloadPath = join(
+        stagingDir,
+        isTarGz ? 'agy.tar.gz' : this.platform === 'win32' ? 'agy.exe' : 'agy'
+      );
       await downloadAndVerify(
         this.fetchImpl,
         downloadUrl,

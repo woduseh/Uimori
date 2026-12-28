@@ -22,6 +22,15 @@ export function acpRoutes(
     runtime.refreshQuota()
   );
   registerEndpoint(app, acpEndpoints.reconnect, acpOperations.reconnect, () => runtime.reconnect());
+  registerEndpoint(app, acpEndpoints.startLogin, acpOperations.startLogin, () =>
+    runtime.startLogin()
+  );
+  registerEndpoint(app, acpEndpoints.completeLogin, acpOperations.completeLogin, ({ code }) =>
+    runtime.completeLogin(code)
+  );
+  registerEndpoint(app, acpEndpoints.cancelLogin, acpOperations.cancelLogin, () =>
+    runtime.cancelLogin()
+  );
   registerEndpoint(
     app,
     acpEndpoints.updateInstructions,

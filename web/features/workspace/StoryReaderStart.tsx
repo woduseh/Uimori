@@ -32,6 +32,7 @@ export function ReaderWelcome() {
         onCreateNativeWork={actions.openNewNativeWork}
         onInstallStarterWork={() => actions.installStarterWork()}
         onShowLibrary={() => actions.showLibrary()}
+        onImportRisu={actions.openRisuImport}
         onOpenPromptLibrary={() => actions.showLibrary('prompts')}
         onNewStory={() => actions.newStory()}
         onOpenGuide={actions.openOnboardingGuide}

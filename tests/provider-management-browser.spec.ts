@@ -1813,3 +1813,196 @@ test.describe('PMUI20 quick primary role assignment on new model registration', 
     expect(observed.errors).toEqual([]);
   });
 });
+
+test('PMUI21 helper missing-CLI one-click auto-install and in-app Google OAuth code login flow', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 960 });
+  const observed = observe(page);
+  let acpState: 'missing' | 'login_required' | 'idle' = 'missing';
+  let submittedCode = '';
+
+  await page.addInitScript(() => {
+    window.open = () => null;
+  });
+
+  await page.route('**/api/acp/status**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        state: acpState,
+        executable: 'agy',
+        version: acpState === 'missing' ? null : '1.6.4',
+        accountTier: acpState === 'idle' ? 'Google AI Pro' : null,
+        idleShutdownMs: 900_000,
+        activeSessions: 0,
+        configOptions: [],
+        loginCommand: 'agy acp --login',
+        customInstructions: '',
+        quota: null,
+        error: null,
+      }),
+    });
+  });
+
+  await page.route('**/api/agent-runtimes/cli-updates', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        autoUpdateEnabled: true,
+        envDisabled: false,
+        checkIntervalHours: 12,
+        running: false,
+        lastCheckedAt: new Date().toISOString(),
+        tools: {
+          agy: {
+            enabled: true,
+            canAutoUpdate: true,
+            reason: null,
+            source: acpState === 'missing' ? 'missing' : 'managed',
+            currentVersion: acpState === 'missing' ? null : '1.6.4',
+            latestVersion: '1.6.4',
+            state: acpState === 'missing' ? 'idle' : 'up-to-date',
+            lastCheckedAt: new Date().toISOString(),
+            lastUpdatedAt: null,
+            pendingRestart: false,
+            error: null,
+          },
+          codex: {
+            enabled: false,
+            canAutoUpdate: false,
+            reason: 'disabled',
+            source: 'missing',
+            currentVersion: null,
+            latestVersion: null,
+            state: 'idle',
+            lastCheckedAt: null,
+            lastUpdatedAt: null,
+            pendingRestart: false,
+            error: null,
+          },
+        },
+      }),
+    });
+  });
+
+  await page.route('**/api/agent-runtimes/cli-updates/check', async (route) => {
+    acpState = 'login_required';
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        autoUpdateEnabled: true,
+        envDisabled: false,
+        checkIntervalHours: 12,
+        running: false,
+        lastCheckedAt: new Date().toISOString(),
+        tools: {
+          agy: {
+            enabled: true,
+            canAutoUpdate: true,
+            reason: null,
+            source: 'managed',
+            currentVersion: '1.6.4',
+            latestVersion: '1.6.4',
+            state: 'up-to-date',
+            lastCheckedAt: new Date().toISOString(),
+            lastUpdatedAt: new Date().toISOString(),
+            pendingRestart: false,
+            error: null,
+          },
+          codex: {
+            enabled: false,
+            canAutoUpdate: false,
+            reason: 'disabled',
+            source: 'missing',
+            currentVersion: null,
+            latestVersion: null,
+            state: 'idle',
+            lastCheckedAt: null,
+            lastUpdatedAt: null,
+            pendingRestart: false,
+            error: null,
+          },
+        },
+      }),
+    });
+  });
+
+  await page.route('**/api/acp/reconnect', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        state: acpState,
+        executable: 'agy',
+        version: '1.6.4',
+        accountTier: null,
+        idleShutdownMs: 900_000,
+        activeSessions: 0,
+        configOptions: [],
+        loginCommand: 'agy acp --login',
+        customInstructions: '',
+        quota: null,
+        error: null,
+      }),
+    });
+  });
+
+  await page.route('**/api/acp/login/start', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        authUrl: 'https://accounts.google.com/o/oauth2/auth?client_id=test&state=pmui21',
+      }),
+    });
+  });
+
+  await page.route('**/api/acp/login/complete', async (route) => {
+    const body = route.request().postDataJSON() as { code: string };
+    submittedCode = body.code;
+    acpState = 'idle';
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true,
+        error: null,
+        status: {
+          state: 'idle',
+          executable: 'agy',
+          version: '1.6.4',
+          accountTier: 'Google AI Pro',
+          idleShutdownMs: 900_000,
+          activeSessions: 0,
+          configOptions: [],
+          loginCommand: 'agy acp --login',
+          customInstructions: '',
+          quota: null,
+          error: null,
+        },
+      }),
+    });
+  });
+
+  await settings(page);
+  await selectSettingsSection(page, '에이전트와 구독');
+  const acpCard = page.getByRole('region', { name: 'Antigravity 도우미 연결' });
+  await expect(acpCard).toContainText('미설치');
+
+  await acpCard.getByRole('button', { name: '도우미 실행기 자동 설치', exact: true }).click();
+  await expect(acpCard).toContainText('로그인 필요');
+
+  await acpCard.getByRole('button', { name: 'Google 계정으로 로그인', exact: true }).click();
+  await acpCard
+    .getByLabel('인증 코드 또는 완료 페이지 주소', { exact: true })
+    .fill('4/0SYNTHETIC_OAUTH_CODE');
+  await acpCard.getByRole('button', { name: '로그인 완료', exact: true }).click();
+
+  await expect(acpCard).toContainText('연결됨');
+  expect(submittedCode).toBe('4/0SYNTHETIC_OAUTH_CODE');
+  expect(observed.errors).toEqual([]);
+});

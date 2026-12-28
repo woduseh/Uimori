@@ -445,4 +445,36 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
     await request.get(`/api/chats/${migratedChat.id}/variables`)
   ).json()) as { values: Record<string, string> };
   expect(migratedVars.values.hp).toBe('77');
+
+  // Verify Library bot item menu also exposes '이 봇으로 본문 가져오기' directly
+  await navigationAction(page, '서재');
+  const libraryPanel = page.getByTestId('library-panel');
+  await libraryPanel.getByRole('tab', { name: '봇', exact: true }).click();
+  await libraryPanel.getByLabel('서재 검색', { exact: true }).fill(botTitle);
+  await libraryPanel.getByLabel(`${botTitle} 메뉴`, { exact: true }).click();
+  await libraryPanel.getByRole('button', { name: '이 봇으로 본문 가져오기', exact: true }).click();
+  const fromLibraryDialog = page.getByRole('dialog', {
+    name: '이 봇으로 본문 가져오기',
+    exact: true,
+  });
+  await expect(fromLibraryDialog).toBeVisible();
+  await fromLibraryDialog.getByRole('button', { name: '닫기', exact: true }).click();
+});
+
+test('RISUWELCOMEUI01 empty workspace welcome board opens Risu import dialog in one click', async ({
+  page,
+}) => {
+  await page.route('**/api/chats', async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, json: [] });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto('/');
+  const board = page.getByTestId('onboarding-board');
+  await expect(board).toBeVisible();
+  await board.getByRole('button', { name: 'Risu 파일 가져오기', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '자료 가져오기', exact: true })).toBeVisible();
 });

@@ -243,6 +243,25 @@ export const acpOperations = {
   ),
   refreshQuota: defineOperation('acp.refreshQuota', z.strictObject({}), acpStatusSchema),
   reconnect: defineOperation('acp.reconnect', z.strictObject({}), acpStatusSchema),
+  startLogin: defineOperation(
+    'acp.startLogin',
+    z.strictObject({}),
+    z.strictObject({ authUrl: z.string() })
+  ),
+  completeLogin: defineOperation(
+    'acp.completeLogin',
+    z.strictObject({ code: nonBlank(4096) }),
+    z.strictObject({
+      ok: z.boolean(),
+      error: z.string().nullable(),
+      status: acpStatusSchema,
+    })
+  ),
+  cancelLogin: defineOperation(
+    'acp.cancelLogin',
+    z.strictObject({}),
+    z.strictObject({ cancelled: z.boolean() })
+  ),
   updateInstructions: defineOperation(
     'acp.updateInstructions',
     updateAcpInstructionsInput,

@@ -72,7 +72,7 @@ import { useStoryContext } from '../workspace/StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from '../workspace/WorkspaceNavContext.js';
 import { MobileNavigationButton } from '../workspace/WorkspaceNavigation.js';
 import type { HelperHandoff } from '../workspace/workspace-nav-reducer.js';
-import { AcpLoginCommand } from './AcpLoginCommand.js';
+import { AcpAutoInstallAction, AcpInteractiveLogin } from './AcpQuickSetup.js';
 import { AcpMessageList } from './AcpMessageList.js';
 import { AcpSidebarList } from './AcpSidebarList.js';
 import {
@@ -917,13 +917,18 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         <h3>{problem.title}</h3>
       </div>
       <p>{problem.body}</p>
-      {acpStatus.state === 'login_required' && acpStatus.loginCommand && (
-        <AcpLoginCommand className="acp-login-command" command={acpStatus.loginCommand} />
+      {acpStatus.state === 'missing' && <AcpAutoInstallAction disabled={reconnecting} />}
+      {acpStatus.state === 'login_required' && (
+        <AcpInteractiveLogin loginCommand={acpStatus.loginCommand} disabled={reconnecting} />
       )}
       <div className="acp-status-card-actions">
         <button
           type="button"
-          className="primary"
+          className={
+            acpStatus.state === 'missing' || acpStatus.state === 'login_required'
+              ? 'secondary'
+              : 'primary'
+          }
           disabled={reconnecting}
           onClick={() => void handleReconnect()}
         >

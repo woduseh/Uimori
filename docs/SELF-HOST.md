@@ -147,11 +147,11 @@ story.example.com {
 
 ## Antigravity ACP 도우미 연결
 
-인앱 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)로 연결해요. 기본 Compose와 Tailscale 구성에서는 `.env.self-host`에 `UIMORI_AGY_VERSION=latest`를 넣고 앱을 다시 빌드해요. 값이 비어 있지 않으면 공식 설치 스크립트로 최신 `agy` CLI를 포함해요. 특정 버전을 고정하는 옵션은 아니에요.
+인앱 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)로 연결해요. Windows 로컬(무설치 포터블 포함), macOS, Linux(`x64`·`arm64`)에서는 시스템에 `agy`가 없어도 도우미 패널이나 **설정 → 에이전트와 구독**의 **도우미 실행기 자동 설치** 버튼으로 `<data>/cli-tools/` 안에 공식 바이너리를 바로 내려받을 수 있어요. 기본 Compose와 Tailscale 구성에서는 `.env.self-host`에 `UIMORI_AGY_VERSION=latest`를 넣고 앱을 다시 빌드해 이미지에 미리 포함할 수도 있어요(특정 버전을 고정하는 옵션은 아니에요).
 
-GHCR 공식 이미지에는 `agy`와 [Codex CLI](CODEX.md#개인-서버-및-docker-환경-구성)가 들어 있지 않아요. `compose.proxy.yaml`에는 빌드 단계가 없으므로 CLI를 미리 포함하려면 직접 빌드한 이미지를 `UIMORI_IMAGE`로 지정해요.
+GHCR 공식 이미지에는 `agy`와 [Codex CLI](CODEX.md#개인-서버-및-docker-환경-구성)가 미리 들어 있지 않지만, 컨테이너 시작 후 앱 화면에서 **도우미 실행기 자동 설치**와 **Google 계정으로 로그인**(브라우저 인증 후 코드·완료 주소 붙여넣기)으로 터미널 접속 없이 바로 연결할 수 있어요. `compose.proxy.yaml`에서 이미지 자체에 CLI를 미리 구워 넣으려면 직접 빌드한 이미지를 `UIMORI_IMAGE`로 지정해요.
 
-아래는 기본 Compose에서 처음 로그인하는 명령이에요. Tailscale이나 기존 프록시를 쓰면 `exec` 앞에 각각 `-f compose.tailscale.yaml`이나 `-f compose.proxy.yaml`을 추가해요. OAuth 자격증명과 세션은 데이터 볼륨의 `/data/acp-home`에 남아요.
+서버 터미널에서 직접 로그인할 때는 아래 명령을 사용해요(Tailscale이나 기존 프록시를 쓰면 `exec` 앞에 각각 `-f compose.tailscale.yaml`이나 `-f compose.proxy.yaml`을 추가해요). OAuth 자격증명과 세션은 데이터 볼륨의 `/data/acp-home`에 남아요.
 
 ```sh
 docker compose --env-file .env.self-host exec -e HOME=/data/acp-home app agy acp --login --gemini-dir /data/acp-home/.gemini --app-data-dir antigravity-cli

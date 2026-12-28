@@ -159,6 +159,7 @@ export function WorkspaceShell() {
   const promptToEdit = library.openIntent?.kind === 'prompt' ? library.openIntent.id : null;
   const contentToOpen = library.openIntent?.kind === 'content' ? library.openIntent.id : null;
   const openNewWork = library.openIntent?.kind === 'new-work';
+  const openRisuImport = library.openIntent?.kind === 'import-risu';
   const readComposerDraft = useStableHandler(() => s.composerDraft.read());
   const onApplyComposerPrefill = useStableHandler((mode: 'insert' | 'replace', text: string) => {
     const next = applyComposerPrefillText(s.composerDraft.read(), mode, text);
@@ -324,6 +325,7 @@ export function WorkspaceShell() {
                   onStartStory={actions.newStory}
                   onConfigureStartStory={actions.configureNewStory}
                   onBotTheme={actions.openBotThemeSettings}
+                  onImportChat={actions.importChat}
                   onUseContent={actions.useContent}
                   chatsByBot={s.chatsLoaded ? chatsByBot : undefined}
                   returnToChat={
@@ -355,6 +357,10 @@ export function WorkspaceShell() {
                   initialCreateWork={openNewWork}
                   onInitialCreateWorkHandled={() =>
                     actions.dispatch({ type: 'CONSUME_LIBRARY_INTENT', kind: 'new-work' })
+                  }
+                  initialImportRisu={openRisuImport}
+                  onInitialImportRisuHandled={() =>
+                    actions.dispatch({ type: 'CONSUME_LIBRARY_INTENT', kind: 'import-risu' })
                   }
                   onTabChange={(tab) => actions.dispatch({ type: 'SET_LIBRARY_TAB', tab })}
                   onDirtyChange={(dirty) => actions.dispatch({ type: 'SET_LIBRARY_DIRTY', dirty })}
