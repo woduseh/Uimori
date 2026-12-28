@@ -23,13 +23,13 @@ Phēmē RP와 소설은 모두 **한국어 응답**(`language: "ko"`)과 프론�
 내장 **Phēmē RP**·**Phēmē 소설**은 **네이티브 창작 프리셋 (`NativeCreativeProgramV1`, `program.kind = "native-semantic"`)** 정본으로, **Hermēneía**는 **네이티브 번역 프리셋 (`NativeTranslationProgramV1`, `program.kind = "native-translation-v1"`)** 정본으로 제공돼요.
 
 - **Phēmē RP · 소설 (`NativeCreativeProgramV1`)**: 6구역 **Semantic Prompt IR (`uimori-semantic-ir-1`)**과 해석된 `CreativePolicy`로 직접 컴파일되며, **집필 철학 · 인물과 세계 · 문체와 연출 · 독자 취향 · 창작 옵션 · 집필 방식** 6구역에서 문구와 14개 선언형 옵션(응답 언어[직접 입력], 유저 페르소나 제외, 성인 창작물 명시, 서술 문체, 문체 참고, 표현 강조[다중], 전개 주도성, 진행 속도, 묘사 밀도, 응답 분량[직접 입력], 장르·소재 30개[다중], 크기 격차 구도, 추가 장르·소재, 독자 취향)을 자유롭게 편집할 수 있어요. 활성 지시는 Zone 5 휘발 영역에만 렌더링되므로 채팅 중 옵션을 바꿔도 Zone 1~4 프롬프트 캐시가 깨지지 않아요.
-- **Hermēneía v1.3.0 (`NativeTranslationProgramV1`)**: CBS 평가 단계를 거치지 않고 시스템 지침 캐시 앵커(`native.translation.cache`)와 번역 요청을 직접 조립하며, **번역 원칙 · 문체와 출력 규칙 · 번역 옵션**(`context_integrity` 외부 지시 간섭 방지, `adult_context` 성인 창작물 번역) 3구역에서 편집해요.
+- **Hermēneía v2.0.0 (`NativeTranslationProgramV1`)**: CBS 평가 단계를 거치지 않고 시스템 헌법 캐시 앵커(`native.translation.cache`)와 작품 고정 참고 자료 캐시 앵커(`native.translation.work-cache`), 장면별 번역 요청을 분리 조립하며, **번역 원칙 · 문체와 출력 규칙 · 번역 옵션**(`context_integrity` 외부 지시 간섭 방지, `adult_context` 성인 창작물 번역, `prose_tone` 한국어 문체 결, `translation_preference` 번역 취향 메모) 3구역에서 편집해요. 한국어 문체 결 옵션과 번역 취향 메모는 작품 참고 자료 캐시 뒤에 배치되어 중간에 조정해도 앞단 캐시가 유지돼요.
 - 이미 저장한 외부 `.risup` 프리셋은 Risu 실행 경로(`risu-native-prompt-2`)로 사용해요. [구형 작업실 이관](UPDATES.md#구형-db-이관-경로) 중 `v0.67.0`에서 구형 Phēmē V6.1.1과 Hermēneía 중 변환 대상으로 인식한 프리셋만 네이티브 형식으로 옮겨요.
 - 프롬프트 탭의 **새 프롬프트**는 역할에 맞는 네이티브 프리셋(창작 또는 번역)을 바로 생성하며, 외부 `.risup` 파일은 **프롬프트 가져오기**로 등록해요.
 - 네이티브 창작·번역 프리셋은 `.risup` 내보내기와 `Uifumi에서 열기`를 지원하지 않으며, `.uimori` v3+ [독립 자료 교환](NATIVE-TRANSFER.md)으로 백업·이동해요. 자세한 실행 구조는 [프롬프트 실행과 Semantic Prompt IR](PROMPT-RUNTIME.md)을 참고해요.
 
 ## 출처와 캐시 지원
 
-Phēmē는 `uikobo`의 Uimori 배포본을 사용해요. 내장 템플릿 제목은 버전 표기 없이 `Phēmē RP`·`Phēmē 소설`·`Hermēneía`로 저장되며, 판본(`v6.1.1`·`v1.3.0`)은 프리셋 원문의 `program.origin.edition`에 기록돼요. 기존 작업실에서 사용하는 프리셋은 사용자가 저장한 사본이므로 실제 분량이나 취향 설정을 확인할 때는 해당 프리셋과 채팅의 선택값을 함께 살펴보세요.
+Phēmē는 `uikobo`의 Uimori 배포본을 사용해요. 내장 템플릿 제목은 버전 표기 없이 `Phēmē RP`·`Phēmē 소설`·`Hermēneía`로 저장되며, 판본(`v6.1.1`·`v2.0.0`)은 프리셋 원문의 `program.origin.edition`에 기록돼요. 기존 작업실에서 사용하는 프리셋은 사용자가 저장한 사본이므로 실제 분량이나 취향 설정을 확인할 때는 해당 프리셋과 채팅의 선택값을 함께 살펴보세요.
 
 Phēmē의 캐시 지점 세 개는 `promptCacheOptimizePrompt`가 켜져 있을 때 Responses·Anthropic 연결의 **명시적 캐시**와 **자동 캐시** 모두에서 유지돼요(캐시 지원이 확인된 모델은 `cacheMode` 미지정 시에도 메인 작문에서 자동 캐싱이 기본 적용되며, `promptCacheOptimizePrompt`를 끄면 Semantic IR은 유지하되 3개 `cacheAnchors`만 생략해요). 자동 캐시 모드에서도 1개 여유가 남아 추가 자동 지점이 함께 동작해요(사용자 프리셋에 캐시 지점을 네 개 작성한 경우에만 추가 자동 지점을 생략하고 미리보기 진단에 남겨요). 프리셋 선택은 모델의 캐시·출력 토큰 설정을 바꾸지 않아요.
