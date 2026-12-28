@@ -1,7 +1,24 @@
 import type { RequestLore } from './request-lore.js';
 import type { ContextBudget } from './context-budget.js';
-import type { TurnFrameTelemetry } from './entity-projection.js';
+import type { EntityIndexTelemetry, TurnFrameTelemetry } from './entity-projection.js';
 import type { TokenizerProfileId } from './tokenizer-profiles.js';
+
+export type WriterUsage = {
+  phase: 'initial' | 'tools' | 'retry';
+  index?: EntityIndexTelemetry & { workId: string; workRevision: number };
+  /** Only the preceding tool round, before any host compaction. */
+  tools?: {
+    calls: number;
+    denied: number;
+    searches: number;
+    reads: number;
+    entityReads: number;
+    entityItems: number;
+    /** o200k estimate of entire result JSON for each read returning at least one entity. */
+    entityResultTokens: number;
+    entityOnly: boolean;
+  };
+};
 
 export type ContextReceipt = {
   version: 1;
@@ -14,6 +31,7 @@ export type ContextReceipt = {
   } | null;
   storyGuide?: { status: 'included' | 'unverified' };
   turnFrame?: TurnFrameTelemetry;
+  writer?: WriterUsage;
 };
 
 export type SceneUsageDetail = {

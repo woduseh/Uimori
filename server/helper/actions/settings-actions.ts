@@ -244,7 +244,12 @@ const settingsManageSchema = z.strictObject({
     ),
   to: z.string().optional().describe('KST YYYY-MM-DD (usage_read defaults to today).'),
   executionMode: z.enum(['batch', 'realtime']).optional().describe('Backfill filter.'),
-  groupBy: z.string().optional().describe('For usage_read: days, models, kinds, or all.'),
+  groupBy: z
+    .string()
+    .optional()
+    .describe(
+      'For usage_read: days, models, kinds, all (these three), or writing for cache reuse, entity indexes and tool follow-ups by model and phase.'
+    ),
 });
 
 function forbidModelChatId(args: { chatId?: string }) {

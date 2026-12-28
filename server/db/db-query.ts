@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, constants, type SQLInputValue } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { AGENT_USAGE_SQL } from './agent-usage.ts';
 
 const MAX_RESULT_CHARS = 400_000;
 const DEFAULT_MAX_CELL_CHARS = 16_000;
@@ -119,6 +120,7 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
     'raw_usage',
     'started_at',
     'usage_kind',
+    'is_synthetic',
     'estimate_status',
     'estimated_usd',
     'estimated_subtotal_usd',
@@ -508,37 +510,7 @@ function installViews(db: DatabaseSync, internalPrefix: string, ancestryCteName:
       LEFT JOIN runs r ON r.id=s.run_id
       LEFT JOIN scene_context sc ON sc.source_id=s.id;
     CREATE TEMP VIEW agent_messages AS SELECT * FROM ${v('agent_messages')};
-    CREATE TEMP VIEW ${v('agent_usage')} AS
-      SELECT a.id,a.chat_id,a.run_id,a.job_id,a.role,a.model_id,a.status,a.input_tokens,a.output_tokens,
-        a.cost_usd,a.estimate_status,a.estimated_usd,a.estimated_subtotal_usd,
-        COALESCE(
-          CASE WHEN a.cost_usd>=0 THEN a.cost_usd END,
-          CASE WHEN a.estimate_status='estimated' AND a.estimated_usd>=0 THEN a.estimated_usd END,
-          CASE WHEN a.estimate_status='partial' AND a.estimated_subtotal_usd>=0 THEN a.estimated_subtotal_usd END
-        ) AS effective_usd,
-        a.connection_id,
-        a.usage_kind,
-        a.started_at,
-        COALESCE(json_extract(a.request,'$.executionMode'),'realtime') AS execution_mode,
-        COALESCE(
-          json_extract(a.raw_usage,'$.service_tier'),
-          json_extract(a.raw_usage,'$.trafficType')
-        ) AS service_tier,
-        COALESCE(
-          json_extract(a.raw_usage,'$.input_tokens_details.cached_tokens'),
-          json_extract(a.raw_usage,'$.prompt_tokens_details.cached_tokens'),
-          json_extract(a.raw_usage,'$.cache_read_input_tokens'),
-          json_extract(a.raw_usage,'$.total_cached_tokens'),
-          json_extract(a.raw_usage,'$.cachedContentTokenCount'),
-          json_extract(a.raw_usage,'$.prompt_cache_hit_tokens')
-        ) AS cache_read_tokens,
-        COALESCE(
-          json_extract(a.raw_usage,'$.input_tokens_details.cache_write_tokens'),
-          json_extract(a.raw_usage,'$.prompt_tokens_details.cache_write_tokens'),
-          json_extract(a.raw_usage,'$.cache_creation_input_tokens')
-        ) AS cache_write_tokens,
-        json_extract(a.response,'$.estimatedCost.notes') AS estimate_notes
-      FROM attempts a;
+    CREATE TEMP VIEW ${v('agent_usage')} AS ${AGENT_USAGE_SQL};
     CREATE TEMP VIEW agent_usage AS SELECT * FROM ${v('agent_usage')};
     CREATE TEMP VIEW ${v('agent_translations')} AS
       SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.status,j.revision,j.error,j.created_at,j.updated_at,
@@ -681,6 +653,7 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
           'SELECT id,scene_number,substr(text,1,240) AS excerpt FROM agent_messages WHERE chat_id=? AND text LIKE ? ORDER BY scene_number DESC LIMIT 10',
           'SELECT title,head_revision,title_revision,attachments FROM agent_chats WHERE id=?',
           'SELECT model_id,SUM(input_tokens) input_tokens,COUNT(*) calls FROM agent_usage GROUP BY model_id ORDER BY input_tokens DESC LIMIT 10',
+          "SELECT work_id,entity_index_mode,writer_phase,COUNT(*) calls,SUM(entity_reads) reads,SUM(entity_only) entity_only_calls FROM agent_usage WHERE usage_kind='writing' AND is_synthetic=0 AND work_id IS NOT NULL GROUP BY 1,2,3",
         ],
         guidance:
           'SELECT/CTE over these views only. agent_resources.document has roots format/work for Native Works (native-work-v1), card/module for legacy Risu content (SQL $.card maps to JSON Pointer /package/nativeRisu/card), and program/values for prompt presets. Use resource_read or story_edit for exact full reads and edits.',

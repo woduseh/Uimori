@@ -23,6 +23,29 @@
   - 작은 양수 금액은 `<US$0.01`로 표기하며, 본래 정밀도는 금액 도움말(툴팁)과 CSV 파일에 유지해요.
 - **CSV 내보내기**: 내보내기 메뉴에서 **모델별**, **일별**, **용도별** 파일을 각각 내려받을 수 있어요. CSV는 UTF-8 BOM과 인용을 사용하며, 셀 값의 수식형 접두사(`=`, `+`, `-`, `@`)를 이스케이프해요. 모델별·일별·용도별 표와 CSV는 동일한 호출 집합을 서로 다른 관점에서 보여주므로 서로 더하지 마세요.
 
+## 도우미와 MCP로 집필 통계 확인하기
+
+`settings_manage`에 `{"action":"usage_read","groupBy":"writing"}`을 보내면 최근 30일의 집필 통계를 볼 수 있어요. `from`과 `to`로 기간을 바꿀 수 있어요. `totals`는 기존 작업실 전체 합계이고, `writing` 배열은 본문 집필 호출만 연결·모델·실행 방식·서비스 등급·호출 단계·색인·도구 묶음별로 나눠요. 이 배열은 직접 요청할 때만 제공해요.
+
+- `phase`는 첫 호출(`initial`), 같은 채팅에서 이전 실행에 연결된 재시도의 첫 호출(`retry`), 도구 사용 후 호출(`tools`)이에요. 새 채팅으로 복사해 생성하면 첫 호출로 세요. `calls`는 모델 호출 수이고 `linkedRuns`는 각 그룹에 연결된 집필 실행 수예요. 같은 실행이 여러 그룹에 걸칠 수 있어요.
+- `cacheReadFraction`은 입력과 캐시 읽기 토큰이 함께 확인된 호출(`cacheSamples`)에서 읽기 합계를 입력 합계로 나눈 값이에요. 여러 그룹을 합치려면 `cacheReadTokens`와 `cacheSampleInputTokens`를 각각 더한 뒤 나눠요. 제공사는 전체 입력의 캐시 사용량만 보고하므로 공개 시트만의 적중률은 알 수 없어요.
+- `indexMode`는 요청에서 확인한 공개 시트 전체(`full`) 또는 축약 색인(`compact`)이에요. `indexTokens`와 `turnFrameTokens`는 호출마다 합산해요. 시트는 고정 영역에 있고 장면별 참고 자료는 턴 프레임에 있어요.
+- `toolRound`는 직전 도구 묶음이 인물·설정만 읽었는지(`entity-only`), 다른 도구·자료나 일부 미반환 항목을 섞었는지(`mixed`), 해당 자료를 읽지 않았는지(`other`) 구분해요. 여러 도구의 결과를 한 번에 보내면 후속 모델 호출은 한 번이에요. 후속 호출 없이 끝난 도구나 한 번의 외부 요청 안에서 처리한 도구는 이 집계에서 빠져요.
+- `entityReads`는 인물·설정을 하나 이상 반환한 `knowledge.read` 횟수, `entityItems`는 반환한 인물·설정 항목 수예요. `entityResultTokens`는 해당 조회의 압축 전 결과 JSON 전체를 합산하며 함께 읽은 문서도 포함해요. 색인·턴 프레임·조회 결과 토큰은 로컬 o200k 추정치예요. 제공사 입력에 다시 더하지 마세요. 후속 호출 비용에는 집필과 추론도 포함되므로 전액을 조회로 인한 추가 비용으로 볼 수 없어요.
+- 이전 버전, 채팅 삭제, 미보고 등으로 확인할 수 없는 상세 값은 `null`로 남아요. 새 통계는 원고와 도구 결과 본문을 따로 저장하지 않아요.
+
+특정 작품의 실행별 비교에는 `db_query`에서 다음처럼 작품 ID를 매개변수로 전달하세요. 첫 호출의 색인 크기와 모든 후속 호출의 조회 횟수를 한 줄에서 비교할 수 있어요.
+
+```sql
+SELECT run_id, model_id, COUNT(*) AS calls,
+       MAX(CASE WHEN writer_phase IN ('initial','retry') THEN entity_index_tokens END) AS first_index_tokens,
+       SUM(entity_reads) AS entity_reads, SUM(entity_only) AS entity_only_followups
+FROM agent_usage
+WHERE usage_kind='writing' AND is_synthetic=0 AND work_id=?
+GROUP BY run_id, model_id
+ORDER BY MIN(started_at) DESC
+```
+
 ## 호출 집계와 용도 분류 기준
 
 [다음 입력 제안](GENERATION.md#다음-입력-제안)은 용도별 상세에서 **다음 입력 제안**(`input-suggestion`)으로 따로 집계해요. 제안을 요청한 장면의 전체 비용에는 포함되고 본문 추정 비용에서는 빠져요. 제안의 원문과 말투 예시는 사용량 장부에 저장하지 않아요. 제안을 채택하지 않거나 생성 도중에 입력을 시작해도 이미 호출한 비용이 발생할 수 있어요.

@@ -11,7 +11,7 @@ import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 
-const aggregates = `COUNT(*) AS calls,
+export const usageAggregates = `COUNT(*) AS calls,
   COALESCE(SUM(CASE WHEN input_tokens>=0 THEN input_tokens END),0) AS inputTokens,
   COALESCE(SUM(CASE WHEN output_tokens>=0 THEN output_tokens END),0) AS outputTokens,
   COALESCE(SUM(input_tokens IS NULL OR input_tokens<0),0) AS unknownInputCalls,
@@ -224,7 +224,7 @@ export function usageReport(
     to,
     timeZone,
     totals: db
-      .prepare(`SELECT ${aggregates} FROM attempts WHERE ${predicate}`)
+      .prepare(`SELECT ${usageAggregates} FROM attempts WHERE ${predicate}`)
       .get(after, until) as UsageTotals,
     ...(breakdowns.includes('days')
       ? {
@@ -232,7 +232,7 @@ export function usageReport(
             timeZone === USAGE_TIME_ZONE
               ? (db
                   .prepare(
-                    `SELECT date(started_at,'+${USAGE_UTC_OFFSET_HOURS} hours') AS day,${aggregates} FROM attempts WHERE ${predicate} GROUP BY day ORDER BY day`
+                    `SELECT date(started_at,'+${USAGE_UTC_OFFSET_HOURS} hours') AS day,${usageAggregates} FROM attempts WHERE ${predicate} GROUP BY day ORDER BY day`
                   )
                   .all(after, until) as UsageReport['days'])
               : aggregateDaysByTimeZone(store, predicate, after, until, timeZone),
@@ -242,7 +242,7 @@ export function usageReport(
       ? {
           models: db
             .prepare(
-              `SELECT model_id AS modelId,connection_id AS connectionId,${aggregates} FROM attempts WHERE ${predicate} GROUP BY connection_id,model_id ORDER BY reportedUsd+estimatedUsd+partialUsd DESC,calls DESC,connection_id,model_id`
+              `SELECT model_id AS modelId,connection_id AS connectionId,${usageAggregates} FROM attempts WHERE ${predicate} GROUP BY connection_id,model_id ORDER BY reportedUsd+estimatedUsd+partialUsd DESC,calls DESC,connection_id,model_id`
             )
             .all(after, until) as UsageReport['models'],
         }
@@ -251,13 +251,15 @@ export function usageReport(
       ? {
           kinds: db
             .prepare(
-              `SELECT usage_kind AS kind,${aggregates} FROM attempts WHERE ${predicate} GROUP BY usage_kind ORDER BY calls DESC,usage_kind`
+              `SELECT usage_kind AS kind,${usageAggregates} FROM attempts WHERE ${predicate} GROUP BY usage_kind ORDER BY calls DESC,usage_kind`
             )
             .all(after, until) as UsageReport['kinds'],
         }
       : {}),
     undated: db
-      .prepare(`SELECT ${aggregates} FROM attempts WHERE is_synthetic=0 AND started_at IS NULL`)
+      .prepare(
+        `SELECT ${usageAggregates} FROM attempts WHERE is_synthetic=0 AND started_at IS NULL`
+      )
       .get() as UsageTotals,
     coverageSince: String(
       db.prepare("SELECT value FROM app_metadata WHERE key='usage-coverage-since'").get()!.value

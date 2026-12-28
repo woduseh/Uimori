@@ -154,6 +154,7 @@
 - A query that names `sqlite_master`, `sqlite_schema` or a `PRAGMA` returns the view schema instead of an authorization error; the underlying tables stay unreadable.
 - `agent_messages.request` is the edited request text (`scene_context.request_text`), the scene's run request (`runs.request`), or the standalone scene request (`sources.request_text`), and is NULL when the request is disabled for that scene. It does not reproduce what native scripts later projected from that request.
 - `agent_usage` exposes per-attempt usage and cost metadata including `started_at`, `usage_kind`, `connection_id`, `execution_mode`, `service_tier`, `cache_read_tokens`, `cache_write_tokens`, `estimate_status`, `estimated_usd`, `estimated_subtotal_usd`, `effective_usd`, and `estimate_notes`.
+- For writer analysis, filter `usage_kind='writing' AND is_synthetic=0`. Group by `run_id` to distinguish multiple calls in one run. Inspect `writer_phase`, `work_id`, `work_revision`, `entity_index_mode`, `entity_index_tokens`, `turn_frame_tokens`, `entity_reads`, `entity_only` and `entity_result_tokens`. The latter measures the full pre-compaction JSON of reads returning entities, including other items in a mixed read. Use `first_text_ms`, `elapsed_ms`, `reasoning_tokens` and input budget fields for latency and context analysis. Missing measurements stay NULL.
 - A row set also stops at about 400,000 serialized characters (`MAX_RESULT_CHARS`, up to 200,000 per cell, default 16,000), so `truncated` can be true below the 500-row limit. Child-process execution enforces a 4,000 ms timeout and 256 MiB heap limit.
 - An integer outside JavaScript's safe range is returned as a decimal string, and a binary value as its byte count without the bytes.
 
@@ -207,7 +208,7 @@
 ### Web search and model pricing
 
 - The in-app helper uses the selected runner’s built-in web search when available. Lack of a performed search or verified source must not be presented as grounded evidence.
-- `settings_manage` (`usage_read`) aggregates recorded attempts by date (defaulting to the last 30 days inclusive in KST when `from`/`to` are omitted, with `groupBy: days | models | kinds | all`); pass explicit date ranges (`from`/`to`) or verify the target timezone when summarizing a specific day or "today's cost".
+- `settings_manage` (`usage_read`) aggregates recorded attempts by date (defaulting to the last 30 days inclusive in KST when `from`/`to` are omitted, with `groupBy: days | models | kinds | all`). Request `groupBy: writing` separately for writer cache, latency, sheet coverage and tool follow-ups. See [USAGE-REPORT](USAGE-REPORT.md) for sample counts and limitations. Pass explicit date ranges (`from`/`to`) or verify the target timezone when summarizing a specific day or "today's cost".
 
 - Search-tool fees can be absent from token-rate estimates. See [추가 집계 규칙과 단가 소급 적용](USAGE-REPORT.md#추가-집계-규칙과-단가-소급-적용).
 

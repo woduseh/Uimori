@@ -460,6 +460,11 @@ export function createRunExecutor({
             endPhase();
           }
           beginPhase('mainModel');
+          hooks.retry = Boolean(
+            store
+              .stmt("SELECT json_extract(command,'$.retryOf') AS retryOf FROM runs WHERE id=?")
+              .get(id)?.retryOf
+          );
           result = await runMain(executionSnapshot, hooks);
           endPhase();
         }
