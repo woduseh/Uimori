@@ -42,6 +42,7 @@ import {
 import { queryKeys } from '../../lib/query-client.js';
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import { useSettingsHistory } from '../settings/useSettingsHistory.js';
+import type { ContentListItem } from '../../../core/product.js';
 import type { StoryState } from './useStory.js';
 import { useComposerDraftText } from './composer-draft.js';
 import { BackIcon, MemoryIcon, SearchIcon, UndoIcon } from '../../ui/ui-icons.js';
@@ -74,6 +75,7 @@ export function ChatSettingsPanel({
   initialTarget,
   onOpenUserNotes,
   onOpenAuthorNote,
+  onEditContent,
   onGlobalSettings,
 }: {
   state: StoryState;
@@ -82,6 +84,7 @@ export function ChatSettingsPanel({
   initialTarget?: SettingTarget;
   onOpenUserNotes: () => void;
   onOpenAuthorNote?: () => void;
+  onEditContent?: (content: ContentListItem) => void;
   onGlobalSettings: (section: 'models' | 'prompts' | 'illustrations', scope?: SettingScope) => void;
 }) {
   const draft = useComposerDraftText(state.composerDraft);
@@ -419,6 +422,11 @@ export function ChatSettingsPanel({
                     onSaveHandlerChange={saveGroup.registrations.profile}
                     onDiscardHandlerChange={discardGroup.registrations.profile}
                     onGlobalSettings={(section) => requestClose(() => onGlobalSettings(section))}
+                    onEditContent={
+                      onEditContent
+                        ? (content) => requestClose(() => onEditContent(content))
+                        : undefined
+                    }
                     onOpenAuthorNote={
                       onOpenAuthorNote ? () => requestClose(onOpenAuthorNote) : undefined
                     }

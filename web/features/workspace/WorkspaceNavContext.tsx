@@ -96,6 +96,7 @@ export type WorkspaceActions = {
   selectChat: (id: string, target?: ReaderNavigationTarget) => void;
   openSceneTarget: (target: ReaderNavigationTarget) => void;
   showLibrary: (tab?: LibraryTab, illustrationChatFilter?: string | null) => void;
+  editLibraryContent: (target: Pick<Content, 'id' | 'kind'>) => void;
   openNewNativeWork: () => void;
   installStarterWork: (id?: string) => Promise<void>;
   newStory: (bot?: Content, persona?: Content, modules?: Content[], quickStart?: boolean) => void;
@@ -305,6 +306,14 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     if (s.destination !== 'library' || state.library.tab !== 'prompts')
       dispatch({ type: 'CLEAR_HELPER_RESOURCE' });
   }, [s.destination, state.library.tab]);
+
+  const returnChatId = state.library.returnToChat?.chatId ?? null;
+  useEffect(() => {
+    if (!returnChatId || !s.chatsLoaded) return;
+    if (!s.chats.some((chat) => chat.id === returnChatId)) {
+      dispatch({ type: 'CLEAR_LIBRARY_RETURN_CHAT' });
+    }
+  }, [returnChatId, s.chatsLoaded, s.chats]);
 
   const currentChatTool = state.chatTool?.scope === s.viewKey ? state.chatTool.kind : null;
   const currentRequestDecision =
@@ -525,8 +534,13 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   ) => {
     const navigation = ++helperResultNavigation.current;
     const editor = getActiveEditorContext();
-    if (editor?.kind === target.kind && editor.targetId === target.id) {
+    if (
+      s.destination === 'library' &&
+      editor?.kind === target.kind &&
+      editor.targetId === target.id
+    ) {
       if (anchor) dispatch({ type: 'SET_RESOURCE_ANCHOR', anchor });
+      dispatch({ type: 'CLOSE_MODAL' });
       dispatch({ type: 'COLLAPSE_HELPER_EXPANDED' });
       return;
     }
@@ -545,6 +559,37 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         proceed: () => void go().catch((error) => s.setError(error)),
       });
     else await go();
+  };
+
+  const editLibraryContentImpl = (target: Pick<Content, 'id' | 'kind'>) => {
+    const returnToChatId = s.destination === 'story' && s.selected ? s.selected : null;
+    const tab: LibraryTab =
+      target.kind === 'persona' || target.kind === 'module' ? target.kind : 'bot';
+    helperResultNavigation.current++;
+    const editor = getActiveEditorContext();
+    if (
+      s.destination === 'library' &&
+      editor?.kind === 'content' &&
+      editor.targetId === target.id
+    ) {
+      dispatch({ type: 'CLOSE_MODAL' });
+      dispatch({ type: 'COLLAPSE_HELPER_EXPANDED' });
+      return;
+    }
+    const go = () => {
+      dispatch({
+        type: 'OPEN_LIBRARY_CONTENT',
+        tab,
+        contentId: target.id,
+        returnToChatId,
+      });
+      s.showLibrary();
+    };
+    if (state.library.dirty && s.destination === 'library') {
+      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go, closeModal: true });
+    } else {
+      go();
+    }
   };
 
   const toggleSidebarImpl = () => {
@@ -601,6 +646,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     selectImpl(target.chatId, target)
   );
   const showLibrary = useStableHandler(showLibraryImpl);
+  const editLibraryContent = useStableHandler(editLibraryContentImpl);
   const openNewNativeWork = useStableHandler(openNewNativeWorkImpl);
   const installStarterWork = useStableHandler(installStarterWorkImpl);
   const newStory = useStableHandler(newStoryImpl);
@@ -787,6 +833,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       selectChat,
       openSceneTarget,
       showLibrary,
+      editLibraryContent,
       openNewNativeWork,
       installStarterWork,
       newStory,
@@ -878,6 +925,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       selectChat,
       openSceneTarget,
       showLibrary,
+      editLibraryContent,
       openNewNativeWork,
       installStarterWork,
       newStory,

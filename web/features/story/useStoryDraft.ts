@@ -27,6 +27,7 @@ import { recordSuggestionEvent } from './input-suggestion-settings.js';
 
 export function useStoryDraft({
   selected,
+  destination,
   viewEpoch,
   detail,
   navigation,
@@ -36,6 +37,7 @@ export function useStoryDraft({
   setError,
 }: {
   selected: string;
+  destination: 'story' | 'library';
   viewEpoch: number;
   detail: ReaderDetail | null;
   navigation: { current: ReaderNavigation };
@@ -75,6 +77,13 @@ export function useStoryDraft({
     decoding.current = null;
     setImagesDecoding(false);
     setLoreResetDraft(readOptionalStorage('session', storageKeys.loreReset(draftKey)) === 'true');
+    return () => {
+      flushPendingRequestTextWrites(draftKey);
+    };
+  }, [draftKey, composerDraft]);
+
+  useLayoutEffect(() => {
+    if (destination !== 'story') return;
     const cursor = readDraftCursor(storageKeys.draftCursor(draftKey));
     const frame = requestAnimationFrame(() => {
       const field = input.current;
@@ -85,9 +94,8 @@ export function useStoryDraft({
     });
     return () => {
       cancelAnimationFrame(frame);
-      flushPendingRequestTextWrites(draftKey);
     };
-  }, [draftKey, composerDraft, input]);
+  }, [draftKey, destination, input]);
 
   const rememberCursor = useCallback(() => {
     const node = input.current;

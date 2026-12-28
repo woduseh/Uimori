@@ -418,7 +418,8 @@
   color: var(--text);
 }
 .native-editor-save,
-.editor-start-chat {
+.editor-start-chat,
+.editor-return-chat {
   display: inline-flex;
   align-items: center;
   justify-content: center;

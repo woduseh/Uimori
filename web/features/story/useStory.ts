@@ -204,6 +204,7 @@ export function useStory() {
 
   const draft = useStoryDraft({
     selected,
+    destination,
     viewEpoch: view.epoch,
     detail,
     navigation,
@@ -396,6 +397,7 @@ export function useStory() {
   }, [loader.savePosition, draft.rememberCursor, navigate, changeChat]);
   function showLibrary() {
     loader.savePosition();
+    draft.rememberCursor();
     history.pushState(null, '', '?workspace=library');
     navigate({ kind: 'library' });
   }

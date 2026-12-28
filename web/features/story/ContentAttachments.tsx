@@ -10,7 +10,7 @@ import { ContentAvatar } from '../library/ContentAvatar.js';
 import { ContentPicker } from '../library/ContentPicker.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { CloseIcon, LoreIcon, TranslateIcon } from '../../ui/ui-icons.js';
+import { CloseIcon, EditIcon, LoreIcon, TranslateIcon } from '../../ui/ui-icons.js';
 import {
   findAttachmentPackage,
   packageResolveKey,
@@ -27,12 +27,14 @@ export function ContentAttachments({
   onChange,
   onError,
   onPendingChange,
+  onEditContent,
 }: {
   profile: ChatProfile;
   library: Library;
   onChange: (profile: ChatProfile) => void;
   onError: (error: string | null) => void;
   onPendingChange?: (pending: boolean) => void;
+  onEditContent?: (content: ContentListItem) => void;
 }) {
   const queryClient = useQueryClient();
   const attachments = profile.packageAttachments ?? [],
@@ -182,19 +184,36 @@ export function ContentAttachments({
               </div>
             </div>
           )}
-          {!automatic && !fixedBot && (
-            <IconButton
-              className="ghost"
-              icon={CloseIcon}
-              size={18}
-              label={`${title} 선택 해제`}
-              disabled={busy}
-              onClick={() =>
-                void changeAttachments(
-                  attachments.filter((item) => item.id !== ref.id || item.role !== ref.role)
-                )
-              }
-            />
+          {((libraryItem && onEditContent) || (!automatic && !fixedBot)) && (
+            <div className="chat-composition-actions">
+              {libraryItem && onEditContent && (
+                <button
+                  type="button"
+                  className="secondary chat-composition-edit"
+                  disabled={busy}
+                  aria-label={`${title} 원본 편집`}
+                  title={'서재 원본을 편집해요. 연결된 다른 채팅에도 다음 요청부터 반영돼요.'}
+                  onClick={() => onEditContent(libraryItem)}
+                >
+                  <EditIcon size={14} aria-hidden="true" />
+                  <span>{'원본 편집'}</span>
+                </button>
+              )}
+              {!automatic && !fixedBot && (
+                <IconButton
+                  className="ghost"
+                  icon={CloseIcon}
+                  size={18}
+                  label={`${title} 선택 해제`}
+                  disabled={busy}
+                  onClick={() =>
+                    void changeAttachments(
+                      attachments.filter((item) => item.id !== ref.id || item.role !== ref.role)
+                    )
+                  }
+                />
+              )}
+            </div>
           )}
         </header>
         {!!pkg?.lore.length && (
