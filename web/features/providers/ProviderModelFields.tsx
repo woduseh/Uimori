@@ -27,7 +27,15 @@ import {
   protocolCacheTtls,
   protocolServiceTiers,
 } from '../../../core/model-capabilities.js';
-import { modelHints, verbosityWireField, type ModelHints } from '../../../core/model-hints.js';
+import {
+  cacheModeWireField,
+  cacheTtlWireField,
+  maxOutputTokensWireField,
+  modelHints,
+  stopSequencesWireField,
+  verbosityWireField,
+  type ModelHints,
+} from '../../../core/model-hints.js';
 import { PROVIDER_OPTIONS_MAX_CHARS } from '../../../core/provider-options.js';
 import {
   TOKENIZER_PROFILES,
@@ -178,8 +186,14 @@ function ModelOptionSelect({
     </option>
   );
   return (
-    <label className={full ? 'full' : undefined} title={hint}>
-      {label}
+    <label className={full ? 'full' : undefined}>
+      {hint ? (
+        <span className="provider-field-label" title={hint}>
+          {label}
+        </span>
+      ) : (
+        label
+      )}
       <select
         ref={ref}
         aria-label={label}
@@ -515,6 +529,10 @@ export function ProviderModelFields({
   const automaticTokenizer = resolveTokenizerProfile({ modelId: value.modelId, connection });
   const showVerbosity = sends('verbosity') || Boolean(value.verbosity);
   const verbosityWire = protocol ? verbosityWireField(protocol) : undefined;
+  const maxOutputWire = protocol ? maxOutputTokensWireField(protocol) : undefined;
+  const stopWire = protocol ? stopSequencesWireField(protocol) : undefined;
+  const cacheModeWire = protocol ? cacheModeWireField(protocol) : undefined;
+  const cacheTtlWire = protocol ? cacheTtlWireField(protocol) : undefined;
   return (
     <>
       <div
@@ -569,7 +587,15 @@ export function ProviderModelFields({
         />
         <h4 className="provider-field-heading full">{'생성 설정'}</h4>
         <label className={showVerbosity ? 'full' : undefined}>
-          {codex ? '출력 토큰 예산' : '최대 출력 토큰'}
+          {maxOutputWire ? (
+            <span className="provider-field-label" title={`API: ${maxOutputWire}`}>
+              {codex ? '출력 토큰 예산' : '최대 출력 토큰'}
+            </span>
+          ) : codex ? (
+            '출력 토큰 예산'
+          ) : (
+            '최대 출력 토큰'
+          )}
           <input
             aria-label={codex ? '출력 토큰 예산' : '최대 출력 토큰'}
             type="number"
@@ -655,11 +681,7 @@ export function ProviderModelFields({
         {protocol && (sends('serviceTier') || value.serviceTier) && (
           <ModelOptionSelect
             label={'서비스 등급'}
-            hint={
-              protocol === 'vercel-chat-v1'
-                ? 'API: providerOptions.openai.serviceTier'
-                : 'API: service_tier'
-            }
+            hint={'API: service_tier'}
             value={value.serviceTier}
             choices={capability?.serviceTiers ?? protocolServiceTiers(protocol)}
             vocabulary={
@@ -873,7 +895,15 @@ export function ProviderModelFields({
         )}
         {(sends('stopSequences') || value.stopSequences.length > 0) && (
           <details className="provider-stop-sequences full" open={value.stopSequences.length > 0}>
-            <summary>{'생성 중단 문자열'}</summary>
+            <summary>
+              {stopWire ? (
+                <span className="provider-field-label" title={`API: ${stopWire}`}>
+                  {'생성 중단 문자열'}
+                </span>
+              ) : (
+                '생성 중단 문자열'
+              )}
+            </summary>
             <div className="provider-stop-sequences-body">
               {value.stopSequences.map((stop, index) => (
                 <StopSequence
@@ -913,14 +943,18 @@ export function ProviderModelFields({
             open={Object.keys(value.safetySettings).length > 0}
           >
             <summary>
-              {`${Number(Object.keys(value.safetySettings).length) === 0 ? 'Gemini 안전 필터' : `Gemini 안전 필터, ${formatNumber(Number(Object.keys(value.safetySettings).length))}개 지정`}`}
+              <span className="provider-field-label" title={'API: safety_settings'}>
+                {`${Number(Object.keys(value.safetySettings).length) === 0 ? 'Gemini 안전 필터' : `Gemini 안전 필터, ${formatNumber(Number(Object.keys(value.safetySettings).length))}개 지정`}`}
+              </span>
             </summary>
             <div className="provider-stop-sequences-body editor-fields">
               {sends('safetySettings') ? (
                 <>
                   {GEMINI_SAFETY_CATEGORIES.map((category) => (
                     <label key={category}>
-                      {geminiSafetyLabels[category]}
+                      <span className="provider-field-label" title={`API: ${category}`}>
+                        {geminiSafetyLabels[category]}
+                      </span>
                       <select
                         aria-label={`${geminiSafetyLabels[category]} 안전 필터`}
                         value={value.safetySettings[category] ?? ''}
@@ -961,6 +995,7 @@ export function ProviderModelFields({
             <legend>{'프롬프트 캐시'}</legend>
             <ModelOptionSelect
               label={'캐시 방식'}
+              hint={cacheModeWire ? `API: ${cacheModeWire}` : undefined}
               value={value.cacheMode}
               choices={capability?.cacheModes}
               vocabulary={sends('cacheMode') ? PROTOCOL_OPTION_VALUES.cacheMode : []}
@@ -974,6 +1009,7 @@ export function ProviderModelFields({
             />
             <ModelOptionSelect
               label={'캐시 유지 시간'}
+              hint={cacheTtlWire ? `API: ${cacheTtlWire}` : undefined}
               value={value.cacheTtl}
               choices={
                 cacheTtlAvailable

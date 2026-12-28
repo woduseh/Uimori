@@ -309,6 +309,9 @@ p.provider-draft-note:lang(ko),
 .provider-model-section > label {
   min-width: 0;
 }
+.provider-field-label {
+  width: fit-content;
+}
 .provider-specified-settings {
   min-width: 0;
   color: var(--muted);
