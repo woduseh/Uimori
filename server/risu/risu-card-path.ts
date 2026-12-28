@@ -11,6 +11,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
+import { RESOURCE_TITLE_MAX_CHARS, SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
+import { NATIVE_PERSONA_NOTE_MAX_CHARS } from '../../core/native-persona.js';
 import {
   RISU_IMPORT_MAX_ASSETS,
   RISU_IMPORT_MAX_ENTRY_BYTES,
@@ -63,7 +65,7 @@ function fileReader(path: string) {
   };
 }
 
-function decodeCardBase64Json(raw: string): unknown {
+function decodeBase64(raw: string, maxBytes: number): Buffer {
   const cleaned = raw.replace(/\s+/gu, '');
   if (!cleaned || cleaned.length % 4 === 1) return invalidCard();
   const padded =
@@ -72,40 +74,76 @@ function decodeCardBase64Json(raw: string): unknown {
       : cleaned.padEnd(cleaned.length + (4 - (cleaned.length % 4)), '=');
   if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(padded)) return invalidCard();
   const bytes = Buffer.from(padded, 'base64');
-  if (
-    bytes.toString('base64') !== padded ||
-    !bytes.length ||
-    bytes.length > RISU_IMPORT_MAX_JSON_BYTES
-  )
+  if (bytes.toString('base64') !== padded || !bytes.length || bytes.length > maxBytes)
     return invalidCard();
+  return bytes;
+}
+
+function decodeCardBase64Json(raw: string): unknown {
+  const bytes = decodeBase64(raw, RISU_IMPORT_MAX_JSON_BYTES);
   try {
-    return JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/u, ''));
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
     return invalidCard();
   }
 }
 
+export type RisuPersonaPng = {
+  name: string;
+  personaPrompt: string;
+  note?: string;
+};
+
+function decodePersonaPng(payload: string): RisuPersonaPng {
+  const raw = decodeCardBase64Json(payload);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalidCard();
+  const { name, personaPrompt, note } = raw as Record<string, unknown>;
+  if (
+    typeof name !== 'string' ||
+    !name.trim() ||
+    name.length > RESOURCE_TITLE_MAX_CHARS ||
+    typeof personaPrompt !== 'string' ||
+    !personaPrompt.trim() ||
+    personaPrompt.length > SOURCE_TEXT_MAX_CHARS ||
+    (note !== undefined &&
+      (typeof note !== 'string' || note.length > NATIVE_PERSONA_NOTE_MAX_CHARS))
+  )
+    return invalidCard();
+  return { name, personaPrompt, ...(note !== undefined ? { note } : {}) };
+}
+
+// Both upload paths must strip all transport chunks from the portrait, including
+// metadata for a different card role. Only the disk path spools large assets.
 function readCardPng(
   size: number,
   read: CardRangeReader,
-  directory: string,
-  members: Map<string, () => Buffer>
-) {
+  members: Map<string, () => Buffer>,
+  directory?: string
+): { document: unknown; personaPng?: RisuPersonaPng } {
   let cursor = 8,
     document: unknown,
     v2Document: unknown,
+    personaPayload: string | undefined,
     ended = false,
     assetCount = 0;
   const attachmentPaths = new Map<string, string>();
-  const coverPath = join(directory, 'cover.png'),
-    cover = openSync(coverPath, 'wx');
-  writeSync(cover, pngSignature);
+  const coverChunks: Buffer[] = [];
+  const coverPath = directory && join(directory, 'cover.png');
+  const cover = coverPath ? openSync(coverPath, 'wx') : undefined;
+  let coverBytes = 0;
+  const writeCover = (bytes: Buffer) => {
+    coverBytes += bytes.length;
+    if (coverBytes > RISU_IMPORT_MAX_ENTRY_BYTES) return invalidCard();
+    if (cover === undefined) coverChunks.push(bytes);
+    else writeSync(cover, bytes);
+  };
   try {
+    writeCover(pngSignature);
     while (cursor < size) {
       if (cursor + 12 > size) return invalidCard();
       const header = read(cursor, 8),
         length = header.readUInt32BE(0),
-        type = header.toString('ascii', 4, 8);
+        type = header.toString('latin1', 4, 8);
       if (cursor + 12 + length > size) return invalidCard();
       let key = '',
         payloadOffset = 0;
@@ -116,47 +154,54 @@ function readCardPng(
         key = first.toString('latin1', 0, separator);
         payloadOffset = separator + 1;
       }
-      const transport = key === 'chara' || key === 'ccv3' || key.startsWith('chara-ext-asset_');
+      const isAsset = key.startsWith('chara-ext-asset_');
+      const metadata = key === 'chara' || key === 'ccv3' || key === 'persona';
+      const transport = metadata || isAsset;
+      if (metadata && length - payloadOffset > Math.ceil(RISU_IMPORT_MAX_JSON_BYTES / 3) * 4 + 4096)
+        return invalidCard();
       let checksum = crc32(header.subarray(4)),
-        output: ReturnType<typeof base64File> | undefined,
-        cardText = '';
+        payload = '';
       const assetKey = key.replace(/^chara-ext-asset_:?/u, '');
-      if (key.startsWith('chara-ext-asset_')) {
-        if (!assetKey || ++assetCount > RISU_IMPORT_MAX_ASSETS || attachmentPaths.has(assetKey))
-          return invalidCard();
-        output = base64File(join(directory, `png-${assetCount}.bin`));
-      }
+      if (
+        isAsset &&
+        (!assetKey || ++assetCount > RISU_IMPORT_MAX_ASSETS || attachmentPaths.has(assetKey))
+      )
+        return invalidCard();
+      const diskPath = isAsset && directory ? join(directory, `png-${assetCount}.bin`) : undefined;
+      const output = diskPath ? base64File(diskPath) : undefined;
       try {
-        if (!transport) writeSync(cover, header);
+        if (!transport) writeCover(header);
         for (let offset = 0; offset < length; offset += 64 * 1024) {
           const chunk = read(cursor + 8 + offset, Math.min(64 * 1024, length - offset));
           checksum = crc32(chunk, checksum);
-          if (!transport) writeSync(cover, chunk);
-          else if (key === 'ccv3' || key === 'chara' || output) {
+          if (!transport) writeCover(chunk);
+          else {
             const value = chunk.subarray(Math.max(0, payloadOffset - offset)).toString('latin1');
             if (output) output.write(value);
-            else {
-              cardText += value;
-              if (cardText.length > Math.ceil(RISU_IMPORT_MAX_JSON_BYTES / 3) * 4 + 4096)
-                return invalidCard();
-            }
+            else payload += value;
           }
         }
         const footer = read(cursor + 8 + length, 4);
         if (footer.readUInt32BE(0) !== checksum) return invalidCard();
-        if (!transport) writeSync(cover, footer);
-        if (output) {
-          output.finish();
-          const diskPath = join(directory, `png-${assetCount}.bin`),
-            memberPath = `__png_asset__/${assetCount}.bin`;
+        if (!transport) writeCover(footer);
+        else if (isAsset) {
+          const memberPath = `__png_asset__/${assetCount}.bin`;
+          if (output && diskPath) {
+            output.finish();
+            members.set(memberPath, () => readFileSync(diskPath));
+          } else {
+            const bytes = decodeBase64(payload, RISU_IMPORT_MAX_ENTRY_BYTES);
+            members.set(memberPath, () => bytes);
+          }
           attachmentPaths.set(assetKey, memberPath);
-          members.set(memberPath, () => readFileSync(diskPath));
-        }
-        if (key === 'ccv3') {
+        } else if (key === 'persona') {
+          if (personaPayload !== undefined) return invalidCard();
+          personaPayload = payload;
+        } else if (key === 'ccv3') {
           if (document !== undefined) return invalidCard();
-          document = decodeCardBase64Json(cardText);
+          document = decodeCardBase64Json(payload);
         } else if (key === 'chara' && v2Document === undefined) {
-          v2Document = decodeCardBase64Json(cardText);
+          v2Document = decodeCardBase64Json(payload);
         }
       } finally {
         output?.close();
@@ -168,14 +213,24 @@ function readCardPng(
       }
     }
   } finally {
-    closeSync(cover);
+    if (cover !== undefined) closeSync(cover);
   }
   if (!ended || cursor !== size) return invalidCard();
   if (document === undefined) document = v2Document;
+  // RisuAI's exportUserPersona writes a standalone tEXt "persona".
+  // Changing a mixed card's role must never switch its source document.
+  let personaPng: RisuPersonaPng | undefined;
+  if (personaPayload !== undefined && document === undefined) {
+    personaPng = decodePersonaPng(personaPayload);
+    document = { name: personaPng.name, description: personaPng.personaPrompt };
+  }
   if (document === undefined) return invalidCard();
-  if (statSync(coverPath).size > RISU_IMPORT_MAX_ENTRY_BYTES) return invalidCard();
-  members.set('__png_cover__.png', () => readFileSync(coverPath));
-  return finalizePngCardDocument(document, attachmentPaths);
+  if (coverPath) members.set('__png_cover__.png', () => readFileSync(coverPath));
+  else {
+    const bytes = Buffer.concat(coverChunks);
+    members.set('__png_cover__.png', () => bytes);
+  }
+  return { document: finalizePngCardDocument(document, attachmentPaths), personaPng };
 }
 
 function finalizePngCardDocument(
@@ -208,82 +263,12 @@ function finalizePngCardDocument(
   return outer;
 }
 
-export function readCardPngBuffer(bytes: Buffer, members: Map<string, () => Buffer>): unknown {
-  const size = bytes.length;
-  let cursor = 8,
-    document: unknown,
-    v2Document: unknown,
-    ended = false,
-    assetCount = 0;
-  const attachmentPaths = new Map<string, string>();
-  const coverChunks: Buffer[] = [pngSignature];
-  let coverBytes = pngSignature.length;
-  while (cursor < size) {
-    if (cursor + 12 > size) return invalidCard();
-    const length = bytes.readUInt32BE(cursor);
-    const type = bytes.toString('ascii', cursor + 4, cursor + 8);
-    if (cursor + 12 + length > size) return invalidCard();
-    let key = '',
-      payloadOffset = 0;
-    if (type === 'tEXt') {
-      const first = bytes.subarray(cursor + 8, cursor + 8 + Math.min(length, 80)),
-        separator = first.indexOf(0);
-      if (separator < 1 || separator > 79) return invalidCard();
-      key = first.toString('latin1', 0, separator);
-      payloadOffset = separator + 1;
-    }
-    const transport = key === 'chara' || key === 'ccv3' || key.startsWith('chara-ext-asset_');
-    const crcInput = bytes.subarray(cursor + 4, cursor + 8 + length);
-    const footer = bytes.readUInt32BE(cursor + 8 + length);
-    if (footer !== crc32(crcInput)) return invalidCard();
-    if (!transport) {
-      const fullChunk = bytes.subarray(cursor, cursor + 12 + length);
-      coverBytes += fullChunk.length;
-      if (coverBytes > RISU_IMPORT_MAX_ENTRY_BYTES) return invalidCard();
-      coverChunks.push(fullChunk);
-    } else {
-      const payload = bytes
-        .subarray(cursor + 8 + payloadOffset, cursor + 8 + length)
-        .toString('latin1');
-      if (key.startsWith('chara-ext-asset_')) {
-        const assetKey = key.replace(/^chara-ext-asset_:?/u, '');
-        if (!assetKey || ++assetCount > RISU_IMPORT_MAX_ASSETS || attachmentPaths.has(assetKey))
-          return invalidCard();
-        const cleaned = payload.replace(/\s+/gu, '');
-        if (!cleaned || cleaned.length % 4 === 1) return invalidCard();
-        const normalized =
-          cleaned.length % 4 === 0
-            ? cleaned
-            : cleaned.padEnd(cleaned.length + (4 - (cleaned.length % 4)), '=');
-        if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(normalized)) return invalidCard();
-        const assetBytes = Buffer.from(normalized, 'base64');
-        if (
-          assetBytes.toString('base64') !== normalized ||
-          assetBytes.length > RISU_IMPORT_MAX_ENTRY_BYTES
-        )
-          return invalidCard();
-        const memberPath = `__png_asset__/${assetCount}.bin`;
-        attachmentPaths.set(assetKey, memberPath);
-        members.set(memberPath, () => assetBytes);
-      } else if (key === 'ccv3') {
-        if (document !== undefined) return invalidCard();
-        document = decodeCardBase64Json(payload);
-      } else if (key === 'chara' && v2Document === undefined) {
-        v2Document = decodeCardBase64Json(payload);
-      }
-    }
-    cursor += length + 12;
-    if (type === 'IEND') {
-      ended = true;
-      break;
-    }
-  }
-  if (!ended || cursor !== size) return invalidCard();
-  if (document === undefined) document = v2Document;
-  if (document === undefined) return invalidCard();
-  const coverBuffer = Buffer.concat(coverChunks);
-  members.set('__png_cover__.png', () => coverBuffer);
-  return finalizePngCardDocument(document, attachmentPaths);
+export function readCardPngBuffer(bytes: Buffer, members: Map<string, () => Buffer>) {
+  return readCardPng(
+    bytes.length,
+    (offset, length) => bytes.subarray(offset, offset + length),
+    members
+  );
 }
 
 export async function readCardPath(path: string, name: string, workspaceDirectory?: string) {
@@ -313,7 +298,7 @@ export async function readCardPath(path: string, name: string, workspaceDirector
       return {
         envelope,
         members,
-        document: readCardPng(size, file.read, workspaceDirectory, members),
+        ...readCardPng(size, file.read, members, workspaceDirectory),
         png: true,
       };
     }

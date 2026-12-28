@@ -56,19 +56,27 @@ export async function prepareUimoriBackupFile(
       },
     };
   }
+  return {
+    kind: 'resources',
+    selection: await prepareUimoriJsonFile(file.name, contents.file, signal),
+  };
+}
+
+export async function prepareUimoriJsonFile(
+  name: string,
+  file: NativeTransferFile,
+  signal?: AbortSignal
+): Promise<UimoriResourceSelection> {
   const preview = (await callEndpoint(
     transferEndpoints.prepareFile,
-    { file: contents.file },
+    { file },
     signal
   )) as NativeTransferPrepare;
   return {
-    kind: 'resources',
-    selection: {
-      name: file.name,
-      preview,
-      file: contents.file,
-      idempotencyKey: crypto.randomUUID(),
-    },
+    name,
+    preview,
+    file,
+    idempotencyKey: crypto.randomUUID(),
   };
 }
 

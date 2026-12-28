@@ -47,6 +47,7 @@ import {
   NATIVE_TRANSFER_VERSION_V3,
   NATIVE_TRANSFER_VERSION_V6,
   NATIVE_TRANSFER_VERSION_V8,
+  NATIVE_TRANSFER_VERSION_V10,
   type NativeTransferFile,
   type NativeTransferMedia,
   type NativeTransferPrepare,
@@ -383,6 +384,7 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       } catch {
         fail('CONTENT');
       }
+      if (persona!.note && raw.version < NATIVE_TRANSFER_VERSION_V10) fail('FORMAT');
       if ((persona!.modules?.length ?? 0) !== modules.length) fail('MODULE_BINDINGS');
       contentImageIds = new Set(persona!.images.map((img) => img.id));
     } else if (rawFormat === NATIVE_MODULE_FORMAT) {

@@ -19,11 +19,14 @@ import type { TranslationGuide } from './translation-guide.js';
 import { ValidationError } from './validation-error.js';
 
 export const NATIVE_PERSONA_FORMAT = 'native-persona-v1' as const;
+export const NATIVE_PERSONA_NOTE_MAX_CHARS = 4_000;
 export type NativePersonaFormat = typeof NATIVE_PERSONA_FORMAT;
 
 export type NativePersona = {
   version: 1;
   profileMd: string;
+  /** Library-only label. Never project this into a writing or translation request. */
+  note?: string;
   documents?: NativeContentDocument[];
   loreActivationMode?: NativeContentLoreActivationMode;
   images: PackageImage[];
@@ -47,6 +50,7 @@ export function validateNativePersona(value: unknown): NativePersona {
     [
       'version',
       'profileMd',
+      'note',
       'documents',
       'loreActivationMode',
       'images',
@@ -69,6 +73,16 @@ export function validateNativePersona(value: unknown): NativePersona {
     );
   }
   const profileMd = raw.profileMd.replace(/\r\n?/gu, '\n');
+  if (
+    raw.note !== undefined &&
+    (typeof raw.note !== 'string' || raw.note.length > NATIVE_PERSONA_NOTE_MAX_CHARS)
+  ) {
+    throw new ValidationError(
+      400,
+      'NATIVE_PERSONA_INVALID',
+      `persona.note must be a string (<= ${NATIVE_PERSONA_NOTE_MAX_CHARS} chars).`
+    );
+  }
 
   let images: PackageImage[];
   try {
@@ -131,6 +145,7 @@ export function validateNativePersona(value: unknown): NativePersona {
   return {
     version: 1,
     profileMd,
+    ...(raw.note ? { note: raw.note } : {}),
     ...(documents && documents.length > 0 ? { documents } : {}),
     ...(loreActivationMode ? { loreActivationMode } : {}),
     images,

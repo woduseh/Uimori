@@ -27,6 +27,7 @@ import { CheckIcon, UploadIcon } from '../../ui/ui-icons.js';
 import {
   applyBatchItems,
   type BatchImportItem,
+  type BatchImportResult,
   batchHasUnsupported,
   discardBatchStaging,
   prepareBatchFiles,
@@ -34,7 +35,11 @@ import {
   UNIFIED_IMPORT_ACCEPT,
 } from './risu-batch-import.js';
 import { importFindingMessage } from './risu-finding-messages.js';
-import { RisuBatchReviewSection, RisuPresetReviewSection } from './RisuImportSections.js';
+import {
+  personaImportHint,
+  RisuBatchReviewSection,
+  RisuPresetReviewSection,
+} from './RisuImportSections.js';
 import {
   applyUimoriResourceSelection,
   UimoriBackupGuidanceBanner,
@@ -78,10 +83,7 @@ export function RisuImport({
   const [presetResult, setPresetResult] = useState<RisuPresetImportResult | null>(null);
   const [batchItems, setBatchItems] = useState<BatchImportItem[] | null>(null);
   const [batchCreateChat, setBatchCreateChat] = useState(true);
-  const [batchResult, setBatchResult] = useState<{
-    importedCount: number;
-    createdChatId: string | null;
-  } | null>(null);
+  const [batchResult, setBatchResult] = useState<BatchImportResult | null>(null);
   const [allowPartial, setAllowPartial] = useState(false);
   const [createChat, setCreateChat] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -402,35 +404,24 @@ export function RisuImport({
 
   async function applyBatch() {
     if (!batchItems || !batchReady || batchResult) return;
-    const hasBot = batchItems.some(
-      (item) => item.entryKind === 'risu' && item.preview.kind === 'bot'
-    );
     await action.run(async () => {
       setNotice(null);
       try {
         const outcome = await applyBatchItems({
           items: batchItems,
           allowPartial,
-          createChat: hasBot && batchCreateChat,
+          createChat: batchCreateChat,
           onItemApplied: (itemId, updated) => {
             setBatchItems((current) =>
               current ? current.map((entry) => (entry.id === itemId ? updated : entry)) : current
             );
           },
         });
-        setBatchResult({
-          importedCount: outcome.importedCount,
-          createdChatId: outcome.createdChatId,
-        });
+        setBatchResult(outcome);
         setUncertain(false);
-        if (outcome.profileAttachFailed) {
-          setNotice(
-            '자료와 새 채팅은 만들었지만 일부 모듈이나 프롬프트 자동 장착을 마치지 못했어요. 채팅 설정의 사용 자료에서 확인해 주세요.'
-          );
-        }
         try {
           await reload();
-          if (outcome.createdChatId && onContinueChat) {
+          if (outcome.createdChatId && onContinueChat && !outcome.profileAttachFailed) {
             setOpen(false);
             onContinueChat(outcome.createdChatId);
           }
@@ -635,8 +626,8 @@ export function RisuImport({
             <label className="risu-import-processing">
               {preview ? '자료 종류' : '가져올 자료 종류'}
               <select
-                value={kind}
-                disabled={locked}
+                value={preview?.personaPng ? 'persona' : kind}
+                disabled={locked || preview?.personaPng}
                 onChange={(event) => void changeKind(event.target.value as RisuImportKind | '')}
               >
                 <option value="">{'자동'}</option>
@@ -705,16 +696,23 @@ export function RisuImport({
             <>
               <div className="risu-import-summary risu-import-hero">
                 <h3>{preview.title}</h3>
+                {(preview.personaPng || preview.nativePersona) && (
+                  <p className="muted">{personaImportHint(preview)}</p>
+                )}
                 {preview.description && <p>{preview.description}</p>}
                 <dl className="risu-import-counts">
-                  <div>
-                    <dt>{'로어'}</dt>
-                    <dd>{formatNumber(preview.summary.lore)}</dd>
-                  </div>
-                  <div>
-                    <dt>{'첫 메시지'}</dt>
-                    <dd>{formatNumber(preview.summary.starts)}</dd>
-                  </div>
+                  {!preview.personaPng && (
+                    <>
+                      <div>
+                        <dt>{'로어'}</dt>
+                        <dd>{formatNumber(preview.summary.lore)}</dd>
+                      </div>
+                      <div>
+                        <dt>{'첫 메시지'}</dt>
+                        <dd>{formatNumber(preview.summary.starts)}</dd>
+                      </div>
+                    </>
+                  )}
                   <div>
                     <dt>{'이미지'}</dt>
                     <dd>{formatNumber(preview.summary.images)}</dd>

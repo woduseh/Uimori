@@ -104,6 +104,7 @@ const topFields: Record<string, string> = {
   '/work/fonts': '내장 글꼴',
   '/work/audio': '오디오',
   '/persona/profileMd': '페르소나 프로필',
+  '/persona/note': '구분 메모',
   '/persona/documents': '추가 문서',
   '/persona/loreActivationMode': '문서 활성 방식',
   '/persona/appearanceProfiles': '기본 인물 외형',

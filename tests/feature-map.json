@@ -35,6 +35,7 @@
       "title": "Native Risu import and local CHARX acceptance",
       "specs": [
         { "file": "tests/risu-import-browser.spec.ts" },
+        { "file": "tests/risu-chat-import-browser.spec.ts" },
         { "file": "tests/risu-fixed-overlay-browser.spec.ts" },
         { "file": "tests/risu-onboarding-browser.spec.ts" },
         {

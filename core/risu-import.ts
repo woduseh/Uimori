@@ -58,6 +58,8 @@ export type RisuImportFinding = {
 }[RisuImportFindingCode];
 export type RisuImportPreview = {
   preparedId?: string;
+  personaPng?: true;
+  nativePersona?: true;
   kind: RisuImportKind;
   digest: string;
   title: string;

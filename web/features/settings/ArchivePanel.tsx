@@ -97,6 +97,13 @@ export function ArchivePanel({
             <p className="muted">
               {'서버를 멈춘 뒤 설치 폴더에서 새 폴더로 복원 사본을 만들어요.'}
             </p>
+            <p className="muted">{'Windows 포터블은 압축을 푼 폴더의 PowerShell에서 실행해요.'}</p>
+            <code>
+              {
+                '& .\\app\\runtime\\node.exe .\\app\\dist\\server\\db\\restore-backup.js "백업 경로" "새 폴더"'
+              }
+            </code>
+            <p className="muted">{'소스에서 설치한 경우'}</p>
             <code>{'npm run backup:restore -- "백업 경로" "새 폴더"'}</code>
             <p className="muted">
               {

@@ -19,6 +19,8 @@ export const prepareRisuInput = z.strictObject({
 
 const risuImportPreviewOutput = z.looseObject({
   preparedId: z.string().optional(),
+  personaPng: z.literal(true).optional(),
+  nativePersona: z.literal(true).optional(),
   kind: risuImportKind,
   digest: z.string(),
   title: z.string(),

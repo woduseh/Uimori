@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { buffer } from 'node:stream/consumers';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 import type { RisuImportApply, RisuImportResult } from '../core/risu-import.js';
+import { nativeArchiveStream } from '../server/library/native-transfer-archive-codec.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { navigationAction, visibleNavigation } from './ui-navigation.js';
@@ -14,6 +16,22 @@ function textChunk(key: string, value: string) {
   payload.copy(chunk, 8);
   chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
   return chunk;
+}
+
+async function personaPng(name: string) {
+  const png = await sharp({ create: { width: 2, height: 2, channels: 4, background: '#356789' } })
+    .png()
+    .toBuffer();
+  const data = { name, personaPrompt: '도시의 기록을 모으는 여행자', note: '구분용 메모' };
+  return {
+    name: `${name}_export.png`,
+    mimeType: 'image/png',
+    buffer: Buffer.concat([
+      png.subarray(0, -12),
+      textChunk('persona', Buffer.from(JSON.stringify(data)).toString('base64')),
+      png.subarray(-12),
+    ]),
+  };
 }
 
 function card(title: string) {
@@ -300,6 +318,70 @@ test('RISUFORMATUI01 imports a v3 png with a reviewed preparation', async ({ pag
   ).toBe(true);
 });
 
+test('Risu persona PNG has a fixed role and stores a private note, profile and portrait', async ({
+  page,
+  request,
+}) => {
+  const title = `기록가 ${crypto.randomUUID()}`;
+  await page.goto('/');
+  await navigationAction(page, '서재');
+  await page.getByRole('button', { name: '자료 가져오기', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '자료 가져오기', exact: true });
+  const file = dialog.getByLabel('Risu 파일 선택', { exact: true });
+  await file.setInputFiles(await personaPng(title));
+  await expect(dialog.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  const kind = dialog.getByRole('combobox', { name: '자료 종류', exact: true });
+  await expect(kind).toHaveValue('persona');
+  await expect(kind).toBeDisabled();
+  await expect(dialog).toContainText('구분 메모는 집필 모델에 보내지 않아요');
+  await expect(dialog.getByRole('checkbox', { name: '가져온 뒤 새 채팅도 만들기' })).toHaveCount(0);
+  const registered = page.waitForResponse('**/api/risu-imports/apply');
+  await dialog.getByRole('button', { name: '페르소나 가져오기', exact: true }).click();
+  const result = (await (await registered).json()) as RisuImportResult;
+  expect(result.chat).toBeNull();
+  const content = await (await request.get(`/api/content/${result.receipt.items[0]!.id}`)).json();
+  expect(content).toMatchObject({
+    title,
+    description: '',
+    kind: 'persona',
+    format: 'native-persona-v1',
+    persona: { note: '구분용 메모', profileMd: '도시의 기록을 모으는 여행자' },
+  });
+  expect(content.persona.images).toHaveLength(1);
+  expect(content.persona.portraitImageId).toBe(content.persona.images[0].id);
+});
+
+test('Failed mixed review discards staged Risu files and preserves the previous choice', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await navigationAction(page, '서재');
+  await page.getByRole('button', { name: '자료 가져오기', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '자료 가져오기', exact: true });
+  const file = dialog.getByLabel('Risu 파일 선택', { exact: true });
+  const prior = `단순 카드 ${crypto.randomUUID()}`;
+  await file.setInputFiles({
+    name: 'card.uimori.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ name: prior, description: '평면 카드' })),
+  });
+  await expect(dialog.getByRole('heading', { name: prior, exact: true })).toBeVisible();
+  await dialog.getByRole('combobox', { name: '자료 종류', exact: true }).selectOption('persona');
+  await expect(dialog).toContainText('원본 카드를 보관하세요');
+  const prepared = page.waitForResponse('**/api/risu-imports/prepare');
+  const discarded = page.waitForRequest('**/api/risu-imports/discard');
+  await file.setInputFiles([
+    await personaPng('임시 페르소나'),
+    { name: 'bad.uimori.json', mimeType: 'application/json', buffer: Buffer.from('{') },
+  ]);
+  await expect(dialog.getByRole('alert')).toContainText('앞서 확인한 파일은 유지했어요.');
+  const { preparedId } = await (await prepared).json();
+  expect(preparedId).toBeTruthy();
+  expect((await discarded).postDataJSON()).toEqual({ preparedId });
+  await expect(dialog.getByRole('heading', { name: prior, exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: '가져오지 않고 닫기', exact: true }).click();
+});
+
 test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wired chat and imports risuChat JSON history', async ({
   page,
   request,
@@ -308,6 +390,45 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
   const botTitle = `세트봇 ${stamp}`;
   const moduleTitle = `세트모듈 ${stamp}`;
   const presetTitle = `세트프리셋 ${stamp}`;
+  const personaTitle = `세트페르소나 ${stamp}`;
+  const backupPreset = (title: string) => ({
+    format: 'uimori-native-transfer',
+    version: 1,
+    roots: [{ kind: 'prompt-preset', key: 'preset' }],
+    contents: [],
+    prompts: [
+      {
+        key: 'preset',
+        combinations: [],
+        source: {
+          id: 'preset',
+          revision: 1,
+          role: 'main',
+          title,
+          values: {},
+          program: nativePrompt(),
+        },
+      },
+    ],
+    images: [],
+  });
+  const archive = await buffer(
+    nativeArchiveStream([
+      {
+        name: 'manifest.json',
+        read: () =>
+          Buffer.from(
+            JSON.stringify({
+              format: 'uimori-archive',
+              version: 1,
+              kind: 'resources',
+              images: [],
+              resources: backupPreset(`복원 ${stamp}`),
+            })
+          ),
+      },
+    ])
+  );
 
   await page.goto('/');
   await navigationAction(page, '서재');
@@ -319,6 +440,23 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
       name: 'bundle-bot.charx',
       mimeType: 'application/zip',
       buffer: charx(card(botTitle)),
+    },
+    {
+      name: 'extra-bot.charx',
+      mimeType: 'application/zip',
+      buffer: charx(card(`후보봇 ${stamp}`)),
+    },
+    await personaPng(personaTitle),
+    await personaPng(`후보페르소나 ${stamp}`),
+    {
+      name: 'extra-preset.uimori.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          name: `후보프리셋 ${stamp}`,
+          promptTemplate: [{ type: 'plain', role: 'system', text: 'A second choice.' }],
+        })
+      ),
     },
     {
       name: 'bundle-module.json',
@@ -344,15 +482,40 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
         })
       ),
     },
+    { name: 'restored.uimori', mimeType: 'application/zip', buffer: archive },
+    {
+      name: 'legacy.uimori.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(backupPreset(`구형 ${stamp}`))),
+    },
   ]);
 
   const batchList = dialog.getByRole('list', { name: '가져올 자료 목록', exact: true });
   await expect(batchList).toContainText(botTitle);
   await expect(batchList).toContainText(moduleTitle);
   await expect(batchList).toContainText(presetTitle);
-  await expect(
-    dialog.getByRole('checkbox', { name: /가져온 구성으로 새 채팅도 바로 만들기/ })
-  ).toBeChecked();
+  const createChat = dialog.getByRole('checkbox', {
+    name: /가져온 구성으로 새 채팅도 바로 만들기/,
+  });
+  await expect(createChat).toBeChecked();
+  const row = (name: string) =>
+    batchList.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+  for (const name of [botTitle, personaTitle, moduleTitle, presetTitle]) {
+    await expect(row(name)).toContainText('새 채팅에 연결');
+  }
+  for (const name of [
+    `후보봇 ${stamp}`,
+    `후보페르소나 ${stamp}`,
+    `후보프리셋 ${stamp}`,
+    'restored.uimori',
+    'legacy.uimori.json',
+  ]) {
+    await expect(row(name)).toContainText('서재에만 등록');
+  }
+  await expect(row(personaTitle).getByRole('combobox')).toHaveCount(0);
+  await createChat.uncheck();
+  await expect(batchList).not.toContainText('새 채팅에 연결');
+  await createChat.check();
 
   await dialog.getByRole('button', { name: '세트 가져오고 새 채팅 열기', exact: true }).click();
   await expect(dialog).not.toBeVisible();
@@ -363,11 +526,16 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
     promptPresets: { id: string; title: string }[];
   };
   const importedBot = lib.contents.find((item) => item.title === botTitle)!;
+  const importedPersona = lib.contents.find((item) => item.title === personaTitle)!;
   const importedModule = lib.contents.find((item) => item.title === moduleTitle)!;
   const importedPreset = lib.promptPresets.find((item) => item.title === presetTitle)!;
   expect(importedBot).toBeTruthy();
   expect(importedModule).toBeTruthy();
   expect(importedPreset).toBeTruthy();
+  expect(lib.contents.some((item) => item.title === `후보페르소나 ${stamp}`)).toBe(true);
+  for (const title of [`후보프리셋 ${stamp}`, `복원 ${stamp}`, `구형 ${stamp}`]) {
+    expect(lib.promptPresets.some((item) => item.title === title)).toBe(true);
+  }
 
   const chats = (await (await request.get('/api/chats')).json()) as {
     id: string;
@@ -375,6 +543,7 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
   }[];
   const wiredChat = chats.find((item) => item.title === botTitle)!;
   expect(wiredChat).toBeTruthy();
+  expect(chats.some((item) => item.title === `후보봇 ${stamp}`)).toBe(false);
   const profile = (await (await request.get(`/api/chats/${wiredChat.id}/profile`)).json()) as {
     packageAttachments: { id: string; role: string }[];
     pinned?: { mainPromptPresetId?: string };
@@ -382,6 +551,7 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
   expect(profile.packageAttachments).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ id: importedBot.id, role: 'bot' }),
+      expect.objectContaining({ id: importedPersona.id, role: 'persona' }),
       expect.objectContaining({ id: importedModule.id, role: 'module' }),
     ])
   );
@@ -464,6 +634,14 @@ test('RISUBUNDLEUI01 imports a multi-file Risu bot+module+preset set into a wire
 test('RISUWELCOMEUI01 empty workspace welcome board opens Risu import dialog in one click', async ({
   page,
 }) => {
+  // Browser specs share a server. Hiding chats alone still leaves earlier bots and folders.
+  await page.route(/\/api\/library(?:\/organization)?(?:\?.*)?$/u, async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const organization = { ...(data.organization ?? data), folders: [], items: [] };
+    const json = 'contents' in data ? { ...data, contents: [], organization } : organization;
+    await route.fulfill({ response, json });
+  });
   await page.route('**/api/chats', async (route) => {
     if (route.request().method() === 'GET') {
       await route.fulfill({ status: 200, json: [] });

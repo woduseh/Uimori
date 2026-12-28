@@ -97,6 +97,7 @@ const NATIVE_WORK_SHORTHAND_ROOTS = new Set([
 
 const NATIVE_PERSONA_SHORTHAND_ROOTS = new Set([
   'profileMd',
+  'note',
   'documents',
   'loreActivationMode',
   'portraitImageId',

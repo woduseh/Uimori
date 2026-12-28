@@ -15,6 +15,7 @@ import {
   NATIVE_TRANSFER_VERSION_V7,
   NATIVE_TRANSFER_VERSION_V8,
   NATIVE_TRANSFER_VERSION_V9,
+  NATIVE_TRANSFER_VERSION_V10,
   type NativeTransferContent,
   type NativeTransferPrompt,
   type NativeTransferVersion,
@@ -40,7 +41,8 @@ export type NativeTransferFeature =
   | 'package-media'
   | 'work-v7-fields'
   | 'native-persona-or-module'
-  | 'work-v9-modules';
+  | 'work-v9-modules'
+  | 'persona-note';
 
 export type NativeWorkLegacyVersionContext = {
   migratedLegacyPlacementToStage?: boolean;
@@ -124,6 +126,9 @@ export function inspectTransferRequirements(input: {
       for (const feature of workReq.features) features.add(feature);
     } else if (isNativePersonaContent(entry.source) || isNativeModuleContent(entry.source)) {
       bump(NATIVE_TRANSFER_VERSION_V8, 'native-persona-or-module');
+      if (isNativePersonaContent(entry.source) && entry.source.persona.note) {
+        bump(NATIVE_TRANSFER_VERSION_V10, 'persona-note');
+      }
     }
     if (entry.narrativeGraph !== undefined) {
       bump(NATIVE_TRANSFER_VERSION_V2, 'narrative-graph');

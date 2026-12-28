@@ -179,10 +179,27 @@ export type ConvertedNativePersonaModel = {
   persona: NativePersona;
 };
 
-/**
- * Losslessly converts an imported Risu persona card without Risu-only runtime scripting
- * (regex, triggers, background HTML, variables, dynamic CBS) into a `NativePersonaContent` model.
- */
+// A character used in the persona slot can still have authored card-only text.
+// Keep the Risu document if conversion would discard it or turn it into instructions.
+function hasCharacterText(card: RisuContentSource['card']) {
+  return [
+    'personality',
+    'scenario',
+    'first_mes',
+    'mes_example',
+    'system_prompt',
+    'post_history_instructions',
+    'nickname',
+    'alternate_greetings',
+    'group_only_greetings',
+  ].some((key) => {
+    const value = card[key];
+    return Array.isArray(value)
+      ? value.some((entry) => string(entry).trim())
+      : !!string(value).trim();
+  });
+}
+
 export function tryConvertRisuPersonaToNative(input: {
   title: string;
   description: string;
@@ -190,7 +207,7 @@ export function tryConvertRisuPersonaToNative(input: {
 }): ConvertedNativePersonaModel | null {
   const { pkg } = input;
   const native = pkg.nativeRisu;
-  if (!native) return null;
+  if (!native || hasCharacterText(native.card)) return null;
 
   const sources = nativeRisuSources(native);
   if (nativeRisuRegex(native).length > 0) return null;

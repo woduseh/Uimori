@@ -1879,11 +1879,30 @@ test('NARRUI10 creating and editing native persona and native module in Studio s
   await expect(studio.getByTestId('native-persona-editor')).toBeVisible();
   await studio.getByLabel('페르소나 이름', { exact: true }).fill(personaTitle);
   await studio.getByLabel('한 줄 소개', { exact: true }).fill('스튜디오 네이티브 페르소나 소개');
-  await studio
-    .getByLabel('페르소나 프로필', { exact: true })
-    .fill('도쿄에 거주하는 차분한 공학도 페르소나.');
+  const profile = '도쿄에 거주하는 차분한 공학도 페르소나.';
+  const memo = studio.getByRole('textbox', { name: '구분 메모', exact: true });
+  await studio.getByLabel('페르소나 프로필', { exact: true }).fill(profile);
+  await expect(memo).toHaveAttribute('maxlength', '4000');
+  await expect(memo).toHaveAccessibleDescription(/집필 모델에는 보내지 않아요/);
+  await memo.fill('여름 학기\n교환 학생');
   await studio.getByRole('button', { name: '자료 등록', exact: true }).click();
   await expect(studio.getByRole('button', { name: '변경사항 저장', exact: true })).toBeDisabled();
+
+  await studio.getByRole('button', { name: '서재 목록', exact: true }).click();
+  await library.getByRole('tab', { name: '페르소나', exact: true }).click();
+  await library.getByRole('button', { name: `${personaTitle} 편집`, exact: true }).click();
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await expect(memo).toHaveValue('여름 학기\n교환 학생');
+  await memo.scrollIntoViewIfNeeded();
+  await memo.clear();
+  await expect(memo).toBeInViewport();
+  await editorChanges(studio).click();
+  const review = page.getByRole('dialog', { name: '변경 검토', exact: true });
+  await expect(review.getByRole('heading', { name: '구분 메모', exact: true })).toBeVisible();
+  await review.getByRole('button', { name: '닫기', exact: true }).click();
+  await studio.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+  await expect(studio.getByRole('button', { name: '변경사항 저장', exact: true })).toBeDisabled();
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
 
   // 2. Create a Native Module in Studio
   await studio.getByRole('button', { name: '서재 목록', exact: true }).click();
@@ -1910,6 +1929,9 @@ test('NARRUI10 creating and editing native persona and native module in Studio s
   const savedPersona = snapshot.contents.find((item) => item.title === personaTitle);
   const savedModule = snapshot.contents.find((item) => item.title === moduleTitle);
   expect(savedPersona?.format).toBe('native-persona-v1');
+  const stored = await apiJson<Content>(request, 'GET', `/api/content/${savedPersona!.id}`);
+  expect(stored).toHaveProperty('persona.profileMd', profile);
+  expect(stored).not.toHaveProperty('persona.note');
   expect(savedModule?.format).toBe('native-module-v1');
 });
 
