@@ -818,7 +818,7 @@ for (const width of [MOBILE_WIDTH]) {
     const picker = page.getByRole('dialog', { name: '참조 이미지 선택', exact: true });
     await expect(picker.locator('img')).toHaveAttribute(
       'src',
-      `/api/package-image-blobs/${image.hash}`
+      `/api/package-image-blobs/${image.hash}?w=256`
     );
     await picker.getByRole('button', { name: '미라 참고 이미지', exact: true }).click();
     const save = async () => {
@@ -845,7 +845,7 @@ for (const width of [MOBILE_WIDTH]) {
     );
     await expect(
       editor.getByRole('img', { name: '미라 참고 이미지', exact: true })
-    ).toHaveAttribute('src', `/api/package-image-blobs/${image.hash}`);
+    ).toHaveAttribute('src', `/api/package-image-blobs/${image.hash}?w=256`);
     expect(
       await editor
         .getByRole('img')

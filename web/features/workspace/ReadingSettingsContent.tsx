@@ -22,7 +22,7 @@ export function ReadingSettingsContent({
   onOpenThemes,
 }: {
   onStartFocus?: () => void;
-  onOpenThemes?: (target?: SettingTarget) => void;
+  onOpenThemes?: (target?: SettingTarget, scope?: 'chat' | 'bot') => void;
 }) {
   const {
     fonts,
@@ -58,12 +58,14 @@ export function ReadingSettingsContent({
   const selectedPaletteId = themes.catalog.preferences.defaultPaletteId ?? THEME_PALETTE_ID;
   const activePaletteId = resolvePaletteId(themes.catalog, themes.scope);
   const activePaletteOverride = activePaletteId !== selectedPaletteId;
-  const activePaletteSource =
+  const activePaletteScope: 'chat' | 'bot' | null =
     themes.scope.chatId && themes.catalog.preferences.chatPalettes?.[themes.scope.chatId]
-      ? '현재 채팅'
+      ? 'chat'
       : themes.scope.botId && themes.catalog.preferences.botPalettes?.[themes.scope.botId]
-        ? '현재 봇'
+        ? 'bot'
         : null;
+  const activePaletteSource =
+    activePaletteScope === 'chat' ? '현재 채팅' : activePaletteScope === 'bot' ? '현재 봇' : null;
   const activePaletteTitle =
     activePaletteId === THEME_PALETTE_ID
       ? '레이아웃 원래 색상'
@@ -132,7 +134,7 @@ export function ReadingSettingsContent({
                     <button
                       type="button"
                       className="link-button"
-                      onClick={() => onOpenThemes('palette')}
+                      onClick={() => onOpenThemes('palette', activePaletteScope ?? undefined)}
                     >
                       {'테마와 색상에서 변경'}
                     </button>

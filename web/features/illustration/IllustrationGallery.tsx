@@ -802,6 +802,7 @@ export function IllustrationGallery({
                         className="secondary"
                         onClick={() => {
                           setError(null);
+                          setNotice(null);
                           setPromoteTarget(selectedItem);
                         }}
                       >
@@ -813,6 +814,7 @@ export function IllustrationGallery({
                         className="secondary"
                         onClick={() => {
                           setError(null);
+                          setNotice(null);
                           setPreviewAssignTarget(selectedItem);
                         }}
                       >
