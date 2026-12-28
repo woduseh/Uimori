@@ -2,7 +2,7 @@ import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
 import { captureThemes, visualReview } from './fixtures/visual-review.js';
 import { test, expect, type APIRequestContext, type Page, type Locator } from '@playwright/test';
 import type { ChatOptionState } from '../core/chat-options.js';
-import type { AcpSession, AcpStatus } from '../core/acp.js';
+import { acpScopeKey, type AcpScope, type AcpSession, type AcpStatus } from '../core/acp.js';
 import type { Content, Library, PromptPreset } from '../core/product.js';
 import { createEmptyNativeCreativeProgram } from '../core/native-creative-program.js';
 import { createEmptyNativeModule } from '../core/native-module.js';
@@ -10,6 +10,7 @@ import { createEmptyNativeWork } from '../core/native-work.js';
 import { type LibraryOrganization, type LibraryFolder } from '../core/library-organization.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
+import { createReadingChat } from './fixtures/personal-workspace.js';
 import {
   createLibraryContent,
   editorChanges,
@@ -967,12 +968,7 @@ test('PROMPTCOMBO_BOT_TOGGLES native Risu bot with customModuleToggle opens clea
   expect(optionsAfter.fixedValues).toEqual({ tone: '2', mk_stage_ui: '1' });
 });
 
-test('Helper panel attaches open library bot context, submits on Ctrl+Enter including IME composition, and unified model roles render cleanly', async ({
-  page,
-  request,
-}) => {
-  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
-  const bot = await createContent(request, `도우미 컨텍스트 봇 ${Date.now()}`);
+async function mockHelperSession(page: Page, scope: AcpScope, accept?: Promise<void>) {
   const sentPayloads: Record<string, unknown>[] = [];
   const fakeSessionId = 'acp-browser-test-session';
 
@@ -994,9 +990,9 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
   );
   const session = () => ({
     id: fakeSessionId,
-    scopeKey: 'library:library:bot',
-    chatId: null,
-    scope: { kind: 'library', workId: 'library:bot' },
+    scopeKey: acpScopeKey(scope),
+    chatId: scope.kind === 'chat' ? scope.chatId : null,
+    scope,
     title: '서재 테스트 대화',
     modelId: null,
     thoughtLevel: null,
@@ -1024,6 +1020,7 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
     if (req.method() === 'POST' && url.pathname === `/api/acp/sessions/${fakeSessionId}/messages`) {
       const payload = req.postDataJSON() as Record<string, unknown>;
       sentPayloads.push(payload);
+      await accept;
       await route.fulfill({
         json: {
           accepted: true,
@@ -1037,8 +1034,137 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
       });
       return;
     }
+    if (req.method() !== 'GET') return route.abort();
     await route.continue();
   });
+  return sentPayloads;
+}
+
+test('Helper panel drops the prompt card target when another editor opens', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const sent = await mockHelperSession(page, { kind: 'library', workId: 'library:prompts' }, held);
+  const prefix = `도우미 대상 ${Date.now()}`;
+  const create = async (title: string) => {
+    const response = await request.post('/api/prompt-presets', {
+      data: { title, role: 'main', program: createDefaultRisuPrompt(title) },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()) as PromptPreset;
+  };
+  const a = await create(`${prefix} 항구`);
+  const b = await create(`${prefix} 도서관`);
+  await page.goto('/');
+  await navigationAction(page, '프롬프트');
+  const panel = page.getByTestId('prompt-library');
+  await panel.getByLabel('프롬프트 검색', { exact: true }).fill(prefix);
+  const attach = async (item: PromptPreset) => {
+    const card = panel.locator(`[data-library-item-id="${item.id}"]`);
+    await card.getByLabel(`${item.title} 메뉴`, { exact: true }).click();
+    await card.getByRole('button', { name: '도우미에게 묻기', exact: true }).click();
+  };
+  const helper = page.locator('#helper-panel');
+  const chip = helper.locator('.acp-handoff-chip');
+  const input = helper.getByLabel('도우미 요청 입력', { exact: true });
+  const send = helper.getByRole('button', { name: '요청 보내기', exact: true });
+  await attach(b);
+  await input.fill('먼저 이 카드를 확인해 줘');
+  await send.click();
+  try {
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ editor: { targetId: b.id } });
+    await attach(a);
+    await expect(chip).toContainText(`편집 자료: ${a.title}`);
+    await input.fill('지금 열린 자료를 검토해 줘');
+    await expect(send).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(send).toBeEnabled();
+  await expect(chip).toContainText(`편집 자료: ${a.title}`);
+  await panel.getByRole('button', { name: `${b.title} 프롬프트 편집`, exact: true }).click();
+  await expect(panel.getByLabel('프롬프트 이름', { exact: true })).toHaveValue(b.title);
+  await expect(chip).toContainText(`열린 프롬프트: ${b.title}`);
+  await input.press('Control+Enter');
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toMatchObject({ editor: { targetId: b.id, title: b.title } });
+});
+
+test('Helper panel protects an unsent request and its attachments before replacing it with lore', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const { chat } = await createReadingChat(request, `도우미 로어 ${Date.now()}`, 1);
+  const sent = await mockHelperSession(page, { kind: 'chat', chatId: chat.id });
+  await page.goto(`/?chat=${chat.id}`);
+  await page.getByRole('button', { name: '원문 보기', exact: true }).click();
+  const prose = page.getByTestId('source-text').first();
+  await expect(prose).toBeVisible();
+  const registerLore = async (offset: number) => {
+    const snippet = await prose.evaluate((body, start) => {
+      const root = body.querySelector('.risu-message-surface')?.shadowRoot ?? body;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const text = node.textContent ?? '';
+        if (text.trim().length < start + 8) continue;
+        node.parentElement?.scrollIntoView({ block: 'center' });
+        window.getSelection()?.setBaseAndExtent(node, start, node, start + 8);
+        document.dispatchEvent(new Event('selectionchange'));
+        return text.slice(start, start + 8).trim();
+      }
+      throw new Error('선택할 원고가 없어요.');
+    }, offset);
+    await page.getByTestId('selection-register-lore').click();
+    return snippet;
+  };
+  const helper = page.locator('#helper-panel');
+  const input = helper.getByLabel('도우미 요청 입력', { exact: true });
+  const confirm = page.getByRole('alertdialog', { name: '도우미 요청을 바꿀까요?' });
+  const first = await registerLore(0);
+  await expect(input).toHaveValue(/다음 본문 발췌/);
+  expect(await input.inputValue()).toContain(first);
+  await expect(confirm).toBeHidden();
+
+  await input.fill('작성 중인 요청');
+  await helper.locator('input[type="file"]').setInputFiles({
+    name: '기존.png',
+    mimeType: 'image/png',
+    buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 4, height: 4 } }),
+  });
+  const attachment = helper.getByRole('img', { name: '기존.png' });
+  await expect(attachment).toBeVisible();
+  await registerLore(1);
+  await confirm.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(input).toHaveValue('작성 중인 요청');
+  await expect(attachment).toBeVisible();
+  await input.fill('');
+  const next = await registerLore(2);
+  await confirm.getByRole('button', { name: '요청 바꾸기' }).click();
+  await expect(attachment).toBeHidden();
+  expect(await input.inputValue()).toContain(next);
+  expect(sent).toHaveLength(0);
+  await input.press('Control+Enter');
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).not.toHaveProperty('images');
+  expect(sent[0]).not.toHaveProperty('editor');
+  expect(sent[0]).not.toHaveProperty('selection');
+});
+
+test('Helper panel attaches open library bot context, submits on Ctrl+Enter including IME composition, and unified model roles render cleanly', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const bot = await createContent(request, `도우미 컨텍스트 봇 ${Date.now()}`);
+  const sentPayloads = await mockHelperSession(page, { kind: 'library', workId: 'library:bot' });
 
   await page.goto('/');
   await navigationAction(page, '서재');

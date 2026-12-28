@@ -16,6 +16,7 @@ import {
   validateIllustrationPreset,
 } from '../../../core/illustration-presets.js';
 import type { IllustrationSettingsView } from '../../../core/illustration.js';
+import type { SettingScope } from '../settings/settings-categories.js';
 import type { Library } from '../../../core/product.js';
 import { ValidationError } from '../../../core/validation-error.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -57,6 +58,7 @@ import {
 } from './illustration-preset-import.js';
 import {
   ILLUSTRATION_GENERATOR_META,
+  SCOPE_SOURCE_LABELS,
   type IllustrationPresetGeneratorFilter,
   hasIllustrationPresetFolder,
   type IllustrationPresetOrganizationAction,
@@ -87,6 +89,7 @@ export function IllustrationPresetSettings({
   library,
   environment,
   scope,
+  initialScope = 'global',
   onDirtyChange,
   onSaveHandlerChange,
   onGeneratorChange,
@@ -94,12 +97,13 @@ export function IllustrationPresetSettings({
   library: Library;
   environment: IllustrationSettingsView | null;
   scope: IllustrationPresetScope;
+  initialScope?: SettingScope;
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   onGeneratorChange?: (generator: IllustrationPresetGenerator) => void;
 }) {
   const queryClient = useQueryClient();
-  const [target, setTarget] = useState<'global' | 'bot' | 'chat'>('global');
+  const [target, setTarget] = useState<SettingScope>(initialScope);
   const [generatorFilter, setGeneratorFilter] = useState<IllustrationPresetGeneratorFilter>('all');
   const [folderFilter, setFolderFilter] = useState<'all' | 'pinned' | 'uncategorized' | string>(
     'all'
@@ -176,11 +180,19 @@ export function IllustrationPresetSettings({
         recoveryLoaded.current = true;
         if (!found?.model?.draft) return;
         const recovered = found.model.draft;
+        const initialPreviewImageHash = recovered.initialPreviewImageHash ?? null;
+        // Older buffers used a null hash for both removal and a lost file.
+        // Keep the saved preview unless we know removal was intentional.
+        const needsPreviewFile =
+          recovered.needsPreviewFile ?? (!!initialPreviewImageHash && !recovered.previewImageHash);
         setDraft({
           ...recovered,
-          previewImageHash: recovered.previewImageHash ?? null,
-          initialPreviewImageHash: recovered.initialPreviewImageHash ?? null,
+          previewImageHash: needsPreviewFile
+            ? initialPreviewImageHash
+            : (recovered.previewImageHash ?? null),
+          initialPreviewImageHash,
           pendingPreviewFile: null,
+          needsPreviewFile,
         });
         setBaseline(found.model.baseline ?? '');
         setNotice('저장하지 않은 삽화 프리셋 초안을 복구했어요.');
@@ -199,7 +211,8 @@ export function IllustrationPresetSettings({
       void writeRecovery(PRESET_RECOVERY_KEY, undefined).catch(() => {});
       return;
     }
-    const { pendingPreviewFile: _file, ...serializableDraft } = draft;
+    const { pendingPreviewFile, ...serializableDraft } = draft;
+    serializableDraft.needsPreviewFile = !!pendingPreviewFile || !!draft.needsPreviewFile;
     const timer = setTimeout(() => {
       void writeRecovery(PRESET_RECOVERY_KEY, {
         revision: draft.revision ?? null,
@@ -222,7 +235,7 @@ export function IllustrationPresetSettings({
   const catalog = catalogQuery.data ?? null;
   const loadError = catalogQuery.error ? messageOf(catalogQuery.error) : null;
   const refresh = useCallback(async () => {
-    await queryClient.fetchQuery({
+    return queryClient.fetchQuery({
       queryKey: queryKeys.illustrationPresets,
       queryFn: ({ signal }) =>
         callEndpoint(
@@ -418,6 +431,20 @@ export function IllustrationPresetSettings({
   }
 
   useSettingsSaveHandler(onSaveHandlerChange, () => save());
+
+  function selectDraftPreview(imageHash: string | null, file: File | null = null) {
+    setDraft((current) =>
+      current
+        ? {
+            ...current,
+            previewImageHash: imageHash,
+            pendingPreviewFile: file,
+            needsPreviewFile: false,
+          }
+        : current
+    );
+    setNotice(null);
+  }
 
   function openEditorDraft(preset?: IllustrationPreset, copy = false) {
     resetEditorDetails();
@@ -625,13 +652,17 @@ export function IllustrationPresetSettings({
         presetId,
         expectedRevision: p.revision,
       });
-      await refresh();
+      const updated = await refresh();
+      const applied = resolveEffectiveIllustrationPreset(updated, scope);
+      const change = presetId === null ? '지정을 해제했어요.' : '선택을 저장했어요.';
+      const overrides =
+        (applied.source === 'chat' && target !== 'chat') ||
+        (applied.source === 'bot' && target === 'global');
       setNotice(
-        presetId === null
-          ? target === 'global'
-            ? '기본값 지정을 해제했어요.'
-            : '상위 설정을 따르도록 되돌렸어요.'
-          : '다음 생성부터 적용돼요.'
+        `${SCOPE_SOURCE_LABELS[target]} 프리셋 ${change}` +
+          (overrides
+            ? ` ${SCOPE_SOURCE_LABELS[applied.source]}에 따로 지정한 프리셋이 우선해요.`
+            : '')
       );
     });
 
@@ -698,18 +729,8 @@ export function IllustrationPresetSettings({
             setError(null);
             setPreviewTarget({ mode: 'draft' });
           }}
-          onPickPreviewFile={(file) => {
-            setDraft((current) =>
-              current ? { ...current, previewImageHash: null, pendingPreviewFile: file } : current
-            );
-            setNotice(null);
-          }}
-          onClearPreview={() => {
-            setDraft((current) =>
-              current ? { ...current, previewImageHash: null, pendingPreviewFile: null } : current
-            );
-            setNotice(null);
-          }}
+          onPickPreviewFile={(file) => selectDraftPreview(null, file)}
+          onClearPreview={() => selectDraftPreview(null)}
           onInspectPreview={(imageSrc) =>
             setLightbox({
               title: draft.model.title.trim() || '새 삽화 프리셋',
@@ -869,12 +890,7 @@ export function IllustrationPresetSettings({
         uploadMode={previewTarget?.mode === 'draft' ? 'defer-file' : 'immediate'}
         onSelectHash={async (imageHash) => {
           if (previewTarget?.mode === 'draft') {
-            setDraft((current) =>
-              current
-                ? { ...current, previewImageHash: imageHash, pendingPreviewFile: null }
-                : current
-            );
-            setNotice(null);
+            selectDraftPreview(imageHash);
             return true;
           }
           if (previewTarget?.mode !== 'card') return false;
@@ -886,12 +902,7 @@ export function IllustrationPresetSettings({
               : `‘${illustrationPresetTitle(targetPreset)}’ 그림체 미리보기를 해제했어요.`
           );
         }}
-        onSelectFile={(file) => {
-          setDraft((current) =>
-            current ? { ...current, previewImageHash: null, pendingPreviewFile: file } : current
-          );
-          setNotice(null);
-        }}
+        onSelectFile={(file) => selectDraftPreview(null, file)}
         onClose={() => setPreviewTarget(null)}
       />
 

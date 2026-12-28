@@ -1,4 +1,4 @@
-import type { SettingTarget } from '../settings/settings-categories.js';
+import type { SettingScope, SettingTarget } from '../settings/settings-categories.js';
 import { libraryEndpoints } from '#contracts';
 import {
   createContext,
@@ -104,11 +104,7 @@ export type WorkspaceActions = {
   importChat: (bot: Content) => void;
   openChatSettings: (section?: ChatSettingsSection, target?: SettingTarget) => void;
   openAppSettings: () => void;
-  openSettingsTab: (
-    tab?: string,
-    target?: SettingTarget,
-    themeScope?: 'global' | 'bot' | 'chat'
-  ) => void;
+  openSettingsTab: (tab?: string, target?: SettingTarget, selectionScope?: SettingScope) => void;
   openBotThemeSettings: (bot: Pick<Content, 'id' | 'title'>) => void;
   openConnectionsSettings: () => void;
   openModelSettings: () => void;
@@ -800,8 +796,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       openChatSettings: (section, target) =>
         dispatch({ type: 'OPEN_CHAT_SETTINGS', section, target }),
       openAppSettings,
-      openSettingsTab: (tab, target, themeScope) =>
-        dispatch({ type: 'OPEN_SETTINGS', tab, target, themeScope }),
+      openSettingsTab: (tab, target, selectionScope) =>
+        dispatch({ type: 'OPEN_SETTINGS', tab, target, selectionScope }),
       openBotThemeSettings: (bot) =>
         dispatch({
           type: 'OPEN_SETTINGS',
@@ -840,10 +836,10 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       askTaskHelper: (scope, kind, id) => {
         dispatch({
           type: 'HANDOFF_TO_HELPER',
-          scopeOverride: scope,
           closeModal: true,
           handoff: {
             kind: 'draft',
+            pinScope: true,
             epoch: ++helperHandoffEpoch.current,
             key: crypto.randomUUID(),
             text: `이 작업의 실패 원인을 확인해 주세요. 작업 종류: ${kind}, 작업 ID: ${id}.`,

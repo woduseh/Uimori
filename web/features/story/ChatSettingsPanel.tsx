@@ -6,6 +6,7 @@ import { useSettingTarget } from '../settings/useSettingTarget.js';
 import {
   chatCategories,
   chatSettingsEntries,
+  type SettingScope,
   type SettingTarget,
 } from '../settings/settings-categories.js';
 import { formatNumber } from '../../lib/format.js';
@@ -81,7 +82,7 @@ export function ChatSettingsPanel({
   initialTarget?: SettingTarget;
   onOpenUserNotes: () => void;
   onOpenAuthorNote?: () => void;
-  onGlobalSettings: (section: 'models' | 'prompts' | 'illustrations') => void;
+  onGlobalSettings: (section: 'models' | 'prompts' | 'illustrations', scope?: SettingScope) => void;
 }) {
   const draft = useComposerDraftText(state.composerDraft);
   const requestedSection =
@@ -667,7 +668,7 @@ export function ChatSettingsPanel({
           scopeKey={state.selected}
           scope={{ chatId: state.selected, botId: detail.chat.botId }}
           onClose={() => setIllustrationPickerOpen(false)}
-          onManage={() => requestClose(() => onGlobalSettings('illustrations'))}
+          onManage={(scope) => requestClose(() => onGlobalSettings('illustrations', scope))}
         />
       )}
     </>

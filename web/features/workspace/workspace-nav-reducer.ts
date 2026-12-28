@@ -1,4 +1,4 @@
-import type { SettingTarget } from '../settings/settings-categories.js';
+import type { SettingScope, SettingTarget } from '../settings/settings-categories.js';
 import type { AcpScope, AcpSelectionPayload } from '../../../core/acp.js';
 import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { EditorFocus } from '../../../core/editor-focus.js';
@@ -24,6 +24,7 @@ export type HelperHandoff =
       key: string;
       text: string;
       scope: AcpScope;
+      pinScope?: boolean;
       conversationId?: string;
     }
   | ({
@@ -73,7 +74,7 @@ export type WorkspaceModal =
       tab?: string;
       target?: SettingTarget;
       themeTarget?: BotThemeTarget;
-      themeScope?: 'global' | 'bot' | 'chat';
+      selectionScope?: SettingScope;
       returnToNew: NewStoryModal | null;
     }
   | { kind: 'reading' }
@@ -176,7 +177,7 @@ export type WorkspaceNavAction =
       tab?: string;
       target?: SettingTarget;
       themeTarget?: BotThemeTarget;
-      themeScope?: 'global' | 'bot' | 'chat';
+      selectionScope?: SettingScope;
       fromNewStory?: boolean;
     }
   | { type: 'CLOSE_SETTINGS' }
@@ -196,11 +197,11 @@ export type WorkspaceNavAction =
       type: 'HANDOFF_TO_HELPER';
       handoff: HelperHandoff;
       clearResource?: boolean;
-      scopeOverride?: AcpScope;
       closeModal?: boolean;
     }
+  | { type: 'APPLY_HELPER_DRAFT'; scope: AcpScope | null }
   | { type: 'ASK_HELPER_RESOURCE'; resource: WorkspaceResourceRef }
-  | { type: 'CLEAR_HELPER_RESOURCE' }
+  | { type: 'CLEAR_HELPER_RESOURCE'; sentResource?: WorkspaceResourceRef }
   | { type: 'REQUEST_HELPER_SEARCH'; openNavDrawer?: boolean }
   | { type: 'SELECT_STORY_CHAT' }
   | { type: 'OPEN_CHAT_WORKSPACE' }
@@ -365,7 +366,7 @@ export function workspaceNavReducer(
           tab: action.tab,
           target: action.target,
           themeTarget: action.themeTarget,
-          themeScope: action.themeScope,
+          selectionScope: action.selectionScope,
           returnToNew,
         },
       };
@@ -471,9 +472,12 @@ export function workspaceNavReducer(
           mounted: true,
           handoff: action.handoff,
           resource: action.clearResource ? null : state.helper.resource,
-          scope: action.scopeOverride !== undefined ? action.scopeOverride : state.helper.scope,
         },
       };
+
+    case 'APPLY_HELPER_DRAFT':
+      // A cancelled replacement must keep both the original attachments and their destination.
+      return { ...state, helper: { ...state.helper, resource: null, scope: action.scope } };
 
     case 'ASK_HELPER_RESOURCE':
       return {
@@ -488,7 +492,9 @@ export function workspaceNavReducer(
       };
 
     case 'CLEAR_HELPER_RESOURCE':
-      return state.helper.resource === null
+      // Picking even the same card again while a message is in flight creates a new attachment.
+      return state.helper.resource === null ||
+        (action.sentResource && state.helper.resource !== action.sentResource)
         ? state
         : { ...state, helper: { ...state.helper, resource: null } };
 

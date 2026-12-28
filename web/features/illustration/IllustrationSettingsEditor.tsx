@@ -22,6 +22,7 @@ import { RefreshIcon } from '../../ui/ui-icons.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import type { Library, ModelRef } from '../../../core/product.js';
 import type { IllustrationSettingsView } from '../../../core/illustration.js';
+import type { SettingScope } from '../settings/settings-categories.js';
 import {
   NOVELAI_NOISE_SCHEDULES,
   NOVELAI_REFERENCE_ANLAS,
@@ -1305,6 +1306,7 @@ const illustrationSections = ['presets', 'environment'] as const;
 export function IllustrationSettingsEditor({
   library,
   scope,
+  initialScope,
   onDirtyChange,
   onSaveHandlerChange,
   onOpenModels,
@@ -1312,6 +1314,7 @@ export function IllustrationSettingsEditor({
 }: {
   library: Library;
   scope: IllustrationPresetScope;
+  initialScope?: SettingScope;
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   onOpenModels?: () => void;
@@ -1335,6 +1338,7 @@ export function IllustrationSettingsEditor({
         library={library}
         environment={environment}
         scope={scope}
+        initialScope={initialScope}
         onGeneratorChange={setActiveGenerator}
         onDirtyChange={setPresetsDirty}
         onSaveHandlerChange={group.registrations.presets}

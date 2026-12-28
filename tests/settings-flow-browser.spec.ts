@@ -1,0 +1,137 @@
+import { expect, test } from '@playwright/test';
+import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION } from '../core/chat-backup.js';
+import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
+import { fixtureBotInput } from './fixtures/chat.js';
+import { createReadingChat } from './fixtures/personal-workspace.js';
+import {
+  navigationAction,
+  selectChatSettingsSection,
+  selectSettingsSection,
+  visibleNavigation,
+} from './ui-navigation.js';
+
+test('an uncertain backup keeps its file and request until explicitly cancelled', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '백업과 복원');
+  const uploads: { backup: { title: string }; idempotencyKey: string }[] = [];
+  await page.route('**/api/chats/import-backup', async (route) => {
+    uploads.push(route.request().postDataJSON());
+    await route.abort('failed');
+  });
+  const input = page.getByLabel('백업 파일 선택', { exact: true });
+  const choose = (title: string) =>
+    input.setInputFiles({
+      name: title + '.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          format: CHAT_BACKUP_FORMAT,
+          version: CHAT_BACKUP_VERSION,
+          title,
+          chats: [{ transcript: { entries: [] } }],
+          resources: { contents: [] },
+        })
+      ),
+    });
+  const apply = page.getByRole('button', { name: '새 채팅으로 가져오기', exact: true });
+  const retry = page.getByRole('button', { name: '같은 요청으로 다시 확인', exact: true });
+  await choose('A');
+  await apply.click();
+  await expect(retry).toBeEnabled();
+  await expect(input).toBeDisabled();
+  await retry.click();
+  await expect(retry).toBeEnabled();
+  expect(uploads).toHaveLength(2);
+  expect(uploads[1]).toEqual(uploads[0]);
+  await page.getByRole('button', { name: '선택 취소', exact: true }).click();
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue('');
+  await choose('B');
+  await apply.click();
+  await expect(retry).toBeEnabled();
+  expect(uploads.map((u) => u.backup.title)).toEqual(['A', 'A', 'B']);
+  expect(uploads[2]!.idempotencyKey).not.toBe(uploads[0]!.idempotencyKey);
+});
+
+test('new chat keeps its form only across a model settings round trip', async ({
+  page,
+  request,
+}) => {
+  const botName = '항구의 등대 ' + Date.now();
+  const bot = await request.post('/api/content', { data: fixtureBotInput(botName) });
+  expect(bot.ok()).toBe(true);
+  const creates: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/chats')
+      creates.push(req.url());
+  });
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await page.goto('/');
+  const open = async () => {
+    await visibleNavigation(page);
+    await page
+      .getByRole('dialog', { name: '탐색', exact: true })
+      .getByRole('button', { name: '새 채팅', exact: true })
+      .click();
+  };
+  await open();
+  const form = page.getByRole('dialog', { name: '새 채팅', exact: true });
+  const botPicker = form.getByRole('button', { name: '시작할 봇', exact: true });
+  await botPicker.click();
+  const picker = page.getByRole('dialog', { name: '시작할 봇', exact: true });
+  await picker.getByRole('searchbox').fill(botName);
+  await picker.getByRole('button', { name: new RegExp(botName) }).click();
+  const more = form.getByText('모듈 또는 채팅 제목', { exact: true });
+  await more.click();
+  const title = form.getByLabel('새 채팅 제목');
+  await title.fill('항구의 마지막 편지');
+  await form.getByRole('button', { name: '역할별 모델', exact: true }).click();
+  await expect(page.getByRole('region', { name: '역할별 모델 설정', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '설정 닫기', exact: true }).click();
+  await expect(title).toBeVisible();
+  await expect(title).toHaveValue('항구의 마지막 편지');
+  await expect(botPicker).toContainText(botName);
+  await form.getByRole('button', { name: '새 채팅 닫기', exact: true }).click();
+  await expect(form).toBeHidden();
+  await open();
+  await more.click();
+  await expect(title).toHaveValue('');
+  expect(creates).toEqual([]);
+});
+
+test('illustration scope follows both picker routes and ordinary settings stay global', async ({
+  page,
+  request,
+}) => {
+  const { chat } = await createReadingChat(request, '범위 확인', 1);
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/?chat=' + chat.id);
+  const chatSettings = page.getByRole('button', { name: '채팅 설정', exact: true });
+  await expect(chatSettings).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: '명령 팔레트' });
+  await palette.getByRole('combobox').fill('삽화 프리셋 선택');
+  await palette.getByRole('option', { name: '삽화 프리셋 선택', exact: true }).click();
+  const manage = page.getByRole('button', { name: '프리셋 관리와 폴더 편집', exact: true });
+  const target = (name: string) =>
+    page
+      .getByRole('radiogroup', { name: '삽화 프리셋 적용 범위' })
+      .getByRole('radio', { name, exact: true });
+  const close = page.getByRole('button', { name: '설정 닫기', exact: true });
+  await manage.click();
+  await expect(target('현재 채팅')).toBeChecked();
+  await close.click();
+  await chatSettings.click();
+  await selectChatSettingsSection(page, '이미지');
+  await page.getByRole('button', { name: '프리셋 변경', exact: true }).click();
+  await page.getByRole('radio', { name: '이 봇 기본', exact: true }).click();
+  await manage.click();
+  await expect(target('현재 봇')).toBeChecked();
+  await close.click();
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '삽화');
+  await expect(target('전체 기본값')).toBeChecked();
+});
