@@ -6,7 +6,9 @@ import { detachAttemptUsage, inferUsageKind } from '../server/providers/usage-ac
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import type { WireRecord, ProviderResult } from '../core/transport.js';
-import { createTestStore } from './fixtures/story.js';
+import { createTestStore, queued } from './fixtures/story.js';
+import { executeDbQuery } from '../server/db/db-query.js';
+import { executeMcpTool } from '../server/helper/mcp-tools.js';
 
 const query = { from: '2026-09-27', to: '2026-09-27' };
 
@@ -228,6 +230,195 @@ test('ephemeral attempts retain a safe failure code, but deletion prevents late 
   const detached = store.db.prepare('SELECT * FROM attempts WHERE id=?').get(late)!;
   expect(detached).toMatchObject({ chat_id: null, error: null, request: '{}' });
   expect(JSON.parse(String(detached.response))).not.toHaveProperty('error');
+});
+
+test('writing rollup pairs token samples, distinguishes missing cache data and excludes non-writing attempts', () => {
+  const store = createTestStore();
+  const input = wire({ protocol: 'vertex-gemini-v1', pricingSnapshot: undefined });
+  const record = (tokens: number, raw: ProviderResult['usage']['raw']) => {
+    const output = result(0.25);
+    return add(store, null, input, {
+      ...output,
+      usage: { ...output.usage, inputTokens: tokens, raw },
+    });
+  };
+  record(3000, { total_input_tokens: 3000, total_cached_tokens: 2400, total_thought_tokens: 35 });
+  record(1000, { total_input_tokens: 1000 });
+  record(500, { total_input_tokens: 500, total_cached_tokens: null });
+  record(400, { total_input_tokens: 400, total_cached_tokens: 800 });
+  record(500, null);
+  const synthetic = record(1, { total_input_tokens: 1 });
+  store.db.prepare('UPDATE attempts SET is_synthetic=1 WHERE id=?').run(synthetic);
+  add(store, null, wire({ agentId: 'advisor' }));
+  add(store, null, wire(), result(), '2026-09-27T15:00:00.000Z');
+  expect(readHelperUsage(store, { ...query, breakdown: 'writing' })).toMatchObject({
+    totals: { calls: 6 },
+    writing: [
+      {
+        phase: null,
+        indexMode: null,
+        toolRound: null,
+        calls: 5,
+        cacheSamples: 2,
+        cacheSampleInputTokens: 4000,
+        cacheReadTokens: 2400,
+        cacheReadFraction: 0.6,
+        reportedUsd: 1.25,
+        cacheWriteSamples: 0,
+        cacheWriteTokens: null,
+        reasoningTokens: 35,
+        reasoningSamples: 1,
+        entityReads: null,
+      },
+    ],
+  });
+  expect(readHelperUsage(store, { ...query, breakdown: 'all' })).not.toHaveProperty('writing');
+});
+
+test('agent writing breakdown and SQL retain only measurements after cleanup and lose linkage on deletion', async () => {
+  const store = createTestStore();
+  const chat = createFixtureChat(store, 'PRIVATE_CANARY');
+  const run = queued(store, chat.id);
+  store.startRun(run.id);
+  const index = {
+    mode: 'full' as const,
+    workId: 'fixture-work',
+    workRevision: 3,
+    tokens: 8234,
+    entities: 47,
+    indexed: 47,
+  };
+  const receipt = {
+    version: 1 as const,
+    model: { modelId: 'usage-model', title: 'PRIVATE_CANARY' },
+    prompt: null,
+    persona: null,
+    summary: null,
+  };
+  const tools = {
+    calls: 2,
+    denied: 0,
+    searches: 0,
+    reads: 2,
+    entityReads: 2,
+    entityItems: 4,
+    entityResultTokens: 3456,
+    entityOnly: true,
+  };
+  for (const writer of [
+    { phase: 'initial' as const, index },
+    { phase: 'tools' as const, index, tools },
+    {
+      phase: 'tools' as const,
+      index,
+      tools: { ...tools, calls: 3, searches: 1, entityOnly: false },
+    },
+  ]) {
+    const id = store.attempts.start(
+      chat.id,
+      run.id,
+      null,
+      wire({
+        requestReceipt: { ...receipt, writer },
+        requestContext: { estimatedInputTokens: 9010, inputTokenLimit: 24000 },
+      })
+    );
+    store.attempts.finish(id, { ...result(0.02), timing: { firstTextMs: 67 } });
+    store.db
+      .prepare('UPDATE attempts SET started_at=? WHERE id=?')
+      .run('2026-09-26T15:00:00.000Z', id);
+  }
+  store.completeRun(run.id, 'PRIVATE_CANARY', {
+    modelCalls: 3,
+    inputTokens: 3000,
+    outputTokens: 300,
+    costUsd: 0.06,
+  });
+  const report = await executeMcpTool(
+    'settings_manage',
+    { action: 'usage_read', groupBy: 'writing', ...query },
+    {
+      store,
+      signal: new AbortController().signal,
+      chatChanged: () => {},
+      chatDeleted: () => {},
+      sceneChanged: () => {},
+    }
+  );
+  expect(report.isError).not.toBe(true);
+  expect(JSON.stringify(report)).not.toContain('PRIVATE_CANARY');
+  const parsed = JSON.parse((report.content as { text: string }[])[0]!.text);
+  expect(parsed.writing).toHaveLength(3);
+  expect(parsed.writing).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        phase: 'initial',
+        calls: 1,
+        linkedRuns: 1,
+        indexMode: 'full',
+        indexTokens: 8234,
+        toolRound: null,
+        cacheReadFraction: 0,
+      }),
+      expect.objectContaining({
+        phase: 'tools',
+        toolRound: 'entity-only',
+        calls: 1,
+        toolCalls: 2,
+        entityReads: 2,
+        entityItems: 4,
+        entityResultTokens: 3456,
+        avgFirstTextMs: 67,
+      }),
+      expect.objectContaining({
+        phase: 'tools',
+        toolRound: 'mixed',
+        calls: 1,
+        knowledgeSearches: 1,
+        entityReads: 2,
+      }),
+    ])
+  );
+  const read = () =>
+    executeDbQuery(store.path, { sql: `SELECT * FROM agent_usage WHERE entity_only=1` });
+  const detail = read();
+  expect(detail).toMatchObject({
+    rows: [
+      {
+        run_id: run.id,
+        writer_phase: 'tools',
+        work_id: 'fixture-work',
+        work_revision: 3,
+        entity_index_mode: 'full',
+        entity_count: 47,
+        indexed_entities: 47,
+        entity_index_tokens: 8234,
+        entity_reads: 2,
+        input_token_limit: 24000,
+        estimated_input_tokens: 9010,
+        first_text_ms: 67,
+        entity_items: 4,
+        entity_result_tokens: 3456,
+      },
+    ],
+  });
+  expect(JSON.stringify(detail)).not.toContain('PRIVATE_CANARY');
+  deleteChat(store, chat.id);
+  expect(read()).toMatchObject({ rows: [] });
+  expect(readHelperUsage(store, { ...query, breakdown: 'writing' })).toMatchObject({
+    totals: parsed.totals,
+    writing: [
+      {
+        calls: 3,
+        linkedRuns: 0,
+        phase: null,
+        indexMode: null,
+        cacheSamples: 0,
+        cacheReadFraction: null,
+        entityReads: null,
+      },
+    ],
+  });
 });
 
 test('CSV exports one grouping, includes coverage columns and neutralizes spreadsheet formulas in model IDs', () => {

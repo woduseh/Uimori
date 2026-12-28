@@ -59,6 +59,7 @@ import {
 } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { USAGE_BREAKDOWNS, usageReport, usageReportDate } from '../providers/usage-report.js';
+import { writingUsage } from './writing-usage.js';
 import {
   chatOperations,
   personalWorkspaceOperations,
@@ -445,7 +446,7 @@ export function readHelperUsage(store: Store, value: unknown) {
   const breakdown =
     args.breakdown === undefined
       ? undefined
-      : choice(args.breakdown, [...USAGE_BREAKDOWNS, 'all'], 'usage breakdown');
+      : choice(args.breakdown, [...USAGE_BREAKDOWNS, 'all', 'writing'], 'usage breakdown');
   const todayKst = usageReportDate(new Date().toISOString()).date;
   const to = args.to === undefined ? todayKst : args.to;
   const from =
@@ -456,9 +457,14 @@ export function readHelperUsage(store: Store, value: unknown) {
             .toISOString()
             .slice(0, 10)
       : args.from;
+  const range = parseInput(personalWorkspaceOperations.readUsage.input, { from, to });
+  if (breakdown === 'writing') {
+    const report = usageReport(store, range, []);
+    return { ...report, writing: writingUsage(store, report) };
+  }
   return usageReport(
     store,
-    parseInput(personalWorkspaceOperations.readUsage.input, { from, to }),
+    range,
     breakdown === 'all' ? USAGE_BREAKDOWNS : breakdown ? [breakdown] : []
   );
 }

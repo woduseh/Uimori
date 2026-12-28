@@ -50,9 +50,9 @@ import {
 } from './main-request.js';
 import { compactableRead, compactToolReads } from '../story/context-tool-compaction.js';
 import { requestLore } from './request-lore.js';
-import type { MainContextParts } from '../../core/scene-usage.js';
+import type { MainContextParts, WriterUsage } from '../../core/scene-usage.js';
 import { continuedContextParts, mainContextParts } from '../story/context-parts.js';
-import { requestReceipt } from './request-receipt.js';
+import { requestReceipt, writerToolUsage } from './request-receipt.js';
 import { finishUncertainAttempt, uncertainAttemptResult } from '../providers/usage-accounting.js';
 import {
   extractTrailingNarrativeWriteback,
@@ -70,6 +70,7 @@ export type MainResult = {
 };
 export type MainHooks = {
   fixture?: FixtureGeneration;
+  retry?: boolean;
   prepareRequest?: (request: ProviderRequest, usage: Usage) => Promise<ProviderRequest>;
   initialUsage?: Usage;
   reserveCalls?: number;
@@ -125,6 +126,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
   let completedToolHistory: ToolEvent[] = [];
   let lastUnhelpfulRead: string | undefined;
   const results: ToolEvent[] = [];
+  let precedingTools: WriterUsage['tools'];
   const maxCalls = fixed.settings.maxCalls;
   let mainCalls = 0;
   const completedCallIds = new Set<string>();
@@ -231,6 +233,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
   const executeCalls = async (
     offered: ProviderRequest['stable']['tools'],
     result: ProviderResult,
+    attemptId: string | undefined,
     signal: AbortSignal = hooks.signal
   ): Promise<MainResult | undefined> => {
     const callIds = new Set(results.map((event) => event.callId));
@@ -246,7 +249,12 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         content = call.arguments.content;
       const fresh = !replayEvents.has(JSON.stringify([call.id, call.name]));
       if (fresh)
-        await hooks.onToolStart?.({ callId: call.id, name: call.name, args: call.arguments });
+        await hooks.onToolStart?.({
+          callId: call.id,
+          name: call.name,
+          args: call.arguments,
+          attemptId,
+        });
       if (
         !storySubmissionEnabled(fixed) ||
         terminals.length !== 1 ||
@@ -267,7 +275,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
               denied: true,
               result: { code: 'INVALID_STORY_SUBMISSION' },
             },
-            { elapsedMs: performance.now() - started, diagnosticArgs: call.arguments }
+            { attemptId, elapsedMs: performance.now() - started, diagnosticArgs: call.arguments }
           );
         return fail('INVALID_STORY_SUBMISSION');
       }
@@ -307,6 +315,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       };
       if (
         !(await persistOrReplay(event, {
+          attemptId,
           elapsedMs: performance.now() - started,
           diagnosticArgs: call.arguments,
         }))
@@ -335,7 +344,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       const action = { callId: call.id, name: call.name, args: call.arguments };
       const saved = takeReplay(call.id, call.name);
       const started = performance.now();
-      if (!saved) await hooks.onToolStart?.(action);
+      if (!saved) await hooks.onToolStart?.({ ...action, attemptId });
       if (saved) {
         entries.push({ action, saved, started, promise: Promise.resolve(saved) });
         continue;
@@ -392,6 +401,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       results.push(event);
       if (!saved)
         await hooks.onToolEvent(structuredClone(event), {
+          attemptId,
           elapsedMs: performance.now() - started,
           originalResultChars,
         });
@@ -640,7 +650,10 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         attemptId = await hooks.onAttemptStart(
           {
             ...wire,
-            requestReceipt: requestReceipt(fixed, wire),
+            requestReceipt: requestReceipt(fixed, wire, {
+              retry: hooks.retry,
+              tools: precedingTools,
+            }),
             ...(requestContext && { requestContext }),
             requestLore: requestLore(fixed, request, wire, {
               pinned: input.pinnedSources ?? [],
@@ -713,6 +726,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
                 priceRevision: null,
               },
             },
+            attemptId,
             signal
           );
           if (terminal) {
@@ -808,7 +822,11 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       !(terminalSubmit && result.toolCalls.some((call) => call.name === 'story.submit'))
     )
       return fail('MODEL_CALL_BUDGET_EXHAUSTED');
-    const terminal = await executeCalls(request.stable.tools, result, hooks.signal);
+    const start = results.length;
+    const terminal = await executeCalls(request.stable.tools, result, attemptId);
     if (terminal) return terminal;
+    // The next request may replay all earlier results or compact them away.
+    // Attribute just this round to the next wire, once even for parallel calls.
+    precedingTools = writerToolUsage(results.slice(start));
   }
 }

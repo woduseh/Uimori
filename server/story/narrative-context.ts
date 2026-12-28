@@ -60,6 +60,7 @@ import type { NativeOpeningStaging, NativeWork } from '../../core/native-work.js
 import type { PackageStartSnapshot } from '../../core/package-start.js';
 import { sceneInContext } from '../../core/scene-context.js';
 import { sha256Hex } from '../../core/sha256.js';
+import { countTextTokens } from '../../core/text-tokens.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { selectVoicesForCast } from '../../core/voice-selection.js';
@@ -700,7 +701,18 @@ export function resolveNarrativeContext(
     cast: castResult.cast,
     ...(castResult.activeLocationId ? { activeLocationId: castResult.activeLocationId } : {}),
     canonEntityIndexMd,
-    ...(canonEntityIndexMd ? { indexedEntityResourceIds } : {}),
+    ...(canonEntityIndexMd
+      ? {
+          indexedEntityResourceIds,
+          entityIndexTelemetry: {
+            mode:
+              canon.staticSheetEntityIds.length === visible.entities.length ? 'full' : 'compact',
+            tokens: countTextTokens(canonEntityIndexMd),
+            entities: visible.entities.length,
+            indexed: indexedEntityIds.length,
+          },
+        }
+      : {}),
     ...(Object.keys(entityResourceAliases).length > 0 ? { entityResourceAliases } : {}),
     turnFrameMd,
     turnFrameTelemetry,

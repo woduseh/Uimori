@@ -75,6 +75,13 @@ export type TurnFrameTelemetry = {
   };
 };
 
+export type EntityIndexTelemetry = {
+  mode: 'full' | 'compact';
+  tokens: number;
+  entities: number;
+  indexed: number;
+};
+
 export type FrozenNarrativeInput = {
   workId: string;
   workRevision: number;
@@ -87,6 +94,7 @@ export type FrozenNarrativeInput = {
   cast: readonly CastSelection[];
   activeLocationId?: string;
   canonEntityIndexMd: string;
+  entityIndexTelemetry?: EntityIndexTelemetry;
   /** Exact `entity:${workId}:${entityId}` resource IDs rendered inside `canonEntityIndexMd` before the token cutoff. */
   indexedEntityResourceIds?: readonly string[];
   /** Post-visibility short stable reference aliases (`entity:<slug>`) mapped to canonical `entity:${workId}:${entityId}` IDs. */
