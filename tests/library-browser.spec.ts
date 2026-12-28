@@ -1133,6 +1133,11 @@ test('Helper panel protects an unsent request and its attachments before replaci
   expect(await input.inputValue()).toContain(first);
   await expect(confirm).toBeHidden();
 
+  // Replacing an untouched auto-filled template does not interrupt with a confirmation dialog.
+  const replaced = await registerLore(1);
+  await expect(confirm).toBeHidden();
+  expect(await input.inputValue()).toContain(replaced);
+
   await input.fill('작성 중인 요청');
   await helper.locator('input[type="file"]').setInputFiles({
     name: '기존.png',

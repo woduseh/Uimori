@@ -453,14 +453,15 @@ test('NARRUNDO01 review, discard, save and consecutive restore include narrative
   } finally {
     release();
   }
-  await expect(studio.getByRole('alert').filter({ hasText: '503' })).toBeVisible();
+  await expect(review).toBeVisible();
+  await expect(review.getByRole('alert').filter({ hasText: '503' })).toBeVisible();
   await expect(titleField).toHaveValue('버릴 제목');
   await expect(summary).toHaveValue('버릴 요약');
   await expect(editorChanges(studio)).toHaveAccessibleName('바뀐 영역 2곳');
   await page.unroute(target);
-  await editorChanges(studio).click();
   await review.getByRole('button', { name: '모든 편집 취소' }).click();
   await discard.click();
+  await expect(review).toBeHidden();
   await expect(titleField).toHaveValue(title);
   await expect(editorChanges(studio)).toBeHidden();
   await studio.getByRole('button', { name: /^서하/ }).click();

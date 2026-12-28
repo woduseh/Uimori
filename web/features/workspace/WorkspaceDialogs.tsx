@@ -608,12 +608,12 @@ export function WorkspaceDialogs() {
         </div>
       </Dialog>
       <ConfirmDialog
-        open={!!s.pendingNarrativeLeave}
-        title="서사 기록 초안을 버리고 이동할까요?"
-        body="다른 채팅으로 이동하면 디렉팅 보드에서 작성 중인 서사 기록이 사라져요."
+        open={!!s.pendingDirectingLeave}
+        title="디렉팅 보드 초안을 버리고 이동할까요?"
+        body="다른 채팅으로 이동하면 디렉팅 보드에서 저장하지 않은 내용이 사라져요."
         action="초안 버리고 이동"
-        onCancel={s.cancelNarrativeLeave}
-        onConfirm={() => s.pendingNarrativeLeave?.proceed()}
+        onCancel={s.cancelDirectingLeave}
+        onConfirm={() => s.pendingDirectingLeave?.proceed()}
       />
       <Dialog
         open={pendingOpen}
@@ -706,14 +706,8 @@ export function WorkspaceDialogs() {
             autoFocus={search.keyboardQuery !== null && !search.bulkReplace}
             chats={s.chats}
             library={s.library}
-            onChat={(id) => {
-              actions.dispatch({ type: 'CLOSE_SEARCH' });
-              actions.selectChat(id);
-            }}
-            onNavigate={(target) => {
-              actions.dispatch({ type: 'CLOSE_SEARCH' });
-              actions.openSceneTarget(target);
-            }}
+            onChat={(id) => actions.selectChat(id)}
+            onNavigate={(target) => actions.openSceneTarget(target)}
             onReplaced={() => {
               if (s.selected) void s.refresh(s.selected);
             }}

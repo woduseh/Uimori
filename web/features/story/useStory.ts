@@ -85,7 +85,7 @@ export function useStory() {
   const [view, setView] = useState<ReaderNavigation>(() => ({ ...initial, epoch: 0 }));
   const navigation = useRef(view);
   const readerUrl = useRef(location.href);
-  const [pendingNarrativeLeave, setPendingNarrativeLeave] = useState<{
+  const [pendingDirectingLeave, setPendingDirectingLeave] = useState<{
     proceed: () => void;
     cancel?: () => void;
   } | null>(null);
@@ -123,11 +123,11 @@ export function useStory() {
   const submissions = usePendingActions();
   const [profileDirty, setProfileDirty] = useState(false);
 
-  // Switching chat unmounts the directing panel even when its draft is on a hidden tab.
+  // Switching chat unmounts the directing panel even when an edited tab is hidden.
   const changeChat = useStableHandler((chat: string, proceed: () => void, cancel?: () => void) => {
     const current = navigation.current.chat;
-    if (chat !== current && hasDirtyWork(`narrative:${current}`)) {
-      setPendingNarrativeLeave({ proceed, cancel });
+    if (chat !== current && hasDirtyWork(`directing:${current}`)) {
+      setPendingDirectingLeave({ proceed, cancel });
       return;
     }
     proceed();
@@ -137,15 +137,19 @@ export function useStory() {
     const next = transitionReaderNavigation(previous, action);
     if (action.kind !== 'rebase-source') {
       readerUrl.current = location.href;
-      setPendingNarrativeLeave(null);
+      setPendingDirectingLeave(null);
     }
     navigation.current = next;
     if (next.epoch !== previous.epoch) loader.restoredView.current = '';
     setView(next);
   });
 
-  const openTarget = useStableHandler((target: ReaderNavigationTarget, replace?: boolean) =>
-    changeChat(target.chatId, () => openReaderTarget(target, replace))
+  const openTarget = useStableHandler(
+    (target: ReaderNavigationTarget, replace?: boolean, onBeforeNavigate?: () => void) =>
+      changeChat(target.chatId, () => {
+        onBeforeNavigate?.();
+        openReaderTarget(target, replace);
+      })
   );
   const resetForChatChange = useCallback(() => setProfileDirty(false), []);
 
@@ -192,8 +196,10 @@ export function useStory() {
     );
   }, [destination, selected, workspaceReady]);
   useEffect(() => {
-    if (initial.chat && !location.search && !location.hash)
+    if (initial.chat && !location.search && !location.hash) {
       history.replaceState(null, '', `?${new URLSearchParams({ chat: initial.chat })}`);
+      readerUrl.current = location.href;
+    }
   }, [initial]);
 
   const draft = useStoryDraft({
@@ -229,8 +235,9 @@ export function useStory() {
     if (source) params.set('source', source);
     history.pushState(null, '', `?${params}`);
   };
-  const select = (id: string) =>
+  const select = (id: string, onBeforeNavigate?: () => void) =>
     changeChat(id, () => {
+      onBeforeNavigate?.();
       loader.explicitReadingIntent.current = null;
       setReaderTarget(null);
       loader.savePosition();
@@ -243,9 +250,9 @@ export function useStory() {
     setReaderTarget(null);
     loader.cancelNavigationScroll.current?.();
     loader.savePosition();
+    setViewUrl(selected, id);
     navigate({ kind: 'source', source: id });
     loader.latestIntent.current = toEnd ? { epoch: navigation.current.epoch, source: id } : null;
-    setViewUrl(selected, id);
     if (id === readSource) {
       const key = loader.currentView.current;
       const epoch = navigation.current.epoch;
@@ -365,6 +372,14 @@ export function useStory() {
     const onPop = () => {
       const next = initialView();
       const target = semanticReaderTarget(location.search);
+      // Returning to library keeps the active chat mounted, matching showLibrary().
+      if (next.destination === 'library') {
+        loader.savePosition();
+        draft.rememberCursor();
+        setReaderTarget(null);
+        navigate({ kind: 'library' });
+        return;
+      }
       changeChat(
         next.chat,
         () => {
@@ -473,10 +488,10 @@ export function useStory() {
     editDraft: draft.editDraft,
     editLoreContextReset: draft.editLoreContextReset,
     select: useStableHandler(select),
-    pendingNarrativeLeave,
-    cancelNarrativeLeave: () => {
-      pendingNarrativeLeave?.cancel?.();
-      setPendingNarrativeLeave(null);
+    pendingDirectingLeave,
+    cancelDirectingLeave: () => {
+      pendingDirectingLeave?.cancel?.();
+      setPendingDirectingLeave(null);
     },
     chooseSource: useStableHandler(chooseSource),
     beginStoryUiAdmission: useStableHandler(beginStoryUiAdmission),

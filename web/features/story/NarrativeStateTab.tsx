@@ -38,6 +38,11 @@ export type NarrativeDraftScope = {
   state: ReplayedNarrativeState;
 };
 
+export type NarrativeDraftState = {
+  dirty: boolean;
+  existingScope: NarrativeDraftScope | null;
+};
+
 export function NarrativeStateTab({
   chatId,
   botId,
@@ -69,7 +74,7 @@ export function NarrativeStateTab({
   error: string | null;
   onRetry: () => void;
   onOpenSceneTarget?: (target: ReaderTarget) => void;
-  onDraftChange: (scope: NarrativeDraftScope | null) => void;
+  onDraftChange: (draft: NarrativeDraftState) => void;
   stale: boolean;
 }) {
   const queryClient = useQueryClient();
@@ -94,24 +99,40 @@ export function NarrativeStateTab({
   );
 
   const [adding, setAdding] = useState(false);
+  const [addFormDirty, setAddFormDirty] = useState(false);
 
   const [showBaselineEpistemics, setShowBaselineEpistemics] = useState(false);
   const [eyesOpen, setEyesOpen] = useState(false);
   const [editingFactId, setEditingFactId] = useState<string | null>(null);
+  const [editingFactOriginalText, setEditingFactOriginalText] = useState('');
   const [editingFactText, setEditingFactText] = useState('');
   const [editingEpKey, setEditingEpKey] = useState<string | null>(null);
   const [editingEpOriginalState, setEditingEpOriginalState] =
     useState<EpistemicHolderState>('knows');
+  const [editingEpOriginalPerceived, setEditingEpOriginalPerceived] = useState('');
   const [editingEpState, setEditingEpState] = useState<EpistemicHolderState>('knows');
   const [editingEpPerceived, setEditingEpPerceived] = useState('');
   const [editingEpPerceivedTouched, setEditingEpPerceivedTouched] = useState(false);
   const [resolvingThreadId, setResolvingThreadId] = useState<string | null>(null);
   const [resolutionText, setResolutionText] = useState('');
 
-  const editing = adding || !!editingFactId || !!editingEpKey || !!resolvingThreadId;
+  const factDirty = Boolean(editingFactId && editingFactText !== editingFactOriginalText);
+  const epDirty = Boolean(
+    editingEpKey &&
+      (editingEpState !== editingEpOriginalState ||
+        editingEpPerceived !== editingEpOriginalPerceived)
+  );
+  const threadDirty = Boolean(resolvingThreadId && resolutionText.trim().length > 0);
+  const existingDirty = factDirty || epDirty || threadDirty;
+  const anyDirty = (adding && addFormDirty) || existingDirty;
+
   useEffect(() => {
-    onDraftChange(editing && state ? { headRevision, state } : null);
-  }, [editing, headRevision, state, onDraftChange]);
+    onDraftChange({
+      dirty: anyDirty,
+      existingScope: existingDirty && state ? { headRevision, state } : null,
+    });
+  }, [anyDirty, existingDirty, headRevision, state, onDraftChange]);
+  useEffect(() => () => onDraftChange({ dirty: false, existingScope: null }), [onDraftChange]);
 
   const [saving, setSaving] = useState(false);
   const busy = saving || stale;
@@ -471,7 +492,7 @@ export function NarrativeStateTab({
                       <button
                         type="button"
                         className="secondary"
-                        disabled={busy}
+                        disabled={saving}
                         onClick={() => setEditingEpKey(null)}
                       >
                         {'취소'}
@@ -487,6 +508,7 @@ export function NarrativeStateTab({
                       onClick={() => {
                         setEditingEpKey(key);
                         setEditingEpOriginalState(holder.state);
+                        setEditingEpOriginalPerceived(holder.perceivedMd ?? '');
                         setEditingEpState(holder.state);
                         setEditingEpPerceived(holder.perceivedMd ?? '');
                         setEditingEpPerceivedTouched(false);
@@ -650,12 +672,17 @@ export function NarrativeStateTab({
           entities={entities}
           locations={locations}
           epistemics={epistemics}
-          busy={busy}
+          busy={saving}
           onBusyChange={setSaving}
+          onDirtyChange={setAddFormDirty}
           onError={setActionError}
-          onCancel={() => setAdding(false)}
+          onCancel={() => {
+            setAdding(false);
+            setAddFormDirty(false);
+          }}
           onSaved={async (msg) => {
             setAdding(false);
+            setAddFormDirty(false);
             await refreshLedger();
             setNotice(msg);
           }}
@@ -729,7 +756,7 @@ export function NarrativeStateTab({
                           <button
                             type="button"
                             className="secondary"
-                            disabled={busy}
+                            disabled={saving}
                             onClick={() => setEditingFactId(null)}
                           >
                             {'취소'}
@@ -744,6 +771,7 @@ export function NarrativeStateTab({
                           disabled={busy}
                           onClick={() => {
                             setEditingFactId(fact.claimId);
+                            setEditingFactOriginalText(fact.textMd);
                             setEditingFactText(fact.textMd);
                           }}
                         >
@@ -811,7 +839,7 @@ export function NarrativeStateTab({
                           <button
                             type="button"
                             className="secondary"
-                            disabled={busy}
+                            disabled={saving}
                             onClick={() => setResolvingThreadId(null)}
                           >
                             {'취소'}

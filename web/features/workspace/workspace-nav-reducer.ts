@@ -511,6 +511,7 @@ export function workspaceNavReducer(
       return {
         ...state,
         modal: { kind: 'none' },
+        search: state.search.open ? { open: false } : state.search,
         sidePanel: nextSidePanel,
         helper: closedHelper
           ? { ...state.helper, scope: null, resource: null }

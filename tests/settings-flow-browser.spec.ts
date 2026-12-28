@@ -10,7 +10,7 @@ import {
   visibleNavigation,
 } from './ui-navigation.js';
 
-test('an uncertain backup keeps its file and request until explicitly cancelled', async ({
+test('an uncertain backup can retry with the same request or immediately pick another file', async ({
   page,
 }) => {
   await page.goto('/');
@@ -41,14 +41,11 @@ test('an uncertain backup keeps its file and request until explicitly cancelled'
   await choose('A');
   await apply.click();
   await expect(retry).toBeEnabled();
-  await expect(input).toBeDisabled();
+  await expect(input).toBeEnabled();
   await retry.click();
   await expect(retry).toBeEnabled();
   expect(uploads).toHaveLength(2);
   expect(uploads[1]).toEqual(uploads[0]);
-  await page.getByRole('button', { name: '선택 취소', exact: true }).click();
-  await expect(input).toBeEnabled();
-  await expect(input).toHaveValue('');
   await choose('B');
   await apply.click();
   await expect(retry).toBeEnabled();

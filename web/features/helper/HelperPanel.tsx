@@ -305,6 +305,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const [images, setImages] = useState<AcpImageAttachment[]>([]);
   const [explicitEditor, setExplicitEditor] = useState<EditorAttachment | null>(null);
   const [pendingDraft, setPendingDraft] = useState<DraftHandoff | null>(null);
+  const autoDraftRef = useRef<string | null>(null);
   const pendingImageReads = useRef(new Set<File[]>());
   const [dismissedEditorKey, setDismissedEditorKey] = useState<string | null>(null);
   const [attachedSelection, setAttachedSelection] = useState<AcpSelectionPayload | null>(null);
@@ -438,6 +439,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     }
     if (handoff.kind === 'draft') {
       pendingImageReads.current.clear();
+      autoDraftRef.current = handoff.text;
       setDraft(handoff.text);
       setImages([]);
       setExplicitEditor(null);
@@ -474,7 +476,15 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   });
 
   const handoff = nav.state.helper.handoff;
-  const hasUnsentInput = Boolean(draft || images.length || attachedEditor || attachedSelection);
+  // Auto-attached prompt cards and untouched template drafts can be replaced
+  // directly without interrupting the user with a confirmation dialog.
+  const hasUserDraft = Boolean(draft.trim()) && draft !== autoDraftRef.current;
+  const hasUnsentInput = Boolean(
+    hasUserDraft || images.length || explicitEditor || attachedSelection
+  );
+  useEffect(() => {
+    if (!open) setPendingDraft(null);
+  }, [open]);
   useEffect(() => {
     if (!handoff || handoff.epoch <= handledHandoffEpoch.current) return;
     handledHandoffEpoch.current = handoff.epoch;
@@ -748,6 +758,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       setSending(true);
       setActionError(null);
       if (!preserveDraft) {
+        autoDraftRef.current = null;
         setDraft('');
       }
       try {

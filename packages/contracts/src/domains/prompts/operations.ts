@@ -63,7 +63,12 @@ export type MovePromptCombination = z.infer<typeof movePromptCombinationInput>;
 const optionalModel = modelRef.nullable().optional();
 export const updateModelWorkspaceInput = z.strictObject({
   expectedRevision: revision.optional(),
-  routes: z.strictObject({ main: modelRef.nullable(), translation: modelRef.nullable() }),
+  routes: z
+    .strictObject({
+      main: modelRef.nullable().optional(),
+      translation: modelRef.nullable().optional(),
+    })
+    .optional(),
   translationPolicy: z.unknown().optional(),
   mainJudgmentEnabled: z.boolean().optional(),
   mainJudgmentThreshold: z.unknown().optional(),

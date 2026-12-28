@@ -433,9 +433,9 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const selectImpl = (id: string, target?: ReaderNavigationTarget) => {
     helperResultNavigation.current++;
     const go = () => {
-      dispatch({ type: 'SELECT_STORY_CHAT' });
-      if (target) s.openTarget(target);
-      else s.select(id);
+      const commit = () => dispatch({ type: 'SELECT_STORY_CHAT' });
+      if (target) s.openTarget(target, false, commit);
+      else s.select(id, commit);
     };
     if (state.library.dirty && s.destination === 'library') {
       dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go, closeModal: true });

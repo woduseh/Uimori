@@ -59,9 +59,10 @@ export function BackupFileImport({
   );
 
   async function read(file?: File) {
-    if (action.isRunning() || uncertain) return;
+    if (action.isRunning()) return;
     const current = ++version.current;
     setSelection(null);
+    setUncertain(false);
     setDatabase(false);
     action.reset();
     setNotice(null);
@@ -186,7 +187,7 @@ export function BackupFileImport({
               type="file"
               accept=".json,application/json,.uimori,.zip,application/zip,.sqlite,.sqlite3,.db"
               aria-label={'백업 파일 선택'}
-              disabled={disabled || busy || reading || uncertain}
+              disabled={disabled || busy || reading}
               onChange={(event) => void read(event.currentTarget.files?.[0])}
             />
           </label>
@@ -257,7 +258,7 @@ export function BackupFileImport({
         {uncertain && (
           <NoticeBanner>
             {
-              '응답이 끊겨 가져오기 결과를 확인하지 못했어요. 같은 요청으로 다시 확인해 주세요. 다른 파일을 고르려면 선택을 취소하세요.'
+              '응답이 끊겨 가져오기 결과를 확인하지 못했어요. 같은 요청으로 다시 확인하거나 다른 파일을 선택할 수 있어요.'
             }
           </NoticeBanner>
         )}
