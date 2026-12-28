@@ -190,6 +190,8 @@ const capabilities: readonly ModelCapability[] = [
       topP: false,
       stopSequences: false,
       reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      verbosities: ['low', 'medium', 'high'],
+      serviceTiers: ['auto', 'default', 'flex', 'priority'],
       cacheModes: ['disabled', 'explicit', 'automatic'],
       cacheTtls: ['30m'],
       sources: [
@@ -200,6 +202,25 @@ const capabilities: readonly ModelCapability[] = [
       ],
     })
   ),
+  {
+    id: 'gpt-6.3-astra',
+    name: 'GPT-6.3 Astra',
+    protocol: 'openai-responses-v1',
+    maxOutputTokens: 128_000,
+    temperature: false,
+    topP: false,
+    stopSequences: false,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    verbosities: ['low', 'medium', 'high'],
+    serviceTiers: ['auto', 'default', 'flex', 'priority'],
+    cacheModes: ['disabled', 'explicit', 'automatic'],
+    cacheTtls: ['30m'],
+    sources: [
+      'https://developers.openai.com/api/docs/models/gpt-6.3-astra',
+      'https://developers.openai.com/api/docs/guides/reasoning',
+      'https://developers.openai.com/api/docs/guides/prompt-caching',
+    ],
+  },
   {
     id: 'claude-fable-5-2',
     name: 'Claude Fable 5.2',
@@ -282,8 +303,8 @@ export type PromptCapabilities = {
 const ANTHROPIC_AFTER_USER_SYSTEM_MODELS = new Set(['claude-fable-5-2', 'claude-opus-5-5']);
 
 // https://developers.openai.com/api/docs/guides/prompt-caching (2026-12-16):
-// GPT-6.2 evaluates top-level `instructions` after `input` and excludes it from prompt caching.
-const OPENAI_RESPONSES_TURN_INSTRUCTIONS_RE = /(?:^|\/)gpt-6\.2(?:$|-)/u;
+// GPT-6.2 and GPT-6.3 evaluate top-level `instructions` after `input` and exclude it from prompt caching.
+const OPENAI_RESPONSES_TURN_INSTRUCTIONS_RE = /(?:^|\/)gpt-6\.(?:2|3)(?:$|-)/u;
 
 export function acceptsMidConversationSystem(
   modelId: string,
@@ -412,7 +433,7 @@ export function generationFromModel(model: ModelGeneration): ModelGeneration {
     )
   ) as ModelGeneration;
 }
-function generationWithDefaultAutomaticCache(
+export function generationWithDefaultAutomaticCache(
   model: ModelGeneration & { modelId: string },
   protocol: ProviderProtocol
 ): ModelGeneration {
@@ -439,7 +460,7 @@ export function lowEffortGenerationFromModel(
   model: ModelGeneration & { modelId: string },
   protocol: ProviderProtocol
 ): ModelGeneration {
-  const generation = generationFromModel(model);
+  const generation = generationWithDefaultAutomaticCache(model, protocol);
   const capability = modelCapability(protocol, model.modelId);
   const keys = protocolOptionKeys(protocol);
   if (

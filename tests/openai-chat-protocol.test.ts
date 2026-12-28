@@ -644,7 +644,12 @@ describe('OpenAI-compatible Chat pure protocol (no live calls)', () => {
       json_schema: {
         name: 'translation_result',
         strict: true,
-        schema: { properties: { sourceRevision: { enum: ['source-1'] } } },
+        schema: {
+          properties: {
+            sourceRevision: { type: 'string' },
+            sourceHash: { type: 'string' },
+          },
+        },
       },
     });
     expect(JSON.stringify(wire.messages)).toContain('Turn LEFT.');

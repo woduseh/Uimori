@@ -615,9 +615,14 @@ describe('Semantic Prompt IR compilation and validation', () => {
       cacheStrategy: 'hybrid',
       maxCacheBreakpoints: 3,
     });
-    expect(promptCapabilities('openai-responses-v1', 'gpt-6.3-astra').instructionPlacement).toBe(
-      'ordered-system'
-    );
+    expect(promptCapabilities('openai-responses-v1', 'gpt-6.3-astra')).toMatchObject({
+      instructionPlacement: 'responses-turn-instructions',
+      cacheStrategy: 'hybrid',
+      maxCacheBreakpoints: 3,
+    });
+    expect(
+      promptCapabilities('openai-responses-v1', 'gpt-6.9-unverified').instructionPlacement
+    ).toBe('ordered-system');
     expect(promptCapabilities('openai-responses-v1', 'gpt-5.6-sol').instructionPlacement).toBe(
       'ordered-system'
     );

@@ -19,7 +19,7 @@ import {
   fallbackTranslationCbsContext,
 } from '../risu/risu-native-translation.js';
 import { sourceHash } from '../../core/source-history.js';
-import { generationFromModel } from '../../core/model-capabilities.js';
+import { helperGenerationFromModel } from '../../core/model-capabilities.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { textTokenExcerpt } from '../../core/text-tokens.js';
 import { withNativeHostContext } from '../../core/provider-messages.js';
@@ -427,6 +427,9 @@ function providerInput(
       source: json({
         sourceRevision: input.sourceRevision,
         sourceHash: input.sourceHash,
+        ...(!compilation && input.dynamicGuidance
+          ? { dynamicGuidance: input.dynamicGuidance }
+          : {}),
         ...(!isTranslationContextDelivered(compilation, context) ? { context } : {}),
         ...(input.role === 'translation'
           ? !delivered('source', input.sourceText ?? '')
@@ -437,7 +440,8 @@ function providerInput(
         ...(input.catalogPage ? { catalogPage: input.catalogPage } : {}),
         outputSchema: input.outputSchema,
       }),
-      ...(!delivered('catalog', JSON.stringify(input.catalog))
+      ...((!compilation || input.catalog.length > 0) &&
+      !delivered('catalog', JSON.stringify(input.catalog))
         ? {
             catalog: json(input.catalog),
           }
@@ -520,11 +524,20 @@ export async function runAuxiliaryJob(
       );
   if (protectedTranslation?.protected && !bundle.replayInitialInput) {
     input.sourceText = protectedTranslation.text;
+    const markerRules: string[] = [];
+    if (input.dynamicGuidance) markerRules.push(input.dynamicGuidance);
     if (protectedTranslation.hasStoryUiBlocks) {
-      input.contract += `\nTranslate the prose and the human text strings in each ${protectedTranslation.markerPrefix} tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.`;
+      markerRules.push(
+        `Translate the prose and the human text strings in each ${protectedTranslation.markerPrefix} tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.`
+      );
     }
     if (protectedTranslation.hasMediaTokens) {
-      input.contract += `\nPreserve each self-closing <${protectedTranslation.mediaMarkerPrefix}_N/> media marker verbatim at its corresponding position in the translated prose. Do not translate, duplicate, remove, or invent media markers or {{img::...}} tags.`;
+      markerRules.push(
+        `Preserve each self-closing <${protectedTranslation.mediaMarkerPrefix}_N/> media marker verbatim at its corresponding position in the translated prose. Do not translate, duplicate, remove, or invent media markers or {{img::...}} tags.`
+      );
+    }
+    if (markerRules.length > 0) {
+      input.dynamicGuidance = markerRules.join('\n');
     }
   }
   const evaluatedSourceHash = (() => {
@@ -711,7 +724,7 @@ export async function runAuxiliaryJob(
           }
         : undefined;
     const providerRequest = (next: AuxiliaryInput, model: ModelSnapshot) => {
-      const generation = generationFromModel(model);
+      const generation = helperGenerationFromModel(model, model.connection.protocol);
       return {
         ...providerInput(
           next,

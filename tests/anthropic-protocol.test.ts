@@ -377,7 +377,8 @@ describe('Anthropic Messages request and opaque continuation', () => {
         type: 'json_schema',
         schema: {
           properties: {
-            sourceRevision: { enum: ['source-translation'] },
+            sourceRevision: { type: 'string' },
+            sourceHash: { type: 'string' },
           },
         },
       },

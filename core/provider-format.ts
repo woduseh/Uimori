@@ -16,8 +16,8 @@ export function translationJsonSchema(source: Json | undefined): Json {
     type: 'object',
     additionalProperties: false,
     properties: {
-      sourceRevision: { type: 'string', enum: [source.sourceRevision] },
-      sourceHash: { type: 'string', enum: [source.sourceHash] },
+      sourceRevision: { type: 'string' },
+      sourceHash: { type: 'string' },
       text: { type: 'string' },
     },
     required: ['sourceRevision', 'sourceHash', 'text'],

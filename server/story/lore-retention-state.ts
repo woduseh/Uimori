@@ -2,12 +2,18 @@ import type { LoreContextSnapshot, RetainedLore } from '../../core/lore-context.
 import type { Run, Source } from '../../core/types.js';
 import type { Store } from '../store.js';
 
+export type LoreCompactionRetention = {
+  dependencyKey: string;
+  inputTokenLimit: number;
+};
+
 export type LoreRetentionState = {
   sourceId: string;
   sourceHash: string;
   context: LoreContextSnapshot;
   reads: RetainedLore[];
   compacted?: import('../../core/context-plan.js').ContextPlan['compacted'];
+  compaction?: LoreCompactionRetention;
 };
 
 export function readLoreRetention(
@@ -28,12 +34,21 @@ export function retainCompletedLore(
   reads: RetainedLore[]
 ): void {
   if (!run.snapshot.loreContext) return;
+  const plan = run.snapshot.contextPlan;
   const body: LoreRetentionState = {
     sourceId: source.id,
     sourceHash: source.hash,
     context: run.snapshot.loreContext,
     reads,
-    compacted: structuredClone(run.snapshot.contextPlan?.compacted ?? []),
+    compacted: structuredClone(plan?.compacted ?? []),
+    ...(plan
+      ? {
+          compaction: {
+            dependencyKey: plan.dependencyKey,
+            inputTokenLimit: plan.budget.inputTokenLimit,
+          },
+        }
+      : {}),
   };
   store.db
     .prepare(`INSERT INTO chat_lore_state(chat_id,source_id,body) VALUES(?,?,?)

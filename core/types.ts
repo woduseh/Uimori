@@ -134,6 +134,11 @@ export type RunSnapshot = {
   nativeRisuExecution?: import('./risu-native-execution.js').NativeRisuExecution;
   nativeRisuAuthored?: import('./risu-native-execution.js').NativeRisuAuthored;
   contextPlan?: import('./context-plan.js').ContextPlan;
+  inheritedCompaction?: {
+    compacted: import('./context-plan.js').ContextPlan['compacted'];
+    dependencyKey?: string;
+    inputTokenLimit?: number;
+  };
   loreContext?: import('./lore-context.js').LoreContextSnapshot;
   loreContextReset?: boolean;
   packageStart?: import('./package-start.js').PackageStartSnapshot;

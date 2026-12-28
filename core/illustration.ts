@@ -668,6 +668,7 @@ export function novelAIRuntimePromptNote(mode?: NovelAIPromptTargetMode): string
 export type IllustrationScene = {
   text: string;
   characterProfiles?: IllustrationSceneCharacterProfile[];
+  scopedCharacterProfiles?: IllustrationSceneCharacterProfile[];
   sceneAppearanceNotes?: string[];
   styleGuidance: string;
   negativeGuidance: string;
@@ -721,28 +722,18 @@ export const ILLUSTRATION_PROMPT_FIELDS = [
   'prompt: One cohesive, ready-to-render positive prompt tailored to styleGuidance (Danbooru tags, natural language, or a clean hybrid for the preset’s model; when using Danbooru count tags like "1girl"/"1boy", note they are age-neutral gender tags). Omit fixed preset or workflow prefix and suffix tags already supplied by the host.',
   'negativePrompt: Concise English exclusion list combining styleGuidance, negativeGuidance, and cut-specific avoids (omit fixed workflow negatives).',
 ].join('\n\n');
-const ILLUSTRATION_CAPTION_FIELD =
-  'caption: One brief sentence in the scene language (<200 chars) describing what the illustration depicts. When allowSkip is true and the scene truly has no worthwhile visual moment, return {"decision":"skip","reason": string}; when allowSkip is false, always return a prompt. Keep text overlays and speech bubbles out of the illustration.';
-export const ILLUSTRATION_PROMPT_CONTRACT = [
-  'Write a ComfyUI illustration prompt for the supplied scene (if a focus is specified, depict that exact moment). Return only JSON: {"aspect"?: string, "prompt": string, "negativePrompt": string, "caption": string}.',
-  ILLUSTRATION_CONTEXT_GUARD,
-  ILLUSTRATION_VISUAL_DIRECTION,
-  ILLUSTRATION_PROMPT_FIELDS,
-  ILLUSTRATION_CAPTION_FIELD,
-  ILLUSTRATION_ADULT_FICTION_CONTEXT,
-].join('\n\n');
+const ILLUSTRATION_CAPTION_RULE =
+  'caption: One brief sentence in the scene language (<200 chars) describing what the illustration depicts. Keep text overlays, watermarks, and speech bubbles out of the illustration.';
+const ILLUSTRATION_COMIC_CAPTION_RULE =
+  'caption: One brief sentence in the scene language (<200 chars) describing what the illustration depicts. Keep watermarks and unrelated UI overlays out of the illustration.';
+const ILLUSTRATION_CONTINUITY_FIELDS =
+  'Continuity fields (when requested by source.outputContract): visualBrief summarizes the subjects and defining visual facts that must survive a redraw. visualCanon (top-level array of {name, appearance}) records stable identity only for recurring characters (canon IP tag when applicable, build, hair/eye color, permanent marks)—never changeable attire or removable accessories.';
+
 export const CODEX_ILLUSTRATION_PROMPT_FIELDS = [
   'prompt: Self-contained natural-language image description covering framing, lighting, mood, and styleGuidance.',
   'Only the image generator sees attachedReferences: refer to their supplied labels (character references for appearance, style references for rendering).',
 ].join('\n\n');
-export const CODEX_ILLUSTRATION_PROMPT_CONTRACT = [
-  'Write a natural-language Codex image prompt for the supplied scene (if a focus is specified, depict that exact moment). Return only JSON: {"prompt": string, "caption": string}.',
-  ILLUSTRATION_CONTEXT_GUARD,
-  ILLUSTRATION_VISUAL_DIRECTION,
-  CODEX_ILLUSTRATION_PROMPT_FIELDS,
-  ILLUSTRATION_CAPTION_FIELD,
-  ILLUSTRATION_ADULT_FICTION_CONTEXT,
-].join('\n\n');
+
 // https://docs.novelai.net/en/image/tags, /en/image/strengthening-weakening and
 // /en/image/multiplecharacters (2026-11-20).
 export function novelAIIllustrationPromptFields(maxCharacters = NOVELAI_V5_MAX_CHARACTERS): string {
@@ -755,17 +746,54 @@ export function novelAIIllustrationPromptFields(maxCharacters = NOVELAI_V5_MAX_C
     'references: When attachedReferences is present, list the 1-based attachment numbers that apply (each costs Anlas—omit absent characters/unrelated outfits, or omit the field when none apply).',
   ].join('\n\n');
 }
+
+export function sharedIllustrationDirectorContract(
+  promptMode: 'comfyui' | 'novelai' | 'codex',
+  options: {
+    directingMode?: IllustrationDirectingMode;
+    novelaiMaxCharacters?: number;
+  } = {}
+): string {
+  const maxCharacters = options.novelaiMaxCharacters ?? NOVELAI_V5_MAX_CHARACTERS;
+  const modeNote = directingModeContractAddendum(options.directingMode, promptMode);
+  const promptFields =
+    promptMode === 'codex'
+      ? CODEX_ILLUSTRATION_PROMPT_FIELDS
+      : promptMode === 'novelai'
+        ? novelAIIllustrationPromptFields(maxCharacters)
+        : ILLUSTRATION_PROMPT_FIELDS;
+  const captionRule =
+    options.directingMode === 'comic' ? ILLUSTRATION_COMIC_CAPTION_RULE : ILLUSTRATION_CAPTION_RULE;
+  return [
+    'Direct illustrations for the supplied work. Follow Request data (JSON) for the active task and return only valid JSON matching source.outputContract.',
+    ILLUSTRATION_CONTEXT_GUARD,
+    ILLUSTRATION_VISUAL_DIRECTION,
+    ILLUSTRATION_CONTINUITY_FIELDS,
+    promptFields,
+    captionRule,
+    ...(modeNote ? [modeNote] : []),
+    ILLUSTRATION_ADULT_FICTION_CONTEXT,
+  ].join('\n\n');
+}
+
+export function singleCutOutputContract(promptMode: 'comfyui' | 'novelai' | 'codex'): string {
+  const skipClause =
+    'When allowSkip is true and the scene truly has no worthwhile visual moment, return {"decision":"skip","reason": string}; when allowSkip is false, always return a prompt.';
+  if (promptMode === 'codex') {
+    return `Write a natural-language Codex image prompt for the supplied scene (if a focus is specified, depict that exact moment). Return only JSON: {"prompt": string, "caption": string}. ${skipClause}`;
+  }
+  if (promptMode === 'novelai') {
+    return `Write a NovelAI Diffusion V5 illustration prompt for the supplied scene (if a focus is specified, depict that exact moment). Return only JSON: {"aspect"?: string, "basePrompt": string, "negativePrompt": string, "characters"?: [{"name"?: string, "prompt": string, "negativePrompt"?: string, "position"?: {"x": number, "y": number} | "auto"}], "references"?: number[], "caption": string}. ${skipClause}`;
+  }
+  return `Write a ComfyUI illustration prompt for the supplied scene (if a focus is specified, depict that exact moment). Return only JSON: {"aspect"?: string, "prompt": string, "negativePrompt": string, "caption": string}. ${skipClause}`;
+}
+
+export const ILLUSTRATION_PROMPT_CONTRACT = sharedIllustrationDirectorContract('comfyui');
+export const CODEX_ILLUSTRATION_PROMPT_CONTRACT = sharedIllustrationDirectorContract('codex');
 export function novelAIIllustrationPromptContract(
   maxCharacters = NOVELAI_V5_MAX_CHARACTERS
 ): string {
-  return [
-    'Write a NovelAI Diffusion V5 illustration prompt for the supplied scene (if a focus is specified, depict that exact moment). Return only JSON: {"aspect"?: string, "basePrompt": string, "negativePrompt": string, "characters"?: [{"name"?: string, "prompt": string, "negativePrompt"?: string, "position"?: {"x": number, "y": number} | "auto"}], "references"?: number[], "caption": string}.',
-    ILLUSTRATION_CONTEXT_GUARD,
-    ILLUSTRATION_VISUAL_DIRECTION,
-    novelAIIllustrationPromptFields(maxCharacters),
-    ILLUSTRATION_CAPTION_FIELD,
-    ILLUSTRATION_ADULT_FICTION_CONTEXT,
-  ].join('\n\n');
+  return sharedIllustrationDirectorContract('novelai', { novelaiMaxCharacters: maxCharacters });
 }
 export const NOVELAI_ILLUSTRATION_PROMPT_CONTRACT =
   novelAIIllustrationPromptContract(NOVELAI_V5_MAX_CHARACTERS);
@@ -804,15 +832,26 @@ export function illustrationPromptRequest(
       : contract === CODEX_ILLUSTRATION_PROMPT_CONTRACT
         ? 'codex'
         : 'comfyui');
-  const baseContract =
-    scene.directingMode === 'comic'
-      ? contract.replace(
-          'Keep text overlays and speech bubbles out of the illustration.',
-          'Keep watermarks and unrelated UI overlays out of the illustration.'
-        )
-      : contract;
-  const modeNote = directingModeContractAddendum(scene.directingMode, promptMode);
-  const effectiveContract = appendIllustrationContractNote(baseContract, modeNote);
+  const maxChars =
+    scene.novelaiTargetMode === 'v4' ? NOVELAI_MAX_CHARACTERS : NOVELAI_V5_MAX_CHARACTERS;
+  const standardShared =
+    (promptMode === 'comfyui' && contract === ILLUSTRATION_PROMPT_CONTRACT) ||
+    (promptMode === 'codex' && contract === CODEX_ILLUSTRATION_PROMPT_CONTRACT) ||
+    (promptMode === 'novelai' && contract === novelAIIllustrationPromptContract(maxChars));
+  const effectiveContract = standardShared
+    ? sharedIllustrationDirectorContract(promptMode, {
+        directingMode: scene.directingMode,
+        novelaiMaxCharacters: maxChars,
+      })
+    : appendIllustrationContractNote(
+        scene.directingMode === 'comic'
+          ? contract.replace(
+              'Keep text overlays, watermarks, and speech bubbles out of the illustration.',
+              'Keep watermarks and unrelated UI overlays out of the illustration.'
+            )
+          : contract,
+        directingModeContractAddendum(scene.directingMode, promptMode)
+      );
   const contextBudget = contextBudgetForModel(model);
   const excerptLimits = illustrationExcerptLimits(contextBudget.inputTokenLimit);
   return {
@@ -834,6 +873,8 @@ export function illustrationPromptRequest(
         contentPolicy: ILLUSTRATION_ADULT_FICTION_CONTEXT,
       },
       source: {
+        generator: promptMode,
+        outputContract: singleCutOutputContract(promptMode),
         allowSkip: scene.allowSkip,
         scene: scene.targeted ? scene.text : excerptScene(scene.text, excerptLimits.scene),
         styleGuidance: scene.styleGuidance,
@@ -841,13 +882,20 @@ export function illustrationPromptRequest(
           ? { directingMode: scene.directingMode }
           : {}),
         ...(scene.characterProfiles?.length ? { characterProfiles: scene.characterProfiles } : {}),
+        ...(scene.scopedCharacterProfiles?.length
+          ? { scopedCharacterProfiles: scene.scopedCharacterProfiles }
+          : {}),
         ...(scene.sceneAppearanceNotes?.length
           ? { sceneAppearanceNotes: scene.sceneAppearanceNotes }
           : {}),
         ...(scene.visualCanon?.length ? { visualCanon: scene.visualCanon } : {}),
-        negativeGuidance: scene.negativeGuidance,
-        ...(scene.aspectMode === 'auto' && scene.allowedAspects?.length
-          ? { allowedAspects: scene.allowedAspects }
+        ...(promptMode !== 'codex'
+          ? {
+              negativeGuidance: scene.negativeGuidance,
+              ...(scene.aspectMode === 'auto' && scene.allowedAspects?.length
+                ? { allowedAspects: scene.allowedAspects }
+                : {}),
+            }
           : {}),
         ...(scene.redraw ? { redraw: scene.redraw } : {}),
         characterNotes: {
@@ -899,18 +947,15 @@ export function codexIllustrationPromptRequest(
     model,
     scene,
     generation,
-    CODEX_ILLUSTRATION_PROMPT_CONTRACT
+    CODEX_ILLUSTRATION_PROMPT_CONTRACT,
+    'codex'
   );
-  const { negativeGuidance: _negativeGuidance, ...source } = base.input.source as Record<
-    string,
-    Json
-  >;
   return {
     ...base,
     input: {
       ...base.input,
       source: {
-        ...source,
+        ...(base.input.source as Record<string, Json>),
         attachedReferences: illustrationReferenceLabels(scene.references ?? []),
       },
     },

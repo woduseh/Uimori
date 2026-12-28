@@ -20,13 +20,10 @@ import {
   ILLUSTRATION_CONTEXT_GUARD,
   ILLUSTRATION_EXCERPT_TOKENS,
   illustrationExcerptLimits,
-  ILLUSTRATION_VISUAL_DIRECTION,
-  ILLUSTRATION_PROMPT_FIELDS,
-  CODEX_ILLUSTRATION_PROMPT_FIELDS,
-  novelAIIllustrationPromptFields,
   novelAIRuntimePromptNote,
   parseIllustrationPromptFields,
   illustrationReferenceLabels,
+  sharedIllustrationDirectorContract,
   IllustrationError,
   type IllustrationDirectingMode,
   type IllustrationPrompt,
@@ -145,11 +142,9 @@ export function illustrationTargetSet(targets: IllustrationTarget[]): {
 export type IllustrationPromptMode = 'comfyui' | 'novelai' | 'codex';
 const negativePromptMode = (mode: IllustrationPromptMode) =>
   mode === 'comfyui' || mode === 'novelai';
-function storyboardContract(
+function storyboardOutputContract(
   mode: IllustrationPromptMode,
   selected: boolean,
-  directingMode?: IllustrationDirectingMode,
-  novelaiMaxCharacters = NOVELAI_V5_MAX_CHARACTERS,
   options: { omitPrompts?: boolean } = {}
 ): string {
   const omitPrompts = options.omitPrompts === true;
@@ -166,43 +161,39 @@ function storyboardContract(
         omitPrompts
           ? 'Summarize each selected illustration moment using its supplied moment ID and direction (per-cut prompts will be written separately).'
           : 'Write one illustration prompt for each selected moment using its supplied moment ID and direction.',
-        `Return only JSON: {"heroIndex":number,"targets":[{"id":string,${fields}}]}. Blocks are [id, text] pairs; heroIndex marks the cut that best opens the scene.`,
+        `Return only JSON: {"heroIndex":number,"visualCanon"?:[{"name":string,"appearance":string}],"targets":[{"id":string,${fields}}]}. Blocks are [id, text] pairs; heroIndex marks the cut that best opens the scene.`,
       ]
     : [
         omitPrompts
           ? 'Choose up to maxTargets distinct new moments in narrative order beyond existingTargets, guided by any supplied direction. Return ONLY the moment selection and visualBrief (do NOT write image prompts in this step; each cut prompt will be written separately).'
           : 'Choose up to maxTargets distinct new moments in narrative order beyond existingTargets, guided by any supplied direction.',
-        `Return only JSON: {"heroIndex": number|null, "targets": [{"startAnchor":string,"endAnchor":string,"focus":string,${fields}}], "skipReason"?:string}. Blocks are [id, text] pairs—use exact supplied short IDs. Each endAnchor is unique and marks where the depicted beat finishes (inserted AFTER it); startAnchor is at or before endAnchor; focus names that instant in the scene language.`,
+        `Return only JSON: {"heroIndex": number|null, "visualCanon"?: [{"name":string,"appearance":string}], "targets": [{"startAnchor":string,"endAnchor":string,"focus":string,${fields}}], "skipReason"?:string}. Blocks are [id, text] pairs—use exact supplied short IDs. Each endAnchor is unique and marks where the depicted beat finishes (inserted AFTER it); startAnchor is at or before endAnchor; focus names that instant in the scene language.`,
         'Set heroIndex to the cut that best introduces the scene without spoiling a surprise. When allowSkip is true and no worthwhile new moment remains, return {"heroIndex":null,"targets":[],"skipReason":string}; otherwise return at least one cut.',
       ];
-  const captionRule =
-    directingMode === 'comic'
-      ? 'Write each caption as a brief sentence in the scene language. Keep watermarks and unrelated UI overlays out of the illustration.'
-      : 'Write each caption as a brief sentence in the scene language. Keep text overlays, watermarks, and speech bubbles out of the illustration.';
-  const modeNote = directingModeContractAddendum(directingMode, mode);
-  if (omitPrompts) {
+  return task.join(' ');
+}
+
+function storyboardContract(
+  mode: IllustrationPromptMode,
+  selected: boolean,
+  directingMode?: IllustrationDirectingMode,
+  novelaiMaxCharacters = NOVELAI_V5_MAX_CHARACTERS,
+  options: { omitPrompts?: boolean } = {}
+): string {
+  if (options.omitPrompts === true) {
+    const modeNote = directingModeContractAddendum(directingMode, mode);
     return [
-      ...task,
+      storyboardOutputContract(mode, selected, { omitPrompts: true }),
       ILLUSTRATION_CONTEXT_GUARD,
       'visualBrief summarizes the subjects, framing, lighting, mood, attire/appearance changes, and any supplied user direction so the separate per-cut prompt stage can render each cut faithfully. visualCanon (top-level array of {name, appearance}) records stable identity only for recurring characters (canon IP tag when applicable, build, hair/eye color, permanent marks)—never changeable attire or removable accessories.',
       ...(modeNote ? [modeNote] : []),
       ILLUSTRATION_ADULT_FICTION_CONTEXT,
     ].join('\n\n');
   }
-  return [
-    ...task,
-    ILLUSTRATION_CONTEXT_GUARD,
-    'visualBrief summarizes the subjects and defining visual facts that must survive a redraw. visualCanon (top-level array of {name, appearance}) records stable identity only for recurring characters (canon IP tag when applicable, build, hair/eye color, permanent marks)—never changeable attire or removable accessories.',
-    ILLUSTRATION_VISUAL_DIRECTION,
-    captionRule,
-    mode === 'codex'
-      ? CODEX_ILLUSTRATION_PROMPT_FIELDS
-      : mode === 'novelai'
-        ? novelAIIllustrationPromptFields(novelaiMaxCharacters)
-        : ILLUSTRATION_PROMPT_FIELDS,
-    ...(modeNote ? [modeNote] : []),
-    ILLUSTRATION_ADULT_FICTION_CONTEXT,
-  ].join('\n\n');
+  return sharedIllustrationDirectorContract(mode, {
+    directingMode,
+    novelaiMaxCharacters,
+  });
 }
 export function storyboardRequest(
   model: ModelSnapshot,
@@ -275,6 +266,9 @@ export function storyboardRequest(
         contentPolicy: ILLUSTRATION_ADULT_FICTION_CONTEXT,
       },
       source: {
+        outputContract: storyboardOutputContract(options.promptMode, !!options.selectedMoments, {
+          omitPrompts,
+        }),
         blocks: segments.map(({ alias, text }) => [alias, text]),
         ...(options.selectedMoments
           ? {
@@ -312,6 +306,9 @@ export function storyboardRequest(
           ? { directingMode: scene.directingMode }
           : {}),
         ...(scene.characterProfiles?.length ? { characterProfiles: scene.characterProfiles } : {}),
+        ...(scene.scopedCharacterProfiles?.length
+          ? { scopedCharacterProfiles: scene.scopedCharacterProfiles }
+          : {}),
         ...(scene.sceneAppearanceNotes?.length
           ? { sceneAppearanceNotes: scene.sceneAppearanceNotes }
           : {}),

@@ -59,7 +59,7 @@ export function readAccess(
       : scope.scenes.some(
           (scene) => sceneInContext(scene) && !scope.deliveredScenes.has(scene.revision)
         ),
-    translation: (scope.translations ?? 0) > 0,
+    translation: invariant || (scope.translations ?? 0) > 0,
   };
   const families = READ_FAMILIES.filter(
     (family) => requested.includes(family) && available[family]
