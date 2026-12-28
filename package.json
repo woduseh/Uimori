@@ -40,6 +40,7 @@
     "@fastify/static": "10.1.11",
     "@huggingface/tokenizers": "0.2.0",
     "@jitl/quickjs-ng-wasmfile-release-sync": "0.32.0",
+    "@panpka/rapidcbs": "0.3.3",
     "fastify": "5.12.8",
     "markdown-it": "15.0.3",
     "quickjs-emscripten-core": "0.32.0",

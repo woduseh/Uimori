@@ -10,7 +10,7 @@
 
 - 이 디렉터리의 코드는 Uimori의 `core/`·`server/`·`web/`를 import하지 않아요. Risu가 전역 상태(`DBState`, `getDatabase()`)에 접근하던 자리는 인터페이스로 바꾸고, 그 구현은 Uimori 쪽 어댑터가 넘겨요.
 - 파일 해독·로어 어댑터는 `server/risu/`, 키워드 로어 활성 연결은 `server/story/lore-selection.ts`에서 이 코드를 사용해요.
-- CBS 실행은 `server/risu/risu-native-cbs.ts`에서 [RapidCBS](../../rapidcbs/README.md)에 맡겨요. 이 스냅샷에는 기본 변수와 로어 처리에 쓰는 함수, 정적 진단과 도움말에 쓰는 [함수 목록](cbs-catalog.json)을 남겼어요. 목록의 원본 경로와 라이선스는 [SNAPSHOT.json](SNAPSHOT.json)에 있어요.
+- CBS 실행은 `server/risu/risu-native-cbs.ts`에서 [`@panpka/rapidcbs`](https://github.com/panpka/rapidcbs)에 맡겨요. 이 스냅샷에는 기본 변수와 로어 처리에 쓰는 함수, 정적 진단과 도움말에 쓰는 [함수 목록](cbs-catalog.json)을 남겼어요. 목록의 원본 경로와 라이선스는 [SNAPSHOT.json](SNAPSHOT.json)에 있어요.
 
 ## 갱신
 

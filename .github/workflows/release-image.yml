@@ -87,8 +87,8 @@ jobs:
             for (const requiredPath of [
               "/app/dist/server/index.js",
               "/app/dist/web/index.html",
-              "/app/third_party/rapidcbs/rcbs.wasm",
-              "/app/third_party/rapidcbs/source.tar.gz",
+              "/app/node_modules/@panpka/rapidcbs/dist/rcbs.wasm",
+              "/app/third_party/rapidcbs/LICENSE.txt",
               "/app/third_party/theme-assets",
               "/app/LICENSE",
               "/app/THIRD_PARTY_NOTICES.md",
@@ -123,9 +123,10 @@ jobs:
             const cbs = createNativeRisuCbs({
               native: { version: 1, sourceHash: "0".repeat(64), card: { name: "Smoke" }, assets: [] },
               variables: cbsVars,
+              viewport: { width: 390, height: 844 },
             });
-            const cbsOut = cbs.parse("{{#when::1}}ok{{setvar::route::A}}{{:else}}no{{setvar::route::B}}{{/when}}/{{getvar::route}}");
-            if (cbsOut !== "ok/B" || cbsVars.route !== "B") {
+            const cbsOut = cbs.parse("{{#when::1}}ok{{setvar::route::A}}{{:else}}no{{setvar::route::B}}{{/when}}/{{getvar::route}}/{{metadata::mobile}}");
+            if (cbsOut !== "ok/B/1" || cbsVars.route !== "B") {
               throw new Error(`RapidCBS compat smoke returned unexpected result: ${cbsOut}`);
             }
 
