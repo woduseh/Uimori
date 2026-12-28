@@ -31,6 +31,7 @@ import { ResourceEditorSession } from './resource-editor-session.js';
 import { PromptControlFields } from './PromptControlFields.js';
 import { CombinationLeaveDialog, PromptCombinationManager } from './PromptCombinationManager.js';
 import { SettingsDetail } from '../settings/SettingsDetail.js';
+import { promptPresetOptionLabel } from '../story/storyLabels.js';
 import {
   ResourceEditorProvider,
   ResourceEditorStatus,
@@ -248,7 +249,10 @@ export function PromptWorkspaceEditor({
                       ?.filter((item) => item.role === role)
                       .map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.id === current.presetId ? current.title : item.title}
+                          {promptPresetOptionLabel(
+                            item,
+                            item.id === current.presetId ? current.title : undefined
+                          )}
                         </option>
                       ))}
                   </select>

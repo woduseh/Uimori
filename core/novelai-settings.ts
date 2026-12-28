@@ -31,6 +31,13 @@ export const NOVELAI_REFERENCE_SELECTION_POLICIES = [
 ] as const;
 export type NovelAIReferenceSelectionPolicy = (typeof NOVELAI_REFERENCE_SELECTION_POLICIES)[number];
 export const NOVELAI_MEDIUM_EFFORT_MODEL = 'nai-diffusion-5-full-medium';
+export const NOVELAI_SUGGESTED_MODELS = [
+  'nai-diffusion-5-full',
+  NOVELAI_MEDIUM_EFFORT_MODEL,
+  'nai-diffusion-5-curated',
+  'nai-diffusion-4-5-full',
+  'nai-diffusion-4-5-curated',
+] as const;
 export const NOVELAI_VARIETY_BASE_SIGMA = 58;
 export const NOVELAI_VARIETY_SIGMA_1MP = 59.04722600415217;
 export type NovelAIRenderSettings = {

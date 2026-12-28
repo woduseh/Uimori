@@ -118,6 +118,9 @@ export function ActivityStatus({
   activities,
   request,
   connected,
+  notificationsOpen: controlledNotificationsOpen,
+  onOpenNotifications,
+  onCloseNotifications,
   onDetails,
   onInspectRun,
   onJumpToScene,
@@ -139,6 +142,9 @@ export function ActivityStatus({
   activities: ReaderActivity[];
   request?: RequestActivity;
   connected: boolean;
+  notificationsOpen?: boolean;
+  onOpenNotifications?: () => void;
+  onCloseNotifications?: () => void;
   onDetails: () => void;
   onInspectRun?: (runId: string) => void;
   onJumpToScene?: (sourceId: string, representation?: 'original' | 'translation') => void;
@@ -158,7 +164,16 @@ export function ActivityStatus({
     return Array.isArray(stored) ? stored.filter((key) => typeof key === 'string') : [];
   });
   const [notices, setNotices] = useState<Notice[]>([]);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [uncontrolledNotificationsOpen, setUncontrolledNotificationsOpen] = useState(false);
+  const notificationsOpen = controlledNotificationsOpen ?? uncontrolledNotificationsOpen;
+  const openNotifications = () => {
+    if (onOpenNotifications) onOpenNotifications();
+    else setUncontrolledNotificationsOpen(true);
+  };
+  const closeNotifications = () => {
+    if (onCloseNotifications) onCloseNotifications();
+    else setUncontrolledNotificationsOpen(false);
+  };
   const [history, setHistory] = useState<ReaderActivity[]>([]);
   const [persistenceErrorChatId, setPersistenceErrorChatId] = useState<string | null>(null);
   const ackQuery = useQuery<{ keys: string[] }>({
@@ -400,8 +415,8 @@ export function ActivityStatus({
                 ? '상태 표시만 숨겨요. 작업은 계속 진행돼요.'
                 : '작업 상태 펼치기'
           }
-          onToggle={issueSelected ? () => setNotificationsOpen(true) : item ? hide : expand}
-          onDetails={() => setNotificationsOpen(true)}
+          onToggle={issueSelected ? openNotifications : item ? hide : expand}
+          onDetails={openNotifications}
           testId="activity-status"
         />
       )}
@@ -424,7 +439,7 @@ export function ActivityStatus({
           onLater={(notice) => {
             if (notice.kind !== 'request' || notice.status !== 'uncertain') return;
             setHidden((old) => [...new Set([...old, notice.key])]);
-            setNotificationsOpen(false);
+            closeNotifications();
           }}
           onAcknowledge={acknowledge}
           onHistory={(page) =>
@@ -434,15 +449,15 @@ export function ActivityStatus({
               return reconcileHistory([...next.values()], activities);
             })
           }
-          onClose={() => setNotificationsOpen(false)}
+          onClose={closeNotifications}
           onRecords={() => {
-            setNotificationsOpen(false);
+            if (!onCloseNotifications) setUncontrolledNotificationsOpen(false);
             onDetails();
           }}
           onInspectRun={
             onInspectRun
               ? (runId) => {
-                  setNotificationsOpen(false);
+                  if (!onCloseNotifications) setUncontrolledNotificationsOpen(false);
                   onInspectRun(runId);
                 }
               : undefined
@@ -450,7 +465,7 @@ export function ActivityStatus({
           onJumpToScene={
             onJumpToScene
               ? (sourceId, representation) => {
-                  setNotificationsOpen(false);
+                  closeNotifications();
                   onJumpToScene(sourceId, representation);
                 }
               : undefined
@@ -458,7 +473,7 @@ export function ActivityStatus({
           onOpenSettings={
             onOpenSettings
               ? (target) => {
-                  setNotificationsOpen(false);
+                  if (!onCloseNotifications) setUncontrolledNotificationsOpen(false);
                   onOpenSettings(target);
                 }
               : undefined

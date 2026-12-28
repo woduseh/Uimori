@@ -96,44 +96,61 @@ export function useStorySettings(session: StorySession, promptWorkspace: PromptW
         return navigation.current.chat === chatId && navigation.current.epoch === epoch;
       }
       if (kind === 'combination') {
-        const preset = library.promptCombinations?.find((c) => refValue(c) === value);
-        if (
-          !preset ||
-          !promptWorkspace ||
-          !currentPrompt ||
-          !matchesPromptCombination(
-            preset,
-            combinationOwner(currentPrompt, 'main'),
-            'main',
-            currentPrompt.program
+        if (!value) {
+          const state = (await callEndpoint(chatSettingsEndpoints.readOptions, {
+            chatId,
+          })) as ChatOptionState;
+          await callEndpoint(chatSettingsEndpoints.fixOptions, {
+            chatId,
+            expectedRevision: state.revision,
+            operationId: crypto.randomUUID(),
+            binding: state.binding,
+            values: mergePromptCombinationFixedValues(state.program, state.fixedValues, {}),
+          });
+          void appQueryClient.invalidateQueries({ queryKey: queryKeys.chatOptionsPrefix });
+          completion = '이 채팅의 옵션 고정을 해제하고 기본 설정을 따라요.';
+        } else {
+          const preset = library.promptCombinations?.find((c) => refValue(c) === value);
+          if (
+            !preset ||
+            !promptWorkspace ||
+            !currentPrompt ||
+            !matchesPromptCombination(
+              preset,
+              combinationOwner(currentPrompt, 'main'),
+              'main',
+              currentPrompt.program
+            )
           )
-        )
-          throw new UiError('현재 프롬프트와 옵션 정의가 일치하는 옵션 프리셋을 선택해 주세요.');
-        const state = (await callEndpoint(chatSettingsEndpoints.readOptions, {
-          chatId,
-        })) as ChatOptionState;
-        if (
-          !matchesPromptCombination(
-            preset,
-            combinationOwner(currentPrompt, 'main'),
-            'main',
-            state.program
+            throw new UiError('현재 프롬프트와 옵션 정의가 일치하는 옵션 프리셋을 선택해 주세요.');
+          const state = (await callEndpoint(chatSettingsEndpoints.readOptions, {
+            chatId,
+          })) as ChatOptionState;
+          if (
+            !matchesPromptCombination(
+              preset,
+              combinationOwner(currentPrompt, 'main'),
+              'main',
+              state.program
+            )
           )
-        )
-          throw new UiError('채팅의 창작 프롬프트가 바뀌었어요. 옵션 프리셋을 다시 확인해 주세요.');
-        await callEndpoint(chatSettingsEndpoints.fixOptions, {
-          chatId,
-          expectedRevision: state.revision,
-          operationId: crypto.randomUUID(),
-          binding: state.binding,
-          values: mergePromptCombinationFixedValues(
-            state.program,
-            state.fixedValues,
-            preset.values
-          ),
-        });
-        void appQueryClient.invalidateQueries({ queryKey: queryKeys.chatOptionsPrefix });
-        completion = `“${preset.title}” 옵션 프리셋을 적용했어요.`;
+            throw new UiError(
+              '채팅의 창작 프롬프트가 바뀌었어요. 옵션 프리셋을 다시 확인해 주세요.'
+            );
+          await callEndpoint(chatSettingsEndpoints.fixOptions, {
+            chatId,
+            expectedRevision: state.revision,
+            operationId: crypto.randomUUID(),
+            binding: state.binding,
+            values: mergePromptCombinationFixedValues(
+              state.program,
+              state.fixedValues,
+              preset.values
+            ),
+          });
+          void appQueryClient.invalidateQueries({ queryKey: queryKeys.chatOptionsPrefix });
+          completion = `“${preset.title}” 옵션 프리셋을 적용했어요.`;
+        }
       } else if (kind === 'module') {
         let module = queries.libraryByRef?.get(value);
         if (!module) {

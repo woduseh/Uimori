@@ -24,6 +24,8 @@ export function ChatModelPicker({
   onSelect,
   onClose,
   onManage,
+  promptUnavailable = false,
+  onOpenPromptSettings,
   loading = false,
   onRetry,
   errorLabel,
@@ -39,6 +41,8 @@ export function ChatModelPicker({
   onSelect: (modelId: string | undefined) => void;
   onClose: () => void;
   onManage: () => void;
+  promptUnavailable?: boolean;
+  onOpenPromptSettings?: () => void;
   loading?: boolean;
   onRetry?: () => void;
   errorLabel?: string;
@@ -82,6 +86,25 @@ export function ChatModelPicker({
       ) : error ? (
         <NoticeBanner tone="error">{error}</NoticeBanner>
       ) : null}
+      {promptUnavailable && (
+        <NoticeBanner
+          tone="error"
+          actions={
+            onOpenPromptSettings ? (
+              <button
+                type="button"
+                className="secondary"
+                disabled={pending}
+                onClick={onOpenPromptSettings}
+              >
+                {'채팅 설정에서 프롬프트 변경'}
+              </button>
+            ) : undefined
+          }
+        >
+          {'이 채팅에 지정한 창작 프롬프트를 사용할 수 없어 새 원문을 생성할 수 없어요.'}
+        </NoticeBanner>
+      )}
       {unavailable && (
         <NoticeBanner>
           {current

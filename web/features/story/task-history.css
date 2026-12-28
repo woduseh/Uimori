@@ -1,3 +1,46 @@
+.tasks-panel-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.tasks-panel-intro > p {
+  margin: 0;
+}
+.tasks-panel-intro-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tasks-illustration-section {
+  margin-top: 24px;
+}
+.tasks-illustration-section > h3 {
+  margin: 0 0 10px;
+  font-size: var(--font-small);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+}
+.task-history-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--font-small);
+}
+.task-history-facts > div {
+  display: grid;
+  grid-template-columns: minmax(78px, auto) minmax(0, 1fr);
+  gap: 4px 12px;
+}
+.task-history-facts dt {
+  color: var(--muted);
+}
+.task-history-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .task-history-toolbar {
   display: flex;
   flex-wrap: wrap;

@@ -1,22 +1,25 @@
 import { personalWorkspaceEndpoints as endpoints, type InputSuggestionSettings } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import type { ModelPreset } from '../../../core/product.js';
+import type { Library, ModelPreset } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { InputStyleExamples } from './InputStyleExamples.js';
+import { modelOptionLabel } from './storyLabels.js';
 import {
   useInputSuggestionSettings,
   useSaveInputSuggestionSettings,
 } from './input-suggestion-settings.js';
 
 export function InputSuggestionSettingsPanel({
+  library,
   models,
   modelsFailed,
 }: {
+  library?: Library;
   models: ModelPreset[] | undefined;
   modelsFailed: boolean;
 }) {
@@ -41,6 +44,9 @@ export function InputSuggestionSettingsPanel({
     );
   const selected = settings.model?.id ?? '';
   const unavailable = !!selected && !models?.some((model) => model.id === selected);
+  const unavailableModel = unavailable
+    ? library?.models.find((model) => model.id === selected)
+    : undefined;
   return (
     <>
       <label className="settings-row">
@@ -68,12 +74,15 @@ export function InputSuggestionSettingsPanel({
           )}
           {models && unavailable && (
             <option value={selected} disabled>
-              사용할 수 없는 모델
+              {unavailableModel ? `${unavailableModel.title} (사용 불가)` : '사용할 수 없는 모델'}
             </option>
           )}
           {models?.map((model) => (
             <option key={model.id} value={model.id}>
-              {model.title}
+              {modelOptionLabel(model, library, {
+                includeAsync: false,
+                candidates: models,
+              })}
             </option>
           ))}
         </select>

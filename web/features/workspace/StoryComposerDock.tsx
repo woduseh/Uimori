@@ -5,7 +5,13 @@ import { InputSuggestionPreview } from '../story/InputSuggestionPreview.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ComponentProps, type RefObject, useEffect, useMemo, useState } from 'react';
-import { narrativeEndpoints } from '#contracts';
+import { illustrationEndpoints, narrativeEndpoints } from '#contracts';
+import {
+  resolveEffectiveIllustrationPreset,
+  type IllustrationPresetCatalog,
+} from '../../../core/illustration-presets.js';
+import { promptControls } from '../../../core/risu-prompt.js';
+import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { useChatOptions } from '../story/useChatOptions.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
@@ -124,7 +130,7 @@ export function StoryComposerDock() {
   const { compact, sceneNavigatorEnabled, enterSend, testMode } = usePresentation();
   const { focus, setFocus } = useFocusReading();
   const { latestPosition } = useScenePosition();
-  const { optionsOpen } = useWorkspaceNavState();
+  const { state, optionsOpen } = useWorkspaceNavState();
   const actions = useWorkspaceActions();
 
   const queryClient = useQueryClient();
@@ -227,6 +233,40 @@ export function StoryComposerDock() {
       ...options.fixedValues,
     });
   }, [options, creativePresets]);
+  const hasPromptFixedOptions = useMemo(() => {
+    if (!options) return false;
+    const ids = new Set(promptControls(options.program).map((control) => control.id));
+    return Object.keys(options.fixedValues).some((id) => ids.has(id));
+  }, [options]);
+  const quickPresetValue = activeCreativePreset
+    ? refValue(activeCreativePreset)
+    : hasPromptFixedOptions
+      ? 'custom'
+      : 'default';
+
+  const illustrationPresetsQuery = useQuery<IllustrationPresetCatalog>({
+    queryKey: queryKeys.illustrationPresets,
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        illustrationEndpoints.listPresets,
+        undefined,
+        signal
+      ) as unknown as Promise<IllustrationPresetCatalog>,
+    enabled: Boolean(s.selected && s.detail),
+    staleTime: 60_000,
+  });
+  const activeIllustrationPresetTitle = useMemo(() => {
+    const catalog = illustrationPresetsQuery.data;
+    if (!catalog || !s.selected) return null;
+    const botId =
+      (s.detail?.chat.id === s.selected ? s.detail.chat.botId : undefined) ??
+      s.chats.find((chat) => chat.id === s.selected)?.botId;
+    const resolved = resolveEffectiveIllustrationPreset(catalog, {
+      chatId: s.selected,
+      botId,
+    });
+    return resolved?.preset ? illustrationPresetTitle(resolved.preset) : null;
+  }, [illustrationPresetsQuery.data, s.selected, s.detail?.chat.id, s.detail?.chat.botId, s.chats]);
 
   const attachments = s.detail?.profile?.packageAttachments ?? [];
   const packageResolveViewKey =
@@ -302,6 +342,9 @@ export function StoryComposerDock() {
           activities={s.detail?.reader.activity ?? []}
           request={s.requestActivity}
           connected={s.connected}
+          notificationsOpen={state.modal.kind === 'activity-notifications'}
+          onOpenNotifications={actions.openActivityNotifications}
+          onCloseNotifications={actions.closeModal}
           onDetails={actions.openTasks}
           onInspectRun={actions.inspectRun}
           onJumpToScene={(sourceId, representation) => {
@@ -591,7 +634,11 @@ export function StoryComposerDock() {
               onClick={actions.openIllustrationPresetPicker}
             >
               <IllustrationIcon size={18} aria-hidden="true" />
-              {'삽화 프리셋 선택'}
+              <span>
+                {activeIllustrationPresetTitle
+                  ? `삽화 프리셋: ${activeIllustrationPresetTitle}`
+                  : '삽화 프리셋 선택'}
+              </span>
             </button>
 
             {(creativePresets.length > 0 || !!s.library || hasCreativeOptions) && (
@@ -602,16 +649,20 @@ export function StoryComposerDock() {
                     <select
                       aria-label={'빠른 옵션 프리셋'}
                       aria-describedby={optionsDirty ? 'composer-options-review' : undefined}
-                      value={activeCreativePreset ? refValue(activeCreativePreset) : ''}
+                      value={quickPresetValue}
                       disabled={
                         s.quickBusy || optionsBusy || optionsDirty || s.profileDirty || !s.detail
                       }
                       onChange={(event) => {
-                        if (event.target.value)
-                          void s.quickChange('combination', event.target.value);
+                        const chosen = event.target.value;
+                        if (chosen === 'custom') return;
+                        void s.quickChange('combination', chosen === 'default' ? '' : chosen);
                       }}
                     >
-                      <option value="">{'옵션 프리셋 적용…'}</option>
+                      <option value="default">{'기본 설정 따르기'}</option>
+                      <option value="custom" disabled>
+                        {'사용자 설정'}
+                      </option>
                       {creativePresets.map((item) => (
                         <option value={refValue(item)} key={refValue(item)}>
                           {item.title}

@@ -64,6 +64,16 @@
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
 }
+.chat-options-preset-row {
+  display: grid;
+  gap: 4px;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+.chat-options-preset-row select {
+  width: 100%;
+  min-width: 0;
+}
 .chat-selective-values {
   display: grid;
   gap: 12px;

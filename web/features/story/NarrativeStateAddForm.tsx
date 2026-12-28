@@ -56,6 +56,8 @@ export function NarrativeStateAddForm({
   const [threadSummary, setThreadSummary] = useState('');
   const [threadEntityId, setThreadEntityId] = useState('');
   const [visibility, setVisibility] = useState<VisibilityRule>({ kind: 'public' });
+  const characterEntities = entities.filter((entity) => entity.kind === 'character');
+  const epistemicHolders = characterEntities.length > 0 ? characterEntities : entities;
 
   function validateSelectedVisibility(): VisibilityRule | null {
     if (visibility.kind === 'known-by' && visibility.entityIds.length === 0) {
@@ -111,7 +113,7 @@ export function NarrativeStateAddForm({
 
     if (addKind === 'epistemic') {
       const targetEpId = epId || epistemics[0]?.id || '';
-      const targetHolderId = epHolderId || entities[0]?.id || '';
+      const targetHolderId = epHolderId || epistemicHolders[0]?.id || '';
       if (!targetEpId || !targetHolderId) {
         onError('비밀과 인물을 선택해 주세요.');
         return;
@@ -267,10 +269,10 @@ export function NarrativeStateAddForm({
           <label>
             <span>{'인물'}</span>
             <select
-              value={epHolderId || entities[0]?.id || ''}
+              value={epHolderId || epistemicHolders[0]?.id || ''}
               onChange={(event) => setEpHolderId(event.target.value)}
             >
-              {entities.map((entity) => (
+              {epistemicHolders.map((entity) => (
                 <option key={entity.id} value={entity.id}>
                   {entity.name}
                 </option>

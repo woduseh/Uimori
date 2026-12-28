@@ -1,3 +1,4 @@
+import { Crop } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type {
   EntityIllustrationOutfit,
@@ -11,6 +12,7 @@ import {
 import { Badge } from '../../ui/Badge.js';
 import { Chip } from '../../ui/Chip.js';
 import { AddIcon, CheckIcon, CopyIcon } from '../../ui/ui-icons.js';
+import { IllustrationCropDialog } from '../illustration/IllustrationCropDialog.js';
 
 export function projectionBadges(projection: EntityProjectionConfig | undefined) {
   const hasTranslation = Boolean(
@@ -42,6 +44,7 @@ export function EntityProjectionSection({
 }) {
   const badges = projectionBadges(projection);
   const [copiedAliasIdx, setCopiedAliasIdx] = useState<number | null>(null);
+  const [croppingOutfitId, setCroppingOutfitId] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const imagesById = useMemo(() => new Map(images.map((img) => [img.id, img])), [images]);
   const inlineEligibleImages = useMemo(
@@ -50,6 +53,12 @@ export function EntityProjectionSection({
   );
   const refImage = projection.illustration?.referenceImageId
     ? imagesById.get(projection.illustration.referenceImageId)
+    : undefined;
+  const croppingOutfit = croppingOutfitId
+    ? (projection.illustration?.outfits ?? []).find((item) => item.id === croppingOutfitId)
+    : undefined;
+  const croppingOutfitImage = croppingOutfit?.referenceImageId
+    ? imagesById.get(croppingOutfit.referenceImageId)
     : undefined;
 
   async function copyAliasTag(index: number, tag: string) {
@@ -375,28 +384,37 @@ export function EntityProjectionSection({
                         </label>
                       </div>
                     )}
-                    {outfit.referenceImageId && outfit.referenceCrop && (
+                    {outfit.referenceImageId && imagesById.get(outfit.referenceImageId) && (
                       <div className="entity-subcard-head">
-                        <Badge tone="accent">{'크롭 영역 지정됨'}</Badge>
                         <button
                           type="button"
-                          className="ghost"
-                          onClick={() =>
-                            onChange((current) => ({
-                              ...current,
-                              illustration: {
-                                ...current.illustration,
-                                outfits: (current.illustration?.outfits ?? []).map((item) => {
-                                  if (item.id !== outfit.id) return item;
-                                  const { referenceCrop: _crop, ...restItem } = item;
-                                  return restItem;
-                                }),
-                              },
-                            }))
-                          }
+                          className={outfit.referenceCrop ? 'primary' : 'secondary'}
+                          onClick={() => setCroppingOutfitId(outfit.id)}
                         >
-                          {'크롭 해제'}
+                          <Crop size={14} aria-hidden="true" />
+                          {outfit.referenceCrop ? '크롭됨 (영역 변경)' : '영역 크롭 (선택)'}
                         </button>
+                        {outfit.referenceCrop && (
+                          <button
+                            type="button"
+                            className="ghost"
+                            onClick={() =>
+                              onChange((current) => ({
+                                ...current,
+                                illustration: {
+                                  ...current.illustration,
+                                  outfits: (current.illustration?.outfits ?? []).map((item) => {
+                                    if (item.id !== outfit.id) return item;
+                                    const { referenceCrop: _crop, ...restItem } = item;
+                                    return restItem;
+                                  }),
+                                },
+                              }))
+                            }
+                          >
+                            {'크롭 해제'}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -405,6 +423,28 @@ export function EntityProjectionSection({
             </div>
           </div>
         </details>
+        {croppingOutfit && croppingOutfitImage && (
+          <IllustrationCropDialog
+            open
+            imageUrl={packageImageBlobUrl(croppingOutfitImage.blobHash)}
+            imageTitle={croppingOutfitImage.title}
+            initialCrop={croppingOutfit.referenceCrop}
+            onApply={(crop) => {
+              onChange((current) => ({
+                ...current,
+                illustration: {
+                  ...current.illustration,
+                  outfits: (current.illustration?.outfits ?? []).map((item) => {
+                    if (item.id !== croppingOutfit.id) return item;
+                    const { referenceCrop: _prev, ...restItem } = item;
+                    return crop ? { ...restItem, referenceCrop: crop } : restItem;
+                  }),
+                },
+              }));
+            }}
+            onClose={() => setCroppingOutfitId(null)}
+          />
+        )}
 
         <details
           className="entity-projection-subdetails studio-disclosure"

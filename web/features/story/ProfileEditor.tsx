@@ -20,7 +20,7 @@ import { chatEndpoints, promptEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { isModelSelectable } from '../providers/model-selection.js';
-import { modelLabel } from './storyLabels.js';
+import { modelOptionLabel, promptPresetOptionLabel } from './storyLabels.js';
 import { ContentAttachments } from './ContentAttachments.js';
 import { LoreContextPolicyEditor } from './LoreContextPolicyEditor.js';
 import type { LoreContextDefaults, LoreContextPolicy } from '../../../core/lore-context.js';
@@ -272,10 +272,17 @@ export function ProfileEditor({
                     }
                   >
                     <option value="">
-                      {`기본값 따르기: ${
-                        library.models.find((item) => item.id === workspace?.modelRoutes.main?.id)
-                          ?.title ?? '미지정 또는 확인 필요'
-                      }`}
+                      {`기본값 따르기: ${(() => {
+                        const defaultModel = library.models.find(
+                          (item) => item.id === workspace?.modelRoutes.main?.id
+                        );
+                        return defaultModel
+                          ? modelOptionLabel(defaultModel, library, {
+                              includeAsync: true,
+                              candidates: modelChoices,
+                            })
+                          : '미지정 또는 확인 필요';
+                      })()}`}
                     </option>
                     {modelId && !modelChoices.some((item) => item.id === modelId) && (
                       <option value={modelId}>
@@ -284,7 +291,10 @@ export function ProfileEditor({
                     )}
                     {modelChoices.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {modelLabel(item, library)}
+                        {modelOptionLabel(item, library, {
+                          includeAsync: true,
+                          candidates: modelChoices,
+                        })}
                       </option>
                     ))}
                   </select>
@@ -316,7 +326,7 @@ export function ProfileEditor({
                     )}
                     {promptChoices.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.title}
+                        {promptPresetOptionLabel(item)}
                       </option>
                     ))}
                   </select>

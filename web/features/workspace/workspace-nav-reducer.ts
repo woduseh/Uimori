@@ -67,6 +67,7 @@ export type WorkspaceModal =
   | NewStoryModal
   | { kind: 'story'; section?: ChatSettingsSection; target?: SettingTarget }
   | { kind: 'tasks'; inspectedRun: string }
+  | { kind: 'activity-notifications' }
   | {
       kind: 'settings';
       tab?: string;
@@ -165,6 +166,7 @@ export type WorkspaceNavAction =
   | { type: 'OPEN_MODULE_PICKER' }
   | { type: 'OPEN_ILLUSTRATION_PRESET_PICKER' }
   | { type: 'OPEN_TASKS'; inspectedRun: string }
+  | { type: 'OPEN_ACTIVITY_NOTIFICATIONS' }
   | { type: 'SET_INSPECTED_RUN'; inspectedRun: string }
   | { type: 'OPEN_READING_SETTINGS' }
   | {
@@ -335,6 +337,9 @@ export function workspaceNavReducer(
 
     case 'OPEN_TASKS':
       return { ...state, modal: { kind: 'tasks', inspectedRun: action.inspectedRun } };
+
+    case 'OPEN_ACTIVITY_NOTIFICATIONS':
+      return { ...state, modal: { kind: 'activity-notifications' } };
 
     case 'SET_INSPECTED_RUN':
       return state.modal.kind === 'tasks'

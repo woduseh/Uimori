@@ -116,6 +116,7 @@ export type WorkspaceActions = {
   openReadingSettings: () => void;
   startFocusReading: () => void;
   openTasks: () => void;
+  openActivityNotifications: () => void;
   inspectRun: (id: string) => void;
   openChatTool: (kind: ChatToolKind) => void;
   closeChatTool: () => void;
@@ -817,6 +818,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         setFocus(true);
       },
       openTasks: () => dispatch({ type: 'OPEN_TASKS', inspectedRun: '' }),
+      openActivityNotifications: () => dispatch({ type: 'OPEN_ACTIVITY_NOTIFICATIONS' }),
       inspectRun: (id) => dispatch({ type: 'OPEN_TASKS', inspectedRun: id }),
       openChatTool,
       closeChatTool: () => dispatch({ type: 'CLOSE_CHAT_TOOL' }),

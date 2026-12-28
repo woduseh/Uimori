@@ -31,7 +31,7 @@ import { Switch } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { JudgmentPricingEditor, judgmentPricingPayload } from './ModelPricingEditor.js';
-import { asyncExecutionLabel } from './pricing-display.js';
+import { modelOptionLabel } from '../story/storyLabels.js';
 import { pricingDraft, type ModelDraft } from './provider-model-draft.js';
 import { useAction } from '../../lib/useAction.js';
 import '../../ui/settings-actions.css';
@@ -252,26 +252,21 @@ export function ModelWorkspaceEditor({
             {selected && !model && (
               <option value={selected.id}>{'선택한 모델 (삭제됐거나 확인 필요)'}</option>
             )}
-            {library.models
-              .filter((item) => canSelect(item) || item.id === selected?.id)
-              .map((item) => {
-                const conn = library.connections.find(
-                  (connection) => connection.id === item.connectionId
-                );
-                const detail = canSelect(item)
-                  ? [
-                      conn?.title,
-                      item.executionMode === 'batch' ? asyncExecutionLabel(conn?.protocol) : '',
-                    ]
-                      .filter(Boolean)
-                      .join(', ')
-                  : '모델 또는 프로바이더 비활성';
-                return (
-                  <option key={item.id} value={item.id} disabled={!canSelect(item)}>
-                    {`${item.title} (${detail})`}
-                  </option>
-                );
-              })}
+            {(() => {
+              const visibleModels = library.models.filter(
+                (item) => canSelect(item) || item.id === selected?.id
+              );
+              const includeAsync = role === 'main' || role === 'translation';
+              return visibleModels.map((item) => (
+                <option key={item.id} value={item.id} disabled={!canSelect(item)}>
+                  {modelOptionLabel(item, library, {
+                    includeAsync,
+                    unavailable: !canSelect(item),
+                    candidates: visibleModels,
+                  })}
+                </option>
+              ));
+            })()}
           </select>
           <IconButton
             icon={EditIcon}
