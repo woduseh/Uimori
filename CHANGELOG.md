@@ -4,6 +4,8 @@
 
 ## 주요 마일스톤
 
+- **`v1.6.1`** ([v1.6.1](docs/releases/v1.6.1.md))
+  - RisuAI 사용자 페르소나 PNG를 지원하고 대화 가져오기에서 한도 초과와 로컬 로어 누락을 미리 알려줘요. Windows 포터블 업데이터가 온라인 배포본의 체크섬을 확인하고 외부 자산까지 백업해요. v1.5.6·v1.6.0 포터블은 먼저 작업실 전체 백업을 내려받아 주세요.
 - **`v1.6.0`** ([v1.6.0](docs/releases/v1.6.0.md))
   - Windows 환경의 Antigravity 도우미(`agy.exe`) 원클릭 자동 설치·자동 업데이트와 앱 내 대화형 Google OAuth 코드 로그인(로컬 포터블·원격 서버 공통)을 지원하고, 첫 화면 온보딩 `Risu 파일 가져오기`·서재 봇 더보기 메뉴 `이 봇으로 본문 가져오기` 진입점 및 Oracle 배포 스냅샷 최적화를 반영했어요.
 - **`v1.5.0` – `v1.5.6`** ([v1.5.0](docs/releases/v1.5.0.md) · [v1.5.1](docs/releases/v1.5.1.md) · [v1.5.2](docs/releases/v1.5.2.md) · [v1.5.3](docs/releases/v1.5.3.md) · [v1.5.4](docs/releases/v1.5.4.md) · [v1.5.5](docs/releases/v1.5.5.md) · [v1.5.6](docs/releases/v1.5.6.md))
