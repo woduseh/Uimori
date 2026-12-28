@@ -91,18 +91,18 @@ export function ContentAttachments({
       if (changeVersion.current === request) setChanging(false);
     }
   }
+  const persona = attachments.find((item) => item.role === 'persona');
+  const current = resolveQuery.data ?? null;
+  const shown = current?.attachments ?? attachments,
+    required = new Set(current?.required.map(keyOf) ?? []);
   function add(reference: string) {
     const item = library.contents.find((content) => refValue(content) === reference);
-    if (!item || attachments.some((ref) => ref.id === item.id && ref.role === 'module')) return;
+    if (!item || shown.some((ref) => ref.id === item.id && ref.role === 'module')) return;
     void changeAttachments([
       ...attachments,
       { id: item.id, revision: item.revision, role: 'module' },
     ]);
   }
-  const persona = attachments.find((item) => item.role === 'persona');
-  const current = resolveQuery.data ?? null;
-  const shown = current?.attachments ?? attachments,
-    required = new Set(current?.required.map(keyOf) ?? []);
   function personaPicker(selectedContent?: ContentListItem) {
     return (
       <ContentPicker
@@ -277,7 +277,7 @@ export function ContentAttachments({
           value=""
           onChange={add}
           disabled={busy}
-          excludeIds={attachments.filter((ref) => ref.role === 'module').map((ref) => ref.id)}
+          excludeIds={shown.filter((ref) => ref.role === 'module').map((ref) => ref.id)}
         />
       </div>
     </section>
