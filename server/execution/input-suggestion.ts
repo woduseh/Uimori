@@ -1,4 +1,4 @@
-import { readerEndpoints, type SuggestInput } from '#contracts';
+import { INPUT_SUGGESTION_MAX_TURNS, readerEndpoints, type SuggestInput } from '#contracts';
 import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -7,7 +7,6 @@ import {
   readInputSuggestion,
 } from '../../core/input-suggestion.js';
 import { modelTimeoutMs } from '../../core/product.js';
-import { sceneInContext } from '../../core/scene-context.js';
 import {
   executeProvider,
   transportConnection,
@@ -88,12 +87,10 @@ async function suggest(
   const persona = profile.packageAttachments?.find((ref) => ref.role === 'persona');
   // Only the visible branch and explicitly enabled requests. Never compile a writer snapshot
   // here: it may carry privileged lore, alternate responses and one-turn author directions.
-  const recent = store.sources
-    .history(head.id, 10)
-    .filter(
-      (entry) =>
-        sceneInContext(entry) && frame.defaults.sceneOverrides?.[entry.revision]?.kind !== 'omitted'
-    );
+  const recent = store.sources.history(head.id, {
+    maxScenes: INPUT_SUGGESTION_MAX_TURNS,
+    sceneOverrides: frame.defaults.sceneOverrides,
+  });
   const requests = readEnabledSceneRequests(
     store,
     recent.map((entry) => entry.revision)
@@ -161,6 +158,7 @@ async function suggest(
     if (attemptId) store.attempts.finish(attemptId, result);
     finished = true;
     authorize();
+    if (result.error?.code === 'TIMEOUT') throw new AppError(504, 'INPUT_SUGGESTION_TIMEOUT');
     if (result.status === 'error') throw new AppError(502, 'INPUT_SUGGESTION_FAILED');
     return readInputSuggestion(result);
   } catch (error) {

@@ -1,13 +1,16 @@
 import { join } from 'node:path';
-import { expect, onTestFinished, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import type { SuggestInput } from '#contracts';
 import { inputSuggestionRequest, readInputSuggestion } from '../core/input-suggestion.js';
+import { encodeResponses } from '../core/openai-protocol.js';
 import { countTextTokens } from '../core/text-tokens.js';
+import * as transport from '../core/transport.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
 import { sceneCosts } from '../server/execution/task-trace.js';
 import { createApp } from '../server/app.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
 import { deleteLibraryItem } from '../server/library/library-deletion.js';
+import { uncertainAttemptResult } from '../server/providers/usage-accounting.js';
 import { usageReport, usageReportDate } from '../server/providers/usage-report.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
 import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
@@ -48,6 +51,26 @@ test('only a single short proposal is eligible, with the writer’s line breaks 
   expect(
     readInputSuggestion({ ...completed, text: JSON.stringify({ suggestion: '🌙'.repeat(240) }) })
   ).toHaveLength(480);
+});
+
+test('only a standalone unlabelled or JSON fence can wrap a valid proposal', () => {
+  const fence = (json: string, language = 'json') => ['```' + language, json, '```'].join('\r\n');
+  for (const language of ['json', 'JSON', '']) {
+    const text = '  \n' + fence(completed.text, language) + '\n ';
+    expect(readInputSuggestion({ ...completed, text })).toBe('다음에 또 보자!\n\n  진짜로.');
+  }
+  const valid = fence(completed.text);
+  for (const text of [
+    '제안입니다.\n' + valid,
+    valid + '\n끝',
+    valid + '\n' + valid,
+    valid.slice(0, -1),
+    fence(completed.text, 'js'),
+    fence('{"suggestion":"ok","explanation":"no"}'),
+    fence('{"suggestion":"{{setvar::hidden::1}}"}'),
+    fence('{"suggestion":"I cannot assist with that."}'),
+  ])
+    expect(readInputSuggestion({ ...completed, text })).toBeNull();
 });
 
 async function setup(
@@ -171,6 +194,46 @@ test('the suggestion contract reserves recent human messages, caps cost and has 
   expect(JSON.stringify(wire)).toContain('문득 생각났다.');
 });
 
+test('suggestions leave the writer preset intact and keep the selected service tier', async () => {
+  const { store, model } = await setup();
+  const selected = store.product.modelSnapshot(model.id);
+  const source = { turns: [{ user: '돌아봐.', scene: '문이 열렸다.' }], styleExamples: [] };
+  const writer = {
+    ...selected,
+    temperature: 1.9,
+    topP: 0.9,
+    stopSequences: ['}', '\n'],
+    serviceTier: 'flex',
+    connection: { ...selected.connection, protocol: 'google-gemini-v1' as const },
+  };
+  const request = inputSuggestionRequest(writer, source)!;
+  expect(request.generation).toEqual({
+    temperature: null,
+    maxOutputTokens: 2048,
+    serviceTier: 'flex',
+  });
+  expect(writer.stopSequences).toEqual(['}', '\n']);
+  expect(writer.temperature).toBe(1.9);
+  const { body: google } = encodeVertex(request, 'google-gemini-v1', { executionMode: 'realtime' });
+  expect(google).toMatchObject({ service_tier: 'flex' });
+  for (const key of ['temperature', 'top_p', 'stop_sequences'])
+    expect(google).not.toHaveProperty(`generation_config.${key}`);
+  const openai = inputSuggestionRequest(
+    {
+      ...selected,
+      modelId: 'gpt-6-astra',
+      reasoningEffort: 'high',
+      reasoningMode: 'pro',
+      serviceTier: 'flex',
+      connection: { ...selected.connection, protocol: 'openai-responses-v1' },
+    },
+    source
+  )!;
+  const { body } = encodeResponses(openai);
+  expect(body).toMatchObject({ service_tier: 'flex', reasoning: { effort: 'low' } });
+  expect(body).not.toHaveProperty('reasoning.mode');
+});
+
 test('no draft in, no writing secrets or alternate scenes out, only usage kept for an ephemeral result', async () => {
   const { app, store, peer, chat, settingsUrl, configure, ask, target } = await setup();
   const first = completedSource(store, chat.id, 'OMITTED_SCENE_CANARY');
@@ -259,6 +322,47 @@ test('omitted scenes, flashback anchors and a different chat never supply eviden
   expect((await ask(target(head))).statusCode).toBe(409);
   expect(store.narrativeLedger.readFrame(chat.id)).toEqual(frame);
   expect(peer.requests).toHaveLength(1);
+});
+
+test('exclusions do not displace the ten most recent visible turns', async () => {
+  const { store, peer, chat, configure, ask, target } = await setup();
+  for (let i = 0; i < 11; i++) completedSource(store, chat.id, 'visible-' + i);
+  for (let i = 0; i < 12; i++) {
+    const scene = completedSource(store, chat.id, 'hidden-' + i);
+    if (i % 2) updateSceneContext(store, scene.id, { expectedRevision: 0, sceneEnabled: false });
+    else
+      store.transaction(() =>
+        store.narrativeLedger.recordSceneOverrideInTransaction(chat.id, scene.id, {
+          kind: 'omitted',
+        })
+      );
+  }
+  const head = completedSource(store, chat.id, 'visible-11');
+  await configure();
+  expect((await ask(target(head))).statusCode).toBe(200);
+  const { turns } = JSON.parse(peer.requests[0]!.body).input.source;
+  expect(turns.map((turn: { scene: string }) => turn.scene)).toEqual(
+    Array.from({ length: 10 }, (_, i) => 'visible-' + (i + 2))
+  );
+  expect(store.history(head.id)).toHaveLength(24);
+});
+
+test('a provider timeout arriving before the outer deadline is still a 504 without retry', async () => {
+  const { store, chat, configure, ask, target } = await setup();
+  const head = completedSource(store, chat.id);
+  await configure();
+  const execute = vi.spyOn(transport, 'executeProvider').mockResolvedValueOnce({
+    ...uncertainAttemptResult(),
+    error: { code: 'TIMEOUT' },
+  });
+  try {
+    const result = await ask(target(head));
+    expect(result.statusCode).toBe(504);
+    expect(result.json().code).toBe('INPUT_SUGGESTION_TIMEOUT');
+    expect(execute).toHaveBeenCalledTimes(1);
+  } finally {
+    execute.mockRestore();
+  }
 });
 
 test('automatic admission uses the actual successful writing call once, never retries malformed responses', async () => {

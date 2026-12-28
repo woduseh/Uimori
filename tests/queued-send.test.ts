@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ReaderDetail } from '../core/types.js';
 import { createTextStore } from '../web/features/story/text-store.js';
+import * as suggestions from '../web/features/story/input-suggestion-settings.js';
 import { scheduleRequestTextWrite } from '../web/features/story/request-image-draft.js';
 import { type QueuedHandoff, useQueuedSend } from '../web/features/story/useQueuedSend.js';
 import { forgetChatStorage, readPersistentDraft, storageKeys } from '../web/lib/storage-keys.js';
@@ -40,12 +41,14 @@ beforeEach(() => {
 afterEach(() => {
   forgetChatStorage(chatId);
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function tab(initial = '예약한 문장') {
   const composerDraft = createTextStore();
   composerDraft.write(initial);
   const requestDraft = { current: { revision: 0, images: [] } };
+  const acceptedSuggestion: { current: { key: string; text: string } | null } = { current: null };
   const editDraft = (text: string) => {
     requestDraft.current.revision++;
     composerDraft.write(text);
@@ -72,6 +75,7 @@ function tab(initial = '예약한 문장') {
       submitLocks: { current: new Set() },
       hasPendingCommand: () => false,
       activeRun: { id: 'first' },
+      acceptedSuggestion,
       editLoreContextReset: vi.fn(),
       acceptInputTranslation: vi.fn(),
       setNotice: vi.fn(),
@@ -79,8 +83,33 @@ function tab(initial = '예약한 문장') {
     return null;
   }
   renderToStaticMarkup(createElement(Composer));
-  return { queue, composerDraft, editDraft };
+  return { queue, composerDraft, editDraft, acceptedSuggestion };
 }
+
+test.each(['sent', 'edited'] as const)(
+  'queued suggestions count as %s only upon admission',
+  async (event) => {
+    const record = vi.spyOn(suggestions, 'recordSuggestionEvent').mockImplementation(() => {});
+    const { queue, acceptedSuggestion } = tab();
+    const original = { key: draftKey, text: event === 'sent' ? '예약한 문장' : '처음 제안' };
+    acceptedSuggestion.current = original;
+    expect(await queue.queueRequest()).toBe(true);
+    expect(acceptedSuggestion.current).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem(parkedKey)!)).toEqual({
+      text: '예약한 문장',
+      loreContextReset: false,
+    });
+    queue.cancelQueuedRequest();
+    expect(acceptedSuggestion.current).toEqual(original);
+    expect(await queue.queueRequest()).toBe(true);
+    expect(record).not.toHaveBeenCalled();
+    await queue.sendQueuedRequest(false, async (handoff) => {
+      handoff.state = 'committed';
+      return true;
+    });
+    expect(record).toHaveBeenCalledExactlyOnceWith(event);
+  }
+);
 
 test.each(['revision', 'workspaceRevision'] as const)(
   'a change to %s returns the queue ahead of new typing without dispatching',

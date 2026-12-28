@@ -410,27 +410,26 @@ export const CODEX_RUNTIME_CONFIG = {
 
 export const CODEX_HELPER_CONFIG = { ...CODEX_RUNTIME_CONFIG, web_search: 'live' } as const;
 
-export const CODEX_ILLUSTRATION_TEXT_CONFIG = {
+export const CODEX_TEXT_ONLY_CONFIG = {
   ...CODEX_RUNTIME_CONFIG,
   web_search: 'disabled',
   'features.code_mode.enabled': false,
 } as const;
 
 export const CODEX_ILLUSTRATION_CONFIG = {
-  ...CODEX_ILLUSTRATION_TEXT_CONFIG,
+  ...CODEX_TEXT_ONLY_CONFIG,
   'features.image_generation': true,
 } as const;
 
-export const TEXT_ITEMS = [
+export const TEXT_ONLY_ITEMS = [
   'userMessage',
   'agentMessage',
   'reasoning',
-  'webSearch',
-  'functionCallOutput',
   'plan',
   'sleep',
   'contextCompaction',
 ] as const;
+export const TEXT_ITEMS = [...TEXT_ONLY_ITEMS, 'webSearch', 'functionCallOutput'] as const;
 
 export function assertCodexConnection(connection: ProviderConnection): void {
   if (

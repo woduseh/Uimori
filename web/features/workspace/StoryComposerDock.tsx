@@ -1,7 +1,7 @@
 import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
-import { Check, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { useInputSuggestion } from '../story/useInputSuggestion.js';
-import '../story/input-suggestion.css';
+import { InputSuggestionPreview } from '../story/InputSuggestionPreview.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ComponentProps, type RefObject, useEffect, useMemo, useState } from 'react';
@@ -148,7 +148,7 @@ export function StoryComposerDock() {
       : null;
   const suggestion = useInputSuggestion(
     s,
-    frameQuery.data,
+    frameQuery,
     sourceEditing ||
       compactComposer ||
       optionsDirty ||
@@ -524,11 +524,6 @@ export function StoryComposerDock() {
                 : `다음 장면 요청… (${sendKeyLabel(enterSend)} 보내기)`
           }
         />
-        {suggestion.text && (
-          <span aria-hidden="true" className="input-suggestion-preview">
-            {suggestion.text}
-          </span>
-        )}
         <div className="quick-controls">
           <ComposerMore
             key={s.viewKey}
@@ -776,30 +771,12 @@ export function StoryComposerDock() {
             )}
         </div>
         {suggestion.text && (
-          <div className="input-suggestion-actions" role="group" aria-label="다음 입력 제안">
-            <span className="sr-only" id="input-suggestion-hint" role="status">
-              {`다음 입력 제안, ${suggestion.text}. Tab으로 채택하거나 Esc로 닫으세요.`}
-            </span>
-            <button
-              className="secondary"
-              type="button"
-              aria-label="제안 채택"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={suggestion.accept}
-            >
-              <Check size={16} aria-hidden="true" />
-              채택
-              {!compact && <kbd>Tab</kbd>}
-            </button>
-            <IconButton
-              icon={CloseIcon}
-              size={16}
-              className="ghost"
-              label="제안 닫기"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={suggestion.dismiss}
-            />
-          </div>
+          <InputSuggestionPreview
+            text={suggestion.text}
+            compact={compact}
+            accept={suggestion.accept}
+            dismiss={suggestion.dismiss}
+          />
         )}
         {compact && !draftEmpty && <ComposerSizeToggle key={s.viewKey} input={s.input} />}
         {s.active && !s.hasPendingRequest ? (

@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import {
   CODEX_HELPER_CONFIG,
   CODEX_ILLUSTRATION_CONFIG,
-  CODEX_ILLUSTRATION_TEXT_CONFIG,
+  CODEX_TEXT_ONLY_CONFIG,
   CODEX_RUNTIME_CONFIG,
   CodexRuntime,
   codexEnvironment,
@@ -832,26 +832,43 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
   });
 });
 
-it('illustration text requests disable native search and code in both the descriptor and actual thread config', async () => {
-  const { runtime, records } = setup();
-  const wires: WireRecord[] = [];
+it.each(['illustration', 'inputSuggestion'] as const)(
+  '%s text requests disable native search and code in both the descriptor and actual thread config',
+  async (role) => {
+    const { runtime, records } = setup();
+    const wires: WireRecord[] = [];
+    const result = await runtime.execute(
+      connection,
+      { ...request(), role },
+      {
+        signal: new AbortController().signal,
+        onWire: (wire) => {
+          wires.push(wire);
+        },
+      }
+    );
+    expect(result.status).toBe('completed');
+    expect(wires[0].body).toMatchObject({
+      builtinTools: { codeMode: false, webSearch: 'disabled' },
+    });
+    expect(records().find((row) => row.method === 'thread/start').params.config).toMatchObject({
+      web_search: 'disabled',
+      'features.code_mode.enabled': false,
+      'features.image_generation': false,
+    });
+  }
+);
+
+it('rejects a suggestion if the runtime reports a native tool despite the disabled config', async () => {
+  const { runtime } = setup('native-tools');
   const result = await runtime.execute(
     connection,
-    { ...request(), role: 'illustration' },
+    { ...request(), role: 'inputSuggestion' },
     {
       signal: new AbortController().signal,
-      onWire: (wire) => {
-        wires.push(wire);
-      },
     }
   );
-  expect(result.status).toBe('completed');
-  expect(wires[0].body).toMatchObject({ builtinTools: { codeMode: false, webSearch: 'disabled' } });
-  expect(records().find((row) => row.method === 'thread/start').params.config).toMatchObject({
-    web_search: 'disabled',
-    'features.code_mode.enabled': false,
-    'features.image_generation': false,
-  });
+  expect(result).toMatchObject({ status: 'error', error: { code: 'CODEX_TOOL_NOT_ALLOWED' } });
 });
 
 describe('explicit reusable sessions', () => {
@@ -1110,7 +1127,7 @@ describe('explicit reusable sessions', () => {
     for (const cfg of [
       CODEX_RUNTIME_CONFIG,
       CODEX_HELPER_CONFIG,
-      CODEX_ILLUSTRATION_TEXT_CONFIG,
+      CODEX_TEXT_ONLY_CONFIG,
       CODEX_ILLUSTRATION_CONFIG,
     ]) {
       for (const key of removedLegacyKeys) {
@@ -1119,7 +1136,7 @@ describe('explicit reusable sessions', () => {
       expect(cfg).toHaveProperty('features.code_mode.enabled');
       expect(cfg).toHaveProperty('features.code_mode.excluded_tool_namespaces', ['functions']);
     }
-    expect(CODEX_ILLUSTRATION_TEXT_CONFIG['features.code_mode.enabled']).toBe(false);
+    expect(CODEX_TEXT_ONLY_CONFIG['features.code_mode.enabled']).toBe(false);
     expect(CODEX_ILLUSTRATION_CONFIG['features.code_mode.enabled']).toBe(false);
   });
 

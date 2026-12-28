@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import type { ChatNarrativeDefaults } from '../../core/narrative-ledger.js';
 import { splitSource, validateSourceIdentity } from '../../core/source-blocks.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
@@ -128,10 +129,29 @@ export class SourceStore {
 
     return { chatId: headRow.chatId, chainFromHead };
   }
-  history(head: string | null, recentLimit?: number): RunSnapshot['history'] {
+  history(
+    head: string | null,
+    recentVisible?: { maxScenes: number; sceneOverrides?: ChatNarrativeDefaults['sceneOverrides'] }
+  ): RunSnapshot['history'] {
     if (!head) return [];
     const { chainFromHead } = this.walkAncestryChain(head);
-    const orderedIds = chainFromHead.slice(0, recentLimit).reverse();
+    // Limit after both exclusions, before fetching potentially long scene bodies.
+    const orderedIds = recentVisible
+      ? (
+          this.store
+            .stmt(`SELECT branch.value AS id FROM json_each(?) branch
+            LEFT JOIN scene_context sc ON sc.source_id = branch.value
+            WHERE sc.scene_enabled IS NOT 0 ORDER BY branch.key LIMIT ?`)
+            .all(
+              JSON.stringify(
+                chainFromHead.filter((id) => recentVisible.sceneOverrides?.[id]?.kind !== 'omitted')
+              ),
+              recentVisible.maxScenes
+            ) as { id: string }[]
+        )
+          .map((row) => row.id)
+          .reverse()
+      : chainFromHead.reverse();
     const rows = this.store
       .stmt(`SELECT s.id,
         s.chat_id AS chatId,

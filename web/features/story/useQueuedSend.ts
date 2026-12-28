@@ -5,6 +5,7 @@ import type { ReaderDetail } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { draftValue, subscribeDraftStorage } from '../../lib/draft-recovery.js';
 import type { ComposerDraft } from './composer-draft.js';
+import { recordSuggestionEvent } from './input-suggestion-settings.js';
 import { tryParseJson } from '../../lib/json.js';
 import type { ReaderNavigation } from '../reader/reader-navigation.js';
 import { flushPendingRequestTextWrites, type RequestDraft } from './request-image-draft.js';
@@ -22,6 +23,8 @@ type QueuedRequest = {
   loreContextReset: boolean;
   runId: string;
   revisions: QueuedRevisions;
+  // This comparison stays in this tab. parkQueue only persists the editable request.
+  originalSuggestion?: string;
 };
 
 export type QueuedHandoff = QueuedRequest & {
@@ -86,6 +89,7 @@ export function useQueuedSend({
   submitLocks,
   hasPendingCommand,
   activeRun,
+  acceptedSuggestion,
   editDraft,
   editLoreContextReset,
   acceptInputTranslation,
@@ -105,6 +109,7 @@ export function useQueuedSend({
   submitLocks: { current: Set<string> };
   hasPendingCommand: (chatId: string) => boolean;
   activeRun: { id: string } | undefined;
+  acceptedSuggestion: { current: { key: string; text: string } | null };
   editDraft: (value: string) => void;
   editLoreContextReset: (value: boolean) => void;
   acceptInputTranslation: (key: string) => void;
@@ -129,12 +134,22 @@ export function useQueuedSend({
   }, []);
 
   const returnQueueToDraft = useCallback(
-    (chatId: string, queue: ParkedQueue, notice: string | null, legacy: string | null = null) => {
+    (
+      chatId: string,
+      queue: ParkedQueue & Pick<QueuedRequest, 'originalSuggestion'>,
+      notice: string | null,
+      legacy: string | null = null
+    ) => {
       if (currentDraftKey.current !== storageKeys.draft(chatId)) {
         if (!readOptionalStorage('session', queuedRequestKey(chatId))) parkQueue(chatId, queue);
         return;
       }
       const merged = mergeReturnedText(composerDraft.read(), queue.text);
+      if (queue.originalSuggestion)
+        acceptedSuggestion.current = {
+          key: currentDraftKey.current,
+          text: queue.originalSuggestion,
+        };
       editDraft(merged);
       if (queue.loreContextReset) editLoreContextReset(true);
       flushPendingRequestTextWrites(currentDraftKey.current);
@@ -145,7 +160,14 @@ export function useQueuedSend({
         settleRestored();
       }
     },
-    [composerDraft, currentDraftKey, editDraft, editLoreContextReset, settleRestored]
+    [
+      acceptedSuggestion,
+      composerDraft,
+      currentDraftKey,
+      editDraft,
+      editLoreContextReset,
+      settleRestored,
+    ]
   );
 
   const takeQueue = useCallback(() => {
@@ -276,6 +298,10 @@ export function useQueuedSend({
     }
     restoring.current.delete(chatId);
     acceptInputTranslation(draftKey);
+    if (acceptedSuggestion.current?.key === draftKey) {
+      queue.originalSuggestion = acceptedSuggestion.current.text;
+      acceptedSuggestion.current = null;
+    }
     editDraft('');
     if (loreContextReset) editLoreContextReset(false);
     queuedRef.current = queue;
@@ -335,6 +361,8 @@ export function useQueuedSend({
         }
         const accepted = await send(handoff);
         if (handoff.state === 'committed') {
+          if (accepted && queue.originalSuggestion)
+            recordSuggestionEvent(queue.originalSuggestion === queue.text ? 'sent' : 'edited');
           if (accepted && navigation.current.chat === queue.chatId)
             setNotice('예약한 요청을 보냈어요.');
           return;

@@ -143,6 +143,7 @@ export function useStoryRequests(
     submitLocks: submissions.locks,
     hasPendingCommand,
     activeRun: active,
+    acceptedSuggestion: draft.acceptedSuggestion,
     editDraft: draft.editDraft,
     editLoreContextReset: draft.editLoreContextReset,
     acceptInputTranslation: (key) =>

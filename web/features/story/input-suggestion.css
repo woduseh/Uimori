@@ -53,6 +53,11 @@
   font: inherit;
   color: var(--muted);
 }
+.input-suggestion-full {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: var(--leading-relaxed);
+}
 .composer .input-suggestion-request {
   color: var(--muted);
   flex-shrink: 0;
