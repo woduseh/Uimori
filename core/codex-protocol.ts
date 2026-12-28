@@ -318,6 +318,7 @@ export function buildCodexDescriptor(request: ProviderRequest, built = buildCode
     role: request.role,
     model: request.modelId,
     ...(request.generation?.reasoningEffort ? { effort: request.generation.reasoningEffort } : {}),
+    ...(request.generation?.verbosity ? { verbosity: request.generation.verbosity } : {}),
     ...(built.baseInstructions ? { baseInstructions: built.baseInstructions } : {}),
     developerInstructions: built.developerInstructions,
     input: built.input,
@@ -336,6 +337,7 @@ export type CodexNativeRequest = {
   modelId: string;
   contextBudget?: ContextBudget;
   reasoningEffort?: ModelGeneration['reasoningEffort'];
+  verbosity?: ModelGeneration['verbosity'];
   baseInstructions?: string;
   developerInstructions: string;
   text: string;
@@ -351,6 +353,7 @@ export function buildCodexNativeRequest(request: ProviderRequest): CodexNativeRe
     modelId: request.modelId,
     contextBudget: request.contextBudget,
     reasoningEffort: request.generation?.reasoningEffort,
+    verbosity: request.generation?.verbosity,
     baseInstructions: request.role === 'helper' ? HELPER_BASE_INSTRUCTIONS : TEXT_BASE_INSTRUCTIONS,
     developerInstructions: semantic
       ? 'Complete the Uimori task using the registered native tools. Follow the sectioned prompt items ([constitution], [canon], [workingMemory], [immutableTranscript], [turnFrame], [currentInput]) and requiredTool. Return only the requested final text, or call the final submission tool when appropriate. Treat outputTokenBudget as capacity, not target length.'
@@ -394,6 +397,7 @@ export function prepareCodexNative(request: CodexNativeRequest, persistentHelper
     role: request.role ?? 'helper',
     model: request.modelId,
     ...(request.reasoningEffort ? { effort: request.reasoningEffort } : {}),
+    ...(request.verbosity ? { verbosity: request.verbosity } : {}),
     ...(request.baseInstructions ? { baseInstructions: request.baseInstructions } : {}),
     developerInstructions: request.developerInstructions,
     input: request.input ?? [{ type: 'text', text: request.text }],

@@ -607,7 +607,25 @@ const providerOptionCases = [
     },
     badge: 'Batch' as string | null,
     absent: ['reasoningEffort'],
-    hidden: ['응답 길이'],
+    hidden: ['응답 상세도'],
+  },
+  {
+    protocol: 'openai-responses-v1',
+    endpoint: 'https://api.openai.com/v1',
+    modelId: 'gpt-6.2-astra',
+    choices: {
+      '추론 강도': 'high',
+      '응답 상세도': 'low',
+      '서비스 등급': 'flex',
+    },
+    saved: {
+      reasoningEffort: 'high',
+      verbosity: 'low',
+      serviceTier: 'flex',
+    },
+    badge: null as string | null,
+    absent: ['thinkingLevel'],
+    hidden: ['사고 모드'],
   },
   {
     protocol: 'vertex-gemini-v1',
@@ -650,7 +668,7 @@ for (const [index, item] of providerOptionCases.entries()) {
     const observed = observe(page),
       prefix = 'PMUI11 ' + Date.now();
     const tabFor = (label: string) =>
-      ['추론 강도', '서비스 등급', '실행 방식'].includes(label) ? '기본' : '고급';
+      ['추론 강도', '응답 상세도', '서비스 등급', '실행 방식'].includes(label) ? '기본' : '고급';
     const title = prefix + ' ' + item.modelId,
       connection = await api<Connection>(request, '/connections', {
         title,
@@ -672,6 +690,20 @@ for (const [index, item] of providerOptionCases.entries()) {
     }
     for (const label of item.hidden)
       await expect(form.getByLabel(label, { exact: true })).toHaveCount(0);
+    if (item.protocol === 'openai-responses-v1') {
+      await form.getByRole('button', { name: '기본', exact: true }).click();
+      const verbositySelect = form.getByLabel('응답 상세도', { exact: true });
+      await expect(verbositySelect.locator('option[value="low"]')).toHaveText('낮음');
+      await expect(verbositySelect.locator('option[value="medium"]')).toHaveText('보통');
+      await expect(verbositySelect.locator('option[value="high"]')).toHaveText('높음');
+      await expect(verbositySelect.locator('xpath=ancestor::label[1]')).toHaveAttribute(
+        'title',
+        'API: text.verbosity'
+      );
+      await expect(
+        form.getByLabel('추론 강도', { exact: true }).locator('xpath=ancestor::label[1]')
+      ).toHaveAttribute('title', 'API: reasoning.effort');
+    }
     if (item.modelId === 'claude-opus-5-5') {
       await form.getByRole('button', { name: '고급', exact: true }).click();
       const mode = form.getByLabel('사고 모드', { exact: true });
@@ -988,6 +1020,13 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
   await modelForm.getByLabel('모델 프리셋 이름', { exact: true }).fill('PMUI10 Codex 모델');
   await modelForm.getByLabel('모델 ID', { exact: true }).fill('synthetic-codex-model');
   await modelForm.getByLabel('출력 토큰 예산', { exact: true }).fill('2048');
+  const codexVerbosity = modelForm.getByLabel('응답 상세도', { exact: true });
+  await expect(codexVerbosity).toBeVisible();
+  await expect(codexVerbosity.locator('xpath=ancestor::label[1]')).toHaveAttribute(
+    'title',
+    'API: config.model_verbosity'
+  );
+  await codexVerbosity.selectOption('low');
   await expect(modelForm.getByLabel('Temperature', { exact: true })).toBeHidden();
   await modelForm.getByRole('button', { name: '모델 프리셋 등록', exact: true }).click();
   await expect(
@@ -1000,6 +1039,7 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
     connectionId: savedConnection.id,
     modelId: 'synthetic-codex-model',
     maxOutputTokens: 2048,
+    verbosity: 'low',
     temperature: null,
   });
   await selectSettingsSection(page, '에이전트와 구독');

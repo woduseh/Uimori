@@ -60,6 +60,8 @@ describe('settings search', () => {
       ['ㅂㅁㅋㄱ', '본문 크기'],
       ['ㄱㅆㅋㄱ', '본문 크기'],
       ['프로바이더 추가', '프로바이더 추가'],
+      ['Verbosity', '프로바이더와 모델'],
+      ['응답 상세도', '프로바이더와 모델'],
     ])
       expect(searchSettings(app, query)[0]?.label, query).toBe(expected);
     expect(searchSettings(chat, 'ㅈㄱㄴㅌ')[0]?.target).toBe('note');

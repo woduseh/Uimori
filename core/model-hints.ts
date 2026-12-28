@@ -57,6 +57,18 @@ export function thinkingWireField(protocol: ProviderProtocol): string | undefine
       return undefined;
   }
 }
+export function verbosityWireField(protocol: ProviderProtocol): string | undefined {
+  switch (protocol) {
+    case 'openai-responses-v1':
+      return 'text.verbosity';
+    case 'vercel-chat-v1':
+      return 'providerOptions.openai.textVerbosity';
+    case 'codex-app-server-v1':
+      return 'config.model_verbosity';
+    default:
+      return undefined;
+  }
+}
 export function modelHints(
   connection: Pick<Connection, 'protocol' | 'catalog'>,
   modelId: string,

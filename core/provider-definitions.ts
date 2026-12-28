@@ -47,7 +47,7 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = Object.freeze
     credentialRefDefault: '',
     auth: 'codex-login',
     catalog: 'agent-runtime',
-    optionKeys: ['maxOutputTokens', 'timeoutMs', 'reasoningEffort'],
+    optionKeys: ['maxOutputTokens', 'timeoutMs', 'reasoningEffort', 'verbosity'],
     reference: 'core/codex-protocol.ts#buildCodexTurn',
   }),
   definition({

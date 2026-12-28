@@ -27,7 +27,7 @@ import {
   protocolCacheTtls,
   protocolServiceTiers,
 } from '../../../core/model-capabilities.js';
-import { modelHints, type ModelHints } from '../../../core/model-hints.js';
+import { modelHints, verbosityWireField, type ModelHints } from '../../../core/model-hints.js';
 import { PROVIDER_OPTIONS_MAX_CHARS } from '../../../core/provider-options.js';
 import {
   TOKENIZER_PROFILES,
@@ -132,6 +132,7 @@ const UNDOCUMENTED = () => '이 모델의 지원 여부가 확인되지 않은 �
 
 function ModelOptionSelect({
   label,
+  hint,
   value,
   choices,
   vocabulary,
@@ -143,6 +144,7 @@ function ModelOptionSelect({
   full,
 }: {
   label: string;
+  hint?: string;
   value: string;
   choices: readonly string[] | undefined;
   vocabulary?: readonly string[];
@@ -176,7 +178,7 @@ function ModelOptionSelect({
     </option>
   );
   return (
-    <label className={full ? 'full' : undefined}>
+    <label className={full ? 'full' : undefined} title={hint}>
       {label}
       <select
         ref={ref}
@@ -350,10 +352,12 @@ function ThinkingSelect({
   hints,
   value,
   onChange,
+  full = true,
 }: {
   hints: ModelHints;
   value: ModelDraft;
   onChange: (next: Partial<ModelDraft>) => void;
+  full?: boolean;
 }) {
   const thinking = hints.thinking;
   const stale = (['thinkingLevel', 'reasoningEffort', 'outputEffort'] as const).filter(
@@ -364,12 +368,13 @@ function ThinkingSelect({
       {thinking && (
         <ModelOptionSelect
           label={'추론 강도'}
+          hint={`API: ${thinking.wire}`}
           value={value[thinking.field]}
           choices={thinking.known}
           vocabulary={thinking.all}
           onChange={(next) => onChange({ [thinking.field]: next })}
           format={strengthLabel}
-          full
+          full={full}
         />
       )}
       {stale.map((field) => (
@@ -457,7 +462,6 @@ export function ProviderModelFields({
       ['inputTokenLimit', '입력 컨텍스트 한도'],
       ['timeoutSeconds', '응답 제한 시간 (초)'],
       ['thinkingMode', '사고 모드'],
-      ['verbosity', '응답 길이'],
       ['reasoningMode', '추론 모드'],
       ['reasoningContext', '추론 컨텍스트'],
       ['temperature', 'Temperature'],
@@ -509,6 +513,8 @@ export function ProviderModelFields({
       reset: () => update({ stopSequences: [] }),
     });
   const automaticTokenizer = resolveTokenizerProfile({ modelId: value.modelId, connection });
+  const showVerbosity = sends('verbosity') || Boolean(value.verbosity);
+  const verbosityWire = protocol ? verbosityWireField(protocol) : undefined;
   return (
     <>
       <div
@@ -562,7 +568,7 @@ export function ProviderModelFields({
           onChange={(enabled) => update({ enabled })}
         />
         <h4 className="provider-field-heading full">{'생성 설정'}</h4>
-        <label>
+        <label className={showVerbosity ? 'full' : undefined}>
           {codex ? '출력 토큰 예산' : '최대 출력 토큰'}
           <input
             aria-label={codex ? '출력 토큰 예산' : '최대 출력 토큰'}
@@ -577,7 +583,20 @@ export function ProviderModelFields({
             <small>{`상한 ${formatNumber(hints.maxOutputTokens)} 토큰`}</small>
           )}
         </label>
-        {hints && <ThinkingSelect hints={hints} value={value} onChange={update} />}
+        {hints && (
+          <ThinkingSelect hints={hints} value={value} onChange={update} full={!showVerbosity} />
+        )}
+        {showVerbosity && (
+          <ModelOptionSelect
+            label={'응답 상세도'}
+            hint={verbosityWire ? `API: ${verbosityWire}` : undefined}
+            value={value.verbosity}
+            choices={capability?.verbosities}
+            vocabulary={sends('verbosity') ? PROTOCOL_OPTION_VALUES.verbosity : []}
+            onChange={(verbosity) => update({ verbosity })}
+            format={strengthLabel}
+          />
+        )}
         {supportsBatchExecution(protocol) && (
           <label>
             {'실행 방식'}
@@ -636,6 +655,11 @@ export function ProviderModelFields({
         {protocol && (sends('serviceTier') || value.serviceTier) && (
           <ModelOptionSelect
             label={'서비스 등급'}
+            hint={
+              protocol === 'vercel-chat-v1'
+                ? 'API: providerOptions.openai.serviceTier'
+                : 'API: service_tier'
+            }
             value={value.serviceTier}
             choices={capability?.serviceTiers ?? protocolServiceTiers(protocol)}
             vocabulary={
@@ -754,6 +778,11 @@ export function ProviderModelFields({
         {(hints?.thinkingModes || value.thinkingMode) && (
           <ModelOptionSelect
             label={'사고 모드'}
+            hint={
+              protocol === 'vercel-chat-v1'
+                ? 'API: providerOptions.anthropic.thinking.type'
+                : 'API: thinking.type'
+            }
             value={value.thinkingMode}
             choices={hints?.thinkingModes?.known}
             vocabulary={hints?.thinkingModes?.all ?? []}
@@ -761,18 +790,10 @@ export function ProviderModelFields({
             format={modeLabel}
           />
         )}
-        {(sends('verbosity') || value.verbosity) && (
-          <ModelOptionSelect
-            label={'응답 길이'}
-            value={value.verbosity}
-            choices={capability?.verbosities}
-            vocabulary={sends('verbosity') ? PROTOCOL_OPTION_VALUES.verbosity : []}
-            onChange={(verbosity) => update({ verbosity })}
-          />
-        )}
         {(sends('reasoningMode') || value.reasoningMode) && (
           <ModelOptionSelect
             label={'추론 모드'}
+            hint={'API: reasoning.mode'}
             value={value.reasoningMode}
             choices={capability?.reasoningModes}
             vocabulary={sends('reasoningMode') ? PROTOCOL_OPTION_VALUES.reasoningMode : []}
@@ -782,6 +803,7 @@ export function ProviderModelFields({
         {(sends('reasoningContext') || value.reasoningContext) && (
           <ModelOptionSelect
             label={'추론 컨텍스트'}
+            hint={'API: reasoning.context'}
             value={value.reasoningContext}
             choices={capability?.reasoningContexts}
             vocabulary={sends('reasoningContext') ? PROTOCOL_OPTION_VALUES.reasoningContext : []}

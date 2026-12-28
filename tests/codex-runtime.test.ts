@@ -1169,4 +1169,57 @@ describe('explicit reusable sessions', () => {
       await runtime.close();
     }
   });
+
+  it('forwards model_verbosity via CLI config and thread/start for execute and executeAgent, and enforces session signature', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-codex-verbosity-'));
+    roots.push(dir);
+    const argsLog = join(dir, 'args.jsonl');
+    const { runtime, records } = setup('normal', { UIMORI_CODEX_FIXTURE_ARGS_LOG: argsLog });
+    const req = request();
+    req.generation = {
+      maxOutputTokens: 8192,
+      temperature: null,
+      reasoningEffort: 'low',
+      verbosity: 'low',
+    };
+    const execResult = await runtime.execute(connection, req, {
+      signal: new AbortController().signal,
+    });
+    expect(execResult.status).toBe('completed');
+
+    const launches = readFileSync(argsLog, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as string[]);
+    expect(launches.at(-1)).toContain('model_verbosity="low"');
+    const threadStart = records().find((item) => item.method === 'thread/start');
+    expect(threadStart?.params?.config).toMatchObject({ model_verbosity: 'low' });
+
+    const agentArgsLog = join(dir, 'agent-args.jsonl');
+    const { runtime: agentRuntime, records: agentRecords } = setup('agent-normal', {
+      UIMORI_CODEX_FIXTURE_ARGS_LOG: agentArgsLog,
+    });
+    const session = agentRuntime.createSession(connection);
+    const onToolCall = vi.fn().mockResolvedValue({ ok: true, output: { saved: true } });
+    const first = await session.executeAgent(
+      { ...agentRequest(), verbosity: 'high' },
+      { signal: new AbortController().signal, onToolCall }
+    );
+    expect(first.status).toBe('completed');
+    const agentLaunches = readFileSync(agentArgsLog, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as string[]);
+    expect(agentLaunches.at(-1)).toContain('model_verbosity="high"');
+    const agentThreadStart = agentRecords().find((item) => item.method === 'thread/start');
+    expect(agentThreadStart?.params?.config).toMatchObject({ model_verbosity: 'high' });
+
+    const mismatch = await session.executeAgent(
+      { ...agentRequest(), verbosity: 'low' },
+      { signal: new AbortController().signal, onToolCall }
+    );
+    expect(mismatch.error?.code).toBe('CODEX_SESSION_MISMATCH');
+  });
 });
