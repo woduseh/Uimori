@@ -1,5 +1,5 @@
 import { modelRequestFields } from '../../core/model-request-fields.js';
-import { generationFromModel } from '../../core/model-capabilities.js';
+import { helperGenerationFromModel } from '../../core/model-capabilities.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { PROMPT_COMPILER_VERSION } from '../../core/risu-prompt.js';
 import {
@@ -150,7 +150,7 @@ export function createNativeRisuHost(
     const request: ProviderRequest = {
       role: 'script',
       ...modelRequestFields(target),
-      generation: generationFromModel(target),
+      generation: helperGenerationFromModel(target, connection.protocol),
       contextBudget: contextBudgetForModel(target),
       stable: { contract: '', tools: [] },
       input: { task: task?.text || 'Script request', controls: {} },

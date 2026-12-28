@@ -40,6 +40,7 @@ import { type RunCommand, RunStore } from './execution/run-store.js';
 import { recoverIllustrations } from './illustration/illustrations.js';
 import { LibraryOrganizationStore } from './library/library-organization.js';
 import { ProductStore } from './library/product-store.js';
+import { upgradeUnmodifiedBuiltinHermeneiaPresets } from './library/builtin-preset-upgrade.js';
 import { initializePromptWorkspaceReferences } from './library/prompt-workspace.js';
 import {
   latestPromptWorkspaceUpdate,
@@ -160,6 +161,7 @@ export class Store {
       this.attempts = new AttemptStore(this);
       initializeDatabaseSchema(this.db, undefined, this.path);
       initializePromptWorkspaceReferences(this);
+      upgradeUnmodifiedBuiltinHermeneiaPresets(this);
       initializeActivityFeed(this);
       initMaintenance(this);
       this.initSnapshotEpoch();
