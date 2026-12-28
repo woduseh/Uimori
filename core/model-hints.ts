@@ -69,6 +69,58 @@ export function verbosityWireField(protocol: ProviderProtocol): string | undefin
       return undefined;
   }
 }
+export function maxOutputTokensWireField(protocol: ProviderProtocol): string | undefined {
+  switch (protocol) {
+    case 'openai-responses-v1':
+      return 'max_output_tokens';
+    case 'vertex-gemini-v1':
+    case 'google-gemini-v1':
+      return 'generation_config.max_output_tokens';
+    case 'anthropic-messages-v1':
+    case 'deepseek-chat-v1':
+      return 'max_tokens';
+    case 'openai-chat-v1':
+    case 'vercel-chat-v1':
+      return 'max_completion_tokens';
+    default:
+      return undefined;
+  }
+}
+export function stopSequencesWireField(protocol: ProviderProtocol): string | undefined {
+  switch (protocol) {
+    case 'vertex-gemini-v1':
+    case 'google-gemini-v1':
+      return 'generation_config.stop_sequences';
+    case 'anthropic-messages-v1':
+      return 'stop_sequences';
+    case 'openai-chat-v1':
+    case 'vercel-chat-v1':
+    case 'deepseek-chat-v1':
+      return 'stop';
+    default:
+      return undefined;
+  }
+}
+export function cacheModeWireField(protocol: ProviderProtocol): string | undefined {
+  switch (protocol) {
+    case 'anthropic-messages-v1':
+      return 'cache_control';
+    case 'openai-responses-v1':
+      return 'prompt_cache_options.mode';
+    default:
+      return undefined;
+  }
+}
+export function cacheTtlWireField(protocol: ProviderProtocol): string | undefined {
+  switch (protocol) {
+    case 'anthropic-messages-v1':
+      return 'cache_control.ttl';
+    case 'openai-responses-v1':
+      return 'prompt_cache_options.ttl';
+    default:
+      return undefined;
+  }
+}
 export function modelHints(
   connection: Pick<Connection, 'protocol' | 'catalog'>,
   modelId: string,

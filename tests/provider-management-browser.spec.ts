@@ -696,15 +696,39 @@ for (const [index, item] of providerOptionCases.entries()) {
       await expect(verbositySelect.locator('option[value="low"]')).toHaveText('낮음');
       await expect(verbositySelect.locator('option[value="medium"]')).toHaveText('보통');
       await expect(verbositySelect.locator('option[value="high"]')).toHaveText('높음');
-      await expect(verbositySelect.locator('xpath=ancestor::label[1]')).toHaveAttribute(
+      const verbosityLabel = verbositySelect.locator('xpath=ancestor::label[1]');
+      await expect(verbosityLabel).not.toHaveAttribute('title');
+      await expect(verbosityLabel.locator('.provider-field-label')).toHaveAttribute(
         'title',
         'API: text.verbosity'
       );
       await expect(
-        form.getByLabel('추론 강도', { exact: true }).locator('xpath=ancestor::label[1]')
+        form
+          .getByLabel('추론 강도', { exact: true })
+          .locator('xpath=ancestor::label[1]')
+          .locator('.provider-field-label')
       ).toHaveAttribute('title', 'API: reasoning.effort');
+      await expect(
+        form
+          .getByLabel('최대 출력 토큰', { exact: true })
+          .locator('xpath=ancestor::label[1]')
+          .locator('.provider-field-label')
+      ).toHaveAttribute('title', 'API: max_output_tokens');
+      await expect(
+        form
+          .getByLabel('서비스 등급', { exact: true })
+          .locator('xpath=ancestor::label[1]')
+          .locator('.provider-field-label')
+      ).toHaveAttribute('title', 'API: service_tier');
     }
     if (item.modelId === 'claude-opus-5-5') {
+      await form.getByRole('button', { name: '기본', exact: true }).click();
+      await expect(
+        form
+          .getByLabel('최대 출력 토큰', { exact: true })
+          .locator('xpath=ancestor::label[1]')
+          .locator('.provider-field-label')
+      ).toHaveAttribute('title', 'API: max_tokens');
       await form.getByRole('button', { name: '고급', exact: true }).click();
       const mode = form.getByLabel('사고 모드', { exact: true });
       await expect(mode.locator('optgroup[label="권장"] option')).toHaveText(['적응형']);
@@ -713,6 +737,42 @@ for (const [index, item] of providerOptionCases.entries()) {
         'adaptive'
       );
       await expect(mode.locator('optgroup[label="기타"] option[value="disabled"]')).toHaveCount(1);
+      await expect(
+        form.locator('summary .provider-field-label').filter({ hasText: '생성 중단 문자열' })
+      ).toHaveAttribute('title', 'API: stop_sequences');
+      await expect(
+        form
+          .getByLabel('캐시 방식', { exact: true })
+          .locator('xpath=ancestor::label[1]')
+          .locator('.provider-field-label')
+      ).toHaveAttribute('title', 'API: cache_control');
+      await expect(
+        form
+          .getByLabel('캐시 유지 시간', { exact: true })
+          .locator('xpath=ancestor::label[1]')
+          .locator('.provider-field-label')
+      ).toHaveAttribute('title', 'API: cache_control.ttl');
+    }
+    if (item.protocol === 'google-gemini-v1') {
+      await form.getByRole('button', { name: '기본', exact: true }).click();
+      await expect(
+        form
+          .getByLabel('최대 출력 토큰', { exact: true })
+          .locator('xpath=ancestor::label[1]')
+          .locator('.provider-field-label')
+      ).toHaveAttribute('title', 'API: generation_config.max_output_tokens');
+      await form.getByRole('button', { name: '고급', exact: true }).click();
+      const safetySummary = form
+        .locator('summary .provider-field-label')
+        .filter({ hasText: 'Gemini 안전 필터' });
+      await expect(safetySummary).toHaveAttribute('title', 'API: safety_settings');
+      await safetySummary.click();
+      await expect(
+        form
+          .getByLabel('괴롭힘 안전 필터', { exact: true })
+          .locator('xpath=ancestor::label[1]')
+          .locator('.provider-field-label')
+      ).toHaveAttribute('title', 'API: HARM_CATEGORY_HARASSMENT');
     }
     await form.getByRole('button', { name: '기본', exact: true }).click();
     expect(
@@ -1022,10 +1082,18 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
   await modelForm.getByLabel('출력 토큰 예산', { exact: true }).fill('2048');
   const codexVerbosity = modelForm.getByLabel('응답 상세도', { exact: true });
   await expect(codexVerbosity).toBeVisible();
-  await expect(codexVerbosity.locator('xpath=ancestor::label[1]')).toHaveAttribute(
+  const codexVerbosityLabel = codexVerbosity.locator('xpath=ancestor::label[1]');
+  await expect(codexVerbosityLabel).not.toHaveAttribute('title');
+  await expect(codexVerbosityLabel.locator('.provider-field-label')).toHaveAttribute(
     'title',
     'API: config.model_verbosity'
   );
+  await expect(
+    modelForm
+      .getByLabel('출력 토큰 예산', { exact: true })
+      .locator('xpath=ancestor::label[1]')
+      .locator('.provider-field-label')
+  ).toHaveCount(0);
   await codexVerbosity.selectOption('low');
   await expect(modelForm.getByLabel('Temperature', { exact: true })).toBeHidden();
   await modelForm.getByRole('button', { name: '모델 프리셋 등록', exact: true }).click();
