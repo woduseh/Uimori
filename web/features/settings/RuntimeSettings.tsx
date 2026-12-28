@@ -277,6 +277,7 @@ export function SettingsEditor({
                   <span className="settings-row-control">
                     <StoryUiStyleSelect
                       value={value.storyUiStyle ?? 'auto'}
+                      botId={chat.botId}
                       onChange={(style) => update('storyUiStyle', style)}
                     />
                   </span>

@@ -1562,7 +1562,10 @@ test('reading settings preview the registered font and identify its fallback', a
   await selectSettingsSection(page, '읽기 설정');
   const reading = page.getByRole('tabpanel', { name: '읽기 설정', exact: true });
   const preview = reading.getByRole('group', { name: '본문 글꼴 미리보기' });
-  await expect(reading.getByText('고운바탕', { exact: true })).toBeVisible();
+  await expect(reading.getByRole('combobox', { name: '본문 등록 글꼴' })).toHaveValue(id);
+  await expect(
+    reading.locator('.reading-font-title').getByText('고운바탕', { exact: true })
+  ).toBeVisible();
   await expect(preview).toBeInViewport();
   await expect(preview).toHaveCSS('font-family', /uimori-font-test-gowun/);
   await reading

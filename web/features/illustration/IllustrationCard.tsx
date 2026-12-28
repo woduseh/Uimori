@@ -1,5 +1,6 @@
 import { illustrationEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
+import { formatNumber } from '../../lib/format.js';
 import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react';
 import type { Cut } from './illustration-progress.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
@@ -367,7 +368,11 @@ export function IllustrationCard({
                   params={{ id: job.id }}
                   title={job.target?.focus || picture?.images[0]?.caption || '이 삽화'}
                   label={'삽화 삭제'}
-                  description={'이 컷의 그림과 생성 기록을 삭제해요.'}
+                  description={
+                    (cut.imageCount ?? picture?.images.length ?? 0) > 1
+                      ? `같은 컷의 모든 버전(${formatNumber(cut.imageCount ?? picture?.images.length ?? 0)}점)과 생성 기록을 영구 삭제해요.`
+                      : '이 컷의 그림과 생성 기록을 삭제해요.'
+                  }
                   disabled={busy}
                   onDeleted={async () => {
                     void appQueryClient.invalidateQueries({

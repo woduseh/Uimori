@@ -27,6 +27,7 @@ import { NativeCreativePresetEditor } from './NativeCreativePresetEditor.js';
 import { NativeRisuPresetEditor } from './NativeRisuPresetEditor.js';
 import { NativeTranslationPresetEditor } from './NativeTranslationPresetEditor.js';
 import { useResourceAnchor } from './resource-anchor.js';
+import { ResourceExportButton } from './ResourceExportButton.js';
 import { RisuExportButton } from './RisuExportButton.js';
 import { UifumiOpenButton } from './UifumiOpenButton.js';
 import type {
@@ -373,6 +374,12 @@ ${warnings[1]}`;
                 <CopyIcon size={18} aria-hidden="true" />
                 {'사본으로 저장'}
               </button>
+              <ResourceExportButton
+                kind="prompt-preset"
+                id={draft.base.id}
+                disabled={busy || draft.dirty || pendingTemplate}
+                onError={setExportError}
+              />
               {!isNative && (
                 <>
                   <UifumiOpenButton

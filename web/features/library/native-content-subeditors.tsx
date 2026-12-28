@@ -7,6 +7,7 @@ import {
 } from '../../../core/native-content-document.js';
 import {
   PACKAGE_IMAGE_MIMES,
+  packageImageBlobUrl,
   packageImageThumbnailUrl,
   type PackageImage,
 } from '../../../core/package-images.js';
@@ -609,7 +610,7 @@ export function NativeContentImagesEditor({
                 >
                   <img
                     className="studio-opening-thumb"
-                    src={packageImageThumbnailUrl(image.blobHash, 256)}
+                    src={packageImageThumbnailUrl(packageImageBlobUrl(image.blobHash), 256)}
                     alt=""
                     loading="lazy"
                   />
@@ -670,7 +671,7 @@ export function NativeContentImagesEditor({
                   </div>
                 </div>
                 <img
-                  src={packageImageThumbnailUrl(selectedImage.blobHash, 512)}
+                  src={packageImageThumbnailUrl(packageImageBlobUrl(selectedImage.blobHash), 512)}
                   alt={selectedImage.title}
                   style={{ maxWidth: '240px', borderRadius: '10px' }}
                 />

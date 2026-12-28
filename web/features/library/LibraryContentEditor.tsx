@@ -738,21 +738,19 @@ export function ContentEditor({
                         disabled={savedVersionBusy}
                       />
                     )}
-                    {selected && isAnyNative && (
-                      <>
-                        <ResourceExportButton
-                          kind="content"
-                          id={selected.id}
-                          disabled={savedVersionBusy}
-                          onError={setExportError}
-                        />
-                        {isNative && (
-                          <button type="button" onClick={() => setRisuExportNoticeOpen(true)}>
-                            <InfoIcon size={18} aria-hidden="true" />
-                            {'Risu 호환 내보내기 안내'}
-                          </button>
-                        )}
-                      </>
+                    {selected && (
+                      <ResourceExportButton
+                        kind="content"
+                        id={selected.id}
+                        disabled={savedVersionBusy}
+                        onError={setExportError}
+                      />
+                    )}
+                    {selected && isNative && (
+                      <button type="button" onClick={() => setRisuExportNoticeOpen(true)}>
+                        <InfoIcon size={18} aria-hidden="true" />
+                        {'Risu 호환 내보내기 안내'}
+                      </button>
                     )}
                     {selected && isLegacyRisuContent(selected) && (
                       <RisuExportButton

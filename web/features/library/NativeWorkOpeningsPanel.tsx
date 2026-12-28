@@ -348,6 +348,28 @@ export function NativeWorkOpeningsPanel({
                     }}
                     allowBlank={false}
                     allowSingleCardGallery
+                    renderPreview={({ id }) => {
+                      const targetOpening = work.openings.find((item) => item.id === id);
+                      if (!targetOpening || !targetOpening.textMd.trim()) {
+                        return <p className="entity-helper-text">{'본문이 비어 있어요.'}</p>;
+                      }
+                      return (
+                        <>
+                          {work.scripts ? (
+                            <p className="entity-helper-text">
+                              {
+                                '편집 중인 초안 본문이에요. 작품 스크립트 효과는 저장 후 새 채팅에서 반영돼요.'
+                              }
+                            </p>
+                          ) : null}
+                          <Prose
+                            text={targetOpening.textMd}
+                            imageAliases={openingImageAliases}
+                            allowedImageUrls={allowedInlineUrls}
+                          />
+                        </>
+                      );
+                    }}
                     testId="studio-live-opening-gallery"
                   />
                 </>

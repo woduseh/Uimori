@@ -3,7 +3,13 @@ import type { Illustration } from './illustration.js';
 
 export { DEFAULT_ILLUSTRATION_MAX_PER_SOURCE, ILLUSTRATION_MAX_PER_SOURCE };
 
-export type Cut = { key: string; job: Illustration; picture?: Illustration; stale: boolean };
+export type Cut = {
+  key: string;
+  job: Illustration;
+  picture?: Illustration;
+  stale: boolean;
+  imageCount?: number;
+};
 
 export function countUsedIllustrationSlots(
   items: readonly Illustration[],
@@ -39,6 +45,13 @@ export function cutsFor(items: Illustration[], sourceHash: string): Cut[] {
     const picture = display
       ? attempts.find((item) => item.id === display.displayedJobId && item.images.length > 0)
       : attempts.findLast((item) => item.status === 'completed' && item.images.length > 0);
-    return { key, job, picture, stale: !!job.unplacedMoment || job.sourceHash !== sourceHash };
+    const imageCount = attempts.reduce((sum, attempt) => sum + (attempt.images?.length ?? 0), 0);
+    return {
+      key,
+      job,
+      picture,
+      stale: !!job.unplacedMoment || job.sourceHash !== sourceHash,
+      imageCount,
+    };
   });
 }

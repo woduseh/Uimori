@@ -33,6 +33,7 @@ import {
   ImagesIcon,
   InfoIcon,
   LibraryIcon,
+  ListIcon,
   ModuleIcon,
   NewChatIcon,
   OptionsIcon,
@@ -56,7 +57,7 @@ import {
 } from './deferred-panels.js';
 import { usePresentation, useShellLayout } from './PresentationContext.js';
 import { PreferenceSyncNotice } from './PreferenceSyncNotice.js';
-import { useFocusReading } from './SceneNavContext.js';
+import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 import { WorkspaceNavigation } from './WorkspaceNavigation.js';
@@ -77,6 +78,7 @@ export function buildPaletteEntries({
   onOpenDirecting,
   onOpenChatSettings,
   onOpenReadingSettings,
+  onOpenSceneList,
   onOpenTasks,
   onOpenModulePicker,
   onOpenIllustrationPresetPicker,
@@ -108,6 +110,7 @@ export function buildPaletteEntries({
     target?: SettingTarget
   ) => void;
   onOpenReadingSettings: () => void;
+  onOpenSceneList?: () => void;
   onOpenTasks: () => void;
   onOpenModulePicker: () => void;
   onOpenIllustrationPresetPicker: () => void;
@@ -186,10 +189,23 @@ export function buildPaletteEntries({
           {
             id: 'reading-settings',
             group: 'commands' as const,
-            label: '읽기 설정',
+            label: '빠른 읽기 설정',
+            aliases: ['읽기 설정', '글꼴', '팔레트'],
             icon: ReadingFontIcon,
             run: onOpenReadingSettings,
           },
+          ...(s.detail && s.sources.length > 0 && onOpenSceneList
+            ? [
+                {
+                  id: 'scene-list',
+                  group: 'commands' as const,
+                  label: '장면 목록 및 책갈피',
+                  aliases: ['책갈피', '장면 목록', '북마크'],
+                  icon: ListIcon,
+                  run: onOpenSceneList,
+                },
+              ]
+            : []),
           {
             id: 'chat-modules',
             group: 'commands' as const,
@@ -338,6 +354,7 @@ export function WorkspaceDialogs() {
   const { compact, theme, setTheme, enterSend, setEnterSend } = usePresentation();
   const { sidebarWidth, setSidebarWidth } = useShellLayout();
   const { focus, setFocus } = useFocusReading();
+  const { setSceneList } = useScenePosition();
   const {
     state,
     helperOpen,
@@ -374,6 +391,7 @@ export function WorkspaceDialogs() {
       onOpenDirecting: () => actions.showSidePanel('directing'),
       onOpenChatSettings: actions.openChatSettings,
       onOpenReadingSettings: actions.openReadingSettings,
+      onOpenSceneList: () => setSceneList(true),
       onOpenTasks: actions.openTasks,
       onOpenModulePicker: actions.openModulePicker,
       onOpenIllustrationPresetPicker: actions.openIllustrationPresetPicker,
@@ -767,6 +785,10 @@ export function WorkspaceDialogs() {
         {modal.kind === 'reading' && <PreferenceSyncNotice />}
         {modal.kind === 'reading' && (
           <ReadingSettingsContent
+            onOpenThemes={(target) => {
+              actions.closeModal();
+              actions.openSettingsTab('themes', target);
+            }}
             onStartFocus={() => {
               actions.startFocusReading();
               actions.closeModal();

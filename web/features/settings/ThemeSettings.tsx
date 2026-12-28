@@ -531,26 +531,28 @@ export function ThemeSettings({
         )}
         {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         <TransientNotice content={notice} />
-        <ThemeScopeBar
-          scope={effectiveScope}
-          onScopeChange={setScope}
-          mode={mode}
-          onModeChange={setMode}
-          availableBots={availableBots}
-          selectedBotId={effectiveBotId}
-          onSelectedBotChange={setSelectedBotId}
-          activeBotId={state.scope.botId}
-          hasActiveChat={Boolean(state.scope.chatId)}
-          preferences={p}
-          activeTheme={state.active}
-          resolvedTheme={resolvedLayout}
-          activePaletteTitle={activePaletteTitle}
-          editedPaletteTitle={editedPaletteTitle}
-          previewing={Boolean(state.preview)}
-          editingBot={editingBot}
-          editingOtherBot={editingOtherBot}
-          disabled={busy || backgroundDirty || paletteDirty}
-        />
+        {subTab !== 'fonts' && (
+          <ThemeScopeBar
+            scope={effectiveScope}
+            onScopeChange={setScope}
+            mode={mode}
+            onModeChange={setMode}
+            availableBots={availableBots}
+            selectedBotId={effectiveBotId}
+            onSelectedBotChange={setSelectedBotId}
+            activeBotId={state.scope.botId}
+            hasActiveChat={Boolean(state.scope.chatId)}
+            preferences={p}
+            activeTheme={state.active}
+            resolvedTheme={resolvedLayout}
+            activePaletteTitle={activePaletteTitle}
+            editedPaletteTitle={editedPaletteTitle}
+            previewing={Boolean(state.preview)}
+            editingBot={editingBot}
+            editingOtherBot={editingOtherBot}
+            disabled={busy || backgroundDirty || paletteDirty}
+          />
+        )}
         <SegmentedTabs<ThemeSubTab>
           label={'테마와 색상 분류'}
           size="compact"
@@ -778,7 +780,12 @@ export function ThemeSettings({
               );
             })}
           </div>
-          <PaletteEditor library={paletteLibrary} disabled={busy || backgroundDirty || dirty} />
+          <PaletteEditor
+            library={paletteLibrary}
+            mode={mode}
+            onModeChange={setMode}
+            disabled={busy || backgroundDirty || dirty}
+          />
         </section>
         <div hidden={subTab !== 'storyUi'}>
           <StoryUiThemeSection
@@ -801,7 +808,7 @@ export function ThemeSettings({
           <FontSettings
             onDirtyChange={setFontDirty}
             onSaveHandlerChange={registerFontSave}
-            globalOnlyNote={effectiveScope !== 'global'}
+            globalOnlyNote
           />
         </div>
         <div hidden={subTab !== 'background'}>

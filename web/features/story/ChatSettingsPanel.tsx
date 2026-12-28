@@ -51,8 +51,9 @@ import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useAction } from '../../lib/useAction.js';
 
-const saveSections = ['profile', 'image', 'reference', 'runtime'] as const;
+const saveSections = ['profile', 'image', 'reference', 'runtime', 'variables'] as const;
 const generationSections = ['profile', 'runtime'] as const;
+const discardAllSections = ['variables'] as const;
 
 export type Section = ProfileSection | 'story' | 'images' | 'packages';
 const categories = chatCategories.map(({ key, label, icon, group }) => ({
@@ -102,6 +103,7 @@ export function ChatSettingsPanel({
   const [imageDirty, setImageDirty] = useState(false);
   const [referenceDirty, setReferenceDirty] = useState(false);
   const [runtimeDirty, setRuntimeDirty] = useState(false);
+  const [variablesDirty, setVariablesDirty] = useState(false);
   const [illustrationPickerOpen, setIllustrationPickerOpen] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [savingClose, setSavingClose] = useState(false);
@@ -110,8 +112,9 @@ export function ChatSettingsPanel({
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const saveGroup = useSettingsSaveGroup(saveSections);
   const discardGroup = useSettingsSaveGroup(generationSections);
+  const variablesDiscardGroup = useSettingsSaveGroup(discardAllSections);
   const [confirmGenerationDiscard, setConfirmGenerationDiscard] = useState(false);
-  const dirty = profileDirty || imageDirty || referenceDirty || runtimeDirty;
+  const dirty = profileDirty || imageDirty || referenceDirty || runtimeDirty || variablesDirty;
   const compact = useCompactLayout();
   const showingDetail = !compact || detailOpen;
   const root = useRef<HTMLElement>(null);
@@ -568,6 +571,9 @@ export function ChatSettingsPanel({
                             chatId={state.selected}
                             active={active === 'packages' && showingDetail}
                             refreshKey={`${state.detail?.chat.headRevision ?? ''}:${state.detail?.profile?.revision ?? 0}`}
+                            onDirtyChange={setVariablesDirty}
+                            onSaveHandlerChange={saveGroup.registrations.variables}
+                            onDiscardHandlerChange={variablesDiscardGroup.registrations.variables}
                             onChange={() => {
                               void state.refresh(state.selected);
                             }}
@@ -609,6 +615,7 @@ export function ChatSettingsPanel({
                   image: imageDirty,
                   reference: referenceDirty,
                   runtime: runtimeDirty,
+                  variables: variablesDirty,
                 }))
               )
                 return false;
@@ -621,6 +628,7 @@ export function ChatSettingsPanel({
               afterClose.current = null;
             }}
             onDiscard={() => {
+              if (variablesDirty) void variablesDiscardGroup.save({ variables: true });
               setDiscard(false);
               closeHistory();
             }}

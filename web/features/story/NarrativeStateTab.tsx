@@ -368,6 +368,134 @@ export function NarrativeStateTab({
       state.openThreads.length === 0 &&
       state.resolvedThreads.length === 0);
 
+  const epistemicSection =
+    state && (allEpistemicHolders.length > 0 || epistemics.length > 0) ? (
+      <section className="narrative-section-block" aria-label="인식과 비밀">
+        <div className="narrative-section-head">
+          <h3>{`인식과 비밀 (${changedEpistemics.length})`}</h3>
+          {allEpistemicHolders.length > changedEpistemics.length && (
+            <label className="narrative-baseline-toggle">
+              <span>{'작품 기본 인식도 보기'}</span>
+              <Switch
+                checked={showBaselineEpistemics}
+                onChange={(event) => setShowBaselineEpistemics(event.target.checked)}
+              />
+            </label>
+          )}
+        </div>
+        {shownEpistemics.length === 0 ? (
+          <p className="narrative-ledger-card-meta">
+            {'이 채팅에서 바뀐 인물 인식이 아직 없어요.'}
+          </p>
+        ) : (
+          shownEpistemics.map((holder) => {
+            const key = `${holder.epistemicId}:${holder.holderEntityId}`;
+            return (
+              <article
+                key={key}
+                className="narrative-ledger-card"
+                data-testid="ledger-epistemic-item"
+              >
+                <div className="narrative-ledger-card-head">
+                  <strong>
+                    {epistemicTitleById.get(holder.epistemicId) ?? holder.epistemicId}
+                  </strong>
+                  <Badge tone="neutral">
+                    {entityNameById.get(holder.holderEntityId) ?? holder.holderEntityId}
+                  </Badge>
+                  <Badge tone={holder.state === 'knows' ? 'accent' : 'outline'}>
+                    {HOLDER_STATE_LABELS[holder.state]}
+                  </Badge>
+                  {holder.sourceEditedAfterEvent && (
+                    <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>
+                  )}
+                </div>
+                {holder.perceivedMd && (
+                  <p className="narrative-ledger-card-text">{holder.perceivedMd}</p>
+                )}
+                {editingEpKey === key ? (
+                  <div className="narrative-inline-edit">
+                    <select
+                      value={editingEpState}
+                      onChange={(event) => {
+                        const nextState = event.target.value as EpistemicHolderState;
+                        setEditingEpState(nextState);
+                        if (!editingEpPerceivedTouched) {
+                          setEditingEpPerceived(
+                            nextState === editingEpOriginalState ? (holder.perceivedMd ?? '') : ''
+                          );
+                        }
+                      }}
+                    >
+                      {EPISTEMIC_HOLDER_STATES.map((st) => (
+                        <option key={st} value={st}>
+                          {HOLDER_STATE_LABELS[st]}
+                        </option>
+                      ))}
+                    </select>
+                    <textarea
+                      rows={2}
+                      placeholder="인식 내용 (선택)"
+                      value={editingEpPerceived}
+                      onChange={(event) => {
+                        setEditingEpPerceived(event.target.value);
+                        setEditingEpPerceivedTouched(true);
+                      }}
+                    />
+                    <div className="narrative-ledger-card-actions">
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => void updateEpistemicHolder(holder)}
+                      >
+                        {'저장'}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() => setEditingEpKey(null)}
+                      >
+                        {'취소'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="narrative-ledger-card-actions">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => {
+                        setEditingEpKey(key);
+                        setEditingEpOriginalState(holder.state);
+                        setEditingEpState(holder.state);
+                        setEditingEpPerceived(holder.perceivedMd ?? '');
+                        setEditingEpPerceivedTouched(false);
+                      }}
+                    >
+                      {'변경'}
+                    </button>
+                    {holder.claimId !== null && (
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={busy}
+                        onClick={() => void retractEpistemicHolder(holder)}
+                      >
+                        {'철회'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })
+        )}
+      </section>
+    ) : null;
+
   return (
     <div className="narrative-state-tab" data-testid="narrative-state-tab">
       <div className="narrative-state-toolbar">
@@ -516,17 +644,20 @@ export function NarrativeStateTab({
       )}
 
       {isEmpty && !adding ? (
-        <EmptyState
-          title="기록된 서사 상태가 없어요"
-          actions={
-            <button type="button" className="secondary" onClick={() => setAdding(true)}>
-              <AddIcon size={16} aria-hidden="true" />
-              {'첫 기록 추가'}
-            </button>
-          }
-        >
-          {'확정된 사건, 인물의 인식 변화, 열린 떡밥을 기록하면 분기를 바꿔도 자동으로 따라와요.'}
-        </EmptyState>
+        <>
+          <EmptyState
+            title="기록된 서사 상태가 없어요"
+            actions={
+              <button type="button" className="secondary" onClick={() => setAdding(true)}>
+                <AddIcon size={16} aria-hidden="true" />
+                {'첫 기록 추가'}
+              </button>
+            }
+          >
+            {'확정된 사건, 인물의 인식 변화, 열린 떡밥을 기록하면 분기를 바꿔도 자동으로 따라와요.'}
+          </EmptyState>
+          {allEpistemicHolders.length > 0 && epistemicSection}
+        </>
       ) : (
         state && (
           <>
@@ -614,134 +745,7 @@ export function NarrativeStateTab({
               )}
             </section>
 
-            {(allEpistemicHolders.length > 0 || epistemics.length > 0) && (
-              <section className="narrative-section-block" aria-label="인식과 비밀">
-                <div className="narrative-section-head">
-                  <h3>{`인식과 비밀 (${changedEpistemics.length})`}</h3>
-                  {allEpistemicHolders.length > changedEpistemics.length && (
-                    <label className="narrative-baseline-toggle">
-                      <span>{'작품 기본 인식도 보기'}</span>
-                      <Switch
-                        checked={showBaselineEpistemics}
-                        onChange={(event) => setShowBaselineEpistemics(event.target.checked)}
-                      />
-                    </label>
-                  )}
-                </div>
-                {shownEpistemics.length === 0 ? (
-                  <p className="narrative-ledger-card-meta">
-                    {'이 채팅에서 바뀐 인물 인식이 아직 없어요.'}
-                  </p>
-                ) : (
-                  shownEpistemics.map((holder) => {
-                    const key = `${holder.epistemicId}:${holder.holderEntityId}`;
-                    return (
-                      <article
-                        key={key}
-                        className="narrative-ledger-card"
-                        data-testid="ledger-epistemic-item"
-                      >
-                        <div className="narrative-ledger-card-head">
-                          <strong>
-                            {epistemicTitleById.get(holder.epistemicId) ?? holder.epistemicId}
-                          </strong>
-                          <Badge tone="neutral">
-                            {entityNameById.get(holder.holderEntityId) ?? holder.holderEntityId}
-                          </Badge>
-                          <Badge tone={holder.state === 'knows' ? 'accent' : 'outline'}>
-                            {HOLDER_STATE_LABELS[holder.state]}
-                          </Badge>
-                          {holder.sourceEditedAfterEvent && (
-                            <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>
-                          )}
-                        </div>
-                        {holder.perceivedMd && (
-                          <p className="narrative-ledger-card-text">{holder.perceivedMd}</p>
-                        )}
-                        {editingEpKey === key ? (
-                          <div className="narrative-inline-edit">
-                            <select
-                              value={editingEpState}
-                              onChange={(event) => {
-                                const nextState = event.target.value as EpistemicHolderState;
-                                setEditingEpState(nextState);
-                                if (!editingEpPerceivedTouched) {
-                                  setEditingEpPerceived(
-                                    nextState === editingEpOriginalState
-                                      ? (holder.perceivedMd ?? '')
-                                      : ''
-                                  );
-                                }
-                              }}
-                            >
-                              {EPISTEMIC_HOLDER_STATES.map((st) => (
-                                <option key={st} value={st}>
-                                  {HOLDER_STATE_LABELS[st]}
-                                </option>
-                              ))}
-                            </select>
-                            <textarea
-                              rows={2}
-                              placeholder="인식 내용 (선택)"
-                              value={editingEpPerceived}
-                              onChange={(event) => {
-                                setEditingEpPerceived(event.target.value);
-                                setEditingEpPerceivedTouched(true);
-                              }}
-                            />
-                            <div className="narrative-ledger-card-actions">
-                              <button
-                                type="button"
-                                className="primary"
-                                disabled={busy}
-                                onClick={() => void updateEpistemicHolder(holder)}
-                              >
-                                {'저장'}
-                              </button>
-                              <button
-                                type="button"
-                                className="secondary"
-                                disabled={busy}
-                                onClick={() => setEditingEpKey(null)}
-                              >
-                                {'취소'}
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="narrative-ledger-card-actions">
-                            <button
-                              type="button"
-                              className="secondary"
-                              disabled={busy}
-                              onClick={() => {
-                                setEditingEpKey(key);
-                                setEditingEpOriginalState(holder.state);
-                                setEditingEpState(holder.state);
-                                setEditingEpPerceived(holder.perceivedMd ?? '');
-                                setEditingEpPerceivedTouched(false);
-                              }}
-                            >
-                              {'변경'}
-                            </button>
-                            {holder.claimId !== null && (
-                              <button
-                                type="button"
-                                className="ghost"
-                                disabled={busy}
-                                onClick={() => void retractEpistemicHolder(holder)}
-                              >
-                                {'철회'}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })
-                )}
-              </section>
-            )}
+            {epistemicSection}
 
             <section className="narrative-section-block" aria-label="열린 떡밥">
               <div className="narrative-section-head">
@@ -858,29 +862,27 @@ export function NarrativeStateTab({
                 </details>
               )}
             </section>
-
-            {botId && entities.some((e) => e.kind === 'character') && (
-              <details
-                className="narrative-eyes-disclosure"
-                data-testid="directing-narrative-eyes"
-                open={eyesOpen}
-                onToggle={(event) => setEyesOpen(event.currentTarget.open)}
-              >
-                <summary>{'인물의 눈으로 보기'}</summary>
-                {eyesOpen && (
-                  <NarrativeEyesPanel
-                    chatId={chatId}
-                    botId={botId}
-                    defaultEntityId={
-                      frameQuery.data?.effectivePerspective?.focalEntityId ?? undefined
-                    }
-                    anchorSourceId={activeTimeAnchor?.sourceId}
-                  />
-                )}
-              </details>
-            )}
           </>
         )
+      )}
+
+      {botId && entities.some((e) => e.kind === 'character') && (
+        <details
+          className="narrative-eyes-disclosure"
+          data-testid="directing-narrative-eyes"
+          open={eyesOpen}
+          onToggle={(event) => setEyesOpen(event.currentTarget.open)}
+        >
+          <summary>{'인물의 눈으로 보기'}</summary>
+          {eyesOpen && (
+            <NarrativeEyesPanel
+              chatId={chatId}
+              botId={botId}
+              defaultEntityId={frameQuery.data?.effectivePerspective?.focalEntityId ?? undefined}
+              anchorSourceId={activeTimeAnchor?.sourceId}
+            />
+          )}
+        </details>
       )}
     </div>
   );

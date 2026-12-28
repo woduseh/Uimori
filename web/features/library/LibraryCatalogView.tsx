@@ -654,7 +654,7 @@ export function LibraryCatalogView({
               <LibraryFolderSection
                 folder={selectedFolder}
                 title={selectedFolder.title}
-                count={counts[selectedFolder.id] ?? 0}
+                count={ordered.length}
                 covers={folderCovers[selectedFolder.id]}
                 menu={
                   !selecting && (
