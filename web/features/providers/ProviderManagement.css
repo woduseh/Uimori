@@ -689,6 +689,36 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
   align-items: center;
   gap: 4px;
 }
+.connection-editor label.provider-assign-roles {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: var(--row-h);
+  padding: 10px 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface);
+  cursor: pointer;
+}
+.connection-editor label.provider-assign-roles:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: var(--opacity-disabled);
+}
+.connection-editor label.provider-assign-roles > input {
+  margin-top: 2px;
+  flex: none;
+}
+.provider-assign-roles-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.provider-assign-roles-copy > small {
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: var(--leading-loose);
+}
 @media (max-width: 600px) {
   .provider-model-group-list {
     padding-left: 6px;

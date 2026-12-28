@@ -1748,3 +1748,68 @@ test('ACP quota, AI credits, NovelAI subscription, and CLI auto-update controls 
   await expect(novelaiSection).toContainText('78% 남음');
   expect(observed.errors).toEqual([]);
 });
+
+test.describe('PMUI20 quick primary role assignment on new model registration', () => {
+  preservePromptWorkspace();
+
+  test('PMUI20 pre-checks primary role assignment only when main model is unassigned and saves routes atomically', async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: 960 });
+    const title = `PMUI20 ${Date.now()}`;
+    const observed = observe(page);
+    const connection = await api<Connection>(request, '/connections', connectionInput(title));
+
+    await api<ModelWorkspace>(
+      request,
+      '/model-workspace',
+      { routes: { main: null, translation: null } },
+      'PUT'
+    );
+
+    await settings(page);
+    await page.getByRole('button', { name: '모델 프리셋', exact: true }).click();
+    await page.getByRole('button', { name: '새 모델 입력', exact: true }).click();
+
+    const modelForm = page.getByRole('form', { name: '모델 편집 양식' });
+    const assignCheckbox = modelForm.getByRole('checkbox', {
+      name: /등록 후 본문과 번역 모델로 바로 지정/,
+    });
+    await expect(assignCheckbox).toBeChecked();
+
+    await modelForm.getByLabel('프로바이더', { exact: true }).selectOption(connection.id);
+    await modelForm.getByLabel('모델 ID', { exact: true }).fill('synthetic/first-model');
+    await modelForm.getByLabel('모델 프리셋 이름').fill(`${title} 첫 모델`);
+    await modelForm.getByRole('button', { name: '모델 프리셋 등록', exact: true }).click();
+
+    await expect(
+      page.getByRole('status').filter({
+        hasText: `${title} 첫 모델 모델 프리셋 등록됨 (본문과 번역 모델로 지정됨)`,
+      })
+    ).toBeVisible();
+
+    const firstSaved = (await library(request)).models.find(
+      (item) => item.title === `${title} 첫 모델`
+    )!;
+    const afterFirst = await api<ModelWorkspace>(request, '/model-workspace');
+    expect(afterFirst.routes.main).toEqual({ id: firstSaved.id });
+    expect(afterFirst.routes.translation).toEqual({ id: firstSaved.id });
+
+    // Second model when main is already assigned defaults to unchecked so existing roles stay intact.
+    await page.getByRole('button', { name: '새 모델 입력', exact: true }).click();
+    await expect(assignCheckbox).not.toBeChecked();
+    await modelForm.getByLabel('프로바이더', { exact: true }).selectOption(connection.id);
+    await modelForm.getByLabel('모델 ID', { exact: true }).fill('synthetic/second-model');
+    await modelForm.getByLabel('모델 프리셋 이름').fill(`${title} 보조 모델`);
+    await modelForm.getByRole('button', { name: '모델 프리셋 등록', exact: true }).click();
+
+    await expect(
+      page.getByRole('status').filter({ hasText: `${title} 보조 모델 모델 프리셋 등록됨` })
+    ).toBeVisible();
+    const afterSecond = await api<ModelWorkspace>(request, '/model-workspace');
+    expect(afterSecond.routes.main).toEqual({ id: firstSaved.id });
+    expect(afterSecond.routes.translation).toEqual({ id: firstSaved.id });
+    expect(observed.errors).toEqual([]);
+  });
+});

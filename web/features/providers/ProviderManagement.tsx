@@ -1,4 +1,4 @@
-import { deletionEndpoints, providerEndpoints } from '#contracts';
+import { deletionEndpoints, promptEndpoints, providerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import {
   type SetStateAction,
@@ -22,7 +22,9 @@ import { parseVertexEndpoint, vertexModelsEndpoint } from '../../../core/vertex-
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { providerLabel } from '../library/builtin-labels.js';
+import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { copiedTitle } from '../story/copy-title.js';
+import { isModelSelectable } from './model-selection.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { UiError } from '../../lib/ui-error.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
@@ -106,6 +108,8 @@ export function ConnectionEditor({
   const [query, setQuery] = useState('');
   const [screen, setScreen] = useState<ProviderScreen>('models');
   const [modelSection, setModelSection] = useState<'basic' | 'advanced'>('basic');
+  const [assignRolesOverride, setAssignRolesOverride] = useState<boolean | null>(null);
+  const { workspace: promptWs, refresh: refreshPromptWorkspace } = usePromptWorkspace();
   const [expandedModelGroups, setExpandedModelGroups] = useState<Set<string>>(() => new Set());
   const heading = useRef<HTMLDivElement>(null);
   const returnItem = useRef<{ screen: 'models' | 'connections'; id: string } | undefined>(
@@ -218,6 +222,18 @@ export function ConnectionEditor({
   const connectionForm = useRef<HTMLFormElement>(null);
   const modelForm = useRef<HTMLFormElement>(null);
   const chosen = library.connections.find((item) => item.id === model.connectionRef);
+  const hasSelectableRole = (role: 'main' | 'translation') => {
+    const selectedId = promptWs?.modelRoutes[role]?.id;
+    if (!selectedId) return false;
+    const candidate = library.models.find((item) => item.id === selectedId);
+    return Boolean(candidate && isModelSelectable(candidate, library.models, library.connections));
+  };
+  const hasSelectableMain = promptWs ? hasSelectableRole('main') : library.models.length > 0;
+  const hasSelectableTranslation = promptWs ? hasSelectableRole('translation') : false;
+  const canAssignDraftToRoles = Boolean(chosen?.enabled && model.enabled);
+  const assignTranslationToo = hasSelectableMain || !hasSelectableTranslation;
+  const assignPrimaryRolesChecked =
+    canAssignDraftToRoles && (assignRolesOverride ?? !hasSelectableMain);
   const filter = query.trim().toLocaleLowerCase();
 
   function modelGroupOpen(groupKey: string) {
@@ -403,6 +419,7 @@ export function ConnectionEditor({
   function startModelFor(item: LibraryConnection) {
     const next = selectModelConnection(initialModel(), item);
     dispatchDraft({ type: 'model.open', value: next });
+    setAssignRolesOverride(null);
     setModelSection('basic');
     navigate('model');
   }
@@ -431,20 +448,41 @@ export function ConnectionEditor({
     body: Record<string, unknown>,
     id?: string,
     fromForm = true,
-    leave = false
+    leave = false,
+    assignRoles?: { translation: boolean } | null
   ) {
     const saved = (
       id
         ? await callEndpoint(providerEndpoints.updateModel, { id, ...body })
         : await callEndpoint(providerEndpoints.createModel, body)
     ) as ModelPreset;
+    let assignedRoleSuffix = '';
+    if (!id && assignRoles) {
+      try {
+        await callEndpoint(promptEndpoints.updateModelWorkspace, {
+          routes: {
+            main: { id: saved.id },
+            ...(assignRoles.translation ? { translation: { id: saved.id } } : {}),
+          },
+        });
+        await refreshPromptWorkspace();
+        assignedRoleSuffix = assignRoles.translation
+          ? ' (본문과 번역 모델로 지정됨)'
+          : ' (본문 모델로 지정됨)';
+      } catch {
+        setRefreshWarning(
+          '모델 프리셋은 등록했지만 역할별 모델 지정은 완료하지 못했어요. 역할별 모델 설정에서 확인해 주세요.'
+        );
+      }
+    }
     if (fromForm) {
       dispatchDraft({ type: 'model.open', value: modelDraft(saved), editing: saved });
+      setAssignRolesOverride(null);
       returnItem.current = { screen: 'models', id: saved.id };
       if (!leave) navigate('models');
     }
     setMessage(
-      `${saved.title} ${String(id ? 'updated' : 'created') === 'updated' ? '모델 변경 저장됨' : '모델 프리셋 등록됨'}`
+      `${saved.title} ${String(id ? 'updated' : 'created') === 'updated' ? '모델 변경 저장됨' : `모델 프리셋 등록됨${assignedRoleSuffix}`}`
     );
   }
   async function catalog(item: LibraryConnection) {
@@ -531,6 +569,7 @@ export function ConnectionEditor({
       chosen ?? library.connections.find((item) => item.enabled) ?? library.connections[0];
     const next = linked ? selectModelConnection(initialModel(), linked) : initialModel();
     dispatchDraft({ type: 'model.open', value: next });
+    setAssignRolesOverride(null);
     setError(null);
     setModelSection('basic');
     navigate('model');
@@ -592,7 +631,13 @@ export function ConnectionEditor({
       ...modelPayload(model, chosen),
       ...(editingModel ? { expectedRevision: editingModel.revision } : {}),
     };
-    return perform(() => saveModel(body, editingModel?.id, true, leave), 'model', true);
+    const assignRoles =
+      !editingModel && assignPrimaryRolesChecked ? { translation: assignTranslationToo } : null;
+    return perform(
+      () => saveModel(body, editingModel?.id, true, leave, assignRoles),
+      'model',
+      true
+    );
   }
 
   const savePending = async (): Promise<boolean> => {
@@ -786,6 +831,23 @@ export function ConnectionEditor({
           editingConnection && !connectionDeleted && deleteConnection(editingConnection)
         }
         modelDeleteAction={editingModel && !modelDeleted && deleteModel(editingModel, true)}
+        assignPrimaryRoles={
+          editingModel
+            ? undefined
+            : {
+                checked: assignPrimaryRolesChecked,
+                disabled: !canAssignDraftToRoles,
+                label: assignTranslationToo
+                  ? '등록 후 본문과 번역 모델로 바로 지정'
+                  : '등록 후 본문 모델로 바로 지정',
+                description: !canAssignDraftToRoles
+                  ? '활성 프로바이더와 활성 모델일 때만 기본 역할에 바로 지정할 수 있어요.'
+                  : !hasSelectableMain
+                    ? '역할별 모델 화면에 따로 가지 않아도 첫 대화를 바로 시작할 수 있어요.'
+                    : '체크하면 현재 역할별 모델의 본문과 번역 모델을 이 프리셋으로 함께 바꿔요.',
+                onChange: (checked) => setAssignRolesOverride(checked),
+              }
+        }
       />
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
       <TransientNotice content={message} />

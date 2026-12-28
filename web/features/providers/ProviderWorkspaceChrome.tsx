@@ -270,6 +270,7 @@ export function ProviderDetailDrawer({
   onRefreshCatalog,
   connectionDeleteAction,
   modelDeleteAction,
+  assignPrimaryRoles,
 }: {
   open: boolean;
   screen: ProviderScreen;
@@ -304,6 +305,13 @@ export function ProviderDetailDrawer({
   onRefreshCatalog: (item: LibraryConnection) => void;
   connectionDeleteAction: ReactNode;
   modelDeleteAction: ReactNode;
+  assignPrimaryRoles?: {
+    checked: boolean;
+    disabled: boolean;
+    label: string;
+    description: string;
+    onChange: (checked: boolean) => void;
+  };
 }) {
   return (
     <SettingsDetail
@@ -371,6 +379,7 @@ export function ProviderDetailDrawer({
         onDone={() => onNavigate('models')}
         onCatalog={onRefreshCatalog}
         deleteAction={modelDeleteAction}
+        assignPrimaryRoles={assignPrimaryRoles}
       />
     </SettingsDetail>
   );
