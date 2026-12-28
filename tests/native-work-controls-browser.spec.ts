@@ -316,6 +316,74 @@ test('Native Work blank-start summary card, DirectingPanel work tab, WorkStartSu
     .toEqual({ count: 6, secondOptId: 'warm_v2' });
 });
 
+test('Directing protects an unsaved record on chat changes and browser back, including on a hidden tab', async ({
+  page,
+  request,
+}) => {
+  const work = createEmptyNativeWork();
+  work.premiseMd = '골목 끝의 편지 가게';
+  const suffix = Date.now();
+  const bot = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: `편지 가게 ${suffix}`,
+    description: work.premiseMd,
+    work,
+  });
+  const create = (title: string) =>
+    apiJson<{ id: string; title: string }>(request, 'POST', '/api/chats', {
+      botId: bot.id,
+      title: `${title} ${suffix}`,
+    });
+  const first = await create('첫 번째 편지');
+  const second = await create('두 번째 편지');
+  await page.setViewportSize({ width: 1980, height: 930 });
+  await page.goto('/?chat=' + first.id);
+  const searchText = `서랍 속 편지 ${suffix}`;
+  await sendPromptAndWait(page, request, searchText);
+  const nav = page.getByTestId('bot-navigation').filter({ visible: true });
+  const choose = (title: string) => nav.getByRole('button', { name: title, exact: true }).click();
+  await choose(second.title);
+  await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+  const direct = page.getByTestId('directing-panel-button');
+  const panel = page.getByTestId('directing-panel');
+  await direct.click();
+  const narrative = panel.getByRole('tab', { name: /^서사 상태/ });
+  await narrative.click();
+  await panel.getByTestId('narrative-add-trigger').click();
+  const form = panel.getByTestId('narrative-add-form');
+  const field = form.getByRole('textbox', { name: '내용', exact: true });
+  const text = '보내지 못한 편지를 서랍에 넣었다.';
+  await field.fill(text);
+  await panel.getByRole('tab', { name: '작가 노트' }).click();
+  const confirm = page.getByRole('alertdialog', { name: '서사 기록 초안을 버리고 이동할까요?' });
+  await page.goBack();
+  await confirm.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(page).toHaveURL('/?chat=' + second.id);
+  await narrative.click();
+  await expect(field).toHaveValue(text);
+  await choose(first.title);
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await expect(field).toHaveValue(text);
+  await nav.getByRole('button', { name: '전체 채팅 검색', exact: true }).click();
+  const search = page.getByRole('dialog', { name: '전체 채팅 검색', exact: true });
+  await search.getByRole('searchbox').fill(searchText);
+  await search.getByRole('button', { name: '요청 장면 열기' }).click();
+  await confirm.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(page).toHaveURL('/?chat=' + second.id);
+  await expect(field).toHaveValue(text);
+  await choose(first.title);
+  await confirm.getByRole('button', { name: '초안 버리고 이동' }).click();
+  await expect(page.getByRole('heading', { name: first.title, exact: true })).toBeVisible();
+  await choose(second.title);
+  await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+  if (!(await panel.isVisible())) await direct.click();
+  await narrative.click();
+  await expect(form).toHaveCount(0);
+});
+
 test('Directing keeps narrative drafts across tabs and corrects fact text without dropping relationship details', async ({
   page,
   request,

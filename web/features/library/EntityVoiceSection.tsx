@@ -122,7 +122,10 @@ export function EntityVoiceSection({
       setSeedError('특정 인물만 볼 수 있게 하려면 최소 1명의 인물을 선택해 주세요.');
       return false;
     }
-    if (visibility.kind === 'requires-secret' && !visibility.secretId) {
+    if (
+      visibility.kind === 'requires-secret' &&
+      !epistemics.some((ep) => ep.id === visibility.secretId)
+    ) {
       setSeedError('비밀 연동 가시성을 사용하려면 연동할 비밀을 선택해 주세요.');
       return false;
     }
@@ -436,9 +439,10 @@ export function EntityVoiceSection({
                     secretLabel="연동 비밀"
                     defaultKnownByEntityId={entityId || otherEntities[0]?.id}
                     allowIncompleteDraft
-                    onChange={(next) =>
-                      setEditingSeed((cur) => (cur ? { ...cur, visibility: next } : cur))
-                    }
+                    onChange={(next) => {
+                      setSeedError(null);
+                      setEditingSeed((cur) => (cur ? { ...cur, visibility: next } : cur));
+                    }}
                   />
                 </div>
 

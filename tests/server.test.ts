@@ -2,6 +2,7 @@ import { observeExecutions, observedExecution } from './fixtures/execution-obser
 import { injectWithFixtureBot, fixtureBotInput } from './fixtures/chat.js';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { api, until, command, detail, control, completed } from './fixtures/server-http.js';
+import { completedSource } from './fixtures/story.js';
 import { createTestDirectory } from './fixtures/test-directory.js';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -310,6 +311,27 @@ describe('file SQLite HTTP runtime', () => {
     ).toBe(false);
     expect(app.store.db.prepare('SELECT count(*) AS n FROM job_results').get()).toEqual({ n: 3 });
     expect(all.runs.map((value) => value.inputs.length)).toEqual([0, 0]);
+  });
+
+  it('lists only current translations even when legacy image jobs follow or stand alone', async () => {
+    const { app, url, chat } = await setup();
+    const scene = completedSource(app.store, chat.id, 'A letter from the harbor.');
+    const imageOnly = completedSource(app.store, chat.id, 'A boat returns.');
+    const insert = app.store.db.prepare(
+      `INSERT INTO jobs(id, chat_id, source_revision, source_hash, kind, status, revision, created_at, updated_at)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const first = '2026-01-01T00:00:00.000Z';
+    const last = '2026-01-01T00:00:01.000Z';
+    insert.run('old', chat.id, scene.id, scene.hash, 'translation', 'completed', 1, first, first);
+    insert.run('failed', chat.id, scene.id, scene.hash, 'translation', 'failed', 2, first, first);
+    insert.run('stale', chat.id, scene.id, 'other-hash', 'translation', 'stale', 3, last, last);
+    insert.run('later', chat.id, scene.id, scene.hash, 'image', 'completed', 1, last, last);
+    insert.run('only', chat.id, imageOnly.id, imageOnly.hash, 'image', 'failed', 1, last, last);
+
+    expect(await api(url, `/api/chats/${chat.id}/jobs`)).toMatchObject([
+      { id: 'failed', sourceRevision: scene.id, kind: 'translation', status: 'failed' },
+    ]);
   });
 
   it('F01 refuses another owner before recovery; F06 disables controls and prevents cross-origin writes', async () => {

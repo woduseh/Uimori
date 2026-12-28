@@ -69,6 +69,7 @@ export function EditorChanges<K extends string>({
     name: string;
   } | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const titleField = useRef<HTMLElement | null>(null);
   const reveal = useRef<ChangeTarget<K> | null>(null);
   const { state, session } = commands.value;
   const base = state.document.baseModel;
@@ -83,19 +84,14 @@ export function EditorChanges<K extends string>({
     [open, base, current, stableChanges, placer]
   );
   const label = `바뀐 영역 ${formatNumber(Number(changes.length))}곳`;
-  const titleField = () =>
-    opener.current
-      ?.closest('.editor-studio')
-      ?.querySelector<HTMLElement>('.editor-title-field input') ?? null;
   const close = () => {
     setOpen(false);
     setDiscardOpen(false);
     setUndo(null);
   };
-  const discard = () => {
-    const title = titleField();
+  const discard = async () => {
+    await commands.discard();
     close();
-    void commands.discard().then(() => title?.focus());
   };
   const revert = (card: ReviewCard<K>) => {
     const previous = session.snapshot().local.model;
@@ -115,7 +111,11 @@ export function EditorChanges<K extends string>({
           type="button"
           className="ghost resource-editor-changes"
           aria-haspopup="dialog"
-          onClick={() => {
+          onClick={(event) => {
+            titleField.current =
+              event.currentTarget
+                .closest('.editor-studio')
+                ?.querySelector<HTMLElement>('.editor-title-field input') ?? null;
             setAttempted(false);
             setOpen(true);
           }}
@@ -134,7 +134,7 @@ export function EditorChanges<K extends string>({
           const target = reveal.current;
           reveal.current = null;
           if (target) onReveal(target);
-          else if (!session.snapshot().dirty) titleField()?.focus();
+          else (opener.current ?? titleField.current)?.focus();
         }}
         subject={subject}
         sections={commands.canDiscard || undoShown ? sections : []}

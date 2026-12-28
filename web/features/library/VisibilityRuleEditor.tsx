@@ -53,6 +53,10 @@ export function VisibilityRuleEditor({
   const [hint, setHint] = useState<string | null>(null);
   const effective: VisibilityRule = value ?? { kind: 'public' };
   const entityNameById = new Map(entities.map((entity) => [entity.id, entity.name]));
+  // A draft can outlive the linked secret. Never let the browser display
+  // the first remaining option as if the author had selected it.
+  const linkedSecret =
+    effective.kind === 'requires-secret' && epistemics.some((ep) => ep.id === effective.secretId);
 
   const handleKindChange = (kind: VisibilityRule['kind']) => {
     setHint(null);
@@ -166,12 +170,19 @@ export function VisibilityRuleEditor({
               id={secretSelectId}
               aria-label={secretSelectAriaLabel}
               disabled={disabled}
-              value={effective.secretId}
+              value={linkedSecret ? effective.secretId : ''}
+              aria-invalid={!linkedSecret}
               onChange={(event) =>
                 onChange({ kind: 'requires-secret', secretId: event.target.value })
               }
             >
-              {!effective.secretId && <option value="">{'비밀을 선택해 주세요.'}</option>}
+              {!linkedSecret && (
+                <option value="" disabled>
+                  {effective.secretId
+                    ? '연결된 비밀이 없어요. 다시 선택해 주세요.'
+                    : '비밀을 선택해 주세요.'}
+                </option>
+              )}
               {epistemics.map((ep) => (
                 <option key={ep.id} value={ep.id}>
                   {ep.title}
@@ -182,7 +193,7 @@ export function VisibilityRuleEditor({
         ) : (
           <p className="entity-helper-text">
             {effective.secretId
-              ? `연동된 비밀 ID: ${effective.secretId}`
+              ? '연결된 비밀이 없어요. 비밀과 인식에서 비밀을 추가한 뒤 다시 선택해 주세요.'
               : '비밀과 인식에서 먼저 비밀을 추가해 주세요.'}
           </p>
         ))}

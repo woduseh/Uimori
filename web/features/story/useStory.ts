@@ -8,6 +8,7 @@ import type { RunReceipt, Source } from '../../../core/types.js';
 import { ApiError } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { subscribeAppHistory } from '../../lib/app-history.js';
+import { hasDirtyWork } from '../../lib/dirty-registry.js';
 import { useReaderLoader } from './useReaderLoader.js';
 import { useStoryDraft } from './useStoryDraft.js';
 import { useStoryQueries } from './useStoryQueries.js';
@@ -83,6 +84,11 @@ export function useStory() {
   const [initial] = useState(() => initialView(true));
   const [view, setView] = useState<ReaderNavigation>(() => ({ ...initial, epoch: 0 }));
   const navigation = useRef(view);
+  const readerUrl = useRef(location.href);
+  const [pendingNarrativeLeave, setPendingNarrativeLeave] = useState<{
+    proceed: () => void;
+    cancel?: () => void;
+  } | null>(null);
   const { chat: selected, source: readSource, destination } = view;
   const viewKey = selected;
   const reader = useRef<HTMLDivElement>(null);
@@ -117,15 +123,30 @@ export function useStory() {
   const submissions = usePendingActions();
   const [profileDirty, setProfileDirty] = useState(false);
 
+  // Switching chat unmounts the directing panel even when its draft is on a hidden tab.
+  const changeChat = useStableHandler((chat: string, proceed: () => void, cancel?: () => void) => {
+    const current = navigation.current.chat;
+    if (chat !== current && hasDirtyWork(`narrative:${current}`)) {
+      setPendingNarrativeLeave({ proceed, cancel });
+      return;
+    }
+    proceed();
+  });
   const navigate = useStableHandler((action: ReaderNavigationAction) => {
     const previous = navigation.current;
     const next = transitionReaderNavigation(previous, action);
+    if (action.kind !== 'rebase-source') {
+      readerUrl.current = location.href;
+      setPendingNarrativeLeave(null);
+    }
     navigation.current = next;
     if (next.epoch !== previous.epoch) loader.restoredView.current = '';
     setView(next);
   });
 
-  const openTarget = useStableHandler(openReaderTarget);
+  const openTarget = useStableHandler((target: ReaderNavigationTarget, replace?: boolean) =>
+    changeChat(target.chatId, () => openReaderTarget(target, replace))
+  );
   const resetForChatChange = useCallback(() => setProfileDirty(false), []);
 
   const loader: ReturnType<typeof useReaderLoader> = useReaderLoader({
@@ -208,14 +229,15 @@ export function useStory() {
     if (source) params.set('source', source);
     history.pushState(null, '', `?${params}`);
   };
-  const select = (id: string) => {
-    loader.explicitReadingIntent.current = null;
-    setReaderTarget(null);
-    loader.savePosition();
-    draft.rememberCursor();
-    setViewUrl(id);
-    navigate({ kind: 'chat', chat: id });
-  };
+  const select = (id: string) =>
+    changeChat(id, () => {
+      loader.explicitReadingIntent.current = null;
+      setReaderTarget(null);
+      loader.savePosition();
+      draft.rememberCursor();
+      setViewUrl(id);
+      navigate({ kind: 'chat', chat: id });
+    });
   const chooseSource = (id: string, toEnd = false) => {
     loader.explicitReadingIntent.current = { chatId: selected, sourceId: id };
     setReaderTarget(null);
@@ -341,13 +363,22 @@ export function useStory() {
   };
   useEffect(() => {
     const onPop = () => {
-      loader.savePosition();
-      draft.rememberCursor();
-      setReaderTarget(semanticReaderTarget(location.search));
-      navigate({ kind: 'restore', view: initialView() });
+      const next = initialView();
+      const target = semanticReaderTarget(location.search);
+      changeChat(
+        next.chat,
+        () => {
+          loader.savePosition();
+          draft.rememberCursor();
+          setReaderTarget(target);
+          navigate({ kind: 'restore', view: next });
+        },
+        // popstate fires after the address changes. Keep the destination in back history.
+        () => history.pushState(null, '', readerUrl.current)
+      );
     };
     return subscribeAppHistory(onPop);
-  }, [loader.savePosition, draft.rememberCursor, navigate]);
+  }, [loader.savePosition, draft.rememberCursor, navigate, changeChat]);
   function showLibrary() {
     loader.savePosition();
     history.pushState(null, '', '?workspace=library');
@@ -442,6 +473,11 @@ export function useStory() {
     editDraft: draft.editDraft,
     editLoreContextReset: draft.editLoreContextReset,
     select: useStableHandler(select),
+    pendingNarrativeLeave,
+    cancelNarrativeLeave: () => {
+      pendingNarrativeLeave?.cancel?.();
+      setPendingNarrativeLeave(null);
+    },
     chooseSource: useStableHandler(chooseSource),
     beginStoryUiAdmission: useStableHandler(beginStoryUiAdmission),
     sceneDeletionCompletion: useStableHandler(sceneDeletionCompletion),

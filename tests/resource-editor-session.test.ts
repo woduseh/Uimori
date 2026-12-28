@@ -406,6 +406,25 @@ test('late refreshes cannot replace a newer save, and external revisions preserv
   expect(await shownRejection(session.save())).toContain('저장된 자료가 바뀌었어요');
 });
 
+test('discard reports a superseded reload so other drafts stay intact', async () => {
+  const session = editor();
+  await session.open();
+  session.setModel({ ...model, title: 'First edit' });
+  const read = deferred<ReturnType<typeof saved>>();
+  vi.mocked(api).mockImplementationOnce(() => read.promise as ReturnType<typeof api>);
+  const discarding = session.discard();
+  await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+  session.setModel({ ...model, title: 'Newer edit' });
+  read.resolve(saved());
+  expect(await discarding).toBe(false);
+  expect(session.snapshot()).toMatchObject({
+    dirty: true,
+    local: { model: { title: 'Newer edit' } },
+  });
+  expect(await session.discard()).toBe(true);
+  expect(session.snapshot().dirty).toBe(false);
+});
+
 test('a save made elsewhere during discard still clears the discarded recovery copy', async () => {
   const session = editor();
   await session.open();

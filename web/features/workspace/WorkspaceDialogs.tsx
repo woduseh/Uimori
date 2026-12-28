@@ -17,6 +17,7 @@ import { refValue } from '../library/content-ref.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SessionRequiredContext } from './SessionGate.js';
@@ -606,6 +607,14 @@ export function WorkspaceDialogs() {
           </button>
         </div>
       </Dialog>
+      <ConfirmDialog
+        open={!!s.pendingNarrativeLeave}
+        title="서사 기록 초안을 버리고 이동할까요?"
+        body="다른 채팅으로 이동하면 디렉팅 보드에서 작성 중인 서사 기록이 사라져요."
+        action="초안 버리고 이동"
+        onCancel={s.cancelNarrativeLeave}
+        onConfirm={() => s.pendingNarrativeLeave?.proceed()}
+      />
       <Dialog
         open={pendingOpen}
         title={'편집 중인 자료'}

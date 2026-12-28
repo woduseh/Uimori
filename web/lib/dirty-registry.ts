@@ -37,6 +37,10 @@ export function hasAnyDirtyWork(): boolean {
   return dirtyIds.size > 0;
 }
 
+export function hasDirtyWork(id: string): boolean {
+  return dirtyIds.has(id);
+}
+
 export function subscribeDirtyWork(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
