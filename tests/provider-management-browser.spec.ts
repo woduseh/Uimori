@@ -1028,7 +1028,7 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
 
 preservePromptWorkspace();
 
-test('PMUI19 role drafts survive generation policy edits but do not replace other edits to the same role', async ({
+test('PMUI19 role drafts save partial edits alongside concurrent policy and other-role changes', async ({
   page,
   request,
 }) => {
@@ -1075,30 +1075,21 @@ test('PMUI19 role drafts survive generation policy edits but do not replace othe
     translationPolicy: { contextMode: mode },
   });
 
-  // Another client changes the same role after this form sends its update.
+  // Another client updates translation while this editor clears main -> both survive without conflict.
   await main.selectOption('');
-  await page.route(
-    '**/api/model-workspace',
-    async (route) => {
-      if (route.request().method() === 'PUT') {
-        await api(
-          request,
-          '/model-workspace',
-          {
-            expectedRevision: saved.revision,
-            routes: { ...saved.routes, main: { id: other.id } },
-          },
-          'PUT'
-        );
-      }
-      await route.continue();
+  await api(
+    request,
+    '/model-workspace',
+    {
+      routes: { translation: { id: other.id } },
     },
-    { times: 1 }
+    'PUT'
   );
   await save.click();
-  await expect(editor.getByRole('alert').first()).toBeVisible();
-  await expect(main).toHaveValue('');
-  expect((await api<ModelWorkspace>(request, '/model-workspace')).routes.main?.id).toBe(other.id);
+  await expect(page.getByText('역할별 모델 설정을 저장했어요.', { exact: true })).toBeVisible();
+  const after = await api<ModelWorkspace>(request, '/model-workspace');
+  expect(after.routes.main).toBeNull();
+  expect(after.routes.translation?.id).toBe(other.id);
   expect(observed.generations).toEqual([]);
   expect(observed.errors).toEqual([]);
 });

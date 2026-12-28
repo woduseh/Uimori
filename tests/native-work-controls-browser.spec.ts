@@ -316,7 +316,7 @@ test('Native Work blank-start summary card, DirectingPanel work tab, WorkStartSu
     .toEqual({ count: 6, secondOptId: 'warm_v2' });
 });
 
-test('Directing protects an unsaved record on chat changes and browser back, including on a hidden tab', async ({
+test('Directing protects unsaved drafts on chat changes and browser back without false prompts', async ({
   page,
   request,
 }) => {
@@ -343,12 +343,21 @@ test('Directing protects an unsaved record on chat changes and browser back, inc
   await sendPromptAndWait(page, request, searchText);
   const nav = page.getByTestId('bot-navigation').filter({ visible: true });
   const choose = (title: string) => nav.getByRole('button', { name: title, exact: true }).click();
-  await choose(second.title);
-  await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+
+  // Opening the add form without typing must not trigger any leave prompt.
   const direct = page.getByTestId('directing-panel-button');
   const panel = page.getByTestId('directing-panel');
   await direct.click();
   const narrative = panel.getByRole('tab', { name: /^서사 상태/ });
+  await narrative.click();
+  await panel.getByTestId('narrative-add-trigger').click();
+  await choose(second.title);
+  await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+  const confirm = page.getByRole('alertdialog', { name: '디렉팅 보드 초안을 버리고 이동할까요?' });
+  await expect(confirm).toHaveCount(0);
+
+  // Typed narrative draft is guarded even on a hidden tab, while library back keeps it intact.
+  if (!(await panel.isVisible())) await direct.click();
   await narrative.click();
   await panel.getByTestId('narrative-add-trigger').click();
   const form = panel.getByTestId('narrative-add-form');
@@ -356,7 +365,6 @@ test('Directing protects an unsaved record on chat changes and browser back, inc
   const text = '보내지 못한 편지를 서랍에 넣었다.';
   await field.fill(text);
   await panel.getByRole('tab', { name: '작가 노트' }).click();
-  const confirm = page.getByRole('alertdialog', { name: '서사 기록 초안을 버리고 이동할까요?' });
   await page.goBack();
   await confirm.getByRole('button', { name: '취소', exact: true }).click();
   await expect(page).toHaveURL('/?chat=' + second.id);
@@ -367,24 +375,51 @@ test('Directing protects an unsaved record on chat changes and browser back, inc
   await page.keyboard.press('Escape');
   await expect(confirm).toBeHidden();
   await expect(field).toHaveValue(text);
+
+  // Cancelling a search-triggered chat switch keeps the search dialog intact.
   await nav.getByRole('button', { name: '전체 채팅 검색', exact: true }).click();
   const search = page.getByRole('dialog', { name: '전체 채팅 검색', exact: true });
   await search.getByRole('searchbox').fill(searchText);
   await search.getByRole('button', { name: '요청 장면 열기' }).click();
   await confirm.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(search).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeHidden();
   await expect(page).toHaveURL('/?chat=' + second.id);
   await expect(field).toHaveValue(text);
+
+  // Switching to library via sidebar or browser back keeps the active chat draft without a false prompt.
+  await page.getByRole('button', { name: '서재', exact: true }).click();
+  await expect(page.getByTestId('library-panel')).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  await choose(second.title);
+  await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId('library-panel')).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  await choose(second.title);
+  if (!(await panel.isVisible())) await direct.click();
+  await narrative.click();
+  await expect(field).toHaveValue(text);
+
   await choose(first.title);
   await confirm.getByRole('button', { name: '초안 버리고 이동' }).click();
   await expect(page.getByRole('heading', { name: first.title, exact: true })).toBeVisible();
+
+  // Unsaved author notes in the same panel are also guarded on chat switch.
+  if (!(await panel.isVisible())) await direct.click();
+  await panel.getByRole('tab', { name: '작가 노트' }).click();
+  await panel.getByRole('textbox', { name: /작가 노트/ }).fill('비 오는 날에는 창문을 닫아 둔다.');
   await choose(second.title);
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: '초안 버리고 이동' }).click();
   await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
   if (!(await panel.isVisible())) await direct.click();
   await narrative.click();
   await expect(form).toHaveCount(0);
 });
 
-test('Directing keeps narrative drafts across tabs and corrects fact text without dropping relationship details', async ({
+test('Directing keeps narrative drafts across tabs, saves new records onto new scenes, and guards stale edits', async ({
   page,
   request,
 }) => {
@@ -463,20 +498,29 @@ test('Directing keeps narrative drafts across tabs and corrects fact text withou
   const { state } = await apiJson<{ state: ReplayedNarrativeState }>(request, 'GET', ledger);
   expect(state.facts).toMatchObject([{ ...metadata, textMd }]);
 
+  // A new-record draft follows a newly generated scene smoothly and saves without copy-paste friction.
   await panel.getByTestId('narrative-add-trigger').click();
   const form = panel.getByTestId('narrative-add-form');
   const draft = form.getByRole('textbox', { name: '내용', exact: true });
   await draft.fill('편지를 우체통에 넣었다.');
   await notes.click();
-  await narrative.click();
-  await expect(draft).toHaveValue('편지를 우체통에 넣었다.');
-  await notes.click();
   await sendPromptAndWait(page, request, '서점에 들어간다.');
   await narrative.click();
   await expect(draft).toHaveValue('편지를 우체통에 넣었다.');
-  await expect(form.getByRole('button', { name: '기록 저장' })).toBeDisabled();
-  await panel.getByRole('button', { name: '초안 버리고 현재 장면 보기' }).click();
+  await expect(form.getByRole('button', { name: '기록 저장' })).toBeEnabled();
+  await form.getByRole('button', { name: '기록 저장' }).click();
   await expect(form).toHaveCount(0);
+  await expect(panel.getByTestId('ledger-fact-item')).toContainText(['편지를 우체통에 넣었다.']);
+
+  // Editing an existing fact across a new scene holds the prior snapshot, keeps inline cancel enabled, and lets the user return.
+  const firstFact = panel.getByTestId('ledger-fact-item').first();
+  await firstFact.getByRole('button', { name: '수정' }).click();
+  await firstFact.locator('textarea').fill('이전 장면에서 수정하던 내용');
+  await sendPromptAndWait(page, request, '편지를 꺼내 읽는다.');
+  await expect(firstFact.getByRole('button', { name: '저장' })).toBeDisabled();
+  await expect(firstFact.getByRole('button', { name: '취소' })).toBeEnabled();
+  await firstFact.getByRole('button', { name: '취소' }).click();
+  await expect(panel.getByRole('button', { name: '초안 버리고 현재 장면 보기' })).toHaveCount(0);
 });
 
 test('Native Work Turn-0 authored opening shows dismissible work controls banner, hides on Turn 1, and skips frameless launchers', async ({

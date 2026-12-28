@@ -90,8 +90,9 @@ export function EditorChanges<K extends string>({
     setUndo(null);
   };
   const discard = async () => {
-    await commands.discard();
-    close();
+    const ok = await commands.discard();
+    setDiscardOpen(false);
+    if (ok) close();
   };
   const revert = (card: ReviewCard<K>) => {
     const previous = session.snapshot().local.model;
@@ -116,6 +117,7 @@ export function EditorChanges<K extends string>({
               event.currentTarget
                 .closest('.editor-studio')
                 ?.querySelector<HTMLElement>('.editor-title-field input') ?? null;
+            commands.clearError();
             setAttempted(false);
             setOpen(true);
           }}
@@ -166,10 +168,9 @@ export function EditorChanges<K extends string>({
         onRevert={revert}
         revertable={canRevert}
         error={
-          attempted &&
-          save.error && (
+          (commands.error || (attempted && save.error)) && (
             <p className="error change-review-error" role="alert">
-              {save.error}
+              {commands.error ?? save.error}
             </p>
           )
         }
@@ -195,6 +196,7 @@ export function EditorChanges<K extends string>({
               disabled={save.disabled || !commands.canDiscard}
               aria-busy={commands.busy}
               onClick={async () => {
+                commands.clearError();
                 setAttempted(true);
                 if (await save.run()) close();
               }}

@@ -21,10 +21,10 @@ import {
   type JudgmentSelection,
 } from '../../../core/judgment-settings.js';
 import { promptEndpoints } from '#contracts';
-import { ApiError, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { useModelSelection } from './model-selection.js';
-import { modelWorkspaceUpdate } from './model-workspace-update.js';
+import { modelWorkspacePatch } from './model-workspace-update.js';
 import { EditIcon, RefreshIcon, SettingsIcon } from '../../ui/ui-icons.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { SaveButton } from '../../ui/SaveButton.js';
@@ -156,12 +156,7 @@ export function ModelWorkspaceEditor({
         : { ...judgment, modelId: judgment.modelId.trim() },
     judgmentPricing: draft.pricesEdited ? (judgmentPrices ?? []) : draft.judgmentPricing,
   };
-  const update = modelWorkspaceUpdate(
-    draft.base,
-    edited,
-    workspace && workspace.revision > draft.revision ? workspace : draft.base
-  );
-  const conflict = update === null;
+  const update = modelWorkspacePatch(draft.base, edited);
   const compatible =
     judgment.provider === 'openai-compatible' || judgment.provider === 'typesafe-compatible';
   const judgmentConnections =
@@ -180,27 +175,19 @@ export function ModelWorkspaceEditor({
       judgment.provider !== 'typesafe' &&
       (!judgmentConnection || !judgment.modelId.trim()));
   async function save() {
-    if (!draft || !update || workspaceAction.isRunning() || invalid) return false;
+    if (!draft || workspaceAction.isRunning() || invalid) return false;
     if (!dirty) return true;
+    if (Object.keys(update).length === 0) {
+      setJudgmentEdited(false);
+      setDirty(false);
+      setMessage('역할별 모델 설정을 저장했어요.');
+      return true;
+    }
     setOperationKind('save');
     const ok = await workspaceAction.run(
       async () => {
         setMessage(null);
-        const accepted = await callEndpoint(promptEndpoints.updateModelWorkspace, update).catch(
-          async (caught: unknown) => {
-            // A policy change can be committed before the workspace query has refreshed.
-            if (!(caught instanceof ApiError) || caught.code !== 'REVISION_CONFLICT') throw caught;
-            const latest = (await callEndpoint(
-              promptEndpoints.readModelWorkspace
-            )) as ModelWorkspace;
-            const rebased = modelWorkspaceUpdate(draft.base, edited, latest);
-            if (!rebased || latest.revision <= update.expectedRevision) {
-              void refresh();
-              throw caught;
-            }
-            return callEndpoint(promptEndpoints.updateModelWorkspace, rebased);
-          }
-        );
+        const accepted = await callEndpoint(promptEndpoints.updateModelWorkspace, update);
         setDraft(editable(accepted as ModelWorkspace));
         setJudgmentEdited(false);
         setDirty(false);
@@ -557,7 +544,7 @@ export function ModelWorkspaceEditor({
           </p>
         )}
         <div
-          className={`form-actions settings-save-actions settings-sticky-bar full${!dirty && !conflict ? ' is-clean' : ''}`}
+          className={`form-actions settings-save-actions settings-sticky-bar full${!dirty ? ' is-clean' : ''}`}
         >
           {dirty ? (
             <span className="settings-sticky-status">{'저장하지 않은 변경이 있어요.'}</span>
@@ -569,14 +556,13 @@ export function ModelWorkspaceEditor({
               </button>
             )
           )}
-          {(dirty || conflict) && (
+          {dirty && (
             <button
               type="button"
               className="secondary"
               onClick={() => {
                 setReloadError(null);
-                if (dirty) setConfirmReload(true);
-                else void reload();
+                setConfirmReload(true);
               }}
             >
               <RefreshIcon size={18} aria-hidden="true" />
@@ -587,7 +573,7 @@ export function ModelWorkspaceEditor({
             type="button"
             label={'역할별 모델 설정 저장'}
             aria-busy={operation === 'save'}
-            disabled={!dirty || invalid || conflict}
+            disabled={!dirty || invalid}
             onClick={() => void save()}
           />
         </div>
@@ -611,11 +597,6 @@ export function ModelWorkspaceEditor({
           discardLabel={'초안 버리고 불러오기'}
         />
       </Dialog>
-      {conflict && dirty && (
-        <NoticeBanner tone="error">
-          {'편집 중인 항목이 다른 곳에서 바뀌었어요. 최신 설정을 확인해 주세요.'}
-        </NoticeBanner>
-      )}
       {saveError && <NoticeBanner tone="error">{saveError}</NoticeBanner>}
       <TransientNotice content={message} />
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}

@@ -630,6 +630,16 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
     const nextIllustrationPrompt = hasIllustrationPromptInput
       ? (input.illustrationPromptModel ?? null)
       : (prior.illustrationPromptModel ?? null);
+    const nextRoutes = {
+      main:
+        input.routes && Object.hasOwn(input.routes, 'main')
+          ? (input.routes.main ?? null)
+          : prior.modelRoutes.main,
+      translation:
+        input.routes && Object.hasOwn(input.routes, 'translation')
+          ? (input.routes.translation ?? null)
+          : prior.modelRoutes.translation,
+    };
     const next = validatePromptWorkspace({
       ...prior,
       ...(Object.hasOwn(input, 'judgment') ? { judgment: input.judgment } : {}),
@@ -649,7 +659,7 @@ export function updateModelWorkspace(store: Store, input: UpdateModelWorkspace):
       scriptModel: Object.hasOwn(input, 'scriptModel')
         ? (input.scriptModel ?? null)
         : (prior.scriptModel ?? null),
-      modelRoutes: input.routes,
+      modelRoutes: nextRoutes,
       translationPolicy:
         input.translationPolicy !== undefined ? input.translationPolicy : prior.translationPolicy,
       ...(Object.hasOwn(input, 'mainJudgmentThreshold')

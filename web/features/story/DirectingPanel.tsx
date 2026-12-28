@@ -1,5 +1,5 @@
 import { CHAT_AUTHOR_NOTE_MAX_CHARS, chatEndpoints, narrativeEndpoints } from '#contracts';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { StoryUiStyleSetting } from '#story-ui/scan';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReaderTarget } from '../../../core/reader-target.js';
@@ -31,7 +31,7 @@ import { StoryUi } from '../reader/LazyStoryUi.js';
 import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { extractStoryPinHeader } from '../reader/story-pin-header.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
-import { type NarrativeDraftScope, NarrativeStateTab } from './NarrativeStateTab.js';
+import { type NarrativeDraftState, NarrativeStateTab } from './NarrativeStateTab.js';
 import { StoryPanel } from './StoryPanel.js';
 import { WorkControlsTab } from './WorkControlsTab.js';
 import type { useStoryBoard } from './useStoryBoard.js';
@@ -118,7 +118,11 @@ export function DirectingPanel({
   const lastHandledRequestSeqRef = useRef<number>(0);
   const [workDirty, setWorkDirty] = useState(false);
   const [storyNotesDirty, setStoryNotesDirty] = useState(false);
-  const [narrativeDraft, setNarrativeDraft] = useState<NarrativeDraftScope | null>(null);
+  const [narrativeDraft, setNarrativeDraft] = useState<NarrativeDraftState>({
+    dirty: false,
+    existingScope: null,
+  });
+  const [narrativeResetKey, setNarrativeResetKey] = useState(0);
   const [selectedPinSlot, setSelectedPinSlot] = useState(() => requestedSection?.pinSlot ?? '');
 
   const [noteDraft, setNoteDraft] = useState(authorNote);
@@ -188,7 +192,13 @@ export function DirectingPanel({
       userPickedSection.current = false;
       return;
     }
-    if (userPickedSection.current || noteDirty || workDirty || storyNotesDirty || narrativeDraft)
+    if (
+      userPickedSection.current ||
+      noteDirty ||
+      workDirty ||
+      storyNotesDirty ||
+      narrativeDraft.dirty
+    )
       return;
     if (board.pins.length > 0) {
       setSection('pinned');
@@ -205,7 +215,7 @@ export function DirectingPanel({
     noteDirty,
     workDirty,
     storyNotesDirty,
-    narrativeDraft,
+    narrativeDraft.dirty,
   ]);
 
   const ledgerQuery = useQuery({
@@ -217,12 +227,17 @@ export function DirectingPanel({
         signal
       ),
     enabled: open && Boolean(chatId),
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === chatId ? keepPreviousData(previousData) : undefined,
   });
   const ledgerState =
     ledgerQuery.data && ledgerQuery.data.chatId === chatId ? ledgerQuery.data.state : null;
-  // A new scene can finish while the author is editing a record on another tab.
+  // Hold the prior snapshot only while editing an existing record from another scene/branch.
+  // Adding a brand-new record smoothly follows the latest scene without locking the form.
   const previousDraft =
-    narrativeDraft && narrativeDraft.headRevision !== headRevision ? narrativeDraft : null;
+    narrativeDraft.existingScope && narrativeDraft.existingScope.headRevision !== headRevision
+      ? narrativeDraft.existingScope
+      : null;
   const narrativeHead = previousDraft ? previousDraft.headRevision : headRevision;
   const activeNarrativeCount = useMemo(() => {
     if (!ledgerState) return 0;
@@ -282,8 +297,10 @@ export function DirectingPanel({
     },
   });
 
-  useDirtyGuard(`directing:${chatId}`, noteDirty || workDirty || storyNotesDirty);
-  useDirtyGuard(`narrative:${chatId}`, !!narrativeDraft);
+  useDirtyGuard(
+    `directing:${chatId}`,
+    noteDirty || workDirty || storyNotesDirty || narrativeDraft.dirty
+  );
 
   return (
     <SidePanelHost
@@ -432,7 +449,7 @@ export function DirectingPanel({
           </div>
         )}
 
-        {(section === 'narrative' || narrativeDraft) && (
+        {(section === 'narrative' || narrativeDraft.dirty) && (
           <div
             className="directing-section"
             role="tabpanel"
@@ -445,24 +462,29 @@ export function DirectingPanel({
                   <button
                     type="button"
                     className="secondary"
-                    onClick={() => setNarrativeDraft(null)}
+                    onClick={() => {
+                      setNarrativeDraft({ dirty: false, existingScope: null });
+                      setNarrativeResetKey((key) => key + 1);
+                    }}
                   >
                     {'초안 버리고 현재 장면 보기'}
                   </button>
                 }
               >
                 {
-                  '장면이나 분기가 바뀌어 이전 기록과 초안을 표시하고 있어요. 새 장면에 기록하려면 필요한 내용을 먼저 복사해 주세요.'
+                  '장면이나 분기가 바뀌어 편집 중이던 이전 기록을 표시하고 있어요. 필요하면 내용을 복사한 뒤 현재 장면으로 돌아가세요.'
                 }
               </NoticeBanner>
             )}
             <NarrativeStateTab
-              key={narrativeHead ?? 'root'}
+              key={narrativeResetKey}
               chatId={chatId}
               botId={botId}
               headRevision={narrativeHead}
               sceneCount={previousDraft ? undefined : sceneCount}
-              state={previousDraft?.state ?? ledgerState ?? narrativeDraft?.state ?? null}
+              state={
+                previousDraft?.state ?? ledgerState ?? narrativeDraft.existingScope?.state ?? null
+              }
               headWriteback={previousDraft ? null : (ledgerQuery.data?.headWriteback ?? null)}
               onDraftChange={setNarrativeDraft}
               stale={!!previousDraft}

@@ -641,14 +641,18 @@ export function useResourceEditorCommands(
   return {
     value,
     error: discardAction.error,
+    clearError: discardAction.reset,
     busy: state.saving || !!options?.busy || discardAction.busy,
     canDiscard: dirty,
-    discard: () =>
-      discardAction.run(async () => {
+    discard: async () => {
+      const ok = await discardAction.run(async () => {
         // A failed or superseded document reload must leave graph drafts intact.
-        if (state.dirty && !(await session.discard())) return;
+        if (state.dirty && !(await session.discard())) return false;
         options?.discardExtraDraft?.();
-      }),
+        return true;
+      });
+      return ok === true;
+    },
     restored: isRestored,
     restoredGraphNotUndone: isRestored && Boolean(restoredRevision?.graphNotUndone),
     restore: async () => {

@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   EPISTEMIC_HOLDER_STATES,
   type EpistemicHolderState,
@@ -27,6 +27,7 @@ export function NarrativeStateAddForm({
   epistemics,
   busy,
   onBusyChange,
+  onDirtyChange,
   onSaved,
   onCancel,
   onError,
@@ -38,6 +39,7 @@ export function NarrativeStateAddForm({
   epistemics: readonly NarrativeEpistemic[];
   busy: boolean;
   onBusyChange: (busy: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onSaved: (notice: string) => Promise<void>;
   onCancel: () => void;
   onError: (message: string | null) => void;
@@ -58,13 +60,31 @@ export function NarrativeStateAddForm({
   const [visibility, setVisibility] = useState<VisibilityRule>({ kind: 'public' });
   const characterEntities = entities.filter((entity) => entity.kind === 'character');
   const epistemicHolders = characterEntities.length > 0 ? characterEntities : entities;
+  const linkedSecret =
+    visibility.kind === 'requires-secret' && epistemics.some((ep) => ep.id === visibility.secretId);
+  const dirty =
+    addKind === 'fact'
+      ? Boolean(factText.trim() || factSubjectId || factLocationId || visibility.kind !== 'public')
+      : addKind === 'epistemic'
+        ? Boolean(epPerceived.trim() || epId || epHolderId || epState !== 'knows')
+        : Boolean(
+            threadTitle.trim() ||
+              threadSummary.trim() ||
+              threadEntityId ||
+              visibility.kind !== 'public'
+          );
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   function validateSelectedVisibility(): VisibilityRule | null {
     if (visibility.kind === 'known-by' && visibility.entityIds.length === 0) {
       onError('특정 인물만 알도록 지정하려면 최소 1명의 인물을 선택해 주세요.');
       return null;
     }
-    if (visibility.kind === 'requires-secret' && !visibility.secretId) {
+    if (visibility.kind === 'requires-secret' && !linkedSecret) {
       onError('비밀 연동 공개 범위를 사용하려면 연동할 비밀을 선택해 주세요.');
       return null;
     }
@@ -411,11 +431,19 @@ export function NarrativeStateAddForm({
                 <span>{'연동 비밀'}</span>
                 <select
                   aria-label="연동할 비밀"
-                  value={visibility.secretId}
+                  value={linkedSecret ? visibility.secretId : ''}
+                  aria-invalid={!linkedSecret}
                   onChange={(event) =>
                     setVisibility({ kind: 'requires-secret', secretId: event.target.value })
                   }
                 >
+                  {!linkedSecret && (
+                    <option value="" disabled>
+                      {visibility.secretId
+                        ? '연결된 비밀이 없어요. 다시 선택해 주세요.'
+                        : '비밀을 선택해 주세요.'}
+                    </option>
+                  )}
                   {epistemics.map((ep) => (
                     <option key={ep.id} value={ep.id}>
                       {ep.title}
