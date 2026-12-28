@@ -30,12 +30,12 @@ export function helperConnectionProblem(status: Pick<AcpStatus, 'state' | 'error
     case 'login_required':
       return {
         title: `${HELPER_LABEL} 로그인이 필요해요`,
-        body: '서버 터미널에서 아래 명령을 실행해 본인 계정으로 로그인해 주세요.',
+        body: 'Google 계정으로 로그인한 뒤 인증 코드(또는 완료 후 이동한 주소)를 붙여넣어 연결해 주세요.',
       };
     case 'missing':
       return {
         title: `${HELPER_LABEL} 실행기를 찾지 못했어요`,
-        body: `서버에 ${HELPER_LABEL} CLI를 설치한 뒤 연결을 다시 확인해 주세요.`,
+        body: `아래 자동 설치 버튼으로 ${HELPER_LABEL} 실행기를 바로 내려받거나, 서버에 CLI를 직접 설치한 뒤 다시 연결해 주세요.`,
       };
     case 'error':
       return {

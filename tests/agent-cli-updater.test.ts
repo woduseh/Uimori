@@ -322,7 +322,9 @@ describe('AgentCliUpdateService', () => {
     expect(agyManifestPlatform('linux', 'arm64')).toBe('linux_arm64');
     expect(agyManifestPlatform('linux', 'x64')).toBe('linux_amd64');
     expect(agyManifestPlatform('darwin', 'arm64')).toBe('darwin_arm64');
-    expect(agyManifestPlatform('win32', 'x64')).toBeNull();
+    expect(agyManifestPlatform('win32', 'x64')).toBe('windows_amd64');
+    expect(agyManifestPlatform('win32', 'arm64')).toBe('windows_arm64');
+    expect(agyManifestPlatform('freebsd', 'x64')).toBeNull();
     expect(validateAgyVersion('1.5.26')).toBe('1.5.26');
     expect(validateAgyVersion('bad')).toBeNull();
     expect(validateCodexVersion('0.180.0')).toBe('0.180.0');

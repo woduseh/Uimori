@@ -82,6 +82,7 @@ export function LibraryPanel({
   onStartStory,
   onConfigureStartStory,
   onBotTheme,
+  onImportChat,
   onUseContent,
   initialTab = 'bot',
   listRequest = 0,
@@ -89,6 +90,8 @@ export function LibraryPanel({
   onInitialContentHandled,
   initialCreateWork,
   onInitialCreateWorkHandled,
+  initialImportRisu,
+  onInitialImportRisuHandled,
   onTabChange,
   onDirtyChange,
   onEditingChange,
@@ -116,6 +119,7 @@ export function LibraryPanel({
   onStartStory?: (bot: Content) => void;
   onConfigureStartStory?: (bot: Content) => void;
   onBotTheme?: (bot: Content) => void;
+  onImportChat?: (bot: Content) => void;
   onUseContent?: (content: Content, role: PrimaryLibraryTab) => void;
   initialTab?: PrimaryLibraryTab;
   listRequest?: number;
@@ -123,6 +127,8 @@ export function LibraryPanel({
   onInitialContentHandled?: (id: string) => void;
   initialCreateWork?: boolean;
   onInitialCreateWorkHandled?: () => void;
+  initialImportRisu?: boolean;
+  onInitialImportRisuHandled?: () => void;
   onTabChange?: (tab: PrimaryLibraryTab) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onEditingChange?: (editing: boolean) => void;
@@ -293,6 +299,11 @@ export function LibraryPanel({
     setCreatingWork(true);
     onInitialCreateWorkHandled?.();
   }, [initialCreateWork, onInitialCreateWorkHandled]);
+  useEffect(() => {
+    if (!initialImportRisu) return;
+    setImportRequest((count) => count + 1);
+    onInitialImportRisuHandled?.();
+  }, [initialImportRisu, onInitialImportRisuHandled]);
   useEffect(() => {
     if (externalList.current === listRequest) return;
     externalList.current = listRequest;
@@ -726,6 +737,7 @@ ${warnings[1]}`
           onStartStory={onStartStory}
           onConfigureStartStory={onConfigureStartStory}
           onBotTheme={onBotTheme}
+          onImportChat={onImportChat}
           onUseContent={onUseContent}
           onOpenConnections={onOpenConnections}
           onOpenModels={onOpenModels}

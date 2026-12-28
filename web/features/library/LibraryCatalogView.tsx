@@ -18,6 +18,7 @@ import {
   DownIcon,
   EditIcon,
   HistoryIcon,
+  LibraryIcon,
   ListIcon,
   MoveIcon,
   NewChatIcon,
@@ -108,6 +109,7 @@ export function LibraryCatalogView({
   onStartStory,
   onConfigureStartStory,
   onBotTheme,
+  onImportChat,
   onUseContent,
   onOpenConnections,
   onOpenModels,
@@ -172,6 +174,7 @@ export function LibraryCatalogView({
   onStartStory?: (bot: Content) => void;
   onConfigureStartStory?: (bot: Content) => void;
   onBotTheme?: (bot: Content) => void;
+  onImportChat?: (bot: Content) => void;
   onUseContent?: (content: Content, role: PrimaryLibraryTab) => void;
   onOpenConnections?: () => void;
   onOpenModels?: () => void;
@@ -203,6 +206,17 @@ export function LibraryCatalogView({
             >
               <NewChatIcon size={18} aria-hidden="true" />
               {'설정 후 새 채팅'}
+            </button>
+          )}
+          {tab === 'bot' && canUseContentAs(item, 'bot') && onImportChat && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={loading}
+              onClick={() => onImportChat(item)}
+            >
+              <LibraryIcon size={18} aria-hidden="true" />
+              {'이 봇으로 본문 가져오기'}
             </button>
           )}
           {tab === 'bot' && item.kind === 'bot' && onBotTheme && (

@@ -121,7 +121,7 @@ export async function prepareUnifiedSingleFile(
     const parsed = decodeBase64Json(source.base64);
     if (isRisuChatExportPayload(parsed)) {
       throw new UiError(
-        '이 파일은 RisuAI 채팅 대화 기록이에요. 봇 목록에서 대상 봇 메뉴의 ‘이 봇으로 본문 가져오기’에서 불러와 주세요.'
+        '이 파일은 RisuAI 채팅 대화 기록이에요. 서재 또는 봇 목록에서 대상 봇 메뉴의 ‘이 봇으로 본문 가져오기’에서 불러와 주세요.'
       );
     }
     try {

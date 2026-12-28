@@ -98,6 +98,7 @@ export type WorkspaceActions = {
   showLibrary: (tab?: LibraryTab, illustrationChatFilter?: string | null) => void;
   editLibraryContent: (target: Pick<Content, 'id' | 'kind'>) => void;
   openNewNativeWork: () => void;
+  openRisuImport: () => void;
   installStarterWork: (id?: string) => Promise<void>;
   newStory: (bot?: Content, persona?: Content, modules?: Content[], quickStart?: boolean) => void;
   configureNewStory: (bot: Content) => void;
@@ -486,6 +487,17 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     } else go();
   };
 
+  const openRisuImportImpl = () => {
+    helperResultNavigation.current++;
+    const go = () => {
+      dispatch({ type: 'OPEN_RISU_IMPORT' });
+      s.showLibrary();
+    };
+    if (state.library.dirty && s.destination === 'library' && state.library.tab === 'prompts') {
+      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go, closeModal: true });
+    } else go();
+  };
+
   const starterWorkInstalling = useRef(false);
   const installStarterWorkImpl = async (id = 'sherlock-holmes') => {
     if (starterWorkInstalling.current) return;
@@ -648,6 +660,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const showLibrary = useStableHandler(showLibraryImpl);
   const editLibraryContent = useStableHandler(editLibraryContentImpl);
   const openNewNativeWork = useStableHandler(openNewNativeWorkImpl);
+  const openRisuImport = useStableHandler(openRisuImportImpl);
   const installStarterWork = useStableHandler(installStarterWorkImpl);
   const newStory = useStableHandler(newStoryImpl);
   const configureNewStory = useStableHandler((bot: Content) =>
@@ -835,6 +848,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       showLibrary,
       editLibraryContent,
       openNewNativeWork,
+      openRisuImport,
       installStarterWork,
       newStory,
       configureNewStory,
@@ -927,6 +941,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       showLibrary,
       editLibraryContent,
       openNewNativeWork,
+      openRisuImport,
       installStarterWork,
       newStory,
       configureNewStory,

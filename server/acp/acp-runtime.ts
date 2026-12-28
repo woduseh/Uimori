@@ -41,6 +41,7 @@ import {
   cleanupSessionStagedImages,
   collectUnattachedSessionBrainImages,
 } from './acp-image-airlock.js';
+import { AcpLoginCoordinator } from './acp-login.js';
 import {
   AcpProcess,
   AcpRpcError,
@@ -251,6 +252,7 @@ export class AcpRuntime {
   private versionPromise: Promise<void> | null = null;
   private pendingExecutableRefresh = false;
   private closePromise: Promise<void> | null = null;
+  private readonly loginCoordinator = new AcpLoginCoordinator();
 
   private get closed() {
     return this.closeController.signal.aborted;
@@ -803,6 +805,23 @@ export class AcpRuntime {
       this.state = isAcpAuthError(message) ? 'login_required' : 'error';
     }
     return this.status({ forceQuota: true, includeQuota: true, wait: true });
+  }
+
+  startLogin(): Promise<{ authUrl: string }> {
+    if (this.closed) throw new AppError(503, 'ACP_UNAVAILABLE');
+    return this.loginCoordinator.start(this.currentExecutable(), this.paths);
+  }
+
+  completeLogin(code: string): Promise<{ ok: boolean; error: string | null; status: AcpStatus }> {
+    if (this.closed) throw new AppError(503, 'ACP_UNAVAILABLE');
+    return this.loginCoordinator.complete(code, {
+      reconnect: () => this.reconnect(),
+      status: () => this.status({ includeQuota: true }),
+    });
+  }
+
+  cancelLogin(): { cancelled: boolean } {
+    return this.loginCoordinator.cancel();
   }
 
   private async ensureProcess(): Promise<AcpProcess> {
@@ -1942,6 +1961,7 @@ export class AcpRuntime {
 
   private async finishClose(): Promise<void> {
     this.closeController.abort();
+    this.loginCoordinator.close();
     this.failRunningTurns('서버가 종료되어 도우미 요청이 중단됐어요.');
     await Promise.allSettled([
       this.versionPromise,
