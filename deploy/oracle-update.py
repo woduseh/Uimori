@@ -55,6 +55,8 @@ def arguments(argv=None):
 
 
 OWNED_ENV = {"UIMORI_IMAGE", "UIMORI_IMAGE_TAG", "UIMORI_DATA_VOLUME"}
+DEPLOYED_GIT_REF = "refs/uimori/deployed"
+GIT_AUTO_PACK_LIMIT = "8"
 
 
 def environment_values(text):
@@ -497,6 +499,10 @@ class Runner:
             if gate.get("status") != "open" or gate.get("forcedClosed"):
                 raise RuntimeError("Existing maintenance must be resolved before deployment")
         with self.stage("candidate"):
+            # Detached HEAD is omitted from git fetch negotiation (`have`), so
+            # stale branch/tracking refs would otherwise make every pinned SHA
+            # fetch redownload full history packs. Anchor the live commit first.
+            self.run("git", "update-ref", DEPLOYED_GIT_REF, self.previous)
             self.run("git", "fetch", "origin", self.args.commit)
             if self.run("git", "rev-parse", "FETCH_HEAD") != self.args.commit:
                 raise RuntimeError("Fetched commit mismatch")
@@ -622,6 +628,7 @@ class Runner:
         with self.stage("switch"):
             self.checked_out = True
             self.run("git", "checkout", "--detach", self.args.commit)
+            self.run("git", "update-ref", DEPLOYED_GIT_REF, self.args.commit)
             self.write_env(update_environment(self.old_env, self.image, self.volume_name))
             # Config contains secrets; capture and validate locally without logging it.
             config = json.loads(self.compose("config", "--format", "json"))
@@ -668,6 +675,7 @@ class Runner:
                 self.data("restore", self.old_volume, ("bind", str(self.private / "data")))
             if self.checked_out:
                 self.run("git", "checkout", "--detach", self.previous)
+                self.run("git", "update-ref", DEPLOYED_GIT_REF, self.previous)
             self.write_env(self.old_env)
             # Older Compose may only understand tags; a private override pins the old image.
             override = self.private / "rollback.json"
@@ -704,11 +712,24 @@ class Runner:
                 errors.append(str(self.candidate))
         self.summary["cleanup"] = {"status": "FAIL" if errors else "PASS", "remaining": errors}
 
+    def maintain_git(self):
+        # Keep GC synchronous under deploy.lock so pack consolidation never races
+        # a subsequent deployment, and trigger well before Git's default 50 packs.
+        self.run("git", "-c", "gc.autoDetach=false", "-c", "gc.autoPackLimit=" + GIT_AUTO_PACK_LIMIT, "gc", "--auto")
+
     def retire(self):
         from runpy import run_path
         collect = run_path(str(Path(__file__).with_name("oracle_gc.py")))["collect_garbage"]
-        return collect(self.app, self.release.parent, self.docker, apply=True,
+        result = collect(self.app, self.release.parent, self.docker, apply=True,
             remove=lambda directory: self.run("sudo", "-n", "rm", "-rf", "--", str(directory)))
+        try:
+            self.maintain_git()
+            result["gitGc"] = "PASS"
+        except Exception as error:
+            result["gitGc"] = "WARN"
+            result["status"] = "WARN"
+            result.setdefault("warnings", []).append("Git GC failed: " + str(error))
+        return result
 
     def finish(self):
         # Cleanup failures are warnings, never a reason to restore an already-open app.

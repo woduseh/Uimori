@@ -2,7 +2,9 @@
 import contextlib
 import importlib.util
 import json
+import os
 from pathlib import Path, PurePosixPath
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -23,6 +25,7 @@ class Host(m.Runner):
             image=image, expected_origin="https://example.test", source_ref="main")
         super().__init__(args)
         self.events = []
+        self.run_calls = []
         self.fault = fault
         self.codex_version = codex_version
         self.agy_version = agy_version
@@ -37,6 +40,7 @@ class Host(m.Runner):
 
     def run(self, *args, cwd=None, **kwargs):
         self.events.append(args[:2])
+        self.run_calls.append(args)
         if args[:2] == ("git", "status"): return ""
         if args[:2] == ("git", "rev-parse"):
             return self.args.commit if cwd or args[-1] == "FETCH_HEAD" else self.head
@@ -559,6 +563,83 @@ class OracleTransitions(unittest.TestCase):
             host.retire = unexpected
             host.finish()
             self.assertNotIn("retention", host.summary)
+
+    def test_deployed_git_ref_is_anchored_before_fetch_updated_on_switch_and_restored_on_rollback(self):
+        with self.host() as host:
+            host.execute()
+            update_ref_calls = [call for call in host.run_calls if call[:2] == ("git", "update-ref")]
+            fetch_idx = next(i for i, call in enumerate(host.run_calls) if call[:2] == ("git", "fetch"))
+            first_anchor_idx = next(i for i, call in enumerate(host.run_calls) if call[:2] == ("git", "update-ref"))
+            self.assertLess(first_anchor_idx, fetch_idx)
+            self.assertEqual(update_ref_calls, [
+                ("git", "update-ref", m.DEPLOYED_GIT_REF, "c" * 40),
+                ("git", "update-ref", m.DEPLOYED_GIT_REF, "a" * 40),
+            ])
+        with self.host(fault="smoke") as host:
+            self.fail_and_rollback(host)
+            update_ref_calls = [call for call in host.run_calls if call[:2] == ("git", "update-ref")]
+            self.assertEqual(update_ref_calls[-1], ("git", "update-ref", m.DEPLOYED_GIT_REF, "c" * 40))
+
+    def test_retire_runs_synchronous_git_auto_gc_and_warns_without_failing_release(self):
+        with self.host() as host:
+            with mock.patch("runpy.run_path", return_value={"collect_garbage": lambda *a, **kw: {"status": "PASS", "warnings": []}}):
+                result = host.retire()
+            self.assertEqual(result["status"], "PASS")
+            self.assertEqual(result["gitGc"], "PASS")
+            self.assertIn(
+                ("git", "-c", "gc.autoDetach=false", "-c", "gc.autoPackLimit=" + m.GIT_AUTO_PACK_LIMIT, "gc", "--auto"),
+                host.run_calls,
+            )
+        with self.host() as host:
+            with mock.patch("runpy.run_path", return_value={"collect_garbage": lambda *a, **kw: {"status": "PASS", "warnings": []}}), \
+                 mock.patch.object(host, "maintain_git", side_effect=RuntimeError("gc lock busy")):
+                result = host.retire()
+            self.assertEqual(result["status"], "WARN")
+            self.assertEqual(result["gitGc"], "WARN")
+            self.assertTrue(any("Git GC failed: gc lock busy" in w for w in result["warnings"]))
+
+    def test_deployed_git_ref_advertises_detached_head_during_real_git_fetch(self):
+        def git(cwd, *args, env=None):
+            merged = {**os.environ, **(env or {})}
+            proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=merged)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return proc.stdout.strip(), proc.stderr.strip()
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            origin = root / "origin.git"
+            work = root / "work"
+            client = root / "client"
+            git(root, "init", "--bare", str(origin))
+            git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+            git(root, "clone", str(origin), str(work))
+            git(work, "config", "user.email", "test@example.com")
+            git(work, "config", "user.name", "Test")
+            (work / "note.txt").write_text("v1\n", encoding="utf-8")
+            git(work, "add", ".")
+            git(work, "commit", "-m", "initial")
+            git(work, "push", "origin", "HEAD:refs/heads/main")
+
+            git(root, "clone", str(origin), str(client))
+            (work / "note.txt").write_text("v2\n", encoding="utf-8")
+            git(work, "add", ".")
+            git(work, "commit", "-m", "second")
+            git(work, "push", "origin", "HEAD:refs/heads/main")
+            c2, _ = git(work, "rev-parse", "HEAD")
+
+            # Simulate detached production checkout with stale branch/tracking refs.
+            git(client, "fetch", "origin", c2)
+            git(client, "checkout", "--detach", c2)
+
+            (work / "note.txt").write_text("v3\n", encoding="utf-8")
+            git(work, "add", ".")
+            git(work, "commit", "-m", "third")
+            git(work, "push", "origin", "HEAD:refs/heads/main")
+            c3, _ = git(work, "rev-parse", "HEAD")
+
+            git(client, "update-ref", m.DEPLOYED_GIT_REF, c2)
+            _, trace = git(client, "fetch", "origin", c3, env={"GIT_TRACE_PACKET": "1"})
+            self.assertIn(f"fetch> have {c2}", trace)
 
 
 if __name__ == "__main__":
