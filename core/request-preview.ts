@@ -1,4 +1,5 @@
 import type { ContextBudget } from './context-budget.js';
+import type { LoreContextSnapshot } from './lore-context.js';
 import type { TurnFrameTelemetry } from './entity-projection.js';
 import type { CreativeMode, CreativePolicy, EpistemicMode } from './creative-policy.js';
 import type {
@@ -176,6 +177,7 @@ export type RequestPreview = {
     pinnedEntries: number | null;
     selectionPending: boolean;
   };
+  loreContext?: LoreContextSnapshot | null;
   summary: {
     compactedSources: number | null;
   };

@@ -125,6 +125,7 @@ export function PromptLibrary({
   initialPresetId,
   onInitialPresetHandled,
   onNavigateLibraryTab,
+  onOpenBackups,
   listRequest = 0,
 }: {
   library: Library | null;
@@ -140,6 +141,7 @@ export function PromptLibrary({
   initialPresetId?: string | null;
   onInitialPresetHandled?: () => void;
   onNavigateLibraryTab: (tab: LibraryTab) => void;
+  onOpenBackups?: () => void;
   listRequest?: number;
 }) {
   const locale = 'ko';
@@ -718,6 +720,7 @@ ${warnings[1]}`
         open={importOpen}
         onOpenChange={setImportOpen}
         reload={reload}
+        onOpenBackups={onOpenBackups}
         onImported={(preset) => {
           createdPresetFocus.current = preset.id;
           changeEditing({ preset, role: preset.role });

@@ -6,12 +6,15 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useRef, useState } from 'react';
+import { CHAT_BACKUP_FORMAT } from '../../../core/chat-backup.js';
 import { validateChatTranscript, type ChatTranscript } from '../../../core/chat-transcript.js';
+import { NATIVE_TRANSFER_FORMAT } from '../../../core/native-transfer.js';
 import type { Content } from '../../../core/product.js';
 import { transferEndpoints } from '#contracts';
 import { callEndpoint, definiteRejection } from '../../lib/api.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
+import { inspectBackupFile } from '../settings/backup-file.js';
 import { useAction } from '../../lib/useAction.js';
 import './bot-chat-import.css';
 
@@ -31,6 +34,10 @@ export function BotChatImportDialog({
     transcript: ChatTranscript;
     idempotencyKey: string;
   } | null>(null);
+  const [backupDetected, setBackupDetected] = useState<{
+    name: string;
+    kind: 'chat' | 'resources' | 'database';
+  } | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const action = useAction();
@@ -41,14 +48,39 @@ export function BotChatImportDialog({
     await action.run(
       async () => {
         setSelection(null);
+        setBackupDetected(null);
         setNotice(null);
+        if (/\.uimori$/i.test(file.name)) {
+          try {
+            const contents = await inspectBackupFile(file);
+            setBackupDetected({ name: file.name, kind: contents.kind });
+          } catch {
+            setBackupDetected({
+              name: file.name,
+              kind: /\.chat\.uimori$/i.test(file.name) ? 'chat' : 'resources',
+            });
+          }
+          return;
+        }
         if (file.size > 60 * 1024 * 1024)
           throw new UiError('본문 파일은 60MB까지 가져올 수 있어요.');
+        const parsed = await readJsonFile(
+          file,
+          'Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.'
+        );
+        if (parsed && typeof parsed === 'object') {
+          const format = (parsed as { format?: unknown }).format;
+          if (format === CHAT_BACKUP_FORMAT || format === NATIVE_TRANSFER_FORMAT) {
+            setBackupDetected({
+              name: file.name,
+              kind: format === CHAT_BACKUP_FORMAT ? 'chat' : 'resources',
+            });
+            return;
+          }
+        }
         let transcript: ChatTranscript;
         try {
-          transcript = validateChatTranscript(
-            await readJsonFile(file, 'Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.')
-          );
+          transcript = validateChatTranscript(parsed);
         } catch {
           throw new UiError('Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.');
         }
@@ -121,7 +153,7 @@ export function BotChatImportDialog({
           <input
             ref={fileInput}
             type="file"
-            accept=".json,application/json"
+            accept=".json,.uimori,application/json"
             disabled={busy}
             onChange={(event) => {
               setUncertain(false);
@@ -129,6 +161,21 @@ export function BotChatImportDialog({
             }}
           />
         </label>
+        {backupDetected && (
+          <NoticeBanner
+            actions={
+              <button type="button" className="primary" disabled={busy} onClick={onOpenBackups}>
+                {'백업과 복원으로 이동'}
+              </button>
+            }
+          >
+            {backupDetected.kind === 'chat'
+              ? `‘${backupDetected.name}’ 파일은 봇, 페르소나, 연결 자료가 함께 담긴 채팅 백업이에요. 현재 봇에 합치면 설정과 자료가 어긋날 수 있으니 ‘설정 > 백업과 복원’에서 독립 채팅으로 복원해 주세요.`
+              : backupDetected.kind === 'database'
+                ? `‘${backupDetected.name}’ 파일은 전체 작업실 백업이에요. ‘설정 > 백업과 복원’의 전체 복원 안내를 따라 복원해 주세요.`
+                : `‘${backupDetected.name}’ 파일은 Uimori 자료 백업이에요. ‘설정 > 백업과 복원’ 또는 서재 가져오기에서 불러와 주세요.`}
+          </NoticeBanner>
+        )}
         {selection && (
           <div className="chat-import-review">
             <strong>{selection.transcript.title}</strong>

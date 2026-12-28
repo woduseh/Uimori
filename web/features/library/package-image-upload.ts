@@ -1,3 +1,4 @@
+import { toUiMessage } from '../../lib/api-errors.js';
 import { UiError } from '../../lib/ui-error.js';
 
 import { RISU_ASSET_MAX } from '../../../core/risu-limits.js';
@@ -6,6 +7,61 @@ import { libraryEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 
 export const maxPackageImages = RISU_ASSET_MAX;
+
+export type PackageImageBatchResult = {
+  uploaded: PackageImage[];
+  failed: { name: string; reason: string }[];
+  skippedLimit: number;
+};
+
+export async function uploadPackageImageBatch({
+  files,
+  existingCount,
+  signal,
+  allowedUse,
+}: {
+  files: readonly File[];
+  existingCount: number;
+  signal: AbortSignal;
+  allowedUse: PackageImage['allowedUse'];
+}): Promise<PackageImageBatchResult> {
+  const remaining = Math.max(0, maxPackageImages - existingCount);
+  const candidates = files.slice(0, remaining);
+  const skippedLimit = Math.max(0, files.length - candidates.length);
+  const uploaded: PackageImage[] = [];
+  const failed: { name: string; reason: string }[] = [];
+  for (const file of candidates) {
+    if (signal.aborted) break;
+    try {
+      uploaded.push(await uploadPackageImage(file, signal, allowedUse));
+    } catch (caught) {
+      if (signal.aborted) break;
+      failed.push({
+        name: file.name || '이미지',
+        reason: toUiMessage(caught, '업로드하지 못했어요.'),
+      });
+    }
+  }
+  return { uploaded, failed, skippedLimit };
+}
+
+export function formatPackageImageBatchIssue(result: PackageImageBatchResult): string | null {
+  const parts: string[] = [];
+  if (result.skippedLimit > 0) {
+    parts.push(
+      `최대 ${maxPackageImages.toLocaleString('ko-KR')}개 한도를 초과한 ${result.skippedLimit}개 파일은 건너뛰었어요.`
+    );
+  }
+  if (result.failed.length > 0) {
+    const sample = result.failed
+      .slice(0, 3)
+      .map((item) => `${item.name} (${item.reason})`)
+      .join(', ');
+    const more = result.failed.length > 3 ? ` 외 ${result.failed.length - 3}건` : '';
+    parts.push(`업로드 실패 ${result.failed.length}건: ${sample}${more}`);
+  }
+  return parts.length ? parts.join(' ') : null;
+}
 
 export async function uploadPackageImage(
   file: File,

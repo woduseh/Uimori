@@ -17,6 +17,7 @@ import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { AddIcon, VoiceIcon } from '../../ui/ui-icons.js';
 import { VISIBILITY_KIND_LABELS, formatVoiceChannelLabel } from '../story/narrative-labels.js';
+import { VisibilityRuleEditor } from './VisibilityRuleEditor.js';
 
 type VoiceSeedDraft = {
   id: string | null;
@@ -413,141 +414,53 @@ export function EntityVoiceSection({
                   </label>
                 </div>
 
-                <div className="native-work-grid-2">
-                  <label>
-                    <span>{'가시성'}</span>
-                    <select
-                      value={editingSeed.visibility.kind}
-                      onChange={(event) => {
-                        const kind = event.target.value as VisibilityRule['kind'];
-                        setEditingSeed((cur) => {
-                          if (!cur) return cur;
-                          if (kind === 'public') return { ...cur, visibility: { kind: 'public' } };
-                          if (kind === 'author-only')
-                            return { ...cur, visibility: { kind: 'author-only' } };
-                          if (kind === 'known-by')
-                            return {
-                              ...cur,
-                              visibility: { kind: 'known-by', entityIds: [entityId] },
-                            };
-                          return {
-                            ...cur,
-                            visibility: {
-                              kind: 'requires-secret',
-                              secretId: epistemics[0]?.id ?? '',
-                            },
-                          };
-                        });
-                      }}
-                    >
-                      {(['public', 'known-by', 'requires-secret', 'author-only'] as const).map(
-                        (kind) => (
-                          <option key={kind} value={kind}>
-                            {VISIBILITY_KIND_LABELS[kind]}
-                          </option>
-                        )
-                      )}
-                    </select>
-                  </label>
-                  <label>
-                    <span>{'우선순위'}</span>
-                    <input
-                      type="number"
-                      value={editingSeed.priority}
-                      onChange={(event) =>
-                        setEditingSeed((cur) =>
-                          cur
-                            ? {
-                                ...cur,
-                                priority: Number.parseInt(event.target.value || '0', 10) || 0,
-                              }
-                            : cur
-                        )
-                      }
-                    />
-                  </label>
-                </div>
-
-                {editingSeed.visibility.kind === 'known-by' &&
-                  (() => {
-                    const selectedIds = editingSeed.visibility.entityIds;
-                    const candidates: { id: string; name: string }[] = [
+                <div className="studio-sub-group">
+                  <VisibilityRuleEditor
+                    key={editingSeed.id ?? 'new'}
+                    value={editingSeed.visibility}
+                    entities={[
                       ...(entityId
                         ? [{ id: entityId, name: entityNameById.get(entityId) ?? '현재 항목' }]
                         : []),
                       ...otherEntities.map((entity) => ({ id: entity.id, name: entity.name })),
-                      ...selectedIds
-                        .filter(
-                          (id) =>
-                            id !== entityId && !otherEntities.some((entity) => entity.id === id)
-                        )
-                        .map((id) => ({ id, name: entityNameById.get(id) ?? id })),
-                    ];
-                    return (
-                      <div className="native-form-stack">
-                        <span className="entity-helper-text">{'볼 수 있는 인물 (최소 1명)'}</span>
-                        <div className="native-chip-picker">
-                          {candidates.map((candidate) => {
-                            const active = selectedIds.includes(candidate.id);
-                            return (
-                              <Chip
-                                key={candidate.id}
-                                aria-pressed={active}
-                                onClick={() =>
-                                  setEditingSeed((cur) => {
-                                    if (!cur || cur.visibility.kind !== 'known-by') return cur;
-                                    const nextIds = toggleList(
-                                      cur.visibility.entityIds,
-                                      candidate.id
-                                    );
-                                    return {
-                                      ...cur,
-                                      visibility: { kind: 'known-by', entityIds: nextIds },
-                                    };
-                                  })
-                                }
-                              >
-                                {candidate.name}
-                              </Chip>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })()}
+                      ...(editingSeed.visibility.kind === 'known-by'
+                        ? editingSeed.visibility.entityIds
+                            .filter(
+                              (id) =>
+                                id !== entityId && !otherEntities.some((entity) => entity.id === id)
+                            )
+                            .map((id) => ({ id, name: entityNameById.get(id) ?? id }))
+                        : []),
+                    ]}
+                    epistemics={epistemics}
+                    disabled={seedBusy}
+                    label="가시성"
+                    secretLabel="연동 비밀"
+                    defaultKnownByEntityId={entityId || otherEntities[0]?.id}
+                    allowEmptyKnownBy
+                    onChange={(next) =>
+                      setEditingSeed((cur) => (cur ? { ...cur, visibility: next } : cur))
+                    }
+                  />
+                </div>
 
-                {editingSeed.visibility.kind === 'requires-secret' &&
-                  (epistemics.length > 0 ? (
-                    <label>
-                      <span>{'연동 비밀'}</span>
-                      <select
-                        value={editingSeed.visibility.secretId}
-                        onChange={(event) =>
-                          setEditingSeed((cur) =>
-                            cur
-                              ? {
-                                  ...cur,
-                                  visibility: {
-                                    kind: 'requires-secret',
-                                    secretId: event.target.value,
-                                  },
-                                }
-                              : cur
-                          )
-                        }
-                      >
-                        {epistemics.map((ep) => (
-                          <option key={ep.id} value={ep.id}>
-                            {ep.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : (
-                    <p className="entity-helper-text">
-                      {'비밀과 인식 탭에서 먼저 비밀을 추가한 뒤 연동할 수 있어요.'}
-                    </p>
-                  ))}
+                <label>
+                  <span>{'우선순위'}</span>
+                  <input
+                    type="number"
+                    value={editingSeed.priority}
+                    onChange={(event) =>
+                      setEditingSeed((cur) =>
+                        cur
+                          ? {
+                              ...cur,
+                              priority: Number.parseInt(event.target.value || '0', 10) || 0,
+                            }
+                          : cur
+                      )
+                    }
+                  />
+                </label>
 
                 <label>
                   <span>{'예문 원문'}</span>

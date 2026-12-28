@@ -105,6 +105,7 @@ export function LibraryPanel({
   onOpenIllustrationGallery,
   onNewStory,
   onOpenGuide,
+  onOpenBackups,
 }: {
   library: Library | null;
   reload: () => Promise<void>;
@@ -136,6 +137,7 @@ export function LibraryPanel({
   onOpenIllustrationGallery?: () => void;
   onNewStory?: () => void;
   onOpenGuide?: () => void;
+  onOpenBackups?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState(initialTab);
@@ -500,6 +502,7 @@ ${warnings[1]}`
                 openRequest={importRequest}
                 reload={reload}
                 onContinueChat={onContinueChat}
+                onOpenBackups={onOpenBackups}
               />
               {tab === 'bot' ? (
                 <>

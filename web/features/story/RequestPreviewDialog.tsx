@@ -10,6 +10,7 @@ import { parseOwnJson } from '../../lib/json.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { LoreContextDiagnostics } from './LoreContextDiagnostics.js';
 import { NarrativeEyesPanel } from './NarrativeEyesPanel.js';
 import { RequestPreviewSemanticSection } from './RequestPreviewSemanticSection.js';
 import { formatPrefixBlockLabel, formatPrefixDiffBadge } from './task-trace.js';
@@ -192,6 +193,21 @@ export function RequestPreviewDialog({
                 )}
               </div>
               <RequestPreviewSemanticSection preview={preview} />
+              {preview.loreContext && (
+                <details
+                  className="request-preview-lore-details"
+                  data-testid="request-preview-lore-diagnostics"
+                >
+                  <summary>
+                    {`조회 로어 유지 상세 (${formatNumber(preview.loreContext.stats.retainedEntries)} / ${formatNumber(preview.loreContext.policy.maxRetainedEntries)}개)`}
+                  </summary>
+                  <LoreContextDiagnostics
+                    snapshot={preview.loreContext}
+                    reset={preview.lore.resetRequested}
+                    label={'다음 요청 조회 로어 유지'}
+                  />
+                </details>
+              )}
               <NarrativeEyesPanel
                 chatId={chatId}
                 botId={botId}

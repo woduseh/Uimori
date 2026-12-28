@@ -1,13 +1,16 @@
 import { chatEndpoints } from '#contracts';
-import { Compass } from 'lucide-react';
+import { Compass, PinOff } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import type { NativeFigureScale } from '../../../core/native-work.js';
 import { resolveChatBranchFamily } from '../../../core/chat-branch-family.js';
 import '../../ui/tooltip.css';
+import { callEndpoint } from '../../lib/api.js';
+import { useAction } from '../../lib/useAction.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { downloadArchive } from '../settings/archive-download.js';
+import { ChatTitleDialog } from '../story/ChatActionMenu.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -21,6 +24,7 @@ import {
   DirectingIcon,
   DisplayIcon,
   DropdownIcon,
+  EditIcon,
   ExportBookIcon,
   FocusEnterIcon,
   FocusExitIcon,
@@ -78,6 +82,11 @@ export function StoryWorkspaceHeader() {
   const pinned = s.detail?.profile?.pinned;
   const currentChat = s.detail?.chat;
   const [branchBackupNoticeOpen, setBranchBackupNoticeOpen] = useState(false);
+  const [renamingChat, setRenamingChat] = useState(false);
+  const pinAction = useAction({
+    fallbackError: '채팅 고정을 바꾸지 못했어요.',
+    onError: s.setError,
+  });
   const hasOtherBranches = Object.keys(s.detail?.reader.branchTree ?? {}).length > 0;
   const downloadChatBackup = () => {
     const chatId = s.selected;
@@ -551,28 +560,78 @@ export function StoryWorkspaceHeader() {
               </div>
               <div className="action-menu-group" role="group" aria-label={'채팅 관리'}>
                 {s.detail && (
-                  <DeleteButton
-                    endpoint={chatEndpoints.deleteChat}
-                    params={{ chatId: s.detail.chat.id }}
-                    title={s.detail.chat.title}
-                    label={'채팅 삭제'}
-                    confirmLabel={'영구 삭제'}
-                    description={
-                      '이 채팅을 영구 삭제해요. 실행 중인 작업은 먼저 취소하거나 완료해 주세요.'
-                    }
-                    disabled={!!s.active}
-                    onError={s.setError}
-                    onDeleted={() => {
-                      forgetChatStorage(s.selected!);
-                      return s.loadChats();
-                    }}
-                  />
+                  <>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={(event) => {
+                        actions.fromChatMenu(event);
+                        const menu =
+                          event.currentTarget.closest<HTMLDetailsElement>('.action-menu');
+                        if (menu) menu.open = false;
+                        setRenamingChat(true);
+                      }}
+                    >
+                      <EditIcon size={18} aria-hidden="true" />
+                      {'제목 변경'}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={pinAction.busy}
+                      onClick={(event) => {
+                        const targetChat = s.detail!.chat;
+                        const menu =
+                          event.currentTarget.closest<HTMLDetailsElement>('.action-menu');
+                        void pinAction.run(async () => {
+                          await callEndpoint(chatEndpoints.pinChat, {
+                            chatId: targetChat.id,
+                            pinned: !targetChat.pinnedAt,
+                          });
+                          if (menu) menu.open = false;
+                          await s.loadChats();
+                          await s.refresh(targetChat.id);
+                        });
+                      }}
+                    >
+                      {s.detail.chat.pinnedAt ? (
+                        <PinOff size={18} aria-hidden="true" />
+                      ) : (
+                        <PinIcon size={18} aria-hidden="true" />
+                      )}
+                      {s.detail.chat.pinnedAt ? '고정 해제' : '상단 고정'}
+                    </button>
+                    <DeleteButton
+                      endpoint={chatEndpoints.deleteChat}
+                      params={{ chatId: s.detail.chat.id }}
+                      title={s.detail.chat.title}
+                      label={'채팅 삭제'}
+                      confirmLabel={'영구 삭제'}
+                      description={
+                        '이 채팅을 영구 삭제해요. 실행 중인 작업은 먼저 취소하거나 완료해 주세요.'
+                      }
+                      disabled={!!s.active}
+                      onError={s.setError}
+                      onDeleted={() => {
+                        forgetChatStorage(s.selected!);
+                        return s.loadChats();
+                      }}
+                    />
+                  </>
                 )}
               </div>
             </ActionMenu>
           </>
         )}
       </div>
+      <ChatTitleDialog
+        chat={renamingChat ? currentChat : undefined}
+        onChatsChanged={async () => {
+          await s.loadChats();
+          if (s.selected) await s.refresh(s.selected);
+        }}
+        onClose={() => setRenamingChat(false)}
+      />
       <Dialog
         open={branchBackupNoticeOpen}
         title={'채팅 백업 안내'}

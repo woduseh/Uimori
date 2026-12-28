@@ -256,6 +256,7 @@ export function ProviderDetailDrawer({
   jevSaveRef,
   onNavigate,
   onOpenJev,
+  onOpenAgents,
   onStartProvider,
   onJevDirtyChange,
   onJevBusyChange,
@@ -289,6 +290,7 @@ export function ProviderDetailDrawer({
   jevSaveRef: RefObject<(() => Promise<boolean>) | null>;
   onNavigate: (screen: ProviderScreen) => void;
   onOpenJev: (from?: 'models' | 'connections') => void;
+  onOpenAgents?: () => void;
   onStartProvider: (protocol: ProviderProtocol) => void;
   onJevDirtyChange: (dirty: boolean) => void;
   onJevBusyChange: (busy: boolean) => void;
@@ -348,6 +350,7 @@ export function ProviderDetailDrawer({
         onSubmit={onSubmitConnection}
         onReload={onReloadConnection}
         onDone={() => onNavigate('connections')}
+        onOpenAgents={onOpenAgents}
         deleteAction={connectionDeleteAction}
       />
       <ProviderModelForm

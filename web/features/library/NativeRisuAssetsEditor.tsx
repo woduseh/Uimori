@@ -7,7 +7,11 @@ import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { withPortraitImage } from './content-portrait.js';
 import type { RisuContent } from '../../../core/risu-content.js';
 import { buildAssetDirectoryTree } from '../../../core/asset-tree.js';
-import { PACKAGE_IMAGE_MIMES } from '../../../core/package-images.js';
+import {
+  PACKAGE_IMAGE_MIMES,
+  packageImageBlobUrl,
+  packageImageThumbnailUrl,
+} from '../../../core/package-images.js';
 import {
   addNativeRisuImage,
   nativeImageNames,
@@ -691,7 +695,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                     >
                       <span className="native-assets-tile-media">
                         <img
-                          src={`/api/package-image-blobs/${image.blobHash}`}
+                          src={packageImageThumbnailUrl(packageImageBlobUrl(image.blobHash))}
                           alt=""
                           loading="lazy"
                           draggable={false}

@@ -78,7 +78,8 @@ export type ProviderDetailRequest =
   | { kind: 'model'; id: string }
   | { kind: 'new-model' }
   | { kind: 'providers' }
-  | { kind: 'connections' };
+  | { kind: 'connections' }
+  | { kind: 'jev' };
 const detailScreens: ProviderScreen[] = ['providers', 'connection', 'model', 'jev'];
 
 export function ConnectionEditor({
@@ -89,6 +90,7 @@ export function ConnectionEditor({
   onSaveHandlerChange,
   detailRequest,
   onDetailRequestHandled,
+  onOpenAgents,
 }: {
   library: Library;
   reload: () => Promise<void>;
@@ -97,6 +99,7 @@ export function ConnectionEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   detailRequest?: ProviderDetailRequest | null;
   onDetailRequestHandled?: () => void;
+  onOpenAgents?: () => void;
 }) {
   const testMode = useTestMode();
   const modelTests = useProviderModelTests();
@@ -616,6 +619,10 @@ export function ConnectionEditor({
       navigate('connections');
       return;
     }
+    if (request.kind === 'jev') {
+      openJev('models');
+      return;
+    }
     const target = library.models.find((item) => item.id === request.id);
     if (!target) {
       setError('선택한 모델 프리셋을 찾을 수 없어요.');
@@ -763,6 +770,7 @@ export function ConnectionEditor({
         jevSaveRef={jevSave}
         onNavigate={navigate}
         onOpenJev={openJev}
+        onOpenAgents={onOpenAgents}
         onStartProvider={(protocol) => startProvider(protocol)}
         onJevDirtyChange={setJevDirty}
         onJevBusyChange={setJevBusy}

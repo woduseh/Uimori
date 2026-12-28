@@ -18,6 +18,7 @@ export function PinnedChats({
   chats,
   library,
   selected,
+  runningChatIds,
   onSelect,
   onCopyChat,
   copyingChats,
@@ -27,6 +28,7 @@ export function PinnedChats({
   chats: Chat[];
   library: Library | null;
   selected: string;
+  runningChatIds?: ReadonlySet<string>;
   onSelect: (id: string) => void;
   onCopyChat?: (chatId: string) => void;
   copyingChats?: string[];
@@ -66,6 +68,7 @@ export function PinnedChats({
                 </button>
                 <ChatActionMenu
                   chat={chat}
+                  disabled={runningChatIds?.has(chat.id)}
                   onCopyChat={onCopyChat}
                   copying={copyingChats?.includes(chat.id)}
                   onRename={() => setRenamingChatId(chat.id)}

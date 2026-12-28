@@ -89,6 +89,7 @@ export type SidePanelState =
       pinSlot?: string;
       requestSeq?: number;
       notesFromSettings?: string;
+      notesReturnTarget?: 'userNotes' | 'authorNote';
     }
   | { kind: 'options' };
 
@@ -182,6 +183,7 @@ export type WorkspaceNavAction =
       tab: SidePanelTab;
       directingSection?: DirectingSection;
       notesFromSettings?: string;
+      notesReturnTarget?: 'userNotes' | 'authorNote';
       pinSlot?: string;
     }
   | { type: 'CLOSE_SIDE_PANEL'; only?: SidePanelTab }
@@ -395,7 +397,12 @@ export function workspaceNavReducer(
                 section: action.directingSection ?? 'pinned',
                 ...(action.pinSlot ? { pinSlot: action.pinSlot } : {}),
                 ...(action.notesFromSettings
-                  ? { notesFromSettings: action.notesFromSettings }
+                  ? {
+                      notesFromSettings: action.notesFromSettings,
+                      ...(action.notesReturnTarget
+                        ? { notesReturnTarget: action.notesReturnTarget }
+                        : {}),
+                    }
                   : {}),
                 requestSeq: nextSeq,
               }

@@ -63,6 +63,7 @@ export function DirectingPanel({
   dockedPinSlot = null,
   onDockedPinSlotChange,
   requestedSection,
+  notesReturnTarget,
   onReturnToSettings,
   onClose,
   onRefreshChat,
@@ -94,6 +95,7 @@ export function DirectingPanel({
   dockedPinSlot?: string | null;
   onDockedPinSlotChange?: (slot: string | null) => void;
   requestedSection?: { section: DirectingSection; pinSlot?: string; seq: number } | null;
+  notesReturnTarget?: 'userNotes' | 'authorNote';
   onReturnToSettings?: () => void;
   onClose: () => void;
   onRefreshChat?: () => Promise<void>;
@@ -166,7 +168,13 @@ export function DirectingPanel({
     userPickedSection.current = true;
     setSection(requestedSection.section);
     if (requestedSection.pinSlot) setSelectedPinSlot(requestedSection.pinSlot);
-  }, [open, requestedSection, hasWorkControls]);
+    if (requestedSection.section === 'notes' && notesReturnTarget === 'authorNote') {
+      requestAnimationFrame(() => {
+        noteTextareaRef.current?.focus();
+        noteTextareaRef.current?.scrollIntoView({ block: 'nearest' });
+      });
+    }
+  }, [open, requestedSection, hasWorkControls, notesReturnTarget]);
 
   useEffect(() => {
     if (section === 'work' && !hasWorkControls) {
@@ -523,7 +531,11 @@ export function DirectingPanel({
               profileRevision={profileRevision}
               refreshKey={refreshKey}
               active={open && section === 'notes'}
-              revealNotes={onReturnToSettings ? requestedSection?.seq : undefined}
+              revealNotes={
+                onReturnToSettings && notesReturnTarget !== 'authorNote'
+                  ? requestedSection?.seq
+                  : undefined
+              }
               hideHeading
               onDirtyChange={setStoryNotesDirty}
               onChanged={() => {
@@ -542,7 +554,9 @@ export function DirectingPanel({
                 }}
               >
                 <BackIcon size={16} aria-hidden="true" />
-                {'로어 컨텍스트로 돌아가기'}
+                {notesReturnTarget === 'authorNote'
+                  ? '생성 설정으로 돌아가기'
+                  : '로어 컨텍스트로 돌아가기'}
               </button>
             )}
           </div>

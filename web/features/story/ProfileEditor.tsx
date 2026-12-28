@@ -2,6 +2,7 @@ import { SettingLabel } from '../settings/setting-fields.js';
 import { useQuery } from '@tanstack/react-query';
 
 import { toUiMessage } from '../../lib/api-errors.js';
+import { formatNumber } from '../../lib/format.js';
 
 import { LoadingState } from '../../ui/LoadingState.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
@@ -45,6 +46,7 @@ export function ProfileEditor({
   onSaveHandlerChange,
   onDiscardHandlerChange,
   onGlobalSettings,
+  onOpenAuthorNote,
   activeTab,
   hideSaveActions = false,
   onSaveRequest,
@@ -61,6 +63,7 @@ export function ProfileEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onDiscardHandlerChange?: SettingsSaveRegistration;
   onGlobalSettings: (section: 'models' | 'prompts') => void;
+  onOpenAuthorNote?: () => void;
   activeTab: ProfileSection;
   hideSaveActions?: boolean;
   onSaveRequest?: () => void;
@@ -162,7 +165,6 @@ export function ProfileEditor({
   const profileBody = (next: ChatProfile) => ({
     expectedRevision: next.revision,
     pinned: next.pinned ?? {},
-    authorNote: next.authorNote ?? '',
     ...(next.packageAttachments ? { packageAttachments: next.packageAttachments } : {}),
     ...(next.loreContext ? { loreContext: next.loreContext } : {}),
   });
@@ -346,18 +348,35 @@ export function ProfileEditor({
                   }
                 </p>
               )}
-              <label className="settings-row settings-row-stack">
+              <div className="settings-row">
                 <span className="settings-row-copy">
                   <SettingLabel name="note" />
+                  <small>
+                    {value.authorNote?.trim()
+                      ? `${formatNumber(value.authorNote.length)}자 입력됨, 디렉팅 보드에서 편집해요.`
+                      : '비어 있어요. 디렉팅 보드에서 편집해요.'}
+                  </small>
+                  {value.authorNote?.trim() && (
+                    <small className="profile-author-note-preview">
+                      {value.authorNote.trim().length > 140
+                        ? `${value.authorNote.trim().slice(0, 140)}…`
+                        : value.authorNote.trim()}
+                    </small>
+                  )}
                 </span>
-                <textarea
-                  aria-label={'작가 노트'}
-                  rows={5}
-                  maxLength={32000}
-                  value={value.authorNote ?? ''}
-                  onChange={(event) => change({ ...value, authorNote: event.target.value })}
-                />
-              </label>
+                {onOpenAuthorNote && (
+                  <span className="settings-row-control">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={saving || disabled}
+                      onClick={onOpenAuthorNote}
+                    >
+                      {'디렉팅 보드에서 편집'}
+                    </button>
+                  </span>
+                )}
+              </div>
             </div>
             {!modelAvailable && workspace ? (
               <NoticeBanner tone="error" actions={globalModelSettingsAction}>

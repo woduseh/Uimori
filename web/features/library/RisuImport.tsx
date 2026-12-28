@@ -23,6 +23,15 @@ import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { CheckIcon, UploadIcon } from '../../ui/ui-icons.js';
+import {
+  applyUimoriResourceSelection,
+  isUimoriBackupFileName,
+  prepareUimoriBackupFile,
+  UimoriBackupGuidanceBanner,
+  UimoriResourceReview,
+  type UimoriBackupGuidance,
+  type UimoriResourceSelection,
+} from './UimoriBackupImport.js';
 import './risu-import.css';
 
 function loreLoadingLabel(entry: RisuImportPreview['lore'][number]): string {
@@ -35,12 +44,14 @@ export function RisuImport({
   openRequest = 0,
   reload,
   onContinueChat,
+  onOpenBackups,
 }: {
   showTrigger?: boolean;
   defaultKind?: RisuImportKind | '';
   openRequest?: number;
   reload: () => Promise<void>;
   onContinueChat?: (chatId: string) => void;
+  onOpenBackups?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const action = useAction();
@@ -55,11 +66,15 @@ export function RisuImport({
   const [createChat, setCreateChat] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [result, setResult] = useState<RisuImportResult | null>(null);
+  const [uimoriSelection, setUimoriSelection] = useState<UimoriResourceSelection | null>(null);
+  const [uimoriResult, setUimoriResult] = useState<{ count: number } | null>(null);
+  const [backupGuidance, setBackupGuidance] = useState<UimoriBackupGuidance | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const submission = useRef<RisuImportApply | null>(null);
   const requestKey = useRef<string | null>(null);
   const unsupported = preview?.findings.some((finding) => finding.level === 'unsupported');
-  const locked = busy || uncertain || !!result;
+  const completed = !!result || !!uimoriResult;
+  const locked = busy || uncertain || completed;
   const ready = !!source && !!preview && (uncertain || !unsupported || allowPartial);
 
   function selectionChanged() {
@@ -75,10 +90,28 @@ export function RisuImport({
       preparation.current = controller;
       setPreparing(true);
       setNotice(null);
+      setBackupGuidance(null);
       try {
+        if (isUimoriBackupFileName(file.name)) {
+          if (file.size === 0) throw new UiError('빈 파일은 가져올 수 없어요.');
+          const prepared = await prepareUimoriBackupFile(file, controller.signal);
+          if (prepared.kind === 'redirect') {
+            setBackupGuidance(prepared.guidance);
+            return;
+          }
+          setSource(null);
+          setPreview(null);
+          setAllowPartial(false);
+          setResult(null);
+          submission.current = null;
+          requestKey.current = null;
+          setUimoriSelection(prepared.selection);
+          setUimoriResult(null);
+          return;
+        }
         if (!/\.(charx|jpe?g|png|risum|json|zip)$/i.test(file.name))
           throw new UiError(
-            'v3 CHARX, JPEG, PNG, JSON, .risum 또는 모듈 프로젝트 ZIP을 선택해 주세요.'
+            'v3 CHARX, JPEG, PNG, JSON, .risum, 모듈 프로젝트 ZIP 또는 .uimori 자료 백업을 선택해 주세요.'
           );
         if (file.size === 0) throw new UiError('빈 파일은 가져올 수 없어요.');
         if (file.size > RISU_IMPORT_MAX_UPLOAD_BYTES)
@@ -98,6 +131,8 @@ export function RisuImport({
           },
           controller.signal
         )) as RisuImportPreview;
+        setUimoriSelection(null);
+        setUimoriResult(null);
         setSource(nextSource);
         setPreview(nextPreview);
         setAllowPartial(false);
@@ -108,7 +143,7 @@ export function RisuImport({
         if (controller.signal.aborted) setNotice('자료 확인을 취소했어요.');
         else
           action.fail(
-            `${toUiMessage(cause)}${String(!!preview) === 'true' ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
+            `${toUiMessage(cause)}${preview || uimoriSelection ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
           );
       } finally {
         preparation.current = null;
@@ -193,6 +228,27 @@ export function RisuImport({
     });
   }
 
+  async function applyUimori() {
+    if (!uimoriSelection || uimoriResult) return;
+    await action.run(async () => {
+      setNotice(null);
+      try {
+        const imported = await applyUimoriResourceSelection(uimoriSelection);
+        setUimoriResult(imported);
+        setUncertain(false);
+        try {
+          await reload();
+        } catch {
+          setNotice('가져오기는 완료했어요. 서재를 새로고침하면 추가된 자료를 확인할 수 있어요.');
+        }
+      } catch (cause) {
+        const confirmedFailure = definiteImportFailure(cause, uncertain);
+        setUncertain(!confirmedFailure);
+        action.fail(toUiMessage(cause));
+      }
+    });
+  }
+
   async function openSavedChat() {
     if (!result) return;
     await action.run(async () => {
@@ -208,6 +264,9 @@ export function RisuImport({
     setAllowPartial(false);
     setCreateChat(false);
     setResult(null);
+    setUimoriSelection(null);
+    setUimoriResult(null);
+    setBackupGuidance(null);
     action.reset();
     setNotice(null);
     submission.current = null;
@@ -215,7 +274,7 @@ export function RisuImport({
   }
 
   function discardAndClose() {
-    if (action.isRunning() || uncertain || result) return;
+    if (action.isRunning() || uncertain || completed) return;
     const preparedId = preview?.preparedId;
     const uploadId = source?.uploadId;
     clearImport();
@@ -229,8 +288,8 @@ export function RisuImport({
 
   const lastOpenRequest = useRef(openRequest);
   const openForRequest = useEffectEvent(() => {
-    if (result && !action.isRunning()) clearImport();
-    else if (!source && !action.isRunning()) setKind(defaultKind);
+    if (completed && !action.isRunning()) clearImport();
+    else if (!source && !uimoriSelection && !action.isRunning()) setKind(defaultKind);
     setOpen(true);
   });
   useEffect(() => {
@@ -248,8 +307,8 @@ export function RisuImport({
           className="secondary"
           icon={UploadIcon}
           onClick={() => {
-            if (result && !action.isRunning()) clearImport();
-            else if (!source && !action.isRunning()) setKind(defaultKind);
+            if (completed && !action.isRunning()) clearImport();
+            else if (!source && !uimoriSelection && !action.isRunning()) setKind(defaultKind);
             setOpen(true);
           }}
         />
@@ -262,20 +321,24 @@ export function RisuImport({
         wide
       >
         <section
-          className={`risu-import-body${result ? ' complete' : ''}`}
+          className={`risu-import-body${completed ? ' complete' : ''}`}
           aria-label={'Risu 파일 검토'}
           aria-busy={busy}
         >
-          <label className={`risu-import-file${preview ? ' risu-import-file-ready' : ''}`}>
+          <label
+            className={`risu-import-file${preview || uimoriSelection ? ' risu-import-file-ready' : ''}`}
+          >
             <span>
               {preview
                 ? source?.name
-                : `v3 CHARX, JPEG, PNG, JSON, .risum, 모듈 ZIP, 최대 ${formatNumber(Number(Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024)))} MiB`}
+                : uimoriSelection
+                  ? uimoriSelection.name
+                  : `v3 CHARX, JPEG, PNG, JSON, .risum, 모듈 ZIP, .uimori, 최대 ${formatNumber(Number(Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024)))} MiB`}
             </span>
             <input
               type="file"
               aria-label={'Risu 파일 선택'}
-              accept=".charx,.jpg,.jpeg,.png,.risum,.json,.zip,application/json,application/zip,image/png,image/jpeg"
+              accept=".charx,.jpg,.jpeg,.png,.risum,.json,.zip,.uimori,application/json,application/zip,image/png,image/jpeg"
               disabled={busy || uncertain}
               onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -283,21 +346,49 @@ export function RisuImport({
                 if (file) void prepare(file);
               }}
             />
-            {preview && <span className="risu-import-change">{'파일 변경'}</span>}
+            {(preview || uimoriSelection) && (
+              <span className="risu-import-change">{'파일 변경'}</span>
+            )}
           </label>
-          <label className="risu-import-processing">
-            {preview ? '자료 종류' : '가져올 자료 종류'}
-            <select
-              value={kind}
-              disabled={locked}
-              onChange={(event) => void changeKind(event.target.value as RisuImportKind | '')}
-            >
-              <option value="">{'자동'}</option>
-              <option value="bot">{'봇'}</option>
-              <option value="persona">{'페르소나'}</option>
-              <option value="module">{'모듈'}</option>
-            </select>
-          </label>
+          {backupGuidance && (
+            <UimoriBackupGuidanceBanner
+              guidance={backupGuidance}
+              busy={busy}
+              onOpenBackups={
+                onOpenBackups
+                  ? () => {
+                      setOpen(false);
+                      onOpenBackups();
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {!uimoriSelection && (
+            <label className="risu-import-processing">
+              {preview ? '자료 종류' : '가져올 자료 종류'}
+              <select
+                value={kind}
+                disabled={locked}
+                onChange={(event) => void changeKind(event.target.value as RisuImportKind | '')}
+              >
+                <option value="">{'자동'}</option>
+                <option value="bot">{'봇'}</option>
+                <option value="persona">{'페르소나'}</option>
+                <option value="module">{'모듈'}</option>
+              </select>
+            </label>
+          )}
+          {uimoriSelection && (
+            <UimoriResourceReview
+              selection={uimoriSelection}
+              result={uimoriResult}
+              busy={busy}
+              uncertain={uncertain}
+              onApply={() => void applyUimori()}
+              onDiscard={discardAndClose}
+            />
+          )}
           {preview && (
             <>
               <div className="risu-import-summary risu-import-hero">

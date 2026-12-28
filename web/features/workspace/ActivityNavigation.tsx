@@ -129,6 +129,7 @@ export function ActivityNavigation({
         chats={chats}
         library={library}
         selected={selected}
+        runningChatIds={new Set(running.keys())}
         onSelect={onSelect}
         onCopyChat={onCopyChat}
         copyingChats={copyingChats}
@@ -289,6 +290,7 @@ export function ActivityNavigation({
                         </button>
                         <ChatActionMenu
                           chat={chat}
+                          disabled={running.has(chat.id)}
                           onCopyChat={onCopyChat}
                           copying={copyingChats?.includes(chat.id)}
                           onRename={() => setRenamingChatId(chat.id)}

@@ -78,7 +78,9 @@ export function ManuscriptSearchPanel({
   const [localQuery, setQuery] = useState(initialQuery || initialBulkReplace?.find || '');
   const query = suppliedQuery ?? localQuery;
   const [titleLimit, setTitleLimit] = useState(30);
-  const [scope, setScope] = useState(initialScope);
+  const multiChatAllowed = Boolean(onChat);
+  const [rawScope, setScope] = useState(initialScope);
+  const scope: ManuscriptSearchQuery['scope'] = !multiChatAllowed && chatId ? 'chat' : rawScope;
   const [kinds, setKinds] = useState<SearchKind[]>(['original', 'translation', 'request']);
   const [result, setResult] = useState<ManuscriptSearchResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -300,7 +302,7 @@ export function ManuscriptSearchPanel({
           </button>
         </div>
         <div className="manuscript-search-filters">
-          {(botId || chatId) && (
+          {multiChatAllowed && (botId || chatId) && (
             <label className="manuscript-search-scope">
               <span className="sr-only">{'검색 범위'}</span>
               <select

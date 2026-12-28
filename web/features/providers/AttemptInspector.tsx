@@ -178,9 +178,11 @@ function CacheUsage({ attempt }: { attempt: Attempt }) {
 export function RequestLoreView({
   lore,
   heading = true,
+  showSelection = true,
 }: {
   lore?: RequestLore | null;
   heading?: boolean;
+  showSelection?: boolean;
 }) {
   const confirmed = lore?.entries.filter((entry) => entry.delivery !== 'unverified') ?? [];
   const uncertain = lore?.entries.filter((entry) => entry.delivery === 'unverified') ?? [];
@@ -193,6 +195,11 @@ export function RequestLoreView({
         <p className="muted">{'이 요청에는 로어 포함 기록이 없어요.'}</p>
       ) : (
         <>
+          {showSelection && lore.selection && (
+            <p className="muted">
+              {`자동 선별, 대상 ${formatNumber(lore.selection.total)}, 판단 ${formatNumber(lore.selection.evaluated)}, 선택 ${formatNumber(lore.selection.selected)}${Number(lore.selection.failed ?? 0) === 0 ? '' : `, 실패 ${formatNumber(Number(lore.selection.failed ?? 0))}건`}`}
+            </p>
+          )}
           {confirmed.length ? (
             <RequestLoreEntries entries={confirmed} />
           ) : (

@@ -21,7 +21,7 @@ import {
 } from '../story/ContextBreakdown.js';
 import { ContextSummaryStatus } from '../story/ContextSummaryStatus.js';
 import { endpointRecord, queryKeys, type RecordSource } from '../../lib/query-client.js';
-import { partialLoreNote, RequestLoreEntries } from '../story/RequestLoreEntries.js';
+import { RequestLoreView } from '../providers/AttemptInspector.js';
 import { DropdownIcon } from '../../ui/ui-icons.js';
 import './scene-usage.css';
 
@@ -166,6 +166,11 @@ function SceneCache({
         </span>
       )}
       {write !== null && <span>{`쓰기 ${formatNumber(write)}`}</span>}
+      {cache.write5mTokens !== undefined && (
+        <span>
+          {`5분 쓰기 ${cache.write5mTokens === null ? '미확인' : formatNumber(cache.write5mTokens)} / 60분 쓰기 ${cache.write1hTokens == null ? '미확인' : formatNumber(cache.write1hTokens)}`}
+        </span>
+      )}
     </span>
   );
 }
@@ -327,8 +332,7 @@ export function SceneReceipt({
       )}
       {lore && loreOpen && (
         <div id={`${id}-lore`} className="scene-receipt-lore-detail">
-          {lore.entries.length > 0 && <RequestLoreEntries entries={lore.entries} />}
-          {lore.status === 'partial' && <p>{partialLoreNote}</p>}
+          <RequestLoreView lore={lore} heading={false} showSelection={false} />
           {loreDetails}
         </div>
       )}

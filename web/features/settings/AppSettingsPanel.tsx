@@ -642,6 +642,10 @@ export function AppSettingsPanel({
                         onDirtyChange={setModelDirty}
                         onSaveHandlerChange={saveGroup.registrations.model}
                         onManage={() => select('connections')}
+                        onOpenJev={() => {
+                          setProviderDetail({ kind: 'jev' });
+                          select('connections');
+                        }}
                         onOpenGeneration={() => select('generation')}
                         onEditModel={(modelId) => {
                           setProviderDetail({ kind: 'model', id: modelId });
@@ -671,6 +675,7 @@ export function AppSettingsPanel({
                             onSaveHandlerChange={saveGroup.registrations.connection}
                             detailRequest={providerDetail}
                             onDetailRequestHandled={() => setProviderDetail(null)}
+                            onOpenAgents={() => select('agent-permissions')}
                           />
                         )}
                       </div>

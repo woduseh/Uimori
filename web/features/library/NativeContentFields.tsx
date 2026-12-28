@@ -132,6 +132,21 @@ export function NativePersonaFields({
                   portraitImageId: image.id,
                 }))
               }
+              onSelectPortrait={(imageId) => {
+                let widenedUse = false;
+                updatePersona((current) => ({
+                  ...current,
+                  images: current.images.map((img) => {
+                    if (img.id === imageId && img.allowedUse === 'inline') {
+                      widenedUse = true;
+                      return { ...img, allowedUse: 'both' };
+                    }
+                    return img;
+                  }),
+                  portraitImageId: imageId,
+                }));
+                return { widenedUse };
+              }}
               onClearPortrait={() =>
                 updatePersona((current) => {
                   const next = { ...current };
@@ -362,6 +377,21 @@ export function NativeModuleFields({
                   portraitImageId: image.id,
                 }))
               }
+              onSelectPortrait={(imageId) => {
+                let widenedUse = false;
+                updateModule((current) => ({
+                  ...current,
+                  images: current.images.map((img) => {
+                    if (img.id === imageId && img.allowedUse === 'inline') {
+                      widenedUse = true;
+                      return { ...img, allowedUse: 'both' };
+                    }
+                    return img;
+                  }),
+                  portraitImageId: imageId,
+                }));
+                return { widenedUse };
+              }}
               onClearPortrait={() =>
                 updateModule((current) => {
                   const next = { ...current };

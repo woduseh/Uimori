@@ -1,5 +1,9 @@
 import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { type CodexRuntimeStatus, providerEndpoints } from '#contracts';
+import { callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
+import { queryKeys } from '../../lib/query-client.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import type { LibraryConnection, ModelPreset, ProviderProtocol } from '../../../core/product.js';
 import { PROVIDER_DEFINITIONS, providerDefinition } from '../../../core/provider-definitions.js';
@@ -43,6 +47,7 @@ type Props = {
   onSubmit: () => Promise<boolean>;
   onReload: () => void;
   onDone: () => void;
+  onOpenAgents?: () => void;
   deleteAction: ReactNode;
 };
 export function ProviderConnectionForm({
@@ -62,6 +67,7 @@ export function ProviderConnectionForm({
   onSubmit,
   onReload,
   onDone,
+  onOpenAgents,
   deleteAction,
 }: Props) {
   const {
@@ -71,6 +77,26 @@ export function ProviderConnectionForm({
     baseline: connectionBaseline,
   } = draft;
   const codex = connection.protocol === 'codex-app-server-v1';
+  const codexStatusQuery = useQuery<CodexRuntimeStatus>({
+    queryKey: queryKeys.codexRuntime,
+    queryFn: ({ signal }) => callEndpoint(providerEndpoints.readCodexRuntime, {}, signal),
+    enabled: codex && !hidden,
+    retry: 0,
+  });
+  const codexStatus = codexStatusQuery.data;
+  const codexStatusText = codexStatusQuery.isPending
+    ? 'Codex 로그인 상태를 확인하는 중이에요…'
+    : codexStatusQuery.isError || !codexStatus
+      ? 'Codex 로그인 상태를 확인하지 못했어요.'
+      : codexStatus.authenticated && codexStatus.authMode === 'chatgpt'
+        ? 'ChatGPT 구독으로 연결돼 있어요.'
+        : !codexStatus.available
+          ? '서버에 공식 Codex 실행기 설정이 필요해요.'
+          : codexStatus.authMode === 'apikey'
+            ? 'API 키 연결 대신 ChatGPT 구독 로그인이 필요해요.'
+            : codexStatus.login
+              ? 'ChatGPT 구독 로그인을 진행 중이에요.'
+              : 'ChatGPT 구독 로그인이 필요해요.';
   const vertex = connection.protocol === 'vertex-gemini-v1';
   const { projectId: vertexProjectId, location: vertexLocation } = vertexParts(connection.endpoint);
   const deferredModelCount =
@@ -270,6 +296,20 @@ export function ProviderConnectionForm({
             onChange={(event) => onChange({ ...connection, endpoint: event.target.value })}
           />
         </label>
+        {codex && (
+          <NoticeBanner
+            className="full"
+            actions={
+              onOpenAgents && (
+                <button type="button" className="secondary" disabled={busy} onClick={onOpenAgents}>
+                  {'에이전트와 구독에서 로그인 관리'}
+                </button>
+              )
+            }
+          >
+            {codexStatusText}
+          </NoticeBanner>
+        )}
         {!codex && !vertex && (
           <label className="full">
             {'API 키'}

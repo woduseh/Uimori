@@ -5,7 +5,7 @@ import { UiError } from '../../lib/ui-error.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { OpeningGallery } from '../library/OpeningGallery.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveDefaultNativeOpeningId } from '../../../core/native-work.js';
 import { hasOpeningGalleryCards, visiblePickerOpenings } from '../../../core/opening-gallery.js';
 import {
@@ -16,6 +16,7 @@ import {
 import type { Chat } from '../../../core/types.js';
 import {
   canUseContentAs,
+  contentModuleRefs,
   defaultProfile,
   isLegacyRisuContent,
   isNativeModuleContent,
@@ -45,7 +46,9 @@ import { ContentPicker } from '../library/ContentPicker.js';
 import type { ContentRole } from '../../../core/risu-content.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
 import { newChatPersona } from '../../../core/bot-defaults.js';
+import type { ContentAttachment } from '../../../core/risu-content.js';
 import { useAction } from '../../lib/useAction.js';
+import { attachmentQuery, packageResolveKey } from './package-resolve.js';
 import './new-story.css';
 
 type NewStoryProfileIntent = {
@@ -503,6 +506,62 @@ export function NewStory({
       : null;
   const activeModules =
     frozen?.modules ?? modules.map((key) => loadedContents[key]).filter(Boolean);
+  const baseAttachments = useMemo<ContentAttachment[]>(() => {
+    const list: ContentAttachment[] = [];
+    if (activeBot) list.push({ id: activeBot.id, revision: activeBot.revision, role: 'bot' });
+    if (activePersona) {
+      list.push({ id: activePersona.id, revision: activePersona.revision, role: 'persona' });
+    }
+    return list;
+  }, [activeBot, activePersona]);
+  const baseResolveKey = useMemo(
+    () => (baseAttachments.length ? packageResolveKey('new-story', baseAttachments) : ''),
+    [baseAttachments]
+  );
+  const baseResolveQuery = useQuery({
+    ...attachmentQuery(baseResolveKey, baseAttachments),
+    enabled: Boolean(baseResolveKey && !submitted.current),
+  });
+  const autoIncludedModules = useMemo(() => {
+    const map = new Map<string, { id: string; title: string; content?: Content }>();
+    const add = (id: string, title?: string) => {
+      if (map.has(id)) return;
+      const content = contents.find((item) => item.id === id);
+      map.set(id, { id, title: content?.title ?? title ?? id, content });
+    };
+    const resolved = baseResolveQuery.data;
+    if (resolved) {
+      for (const ref of resolved.required) {
+        if (ref.role !== 'module') continue;
+        const pkg = resolved.packages.find((item) => item.id === ref.id);
+        add(ref.id, pkg?.title);
+      }
+      for (const ref of resolved.attachments) {
+        if (ref.role !== 'module') continue;
+        const pkg = resolved.packages.find((item) => item.id === ref.id);
+        add(ref.id, pkg?.title);
+      }
+    } else {
+      for (const source of [activeBot, activePersona]) {
+        if (!source) continue;
+        for (const ref of contentModuleRefs(source)) add(ref.id);
+      }
+    }
+    return [...map.values()];
+  }, [baseResolveQuery.data, activeBot, activePersona, contents]);
+  const autoIncludedModuleIds = useMemo(
+    () => new Set(autoIncludedModules.map((item) => item.id)),
+    [autoIncludedModules]
+  );
+  useEffect(() => {
+    if (!autoIncludedModuleIds.size || submitted.current) return;
+    setModules((current) => {
+      const filtered = current.filter(
+        (key) => !autoIncludedModuleIds.has(key.slice(0, key.lastIndexOf('@')))
+      );
+      return filtered.length === current.length ? current : filtered;
+    });
+  }, [autoIncludedModuleIds]);
   let openingError: string | null = null;
   if (start && hasLoadedBody(activeBot)) {
     try {
@@ -763,6 +822,13 @@ export function NewStory({
           <div className="new-story-options-content">
             <fieldset>
               <legend>{'함께 사용할 모듈'}</legend>
+              {autoIncludedModules.map((item) => (
+                <div className="new-story-module" key={`auto:${item.id}`}>
+                  <ContentAvatar content={item.content} />
+                  <span>{item.title}</span>
+                  <small className="muted">{'자동 포함'}</small>
+                </div>
+              ))}
               {modules.map((key) => {
                 const item = activeModules.find((item) => refValue(item) === key);
                 return (
@@ -792,7 +858,10 @@ export function NewStory({
                 onChange={(value) =>
                   setModules((values) => (values.includes(value) ? values : [...values, value]))
                 }
-                excludeIds={modules.map((key) => key.slice(0, key.lastIndexOf('@')))}
+                excludeIds={[
+                  ...autoIncludedModuleIds,
+                  ...modules.map((key) => key.slice(0, key.lastIndexOf('@'))),
+                ]}
                 disabled={locked}
               />
             </fieldset>
