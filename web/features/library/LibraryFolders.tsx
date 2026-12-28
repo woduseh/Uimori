@@ -268,7 +268,7 @@ export function useLibraryFolderEditor({
               aria-label={'폴더 이름'}
               value={title}
               required
-              maxLength={160}
+              maxLength={200}
               disabled={busy}
               onChange={(event) => setTitle(event.target.value)}
             />

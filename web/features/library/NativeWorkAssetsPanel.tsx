@@ -20,16 +20,16 @@ import {
   packageImageThumbnailUrl,
   type PackageImage,
 } from '../../../core/package-images.js';
-import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { Chip } from '../../ui/Chip.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { FavoriteIcon, ImagesIcon, SearchIcon, UploadIcon } from '../../ui/ui-icons.js';
+import { NativeDeleteDialog } from './NativeDeleteDialog.js';
 import { NativeWorkAssetInspector } from './NativeWorkAssetInspector.js';
 import { cleanVisualsRecord } from './native-editor-helpers.js';
-import { maxPackageImages, uploadPackageImage } from './package-image-upload.js';
+import { formatPackageImageBatchIssue, uploadPackageImageBatch } from './package-image-upload.js';
 import { VISUAL_ROLE_LABELS } from './visual-labels.js';
 
 type AssetUsageFilter = 'all' | 'profile' | 'inline';
@@ -72,6 +72,7 @@ export function NativeWorkAssetsPanel({
   const [visibleLimit, setVisibleLimit] = useState(ASSETS_PAGE_SIZE);
   const [assetBusy, setAssetBusy] = useState(false);
   const [assetError, setAssetError] = useState<string | null>(null);
+  const [pendingDeleteImage, setPendingDeleteImage] = useState<PackageImage | null>(null);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -231,17 +232,21 @@ export function NativeWorkAssetsPanel({
     setAssetError(null);
     const controller = new AbortController();
     try {
-      const uploaded: PackageImage[] = [];
-      for (const file of list) {
-        if (work.images.length + uploaded.length >= maxPackageImages) break;
-        uploaded.push(await uploadPackageImage(file, controller.signal, 'both'));
+      const result = await uploadPackageImageBatch({
+        files: list,
+        existingCount: work.images.length,
+        signal: controller.signal,
+        allowedUse: 'both',
+      });
+      if (result.uploaded.length) {
+        onChangeWork((current) => ({
+          ...current,
+          images: [...current.images, ...result.uploaded],
+        }));
+        setSelectedId(result.uploaded[0]!.id);
       }
-      if (uploaded.length) {
-        onChangeWork((current) => ({ ...current, images: [...current.images, ...uploaded] }));
-        setSelectedId(uploaded[0]!.id);
-      }
-    } catch (caught) {
-      setAssetError(toUiMessage(caught, '이미지를 업로드하지 못했어요.'));
+      const issue = formatPackageImageBatchIssue(result);
+      if (issue) setAssetError(issue);
     } finally {
       setAssetBusy(false);
     }
@@ -542,12 +547,22 @@ export function NativeWorkAssetsPanel({
                 onChangeWork={onChangeWork}
                 onUpdateVisuals={updateAssetVisuals}
                 onSetPortrait={setPortraitFromAsset}
-                onDelete={deleteAsset}
+                onDelete={() => setPendingDeleteImage(selectedImage)}
               />
             )}
           </div>
         </>
       )}
+      <NativeDeleteDialog
+        target={pendingDeleteImage ? pendingDeleteImage.title || pendingDeleteImage.id : null}
+        action={'에셋 삭제'}
+        onCancel={() => setPendingDeleteImage(null)}
+        onConfirm={() => {
+          if (!pendingDeleteImage) return;
+          deleteAsset(pendingDeleteImage.id);
+          setPendingDeleteImage(null);
+        }}
+      />
     </div>
   );
 }

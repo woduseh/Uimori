@@ -74,6 +74,7 @@ export function ModelWorkspaceEditor({
   onSaveHandlerChange,
   onManage,
   onEditModel,
+  onOpenJev,
   onOpenGeneration,
 }: {
   library: Library;
@@ -81,6 +82,7 @@ export function ModelWorkspaceEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onManage: () => void;
   onEditModel: (id: string) => void;
+  onOpenJev?: () => void;
   onOpenGeneration?: () => void;
 }) {
   const { workspace, error, refresh } = usePromptWorkspace();
@@ -383,6 +385,23 @@ export function ModelWorkspaceEditor({
                 </select>
               </div>
             </div>
+            {judgment.provider === 'typesafe' && onOpenJev && (
+              <div className="settings-row">
+                <div className="settings-row-copy">
+                  <span>{'TypeSafe AI / JEV 상세 옵션'}</span>
+                  <small>
+                    {
+                      '이미지 평가와 긴 문맥 처리 등 JEV 연결 설정은 프로바이더와 모델에서 관리해요.'
+                    }
+                  </small>
+                </div>
+                <div className="settings-row-control">
+                  <button type="button" className="secondary" onClick={onOpenJev}>
+                    {'TypeSafe AI / JEV 설정'}
+                  </button>
+                </div>
+              </div>
+            )}
             {judgment.provider !== 'typesafe' && (
               <>
                 <div className="settings-row">

@@ -535,6 +535,7 @@ export async function inspectNextRequest(
     }
     result.summary.compactedSources = snapshot.contextPlan?.compacted.length ?? 0;
     result.lore.retainedEntries = snapshot.loreContext?.entries.length ?? null;
+    if (snapshot.loreContext) result.loreContext = snapshot.loreContext;
     if (!target) {
       result.error = 'MAIN_MODEL_REQUIRED';
       result.caveats.push('MODEL_NOT_SELECTED');

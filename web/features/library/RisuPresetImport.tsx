@@ -21,6 +21,15 @@ import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { CheckIcon, UploadIcon } from '../../ui/ui-icons.js';
+import {
+  applyUimoriResourceSelection,
+  isUimoriBackupFileName,
+  prepareUimoriBackupFile,
+  UimoriBackupGuidanceBanner,
+  UimoriResourceReview,
+  type UimoriBackupGuidance,
+  type UimoriResourceSelection,
+} from './UimoriBackupImport.js';
 import './risu-import.css';
 
 export function RisuPresetImport({
@@ -29,59 +38,110 @@ export function RisuPresetImport({
   onOpenChange,
   reload,
   onImported,
+  onOpenBackups,
 }: {
   showTrigger?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   reload: () => Promise<void>;
   onImported: (preset: PromptPreset) => void;
+  onOpenBackups?: () => void;
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
-  const setOpen = (next: boolean) => {
-    if (next && result) {
-      setResult(null);
-      setSource(null);
-      setPreview(null);
-      setAllowPartial(false);
-      action.reset();
-      setNotice(null);
-      submission.current = null;
-      requestKey.current = null;
-    }
-    if (controlledOpen === undefined) setUncontrolledOpen(next);
-    onOpenChange?.(next);
-  };
   const action = useAction();
   const busy = action.busy;
   const error = action.error;
+  const preparation = useRef<AbortController | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const [source, setSource] = useState<RisuImportSource | null>(null);
   const [preview, setPreview] = useState<RisuPresetImportPreview | null>(null);
   const [allowPartial, setAllowPartial] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [result, setResult] = useState<RisuPresetImportResult | null>(null);
+  const [uimoriSelection, setUimoriSelection] = useState<UimoriResourceSelection | null>(null);
+  const [uimoriResult, setUimoriResult] = useState<{ count: number } | null>(null);
+  const [backupGuidance, setBackupGuidance] = useState<UimoriBackupGuidance | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const submission = useRef<RisuPresetImportApply | null>(null);
   const requestKey = useRef<string | null>(null);
+  const completed = !!result || !!uimoriResult;
   const unsupported = preview?.findings.some((finding) => finding.level === 'unsupported');
   const ready = !!source && !!preview && (uncertain || !unsupported || allowPartial);
+
+  function clearImport() {
+    setResult(null);
+    setSource(null);
+    setPreview(null);
+    setAllowPartial(false);
+    setUimoriSelection(null);
+    setUimoriResult(null);
+    setBackupGuidance(null);
+    action.reset();
+    setNotice(null);
+    submission.current = null;
+    requestKey.current = null;
+  }
+
+  const setOpen = (next: boolean) => {
+    if (next && completed && !action.isRunning()) {
+      clearImport();
+    }
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
+
+  function discardAndClose() {
+    if (action.isRunning() || uncertain || completed) return;
+    clearImport();
+    setOpen(false);
+  }
 
   async function prepare(file: File) {
     if (uncertain) return;
     await action.run(async () => {
+      const controller = new AbortController();
+      preparation.current = controller;
+      setPreparing(true);
       setNotice(null);
+      setBackupGuidance(null);
       try {
+        if (isUimoriBackupFileName(file.name)) {
+          if (!file.size) throw new UiError('빈 파일은 가져올 수 없어요.');
+          const prepared = await prepareUimoriBackupFile(file, controller.signal);
+          if (prepared.kind === 'redirect') {
+            setBackupGuidance(prepared.guidance);
+            return;
+          }
+          setSource(null);
+          setPreview(null);
+          setAllowPartial(false);
+          setResult(null);
+          submission.current = null;
+          requestKey.current = null;
+          setUimoriSelection(prepared.selection);
+          setUimoriResult(null);
+          return;
+        }
         if (!/\.(risup|risupreset|json|zip)$/i.test(file.name))
-          throw new UiError('.risup, .risupreset, 프리셋 JSON 또는 프로젝트 ZIP을 선택해 주세요.');
+          throw new UiError(
+            '.risup, .risupreset, 프리셋 JSON, 프로젝트 ZIP 또는 .uimori 자료 백업을 선택해 주세요.'
+          );
         if (!file.size) throw new UiError('빈 파일은 가져올 수 없어요.');
         if (file.size > RISU_IMPORT_MAX_BYTES)
           throw new UiError(
             `파일은 ${Math.round(RISU_IMPORT_MAX_BYTES / 1024 / 1024)} MiB 이하여야 해요.`
           );
-        const nextSource = await readSource(file);
-        const nextPreview = (await callEndpoint(risuPresetEndpoints.prepare, {
-          source: nextSource,
-        })) as RisuPresetImportPreview;
+        const nextSource = await readSource(file, controller.signal);
+        const nextPreview = (await callEndpoint(
+          risuPresetEndpoints.prepare,
+          {
+            source: nextSource,
+          },
+          controller.signal
+        )) as RisuPresetImportPreview;
+        setUimoriSelection(null);
+        setUimoriResult(null);
         setSource(nextSource);
         setPreview(nextPreview);
         setAllowPartial(false);
@@ -89,9 +149,35 @@ export function RisuPresetImport({
         submission.current = null;
         requestKey.current = null;
       } catch (cause) {
-        action.fail(
-          `${toUiMessage(cause)}${String(!!preview) === 'true' ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
-        );
+        if (controller.signal.aborted) setNotice('자료 확인을 취소했어요.');
+        else
+          action.fail(
+            `${toUiMessage(cause)}${preview || uimoriSelection ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
+          );
+      } finally {
+        preparation.current = null;
+        setPreparing(false);
+      }
+    });
+  }
+
+  async function applyUimori() {
+    if (!uimoriSelection || uimoriResult) return;
+    await action.run(async () => {
+      setNotice(null);
+      try {
+        const imported = await applyUimoriResourceSelection(uimoriSelection);
+        setUimoriResult(imported);
+        setUncertain(false);
+        try {
+          await reload();
+        } catch {
+          setNotice('가져오기는 완료했어요. 목록을 새로고침하면 추가된 자료를 확인할 수 있어요.');
+        }
+      } catch (cause) {
+        const confirmedFailure = definiteImportFailure(cause, uncertain);
+        setUncertain(!confirmedFailure);
+        action.fail(toUiMessage(cause));
       }
     });
   }
@@ -147,20 +233,24 @@ export function RisuPresetImport({
         wide
       >
         <section
-          className={`risu-import-body${result ? ' complete' : ''}`}
+          className={`risu-import-body${completed ? ' complete' : ''}`}
           aria-label={'Risu 프리셋 검토'}
           aria-busy={busy}
         >
-          <label className={`risu-import-file${preview ? ' risu-import-file-ready' : ''}`}>
+          <label
+            className={`risu-import-file${preview || uimoriSelection ? ' risu-import-file-ready' : ''}`}
+          >
             <span>
               {preview
                 ? source?.name
-                : `.risup, .risupreset, 프리셋 JSON, 프로젝트 ZIP, 최대 ${Math.round(RISU_IMPORT_MAX_BYTES / 1024 / 1024)} MiB`}
+                : uimoriSelection
+                  ? uimoriSelection.name
+                  : `.risup, .risupreset, 프리셋 JSON, 프로젝트 ZIP, .uimori, 최대 ${Math.round(RISU_IMPORT_MAX_BYTES / 1024 / 1024)} MiB`}
             </span>
             <input
               type="file"
               aria-label={'Risu 프리셋 파일 선택'}
-              accept=".risup,.risupreset,.json,.zip,application/json,application/zip"
+              accept=".risup,.risupreset,.json,.zip,.uimori,application/json,application/zip"
               disabled={busy || uncertain}
               onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -168,8 +258,34 @@ export function RisuPresetImport({
                 if (file) void prepare(file);
               }}
             />
-            {preview && <span className="risu-import-change">{'파일 변경'}</span>}
+            {(preview || uimoriSelection) && (
+              <span className="risu-import-change">{'파일 변경'}</span>
+            )}
           </label>
+          {backupGuidance && (
+            <UimoriBackupGuidanceBanner
+              guidance={backupGuidance}
+              busy={busy}
+              onOpenBackups={
+                onOpenBackups
+                  ? () => {
+                      setOpen(false);
+                      onOpenBackups();
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {uimoriSelection && (
+            <UimoriResourceReview
+              selection={uimoriSelection}
+              result={uimoriResult}
+              busy={busy}
+              uncertain={uncertain}
+              onApply={() => void applyUimori()}
+              onDiscard={discardAndClose}
+            />
+          )}
           {preview && (
             <>
               <div className="risu-import-summary risu-import-hero">
@@ -200,7 +316,11 @@ export function RisuPresetImport({
                     {preview.findings.map((finding, index) => (
                       <li key={`${finding.code}:${index}`}>
                         <strong>
-                          {finding.level === 'unsupported' ? '미지원' : '확인 필요'}
+                          {finding.level === 'unsupported'
+                            ? '미지원'
+                            : finding.level === 'warning'
+                              ? '확인 필요'
+                              : '안내'}
                           {': '}
                         </strong>
                         {presetFindingMessage(finding)}
@@ -253,9 +373,25 @@ export function RisuPresetImport({
                   {uncertain ? '같은 요청으로 다시 확인' : '창작 프롬프트로 저장'}
                 </button>
               )}
+              {!result && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy || uncertain}
+                  title={uncertain ? '가져오기 완료 여부를 먼저 확인해 주세요.' : undefined}
+                  onClick={discardAndClose}
+                >
+                  {'가져오지 않고 닫기'}
+                </button>
+              )}
             </>
           )}
           {busy && <LoadingState presentation="inline" label={'파일을 처리하고 있어요…'} />}
+          {preparing && (
+            <button type="button" onClick={() => preparation.current?.abort()}>
+              {'자료 확인 취소'}
+            </button>
+          )}
           {notice && <NoticeBanner>{notice}</NoticeBanner>}
           {error && (
             <NoticeBanner className="error" tone="error">

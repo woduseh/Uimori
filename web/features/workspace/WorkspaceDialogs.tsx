@@ -1,7 +1,11 @@
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
+import { chatEndpoints } from '#contracts';
 import { libraryCategory } from '../../../core/library-organization.js';
 import type { WorkspaceResourceRef } from './workspace-nav-reducer.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { useAction } from '../../lib/useAction.js';
+import { ChatTitleDialog } from '../story/ChatActionMenu.js';
 import {
   discardActiveEditor,
   ResourceEditorLeaveWarning,
@@ -26,6 +30,8 @@ import {
   ActivityIcon,
   BotIcon,
   DirectingIcon,
+  EditIcon,
+  ExportBookIcon,
   FocusEnterIcon,
   FocusExitIcon,
   HelperIcon,
@@ -39,6 +45,7 @@ import {
   NewChatIcon,
   OptionsIcon,
   PersonaIcon,
+  PinIcon,
   PromptIcon,
   ReadingFontIcon,
   SettingsIcon,
@@ -87,6 +94,10 @@ export function buildPaletteEntries({
   onOpenModelPicker,
   onOpenModulePicker,
   onOpenIllustrationPresetPicker,
+  onOpenChatGallery,
+  onOpenExport,
+  onRenameChat,
+  onTogglePinChat,
   onToggleFocus,
   onToggleSidebar,
   onToggleRightPanel,
@@ -123,6 +134,10 @@ export function buildPaletteEntries({
   onOpenModelPicker?: () => void;
   onOpenModulePicker: () => void;
   onOpenIllustrationPresetPicker: () => void;
+  onOpenChatGallery?: () => void;
+  onOpenExport?: () => void;
+  onRenameChat?: () => void;
+  onTogglePinChat?: () => void;
   onToggleFocus: () => void;
   onToggleSidebar?: () => void;
   onToggleRightPanel?: () => void;
@@ -272,6 +287,54 @@ export function buildPaletteEntries({
                 },
               ]
             : []),
+          ...(s.detail && onOpenChatGallery
+            ? [
+                {
+                  id: 'chat-illustration-gallery',
+                  group: 'commands' as const,
+                  label: '이 채팅 삽화 갤러리',
+                  aliases: ['삽화 갤러리', '채팅 삽화'],
+                  icon: ImagesIcon,
+                  run: onOpenChatGallery,
+                },
+              ]
+            : []),
+          ...(s.detail && s.sources.length > 0 && onOpenExport
+            ? [
+                {
+                  id: 'chat-export',
+                  group: 'commands' as const,
+                  label: '원고 내보내기',
+                  aliases: ['내보내기', '텍스트 저장'],
+                  icon: ExportBookIcon,
+                  run: onOpenExport,
+                },
+              ]
+            : []),
+          ...(s.detail && onRenameChat
+            ? [
+                {
+                  id: 'chat-rename',
+                  group: 'commands' as const,
+                  label: '채팅 제목 변경',
+                  aliases: ['제목 변경', '이름 바꾸기'],
+                  icon: EditIcon,
+                  run: onRenameChat,
+                },
+              ]
+            : []),
+          ...(s.detail && onTogglePinChat
+            ? [
+                {
+                  id: 'chat-pin',
+                  group: 'commands' as const,
+                  label: s.detail.chat.pinnedAt ? '이 채팅 고정 해제' : '이 채팅 상단 고정',
+                  aliases: ['상단 고정', '고정 해제', '핀'],
+                  icon: PinIcon,
+                  run: onTogglePinChat,
+                },
+              ]
+            : []),
           {
             id: 'focus',
             group: 'commands' as const,
@@ -412,6 +475,11 @@ export function WorkspaceDialogs() {
   } = useWorkspaceNavState();
   const actions = useWorkspaceActions();
   const sessionRequired = useContext(SessionRequiredContext);
+  const [renamingChat, setRenamingChat] = useState(false);
+  const pinAction = useAction({
+    fallbackError: '채팅 고정을 바꾸지 못했어요.',
+    onError: s.setError,
+  });
 
   const { modal, pendingNavigation, search, paletteOpen, moduleToUse } = state;
   const pendingOpen = pendingNavigation.status !== 'idle';
@@ -445,6 +513,23 @@ export function WorkspaceDialogs() {
       onOpenModelPicker: actions.openModelPicker,
       onOpenModulePicker: actions.openModulePicker,
       onOpenIllustrationPresetPicker: actions.openIllustrationPresetPicker,
+      onOpenChatGallery: () => {
+        if (s.detail) actions.showLibrary('illustrations', s.detail.chat.id);
+      },
+      onOpenExport: () => actions.openChatTool('export'),
+      onRenameChat: () => setRenamingChat(true),
+      onTogglePinChat: () => {
+        const targetChat = s.detail?.chat;
+        if (!targetChat || pinAction.busy) return;
+        void pinAction.run(async () => {
+          await callEndpoint(chatEndpoints.pinChat, {
+            chatId: targetChat.id,
+            pinned: !targetChat.pinnedAt,
+          });
+          await s.loadChats();
+          await s.refresh(targetChat.id);
+        });
+      },
       onToggleFocus: focus ? () => setFocus(false) : actions.startFocusReading,
       onToggleSidebar: actions.toggleSidebar,
       onToggleRightPanel: () => {
@@ -738,6 +823,16 @@ export function WorkspaceDialogs() {
               tab: 'directing',
               directingSection: 'notes',
               notesFromSettings: s.selected,
+              notesReturnTarget: 'userNotes',
+            })
+          }
+          onOpenAuthorNote={() =>
+            actions.dispatch({
+              type: 'SHOW_SIDE_PANEL',
+              tab: 'directing',
+              directingSection: 'notes',
+              notesFromSettings: s.selected,
+              notesReturnTarget: 'authorNote',
             })
           }
           initialTarget={modal.target}
@@ -866,6 +961,14 @@ export function WorkspaceDialogs() {
           setSidebarWidth={setSidebarWidth}
         />
       )}
+      <ChatTitleDialog
+        chat={renamingChat ? s.detail?.chat : undefined}
+        onChatsChanged={async () => {
+          await s.loadChats();
+          if (s.selected) await s.refresh(s.selected);
+        }}
+        onClose={() => setRenamingChat(false)}
+      />
     </>
   );
 }

@@ -286,6 +286,7 @@ export function WorkspaceShell() {
                       })
                     }
                     onOpenCurrentPrompts={() => actions.openSettingsTab('prompts')}
+                    onOpenBackups={() => actions.openSettingsTab('data')}
                     headerLeading={navigationControls}
                     headerTrailing={destinationHelperControl}
                     library={s.library}
@@ -350,6 +351,7 @@ export function WorkspaceShell() {
                   onOpenIllustrationGallery={() => actions.showLibrary('illustrations')}
                   onNewStory={() => actions.newStory()}
                   onOpenGuide={actions.openOnboardingGuide}
+                  onOpenBackups={() => actions.openSettingsTab('data')}
                 />
               )}
               <DismissibleError
@@ -525,10 +527,17 @@ export function WorkspaceShell() {
                   }
                 : null
             }
+            notesReturnTarget={
+              state.sidePanel.kind === 'directing' ? state.sidePanel.notesReturnTarget : undefined
+            }
             onReturnToSettings={
               state.sidePanel.kind === 'directing' &&
               state.sidePanel.notesFromSettings === s.selected
-                ? () => actions.openChatSettings('story', 'userNotes')
+                ? () =>
+                    state.sidePanel.kind === 'directing' &&
+                    state.sidePanel.notesReturnTarget === 'authorNote'
+                      ? actions.openChatSettings('prompts', 'note')
+                      : actions.openChatSettings('story', 'userNotes')
                 : undefined
             }
             onClose={() => actions.closeSidePanel('directing')}

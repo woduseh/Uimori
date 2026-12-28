@@ -419,7 +419,7 @@ export function BotBranch(
                       <div className="bot-row-actions">
                         <ChatActionMenu
                           chat={chat}
-                          disabled={busy}
+                          disabled={busy || Boolean(activity(chat)?.count)}
                           onCopyChat={props.onCopyChat}
                           copying={props.copyingChats?.includes(chat.id)}
                           onRename={() => setMenuId(chat.id)}

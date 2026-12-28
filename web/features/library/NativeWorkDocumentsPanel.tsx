@@ -18,6 +18,7 @@ import { EmptyState } from '../../ui/EmptyState.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { AddIcon, DeleteIcon, PromptIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { VISIBILITY_KIND_LABELS } from '../story/narrative-labels.js';
+import { VisibilityRuleEditor } from './VisibilityRuleEditor.js';
 import { nextDocumentId } from './native-editor-helpers.js';
 
 function toggleId(list: readonly string[], id: string): string[] {
@@ -105,20 +106,6 @@ export function NativeWorkDocumentsPanel({
       return next;
     });
     setSelectedDocId(remaining[0]?.id ?? '');
-  }
-
-  function changeVisibilityKind(doc: NativeWorkDocument, kind: VisibilityRule['kind']) {
-    let nextRule: VisibilityRule;
-    if (kind === 'public') nextRule = { kind: 'public' };
-    else if (kind === 'author-only') nextRule = { kind: 'author-only' };
-    else if (kind === 'known-by') {
-      const firstEntity = activeEntities[0]?.id;
-      nextRule = { kind: 'known-by', entityIds: firstEntity ? [firstEntity] : [] };
-    } else {
-      const firstSecret = epistemics[0]?.id ?? '';
-      nextRule = { kind: 'requires-secret', secretId: firstSecret };
-    }
-    updateDocument(doc.id, (current) => ({ ...current, visibility: nextRule }));
   }
 
   if (documents.length === 0) {
@@ -379,83 +366,24 @@ export function NativeWorkDocumentsPanel({
           </div>
 
           <div className="studio-sub-group">
-            <label htmlFor={visibilitySelectId}>
-              <span>{'공개 범위'}</span>
-              <select
-                id={visibilitySelectId}
-                value={effectiveVisibility.kind}
-                onChange={(event) =>
-                  changeVisibilityKind(selectedDoc, event.target.value as VisibilityRule['kind'])
-                }
-              >
-                <option value="public">{'전체 공개'}</option>
-                {(activeEntities.length > 0 || effectiveVisibility.kind === 'known-by') && (
-                  <option value="known-by">{'특정 인물이 아는 경우만'}</option>
-                )}
-                {(epistemics.length > 0 || effectiveVisibility.kind === 'requires-secret') && (
-                  <option value="requires-secret">{'연동된 비밀이 해금된 경우만'}</option>
-                )}
-                <option value="author-only">{'작가와 에이전트 메모 전용 (모델 미전달)'}</option>
-              </select>
-            </label>
-
-            {effectiveVisibility.kind === 'known-by' &&
-              (visibilityEntities.length > 0 ? (
-                <div className="native-chip-picker">
-                  {visibilityEntities.map((entity) => {
-                    const pressed = effectiveVisibility.entityIds.includes(entity.id);
-                    return (
-                      <Chip
-                        key={entity.id}
-                        aria-pressed={pressed}
-                        onClick={() => {
-                          const nextIds = toggleId(effectiveVisibility.entityIds, entity.id);
-                          if (nextIds.length === 0) return;
-                          updateDocument(selectedDoc.id, (current) => ({
-                            ...current,
-                            visibility: { kind: 'known-by', entityIds: nextIds },
-                          }));
-                        }}
-                      >
-                        {entity.archived ? `${entity.name} (보관됨)` : entity.name}
-                      </Chip>
-                    );
-                  })}
-                </div>
-              ) : (
-                <small className="entity-helper-text">
-                  {
-                    '선택 가능한 활성 인물이 없어요. 공개 범위를 변경하거나 인물 보관을 해제해 주세요.'
-                  }
-                </small>
-              ))}
-
-            {effectiveVisibility.kind === 'requires-secret' &&
-              (epistemics.length > 0 ? (
-                <div>
-                  <label htmlFor={secretSelectId}>{'연동할 비밀'}</label>
-                  <select
-                    id={secretSelectId}
-                    value={effectiveVisibility.secretId}
-                    onChange={(event) =>
-                      updateDocument(selectedDoc.id, (current) => ({
-                        ...current,
-                        visibility: { kind: 'requires-secret', secretId: event.target.value },
-                      }))
-                    }
-                  >
-                    {epistemics.map((secret) => (
-                      <option key={secret.id} value={secret.id}>
-                        {secret.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : (
-                <small className="entity-helper-text">
-                  {'연동 가능한 비밀이 없어요. 공개 범위를 변경하거나 비밀을 먼저 등록해 주세요.'}
-                </small>
-              ))}
+            <VisibilityRuleEditor
+              key={selectedDoc.id}
+              value={effectiveVisibility}
+              entities={visibilityEntities}
+              epistemics={epistemics}
+              disabled={disabled}
+              label="공개 범위"
+              selectId={visibilitySelectId}
+              secretLabel="연동할 비밀"
+              secretSelectId={secretSelectId}
+              hideUnavailableKinds
+              onChange={(next) =>
+                updateDocument(selectedDoc.id, (current) => ({
+                  ...current,
+                  visibility: next,
+                }))
+              }
+            />
           </div>
 
           <label htmlFor={tagsInputId}>

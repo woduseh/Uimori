@@ -3,6 +3,7 @@ import { formatNumber } from '../../lib/format.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import {
   memo,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -21,7 +22,6 @@ import {
 import { BotBranch, type Props } from './BotNavigation.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { Dialog } from '../../ui/Dialog.js';
-import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import {
   AddIcon,
@@ -33,12 +33,10 @@ import {
   RunningIcon,
   SearchIcon,
   SettingsIcon,
-  EditIcon,
   ImagesIcon,
 } from '../../ui/ui-icons.js';
 import { libraryEndpoints } from '#contracts';
-import { callEndpoint } from '../../lib/api.js';
-import { type LibraryWriteInput, type LibraryWrite } from '../library/LibraryFolders.js';
+import { useLibraryFolderEditor, useLibraryOrganization } from '../library/LibraryFolders.js';
 import {
   AppSettingsPanel,
   HelperPanel,
@@ -53,7 +51,7 @@ import { useActivityFeed } from './useActivityFeed.js';
 import { ActivityNavigation } from './ActivityNavigation.js';
 import { NavigationModeTabs } from './NavigationModeTabs.js';
 import { PinnedChats } from './PinnedChats.js';
-import { LibraryFolderCover, LibraryFolderCoverDialog } from '../library/LibraryFolderCover.js';
+import { LibraryFolderCover } from '../library/LibraryFolderCover.js';
 import { contentPortraitUrl } from '../library/content-portrait.js';
 import './bot-tree-navigation.css';
 import { readOptionalJson, writeOptionalStorage } from '../../lib/optional-storage.js';
@@ -61,7 +59,6 @@ import { storageKeys } from '../../lib/storage-keys.js';
 import { PRESENTATION_SYNC_EVENT } from '../../lib/presentation-settings.js';
 import { PreferenceSyncContext } from './user-preferences-sync.js';
 import type { PreferenceName } from './user-preference-storage.js';
-import { useAction } from '../../lib/useAction.js';
 
 type View = {
   open: Record<string, boolean>;
@@ -196,8 +193,6 @@ export const BotNavigation = memo(function BotNavigation(
       </nav>
     </Dialog>
   );
-  const [editing, setEditing] = useState<LibraryFolder | 'new' | null>(null);
-  const [title, setTitle] = useState('');
   const [treeFilter, setTreeFilter] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
   const filterInputId = useId();
@@ -211,13 +206,17 @@ export const BotNavigation = memo(function BotNavigation(
     }
     prevFilterOpen.current = filterOpen;
   }, [filterOpen]);
-  const [coverFolderId, setCoverFolderId] = useState<string | null>(null);
-  const [removingFolder, setRemovingFolder] = useState<LibraryFolder | null>(null);
-  const folderAction = useAction({
-    fallbackError: '폴더를 저장하지 못했어요.',
-    onError,
-  });
-  const { busy, error } = folderAction;
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const reportFolderError = useCallback(
+    (message: string | null) => {
+      setFolderError(message);
+      onError(message);
+    },
+    [onError]
+  );
+  const organizer = useLibraryOrganization(library, onLibraryChanged, reportFolderError);
+  const busy = organizer.busy;
+  const error = folderError;
   const dragEntry = useRef<{ entry: Entry; revision: number } | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
@@ -333,7 +332,16 @@ export const BotNavigation = memo(function BotNavigation(
       .filter((bot) => folderOf(bot) === folderId)
       .map((bot) => contentPortraitUrl(bot))
       .filter(Boolean);
-  const coverFolder = folders.find((folder) => folder.id === coverFolderId);
+  const folderCovers = Object.fromEntries(
+    folders.map((folder) => [folder.id, folderPortraits(folder.id)])
+  );
+  const folderEditor = useLibraryFolderEditor({
+    category: 'bot',
+    organizer,
+    reload: onLibraryChanged,
+    onError: reportFolderError,
+    covers: folderCovers,
+  });
   const roots = sort([
     ...botEntries(null),
     ...folders
@@ -352,24 +360,7 @@ export const BotNavigation = memo(function BotNavigation(
         folder,
       })),
   ]);
-  async function mutate<E extends LibraryWrite>(endpoint: E, input: LibraryWriteInput<E>) {
-    if (!library?.organization) return;
-    const ok = await folderAction.run(async () => {
-      try {
-        await (callEndpoint as (endpoint: LibraryWrite, input: object) => Promise<unknown>)(
-          endpoint,
-          input
-        );
-        await onLibraryChanged();
-        setEditing(null);
-        return true;
-      } catch (reason) {
-        await onLibraryChanged().catch(() => {});
-        throw reason;
-      }
-    });
-    return ok === true;
-  }
+  const mutate = organizer.mutate;
   function clearDrag() {
     dragEntry.current = null;
     setDragKey(null);
@@ -722,6 +713,7 @@ export const BotNavigation = memo(function BotNavigation(
               chats={chats}
               library={library}
               selected={destination === 'story' ? selected : ''}
+              runningChatIds={new Set(running.map(([id]) => id))}
               onSelect={onSelect}
               onCopyChat={props.onCopyChat}
               copyingChats={props.copyingChats}
@@ -772,14 +764,13 @@ export const BotNavigation = memo(function BotNavigation(
                     />
                   )}
                   <IconButton
+                    ref={folderEditor.newFolderButton}
                     className="bot-tree-toolbar-btn bot-tree-folder-add"
                     icon={FolderAddIcon}
                     size={16}
                     label={'새 봇 폴더'}
-                    onClick={() => {
-                      setTitle('');
-                      setEditing('new');
-                    }}
+                    disabled={busy || !organizer.organization}
+                    onClick={folderEditor.openNew}
                   />
                 </div>
               </div>
@@ -844,36 +835,7 @@ export const BotNavigation = memo(function BotNavigation(
                       </button>
                       <div className="bot-row-actions">
                         <ActionMenu label={`${entry.title} 봇 폴더 메뉴`}>
-                          <div className="action-menu-group">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditing(entry.folder!);
-                                setTitle(entry.title);
-                              }}
-                            >
-                              <EditIcon size={18} aria-hidden="true" />
-                              {'폴더 이름 변경'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => setCoverFolderId(entry.folder!.id)}
-                            >
-                              <ImagesIcon size={18} aria-hidden="true" />
-                              {'표지 바꾸기'}
-                            </button>
-                          </div>
-                          <div className="action-menu-group">
-                            <button
-                              type="button"
-                              className="danger"
-                              disabled={busy}
-                              onClick={() => setRemovingFolder(entry.folder!)}
-                            >
-                              {'봇을 유지하고 폴더 삭제'}
-                            </button>
-                          </div>
+                          {folderEditor.folderActions(entry.folder!)}
                         </ActionMenu>
                       </div>
                     </div>
@@ -922,64 +884,7 @@ export const BotNavigation = memo(function BotNavigation(
           )}
         </div>
       )}
-      <ConfirmDialog
-        open={removingFolder !== null}
-        title={`‘${removingFolder?.title ?? ''}’ 폴더를 삭제할까요?`}
-        body={'폴더 안의 봇은 미분류로 옮겨져요.'}
-        action={'봇을 유지하고 폴더 삭제'}
-        busy={busy}
-        onCancel={() => setRemovingFolder(null)}
-        onConfirm={() => {
-          const folder = removingFolder!;
-          setRemovingFolder(null);
-          void mutate(libraryEndpoints.deleteFolder, { id: folder.id });
-        }}
-      />
-      <LibraryFolderCoverDialog
-        folder={coverFolder}
-        portraits={coverFolder ? folderPortraits(coverFolder.id) : undefined}
-        busy={busy}
-        onApply={async (coverImageHash) =>
-          (await mutate(libraryEndpoints.updateFolder, { id: coverFolder!.id, coverImageHash })) ===
-          true
-        }
-        onClose={() => setCoverFolderId(null)}
-      />
-      <Dialog
-        open={editing !== null}
-        title={editing === 'new' ? '봇 폴더 만들기' : '봇 폴더 이름 변경'}
-        onClose={() => !busy && setEditing(null)}
-      >
-        <form
-          className="bot-folder-create"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!editing || !title.trim()) return;
-            void (editing === 'new'
-              ? mutate(libraryEndpoints.createFolder, { category: 'bot', title: title.trim() })
-              : mutate(libraryEndpoints.updateFolder, { id: editing.id, title: title.trim() }));
-          }}
-        >
-          <label>
-            {'봇 폴더 이름'}
-            <input
-              aria-label={'봇 폴더 이름'}
-              required
-              maxLength={200}
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </label>
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <button type="submit" disabled={busy || !title.trim()}>
-            {'저장'}
-          </button>
-        </form>
-      </Dialog>
+      {folderEditor.dialogs}
       {runningDialog}
       <div className="nav-bottom">
         {runningTotal > 0 && (

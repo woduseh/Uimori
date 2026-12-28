@@ -1625,9 +1625,17 @@ test('settings item search opens a specific row, preserves drafts and respects K
   await query.fill('ㅈㄱㄴㅌ');
   await query.press('Enter');
   const chat = page.getByRole('dialog', { name: '채팅 설정', exact: true });
-  const note = chat.getByRole('textbox', { name: '작가 노트' });
-  await expect(note).toBeInViewport();
-  await note.fill('보존할 초안');
+  await expect(chat.locator('.settings-row:focus [data-setting="note"]')).toBeInViewport();
+  await chat.getByRole('button', { name: '디렉팅 보드에서 편집', exact: true }).click();
+  await expect(chat).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: '채팅 작가 노트', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '생성 설정으로 돌아가기', exact: true }).click();
+  await expect(chat.locator('.settings-row:focus [data-setting="note"]')).toBeInViewport();
+  const webSearchOff = chat
+    .getByRole('radiogroup', { name: '웹 검색', exact: true })
+    .getByRole('radio', { name: '끄기', exact: true });
+  await webSearchOff.click();
+  await expect(webSearchOff).toHaveAttribute('aria-checked', 'true');
   const chatSearch = chat.getByRole('combobox', { name: '설정 검색', exact: true });
   await chatSearch.fill('로어 유지');
   await chatSearch.press('Enter');
@@ -1640,7 +1648,7 @@ test('settings item search opens a specific row, preserves drafts and respects K
   await expect(
     chat.locator('details[open] .settings-row:focus [data-setting="cache"]')
   ).toBeInViewport();
-  await expect(note).toHaveValue('보존할 초안');
+  await expect(webSearchOff).toHaveAttribute('aria-checked', 'true');
 });
 
 test('settings item search via the palette keeps the target in view while defaults load', async ({

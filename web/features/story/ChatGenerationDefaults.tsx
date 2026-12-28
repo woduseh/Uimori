@@ -305,21 +305,6 @@ export function ChatGenerationDefaults() {
             />
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <SettingLabel name="webSearch" />
-                <small>{'고증이 필요할 때 본문 모델이 웹을 검색해요.'}</small>
-              </span>
-              <span className="settings-row-control">
-                <Switch
-                  aria-label={'웹 검색'}
-                  checked={defaults.webSearch}
-                  onChange={(event) =>
-                    void savePatch({ chat: { webSearch: event.target.checked } })
-                  }
-                />
-              </span>
-            </label>
-            <label className="settings-row settings-row-toggle">
-              <span className="settings-row-copy">
                 <SettingLabel name="storyUi" />
               </span>
               <span className="settings-row-control">
@@ -345,6 +330,21 @@ export function ChatGenerationDefaults() {
           </GenerationGroup>
 
           <GenerationGroup title="생성과 표시" target="generationDisplay">
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
+                <SettingLabel name="webSearch" />
+                <small>{'고증이 필요할 때 본문 모델이 웹을 검색해요.'}</small>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'웹 검색'}
+                  checked={defaults.webSearch}
+                  onChange={(event) =>
+                    void savePatch({ chat: { webSearch: event.target.checked } })
+                  }
+                />
+              </span>
+            </label>
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
                 <SettingLabel name="assets" />

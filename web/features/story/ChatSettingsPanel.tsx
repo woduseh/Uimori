@@ -72,6 +72,7 @@ export function ChatSettingsPanel({
   initialSection,
   initialTarget,
   onOpenUserNotes,
+  onOpenAuthorNote,
   onGlobalSettings,
 }: {
   state: StoryState;
@@ -79,6 +80,7 @@ export function ChatSettingsPanel({
   initialSection?: Section;
   initialTarget?: SettingTarget;
   onOpenUserNotes: () => void;
+  onOpenAuthorNote?: () => void;
   onGlobalSettings: (section: 'models' | 'prompts' | 'illustrations') => void;
 }) {
   const draft = useComposerDraftText(state.composerDraft);
@@ -416,6 +418,9 @@ export function ChatSettingsPanel({
                     onSaveHandlerChange={saveGroup.registrations.profile}
                     onDiscardHandlerChange={discardGroup.registrations.profile}
                     onGlobalSettings={(section) => requestClose(() => onGlobalSettings(section))}
+                    onOpenAuthorNote={
+                      onOpenAuthorNote ? () => requestClose(onOpenAuthorNote) : undefined
+                    }
                     nextRequest={state.pendingRequestText ?? draft}
                     loreContextReset={state.loreContextReset}
                     generationSettings={

@@ -12,9 +12,7 @@ import {
   type PackageImage,
 } from '../../../core/package-images.js';
 import type { Content } from '../../../core/product.js';
-import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
-import { ActionMenu } from '../../ui/ActionMenu.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -24,29 +22,34 @@ import {
   AddIcon,
   CloseIcon,
   DeleteIcon,
-  EditIcon,
   FavoriteIcon,
   PromptIcon,
   SearchIcon,
   UploadIcon,
 } from '../../ui/ui-icons.js';
-import { ContentAvatar } from './ContentAvatar.js';
+import { NativeDeleteDialog } from './NativeDeleteDialog.js';
+import { GenericPortraitEditor } from './PackagePortraitEditor.js';
 import { nextDocumentId } from './native-editor-helpers.js';
-import { maxPackageImages, uploadPackageImage } from './package-image-upload.js';
+import {
+  formatPackageImageBatchIssue,
+  maxPackageImages,
+  uploadPackageImageBatch,
+} from './package-image-upload.js';
 
 const DOCUMENT_MODE_OPTIONS: readonly { value: NativeContentDocumentMode; label: string }[] = [
   { value: 'always', label: '항상 포함' },
   { value: 'on-demand', label: '필요할 때 조회' },
 ];
 
-const ACTIVATION_MODE_OPTIONS: readonly {
+export const LORE_ACTIVATION_MODE_OPTIONS: readonly {
   value: NativeContentLoreActivationMode;
   label: string;
 }[] = [
   { value: 'model', label: 'AI 판단 (기본)' },
-  { value: 'discoverable', label: '도구 조회' },
-  { value: 'risu-keyword', label: '키워드 일치' },
+  { value: 'discoverable', label: '필요할 때 도구 조회' },
+  { value: 'risu-keyword', label: '키워드 일치 (0토큰)' },
 ];
+const ACTIVATION_MODE_OPTIONS = LORE_ACTIVATION_MODE_OPTIONS;
 
 const ALLOWED_USE_OPTIONS: readonly { value: PackageImage['allowedUse']; label: string }[] = [
   { value: 'both', label: '프로필과 본문' },
@@ -76,6 +79,7 @@ export function NativeContentPortraitEditor({
   portraitImageId,
   disabled,
   onAddPortrait,
+  onSelectPortrait,
   onClearPortrait,
   onBusyChange,
   children,
@@ -85,99 +89,25 @@ export function NativeContentPortraitEditor({
   portraitImageId: string | undefined;
   disabled: boolean;
   onAddPortrait: (image: PackageImage) => void;
+  onSelectPortrait?: (imageId: string) => { widenedUse?: boolean } | undefined;
   onClearPortrait: () => void;
   onBusyChange: (busy: boolean) => void;
   children?: ReactNode;
 }) {
-  const fileInput = useRef<HTMLInputElement>(null);
-  const uploadRef = useRef<AbortController | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  async function uploadPortrait(file: File) {
-    if (disabled || uploadRef.current) return;
-    if (images.length >= maxPackageImages) {
-      setError('자료 하나에 이미지를 더 추가할 수 없어요.');
-      return;
-    }
-    const controller = new AbortController();
-    uploadRef.current = controller;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    onBusyChange(true);
-    try {
-      const image = await uploadPackageImage(file, controller.signal, 'profile');
-      if (controller.signal.aborted) return;
-      onAddPortrait(image);
-      setNotice('대표 이미지로 추가했어요.');
-    } catch (caught) {
-      if (!controller.signal.aborted) setError(toUiMessage(caught, '업로드하지 못했어요.'));
-    } finally {
-      uploadRef.current = null;
-      setBusy(false);
-      onBusyChange(false);
-    }
-  }
-
   return (
-    <section className="package-portrait-editor" aria-label="대표 이미지 설정">
-      <div className="package-portrait-media">
-        <ContentAvatar className="package-portrait-avatar" content={previewContent} />
-        <ActionMenu
-          label="대표 이미지 변경"
-          icon={EditIcon}
-          align="start"
-          className="package-portrait-menu"
-        >
-          <div className="action-menu-group">
-            <button
-              type="button"
-              disabled={disabled || busy}
-              onClick={() => fileInput.current?.click()}
-            >
-              <UploadIcon size={18} aria-hidden="true" />
-              {'이미지 업로드'}
-            </button>
-            {portraitImageId && (
-              <button
-                type="button"
-                disabled={disabled || busy}
-                onClick={() => {
-                  onClearPortrait();
-                  setNotice('대표 지정을 해제했어요.');
-                }}
-              >
-                <CloseIcon size={18} aria-hidden="true" />
-                {'대표 이미지 해제'}
-              </button>
-            )}
-          </div>
-        </ActionMenu>
-      </div>
-      <div className="package-portrait-identity">{children}</div>
-      <input
-        ref={fileInput}
-        type="file"
-        hidden
-        accept={PACKAGE_IMAGE_MIMES.join(',')}
-        aria-label="대표 이미지 업로드"
-        disabled={disabled || busy}
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = '';
-          if (file) void uploadPortrait(file);
-        }}
-      />
-      {(busy || notice || error) && (
-        <div className="package-portrait-status">
-          {busy && <LoadingState presentation="inline" label="대표 이미지를 업로드하고 있어요…" />}
-          {notice && <NoticeBanner>{notice}</NoticeBanner>}
-          {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
-        </div>
-      )}
-    </section>
+    <GenericPortraitEditor
+      scope={`${previewContent.id}@${previewContent.revision}`}
+      previewContent={previewContent}
+      images={images}
+      portraitImageId={portraitImageId}
+      disabled={disabled}
+      onAddPortrait={onAddPortrait}
+      onSelectPortrait={onSelectPortrait}
+      onClearPortrait={onClearPortrait}
+      onDirtyChange={onBusyChange}
+    >
+      {children}
+    </GenericPortraitEditor>
   );
 }
 
@@ -519,30 +449,28 @@ export function NativeContentImagesEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>(() => images[0]?.id ?? '');
+  const [pendingDelete, setPendingDelete] = useState<PackageImage | null>(null);
 
   const selectedImage = images.find((img) => img.id === selectedId) ?? images[0] ?? null;
 
   async function handleFiles(files: FileList | null) {
     if (!files?.length || disabled || busy) return;
-    if (images.length + files.length > maxPackageImages) {
-      setError('이미지 개수 한도를 초과했어요.');
-      return;
-    }
     setBusy(true);
     setError(null);
     const controller = new AbortController();
     try {
-      const uploaded: PackageImage[] = [];
-      for (const file of Array.from(files)) {
-        const img = await uploadPackageImage(file, controller.signal, 'both');
-        uploaded.push(img);
+      const result = await uploadPackageImageBatch({
+        files: Array.from(files),
+        existingCount: images.length,
+        signal: controller.signal,
+        allowedUse: 'both',
+      });
+      if (result.uploaded.length > 0) {
+        onAddImages(result.uploaded);
+        setSelectedId(result.uploaded[0]!.id);
       }
-      if (uploaded.length > 0) {
-        onAddImages(uploaded);
-        setSelectedId(uploaded[0]!.id);
-      }
-    } catch (caught) {
-      setError(toUiMessage(caught, '이미지를 업로드하지 못했어요.'));
+      const issue = formatPackageImageBatchIssue(result);
+      if (issue) setError(issue);
     } finally {
       setBusy(false);
     }
@@ -659,11 +587,7 @@ export function NativeContentImagesEditor({
                       type="button"
                       className="ghost"
                       disabled={disabled}
-                      onClick={() => {
-                        const remaining = images.filter((item) => item.id !== selectedImage.id);
-                        onDeleteImage(selectedImage.id);
-                        setSelectedId(remaining[0]?.id ?? '');
-                      }}
+                      onClick={() => setPendingDelete(selectedImage)}
                     >
                       <DeleteIcon size={16} aria-hidden="true" />
                       {'삭제'}
@@ -735,6 +659,18 @@ export function NativeContentImagesEditor({
           )}
         </div>
       )}
+      <NativeDeleteDialog
+        target={pendingDelete ? pendingDelete.title || pendingDelete.id : null}
+        action={'이미지 삭제'}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          const remaining = images.filter((item) => item.id !== pendingDelete.id);
+          onDeleteImage(pendingDelete.id);
+          setSelectedId(remaining[0]?.id ?? '');
+          setPendingDelete(null);
+        }}
+      />
     </div>
   );
 }

@@ -1,18 +1,12 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useId, useMemo } from 'react';
 import type { NarrativeEntity, NarrativeEpistemic } from '../../../core/narrative-entities.js';
 import type { NativeWork } from '../../../core/native-work.js';
-import { PACKAGE_IMAGE_MIMES } from '../../../core/package-images.js';
 import { NATIVE_WORK_FORMAT } from '../../../core/product.js';
 import type { NativeWorkContentEditModel } from '../../../core/resource-editing.js';
-import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
-import { ActionMenu } from '../../ui/ActionMenu.js';
 import { Chip } from '../../ui/Chip.js';
-import { LoadingState } from '../../ui/LoadingState.js';
-import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { CloseIcon, EditIcon, FolderIcon, UploadIcon } from '../../ui/ui-icons.js';
+import { FolderIcon } from '../../ui/ui-icons.js';
 import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
-import { ContentAvatar } from './ContentAvatar.js';
 import { StudioPanel } from './EditorStudio.js';
 import { LinkedModulesEditor } from './LinkedModulesEditor.js';
 import { NativeWorkAssetsPanel } from './NativeWorkAssetsPanel.js';
@@ -22,143 +16,14 @@ import { NativeWorkOpeningsPanel } from './NativeWorkOpeningsPanel.js';
 import { NativeWorkPolicySection } from './NativeWorkPolicySection.js';
 import { NativeWorkPresentationEditor } from './NativeWorkPresentationEditor.js';
 import { NativeWorkViewsMediaPanel } from './NativeWorkViewsMediaPanel.js';
-import { maxPackageImages, uploadPackageImage } from './package-image-upload.js';
+import { GenericPortraitEditor } from './PackagePortraitEditor.js';
+import { buildNativeDocumentsExcerpt } from './native-content-subeditors.js';
 import './native-editor.css';
 import './narrative-studio.css';
 import './studio-redesign.css';
 
 function toggleId(list: readonly string[], id: string): string[] {
   return list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
-}
-
-function NativeWorkPortraitEditor({
-  contentId,
-  revision,
-  title,
-  work,
-  disabled,
-  onChangeWork,
-  onBusyChange,
-  children,
-}: {
-  contentId: string;
-  revision: number;
-  title: string;
-  work: NativeWork;
-  disabled: boolean;
-  onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
-  onBusyChange: (busy: boolean) => void;
-  children?: ReactNode;
-}) {
-  const fileInput = useRef<HTMLInputElement>(null);
-  const uploadRef = useRef<AbortController | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  async function uploadPortrait(file: File) {
-    if (disabled || uploadRef.current) return;
-    if (work.images.length >= maxPackageImages) {
-      setError('작품 하나에 이미지를 더 추가할 수 없어요.');
-      return;
-    }
-    const controller = new AbortController();
-    uploadRef.current = controller;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    onBusyChange(true);
-    try {
-      const image = await uploadPackageImage(file, controller.signal, 'profile');
-      if (controller.signal.aborted) return;
-      onChangeWork((current) => ({
-        ...current,
-        images: [...current.images, image],
-        portraitImageId: image.id,
-      }));
-      setNotice('대표 이미지로 추가했어요.');
-    } catch (caught) {
-      if (!controller.signal.aborted) setError(toUiMessage(caught, '업로드하지 못했어요.'));
-    } finally {
-      uploadRef.current = null;
-      setBusy(false);
-      onBusyChange(false);
-    }
-  }
-
-  return (
-    <section className="package-portrait-editor" aria-label="대표 이미지 설정">
-      <div className="package-portrait-media">
-        <ContentAvatar
-          className="package-portrait-avatar"
-          content={{
-            format: NATIVE_WORK_FORMAT,
-            id: contentId,
-            revision,
-            title,
-            description: '',
-            kind: 'bot',
-            work,
-          }}
-        />
-        <ActionMenu
-          label="대표 이미지 변경"
-          icon={EditIcon}
-          align="start"
-          className="package-portrait-menu"
-        >
-          <div className="action-menu-group">
-            <button
-              type="button"
-              disabled={disabled || busy}
-              onClick={() => fileInput.current?.click()}
-            >
-              <UploadIcon size={18} aria-hidden="true" />
-              {'이미지 업로드'}
-            </button>
-            {work.portraitImageId && (
-              <button
-                type="button"
-                disabled={disabled || busy}
-                onClick={() => {
-                  onChangeWork((current) => {
-                    const next = { ...current };
-                    delete next.portraitImageId;
-                    return next;
-                  });
-                  setNotice('대표 지정을 해제했어요.');
-                }}
-              >
-                <CloseIcon size={18} aria-hidden="true" />
-                {'대표 이미지 해제'}
-              </button>
-            )}
-          </div>
-        </ActionMenu>
-      </div>
-      <div className="package-portrait-identity">{children}</div>
-      <input
-        ref={fileInput}
-        type="file"
-        hidden
-        accept={PACKAGE_IMAGE_MIMES.join(',')}
-        aria-label="대표 이미지 업로드"
-        disabled={disabled || busy}
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = '';
-          if (file) void uploadPortrait(file);
-        }}
-      />
-      {(busy || notice || error) && (
-        <div className="package-portrait-status">
-          {busy && <LoadingState presentation="inline" label="대표 이미지를 업로드하고 있어요…" />}
-          {notice && <NoticeBanner>{notice}</NoticeBanner>}
-          {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
-        </div>
-      )}
-    </section>
-  );
 }
 
 export function NativeWorkFields({
@@ -293,14 +158,50 @@ export function NativeWorkFields({
 
           <aside className="studio-dossier-rail" aria-label="작품 개요와 설정">
             <div className="studio-dossier-identity">
-              <NativeWorkPortraitEditor
-                contentId={saved?.id ?? 'new-work'}
-                revision={saved?.revision ?? 1}
-                title={value.title}
-                work={work}
+              <GenericPortraitEditor
+                scope={`${saved?.id ?? 'new-work'}@${saved?.revision ?? 1}`}
+                previewContent={{
+                  format: NATIVE_WORK_FORMAT,
+                  id: saved?.id ?? 'new-work',
+                  revision: saved?.revision ?? 1,
+                  title: value.title,
+                  description: '',
+                  kind: 'bot',
+                  work,
+                }}
+                images={work.images}
+                portraitImageId={work.portraitImageId}
                 disabled={disabled}
-                onChangeWork={updateWork}
-                onBusyChange={onPortraitBusy}
+                onDirtyChange={onPortraitBusy}
+                onAddPortrait={(image) =>
+                  updateWork((current) => ({
+                    ...current,
+                    images: [...current.images, image],
+                    portraitImageId: image.id,
+                  }))
+                }
+                onSelectPortrait={(imageId) => {
+                  let widenedUse = false;
+                  updateWork((current) => ({
+                    ...current,
+                    images: current.images.map((img) => {
+                      if (img.id === imageId && img.allowedUse === 'inline') {
+                        widenedUse = true;
+                        return { ...img, allowedUse: 'both' };
+                      }
+                      return img;
+                    }),
+                    portraitImageId: imageId,
+                  }));
+                  return { widenedUse };
+                }}
+                onClearPortrait={() =>
+                  updateWork((current) => {
+                    const next = { ...current };
+                    delete next.portraitImageId;
+                    return next;
+                  })
+                }
               >
                 <div className="studio-dossier-meta">
                   {folder && (
@@ -334,7 +235,7 @@ export function NativeWorkFields({
                     </div>
                   </dl>
                 </div>
-              </NativeWorkPortraitEditor>
+              </GenericPortraitEditor>
             </div>
 
             <NativeWorkPolicySection
@@ -505,6 +406,23 @@ export function NativeWorkFields({
                     value={{
                       instructions: work.translationInstructionsMd ?? '',
                       terms: work.extraTranslationTerms ?? [],
+                    }}
+                    generateContext={{
+                      kind: 'bot',
+                      title: value.title,
+                      description: work.premiseMd,
+                      personality: '',
+                      scenario: work.worldMd,
+                      firstMessage: work.openings[0]?.textMd ?? '',
+                      loreExcerpt: buildNativeDocumentsExcerpt(
+                        (work.documents ?? []).map((doc) => ({
+                          id: doc.id,
+                          title: doc.title,
+                          textMd: doc.textMd,
+                          mode: doc.mode === 'canon' ? 'always' : 'on-demand',
+                          enabled: true,
+                        }))
+                      ),
                     }}
                     onChange={(guide) =>
                       updateWork((current) => {

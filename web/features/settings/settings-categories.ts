@@ -241,9 +241,9 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       group: 'creation',
       aliases: ['새 채팅 기본값', '작업 동작'],
       destinations: [
-        ...fields('새 채팅', 'mainLimit', 'webSearch', 'storyUi', 'storyStyle'),
+        ...fields('새 채팅', 'mainLimit', 'storyUi', 'storyStyle'),
         { label: '생성과 표시', target: 'generationDisplay' },
-        ...fields('생성과 표시', 'assets', 'titleLanguage'),
+        ...fields('생성과 표시', 'webSearch', 'assets', 'titleLanguage'),
         ...fields('', 'inputSuggestion'),
         { label: '번역 정책', aliases: ['자동 번역', '번역 작업'], target: 'translationPolicy' },
         ...fields(

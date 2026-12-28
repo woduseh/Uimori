@@ -1,9 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import type {
-  NarrativeEntity,
-  NarrativeEpistemic,
-  VisibilityRule,
-} from '../../../core/narrative-entities.js';
+import type { NarrativeEntity, NarrativeEpistemic } from '../../../core/narrative-entities.js';
 import {
   NATIVE_VISUAL_ROLES,
   NATIVE_VISUAL_USES,
@@ -14,9 +10,9 @@ import {
 } from '../../../core/native-work.js';
 import { packageImageBlobUrl, type PackageImage } from '../../../core/package-images.js';
 import { Badge } from '../../ui/Badge.js';
-import { Chip } from '../../ui/Chip.js';
 import { CheckIcon, CopyIcon, DeleteIcon } from '../../ui/ui-icons.js';
 import { VISIBILITY_KIND_LABELS } from '../story/narrative-labels.js';
+import { VisibilityRuleEditor } from './VisibilityRuleEditor.js';
 import { VISUAL_ROLE_LABELS, VISUAL_USE_LABELS } from './visual-labels.js';
 
 const SAFE_OUTFIT_ID_RE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
@@ -35,10 +31,6 @@ export function hasAssetExtraMeta(asset: NativeVisualAsset): boolean {
       asset.framing ||
       asset.alt
   );
-}
-
-function toggleId(list: readonly string[], id: string): string[] {
-  return list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
 }
 
 export function NativeWorkAssetInspector({
@@ -85,7 +77,6 @@ export function NativeWorkAssetInspector({
   const outfitListId = useId();
   const [outfitDraft, setOutfitDraft] = useState('');
   const [outfitError, setOutfitError] = useState<string | null>(null);
-  const [visibilityHint, setVisibilityHint] = useState<string | null>(null);
 
   const selectedImageId = selectedImage.id;
   const selectedOutfitId = selectedAsset?.outfitId ?? '';
@@ -93,7 +84,6 @@ export function NativeWorkAssetInspector({
   useEffect(() => {
     setOutfitDraft(selectedImageId ? selectedOutfitId : '');
     setOutfitError(null);
-    setVisibilityHint(null);
   }, [selectedImageId, selectedOutfitId]);
 
   const selectedLinkedEntity = selectedAsset?.entityId
@@ -114,9 +104,6 @@ export function NativeWorkAssetInspector({
     }
     return parts.join(', ');
   }, [selectedAsset, entityById]);
-
-  const selectedVisibilityKind: VisibilityRule['kind'] =
-    selectedAsset?.visibility?.kind ?? 'public';
 
   return (
     <aside
@@ -472,164 +459,28 @@ export function NativeWorkAssetInspector({
             </label>
 
             <div className="studio-sub-group">
-              <label>
-                <span>{'공개 조건'}</span>
-                <select
-                  aria-label="에셋 공개 조건"
-                  disabled={disabled}
-                  value={selectedVisibilityKind}
-                  onChange={(event) => {
-                    const kind = event.target.value as VisibilityRule['kind'];
-                    setVisibilityHint(null);
-                    if (kind === 'public') {
-                      onUpdateVisuals(
-                        selectedImage.id,
-                        selectedRoleInfo.inferredRole,
-                        (current) => {
-                          const next = { ...current };
-                          delete next.visibility;
-                          return next;
-                        }
-                      );
-                      return;
-                    }
-                    if (kind === 'author-only') {
-                      onUpdateVisuals(
-                        selectedImage.id,
-                        selectedRoleInfo.inferredRole,
-                        (current) => ({
-                          ...current,
-                          visibility: { kind: 'author-only' },
-                        })
-                      );
-                      return;
-                    }
-                    if (kind === 'known-by') {
-                      const fallbackId =
-                        selectedAsset?.entityId ?? characters[0]?.id ?? activeEntities[0]?.id;
-                      if (!fallbackId) {
-                        setVisibilityHint(
-                          '인물과 세계 탭에서 먼저 인물을 추가한 뒤 지정할 수 있어요.'
-                        );
-                        return;
-                      }
-                      onUpdateVisuals(
-                        selectedImage.id,
-                        selectedRoleInfo.inferredRole,
-                        (current) => ({
-                          ...current,
-                          visibility: { kind: 'known-by', entityIds: [fallbackId] },
-                        })
-                      );
-                      return;
-                    }
-                    if (kind === 'requires-secret') {
-                      const firstSecretId = epistemics[0]?.id;
-                      if (!firstSecretId) {
-                        setVisibilityHint(
-                          '인물과 세계 탭의 비밀과 인식에서 먼저 비밀을 추가해 주세요.'
-                        );
-                        return;
-                      }
-                      onUpdateVisuals(
-                        selectedImage.id,
-                        selectedRoleInfo.inferredRole,
-                        (current) => ({
-                          ...current,
-                          visibility: { kind: 'requires-secret', secretId: firstSecretId },
-                        })
-                      );
-                    }
-                  }}
-                >
-                  {(['public', 'known-by', 'requires-secret', 'author-only'] as const).map(
-                    (kind) => (
-                      <option key={kind} value={kind}>
-                        {VISIBILITY_KIND_LABELS[kind]}
-                      </option>
-                    )
-                  )}
-                </select>
-              </label>
-
-              {visibilityHint && (
-                <p className="entity-helper-text" role="status">
-                  {visibilityHint}
-                </p>
-              )}
-
-              {selectedAsset?.visibility?.kind === 'known-by' &&
-                (characters.length > 0 || activeEntities.length > 0) && (
-                  <div className="native-chip-picker" role="group" aria-label="인지 인물">
-                    {(characters.length > 0 ? characters : activeEntities).map((entity) => {
-                      const activeIds =
-                        selectedAsset.visibility?.kind === 'known-by'
-                          ? selectedAsset.visibility.entityIds
-                          : [];
-                      const active = activeIds.includes(entity.id);
-                      return (
-                        <Chip
-                          key={entity.id}
-                          aria-pressed={active}
-                          disabled={disabled}
-                          onClick={() => {
-                            const nextIds = toggleId(activeIds, entity.id);
-                            if (nextIds.length === 0) {
-                              setVisibilityHint(
-                                '특정 인물만 공개 조건에는 최소 1명의 인물이 필요해요.'
-                              );
-                              return;
-                            }
-                            setVisibilityHint(null);
-                            onUpdateVisuals(
-                              selectedImage.id,
-                              selectedRoleInfo.inferredRole,
-                              (current) => ({
-                                ...current,
-                                visibility: { kind: 'known-by', entityIds: nextIds },
-                              })
-                            );
-                          }}
-                        >
-                          {entity.name}
-                        </Chip>
-                      );
-                    })}
-                  </div>
-                )}
-
-              {selectedAsset?.visibility?.kind === 'requires-secret' &&
-                (epistemics.length > 0 ? (
-                  <label>
-                    <span>{'연동 비밀'}</span>
-                    <select
-                      aria-label="에셋 연동 비밀"
-                      disabled={disabled}
-                      value={selectedAsset.visibility.secretId}
-                      onChange={(event) => {
-                        const secretId = event.target.value;
-                        onUpdateVisuals(
-                          selectedImage.id,
-                          selectedRoleInfo.inferredRole,
-                          (current) => ({
-                            ...current,
-                            visibility: { kind: 'requires-secret', secretId },
-                          })
-                        );
-                      }}
-                    >
-                      {epistemics.map((ep) => (
-                        <option key={ep.id} value={ep.id}>
-                          {ep.title}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <p className="entity-helper-text">
-                    {`연동된 비밀 ID: ${selectedAsset.visibility.secretId}`}
-                  </p>
-                ))}
+              <VisibilityRuleEditor
+                key={selectedImage.id}
+                value={selectedAsset?.visibility}
+                entities={characters.length > 0 ? characters : activeEntities}
+                epistemics={epistemics}
+                disabled={disabled}
+                label="공개 조건"
+                selectAriaLabel="에셋 공개 조건"
+                secretLabel="연동 비밀"
+                secretSelectAriaLabel="에셋 연동 비밀"
+                defaultKnownByEntityId={
+                  selectedAsset?.entityId ?? characters[0]?.id ?? activeEntities[0]?.id
+                }
+                onChange={(next) =>
+                  onUpdateVisuals(selectedImage.id, selectedRoleInfo.inferredRole, (current) => {
+                    const copy = { ...current };
+                    if (next.kind === 'public') delete copy.visibility;
+                    else copy.visibility = next;
+                    return copy;
+                  })
+                }
+              />
             </div>
           </div>
         </details>
