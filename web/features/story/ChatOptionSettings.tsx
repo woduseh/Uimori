@@ -23,6 +23,12 @@ import {
   type PromptControl,
   type PromptValue,
 } from '../../../core/risu-prompt.js';
+import type { SavedPromptCombination } from '../../../core/product.js';
+import {
+  matchingPromptCombination,
+  mergePromptCombinationFixedValues,
+} from '../../../core/prompt-combinations.js';
+import { refValue } from '../library/content-ref.js';
 import { useQueryClient } from '@tanstack/react-query';
 import { useChatOptions } from './useChatOptions.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -58,6 +64,7 @@ type Props = {
   chatId: string;
   active: boolean;
   disabled: boolean;
+  combinations?: SavedPromptCombination[];
   isNativeWork?: boolean;
   workspaceRevision?: number;
   promptRevision?: string;
@@ -245,6 +252,17 @@ export function ChatOptionSettings(props: Props) {
 
   const legacyPresetWithNativeWork =
     Boolean(props.isNativeWork) && !isNativeCreativeProgram(base.program);
+  const combinations = props.combinations ?? [];
+  const promptControlIds = new Set(promptControls(base.program).map((control) => control.id));
+  const hasPromptFixedOverrides = Object.keys(fixed).some((id) => promptControlIds.has(id));
+  const matchedCombination = combinations.length
+    ? matchingPromptCombination(combinations, base.program, { ...base.globalValues, ...fixed })
+    : null;
+  const comboValue = matchedCombination
+    ? refValue(matchedCombination)
+    : hasPromptFixedOverrides
+      ? 'custom'
+      : 'default';
 
   return (
     <>
@@ -285,6 +303,43 @@ export function ChatOptionSettings(props: Props) {
               ]}
               onChange={setScope}
             />
+            {scope === 'fixed' && combinations.length > 0 && (
+              <label className="chat-options-preset-row">
+                <span>{'옵션 프리셋'}</span>
+                <select
+                  aria-label={'채팅 옵션 프리셋'}
+                  value={comboValue}
+                  disabled={blocked || conflict}
+                  onChange={(event) => {
+                    const chosen = event.target.value;
+                    if (chosen === 'custom') return;
+                    if (chosen === 'default') {
+                      const nextFixed = mergePromptCombinationFixedValues(base.program, fixed, {});
+                      setDraft((previous) => editOptionDraft(base, previous, 'fixed', nextFixed));
+                      return;
+                    }
+                    const item = combinations.find((entry) => refValue(entry) === chosen);
+                    if (!item) return;
+                    const nextFixed = mergePromptCombinationFixedValues(
+                      base.program,
+                      fixed,
+                      item.values
+                    );
+                    setDraft((previous) => editOptionDraft(base, previous, 'fixed', nextFixed));
+                  }}
+                >
+                  <option value="default">{'기본 설정 따르기'}</option>
+                  <option value="custom" disabled>
+                    {'사용자 설정'}
+                  </option>
+                  {combinations.map((item) => (
+                    <option key={refValue(item)} value={refValue(item)}>
+                      {item.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
           <section aria-label={'창작 옵션 값'}>
             <SelectiveValues

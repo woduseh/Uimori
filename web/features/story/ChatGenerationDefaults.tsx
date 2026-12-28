@@ -31,6 +31,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useModelSelection } from '../providers/model-selection.js';
 import { StoryUiStyleSelect } from '../reader/StoryUiStyleSelect.js';
 import { InputSuggestionSettingsPanel } from './InputSuggestionSettingsPanel.js';
+import { modelOptionLabel } from './storyLabels.js';
 import { MainCallLimitField } from '../settings/MainCallLimitField.js';
 import { SettingLabel, settingFields } from '../settings/setting-fields.js';
 import type { SettingTarget } from '../settings/settings-categories.js';
@@ -380,6 +381,7 @@ export function ChatGenerationDefaults() {
 
           <GenerationGroup title="다음 입력 제안" target="inputSuggestion">
             <InputSuggestionSettingsPanel
+              library={library}
               models={library ? selectableModels : undefined}
               modelsFailed={libraryQuery.isError}
             />
@@ -609,7 +611,10 @@ export function ChatGenerationDefaults() {
                 )}
                 {selectableModels.map((model) => (
                   <option key={model.id} value={model.id}>
-                    {model.title}
+                    {modelOptionLabel(model, library, {
+                      includeAsync: true,
+                      candidates: selectableModels,
+                    })}
                   </option>
                 ))}
               </select>
@@ -717,7 +722,10 @@ export function ChatGenerationDefaults() {
                     )}
                     {selectableModels.map((model) => (
                       <option key={model.id} value={model.id}>
-                        {model.title}
+                        {modelOptionLabel(model, library, {
+                          includeAsync: true,
+                          candidates: selectableModels,
+                        })}
                       </option>
                     ))}
                   </select>

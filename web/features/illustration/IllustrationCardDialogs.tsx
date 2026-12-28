@@ -400,18 +400,30 @@ export function IllustrationRedrawDialog({
   );
 }
 
+export type IllustrationPromoteTarget = {
+  id: string;
+  images: { id: string; url: string; caption?: string }[];
+};
+
 export function IllustrationPromoteDialog({
   chatId,
   picture,
+  initialImageId,
   onClose,
   onPromoted,
 }: {
   chatId: string;
-  picture?: Illustration;
+  picture?: IllustrationPromoteTarget;
+  initialImageId?: string;
   onClose: () => void;
   onPromoted: (notice: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const images = picture?.images ?? [];
+  const [selectedImageId, setSelectedImageId] = useState(
+    () => initialImageId ?? images[0]?.id ?? ''
+  );
+  const selectedImage = images.find((image) => image.id === selectedImageId) ?? images[0];
   const [promoteRole, setPromoteRole] = useState<IllustrationReferenceRole>('character');
   const [promoteProfileId, setPromoteProfileId] = useState('');
   const [promoteOutfitValue, setPromoteOutfitValue] = useState('');
@@ -447,9 +459,9 @@ export function IllustrationPromoteDialog({
         title={'레퍼런스로 승격'}
         className="illustration-promote-dialog"
       >
-        {picture?.images[0] && (
+        {selectedImage && (
           <div className="illustration-promote-preview">
-            <img src={picture.images[0].url} alt={picture.images[0].caption || '승격할 삽화'} />
+            <img src={selectedImage.url} alt={selectedImage.caption || '승격할 삽화'} />
             <div className="illustration-promote-preview-actions">
               <button
                 type="button"
@@ -464,6 +476,35 @@ export function IllustrationPromoteDialog({
                 {'이 컷을 채팅 참고 이미지로 등록해 다음 생성에서 일관성을 유지해요.'}
               </p>
             </div>
+          </div>
+        )}
+        {images.length > 1 && (
+          <div
+            className="illustration-preview-assign-variants"
+            role="group"
+            aria-label={'승격할 삽화 컷 선택'}
+          >
+            {images.map((image, index) => {
+              const isSelected = image.id === selectedImage?.id;
+              return (
+                <button
+                  key={image.id}
+                  type="button"
+                  className={`illustration-preview-assign-variant${isSelected ? ' is-selected' : ''}`}
+                  aria-label={`컷 ${index + 1} 선택`}
+                  aria-pressed={isSelected}
+                  disabled={promoteAction.busy}
+                  onClick={() => {
+                    if (image.id !== selectedImage?.id) {
+                      setSelectedImageId(image.id);
+                      setPromoteCrop(undefined);
+                    }
+                  }}
+                >
+                  <img src={image.url} alt="" loading="lazy" decoding="async" />
+                </button>
+              );
+            })}
           </div>
         )}
         <div className="illustration-promote-roles" role="group" aria-label={'승격할 참고 역할'}>
@@ -539,9 +580,9 @@ export function IllustrationPromoteDialog({
           <button
             type="button"
             className="primary"
-            disabled={promoteAction.busy || !picture?.images[0]}
+            disabled={promoteAction.busy || !picture || !selectedImage}
             onClick={() => {
-              if (!picture?.images[0]) return;
+              if (!picture || !selectedImage) return;
               const [outfitProfileId, outfitId] =
                 promoteRole === 'outfit' && promoteOutfitValue
                   ? promoteOutfitValue.split('::')
@@ -555,7 +596,7 @@ export function IllustrationPromoteDialog({
                   setPromoteError(null);
                   await callEndpoint(illustrationEndpoints.promoteReference, {
                     id: picture.id,
-                    imageId: picture.images[0].id,
+                    imageId: selectedImage.id,
                     role: promoteRole,
                     ...(targetProfileId ? { profileId: targetProfileId } : {}),
                     ...(outfitId ? { outfitId } : {}),
@@ -574,11 +615,11 @@ export function IllustrationPromoteDialog({
           </button>
         </div>
       </Dialog>
-      {promoteCropOpen && picture?.images[0] && (
+      {promoteCropOpen && selectedImage && (
         <IllustrationCropDialog
           open={promoteCropOpen}
-          imageUrl={picture.images[0].url}
-          imageTitle={picture.images[0].caption || '생성 삽화'}
+          imageUrl={selectedImage.url}
+          imageTitle={selectedImage.caption || '생성 삽화'}
           initialCrop={promoteCrop}
           onApply={setPromoteCrop}
           onClose={() => setPromoteCropOpen(false)}
@@ -588,21 +629,33 @@ export function IllustrationPromoteDialog({
   );
 }
 
+export type IllustrationPresetPreviewTarget = {
+  id?: string;
+  preset?: { id: string } | null;
+  images: { id: string; url: string; hash: string; caption?: string }[];
+};
+
 export function IllustrationPresetPreviewAssignDialog({
   chatId,
   botId,
   picture,
+  initialImageId,
   onClose,
   onAssigned,
 }: {
   chatId: string;
   botId?: string;
-  picture: Illustration;
+  picture: IllustrationPresetPreviewTarget;
+  initialImageId?: string;
   onClose: () => void;
   onAssigned: (notice: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [selectedImageIndex, setSelectedImageIndex] = useState(() => {
+    if (!initialImageId) return 0;
+    const found = picture.images.findIndex((image) => image.id === initialImageId);
+    return found >= 0 ? found : 0;
+  });
   const [presetId, setPresetId] = useState('');
   const [assignError, setAssignError] = useState<string | null>(null);
   const assignAction = useAction();

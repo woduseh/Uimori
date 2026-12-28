@@ -1,9 +1,4 @@
-import {
-  type InfiniteData,
-  keepPreviousData,
-  useInfiniteQuery,
-  useQuery,
-} from '@tanstack/react-query';
+import { type InfiniteData, keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { UserPlus } from 'lucide-react';
 import {
   type ReactNode,
@@ -19,8 +14,6 @@ import type {
   IllustrationGalleryItem,
   IllustrationGalleryResponse,
 } from '../../../core/illustration-gallery.js';
-import type { IllustrationPresetCatalog } from '../../../core/illustration-presets.js';
-import type { IllustrationReferenceRole } from '../../../core/illustration.js';
 import type { ReaderDestination } from '../../../core/reader-target.js';
 import {
   packageImageBlobUrl,
@@ -42,7 +35,6 @@ import { DestinationHeader } from '../../ui/DestinationHeader.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
   BackIcon,
-  CheckIcon,
   CloseIcon,
   DeleteIcon,
   DownloadIcon,
@@ -54,14 +46,12 @@ import {
   PreviousIcon,
   SearchIcon,
 } from '../../ui/ui-icons.js';
-import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { LibraryCategoryTabs } from '../library/LibraryCategoryTabs.js';
 import type { LibraryTab } from '../workspace/workspace-nav-reducer.js';
 import {
-  ILLUSTRATION_GENERATOR_META,
-  illustrationPresetSelectGroups,
-  postIllustrationPresetOrganization,
-} from './illustration-preset-ui.js';
+  IllustrationPresetPreviewAssignDialog,
+  IllustrationPromoteDialog,
+} from './IllustrationCardDialogs.js';
 import './IllustrationGallery.css';
 import { EmptyState } from '../../ui/EmptyState.js';
 
@@ -71,12 +61,6 @@ const GENERATOR_LABELS: Record<string, string> = {
   codex: 'Codex',
   nanobanana: 'Nano Banana',
   fixture: '테스트',
-};
-
-const REFERENCE_ROLE_LABELS: Record<IllustrationReferenceRole, string> = {
-  character: '인물 레퍼런스',
-  style: '화풍 레퍼런스',
-  outfit: '복장 레퍼런스',
 };
 
 function generatorLabel(id: string): string {
@@ -186,11 +170,10 @@ export function IllustrationGallery({
   const [notice, setNotice] = useState<string | null>(null);
 
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
-  const [promoteRole, setPromoteRole] = useState<IllustrationReferenceRole>('character');
-  const [promoting, setPromoting] = useState(false);
-  const [previewPresetId, setPreviewPresetId] = useState('');
-  const previewInitImageIdRef = useRef<string | null>(null);
-  const [assigningPreview, setAssigningPreview] = useState(false);
+  const [promoteTarget, setPromoteTarget] = useState<IllustrationGalleryItem | null>(null);
+  const [previewAssignTarget, setPreviewAssignTarget] = useState<IllustrationGalleryItem | null>(
+    null
+  );
   const [openingScene, setOpeningScene] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<IllustrationGalleryItem | null>(null);
@@ -271,59 +254,6 @@ export function IllustrationGallery({
   const selectedItem = selectedIndex >= 0 ? items[selectedIndex]! : null;
   const hasNext = selectedIndex + 1 < items.length || Boolean(nextCursor);
 
-  const presetCatalogQuery = useQuery<IllustrationPresetCatalog>({
-    queryKey: queryKeys.illustrationPresets,
-    enabled: Boolean(selectedItem),
-    queryFn: ({ signal }) =>
-      callEndpoint(
-        illustrationEndpoints.listPresets,
-        undefined,
-        signal
-      ) as unknown as Promise<IllustrationPresetCatalog>,
-  });
-  const presetCatalog = presetCatalogQuery.data ?? null;
-  const presetSelectGroups = useMemo(
-    () => illustrationPresetSelectGroups(presetCatalog),
-    [presetCatalog]
-  );
-
-  useEffect(() => {
-    if (!selectedItem || !presetCatalog?.presets.length) return;
-    const liveIds = new Set(presetCatalog.presets.map((preset) => preset.id));
-    if (
-      previewInitImageIdRef.current === selectedItem.imageId &&
-      previewPresetId &&
-      liveIds.has(previewPresetId)
-    ) {
-      return;
-    }
-    previewInitImageIdRef.current = selectedItem.imageId;
-    if (selectedItem.presetId && liveIds.has(selectedItem.presetId)) {
-      setPreviewPresetId(selectedItem.presetId);
-    } else if (
-      presetCatalog.preferences.defaultPresetId &&
-      liveIds.has(presetCatalog.preferences.defaultPresetId)
-    ) {
-      setPreviewPresetId(presetCatalog.preferences.defaultPresetId);
-    } else {
-      setPreviewPresetId(presetCatalog.presets[0]!.id);
-    }
-  }, [selectedItem, presetCatalog, previewPresetId]);
-
-  const effectivePreviewPreset = useMemo(() => {
-    if (!presetCatalog?.presets.length) return null;
-    return (
-      presetCatalog.presets.find((preset) => preset.id === previewPresetId) ??
-      presetCatalog.presets[0] ??
-      null
-    );
-  }, [presetCatalog, previewPresetId]);
-  const isCurrentPresetPreview = Boolean(
-    selectedItem &&
-      effectivePreviewPreset &&
-      presetCatalog?.preferences.presetPreviews[effectivePreviewPreset.id] === selectedItem.hash
-  );
-
   const step = useCallback(
     async (direction: -1 | 1) => {
       const neighbor = items[selectedIndex + direction];
@@ -345,7 +275,15 @@ export function IllustrationGallery({
   useEffect(() => {
     if (!selectedItem) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (confirmDelete || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey)
+      if (
+        confirmDelete ||
+        promoteTarget ||
+        previewAssignTarget ||
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      )
         return;
       if (event.target instanceof Element && event.target.closest('input, textarea, select'))
         return;
@@ -356,7 +294,7 @@ export function IllustrationGallery({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedItem, step, confirmDelete]);
+  }, [selectedItem, step, confirmDelete, promoteTarget, previewAssignTarget]);
 
   const hasFilters = Boolean(chatId || botId || generator || presetId || debouncedQuery);
 
@@ -368,52 +306,6 @@ export function IllustrationGallery({
     setQueryText('');
     setDebouncedQuery('');
     onClearInitialChat?.();
-  }
-
-  async function promoteSelected(item: IllustrationGalleryItem) {
-    if (promoting) return;
-    setPromoting(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await callEndpoint(illustrationEndpoints.promoteReference, {
-        id: item.id,
-        imageId: item.imageId,
-        role: promoteRole,
-      });
-      void appQueryClient.invalidateQueries({
-        queryKey: queryKeys.illustrationReferences(item.chatId),
-      });
-      setNotice(`「${item.chatTitle}」 채팅의 ${REFERENCE_ROLE_LABELS[promoteRole]}로 등록했어요.`);
-    } catch (caught) {
-      setError(toUiMessage(caught, '레퍼런스로 승격하지 못했어요.'));
-    } finally {
-      setPromoting(false);
-    }
-  }
-
-  async function assignPresetPreview(item: IllustrationGalleryItem) {
-    if (assigningPreview || !effectivePreviewPreset) return;
-    setAssigningPreview(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await postIllustrationPresetOrganization({
-        action: 'set-preview',
-        presetId: effectivePreviewPreset.id,
-        imageHash: item.hash,
-      });
-      await appQueryClient.invalidateQueries({
-        queryKey: queryKeys.illustrationPresets,
-      });
-      setNotice(
-        `「${illustrationPresetTitle(effectivePreviewPreset)}」 프리셋의 그림체 미리보기로 등록했어요.`
-      );
-    } catch (caught) {
-      setError(toUiMessage(caught, '프리셋 미리보기로 등록하지 못했어요.'));
-    } finally {
-      setAssigningPreview(false);
-    }
   }
 
   async function openScene(target: IllustrationGalleryItem) {
@@ -904,76 +796,29 @@ export function IllustrationGallery({
                   )}
 
                   <div className="gallery-lightbox-actions">
-                    <div className="gallery-promote-row">
-                      <select
-                        aria-label={'레퍼런스 역할'}
-                        value={promoteRole}
-                        onChange={(event) =>
-                          setPromoteRole(event.target.value as IllustrationReferenceRole)
-                        }
-                      >
-                        {(Object.keys(REFERENCE_ROLE_LABELS) as IllustrationReferenceRole[]).map(
-                          (role) => (
-                            <option key={role} value={role}>
-                              {REFERENCE_ROLE_LABELS[role]}
-                            </option>
-                          )
-                        )}
-                      </select>
+                    <div className="gallery-secondary-actions">
                       <button
                         type="button"
                         className="secondary"
-                        disabled={promoting}
-                        onClick={() => void promoteSelected(selectedItem)}
+                        onClick={() => {
+                          setError(null);
+                          setPromoteTarget(selectedItem);
+                        }}
                       >
                         <UserPlus size={16} aria-hidden="true" />
-                        <span>{promoting ? '등록 중…' : '레퍼런스로 승격'}</span>
+                        <span>{'레퍼런스로 승격'}</span>
                       </button>
-                    </div>
-
-                    {presetCatalog && presetCatalog.presets.length > 0 && (
-                      <div className="gallery-promote-row">
-                        <select
-                          aria-label={'미리보기를 등록할 화풍 프리셋'}
-                          value={effectivePreviewPreset?.id ?? ''}
-                          disabled={assigningPreview}
-                          onChange={(event) => setPreviewPresetId(event.target.value)}
-                        >
-                          {presetSelectGroups.map((group) => (
-                            <optgroup key={group.key} label={group.label}>
-                              {group.presets.map((preset) => (
-                                <option key={preset.id} value={preset.id}>
-                                  {`${illustrationPresetTitle(preset)} (${ILLUSTRATION_GENERATOR_META[preset.generator].shortLabel})`}
-                                </option>
-                              ))}
-                            </optgroup>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={
-                            assigningPreview || !effectivePreviewPreset || isCurrentPresetPreview
-                          }
-                          onClick={() => void assignPresetPreview(selectedItem)}
-                        >
-                          {isCurrentPresetPreview ? (
-                            <CheckIcon size={16} aria-hidden="true" />
-                          ) : (
-                            <ImagesIcon size={16} aria-hidden="true" />
-                          )}
-                          <span>
-                            {assigningPreview
-                              ? '등록 중…'
-                              : isCurrentPresetPreview
-                                ? '미리보기 사용 중'
-                                : '프리셋 미리보기'}
-                          </span>
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="gallery-secondary-actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          setError(null);
+                          setPreviewAssignTarget(selectedItem);
+                        }}
+                      >
+                        <ImagesIcon size={16} aria-hidden="true" />
+                        <span>{'프리셋 미리보기로 등록'}</span>
+                      </button>
                       <button
                         type="button"
                         className="secondary"
@@ -1011,6 +856,53 @@ export function IllustrationGallery({
           </div>
         )}
       </Dialog>
+
+      {promoteTarget && (
+        <IllustrationPromoteDialog
+          chatId={promoteTarget.chatId}
+          picture={{
+            id: promoteTarget.id,
+            images: [
+              {
+                id: promoteTarget.imageId,
+                url: promoteTarget.url,
+                caption: promoteTarget.caption || undefined,
+              },
+            ],
+          }}
+          initialImageId={promoteTarget.imageId}
+          onClose={() => setPromoteTarget(null)}
+          onPromoted={(message) => {
+            setPromoteTarget(null);
+            setNotice(message);
+          }}
+        />
+      )}
+
+      {previewAssignTarget && (
+        <IllustrationPresetPreviewAssignDialog
+          chatId={previewAssignTarget.chatId}
+          botId={previewAssignTarget.botId || undefined}
+          picture={{
+            id: previewAssignTarget.id,
+            preset: previewAssignTarget.presetId ? { id: previewAssignTarget.presetId } : null,
+            images: [
+              {
+                id: previewAssignTarget.imageId,
+                url: previewAssignTarget.url,
+                hash: previewAssignTarget.hash,
+                caption: previewAssignTarget.caption || undefined,
+              },
+            ],
+          }}
+          initialImageId={previewAssignTarget.imageId}
+          onClose={() => setPreviewAssignTarget(null)}
+          onAssigned={(message) => {
+            setPreviewAssignTarget(null);
+            setNotice(message);
+          }}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(confirmDelete)}

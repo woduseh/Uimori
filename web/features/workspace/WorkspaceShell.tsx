@@ -101,6 +101,7 @@ export function WorkspaceShell() {
     setOptionsDirty,
     optionsBusy,
     setOptionsBusy,
+    creativePresets,
     chatsByBot,
     mainAvailable,
     sceneDeletion,
@@ -471,6 +472,7 @@ export function WorkspaceShell() {
             open={optionsVisible}
             tabs={renderSidePanelTabs('창작 옵션 닫기')}
             workspace={s.promptWorkspace}
+            combinations={creativePresets}
             isNativeWork={s.detail?.reader.isNativeWork}
             promptRevision={`${s.detail?.profile?.revision ?? 0}:${s.pinnedPromptRevision ?? 0}`}
             disabled={

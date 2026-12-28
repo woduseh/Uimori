@@ -5,15 +5,20 @@ import {
   MAX_ILLUSTRATION_OUTFIT_PROMPT_CHARS,
 } from '#contracts';
 import type { IllustrationOutfitSlot } from '../../../core/illustration.js';
-import { ImagePlus, Plus, Search, Trash2, Unlink } from 'lucide-react';
+import { Crop, ImagePlus, Plus, Search, Trash2, Unlink } from 'lucide-react';
 import { useState } from 'react';
 import {
   MAX_ILLUSTRATION_PROFILES,
   illustrationProfileNameKey,
   type IllustrationAppearanceProfile,
 } from '../../../core/illustration-profiles.js';
-import type { PackageImage } from '../../../core/package-images.js';
+import {
+  packageImageBlobUrl,
+  packageImageThumbnailUrl,
+  type PackageImage,
+} from '../../../core/package-images.js';
 import { IconButton } from '../../ui/IconButton.js';
+import { IllustrationCropDialog } from './IllustrationCropDialog.js';
 import { ImageChoiceDialog } from './ImageChoiceDialog.js';
 import { NativeDeleteDialog } from '../library/NativeDeleteDialog.js';
 
@@ -40,6 +45,7 @@ export function IllustrationAppearanceEditor({
   onChange: (value: IllustrationAppearanceProfile[]) => void;
 }) {
   const [picking, setPicking] = useState<string | null>(null);
+  const [cropping, setCropping] = useState<string | null>(null);
   const [removing, setRemoving] = useState<IllustrationAppearanceProfile | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(APPEARANCE_PAGE_SIZE);
@@ -49,6 +55,14 @@ export function IllustrationAppearanceEditor({
       value.map((profile) => (profile.id === id ? applyProfilePatch(profile, change) : profile))
     );
   const selected = value.find((profile) => profile.id === picking);
+  const croppingProfile = value.find((profile) => profile.id === cropping);
+  const croppingImage = croppingProfile
+    ? images.find(
+        (item) =>
+          item.id === croppingProfile.referenceImageId ||
+          item.title === croppingProfile.referenceImageId
+      )
+    : undefined;
   const normalizedQuery = illustrationProfileNameKey(searchQuery);
   const showSearch = value.length >= 6 || normalizedQuery.length > 0;
   const filteredProfiles = normalizedQuery
@@ -98,11 +112,22 @@ export function IllustrationAppearanceEditor({
                 onClick={() => setPicking(profile.id)}
               >
                 {image ? (
-                  <img src={`/api/package-image-blobs/${image.blobHash}`} alt={image.title} />
+                  <img
+                    src={packageImageThumbnailUrl(packageImageBlobUrl(image.blobHash))}
+                    alt={image.title}
+                  />
                 ) : (
                   <ImagePlus size={24} aria-hidden="true" />
                 )}
               </button>
+              {image && (
+                <IconButton
+                  icon={Crop}
+                  className={profile.referenceCrop ? 'primary' : 'secondary'}
+                  label={profile.referenceCrop ? '크롭 영역 변경' : '영역 크롭'}
+                  onClick={() => setCropping(profile.id)}
+                />
+              )}
               {profile.referenceImageId && (
                 <IconButton
                   icon={Unlink}
@@ -197,7 +222,7 @@ export function IllustrationAppearanceEditor({
           id: image.id,
           title: image.title,
           description: image.description,
-          url: `/api/package-image-blobs/${image.blobHash}`,
+          url: packageImageThumbnailUrl(packageImageBlobUrl(image.blobHash)),
         }))}
         selectedId={
           images.find(
@@ -211,6 +236,16 @@ export function IllustrationAppearanceEditor({
         }}
         onClose={() => setPicking(null)}
       />
+      {croppingProfile && croppingImage && (
+        <IllustrationCropDialog
+          open
+          imageUrl={packageImageBlobUrl(croppingImage.blobHash)}
+          imageTitle={croppingImage.title}
+          initialCrop={croppingProfile.referenceCrop}
+          onApply={(crop) => edit(croppingProfile.id, { referenceCrop: crop })}
+          onClose={() => setCropping(null)}
+        />
+      )}
       <NativeDeleteDialog
         target={removing ? removing.name.trim() || '이름' : null}
         action={'인물 삭제'}
@@ -236,6 +271,7 @@ function ProfileOutfits({
   const outfits = profile.outfits ?? [];
   const [selected, setSelected] = useState<string>();
   const [picking, setPicking] = useState(false);
+  const [cropping, setCropping] = useState(false);
   const [removing, setRemoving] = useState(false);
   const activeId = profile.activeOutfitId ?? outfits[0]?.id;
   const slot =
@@ -343,6 +379,16 @@ function ProfileOutfits({
                     slot.referenceRef ??
                     '복장 이미지 선택'}
                 </button>
+                {linked && (
+                  <button
+                    type="button"
+                    className={slot.referenceCrop ? 'primary' : 'secondary'}
+                    onClick={() => setCropping(true)}
+                  >
+                    <Crop size={14} aria-hidden="true" />
+                    {slot.referenceCrop ? '크롭됨 (영역 변경)' : '영역 크롭'}
+                  </button>
+                )}
                 {(slot.referenceImageId || slot.referenceRef) && (
                   <IconButton
                     icon={Unlink}
@@ -364,7 +410,7 @@ function ProfileOutfits({
                     id: i.id,
                     title: i.title,
                     description: i.description,
-                    url: `/api/package-image-blobs/${i.blobHash}`,
+                    url: packageImageThumbnailUrl(packageImageBlobUrl(i.blobHash)),
                   }))}
                   selectedId={linked?.id}
                   onChoose={(id) => {
@@ -376,6 +422,16 @@ function ProfileOutfits({
                       });
                   }}
                   onClose={() => setPicking(false)}
+                />
+              )}
+              {cropping && linked && (
+                <IllustrationCropDialog
+                  open
+                  imageUrl={packageImageBlobUrl(linked.blobHash)}
+                  imageTitle={linked.title}
+                  initialCrop={slot.referenceCrop}
+                  onApply={(crop) => update({ referenceCrop: crop })}
+                  onClose={() => setCropping(false)}
                 />
               )}
               {removing && (

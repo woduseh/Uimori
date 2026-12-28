@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import {
   ILLUSTRATION_ASPECT_SIZES,
@@ -8,6 +9,7 @@ import type { IllustrationPromptSlotConfig } from '../../../core/illustration-pr
 import {
   NOVELAI_NOISE_SCHEDULES,
   NOVELAI_SAMPLERS,
+  NOVELAI_SUGGESTED_MODELS,
   type NovelAIEffort,
   type NovelAINoiseSchedule,
   type NovelAIPresetRenderOverrides,
@@ -155,6 +157,7 @@ export function NovelAIRenderOverridesFields({
   value?: NovelAIPresetRenderOverrides;
   onChange: (next?: NovelAIPresetRenderOverrides) => void;
 }) {
+  const modelListId = useId();
   const overrides = value ?? {};
   const count = Object.keys(overrides).length;
   const update = <K extends keyof NovelAIPresetRenderOverrides>(
@@ -178,11 +181,17 @@ export function NovelAIRenderOverridesFields({
           <input
             type="text"
             aria-label={'프리셋 NovelAI 모델 ID'}
+            list={modelListId}
             spellCheck={false}
             placeholder="비워 두면 환경 설정 사용"
             value={overrides.model ?? ''}
             onChange={(event) => update('model', event.target.value.trim() || undefined)}
           />
+          <datalist id={modelListId}>
+            {NOVELAI_SUGGESTED_MODELS.map((modelId) => (
+              <option key={modelId} value={modelId} />
+            ))}
+          </datalist>
         </label>
         <label>
           {'V5 노력도'}

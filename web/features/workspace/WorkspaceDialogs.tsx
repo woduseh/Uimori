@@ -34,6 +34,7 @@ import {
   InfoIcon,
   LibraryIcon,
   ListIcon,
+  ModelIcon,
   ModuleIcon,
   NewChatIcon,
   OptionsIcon,
@@ -71,15 +72,19 @@ export function buildPaletteEntries({
   compact = false,
   focus,
   sessionRequired,
+  hasCreativeOptions = false,
   onNewStory,
   onShowLibrary,
   onShowGallery,
   onOpenHelper,
   onOpenDirecting,
+  onOpenOptions,
   onOpenChatSettings,
   onOpenReadingSettings,
   onOpenSceneList,
   onOpenTasks,
+  onOpenActivityNotifications,
+  onOpenModelPicker,
   onOpenModulePicker,
   onOpenIllustrationPresetPicker,
   onToggleFocus,
@@ -100,11 +105,13 @@ export function buildPaletteEntries({
   compact?: boolean;
   focus: boolean;
   sessionRequired: boolean;
+  hasCreativeOptions?: boolean;
   onNewStory: () => void;
   onShowLibrary: () => void;
   onShowGallery: () => void;
   onOpenHelper: () => void;
   onOpenDirecting: () => void;
+  onOpenOptions?: () => void;
   onOpenChatSettings: (
     section?: (typeof chatSettingsEntries)[number]['key'],
     target?: SettingTarget
@@ -112,6 +119,8 @@ export function buildPaletteEntries({
   onOpenReadingSettings: () => void;
   onOpenSceneList?: () => void;
   onOpenTasks: () => void;
+  onOpenActivityNotifications?: () => void;
+  onOpenModelPicker?: () => void;
   onOpenModulePicker: () => void;
   onOpenIllustrationPresetPicker: () => void;
   onToggleFocus: () => void;
@@ -206,6 +215,30 @@ export function buildPaletteEntries({
                 },
               ]
             : []),
+          ...(s.detail?.profile && s.library && onOpenModelPicker
+            ? [
+                {
+                  id: 'chat-model',
+                  group: 'commands' as const,
+                  label: '이 채팅의 본문 모델',
+                  aliases: ['본문 모델', '모델 변경', '모델 선택'],
+                  icon: ModelIcon,
+                  run: onOpenModelPicker,
+                },
+              ]
+            : []),
+          ...(hasCreativeOptions && onOpenOptions
+            ? [
+                {
+                  id: 'chat-options',
+                  group: 'commands' as const,
+                  label: '창작 옵션',
+                  aliases: ['프롬프트 옵션', '옵션 프리셋'],
+                  icon: OptionsIcon,
+                  run: onOpenOptions,
+                },
+              ]
+            : []),
           {
             id: 'chat-modules',
             group: 'commands' as const,
@@ -227,6 +260,18 @@ export function buildPaletteEntries({
             icon: ActivityIcon,
             run: onOpenTasks,
           },
+          ...(s.detail && onOpenActivityNotifications
+            ? [
+                {
+                  id: 'activity-notifications',
+                  group: 'commands' as const,
+                  label: '작업 알림',
+                  aliases: ['알림', '작업 상태'],
+                  icon: ActivityIcon,
+                  run: onOpenActivityNotifications,
+                },
+              ]
+            : []),
           {
             id: 'focus',
             group: 'commands' as const,
@@ -311,7 +356,7 @@ export function buildPaletteEntries({
       id: `prompt:${preset.id}`,
       group: 'resources',
       label: preset.title,
-      detail: '프롬프트',
+      detail: preset.role === 'main' ? '창작 프롬프트' : '번역 프롬프트',
       icon: PromptIcon,
       run: openResource({
         kind: 'prompt-preset',
@@ -350,7 +395,8 @@ export function buildPaletteEntries({
 }
 
 export function WorkspaceDialogs() {
-  const { s, optionsDirty, optionsBusy, generate } = useStoryContext();
+  const { s, optionsDirty, optionsBusy, promptAvailable, hasCreativeOptions, generate } =
+    useStoryContext();
   const { compact, theme, setTheme, enterSend, setEnterSend } = usePresentation();
   const { sidebarWidth, setSidebarWidth } = useShellLayout();
   const { focus, setFocus } = useFocusReading();
@@ -384,15 +430,19 @@ export function WorkspaceDialogs() {
       compact,
       focus,
       sessionRequired,
+      hasCreativeOptions,
       onNewStory: () => actions.newStory(),
       onShowLibrary: () => actions.showLibrary(),
       onShowGallery: () => actions.showLibrary('illustrations'),
       onOpenHelper: () => actions.showSidePanel('helper'),
       onOpenDirecting: () => actions.showSidePanel('directing'),
+      onOpenOptions: () => actions.showSidePanel('options'),
       onOpenChatSettings: actions.openChatSettings,
       onOpenReadingSettings: actions.openReadingSettings,
       onOpenSceneList: () => setSceneList(true),
       onOpenTasks: actions.openTasks,
+      onOpenActivityNotifications: actions.openActivityNotifications,
+      onOpenModelPicker: actions.openModelPicker,
       onOpenModulePicker: actions.openModulePicker,
       onOpenIllustrationPresetPicker: actions.openIllustrationPresetPicker,
       onToggleFocus: focus ? () => setFocus(false) : actions.startFocusReading,
@@ -713,6 +763,8 @@ export function WorkspaceDialogs() {
           }}
           onClose={actions.closeModal}
           onManage={actions.openConnectionsSettings}
+          promptUnavailable={!promptAvailable}
+          onOpenPromptSettings={() => actions.openChatSettings('prompts', 'prompt')}
         />
       )}
       {modal.kind === 'modules' && s.library && s.detail?.profile && (
@@ -769,6 +821,7 @@ export function WorkspaceDialogs() {
               actions.dispatch({ type: 'SET_INSPECTED_RUN', inspectedRun })
             }
             onClose={actions.closeModal}
+            onOpenNotifications={actions.openActivityNotifications}
             onAskHelper={(kind, id) =>
               actions.askTaskHelper({ kind: 'chat', chatId: s.selected }, kind, id)
             }

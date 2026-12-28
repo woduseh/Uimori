@@ -116,6 +116,23 @@ function preloadIllustrationCardDialogs() {
   IllustrationDetailDialog.preload();
 }
 
+function illustrationDownloadExtension(mime: string): string {
+  const normalized = mime.toLowerCase();
+  if (normalized.includes('webp')) return 'webp';
+  if (normalized.includes('jpeg') || normalized.includes('jpg')) return 'jpg';
+  return 'png';
+}
+
+function triggerIllustrationDownload(url: string, filename: string) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 export function IllustrationCard({
   cut,
   placementNote,
@@ -348,6 +365,21 @@ export function IllustrationCard({
                     onClick={() => setPreviewAssignOpen(true)}
                   >
                     {'프리셋 미리보기로 등록'}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      const primary = picture.images[0];
+                      if (!primary) return;
+                      triggerIllustrationDownload(
+                        primary.url,
+                        `uimori-illustration-${primary.id.slice(0, 8)}.${illustrationDownloadExtension(primary.mime)}`
+                      );
+                    }}
+                  >
+                    {'원본 다운로드'}
                   </button>
                 </>
               ) : null}

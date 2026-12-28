@@ -26,6 +26,7 @@ import {
   NOVELAI_NOISE_SCHEDULES,
   NOVELAI_REFERENCE_ANLAS,
   NOVELAI_SAMPLERS,
+  NOVELAI_SUGGESTED_MODELS,
   novelAIIsMediumEffort,
   novelAIIsV5CharacterReferenceModel,
   novelAISupportsCharacterReference,
@@ -47,6 +48,7 @@ import { Switch } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { useModelSelection } from '../providers/model-selection.js';
+import { modelOptionLabel } from '../story/storyLabels.js';
 import { useTestMode } from '../../lib/useTestMode.js';
 import { illustrationErrorMessage } from './illustration-labels.js';
 import {
@@ -230,22 +232,30 @@ function IllustrationEnvironmentEditor({
       >
         <option value="">{emptyLabel}</option>
         {selected && !models.some((item) => item.id === selected.id) && (
-          <option value={selected.id}>{'사용할 수 없는 모델'}</option>
+          <option value={selected.id} disabled>
+            {(() => {
+              const saved = library.models.find((item) => item.id === selected.id);
+              return saved ? `${saved.title} (사용 불가)` : '사용할 수 없는 모델';
+            })()}
+          </option>
         )}
-        {models
-          .filter((item) => canSelect(item) || item.id === selected?.id)
-          .map((item) => {
+        {(() => {
+          const visibleModels = models.filter(
+            (item) => canSelect(item) || item.id === selected?.id
+          );
+          return visibleModels.map((item) => {
             const enabled = canSelect(item);
-            const detail = enabled
-              ? library.connections.find((connection) => connection.id === item.connectionId)?.title
-              : '모델 또는 프로바이더 비활성';
             return (
               <option key={item.id} value={item.id} disabled={!enabled}>
-                {item.title}
-                {detail && detail !== item.title ? ` (${detail})` : ''}
+                {modelOptionLabel(item, library, {
+                  includeAsync: false,
+                  unavailable: !enabled,
+                  candidates: visibleModels,
+                })}
               </option>
             );
-          })}
+          });
+        })()}
       </select>
     </label>
   );
@@ -936,11 +946,9 @@ function IllustrationEnvironmentEditor({
                       onChange={(event) => novelai({ model: event.target.value })}
                     />
                     <datalist id={`${tokenDescription}-models`}>
-                      <option value="nai-diffusion-5-full" />
-                      <option value="nai-diffusion-5-full-medium" />
-                      <option value="nai-diffusion-5-curated" />
-                      <option value="nai-diffusion-4-5-full" />
-                      <option value="nai-diffusion-4-5-curated" />
+                      {NOVELAI_SUGGESTED_MODELS.map((modelId) => (
+                        <option key={modelId} value={modelId} />
+                      ))}
                     </datalist>
                   </label>
                 </div>

@@ -210,7 +210,7 @@ export function IllustrationPresetCatalogSection({
       ? 'generator'
       : folderFilter !== 'all'
         ? 'flat'
-        : groupMode === 'folders' && folders.length === 0
+        : groupMode === 'folders' && folders.length === 0 && pinnedSet.size === 0
           ? 'flat'
           : groupMode;
 

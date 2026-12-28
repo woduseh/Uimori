@@ -1,14 +1,31 @@
-import { readerEndpoints } from '#contracts';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { illustrationEndpoints, readerEndpoints } from '#contracts';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import type { IllustrationDetail } from '../../../core/illustration.js';
 import { canAcceptPartialRunAtHead } from '../../../core/partial-run-recovery.js';
-import type { Job, ReaderRun } from '../../../core/types.js';
+import type { Job, ReaderActivity, ReaderRun } from '../../../core/types.js';
+import {
+  activityGeneratorLabel,
+  activityStageLabel,
+  activityStatusBadgeLabel,
+  activityTaskTitle,
+  resolveActivityDiagnostic,
+} from '../workspace/activity-diagnostics.js';
 import { ActivityDetails } from '../workspace/ActivityStatus.js';
 import { callEndpoint, labels } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
+import { illustrationPresetTitle } from '../library/builtin-labels.js';
+import {
+  illustrationActive,
+  illustrationDirectingModeLabels,
+  illustrationGeneratorLabels,
+  illustrationReconcilable,
+  illustrationRetryable,
+  illustrationSkipped,
+} from '../illustration/illustration-labels.js';
 import { formatUsdSubtotal, formatUsdSummary } from '../providers/pricing-display.js';
 import { RunCancelButton, RunNotices, RunTaskDetails } from './RunTaskDetails.js';
 import {
@@ -17,6 +34,7 @@ import {
   TaskHistoryDuration,
   TaskHistoryFilters,
   TaskHistoryRow,
+  TaskHistorySection,
   TaskHistorySummary,
   TaskHistoryTime,
   taskHistoryTotalLabel,
@@ -26,7 +44,14 @@ import {
 } from './TaskHistory.js';
 import { ChatUsage } from './TaskTrace.js';
 import { traceCostSummary } from './task-trace.js';
-import { BranchIcon, HelperIcon, LibraryIcon } from '../../ui/ui-icons.js';
+import {
+  ActivityIcon,
+  BranchIcon,
+  HelperIcon,
+  LibraryIcon,
+  RefreshIcon,
+  StopIcon,
+} from '../../ui/ui-icons.js';
 import type { StoryState } from './useStory.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
@@ -35,14 +60,17 @@ export function TasksPanel({
   inspectedRun,
   onInspect,
   onClose,
+  onOpenNotifications,
   onAskHelper,
 }: {
   state: StoryState;
   inspectedRun: string | null;
   onInspect: (runId: string) => void;
   onClose: () => void;
-  onAskHelper?: (kind: 'run', id: string) => void;
+  onOpenNotifications?: () => void;
+  onAskHelper?: (kind: 'run' | 'illustration', id: string) => void;
 }) {
+  const queryClient = useQueryClient();
   const [pending, setPending] = useState<string[]>([]);
   const detail = state.detail;
   const chatId = detail?.chat.id ?? '';
@@ -64,12 +92,25 @@ export function TasksPanel({
     queryFn: ({ signal }) => callEndpoint(readerEndpoints.listChatJobs, { chatId }, signal),
     enabled: Boolean(chatId),
   });
+  const activitiesQuery = useQuery<{ items: ReaderActivity[]; nextCursor: string | null }>({
+    queryKey: [...queryKeys.chatActivities(chatId), 'tasks', cursor ?? ''],
+    queryFn: ({ signal }) =>
+      callEndpoint(readerEndpoints.listChatActivities, { chatId, limit: 100 }, signal) as Promise<{
+        items: ReaderActivity[];
+        nextCursor: string | null;
+      }>,
+    enabled: Boolean(chatId) && !inspectedRun,
+  });
 
   const retryRuns = () => {
     void runsQuery.refetch();
   };
   const jobs = jobsQuery.data ?? null;
   const jobsError = jobsQuery.error ? toUiMessage(jobsQuery.error) : null;
+  const illustrationActivities = (activitiesQuery.data?.items ?? []).filter(
+    (item) => item.kind === 'illustration'
+  );
+  const illustrationError = activitiesQuery.error ? toUiMessage(activitiesQuery.error) : null;
 
   if (!detail) return <p className="muted">{'열린 채팅이 없어요.'}</p>;
   const listed = {
@@ -86,11 +127,30 @@ export function TasksPanel({
   const runs = inspectedRun
     ? scoped
     : scoped.filter((run) => matchesTaskHistoryFilter(tone(run), filter));
+  const filteredIllustrations = inspectedRun
+    ? []
+    : illustrationActivities.filter((item) =>
+        matchesTaskHistoryFilter(taskStatusTone(item.status), filter)
+      );
   const counts = {
-    all: allRuns?.length ?? 0,
-    running: allRuns?.filter((run) => matchesTaskHistoryFilter(tone(run), 'running')).length ?? 0,
-    issue: allRuns?.filter((run) => matchesTaskHistoryFilter(tone(run), 'issue')).length ?? 0,
+    all: (allRuns?.length ?? 0) + (inspectedRun ? 0 : illustrationActivities.length),
+    running:
+      (allRuns?.filter((run) => matchesTaskHistoryFilter(tone(run), 'running')).length ?? 0) +
+      (inspectedRun
+        ? 0
+        : illustrationActivities.filter((item) =>
+            matchesTaskHistoryFilter(taskStatusTone(item.status), 'running')
+          ).length),
+    issue:
+      (allRuns?.filter((run) => matchesTaskHistoryFilter(tone(run), 'issue')).length ?? 0) +
+      (inspectedRun
+        ? 0
+        : illustrationActivities.filter((item) =>
+            matchesTaskHistoryFilter(taskStatusTone(item.status), 'issue')
+          ).length),
   };
+  const hasAnyTasks = scoped.length > 0 || (!inspectedRun && illustrationActivities.length > 0);
+  const hasFilteredTasks = runs.length > 0 || filteredIllustrations.length > 0;
   const times = new Map(
     (detail.reader.activity ?? [])
       .filter((item) => item.kind === 'main')
@@ -111,13 +171,21 @@ export function TasksPanel({
   }
   return (
     <section className="tasks-panel" aria-label={'실행 기록'}>
-      <div className="panel-intro">
+      <div className="panel-intro tasks-panel-intro">
         <p className="muted">{detail.chat.title}</p>
-        {inspectedRun && (
-          <button type="button" className="secondary" onClick={() => onInspect('')}>
-            {'전체 작업 보기'}
-          </button>
-        )}
+        <div className="tasks-panel-intro-actions">
+          {onOpenNotifications && (
+            <button type="button" className="secondary" onClick={onOpenNotifications}>
+              <ActivityIcon size={16} aria-hidden="true" />
+              {'작업 알림'}
+            </button>
+          )}
+          {inspectedRun && (
+            <button type="button" className="secondary" onClick={() => onInspect('')}>
+              {'전체 작업 보기'}
+            </button>
+          )}
+        </div>
       </div>
       {!state.connected && (
         <p className="connection-notice" role="status">
@@ -125,10 +193,10 @@ export function TasksPanel({
         </p>
       )}
       <ActivityDetails activities={detail.reader.activity ?? []} />
-      {allRuns && !inspectedRun && allRuns.length > 0 && (
+      {allRuns && !inspectedRun && hasAnyTasks && (
         <div className="task-history-toolbar">
           <TaskHistoryFilters value={filter} counts={counts} onChange={setFilter} />
-          <TaskHistorySummary items={runTotals(allRuns)} />
+          {allRuns.length > 0 && <TaskHistorySummary items={runTotals(allRuns)} />}
         </div>
       )}
       <LoadingState
@@ -140,12 +208,16 @@ export function TasksPanel({
         onRetry={retryRuns}
         retryLabel={'작업 목록 다시 불러오기'}
       />
-      {allRuns && !listed?.loading && !listed?.error && !scoped.length && (
-        <p className="muted">
-          {inspectedRun ? '선택한 작업을 찾을 수 없어요.' : '아직 실행한 작업이 없어요.'}
-        </p>
-      )}
-      {scoped.length > 0 && !runs.length && (
+      {allRuns &&
+        !listed?.loading &&
+        !listed?.error &&
+        !hasAnyTasks &&
+        !activitiesQuery.isPending && (
+          <p className="muted">
+            {inspectedRun ? '선택한 작업을 찾을 수 없어요.' : '아직 실행한 작업이 없어요.'}
+          </p>
+        )}
+      {hasAnyTasks && !hasFilteredTasks && (
         <EmptyState
           align="start"
           role="status"
@@ -272,6 +344,167 @@ export function TasksPanel({
           })}
         </div>
       )}
+      {!inspectedRun && filteredIllustrations.length > 0 && (
+        <section className="tasks-illustration-section" aria-label={'삽화 작업 기록'}>
+          <h3>{`삽화 작업 (${formatNumber(filteredIllustrations.length)})`}</h3>
+          <div className="task-history-list">
+            {filteredIllustrations.map((item) => {
+              const itemTone = taskStatusTone(item.status);
+              const title = activityTaskTitle('illustration', item.summary);
+              const subject = item.summary?.subject;
+              const requestLabel = subject ? `${title}: ${subject}` : title;
+              const diagnostic =
+                itemTone === 'issue' || itemTone === 'uncertain' || item.status === 'cancelled'
+                  ? resolveActivityDiagnostic({
+                      kind: 'illustration',
+                      status: item.status,
+                      error: item.error,
+                      executionUncertain: item.executionUncertain,
+                      summaryErrorDetail: item.summary?.errorDetail,
+                    })
+                  : null;
+              const statusObj = { status: item.status as IllustrationDetail['status'] };
+              const generator = item.summary?.generator;
+              const canRetryFromSummary =
+                Boolean(generator) &&
+                generator !== 'comfyui' &&
+                illustrationRetryable({
+                  status: statusObj.status,
+                  generator: generator!,
+                  error: item.error,
+                });
+              const busyItem = pending.includes(`illustration:${item.id}`);
+              const runIllustrationAction = (operation: () => Promise<unknown>) =>
+                void perform(`illustration:${item.id}`, async () => {
+                  await operation();
+                  await queryClient.invalidateQueries({
+                    queryKey: queryKeys.chatActivities(chatId),
+                  });
+                  await refresh();
+                });
+              return (
+                <TaskHistoryRow
+                  key={item.id}
+                  tone={itemTone}
+                  statusLabel={activityStatusBadgeLabel(item.status)}
+                  request={requestLabel}
+                  dataProps={{
+                    'data-testid': 'illustration-task',
+                    'data-illustration-id': item.id,
+                  }}
+                  meta={[
+                    { key: 'generator', value: activityGeneratorLabel(item.summary?.generator) },
+                    {
+                      key: 'stage',
+                      value: activityStageLabel('illustration', item.summary?.stage),
+                    },
+                    {
+                      key: 'duration',
+                      value: (
+                        <TaskHistoryDuration
+                          startedAt={item.startedAt}
+                          finishedAt={item.finishedAt}
+                        />
+                      ),
+                    },
+                    { key: 'time', value: <TaskHistoryTime at={item.startedAt} /> },
+                  ]}
+                  notice={
+                    diagnostic ? (
+                      <p className={itemTone === 'issue' ? 'error' : 'muted'}>
+                        {diagnostic.summary}
+                      </p>
+                    ) : undefined
+                  }
+                  actions={
+                    <>
+                      {illustrationActive(statusObj) && (
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={busyItem}
+                          onClick={() =>
+                            runIllustrationAction(() =>
+                              callEndpoint(illustrationEndpoints.cancelIllustration, {
+                                id: item.id,
+                              })
+                            )
+                          }
+                        >
+                          <StopIcon size={16} aria-hidden="true" />
+                          {'취소'}
+                        </button>
+                      )}
+                      {canRetryFromSummary && (
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={busyItem}
+                          onClick={() =>
+                            runIllustrationAction(() =>
+                              callEndpoint(illustrationEndpoints.retryIllustration, { id: item.id })
+                            )
+                          }
+                        >
+                          <RefreshIcon size={16} aria-hidden="true" />
+                          {'다시 시도'}
+                        </button>
+                      )}
+                      {onAskHelper && (itemTone === 'issue' || itemTone === 'uncertain') && (
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => onAskHelper('illustration', item.id)}
+                        >
+                          <HelperIcon size={16} aria-hidden="true" />
+                          {'실패 원인 확인'}
+                        </button>
+                      )}
+                      {item.sourceRevision && (
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => {
+                            state.chooseSource(item.sourceRevision!);
+                            onClose();
+                          }}
+                        >
+                          <LibraryIcon size={16} aria-hidden="true" />
+                          {'원고 읽기'}
+                        </button>
+                      )}
+                    </>
+                  }
+                >
+                  <IllustrationTaskDetails
+                    item={item}
+                    busy={busyItem}
+                    onReconcile={() =>
+                      runIllustrationAction(() =>
+                        callEndpoint(illustrationEndpoints.reconcileIllustration, { id: item.id })
+                      )
+                    }
+                    onRetry={() =>
+                      runIllustrationAction(() =>
+                        callEndpoint(illustrationEndpoints.retryIllustration, { id: item.id })
+                      )
+                    }
+                  />
+                </TaskHistoryRow>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {!inspectedRun && illustrationError && (
+        <LoadingState
+          presentation="inline"
+          loading={false}
+          error={illustrationError}
+          errorLabel={'삽화 작업 목록을 불러오지 못했어요.'}
+          onRetry={() => void activitiesQuery.refetch()}
+        />
+      )}
       <LoadingState
         presentation="inline"
         loading={!jobs && !jobsError}
@@ -283,6 +516,153 @@ export function TasksPanel({
         <ChatUsage key={detail.chat.id} chatId={detail.chat.id} revision={detail.reader.cursor} />
       )}
     </section>
+  );
+}
+
+function IllustrationTaskDetails({
+  item,
+  busy,
+  onReconcile,
+  onRetry,
+}: {
+  item: ReaderActivity;
+  busy: boolean;
+  onReconcile: () => void;
+  onRetry: () => void;
+}) {
+  const detailQuery = useQuery<IllustrationDetail>({
+    queryKey: queryKeys.illustrationDetail(item.id, `${item.status}:${item.updatedAt}`),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        illustrationEndpoints.readIllustration,
+        { id: item.id },
+        signal
+      ) as unknown as Promise<IllustrationDetail>,
+  });
+  if (detailQuery.isPending) {
+    return (
+      <LoadingState presentation="inline" loading label={'삽화 작업 상세를 불러오는 중이에요…'} />
+    );
+  }
+  if (detailQuery.error || !detailQuery.data) {
+    return (
+      <LoadingState
+        presentation="inline"
+        loading={false}
+        error={detailQuery.error ? toUiMessage(detailQuery.error) : '상세 정보를 찾을 수 없어요.'}
+        onRetry={() => void detailQuery.refetch()}
+      />
+    );
+  }
+  const detail = detailQuery.data;
+  const diagnostic =
+    detail.status !== 'completed' && !illustrationActive(detail)
+      ? resolveActivityDiagnostic({
+          kind: 'illustration',
+          status: detail.status,
+          error: detail.error,
+          executionUncertain: detail.status === 'interrupted',
+          illustrationDiagnostic: detail.diagnostic,
+          summaryErrorDetail: item.summary?.errorDetail,
+        })
+      : null;
+  const gen = illustrationGeneratorLabels[detail.generator] ?? detail.generator;
+  const presetTitle = detail.preset ? illustrationPresetTitle(detail.preset) : null;
+  const compiled = detail.diagnostic?.compiled;
+  const usage = detail.usage;
+  const showDetailReconcile = illustrationReconcilable(detail);
+  const showDetailRetry = detail.generator === 'comfyui' && illustrationRetryable(detail);
+  return (
+    <TaskHistorySection
+      title={'삽화 작업 상세'}
+      actions={
+        showDetailReconcile || showDetailRetry ? (
+          <>
+            {showDetailReconcile && (
+              <button type="button" className="secondary" disabled={busy} onClick={onReconcile}>
+                <RefreshIcon size={16} aria-hidden="true" />
+                {'결과 확인'}
+              </button>
+            )}
+            {showDetailRetry && (
+              <button type="button" className="secondary" disabled={busy} onClick={onRetry}>
+                <RefreshIcon size={16} aria-hidden="true" />
+                {'다시 시도'}
+              </button>
+            )}
+          </>
+        ) : undefined
+      }
+    >
+      <dl className="task-history-facts">
+        <div>
+          <dt>{'생성기'}</dt>
+          <dd>{`${gen} (${detail.origin === 'automatic' ? '자동' : '직접 요청'}, ${formatNumber(detail.attempt)}번째 시도)`}</dd>
+        </div>
+        {detail.modelTitle && (
+          <div>
+            <dt>{detail.generator === 'codex' ? '모델' : '프롬프트 모델'}</dt>
+            <dd>{detail.modelTitle}</dd>
+          </div>
+        )}
+        {presetTitle && (
+          <div>
+            <dt>{'화풍 프리셋'}</dt>
+            <dd>{presetTitle}</dd>
+          </div>
+        )}
+        {detail.target?.focus && (
+          <div>
+            <dt>{'대상 순간'}</dt>
+            <dd>{detail.target.focus}</dd>
+          </div>
+        )}
+        {compiled && (
+          <div>
+            <dt>{'생성 조건'}</dt>
+            <dd>
+              {[
+                compiled.model,
+                compiled.width && compiled.height ? `${compiled.width}×${compiled.height}` : '',
+                illustrationDirectingModeLabels[compiled.directingMode],
+                compiled.seed !== undefined ? `시드 ${compiled.seed}` : '',
+                compiled.references ? `참조 ${formatNumber(compiled.references)}장` : '',
+              ]
+                .filter(Boolean)
+                .join(', ')}
+            </dd>
+          </div>
+        )}
+        {usage && (usage.modelCalls > 0 || usage.costUsd !== null) && (
+          <div>
+            <dt>{'사용량'}</dt>
+            <dd>
+              {[
+                usage.inputTokens !== null || usage.outputTokens !== null
+                  ? `입력 ${usage.inputTokens !== null ? formatNumber(usage.inputTokens) : '미확인'} / 출력 ${usage.outputTokens !== null ? formatNumber(usage.outputTokens) : '미확인'}`
+                  : '',
+                usage.costUsd !== null ? formatUsdSummary(usage.costUsd) : '',
+              ]
+                .filter(Boolean)
+                .join(', ')}
+            </dd>
+          </div>
+        )}
+        {illustrationSkipped(detail) && (
+          <div>
+            <dt>{'생략 사유'}</dt>
+            <dd>{detail.diagnostic?.skipped ?? ''}</dd>
+          </div>
+        )}
+      </dl>
+      {diagnostic && (
+        <div className="task-history-notice">
+          <p className="error">{diagnostic.summary}</p>
+          {diagnostic.action && <p className="muted">{diagnostic.action}</p>}
+          {diagnostic.providerDetail && <p className="muted">{diagnostic.providerDetail}</p>}
+        </div>
+      )}
+    </TaskHistorySection>
   );
 }
 

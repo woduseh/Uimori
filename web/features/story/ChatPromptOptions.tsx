@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconButton } from '../../ui/IconButton.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
-import type { PromptWorkspace } from '../../../core/product.js';
+import type { PromptWorkspace, SavedPromptCombination } from '../../../core/product.js';
 import { ChatOptionSettings } from './ChatOptionSettings.js';
 import './chat-prompt-options.css';
 
@@ -10,6 +10,7 @@ type Props = {
   open: boolean;
   modal?: boolean;
   workspace: PromptWorkspace | null;
+  combinations?: SavedPromptCombination[];
   promptRevision?: string;
   isNativeWork?: boolean;
   disabled: boolean;
@@ -82,6 +83,7 @@ export function ChatPromptOptions(props: Props) {
           chatId={chatId}
           visible={chatId === props.chatId}
           active={props.open && chatId === props.chatId}
+          combinations={chatId === props.chatId ? props.combinations : undefined}
           isNativeWork={chatId === props.chatId ? props.isNativeWork : undefined}
           disabled={props.disabled}
           workspaceRevision={props.workspace?.revision}
@@ -98,6 +100,7 @@ function ChatScopeEditor({
   chatId,
   visible,
   active,
+  combinations,
   isNativeWork,
   disabled,
   workspaceRevision,
@@ -108,6 +111,7 @@ function ChatScopeEditor({
   chatId: string;
   visible: boolean;
   active: boolean;
+  combinations?: SavedPromptCombination[];
   isNativeWork?: boolean;
   disabled: boolean;
   workspaceRevision?: number;
@@ -125,6 +129,7 @@ function ChatScopeEditor({
       <ChatOptionSettings
         chatId={chatId}
         active={active}
+        combinations={combinations}
         isNativeWork={isNativeWork}
         disabled={disabled}
         workspaceRevision={workspaceRevision}
