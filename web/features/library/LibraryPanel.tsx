@@ -93,6 +93,8 @@ export function LibraryPanel({
   onDirtyChange,
   onEditingChange,
   chatsByBot,
+  returnToChat,
+  onClearReturnToChat,
   onContinueChat,
   headerLeading,
   headerTrailing,
@@ -125,6 +127,8 @@ export function LibraryPanel({
   onDirtyChange?: (dirty: boolean) => void;
   onEditingChange?: (editing: boolean) => void;
   chatsByBot?: ChatsByBot;
+  returnToChat?: { chatId: string; chatTitle: string; contentId: string } | null;
+  onClearReturnToChat?: () => void;
   onContinueChat?: (chatId: string) => void;
   headerLeading?: ReactNode;
   headerTrailing?: ReactNode;
@@ -243,14 +247,16 @@ export function LibraryPanel({
       panelRef.current?.querySelector<HTMLElement>('.library-list-options > summary')?.focus();
     wasSelecting.current = selecting;
   }, [selecting]);
+  const reportDirty = useEffectEvent((next: boolean) => onDirtyChange?.(next));
+  const reportEditing = useEffectEvent((next: boolean) => onEditingChange?.(next));
   useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
-  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+    reportDirty(dirty);
+  }, [dirty]);
+  useEffect(() => () => reportDirty(false), []);
   useEffect(() => {
-    onEditingChange?.(!!editing);
-  }, [editing, onEditingChange]);
-  useEffect(() => () => onEditingChange?.(false), [onEditingChange]);
+    reportEditing(!!editing);
+  }, [editing]);
+  useEffect(() => () => reportEditing(false), []);
   useEffect(
     () => () => {
       opening.current++;
@@ -401,6 +407,7 @@ export function LibraryPanel({
       )
         return;
       if (action === 'edit') {
+        if (returnToChat && full.id !== returnToChat.contentId) onClearReturnToChat?.();
         setEditing({ kind: full.kind, item: full, fresh: needsBody });
       } else if (action === 'clone') {
         const result = await callEndpoint(resourceEditorEndpoints.cloneResource, {
@@ -422,6 +429,7 @@ export function LibraryPanel({
           warnings.push(`자료는 복제됐지만 목록을 다시 불러오지 못했어요. ${toUiMessage(error)}`);
         }
         if (request === opening.current) {
+          onClearReturnToChat?.();
           setEditing({ kind: copy.kind, item: copy });
           if (warnings.length)
             onError(
@@ -448,6 +456,7 @@ ${warnings[1]}`
     role === 'bot' ? !!(onUseContent || onStartStory) : !!onUseContent;
   function openNew() {
     cancelOpening();
+    onClearReturnToChat?.();
     setEditing({ kind: tab, item: null });
   }
   function changeFolder(next: FolderFilter) {
@@ -650,6 +659,11 @@ ${warnings[1]}`
           onConfigureChat={onConfigureStartStory}
           onBotTheme={onBotTheme}
           chatsByBot={chatsByBot}
+          returnChat={
+            returnToChat && editing.item?.id === returnToChat.contentId
+              ? { id: returnToChat.chatId, title: returnToChat.chatTitle }
+              : null
+          }
           onContinueChat={onContinueChat}
           onDuplicate={(item) => void openContent(item, 'clone')}
           onMove={(item) => setMoving([{ kind: 'content', id: item.id }])}

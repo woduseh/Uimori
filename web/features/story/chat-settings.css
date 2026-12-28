@@ -156,6 +156,27 @@ button.chat-user-notes {
   gap: 10px;
   min-width: 0;
 }
+.chat-settings-panel .chat-composition-persona > header {
+  align-items: flex-end;
+}
+.chat-settings-panel .chat-composition-persona > header > .chat-composition-actions {
+  margin-bottom: 8px;
+}
+.chat-settings-panel .chat-composition-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.chat-settings-panel .chat-composition-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-compact);
+  padding: 0 10px;
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
 .chat-settings-panel .chat-composition-identity {
   display: flex;
   flex: 1;

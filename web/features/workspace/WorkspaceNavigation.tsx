@@ -70,6 +70,7 @@ export function WorkspaceNavigation({
       onConfigureNew={actions.configureNewStory}
       onImportChat={actions.importChat}
       onLibrary={actions.showLibrary}
+      onEditBot={actions.editLibraryContent}
       onChatsChanged={loadChats}
       onCopyChat={copyChat}
       copyingChats={copyingChats}

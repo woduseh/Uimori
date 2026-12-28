@@ -2127,3 +2127,191 @@ test('P0 UI guards: native prompt backup, prompt selection click, bookmark acces
     }
   }
 });
+
+test('bot edit shortcut opens editor directly from sidebar and chat settings with return-to-chat and draft preservation', async ({
+  page,
+  request,
+}, info) => {
+  const prefix = `BOTEDIT ${Date.now()}`;
+  const createdIds: string[] = [];
+  const createdChatIds: string[] = [];
+  try {
+    const bot = await createContent(request, `${prefix} 카드 봇`);
+    createdIds.push(bot.id);
+
+    const workRes = await request.post('/api/content', {
+      data: {
+        kind: 'bot',
+        title: `${prefix} 네이티브 작품`,
+        description: '네이티브 작품 요약',
+        format: 'native-work-v1',
+        work: createEmptyNativeWork(),
+      },
+    });
+    expect(workRes.ok(), await workRes.text()).toBe(true);
+    const work = (await workRes.json()) as Content;
+    createdIds.push(work.id);
+
+    const personaRes = await request.post('/api/content', {
+      data: {
+        kind: 'persona',
+        title: `${prefix} 페르소나`,
+        description: '페르소나 설명',
+        text: '페르소나 본문',
+        loading: 'pinned',
+        relatedIds: [],
+      },
+    });
+    expect(personaRes.ok(), await personaRes.text()).toBe(true);
+    const persona = (await personaRes.json()) as Content;
+    createdIds.push(persona.id);
+
+    const chatRes = await request.post('/api/chats', {
+      data: {
+        title: `${prefix} 진행 채팅`,
+        botId: bot.id,
+        persona: { id: persona.id, revision: persona.revision },
+      },
+    });
+    expect(chatRes.ok(), await chatRes.text()).toBe(true);
+    const chat = (await chatRes.json()) as { id: string; title: string };
+    createdChatIds.push(chat.id);
+
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+    await page.goto(`/?chat=${chat.id}`);
+
+    // Type a draft sentence and move the caret into the middle so round-trip preservation is checked.
+    const composer = page.getByLabel('다음 장면 요청', { exact: true });
+    await expect(composer).toBeVisible();
+    const draftText = '잠깐 봇 설명만 고치고 이어 쓸 문장';
+    await composer.fill(draftText);
+    await composer.evaluate((node: HTMLTextAreaElement) => {
+      node.focus();
+      node.setSelectionRange(6, 6);
+    });
+
+    // 1. Sidebar `...` shows `작품 편집` for Native Work and `봇 편집` for Risu bot.
+    const workBranch = page.locator(`.bot-branch[data-bot-id="${work.id}"]`);
+    await expect(workBranch).toBeVisible();
+    await workBranch.locator('.bot-branch-heading').hover();
+    await workBranch.getByLabel(`${work.title} 관리`, { exact: true }).click();
+    await expect(workBranch.getByRole('button', { name: '작품 편집', exact: true })).toBeVisible();
+    await expect(
+      workBranch.getByRole('button', { name: '서재에서 관리', exact: true })
+    ).toHaveCount(0);
+    await workBranch.getByLabel(`${work.title} 관리`, { exact: true }).click();
+
+    const botBranch = page.locator(`.bot-branch[data-bot-id="${bot.id}"]`);
+    await botBranch.locator('.bot-branch-heading').hover();
+    await botBranch.getByLabel(`${bot.title} 관리`, { exact: true }).click();
+    await botBranch.getByRole('button', { name: '봇 편집', exact: true }).click();
+
+    // Editor opens directly to this bot with `채팅으로 돌아가기`, and deduplicates `최근 채팅 이어가기`.
+    const editor = page.locator('.library-content-editor');
+    await expect(editor).toBeVisible();
+    await expect(editor.getByLabel('봇 이름', { exact: true })).toHaveValue(bot.title);
+    const returnBtn = editor.getByRole('button', {
+      name: `채팅으로 돌아가기: ${chat.title}`,
+      exact: true,
+    });
+    await expect(returnBtn).toBeVisible();
+    await editor.getByLabel('자료 메뉴', { exact: true }).click();
+    await expect(
+      editor.getByRole('button', { name: '최근 채팅 이어가기', exact: true })
+    ).toHaveCount(0);
+    await editor.getByLabel('자료 메뉴', { exact: true }).click();
+
+    if (visualReview) await captureThemes(page, info, 'bot-edit-shortcut-editor');
+
+    // Edit description so editor is dirty, click `채팅으로 돌아가기`, and verify dirty confirmation saves and returns.
+    const descField = editor.getByLabel('카드 설명', { exact: true });
+    await descField.fill('수정된 봇 설명입니다.');
+    await returnBtn.click();
+    const dirtyDialog = page.getByRole('dialog', { name: '편집 중인 자료', exact: true });
+    await expect(dirtyDialog).toBeVisible();
+    await dirtyDialog.getByRole('button', { name: '저장하고 이동', exact: true }).click();
+
+    // Returned to the exact chat with draft text and cursor preserved.
+    await expect(composer).toBeVisible();
+    await expect(composer).toHaveValue(draftText);
+    await expect
+      .poll(() => composer.evaluate((node: HTMLTextAreaElement) => node.selectionStart))
+      .toBe(6);
+
+    // 2. Chat Settings -> 대화 자료 shows `원본 편집` on bot and persona, and guards unsaved changes.
+    await page.getByRole('button', { name: '채팅 설정', exact: true }).click();
+    const settingsDialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+    await expect(settingsDialog).toBeVisible();
+    const attachments = settingsDialog.getByRole('region', { name: '사용 중인 자료' });
+    await expect(
+      attachments.getByRole('button', { name: `${bot.title} 원본 편집`, exact: true })
+    ).toBeVisible();
+    await expect(
+      attachments.getByRole('button', { name: `${persona.title} 원본 편집`, exact: true })
+    ).toBeVisible();
+
+    if (visualReview) await captureThemes(settingsDialog, info, 'chat-settings-edit-source');
+
+    // Make Chat Settings dirty by clearing persona, then click bot `원본 편집` to verify confirmation dialog.
+    await attachments
+      .getByRole('button', { name: `${persona.title} 선택 해제`, exact: true })
+      .click();
+    await attachments.getByRole('button', { name: `${bot.title} 원본 편집`, exact: true }).click();
+    const settingsDirtyDialog = page.getByRole('alertdialog', {
+      name: '미저장 채팅 설정 확인',
+      exact: true,
+    });
+    await expect(settingsDirtyDialog).toBeVisible();
+    await settingsDirtyDialog
+      .getByRole('button', { name: '초안 버리고 닫기', exact: true })
+      .click();
+
+    await expect(editor).toBeVisible();
+    await expect(editor.getByLabel('카드 설명', { exact: true })).toHaveValue(
+      '수정된 봇 설명입니다.'
+    );
+    await expect(returnBtn).toBeVisible();
+
+    // Leaving to library list clears return-to-chat so reopening from library does not show stale return button.
+    await editor.getByRole('button', { name: '서재 목록', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: `${bot.title} 편집`, exact: true })
+    ).toBeVisible();
+    await page.getByRole('button', { name: `${bot.title} 편집`, exact: true }).click();
+    await expect(editor).toBeVisible();
+    await expect(
+      editor.getByRole('button', { name: `채팅으로 돌아가기: ${chat.title}`, exact: true })
+    ).toHaveCount(0);
+
+    // 3. Mobile viewport: sidebar drawer closes when opening `봇 편집`, no horizontal overflow, and return-to-chat works.
+    await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+    await page.goto(`/?chat=${chat.id}`);
+    await page.getByRole('button', { name: '탐색 메뉴', exact: true }).click();
+    const navDialog = page.getByRole('dialog', { name: '탐색', exact: true });
+    await expect(navDialog).toBeVisible();
+    const mobileBotBranch = navDialog.locator(`.bot-branch[data-bot-id="${bot.id}"]`);
+    await mobileBotBranch.getByLabel(`${bot.title} 관리`, { exact: true }).click();
+    await mobileBotBranch.getByRole('button', { name: '봇 편집', exact: true }).click();
+    await expect(navDialog).toBeHidden();
+    await expect(editor).toBeVisible();
+    const mobileReturn = editor.getByRole('button', {
+      name: `채팅으로 돌아가기: ${chat.title}`,
+      exact: true,
+    });
+    await expect(mobileReturn).toBeVisible();
+    if (visualReview) await captureThemes(page, info, 'bot-edit-shortcut-mobile-editor');
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+    await mobileReturn.click();
+    await expect(composer).toBeVisible();
+  } finally {
+    for (const chatId of createdChatIds.reverse()) {
+      await request.delete(`/api/chats/${chatId}`);
+    }
+    for (const id of createdIds.reverse()) {
+      await request.delete(`/api/content/${id}`);
+    }
+  }
+});

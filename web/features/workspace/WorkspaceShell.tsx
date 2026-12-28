@@ -326,6 +326,25 @@ export function WorkspaceShell() {
                   onBotTheme={actions.openBotThemeSettings}
                   onUseContent={actions.useContent}
                   chatsByBot={s.chatsLoaded ? chatsByBot : undefined}
+                  returnToChat={
+                    library.returnToChat
+                      ? (() => {
+                          const target = s.chats.find(
+                            (chat) => chat.id === library.returnToChat?.chatId
+                          );
+                          return target
+                            ? {
+                                chatId: target.id,
+                                chatTitle: target.title,
+                                contentId: library.returnToChat.contentId,
+                              }
+                            : null;
+                        })()
+                      : null
+                  }
+                  onClearReturnToChat={() =>
+                    actions.dispatch({ type: 'CLEAR_LIBRARY_RETURN_CHAT' })
+                  }
                   onContinueChat={actions.selectChat}
                   initialTab={library.tab}
                   listRequest={library.listRequest}

@@ -110,10 +110,16 @@ export type LibraryOpenIntent =
   | { kind: 'new-work' }
   | null;
 
+export type LibraryReturnChat = {
+  chatId: string;
+  contentId: string;
+};
+
 export type LibraryNavState = {
   tab: LibraryTab;
   listRequest: number;
   openIntent: LibraryOpenIntent;
+  returnToChat: LibraryReturnChat | null;
   illustrationChatFilter: string | null;
   dirty: boolean;
   editorOpen: boolean;
@@ -208,7 +214,13 @@ export type WorkspaceNavAction =
   | { type: 'SHOW_LIBRARY'; tab: LibraryTab; illustrationChatFilter?: string | null }
   | { type: 'SET_LIBRARY_TAB'; tab: LibraryTab }
   | { type: 'CLEAR_ILLUSTRATION_CHAT_FILTER' }
-  | { type: 'OPEN_LIBRARY_CONTENT'; tab: LibraryTab; contentId: string }
+  | {
+      type: 'OPEN_LIBRARY_CONTENT';
+      tab: LibraryTab;
+      contentId: string;
+      returnToChatId?: string | null;
+    }
+  | { type: 'CLEAR_LIBRARY_RETURN_CHAT' }
   | { type: 'OPEN_LIBRARY_PROMPT'; presetId: string | null }
   | { type: 'OPEN_NEW_NATIVE_WORK' }
   | { type: 'CONSUME_LIBRARY_INTENT'; kind: 'content' | 'prompt' | 'new-work'; id?: string }
@@ -259,6 +271,7 @@ export function createInitialWorkspaceNavState(
       tab: 'bot',
       listRequest: 0,
       openIntent: null,
+      returnToChat: null,
       illustrationChatFilter: null,
       dirty: false,
       editorOpen: false,
@@ -516,6 +529,9 @@ export function workspaceNavReducer(
         helper: closedHelper
           ? { ...state.helper, scope: null, resource: null }
           : { ...state.helper, resource: null },
+        library: state.library.returnToChat
+          ? { ...state.library, returnToChat: null }
+          : state.library,
       };
     }
 
@@ -525,6 +541,9 @@ export function workspaceNavReducer(
         modal: { kind: 'none' },
         sidePanel: { kind: 'closed' },
         helper: { ...state.helper, scope: null, resource: null },
+        library: state.library.returnToChat
+          ? { ...state.library, returnToChat: null }
+          : state.library,
       };
 
     case 'SHOW_LIBRARY': {
@@ -542,6 +561,7 @@ export function workspaceNavReducer(
         library: {
           ...state.library,
           tab: action.tab,
+          returnToChat: null,
           illustrationChatFilter:
             action.tab === 'illustrations' ? (action.illustrationChatFilter ?? null) : null,
           listRequest: state.library.listRequest + 1,
@@ -556,6 +576,7 @@ export function workspaceNavReducer(
         library: {
           ...state.library,
           tab: action.tab,
+          returnToChat: null,
           ...(action.tab !== 'illustrations' ? { illustrationChatFilter: null } : {}),
         },
       };
@@ -571,14 +592,26 @@ export function workspaceNavReducer(
     case 'OPEN_LIBRARY_CONTENT':
       return {
         ...state,
+        modal: { kind: 'none' },
         sidePanel: collapseExpandedHelper(state.sidePanel),
         helper: action.tab === 'prompts' ? state.helper : { ...state.helper, resource: null },
         library: {
           ...state.library,
           tab: action.tab,
           openIntent: { kind: 'content', id: action.contentId },
+          returnToChat: action.returnToChatId
+            ? { chatId: action.returnToChatId, contentId: action.contentId }
+            : null,
         },
       };
+
+    case 'CLEAR_LIBRARY_RETURN_CHAT':
+      return state.library.returnToChat === null
+        ? state
+        : {
+            ...state,
+            library: { ...state.library, returnToChat: null },
+          };
 
     case 'OPEN_LIBRARY_PROMPT':
       return {
@@ -589,6 +622,7 @@ export function workspaceNavReducer(
           ...state.library,
           tab: 'prompts',
           openIntent: action.presetId ? { kind: 'prompt', id: action.presetId } : null,
+          returnToChat: null,
         },
       };
 
@@ -601,6 +635,7 @@ export function workspaceNavReducer(
           ...state.library,
           tab: 'bot',
           openIntent: { kind: 'new-work' },
+          returnToChat: null,
         },
       };
 
@@ -621,10 +656,17 @@ export function workspaceNavReducer(
         ? state
         : { ...state, library: { ...state.library, dirty: action.dirty } };
 
-    case 'SET_LIBRARY_EDITOR_OPEN':
-      return state.library.editorOpen === action.open
-        ? state
-        : { ...state, library: { ...state.library, editorOpen: action.open } };
+    case 'SET_LIBRARY_EDITOR_OPEN': {
+      if (state.library.editorOpen === action.open) return state;
+      return {
+        ...state,
+        library: {
+          ...state.library,
+          editorOpen: action.open,
+          ...(!action.open ? { returnToChat: null } : {}),
+        },
+      };
+    }
 
     case 'SET_RESOURCE_ANCHOR':
       return { ...state, resourceAnchor: action.anchor };

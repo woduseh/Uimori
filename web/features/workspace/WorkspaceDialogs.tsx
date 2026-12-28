@@ -842,6 +842,7 @@ export function WorkspaceDialogs() {
             })
           }
           initialTarget={modal.target}
+          onEditContent={actions.editLibraryContent}
           onGlobalSettings={(section, scope) => actions.openSettingsTab(section, undefined, scope)}
         />
       )}

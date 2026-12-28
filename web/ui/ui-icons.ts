@@ -24,6 +24,7 @@ export {
   Copy as CopyIcon,
   FolderInput as MoveIcon,
   MessageSquarePlus as NewChatIcon,
+  MessageCircle as ChatIcon,
   List as ListIcon,
   LayoutGrid as CardsIcon,
   ListChecks as SelectIcon,

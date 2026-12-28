@@ -85,6 +85,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
   BackIcon,
+  ChatIcon,
   CopyIcon,
   HistoryIcon,
   InfoIcon,
@@ -187,6 +188,7 @@ export function ContentEditor({
   onConfigureChat,
   onBotTheme,
   chatsByBot,
+  returnChat,
   onContinueChat,
   onDuplicate,
   onMove,
@@ -210,6 +212,7 @@ export function ContentEditor({
   onConfigureChat?: (bot: Content) => void;
   onBotTheme?: (bot: Content) => void;
   chatsByBot?: ChatsByBot;
+  returnChat?: { id: string; title: string } | null;
   onContinueChat?: (chatId: string) => void;
   onDuplicate: (content: Content) => void;
   onMove: (content: Content) => void;
@@ -620,6 +623,19 @@ export function ContentEditor({
                     />
                   }
                 />
+                {returnChat && onContinueChat && (
+                  <button
+                    type="button"
+                    className="secondary editor-return-chat"
+                    disabled={editorUnavailable}
+                    title={`채팅으로 돌아가기: ${returnChat.title}`}
+                    aria-label={`채팅으로 돌아가기: ${returnChat.title}`}
+                    onClick={() => onContinueChat(returnChat.id)}
+                  >
+                    <ChatIcon size={18} aria-hidden="true" />
+                    <span>{'채팅으로 돌아가기'}</span>
+                  </button>
+                )}
                 {selected && canUse(primaryRole) && (
                   <button
                     type="button"
@@ -724,7 +740,7 @@ export function ContentEditor({
                           {roleActionLabel(id)}
                         </button>
                       ))}
-                      {recentChat && onContinueChat && (
+                      {recentChat && onContinueChat && recentChat.id !== returnChat?.id && (
                         <button
                           type="button"
                           disabled={savedVersionBusy}

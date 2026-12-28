@@ -15,7 +15,12 @@ import { SettingsIcon } from '../../ui/ui-icons.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isNativeCreativeProgram } from '../../../core/native-creative-program.js';
-import { isNativeWorkContent, type ChatProfile, type Library } from '../../../core/product.js';
+import {
+  isNativeWorkContent,
+  type ChatProfile,
+  type ContentListItem,
+  type Library,
+} from '../../../core/product.js';
 import type { ExternalJudgmentProvider } from '../../../core/judgment-settings.js';
 import { chatEndpoints, promptEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
@@ -46,6 +51,7 @@ export function ProfileEditor({
   onSaveHandlerChange,
   onDiscardHandlerChange,
   onGlobalSettings,
+  onEditContent,
   onOpenAuthorNote,
   activeTab,
   hideSaveActions = false,
@@ -63,6 +69,7 @@ export function ProfileEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onDiscardHandlerChange?: SettingsSaveRegistration;
   onGlobalSettings: (section: 'models' | 'prompts') => void;
+  onEditContent?: (content: ContentListItem) => void;
   onOpenAuthorNote?: () => void;
   activeTab: ProfileSection;
   hideSaveActions?: boolean;
@@ -217,6 +224,7 @@ export function ProfileEditor({
               onChange={change}
               onError={onError}
               onPendingChange={setAttachmentPending}
+              onEditContent={onEditContent}
             />
           </div>
           <div hidden={tab !== 'story'}>

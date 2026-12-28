@@ -42,6 +42,7 @@ export type Props = {
   onConfigureNew?: (bot: Content) => void;
   onImportChat?: (bot: Content) => void;
   onLibrary: (tab: LibraryDestination) => void;
+  onEditBot?: (bot: Content) => void;
   onChatsChanged: () => Promise<void>;
   onCopyChat?: (chatId: string) => void;
   copyingChats?: string[];
@@ -308,6 +309,18 @@ export function BotBranch(
               )}
             </div>
             <div className="action-menu-group">
+              <button
+                type="button"
+                onClick={(event) => {
+                  const menu = event.currentTarget.closest('details');
+                  if (menu) menu.open = false;
+                  if (props.onEditBot) props.onEditBot(bot);
+                  else onLibrary('bot');
+                }}
+              >
+                <EditIcon size={18} aria-hidden="true" />
+                {isWork ? '작품 편집' : '봇 편집'}
+              </button>
               {library && (
                 <button
                   type="button"
@@ -326,17 +339,6 @@ export function BotBranch(
                   {'봇 테마'}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={(event) => {
-                  const menu = event.currentTarget.closest('details');
-                  if (menu) menu.open = false;
-                  onLibrary('bot');
-                }}
-              >
-                <LibraryIcon size={18} aria-hidden="true" />
-                {'서재에서 관리'}
-              </button>
             </div>
           </ActionMenu>
           <IconButton

@@ -424,13 +424,14 @@
   .library-page-editing .editor-studio-header .editor-start-chat:disabled {
     display: none;
   }
-  :is(.native-editor-save, .editor-start-chat) {
+  :is(.native-editor-save, .editor-start-chat, .editor-return-chat) {
     width: var(--control-h);
     min-width: var(--control-h);
     padding-inline: 8px;
   }
   .native-editor-save .settings-save-content > span,
-  .editor-start-chat > span {
+  .editor-start-chat > span,
+  .editor-return-chat > span {
     position: absolute;
     width: 1px;
     height: 1px;
