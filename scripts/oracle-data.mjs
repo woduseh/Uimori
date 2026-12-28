@@ -25,6 +25,12 @@ import { pathToFileURL } from 'node:url';
 
 const database = 'uimori.sqlite';
 const credentials = [`${database}.vertex-credentials`, `${database}.codex/auth.json`, 'acp-home'];
+// Recreated or independently managed under /data; skipping them during stopped release backups
+// avoids copying hundreds of MB of CLI binaries or derived cache during deployment downtime.
+const backupExcludedEntries = new Set(['cli-tools', `${database}.presentation-cache`]);
+// Schema-independent managed CLI binaries stay in place on the live /data volume across rollbacks;
+// presentation-cache is intentionally dropped on restore so stale rendered entries are regenerated.
+const restorePreservedEntries = new Set(['cli-tools']);
 const quote = (name) => `"${name.replaceAll('"', '""')}"`;
 
 function verifyAssets(db, directory) {
@@ -161,8 +167,10 @@ function copyWithOwnership(source, destination) {
 
 export function copyStoppedData(source, destination) {
   emptyDestination(source, destination);
-  for (const name of readdirSync(source))
+  for (const name of readdirSync(source)) {
+    if (backupExcludedEntries.has(name)) continue;
     copyWithOwnership(join(source, name), join(destination, name));
+  }
   const database = inspectData(destination, { integrity: true });
   return { copied: true, integrity: database.integrity };
 }
@@ -191,7 +199,10 @@ export function restoreData(source, destination) {
   try {
     result = copyStoppedData(source, candidate);
     mkdirSync(previous);
-    for (const name of existing) move(destination, previous, name);
+    for (const name of existing) {
+      if (restorePreservedEntries.has(name)) continue;
+      move(destination, previous, name);
+    }
     for (const name of readdirSync(candidate)) move(candidate, destination, name);
   } catch (error) {
     for (const [target, original] of moved.reverse()) renameSync(target, original);
