@@ -9,7 +9,7 @@ import {
   startProviderConnection,
 } from './ui-navigation.js';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
-import type { Connection, Library, ModelPreset } from '../core/product.js';
+import type { Connection, Library, ModelPreset, ModelWorkspace } from '../core/product.js';
 import { generateKeyPairSync } from 'node:crypto';
 import type { ProviderConnectionTest } from '#contracts';
 
@@ -1027,6 +1027,81 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
 });
 
 preservePromptWorkspace();
+
+test('PMUI19 role drafts survive generation policy edits but do not replace other edits to the same role', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const title = 'PMUI19 ' + Date.now();
+  const connection = await api<Connection>(request, '/connections', connectionInput(title));
+  const model = await api<ModelPreset>(request, '/model-presets', modelInput(connection, title));
+  const other = await api<ModelPreset>(request, '/model-presets', {
+    ...modelInput(connection, title + ' other'),
+    modelId: 'synthetic-other',
+  });
+  const original = await api<ModelWorkspace>(request, '/model-workspace');
+  const observed = observe(page);
+  await page.goto('/');
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '역할별 모델');
+  const editor = page.getByRole('region', { name: '역할별 모델 설정', exact: true });
+  const main = editor.getByLabel('본문 모델', { exact: true });
+  const save = editor.getByRole('button', { name: '역할별 모델 설정 저장' });
+  await main.selectOption(model.id);
+  await editor.getByRole('button', { name: '생성 기본값' }).click();
+  const policySaved = () =>
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/generation-policy') &&
+        response.request().method() === 'PUT' &&
+        response.ok()
+    );
+  const refusalSaved = policySaved();
+  await page.getByLabel('본문 거절 감지 사용', { exact: true }).click();
+  await refusalSaved;
+  const mode = original.translationPolicy.contextMode === 'source-only' ? 'full' : 'source-only';
+  const translationSaved = policySaved();
+  await page.getByLabel('번역 참고 범위', { exact: true }).selectOption(mode);
+  await translationSaved;
+  await page.getByRole('tab', { name: /^역할별 모델/ }).click();
+  await expect(main).toHaveValue(model.id);
+  await save.click();
+  await expect(page.getByText('역할별 모델 설정을 저장했어요.', { exact: true })).toBeVisible();
+  const saved = await api<ModelWorkspace>(request, '/model-workspace');
+  expect(saved).toMatchObject({
+    routes: { main: { id: model.id } },
+    mainJudgmentEnabled: !original.mainJudgmentEnabled,
+    translationPolicy: { contextMode: mode },
+  });
+
+  // Another client changes the same role after this form sends its update.
+  await main.selectOption('');
+  await page.route(
+    '**/api/model-workspace',
+    async (route) => {
+      if (route.request().method() === 'PUT') {
+        await api(
+          request,
+          '/model-workspace',
+          {
+            expectedRevision: saved.revision,
+            routes: { ...saved.routes, main: { id: other.id } },
+          },
+          'PUT'
+        );
+      }
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  await save.click();
+  await expect(editor.getByRole('alert').first()).toBeVisible();
+  await expect(main).toHaveValue('');
+  expect((await api<ModelWorkspace>(request, '/model-workspace')).routes.main?.id).toBe(other.id);
+  expect(observed.generations).toEqual([]);
+  expect(observed.errors).toEqual([]);
+});
 
 test('SAVEACK saving both provider drafts stops on a failed write but continues after failed summary reads', async ({
   page,
