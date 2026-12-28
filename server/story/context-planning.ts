@@ -68,13 +68,26 @@ export function contextSourcesMatch(
   );
 }
 
+export const CONTEXT_COMPACTION_WATERMARK_RATIO = 0.85;
+
 export function seedContextPlan(
   snapshot: RunSnapshot,
   target: ModelSnapshot | undefined = snapshot.profile?.models.main
 ): RunSnapshot {
   if (!target) return snapshot;
+  const previousReady =
+    !snapshot.inheritedCompaction &&
+    snapshot.contextPlan?.status === 'ready' &&
+    snapshot.contextPlan.compacted.length > 0
+      ? {
+          compacted: structuredClone(snapshot.contextPlan.compacted),
+          dependencyKey: snapshot.contextPlan.dependencyKey,
+          inputTokenLimit: snapshot.contextPlan.budget.inputTokenLimit,
+        }
+      : undefined;
   return {
     ...snapshot,
+    ...(previousReady ? { inheritedCompaction: previousReady } : {}),
     contextPlan: {
       version: 1,
       status: 'pending',
@@ -185,15 +198,23 @@ export function measureMainContext(snapshot: RunSnapshot): {
   return { snapshot: result.snapshot, estimatedInputTokens: result.estimatedInputTokens };
 }
 
-function fitFixedLoreContextWithMeasurement(snapshot: RunSnapshot): {
+function fitFixedLoreContextWithMeasurement(
+  snapshot: RunSnapshot,
+  premeasured?: MainContextMeasurement
+): {
   snapshot: RunSnapshot;
   measurement?: MainContextMeasurement;
   changed: boolean;
 } {
   const context = snapshot.loreContext,
     limit = snapshot.contextPlan?.budget.inputTokenLimit;
-  if (!context?.entries.length || !limit) return { snapshot, changed: false };
-  const initial = measureMainContextDetailed(snapshot);
+  if (!context?.entries.length || !limit)
+    return {
+      snapshot: premeasured?.snapshot ?? snapshot,
+      measurement: premeasured,
+      changed: false,
+    };
+  const initial = premeasured ?? measureMainContextDetailed(snapshot);
   if (initial.estimatedInputTokens <= limit * 0.85) {
     return { snapshot: initial.snapshot, measurement: initial, changed: false };
   }
@@ -271,43 +292,95 @@ export function planInputContextWithMeasurement(snapshot: RunSnapshot): {
       });
     }
   }
-  const fullProjected = withContextProjection(snapshot, [], null);
-  const { snapshot: fitted, measurement: fittedMeasurement } =
-    fitFixedLoreContextWithMeasurement(fullProjected);
   const limit = plan.budget.inputTokenLimit;
-  const fullCandidate = withContextProjection(fitted, [], null);
-  const fullMeasured =
-    fittedMeasurement && fullCandidate.promptCompilation === fitted.promptCompilation
-      ? { ...fittedMeasurement, snapshot: fullCandidate }
-      : measureMainContextDetailed(fullCandidate);
-  if (fullMeasured.estimatedInputTokens <= limit) {
-    return {
-      snapshot: {
-        ...fullMeasured.snapshot,
-        contextPlan: {
-          ...fullMeasured.snapshot.contextPlan!,
-          status: 'ready',
-          estimatedInputTokens: fullMeasured.estimatedInputTokens,
-          error: null,
-        },
+  const softLimit = Math.floor(limit * CONTEXT_COMPACTION_WATERMARK_RATIO);
+  const allRefs = contextSourceRefs(snapshot);
+  const finalizeReady = (measured: MainContextMeasurement) => ({
+    snapshot: {
+      ...measured.snapshot,
+      contextPlan: {
+        ...measured.snapshot.contextPlan!,
+        status: 'ready' as const,
+        estimatedInputTokens: measured.estimatedInputTokens,
+        error: null,
       },
-      built: fullMeasured.built,
-      measured: fullMeasured.measured,
-    };
+    },
+    built: measured.built,
+    measured: measured.measured,
+  });
+
+  const inheritedCut = (() => {
+    const rawInherited = snapshot.inheritedCompaction;
+    if (!rawInherited || snapshot.readScope?.mode === 'flashback') return 0;
+    const count = rawInherited.compacted.length;
+    if (count <= 0 || count > allRefs.length) return 0;
+    if (!sameCompactedRefs(allRefs.slice(0, count), rawInherited.compacted)) return 0;
+    if (
+      rawInherited.dependencyKey !== undefined &&
+      contextDependencyKey(snapshot, { compactedCount: count }) !== rawInherited.dependencyKey
+    ) {
+      return 0;
+    }
+    if (rawInherited.inputTokenLimit !== undefined && limit > rawInherited.inputTokenLimit) {
+      return 0;
+    }
+    return count;
+  })();
+
+  if (inheritedCut > 0) {
+    const inheritedRefs = allRefs.slice(0, inheritedCut);
+    const inheritedProjected = withContextProjection(snapshot, inheritedRefs, null);
+    const { snapshot: fittedAtInherited, measurement: fittedAtInheritedMeasurement } =
+      fitFixedLoreContextWithMeasurement(inheritedProjected);
+    const inheritedCandidate = withContextProjection(fittedAtInherited, inheritedRefs, null);
+    const inheritedMeasured =
+      fittedAtInheritedMeasurement &&
+      inheritedCandidate.promptCompilation === fittedAtInherited.promptCompilation
+        ? { ...fittedAtInheritedMeasurement, snapshot: inheritedCandidate }
+        : measureMainContextDetailed(inheritedCandidate);
+    if (inheritedMeasured.estimatedInputTokens <= limit) {
+      return finalizeReady(inheritedMeasured);
+    }
+  } else {
+    const fullProjected = withContextProjection(snapshot, [], null);
+    const initialFull = measureMainContextDetailed(fullProjected);
+    if (initialFull.estimatedInputTokens <= limit) {
+      const { snapshot: fitted, measurement: fittedMeasurement } =
+        fitFixedLoreContextWithMeasurement(fullProjected, initialFull);
+      const fullCandidate = withContextProjection(fitted, [], null);
+      const fullMeasured =
+        fittedMeasurement && fullCandidate.promptCompilation === fitted.promptCompilation
+          ? { ...fittedMeasurement, snapshot: fullCandidate }
+          : measureMainContextDetailed(fullCandidate);
+      return finalizeReady(fullMeasured);
+    }
+    if (allRefs.length === 0) {
+      const { snapshot: fitted, measurement: fittedMeasurement } =
+        fitFixedLoreContextWithMeasurement(fullProjected, initialFull);
+      const retried =
+        fittedMeasurement ?? measureMainContextDetailed(withContextProjection(fitted, [], null));
+      if (retried.estimatedInputTokens <= limit) {
+        return finalizeReady(retried);
+      }
+      throw new ContextPlanError('CONTEXT_FIXED_INPUT_TOO_LARGE', {
+        ...retried.snapshot.contextPlan!,
+        status: 'failed',
+        estimatedInputTokens: Number.isFinite(retried.estimatedInputTokens)
+          ? retried.estimatedInputTokens
+          : null,
+        error: 'CONTEXT_FIXED_INPUT_TOO_LARGE',
+      });
+    }
   }
-  const allRefs = contextSourceRefs(fitted);
-  if (allRefs.length === 0) {
-    throw new ContextPlanError('CONTEXT_FIXED_INPUT_TOO_LARGE', {
-      ...fullCandidate.contextPlan!,
-      status: 'failed',
-      estimatedInputTokens: Number.isFinite(fullMeasured.estimatedInputTokens)
-        ? fullMeasured.estimatedInputTokens
-        : null,
-      error: 'CONTEXT_FIXED_INPUT_TOO_LARGE',
-    });
-  }
-  const emptyCandidate = withContextProjection(fitted, allRefs, null);
-  const emptyMeasured = measureMainContextDetailed(emptyCandidate);
+
+  const emptyProjected = withContextProjection(snapshot, allRefs, null);
+  const { snapshot: fittedEmpty, measurement: fittedEmptyMeasurement } =
+    fitFixedLoreContextWithMeasurement(emptyProjected);
+  const emptyCandidate = withContextProjection(fittedEmpty, allRefs, null);
+  const emptyMeasured =
+    fittedEmptyMeasurement && emptyCandidate.promptCompilation === fittedEmpty.promptCompilation
+      ? { ...fittedEmptyMeasurement, snapshot: emptyCandidate }
+      : measureMainContextDetailed(emptyCandidate);
   if (emptyMeasured.estimatedInputTokens > limit) {
     throw new ContextPlanError('CONTEXT_FIXED_INPUT_TOO_LARGE', {
       ...emptyCandidate.contextPlan!,
@@ -318,33 +391,48 @@ export function planInputContextWithMeasurement(snapshot: RunSnapshot): {
       error: 'CONTEXT_FIXED_INPUT_TOO_LARGE',
     });
   }
-  let bestMeasurement = emptyMeasured;
-  let low = 1;
+
+  const targetLimit = emptyMeasured.estimatedInputTokens <= softLimit ? softLimit : limit;
+  const startLow = Math.min(inheritedCut + 1, allRefs.length);
+  let bestSoftMeasurement: MainContextMeasurement | undefined;
+  let lastSceneMeasurement: MainContextMeasurement | undefined;
+  let low = startLow;
   let high = allRefs.length - 1;
   while (low <= high) {
     const mid = (low + high) >> 1;
-    const candidate = withContextProjection(fitted, allRefs.slice(0, mid), null);
+    const candidate = withContextProjection(fittedEmpty, allRefs.slice(0, mid), null);
     const measured = measureMainContextDetailed(candidate);
-    if (measured.estimatedInputTokens <= limit) {
-      bestMeasurement = measured;
+    if (mid === allRefs.length - 1) lastSceneMeasurement = measured;
+    if (measured.estimatedInputTokens <= targetLimit) {
+      bestSoftMeasurement = measured;
       high = mid - 1;
     } else {
       low = mid + 1;
     }
   }
-  return {
-    snapshot: {
-      ...bestMeasurement.snapshot,
-      contextPlan: {
-        ...bestMeasurement.snapshot.contextPlan!,
-        status: 'ready',
-        estimatedInputTokens: bestMeasurement.estimatedInputTokens,
-        error: null,
-      },
-    },
-    built: bestMeasurement.built,
-    measured: bestMeasurement.measured,
-  };
+
+  if (bestSoftMeasurement) {
+    return finalizeReady(bestSoftMeasurement);
+  }
+  if (startLow <= allRefs.length - 1) {
+    const lastIdx = allRefs.length - 1;
+    const lastCandidate =
+      lastSceneMeasurement ??
+      measureMainContextDetailed(
+        withContextProjection(fittedEmpty, allRefs.slice(0, lastIdx), null)
+      );
+    if (lastCandidate.estimatedInputTokens <= limit) {
+      const { snapshot: fittedLast, measurement: fittedLastMeasurement } =
+        fitFixedLoreContextWithMeasurement(lastCandidate.snapshot, lastCandidate);
+      const finalLast =
+        fittedLastMeasurement ??
+        measureMainContextDetailed(
+          withContextProjection(fittedLast, allRefs.slice(0, lastIdx), null)
+        );
+      return finalizeReady(finalLast);
+    }
+  }
+  return finalizeReady(emptyMeasured);
 }
 
 export function planInputContext(snapshot: RunSnapshot): RunSnapshot {

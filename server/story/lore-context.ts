@@ -272,11 +272,32 @@ export function freezeLoreContext(store: Store, snapshot: RunSnapshot): RunSnaps
   }
   const compacted = snapshot.contextPlan?.compacted ?? [];
   const advanced = retained && compacted.length > (retained.compacted?.length ?? 0);
-  const result = selectLoreContext(snapshot, {
-    canonHash,
-    parent: advanced && retained ? resetCompactedLore(retained.context) : retained?.context,
-    parentEligible,
-    parentReads: retained && parentEligible && !advanced ? retained.reads : [],
-  });
+  const { inheritedCompaction: _previousInherited, ...snapshotWithoutInherited } = snapshot;
+  const inheritedCompaction =
+    snapshot.readScope?.mode !== 'flashback' &&
+    parentEligible &&
+    retained?.compacted &&
+    retained.compacted.length > 0
+      ? {
+          compacted: structuredClone(retained.compacted),
+          ...(retained.compaction
+            ? {
+                dependencyKey: retained.compaction.dependencyKey,
+                inputTokenLimit: retained.compaction.inputTokenLimit,
+              }
+            : {}),
+        }
+      : undefined;
+  const result = selectLoreContext(
+    inheritedCompaction
+      ? { ...snapshotWithoutInherited, inheritedCompaction }
+      : snapshotWithoutInherited,
+    {
+      canonHash,
+      parent: advanced && retained ? resetCompactedLore(retained.context) : retained?.context,
+      parentEligible,
+      parentReads: retained && parentEligible && !advanced ? retained.reads : [],
+    }
+  );
   return result;
 }
