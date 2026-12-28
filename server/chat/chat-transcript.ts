@@ -6,6 +6,7 @@ import {
   validateChatTranscript,
   type ChatTranscript,
 } from '../../core/chat-transcript.js';
+import { validateChatVariableValues } from '../../core/chat-variables.js';
 import { isNativeWorkContent, type ChatProfile, type ContentRef } from '../../core/product.js';
 import type { ContentAttachment } from '../../core/risu-content.js';
 import type { RunSnapshot } from '../../core/types.js';
@@ -19,6 +20,7 @@ import { assertRequestImages } from '../execution/request-images.js';
 import { updateSceneContext } from './scene-context.js';
 import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
 import {
+  captureSceneCheckpointInTransaction,
   readSceneCheckpoint,
   ROOT_SCENE_CHECKPOINT_ID,
   writeSceneCheckpointWorkControlsInTransaction,
@@ -140,9 +142,26 @@ export function importChatTranscript(
 ): ChatTranscriptImport {
   const transcript = validateChatTranscript(input.transcript);
   const title = input.title ?? transcript.title;
+  const authorNote = input.authorNote?.trim() ? input.authorNote : undefined;
+  let initialVariables: Record<string, string> | undefined;
+  if (input.variables && Object.keys(input.variables).length > 0) {
+    try {
+      initialVariables = validateChatVariableValues(input.variables);
+    } catch {
+      throw new AppError(400, 'INVALID_REQUEST');
+    }
+  }
   const key = `transcript:${input.idempotencyKey}`;
   const digest = createHash('sha256')
-    .update(JSON.stringify({ ...transcript, exportedAt: undefined, title }))
+    .update(
+      JSON.stringify({
+        ...transcript,
+        exportedAt: undefined,
+        title,
+        ...(authorNote ? { authorNote } : {}),
+        ...(initialVariables ? { variables: initialVariables } : {}),
+      })
+    )
     .digest('hex');
   return store.transaction(() => {
     const saved = readImportReceipt<{
@@ -195,9 +214,22 @@ export function importChatTranscript(
     const profile = store.profiles.get(chat.id);
     store.profiles.update(
       chat.id,
-      { expectedRevision: profile.revision, packageAttachments: resolved },
+      {
+        expectedRevision: profile.revision,
+        packageAttachments: resolved,
+        ...(authorNote ? { authorNote } : {}),
+      },
       { packageAttachments: resolved }
     );
+    if (initialVariables) {
+      store.db
+        .prepare(
+          'INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,1,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json'
+        )
+        .run(chat.id, JSON.stringify(initialVariables));
+      captureSceneCheckpointInTransaction(store, chat.id, ROOT_SCENE_CHECKPOINT_ID);
+      store.event(chat.id, 'chat.variables.changed', chat.id);
+    }
     const frozen = store.profiles.snapshot(chat.id);
     const notesByIndex = new Map<
       number | null,

@@ -1,15 +1,6 @@
-import { risuEndpoints } from '#contracts';
-import { formatNumber } from '../../lib/format.js';
-import { UiError } from '../../lib/ui-error.js';
-
-import { importFindingMessage } from './risu-finding-messages.js';
-import { toUiMessage } from '../../lib/api-errors.js';
-import { LoadingState } from '../../ui/LoadingState.js';
-import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { readLargeImportSource as readSource } from './import-source.js';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { useAction } from '../../lib/useAction.js';
-import { RISU_IMPORT_MAX_BYTES, RISU_IMPORT_MAX_UPLOAD_BYTES } from '../../../core/risu-import.js';
+import { risuEndpoints, risuPresetEndpoints } from '#contracts';
+import { type DragEvent, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { RISU_IMPORT_MAX_UPLOAD_BYTES } from '../../../core/risu-import.js';
 import type {
   RisuImportApply,
   RisuImportKind,
@@ -18,15 +9,34 @@ import type {
   RisuImportSource,
   RisuImportStagedSource,
 } from '../../../core/risu-import.js';
+import type {
+  RisuPresetImportApply,
+  RisuPresetImportPreview,
+  RisuPresetImportResult,
+} from '../../../core/risu-preset.js';
 import { callEndpoint, definiteImportFailure } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { formatNumber } from '../../lib/format.js';
+import { useAction } from '../../lib/useAction.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
+import { LoadingState } from '../../ui/LoadingState.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { CheckIcon, UploadIcon } from '../../ui/ui-icons.js';
 import {
+  applyBatchItems,
+  type BatchImportItem,
+  batchHasUnsupported,
+  discardBatchStaging,
+  prepareBatchFiles,
+  prepareUnifiedSingleFile,
+  UNIFIED_IMPORT_ACCEPT,
+} from './risu-batch-import.js';
+import { importFindingMessage } from './risu-finding-messages.js';
+import { RisuBatchReviewSection, RisuPresetReviewSection } from './RisuImportSections.js';
+import {
   applyUimoriResourceSelection,
-  isUimoriBackupFileName,
-  prepareUimoriBackupFile,
   UimoriBackupGuidanceBanner,
   UimoriResourceReview,
   type UimoriBackupGuidance,
@@ -59,9 +69,19 @@ export function RisuImport({
   const error = action.error;
   const preparation = useRef<AbortController | null>(null);
   const [preparing, setPreparing] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [source, setSource] = useState<RisuImportSource | RisuImportStagedSource | null>(null);
   const [kind, setKind] = useState<RisuImportKind | ''>('');
   const [preview, setPreview] = useState<RisuImportPreview | null>(null);
+  const [presetSource, setPresetSource] = useState<RisuImportSource | null>(null);
+  const [presetPreview, setPresetPreview] = useState<RisuPresetImportPreview | null>(null);
+  const [presetResult, setPresetResult] = useState<RisuPresetImportResult | null>(null);
+  const [batchItems, setBatchItems] = useState<BatchImportItem[] | null>(null);
+  const [batchCreateChat, setBatchCreateChat] = useState(true);
+  const [batchResult, setBatchResult] = useState<{
+    importedCount: number;
+    createdChatId: string | null;
+  } | null>(null);
   const [allowPartial, setAllowPartial] = useState(false);
   const [createChat, setCreateChat] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -71,16 +91,97 @@ export function RisuImport({
   const [backupGuidance, setBackupGuidance] = useState<UimoriBackupGuidance | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const submission = useRef<RisuImportApply | null>(null);
+  const presetSubmission = useRef<RisuPresetImportApply | null>(null);
   const requestKey = useRef<string | null>(null);
-  const unsupported = preview?.findings.some((finding) => finding.level === 'unsupported');
-  const completed = !!result || !!uimoriResult;
+
+  const singleUnsupported = Boolean(
+    preview?.findings.some((finding) => finding.level === 'unsupported')
+  );
+  const presetUnsupported = Boolean(
+    presetPreview?.findings.some((finding) => finding.level === 'unsupported')
+  );
+  const batchUnsupported = batchItems ? batchHasUnsupported(batchItems) : false;
+  const unsupported = singleUnsupported;
+
+  const completed = !!result || !!uimoriResult || !!presetResult || !!batchResult;
   const locked = busy || uncertain || completed;
-  const ready = !!source && !!preview && (uncertain || !unsupported || allowPartial);
+  const ready = !!source && !!preview && (uncertain || !singleUnsupported || allowPartial);
+  const presetReady =
+    !!presetSource && !!presetPreview && (uncertain || !presetUnsupported || allowPartial);
+  const batchReady =
+    !!batchItems && batchItems.length > 0 && (uncertain || !batchUnsupported || allowPartial);
+
+  function releaseCurrentStaging() {
+    const previousPreparedId = preview?.preparedId;
+    const previousUploadId = source?.uploadId;
+    if (previousPreparedId || previousUploadId) {
+      void callEndpoint(risuEndpoints.discard, {
+        ...(previousPreparedId ? { preparedId: previousPreparedId } : {}),
+        ...(previousUploadId ? { uploadId: previousUploadId } : {}),
+      }).catch(() => {});
+    }
+    if (batchItems) discardBatchStaging(batchItems);
+  }
 
   function selectionChanged() {
     submission.current = null;
+    presetSubmission.current = null;
     requestKey.current = null;
     action.reset();
+  }
+
+  async function prepareFiles(selectedFiles: readonly File[]) {
+    if (uncertain || selectedFiles.length === 0) return;
+    if (selectedFiles.length === 1) {
+      await prepare(selectedFiles[0]!);
+      return;
+    }
+    await action.run(async () => {
+      const controller = new AbortController();
+      preparation.current = controller;
+      setPreparing(true);
+      setNotice(null);
+      setBackupGuidance(null);
+      try {
+        const { items, skippedNotices } = await prepareBatchFiles(
+          selectedFiles,
+          kind,
+          controller.signal
+        );
+        if (items.length === 0) {
+          if (skippedNotices.length > 0) setNotice(skippedNotices.join(' '));
+          return;
+        }
+        releaseCurrentStaging();
+        setSource(null);
+        setPreview(null);
+        setResult(null);
+        setPresetSource(null);
+        setPresetPreview(null);
+        setPresetResult(null);
+        setUimoriSelection(null);
+        setUimoriResult(null);
+        setAllowPartial(false);
+        setBatchItems(items);
+        setBatchResult(null);
+        setBatchCreateChat(
+          items.some((item) => item.entryKind === 'risu' && item.preview.kind === 'bot')
+        );
+        submission.current = null;
+        presetSubmission.current = null;
+        requestKey.current = null;
+        if (skippedNotices.length > 0) setNotice(skippedNotices.join(' '));
+      } catch (cause) {
+        if (controller.signal.aborted) setNotice('자료 확인을 취소했어요.');
+        else
+          action.fail(
+            `${toUiMessage(cause)}${preview || presetPreview || uimoriSelection || batchItems ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
+          );
+      } finally {
+        preparation.current = null;
+        setPreparing(false);
+      }
+    });
   }
 
   async function prepare(file: File) {
@@ -92,66 +193,48 @@ export function RisuImport({
       setNotice(null);
       setBackupGuidance(null);
       try {
-        if (isUimoriBackupFileName(file.name)) {
-          if (file.size === 0) throw new UiError('빈 파일은 가져올 수 없어요.');
-          const prepared = await prepareUimoriBackupFile(file, controller.signal);
-          if (prepared.kind === 'redirect') {
-            setBackupGuidance(prepared.guidance);
-            return;
-          }
-          const previousPreparedId = preview?.preparedId;
-          const previousUploadId = source?.uploadId;
-          if (previousPreparedId || previousUploadId) {
-            void callEndpoint(risuEndpoints.discard, {
-              ...(previousPreparedId ? { preparedId: previousPreparedId } : {}),
-              ...(previousUploadId ? { uploadId: previousUploadId } : {}),
-            }).catch(() => {});
-          }
-          setSource(null);
-          setPreview(null);
-          setAllowPartial(false);
-          setResult(null);
-          submission.current = null;
-          requestKey.current = null;
-          setUimoriSelection(prepared.selection);
-          setUimoriResult(null);
+        const prepared = await prepareUnifiedSingleFile(file, kind, controller.signal, setNotice);
+        if (prepared.kind === 'redirect') {
+          setBackupGuidance(prepared.guidance);
           return;
         }
-        if (!/\.(charx|jpe?g|png|risum|json|zip)$/i.test(file.name))
-          throw new UiError(
-            'v3 CHARX, JPEG, PNG, JSON, .risum, 모듈 프로젝트 ZIP 또는 .uimori 자료 백업을 선택해 주세요.'
-          );
-        if (file.size === 0) throw new UiError('빈 파일은 가져올 수 없어요.');
-        if (file.size > RISU_IMPORT_MAX_UPLOAD_BYTES)
-          throw new UiError(
-            `파일은 ${formatNumber(Number(Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024)))} MiB 이하여야 해요.`
-          );
-        if (file.size > RISU_IMPORT_MAX_BYTES)
-          setNotice(
-            `${formatNumber(Number(Math.round(RISU_IMPORT_MAX_BYTES / 1024 / 1024)))} MiB가 넘는 파일이라 먼저 올린 뒤 확인해요. 원본 파일은 앱에 보관하지 않아요.`
-          );
-        const nextSource = await readSource(file, controller.signal);
-        const nextPreview = (await callEndpoint(
-          risuEndpoints.prepare,
-          {
-            source: nextSource,
-            ...(kind ? { kind } : {}),
-          },
-          controller.signal
-        )) as RisuImportPreview;
-        setUimoriSelection(null);
-        setUimoriResult(null);
-        setSource(nextSource);
-        setPreview(nextPreview);
+        releaseCurrentStaging();
+        setBatchItems(null);
+        setBatchResult(null);
         setAllowPartial(false);
         setResult(null);
+        setPresetResult(null);
+        setUimoriResult(null);
         submission.current = null;
+        presetSubmission.current = null;
         requestKey.current = null;
+
+        if (prepared.kind === 'uimori') {
+          setSource(null);
+          setPreview(null);
+          setPresetSource(null);
+          setPresetPreview(null);
+          setUimoriSelection(prepared.selection);
+          return;
+        }
+        if (prepared.kind === 'preset') {
+          setSource(null);
+          setPreview(null);
+          setUimoriSelection(null);
+          setPresetSource(prepared.source);
+          setPresetPreview(prepared.preview);
+          return;
+        }
+        setUimoriSelection(null);
+        setPresetSource(null);
+        setPresetPreview(null);
+        setSource(prepared.source);
+        setPreview(prepared.preview);
       } catch (cause) {
         if (controller.signal.aborted) setNotice('자료 확인을 취소했어요.');
         else
           action.fail(
-            `${toUiMessage(cause)}${preview || uimoriSelection ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
+            `${toUiMessage(cause)}${preview || presetPreview || uimoriSelection || batchItems ? ' 앞서 확인한 파일은 유지했어요.' : ''}`
           );
       } finally {
         preparation.current = null;
@@ -183,6 +266,53 @@ export function RisuImport({
         action.fail(`${toUiMessage(cause)} 앞서 확인한 파일과 자료 종류는 유지했어요.`);
       }
     });
+  }
+
+  async function changeBatchItemKind(itemId: string, nextKind: RisuImportKind) {
+    if (!batchItems || action.isRunning() || uncertain || batchResult) return;
+    const target = batchItems.find((item) => item.id === itemId);
+    if (!target || target.entryKind !== 'risu' || target.applied) return;
+    await action.run(async () => {
+      setNotice(null);
+      try {
+        const nextPreview = (await callEndpoint(risuEndpoints.prepare, {
+          source: target.source,
+          ...(target.preview.preparedId ? { preparedId: target.preview.preparedId } : {}),
+          kind: nextKind,
+        })) as RisuImportPreview;
+        setBatchItems((current) =>
+          current
+            ? current.map((entry) =>
+                entry.id === itemId && entry.entryKind === 'risu'
+                  ? {
+                      ...entry,
+                      requestedKind: nextKind,
+                      preview: nextPreview,
+                      idempotencyKey: crypto.randomUUID(),
+                    }
+                  : entry
+              )
+            : current
+        );
+        setAllowPartial(false);
+        selectionChanged();
+      } catch (cause) {
+        action.fail(`${toUiMessage(cause)} 앞서 확인한 자료 종류는 유지했어요.`);
+      }
+    });
+  }
+
+  function removeBatchItem(itemId: string) {
+    if (!batchItems || locked) return;
+    const removed = batchItems.find((item) => item.id === itemId);
+    if (removed) discardBatchStaging([removed]);
+    const remaining = batchItems.filter((item) => item.id !== itemId);
+    if (remaining.length === 0) {
+      clearImport();
+      return;
+    }
+    setBatchItems(remaining);
+    selectionChanged();
   }
 
   async function refreshAndOpen(imported: RisuImportResult) {
@@ -236,6 +366,87 @@ export function RisuImport({
     });
   }
 
+  async function applyPreset() {
+    if (!presetSource || !presetPreview || !presetReady || presetResult) return;
+    await action.run(async () => {
+      const payload = presetSubmission.current ?? {
+        source: presetSource,
+        digest: presetPreview.digest,
+        allowPartial,
+        idempotencyKey: (requestKey.current ??= crypto.randomUUID()),
+      };
+      presetSubmission.current = payload;
+      setNotice(null);
+      try {
+        const imported = (await callEndpoint(
+          risuPresetEndpoints.apply,
+          payload
+        )) as RisuPresetImportResult;
+        setPresetResult(imported);
+        setUncertain(false);
+        try {
+          await reload();
+        } catch {
+          setNotice(
+            '프롬프트 가져오기는 완료했어요. 서재를 새로고침하면 저장한 프롬프트를 확인할 수 있어요.'
+          );
+        }
+      } catch (cause) {
+        const confirmedFailure = definiteImportFailure(cause, uncertain);
+        setUncertain(!confirmedFailure);
+        if (confirmedFailure) presetSubmission.current = null;
+        action.fail(toUiMessage(cause));
+      }
+    });
+  }
+
+  async function applyBatch() {
+    if (!batchItems || !batchReady || batchResult) return;
+    const hasBot = batchItems.some(
+      (item) => item.entryKind === 'risu' && item.preview.kind === 'bot'
+    );
+    await action.run(async () => {
+      setNotice(null);
+      try {
+        const outcome = await applyBatchItems({
+          items: batchItems,
+          allowPartial,
+          createChat: hasBot && batchCreateChat,
+          onItemApplied: (itemId, updated) => {
+            setBatchItems((current) =>
+              current ? current.map((entry) => (entry.id === itemId ? updated : entry)) : current
+            );
+          },
+        });
+        setBatchResult({
+          importedCount: outcome.importedCount,
+          createdChatId: outcome.createdChatId,
+        });
+        setUncertain(false);
+        if (outcome.profileAttachFailed) {
+          setNotice(
+            '자료와 새 채팅은 만들었지만 일부 모듈이나 프롬프트 자동 장착을 마치지 못했어요. 채팅 설정의 사용 자료에서 확인해 주세요.'
+          );
+        }
+        try {
+          await reload();
+          if (outcome.createdChatId && onContinueChat) {
+            setOpen(false);
+            onContinueChat(outcome.createdChatId);
+          }
+        } catch {
+          setNotice(
+            '세트 자료 가져오기는 완료했어요. 목록을 새로고침한 뒤 추가된 자료와 채팅을 확인해 주세요.'
+          );
+        }
+      } catch (cause) {
+        const confirmedFailure = definiteImportFailure(cause, uncertain);
+        setUncertain(!confirmedFailure);
+        action.fail(toUiMessage(cause));
+      }
+    });
+  }
+
   async function applyUimori() {
     if (!uimoriSelection || uimoriResult) return;
     await action.run(async () => {
@@ -259,6 +470,11 @@ export function RisuImport({
   }
 
   async function openSavedChat() {
+    if (batchResult?.createdChatId && onContinueChat) {
+      setOpen(false);
+      onContinueChat(batchResult.createdChatId);
+      return;
+    }
     if (!result) return;
     await action.run(async () => {
       setNotice(null);
@@ -269,6 +485,12 @@ export function RisuImport({
   function clearImport() {
     setSource(null);
     setPreview(null);
+    setPresetSource(null);
+    setPresetPreview(null);
+    setPresetResult(null);
+    setBatchItems(null);
+    setBatchResult(null);
+    setBatchCreateChat(true);
     setKind(defaultKind);
     setAllowPartial(false);
     setCreateChat(false);
@@ -276,29 +498,26 @@ export function RisuImport({
     setUimoriSelection(null);
     setUimoriResult(null);
     setBackupGuidance(null);
+    setDragging(false);
     action.reset();
     setNotice(null);
     submission.current = null;
+    presetSubmission.current = null;
     requestKey.current = null;
   }
 
   function discardAndClose() {
     if (action.isRunning() || uncertain || completed) return;
-    const preparedId = preview?.preparedId;
-    const uploadId = source?.uploadId;
+    releaseCurrentStaging();
     clearImport();
     setOpen(false);
-    if (preparedId || uploadId)
-      void callEndpoint(risuEndpoints.discard, {
-        ...(preparedId ? { preparedId } : {}),
-        ...(uploadId ? { uploadId } : {}),
-      }).catch(() => {});
   }
 
   const lastOpenRequest = useRef(openRequest);
   const openForRequest = useEffectEvent(() => {
     if (completed && !action.isRunning()) clearImport();
-    else if (!source && !uimoriSelection && !action.isRunning()) setKind(defaultKind);
+    else if (!source && !presetSource && !uimoriSelection && !batchItems && !action.isRunning())
+      setKind(defaultKind);
     setOpen(true);
   });
   useEffect(() => {
@@ -307,6 +526,16 @@ export function RisuImport({
     openForRequest();
   }, [openRequest]);
   useEffect(() => () => preparation.current?.abort(), []);
+
+  const hasSelection = Boolean(preview || presetPreview || uimoriSelection || batchItems);
+
+  function handleDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setDragging(false);
+    if (busy || uncertain) return;
+    const dropped = Array.from(event.dataTransfer.files ?? []);
+    if (dropped.length > 0) void prepareFiles(dropped);
+  }
 
   return (
     <>
@@ -318,7 +547,14 @@ export function RisuImport({
           icon={UploadIcon}
           onClick={() => {
             if (completed && !action.isRunning()) clearImport();
-            else if (!source && !uimoriSelection && !action.isRunning()) setKind(defaultKind);
+            else if (
+              !source &&
+              !presetSource &&
+              !uimoriSelection &&
+              !batchItems &&
+              !action.isRunning()
+            )
+              setKind(defaultKind);
             setOpen(true);
           }}
         />
@@ -344,29 +580,42 @@ export function RisuImport({
           aria-busy={busy}
         >
           <label
-            className={`risu-import-file${preview || uimoriSelection ? ' risu-import-file-ready' : ''}`}
+            className={`risu-import-file${hasSelection ? ' risu-import-file-ready' : ''}${dragging ? ' risu-import-file-dragging' : ''}`}
+            onDragOver={(event) => {
+              event.preventDefault();
+              if (!busy && !uncertain) setDragging(true);
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                setDragging(false);
+              }
+            }}
+            onDrop={handleDrop}
           >
             <span>
-              {preview
-                ? source?.name
-                : uimoriSelection
-                  ? uimoriSelection.name
-                  : `v3 CHARX, JPEG, PNG, JSON, .risum, 모듈 ZIP, .uimori, 최대 ${formatNumber(Number(Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024)))} MiB`}
+              {batchItems
+                ? `선택한 파일 ${formatNumber(batchItems.length)}개`
+                : preview
+                  ? source?.name
+                  : presetPreview
+                    ? presetSource?.name
+                    : uimoriSelection
+                      ? uimoriSelection.name
+                      : `CHARX, PNG, JPEG, .risum, .risup, JSON, ZIP, .uimori (여러 파일 동시 드롭 가능, 최대 ${formatNumber(Number(Math.round(RISU_IMPORT_MAX_UPLOAD_BYTES / 1024 / 1024)))} MiB)`}
             </span>
             <input
               type="file"
+              multiple
               aria-label={'Risu 파일 선택'}
-              accept=".charx,.jpg,.jpeg,.png,.risum,.json,.zip,.uimori,application/json,application/zip,image/png,image/jpeg"
+              accept={UNIFIED_IMPORT_ACCEPT}
               disabled={busy || uncertain}
               onChange={(event) => {
-                const file = event.target.files?.[0];
+                const files = Array.from(event.target.files ?? []);
                 event.target.value = '';
-                if (file) void prepare(file);
+                if (files.length > 0) void prepareFiles(files);
               }}
             />
-            {(preview || uimoriSelection) && (
-              <span className="risu-import-change">{'파일 변경'}</span>
-            )}
+            {hasSelection && <span className="risu-import-change">{'파일 변경'}</span>}
           </label>
           {backupGuidance && (
             <UimoriBackupGuidanceBanner
@@ -382,7 +631,7 @@ export function RisuImport({
               }
             />
           )}
-          {!uimoriSelection && (
+          {!uimoriSelection && !presetPreview && !batchItems && (
             <label className="risu-import-processing">
               {preview ? '자료 종류' : '가져올 자료 종류'}
               <select
@@ -404,6 +653,51 @@ export function RisuImport({
               busy={busy}
               uncertain={uncertain}
               onApply={() => void applyUimori()}
+              onDiscard={discardAndClose}
+            />
+          )}
+          {presetPreview && (
+            <RisuPresetReviewSection
+              preview={presetPreview}
+              result={presetResult}
+              unsupported={presetUnsupported}
+              allowPartial={allowPartial}
+              locked={locked}
+              busy={busy}
+              ready={presetReady}
+              uncertain={uncertain}
+              onAllowPartialChange={(checked) => {
+                setAllowPartial(checked);
+                selectionChanged();
+              }}
+              onApply={() => void applyPreset()}
+              onDiscard={discardAndClose}
+            />
+          )}
+          {batchItems && (
+            <RisuBatchReviewSection
+              items={batchItems}
+              result={batchResult}
+              unsupported={batchUnsupported}
+              allowPartial={allowPartial}
+              createChat={batchCreateChat}
+              locked={locked}
+              busy={busy}
+              ready={batchReady}
+              uncertain={uncertain}
+              canOpenChat={Boolean(onContinueChat)}
+              onChangeKind={(itemId, nextKind) => void changeBatchItemKind(itemId, nextKind)}
+              onRemoveItem={removeBatchItem}
+              onAllowPartialChange={(checked) => {
+                setAllowPartial(checked);
+                selectionChanged();
+              }}
+              onCreateChatChange={(checked) => {
+                setBatchCreateChat(checked);
+                selectionChanged();
+              }}
+              onApply={() => void applyBatch()}
+              onOpenChat={() => void openSavedChat()}
               onDiscard={discardAndClose}
             />
           )}

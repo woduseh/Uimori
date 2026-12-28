@@ -9,6 +9,12 @@ import { useRef, useState } from 'react';
 import { CHAT_BACKUP_FORMAT } from '../../../core/chat-backup.js';
 import { validateChatTranscript, type ChatTranscript } from '../../../core/chat-transcript.js';
 import { NATIVE_TRANSFER_FORMAT } from '../../../core/native-transfer.js';
+import {
+  isRisuChatExportPayload,
+  parseRisuChatExport,
+  RisuChatImportError,
+  type ConvertedRisuChat,
+} from '../../../core/risu-chat-import.js';
 import type { Content } from '../../../core/product.js';
 import { transferEndpoints } from '#contracts';
 import { callEndpoint, definiteRejection } from '../../lib/api.js';
@@ -29,11 +35,22 @@ export function BotChatImportDialog({
   onImported: () => Promise<void>;
   onOpenBackups: () => void;
 }) {
-  const [selection, setSelection] = useState<{
-    name: string;
-    transcript: ChatTranscript;
-    idempotencyKey: string;
-  } | null>(null);
+  const [selection, setSelection] = useState<
+    | {
+        kind: 'uimori';
+        name: string;
+        transcript: ChatTranscript;
+        idempotencyKey: string;
+      }
+    | {
+        kind: 'risu';
+        name: string;
+        chats: ConvertedRisuChat[];
+        selectedIndex: number;
+        idempotencyKey: string;
+      }
+    | null
+  >(null);
   const [backupDetected, setBackupDetected] = useState<{
     name: string;
     kind: 'chat' | 'resources' | 'database';
@@ -66,7 +83,7 @@ export function BotChatImportDialog({
           throw new UiError('본문 파일은 60MB까지 가져올 수 있어요.');
         const parsed = await readJsonFile(
           file,
-          'Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.'
+          'Uimori 본문 JSON 또는 RisuAI 채팅 내보내기(.json) 파일을 선택해 주세요.'
         );
         if (parsed && typeof parsed === 'object') {
           const format = (parsed as { format?: unknown }).format;
@@ -77,12 +94,44 @@ export function BotChatImportDialog({
             });
             return;
           }
+          if (isRisuChatExportPayload(parsed)) {
+            const fallbackTitle =
+              file.name
+                .replace(/\.json$/iu, '')
+                .replace(/_chat$/iu, '')
+                .trim() || `${bot.title} 대화`;
+            let chats: ConvertedRisuChat[];
+            try {
+              chats = parseRisuChatExport(parsed, {
+                bot: { id: bot.id, revision: bot.revision },
+                fallbackTitle,
+              });
+            } catch (cause) {
+              if (cause instanceof RisuChatImportError) {
+                if (cause.code === 'RISU_CHAT_UNSUPPORTED_VERSION')
+                  throw new UiError('지원하지 않는 RisuAI 채팅 내보내기 버전이에요.');
+                if (cause.code === 'RISU_CHAT_EMPTY')
+                  throw new UiError('가져올 대화나 설정이 없는 빈 RisuAI 채팅 파일이에요.');
+              }
+              throw new UiError('올바른 RisuAI 채팅 내보내기(.json) 파일이 아니에요.');
+            }
+            setSelection({
+              kind: 'risu',
+              name: file.name,
+              chats,
+              selectedIndex: 0,
+              idempotencyKey: crypto.randomUUID(),
+            });
+            return;
+          }
         }
         let transcript: ChatTranscript;
         try {
           transcript = validateChatTranscript(parsed);
         } catch {
-          throw new UiError('Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.');
+          throw new UiError(
+            'Uimori 본문 JSON 또는 RisuAI 채팅 내보내기(.json) 파일을 선택해 주세요.'
+          );
         }
         if (transcript.packageAttachments.some((item) => item.role !== 'bot' && item.id === bot.id))
           throw new UiError(
@@ -95,23 +144,57 @@ export function BotChatImportDialog({
             ...transcript.packageAttachments.filter((item) => item.role !== 'bot'),
           ],
         });
-        setSelection({ name: file.name, transcript, idempotencyKey: crypto.randomUUID() });
+        setSelection({
+          kind: 'uimori',
+          name: file.name,
+          transcript,
+          idempotencyKey: crypto.randomUUID(),
+        });
       },
-      { fallbackError: 'Uimori에서 내보낸 본문 JSON 파일을 선택해 주세요.' }
+      {
+        fallbackError: 'Uimori 본문 JSON 또는 RisuAI 채팅 내보내기(.json) 파일을 선택해 주세요.',
+      }
     );
   }
+  const activeRisuChat =
+    selection?.kind === 'risu'
+      ? (selection.chats[selection.selectedIndex] ?? selection.chats[0])
+      : null;
   async function restore() {
     if (!selection) return;
     const target = selection;
+    const chosenRisu =
+      target.kind === 'risu' ? (target.chats[target.selectedIndex] ?? target.chats[0]) : null;
+    const payload =
+      target.kind === 'uimori'
+        ? {
+            transcript: target.transcript,
+            idempotencyKey: target.idempotencyKey,
+          }
+        : {
+            transcript: chosenRisu!.transcript,
+            ...(chosenRisu!.authorNote ? { authorNote: chosenRisu!.authorNote } : {}),
+            ...(Object.keys(chosenRisu!.variables).length > 0
+              ? { variables: chosenRisu!.variables }
+              : {}),
+            idempotencyKey: target.idempotencyKey,
+          };
     await action.run(
       async () => {
-        const result = await callEndpoint(transferEndpoints.importTranscript, {
-          transcript: target.transcript,
-          idempotencyKey: target.idempotencyKey,
-        });
-        setSelection(null);
+        const result = await callEndpoint(transferEndpoints.importTranscript, payload);
+        if (target.kind === 'risu' && target.chats.length > 1) {
+          const remaining = target.chats.filter((_, idx) => idx !== target.selectedIndex);
+          setSelection({
+            ...target,
+            chats: remaining,
+            selectedIndex: 0,
+            idempotencyKey: crypto.randomUUID(),
+          });
+        } else {
+          setSelection(null);
+          if (fileInput.current) fileInput.current.value = '';
+        }
         setUncertain(false);
-        if (fileInput.current) fileInput.current.value = '';
         setNotice(
           `‘${result.chat.title}’ 채팅을 만들고 대화를 가져왔어요.${Number(result.skippedAttachments.length) === 0 ? '' : ` 찾을 수 없는 연결 자료 ${formatNumber(Number(result.skippedAttachments.length))}개는 제외됐어요.`}`
         );
@@ -149,7 +232,7 @@ export function BotChatImportDialog({
       </div>
       <section aria-label={'본문 가져오기'} className="chat-transcript-import">
         <label>
-          {'본문 JSON 파일'}
+          {'본문 또는 Risu 채팅 JSON 파일'}
           <input
             ref={fileInput}
             type="file"
@@ -176,13 +259,72 @@ export function BotChatImportDialog({
                 : `‘${backupDetected.name}’ 파일은 Uimori 자료 백업이에요. ‘설정 > 백업과 복원’ 또는 서재 가져오기에서 불러와 주세요.`}
           </NoticeBanner>
         )}
-        {selection && (
+        {selection?.kind === 'uimori' && (
           <div className="chat-import-review">
             <strong>{selection.transcript.title}</strong>
             <small>
               {`${selection.name}, 본문 ${formatNumber(Number(selection.transcript.entries.length))}개, 메모 ${formatNumber(Number(selection.transcript.notes.length))}개`}
             </small>
             <p>{`“${bot.title}” 봇의 새 채팅으로 가져와요.`}</p>
+            <button type="button" disabled={busy} onClick={() => void restore()}>
+              {busy ? '가져오는 중…' : uncertain ? '같은 요청 확인' : '새 채팅으로 가져오기'}
+            </button>
+          </div>
+        )}
+        {selection?.kind === 'risu' && activeRisuChat && (
+          <div className="chat-import-review">
+            {selection.chats.length > 1 && (
+              <label className="chat-import-thread-picker">
+                {`가져올 대화 선택 (${formatNumber(selection.chats.length)}개 중 선택)`}
+                <select
+                  value={selection.selectedIndex}
+                  disabled={busy || uncertain}
+                  onChange={(event) => {
+                    setUncertain(false);
+                    setSelection({
+                      ...selection,
+                      selectedIndex: Number(event.target.value),
+                      idempotencyKey: crypto.randomUUID(),
+                    });
+                  }}
+                >
+                  {selection.chats.map((item, idx) => (
+                    <option key={`${item.index}:${item.title}`} value={idx}>
+                      {`${item.title} (장면 ${formatNumber(item.stats.scenes)}개)`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <strong>{activeRisuChat.title}</strong>
+            <small>
+              {[
+                selection.name,
+                `장면 ${formatNumber(activeRisuChat.stats.scenes)}개`,
+                activeRisuChat.authorNote ? '작가 노트 포함' : null,
+                activeRisuChat.stats.variables > 0
+                  ? `채팅 변수 ${formatNumber(activeRisuChat.stats.variables)}개`
+                  : null,
+                activeRisuChat.stats.localLore > 0
+                  ? `로컬 로어 ${formatNumber(activeRisuChat.stats.localLore)}개`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+            </small>
+            <p>
+              {`RisuAI 채팅 기록의 대화 본문과 작가 노트, 채팅 변수를 “${bot.title}” 봇의 새 채팅으로 가져와요. 파일에 바이트가 포함되지 않는 Risu 인레이 이미지나 요약 벡터는 제외돼요.`}
+            </p>
+            {activeRisuChat.stats.trailingUnansweredInputs > 0 && (
+              <small>
+                {`아직 응답이 없는 마지막 입력 ${formatNumber(activeRisuChat.stats.trailingUnansweredInputs)}개는 제외돼요.`}
+              </small>
+            )}
+            {activeRisuChat.stats.droppedVariables > 0 && (
+              <small>
+                {`저장 한도를 넘은 변수 ${formatNumber(activeRisuChat.stats.droppedVariables)}개는 제외됐어요.`}
+              </small>
+            )}
             <button type="button" disabled={busy} onClick={() => void restore()}>
               {busy ? '가져오는 중…' : uncertain ? '같은 요청 확인' : '새 채팅으로 가져오기'}
             </button>
