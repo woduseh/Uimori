@@ -3,7 +3,7 @@ import { contextBudgetForModel } from '../../core/context-budget.js';
 import { ASSET_SEARCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '../../core/read-tools.js';
 import { STORY_READ_NAMES } from '../../core/story-context.js';
 import { contextSummaryPolicy } from '../../core/context-summary-policy.js';
-import { generationFromModel } from '../../core/model-capabilities.js';
+import { helperGenerationFromModel } from '../../core/model-capabilities.js';
 import {
   executeProvider,
   ProviderContractError,
@@ -138,7 +138,7 @@ export async function compactToolReads(
   const { targetSummaryTokens, generation } = contextSummaryPolicy({
     purpose: 'tool-results',
     consumerInputTokenLimit: snapshot.contextPlan!.budget.inputTokenLimit,
-    generation: generationFromModel(target),
+    generation: helperGenerationFromModel(target, target.connection.protocol),
     fixedInputTokens,
     protocol: target.connection.protocol,
     modelId: target.modelId,
