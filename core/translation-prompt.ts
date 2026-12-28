@@ -36,12 +36,23 @@ export function translationPromptContext(input: AuxiliaryInput) {
 function splitTranslationContext(context: ReturnType<typeof translationPromptContext>): {
   translationGuide?: BotTranslationGuide;
   restContext: Record<string, unknown>;
+  staticWorkContext: Record<string, unknown>;
+  previousSources: unknown[];
 } {
   const { translationGuide, ...restContext } = context as {
     translationGuide?: BotTranslationGuide;
     [key: string]: unknown;
   };
-  return { translationGuide, restContext };
+  const { previousSources: rawPreviousSources, ...rawStatic } = restContext;
+  const previousSources = Array.isArray(rawPreviousSources) ? rawPreviousSources : [];
+  const staticWorkContext = Object.fromEntries(
+    Object.entries(rawStatic).filter(([, value]) => {
+      if (value === undefined || value === null || value === '') return false;
+      if (Array.isArray(value) && value.length === 0) return false;
+      return true;
+    })
+  );
+  return { translationGuide, restContext, staticWorkContext, previousSources };
 }
 
 function formatTranslationAdditionalInfo(
@@ -58,6 +69,33 @@ function formatTranslationAdditionalInfo(
   return sections.join('\n\n');
 }
 
+function formatNativeTranslationWorkContext(
+  context: ReturnType<typeof translationPromptContext>,
+  notes: ReturnType<typeof modelAuthorNotes>,
+  catalog: AuxiliaryInput['catalog'],
+  sourceOnly: boolean
+): string {
+  const { translationGuide, staticWorkContext } = splitTranslationContext(context);
+  const sections: string[] = [];
+  if (translationGuide) {
+    sections.push(
+      `<translation_guide>\n${formatTranslationGuideForPrompt(translationGuide)}\n</translation_guide>`
+    );
+  }
+  if (!sourceOnly && Object.keys(staticWorkContext).length > 0) {
+    sections.push(`<work_reference>\n${JSON.stringify(staticWorkContext)}\n</work_reference>`);
+  }
+  if (!sourceOnly && catalog.length > 0) {
+    sections.push(`<reference_catalog>\n${JSON.stringify(catalog)}\n</reference_catalog>`);
+  }
+  if (!sourceOnly && notes.length > 0) {
+    sections.push(`<author_notes>\n${JSON.stringify(notes)}\n</author_notes>`);
+  }
+  return sections.length > 0
+    ? `<translation_context scope="work">\n${sections.join('\n\n')}\n</translation_context>`
+    : '';
+}
+
 export function isTranslationContextDelivered(
   compilation: PromptCompilation | undefined,
   context: ReturnType<typeof translationPromptContext>
@@ -68,12 +106,18 @@ export function isTranslationContextDelivered(
   );
   const rawContext = JSON.stringify(context);
   if (texts.some((text) => text.includes(rawContext))) return true;
-  const { translationGuide, restContext } = splitTranslationContext(context);
+  const { translationGuide, restContext, staticWorkContext, previousSources } =
+    splitTranslationContext(context);
   const guideText = translationGuide ? formatTranslationGuideForPrompt(translationGuide) : '';
+  if (guideText && !texts.some((text) => text.includes(guideText))) return false;
   const restText = Object.keys(restContext).length > 0 ? JSON.stringify(restContext) : '';
+  if (!restText || texts.some((text) => text.includes(restText))) return true;
+  const staticText =
+    Object.keys(staticWorkContext).length > 0 ? JSON.stringify(staticWorkContext) : '';
+  const previousText = previousSources.length > 0 ? JSON.stringify(previousSources) : '';
   return (
-    (!guideText || texts.some((text) => text.includes(guideText))) &&
-    (!restText || texts.some((text) => text.includes(restText)))
+    (!staticText || texts.some((text) => text.includes(staticText))) &&
+    (!previousText || texts.some((text) => text.includes(previousText)))
   );
 }
 
@@ -121,10 +165,12 @@ export function compileTranslationPrompt(
   slots.description = slots.bot;
   slots.lorebook = slots.lore;
   const sourceOnly = input.contextMode === 'source-only';
+  const dynamicGuidance = input.dynamicGuidance?.trim() ?? '';
+  const risuTaskHeader = [task, dynamicGuidance].filter(Boolean).join('\n\n');
   const additionalInfo = formatTranslationAdditionalInfo(context, notes, sourceOnly);
   const currentText = additionalInfo
-    ? `${task}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>\n\n<Additional_Information>\n\n${additionalInfo}\n</Additional_Information>`
-    : `${task}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>`;
+    ? `${risuTaskHeader}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>\n\n<Additional_Information>\n\n${additionalInfo}\n</Additional_Information>`
+    : `${risuTaskHeader}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>`;
   const rawValues = preset
     ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
       preset.values)
@@ -173,15 +219,12 @@ export function compileTranslationPrompt(
       program.constitution.proseCraftMd
     );
     pushPromptMessage('native.translation.contract', 'system', program.constitution.contractMd);
-    const controlDirectives = [
-      ...renderedControls.responseStyleBlocks,
-      ...renderedControls.readerPreferenceBlocks,
-    ]
+    const foundationalControls = renderedControls.responseStyleBlocks
       .map((entry) => entry.trim())
       .filter(Boolean)
       .join('\n\n');
-    if (controlDirectives) {
-      pushPromptMessage('native.translation.controls', 'system', controlDirectives);
+    if (foundationalControls) {
+      pushPromptMessage('native.translation.controls', 'system', foundationalControls);
     }
     if (messages.length === 0) {
       pushPromptMessage('native.translation.default', 'system', DEFAULT_TRANSLATION_PROMPT);
@@ -192,12 +235,55 @@ export function compileTranslationPrompt(
       policy: 'prefer',
     });
 
-    pushPromptMessage('native.translation.handoff', 'user', program.direction.handoffMd);
+    const workContextText = formatNativeTranslationWorkContext(
+      context,
+      notes,
+      input.catalog,
+      sourceOnly
+    );
+    pushPromptMessage('native.translation.work-context', 'user', workContextText);
+    if (workContextText) {
+      cachePlan.push({
+        blockId: 'native.translation.work-cache',
+        afterMessageId: 'native.translation.work-context',
+        policy: 'prefer',
+      });
+    }
+
+    const { previousSources } = splitTranslationContext(context);
+    const volatileControls = renderedControls.readerPreferenceBlocks
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .join('\n\n');
+    const handoffText = program.direction.handoffMd?.trim() ?? '';
+    if (handoffText) {
+      trace.push({
+        blockId: 'native.translation.handoff',
+        included: true,
+        messageIds: ['native.translation.current'],
+      });
+    } else {
+      trace.push({
+        blockId: 'native.translation.handoff',
+        included: false,
+        messageIds: [],
+        reason: 'empty-block',
+      });
+    }
+    const nativeCurrentSections = [
+      ...(!sourceOnly && previousSources.length > 0
+        ? [`<recent_scenes>\n${JSON.stringify(previousSources)}\n</recent_scenes>`]
+        : []),
+      ...(volatileControls ? [volatileControls] : []),
+      ...(dynamicGuidance ? [dynamicGuidance] : []),
+      ...(handoffText ? [handoffText] : []),
+      `${task}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>`,
+    ];
 
     messages.push({
       id: 'native.translation.current',
       role: 'user',
-      content: [{ type: 'text', text: currentText }],
+      content: [{ type: 'text', text: nativeCurrentSections.join('\n\n') }],
       completion: 'complete',
       provenance: {
         blockId: 'native.translation.current',
@@ -221,7 +307,7 @@ export function compileTranslationPrompt(
       trace,
       historyScope: 'm2-recent-or-full',
       warnings: [],
-      usedSlots: ['source', 'context', 'notes'],
+      usedSlots: ['source', 'context', 'notes', 'catalog'],
     };
   }
   const compilation = compileRisuPrompt(

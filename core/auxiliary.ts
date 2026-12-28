@@ -68,6 +68,7 @@ type CatalogEntry = Omit<Resource, 'text' | 'chatId'>;
 export type AuxiliaryInput = {
   role: 'translation';
   contract: string;
+  dynamicGuidance?: string;
   customPrompt?: boolean;
   contextMode?: TranslationContextMode;
   sourceRevision: string;
@@ -112,12 +113,18 @@ export function translationInput(
   validateSourceIdentity(source);
   if (snapshot.chatId !== source.chatId) throw new Error('SOURCE_SCOPE_MISMATCH');
   const effectiveSourceText = sourceText ?? source.text;
-  const imagePolicyRelevant = botAssetsEnabled(snapshot.settings)
-    ? snapshot.profile?.packages?.some((pkg) =>
+  const assetsEnabled = botAssetsEnabled(snapshot.settings);
+  const packageHasImages =
+    assetsEnabled &&
+    Boolean(
+      snapshot.profile?.packages?.some((pkg) =>
         pkg.images?.some(
           (image) => image.allowedUse !== 'profile' && image.id !== pkg.portraitImageId
         )
-      ) ||
+      )
+    );
+  const sourceHasImages = assetsEnabled
+    ? !packageHasImages &&
       /!\[[^\]\r\n]*\]\(|<\s*img(?:\s|=)|\{\{(?:img|image|emotion|asset)::/iu.test(
         effectiveSourceText
       )
@@ -149,7 +156,8 @@ export function translationInput(
       ),
       translations,
     },
-    mode === 'source-only' ? [] : TRANSLATION_READ_FAMILIES
+    mode === 'source-only' ? [] : TRANSLATION_READ_FAMILIES,
+    { sessionInvariantTools: mode === 'full' }
   );
   const base = baseInput(
     source.id,
@@ -160,6 +168,8 @@ export function translationInput(
   const story = access.families.includes('story'),
     prior = access.families.includes('translation'),
     notes = mode !== 'source-only' && !!snapshot.story?.notes.length;
+  const imageTagPreservationRule =
+    'Preserve existing image tags and their positions while translating the surrounding prose.';
   return {
     ...base,
     role: 'translation',
@@ -172,9 +182,8 @@ export function translationInput(
         ? { translationGuide: structuredClone(snapshot.translationGuide) }
         : {}),
     },
-    contract: !imagePolicyRelevant
-      ? ''
-      : 'Preserve existing image tags and their positions while translating the surrounding prose.',
+    contract: packageHasImages ? imageTagPreservationRule : '',
+    ...(sourceHasImages ? { dynamicGuidance: imageTagPreservationRule } : {}),
     referencePolicy: [
       ...(notes
         ? [

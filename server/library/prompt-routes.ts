@@ -7,6 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import { type PromptPreview, promptEndpoints, readerEndpoints } from '#contracts';
 import { promptOperations, readerOperations } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
+import { helperGenerationFromModel } from '../../core/model-capabilities.js';
 import { defaultProfile } from '../../core/product.js';
 import { validateMainWritingProgram } from '../../core/creative-preset.js';
 import type { compileRisuPrompt, PromptValue } from '../../core/risu-prompt.js';
@@ -234,6 +235,7 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
               {
                 role,
                 modelId: target.modelId,
+                generation: helperGenerationFromModel(target, target.connection.protocol),
                 stable: { contract: '', tools: [] },
                 input: { task: snapshot.request, controls: {} },
                 prompt: providerPromptFromCompilation(compilation),

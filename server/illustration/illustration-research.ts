@@ -146,6 +146,7 @@ export function illustrationResearch(
   });
   const readable =
     prior.length > 0 || sources.some((item) => item.fields.some((field) => !('text' in field)));
+  const hasSources = sources.length > 0;
   const catalog = (reads: boolean): Json[] => [
     ...sources.flatMap((item) => {
       const fields = reads ? item.fields : item.fields.filter((field) => 'text' in field);
@@ -211,5 +212,5 @@ export function illustrationResearch(
       nextOffset: offset + limit < matches.length ? offset + limit : null,
     };
   };
-  return { catalog, readable, execute };
+  return { catalog, readable, hasSources, execute };
 }

@@ -45,7 +45,7 @@ import {
   type WireRecord,
 } from '../../core/transport.js';
 import {
-  generationFromModel,
+  helperGenerationFromModel,
   lowEffortGenerationFromModel,
 } from '../../core/model-capabilities.js';
 import { contextBudgetForModel, estimateContextTokens } from '../../core/context-budget.js';
@@ -86,7 +86,10 @@ import {
   type IllustrationScene,
 } from '../../core/illustration.js';
 import { novelAIEffectiveModel, novelAIIsMediumEffort } from '../../core/novelai-settings.js';
-import { selectIllustrationSceneProfiles } from '../../core/illustration-profiles.js';
+import {
+  ILLUSTRATION_PROMPT_PROFILE_THRESHOLD,
+  selectIllustrationSceneProfiles,
+} from '../../core/illustration-profiles.js';
 import type { CodexImageRequest, CodexImageResult } from '../providers/codex-runtime.js';
 import {
   fetchComfyUIResult,
@@ -199,29 +202,31 @@ function scene(
           .map((item) => item.title)
       )
     : undefined;
-  const scopedProfiles = input.characterProfiles?.length
-    ? selectIllustrationSceneProfiles(input.characterProfiles, {
-        sceneText,
-        sourceText: source.text,
-        extraTexts: [
-          input.target?.focus,
-          input.target?.visualBrief,
-          input.plan?.direction,
-          input.redraw?.changeRequest,
-          ...(input.sceneAppearanceNotes ?? []),
-        ],
-        recentTexts: [
-          snapshot.request,
-          ...(visibleStoryHistory(snapshot)
-            .filter(sceneInContext)
-            .slice(-4)
-            .map((entry) => entry.text) ?? []),
-        ],
-        activeLoreTitles,
-        visualCanonNames: input.visualCanon?.map((item) => item.name),
-        translationTerms: snapshot.translationGuide?.terms,
-      })
+  const largeCast = (input.characterProfiles?.length ?? 0) > ILLUSTRATION_PROMPT_PROFILE_THRESHOLD;
+  const selectedProfiles = input.characterProfiles?.length
+    ? largeCast
+      ? selectIllustrationSceneProfiles(input.characterProfiles, {
+          sceneText: source.text,
+          sourceText: source.text,
+          extraTexts: [
+            input.plan?.direction,
+            input.redraw?.changeRequest,
+            ...(input.sceneAppearanceNotes ?? []),
+          ],
+          recentTexts: [
+            snapshot.request,
+            ...(visibleStoryHistory(snapshot)
+              .filter(sceneInContext)
+              .slice(-4)
+              .map((entry) => entry.text) ?? []),
+          ],
+          activeLoreTitles,
+          visualCanonNames: input.visualCanon?.map((item) => item.name),
+          translationTerms: snapshot.translationGuide?.terms,
+        })
+      : input.characterProfiles
     : undefined;
+  const formattedProfiles = selectedProfiles?.map((profile) => sceneCharacterProfile(profile));
   return {
     text: sceneText,
     allowSkip: input.target ? false : allowSkip,
@@ -229,7 +234,11 @@ function scene(
     styleGuidance: input.styleGuidance,
     sceneAppearanceNotes: input.sceneAppearanceNotes,
     ...(input.visualCanon?.length ? { visualCanon: input.visualCanon } : {}),
-    characterProfiles: scopedProfiles?.map((profile) => sceneCharacterProfile(profile)),
+    ...(formattedProfiles?.length
+      ? largeCast
+        ? { scopedCharacterProfiles: formattedProfiles }
+        : { characterProfiles: formattedProfiles }
+      : {}),
     negativeGuidance: input.comfyui?.negativeGuidance ?? input.novelai?.negativeGuidance ?? '',
     aspectMode: input.novelai?.aspectMode ?? input.comfyui?.aspectMode,
     allowedAspects: input.novelai?.allowedAspects ?? input.comfyui?.allowedAspects,
@@ -467,8 +476,14 @@ export async function runIllustrationJob(
     );
     const maxCalls = Math.max(store.chat(source.chatId).settings.maxCalls, 6);
     const researched = request.input.controls.purpose !== 'illustration-placement';
-    const enabled =
-      options?.disableTools !== true && researched && research.readable && maxCalls > 1;
+    const researchCapable =
+      researched && maxCalls > 1 && (research.readable || research.hasSources);
+    const suppressToolsViaChoice =
+      options?.disableTools === true &&
+      researchCapable &&
+      connection.protocol !== 'codex-app-server-v1' &&
+      connection.protocol !== 'fixture-sse-v1';
+    const enabled = (options?.disableTools !== true && researchCapable) || suppressToolsViaChoice;
     const catalog = researched ? research.catalog(enabled) : [];
     const base = catalog.length
       ? {
@@ -497,14 +512,14 @@ export async function runIllustrationJob(
     let opaqueState: ProviderRequest['opaqueState'];
     for (let calls = 1; ; calls++) {
       signal.throwIfAborted();
+      const forceNoToolChoice =
+        (suppressToolsViaChoice || calls >= maxCalls) &&
+        base.stable.tools.length > 0 &&
+        connection.protocol !== 'codex-app-server-v1';
       const next = {
         ...base,
         ...(opaqueState !== undefined ? { opaqueState } : {}),
-        ...(calls >= maxCalls &&
-        base.stable.tools.length > 0 &&
-        connection.protocol !== 'codex-app-server-v1'
-          ? { toolChoice: 'none' }
-          : {}),
+        ...(forceNoToolChoice ? { toolChoice: 'none' } : {}),
         ...(opaqueState != null && calls >= maxCalls
           ? {
               continuationInput:
@@ -648,10 +663,22 @@ export async function runIllustrationJob(
     }
     const codex = input.generator === 'codex';
     const request = codex
-      ? codexIllustrationPromptRequest(model, context, generationFromModel(model))
+      ? codexIllustrationPromptRequest(
+          model,
+          context,
+          helperGenerationFromModel(model, model.connection.protocol)
+        )
       : input.generator === 'novelai'
-        ? novelAIIllustrationPromptRequest(model, context, generationFromModel(model))
-        : illustrationPromptRequest(model, context, generationFromModel(model));
+        ? novelAIIllustrationPromptRequest(
+            model,
+            context,
+            helperGenerationFromModel(model, model.connection.protocol)
+          )
+        : illustrationPromptRequest(
+            model,
+            context,
+            helperGenerationFromModel(model, model.connection.protocol)
+          );
     const requestHash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
     if (diagnostic.prompt && diagnostic.promptRequestHash === requestHash)
       return { kind: 'generate', prompt: diagnostic.prompt };
@@ -854,7 +881,7 @@ export async function runIllustrationJob(
           context,
           source,
           { ...input.plan, generator: input.generator, promptMode },
-          generationFromModel(model)
+          helperGenerationFromModel(model, model.connection.protocol)
         );
         const outcome = await executeIllustrationText(model, request);
         if (outcome.kind === 'completed') {
@@ -1149,7 +1176,7 @@ export async function runIllustrationJob(
               source,
               translation,
               input.placement,
-              generationFromModel(model)
+              helperGenerationFromModel(model, model.connection.protocol)
             );
             try {
               afterByTarget = parseIllustrationPlacement(

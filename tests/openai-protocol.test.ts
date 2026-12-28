@@ -536,8 +536,8 @@ describe('native Responses pure protocol (no live calls)', () => {
       strict: true,
       schema: {
         properties: {
-          sourceRevision: { enum: ['source-1'] },
-          sourceHash: { enum: ['hash-1'] },
+          sourceRevision: { type: 'string' },
+          sourceHash: { type: 'string' },
         },
       },
     });
@@ -600,7 +600,7 @@ describe('native Responses pure protocol (no live calls)', () => {
     expect(record(encodeResponses(input).body).reasoning).toEqual({ effort: 'none' });
   });
 
-  test.each(['gpt-6.2-astra', 'gpt-6.2-sol'])(
+  test.each(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'])(
     '%s leads input with the host contract as a developer message and replays it unchanged',
     (modelId) => {
       const input = request();
@@ -664,7 +664,13 @@ describe('native Responses pure protocol (no live calls)', () => {
       cachePlan: [{ blockId: 'cache-system', afterMessageId: 'system', policy: 'require' }],
     };
     const earlier = record(encodeResponses({ ...input, modelId: 'gpt-6-astra' }).body);
-    for (const modelId of ['gpt-6.2-sol', 'gpt-6.2-sol-2026-11-05', 'openai/gpt-6.2-astra']) {
+    for (const modelId of [
+      'gpt-6.2-sol',
+      'gpt-6.2-sol-2026-11-05',
+      'openai/gpt-6.2-astra',
+      'gpt-6.3-astra',
+      'openai/gpt-6.3-astra',
+    ]) {
       const wire = record(encodeResponses({ ...input, modelId }).body);
       expect(wire).not.toHaveProperty('instructions');
       expect(wire.input.map((item: any) => item.role)).toEqual(['developer', 'system', 'user']);
