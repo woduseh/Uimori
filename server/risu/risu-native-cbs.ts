@@ -1,12 +1,8 @@
 /// <reference lib="es2024.string" />
 
-import { existsSync, readFileSync } from 'node:fs';
-import {
-  initPanpkaRcbs,
-  rcbsChatParser,
-  type RCBSHost,
-  type RCBSArgs,
-} from '../../third_party/rapidcbs/index.js';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { initPanpkaRcbs, rcbsChatParser, type RCBSHost, type RCBSArgs } from '@panpka/rapidcbs';
 import functionCatalog from '../../third_party/risuai/cad8595a/cbs-catalog.json' with {
   type: 'json',
 };
@@ -272,11 +268,8 @@ const host: RCBSHost<RenderArgs> = {
 };
 
 // The pooled worker owns one SDK instance. Only the call arguments carry chat state.
-const sourceWasm = new URL('../../third_party/rapidcbs/rcbs.wasm', import.meta.url);
-const wasm = existsSync(sourceWasm)
-  ? sourceWasm
-  : new URL('../../../third_party/rapidcbs/rcbs.wasm', import.meta.url);
-await initPanpkaRcbs(readFileSync(wasm), host);
+const require = createRequire(import.meta.url);
+await initPanpkaRcbs(readFileSync(require.resolve('@panpka/rapidcbs/rcbs.wasm')), host);
 
 function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]) {
   const values = hostValues(context);
