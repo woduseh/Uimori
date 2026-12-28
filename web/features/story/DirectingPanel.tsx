@@ -282,10 +282,8 @@ export function DirectingPanel({
     },
   });
 
-  useDirtyGuard(
-    `directing:${chatId}`,
-    noteDirty || workDirty || storyNotesDirty || !!narrativeDraft
-  );
+  useDirtyGuard(`directing:${chatId}`, noteDirty || workDirty || storyNotesDirty);
+  useDirtyGuard(`narrative:${chatId}`, !!narrativeDraft);
 
   return (
     <SidePanelHost

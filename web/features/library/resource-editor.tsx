@@ -1,6 +1,6 @@
 import { tryParseJson } from '../../lib/json.js';
 
-import { toUiMessage } from '../../lib/api-errors.js';
+import { useAction } from '../../lib/useAction.js';
 import { CodeFieldEditorContext } from '../../ui/CodeField.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -623,7 +623,7 @@ export function useResourceEditorCommands(
   value: ResourceEditorValue,
   options?: { discardExtraDraft?: () => void; busy: boolean }
 ) {
-  const [error, setError] = useState<string | null>(null);
+  const discardAction = useAction();
   const { session, state } = value;
   const dirty = state.dirty || !!options?.discardExtraDraft;
   const [restoredRevision, setRestoredRevision] = useState<{
@@ -640,18 +640,19 @@ export function useResourceEditorCommands(
     state.document.baseRevision === restoredRevision.revision;
   return {
     value,
-    error,
-    busy: state.saving || !!options?.busy,
+    error: discardAction.error,
+    busy: state.saving || !!options?.busy || discardAction.busy,
     canDiscard: dirty,
-    discard: async () => {
-      setError(null);
-      options?.discardExtraDraft?.();
-      if (state.dirty) await session.discard().catch((caught) => setError(toUiMessage(caught)));
-    },
+    discard: () =>
+      discardAction.run(async () => {
+        // A failed or superseded document reload must leave graph drafts intact.
+        if (state.dirty && !(await session.discard())) return;
+        options?.discardExtraDraft?.();
+      }),
     restored: isRestored,
     restoredGraphNotUndone: isRestored && Boolean(restoredRevision?.graphNotUndone),
     restore: async () => {
-      setError(null);
+      discardAction.reset();
       setRestoredRevision(null);
       const revision = await session.undo();
       setRestoredRevision({
@@ -700,9 +701,9 @@ export function ResourceEditorActions({
             action={'초안 버리고 되돌리기'}
             busy={busy}
             onCancel={() => setDiscardOpen(false)}
-            onConfirm={() => {
+            onConfirm={async () => {
+              await discard();
               setDiscardOpen(false);
-              void discard();
             }}
           />
         </>

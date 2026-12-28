@@ -425,15 +425,42 @@ test('NARRUNDO01 review, discard, save and consecutive restore include narrative
   await studio.getByRole('button', { name: /^서하/ }).click();
   await summary.fill('버릴 요약');
   await expect(editorChanges(studio)).toHaveAccessibleName('바뀐 영역 1곳');
+  await editorChanges(studio).click();
+  await review.getByRole('button', { name: '닫기', exact: true }).click();
+  await expect(review).toBeHidden();
+  await expect(editorChanges(studio)).toBeFocused();
   await menu.click();
   await expect(compare).toBeDisabled();
   await page.keyboard.press('Escape');
   await titleField.fill('버릴 제목');
   await expect(editorChanges(studio)).toHaveAccessibleName('바뀐 영역 2곳');
+  const discard = page.getByRole('button', { name: '초안 버리고 되돌리기' });
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const target = `**/api/resources/content/${content.id}`;
+  await page.route(target, async (route) => {
+    await hold;
+    await route.fulfill({ status: 503, json: {} });
+  });
   await editorChanges(studio).click();
   await expect(review.getByRole('button', { name: '인물과 세계에서 확인' })).toBeVisible();
   await review.getByRole('button', { name: '모든 편집 취소' }).click();
-  await page.getByRole('button', { name: '초안 버리고 되돌리기' }).click();
+  try {
+    await discard.click();
+    await expect(discard).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(studio.getByRole('alert').filter({ hasText: '503' })).toBeVisible();
+  await expect(titleField).toHaveValue('버릴 제목');
+  await expect(summary).toHaveValue('버릴 요약');
+  await expect(editorChanges(studio)).toHaveAccessibleName('바뀐 영역 2곳');
+  await page.unroute(target);
+  await editorChanges(studio).click();
+  await review.getByRole('button', { name: '모든 편집 취소' }).click();
+  await discard.click();
   await expect(titleField).toHaveValue(title);
   await expect(editorChanges(studio)).toBeHidden();
   await studio.getByRole('button', { name: /^서하/ }).click();
@@ -2428,4 +2455,78 @@ test('NARRUI17 clearing illustration selections survives save and reopening the 
   await open();
   await expect(graph.getByPlaceholder('의상 묘사')).toHaveCount(0);
   await expect(reference.getByRole('option', { name: '서하' })).toHaveCount(1);
+});
+
+test('NARRSECRET01 voice drafts require explicit reselection after their secret is deleted', async ({
+  page,
+  request,
+}) => {
+  const title = `말투 예문의 비밀 ${Date.now()}`;
+  const { content, epistemic } = await seedNativeWork(request, title, {
+    withEntitiesAndSecret: true,
+  });
+  const path = `/api/content/${content.id}`;
+  const { epistemic: other } = await apiJson<{ epistemic: { id: string } }>(
+    request,
+    'POST',
+    `${path}/narrative-epistemics`,
+    {
+      slug: 'letter',
+      title: '편지의 비밀',
+      truthMd: '편지는 서하가 남겼다.',
+      disclosurePolicy: 'strict',
+      defaultRevealed: false,
+    }
+  );
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+  const studio = page.locator('.editor-studio');
+  await selectEditorSection(studio, '인물과 세계');
+  const graph = studio.getByTestId('entity-graph-editor');
+  await graph.getByRole('button', { name: /^서하/ }).click();
+  await graph.getByTestId('voice-seed-add-button').click();
+  const seed = graph.getByTestId('voice-seed-editor');
+  const text = seed.getByRole('textbox', { name: '예문 원문', exact: true });
+  const visibility = seed.getByRole('combobox', { name: '가시성', exact: true });
+  const secret = seed.getByRole('combobox', { name: '연동 비밀', exact: true });
+  const save = seed.getByRole('button', { name: '예문 추가', exact: true });
+  const line = '그날 밤, 여기서 기다렸어요.';
+  await text.fill(line);
+  await visibility.selectOption('requires-secret');
+  await secret.selectOption(epistemic!.id);
+
+  await graph.getByRole('tab', { name: /^비밀과 인식/ }).click();
+  await graph.getByTitle(epistemic!.title, { exact: true }).click();
+  await expect(graph.getByLabel('비밀 제목', { exact: true })).toHaveValue(epistemic!.title);
+  await graph.getByRole('button', { name: '삭제', exact: true }).click();
+  const confirm = page.getByRole('alertdialog', { name: '비밀 삭제' });
+  await confirm.getByRole('button', { name: '삭제', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await graph.getByRole('tab', { name: /^인물과 항목/ }).click();
+  await expect(visibility).toHaveValue('requires-secret');
+  await expect(secret).toHaveValue('');
+  await expect(secret.locator('option:checked')).toContainText('다시 선택해 주세요.');
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().endsWith(`${path}/narrative-voice-seeds`))
+      writes.push(req.postDataJSON().visibility.secretId);
+  });
+  await save.click();
+  await expect(
+    graph.getByText('비밀 연동 가시성을 사용하려면 연동할 비밀을 선택해 주세요.')
+  ).toBeVisible();
+  await expect(text).toHaveValue(line);
+  expect(writes).toEqual([]);
+  await secret.selectOption(other.id);
+  await save.click();
+  await expect(seed).toBeHidden();
+  expect(writes).toEqual([other.id]);
+  const saved = await apiJson<NarrativeGraph>(request, 'GET', `${path}/narrative-graph`);
+  expect(saved.voiceSeeds).toMatchObject([
+    { textMd: line, visibility: { kind: 'requires-secret', secretId: other.id } },
+  ]);
 });

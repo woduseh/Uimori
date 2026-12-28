@@ -410,18 +410,19 @@ export class ResourceEditorSession {
     await this.open();
     if (this.pendingCreation)
       throw new UiError('이전 자료 생성 요청의 결과가 불분명해요. 먼저 저장을 다시 시도해 주세요.');
-    if (this.state.saving) return;
+    if (this.state.saving) return false;
     const load = ++this.loadVersion;
     const generation = this.generation;
     const id = this.state.document.targetId;
     const saved = id ? await this.readTarget() : null;
-    if (this.disposed || load !== this.loadVersion || generation !== this.generation) return;
+    if (this.disposed || load !== this.loadVersion || generation !== this.generation) return false;
     this.adopt(
       saved ? editableResource(this.options.kind, saved) : this.options.initialModel,
       id,
       saved?.revision ?? null
     );
     await this.queueRecovery(true);
+    return !this.disposed && !this.state.dirty;
   }
   async readSaved() {
     const id = this.state.document.targetId;
@@ -595,8 +596,8 @@ export class ResourceEditorSession {
     this.notifySaved();
     return result.saved.revision;
   }
-  async discard() {
-    await this.reloadSaved();
+  discard() {
+    return this.reloadSaved();
   }
   dispose() {
     this.disposed = true;
