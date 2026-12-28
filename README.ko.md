@@ -9,9 +9,9 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 작가 노트, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v1.5.5` · DB 스키마 34**
+> **현재 버전 `v1.5.6` · DB 스키마 34**
 >
-> 디렉팅 보드의 실제 편집 초안만 채팅 전환 시 보호하고, 서재 이동과 새 서사 기록 추가·역할별 모델 저장·백업 파일 선택의 불필요한 잠금과 확인 절차를 덜어냈어요. 서재의 [모든 편집 취소](docs/EDITING.md)가 실패해도 검토 창과 초안을 그대로 유지해요. v1.3.x부터 v1.5.4까지는 별도 이관이 필요 없어요. 이전 버전에서 업데이트한다면 [DB 이관 경로](docs/UPDATES.md#구형-db-이관-경로)를 먼저 확인하고 첫 집필 전에 창작 프롬프트와 작품의 인식 경계를 살펴보세요. [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md) · [업데이트 안내](docs/UPDATES.md)
+> 내장 문학 번역 프리셋 `Hermēneía v2.0.0`을 새로 작성하고(미수정 `v1.3.0` 사본은 되돌리기 이력을 남긴 채 1회 자동 승격), 번역 2-앵커 프리픽스 캐싱·삽화 공통 디렉터 프리픽스·반복 보조 호출 자동 캐싱·`GPT-6.3 Astra` 지원·초장편 85% 히스테리시스 절삭 경계 승계를 적용했어요. 또한 Windows 무설치 포터블 패키지, Risu 다중 파일 드롭존·`.risuChat` 대화 가져오기, 채팅↔서재 봇 편집 바로가기, 새 모델 빠른 역할 배정과 API 필드 툴팁·응답 상세도(`verbosity`) 기본 탭 배치를 추가했어요. v1.3.x부터 v1.5.5까지는 별도 이관이 필요 없어요. 이전 버전에서 업데이트한다면 [DB 이관 경로](docs/UPDATES.md#구형-db-이관-경로)를 먼저 확인하고 첫 집필 전에 창작 프롬프트와 작품의 인식 경계를 살펴보세요. [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 화면 미리보기
 
@@ -27,7 +27,7 @@
 
 **준비물**: 64비트 Windows와 최신 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). Node.js와 SQLite 런타임이 함께 들어 있어요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 최신 Windows 무설치 압축 파일(`uimori-v1.5.5-win-x64.zip`)을 내려받아 원하는 폴더에 **모두 압축 해제**해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 최신 Windows 무설치 압축 파일(`uimori-v1.5.6-win-x64.zip`)을 내려받아 원하는 폴더에 **모두 압축 해제**해요.
 2. 폴더 안의 **`Uimori 실행.cmd`**를 더블클릭하면 서버가 켜지고 브라우저에서 [로컬 앱](http://127.0.0.1:4310)이 자동으로 열려요 (종료할 때는 실행 창에서 `Ctrl+C`).
 3. 새 버전이 나오면 서버를 종료한 뒤 **`Uimori 업데이트.cmd`**를 더블클릭해요. 원고·서재(`data/`)와 백업(`backups/`)은 그대로 보존한 채 앱 런타임(`app/`)만 최신 릴리스로 안전하게 교체해요.
 
@@ -35,11 +35,11 @@
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v1.5.5` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v1.5.6` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v1.5.5 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v1.5.6 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
