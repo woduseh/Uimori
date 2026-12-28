@@ -25,7 +25,7 @@ import {
   planNativeMessages,
   type NativeMessageMetadata,
 } from './provider-messages.js';
-import { modelCapability, validateModelOptions } from './model-capabilities.js';
+import { modelCapability, promptCapabilities, validateModelOptions } from './model-capabilities.js';
 import { planProviderCache } from './provider-cache.js';
 import {
   mergeProviderOptionsBody,
@@ -386,7 +386,9 @@ export function encodeResponses(request: ProviderRequest): {
       : undefined;
   const requestLabel = 'Request data (JSON):\n';
   const developerFirst =
-    plan?.semanticDeveloperFirst === true || /(?:^|\/)gpt-6\.2(?:$|-)/u.test(request.modelId);
+    plan?.semanticDeveloperFirst === true ||
+    promptCapabilities('openai-responses-v1', request.modelId).instructionPlacement ===
+      'responses-turn-instructions';
   const semanticDeveloperFirst = plan?.semanticDeveloperFirst === true;
   const bootstrapInput: Json[] = [];
   const bootstrapKinds: ('bootstrap.call' | 'bootstrap.result' | 'bootstrap.image')[] = [];

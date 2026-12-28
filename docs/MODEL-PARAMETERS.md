@@ -60,7 +60,7 @@ Vercel AI Gateway에서는 표준 옵션을 Chat 요청 필드나 `providerOptio
 
 | 설정 | 동작 |
 | --- | --- |
-| 미지정 | 자동 캐싱 지원이 확인된 Claude·OpenAI Responses 모델의 메인 작문에서는 자동 캐싱 + 기준점을 기본 적용(유지 시간은 프로바이더 기본값). 그 외 모델·역할은 프롬프트 기준점 또는 프로바이더 기본 동작 |
+| 미지정 | 자동 캐싱 지원이 확인된 Claude·OpenAI Responses 모델의 메인 작문·번역·삽화·도우미 보조 요청에서 자동 캐싱 + 기준점을 기본 적용(유지 시간은 프로바이더 기본값). 그 외 모델·역할은 프롬프트 기준점 또는 프로바이더 기본 동작 |
 | 캐시 끄기 | 프롬프트의 필수 기준점까지 명시적으로 억제하고 진단에 남김. Claude는 cache_control 생략, GPT Responses는 explicit 모드와 0개 기준점 |
 | 프롬프트 캐시 기준점만 | 작성한 위치만 사용. 기준점이 없으면 캐시를 만들지 않음 |
 | 자동 캐싱 + 기준점 | 프로바이더가 최근 캐시 가능한 블록에 자동 기준점 1개를 배치하고, 작성한 기준점도 함께 사용 |
@@ -75,7 +75,7 @@ Vercel AI Gateway에서는 표준 옵션을 Chat 요청 필드나 `providerOptio
 - **Claude Opus 5.5**: 정확한 모델 ID `claude-opus-5-5`의 캐시 지원을 확인했어요. 캐시 설정을 미지정해도 메인 작문에서는 자동 캐싱 + 기준점(기본 5분)을 적용하며, 60분(`1h`) 유지나 명시적 기준점만 쓰려면 직접 선택해요. Semantic IR에서는 사용자 입력 뒤 터미널 `system` 배치(`after-user-system`)를 지원해요. Adaptive thinking은 항상 켜지고 기본 effort는 `medium`이며 강제 도구 호출은 지원하지 않아요. 저장된 생성 설정을 자동으로 바꾸지는 않아요.
 - **Claude Fable 5.2**: 정확한 모델 ID `claude-fable-5-2`의 캐시 지원을 확인했어요. 캐시 설정을 미지정해도 메인 작문에서는 자동 캐싱 + 기준점(기본 5분)을 적용하며, Semantic IR에서 사용자 입력 뒤 터미널 `system` 배치(`after-user-system`)를 지원해요. Adaptive thinking은 항상 켜지고 기본 effort는 `high`이며 강제 도구 호출은 지원하지 않아요. 이 모델은 thinking 블록보다 앞선 `system`·`tools`·이전 메시지가 달라진 요청을 400으로 거절해요. 한 실행의 도구 왕복에서는 처음 보낸 `system`·`tools`·메시지와 응답 블록을 그대로 다시 보내고 뒤에만 덧붙이며, 지침·도구·입력이 달라진 후속 요청은 전송 전에 거절해요.
 - **GPT-5.6 이후 Responses**: 현재 확인한 TTL은 30분(`30m`)뿐이에요. 요청에는 `automatic`을 `prompt_cache_options.mode: "implicit"`로, `explicit`·`disabled`를 `"explicit"`로 변환해 전달하며 기준점은 `prompt_cache_breakpoint`로 보내요.
-- **GPT-6.2 Responses**: `gpt-6.2-astra`와 `gpt-6.2-sol`은 최상위 `instructions`를 `input` 뒤에 붙여요. 그래서 모델 ID가 `gpt-6.2` 또는 `gpt-6.2-…` 형태이면(`provider/` 접두사가 붙은 ID 포함) 안정 공통 지침은 `input`의 첫 `developer` 메시지로 보내고, Semantic IR 요청에서는 휘발성 Zone 5b `turnDirectives`만 최상위 `instructions`로 분리해 프리픽스 캐시를 지켜요(비-Semantic 요청이거나 `turnInstructions`가 없을 때는 최상위 `instructions`를 생략해요). 캐시 기준점과 `prompt_cache_options`의 위치는 그대로이고, 이전 모델의 요청 형식도 바뀌지 않아요. `gpt-6.2-astra`·`gpt-6.2-sol`과 `gpt-6-astra`는 추론 강도 `none`을 거절해요.
+- **GPT-6.2 · GPT-6.3 Responses**: `gpt-6.2-astra`·`gpt-6.2-sol`·`gpt-6.3-astra`는 최상위 `instructions`를 `input` 뒤에 붙이고 프롬프트 캐싱 대상에서 제외해요. 그래서 모델 ID가 `gpt-6.2`·`gpt-6.3` 또는 `gpt-6.2-…`·`gpt-6.3-…` 형태이면(`provider/` 접두사가 붙은 ID 포함) 안정 공통 지침은 `input`의 첫 `developer` 메시지로 보내고, Semantic IR 요청에서는 휘발성 Zone 5b `turnDirectives`만 최상위 `instructions`로 분리해 프리픽스 캐시를 지켜요(비-Semantic 요청이거나 `turnInstructions`가 없을 때는 최상위 `instructions`를 생략해요). 캐시 기준점과 `prompt_cache_options`의 위치는 그대로이고, 이전 모델의 요청 형식도 바뀌지 않아요. `gpt-6.3-astra`·`gpt-6.2-astra`·`gpt-6.2-sol`과 `gpt-6-astra`는 추론 강도 `none`을 거절해요.
 - TTL을 명시하려면 명시/자동 모드를 선택해요. 캐시 OFF 또는 모드 미지정에 TTL만 남은 조합은 수정 전 저장하지 않아요.
 - **Gemini**: 기존 암묵적 캐시는 프로바이더가 처리해요. Gemini 4 Carbon·Neon·Hydrogen·Argon(`gemini-4-argon`)은 `cachedContents` 명시적 캐시를 지원하지 않아요. 암묵적 캐시는 Carbon과 Hydrogen의 경우 약 4,096토큰 이상의 공통 접두부에서 적용될 수 있어요(적중 보장 아님). Carbon의 사고 강도는 `LOW`/`MEDIUM`/`HIGH`(기본 `MEDIUM`), Neon과 Hydrogen은 `LOW`/`MEDIUM`/`HIGH`/`XHIGH`(기본 `HIGH`)예요. Gemini 4 Carbon·Neon·Hydrogen·Argon 모두 모델이 무시하는 temperature·top_p는 보내지 않고, 거절되는 `MINIMAL` 사고 강도는 전송 전에 막으며, 직접 REST 스트리밍 요청의 출력은 65,536토큰 이내로 제한해요. 긴 출력의 `continuation_token` 자동 재호출은 아직 지원하지 않아요. 이번 앱에는 `cachedContents` 생성·갱신·삭제 기능이나 프로젝트 전체 암묵적 캐시 제어가 없으므로 OFF·TTL 선택을 제공하지 않아요. Chat/Vercel/호환 프로바이더에도 캐시 지원을 추정하지 않아요.
 
