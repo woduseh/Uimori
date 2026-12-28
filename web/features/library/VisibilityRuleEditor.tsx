@@ -30,7 +30,7 @@ export function VisibilityRuleEditor({
   secretSelectId,
   secretSelectAriaLabel,
   defaultKnownByEntityId,
-  allowEmptyKnownBy = false,
+  allowIncompleteDraft = false,
   hideUnavailableKinds = false,
   onChange,
 }: {
@@ -45,7 +45,8 @@ export function VisibilityRuleEditor({
   secretSelectId?: string;
   secretSelectAriaLabel?: string;
   defaultKnownByEntityId?: string;
-  allowEmptyKnownBy?: boolean;
+  /** Only for a draft whose save handler validates missing people and secrets. */
+  allowIncompleteDraft?: boolean;
   hideUnavailableKinds?: boolean;
   onChange: (next: VisibilityRule) => void;
 }) {
@@ -74,6 +75,12 @@ export function VisibilityRuleEditor({
     }
     const firstSecretId = epistemics[0]?.id;
     if (!firstSecretId) {
+      // Keep the requested restriction in the voice draft. Otherwise a user
+      // can choose a private rule and still save the example as public.
+      if (allowIncompleteDraft) {
+        onChange({ kind: 'requires-secret', secretId: '' });
+        return;
+      }
       setHint('인물과 세계 탭의 비밀과 인식에서 먼저 비밀을 추가해 주세요.');
       return;
     }
@@ -132,7 +139,7 @@ export function VisibilityRuleEditor({
                   disabled={disabled}
                   onClick={() => {
                     const nextIds = toggleId(effective.entityIds, entity.id);
-                    if (!allowEmptyKnownBy && nextIds.length === 0) {
+                    if (!allowIncompleteDraft && nextIds.length === 0) {
                       setHint('특정 인물만 공개 조건에는 최소 1명의 인물이 필요해요.');
                       return;
                     }
@@ -164,6 +171,7 @@ export function VisibilityRuleEditor({
                 onChange({ kind: 'requires-secret', secretId: event.target.value })
               }
             >
+              {!effective.secretId && <option value="">{'비밀을 선택해 주세요.'}</option>}
               {epistemics.map((ep) => (
                 <option key={ep.id} value={ep.id}>
                   {ep.title}
@@ -172,7 +180,11 @@ export function VisibilityRuleEditor({
             </select>
           </label>
         ) : (
-          <p className="entity-helper-text">{`연동된 비밀 ID: ${effective.secretId}`}</p>
+          <p className="entity-helper-text">
+            {effective.secretId
+              ? `연동된 비밀 ID: ${effective.secretId}`
+              : '비밀과 인식에서 먼저 비밀을 추가해 주세요.'}
+          </p>
         ))}
     </>
   );

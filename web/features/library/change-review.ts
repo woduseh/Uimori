@@ -295,12 +295,14 @@ export function reviewTotals(sections: readonly ReviewSection<string>[]): Review
   let items = 0;
   let added = 0;
   let removed = 0;
-  for (const section of sections)
+  for (const section of sections) {
+    if (section.summary) items++;
     for (const card of section.cards) {
       items++;
       added += card.added;
       removed += card.removed;
     }
+  }
   return { sections: sections.length, items, added, removed };
 }
 

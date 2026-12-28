@@ -1,4 +1,8 @@
 import { readIllustrationAppearanceProfiles } from '../core/illustration-profiles.js';
+import {
+  emptyIllustrationPreset,
+  type IllustrationPresetCatalog,
+} from '../core/illustration-presets.js';
 import { NATIVE_WORK_FORMAT, type Content, type NativeWorkContent } from '../core/product.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import type { PackageImage } from '../core/package-images.js';
@@ -1284,6 +1288,144 @@ test('ILUI-DIRECTING-REROLL directing mode, prompt inspector button, and partial
   await expect(redraw).toBeHidden();
 });
 
+test('ILUI-RECOVER-PREVIEW keeps the saved preview when a file is lost but restores an explicit removal', async ({
+  page,
+  request,
+}) => {
+  const title = `항구 그림 ${Date.now()}`;
+  const created = await request.post('/api/resources/save', {
+    data: { kind: 'illustration-preset', id: null, model: emptyIllustrationPreset(title) },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { saved } = (await created.json()) as { saved: { id: string } };
+  const png = (background: string) =>
+    sharp({ create: { width: 48, height: 48, channels: 3, background } })
+      .png()
+      .toBuffer();
+  const uploaded = await request.post('/api/package-image-blobs', {
+    data: { base64: (await png('#272c5e')).toString('base64') },
+  });
+  expect(uploaded.ok(), await uploaded.text()).toBe(true);
+  const { hash } = (await uploaded.json()) as { hash: string };
+  const assigned = await request.post('/api/illustration-presets/organization', {
+    data: { action: 'set-preview', presetId: saved.id, imageHash: hash },
+  });
+  expect(assigned.ok(), await assigned.text()).toBe(true);
+  const preview = async () => {
+    const response = await request.get('/api/illustration-presets');
+    return ((await response.json()) as IllustrationPresetCatalog).preferences.presetPreviews[
+      saved.id
+    ];
+  };
+  const open = async () => {
+    await page.goto('/');
+    await navigationAction(page, '설정');
+    await selectSettingsSection(page, '삽화');
+  };
+  const waitForRecovery = (needsFile: boolean) =>
+    expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            new Promise<boolean | undefined>((resolve, reject) => {
+              const db = indexedDB.open('uimori-editor-recovery');
+              db.onerror = () => reject(db.error);
+              db.onsuccess = () => {
+                const read = db.result
+                  .transaction('buffers')
+                  .objectStore('buffers')
+                  .get('illustration-preset:active-draft');
+                read.onsuccess = () => resolve(read.result?.model?.draft?.needsPreviewFile);
+                read.onerror = () => reject(read.error);
+                db.result.close();
+              };
+            })
+        )
+      )
+      .toBe(needsFile);
+  const editor = page.getByRole('region', { name: '삽화 프리셋 편집기', exact: true });
+  const save = editor.getByRole('button', { name: '프리셋 저장', exact: true });
+  const thumb = editor.locator('.illustration-editor-preview-thumb img');
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 900 });
+  await open();
+  const card = page.locator(`[data-preset-id="${saved.id}"]`);
+  await card.getByLabel(`${title} 프리셋 메뉴`, { exact: true }).click();
+  await card.getByRole('button', { name: '편집', exact: true }).click();
+  await editor.getByLabel('삽화 프리셋 설명').fill('복구할 설명');
+  await editor.getByLabel('편집 중인 프리셋 미리보기 이미지 업로드').setInputFiles({
+    name: 'replace.png',
+    mimeType: 'image/png',
+    buffer: await png('#efd577'),
+  });
+  await expect(thumb).toHaveAttribute('src', /^blob:/);
+  await waitForRecovery(true);
+  await open();
+  await expect(editor).toContainText('교체하려면 파일을 다시 선택해 주세요.');
+  await expect(thumb).toHaveAttribute('src', new RegExp(hash));
+  await expect(editor.getByLabel('삽화 프리셋 설명')).toHaveValue('복구할 설명');
+  await save.click();
+  await expect(editor.getByText('저장됨', { exact: true })).toBeVisible();
+  expect(await preview()).toBe(hash);
+
+  await editor.getByRole('button', { name: '제거', exact: true }).click();
+  await waitForRecovery(false);
+  await open();
+  await expect(save).toBeEnabled();
+  await expect(thumb).toHaveCount(0);
+  await save.click();
+  await expect.poll(preview).toBeUndefined();
+});
+
+test('ILUI-ENTITY-GENDER keeps unknown gender text, explains missing appearance and clears the stored tag', async ({
+  page,
+  request,
+}) => {
+  const title = `삽화 투영 ${Date.now()}`;
+  const work = createEmptyNativeWork();
+  work.premiseMd = '안개가 자욱한 항구 도시의 서점.';
+  const created = await request.post('/api/content', {
+    data: { format: NATIVE_WORK_FORMAT, kind: 'bot', title, description: work.premiseMd, work },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const content = (await created.json()) as Content;
+  const endpoint = `/api/content/${content.id}/narrative-entities`;
+  const entity = await request.post(endpoint, {
+    data: {
+      kind: 'character',
+      name: '서하',
+      slug: 'seoha',
+      summaryMd: '주인',
+      projection: { illustration: { gender: '작가가 정한 값' } },
+    },
+  });
+  expect(entity.ok(), await entity.text()).toBe(true);
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 920 });
+  await page.goto('/');
+  await navigationAction(page, '서재');
+  await page.getByRole('searchbox', { name: '서재 검색', exact: true }).fill(title);
+  await page.getByRole('button', { name: `${title} 편집`, exact: true }).click();
+  await selectEditorSection(page, '인물과 세계');
+  const graph = page.getByTestId('entity-graph-editor');
+  const gender = graph.getByRole('combobox', { name: '성별', exact: true });
+  const save = async () => {
+    const changed = page.waitForResponse(
+      (res) => res.url().includes(endpoint + '/') && res.request().method() === 'PATCH'
+    );
+    await graph.getByRole('button', { name: '항목 저장', exact: true }).click();
+    const response = await changed;
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()).entity.projection.illustration;
+  };
+  await expect(graph.getByText('외형 묘사 필요', { exact: true })).toBeVisible();
+  await expect(gender).toHaveValue('작가가 정한 값');
+  await graph.getByRole('textbox', { name: '외형 묘사', exact: true }).fill('갈색 머리');
+  expect(await save()).toMatchObject({ gender: '작가가 정한 값', appearanceMd: '갈색 머리' });
+  await gender.selectOption('girl');
+  expect(await save()).toMatchObject({ gender: 'girl' });
+  await gender.selectOption('');
+  expect((await save()).gender).toBeFalsy();
+});
+
 test('ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click outfit switching on desktop and mobile', async ({
   page,
   request,
@@ -1300,7 +1442,6 @@ test('ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click out
           name: '테마이아',
           gender: 'girl',
           appearance: 'platinum-blonde wavy hair, glowing amber-gold eyes',
-          activeOutfitId: 'SaintessGown',
           outfits: [
             {
               id: 'SaintessGown',
@@ -1340,6 +1481,8 @@ test('ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click out
   await expect(editor).toContainText('복장 2종 (성검 현현 예복, 심야 나이트웨어)');
   await editor.locator('.appearance-outfits summary').first().click();
   await expect(editor.getByRole('combobox', { name: '성별', exact: true })).toHaveValue('girl');
+  await editor.getByRole('button', { name: '기본 복장으로 지정', exact: true }).click();
+  await expect(editor.getByRole('button', { name: '기본 복장', exact: true })).toBeDisabled();
   await editor
     .getByRole('combobox', { name: '편집할 복장', exact: true })
     .selectOption('Nightwear');
@@ -1359,7 +1502,7 @@ test('ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click out
     prompt: 'navy cotton nightwear',
     parts: { bottom: 'matching silk tap pants' },
   });
-  expect(edited.activeOutfitId).not.toBe('Nightwear');
+  expect(edited.activeOutfitId).toBe('SaintessGown');
   expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   await page.setViewportSize({ width: MOBILE_WIDTH, height: 920 });
   expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);

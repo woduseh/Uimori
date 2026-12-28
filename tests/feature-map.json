@@ -10,7 +10,8 @@
         { "file": "tests/browser.spec.ts" },
         { "file": "tests/response-stream-browser.spec.ts" },
         { "file": "tests/input-suggestion-browser.spec.ts" },
-        { "file": "tests/user-preferences-browser.spec.ts" }
+        { "file": "tests/user-preferences-browser.spec.ts" },
+        { "file": "tests/settings-flow-browser.spec.ts" }
       ]
     },
     "library": {

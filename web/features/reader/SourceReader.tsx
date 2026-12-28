@@ -360,37 +360,36 @@ const SourceReaderContent = memo(function SourceReaderContent({
       setPending('');
     }
   };
-  const viewTranslation = () => {
-    if (
-      representation.control.kind === 'toggle' &&
-      representation.control.translationAction === 'switch'
-    ) {
-      switchMode('translation');
-      return;
-    }
-    const shouldContinue =
-      representation.control.kind === 'toggle' &&
-      representation.control.translationAction === 'continue' &&
-      !!translation;
+  const requestTranslation = (operation: 'request' | 'retranslate' | 'continue' | 'rejudge') => {
     void action('translation', async () => {
       if (!mounted.current) return;
-      if (shouldContinue && translation) {
-        await callEndpoint(readerEndpoints.continueJob, { jobId: translation.id });
+      if (operation === 'request' || operation === 'retranslate') {
+        await callEndpoint(
+          operation === 'request'
+            ? readerEndpoints.requestSourceTranslation
+            : readerEndpoints.retranslateSource,
+          { sourceId: source.id }
+        );
       } else {
-        await callEndpoint(readerEndpoints.requestSourceTranslation, { sourceId: source.id });
+        if (!translation) return;
+        await callEndpoint(
+          operation === 'rejudge' ? readerEndpoints.rejudgeJob : readerEndpoints.continueJob,
+          { jobId: translation.id }
+        );
       }
       switchMode('translation');
       await refresh();
     });
   };
-  const retranslate = () => {
-    void action('translation', async () => {
-      if (!mounted.current) return;
-      await callEndpoint(readerEndpoints.retranslateSource, { sourceId: source.id });
-      switchMode('translation');
-      await refresh();
-    });
+  const viewTranslation = () => {
+    const operation =
+      representation.control.kind === 'toggle'
+        ? representation.control.translationAction
+        : 'request';
+    if (operation === 'switch') switchMode('translation');
+    else requestTranslation(operation);
   };
+  const retranslate = () => requestTranslation('retranslate');
 
   const bookmark = useRef<{ add: () => void }>(null);
   const revisionTarget = buildRevisionTarget({
@@ -455,6 +454,16 @@ const SourceReaderContent = memo(function SourceReaderContent({
       {!sceneEnabled && <Badge className="scene-badge">{'컨텍스트에서 제외됨'}</Badge>}
       {validTranslation?.manual && mode === 'translation' && (
         <Badge className="scene-badge">{'직접 수정한 번역'}</Badge>
+      )}
+      {validTranslation && representation.canRejudge && (
+        <button
+          type="button"
+          className="secondary scene-translation-action"
+          disabled={!!pending || !!editor}
+          onClick={() => requestTranslation('rejudge')}
+        >
+          {'번역 판정만 다시 시도'}
+        </button>
       )}
       {unsavedDrafts.original && (
         <button

@@ -919,7 +919,10 @@ export function presetSections(program: MainWritingProgram): StudioSection<AnyPr
     .map((section) => resolve(section, doc));
 }
 
-export type ChangedSection<K extends string> = StudioSection<K> & { pending: boolean };
+export type ChangedSection<K extends string> = StudioSection<K> & {
+  pending: boolean;
+  summary?: string;
+};
 
 function sectionPlacer<Id extends string, Doc>(
   registry: readonly StudioSectionDefinition<Id, Doc>[],

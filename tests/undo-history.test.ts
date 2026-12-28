@@ -16,6 +16,11 @@ import * as codec from '../server/db/undo-codec.js';
 import { appendUndo, readUndoRows } from '../server/db/undo-history.js';
 import { planUnusedData, UndoReferenceCache } from '../server/db/unused-data-scan.js';
 import {
+  createEntity,
+  readNarrativeGraph,
+  updateEntity,
+} from '../server/library/narrative-graph-store.js';
+import {
   createResourceCheckpoint,
   restoreResourceCheckpoint,
 } from '../server/library/resource-checkpoints.js';
@@ -79,6 +84,53 @@ test('editing past the history limit, reopening and rewriting after undo preserv
     expect(model.text).toBe(`판본 ${i}\n${prose}`);
   }
   expect(read(store.db, id)).toHaveLength(0);
+});
+
+test('previous versions distinguish graph edits, unchanged graphs and legacy document-only history', () => {
+  const store = createTestStore();
+  const model = {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: '원본',
+    description: '',
+    work: { ...createEmptyNativeWork(), premiseMd: '비가 내리는 항구' },
+  } as const;
+  const id = (saveResource(store, { kind: 'content', id: null, model }).saved as { id: string }).id;
+  const previous = () => readPreviousResource(store, 'content', id);
+  const first = createEntity(store, id, {
+    slug: 'seoha',
+    kind: 'character',
+    name: '서하',
+    summaryMd: '처음 요약',
+  });
+  expect(previous()).toMatchObject({
+    graphSnapshot: 'empty',
+    graphChanges: ['entities'],
+    removesGraphReferences: true,
+  });
+  const second = updateEntity(store, id, first.entity.id, { summaryMd: '수정한 요약' });
+  expect(previous()).toMatchObject({ graphSnapshot: 'present', graphChanges: ['entities'] });
+  expect(previous()).not.toHaveProperty('removesGraphReferences');
+  undoResource(store, 'content', id, second.contentRevision);
+  expect(readNarrativeGraph(store.db, id).entities[0]?.summaryMd).toBe('처음 요약');
+
+  const { saved } = saveResource(store, {
+    kind: 'content',
+    id,
+    model: { ...model, title: '제목만 수정' },
+  });
+  expect(previous()).not.toHaveProperty('graphChanges');
+  expect(previous()).toMatchObject({ graphSnapshot: 'present' });
+  // Before combined history, entries contained only the work document.
+  let revision = saved.revision;
+  for (const payload of [model, { __uimoriWorkUndo: 2, model }]) {
+    appendUndo(store.db, 'content', id, revision, payload);
+    expect(previous()).toMatchObject({ graphSnapshot: 'unavailable' });
+    const result = undoResource(store, 'content', id, revision);
+    expect(result).toMatchObject({ graphNotUndone: true });
+    expect(readNarrativeGraph(store.db, id).entities[0]?.summaryMd).toBe('처음 요약');
+    revision = result.saved.revision;
+  }
 });
 
 test('v31 migration preserves exact snapshots, gaps, short entries and unrelated resources in a verified backup', () => {

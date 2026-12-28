@@ -90,6 +90,48 @@ describe('translation placeholder failure causes and retry actions', () => {
     }
   );
 
+  test.each([
+    ['failed', 'TRANSLATION_REFUSAL_CHECK_FAILED'],
+    ['failed', 'JEV_INPUT_BUDGET'],
+    ['interrupted', null],
+  ] as const)('the header offers judgment recovery for %s (%s)', (status, error) => {
+    const result = {
+      sourceRevision: 'src-1',
+      sourceHash: 'hash-1',
+      mock: false,
+      text: '창문에 비가 부드럽게 내렸다.',
+      judgmentPending: true as const,
+    };
+    const job = makeTranslationJob({ status, error, result });
+    const derive = (job: Job, translationRequestPending = false) =>
+      deriveSceneRepresentation({
+        source: makeSource(),
+        jobs: [job],
+        mode: 'translation',
+        translationRequestPending,
+      });
+    expect(derive(job)).toMatchObject({
+      canRetranslate: true,
+      control: {
+        kind: 'toggle',
+        activeMode: null,
+        translationLabel: '번역 판정만 다시 시도',
+        translationAction: 'rejudge',
+        translationDisabled: false,
+      },
+    });
+    expect(derive(job, true).control).toMatchObject({ translationDisabled: true });
+    expect(
+      derive({ ...job, result: { ...result, partial: true, partialText: '창문에' } }).control
+    ).toMatchObject({ translationAction: 'continue' });
+    expect(
+      derive({ ...job, previousResult: { jobId: 'earlier', revision: 1, result } })
+    ).toMatchObject({
+      canRejudge: true,
+      control: { translationAction: 'switch' },
+    });
+  });
+
   test('deriveSceneRepresentation keeps activeMode when translation can switch', () => {
     const source = makeSource();
     const completed = makeTranslationJob({

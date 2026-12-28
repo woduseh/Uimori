@@ -1,3 +1,5 @@
+import type { ChatJob } from '#contracts';
+import type { ReaderActivity, ReaderRun } from '../../../core/types.js';
 import { formatNumber, formatDate } from '../../lib/format.js';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { statusGlyph, type StatusTone } from './TurnStatus.js';
@@ -21,6 +23,44 @@ export function matchesTaskHistoryFilter(tone: StatusTone, filter: TaskHistoryFi
   if (filter === 'running') return tone === 'running';
   if (filter === 'issue') return tone === 'issue' || tone === 'uncertain';
   return true;
+}
+
+export function taskHistoryRows(
+  runs: readonly ReaderRun[],
+  jobs: readonly ChatJob[],
+  illustrations: readonly ReaderActivity[],
+  filter: TaskHistoryFilter,
+  inspectedRun: string | null
+) {
+  // listChatJobs returns the latest translation per source. A standalone
+  // scene has no writing run, so its translation gets its own row.
+  const bySource = new Map(jobs.map((job) => [job.sourceRevision, job]));
+  const counts = { all: 0, running: 0, issue: 0 };
+  function include(status: string, translation?: ChatJob) {
+    const tone = taskStatusTone(status);
+    const translationTone = translation && taskStatusTone(translation.status);
+    const matches = (key: TaskHistoryFilter) =>
+      matchesTaskHistoryFilter(tone, key) ||
+      (!!translationTone && matchesTaskHistoryFilter(translationTone, key));
+    counts.all++;
+    if (matches('running')) counts.running++;
+    if (matches('issue')) counts.issue++;
+    return matches(filter);
+  }
+  const rows: { run: ReaderRun; translation?: ChatJob }[] = [];
+  for (const run of runs.toReversed()) {
+    if (inspectedRun && run.id !== inspectedRun) continue;
+    const translation = run.sourceRevision ? bySource.get(run.sourceRevision) : undefined;
+    if (translation) bySource.delete(translation.sourceRevision);
+    if (include(run.status, translation) || inspectedRun) rows.push({ run, translation });
+  }
+  const translations = inspectedRun
+    ? []
+    : [...bySource.values()].reverse().filter((job) => include(job.status));
+  const visibleIllustrations = inspectedRun
+    ? []
+    : illustrations.filter((item) => include(item.status));
+  return { counts, runs: rows, translations, illustrations: visibleIllustrations };
 }
 
 function useNow(intervalMs: number, ticking: boolean) {

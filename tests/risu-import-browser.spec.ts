@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 import type { RisuImportApply, RisuImportResult } from '../core/risu-import.js';
+import { fixtureBotInput } from './fixtures/chat.js';
+import { nativePrompt } from './fixtures/native-prompt.js';
 import { navigationAction } from './ui-navigation.js';
 
 function textChunk(key: string, value: string) {
@@ -54,6 +56,84 @@ function charx(document: unknown) {
   end.writeUInt32LE(central.length + name.length, 12);
   end.writeUInt32LE(header.length + name.length + bytes.length, 16);
   return Buffer.concat([header, name, bytes, central, name, end]);
+}
+
+for (const withPresetControl of [false, true]) {
+  test(`RISUOPTIONS package toggles can be fixed and staged ${withPresetControl ? 'alongside' : 'without'} preset controls`, async ({
+    page,
+    request,
+  }) => {
+    const title = `무대 연출 ${crypto.randomUUID()}`;
+    const bot = fixtureBotInput(title, '공연장에서 만나는 이야기');
+    bot.package.nativeRisu.module = {
+      name: 'Stage',
+      customModuleToggle: [
+        '=화면=group',
+        'stage=무대 합성 스틸=select=켜기,접기',
+        ...(withPresetControl ? ['tone=중복 토글'] : []),
+        '==groupEnd',
+      ].join('\n'),
+    };
+    const created = await request.post('/api/content', { data: bot });
+    expect(created.ok(), await created.text()).toBe(true);
+    const preset = await request.post('/api/prompt-presets', {
+      data: {
+        title,
+        role: 'main',
+        program: nativePrompt('무대 연출', {
+          customPromptTemplateToggle: withPresetControl
+            ? '=연출=group\n=분위기 선택 안내=caption\ntone=분위기=select=평온,긴장\n==groupEnd'
+            : '',
+        }),
+        values: {},
+      },
+    });
+    expect(preset.ok(), await preset.text()).toBe(true);
+    const chat = await request.post('/api/chats', {
+      data: { title, botId: (await created.json()).id },
+    });
+    expect(chat.ok(), await chat.text()).toBe(true);
+    const { id } = await chat.json();
+    const path = `/api/chats/${id}`;
+    const profile = await (await request.get(`${path}/profile`)).json();
+    const pinned = await request.put(`${path}/profile`, {
+      data: {
+        expectedRevision: profile.revision,
+        pinned: { mainPromptPresetId: (await preset.json()).id },
+      },
+    });
+    expect(pinned.ok(), await pinned.text()).toBe(true);
+
+    await page.goto(`/?chat=${id}`);
+    await page.getByLabel('입력창 더보기', { exact: true }).click();
+    await page.getByRole('button', { name: '창작 옵션', exact: true }).click();
+    const options = page.getByRole('region', { name: '창작 옵션 값' });
+    await expect(options.locator('.chat-option-group-name')).toHaveText(
+      withPresetControl ? ['연출', '화면'] : ['화면']
+    );
+    if (withPresetControl) {
+      await options.getByText('연출', { exact: true }).click();
+      await expect(options.getByText('분위기 선택 안내')).toBeVisible();
+      await expect(options.getByText('분위기', { exact: true })).toBeVisible();
+      await expect(options.getByText('중복 토글')).toHaveCount(0);
+    }
+    await options.getByText('화면', { exact: true }).click();
+    await options.getByRole('button', { name: '무대 합성 스틸 개별 지정' }).click();
+    const stage = options.getByRole('combobox', { name: '무대 합성 스틸' });
+    await stage.selectOption({ label: '접기' });
+    const fixed = page.waitForResponse(`**${path}/options/fixed`);
+    await page.getByRole('button', { name: '채팅 고정 옵션 저장' }).click();
+    expect((await (await fixed).json()).fixedValues).toEqual({ stage: '1' });
+
+    await page.getByRole('radio', { name: '다음 1회만' }).click();
+    await options.getByText('화면', { exact: true }).click();
+    await options.getByRole('button', { name: '무대 합성 스틸 다음 생성에만 적용' }).click();
+    await stage.selectOption({ label: '켜기' });
+    await page.getByRole('button', { name: '1회 옵션 예약', exact: true }).click();
+    const pending = page.getByRole('region', { name: '1회 옵션 예약' });
+    await expect(pending.locator('dt')).toHaveText('무대 합성 스틸');
+    await expect(pending.locator('dd')).toHaveText('켜기');
+  });
 }
 
 test('RISUKINDUI02 failed kind changes preserve review and uncertain saves keep the exact request across tabs', async ({

@@ -21,7 +21,8 @@ import { changedValuePaths, editorFieldChanges, revertEditorChange } from './edi
 import { queryKeys } from '../../lib/query-client.js';
 import type { ResourceModel } from '../../../core/resource-editing.js';
 import type { ResourceEditorCommands } from './resource-editor.js';
-import type { ChangedSection } from './studio-sections.js';
+import type { ResourceEditorSession } from './resource-editor-session.js';
+import type { ChangedSection, StudioSection } from './studio-sections.js';
 import { useAction } from '../../lib/useAction.js';
 
 export type EditorChangeSave = {
@@ -32,7 +33,9 @@ export type EditorChangeSave = {
 };
 
 const sectionsKey = (sections: readonly ChangedSection<string>[]) =>
-  sections.map((section) => `${section.id}:${section.pending}:${section.title}`).join('|');
+  sections
+    .map((section) => `${section.id}:${section.pending}:${section.title}:${section.summary ?? ''}`)
+    .join('|');
 
 function useLatest<T>(value: T) {
   const ref = useRef(value);
@@ -106,7 +109,7 @@ export function EditorChanges<K extends string>({
   const undoShown = !!undo && current === undo.next;
   return (
     <>
-      {state.dirty && (
+      {commands.canDiscard && (
         <button
           ref={opener}
           type="button"
@@ -134,7 +137,7 @@ export function EditorChanges<K extends string>({
           else if (!session.snapshot().dirty) titleField()?.focus();
         }}
         subject={subject}
-        sections={state.dirty || undoShown ? sections : []}
+        sections={commands.canDiscard || undoShown ? sections : []}
         notice={
           undoShown && (
             <div className="change-review-undo" role="status">
@@ -156,6 +159,10 @@ export function EditorChanges<K extends string>({
           reveal.current = changeTarget(card);
           close();
         }}
+        onJumpSection={(section) => {
+          reveal.current = { section, item: null, field: null, offset: null };
+          close();
+        }}
         onRevert={revert}
         revertable={canRevert}
         error={
@@ -171,7 +178,7 @@ export function EditorChanges<K extends string>({
             <button
               type="button"
               className="secondary change-review-discard"
-              disabled={state.saving || !commands.canDiscard}
+              disabled={commands.busy || !commands.canDiscard}
               onClick={() => setDiscardOpen(true)}
             >
               <CloseIcon size={18} aria-hidden="true" />
@@ -185,8 +192,8 @@ export function EditorChanges<K extends string>({
               className="primary"
               label={save.label}
               text={'저장'}
-              disabled={save.disabled || !state.dirty}
-              aria-busy={state.saving}
+              disabled={save.disabled || !commands.canDiscard}
+              aria-busy={commands.busy}
               onClick={async () => {
                 setAttempted(true);
                 if (await save.run()) close();
@@ -200,7 +207,7 @@ export function EditorChanges<K extends string>({
         title={'편집 취소'}
         body={'저장하지 않은 편집 내용과 복구본을 버리고 마지막 저장본으로 되돌릴까요?'}
         action={'초안 버리고 되돌리기'}
-        busy={state.saving}
+        busy={commands.busy}
         onCancel={() => setDiscardOpen(false)}
         onConfirm={discard}
       />
@@ -214,7 +221,14 @@ type PreviousVersion =
   | { status: 'loading' }
   | { status: 'failed'; error: string }
   | { status: 'none' }
-  | { status: 'ready'; savedRevision: number; model: ResourceModel };
+  | ({ status: 'ready' } & NonNullable<Awaited<ReturnType<ResourceEditorSession['readPrevious']>>>);
+
+const graphLabels = {
+  entities: '인물과 항목',
+  relations: '관계',
+  voiceSeeds: '말투 예문',
+  epistemics: '비밀과 인식',
+};
 
 export function PreviousVersionAction<K extends string>({
   commands,
@@ -222,12 +236,16 @@ export function PreviousVersionAction<K extends string>({
   sections: changedSections,
   sectionOf,
   authored = sameModel,
+  graphSection,
+  onGraphRestored,
 }: {
   commands: ResourceEditorCommands;
   subject: string;
   sections: (paths: readonly string[]) => readonly ChangedSection<K>[];
   sectionOf: (path: string) => K;
   authored?: (model: ResourceModel) => ResourceModel;
+  graphSection?: StudioSection<K>;
+  onGraphRestored?: () => Promise<void>;
 }) {
   const { session, state } = commands.value;
   const [open, setOpen] = useState(false);
@@ -257,6 +275,8 @@ export function PreviousVersionAction<K extends string>({
     void previousQuery.refetch();
   };
   const stale = previous.status === 'ready' && previous.savedRevision !== revision;
+  const unavailable = commands.busy || commands.canDiscard;
+  const graphChanges = previous.status === 'ready' && !stale ? previous.graphChanges : undefined;
   const baseModel = state.document.baseModel;
   const latest = useLatest({ changedSections, sectionOf });
   const compared = useMemo(() => {
@@ -271,7 +291,24 @@ export function PreviousVersionAction<K extends string>({
     );
   }, [open, previous, stale, baseModel, authored, latest]);
   if (!state.document.targetId) return null;
-  const sections = compared ?? [];
+  const sections = [...(compared ?? [])];
+  const graphSnapshot = previous.status === 'ready' ? previous.graphSnapshot : undefined;
+  let scope = '';
+  if (graphSnapshot === 'unavailable')
+    scope = '구형 저장본이라 현재 인물과 세계는 그대로 유지돼요. ';
+  else if (graphChanges?.length && graphSnapshot === 'empty')
+    scope = '이전 저장본에는 인물과 세계가 비어 있어 복원하면 현재 항목이 모두 지워져요. ';
+  else if (graphChanges?.length && compared?.length) scope = '인물과 세계도 함께 복원돼요. ';
+  if (previous.status === 'ready' && previous.removesGraphReferences)
+    scope += '사라지는 인물이나 비밀은 연결된 채팅의 다음 턴 공개 허용에서도 빠져요. ';
+  if (graphSection && graphChanges?.length) {
+    sections.push({
+      ...graphSection,
+      pending: false,
+      cards: [],
+      summary: `${graphChanges.map((key) => graphLabels[key]).join(', ')} 변경을 이전 저장본으로 되돌려요.`,
+    });
+  }
   const close = () => {
     if (!restoreAction.isRunning()) setOpen(false);
   };
@@ -297,7 +334,7 @@ export function PreviousVersionAction<K extends string>({
       <button
         type="button"
         aria-haspopup="dialog"
-        disabled={state.saving || state.dirty}
+        disabled={unavailable}
         onClick={() => {
           resetRestore();
           setOpen(true);
@@ -313,9 +350,7 @@ export function PreviousVersionAction<K extends string>({
         subject={subject}
         sections={sections}
         status={status}
-        help={
-          '이전 저장본에서 지금 저장본으로 바뀐 내용이에요. 복원하면 이전 저장본이 새로 저장되고, 한 번 더 복원하면 지금 저장본으로 돌아와요.'
-        }
+        help={`이전 저장본에서 지금까지 바뀐 내용이에요. ${scope}복원하면 지금 저장본으로 다시 돌아올 수 없어요.`}
         error={
           error && (
             <p className="error change-review-error" role="alert">
@@ -332,11 +367,12 @@ export function PreviousVersionAction<K extends string>({
               <button
                 type="button"
                 className="primary"
-                disabled={busy || stale || !sections.length || state.dirty || state.saving}
+                disabled={busy || stale || !sections.length || unavailable}
                 aria-busy={busy}
                 onClick={() => {
                   void restoreAction.run(async () => {
                     await commands.restore();
+                    if (graphChanges?.length) await onGraphRestored?.();
                     setOpen(false);
                   });
                 }}
@@ -358,22 +394,12 @@ export function RestoredVersionNotice({ commands }: { commands: ResourceEditorCo
     <NoticeBanner
       className="editor-restored-notice"
       actions={
-        <>
-          <button
-            type="button"
-            className="secondary"
-            disabled={commands.value.state.saving}
-            onClick={() => void commands.undoRestore()}
-          >
-            {'복원 취소'}
-          </button>
-          <IconButton
-            className="ghost"
-            label={`${'이전 저장본으로 복원했어요.'} 닫기`}
-            icon={CloseIcon}
-            onClick={commands.dismissRestored}
-          />
-        </>
+        <IconButton
+          className="ghost"
+          label={'이전 저장본으로 복원했어요. 닫기'}
+          icon={CloseIcon}
+          onClick={commands.dismissRestored}
+        />
       }
     >
       <p>{'이전 저장본으로 복원했어요.'}</p>

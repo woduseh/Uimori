@@ -28,6 +28,7 @@ export type IllustrationPresetDraft = {
   previewImageHash: string | null;
   initialPreviewImageHash: string | null;
   pendingPreviewFile?: File | null;
+  needsPreviewFile?: boolean;
 };
 
 export function IllustrationPresetEditorSection({
@@ -170,6 +171,13 @@ export function IllustrationPresetEditorSection({
         </label>
         <div className="full illustration-editor-preview-field">
           <span className="illustration-editor-preview-label">{'그림체 미리보기 (선택)'}</span>
+          {draft.needsPreviewFile && (
+            <NoticeBanner>
+              {draft.previewImageHash
+                ? '교체할 파일은 복구할 수 없어 기존 미리보기를 유지했어요. 교체하려면 파일을 다시 선택해 주세요.'
+                : '미리보기 파일은 복구할 수 없어요. 등록하려면 파일을 다시 선택해 주세요.'}
+            </NoticeBanner>
+          )}
           <div className="illustration-editor-preview-row">
             {previewThumbSrc && previewOriginalSrc ? (
               <button

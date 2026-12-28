@@ -1,5 +1,6 @@
 import { narrativeEndpoints } from '#contracts';
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { type Ref, useImperativeHandle, useRef, useState } from 'react';
+import { type GraphPanelReporter, useGraphPanelStatus } from './graph-panel-status.js';
 import {
   VOICE_SEED_CHANNELS,
   type NarrativeEntity,
@@ -79,7 +80,7 @@ export function EntityVoiceSection({
   onChangeVoiceProfile,
   onMutated,
   onNotice,
-  onDirtyChange,
+  onStatusChange,
 }: {
   ref?: Ref<EntityVoiceSectionHandle>;
   contentId: string;
@@ -92,17 +93,14 @@ export function EntityVoiceSection({
   onChangeVoiceProfile: (updater: (current: VoiceProfile) => VoiceProfile) => void;
   onMutated: (contentRevision: number) => Promise<void>;
   onNotice: (message: string) => void;
-  onDirtyChange?: (dirty: boolean) => void;
+  onStatusChange: GraphPanelReporter;
 }) {
   const [editingSeed, setEditingSeed] = useState<VoiceSeedDraft | null>(null);
   const [seedBusy, setSeedBusy] = useState(false);
   const [seedError, setSeedError] = useState<string | null>(null);
   const seedGenRef = useRef(0);
 
-  useEffect(() => {
-    onDirtyChange?.(editingSeed !== null);
-    return () => onDirtyChange?.(false);
-  }, [editingSeed, onDirtyChange]);
+  useGraphPanelStatus(onStatusChange, editingSeed !== null, seedBusy);
 
   const hasVoiceData = Boolean(
     voiceProfile.baselineMd?.trim() ||
@@ -437,7 +435,7 @@ export function EntityVoiceSection({
                     label="가시성"
                     secretLabel="연동 비밀"
                     defaultKnownByEntityId={entityId || otherEntities[0]?.id}
-                    allowEmptyKnownBy
+                    allowIncompleteDraft
                     onChange={(next) =>
                       setEditingSeed((cur) => (cur ? { ...cur, visibility: next } : cur))
                     }

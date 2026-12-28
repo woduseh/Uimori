@@ -7,10 +7,7 @@ import {
 } from './cast-selection.js';
 import type { CreativePolicy } from './creative-policy.js';
 import type { IllustrationCharacterProfile, IllustrationOutfitSlot } from './illustration.js';
-import {
-  ILLUSTRATION_CHARACTER_GENDERS,
-  type IllustrationCharacterGender,
-} from './illustration-profiles.js';
+import { resolveIllustrationGender } from './illustration-profiles.js';
 import {
   type CanonIndex,
   ENTITY_KIND_LABELS,
@@ -136,7 +133,6 @@ export type FrozenNarrativeInput = {
   flashbackSceneNumber?: number;
 };
 
-const ILLUSTRATION_GENDER_SET = new Set<string>(ILLUSTRATION_CHARACTER_GENDERS);
 const MAX_ILLUSTRATION_APPEARANCE_CHARS = 4_000;
 
 export function formatPerspectiveLabel(
@@ -661,10 +657,7 @@ export function projectEntitiesToIllustrationProfiles(
       appearance = appearance.slice(0, MAX_ILLUSTRATION_APPEARANCE_CHARS).trimEnd();
     }
 
-    const gender: IllustrationCharacterGender | undefined =
-      ill.gender && ILLUSTRATION_GENDER_SET.has(ill.gender)
-        ? (ill.gender as IllustrationCharacterGender)
-        : undefined;
+    const gender = resolveIllustrationGender(ill.gender);
 
     const referenceRef =
       ill.referenceImageId && imageIds.has(ill.referenceImageId)

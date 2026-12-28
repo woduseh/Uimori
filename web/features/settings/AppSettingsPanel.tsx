@@ -29,6 +29,7 @@ import {
   getSettingsCategories,
   settingsEntries,
   SETTINGS_GROUP_LABELS,
+  type SettingScope,
   type SettingTarget,
   type SettingsGroup,
 } from './settings-categories.js';
@@ -121,7 +122,7 @@ function themeSubTabForTarget(key: string, target?: SettingTarget): ThemeSubTab 
 export function AppSettingsPanel({
   initialTab,
   initialTarget,
-  initialThemeScope,
+  initialScope,
   themeTarget,
   state,
   theme,
@@ -136,7 +137,7 @@ export function AppSettingsPanel({
 }: {
   initialTab?: string;
   initialTarget?: SettingTarget;
-  initialThemeScope?: 'global' | 'bot' | 'chat';
+  initialScope?: SettingScope;
   themeTarget?: BotThemeTarget;
   state: StoryState;
   theme: 'system' | 'dark' | 'light';
@@ -200,7 +201,7 @@ export function AppSettingsPanel({
     seq: number;
   } | null>(() => {
     const tab = themeSubTabForTarget(startTab, initialTarget);
-    return tab ? { tab, scope: initialThemeScope, seq: 0 } : null;
+    return tab ? { tab, scope: initialScope, seq: 0 } : null;
   });
   const [shortcutDetail, setShortcutDetail] = useState(initialTarget === 'editShortcuts');
   const [search, setSearch] = useState('');
@@ -707,6 +708,7 @@ export function AppSettingsPanel({
                     {key === 'illustrations' && state.library && (
                       <IllustrationSettingsTab
                         library={state.library}
+                        initialScope={startTab === 'illustrations' ? initialScope : undefined}
                         scope={{
                           chatId:
                             state.destination === 'story' ? state.selected || undefined : undefined,

@@ -21,9 +21,10 @@ import {
   type JudgmentSelection,
 } from '../../../core/judgment-settings.js';
 import { promptEndpoints } from '#contracts';
-import { callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
 import { useModelSelection } from './model-selection.js';
+import { modelWorkspaceUpdate } from './model-workspace-update.js';
 import { EditIcon, RefreshIcon, SettingsIcon } from '../../ui/ui-icons.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { SaveButton } from '../../ui/SaveButton.js';
@@ -37,9 +38,15 @@ import { useAction } from '../../lib/useAction.js';
 import '../../ui/settings-actions.css';
 
 type PriceDraft = { target: JudgmentPriceTarget; draft: ModelDraft['pricing'] };
-type EditableWorkspace = ModelWorkspace & { judgmentPriceDrafts: Record<string, PriceDraft> };
+type EditableWorkspace = ModelWorkspace & {
+  base: ModelWorkspace;
+  judgmentPriceDrafts: Record<string, PriceDraft>;
+  pricesEdited: boolean;
+};
 const editable = (workspace: ModelWorkspace): EditableWorkspace => ({
   ...workspace,
+  base: workspace,
+  pricesEdited: false,
   judgmentPriceDrafts: Object.fromEntries(
     (workspace.judgmentPricing ?? []).map(({ pricing, ...target }) => [
       judgmentPriceKey(target),
@@ -135,13 +142,26 @@ export function ModelWorkspaceEditor({
         onRetry={() => void refresh()}
       />
     );
-  const conflict = !!workspace && workspace.revision > draft.revision;
   const judgment = draft.judgment ?? DEFAULT_JUDGMENT_SELECTION;
   const priceTarget = judgmentPriceTarget(
     judgment.provider === 'typesafe' ? judgment : { ...judgment, modelId: judgment.modelId.trim() }
   );
   const priceKey = judgmentPriceKey(priceTarget);
   const judgmentPrices = judgmentPricesPayload(draft, priceKey);
+  const edited = {
+    ...draft,
+    judgment:
+      judgment.provider === 'typesafe'
+        ? judgment
+        : { ...judgment, modelId: judgment.modelId.trim() },
+    judgmentPricing: draft.pricesEdited ? (judgmentPrices ?? []) : draft.judgmentPricing,
+  };
+  const update = modelWorkspaceUpdate(
+    draft.base,
+    edited,
+    workspace && workspace.revision > draft.revision ? workspace : draft.base
+  );
+  const conflict = update === null;
   const compatible =
     judgment.provider === 'openai-compatible' || judgment.provider === 'typesafe-compatible';
   const judgmentConnections =
@@ -160,27 +180,27 @@ export function ModelWorkspaceEditor({
       judgment.provider !== 'typesafe' &&
       (!judgmentConnection || !judgment.modelId.trim()));
   async function save() {
-    if (!draft || workspaceAction.isRunning() || invalid) return false;
+    if (!draft || !update || workspaceAction.isRunning() || invalid) return false;
     if (!dirty) return true;
     setOperationKind('save');
     const ok = await workspaceAction.run(
       async () => {
         setMessage(null);
-        const trimmedJudgment: JudgmentSelection =
-          judgment.provider === 'typesafe'
-            ? judgment
-            : { ...judgment, modelId: judgment.modelId.trim() };
-        const accepted = await callEndpoint(promptEndpoints.updateModelWorkspace, {
-          expectedRevision: draft.revision,
-          routes: draft.routes,
-          judgment: trimmedJudgment,
-          judgmentPricing: judgmentPrices ?? [],
-          titleModel: draft.titleModel ?? null,
-          helperModel: draft.helperModel ?? null,
-          illustrationPromptModel: draft.illustrationPromptModel ?? null,
-          contextModel: draft.contextModel ?? null,
-          scriptModel: draft.scriptModel ?? null,
-        });
+        const accepted = await callEndpoint(promptEndpoints.updateModelWorkspace, update).catch(
+          async (caught: unknown) => {
+            // A policy change can be committed before the workspace query has refreshed.
+            if (!(caught instanceof ApiError) || caught.code !== 'REVISION_CONFLICT') throw caught;
+            const latest = (await callEndpoint(
+              promptEndpoints.readModelWorkspace
+            )) as ModelWorkspace;
+            const rebased = modelWorkspaceUpdate(draft.base, edited, latest);
+            if (!rebased || latest.revision <= update.expectedRevision) {
+              void refresh();
+              throw caught;
+            }
+            return callEndpoint(promptEndpoints.updateModelWorkspace, rebased);
+          }
+        );
         setDraft(editable(accepted as ModelWorkspace));
         setJudgmentEdited(false);
         setDirty(false);
@@ -517,6 +537,7 @@ export function ModelWorkspaceEditor({
               onChange={(price) =>
                 change({
                   ...draft,
+                  pricesEdited: true,
                   judgmentPriceDrafts: {
                     ...draft.judgmentPriceDrafts,
                     [priceKey]: { target: priceTarget, draft: price },
@@ -566,7 +587,7 @@ export function ModelWorkspaceEditor({
             type="button"
             label={'역할별 모델 설정 저장'}
             aria-busy={operation === 'save'}
-            disabled={!dirty || invalid}
+            disabled={!dirty || invalid || conflict}
             onClick={() => void save()}
           />
         </div>
@@ -591,7 +612,9 @@ export function ModelWorkspaceEditor({
         />
       </Dialog>
       {conflict && dirty && (
-        <NoticeBanner tone="error">{'역할별 모델 설정이 바뀌었어요.'}</NoticeBanner>
+        <NoticeBanner tone="error">
+          {'편집 중인 항목이 다른 곳에서 바뀌었어요. 최신 설정을 확인해 주세요.'}
+        </NoticeBanner>
       )}
       {saveError && <NoticeBanner tone="error">{saveError}</NoticeBanner>}
       <TransientNotice content={message} />

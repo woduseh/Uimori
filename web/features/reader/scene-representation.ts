@@ -2,7 +2,10 @@ import {
   resolveSceneTranslations,
   visibleTranslationJob,
 } from '../../../core/translation-display.js';
-import { canContinueTranslation } from '../../../core/translation-recovery.js';
+import {
+  canContinueTranslation,
+  canRejudgeTranslation,
+} from '../../../core/translation-recovery.js';
 import type { Job, Source } from '../../../core/types.js';
 import type { ReaderMode } from './scene-text-draft.js';
 
@@ -19,8 +22,13 @@ export type SceneRepresentationControlState =
   | {
       kind: 'toggle';
       activeMode: ReaderMode | null;
-      translationLabel: '번역 보기' | '이어서 번역' | '번역 다시 시도' | '번역 생성';
-      translationAction: 'switch' | 'continue' | 'request';
+      translationLabel:
+        | '번역 보기'
+        | '번역 판정만 다시 시도'
+        | '이어서 번역'
+        | '번역 다시 시도'
+        | '번역 생성';
+      translationAction: 'switch' | 'rejudge' | 'continue' | 'request';
       translationDisabled: boolean;
     }
   | {
@@ -38,6 +46,7 @@ export type SceneRepresentationState = {
   translationActive: boolean;
   translationRetryable: boolean;
   translationLoading: boolean;
+  canRejudge: boolean;
   canRetranslate: boolean;
   control: SceneRepresentationControlState;
 };
@@ -63,25 +72,26 @@ export function deriveSceneRepresentation(input: {
   const validTranslation =
     displayTranslation?.result?.sourceRevision === source.id ? displayTranslation.result : null;
   const translationLoading = translationRequestPending || translationActive;
+  const canRejudge = !!translation && canRejudgeTranslation(translation);
   const canRetranslate =
-    (!!translation && !translationActive && !translationRetryable) ||
-    (translationOutdated && !translationActive);
-  const canSwitchToTranslation = !!validTranslation || translationActive;
-  const canContinue =
-    !canSwitchToTranslation && !!translation && canContinueTranslation(translation);
-  const translationAction: 'switch' | 'continue' | 'request' = canSwitchToTranslation
-    ? 'switch'
-    : canContinue
-      ? 'continue'
-      : 'request';
-  const translationLabel: '번역 보기' | '이어서 번역' | '번역 다시 시도' | '번역 생성' =
-    canSwitchToTranslation
-      ? '번역 보기'
-      : canContinue
-        ? '이어서 번역'
-        : translation
-          ? '번역 다시 시도'
-          : '번역 생성';
+    !translationActive &&
+    (canRejudge || translationOutdated || (!!translation && !translationRetryable));
+  const translationAction =
+    validTranslation || translationActive
+      ? 'switch'
+      : canRejudge
+        ? 'rejudge'
+        : translation && canContinueTranslation(translation)
+          ? 'continue'
+          : 'request';
+  const translationLabel = (
+    {
+      switch: '번역 보기',
+      rejudge: '번역 판정만 다시 시도',
+      continue: '이어서 번역',
+      request: translation ? '번역 다시 시도' : '번역 생성',
+    } as const
+  )[translationAction];
 
   const activeMode: ReaderMode | null =
     mode === 'translation' && translationAction !== 'switch' ? null : mode;
@@ -110,6 +120,7 @@ export function deriveSceneRepresentation(input: {
     translationActive,
     translationRetryable,
     translationLoading,
+    canRejudge,
     canRetranslate,
     control,
   };

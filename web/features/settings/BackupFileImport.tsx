@@ -186,11 +186,8 @@ export function BackupFileImport({
               type="file"
               accept=".json,application/json,.uimori,.zip,application/zip,.sqlite,.sqlite3,.db"
               aria-label={'백업 파일 선택'}
-              disabled={disabled || busy || reading}
-              onChange={(event) => {
-                setUncertain(false);
-                void read(event.currentTarget.files?.[0]);
-              }}
+              disabled={disabled || busy || reading || uncertain}
+              onChange={(event) => void read(event.currentTarget.files?.[0])}
             />
           </label>
         </div>
@@ -245,6 +242,7 @@ export function BackupFileImport({
                 className="secondary"
                 disabled={busy}
                 onClick={() => {
+                  action.reset();
                   setSelection(null);
                   setUncertain(false);
                   if (input.current) input.current.value = '';
@@ -258,7 +256,9 @@ export function BackupFileImport({
         {busy && <LoadingState presentation="inline" label={'백업을 가져오는 중이에요…'} />}
         {uncertain && (
           <NoticeBanner>
-            {'응답이 중간에 끊겼어요. 선택한 파일은 그대로이니 다시 시도해 주세요.'}
+            {
+              '응답이 끊겨 가져오기 결과를 확인하지 못했어요. 같은 요청으로 다시 확인해 주세요. 다른 파일을 고르려면 선택을 취소하세요.'
+            }
           </NoticeBanner>
         )}
         {notice && <NoticeBanner>{notice}</NoticeBanner>}

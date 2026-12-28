@@ -482,6 +482,9 @@ export function WorkspaceDialogs() {
   });
 
   const { modal, pendingNavigation, search, paletteOpen, moduleToUse } = state;
+  // Keep the same form mounted only for the round trip to model settings.
+  const newStory =
+    modal.kind === 'new' ? modal : modal.kind === 'settings' ? modal.returnToNew : null;
   const pendingOpen = pendingNavigation.status !== 'idle';
   const discardingNavigation = pendingNavigation.status === 'working';
   const navigationDiscardError =
@@ -746,17 +749,17 @@ export function WorkspaceDialogs() {
         onClose={actions.closeModal}
         className="new-story-dialog"
       >
-        {s.library && modal.kind === 'new' && (
+        {s.library && newStory && (
           <NewStory
-            key={modal.key}
+            key={newStory.key}
             library={s.library}
-            initialBot={modal.initialBot}
-            initialPersona={modal.initialPersona}
-            initialModules={modal.initialModules}
-            quickStart={modal.quickStart}
+            initialBot={newStory.initialBot}
+            initialPersona={newStory.initialPersona}
+            initialModules={newStory.initialModules}
+            quickStart={newStory.quickStart}
             onModelSettings={actions.openNewStoryModelSettings}
             onCreated={async (chat) => {
-              const createdKey = modal.key;
+              const createdKey = newStory.key;
               await s.loadChats();
               if (
                 actions.newStoryView.current.key === createdKey &&
@@ -836,7 +839,7 @@ export function WorkspaceDialogs() {
             })
           }
           initialTarget={modal.target}
-          onGlobalSettings={actions.openSettingsTab}
+          onGlobalSettings={(section, scope) => actions.openSettingsTab(section, undefined, scope)}
         />
       )}
       {modal.kind === 'model' && s.library && s.detail?.profile && (
@@ -897,7 +900,7 @@ export function WorkspaceDialogs() {
                 : undefined,
           }}
           onClose={actions.closeModal}
-          onManage={() => actions.openSettingsTab('illustrations')}
+          onManage={(scope) => actions.openSettingsTab('illustrations', undefined, scope)}
         />
       )}
       <Dialog
@@ -951,7 +954,7 @@ export function WorkspaceDialogs() {
           onClose={actions.closeSettings}
           initialTab={modal.tab}
           initialTarget={modal.target}
-          initialThemeScope={modal.themeScope}
+          initialScope={modal.selectionScope}
           themeTarget={modal.themeTarget}
           state={s}
           theme={theme}

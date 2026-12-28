@@ -81,7 +81,7 @@ export function IllustrationPresetDialogs({
     successNotice?: string
   ) => Promise<boolean>;
   onRunAction: (work: () => Promise<void>) => Promise<boolean>;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<unknown>;
   onNotice: (notice: string | null) => void;
 }) {
   return (

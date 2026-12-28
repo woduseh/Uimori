@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useState } from 'react';
 import type { IllustrationDetail } from '../../../core/illustration.js';
 import { canAcceptPartialRunAtHead } from '../../../core/partial-run-recovery.js';
-import type { Job, ReaderActivity, ReaderRun } from '../../../core/types.js';
+import type { ReaderActivity, ReaderRun } from '../../../core/types.js';
 import {
   activityGeneratorLabel,
   activityStageLabel,
@@ -27,9 +27,14 @@ import {
   illustrationSkipped,
 } from '../illustration/illustration-labels.js';
 import { formatUsdSubtotal, formatUsdSummary } from '../providers/pricing-display.js';
-import { RunCancelButton, RunNotices, RunTaskDetails } from './RunTaskDetails.js';
 import {
-  matchesTaskHistoryFilter,
+  RunCancelButton,
+  RunNotices,
+  RunTaskDetails,
+  TranslationTaskDetails,
+} from './RunTaskDetails.js';
+import {
+  taskHistoryRows,
   sumTaskHistoryValues,
   TaskHistoryDuration,
   TaskHistoryFilters,
@@ -37,6 +42,7 @@ import {
   TaskHistorySection,
   TaskHistorySummary,
   TaskHistoryTime,
+  TaskStatusBadge,
   taskHistoryTotalLabel,
   taskStatusTone,
   type TaskHistoryFilter,
@@ -85,9 +91,7 @@ export function TasksPanel({
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === chatId ? keepPreviousData(previousData) : undefined,
   });
-  const jobsQuery = useQuery<
-    Pick<Job, 'id' | 'sourceRevision' | 'kind' | 'status' | 'error' | 'attempt'>[]
-  >({
+  const jobsQuery = useQuery({
     queryKey: queryKeys.chatJobs(chatId, cursor),
     queryFn: ({ signal }) => callEndpoint(readerEndpoints.listChatJobs, { chatId }, signal),
     enabled: Boolean(chatId),
@@ -120,37 +124,25 @@ export function TasksPanel({
     error: runsQuery.error ? toUiMessage(runsQuery.error) : null,
   };
   const allRuns = listed.runs;
-  const tone = (run: ReaderRun) => taskStatusTone(run.status);
-  const scoped = inspectedRun
-    ? (allRuns?.filter((run) => run.id === inspectedRun) ?? [])
-    : [...(allRuns ?? [])].reverse();
-  const runs = inspectedRun
-    ? scoped
-    : scoped.filter((run) => matchesTaskHistoryFilter(tone(run), filter));
-  const filteredIllustrations = inspectedRun
-    ? []
-    : illustrationActivities.filter((item) =>
-        matchesTaskHistoryFilter(taskStatusTone(item.status), filter)
-      );
-  const counts = {
-    all: (allRuns?.length ?? 0) + (inspectedRun ? 0 : illustrationActivities.length),
-    running:
-      (allRuns?.filter((run) => matchesTaskHistoryFilter(tone(run), 'running')).length ?? 0) +
-      (inspectedRun
-        ? 0
-        : illustrationActivities.filter((item) =>
-            matchesTaskHistoryFilter(taskStatusTone(item.status), 'running')
-          ).length),
-    issue:
-      (allRuns?.filter((run) => matchesTaskHistoryFilter(tone(run), 'issue')).length ?? 0) +
-      (inspectedRun
-        ? 0
-        : illustrationActivities.filter((item) =>
-            matchesTaskHistoryFilter(taskStatusTone(item.status), 'issue')
-          ).length),
-  };
-  const hasAnyTasks = scoped.length > 0 || (!inspectedRun && illustrationActivities.length > 0);
-  const hasFilteredTasks = runs.length > 0 || filteredIllustrations.length > 0;
+  const {
+    runs,
+    translations,
+    illustrations: filteredIllustrations,
+    counts,
+  } = taskHistoryRows(
+    allRuns ?? [],
+    allRuns ? (jobs ?? []) : [],
+    illustrationActivities,
+    filter,
+    inspectedRun
+  );
+  const hasAnyTasks = counts.all > 0;
+  const hasFilteredTasks =
+    runs.length > 0 || translations.length > 0 || filteredIllustrations.length > 0;
+  const sceneLabels = translations.length
+    ? new Map(detail.reader.navigation.map((scene) => [scene.id, scene.label]))
+    : null;
+  const historyReady = !!inspectedRun || (jobsQuery.isSuccess && activitiesQuery.isSuccess);
   const times = new Map(
     (detail.reader.activity ?? [])
       .filter((item) => item.kind === 'main')
@@ -208,16 +200,12 @@ export function TasksPanel({
         onRetry={retryRuns}
         retryLabel={'작업 목록 다시 불러오기'}
       />
-      {allRuns &&
-        !listed?.loading &&
-        !listed?.error &&
-        !hasAnyTasks &&
-        !activitiesQuery.isPending && (
-          <p className="muted">
-            {inspectedRun ? '선택한 작업을 찾을 수 없어요.' : '아직 실행한 작업이 없어요.'}
-          </p>
-        )}
-      {hasAnyTasks && !hasFilteredTasks && (
+      {allRuns && !listed?.loading && !listed?.error && !hasAnyTasks && historyReady && (
+        <p className="muted">
+          {inspectedRun ? '선택한 작업을 찾을 수 없어요.' : '아직 실행한 작업이 없어요.'}
+        </p>
+      )}
+      {hasAnyTasks && !hasFilteredTasks && historyReady && (
         <EmptyState
           align="start"
           role="status"
@@ -231,7 +219,8 @@ export function TasksPanel({
       )}
       {runs.length > 0 && (
         <div className="task-history-list">
-          {runs.map((run) => {
+          {runs.map(({ run, translation }) => {
+            const tone = taskStatusTone(run.status);
             const time = times.get(run.id);
             const scene = run.sceneTokens;
             const count =
@@ -249,12 +238,25 @@ export function TasksPanel({
             return (
               <TaskHistoryRow
                 key={run.id}
-                tone={tone(run)}
-                statusLabel={labels[run.status] ?? run.status}
+                tone={tone}
+                statusLabel={
+                  translation
+                    ? `본문 ${labels[run.status] ?? run.status}`
+                    : (labels[run.status] ?? run.status)
+                }
                 request={run.request}
                 focused={run.id === inspectedRun}
                 dataProps={{ 'data-testid': 'run', 'data-run-id': run.id }}
                 meta={[
+                  {
+                    key: 'translation',
+                    value: translation && (
+                      <TaskStatusBadge
+                        tone={taskStatusTone(translation.status)}
+                        label={`번역 ${labels[translation.status]}`}
+                      />
+                    ),
+                  },
                   { key: 'model', value: run.modelTitle },
                   {
                     key: 'duration',
@@ -262,7 +264,7 @@ export function TasksPanel({
                       <TaskHistoryDuration
                         startedAt={time?.startedAt || run.createdAt}
                         finishedAt={
-                          time ? time.finishedAt : tone(run) === 'running' ? null : run.updatedAt
+                          time ? time.finishedAt : tone === 'running' ? null : run.updatedAt
                         }
                       />
                     ),
@@ -318,7 +320,7 @@ export function TasksPanel({
               >
                 <RunTaskDetails
                   run={run}
-                  jobs={jobs ?? []}
+                  translation={translation}
                   revision={detail.reader.cursor}
                   refresh={refresh}
                   onError={state.setError}
@@ -344,8 +346,45 @@ export function TasksPanel({
           })}
         </div>
       )}
+      {translations.length > 0 && (
+        <section className="tasks-auxiliary-section" aria-label={'번역 작업 기록'}>
+          <h3>{`번역 작업 (${formatNumber(translations.length)})`}</h3>
+          <div className="task-history-list">
+            {translations.map((job) => (
+              <TaskHistoryRow
+                key={job.id}
+                tone={taskStatusTone(job.status)}
+                statusLabel={`번역 ${labels[job.status]}`}
+                request={sceneLabels?.get(job.sourceRevision) ?? '다른 갈림길의 장면'}
+                actions={
+                  sceneLabels?.has(job.sourceRevision) && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        state.chooseSource(job.sourceRevision);
+                        onClose();
+                      }}
+                    >
+                      <LibraryIcon size={18} aria-hidden="true" />
+                      {'원고 읽기'}
+                    </button>
+                  )
+                }
+              >
+                <TranslationTaskDetails
+                  job={job}
+                  revision={detail.reader.cursor}
+                  refresh={refresh}
+                  onError={state.setError}
+                />
+              </TaskHistoryRow>
+            ))}
+          </div>
+        </section>
+      )}
       {!inspectedRun && filteredIllustrations.length > 0 && (
-        <section className="tasks-illustration-section" aria-label={'삽화 작업 기록'}>
+        <section className="tasks-auxiliary-section" aria-label={'삽화 작업 기록'}>
           <h3>{`삽화 작업 (${formatNumber(filteredIllustrations.length)})`}</h3>
           <div className="task-history-list">
             {filteredIllustrations.map((item) => {
@@ -511,6 +550,7 @@ export function TasksPanel({
         error={jobsError}
         label={'보조 작업 목록을 불러오는 중이에요…'}
         errorLabel={'보조 작업 목록을 불러오지 못했어요.'}
+        onRetry={() => void jobsQuery.refetch()}
       />
       {allRuns && (
         <ChatUsage key={detail.chat.id} chatId={detail.chat.id} revision={detail.reader.cursor} />
@@ -683,7 +723,7 @@ function runTotals(runs: ReaderRun[]) {
     tokens.some((usage) => usage.outputPartial)
   );
   return [
-    { label: '작업', value: formatNumber(runs.length) },
+    { label: '본문 작업', value: formatNumber(runs.length) },
     {
       label: '토큰',
       value:

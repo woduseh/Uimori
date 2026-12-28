@@ -35,6 +35,7 @@ import { AddIcon, DeleteIcon, ExpandIcon } from '../../ui/ui-icons.js';
 import { DISCLOSURE_POLICY_LABELS, HOLDER_STATE_LABELS } from '../story/narrative-labels.js';
 import { EntityAvatar } from './EntityAvatar.js';
 import type { GraphMutationOptions } from './EntityGraphEditor.js';
+import { type GraphPanelReporter, useGraphPanelStatus } from './graph-panel-status.js';
 import { EntityPicker } from './EntityPicker.js';
 import { EpistemicDirectory } from './EpistemicDirectory.js';
 import { GraphConflictBanner } from './GraphConflictBanner.js';
@@ -351,7 +352,7 @@ export function EntityEpistemicsPanel({
   epistemics,
   images = [],
   onMutated,
-  onDirtyChange,
+  onStatusChange,
 }: {
   ref?: Ref<EntityEpistemicsPanelHandle>;
   contentId: string;
@@ -360,7 +361,7 @@ export function EntityEpistemicsPanel({
   epistemics: readonly NarrativeEpistemic[];
   images?: readonly PackageImage[];
   onMutated: (contentRevision: number, options?: GraphMutationOptions) => Promise<void>;
-  onDirtyChange?: (dirty: boolean) => void;
+  onStatusChange: GraphPanelReporter;
 }) {
   const detail = useRef<HTMLDivElement>(null);
   const truthId = useId();
@@ -409,10 +410,7 @@ export function EntityEpistemicsPanel({
   );
 
   const anyDirty = dirty || dirtyHolderIds.size > 0;
-  useEffect(() => {
-    onDirtyChange?.(anyDirty);
-    return () => onDirtyChange?.(false);
-  }, [anyDirty, onDirtyChange]);
+  useGraphPanelStatus(onStatusChange, anyDirty, saving || holderBusy);
 
   const activeEntities = useMemo(() => entities.filter((e) => !e.archived), [entities]);
   const entityById = useMemo(() => new Map(entities.map((e) => [e.id, e])), [entities]);
@@ -766,9 +764,8 @@ export function EntityEpistemicsPanel({
   useImperativeHandle(ref, () => ({
     saveDirty: async () => {
       if (dirty && !(await saveEpistemic())) return false;
-      for (const holder of currentEpistemic?.holders ?? []) {
-        const handle = holderRefs.current.get(holder.holderEntityId);
-        if (handle && !(await handle.saveDirty())) return false;
+      for (const id of dirtyHolderIds) {
+        if (!(await holderRefs.current.get(id)?.saveDirty())) return false;
       }
       return true;
     },

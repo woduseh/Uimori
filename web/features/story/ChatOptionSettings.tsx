@@ -483,20 +483,24 @@ function SelectiveValues({
   }
   if (!definitions.length) return <p className="muted">이 프롬프트에 조정할 옵션이 없어요.</p>;
   const words = getScopeWords()[mode];
-  const defById = new Map(definitions.map((control) => [control.id, control]));
   let rawItems: NativeRisuToggleItem[];
   if (isNativePromptProgram(program)) {
     rawItems = definitions.map((control): NativeRisuToggleItem => ({ type: 'control', control }));
   } else {
     const declaration = program.nativeRisuPreset.preset.customPromptTemplateToggle;
+    const remaining = new Map(definitions.map((control) => [control.id, control]));
     try {
       rawItems = nativeRisuToggleItems(typeof declaration === 'string' ? declaration : '').flatMap(
         (item): NativeRisuToggleItem[] => {
           if (item.type !== 'control') return [item];
-          const matched = defById.get(item.control.id);
-          return matched ? [{ type: 'control', control: matched }] : [];
+          const matched = remaining.get(item.control.id);
+          if (!matched) return [];
+          remaining.delete(matched.id);
+          return [{ type: 'control', control: matched }];
         }
       );
+      // The preset owns its captions and order. Package-only toggles follow in server order.
+      for (const control of remaining.values()) rawItems.push({ type: 'control', control });
     } catch {
       rawItems = definitions.map((control): NativeRisuToggleItem => ({ type: 'control', control }));
     }

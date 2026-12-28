@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import type { ReplayedNarrativeState } from '../core/narrative-ledger.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { NATIVE_WORK_FORMAT, type Content } from '../core/product.js';
 import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
@@ -313,6 +314,101 @@ test('Native Work blank-start summary card, DirectingPanel work tab, WorkStartSu
       return { count: latest.work.controls?.length ?? 0, secondOptId };
     })
     .toEqual({ count: 6, secondOptId: 'warm_v2' });
+});
+
+test('Directing keeps narrative drafts across tabs and corrects fact text without dropping relationship details', async ({
+  page,
+  request,
+}) => {
+  const work = createEmptyNativeWork();
+  work.premiseMd = '항구의 서점에 편지 한 통이 도착한다.';
+  const content = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: `관계와 사건 ${Date.now()}`,
+    description: work.premiseMd,
+    work,
+  });
+  const createCharacter = async (slug: string, name: string) => {
+    const result = await apiJson<{ entity: { id: string } }>(
+      request,
+      'POST',
+      `/api/content/${content.id}/narrative-entities`,
+      { slug, name, kind: 'character', summaryMd: '서점의 손님' }
+    );
+    return result.entity.id;
+  };
+  const fromEntityId = await createCharacter('seoha', '서하');
+  const toEntityId = await createCharacter('yujin', '유진');
+  const { relation } = await apiJson<{ relation: { id: string } }>(
+    request,
+    'POST',
+    `/api/content/${content.id}/narrative-relations`,
+    {
+      fromEntityId,
+      toEntityId,
+      relationKind: '친구',
+      direction: 'directed',
+      summaryMd: '오랜 친구',
+    }
+  );
+  const chat = await apiJson<{ id: string }>(request, 'POST', '/api/chats', {
+    title: '서점의 편지',
+    botId: content.id,
+  });
+  const ledger = `/api/chats/${chat.id}/narrative-ledger`;
+  const metadata = {
+    factType: 'relationship',
+    relationship: {
+      relationId: relation.id,
+      state: 'inactive',
+      summaryMd: '두 사람은 연락을 끊었다.',
+      voiceHintMd: '이름 대신 성으로 부른다.',
+    },
+    evidenceQuote: '다시는 오지 않을게.',
+    visibility: { kind: 'author-only' },
+  };
+  await apiJson(request, 'POST', `${ledger}/events`, {
+    sourceId: null,
+    kind: 'fact',
+    op: 'assert',
+    status: 'confirmed',
+    payload: { kind: 'fact', ...metadata, textMd: '둘은 절교햇다.' },
+  });
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+  await page.getByTestId('directing-panel-button').click();
+  const panel = page.getByTestId('directing-panel');
+  const narrative = panel.getByRole('tab', { name: /^서사 상태/ });
+  const notes = panel.getByRole('tab', { name: '작가 노트' });
+  await narrative.click();
+  const fact = panel.getByTestId('ledger-fact-item');
+  await fact.getByRole('button', { name: '수정' }).click();
+  const textMd = '둘은 절교했다.';
+  await fact.locator('textarea').fill(textMd);
+  await notes.click();
+  await expect(fact).toBeHidden();
+  await narrative.click();
+  await expect(fact.locator('textarea')).toHaveValue(textMd);
+  await fact.getByRole('button', { name: '저장' }).click();
+  await expect(fact.locator('.narrative-ledger-card-text')).toHaveText(textMd);
+  const { state } = await apiJson<{ state: ReplayedNarrativeState }>(request, 'GET', ledger);
+  expect(state.facts).toMatchObject([{ ...metadata, textMd }]);
+
+  await panel.getByTestId('narrative-add-trigger').click();
+  const form = panel.getByTestId('narrative-add-form');
+  const draft = form.getByRole('textbox', { name: '내용', exact: true });
+  await draft.fill('편지를 우체통에 넣었다.');
+  await notes.click();
+  await narrative.click();
+  await expect(draft).toHaveValue('편지를 우체통에 넣었다.');
+  await notes.click();
+  await sendPromptAndWait(page, request, '서점에 들어간다.');
+  await narrative.click();
+  await expect(draft).toHaveValue('편지를 우체통에 넣었다.');
+  await expect(form.getByRole('button', { name: '기록 저장' })).toBeDisabled();
+  await panel.getByRole('button', { name: '초안 버리고 현재 장면 보기' }).click();
+  await expect(form).toHaveCount(0);
 });
 
 test('Native Work Turn-0 authored opening shows dismissible work controls banner, hides on Turn 1, and skips frameless launchers', async ({

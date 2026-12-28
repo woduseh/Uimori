@@ -21,6 +21,8 @@ import {
 } from '../../ui/ui-icons.js';
 import { type SettingName, settingFields } from './setting-fields.js';
 
+export type SettingScope = 'global' | 'bot' | 'chat';
+
 export type SettingTarget =
   | SettingName
   | 'display'

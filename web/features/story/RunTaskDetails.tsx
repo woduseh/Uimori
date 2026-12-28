@@ -1,4 +1,4 @@
-import { readerEndpoints } from '#contracts';
+import { type ChatJob, readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { isJudgeRefusalRun } from '../../../core/partial-run-recovery.js';
 import type { Job, ReaderRun, Run } from '../../../core/types.js';
@@ -29,45 +29,32 @@ import './run-task-details.css';
 
 export { LoreSelectionStatus, RunCancelButton, RunNotices, rawRunRecord };
 
-type RunJob = Pick<Job, 'id' | 'sourceRevision' | 'kind' | 'status' | 'error' | 'attempt'>;
-
-function RunJobs({
-  jobs,
+export function TranslationTaskDetails({
+  job,
   revision,
   refresh,
   onError,
 }: {
-  jobs: RunJob[];
+  job: ChatJob;
   revision: number;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
 }) {
   return (
-    <>
-      {jobs.map((job) => (
-        <LazyDiagnostics<Job>
-          key={job.id}
-          source={endpointRecord(readerEndpoints.readJob, { jobId: job.id }) as RecordSource<Job>}
-          revision={revision}
-          disclosure={false}
-          title={`${
-            {
-              translation: '번역',
-              image: '이미지',
-              status: '이전 보조 작업',
-            }[job.kind]
-          }, ${labels[job.status]}, 작업 관리`}
-        >
-          {(full) => <JobCard job={full} refresh={refresh} onError={onError} hideText />}
-        </LazyDiagnostics>
-      ))}
-    </>
+    <LazyDiagnostics<Job>
+      source={endpointRecord(readerEndpoints.readJob, { jobId: job.id }) as RecordSource<Job>}
+      revision={revision}
+      disclosure={false}
+      title={`번역, ${labels[job.status]}, 작업 관리`}
+    >
+      {(full) => <JobCard job={full} refresh={refresh} onError={onError} hideText />}
+    </LazyDiagnostics>
   );
 }
 
 export function RunTaskDetails({
   run,
-  jobs,
+  translation,
   revision,
   refresh,
   onError,
@@ -77,7 +64,7 @@ export function RunTaskDetails({
   onAcceptPartial,
 }: {
   run: ReaderRun;
-  jobs: RunJob[];
+  translation?: ChatJob;
   revision: number;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
@@ -107,12 +94,8 @@ export function RunTaskDetails({
   const partial = !authored && settled && run.partialText;
   const cancelledStream =
     !authored && run.status === 'cancelled' && !run.partialText && !run.sourceRevision;
-  const pendingJobs = jobs.filter(
-    (job) =>
-      run.sourceRevision &&
-      job.sourceRevision === run.sourceRevision &&
-      (job.status !== 'completed' || !!job.error)
-  );
+  const showTranslation =
+    translation && (translation.status !== 'completed' || !!translation.error);
   const snapshot = record.value?.snapshot;
   return (
     <div className="run-task-details task-history-sections">
@@ -182,12 +165,19 @@ export function RunTaskDetails({
             ))}
         </TaskHistorySection>
       )}
-      {(calls.length > 0 || pendingJobs.length > 0 || snapshot?.loreContext) && (
+      {(calls.length > 0 || showTranslation || snapshot?.loreContext) && (
         <TaskHistorySection title={'실행 흐름'}>
           {calls.length > 0 && (
             <TraceCallTable calls={calls} revision={revision} label={'실행 흐름'} />
           )}
-          <RunJobs jobs={pendingJobs} revision={revision} refresh={refresh} onError={onError} />
+          {showTranslation && (
+            <TranslationTaskDetails
+              job={translation}
+              revision={revision}
+              refresh={refresh}
+              onError={onError}
+            />
+          )}
           {snapshot?.loreContext && (
             <LoreContextDiagnostics
               snapshot={snapshot.loreContext}

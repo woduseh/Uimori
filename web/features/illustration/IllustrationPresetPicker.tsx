@@ -41,6 +41,7 @@ import './illustration-presets.css';
 import './illustration-preset-picker.css';
 import { IllustrationPresetSearch } from './IllustrationPresetSearch.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import type { SettingScope } from '../settings/settings-categories.js';
 import { Chip } from '../../ui/Chip.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
@@ -49,12 +50,12 @@ type BaseProps = {
   scopeKey?: string;
   scope: IllustrationPresetScope;
   onClose: () => void;
-  onManage?: () => void;
+  onManage?: (scope: SettingScope) => void;
 };
 
 type ScopeModeProps = BaseProps & {
   mode: 'scope';
-  initialScope?: 'global' | 'bot' | 'chat';
+  initialScope?: SettingScope;
 };
 
 type PickModeProps = BaseProps & {
@@ -75,7 +76,7 @@ type PickerSection = {
 export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
   const { open, scopeKey, scope, onClose, onManage, mode } = props;
   const queryClient = useQueryClient();
-  const defaultTarget: 'global' | 'bot' | 'chat' =
+  const defaultTarget: SettingScope =
     mode === 'scope' && props.initialScope
       ? props.initialScope
       : scope.chatId
@@ -84,7 +85,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
           ? 'bot'
           : 'global';
 
-  const [target, setTarget] = useState<'global' | 'bot' | 'chat'>(defaultTarget);
+  const [target, setTarget] = useState<SettingScope>(defaultTarget);
   const [query, setQuery] = useState('');
   const [generatorFilter, setGeneratorFilter] = useState<IllustrationPresetGeneratorFilter>('all');
   const [folderFilter, setFolderFilter] = useState<'all' | 'pinned' | 'uncategorized' | string>(
@@ -637,7 +638,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
             disabled={mutation.busy}
             onClick={() => {
               onClose();
-              onManage();
+              onManage(target);
             }}
           >
             <SettingsIcon size={16} aria-hidden="true" />

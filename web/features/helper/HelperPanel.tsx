@@ -60,6 +60,7 @@ import {
   StopIcon,
 } from '../../ui/ui-icons.js';
 import { useBottomFollow } from '../../ui/useBottomFollow.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import { ComposerInput, sendKeyLabel } from '../story/ChatComposer.js';
 import {
   captureActiveEditorContext,
@@ -202,6 +203,9 @@ type NewSession = {
   thoughtLevel?: string;
 };
 
+type EditorAttachment = { payload: AcpEditorPayload; focus?: EditorFocus };
+type DraftHandoff = Extract<HelperHandoff, { kind: 'draft' }>;
+
 function normalizeDraftSession(draft: NewSession, status: AcpStatus | null): NewSession {
   const options = status?.configOptions ?? [];
   const models = helperModelOption(options);
@@ -299,10 +303,9 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   );
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState<AcpImageAttachment[]>([]);
-  const [attachedEditor, setAttachedEditor] = useState<{
-    payload: AcpEditorPayload;
-    focus?: EditorFocus;
-  } | null>(null);
+  const [explicitEditor, setExplicitEditor] = useState<EditorAttachment | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<DraftHandoff | null>(null);
+  const pendingImageReads = useRef(new Set<File[]>());
   const [dismissedEditorKey, setDismissedEditorKey] = useState<string | null>(null);
   const [attachedSelection, setAttachedSelection] = useState<AcpSelectionPayload | null>(null);
   const liveEditor = useActiveEditorContext();
@@ -408,42 +411,52 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     s.destination === 'library' && nav.state.library.tab === 'prompts'
       ? nav.state.helper.resource
       : null;
+  // Card references expire with navigation. Only an explicit editor snapshot outlives it.
+  const attachedEditor: EditorAttachment | null = promptResource
+    ? {
+        payload: {
+          targetId: promptResource.id,
+          revision: promptResource.revision,
+          title: promptResource.title,
+          kind: 'prompt-preset',
+          source: 'saved',
+        },
+      }
+    : explicitEditor;
   useEffect(() => {
     if (!promptResource) return;
-    setAttachedEditor({
-      payload: {
-        targetId: promptResource.id,
-        revision: promptResource.revision,
-        title: promptResource.title,
-        kind: 'prompt-preset',
-        source: 'saved',
-      },
-    });
+    setExplicitEditor(null);
+    setAttachedSelection(null);
   }, [promptResource]);
 
-  const handoff = nav.state.helper.handoff;
-  useEffect(() => {
-    if (!handoff || handoff.epoch <= handledHandoffEpoch.current) return;
-    handledHandoffEpoch.current = handoff.epoch;
+  const applyHandoff = useStableHandler((handoff: HelperHandoff) => {
+    setPendingDraft(null);
     if (handoff.conversationId) {
       setNewSession(null);
       setSelectedSessionId(handoff.conversationId);
       rememberAcpSession(handoff.scope, handoff.conversationId);
     }
     if (handoff.kind === 'draft') {
+      pendingImageReads.current.clear();
       setDraft(handoff.text);
-      setAttachedEditor(null);
+      setImages([]);
+      setExplicitEditor(null);
       setAttachedSelection(null);
+      setDismissedEditorKey(liveEditor?.editorKey ?? null);
+      actions.dispatch({
+        type: 'APPLY_HELPER_DRAFT',
+        scope: handoff.pinScope ? handoff.scope : null,
+      });
     } else if (handoff.kind === 'selection') {
       setAttachedSelection({
         sourceId: handoff.sourceId,
         sourceHash: handoff.sourceHash,
         text: handoff.text,
       });
-      setAttachedEditor(null);
+      setExplicitEditor(null);
     } else if (handoff.kind === 'editor') {
       const snap = handoff.snapshot;
-      setAttachedEditor({
+      setExplicitEditor({
         payload: {
           targetId: snap.targetId,
           revision: snap.revision,
@@ -458,7 +471,22 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       setAttachedSelection(null);
     }
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [handoff]);
+  });
+
+  const handoff = nav.state.helper.handoff;
+  const hasUnsentInput = Boolean(draft || images.length || attachedEditor || attachedSelection);
+  useEffect(() => {
+    if (!handoff || handoff.epoch <= handledHandoffEpoch.current) return;
+    handledHandoffEpoch.current = handoff.epoch;
+    if (
+      handoff.kind === 'draft' &&
+      (hasUnsentInput || pendingImageReads.current.size || sendingRef.current)
+    ) {
+      setPendingDraft(handoff);
+      return;
+    }
+    applyHandoff(handoff);
+  }, [handoff, hasUnsentInput, applyHandoff]);
 
   const activeSession = useMemo(
     () => sessions.find((item) => item.id === selectedSessionId) ?? null,
@@ -660,13 +688,19 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     if (!incoming.length) return;
     setActionError(null);
     const next: AcpImageAttachment[] = [];
-    for (const file of incoming) {
-      try {
+    pendingImageReads.current.add(incoming);
+    try {
+      for (const file of incoming) {
         next.push(await readImageFile(file));
-      } catch (cause) {
-        setActionError(toUiMessage(cause, '이미지를 첨부하지 못했어요.'));
-        return;
+        if (!pendingImageReads.current.has(incoming)) return;
       }
+    } catch (cause) {
+      if (pendingImageReads.current.has(incoming)) {
+        setActionError(toUiMessage(cause, '이미지를 첨부하지 못했어요.'));
+      }
+      return;
+    } finally {
+      pendingImageReads.current.delete(incoming);
     }
     setImages((current) => {
       const merged = [...current, ...next];
@@ -739,9 +773,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           ...(payloadSelection ? { selection: payloadSelection } : {}),
         });
         setImages((current) => (current === sentImages ? [] : current));
-        setAttachedEditor(null);
-        setAttachedSelection(null);
-        actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' });
+        setExplicitEditor((current) => (current === attachedEditor ? null : current));
+        setAttachedSelection((current) => (current === attachedSelection ? null : current));
+        if (promptResource)
+          actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE', sentResource: promptResource });
         followBottom();
         void queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
       } catch (cause) {
@@ -762,6 +797,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       selectedSessionId,
       handleCreateSession,
       attachedEditor,
+      promptResource,
       effectiveLiveEditor,
       attachedSelection,
       actions,
@@ -1165,7 +1201,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                   size={14}
                   label={'편집 자료 첨부 해제'}
                   onClick={() => {
-                    setAttachedEditor(null);
+                    setExplicitEditor(null);
                     actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' });
                   }}
                 />
@@ -1415,6 +1451,16 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           </div>
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={open && pendingDraft !== null}
+        title={'도우미 요청을 바꿀까요?'}
+        body={'작성 중인 요청과 첨부를 지우고 새 요청을 입력해요. 바로 보내지는 않아요.'}
+        action={'요청 바꾸기'}
+        disabled={sending}
+        onCancel={() => setPendingDraft(null)}
+        onConfirm={() => pendingDraft && applyHandoff(pendingDraft)}
+      />
 
       <ConfirmDialog
         open={deletingSession !== null}

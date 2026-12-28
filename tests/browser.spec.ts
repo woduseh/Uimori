@@ -771,6 +771,130 @@ test('queued send submits exactly once when the reserved settings stay current',
   expect(story.runs.filter((run) => run.request === next)).toHaveLength(1);
 });
 
+async function openTaskHistory(page: Page) {
+  await page.locator('.chat-menu > summary').click();
+  await page.getByRole('button', { name: '작업 현황', exact: true }).click();
+  return page.getByRole('dialog', { name: '작업 현황', exact: true });
+}
+
+test('translation task history counts a failed or running translation once with its completed run', async ({
+  page,
+  request,
+}) => {
+  const chat = await newChat(page, '번역 작업 현황');
+  await control(request, 'fail-next', { point: 'translation', chatId: chat.id });
+  await send(page, 'SYNTHETIC_FIRST: A letter rests on the desk.');
+  await page.getByRole('button', { name: '번역 생성', exact: true }).click();
+  await expect(page.getByTestId('scene-representation-control')).toContainText('번역 다시 시도');
+  const panel = await openTaskHistory(page);
+  const issue = panel.getByRole('radio', { name: /오류/ });
+  const running = panel.getByRole('radio', { name: /진행 중/ });
+  const row = panel.getByTestId('run');
+  await expect(issue).toContainText('1');
+  await expect(panel.getByRole('radio', { name: /전체/ })).toContainText('1');
+  await issue.click();
+  await expect(row).toHaveCount(1);
+  await expect(row.getByText('본문 완료', { exact: true })).toBeVisible();
+  await expect(row.getByText('번역 실패', { exact: true })).toBeVisible();
+  await row.getByRole('button', { name: '자세히 보기' }).click();
+  await control(request, 'hold', { barrier: 'translation' });
+  try {
+    await row.getByRole('button', { name: '현재 설정으로 번역 다시 시도' }).click();
+    await expect(running).toContainText('1');
+    await expect(issue).toContainText('0');
+    await expect(row).toHaveCount(0);
+    await running.click();
+    await expect(row).toContainText(/번역 (대기|진행 중)/);
+  } finally {
+    await control(request, 'release', { barrier: 'translation' });
+  }
+  await panel.getByRole('radio', { name: /전체/ }).click();
+  await expect(row).toContainText('번역 완료');
+  await expect(running).toContainText('0');
+});
+
+test('translation task history includes scenes without a writing run', async ({
+  page,
+  request,
+}) => {
+  const empty = await postFixtureChat(request, { data: { title: '직접 추가한 장면의 번역' } });
+  const transcript = await fixtureTranscript(request, await empty.json());
+  transcript.entries.push({ request: '편지를 본다.', text: 'A letter.', translation: null });
+  const imported = await request.post('/api/chats/import-transcript', {
+    data: { transcript, idempotencyKey: randomUUID() },
+  });
+  expect(imported.ok()).toBeTruthy();
+  const { chat } = await imported.json();
+  await control(request, 'fail-next', { point: 'translation', chatId: chat.id });
+  await page.goto(`/?chat=${chat.id}`);
+  await page.getByRole('button', { name: '번역 생성', exact: true }).click();
+  await expect(page.getByTestId('scene-representation-control')).toContainText('번역 다시 시도');
+  const panel = await openTaskHistory(page);
+  await panel.getByRole('radio', { name: /오류/ }).click();
+  await expect(panel.getByTestId('run')).toHaveCount(0);
+  const translations = panel.getByRole('region', { name: '번역 작업 기록' });
+  await expect(translations).toContainText('번역 실패');
+  await translations.getByRole('button', { name: '자세히 보기' }).click();
+  await expect(
+    translations.getByRole('button', { name: '현재 설정으로 번역 다시 시도' })
+  ).toBeVisible();
+  await translations.getByRole('button', { name: '원고 읽기' }).click();
+  await expect(panel).toBeHidden();
+});
+
+test('translation judgment recovery in the scene header never falls back to a new translation', async ({
+  page,
+}) => {
+  const chat = await newChat(page, '번역 판정 재시도');
+  await send(page, 'SYNTHETIC_FIRST: A letter rests on the desk.');
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  const source = (await detail(page.request, chat.id)).sources[0];
+  const jobId = randomUUID();
+  await page.route(`**/api/chats/${chat.id}/reader?**`, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.jobs = [
+      {
+        id: jobId,
+        chatId: chat.id,
+        sourceRevision: source.id,
+        sourceHash: source.hash,
+        kind: 'translation',
+        status: 'failed',
+        attempt: 1,
+        revision: 1,
+        error: 'TRANSLATION_REFUSAL_CHECK_FAILED',
+        result: {
+          sourceRevision: source.id,
+          sourceHash: source.hash,
+          mock: false,
+          text: '편지 한 통.',
+        },
+      },
+    ];
+    await route.fulfill({ response, json: body });
+  });
+  const calls: string[] = [];
+  await page.route(
+    /\/api\/(?:jobs\/[^/]+\/(?:rejudge|retry|continue)|sources\/[^/]+\/(?:translation|retranslate))$/,
+    (route) => {
+      calls.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 409, json: { error: 'TRANSLATION_REFUSAL_CHECK_FAILED' } });
+    }
+  );
+  await page.reload();
+  const retry = page.getByTestId('scene-representation-control').getByRole('button', {
+    name: '번역 판정만 다시 시도',
+  });
+  await retry.click();
+  await expect.poll(() => calls).toEqual([`/api/jobs/${jobId}/rejudge`]);
+  await expect(retry).toBeEnabled();
+  await sourceAction(page.getByTestId('source'), '현재 설정으로 새 번역');
+  await expect
+    .poll(() => calls)
+    .toEqual([`/api/jobs/${jobId}/rejudge`, `/api/sources/${source.id}/retranslate`]);
+});
+
 test('F05 failed auxiliary result retries independently while a later source is selected', async ({
   page,
   request,

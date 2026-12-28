@@ -1464,6 +1464,8 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     const defaults = defaultIllustrationProfiles(store, chat.id);
     const minjaeProf = defaults.find((p) => p.id === `entity:${chat.botId}:${minjae.id}`);
     expect(minjaeProf).toBeDefined();
+    expect(minjaeProf!.gender).toBe('boy');
+    expect(minjae.projection.illustration?.gender).toBe('male');
     expect(minjaeProf!.appearance).toContain('짧은 갈색 머리, 방수 재킷');
     expect(minjaeProf!.appearance).toContain('왼팔에 흰 붕대를 감고 있다');
     expect(minjaeProf!.referenceRef).toBe(`package:${chat.botId}:bot:img-b`);
