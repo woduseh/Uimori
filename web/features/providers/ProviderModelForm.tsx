@@ -1,10 +1,12 @@
 import {
+  useId,
   useState,
   type ReactNode,
   type RefObject,
   type Dispatch,
   type SetStateAction,
 } from 'react';
+import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import type { LibraryConnection, ModelPreset } from '../../../core/product.js';
 import { modelHints } from '../../../core/model-hints.js';
@@ -35,6 +37,13 @@ type Props = {
   onDone: () => void;
   onCatalog: (connection: LibraryConnection) => void;
   deleteAction: ReactNode;
+  assignPrimaryRoles?: {
+    checked: boolean;
+    disabled: boolean;
+    label: string;
+    description: string;
+    onChange: (checked: boolean) => void;
+  };
 };
 export function ProviderModelForm({
   hidden,
@@ -54,8 +63,10 @@ export function ProviderModelForm({
   onDone,
   onCatalog,
   deleteAction,
+  assignPrimaryRoles,
 }: Props) {
   const [pricingOpenSignal, setPricingOpenSignal] = useState(0);
+  const assignRolesHintId = useId();
   const { value: model, editing: editingModel, baseline: modelBaseline } = draft;
   const { connection: chosen, ...catalogState } = useConnectionCatalog(
     modelConnections.find((connection) => connection.id === model.connectionRef),
@@ -212,6 +223,20 @@ export function ProviderModelForm({
           }}
         />
       </fieldset>
+      {!editingModel && assignPrimaryRoles && (
+        <label className="provider-assign-roles full">
+          <SelectionCheckbox
+            checked={assignPrimaryRoles.checked}
+            disabled={busy || assignPrimaryRoles.disabled}
+            aria-describedby={assignRolesHintId}
+            onChange={(event) => assignPrimaryRoles.onChange(event.target.checked)}
+          />
+          <span className="provider-assign-roles-copy">
+            <span>{assignPrimaryRoles.label}</span>
+            <small id={assignRolesHintId}>{assignPrimaryRoles.description}</small>
+          </span>
+        </label>
+      )}
       <div className="provider-actions full provider-save-actions provider-model-save-actions">
         {editingModel && deleteAction}
         <IconButton
