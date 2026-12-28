@@ -619,33 +619,35 @@ export function ResourceEditorStatus({
     </div>
   );
 }
-export function useResourceEditorCommands(value: ResourceEditorValue) {
+export function useResourceEditorCommands(
+  value: ResourceEditorValue,
+  options?: { discardExtraDraft?: () => void; busy: boolean }
+) {
   const [error, setError] = useState<string | null>(null);
-  const run = (work: () => Promise<unknown>) => {
-    setError(null);
-    return work().then(
-      () => {},
-      (caught) => setError(toUiMessage(caught))
-    );
-  };
   const { session, state } = value;
+  const dirty = state.dirty || !!options?.discardExtraDraft;
   const [restoredRevision, setRestoredRevision] = useState<{
     session: ResourceEditorSession;
     revision: number;
     graphNotUndone: boolean;
   } | null>(null);
   useEffect(() => {
-    if (state.dirty) setRestoredRevision(null);
-  }, [state.dirty]);
+    if (dirty) setRestoredRevision(null);
+  }, [dirty]);
   const isRestored =
     restoredRevision?.session === session &&
-    !state.dirty &&
+    !dirty &&
     state.document.baseRevision === restoredRevision.revision;
   return {
     value,
     error,
-    canDiscard: state.dirty,
-    discard: () => run(() => session.discard()),
+    busy: state.saving || !!options?.busy,
+    canDiscard: dirty,
+    discard: async () => {
+      setError(null);
+      options?.discardExtraDraft?.();
+      if (state.dirty) await session.discard().catch((caught) => setError(toUiMessage(caught)));
+    },
     restored: isRestored,
     restoredGraphNotUndone: isRestored && Boolean(restoredRevision?.graphNotUndone),
     restore: async () => {
@@ -658,11 +660,6 @@ export function useResourceEditorCommands(value: ResourceEditorValue) {
         graphNotUndone: session.lastUndoGraphNotUndone,
       });
     },
-    undoRestore: () =>
-      run(async () => {
-        setRestoredRevision(null);
-        await session.undo();
-      }),
     dismissRestored: () => setRestoredRevision(null),
   };
 }
@@ -680,7 +677,7 @@ export function ResourceEditorActions({
   changes?: ReactNode;
 }) {
   const own = useResourceEditorCommands(value);
-  const { error, canDiscard, discard } = commands ?? own;
+  const { error, canDiscard, discard, busy } = commands ?? own;
   const [discardOpen, setDiscardOpen] = useState(false);
   return (
     <div className="resource-editor-actions">
@@ -691,7 +688,7 @@ export function ResourceEditorActions({
           <button
             type="button"
             className="ghost resource-editor-discard"
-            disabled={value.state.saving}
+            disabled={busy}
             onClick={() => setDiscardOpen(true)}
           >
             {'편집 취소'}
@@ -701,7 +698,7 @@ export function ResourceEditorActions({
             title={'편집 취소'}
             body={'저장하지 않은 편집 내용과 복구본을 버리고 마지막 저장본으로 되돌릴까요?'}
             action={'초안 버리고 되돌리기'}
-            busy={value.state.saving}
+            busy={busy}
             onCancel={() => setDiscardOpen(false)}
             onConfirm={() => {
               setDiscardOpen(false);

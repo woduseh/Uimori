@@ -640,6 +640,7 @@ describe('v0.61 PR 2 — Part 3: Dirty-field PATCH, conflict auto-merge/409, and
     // readPreviousResource stays aligned with current revision (each graph mutation records an atomic work+graph checkpoint)
     const prev = readPreviousResource(store, 'content', work.id);
     expect(prev.savedRevision).toBe(revAfterSecret);
+    expect(prev).toMatchObject({ graphChanges: ['epistemics'] });
 
     // Step-by-step atomic undo restores secret -> relation -> entity -> work body cleanly!
     const undoSecret = undoResource(store, 'content', work.id, revAfterSecret);
@@ -649,16 +650,23 @@ describe('v0.61 PR 2 — Part 3: Dirty-field PATCH, conflict auto-merge/409, and
         ?.revealConditionMd
     ).not.toBe('비밀 수정 후에도 복원 가능해야 함');
 
+    expect(readPreviousResource(store, 'content', work.id)).toMatchObject({
+      graphChanges: ['relations'],
+    });
     const undoRel = undoResource(store, 'content', work.id, undoSecret.saved.revision);
     expect(
       readNarrativeGraph(store.db, work.id).relations.find((r) => r.id === relation.id)?.summaryMd
     ).not.toBe('관계 수정 후에도 복원 가능해야 함');
 
+    expect(readPreviousResource(store, 'content', work.id)).toMatchObject({
+      graphChanges: ['entities'],
+    });
     const undoEnt = undoResource(store, 'content', work.id, undoRel.saved.revision);
     expect(
       readNarrativeGraph(store.db, work.id).entities.find((e) => e.id === seoha.id)?.summaryMd
     ).not.toBe('인물 수정 후에도 복원 가능해야 함');
 
+    expect(readPreviousResource(store, 'content', work.id)).not.toHaveProperty('graphChanges');
     const undone = undoResource(store, 'content', work.id, undoEnt.saved.revision);
     expect(Object.hasOwn(undone, 'graphNotUndone')).toBe(false);
     expect((undone.saved as NativeWorkContent).work.premiseMd).toBe('초기 전제 v1');

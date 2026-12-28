@@ -37,11 +37,11 @@ import {
   activeIllustrationReferenceKeys,
   inheritIllustrationProfiles,
   illustrationProfileNameKey,
-  type IllustrationCharacterGender,
 } from '../../../core/illustration-profiles.js';
 import { OUTFIT_PARTS, type OutfitPart } from '../../../core/illustration-compiler.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { IllustrationCropDialog } from './IllustrationCropDialog.js';
+import { IllustrationGenderSelect } from './IllustrationGenderSelect.js';
 import { ImageChoiceDialog } from './ImageChoiceDialog.js';
 import type {
   IllustrationCharacterProfile,
@@ -645,23 +645,13 @@ export function IllustrationReferencesEditor({
                     </label>
                     <label>
                       {'성별 태그'}
-                      <select
-                        aria-label={`${profile.name || '인물'} 성별 태그`}
-                        value={profile.gender ?? ''}
+                      <IllustrationGenderSelect
+                        label={`${profile.name || '인물'} 성별 태그`}
+                        value={profile.gender}
+                        emptyLabel="자동 판단"
                         disabled={saving}
-                        onChange={(event) =>
-                          editProfile(profile.id, {
-                            gender: (event.target.value || undefined) as
-                              | IllustrationCharacterGender
-                              | undefined,
-                          })
-                        }
-                      >
-                        <option value="">{'자동 판단'}</option>
-                        <option value="girl">{'여성 (girl)'}</option>
-                        <option value="boy">{'남성 (boy)'}</option>
-                        <option value="other">{'기타 (other)'}</option>
-                      </select>
+                        onChange={(gender) => editProfile(profile.id, { gender })}
+                      />
                     </label>
                   </div>
                   <label>

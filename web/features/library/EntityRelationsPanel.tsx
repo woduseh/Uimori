@@ -1,5 +1,6 @@
 import { narrativeEndpoints } from '#contracts';
-import { type Ref, useEffect, useImperativeHandle, useMemo, useState } from 'react';
+import { type Ref, useImperativeHandle, useMemo, useState } from 'react';
+import { type GraphPanelReporter, useGraphPanelStatus } from './graph-panel-status.js';
 import {
   RELATION_DIRECTIONS,
   RELATION_VISIBILITIES,
@@ -93,7 +94,7 @@ export function EntityRelationsPanel({
   epistemics,
   images = [],
   onMutated,
-  onDirtyChange,
+  onStatusChange,
 }: {
   ref?: Ref<EntityRelationsPanelHandle>;
   contentId: string;
@@ -102,7 +103,7 @@ export function EntityRelationsPanel({
   epistemics: readonly NarrativeEpistemic[];
   images?: readonly PackageImage[];
   onMutated: (contentRevision: number, options?: GraphMutationOptions) => Promise<void>;
-  onDirtyChange?: (dirty: boolean) => void;
+  onStatusChange: GraphPanelReporter;
 }) {
   const [filterEntityId, setFilterEntityId] = useState('all');
   const [draft, setDraft] = useState<RelationDraft | null>(null);
@@ -115,10 +116,7 @@ export function EntityRelationsPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    onDirtyChange?.(draft !== null);
-    return () => onDirtyChange?.(false);
-  }, [draft, onDirtyChange]);
+  useGraphPanelStatus(onStatusChange, draft !== null, busy);
 
   const activeEntities = useMemo(() => entities.filter((e) => !e.archived), [entities]);
   const entityById = useMemo(() => new Map(entities.map((e) => [e.id, e])), [entities]);

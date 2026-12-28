@@ -51,6 +51,7 @@ import { SaveButton } from '../../ui/SaveButton.js';
 import { useShortcut } from '../../lib/shortcuts.js';
 import {
   type AnyContentSection,
+  type ChangedSection,
   authoredContentModel,
   availableSections,
   contentChangeSection,
@@ -231,7 +232,6 @@ export function ContentEditor({
   const shared = useResourceEditor<ContentEditModel>(session);
   const { model: value, setModel: setValue, state } = shared;
   const { document, dirty } = state;
-  const commands = useResourceEditorCommands(shared);
   const sectionId = useId();
   const isNative = isNativeWorkContent(value);
   const isNativePersona = isNativePersonaContent(value);
@@ -311,7 +311,7 @@ export function ContentEditor({
     () => (dirty ? changedValuePaths(document.baseModel, value) : []),
     [dirty, document.baseModel, value]
   );
-  const changes = dirty
+  const changes: ChangedSection<AnyContentSection>[] = dirty
     ? isNative
       ? nativeWorkChanges(sections as StudioSection<NativeWorkSection>[], changedPaths)
       : isNativePersona
@@ -323,6 +323,19 @@ export function ContentEditor({
               ...state.local.unappliedFields,
             ])
     : [];
+  const graphSection = sections.find((item) => item.id === 'narrative');
+  const [{ summary: graphDraftSummary, busy: panelBusy }, setGraphStatus] = useState({
+    summary: '',
+    busy: false,
+  });
+  const graphDirty = Boolean(graphDraftSummary);
+  if (graphSection && graphDirty) {
+    changes.push({
+      ...graphSection,
+      pending: false,
+      summary: `${graphDraftSummary}에 저장하지 않은 변경이 있어요. 이미 따로 저장한 항목은 편집 취소로 되돌리지 않아요.`,
+    });
+  }
   const sectionOf = isNative
     ? nativeWorkChangeSection(sections as StudioSection<NativeWorkSection>[])
     : isNativePersona
@@ -353,7 +366,11 @@ export function ContentEditor({
   const [exportError, setExportError] = useState<string | null>(null);
   const nativeDraftDirty = state.local.unappliedFields.length > 0;
   const [portraitBusy, setPortraitBusy] = useState(false);
-  const [graphDirty, setGraphDirty] = useState(false);
+  const [graphDraftKey, setGraphDraftKey] = useState(0);
+  const commands = useResourceEditorCommands(shared, {
+    busy: busy || panelBusy || portraitBusy || state.creationPending,
+    discardExtraDraft: graphDirty ? () => setGraphDraftKey((key) => key + 1) : undefined,
+  });
   const graphEditorRef = useRef<EntityGraphEditorHandle>(null);
   const saveVersion = useRef(0);
   useEffect(
@@ -364,10 +381,12 @@ export function ContentEditor({
   );
   const editorUnavailable = busy || !state.ready;
   const savedVersionBusy =
-    editorUnavailable || dirty || nativeDraftDirty || portraitBusy || graphDirty;
+    editorUnavailable || dirty || nativeDraftDirty || portraitBusy || graphDirty || panelBusy;
   useEffect(() => {
-    onDirtyChange(dirty || busy || portraitBusy || state.creationPending || graphDirty);
-  }, [dirty, busy, portraitBusy, state.creationPending, graphDirty, onDirtyChange]);
+    onDirtyChange(
+      dirty || busy || portraitBusy || state.creationPending || graphDirty || panelBusy
+    );
+  }, [dirty, busy, portraitBusy, state.creationPending, graphDirty, panelBusy, onDirtyChange]);
   const packageSnapshot = () =>
     validateRisuContent({
       ...risuPackage,
@@ -376,7 +395,12 @@ export function ContentEditor({
       body: risuValue ? risuValue.text : '',
     });
   async function saveContent(copyKind?: 'bot' | 'persona' | 'module') {
-    if (editorUnavailable || portraitBusy || (!state.creationPending && !value.title.trim()))
+    if (
+      editorUnavailable ||
+      panelBusy ||
+      portraitBusy ||
+      (!state.creationPending && !value.title.trim())
+    )
       return false;
     const version = ++saveVersion.current;
     onError(null);
@@ -435,9 +459,14 @@ export function ContentEditor({
       }
       if (hasGraphChanges) {
         setGraphSaving(true);
-        const graphSaved = (await graphEditorRef.current?.saveAll()) ?? true;
+        const graphSaved = await graphEditorRef.current?.saveAll();
         if (!graphSaved) {
           selectSection('narrative' as AnyContentSection);
+          setError(
+            shouldReload
+              ? '문서는 저장했어요. 인물과 세계에서 저장하지 못한 항목을 확인해 주세요.'
+              : '인물과 세계에서 저장하지 못한 항목을 확인해 주세요.'
+          );
           if (shouldReload) {
             void Promise.resolve()
               .then(reload)
@@ -611,6 +640,7 @@ export function ContentEditor({
                   className="primary native-editor-save"
                   disabled={
                     editorUnavailable ||
+                    panelBusy ||
                     portraitBusy ||
                     (!state.creationPending &&
                       (!value.title.trim() ||
@@ -654,6 +684,10 @@ export function ContentEditor({
                     }
                     sectionOf={sectionOf}
                     authored={authoredContentModel}
+                    graphSection={graphSection}
+                    onGraphRestored={async () => {
+                      await refetchGraph();
+                    }}
                   />
                   {selected && (
                     <div className="action-menu-group">
@@ -908,6 +942,7 @@ export function ContentEditor({
               {selected && value.kind === 'bot' && (
                 <StudioPanel section="narrative">
                   <EntityGraphEditor
+                    key={graphDraftKey}
                     ref={graphEditorRef}
                     contentId={selected.id}
                     isNativeWork={isNative}
@@ -915,7 +950,7 @@ export function ContentEditor({
                     onGraphMutated={(nextRevision, opts) =>
                       session.syncExternalRevision(nextRevision, opts)
                     }
-                    onDirtyChange={setGraphDirty}
+                    onStatusChange={setGraphStatus}
                   />
                 </StudioPanel>
               )}

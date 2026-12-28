@@ -35,6 +35,11 @@ import { formatEntityKindLabel } from '../story/narrative-labels.js';
 import { EntityAvatar } from './EntityAvatar.js';
 import { EntityDirectory } from './EntityDirectory.js';
 import type { GraphMutationOptions } from './EntityGraphEditor.js';
+import {
+  type GraphPanelReporter,
+  idleGraphPanel,
+  useGraphPanelStatus,
+} from './graph-panel-status.js';
 import { EntityProjectionSection } from './EntityProjectionSection.js';
 import { EntityVoiceSection, type EntityVoiceSectionHandle } from './EntityVoiceSection.js';
 import { GraphConflictBanner } from './GraphConflictBanner.js';
@@ -131,8 +136,9 @@ function cleanProjection(projection: EntityProjectionConfig): EntityProjectionCo
   if (projection.illustration) {
     const ill = projection.illustration;
     const next: NonNullable<EntityProjectionConfig['illustration']> = {};
-    if (ill.appearanceMd?.trim()) next.appearanceMd = ill.appearanceMd;
-    if (ill.gender?.trim()) next.gender = ill.gender.trim();
+    // PATCH preserves omitted fields. Keep explicit clears and legacy gender text intact.
+    if (ill.appearanceMd !== undefined) next.appearanceMd = ill.appearanceMd;
+    if (ill.gender !== undefined) next.gender = ill.gender;
     if (ill.referenceImageId) next.referenceImageId = ill.referenceImageId;
     const outfits = (ill.outfits ?? []).filter((o) => o.name.trim());
     if (outfits.length > 0) {
@@ -211,7 +217,7 @@ export function EntityDetailPanel({
   epistemics,
   images,
   onMutated,
-  onDirtyChange,
+  onStatusChange,
 }: {
   ref?: Ref<EntityDetailPanelHandle>;
   contentId: string;
@@ -220,7 +226,7 @@ export function EntityDetailPanel({
   epistemics: readonly NarrativeEpistemic[];
   images: readonly PackageImage[];
   onMutated: (contentRevision: number, options?: GraphMutationOptions) => Promise<void>;
-  onDirtyChange?: (dirty: boolean) => void;
+  onStatusChange: GraphPanelReporter;
 }) {
   const detail = useRef<HTMLDivElement>(null);
   const [selectedId, setSelectedId] = useState<string | '__new__' | null>(
@@ -233,7 +239,7 @@ export function EntityDetailPanel({
   const [baseEntity, setBaseEntity] = useState<NarrativeEntity | null>(() => entities[0] ?? null);
   const [conflict, setConflict] = useState<EntityConflictState | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [voiceDirty, setVoiceDirty] = useState(false);
+  const [{ dirty: voiceDirty, busy: voiceBusy }, setVoiceStatus] = useState(idleGraphPanel);
   const [pendingSwitch, setPendingSwitch] = useState<
     { kind: 'entity'; entity: NarrativeEntity } | { kind: 'new' } | null
   >(null);
@@ -254,10 +260,7 @@ export function EntityDetailPanel({
   const editGenRef = useRef(0);
   const voiceSectionRef = useRef<EntityVoiceSectionHandle>(null);
 
-  useEffect(() => {
-    onDirtyChange?.(dirty || voiceDirty);
-    return () => onDirtyChange?.(false);
-  }, [dirty, voiceDirty, onDirtyChange]);
+  useGraphPanelStatus(onStatusChange, dirty || voiceDirty, saving || deleting || voiceBusy);
 
   useEffect(() => {
     if (selectedId === '__new__') return;
@@ -310,7 +313,7 @@ export function EntityDetailPanel({
     setBaseEntity(entity);
     setConflict(null);
     setDirty(false);
-    setVoiceDirty(false);
+    setVoiceStatus(idleGraphPanel);
     setError(null);
     setNotice(null);
   }
@@ -332,7 +335,7 @@ export function EntityDetailPanel({
     setBaseEntity(null);
     setConflict(null);
     setDirty(false);
-    setVoiceDirty(false);
+    setVoiceStatus(idleGraphPanel);
     setError(null);
     setNotice(null);
   }
@@ -529,8 +532,7 @@ export function EntityDetailPanel({
   useImperativeHandle(ref, () => ({
     saveDirty: async () => {
       if (dirty && !(await saveEntity())) return false;
-      if (voiceSectionRef.current && !(await voiceSectionRef.current.saveDirty())) return false;
-      return true;
+      return voiceSectionRef.current ? voiceSectionRef.current.saveDirty() : !voiceDirty;
     },
   }));
 
@@ -898,7 +900,7 @@ export function EntityDetailPanel({
               }
               onMutated={(rev) => onMutated(rev)}
               onNotice={setNotice}
-              onDirtyChange={setVoiceDirty}
+              onStatusChange={setVoiceStatus}
             />
 
             <EntityProjectionSection

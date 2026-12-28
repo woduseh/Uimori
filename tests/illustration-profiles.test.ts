@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import {
   MAX_ILLUSTRATION_PROFILES,
+  resolveIllustrationGender,
   selectIllustrationSceneProfiles,
   validateIllustrationAppearanceProfiles,
   validateIllustrationOutfits,
@@ -29,6 +30,16 @@ function makeProfiles(count: number) {
     appearance: `appearance traits for character ${idx + 1}`,
   }));
 }
+
+it('recognizes only unambiguous illustration gender labels from free-text entity projections', () => {
+  for (const text of ['girl', ' Female ', 'Woman', 'F', '여성', '여자', '여'])
+    expect(resolveIllustrationGender(text)).toBe('girl');
+  for (const text of ['boy', 'MALE', 'man', 'm', '남성', '남자', '남'])
+    expect(resolveIllustrationGender(text)).toBe('boy');
+  for (const text of ['other', '기타']) expect(resolveIllustrationGender(text)).toBe('other');
+  for (const text of [undefined, '', '   ', '여성, 남성', 'unknown', 'constructor', 'fox'])
+    expect(resolveIllustrationGender(text)).toBeUndefined();
+});
 
 describe('illustration character profiles 256 limit & scene selection', () => {
   it('resolves helper outfit image IDs to chat references and accepts a null crop to clear it', () => {

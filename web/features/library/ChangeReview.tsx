@@ -340,6 +340,7 @@ export function ChangeReview<K extends string>({
   actions,
   error,
   onJump,
+  onJumpSection,
   onRevert,
   revertable,
 }: {
@@ -355,6 +356,7 @@ export function ChangeReview<K extends string>({
   actions: ReactNode;
   error?: ReactNode;
   onJump?: (card: ReviewCard<K>) => void;
+  onJumpSection?: (id: K) => void;
   onRevert?: (card: ReviewCard<K>) => void;
   revertable?: (card: ReviewCard<K>, section: ReviewSection<K>) => boolean;
 }) {
@@ -483,7 +485,24 @@ export function ChangeReview<K extends string>({
                 }
               </p>
             )}
-            {!section.cards.length && !section.pending && (
+            {section.summary && (
+              <p className="muted change-review-note">
+                {section.summary}
+                {onJumpSection && (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => onJumpSection(section.id)}
+                    >
+                      {`${section.title}에서 확인`}
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
+            {!section.cards.length && !section.pending && !section.summary && (
               <p className="muted change-review-note">
                 {'이 변경은 자세한 내용을 보여줄 수 없어요.'}
               </p>
@@ -519,7 +538,7 @@ export function ChangeReview<K extends string>({
       headerActions={
         <>
           <span className="change-review-subject">{subject}</span>
-          {wide && !status && !empty && (
+          {wide && !status && cards.length > 0 && (
             <SegmentedControl
               label={'비교 보기 방식'}
               className="change-review-layout"

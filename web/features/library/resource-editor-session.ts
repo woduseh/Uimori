@@ -433,7 +433,7 @@ export class ResourceEditorSession {
     if (!this.state.document.targetId) return null;
     try {
       const previous = await callEndpoint(endpoints.readPreviousResource, this.target());
-      return { savedRevision: previous.savedRevision, model: previous.model as ResourceModel };
+      return { ...previous, model: previous.model as ResourceModel };
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return null;
       throw error;

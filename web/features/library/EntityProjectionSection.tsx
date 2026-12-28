@@ -13,6 +13,7 @@ import { Badge } from '../../ui/Badge.js';
 import { Chip } from '../../ui/Chip.js';
 import { AddIcon, CheckIcon, CopyIcon } from '../../ui/ui-icons.js';
 import { IllustrationCropDialog } from '../illustration/IllustrationCropDialog.js';
+import { IllustrationGenderSelect } from '../illustration/IllustrationGenderSelect.js';
 
 export function projectionBadges(projection: EntityProjectionConfig | undefined) {
   const hasTranslation = Boolean(
@@ -21,14 +22,16 @@ export function projectionBadges(projection: EntityProjectionConfig | undefined)
       projection?.translation?.note?.trim() ||
       projection?.translation?.registerMd?.trim()
   );
-  const hasIllustration = Boolean(
-    projection?.illustration?.appearanceMd?.trim() ||
+  const hasIllustration = Boolean(projection?.illustration?.appearanceMd?.trim());
+  const needsAppearance =
+    !hasIllustration &&
+    Boolean(
       projection?.illustration?.gender?.trim() ||
-      projection?.illustration?.referenceImageId ||
-      (projection?.illustration?.outfits?.length ?? 0) > 0
-  );
+        projection?.illustration?.referenceImageId ||
+        (projection?.illustration?.outfits?.length ?? 0) > 0
+    );
   const hasStoryUi = Boolean((projection?.storyUi?.assetAliases?.length ?? 0) > 0);
-  return { hasTranslation, hasIllustration, hasStoryUi };
+  return { hasTranslation, hasIllustration, needsAppearance, hasStoryUi };
 }
 
 export function EntityProjectionSection({
@@ -76,7 +79,12 @@ export function EntityProjectionSection({
   return (
     <details
       className="entity-disclosure studio-disclosure"
-      open={badges.hasTranslation || badges.hasIllustration || badges.hasStoryUi}
+      open={
+        badges.hasTranslation ||
+        badges.hasIllustration ||
+        badges.needsAppearance ||
+        badges.hasStoryUi
+      }
     >
       <summary>
         <span>{'단일 원본 투영'}</span>
@@ -168,27 +176,28 @@ export function EntityProjectionSection({
 
         <details
           className="entity-projection-subdetails studio-disclosure"
-          open={badges.hasIllustration}
+          open={badges.hasIllustration || badges.needsAppearance}
         >
           <summary>
             <span>{'삽화 투영'}</span>
             <Badge tone={badges.hasIllustration ? 'accent' : 'outline'}>
-              {badges.hasIllustration ? '연결됨' : '미설정'}
+              {badges.hasIllustration
+                ? '연결됨'
+                : badges.needsAppearance
+                  ? '외형 묘사 필요'
+                  : '미설정'}
             </Badge>
           </summary>
           <div className="entity-projection-subdetails-body">
             <div className="native-work-grid-2">
               <label>
                 <span>{'성별'}</span>
-                <input
-                  type="text"
-                  maxLength={100}
-                  placeholder="예: 여성, 남성"
-                  value={projection.illustration?.gender ?? ''}
-                  onChange={(event) =>
+                <IllustrationGenderSelect
+                  value={projection.illustration?.gender}
+                  onChange={(gender) =>
                     onChange((current) => ({
                       ...current,
-                      illustration: { ...current.illustration, gender: event.target.value },
+                      illustration: { ...current.illustration, gender: gender ?? '' },
                     }))
                   }
                 />
@@ -243,6 +252,11 @@ export function EntityProjectionSection({
                 }
               />
             </label>
+            {!badges.hasIllustration && (
+              <p className="entity-helper-text">
+                {'외형 묘사를 입력해야 삽화에 이 인물의 성별, 참고 이미지와 의상이 함께 반영돼요.'}
+              </p>
+            )}
             <div className="native-form-stack">
               <div className="entity-subcard-head">
                 <span className="entity-helper-text">{'의상 프리셋'}</span>

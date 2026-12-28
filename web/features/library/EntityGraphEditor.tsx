@@ -14,6 +14,7 @@ import {
   type EntityEpistemicsPanelHandle,
 } from './EntityEpistemicsPanel.js';
 import { EntityRelationsPanel, type EntityRelationsPanelHandle } from './EntityRelationsPanel.js';
+import { idleGraphPanel } from './graph-panel-status.js';
 import './narrative-studio.css';
 import './studio-redesign.css';
 
@@ -35,7 +36,7 @@ export function EntityGraphEditor({
   isNativeWork,
   images,
   onGraphMutated,
-  onDirtyChange,
+  onStatusChange,
 }: {
   ref?: Ref<EntityGraphEditorHandle>;
   contentId: string;
@@ -45,34 +46,42 @@ export function EntityGraphEditor({
     contentRevision: number,
     options?: { deletedEntityId?: string; deletedEpistemicId?: string }
   ) => Promise<void> | void;
-  onDirtyChange?: (dirty: boolean) => void;
+  onStatusChange: (status: { summary: string; busy: boolean }) => void;
 }) {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<GraphTab>('entities');
-  const [entitiesDirty, setEntitiesDirty] = useState(false);
-  const [relationsDirty, setRelationsDirty] = useState(false);
-  const [epistemicsDirty, setEpistemicsDirty] = useState(false);
+  const [entities, setEntities] = useState(idleGraphPanel);
+  const [relations, setRelations] = useState(idleGraphPanel);
+  const [epistemics, setEpistemics] = useState(idleGraphPanel);
   const entitiesRef = useRef<EntityDetailPanelHandle>(null);
   const relationsRef = useRef<EntityRelationsPanelHandle>(null);
   const epistemicsRef = useRef<EntityEpistemicsPanelHandle>(null);
 
-  const anyDirty = entitiesDirty || relationsDirty || epistemicsDirty;
   useEffect(() => {
-    onDirtyChange?.(anyDirty);
-    return () => onDirtyChange?.(false);
-  }, [anyDirty, onDirtyChange]);
+    onStatusChange({
+      summary: [
+        entities.dirty && '인물과 항목',
+        relations.dirty && '관계',
+        epistemics.dirty && '비밀과 인식',
+      ]
+        .filter(Boolean)
+        .join(', '),
+      busy: entities.busy || relations.busy || epistemics.busy,
+    });
+    return () => onStatusChange({ summary: '', busy: false });
+  }, [entities, relations, epistemics, onStatusChange]);
 
   useImperativeHandle(ref, () => ({
     saveAll: async () => {
-      if (entitiesRef.current && !(await entitiesRef.current.saveDirty())) {
+      if (!(await entitiesRef.current?.saveDirty())) {
         setTab('entities');
         return false;
       }
-      if (relationsRef.current && !(await relationsRef.current.saveDirty())) {
+      if (!(await relationsRef.current?.saveDirty())) {
         setTab('relations');
         return false;
       }
-      if (epistemicsRef.current && !(await epistemicsRef.current.saveDirty())) {
+      if (!(await epistemicsRef.current?.saveDirty())) {
         setTab('epistemics');
         return false;
       }
@@ -108,7 +117,9 @@ export function EntityGraphEditor({
     );
   }
 
-  if (graphQuery.isError || !graph) {
+  // A background refresh can fail during a document save. Keep the editors
+  // mounted so all pending drafts remain available to saveAll and to the user.
+  if (!graph) {
     return (
       <LoadingState
         presentation="region"
@@ -152,6 +163,15 @@ export function EntityGraphEditor({
           ]}
           onChange={setTab}
         />
+        {graphQuery.isRefetchError && (
+          <LoadingState
+            presentation="inline"
+            loading={graphQuery.isFetching}
+            errorLabel="인물과 세계를 갱신하지 못해 마지막으로 불러온 내용과 편집 중인 초안을 보여줘요."
+            error={toUiMessage(graphQuery.error)}
+            onRetry={() => void graphQuery.refetch()}
+          />
+        )}
       </div>
 
       <div hidden={tab !== 'entities'}>
@@ -163,7 +183,7 @@ export function EntityGraphEditor({
           epistemics={graph.epistemics}
           images={images}
           onMutated={handleMutated}
-          onDirtyChange={setEntitiesDirty}
+          onStatusChange={setEntities}
         />
       </div>
       <div hidden={tab !== 'relations'}>
@@ -175,7 +195,7 @@ export function EntityGraphEditor({
           epistemics={graph.epistemics}
           images={images}
           onMutated={handleMutated}
-          onDirtyChange={setRelationsDirty}
+          onStatusChange={setRelations}
         />
       </div>
       <div hidden={tab !== 'epistemics'}>
@@ -187,7 +207,7 @@ export function EntityGraphEditor({
           epistemics={graph.epistemics}
           images={images}
           onMutated={handleMutated}
-          onDirtyChange={setEpistemicsDirty}
+          onStatusChange={setEpistemics}
         />
       </div>
     </section>

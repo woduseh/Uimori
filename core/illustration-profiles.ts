@@ -26,6 +26,17 @@ export const ILLUSTRATION_PROMPT_PROFILE_THRESHOLD = 32;
 export const ILLUSTRATION_CHARACTER_GENDERS = ['girl', 'boy', 'other'] as const;
 export type IllustrationCharacterGender = (typeof ILLUSTRATION_CHARACTER_GENDERS)[number];
 
+// Narrative entities historically accepted free text. Only map exact labels
+// at projection time so an unfamiliar value survives an unrelated edit.
+export function resolveIllustrationGender(value?: string): IllustrationCharacterGender | undefined {
+  const gender = value?.trim().toLowerCase();
+  if (!gender) return undefined;
+  if (['girl', 'female', 'woman', 'f', '여성', '여자', '여'].includes(gender)) return 'girl';
+  if (['boy', 'male', 'man', 'm', '남성', '남자', '남'].includes(gender)) return 'boy';
+  if (gender === 'other' || gender === '기타') return 'other';
+  return undefined;
+}
+
 export type IllustrationAppearanceProfile = Pick<
   IllustrationCharacterProfile,
   'id' | 'name' | 'gender' | 'appearance' | 'outfits' | 'activeOutfitId' | 'referenceCrop'

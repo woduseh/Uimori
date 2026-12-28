@@ -1,5 +1,6 @@
 import { readUndoTop } from '../db/undo-history.js';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import {
   readIllustrationPreset,
@@ -26,6 +27,7 @@ import {
   cloneNarrativeGraphInTransaction,
   exportPortableNarrativeGraph,
   hasNarrativeGraph,
+  removedGraphReferences,
   replaceNarrativeGraphInTransaction,
 } from './narrative-graph-store.js';
 import { promptWorkspace, updatePromptWorkspace } from './prompt-workspace.js';
@@ -325,7 +327,27 @@ function readPreviousSnapshotRow(store: Store, kind: ResourceKind, id: string) {
 
 export function readPreviousResource(store: Store, kind: ResourceKind, id: string) {
   const { savedRevision, snapshot } = readPreviousSnapshotRow(store, kind, id);
-  return { savedRevision, model: snapshot.model };
+  const previous = { savedRevision, model: snapshot.model };
+  if (kind !== 'content' || !('kind' in snapshot.model) || snapshot.model.kind !== 'bot')
+    return previous;
+  if (!snapshot.hasGraphSnapshot) {
+    return { ...previous, graphSnapshot: 'unavailable' as const };
+  }
+  const current = exportPortableNarrativeGraph(store.db, id);
+  const sections = ['entities', 'relations', 'voiceSeeds', 'epistemics'] as const;
+  const graphChanges = sections.filter(
+    (key) => !isDeepStrictEqual(snapshot.narrativeGraph?.[key] ?? [], current?.[key] ?? [])
+  );
+  const graphSnapshot = sections.some((key) => snapshot.narrativeGraph?.[key]?.length)
+    ? ('present' as const)
+    : ('empty' as const);
+  const removed = current && removedGraphReferences(current, snapshot.narrativeGraph);
+  return {
+    ...previous,
+    graphSnapshot,
+    ...(graphChanges.length ? { graphChanges } : {}),
+    ...(removed ? { removesGraphReferences: true } : {}),
+  };
 }
 
 export function undoResource(store: Store, kind: ResourceKind, id: string, revision?: number) {

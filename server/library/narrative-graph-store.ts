@@ -751,6 +751,19 @@ export function importNarrativeGraphInTransaction(
   }
 }
 
+export function removedGraphReferences(
+  prior: PortableNarrativeGraph,
+  target: PortableNarrativeGraph | null | undefined
+) {
+  function removed(key: 'entities' | 'epistemics') {
+    const retained = new Set((target?.[key] ?? []).map((item) => item.id));
+    return new Set(prior[key].map((item) => item.id).filter((id) => !retained.has(id)));
+  }
+  const entityIds = removed('entities');
+  const epistemicIds = removed('epistemics');
+  return entityIds.size || epistemicIds.size ? { entityIds, epistemicIds } : null;
+}
+
 export function replaceNarrativeGraphInTransaction(
   store: Store,
   contentId: string,
@@ -777,25 +790,9 @@ export function replaceNarrativeGraphInTransaction(
     importNarrativeGraphInTransaction(store.db, contentId, targetGraph);
   }
   if (priorGraph) {
-    const nextEntityIds = new Set((targetGraph?.entities ?? []).map((e) => e.id));
-    const nextEpistemicIds = new Set((targetGraph?.epistemics ?? []).map((e) => e.id));
-    const removedEntityIds = new Set<string>();
-    for (const prevEntity of priorGraph.entities) {
-      if (!nextEntityIds.has(prevEntity.id)) removedEntityIds.add(prevEntity.id);
-    }
-    const removedEpistemicIds = new Set<string>();
-    for (const prevEpistemic of priorGraph.epistemics) {
-      if (!nextEpistemicIds.has(prevEpistemic.id)) removedEpistemicIds.add(prevEpistemic.id);
-    }
-    if (removedEntityIds.size > 0 || removedEpistemicIds.size > 0) {
-      const now = new Date().toISOString();
-      pruneTurnFramesForContentInTransaction(
-        store,
-        contentId,
-        { entityIds: removedEntityIds, epistemicIds: removedEpistemicIds },
-        now
-      );
-    }
+    const removed = removedGraphReferences(priorGraph, targetGraph);
+    if (removed)
+      pruneTurnFramesForContentInTransaction(store, contentId, removed, new Date().toISOString());
     queueRemovedImageHashes(store, [JSON.stringify(priorGraph)]);
   }
 }

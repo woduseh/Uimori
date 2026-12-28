@@ -19,6 +19,7 @@ import {
 } from '../../../core/package-images.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { IllustrationCropDialog } from './IllustrationCropDialog.js';
+import { IllustrationGenderSelect } from './IllustrationGenderSelect.js';
 import { ImageChoiceDialog } from './ImageChoiceDialog.js';
 import { NativeDeleteDialog } from '../library/NativeDeleteDialog.js';
 
@@ -273,7 +274,7 @@ function ProfileOutfits({
   const [picking, setPicking] = useState(false);
   const [cropping, setCropping] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const activeId = profile.activeOutfitId ?? outfits[0]?.id;
+  const activeId = profile.activeOutfitId;
   const slot =
     outfits.find((o) => o.id === selected) ?? outfits.find((o) => o.id === activeId) ?? outfits[0];
   const update = (patch: Partial<IllustrationOutfitSlot>) =>
@@ -293,19 +294,10 @@ function ProfileOutfits({
     <>
       <label>
         {'성별'}
-        <select
-          value={profile.gender ?? ''}
-          onChange={(e) =>
-            onChange({
-              gender: (e.target.value || undefined) as IllustrationAppearanceProfile['gender'],
-            })
-          }
-        >
-          <option value="">{'미지정'}</option>
-          <option value="girl">{'여성 (girl)'}</option>
-          <option value="boy">{'남성 (boy)'}</option>
-          <option value="other">{'기타 (other)'}</option>
-        </select>
+        <IllustrationGenderSelect
+          value={profile.gender}
+          onChange={(gender) => onChange({ gender })}
+        />
       </label>
       <details className="appearance-outfits">
         <summary>

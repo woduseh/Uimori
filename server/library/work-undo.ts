@@ -54,15 +54,14 @@ export function extractLatestUndoSnapshot(raw: unknown): ExtractedUndoSnapshot |
     typeof record.model === 'object' &&
     !Array.isArray(record.model)
   ) {
+    // Only explicit null means the saved graph was empty. Missing data must
+    // never turn a document restore into a request to erase today's graph.
+    const graph = record.narrativeGraph;
+    if (graph != null && (typeof graph !== 'object' || Array.isArray(graph))) return null;
     return {
       model: restoredModel(record.model),
-      hasGraphSnapshot: true,
-      narrativeGraph:
-        record.narrativeGraph &&
-        typeof record.narrativeGraph === 'object' &&
-        !Array.isArray(record.narrativeGraph)
-          ? (record.narrativeGraph as PortableNarrativeGraph)
-          : null,
+      hasGraphSnapshot: graph !== undefined,
+      narrativeGraph: (graph ?? null) as PortableNarrativeGraph | null,
     };
   }
   return { model: restoredModel(parsed), hasGraphSnapshot: false, narrativeGraph: null };

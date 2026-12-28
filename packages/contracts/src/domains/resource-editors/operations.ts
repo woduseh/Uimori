@@ -50,7 +50,15 @@ export const resourceEditorOperations = {
   readPreviousResource: defineOperation(
     'resourceEditors.readPreviousResource',
     z.strictObject(resourceTarget),
-    z.strictObject({ savedRevision: revision, model: resourceModel })
+    z.strictObject({
+      savedRevision: revision,
+      model: resourceModel,
+      graphChanges: z
+        .array(z.enum(['entities', 'relations', 'voiceSeeds', 'epistemics']))
+        .optional(),
+      graphSnapshot: z.enum(['empty', 'present', 'unavailable']).optional(),
+      removesGraphReferences: z.boolean().optional(),
+    })
   ),
   saveResource: defineOperation(
     'resourceEditors.saveResource',

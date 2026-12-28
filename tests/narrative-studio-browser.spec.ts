@@ -397,6 +397,138 @@ for (const viewport of [
   });
 }
 
+test('NARRUNDO01 review, discard, save and consecutive restore include narrative edits', async ({
+  page,
+  request,
+}) => {
+  const title = `저장본 비교 ${Date.now()}`;
+  const { content } = await seedNativeWork(request, title);
+  await apiJson(request, 'POST', `/api/content/${content.id}/narrative-entities`, {
+    slug: 'seoha',
+    kind: 'character',
+    name: '서하',
+    summaryMd: '처음 요약',
+  });
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+  const studio = page.locator('.editor-studio');
+  await selectEditorSection(studio, '인물과 세계');
+  const summary = studio.getByRole('textbox', { name: '핵심 요약', exact: true });
+  const titleField = studio.getByRole('textbox', { name: '작품 제목', exact: true });
+  const menu = studio.getByLabel('자료 메뉴', { exact: true });
+  const compare = page.getByRole('button', { name: '이전 저장본과 비교', exact: true });
+  const review = page.getByRole('dialog', { name: '변경 검토', exact: true });
+  const previous = page.getByRole('dialog', { name: '이전 저장본과 비교', exact: true });
+  await studio.getByRole('button', { name: /^서하/ }).click();
+  await summary.fill('버릴 요약');
+  await expect(editorChanges(studio)).toHaveAccessibleName('바뀐 영역 1곳');
+  await menu.click();
+  await expect(compare).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await titleField.fill('버릴 제목');
+  await expect(editorChanges(studio)).toHaveAccessibleName('바뀐 영역 2곳');
+  await editorChanges(studio).click();
+  await expect(review.getByRole('button', { name: '인물과 세계에서 확인' })).toBeVisible();
+  await review.getByRole('button', { name: '모든 편집 취소' }).click();
+  await page.getByRole('button', { name: '초안 버리고 되돌리기' }).click();
+  await expect(titleField).toHaveValue(title);
+  await expect(editorChanges(studio)).toBeHidden();
+  await studio.getByRole('button', { name: /^서하/ }).click();
+  await expect(summary).toHaveValue('처음 요약');
+
+  await summary.fill('저장한 요약');
+  await editorChanges(studio).click();
+  await review.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+  await expect(review).toBeHidden();
+  await expect(summary).toHaveValue('저장한 요약');
+  for (const first of [true, false]) {
+    await menu.click();
+    await compare.click();
+    await expect(previous).toContainText('인물과 항목 변경을 이전 저장본으로 되돌려요.');
+    if (!first) {
+      await expect(previous).toContainText('현재 항목이 모두 지워져요.');
+      await expect(previous).toContainText('다음 턴 공개 허용에서도 빠져요.');
+    }
+    await previous.getByRole('button', { name: '이전 저장본으로 복원' }).click();
+    await expect(previous).toBeHidden();
+    await expect(page.getByRole('button', { name: '복원 취소', exact: true })).toHaveCount(0);
+    if (first) await expect(summary).toHaveValue('처음 요약');
+    else await expect(studio.getByRole('button', { name: '첫 항목 추가' })).toBeVisible();
+  }
+});
+
+test('NARRUNDO02 a failed refresh keeps graph drafts and a panel save blocks discard', async ({
+  page,
+  request,
+}) => {
+  const title = `재조회 실패 ${Date.now()}`;
+  const { content, epistemic } = await seedNativeWork(request, title, {
+    withEntitiesAndSecret: true,
+  });
+  const path = `/api/content/${content.id}/narrative-graph`;
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+  const studio = page.locator('.library-content-editor');
+  await selectEditorSection(studio, '인물과 세계');
+  const graph = studio.getByTestId('entity-graph-editor');
+  await graph.getByRole('tab', { name: /^비밀과 인식/ }).click();
+  const condition = graph.getByRole('textbox', { name: /^공개 조건 \(선택\)/ });
+  await condition.fill('재회하는 날');
+  await graph.getByRole('tab', { name: /^관계/ }).click();
+  await graph.getByTestId('relation-add-button').click();
+  const relation = graph.getByTestId('relation-editor');
+  await relation.getByRole('textbox', { name: '관계 설명' }).fill('구도심에서 만난 친구');
+  await studio.getByRole('textbox', { name: '작품 제목' }).fill(`${title} 수정`);
+  await page.route(`**${path}`, (route) => route.fulfill({ status: 503, json: {} }));
+  const save = studio.getByRole('button', { name: '변경사항 저장', exact: true });
+  await save.click();
+  await expect(graph.getByText(/인물과 세계를 갱신하지 못해/)).toBeVisible();
+  await expect(relation.getByRole('textbox', { name: '관계 설명' })).toHaveValue(
+    '구도심에서 만난 친구'
+  );
+  // Let all automatic refetches finish against the failing route before restoring it.
+  const retry = graph.getByRole('button', { name: '다시 불러오기' });
+  await expect(retry).toBeEnabled();
+  await page.unroute(`**${path}`);
+  await retry.click();
+  await expect(graph.getByText(/인물과 세계를 갱신하지 못해/)).toBeHidden();
+  await relation.getByRole('textbox', { name: '관계 이름' }).fill('오랜 친구');
+  await graph.getByRole('tab', { name: /^비밀과 인식/ }).click();
+  await expect(condition).toHaveValue('재회하는 날');
+
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    `**/api/content/${content.id}/narrative-epistemics/${epistemic!.id}`,
+    async (route) => {
+      await hold;
+      await route.continue();
+    }
+  );
+  await graph.getByRole('button', { name: '비밀 저장', exact: true }).click();
+  const discard = studio.getByRole('button', { name: '편집 취소', exact: true });
+  try {
+    await expect(discard).toBeDisabled();
+    await expect(save).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(discard).toBeEnabled();
+  await save.click();
+  await expect(editorChanges(studio)).toBeHidden();
+  const saved = await apiJson<NarrativeGraph>(request, 'GET', path);
+  expect(saved.epistemics[0]?.revealConditionMd).toBe('재회하는 날');
+  expect(saved.relations[0]?.summaryMd).toBe('구도심에서 만난 친구');
+});
+
 test('NARRUI02 entity graph CRUD syncs revisions without 409 conflicts and preserves unsaved prose drafts', async ({
   page,
   request,
@@ -455,6 +587,9 @@ test('NARRUI02 entity graph CRUD syncs revisions without 409 conflicts and prese
   await seedEditor
     .getByRole('combobox', { name: '가시성', exact: true })
     .selectOption('requires-secret');
+  await expect(seedEditor.getByRole('combobox', { name: '가시성', exact: true })).toHaveValue(
+    'requires-secret'
+  );
   await seedEditor.getByRole('button', { name: '예문 추가', exact: true }).click();
   await expect(
     voiceDetails.getByText('비밀 연동 가시성을 사용하려면 연동할 비밀을 선택해 주세요.')
