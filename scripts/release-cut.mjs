@@ -153,6 +153,10 @@ export function rewriteReadmeVersionRefs(content, nextVersion, schemaVersion) {
     .replace(
       new RegExp(`git clone --branch ${README_TAG_PATTERN} `, 'gu'),
       `git clone --branch ${nextTag} `
+    )
+    .replace(
+      new RegExp(`uimori-${README_TAG_PATTERN}-win-x64\\.zip`, 'gu'),
+      `uimori-${nextTag}-win-x64.zip`
     );
 }
 

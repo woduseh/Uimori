@@ -23,6 +23,16 @@
 
 ## 빠른 시작 (Windows)
 
+### 방법 1. 무설치 포터블 패키지 (권장 · Git/Node 설치 불필요)
+
+**준비물**: 64비트 Windows와 최신 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). Node.js와 SQLite 런타임이 함께 들어 있어요.
+
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 최신 Windows 무설치 압축 파일(`uimori-v1.5.5-win-x64.zip`)을 내려받아 원하는 폴더에 **모두 압축 해제**해요.
+2. 폴더 안의 **`Uimori 실행.cmd`**를 더블클릭하면 서버가 켜지고 브라우저에서 [로컬 앱](http://127.0.0.1:4310)이 자동으로 열려요 (종료할 때는 실행 창에서 `Ctrl+C`).
+3. 새 버전이 나오면 서버를 종료한 뒤 **`Uimori 업데이트.cmd`**를 더블클릭해요. 원고·서재(`data/`)와 백업(`backups/`)은 그대로 보존한 채 앱 런타임(`app/`)만 최신 릴리스로 안전하게 교체해요.
+
+### 방법 2. 소스에서 직접 실행
+
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
 1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v1.5.5` 릴리스가 공개됐는지 확인해요.

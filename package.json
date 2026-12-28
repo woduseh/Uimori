@@ -27,6 +27,7 @@
     "release:cut": "node scripts/release-cut.mjs",
     "release:oracle": "node scripts/release-oracle.mjs",
     "release:smoke": "node scripts/oracle-smoke.mjs",
+    "pack:win": "node scripts/pack-windows-portable.mjs",
     "build": "node scripts/build.mjs",
     "test": "vitest run",
     "doctor": "node scripts/doctor.mjs",
