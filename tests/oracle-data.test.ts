@@ -255,3 +255,71 @@ test('verifyAssets checks externalized media_blobs integrity during backup and r
   expect(() => inspectData(src, { integrity: true })).toThrow(/asset/i);
   expect(() => restoreData(src, dst)).toThrow(/asset/i);
 });
+
+test('copyStoppedData excludes cli-tools and presentation-cache while copying user workspace state', () => {
+  const root = mkdtempSync(join(tmpdir(), 'uimori-oracle-exclude-'));
+  tempDirs.push(root);
+  const src = join(root, 'src');
+  const dst = join(root, 'dst');
+  workspace(src, 'Backup Exclusions');
+
+  mkdirSync(join(src, 'cli-tools', 'agy', 'versions', '1.6.4'), { recursive: true });
+  writeFileSync(join(src, 'cli-tools', 'agy', 'current.json'), '{"version":"1.6.4"}', 'utf8');
+  mkdirSync(join(src, 'uimori.sqlite.presentation-cache'), { recursive: true });
+  writeFileSync(join(src, 'uimori.sqlite.presentation-cache', 'v13-sample.json'), '{}', 'utf8');
+  mkdirSync(join(src, 'acp-home', '.gemini'), { recursive: true });
+  writeFileSync(join(src, 'acp-home', '.gemini', 'oauth.json'), '{"ok":true}', 'utf8');
+  mkdirSync(join(src, 'uploads'), { recursive: true });
+  writeFileSync(join(src, 'uploads', 'draft.txt'), 'keep', 'utf8');
+
+  expect(copyStoppedData(src, dst)).toEqual({ copied: true, integrity: 'ok' });
+  expect(existsSync(join(dst, 'cli-tools'))).toBe(false);
+  expect(existsSync(join(dst, 'uimori.sqlite.presentation-cache'))).toBe(false);
+  expect(readFileSync(join(dst, 'acp-home', '.gemini', 'oauth.json'), 'utf8')).toBe('{"ok":true}');
+  expect(readFileSync(join(dst, 'uploads', 'draft.txt'), 'utf8')).toBe('keep');
+});
+
+test.each(['new-backup-without-excluded', 'legacy-backup-with-excluded'])(
+  'restoreData preserves live cli-tools and drops presentation-cache (%s)',
+  (backupKind) => {
+    const root = mkdtempSync(join(tmpdir(), 'uimori-oracle-restore-preserve-'));
+    tempDirs.push(root);
+    const src = join(root, 'prior');
+    const dst = join(root, 'current');
+    const backup = workspace(src, 'Backup');
+    const current = workspace(dst, 'Current');
+
+    if (backupKind === 'legacy-backup-with-excluded') {
+      mkdirSync(join(src, 'cli-tools', 'agy'), { recursive: true });
+      writeFileSync(join(src, 'cli-tools', 'agy', 'current.json'), '{"version":"1.0.0"}', 'utf8');
+      mkdirSync(join(src, 'uimori.sqlite.presentation-cache'), { recursive: true });
+      writeFileSync(
+        join(src, 'uimori.sqlite.presentation-cache', 'v12-old.json'),
+        '{"old":true}',
+        'utf8'
+      );
+    }
+
+    mkdirSync(join(dst, 'cli-tools', 'agy'), { recursive: true });
+    writeFileSync(join(dst, 'cli-tools', 'agy', 'current.json'), '{"version":"1.6.4"}', 'utf8');
+    mkdirSync(join(dst, 'uimori.sqlite.presentation-cache'), { recursive: true });
+    writeFileSync(
+      join(dst, 'uimori.sqlite.presentation-cache', 'v99-future.json'),
+      '{"stale":true}',
+      'utf8'
+    );
+
+    expect(restoreData(src, dst).integrity).toBe('ok');
+    expect(readFileSync(join(dst, 'cli-tools', 'agy', 'current.json'), 'utf8')).toBe(
+      '{"version":"1.6.4"}'
+    );
+    expect(existsSync(join(dst, 'uimori.sqlite.presentation-cache'))).toBe(false);
+
+    const restored = new Store(current.file);
+    try {
+      expect(restored.chat(backup.chat.id).title).toBe('Backup');
+    } finally {
+      restored.close();
+    }
+  }
+);
