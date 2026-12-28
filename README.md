@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, author notes, scene illustrations, and portable/full backups.
 
-> **Current version `v1.5.6` · DB schema 34**
+> **Current version `v1.6.0` · DB schema 34**
 >
-> Uimori rewrites the built-in `Hermēneía v2.0.0` literary translation preset (auto-upgrading unmodified `v1.3.0` copies once with undo history preserved), unifies translation two-anchor and illustration shared-director cache prefixes, enables default automatic caching on repeated auxiliary calls, registers `GPT-6.3 Astra`, and stabilizes ultra-long-form context compaction with an 85% hysteresis watermark and inherited boundaries. It also adds a zero-install Windows x64 portable bundle, unified multi-file Risu set dropzone and `.risuChat` history import, direct bot-edit shortcuts with return-to-chat navigation, quick role assignment for newly added models, and Basic-tab verbosity controls with wire-parameter tooltips. Upgrades from v1.3.x through v1.5.5 require no manual migration. If you use an older release, check the [upgrade path](docs/UPDATES.md#구형-db-이관-경로) first. Review your writing preset and the work's secret visibility settings before continuing a story. See the [changelog](CHANGELOG.md), [compatibility policy](docs/COMPATIBILITY.md), and [update guide](docs/UPDATES.md).
+> Uimori adds one-click Windows Antigravity helper (`agy.exe`) auto-install and in-app Google OAuth code login alongside zero-install Windows x64 portable bundles, unified multi-file Risu set dropzone and `.risuChat` history import, welcome-screen and Library bot-menu import shortcuts, and quick role assignment for newly added models. It also includes the rewritten `Hermēneía v2.0.0` literary translation preset (auto-upgrading unmodified `v1.3.0` copies once with undo history preserved), unified translation two-anchor and illustration shared-director cache prefixes, default automatic auxiliary caching, `GPT-6.3 Astra` support, and 85% hysteresis context compaction. Upgrades from v1.3.x through v1.5.6 require no manual migration. If you use an older release, check the [upgrade path](docs/UPDATES.md#구형-db-이관-경로) first. Review your writing preset and the work's secret visibility settings before continuing a story. See the [changelog](CHANGELOG.md), [compatibility policy](docs/COMPATIBILITY.md), and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -30,7 +30,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: 64-bit Windows and Chrome or Edge. The required Node.js 26 runtime and built-in SQLite are bundled inside.
 
-1. Download the latest Windows portable archive (`uimori-v1.5.6-win-x64.zip`) from [GitHub Releases](https://github.com/woduseh/Uimori/releases) and extract all files into a folder.
+1. Download the latest Windows portable archive (`uimori-v1.6.0-win-x64.zip`) from [GitHub Releases](https://github.com/woduseh/Uimori/releases) and extract all files into a folder.
 2. Double-click **`Uimori 실행.cmd`** to start the local server and automatically open [http://127.0.0.1:4310](http://127.0.0.1:4310) in your browser (press `Ctrl+C` in the console window to stop).
 3. To upgrade later, stop the server and double-click **`Uimori 업데이트.cmd`** — it snapshots your SQLite DB into `backups/` and swaps only `app/` while keeping `data/` and `backups/` untouched.
 
@@ -38,11 +38,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v1.5.6` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v1.6.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v1.5.6 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v1.6.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
