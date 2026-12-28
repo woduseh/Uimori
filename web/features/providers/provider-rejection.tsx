@@ -9,7 +9,7 @@ const rejectedOptionLabels: Record<RejectedOption, string> = {
   serviceTier: '서비스 등급',
   cache: '프롬프트 캐시',
   structuredOutput: '구조화 출력',
-  verbosity: '응답 길이',
+  verbosity: '응답 상세도',
   reasoningMode: '추론 모드',
   reasoningContext: '추론 컨텍스트',
   model: '모델 ID',

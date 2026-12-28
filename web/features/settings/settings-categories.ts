@@ -171,7 +171,16 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       label: '프로바이더와 모델',
       icon: ConnectionIcon,
       group: 'models',
-      aliases: ['모델 프리셋', '사고 강도', '추론 강도', 'Reasoning Effort', '생성 옵션'],
+      aliases: [
+        '모델 프리셋',
+        '사고 강도',
+        '추론 강도',
+        'Reasoning Effort',
+        '응답 상세도',
+        '응답 길이',
+        'Verbosity',
+        '생성 옵션',
+      ],
       destinations: [
         {
           label: '모델 추가',

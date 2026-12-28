@@ -14,7 +14,7 @@ import {
 } from '../../core/codex-protocol.js';
 import { assertContextBudget } from '../../core/context-budget.js';
 import { type ProviderWebSearch, webSearchSources } from '../../core/helper-web-search.js';
-import type { Connection } from '../../core/product.js';
+import type { Connection, ModelGeneration } from '../../core/product.js';
 import { PROVIDER_REQUEST_MAX_BYTES, requestImages } from '../../core/provider-images.js';
 import {
   type ProviderConnection,
@@ -85,6 +85,13 @@ export {
 };
 
 const runFile = promisify(execFile);
+
+function withCodexVerbosity(
+  base: Record<string, unknown>,
+  verbosity?: ModelGeneration['verbosity']
+): Record<string, unknown> {
+  return verbosity ? { ...base, model_verbosity: verbosity } : base;
+}
 
 export class CodexRuntime implements CodexRuntimeService {
   private readonly home: string;
@@ -549,11 +556,14 @@ export class CodexRuntime implements CodexRuntimeService {
         stablePrefix: built.baseInstructions
           ? JSON.stringify([built.baseInstructions, built.developerInstructions])
           : built.developerInstructions,
-        config: textOnly
-          ? CODEX_TEXT_ONLY_CONFIG
-          : descriptor.builtinTools.webSearch === 'live'
-            ? CODEX_HELPER_CONFIG
-            : CODEX_RUNTIME_CONFIG,
+        config: withCodexVerbosity(
+          textOnly
+            ? CODEX_TEXT_ONLY_CONFIG
+            : descriptor.builtinTools.webSearch === 'live'
+              ? CODEX_HELPER_CONFIG
+              : CODEX_RUNTIME_CONFIG,
+          request.generation?.verbosity
+        ),
         allowedItems: textOnly ? TEXT_ONLY_ITEMS : TEXT_ITEMS,
         ...(request.webSearch
           ? {
@@ -633,8 +643,10 @@ export class CodexRuntime implements CodexRuntimeService {
           request.developerInstructions,
           dynamicTools,
         ]),
-        config:
+        config: withCodexVerbosity(
           (request.role ?? 'helper') === 'helper' ? CODEX_HELPER_CONFIG : CODEX_RUNTIME_CONFIG,
+          request.verbosity
+        ),
         allowedItems: [...TEXT_ITEMS, 'dynamicToolCall'],
         dynamicTools,
         toolNames,
