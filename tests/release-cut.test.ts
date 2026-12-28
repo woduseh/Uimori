@@ -212,11 +212,13 @@ describe('release cut', () => {
     const sample = [
       '> **현재 버전 `v0.73.1` · DB 스키마 30**',
       '1. `v0.73.1` 릴리스가 공개됐는지 확인해요.',
+      'uimori-v0.73.1-win-x64.zip',
       'git clone --branch v0.73.1 --single-branch https://github.com/woduseh/Uimori.git',
     ].join('\n');
     const updated = rewriteReadmeVersionRefs(sample, '1.0.0', 31);
     expect(updated).toContain('**현재 버전 `v1.0.0` · DB 스키마 31**');
     expect(updated).toContain('`v1.0.0` 릴리스가 공개됐는지');
+    expect(updated).toContain('uimori-v1.0.0-win-x64.zip');
     expect(updated).toContain('git clone --branch v1.0.0 ');
   });
 });

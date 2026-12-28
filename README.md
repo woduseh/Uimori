@@ -26,6 +26,16 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 ## Quick start (Windows)
 
+### Option 1. Portable package (recommended · no Git or Node install needed)
+
+**Requirements**: 64-bit Windows and Chrome or Edge. The required Node.js 26 runtime and built-in SQLite are bundled inside.
+
+1. Download the latest Windows portable archive (`uimori-v1.5.5-win-x64.zip`) from [GitHub Releases](https://github.com/woduseh/Uimori/releases) and extract all files into a folder.
+2. Double-click **`Uimori 실행.cmd`** to start the local server and automatically open [http://127.0.0.1:4310](http://127.0.0.1:4310) in your browser (press `Ctrl+C` in the console window to stop).
+3. To upgrade later, stop the server and double-click **`Uimori 업데이트.cmd`** — it snapshots your SQLite DB into `backups/` and swaps only `app/` while keeping `data/` and `backups/` untouched.
+
+### Option 2. Run from source
+
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
 1. Check that the `v1.5.5` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).

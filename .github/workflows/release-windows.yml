@@ -1,0 +1,237 @@
+name: Release Windows Portable Bundle
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      upload_release:
+        description: Upload built win-x64 portable zip to the target GitHub Release
+        type: boolean
+        default: false
+      tag:
+        description: Explicit tag name when running manually (e.g. v1.5.5)
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows-portable:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies and build Uimori
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Resolve target release tag
+        id: meta
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          $rawTag = if ($env:EVENT_NAME -eq 'push') {
+            $env:REF_NAME
+          } elseif ($env:INPUT_TAG) {
+            $env:INPUT_TAG.Trim()
+          } else {
+            "sha-$($env:COMMIT_SHA.Substring(0, 12))"
+          }
+          if ($rawTag -notmatch '^[A-Za-z0-9._-]+$') {
+            throw "Invalid tag format: $rawTag"
+          }
+          "tag=$rawTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Package Windows x64 portable archive
+        shell: pwsh
+        run: |
+          node scripts/pack-windows-portable.mjs --skip-build --tag "${{ steps.meta.outputs.tag }}" --out output/portable
+
+      - name: Smoke-test extracted portable runtime and isolated data boot
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $zipPath = Join-Path $PWD "output/portable/uimori-$tag-win-x64.zip"
+          $shaPath = "$zipPath.sha256"
+          if (-not (Test-Path -LiteralPath $zipPath)) { throw "Missing $zipPath" }
+          if (-not (Test-Path -LiteralPath $shaPath)) { throw "Missing $shaPath" }
+
+          $expectedHash = ((Get-Content -LiteralPath $shaPath -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+          $sha = [System.Security.Cryptography.SHA256]::Create()
+          $stream = [System.IO.File]::OpenRead($zipPath)
+          try {
+            $actualHash = ([System.BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant()
+          } finally {
+            $stream.Dispose()
+            $sha.Dispose()
+          }
+          if ($actualHash -ne $expectedHash) {
+            throw "Portable zip hash mismatch: expected $expectedHash, got $actualHash"
+          }
+
+          $smokeRoot = Join-Path $env:RUNNER_TEMP "uimori-portable-smoke-$tag"
+          if (Test-Path -LiteralPath $smokeRoot) { Remove-Item -LiteralPath $smokeRoot -Recurse -Force }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $smokeRoot)
+
+          $bundleDir = Join-Path $smokeRoot "uimori-$tag-win-x64"
+          $appDir = Join-Path $bundleDir 'app'
+          $nodeExe = Join-Path $appDir 'runtime\node.exe'
+          if (-not (Test-Path -LiteralPath $nodeExe)) { throw "Bundled node.exe missing at $nodeExe" }
+
+          # 1. Native addons & WASM smoke check under bundled node.exe
+          $nativeSmoke = @'
+          import { existsSync } from 'node:fs';
+          import sharp from 'sharp';
+          import { encoding_for_model } from 'tiktoken';
+          import { LuaFactory } from 'wasmoon';
+          import { createNativeRisuCbs } from './dist/server/risu/risu-native-cbs.js';
+
+          for (const rel of [
+            './dist/server/index.js',
+            './dist/web/index.html',
+            './node_modules/@panpka/rapidcbs/dist/rcbs.wasm',
+            './third_party/rapidcbs/LICENSE.txt',
+            './third_party/theme-assets',
+            '../LICENSE',
+            '../THIRD_PARTY_NOTICES.md',
+            '../Uimori 실행.cmd',
+            '../Uimori 업데이트.cmd',
+          ]) {
+            if (!existsSync(rel)) throw new Error(`Missing portable runtime file: ${rel}`);
+          }
+          const webp = await sharp({
+            create: { width: 2, height: 2, channels: 4, background: { r: 12, g: 34, b: 56, alpha: 1 } },
+          }).webp().toBuffer();
+          if (webp.length < 16) throw new Error('sharp WebP smoke failed');
+          const enc = encoding_for_model('gpt-4o');
+          const tokens = enc.encode('Uimori Windows portable smoke');
+          enc.free();
+          if (!tokens.length) throw new Error('tiktoken smoke failed');
+          const factory = new LuaFactory();
+          const lua = await factory.createEngine();
+          try {
+            if ((await lua.doString('return 6 * 7')) !== 42) throw new Error('wasmoon smoke failed');
+          } finally {
+            lua.global.close();
+          }
+          const vars = {};
+          const cbs = createNativeRisuCbs({
+            native: { version: 1, sourceHash: '0'.repeat(64), card: { name: 'Smoke' }, assets: [] },
+            variables: vars,
+            viewport: { width: 390, height: 844 },
+          });
+          const out = cbs.parse('{{#when::1}}ok{{setvar::route::A}}{{:else}}no{{setvar::route::B}}{{/when}}/{{getvar::route}}/{{metadata::mobile}}');
+          if (out !== 'ok/B/1' || vars.route !== 'B') throw new Error(`RapidCBS smoke failed: ${out}`);
+          console.log(JSON.stringify({ ok: true, node: process.version, arch: process.arch, webpBytes: webp.length }));
+          '@
+          Push-Location -LiteralPath $appDir
+          try {
+            $nativeSmoke | & $nodeExe --input-type=module -
+            if ($LASTEXITCODE -ne 0) { throw "Native smoke check exited with $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+
+          # 2. Boot portable launcher headless and verify /api/health + isolated data/uimori.sqlite creation
+          $port = '4391'
+          $env:UIMORI_PORT = $port
+          $env:UIMORI_NO_BROWSER = '1'
+          $env:UIMORI_UPDATE_CHECK = '0'
+          $env:UIMORI_CLI_AUTO_UPDATE = '0'
+          $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+            '-NoProfile',
+            '-ExecutionPolicy', 'Bypass',
+            '-File', (Join-Path $appDir 'launcher\start-portable.ps1'),
+            '-Root', $bundleDir,
+            '-NoBrowser'
+          ) -PassThru -WindowStyle Hidden
+
+          try {
+            $healthy = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Milliseconds 500
+              if ($proc.HasExited) {
+                throw "Portable launcher exited prematurely with code $($proc.ExitCode)"
+              }
+              try {
+                $resp = Invoke-WebRequest -Uri "http://127.0.0.1:$port/api/health" -UseBasicParsing -TimeoutSec 2
+                if ($resp.StatusCode -eq 200) {
+                  $healthy = $true
+                  break
+                }
+              } catch {}
+            }
+            if (-not $healthy) { throw 'Timed out waiting for portable /api/health' }
+            if (-not (Test-Path -LiteralPath (Join-Path $bundleDir 'data\uimori.sqlite'))) {
+              throw 'Expected isolated data\uimori.sqlite to be created'
+            }
+          } finally {
+            if (-not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            }
+            Get-Process -Name 'node' -ErrorAction SilentlyContinue | Where-Object {
+              try { $_.Path -eq $nodeExe } catch { $false }
+            } | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload portable zip workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: uimori-${{ steps.meta.outputs.tag }}-win-x64
+          path: |
+            output/portable/uimori-${{ steps.meta.outputs.tag }}-win-x64.zip
+            output/portable/uimori-${{ steps.meta.outputs.tag }}-win-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Attach portable zip to GitHub Release
+        if: github.event_name == 'push' || inputs.upload_release == true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $zipPath = "output/portable/uimori-$tag-win-x64.zip"
+          $shaPath = "$zipPath.sha256"
+
+          $found = $false
+          for ($i = 0; $i -lt 18; $i++) {
+            gh release view $tag --repo "${{ github.repository }}" *> $null
+            if ($LASTEXITCODE -eq 0) {
+              $found = $true
+              break
+            }
+            Write-Host "Waiting for GitHub Release $tag to be created ($($i + 1)/18)..."
+            Start-Sleep -Seconds 5
+          }
+          if (-not $found) {
+            throw "GitHub Release $tag was not found after waiting 90 seconds."
+          }
+
+          gh release upload $tag $zipPath $shaPath --clobber --repo "${{ github.repository }}"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to upload Windows portable assets to GitHub Release $tag"
+          }
