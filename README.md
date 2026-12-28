@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, author notes, scene illustrations, and portable/full backups.
 
-> **Current version `v1.5.4` · DB schema 34**
+> **Current version `v1.5.5` · DB schema 34**
 >
-> Uimori asks before switching chats when a narrative record is still open for editing. If a document fails to reload while you [discard edits](docs/EDITING.md), your character and relationship drafts stay intact. Upgrades from v1.3.x through v1.5.3 require no manual migration. If you use an older release, check the [upgrade path](docs/UPDATES.md#구형-db-이관-경로) first. Review your writing preset and the work's secret visibility settings before continuing a story. See the [changelog](CHANGELOG.md), [compatibility policy](docs/COMPATIBILITY.md), and [update guide](docs/UPDATES.md).
+> Uimori now guards actual unsaved Directing Board drafts uniformly on chat switches while removing redundant locks and prompts across new narrative records, role model saves, backup file selection, and untouched helper templates. If [discarding edits](docs/EDITING.md) fails to reload a document, the change-review dialog stays open with the error and keeps your drafts intact. Upgrades from v1.3.x through v1.5.4 require no manual migration. If you use an older release, check the [upgrade path](docs/UPDATES.md#구형-db-이관-경로) first. Review your writing preset and the work's secret visibility settings before continuing a story. See the [changelog](CHANGELOG.md), [compatibility policy](docs/COMPATIBILITY.md), and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -28,11 +28,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v1.5.4` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v1.5.5` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v1.5.4 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v1.5.5 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
