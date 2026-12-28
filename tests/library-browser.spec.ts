@@ -1453,6 +1453,37 @@ test('Native work chat attachments preserve titles without index shift and compo
   expect(extraModRes.ok()).toBe(true);
   const extraMod = (await extraModRes.json()) as Content;
 
+  const folderModRes = await request.post('/api/content', {
+    data: {
+      kind: 'module',
+      title: `${prefix} 폴더 소속 모듈`,
+      description: '폴더 필터 검증용 모듈',
+      format: 'native-module-v1',
+      module: createEmptyNativeModule(),
+    },
+  });
+  expect(folderModRes.ok()).toBe(true);
+  const folderMod = (await folderModRes.json()) as Content;
+
+  const folderTitle = `${prefix} 전용 폴더`;
+  const folderRes = await request.post('/api/library/folders', {
+    data: { category: 'module', title: folderTitle },
+  });
+  expect(folderRes.ok()).toBe(true);
+  const moduleFolder = ((await folderRes.json()) as LibraryOrganization).folders.find(
+    (entry) => entry.title === folderTitle
+  )!;
+  const moveRes = await request.post('/api/library/organization/move', {
+    data: {
+      items: [{ kind: 'content', id: folderMod.id }],
+      category: 'module',
+      folderId: moduleFolder.id,
+    },
+  });
+  expect(moveRes.ok()).toBe(true);
+
+  const legacyBot = await createContent(request, `${prefix} 레거시 봇`);
+
   const work = createEmptyNativeWork();
   work.modules = [{ id: requiredMod.id, revision: requiredMod.revision }];
   const botRes = await request.post('/api/content', {
@@ -1488,10 +1519,33 @@ test('Native work chat attachments preserve titles without index shift and compo
 
   const picker = page.getByRole('dialog', { name: '이 채팅의 모듈', exact: true });
   await expect(picker).toBeVisible();
+  await expect(picker.getByRole('radio', { name: '모듈', exact: true })).toBeChecked();
+  await expect(picker.getByRole('button', { name: new RegExp(legacyBot.title) })).toHaveCount(0);
+
   const requiredBtn = picker.getByRole('button', { name: new RegExp(requiredMod.title) });
   await expect(requiredBtn).toBeDisabled();
   await expect(requiredBtn).toContainText('봇 포함');
   expect(packageViews).toEqual(['summary']);
+
+  // Folder filter narrows modules cleanly.
+  const folderSelect = picker.getByLabel('모듈 폴더', { exact: true });
+  await folderSelect.selectOption(moduleFolder.id);
+  await expect(picker.getByRole('button', { name: new RegExp(folderMod.title) })).toBeVisible();
+  await expect(picker.getByRole('button', { name: new RegExp(extraMod.title) })).toHaveCount(0);
+  await folderSelect.selectOption('all');
+
+  // Switching to "모든 자료" exposes legacy Risu cards usable as modules; attaching keeps them visible on the "모듈" tab until removed.
+  await picker.getByRole('radio', { name: '모든 자료', exact: true }).click();
+  const legacyBtn = picker.getByRole('button', { name: new RegExp(legacyBot.title) });
+  await expect(legacyBtn).toBeVisible();
+  await legacyBtn.click();
+  await expect(legacyBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(legacyBtn).toContainText('추가됨');
+  await picker.getByRole('radio', { name: '모듈', exact: true }).click();
+  await expect(legacyBtn).toBeVisible();
+  await expect(legacyBtn).toContainText('봇');
+  await legacyBtn.click();
+  await expect(legacyBtn).toHaveCount(0);
 
   const extraBtn = picker.getByRole('button', { name: new RegExp(extraMod.title) });
   await expect(extraBtn).toHaveAttribute('aria-pressed', 'false');
@@ -1501,7 +1555,8 @@ test('Native work chat attachments preserve titles without index shift and compo
 
   if (visualReview) await captureThemes(picker, info, 'chat-module-picker-active');
 
-  // 2. Jump directly from picker footer to Chat Settings -> 사용 자료 and verify no index shift.
+  // 2. Jump directly from picker footer to Chat Settings -> 사용 자료 and verify no index shift or redundant resolve.
+  const resolvesBeforeSettings = packageViews.length;
   await picker.getByRole('button', { name: '사용 자료에서 자세히 보기', exact: true }).click();
   const settingsDialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
   await expect(settingsDialog).toBeVisible();
@@ -1521,7 +1576,27 @@ test('Native work chat attachments preserve titles without index shift and compo
   await expect(linked.getByText('항해 일지', { exact: true })).toBeVisible();
   await linked.locator('summary').filter({ hasText: '번역 지침, 용어 1개' }).click();
   await expect(linked.getByText('뱃사람의 말투를 살린다.')).toBeVisible();
-  expect(packageViews).toEqual(['summary', 'summary']);
+  expect(packageViews.length).toBe(resolvesBeforeSettings);
+  expect(new Set(packageViews)).toEqual(new Set(['summary']));
+
+  // Bot-required and already-attached modules are excluded from the settings add picker.
+  await attachmentsSection.getByRole('button', { name: '함께 사용하는 모듈', exact: true }).click();
+  const addModuleDialog = page.getByRole('dialog', { name: '함께 사용하는 모듈', exact: true });
+  await expect(addModuleDialog).toBeVisible();
+  await expect(
+    addModuleDialog.getByRole('button', { name: new RegExp(requiredMod.title) })
+  ).toHaveCount(0);
+  await expect(
+    addModuleDialog.getByRole('button', { name: new RegExp(extraMod.title) })
+  ).toHaveCount(0);
+  await expect(
+    addModuleDialog.getByRole('button', { name: new RegExp(folderMod.title) })
+  ).toBeVisible();
+  await addModuleDialog
+    .getByRole('button', { name: '함께 사용하는 모듈 닫기', exact: true })
+    .click();
+  await expect(addModuleDialog).toBeHidden();
+
   await settingsDialog.getByRole('button', { name: '채팅 설정 닫기', exact: true }).click();
   await expect(settingsDialog).toBeHidden();
 
@@ -1595,21 +1670,21 @@ test('ChatModulePicker keeps multi-line choice cards unclipped and non-overlappi
 
     const picker = page.getByRole('dialog', { name: '이 채팅의 모듈', exact: true });
     await expect(picker).toBeVisible();
-    await expect(picker.locator('[data-module-choice]').first()).toBeVisible();
+    await expect(picker.locator('[data-content-choice]').first()).toBeVisible();
 
     const assertChoicesNotSquished = async () => {
-      const metrics = await picker.locator('.chat-module-picker-choices').evaluate((container) => {
-        const buttons = [...container.querySelectorAll<HTMLButtonElement>('[data-module-choice]')];
+      const metrics = await picker.locator('.content-picker-results').evaluate((container) => {
+        const buttons = [...container.querySelectorAll<HTMLButtonElement>('[data-content-choice]')];
         const rows = buttons.map((button) => {
           const rect = button.getBoundingClientRect();
-          const lead = button.querySelector<HTMLElement>('.chat-module-picker-lead');
-          const leadRect = lead ? lead.getBoundingClientRect() : rect;
+          const copy = button.querySelector<HTMLElement>('.content-picker-copy');
+          const copyRect = copy ? copy.getBoundingClientRect() : rect;
           return {
             top: rect.top,
             bottom: rect.bottom,
             height: rect.height,
-            leadTop: leadRect.top,
-            leadBottom: leadRect.bottom,
+            leadTop: copyRect.top,
+            leadBottom: copyRect.bottom,
           };
         });
         return {

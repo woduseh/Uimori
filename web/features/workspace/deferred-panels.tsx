@@ -233,7 +233,13 @@ export const ChatModulePicker = deferredPanel<ComponentProps<typeof ChatModulePi
   }),
   (content, props) =>
     props.open ? (
-      <Dialog open title={'이 채팅의 모듈'} sheet onClose={props.onClose}>
+      <Dialog
+        open
+        title={'이 채팅의 모듈'}
+        sheet
+        className="content-picker-dialog"
+        onClose={props.onClose}
+      >
         {content}
       </Dialog>
     ) : null
