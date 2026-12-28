@@ -1,7 +1,7 @@
 import { narrativeGraphQuery } from './narrative-graph-query.js';
 import { useQuery } from '@tanstack/react-query';
 import { Shuffle } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { NarrativeEntity } from '../../../core/narrative-entities.js';
 import type { NativeOpening } from '../../../core/native-work.js';
 import {
@@ -36,6 +36,7 @@ export type OpeningGalleryProps = {
   allowSingleCardGallery?: boolean;
   previewOpen?: boolean;
   onPreviewOpenChange?: (open: boolean) => void;
+  renderPreview?: (opening: { id: string; title: string }) => ReactNode;
   testId?: string;
 };
 
@@ -75,6 +76,7 @@ export function OpeningGallery({
   allowSingleCardGallery = false,
   previewOpen,
   onPreviewOpenChange,
+  renderPreview,
   testId,
 }: OpeningGalleryProps) {
   const [internalExpanded, setInternalExpanded] = useState(false);
@@ -238,7 +240,17 @@ export function OpeningGallery({
                   className="package-start-preview-body new-story-opening-full"
                   aria-label={'첫 메시지 전체 미리보기'}
                 >
-                  <RisuStartPreview content={content} startId={value} userName={userName} />
+                  {renderPreview ? (
+                    renderPreview({
+                      id: value,
+                      title:
+                        selectedHiddenOpening?.title ??
+                        starts.find((item) => item.id === value)?.title ??
+                        '',
+                    })
+                  ) : (
+                    <RisuStartPreview content={content} startId={value} userName={userName} />
+                  )}
                 </div>
               )}
             </details>
@@ -454,11 +466,15 @@ export function OpeningGallery({
                 className="package-start-preview-body new-story-opening-full"
                 aria-label={'첫 메시지 전체 미리보기'}
               >
-                <RisuStartPreview
-                  content={content}
-                  startId={selectedOpening.id}
-                  userName={userName}
-                />
+                {renderPreview ? (
+                  renderPreview({ id: selectedOpening.id, title: selectedOpening.title })
+                ) : (
+                  <RisuStartPreview
+                    content={content}
+                    startId={selectedOpening.id}
+                    userName={userName}
+                  />
+                )}
               </div>
             )}
           </details>

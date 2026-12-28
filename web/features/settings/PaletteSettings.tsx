@@ -160,14 +160,20 @@ export function usePaletteLibrary() {
 
 export function PaletteEditor({
   library,
+  mode: controlledMode,
+  onModeChange,
   disabled = false,
 }: {
   library: PaletteLibrary;
+  mode?: 'light' | 'dark';
+  onModeChange?: (mode: 'light' | 'dark') => void;
   disabled?: boolean;
 }) {
   const state = useThemes();
   const { draft, setDraft, dirty, busy, error, deleting, setDeleting } = library;
-  const [mode, setMode] = useState<'light' | 'dark'>('light');
+  const [localMode, setLocalMode] = useState<'light' | 'dark'>('light');
+  const mode = controlledMode ?? localMode;
+  const setMode = onModeChange ?? setLocalMode;
   const [discarding, setDiscarding] = useState(false);
   function setColor(key: (typeof THEME_COLOR_KEYS)[number], value: string) {
     setDraft((current) => {

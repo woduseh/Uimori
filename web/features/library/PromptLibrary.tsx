@@ -504,10 +504,20 @@ ${warnings[1]}`
         <button
           type="button"
           className="library-open-content"
-          aria-label={`${item.title} 프롬프트 편집`}
+          aria-label={selecting ? `${item.title} 선택 전환` : `${item.title} 프롬프트 편집`}
           aria-describedby={isDefault ? badgeId : undefined}
           disabled={busy}
-          onClick={() => void editPreset(item)}
+          onClick={() => {
+            if (selecting) {
+              setSelection((current) =>
+                current.includes(item.id)
+                  ? current.filter((id) => id !== item.id)
+                  : [...current, item.id]
+              );
+              return;
+            }
+            void editPreset(item);
+          }}
         >
           <span className="library-prompt-icon" aria-hidden="true">
             <PromptIcon size={20} />
@@ -936,7 +946,7 @@ ${warnings[1]}`
                   <LibraryFolderSection
                     folder={selectedFolder}
                     title={selectedFolder.title}
-                    count={counts[selectedFolder.id] ?? 0}
+                    count={ordered.length}
                     menu={
                       !selecting && (
                         <LibraryItemMenu title={`${selectedFolder.title} 폴더 메뉴`}>

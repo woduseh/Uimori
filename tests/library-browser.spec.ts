@@ -4,6 +4,7 @@ import { test, expect, type APIRequestContext, type Page, type Locator } from '@
 import type { ChatOptionState } from '../core/chat-options.js';
 import type { AcpSession, AcpStatus } from '../core/acp.js';
 import type { Content, Library, PromptPreset } from '../core/product.js';
+import { createEmptyNativeCreativeProgram } from '../core/native-creative-program.js';
 import { createEmptyNativeModule } from '../core/native-module.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { type LibraryOrganization, type LibraryFolder } from '../core/library-organization.js';
@@ -1881,4 +1882,117 @@ test('installs opt-in Sherlock Holmes starter work without API keys and opens re
   const recap = directingPanel.getByTestId('narrative-recap-card');
   await expect(recap).toBeVisible();
   await expect(recap).toContainText('주인 모를 결혼반지의 출처');
+});
+
+test('P0 UI guards: native prompt backup, prompt selection click, bookmark access without rail, reading sheet links and empty story UI theme button', async ({
+  page,
+  request,
+}) => {
+  const prefix = `P0GUARD ${Date.now()}`;
+  const createdIds: { kind: 'content' | 'prompt'; id: string }[] = [];
+  try {
+    // 1. Native prompt preset shows .uimori backup button and PromptLibrary selection mode toggles instead of opening editor.
+    const promptRes = await request.post('/api/prompt-presets', {
+      data: {
+        role: 'main',
+        title: `${prefix} 네이티브 창작 프롬프트`,
+        program: createEmptyNativeCreativeProgram(),
+        values: {},
+      },
+    });
+    expect(promptRes.ok(), await promptRes.text()).toBe(true);
+    const nativePrompt = (await promptRes.json()) as { id: string; title: string };
+    createdIds.push({ kind: 'prompt', id: nativePrompt.id });
+
+    const work = createEmptyNativeWork();
+    work.openings = [{ id: 'open-1', title: '시작 장면', textMd: '첫 문장이 시작된다.' }];
+    const botRes = await request.post('/api/content', {
+      data: {
+        kind: 'bot',
+        title: `${prefix} 작품`,
+        description: 'P0 회귀 테스트 작품',
+        format: 'native-work-v1',
+        work,
+      },
+    });
+    expect(botRes.ok(), await botRes.text()).toBe(true);
+    const bot = (await botRes.json()) as Content;
+    createdIds.push({ kind: 'content', id: bot.id });
+
+    const chatRes = await request.post('/api/chats', {
+      data: {
+        title: bot.title,
+        botId: bot.id,
+        nativeStart: {
+          packageRevision: bot.revision,
+          startId: 'open-1',
+          idempotencyKey: prefix,
+        },
+      },
+    });
+    expect(chatRes.ok(), await chatRes.text()).toBe(true);
+    const chat = (await chatRes.json()) as { id: string };
+
+    await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+    await page.goto('/');
+
+    // Check PromptLibrary selection mode click + native prompt .uimori backup button.
+    await page.getByRole('button', { name: '프롬프트', exact: true }).click();
+    const promptPanel = page.locator('#prompt-results');
+    await expect(promptPanel).toBeVisible();
+    await page.getByRole('button', { name: '선택', exact: true }).click();
+    await promptPanel
+      .getByRole('button', { name: `${nativePrompt.title} 선택 전환`, exact: true })
+      .click();
+    await expect(
+      promptPanel.locator(`[data-library-item-id="${nativePrompt.id}"]`)
+    ).toHaveAttribute('data-selected', 'true');
+    await page.getByRole('button', { name: '완료', exact: true }).click();
+    await promptPanel
+      .getByRole('button', { name: `${nativePrompt.title} 프롬프트 편집`, exact: true })
+      .click();
+    const studio = page.locator('.editor-studio');
+    await studio.getByLabel('프롬프트 관리', { exact: true }).click();
+    await expect(studio.getByRole('button', { name: '자료 백업', exact: true })).toBeVisible();
+
+    // 2. Open chat, disable Scene Navigator rail, verify 장면 목록 및 책갈피 + Reading sheet links + Story UI empty-state button.
+    await page.goto(`/?chat=${chat.id}`);
+    const chatMenu = page.locator('.chat-menu');
+    await chatMenu.locator('summary').click();
+    await chatMenu.getByRole('button', { name: '읽기 설정', exact: true }).click();
+    const readingDialog = page.getByRole('dialog', { name: '읽기 설정', exact: true });
+    await expect(readingDialog).toBeVisible();
+    await expect(
+      readingDialog.getByRole('combobox', { name: '색상 팔레트' }).locator('option').first()
+    ).toHaveText('레이아웃 원래 색상');
+
+    const navSwitch = readingDialog.getByRole('switch', { name: '장면 내비게이터' });
+    if (await navSwitch.isChecked()) await navSwitch.click();
+    await expect(page.getByRole('navigation', { name: '장면 탐색' })).toHaveCount(0);
+
+    // Clicking 글꼴 등록과 관리 jumps to App Settings -> 테마와 색상 -> 글꼴 (verifying onOpenThemes is wired).
+    await readingDialog.getByRole('button', { name: /글꼴.*관리/u }).click();
+    const settingsDialog = page.getByRole('dialog', { name: '설정', exact: true });
+    await expect(settingsDialog).toBeVisible();
+    await settingsDialog.getByRole('tab', { name: '이야기 UI', exact: true }).click();
+    await expect(
+      settingsDialog.getByRole('button', { name: '이야기 UI 테마 만들기', exact: true })
+    ).toBeVisible();
+    await settingsDialog.getByRole('button', { name: '설정 닫기', exact: true }).click();
+    await expect(settingsDialog).toBeHidden();
+
+    // With Scene Navigator rail hidden, Chat Menu still opens 장면 목록 (containing 책갈피).
+    await chatMenu.locator('summary').click();
+    await chatMenu.getByTestId('chat-menu-scene-list').click();
+    const sceneDialog = page.getByRole('dialog', { name: '장면 목록', exact: true });
+    await expect(sceneDialog).toBeVisible();
+    await expect(sceneDialog.getByText('책갈피', { exact: true })).toBeVisible();
+    await sceneDialog.getByRole('button', { name: '장면 목록 닫기', exact: true }).click();
+  } finally {
+    for (const item of createdIds.reverse()) {
+      await request.delete(
+        item.kind === 'prompt' ? `/api/prompt-presets/${item.id}` : `/api/content/${item.id}`
+      );
+    }
+  }
 });

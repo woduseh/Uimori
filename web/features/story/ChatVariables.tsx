@@ -7,6 +7,10 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../ui/SaveButton.js';
+import {
+  useSettingsSaveHandler,
+  type SettingsSaveRegistration,
+} from '../settings/useSettingsSaveHandler.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatVariableState } from '../../../core/chat-variables.js';
 import type { PromptControl } from '../../../core/risu-prompt.js';
@@ -55,6 +59,9 @@ type Props = {
   active?: boolean;
   refreshKey?: unknown;
   onChange?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  onSaveHandlerChange?: SettingsSaveRegistration;
+  onDiscardHandlerChange?: SettingsSaveRegistration;
 };
 
 const encodeValues = (values: Record<string, string>) => JSON.stringify(values, null, 2);
@@ -88,7 +95,15 @@ function rememberDraft(key: string, value: Draft | null) {
   else sessionStorage.removeItem(key);
 }
 
-export function ChatVariables({ chatId, active = true, refreshKey, onChange }: Props) {
+export function ChatVariables({
+  chatId,
+  active = true,
+  refreshKey,
+  onChange,
+  onDirtyChange,
+  onSaveHandlerChange,
+  onDiscardHandlerChange,
+}: Props) {
   const queryClient = useQueryClient();
   const storageKey = storageKeys.chatVariableDraft(chatId);
   const [draft, setDraft] = useState<Draft | null>(() => readDraft(storageKey));
@@ -152,21 +167,23 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
     setNotice(null);
   }
 
-  async function save() {
-    if (!view || !draft || saveAction.isRunning()) return;
+  async function save(): Promise<boolean> {
+    if (!view || !draft) return true;
+    if (saveAction.isRunning()) return false;
     const parsed = parseValues(draft.text);
     if (!parsed) {
       setError('키와 문자열 값으로만 이루어진 JSON 객체를 입력해 주세요.');
-      return;
+      return false;
     }
     const conflict = draft.revision !== view.revision || draft.sourceHash !== view.sourceHash;
-    if (conflict) return;
+    if (conflict) return false;
     const body: SaveBody = {
       expectedRevision: draft.revision,
       expectedSourceHash: draft.sourceHash,
       idempotencyKey: crypto.randomUUID(),
       values: parsed,
     };
+    let savedOk = false;
     await saveAction.run(async () => {
       setNotice(null);
       try {
@@ -182,6 +199,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
         } catch {}
         setNotice('채팅 변수를 저장했어요. 다음 생성부터 적용해요.');
         onChange?.();
+        savedOk = true;
       } catch (cause) {
         if (!saveAction.isMounted()) return;
         if (cause instanceof ApiError && cause.status === 409) {
@@ -191,6 +209,15 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
         throw cause;
       }
     });
+    return savedOk;
+  }
+
+  function discardDraft() {
+    setDraft(null);
+    try {
+      rememberDraft(storageKey, null);
+    } catch {}
+    setError(null);
   }
 
   const parsed = draft ? parseValues(draft.text) : null;
@@ -199,6 +226,16 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
   );
   const text = draft?.text ?? (view ? encodeValues(view.values) : '{}');
   const dirty = Boolean(draft && view && draft.text !== encodeValues(view.values));
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+  useSettingsSaveHandler(onSaveHandlerChange, save);
+  useSettingsSaveHandler(onDiscardHandlerChange, async () => {
+    discardDraft();
+    return true;
+  });
 
   const overrides = draft ? parsed : (view?.values ?? {});
   const showJson = raw || Boolean(draft && !parsed);

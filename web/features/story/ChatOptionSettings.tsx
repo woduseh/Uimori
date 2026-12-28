@@ -6,8 +6,13 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
   isNativeCreativeProgram,
+  isNativePromptProgram,
   type MainWritingProgram,
 } from '../../../core/native-creative-program.js';
+import {
+  nativeRisuToggleItems,
+  type NativeRisuToggleItem,
+} from '../../../core/risu-native-preset.js';
 import {
   decodeMultiPromptValue,
   decodeSelectCustomPromptValue,
@@ -423,15 +428,34 @@ function SelectiveValues({
   }
   if (!definitions.length) return <p className="muted">이 프롬프트에 조정할 옵션이 없어요.</p>;
   const words = getScopeWords()[mode];
-  const groups = new Map<string, PromptControl[]>();
-  for (const control of definitions) {
-    const group = control.group?.trim() ?? '';
-    groups.set(group, [...(groups.get(group) ?? []), control]);
+  const defById = new Map(definitions.map((control) => [control.id, control]));
+  let rawItems: NativeRisuToggleItem[];
+  if (isNativePromptProgram(program)) {
+    rawItems = definitions.map((control): NativeRisuToggleItem => ({ type: 'control', control }));
+  } else {
+    const declaration = program.nativeRisuPreset.preset.customPromptTemplateToggle;
+    try {
+      rawItems = nativeRisuToggleItems(typeof declaration === 'string' ? declaration : '').flatMap(
+        (item): NativeRisuToggleItem[] => {
+          if (item.type !== 'control') return [item];
+          const matched = defById.get(item.control.id);
+          return matched ? [{ type: 'control', control: matched }] : [];
+        }
+      );
+    } catch {
+      rawItems = definitions.map((control): NativeRisuToggleItem => ({ type: 'control', control }));
+    }
+  }
+  const groups = new Map<string, NativeRisuToggleItem[]>();
+  for (const item of rawItems) {
+    const group =
+      item.type === 'control' ? (item.control.group?.trim() ?? '') : (item.group?.trim() ?? '');
+    groups.set(group, [...(groups.get(group) ?? []), item]);
   }
   const row = (control: PromptControl) => {
     const selected = Object.hasOwn(values, control.id);
     const current = reconciledValues[control.id]!;
-    const live = control.type === 'boolean' || selected;
+    const live = control.type === 'boolean' || control.input === 'switch' || selected;
     return (
       <div key={control.id} className="chat-option-choice" data-scoped={String(selected)}>
         {live ? (
@@ -477,26 +501,49 @@ function SelectiveValues({
   return (
     <div className="chat-selective-values">
       {[...groups].map(([group, items]) => {
-        const scoped = items.filter((control) => Object.hasOwn(values, control.id)).length;
+        const groupControls = items.filter(
+          (item): item is Extract<NativeRisuToggleItem, { type: 'control' }> =>
+            item.type === 'control'
+        );
+        if (!groupControls.length) return null;
+        const scoped = groupControls.filter((item) =>
+          Object.hasOwn(values, item.control.id)
+        ).length;
         return (
           <PromptOptionGroup
             key={group}
-            identity={`chat:fixed:${group}`}
+            identity={`chat:${mode}:${group}`}
             className="chat-option-group"
             summary={
               <>
-                <span className="chat-option-group-name">
-                  {items[0]?.group?.trim() || '기본 설정'}
-                </span>
+                <span className="chat-option-group-name">{group || '기본 설정'}</span>
                 <span className="chat-option-group-count">
                   {scoped > 0
-                    ? `${formatNumber(Number(scoped))}개 지정, 전체 ${formatNumber(Number(items.length))}개`
-                    : `${formatNumber(Number(items.length))}개`}
+                    ? `${formatNumber(Number(scoped))}개 지정, 전체 ${formatNumber(Number(groupControls.length))}개`
+                    : `${formatNumber(Number(groupControls.length))}개`}
                 </span>
               </>
             }
           >
-            <div className="chat-option-group-body">{items.map(row)}</div>
+            <div className="chat-option-group-body">
+              {items.map((item, index) =>
+                item.type === 'control' ? (
+                  row(item.control)
+                ) : item.type === 'caption' ? (
+                  <p className="prompt-option-caption" key={`caption:${group}:${index}`}>
+                    {item.label}
+                  </p>
+                ) : (
+                  <div
+                    className="prompt-option-divider"
+                    role="separator"
+                    key={`divider:${group}:${index}`}
+                  >
+                    {item.label && <span>{item.label}</span>}
+                  </div>
+                )
+              )}
+            </div>
           </PromptOptionGroup>
         );
       })}

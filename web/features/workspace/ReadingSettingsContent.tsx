@@ -53,6 +53,8 @@ export function ReadingSettingsContent({
   const themes = useThemes();
   const [paletteBusy, setPaletteBusy] = useState(false);
   const [paletteError, setPaletteError] = useState<string | null>(null);
+  const [fontBusy, setFontBusy] = useState(false);
+  const [fontError, setFontError] = useState<string | null>(null);
   const selectedPaletteId = themes.catalog.preferences.defaultPaletteId ?? THEME_PALETTE_ID;
   const activePaletteId = resolvePaletteId(themes.catalog, themes.scope);
   const activePaletteOverride = activePaletteId !== selectedPaletteId;
@@ -64,16 +66,34 @@ export function ReadingSettingsContent({
         : null;
   const activePaletteTitle =
     activePaletteId === THEME_PALETTE_ID
-      ? '테마 기본 색상'
+      ? '레이아웃 원래 색상'
       : (() => {
           const found = themes.catalog.palettes.find((item) => item.id === activePaletteId);
           return found ? paletteText(found).title : '개별 색상 팔레트';
         })();
-  const registeredReaderFont = fonts.catalog?.fonts.find(
+  const registeredFonts = fonts.catalog?.fonts ?? [];
+  const registeredReaderFont = registeredFonts.find(
     (item) => item.id === fonts.catalog?.preferences.readerFontId
   );
 
   const activeReaderFont = fonts.readerFamily ? registeredReaderFont : undefined;
+
+  async function selectReaderFont(readerFontId: string | null) {
+    if (fontBusy || !fonts.catalog) return;
+    setFontBusy(true);
+    setFontError(null);
+    try {
+      const preferences = await callEndpoint(appearanceEndpoints.selectFonts, {
+        appFontId: fonts.catalog.preferences.appFontId,
+        readerFontId,
+      });
+      fonts.accept({ ...fonts.catalog, preferences });
+    } catch (caught) {
+      setFontError(toUiMessage(caught, '본문 등록 글꼴을 바꾸지 못했어요.'));
+    } finally {
+      setFontBusy(false);
+    }
+  }
 
   async function selectPalette(paletteId: string) {
     if (paletteBusy) return;
@@ -100,6 +120,7 @@ export function ReadingSettingsContent({
           <h3 data-setting="basicView">{'기본 보기'}</h3>
         </header>
         {paletteError && <NoticeBanner tone="error">{paletteError}</NoticeBanner>}
+        {fontError && <NoticeBanner tone="error">{fontError}</NoticeBanner>}
         <div className="settings-group-body reading-settings-rows">
           <label className="settings-row">
             <span className="settings-row-copy">
@@ -126,7 +147,7 @@ export function ReadingSettingsContent({
                 disabled={themes.disabled || themes.loading || paletteBusy}
                 onChange={(event) => void selectPalette(event.target.value)}
               >
-                <option value={THEME_PALETTE_ID}>{'테마 기본 색상: 고서관 (우이)'}</option>
+                <option value={THEME_PALETTE_ID}>{'레이아웃 원래 색상'}</option>
                 {themes.catalog.palettes.map((item) => (
                   <option key={item.id} value={item.id}>
                     {paletteText(item).title}
@@ -135,6 +156,29 @@ export function ReadingSettingsContent({
               </select>
             </span>
           </label>
+          {registeredFonts.length > 0 && (
+            <label className="settings-row">
+              <span className="settings-row-copy">
+                <span className="setting-label">{'본문 등록 글꼴'}</span>
+                <small>{'등록한 글꼴을 바로 적용하거나 기본 글꼴로 되돌려요.'}</small>
+              </span>
+              <span className="settings-row-control">
+                <select
+                  aria-label={'본문 등록 글꼴'}
+                  value={fonts.catalog?.preferences.readerFontId ?? ''}
+                  disabled={themes.disabled || fonts.loading || fontBusy}
+                  onChange={(event) => void selectReaderFont(event.target.value || null)}
+                >
+                  <option value="">{'기본 글꼴'}</option>
+                  {registeredFonts.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.title}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            </label>
+          )}
           <div className="settings-row reading-font-row">
             <span className="settings-row-copy">
               <span className="reading-font-title">

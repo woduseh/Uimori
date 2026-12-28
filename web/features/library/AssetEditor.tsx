@@ -14,7 +14,7 @@ import { ImageAddIcon } from '../../ui/ui-icons.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import '../../ui/settings-actions.css';
 import type { Asset } from '../../../core/product.js';
-import { chatEndpoints } from '#contracts';
+import { chatEndpoints, IMAGE_INPUT_MAX_BYTES } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { useAction } from '../../lib/useAction.js';
@@ -83,9 +83,11 @@ export function AssetEditor({
       onError(null);
       if (
         !PACKAGE_IMAGE_MIMES.includes(file.type as (typeof PACKAGE_IMAGE_MIMES)[number]) ||
-        file.size > 90 * 1024 * 1024
+        file.size > IMAGE_INPUT_MAX_BYTES
       )
-        throw new UiError('90MiB 이하 이미지 파일을 선택해 주세요. 저장할 때 WebP로 변환해요.');
+        throw new UiError(
+          `${formatNumber(IMAGE_INPUT_MAX_BYTES / (1024 * 1024))}MiB 이하 이미지 파일을 선택해 주세요. 저장할 때 WebP로 변환해요.`
+        );
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]);
@@ -186,7 +188,7 @@ export function AssetEditor({
               ref={fileInput}
               aria-label={'이미지 파일'}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
+              accept={PACKAGE_IMAGE_MIMES.join(',')}
               required
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             />

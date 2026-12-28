@@ -34,6 +34,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   onTarget,
   onLatest,
   compact = false,
+  showRail = !compact,
   progressEnabled,
   progressHost,
   onLatestVisibilityChange,
@@ -50,6 +51,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   onTarget?: (target: ReaderTarget) => void;
   onLatest: () => void;
   compact?: boolean;
+  showRail?: boolean;
   progressEnabled: boolean;
   progressHost: HTMLSpanElement | null;
   onLatestVisibilityChange?: (visible: boolean) => void;
@@ -250,7 +252,7 @@ export const SceneNavigator = memo(function SceneNavigator({
       }
       onClose={() => setOpen(false)}
       onAfterClose={() => {
-        (compact ? compactListOpener?.current : railListOpener.current)?.focus({
+        (compact ? compactListOpener?.current : showRail ? railListOpener.current : null)?.focus({
           preventScroll: true,
         });
       }}
@@ -398,7 +400,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   return (
     <>
       {compact && !open && progress}
-      {!compact && (
+      {!compact && showRail && (
         <nav className="scene-navigator" aria-label={'장면 탐색'}>
           <button
             type="button"

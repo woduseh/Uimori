@@ -125,7 +125,7 @@ function SceneNavigatorHost() {
     if (s.selected) void s.refresh(s.selected);
   });
 
-  if (!s.detail || (!compact && !showSceneNavigator)) return null;
+  if (!s.detail) return null;
   return (
     <SceneNavigator
       key={s.viewKey}
@@ -136,6 +136,7 @@ function SceneNavigatorHost() {
       onSelect={s.chooseSource}
       onLatest={s.chooseLatest}
       compact={compact}
+      showRail={!compact && showSceneNavigator}
       progressEnabled={showSceneNavigator && !sourceEditing}
       onLatestVisibilityChange={compact ? updateLatestPosition : undefined}
       listOpen={sceneList}

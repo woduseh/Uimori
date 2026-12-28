@@ -26,6 +26,7 @@ import {
   FocusExitIcon,
   HelperIcon,
   ImagesIcon,
+  ListIcon,
   OptionsIcon,
   PinIcon,
   ReadingFontIcon,
@@ -446,6 +447,20 @@ export function StoryWorkspaceHeader() {
                   >
                     <Compass size={18} aria-hidden="true" />
                     {'캐릭터 온보딩'}
+                  </button>
+                )}
+                {s.detail && sceneCount > 0 && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    data-testid="chat-menu-scene-list"
+                    onClick={(event) => {
+                      actions.fromChatMenu(event);
+                      setSceneList(true);
+                    }}
+                  >
+                    <ListIcon size={18} aria-hidden="true" />
+                    {'장면 목록 및 책갈피'}
                   </button>
                 )}
                 {s.detail && (

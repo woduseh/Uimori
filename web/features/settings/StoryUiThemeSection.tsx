@@ -133,7 +133,6 @@ export function StoryUiThemeSection({
 }) {
   const { disabled, loading, onEdit } = actions;
   const canChooseBotStoryUi = Boolean(selectedBot);
-  if (themes.length === 0 && !canChooseBotStoryUi) return null;
   const selectedTheme =
     canChooseBotStoryUi && selectedStoryUiId
       ? themes.find((theme) => theme.id === selectedStoryUiId)
