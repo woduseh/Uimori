@@ -11,7 +11,7 @@
 
 > **현재 버전 `v1.6.0` · DB 스키마 34**
 >
-> Windows 무설치 포터블 환경의 Antigravity 도우미(`agy.exe`) 원클릭 자동 설치 및 앱 내 Google OAuth 코드 로그인을 연결하고, 첫 화면 온보딩 `Risu 파일 가져오기`와 서재 봇 메뉴 `이 봇으로 본문 가져오기` 동선을 보강했어요. 아울러 `Hermēneía v2.0.0` 재작성(미수정 `v1.3.0` 사본 1회 자동 승격), 번역 2-앵커·삽화 공통 디렉터 프리픽스·반복 보조 호출 자동 캐싱, `GPT-6.3 Astra` 지원, 초장편 85% 히스테리시스 절삭 경계 승계, Risu 다중 파일 세트 드롭존·`.risuChat` 대화 가져오기와 새 모델 빠른 역할 배정을 포함해요. v1.3.x부터 v1.5.6까지는 별도 이관이 필요 없어요. 이전 버전에서 업데이트한다면 [DB 이관 경로](docs/UPDATES.md#구형-db-이관-경로)를 먼저 확인하고 첫 집필 전에 창작 프롬프트와 작품의 인식 경계를 살펴보세요. [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md) · [업데이트 안내](docs/UPDATES.md)
+> RisuAI에서 내보낸 **사용자 페르소나 PNG**를 서재에 바로 가져오세요. 대화 JSON을 가져올 때는 길이 한도와 제외되는 항목을 미리 확인할 수 있어요. **Windows 포터블은 업데이트 전 전체 작업실 백업을 내려받으세요.** 기존 업데이터로 만든 사전 스냅샷에는 외부 이미지가 빠질 수 있어요. [업데이트와 복구](docs/UPDATES.md) · [변경 이력](CHANGELOG.md) · [호환성 정책](docs/COMPATIBILITY.md)
 
 ## 화면 미리보기
 
@@ -29,7 +29,7 @@
 
 1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 최신 Windows 무설치 압축 파일(`uimori-v1.6.0-win-x64.zip`)을 내려받아 원하는 폴더에 **모두 압축 해제**해요.
 2. 폴더 안의 **`Uimori 실행.cmd`**를 더블클릭하면 서버가 켜지고 브라우저에서 [로컬 앱](http://127.0.0.1:4310)이 자동으로 열려요 (종료할 때는 실행 창에서 `Ctrl+C`).
-3. 새 버전이 나오면 서버를 종료한 뒤 **`Uimori 업데이트.cmd`**를 더블클릭해요. 원고·서재(`data/`)와 백업(`backups/`)은 그대로 보존한 채 앱 런타임(`app/`)만 최신 릴리스로 안전하게 교체해요.
+3. 업데이트 전 **설정 → 백업과 복원 → 백업 다운로드**로 작업실 사본을 보관해요. 서버를 종료한 뒤 **`Uimori 업데이트.cmd`**를 더블클릭하면 `data/`와 기존 `backups/`를 유지하면서 `app/`과 실행 파일·안내문 등을 갱신해요. [포터블 업데이트와 복구](docs/UPDATES.md#수동-릴리스-업데이트)
 
 ### 방법 2. 소스에서 직접 실행
 
@@ -72,7 +72,7 @@
 
 ### 개인 구독으로 도우미·에이전트 실행 (선택)
 
-인앱 도우미는 **Antigravity (`agy acp`)**를 지원하며, **Codex (ChatGPT 구독)**는 모델·삽화 프로바이더로 함께 사용할 수 있어요. 사용할 서버 실행기를 준비한 뒤([Codex 연결 안내](docs/CODEX.md), [Antigravity ACP 도우미 연결](docs/SELF-HOST.md#antigravity-acp-도우미-연결)) **설정 → 에이전트와 구독**에서 로그인, 구독 할당량, NovelAI 삽화 구독, CLI 자동 업데이트(`agy`·`codex`)를 한곳에서 관리해요.
+**설정 → 에이전트와 구독**에서 [Antigravity 도우미](docs/SELF-HOST.md#antigravity-acp-도우미-연결)를 연결해요. 실행기가 없으면 **도우미 실행기 자동 설치**를 누르고 **Google 계정으로 로그인**을 진행하세요. [Codex (ChatGPT 구독)](docs/CODEX.md)는 모델·삽화 프로바이더로 사용할 수 있어요. 같은 화면에서 구독 할당량과 NovelAI 삽화 구독, CLI 자동 업데이트도 관리해요.
 
 ## 개인 Linux 서버에서 사용
 
@@ -132,9 +132,9 @@ RisuAI 카드·모듈·프리셋을 평문 폴더로 편집할 때는 [우이후
 
 **DB와 백업**
 
-- 기본 DB는 `.local/uimori.sqlite`예요.
-- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 34) DB는 바로 열고, 기존 스키마 30~33 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 34로 업그레이드해요. 스키마 29 이하의 작업실은 [시작 스키마에 맞는 중간 버전](docs/UPDATES.md#구형-db-이관-경로)을 거쳐야 해요. 전체 작업실 복원(`npm run backup:restore`)은 스키마 30~34 백업을 지원하고, 개별 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 구형 DB 백업은 당시 앱 버전과 함께 보관해요.
-- **설정 → 백업과 복원**에서 SQLite 백업을 저장하고, 전체 작업실 복원은 `npm run backup:restore`([복원 절차](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기))로 사본을 검증해 준비해요. 개별 자료와 채팅은 새 사본으로 가져올 수 있어요. [백업·격리 DB 사용법](docs/USAGE.md)
+- 기본 DB는 Windows 포터블에서 `data/uimori.sqlite`, 소스 실행 시 `.local/uimori.sqlite`, Compose 컨테이너 안에서 `/data/uimori.sqlite`예요. `UIMORI_DB`를 지정했다면 그 경로를 확인하세요.
+- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 34) DB는 바로 열고, 기존 스키마 30~33 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 34로 업그레이드해요. 스키마 29 이하의 작업실은 [시작 스키마에 맞는 중간 버전](docs/UPDATES.md#구형-db-이관-경로)을 거쳐야 해요. 전체 작업실 복원은 스키마 30~34 백업을 지원하고, 개별 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 구형 DB 백업은 당시 앱 버전과 함께 보관해요.
+- **설정 → 백업과 복원**에서 내려받은 SQLite 백업은 [새 폴더에 복원](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)해요. 포터블은 내장 Node로, 소스 설치는 `npm run backup:restore`로 사본을 검증해요. 개별 자료와 채팅은 앱에서 새 사본으로 가져올 수 있어요. [백업·격리 DB 사용법](docs/USAGE.md)
 - 테스트용 개발 DB를 초기화하려면 서버를 종료한 뒤 `npm run reset:dev`를 실행해요.
 
 **접속**

@@ -1,9 +1,10 @@
 # Risu 자료와 native JSON 가져오기
 
-Uimori는 RisuAI 생태계의 캐릭터 카드, 모듈, 프롬프트 프리셋을 별도의 변환 없이 원문(native JSON) 그대로 읽고 실행해요. 새로 가져온 봇·모듈과 Risu 런타임 훅(스크립트·정규식·배경 HTML·토글 등)이 있는 페르소나는 `RisuContent.nativeRisu` 문서를 실행과 편집의 기준으로 삼으며, CBS·정규식·트리거·Lua 스크립트를 독자적인 DSL로 번역하지 않고 원래 문법 그대로 유지해요. 반면 Risu 런타임 훅이 없는 일반 페르소나 카드는 가져오기 시 자동으로 경량 네이티브 페르소나(`native-persona-v1`)로 무손실 변환해 저장해요. [라이선스와 원본 고지](../THIRD_PARTY_NOTICES.md)도 보존해요.
+Uimori는 RisuAI의 캐릭터 카드, 사용자 페르소나 PNG, 모듈, 프롬프트 프리셋을 가져올 수 있어요. Risu 형식으로 저장하는 자료는 원문 JSON과 CBS·정규식·트리거·Lua를 사용해요. [라이선스와 원본 고지](../THIRD_PARTY_NOTICES.md)도 보존해요.
 
 ## 가져올 수 있는 자료
 
+- **사용자 페르소나 PNG**는 RisuAI의 페르소나 설정에서 내보낸 `.png` 파일이에요. PNG 안의 `persona` 데이터를 인식해요.
 - **캐릭터 카드 (봇·페르소나)**: Character Card v3(CCv3)와 v2(CCv2, PNG `chara` 청크·평면 JSON 포함, 가져올 때 CCv3로 정규화) 형식의 `.charx`, CHARX-JPEG(`.jpg`·`.jpeg`), `.png`, `.json` 파일을 가져올 수 있어요.
 - **모듈**: 독립 `.risum` 파일, Risu 모듈 JSON(`module.json`), RisuToki 모듈 프로젝트 ZIP(`module.json`과 `.risutoki` 폴더 포함)을 지원해요.
 - **프롬프트 프리셋**: `.risup`, 구형 `.risupreset` 바이너리, 프리셋 JSON, RisuToki 프리셋 프로젝트 ZIP을 창작 프롬프트로 가져올 수 있어요(서버 API는 `.preset` 확장자도 허용).
@@ -17,19 +18,23 @@ Uimori는 RisuAI 생태계의 캐릭터 카드, 모듈, 프롬프트 프리셋�
 
 서재의 **가져오기**(**자료 가져오기** 창)나 첫 화면의 **Risu 파일 가져오기**에서는 단일 파일뿐 아니라 **여러 파일을 한꺼번에 선택하거나 드래그 앤 드롭**할 수 있어요.
 
-- `.charx`·`.png`·`.jpg` 카드, `.risum`·모듈 프로젝트 ZIP, `.risup`·`.risupreset`·프리셋 JSON/ZIP, `.uimori` 자료 묶음을 하나의 창에서 자동으로 구분해 검토 목록에 보여줘요.
-- 세트에 **봇**이 포함되어 있으면 **가져온 구성으로 새 채팅도 바로 만들기**(기본 선택)를 통해 새 채팅 생성과 동시에 함께 가져온 페르소나, 모든 모듈, 창작 프롬프트 프리셋을 해당 채팅 프로필에 자동 장착하고 바로 열어요.
+- 카드, 페르소나 PNG, 모듈, 프리셋, `.uimori` 자료 묶음과 예전 `.uimori.json` 자료 파일을 함께 검토해요.
+- **가져온 구성으로 새 채팅도 바로 만들기**를 켜면 목록에서 첫 번째 Risu 봇으로 새 채팅을 열어요. 첫 페르소나, 모든 Risu 모듈, 마지막 Risu 창작 프리셋을 연결해요. 나머지 항목과 `.uimori`·`.uimori.json` 자료는 서재에만 등록해요. 검토 목록에서 연결할 항목을 확인하세요.
 - RisuAI 채팅 내보내기(`.json`) 대화 기록은 서재 자료가 아니라 특정 봇의 대화이므로, 봇 메뉴의 **이 봇으로 본문 가져오기**([본문 가져오기 안내](CHAT-TRANSCRIPT.md))에서 불러와요.
 
 ### 봇과 페르소나 카드
 
+**RisuAI에서 사용자 페르소나를 내보냈다면** PNG를 그대로 선택하세요. 자동으로 페르소나로 인식하고 이름(`name`), 프로필(`personaPrompt`), 초상을 저장해요. `note`는 같은 이름의 페르소나를 구별할 **구분 메모**예요. 이름·프로필과 분리하며 집필 문맥에 넣지 않아요. 메모도 서재와 백업에는 포함돼요. 이름은 200자, 프로필은 200만 자, 메모는 4,000자까지 지원해요. 캐릭터 카드(`chara`·`ccv3`)와 전용 페르소나 데이터가 한 PNG에 함께 있으면 캐릭터 카드를 우선해요.
+
+**캐릭터 카드를 페르소나로 쓸 때**는 검토 목록에서 **페르소나**를 골라요. 첫 메시지·성격·시나리오·닉네임·추가 지침이나 실행에 필요한 스크립트가 있으면 Risu 카드로 유지해요. 단순 카드는 지원하는 프로필·문서·이미지를 네이티브 페르소나로 옮겨요. 카드의 부가 정보가 모두 옮겨지는 것은 아니며, 네이티브 자료는 [Risu 형식으로 다시 내보낼 수 없어요](RISU-EXPORT.md). 원본은 따로 보관하세요.
+
 1. **가져오기 창 열기**: 서재의 **봇** 또는 **페르소나** 탭에서 **가져오기**(**자료 가져오기** 창)를 열어요.
 2. **파일 선택**: **Risu 파일 선택**을 눌러 카드 파일을 선택해요. 일반 파일은 최대 64 MiB까지 직접 처리하며, 64 MiB를 넘는 파일은 [대용량 경로](#대용량-자료)로 먼저 서버에 올린 뒤 검토해요 (파일 자체는 최대 1 GiB, 1,024 MiB까지 지원).
-3. **자료 종류 확인**: **봇** 탭에서 열면 기본값이 **자동**(카드는 봇, 모듈은 모듈로 판별)이고, **페르소나** 탭에서 열면 기본값이 **페르소나**로 지정돼요. 필요하면 선택 전 **가져올 자료 종류**(검토 후 **자료 종류**)에서 바꿀 수 있어요.
+3. **자료 종류 확인**: 봇 탭의 **자동**은 일반 카드를 봇으로, 전용 페르소나 PNG를 페르소나로 인식해요. 페르소나 탭은 기본값이 **페르소나**예요. 일반 카드의 역할은 검토 중에도 바꿀 수 있어요.
 4. **새 채팅 옵션 선택 (봇)**:
    - **가져온 뒤 새 채팅도 만들기**를 선택하면 서재 등록과 동시에 새 채팅을 만들어요. 비어 있지 않은 기본 `first_mes`가 있으면 첫 메시지를 즉시 열어요.
    - 체크를 해제하면 서재에만 등록해요 (채팅 없이 가져와도 기본 첫 메시지는 봇에 보존해요).
-   - 페르소나와 모듈은 서재에만 등록되며 채팅이나 자동 응답을 만들지 않아요. Risu 런타임 훅(정규식·트리거·Lua·배경 HTML·토글·CBS 등)이 없는 일반 페르소나 카드는 등록 시 자동으로 경량 네이티브 페르소나(`native-persona-v1`)로 무손실 변환돼요(런타임 훅이 있는 페르소나만 레거시 `RisuContent.nativeRisu`로 보존해요).
+   - 페르소나나 모듈만 가져올 때는 서재에 등록하고 채팅을 만들지 않아요.
 5. **검토 및 등록**: 검토 창에서 로어, 첫 메시지, 이미지 목록과 지원 범위를 확인해요. 미지원 지시문이 있다면 안내에 동의한 후 **봇 가져오기**(또는 **가져오고 새 채팅 열기**)를 눌러 등록을 완료해요.
 
 *가져오기 과정에서는 언어 모델을 호출하거나 스크립트를 실행하지 않아요. API의 `createChat` 생략은 기존 호출과의 호환을 위해 채팅을 생성하며, `false`는 자료만 등록해요.*
@@ -56,7 +61,7 @@ Uimori는 Risu 카드의 원문 데이터와 스크립트를 최대한 충실하
 
 | 영역 | 지원 항목 (정상 작동) | 미지원 및 제외 항목 |
 | :--- | :--- | :--- |
-| **카드 및 모듈** | • CCv3·CCv2 `.charx`, CHARX-JPEG, `.png`, `.json` (런타임 훅 없는 페르소나 카드는 `native-persona-v1`로 자동 변환)<br>• 독립 `.risum`, `module.json`, 프로젝트 ZIP<br>• 원문 JSON 보존 및 직접 편집<br>• 대체 첫 메시지 및 첫 메시지 더보기의 **첫 메시지 바꾸기** | • 독립 플러그인 `.js` 변환<br>• 폐기 필드 정책 대상 필드<br>• 과거 replay를 위한 실행 환경 완전 복제 |
+| **카드 및 모듈** | • CCv3·CCv2 `.charx`, CHARX-JPEG, `.png`, `.json` (전용 페르소나 PNG와 단순 페르소나 카드는 `native-persona-v1`로 자동 변환)<br>• 독립 `.risum`, `module.json`, 프로젝트 ZIP<br>• 원문 JSON 보존 및 직접 편집<br>• 대체 첫 메시지 및 첫 메시지 더보기의 **첫 메시지 바꾸기** | • 독립 플러그인 `.js` 변환<br>• 폐기 필드 정책 대상 필드<br>• 과거 replay를 위한 실행 환경 완전 복제 |
 | **메시지 및 UI** | • Shadow DOM 기반 메시지별 격리 스타일 표시<br>• 버튼 및 트리거(`risu-trigger`, `risu-btn`, 콜론 포함 식별자 지원) 클릭 처리<br>• 인라인 폼(`<form risu-form="...">`) 제출 처리<br>• 캐릭터 온보딩(`extensions.risuai.onboarding`: 폼·HTML·전체 커스텀 HTML·실시간 CBS·커스텀 플로팅 버튼·`risu-change-var-*`·`risu-onboarding-action`)<br>• 브라우저 화면 크기·모바일 판정 CBS(`{{screenwidth}}`, `{{screenheight}}`, `{{is_mobile}}` / `{{metadata::mobile}}`)<br>• 번역 전 네이티브 CBS 사전 평가([실행 순서](RISU-RUNTIME-INTEROP.md)) | • 임의 JavaScript 실행 및 `<iframe>`<br>• 외부 네트워크 통신 및 외부 CSS 호출<br>• 봇 고정 폭·위치 화면의 모바일 자동 재배치 |
 | **로어북** | • 항상 활성 항목(고정 자료), 판단 모델 관련성 선별, Risu 키워드·데코레이터 자동 활성(`risu-keyword`: JEV 절단 없이 가시 대화 원문 전문 스캔)<br>• 네이티브 삽입 위치 지시어(`@@depth`·`@@reverse_depth` 음수 포함, `@@end`, `@@role`)<br>• Lua 로컬 로어 조회·갱신(`loadLoreBooks`, `upsertLocalLoreBook`) | • 로어 항목을 채팅 메모로 강제 치환하지 않음<br>• 미지원 지시어(`@@position`, `@@inject_*`, 범위 초과 depth)<br>• `loadLoreBooksMain` |
 | **스크립트 및 모델** | • 격리 worker에서의 Lua(Wasmoon) 및 RapidCBS(`compat` 모드) 실행<br>• `editDisplay`, `cbs()`, `hash()`, `getTokens()`, `log()`, `logMain()`<br>• `getAuthorsNote()`, `getPersonaDescription()`, `getLoreBooks()`<br>• `getCharacterImage()`(첫 네이티브 에셋 이름), `getPersonaImage()`(현재 빈 문자열 호환 스텁)<br>• `axLLM`(`otherAx`, `memory`, `translate`, `submodel`, `emotion` 모드; `options.streaming` 값과 무관하게 비증분 호출로 완료된 `{success, result}` 반환)<br>• 로컬 이미지 멀티모달 인레이(`useMultimodal=true`) | • 캐릭터 setter, 이미지 생성, 외부 HTTP 요청, 임베딩 API<br>• system·assistant 역할의 이미지 전송 |
@@ -71,7 +76,7 @@ RisuToki의 폐기 저장 정책 및 Uimori 정책에 따라 아래 필드는 �
 - **모듈**: `cjs`
 - **프리셋**: `useInstructPrompt`, `instructChatTemplate`, `JinjaTemplate`
 
-이 필드들은 별도 경고를 표시하지 않고 제외해요. 그 밖의 카드 필드(`personality`, `scenario`, `nickname`, `post_history_instructions` 등), 프리셋의 활성 블록(`jailbreak`·`cot` 포함), 사용자 토글, 스크립트는 보존해요.
+이 필드들은 별도 경고를 표시하지 않고 제외해요. Risu 형식으로 저장한 자료의 그 밖의 카드 필드(`personality`, `scenario`, `nickname`, `post_history_instructions` 등), 프리셋의 활성 블록(`jailbreak`·`cot` 포함), 사용자 토글, 스크립트는 보존해요.
 
 ## 자주 겪는 문제와 대처 방법
 
@@ -100,7 +105,7 @@ RisuToki의 폐기 저장 정책 및 Uimori 정책에 따라 아래 필드는 �
 - **카드 본문 이미지 태그 및 에셋 표시 제어**: 원래 카드의 이미지 지침과 에셋은 본문 모델이 직접 본문 태그로 출력하며, 별도의 후처리 판단 모델 이미지 배치 작업은 제공하지 않아요. 채팅 설정의 **봇 에셋 사용**(`botAssets: false`)을 끄면 표시 HTML/CSS의 에셋·`<img>`·`background-image`가 정리되고 CBS `additionalAssets`/`getModuleAssets`가 비워지며, 개별 에셋 지침은 `excludedAssetGuidanceIds`로 선택 제외할 수 있어요. 새 삽화 생성은 기존 Uimori 삽화 설정과 독립 큐를 사용해요. 일반 네이티브 작문 응답도 자동 생성 예약과 Reader 삽화 표시 대상이며, 카드 첫 화면이나 버튼이 직접 작성한 문장은 자동 예약하지 않아요. 별도 Lightboard 모듈을 내장하지 않아요.
 - **네이티브 창작 프리셋·네이티브 작품과의 호환 경계**:
   - Risu 카드·모듈을 **네이티브 창작 프리셋(`NativeCreativeProgramV1`)**과 함께 사용할 때 순수 `triggerlua`는 Semantic IR로 직접 실행되고, `editRequest` 훅이 있으면 실행 직전 Semantic IR을 인메모리 논리 메시지로 안전 평탄화해 통과시켜요. 네이티브 프리셋 `controls`와 이름이 겹치는 Risu 토글은 `risu-toggle:<encoded>` ID로 격리하면서 CBS/Lua `toggle_<원래 키>`를 유지해요.
-  - **네이티브 작품(`native-work-v1`)**에 런타임 훅 없는 일반 Risu 페르소나를 첨부해도 네이티브 보호(CBS 비활성, `?regex(...)` 차단, 채팅 변수 암묵 동기화 차단)가 유지돼요. 반면 Risu 모듈(또는 훅 포함 페르소나)을 첨부하면 모듈의 Risu 런타임이 켜지며 모듈 에셋은 네이티브 작품의 `assets.search`에 통합 검색돼요.
+  - **네이티브 작품(`native-work-v1`)**에 네이티브로 변환된 페르소나를 첨부해도 네이티브 보호(CBS 비활성, `?regex(...)` 차단, 채팅 변수 암묵 동기화 차단)가 유지돼요. 반면 Risu 모듈(또는 Risu 형식 페르소나)을 첨부하면 모듈의 Risu 런타임이 켜지며 모듈 에셋은 네이티브 작품의 `assets.search`에 통합 검색돼요.
 
 ## Lua 조회와 모델 옵션
 

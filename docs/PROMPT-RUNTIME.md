@@ -14,16 +14,19 @@ Uimori는 두 가지 프롬프트 프로그램과 실행 파이프라인을 함�
 - **프로바이더 네이티브 로워링(`lowerSemanticPrompt`)**:
   - **Gemini 4**: Turn 1..N 동안 바이트 동일한 `system_instruction`을 유지하고, Turn 2+ 및 작성 시작문에서 네이티브 시스템/유저 경계를 모델 기능에 맞춰 배치해요(Gemini 3.x 등 구형 배치 조건은 자동 폴딩).
   - **Claude (Anthropic)**: 검증된 모델(`claude-fable-5-2`, `claude-opus-5-5`)은 사용자 입력 뒤 터미널 `system` 배치(`after-user-system`)를 사용하고, 그 밖의 Anthropic 모델은 `<turn_directives>`를 `user` 메시지에 병합(`fold-into-user`)해요. `promptCacheOptimizePrompt`가 켜져 있으면 최대 3개 명시적 캐시 앵커를 유지해 자동 캐시와 충돌 없이 동작해요.
-  - **OpenAI Responses / Chat 호환 / Codex**: `gpt-6.2` 계열 Responses 모델은 `input[0]`의 `developer` 안정 블록과 최상위 휘발 `instructions`로 분리(`responses-turn-instructions`)하고, 그 외 Responses 모델은 `ordered-system`으로 배치해요. Codex는 이스케이프 없는 순수 산문 입력으로 직렬화해요.
+  - **OpenAI Responses**의 `gpt-6.2`·`gpt-6.3` 계열은 공통 지침을 `input[0]`의 `developer` 메시지로 보내고, 매 턴 바뀌는 지침(`turnDirectives`)이 있으면 최상위 `instructions`로 분리해요(`responses-turn-instructions`). 그 밖의 Responses 모델은 중간 `system` 메시지를 지원하면 `ordered-system`, 지원하지 않으면 `fold-into-user`로 배치해요. [모델별 캐시 설정](MODEL-PARAMETERS.md#캐시-위치자동-배치유지-시간)에서 적용 범위를 확인하세요. **Codex**는 이스케이프 없는 순수 산문 입력으로 직렬화해요.
 - **요청 미리보기 진단과 창작 의도 전달 영수증**: **다음 요청 미리보기**의 **Turn Frame과 캐시 경계** 카드에서 **창작 의도 전달 영수증(`deliveryReceipt`)**(시점·주체/단위·형식·`CreativePolicy.frame`·인식 규칙 `epistemicMode`·활성 캐스트의 전달 상태 `applied`/`unused`/`withheld`/`discoverable`/`fallback`과 전달 진실 목록), 6구역(7행) 추정 토큰 분포, 캐시 앵커, 프로토콜 배치 정상 여부를 호출 전에 확인할 수 있어요.
 
 ### 네이티브 창작 프리셋 (`NativeCreativeProgramV1`)과 네이티브 번역 프리셋 (`NativeTranslationProgramV1`)
 - **네이티브 창작 프리셋 (`role="main"`, `program.kind = "native-semantic"`)**: **집필 철학**(특수 작업용 `modeContractMd` 선택 포함), **인물과 세계**, **문체와 연출**, **독자 취향**, **창작 옵션**(`controls`, 최대 80개·선택지 최대 60개; 내장 Phēmē는 14개 옵션·30개 장르 포함), **집필 방식**(`defaultPolicy`: `frame` `'character' | 'ensemble'`, `context.epistemicMode` 기본값 `'dramatic_irony'`) 6개 구역으로 구성되며, 문구나 옵션을 자유롭게 편집해도 의미론적 창작 엔진과 인계 기조, Zone 1~4 캐시 안정성이 그대로 유지돼요. Risu 봇·모듈 토글과 옵션 ID가 겹칠 때는 봇·모듈 토글을 충돌 없는 네임스페이스 ID(`risu-toggle:...`)로 격리해 양쪽 값을 독립적으로 유지하고 CBS `toggle_<원래 키>`에 정상 전달해요.
-- **네이티브 번역 프리셋 (`role="translation"`, `program.kind = "native-translation-v1"`)**: **번역 원칙**(`welcomeMd`, `principlesMd`), **문체와 출력 규칙**(`proseCraftMd`, `contractMd`, `direction.handoffMd`), **번역 옵션**(`controls`, `defaultControlValues`)으로 구성되며 CBS 평가 없이 시스템 지침 끝 캐시 앵커(`native.translation.cache`)와 번역 원문·문맥·용어집을 직접 컴파일해요.
+- **네이티브 번역 프리셋**(`role="translation"`, `program.kind = "native-translation-v1"`)은 **번역 원칙**(`welcomeMd`, `principlesMd`), **문체와 출력 규칙**(`proseCraftMd`, `contractMd`, `direction.handoffMd`), **번역 옵션**(`controls`, `defaultControlValues`)으로 구성돼요. CBS 평가 없이 다음 순서로 요청을 조립해요.
+  1. **시스템 지침** 끝에 첫 캐시 기준점(`native.translation.cache`)을 둬요.
+  2. **작품 참고 자료**가 있으면 별도 메시지로 묶고 두 번째 기준점(`native.translation.work-cache`)을 둬요. 번역 지침·작품 정보·참고 자료 목록·이야기 메모가 여기에 들어갈 수 있어요. [번역 참고 범위](TRANSLATION-GUIDES.md#참고-범위-선택)를 **본문과 번역 지침만**(`source-only`)으로 설정해도 번역 지침이 있으면 이 기준점을 사용해요.
+  3. **장면별 요청**에는 참고 범위에 따라 이전 장면을 넣고, 독자 취향 옵션·이번 요청의 지침·번역할 원문을 담아요. Hermēneía의 **한국어 문체 결**과 **번역 취향 메모**는 이 단계에 들어가므로 두 옵션을 바꿔도 앞부분은 그대로예요.
 - **Risu 훅 안전 호환**:
   - 순수 `triggerlua`(`onStart`, `onInput`, `onOutput`, `onButtonClick`, `editDisplay`, `editInput`, `editOutput`)가 포함된 Risu 카드·모듈은 네이티브 창작 프리셋과 함께 **Semantic Prompt IR (`uimori-semantic-ir-1`)** 경로로 바로 실행돼요.
   - 요청 메시지를 직접 변형하는 `editRequest`/`request` 훅이 포함된 Risu 카드·모듈이 감지되면 실행 직전(`prepareNativeRisuRequest`)에 Semantic IR을 인메모리 논리 메시지 배열로 안전하게 평탄화해 훅을 통과시켜요. 이때 `turnDirectives`를 `immutableTranscript` 직후(`turnContext`와 `currentInput` 모두 앞)에 정렬하고, 원본 semantic 메타·파트 정보와 프로바이더별 안전 로워링(Anthropic `<story_opening/>` 가드 및 mid-system 폴딩, Gemini 4 `system_input` 유지)을 함께 보존해요(미리보기에서는 실제 실행 시 적용됨을 `NATIVE_EDIT_REQUEST_DEFERRED`로 안내해요).
-- **교환 규격**: 네이티브 창작·번역 프리셋은 모두 `.risup` 내보내기를 지원하지 않으며 [독립 자료 교환](NATIVE-TRANSFER.md)(`.uimori` v3 이상, 네이티브 페르소나·모듈 포함 시 최소 v8, 연결 모듈이 있는 네이티브 작품 포함 시 v9)으로 무손실 교환해요. 자세한 서사·연출 동작은 [네이티브 작품과 서사 엔진](NARRATIVE.md)과 [기본 제공 프롬프트](BUILTIN-PROMPTS.md)를 참고해요.
+- **교환 규격**은 [독립 자료 교환](NATIVE-TRANSFER.md)을 따라요. 네이티브 창작·번역 프리셋은 `.uimori` v3 이상으로 옮기며 `.risup` 내보내기를 지원하지 않아요. 함께 묶은 자료가 요구하는 버전 중 가장 높은 버전을 적용해요. 네이티브 페르소나·모듈은 v8, 연결 모듈이 있는 네이티브 작품은 v9, 구분 메모(`persona.note`)가 있는 네이티브 페르소나는 v10이 필요해요. 자세한 서사·연출 동작은 [네이티브 작품과 서사 엔진](NARRATIVE.md)과 [기본 제공 프롬프트](BUILTIN-PROMPTS.md)를 참고해요.
 
 ## 레거시 Risu 프롬프트 저장과 편집
 
@@ -31,15 +34,17 @@ Uimori는 두 가지 프롬프트 프로그램과 실행 파이프라인을 함�
 
 입력창의 빠른 **옵션 프리셋** 메뉴는 이 채팅의 고정 옵션을 바꿔요. 창작 옵션 패널은 하나의 목록에서 편집한 변경을 상단의 **이 채팅 고정 / 다음 1회만** 선택에 따라 고정 옵션으로 저장하거나 다음 생성에 한 번 사용하도록 예약해요. 범위 전환은 입력과 기존 예약을 유지하며 실제 저장·예약은 별도로 눌러요. 지정하지 않은 고정 옵션은 프롬프트 기본값을, 지정하지 않은 1회 옵션은 기존 고정 옵션과 프롬프트 기본값을 따라요. 모든 채팅의 기본 옵션은 설정의 기본 프롬프트에서 바꿔요. 옵션 그룹은 처음에 닫혀 있고 이후 열고 닫은 상태를 현재 기기에 기억해요. **옵션 프리셋** 적용 목록은 소속과 옵션 정의가 정확히 같은 항목만 보여 줘요. **옵션 프리셋 관리**에는 같은 소속의 이전 정의도 ‘적용 불가’로 표시하며, 옵션 수정에서 호환되는 값을 유지하고 현재 정의로 다시 저장할 수 있어요. 수리는 옵션 프리셋과 원본 프롬프트의 수정 번호를 함께 확인하며 적용 검사를 느슨하게 하지 않아요.
 
-RISUP 가져오기는 프롬프트 관련 필드만 선택해요. API 키·연결 주소·모델 선택·샘플링 설정은 활성 프롬프트에 넣지 않으며 Uimori 모델 설정이 관리해요. **가져온 프롬프트 편집**에서 원본 블록, 역할, 순서, CBS, 토글, 기본 변수, 정규식을 편집해요. 검증하지 않은 JSON 초안은 저장을 막고 편집기에 유지해요.
+`.risup`을 직접 가져오면 파일 이름이나 내용과 관계없이 새 **창작 프롬프트**(`role="main"`)로 등록해요. 번역 역할과 저장된 옵션 값을 함께 옮기려면 해당 프리셋의 `.uimori` 자료 백업을 사용하세요. **가져온 프롬프트 편집**에서 원본 블록의 메시지 역할과 순서, CBS, 토글, 기본 변수, 정규식을 편집할 수 있어요. 검증하지 않은 JSON 초안은 편집기에 유지해요. API 키·연결 주소·모델 선택·샘플링 설정은 가져오지 않아요.
 
 폐기된 인스트럭트 템플릿 필드(`useInstructPrompt`, `instructChatTemplate`, `JinjaTemplate`)는 가져오기·저장·내보내기 시 별도 안내 없이 제외해요. `jailbreak`·`cot` 블록과 `jailbreakToggle`·`chainOfThought`는 원본 데이터에 보존하고 런타임에서 일반 블록(`plain`)과 같은 방식으로 평가·컴파일해요(편집기 블록 추가 메뉴에서는 새로 추가하지 않아요). `promptSettings`의 레거시 키(`sendName`, `sendChatAsSystem`, `postEndInnerFormat`, `assistantPrefill`, `utilOverride`, `customChainOfThought`)도 원본 JSON에 보존하지만 실행이나 응답 시작 문구(prefill) 주입에는 적용하지 않아요.
 
-`promptControls()`는 레거시 Risu 프리셋의 `customPromptTemplateToggle`뿐 아니라 네이티브 창작·번역 프리셋(`NativeCreativeProgramV1`, `NativeTranslationProgramV1`)의 선언형 `controls`/`defaultControlValues`(`boolean`, `select`[`allowCustomText` 직접 입력], `multi`, `text`)에서도 입력 UI를 계산해요. 레거시 Risu 선택 토글 값은 문자열 인덱스이고 기본은 `"0"`(첫 항목), 켜기/끄기 기본은 `"0"`(끔), 텍스트 기본은 빈 문자열이에요. 값이 없거나 null이면 해당 기본값으로 해석하며, 이미 선택한 값과 프리셋의 명시적 기본 선택값은 유지해요. 옵션 프리셋(`SavedPromptCombination`)도 Risu·네이티브 프리셋 양쪽을 지원하며, 화면은 workspace revision CAS로 저장하고 도우미·MCP 조합 관리에서는 `expectedRevision`을 선택 인수로 받아 전달한 경우에만 충돌을 검사해요(정의가 다른 조합은 적용하지 않아요).
+Risu 프리셋을 처음 가져올 때는 `customPromptTemplateToggle`의 [토글 선언](RISU-PRESET-FIELDS.md#토글-선언)에 따라 선택형은 첫 항목(`"0"`), 스위치는 끔(`"0"`), 텍스트는 빈 문자열로 시작해요. `templateDefaultVariables`는 CBS 변수의 기본값이에요. 여기에 같은 키로 `1`을 적어도 스위치가 자동으로 켜지지 않아요.
+
+`promptControls()`는 Risu의 토글 선언과 네이티브 창작·번역 프리셋의 `controls`·`defaultControlValues`에서 각각 입력 UI를 계산해요. 네이티브 옵션은 `boolean`, `select`(`allowCustomText`로 직접 입력 허용), `multi`, `text`를 지원해요. 옵션 프리셋(`SavedPromptCombination`)은 양쪽 모두 지원해요. 화면에서 저장할 때는 작업실 수정 번호로 충돌을 검사해요. 도우미·MCP에서는 `expectedRevision`을 전달할 때만 검사해요. 옵션 정의가 다른 조합은 적용하지 않아요.
 
 채팅 옵션은 프리셋에 더해 연결 모듈의 `customModuleToggle`과 카드의 `extensions.risuai.toggles`를 합쳐 계산해요. 프리셋 자체에 옵션이 없어도 카드와 모듈에서 제공하는 옵션은 입력창과 채팅 설정 양쪽에서 조절할 수 있어요. 이 합산은 원본 프리셋을 수정하지 않아요. 같은 키의 호환되는 정의는 한 값을 공유하고, 타입이나 선택값 구성이 다르면 충돌을 알려요. 한글·점 등 원래 키를 CBS의 `toggle_<원래 키>`로 전달하며 객체 예약키는 충돌 없는 호스트 ID로 표시해요. 카드·모듈 값도 채팅 고정·다음 요청의 정의 해시와 예약 트랜잭션으로 보호해요. 모델·연결·샘플링 선택은 토글 원본으로 덮어쓰지 않아요.
 
-**디렉팅 보드 → 작가 노트** 또는 **채팅 설정 → 생성 설정 → 모델과 프롬프트**에서 적은 작가 노트는 해당 채팅의 집필 지침이에요. 한 장면에만 쓸 지시라면 다음 요청 전에 지워 주세요.
+작가 노트는 해당 채팅의 집필 지침이에요. **디렉팅 보드 → 작가 노트**에서 편집해요. **채팅 설정 → 생성 설정 → 모델과 프롬프트**에서는 내용을 미리 보고 **디렉팅 보드에서 편집**을 눌러 이동할 수 있어요. 한 장면에만 쓸 지시라면 다음 요청 전에 지워 주세요.
 
 - 네이티브 창작 프롬프트에서는 비어 있지 않은 노트를 `<authors_note>`로 감싸 장면 문맥(`turnFrame`)에 넣어요.
 - Risu 프롬프트에서는 `authornote` 슬롯과 `{{authornote}}` CBS에 제공해요. 비워 두면 프리셋의 기본값을 사용해요.

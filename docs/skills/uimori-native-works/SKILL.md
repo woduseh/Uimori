@@ -44,7 +44,7 @@ Both Native Works and hybrid legacy bots can attach a Narrative Graph (managed v
 - [Library](../../LIBRARY.md): works, bots, personas, modules, and chat attachments.
 - [Editing and saving](../../EDITING.md): editor save, diff, and undo behavior.
 - [Native work scripts and interactive views](../../NATIVE-WORK-SCRIPTS.md): QuickJS-NG hooks, `askAux`, stage layers, turn-zero launchers and script transfer requirements.
-- [Native transfer](../../NATIVE-TRANSFER.md): `.uimori` archives select the highest required payload version. Scripts require at least v7, native personas or modules v8, and linked modules in `work.modules` v9. Read `uimori://capabilities` for the connected server’s format range.
+- [Native transfer](../../NATIVE-TRANSFER.md): `.uimori` archives select the highest required payload version. Scripts require at least v7, native personas or modules v8, linked modules in `work.modules` v9, and a nonempty `persona.note` v10. Read `uimori://capabilities` for the connected server’s format range.
 - [Story UI](../../STORY-UI.md): `<story-ui>` interactive blocks, `<Canvas>` Shadow DOM, host intents, and Directing Board pins.
 - [Translation guides](../../TRANSLATION-GUIDES.md): work-level instructions, terms, and entity projections.
 - [Illustrations](../../ILLUSTRATIONS.md): appearance profiles, outfits, crops, and illustration defaults.

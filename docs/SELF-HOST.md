@@ -147,17 +147,25 @@ story.example.com {
 
 ## Antigravity ACP 도우미 연결
 
-인앱 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)로 연결해요. Windows 로컬(무설치 포터블 포함), macOS, Linux(`x64`·`arm64`)에서는 시스템에 `agy`가 없어도 도우미 패널이나 **설정 → 에이전트와 구독**의 **도우미 실행기 자동 설치** 버튼으로 `<data>/cli-tools/` 안에 공식 바이너리를 바로 내려받을 수 있어요. 기본 Compose와 Tailscale 구성에서는 `.env.self-host`에 `UIMORI_AGY_VERSION=latest`를 넣고 앱을 다시 빌드해 이미지에 미리 포함할 수도 있어요(특정 버전을 고정하는 옵션은 아니에요).
+인앱 도우미는 서버의 Antigravity 실행기(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)를 사용해요. Windows 포터블과 원격 서버 모두 앱에서 연결할 수 있어요. 자동 설치는 Windows·macOS·Linux의 x64·arm64를 지원해요.
 
-GHCR 공식 이미지에는 `agy`와 [Codex CLI](CODEX.md#개인-서버-및-docker-환경-구성)가 미리 들어 있지 않지만, 컨테이너 시작 후 앱 화면에서 **도우미 실행기 자동 설치**와 **Google 계정으로 로그인**(브라우저 인증 후 코드·완료 주소 붙여넣기)으로 터미널 접속 없이 바로 연결할 수 있어요. `compose.proxy.yaml`에서 이미지 자체에 CLI를 미리 구워 넣으려면 직접 빌드한 이미지를 `UIMORI_IMAGE`로 지정해요.
+1. 도우미 패널이나 **설정 → 에이전트와 구독**을 열어요. 실행기가 없으면 **도우미 실행기 자동 설치**를 눌러 서버의 DB 폴더 아래 `cli-tools/`에 설치해요.
+2. **Google 계정으로 로그인**을 눌러 브라우저에서 인증해요. 새 창이 열리지 않으면 **Google 로그인 페이지 다시 열기**를 누르세요.
+3. 우이모리의 **인증 코드 또는 완료 페이지 주소** 입력란에 코드나 완료 주소 전체를 붙여넣고 **로그인 완료**를 눌러요. 로그인 요청은 10분 동안 유효해요. 만료됐다면 **취소**한 뒤 새로 시작하세요. 새 요청을 시작하면 서버에서 진행 중이던 이전 인증은 종료돼요.
 
-서버 터미널에서 직접 로그인할 때는 아래 명령을 사용해요(Tailscale이나 기존 프록시를 쓰면 `exec` 앞에 각각 `-f compose.tailscale.yaml`이나 `-f compose.proxy.yaml`을 추가해요). OAuth 자격증명과 세션은 데이터 볼륨의 `/data/acp-home`에 남아요.
+로그인 상태, 재연결, Antigravity 할당량·남은 AI 크레딧과 NovelAI 구독 잔여량은 **설정 → 에이전트와 구독**에서 확인해요. Compose에서는 인증 정보와 세션을 `/data/acp-home`에 보관해요.
+
+**CLI 자동 업데이트**는 기본으로 켜져 있어요. 서버 시작 3분 후와 12시간마다 실행기를 확인하고 유휴 시 반영해요. 지원 환경에서는 설치되지 않은 `agy`도 내려받을 수 있어요. 예약 확인을 끄려면 설정 스위치를 끄거나 서버에서 `UIMORI_CLI_AUTO_UPDATE=0`을 지정하세요. `UIMORI_AGY_EXECUTABLE`로 실행 경로를 고정하면 해당 실행기는 자동 교체 대상에서 빠져요.
+
+### Docker에서 실행기를 준비할 때
+
+GHCR 공식 이미지에는 `agy`와 [Codex CLI](CODEX.md#개인-서버-및-docker-환경-구성)가 들어 있지 않아요. `agy`는 컨테이너를 띄운 뒤 위 절차로 설치할 수 있어요. 기본 Compose와 Tailscale 구성에서 미리 설치하려면 `.env.self-host`에 `UIMORI_AGY_VERSION=latest`를 넣고 이미지를 다시 빌드해요. 이 값은 설치 여부만 결정해요. `compose.proxy.yaml`에서 미리 설치한 이미지를 쓰려면 직접 빌드해 `UIMORI_IMAGE`로 지정하세요.
+
+서버에서 직접 로그인하려면 **터미널 명령으로 직접 로그인**을 펼쳐 실행 경로를 확인하세요. 앱에서 설치한 `agy`는 컨테이너의 `PATH`에 없을 수 있어요. 이때는 아래 명령에서 `app` 뒤의 `agy`를 화면에 표시된 실행 파일의 절대 경로로 바꾸세요. Tailscale이나 기존 프록시를 쓰면 `exec` 앞에 각각 `-f compose.tailscale.yaml`이나 `-f compose.proxy.yaml`을 추가해요.
 
 ```sh
 docker compose --env-file .env.self-host exec -e HOME=/data/acp-home app agy acp --login --gemini-dir /data/acp-home/.gemini --app-data-dir antigravity-cli
 ```
-
-로그인 상태, 재연결, **Antigravity 구독 할당량·남은 AI 크레딧**, **NovelAI 구독 잔여량** 조회, 그리고 **CLI 자동 업데이트**(`agy`·`codex` 12시간 주기 확인·유휴 시 `<data>/cli-tools/` 자동 반영, `UIMORI_CLI_AUTO_UPDATE=0`으로 서버 비활성화 가능)는 모두 앱의 **설정 → 에이전트와 구독**에서 확인할 수 있어요.
 
 ## 라이선스와 대응 소스
 
