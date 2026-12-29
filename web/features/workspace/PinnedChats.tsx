@@ -5,7 +5,7 @@ import { ChatActionMenu, ChatTitleDialog } from '../story/ChatActionMenu.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
 import type { Chat } from '../../../core/types.js';
 import type { Library } from '../../../core/product.js';
-import { prefetchChatReader } from '../story/useReaderLoader.js';
+import { ChatNavigationLink } from './ChatNavigationLink.js';
 import './activity-navigation.css';
 
 export function pinnedChats(chats: Chat[]) {
@@ -48,24 +48,18 @@ export function PinnedChats({
             const botName = bot?.title ?? '봇';
             return (
               <div className="activity-nav-chat-row" key={chat.id} data-pinned-chat-id={chat.id}>
-                <button
-                  type="button"
+                <ChatNavigationLink
+                  chatId={chat.id}
                   className={`activity-nav-link${selected === chat.id ? ' selected' : ''}`}
-                  aria-current={selected === chat.id ? 'page' : undefined}
-                  onPointerEnter={() => {
-                    if (selected !== chat.id) prefetchChatReader(chat.id);
-                  }}
-                  onFocus={() => {
-                    if (selected !== chat.id) prefetchChatReader(chat.id);
-                  }}
-                  onClick={() => onSelect(chat.id)}
+                  selected={selected === chat.id}
+                  onSelect={onSelect}
                 >
                   <ContentAvatar content={bot} className="chat-row-avatar" />
                   <span className="activity-nav-copy">
                     <strong>{chat.title || '이름 없는 채팅'}</strong>
                     <small>{botName}</small>
                   </span>
-                </button>
+                </ChatNavigationLink>
                 <ChatActionMenu
                   chat={chat}
                   disabled={runningChatIds?.has(chat.id)}

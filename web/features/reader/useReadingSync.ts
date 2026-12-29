@@ -4,7 +4,7 @@ import type { ReaderTarget } from '../../../core/reader-target.js';
 import type { ReadingPosition } from '../../../core/reading-state.js';
 import { browserClientId } from '../../lib/browser-client.js';
 import { personalWorkspaceEndpoints as endpoints } from '#contracts';
-import { callEndpoint } from '../../lib/api.js';
+import { callEndpoint, definiteRejection } from '../../lib/api.js';
 import { readReadingPosition } from '../story/story-storage.js';
 import { readOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
@@ -90,6 +90,7 @@ export function useReadingSync(options: {
       saving = false,
       revision = 0;
     let dirty: ReaderTarget | null = null;
+    let retryRevision: number | undefined;
     let touched = false;
     let userUntil = 0;
     let scrollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -106,6 +107,10 @@ export function useReadingSync(options: {
             AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
           );
           if (!alive) return;
+          // A missing response may hide a successful save or a newer save in another tab.
+          if (retryRevision !== undefined && (value.own?.revision ?? 0) > retryRevision)
+            dirty = null;
+          retryRevision = undefined;
           revision = Math.max(revision, value.own?.revision ?? 0);
           loaded = true;
           setState({ key, ...value });
@@ -118,6 +123,7 @@ export function useReadingSync(options: {
     const save = async () => {
       if (!dirty || saving || !loaded) return;
       const target = dirty;
+      const previousRevision = revision;
       dirty = null;
       saving = true;
       let acceptedRevision: number | undefined;
@@ -130,8 +136,13 @@ export function useReadingSync(options: {
         revision = Math.max(revision, saved.revision);
         acceptedRevision = saved.revision;
         if (alive) setState((old) => (old.key === key ? { ...old, own: saved } : old));
-      } catch {
+      } catch (cause) {
+        if (definiteRejection(cause)) return;
         loaded = false;
+        if (!dirty) {
+          dirty = target;
+          retryRevision = previousRevision;
+        }
       } finally {
         saving = false;
         if (
@@ -148,10 +159,20 @@ export function useReadingSync(options: {
         }
       }
     };
-    const rememberTarget = (target: ReaderTarget) => {
+    const resync = () => {
+      void load().then(() => {
+        if (alive) return save();
+      });
+    };
+    const markRead = (target: ReaderTarget) => {
       touched = true;
       dirty = target;
+      retryRevision = undefined;
+    };
+    const rememberTarget = (target: ReaderTarget) => {
+      markRead(target);
       if (loaded) void save();
+      else if (navigator.onLine) resync();
     };
     const offerTarget = (target: ReaderTarget, previousRevision: number) => {
       if (!alive || touched) return;
@@ -191,10 +212,7 @@ export function useReadingSync(options: {
       const { chatId: currentChat, reader, capture } = current.current;
       if (currentChat !== chatId || !reader.current?.contains(target)) return false;
       const captured = capture(target);
-      if (user && captured) {
-        touched = true;
-        dirty = captured;
-      }
+      if (user && captured) markRead(captured);
       return true;
     };
     const scroll = (event: Event) => {
@@ -213,10 +231,10 @@ export function useReadingSync(options: {
       if (document.visibilityState === 'hidden') {
         captureScroll();
         void save();
-      } else
-        void load().then(() => {
-          if (alive) return save();
-        });
+      } else resync();
+    };
+    const online = () => {
+      if (document.visibilityState === 'visible') resync();
     };
     const pagehide = () => {
       if (!captureScroll() && current.current.chatId === chatId) current.current.capture(null);
@@ -229,21 +247,21 @@ export function useReadingSync(options: {
       flushScroll: captureScroll,
     };
     if (pending.current?.chatId === chatId) {
-      touched = true;
-      dirty = pending.current;
+      markRead(pending.current);
       pending.current = null;
     }
-    void load().then(() => {
-      if (alive) return save();
-    });
+    resync();
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible' && loaded && dirty) void save();
+      if (document.visibilityState !== 'visible' || !dirty) return;
+      if (loaded) void save();
+      else if (navigator.onLine) resync();
     }, 10_000);
     document.addEventListener('scroll', scroll, true);
     for (const type of ['wheel', 'touchmove', 'pointerdown'])
       document.addEventListener(type, input, { capture: true, passive: true });
     document.addEventListener('keydown', keyboard, true);
     document.addEventListener('visibilitychange', visibility);
+    addEventListener('online', online);
     addEventListener('pagehide', pagehide);
     return () => {
       captureScroll();
@@ -257,6 +275,7 @@ export function useReadingSync(options: {
         document.removeEventListener(type, input, true);
       document.removeEventListener('keydown', keyboard, true);
       document.removeEventListener('visibilitychange', visibility);
+      removeEventListener('online', online);
       removeEventListener('pagehide', pagehide);
     };
   }, [key, clientId]);

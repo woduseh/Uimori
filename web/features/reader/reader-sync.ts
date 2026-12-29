@@ -1,4 +1,7 @@
 export const readerRefreshDelay = 100;
+// Briefly coalesce an event with a command's refresh, but never wait indefinitely
+// for a stalled HTTP response or hold back a first render that has no cached page.
+const foregroundGraceMs = 500;
 
 export function createReaderSync(options: {
   refresh: (incremental: boolean) => Promise<boolean | undefined>;
@@ -22,7 +25,9 @@ export function createReaderSync(options: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const needed = () => (!loading && full > acknowledged) || target > options.cursor();
   const schedule = (delay: number) => {
-    if (active && !disposed && !inFlight && !timer && needed()) timer = setTimeout(flush, delay);
+    if (!active || disposed || inFlight || timer || !needed()) return;
+    const wait = loading && options.cursor() >= 0 ? Math.max(delay, foregroundGraceMs) : delay;
+    timer = setTimeout(flush, wait);
   };
   const flush = async () => {
     timer = undefined;
@@ -43,6 +48,8 @@ export function createReaderSync(options: {
   };
   const settleLoad = (id: number, applied: boolean, coveredFull: number) => {
     if (id !== load || disposed) return;
+    clearTimeout(timer);
+    timer = undefined;
     loading = false;
     if (applied) acknowledged = Math.max(acknowledged, coveredFull);
     fresh = applied && !disconnectedDuringLoad && !snapshotDuringLoad;

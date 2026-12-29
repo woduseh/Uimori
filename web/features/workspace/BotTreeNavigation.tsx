@@ -13,13 +13,14 @@ import {
   type DragEvent,
 } from 'react';
 import { Inbox, MessageCircle, PanelLeftClose, PanelLeftOpen, Sparkles } from 'lucide-react';
-import { canUseContentAs, type Content } from '../../../core/product.js';
-import {
-  libraryCategory,
-  libraryFolderOf,
-  type LibraryFolder,
-} from '../../../core/library-organization.js';
+import { libraryCategory } from '../../../core/library-organization.js';
 import { BotBranch, type Props } from './BotNavigation.js';
+import {
+  filterBotTree,
+  indexBotTree,
+  type BotEntry,
+  type BotTreeEntry as Entry,
+} from './bot-tree.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -52,7 +53,6 @@ import { ActivityNavigation } from './ActivityNavigation.js';
 import { NavigationModeTabs } from './NavigationModeTabs.js';
 import { PinnedChats } from './PinnedChats.js';
 import { LibraryFolderCover } from '../library/LibraryFolderCover.js';
-import { contentPortraitUrl } from '../library/content-portrait.js';
 import './bot-tree-navigation.css';
 import { readOptionalJson, writeOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
@@ -221,41 +221,15 @@ export const BotNavigation = memo(function BotNavigation(
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
   const [dropSide, setDropSide] = useState<'before' | 'after' | 'inside'>('inside');
-  const bots =
-    library?.contents.filter(
-      (bot) =>
-        chatsByBot.has(bot.id) ||
-        (canUseContentAs(bot, 'bot') && libraryCategory(library, bot) === 'bot')
-    ) ?? [];
-  const folders =
-    library?.organization?.folders.filter((folder) => folder.category === 'bot') ?? [];
-  const folderNameById = useMemo(
-    () => new Map(folders.map((folder) => [folder.id, folder.title])),
-    [folders]
+  const tree = useMemo(
+    () => indexBotTree(library, chatsByBot, view.sort, view.order),
+    [library, chatsByBot, view.sort, view.order]
   );
-  const duplicateBotTitles = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const bot of bots) counts.set(bot.title, (counts.get(bot.title) ?? 0) + 1);
-    return new Set([...counts.entries()].filter(([, n]) => n > 1).map(([name]) => name));
-  }, [bots]);
   const filterNeedle = treeFilter.trim().toLocaleLowerCase();
-  const folderOf = (bot: Content) => {
-    const id = library ? libraryFolderOf(library, { kind: 'content', id: bot.id }) : null;
-    return folders.some((folder) => folder.id === id) ? id : null;
-  };
-  const matchesFilter = (bot: Content) => {
-    if (!filterNeedle) return true;
-    const fId = folderOf(bot);
-    const fName = fId ? (folderNameById.get(fId) ?? '') : '';
-    if (`${bot.title} ${fName}`.toLocaleLowerCase().includes(filterNeedle)) return true;
-    return (chatsByBot.get(bot.id)?.ordered ?? []).some((chat) =>
-      chat.title.toLocaleLowerCase().includes(filterNeedle)
-    );
-  };
+  const roots = useMemo(() => filterBotTree(tree.roots, filterNeedle), [tree.roots, filterNeedle]);
   const owner =
     destination === 'story' ? chats.find((chat) => chat.id === selected)?.botId : undefined;
-  const ownerBot = bots.find((bot) => bot.id === owner);
-  const ownerFolder = ownerBot ? folderOf(ownerBot) : null;
+  const ownerFolder = owner ? tree.folderByBot.get(owner)?.id : undefined;
   useEffect(() => {
     if (selected && owner)
       setView((current) => ({
@@ -305,61 +279,13 @@ export const BotNavigation = memo(function BotNavigation(
   }, [view, changed]);
   const toggle = (key: string) =>
     setView((current) => ({ ...current, open: { ...current.open, [key]: !current.open[key] } }));
-  const recent = (bot: Content) => chatsByBot.get(bot.id)?.latest.lastActivityAt ?? '';
-  type Entry = { key: string; title: string; at: string; bot?: Content; folder?: LibraryFolder };
-  const sort = (entries: Entry[]) =>
-    entries.sort((a, b) => {
-      if (a.folder && b.folder) return a.folder.sortPosition - b.folder.sortPosition;
-      if (a.folder || b.folder) return a.folder ? -1 : 1;
-      return view.sort === 'recent'
-        ? b.at.localeCompare(a.at) || a.title.localeCompare(b.title)
-        : (view.order.indexOf(a.key) < 0 ? Number.MAX_SAFE_INTEGER : view.order.indexOf(a.key)) -
-            (view.order.indexOf(b.key) < 0 ? Number.MAX_SAFE_INTEGER : view.order.indexOf(b.key)) ||
-            a.title.localeCompare(b.title);
-    });
-  const botEntries = (folderId: string | null): Entry[] =>
-    sort(
-      bots
-        .filter(
-          (bot) =>
-            (folders.some((folder) => folder.id === folderOf(bot)) ? folderOf(bot) : null) ===
-              folderId && matchesFilter(bot)
-        )
-        .map((bot) => ({ key: `bot:${bot.id}`, title: bot.title, at: recent(bot), bot }))
-    );
-  const folderPortraits = (folderId: string) =>
-    bots
-      .filter((bot) => folderOf(bot) === folderId)
-      .map((bot) => contentPortraitUrl(bot))
-      .filter(Boolean);
-  const folderCovers = Object.fromEntries(
-    folders.map((folder) => [folder.id, folderPortraits(folder.id)])
-  );
   const folderEditor = useLibraryFolderEditor({
     category: 'bot',
     organizer,
     reload: onLibraryChanged,
     onError: reportFolderError,
-    covers: folderCovers,
+    covers: tree.covers,
   });
-  const roots = sort([
-    ...botEntries(null),
-    ...folders
-      .filter(
-        (folder) =>
-          !filterNeedle ||
-          folder.title.toLocaleLowerCase().includes(filterNeedle) ||
-          botEntries(folder.id).length > 0
-      )
-      .map((folder) => ({
-        key: `folder:${folder.id}`,
-        title: folder.title,
-        at: bots
-          .filter((bot) => folderOf(bot) === folder.id)
-          .reduce((latest, bot) => (recent(bot) > latest ? recent(bot) : latest), ''),
-        folder,
-      })),
-  ]);
   const mutate = organizer.mutate;
   function clearDrag() {
     dragEntry.current = null;
@@ -415,7 +341,7 @@ export const BotNavigation = memo(function BotNavigation(
     if (source.entry.key === target?.key) return;
     if (source.entry.folder) {
       if (!target?.folder) return;
-      const ordered = folders.filter((folder) => folder.id !== source.entry.folder!.id);
+      const ordered = tree.folders.filter((folder) => folder.id !== source.entry.folder!.id);
       const index = ordered.findIndex((folder) => folder.id === target.folder!.id);
       const beforeFolderId = after ? (ordered[index + 1]?.id ?? null) : target.folder.id;
       if (
@@ -427,9 +353,10 @@ export const BotNavigation = memo(function BotNavigation(
         }));
       return;
     }
-    const bot = source.entry.bot!;
-    const destinationFolder = target?.folder?.id ?? (target?.bot ? folderOf(target.bot) : null);
-    if (folderOf(bot) !== destinationFolder) {
+    const bot = source.entry.bot;
+    const destinationFolder =
+      (target?.bot ? tree.folderByBot.get(target.bot.id)?.id : target?.folder?.id) ?? null;
+    if ((tree.folderByBot.get(bot.id)?.id ?? null) !== destinationFolder) {
       if (!library || libraryCategory(library, bot) !== 'bot') return;
       if (
         !(await mutate(libraryEndpoints.moveItems, {
@@ -440,34 +367,34 @@ export const BotNavigation = memo(function BotNavigation(
       )
         return;
     }
-    const ordered = (target?.folder ? botEntries(target.folder.id) : siblings)
+    const ordered = (target?.folder ? target.children : siblings)
       .filter((entry) => entry.bot && entry.key !== source.entry.key)
       .map((entry) => entry.key);
     const index = target?.bot ? ordered.indexOf(target.key) + (after ? 1 : 0) : ordered.length;
     ordered.splice(index < 0 ? ordered.length : index, 0, source.entry.key);
+    const reordered = new Set(ordered);
     setView((current) => ({
       ...current,
       sort: 'manual',
-      order: [...current.order.filter((key) => !ordered.includes(key)), ...ordered],
+      order: [...current.order.filter((key) => !reordered.has(key)), ...ordered],
       open: {
         ...current.open,
         ...(destinationFolder ? { [`folder:${destinationFolder}`]: true } : {}),
       },
     }));
   }
-  function renderBot(entry: Entry, siblings: Entry[]) {
-    const bot = entry.bot!;
-    const fId = folderOf(bot);
+  function renderBot(entry: BotEntry, siblings: Entry[]) {
+    const bot = entry.bot;
     return (
       <BotBranch
         key={entry.key}
         {...props}
         activities={activities}
         bot={bot}
-        botChats={chatsByBot.get(bot.id)?.ordered ?? []}
-        duplicateTitle={duplicateBotTitles.has(bot.title)}
-        folderName={fId ? folderNameById.get(fId) : undefined}
-        chatFilter={filterNeedle ? treeFilter : ''}
+        botChats={entry.chats}
+        duplicateTitle={tree.duplicateTitles.has(bot.title)}
+        folderName={tree.folderByBot.get(bot.id)?.title}
+        filtering={!!filterNeedle}
         expanded={filterNeedle ? true : !!view.open[entry.key]}
         onToggle={() => toggle(entry.key)}
         headingDrag={{
@@ -744,7 +671,7 @@ export const BotNavigation = memo(function BotNavigation(
                   <option value="manual">{'수동 정렬'}</option>
                 </select>
                 <div className="bot-tree-toolbar-actions">
-                  {(bots.length >= 6 || chats.length >= 12 || treeFilter || filterOpen) && (
+                  {(tree.botCount >= 6 || chats.length >= 12 || treeFilter || filterOpen) && (
                     <IconButton
                       ref={filterToggleRef}
                       className={`bot-tree-toolbar-btn bot-tree-filter-toggle${filterOpen || treeFilter ? ' is-open' : ''}${filterNeedle ? ' is-active' : ''}`}
@@ -805,7 +732,7 @@ export const BotNavigation = memo(function BotNavigation(
                   <section
                     className="bot-tree-folder"
                     key={entry.key}
-                    data-bot-folder-id={entry.folder!.id}
+                    data-bot-folder-id={entry.folder.id}
                   >
                     <div
                       className={`bot-tree-folder-heading ${dragKey === entry.key ? 'tree-dragging' : ''} ${dropKey === entry.key ? `tree-drop-target tree-drop-${dropSide}` : ''}`}
@@ -818,7 +745,7 @@ export const BotNavigation = memo(function BotNavigation(
                       <button
                         type="button"
                         className="bot-folder-toggle"
-                        aria-label={`${entry.title} 봇 폴더`}
+                        aria-label={`${entry.folder.title} 봇 폴더`}
                         aria-expanded={filterNeedle ? true : !!view.open[entry.key]}
                         onClick={() => toggle(entry.key)}
                       >
@@ -827,21 +754,21 @@ export const BotNavigation = memo(function BotNavigation(
                           className={filterNeedle || view.open[entry.key] ? 'expanded' : ''}
                         />
                         <LibraryFolderCover
-                          coverImageHash={entry.folder!.coverImageHash}
-                          portraits={folderPortraits(entry.folder!.id)}
+                          coverImageHash={entry.folder.coverImageHash}
+                          portraits={tree.covers[entry.folder.id]}
                           iconSize={16}
                         />
-                        <span>{entry.title}</span>
+                        <span>{entry.folder.title}</span>
                       </button>
                       <div className="bot-row-actions">
-                        <ActionMenu label={`${entry.title} 봇 폴더 메뉴`}>
-                          {folderEditor.folderActions(entry.folder!)}
+                        <ActionMenu label={`${entry.folder.title} 봇 폴더 메뉴`}>
+                          {folderEditor.folderActions(entry.folder)}
                         </ActionMenu>
                       </div>
                     </div>
                     {(filterNeedle || view.open[entry.key]) && (
                       <div className="bot-tree-folder-contents">
-                        {botEntries(entry.folder!.id).map((botEntry, _index, siblings) =>
+                        {entry.children.map((botEntry, _index, siblings) =>
                           renderBot(botEntry, siblings)
                         )}
                       </div>
@@ -863,7 +790,7 @@ export const BotNavigation = memo(function BotNavigation(
                   {'미분류로 이동'}
                 </div>
               )}
-              {!bots.length &&
+              {!tree.botCount &&
                 (library ? (
                   <p className="bot-navigation-empty">{'아직 채팅이 없어요.'}</p>
                 ) : (
