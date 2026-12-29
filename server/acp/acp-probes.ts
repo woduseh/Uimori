@@ -134,7 +134,7 @@ export class AcpProbeManager {
   async probeQuotaIfNeeded(options?: { force?: boolean; notify?: boolean }): Promise<void> {
     if (this.closed) return;
     if (!this.host.quotaProbeFn && (this.host.customArgs || this.host.testMode)) return;
-    const activeState = this.host.isProcAlive() ? 'running' : this.host.getState();
+    const activeState = this.host.getState();
     if (activeState !== 'idle' && activeState !== 'running') return;
     const force = options?.force === true;
     if (!force && this.quotaAt > 0 && Date.now() - this.quotaAt < ACP_QUOTA_CACHE_MS) return;
@@ -175,7 +175,7 @@ export class AcpProbeManager {
   async probeModelsIfNeeded(options?: { force?: boolean; notify?: boolean }): Promise<void> {
     if (this.closed) return;
     if (!this.host.modelsProbeFn && (this.host.customArgs || this.host.testMode)) return;
-    const activeState = this.host.isProcAlive() ? 'running' : this.host.getState();
+    const activeState = this.host.getState();
     if (activeState !== 'idle' && activeState !== 'running') return;
     const force = options?.force === true;
     if (!force) {

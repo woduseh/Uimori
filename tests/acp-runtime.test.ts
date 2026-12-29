@@ -1211,6 +1211,33 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
 });
 
 describe('ACP runtime end-to-end with mock ACP process and native HTTP internal MCP', () => {
+  test('login required stays visible while the helper process is alive and clears on reconnect', async () => {
+    const { app } = await startMockAcpApp();
+    const chat = createFixtureChat(app.store, 'Login required');
+    const reconnect = () => app.inject({ method: 'POST', url: '/api/acp/reconnect', payload: {} });
+    expect((await reconnect()).json().state).toBe('running');
+    const request = vi
+      .spyOn(AcpProcess.prototype, 'request')
+      .mockRejectedValueOnce(new Error('login required'));
+    try {
+      const session = await app.inject({
+        method: 'POST',
+        url: '/api/acp/sessions',
+        payload: { scope: { kind: 'chat', chatId: chat.id } },
+      });
+      expect(request.mock.calls[0]?.[0]).toBe('session/new');
+      expect(session.statusCode).toBe(503);
+      expect((await app.inject('/api/acp/status')).json()).toMatchObject({
+        state: 'login_required',
+        configOptions: [],
+        quota: null,
+      });
+    } finally {
+      request.mockRestore();
+    }
+    expect((await reconnect()).json().state).toBe('running');
+  });
+
   test('app shutdown waits for the helper process stopped by the abort signal', async () => {
     const ctx = await startMockAcpApp();
     const chat = createFixtureChat(ctx.app.store, 'Last light');
