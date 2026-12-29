@@ -172,8 +172,7 @@ export function saveIllustrationProfiles(
     throw new HttpError(400, 'Supply one to 32 illustration profiles.');
   return store.transaction(() => {
     const current = illustrationReferences(store, chatId);
-    const expectedRevision = explicitExpected ?? current.revision;
-    if (current.revision !== expectedRevision)
+    if (explicitExpected !== undefined && current.revision !== explicitExpected)
       throw new HttpError(409, 'Illustration profiles changed. Read them again before saving.');
     const next = new Map(current.chatCharacterProfiles.map((profile) => [profile.id, profile]));
     const effective = new Map(current.characterProfiles.map((profile) => [profile.id, profile]));
@@ -225,7 +224,7 @@ export function saveIllustrationProfiles(
     const changed = profiles.some((item) => item.changed);
     const revision = changed
       ? updateIllustrationReferences(store, chatId, {
-          expectedRevision,
+          ...(explicitExpected !== undefined ? { expectedRevision: explicitExpected } : {}),
           references: current.references,
           chatCharacterProfiles: [...next.values()],
         }).revision

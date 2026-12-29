@@ -73,17 +73,7 @@ export function readHelperPromptCombinations(store: Store, value: unknown) {
 export function deletePromptCombination(store: Store, value: unknown) {
   const args = record(value);
   return store.transaction(() => {
-    const withRev =
-      args.expectedRevision === undefined && typeof args.id === 'string'
-        ? {
-            ...args,
-            expectedRevision: store.product.writable(
-              'prompt-combination',
-              text(args.id, 'option preset', 100)
-            ).revision,
-          }
-        : args;
-    const input = parseInput(deletionOperations.deleteLibraryItem.input, withRev);
+    const input = parseInput(deletionOperations.deleteLibraryItem.input, args);
     const item = store.product.editable('prompt-combination', input.id, input.expectedRevision);
     deleteLibraryItem(store, 'prompt-combination', input.id, input);
     return { item, result: { deleted: true, id: input.id, title: item.title } };
@@ -112,27 +102,10 @@ export function savePromptCombinationDirect(store: Store, value: unknown) {
 export function updatePromptCombinationDirect(store: Store, value: unknown) {
   const args = record(value);
   return store.transaction(() => {
-    let filled = args;
-    if (
-      typeof args.id === 'string' &&
-      (args.expectedRevision === undefined || args.sourceRevision === undefined)
-    ) {
-      const targetId = text(args.id, 'option preset', 100);
-      const existing = store.product.writable('prompt-combination', targetId);
-      const defaultSourceRevision =
-        existing.owner.kind === 'preset'
-          ? store.product.writable('prompt-preset', existing.owner.id).revision
-          : promptWorkspace(store).revision;
-      filled = {
-        ...args,
-        ...(args.expectedRevision === undefined ? { expectedRevision: existing.revision } : {}),
-        ...(args.sourceRevision === undefined ? { sourceRevision: defaultSourceRevision } : {}),
-      };
-    }
     const saved = updatePromptCombination(
       store,
       () => promptWorkspace(store),
-      parseInput(promptOperations.updateCombination.input, filled)
+      parseInput(promptOperations.updateCombination.input, args)
     ) as SavedPromptCombination;
     return {
       saved,
@@ -148,13 +121,11 @@ export function applyPromptCombinationDirect(store: Store, value: unknown) {
   return store.transaction(() => {
     const rawRev = args.workspaceRevision ?? args.expectedRevision;
     const expectedRevision =
-      rawRev === undefined
-        ? promptWorkspace(store).revision
-        : number(rawRev, 'prompt workspace revision');
+      rawRev === undefined ? undefined : number(rawRev, 'prompt workspace revision');
     const updated = applyPromptCombination(store, {
       role: roleOf(args.role),
       combinationId,
-      expectedRevision,
+      ...(expectedRevision !== undefined ? { expectedRevision } : {}),
     });
     const item = store.product.stored('prompt-combination', combinationId);
     return {

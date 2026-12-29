@@ -152,17 +152,15 @@ function runPricingAction(store: Store, action: PricingAction, value: unknown): 
     return { modelId, ...filter, ...backfillUnpricedCalls(store, modelId, filter) };
   }
   const expectedRevision =
-    action === 'update'
-      ? args.expectedRevision === undefined
-        ? store.product.writable('model', modelId).revision
-        : number(args.expectedRevision, 'model revision', 1)
+    action === 'update' && args.expectedRevision !== undefined
+      ? number(args.expectedRevision, 'model revision', 1)
       : undefined;
   let model =
-    expectedRevision === undefined
-      ? store.product.available('model', modelId)
-      : store.product.editable('model', modelId, expectedRevision);
+    action === 'update'
+      ? store.product.editable('model', modelId, expectedRevision)
+      : store.product.available('model', modelId);
   const connection = store.product.stored('connection', model.connectionId);
-  if (expectedRevision !== undefined) {
+  if (action === 'update') {
     let pricing: ReturnType<typeof validateModelPricing>;
     try {
       pricing = validateModelPricing(args.pricing);
@@ -261,10 +259,9 @@ function judgmentPricingTool(
       (entry) => judgmentPriceKey(entry) !== key
     );
     updateModelWorkspace(store, {
-      expectedRevision:
-        args.expectedRevision === undefined
-          ? current.revision
-          : number(args.expectedRevision, 'model workspace revision'),
+      ...(args.expectedRevision !== undefined
+        ? { expectedRevision: number(args.expectedRevision, 'model workspace revision') }
+        : {}),
       routes: current.routes,
       translationPolicy: current.translationPolicy,
       judgmentPricing: pricing ? [...others, { ...target, pricing }] : others,

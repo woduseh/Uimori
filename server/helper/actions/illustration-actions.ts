@@ -140,16 +140,16 @@ const illustrationManageSchema = z.strictObject({
   maxBlockChars: z.int().min(100).max(32_000).optional(),
   expectedRevision: nonNegInt
     .optional()
-    .describe('CAS revision for profiles_save/continuity_save/references_save.'),
+    .describe('Optional revision check for profiles_save/continuity_save/references_save.'),
   expectedSourceHash: hash64
     .optional()
-    .describe('CAS scene hash for scene_read/cut_redraw/cut_revise/cut_delete.'),
+    .describe('Optional scene hash check for scene_read/cut_redraw/cut_revise/cut_delete.'),
   expectedPresentationRevision: nonNegInt
     .optional()
-    .describe('CAS layout revision for cut_redraw/cut_revise/cut_delete.'),
+    .describe('Optional layout revision check for cut_redraw/cut_revise/cut_delete.'),
   expectedLatestJobId: itemId
     .optional()
-    .describe('CAS latest job ID for cut_redraw/cut_revise/cut_delete.'),
+    .describe('Optional latest job ID check for cut_redraw/cut_revise/cut_delete.'),
   targetId: itemId.optional().describe('Cut target ID for cut_revise/cut_delete.'),
   startAnchor: z.string().max(150).optional(),
   endAnchor: z.string().max(150).optional(),

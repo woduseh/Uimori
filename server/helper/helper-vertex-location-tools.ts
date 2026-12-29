@@ -181,7 +181,7 @@ export function updateVertexLocation(store: Store, value: unknown) {
   return store.transaction(() => {
     const expectedRevision =
       args.expectedRevision === undefined
-        ? store.product.writable('connection', connectionId).revision
+        ? undefined
         : number(args.expectedRevision, 'connection revision', 1);
     const connection = store.product.editable('connection', connectionId, expectedRevision);
     const endpoint = vertexEndpoint(connection);
@@ -201,7 +201,7 @@ export function updateVertexLocation(store: Store, value: unknown) {
               endpoint: vertexModelsEndpoint(endpoint.projectId, location),
               ...(connection.credentialRef ? { credentialRef: connection.credentialRef } : {}),
               enabled: connection.enabled,
-              expectedRevision,
+              ...(expectedRevision !== undefined ? { expectedRevision } : {}),
             },
             connectionId
           );

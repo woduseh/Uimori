@@ -390,7 +390,7 @@ export function nameScene(store: Store, chatId: string, args: Record<string, unk
   const before = sceneTitle(store, sourceId);
   const saved = setSceneTitle(store, sourceId, {
     title: args.title === null ? '' : args.title,
-    expectedTitle: args.expectedTitle ?? before,
+    ...(args.expectedTitle !== undefined ? { expectedTitle: args.expectedTitle } : {}),
   });
   const changed = saved.title !== before;
   return { changed, sourceId, title: saved.title };
@@ -455,8 +455,8 @@ export function updateChatProfile(store: Store, chatId: string, args: Record<str
   if (!requested.length) throw new HttpError(400, 'Pass at least one change');
   return store.transaction(() => {
     const prior = store.profiles.get(chatId);
-    const expectedRevision = explicitExpected ?? prior.revision;
-    if (prior.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+    if (explicitExpected !== undefined && prior.revision !== explicitExpected)
+      throw new AppError(409, 'REVISION_CONFLICT');
     const current = prior.packageAttachments ?? [];
     let packageAttachments: ContentAttachment[] | undefined;
     if (args.persona !== undefined || args.modules !== undefined) {
@@ -487,7 +487,7 @@ export function updateChatProfile(store: Store, chatId: string, args: Record<str
     }
     const { chatId: _chatId, ...change } = parseInput(chatOperations.updateProfile.input, {
       chatId,
-      expectedRevision,
+      ...(explicitExpected !== undefined ? { expectedRevision: explicitExpected } : {}),
       ...(packageAttachments ? { packageAttachments } : {}),
       ...(args.loreContext !== undefined ? { loreContext: args.loreContext } : {}),
       ...(args.authorNote !== undefined ? { authorNote: args.authorNote } : {}),
@@ -529,11 +529,7 @@ export function updateHelperSceneContext(
       );
     const before = readSceneContext(store.db, sourceId);
     const { sourceId: _sourceId, ...change } = args;
-    const effectiveChange =
-      change.expectedRevision === undefined
-        ? { ...change, expectedRevision: before.revision }
-        : change;
-    const after = updateSceneContext(store, sourceId, effectiveChange);
+    const after = updateSceneContext(store, sourceId, change);
     const changed = after.revision !== before.revision;
     return {
       changed,
