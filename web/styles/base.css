@@ -61,6 +61,20 @@
       border-color var(--motion-fast) var(--motion-ease-out),
       background-color var(--motion-fast) var(--motion-ease-out);
   }
+  :where(.settings-dialog)
+    :is(input, textarea, select):where(
+      :enabled:not(
+        [readonly],
+        [type="checkbox"],
+        [type="radio"],
+        [type="range"],
+        [type="color"],
+        [type="file"]
+      )
+    ) {
+    --field-border-hover: color-mix(in srgb, var(--border-hover) 78%, var(--text));
+    border-color: color-mix(in srgb, var(--input-border) 74%, var(--text));
+  }
   @media (max-width: 760px), (hover: none), (pointer: coarse) {
     :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) {
       font-size: var(--font-input-mobile);
@@ -72,7 +86,7 @@
         [type="radio"],
         [type="range"]
       ) {
-      border-color: var(--border-hover);
+      border-color: var(--field-border-hover, var(--border-hover));
     }
   }
   :is(input, textarea, select):focus-visible:not(
