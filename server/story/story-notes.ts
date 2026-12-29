@@ -150,7 +150,10 @@ export class StoryNotes {
       'kind',
       'origin',
     ]);
-    const expectedRevision = number(body.expectedRevision, 'notes revision', 0);
+    const expectedRevision =
+      body.expectedRevision === undefined
+        ? undefined
+        : number(body.expectedRevision, 'notes revision', 0);
     if (body.idempotencyKey !== undefined) text(body.idempotencyKey, 'request key', 120);
     if (body.retired !== undefined && body.retired !== true)
       throw new HttpError(400, 'Invalid note retirement');
@@ -167,9 +170,14 @@ export class StoryNotes {
       : undefined;
     if (body.retired && !replacesId) throw new HttpError(400, 'Retirement requires a note');
     return this.store.transaction(() => {
-      if (this.revision(chatId) !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+      const currentRevision = this.revision(chatId);
+      if (expectedRevision !== undefined && currentRevision !== expectedRevision)
+        throw new AppError(409, 'REVISION_CONFLICT');
       const chat = this.store.chat(chatId);
-      if (body.expectedHeadRevision !== chat.headRevision)
+      if (
+        body.expectedHeadRevision !== undefined &&
+        body.expectedHeadRevision !== chat.headRevision
+      )
         throw new AppError(409, 'REVISION_CONFLICT');
       const scope = this.scope(chatId, chat.headRevision);
       const anchor = scope.history.at(-1);
@@ -247,7 +255,7 @@ export class StoryNotes {
           ? notes.filter((item) => item.id !== replacesId)
           : notes.map((item) => (item.id === replacesId ? note : item));
       };
-      const result = { note, revision: expectedRevision + 1 };
+      const result = { note, revision: currentRevision + 1 };
       const updatedAt = new Date().toISOString();
       if (explicitAtRevision !== undefined) {
         this.patchBranch(

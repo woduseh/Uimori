@@ -52,12 +52,12 @@ export const createChatInput = z.strictObject({
 export const renameChatInput = z.strictObject({
   ...chatTarget,
   title: nonBlank(Number.MAX_SAFE_INTEGER),
-  expectedTitleRevision: z.int().min(0),
+  expectedTitleRevision: z.int().min(0).optional(),
 });
 
 export const updateChatSettingsInput = z.strictObject({
   ...chatTarget,
-  expectedSettingsRevision: z.int().min(1).max(1e9),
+  expectedSettingsRevision: z.int().min(1).max(1e9).optional(),
   maxCalls: z.unknown().optional(),
   autoTranslate: z.unknown().optional(),
   storyUi: z.unknown().optional(),
@@ -139,7 +139,7 @@ export const pinnedProfile = z.strictObject({
 });
 export const updateChatProfileInput = z.strictObject({
   ...chatTarget,
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
   packageAttachments: packageAttachments.optional(),
   loreContext: z.unknown().optional(),
   pinned: pinnedProfile.optional(),
@@ -260,7 +260,7 @@ export const chatAssetTarget = z.strictObject({ ...chatTarget, assetId: id });
 export const updateChatAssetInput = z.strictObject({
   ...chatTarget,
   assetId: id,
-  expectedRevision: z.int().positive(),
+  expectedRevision: z.int().positive().optional(),
   title: assetDetails.title,
   description: assetDetails.description,
   actor: assetDetails.actor.optional(),
@@ -297,8 +297,8 @@ export type ChatWorkControls = z.infer<typeof chatWorkControlsOutput>;
 export const updateWorkControlsInput = z.strictObject({
   ...chatTarget,
   values: workValuesSchema,
-  expectedHeadRevision: id.nullable(),
-  expectedRevision: z.int().nonnegative(),
+  expectedHeadRevision: id.nullable().optional(),
+  expectedRevision: z.int().nonnegative().optional(),
 });
 export type UpdateWorkControls = z.infer<typeof updateWorkControlsInput>;
 

@@ -613,23 +613,28 @@ export class Store {
     this.organization.create(id, organization);
     return this.chat(id);
   }
-  renameChat(id: string, title: string, expectedTitleRevision: number): Chat {
+  renameChat(id: string, title: string, expectedTitleRevision?: number): Chat {
     return this.transaction(() => {
       const prior = this.writableChat(id);
-      if (prior.titleRevision !== expectedTitleRevision)
+      if (expectedTitleRevision !== undefined && prior.titleRevision !== expectedTitleRevision)
         throw new AppError(409, 'REVISION_CONFLICT');
       this.stmt('UPDATE chats SET title=? WHERE id=?').run(title, id);
       this.event(id, 'chat.title.manual', id);
       return this.chat(id);
     });
   }
-  settings(id: string, expected: number, settings: Settings): Chat {
+  settings(id: string, expected: number | undefined, settings: Settings): Chat {
     settings = normalizeChatSettings(settings);
     return this.transaction(() => {
       this.chat(id);
-      const changed = this.stmt(
-        'UPDATE chats SET settings=?, settings_revision=settings_revision+1 WHERE id=? AND settings_revision=?'
-      ).run(json(settings), id, expected);
+      const changed =
+        expected === undefined
+          ? this.stmt(
+              'UPDATE chats SET settings=?, settings_revision=settings_revision+1 WHERE id=?'
+            ).run(json(settings), id)
+          : this.stmt(
+              'UPDATE chats SET settings=?, settings_revision=settings_revision+1 WHERE id=? AND settings_revision=?'
+            ).run(json(settings), id, expected);
       if (Number(changed.changes) !== 1) throw new AppError(409, 'REVISION_CONFLICT');
       this.event(id, 'settings.updated', id);
       return this.chat(id);

@@ -174,12 +174,12 @@ export const checkAgentCliUpdatesInput = z.strictObject({
 });
 
 const none = z.strictObject({});
-const expected = z.strictObject({ expectedRevision: revision });
+const expected = z.strictObject({ expectedRevision: revision.optional() });
 const idempotencyKey = nonBlank(200);
 
 export const startModelTestInput = z.strictObject({
   id: nonBlank(100),
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
   idempotencyKey,
   location: nonBlank(40).optional(),
 });
@@ -204,7 +204,7 @@ export const providerOperations = {
   readJev: defineOperation('providers.readJev', none, jevProviderStatus),
   saveJevKey: defineOperation(
     'providers.saveJevKey',
-    z.strictObject({ expectedRevision: revision, apiKey: nonBlank(4096) }),
+    z.strictObject({ expectedRevision: revision.optional(), apiKey: nonBlank(4096) }),
     jevProviderStatus
   ),
   deleteJevKey: defineOperation('providers.deleteJevKey', expected, jevProviderStatus),
@@ -219,7 +219,7 @@ export const providerOperations = {
   ),
   startJevTest: defineOperation(
     'providers.startJevTest',
-    z.strictObject({ expectedRevision: revision, idempotencyKey }),
+    z.strictObject({ expectedRevision: revision.optional(), idempotencyKey }),
     providerConnectionTest
   ),
   startModelTest: defineOperation(

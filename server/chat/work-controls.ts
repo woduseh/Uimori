@@ -108,7 +108,10 @@ export function updateChatWorkControls(
       .prepare("SELECT 1 FROM runs WHERE chat_id=? AND status IN ('queued','running') LIMIT 1")
       .get(chatId);
     if (active) throw new AppError(409, 'WORK_CONTROLS_RUN_ACTIVE');
-    if (chat.headRevision !== input.expectedHeadRevision) {
+    if (
+      input.expectedHeadRevision !== undefined &&
+      chat.headRevision !== input.expectedHeadRevision
+    ) {
       throw new AppError(409, 'REVISION_CONFLICT');
     }
 
@@ -121,7 +124,8 @@ export function updateChatWorkControls(
     const targetKey = chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID;
     ensureSceneCheckpointInTransaction(store, chatId, targetKey);
     const existing = readSceneCheckpoint(store, chatId, targetKey);
-    if ((existing?.workControlsRevision ?? 0) !== input.expectedRevision) {
+    const currentRevision = existing?.workControlsRevision ?? 0;
+    if (input.expectedRevision !== undefined && currentRevision !== input.expectedRevision) {
       throw new AppError(409, 'REVISION_CONFLICT');
     }
 
@@ -143,7 +147,7 @@ export function updateChatWorkControls(
       chatId,
       targetKey,
       normalized,
-      input.expectedRevision + 1
+      currentRevision + 1
     );
     store.event(chatId, 'work-controls.updated', targetKey);
   });

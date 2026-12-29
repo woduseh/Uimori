@@ -110,7 +110,8 @@ export function prepareContentInput(
   createId?: string
 ): { body: ProductKindValue<'content'>; expected?: number; prevalidatedNative: boolean } {
   const b = record(value);
-  const expected = id ? number(b.expectedRevision, 'revision') : undefined;
+  const expected =
+    id && b.expectedRevision !== undefined ? number(b.expectedRevision, 'revision') : undefined;
   if (b.format !== undefined) {
     return {
       body: validateNative(() => prepareNative(b, store, id)),

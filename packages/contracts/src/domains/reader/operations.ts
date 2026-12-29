@@ -267,7 +267,7 @@ const sceneContextChange = sceneContextState
   .partial();
 export type SceneContextChange = z.output<typeof sceneContextChange>;
 export const sceneContextBody = sceneContextChange
-  .extend({ expectedRevision: revision })
+  .extend({ expectedRevision: revision.optional() })
   .refine(
     (input) =>
       input.requestText !== undefined ||
@@ -419,7 +419,7 @@ export const readerOperations = {
     z.strictObject({
       sourceId: id,
       title: z.string().max(200),
-      expectedTitle: z.string().max(200),
+      expectedTitle: z.string().max(200).optional(),
     }),
     z.strictObject({ chatId: z.string(), title: z.string() })
   ),

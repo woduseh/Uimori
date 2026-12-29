@@ -19,7 +19,7 @@ export class JevCredentialStore {
 
   resolve = (): string | undefined => this.keys.get('jev');
 
-  update(expectedRevision: number, value: unknown) {
+  update(expectedRevision: number | undefined, value: unknown) {
     this.keys.set('jev', apiKey(value), expectedRevision);
     return this.status();
   }

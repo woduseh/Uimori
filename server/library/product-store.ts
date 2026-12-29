@@ -284,7 +284,8 @@ export class ProductStore {
   }
   editable<K extends ProductKind>(kind: K, id: string, expected?: number): ProductKindMap[K] {
     const current = this.writable(kind, id);
-    if (current.revision !== expected) throw new AppError(409, 'REVISION_CONFLICT');
+    if (expected !== undefined && current.revision !== expected)
+      throw new AppError(409, 'REVISION_CONFLICT');
     return current;
   }
   save<K extends ProductKind>(
@@ -406,7 +407,10 @@ export class ProductStore {
   }
   validateContentDryRun(value: unknown, id?: string): void {
     const raw = record(value);
-    const expected = id ? number(raw.expectedRevision, 'revision') : undefined;
+    const expected =
+      id && raw.expectedRevision !== undefined
+        ? number(raw.expectedRevision, 'revision')
+        : undefined;
     const prior = id ? this.editable('content', id, expected) : null;
     assertContentFormat(prior, typeof raw.format === 'string' ? raw.format : undefined);
     const { body, prevalidatedNative } = prepareContentInput(this.store, value, id);
@@ -487,20 +491,18 @@ export class ProductStore {
           throw new HttpError(400, 'Prompt role mismatch');
         if (!fromWorkspace && current.presetId)
           throw new HttpError(400, 'Current prompt belongs to a preset');
+        const expected = fromWorkspace ? b.workspaceRevision : b.expectedRevision;
         if (
-          workspace.revision !==
-          number(
-            fromWorkspace ? b.workspaceRevision : b.expectedRevision,
-            'prompt workspace revision'
-          )
+          expected !== undefined &&
+          workspace.revision !== number(expected, 'prompt workspace revision')
         )
           throw new AppError(409, 'REVISION_CONFLICT');
       } else {
-        const preset = this.editable(
-          'prompt-preset',
-          owner.id,
-          number(b.expectedRevision, 'prompt revision')
-        );
+        const expected =
+          b.expectedRevision === undefined
+            ? undefined
+            : number(b.expectedRevision, 'prompt revision');
+        const preset = this.editable('prompt-preset', owner.id, expected);
         if (preset.role !== role) throw new HttpError(400, 'Prompt role mismatch');
         program = preset.program;
       }
@@ -547,7 +549,8 @@ export class ProductStore {
       throw error;
     }
     return {
-      expected: id ? number(b.expectedRevision, 'revision') : undefined,
+      expected:
+        id && b.expectedRevision !== undefined ? number(b.expectedRevision, 'revision') : undefined,
       model: {
         title: text(b.title, 'title', 200),
         role,
@@ -591,8 +594,9 @@ export class ProductStore {
   prepareModel(value: unknown, id?: string, validationConnection?: Connection) {
     const b = record(value);
     fields(b, [...SAVED_MODEL_INPUT_KEYS, 'displayOrder', 'expectedRevision']);
-    const expectedRevision = id ? number(b.expectedRevision, 'revision') : undefined;
-    const current = id ? this.editable('model', id, expectedRevision!) : undefined;
+    const expectedRevision =
+      id && b.expectedRevision !== undefined ? number(b.expectedRevision, 'revision') : undefined;
+    const current = id ? this.editable('model', id, expectedRevision) : undefined;
     const displayOrder = current ? current.displayOrder : b.displayOrder;
     const connectionId = text(b.connectionId, 'connection ID', 100);
     if (validationConnection && validationConnection.id !== connectionId)

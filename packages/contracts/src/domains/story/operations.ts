@@ -8,8 +8,8 @@ const chatTarget = { chatId: id };
 
 export const writeNoteInput = z.strictObject({
   ...chatTarget,
-  expectedRevision: z.int().min(0),
-  expectedHeadRevision: id.nullable(),
+  expectedRevision: z.int().min(0).optional(),
+  expectedHeadRevision: id.nullable().optional(),
   author: nonBlank(200),
   text: z.string().max(32_000).optional(),
   idempotencyKey: nonBlank(120).optional(),

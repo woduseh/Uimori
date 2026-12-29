@@ -102,7 +102,7 @@ export function jevProviderRoutes(
     providerOperations.startJevTest,
     (body, request) => {
       if (options.signal.aborted) throw new HttpError(503, 'Server stopping');
-      const revision = body.expectedRevision;
+      const expectedRevision = body.expectedRevision;
       const key = body.idempotencyKey;
       const admission = store.transaction(() => {
         const prior = store.db
@@ -111,12 +111,16 @@ export function jevProviderRoutes(
           )
           .get(key) as { id: string; model_id: string; model_revision: number } | undefined;
         if (prior) {
-          if (prior.model_id !== CONNECTION_ID || prior.model_revision !== revision)
+          if (
+            prior.model_id !== CONNECTION_ID ||
+            (expectedRevision !== undefined && prior.model_revision !== expectedRevision)
+          )
             throw new HttpError(409, 'JEV_TEST_KEY_CONFLICT');
           return { view: journal.get(prior.id), created: false };
         }
         const current = credentials.status();
-        assertRevision(current.revision, revision);
+        if (expectedRevision !== undefined) assertRevision(current.revision, expectedRevision);
+        const admittedRevision = current.revision;
         if (!current.configured) throw new HttpError(400, 'JEV_CREDENTIAL_REQUIRED');
         if (
           store.db
@@ -129,7 +133,7 @@ export function jevProviderRoutes(
         const view: ProviderConnectionTest = {
           id: randomUUID(),
           modelId: CONNECTION_ID,
-          modelRevision: revision,
+          modelRevision: admittedRevision,
           providerModelId: JEV_MODEL,
           connectionId: CONNECTION_ID,
           createdAt: new Date().toISOString(),
@@ -145,10 +149,11 @@ export function jevProviderRoutes(
           .prepare(
             'INSERT INTO provider_connection_tests(id,idempotency_key,model_id,model_revision,status,body) VALUES(?,?,?,?,?,?)'
           )
-          .run(view.id, key, CONNECTION_ID, revision, view.status, JSON.stringify(view));
+          .run(view.id, key, CONNECTION_ID, admittedRevision, view.status, JSON.stringify(view));
         return { view, created: true };
       });
       if (admission.created) {
+        const admittedRevision = admission.view.modelRevision;
         options.track(
           (async () => {
             const started = performance.now();
@@ -157,7 +162,7 @@ export function jevProviderRoutes(
               if (options.signal.aborted) throw new JudgmentError('SERVER_STOPPING');
               if (!options.authenticated(request.headers.cookie))
                 throw new JudgmentError('SESSION_NOT_AUTHORIZED');
-              if (credentials.status().revision !== revision)
+              if (credentials.status().revision !== admittedRevision)
                 throw new JudgmentError('JEV_CREDENTIAL_CHANGED');
             };
             try {

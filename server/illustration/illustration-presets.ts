@@ -113,10 +113,12 @@ export function selectIllustrationPreset(store: Store, value: unknown) {
   const scope = choice(b.scope, ['global', 'bot', 'chat'], 'scope');
   const presetId = b.presetId === null ? null : text(b.presetId, 'preset ID', 100);
   const targetId = scope === 'global' ? '' : text(b.targetId, 'target ID', 100);
-  const expected = number(b.expectedRevision, 'revision', 0);
+  const expected =
+    b.expectedRevision === undefined ? undefined : number(b.expectedRevision, 'revision', 0);
   return store.transaction(() => {
     const p = illustrationPresetPreferences(store);
-    if (p.revision !== expected) throw new AppError(409, 'REVISION_CONFLICT');
+    if (expected !== undefined && p.revision !== expected)
+      throw new AppError(409, 'REVISION_CONFLICT');
     if (presetId) {
       readIllustrationPreset(store, presetId);
       if (presetId === DEFAULT_ILLUSTRATION_PRESET_ID) p.hideBuiltinDefault = false;
@@ -269,7 +271,7 @@ export function updateIllustrationPresetOrganization(
     }
   });
 }
-export function deleteIllustrationPreset(store: Store, id: string, expectedRevision: number) {
+export function deleteIllustrationPreset(store: Store, id: string, expectedRevision?: number) {
   if (id.startsWith('builtin:'))
     throw new HelperToolError(
       400,

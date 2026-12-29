@@ -5,7 +5,7 @@ import { nonBlank } from '../text.js';
 
 export const deleteLibraryItemInput = z.strictObject({
   id: nonBlank(100),
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
 });
 export type DeleteLibraryItem = z.infer<typeof deleteLibraryItemInput>;
 

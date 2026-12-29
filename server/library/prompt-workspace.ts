@@ -711,7 +711,7 @@ export function updatePromptWorkspace(
 ): PromptWorkspace {
   const apply = () => {
     const prior = promptWorkspace(store);
-    assertRevision(prior.revision, b.expectedRevision);
+    if (b.expectedRevision !== undefined) assertRevision(prior.revision, b.expectedRevision);
     const restoring = source === 'restore' ? savedWorkspace(store) : undefined;
     const updates = Object.fromEntries(
       roles
@@ -851,7 +851,9 @@ export function applyWorkspacePromptPreset(
   { expectedRevision, role, presetId }: ApplyPromptPreset
 ) {
   return store.transaction(() => {
-    assertRevision(promptWorkspace(store).revision, expectedRevision);
+    if (expectedRevision !== undefined) {
+      assertRevision(promptWorkspace(store).revision, expectedRevision);
+    }
     const preset = store.product.available('prompt-preset', presetId);
     if (preset.role !== role) throw new HttpError(400, 'Prompt role mismatch');
     return updatePromptWorkspace(
@@ -909,7 +911,7 @@ export function applyPromptCombination(
 ) {
   return store.transaction(() => {
     const workspace = promptWorkspace(store);
-    assertRevision(workspace.revision, expectedRevision);
+    if (expectedRevision !== undefined) assertRevision(workspace.revision, expectedRevision);
     const preset = store.product.available('prompt-combination', combinationId);
     if (preset.role !== role) throw new HttpError(400, 'Prompt role mismatch');
     const current = workspace[role];
