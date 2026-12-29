@@ -89,7 +89,7 @@ function text(value: unknown, max: number, empty = false): asserts value is stri
 }
 function list(value: unknown, max: number): any[] {
   if (!Array.isArray(value) || value.length > max) fail('LIST');
-  return value as any[];
+  return value;
 }
 function identity(value: unknown) {
   text(value, 100);
