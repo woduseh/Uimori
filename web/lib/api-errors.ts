@@ -66,7 +66,6 @@ export const appErrorMessages = {
   PINNED_PROMPT_UNAVAILABLE:
     '이 채팅에 고정한 창작 프롬프트를 사용할 수 없어요. 채팅 설정에서 사용 가능한 프롬프트를 다시 선택하거나 고정을 해제해 주세요.',
   PINNED_PROMPT_NOT_MAIN: '이 채팅에는 창작 프롬프트만 고정할 수 있어요.',
-  RESOURCE_CREATION_REMOVED: '이전에 만든 자료가 삭제됐어요. 새로 저장할 수 있어요.',
   RESOURCE_UNDO_UNAVAILABLE: '직전 저장본이 없어요.',
   RESOURCE_CHECKPOINT_NOT_FOUND: '지정한 리소스 체크포인트를 찾을 수 없어요.',
   SCENE_CHECKPOINT_CORRUPT:

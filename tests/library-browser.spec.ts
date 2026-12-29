@@ -670,7 +670,7 @@ test('LIBUI08 manual order persists and a bot card can be dropped into a folder'
   await expect(panel.locator('.library-empty')).toHaveCount(0);
 });
 
-test('EDITORRECOVERY2 confirms an uncertain new resource despite an incomplete later title', async ({
+test('EDITORRECOVERY2 uncertain registration keeps the draft and points to the library without resending', async ({
   page,
   request,
 }) => {
@@ -694,14 +694,16 @@ test('EDITORRECOVERY2 confirms an uncertain new resource despite an incomplete l
     } else await route.continue();
   });
   await panel.getByRole('button', { name: '자료 등록', exact: true }).click();
-  const retry = panel.getByRole('button', { name: '이전 요청 확인', exact: true });
-  await expect(retry).toBeEnabled();
+  await expect(panel.getByText(/다시 저장하기 전에 서재 목록/).first()).toBeVisible();
+  await expect(name).toHaveValue(title);
   await name.fill('');
-  await retry.click();
-  await expect.poll(() => submissions.length).toBe(2);
-  expect(submissions[1]).toEqual(submissions[0]);
+  await expect(panel.getByRole('button', { name: '자료 등록', exact: true })).toBeDisabled();
+  expect(submissions[0]).not.toHaveProperty('idempotencyKey');
   await expect(name).toHaveValue('');
+  await name.fill(title + ' 편집 중');
   await expect(editorChanges(panel)).toBeVisible();
+  await expect(name).toHaveValue(title + ' 편집 중');
+  expect(submissions).toHaveLength(1);
   const saved = await request.get(`/api/content/${createdId}`);
   expect(saved.ok(), await saved.text()).toBe(true);
   expect((await saved.json()).title).toBe(title);

@@ -194,9 +194,7 @@ test('new resources migrate ordered recovery writes to their saved ID without lo
   await oldWrite;
   await saving;
   expect(session.editorKey).toBe('content:created');
-  expect(
-    vi.mocked(writeRecovery).mock.calls.filter(([key]) => !key.startsWith('resource-creation:'))
-  ).toEqual([
+  expect(vi.mocked(writeRecovery).mock.calls).toEqual([
     ['new:content:bot', { token: expect.any(String), revision: null, model: first, rawFields: {} }],
     ['content:created', { token: expect.any(String), revision: 1, model: later, rawFields: {} }],
   ]);
@@ -207,7 +205,7 @@ test('new resources migrate ordered recovery writes to their saved ID without lo
 });
 
 test.each([false, true])(
-  'old native drafts upgrade before editing and retry their frozen creation without losing later edits (%s)',
+  'the old tab request becomes a draft only when no later native draft exists (%s)',
   async (edited) => {
     const session = editor(null);
     const work = { ...createEmptyNativeWork(), premiseMd: '첫 장면 원고' };
@@ -227,7 +225,9 @@ test.each([false, true])(
     };
     const draft = edited ? { ...submitted, title: '수정 중인 은빛 서점' } : submitted;
     const rawFields: Record<string, string> = edited ? { code: '작성 중인 스크립트' } : {};
-    disk.set('new:content:bot', { token: 'draft', revision: null, model: draft, rawFields });
+    sessionStorage.setItem('uimori:editor-tab-scope', 'old');
+    if (edited)
+      disk.set('new:content:bot', { token: 'draft', revision: null, model: draft, rawFields });
     disk.set(
       'resource-creation:new:content:bot:' + sessionStorage.getItem('uimori:editor-tab-scope'),
       {
@@ -240,28 +240,31 @@ test.each([false, true])(
     await session.open();
     expect(session.snapshot().local.model).toEqual({ ...current, title: draft.title });
     expect(session.snapshot().local.rawFields).toEqual(rawFields);
-    api.mockResolvedValueOnce({
-      saved: { ...current, id: 'new', revision: 2, title: '서버에서 수정된 제목' },
-      created: false,
-    });
-    await session.save();
-    expect(api).toHaveBeenCalledWith(
-      '/resources/save',
-      expect.objectContaining({ model: submitted, idempotencyKey: 'frozen' })
-    );
-    expect(session.snapshot()).toMatchObject({
-      dirty: edited,
-      conflict: edited,
-      creationPending: false,
-    });
-    if (edited) {
-      expect(session.snapshot().document.baseModel).toEqual(current);
-      expect(session.snapshot().local.rawFields).toEqual(rawFields);
-    } else {
-      expect(session.snapshot().local.model).toMatchObject({ title: '서버에서 수정된 제목' });
-    }
+    expect(session.snapshot()).toMatchObject({ dirty: true, conflict: false });
+    expect(disk.get('new:content:bot')?.model).toEqual(draft);
+    expect(disk.has('resource-creation:new:content:bot:old')).toBe(false);
+    expect(api).not.toHaveBeenCalled();
   }
 );
+
+test('an old copy never overwrites its source or loses its only draft on a storage error', async () => {
+  sessionStorage.setItem('uimori:editor-tab-scope', 'old');
+  const key = 'resource-creation:content:one:old';
+  const copy = { ...model, title: 'Unconfirmed copy' };
+  disk.set(key, {
+    token: 'old-copy',
+    revision: null,
+    model: { key: 'old-copy', copy: true, model: copy },
+    rawFields: {},
+  });
+  vi.mocked(writeRecovery).mockRejectedValueOnce(new Error('Storage full'));
+  const session = editor('one', 1);
+  await session.open();
+  expect(session.snapshot()).toMatchObject({ dirty: true, conflict: true, local: { model: copy } });
+  expect(disk.has(key)).toBe(true);
+  await expect(session.save()).rejects.toThrow('저장된 자료가 바뀌었어요.');
+  expect(api).not.toHaveBeenCalled();
+});
 
 test('invalid recovered input stays local, waits for explicit save, and blocks helper capture', async () => {
   vi.mocked(readRecovery).mockResolvedValueOnce({
@@ -560,7 +563,7 @@ test('a clean session with no loaded buffer cannot clear another tab recovery', 
   expect(disk.get('content:one')?.model).toMatchObject({ title: 'Other tab' });
 });
 
-test('a failed copy does not clear a pre-existing conflict or silently discard a pending admission', async () => {
+test('a failed copy preserves the original draft and its conflict without resending', async () => {
   const session = editor();
   await session.open();
   session.setModel({ ...model, title: 'Local changes' });
@@ -569,94 +572,45 @@ test('a failed copy does not clear a pre-existing conflict or silently discard a
   expect(session.snapshot().conflict).toBe(true);
 
   vi.mocked(api).mockRejectedValueOnce(new Error('Connection lost'));
-  await expect(session.save(undefined, { copy: true })).rejects.toThrow('Connection lost');
-  expect(session.snapshot()).toMatchObject({ conflict: true, dirty: true, saving: false });
-  const pending = disk.get(
-    'resource-creation:content:one:' + sessionStorage.getItem('uimori:editor-tab-scope')
-  )?.model as { key: string; model: ContentEditModel } | undefined;
-  expect(pending).toMatchObject({
-    key: expect.any(String),
-    copy: true,
-    model: { title: 'Local changes' },
-  });
-  expect(await shownRejection(session.discard())).toContain('먼저 저장을 다시 시도');
-
-  vi.mocked(api).mockResolvedValueOnce({
-    saved: saved({ ...model, title: 'Local changes' }, 1, 'copy'),
-    created: false,
-  });
-  await session.save();
-  expect(api).toHaveBeenLastCalledWith(
-    '/resources/save',
-    expect.objectContaining({
-      id: null,
-      idempotencyKey: pending?.key,
-      model: pending?.model,
-    })
+  await expect(session.save({ ...model, title: 'Copy' }, { copy: true })).rejects.toThrow(
+    '서재 목록'
   );
-  expect(session.snapshot()).toMatchObject({
-    conflict: false,
-    dirty: false,
-    document: { targetId: 'copy' },
-  });
+  expect(session.snapshot()).toMatchObject({ conflict: true, dirty: true, saving: false });
+  expect(session.snapshot().local.model).toMatchObject({ title: 'Local changes' });
+  expect(disk.get('content:one')?.model).toMatchObject({ title: 'Local changes' });
+  await expect(session.save()).rejects.toThrow('저장된 자료가 바뀌었어요.');
+  expect(api).toHaveBeenCalledTimes(3);
 });
 
-test('an uncertain new-resource save survives reopening and replays the exact frozen model', async () => {
+test('an uncertain create keeps later input in ordinary recovery without replaying a request', async () => {
   const first = editor(null);
   await first.open();
-  const submitted = { ...model, title: 'Sent draft' };
-  const later = { ...submitted, text: 'Typed after a lost response' };
-  first.setModel(submitted);
-  vi.mocked(api).mockRejectedValueOnce(new Error('Connection lost'));
-  await expect(first.save()).rejects.toThrow('Connection lost');
-  expect(first.snapshot().creationPending).toBe(true);
-  const pending = disk.get(
-    'resource-creation:new:content:bot:' + sessionStorage.getItem('uimori:editor-tab-scope')
-  )?.model as { key: string; model: ContentEditModel } | undefined;
-  expect(pending).toMatchObject({ key: expect.any(String), model: submitted });
+  first.setModel({ ...model, title: 'New' });
+  api.mockRejectedValueOnce(new Error('Connection lost'));
+  await expect(first.save()).rejects.toThrow('서재 목록');
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(api.mock.calls[0][1]).not.toHaveProperty('idempotencyKey');
+  expect(disk.get('new:content:bot')?.model).toMatchObject({ title: 'New' });
+  const later = { ...model, title: 'Still editing' };
   first.setModel(later);
   await first.flush();
   first.dispose();
-  await vi.runAllTimersAsync();
-
   const reopened = editor(null);
   await reopened.open();
-  expect(reopened.snapshot().creationPending).toBe(true);
-  expect(reopened.snapshot().local.model).toMatchObject(later);
-  vi.mocked(api).mockResolvedValueOnce({
-    saved: saved(submitted, 1, 'created-once'),
-    created: false,
-  });
-  await reopened.save();
-  expect(api).toHaveBeenLastCalledWith(
-    '/resources/save',
-    expect.objectContaining({
-      id: null,
-      idempotencyKey: pending?.key,
-      model: submitted,
-    })
-  );
   expect(reopened.snapshot()).toMatchObject({
-    document: { targetId: 'created-once', baseModel: submitted },
-    local: { model: later },
     dirty: true,
-    creationPending: false,
+    conflict: false,
+    local: { model: later },
   });
-  expect(disk.get('content:created-once')).toMatchObject({ model: later });
-  expect(disk.get('new:content:bot')).toBeUndefined();
+  expect(api).toHaveBeenCalledTimes(1);
 });
 
-test('a rejected create releases its frozen key and retries the edited draft as a new intent', async () => {
+test('an explicitly rejected create can save a corrected draft', async () => {
   const session = editor(null);
   await session.open();
   session.setModel({ ...model, title: 'Invalid' });
   vi.mocked(api).mockRejectedValueOnce(new ApiError('Validation failed', 400));
   await expect(session.save()).rejects.toThrow('Validation failed');
-  expect(
-    disk.get(
-      'resource-creation:new:content:bot:' + sessionStorage.getItem('uimori:editor-tab-scope')
-    )
-  ).toBeUndefined();
 
   session.setModel({ ...model, title: 'Corrected' });
   vi.mocked(api).mockResolvedValueOnce({
@@ -668,18 +622,17 @@ test('a rejected create releases its frozen key and retries the edited draft as 
     '/resources/save',
     expect.objectContaining({
       model: expect.objectContaining({ title: 'Corrected' }),
-      idempotencyKey: expect.any(String),
     })
   );
 });
 
-test('a temporary outbox write failure never sends a new resource request', async () => {
+test('browser recovery failure does not prevent a manual server save', async () => {
   const session = editor(null);
   await session.open();
   session.setModel({ ...model, title: 'Waiting' });
   vi.mocked(writeRecovery).mockRejectedValueOnce(new Error('Disk unavailable'));
-  await expect(session.save()).rejects.toThrow('Disk unavailable');
-  expect(api).not.toHaveBeenCalled();
+  await session.flush();
+  expect(session.snapshot().recovery).toBe('failed');
   vi.mocked(api).mockResolvedValueOnce({
     saved: saved({ ...model, title: 'Waiting' }, 1, 'created'),
     created: true,
@@ -687,64 +640,6 @@ test('a temporary outbox write failure never sends a new resource request', asyn
   await session.save();
   expect(session.snapshot().document.targetId).toBe('created');
 });
-
-test('confirming a created resource preserves a later draft and detects another writer', async () => {
-  const session = editor(null);
-  await session.open();
-  const submitted = { ...model, title: 'Sent draft' };
-  const later = { ...submitted, text: 'Later local text' };
-  const external = { ...submitted, description: 'Another window edited this' };
-  session.setModel(submitted);
-  vi.mocked(api).mockRejectedValueOnce(new Error('Connection lost'));
-  await expect(session.save()).rejects.toThrow('Connection lost');
-  session.setModel(later);
-  vi.mocked(api).mockResolvedValueOnce({ saved: saved(external, 2, 'created'), created: false });
-  const result = await session.save();
-
-  expect(session.snapshot()).toMatchObject({
-    document: { targetId: 'created', baseRevision: 1 },
-    local: { model: later },
-    dirty: true,
-    conflict: true,
-  });
-  expect(result).toMatchObject({ creationIntent: true });
-  expect(disk.get('content:created')).toMatchObject({ revision: 1, model: later });
-  expect(await shownRejection(session.save())).toContain('저장된 자료가 바뀌었어요');
-
-  vi.mocked(api).mockResolvedValueOnce(saved(external, 2, 'created'));
-  const reopened = editor('created');
-  await reopened.open();
-  expect(reopened.snapshot()).toMatchObject({
-    local: { model: later },
-    dirty: true,
-    conflict: true,
-  });
-});
-
-test.each([400, 429])(
-  'a %s on a replay cannot discard an earlier uncertain creation identity',
-  async (status) => {
-    const session = editor(null);
-    await session.open();
-    const submitted = { ...model, title: 'Maybe created' };
-    session.setModel(submitted);
-    vi.mocked(api).mockRejectedValueOnce(new Error('Connection lost'));
-    await expect(session.save()).rejects.toThrow('Connection lost');
-    const key = `resource-creation:new:content:bot:${sessionStorage.getItem('uimori:editor-tab-scope')}`;
-    const pending = disk.get(key);
-    expect(pending).toBeDefined();
-
-    vi.mocked(api).mockRejectedValueOnce(new ApiError('Replay rejected', status));
-    await expect(session.save()).rejects.toThrow('Replay rejected');
-    expect(disk.get(key)).toEqual(pending);
-    vi.mocked(api).mockResolvedValueOnce({ saved: saved(submitted, 1, 'created'), created: false });
-    await session.save();
-    expect(api).toHaveBeenLastCalledWith(
-      '/resources/save',
-      expect.objectContaining({ idempotencyKey: pending?.token, model: submitted })
-    );
-  }
-);
 
 test('syncExternalRevision advances baseRevision and prunes deleted native-work entity refs while preserving unsaved prose', async () => {
   const baseWork = createEmptyNativeWork();

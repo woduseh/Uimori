@@ -19,7 +19,7 @@ import {
   type RecoveryBuffer,
 } from './editor-recovery.js';
 import { sameEditorValue } from './editor-values.js';
-import { writeOptionalStorage } from '../../lib/optional-storage.js';
+import { readOptionalStorage, writeOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { promptWorkspaceChange } from '../../lib/live-frames.js';
 import { announceLocalChange } from '../../lib/live-stream.js';
@@ -40,7 +40,6 @@ export type EditorState = {
   ready: boolean;
   dirty: boolean;
   saving: boolean;
-  creationPending: boolean;
   autosavePending: boolean;
   error: string | null;
   conflict: boolean;
@@ -48,25 +47,10 @@ export type EditorState = {
   restoreVersion: number;
 };
 
-type PendingCreation = { key: string; copy: boolean; model: ResourceModel };
-
 function recoveredEditorModel(model: ResourceModel): ResourceModel {
   if (!isNativeWorkContent(model)) return model;
   const work = normalizeLegacyWorkPolicy(model.work) as typeof model.work;
   return work === model.work ? model : { ...model, work };
-}
-
-function editorTabScope(): string {
-  try {
-    const key = storageKeys.editorTabScope;
-    const stored = sessionStorage.getItem(key);
-    if (stored) return stored;
-    const next = crypto.randomUUID();
-    sessionStorage.setItem(key, next);
-    return next;
-  } catch {
-    return crypto.randomUUID();
-  }
 }
 
 type EditorOptions = {
@@ -89,12 +73,6 @@ export class ResourceEditorSession {
   // the manuscript that draft was based on is not.
   private recoveredRevision: number | null | undefined;
   private generation = 0;
-  private pendingCreation: PendingCreation | null = null;
-  private creationReadFailed = false;
-  private readonly creationScope = editorTabScope();
-  private get creationKey() {
-    return `resource-creation:${this.options.editorKey}:${this.creationScope}`;
-  }
   private loadVersion = 0;
   private readonly preparations = new Map<string, (model: ResourceModel) => ResourceModel>();
   private disposed = false;
@@ -116,7 +94,6 @@ export class ResourceEditorSession {
       ready: false,
       dirty: false,
       saving: false,
-      creationPending: false,
       autosavePending: false,
       error: null,
       conflict: false,
@@ -148,7 +125,6 @@ export class ResourceEditorSession {
       document: { targetId, baseRevision: revision, baseModel: model },
       ready: true,
       dirty: false,
-      creationPending: !!this.pendingCreation,
       autosavePending: false,
       conflict: false,
       error: null,
@@ -175,23 +151,21 @@ export class ResourceEditorSession {
         let recoveryFailed = false;
         try {
           recovered = await readRecovery<ResourceModel>(this.editorKey);
+          // Older tabs also kept a frozen creation request. Prefer any newer draft,
+          // and recover a lone request as editable text without ever sending it.
+          const scope = readOptionalStorage('session', storageKeys.editorTabScope);
+          if (scope) {
+            const key = `resource-creation:${this.options.editorKey}:${scope}`;
+            const legacy = await readRecovery<{ model: ResourceModel }>(key);
+            if (legacy?.token && legacy.model?.model) {
+              if (!recovered?.token) {
+                recovered = { ...legacy, model: legacy.model.model };
+                await writeRecovery(this.editorKey, recovered);
+              }
+              await deleteRecoveryIfToken(key, legacy.token);
+            }
+          }
         } catch {
-          recoveryFailed = true;
-        }
-        try {
-          const savedRequest = await readRecovery<PendingCreation>(this.creationKey);
-          const pending = savedRequest?.model;
-          if (
-            pending &&
-            typeof pending.key === 'string' &&
-            pending.key.length > 0 &&
-            typeof pending.copy === 'boolean' &&
-            pending.model &&
-            typeof pending.model === 'object'
-          )
-            this.pendingCreation = pending;
-        } catch {
-          this.creationReadFailed = true;
           recoveryFailed = true;
         }
         if (this.disposed || load !== this.loadVersion) return;
@@ -422,8 +396,6 @@ export class ResourceEditorSession {
   }
   async reloadSaved() {
     await this.open();
-    if (this.pendingCreation)
-      throw new UiError('이전 자료 생성 요청의 결과가 불분명해요. 먼저 저장을 다시 시도해 주세요.');
     if (this.state.saving) return false;
     const load = ++this.loadVersion;
     const generation = this.generation;
@@ -454,124 +426,74 @@ export class ResourceEditorSession {
       throw error;
     }
   }
-  save(
-    model?: ResourceModel,
-    options?: { copy?: boolean }
-  ): Promise<ResourceSaveResult & { creationIntent: boolean }> {
+  save(model?: ResourceModel, options?: { copy?: boolean }): Promise<ResourceSaveResult> {
     return this.write(() => this.saveNow(model, options));
   }
   private async saveNow(
     model?: ResourceModel,
     options?: { copy?: boolean }
-  ): Promise<ResourceSaveResult & { creationIntent: boolean }> {
+  ): Promise<ResourceSaveResult> {
     await this.open();
     if (this.state.saving) throw new UiError('저장 중이에요.');
-    if (this.creationReadFailed)
-      throw new UiError(
-        '자료 생성 요청의 복구 기록을 읽지 못했어요. 새로고침 후 다시 시도해 주세요.'
-      );
-    if (this.state.conflict && !options?.copy && !this.pendingCreation)
+    if (this.state.conflict && !options?.copy)
       throw new UiError(
         '저장된 자료가 바뀌었어요. 입력을 복사해 두고 최신 저장본을 불러와 주세요.'
       );
-    if (model) this.setModel(model);
-    const creating = !!options?.copy || !this.state.document.targetId || !!this.pendingCreation;
-    const previousCreation = this.pendingCreation;
+    if (model && !options?.copy) this.setModel(model);
+    const creating = !!options?.copy || !this.state.document.targetId;
     let prepared: ResourceModel;
     try {
-      prepared = previousCreation?.model ?? this.prepared(this.state.local.model);
+      prepared = this.prepared(model ?? this.state.local.model);
     } catch (error) {
       this.emit({ error: toUiMessage(error) });
       throw error;
     }
-    if (creating && !previousCreation)
-      this.pendingCreation = {
-        key: crypto.randomUUID(),
-        copy: !!options?.copy,
-        model: structuredClone(prepared),
-      };
-    const creation = this.pendingCreation;
-    // Replay a pending creation byte-for-byte under its original key. Only the
-    // comparison with the recovered draft uses the current editor format.
-    const creationBaseline = creation && recoveredEditorModel(creation.model);
     const document = this.state.document;
     const generation = this.generation;
     const previousKey = this.editorKey;
     this.loadVersion++;
-    this.emit({ saving: true, creationPending: !!creation, error: null });
-    let admitted = false;
-    let persisted = false;
+    this.emit({ saving: true, error: null });
     try {
-      if (creation) {
-        await writeRecovery(this.creationKey, {
-          token: creation.key,
-          revision: null,
-          model: creation,
-          rawFields: {},
-        });
-        persisted = true;
-      }
       const result = (await callEndpoint(endpoints.saveResource, {
         kind: this.options.kind,
-        id: creation ? null : document.targetId,
-        expectedRevision: creation ? undefined : (document.baseRevision ?? undefined),
-        model: creation?.model ?? prepared,
-        ...(creation ? { idempotencyKey: creation.key } : {}),
+        id: creating ? null : document.targetId,
+        expectedRevision: creating ? undefined : (document.baseRevision ?? undefined),
+        model: prepared,
       })) as ResourceSaveResult;
-      admitted = true;
       this.recoveredRevision = undefined;
-      this.pendingCreation = null;
       const targetId =
         this.options.kind === 'prompt-workspace' ? 'current' : (result.saved as { id: string }).id;
       const savedModel = editableResource(this.options.kind, result.saved);
-      const changedAfterCreation = !!creation && !result.created && result.saved.revision > 1;
-      if (
-        generation === this.generation &&
-        (!creationBaseline || !this.isDirty(this.state.local, creationBaseline))
-      ) {
+      if (generation === this.generation) {
         this.adopt(savedModel, targetId, result.saved.revision);
       } else {
-        const baseline = changedAfterCreation ? creationBaseline! : savedModel;
-        const dirty = this.isDirty(this.state.local, baseline);
+        const dirty = this.isDirty(this.state.local, savedModel);
         this.emit({
-          document: {
-            targetId,
-            baseRevision: changedAfterCreation ? 1 : result.saved.revision,
-            baseModel: baseline,
-          },
+          document: { targetId, baseRevision: result.saved.revision, baseModel: savedModel },
           dirty,
           autosavePending: dirty,
-          creationPending: false,
-          conflict: dirty && changedAfterCreation,
+          conflict: false,
         });
       }
-      if (creation) await deleteRecoveryIfToken(this.creationKey, creation.key).catch(() => {});
       if (previousKey !== this.editorKey) await this.queueRecovery(true, previousKey);
       await this.queueRecovery();
       this.notifySaved();
-      return { ...result, creationIntent: !!creation };
+      return result;
     } catch (error) {
-      if (
-        !admitted &&
-        creation &&
-        ((error instanceof ApiError &&
-          error.status === 410 &&
-          error.code === 'RESOURCE_CREATION_REMOVED') ||
-          (!previousCreation &&
-            (!persisted ||
-              (persisted &&
-                definiteRejection(error) &&
-                !(error instanceof ApiError && error.status === 429)))))
-      ) {
-        this.pendingCreation = null;
-        if (persisted) await deleteRecoveryIfToken(this.creationKey, creation.key).catch(() => {});
-      }
+      const failure =
+        creating && !definiteRejection(error)
+          ? new UiError(
+              '등록 결과를 확인하지 못했어요. 다시 저장하기 전에 서재 목록을 확인해 주세요.',
+              { cause: error }
+            )
+          : error;
       this.emit({
-        error: toUiMessage(error),
-        creationPending: !!this.pendingCreation,
-        conflict: this.state.conflict || (error instanceof ApiError && error.status === 409),
+        error: toUiMessage(failure),
+        conflict:
+          this.state.conflict || (!creating && error instanceof ApiError && error.status === 409),
       });
-      throw error;
+      if (creating && this.state.dirty) await this.queueRecovery();
+      throw failure;
     } finally {
       this.emit({ saving: false });
     }

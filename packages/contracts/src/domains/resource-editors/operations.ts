@@ -25,7 +25,6 @@ export const saveResourceInput = z.strictObject({
   id: id.nullable().optional(),
   expectedRevision: revision.optional(),
   model: resourceModel,
-  idempotencyKey: nonBlank(200).optional(),
 });
 
 const cloneSource = {

@@ -65,7 +65,7 @@ const activeSession = () =>
   (focused ? sessions.get(focused) : null) ?? [...sessions.values()].at(-1) ?? null;
 const conflictReviewEvent = 'uimori-resource-conflict-review';
 export function requestResourceConflictReview(session: ResourceEditorSession) {
-  if (session.snapshot().conflict && !session.snapshot().creationPending)
+  if (session.snapshot().conflict)
     window.dispatchEvent(new CustomEvent(conflictReviewEvent, { detail: session }));
 }
 export type EditorHelperTarget = {
@@ -166,7 +166,7 @@ export function useEditorSaveCommand(session: ResourceEditorSession, save: () =>
 }
 export const saveActiveEditor = () => {
   const session = activeSession();
-  if (session?.snapshot().conflict && !session.snapshot().creationPending) {
+  if (session?.snapshot().conflict) {
     requestResourceConflictReview(session);
     return Promise.resolve(false);
   }
@@ -603,26 +603,19 @@ export function ResourceEditorStatus({
                 : '등록 전'}
         </span>
       )}
-      {state.creationPending && !state.saving && (
-        <small role="alert">
-          {'이전 자료 생성 요청의 결과가 불분명해요. 먼저 저장을 다시 시도해 주세요.'}
-        </small>
-      )}
       {state.recovery === 'failed' && (
         <small role="alert">{'복구용 입력을 보관하지 못했어요. 닫기 전에 저장해 주세요.'}</small>
       )}
       {state.conflict && (
         <small role="alert">
           {'저장된 자료가 변경됐어요. 현재 입력은 유지돼요.'}{' '}
-          {!state.creationPending && (
-            <button
-              type="button"
-              className="ghost"
-              onClick={() => requestResourceConflictReview(session)}
-            >
-              {'저장본 확인'}
-            </button>
-          )}
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => requestResourceConflictReview(session)}
+          >
+            {'저장본 확인'}
+          </button>
         </small>
       )}
       {state.ready && !hideSyncError && state.error && <small role="alert">{state.error}</small>}
