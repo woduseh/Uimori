@@ -1,0 +1,405 @@
+import { IllustrationError, type IllustrationScene } from '../../core/illustration.js';
+import {
+  deterministicIllustrationPlacement,
+  illustrationPlacementRequest,
+  illustrationTargetSlotKey,
+  mergeStoryboardParts,
+  parseIllustrationPlacement,
+  parsePartialStoryboard,
+  parseStoryboard,
+  storyboardRequest,
+  type IllustrationStoryboard,
+  type PlannedIllustration,
+} from '../../core/illustration-storyboard.js';
+import {
+  helperGenerationFromModel,
+  lowEffortGenerationFromModel,
+} from '../../core/model-capabilities.js';
+import { novelAIEffectiveModel } from '../../core/novelai-settings.js';
+import { extractStoryboardSegments } from '../../core/prose-segments.js';
+import { splitSource } from '../../core/source-blocks.js';
+import { judgeIllustrationPlacement } from './illustration-placement-judgment.js';
+import { completeIllustrationPlacement, completeIllustrationStoryboard } from './illustrations.js';
+import { translationTargetSource } from './package-images.js';
+import {
+  INPUT_BLOCK_REFUSALS,
+  type IllustrationOutcome,
+  type IllustrationRunnerContext,
+} from './runner-context.js';
+
+export async function runStoryboardPlanTask(
+  ctx: IllustrationRunnerContext,
+  context: IllustrationScene
+): Promise<IllustrationOutcome> {
+  const { store, job, source, owner, input, diagnostic, hooks } = ctx;
+  if (!input.plan) throw new IllustrationError('ILLUSTRATION_STORYBOARD_INVALID');
+  diagnostic.stage = 'planning';
+  await ctx.progress();
+  let storyboard: IllustrationStoryboard;
+  if (input.generator === 'fixture' && hooks.allowFixture) {
+    const existingKeys = new Set(
+      input.plan.existingTargets.map((target) => illustrationTargetSlotKey(target))
+    );
+    const available = extractStoryboardSegments(source).filter(
+      (segment) =>
+        !existingKeys.has(
+          illustrationTargetSlotKey({
+            endAnchor: segment.blockAnchor,
+            endExcerpt: segment.endExcerpt,
+          })
+        )
+    );
+    const targets =
+      input.plan.selectedMoments?.map(
+        ({ startAnchor, endAnchor, endExcerpt, focus, direction }) => ({
+          startAnchor,
+          endAnchor,
+          ...(endExcerpt ? { endExcerpt } : {}),
+          focus,
+          visualBrief: direction ?? focus,
+        })
+      ) ??
+      available.slice(0, input.plan.maxTargets).map((segment) => ({
+        startAnchor: segment.blockAnchor,
+        endAnchor: segment.blockAnchor,
+        ...(segment.endExcerpt ? { endExcerpt: segment.endExcerpt } : {}),
+        focus: `모의 삽화: ${segment.text.slice(0, 100)}`,
+        visualBrief: segment.text,
+      }));
+    storyboard = {
+      heroIndex: targets.length ? Math.min(1, targets.length - 1) : null,
+      targets,
+      ...(!targets.length ? { skipReason: '새로운 시각적 순간이 없어요.' } : {}),
+    };
+  } else {
+    if (input.generator === 'codex' && !input.codex?.promptModel)
+      throw new IllustrationError('ILLUSTRATION_PROMPT_MODEL_REQUIRED');
+    const model =
+      input.comfyui?.promptModel ?? input.novelai?.promptModel ?? input.codex?.promptModel;
+    if (!model || input.generator === 'fixture' || input.generator === 'nanobanana')
+      throw new IllustrationError('ILLUSTRATION_MODEL_REQUIRED');
+    const promptMode = input.generator;
+    const blocks = splitSource(source);
+    const novelaiModel = input.novelai ? novelAIEffectiveModel(input.novelai) : undefined;
+    const allowSkip = context.allowSkip || input.plan.existingTargets.length > 0;
+    const request = storyboardRequest(
+      model,
+      context,
+      source,
+      { ...input.plan, generator: input.generator, promptMode },
+      helperGenerationFromModel(model, model.connection.protocol)
+    );
+    const outcome = await ctx.executeIllustrationText(model, request);
+    if (outcome.kind === 'completed') {
+      storyboard = parseStoryboard(
+        outcome.text,
+        blocks,
+        input.plan.maxTargets,
+        promptMode,
+        allowSkip,
+        input.plan.existingTargets,
+        input.plan.selectedMoments,
+        input.plan.minTargets,
+        { novelaiModel }
+      );
+    } else {
+      const reason = outcome.refusalReason ?? outcome.status.toUpperCase();
+      const inputBlocked = INPUT_BLOCK_REFUSALS.has(outcome.refusalReason ?? '');
+      const canSplitFallback =
+        !inputBlocked &&
+        (outcome.status === 'partial' ||
+          outcome.refusalReason === 'SAFETY' ||
+          outcome.text.trim().length > 0);
+      const partial = parsePartialStoryboard(
+        outcome.text,
+        blocks,
+        input.plan.maxTargets,
+        promptMode,
+        input.plan.existingTargets,
+        input.plan.selectedMoments,
+        { novelaiModel }
+      );
+      if (input.plan.selectedMoments?.length) {
+        const canRecoverSelected =
+          partial.targets.length > 0 || (canSplitFallback && input.plan.selectedMoments.length > 1);
+        if (!canRecoverSelected) ctx.throwInterrupted(outcome);
+        const targets = input.plan.selectedMoments.map((moment, index) => {
+          const salvaged = partial.selectedTargetsById?.get(`m${index}`);
+          if (salvaged) return salvaged;
+          return {
+            startAnchor: moment.startAnchor,
+            endAnchor: moment.endAnchor,
+            ...(moment.endExcerpt ? { endExcerpt: moment.endExcerpt } : {}),
+            focus: moment.focus,
+            visualBrief: moment.direction?.trim() || moment.focus,
+          };
+        });
+        storyboard = {
+          heroIndex:
+            partial.heroIndex !== null &&
+            partial.heroIndex >= 0 &&
+            partial.heroIndex < targets.length
+              ? partial.heroIndex
+              : 0,
+          targets,
+          ...(partial.visualCanon?.length ? { visualCanon: partial.visualCanon } : {}),
+        };
+        diagnostic.partialRecovery = {
+          reason,
+          salvagedTargets: partial.completedPromptCount,
+          splitFallback: true,
+        };
+        delete diagnostic.refusalReason;
+      } else if (partial.targets.length > 0) {
+        const remaining = input.plan.maxTargets - partial.targets.length;
+        let continuedTargetsCount = 0;
+        const parts: {
+          targets: readonly PlannedIllustration[];
+          heroIndex: number | null;
+          visualCanon?: readonly { name: string; appearance: string }[];
+        }[] = [
+          {
+            targets: partial.targets,
+            heroIndex: partial.heroIndex,
+            visualCanon: partial.visualCanon,
+          },
+        ];
+        if (remaining > 0 && canSplitFallback) {
+          hooks.signal.throwIfAborted();
+          const mergedExisting = [
+            ...input.plan.existingTargets,
+            ...partial.targets.map(({ startAnchor, endAnchor, endExcerpt, focus }) => ({
+              startAnchor,
+              endAnchor,
+              ...(endExcerpt ? { endExcerpt } : {}),
+              focus,
+            })),
+          ];
+          const canonMap = new Map<string, { name: string; appearance: string }>();
+          for (const entry of [...(context.visualCanon ?? []), ...(partial.visualCanon ?? [])]) {
+            const key = entry.name.trim().toLowerCase();
+            if (key && entry.appearance.trim()) canonMap.set(key, entry);
+          }
+          const mergedCanon = [...canonMap.values()];
+          const continuationContext: IllustrationScene = {
+            ...context,
+            allowSkip: true,
+            ...(mergedCanon.length ? { visualCanon: mergedCanon } : {}),
+          };
+          const splitModel = input.storyboardFallbackModel ?? model;
+          const continuationRequest = storyboardRequest(
+            splitModel,
+            continuationContext,
+            source,
+            {
+              ...input.plan,
+              maxTargets: remaining,
+              minTargets: 0,
+              existingTargets: mergedExisting,
+              generator: input.generator,
+              promptMode,
+              omitPrompts: true,
+            },
+            lowEffortGenerationFromModel(splitModel, splitModel.connection.protocol)
+          );
+          try {
+            const contOutcome = await ctx.executeIllustrationText(
+              splitModel,
+              continuationRequest,
+              undefined,
+              { disableTools: true }
+            );
+            if (contOutcome.kind === 'completed') {
+              const continued = parseStoryboard(
+                contOutcome.text,
+                blocks,
+                remaining,
+                promptMode,
+                true,
+                mergedExisting,
+                undefined,
+                0,
+                { novelaiModel, allowPromptless: true }
+              );
+              if (continued.targets.length) {
+                continuedTargetsCount = continued.targets.length;
+                parts.push(continued);
+              }
+            } else if (contOutcome.text.trim()) {
+              const contPartial = parsePartialStoryboard(
+                contOutcome.text,
+                blocks,
+                remaining,
+                promptMode,
+                mergedExisting,
+                undefined,
+                { novelaiModel }
+              );
+              if (contPartial.targets.length) {
+                continuedTargetsCount = contPartial.targets.length;
+                parts.push(contPartial);
+              }
+            }
+          } catch (error) {
+            if (hooks.signal.aborted || ctx.isUnstorable()) throw error;
+          }
+        }
+        storyboard = mergeStoryboardParts(
+          blocks,
+          input.plan.maxTargets,
+          input.plan.existingTargets,
+          parts
+        );
+        if (!storyboard.targets.length) ctx.throwInterrupted(outcome);
+        diagnostic.partialRecovery = {
+          reason,
+          salvagedTargets: partial.targets.length,
+          ...(continuedTargetsCount ? { continuedTargets: continuedTargetsCount } : {}),
+          ...(partial.interruptedTarget || continuedTargetsCount ? { splitFallback: true } : {}),
+          ...(continuedTargetsCount &&
+          input.storyboardFallbackModel &&
+          input.storyboardFallbackModel.id !== model.id
+            ? { fallbackModel: input.storyboardFallbackModel.modelId }
+            : {}),
+        };
+        delete diagnostic.refusalReason;
+      } else if (canSplitFallback) {
+        hooks.signal.throwIfAborted();
+        const splitModel = input.storyboardFallbackModel ?? model;
+        const splitRequest = storyboardRequest(
+          splitModel,
+          context,
+          source,
+          { ...input.plan, generator: input.generator, promptMode, omitPrompts: true },
+          lowEffortGenerationFromModel(splitModel, splitModel.connection.protocol)
+        );
+        const splitOutcome = await ctx.executeIllustrationText(
+          splitModel,
+          splitRequest,
+          undefined,
+          {
+            disableTools: true,
+          }
+        );
+        if (splitOutcome.kind === 'completed') {
+          storyboard = parseStoryboard(
+            splitOutcome.text,
+            blocks,
+            input.plan.maxTargets,
+            promptMode,
+            allowSkip,
+            input.plan.existingTargets,
+            undefined,
+            input.plan.minTargets,
+            { novelaiModel, allowPromptless: true }
+          );
+        } else {
+          const splitPartial = parsePartialStoryboard(
+            splitOutcome.text,
+            blocks,
+            input.plan.maxTargets,
+            promptMode,
+            input.plan.existingTargets,
+            undefined,
+            { novelaiModel }
+          );
+          if (!splitPartial.targets.length) ctx.throwInterrupted(splitOutcome);
+          storyboard = {
+            heroIndex: splitPartial.heroIndex,
+            targets: splitPartial.targets,
+            ...(splitPartial.visualCanon?.length ? { visualCanon: splitPartial.visualCanon } : {}),
+          };
+        }
+        diagnostic.partialRecovery = {
+          reason,
+          salvagedTargets: 0,
+          continuedTargets: storyboard.targets.length,
+          splitFallback: true,
+          ...(input.storyboardFallbackModel && input.storyboardFallbackModel.id !== model.id
+            ? { fallbackModel: input.storyboardFallbackModel.modelId }
+            : {}),
+        };
+        delete diagnostic.refusalReason;
+      } else {
+        ctx.throwInterrupted(outcome);
+      }
+    }
+  }
+  hooks.signal.throwIfAborted();
+  const stored = completeIllustrationStoryboard(store, job, owner, storyboard, diagnostic);
+  await hooks.onProgress?.();
+  return {
+    status: stored ? (storyboard.targets.length ? 'completed' : 'skipped') : 'cancelled',
+    code: stored ? null : 'ILLUSTRATION_SUPERSEDED',
+    images: 0,
+  };
+}
+
+export async function runPlacementTask(
+  ctx: IllustrationRunnerContext,
+  context: IllustrationScene
+): Promise<IllustrationOutcome> {
+  const { store, job, source, owner, input, diagnostic, hooks, judgment } = ctx;
+  if (!input.placement) throw new IllustrationError('ILLUSTRATION_PLACEMENT_INVALID');
+  diagnostic.stage = 'placement';
+  ctx.stopIfUnstorable();
+  await ctx.progress();
+  const translation = translationTargetSource(
+    store,
+    source.id,
+    source.hash,
+    input.placement.target
+  );
+  const blocks = splitSource(translation);
+  const deterministic = deterministicIllustrationPlacement(
+    source,
+    translation,
+    input.placement.targets
+  );
+  let afterByTarget: Record<string, string | null>;
+  if (input.generator === 'fixture' && hooks.allowFixture) {
+    afterByTarget = deterministic.afterByTarget;
+  } else {
+    const judged = await judgeIllustrationPlacement(source, translation, input.placement, {
+      signal: hooks.signal,
+      ...judgment,
+      onAttemptStart: ctx.recordAttempt,
+      onAttemptFinish: hooks.onAttemptFinish,
+    });
+    if (judged) afterByTarget = judged;
+    else {
+      const model =
+        input.comfyui?.promptModel ?? input.novelai?.promptModel ?? input.codex?.promptModel;
+      if (!model) {
+        afterByTarget = deterministic.afterByTarget;
+      } else {
+        const request = illustrationPlacementRequest(
+          model,
+          context,
+          source,
+          translation,
+          input.placement,
+          helperGenerationFromModel(model, model.connection.protocol)
+        );
+        try {
+          afterByTarget = parseIllustrationPlacement(
+            await ctx.textRequest(model, request),
+            input.placement.targets.map((target) => target.id),
+            blocks
+          );
+        } catch (error) {
+          if (hooks.signal.aborted || ctx.isUnstorable()) throw error;
+          afterByTarget = deterministic.afterByTarget;
+        }
+      }
+    }
+  }
+  hooks.signal.throwIfAborted();
+  const stored = completeIllustrationPlacement(store, job, owner, afterByTarget, diagnostic);
+  await hooks.onProgress?.();
+  return {
+    status: stored ? 'completed' : 'cancelled',
+    code: stored ? null : 'ILLUSTRATION_SUPERSEDED',
+    images: 0,
+  };
+}
