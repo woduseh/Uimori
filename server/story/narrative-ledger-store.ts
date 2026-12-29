@@ -369,7 +369,8 @@ export class NarrativeLedgerStore {
         `SELECT id, chat_id, source_id, source_hash, seq, kind, op, claim_id,
                 supersedes_event_id, status, origin, payload, created_at
          FROM narrative_ledger_events
-         WHERE chat_id = ?`
+         WHERE chat_id = ?
+         ORDER BY seq ASC, created_at ASC, id ASC`
       )
       .all(chatId) as Row[];
     return rows.map(mapEventRow);
