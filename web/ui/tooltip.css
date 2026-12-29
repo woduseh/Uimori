@@ -1,11 +1,7 @@
 .ui-tooltip {
   position: fixed;
-  position-area: block-end;
-  position-try-fallbacks: flip-block, flip-inline;
-  justify-self: anchor-center;
   width: max-content;
   max-width: min(320px, calc(100vw - 16px));
-  margin: 8px;
   padding: 6px 8px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
@@ -20,6 +16,19 @@
   white-space: normal;
   overflow-wrap: anywhere;
   cursor: default;
+}
+@supports (position-area: block-end) {
+  .ui-tooltip {
+    inset: auto;
+    margin: 8px;
+    position-area: block-end;
+    position-try-fallbacks: flip-block, flip-inline;
+    justify-self: anchor-center;
+  }
+  .app-dialog > .dialog-header > .ui-icon-button:last-child > .ui-tooltip {
+    position-area: block-start;
+    position-try-fallbacks: --dialog-tooltip-side, flip-block, flip-inline;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .ui-tooltip {
@@ -39,15 +48,11 @@
 }
 /* Chrome also shows interest when script moves focus, such as a panel focusing its close button
    after a pointer click; only hover and keyboard focus should reveal the hint. */
-.ui-icon-button:not(:hover, :focus-visible) > .ui-tooltip {
+[interestfor]:not(:hover, :focus-visible) > .ui-tooltip {
   visibility: hidden;
 }
 @media (hover: none) {
-  .ui-icon-button:not(:focus-visible) > .ui-tooltip {
+  [interestfor]:not(:focus-visible) > .ui-tooltip {
     visibility: hidden;
   }
-}
-.app-dialog > .dialog-header > .ui-icon-button:last-child > .ui-tooltip {
-  position-area: block-start;
-  position-try-fallbacks: --dialog-tooltip-side, flip-block, flip-inline;
 }

@@ -3,7 +3,7 @@ import {
   readerLocation,
   THEME_BODY_SCROLL_SELECTOR,
 } from '../settings/theme-body-scroll.js';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readingPositionElements } from './reader-dom.js';
 import { READING_LAYOUT_CHANGE_EVENT } from './reading-dom.js';
 import {
@@ -130,5 +130,8 @@ export function useReadingPreferences(
     positions.current = [];
     window.dispatchEvent(new Event(READING_LAYOUT_CHANGE_EVENT));
   }, [font, fontSize, width, settings, appFamily, readerFamily, explicitFont]);
-  return { settings, update, changeLayout, hasExplicit };
+  return useMemo(
+    () => ({ settings, update, changeLayout, hasExplicit }),
+    [settings, update, changeLayout, hasExplicit]
+  );
 }

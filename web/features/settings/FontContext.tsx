@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -118,22 +119,27 @@ export function FontProvider({ children }: { children: ReactNode }) {
     },
     []
   );
-  const family = (id: string | null | undefined) =>
-    !disabled && id && loaded.includes(id) ? `"${fontFamily(id)}"` : null;
-  return (
-    <FontContext
-      value={{
-        catalog,
-        loading: isPending,
-        error: queryError ? toUiMessage(queryError) : null,
-        runtimeError,
-        refresh,
-        accept,
-        appFamily: family(catalog?.preferences.appFontId),
-        readerFamily: family(catalog?.preferences.readerFontId),
-      }}
-    >
-      {children}
-    </FontContext>
+  const appFontId = catalog?.preferences.appFontId;
+  const readerFontId = catalog?.preferences.readerFontId;
+  const appFamily =
+    !disabled && appFontId && loaded.includes(appFontId) ? `"${fontFamily(appFontId)}"` : null;
+  const readerFamily =
+    !disabled && readerFontId && loaded.includes(readerFontId)
+      ? `"${fontFamily(readerFontId)}"`
+      : null;
+  const error = queryError ? toUiMessage(queryError) : null;
+  const value = useMemo(
+    () => ({
+      catalog,
+      loading: isPending,
+      error,
+      runtimeError,
+      refresh,
+      accept,
+      appFamily,
+      readerFamily,
+    }),
+    [catalog, isPending, error, runtimeError, refresh, accept, appFamily, readerFamily]
   );
+  return <FontContext value={value}>{children}</FontContext>;
 }

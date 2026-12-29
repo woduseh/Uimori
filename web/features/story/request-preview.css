@@ -82,10 +82,10 @@
   overflow-wrap: anywhere;
 }
 .request-preview-diff-lore.is-added {
-  color: var(--ok, var(--accent));
+  color: var(--success);
 }
 .request-preview-diff-lore.is-removed {
-  color: var(--danger, #c43d3d);
+  color: var(--error);
 }
 .request-preview-semantic {
   margin-top: 12px;
@@ -234,7 +234,7 @@
   color: var(--text);
 }
 .request-preview-delivery-status[data-status="applied"] {
-  color: var(--ok, var(--accent));
+  color: var(--success);
 }
 .request-preview-delivery-status[data-status="withheld"],
 .request-preview-delivery-status[data-status="unused"] {

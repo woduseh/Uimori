@@ -269,7 +269,7 @@
 }
 .native-preset-controls-head h3 {
   margin: 0;
-  font-size: var(--font-heading-sm, 1rem);
+  font-size: var(--font-heading);
 }
 .native-preset-controls-title-row {
   display: flex;

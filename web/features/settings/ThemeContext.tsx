@@ -169,18 +169,22 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       delete root.dataset.uimoriTheme;
     };
   }, [active]);
-  const value = {
-    catalog,
-    active,
-    scope,
-    setScope,
-    loading: isPending,
-    error: queryError ? toUiMessage(queryError) : null,
-    refresh,
-    preview,
-    setPreview,
-    disabled,
-    setDisabled,
-  };
+  const error = queryError ? toUiMessage(queryError) : null;
+  const value = useMemo(
+    () => ({
+      catalog,
+      active,
+      scope,
+      setScope,
+      loading: isPending,
+      error,
+      refresh,
+      preview,
+      setPreview,
+      disabled,
+      setDisabled,
+    }),
+    [catalog, active, scope, setScope, isPending, error, refresh, preview, disabled, setDisabled]
+  );
   return <ThemeContext value={value}>{children}</ThemeContext>;
 }

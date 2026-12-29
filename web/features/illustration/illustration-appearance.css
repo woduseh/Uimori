@@ -20,7 +20,7 @@
   border: 0;
   background: transparent;
   padding: 2px 0;
-  color: var(--ink);
+  color: var(--text);
 }
 .appearance-search > input:focus {
   outline: none;
