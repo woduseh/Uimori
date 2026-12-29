@@ -1,4 +1,6 @@
 .reader-stage {
+  /* The header, open panels and a growing draft have already taken their space. */
+  container: reader-stage / size;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -7,7 +9,7 @@
   min-width: 0;
 }
 .reader-stage.has-scenes {
-  --scene-gutter: 58px;
+  --scene-gutter: calc(58px + env(safe-area-inset-left));
 }
 .reader-stage > .reader-scrollport {
   padding-inline: calc(var(--scene-gutter, 0px) + var(--reader-shift, 0px) * 2)
@@ -15,7 +17,7 @@
 }
 .scene-navigator {
   position: absolute;
-  left: 4px;
+  left: calc(4px + env(safe-area-inset-left));
   border-radius: var(--radius-panel);
   background: color-mix(in srgb, var(--surface) 70%, transparent);
   top: 50%;
@@ -134,6 +136,24 @@
   place-items: center;
   padding: 6px;
 }
+/* Leave the list opener in reach as the rail gets shorter. Even with a hidden
+   rail the chat menu still opens the scene list. */
+@container reader-stage (height < 176px) {
+  .scene-navigator .scene-marks,
+  .scene-navigator .scene-list-toggle span {
+    display: none;
+  }
+}
+@container reader-stage (height < 104px) {
+  .scene-navigator .scene-latest {
+    display: none;
+  }
+}
+@container reader-stage (height < 44px) {
+  .scene-navigator {
+    display: none;
+  }
+}
 @media (hover: hover) {
   .scene-navigator button:hover {
     color: var(--accent-text);
@@ -172,10 +192,21 @@
 .scene-search + .ui-segmented {
   margin-top: 8px;
 }
+.scene-dialog > .dialog-body:has(> .scene-list) {
+  display: flex;
+  flex-direction: column;
+}
+.scene-dialog > .dialog-body:has(> .scene-list) > :not(.scene-list) {
+  flex: none;
+}
 .scene-list {
   padding: 0;
   list-style: none;
   margin: 12px 0;
+  overflow-y: auto;
+}
+.scene-list:has(> li:nth-child(3)) {
+  min-height: calc(3 * var(--control-h));
 }
 .scene-list li {
   margin: 4px 0;

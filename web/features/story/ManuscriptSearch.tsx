@@ -25,6 +25,7 @@ import { CheckIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { ProseHunk } from '../../ui/TextDiffView.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import './manuscript-search.css';
 
 const shortQueryScripts =
@@ -150,6 +151,12 @@ export function ManuscriptSearchPanel({
       void run(null, nextQuery, nextScope, nextKinds);
     }
   );
+  // Search terms and filters can change while a replace is being applied.
+  const refreshSearch = useStableHandler(() => {
+    if (!applyAction.isMounted() || composing || (!result && !busy)) return;
+    setResult(null);
+    void run();
+  });
   useEffect(() => {
     currentRequest.current?.abort();
     setResult(null);
@@ -239,6 +246,7 @@ export function ManuscriptSearchPanel({
       );
       setReplacePreview(null);
       setSelectedReplaceIds([]);
+      refreshSearch();
       onReplaced?.();
     });
   }

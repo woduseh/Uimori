@@ -26,6 +26,8 @@ import { SceneTitleEditor } from './SceneTitleEditor.js';
 import './scene-navigator.css';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 
+const LIST_PAGE_SIZE = 60;
+
 export const SceneNavigator = memo(function SceneNavigator({
   detail,
   reader,
@@ -76,7 +78,8 @@ export const SceneNavigator = memo(function SceneNavigator({
   const [stageHeight, setStageHeight] = useState(0);
   const list = useRef<HTMLOListElement>(null);
   const railListOpener = useRef<HTMLButtonElement>(null);
-  const focusList = useRef(false);
+  const beforeSearch = useRef<{ offset: number; top: number } | null>(null);
+  const listPosition = useRef<'current' | 'first' | number | null>(null);
   const orderKey = detail.reader.order.join(',');
   useEffect(() => {
     const node = reader.current;
@@ -138,31 +141,54 @@ export const SceneNavigator = memo(function SceneNavigator({
     resize.observe(node);
     return () => resize.disconnect();
   }, [reader, compact]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Focus the new page only after its offset has committed to the DOM.
-  useEffect(() => {
-    if (!focusList.current) return;
-    focusList.current = false;
-    const first = list.current?.querySelector('button');
-    first?.focus();
-    const body = list.current?.closest('.dialog-body');
-    if (body) body.scrollTop = 0;
-  }, [offset]);
   const index = Math.max(
     0,
     entries.findIndex((entry) => entry.id === current)
   );
-  function openList() {
-    setQuery('');
-    setOffset(Math.floor(index / 60) * 60);
-    setOpen(true);
-  }
+  const currentPage = Math.floor(index / LIST_PAGE_SIZE) * LIST_PAGE_SIZE;
   const resetListToCurrent = useEffectEvent(() => {
+    beforeSearch.current = null;
+    listPosition.current = 'current';
     setQuery('');
-    setOffset(Math.floor(index / 60) * 60);
+    setOffset(currentPage);
   });
   useEffect(() => {
     if (listOpen) resetListToCurrent();
   }, [listOpen]);
+  useEffect(() => {
+    const node = list.current;
+    const position = listPosition.current;
+    if (!listOpen || searchTarget !== 'scenes' || !node || position === null) return;
+    // Opening via the mobile header or chat menu can mount the previous page first.
+    if (position === 'current' && (query || offset !== currentPage)) return;
+    listPosition.current = null;
+    if (typeof position === 'number') {
+      node.scrollTop = position;
+      return;
+    }
+    const button = node.querySelector<HTMLButtonElement>(
+      position === 'current' ? 'button[aria-current]' : 'button'
+    );
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: position === 'current' ? 'center' : 'start' });
+  }, [listOpen, searchTarget, query, offset, currentPage]);
+  function changeQuery(next: string) {
+    if (next.trim()) {
+      beforeSearch.current ??= {
+        offset,
+        top:
+          list.current?.scrollTop ??
+          (typeof listPosition.current === 'number' ? listPosition.current : 0),
+      };
+      listPosition.current = 0;
+      setOffset(0);
+    } else if (beforeSearch.current) {
+      listPosition.current = beforeSearch.current.top;
+      setOffset(beforeSearch.current.offset);
+      beforeSearch.current = null;
+    }
+    setQuery(next);
+  }
   const active = entries[index];
   const activeSource = open && detail.sources.find((source) => source.id === active?.id);
   const canSwitch = activeSource && !!visibleTranslationJob(activeSource, detail.jobs)?.result;
@@ -191,7 +217,7 @@ export const SceneNavigator = memo(function SceneNavigator({
         )
       : entries;
   }, [entries, query]);
-  const page = filtered.slice(offset, offset + 60);
+  const page = filtered.slice(offset, offset + LIST_PAGE_SIZE);
   const sceneCount = entries.filter((entry) => !entry.opening).length;
   const currentLabel = active
     ? active.opening
@@ -206,7 +232,7 @@ export const SceneNavigator = memo(function SceneNavigator({
     onSelect(id);
   }
   function changePage(next: number) {
-    focusList.current = true;
+    listPosition.current = 'first';
     setOffset(next);
   }
   if (!entries.length) return null;
@@ -278,6 +304,7 @@ export const SceneNavigator = memo(function SceneNavigator({
           {open && bookmarksOpen && (
             <BookmarkList
               chatId={detail.chat.id}
+              navigation={entries}
               onNavigate={(target) => {
                 setOpen(false);
                 onTarget(target);
@@ -293,10 +320,7 @@ export const SceneNavigator = memo(function SceneNavigator({
           aria-label={'장면 검색어'}
           placeholder={searchTarget === 'scenes' ? '장면 번호, 이름, 요청' : '본문, 번역, 요청'}
           value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setOffset(0);
-          }}
+          onChange={(event) => changeQuery(event.target.value)}
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
           onKeyDown={(event) => {
@@ -320,7 +344,10 @@ export const SceneNavigator = memo(function SceneNavigator({
               onIntent: () => ManuscriptSearchPanel.preload(),
             },
           ]}
-          onChange={setSearchTarget}
+          onChange={(next) => {
+            if (list.current) listPosition.current = list.current.scrollTop;
+            setSearchTarget(next);
+          }}
         />
       )}
       {searchTarget === 'manuscript' && onTarget ? (
@@ -370,24 +397,25 @@ export const SceneNavigator = memo(function SceneNavigator({
             ))}
           </ol>
           {!filtered.length && <p role="status">{'일치하는 장면이 없어요.'}</p>}
-          {filtered.length > 60 && (
+          {filtered.length > LIST_PAGE_SIZE && (
             <div className="scene-list-pages">
               <button
                 type="button"
                 className="secondary"
                 disabled={offset === 0}
-                onClick={() => changePage(Math.max(0, offset - 60))}
+                onClick={() => changePage(Math.max(0, offset - LIST_PAGE_SIZE))}
               >
                 {'이전 목록'}
               </button>
               <span>
-                {offset + 1}–{Math.min(offset + 60, filtered.length)} / {filtered.length}
+                {offset + 1}–{Math.min(offset + LIST_PAGE_SIZE, filtered.length)} /{' '}
+                {filtered.length}
               </span>
               <button
                 type="button"
                 className="secondary"
-                disabled={offset + 60 >= filtered.length}
-                onClick={() => changePage(offset + 60)}
+                disabled={offset + LIST_PAGE_SIZE >= filtered.length}
+                onClick={() => changePage(offset + LIST_PAGE_SIZE)}
               >
                 {'다음 목록'}
               </button>
@@ -408,7 +436,7 @@ export const SceneNavigator = memo(function SceneNavigator({
             className="scene-list-toggle"
             aria-label={'장면 목록 열기'}
             title={'장면 목록 열기'}
-            onClick={openList}
+            onClick={() => setOpen(true)}
           >
             <ListIcon size={18} />
             <span>{currentLabel}</span>

@@ -19,7 +19,7 @@ import { parseOwnJson } from '../../lib/json.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { liveStream } from '../../lib/live-stream.js';
 import { readPresentationChoice } from '../../lib/presentation-settings.js';
-import { readReaderPage } from '../reader/reader-blocks.js';
+import { readPrefetchedPage, readReaderPage } from '../reader/reader-blocks.js';
 import { dispatchWorkAudioCommand } from '../reader/work-audio-events.js';
 import type {
   ReaderNavigation,
@@ -77,16 +77,19 @@ export function evictMissingChatReaderCaches(validChatIds: Set<string>) {
   readerPages.evict((id) => !validChatIds.has(id));
 }
 
-export function prefetchReaderPage(chatId: string, source = '') {
+export function prefetchReaderPage(chatId: string, source = '', current?: ReaderDetail) {
   if (!chatId || typeof document === 'undefined' || document.hidden) return;
   const limit = currentReaderPageSize();
   void readerPages
     .prefetch({ chatId, source, limit }, () =>
-      readReaderPage({
-        chatId,
-        source,
-        ...(limit !== 5 ? { limit } : {}),
-      })
+      readPrefetchedPage(
+        {
+          chatId,
+          source,
+          ...(limit !== 5 ? { limit } : {}),
+        },
+        current
+      )
     )
     .catch(() => {});
 }
@@ -287,18 +290,8 @@ export function useReaderLoader({
     [readingSourceStore, showDetail]
   );
 
-  const refresh = useCallback(
+  const loadPage = useCallback(
     async (id: string, incremental = false, prefetched?: Promise<ReaderDetail>) => {
-      if (
-        navigation.current.chat !== id ||
-        readerQuery.current.chat !== id ||
-        readerQuery.current.epoch !== navigation.current.epoch
-      )
-        return;
-      if (document.hidden || navigation.current.destination !== 'story') {
-        readerSync.current?.request(0, true);
-        return;
-      }
       const version = ++refreshVersion.current;
       const epoch = navigation.current.epoch;
       const query = readerQuery.current;
@@ -381,8 +374,8 @@ export function useReaderLoader({
             cancelAdjacentPrefetch.current = scheduleIdlePrefetch(() => {
               if (navigation.current.chat !== id || navigation.current.destination !== 'story')
                 return;
-              if (prevPage) prefetchReaderPage(id, prevPage);
-              if (nextPage) prefetchReaderPage(id, nextPage);
+              if (prevPage) prefetchReaderPage(id, prevPage, merged);
+              if (nextPage) prefetchReaderPage(id, nextPage, merged);
             });
           }
           if (
@@ -420,6 +413,30 @@ export function useReaderLoader({
     [navigate, navigation, publishDetail, setChats, setNotice]
   );
 
+  const refresh = useCallback(
+    (
+      id: string,
+      incremental = false,
+      prefetched?: Promise<ReaderDetail>,
+      origin: 'view' | 'stream' = 'view'
+    ) => {
+      if (
+        navigation.current.chat !== id ||
+        readerQuery.current.chat !== id ||
+        readerQuery.current.epoch !== navigation.current.epoch
+      )
+        return Promise.resolve(undefined);
+      if (document.hidden || navigation.current.destination !== 'story') {
+        readerSync.current?.request(0, true);
+        return Promise.resolve(undefined);
+      }
+      const load = loadPage(id, incremental, prefetched);
+      if (origin === 'view') readerSync.current?.track(load);
+      return load;
+    },
+    [loadPage, navigation]
+  );
+
   useEffect(() => {
     readingSourceStore.write('');
     setError(null);
@@ -434,7 +451,7 @@ export function useReaderLoader({
       if (state === 'down') setConnected(false);
     });
     const sync = createReaderSync({
-      refresh: (incremental) => refresh(selected, incremental),
+      refresh: (incremental) => refresh(selected, incremental, undefined, 'stream'),
       cursor: () => readerCache.current?.detail.reader.cursor ?? -1,
       onError: (error) => {
         if (readerCache.current?.key === readerQuery.current.key) setCaughtError(error);
@@ -544,7 +561,6 @@ export function useReaderLoader({
           ? undefined
           : readerPages.takePrefetch({ chatId: chat, source, limit });
         const load = refresh(chat, warmHit, pending);
-        readerSync.current?.track(load);
         void load.catch((e) => {
           if (alive && navigation.current.epoch === epoch && readerCache.current?.key === key)
             setError(e);

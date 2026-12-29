@@ -69,3 +69,22 @@ export async function readReaderPage(
   }
   return result;
 }
+
+export async function readPrefetchedPage(
+  input: Pick<EndpointInput<typeof readerEndpoints.readReader>, 'chatId' | 'source' | 'limit'>,
+  current?: ReaderDetail
+): Promise<ReaderDetail> {
+  if (current?.chat.id !== input.chatId || current.reader.navigationUnchanged === undefined)
+    return readReaderPage(input);
+
+  // Omit "known" to fetch every scene on the new page. Only the chat-wide data is shared.
+  const since = current.reader.cursor;
+  const page = await readReaderPage({ ...input, since, navigationCursor: String(since) }, current);
+  // The cache and a click that takes over an in-flight prefetch both need a standalone page.
+  if (page.reader.navigationUnchanged) {
+    page.reader.navigation = current.reader.navigation;
+    page.reader.navigationUnchanged = false;
+  }
+  page.assets ??= current.assets ?? [];
+  return page;
+}

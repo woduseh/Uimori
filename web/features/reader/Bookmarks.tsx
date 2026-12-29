@@ -8,6 +8,7 @@ import {
   useContext,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Ref,
@@ -15,6 +16,8 @@ import {
 import { BookmarkCheck, BookmarkPlus, Pencil } from 'lucide-react';
 import type { Bookmark } from '../../../core/reading-state.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
+import type { ReaderNavigationItem } from '../../../core/types.js';
+import { Badge } from '../../ui/Badge.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
@@ -25,6 +28,7 @@ import { personalWorkspaceEndpoints as endpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { useAction } from '../../lib/useAction.js';
+import { useHistoryLayer } from '../settings/useSettingsHistory.js';
 import './bookmarks.css';
 
 export const ReaderEditingContext = createContext<(id: string, editing: boolean) => void>(() => {});
@@ -55,10 +59,20 @@ function BookmarkEditor({
   const { busy, error } = saveAction;
   const dirty = title !== item.title || note !== item.note;
   useBookmarkEditing(`bookmark:${item.id}`, dirty || busy);
+  const closeHistory = useHistoryLayer({
+    stateKey: 'uimoriBookmarkEditor',
+    onBack: () => {
+      if (saveAction.isRunning()) return true;
+      if (!dirty) return false;
+      setDiscard(!discard);
+      return true;
+    },
+    onClose,
+  });
   function close() {
     if (saveAction.isRunning()) return;
     if (dirty) setDiscard(true);
-    else onClose();
+    else closeHistory();
   }
   async function save() {
     let attempted = false;
@@ -73,6 +87,7 @@ function BookmarkEditor({
             note,
           })
         );
+        closeHistory();
         return true;
       },
       {
@@ -104,7 +119,7 @@ function BookmarkEditor({
           saveLabel={'저장하고 닫기'}
           onContinue={continueEditing}
           onDiscard={() => {
-            if (!saveAction.isRunning()) onClose();
+            if (!saveAction.isRunning()) closeHistory();
           }}
           onSave={save}
         />
@@ -257,7 +272,6 @@ export function BookmarkButton({
             void queryClient.invalidateQueries({
               queryKey: queryKeys.bookmarks(value.target.chatId),
             });
-            setEditingId(null);
           }}
           onClose={() => setEditingId(null)}
         />
@@ -276,9 +290,11 @@ export function useBookmarks(chatId: string, enabled = true) {
 
 export function BookmarkList({
   chatId,
+  navigation,
   onNavigate,
 }: {
   chatId: string;
+  navigation: readonly ReaderNavigationItem[];
   onNavigate: (target: ReaderTarget) => void;
 }) {
   const queryClient = useQueryClient();
@@ -286,6 +302,7 @@ export function BookmarkList({
   const [editing, setEditing] = useState<Bookmark | null>(null);
   const query = useBookmarks(chatId);
   const items = query.data ?? [];
+  const activeSources = useMemo(() => new Set(navigation.map((entry) => entry.id)), [navigation]);
   const loaded = query.data !== undefined;
   const error = query.error ? toUiMessage(query.error) : null;
   const reloadBookmarks = () => {
@@ -313,10 +330,18 @@ export function BookmarkList({
       )}
       {items.map((item) => (
         <article key={item.id}>
-          <button type="button" className="bookmark-title" onClick={() => onNavigate(item.target)}>
+          <button
+            type="button"
+            className="bookmark-title"
+            disabled={!activeSources.has(item.target.sourceId)}
+            onClick={() => onNavigate(item.target)}
+          >
             {item.title}
           </button>
-          <small>{item.target.representation === 'translation' ? '번역' : '원문'}</small>
+          <small>
+            {item.target.representation === 'translation' ? '번역' : '원문'}{' '}
+            {!activeSources.has(item.target.sourceId) && <Badge tone="outline">다른 갈래</Badge>}
+          </small>
           {item.quote && <blockquote>{item.quote}</blockquote>}
           {item.note && <p>{item.note}</p>}
           <div>
@@ -345,7 +370,6 @@ export function BookmarkList({
           onSaveError={() => setMutationFailed(true)}
           onSaved={(updated) => {
             setItems((old) => old.map((item) => (item.id === updated.id ? updated : item)));
-            setEditing(null);
           }}
         />
       )}

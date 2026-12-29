@@ -11,7 +11,9 @@
         { "file": "tests/response-stream-browser.spec.ts" },
         { "file": "tests/input-suggestion-browser.spec.ts" },
         { "file": "tests/user-preferences-browser.spec.ts" },
-        { "file": "tests/settings-flow-browser.spec.ts" }
+        { "file": "tests/settings-flow-browser.spec.ts" },
+        { "file": "tests/reader-position-and-drafts-browser.spec.ts" },
+        { "file": "tests/bot-navigation-browser.spec.ts" }
       ]
     },
     "library": {

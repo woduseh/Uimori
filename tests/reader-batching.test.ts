@@ -4,7 +4,11 @@ import { describe, expect, test, vi } from 'vitest';
 import type { Content } from '../core/product.js';
 import { readerDetail } from '../server/chat/reader.js';
 import { cancelIllustration, removeIllustration } from '../server/illustration/illustrations.js';
-import { restoreReaderBlockText } from '../web/features/reader/reader-blocks.js';
+import {
+  readPrefetchedPage,
+  restoreReaderBlockText,
+} from '../web/features/reader/reader-blocks.js';
+import * as api from '../web/lib/api.js';
 import { mergeReaderPage } from '../web/features/story/reader-page-cache.js';
 import { groupReaderScenes } from '../web/features/workspace/useReaderSceneIndex.js';
 import { fixtureSettings, reserveIllustration } from './fixtures/illustration.js';
@@ -160,6 +164,47 @@ test('manuscript search keeps reader anchors before and after indexing, includin
 });
 
 describe('reader batching and preloaded context threading', () => {
+  test('adjacent prefetch reuses the same table of contents but fetches the entire next page', async () => {
+    const store = createTestStore();
+    const chat = createFixtureChat(store, 'Six scenes');
+    for (let i = 1; i <= 6; i++) commitScene(store, chat.id, 'Write ' + i, 'Scene ' + i);
+    const read = (query: Record<string, string>) =>
+      readerOperations.readReader.output.parse(readerDetail(store, chat.id, query));
+    const first = restoreReaderBlockText(read({}));
+    const source = first.reader.next!;
+    const since = String(first.reader.cursor);
+    const query = { source, since, navigationCursor: since };
+    const wire = read(query);
+    expect(wire.reader.navigation).toEqual([]);
+    expect(wire.assets).toBeUndefined();
+    expect(wire.sources.map((s) => s.id)).toEqual([source]);
+    const send = vi.spyOn(api, 'callEndpoint').mockResolvedValueOnce(wire);
+    try {
+      const input = { chatId: chat.id, source };
+      const page = await readPrefetchedPage(input, first);
+      expect(send.mock.calls[0]?.[1]).toMatchObject({
+        ...input,
+        since: first.reader.cursor,
+        navigationCursor: since,
+      });
+      expect(send.mock.calls[0]?.[1]).not.toHaveProperty('known');
+      expect(page.reader.navigation).toBe(first.reader.navigation);
+      expect(page).toEqual(restoreReaderBlockText(read({ source })));
+
+      commitScene(store, chat.id, 'End', 'One more scene.');
+      send.mockResolvedValueOnce(read(query));
+      const changed = await readPrefetchedPage(input, first);
+      expect(changed.reader.navigation).toHaveLength(7);
+      expect(changed).toEqual(restoreReaderBlockText(read({ source })));
+
+      send.mockResolvedValueOnce(read({}));
+      await readPrefetchedPage({ chatId: 'another-chat' }, first);
+      expect(send.mock.calls.at(-1)?.[1]).not.toHaveProperty('since');
+    } finally {
+      send.mockRestore();
+    }
+  });
+
   test('an illustration refresh leaves every list and run of an earlier scene intact', () => {
     const store = createTestStore();
     const chat = createFixtureChat(store, 'Illustrated story');

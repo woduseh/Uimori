@@ -16,7 +16,7 @@ export function ReaderPages({
   if (!page || (!page.previous && !page.next)) return null;
   const chatId = detail.chat.id;
   const prefetch = (sourceId?: string | null) => {
-    if (sourceId) prefetchReaderPage(chatId, sourceId);
+    if (sourceId) prefetchReaderPage(chatId, sourceId, detail);
   };
   return (
     <nav className="reader-pages" aria-label={end ? '원고 구간 끝' : '원고 구간'}>

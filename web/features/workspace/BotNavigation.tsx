@@ -14,7 +14,7 @@ import { ChatActionMenu, ChatTitleDialog } from '../story/ChatActionMenu.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
 import type { chatActivitySummaries } from '../story/chat-activity-summaries.js';
 import { Dialog } from '../../ui/Dialog.js';
-import { prefetchChatReader } from '../story/useReaderLoader.js';
+import { ChatNavigationLink } from './ChatNavigationLink.js';
 import { ManuscriptSearchPanel } from './deferred-panels.js';
 import { formatNumber } from '../../lib/format.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -72,7 +72,7 @@ export function BotBranch(
     activities: ReturnType<typeof chatActivitySummaries>;
     duplicateTitle?: boolean;
     folderName?: string;
-    chatFilter?: string;
+    filtering: boolean;
   }
 ) {
   const {
@@ -87,14 +87,14 @@ export function BotBranch(
     onError,
     tasks,
     bot,
-    botChats: allScoped,
+    botChats: scoped,
     expanded,
     onToggle,
     headingDrag,
     activities,
     duplicateTitle = false,
     folderName,
-    chatFilter = '',
+    filtering,
   } = props;
   const queryClient = useQueryClient();
   const [searching, setSearching] = useState(false);
@@ -111,14 +111,6 @@ export function BotBranch(
   const currentBot = useRef(botId);
   currentBot.current = botId;
   const epoch = useRef(0);
-  const filterNeedle = chatFilter.trim().toLocaleLowerCase();
-  const botTitleMatches =
-    Boolean(filterNeedle) &&
-    `${bot.title} ${folderName ?? ''}`.toLocaleLowerCase().includes(filterNeedle);
-  const scoped =
-    filterNeedle && !botTitleMatches
-      ? allScoped.filter((chat) => chat.title.toLocaleLowerCase().includes(filterNeedle))
-      : allScoped;
   const isWork = isNativeWorkContent(bot);
   const kindLabel = isWork ? '작품' : 'Risu 카드';
   const showKindBadge = isWork || duplicateTitle;
@@ -236,11 +228,11 @@ export function BotBranch(
     return scoped.slice(visibleCount).find((chat) => chat.id !== dragChat.current?.id)?.id ?? null;
   }
 
-  const initial = filterNeedle ? scoped : scoped.slice(0, visibleCount);
-  const selectedItem =
-    destination === 'story' ? scoped.find((chat) => chat.id === selected) : undefined;
-  const shown =
-    selectedItem && !initial.includes(selectedItem) ? [selectedItem, ...initial] : initial;
+  const initial = filtering ? scoped : scoped.slice(0, visibleCount);
+  const selectedIndex =
+    destination === 'story' && !filtering ? scoped.findIndex((chat) => chat.id === selected) : -1;
+  const prependSelected = selectedIndex >= visibleCount;
+  const shown = prependSelected ? [scoped[selectedIndex], ...initial] : initial;
   const menuChat = scoped.find((chat) => chat.id === menuId);
 
   return (
@@ -358,8 +350,8 @@ export function BotBranch(
               onDrop={(event) => drop(event, firstHiddenId())}
             >
               <div className="bot-chat-list">
-                {shown.map((chat) => {
-                  const index = scoped.indexOf(chat);
+                {shown.map((chat, row) => {
+                  const index = prependSelected ? (row === 0 ? selectedIndex : row - 1) : row;
                   const pinned = index >= visibleCount;
                   const selectedChat = selected === chat.id && destination === 'story';
                   function target(event: DragEvent) {
@@ -402,21 +394,15 @@ export function BotBranch(
                         drop(event, target(event));
                       }}
                     >
-                      <button
-                        type="button"
+                      <ChatNavigationLink
+                        chatId={chat.id}
                         className="chat-link"
                         title={chat.title}
-                        aria-current={selectedChat ? 'page' : undefined}
-                        onPointerEnter={() => {
-                          if (!selectedChat) prefetchChatReader(chat.id);
-                        }}
-                        onFocus={() => {
-                          if (!selectedChat) prefetchChatReader(chat.id);
-                        }}
-                        onClick={() => onSelect(chat.id)}
+                        selected={selectedChat}
+                        onSelect={onSelect}
                       >
                         <strong>{chat.title}</strong>
-                      </button>
+                      </ChatNavigationLink>
                       {status(activity(chat)?.label)}
                       <div className="bot-row-actions">
                         <ChatActionMenu
@@ -432,7 +418,7 @@ export function BotBranch(
                     </div>
                   );
                 })}
-                {!filterNeedle && scoped.length > visibleCount && (
+                {!filtering && scoped.length > visibleCount && (
                   <button
                     type="button"
                     className="bot-chat-more"
