@@ -547,5 +547,33 @@ describe('v2 frictionless agent mutations with optional CAS protection', () => {
       payload: { scope: 'global', presetId: null },
     });
     expect(selectIllPresetOk.statusCode).toBe(200);
+
+    // 3. Wave 1-C: forkChat without idempotencyKey leaves no import_operations receipt clutter,
+    // and selection revision accepts omitted hash/revision tokens (only fails on missing helper model, not 400/409).
+    const forkOk = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/fork`,
+      payload: { fromRevision: src.id, title: '가벼운 사본' },
+    });
+    expect(forkOk.statusCode).toBe(200);
+    expect(forkOk.json().title).toBe('가벼운 사본');
+    expect(
+      (store.db.prepare('SELECT count(*) AS n FROM import_operations').get() as { n: number }).n
+    ).toBe(0);
+
+    const reviseNoGuards = await app.inject({
+      method: 'POST',
+      url: `/api/sources/${src.id}/selection-revision`,
+      payload: {
+        target: 'source',
+        draft: '장면 본문입니다.',
+        start: 0,
+        end: 2,
+        instruction: '더 자연스럽게 다듬어 주세요',
+      },
+    });
+    // Without helper model configured, reaches MODEL_REQUIRED (409) instead of 400 validation or stale-hash 409
+    expect(reviseNoGuards.statusCode).toBe(409);
+    expect(reviseNoGuards.json().code).toBe('MODEL_REQUIRED');
   });
 });

@@ -12,10 +12,27 @@ const storedContext = (): RevisionContext =>
   readOptionalStorage('local', CONTEXT_KEY) === 'nearby' ? 'nearby' : 'scene';
 
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-export type SelectionRevisionTarget = Without<
-  SelectionRevisionInput,
-  'sourceId' | 'instruction' | 'context'
->;
+export type SelectionRevisionTarget =
+  | (Omit<
+      Extract<SelectionRevisionInput, { target: 'source' }>,
+      'sourceId' | 'instruction' | 'context' | 'expectedRevision' | 'expectedSourceHash'
+    > & {
+      expectedRevision: number;
+      expectedSourceHash: string;
+    })
+  | (Omit<
+      Extract<SelectionRevisionInput, { target: 'translation' }>,
+      | 'sourceId'
+      | 'instruction'
+      | 'context'
+      | 'expectedRevision'
+      | 'expectedSourceHash'
+      | 'expectedTextHash'
+    > & {
+      expectedRevision: number;
+      expectedSourceHash: string;
+      expectedTextHash: string;
+    });
 export type SelectionRevisionRequest = Without<SelectionRevisionTarget, 'draft' | 'start' | 'end'>;
 type Captured = { request: SelectionRevisionTarget; identity: string };
 

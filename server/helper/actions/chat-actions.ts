@@ -182,7 +182,6 @@ export const chatManageTool: MultiActionToolDef<
           if (!ownedByChat) throw new HelperToolError(403, 'SOURCE_OUTSIDE_SCOPE');
           const forked = forkChat(ctx.store, targetChat, {
             fromRevision: sourceId,
-            idempotencyKey: `${ctx.mode}:${randomUUID()}`,
             ...(rest.title === undefined ? {} : { title: chatTitle(rest.title) }),
           });
           ctx.effects.chatChanged(forked.id);

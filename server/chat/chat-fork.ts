@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { chatEndpoints, type ForkChat } from '#contracts';
 import { chatOperations } from '#contracts/operations';
@@ -42,30 +42,39 @@ export function forkChat(
     .update(JSON.stringify({ chatId, sourceId, title: requestedTitle }))
     .digest('hex');
   return store.transaction(() => {
-    const receiptKey = `transcript:copy:${requestKey}`;
-    const row = store.db
-      .prepare('SELECT result FROM import_operations WHERE key=?')
-      .get(receiptKey);
-    const saved = row
-      ? (JSON.parse(String(row.result)) as { chatId: string; forkCommand?: string })
-      : undefined;
-    if (saved) {
-      if (!saved.forkCommand || typeof saved.chatId !== 'string' || !saved.chatId.trim())
-        throw new AppError(409, 'CHAT_COPY_RECEIPT_UNVERIFIED');
-      if (saved.forkCommand !== command)
-        throw new HttpError(409, 'Idempotency key reused with different command');
-      if (!store.db.prepare('SELECT 1 FROM chats WHERE id=?').get(saved.chatId))
-        throw new AppError(410, 'CHAT_COPY_REMOVED');
-      return store.chat(saved.chatId);
+    const effectiveKey = requestKey ?? randomUUID();
+    const receiptKey = `transcript:copy:${effectiveKey}`;
+    if (requestKey !== undefined) {
+      const row = store.db
+        .prepare('SELECT result FROM import_operations WHERE key=?')
+        .get(receiptKey);
+      const saved = row
+        ? (JSON.parse(String(row.result)) as { chatId: string; forkCommand?: string })
+        : undefined;
+      if (saved) {
+        if (!saved.forkCommand || typeof saved.chatId !== 'string' || !saved.chatId.trim())
+          throw new AppError(409, 'CHAT_COPY_RECEIPT_UNVERIFIED');
+        if (saved.forkCommand !== command)
+          throw new HttpError(409, 'Idempotency key reused with different command');
+        if (!store.db.prepare('SELECT 1 FROM chats WHERE id=?').get(saved.chatId))
+          throw new AppError(410, 'CHAT_COPY_REMOVED');
+        return store.chat(saved.chatId);
+      }
     }
     const original = store.writableChat(chatId);
     if (sourceId !== null) store.writableSource(sourceId);
     const nextTitle = requestedTitle ?? numberedCopyTitle(store, original.title);
     const copy = captureChatCopy(store, chatId, sourceId);
-    const restored = restoreChatCopy(store, copy, `copy:${requestKey}`, nextTitle);
-    store.db
-      .prepare("UPDATE import_operations SET result=json_set(result,'$.forkCommand',?) WHERE key=?")
-      .run(command, receiptKey);
+    const restored = restoreChatCopy(store, copy, `copy:${effectiveKey}`, nextTitle);
+    if (requestKey !== undefined) {
+      store.db
+        .prepare(
+          "UPDATE import_operations SET result=json_set(result,'$.forkCommand',?) WHERE key=?"
+        )
+        .run(command, receiptKey);
+    } else {
+      store.db.prepare('DELETE FROM import_operations WHERE key=?').run(receiptKey);
+    }
     store.db
       .prepare('UPDATE chats SET forked_from_chat_id=?, forked_from_source_id=? WHERE id=?')
       .run(chatId, sourceId, restored.id);
