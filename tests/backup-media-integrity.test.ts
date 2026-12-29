@@ -349,6 +349,24 @@ describe('backup media completeness, SHA-256 integrity, and self-healing import'
     });
     expect(existsSync(blob4)).toBe(false);
 
+    // An enclosing savepoint can discard the inner cleanup queue before commit.
+    const abortBoth = () =>
+      dst.transaction(() =>
+        dst.transaction(() => {
+          storeImage(dst.db, { hash: img4.hash, mime: 'image/png', bytes: img4.bytes });
+          throw new Error('abort-both');
+        })
+      );
+    dst.transaction(() => {
+      expect(abortBoth).toThrow('abort-both');
+    });
+    expect(existsSync(blob4)).toBe(false);
+    dst.transaction(() => {
+      expect(abortBoth).toThrow('abort-both');
+      storeImage(dst.db, { hash: img4.hash, mime: 'image/png', bytes: img4.bytes });
+    });
+    expect(existsSync(blob4)).toBe(true);
+
     // 5. Active backup hold defers unlink until hold releases
     const img5 = tinyPng(5);
     const blob5 = blobFilePath(blobStoreDir(dstDbPath), img5.hash);

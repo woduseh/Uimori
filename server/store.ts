@@ -113,7 +113,6 @@ export class Store {
   private pendingChanges: Set<string | null> | null = null;
   private pendingBlobUnlinks: Set<string> | null = null;
   private pendingCreatedBlobs: Set<string> | null = null;
-  private pendingRollbackBlobUnlinks: Set<string> | null = null;
   private blobUnlinkHoldCount = 0;
   private activeBackupReads = 0;
   private readonly deferredBlobUnlinks = new Set<string>();
@@ -376,8 +375,7 @@ export class Store {
       const blobUnlinks = this.pendingBlobUnlinks;
       const beforeBlobs = blobUnlinks ? new Set(blobUnlinks) : null;
       const createdBlobs = this.pendingCreatedBlobs;
-      const beforeCreated = createdBlobs ? new Set(createdBlobs) : null;
-      const rollbackBlobUnlinks = this.pendingRollbackBlobUnlinks;
+      const createdCount = createdBlobs?.size ?? 0;
       const beforeCleanup = this.pendingImageCleanup;
       this.db.exec(`SAVEPOINT ${savepoint}`);
       try {
@@ -398,14 +396,10 @@ export class Store {
           blobUnlinks.clear();
           for (const hash of beforeBlobs) blobUnlinks.add(hash);
         }
-        if (createdBlobs && beforeCreated) {
-          for (const hash of [...createdBlobs]) {
-            if (!beforeCreated.has(hash)) {
-              createdBlobs.delete(hash);
-              blobUnlinks?.add(hash);
-              rollbackBlobUnlinks?.add(hash);
-            }
-          }
+        // Keep the outer transaction's insertion order intact. A parent savepoint
+        // can roll back too, replacing the unlink queue with its earlier snapshot.
+        if (createdBlobs && createdBlobs.size > createdCount) {
+          for (const hash of [...createdBlobs].slice(createdCount)) blobUnlinks?.add(hash);
         }
         this.pendingImageCleanup = beforeCleanup;
         throw error;
@@ -416,12 +410,10 @@ export class Store {
     const changes = new Set<string | null>();
     const blobUnlinks = new Set<string>();
     const createdBlobs = new Set<string>();
-    const rollbackBlobUnlinks = new Set<string>();
     this.pendingInvalidations = pending;
     this.pendingChanges = changes;
     this.pendingBlobUnlinks = blobUnlinks;
     this.pendingCreatedBlobs = createdBlobs;
-    this.pendingRollbackBlobUnlinks = rollbackBlobUnlinks;
     setCreatedBlobTracker(this.db, createdBlobs);
     this.pendingImageCleanup = false;
     let value: SynchronousResult<T>;
@@ -441,11 +433,8 @@ export class Store {
       this.pendingChanges = null;
       this.pendingBlobUnlinks = null;
       this.pendingCreatedBlobs = null;
-      this.pendingRollbackBlobUnlinks = null;
       this.pendingImageCleanup = false;
-      if (rolledBack && (createdBlobs.size || rollbackBlobUnlinks.size)) {
-        this.flushOrDeferBlobUnlinks([...createdBlobs, ...rollbackBlobUnlinks]);
-      }
+      if (rolledBack && createdBlobs.size) this.flushOrDeferBlobUnlinks(createdBlobs);
     }
     if (blobUnlinks.size) this.flushOrDeferBlobUnlinks(blobUnlinks);
     for (const chatId of changes) this.changeListener?.(chatId);
