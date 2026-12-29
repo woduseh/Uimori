@@ -1,5 +1,6 @@
 import { imageThumbnail, processImageUpload } from './image-processing.js';
-import { storeImage, readImage } from './image-storage.js';
+import { storeImage, readImage, readImageSource } from './image-storage.js';
+import { blobSourcePayload } from '../db/blob-store.js';
 import { assertPackageImageReferences } from './package-image-references.js';
 import { HttpError, fields, isSha256Hex, record, text } from '../request-validation.js';
 import { createHash } from 'node:crypto';
@@ -218,15 +219,22 @@ export function packageImageRoutes(app: FastifyInstance, store: Store) {
           : PACKAGE_IMAGE_THUMBNAIL_WIDTHS.find((candidate) => String(candidate) === rawWidth);
       if (rawWidth !== undefined && requestedWidth === undefined)
         throw new HttpError(400, 'Unsupported image width');
-      const image =
-        requestedWidth === undefined
-          ? readImage(store.db, hash)
-          : { mime: 'image/webp', bytes: await packageImageThumbnail(store, hash, requestedWidth) };
+      if (requestedWidth === undefined) {
+        const image = await readImageSource(store.db, hash);
+        return reply
+          .header('X-Content-Type-Options', 'nosniff')
+          .header('Cache-Control', 'private, max-age=31536000, immutable')
+          .header('Content-Length', String(image.source.byteLength))
+          .type(image.mime)
+          .send(blobSourcePayload(image.source));
+      }
+      const bytes = await packageImageThumbnail(store, hash, requestedWidth);
       return reply
         .header('X-Content-Type-Options', 'nosniff')
         .header('Cache-Control', 'private, max-age=31536000, immutable')
-        .type(image.mime)
-        .send(image.bytes);
+        .header('Content-Length', String(bytes.byteLength))
+        .type('image/webp')
+        .send(bytes);
     }
   );
 }

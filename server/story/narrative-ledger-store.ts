@@ -363,6 +363,18 @@ export class NarrativeLedgerStore {
     this.store.event(chatId, 'narrative.frame.updated', chatId);
   }
 
+  listAllChatEvents(chatId: string): NarrativeLedgerEvent[] {
+    const rows = this.store
+      .stmt(
+        `SELECT id, chat_id, source_id, source_hash, seq, kind, op, claim_id,
+                supersedes_event_id, status, origin, payload, created_at
+         FROM narrative_ledger_events
+         WHERE chat_id = ?`
+      )
+      .all(chatId) as Row[];
+    return rows.map(mapEventRow);
+  }
+
   listAncestryEvents(
     chatId: string,
     headRevision: string | null,

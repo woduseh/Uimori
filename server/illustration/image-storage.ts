@@ -2,7 +2,12 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { PackageImage } from '../../core/package-images.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { AppError } from '../app-errors.js';
-import { readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
+import {
+  type BlobStreamSource,
+  readExternalBlob,
+  resolveExternalBlobSource,
+  writeExternalBlob,
+} from '../db/blob-store.js';
 import type { ImageMetadataReport } from './image-metadata.js';
 
 export type StoredImage = {
@@ -83,6 +88,25 @@ export function storeImage(
   if (image.generationMeta) {
     storeImageMetadata(db, image.hash, image.generationMeta);
   }
+}
+
+export async function readImageSource(
+  db: DatabaseSync,
+  hash: string
+): Promise<{ hash: string; mime: StoredImage['mime']; source: BlobStreamSource }> {
+  const row = db.prepare('SELECT hash,mime,bytes FROM image_blobs WHERE hash=?').get(hash);
+  if (!row) throw new AppError(404, 'IMAGE_NOT_FOUND');
+  const source = await resolveExternalBlobSource(
+    db,
+    String(row.hash),
+    row.bytes as Uint8Array | null
+  );
+  if (!source) throw new AppError(404, 'IMAGE_NOT_FOUND');
+  return {
+    hash: String(row.hash),
+    mime: row.mime as StoredImage['mime'],
+    source,
+  };
 }
 
 export function readImage(db: DatabaseSync, hash: string): StoredImage {

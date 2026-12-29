@@ -31,30 +31,43 @@ function countedCall<This, Args extends unknown[], Result>(
 }
 
 function wrapMeasuredStatement(statement: StatementSync): StatementSync {
-  return new Proxy(statement, {
-    get(target, prop, receiver) {
-      if (prop === 'get' || prop === 'all' || prop === 'run') {
-        const fn = target[prop] as (...args: unknown[]) => unknown;
-        return (...args: unknown[]) => {
-          const usage = activeUsage.getStore();
-          if (!usage) return fn.apply(target, args);
-          return measured(usage, 1, () => fn.apply(target, args));
-        };
-      }
-      if (prop === 'iterate') {
-        return (...args: Parameters<StatementSync['iterate']>) => {
-          const usage = activeUsage.getStore();
-          if (!usage) return target.iterate(...args);
-          const iterator = measured(usage, 1, () => target.iterate(...args));
-          const next = iterator.next;
-          iterator.next = (...nextArgs) => measured(usage, 0, () => next.apply(iterator, nextArgs));
-          return iterator;
-        };
-      }
-      const value = Reflect.get(target, prop, receiver);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
+  const originalGet = statement.get;
+  const originalAll = statement.all;
+  const originalRun = statement.run;
+  const originalIterate = statement.iterate;
+  statement.get = ((...args: unknown[]) => {
+    const usage = activeUsage.getStore();
+    if (!usage) return originalGet.apply(statement, args as Parameters<StatementSync['get']>);
+    return measured(usage, 1, () =>
+      originalGet.apply(statement, args as Parameters<StatementSync['get']>)
+    );
+  }) as StatementSync['get'];
+  statement.all = ((...args: unknown[]) => {
+    const usage = activeUsage.getStore();
+    if (!usage) return originalAll.apply(statement, args as Parameters<StatementSync['all']>);
+    return measured(usage, 1, () =>
+      originalAll.apply(statement, args as Parameters<StatementSync['all']>)
+    );
+  }) as StatementSync['all'];
+  statement.run = ((...args: unknown[]) => {
+    const usage = activeUsage.getStore();
+    if (!usage) return originalRun.apply(statement, args as Parameters<StatementSync['run']>);
+    return measured(usage, 1, () =>
+      originalRun.apply(statement, args as Parameters<StatementSync['run']>)
+    );
+  }) as StatementSync['run'];
+  statement.iterate = ((...args: unknown[]) => {
+    const usage = activeUsage.getStore();
+    if (!usage)
+      return originalIterate.apply(statement, args as Parameters<StatementSync['iterate']>);
+    const iterator = measured(usage, 1, () =>
+      originalIterate.apply(statement, args as Parameters<StatementSync['iterate']>)
+    );
+    const next = iterator.next;
+    iterator.next = (...nextArgs) => measured(usage, 0, () => next.apply(iterator, nextArgs));
+    return iterator;
+  }) as StatementSync['iterate'];
+  return statement;
 }
 
 export function instrumentDatabase(db: DatabaseSync): DatabaseSync {

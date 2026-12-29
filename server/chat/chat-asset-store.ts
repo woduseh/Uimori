@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ChatAssetDetails, EndpointInput, chatEndpoints } from '#contracts';
 import type { Asset } from '../../core/product.js';
 import { AppError, assertRevision } from '../app-errors.js';
-import { readExternalBlob } from '../db/blob-store.js';
+import { readExternalBlob, resolveExternalBlobSource } from '../db/blob-store.js';
 import { scheduleImageCleanup } from '../db/unused-data.js';
 import { storeImage, type StoredImage } from '../illustration/image-storage.js';
 import { decodeImage } from '../illustration/package-images.js';
@@ -24,6 +24,21 @@ export class ChatAssetStore {
       ? this.store.stmt(`SELECT body FROM assets WHERE chat_id=?${visible}`).all(chatId)
       : this.store.stmt(`SELECT body FROM assets WHERE 1=1${visible}`).all();
     return rows.map((row) => parse(row.body) as Asset);
+  }
+  async getSource(id: string) {
+    const r = this.store
+      .stmt(
+        'SELECT a.body,a.hash,i.bytes FROM assets a JOIN image_blobs i ON i.hash=a.hash WHERE a.id=?'
+      )
+      .get(id);
+    if (!r) throw new AppError(404, 'IMAGE_NOT_FOUND');
+    const source = await resolveExternalBlobSource(
+      this.store.db,
+      String(r.hash),
+      r.bytes as Uint8Array | null
+    );
+    if (!source) throw new AppError(404, 'IMAGE_NOT_FOUND');
+    return { asset: parse(r.body) as Asset, source };
   }
   get(id: string) {
     const r = this.store

@@ -66,6 +66,12 @@ export function initDatabaseReadIndexes(db: DatabaseSync): void {
     ],
     ['runs_non_completed_updated', "runs(status,updated_at) WHERE status!='completed'"],
     ['jobs_non_completed_updated', "jobs(status,updated_at) WHERE status!='completed'"],
+    ['assets_chat', 'assets(chat_id)'],
+    ['events_chat_entity', 'events(chat_id,entity_id,seq)'],
+    ['events_at', 'events(at)'],
+    ['attempts_active', "attempts(status) WHERE status IN ('queued','running')"],
+    ['push_outbox_prunable', "push_outbox(created_at) WHERE status NOT IN ('pending','sending')"],
+    ['response_stream_tasks_running', "response_stream_tasks(status) WHERE status='running'"],
   ])
     db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON ${columns}`);
 }

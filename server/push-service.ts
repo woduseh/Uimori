@@ -180,16 +180,21 @@ export class PushService {
         controller.abort();
     }
   }
+  private lastPrunedAt: number | null = null;
   private async deliver(): Promise<void> {
     if (!this.options.canSend() || this.closed) return;
     const db = this.store.db,
-      now = new Date(this.now()).toISOString();
+      nowMs = this.now(),
+      now = new Date(nowMs).toISOString();
     db.prepare(
       "UPDATE push_outbox SET status='expired' WHERE status IN ('pending','sending') AND expires_at<=?"
     ).run(now);
-    db.prepare(
-      "DELETE FROM push_outbox WHERE status NOT IN ('pending','sending') AND created_at<?"
-    ).run(new Date(this.now() - 7 * 86400_000).toISOString());
+    if (this.lastPrunedAt === null || nowMs - this.lastPrunedAt >= 10 * 60_000) {
+      this.lastPrunedAt = nowMs;
+      db.prepare(
+        "DELETE FROM push_outbox WHERE status NOT IN ('pending','sending') AND created_at<?"
+      ).run(new Date(nowMs - 7 * 86400_000).toISOString());
+    }
     const keys = this.keys();
     if (!keys) return;
     const due = db

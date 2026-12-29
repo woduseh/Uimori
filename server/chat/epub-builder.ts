@@ -205,7 +205,9 @@ figcaption {
       manifestItems.push(`<item id="${imgId}" href="${imgHref}" media-type="${mime}"/>`);
       entries.push({
         name: `OEBPS/${imgHref}`,
-        data: Buffer.from(ill.base64, 'base64'),
+        data: ill.bytes
+          ? Buffer.from(ill.bytes.buffer, ill.bytes.byteOffset, ill.bytes.byteLength)
+          : Buffer.from(ill.base64 ?? '', 'base64'),
         store: true,
       });
       const alt = escapeHtml(ill.title || `${scene.heading} 삽화`);
